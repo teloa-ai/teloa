@@ -24,7 +24,6 @@ import {prepareTeamPurgeArtifactRecords} from '../src/work/team-purge-artifact-p
 import {teamPurgeTaskRows} from '../src/work/team-purge-task-adapters.ts'
 import {teamPurgeManifestEvidenceHash as hash,type TeamPurgeManifestBody} from '../src/work/team-purge-manifests.ts'
 import {RoleService} from '../src/work/roles.ts'
-import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {HandoffService} from '../src/work/handoffs.ts'
 import {TaskMaterialService} from '../src/work/task-materials.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
@@ -143,9 +142,10 @@ test('交接、资料和草稿回执按真实关联清除，保留员工与资�
  const role=await roles.create(f.ownerId,{requestId:randomUUID(),fields:{name:'核对员工',kind:'employee',scopes:[f.scope],duty:'核对',dataScope:'资料',executionScope:'声明',skills:[],knowledge:[],responsibility:testRoleResponsibility}})
  const task=await f.tasks.createConfiguration(f.ownerId,{requestId:randomUUID(),sessionId:randomUUID(),fields:{title:'资料与交接',goal:'核对',scope:f.scope}})
  const assigned=await handoffs.change(f.ownerId,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,target:{kind:'role',roleId:role.id,expectedRoleVersion:role.version},note:'交办核对'})
- await new RoleLifecycleService(pool,identity).change(f.ownerId,{roleId:role.id,expectedVersion:role.version,action:'retire',reason:'移交工作'})
- const handoff=(await handoffs.list(f.ownerId,{}))[0]!
- const resolved=await handoffs.resolve(f.ownerId,{handoffId:handoff.id,expectedTaskVersion:assigned.task.version,target:{kind:'self'},note:'本人接续'})
+ // 固定一条已经受理的交接，再用正式服务保存解决回执。员工归档等待在途工作结束。
+ const handoffId=randomUUID()
+ await pool.query("insert into teloa_task_handoffs(id,task_id,from_role_id,owner_id,role_version,task_version,reason,created_at,status) values($1,$2,$3,$4,$5,$6,'职责交接',$7,'pending')",[handoffId,task.id,role.id,f.ownerId,role.version,assigned.task.version,identity.now()])
+ const resolved=await handoffs.resolve(f.ownerId,{handoffId,expectedTaskVersion:assigned.task.version,target:{kind:'self'},note:'本人接续'})
  const resourceId=randomUUID()
  // 知识投影及空应用选择为明确存储夹具；资料添加、配置、结项和交接均走真实服务。
  await pool.query("insert into teloa_resources(id,owner_id,revision,status,spec,created_at,updated_at) values($1,$2,1,'active',$3,now(),now())",[resourceId,f.ownerId,JSON.stringify({title:'核对材料',sourceId:'knowledge_'+resourceId,sourceVersion:'a'.repeat(64),scopeIds:[f.scope]})])
@@ -156,7 +156,7 @@ test('交接、资料和草稿回执按真实关联清除，保留员工与资�
  await f.complete(edited);assert.equal((await f.archive()).status,'unloaded');await isolateTaskLedger(f)
  const p=await plan(f);assert.equal(new Set(teamPurgeTaskRows(p.manifest).map(row=>row.table)).size,12)
  await p.start();await p.execute()
- assert.equal((await pool.query('select 1 from teloa_handoff_resolutions where handoff_id=$1',[handoff.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_handoff_resolutions where handoff_id=$1',[handoffId])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_task_material_requests where owner_id=$1',[f.ownerId])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_task_application_targets where owner_id=$1',[f.ownerId])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_resources where id=$1',[resourceId])).rowCount,1)

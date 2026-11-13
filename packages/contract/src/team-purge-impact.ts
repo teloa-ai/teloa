@@ -23,8 +23,13 @@ export type TeamPurgeImpact={
  native:TeamPurgeNativeInventory
  evidenceHash:string;impactHash:string
 }
+export const teamPurgeOwnerEndpoints=['team-work/purge/status','team-work/purge/confirm'] as const
+export type TeamPurgeRequest={requestId:string;scope:string;archiveRequestId:string;impactHash:string}
+export type TeamPurgeReceipt={scope:string;requestId:string;state:'completed';completedAt:string}
+export type TeamPurgeStatus=(TeamPurgeRequest&{state:'reserved'|'started'})|TeamPurgeReceipt|null
 const bad=()=>new WorkError('teloa/invalid-input','团队清除影响记录不完整。')
 const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
+const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v)
 const count=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>=0
 const stamp=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v
 function exact(v:unknown,keys:readonly string[]){if(!isRecord(v)||Object.keys(v).length!==keys.length||keys.some(k=>!Object.hasOwn(v,k)))throw bad();return v}
@@ -39,9 +44,23 @@ export function readTeamPurgeNativeInventory(value:unknown):TeamPurgeNativeInven
  return {state:'observed',...Object.fromEntries(keys.map(k=>[k,r[k]])),evidenceHash:r.evidenceHash} as TeamPurgeNativeInventory
 }
 export function readTeamPurgeImpactRequest(value:unknown):{scope:string}{const r=exact(value,['scope']);if(!isBusinessScopeKey(r.scope)||r.scope==='general')throw bad();return {scope:r.scope}}
+export function readTeamPurgeRequest(input:unknown):TeamPurgeRequest{
+ const r=exact(input,['requestId','scope','archiveRequestId','impactHash']),{scope}=readTeamPurgeImpactRequest({scope:r.scope})
+ if(!uuid(r.requestId)||!uuid(r.archiveRequestId)||!hash(r.impactHash))throw bad()
+ return {scope,requestId:r.requestId,archiveRequestId:r.archiveRequestId,impactHash:r.impactHash}
+}
+export function readTeamPurgeStatus(input:unknown):TeamPurgeStatus{
+ if(input===null)return null
+ if(!isRecord(input))throw bad()
+ const {state,...r}=input
+ if(state==='reserved'||state==='started')return {...readTeamPurgeRequest(r),state}
+ const receipt=exact(r,['scope','requestId','completedAt']),{scope}=readTeamPurgeImpactRequest({scope:receipt.scope})
+ if(state!=='completed'||!uuid(receipt.requestId)||!stamp(receipt.completedAt))throw bad()
+ return {scope,requestId:receipt.requestId,state,completedAt:receipt.completedAt}
+}
 export function readTeamPurgeImpact(value:unknown):TeamPurgeImpact{
  const r=exact(value,['ownerId','scope','title','archiveRequestId','archivedAt','affected','retained','recoveryPoints','references','pending','externalChecks','native','evidenceHash','impactHash']),{scope}=readTeamPurgeImpactRequest({scope:r.scope})
- if(typeof r.ownerId!=='string'||!r.ownerId.trim()||r.ownerId.length>128||typeof r.title!=='string'||!r.title.trim()||r.title.length>80||typeof r.archiveRequestId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(r.archiveRequestId)||!stamp(r.archivedAt)||!hash(r.evidenceHash)||!hash(r.impactHash))throw bad()
+ if(typeof r.ownerId!=='string'||!r.ownerId.trim()||r.ownerId.length>128||typeof r.title!=='string'||!r.title.trim()||r.title.length>80||!uuid(r.archiveRequestId)||!stamp(r.archivedAt)||!hash(r.evidenceHash)||!hash(r.impactHash))throw bad()
  const recovery=exact(r.recoveryPoints,['total','items']);if(!count(recovery.total)||!Array.isArray(recovery.items)||recovery.items.length!==Math.min(recovery.total,20))throw bad()
  const items=recovery.items.map((v,i)=>{const p=exact(v,['version','hash','createdAt']);if(!Number.isSafeInteger(p.version)||Number(p.version)<1||!hash(p.hash)||!stamp(p.createdAt)||i>0&&Number((recovery.items as Record<string,unknown>[])[i-1]!.version)<=Number(p.version))throw bad();return {version:Number(p.version),hash:p.hash,createdAt:p.createdAt}})
  const references=exact(r.references,['projectShares','otherTeamRecoveryPoints']),pending=exact(r.pending,['activeLoads','openTasks','openRuns','nativeInputs','dataSyncs'])

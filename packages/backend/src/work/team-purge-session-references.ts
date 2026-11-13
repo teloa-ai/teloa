@@ -19,6 +19,8 @@ const sources:readonly [string,string][]=[
  ['native-work',`select w.session_id,s.scope,to_jsonb(w) evidence from teloa_team_native_work w cross join lateral unnest(w.scopes) s(scope) where w.owner_id=$1`],
  ['run',`select r.session_id,t.definition->>'scope' scope,to_jsonb(r)||jsonb_build_object('taskScope',t.definition->>'scope') evidence from teloa_task_runs r
   join teloa_tasks t on t.owner_id=r.owner_id and t.id=r.task_id where r.owner_id=$1`],
+ ['run-runtime',`select s.session_id,t.definition->>'scope' scope,to_jsonb(s)||jsonb_build_object('parent',r.session_id,'taskScope',t.definition->>'scope') evidence from teloa_task_run_runtime_links s
+  join teloa_task_runs r on r.owner_id=s.owner_id and r.id=s.run_id join teloa_tasks t on t.owner_id=r.owner_id and t.id=r.task_id where s.owner_id=$1 and s.session_id is not null`],
  ['subagent',`select s.child_session_id session_id,t.definition->>'scope' scope,to_jsonb(s)||jsonb_build_object('parent',r.session_id,'taskScope',t.definition->>'scope') evidence from teloa_task_run_subagents s
   join teloa_task_runs r on r.owner_id=s.owner_id and r.id=s.run_id join teloa_tasks t on t.owner_id=r.owner_id and t.id=r.task_id where s.owner_id=$1 and s.child_session_id is not null`],
  ['project',`select m.session_id,m.scope,to_jsonb(m)||jsonb_build_object('projectScope',p.definition->>'scope') evidence from teloa_project_conversation_memberships m
@@ -36,6 +38,7 @@ export const teamPurgeSessionReferenceCtes=`native_reference_facts as materializ
 export const teamPurgeGroupedReferencesSql=`select session_id,array_agg(distinct scope order by scope) filter(where scope is not null) scopes,bool_or(scope is null) unresolved,
   encode(sha256(convert_to(string_agg(kind||':'||coalesce(scope,'')||':'||digest,'|' order by kind,scope,digest),'UTF8')),'hex') reference_hash
   from native_reference_facts group by session_id order by session_id limit 10001`
+export const teamPurgeUnhandledSessionReferencesSql=`select 1 from native_reference_facts where scope=$2 and kind not in ('context','run','run-runtime','subagent') limit 1`
 export function readTeamPurgeSessionReferences(value:unknown):readonly TeamPurgeSessionReference[]|null{
  const corrupt=()=>new WorkError('teloa/storage-corrupt','团队会话关联证据不完整。')
  if(!Array.isArray(value))throw corrupt()

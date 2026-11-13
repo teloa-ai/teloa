@@ -58,7 +58,7 @@ test('共享后代保护父链的结果不受输入顺序影响；引用变化�
 test('真实公共预约中的独立助手不能被业务来源关系认领，其子会话及他人预约保留',async t=>{
  const f=await nativeInventoryStore(t),repository=new FileConversationRepository(join(f.root,'conversations.json')),row=(ownerId:string,sessionId:string)=>({id:sessionId,ownerId,title:'普通会话',scopeIds:['general'] as ['general'],version:1 as const,status:'ready' as const,sessionId,requestedSessionId:sessionId,requestId:randomUUID(),createdAt:'2030-01-01T00:00:00.000Z'})
  await repository.write([{...row('owner','assistant'),purpose:'assistant',title:'Teloa 小松鼠助手'},row('owner','ordinary'),row('another-owner','foreign')])
- const before=await readFile(repository.path),retained=()=>readTeamPurgeRetainedSessions('owner',repository);assert.deepEqual(await retained(),['assistant','foreign'])
+ const before=await readFile(repository.path),retained=()=>readTeamPurgeRetainedSessions('owner',repository);assert.deepEqual(await retained(),['assistant','ordinary','foreign'])
  const root=snapshot('assistant'),child=snapshot('child',{origin:'subagent',parentSession:root.header.id}),input={scope:'SOC',references:[reference('assistant')]}
  const result=await inspectTeamPurgeNativeInventory(input,{list:async()=>[root,child],attached:()=>[],retained},signal())
  assert.equal(result.state,'observed');if(result.state==='observed'){assert.equal(result.direct,1);assert.equal(result.descendants,1);assert.equal(result.shared,2)}

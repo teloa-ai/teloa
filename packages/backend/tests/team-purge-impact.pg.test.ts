@@ -12,6 +12,7 @@ import {MarketContentStore} from '../src/market/content-store.ts'
 import {IndustryLoadService} from '../src/work/industry-loads.ts'
 import {createIndustryLoadSource} from '../src/work/industry-load-source.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
+import {BusinessScopeService} from '../src/work/business-scopes.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {TaskService} from '../src/work/tasks.ts'
 import {TaskTransitions} from '../src/work/task-transitions.ts'
@@ -19,6 +20,8 @@ import {ProjectService} from '../src/work/projects.ts'
 import {ProjectContextService} from '../src/work/project-context.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 import {TeamPurgeImpactService} from '../src/work/team-purge-impact.ts'
+import {TeamPurgeService} from '../src/work/team-purge.ts'
+import {readTeamPurgeNativePreparationSource} from '../src/work/team-purge-native-source.ts'
 import {testRoleResponsibility} from './role-test-fixture.ts'
 import type {TeamPurgeImpact} from '@teloa/contract'
 import {ArtifactService} from '../src/work/artifacts.ts'
@@ -33,9 +36,10 @@ import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {MarkdownKnowledgeService} from '../src/capabilities/markdown-knowledge.ts'
 import {MarkdownKnowledgeCatalog} from '../src/capabilities/markdown-knowledge-catalog.ts'
 import {ResourceService} from '../src/capabilities/resources.ts'
-import {createTeamPurgeImpactHandler} from '../../harness-dsh/src/team-purge-impact.ts'
+import {createTeamPurgeHandler,createTeamPurgeImpactHandler} from '../../harness-dsh/src/team-purge-impact.ts'
 import {createTeamPurgeImpactApi} from '../../client/ui-workbench/src/client/team-purge-impact-api.ts'
 import {inspectTeamPurgeNativeInventory} from '../../harness-dsh/src/team-purge-native-inventory.ts'
+import {createTeamPurgeNativeOperations,type NativeQuiescence} from '../../harness-dsh/src/team-purge-native-preparation.ts'
 import {nativeInventoryStore} from '../../harness-dsh/tests/fixtures/native-inventory-store.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
@@ -58,6 +62,82 @@ async function fixture(){
  return {owner,scope,actor,market,loads,load,roles,exclusive,shared,tasks,task,projects,project,outside,context,entry,archive,service,inspect}
 }
 const affected=(r:TeamPurgeImpact,k:string)=>r.affected.find(row=>row.kind===k)!.count,retained=(r:TeamPurgeImpact,k:string)=>r.retained.find(row=>row.kind===k)!.count
+
+test('本人确认清除归档团队后移除团队、任务和恢复点，失去回包仍可核对完成回执',async t=>{
+ const owner=randomUUID(),scope='purge_confirmation',actor={ownerId:owner,scopeIds:[scope]},signal=new AbortController().signal,seal={assertCurrent(){signal.throwIfAborted()}}
+ const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
+ const {content}=await market.import({...actor,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'清除验收'},manifestPath:'teloa.json',files:[
+  file('teloa.json',{format:'teloa.business-package/v5',purpose:'team',id:'purge-check',identity:{namespace:'example.teams',name:'purge-check'},title:'清除验收',version:'1.0.0',domain:'general',scope,description:'验证确认、清除与核对',resources:[{id:'analyst',identity:{namespace:'example.roles',name:'analyst'},kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:[],entrypoints:[]}),
+  file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'核对',dataScope:'资料',executionScope:'只读'}),
+ ]})
+ const load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
+ const tasks=new TaskService(pool,identity),task=await tasks.create(owner,{requestId:randomUUID(),fields:{scope,title:'已结束的工作',goal:'保存在任务中的正文'}})
+ await new TaskTransitions(pool,identity).change(owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
+ const archiveRequestId=randomUUID()
+ await loads.unload(owner,{requestId:archiveRequestId,loadId:load.id,expectedMappingHash:load.mappingHash})
+ const native=await nativeInventoryStore(t,'none',true),neighbor=await native.seed('shared-conversation'),conversation=await native.seed('team-conversation')
+ await pool.query('insert into teloa_conversation_work_contexts(owner_id,session_id,scope_id,role_id,version,locked) values($1,$2,$4,null,1,true),($1,$3,$4,null,1,true)',[owner,conversation.id,neighbor.id,scope])
+ const artifacts=new ArtifactService(pool,identity,async(_owner,source)=>({source,sessionIds:[source.id]})),publications=new ArtifactPublicationService(pool,identity)
+ const artifact=await artifacts.create(owner,{requestId:randomUUID(),source:{kind:'session',id:conversation.id,scope,version:'fixed',title:'原会话'},content:{title:'待清除成果',sections:[{id:'body',title:'结论',text:'发布内容'}],snapshotIds:[],note:'独立副本'}})
+ const preview=await publications.preview(owner,{artifactId:artifact.artifactId,version:1}),copy=await publications.publish(owner,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target:{kind:'team',scope:'general'}})
+ const savedCopy=await artifacts.list(owner,{artifactId:copy.artifactId})
+ let currentRetained=[neighbor.id]
+ const observation={list:(signal:AbortSignal)=>native.store.list({signal}),attached:()=>[],retained:async()=>currentRetained}
+ const impacts=new TeamPurgeImpactService(pool,input=>inspectTeamPurgeNativeInventory(input,observation,signal))
+ const loop=native.ctx.get('agentLoop') as unknown as {withSessionQuiescence:NativeQuiescence}
+ const nativeOps=createTeamPurgeNativeOperations(observation,native.store,loop.withSessionQuiescence.bind(loop))
+ let drop=false,interruptNative=true,swapNativeOwnership=false
+ const purge=async(...args:Parameters<typeof nativeOps.purge>)=>{
+  if(swapNativeOwnership){
+   currentRetained=[conversation.id]
+   try{await nativeOps.purge(...args)}finally{currentRetained=[neighbor.id];swapNativeOwnership=false}
+   return
+  }
+  await nativeOps.purge(...args)
+  if(interruptNative){interruptNative=false;throw Error('原生日志已删除，数据库回执未保存')}
+ }
+ const makeService=()=>new TeamPurgeService(pool,identity,impacts,{prepare:(actor,input,lease,signal,evidence)=>nativeOps.prepare({ownerId:actor.ownerId,...input},
+  ()=>readTeamPurgeNativePreparationSource(pool,actor,input),lease,signal,evidence),purge})
+ const scopes=async()=>(await new BusinessScopeService(pool).list(owner)).map(team=>team.scope)
+ const impactHandler=createTeamPurgeImpactHandler(owner,scopes,async()=>impacts),purgeHandler=createTeamPurgeHandler(owner,scopes,async()=>makeService())
+ const client=createTeamPurgeImpactApi(async(endpoint,payload)=>{
+  if(endpoint.endsWith('/impact'))return impactHandler(payload,seal)
+  const result=await purgeHandler(endpoint,payload,seal,signal)
+  if(drop&&endpoint.endsWith('/confirm')){drop=false;throw Error('回包丢失')}
+  return result
+ },owner)
+ const impact=await client.inspect(scope)
+ assert.ok(impact.recoveryPoints.total>0);assert.equal(affected(impact,'tasks'),1)
+ assert.equal(retained(impact,'published-copies'),1)
+ assert.equal(impact.native.state==='observed'&&impact.native.shared,1)
+ const request={requestId:randomUUID(),scope,archiveRequestId,impactHash:impact.impactHash}
+ await assert.rejects(client.confirm({...request,impactHash:'f'.repeat(64)}),{code:'teloa/version-conflict'})
+ assert.equal(await client.status(scope),null)
+ swapNativeOwnership=true
+ await assert.rejects(client.confirm(request),{code:'teloa/version-conflict'})
+ assert.ok(await native.store.stat(conversation.id));assert.ok(await native.store.stat(neighbor.id))
+ assert.equal((await client.status(scope))?.state,'started')
+ await assert.rejects(client.confirm(request),/原生日志已删除/)
+ assert.equal((await client.status(scope))?.state,'started')
+ assert.ok((await tasks.list(owner,{})).some(item=>item.id===task.id))
+ assert.equal(await native.store.stat(conversation.id),undefined)
+ drop=true
+ await assert.rejects(client.confirm(request),/回包丢失/)
+ const receipt=await client.status(scope)
+ assert.equal(receipt?.state,'completed');assert.equal(receipt?.requestId,request.requestId)
+ assert.deepEqual(await client.confirm(request),receipt)
+ assert.equal((await scopes()).includes(scope),false)
+ assert.equal((await pool.query('select 1 from teloa_tasks where id=$1',[task.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_team_configuration_revisions where owner_id=$1 and scope=$2',[owner,scope])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_industry_loads where id=$1',[load.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_artifacts where id=$1',[artifact.artifactId])).rowCount,0)
+ assert.deepEqual(await artifacts.list(owner,{artifactId:copy.artifactId}),savedCopy)
+ assert.equal((await market.get({...actor,kind:'human'},{contentId:content.id})).hash,content.hash)
+ assert.deepEqual((await native.store.list()).map(item=>item.header.id),[neighbor.id])
+ const other=createTeamPurgeHandler(randomUUID(),async()=>[scope],async()=>makeService())
+ assert.equal(await other('team-work/purge/status',{scope},seal,signal),null)
+ await assert.rejects(loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:load.space.version}}),{code:'teloa/conflict'})
+})
 test('真实数据库到原生目录、本人宿主与客户端：补齐上下文和项目会话，跨范围子链保留且正文不外发',async t=>{
  const f=await fixture(),native=await nativeInventoryStore(t),root=await native.seed('root'),child=await native.seed('child',{origin:'subagent',parentSession:root.id,delegationDepth:1})
  await native.seed('nested',{origin:'subagent',parentSession:child.id,delegationDepth:2});await native.seed('fork',{parentSession:root.id});await native.seed('project-only')
@@ -94,6 +174,16 @@ test('真实归档团队盘点区分独占员工与共享身份，列出项目�
  assert.deepEqual(again,first);assert.equal(affected(first,'loads'),1);assert.equal(affected(first,'employees'),1);assert.equal(retained(first,'shared-employees'),1);assert.equal(affected(first,'tasks'),1);assert.equal(affected(first,'projects'),1);assert.equal(affected(first,'project-context'),1);assert.equal(first.references.projectShares,1)
  assert.ok(first.recoveryPoints.total>=3);assert.equal(first.recoveryPoints.items[0]!.version,before.revision!.version);assert.deepEqual(await revisions.current(f.actor,{scope:f.scope}),before)
  assert.deepEqual(await f.roles.get(f.owner,f.shared.id),f.shared);assert.ok(!(JSON.stringify(first).includes('不可泄漏')));assert.deepEqual(first.externalChecks,['native-store','managed-files'])
+ const purge=new TeamPurgeService(pool,identity,f.service,{prepare:async()=>assert.fail('未完整核对范围时不得关闭会话'),purge:async()=>assert.fail('未完整核对范围时不得执行清除')})
+ const seal={assertCurrent(){}},input={scope:f.scope,requestId:randomUUID(),archiveRequestId:first.archiveRequestId,impactHash:first.impactHash}
+ await assert.rejects(purge.execute(f.actor,input,seal,new AbortController().signal),error=>{
+  const failure=error as {code:string;details:{areas:string[]}}
+  assert.equal(failure.code,'teloa/dependency-unavailable')
+  assert.ok(failure.details.areas.includes('shared-references'))
+  return true
+ })
+ assert.equal(await purge.status(f.owner,{scope:f.scope},seal),null)
+ assert.deepEqual(await f.inspect(),first)
 })
 test('盘点按本人和业务隔离，不允许通用范围或伪造许可，也不把待归档当作已归档',async()=>{
  const f=await fixture(),other=await fixture();await f.archive()

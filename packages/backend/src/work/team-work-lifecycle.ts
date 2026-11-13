@@ -30,7 +30,9 @@ export async function initializeTeamWorkLifecycle(pool:Pool):Promise<void>{await
   request_spec jsonb not null,receipt jsonb not null,receipt_hash text not null check(receipt_hash ~ '^[a-f0-9]{64}$'),created_at timestamptz not null,
   primary key(owner_id,request_id),unique(owner_id,archive_request_id)
  );
- create or replace function teloa_keep_team_work_resumption() returns trigger language plpgsql as $$ begin raise exception 'team work resumptions are immutable';end $$;
+ create or replace function teloa_keep_team_work_resumption() returns trigger language plpgsql as $$ begin
+ if TG_OP='DELETE' and teloa_team_purge_row_admitted(TG_TABLE_NAME,to_jsonb(old),jsonb_build_object('owner_id',old.owner_id,'request_id',old.request_id)) then return old;end if;
+ raise exception 'team work resumptions are immutable';end $$;
  drop trigger if exists teloa_team_work_resumption_immutable on teloa_team_work_resumptions;
  create trigger teloa_team_work_resumption_immutable before update or delete on teloa_team_work_resumptions for each row execute function teloa_keep_team_work_resumption();
  `)}

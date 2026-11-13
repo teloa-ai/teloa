@@ -67,6 +67,7 @@ export { RoleReadinessService,type RoleReadinessPorts } from './work/role-readin
 export type {RoleIndustryConnectionReadiness} from './work/role-industry-connection-readiness.ts'
 export {TeamWorkResumeService,type TeamWorkResumeAuthority} from './work/team-work-resume.ts'
 export {TeamPurgeImpactService} from './work/team-purge-impact.ts'
+export {TeamPurgeService} from './work/team-purge.ts'
 export {TeamPurgeCommandService,type TeamPurgeCommandRequest,type TeamPurgeCommand,type TeamPurgeCommandPorts} from './work/team-purge-commands.ts'
 export {TeamPurgeManifestStore,readTeamPurgeManifestBody,teamPurgeManifestCommand,type TeamPurgeManifest,type TeamPurgeManifestBody,type TeamPurgeDatabaseRow,type TeamPurgeNativeTarget,type TeamPurgeNativeSnapshot,type TeamPurgeManagedFile} from './work/team-purge-manifests.ts'
 export {readTeamPurgeNativeManifest,type TeamPurgeNativeManifest} from './work/team-purge-manifests.ts'

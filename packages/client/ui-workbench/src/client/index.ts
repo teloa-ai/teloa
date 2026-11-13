@@ -352,7 +352,7 @@ export async function apply(ctx: Context): Promise<void> {
   ])
   const callWithReceipt=createPendingReceiptRpc(async(endpoint,payload,signal)=>{
     const result=await connection.rpc.call('/teloa',endpoint,payload,signal)
-    if(result.ok&&result.value&&adoptionResults.has(endpoint))marketAdoptionsChanged()
+    if(result.ok&&result.value&&(adoptionResults.has(endpoint)||endpoint.startsWith('team-work/purge/')&&typeof result.value==='object'&&'state' in result.value&&result.value.state==='completed'))marketAdoptionsChanged()
     return result
   },()=>receiptChanged())
   const call=async(endpoint:string,payload:unknown,signal?:AbortSignal)=>{
@@ -398,7 +398,7 @@ export async function apply(ctx: Context): Promise<void> {
   const knowledgeAdoptionApi=createKnowledgeAdoptionApi(call,'local:teloa-owner',journal('teloa.knowledge-adoption/v1'))
   const teamConfigurationRestoreApi=createTeamConfigurationRestoreApi(call,'local:teloa-owner',journal('teloa.team-configuration-restore/v1'))
   const teamWorkResumeApi=createTeamWorkResumeApi(call,'local:teloa-owner',journal('teloa.team-work-resume/v1'))
-  const teamPurgeImpactApi=createTeamPurgeImpactApi(call,'local:teloa-owner')
+  const teamPurgeImpactApi=createTeamPurgeImpactApi(call,'local:teloa-owner',journal('teloa.team-purge/v1'))
   // 版本在装配时读一次；读不到按个人版处理，不阻塞界面。
   void configureEdition(createEditionApi(call))
   const businessTaskApi=createBusinessTaskApi(async(endpoint,payload)=>{const result=await callWithReceipt(endpoint,payload);if(!result.ok)throw Object.assign(Error(result.error.message),{rejected:true,code:result.error.code});return result.value},journal('teloa.business-task/v1'),'local:teloa-owner')

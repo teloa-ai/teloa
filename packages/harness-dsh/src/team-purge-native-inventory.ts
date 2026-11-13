@@ -16,10 +16,10 @@ const id=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.
 const count=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>=0
 type Node={header:SessionHeader;stored?:SessionPersistenceSnapshot;attached:boolean}
 function freeze<T>(value:T):T{if(value&&typeof value==='object'){for(const child of Object.values(value))freeze(child);Object.freeze(value)}return value}
-export type TeamPurgeNativeSelectionTarget=Readonly<{header?:SessionHeader;stored?:SessionPersistenceSnapshot;attached:boolean;sessionId:string;ownership:'team'|'shared'|'unresolved';referenceHash:string}>
+export type TeamPurgeNativeSelectionTarget=Readonly<{header?:SessionHeader;stored?:SessionPersistenceSnapshot;attached:boolean;sessionId:string;ownership:'team'|'shared'|'unresolved';referenceHash:string;depth:number}>
 export type TeamPurgeNativeSelection=Extract<TeamPurgeNativeInventory,{state:'unavailable'}>|Readonly<{state:'observed';inventory:Extract<TeamPurgeNativeInventory,{state:'observed'}>;ownershipHash:string;targets:readonly TeamPurgeNativeSelectionTarget[]}>
 export async function readTeamPurgeRetainedSessions(owner:string,repository:ConversationService['repository']):Promise<readonly string[]>{
- return (await repository.read()).filter(row=>row.ownerId!==owner||row.purpose==='assistant').map(row=>row.sessionId)
+ return (await repository.read()).filter(row=>row.ownerId!==owner||row.purpose==='assistant'||row.purpose==='task-run'||row.requestId!==undefined).map(row=>row.sessionId)
 }
 
 /** 一次只读目录扫描，不恢复 Agent、不 flush、不读取正文或附件。观察结果不能用于删除准入。 */
@@ -95,7 +95,7 @@ export async function inspectTeamPurgeNativeSelection(input:{scope:string;refere
    if(node&&(node.header.version!==4||stored&&stored.formatStatus!=='current'))value.unsupported++
    if(stored?.sizeBytes!==undefined)value.bytes+=stored.sizeBytes;else value.unknownBytes++
    const referenceHash=digest({scope:input.scope,sessionId,state:reference.state,evidence:reference.evidence,protectedBy:reference.protectedBy})
-   targets.push({...node,sessionId,ownership:reference.state,referenceHash,attached:node?.attached??false})
+   targets.push({...node,sessionId,ownership:reference.state,referenceHash,attached:node?.attached??false,depth:reference.ancestors.length})
    facts.push([sessionId,referenceHash,state,stored?{revision:stored.revision,format:stored.formatStatus??null,events:stored.eventCount??null,bytes:stored.sizeBytes??null}:null])
   }
   const forks=[...nodes].filter(([sessionId,node])=>!selected.has(sessionId)&&node.header.origin!=='subagent'&&node.header.parentSession&&selected.has(node.header.parentSession)).map(([sessionId,node])=>[sessionId,digest(headerIdentity(node.header))]).sort(([a],[b])=>a!<b!?-1:a!>b!?1:0)

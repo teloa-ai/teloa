@@ -1,0 +1,80 @@
+import type {PoolClient} from 'pg'
+import {WorkError} from '@teloa/contract'
+import {teamPurgeManifestEvidenceHash as hash,type TeamPurgeDatabaseRow,type TeamPurgeManifest} from './team-purge-manifests.ts'
+
+// Order follows the load history foreign keys. Source contents and library entries are shared.
+const tables=[
+ {table:'teloa_industry_load_request_repairs',keys:['owner_id','request_id'],scope:'t.original_load_id in (select id from loads) or t.corrected_load_id in (select id from loads)'},
+ {table:'teloa_industry_load_upgrade_requests',keys:['owner_id','request_id'],scope:'t.load_id in (select id from loads) or t.successor_load_id in (select id from loads)'},
+ {table:'teloa_industry_upgrade_plans',keys:['owner_id','successor_load_id'],scope:'t.load_id in (select id from loads) or t.successor_load_id in (select id from loads)'},
+ {table:'teloa_industry_load_requests',keys:['owner_id','request_id'],scope:'t.load_id in (select id from loads)'},
+ {table:'teloa_industry_load_unload_requests',keys:['owner_id','request_id'],scope:'t.load_id in (select id from loads)'},
+ {table:'teloa_market_team_adoption_requests',keys:['owner_id','request_id'],scope:'t.scope=$2'},
+ {table:'teloa_industry_automatic_update_policies',keys:['owner_id','scope','package_key','revision'],scope:'t.scope=$2'},
+ {table:'teloa_industry_load_items',keys:['load_id','local_id'],scope:'t.load_id in (select id from loads)'},
+ {table:'teloa_industry_loads',keys:['id'],scope:'t.scope=$2'},
+] as const
+const root=`with loads as materialized(select id from public.teloa_industry_loads where owner_id=$1 and scope=$2)`
+const fixed=new Map<string,typeof tables[number]>(tables.map(item=>[item.table,item]))
+const conflict=()=>new WorkError('teloa/version-conflict','原归档团队的业务包记录已经变化，请核对原清单。')
+const ownerClause=(table:string)=>table==='teloa_industry_load_items'?'true':'t.owner_id=$1'
+const sqlHash="encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex')"
+
+export function teamPurgePackageRows(manifest:TeamPurgeManifest){return manifest.body.database.rows.filter(row=>fixed.has(row.table)&&row.action==='purge')}
+
+export async function readTeamPurgePackageRecords(db:PoolClient,owner:string,scope:string,lock=false){
+ const rows:TeamPurgeDatabaseRow[]=[],referenceHash=hash({owner,scope})
+ for(const item of tables){
+  const key=item.keys.map(column=>`'${column}',t.${column}`).join(',')
+  const facts=(await db.query(`${root} select jsonb_build_object(${key}) key,${sqlHash} row_hash
+   from public.${item.table} t where (${item.scope}) and ${ownerClause(item.table)}
+   order by ${item.keys.map(column=>'t.'+column).join(',')} limit 10001${lock?' for update of t nowait':''}`,[owner,scope])).rows
+  if(rows.length+facts.length>10000)throw new WorkError('teloa/dependency-unavailable','团队的业务包记录超过单次清除上限。')
+  rows.push(...facts.map(row=>({table:item.table,key:row.key,rowHash:row.row_hash,action:'purge' as const,referenceHash})))
+ }
+ return rows
+}
+
+/** Only ordinary, archived load histories are removed here. Runtime adoption and shared lineage are checked before a command starts. */
+export async function checkTeamPurgePackageReferences(db:PoolClient,owner:string,scope:string){
+ const rows=(await db.query(`${root}, items as (select instance_id from teloa_industry_load_items where load_id in (select id from loads))
+  select 'package-instances' reason where
+   exists(select 1 from teloa_industry_role_instances where owner_id=$1 and load_id in (select id from loads)) or
+   exists(select 1 from teloa_industry_knowledge_instances where owner_id=$1 and load_id in (select id from loads)) or
+   exists(select 1 from teloa_industry_data_source_instances where load_id in (select id from loads)) or
+   exists(select 1 from teloa_industry_execution_tool_instances where load_id in (select id from loads)) or
+   exists(select 1 from teloa_industry_mcp_instances where load_id in (select id from loads)) or
+   exists(select 1 from teloa_industry_plugin_instances where load_id in (select id from loads)) or
+   exists(select 1 from teloa_skill_install_usages where load_id in (select id from loads)) or
+   exists(select 1 from teloa_application_adoptions where load_id in (select id from loads)) or
+   exists(select 1 from teloa_package_knowledge_adoptions where load_id in (select id from loads))
+  union all select 'restored-loads' where exists(select 1 from teloa_industry_load_restorations where load_id in (select id from loads) or source_load_id in (select id from loads))
+  union all select 'shared-loads' where
+   exists(select 1 from teloa_industry_loads l where l.id not in (select id from loads) and (l.reloads in (select id from loads) or l.supersedes in (select id from loads) or l.restores in (select id from loads))) or
+   exists(select 1 from teloa_industry_load_items i where i.load_id not in (select id from loads) and i.carried_from in (select instance_id from items)) or
+   exists(select 1 from teloa_team_configuration_plan_source_refs where load_id in (select id from loads) and (owner_id,scope) is distinct from ($1,$2))
+  order by 1`,[owner,scope])).rows
+ return rows.map(row=>row.reason as string)
+}
+
+/** Run after the configuration and plan steps in the same transaction. */
+export async function lockTeamPurgePackageRecords(db:PoolClient,manifest:TeamPurgeManifest,check:()=>void){
+ const rows=teamPurgePackageRows(manifest),{ownerId,scope}=manifest.body
+ if(!rows.length)return async()=>{}
+ const actual=await readTeamPurgePackageRecords(db,ownerId,scope,true),expected=new Set(rows.map(row=>hash(row)))
+ check();if(actual.length!==expected.size||actual.some(row=>!expected.has(hash(row))))throw conflict()
+ if((await checkTeamPurgePackageReferences(db,ownerId,scope)).length)throw conflict()
+ check()
+ return async(validate:()=>void)=>{
+  for(const item of tables){
+   const selected=rows.filter(row=>row.table===item.table)
+   if(!selected.length)continue
+   const byKey=item.keys.map(column=>`t.${column}=pinned.${column}`).join(' and ')
+   const removed=await db.query(`${root} delete from public.${item.table} t using jsonb_to_recordset($3::jsonb) input(key jsonb,hash text),
+    lateral jsonb_populate_record(null::public.${item.table},input.key) pinned
+    where (${item.scope}) and ${ownerClause(item.table)} and ${byKey} and ${sqlHash}=input.hash`,
+   [ownerId,scope,JSON.stringify(selected.map(row=>({key:row.key,hash:row.rowHash})))])
+   validate();if(removed.rowCount!==selected.length)throw conflict()
+  }
+ }
+}

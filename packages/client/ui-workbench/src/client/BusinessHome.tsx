@@ -40,6 +40,7 @@ export type BusinessHomeProps = {
     goComposition?: (target: CompositionTarget) => void;
     /** 新业务的统一入口由宿主传入；旧市场入口保留为它的一项选择。 */
     createEntry?: ReactNode;
+    lifecycleRecovery?: ReactNode;
     builderDirectory?: ReactNode;
     market?: () => void;
 };
@@ -93,7 +94,7 @@ function SpaceCard({ card, tone, open, openStaff, connect, goComposition }: { ca
  * 业务台账首页（原型 B3）：按业务范围一张张卡，每张卡先讲此刻的处境，再给一个直接动作。
  * 三个数都来自 `business-home-presentation.ts` 的纯函数，本组件只负责排版与接线。
  */
-export function BusinessHome({ labels, directory, roles, dataSources, attention, tasks, loads, plans, sourceObservations, open, openStaff, connect, addBusiness, creationReady=true, createEntry, builderDirectory, market, goComposition }: BusinessHomeProps) {
+export function BusinessHome({ labels, directory, roles, dataSources, attention, tasks, loads, plans, sourceObservations, open, openStaff, connect, addBusiness, creationReady=true, createEntry, lifecycleRecovery, builderDirectory, market, goComposition }: BusinessHomeProps) {
     const { t, locale, number } = useI18n();
     const names = businessScopeNames(labels, {general:t('business.scope.general'),SOC:t('business.scope.soc'),AppSec:t('business.scope.appsec')});
     const cards = businessHomeCards(labels.map(label=>({...label,title:names[label.scope]??label.title})), { roles, dataSources, attention, tasks, locale, ...(loads ? { loads } : {}), ...(plans ? { plans } : {}), ...(sourceObservations ? { sourceObservations } : {}) });
@@ -112,6 +113,7 @@ export function BusinessHome({ labels, directory, roles, dataSources, attention,
                   : <details ref={createControlRef} className={clsx(css.createControl, createOpen && css.createOpen)} open={createOpen} onToggle={event => setCreateOpen(event.currentTarget.open)}><summary aria-controls="business-create-entry">{t('business.home.add')}</summary><div id="business-create-entry" className={css.create}>{createEntry}</div></details>}
             </header>
             {!creationReady&&<p role="status">{t('business.daily.readyWaiting')}</p>}
+            {lifecycleRecovery}
             <div className={css.cardList}>
                 {directory.status === 'loading' && <div className={css.empty} role="status"><p>{t('business.home.directory.loading')}</p></div>}
                 {directory.status === 'failed' && <div className={base.error} role="alert">

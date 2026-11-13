@@ -1,6 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
-import type {SessionHeader,SessionEvent} from '@deepseek-ai/dsh-session'
-import {readTeamPurgeNativeManifest,type TeamPurgeNativeManifest,type TeamPurgeNativeTarget,type TeamPurgeNativeSnapshot,type TeamPurgeNativePreparationSource,type WorkAccessLease} from '@teloa/backend'
+import type {SessionId,SessionHeader,SessionEvent} from '@deepseek-ai/dsh-session'
+import type {SessionPersistence} from '@deepseek-ai/dsh-session-persistence'
+import {readTeamPurgeNativeManifest,type TeamPurgeManifest,type TeamPurgeSessionReference,type TeamPurgeNativeManifest,type TeamPurgeNativeTarget,type TeamPurgeNativeSnapshot,type TeamPurgeNativePreparationSource,type WorkAccessLease} from '@teloa/backend'
 import {WorkError,isBusinessScopeKey,isRecord} from '@teloa/contract'
 import {inspectTeamPurgeNativeSelection,teamPurgeNativeEvidenceHash as hash,teamPurgeNativeHeaderIdentity as headerIdentity,type TeamPurgeNativeSelection,type TeamPurgeNativeObservationPorts} from './team-purge-native-inventory.ts'
 
@@ -12,6 +13,12 @@ export type TeamPurgeNativePreparationPorts=TeamPurgeNativeObservationPorts&{
  inspect?:((sessionId:string,signal:AbortSignal)=>Promise<TeamPurgeNativeRead>)|undefined
  quiesce?:(<T>(ids:readonly string[],lease:Readonly<{assertCurrent:()=>undefined}>,operation:(input:TeamPurgeNativeQuiescence)=>Promise<T>,signal:AbortSignal)=>Promise<T>)|undefined
 }
+type NativeReceipt={sessionId:string;requestId:string;snapshotHash:string;manifestHash:string;files:TeamPurgeNativeSnapshot['files']}
+type NativePurgeStore=SessionPersistence&{
+ inspectPurgeSnapshot:(id:SessionId,options:{signal:AbortSignal})=>Promise<TeamPurgeNativeRead>
+ purgeWithAdmission:(id:SessionId,request:{requestId:string;snapshotHash:string;manifestHash:string},admit:()=>Readonly<{assertCurrent:()=>undefined}>,options:{signal:AbortSignal})=>Promise<NativeReceipt>
+}
+export type NativeQuiescence=NonNullable<TeamPurgeNativePreparationPorts['quiesce']>
 type Blocker=TeamPurgeNativeManifest['blockedBy'][number]
 type Observed=Extract<TeamPurgeNativeSelection,{state:'observed'}>
 const invalid=()=>new WorkError('teloa/invalid-host-response','原生清单准备端口与本人、归档或固定会话不一致。')
@@ -19,6 +26,59 @@ const protectedError=(error:unknown)=>error instanceof WorkError&&['teloa/forbid
 function assertLease(lease:WorkAccessLease){
  if(!lease||typeof lease.assertCurrent!=='function')throw new WorkError('teloa/forbidden','准备清除需要当前本人许可。')
  const result:unknown=lease.assertCurrent();if(result!==undefined){void Promise.resolve(result).catch(()=>{});throw new WorkError('teloa/forbidden','准备清除需要同步的当前许可。')}
+}
+function hasManagedAttachment(value:unknown):boolean{
+ if(Array.isArray(value))return value.some(hasManagedAttachment)
+ if(!isRecord(value))return false
+ return typeof value.attachmentId==='string'||Object.values(value).some(hasManagedAttachment)
+}
+
+/** Only the confirmed set may be deleted. Native receipts admit retries even when the original log is gone. */
+export function createTeamPurgeNativeOperations(observe:TeamPurgeNativeObservationPorts,persistence:SessionPersistence,quiesce:NativeQuiescence){
+ const store=persistence as NativePurgeStore
+ const unsupported=()=>new WorkError('teloa/dependency-unavailable','当前会话或附件存储尚未接通永久清除。',{areas:['native-store']})
+ const changed=()=>new WorkError('teloa/version-conflict','原生会话归属或共享引用已变化，请核对原清除请求。')
+ return {
+  prepare:(context:TeamPurgeNativePreparationContext,source:TeamPurgeNativePreparationPorts['source'],lease:WorkAccessLease,signal:AbortSignal,expectedEvidenceHash:string)=>
+   prepareTeamPurgeNativeManifest(context,{...observe,source,quiesce,inspect:async(id,operationSignal)=>{
+    if(typeof store.inspectPurgeSnapshot!=='function'||typeof store.purgeWithAdmission!=='function')throw unsupported()
+    const snapshot=await store.inspectPurgeSnapshot(id as SessionId,{signal:operationSignal})
+    if(snapshot.events.some(hasManagedAttachment))throw new WorkError('teloa/dependency-unavailable','会话含受管附件，需要先核对所有共享引用。',{areas:['managed-files']})
+    return snapshot
+   }},lease,signal,expectedEvidenceHash),
+  async purge(manifest:TeamPurgeManifest,verify:()=>Promise<readonly TeamPurgeSessionReference[]>,lease:WorkAccessLease,signal:AbortSignal){
+   if(typeof store.purgeWithAdmission!=='function')throw unsupported()
+   const {scope,requestId,native}=manifest.body,targets=native.sessions.filter(row=>row.action==='purge')
+   if(!targets.length)return
+   const ids=targets.map(row=>row.sessionId)
+   const seal=Object.freeze({assertCurrent(){signal.throwIfAborted();assertLease(lease);return undefined}})
+   await quiesce(ids,seal,async held=>{
+    held.assertCurrent()
+    const selected=await inspectTeamPurgeNativeSelection({scope,references:await verify()},observe,held.signal)
+    if(selected.state!=='observed')throw unsupported()
+    const current=new Map(selected.targets.map(row=>[row.sessionId,row])),fixed=new Map(native.sessions.map(row=>[row.sessionId,row]))
+    if(selected.targets.some(row=>row.ownership!=='shared'&&fixed.get(row.sessionId)?.action!=='purge'))throw changed()
+    const matches=(target:TeamPurgeNativeTarget,row:Observed['targets'][number]|undefined)=>row?.ownership==='team'&&row.referenceHash===target.referenceHash&&!row.attached
+    for(const target of targets){
+     const row=current.get(target.sessionId)
+     if((row?.stored||row?.attached)&&!matches(target,row))throw changed()
+    }
+    const ordered=[...targets].sort((a,b)=>(current.get(b.sessionId)?.depth??0)-(current.get(a.sessionId)?.depth??0))
+    for(const target of ordered){
+     held.assertCurrent()
+     const {sessionId,snapshot}=target,{snapshotHash,manifestHash,files}=snapshot
+     const row=current.get(sessionId)
+     // Remove leaves before parents. A missing row can replay an existing native receipt, but cannot authorize new deletion.
+     const receipt=await store.purgeWithAdmission(sessionId as SessionId,{requestId,snapshotHash,manifestHash},()=>{
+      held.assertCurrent()
+      if(!matches(target,row))throw changed()
+      return Object.freeze({assertCurrent:held.assertCurrent})
+     },{signal:held.signal})
+     if(receipt.sessionId!==sessionId||receipt.requestId!==requestId||receipt.snapshotHash!==snapshotHash||receipt.manifestHash!==manifestHash||!isDeepStrictEqual(receipt.files,files))throw invalid()
+    }
+   },signal)
+  },
+ }
 }
 function blockers(selection:TeamPurgeNativeSelection):Blocker[]{
  if(selection.state==='unavailable')return [selection.reason==='limit'?'limit':'not-scanned']
@@ -37,7 +97,7 @@ function blockers(selection:TeamPurgeNativeSelection):Blocker[]{
  * 共享会话不关闭、不读正文。只返回清单元数据；无数据库保存、日志删除或模型调用。
  * 观察不是跨存储事务，真正执行仍须按原清单逐步核验当前权限、引用和存储写锁。
  */
-export async function prepareTeamPurgeNativeManifest(context:TeamPurgeNativePreparationContext,ports:TeamPurgeNativePreparationPorts,lease:WorkAccessLease,signal:AbortSignal):Promise<TeamPurgeNativeManifest>{
+export async function prepareTeamPurgeNativeManifest(context:TeamPurgeNativePreparationContext,ports:TeamPurgeNativePreparationPorts,lease:WorkAccessLease,signal:AbortSignal,expectedEvidenceHash?:string):Promise<TeamPurgeNativeManifest>{
  if(!context||typeof context.ownerId!=='string'||!context.ownerId.trim()||context.ownerId.length>128||!isBusinessScopeKey(context.scope)||context.scope==='general'||typeof context.archiveRequestId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(context.archiveRequestId))throw new WorkError('teloa/invalid-input','准备清除的本人或原归档身份不完整。')
  context=Object.freeze({ownerId:context.ownerId,scope:context.scope,archiveRequestId:context.archiveRequestId})
  let active=true
@@ -59,6 +119,7 @@ export async function prepareTeamPurgeNativeManifest(context:TeamPurgeNativePrep
  try{
   check();const first=await observe(signal,check),initial=blockers(first)
   if(initial.length||first.state!=='observed')return section(first,initial)
+  if(expectedEvidenceHash&&first.inventory.evidenceHash!==expectedEvidenceHash)return section(first,['source-changed'])
   const ids=Object.freeze(first.targets.filter(row=>row.ownership==='team').map(row=>row.sessionId).sort())
   const prepare=async(baseline:Observed,operationSignal:AbortSignal,assertCurrent:()=>void):Promise<TeamPurgeNativeManifest>=>{
    const snapshots=new Map<string,TeamPurgeNativeTarget>(),blocked=new Set<Blocker>()
@@ -73,6 +134,7 @@ export async function prepareTeamPurgeNativeManifest(context:TeamPurgeNativePrep
      snapshots.set(row.sessionId,checked)
     }catch(error){
      assertCurrent()
+     if(error instanceof WorkError&&error.code==='teloa/dependency-unavailable')throw error
      const name=error instanceof Error?error.name:''
      blocked.add(name==='SessionAlreadyOwnedError'||name==='SessionOwnershipLostError'?'active-writer':name==='SessionPersistenceNotFoundError'?'missing-content':name==='SessionPurgeUnsupportedError'?'unsupported-store':'not-scanned')
      break
@@ -100,6 +162,6 @@ export async function prepareTeamPurgeNativeManifest(context:TeamPurgeNativePrep
     current();return prepared
    },signal)
    check();if(!entered||!prepared||result!==prepared)throw invalid();return result
-  }catch(error){check();if(protectedError(error))throw error;return section(first,['active-writer'])}
+ }catch(error){check();if(protectedError(error)||error instanceof WorkError&&error.code==='teloa/dependency-unavailable')throw error;return section(first,['active-writer'])}
  }finally{active=false}
 }

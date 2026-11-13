@@ -1,8 +1,8 @@
-import type {Pool} from 'pg'
+import type {Pool,PoolClient} from 'pg'
 import {WorkError,readTeamPurgeImpactRequest,readTeamPurgeImpact,readTeamPurgeNativeInventory,teamPurgeAreas,teamPurgeRetainedAreas,type TeamPurgeImpact,type TeamPurgeNativeInventory} from '@teloa/contract'
 import type {TeamConfigurationActor} from './team-configuration-revisions.ts'
 import {teamConfigurationHash as hash} from './team-configuration-composition.ts'
-import {teamPurgeSessionReferenceCtes,teamPurgeGroupedReferencesSql,readTeamPurgeSessionReferences,type TeamPurgeSessionReference} from './team-purge-session-references.ts'
+import {teamPurgeSessionReferenceCtes,teamPurgeGroupedReferencesSql,teamPurgeUnhandledSessionReferencesSql,readTeamPurgeSessionReferences,type TeamPurgeSessionReference} from './team-purge-session-references.ts'
 export type TeamPurgeNativeInspectionPort=(input:{scope:string;references:readonly TeamPurgeSessionReference[]})=>Promise<TeamPurgeNativeInventory>
 
 // 只读取真实业务归属，原生会话正文和宿主文件仍必须经其各自存储核对。
@@ -46,6 +46,7 @@ const selections={
  'knowledge-sources':'select * from knowledge_sources where exclusive',
  'native-links':'select session_id from native_scope_sessions',
  'nativeReferences':'select * from native_reference_facts where session_id in(select session_id from native_scope_sessions)',
+ 'unhandledNativeReferences':teamPurgeUnhandledSessionReferencesSql,
  'shared-employees':'select * from roles where not exclusive',
  'shared-knowledge':'select * from knowledge where not exclusive',
  'shared-knowledge-sources':'select * from knowledge_sources where not exclusive',
@@ -69,6 +70,14 @@ const selections={
  'projectContexts':'select c.* from teloa_project_contexts c join projects p on p.id=c.project_id',
  'projectContextVersions':'select v.* from teloa_project_context_revisions v join teloa_project_context_entries e on e.id=v.entry_id join projects p on p.id=e.project_id',
  'knowledgeVersions':'select v.* from teloa_knowledge_versions v join knowledge_sources k on k.owner_id=v.owner_id and k.id=v.knowledge_id',
+ 'configurationHeads':'select * from teloa_business_configuration_heads where owner_id=$1 and scope_id=$2',
+ 'configurationDrafts':'select * from teloa_business_configuration_drafts where owner_id=$1 and scope_id=$2',
+ 'configurationRuntime':'select * from teloa_business_runtime where owner_id=$1 and scope_id=$2',
+ 'configurationResponsibilities':'select * from teloa_business_responsibilities where owner_id=$1 and scope_id=$2',
+ 'configurationSyncRules':'select * from teloa_business_sync_rules where owner_id=$1 and scope_id=$2',
+ 'localDefinitions':'select * from teloa_business_local_definition_heads where owner_id=$1 and scope_id=$2',
+ 'localDefinitionDrafts':'select * from teloa_business_definition_drafts where owner_id=$1 and scope_id=$2',
+ 'objectSnapshots':'select * from teloa_business_object_snapshots where owner_id=$1 and scope_id=$2',
 } as const
 // 正文只在数据库内摘要；回包无密钥、记忆正文、任务目标或文件路径。每类扫描一次，摘要覆盖行身份，不能用相同数量掩盖替换。
 const inventoryRows=Object.entries(selections).map(([kind,sql])=>`select '${kind}' kind,count(*)::text count,encode(sha256(convert_to(coalesce(string_agg(digest,'' order by digest),''),'UTF8')),'hex') digest from (select encode(sha256(convert_to(to_jsonb(row)::text,'UTF8')),'hex') digest from (${sql}) row) facts`).join(' union all ')
@@ -76,6 +85,20 @@ const inventorySql=scopeFacts+inventoryRows
 // 同一物化引用集合同时供计数、证据摘要和原生父链核对；不为后者重新扫描任务正文及历史。
 const nativeInventorySql=scopeFacts+`, inventory as (${inventoryRows}) select kind,count,digest,null::jsonb native_references from inventory union all
  select '__native',null,null,coalesce(jsonb_agg(to_jsonb(r) order by session_id),'[]'::jsonb) from (${teamPurgeGroupedReferencesSql}) r`
+
+export async function readTeamPurgeDatabaseImpact(db:PoolClient,ownerId:string,scope:string,withNative=false){
+ const row=(await db.query('select s.title,g.state,g.request_id,g.checked_at from teloa_business_scopes s left join teloa_team_work_gates g on g.owner_id=s.owner_id and g.scope=s.scope where s.owner_id=$1 and s.scope=$2',[ownerId,scope])).rows[0]
+ if(!row)throw new WorkError('teloa/forbidden','业务不存在或不属于当前本人。')
+ if(row.state!=='archived')throw new WorkError('teloa/conflict','请先完成团队归档，再核对永久清除影响。')
+ const rows=(await db.query(withNative?nativeInventorySql:inventorySql,[ownerId,scope])).rows
+ const references=withNative?readTeamPurgeSessionReferences(rows.find(r=>r.kind==='__native')?.native_references):null
+ const facts=rows.filter(r=>r.kind!=='__native').map(({kind,count,digest})=>({kind,count,digest})).sort((a,b)=>String(a.kind).localeCompare(String(b.kind))),byKind=new Map(facts.map(f=>[f.kind,f]))
+ const number=(kind:string)=>{const value=Number(byKind.get(kind)?.count);if(!Number.isSafeInteger(value)||value<0)throw new WorkError('teloa/storage-corrupt','清除影响计数不完整。');return value}
+ const items=(await db.query('select version,record_hash,created_at from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 order by version desc limit 20',[ownerId,scope])).rows.map(r=>({version:r.version,hash:r.record_hash,createdAt:r.created_at.toISOString()}))
+ const body:Omit<TeamPurgeImpact,'impactHash'|'native'>={ownerId,scope,title:row.title,archiveRequestId:row.request_id,archivedAt:row.checked_at.toISOString(),affected:teamPurgeAreas.map(kind=>({kind,count:number(kind)})),retained:teamPurgeRetainedAreas.map(kind=>({kind,count:number(kind)})),recoveryPoints:{total:number('recoveries'),items},references:{projectShares:number('projectShares'),otherTeamRecoveryPoints:number('otherTeamRecoveryPoints')},pending:{activeLoads:number('activeLoads'),openTasks:number('openTasks'),openRuns:number('openRuns'),nativeInputs:number('nativeInputs'),dataSyncs:number('dataSyncs')},externalChecks:['native-store','managed-files'],evidenceHash:hash(facts)}
+ const hasBusinessConfiguration=['configurationHeads','configurationDrafts','configurationRuntime','configurationResponsibilities','configurationSyncRules','localDefinitions','localDefinitionDrafts','objectSnapshots'].some(kind=>number(kind)>0)
+ return {body,references,hasBusinessConfiguration,hasUnhandledSessions:number('unhandledNativeReferences')>0}
+}
 
 export class TeamPurgeImpactService{
  readonly pool:Pool
@@ -88,15 +111,8 @@ export class TeamPurgeImpactService{
   let body:Omit<TeamPurgeImpact,'impactHash'|'native'>,references:readonly TeamPurgeSessionReference[]|null=null
   try{
    await db.query('begin isolation level repeatable read read only')
-   const row=(await db.query('select s.title,g.state,g.request_id,g.checked_at from teloa_business_scopes s left join teloa_team_work_gates g on g.owner_id=s.owner_id and g.scope=s.scope where s.owner_id=$1 and s.scope=$2',[actor.ownerId,scope])).rows[0]
-   if(!row)throw new WorkError('teloa/forbidden','业务不存在或不属于当前本人。')
-   if(row.state!=='archived')throw new WorkError('teloa/conflict','请先完成团队归档，再核对永久清除影响。')
-   const rows=(await db.query(this.native?nativeInventorySql:inventorySql,[actor.ownerId,scope])).rows
-   if(this.native)references=readTeamPurgeSessionReferences(rows.find(r=>r.kind==='__native')?.native_references)
-   const facts=rows.filter(r=>r.kind!=='__native').map(({kind,count,digest})=>({kind,count,digest})).sort((a,b)=>String(a.kind).localeCompare(String(b.kind))),byKind=new Map(facts.map(f=>[f.kind,f]))
-   const number=(kind:string)=>{const value=Number(byKind.get(kind)?.count);if(!Number.isSafeInteger(value)||value<0)throw new WorkError('teloa/storage-corrupt','清除影响计数不完整。');return value}
-   const items=(await db.query('select version,record_hash,created_at from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 order by version desc limit 20',[actor.ownerId,scope])).rows.map(r=>({version:r.version,hash:r.record_hash,createdAt:r.created_at.toISOString()}))
-   body={ownerId:actor.ownerId,scope,title:row.title,archiveRequestId:row.request_id,archivedAt:row.checked_at.toISOString(),affected:teamPurgeAreas.map(kind=>({kind,count:number(kind)})),retained:teamPurgeRetainedAreas.map(kind=>({kind,count:number(kind)})),recoveryPoints:{total:number('recoveries'),items},references:{projectShares:number('projectShares'),otherTeamRecoveryPoints:number('otherTeamRecoveryPoints')},pending:{activeLoads:number('activeLoads'),openTasks:number('openTasks'),openRuns:number('openRuns'),nativeInputs:number('nativeInputs'),dataSyncs:number('dataSyncs')},externalChecks:['native-store','managed-files'],evidenceHash:hash(facts)}
+   const snapshot=await readTeamPurgeDatabaseImpact(db,actor.ownerId,scope,!!this.native)
+   body=snapshot.body;references=snapshot.references
    await db.query('commit')
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
   // 外部目录观察不占用数据库连接。盘点不是跨存储事务或后续删除许可。

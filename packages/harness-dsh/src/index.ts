@@ -16,11 +16,12 @@ import {createTeamConfigurationRestoreHandler,teamConfigurationRestoreOwnerEndpo
 import {registerTeamConfigurationChat,teamConfigurationChatToolName} from './team-configuration-chat.ts'
 import type {TeamConfigurationRestoreAuthority} from '@teloa/backend'
 import {createTeamWorkResumeHandler,teamWorkResumeOwnerEndpoints} from './team-work-resume.ts'
-import {TeamWorkResumeService,RoleReadinessService,TeamPurgeImpactService,IndustryAutomaticUpdateService,inspectTeamWorkReadiness,type TeamWorkReadinessPorts,type RoleIndustryConnectionReadiness} from '@teloa/backend'
-import {industryAutomaticUpdateEndpoints} from '@teloa/contract'
+import {TeamWorkResumeService,RoleReadinessService,TeamPurgeImpactService,TeamPurgeService,readTeamPurgeNativePreparationSource,IndustryAutomaticUpdateService,inspectTeamWorkReadiness,type TeamWorkReadinessPorts,type RoleIndustryConnectionReadiness} from '@teloa/backend'
+import {industryAutomaticUpdateEndpoints,teamPurgeOwnerEndpoints} from '@teloa/contract'
 import {createIndustryAutomaticUpdatesHandler} from './industry-automatic-updates.ts'
-import {createTeamPurgeImpactHandler,teamPurgeImpactOwnerEndpoint} from './team-purge-impact.ts'
-import {inspectTeamPurgeNativeInventory,readTeamPurgeRetainedSessions} from './team-purge-native-inventory.ts'
+import {createTeamPurgeHandler,createTeamPurgeImpactHandler,teamPurgeImpactOwnerEndpoint} from './team-purge-impact.ts'
+import {inspectTeamPurgeNativeInventory,readTeamPurgeRetainedSessions,type TeamPurgeNativeObservationPorts} from './team-purge-native-inventory.ts'
+import {createTeamPurgeNativeOperations,type NativeQuiescence} from './team-purge-native-preparation.ts'
 import {TeamConfigurationRestoreService,TeamBusinessConfigurationRestore,TeamApplicationConfigurationRestore,TeamPackageRestorationPlanner} from '@teloa/backend'
 import {PlanCatchupService,PlanOccurrenceService as CatchupOccurrences} from '@teloa/backend'
 import {createPlanCatchupHandler,planCatchupOwnerEndpoints} from './plan-catchup.ts'
@@ -2017,7 +2018,21 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     seal.assertCurrent();return seal
    },
   },async()=>seal.assertCurrent()))
-  const teamPurgeImpactHandler=createTeamPurgeImpactHandler(owner,businessScopeIds,async()=>new TeamPurgeImpactService((await autoDreamPlans()).pool,input=>inspectTeamPurgeNativeInventory(input,{list:signal=>ctx.sessionPersistence.list({signal}),attached:()=>sessionStore.list(),retained:()=>readTeamPurgeRetainedSessions(owner,service.repository)},AbortSignal.timeout(30000))))
+  const purgeNative:TeamPurgeNativeObservationPorts={list:signal=>ctx.sessionPersistence.list({signal}),attached:()=>sessionStore.list(),retained:()=>readTeamPurgeRetainedSessions(owner,service.repository)}
+  const purgeNativeOps=createTeamPurgeNativeOperations(purgeNative,ctx.sessionPersistence,(ids,lease,operation,signal)=>{
+   const loop=ctx.get('agentLoop') as {withSessionQuiescence?:NativeQuiescence}|undefined
+   if(!loop?.withSessionQuiescence)throw new WorkError('teloa/dependency-unavailable','当前运行器无法关闭并固定所选会话。',{areas:['native-store']})
+   return loop.withSessionQuiescence(ids,lease,operation,signal)
+  })
+  const purgeImpact=async()=>new TeamPurgeImpactService((await autoDreamPlans()).pool,input=>inspectTeamPurgeNativeInventory(input,purgeNative,AbortSignal.timeout(30000)))
+  const teamPurgeImpactHandler=createTeamPurgeImpactHandler(owner,businessScopeIds,purgeImpact)
+  const teamPurgeHandler=createTeamPurgeHandler(owner,businessScopeIds,async()=>{
+   const {pool,identity}=await autoDreamPlans()
+   return new TeamPurgeService(pool,identity,await purgeImpact(),{
+    prepare:(actor,input,lease,signal,evidence)=>purgeNativeOps.prepare({ownerId:actor.ownerId,...input},()=>readTeamPurgeNativePreparationSource(pool,actor,input),lease,signal,evidence),
+    purge:purgeNativeOps.purge,
+   })
+  })
   const teamReadiness=async()=>{
    const {pool,service:knowledge}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()},{definitions}=await businessDefinitionServices()
    const readiness=new RoleReadinessService(pool,identity,{
@@ -3519,6 +3534,10 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
       if(endpoint===teamPurgeImpactOwnerEndpoint){
        const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','清除影响仅供本人浏览器连接核对。')}}
        seal.assertCurrent();return {ok:true,value:await teamPurgeImpactHandler(payload,seal)}
+      }
+      if((teamPurgeOwnerEndpoints as readonly string[]).includes(endpoint)){
+       const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','永久清除仅供本人浏览器确认。')}}
+       seal.assertCurrent();return {ok:true,value:await teamPurgeHandler(endpoint,payload,seal,signal)}
       }
       if((industryAutomaticUpdateEndpoints as readonly string[]).includes(endpoint)){
        const seal={assertCurrent:()=>{signal.throwIfAborted();if(peer!==connection.browserPeer)throw new WorkError('teloa/forbidden','自动采用仅供本人浏览器配置。')}}

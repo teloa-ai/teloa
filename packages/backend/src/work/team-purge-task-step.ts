@@ -18,6 +18,7 @@ import {lockTeamPurgePlanRecords} from './team-purge-plan-transaction.ts'
 import {teamPurgePlanReceiptSelection} from './team-purge-plan-adapters.ts'
 import {lockTeamPurgeConfigurationHistory} from './team-purge-configuration-history.ts'
 import {teamPurgeConfigurationReceiptSelection} from './team-purge-configuration-adapters.ts'
+import {lockTeamPurgePackageRecords} from './team-purge-package-records.ts'
 
 const step='task-records/v1' as const
 export type TeamPurgeTaskReceipt=TeamPurgeStepReceipt<typeof step>
@@ -90,6 +91,7 @@ export class TeamPurgeTaskStepService{
    // 正常结项也是先锁任务再读取成果，沿同一方向；在任何删除之前取得完整成果集合锁和全局许可。
    const runStep=await lockTeamPurgeRunRecords(db,manifest,ids,check),planStep=await lockTeamPurgePlanRecords(db,manifest,ids,check)
    const workStep=await lockTeamPurgeWorkRecords(db,manifest,ids,check,runStep.rows,planStep),recordStep=await lockTeamPurgeArtifactRecords(db,manifest,check),configurationStep=await lockTeamPurgeConfigurationHistory(db,manifest,check)
+   const removePackages=await lockTeamPurgePackageRecords(db,manifest,check)
    await verifyReferences(db,manifest,ids,[...artifacts,...workStep.rows,...runStep.rows,...planStep.rows],check)
    await runStep.verify([...artifacts,...workStep.rows,...planStep.rows],check)
    await planStep.verify([...configurationStep.rows,...workStep.rows,...runStep.rows],check)
@@ -110,6 +112,7 @@ export class TeamPurgeTaskStepService{
    const completed=recordStep.prior??await recordStep.remove!(validate,this.identity.now(),command.phaseAt!)
    await configurationStep.remove(validate,this.identity.now(),command.phaseAt!)
    await planStep.remove(validate,this.identity.now(),command.phaseAt!)
+   await removePackages(validate)
    await runStep.remove(validate,this.identity.now(),command.phaseAt!)
    await workStep.remove(validate,this.identity.now(),command.phaseAt!)
    await runStep.verify([],validate)
