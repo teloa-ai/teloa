@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
-import {isMarketTeamResourceKind,marketLibraryInstallLimits,type BusinessScopeLabel,type MarketLibraryInstallTarget} from '@teloa/contract'
+import {isMarketTeamResourceKind,marketLibraryInstallLimits,type BusinessScopeLabel,type MarketLibraryEntry,type MarketLibraryInstallTarget} from '@teloa/contract'
 import {useMarketLibrary} from './MarketLibraryInstall.js'
 import {useMarketModuleCatalog} from './market-module-catalog-context.js'
 import type {MarketModuleCatalogState} from './market-module-catalog-api.js'
@@ -70,10 +70,14 @@ export function MarketModuleDirectory({type,items,query,onQueryChange,open,openC
  const rows=directory.filter(row=>(type==='all'||marketDirectoryType(row.kind)===type)&&(view==='catalog'||row.team||row.sources.some(source=>source.installed||source.adoptions?.length)||row.skillInstallations?.length))
  const q=query.trim().toLocaleLowerCase(),searched=rows.filter(row=>[row.title,row.team?.scope??'',row.identity?.namespace??'',row.identity?.name??'',marketModuleLabel(marketDirectoryType(row.kind),locale),...row.sources.flatMap(source=>[source.title,source.version,source.summary??'',...(source.via??[]).map(use=>use.title),...(source.adoptions??[]).map(use=>use.title)]),...(row.skillInstallations??[]).flatMap(installation=>[installation.fact.record.native.name,installation.fact.record.source.resourceVersion,...installation.uses.flatMap(use=>[use.teamTitle,use.title,use.scope])])].some(value=>value.toLocaleLowerCase().includes(q)))
  const filtered=filterTaxonomyRows(searched,row=>row.taxonomy,taxonomy,configuration)
- const teamResourceAdoption=type==='apps'||isMarketTeamResourceKind(type)
- const adoptionEntries=view==='installed'&&(type==='employees'||teamResourceAdoption)?[...new Map(filtered.flatMap(row=>row.conflict?[]:
-  row.sources.flatMap(({installed})=>installed?.identity&&(type==='employees'?installed.kind==='role':isMarketTeamResourceKind(installed.kind))?
-   [[installed.id,installed] as const]:[]))).values()]:[]
+ const teamResourceAdoption=type==='all'||type==='apps'||isMarketTeamResourceKind(type)
+ const canAdopt=(entry:MarketLibraryEntry)=>entry.identity&&(entry.kind==='role'
+  ?type==='employees'||type==='all'
+  :type!=='employees'&&isMarketTeamResourceKind(entry.kind))
+ const installedEntries=(modules:readonly MarketRuntimeModuleRow[])=>modules.flatMap(row=>row.conflict?[]:
+  row.sources.flatMap(({installed})=>installed&&canAdopt(installed)?[[installed.id,installed] as const]:[]))
+ const visibleAdoptions=view==='installed'&&(type==='employees'||teamResourceAdoption)?new Map(installedEntries(filtered)):undefined
+ const adoptionEntries=type==='all'&&visibleAdoptions?[...new Map(installedEntries(rows)).values()]:[...visibleAdoptions?.values()??[]]
  const positionKey=JSON.stringify([type,view,query,taxonomy])
  const savedPosition=selectedView.position?.key===positionKey?selectedView.position:undefined
  const selectedSource=savedPosition?selectedView.selectedSource:undefined
@@ -193,7 +197,7 @@ export function MarketModuleDirectory({type,items,query,onQueryChange,open,openC
    {batchTooLarge&&<p role="status">{c(`每批最多 ${number(marketLibraryInstallLimits.targets)} 个来源、${number(marketLibraryInstallLimits.resources)} 项模块。`,`Select up to ${number(marketLibraryInstallLimits.targets)} sources and ${number(marketLibraryInstallLimits.resources)} modules per batch.`)}</p>}
   </div>}
   {api&&type==='employees'&&<MarketEmployeePreparation api={api} entries={adoptionEntries} spaces={teamScopes} openLoad={manageTeam} onAdopted={teamResourcesAdopted}/>}
-  {api&&teamResourceAdoption&&<MarketTeamResourcePreparation api={api} entries={adoptionEntries} spaces={teamScopes} openLoad={manageTeam} onAdopted={teamResourcesAdopted}/>}
+  {api&&teamResourceAdoption&&<MarketTeamResourcePreparation api={api} entries={adoptionEntries} visibleEntries={type==='all'?visibleAdoptions:undefined} spaces={teamScopes} openLoad={manageTeam} onAdopted={teamResourcesAdopted}/>}
   {(view==='catalog'||collection.items||readsSkills&&(skillsKnown||skillRuntime.facts.length>0)||showsTeams&&(teamScopes.length>0||teamLoadsKnown||teamLoads.length>0))&&<>
    <p className={css.muted} role="status">{number(filtered.length)} {teams?(view==='installed'?c('个团队','teams'):c('项业务包','business packages')):c('项资源','resources')}{view==='installed'&&!installationsKnown?' · '+c('安装或采用记录尚未完整','Installation or adoption records are incomplete'):view==='catalog'&&!complete?' · '+c('目录尚未完整','Catalog is incomplete'):''}</p>
    {teamCards?<MarketListRows rows={teamCardRows} layout="cards" paginate={false}/>:<ul className={css.list}>{window.items.map(row=>{

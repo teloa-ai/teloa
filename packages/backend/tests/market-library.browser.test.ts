@@ -234,18 +234,19 @@ import {IndustryReadinessPanel} from '${client}IndustryReadinessPanel.tsx';impor
 import {TeamConfigurationHistory} from '${client}TeamConfigurationHistory.tsx';import {createTeamConfigurationApi} from '${client}team-configuration-api.ts';
 import {createTeamConfigurationRestoreApi} from '${client}team-configuration-restore-api.ts';
 import {createMarketLibraryApi} from '${client}market-library-api.ts';import {I18nProvider} from '${client}i18n/provider.tsx';import {translateMessage} from '${client}i18n/messages.ts';
-const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{method:'POST',body:JSON.stringify({endpoint,payload})})).json();if(!result.ok)throw Object.assign(Error(result.message),{code:result.code,rejected:true});return result.value};
+const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{method:'POST',body:JSON.stringify({endpoint,payload})})).json();if(!result.ok)throw Object.assign(Error(result.message),{code:result.code,details:result.details,rejected:true});return result.value};
 const journal=key=>({read:()=>localStorage.getItem(key),write:value=>localStorage.setItem(key,value),clear:()=>localStorage.removeItem(key)});
-const api=createMarketLibraryApi(call,undefined,undefined,undefined,journal('employees')),loads=createIndustryLoadApi(call),port={read:loads.readiness,prepare:loads.prepare};
+const api=createMarketLibraryApi(call,undefined,undefined,undefined,journal('employees'),journal('mixed')),loads=createIndustryLoadApi(call),port={read:loads.readiness,prepare:loads.prepare};
 const owner=${JSON.stringify(owner)},revisions=createTeamConfigurationApi(call,owner),restoration=createTeamConfigurationRestoreApi(call,owner,journal('restoration'));
 const spaces=${JSON.stringify(spaces)},target=${JSON.stringify({contentId:content.id,contentHash:content.hash})};
 const snapshot={locale:'zh-CN',dshLocale:'zh',revision:1},runtime={t:(key,params)=>translateMessage('zh-CN',key,params),subscribe:()=>()=>{},getSnapshot:()=>snapshot};
-function App(){const [directory,showDirectory]=React.useState(false),[query,setQuery]=React.useState(''),[load,setLoad]=React.useState(),[showHistory,setShowHistory]=React.useState(false);
+function App(){const [directory,showDirectory]=React.useState(''),[query,setQuery]=React.useState(''),[load,setLoad]=React.useState(),[showHistory,setShowHistory]=React.useState(false);
  const openLoad=async loadId=>setLoad(await loads.get(loadId));
  return <I18nProvider runtime={runtime}><BusinessScopeProvider labels={spaces}><MarketLibraryProvider api={api}>
- <button onClick={()=>{showDirectory(true);setShowHistory(false);setLoad(undefined)}}>员工模板目录</button>
+ <button onClick={()=>{showDirectory('employees');setShowHistory(false);setLoad(undefined)}}>员工模板目录</button>
+ <button onClick={()=>{showDirectory('all');setShowHistory(false);setLoad(undefined)}}>全部模块目录</button>
  <button onClick={()=>{setShowHistory(true);setLoad(undefined)}}>配置历史</button>
- {showHistory?<TeamConfigurationHistory scope="audit" api={revisions} restoreApi={restoration}/>:directory?<MarketModuleDirectory type="employees" items={[]} query={query} onQueryChange={setQuery} open={()=>{}} teamScopes={spaces} manageTeam={openLoad}/>:<MarketLibraryInstall {...target}/>}
+ {showHistory?<TeamConfigurationHistory scope="audit" api={revisions} restoreApi={restoration}/>:directory?<MarketModuleDirectory key={directory} type={directory} items={[]} query={query} onQueryChange={setQuery} open={()=>{}} teamScopes={spaces} manageTeam={openLoad}/>:<MarketLibraryInstall {...target}/>}
  {load&&<IndustryReadinessPanel key={load.id} loadId={load.id} port={port} relations={load.relations} onOpen={()=>{}}/>}
  </MarketLibraryProvider></BusinessScopeProvider></I18nProvider>}
 createRoot(document.getElementById('root')).render(<App/>);`)
@@ -254,7 +255,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  const script=chunks.flatMap(file=>file.type==='chunk'?[file.code]:[]).join('\n'),styles=chunks.flatMap(file=>file.type==='asset'&&file.fileName.endsWith('.css')?[file.source]:[]).join('\n')
  const browser=await loadPlaywright().chromium.launch(launchOptions());t.after(()=>browser.close())
  const page=await browser.newPage({viewport:{width:390,height:900}});page.setDefaultTimeout(10000)
- const requests:unknown[]=[],restoreRequests:unknown[]=[],restoreErrors:string[]=[],libraryReads:number[]=[],errors:string[]=[];let drop=true,dropRestore=false
+ const requests:unknown[]=[],mixedRequests:unknown[]=[],restoreRequests:unknown[]=[],restoreErrors:string[]=[],libraryReads:number[]=[],errors:string[]=[];let drop=true,dropRestore=false,displaceMixedReply=true
  page.on('pageerror',(error:Error)=>errors.push(error.message))
  await page.route('**/*',async(route:any)=>{
   const {pathname}=new URL(route.request().url())
@@ -264,6 +265,20 @@ createRoot(document.getElementById('root')).render(<App/>);`)
   const {endpoint,payload}=route.request().postDataJSON()
   if(endpoint==='market-library/list')libraryReads.push(payload.limit)
   try{
+   if(endpoint==='market-library/adopt-team-resources'){
+    mixedRequests.push(payload)
+    let current=true
+    const mixedHandler=createMarketLibraryHandler(owner,async()=>library,async()=>({
+     previewMarketTeamResources:loads.previewMarketTeamResources.bind(loads),
+     async adoptInstalledTeamResources(...args:Parameters<typeof loads.adoptInstalledTeamResources>){
+      const receipt=await loads.adoptInstalledTeamResources(...args)
+      if(displaceMixedReply){displaceMixedReply=false;current=false}
+      return receipt
+     },
+    }))
+    const value=await mixedHandler(endpoint,payload,()=>{if(!current)throw new WorkError('teloa/forbidden','本人连接已变化')})
+    return route.fulfill({json:{ok:true,value}})
+   }
    const value=endpoint.startsWith('team-configuration/restore/')?await restoreRpc(endpoint,payload,seal):endpoint.startsWith('team-configuration/')?await revisionsRpc(endpoint,payload):
     endpoint==='industry-loads/get'?await loads.get(owner,payload):endpoint.startsWith('industry-loads/')?await prepare(endpoint,payload):await handler(endpoint,payload)
    if(endpoint==='market-library/adopt-employees'){requests.push(payload);if(drop){drop=false;return route.abort()}}
@@ -271,7 +286,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
    return route.fulfill({json:{ok:true,value}})
   }catch(error){
    if(endpoint==='team-configuration/restore/confirm')restoreErrors.push(JSON.stringify({code:(error as WorkError).code,message:(error as Error).message}))
-   return route.fulfill({json:{ok:false,code:(error as any).code,message:(error as Error).message}})
+   return route.fulfill({json:{ok:false,code:(error as WorkError).code,message:(error as Error).message,details:(error as WorkError).details}})
   }
  })
  await page.goto('http://127.0.0.1/')
@@ -560,6 +575,70 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  const work=await prepareWork(ready.role,'恢复原身份后读取固定知识')
  assert.equal((await runs.claim(owner,{runId:work.run.id})).dispatch,true)
  assert.equal(work.run.roleId,newEmployee.id);assert.equal(work.run.knowledge[0]?.text,'核对身份和时间戳。')
+ const installedWork=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['report']})).resources[0]!.entry
+ const report=deps.find(item=>item.id==='report')!
+ const reportVersion=(await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:report.title},manifestPath:'teloa.json',files:[
+  file('teloa.json',{...manifest,id:'report-releases',identity:{namespace:'example',name:'report-releases'},version:nextVersion,
+   resources:[{...report,version:nextVersion}],relations:[]}),
+  file('report.json',{format:'teloa.work-template/v1',id:'report',version:nextVersion,title:report.title,domain:'general',description:'核对日志和追踪号',requirements:['完成复核'],output:'调查报告',skills:[]}),
+ ]})).content
+ const nextWork=(await library.install(owner,{requestId:randomUUID(),contentId:reportVersion.id,contentHash:reportVersion.hash,resourceIds:['report']})).resources[0]!.entry
+ const operatorEntry=installed.find(entry=>entry.title==='日志操作员')!,nextOperator=v2.find(entry=>entry.title==='日志操作员')!
+ const mixed={scope:'audit',entryIds:[operatorEntry.id,installedWork.id].sort()}
+ await assert.rejects(loads.previewMarketTeamResources(owner,mixed,()=>{},true),{code:'teloa/invalid-input'})
+ await assert.rejects(loads.adoptInstalledTeamResources(owner,{...mixed,requestId:randomUUID()},()=>{}),{code:'teloa/conflict'})
+ const openMixed=async()=>{
+  await page.getByRole('button',{name:'全部模块目录'}).click()
+  const directory=page.getByRole('region',{name:'全部',exact:true})
+  await directory.getByRole('button',{name:'已安装',exact:true}).click()
+  await directory.getByText('采用到团队',{exact:true}).click()
+  return {panel:directory.getByRole('region',{name:'采用到团队'}),search:directory.getByRole('textbox',{name:'搜索模块'})}
+ }
+ const chooseMixed=async(version:string)=>{
+  const {panel,search}=await openMixed()
+  await panel.getByLabel('目标业务').selectOption('audit')
+  await search.fill('日志操作员')
+  await panel.getByRole('checkbox',{name:'日志操作员 · '+version,exact:true}).check()
+  await search.fill(report.title)
+  assert.equal(await panel.getByRole('checkbox',{name:'日志操作员 · '+version,exact:true}).isChecked(),true)
+  await panel.getByRole('checkbox',{name:report.title+' · '+version,exact:true}).check()
+  await panel.getByRole('button',{name:'采用所选资源'}).click()
+  return panel
+ }
+ const beforeMixed=await revision(),rolesBeforeMixed=await roles.list(owner,{})
+ await page.reload()
+ const adoption=await chooseMixed('1.0.0')
+ await adoption.getByRole('region',{name:'批量采用预览'}).getByText(report.title,{exact:true}).waitFor()
+ assert.equal(mixedRequests.length,0)
+ await adoption.getByRole('button',{name:'确认采用',exact:true}).click()
+ await adoption.getByText(/采用结果待核对/).waitFor()
+ await page.reload()
+ const mixedRecovery=(await openMixed()).panel
+ await mixedRecovery.getByRole('button',{name:'核对原请求'}).click()
+ await mixedRecovery.getByText('审计团队 · 2 项资源已采用。',{exact:true}).waitFor()
+ await mixedRecovery.getByRole('button',{name:'准备员工 日志操作员',exact:true}).waitFor()
+ assert.equal(mixedRequests.length,2);assert.deepEqual(mixedRequests[0],mixedRequests[1])
+ assert.deepEqual((mixedRequests[0] as typeof mixed).entryIds,mixed.entryIds)
+ assert.deepEqual(await roles.list(owner,{}),rolesBeforeMixed)
+ const adoptedMixed=await revision()
+ assert.equal(adoptedMixed.version,beforeMixed.version+1)
+ const currentMixedVersions=async()=>(await loads.list(owner,{},'audit')).items.filter(item=>item.templateTitle==='日志操作员'||item.standaloneResourceId==='report').map(item=>item.templateVersion)
+ assert.deepEqual(await currentMixedVersions(),['1.0.0','1.0.0'])
+ for(const [entry,workEntry,from,to,expectedRevision] of [[nextOperator,nextWork,'1.0.0',nextVersion,adoptedMixed.version+1],
+  [operatorEntry,installedWork,nextVersion,'1.0.0',adoptedMixed.version+2]] as const){
+  await page.reload()
+  const panel=await chooseMixed(to)
+  const preview=panel.getByRole('region',{name:'版本切换预览'})
+  await preview.getByText(from+' → '+to,{exact:true}).first().waitFor()
+  assert.equal(await preview.getByText(from+' → '+to,{exact:true}).count(),2)
+  await panel.getByRole('button',{name:'确认切换版本'}).click()
+  await panel.getByText('审计团队 · 2 项资源已采用。',{exact:true}).waitFor()
+  assert.deepEqual((mixedRequests.at(-1) as typeof mixed).entryIds,[entry.id,workEntry.id].sort())
+  assert.equal((await revision()).version,expectedRevision)
+  assert.deepEqual(await currentMixedVersions(),[to,to])
+  assert.equal((await roles.get(owner,operator.id))?.state,'paused')
+ }
+ assert.equal(mixedRequests.length,4)
  assert.deepEqual(await revision('soc'),otherRevision)
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
  assert.deepEqual(errors,[])
@@ -737,6 +816,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  await selection.getByLabel('目标业务').selectOption(audit)
  for(const entry of entries)await selection.getByRole('checkbox',{name:new RegExp(entry.title)}).check()
  await selection.getByRole('button',{name:'采用所选资源'}).click()
+ await selection.getByRole('button',{name:'确认采用',exact:true}).click()
  await selection.getByRole('alert').waitFor()
  await page.reload()
  await install.getByText('采用到团队',{exact:true}).click()

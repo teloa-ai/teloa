@@ -25,7 +25,10 @@ export function createMarketLibraryHandler(owner:string,get:()=>Promise<MarketLi
    const service=await loads()
    assertCurrent()
    const result=await service.adoptInstalledTeamResources(owner,input,assertCurrent,endpoint==='market-library/adopt-employees')
-   assertCurrent()
+   try{assertCurrent()}catch(error){
+    if(error instanceof WorkError&&error.code==='teloa/forbidden')throw new WorkError(error.code,error.message,{reason:'market-adoption-result-unconfirmed'})
+    throw error
+   }
    return result
   }
   if(endpoint==='market-library/prepare-knowledge'){

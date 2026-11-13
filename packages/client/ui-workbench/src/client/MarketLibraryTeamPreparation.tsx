@@ -10,7 +10,7 @@ import css from './MarketLibraryInstall.module.css'
 
 type Common={api:MarketLibraryApi;entries:readonly MarketLibraryEntry[];spaces:readonly BusinessScopeLabel[]}
 type Knowledge=Common&{openResource?:((id:string)=>void)|undefined}
-type Adoption=Common&{openLoad?:((loadId:string,itemInstanceId?:string)=>void)|undefined;onAdopted?:(()=>void)|undefined}
+type Adoption=Common&{visibleEntries?:ReadonlyMap<string,MarketLibraryEntry>|undefined;openLoad?:((loadId:string,itemInstanceId?:string)=>void)|undefined;onAdopted?:(()=>void)|undefined}
 type Props=({kind:'knowledge'}&Knowledge)|({kind:'employee'|'resource'}&Adoption)
 
 export function MarketKnowledgePreparation(props:Knowledge){return <TeamPreparation {...props} kind="knowledge"/>}
@@ -39,10 +39,18 @@ function Preparation(props:Props&{label:string}){
  const [review,setReview]=useState<MarketTeamResourcePreview>(),[checking,setChecking]=useState(false)
  const [employeeChoices,setEmployeeChoices]=useState<Record<string,MarketEmployeeTemplateChoice['choice']>>({})
  const clearReview=()=>{setReview(undefined);setEmployeeChoices({})}
- const chosen=entries.length===1?[entries[0]!.id]:selected.filter(id=>entries.some(entry=>entry.id===id))
+ const visibleEntries=props.kind==='resource'?props.visibleEntries:undefined
+ const selectedIds=new Set(selected)
+ const visible=visibleEntries?entries.filter(entry=>visibleEntries.has(entry.id)||selectedIds.has(entry.id)):entries
+ const chosenEntries=entries.length===1?visible:entries.filter(entry=>selectedIds.has(entry.id))
+ const chosen=chosenEntries.map(entry=>entry.id)
+ const versionChanges=(preview:MarketTeamResourcePreview)=>preview.items.some(item=>item.currentVersion!==undefined&&item.currentVersion!==item.version)
+ const replacesVersion=review&&versionChanges(review)
+ const reviewLabel=replacesVersion?c('版本切换预览','Preview version change'):c('批量采用预览','Preview batch adoption')
+ const mixed=props.kind==='resource'&&new Set(chosenEntries.map(entry=>entry.kind)).size>1
  const conflicts=review?.items.filter(item=>item.employeeChange?.fields.some(field=>field.change==='conflict'))??[]
  const decisions=conflicts.flatMap(item=>employeeChoices[item.entryId]?[{entryId:item.entryId,choice:employeeChoices[item.entryId]!}]:[])
- const window=useCollectionWindow(entries,entry=>entry.id)
+ const window=useCollectionWindow(visible,entry=>entry.id)
  const run=async(retry=false)=>{
   setError(undefined);setResult(undefined)
   try{
@@ -53,7 +61,7 @@ function Preparation(props:Props&{label:string}){
      if(!fixed){
       setChecking(true)
       fixed=await adoption.preview(scope,chosen)
-      if(fixed.items.some(item=>item.currentVersion!==undefined&&item.currentVersion!==item.version)){
+      if(mixed||versionChanges(fixed)){
        setReview(fixed);return
       }
      }
@@ -86,8 +94,8 @@ function Preparation(props:Props&{label:string}){
     <CollectionFooter {...window}/>
    </>}
    {chosen.length>100&&<p role="status">{c('每次最多选择 100 项。','Select up to 100 items at a time.')}</p>}
-   {review&&<section aria-label={c('版本切换预览','Preview version change')}>
-    <h4>{c('版本切换预览','Preview version change')}</h4>
+   {review&&<section aria-label={reviewLabel}>
+    <h4>{reviewLabel}</h4>
     <ul className={css.list+' '+css.review}>{review.items.map(item=><li key={item.entryId}>
      <strong>{item.title}</strong><span>{item.currentVersion?item.currentVersion===item.version?c('继续使用 ','Keep using ')+item.version:item.currentVersion+' → '+item.version:c('新增采用 ','Adopt ')+item.version}</span>
      {!!item.dependencies.length&&<small>{item.dependencies.map(dependency=>dependency.title+' '+dependency.version).join(' · ')}</small>}
@@ -131,7 +139,7 @@ function Preparation(props:Props&{label:string}){
     </li>)}</ul>
    </section>}
    <button type="submit" disabled={blocked||!targets.some(target=>target.scope===scope)||!chosen.length||chosen.length>100||decisions.length!==conflicts.length}>
-    {checking?c('正在核对版本…','Checking versions…'):review?c('确认切换版本','Confirm version change'):props.kind==='employee'?c('采用所选模板','Adopt selected templates'):adoption?c('采用所选资源','Adopt selected resources'):c('加入所选资料','Add selected knowledge')}
+    {checking?c('正在核对版本…','Checking versions…'):review?(replacesVersion?c('确认切换版本','Confirm version change'):c('确认采用','Confirm adoption')):props.kind==='employee'?c('采用所选模板','Adopt selected templates'):adoption?c('采用所选资源','Adopt selected resources'):c('加入所选资料','Add selected knowledge')}
    </button>
   </form>}
   {status.error!==undefined&&<button type="button" disabled={status.saving} onClick={()=>{
@@ -140,9 +148,10 @@ function Preparation(props:Props&{label:string}){
   {result&&<>
    <p role="status">{targetTitle(result.scope)} · {result.items.length} {props.kind==='employee'?c('项员工模板已采用。','employee templates adopted.'):adoption?c('项资源已采用。','resources adopted.'):c('项知识的加入记录已确认。','knowledge additions confirmed.')}</p>
    {result.items.map(item=>{
-    const title=entries.find(entry=>entry.id===item.entryId)?.title??''
+    const entry=entries.find(entry=>entry.id===item.entryId),title=entry?.title??''
     if('loadId' in item&&props.kind!=='knowledge'&&props.openLoad){
-     return <button key={item.itemInstanceId} type="button" onClick={()=>props.openLoad?.(item.loadId,props.kind==='resource'?item.itemInstanceId:undefined)}>{props.kind==='employee'?c('准备员工','Prepare employee'):c('打开团队资源','Open team resource')} {title}</button>
+     const employee=props.kind==='employee'||entry?.kind==='role'
+     return <button key={item.itemInstanceId} type="button" onClick={()=>props.openLoad?.(item.loadId,employee?undefined:item.itemInstanceId)}>{employee?c('准备员工','Prepare employee'):c('打开团队资源','Open team resource')} {title}</button>
     }
     if('resourceId' in item&&props.kind==='knowledge'&&props.openResource){
      return <button key={item.resourceId} type="button" onClick={()=>props.openResource?.(item.resourceId)}>{c('查看资料','View knowledge')} {title}</button>

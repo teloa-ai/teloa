@@ -565,7 +565,7 @@ export class IndustryLoadService{
   const db=await this.pool.connect()
   try{
    await db.query('begin isolation level repeatable read read only')
-   const {preview}=await this.prepareMarketTeamResourcesInTransaction(db,ownerId,input,assertCurrent,{mode:employeeOnly?'employees':'resources'})
+   const {preview}=await this.prepareMarketTeamResourcesInTransaction(db,ownerId,input,assertCurrent,{mode:employeeOnly?'employees':'all'})
    await db.query('commit');return preview
   }catch(error){await db.query('rollback');throw error}finally{db.release()}
  }
@@ -573,7 +573,6 @@ export class IndustryLoadService{
  async adoptInstalledTeamResources(ownerId:string,input:unknown,assertCurrent:()=>void,employeeOnly=false):Promise<MarketTeamAdoptionReceipt>{
   owner(ownerId)
   const request=readMarketTeamResourceConfirmation(input)
-  if(!employeeOnly&&request.employeeChoices)throw invalid()
   const {scope,requestId,entryIds,previewHash,employeeChoices}=request,db=await this.pool.connect()
   try{
    await db.query('begin')
@@ -588,7 +587,7 @@ export class IndustryLoadService{
    }
    await assertTeamLoadChange(db,ownerId,scope)
    const outer=await beginTeamConfigurationChange(db,ownerId,[scope])
-   const prepared=await this.prepareMarketTeamResourcesInTransaction(db,ownerId,{scope,entryIds},assertCurrent,{outer,mode:employeeOnly?'employees':'resources'})
+   const prepared=await this.prepareMarketTeamResourcesInTransaction(db,ownerId,{scope,entryIds},assertCurrent,{outer,mode:employeeOnly?'employees':'all'})
    const receipt=await prepared.commit(requestId,previewHash,employeeChoices)
    await finishTeamConfigurationChange(db,outer,{kind:prepared.replacedLoadIds.size?'package-upgrade':'package-load',requestId},this.identity.now())
    assertCurrent();await db.query('commit');return receipt
@@ -612,12 +611,13 @@ export class IndustryLoadService{
   const plans=await this.prepareMarketAdoptions(db,ownerId,selection,market,mode,!!outer,assertCurrent,candidate)
   const preview=await this.marketAdoptionPreview(db,ownerId,scope,plans,outer),previewDigest=preview.previewHash
   const replacedLoadIds=new Set(plans.flatMap(plan=>plan.upgrade&&plan.current?[plan.current.id]:[]))
+  const mixedEmployeeBatch=plans.some(({entry})=>entry.kind==='role')&&plans.some(({entry})=>entry.kind!=='role')
   const transaction=outer?(await db.query<{id:string}>('select txid_current()::text id')).rows[0]?.id:undefined
   await assertCurrent()
   const commit=async(requestId:string,previewHash?:string,employeeChoices?:MarketEmployeeTemplateChoice[])=>{
    if(!transaction||transaction!==(await db.query('select txid_current_if_assigned()::text id')).rows[0].id)throw new WorkError('teloa/forbidden','资源采用必须在准备事务中提交。')
    const request=readMarketTeamResourceConfirmation({scope,entryIds,requestId,previewHash,employeeChoices})
-   if(replacedLoadIds.size&&!previewHash)throw new WorkError('teloa/conflict','请先核对并确认本次团队资源版本切换。')
+   if(!previewHash&&(replacedLoadIds.size||mixedEmployeeBatch))throw new WorkError('teloa/conflict','请先核对并确认本次团队资源变更。')
    if(previewHash&&previewHash!==previewDigest)throw new WorkError('teloa/version-conflict','团队配置或资源采用已变化，请重新预览。')
    await assertCurrent()
    const conflicts=plans.filter(plan=>plan.employeeUpgrade?.change?.fields.some(field=>field.change==='conflict')).map(plan=>plan.entry.id)

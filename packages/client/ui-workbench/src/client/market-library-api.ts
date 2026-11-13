@@ -155,7 +155,8 @@ export function createMarketLibraryApi(call:(endpoint:string,payload:unknown)=>P
     state={saving:false};emit();changed?.()
     return result
    }catch(error){
-    const rejected=error&&typeof error==='object'&&'rejected' in error&&error.rejected===true&&'code' in error&&rejections.includes(String(error.code))
+    const uncertain=error&&typeof error==='object'&&'details'in error&&error.details&&typeof error.details==='object'&&'reason'in error.details&&error.details.reason==='market-adoption-result-unconfirmed'
+    const rejected=!uncertain&&error&&typeof error==='object'&&'rejected' in error&&error.rejected===true&&'code' in error&&rejections.includes(String(error.code))
     if(rejected){
      try{assertCurrent(request);storage?.clear()}catch{state={saving:false,pending:request,error};emit();throw error}
     }
