@@ -55,6 +55,7 @@ export type CatalogSolutionTeam={
  installed:(value:{manifest?:{id?:string;version?:string}|undefined})=>boolean
  /** 已加进团队时的「看看它带进来什么 · 空间」入口，与本机方案页相同 */
  loadLinks:(value:{manifest?:{id?:string;version?:string}|undefined})=>ReactNode
+ action?:(manifest:MarketCatalogSolutionPackage['manifest'])=>{label:string|undefined;archivedLink:ReactNode}
  /** 刚添加后按内容编号读回本机条目（不跳页） */
  resolve:(contentId:string)=>Promise<MarketItem>
  /** 与本机方案页同一个团队确认步骤；close 收起 */
@@ -323,8 +324,9 @@ export function MarketCatalogSection({search,sidebar=false,presentation,cardLayo
    const pkg:CatalogSolutionPackageState=solutionPackage?.entryId===id?solutionPackage.state:{status:'loading'}
    // 是否已在团队：方案包读到后按清单标识与版本判断，与本机方案页同一判据（不依赖本机列表是否已读回这份内容）
    const loaded=pkg.status==='ready'&&!!solutionTeam?.installed({manifest:pkg.manifest})
+   const teamAction=pkg.status==='ready'?solutionTeam?.action?.(pkg.manifest):undefined
    detail=<ContextDrawer title={catalogText(catalogEntryTitle(selected.entry),locale)} titleHidden={!!selected} close={backFromEntry} className={css.detailDrawer??''}><section className={css.section} aria-label={t('market.catalog.official.detailTitle')}>
-    <CatalogSolutionProduct item={selected} pkg={pkg} busy={busy} error={addErrors[id]} add={()=>void add(selected)} {...(solutionTeam?{team:{loaded,links:loaded&&pkg.status==='ready'?solutionTeam.loadLinks({manifest:pkg.manifest}):null,panel:!loaded&&teamPanel?.entryId===id?solutionTeam.form(teamPanel.item,()=>setTeamPanel(undefined)):null,addToTeam:()=>void addToTeam(selected)},ask:{busy:asking,run:()=>void askFit(selected,pkg)}}:{})} open={contentId=>void openAdded(contentId)} back={backFromEntry} retry={()=>setSolutionRevision(value=>value+1)} after={<><CatalogAlternativeLinks entry={selected.entry} items={listing?.items??[]} openEntry={openEntry}/>{reviewSlot?.(selected.entry)}</>}/>
+    <CatalogSolutionProduct item={selected} pkg={pkg} busy={busy} error={addErrors[id]} add={()=>void add(selected)} {...(solutionTeam?{team:{loaded,links:loaded&&pkg.status==='ready'?solutionTeam.loadLinks({manifest:pkg.manifest}):null,panel:!loaded&&teamPanel?.entryId===id?solutionTeam.form(teamPanel.item,()=>setTeamPanel(undefined)):null,addToTeam:()=>void addToTeam(selected),...teamAction},ask:{busy:asking,run:()=>void askFit(selected,pkg)}}:{})} open={contentId=>void openAdded(contentId)} back={backFromEntry} retry={()=>setSolutionRevision(value=>value+1)} after={<><CatalogAlternativeLinks entry={selected.entry} items={listing?.items??[]} openEntry={openEntry}/>{reviewSlot?.(selected.entry)}</>}/>
    </section></ContextDrawer>
   }else detail=<ContextDrawer title={selected?catalogText(catalogEntryTitle(selected.entry),locale):t('market.catalog.official.detailTitle')} titleHidden={!!selected} close={backFromEntry} className={css.detailDrawer??''}><section className={clsx(css.section,css.detailView)} aria-label={t('market.catalog.official.detailTitle')}>
    <ToolbarIconButton className={css.backLink} label={t('market.catalog.connector.back')} icon={ArrowLeft} onClick={backFromEntry}/>
@@ -631,7 +633,7 @@ export type CatalogSolutionPackageState={status:'loading'}|{status:'failed'}|({s
  * 七行与本机方案产品页同一套算法与词条（composeFromManifest / COMPOSITION_ROWS / solutionRowResources），数据是宿主从随发行固定的方案包清单读出的；
  * 读不到时只给一句白话说明，不出空标题。目录条目自带的「现在可做 / 还需你提供 / 会请求的权限」与使用条件全部收进「来源与版本」。
  */
-export function CatalogSolutionProduct({item,pkg,busy,error,add,open,back,retry,after,team,ask,hideTitle=false}:{hideTitle?:boolean;item:MarketCatalogItem;pkg:CatalogSolutionPackageState;busy:string|undefined;error?:string|undefined;add:()=>void;open:(contentId:string)=>void;back:()=>void;retry:()=>void;after?:ReactNode;team?:{loaded:boolean;links?:ReactNode;panel:ReactNode;addToTeam:()=>void}|undefined;ask?:{busy:boolean;run:()=>void}|undefined}){
+export function CatalogSolutionProduct({item,pkg,busy,error,add,open,back,retry,after,team,ask,hideTitle=false}:{hideTitle?:boolean;item:MarketCatalogItem;pkg:CatalogSolutionPackageState;busy:string|undefined;error?:string|undefined;add:()=>void;open:(contentId:string)=>void;back:()=>void;retry:()=>void;after?:ReactNode;team?:{loaded:boolean;links?:ReactNode;panel:ReactNode;addToTeam:()=>void;label?:string|undefined;archivedLink?:ReactNode}|undefined;ask?:{busy:boolean;run:()=>void}|undefined}){
  const {t,locale,number}=useI18n()
  const entry=item.entry
  if(entry.kind!=='solution')return null
@@ -645,8 +647,8 @@ export function CatalogSolutionProduct({item,pkg,busy,error,add,open,back,retry,
     ?<p>{conditions[0]??t('market.catalog.official.unsupportedFallback')}</p>
     // 已加到本机、还没加进团队：与卡片「已添加」记号和 AI 员工未完成时同一表达——状态「已添加」+「继续添加」打开同一个团队确认步骤 +「查看」本机副本，不再给「添加」主按钮
     :item.addedContentId
-     ?<div className={css.actions}><span>{t('market.catalog.official.added')}</span><button type="button" className={pageCss.primaryAction} disabled={busy!==undefined} aria-expanded={!!team.panel} onClick={team.addToTeam}>{busy===entry.id?t('market.catalog.official.adding'):t('templateShare.catalogRoleContinue')}</button><ToolbarIconButton label={t('market.catalog.official.view')} icon={ArrowUpRight} onClick={()=>open(item.addedContentId!)}/></div>
-     :<button type="button" className={pageCss.primaryAction} disabled={busy!==undefined} aria-expanded={!!team.panel} onClick={team.addToTeam}>{busy===entry.id?t('market.catalog.official.adding'):t('market.industry.loadWorkspace')}<Plus size={16}/></button>
+     ?<div className={css.actions}><span>{t('market.catalog.official.added')}</span><button type="button" className={pageCss.primaryAction} disabled={busy!==undefined} aria-expanded={!!team.panel} onClick={team.addToTeam}>{busy===entry.id?t('market.catalog.official.adding'):team.label??t('templateShare.catalogRoleContinue')}</button><ToolbarIconButton label={t('market.catalog.official.view')} icon={ArrowUpRight} onClick={()=>open(item.addedContentId!)}/></div>
+     :<button type="button" className={pageCss.primaryAction} disabled={busy!==undefined} aria-expanded={!!team.panel} onClick={team.addToTeam}>{busy===entry.id?t('market.catalog.official.adding'):team.label??t('market.industry.loadWorkspace')}<Plus size={16}/></button>
   :item.addedContentId
   ?<><button type="button" className={pageCss.primaryAction} disabled>{t('market.catalog.official.added')}<Check size={16}/></button><ToolbarIconButton label={t('market.catalog.official.view')} icon={ArrowUpRight} onClick={()=>open(item.addedContentId!)}/></>
   :entry.compatibility.status==='unsupported'
@@ -661,6 +663,7 @@ export function CatalogSolutionProduct({item,pkg,busy,error,add,open,back,retry,
    {!hideTitle&&<h1 tabIndex={-1} data-catalog-detail-title>{title}</h1>}
    <p>{catalogText(entry.solution.summary,locale)}</p>
    {action}
+   {team?.archivedLink}
    {ask&&<button type="button" disabled={ask.busy||pkg.status!=='ready'} onClick={ask.run}><MessageSquare size={13}/>{t('market.solution.askFit')}</button>}
   </header>
   {error&&<p className={css.error} role="alert">{error}</p>}

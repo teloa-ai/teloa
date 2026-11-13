@@ -136,8 +136,9 @@ export function createIndustryLoadsHandler(owner:string,get:()=>Promise<Ports>,r
    assertScope(result);await management?.assertCurrent();return result
   }
   if(method==='industry-loads/create'){
-   const input=taskInput(payload,['requestId','contentId','contentHash','target','knowledgeResetDigest']),target=taskInput(input.target,['kind','spaceId','name','expectedVersion'])
+   const input=taskInput(payload,['requestId','contentId','contentHash','target','knowledgeResetDigest','teamIntent']),target=taskInput(input.target,['kind','spaceId','name','expectedVersion'])
    if(input.knowledgeResetDigest!==undefined&&!hash(input.knowledgeResetDigest))throw new WorkError('teloa/invalid-input','知识覆盖确认摘要不正确。')
+   if(input.teamIntent!==undefined&&(management||target.kind!=='existing'||input.teamIntent!=='create'&&input.teamIntent!=='prepare-archived'))throw new WorkError('teloa/invalid-input','团队加载操作不正确。')
    if(!uuid(input.requestId)||!uuid(input.contentId)||!hash(input.contentHash)||!uuid(target.spaceId))throw new WorkError('teloa/invalid-input','加载请求身份或来源摘要无效。')
    if(target.kind==='new'){taskInput(target,['kind','spaceId','name']);if(!text(target.name,80))throw new WorkError('teloa/invalid-input','请填写空间名称。')}
    else if(target.kind==='existing'){taskInput(target,['kind','spaceId','expectedVersion']);if(!positive(target.expectedVersion))throw new WorkError('teloa/invalid-input','目标空间版本无效。')}

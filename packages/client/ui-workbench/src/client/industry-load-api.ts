@@ -20,7 +20,7 @@ export type IndustryLoadStatus='active'|'unloaded'|'superseded'
 /** 继任加载的升级血缘：被替代的加载、它的模板版本，以及当时固定下来的升级计划。 */
 export type IndustryLoadUpgrade={loadId:string;templateVersion:string;choices:IndustryUpdateChoices;diffDigest:string;createdAt:string;skillAdoptions?:IndustrySkillUpgradeSnapshot;applicationAdoptions?:IndustryApplicationUpgradePreview}
 export type IndustryLoadRecord={id:string;ownerId:string;contentId:string;contentHash:string;templateId:string;templateVersion:string;templateTitle:string;domain:string;scope:string;description:string;targetVersion:number;space:{id:string;name:string;version:number;scope:string};items:Array<{localId:string;instanceId:string;kind:typeof kinds[number];title:string;version:string;required:boolean;status:'pending-adapter'|'skipped'|'instantiated'|'active'|'detached';carriedFrom?:string;modelDependencies?:IndustryModelDependency[];definitionSource?:IndustryDefinitionSource}>;relations:Array<{kind:string;from:string;to:string}>;entrypoints:string[];createdAt:string;mappingHash:string;status:IndustryLoadStatus;standaloneResourceId?:string;unloadedAt?:string;pendingUnload?:IndustryUnloadProgress;upgrade?:IndustryLoadUpgrade;restoration?:IndustryLoadRestoration}
-export type IndustryLoadCreateInput={requestId:string;contentId:string;contentHash:string;target:{kind:'new';spaceId:string;name:string}|{kind:'existing';spaceId:string;expectedVersion:number};knowledgeResetDigest?:string}
+export type IndustryLoadCreateInput={requestId:string;contentId:string;contentHash:string;target:{kind:'new';spaceId:string;name:string}|{kind:'existing';spaceId:string;expectedVersion:number};knowledgeResetDigest?:string;teamIntent?:'create'|'prepare-archived'}
 export type IndustryLoadUnloadInput={requestId:string;loadId:string;expectedMappingHash:string}
 export type IndustryLoadUpgradeInput=IndustryUpgradePreviewRequest&{requestId:string;choices:IndustryUpdateChoices;comparisonDigest?:string;knowledgeResetDigest?:string;skillAdoptionDigest?:string;applicationAdoptionDigest?:string;employeeTemplateDigest?:string;configurationReview?:IndustryConfigurationReviewRequest;connectorAdoption?:IndustryConnectorAdoption}
 export type IndustryLoadUpgradeResult={superseded:IndustryLoadRecord;successor:IndustryLoadRecord;historical?:true}
@@ -40,12 +40,13 @@ const exact=(value:unknown,keys:readonly string[])=>{if(!value||typeof value!=='
 
 function request(value:unknown):IndustryLoadCreateInput{
  try{
-  const row=exact(value,['requestId','contentId','contentHash','target','knowledgeResetDigest']),target=exact(row.target,['kind','spaceId','name','expectedVersion'])
+  const row=exact(value,['requestId','contentId','contentHash','target','knowledgeResetDigest','teamIntent']),target=exact(row.target,['kind','spaceId','name','expectedVersion'])
   if(row.knowledgeResetDigest!==undefined&&!hash(row.knowledgeResetDigest))throw Error()
+  if(row.teamIntent!==undefined&&(target.kind!=='existing'||row.teamIntent!=='create'&&row.teamIntent!=='prepare-archived'))throw Error()
   const reset=row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}
   if(!uuid(row.requestId)||!uuid(row.contentId)||!hash(row.contentHash)||!uuid(target.spaceId))throw Error()
   if(target.kind==='new'){exact(target,['kind','spaceId','name']);if(!text(target.name,80))throw Error();return {requestId:row.requestId,contentId:row.contentId,contentHash:row.contentHash,target:{kind:'new',spaceId:target.spaceId,name:target.name.trim()},...reset}}
-  if(target.kind==='existing'){exact(target,['kind','spaceId','expectedVersion']);if(!positive(target.expectedVersion))throw Error();return {requestId:row.requestId,contentId:row.contentId,contentHash:row.contentHash,target:{kind:'existing',spaceId:target.spaceId,expectedVersion:target.expectedVersion},...reset}}
+  if(target.kind==='existing'){exact(target,['kind','spaceId','expectedVersion']);if(!positive(target.expectedVersion))throw Error();return {requestId:row.requestId,contentId:row.contentId,contentHash:row.contentHash,target:{kind:'existing',spaceId:target.spaceId,expectedVersion:target.expectedVersion},...reset,...(row.teamIntent?{teamIntent:row.teamIntent}:{})}}
   throw Error()
  }catch{throw Error('行业模板加载请求格式不正确。')}
 }

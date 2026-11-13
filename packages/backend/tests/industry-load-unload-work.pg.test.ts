@@ -143,7 +143,18 @@ test('业务目录经真实宿主呈现生命周期：归档保留身份和计�
  await f.transitions.change(f.owner,{requestId:randomUUID(),taskId:task.id,expectedVersion:task.version,action:'cancel'})
  await f.loads.unload(f.owner,command)
  assert.deepEqual(await read(),{...before,activeLoads:0,workState:'archived'})
- await fixture(false,{owner:f.owner,id:'prepared-after-archive'})
+ const space=await new BusinessSpaceService(pool,identity).ensurePersonal(f.owner)
+ const handle=createIndustryLoadsHandler(f.owner,async()=>f.loads),loadApi=createIndustryLoadApi(async(endpoint,payload)=>{
+  try{return await handle(endpoint,payload)}catch(error){throw Object.assign(error as Error,{rejected:true})}
+ })
+ const install={requestId:randomUUID(),contentId:f.load.contentId,contentHash:f.load.contentHash,
+  target:{kind:'existing' as const,spaceId:space.id,expectedVersion:space.version}}
+ await assert.rejects(loadApi.create({...install,teamIntent:'create'}),{code:'teloa/version-conflict',details:{reason:'team-load-intent-changed'}})
+ assert.equal(loadApi.pending(),undefined)
+ const preparation={...install,requestId:randomUUID(),teamIntent:'prepare-archived' as const}
+ const result=await loadApi.create(preparation)
+ assert.notEqual(result.id,f.load.id);assert.equal(result.scope,f.load.scope)
+ assert.deepEqual(await loadApi.create(preparation),result)
  const prepared=await read();assert.equal(prepared.workState,'archived');assert.equal(prepared.activeLoads,1);assert.equal(prepared.tasks,1)
  assert.equal(prepared.scope,before.scope);assert.equal(prepared.title,before.title)
  assert.equal((await f.loads.get(f.owner,{loadId:f.load.id})).status,'unloaded','原加载与历史保持可读')

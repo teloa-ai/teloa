@@ -166,17 +166,19 @@ const newerVersion=(candidate:string,current:string)=>{
 }
 const mappingHash=(items:readonly {localId:string;instanceId:string}[])=>createHash('sha256').update(JSON.stringify(items.map(item=>[item.localId,item.instanceId.toLowerCase()]).sort(([a],[b])=>a!<b!?-1:a!>b!?1:0))).digest('hex')
 
-type Input={requestId:string;contentId:string;contentHash:string;knowledgeResetDigest?:string;target:{kind:'new';spaceId:string;name:string}|{kind:'existing';spaceId:string;expectedVersion:number};spec:Record<string,unknown>}
+type Input={requestId:string;contentId:string;contentHash:string;knowledgeResetDigest?:string;teamIntent?:'create'|'prepare-archived';target:{kind:'new';spaceId:string;name:string}|{kind:'existing';spaceId:string;expectedVersion:number};spec:Record<string,unknown>}
 function input(ownerId:string,value:unknown):Input{
- owner(ownerId);const row=exact(value,['requestId','contentId','contentHash','target','knowledgeResetDigest']),target=exact(row.target,['kind','spaceId','name','expectedVersion'])
+ owner(ownerId);const row=exact(value,['requestId','contentId','contentHash','target','knowledgeResetDigest','teamIntent']),target=exact(row.target,['kind','spaceId','name','expectedVersion'])
  if(row.knowledgeResetDigest!==undefined&&!hash(row.knowledgeResetDigest))throw invalid()
  if(!uuid(row.requestId)||!uuid(row.contentId)||!hash(row.contentHash)||!uuid(target.spaceId))throw invalid()
  let normalized:Input['target']
  if(target.kind==='new'){exact(target,['kind','spaceId','name']);if(!text(target.name,80))throw invalid();normalized={kind:'new',spaceId:target.spaceId.toLowerCase(),name:target.name.trim()}}
  else if(target.kind==='existing'){exact(target,['kind','spaceId','expectedVersion']);if(!positive(target.expectedVersion))throw invalid();normalized={kind:'existing',spaceId:target.spaceId.toLowerCase(),expectedVersion:target.expectedVersion}}
  else throw invalid()
- const contentId=row.contentId.toLowerCase(),spec={contentId,contentHash:row.contentHash,target:normalized,...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest})}
- return {requestId:row.requestId.toLowerCase(),contentId,contentHash:row.contentHash,target:normalized,spec,...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string})}
+ if(row.teamIntent!==undefined&&(row.teamIntent!=='create'&&row.teamIntent!=='prepare-archived'||normalized.kind!=='existing'))throw invalid()
+ const selection:Pick<Input,'knowledgeResetDigest'|'teamIntent'>={...(row.knowledgeResetDigest===undefined?{}:{knowledgeResetDigest:row.knowledgeResetDigest as string}),...(row.teamIntent===undefined?{}:{teamIntent:row.teamIntent})}
+ const spec={contentId:row.contentId.toLowerCase(),contentHash:row.contentHash,target:normalized,...selection}
+ return {requestId:row.requestId.toLowerCase(),...spec,spec}
 }
 type ResolvedIndustryLoadSourceSnapshot=Omit<IndustryLoadSourceSnapshot,'format'>&{scope:string}
 type MarketResourceAdoptionPlan={
@@ -733,6 +735,12 @@ export class IndustryLoadService{
    }
    await assertTeamLoadChange(db,ownerId,snapshot.scope)
    const configurationChange=await beginTeamConfigurationChange(db,ownerId,[snapshot.scope])
+   if(data.teamIntent){
+    const team=(await db.query(`select g.state from teloa_business_scopes s left join teloa_team_work_gates g using(owner_id,scope)
+     where s.owner_id=$1 and s.scope=$2`,[ownerId,snapshot.scope])).rows[0]
+    if(data.teamIntent==='create'?(!!team||snapshot.scope==='general'||source.format!=='teloa.business-package/v5'):team?.state!=='archived')
+     throw new WorkError('teloa/version-conflict','团队状态已变化，请刷新团队目录并重新选择。',{reason:'team-load-intent-changed'})
+   }
    await management?.assertCurrent(db)
    await db.query('select pg_advisory_xact_lock(hashtextextended($1,0))',['applications:'+ownerId])
    const loadId=await this.insert(db,ownerId,data,snapshot,now,{duplicate:'reuse',...configured?{configuration:configured}:{}})

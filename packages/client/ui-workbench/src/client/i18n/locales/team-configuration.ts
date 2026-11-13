@@ -1,4 +1,10 @@
 const rows=[
+ ['market.create','新建团队','新建團隊','Create team'],
+ ['market.createEffect','创建新团队，使用这份业务包的资源和员工模板。','建立新團隊，使用此業務套件的資源與員工範本。','Create a team using the resources and employee templates in this package.'],
+ ['market.prepareArchived','为原团队准备资源','為原團隊準備資源','Prepare resources for the existing team'],
+ ['market.prepareArchivedEffect','沿用归档团队的身份和历史。资源准备后，请在原团队重新检查权限与就绪状态，再确认恢复接单。','沿用歸檔團隊的身分與歷史。資源準備後，請在原團隊重新檢查權限與就緒狀態，再確認恢復接單。','Keep the archived team’s identity and history. After preparing resources, review access and readiness on the team page before resuming work.'],
+ ['market.openArchived','打开归档团队','開啟歸檔團隊','Open archived team'],
+ ['market.archiving','团队正在归档。归档结束后可准备资源。','團隊正在歸檔。歸檔結束後可準備資源。','The team is archiving. You can prepare resources when it finishes.'],
  ['purge.title','永久清除影响','永久清除影響','Permanent deletion impact'],
  ['purge.note','先核对团队记录、共享关系和恢复点。核对不会删除内容，也不会恢复团队接单。','先核對團隊記錄、共用關係與還原點。核對不會刪除內容，也不會恢復團隊接單。','Review team records, shared references, and recovery points. Inspection does not delete content or resume work.'],
  ['purge.inspect','核对清除影响','核對清除影響','Inspect deletion impact'],

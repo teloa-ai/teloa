@@ -53,6 +53,7 @@ test('完整市场页：AI 团队、全部与类型页共用索引，保留分�
  const actor={ownerId:owner,kind:'human' as const},localPrefix='example.team-1/1.0.0/'
  const localFiles=Object.entries(snapshot.files).filter(([path])=>path.startsWith(localPrefix)).map(([path,body])=>({path:path.slice(localPrefix.length),bytes:Buffer.from(body,'base64')}))
  const {content:localTeam}=await market.import(actor,{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'team-1.zip'},manifestPath:'teloa.json',files:localFiles,references:[]})
+ const businessSpaces=new BusinessSpaceService(pool,identity),initialSpace=await businessSpaces.ensurePersonal(owner)
  const scopes=new BusinessScopeService(pool),scopeIds=async()=>(await scopes.list(owner)).map(scope=>scope.scope).filter(scope=>scope!=='general')
  const seal={assertCurrent:()=>{}},applicationAdoptions=new ApplicationAdoptionService(pool,market,identity,async()=>seal)
  const applicationHandler=createApplicationAdoptionHandler(owner,scopeIds,async()=>applicationAdoptions)
@@ -82,11 +83,13 @@ const loadApi=createIndustryLoadApi(call);
 const snapshot={locale:'zh-CN',dshLocale:'zh',revision:1},runtime={t:(key,params)=>translateMessage('zh-CN',key,params),subscribe:()=>()=>{},getSnapshot:()=>snapshot};
 const noWrite=()=>{throw Error('浏览目录不得执行其他写入')},skills={list:async()=>({items:[],usages:[]}),pending:()=>undefined,recoveryMessage:()=>undefined,preview:async()=>{throw Error('原生技能预览不在本夹具内')}};
 function App(){
- const [state,setState]=React.useState({items:[],intents:[]}),[selected,setSelected]=React.useState(null),[spaces,setSpaces]=React.useState(null),[loads,setLoads]=React.useState(null),[destination,setDestination]=React.useState('');
+ const [state,setState]=React.useState({items:[],intents:[]}),[selected,setSelected]=React.useState(null),[spaces,setSpaces]=React.useState(null),[loads,setLoads]=React.useState(null),[destination,setDestination]=React.useState(''),[space,setSpace]=React.useState(${JSON.stringify(initialSpace)});
  const refreshScopes=React.useCallback(async()=>{setSpaces((await call('business-scopes/list',{})).items)},[]);
- React.useEffect(()=>{void refreshScopes();void loadApi.list().then(setLoads)},[refreshScopes]);
+ const refresh=React.useCallback(async()=>{await Promise.all([refreshScopes(),loadApi.list().then(setLoads),call('fixture/space',{}).then(setSpace)])},[refreshScopes]);
+ React.useEffect(()=>{void refresh()},[refresh]);
+ const loadTeam=async input=>{await loadApi.create(input);await refresh()};
  const labels=spaces??[],activeLoads=loads??[];
- return <I18nProvider runtime={runtime}><BusinessScopeProvider labels={labels}><MarketLibraryProvider api={library}><MarketModuleCatalogProvider api={modules}><MarketPage visible state={state} change={setState} itemId={selected} intentId={null} open={id=>setSelected(id??null)} seed={null} clearSeed={()=>{}} contentApi={content} marketCatalogApi={catalog} dashboardResources={dashboard} refreshScopes={refreshScopes} scopesKnown={spaces!==null} skillInstallApi={skills} githubSourceApi={{pending:()=>undefined,recoveryMessage:()=>undefined}} marketPluginInstallApi={{pending:()=>undefined}} installations={{visible:false,selected:null,open:noWrite,market:()=>{}}} industryLoads={{api:loadApi,loads:activeLoads,error:undefined,save:noWrite,recover:noWrite}} industryReview={{loads:activeLoads,upgrade:noWrite,rolesReady:true,rolesFailed:false,refreshRoles:()=>{},context:{industryRoles:[],tasks:[],plans:[]},open:()=>{}}} mine={{industryLoadsReady:loads!==null}} saveResolved={()=>{}} spaces={labels} targets={[]} planFromTemplate={noWrite} manageIndustryLoad={id=>setDestination('load '+id)} openBusiness={scope=>setDestination('scope '+scope)} update={noWrite} prepare={noWrite} capabilities={()=>{}} nativeSettings={()=>{}} nativeModels={()=>{}} openRole={noWrite} configureBinding={()=>{}} openTarget={()=>{}}/><output data-destination>{destination}</output>
+ return <I18nProvider runtime={runtime}><BusinessScopeProvider labels={labels}><MarketLibraryProvider api={library}><MarketModuleCatalogProvider api={modules}><MarketPage visible state={state} change={setState} itemId={selected} intentId={null} open={id=>setSelected(id??null)} seed={null} clearSeed={()=>{}} contentApi={content} marketCatalogApi={catalog} dashboardResources={dashboard} refreshScopes={refreshScopes} scopesKnown={spaces!==null} skillInstallApi={skills} githubSourceApi={{pending:()=>undefined,recoveryMessage:()=>undefined}} marketPluginInstallApi={{pending:()=>undefined}} installations={{visible:false,selected:null,open:noWrite,market:()=>{}}} industryLoads={{api:loadApi,loads:activeLoads,error:undefined,save:loadTeam,recover:noWrite}} industryReview={{loads:activeLoads,upgrade:noWrite,rolesReady:true,rolesFailed:false,refreshRoles:()=>{},context:{industryRoles:[],tasks:[],plans:[]},open:()=>{}}} mine={{industryLoadsReady:loads!==null}} saveResolved={()=>{}} space={space} spaces={labels} targets={[]} planFromTemplate={noWrite} manageIndustryLoad={id=>setDestination('load '+id)} openBusiness={scope=>setDestination('scope '+scope)} update={noWrite} prepare={noWrite} capabilities={()=>{}} nativeSettings={()=>{}} nativeModels={()=>{}} openRole={noWrite} configureBinding={()=>{}} openTarget={()=>{}}/><output data-destination>{destination}</output>
  {destination.startsWith('load ')&&<section aria-label="管理应用采用"><ApplicationAdoptionPanel api={applications} loadId={destination.slice(5)} onChanged={()=>{}}/></section>}
  </MarketModuleCatalogProvider></MarketLibraryProvider></BusinessScopeProvider></I18nProvider>
 }
@@ -107,6 +110,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
    if((endpoint==='market-modules/list'||endpoint==='market-catalog/list')&&failRead)return route.fulfill({json:{ok:false,code:'teloa/storage-unavailable',message:'暂时离线'}})
    if(endpoint==='market-modules/list'||endpoint==='market-catalog/list')await heldRead
    try{
+    if(endpoint==='fixture/space')return route.fulfill({json:{ok:true,value:await businessSpaces.ensurePersonal(owner)}})
     const value=endpoint==='market-catalog/ranking'?{asOf:new Date().toISOString(),entries:[]}:endpoint==='market-modules/list'?await moduleHandler(payload):endpoint.startsWith('market-library/')?await libraryHandler(endpoint,payload):endpoint.startsWith('market-catalog/')?await catalogHandler(endpoint,payload):endpoint.startsWith('business-dashboard-resources/')||endpoint==='business-configuration/prepare-market-definitions'?await dashboardHandler(endpoint,payload):endpoint==='business-scopes/list'?await scopeHandler(endpoint,payload):endpoint==='business-configuration/current'?await builderHandler(endpoint,payload):endpoint.startsWith('industry-loads/')?await loadHandler(endpoint,payload):endpoint.startsWith('application-adoptions/')?await applicationHandler(endpoint,payload,seal):await contentHandler(endpoint,payload)
     if(dropDefinitionApply&&endpoint==='business-dashboard-resources/apply'){dropDefinitionApply=false;return route.abort()}
     if(dropLibraryInstall&&endpoint==='market-library/install'){dropLibraryInstall=false;return route.abort()}
@@ -132,6 +136,7 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  await teamSearch.fill('远程团队 0');assert.equal(await teamCards.count(),1)
  await teams.getByRole('group',{name:'用途分类'}).getByRole('button',{name:'办公与文档',exact:true}).click()
  await teamZero.click();await page.getByRole('dialog').waitFor()
+ await page.getByRole('dialog').getByRole('button',{name:'新建团队',exact:true}).waitFor()
  await page.keyboard.press('Escape');await teams.locator('[data-catalog-row="example.team-0"]:focus').waitFor()
  assert.equal(await teamSearch.inputValue(),'远程团队 0')
  assert.equal(calls.filter(row=>row.endpoint==='market-catalog/list').length,2)
@@ -507,5 +512,23 @@ createRoot(document.getElementById('root')).render(<App/>);`)
  await knowledgeCard.locator('summary').getByText('已安装版本：1.0.0',{exact:true}).waitFor()
  await allSearch.fill('日志搜索')
  await appCard.locator('summary').getByText(/已安装版本：.*1\.0\.0/).waitFor()
+
+ for(const load of adopted)await loads.unload(owner,{requestId:randomUUID(),loadId:load.id,expectedMappingHash:load.mappingHash})
+ await page.reload()
+ await teamZero.click()
+ const archived=page.getByRole('dialog')
+ await archived.getByRole('button',{name:'打开归档团队',exact:true}).click()
+ assert.equal(await page.locator('[data-destination]').textContent(),'scope soc')
+ assert.equal(await archived.getByRole('button',{name:'新建团队',exact:true}).count(),0)
+ await archived.getByRole('button',{name:'为原团队准备资源',exact:true}).click()
+ const confirmation=archived.getByRole('region',{name:'加载模板',exact:true})
+ await confirmation.getByText(/沿用归档团队的身份和历史/).waitFor()
+ const [prepared]=await Promise.all([page.waitForResponse((response:any)=>response.request().postDataJSON()?.endpoint==='industry-loads/create'),
+  confirmation.getByRole('button',{name:'为原团队准备资源',exact:true}).click()])
+ const preparation=await prepared.json();assert.equal(preparation.ok,true,preparation.message)
+ assert.equal(calls.filter(row=>row.endpoint==='industry-loads/create').at(-1)?.payload.teamIntent,'prepare-archived')
+ assert.equal(preparation.value.scope,'soc');assert.notEqual(preparation.value.id,adopted[0]!.id)
+ assert.equal((await scopes.list(owner)).find(label=>label.scope==='soc')?.workState,'archived')
+ assert.equal((await scopes.list(owner)).filter(label=>label.scope==='soc').length,1)
  assert.deepEqual(errors,[])
 })

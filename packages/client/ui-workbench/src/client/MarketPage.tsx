@@ -268,6 +268,11 @@ function MarketCatalog(props:MarketProps&{runtime:MarketSkillRuntime;runtimeChan
     find:contentId=>state.items.find(row=>row.contentStorage?.contentId===contentId),
     installed:value=>solutionManaged(value,props.industryLoads.loads),
     loadLinks:value=><SolutionLoadLinks loads={props.industryLoads.loads.filter(load=>solutionManaged(value,[load]))} manage={props.manageIndustryLoad}/>,
+    action:manifest=>{
+      const {team,archived,creatingTeam}=teamLoadDestination(manifest,props.spaces,props.scopesKnown)
+      return {label:archived?t('teamConfiguration.market.prepareArchived'):creatingTeam?t('teamConfiguration.market.create'):undefined,
+        archivedLink:archived&&team&&props.openBusiness?<button type="button" onClick={()=>props.openBusiness?.(team.scope)}>{t('teamConfiguration.market.openArchived')}</button>:null}
+    },
     resolve:async contentId=>{
       if(!contentApi)throw Error('teloa/source-unavailable')
       const found=merge(await contentApi.list()).find(row=>row.contentStorage?.contentId===contentId)
@@ -491,6 +496,7 @@ function MarketDetail({item,draft,back,contentReadFailed,sourceOnly=false,...pro
   }
   if(isIndustryManifest(item.manifest)){
     const manifest=item.manifest
+    const {team,archived,creatingTeam}=teamLoadDestination(manifest,props.spaces,props.scopesKnown)
     const pendingLoad=props.industryLoads.api?.pending()
     // 未知回执属于原固定内容；已有加载不能遮住核对入口，也不能借另一份同名模板替换原请求。
     const recoveringCurrentLoad=!!pendingLoad&&pendingLoad.contentId===item.contentStorage?.contentId&&pendingLoad.contentHash===(item.packageContent?.hash??item.hash)
@@ -507,8 +513,8 @@ function MarketDetail({item,draft,back,contentReadFailed,sourceOnly=false,...pro
       <ToolbarIconButton className={css.backLink} label={t('market.solution.back')} icon={ArrowLeft} onClick={back}/>
       <header className={css.solutionHero} aria-label={t('market.industry.overviewAria')}>
         <p>{copy.summary}</p>
-        {/* 一键添加就是今天 industryLoads.loadWorkspace 那个按钮：只换文案与位置，展开逻辑一字不改（走既有 IndustryLoadForm 两段式）。 */}
-        {(recoveringCurrentLoad||!manifest.resources.every(row=>row.kind==='business-configuration'))&&<button className={css.primaryAction} type="button" disabled={!!managedLoads.length&&!recoveringCurrentLoad} aria-expanded={actionPanel==='load'} onClick={()=>setActionPanel('load')}>{recoveringCurrentLoad?t('market.industry.load.reviewResult'):managedLoads.length?t('market.solution.added'):t('market.industry.loadWorkspace')}{managedLoads.length&&!recoveringCurrentLoad?<Check size={16}/>:<Plus size={16}/>}</button>}
+        {(recoveringCurrentLoad||!manifest.resources.every(row=>row.kind==='business-configuration'))&&<button className={css.primaryAction} type="button" disabled={!!managedLoads.length&&!recoveringCurrentLoad} aria-expanded={actionPanel==='load'} onClick={()=>setActionPanel('load')}>{t(recoveringCurrentLoad?'market.industry.load.reviewResult':managedLoads.length?'market.solution.added':archived?'teamConfiguration.market.prepareArchived':creatingTeam?'teamConfiguration.market.create':'market.industry.loadWorkspace')}{managedLoads.length&&!recoveringCurrentLoad?<Check size={16}/>:<Plus size={16}/>}</button>}
+        {archived&&team&&props.openBusiness&&<button type="button" onClick={()=>props.openBusiness?.(team.scope)}>{t('teamConfiguration.market.openArchived')}</button>}
         {matchingLoads.length>0&&<button type="button" aria-expanded={actionPanel==='load'} onClick={()=>setActionPanel('load')}>{t('employeeKnowledge.reset.reloadPackage')}</button>}
         <SolutionLoadLinks loads={managedLoads} manage={props.manageIndustryLoad}/>
         <button type="button" disabled={busy||targetBlocked||draft?.status==='withdrawn'||draft?.preparation?.status==='pending'} onClick={()=>void prepare(t('market.solution.askFitDraft',{name:copy.title}))}><MessageSquare size={13}/>{t('market.solution.askFit')}</button>
@@ -576,14 +582,22 @@ function SolutionLoadLinks({loads,manage}:{loads:readonly IndustryLoadRecord[];m
   return <>{loads.map(load=><button type="button" key={load.id} onClick={()=>manage(load.id)}>{t('market.solution.openLoad')} · {scopeNames[load.space.scope]??load.space.scope}</button>)}</>
 }
 
-/** 团队确认步骤（本机方案产品页与官方方案页共用）：IndustryLoadForm 两段式确认，外框、放弃草稿与「已放弃」提示都在这里。 */
+function teamLoadDestination(manifest:MarketItem['manifest'],spaces:readonly BusinessScopeLabel[],known:boolean|undefined){
+  const scope=isIndustryManifest(manifest)?manifest.scope:'general'
+  const team=scope==='general'?undefined:spaces.find(label=>label.scope===scope)
+  const creatingTeam=known===true&&!team&&scope!=='general'&&isIndustryManifest(manifest)&&manifest.format==='teloa.business-package/v5'&&manifest.purpose==='team'
+  return {team,archived:team?.workState==='archived',creatingTeam}
+}
+
+/** 团队确认步骤由本机方案与官方方案共用。 */
 function SolutionLoadPanel({item,close,...props}:MarketProps&{item:MarketItem;close:()=>void}){
   const {t}=useI18n()
   const [loadDiscarded,setLoadDiscarded]=useState(false)
+  const {team,creatingTeam}=teamLoadDestination(item.manifest,props.spaces,props.scopesKnown)
   return <section className={css.actionWorkspace} aria-label={t('market.industry.loadPanelAria')}>
     {/* 标题与说明只由 IndustryLoadForm 显示一次；外层只留返回 */}
     <header><ToolbarIconButton label={t('market.template.backToContent')} icon={ArrowLeft} onClick={close}/></header>
-    <IndustryLoadForm embedded item={item} space={props.space} pending={props.industryLoads.api.pending()} recoveryError={props.industryLoads.api.recoveryMessage()??props.industryLoads.error} load={props.industryLoads.save} recover={props.industryLoads.recover}/>
+    <IndustryLoadForm embedded item={item} space={props.space} team={team} creatingTeam={creatingTeam} pending={props.industryLoads.api.pending()} recoveryError={props.industryLoads.api.recoveryMessage()??props.industryLoads.error} load={props.industryLoads.save} recover={props.industryLoads.recover}/>
     {props.industryLoads.api.recoveryMessage()&&<button type="button" onClick={()=>{props.industryLoads.api.discard();setLoadDiscarded(true)}}>{t('recovery.discard')}</button>}
     {loadDiscarded&&<p role="status">{t('recovery.discarded')}</p>}
   </section>
