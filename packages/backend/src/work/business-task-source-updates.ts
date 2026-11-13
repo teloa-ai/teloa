@@ -34,6 +34,7 @@ export async function initializeBusinessTaskSourceUpdates(pool:Pool):Promise<voi
  );
  create index if not exists teloa_business_task_source_updates_open on teloa_business_task_source_updates(owner_id,created_at) where state in ('pending','continued');
  create or replace function teloa_business_task_source_updates_guard() returns trigger language plpgsql as $$ begin
+  if TG_OP='DELETE' and teloa_team_purge_row_admitted(TG_TABLE_NAME,to_jsonb(old),jsonb_build_object('id',old.id)) then return old;end if;
   if tg_op='DELETE' or (new.id,new.owner_id,new.task_id,new.plan_id,new.event_id,new.scope_id,new.object_type,new.object_id,new.object_version,new.snapshot_hash,new.created_at)
    is distinct from (old.id,old.owner_id,old.task_id,old.plan_id,old.event_id,old.scope_id,old.object_type,old.object_id,old.object_version,old.snapshot_hash,old.created_at)
    or old.state in ('accepted','rejected') and new.state<>old.state

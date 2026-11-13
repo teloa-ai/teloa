@@ -21,6 +21,7 @@ import {teamPurgeConfigurationReceiptSelection} from './team-purge-configuration
 import {lockTeamPurgePackageRecords} from './team-purge-package-records.ts'
 import {lockTeamPurgeEmployees} from './team-purge-employees.ts'
 import {lockTeamPurgeProjects} from './team-purge-projects.ts'
+import {lockTeamPurgeBusinessRecords} from './team-purge-business-records.ts'
 
 const step='task-records/v1' as const
 export type TeamPurgeTaskReceipt=TeamPurgeStepReceipt<typeof step>
@@ -96,9 +97,10 @@ export class TeamPurgeTaskStepService{
    const packageStep=await lockTeamPurgePackageRecords(db,manifest,check),configurationStep=await lockTeamPurgeConfigurationHistory(db,manifest,check,packageStep.restorations)
    const employeeStep=await lockTeamPurgeEmployees(db,manifest,check)
    const projectStep=await lockTeamPurgeProjects(db,manifest,check)
-   await verifyReferences(db,manifest,ids,[...artifacts,...workStep.rows,...runStep.rows,...planStep.rows,...projectStep.rows],check)
-   await runStep.verify([...artifacts,...workStep.rows,...planStep.rows,...employeeStep.rows],check)
-   await planStep.verify([...configurationStep.rows,...workStep.rows,...runStep.rows],check)
+   const businessStep=await lockTeamPurgeBusinessRecords(db,manifest,check)
+   await verifyReferences(db,manifest,ids,[...artifacts,...workStep.rows,...runStep.rows,...planStep.rows,...projectStep.rows,...businessStep.rows],check)
+   await runStep.verify([...artifacts,...workStep.rows,...planStep.rows,...employeeStep.rows,...businessStep.rows],check)
+   await planStep.verify([...configurationStep.rows,...workStep.rows,...runStep.rows,...businessStep.rows],check)
    const verified=await this.ports.verifyReferences(db,actor,manifest),validate=()=>{check();current(verified);check()};validate()
    const remove=async(adapter:typeof adapters[number])=>{
     const selected=byTable.get(adapter.table)!;if(!selected.length)return
@@ -117,11 +119,13 @@ export class TeamPurgeTaskStepService{
    await packageStep.removeRestorations(validate)
    await configurationStep.remove(validate,this.identity.now(),command.phaseAt!)
    await planStep.remove(validate,this.identity.now(),command.phaseAt!)
+   await businessStep.removeRunReferences(validate)
    await packageStep.remove(validate)
    await projectStep.remove(validate)
    await employeeStep.removeRecords(validate)
    await runStep.remove(validate,this.identity.now(),command.phaseAt!)
    await workStep.remove(validate,this.identity.now(),command.phaseAt!)
+   await businessStep.remove(validate)
    await runStep.verify([],validate)
    await planStep.verify([],validate)
    await verifyReferences(db,manifest,ids,[],validate)

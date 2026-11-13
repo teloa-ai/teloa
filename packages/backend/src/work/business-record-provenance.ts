@@ -6,6 +6,8 @@ import {uniqueDerivedResources,type DerivedResourceSource} from './derived-resou
 import {initializeBusinessRecordInputBackfills,recordBusinessRecordInputCapture,businessRecordInputOrigins,recordInputKey,inheritBusinessRecordInputBackfill} from './business-record-input-backfill.ts'
 import type {MemoryInputHistory} from './role-memory-input-backfill.ts'
 import {readBusinessChangeInputs,type ChangeInputExclusion} from './business-change-sources.ts'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
+import {teamPurgeBusinessTables} from './team-purge-business-records.ts'
 
 export type BusinessRecordSourceActor={ownerId:string;scopeIds:string[];sessionId?:string;ancestorSessionIds?:readonly string[]}
 export type BusinessRecordSourceAdmission={sessionId?:string;reference:BusinessObjectReference|{kind:'business-change';scope:string;id:string};projects:ArtifactProjectSource[];publications?:ArtifactPublishedSource[];resources?:DerivedResourceSource[]}
@@ -21,7 +23,7 @@ export function registerBusinessRecordSourceAuthority(pool:Pool,owner:string,aut
  return()=>{if(authorities.get(pool)?.get(owner)===authority)authorities.get(pool)?.delete(owner)}
 }
 /** 来源与固定记录版本同事务写入；输入绑定钉住原版本，普通复制不能变成发布。 */
-export async function initializeBusinessRecordProvenance(pool:Pool){await pool.query(`
+export async function initializeBusinessRecordProvenance(pool:Pool){await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  alter table teloa_business_object_snapshots add column if not exists source_restricted boolean not null default false;
  -- 保留早期全局迁移回执；新的按版本补迁不改写它或原来源快照。
  create table if not exists teloa_business_record_source_migrations(version integer primary key,completed_at timestamptz not null);
@@ -36,7 +38,10 @@ export async function initializeBusinessRecordProvenance(pool:Pool){await pool.q
   primary key(owner_id,session_id,scope_id,object_type,object_id,object_version),
   foreign key(owner_id,scope_id,object_type,object_id,object_version) references teloa_business_object_snapshots(owner_id,scope_id,object_type,object_id,object_version)
  );
- create or replace function teloa_reject_record_source_mutation() returns trigger language plpgsql as $$ begin raise exception 'record sources are immutable'; end $$;
+ create or replace function teloa_reject_record_source_mutation() returns trigger language plpgsql as $$ begin
+ ${teamPurgeBusinessTables.filter(item=>item.immutable&&/^teloa_business_(?:record|change)_/.test(item.table)).map(item=>`if TG_TABLE_NAME='${item.table}' then ${artifactPurgeDeleteAdmission(item.keys)} end if;`).join('\n ')}
+ raise exception 'record sources are immutable';
+ end $$;
  drop trigger if exists teloa_business_record_source_snapshots_immutable on teloa_business_record_source_snapshots;
  create trigger teloa_business_record_source_snapshots_immutable before update or delete on teloa_business_record_source_snapshots for each row execute function teloa_reject_record_source_mutation();
  drop trigger if exists teloa_business_record_input_sources_immutable on teloa_business_record_input_sources;

@@ -11,13 +11,14 @@ import type {BusinessWorkSourceReader,BusinessEventOrigin,BusinessEventOriginPro
 import {routeBusinessObjectEventToExistingTask,businessObjectReferenceOf} from './business-task-source-updates.ts'
 import {workEventDigest} from './work-event-digest.ts'
 import {initializeTeamWorkLifecycle} from './team-work-lifecycle.ts'
+import {initializeTeamPurgeDatabaseAdmission,artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 
 export type TrustedMaterialVersion={sourceVersion:string;contentSha256:string}
 export type WorkEventPorts={business?:BusinessWorkSourceReader;businessOrigin?:(db:PoolClient,owner:string,origin:BusinessEventOrigin)=>Promise<BusinessEventOriginProof|undefined>;material:(db:PoolClient,owner:string,resourceId:string)=>Promise<TrustedMaterialVersion>;approval?:(db:PoolClient,owner:string,actionId:string,actionVersion:number,approvalId:string)=>Promise<void>}
 const denied=()=>new WorkError('teloa/forbidden','工作事件缺少当前真实来源或执行边界。')
 const digest=workEventDigest
 const date=(v:Date)=>v.toISOString()
-export async function initializeWorkEvents(pool:Pool):Promise<void>{await initializeTeamWorkLifecycle(pool);await pool.query(`
+export async function initializeWorkEvents(pool:Pool):Promise<void>{await initializeTeamWorkLifecycle(pool);await initializeTeamPurgeDatabaseAdmission(pool);await pool.query(`
  create sequence if not exists teloa_work_event_sequence as bigint;
  create table if not exists teloa_work_events(id uuid not null,owner_id text not null,source_event_id text not null,event jsonb not null,payload jsonb not null,payload_hash text not null,created_at timestamptz not null,primary key(owner_id,id),unique(owner_id,source_event_id));
  alter table teloa_work_events add column if not exists event_sequence bigint not null default nextval('teloa_work_event_sequence');
@@ -26,7 +27,10 @@ export async function initializeWorkEvents(pool:Pool):Promise<void>{await initia
  create table if not exists teloa_plan_work_events(owner_id text not null,plan_id uuid not null,definition_version integer not null,event_id uuid not null,source_event_id text not null,state text not null check(state in ('pending','superseded','claimed')),claim_id uuid,created_at timestamptz not null,primary key(owner_id,plan_id,definition_version,source_event_id),foreign key(owner_id,event_id) references teloa_work_events(owner_id,id),foreign key(plan_id,owner_id) references teloa_plans(id,owner_id));
  create index if not exists teloa_plan_work_events_pending on teloa_plan_work_events(owner_id,created_at,event_id) where state='pending';
  create index if not exists teloa_plan_work_events_pending_definition on teloa_plan_work_events(owner_id,plan_id,definition_version,event_id) where state='pending';
- create or replace function teloa_work_event_immutable() returns trigger language plpgsql as $$ begin raise exception 'work event source is immutable'; end $$;
+ create or replace function teloa_work_event_immutable() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','id'])}
+  raise exception 'work event source is immutable';
+ end $$;
  create or replace trigger teloa_work_events_immutable before update or delete on teloa_work_events for each row execute function teloa_work_event_immutable();
 `)}
 export class WorkEventService{

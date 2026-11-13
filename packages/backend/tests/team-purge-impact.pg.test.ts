@@ -47,6 +47,9 @@ import {createTeamPurgeImpactApi} from '../../client/ui-workbench/src/client/tea
 import {inspectTeamPurgeNativeInventory} from '../../harness-dsh/src/team-purge-native-inventory.ts'
 import {createTeamPurgeNativeOperations,type NativeQuiescence} from '../../harness-dsh/src/team-purge-native-preparation.ts'
 import {nativeInventoryStore} from '../../harness-dsh/tests/fixtures/native-inventory-store.ts'
+import {recordPublicationFixture,recordReference} from './record-publication-fixture.ts'
+import {WorkEventService} from '../src/work/work-events.ts'
+import {dashboardBody} from './fixtures/business-dashboard.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=> '2030-01-01T00:00:00.000Z'},file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
@@ -187,6 +190,63 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  const other=createTeamPurgeHandler(randomUUID(),async()=>[scope],async()=>makeService())
  assert.equal(await other('team-work/purge/status',{scope},seal,signal),null)
  await assert.rejects(loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:load.space.version}}),{code:'teloa/conflict'})
+})
+test('真实业务配置与多版本记录随归档团队清除，独立发布与另一业务的数据仍可访问',async t=>{
+ const f=await recordPublicationFixture(pool,t),outside=await recordPublicationFixture(pool,t,f.owner),{actor,owner,scope}=f
+ actor.scopeIds.push(outside.scope)
+ const market=new MarketContentStore(pool,f.identity),loads=new IndustryLoadService(pool,f.identity,createIndustryLoadSource(market))
+ const {content}=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'有业务记录的团队'},manifestPath:'teloa.json',files:[
+  file('teloa.json',{format:'teloa.business-package/v5',purpose:'team',id:'record-team',identity:{namespace:'example.teams',name:'record-team'},title:'工单团队',version:'1.0.0',domain:'general',scope,description:'核对实际配置与记录',resources:[{id:'soc-overview',identity:{namespace:'example.teams',name:'soc-overview'},kind:'business-configuration',title:'业务配置',version:'1.0.0',required:true,source:{kind:'local',path:'configuration.json'}}],relations:[],entrypoints:[]}),
+  file('configuration.json',dashboardBody(scope)),
+ ]})
+ const space=(await pool.query('select s.id,s.version from teloa_business_scopes c join teloa_business_spaces s on s.id=c.space_id where c.owner_id=$1 and c.scope=$2',[owner,scope])).rows[0]
+ const load=await loads.createForConfiguration(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}},{scope,version:f.current.version,hash:f.current.hash})
+ const first=await f.records.create(actor,{requestId:randomUUID(),scope,type:'ticket',title:'归档前录入',summary:'记录历史正文',fields:[{name:'status',value:'新建'}]})
+ const events=new WorkEventService(pool,f.identity,{business:(db,who,source,version)=>{
+  if(source.kind!=='business-object')return assert.fail('只写记录事件')
+  return f.records.workEventSourceInTransaction(db,who,source,version)
+ },material:async()=>assert.fail('无资料事件')})
+ const edit={scope,type:first.type,id:first.id,expectedVersion:first.version,requestId:randomUUID(),fields:[{name:'status',value:'已确认'}]}
+ const latest=await f.records.edit(actor,edit)
+ const db=await pool.connect()
+ try{
+  await db.query('begin')
+  await events.appendBusinessSource(db,owner,{kind:'business-object',scope,type:latest.type,id:latest.id},String(latest.version))
+  await db.query('commit')
+ }finally{db.release()}
+ const preview=await f.publications.previewRecord(owner,{reference:recordReference(first)})
+ const publication=await f.publications.publish(owner,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target:{kind:'team',scope:outside.scope}})
+ const saved=await f.artifacts.list(owner,{artifactId:publication.artifactId})
+ const archiveRequestId=randomUUID();await loads.unload(owner,{requestId:archiveRequestId,loadId:load.id,expectedMappingHash:load.mappingHash})
+ const signal=new AbortController().signal,seal={assertCurrent(){signal.throwIfAborted()}}
+ const native=await nativeInventoryStore(t,'none',true)
+ for(const session of [f.originSession,f.targetSession,outside.originSession,outside.targetSession])await native.seed(session)
+ const observation={list:(signal:AbortSignal)=>native.store.list({signal}),attached:()=>[],retained:async()=>[]}
+ const impacts=new TeamPurgeImpactService(pool,input=>inspectTeamPurgeNativeInventory(input,observation,signal))
+ const loop=native.ctx.get('agentLoop') as unknown as {withSessionQuiescence:NativeQuiescence}
+ const nativeOps=createTeamPurgeNativeOperations(observation,native.store,loop.withSessionQuiescence.bind(loop))
+ const service=new TeamPurgeService(pool,f.identity,impacts,{prepare:(actor,input,lease,signal,evidence)=>nativeOps.prepare({ownerId:actor.ownerId,...input},
+  ()=>readTeamPurgeNativePreparationSource(pool,actor,input),lease,signal,evidence),purge:nativeOps.purge})
+ const scopes=async()=>(await new BusinessScopeService(pool).list(owner)).map(team=>team.scope)
+ const handler=createTeamPurgeHandler(owner,scopes,async()=>service),inspect=createTeamPurgeImpactHandler(owner,scopes,async()=>impacts)
+ const client=createTeamPurgeImpactApi((endpoint,payload)=>endpoint.endsWith('/impact')?inspect(payload,seal):handler(endpoint,payload,seal,signal),owner)
+ const impact=await client.inspect(scope)
+ assert.equal(affected(impact,'business-records'),2)
+ assert.equal(retained(impact,'published-copies'),1)
+ assert.ok(impact.recoveryPoints.total>0)
+ const request={scope,requestId:randomUUID(),archiveRequestId,impactHash:impact.impactHash}
+ const result=await client.confirm(request)
+ assert.equal(result.state,'completed');assert.deepEqual(await client.status(scope),result)
+ for(const table of ['teloa_business_configuration_drafts','teloa_business_configuration_versions','teloa_business_local_definitions','teloa_business_record_heads','teloa_business_object_snapshots','teloa_business_record_input_backfills','teloa_business_snapshot_references']){
+  assert.equal((await pool.query(`select 1 from ${table} where owner_id=$1 and scope_id=$2 limit 1`,[owner,scope])).rowCount,0,table)
+  assert.equal((await pool.query(`select 1 from ${table} where owner_id=$1 and scope_id=$2 limit 1`,[owner,outside.scope])).rowCount,1,table)
+ }
+ assert.equal((await pool.query("select 1 from teloa_work_events where owner_id=$1 and event#>>'{sourceRef,scope}'=$2",[owner,scope])).rowCount,0)
+ assert.equal(await f.records.receipt(actor,{requestId:edit.requestId}),undefined)
+ assert.deepEqual(await f.artifacts.list(owner,{artifactId:publication.artifactId}),saved)
+ assert.deepEqual(await outside.records.get(outside.actor,{scope:outside.scope,type:outside.record.type,id:outside.record.id,version:outside.record.version}),outside.record)
+ assert.deepEqual((await native.store.list()).map(item=>item.header.id).sort(),[outside.originSession,outside.targetSession].sort())
+ await assert.rejects(pool.query('insert into teloa_business_data_changes(owner_id,scope_id,revision) values($1,$2,1)',[owner,scope]),/team purge freezes/)
 })
 test('真实数据库到原生目录、本人宿主与客户端：补齐上下文和项目会话，跨范围子链保留且正文不外发',async t=>{
  const f=await fixture(),native=await nativeInventoryStore(t),root=await native.seed('root'),child=await native.seed('child',{origin:'subagent',parentSession:root.id,delegationDepth:1})

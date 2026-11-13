@@ -101,8 +101,7 @@ export async function readTeamPurgeDatabaseImpact(db:PoolClient,ownerId:string,s
  const number=(kind:string)=>{const value=Number(byKind.get(kind)?.count);if(!Number.isSafeInteger(value)||value<0)throw new WorkError('teloa/storage-corrupt','清除影响计数不完整。');return value}
  const items=(await db.query('select version,record_hash,created_at from teloa_team_configuration_revisions where owner_id=$1 and scope=$2 order by version desc limit 20',[ownerId,scope])).rows.map(r=>({version:r.version,hash:r.record_hash,createdAt:r.created_at.toISOString()}))
  const body:Omit<TeamPurgeImpact,'impactHash'|'native'>={ownerId,scope,title:row.title,archiveRequestId:row.request_id,archivedAt:row.checked_at.toISOString(),affected:teamPurgeAreas.map(kind=>({kind,count:number(kind)})),retained:teamPurgeRetainedAreas.map(kind=>({kind,count:number(kind)})),recoveryPoints:{total:number('recoveries'),items},references:{projectShares:number('projectShares'),otherTeamRecoveryPoints:number('otherTeamRecoveryPoints')},pending:{activeLoads:number('activeLoads'),openTasks:number('openTasks'),openRuns:number('openRuns'),nativeInputs:number('nativeInputs'),dataSyncs:number('dataSyncs')},externalChecks:['native-store','managed-files'],evidenceHash:hash(facts)}
- const hasBusinessConfiguration=['configurationHeads','configurationDrafts','configurationRuntime','configurationResponsibilities','configurationSyncRules','localDefinitions','localDefinitionDrafts','objectSnapshots'].some(kind=>number(kind)>0)
- return {body,references,hasBusinessConfiguration,hasUnhandledSessions:['unhandledNativeReferences','unhandledRoleConversations','foreignTaskConversations'].some(kind=>number(kind)>0)}
+ return {body,references,hasUnhandledSessions:['unhandledNativeReferences','unhandledRoleConversations','foreignTaskConversations'].some(kind=>number(kind)>0)}
 }
 
 export class TeamPurgeImpactService{

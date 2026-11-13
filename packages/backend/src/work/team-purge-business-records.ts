@@ -1,0 +1,214 @@
+import type {Pool,PoolClient} from 'pg'
+import {WorkError} from '@teloa/contract'
+import {teamPurgeManifestEvidenceHash as hash,type TeamPurgeDatabaseRow,type TeamPurgeManifest} from './team-purge-manifests.ts'
+
+const object=['owner_id','scope_id','object_type','object_id']
+const snapshot=[...object,'object_version']
+const request=['owner_id','request_id']
+const scope=['owner_id','scope_id']
+const mapping=[...scope,'mapping_id']
+const baseline=[...mapping,'generation']
+const change=['owner_id','change_id','revision']
+const runMapping=['owner_id','run_id','mapping_id']
+const fromParent=(table:string,column:string,key:string,scope='p.scope_id')=>
+ `(select ${scope} from public.${table} p where p.owner_id=t.owner_id and p.${key}=${column})`
+const draftScope=(column:string)=>fromParent('teloa_business_configuration_drafts',column,'id')
+const changeScope=fromParent('teloa_business_change_sets','t.change_id','id')
+const workScope=(column:string)=>fromParent('teloa_business_object_work_links',column,'id')
+const taskScope=`(select p.definition->>'scope' from public.teloa_tasks p where p.owner_id=t.owner_id and p.id=t.task_id)`
+
+type Table={table:string;keys:readonly string[];scope:string;immutable?:boolean}
+const table=(name:string,keys:readonly string[],scope='t.scope_id',immutable=false):Table=>({table:name,keys,scope,immutable})
+
+// Child rows precede the records they reference. Independent market content and published versions have their own lifetimes.
+export const teamPurgeBusinessTables=[
+ table('teloa_business_dashboard_preparations',request,`coalesce(${draftScope('t.draft_id')},t.source#>>'{pendingUpgrade,scope}')`),
+ table('teloa_business_setup_requests',request,"coalesce(t.result->>'scope',t.result#>>'{configuration,scope}')"),
+ table('teloa_business_setup_plans',['owner_id','draft_id'],draftScope('t.draft_id')),
+ table('teloa_business_configuration_receipts',request,"t.result->>'scope'"),
+ table('teloa_business_configuration_drafts',['owner_id','id']),
+ table('teloa_business_configuration_restorations',[...scope,'version']),
+ table('teloa_business_configuration_heads',scope),
+ table('teloa_business_configuration_versions',[...scope,'version']),
+ table('teloa_page_create_draft_revisions',request,fromParent('teloa_page_create_drafts','t.draft_id','id','coalesce(p.scope_id,p.management_scope)')),
+ table('teloa_page_create_drafts',['owner_id','id'],'coalesce(t.scope_id,t.management_scope)'),
+ table('teloa_business_local_definition_heads',[...scope,'kind','local_id']),
+ table('teloa_business_local_definitions',[...scope,'kind','local_id','version']),
+ table('teloa_business_definition_drafts',['owner_id','id']),
+ table('teloa_business_resource_drafts',['owner_id','scope','draft_id','revision'],'t.scope'),
+ table('teloa_business_responsibility_requests',request),
+ table('teloa_business_responsibilities',scope),
+ table('teloa_business_runtime_requests',request,"t.request_spec->>'scope'"),
+ table('teloa_business_runtime',scope),
+ table('teloa_business_sync_rule_requests',request,"t.request_spec->>'scope'"),
+ table('teloa_business_sync_rules',mapping),
+ table('teloa_business_sync_recoveries',[...scope,'reason','request_id']),
+ table('teloa_business_sync_baseline_objects',[...baseline,'object_type','object_id']),
+ table('teloa_business_sync_baselines',baseline),
+ table('teloa_business_sync_mapping_migrations',[...scope,'object_type','target_source_key','external_key','configuration_version']),
+ table('teloa_business_sync_runs',[...mapping,'run_id']),
+ table('teloa_business_sync_cursors',mapping),
+ table('teloa_business_sync_object_ids',[...scope,'object_type','source_key','external_key']),
+ table('teloa_business_dashboard_refreshes',request),
+ table('teloa_business_widget_results',[...scope,'dashboard_id','widget_id','time_range','computed_at']),
+ table('teloa_business_dashboard_data_revisions',[...scope,'dashboard_id','widget_id','time_range']),
+ table('teloa_business_data_changes',scope),
+ table('teloa_business_change_input_versions',['owner_id','session_id','change_id','revision','phase'],changeScope,true),
+ table('teloa_business_change_input_sources',['owner_id','session_id','change_id','revision'],changeScope,true),
+ table('teloa_business_change_source_snapshots',[...change,'phase'],changeScope,true),
+ table('teloa_business_change_requests',request,"t.document->>'scope'"),
+ table('teloa_business_change_sets',['owner_id','id']),
+ table('teloa_business_record_import_source_keys',[...scope,'object_type','source_identity','key_hash']),
+ table('teloa_business_record_import_receipts',request),
+ table('teloa_business_record_import_drafts',['owner_id','id']),
+ table('teloa_business_work_requests',request,`coalesce(t.document#>>'{reference,scope}',${workScope("t.document->>'workLinkId'")})`),
+ table('teloa_business_work_results',['owner_id','work_link_id','slot','revision'],workScope('t.work_link_id')),
+ table('teloa_business_object_work_links',['owner_id','id']),
+ table('teloa_business_task_result_references',[...runMapping,'object_type','object_id','object_version']),
+ table('teloa_business_task_result_heads',[...mapping,'object_type','object_id']),
+ table('teloa_business_task_result_receipts',runMapping,"t.execution#>>'{reference,scope}'"),
+ table('teloa_business_task_action_sources',['task_id'],taskScope),
+ table('teloa_business_task_source_updates',['id'],'t.scope_id',true),
+ table('teloa_business_task_sources',['task_id']),
+ table('teloa_work_events',['owner_id','id'],"t.event#>>'{sourceRef,scope}'",true),
+ table('teloa_business_record_batches',request),
+ table('teloa_business_record_receipts',request),
+ table('teloa_business_record_input_sources',['owner_id','session_id','scope_id','object_type','object_id','object_version'],'t.scope_id',true),
+ table('teloa_business_record_source_snapshots',snapshot,'t.scope_id',true),
+ table('teloa_business_record_input_backfills',[...snapshot,'generation'],'t.scope_id',true),
+ table('teloa_business_snapshot_references',['owner_id','scope_id','kind','reference_id','object_type','object_id','object_version']),
+ table('teloa_business_record_heads',object),
+ table('teloa_business_object_snapshots',snapshot),
+] as const
+const names=new Set(teamPurgeBusinessTables.map(row=>row.table))
+const sqlHash="encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex')"
+const conflict=()=>new WorkError('teloa/version-conflict','业务记录、配置或其引用与原清单不一致。')
+const crossScope=()=>new WorkError('teloa/dependency-unavailable','业务记录仍有保留范围的引用。',{reason:'team-purge-unsupported-areas',areas:['business-records']})
+const where=(item:Table)=>`t.owner_id=$1 and (${item.scope})=$2`
+const statement=(item:Table,lock=false)=>`select '${item.table}' table_name,jsonb_build_object(${item.keys.map(key=>`'${key}',t.${key}`).join(',')}) key,${sqlHash} row_hash
+ from public.${item.table} t where ${where(item)} limit 10001${lock?' for update of t nowait':''}`
+
+/** Freeze affected business scopes once per statement, including bulk synchronization and pruning. */
+export async function initializeTeamPurgeBusinessWrites(pool:Pool){
+ await pool.query(`
+  create or replace function teloa_business_purge_write_guard() returns trigger language plpgsql set search_path=pg_catalog,public,pg_temp as $$
+  declare current_scope record; read_scopes text;begin
+   read_scopes:=case TG_OP
+    when 'INSERT' then format('select t.owner_id,%s scope_id from written_rows t',TG_ARGV[0])
+    when 'DELETE' then format('select t.owner_id,%s scope_id from previous_rows t',TG_ARGV[0])
+    else format('select t.owner_id,%s scope_id from written_rows t union select t.owner_id,%s scope_id from previous_rows t',TG_ARGV[0],TG_ARGV[0]) end;
+   for current_scope in execute 'select distinct owner_id,scope_id from ('||read_scopes||') affected where scope_id is not null order by owner_id,scope_id' loop
+    if TG_OP='DELETE' and current_setting('teloa.team_purge_step',true)='task-records/v1' and exists(
+     select 1 from teloa_team_purge_fences f join teloa_team_purge_commands c using(owner_id,scope,request_id)
+     join teloa_team_purge_command_phases p using(owner_id,request_id)
+     where f.owner_id=current_scope.owner_id and f.scope=current_scope.scope_id
+      and f.owner_id=current_setting('teloa.team_purge_owner',true)
+      and f.request_id::text=current_setting('teloa.team_purge_request',true)
+      and c.manifest_hash=current_setting('teloa.team_purge_manifest',true) and p.kind='started'
+    ) then continue;end if;
+    perform teloa_purge_assert_scope_write(current_scope.owner_id,current_scope.scope_id);
+   end loop;
+   return null;
+  end $$;
+  ${teamPurgeBusinessTables.flatMap(item=>[
+   ['insert','new table as written_rows'],
+   ['update','old table as previous_rows new table as written_rows'],
+   ['delete','old table as previous_rows'],
+  ].map(([op,rows])=>`create or replace trigger teloa_business_purge_${op} after ${op} on public.${item.table} referencing ${rows} for each statement
+   execute function teloa_business_purge_write_guard('${item.scope.replaceAll("'","''")}');`)).join('\n')}
+ `)
+}
+
+export function teamPurgeBusinessRows(manifest:TeamPurgeManifest){
+ return manifest.body.database.rows.filter(row=>row.action==='purge'&&names.has(row.table))
+}
+
+export async function readTeamPurgeBusinessRecords(db:PoolClient,owner:string,scope:string){
+ const rows=(await db.query(`select * from (${teamPurgeBusinessTables.map(item=>'('+statement(item)+')').join(' union all ')}) fixed
+  order by table_name,key::text limit 10001`,[owner,scope])).rows
+ if(rows.length>10000)throw new WorkError('teloa/dependency-unavailable','团队业务数据超过单次清除上限。')
+ const referenceHash=hash({owner,scope})
+ return rows.map(row=>({table:row.table_name,key:row.key,rowHash:row.row_hash,action:'purge' as const,referenceHash})) as TeamPurgeDatabaseRow[]
+}
+
+/** A reference from another team or a retained conversation cannot be deleted with the source. */
+export async function assertTeamPurgeBusinessReferences(db:Pick<PoolClient,'query'>,owner:string,scope:string,native:TeamPurgeManifest['body']['native']){
+ const logs=native.sessions.filter(row=>row.action==='purge').map(row=>row.sessionId)
+ const foreignKey=await db.query(`select child.relname child,parent.relname parent from pg_constraint f join pg_class parent on parent.oid=f.confrelid
+  join pg_namespace pn on pn.oid=parent.relnamespace join pg_class child on child.oid=f.conrelid join pg_namespace cn on cn.oid=child.relnamespace
+  where f.contype='f' and pn.nspname='public' and parent.relname=any($1::text[])
+   and (f.confdeltype<>'a' or cn.nspname<>'public' or not(child.relname=any($2::text[]))) limit 1`,
+ [[...names,'teloa_business_scopes'],[...names,'teloa_plan_work_events','teloa_security_actions','teloa_task_run_source_followups','teloa_method_reuse_requests']])
+ if(foreignKey.rowCount)throw new WorkError('teloa/dependency-unavailable','业务记录的外键尚未接入团队清除。',{reason:'team-purge-unsupported-areas',areas:['business-records'],relation:foreignKey.rows[0]})
+ const retained=await db.query(`
+  select 1 from teloa_business_record_input_sources where owner_id=$1 and scope_id=$2 and not(session_id=any($3::text[]))
+  union all select 1 from teloa_business_change_input_versions i join teloa_business_change_sets c on c.owner_id=i.owner_id and c.id=i.change_id
+   where i.owner_id=$1 and c.scope_id=$2 and not(i.session_id=any($3::text[]))
+  union all select 1 from teloa_business_change_input_sources i join teloa_business_change_sets c on c.owner_id=i.owner_id and c.id=i.change_id
+   where i.owner_id=$1 and c.scope_id=$2 and not(i.session_id=any($3::text[]))
+  union all select 1 from teloa_business_task_sources s join teloa_tasks t on t.owner_id=s.owner_id and t.id=s.task_id
+   where s.owner_id=$1 and (s.scope_id=$2) is distinct from (t.definition->>'scope'=$2)
+  union all select 1 from teloa_business_task_source_updates s join teloa_tasks t on t.owner_id=s.owner_id and t.id=s.task_id
+   where s.owner_id=$1 and (s.scope_id=$2) is distinct from (t.definition->>'scope'=$2)
+  union all select 1 from teloa_security_actions where owner_id=$1 and scope_id=$2
+  union all select 1 from teloa_method_reuse_requests r join teloa_page_create_drafts d on d.owner_id=r.owner_id and d.id=r.draft_id
+   where r.owner_id=$1 and coalesce(d.scope_id,d.management_scope)=$2
+  union all select 1 from teloa_business_task_result_references r join teloa_business_task_result_receipts s using(owner_id,run_id,mapping_id)
+   where r.owner_id=$1 and (r.scope_id=$2) is distinct from (s.execution#>>'{reference,scope}'=$2)
+  union all select 1 from teloa_business_task_result_receipts s join teloa_task_runs r on r.owner_id=s.owner_id and r.id=s.run_id
+   join teloa_tasks t on t.owner_id=r.owner_id and t.id=r.task_id
+   where s.owner_id=$1 and (s.execution#>>'{reference,scope}'=$2) is distinct from (t.definition->>'scope'=$2)
+  union all select 1 from teloa_business_record_import_receipts r join teloa_business_record_import_receipts p on p.owner_id=r.owner_id and p.request_id=r.canonical_request_id
+   where r.owner_id=$1 and (r.scope_id=$2) is distinct from (p.scope_id=$2)
+  union all select 1 from teloa_plan_work_events p join teloa_work_events e on e.owner_id=p.owner_id and e.id=p.event_id join teloa_plans d on d.owner_id=p.owner_id and d.id=p.plan_id
+   where p.owner_id=$1 and e.event#>>'{sourceRef,scope}'=$2 and d.scope<>$2
+  union all select 1 from teloa_business_task_source_updates u join teloa_work_events e on e.owner_id=u.owner_id and e.id=u.event_id
+   where u.owner_id=$1 and e.event#>>'{sourceRef,scope}'=$2 and u.scope_id<>$2
+  union all select 1 from teloa_business_record_import_source_keys k join teloa_business_record_import_receipts r on r.owner_id=k.owner_id and r.request_id=k.canonical_request_id
+   where k.owner_id=$1 and (k.scope_id=$2) is distinct from (r.scope_id=$2)
+  union all select 1 from teloa_task_run_source_followups f join teloa_business_task_source_updates u on u.id=f.source_update_id
+   join teloa_task_runs r on r.id=f.run_id and r.owner_id=f.owner_id join teloa_tasks t on t.id=r.task_id and t.owner_id=r.owner_id
+   where u.owner_id=$1 and u.scope_id=$2 and (f.owner_id<>$1 or t.definition->>'scope'<>$2)
+  limit 1`,[owner,scope,logs])
+ if(retained.rowCount)throw crossScope()
+}
+
+export async function verifyTeamPurgeBusinessRecords(db:PoolClient,manifest:TeamPurgeManifest){
+ const {ownerId,scope,native}=manifest.body,rows=teamPurgeBusinessRows(manifest)
+ const expected=new Set(rows.map(row=>hash(row))),actual=await readTeamPurgeBusinessRecords(db,ownerId,scope)
+ if(actual.length!==expected.size||actual.some(row=>!expected.has(hash(row))))throw conflict()
+ if(rows.length)await assertTeamPurgeBusinessReferences(db,ownerId,scope,native)
+ return rows
+}
+
+export async function lockTeamPurgeBusinessRecords(db:PoolClient,manifest:TeamPurgeManifest,check:()=>void){
+ const {ownerId,scope,requestId}=manifest.body,rows=await verifyTeamPurgeBusinessRecords(db,manifest)
+ const byTable=new Map<string,TeamPurgeDatabaseRow[]>()
+ for(const row of rows){
+  const group=byTable.get(row.table)??[]
+  group.push(row)
+  byTable.set(row.table,group)
+ }
+ for(const item of teamPurgeBusinessTables){
+  const selected=byTable.get(item.table)
+  if(!selected)continue
+  const actual=(await db.query(statement(item,true),[ownerId,scope])).rows
+  const fixed=new Map(selected.map(row=>[hash(row.key),row.rowHash]))
+  check();if(actual.length!==selected.length||actual.some(row=>fixed.get(hash(row.key))!==row.row_hash))throw conflict()
+ }
+ const runDependencies=new Set(['teloa_business_task_result_references','teloa_business_task_result_heads','teloa_business_task_result_receipts'])
+ const remove=async(validate:()=>void,beforeRuns:boolean)=>{
+  if(!rows.length)return
+  await db.query("select set_config('teloa.team_purge_owner',$1,true),set_config('teloa.team_purge_request',$2,true),set_config('teloa.team_purge_manifest',$3,true),set_config('teloa.team_purge_step','task-records/v1',true)",[ownerId,requestId,manifest.manifestHash])
+  for(const item of teamPurgeBusinessTables){
+   const selected=byTable.get(item.table)
+   if(!selected||runDependencies.has(item.table)!==beforeRuns)continue
+   const result=await db.query(`delete from public.${item.table} t using jsonb_to_recordset($3::jsonb) input(key jsonb,hash text),
+    lateral jsonb_populate_record(null::public.${item.table},input.key) fixed
+    where ${where(item)} and ${item.keys.map(key=>`t.${key}=fixed.${key}`).join(' and ')} and ${sqlHash}=input.hash`,
+   [ownerId,scope,JSON.stringify(selected.map(row=>({key:row.key,hash:row.rowHash})))])
+   validate();if(result.rowCount!==selected.length)throw conflict()
+  }
+ }
+ return {rows,removeRunReferences:(validate:()=>void)=>remove(validate,true),remove:(validate:()=>void)=>remove(validate,false)}
+}

@@ -241,7 +241,9 @@ export class BusinessDashboardService{
     }
     await db.query('insert into teloa_business_dashboard_refreshes(owner_id,request_id,scope_id,dashboard_id,results,time_range) values($1,$2,$3,$4,$5,$6)',[owner,requestId,scope,dashboardId,JSON.stringify(batch),selected])
     await db.query(`delete from teloa_business_dashboard_refreshes where (owner_id,request_id) in (
-      select owner_id,request_id from teloa_business_dashboard_refreshes where owner_id=$1 and created_at<now()-interval '${requestRetentionDays} days' limit 100)`,[owner])
+      select r.owner_id,r.request_id from teloa_business_dashboard_refreshes r where r.owner_id=$1 and r.created_at<now()-interval '${requestRetentionDays} days'
+      and not exists(select 1 from teloa_team_purge_fences f where f.owner_id=r.owner_id and f.scope=r.scope_id)
+      limit 100)`,[owner])
     page=await this.page(db,owner,scope,located,await this.widgets.latest(db,owner,scope,dashboardId,rangesOf(located,selected)),selected,false)
    }
    await db.query('commit')
