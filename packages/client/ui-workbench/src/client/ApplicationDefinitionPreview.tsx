@@ -12,17 +12,17 @@ export function ApplicationDefinitionPreview({definition,source,configure=false,
   <dl><dt>{t('market.application.authentication')}</dt><dd>{authentication}</dd>
    {auth.kind==='oauth2'&&auth.scopes.length>0&&<><dt>{t('market.application.scopes')}</dt><dd>{auth.scopes.join(' · ')}</dd></>}
   </dl>
-  {capabilities.kind==='http'?<>
+  {capabilities.kind!=='mcp'?<>
    <h4>{t('market.application.operations')}</h4>
    <ul>{capabilities.operations.map(operation=><li key={operation.id}>
     <strong>{operation.title}</strong> · {t(`market.application.effect.${operation.effect}`)}
     <p>{operation.description}</p>
     <details><summary>{t('market.application.contract')}</summary>
-     <p><code>{operation.id} · {operation.method} {operation.path}</code></p>
-     <ul>{operation.parameters.map(parameter=><li key={parameter.name}>{parameter.title} · {parameter.type} · {t(parameter.required?'market.trust.required':'market.trust.optional')}</li>)}</ul>
+     <p><code>{operation.id}{'method'in operation?` · ${operation.method} ${operation.path}`:operation.args.length?` · ${operation.args.join(' ')}`:''}</code></p>
+     <ul>{operation.parameters.map(parameter=><li key={parameter.name}>{parameter.title} · {parameter.type} · {t(parameter.required?'market.trust.required':'market.trust.optional')}{'flag'in parameter&&<> · <code>{parameter.flag}</code></>}</li>)}</ul>
     </details>
    </li>)}</ul>
-   {capabilities.restrictedHttp&&<p>{t('market.application.restrictedHttp')}</p>}
+   {capabilities.kind==='http'&&capabilities.restrictedHttp&&<p>{t('market.application.restrictedHttp')}</p>}
   </>:<>
    <h4>{t('market.application.mcp')}</h4><p>{t('market.application.discovery')}</p>
    {capabilities.requiredTools.length>0&&<><h4>{t('market.application.requiredTools')}</h4><ul>{capabilities.requiredTools.map(name=><li key={name}>{name}</li>)}</ul></>}

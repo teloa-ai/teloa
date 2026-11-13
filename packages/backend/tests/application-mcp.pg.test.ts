@@ -230,8 +230,16 @@ test('同账号材料轮换自动重连并重新发现，未确认材料与改�
 test('MCP 外部调用结果未知时原 callId 不重放；目录和参数中的凭据不能进入回包或审计',async t=>{
  const f=await fixture(t),a=await f.employee('结果未知',undefined,'mcp-test-'+randomUUID()+'"\\suffix');await f.discover(a);const work=await f.prepare(await f.enable(a)),safe=await work.execute()
  for(const form of encodedForms(a.token).flatMap(encodedForms))assert.ok(!safe.includes(form),'协议字符串中的特殊字符密钥也须脱敏')
- const id=randomUUID(),before=remote.counts.calls.length;remote.accounts.get(a.token)!.hangCalls=true
- await assert.rejects(work.execute('search_logs',parameters,id,AbortSignal.timeout(300)),{code:'teloa/dependency-unavailable'});const retry=JSON.parse(await work.execute('search_logs',parameters,id));assert.equal(retry.outcome,'unknown');assert.equal(remote.counts.calls.length,before+1)
+ const id=randomUUID(),before=remote.counts.calls.length,stop=new AbortController()
+ let arrive!:()=>void,release!:()=>void
+ const arrived=new Promise<void>(resolve=>{arrive=resolve}),released=new Promise<void>(resolve=>{release=resolve}),account=remote.accounts.get(a.token)!
+ account.beforeCall=async()=>{arrive();await released}
+ const pending=work.execute('search_logs',parameters,id,stop.signal)
+ try{
+  await Promise.race([arrived,pending.then(()=>assert.fail('请求未在上游停留'))])
+  stop.abort();await assert.rejects(pending,{code:'teloa/dependency-unavailable'})
+ }finally{release();delete account.beforeCall}
+ const retry=JSON.parse(await work.execute('search_logs',parameters,id));assert.equal(retry.outcome,'unknown');assert.equal(remote.counts.calls.length,before+1)
  assert.ok(!JSON.stringify((await pool.query('select * from teloa_application_call_audit where owner_id=$1',[f.owner])).rows).includes(a.token))
  remote.accounts.set(a.token,{tools:[{...applicationMcpTool(),description:'accidental '+a.token}]});await assert.rejects(f.discover(a),{code:'teloa/dependency-unavailable'});assert.ok(!JSON.stringify(await f.app.list(f.owner,{})).includes(a.token))
 })

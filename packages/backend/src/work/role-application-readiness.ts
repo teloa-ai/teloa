@@ -1,7 +1,7 @@
 import {selectApplicationRules} from './application-selections.ts'
 import {packageApplicationStates,roleApplicationDependencies,applicationAdoptionHash} from './application-adoption-state.ts'
 import type {PoolClient} from 'pg'
-import {WorkError,applicationKey,applicationOperationGrants,applicationGrantRule,readApplicationConnection,applicationCallToolName,readApplicationPreparation,type ApplicationPreparation,type ApplicationPreparationCheck,type TaskToolArgumentRule,type ApplicationDefinition,type ApplicationSubject,type ApplicationTarget} from '@teloa/contract'
+import {WorkError,applicationKey,applicationLocalProgram,applicationOperationGrants,applicationGrantRule,readApplicationConnection,applicationCallToolName,readApplicationPreparation,type ApplicationPreparation,type ApplicationPreparationCheck,type TaskToolArgumentRule,type ApplicationDefinition,type ApplicationSubject,type ApplicationTarget} from '@teloa/contract'
 import type {MarketContentStore} from '../market/content-store.ts'
 import {applicationBindingUnavailable,prepareApplicationBinding} from './application-access.ts'
 import {readRoleToolGrant} from './role-tool-grants.ts'
@@ -47,7 +47,7 @@ export async function assertRoleApplicationsReady(db:PoolClient,owner:string,rol
  for(const {required,state} of await roleApplicationDependencies(db,owner,[roleId],market))if(required){
   const app=state.current.definition
   if(!await applicationDefinitionReadiness(db,owner,{kind:'employee',id:roleId},app))throw new WorkError('teloa/dependency-unavailable','请先完成员工必需应用的连接、身份绑定与工具授权：'+state.title,{reason:'application-access-unconfigured',roleId,itemInstanceId:state.itemInstanceId})
-  local ||= app.capabilities.kind==='mcp'&&app.capabilities.transport==='stdio'
+  local ||= !!applicationLocalProgram(app.capabilities)
  }
  return local
 }
@@ -100,7 +100,7 @@ export async function applicationReadinessForLoad(db:PoolClient,owner:string,loa
    const subject:ApplicationSubject=role?{kind:'employee',id:role.role_id}:{kind:'owner'},hash=item.load_status==='active'?await applicationDefinitionReadiness(db,owner,subject,app):undefined
    hashes.push(hash);checks.push(describe(app,subject,role?.instance_id??null,!!hash))
   }
-  const preparation=readApplicationPreparation({application:applicationKey(app),version:app.version,definitionHash:applicationAdoptionHash(app),local:app.capabilities.kind==='mcp'&&app.capabilities.transport==='stdio',checks})
+  const preparation=readApplicationPreparation({application:applicationKey(app),version:app.version,definitionHash:applicationAdoptionHash(app),local:!!applicationLocalProgram(app.capabilities),checks})
   result[item.instance_id]={ready:hashes.every(Boolean),fingerprint:fingerprint(hashes),preparation}
  }
  return result

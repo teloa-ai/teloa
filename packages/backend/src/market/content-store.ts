@@ -1,4 +1,4 @@
-import {readApplicationDefinition,assertApplicationResource,readManagedPackageLock,type ApplicationDefinition} from '@teloa/contract'
+import {readApplicationDefinition,assertApplicationResource,applicationLocalProgram,readManagedPackageLock,type ApplicationDefinition} from '@teloa/contract'
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
 import {industryPackagePurpose,type MarketPackagePurpose,industryResourceIdentity,readMarketResourceIdentity,marketResourceIdentityKey,type MarketResourceIdentity} from '@teloa/contract'
@@ -320,21 +320,21 @@ export function readMarketApplicationResource(content:MarketContent,resourceId:s
 }
 /** 执行器只领取已安装应用随附的固定锁；不接受运行参数中的文件路径或远程地址。 */
 export function readMarketApplicationProgram(content:MarketContent,resourceId:string):{definition:ApplicationDefinition;lockBytes:Uint8Array}{
- const definition=readMarketApplicationResource(content,resourceId),caps=definition.capabilities
- if(caps.kind!=='mcp'||caps.transport!=='stdio')throw bad('此应用没有本地程序。')
+ const definition=readMarketApplicationResource(content,resourceId),program=applicationLocalProgram(definition.capabilities)
+ if(!program)throw bad('此应用没有本地程序。')
  const path=content.provides.find(row=>row.resourceId===resourceId)!.path,directory=path.slice(0,path.lastIndexOf('/')+1)
  // readMarketApplicationResource 已核对锁的路径、文件摘要和完整依赖图；返回副本避免调用方改动固定内容。
- const lock=content.files.find(row=>row.path===directory+caps.program.dependencyLock.path)!
+ const lock=content.files.find(row=>row.path===directory+program.dependencyLock.path)!
  return {definition,lockBytes:Uint8Array.from(lock.bytes)}
 }
 function applicationBody(file:MarketContent['files'][number],resource:ManifestResource,files:MarketContent['files']):ApplicationDefinition{
  let body:unknown;try{body=JSON.parse(utf8(file,'应用定义'))}catch{throw bad('应用定义不是有效 JSON。')}
  const definition=readApplicationDefinition(body);assertApplicationResource(definition,resource)
- const program=definition.capabilities.kind==='mcp'&&definition.capabilities.transport==='stdio'?definition.capabilities.program:undefined
+ const program=applicationLocalProgram(definition.capabilities)
  if(program){
   const directory=file.path.slice(0,file.path.lastIndexOf('/')+1),lock=files.find(row=>row.path===directory+program.dependencyLock.path)
-  if(!lock||sha(lock.bytes)!==lock.hash||lock.hash!==program.dependencyLock.sha256)throw new WorkError('teloa/source-unavailable','本地 MCP 程序的随附依赖锁缺失或与固定摘要不一致。')
-  let value:unknown;try{value=JSON.parse(utf8(lock,'程序依赖锁'))}catch{throw bad('本地 MCP 程序的随附依赖锁不是有效 JSON。')}
+  if(!lock||sha(lock.bytes)!==lock.hash||lock.hash!==program.dependencyLock.sha256)throw new WorkError('teloa/source-unavailable','本地应用程序的随附依赖锁缺失或与固定摘要不一致。')
+  let value:unknown;try{value=JSON.parse(utf8(lock,'程序依赖锁'))}catch{throw bad('本地应用程序的随附依赖锁不是有效 JSON。')}
   readManagedPackageLock(value,program)
  }
  return definition

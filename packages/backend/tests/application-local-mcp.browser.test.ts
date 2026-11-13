@@ -36,7 +36,7 @@ import {loadPlaywright,launchOptions} from '../../client/ui-workbench/tests/fixt
 
 const discoveryTimeout=120000
 
-async function browserFixture(t:TestContext,options:{script?:string;dropPermit?:boolean}={}){
+async function browserFixture(t:TestContext,options:{script?:string;dropPermit?:boolean;cli?:boolean}={}){
  useLocalContainerRuntime();const host=process.env.DOCKER_HOST!;assert.ok(host.startsWith('unix://'))
  const root=fileURLToPath(new URL('../../../',import.meta.url)),client=join(root,'packages/client/ui-workbench/src/client'),temp=await mkdtemp(join(root,'.runtime-local-mcp-ui-')),runtimeRoot=await mkdtemp('/tmp/teloa-ui-exec-'),image=(await readFile(join(root,'Dockerfile'),'utf8')).match(/^FROM (\S+)/)![1]!,engine=new DockerEngine(host.slice(7)),installationId=randomUUID(),controlToken=randomBytes(32).toString('hex')
  t.after(async()=>{await rm(temp,{recursive:true,force:true});await rm(runtimeRoot,{recursive:true,force:true})})
@@ -44,12 +44,12 @@ async function browserFixture(t:TestContext,options:{script?:string;dropPermit?:
  const database=await new PostgreSqlContainer('postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73').start(),pool=new Pool({connectionString:database.getConnectionUri()});t.after(async()=>{await pool.end();await stopTestContainer(database)});await initializeTeloaDatabase(pool)
  const owner=randomUUID(),identity={id:randomUUID,now:()=>new Date().toISOString()},market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),roles=new RoleService(pool,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),grants=new RoleToolGrantService(pool,identity.now,(db,actor,role,rules)=>validateApplicationGrants(db,actor,{kind:'employee',id:role.id},rules))
  const createEmployee=(name:string)=>roles.create(owner,{requestId:randomUUID(),fields:{name,kind:'employee',scopes:['general'],duty:'使用明确授权工具',dataScope:'当前任务',executionScope:'明确操作',skills:[],knowledge:[],responsibility:testRoleResponsibility}},{state:'paused'})
- const pack=applicationPackage({stdio:true,skill:false})
- if(!options.script){
+ const pack=applicationPackage({stdio:true,skill:false,...(options.cli?{cli:[{id:'search',title:'搜索日志',description:'查询已授权日志',effect:'read',args:['search'],parameters:[]}]}:{})})
+ if(!options.cli&&!options.script){
   const lock=await readFile(new URL('../../harness-dsh/tests/fixtures/container-mcp-filesystem.package-lock.json',import.meta.url)),pkg=JSON.parse(lock.toString()).packages['node_modules/@modelcontextprotocol/server-filesystem']
   pack.definition=readApplicationDefinition({...pack.definition,capabilities:{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program:{runtime:'node',package:'@modelcontextprotocol/server-filesystem',version:pkg.version,integrity:pkg.integrity,bin:'dist/index.js',args:['/work'],credentials:[{field:'token',variable:'LOGS_TOKEN'}],baseUrlVariable:'LOGS_URL',dependencyLock:{path:'package-lock.json',sha256:createHash('sha256').update(lock).digest('hex')}}}})
   pack.files=pack.files.map(file=>file.path==='app.json'?{...file,bytes:new TextEncoder().encode(JSON.stringify(pack.definition))}:file.path==='package-lock.json'?{...file,bytes:Uint8Array.from(lock)}:file)
- }else{
+ }else if(!options.cli){
   pack.definition=readApplicationDefinition({...pack.definition,capabilities:{...pack.definition.capabilities,requiredTools:['search_logs']}})
   pack.files=pack.files.map(file=>file.path==='app.json'?{...file,bytes:new TextEncoder().encode(JSON.stringify(pack.definition))}:file)
  }
@@ -85,6 +85,27 @@ const call=async(endpoint,payload)=>{const result=await(await fetch('/rpc',{meth
  })
  return {owner,app,grants,pool,entry,createEmployee,startExecutor,stopExecutor,page,errors,responses,requests,controlToken,runtimeRoot,preparations:()=>preparations}
 }
+
+test('浏览器分别保存 CLI 程序许可和员工操作，设置时不启动程序',{timeout:120000},async t=>{
+ const f=await browserFixture(t,{cli:true}),{app,owner,page}=f,employee=await f.createEmployee('命令行应用员工')
+ const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:f.entry.id,name:'命令行日志工具',environment:'验收',baseUrl:'https://logs.example.test',network:'public',state:'active'})
+ const credential=await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name:'日志账号',upstreamSubject:'log-reader',action:'replace',accountConfirmed:true,material:{token:'test-'+randomUUID()}})
+ await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:employee.id},connectionId:connection.id,credentialId:credential.id,state:'active'})
+ await page.goto('http://127.0.0.1/');await page.getByRole('button',{name:'配置连接与调用身份',exact:true}).click()
+ const panel=page.getByRole('region',{name:'应用连接与身份',exact:true}),program=panel.getByRole('region',{name:'本地程序准备',exact:true})
+ await panel.getByLabel('应用连接',{exact:true}).selectOption(connection.id)
+ await panel.getByLabel('使用主体',{exact:true}).selectOption(employee.id)
+ const operation=panel.getByRole('checkbox',{name:/搜索日志/})
+ await program.getByRole('button',{name:'允许此连接的程序运行',exact:true}).click()
+ await program.getByText('已允许运行此连接的固定程序。',{exact:true}).waitFor()
+ assert.equal(await operation.isChecked(),false);assert.equal((await f.grants.get(owner,{roleId:employee.id})).grant,null)
+ await operation.check();await panel.getByRole('button',{name:'保存操作授权',exact:true}).click()
+ await panel.getByRole('button',{name:'保存操作授权',exact:true,disabled:true}).waitFor()
+ assert.equal(applicationOperationGrants((await f.grants.get(owner,{roleId:employee.id})).grant!.rules)[0]!.operation,'search')
+ await program.getByRole('button',{name:'撤销此连接的程序运行许可',exact:true}).click()
+ await program.getByText('尚未允许运行此连接的程序。',{exact:true}).waitFor()
+ assert.equal(f.preparations(),0);assert.equal(f.requests.some(row=>row.endpoint==='applications/discover'),false);assert.deepEqual(f.errors,[])
+})
 
 test('浏览器准备真实本地 MCP：节点状态、明确程序许可、丢回包恢复、独立工具授权和撤销',{timeout:300000},async t=>{
  const f=await browserFixture(t,{dropPermit:true}),{page,requests,responses,errors,app,grants,owner,controlToken,runtimeRoot}=f

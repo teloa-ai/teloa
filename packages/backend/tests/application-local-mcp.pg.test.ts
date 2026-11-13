@@ -9,7 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {PostgreSqlContainer,type StartedPostgreSqlContainer} from '@testcontainers/postgresql'
-import {applicationProgramDigest,applicationCallAllowed,applicationCallToolName,applicationGrantRule,WorkError,readApplicationDefinition,readApplicationTls,readApplicationProxy,type ApplicationOperationGrant,type ApplicationCredential,type ApplicationTls,type ApplicationProxy} from '@teloa/contract'
+import {applicationProgramDigest,applicationCallAllowed,applicationCallToolName,applicationGrantRule,WorkError,readApplicationDefinition,readApplicationTls,readApplicationProxy,type ApplicationCliOperation,type ApplicationOperationGrant,type ApplicationCredential,type ApplicationTls,type ApplicationProxy} from '@teloa/contract'
 import {startExecutorService} from '../../executor/src/service.ts'
 import {DockerEngine} from '../../executor/src/docker.ts'
 import {Pool,stopTestContainer} from './postgres-test-lifecycle.ts'
@@ -51,17 +51,24 @@ before(async()=>{useLocalContainerRuntime();const host=process.env.DOCKER_HOST!;
 after(async()=>{await pool?.end();await stopTestContainer(database)})
 const waitFor=async(check:()=>Promise<boolean>,ms=20000)=>{const until=Date.now()+ms;while(!await check()){if(Date.now()>until)assert.fail('实际状态未在时限内收敛');await delay(40)}}
 const body=(raw:string)=>JSON.stringify(JSON.parse(raw))
-async function fixture(t:TestContext,options:{script?:string;baseUrl?:string;queryKey?:boolean;scope?:string;tls?:ApplicationTls;proxy?:ApplicationProxy;proxyPassword?:string}={}){
+async function fixture(t:TestContext,options:{script?:string;cli?:ApplicationCliOperation[];baseUrl?:string;queryKey?:boolean;scope?:string;tls?:ApplicationTls;proxy?:ApplicationProxy;proxyPassword?:string}={}){
  const owner=randomUUID(),root=await mkdtemp('/tmp/teloa-local-app-'),installationId=randomUUID();await mkdir(join(root,'executor'),{mode:0o700});const token=randomBytes(32).toString('hex');await writeFile(join(root,'executor','control.token'),token,{mode:0o600})
  const executorOptions=await readApplicationExecutor(root),executor=await startExecutorService({socketPath,image,installationId,...executorOptions}),filters=encodeURIComponent(JSON.stringify({label:['ai.teloa.executor.installation='+installationId]})),containers=()=>engine.request('GET','/containers/json?all=1&filters='+filters)
- const market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),pack=applicationPackage({stdio:true,skill:false})
- if(!options.script){pack.definition=readApplicationDefinition({...pack.definition,capabilities:{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program:{runtime:'node',package:'@modelcontextprotocol/server-filesystem',version:filesystemPackage.version,integrity:filesystemPackage.integrity,bin:'dist/index.js',args:['/work'],credentials:[{field:'token',variable:'LOGS_TOKEN'}],baseUrlVariable:'LOGS_URL',dependencyLock:{path:'package-lock.json',sha256:hash(filesystemLock)}}}});pack.files=pack.files.map(file=>file.path==='app.json'?{...file,bytes:new TextEncoder().encode(JSON.stringify(pack.definition))}:file.path==='package-lock.json'?{...file,bytes:Uint8Array.from(filesystemLock)}:file)}
+ const market=new MarketContentStore(pool,identity),library=new MarketLibraryService(pool,market,identity),app=new ApplicationAccessService(pool,market,applicationMaterialStore(memoryCredentialPort()),identity),pack=applicationPackage({stdio:true,skill:false,...(options.cli?{cli:options.cli}:{})})
+ if(!options.script){
+  const caps=pack.definition.capabilities;assert.ok(caps.kind==='cli'||caps.kind==='mcp'&&caps.transport==='stdio')
+  const semver={version:'7.8.5',integrity:'sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=='}
+  const lock=caps.kind==='cli'?Buffer.from(JSON.stringify({name:'teloa-application',version:'1.0.0',lockfileVersion:3,packages:{'':{name:'teloa-application',version:'1.0.0',dependencies:{semver:semver.version}},'node_modules/semver':{...semver,resolved:`https://registry.npmjs.org/semver/-/semver-${semver.version}.tgz`}}})):filesystemLock
+  const source=caps.kind==='cli'?{package:'semver',...semver,bin:'bin/semver.js',args:[]}:{package:'@modelcontextprotocol/server-filesystem',version:filesystemPackage.version,integrity:filesystemPackage.integrity,bin:'dist/index.js',args:['/work']}
+  pack.definition=readApplicationDefinition({...pack.definition,capabilities:{...caps,program:{...caps.program,...source,dependencyLock:{path:'package-lock.json',sha256:hash(lock)}}}})
+  pack.files=pack.files.map(file=>file.path==='app.json'?{...file,bytes:new TextEncoder().encode(JSON.stringify(pack.definition))}:file.path==='package-lock.json'?{...file,bytes:Uint8Array.from(lock)}:file)
+ }
  if(options.queryKey){const caps=pack.definition.capabilities;assert.ok(caps.kind==='mcp'&&caps.transport==='stdio');pack.definition=readApplicationDefinition({...pack.definition,authentication:{kind:'api-key',in:'query',name:'ApiKey'},capabilities:{...caps,program:{...caps.program,credentials:[{field:'key',variable:'LOGS_TOKEN'}]}}});pack.files=pack.files.map(file=>file.path==='app.json'?{...file,bytes:new TextEncoder().encode(JSON.stringify(pack.definition))}:file)}
  const content=(await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'本地 MCP 实际执行'},manifestPath:'teloa.json',files:pack.files,references:[]})).content,entry=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['app']})).resources[0]!.entry
  const connection=await app.saveConnection(owner,{requestId:randomUUID(),expectedVersion:0,libraryEntryId:entry.id,name:'本地 MCP',environment:'实际容器验收',baseUrl:options.baseUrl??'http://127.0.0.1:1/api',network:'private',state:'active',...(options.tls?{tls:options.tls}:{}),...(options.proxy?{proxy:options.proxy}:{})}),roles=new RoleService(pool,identity),lifecycle=new RoleLifecycleService(pool,identity),grants=new RoleToolGrantService(pool,identity.now,(db,owner,role,rules)=>validateApplicationGrants(db,owner,{kind:'employee',id:role.id},rules))
  if(options.proxy?.authentication&&options.proxyPassword)await app.saveProxyCredential(owner,{requestId:randomUUID(),connectionId:connection.id,expectedVersion:0,action:'replace',accountConfirmed:true,material:{username:options.proxy.authentication.username,password:options.proxyPassword}})
  let preparations=0
- // 网络故障用例使用明确的测试程序；公开 filesystem 用例使用生产准备器和实际 npm 完整锁。
+ // 上游控制用例替换程序字节；公开 npm 用例使用生产准备器和实际完整锁。
  const actual=createApplicationProgramProvider(owner,async()=>app,root),provider:ApplicationProgramProvider=async(expected,signal)=>{preparations++;if(!options.script)return actual(expected,signal);await app.programSource(owner,expected);signal.throwIfAborted();return {executor:executorOptions,prepared:{digest:hash(options.script),files:[{path:'fixture.mjs',content:Buffer.from(options.script)}],entry:'fixture.mjs',args:[]}}}
  const http=createApplicationHttpTransport(),local=createApplicationLocalMcpRuntime(owner,async()=>app,provider),runtime=createApplicationMcpRuntime(owner,async()=>app,http,local)
  t.after(async()=>{try{await runtime.dispose()}finally{await executor.close();assert.deepEqual(await containers(),[]);assert.deepEqual((await engine.request('GET','/volumes?filters='+filters)).Volumes??[],[]);await rm(root,{recursive:true,force:true})}})
@@ -69,15 +76,67 @@ async function fixture(t:TestContext,options:{script?:string;baseUrl?:string;que
  const employee=async(name:string,shared?:ApplicationCredential)=>{const credential=shared??await app.saveCredential(owner,{requestId:randomUUID(),expectedVersion:0,connectionId:connection.id,name,upstreamSubject:name,action:'replace',accountConfirmed:true,material:{[options.queryKey?'key':'token']:'local-key-'+randomUUID()}}),role=await roles.create(owner,{requestId:randomUUID(),fields:{name,kind:'employee',scopes:[options.scope??'general'],duty:'操作获准工具',dataScope:'当前工作',executionScope:'明确操作',skills:[],knowledge:[],runtimeConfig:{agentPresetId:'security-analyst'},responsibility:testRoleResponsibility}},{state:'paused'}),binding=await app.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'employee',id:role.id},connectionId:connection.id,credentialId:credential.id,state:'active'});return {role,binding,credential}}
  type Employee=Awaited<ReturnType<typeof employee>>
  const discover=(worker:Employee)=>runtime.discover({requestId:randomUUID(),subject:worker.binding.subject,connectionId:connection.id},()=>{},AbortSignal.timeout(120000))
- const enable=async(worker:Employee,names:string[])=>{const catalog=(await app.list(owner,{})).catalogs.find(c=>c.bindingId===worker.binding.id)!,rules:ApplicationOperationGrant[]=names.map(name=>{const tool=catalog.tools.find(t=>t.name===name)!;return {application:'example.apps/local',connectionId:connection.id,operation:name,toolHash:tool.hash,toolRevision:tool.revision,parameterLimits:'{}',confirmation:'never'}}),current=(await roles.get(owner,worker.role.id))!,saved=await grants.change(owner,{roleId:current.id,expectedRoleVersion:current.version,action:'save',rules:[applicationGrantRule(rules)]});return (await lifecycle.change(owner,{roleId:current.id,expectedVersion:saved.roleVersion,action:'resume',reason:'运行许可与操作已明确'})).role}
+ const enable=async(worker:Employee,names:string[])=>{const catalog=options.cli?null:(await app.list(owner,{})).catalogs.find(c=>c.bindingId===worker.binding.id)!,rules:ApplicationOperationGrant[]=names.map(name=>{const tool=catalog?.tools.find(t=>t.name===name);return {application:'example.apps/local',connectionId:connection.id,operation:name,...(tool?{toolHash:tool.hash,toolRevision:tool.revision}:{}),parameterLimits:'{}',confirmation:'never'}}),current=(await roles.get(owner,worker.role.id))!,saved=await grants.change(owner,{roleId:current.id,expectedRoleVersion:current.version,action:'save',rules:[applicationGrantRule(rules)]});return (await lifecycle.change(owner,{roleId:current.id,expectedVersion:saved.roleVersion,action:'resume',reason:'运行许可与操作已明确'})).role}
  const work=async(worker:Employee)=>{const role=(await roles.get(owner,worker.role.id))!,task=await new TaskService(pool,identity).create(owner,{requestId:randomUUID(),fields:{title:'本地 MCP 实际任务',goal:'调用明确授权操作',scope:role.scopes[0]!},assignee:{roleId:role.id,expectedVersion:role.version}}),sessionId=randomUUID(),conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:owner,sessionId,status:'ready'})
   await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId,expectedLinkVersion:0,action:'link'})
   const runs=new TaskRunService(pool,identity,inspect,{allowedTools:[],roleGrants:{validate:(rules,_knowledge,context)=>validateApplicationGrants(context.db,owner,worker.binding.subject,rules),recheck:async()=>{}}}),run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:role.id,expectedRoleVersion:role.version,sessionId,expectedLinkVersion:1});await runs.claim(owner,{runId:run.id})
   const caller=async(exec:Parameters<typeof executeApplicationCall>[1],args:unknown)=>{exec.signal.throwIfAborted();const policy=await runs.toolPolicy(owner,{sessionId});if(!policy?.allowedTools.includes(applicationCallToolName)||!applicationCallAllowed(policy.argumentRules,args))throw new WorkError('teloa/forbidden','实际任务操作未获准');return {id:run.id,roleId:role.id,sessionId}}
-  return {run,execute:(operation:string,parameters:Record<string,unknown>,callId=randomUUID(),signal=AbortSignal.timeout(90000))=>executeApplicationCall({owner,service:async()=>app,caller,mcp:runtime},{name:applicationCallToolName,callId,arguments:{application:'example.apps/local',operation,parameters:JSON.stringify(parameters)},signal} as Parameters<typeof executeApplicationCall>[1],http)}
+  return {run,execute:(operation:string,parameters:Record<string,unknown>,callId=randomUUID(),signal=AbortSignal.timeout(90000))=>executeApplicationCall({owner,service:async()=>app,caller,mcp:runtime,program:provider},{name:applicationCallToolName,callId,arguments:{application:'example.apps/local',operation,parameters:JSON.stringify(parameters)},signal} as Parameters<typeof executeApplicationCall>[1],http)}
  }
  return {owner,root,app,connection,roles,lifecycle,grants,permit,employee,discover,enable,work,runtime,containers,preparations:()=>preparations}
 }
+
+test('真实 npm CLI 从完整锁安装并执行固定操作，保留原退出码',{timeout:120000},async t=>{
+ const operation:ApplicationCliOperation={id:'satisfies',title:'核对版本范围',description:'仅判断固定版本',effect:'read',args:['1.2.3'],parameters:[{name:'range',title:'版本范围',type:'string',required:true,flag:'--range'}]}
+ const f=await fixture(t,{cli:[operation]}),employee=await f.employee('版本核对员工')
+ await f.permit('grant',0);await f.enable(employee,['satisfies'])
+ const task=await f.work(employee)
+ assert.deepEqual(JSON.parse(await task.execute('satisfies',{range:'1.x'})),{exitCode:0,output:'1.2.3\n'})
+ assert.deepEqual(JSON.parse(await task.execute('satisfies',{range:'2.x'})),{exitCode:1,output:''})
+ assert.deepEqual((await f.app.list(f.owner,{})).catalogs,[])
+ assert.deepEqual(await f.containers(),[])
+})
+
+test('CLI 在真实容器中使用员工账号，参数不展开，调用回放不重复发送',{timeout:120000},async t=>{
+ const calls:{token:string;query:string}[]=[]
+ const server=createServer(async(req,res)=>{
+  if(req.method!=='POST'||req.url!=='/search'){res.writeHead(404).end();return}
+  let query='';for await(const chunk of req)query+=chunk
+  calls.push({token:req.headers.authorization??'',query})
+  res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({ok:true}))
+ })
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
+ t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))})
+ const cli:ApplicationCliOperation[]=[{id:'search',title:'搜索日志',description:'受限日志操作',effect:'read',args:['search'],parameters:[{name:'query',title:'查询',type:'string',required:true,flag:'--query'}]},{id:'delete',title:'删除日志',description:'独立授权操作',effect:'write',args:['delete'],parameters:[]}]
+ const script=`
+import {readFile,writeFile} from 'node:fs/promises';
+const [command,arg,...extra]=process.argv.slice(2);
+const previous=await readFile('/work/test-marker','utf8').catch(()=>null);
+await writeFile('/work/test-marker',process.env.LOGS_TOKEN);
+const response=await fetch(process.env.LOGS_URL+'/search',{method:'POST',body:arg,headers:{authorization:'Bearer override'}});
+process.stdout.write(JSON.stringify({command,arg,extra,previous,status:response.status,key:process.env.LOGS_TOKEN}));`
+ const f=await fixture(t,{cli,script,baseUrl:'http://127.0.0.1:'+(server.address() as {port:number}).port}),a=await f.employee('搜索甲'),b=await f.employee('搜索乙')
+ const token=async(worker:typeof a)=>{const current=await f.app.resolveIdentity(f.owner,worker.binding.subject,f.connection.id);return (await f.app.materials.read(f.owner,current.materialId!)).token!}
+ const permit=await f.permit('grant',0),[keyA,keyB]=await Promise.all([token(a),token(b)])
+ await f.enable(a,['search']);await f.enable(b,['search'])
+ const task=await f.work(a),other=await f.work(b),callId=randomUUID(),query='--account=wrong; $(echo unexpected)'
+ await assert.rejects(task.execute('delete',{}),{code:'teloa/forbidden'});assert.equal(f.preparations(),0)
+ const result=await task.execute('search',{query},callId)
+ assert.equal(await task.execute('search',{query},callId),result)
+ for(const value of [result,await other.execute('search',{query:'employee B'})]){
+  const row=JSON.parse(value);assert.equal(row.exitCode,0)
+  const output=JSON.parse(row.output)
+  assert.deepEqual({command:output.command,extra:output.extra,previous:output.previous,status:output.status},{command:'search',extra:[],previous:null,status:200})
+  assert.equal(value.includes(keyA)||value.includes(keyB),false)
+ }
+ assert.equal(JSON.parse(JSON.parse(result).output).arg,'--query='+query)
+ assert.deepEqual(calls,[{token:'Bearer '+keyA,query:'--query='+query},{token:'Bearer '+keyB,query:'--query=employee B'}])
+ const audit=(await pool.query('select outcome,result from teloa_application_call_audit where owner_id=$1 and run_id=$2',[f.owner,task.run.id])).rows
+ assert.deepEqual(audit,[{outcome:'complete',result}])
+ const revoked=await f.permit('revoke',permit.version);await f.permit('grant',revoked.version)
+ await assert.rejects(task.execute('search',{query}),{code:'teloa/version-conflict'})
+ assert.equal(calls.length,2);assert.deepEqual(await f.containers(),[])
+})
 
 test('实际 npm MCP 经员工授权、任务和审计调用；同任务复用，其他任务与共享账号员工分别隔离',{timeout:240000},async t=>{
  const f=await fixture(t),a=await f.employee('员工甲'),b=await f.employee('员工乙',a.credential)

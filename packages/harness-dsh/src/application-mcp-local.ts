@@ -3,14 +3,15 @@ import {isDeepStrictEqual} from 'node:util'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {CallToolResultSchema,ToolListChangedNotificationSchema,type JSONRPCMessage} from '@modelcontextprotocol/sdk/types.js'
 import {AjvJsonSchemaValidator} from '@modelcontextprotocol/sdk/validation/ajv'
-import {WorkError,encodedForms,readApplicationMcpToolDefinition,isForbiddenModelHeader,normalizedHeaderName,skillSecretPathSafe,type ApplicationMcpCatalog,type ApplicationMcpTool,type ApplicationMcpToolDefinition} from '@teloa/contract'
+import {WorkError,encodedForms,readApplicationMcpToolDefinition,type ApplicationMcpCatalog,type ApplicationMcpTool,type ApplicationMcpToolDefinition} from '@teloa/contract'
 import {applicationMcpContext,applicationMcpHash,sameApplicationExecutionIdentity,validateApplicationMaterial,type ApplicationAccessService,type ApplicationCaller,type ApplicationExecutionIdentity,type ApplicationMaterial} from '@teloa/backend'
 import type {NetworkRequest} from '@teloa/executor'
 import {ContainerMcpTransport} from './application-mcp-stdio.ts'
 import type {ApplicationProgramProvider} from './application-program-provider.ts'
 import {applicationProxyMaterial} from './application-proxy-credentials.ts'
-import {applicationAuthentication,createApplicationHttpTransport,type ApplicationHttpTransport} from './application-http.ts'
+import {createApplicationHttpTransport,type ApplicationHttpTransport} from './application-http.ts'
 import {applicationMcpResult,validateApplicationMcpArguments} from './application-mcp.ts'
+import {forwardApplicationProgramRequest} from './application-program-network.ts'
 
 type Call={application:string;operation:string;parameters:Record<string,unknown>}
 type DiscoveryCheck=NonNullable<Parameters<ApplicationAccessService['beginMcpDiscovery']>[2]>
@@ -42,19 +43,8 @@ export function createApplicationLocalMcpRuntime(owner:string,service:()=>Promis
  const network=async(entry:Entry,request:NetworkRequest,signal:AbortSignal):Promise<Response>=>{
   const current=entry.phase;if(!current)throw unavailable()
   const recheck=async()=>{if(entry.phase!==current||current.stop.signal.aborted)throw unavailable();await check(entry);await current.check();if(entry.phase!==current||current.stop.signal.aborted)throw unavailable()}
-  await recheck();const rawPath=request.path.split('?')[0]!,base=entry.identity.connection.baseUrl.replace(/\/$/,''),url=new URL(base+request.path)
-  if(!skillSecretPathSafe(rawPath)||url.origin!==new URL(base).origin)throw unavailable()
-  const auth=entry.identity.connection.definition.authentication,headers=Object.fromEntries(Object.entries(request.headers).filter(([key])=>!isForbiddenModelHeader(key)&&!(auth.kind==='api-key'&&auth.in==='header'&&normalizedHeaderName(key)===normalizedHeaderName(auth.name))));headers['accept-encoding']='identity'
-  if(auth.kind==='api-key'&&auth.in==='query')for(const key of [...url.searchParams.keys()])if(key.toLowerCase()===auth.name.toLowerCase())url.searchParams.delete(key)
-  applicationAuthentication(entry.identity.connection,entry.material,url,headers)
-  const bounded=AbortSignal.any([signal,entry.stop.signal,current.stop.signal,AbortSignal.timeout(15000)]),proxyPermit=entry.proxy?{authorization:entry.proxy.authorization,materialId:entry.proxy.materialId,recheck}:undefined
-  const response=await http.request(entry.identity.connection,{url,method:request.method,headers,...(request.body.length?{body:request.body}:{})},bounded,entry.key,recheck,proxyPermit)
-  try{
-   await recheck()
-   const encoding=response.headers.get('content-encoding')
-   if(response.status>=300&&response.status<400||encoding&&encoding!=='identity')throw unavailable()
-   return response
-  }catch(error){await response.body?.cancel().catch(()=>{});throw error}
+  const bounded=AbortSignal.any([signal,entry.stop.signal,current.stop.signal,AbortSignal.timeout(15000)])
+  return forwardApplicationProgramRequest({connection:entry.identity.connection,material:entry.material,proxy:entry.proxy,transport:http,identityKey:entry.key,request,signal:bounded,recheck})
  }
  const send=async(entry:Entry,message:JSONRPCMessage)=>{
   await check(entry);if(!('method'in message))return

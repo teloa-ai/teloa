@@ -12,8 +12,10 @@ export type ApplicationAuthentication=
  |{kind:'api-key';in:'header'|'query';name:string;scheme?:string}
  |{kind:'oauth2';scopes:string[]}
  |{kind:'adapter';adapter:ApplicationResourceReference}
-export type ApplicationParameter={name:string;title:string;type:'string'|'number'|'integer'|'boolean';required:boolean;in:'path'|'query'|'header'|'json'|'form';target:string;enum?:(string|number|boolean)[]}
+export type ApplicationValueParameter={name:string;title:string;type:'string'|'number'|'integer'|'boolean';required:boolean;enum?:(string|number|boolean)[]}
+export type ApplicationParameter=ApplicationValueParameter&{in:'path'|'query'|'header'|'json'|'form';target:string}
 export type ApplicationOperation={id:string;title:string;description:string;effect:'read'|'write';method:'GET'|'POST'|'PUT'|'PATCH'|'DELETE';path:string;parameters:ApplicationParameter[]}
+export type ApplicationCliOperation={id:string;title:string;description:string;effect:'read'|'write';args:string[];parameters:(ApplicationValueParameter&{flag:string})[]}
 /** 固定程序及随附依赖锁；变量只映射平台凭据字段，不含值、宿主路径或运行许可。 */
 export type ApplicationMcpProgram={
  runtime:'node';package:string;version:string;integrity:string;bin:string;args:string[]
@@ -23,9 +25,14 @@ export type ApplicationMcpProgram={
 }
 export type ApplicationCapabilities=
  |{kind:'http';operations:ApplicationOperation[];restrictedHttp:boolean}
+ |{kind:'cli';operations:ApplicationCliOperation[];program:ApplicationMcpProgram}
  |{kind:'mcp';transport:'http';discovery:'per-identity';requiredTools:string[]}
  |{kind:'mcp';transport:'stdio';discovery:'per-identity';requiredTools:string[];program:ApplicationMcpProgram}
 export type ApplicationDefinition={format:'teloa.application/v1';identity:MarketResourceIdentity;version:string;title:string;description:string;authentication:ApplicationAuthentication;capabilities:ApplicationCapabilities;companionSkills:ApplicationResourceReference[]}
+
+export function applicationLocalProgram(capabilities:ApplicationCapabilities):ApplicationMcpProgram|undefined{
+ if(capabilities.kind==='cli'||capabilities.kind==='mcp'&&capabilities.transport==='stdio')return capabilities.program
+}
 
 /** 该引用只选择宿主自带的实现。应用工件不提供适配器代码。 */
 export const applicationHttpSignatureAdapter={identity:{namespace:'teloa',name:'http-message-signatures'},version:'1.0.0'} as const satisfies ApplicationResourceReference
@@ -70,15 +77,14 @@ function authentication(value:unknown):ApplicationAuthentication{
  if(row.kind==='adapter'){object(row,['kind','adapter']);return {kind:'adapter',adapter:reference(row.adapter)}}
  throw bad('应用需要明确声明认证方式；自定义认证只引用固定适配器，不接受脚本。')
 }
-function mcpProgram(value:unknown,auth:ApplicationAuthentication):ApplicationMcpProgram{
+function localProgram(value:unknown,auth:ApplicationAuthentication):ApplicationMcpProgram{
  const row=object(value,['runtime','package','version','integrity','bin','args','dependencyLock','credentials','baseUrlVariable'])
  const pkg=text(row.package,214),integrity=text(row.integrity,100),lock=object(row.dependencyLock,['path','sha256'])
- if(row.runtime!=='node'||!/^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/.test(pkg)||!/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity))throw bad('本地 MCP 必须声明固定的 Node 程序包及完整性摘要。')
+ if(row.runtime!=='node'||!/^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/.test(pkg)||!/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity))throw bad('本地应用必须声明固定的 Node 程序包及完整性摘要。')
  const relativePath=(value:unknown)=>{const path=text(value,240);if(!/^[A-Za-z0-9@._/-]+$/.test(path)||path.split('/').some(part=>!part||part==='.'||part==='..'))throw bad('程序入口与依赖锁必须使用安全的相对路径。');return path}
- const args=array(row.args,50).map(value=>text(value,1000))
- if(args.some(value=>value.includes('${')))throw bad('程序参数只能是固定文本；凭据与连接地址通过声明的环境变量提供。')
+ const args=programArguments(row.args)
  const fields=auth.kind==='none'?[]:auth.kind==='bearer'?['token']:auth.kind==='api-key'?['key']:auth.kind==='basic'?['username','password']:null
- if(!fields)throw bad('本地 MCP 程序目前只接受无认证、Token 或用户名与密码的字段映射。')
+ if(!fields)throw bad('本地程序目前接受无认证、Token、API Key 或用户名与密码的字段映射。')
  const credentials=array(row.credentials,3).map(value=>{
   const mapping=object(value,['field','variable']);if(typeof mapping.field!=='string'||!fields.includes(mapping.field))throw bad('程序凭据映射必须匹配应用认证方式。')
   return {field:mapping.field as ApplicationMcpProgram['credentials'][number]['field'],variable:readConnectorEnvironmentVariable(mapping.variable)}
@@ -89,14 +95,25 @@ function mcpProgram(value:unknown,auth:ApplicationAuthentication):ApplicationMcp
  if(new Set(variables).size!==variables.length||typeof lock.sha256!=='string'||!/^[a-f0-9]{64}$/.test(lock.sha256))throw bad('程序变量不能重复，依赖锁必须固定 SHA-256 摘要。')
  return {runtime:'node',package:pkg,version:fixedVersion(row.version),integrity,bin:relativePath(row.bin),args,dependencyLock:{path:relativePath(lock.path),sha256:lock.sha256},credentials,...(baseUrlVariable?{baseUrlVariable}:{})}
 }
-function parameter(value:unknown):ApplicationParameter{
- const row=object(value,['name','title','type','required','in','target','enum'])
- const name=id(row.name),title=text(row.title),target=text(row.target,64)
- if(!['string','number','integer','boolean'].includes(String(row.type))||typeof row.required!=='boolean'||!['path','query','header','json','form'].includes(String(row.in))||!/^[A-Za-z][A-Za-z0-9_-]*$/.test(target))throw bad()
- if(row.in==='header'&&isForbiddenModelHeader(target))throw bad('业务参数不能设置认证、路由或传输控制头。')
+function programArguments(value:unknown):string[]{
+ const args=array(value,50).map(value=>text(value,1000))
+ if(args.some(value=>value.includes('${')))throw bad('程序参数使用固定文本，凭据与连接地址通过声明的环境变量提供。')
+ return args
+}
+function valueParameter(row:Record<string,unknown>):ApplicationValueParameter{
+ const name=id(row.name),title=text(row.title)
+ if(!['string','number','integer','boolean'].includes(String(row.type))||typeof row.required!=='boolean')throw bad()
  const values=row.enum===undefined?undefined:array(row.enum,50)
  if(values&&(!values.length||new Set(values).size!==values.length||values.some(value=>row.type==='string'?typeof value!=='string'||value.length>2048:row.type==='boolean'?typeof value!=='boolean':typeof value!=='number'||!Number.isFinite(value)||row.type==='integer'&&!Number.isSafeInteger(value))))throw bad('参数枚举必须匹配声明类型。')
- return {name,title,type:row.type as ApplicationParameter['type'],required:row.required,in:row.in as ApplicationParameter['in'],target,...(values?{enum:values as NonNullable<ApplicationParameter['enum']>}:{})}
+ return {name,title,type:row.type as ApplicationValueParameter['type'],required:row.required,...(values?{enum:values as NonNullable<ApplicationValueParameter['enum']>}:{})}
+}
+function parameter(value:unknown):ApplicationParameter{
+ const row=object(value,['name','title','type','required','in','target','enum'])
+ const target=text(row.target,64)
+ if(!['path','query','header','json','form'].includes(String(row.in))||!/^[A-Za-z][A-Za-z0-9_-]*$/.test(target))throw bad()
+ if(row.in==='header'&&isForbiddenModelHeader(target))throw bad('业务参数不能设置认证、路由或传输控制头。')
+ const {name,title,type,required,enum:values}=valueParameter(row)
+ return {name,title,type,required,in:row.in as ApplicationParameter['in'],target,...(values?{enum:values}:{})}
 }
 function operation(value:unknown,auth:ApplicationAuthentication):ApplicationOperation{
  const row=object(value,['id','title','description','effect','method','path','parameters']),path=text(row.path,512),parameters=array(row.parameters,50).map(parameter)
@@ -110,6 +127,19 @@ function operation(value:unknown,auth:ApplicationAuthentication):ApplicationOper
  if(usesApplicationHttpSignatures(auth)&&parameters.some(parameter=>parameter.in==='header'&&applicationSignatureHeader(parameter.target)))throw bad('签名及正文摘要由平台生成。')
  return {id:id(row.id),title:text(row.title),description:text(row.description,2000),effect:row.effect as ApplicationOperation['effect'],method:row.method as ApplicationOperation['method'],path,parameters}
 }
+function cliOperation(value:unknown,program:ApplicationMcpProgram):ApplicationCliOperation{
+ const row=object(value,['id','title','description','effect','args','parameters']),args=programArguments(row.args)
+ const parameters=array(row.parameters,50).map(input=>{
+  const value=object(input,['name','title','type','required','flag','enum']),flag=text(value.flag,66)
+  if(!/^--[a-zA-Z][a-zA-Z0-9-]*$/.test(flag))throw bad('命令行参数必须绑定一个长选项。')
+  return {...valueParameter(value),flag}
+ })
+ const fixed=[...program.args,...args]
+ if((row.effect!=='read'&&row.effect!=='write')||fixed.length+parameters.length>100||new Set(parameters.map(parameter=>parameter.name)).size!==parameters.length
+  ||new Set(parameters.map(parameter=>parameter.flag)).size!==parameters.length
+  ||parameters.length>0&&(fixed.includes('--')||parameters.some(parameter=>fixed.some(arg=>arg===parameter.flag||arg.startsWith(parameter.flag+'=')))))throw bad('命令行操作的选项重复或与固定参数冲突。')
+ return {id:id(row.id),title:text(row.title),description:text(row.description,2000),effect:row.effect,args,parameters}
+}
 /** POST 可声明只读操作；是否获准和是否需要确认由调用授权与操作策略另行决定。 */
 export function readApplicationDefinition(value:unknown):ApplicationDefinition{
  const row=object(value,['format','identity','version','title','description','authentication','capabilities','companionSkills'])
@@ -120,13 +150,18 @@ export function readApplicationDefinition(value:unknown):ApplicationDefinition{
   object(raw,['kind','operations','restrictedHttp']);const operations=array(raw.operations).map(value=>operation(value,auth))
   if(typeof raw.restrictedHttp!=='boolean'||!operations.length&&!raw.restrictedHttp||new Set(operations.map(operation=>operation.id)).size!==operations.length)throw bad()
   capabilities={kind:'http',operations,restrictedHttp:raw.restrictedHttp}
+ }else if(raw.kind==='cli'){
+  object(raw,['kind','operations','program'])
+  const program=localProgram(raw.program,auth),operations=array(raw.operations).map(value=>cliOperation(value,program))
+  if(!operations.length||new Set(operations.map(operation=>operation.id)).size!==operations.length)throw bad()
+  capabilities={kind:'cli',operations,program}
  }else if(raw.kind==='mcp'){
   if(usesApplicationHttpSignatures(auth))throw bad('HTTP 消息签名适配器适用于 HTTP 应用操作。')
   object(raw,['kind','transport','discovery','requiredTools',...(raw.transport==='stdio'?['program']:[])]);if(!['http','stdio'].includes(String(raw.transport))||raw.discovery!=='per-identity')throw bad('MCP 工具须按连接与调用身份发现。')
   const requiredTools=array(raw.requiredTools).map(value=>text(value,64))
   if(requiredTools.some(name=>!/^[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?$/.test(name)||name.includes('..'))||new Set(requiredTools).size!==requiredTools.length)throw bad()
   capabilities=raw.transport==='stdio'
-   ?{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools,program:mcpProgram(raw.program,auth)}
+   ?{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools,program:localProgram(raw.program,auth)}
    :{kind:'mcp',transport:'http',discovery:'per-identity',requiredTools}
  }else throw bad()
  const companionSkills=array(row.companionSkills).map(reference),identity=readMarketResourceIdentity(row.identity)

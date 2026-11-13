@@ -1742,7 +1742,8 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
   const marketCategoryHandler=createMarketCategoryHandler(owner,async()=>new MarketCategoryConfigurationService((await resources.database()).pool))
   const applicationMaterials=applicationMaterialStore(ctx.credentials)
   const applicationService=async()=>{const {pool}=await resources.database(),identity={id:randomUUID,now:()=>new Date().toISOString()};return new ApplicationAccessService(pool,new MarketContentStore(pool,identity),applicationMaterials,identity)}
-  const applicationMcp=createApplicationMcpRuntime(owner,applicationService,undefined,createApplicationLocalMcpRuntime(owner,applicationService,createApplicationProgramProvider(owner,applicationService,runtimeRoot)))
+  const applicationProgram=createApplicationProgramProvider(owner,applicationService,runtimeRoot)
+  const applicationMcp=createApplicationMcpRuntime(owner,applicationService,undefined,createApplicationLocalMcpRuntime(owner,applicationService,applicationProgram))
   ctx.effect(()=>()=>applicationMcp.dispose())
   const applicationOAuthLogin=createApplicationOAuthLogin(owner,applicationService,applicationOAuthWebServer(ctx),configuredPublicCallbackUrl(ctx,runtimeRoot)??(trusted.TELOA_OAUTH_PUBLIC_CALLBACK_URL||undefined))
   ctx.effect(()=>()=>applicationOAuthLogin.dispose())
@@ -2910,7 +2911,7 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     }
   const applicationApprovalPolicy=(exec:ToolExecution)=>{const approval=ctx.get('approval');return approval&&exec.agent?approval.overrideOf(exec.agent.session)??approval.config.policy??'ask':undefined}
   const skillProgramApplications=createSkillProgramApplicationBridge(toolRegistrationContext,applicationCaller)
-  registerApplicationTool(toolRegistrationContext,{owner,service:applicationService,mcp:applicationMcp,caller:applicationCaller,prepare:skillProgramApplications.prepare,approvalPolicy:applicationApprovalPolicy})
+  registerApplicationTool(toolRegistrationContext,{owner,service:applicationService,mcp:applicationMcp,program:applicationProgram,caller:applicationCaller,prepare:skillProgramApplications.prepare,approvalPolicy:applicationApprovalPolicy})
   const taskSkillProgramAuthorizer=createTaskSkillProgramAuthorizer({owner,
       eligible:exec=>!!exec.agent&&ctx.agents.get(exec.agent.session.id)===exec.agent&&resolveSessionLineage({agents:ctx.agents},exec.agent.session).root.id===exec.agent.session.id&&!isRoutingSession(exec.agent.session.id),
       policy:readTaskToolPolicy,

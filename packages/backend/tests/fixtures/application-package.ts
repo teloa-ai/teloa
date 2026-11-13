@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {applicationHttpSignatureAdapter,marketCatalogTreeHash,type ApplicationDefinition} from '@teloa/contract'
+import {applicationHttpSignatureAdapter,marketCatalogTreeHash,type ApplicationCliOperation,type ApplicationDefinition} from '@teloa/contract'
 import type {OfficialCatalogSnapshot} from '../../src/market/official-catalog.ts'
 
 export const applicationDefinition=(kind:'http'|'mcp'='http'):ApplicationDefinition=>({
@@ -7,16 +7,17 @@ export const applicationDefinition=(kind:'http'|'mcp'='http'):ApplicationDefinit
  capabilities:kind==='mcp'?{kind:'mcp',transport:'http',discovery:'per-identity',requiredTools:[]}:{kind:'http',restrictedHttp:true,operations:[{id:'search',title:'搜索日志',description:'在授权范围内搜索已有记录',effect:'read',method:'POST',path:'/search',parameters:[{name:'query',title:'搜索条件',type:'string',required:true,in:'json',target:'query'}]}]},
  companionSkills:kind==='http'?[{identity:{namespace:'example.skills',name:'investigate'},version:'2.0.0'}]:[],
 })
-export function applicationPackage(options:{mcp?:boolean;stdio?:boolean;oauth?:boolean;signed?:boolean;namespace?:string;packageId?:string;packageVersion?:string;skill?:boolean}={}){
- const definition=applicationDefinition(options.mcp||options.stdio?'mcp':'http');if(options.namespace)definition.identity.namespace=options.namespace
+export function applicationPackage(options:{mcp?:boolean;stdio?:boolean;cli?:ApplicationCliOperation[];oauth?:boolean;signed?:boolean;namespace?:string;packageId?:string;packageVersion?:string;skill?:boolean}={}){
+ const definition=applicationDefinition(options.mcp||options.stdio||options.cli?'mcp':'http');if(options.namespace)definition.identity.namespace=options.namespace
  if(options.oauth)definition.authentication={kind:'oauth2',scopes:['logs.read']}
  if(options.signed)definition.authentication={kind:'adapter',adapter:applicationHttpSignatureAdapter}
  let packageLock:string|undefined
- if(options.stdio){
+ if(options.stdio||options.cli){
   const integrity='sha512-'+Buffer.alloc(64).toString('base64'),pkg='@example/logs-mcp',version='1.2.3'
   packageLock=JSON.stringify({name:'teloa-application',version:'1.0.0',lockfileVersion:3,packages:{'':{name:'teloa-application',version:'1.0.0',dependencies:{[pkg]:version}},['node_modules/'+pkg]:{version,integrity,resolved:'https://registry.npmjs.org/@example/logs-mcp/-/logs-mcp-1.2.3.tgz'}}})
   definition.identity.name='local';definition.title='本地日志工具'
-  definition.capabilities={kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program:{runtime:'node',package:pkg,version,integrity,bin:'dist/server.js',args:['--stdio'],dependencyLock:{path:'package-lock.json',sha256:createHash('sha256').update(packageLock).digest('hex')},credentials:[{field:'token',variable:'LOGS_TOKEN'}],baseUrlVariable:'LOGS_URL'}}
+  const program={runtime:'node' as const,package:pkg,version,integrity,bin:'dist/server.js',args:options.cli?[]:['--stdio'],dependencyLock:{path:'package-lock.json',sha256:createHash('sha256').update(packageLock).digest('hex')},credentials:[{field:'token' as const,variable:'LOGS_TOKEN'}],baseUrlVariable:'LOGS_URL'}
+  definition.capabilities=options.cli?{kind:'cli',operations:options.cli,program}:{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program}
  }
  const packageId=options.packageId??'app-kit',manifest={format:'teloa.business-package/v5',id:packageId,identity:{namespace:'example.kits',name:packageId},purpose:'application',title:definition.title+'配套包',version:options.packageVersion??'2.0.0',domain:'general',scope:'general',description:'独立应用定义与选装技能',resources:[
   {id:'app',identity:definition.identity,kind:'application',title:definition.title,version:definition.version,required:true,source:{kind:'local',path:'app.json'}},

@@ -20,7 +20,7 @@ export function TeamRestoredRemoteServices({scope,snapshot,restored=false}:{scop
   const names=new Map(snapshot.employees.map(role=>[role.roleId,role.definition.name])),connections=new Map(snapshot.applications.connections.map(connection=>[connection.id,connection]))
   return snapshot.applications.employees.flatMap(employee=>employee.connections.flatMap(id=>{
    const connection=connections.get(id)!,capabilities=connection.definition.capabilities
-   return capabilities.kind==='mcp'&&capabilities.transport==='stdio'?[]:[{key:employee.roleId+':'+id,roleId:employee.roleId,name:names.get(employee.roleId)??employee.roleId,connection}]
+   return capabilities.kind==='http'||capabilities.kind==='mcp'&&capabilities.transport==='http'?[{key:employee.roleId+':'+id,roleId:employee.roleId,name:names.get(employee.roleId)??employee.roleId,connection}]:[]
   }))
  },[snapshot])
  const check=async({key,roleId,connection}:typeof rows[number])=>{

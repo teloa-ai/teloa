@@ -1,4 +1,4 @@
-import {sha256Digest,marketResourceIdentityKey} from '@teloa/contract'
+import {sha256Digest,marketResourceIdentityKey,applicationLocalProgram} from '@teloa/contract'
 import {isIndustryManifest} from './industry-manifest.ts'
 import type { IndustryContent } from './industry-directory.ts'
 import { inspectIndustryContent, industrySkillPreviewMessage, type IndustryInspection } from './industry-content.ts'
@@ -19,11 +19,11 @@ export async function prepareIndustryReferenceCandidates(item:MarketItem,items:r
 }
 const referenceSourceId=(source:MarketItem,kind:IndustryResourceKind)=>kind==='business-configuration'||kind==='application'?'directory-'+(source.packageContent?.baseHash??source.packageContent?.hash):canonicalMarketItemId(source)
 
-/** 本地 MCP 依赖锁和 Skill 附件与入口一起固定，组合导出需要这些文件才能重新导入。 */
+/** 本地程序依赖锁和 Skill 附件与入口一起固定，组合导出需要这些文件才能重新导入。 */
 export function industryReferenceFiles(inspection:IndustryInspection,sourcePath:string,files:IndustryContent['files']){
  const folder=sourcePath.slice(0,sourcePath.lastIndexOf('/')+1)
  const definition=inspection.definition,capabilities=definition?.kind==='application'?definition.definition.capabilities:undefined
- const lock=capabilities?.kind==='mcp'&&capabilities.transport==='stdio'?capabilities.program.dependencyLock:undefined
+ const lock=capabilities&&applicationLocalProgram(capabilities)?.dependencyLock
  const lockPath=lock?folder+lock.path:undefined
  if(lock&&!files.some(file=>file.path===lockPath&&file.hash===lock.sha256))throw Error('引用应用缺少与固定摘要一致的本地程序依赖锁。')
  return files.filter(file=>file.path===sourcePath||file.path===lockPath||definition?.kind==='skill'&&file.path.startsWith(folder))

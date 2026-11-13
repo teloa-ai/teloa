@@ -127,7 +127,7 @@ async function subjectExists(db:Db,owner:string,subject:ApplicationSubject,editi
  return role as {state:string;configuration_detached:boolean;kind:string}
 }
 function operation(c:ApplicationConnection,grant:ApplicationOperationGrant){
- if(applicationKey(c.definition)!==grant.application||c.definition.capabilities.kind!=='http'||grant.toolHash!==undefined||grant.httpScope!==undefined)throw forbidden()
+ if(applicationKey(c.definition)!==grant.application||c.definition.capabilities.kind==='mcp'||grant.toolHash!==undefined||grant.httpScope!==undefined)throw forbidden()
  const op=c.definition.capabilities.operations.find(row=>row.id===grant.operation);if(!op)throw forbidden()
  const limits=readApplicationParameterLimits(JSON.parse(grant.parameterLimits))
  for(const [key,values] of Object.entries(limits)){
@@ -136,13 +136,13 @@ function operation(c:ApplicationConnection,grant:ApplicationOperationGrant){
  }
  return op
 }
-function validateHttpGrant(c:ApplicationConnection,grant:ApplicationOperationGrant):void{
+function validateNamedGrant(c:ApplicationConnection,grant:ApplicationOperationGrant):void{
  if(grant.httpScope!==undefined){if(applicationKey(c.definition)!==grant.application||grant.operation!==applicationRestrictedHttpOperation||grant.toolHash!==undefined)throw forbidden();assertApplicationHttpScopeConnection(c,readApplicationHttpScopeText(grant.httpScope))}
  else operation(c,grant)
 }
 export function applicationExecutionSupported(c:ApplicationConnection):boolean{
  const {capabilities,authentication}=c.definition
- return (capabilities.kind==='http'||capabilities.transport==='http'||capabilities.program.runtime==='node')&&applicationAuthenticationSupported(c.definition)&&(authentication.kind!=='oauth2'||c.oauth!==undefined)
+ return (capabilities.kind==='http'||capabilities.kind==='mcp'&&capabilities.transport==='http'||capabilities.program.runtime==='node')&&applicationAuthenticationSupported(c.definition)&&(authentication.kind!=='oauth2'||c.oauth!==undefined)
 }
 const executionIdentity=(c:ApplicationConnection,i:{binding:ApplicationBinding;credential:StoredCredential|null;proxy?:ApplicationProxyIdentity;program?:ApplicationProgramPermission}):ApplicationExecutionIdentity=>({connection:c,binding:i.binding,credential:i.credential?.credential??null,materialId:i.credential?.materialId??null,...(i.proxy?{proxy:i.proxy}:{}),...(i.program?{program:i.program}:{})})
 async function fixedApplicationIdentity(db:Db,owner:string,subject:ApplicationSubject,fixed:ApplicationRunBinding){
@@ -167,7 +167,7 @@ export function assertApplicationGrantFacts(c:ApplicationConnection,subject:Appl
  const identity={connection:c,binding:currentBinding,credential:currentCredential,materialId:null,...(proxyCredential?{proxy:{credential:proxyCredential,materialId:''}}:{})}
  if(catalog?.tools.some(tool=>tool.hash!==applicationMcpHash(tool)))throw corrupt()
  if(catalog&&(catalog.state!=='ready'||!applicationMcpContextMatches(catalog,identity,allowEarlierMaterial)))catalog=null
- for(const grant of grants){if(grant.application!==applicationKey(c.definition)||grant.connectionId!==c.id)throw forbidden();if(c.definition.capabilities.kind==='http')validateHttpGrant(c,grant);else{if(grant.httpScope!==undefined)throw forbidden();applicationMcpGrantedTool(catalog,grant)}}
+ for(const grant of grants){if(grant.application!==applicationKey(c.definition)||grant.connectionId!==c.id)throw forbidden();if(c.definition.capabilities.kind!=='mcp')validateNamedGrant(c,grant);else{if(grant.httpScope!==undefined)throw forbidden();applicationMcpGrantedTool(catalog,grant)}}
 }
 export async function applicationGrantCandidates(db:Db,owner:string,subject:ApplicationSubject,connectionId?:string):Promise<ApplicationOperationGrant[]>{
  if(!(await db.query("select to_regclass('teloa_application_connections') is not null present")).rows[0]?.present)return []
@@ -177,7 +177,7 @@ export async function applicationGrantCandidates(db:Db,owner:string,subject:Appl
   try{identity=executionIdentity(c,await currentIdentity(db,owner,subject,c))}catch(error){if(error instanceof WorkError&&['teloa/dependency-unavailable','teloa/forbidden'].includes(error.code))continue;throw error}
   if(c.definition.capabilities.kind==='mcp'){const catalog=await applicationMcpCatalog(db,owner,identity);for(const tool of catalog?.tools??[])if(tool.available&&tool.execution?.taskSupport!=='required')grants.push({application:applicationKey(c.definition),connectionId:c.id,operation:tool.name,parameterLimits:'{}',confirmation:'always',toolHash:tool.hash,toolRevision:tool.revision});continue}
   for(const op of c.definition.capabilities.operations)grants.push({application:applicationKey(c.definition),connectionId:c.id,operation:op.id,parameterLimits:'{}',confirmation:'always'})
-  if(c.definition.capabilities.restrictedHttp)grants.push({application:applicationKey(c.definition),connectionId:c.id,operation:applicationRestrictedHttpOperation,parameterLimits:'{}',httpScope:'{"rules":[]}',confirmation:'always'})
+  if(c.definition.capabilities.kind==='http'&&c.definition.capabilities.restrictedHttp)grants.push({application:applicationKey(c.definition),connectionId:c.id,operation:applicationRestrictedHttpOperation,parameterLimits:'{}',httpScope:'{"rules":[]}',confirmation:'always'})
  }
  if(grants.length>4096)throw new WorkError('teloa/conflict','可选操作超过目录范围，请先停用不需要的应用连接。')
  return grants
@@ -635,10 +635,10 @@ export class ApplicationAccessService{
     if(connection.definition.capabilities.kind==='mcp'){const catalog=await applicationMcpCatalog(db,owner,executionIdentity(connection,identity));for(const grant of selected)applicationMcpGrantedTool(catalog,grant)}
     if(input.operation){
      const grant=fixed.grants.find(row=>row.operation===input.operation);if(!grant)throw forbidden()
-     const c=fixed.connection,tool=c.definition.capabilities.kind==='mcp'?fixed.mcpTools!.find(row=>row.name===grant.operation):undefined,op=c.definition.capabilities.kind==='http'?c.definition.capabilities.operations.find(row=>row.id===grant.operation):undefined
+     const c=fixed.connection,tool=c.definition.capabilities.kind==='mcp'?fixed.mcpTools!.find(row=>row.name===grant.operation):undefined,op=c.definition.capabilities.kind!=='mcp'?c.definition.capabilities.operations.find(row=>row.id===grant.operation):undefined
      return {application,connection:c.name,environment:c.environment,operation:grant.httpScope!==undefined?{id:applicationRestrictedHttpOperation,title:'受限 HTTP',parameters:['method','path','headers','query','body'],scope:readApplicationHttpScopeText(grant.httpScope)}:tool?{id:tool.name,title:tool.title,description:tool.description,inputSchema:tool.inputSchema,outputSchema:tool.outputSchema,annotations:tool.annotations}:{id:op!.id,title:op!.title,description:op!.description,effect:op!.effect,parameters:op!.parameters.map(({name,title,type,required,enum:values})=>({name,title,type,required,...(values?{enum:values}:{})}))},parameterLimits:JSON.parse(grant.parameterLimits),confirmation:grant.confirmation}
     }
-    if(input.application)return {application,connection:fixed.connection.name,environment:fixed.connection.environment,operations:fixed.grants.map(grant=>({id:grant.operation,title:grant.httpScope!==undefined?'受限 HTTP':fixed.connection.definition.capabilities.kind==='http'?fixed.connection.definition.capabilities.operations.find(op=>op.id===grant.operation)?.title:fixed.mcpTools!.find(tool=>tool.name===grant.operation)?.title,confirmation:grant.confirmation}))}
+    if(input.application)return {application,connection:fixed.connection.name,environment:fixed.connection.environment,operations:fixed.grants.map(grant=>({id:grant.operation,title:grant.httpScope!==undefined?'受限 HTTP':fixed.connection.definition.capabilities.kind!=='mcp'?fixed.connection.definition.capabilities.operations.find(op=>op.id===grant.operation)?.title:fixed.mcpTools!.find(tool=>tool.name===grant.operation)?.title,confirmation:grant.confirmation}))}
     items.push({application,title:fixed.connection.definition.title,connection:fixed.connection.name,environment:fixed.connection.environment,state:'ready'})
    }catch(error){if(input.application)throw error;if(!(error instanceof WorkError)||!['teloa/forbidden','teloa/dependency-unavailable','teloa/version-conflict'].includes(error.code))throw error;items.push({application,state:'unavailable',reason:'本轮固定身份或操作许可已失效，请核对配置。'})}
   }
@@ -672,7 +672,7 @@ export class ApplicationAccessService{
  })}
  async finishCall(owner:string,id:string,result:string|null,notSent=false):Promise<void>{await this.tx(owner,async db=>{await db.query("update teloa_application_call_audit set outcome=$3,result=$4 where owner_id=$1 and id=$2 and outcome='sending'",[owner,id,notSent?'not-sent':result===null?'unknown':'complete',result])})}
  async resolveIdentity(owner:string,subject:ApplicationSubject,connectionId:string):Promise<ApplicationExecutionIdentity>{return this.tx(owner,async db=>{await subjectExists(db,owner,subject);const c=await connection(db,owner,connectionId,true);return executionIdentity(c,await currentIdentity(db,owner,subject,c,true))})}
- async assertIdentity(owner:string,expected:ApplicationExecutionIdentity):Promise<void>{const current=await this.resolveIdentity(owner,expected.binding.subject,expected.connection.id);if(!sameApplicationExecutionIdentity(current,expected))throw new WorkError('teloa/version-conflict','MCP 连接或调用身份已变化。')}
+ async assertIdentity(owner:string,expected:ApplicationExecutionIdentity):Promise<void>{const current=await this.resolveIdentity(owner,expected.binding.subject,expected.connection.id);if(!sameApplicationExecutionIdentity(current,expected))throw new WorkError('teloa/version-conflict','应用连接或调用身份已变化。')}
  /** 仅供受信任的程序准备器调用；每次从安装记录重验固定来源和当前运行许可。 */
  async programSource(owner:string,expected:ApplicationExecutionIdentity):Promise<ReturnType<typeof readMarketApplicationProgram>>{return this.tx(owner,async db=>{
   const c=await connection(db,owner,expected.connection.id,true),current=executionIdentity(c,await currentIdentity(db,owner,expected.binding.subject,c,true))
@@ -746,7 +746,7 @@ export class ApplicationAccessService{
   const value=readApplicationMcpCatalog({...applicationMcpContext(current),version:(prior?.version??0)+1,state:'ready',protocolVersion:result.protocolVersion,checkedAt:this.identity.now(),tools})
   await db.query('insert into teloa_application_mcp_catalogs values($1,$2,$3) on conflict(owner_id,binding_id) do update set value=excluded.value',[owner,current.binding.id,JSON.stringify(value)]);await assertCurrent?.(db);return value
  })}
- async authorize(owner:string,run:ApplicationCaller,call:{application:string;operation:string;parameters:Record<string,unknown>}):Promise<{fixed:ApplicationRunBinding;grant:ApplicationOperationGrant;credential:ApplicationCredential|null;materialId:string|null;proxy?:ApplicationProxyIdentity;mcpTool?:ApplicationMcpTool}>{
+ async authorize(owner:string,run:ApplicationCaller,call:{application:string;operation:string;parameters:Record<string,unknown>}):Promise<{fixed:ApplicationRunBinding;grant:ApplicationOperationGrant;credential:ApplicationCredential|null;materialId:string|null;proxy?:ApplicationProxyIdentity;mcpTool?:ApplicationMcpTool;cliIdentity?:ApplicationExecutionIdentity}>{
   return this.tx(owner,async db=>{
    const {row,subject,fixed,c,identity}=await this.runIdentity(db,owner,run,call.application)
    const grant=fixed.grants.map(readApplicationOperationGrant).find(value=>value.operation===call.operation&&value.connectionId===c.id)
@@ -756,16 +756,17 @@ export class ApplicationAccessService{
    const live=current.find(value=>value.application===call.application&&value.connectionId===c.id&&value.operation===call.operation);if(!live)throw forbidden()
    let mcpTool:ApplicationMcpTool|undefined,readOnly:boolean
    if(grant.httpScope!==undefined){
-    if(live.httpScope===undefined)throw forbidden();validateHttpGrant(c,grant);validateHttpGrant(c,live)
+    if(live.httpScope===undefined)throw forbidden();validateNamedGrant(c,grant);validateNamedGrant(c,live)
     const input=readApplicationHttpInput(call.parameters);assertApplicationHttpInputConnection(c,input)
     assertApplicationHttpRequest(readApplicationHttpScopeText(grant.httpScope),input);assertApplicationHttpRequest(readApplicationHttpScopeText(live.httpScope),input)
     readOnly=input.method==='GET'
    }
-   else if(c.definition.capabilities.kind==='http'){
+   else if(c.definition.capabilities.kind!=='mcp'){
     const op=operation(c,grant)
     assertApplicationParameters(op,call.parameters,readApplicationParameterLimits(JSON.parse(grant.parameterLimits)))
     assertApplicationParameters(op,call.parameters,readApplicationParameterLimits(JSON.parse(live.parameterLimits)))
-    readOnly=op.effect==='read'
+    // CLI 声明的操作语义不约束程序对其连接发出的网络请求。
+    readOnly=c.definition.capabilities.kind==='http'&&op.effect==='read'
    }else{
     const catalog=await applicationMcpCatalog(db,owner,executionIdentity(c,identity))
     mcpTool=applicationMcpGrantedTool(catalog,grant);applicationMcpGrantedTool(catalog,live)
@@ -773,7 +774,7 @@ export class ApplicationAccessService{
     readOnly=mcpTool.annotations?.readOnlyHint===true&&mcpTool.annotations.destructiveHint!==true
    }
    if(!readOnly)await assertUnrestrictedWorkOutput(db,owner,run.sessionId)
-   return {fixed,grant:{...grant,confirmation:grant.confirmation==='always'||live.confirmation==='always'?'always':'never'},credential:identity.credential?.credential??null,materialId:identity.credential?.materialId??null,...(identity.proxy?{proxy:identity.proxy}:{}),...(mcpTool?{mcpTool}:{})}
+   return {fixed,grant:{...grant,confirmation:grant.confirmation==='always'||live.confirmation==='always'?'always':'never'},credential:identity.credential?.credential??null,materialId:identity.credential?.materialId??null,...(identity.proxy?{proxy:identity.proxy}:{}),...(mcpTool?{mcpTool}:{}),...(c.definition.capabilities.kind==='cli'?{cliIdentity:executionIdentity(c,identity)}:{})}
   })
  }
 }
@@ -937,7 +938,7 @@ export async function prepareApplicationBinding(db:Db,owner:string,subject:Appli
   for(const grant of allowed)if(mcpTools){
    if(grant.httpScope!==undefined)throw forbidden()
    mcpTools.push(applicationMcpGrantedTool(catalog,grant))
-  }else validateHttpGrant(c,grant)
+  }else validateNamedGrant(c,grant)
   return {connection:c,bindingId:identity.binding.id,bindingVersion:identity.binding.version,credentialId:identity.binding.credentialId,
    credentialAuthorizationVersion:identity.credential?.credential.authorizationVersion??null,upstreamSubject:identity.credential?.credential.upstreamSubject??null,
    ownerPermissionVersion,grants:allowed,...mcpTools?{mcpTools}:{}}

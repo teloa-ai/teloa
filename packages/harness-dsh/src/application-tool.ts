@@ -5,20 +5,22 @@ import type {Context} from '@deepseek-ai/cordis'
 import {defineTool,type ToolExecution,type PreToolDecision} from '@deepseek-ai/dsh-tools'
 import {WorkError,applicationCallToolName,readApplicationCall} from '@teloa/contract'
 import type {ApplicationAccessService,ApplicationCaller} from '@teloa/backend'
-import {validateApplicationMaterial} from '@teloa/backend'
+import {sameApplicationExecutionIdentity,validateApplicationMaterial} from '@teloa/backend'
 import {applicationBusinessHttpRequest,applicationAuthentication,applicationHttpResponse,createApplicationHttpTransport,type ApplicationHttpTransport} from './application-http.ts'
 import {signApplicationHttpRequest} from './application-http-signatures.ts'
 import {resolveApplicationOAuthIdentity} from './application-oauth-user.ts'
 import {bodyPreview,redactThenCut} from './application-response.ts'
 import {validateApplicationMcpArguments,type ApplicationMcpRuntime} from './application-mcp.ts'
+import {runApplicationCli} from './application-cli.ts'
+import type {ApplicationProgramProvider} from './application-program-provider.ts'
 
 export type {ApplicationCaller} from '@teloa/backend'
 export type PreparedApplicationCall={call:ReturnType<typeof readApplicationCall>;run:ApplicationCaller;source?:{skill:string;installationId:string;bundleHash:string};requireConfirmed?:true}
-type Ports={owner:string;service:()=>Promise<ApplicationAccessService>;caller:(exec:ToolExecution,args:unknown)=>Promise<ApplicationCaller>;approvalPolicy:(exec:ToolExecution)=>string|undefined;transport?:ApplicationHttpTransport;mcp?:ApplicationMcpRuntime;prepare?:(exec:ToolExecution)=>Promise<PreparedApplicationCall>;tool?:{name:string;description:string;parameters:Record<string,{type:'string';required?:true}>}}
+type Ports={owner:string;service:()=>Promise<ApplicationAccessService>;caller:(exec:ToolExecution,args:unknown)=>Promise<ApplicationCaller>;approvalPolicy:(exec:ToolExecution)=>string|undefined;transport?:ApplicationHttpTransport;mcp?:ApplicationMcpRuntime;program?:ApplicationProgramProvider;prepare?:(exec:ToolExecution)=>Promise<PreparedApplicationCall>;tool?:{name:string;description:string;parameters:Record<string,{type:'string';required?:true}>}}
 const prepare=async(ports:Pick<Ports,'caller'|'prepare'>,exec:ToolExecution):Promise<PreparedApplicationCall>=>ports.prepare?ports.prepare(exec):{call:readApplicationCall(exec.arguments),run:await ports.caller(exec,exec.arguments)}
 const callId=(runId:string,id:string)=>{const hash=createHash('sha256').update(runId+'\0'+id).digest('hex');return hash.slice(0,8)+'-'+hash.slice(8,12)+'-4'+hash.slice(13,16)+'-8'+hash.slice(17,20)+'-'+hash.slice(20,32)}
 /** 同一原生 callId 的网络结果未知时不自动重发。身份只由宿主可信运行解析。 */
-export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|'caller'|'mcp'|'prepare'>,exec:ToolExecution,transport:ApplicationHttpTransport):Promise<string>{
+export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|'caller'|'mcp'|'program'|'prepare'>,exec:ToolExecution,transport:ApplicationHttpTransport):Promise<string>{
  const prepared=await prepare(ports,exec),{call,run}=prepared,service=await ports.service()
  const boundary=async(signal:AbortSignal)=>{signal.throwIfAborted();if(!isDeepStrictEqual(prepared,await prepare(ports,{...exec,signal})))throw new WorkError('teloa/version-conflict','本地程序所属工作、来源或参数已变化。')}
  await ports.mcp?.prepare(run,call,exec.signal,boundary)
@@ -26,13 +28,14 @@ export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|
  const signal=AbortSignal.any([exec.signal,AbortSignal.timeout(30000)]),recheck=async()=>{
   if(!isDeepStrictEqual(prepared,await prepare(ports,exec)))throw new WorkError('teloa/version-conflict','应用调用的运行身份、来源或参数已变化。')
   const current=await service.authorize(ports.owner,run,call)
-  if(current.materialId!==authorization.materialId||!isDeepStrictEqual(current.proxy,authorization.proxy)||!isDeepStrictEqual(current.grant,authorization.grant))throw new WorkError('teloa/version-conflict','应用密钥或授权在发送前变化，请重新核对本次操作。')
+  if(current.materialId!==authorization.materialId||!isDeepStrictEqual(current.proxy,authorization.proxy)||!isDeepStrictEqual(current.grant,authorization.grant)||authorization.cliIdentity&&(!current.cliIdentity||!sameApplicationExecutionIdentity(current.cliIdentity,authorization.cliIdentity)))throw new WorkError('teloa/version-conflict','应用密钥或授权在发送前变化，请重新核对本次操作。')
  },proxyPermit=proxyMaterial?{authorization:proxyMaterial.authorization,materialId:proxyMaterial.materialId,recheck}:undefined
  let oauth:Awaited<ReturnType<typeof resolveApplicationOAuthIdentity>>|undefined
  if(c.definition.authentication.kind!=='none')validateApplicationMaterial(c,material)
  else if(Object.keys(material).length)throw new WorkError('teloa/forbidden','无认证应用不能注入凭据。')
- const request=authorization.mcpTool?undefined:applicationBusinessHttpRequest(c,authorization.grant,call.parameters)
+ const request=c.definition.capabilities.kind==='http'?applicationBusinessHttpRequest(c,authorization.grant,call.parameters):undefined
  if(authorization.mcpTool){if(!ports.mcp)throw new WorkError('teloa/unavailable','MCP 执行器尚未接入。');validateApplicationMcpArguments(authorization.mcpTool,call.parameters)}
+ if(c.definition.capabilities.kind==='cli'&&(!authorization.cliIdentity||!ports.program))throw new WorkError('teloa/unavailable','命令行应用执行器尚未接入。')
  const {expiresAt:_expiresAt,refreshPending:_refreshPending,...secretMaterial}=material
  const requestSecrets=[...Object.values(secretMaterial),...(proxyMaterial?.secrets??[])];if(material.username!==undefined&&material.password!==undefined)requestSecrets.push(Buffer.from(material.username+':'+material.password).toString('base64'))
  const requestMetadata=request?{method:request.method,path:redactThenCut(request.url.pathname,request.url.pathname.length,requestSecrets),...(prepared.source?{source:prepared.source}:{})}:prepared.source?{source:prepared.source}:undefined
@@ -52,6 +55,7 @@ export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|
   const beforeSend=async()=>{await recheck();sent=true}
   let result:string
   if(authorization.mcpTool)result=await ports.mcp!.call(run,call,authorization.mcpTool,signal,beforeSend,recheck)
+  else if(authorization.cliIdentity)result=await runApplicationCli(authorization.cliIdentity,authorization.grant,call,id,{program:ports.program!,transport,material,proxy:proxyMaterial,secrets:requestSecrets,identityKey,recheck,beforeStart:beforeSend},exec.signal)
   else{const response=await transport.request(c,request!,signal,identityKey,beforeSend,proxyPermit);if(response.status===401)await oauth?.invalidate().catch(()=>{});result=await applicationHttpResponse(response,secretMaterial,requestSecrets)}
   await service.finishCall(ports.owner,id,result);return result
  }catch(error){
@@ -63,7 +67,7 @@ export async function executeApplicationCall(ports:Pick<Ports,'owner'|'service'|
 }
 export function registerApplicationTool(ctx:Context,ports:Ports):void{
  const name=ports.tool?.name??applicationCallToolName,transport=ports.transport??createApplicationHttpTransport(),checked=new Map<ToolExecution,{prepared:PreparedApplicationCall;args:unknown;confirmation:'always'|'never'}>()
- const authorize=async(exec:ToolExecution)=>{const prepared=await prepare(ports,exec),{call,run}=prepared;await ports.mcp?.prepare(run,call,exec.signal,async signal=>{signal.throwIfAborted();if(!isDeepStrictEqual(prepared,await prepare(ports,{...exec,signal})))throw new WorkError('teloa/version-conflict','本地程序所属工作、来源或参数已变化。')});const authorization=await(await ports.service()).authorize(ports.owner,run,call);if(authorization.mcpTool){if(!ports.mcp)throw new WorkError('teloa/forbidden','此入口仅支持 HTTP 应用操作。');validateApplicationMcpArguments(authorization.mcpTool,call.parameters)}return {run,authorization,call,prepared}}
+ const authorize=async(exec:ToolExecution)=>{const prepared=await prepare(ports,exec),{call,run}=prepared;await ports.mcp?.prepare(run,call,exec.signal,async signal=>{signal.throwIfAborted();if(!isDeepStrictEqual(prepared,await prepare(ports,{...exec,signal})))throw new WorkError('teloa/version-conflict','本地程序所属工作、来源或参数已变化。')});const authorization=await(await ports.service()).authorize(ports.owner,run,call);if(authorization.mcpTool){if(!ports.mcp)throw new WorkError('teloa/forbidden','此入口仅支持 HTTP 应用操作。');validateApplicationMcpArguments(authorization.mcpTool,call.parameters)}if(authorization.cliIdentity&&!ports.program)throw new WorkError('teloa/forbidden','此入口仅支持 HTTP 应用操作。');return {run,authorization,call,prepared}}
  ctx.tools.register(defineTool({name,description:ports.tool?.description??'Call an explicitly granted operation on the application connection fixed for this task or current owner instruction. Use the prepared task catalog, or teloa_application_describe in an ordinary owner chat. parameters is a JSON object encoded as a string. Named operations accept declared business parameters. The separate @http operation is available only with an explicit restricted HTTP grant; it takes method, path relative to the connection base address, optional query and headers string maps, and body in the granted format. Never provide credentials, employee IDs, connection IDs or URLs. An unknown result must be checked before any repeat.',parameters:ports.tool?.parameters??{application:{type:'string',required:true},operation:{type:'string',required:true},parameters:{type:'string',required:true}},output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text',text:value}]},execute:async(_args,exec)=>{
   const prior=checked.get(exec);checked.delete(exec)
   if(!prior||!isDeepStrictEqual(prior.args,exec.arguments))throw new WorkError('teloa/forbidden','应用调用缺少已核对的操作许可。')

@@ -1,6 +1,6 @@
 import {readApplicationSelection,type ApplicationSelection} from './application-selections.ts'
 import {WorkError} from './work-error.ts'
-import {readApplicationDefinition,type ApplicationDefinition,type ApplicationOperation} from './application-definition.ts'
+import {readApplicationDefinition,type ApplicationDefinition,type ApplicationValueParameter} from './application-definition.ts'
 import {isRecord} from './resources.ts'
 import type {TaskToolArgumentRule} from './task-tool-arguments.ts'
 import {applicationJson,readApplicationMcpCatalog,type ApplicationMcpCatalog} from './application-mcp.ts'
@@ -107,7 +107,7 @@ export function readApplicationCall(value:unknown):{application:string;operation
 export function applicationCallAllowed(rules:readonly TaskToolArgumentRule[]|undefined,args:unknown):boolean{
  try{const call=readApplicationCall(args);return applicationOperationGrants(rules).some(grant=>{if(grant.application!==call.application||grant.operation!==call.operation)return false;if(grant.httpScope!==undefined){try{assertApplicationHttpRequest(readApplicationHttpScopeText(grant.httpScope),readApplicationHttpInput(call.parameters));return true}catch{return false}}return Object.entries(readApplicationParameterLimits(JSON.parse(grant.parameterLimits))).every(([key,values])=>Object.hasOwn(call.parameters,key)&&values.some(value=>value===call.parameters[key]))})}catch{return false}
 }
-export function assertApplicationParameters(operation:ApplicationOperation,parameters:Record<string,unknown>,limits:ApplicationParameterLimits):asserts parameters is Record<string,string|number|boolean>{
+export function assertApplicationParameters(operation:{parameters:readonly ApplicationValueParameter[]},parameters:Record<string,unknown>,limits:ApplicationParameterLimits):asserts parameters is Record<string,string|number|boolean>{
  for(const key of Object.keys(parameters))if(!operation.parameters.some(row=>row.name===key))throw fail()
  for(const parameter of operation.parameters){const value=parameters[parameter.name];if(value===undefined){if(parameter.required||Object.hasOwn(limits,parameter.name))throw fail();continue}
   if(parameter.type==='integer'?!Number.isSafeInteger(value):typeof value!==parameter.type||typeof value==='number'&&!Number.isFinite(value))throw fail()

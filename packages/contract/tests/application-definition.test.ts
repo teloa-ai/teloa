@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readApplicationDefinition,assertApplicationResource,applicationHttpSignatureAdapter,usesApplicationHttpSignatures,type ApplicationDefinition,type ApplicationMcpProgram} from '../src/application-definition.ts'
 import {randomUUID} from 'node:crypto'
-import {readApplicationConnection,applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity} from '../src/application-access.ts'
+import {readApplicationConnection,applicationConnectionAuthorizationVersion,applicationConnectionExecutionIdentity,assertApplicationParameters} from '../src/application-access.ts'
 import {applicationProgramDigest,readApplicationProgramPermission} from '../src/application-program-permission.ts'
 import {assertApplicationHttpInputConnection,assertApplicationHttpScopeConnection,readApplicationHttpScope,readApplicationHttpInput} from '../src/application-restricted-http.ts'
 import {httpScope,httpInput} from './fixtures/application-http-scope.ts'
@@ -72,6 +72,21 @@ test('MCP 允许未知工具目录，必须按身份发现；配套 Skill 为固
 
 const program=():ApplicationMcpProgram=>({runtime:'node',package:'@example/logs-mcp',version:'1.2.3',integrity:'sha512-'+Buffer.alloc(64).toString('base64'),bin:'dist/server.js',args:['--stdio'],dependencyLock:{path:'deps/package-lock.json',sha256:'a'.repeat(64)},credentials:[{field:'token',variable:'LOGS_TOKEN'}],baseUrlVariable:'LOGS_URL'})
 const localMcp=(overrides:Record<string,unknown>={})=>({...definition(),authentication:{kind:'bearer'},capabilities:{kind:'mcp',transport:'stdio',discovery:'per-identity',requiredTools:[],program:program()},...overrides})
+
+test('命令行应用只声明固定操作及唯一的长选项，调用仅接受获准业务参数',()=>{
+ const query={name:'query',title:'查询',type:'string',required:true,flag:'--query'},op={id:'search',title:'搜索日志',description:'查询当前账号可见日志',effect:'read',args:['search'],parameters:[query]}
+ const read=(operations:unknown[])=>readApplicationDefinition(localMcp({capabilities:{kind:'cli',program:program(),operations}}))
+ const value=read([op]);assert.equal(value.capabilities.kind,'cli')
+ if(value.capabilities.kind!=='cli')assert.fail()
+ const [operation]=value.capabilities.operations
+ assert.doesNotThrow(()=>assertApplicationParameters(operation!,{query:'--other=$(echo test)'},{}))
+ assert.throws(()=>assertApplicationParameters(operation!,{query:'forbidden'},{query:['allowed']}),{code:'teloa/invalid-input'})
+ for(const input of [{},{query:'allowed',args:['delete']},{query:0}])assert.throws(()=>assertApplicationParameters(operation!,input,{}),{code:'teloa/invalid-input'})
+ for(const args of [['--query'],['--query=x'],['--'],['${LOGS_TOKEN}']])assert.throws(()=>read([{...op,args}]),{code:'teloa/invalid-input'})
+ for(const flag of ['-q','--query=','--',' --query'])assert.throws(()=>read([{...op,parameters:[{...query,flag}]}]),{code:'teloa/invalid-input'})
+ assert.throws(()=>read([{...op,parameters:[query,{...query,name:'other'}]}]),{code:'teloa/invalid-input'})
+ assert.throws(()=>read([op,op]),{code:'teloa/invalid-input'})
+})
 
 test('程序许可绑定规范化固定定义；显示配置不改许可，许可不能携带密钥或员工授权',()=>{
  const c=readApplicationConnection({id:randomUUID(),version:1,authorizationVersion:1,libraryEntryId:randomUUID(),name:'本地程序',environment:'验收',baseUrl:'https://example.com',network:'public',state:'active',definition:localMcp()}),digest=applicationProgramDigest(c)!
