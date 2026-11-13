@@ -5,6 +5,7 @@ import {applicationAuthenticationSupported,assertApplicationSignatureKeyId,usesA
 import {readStoredTask} from './tasks.ts'
 import {readStoredOwnerPlan} from './owner-plans.ts'
 import type {ProjectWorkSource} from './project-employees.ts'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 import {readApplicationTls,readApplicationProxy,readApplicationProxyCredential,readApplicationOAuth,applicationOAuthTokenValid,type ApplicationProxyCredential} from '@teloa/contract'
 import {validateApplicationTls} from './application-tls.ts'
 import {assertTaskApplicationBasis} from './task-application-basis.ts'
@@ -273,6 +274,7 @@ export class ApplicationAccessService{
    const project=await this.targetProject(db,owner,request.projectId,true)
    return this.change(owner,'project-targets',request,async db=>{
     if(project.state==='archived')throw new WorkError('teloa/conflict','请先恢复项目再修改应用目标。')
+    await assertTeamHistoryChange(db,owner,[project.scope])
     const prior=await readProjectTargets(db,owner,request.projectId)
     if(prior.version!==request.expectedVersion)throw new WorkError('teloa/version-conflict','项目应用目标已变化，请刷新后重新选择。')
     const candidates=await this.projectTargetCandidates(db,owner,request.projectId)

@@ -7,6 +7,7 @@ import {ProjectContextService,subscribeProjectContextChanges} from './project-co
 import {ProjectPersonalMemoryService,subscribePersonalMemoryChanges} from './project-personal-memory.ts'
 import {conversationTaskProjectOrigin,requireProjectEmployee,subscribeProjectEmployeeChanges,projectWorkIds} from './project-employees.ts'
 import {assertProjectNewWork} from './project-work-admission.ts'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 import {initializeProjectKnowledge} from './project-knowledge.ts'
 import {authorizeProjectArtifact} from './project-artifacts.ts'
 
@@ -25,7 +26,7 @@ export type ProjectRuntimePorts={
 }
 export type ProjectRuntimePrepared={binding:ProjectConversationMembership&{contextVersion:number;settingsVersion:number};manifestId:string;text:string;sources:ProjectContextUseSource[];reset:boolean;providerSessionId:string;retainUserInputFromGeneration?:number}
 type SourceState={mandatory?:string;definition?:string;optional?:Record<string,string>;inputBoundary?:string;inputFloor?:number}
-type MembershipRow={owner_id:string;session_id:string;project_id:string|null;version:number;memory_mode:ProjectMemoryMode;generation:number;title:string;fingerprint:string;source_state:SourceState;inherited_sources:ProjectContextUseSource[]|null;context_version:number;settings_version:number;reset_pending:boolean}
+type MembershipRow={owner_id:string;session_id:string;project_id:string|null;version:number;memory_mode:ProjectMemoryMode;generation:number;scope:string;title:string;fingerprint:string;source_state:SourceState;inherited_sources:ProjectContextUseSource[]|null;context_version:number;settings_version:number;reset_pending:boolean}
 const hash=(text:string)=>createHash('sha256').update(text).digest('hex')
 const stale=()=>new WorkError('teloa/version-conflict','项目上下文已更新，请按当前可用背景继续。')
 const missing=()=>new WorkError('teloa/not-found','项目或会话不存在或不可访问。')
@@ -92,6 +93,7 @@ export class ProjectRuntimeService{
    const project=await this.project(db,owner,value.projectId);if(project.definition.state==='archived')throw new WorkError('teloa/conflict','请先恢复项目再修改记忆策略。')
    const previous=(await db.query('select spec,receipt from teloa_project_runtime_requests where owner_id=$1 and request_id=$2',[owner,value.requestId])).rows[0]
    if(previous){if(JSON.stringify(projectRuntimeSettingsInput(previous.spec))!==JSON.stringify(value))throw stale();return readProjectRuntimeSettings(previous.receipt)}
+   await assertTeamHistoryChange(db,owner,[project.definition.scope])
    const current=await this.settingsIn(db,value.projectId);if(current.version!==value.expectedVersion)throw stale()
    for(const source of value.resources){if(!this.ports.resource)throw new WorkError('teloa/unavailable','项目资料读取尚未连接。');await this.ports.resource(db,owner,source.resourceId,[project.definition.scope])}
    const next={projectId:value.projectId,version:current.version+1,automatic:value.automatic,readPersonal:value.readPersonal,resources:value.resources}
@@ -120,6 +122,7 @@ export class ProjectRuntimeService{
    // 已有会话可在原项目内明确切换记忆；跨项目变更不能借此同时改变已提交工作的模式。
    if(actor.submitted&&(old?.memory_mode??'enabled')!==value.memoryMode&&(!old||old.project_id!==value.projectId))throw new WorkError('teloa/conflict','已有消息的会话请新建会话选择记忆模式。')
    if(value.projectId){const project=await this.project(db,owner,value.projectId);if(project.definition.scope!==actor.scope||project.definition.state==='archived')throw new WorkError('teloa/forbidden','会话和项目业务范围不一致，或项目已归档。')}
+   await assertTeamHistoryChange(db,owner,old&&old.scope!==actor.scope?[old.scope,actor.scope]:[actor.scope])
    const version=(old?.version??0)+1,generation=(old?.generation??0)+1
    await db.query(`insert into teloa_project_conversation_memberships(owner_id,session_id,project_id,version,memory_mode,generation,scope,title) values($1,$2,$3,$4,$5,$6,$7,$8) on conflict(owner_id,session_id) do update set project_id=$3,version=$4,memory_mode=$5,generation=$6,scope=$7,title=$8,fingerprint='',reset_pending=true`,[owner,value.sessionId,value.projectId,version,value.memoryMode,generation,actor.scope,actor.title])
    const result={sessionId:value.sessionId,projectId:value.projectId,version,memoryMode:value.memoryMode,generation,title:actor.title}
@@ -156,6 +159,7 @@ export class ProjectRuntimeService{
   }
   const project=parent.project_id?await this.project(db,owner,parent.project_id):null
   if(project&&!this.actorAllowed(actor,project.definition.scope))throw new WorkError('teloa/forbidden','派生工作的执行者不能读取项目业务。')
+  if(project)await assertTeamHistoryChange(db,owner,[project.definition.scope])
   if(project)await this.employeeVersion(db,owner,project.id,actor)
   await db.query(`insert into teloa_project_conversation_memberships(owner_id,session_id,project_id,version,memory_mode,generation,scope,title,inherited_sources) values($1,$2,$3,1,$4,1,$5,$6,$7) on conflict(owner_id,session_id) do nothing`,[owner,actor.sessionId,parent.project_id,parent.memory_mode,actor.scope,actor.title,JSON.stringify(parent.sources)])
   if(parent.project_id)await db.query(`insert into teloa_project_knowledge_reads(owner_id,session_id,generation,project_id,project_resource_id,resource,text,content_hash,created_at)
@@ -193,6 +197,7 @@ export class ProjectRuntimeService{
   const actor=await this.ports.inspect(owner,input.sessionId);if(actor.sessionId!==input.sessionId)throw missing();input.signal?.throwIfAborted()
   const memberTokens:{key:string;epoch:number}[]=[]
   const prepared=await this.tx(owner,async db=>{
+   await assertTeamHistoryChange(db,owner,[actor.scope])
    const memberVersionIn=async(projectId:string)=>{const version=await this.employeeVersion(db,owner,projectId,actor);if(actor.roleId){const key=JSON.stringify([owner,projectId,actor.roleId]);if(!memberTokens.some(item=>item.key===key))memberTokens.push({key,epoch:this.memberEpochs.get(key)??0})}return version}
    let row=(await db.query('select * from teloa_project_conversation_memberships where owner_id=$1 and session_id=$2 for update',[owner,input.sessionId])).rows[0] as MembershipRow|undefined
    const parentSessionId=actor.parentSessionId??(actor.kind==='subagent'||actor.kind==='task'?input.parentSessionId:undefined)
@@ -225,6 +230,7 @@ export class ProjectRuntimeService{
    if(row.project_id&&input.purpose!=='check'&&input.purpose!=='extraction'&&!original&&(actor.kind==='ordinary'||actor.kind==='employee'))await assertProjectNewWork(db,owner,[row.project_id])
    const project=row.project_id?await this.project(db,owner,row.project_id):null
    if(project&&!this.actorAllowed(actor,project.definition.scope))throw new WorkError('teloa/forbidden','当前执行者不能读取项目业务。')
+   if(project&&project.definition.scope!==actor.scope)await assertTeamHistoryChange(db,owner,[project.definition.scope])
    const memberVersion=project?await memberVersionIn(project.id):0
    if(project&&this.ports.knowledgeCurrent&&!await this.ports.knowledgeCurrent(db,owner,{projectId:project.id,sessionId:row.session_id,generation:row.generation})){
     row={...row,generation:row.generation+1,reset_pending:true,fingerprint:'',source_state:{}}

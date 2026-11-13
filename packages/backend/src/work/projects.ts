@@ -5,6 +5,7 @@ import {readProjectItems,readProjectReferenceItems,readProjectRelations,unavaila
 import {TaskAttentionService} from './task-attention.ts'
 import {initializeProjectEmployees} from './project-employees.ts'
 import {lockProjectWorkLifecycle} from './project-work-admission.ts'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 
 /** references 回填是一次性迁移：迁移标记首次落下时才补齐存量缺键行，之后启动只剩一次主键插入尝试。 */
 export async function initializeProjects(pool:Pool){
@@ -118,6 +119,7 @@ export class ProjectService{
    const existing=(await db.query('select * from teloa_projects where owner_id=$1 and request_id=$2 for update',[owner,row.requestId])).rows[0]
    if(existing){if(!same(projectDefinition(existing.request_spec),fields))throw new WorkError('teloa/conflict','同一请求不能创建不同的项目。');return read({...existing,definition:existing.request_spec,version:1,updated_at:existing.created_at})}
    await assertBusinessScopeRegistered(db,owner,fields.scope);await this.validateRelations(db,owner,fields)
+   await assertTeamHistoryChange(db,owner,[fields.scope])
    await assertMutationCurrent(signal,revalidate)
    const now=this.identity.now(),result=await db.query('insert into teloa_projects(id,owner_id,request_id,request_spec,definition,version,created_at,updated_at) values($1,$2,$3,$4,$4,1,$5,$5) returning *',[this.identity.id(),owner,row.requestId,JSON.stringify(fields),now])
    return read(result.rows[0])
@@ -134,6 +136,7 @@ export class ProjectService{
    if(receipt){if(!same(projectDefinition(receipt.request_spec),fields))throw new WorkError('teloa/version-conflict','项目已更新，请刷新后再编辑。');return readProject(receipt.result)}
    if(previous.version!==row.expectedVersion)throw new WorkError('teloa/version-conflict','项目已更新，请刷新后再编辑。')
    if(previous.scope!==fields.scope)throw new WorkError('teloa/invalid-input','项目创建后不能更改所属业务。')
+   await assertTeamHistoryChange(db,owner,[fields.scope])
    const previousFields=projectDefinition(raw.definition)
    if(previous.state==='archived'&&(fields.state==='archived'||!same({...previousFields,state:fields.state},fields)))throw new WorkError('teloa/conflict','请先恢复项目，再编辑内容或关联。')
    if(fields.state==='archived'&&!same({...previousFields,state:'archived'},fields))throw new WorkError('teloa/conflict','请先保存项目内容和关联，再单独归档。')

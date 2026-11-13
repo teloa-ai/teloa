@@ -29,6 +29,8 @@ const sources:readonly [string,string][]=[
   join teloa_projects p on p.owner_id=m.owner_id and p.id=m.project_id where m.owner_id=$1`],
  ['project-use',`select u.session_id,p.definition->>'scope' scope,to_jsonb(u)||jsonb_build_object('projectScope',p.definition->>'scope') evidence from teloa_project_context_uses u
   join teloa_projects p on p.owner_id=u.owner_id and p.id=u.project_id where u.owner_id=$1`],
+ ['project-knowledge',`select k.session_id,p.definition->>'scope' scope,to_jsonb(k)-'text' evidence from teloa_project_knowledge_reads k
+  join teloa_projects p on p.owner_id=k.owner_id and p.id=k.project_id where k.owner_id=$1`],
 ]
 export const teamPurgeSessionReferenceCtes=`native_reference_facts as materialized (
  ${sources.map(([kind,query])=>`select session_id,scope,'${kind}' kind,encode(sha256(convert_to(evidence::text,'UTF8')),'hex') digest from (${query}) source`).join('\n union all\n')}
@@ -38,7 +40,9 @@ export const teamPurgeSessionReferenceCtes=`native_reference_facts as materializ
 export const teamPurgeGroupedReferencesSql=`select session_id,array_agg(distinct scope order by scope) filter(where scope is not null) scopes,bool_or(scope is null) unresolved,
   encode(sha256(convert_to(string_agg(kind||':'||coalesce(scope,'')||':'||digest,'|' order by kind,scope,digest),'UTF8')),'hex') reference_hash
   from native_reference_facts group by session_id order by session_id limit 10001`
-export const teamPurgeUnhandledSessionReferencesSql=`select 1 from native_reference_facts where scope=$2 and kind not in ('context','object','object-task','run','run-runtime','subagent') limit 1`
+export const teamPurgeUnhandledSessionReferencesSql=`select 1 from native_reference_facts where scope=$2 and kind not in ('context','object','object-task','run','run-runtime','subagent','project-owner','project-use','project-knowledge')
+ and not(kind='project' and exists(select 1 from teloa_project_conversation_memberships m join teloa_projects p on p.owner_id=m.owner_id and p.id=m.project_id
+  where m.owner_id=$1 and m.session_id=native_reference_facts.session_id and p.definition->>'scope'=$2)) limit 1`
 export function readTeamPurgeSessionReferences(value:unknown):readonly TeamPurgeSessionReference[]|null{
  const corrupt=()=>new WorkError('teloa/storage-corrupt','团队会话关联证据不完整。')
  if(!Array.isArray(value))throw corrupt()

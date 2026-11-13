@@ -22,6 +22,8 @@ import {TaskRunService} from '../src/work/task-runs.ts'
 import {ObjectConversationService} from '../src/work/object-conversations.ts'
 import {ProjectService} from '../src/work/projects.ts'
 import {ProjectContextService} from '../src/work/project-context.ts'
+import {ProjectEmployeeService} from '../src/work/project-employees.ts'
+import {ProjectRuntimeService} from '../src/work/project-runtime.ts'
 import {TeamConfigurationRevisionService} from '../src/work/team-configuration-revisions.ts'
 import {TeamPurgeImpactService} from '../src/work/team-purge-impact.ts'
 import {TeamPurgeService} from '../src/work/team-purge.ts'
@@ -88,7 +90,16 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  const self=await access.saveBinding(owner,{requestId:randomUUID(),expectedVersion:0,subject:{kind:'owner'},connectionId:connection.id,credentialId:credential.id,state:'active'})
  const active=(await new RoleLifecycleService(pool,identity).change(owner,{roleId:role.id,expectedVersion:role.version,action:'resume',reason:'本人核对后启用'})).role
  const tasks=new TaskService(pool,identity),task=await tasks.create(owner,{requestId:randomUUID(),fields:{scope,title:'已结束的工作',goal:'保存在任务中的正文'},assignee:{roleId:active.id,expectedVersion:active.version}})
+ const projects=new ProjectService(pool,identity),project=await projects.create(owner,{requestId:randomUUID(),fields:{scope,title:'项目',goal:'项目目标',dueDate:null,state:'planning',links:[{kind:'task',id:task.id}],references:[]}})
+ const independent=await projects.create(owner,{requestId:randomUUID(),fields:{scope:'general',title:'独立项目',goal:'保留',dueDate:null,state:'planning',links:[],references:[]}})
+ await new ProjectEmployeeService(pool,identity.now).change(owner,{requestId:randomUUID(),projectId:project.id,expectedRevision:0,changes:[{roleId:active.id,state:'active'}]})
+ const context=new ProjectContextService(pool,identity)
+ await context.mutate(owner,{requestId:randomUUID(),projectId:project.id,expectedVersion:0,change:{kind:'save-entry',entryId:null,entryKind:'memory',topic:'项目记忆',markdown:'需要清除的项目记忆正文'}})
+ const projectEntry=(await context.get(owner,{projectId:project.id})).entries[0]!
  const native=await nativeInventoryStore(t,'none',true),neighbor=await native.seed('shared-conversation'),conversation=await native.seed('team-conversation')
+ const runtime=new ProjectRuntimeService(pool,identity,{inspect:async(_owner,sessionId)=>({sessionId,title:'团队项目会话',scope,submitted:false,running:false,kind:'ordinary'})})
+ t.after(()=>runtime.dispose())
+ await runtime.bind(owner,{requestId:randomUUID(),sessionId:conversation.id,projectId:project.id,expectedVersion:0,memoryMode:'enabled'})
  const conversationId=randomUUID(),inspect=async()=>({id:conversationId,ownerId:owner,sessionId:conversation.id,status:'ready'})
  await new ObjectConversationService(pool,inspect,identity.now).change(owner,{requestId:randomUUID(),kind:'task',objectId:task.id,expectedObjectVersion:task.version,sessionId:conversation.id,expectedLinkVersion:0,action:'link'})
  const runs=new TaskRunService(pool,identity,inspect),run=await runs.prepare(owner,{requestId:randomUUID(),taskId:task.id,expectedTaskVersion:task.version,roleId:active.id,expectedRoleVersion:active.version,sessionId:conversation.id,expectedLinkVersion:1})
@@ -133,6 +144,7 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  },owner)
  const impact=await client.inspect(scope)
  assert.ok(impact.recoveryPoints.total>0);assert.equal(affected(impact,'tasks'),1)
+ assert.equal(affected(impact,'projects'),1);assert.equal(affected(impact,'project-context'),1)
  assert.equal(affected(impact,'task-runs'),1)
  assert.equal(affected(impact,'employees'),1);assert.equal(affected(impact,'employee-memories'),1)
  assert.equal(retained(impact,'published-copies'),1)
@@ -157,6 +169,10 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  assert.equal((await pool.query('select 1 from teloa_tasks where id=$1',[task.id])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_task_runs where id=$1',[run.id])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_object_conversations where owner_id=$1 and object_id=$2',[owner,task.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_projects where id=$1',[project.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_project_context_revisions where entry_id=$1',[projectEntry.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_project_employees where project_id=$1',[project.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_projects where id=$1',[independent.id])).rowCount,1)
  assert.equal((await pool.query('select 1 from teloa_team_configuration_revisions where owner_id=$1 and scope=$2',[owner,scope])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_industry_loads where id=$1',[load.id])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_roles where id=$1',[role.id])).rowCount,0)

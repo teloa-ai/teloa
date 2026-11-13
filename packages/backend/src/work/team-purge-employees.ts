@@ -46,7 +46,8 @@ const rowHash="encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex')"
 const conflict=()=>new WorkError('teloa/version-conflict','员工或其历史记录已变化，请核对原清除请求。')
 
 export function teamPurgeEmployeeRows(manifest:TeamPurgeManifest){
- return manifest.body.database.rows.filter(row=>row.action==='purge'&&(tableNames.has(row.table)||row.table===employees.table))
+ const {ownerId:owner,scope}=manifest.body,referenceHash=hash({owner,scope})
+ return manifest.body.database.rows.filter(row=>row.action==='purge'&&row.referenceHash===referenceHash&&(tableNames.has(row.table)||row.table===employees.table))
 }
 
 export async function readTeamPurgeEmployees(db:PoolClient,owner:string,scope:string,lock=false){
@@ -83,7 +84,7 @@ export async function checkTeamPurgeEmployeeReferences(db:PoolClient,owner:strin
     or exists(select 1 from teloa_role_daily_logs where owner_id=$1 and scope_ids ? $2 and role_id not in(select id from employees))
     or exists(select 1 from teloa_role_configuration_revisions where owner_id=$1 and role_id in(select id from employees) and (before_definition->'scopes' is distinct from jsonb_build_array($2::text) or after_definition->'scopes' is distinct from jsonb_build_array($2::text)))
     or exists(select 1 from teloa_conversation_work_contexts where owner_id=$1 and role_id in(select id from employees) and scope_id<>$2)
-    or exists(select 1 from teloa_project_employees e join teloa_projects p on p.id=e.project_id where p.owner_id=$1 and e.role_id in(select id from employees))
+    or exists(select 1 from teloa_project_employees e join teloa_projects p on p.id=e.project_id where (p.owner_id,p.definition->>'scope') is distinct from ($1,$2) and e.role_id in(select id from employees))
     or exists(select 1 from teloa_group_members where owner_id=$1 and role_id in(select id from employees))
     or exists(select 1 from teloa_group_agent_grants where owner_id=$1 and role_id in(select id from employees))
   union all select 'employee-knowledge' where exists(select 1 from teloa_employee_knowledge_bindings where owner_id=$1 and role_id in(select id from employees))

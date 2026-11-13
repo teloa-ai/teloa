@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 import {WorkError,projectContextRead,projectContextMutation,readProjectContext,type ProjectContextDetail,type ProjectContextReceipt} from '@teloa/contract'
 import {BusinessScopeService} from './business-scopes.ts'
 const listeners=new WeakMap<Pool,Set<(owner:string,projectIds:readonly string[])=>void>>()
@@ -93,6 +94,15 @@ export class ProjectContextService{
    const project=await this.project(db,owner,projectId,true)
    const replay=(await db.query('select spec,receipt from teloa_project_context_requests where owner_id=$1 and request_id=$2',[owner,requestId])).rows[0]
    if(replay){if(JSON.stringify(projectContextMutation(replay.spec))!==JSON.stringify(request))throw conflict('同一请求不能执行不同的上下文操作。');signal?.throwIfAborted();return replay.receipt}
+   const scopes=[project.definition.scope]
+   if(change.kind==='share')scopes.push((await this.project(db,owner,change.targetProjectId)).definition.scope)
+   if(change.kind==='update-share'||change.kind==='withdraw-entry'||change.kind==='revoke-share'){
+    const shareId='shareId'in change?change.shareId:null,entryId='entryId'in change?change.entryId:null
+    const rows=(await db.query(`select distinct p.definition->>'scope' scope from teloa_project_context_shares s join teloa_projects p on p.owner_id=$1 and p.id in(s.source_project_id,s.target_project_id)
+     where not s.revoked and (s.id=$2 or s.entry_id=$3)`,[owner,shareId,entryId])).rows
+    scopes.push(...rows.map(row=>row.scope as string))
+   }
+   await assertTeamHistoryChange(db,owner,scopes)
    await db.query('insert into teloa_project_contexts(project_id) values($1) on conflict do nothing',[projectId])
    const version=(await db.query('select version from teloa_project_contexts where project_id=$1',[projectId])).rows[0].version
    if(version!==expectedVersion)throw new WorkError('teloa/version-conflict','项目上下文已改变，请刷新后核对。')

@@ -20,6 +20,7 @@ import {lockTeamPurgeConfigurationHistory} from './team-purge-configuration-hist
 import {teamPurgeConfigurationReceiptSelection} from './team-purge-configuration-adapters.ts'
 import {lockTeamPurgePackageRecords} from './team-purge-package-records.ts'
 import {lockTeamPurgeEmployees} from './team-purge-employees.ts'
+import {lockTeamPurgeProjects} from './team-purge-projects.ts'
 
 const step='task-records/v1' as const
 export type TeamPurgeTaskReceipt=TeamPurgeStepReceipt<typeof step>
@@ -94,7 +95,8 @@ export class TeamPurgeTaskStepService{
    const workStep=await lockTeamPurgeWorkRecords(db,manifest,ids,check,runStep.rows,planStep),recordStep=await lockTeamPurgeArtifactRecords(db,manifest,check),configurationStep=await lockTeamPurgeConfigurationHistory(db,manifest,check)
    const removePackages=await lockTeamPurgePackageRecords(db,manifest,check)
    const employeeStep=await lockTeamPurgeEmployees(db,manifest,check)
-   await verifyReferences(db,manifest,ids,[...artifacts,...workStep.rows,...runStep.rows,...planStep.rows],check)
+   const projectStep=await lockTeamPurgeProjects(db,manifest,check)
+   await verifyReferences(db,manifest,ids,[...artifacts,...workStep.rows,...runStep.rows,...planStep.rows,...projectStep.rows],check)
    await runStep.verify([...artifacts,...workStep.rows,...planStep.rows,...employeeStep.rows],check)
    await planStep.verify([...configurationStep.rows,...workStep.rows,...runStep.rows],check)
    const verified=await this.ports.verifyReferences(db,actor,manifest),validate=()=>{check();current(verified);check()};validate()
@@ -115,6 +117,7 @@ export class TeamPurgeTaskStepService{
    await configurationStep.remove(validate,this.identity.now(),command.phaseAt!)
    await planStep.remove(validate,this.identity.now(),command.phaseAt!)
    await removePackages(validate)
+   await projectStep.remove(validate)
    await employeeStep.removeRecords(validate)
    await runStep.remove(validate,this.identity.now(),command.phaseAt!)
    await workStep.remove(validate,this.identity.now(),command.phaseAt!)

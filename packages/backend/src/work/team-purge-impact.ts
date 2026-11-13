@@ -22,7 +22,9 @@ const scopeFacts=`
  connections as materialized(select c.* from teloa_application_connections c where c.owner_id=$1 and (exists(select 1 from teloa_team_configuration_connection_refs f where f.owner_id=c.owner_id and f.scope=$2 and f.connection_id=c.id) or exists(select 1 from teloa_application_bindings b join roles r on 'employee:'||r.id::text=b.subject_key and r.owner_id=b.owner_id where b.owner_id=c.owner_id and b.connection_id=c.id))),
  credentials as materialized(select k.* from teloa_application_credentials k join connections c on c.owner_id=k.owner_id and c.id=k.connection_id),
  skill_refs as materialized(select distinct installation_id from teloa_skill_install_usages where owner_id=$1 and load_id in(select id from loads) union select installation_id from teloa_team_configuration_skill_refs where owner_id=$1 and scope=$2),
- project_shares as materialized(select s.* from teloa_project_context_shares s join projects p on p.id=s.source_project_id join teloa_projects target on target.id=s.target_project_id and target.owner_id=p.owner_id where not s.revoked and target.definition->>'scope'<>$2),
+ project_shares as materialized(select s.* from teloa_project_context_shares s join teloa_projects source on source.id=s.source_project_id and source.owner_id=$1
+  join teloa_projects target on target.id=s.target_project_id and target.owner_id=$1 where not s.revoked
+  and ((source.definition->>'scope'=$2) is distinct from (target.definition->>'scope'=$2))),
  publications as materialized(select p.* from teloa_artifact_publications p where p.owner_id=$1 and p.request_spec->'target'->>'scope'<>$2 and (p.source_artifact_id in(select id from artifacts) or p.source_record->>'scope'=$2)),
  other_recoveries as materialized(select r.* from teloa_team_configuration_revisions r where r.owner_id=$1 and r.scope<>$2 and (
  exists(select 1 from jsonb_array_elements(r.snapshot->'employees') e join roles employee on employee.id::text=e->>'roleId') or

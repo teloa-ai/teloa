@@ -1,5 +1,6 @@
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 import {WorkError,isRecord,projectInput,projectUuid,roleSupportsScope,readProjectEmployee,readProjectEmployeeMutation,readProjectEmployeeReceipt,type ProjectEmployeeReceipt} from '@teloa/contract'
 import {BusinessScopeService} from './business-scopes.ts'
 
@@ -149,6 +150,7 @@ export class ProjectEmployeeService{
    const project=await this.project(db,owner,value.projectId,true)
    const previous=(await db.query('select spec,receipt from teloa_project_employee_changes where owner_id=$1 and request_id=$2',[owner,value.requestId])).rows[0]
    if(previous){if(!isDeepStrictEqual(previous.spec,value))throw new WorkError('teloa/conflict','同一成员请求不能更换内容。');await db.query('commit');return readProjectEmployeeReceipt(previous.receipt)}
+   await assertTeamHistoryChange(db,owner,[project.scope])
    if(await this.version(db,value.projectId)!==value.expectedRevision)throw new WorkError('teloa/version-conflict','项目成员名单已改变，请刷新后重试。')
    if(project.state==='archived'&&value.changes.some(item=>item.state==='active'))throw new WorkError('teloa/conflict','请先恢复项目再添加成员。')
    const now=this.now()

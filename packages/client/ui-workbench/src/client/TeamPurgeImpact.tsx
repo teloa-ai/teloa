@@ -6,7 +6,7 @@ import {localizeWorkError} from './i18n/errors.js'
 import {useToast} from './Toast.js'
 import css from './TeamConfigurationHistory.module.css'
 
-const areaLabels=[...teamPurgeAreas,...teamPurgeRetainedAreas,'business-configuration','shared-references','package-instances','restored-loads','shared-loads','native-store','managed-files'] as const
+const areaLabels=[...teamPurgeAreas,...teamPurgeRetainedAreas,'business-configuration','shared-references','project-extraction','package-instances','restored-loads','shared-loads','native-store','managed-files'] as const
 function purgeAreaLabel(area:string){return areaLabels.find(label=>label===area)}
 
 export function TeamPurgeImpactPanel({api,scope,history,changed,recovery=false}:{api:TeamPurgeImpactApi;scope:string;history?:()=>void;changed?:(receipt:TeamPurgeReceipt)=>Promise<void>;recovery?:boolean}){

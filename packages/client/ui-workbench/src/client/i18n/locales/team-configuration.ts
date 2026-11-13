@@ -67,6 +67,7 @@ const rows=[
  ['purge.kind.published-copies','已向其他范围发布的副本','已向其他範圍發布的副本','Copies published to other scopes'],
  ['purge.kind.business-configuration','业务配置','業務設定','Business configuration'],
  ['purge.kind.shared-references','其他团队仍在使用的引用','其他團隊仍在使用的參照','References still used by other teams'],
+ ['purge.kind.project-extraction','尚未结束的项目记忆提取','尚未結束的專案記憶擷取','Unfinished project memory extraction'],
  ['purge.kind.package-instances','已准备的包内资源','已準備的套件資源','Prepared package resources'],
  ['purge.kind.restored-loads','历史恢复的业务包采用记录','歷史還原的業務套件採用記錄','Package adoptions restored from history'],
  ['purge.kind.shared-loads','其他团队使用的业务包采用记录','其他團隊使用的業務套件採用記錄','Package adoptions used by other teams'],
