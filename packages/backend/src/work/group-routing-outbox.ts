@@ -5,6 +5,7 @@ import {readTrustedGroupReplySource} from './group-reply-executions.ts'
 import {preparedMaintenanceHash} from './prepared-maintenance.ts'
 import {isDeepStrictEqual} from 'node:util'
 import type {Pool,PoolClient} from 'pg'
+import {artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {WorkError,groupDefinition,groupRoutingListInput,isGroupRoutingDecision,readGroupDispatchItem,readGroupRunSource,isMessageReference,ungrantedGroupReferences,type MessageReference,groupRoutedAttemptTaskRequestId,type GroupRoutingDecision,type GroupTaskCreateInput,type WorkSource,type GroupDispatchItem,type GroupRunSource} from '@teloa/contract'
 import {readStoredRunPlanReport} from './task-run-plan-context.ts'
 import {readStoredTaskRun} from './task-runs.ts'
@@ -120,7 +121,9 @@ export async function initializeGroupRoutingOutbox(pool:Pool):Promise<void>{awai
  end $$;
  drop trigger if exists teloa_group_reply_execution_proof on teloa_group_routing_outbox;
  create trigger teloa_group_reply_execution_proof before update on teloa_group_routing_outbox for each row execute function teloa_protect_group_reply_execution();
- create or replace function teloa_reject_group_run_source_mutation() returns trigger language plpgsql as $$ begin raise exception 'group run sources are immutable'; end $$;
+ create or replace function teloa_reject_group_run_source_mutation() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','message_id'])}
+  raise exception 'group run sources are immutable'; end $$;
  drop trigger if exists teloa_group_run_sources_immutable on teloa_group_run_sources;
  create trigger teloa_group_run_sources_immutable before update or delete on teloa_group_run_sources for each row execute function teloa_reject_group_run_source_mutation();
 `)}

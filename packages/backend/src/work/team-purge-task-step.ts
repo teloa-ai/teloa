@@ -22,6 +22,7 @@ import {lockTeamPurgePackageRecords} from './team-purge-package-records.ts'
 import {lockTeamPurgeEmployees} from './team-purge-employees.ts'
 import {lockTeamPurgeProjects} from './team-purge-projects.ts'
 import {lockTeamPurgeBusinessRecords} from './team-purge-business-records.ts'
+import {lockTeamPurgeGroups} from './team-purge-groups.ts'
 
 const step='task-records/v1' as const
 export type TeamPurgeTaskReceipt=TeamPurgeStepReceipt<typeof step>
@@ -98,8 +99,9 @@ export class TeamPurgeTaskStepService{
    const employeeStep=await lockTeamPurgeEmployees(db,manifest,check)
    const projectStep=await lockTeamPurgeProjects(db,manifest,check)
    const businessStep=await lockTeamPurgeBusinessRecords(db,manifest,check)
-   await verifyReferences(db,manifest,ids,[...artifacts,...workStep.rows,...runStep.rows,...planStep.rows,...projectStep.rows,...businessStep.rows],check)
-   await runStep.verify([...artifacts,...workStep.rows,...planStep.rows,...employeeStep.rows,...businessStep.rows],check)
+   const groupStep=await lockTeamPurgeGroups(db,manifest,check)
+   await verifyReferences(db,manifest,ids,[...artifacts,...workStep.rows,...runStep.rows,...planStep.rows,...projectStep.rows,...businessStep.rows,...groupStep.rows],check)
+   await runStep.verify([...artifacts,...workStep.rows,...planStep.rows,...employeeStep.rows,...businessStep.rows,...groupStep.rows],check)
    await planStep.verify([...configurationStep.rows,...workStep.rows,...runStep.rows,...businessStep.rows],check)
    const verified=await this.ports.verifyReferences(db,actor,manifest),validate=()=>{check();current(verified);check()};validate()
    const remove=async(adapter:typeof adapters[number])=>{
@@ -122,6 +124,7 @@ export class TeamPurgeTaskStepService{
    await businessStep.removeRunReferences(validate)
    await packageStep.remove(validate)
    await projectStep.remove(validate)
+   await groupStep.remove(validate)
    await employeeStep.removeRecords(validate)
    await packageStep.removeKnowledge(validate)
    await runStep.remove(validate,this.identity.now(),command.phaseAt!)

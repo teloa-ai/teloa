@@ -16,6 +16,9 @@ import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {BusinessScopeService} from '../src/work/business-scopes.ts'
 import {BusinessConversationBindingService} from '../src/work/business-conversation-bindings.ts'
+import {CollaborationService} from '../src/work/collaboration.ts'
+import {GroupRoutingDecisionService} from '../src/work/group-routing-decisions.ts'
+import {GroupAttachmentService} from '../src/work/group-attachments.ts'
 import {BusinessConfigurationDraftService} from '../src/work/business-configuration-drafts.ts'
 import {ConversationService,FileConversationRepository} from '../src/work/conversations.ts'
 import {ConversationWorkService} from '../src/work/conversation-work.ts'
@@ -57,6 +60,7 @@ import {nativeInventoryStore} from '../../harness-dsh/tests/fixtures/native-inve
 import {recordPublicationFixture,recordReference} from './record-publication-fixture.ts'
 import {WorkEventService} from '../src/work/work-events.ts'
 import {dashboardBody} from './fixtures/business-dashboard.ts'
+import {attachmentPorts,uploadFile} from './group-attachment-test-fixture.ts'
 
 let pool:Pool,container:StartedPostgreSqlContainer
 const identity={id:randomUUID,now:()=> '2030-01-01T00:00:00.000Z'},file=(path:string,value:unknown)=>({path,bytes:new TextEncoder().encode(JSON.stringify(value))})
@@ -94,6 +98,16 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  const roles=new RoleService(pool,identity),industryRoles=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail('员工模板无需资料')},roles)
  const employee=await industryRoles.instantiate(owner,{requestId:randomUUID(),loadId:load.id,itemInstanceId:load.items[0]!.instanceId})
  const role=employee.role!
+ const groups=new CollaborationService(pool,identity),decisions=new GroupRoutingDecisionService(pool,identity)
+ const fields={name:'团队交接群',scope,announcement:'',rules:{historyVisibleToNewMembers:true,draftsVisibleInGroup:true,mentionAllAllowed:true},memberRoleIds:[role.id]}
+ const group=await groups.create(owner,{requestId:randomUUID(),expectedVersion:0,fields}),personalGroup=await groups.create(owner,{requestId:randomUUID(),expectedVersion:0,fields:{...fields,name:'独立群',scope:'general',memberRoleIds:[]}})
+ const attachments=new GroupAttachmentService(pool,identity,attachmentPorts()),attachment=await uploadFile(attachments,owner,group.id,group.version,'独立附件原件')
+ const groupResource=await groups.saveResource(owner,{requestId:randomUUID(),groupId:group.id,resourceId:randomUUID(),expectedVersion:0,title:'交接说明',markdown:'归档群的资料正文'})
+ const attachmentReference={kind:'attachment',id:attachment.attachmentId,version:1}
+ const first=await groups.send(owner,{requestId:randomUUID(),groupId:group.id,expectedVersion:group.version,text:'交接记录',references:[attachmentReference]}),reply=await groups.send(owner,{requestId:randomUUID(),groupId:group.id,expectedVersion:group.version,rootId:first.id,replyToMessageId:first.id,text:'收到'})
+ const personalMessage=await groups.send(owner,{requestId:randomUUID(),groupId:personalGroup.id,expectedVersion:personalGroup.version,text:'个人会话仍引用附件',references:[attachmentReference]})
+ for(const message of [first,reply])await decisions.withTopicLock(owner,group.id,message.id,db=>decisions.record(db,owner,{groupId:group.id,messageId:message.id,
+  decision:{kind:'no-candidate',respond:[],reactions:[],hops:0,candidateIds:[],truncatedCandidates:false,stopMessageId:null,at:identity.now()}}))
  const memory=await new RoleMemoryService(pool,identity).create({ownerId:owner,kind:'human'},{requestId:randomUUID(),roleId:role.id,expectedRoleVersion:role.version,title:'已保存的员工记忆',markdown:'员工记忆正文',source:{kind:'self-feedback',id:randomUUID(),version:1},visibility:{kind:'role',scopeIds:[scope]}})
  const library=new MarketLibraryService(pool,market,identity),pack=applicationPackage({skill:false}),application=await market.import({ownerId:owner,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'共享应用'},manifestPath:'teloa.json',files:pack.files})
  const entry=(await library.install(owner,{requestId:randomUUID(),contentId:application.content.id,contentHash:application.content.hash,resourceIds:['app']})).resources[0]!.entry
@@ -188,6 +202,7 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  assert.equal(affected(impact,'projects'),1);assert.equal(affected(impact,'project-context'),1)
  assert.equal(affected(impact,'task-runs'),1)
  assert.equal(affected(impact,'employees'),1);assert.equal(affected(impact,'employee-memories'),1)
+ assert.equal(affected(impact,'groups'),1)
  assert.equal(retained(impact,'published-copies'),1)
  assert.equal(impact.native.state==='observed'&&impact.native.shared,1)
  const request={requestId:randomUUID(),scope,archiveRequestId,impactHash:impact.impactHash}
@@ -218,6 +233,14 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  assert.equal((await pool.query('select 1 from teloa_industry_loads where id=$1',[load.id])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_roles where id=$1',[role.id])).rowCount,0)
  assert.equal((await pool.query('select 1 from teloa_industry_role_instances where id=$1',[employee.id])).rowCount,0)
+ for(const table of ['teloa_group_members','teloa_group_messages','teloa_group_routing_decisions','teloa_group_resource_versions']){
+  assert.equal((await pool.query(`select 1 from ${table} where group_id=$1`,[group.id])).rowCount,0,table)
+ }
+ assert.equal((await pool.query('select 1 from teloa_group_resources where id=$1',[groupResource.id])).rowCount,0)
+ assert.deepEqual((await pool.query('select id from teloa_groups where owner_id=$1',[owner])).rows,[{id:personalGroup.id}])
+ assert.equal((await pool.query('select 1 from teloa_group_messages where owner_id=$1 and id=$2',[owner,personalMessage.id])).rowCount,1)
+ assert.equal((await pool.query('select uploaded_in_group_id from teloa_attachments where owner_id=$1 and attachment_id=$2',[owner,attachment.attachmentId])).rows[0].uploaded_in_group_id,null)
+ assert.equal(Buffer.from((await attachments.read(owner,{attachmentId:attachment.attachmentId})).dataBase64,'base64').toString(),'独立附件原件')
  assert.equal((await pool.query('select 1 from teloa_role_memory_versions where owner_id=$1 and memory_id=$2',[owner,memory.id])).rowCount,0)
  assert.deepEqual((await pool.query('select id from teloa_application_bindings where owner_id=$1 and id=any($2::uuid[])',[owner,[binding.id,self.id]])).rows,[{id:self.id}])
  assert.equal((await pool.query('select 1 from teloa_application_credentials where owner_id=$1 and id=$2',[owner,credential.id])).rowCount,1)

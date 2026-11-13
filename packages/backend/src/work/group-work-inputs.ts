@@ -7,6 +7,7 @@ import {readStoredTaskRun} from './task-runs.ts'
 import {compatibleRoleVersion} from './role-configuration-revisions.ts'
 import {groupRunContinuationEligible,groupContinuationTaskMatches} from './group-run-continuation.ts'
 import type {Pool,PoolClient} from 'pg'
+import {artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {assertTeamExistingWork,assertTeamNewWork} from './team-work-lifecycle.ts'
 import {groupDefinition,groupWorkInputRequestId,isRecord,taskDefinition} from '@teloa/contract'
 import {WorkError,groupWorkInput,groupWorkInputTransitions,isGroupWorkInputReceipt,isMessageReference,normalizeReferences,type MessageReference,type GroupWorkInputReceipt,type GroupWorkInputState} from '@teloa/contract'
@@ -46,6 +47,7 @@ export async function initializeGroupWorkInputs(pool:Pool):Promise<void>{await p
  create index if not exists teloa_group_work_inputs_open_v2 on teloa_group_work_inputs(owner_id,created_at) where state in ('reserved','continued','unknown');
  create index if not exists teloa_group_work_inputs_task_version on teloa_group_work_inputs(owner_id,task_id,task_version) where task_version is not null;
  create or replace function teloa_group_work_inputs_guard() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
   if tg_op='DELETE' or (new.owner_id,new.request_id,new.group_id,new.message_id,new.task_id,new.operation,new.expected_task_version,new.payload_sha256,new.observed_run_id,new.created_at)
    is distinct from (old.owner_id,old.request_id,old.group_id,old.message_id,old.task_id,old.operation,old.expected_task_version,old.payload_sha256,old.observed_run_id,old.created_at)
    or old.state in ('accepted','rejected') and new.state<>old.state

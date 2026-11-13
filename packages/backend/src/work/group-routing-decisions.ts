@@ -1,4 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
+import {artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {WorkError,groupRoutingListInput,isGroupRoutingDecision,isGroupRoutingDecisionView,type GroupRoutingDecision,type GroupRoutingDecisionView} from '@teloa/contract'
 
 function ownerId(value:string):void{
@@ -23,7 +24,9 @@ export async function initializeGroupRoutingDecisions(pool:Pool):Promise<void>{a
   foreign key(message_id,group_id) references teloa_group_messages(id,group_id)
  );
  create index if not exists teloa_group_routing_decisions_group_v1 on teloa_group_routing_decisions(owner_id,group_id);
- create or replace function teloa_group_routing_decisions_immutable() returns trigger language plpgsql as $$ begin raise exception 'teloa_group_routing_decisions rows are append-only'; end $$;
+ create or replace function teloa_group_routing_decisions_immutable() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','message_id'])}
+  raise exception 'teloa_group_routing_decisions rows are append-only'; end $$;
  drop trigger if exists teloa_group_routing_decisions_immutable on teloa_group_routing_decisions;
  create trigger teloa_group_routing_decisions_immutable before update or delete on teloa_group_routing_decisions for each row execute function teloa_group_routing_decisions_immutable();
 `)}

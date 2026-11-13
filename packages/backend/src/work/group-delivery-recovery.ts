@@ -1,4 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
+import {artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {createHash} from 'node:crypto'
 import {preparedMaintenanceControlsCurrent} from './prepared-maintenance.ts'
 import {isDeepStrictEqual} from 'node:util'
@@ -50,6 +51,11 @@ export async function initializeGroupDeliveryRecovery(pool:Pick<Pool,'query'>):P
   receipt jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id)
  );
  create or replace function teloa_group_delivery_recovery_immutable() returns trigger language plpgsql as $$ begin
+  if TG_TABLE_NAME='teloa_group_delivery_recoveries' then
+   ${artifactPurgeDeleteAdmission(['id'])}
+  else
+   ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+  end if;
   raise exception 'teloa_group_delivery_recoveries is append-only';
  end $$;
  drop trigger if exists teloa_group_delivery_recovery_immutable on teloa_group_delivery_recoveries;

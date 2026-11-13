@@ -19,6 +19,10 @@ const sources:readonly [string,string][]=[
  ['native-work',`select w.session_id,s.scope,to_jsonb(w) evidence from teloa_team_native_work w cross join lateral unnest(w.scopes) s(scope) where w.owner_id=$1`],
  ['run',`select r.session_id,t.definition->>'scope' scope,to_jsonb(r)||jsonb_build_object('taskScope',t.definition->>'scope') evidence from teloa_task_runs r
   join teloa_tasks t on t.owner_id=r.owner_id and t.id=r.task_id where r.owner_id=$1`],
+ ['group-reply',`select o.reply_execution->>'sessionId' session_id,g.definition->>'scope' scope,to_jsonb(o) evidence
+  from teloa_group_routing_outbox o join teloa_groups g on g.owner_id=o.owner_id and g.id=o.group_id
+  where o.owner_id=$1 and o.reply_execution->>'sessionId'='group-reply-'||o.id::text
+   and (o.reply_execution ? 'nativeMessageId' or o.reply_execution ? 'nativeInputSha256')`],
  ['run-runtime',`select s.session_id,t.definition->>'scope' scope,to_jsonb(s)||jsonb_build_object('parent',r.session_id,'taskScope',t.definition->>'scope') evidence from teloa_task_run_runtime_links s
   join teloa_task_runs r on r.owner_id=s.owner_id and r.id=s.run_id join teloa_tasks t on t.owner_id=r.owner_id and t.id=r.task_id where s.owner_id=$1 and s.session_id is not null`],
  ['subagent',`select s.child_session_id session_id,t.definition->>'scope' scope,to_jsonb(s)||jsonb_build_object('parent',r.session_id,'taskScope',t.definition->>'scope') evidence from teloa_task_run_subagents s
@@ -46,7 +50,7 @@ export const teamPurgeGroupedReferencesSql=`select session_id,array_agg(distinct
   array_agg(distinct employee_id order by employee_id) filter(where employee_id is not null) employee_ids,
   encode(sha256(convert_to(string_agg(kind||':'||coalesce(scope,'')||':'||digest,'|' order by kind,scope,digest),'UTF8')),'hex') reference_hash
   from native_reference_facts group by session_id order by session_id limit 10001`
-export const teamPurgeUnhandledSessionReferencesSql=`select 1 from native_reference_facts where scope=$2 and kind not in ('context','object','object-task','business','run','run-runtime','subagent','project-owner','project-use','project-knowledge')
+export const teamPurgeUnhandledSessionReferencesSql=`select 1 from native_reference_facts where scope=$2 and kind not in ('context','object','object-task','business','run','run-runtime','subagent','project-owner','project-use','project-knowledge','group-reply')
  and not(kind in ('work-request','work-target') and not exists(select 1 from teloa_conversation_work_requests r
   where r.owner_id=$1 and r.session_id=native_reference_facts.session_id
    and (r.request_spec->>'scope'=$2 or exists(select 1 from jsonb_array_elements(r.targets) target where target->>'scope'=$2))

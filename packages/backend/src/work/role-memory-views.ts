@@ -1,4 +1,5 @@
 import type {Pool} from 'pg'
+import {artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {WorkError,groupDefinition,roleSupportsScope,type DigitalRole,type RoleMemoryView} from '@teloa/contract'
 import {readStoredRole} from './roles.ts'
 import type {RoleMemoryService} from './role-memory.ts'
@@ -67,7 +68,9 @@ export async function initializeRoleMemoryViews(pool:Pool):Promise<void>{await p
   entries jsonb not null check(jsonb_typeof(entries)='array' and jsonb_array_length(entries) between 1 and 30),created_at timestamptz not null,
   primary key(owner_id,id),unique(owner_id,request_id),foreign key(role_id,owner_id) references teloa_roles(id,owner_id),foreign key(group_id,owner_id) references teloa_groups(id,owner_id)
  );
- create or replace function teloa_reject_role_memory_view_mutation() returns trigger language plpgsql as $$ begin raise exception 'role memory views are immutable'; end $$;
+ create or replace function teloa_reject_role_memory_view_mutation() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','id'])}
+  raise exception 'role memory views are immutable'; end $$;
  drop trigger if exists teloa_role_memory_views_immutable on teloa_role_memory_views;
  create trigger teloa_role_memory_views_immutable before update or delete on teloa_role_memory_views for each row execute function teloa_reject_role_memory_view_mutation();
 `)}

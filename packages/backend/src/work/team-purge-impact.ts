@@ -73,6 +73,8 @@ const selections={
  'projectContexts':'select c.* from teloa_project_contexts c join projects p on p.id=c.project_id',
  'projectContextVersions':'select v.* from teloa_project_context_revisions v join teloa_project_context_entries e on e.id=v.entry_id join projects p on p.id=e.project_id',
  'knowledgeVersions':'select v.* from teloa_knowledge_versions v join knowledge_sources k on k.owner_id=v.owner_id and k.id=v.knowledge_id',
+ 'groupMessages':"select m.* from teloa_group_messages m join teloa_groups g on g.owner_id=m.owner_id and g.id=m.group_id where m.owner_id=$1 and g.definition->>'scope'=$2",
+ 'groupResources':"select r.* from teloa_group_resource_versions r join teloa_groups g on g.owner_id=r.owner_id and g.id=r.group_id where r.owner_id=$1 and g.definition->>'scope'=$2",
  'configurationHeads':'select * from teloa_business_configuration_heads where owner_id=$1 and scope_id=$2',
  'configurationDrafts':'select * from teloa_business_configuration_drafts where owner_id=$1 and scope_id=$2',
  'configurationRuntime':'select * from teloa_business_runtime where owner_id=$1 and scope_id=$2',

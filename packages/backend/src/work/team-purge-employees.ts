@@ -99,8 +99,8 @@ export async function checkTeamPurgeEmployeeReferences(db:PoolClient,owner:strin
     or exists(select 1 from teloa_object_conversations where owner_id=$1 and kind='role' and (
      object_id in(select id from employees) and scope_id<>$2 or object_id not in(select id from employees) and scope_id=$2))
     or exists(select 1 from teloa_project_employees e join teloa_projects p on p.id=e.project_id where (p.owner_id,p.definition->>'scope') is distinct from ($1,$2) and e.role_id in(select id from employees))
-    or exists(select 1 from teloa_group_members where owner_id=$1 and role_id in(select id from employees))
-    or exists(select 1 from teloa_group_agent_grants where owner_id=$1 and role_id in(select id from employees))
+    or exists(select 1 from teloa_group_members m join teloa_groups g on g.id=m.group_id where m.owner_id=$1 and m.role_id in(select id from employees) and g.definition->>'scope'<>$2)
+    or exists(select 1 from teloa_group_agent_grants m join teloa_groups g on g.id=m.group_id where m.owner_id=$1 and m.role_id in(select id from employees) and g.definition->>'scope'<>$2)
   union all select 'employee-knowledge' where exists(select 1 from teloa_employee_knowledge_bindings b
     left join teloa_knowledge_items k on k.owner_id=b.owner_id and k.id=b.knowledge_id where b.owner_id=$1 and b.role_id in(select id from employees) and k.scope_ids is distinct from jsonb_build_array($2::text))
     or exists(select 1 from teloa_employee_knowledge_archives a left join teloa_knowledge_items k on k.owner_id=a.owner_id and k.id=a.knowledge_id
@@ -109,7 +109,7 @@ export async function checkTeamPurgeEmployeeReferences(db:PoolClient,owner:strin
   union all select 'employee-external-work' where exists(select 1 from teloa_employee_integrations where owner_id=$1 and role_id in(select id from employees))
     or exists(select 1 from teloa_role_experience_indexes where owner_id=$1 and role_id in(select id from employees))
     or exists(select 1 from teloa_role_work_delegations where owner_id=$1 and role_id in(select id from employees))
-    or exists(select 1 from teloa_role_memory_views where owner_id=$1 and role_id in(select id from employees))
+    or exists(select 1 from teloa_role_memory_views m join teloa_groups g on g.id=m.group_id where m.owner_id=$1 and m.role_id in(select id from employees) and g.definition->>'scope'<>$2)
     or exists(select 1 from teloa_twin_execution_consents where owner_id=$1 and role_id in(select id from employees))
     or exists(select 1 from teloa_twin_drafts where owner_id=$1 and role_id in(select id from employees))
   union all select 'package-instances' where exists(select 1 from teloa_industry_role_instances r where r.owner_id=$1 and r.role_id in(select id from employees) and r.scope<>$2)

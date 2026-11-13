@@ -1,5 +1,6 @@
 import {readTrustedGroupReplySource} from './group-reply-executions.ts'
 import type {Pool,PoolClient} from 'pg'
+import {artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {assertTeamNewWork} from './team-work-lifecycle.ts'
 import {groupDefinition} from '@teloa/contract'
 import {WorkError,groupRoutingRetryInput,isGroupMention,isGroupRoutingDecision,type GroupMention,type GroupRoutingDecision} from '@teloa/contract'
@@ -29,6 +30,7 @@ export async function initializeGroupRoutingAttempts(pool:Pool):Promise<void>{aw
   check((decision is null)=(settled_at is null))
  );
  create or replace function teloa_group_routing_attempts_append_only() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','message_id','attempt_version'])}
   if tg_op='DELETE' or old.decision is not null or new.decision is null
    or (new.owner_id,new.message_id,new.group_id,new.attempt_version,new.request_id,new.request_spec,new.group_version,new.override_recipients,new.created_at)
    is distinct from (old.owner_id,old.message_id,old.group_id,old.attempt_version,old.request_id,old.request_spec,old.group_version,old.override_recipients,old.created_at)

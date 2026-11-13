@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import type {Pool,PoolClient} from 'pg'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 import {WorkError,groupAttachmentImageMediaTypes,groupAttachmentListInput,groupAttachmentReadInput,groupAttachmentTotalBytes,groupAttachmentUploadInput,groupAttachmentWithdrawInput,isGroupAttachment,isGroupAttachmentBytes,type GroupAttachment,type GroupAttachmentBytes,type GroupAttachmentKind} from '@teloa/contract'
 
 /** `groups/attachments/list` 的回包上限（本人级原件仓，只按上传所在群归类）。 */
@@ -70,9 +71,7 @@ export async function initializeGroupAttachments(pool:Pool):Promise<void>{await 
   withdrawn_at timestamptz,
   primary key(owner_id,attachment_id),
   unique(owner_id,request_id),
-  -- 复合外键 set null 会把 owner_id 一并置空，而 owner_id 是 not null：前提是群只归档不删
-  -- （全仓没有 delete from teloa_groups）。哪天真要删群，这里得改成 PG15 的列清单形式
-  -- on delete set null (uploaded_in_group_id)。
+  -- 团队清除事务先移除上传所在群的分类，附件按本人级身份保留。
   foreign key(uploaded_in_group_id,owner_id) references teloa_groups(id,owner_id) on delete set null,
   check((kind='image')=(width is not null and height is not null)),
   check((state='withdrawn')=(withdrawn_at is not null))
@@ -232,9 +231,10 @@ export class GroupAttachmentService{
 
  /** 上传只要群可写：非本人群 forbidden、版本不符 version-conflict、已归档 conflict（照 `collaboration.ts` 的 `send`）。 */
  private async assertGroupWritable(client:PoolClient,owner:string,groupId:string,expectedVersion:number):Promise<void>{
-  const found=await client.query('select version,archived from teloa_groups where id=$1 and owner_id=$2 for share',[groupId,owner])
+  const found=await client.query("select version,archived,definition->>'scope' scope from teloa_groups where id=$1 and owner_id=$2 for share",[groupId,owner])
   if(!found.rows[0])throw new WorkError('teloa/forbidden','群不存在或不属于当前本人。')
   if(found.rows[0].version!==expectedVersion)throw new WorkError('teloa/version-conflict','群设置已变化，请刷新后再上传。')
   if(found.rows[0].archived)throw new WorkError('teloa/conflict','已归档群不能上传附件。')
+  if(found.rows[0].scope!=='general')await assertTeamHistoryChange(client,owner,[found.rows[0].scope])
  }
 }
