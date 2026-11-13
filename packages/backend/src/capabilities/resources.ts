@@ -65,7 +65,8 @@ export async function assertRoleKnowledgeReferences(db:Pick<PoolClient,'query'>,
  if((await db.query("select to_regclass('teloa_resources') as present")).rows[0]?.present==null)return
  const archives=(await db.query("select to_regclass('teloa_employee_knowledge_archives') as present")).rows[0]?.present!=null
  const rows=(await db.query(`select r.id from teloa_resources r where r.owner_id=$1 and r.id=any($2::uuid[])${archives?` and not exists(select 1 from teloa_employee_knowledge_archives a where a.owner_id=r.owner_id and r.spec->>'sourceId'='knowledge_'||a.knowledge_id::text)
-  and not exists(select 1 from teloa_employee_knowledge_source_retirements d where d.owner_id=r.owner_id and d.source_id=r.spec->>'sourceId' and d.source_version=r.spec->>'sourceVersion')`:''}`,[ownerId,references])).rows.map(row=>String(row.id).toLowerCase())
+  and not exists(select 1 from teloa_employee_knowledge_source_retirements d where d.owner_id=r.owner_id and d.source_id=r.spec->>'sourceId' and d.source_version=r.spec->>'sourceVersion')`:''}
+  order by r.id for share of r`,[ownerId,references])).rows.map(row=>String(row.id).toLowerCase())
  const missing=references.filter(id=>!rows.includes(id))
  if(!missing.length)return
  const listed=missing.slice(0,5).join('、'),remainder=missing.length>5?' 等':''

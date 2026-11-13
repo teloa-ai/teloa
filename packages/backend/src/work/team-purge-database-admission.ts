@@ -20,7 +20,7 @@ export async function initializeTeamPurgeDatabaseAdmission(pool:Pick<Pool,'query
   if (purge_step='run-records/v1') is distinct from (relation_name in ('teloa_task_run_flow_waits','teloa_task_run_source_followups','teloa_task_run_web_access')) then return false;end if;
   if (purge_step='plan-records/v1') is distinct from (relation_name in ('teloa_plan_recovery_boundaries','teloa_plan_catchup_batches','teloa_plan_catchup_claims','teloa_work_plan_bindings')) then return false;end if;
   if (purge_step='configuration-history/v1') is distinct from (relation_name in (${teamPurgeConfigurationAdapters.map(a=>`'${a.table}'`).join(',')})) then return false;end if;
-  if (purge_step='team-scope/v1') is distinct from (relation_name='teloa_team_work_resumptions') then return false;end if;
+  if (purge_step='team-scope/v1') is distinct from (relation_name in ('teloa_team_work_resumptions','teloa_derived_resource_inputs')) then return false;end if;
   if (purge_step='employee-records/v1') is distinct from (relation_name in (${teamPurgeEmployeeTableNames.map(table=>`'${table}'`).join(',')})) then return false;end if;
   if (purge_step='package-history/v1') is distinct from (relation_name in (${teamPurgePackageHistoryTables.map(table=>`'${table}'`).join(',')})) then return false;end if;
   if (purge_step='task-records/v1') is distinct from (relation_name in (${teamPurgeBusinessTables.filter(item=>item.immutable).map(item=>`'${item.table}'`).join(',')})) then return false;end if;

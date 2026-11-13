@@ -123,6 +123,7 @@ export class TeamPurgeTaskStepService{
    await packageStep.remove(validate)
    await projectStep.remove(validate)
    await employeeStep.removeRecords(validate)
+   await packageStep.removeKnowledge(validate)
    await runStep.remove(validate,this.identity.now(),command.phaseAt!)
    await workStep.remove(validate,this.identity.now(),command.phaseAt!)
    await businessStep.remove(validate)

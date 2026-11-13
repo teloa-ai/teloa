@@ -1,6 +1,7 @@
 import {initializeTeamPurgeRunAdmission} from './team-purge-run-admission.ts'
 import {initializeTeamPurgePlanAdmission} from './team-purge-plan-admission.ts'
 import {initializeTeamPurgeBusinessWrites} from './team-purge-business-records.ts'
+import {initializeTeamPurgeKnowledgeWrites} from './team-purge-package-records.ts'
 import {initializeApplicationAccess} from './application-access.ts'
 import {initializeApplicationAdoptions} from './application-adoption-state.ts'
 import {initializeTeamConfigurationRestores} from './team-configuration-restore.ts'
@@ -242,5 +243,6 @@ export async function initializeTeloaDatabase(pool:Pool,options:{businessSqlSecr
  await initializeTeamPurgeRunAdmission(pool)
  await initializeTeamPurgePlanAdmission(pool)
  await initializeTeamPurgeBusinessWrites(pool)
+ await initializeTeamPurgeKnowledgeWrites(pool)
  return {businessSqlRole}
 }

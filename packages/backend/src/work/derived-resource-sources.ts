@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto'
 import {WorkError,artifactInput,isResourceSpec,projectRuntimeUuid,projectRuntimeVersion,projectRuntimeSession,type ResourceSpec} from '@teloa/contract'
 import {assertFixedRunKnowledgeReadInTransaction,type FixedRunKnowledgeRead} from '../capabilities/fixed-run-knowledge-read.ts'
 import {assertDerivedKnowledgeSources} from './derived-knowledge-sources.ts'
+import {artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 
 type Db=Pick<PoolClient,'query'>
 export type DerivedResourceSource=ResourceSpec&{id:string;version:number;kind?:'knowledge'}
@@ -33,7 +34,9 @@ export async function initializeDerivedResourceSources(pool:Pool){await pool.que
   primary key(owner_id,session_id,resource_id,resource_version,source_version)
  );
  create table if not exists teloa_derived_resource_receipts(owner_id text not null,read_id uuid not null,primary key(owner_id,read_id));
- create or replace function teloa_reject_resource_input_mutation() returns trigger language plpgsql as $$ begin raise exception 'resource inputs are immutable'; end $$;
+ create or replace function teloa_reject_resource_input_mutation() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','session_id','resource_id','resource_version','source_version'])}
+  raise exception 'resource inputs are immutable'; end $$;
  drop trigger if exists teloa_derived_resource_inputs_immutable on teloa_derived_resource_inputs;
  create trigger teloa_derived_resource_inputs_immutable before update or delete on teloa_derived_resource_inputs for each row execute function teloa_reject_resource_input_mutation();
 `)

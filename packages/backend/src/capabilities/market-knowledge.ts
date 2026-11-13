@@ -10,6 +10,7 @@ import {readInstalledMarketLibraryEntries} from '../market/library.ts'
 import {marketResourceArtifactHash} from '../market/resource-releases.ts'
 import {lockBusinessConfiguration} from '../work/business-configuration-lock.ts'
 import {assertTeamHistoryChange,assertTeamLoadChange} from '../work/team-work-lifecycle.ts'
+import {artifactPurgeDeleteAdmission} from '../work/team-purge-database-admission.ts'
 import {authorizeResourceActor,type ResourceSourceCatalog,type ResourceSourceContext} from './resources.ts'
 
 const unavailable=()=>new WorkError('teloa/source-unavailable','资源库知识的固定版本或正文当前不可用。')
@@ -32,7 +33,13 @@ export async function initializeMarketKnowledge(pool:Pool){
    owner_id text not null,request_id uuid not null,request_spec jsonb not null,receipt jsonb not null,primary key(owner_id,request_id)
   );
   create or replace function teloa_keep_market_knowledge_versions() returns trigger language plpgsql as $$
-  begin raise exception 'market knowledge versions are immutable'; end $$;
+  begin
+   if TG_TABLE_NAME='teloa_market_knowledge_versions' then
+    ${artifactPurgeDeleteAdmission(['owner_id','scope','library_entry_id'])}
+   else
+    ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+   end if;
+   raise exception 'market knowledge versions are immutable'; end $$;
   do $$ declare relation text;begin foreach relation in array array['teloa_market_knowledge_versions','teloa_market_knowledge_preparations'] loop
    if not exists(select 1 from pg_trigger where tgrelid=relation::regclass and tgname='teloa_keep_market_knowledge_versions') then
     execute format('create trigger teloa_keep_market_knowledge_versions before update or delete on %I for each row execute function teloa_keep_market_knowledge_versions()',relation);

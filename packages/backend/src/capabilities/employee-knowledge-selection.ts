@@ -1,4 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
+import {artifactPurgeDeleteAdmission} from '../work/team-purge-database-admission.ts'
 import {WorkError,isRecord,isResourceSpec,resourceId,resourceVersion,type TeamConfigurationKnowledge,type EmployeeKnowledgeOrigin} from '@teloa/contract'
 
 export type EmployeeKnowledgeSelection=TeamConfigurationKnowledge['employees'][number]
@@ -26,6 +27,7 @@ export async function initializeEmployeeKnowledgeSelections(pool:Pool):Promise<v
   foreign key(owner_id,role_id,origin_resource_id) references teloa_employee_knowledge_selections(owner_id,role_id,origin_resource_id)
  );
  create or replace function teloa_keep_employee_knowledge_selection() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','role_id','origin_resource_id'])}
   if TG_OP='DELETE' or TG_OP='UPDATE' and (new.owner_id,new.role_id,new.origin_resource_id,new.revision) is distinct from (old.owner_id,old.role_id,old.origin_resource_id,old.revision+1) then raise exception 'employee knowledge selection must advance'; end if;
   insert into teloa_employee_knowledge_selection_history values(new.owner_id,new.role_id,new.origin_resource_id,new.revision,new.selection,new.updated_at);return new;
  end $$;

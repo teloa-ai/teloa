@@ -11,6 +11,12 @@ type Table={table:string;keys:readonly string[];where:string;noOwner?:true}
 const tables:readonly Table[]=[
  {table:'teloa_object_conversation_requests',keys:['owner_id','request_id'],where:"t.request_spec->>'kind'='role' and t.request_spec->>'objectId' in(select id::text from employees)"},
  {table:'teloa_object_conversations',keys:['owner_id','kind','object_id','session_id'],where:"t.kind='role' and t.object_id in(select id from employees)"},
+ {table:'teloa_employee_knowledge_selection_history',keys:['owner_id','role_id','origin_resource_id','revision'],where:ownedRole},
+ {table:'teloa_employee_knowledge_selections',keys:['owner_id','role_id','origin_resource_id'],where:ownedRole},
+ {table:'teloa_employee_knowledge_baseline_refs',keys:['owner_id','role_id','resource_id'],where:ownedRole},
+ {table:'teloa_employee_knowledge_baselines',keys:['owner_id','role_id','origin_resource_id'],where:ownedRole},
+ {table:'teloa_employee_knowledge_retirements',keys:['owner_id','role_id','origin_resource_id'],where:ownedRole},
+ {table:'teloa_employee_knowledge_import_transitions',keys:['owner_id','role_id','origin_resource_id'],where:ownedRole},
  {table:'teloa_role_memory_input_sources',keys:['owner_id','session_id','memory_id','memory_version'],where:ownedMemory},
  {table:'teloa_role_memory_input_backfills',keys:['owner_id','memory_id','generation'],where:ownedMemory},
  {table:'teloa_role_memory_log_sources',keys:['owner_id','memory_id'],where:ownedMemory},
@@ -93,12 +99,8 @@ export async function checkTeamPurgeEmployeeReferences(db:PoolClient,owner:strin
     or exists(select 1 from teloa_group_agent_grants where owner_id=$1 and role_id in(select id from employees))
   union all select 'employee-knowledge' where exists(select 1 from teloa_employee_knowledge_bindings where owner_id=$1 and role_id in(select id from employees))
     or exists(select 1 from teloa_employee_knowledge_archives where owner_id=$1 and role_id in(select id from employees))
-    or exists(select 1 from teloa_employee_knowledge_selections where owner_id=$1 and role_id in(select id from employees))
-    or exists(select 1 from teloa_employee_knowledge_baselines where owner_id=$1 and role_id in(select id from employees))
     or exists(select 1 from teloa_employee_knowledge_operations where owner_id=$1 and role_id in(select id from employees))
-    or exists(select 1 from teloa_employee_knowledge_baseline_refs where owner_id=$1 and role_id in(select id from employees))
-    or exists(select 1 from teloa_employee_knowledge_retirements where owner_id=$1 and role_id in(select id from employees))
-    or exists(select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and role_id in(select id from employees))
+    or exists(select 1 from teloa_employee_knowledge_import_transitions where owner_id=$1 and role_id in(select id from employees) and state='pending')
   union all select 'employee-external-work' where exists(select 1 from teloa_employee_integrations where owner_id=$1 and role_id in(select id from employees))
     or exists(select 1 from teloa_role_experience_indexes where owner_id=$1 and role_id in(select id from employees))
     or exists(select 1 from teloa_role_work_delegations where owner_id=$1 and role_id in(select id from employees))

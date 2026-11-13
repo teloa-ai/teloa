@@ -47,6 +47,7 @@ import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {MarkdownKnowledgeService} from '../src/capabilities/markdown-knowledge.ts'
 import {MarkdownKnowledgeCatalog} from '../src/capabilities/markdown-knowledge-catalog.ts'
 import {ResourceService} from '../src/capabilities/resources.ts'
+import {MarketKnowledgeCatalog} from '../src/capabilities/market-knowledge.ts'
 import {createTeamPurgeHandler,createTeamPurgeImpactHandler} from '../../harness-dsh/src/team-purge-impact.ts'
 import {createTeamPurgeImpactApi} from '../../client/ui-workbench/src/client/team-purge-impact-api.ts'
 import {inspectTeamPurgeNativeInventory,readTeamPurgeRetainedSessions,type TeamPurgeNativeObservationPorts} from '../../harness-dsh/src/team-purge-native-inventory.ts'
@@ -82,8 +83,12 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  const owner=randomUUID(),scope='purge_confirmation',actor={ownerId:owner,scopeIds:[scope]},signal=new AbortController().signal,seal={assertCurrent(){signal.throwIfAborted()}}
  const market=new MarketContentStore(pool,identity),loads=new IndustryLoadService(pool,identity,createIndustryLoadSource(market)),space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
  const {content}=await market.import({...actor,kind:'human'},{kind:'industry-template',requestId:randomUUID(),source:{kind:'upload',name:'清除验收'},manifestPath:'teloa.json',files:[
-  file('teloa.json',{format:'teloa.business-package/v5',purpose:'team',id:'purge-check',identity:{namespace:'example.teams',name:'purge-check'},title:'清除验收',version:'1.0.0',domain:'general',scope,description:'验证确认、清除与核对',resources:[{id:'analyst',identity:{namespace:'example.roles',name:'analyst'},kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}}],relations:[],entrypoints:[]}),
+  file('teloa.json',{format:'teloa.business-package/v5',purpose:'team',id:'purge-check',identity:{namespace:'example.teams',name:'purge-check'},title:'清除验收',version:'1.0.0',domain:'general',scope,description:'验证确认、清除与核对',resources:[
+   {id:'analyst',identity:{namespace:'example.roles',name:'analyst'},kind:'role',title:'分析员',version:'1.0.0',required:true,source:{kind:'local',path:'role.json'}},
+   {id:'guide',identity:{namespace:'example.knowledge',name:'guide'},kind:'knowledge',title:'值班资料',version:'1.0.0',required:true,source:{kind:'local',path:'guide.md'}},
+  ],relations:[],entrypoints:[]}),
   file('role.json',{format:'teloa.role/v1',kind:'employee',name:'分析员',duty:'核对',dataScope:'资料',executionScope:'只读',runtimeConfig:{agentPresetId:'reviewer'}}),
+  {path:'guide.md',bytes:Buffer.from('# 实际交付给会话的值班资料')},
  ]})
  const load=await loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:space.version}})
  const roles=new RoleService(pool,identity),industryRoles=new IndustryRoleService(pool,identity,loads,new IndustryRoleSource(market,loads),{get:async()=>assert.fail('员工模板无需资料')},roles)
@@ -117,6 +122,12 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  const dailySession=await conversations.create(owner,daily),ordinarySession=await conversations.create(owner,ordinary)
  await work.setContext(owner,{requestId:randomUUID(),sessionId:dailySession.sessionId,scopeId:scope,roleId:null,expectedVersion:0})
  await businessChats.bind(actor,{requestId:daily.requestId,sessionId:dailySession.sessionId})
+ const installedKnowledge=(await library.install(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,resourceIds:['guide']})).resources[0]!.entry
+ const knowledge=(await library.prepareKnowledge(owner,{scope,requestId:randomUUID(),entryIds:[installedKnowledge.id]},seal.assertCurrent)).items[0]!
+ const resources=new ResourceService(pool,new MarketKnowledgeCatalog(pool),identity)
+ const input={messageId:'knowledge-input',references:[{id:knowledge.resourceId,version:1}]},knowledgeActor={...actor,kind:'human' as const}
+ const provided=await resources.resolve(knowledgeActor,{sessionId:dailySession.sessionId,scopeIds:[scope]},input)
+ assert.equal(provided.contents[0]?.text,'# 实际交付给会话的值班资料')
  const employeeSession=await conversations.create(owner,{requestId:randomUUID(),title:'员工专属对话',roleId:active.id})
  const employeeChat=new ObjectConversationService(pool,conversations.bySession.bind(conversations),identity.now)
  await employeeChat.change(owner,{requestId:randomUUID(),kind:'role',objectId:active.id,expectedObjectVersion:active.version,sessionId:employeeSession.sessionId,expectedLinkVersion:0,action:'link',scopeId:scope})
@@ -216,6 +227,10 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  assert.deepEqual((await native.store.list()).map(item=>item.header.id).sort(),[neighbor.id,ordinarySession.sessionId].sort())
  assert.equal(await businessChats.byRequest(actor,{requestId:daily.requestId}),undefined)
  assert.equal((await pool.query('select 1 from teloa_team_native_work where id=$1',[reservation.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_resource_reads where snapshot_id=$1',[provided.snapshot.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_message_snapshots where id=$1',[provided.snapshot.id])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_derived_resource_inputs where owner_id=$1 and resource_id=$2',[owner,knowledge.resourceId])).rowCount,0)
+ assert.equal((await pool.query('select 1 from teloa_resources where id=$1',[knowledge.resourceId])).rowCount,0)
  assert.equal((await pool.query("select 1 from teloa_object_conversations where owner_id=$1 and kind='role' and object_id=$2",[owner,role.id])).rowCount,0)
  const reopened=new ConversationService(new FileConversationRepository(repository.path),host,identity)
  assert.deepEqual((await reopened.list(owner,{})).map(row=>row.sessionId),[ordinarySession.sessionId])

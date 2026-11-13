@@ -32,6 +32,9 @@ import {TeamConfigurationRevisionService} from '../src/work/team-configuration-r
 import {TeamConfigurationRestoreService} from '../src/work/team-configuration-restore.ts'
 import {TeamPackageRestorationPlanner} from '../src/work/team-configuration-package-restore.ts'
 import {TeamKnowledgeConfigurationRestore} from '../src/work/team-configuration-knowledge-restore.ts'
+import {TeamPurgeImpactService} from '../src/work/team-purge-impact.ts'
+import {TeamPurgeService} from '../src/work/team-purge.ts'
+import {ProjectService} from '../src/work/projects.ts'
 import {RoleLifecycleService} from '../src/work/role-lifecycle.ts'
 import {packageKnowledgeReadiness} from '../src/work/knowledge-adoption-state.ts'
 import {createKnowledgeAdoptionHandler} from '../../harness-dsh/src/knowledge-adoptions.ts'
@@ -79,6 +82,45 @@ test('独立批量采用只改变所选使用方；员工实际正文、启用�
  const restore:KnowledgeAdoptionSource={kind:'restore',requestId:a.requestId};await f.change(restore);assert.equal((await f.read()).markdown,'# 指南 1.0.0 / 0');assert.equal((await f.service.directory(f.actor,{loadId:f.next.load.id})).items[0]!.revision,0)
  await f.change();const before=await f.service.directory(f.actor,{loadId:f.old.load.id});assert.deepEqual(await f.service.change(f.actor,command),a);assert.deepEqual(await f.service.directory(f.actor,{loadId:f.old.load.id}),before)
  await assert.rejects(pool.query('delete from teloa_package_knowledge_adoption_history where owner_id=$1',[f.owner]),/immutable/)
+})
+
+test('清除归档团队的包知识与采用历史，同一市场发行在其他业务仍可读取',async t=>{
+ const f=await fixture(t),{owner,scope,actor,market,loads,seal}=f
+ const otherScope='another-knowledge-team',space=await new BusinessSpaceService(pool,identity).ensurePersonal(owner)
+ await BusinessScopeService.ensure(pool,owner,{scope:otherScope,title:'独立知识团队',kind:'domain',spaceId:space.id})
+ const library=new MarketLibraryService(pool,market,identity),entry=(await library.install(owner,{requestId:randomUUID(),contentId:f.next.content.id,contentHash:f.next.content.hash,resourceIds:['guide-0']})).resources[0]!.entry
+ const prepare=(scope:string)=>library.prepareKnowledge(owner,{requestId:randomUUID(),scope,entryIds:[entry.id]},()=>{})
+ const local=(await prepare(scope)).items[0]!,outside=(await prepare(otherScope)).items[0]!
+ const original=f.old.load.items.find(item=>item.localId==='guide-0')!
+ await f.change({kind:'select',changes:[{loadId:f.old.load.id,itemInstanceId:original.instanceId,targetResourceId:local.resourceId}]})
+ assert.equal((await f.read()).markdown,'# 指南 2.0.0 / 0')
+ const projects=new ProjectService(pool,identity),fields={scope:otherScope,title:'仍在引用资料的项目',goal:'核对资料',dueDate:null,state:'planning',links:[]}
+ const project=await projects.create(owner,{requestId:randomUUID(),fields:{...fields,references:[{scope,kind:'resource',id:local.resourceId}]}})
+ const archiveRequestId=randomUUID()
+ await loads.unload(owner,{requestId:randomUUID(),loadId:f.old.load.id,expectedMappingHash:f.old.load.mappingHash})
+ await loads.unload(owner,{requestId:archiveRequestId,loadId:f.next.load.id,expectedMappingHash:f.next.load.mappingHash})
+ const impacts=new TeamPurgeImpactService(pool,async({references})=>{
+  assert.deepEqual(references,[])
+  return {state:'observed',direct:0,descendants:0,shared:0,unresolved:0,stored:0,attached:0,missing:0,unsupported:0,bytes:0,unknownBytes:0,independentForks:0,evidenceHash:'b'.repeat(64)}
+ })
+ const purge=new TeamPurgeService(pool,identity,impacts,{prepare:async()=>({evidenceHash:'b'.repeat(64),blockedBy:[],sessions:[]}),purge:async()=>assert.fail('没有原生会话')})
+ const impact=await impacts.inspect(actor,{scope}),request={scope,archiveRequestId,requestId:randomUUID(),impactHash:impact.impactHash}
+ assert.equal(impact.affected.find(item=>item.kind==='knowledge')?.count,5)
+ assert.ok(impact.recoveryPoints.total>0)
+ await assert.rejects(purge.execute(actor,request,seal,AbortSignal.timeout(20000)),{code:'teloa/dependency-unavailable',details:{reason:'team-purge-unsupported-areas',areas:['shared-knowledge']}})
+ assert.equal(await purge.status(owner,{scope},seal),null)
+ assert.equal((await f.resources.executionKnowledge(actor,[scope],[local.resourceId]))[0]!.text,'# 指南 2.0.0 / 0')
+ await projects.edit(owner,{projectId:project.id,expectedVersion:project.version,fields:{...fields,references:[]}})
+ const result=await purge.execute(actor,request,seal,AbortSignal.timeout(20000))
+ assert.equal(result.state,'completed');assert.deepEqual(await purge.status(owner,{scope},seal),result)
+ for(const table of ['teloa_knowledge_adoption_requests','teloa_package_knowledge_adoption_history','teloa_industry_knowledge_instances','teloa_resource_drafts','teloa_employee_knowledge_selections']){
+  assert.equal((await pool.query(`select 1 from ${table} where owner_id=$1`,[owner])).rowCount,0,table)
+ }
+ const outsideActor={...actor,scopeIds:[otherScope]}
+ assert.deepEqual((await pool.query('select id from teloa_resources where owner_id=$1',[owner])).rows,[{id:outside.resourceId}])
+ assert.equal((await f.resources.executionKnowledge(outsideActor,[otherScope],[outside.resourceId]))[0]!.text,'# 指南 2.0.0 / 0')
+ assert.deepEqual((await prepare(otherScope)).items,[outside])
+ assert.equal((await market.get(actor,{contentId:f.next.content.id})).hash,f.next.content.hash)
 })
 
 test('员工自己的修改继续采用，包原文使用者跟随；切换期间的编辑让旧预览失效',async t=>{

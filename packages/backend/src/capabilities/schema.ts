@@ -6,6 +6,7 @@ import {initializeKnowledgeResources} from './knowledge-resources.ts'
 import {initializeRetrievalIndex} from './retrieval-index.ts'
 import {initializeEmployeeKnowledge} from './employee-knowledge.ts'
 import {initializeDerivedResourceSources} from '../work/derived-resource-sources.ts'
+import {artifactPurgeDeleteAdmission} from '../work/team-purge-database-admission.ts'
 export async function initializeResources(pool:Pool):Promise<void>{
   const client=await pool.connect()
   try{
@@ -41,7 +42,9 @@ export async function initializeResources(pool:Pool):Promise<void>{
         primary key(owner_id,request_id,position)
       );
       create or replace function teloa_reject_resource_adoption_mutation() returns trigger language plpgsql as $$
-      begin raise exception 'resource adoption origins are immutable'; end $$;
+      begin
+        ${artifactPurgeDeleteAdmission(['owner_id','request_id','position'])}
+        raise exception 'resource adoption origins are immutable'; end $$;
       drop trigger if exists teloa_resource_adoptions_immutable on teloa_resource_adoptions;
       create trigger teloa_resource_adoptions_immutable before update or delete on teloa_resource_adoptions
       for each row execute function teloa_reject_resource_adoption_mutation();

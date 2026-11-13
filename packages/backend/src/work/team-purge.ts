@@ -18,7 +18,7 @@ import {TeamPurgeBudgetStepService} from './team-purge-budget-step.ts'
 import {TeamPurgeArtifactSnapshotStepService} from './team-purge-artifact-snapshot-step.ts'
 import {TeamPurgeArtifactMessageStepService} from './team-purge-artifact-message-step.ts'
 import {TeamPurgePublicationRuleStepService} from './team-purge-publication-rule-step.ts'
-import {checkTeamPurgePackageReferences,readTeamPurgePackageRecords,verifyTeamPurgePackageRows} from './team-purge-package-records.ts'
+import {checkTeamPurgeKnowledgeSessionReferences,checkTeamPurgePackageReferences,readTeamPurgePackageRecords,verifyTeamPurgePackageRows} from './team-purge-package-records.ts'
 import {checkTeamPurgeEmployeeReferences,readTeamPurgeEmployees,teamPurgeEmployeeRows} from './team-purge-employees.ts'
 import {checkTeamPurgeProjectReferences,readTeamPurgeProjects,verifyTeamPurgeProjects} from './team-purge-projects.ts'
 import {assertTeamPurgeBusinessReferences,readTeamPurgeBusinessRecords,verifyTeamPurgeBusinessRecords} from './team-purge-business-records.ts'
@@ -38,7 +38,7 @@ type NativePorts={
 }
 const changed=()=>new WorkError('teloa/version-conflict','团队的清除影响已变化，请重新核对。',{reason:'team-purge-impact-changed'})
 const blocked=(areas:readonly string[])=>new WorkError('teloa/dependency-unavailable','这些记录还需要核对完整的清除范围。',{reason:'team-purge-unsupported-areas',areas:[...new Set(areas)].sort()})
-const uncoveredAreas=new Set(['groups','knowledge','knowledge-sources'])
+const uncoveredAreas=new Set(['groups','knowledge-sources'])
 function checkImpact({body,hasUnhandledSessions}:Awaited<ReturnType<typeof readTeamPurgeDatabaseImpact>>){
  const uncovered=body.affected.filter(row=>row.count&&uncoveredAreas.has(row.kind)).map(row=>String(row.kind))
  for(const row of body.retained)if(row.count&&['shared-employees','shared-knowledge','shared-knowledge-sources','shared-memories','shared-logs'].includes(row.kind))uncovered.push(row.kind)
@@ -99,6 +99,7 @@ export class TeamPurgeService{
     checkImpact(evidence)
     const blockers=[...await checkTeamPurgePackageReferences(db,actor.ownerId,input.scope),...await checkTeamPurgeEmployeeReferences(db,actor.ownerId,input.scope),...await checkTeamPurgeProjectReferences(db,actor.ownerId,input.scope)]
     if(blockers.length)throw blocked(blockers)
+    if(await checkTeamPurgeKnowledgeSessionReferences(db,actor.ownerId,input.scope,fixed.body.native))throw blocked(['shared-knowledge'])
     if(hash(evidence.body)!==fixed.body.database.evidenceHash)throw changed()
     await verifyTeamPurgePackageRows(db,fixed)
     const employees=teamPurgeEmployeeRows(fixed),actual=await readTeamPurgeEmployees(db,actor.ownerId,input.scope),keys=new Set(employees.map(row=>hash(row)))
@@ -159,14 +160,14 @@ export class TeamPurgeService{
 
  private async prepare(store:TeamPurgeManifestStore,actor:TeamConfigurationActor,input:Request,lease:WorkAccessLease,signal:AbortSignal){
   const {scope,archiveRequestId}=input,context={scope,archiveRequestId},db=await this.pool.connect()
-  let database:Awaited<ReturnType<typeof readTeamPurgeDatabaseImpact>>,packages,scopeRows,employees,projects,business
+  let database:Awaited<ReturnType<typeof readTeamPurgeDatabaseImpact>>,packages,employees,projects,business
   try{
    await db.query('begin isolation level repeatable read read only')
    readTeamPurgePreparationContext(actor,context)
    database=await readTeamPurgeDatabaseImpact(db,actor.ownerId,scope);checkImpact(database)
    const unsupported=[...await checkTeamPurgePackageReferences(db,actor.ownerId,scope),...await checkTeamPurgeEmployeeReferences(db,actor.ownerId,scope),...await checkTeamPurgeProjectReferences(db,actor.ownerId,scope)]
    if(unsupported.length)throw blocked(unsupported)
-   packages=await readTeamPurgePackageRecords(db,actor.ownerId,scope);scopeRows=await readTeamPurgeScopeRecords(db,actor.ownerId,scope);employees=await readTeamPurgeEmployees(db,actor.ownerId,scope);projects=await readTeamPurgeProjects(db,actor.ownerId,scope)
+   packages=await readTeamPurgePackageRecords(db,actor.ownerId,scope);employees=await readTeamPurgeEmployees(db,actor.ownerId,scope);projects=await readTeamPurgeProjects(db,actor.ownerId,scope)
    business=await readTeamPurgeBusinessRecords(db,actor.ownerId,scope)
    await db.query('commit')
   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
@@ -177,6 +178,14 @@ export class TeamPurgeService{
   if(native.blockedBy.includes('source-changed'))throw changed()
   if(native.blockedBy.length)throw blocked(['native-store'])
   if(native.sessions.length!==observation.direct+observation.descendants||native.sessions.filter(row=>row.action==='retain').length!==observation.shared)throw changed()
+  const scopeDb=await this.pool.connect()
+  let scopeRows
+  try{
+   await scopeDb.query('begin isolation level repeatable read read only')
+   if(await checkTeamPurgeKnowledgeSessionReferences(scopeDb,actor.ownerId,scope,native))throw blocked(['shared-knowledge'])
+   scopeRows=await readTeamPurgeScopeRecords(scopeDb,actor.ownerId,scope,native)
+   await scopeDb.query('commit')
+  }catch(error){await scopeDb.query('rollback').catch(()=>{});throw error}finally{scopeDb.release()}
   if(business.length)await assertTeamPurgeBusinessReferences(this.pool,actor.ownerId,scope,native)
   const args=[this.pool,actor,context,lease,signal] as const
   const [tasks,runs,plans,work,budget,history,rules,artifacts]=await Promise.all([

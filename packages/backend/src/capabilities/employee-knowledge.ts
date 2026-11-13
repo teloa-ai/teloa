@@ -8,6 +8,7 @@ import {retrievalChunker} from './retrieval-chunker.ts'
 import {createArchivedKnowledgeRead} from './archived-knowledge-read.ts'
 import {readRoleKnowledgeDependencies} from '../work/industry-knowledge-dependencies.ts'
 import {industryKnowledgeDigests} from '../work/industry-knowledge.ts'
+import {artifactPurgeDeleteAdmission} from '../work/team-purge-database-admission.ts'
 import {initializeEmployeeKnowledgeSelections,retainedEmployeeKnowledgeSql,employeeKnowledgeSelections,employeeKnowledgeSelectionEvidence,clearEmployeeKnowledgeSelections,type StoredEmployeeKnowledgeSelection,type EmployeeKnowledgeSelection} from './employee-knowledge-selection.ts'
 import {createEmployeeKnowledgeSelectionRead,type FixedRunKnowledgeRead} from './fixed-run-knowledge-read.ts'
 import {initializeTeamConfigurationRevisions,beginTeamConfigurationChange,finishTeamConfigurationChange,assertTeamConfigurationChangeScopes,teamConfigurationEmployeeScopes,type TeamConfigurationChangeSet} from '../work/team-configuration-revisions.ts'
@@ -77,6 +78,13 @@ export async function initializeEmployeeKnowledge(pool:Pool):Promise<void>{await
   load_id uuid not null,created_at timestamptz not null,primary key(owner_id,source_id,source_version)
  );
  create or replace function teloa_reject_employee_knowledge_history_mutation() returns trigger language plpgsql as $$ begin
+  if TG_TABLE_NAME='teloa_employee_knowledge_baseline_contents' then
+   ${artifactPurgeDeleteAdmission(['owner_id','resource_id'])}
+  elsif TG_TABLE_NAME='teloa_employee_knowledge_source_retirements' then
+   ${artifactPurgeDeleteAdmission(['owner_id','source_id','source_version'])}
+  elsif TG_TABLE_NAME='teloa_employee_knowledge_selection_history' then
+   ${artifactPurgeDeleteAdmission(['owner_id','role_id','origin_resource_id','revision'])}
+  end if;
   if TG_TABLE_NAME='teloa_employee_knowledge_versions' then
    if TG_OP='DELETE' then
     if exists(select 1 from teloa_employee_knowledge_archives a where a.owner_id=OLD.owner_id and a.role_id=OLD.role_id and a.origin_document_id=OLD.origin_document_id

@@ -1,4 +1,5 @@
 import type {Pool,PoolClient} from 'pg'
+import {artifactPurgeDeleteAdmission} from './team-purge-database-admission.ts'
 import {createHash} from 'node:crypto'
 import {WorkError,isRecord,isResourceSpec,isWorkResource,readKnowledgeAdoptionState,type KnowledgeAdoptionItem,type KnowledgeAdoptionState,type WorkResource} from '@teloa/contract'
 import {industryKnowledgeDigests} from './industry-knowledge.ts'
@@ -35,12 +36,19 @@ export async function initializeKnowledgeAdoptions(pool:Pool):Promise<void>{awai
  );
  create table if not exists teloa_knowledge_adoption_requests(owner_id text not null,request_id uuid not null,request_spec jsonb not null,receipt jsonb not null,created_at timestamptz not null,primary key(owner_id,request_id));
  create or replace function teloa_keep_package_knowledge_adoption() returns trigger language plpgsql as $$ begin
+  ${artifactPurgeDeleteAdmission(['owner_id','load_id','item_instance_id'])}
   if TG_OP='DELETE' or TG_OP='UPDATE' and (new.owner_id,new.load_id,new.item_instance_id,new.original_resource_id,new.revision) is distinct from (old.owner_id,old.load_id,old.item_instance_id,old.original_resource_id,old.revision+1) then raise exception 'package knowledge adoption must advance'; end if;
   insert into teloa_package_knowledge_adoption_history values(new.owner_id,new.load_id,new.item_instance_id,new.revision,new.original_resource_id,new.resource_id,new.spec,new.digest,new.updated_at);return new;
  end $$;
  drop trigger if exists teloa_package_knowledge_adoption_history on teloa_package_knowledge_adoptions;
  create trigger teloa_package_knowledge_adoption_history after insert or update or delete on teloa_package_knowledge_adoptions for each row execute function teloa_keep_package_knowledge_adoption();
- create or replace function teloa_package_knowledge_adoption_immutable() returns trigger language plpgsql as $$ begin raise exception 'knowledge adoption history is immutable';end $$;
+ create or replace function teloa_package_knowledge_adoption_immutable() returns trigger language plpgsql as $$ begin
+  if TG_TABLE_NAME='teloa_package_knowledge_adoption_history' then
+   ${artifactPurgeDeleteAdmission(['owner_id','load_id','item_instance_id','revision'])}
+  else
+   ${artifactPurgeDeleteAdmission(['owner_id','request_id'])}
+  end if;
+  raise exception 'knowledge adoption history is immutable';end $$;
  do $$ declare relation text;begin foreach relation in array array['teloa_package_knowledge_adoption_history','teloa_knowledge_adoption_requests'] loop
   if not exists(select 1 from pg_trigger where tgrelid=relation::regclass and tgname='teloa_package_knowledge_adoption_immutable') then execute format('create trigger teloa_package_knowledge_adoption_immutable before update or delete on %I for each row execute function teloa_package_knowledge_adoption_immutable()',relation);end if;
  end loop;end $$;
