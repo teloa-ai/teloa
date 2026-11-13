@@ -7,6 +7,7 @@ import {readStoredConversationWorkRequest,type ConversationWorkService,type Conv
 import {readStoredTask} from './tasks.ts'
 import {workRequestChildId} from './conversation-work-task-protection.ts'
 import {BusinessConfigurationStore} from './business-configuration-store.ts'
+import {assertTeamHistoryChange} from './team-work-lifecycle.ts'
 type Ports={drafts:Pick<BusinessConfigurationDraftService,'begin'|'get'>;conversations:Pick<ConversationService,'bySession'>&Partial<Pick<ConversationService,'list'|'snapshotBySession'>>;contexts:Pick<ConversationWorkService,'context'>;visibleSessions?:(signal?:AbortSignal)=>Promise<readonly {sessionId:string;origin?:string}[]>}
 const forbidden=()=>new WorkError('teloa/forbidden','当前本人未获准访问该业务会话。')
 const conflict=()=>new WorkError('teloa/conflict','业务会话预约与当前目标或上下文不一致。')
@@ -90,8 +91,14 @@ export class BusinessConversationBindingService{
   // 旧业务只登记了范围、尚无正式配置时不能调整；在写预约前拒绝，避免留下无法恢复的卡片。
   if(!r?.draftId)await this.requireBuilderConfiguration(a,spec)
   if(!r){
-   await this.scope(a,spec)
-   await this.pool.query('insert into teloa_business_conversation_bindings(owner_id,request_id,kind,title,workspace_id,scope_id,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$7) on conflict(owner_id,request_id) do nothing',[a.ownerId,spec.requestId,spec.kind,spec.title,spec.workspaceId??null,spec.scope??null,this.identity.now()])
+   const db=await this.pool.connect()
+   try{
+    await db.query('begin')
+    if(spec.scope!==undefined)await assertTeamHistoryChange(db,a.ownerId,[spec.scope])
+    await this.scope(a,spec,db)
+    await db.query('insert into teloa_business_conversation_bindings(owner_id,request_id,kind,title,workspace_id,scope_id,created_at,updated_at) values($1,$2,$3,$4,$5,$6,$7,$7) on conflict(owner_id,request_id) do nothing',[a.ownerId,spec.requestId,spec.kind,spec.title,spec.workspaceId??null,spec.scope??null,this.identity.now()])
+    await db.query('commit')
+   }catch(error){await db.query('rollback').catch(()=>{});throw error}finally{db.release()}
    r=(await this.raw(a.ownerId,spec.requestId))!
    if(JSON.stringify(rToSpec(r))!==JSON.stringify(spec))throw conflict()
   }
@@ -146,6 +153,8 @@ export class BusinessConversationBindingService{
     const context=(await db.query('select scope_id from teloa_conversation_work_contexts where owner_id=$1 and session_id=$2',[a.ownerId,sessionId])).rows[0]
     if(!context||context.scope_id!==fixed.scope)throw conflict()
    }
+   const scope=fixed.scope??(fixed.draftId?(await db.query('select scope_id from teloa_business_configuration_drafts where owner_id=$1 and id=$2',[a.ownerId,fixed.draftId])).rows[0]?.scope_id:undefined)
+   if(scope!==undefined)await assertTeamHistoryChange(db,a.ownerId,[scope])
    await db.query('update teloa_business_conversation_bindings set session_id=$3,updated_at=$4 where owner_id=$1 and request_id=$2 and session_id is null',[a.ownerId,requestId,sessionId,this.identity.now()]);await db.query('commit')
   }catch(e){await db.query('rollback');if((e as {code?:string}).code==='23505')throw conflict();throw e}finally{db.release()}
   const saved=(await this.raw(a.ownerId,requestId))!

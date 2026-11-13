@@ -15,6 +15,11 @@ import {IndustryRoleService} from '../src/work/industry-roles.ts'
 import {IndustryRoleSource} from '../src/work/industry-role-source.ts'
 import {BusinessSpaceService} from '../src/work/business-spaces.ts'
 import {BusinessScopeService} from '../src/work/business-scopes.ts'
+import {BusinessConversationBindingService} from '../src/work/business-conversation-bindings.ts'
+import {BusinessConfigurationDraftService} from '../src/work/business-configuration-drafts.ts'
+import {ConversationService,FileConversationRepository} from '../src/work/conversations.ts'
+import {ConversationWorkService} from '../src/work/conversation-work.ts'
+import {TeamNativeWorkService} from '../src/work/team-native-work.ts'
 import {RoleService} from '../src/work/roles.ts'
 import {TaskService} from '../src/work/tasks.ts'
 import {TaskTransitions} from '../src/work/task-transitions.ts'
@@ -44,7 +49,8 @@ import {MarkdownKnowledgeCatalog} from '../src/capabilities/markdown-knowledge-c
 import {ResourceService} from '../src/capabilities/resources.ts'
 import {createTeamPurgeHandler,createTeamPurgeImpactHandler} from '../../harness-dsh/src/team-purge-impact.ts'
 import {createTeamPurgeImpactApi} from '../../client/ui-workbench/src/client/team-purge-impact-api.ts'
-import {inspectTeamPurgeNativeInventory} from '../../harness-dsh/src/team-purge-native-inventory.ts'
+import {inspectTeamPurgeNativeInventory,readTeamPurgeRetainedSessions,type TeamPurgeNativeObservationPorts} from '../../harness-dsh/src/team-purge-native-inventory.ts'
+import {ConversationDirectoryChanges} from '../../harness-dsh/src/conversation-directory.ts'
 import {createTeamPurgeNativeOperations,type NativeQuiescence} from '../../harness-dsh/src/team-purge-native-preparation.ts'
 import {nativeInventoryStore} from '../../harness-dsh/tests/fixtures/native-inventory-store.ts'
 import {recordPublicationFixture,recordReference} from './record-publication-fixture.ts'
@@ -100,6 +106,25 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  await context.mutate(owner,{requestId:randomUUID(),projectId:project.id,expectedVersion:0,change:{kind:'save-entry',entryId:null,entryKind:'memory',topic:'项目记忆',markdown:'需要清除的项目记忆正文'}})
  const projectEntry=(await context.get(owner,{projectId:project.id})).entries[0]!
  const native=await nativeInventoryStore(t,'none',true),neighbor=await native.seed('shared-conversation'),conversation=await native.seed('team-conversation')
+ const directory=new ConversationDirectoryChanges();t.after(()=>directory.dispose())
+ const repository=new FileConversationRepository(join(native.root,'conversations.json'))
+ const host={create:async(id:string)=>{await native.seed(id);return id},inspect:async(id:string)=>{assert.ok((await native.store.list()).some(row=>row.header.id===id))}}
+ const conversations=new ConversationService(directory.trackWrites(repository),host,identity,async()=>active)
+ const work=new ConversationWorkService(pool,identity.now,async(ownerId,sessionId)=>({...await conversations.bySession(ownerId,sessionId),submitted:false}))
+ const businessChats=new BusinessConversationBindingService(pool,identity,{drafts:new BusinessConfigurationDraftService(pool,identity),conversations,contexts:work})
+ const daily={requestId:randomUUID(),title:'团队日常对话'},ordinary={requestId:randomUUID(),title:'个人普通会话'}
+ await businessChats.reserve(actor,{kind:'daily',...daily,scope})
+ const dailySession=await conversations.create(owner,daily),ordinarySession=await conversations.create(owner,ordinary)
+ await work.setContext(owner,{requestId:randomUUID(),sessionId:dailySession.sessionId,scopeId:scope,roleId:null,expectedVersion:0})
+ await businessChats.bind(actor,{requestId:daily.requestId,sessionId:dailySession.sessionId})
+ const employeeSession=await conversations.create(owner,{requestId:randomUUID(),title:'员工专属对话',roleId:active.id})
+ const employeeChat=new ObjectConversationService(pool,conversations.bySession.bind(conversations),identity.now)
+ await employeeChat.change(owner,{requestId:randomUUID(),kind:'role',objectId:active.id,expectedObjectVersion:active.version,sessionId:employeeSession.sessionId,expectedLinkVersion:0,action:'link',scopeId:scope})
+ const nativeWork=new TeamNativeWorkService(pool,identity),inputRoot={sessionId:dailySession.sessionId,messageId:'daily-message',nativeRequestId:null,payloadSha256:'a'.repeat(64)}
+ const reservation=await nativeWork.reserve(owner,{...inputRoot,runtimeId:randomUUID()},async()=>({scopes:[scope],binding:'b'.repeat(64)}),seal.assertCurrent)
+ assert.ok(reservation)
+ await nativeWork.published(reservation,{seq:1,sha256:'c'.repeat(64)})
+ await nativeWork.checkpoint(owner,[inputRoot],{terminal:{seq:2,sha256:'d'.repeat(64)},required:true},seal.assertCurrent)
  const runtime=new ProjectRuntimeService(pool,identity,{inspect:async(_owner,sessionId)=>({sessionId,title:'团队项目会话',scope,submitted:false,running:false,kind:'ordinary'})})
  t.after(()=>runtime.dispose())
  await runtime.bind(owner,{requestId:randomUUID(),sessionId:conversation.id,projectId:project.id,expectedVersion:0,memoryMode:'enabled'})
@@ -121,10 +146,12 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  const preview=await publications.preview(owner,{artifactId:artifact.artifactId,version:1}),copy=await publications.publish(owner,{requestId:randomUUID(),source:preview.source,contentHash:preview.contentHash,target:{kind:'team',scope:'general'}})
  const savedCopy=await artifacts.list(owner,{artifactId:copy.artifactId})
  let currentRetained=[neighbor.id]
- const observation={list:(signal:AbortSignal)=>native.store.list({signal}),attached:()=>[],retained:async()=>currentRetained}
+ const observation:TeamPurgeNativeObservationPorts={list:signal=>native.store.list({signal}),attached:()=>[],retained:async input=>[
+  ...currentRetained,...await readTeamPurgeRetainedSessions(owner,conversations.repository,input),
+ ]}
  const impacts=new TeamPurgeImpactService(pool,input=>inspectTeamPurgeNativeInventory(input,observation,signal))
  const loop=native.ctx.get('agentLoop') as unknown as {withSessionQuiescence:NativeQuiescence}
- const nativeOps=createTeamPurgeNativeOperations(observation,native.store,loop.withSessionQuiescence.bind(loop))
+ const nativeOps=createTeamPurgeNativeOperations(observation,native.store,loop.withSessionQuiescence.bind(loop),conversations)
  let drop=false,interruptNative=true,swapNativeOwnership=false
  const purge=async(...args:Parameters<typeof nativeOps.purge>)=>{
   if(swapNativeOwnership){
@@ -186,7 +213,13 @@ test('市场员工执行任务后归档，本人确认清除员工、运行和�
  assert.equal((await pool.query('select 1 from teloa_artifacts where id=$1',[artifact.artifactId])).rowCount,0)
  assert.deepEqual(await artifacts.list(owner,{artifactId:copy.artifactId}),savedCopy)
  assert.equal((await market.get({...actor,kind:'human'},{contentId:content.id})).hash,content.hash)
- assert.deepEqual((await native.store.list()).map(item=>item.header.id),[neighbor.id])
+ assert.deepEqual((await native.store.list()).map(item=>item.header.id).sort(),[neighbor.id,ordinarySession.sessionId].sort())
+ assert.equal(await businessChats.byRequest(actor,{requestId:daily.requestId}),undefined)
+ assert.equal((await pool.query('select 1 from teloa_team_native_work where id=$1',[reservation.id])).rowCount,0)
+ assert.equal((await pool.query("select 1 from teloa_object_conversations where owner_id=$1 and kind='role' and object_id=$2",[owner,role.id])).rowCount,0)
+ const reopened=new ConversationService(new FileConversationRepository(repository.path),host,identity)
+ assert.deepEqual((await reopened.list(owner,{})).map(row=>row.sessionId),[ordinarySession.sessionId])
+ await assert.rejects(reopened.create(owner,daily),{code:'teloa/not-found'})
  const other=createTeamPurgeHandler(randomUUID(),async()=>[scope],async()=>makeService())
  assert.equal(await other('team-work/purge/status',{scope},seal,signal),null)
  await assert.rejects(loads.create(owner,{requestId:randomUUID(),contentId:content.id,contentHash:content.hash,target:{kind:'existing',spaceId:space.id,expectedVersion:load.space.version}}),{code:'teloa/conflict'})

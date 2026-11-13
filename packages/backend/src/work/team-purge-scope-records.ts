@@ -5,7 +5,12 @@ import {teamPurgeManifestEvidenceHash as hash,type TeamPurgeDatabaseRow,type Tea
 // The business scope is the final record. The owner's workspace, independent library, and purge fence outlive it.
 const tables=[
  {table:'teloa_conversation_work_context_requests',keys:['owner_id','request_id'],where:"t.request_spec->>'scopeId'=$2"},
+ {table:'teloa_conversation_work_frozen_sessions',keys:['owner_id','session_id'],where:"exists(select 1 from teloa_conversation_work_contexts c where c.owner_id=t.owner_id and c.session_id=t.session_id and c.scope_id=$2)"},
+ {table:'teloa_conversation_work_successors',keys:['owner_id','old_request_id'],where:"exists(select 1 from teloa_conversation_work_requests r where r.owner_id=t.owner_id and r.request_id=t.old_request_id and r.request_spec->>'scope'=$2)"},
+ {table:'teloa_conversation_report_tasks',keys:['owner_id','child_request_id'],where:"exists(select 1 from teloa_conversation_work_requests r where r.owner_id=t.owner_id and r.request_id=t.request_id and r.request_spec->>'scope'=$2)"},
+ {table:'teloa_conversation_work_requests',keys:['owner_id','request_id'],where:"t.request_spec->>'scope'=$2"},
  {table:'teloa_conversation_work_contexts',keys:['owner_id','session_id'],where:'t.scope_id=$2'},
+ {table:'teloa_team_native_work',keys:['id'],where:"t.scopes=array[$2]::text[] and t.state in ('ended','rejected','cancelled')"},
  {table:'teloa_team_data_work',keys:['owner_id','id'],where:'t.scope=$2'},
  {table:'teloa_team_work_resumptions',keys:['owner_id','request_id'],where:'t.scope=$2'},
  {table:'teloa_team_work_gates',keys:['owner_id','scope'],where:'t.scope=$2'},
@@ -30,10 +35,16 @@ export async function readTeamPurgeScopeRecords(db:PoolClient,owner:string,scope
 
 export function teamPurgeScopeRows(manifest:TeamPurgeManifest){return manifest.body.database.rows.filter(row=>names.has(row.table)&&row.action==='purge')}
 
-export async function removeTeamPurgeScopeRecords(db:PoolClient,manifest:TeamPurgeManifest,check:()=>void){
- const {ownerId,scope}=manifest.body,rows=teamPurgeScopeRows(manifest),actual=await readTeamPurgeScopeRecords(db,ownerId,scope,true)
+export async function verifyTeamPurgeScopeRecords(db:PoolClient,manifest:TeamPurgeManifest,lock=false){
+ const {ownerId,scope}=manifest.body,rows=teamPurgeScopeRows(manifest),actual=await readTeamPurgeScopeRecords(db,ownerId,scope,lock)
  const expected=new Set(rows.map(row=>hash(row)))
- check();if(!rows.some(row=>row.table==='teloa_business_scopes')||actual.length!==expected.size||actual.some(row=>!expected.has(hash(row))))throw conflict()
+ if(!rows.some(row=>row.table==='teloa_business_scopes')||actual.length!==expected.size||actual.some(row=>!expected.has(hash(row))))throw conflict()
+ return rows
+}
+
+export async function removeTeamPurgeScopeRecords(db:PoolClient,manifest:TeamPurgeManifest,check:()=>void){
+ const {ownerId,scope}=manifest.body,rows=await verifyTeamPurgeScopeRecords(db,manifest,true)
+ check()
  for(const item of tables){
   const selected=rows.filter(row=>row.table===item.table)
   if(!selected.length)continue

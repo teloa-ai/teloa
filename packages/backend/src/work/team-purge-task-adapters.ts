@@ -1,5 +1,5 @@
 import {WorkError} from '@teloa/contract'
-import type {TeamPurgeManifest,TeamPurgeDatabaseRow} from './team-purge-manifests.ts'
+import {teamPurgeManifestEvidenceHash as hash,type TeamPurgeManifest,type TeamPurgeDatabaseRow} from './team-purge-manifests.ts'
 import {teamPurgeRunAdapters} from './team-purge-run-adapters.ts'
 
 /** 固定任务台账及已知引用；仅供内部清单读取，不接受客户端提供表名、关联列或任务集合。 */
@@ -75,8 +75,10 @@ export function teamPurgeTaskFactsSql(adapters:readonly Adapter[],dependencies=f
 
 export function teamPurgeTaskRows(manifest:TeamPurgeManifest):TeamPurgeDatabaseRow[]{
  const known=new Map(teamPurgeTaskAdapters.map(adapter=>[adapter.table,adapter.keys])),deferred=new Set([...teamPurgeTaskDependencies,...teamPurgeRunAdapters].map(adapter=>adapter.table)),rows:TeamPurgeDatabaseRow[]=[]
+ const scopeReference=hash({owner:manifest.body.ownerId,scope:manifest.body.scope})
  for(const row of manifest.body.database.rows){
-  if(row.action!=='purge')continue
+  if(row.action!=='purge'||(['teloa_object_conversation_requests','teloa_object_conversations'].includes(row.table)
+   &&row.referenceHash===scopeReference))continue
   const keys=known.get(row.table)
   if(!keys){if((row.table.startsWith('teloa_task')||row.table.startsWith('teloa_handoff'))&&!deferred.has(row.table))throw new WorkError('teloa/dependency-unavailable','该任务记录尚无固定清除适配器。');continue}
   if(Object.keys(row.key).sort().join(',')!==[...keys].sort().join(',')||'owner_id'in row.key&&row.key.owner_id!==manifest.body.ownerId)throw new WorkError('teloa/invalid-input','任务清除主键或本人身份不正确。')

@@ -7,8 +7,8 @@ export class ConversationDirectoryChanges {
  private readonly waiters=new Set<()=>void>()
 
  /** 观察真正落盘的写入；已有绑定的核验、幂等重放不使目录失效。 */
- trackWrites<Row>(repository:{read():Promise<Row[]>;write(rows:Row[]):Promise<void>}){
-  return {read:()=>repository.read(),write:(rows:Row[])=>this.mutate(()=>repository.write(rows))}
+ trackWrites<Row>(repository:{read(includePurged?:boolean):Promise<Row[]>;write(rows:Row[]):Promise<void>}){
+  return {read:(includePurged?:boolean)=>repository.read(includePurged),write:(rows:Row[])=>this.mutate(()=>repository.write(rows))}
  }
 
  async mutate<T>(operation:()=>Promise<T>):Promise<T>{

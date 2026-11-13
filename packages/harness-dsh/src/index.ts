@@ -2018,12 +2018,12 @@ async function applyHost(ctx:Context,projectRoot:string):Promise<void> {
     seal.assertCurrent();return seal
    },
   },async()=>seal.assertCurrent()))
-  const purgeNative:TeamPurgeNativeObservationPorts={list:signal=>ctx.sessionPersistence.list({signal}),attached:()=>sessionStore.list(),retained:()=>readTeamPurgeRetainedSessions(owner,service.repository)}
+  const purgeNative:TeamPurgeNativeObservationPorts={list:signal=>ctx.sessionPersistence.list({signal}),attached:()=>sessionStore.list(),retained:input=>readTeamPurgeRetainedSessions(owner,service.repository,input)}
   const purgeNativeOps=createTeamPurgeNativeOperations(purgeNative,ctx.sessionPersistence,(ids,lease,operation,signal)=>{
    const loop=ctx.get('agentLoop') as {withSessionQuiescence?:NativeQuiescence}|undefined
    if(!loop?.withSessionQuiescence)throw new WorkError('teloa/dependency-unavailable','当前运行器无法关闭并固定所选会话。',{areas:['native-store']})
    return loop.withSessionQuiescence(ids,lease,operation,signal)
-  })
+  },service)
   const purgeImpact=async()=>new TeamPurgeImpactService((await autoDreamPlans()).pool,input=>inspectTeamPurgeNativeInventory(input,purgeNative,AbortSignal.timeout(30000)))
   const teamPurgeImpactHandler=createTeamPurgeImpactHandler(owner,businessScopeIds,purgeImpact)
   const teamPurgeHandler=createTeamPurgeHandler(owner,businessScopeIds,async()=>{

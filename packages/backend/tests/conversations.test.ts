@@ -20,6 +20,21 @@ async function fixture() {
   return {path,created,existing,host,identity,repository,service,failOnce:()=>{failures=1}}
 }
 
+test('会话清除与其他会话的迟到写入互不影响，重启拒绝原预约',async()=>{
+ const f=await fixture(),first=await f.service.create(owner,request),next={requestId:'32345678-1234-4234-8234-123456789012',title:'另一个工作'}
+ let enter!:()=>void,release!:()=>void
+ const started=new Promise<void>(resolve=>{enter=resolve}),waiting=new Promise<void>(resolve=>{release=resolve})
+ const create=f.host.create
+ f.host.create=async id=>{enter();await waiting;return create(id)}
+ const second=f.service.create(owner,next);await started
+ try{await f.service.removePurgedBindings(owner,[first.sessionId],row=>row.requestId===request.requestId,()=>{})}finally{release()}
+ assert.deepEqual((await f.service.list(owner,{})).map(row=>row.sessionId),[(await second).sessionId])
+ const restarted=new ConversationService(f.repository,f.host,f.identity)
+ await assert.rejects(restarted.create(owner,request),{code:'teloa/not-found'})
+ await assert.rejects(restarted.ensure(owner,{sessionId:first.sessionId}),{code:'teloa/not-found'})
+ assert.equal((await f.repository.read(true)).find(row=>row.sessionId===first.sessionId)?.title,'已清除的会话')
+})
+
 test('未绑定的内部执行身份不能由普通 ensure 或 adopt 接入，保留原执行入口',async()=>{
  const f=await fixture()
  for(const sessionId of ['task-run-12345678-1234-4234-8234-123456789012','group-routing-12345678-1234-5234-a234-123456789012']){

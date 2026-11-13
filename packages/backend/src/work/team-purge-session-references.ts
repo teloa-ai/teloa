@@ -1,6 +1,6 @@
 import {WorkError,isBusinessScopeKey} from '@teloa/contract'
 
-export type TeamPurgeSessionReference=Readonly<{sessionId:string;scopes:readonly string[];unresolved:boolean;referenceHash:string}>
+export type TeamPurgeSessionReference=Readonly<{sessionId:string;scopes:readonly string[];unresolved:boolean;referenceHash:string;businessReservation?:string;runReservations?:readonly string[];employeeIds?:readonly string[]}>
 // 每条关系都保留历史及来源，解除关联不等于删除会话。正文仅在数据库内形成摘要。
 // 这里只表示平台已知的直接关系；原生父子链、内存会话和文件须由其存储另行盘点。
 const sources:readonly [string,string][]=[
@@ -33,14 +33,30 @@ const sources:readonly [string,string][]=[
   join teloa_projects p on p.owner_id=k.owner_id and p.id=k.project_id where k.owner_id=$1`],
 ]
 export const teamPurgeSessionReferenceCtes=`native_reference_facts as materialized (
- ${sources.map(([kind,query])=>`select session_id,scope,'${kind}' kind,encode(sha256(convert_to(evidence::text,'UTF8')),'hex') digest from (${query}) source`).join('\n union all\n')}
+ ${sources.map(([kind,query])=>`select session_id,scope,'${kind}' kind,encode(sha256(convert_to(evidence::text,'UTF8')),'hex') digest,
+  ${kind==='business'?"evidence->>'request_id'":"null::text"} business_reservation,
+  ${kind==='run'?"evidence->>'request_id'":"null::text"} run_reservation,
+  ${kind==='object'?"case when evidence->>'kind'='role' and evidence->'roleScopes'=jsonb_build_array(scope) then evidence->>'object_id' end":"null::text"} employee_id from (${query}) source`).join('\n union all\n')}
 ), native_scope_sessions as materialized (select distinct session_id from native_reference_facts where scope=$2)`
 
 /** 供原生父子链核对使用；包含其他范围的关系，不能只取目标团队后误判子会话独占。 */
 export const teamPurgeGroupedReferencesSql=`select session_id,array_agg(distinct scope order by scope) filter(where scope is not null) scopes,bool_or(scope is null) unresolved,
+  max(business_reservation) business_reservation,
+  array_agg(distinct run_reservation order by run_reservation) filter(where run_reservation is not null) run_reservations,
+  array_agg(distinct employee_id order by employee_id) filter(where employee_id is not null) employee_ids,
   encode(sha256(convert_to(string_agg(kind||':'||coalesce(scope,'')||':'||digest,'|' order by kind,scope,digest),'UTF8')),'hex') reference_hash
   from native_reference_facts group by session_id order by session_id limit 10001`
-export const teamPurgeUnhandledSessionReferencesSql=`select 1 from native_reference_facts where scope=$2 and kind not in ('context','object','object-task','run','run-runtime','subagent','project-owner','project-use','project-knowledge')
+export const teamPurgeUnhandledSessionReferencesSql=`select 1 from native_reference_facts where scope=$2 and kind not in ('context','object','object-task','business','run','run-runtime','subagent','project-owner','project-use','project-knowledge')
+ and not(kind in ('work-request','work-target') and not exists(select 1 from teloa_conversation_work_requests r
+  where r.owner_id=$1 and r.session_id=native_reference_facts.session_id
+   and (r.request_spec->>'scope'=$2 or exists(select 1 from jsonb_array_elements(r.targets) target where target->>'scope'=$2))
+   and (r.request_spec->>'scope'<>$2 or exists(select 1 from jsonb_array_elements(r.targets) target where target->>'scope' is distinct from $2)
+    or exists(select 1 from teloa_conversation_work_successors s join teloa_conversation_work_requests old_r on old_r.owner_id=s.owner_id and old_r.request_id=s.old_request_id
+     join teloa_conversation_work_requests new_r on new_r.owner_id=s.owner_id and new_r.request_id=s.new_request_id
+     where s.owner_id=r.owner_id and r.request_id in (s.old_request_id,s.new_request_id)
+      and (old_r.request_spec->>'scope' is distinct from $2 or new_r.request_spec->>'scope' is distinct from $2)))))
+ and not(kind='native-work' and not exists(select 1 from teloa_team_native_work w where w.owner_id=$1 and w.session_id=native_reference_facts.session_id
+  and $2=any(w.scopes) and (w.scopes<>array[$2]::text[] or exists(select 1 from teloa_team_native_work later where later.replaces_id=w.id and (later.owner_id,later.scopes) is distinct from ($1,array[$2]::text[])))))
  and not(kind='project' and exists(select 1 from teloa_project_conversation_memberships m join teloa_projects p on p.owner_id=m.owner_id and p.id=m.project_id
   where m.owner_id=$1 and m.session_id=native_reference_facts.session_id and p.definition->>'scope'=$2)) limit 1`
 export function readTeamPurgeSessionReferences(value:unknown):readonly TeamPurgeSessionReference[]|null{
@@ -52,6 +68,13 @@ export function readTeamPurgeSessionReferences(value:unknown):readonly TeamPurge
   if(!row||typeof row!=='object')throw corrupt()
   const scopes=row.scopes??[]
   if(typeof row.session_id!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(row.session_id)||!Array.isArray(scopes)||scopes.some(s=>!isBusinessScopeKey(s))||typeof row.unresolved!=='boolean'||typeof row.reference_hash!=='string'||!/^[a-f0-9]{64}$/.test(row.reference_hash))throw corrupt()
-  return Object.freeze({sessionId:row.session_id,scopes:Object.freeze(scopes as string[]),unresolved:row.unresolved,referenceHash:row.reference_hash})
+  if(row.business_reservation!=null&&(typeof row.business_reservation!=='string'||!/^[a-f0-9-]{36}$/i.test(row.business_reservation)))throw corrupt()
+  const runs=row.run_reservations??[]
+  const employees=row.employee_ids??[]
+  const uuidList=(ids:unknown):ids is string[]=>Array.isArray(ids)&&ids.every(id=>typeof id==='string'&&/^[a-f0-9-]{36}$/i.test(id))
+  if(!uuidList(runs)||!uuidList(employees))throw corrupt()
+  return Object.freeze({sessionId:row.session_id,scopes:Object.freeze(scopes as string[]),unresolved:row.unresolved,referenceHash:row.reference_hash,
+   ...(typeof row.business_reservation==='string'?{businessReservation:row.business_reservation}:{}),
+   ...(runs.length?{runReservations:Object.freeze(runs)}:{}),...(employees.length?{employeeIds:Object.freeze(employees)}:{})})
  }))
 }

@@ -22,7 +22,7 @@ import {checkTeamPurgePackageReferences,readTeamPurgePackageRecords,verifyTeamPu
 import {checkTeamPurgeEmployeeReferences,readTeamPurgeEmployees,teamPurgeEmployeeRows} from './team-purge-employees.ts'
 import {checkTeamPurgeProjectReferences,readTeamPurgeProjects,verifyTeamPurgeProjects} from './team-purge-projects.ts'
 import {assertTeamPurgeBusinessReferences,readTeamPurgeBusinessRecords,verifyTeamPurgeBusinessRecords} from './team-purge-business-records.ts'
-import {readTeamPurgeScopeRecords,removeTeamPurgeScopeRecords,teamPurgeScopeRows} from './team-purge-scope-records.ts'
+import {readTeamPurgeScopeRecords,removeTeamPurgeScopeRecords,teamPurgeScopeRows,verifyTeamPurgeScopeRecords} from './team-purge-scope-records.ts'
 import {readTeamPurgeStepReceipt,writeTeamPurgeStepReceipt} from './team-purge-step-receipts.ts'
 import {lockTeamWorkLifecycle} from './team-work-lifecycle.ts'
 import {lockBusinessConfiguration} from './business-configuration-lock.ts'
@@ -105,6 +105,7 @@ export class TeamPurgeService{
     if(actual.length!==keys.size||actual.some(row=>!keys.has(hash(row))))throw changed()
     await verifyTeamPurgeProjects(db,fixed)
     await verifyTeamPurgeBusinessRecords(db,fixed)
+    await verifyTeamPurgeScopeRecords(db,fixed)
     check();return sealed
    },
   })
@@ -230,11 +231,10 @@ export class TeamPurgeService{
    const evidence=await readTeamPurgeDatabaseImpact(db,ownerId,scope)
    checkImpact(evidence)
    if(evidence.body.affected.some(row=>row.count&&row.kind!=='native-links')||evidence.body.recoveryPoints.total||(await readTeamPurgeBusinessRecords(db,ownerId,scope)).length)throw blocked(['remaining-records'])
-   const references=await readTeamPurgeNativeReferences(db,ownerId,scope)
-   const contexts=new Set(teamPurgeScopeRows(manifest).filter(row=>row.table==='teloa_conversation_work_contexts').map(row=>row.key.session_id))
-   if(!references||references.some(row=>row.scopes.includes(scope)&&!contexts.has(row.sessionId)))throw blocked(['native-links'])
    await db.query("select set_config('teloa.team_purge_owner',$1,true),set_config('teloa.team_purge_request',$2,true),set_config('teloa.team_purge_manifest',$3,true),set_config('teloa.team_purge_step','team-scope/v1',true)",[ownerId,requestId,manifestHash])
    await removeTeamPurgeScopeRecords(db,manifest,check)
+   const references=await readTeamPurgeNativeReferences(db,ownerId,scope)
+   if(!references||references.some(row=>row.scopes.includes(scope)))throw blocked(['native-links'])
    const phase=(await db.query("select created_at from teloa_team_purge_command_phases where owner_id=$1 and request_id=$2 and kind='started'",[ownerId,requestId])).rows[0]
    const saved=await writeTeamPurgeStepReceipt(db,this.selection(manifest),this.identity.now(),phase.created_at.toISOString())
    check();await db.query('commit');return {scope,requestId,state:'completed',completedAt:saved.completedAt}

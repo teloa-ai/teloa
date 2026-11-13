@@ -3,7 +3,8 @@ import type {SessionId,SessionHeader,SessionEvent} from '@deepseek-ai/dsh-sessio
 import type {SessionPersistence} from '@deepseek-ai/dsh-session-persistence'
 import {readTeamPurgeNativeManifest,type TeamPurgeManifest,type TeamPurgeSessionReference,type TeamPurgeNativeManifest,type TeamPurgeNativeTarget,type TeamPurgeNativeSnapshot,type TeamPurgeNativePreparationSource,type WorkAccessLease} from '@teloa/backend'
 import {WorkError,isBusinessScopeKey,isRecord} from '@teloa/contract'
-import {inspectTeamPurgeNativeSelection,teamPurgeNativeEvidenceHash as hash,teamPurgeNativeHeaderIdentity as headerIdentity,type TeamPurgeNativeSelection,type TeamPurgeNativeObservationPorts} from './team-purge-native-inventory.ts'
+import {inspectTeamPurgeNativeSelection,isIndependentPurgeConversation,teamPurgeNativeEvidenceHash as hash,teamPurgeNativeHeaderIdentity as headerIdentity,type TeamPurgeNativeSelection,type TeamPurgeNativeObservationPorts} from './team-purge-native-inventory.ts'
+import type {ConversationService} from '@teloa/backend'
 
 export type TeamPurgeNativePreparationContext=Readonly<{ownerId:string;scope:string;archiveRequestId:string}>
 export type TeamPurgeNativeRead=TeamPurgeNativeSnapshot&Readonly<{sessionId:string;header:SessionHeader;events:readonly SessionEvent[];inheritedEventCount:number}>
@@ -34,7 +35,7 @@ function hasManagedAttachment(value:unknown):boolean{
 }
 
 /** Only the confirmed set may be deleted. Native receipts admit retries even when the original log is gone. */
-export function createTeamPurgeNativeOperations(observe:TeamPurgeNativeObservationPorts,persistence:SessionPersistence,quiesce:NativeQuiescence){
+export function createTeamPurgeNativeOperations(observe:TeamPurgeNativeObservationPorts,persistence:SessionPersistence,quiesce:NativeQuiescence,conversations?:Pick<ConversationService,'removePurgedBindings'>){
  const store=persistence as NativePurgeStore
  const unsupported=()=>new WorkError('teloa/dependency-unavailable','当前会话或附件存储尚未接通永久清除。',{areas:['native-store']})
  const changed=()=>new WorkError('teloa/version-conflict','原生会话归属或共享引用已变化，请核对原清除请求。')
@@ -48,13 +49,13 @@ export function createTeamPurgeNativeOperations(observe:TeamPurgeNativeObservati
    }},lease,signal,expectedEvidenceHash),
   async purge(manifest:TeamPurgeManifest,verify:()=>Promise<readonly TeamPurgeSessionReference[]>,lease:WorkAccessLease,signal:AbortSignal){
    if(typeof store.purgeWithAdmission!=='function')throw unsupported()
-   const {scope,requestId,native}=manifest.body,targets=native.sessions.filter(row=>row.action==='purge')
+   const {ownerId,scope,requestId,native}=manifest.body,targets=native.sessions.filter(row=>row.action==='purge')
    if(!targets.length)return
    const ids=targets.map(row=>row.sessionId)
    const seal=Object.freeze({assertCurrent(){signal.throwIfAborted();assertLease(lease);return undefined}})
    await quiesce(ids,seal,async held=>{
     held.assertCurrent()
-    const selected=await inspectTeamPurgeNativeSelection({scope,references:await verify()},observe,held.signal)
+    const references=await verify(),selected=await inspectTeamPurgeNativeSelection({scope,references},observe,held.signal)
     if(selected.state!=='observed')throw unsupported()
     const current=new Map(selected.targets.map(row=>[row.sessionId,row])),fixed=new Map(native.sessions.map(row=>[row.sessionId,row]))
     if(selected.targets.some(row=>row.ownership!=='shared'&&fixed.get(row.sessionId)?.action!=='purge'))throw changed()
@@ -76,6 +77,10 @@ export function createTeamPurgeNativeOperations(observe:TeamPurgeNativeObservati
      },{signal:held.signal})
      if(receipt.sessionId!==sessionId||receipt.requestId!==requestId||receipt.snapshotHash!==snapshotHash||receipt.manifestHash!==manifestHash||!isDeepStrictEqual(receipt.files,files))throw invalid()
     }
+    const bySession=new Map(references.map(reference=>[reference.sessionId,reference]))
+    held.assertCurrent()
+    await conversations?.removePurgedBindings(ownerId,ids,row=>!isIndependentPurgeConversation(ownerId,row,bySession.get(row.sessionId)),held.assertCurrent)
+    held.assertCurrent()
    },signal)
   },
  }

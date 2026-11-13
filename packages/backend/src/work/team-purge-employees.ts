@@ -9,6 +9,8 @@ const receiptSubject="t.result#>>'{subject,kind}'='employee' and t.result#>>'{su
 const receiptSelection="jsonb_typeof(t.result)='array' and exists(select 1 from jsonb_array_elements(case when jsonb_typeof(t.result)='array' then t.result else '[]' end) item) and not exists(select 1 from jsonb_array_elements(case when jsonb_typeof(t.result)='array' then t.result else '[]' end) item where not exists(select 1 from employees where id::text=item->>'roleId'))"
 type Table={table:string;keys:readonly string[];where:string;noOwner?:true}
 const tables:readonly Table[]=[
+ {table:'teloa_object_conversation_requests',keys:['owner_id','request_id'],where:"t.request_spec->>'kind'='role' and t.request_spec->>'objectId' in(select id::text from employees)"},
+ {table:'teloa_object_conversations',keys:['owner_id','kind','object_id','session_id'],where:"t.kind='role' and t.object_id in(select id from employees)"},
  {table:'teloa_role_memory_input_sources',keys:['owner_id','session_id','memory_id','memory_version'],where:ownedMemory},
  {table:'teloa_role_memory_input_backfills',keys:['owner_id','memory_id','generation'],where:ownedMemory},
  {table:'teloa_role_memory_log_sources',keys:['owner_id','memory_id'],where:ownedMemory},
@@ -84,6 +86,8 @@ export async function checkTeamPurgeEmployeeReferences(db:PoolClient,owner:strin
     or exists(select 1 from teloa_role_daily_logs where owner_id=$1 and scope_ids ? $2 and role_id not in(select id from employees))
     or exists(select 1 from teloa_role_configuration_revisions where owner_id=$1 and role_id in(select id from employees) and (before_definition->'scopes' is distinct from jsonb_build_array($2::text) or after_definition->'scopes' is distinct from jsonb_build_array($2::text)))
     or exists(select 1 from teloa_conversation_work_contexts where owner_id=$1 and role_id in(select id from employees) and scope_id<>$2)
+    or exists(select 1 from teloa_object_conversations where owner_id=$1 and kind='role' and (
+     object_id in(select id from employees) and scope_id<>$2 or object_id not in(select id from employees) and scope_id=$2))
     or exists(select 1 from teloa_project_employees e join teloa_projects p on p.id=e.project_id where (p.owner_id,p.definition->>'scope') is distinct from ($1,$2) and e.role_id in(select id from employees))
     or exists(select 1 from teloa_group_members where owner_id=$1 and role_id in(select id from employees))
     or exists(select 1 from teloa_group_agent_grants where owner_id=$1 and role_id in(select id from employees))

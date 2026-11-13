@@ -5,7 +5,7 @@ import type {SessionPersistenceSnapshot} from '@deepseek-ai/dsh-session-persiste
 import type {TeamPurgeSessionReference,ConversationService} from '@teloa/backend'
 import {isBusinessScopeKey,readTeamPurgeNativeInventory,type TeamPurgeNativeInventory} from '@teloa/contract'
 
-export type TeamPurgeNativeObservationPorts={list:(signal:AbortSignal)=>Promise<readonly SessionPersistenceSnapshot[]>;attached:()=>readonly {header:SessionHeader}[];retained:()=>Promise<readonly string[]>}
+export type TeamPurgeNativeObservationPorts={list:(signal:AbortSignal)=>Promise<readonly SessionPersistenceSnapshot[]>;attached:()=>readonly {header:SessionHeader}[];retained:(input:NativeSelectionInput)=>Promise<readonly string[]>}
 const canonical=(v:unknown):unknown=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,child])=>[key,canonical(child)])):v
 export const teamPurgeNativeEvidenceHash=(v:unknown)=>createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex')
 const digest=teamPurgeNativeEvidenceHash
@@ -15,11 +15,20 @@ const headerIdentity=teamPurgeNativeHeaderIdentity
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v)
 const count=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>=0
 type Node={header:SessionHeader;stored?:SessionPersistenceSnapshot;attached:boolean}
+type StoredConversation=Awaited<ReturnType<ConversationService['repository']['read']>>[number]
+type NativeSelectionInput={scope:string;references:readonly TeamPurgeSessionReference[]}
 function freeze<T>(value:T):T{if(value&&typeof value==='object'){for(const child of Object.values(value))freeze(child);Object.freeze(value)}return value}
 export type TeamPurgeNativeSelectionTarget=Readonly<{header?:SessionHeader;stored?:SessionPersistenceSnapshot;attached:boolean;sessionId:string;ownership:'team'|'shared'|'unresolved';referenceHash:string;depth:number}>
 export type TeamPurgeNativeSelection=Extract<TeamPurgeNativeInventory,{state:'unavailable'}>|Readonly<{state:'observed';inventory:Extract<TeamPurgeNativeInventory,{state:'observed'}>;ownershipHash:string;targets:readonly TeamPurgeNativeSelectionTarget[]}>
-export async function readTeamPurgeRetainedSessions(owner:string,repository:ConversationService['repository']):Promise<readonly string[]>{
- return (await repository.read()).filter(row=>row.ownerId!==owner||row.purpose==='assistant'||row.purpose==='task-run'||row.requestId!==undefined).map(row=>row.sessionId)
+export function isIndependentPurgeConversation(owner:string,row:StoredConversation,reference?:TeamPurgeSessionReference):boolean{
+ if(row.ownerId!==owner||row.purpose==='assistant')return true
+ if(row.purpose==='task-run')return !row.requestId||!reference?.runReservations?.includes(row.requestId)
+ if(row.requestedRoleId!==undefined&&reference?.employeeIds?.includes(row.requestedRoleId))return false
+ return row.requestId!==undefined&&row.requestId!==reference?.businessReservation
+}
+export async function readTeamPurgeRetainedSessions(owner:string,repository:ConversationService['repository'],input?:NativeSelectionInput):Promise<readonly string[]>{
+ const references=new Map(input?.references.map(reference=>[reference.sessionId,reference]))
+ return (await repository.read()).filter(row=>isIndependentPurgeConversation(owner,row,references.get(row.sessionId))).map(row=>row.sessionId)
 }
 
 /** 一次只读目录扫描，不恢复 Agent、不 flush、不读取正文或附件。观察结果不能用于删除准入。 */
@@ -37,7 +46,7 @@ export async function inspectTeamPurgeNativeSelection(input:{scope:string;refere
    if(!r||!id(r.sessionId)||references.has(r.sessionId)||!Array.isArray(r.scopes)||r.scopes.some((scope:unknown)=>!isBusinessScopeKey(scope))||new Set(r.scopes).size!==r.scopes.length||typeof r.unresolved!=='boolean'||typeof r.referenceHash!=='string'||!/^[a-f0-9]{64}$/.test(r.referenceHash))throw Error('invalid native reference')
    references.set(r.sessionId,{sessionId:r.sessionId,scopes:[...r.scopes].sort(),unresolved:r.unresolved,referenceHash:r.referenceHash})
   }
-  const retainedIds=await ports.retained();signal.throwIfAborted()
+  const retainedIds=await ports.retained(input);signal.throwIfAborted()
   if(!Array.isArray(retainedIds))throw Error('invalid retained identities')
   if(retainedIds.length>10000)return {state:'unavailable',reason:'limit'}
   if([...retainedIds].some(v=>!id(v)))throw Error('invalid retained identity')

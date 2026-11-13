@@ -16,6 +16,7 @@ const draftScope=(column:string)=>fromParent('teloa_business_configuration_draft
 const changeScope=fromParent('teloa_business_change_sets','t.change_id','id')
 const workScope=(column:string)=>fromParent('teloa_business_object_work_links',column,'id')
 const taskScope=`(select p.definition->>'scope' from public.teloa_tasks p where p.owner_id=t.owner_id and p.id=t.task_id)`
+const bindingScope=`coalesce(t.scope_id,${draftScope('t.draft_id')})`
 
 type Table={table:string;keys:readonly string[];scope:string;immutable?:boolean}
 const table=(name:string,keys:readonly string[],scope='t.scope_id',immutable=false):Table=>({table:name,keys,scope,immutable})
@@ -25,6 +26,7 @@ export const teamPurgeBusinessTables=[
  table('teloa_business_dashboard_preparations',request,`coalesce(${draftScope('t.draft_id')},t.source#>>'{pendingUpgrade,scope}')`),
  table('teloa_business_setup_requests',request,"coalesce(t.result->>'scope',t.result#>>'{configuration,scope}')"),
  table('teloa_business_setup_plans',['owner_id','draft_id'],draftScope('t.draft_id')),
+ table('teloa_business_conversation_bindings',request,bindingScope),
  table('teloa_business_configuration_receipts',request,"t.result->>'scope'"),
  table('teloa_business_configuration_drafts',['owner_id','id']),
  table('teloa_business_configuration_restorations',[...scope,'version']),
