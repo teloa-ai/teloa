@@ -5,7 +5,7 @@
 - 项目文档使用英文文件名；正文保留必要的代码标识和 OpenSpec 结构关键字。
 - 先读 [文档导航](docs/index.md) 和 [开发流程](docs/development-workflow.md)，再读与任务有关的设计、活动变更和源码。
 - 产品依据是 [产品概念与边界梳理](docs/product-concepts-and-boundaries.md) 中的已定条款和决议。[定稿摘要](docs/product-concepts-summary.md) 供定位章节；有冲突时回到原文。
-- [软件架构设计梳理](docs/architecture-design.md) 仍在讨论。只采用明确已定的结论；A6 已确认 OpenSpec 与开发留档流程，工程结构等选项仍待讨论。
+- [软件架构设计梳理](docs/architecture-design.md) 按议题持续讨论。只采用明确已定的结论；具体确认范围与未决事项以对应议题、决议和活动变更记录为准，示意目录或候选方案不等于已批准设计。
 - 核对当前 Git、代码和配置。旧设计、历史验收和记忆能提供背景，不能单独证明当前行为；已确认的目标也不代表已经实现。
 
 ## 决策与授权

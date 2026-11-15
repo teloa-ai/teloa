@@ -16,10 +16,11 @@
 | --- | --- |
 | [产品概念与边界梳理](product-concepts-and-boundaries.md) | 产品正式来源。以各条款及决议的“已定”为准，保留议题继续讨论；现状盘点有自己的代码基线。 |
 | [产品概念与边界定稿摘要](product-concepts-summary.md) | 已定产品结论的索引；不产生新决定，冲突时回到梳理原文。 |
-| [软件架构设计梳理](architecture-design.md) | 架构议题与决议。A6 的 OpenSpec 开发流程已定；工程结构、引擎边界和其他未定议题仍需讨论。 |
+| [软件架构设计梳理](architecture-design.md) | 架构议题与决议。以各议题的“已定”部分和决议记录为准，其余候选方案继续讨论。 |
 | [开发流程](development-workflow.md) | 使用 OpenSpec、何时请用户决策、如何留档、验证和提交。 |
 | [开发协作规范](../openspec/specs/development-governance/spec.md) | 已落地的 AI 开发协作要求与场景；不代表全部产品目标已经实现。 |
 | [变更记录](../openspec/changes) | 活动变更保存提案、增量规范、设计、任务和验证；完成后进入其中的 `archive/`。 |
+| [A6 工程结构讨论](../openspec/changes/define-project-structure/design.md) | 活动设计：按职责分包、包内按业务领域组织已确认；具体包职责、依赖与组装方式继续讨论，代码重构未开始。 |
 | [贡献指南](../CONTRIBUTING.md) | 贡献、提交、DCO 和接口同步约定；运行命令见 [中文 README](../README.zh-CN.md)。 |
 
 用户的新决定需要同步到对应正式文档，并记录替代了哪条旧决定。设计冲突或未覆盖的产品行为先列选项与建议，确认后再实施依赖该决定的部分。历史实现不能自动推翻已定目标，架构建议也不能自动升级为已批准方案。
