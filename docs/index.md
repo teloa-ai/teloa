@@ -6,7 +6,7 @@
 
 1. 开发前读根目录 [AGENTS.md](../AGENTS.md) 和 [开发流程](development-workflow.md)。
 2. 通过 [产品定稿摘要](product-concepts-summary.md) 定位领域，再读 [产品概念与边界梳理](product-concepts-and-boundaries.md) 对应条款及决议。
-3. 查看 [软件架构设计梳理](architecture-design.md) 的相关议题，区分“已定”和“建议”。
+3. 从[软件架构设计总览](architecture-design.md)进入对应的独立议题文件，区分“已定”和“建议”。
 4. 查阅 [现行规范](../openspec/specs) 与 [活动变更](../openspec/changes)，核对决定、范围、任务和验证记录。
 5. 对照当前代码和配置，确认目标与实现之间的差距，再开展工作。
 
@@ -16,11 +16,12 @@
 | --- | --- |
 | [产品概念与边界梳理](product-concepts-and-boundaries.md) | 产品正式来源。以各条款及决议的“已定”为准，保留议题继续讨论；现状盘点有自己的代码基线。 |
 | [产品概念与边界定稿摘要](product-concepts-summary.md) | 已定产品结论的索引；不产生新决定，冲突时回到梳理原文。 |
-| [软件架构设计梳理](architecture-design.md) | 架构议题与决议。以各议题的“已定”部分和决议记录为准，其余候选方案继续讨论。 |
+| [软件架构设计总览](architecture-design.md) | 目录与状态；35 个议题按地基、平台核心、业务模块和入口归类，每项独立文件，详细结论在对应议题维护。 |
 | [开发流程](development-workflow.md) | 使用 OpenSpec、何时请用户决策、如何留档、验证和提交。 |
 | [开发协作规范](../openspec/specs/development-governance/spec.md) | 已落地的 AI 开发协作要求与场景；不代表全部产品目标已经实现。 |
 | [变更记录](../openspec/changes) | 活动变更保存提案、增量规范、设计、任务和验证；完成后进入其中的 `archive/`。 |
-| [A6 工程结构讨论](../openspec/changes/define-project-structure/design.md) | 活动设计：按职责分包、包内按业务领域组织已确认；具体包职责、依赖与组装方式继续讨论，代码重构未开始。 |
+| [A1 执行引擎](architecture/foundation/a1-execution-engine.md) | 已定：业务契约稳定、DSH 差异集中适配、验证后随 Teloa 发布；接口明细、渠道和迁移策略继续讨论。 |
+| [A6 工程结构讨论](architecture/foundation/a6-project-structure-and-ai-development.md) | 已定：开发流程、组织方向、DSH 适配职责与文档拆分；完整包清单、接口和依赖检查继续讨论。确认过程见[活动设计](../openspec/changes/define-project-structure/design.md)，业务代码重构未开始。 |
 | [贡献指南](../CONTRIBUTING.md) | 贡献、提交、DCO 和接口同步约定；运行命令见 [中文 README](../README.zh-CN.md)。 |
 
 用户的新决定需要同步到对应正式文档，并记录替代了哪条旧决定。设计冲突或未覆盖的产品行为先列选项与建议，确认后再实施依赖该决定的部分。历史实现不能自动推翻已定目标，架构建议也不能自动升级为已批准方案。
@@ -34,6 +35,7 @@
 ## 维护约定
 
 - 新的产品决定更新产品原文及摘要；架构决定更新对应议题和决议记录。较大的专题可独立成文，再从这里和原议题链接。
+- 架构讨论一项一文件，按 `architecture/foundation/`、`core/`、`modules/`、`entrypoints/` 归类；总览保留导航和进度，详细正文在议题文件中维护。历史快照、产品映射和技术取舍分别存放，不重新汇成一个长文档。
 - 活动变更只写本次范围和增量，通过章节引用复用正式设计，避免复制整份产品文档。
 - 验证结果放在对应变更记录中，不覆盖旧报告。外部文档站、市场仓库和内部文档由各自的同步任务更新，本目录不代表它们已经同步。
 - 文档文件名统一使用英文，普通文档使用小写单词和连字符；`README.md`、`AGENTS.md` 等约定入口保留其标准名称。新增、迁移、归档时同时更新入口和引用，检查相对链接。
