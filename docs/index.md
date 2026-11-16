@@ -21,7 +21,7 @@
 | [开发协作规范](../openspec/specs/development-governance/spec.md) | 已落地的 AI 开发协作要求与场景；不代表全部产品目标已经实现。 |
 | [变更记录](../openspec/changes) | 活动变更保存提案、增量规范、设计、任务和验证；完成后进入其中的 `archive/`。 |
 | [A1 执行引擎](architecture/foundation/a1-execution-engine.md) | 已定：业务契约稳定、DSH 差异集中适配、验证后随 Teloa 发布；接口明细、渠道和迁移策略继续讨论。 |
-| [A6 工程结构讨论](architecture/foundation/a6-project-structure-and-ai-development.md) | 已定：开发流程、组织方向、DSH 适配职责与文档拆分；完整包清单、接口和依赖检查继续讨论。确认过程见[活动设计](../openspec/changes/define-project-structure/design.md)，业务代码重构未开始。 |
+| [A6 工程结构与开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | 六项工程原则已定稿，边界内实现细节随功能自主补充；确认过程见[活动设计](../openspec/changes/define-project-structure/design.md)。业务代码重构未开始，其他架构议题按各自状态推进。 |
 | [贡献指南](../CONTRIBUTING.md) | 贡献、提交、DCO 和接口同步约定；运行命令见 [中文 README](../README.zh-CN.md)。 |
 
 用户的新决定需要同步到对应正式文档，并记录替代了哪条旧决定。设计冲突或未覆盖的产品行为先列选项与建议，确认后再实施依赖该决定的部分。历史实现不能自动推翻已定目标，架构建议也不能自动升级为已批准方案。

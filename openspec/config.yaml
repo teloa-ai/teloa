@@ -6,6 +6,7 @@ context: |
   开始工作先读 AGENTS.md、docs/index.md、docs/development-workflow.md，再按变更涉及的领域读取设计与源码。
   产品依据是 docs/product-concepts-and-boundaries.md 中已定的条款和决议；docs/product-concepts-summary.md 是阅读索引，与原文冲突时以原文为准。
   docs/architecture-design.md 为架构总览，详细讨论在 docs/architecture/ 中按类别拆成独立议题文件；大议题继续拆专题并互相链接，避免总文档过大。只能使用明确已定的结论，具体范围与未决事项以对应议题、决议和活动变更记录为准；示意目录或候选方案不能当作已批准设计。
+  工程结构遵循 docs/architecture/foundation/a6-project-structure-and-ai-development.md；在已定职责、边界与验证要求内自行补充实现细节，不将所有目录、接口字段和工具选择列为前置审批项。
   现有实现和旧文档用于核实事实，不能推翻已确认设计；目标已确认不代表代码已实现。遇到未覆盖的产品行为、设计冲突或重要架构取舍，先列选项与建议，让用户明确确认并记录后，再实施依赖该决策的部分。
   用户已经确认的范围无需重复征求许可；普通实现细节自主完成。用户的新指示改变既有决策时，同步更新其正式来源并记录替代关系；不得把 AI 建议或用户沉默当作批准。
   每项非平凡变更关联设计条款，记录确认范围、实施进度和实际验证证据。设计、实施、验证状态分开；不要把所有产品目标直接导入 specs 并声称已实现。

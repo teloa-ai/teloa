@@ -13,3 +13,4 @@
 | 2026-11-15 | A1 升级目标（A1-D01） | 业务契约稳定、DSH 差异集中适配、验证过的精确版本随 Teloa 发布；减少内部补丁，验证业务语义，新产品能力另行确认。接口明细、渠道、在途任务及数据迁移与回退继续讨论 | 用户对上一轮 DSH 升级探索建议回复“ok按照你的建议来”；现行结论见 [A1](foundation/a1-execution-engine.md)，完整来源见[活动设计](../../openspec/changes/define-project-structure/design.md#决策记录) |
 | 2026-11-15 | A6 适配职责（A6-D02） | 确认业务后端、harness-dsh、前端 DSH 适配、启动与发行的职责原则；补充 A6-D01，完整包清单和接口归属仍未定 | 同上次用户确认，对应前一轮职责表；见 [A6](foundation/a6-project-structure-and-ai-development.md) |
 | 2026-11-15 | A6 讨论文档组织（A6-D03） | 每项架构议题独立文件，按四层分类，总览与配套索引保持精简；保留历史基线、确认来源和待决问题 | 用户原话：“讨论的每项可以按文件拆开，用文件夹归类，不要让一个文档的内容过大”；见 [A6](foundation/a6-project-structure-and-ai-development.md) |
+| 2026-11-16 | A6 六项工程规范与设计粒度（A6-D04） | 包与职责、依赖边界、启动与插件、检查与测试、接口与文案、重构推进按建议确定，A6 原则定稿；边界内细节自行设计，重要变化先确认。补全 D01/D02，保留 D03，替代全部细节预先逐项审批的安排 | 用户先要求大致方向与规范，再确认“这六条就按你的建议来”；现行规范见 [A6](foundation/a6-project-structure-and-ai-development.md)，来源与取舍见[决策记录](../../openspec/changes/define-project-structure/design.md#决策记录) |

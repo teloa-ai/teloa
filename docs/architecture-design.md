@@ -12,11 +12,11 @@
 
 ## 当前进度
 
-A6 已确认 OpenSpec 流程和“按职责分包、包内按业务领域组织”，本轮进一步确认 A1 的 DSH 升级目标、A6 的适配职责边界及文档按议题拆分。具体包清单、接口、依赖检查与迁移方案仍需讨论，业务代码重构未开始。活动记录见 [define-project-structure](../openspec/changes/define-project-structure/design.md)。
+A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界、启动与插件、检查与测试、接口与文案、重构推进六项规范。边界内实现细节随功能补充，不再逐项请求批准；A1 的引擎语义及其他架构议题继续分别讨论。业务代码重构未开始。确认记录见 [define-project-structure](../openspec/changes/define-project-structure/design.md)。
 
 ## 讨论顺序
 
-优先按 A0 → A8 明确地基，A7 的分支合并问题可以提前单独讨论；正在推进的 A6 与 A1 联动。之后从 B0 的领域模型开始讨论平台核心，再逐个展开业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
+优先按 A0 → A8 明确尚未定稿的地基议题，A7 的分支合并问题可以提前单独讨论；A6 已定原则直接沿用，涉及引擎能力时与 A1 联动。之后从 B0 的领域模型开始讨论平台核心，再逐个展开业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
 
 ## 地基
 
@@ -28,7 +28,7 @@ A6 已确认 OpenSpec 流程和“按职责分包、包内按业务领域组织�
 | A3 | [数据和存储](architecture/foundation/a3-data-and-storage.md) | A0、A1 | 待讨论 |
 | A4 | [身份、工作空间和租户（地基部分）](architecture/foundation/a4-identity-and-tenancy.md) | A0、A3 | 待讨论 |
 | A5 | [安全底座](architecture/foundation/a5-security-foundation.md) | A2、A4 | 待讨论 |
-| A6 | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 部分已定：流程、组织方向、适配职责与文档拆分；其余待讨论 |
+| A6 | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始 |
 | A7 | [合并业务包分支，以及升级策略](architecture/foundation/a7-release-and-upgrades.md) | A3、A4、A6 | 待讨论 |
 | A8 | [社区版和企业版的代码边界](architecture/foundation/a8-edition-boundaries.md) | A1、A4、A6 | 待讨论 |
 
