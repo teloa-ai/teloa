@@ -2,7 +2,7 @@
 
 [A5 安全底座](a5-security-foundation.md) · [A2 部署拓扑](a2-deployment-topology.md) · [远程设备调研](a5-remote-device-research.md)
 
-状态：**原则已确认，运行能力待实施**（2026-11-16）。本专题定义执行地基；设备参考方向补记为 A5-D12，[扩展隔离](a5-extension-isolation.md)已单独确认。云工作电脑与企业版细节暂不展开，A5 其余四项安全方向仍待确认。
+状态：**原则已确认，运行能力待实施**（2026-11-16）。本专题定义执行地基；设备参考方向补记为 A5-D12，[扩展隔离](a5-extension-isolation.md)已单独确认。云工作电脑与企业版细节暂不展开；A5 其余四项原则已定稿，具体实施遵守[实施顺序与代码归属](a5-security-delivery-plan.md)。
 
 确认人：用户。来源：“ok，执行环境这部分就按你的建议来，单独整理到文档里，同步调整 A2 和 A5，云工作电脑和企业版的细节先不展开。”对应六项建议，选项、理由与替代关系见[决策记录](../../../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录)。
 

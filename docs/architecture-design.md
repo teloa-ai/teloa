@@ -18,17 +18,17 @@ A1 已于 2026-11-16 在原则层面定稿：沿用升级适配与[扩展兼容]
 
 A2 已于 2026-11-16 在原则层面定稿：本地与云端采用单机 Compose 标准组合，确认进程、平台目标、网络访问、可选增强及企业互通边界。详见 [A2 原则与拓扑](architecture/foundation/a2-deployment-topology.md)、[部署现状](architecture/foundation/a2-deployment-baseline.md)和[确认记录](../openspec/changes/archive/2026-11-16-finalize-a2-deployment-topology/design.md#决策记录)。同日补充 A2-D07，将平台部署与[执行环境](architecture/foundation/a5-execution-environments.md)分开；部署改造和目标平台验收尚未完成。
 
-A3 已于 2026-11-16 在原则层面定稿：业务主库、文件、DSH 数据、版本与迁移、配置与凭据、检索与记忆、备份导出清除按七条方向推进。详见 [A3 原则](architecture/foundation/a3-data-and-storage.md)、[存储现状](architecture/foundation/a3-storage-baseline.md)和[确认记录](../openspec/changes/archive/2026-11-16-finalize-a3-data-storage/design.md#决策记录)。运行改造与恢复验收尚未完成；[密钥与凭据管理](architecture/foundation/a5-credentials-and-secrets.md)由 A5 继续讨论。
+A3 已于 2026-11-16 在原则层面定稿：业务主库、文件、DSH 数据、版本与迁移、配置与凭据、检索与记忆、备份导出清除按七条方向推进。详见 [A3 原则](architecture/foundation/a3-data-and-storage.md)、[存储现状](architecture/foundation/a3-storage-baseline.md)和[确认记录](../openspec/changes/archive/2026-11-16-finalize-a3-data-storage/design.md#决策记录)。运行改造与恢复验收尚未完成；[密钥与凭据管理](architecture/foundation/a5-credentials-and-secrets.md)已在 A5 定稿，具体实现随获授权功能补齐。
 
 A4 已于 2026-11-16 在社区版原则层面定稿：一用户一工作空间、本地与云端统一登录、执行身份、数据访问、服务端校验和操作追溯按六条方向推进。详见 [A4 原则](architecture/foundation/a4-identity-and-tenancy.md)、[登录与会话](architecture/foundation/a4-login-and-sessions.md)、[现状依据](architecture/foundation/a4-identity-baseline.md)及[确认记录](../openspec/changes/archive/2026-11-16-finalize-a4-community-identity/design.md#决策记录)。运行改造待实施，企业版暂不展开。
 
-A5 于 2026-11-16 确认[执行环境与设备接入](architecture/foundation/a5-execution-environments.md)原则（A5-D01–D05），同步补充 A2；现补充[扩展隔离与热加载](architecture/foundation/a5-extension-isolation.md)六项原则（A5-D06–D11）。[设备接入参考](architecture/foundation/a5-remote-device-research.md)已确认借鉴 OpenClaw 思路、保留 DSH（A5-D12），具体组件未选定。网络与外部内容、凭据、网页防护、安全事件与更新上报四个方向仍待确认，运行改造、云工作电脑及企业版细节延后。见[A5 状态](architecture/foundation/a5-security-foundation.md)和[补充确认记录](../openspec/changes/archive/2026-11-16-define-extension-isolation/design.md#决策记录)。
+A5 已于 2026-11-16 在原则层面定稿（A5-D01–D17），执行环境、设备接入、扩展隔离及四项安全方向均已确认。网络与外部内容、网页登录防护、安全记录和更新上报为低优先级，仅在开发者明确指示时实施；当前只[预留职责与代码归属](architecture/foundation/a5-security-delivery-plan.md)，凭据管理不在该清单内。运行改造、云工作电脑及企业版细节延后。见[A5 状态](architecture/foundation/a5-security-foundation.md)与[本次确认](../openspec/changes/archive/2026-11-16-finalize-a5-security-principles/design.md#决策记录)。
 
 A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界、启动与插件、检查与测试、接口与文案、重构推进六项规范。边界内实现细节随功能补充，不再逐项请求批准；具体执行语义随功能设计，其他架构议题继续分别讨论。业务代码重构未开始。确认记录见 [define-project-structure](../openspec/changes/define-project-structure/design.md)。
 
 ## 讨论顺序
 
-当前讨论 A5 安全底座；A0、A1、A2、A3、A4、A6 已定原则直接沿用，A7 的分支合并问题可以提前单独讨论。企业版组织、成员、多工作空间、多租户及互通暂不展开。之后从 B0 的领域模型开始讨论平台核心，再逐个展开社区版业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
+当前讨论 A7 合并与升级策略；A0–A6 已定原则及 A5 的实施优先级直接沿用。进入 A7 不等于授权合并、升级、发布或开发低优先级安全专项。企业版组织、成员、多工作空间、多租户及互通暂不展开。之后从 B0 的领域模型开始讨论平台核心，再逐个展开社区版业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
 
 ## 地基
 
@@ -39,9 +39,9 @@ A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界�
 | A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 原则已定稿；部署改造与目标平台验收待实施       |
 | A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1、A2           | 原则已定稿；存储改造、迁移与恢复验收待实施     |
 | A4   | [身份与工作空间（社区版）](architecture/foundation/a4-identity-and-tenancy.md)               | A0、A2、A3           | 原则已定稿                                     |
-| A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A1、A2、A3、A4       | 执行环境与扩展隔离已定，其余四项待确认         |
+| A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A1、A2、A3、A4       | 原则已定稿；低优先级专项待明确开发指示         |
 | A6   | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始 |
-| A7   | [合并业务包分支，以及升级策略](architecture/foundation/a7-release-and-upgrades.md)           | A3、A4、A6           | 待讨论                                         |
+| A7   | [合并业务包分支，以及升级策略](architecture/foundation/a7-release-and-upgrades.md)           | A3、A4、A6           | 当前讨论，方案未确认                           |
 | A8   | [社区版和企业版的代码边界](architecture/foundation/a8-edition-boundaries.md)                 | A1、A4、A6           | 待讨论                                         |
 
 ## 平台核心
