@@ -16,11 +16,13 @@ A0 已于 2026-11-16 在原则层面定稿，确定质量取舍、恢复边界�
 
 A1 已于 2026-11-16 在原则层面定稿：沿用升级适配与[扩展兼容](architecture/foundation/a1-extension-compatibility.md)，补充 DSH 主引擎支持、正式版优先且允许经验证的候选版、暂不维护长期分叉，以及 Teloa 业务与 DSH 执行的权责。确认见 [A1-D01–D06](../openspec/changes/define-project-structure/design.md#决策记录)；[接入现状](architecture/foundation/a1-dsh-integration-baseline.md)保留静态证据，设计定稿不代表代码已实现或升级验证通过。
 
-A2 已于 2026-11-16 在原则层面定稿：本地与云端采用单机 Compose 标准组合，确认进程、平台目标、网络访问、可选增强及企业互通边界。详见 [A2 原则与拓扑](architecture/foundation/a2-deployment-topology.md)、[部署现状](architecture/foundation/a2-deployment-baseline.md)和[确认记录](../openspec/changes/archive/2026-11-16-finalize-a2-deployment-topology/design.md#决策记录)。部署改造和目标平台验收尚未完成。
+A2 已于 2026-11-16 在原则层面定稿：本地与云端采用单机 Compose 标准组合，确认进程、平台目标、网络访问、可选增强及企业互通边界。详见 [A2 原则与拓扑](architecture/foundation/a2-deployment-topology.md)、[部署现状](architecture/foundation/a2-deployment-baseline.md)和[确认记录](../openspec/changes/archive/2026-11-16-finalize-a2-deployment-topology/design.md#决策记录)。同日补充 A2-D07，将平台部署与[执行环境](architecture/foundation/a5-execution-environments.md)分开；部署改造和目标平台验收尚未完成。
 
 A3 已于 2026-11-16 在原则层面定稿：业务主库、文件、DSH 数据、版本与迁移、配置与凭据、检索与记忆、备份导出清除按七条方向推进。详见 [A3 原则](architecture/foundation/a3-data-and-storage.md)、[存储现状](architecture/foundation/a3-storage-baseline.md)和[确认记录](../openspec/changes/archive/2026-11-16-finalize-a3-data-storage/design.md#决策记录)。运行改造与恢复验收尚未完成；[密钥与凭据管理](architecture/foundation/a5-credentials-and-secrets.md)由 A5 继续讨论。
 
-A4 已于 2026-11-16 在社区版原则层面定稿：一用户一工作空间、本地与云端统一登录、执行身份、数据访问、服务端校验和操作追溯按六条方向推进。详见 [A4 原则](architecture/foundation/a4-identity-and-tenancy.md)、[登录与会话](architecture/foundation/a4-login-and-sessions.md)、[现状依据](architecture/foundation/a4-identity-baseline.md)及[确认记录](../openspec/changes/archive/2026-11-16-finalize-a4-community-identity/design.md#决策记录)。运行改造待实施；当前进入 [A5](architecture/foundation/a5-security-foundation.md)，安全方案保持待确认，企业版暂不展开。
+A4 已于 2026-11-16 在社区版原则层面定稿：一用户一工作空间、本地与云端统一登录、执行身份、数据访问、服务端校验和操作追溯按六条方向推进。详见 [A4 原则](architecture/foundation/a4-identity-and-tenancy.md)、[登录与会话](architecture/foundation/a4-login-and-sessions.md)、[现状依据](architecture/foundation/a4-identity-baseline.md)及[确认记录](../openspec/changes/archive/2026-11-16-finalize-a4-community-identity/design.md#决策记录)。运行改造待实施，企业版暂不展开。
+
+A5 于 2026-11-16 确认[执行环境与设备接入](architecture/foundation/a5-execution-environments.md)原则（A5-D01–D05），同步补充 A2；[远程设备调研](architecture/foundation/a5-remote-device-research.md)独立记录外部证据，未决定第三方选型。网络、凭据、网页防护、扩展信任、日志与遥测五个方向仍待确认，云工作电脑及企业版细节延后。见[A5 状态](architecture/foundation/a5-security-foundation.md)和[确认记录](../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录)。
 
 A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界、启动与插件、检查与测试、接口与文案、重构推进六项规范。边界内实现细节随功能补充，不再逐项请求批准；具体执行语义随功能设计，其他架构议题继续分别讨论。业务代码重构未开始。确认记录见 [define-project-structure](../openspec/changes/define-project-structure/design.md)。
 
@@ -37,7 +39,7 @@ A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界�
 | A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 原则已定稿；部署改造与目标平台验收待实施       |
 | A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1、A2           | 原则已定稿；存储改造、迁移与恢复验收待实施     |
 | A4   | [身份与工作空间（社区版）](architecture/foundation/a4-identity-and-tenancy.md)               | A0、A2、A3           | 原则已定稿                                     |
-| A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A1、A2、A3、A4       | 当前讨论                                       |
+| A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A1、A2、A3、A4       | 执行环境已定，其余五项待确认                   |
 | A6   | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始 |
 | A7   | [合并业务包分支，以及升级策略](architecture/foundation/a7-release-and-upgrades.md)           | A3、A4、A6           | 待讨论                                         |
 | A8   | [社区版和企业版的代码边界](architecture/foundation/a8-edition-boundaries.md)                 | A1、A4、A6           | 待讨论                                         |
