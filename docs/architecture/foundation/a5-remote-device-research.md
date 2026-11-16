@@ -2,7 +2,7 @@
 
 [执行环境原则](a5-execution-environments.md) · [A5 安全底座](a5-security-foundation.md)
 
-查阅日期：2026-11-16。状态：**官方资料静态调研已完成，组件选型未决定**。未安装或实测这些项目，不承诺其与 Teloa 的兼容性；云工作电脑和企业版细节不在范围内。
+查阅日期：2026-11-16。状态：**设备接入参考方向已确认（A5-D12），组件选型未决定**。官方资料静态调研已完成；未安装或实测这些项目，不承诺其与 Teloa 的兼容性；云工作电脑和企业版细节不在范围内。
 
 ## 结论
 
@@ -31,7 +31,7 @@ OpenClaw 依据：[Node host](https://docs.openclaw.ai/nodes/node-host)、[Compu
 
 Claude Remote Control 把网页或手机连接到本机正在运行的 Claude Code 会话，代码与文件操作留在该机；它不等于“自托管的 Teloa 服务器直接调用一套通用个人设备接口”。其远程会话体验可以参考，不能作为可直接嵌入的设备 SDK 结论。[官方说明](https://code.claude.com/docs/en/remote-control)
 
-## 对 Teloa 的建议
+## 已确认的参考方向与后续评估
 
 已确认的地基见[执行环境原则](a5-execution-environments.md)。结合上述证据，建议后续按以下关系实现，具体组件与协议待功能设计确定：
 
@@ -44,7 +44,7 @@ flowchart LR
     Device --> Desktop["另行授权的桌面能力"]
 ```
 
-1. 优先参考 OpenClaw 的服务端与设备节点分工，在 Teloa 的执行边界内提供轻量连接器。DSH 继续承担 Agent 执行引擎职责。
+1. 已确认参考 OpenClaw 的服务端与设备节点分工，在 Teloa 的执行边界内提供轻量连接器；DSH 继续承担 Agent 执行引擎职责。用户原话：“设备接入就参考 OpenClaw 的思路，保留 DSH，具体组件后续再选。”确认范围见 [A5-D12](../../../openspec/changes/archive/2026-11-16-define-extension-isolation/design.md#决策记录)。以下分阶段交付和组件比较是后续评估建议，不因参考方向确认而成为依赖选型。
 2. 设备主动连接服务端，避免要求个人电脑开放公网端口；WebSocket、隧道或其他安全通道在实现时比较，不先锁定。连到服务端本身不代表已获准执行所有操作。
 3. 文件/命令和 Computer Use 分阶段交付；后者另选桌面驱动，处理交互会话、操作系统授权、用户停止和共享输入协调。
 4. MeshCentral 适合作为需要完整设备管理时的复用候选；MCP 可作为工具协议候选。是否引入取决于兼容、维护和权限验证，本轮不新增必装组件。

@@ -22,7 +22,7 @@ A3 已于 2026-11-16 在原则层面定稿：业务主库、文件、DSH 数据�
 
 A4 已于 2026-11-16 在社区版原则层面定稿：一用户一工作空间、本地与云端统一登录、执行身份、数据访问、服务端校验和操作追溯按六条方向推进。详见 [A4 原则](architecture/foundation/a4-identity-and-tenancy.md)、[登录与会话](architecture/foundation/a4-login-and-sessions.md)、[现状依据](architecture/foundation/a4-identity-baseline.md)及[确认记录](../openspec/changes/archive/2026-11-16-finalize-a4-community-identity/design.md#决策记录)。运行改造待实施，企业版暂不展开。
 
-A5 于 2026-11-16 确认[执行环境与设备接入](architecture/foundation/a5-execution-environments.md)原则（A5-D01–D05），同步补充 A2；[远程设备调研](architecture/foundation/a5-remote-device-research.md)独立记录外部证据，未决定第三方选型。网络、凭据、网页防护、扩展信任、日志与遥测五个方向仍待确认，云工作电脑及企业版细节延后。见[A5 状态](architecture/foundation/a5-security-foundation.md)和[确认记录](../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录)。
+A5 于 2026-11-16 确认[执行环境与设备接入](architecture/foundation/a5-execution-environments.md)原则（A5-D01–D05），同步补充 A2；现补充[扩展隔离与热加载](architecture/foundation/a5-extension-isolation.md)六项原则（A5-D06–D11）。[设备接入参考](architecture/foundation/a5-remote-device-research.md)已确认借鉴 OpenClaw 思路、保留 DSH（A5-D12），具体组件未选定。网络与外部内容、凭据、网页防护、安全事件与更新上报四个方向仍待确认，运行改造、云工作电脑及企业版细节延后。见[A5 状态](architecture/foundation/a5-security-foundation.md)和[补充确认记录](../openspec/changes/archive/2026-11-16-define-extension-isolation/design.md#决策记录)。
 
 A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界、启动与插件、检查与测试、接口与文案、重构推进六项规范。边界内实现细节随功能补充，不再逐项请求批准；具体执行语义随功能设计，其他架构议题继续分别讨论。业务代码重构未开始。确认记录见 [define-project-structure](../openspec/changes/define-project-structure/design.md)。
 
@@ -39,7 +39,7 @@ A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界�
 | A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 原则已定稿；部署改造与目标平台验收待实施       |
 | A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1、A2           | 原则已定稿；存储改造、迁移与恢复验收待实施     |
 | A4   | [身份与工作空间（社区版）](architecture/foundation/a4-identity-and-tenancy.md)               | A0、A2、A3           | 原则已定稿                                     |
-| A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A1、A2、A3、A4       | 执行环境已定，其余五项待确认                   |
+| A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A1、A2、A3、A4       | 执行环境与扩展隔离已定，其余四项待确认         |
 | A6   | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始 |
 | A7   | [合并业务包分支，以及升级策略](architecture/foundation/a7-release-and-upgrades.md)           | A3、A4、A6           | 待讨论                                         |
 | A8   | [社区版和企业版的代码边界](architecture/foundation/a8-edition-boundaries.md)                 | A1、A4、A6           | 待讨论                                         |

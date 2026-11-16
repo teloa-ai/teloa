@@ -27,6 +27,12 @@
 
 A2-D07、A5-D01–D05 作为目标原则已确认，见[执行环境专题](a5-execution-environments.md)。[远程设备调研](a5-remote-device-research.md)另存官方资料、查阅日期、能力限制及适配建议，不替代 Teloa 的运行证据。
 
+## 扩展原则补充核对
+
+静态核对基线：`b75bff6c`（2026-11-16）。[原生插件管理适配](../../../packages/harness-dsh/src/native-plugin-manager.ts)继承 DSH PluginManager，并按 profileDir 管理操作；[组合配置](../../../packages/bundle/cordis.patch.yml)仍关闭 Host/Client HMR。这些事实不能证明用户扩展运行时或前端沙箱已独立隔离。
+
+[A5-D06–D11](a5-extension-isolation.md)作为目标原则已确认，A5-D12 补记设备接入参考方向；运行代码未变，其余四项安全方向仍待确认。原执行环境基线和历史核验记录继续保留。
+
 ## 公开参考与后续核验
 
 查阅日期：2026-11-16。OWASP 的[授权](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)、[秘密管理](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html)和[提示注入](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html)资料用于核对服务端检查、最小权限、秘密生命周期及模型外的执行约束，不决定 Teloa 的产品取舍。
