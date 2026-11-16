@@ -12,7 +12,9 @@
 
 ## 当前进度
 
-A0 已于 2026-11-16 在原则层面定稿，确定质量取舍、恢复边界、技术栈方向、组件策略与验收方式；设计量级不等于已经验证的容量。详见 [A0 原则](architecture/foundation/a0-principles-and-quality.md)、[容量与验收](architecture/foundation/a0-capacity-and-validation.md)及[组件策略](architecture/foundation/a0-component-policy.md)，确认来源见 [A0 决策记录](../openspec/changes/archive/2026-11-16-finalize-a0-architecture-principles/design.md#决策记录)。下一项进入 A1，沿用已定升级目标与适配原则，继续讨论职责、扩展及升级边界。
+A0 已于 2026-11-16 在原则层面定稿，确定质量取舍、恢复边界、技术栈方向、组件策略与验收方式；设计量级不等于已经验证的容量。详见 [A0 原则](architecture/foundation/a0-principles-and-quality.md)、[容量与验收](architecture/foundation/a0-capacity-and-validation.md)及[组件策略](architecture/foundation/a0-component-policy.md)，确认来源见 [A0 决策记录](../openspec/changes/archive/2026-11-16-finalize-a0-architecture-principles/design.md#决策记录)。A1 继续讨论引擎支持范围、版本渠道与运行时权责。
+
+A1 已补充[创造模式与扩展兼容](architecture/foundation/a1-extension-compatibility.md)：保留自定义平台扩展，明确 Host/Client 分工、前端入口和受控热加载方向；[接入现状](architecture/foundation/a1-dsh-integration-baseline.md)独立记录本轮代码证据及上游公开依据。确认见 [A1-D02](../openspec/changes/define-project-structure/design.md#决策记录)，设计确认不代表当前已支持热加载或所有社区扩展。
 
 A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界、启动与插件、检查与测试、接口与文案、重构推进六项规范。边界内实现细节随功能补充，不再逐项请求批准；A1 的引擎语义及其他架构议题继续分别讨论。业务代码重构未开始。确认记录见 [define-project-structure](../openspec/changes/define-project-structure/design.md)。
 
@@ -22,17 +24,17 @@ A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界�
 
 ## 地基
 
-| 编号 | 议题                                                                                         | 前置议题             | 状态                                             |
-| ---- | -------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------ |
-| A0   | [架构原则、质量目标和容量假设](architecture/foundation/a0-principles-and-quality.md)         | —                    | 原则已定稿；容量目标待实测，具体选型分议题推进   |
-| A1   | [执行引擎：和 DSH、cordis 的关系](architecture/foundation/a1-execution-engine.md)            | A0                   | 当前讨论；升级目标与适配原则已定，其余边界待确认 |
-| A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 待讨论                                           |
-| A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1               | 待讨论                                           |
-| A4   | [身份、工作空间和租户（地基部分）](architecture/foundation/a4-identity-and-tenancy.md)       | A0、A3               | 待讨论                                           |
-| A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A2、A4               | 待讨论                                           |
-| A6   | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始   |
-| A7   | [合并业务包分支，以及升级策略](architecture/foundation/a7-release-and-upgrades.md)           | A3、A4、A6           | 待讨论                                           |
-| A8   | [社区版和企业版的代码边界](architecture/foundation/a8-edition-boundaries.md)                 | A1、A4、A6           | 待讨论                                           |
+| 编号 | 议题                                                                                         | 前置议题             | 状态                                           |
+| ---- | -------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------- |
+| A0   | [架构原则、质量目标和容量假设](architecture/foundation/a0-principles-and-quality.md)         | —                    | 原则已定稿；容量目标待实测，具体选型分议题推进 |
+| A1   | [执行引擎：和 DSH、Cordis 的关系](architecture/foundation/a1-execution-engine.md)            | A0                   | 部分已定：升级、适配与扩展方向；其余边界待确认 |
+| A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 待讨论                                         |
+| A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1               | 待讨论                                         |
+| A4   | [身份、工作空间和租户（地基部分）](architecture/foundation/a4-identity-and-tenancy.md)       | A0、A3               | 待讨论                                         |
+| A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A2、A4               | 待讨论                                         |
+| A6   | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始 |
+| A7   | [合并业务包分支，以及升级策略](architecture/foundation/a7-release-and-upgrades.md)           | A3、A4、A6           | 待讨论                                         |
+| A8   | [社区版和企业版的代码边界](architecture/foundation/a8-edition-boundaries.md)                 | A1、A4、A6           | 待讨论                                         |
 
 ## 平台核心
 

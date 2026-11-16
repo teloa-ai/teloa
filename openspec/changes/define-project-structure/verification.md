@@ -6,14 +6,14 @@
 
 设计状态：组织方向已确认；职责包清单等仍在讨论。实施状态：未开始。产品行为验证：未执行。变更保持活动状态；没有实施任务清单，没有归档或同步新的现行能力规范。
 
-| 命令 / 检查 | 实际结果 |
-| --- | --- |
-| `openspec validate define-project-structure --strict` | 退出 0；设计留档没有行为增量，`skip_specs: true` 被正确识别。 |
-| `openspec validate --all --strict` | 退出 0，活动变更与现行开发协作规范共 2 项通过、0 项失败。 |
-| `openspec status --change define-project-structure --json` | proposal、design 为 done，specs 为 skipped，tasks 为 ready。ready 只表示可以继续规划，尚无任务文件，也不代表架构已全部确认。 |
-| `openspec instructions apply --change define-project-structure --json` | 读取成功；apply 状态为 blocked。项目背景已改为读取正式架构决议，不再保留“A6 仅确认流程”的过时摘要。 |
-| Python 3 一次性范围与 Markdown 引用检查 | 本轮 10 个新增或修改文件均在规则、docs 和 OpenSpec 内，文件名为英文；47 处本地链接及对应锚点有效。没有修改 README、业务源码或运行依赖。 |
-| `git diff --check` | 退出 0。 |
+| 命令 / 检查                                                            | 实际结果                                                                                                                                |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `openspec validate define-project-structure --strict`                  | 退出 0；设计留档没有行为增量，`skip_specs: true` 被正确识别。                                                                           |
+| `openspec validate --all --strict`                                     | 退出 0，活动变更与现行开发协作规范共 2 项通过、0 项失败。                                                                               |
+| `openspec status --change define-project-structure --json`             | proposal、design 为 done，specs 为 skipped，tasks 为 ready。ready 只表示可以继续规划，尚无任务文件，也不代表架构已全部确认。            |
+| `openspec instructions apply --change define-project-structure --json` | 读取成功；apply 状态为 blocked。项目背景已改为读取正式架构决议，不再保留“A6 仅确认流程”的过时摘要。                                     |
+| Python 3 一次性范围与 Markdown 引用检查                                | 本轮 10 个新增或修改文件均在规则、docs 和 OpenSpec 内，文件名为英文；47 处本地链接及对应锚点有效。没有修改 README、业务源码或运行依赖。 |
+| `git diff --check`                                                     | 退出 0。                                                                                                                                |
 
 本轮只验证设计留档与入口一致性，没有运行产品构建、类型检查或行为测试，也没有移动源码、推送或部署。此记录不代表候选职责包方案已获批准；后续讨论与检查继续追加在本活动变更中。
 
@@ -23,15 +23,15 @@
 
 文档变化：35 个议题分别归入 foundation、core、modules、entrypoints；现状快照、产品映射、技术与产品取舍、决议索引拆成 4 份配套文件。总览由 800 行缩为 81 行，最长议题文件 74 行。A1/A6 加入本次确认及未决范围，其余议题保留原内容与待讨论状态。根规则、导航、产品议题索引、开发流程、OpenSpec 配置及活动提案同步引用。
 
-| 命令 / 检查 | 实际结果 |
-| --- | --- |
-| `openspec validate --all --strict` | 退出 0；活动变更与现行开发协作规范共 2 项通过、0 项失败。`skip_specs: true` 继续表示本阶段仅设计与文档整理，不生成未实现的行为规范。 |
-| `openspec status --change define-project-structure --json` | proposal、design 为 done，specs 为 skipped，tasks 为 ready；规划尚未完成，未创建实施 tasks。 |
-| `openspec instructions apply --change define-project-structure --json` | 读取成功，apply 为 blocked、tasks 为空；没有启动业务代码重构。 |
-| Python 3 一次性迁移完整性检查 | 35 个议题完整入索引；除有意更新的 A1/A6 外，16 个 A/B 议题正文以及 17 个 C/D 议题的原范围、产品依据和待决问题均保留；4 份配套文件的原内容及历史决议保留。迁移仅调整相对链接及原总文档章节引用；A1/A6 按本次确认审阅。 |
-| Python 3 一次性 Markdown 引用与范围检查 | 353 处本地链接及锚点有效；最终 49 个变更文件限于 docs、AGENTS.md、OpenSpec 配置和当前变更，文件名为英文；未修改任何 README、业务代码、运行依赖或 DSH 基线。 |
-| 只读导出运行补丁清单并统计版本声明 | 当前基线 `dsh-v0.2.1-rc.2`；实际选择 24 组补丁，版本清单有 343 个 DSH 包声明。声明数不代表安装数，保留原历史快照并在 A1 中另注本次复核口径。 |
-| `git diff --check` | 退出 0。 |
+| 命令 / 检查                                                            | 实际结果                                                                                                                                                                                                              |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openspec validate --all --strict`                                     | 退出 0；活动变更与现行开发协作规范共 2 项通过、0 项失败。`skip_specs: true` 继续表示本阶段仅设计与文档整理，不生成未实现的行为规范。                                                                                  |
+| `openspec status --change define-project-structure --json`             | proposal、design 为 done，specs 为 skipped，tasks 为 ready；规划尚未完成，未创建实施 tasks。                                                                                                                          |
+| `openspec instructions apply --change define-project-structure --json` | 读取成功，apply 为 blocked、tasks 为空；没有启动业务代码重构。                                                                                                                                                        |
+| Python 3 一次性迁移完整性检查                                          | 35 个议题完整入索引；除有意更新的 A1/A6 外，16 个 A/B 议题正文以及 17 个 C/D 议题的原范围、产品依据和待决问题均保留；4 份配套文件的原内容及历史决议保留。迁移仅调整相对链接及原总文档章节引用；A1/A6 按本次确认审阅。 |
+| Python 3 一次性 Markdown 引用与范围检查                                | 353 处本地链接及锚点有效；最终 49 个变更文件限于 docs、AGENTS.md、OpenSpec 配置和当前变更，文件名为英文；未修改任何 README、业务代码、运行依赖或 DSH 基线。                                                           |
+| 只读导出运行补丁清单并统计版本声明                                     | 当前基线 `dsh-v0.2.1-rc.2`；实际选择 24 组补丁，版本清单有 343 个 DSH 包声明。声明数不代表安装数，保留原历史快照并在 A1 中另注本次复核口径。                                                                          |
+| `git diff --check`                                                     | 退出 0。                                                                                                                                                                                                              |
 
 限制与未执行项：此前探索运行 `node scripts/核对DSH依赖.mjs` 因当前工作树缺少 `@deepseek-ai/dsh/package.json` 未能核验安装图；本轮不安装或升级依赖，未执行产品构建、类型检查、升级兼容或数据迁移测试。只验证文档拆分与记录一致性，不能据此声称新的引擎边界已实现或运行升级已通过。
 
@@ -43,12 +43,30 @@
 
 交付对应关系：[A6 正式规范](../../../docs/architecture/foundation/a6-project-structure-and-ai-development.md)记录六条要求和确认边界，由 74 行收敛到 46 行；[design.md](design.md#决策记录)追加 A6-D04，保留旧确认行及来源。提案、决议索引、架构与产品议题入口同步为原则已定稿，根规则、开发流程和 OpenSpec 背景引用同一份规范。产品原文仅同步议题 8 状态及既有渐进改名原则的后续安排。
 
-| 命令 / 检查 | 实际结果 |
-| --- | --- |
-| `openspec validate --all --strict` | 退出 0；活动变更和现行开发协作规范共 2 项通过、0 项失败。 |
-| `openspec status --change define-project-structure --json` | proposal、design 为 done，specs 为 skipped，tasks 为 ready；未创建实施任务。A6 原则定稿与 CLI 的实施规划状态分别记录。 |
-| `openspec instructions apply --change define-project-structure --json` | 读取成功；新 A6 引用及“边界内细节自主完成”进入指令上下文。apply 为 blocked、任务为空，没有执行代码实施。 |
-| Python 3 一次性内容、Markdown 引用与范围检查 | 六项原则完整、各入口定稿状态一致，历史 A1-D01 和 A6-D01/D02/D03 决策行原样保留；本轮修改文件的本地链接及锚点有效，范围限于规则、docs、OpenSpec 配置及现有变更，文件名为英文。CLAUDE.md 仍链接 AGENTS.md，共享规则未加入个人语言或分支前缀偏好。 |
-| 差异审阅与 `git diff --check` | 六条确认没有升级为指定工具、每领域一个插件或固定 PR 行数；检查通过。README、业务代码、运行依赖及 DSH 基线均未修改。 |
+| 命令 / 检查                                                            | 实际结果                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openspec validate --all --strict`                                     | 退出 0；活动变更和现行开发协作规范共 2 项通过、0 项失败。                                                                                                                                                                                       |
+| `openspec status --change define-project-structure --json`             | proposal、design 为 done，specs 为 skipped，tasks 为 ready；未创建实施任务。A6 原则定稿与 CLI 的实施规划状态分别记录。                                                                                                                          |
+| `openspec instructions apply --change define-project-structure --json` | 读取成功；新 A6 引用及“边界内细节自主完成”进入指令上下文。apply 为 blocked、任务为空，没有执行代码实施。                                                                                                                                        |
+| Python 3 一次性内容、Markdown 引用与范围检查                           | 六项原则完整、各入口定稿状态一致，历史 A1-D01 和 A6-D01/D02/D03 决策行原样保留；本轮修改文件的本地链接及锚点有效，范围限于规则、docs、OpenSpec 配置及现有变更，文件名为英文。CLAUDE.md 仍链接 AGENTS.md，共享规则未加入个人语言或分支前缀偏好。 |
+| 差异审阅与 `git diff --check`                                          | 六条确认没有升级为指定工具、每领域一个插件或固定 PR 行数；检查通过。README、业务代码、运行依赖及 DSH 基线均未修改。                                                                                                                             |
 
 限制与后续：本轮完成规范留档，不执行产品构建、类型检查、行为测试或 DSH 升级验证。统一检查入口和代码重构尚未实施；A1 的引擎语义及其他议题继续独立讨论。现有变更保持活动状态，没有新建任务、增量规范或归档；后续开发按完整功能另建变更并记录实际验收。
+
+## 2026-11-16：A1 创造模式与扩展兼容补齐
+
+基线：`765996db`。用户讨论保留创造模式、自定义扩展和前端菜单能力后，要求“补齐A1”。本轮形成 A1-D02，保留 A1-D01；只补齐架构与 OpenSpec 记录，不实施引擎升级或扩展加载改造。
+
+交付对应关系：[A1](../../../docs/architecture/foundation/a1-execution-engine.md)汇总已定原则及尚未确认的四项建议；[扩展专题](../../../docs/architecture/foundation/a1-extension-compatibility.md)说明 Host/Client、菜单页面、受控热加载、权限和回归底线；[接入依据](../../../docs/architecture/foundation/a1-dsh-integration-baseline.md)区分历史统计、本轮静态证据与上游公开能力。三个文件分别为 45、49、43 行，避免把全部细节追加到主文档。架构总览、导航、决议、C9、D1 和本变更的 proposal/design 同步范围与状态。
+
+| 命令 / 检查                                                | 实际结果                                                                                                                                                                         |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:quality --base 765996db`                       | 退出 0；本轮改动的 Markdown 格式检查通过，无需对文档运行源码 ESLint。                                                                                                            |
+| `openspec validate --all --strict`                         | 退出 0；活动变更和现行开发协作规范共 2 项通过、0 项失败，`skip_specs: true` 继续适用于本次文档变更。                                                                             |
+| `openspec status --change define-project-structure --json` | proposal、design 为 done，specs 为 skipped，tasks 为 ready，规划未完成；未创建实施 tasks，未归档或同步未实施能力。                                                               |
+| Python 3 一次性 Markdown 引用、来源与范围检查              | 本轮修改文件的本地链接及锚点有效，新增文件名为英文；只涉及 docs 和现有变更的文档。新增内容未包含私有参考资料的名称、路径或链接，历史 A1-D01 和 A6-D01/D02/D03/D04 决策内容保留。 |
+| 上游公开资料核对                                           | 9 个固定标签或提交的 GitHub 文件读取成功；核对持久安装与临时运行、HMR 条件、独立浏览器上下文、插槽渲染与生命周期、升级接口迁移。公开来源集中列在接入依据中。                     |
+| 当前代码只读复核                                           | 创造模式仍保留，宿主与前端 HMR 关闭；侧栏已声明扩展菜单插槽但没有渲染该入口。记录为待补齐差距，没有写成已验证兼容。                                                              |
+| 差异审阅与 `git diff --check`                              | 通过。README、产品原文、共享规则、业务代码、依赖和 DSH 固定基线均未修改；A1 其余重要选择仍标为建议。                                                                             |
+
+限制与后续：没有执行产品构建、类型检查、插件安装、浏览器交互、热加载或 DSH 升级测试，本轮文档检查不能证明这些运行行为成立。A1 的引擎支持范围、版本渠道、分叉取舍与业务运行时权责继续讨论；权限、安全、导航位置及迁移策略由相关议题补齐。现有变更保持活动状态，后续实施按具体功能另建变更。
