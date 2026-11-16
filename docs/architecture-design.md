@@ -18,11 +18,13 @@ A1 已于 2026-11-16 在原则层面定稿：沿用升级适配与[扩展兼容]
 
 A2 已于 2026-11-16 在原则层面定稿：本地与云端采用单机 Compose 标准组合，确认进程、平台目标、网络访问、可选增强及企业互通边界。详见 [A2 原则与拓扑](architecture/foundation/a2-deployment-topology.md)、[部署现状](architecture/foundation/a2-deployment-baseline.md)和[确认记录](../openspec/changes/archive/2026-11-16-finalize-a2-deployment-topology/design.md#决策记录)。部署改造和目标平台验收尚未完成。
 
+A3 已于 2026-11-16 在原则层面定稿：业务主库、文件、DSH 数据、版本与迁移、配置与凭据、检索与记忆、备份导出清除按七条方向推进。详见 [A3 原则](architecture/foundation/a3-data-and-storage.md)、[存储现状](architecture/foundation/a3-storage-baseline.md)和[确认记录](../openspec/changes/archive/2026-11-16-finalize-a3-data-storage/design.md#决策记录)。运行改造与恢复验收尚未完成；[密钥与凭据管理](architecture/foundation/a5-credentials-and-secrets.md)由 A5 继续讨论。
+
 A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界、启动与插件、检查与测试、接口与文案、重构推进六项规范。边界内实现细节随功能补充，不再逐项请求批准；具体执行语义随功能设计，其他架构议题继续分别讨论。业务代码重构未开始。确认记录见 [define-project-structure](../openspec/changes/define-project-structure/design.md)。
 
 ## 讨论顺序
 
-接下来可从 A3 开始明确尚未定稿的地基议题，A7 的分支合并问题可以提前单独讨论；A0、A1、A2、A6 已定原则直接沿用，涉及引擎能力时遵循 A1。之后从 B0 的领域模型开始讨论平台核心，再逐个展开业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
+接下来可从 A4 开始明确尚未定稿的地基议题，A7 的分支合并问题可以提前单独讨论；A0、A1、A2、A3、A6 已定原则直接沿用，涉及引擎能力时遵循 A1。之后从 B0 的领域模型开始讨论平台核心，再逐个展开业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
 
 ## 地基
 
@@ -31,7 +33,7 @@ A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界�
 | A0   | [架构原则、质量目标和容量假设](architecture/foundation/a0-principles-and-quality.md)         | —                    | 原则已定稿；容量目标待实测，具体选型分议题推进 |
 | A1   | [执行引擎：和 DSH、Cordis 的关系](architecture/foundation/a1-execution-engine.md)            | A0                   | 原则已定稿；接口与运行验证随功能补齐           |
 | A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 原则已定稿；部署改造与目标平台验收待实施       |
-| A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1               | 待讨论                                         |
+| A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1、A2           | 原则已定稿；存储改造、迁移与恢复验收待实施     |
 | A4   | [身份、工作空间和租户（地基部分）](architecture/foundation/a4-identity-and-tenancy.md)       | A0、A3               | 待讨论                                         |
 | A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A2、A4               | 待讨论                                         |
 | A6   | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始 |
