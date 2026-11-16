@@ -1,0 +1,22 @@
+# Dependencies, build output and local runtime data.
+**/node_modules/**
+packages/**/lib/**
+packages/cli/libexec/**
+**/dist/**
+**/coverage/**
+.runtime/**
+**/.cache/**
+**/venv/**
+pnpm-lock.yaml
+
+# Generated/upstream content and fixtures can require byte-for-byte fidelity.
+.agents/**
+.claude/**
+CLAUDE.md
+**/fixtures/**
+**/__snapshots__/**
+packages/harness-dsh/compat/**
+config/dsh-package-versions.json
+
+# README cleanup is deferred by the current documentation scope.
+**/README*

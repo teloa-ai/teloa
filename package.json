@@ -7,6 +7,12 @@
     "node": "^22.19.0 || >=24.0.0"
   },
   "scripts": {
+    "format": "prettier --write",
+    "format:check": "prettier --check .",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint --fix --max-warnings 0",
+    "check:quality": "node scripts/check-quality.mjs",
+    "test:quality": "node --test scripts/tests/check-quality.test.mjs",
     "test:repo": "node --test \"tests/DSH可选依赖基线.test.js\" \"tests/DSH可选插件准备.test.js\" \"tests/DSH右栏类型依赖.test.js\" \"tests/DSH版本声明.test.js\" \"tests/DSH组合安全钉.test.js\" \"tests/DSH预设准备验证.test.js\" \"tests/Dockerfile复制源.test.js\" \"tests/acceptance-process.test.js\" \"tests/container-config.test.js\" \"tests/container-proxy.test.js\" \"tests/database-setup.test.js\" \"tests/dsh-security-baseline.test.js\" \"tests/native-runtime.test.mjs\" \"tests/plain-language-copy.test.js\" \"tests/ptc预设真实工具面.test.mjs\" \"tests/repository-test-entrypoints.test.js\" \"tests/宿主就绪自检.test.js\" \"tests/本地嵌入权重不入库.test.js\" \"tests/正式数据准备边界.test.js\" \"tests/行业资源类型一致性.test.js\" \"tests/release-package.test.js\" \"tests/public-web-access.test.js\"",
     "check:dsh": "node scripts/核对DSH依赖.mjs",
     "check:browser-compat": "node --test packages/harness-dsh/tests/native-browser-sandbox.test.ts",
@@ -30,17 +36,23 @@
     "release:pack": "node scripts/生成发行包.mjs"
   },
   "devDependencies": {
-    "clsx": "2.1.1",
-    "lucide-react": "1.41.0",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
-    "vite": "5.4.21",
-    "typescript": "5.9.3",
-    "tsdown": "0.22.2",
-    "lightningcss": "1.32.0",
+    "@deepseek-ai/dsh": "0.2.1-rc.2",
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.0.0",
     "@types/react": "18.3.1",
     "@types/react-dom": "18.3.1",
-    "@types/node": "24.0.0",
-    "@deepseek-ai/dsh": "0.2.1-rc.2"
+    "clsx": "2.1.1",
+    "eslint": "10.15.0",
+    "eslint-config-prettier": "10.1.8",
+    "globals": "17.14.0",
+    "lightningcss": "1.32.0",
+    "lucide-react": "1.41.0",
+    "prettier": "3.10.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "tsdown": "0.22.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.72.2",
+    "vite": "5.4.21"
   }
 }

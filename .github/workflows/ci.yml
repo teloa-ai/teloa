@@ -49,6 +49,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          fetch-depth: ${{ matrix.suite == 'checks' && '0' || '1' }}
       - name: Free unused hosted SDKs for PostgreSQL tests
         if: runner.environment == 'github-hosted' && runner.os == 'Linux' && matrix.suite != 'bindings'
         shell: bash
@@ -71,6 +72,18 @@ jobs:
           node-version: '24.22.1'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check changed file quality
+        if: matrix.suite == 'checks'
+        env:
+          QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$QUALITY_BASE" =~ ^0+$ ]]; then
+            pnpm check:quality --all
+          else
+            pnpm check:quality --base "$QUALITY_BASE"
+          fi
+      - run: pnpm test:quality
+        if: matrix.suite == 'checks'
       - run: pnpm build
       - run: pnpm check:client
         if: matrix.suite == 'checks'
