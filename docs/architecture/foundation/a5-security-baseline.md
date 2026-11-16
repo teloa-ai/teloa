@@ -1,0 +1,26 @@
+# A5 安全讨论的历史与现状依据
+
+[A5 安全底座](a5-security-foundation.md) · [凭据专题](a5-credentials-and-secrets.md)
+
+本轮整理日期：2026-11-16；当前代码基线：`11738773`。本文件用于区分讨论线索、静态披露和已定目标，不是安全审计报告，也未执行运行测试。
+
+## 历史盘点的适用范围
+
+[历史快照](../baseline-snapshot.md)的基线为 `ccfdb5eb`（2026-11-13，评估于 2026-11-14）。A5 旧稿在该口径下描述会话沙箱、执行器容器、网络出口限制、令牌网页入口、凭据存储和 npm 平台扩展。实施时应分别核对实际调用路径与配置，不把旧盘点当作所有入口均已隔离或保护的证明。
+
+旧稿中的“主密钥按钥匙串、文件、明文三档保存”不能作为当前已验证行为引用：当前凭据实现有独立的密钥来源、存储状态与历史明文处理路径，需要按具体分支判断。本次不复述为现行安全承诺，相关实现入口见[提供方](../../../packages/harness-dsh/src/credentials/provider.ts)和[密钥来源](../../../packages/harness-dsh/src/credentials/key-sources.ts)。
+
+## 本轮读取的静态证据
+
+| 资料                                         | 能确认的文档或源码事实                                                      | 不能据此确认                                           |
+| -------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------ |
+| [SECURITY.md](../../../SECURITY.md) 沙箱条目 | 披露固定的部署默认值及原生 /permission 可切换 danger-full-access 的已知边界 | 新 A5 已禁止该入口，或所有执行路径都无法访问宿主       |
+| [SECURITY.md](../../../SECURITY.md) 遥测条目 | 披露会话上传关闭，以及正式入口产品事件默认参与、无应用内关闭开关            | 本轮已改为自愿上报；该改变仍是 A5 建议                 |
+| [A4 入口依据](a4-identity-baseline.md)       | 存在 DSH webserver 包装与运行准入接线                                       | 统一账号登录与完整网页安全防护已经通过验收             |
+| [A1 扩展兼容](a1-extension-compatibility.md) | 保留创造模式、Host/Client 和受控热加载方向；Cordis 不承担安全隔离           | 自定义扩展已完成兼容重构，或同进程插件有强制细粒度隔离 |
+
+## 公开参考与后续核验
+
+查阅日期：2026-11-16。OWASP 的[授权](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)、[秘密管理](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html)和[提示注入](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html)资料用于核对服务端检查、最小权限、秘密生命周期及模型外的执行约束，不决定 Teloa 的产品取舍。
+
+A5 确认并进入实施后，应按受影响路径验证隔离、网络范围、秘密不外泄、登录与撤销、扩展信任边界及上报开关。文档和 OpenSpec 检查均不代替这些测试。
