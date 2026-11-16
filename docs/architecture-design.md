@@ -12,23 +12,23 @@
 
 ## 当前进度
 
-A0 已于 2026-11-16 在原则层面定稿，确定质量取舍、恢复边界、技术栈方向、组件策略与验收方式；设计量级不等于已经验证的容量。详见 [A0 原则](architecture/foundation/a0-principles-and-quality.md)、[容量与验收](architecture/foundation/a0-capacity-and-validation.md)及[组件策略](architecture/foundation/a0-component-policy.md)，确认来源见 [A0 决策记录](../openspec/changes/archive/2026-11-16-finalize-a0-architecture-principles/design.md#决策记录)。A1 继续讨论引擎支持范围、版本渠道与运行时权责。
+A0 已于 2026-11-16 在原则层面定稿，确定质量取舍、恢复边界、技术栈方向、组件策略与验收方式；设计量级不等于已经验证的容量。详见 [A0 原则](architecture/foundation/a0-principles-and-quality.md)、[容量与验收](architecture/foundation/a0-capacity-and-validation.md)及[组件策略](architecture/foundation/a0-component-policy.md)，确认来源见 [A0 决策记录](../openspec/changes/archive/2026-11-16-finalize-a0-architecture-principles/design.md#决策记录)。A1 已收口，当前进入 A2 的部署形态与运行拓扑讨论。
 
-A1 已补充[创造模式与扩展兼容](architecture/foundation/a1-extension-compatibility.md)：保留自定义平台扩展，明确 Host/Client 分工、前端入口和受控热加载方向；[接入现状](architecture/foundation/a1-dsh-integration-baseline.md)独立记录本轮代码证据及上游公开依据。确认见 [A1-D02](../openspec/changes/define-project-structure/design.md#决策记录)，设计确认不代表当前已支持热加载或所有社区扩展。
+A1 已于 2026-11-16 在原则层面定稿：沿用升级适配与[扩展兼容](architecture/foundation/a1-extension-compatibility.md)，补充 DSH 主引擎支持、正式版优先且允许经验证的候选版、暂不维护长期分叉，以及 Teloa 业务与 DSH 执行的权责。确认见 [A1-D01–D06](../openspec/changes/define-project-structure/design.md#决策记录)；[接入现状](architecture/foundation/a1-dsh-integration-baseline.md)保留静态证据，设计定稿不代表代码已实现或升级验证通过。
 
-A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界、启动与插件、检查与测试、接口与文案、重构推进六项规范。边界内实现细节随功能补充，不再逐项请求批准；A1 的引擎语义及其他架构议题继续分别讨论。业务代码重构未开始。确认记录见 [define-project-structure](../openspec/changes/define-project-structure/design.md)。
+A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界、启动与插件、检查与测试、接口与文案、重构推进六项规范。边界内实现细节随功能补充，不再逐项请求批准；具体执行语义随功能设计，其他架构议题继续分别讨论。业务代码重构未开始。确认记录见 [define-project-structure](../openspec/changes/define-project-structure/design.md)。
 
 ## 讨论顺序
 
-接下来按 A1 → A8 明确尚未定稿的地基议题，A7 的分支合并问题可以提前单独讨论；A0、A6 已定原则直接沿用，涉及引擎能力时与 A1 联动。之后从 B0 的领域模型开始讨论平台核心，再逐个展开业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
+接下来从 A2 开始明确尚未定稿的地基议题，A7 的分支合并问题可以提前单独讨论；A0、A1、A6 已定原则直接沿用，涉及引擎能力时遵循 A1。之后从 B0 的领域模型开始讨论平台核心，再逐个展开业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
 
 ## 地基
 
 | 编号 | 议题                                                                                         | 前置议题             | 状态                                           |
 | ---- | -------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------- |
 | A0   | [架构原则、质量目标和容量假设](architecture/foundation/a0-principles-and-quality.md)         | —                    | 原则已定稿；容量目标待实测，具体选型分议题推进 |
-| A1   | [执行引擎：和 DSH、Cordis 的关系](architecture/foundation/a1-execution-engine.md)            | A0                   | 部分已定：升级、适配与扩展方向；其余边界待确认 |
-| A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 待讨论                                         |
+| A1   | [执行引擎：和 DSH、Cordis 的关系](architecture/foundation/a1-execution-engine.md)            | A0                   | 原则已定稿；接口与运行验证随功能补齐           |
+| A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 当前讨论；部署与运行拓扑尚未定案               |
 | A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1               | 待讨论                                         |
 | A4   | [身份、工作空间和租户（地基部分）](architecture/foundation/a4-identity-and-tenancy.md)       | A0、A3               | 待讨论                                         |
 | A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A2、A4               | 待讨论                                         |

@@ -21,11 +21,11 @@
 
 ## 后续分工
 
-| 议题                                                                                                          | 承接内容                                                   |
-| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| [A1 执行引擎](a1-execution-engine.md)                                                                         | DSH 的具体职责、执行契约、扩展和升级策略；下一项进入本议题 |
-| [A2 部署](a2-deployment-topology.md)、[A3 存储](a3-data-and-storage.md)、[A5 安全](a5-security-foundation.md) | 默认部署组合、资源预算、数据与备份、隔离及网络边界         |
-| [B3 运行时](../core/b3-execution-runtime.md)、[B5 调度](../core/b5-events-scheduling-and-notifications.md)    | 排队、并发、重试、暂停恢复与 Temporal 等编排选型           |
-| [B4 记忆](../core/b4-context-and-memory.md)、[B7 观测](../core/b7-observability-and-audit.md)                 | 可选记忆的接入与退出，以及运行追踪和验收证据               |
+| 议题                                                                                                          | 承接内容                                           |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| [A1 执行引擎](a1-execution-engine.md)                                                                         | DSH 的具体职责、执行契约、扩展和升级策略           |
+| [A2 部署](a2-deployment-topology.md)、[A3 存储](a3-data-and-storage.md)、[A5 安全](a5-security-foundation.md) | 默认部署组合、资源预算、数据与备份、隔离及网络边界 |
+| [B3 运行时](../core/b3-execution-runtime.md)、[B5 调度](../core/b5-events-scheduling-and-notifications.md)    | 排队、并发、重试、暂停恢复与 Temporal 等编排选型   |
+| [B4 记忆](../core/b4-context-and-memory.md)、[B7 观测](../core/b7-observability-and-audit.md)                 | 可选记忆的接入与退出，以及运行追踪和验收证据       |
 
 当前没有阻塞 A0 原则定稿的待决项。后续议题按上述依据设计，重要新取舍仍需确认；具体实现和验收通过相应 OpenSpec 变更落实。
