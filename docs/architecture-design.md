@@ -12,66 +12,68 @@
 
 ## 当前进度
 
+A0 已于 2026-11-16 在原则层面定稿，确定质量取舍、恢复边界、技术栈方向、组件策略与验收方式；设计量级不等于已经验证的容量。详见 [A0 原则](architecture/foundation/a0-principles-and-quality.md)、[容量与验收](architecture/foundation/a0-capacity-and-validation.md)及[组件策略](architecture/foundation/a0-component-policy.md)，确认来源见 [A0 决策记录](../openspec/changes/archive/2026-11-16-finalize-a0-architecture-principles/design.md#决策记录)。下一项进入 A1，沿用已定升级目标与适配原则，继续讨论职责、扩展及升级边界。
+
 A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界、启动与插件、检查与测试、接口与文案、重构推进六项规范。边界内实现细节随功能补充，不再逐项请求批准；A1 的引擎语义及其他架构议题继续分别讨论。业务代码重构未开始。确认记录见 [define-project-structure](../openspec/changes/define-project-structure/design.md)。
 
 ## 讨论顺序
 
-优先按 A0 → A8 明确尚未定稿的地基议题，A7 的分支合并问题可以提前单独讨论；A6 已定原则直接沿用，涉及引擎能力时与 A1 联动。之后从 B0 的领域模型开始讨论平台核心，再逐个展开业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
+接下来按 A1 → A8 明确尚未定稿的地基议题，A7 的分支合并问题可以提前单独讨论；A0、A6 已定原则直接沿用，涉及引擎能力时与 A1 联动。之后从 B0 的领域模型开始讨论平台核心，再逐个展开业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
 
 ## 地基
 
-| 编号 | 议题 | 前置议题 | 状态 |
-| --- | --- | --- | --- |
-| A0 | [架构原则、质量目标和容量假设](architecture/foundation/a0-principles-and-quality.md) | — | 待讨论 |
-| A1 | [执行引擎：和 DSH、cordis 的关系](architecture/foundation/a1-execution-engine.md) | A0 | 部分已定：升级目标与适配原则；细节待讨论 |
-| A2 | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md) | A0、A1 | 待讨论 |
-| A3 | [数据和存储](architecture/foundation/a3-data-and-storage.md) | A0、A1 | 待讨论 |
-| A4 | [身份、工作空间和租户（地基部分）](architecture/foundation/a4-identity-and-tenancy.md) | A0、A3 | 待讨论 |
-| A5 | [安全底座](architecture/foundation/a5-security-foundation.md) | A2、A4 | 待讨论 |
-| A6 | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始 |
-| A7 | [合并业务包分支，以及升级策略](architecture/foundation/a7-release-and-upgrades.md) | A3、A4、A6 | 待讨论 |
-| A8 | [社区版和企业版的代码边界](architecture/foundation/a8-edition-boundaries.md) | A1、A4、A6 | 待讨论 |
+| 编号 | 议题                                                                                         | 前置议题             | 状态                                             |
+| ---- | -------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------ |
+| A0   | [架构原则、质量目标和容量假设](architecture/foundation/a0-principles-and-quality.md)         | —                    | 原则已定稿；容量目标待实测，具体选型分议题推进   |
+| A1   | [执行引擎：和 DSH、cordis 的关系](architecture/foundation/a1-execution-engine.md)            | A0                   | 当前讨论；升级目标与适配原则已定，其余边界待确认 |
+| A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 待讨论                                           |
+| A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1               | 待讨论                                           |
+| A4   | [身份、工作空间和租户（地基部分）](architecture/foundation/a4-identity-and-tenancy.md)       | A0、A3               | 待讨论                                           |
+| A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A2、A4               | 待讨论                                           |
+| A6   | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始   |
+| A7   | [合并业务包分支，以及升级策略](architecture/foundation/a7-release-and-upgrades.md)           | A3、A4、A6           | 待讨论                                           |
+| A8   | [社区版和企业版的代码边界](architecture/foundation/a8-edition-boundaries.md)                 | A1、A4、A6           | 待讨论                                           |
 
 ## 平台核心
 
-| 编号 | 议题 | 前置议题 | 状态 |
-| --- | --- | --- | --- |
-| B0 | [核心领域模型、可见范围和状态](architecture/core/b0-domain-model.md) | A3、A4 | 待讨论 |
-| B1 | [资源、版本和变更](architecture/core/b1-resource-versioning.md) | A3、A4、B0 | 待讨论 |
-| B2 | [授权和审批](architecture/core/b2-authorization-and-approval.md) | A4、A5、B1 | 待讨论 |
-| B3 | [执行运行时：任务执行、额度、暂停和恢复](architecture/core/b3-execution-runtime.md) | A1、A3、B2 | 待讨论 |
-| B4 | [上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md) | A3、B1、B6 | 待讨论 |
-| B5 | [事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md) | A3、B3 | 待讨论 |
-| B6 | [模型接入](architecture/core/b6-model-integration.md) | A1 | 待讨论 |
-| B7 | [可观测性和操作记录](architecture/core/b7-observability-and-audit.md) | A3、A4 | 待讨论 |
-| B8 | [提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md) | A6、B6 | 待讨论 |
+| 编号 | 议题                                                                                | 前置议题   | 状态   |
+| ---- | ----------------------------------------------------------------------------------- | ---------- | ------ |
+| B0   | [核心领域模型、可见范围和状态](architecture/core/b0-domain-model.md)                | A3、A4     | 待讨论 |
+| B1   | [资源、版本和变更](architecture/core/b1-resource-versioning.md)                     | A3、A4、B0 | 待讨论 |
+| B2   | [授权和审批](architecture/core/b2-authorization-and-approval.md)                    | A4、A5、B1 | 待讨论 |
+| B3   | [执行运行时：任务执行、额度、暂停和恢复](architecture/core/b3-execution-runtime.md) | A1、A3、B2 | 待讨论 |
+| B4   | [上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md)                | A3、B1、B6 | 待讨论 |
+| B5   | [事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)     | A3、B3     | 待讨论 |
+| B6   | [模型接入](architecture/core/b6-model-integration.md)                               | A1         | 待讨论 |
+| B7   | [可观测性和操作记录](architecture/core/b7-observability-and-audit.md)               | A3、A4     | 待讨论 |
+| B8   | [提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)            | A6、B6     | 待讨论 |
 
 ## 业务模块
 
-| 编号 | 议题 | 前置议题 | 状态 |
-| --- | --- | --- | --- |
-| C1 | [工作空间和业务团队](architecture/modules/c1-workspaces-and-teams.md) | A3、A4、B0、B1 | 待排期 |
-| C2 | [员工和员工模板](architecture/modules/c2-employees-and-templates.md) | B1、B2 | 待排期 |
-| C3 | [Teloa 助手](architecture/modules/c3-teloa-assistant.md) | B2、B4、B5 | 待排期 |
-| C4 | [对话和协作群](architecture/modules/c4-conversations-and-groups.md) | B3、B4 | 待排期 |
-| C5 | [任务、验收和交接](architecture/modules/c5-tasks-and-handoffs.md) | B2、B3、B8 | 待排期 |
-| C6 | [项目](architecture/modules/c6-projects.md) | B2、B3、B4 | 待排期 |
-| C7 | [持续计划和任务模板](architecture/modules/c7-plans-and-task-templates.md) | B3、B5 | 待排期 |
-| C8 | [业务数据](architecture/modules/c8-business-data.md) | A3、B1、B2 | 待排期 |
-| C9 | [应用、技能和平台扩展](architecture/modules/c9-applications-skills-and-extensions.md) | A5、B1、B2 | 待排期 |
-| C10 | [市场和分发](architecture/modules/c10-marketplace-and-distribution.md) | A5、B1 | 待排期 |
-| C11 | [资料、记忆和成果](architecture/modules/c11-knowledge-memory-and-deliverables.md) | A3、B1、B4 | 待排期 |
+| 编号 | 议题                                                                                  | 前置议题       | 状态   |
+| ---- | ------------------------------------------------------------------------------------- | -------------- | ------ |
+| C1   | [工作空间和业务团队](architecture/modules/c1-workspaces-and-teams.md)                 | A3、A4、B0、B1 | 待排期 |
+| C2   | [员工和员工模板](architecture/modules/c2-employees-and-templates.md)                  | B1、B2         | 待排期 |
+| C3   | [Teloa 助手](architecture/modules/c3-teloa-assistant.md)                              | B2、B4、B5     | 待排期 |
+| C4   | [对话和协作群](architecture/modules/c4-conversations-and-groups.md)                   | B3、B4         | 待排期 |
+| C5   | [任务、验收和交接](architecture/modules/c5-tasks-and-handoffs.md)                     | B2、B3、B8     | 待排期 |
+| C6   | [项目](architecture/modules/c6-projects.md)                                           | B2、B3、B4     | 待排期 |
+| C7   | [持续计划和任务模板](architecture/modules/c7-plans-and-task-templates.md)             | B3、B5         | 待排期 |
+| C8   | [业务数据](architecture/modules/c8-business-data.md)                                  | A3、B1、B2     | 待排期 |
+| C9   | [应用、技能和平台扩展](architecture/modules/c9-applications-skills-and-extensions.md) | A5、B1、B2     | 待排期 |
+| C10  | [市场和分发](architecture/modules/c10-marketplace-and-distribution.md)                | A5、B1         | 待排期 |
+| C11  | [资料、记忆和成果](architecture/modules/c11-knowledge-memory-and-deliverables.md)     | A3、B1、B4     | 待排期 |
 
 ## 入口
 
-| 编号 | 议题 | 前置议题 | 状态 |
-| --- | --- | --- | --- |
-| D1 | [网页工作台](architecture/entrypoints/d1-web-workbench.md) | A1、A6 | 待排期 |
-| D2 | [IM 渠道（产品议题 15）](architecture/entrypoints/d2-im-channels.md) | A4、B5 | 待排期 |
-| D3 | [语音和硬件设备（议题 12 的一部分）](architecture/entrypoints/d3-voice-and-devices.md) | B6 | 待排期 |
-| D4 | [员工各自的电脑（议题 12 的一部分）](architecture/entrypoints/d4-employee-environments.md) | A2、A5 | 待排期 |
-| D5 | [对外接口和 SDK](architecture/entrypoints/d5-api-and-sdk.md) | A4、B3 | 待排期 |
-| D6 | [本地和云端互通（企业版，预留）](architecture/entrypoints/d6-deployment-interoperability.md) | A2、A4 | 待排期 |
+| 编号 | 议题                                                                                         | 前置议题 | 状态   |
+| ---- | -------------------------------------------------------------------------------------------- | -------- | ------ |
+| D1   | [网页工作台](architecture/entrypoints/d1-web-workbench.md)                                   | A1、A6   | 待排期 |
+| D2   | [IM 渠道（产品议题 15）](architecture/entrypoints/d2-im-channels.md)                         | A4、B5   | 待排期 |
+| D3   | [语音和硬件设备（议题 12 的一部分）](architecture/entrypoints/d3-voice-and-devices.md)       | B6       | 待排期 |
+| D4   | [员工各自的电脑（议题 12 的一部分）](architecture/entrypoints/d4-employee-environments.md)   | A2、A5   | 待排期 |
+| D5   | [对外接口和 SDK](architecture/entrypoints/d5-api-and-sdk.md)                                 | A4、B3   | 待排期 |
+| D6   | [本地和云端互通（企业版，预留）](architecture/entrypoints/d6-deployment-interoperability.md) | A2、A4   | 待排期 |
 
 ## 配套索引
 
