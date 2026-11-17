@@ -6,6 +6,10 @@
 
 确认来源：用户在六项建议之后回复“扩展这部分就按这六条来，单独整理到文档里，同步调整 A1 和 A5，企业版细节先不展开”。完整范围与理由见 [OpenSpec 决策记录](../../../openspec/changes/archive/2026-11-16-define-extension-isolation/design.md#决策记录)。本结论细化 A1-D02，并将 A5 原待确认的扩展信任方向收口；其余安全方向不随之获批。
 
+## Teloa Node 补充范围
+
+已确认的[节点可信边界](a2-teloa-node/access-and-credentials.md#可信边界node-d07)要求平台保留业务授权和凭据发放检查，节点身份不授予平台管理权。共享系统账号下的扩展、Shell 与 Node 不自动互相隔离，仍需按实际系统权限验证。带前端扩展跨平台与 Node 接入按 [NODE-D10](a2-teloa-node/overview.md#已明确暂缓node-d10) 标为后续讨论，本轮不设计桥接或跨端加载机制；下列既有隔离与扩展目标保持有效。
+
 ## 1. Teloa 管规则，DSH 管插件机制（A5-D06）
 
 Teloa 负责安装归属、允许的能力、兼容检查、状态和操作记录；`harness-dsh` 将操作送到对应的扩展环境，复用 DSH Plugin Manager、包安装、配置装配与 Cordis 生命周期。业务模块不自行修改共享 Profile，也不另建一套插件引擎。
@@ -81,3 +85,7 @@ Profile 是运行配置，不是安全隔离机制；实际访问约束仍按下
 后续功能变更按交付范围至少验证：不同安装的配置与数据不串用；安装/构建和运行阶段均受约束；前端不能越权访问主工作台；员工未授权不能调用工具；停用和更新资源清理；加载失败与重启提示；一份安装更新不影响其他安装。多用户运行场景在对应版本实现时验收，不作为本次社区版已具备的能力。
 
 依据：[DSH Plugin Manager](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.1-rc.2/packages/boot/plugin-manager/README.md)说明 Profile 范围、宿主进程与 HMR 条件；[Docker 安全说明](https://docs.docker.com/engine/security/)说明隔离和配置边界；[MDN iframe](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox)说明浏览器沙箱约束。资料核对日期为 2026-11-16；上述 Teloa 设计以用户确认和决议记录为准，参考能力不替代实际验证。
+
+## 同团队共享环境的适用范围
+
+按 [NODE-D11](a2-teloa-node/alignment-review.md#同团队共享环境node-d11)，同团队员工可以共用工作环境，其中的可访问文件、扩展运行数据与凭据不承诺按员工隔离。前述安装归属、工作环境与平台管理资源的隔离仍有效；本例外不把用户扩展提升为平台可信代码，也不放宽其他用户的安装隔离。

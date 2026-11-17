@@ -42,3 +42,7 @@
 | [B5 事件与调度](b5-events-scheduling-and-notifications.md)、[B7 记录](b7-observability-and-audit.md) | 状态变化的事件、通知与必要记录；沿用已定实施优先级                           |
 
 企业组织、多租户和成员模型继续延后。旧稿中的表数量、状态枚举和现有服务划分只作为[历史快照](../baseline-snapshot.md)背景，不要求新架构沿用，也不把旧测试当作新模型验证。
+
+## Teloa Node 交叉边界审查
+
+Node 作为执行资源不改变上述业务对象与平台资源归属。[NODE-D11](../foundation/a2-teloa-node/alignment-review.md#同团队共享环境node-d11)明确同团队可共用执行环境，环境内不承诺员工文件、会话与可访问凭据相互隔离；平台受控入口仍按主体授权，不自动放宽跨团队共享或其他用户边界。上表可见范围与账号规则须结合这一后续确认的适用范围阅读。

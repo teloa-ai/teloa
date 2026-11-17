@@ -37,6 +37,12 @@
 
 确认来源：2026-11-16，用户对上述四条建议明确回复“ok，按这四条收口然后进入A2”。确认人：用户。选项与范围见[决策记录](../../../openspec/changes/define-project-structure/design.md#决策记录)。A1-D03–D06 将此前四项建议转为已定原则，保留 A1-D01、A1-D02；不扩大为代码实施、DSH 升级或具体部署方案的授权。
 
+## Teloa Node 执行边界补充
+
+2026-11-17 确认的 [Teloa Node 架构](a2-teloa-node/overview.md)将执行引擎放入独立工作节点，平台业务通过自身契约协作，`harness-dsh` 继续集中适配 DSH。A1-D03 的 DSH 单一主引擎范围保持不变；Claude Code、Codex 等其他引擎及相应模型请求路由暂不展开。
+
+模型调用从 Node 的环境发出，凭据依[节点凭据原则](a2-teloa-node/access-and-credentials.md)配置；可选外部能力优先通过工具、API 或公开扩展点接入，不据此授权改写 Agent 核心。带前端 DSH 扩展的跨平台/Node 接入明确后续讨论，既有创造模式与兼容扩展目标保留，不能将其写成已完成的跨端支持。
+
 ## 后续分工
 
 当前没有阻塞 A1 原则定稿的待决项，下一项进入 [A2 部署形态和运行拓扑](a2-deployment-topology.md)。普通实现细节在已定边界内自主完成，重要新取舍按 OpenSpec 确认。

@@ -6,6 +6,10 @@
 
 前置议题：[A1](a1-execution-engine.md)、[A2](a2-deployment-topology.md)、[A3](a3-data-and-storage.md)、[A4](a4-identity-and-tenancy.md)。独立专题：[执行环境与设备接入](a5-execution-environments.md)、[远程设备调研](a5-remote-device-research.md)、[扩展隔离与热加载](a5-extension-isolation.md)、[密钥与凭据管理](a5-credentials-and-secrets.md)、[网络与外部内容](a5-network-and-external-content.md)、[网页防护](a5-web-security.md)、[安全记录与更新上报](a5-security-events-and-updates.md)、[实施顺序与代码归属](a5-security-delivery-plan.md)、[历史与现状依据](a5-security-baseline.md)。
 
+## Teloa Node 已定补充
+
+2026-11-17 确认 [NODE-D05–D07](a2-teloa-node/access-and-credentials.md)：节点配对与归属、平台和执行端共同校验；凭据默认平台托管，工具可明确选择环境自管；节点身份不授予平台管理权，同账号、目录或普通进程不证明互相隔离。运行改造未实施。容器节能和带前端扩展跨端接入按 [NODE-D10](a2-teloa-node/overview.md#已明确暂缓node-d10) 留到后续讨论，A5 原有低优先级限制继续有效。
+
 ## 沿用的边界
 
 - 保留创造模式、自定义及带前端的兼容平台扩展，支持受控热加载；生成或安装成功不自动获得运行及员工工具授权（A1）。
@@ -46,3 +50,5 @@ A5 原则层面已无阻塞待决项，下一项进入 [A7](a7-release-and-upgra
 A5 确定安全机制和不可越过的执行边界；[B2](../core/b2-authorization-and-approval.md)决定谁可授权、何时审批及撤权后的工作处理；[B7](../core/b7-observability-and-audit.md)设计完整记录体系；[C9](../modules/c9-applications-skills-and-extensions.md)细化应用、技能与扩展生命周期；[D1](../entrypoints/d1-web-workbench.md)承接界面，[D4](../entrypoints/d4-employee-environments.md)承接员工电脑。备份恢复与更新分别衔接 A3、A7。
 
 旧稿中“社区版仅允许官方扩展”的建议与 A1 已定能力不一致，不再作为本轮方案；是否支持社区扩展和是否允许 HTTP 均不重新提请决定。容器复用方式、主密钥具体来源、密码算法、响应头参数与供应链产物清单留在相关功能设计，不先锁定实现。
+
+与原产品和地基的对照见[节点对齐审查](a2-teloa-node/alignment-review.md)：NODE-D11 允许同团队共用环境并明确员工隔离例外；NODE-D12 将 Shell 作为普通工具授权，不分析其内部命令、脚本或在此层做网络访问控制。平台管理边界与其他用户隔离继续保留，不自动下发平台托管业务凭据给 Shell。
