@@ -2,6 +2,8 @@
 
 **后续范围更新（2026-11-17）：** 用户确认本次按新设计重新开发，不兼容旧 Teloa 逻辑、不承接旧数据或旧运行服务，重构完成时清除被替代的旧代码；见 [A7 重构边界](../../../docs/architecture/foundation/a7-reconstruction-boundary.md)及[新决策记录](../archive/2026-11-17-define-a7-reconstruction-boundary/design.md#决策记录)。下文保留原确认时间和来源；渐进改名仅适用于中间过程，旧数据迁移不再是本次重构任务。A7 的首次交付、版本组合及后续升级六项原则已于同日确认，见 [A7 总览](../../../docs/architecture/foundation/a7-release-and-upgrades.md)及[定稿记录](../archive/2026-11-17-finalize-a7-release-principles/design.md#决策记录)；具体实施与 DSH 适配仍需设计验证，历史验证不代表本轮运行验证。
 
+**A8 后续确认（2026-11-17）：** 社区与企业代码边界六项原则已确认，见 [A8](../../../docs/architecture/foundation/a8-edition-boundaries.md)及[本轮记录](../archive/2026-11-17-finalize-a8-edition-boundaries/design.md#决策记录)。企业功能、许可及版本间数据转换仍延后；B0 已定产品和架构直接沿用，只核对新增的重要决定。下文保留原讨论时点和来源，当前各议题状态以正式文档为准。
+
 ## Context
 
 动机和范围见 [proposal.md](proposal.md)。本变更记录 A6 工程规范及 A1 执行引擎原则；A1 的支持范围、版本渠道、分叉策略和业务权责已于本轮确认，讨论转入 A2。2026-11-16 用户确认六条建议，A6 在原则层面定稿；具体实现随功能设计，不再以预先列完包结构和接口字段作为定稿条件。

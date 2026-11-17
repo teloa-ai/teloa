@@ -28,9 +28,11 @@ A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界�
 
 A7 已于 2026-11-17 在原则层面定稿（A7-D01–D09）：本次重构不承接旧系统并清除旧代码；首次交付、版本组合、扩展兼容、新基线升级路径、主动升级与失败恢复按六条方向推进。详见 [A7 总览](architecture/foundation/a7-release-and-upgrades.md)和[确认记录](../openspec/changes/archive/2026-11-17-finalize-a7-release-principles/design.md#决策记录)。运行改造和验收仍待实施，A5 的显式开发条件不变。
 
+A8 已于 2026-11-17 在代码边界原则层面定稿（A8-D01–D06）：公共核心与私有企业增量仓库、集中装配、按需扩展、版本与能力及权限分开、扩展信任分类和组合验证。见 [A8 总览](architecture/foundation/a8-edition-boundaries.md)及[确认记录](../openspec/changes/archive/2026-11-17-finalize-a8-edition-boundaries/design.md#决策记录)。企业功能、许可和版本间数据转换延后，运行改造未实施。
+
 ## 讨论顺序
 
-A0–A7 已在各自范围内完成原则确认；A7 没有阻塞定稿的原则问题，具体首发范围、合入与发布安排、版本和脚本随实施变更补齐。下一步建议从 B0 的领域模型开始讨论平台核心，本轮尚未进入其他议题。A8 企业版边界及组织、成员、多工作空间、多租户和互通细节继续延后。设计定稿不等于授权合并、升级、发布或开发 A5 低优先级专项；依赖尚未确定时，只推进可独立确认的部分。
+A0–A8 已在各自范围内完成原则确认；A8 仅确定代码与发行边界，企业版功能、组织、成员、多租户、互通和许可细节继续延后。当前回到 B0，已定产品和架构结论直接沿用，只核对新增的重要决定；模型字段、接口细节和实现方式按 A6 随功能设计。设计定稿不代表运行实现或验收完成，也不自动授权合并、升级、发布或 A5 低优先级专项开发。
 
 ## 地基
 
@@ -44,21 +46,21 @@ A0–A7 已在各自范围内完成原则确认；A7 没有阻塞定稿的原则
 | A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A1、A2、A3、A4       | 原则已定稿；低优先级专项待明确开发指示         |
 | A6   | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始 |
 | A7   | [重构交付与后续升级](architecture/foundation/a7-release-and-upgrades.md)                     | A3、A4、A6           | 原则已定稿；重构、发行与升级改造及验收待实施   |
-| A8   | [社区版和企业版的代码边界](architecture/foundation/a8-edition-boundaries.md)                 | A1、A4、A6           | 待讨论                                         |
+| A8   | [社区版和企业版的代码边界](architecture/foundation/a8-edition-boundaries.md)                 | A1、A4、A6           | 原则已定稿；运行改造与企业功能细节延后         |
 
 ## 平台核心
 
-| 编号 | 议题                                                                                | 前置议题   | 状态   |
-| ---- | ----------------------------------------------------------------------------------- | ---------- | ------ |
-| B0   | [核心领域模型、可见范围和状态](architecture/core/b0-domain-model.md)                | A3、A4     | 待讨论 |
-| B1   | [资源、版本和变更](architecture/core/b1-resource-versioning.md)                     | A3、A4、B0 | 待讨论 |
-| B2   | [授权和审批](architecture/core/b2-authorization-and-approval.md)                    | A4、A5、B1 | 待讨论 |
-| B3   | [执行运行时：任务执行、额度、暂停和恢复](architecture/core/b3-execution-runtime.md) | A1、A3、B2 | 待讨论 |
-| B4   | [上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md)                | A3、B1、B6 | 待讨论 |
-| B5   | [事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)     | A3、B3     | 待讨论 |
-| B6   | [模型接入](architecture/core/b6-model-integration.md)                               | A1         | 待讨论 |
-| B7   | [可观测性和操作记录](architecture/core/b7-observability-and-audit.md)               | A3、A4     | 待讨论 |
-| B8   | [提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)            | A6、B6     | 待讨论 |
+| 编号 | 议题                                                                                | 前置议题   | 状态                                 |
+| ---- | ----------------------------------------------------------------------------------- | ---------- | ------------------------------------ |
+| B0   | [核心领域模型、可见范围和状态](architecture/core/b0-domain-model.md)                | A3、A4     | 讨论中；沿用已定依据，仅核对新增决策 |
+| B1   | [资源、版本和变更](architecture/core/b1-resource-versioning.md)                     | A3、A4、B0 | 待讨论                               |
+| B2   | [授权和审批](architecture/core/b2-authorization-and-approval.md)                    | A4、A5、B1 | 待讨论                               |
+| B3   | [执行运行时：任务执行、额度、暂停和恢复](architecture/core/b3-execution-runtime.md) | A1、A3、B2 | 待讨论                               |
+| B4   | [上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md)                | A3、B1、B6 | 待讨论                               |
+| B5   | [事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)     | A3、B3     | 待讨论                               |
+| B6   | [模型接入](architecture/core/b6-model-integration.md)                               | A1         | 待讨论                               |
+| B7   | [可观测性和操作记录](architecture/core/b7-observability-and-audit.md)               | A3、A4     | 待讨论                               |
+| B8   | [提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)            | A6、B6     | 待讨论                               |
 
 ## 业务模块
 

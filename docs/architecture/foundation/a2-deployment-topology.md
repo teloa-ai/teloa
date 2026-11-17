@@ -57,7 +57,7 @@ flowchart LR
 | [A3 数据与存储](a3-data-and-storage.md)                                             | 数据位置、持久化目录或卷、配置、备份与恢复范围         |
 | [A4 身份](a4-identity-and-tenancy.md)、[A5 安全](a5-security-foundation.md)         | HTTP/HTTPS 登录会话、网络保护、证书与隔离方案          |
 | [A7 升级](a7-release-and-upgrades.md)、[B3 运行时](../core/b3-execution-runtime.md) | 升级流程、异常退出、在途任务与恢复语义                 |
-| [A8 版本边界](a8-edition-boundaries.md)                                             | 企业版互通的职责与实现边界                             |
+| [A8 版本边界](a8-edition-boundaries.md)                                             | 代码与发行边界已定；企业互通功能和协议另行讨论         |
 | 对应功能变更                                                                        | 镜像和依赖版本、端口、启动命令、检查方式及平台验收记录 |
 
 当前没有阻塞 A2 原则定稿的待决项；执行环境补充已确认，A5 其余安全方向继续讨论。具体实现按已定边界推进；出现改变产品、权限、数据归属或重要架构的新取舍时，再按 OpenSpec 确认。

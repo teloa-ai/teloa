@@ -45,7 +45,8 @@ DSH 继续遵循 [A1 已定原则](a1-execution-engine.md)：固定经过验证�
 
 ## 与后续议题的分工
 
-- [A1](a1-execution-engine.md) 继续确定引擎能力与兼容语义；[B0](../core/b0-domain-model.md) 确定业务领域模型。
+- [A1](a1-execution-engine.md) 承接引擎契约与兼容验证；[B0](../core/b0-domain-model.md) 沿用已定产品关系与状态，整理领域模型并核对重要新决定。
+- [A8](a8-edition-boundaries.md) 已确认社区公共核心与私有企业增量、装配和能力边界；具体接口按实际需要补齐，企业功能细节延后。
 - [A3](a3-data-and-storage.md)、[A7](a7-release-and-upgrades.md)、[B3](../core/b3-execution-runtime.md) 继续确定新架构投入使用后的数据、在途任务、升级与回退；本次旧系统承接已按 A7-D02 排除。新的重要产品或兼容取舍仍需确认。
 - 包名、目录、具体公开接口、检查工具、测试布局和重构批次在相关功能的 OpenSpec 变更中补齐。它们不再是 A6 定稿的前置审批清单，也不因 A6 定稿而自动获得实施授权。
 
