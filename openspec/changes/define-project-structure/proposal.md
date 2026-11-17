@@ -1,6 +1,6 @@
 # Proposal
 
-**后续范围更新（2026-11-17）：** 用户确认本次按新设计重新开发，不兼容旧 Teloa 逻辑、不承接旧数据或旧运行服务，重构完成时清除被替代的旧代码；见 [A7 重构边界](../../../docs/architecture/foundation/a7-reconstruction-boundary.md)及[新决策记录](../archive/2026-11-17-define-a7-reconstruction-boundary/design.md#决策记录)。下文保留原确认时间和来源；渐进改名仅适用于中间过程，旧数据迁移不再是本次重构任务。新架构后的版本演进与 DSH 适配仍需设计验证，历史验证不代表本轮运行验证。
+**后续范围更新（2026-11-17）：** 用户确认本次按新设计重新开发，不兼容旧 Teloa 逻辑、不承接旧数据或旧运行服务，重构完成时清除被替代的旧代码；见 [A7 重构边界](../../../docs/architecture/foundation/a7-reconstruction-boundary.md)及[新决策记录](../archive/2026-11-17-define-a7-reconstruction-boundary/design.md#决策记录)。下文保留原确认时间和来源；渐进改名仅适用于中间过程，旧数据迁移不再是本次重构任务。A7 的首次交付、版本组合及后续升级六项原则已于同日确认，见 [A7 总览](../../../docs/architecture/foundation/a7-release-and-upgrades.md)及[定稿记录](../archive/2026-11-17-finalize-a7-release-principles/design.md#决策记录)；具体实施与 DSH 适配仍需设计验证，历史验证不代表本轮运行验证。
 
 ## Why
 
