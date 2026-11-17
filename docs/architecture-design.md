@@ -28,7 +28,7 @@ A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界�
 
 ## 讨论顺序
 
-当前讨论 A7 合并与升级策略；A0–A6 已定原则及 A5 的实施优先级直接沿用。进入 A7 不等于授权合并、升级、发布或开发低优先级安全专项。企业版组织、成员、多工作空间、多租户及互通暂不展开。之后从 B0 的领域模型开始讨论平台核心，再逐个展开社区版业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
+当前讨论 A7 重构交付与后续升级；2026-11-17 已确认[本次重构边界](architecture/foundation/a7-reconstruction-boundary.md)：按新设计开发，不兼容旧逻辑、不承接旧数据或旧运行服务，完成时清除旧代码。其余发布策略待讨论；A0–A6 已定原则及 A5 的实施优先级按此范围沿用。进入 A7 不等于授权合并、升级、发布或开发低优先级安全专项。企业版组织、成员、多工作空间、多租户及互通暂不展开。之后从 B0 的领域模型开始讨论平台核心，再逐个展开社区版业务模块和入口。依赖尚未确定时，只推进可独立确认的部分。
 
 ## 地基
 
@@ -41,7 +41,7 @@ A6 已于 2026-11-16 在原则层面定稿，确定包与职责、依赖边界�
 | A4   | [身份与工作空间（社区版）](architecture/foundation/a4-identity-and-tenancy.md)               | A0、A2、A3           | 原则已定稿                                     |
 | A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A1、A2、A3、A4       | 原则已定稿；低优先级专项待明确开发指示         |
 | A6   | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始 |
-| A7   | [合并业务包分支，以及升级策略](architecture/foundation/a7-release-and-upgrades.md)           | A3、A4、A6           | 当前讨论，方案未确认                           |
+| A7   | [重构交付与后续升级](architecture/foundation/a7-release-and-upgrades.md)                     | A3、A4、A6           | 重构边界已定；其余发布与升级策略待讨论         |
 | A8   | [社区版和企业版的代码边界](architecture/foundation/a8-edition-boundaries.md)                 | A1、A4、A6           | 待讨论                                         |
 
 ## 平台核心
