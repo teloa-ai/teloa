@@ -107,6 +107,7 @@
 
 ## 2026-11-18
 
+- [D2-D01 IM 对接的启动条件](entrypoints/d2-im-channels.md) 用户明确提出需要时才展开设计并安排开发，取代原先按社区版开箱清单安排对接的时点。
 - [Temporal 编排（B3-D01）](../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录) 可信 Worker 通过 Temporal 推进后台工作。
 - [任务与执行（B3-D02）](../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录) 区分任务、实际执行与原生会话。
 - [任务业务状态（B3-D03）](../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录) 平台按执行事实、用户操作和验收解释任务状态。

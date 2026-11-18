@@ -2,7 +2,7 @@
 
 [D1 工作台](d1-web-workbench.md) · [领域与可见范围](../core/b0-domain-contract.md) · [Node 协议](../foundation/a2-teloa-node/node-protocol.md)
 
-平台托管独立 React 应用，可以按页面拆包。浏览器与平台通信，DSH Agent 由 Teloa Node 托管，原生会话用于接续执行。平台持久保存对话、可见消息、工具与审批摘要、已提交的附件和成果引用。网页与 IM 均使用这一份获授权的对话记录。
+平台托管独立 React 应用，可以按页面拆包。浏览器与平台通信，DSH Agent 由 Teloa Node 托管，原生会话用于接续执行。平台持久保存对话、可见消息、工具与审批摘要、已提交的附件和成果引用。网页使用这份获授权的对话记录。IM 按 [D2](d2-im-channels.md) 接入后，也使用同一份记录。
 
 ```text
 浏览器 ── HTTP 提交、查询 ──► 平台 ── 授权指令 ──► Teloa Node ──► DSH

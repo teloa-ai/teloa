@@ -76,7 +76,7 @@ C8 在 B5 之后提前完成讨论。B6–B8 和其余业务模块的进度见�
 | 编号 | 议题                                                                                         | 前置议题 | 状态                     |
 | ---- | -------------------------------------------------------------------------------------------- | -------- | ------------------------ |
 | D1   | [网页工作台](architecture/entrypoints/d1-web-workbench.md)                                   | A1、A6   | 对话架构已定，其余待讨论 |
-| D2   | [IM 渠道（产品议题 15）](architecture/entrypoints/d2-im-channels.md)                         | A4、B5   | 待排期                   |
+| D2   | [IM 渠道（产品议题 15）](architecture/entrypoints/d2-im-channels.md)                         | A4、B5   | 用户明确需要时再启动     |
 | D3   | [语音和硬件设备（议题 12 的一部分）](architecture/entrypoints/d3-voice-and-devices.md)       | B6       | 待排期                   |
 | D4   | [员工各自的电脑（议题 12 的一部分）](architecture/entrypoints/d4-employee-environments.md)   | A2、A5   | 待排期                   |
 | D5   | [对外接口和 SDK](architecture/entrypoints/d5-api-and-sdk.md)                                 | A4、B3   | 待排期                   |
