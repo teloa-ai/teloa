@@ -2,7 +2,7 @@
 
 [B3 总览](../b3-execution-runtime.md) · [部署拓扑](../../foundation/a2-deployment-topology.md) · [恢复与重试](recovery-and-retries.md)
 
-状态：**选型与原则已确认（2026-11-18，B3-D01）；具体实现和运行验证后续再做**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
+状态：**选型与原则已确认（2026-11-18，B3-D01）**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
 
 ## 职责分工
 
@@ -21,7 +21,7 @@ Temporal 服务保存历史，应用 Worker 执行编排代码；这两个职责
 
 - 首先承接派发、等待、审批、交付和验收等任务阶段，保留 DSH 的 Agent 循环，不把每次模型思考改写成独立业务流程。
 - Node 调用、数据库访问等外部操作经 Activity 或相应适配入口执行，保持 Workflow 的可重放要求；不直接把整段 DSH 执行包成可以无条件自动重跑的步骤。
-- 使用稳定的执行关联核对重复派发，连接重试先查询或接续原执行；具体 Workflow 标识与任务、执行记录的映射留实施，不预定一一对应。
+- 一次需要后台编排的执行默认对应一个逻辑 Workflow。定时持续计划通过 Temporal Schedule 分次启动新执行，单次执行的审批等待可留在原流程。按执行号去重，Run 号仅记作引擎关联。错过触发与重叠处理策略归 B5。
 - 平台业务状态与流程进度沿统一路径推进并核对，避免两边各自改成不同结论；持久投递、状态同步和故障处理机制须在实施时验证，不假设跨服务天然事务一致。
 - 审批决定先经平台核验，Node 事件先经既定接入校验；Temporal 不替代用户身份、节点归属或工具授权。Node 无须直接接入 Temporal，也不得因此获得平台控制端或 Temporal 管理凭据。
 - 业务凭据继续按 A5 管理，不把明文秘密随意写入流程参数、历史或日志。执行环境自管凭据的选择不扩大平台控制端授权。
@@ -30,10 +30,12 @@ Temporal 服务保存历史，应用 Worker 执行编排代码；这两个职责
 
 Temporal 服务和可信 Worker 职责纳入默认目标运行组合，属于核心依赖；不同时预建另一套可随意切换的自研任务引擎。A0 的可选记忆服务规则保持不变。
 
-流程历史是需持久保存的运行数据，纳入 A3 备份与 A7 恢复。业务主库、流程历史、Node/DSH 数据需要能相互对应；恢复流程不代表外部副作用、浏览器或 Shell 进程已恢复。具体存储后端、服务版本、资源要求和兼容范围后续确定并验证。
+社区默认业务库与 Temporal 的持久化库及可见性库共用一个 PostgreSQL 实例，独立角色、迁移与版本。全实例一致备份及相关文件一起演练恢复，外部动作单独核对。
 
 ## 本轮交付边界
 
-Temporal 已确认采用，不再是候选；本轮不安装、不编写 Workflow/Activity、不运行概念验证或故障测试。选型确认与接入验证分别记录，不能以文档归档宣称运行能力已经交付。
+第一批 Workflow 实现即在 CI 使用代表性的已记录事件历史做重放测试。涉及流程变化时核对新代码能否接续在途的旧历史，必要时做版本兼容处理。Workflow 编排可重放的步骤与判断，查库、模型、外部服务和 Node 调用放入 Activity，并按实际副作用处理重试。
 
-技术依据：[Temporal Event History](https://docs.temporal.io/encyclopedia/event-history)、[Activity 幂等性](https://docs.temporal.io/activity-definition#idempotency)、[生产部署说明](https://docs.temporal.io/production-deployment)。这些资料说明组件行为，不代替本项目的用户确认或运行验证。
+第一批默认部署实测整个组合空闲及跑一个任务时的内存，记录机器、负载与峰值。4 GB 是探索目标。若达不到，先比较实际开销，再另议是否评估 DBOS 等 PostgreSQL 持久流程方案。其事务能力只覆盖同一数据库事务内的写入与检查点。
+
+[Temporal 重放测试](https://docs.temporal.io/develop/typescript/best-practices/testing-suite) · [Schedule](https://docs.temporal.io/schedule) · [DBOS 事务边界](https://docs.dbos.dev/typescript/tutorials/transaction-tutorial)

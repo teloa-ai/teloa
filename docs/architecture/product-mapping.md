@@ -25,3 +25,5 @@
 Teloa Node 是 A2 主导的跨议题专题，见[节点总览](foundation/a2-teloa-node/overview.md)。执行职责由 A1/A2/A6 承接，数据与恢复由 A3/B3 承接，身份、凭据与授权由 A4/A5/B2 承接，团队协作由 C1/C4 承接，模型与可选能力由 B4/B6/C9 承接，版本组合由 A7 承接。D1/C9 的带前端扩展跨端接入和容器节能机制均仅留后续讨论；现有业务对象和企业版边界不变。
 
 2026-11-18 [B3](core/b3-execution-runtime.md) 已采用 Temporal，并定稿任务执行、业务状态、并发排队、额度限制、暂停与恢复及故障接续原则，承接摘要第 5、6、9、10、13 节。A0/A2/A3/A6/A7 已同步组件、部署、数据、职责与版本恢复要求；B5 的调度通知及 C5/B8 的验收表达继续按所属议题推进，具体实现和运行验证留后续。
+
+产品 2.5 的可见对话对应 [D1 工作台](entrypoints/d1-workbench-architecture.md)与[B0 领域授权](core/b0-domain-contract.md)。4.1 的旧部件复用及 6.2 的安全运营里程碑归 [A7](foundation/a7-first-delivery.md)。B4 继续决定已授权内容的检索与记忆使用。

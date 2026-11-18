@@ -1,5 +1,7 @@
 # Proposal
 
+**2026-11-18 后续决议。** A6-D02 的前端 DSH 直连职责由[平台工作台](../../../docs/architecture/entrypoints/d1-workbench-architecture.md)替代；四份[开工前设计](../../../docs/architecture-design.md#开工前的四份设计)提供跨模块契约。旧部件符合新设计、经过审查和测试可作为唯一实现复用。下文保留当时的确认来源。
+
 **Teloa Node 后续更新（2026-11-17）：** 用户已确认[节点架构](../../../docs/architecture/foundation/a2-teloa-node/overview.md)，平台与 Node 分离替代 A2-D02 同进程要求，DSH 适配职责继续有效；节点身份、凭据、团队任务与数据职责见[独立决策记录](../archive/2026-11-17-define-teloa-node-architecture/design.md#决策记录)。容器节能与带前端扩展跨端接入留到后续讨论。下文原确认与验证保留为历史，不表示这些运行能力已实现，也不扩大本活动变更的实施授权。
 
 **后续范围更新（2026-11-17）：** 用户确认本次按新设计重新开发，不兼容旧 Teloa 逻辑、不承接旧数据或旧运行服务，重构完成时清除被替代的旧代码；见 [A7 重构边界](../../../docs/architecture/foundation/a7-reconstruction-boundary.md)及[新决策记录](../archive/2026-11-17-define-a7-reconstruction-boundary/design.md#决策记录)。下文保留原确认时间和来源；渐进改名仅适用于中间过程，旧数据迁移不再是本次重构任务。A7 的首次交付、版本组合及后续升级六项原则已于同日确认，见 [A7 总览](../../../docs/architecture/foundation/a7-release-and-upgrades.md)及[定稿记录](../archive/2026-11-17-finalize-a7-release-principles/design.md#决策记录)；具体实施与 DSH 适配仍需设计验证，历史验证不代表本轮运行验证。

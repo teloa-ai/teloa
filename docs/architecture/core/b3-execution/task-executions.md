@@ -2,7 +2,7 @@
 
 [B3 总览](../b3-execution-runtime.md) · [节点执行与数据](../../foundation/a2-teloa-node/execution-and-data.md)
 
-状态：**原则已确认（2026-11-18，B3-D02）；具体实现和运行验证后续再做**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
+状态：**原则已确认（2026-11-18，B3-D02）**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
 
 ## 三类记录分别负责
 
@@ -12,9 +12,9 @@
 | 执行记录 | 这一次实际怎么做、在哪个 Node 做、用了哪些版本、结果及消耗；一项任务可以有多次执行 |
 | DSH 会话 | 引擎执行所需上下文与原生记录，由 Node 环境中的 DSH 管理，平台保存关联              |
 
-任务重做或再次执行保留已有记录和结果，不把之前的失败覆盖成成功。继续同一次执行、重试其中某一步与重新执行任务要能区分；具体字段和编号随实施确定。
+[领域契约](../b0-domain-contract.md)规定任务、执行、对话、原生会话和编排编号，保留每次实际工作的结果。重连和步骤重试沿用执行号，用户明确重做新建执行号。
 
-Temporal 的 Workflow/Run、Teloa 执行记录和 DSH 会话各有职责，不直接互相代替，也不预定数量关系。技术重放、重连或重复事件不自动生成新的业务执行。
+需要编排的后台执行默认关联一个稳定的逻辑 Workflow；Temporal Run 的变化不产生新的业务执行。普通对话可以没有任务或 Workflow。
 
 ## 执行绑定
 

@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
 
-架构状态：待排期，先保留范围和待回答问题；地基及平台核心明确后展开。
+架构状态：平台工作台、实时对话与可见历史的[开工设计](d1-workbench-architecture.md)已定。导航与交互细节待讨论。
 
 前置议题：[A1](../foundation/a1-execution-engine.md)、[A6](../foundation/a6-project-structure-and-ai-development.md)。
 
@@ -14,7 +14,7 @@
 
 ## Teloa Node 入口补充
 
-工作台经平台访问已授权的 Teloa Node，终端、文件与任务明确显示真实执行环境；凭据通过专门入口配置，可选择有权使用的平台凭据或指定环境变量，具体交互待本议题设计。带前端 DSH 扩展跨平台与 Node 接入为 **后续讨论，暂不展开**，不在本轮选择页面桥接方案，见[节点范围](../foundation/a2-teloa-node/overview.md#已明确暂缓node-d10)。
+平台托管工作台并经授权访问 Node。终端、文件与任务显示实际执行环境；凭据从专门入口配置。第三方 DSH 前端扩展的跨端桥接沿用 [NODE-D10](../foundation/a2-teloa-node/overview.md#已明确暂缓node-d10)。
 
 ## 产品依据
 
@@ -22,4 +22,4 @@
 
 ## 待讨论问题
 
-DSH 只加载单个 `client.js` 的限制（[技术与产品取舍第 1 条](../product-tradeoffs.md)）；首屏目标（A0）；手机浏览器要适配到什么程度
+按页构建后的实际首屏开销（A0）、手机浏览器适配范围、扩展入口布局与无障碍交互。

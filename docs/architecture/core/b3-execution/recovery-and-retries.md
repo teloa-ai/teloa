@@ -2,7 +2,7 @@
 
 [B3 总览](../b3-execution-runtime.md) · [Temporal 编排边界](temporal-orchestration.md) · [A7 升级与恢复](../../foundation/a7-upgrade-and-recovery.md)
 
-状态：**原则已确认（2026-11-18，B3-D07）；具体实现和运行验证后续再做**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
+状态：**原则已确认（2026-11-18，B3-D07）**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
 
 ## 先核对再继续
 

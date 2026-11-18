@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
 
-架构状态：**原则已定稿**（2026-11-16，A5-D01–D17）。执行环境、设备接入、扩展隔离与其余四项安全原则均已确认；运行改造未实施。网络与外部内容、网页登录防护、安全记录及更新上报为低优先级，仅在开发者明确指示时实施；凭据管理不在该清单内。企业版和云工作电脑细节暂不展开。
+架构状态：A5-D01–D17 原则已定。各子项的开发触发条件见[架构实施条件](../implementation-conditions.md)。
 
 前置议题：[A1](a1-execution-engine.md)、[A2](a2-deployment-topology.md)、[A3](a3-data-and-storage.md)、[A4](a4-identity-and-tenancy.md)。独立专题：[执行环境与设备接入](a5-execution-environments.md)、[远程设备调研](a5-remote-device-research.md)、[扩展隔离与热加载](a5-extension-isolation.md)、[密钥与凭据管理](a5-credentials-and-secrets.md)、[网络与外部内容](a5-network-and-external-content.md)、[网页防护](a5-web-security.md)、[安全记录与更新上报](a5-security-events-and-updates.md)、[实施顺序与代码归属](a5-security-delivery-plan.md)、[历史与现状依据](a5-security-baseline.md)。
 
@@ -22,7 +22,7 @@
 
 平台部署、执行目标和资源权限分别确定；终端、文件和 AI 工具绑定选定环境。默认受限执行，保留经明确授权接入真实本机与远端设备的能力；文件/命令和桌面分别授权，执行端复核，生产业务执行与平台管理边界分开。详见[执行环境专题](a5-execution-environments.md)和[确认记录](../../../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录)。
 
-该结论替代原先未确认的“社区版暂不开放全盘权限模式”建议，不等于批准全局取消隔离或审批。设备连接器和 Computer Use 仍待实现；设备接入已确认参考 OpenClaw 的服务端与设备节点思路，保留 DSH（A5-D12）；[外部方案调研](a5-remote-device-research.md)不等于选定第三方组件。
+该结论替代原先未确认的“社区版暂不开放全盘权限模式”建议，不等于批准全局取消隔离或审批。真实设备上的 Teloa Node 和 Computer Use 仍待实现；设备接入已确认参考 OpenClaw 的服务端与设备节点思路，保留 DSH（A5-D12）；[外部方案调研](a5-remote-device-research.md)不等于选定第三方组件。
 
 ## 已定：扩展隔离与受控热加载
 

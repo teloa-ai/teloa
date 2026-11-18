@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
 
-架构状态：**原则层面已定稿（2026-11-16）**。升级适配、创造模式与扩展、主引擎支持、版本渠道、分叉策略和业务权责已确认；具体接口与运行验证随功能补充。扩展隔离补充见 [A5 专题](a5-extension-isolation.md)；业务代码重构未开始。
+架构状态：引擎原则与[Teloa 执行接口](a1-execution-contract.md)已定，扩展隔离见 [A5](a5-extension-isolation.md)。
 
 前置议题：[A0](a0-principles-and-quality.md)。本议题只定职责、边界和验证要求，具体接口随功能设计。
 
@@ -18,7 +18,7 @@
 ## 已定原则
 
 1. **升级目标**：Teloa 业务契约保持稳定，DSH 的版本差异集中在适配边界处理，经过验证的精确引擎版本随 Teloa 发布。兼容变更可以只更新依赖并验证；破坏性变更需要适配。该目标不承诺任意新版自动兼容或升级全程无中断。
-2. **职责边界**：业务层通过 Teloa 自己定义的执行接口协作，不直接依赖 DSH 的 `Agent`、`Session` 和内部事件结构；`harness-dsh` 负责引擎调用、对象及事件转换和必要的兼容处理。前端集中封装 DSH 连接、状态和界面扩展；启动与发行负责版本固定、装配和兼容性检查。职责与普通实现细节的划分遵循 [A6](a6-project-structure-and-ai-development.md)。
+2. **职责边界。** 平台业务使用 [Teloa 执行接口](a1-execution-contract.md)。Node 内的 `harness-dsh` 转换原生对象与事件，平台托管的 React 工作台使用平台 HTTP/SSE 接口。启动与发行固定配套版本并检查兼容。[工作台架构](../entrypoints/d1-workbench-architecture.md)
 3. **补丁治理**：优先使用公开扩展接口，缺失的扩展点考虑向上游贡献，逐步减少依赖内部实现的补丁。必要补丁记录用途、适用版本和移除条件；这一方向不自动批准维护 DSH 分叉，也不设未经确认的补丁数量阈值。
 4. **升级验证**：除构建和类型检查，还验证任务启动、撤权、取消、额度、工具审批和历史会话恢复等业务语义，以及前端与扩展兼容。接口能编译、扩展安装成功，都不能单独证明升级兼容。
 5. **能力与迁移边界**：引擎升级成功不代表新增能力自动成为产品功能；涉及产品边界时按 OpenSpec 确认。新架构投入使用后的在途任务、数据演进与回退由 A3、A7、B3 联动确定；本次重构不承接旧 Teloa 数据和任务，见 [A7 重构边界](a7-reconstruction-boundary.md)。这不取消 DSH 适配和版本验证。
@@ -47,7 +47,7 @@
 
 当前没有阻塞 A1 原则定稿的待决项，下一项进入 [A2 部署形态和运行拓扑](a2-deployment-topology.md)。普通实现细节在已定边界内自主完成，重要新取舍按 OpenSpec 确认。
 
-- 后续功能变更补齐执行契约、补丁清单、兼容用例与升级操作说明；外部编码工具的产品接入单独讨论。
+- 后续功能以执行契约验证适配、补丁及升级行为；外部编码工具另行讨论。
 - [A5 扩展隔离](a5-extension-isolation.md)已确认信任、归属、前后端隔离及受控热更新原则；[B2](../core/b2-authorization-and-approval.md)、[C9](../modules/c9-applications-skills-and-extensions.md)继续细化授权、审批及安装治理，Cordis 生命周期不替代代码隔离。
 - [D1](../entrypoints/d1-web-workbench.md)：扩展入口的具体位置、支持的插槽与前端兼容表；沿用本议题的可见、可用、可清理要求。
 - [A3](a3-data-and-storage.md)、[A7](a7-release-and-upgrades.md)、[B3](../core/b3-execution-runtime.md)：新架构投入使用后的任务、数据、升级失败与回退策略，按各自议题确认后再实施；本次不承担旧系统迁移。

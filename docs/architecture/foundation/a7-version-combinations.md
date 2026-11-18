@@ -14,13 +14,13 @@ DSH 沿用 A1-D04：正式版优先，必要时允许经过验证的候选版，
 
 ## 节点接入兼容补充（NODE-D09）
 
-平台、Teloa Node 和 DSH 纳入经验证的发布组合，节点连接时检查必要协议版本与能力兼容性；不兼容时明确提示并拒绝相应执行，不假定所有远端 Node 随平台自动更新。具体范围见[节点版本原则](a2-teloa-node/execution-and-data.md#版本与接入兼容node-d09)。这不提前实施自动升级或通用版本治理框架，也不解除 B1 第 2、3 项的明确需求条件。
+平台、Teloa Node 和 DSH 纳入经验证的发布组合，节点连接时检查必要协议版本与能力兼容性；不兼容时明确提示并拒绝相应执行，不假定所有远端 Node 随平台自动更新。具体范围见[节点版本原则](a2-teloa-node/execution-and-data.md#版本与接入兼容node-d09)。
 
 ## Temporal 组合补充
 
-2026-11-18 [B3](../core/b3-execution-runtime.md) 已确认采用 Temporal。发布组合纳入 Temporal 服务、SDK 和编排 Worker 代码的兼容要求；升级既要验证服务可连接，也要考虑在途流程历史与新编排代码是否兼容，不能仅凭启动成功承诺原流程可继续。
+发布组合记录 Temporal 服务、SDK、Worker 和持久化及可见性库结构版本。按目标服务的升级顺序执行对应迁移，验证新 Worker 对在途历史的重放兼容。首批实现的 CI 规则见 [B3](../core/b3-execution/temporal-orchestration.md)。[Temporal 服务升级](https://docs.temporal.io/self-hosted-guide/upgrade-server)
 
-具体版本、支持范围及维护方式留对应实施变更验证，不在本轮升级依赖或预建完整版本治理框架；A5 更新工具及 B1 第 2、3 项的原实施条件继续有效。
+具体版本与维护方式随发布组合验证。
 
 ## 扩展独立版本（A7-D06）
 

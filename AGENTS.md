@@ -30,6 +30,7 @@
 
 - 工程结构遵循 [A6 工程规范](docs/architecture/foundation/a6-project-structure-and-ai-development.md)。在已定职责和边界内自主设计目录、函数、接口字段及检查工具，必要细节与验证留在对应变更；影响产品、权限、数据归属或重要架构选择时按决策规则处理。
 - 按当前代码确认实现事实，命令以 `package.json`、README 和各包说明为准；保持 `config/` 中固定的 DSH 基线，遵守 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 跨模块开发先读[四份开工设计](docs/architecture-design.md#开工前的四份设计)及[实施条件](docs/architecture/implementation-conditions.md)。编写或变更 Temporal Workflow 须保持历史可重放，第一批实现即在 CI 使用代表性历史验证，详见 [B3](docs/architecture/core/b3-execution/temporal-orchestration.md)。
 - 接口变更同步契约、客户端和后端测试。按影响范围选择有意义的验证；文档修改检查内容、链接和工具配置，不必运行无关的完整产品测试。
 - 格式与代码规则使用 Prettier、ESLint，提交前按 [A6 工具专题](docs/architecture/foundation/a6-code-quality-tooling.md)执行 `pnpm check:quality`；验证分支已有提交时指定比较基线。旧代码按改动文件逐步整理，不把全量历史问题混入无关功能。
 - 在变更的 `verification.md` 记录实际命令、结果、需求对应关系、偏差和未运行项。OpenSpec 校验通过只代表规范结构合格，不能证明产品行为或用户批准。

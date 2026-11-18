@@ -2,7 +2,7 @@
 
 [B3 总览](../b3-execution-runtime.md) · [额度与运行限制](quotas-and-limits.md)
 
-状态：**原则已确认（2026-11-18，B3-D04）；具体实现和运行验证后续再做**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
+状态：**原则已确认（2026-11-18，B3-D04）**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
 
 ## 有界执行
 

@@ -2,7 +2,7 @@
 
 [B3 总览](../b3-execution-runtime.md) · [产品额度规则](../../../product-concepts-and-boundaries.md)
 
-状态：**原则已确认（2026-11-18，B3-D05）；具体实现和运行验证后续再做**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
+状态：**原则已确认（2026-11-18，B3-D05）**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
 
 ## 额度沿用产品范围
 

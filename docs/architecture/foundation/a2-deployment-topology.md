@@ -8,7 +8,7 @@
 
 ## 已定原则
 
-1. **标准部署（A2-D01）**：社区版先采用单机部署，本地和云端共用 Docker Compose 标准组合，本地接受 Docker 依赖。提供简单命令完成安装、启动和诊断；通过配置表达环境差异，减少独立安装与维护路径，默认平台与工作 Node 可同机运行，按下文受控接入其他节点；不提前引入平台集群或高可用架构。
+1. **标准部署（A2-D01）**：社区版先采用单机部署，本地和云端共用 Docker Compose 标准组合，本地接受 Docker 依赖。提供简单命令完成安装、启动和诊断；通过配置表达环境差异，减少独立安装与维护路径，默认平台与 Teloa Node 可同机运行，按下文受控接入其他节点；不提前引入平台集群或高可用架构。
 2. **进程分工（NODE-D01，替代 A2-D02）**：平台服务与 Teloa Node 分开，Node 经 `harness-dsh` 运行 DSH；数据库与业务执行环境保留独立边界。平台管业务、权限与任务协调，Node 管执行接入和运行事件；具体职责见 [Teloa Node 总览](a2-teloa-node/overview.md)。
 3. **平台目标（A2-D03）**：优先 Linux AMD64/ARM64、Apple Silicon Mac；Windows 先通过 Docker Desktop 的 WSL2 后端运行 Linux 容器。具体平台与组件组合经实际验收后再承诺支持，原生 Windows 与 Intel Mac 未列为首批承诺。
 4. **网络访问（A2-D04）**：本地默认只允许本机访问；用户可开启跨设备访问，允许 HTTP，仍需登录；HTTPS 为推荐配置，不作为访问前提。云端同样提供登录保护；一个部署仍只给一个人使用，多设备访问不等于多人或多部署互通。
@@ -19,7 +19,7 @@
 
 ## 执行环境补充（A2-D07）
 
-平台部署位置与业务执行位置分别确定。Compose 默认使用与平台、数据库分开的工作容器；用户可通过受控设备连接器接入真实个人电脑或指定远端目标。终端、文件浏览和 AI 工具跟随选定环境，默认不进入平台管理容器。
+平台部署位置与业务执行位置分别确定。Compose 默认使用与平台、数据库分开的工作容器；用户可通过配对的 Teloa Node 接入真实个人电脑或指定远端目标。终端、文件浏览和 AI 工具跟随选定环境，默认不进入平台管理容器。
 
 原生本地运行采用当前系统用户下的受限执行，按需使用沙箱或容器；这是执行语义，未新增完整原生安装发行路线。A2-D01、D03–D06 的 Compose 标准组合、平台目标和网页 HTTP 结论继续有效；原 D02 已按下文替代，远程设备控制链路另行认证、加密。
 
@@ -39,14 +39,18 @@
 
 ```mermaid
 flowchart TB
-    Browser["浏览器｜本机或需登录的远程入口"] --> Platform
+    Browser["浏览器中的工作台"] <-->|"HTTP / SSE"| Platform
     subgraph Default["默认同机 Compose 组合"]
         subgraph Trusted["平台可信侧"]
-            Platform["Teloa 平台业务服务"] --> DB["PostgreSQL 业务主库"]
+            subgraph PG["默认一个 PostgreSQL 实例"]
+                DB["业务库：任务、可见对话等"]
+                History["Temporal 持久化库及可见性库"]
+            end
+            Platform["Teloa 平台业务服务"] --> DB
             Platform --> Content["独立存储的平台内容文件"]
             Platform <--> Worker["Teloa 编排 Worker"]
             Worker <--> Temporal["Temporal 服务"]
-            Temporal --> History["持久化流程历史"]
+            Temporal --> History
             Platform <--> Access["Node 接入层｜认证与授权"]
             Worker <--> Access
         end
@@ -58,7 +62,7 @@ flowchart TB
     Access -. "受控接入" .-> Remote["其他 Teloa Node<br/>个人电脑 / 云虚拟机 / 独立沙箱"]
 ```
 
-图示表达目标职责关系，Node 与 Temporal 接入均待实施；不固定物理进程、容器数量、存储实例或通信协议。平台业务主库与流程历史分别承担业务和编排数据职责，存储部署随实施确定。具体执行环境、平台与 Node 的认证授权及持久化见节点专题；不可信代码按实际系统权限隔离，Cordis 宿主插件不自动构成安全边界。
+图示表达默认运行组合。平台与 Node 按[节点协议](a2-teloa-node/node-protocol.md)通信。社区版业务库与 Temporal 库默认共享一个 PostgreSQL 实例，分库、分账号并独立迁移。工作环境与可信控制侧按既定边界隔离。
 
 ## 实施与验收约束
 

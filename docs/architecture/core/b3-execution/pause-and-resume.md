@@ -2,7 +2,7 @@
 
 [B3 总览](../b3-execution-runtime.md) · [故障恢复与重试](recovery-and-retries.md) · [A7 升级与恢复](../../foundation/a7-upgrade-and-recovery.md)
 
-状态：**原则已确认（2026-11-18，B3-D06）；具体实现和运行验证后续再做**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
+状态：**原则已确认（2026-11-18，B3-D06）**。来源见[决策记录](../../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
 
 ## 一键暂停的范围
 
@@ -19,4 +19,4 @@
 
 工作暂停、服务停机、业务取消和容器节能休眠是不同操作。Temporal 流程等待或暂停不代表 Node 内部的进程已经停止；容器自动休眠和拉起继续暂缓。
 
-持续计划错过时间点以后如何处理留 B5；本轮不据暂停原则预定补跑或丢弃策略。停止协议、等待时间和具体界面随实施设计验证。
+持续计划错过时间点以后如何处理留 B5；本轮不据暂停原则预定补跑或丢弃策略。停止意图与实际结束按[执行接口](../../foundation/a1-execution-contract.md)区分；等待时间和界面随实施验证。

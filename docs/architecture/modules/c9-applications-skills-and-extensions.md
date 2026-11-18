@@ -16,7 +16,7 @@
 
 工具安装和配置关联真实工作环境，凭据默认平台托管或由用户明确选择环境变量，见[执行与数据](../foundation/a2-teloa-node/execution-and-data.md)及[接入与凭据](../foundation/a2-teloa-node/access-and-credentials.md)。安装成功不表示员工获准使用；同账号内的工具与 Node 不自动互相隔离。同团队共享范围按 [NODE-D11、D12](../foundation/a2-teloa-node/alignment-review.md)处理；Shell 按普通工具授权，不分析其内部 CLI 命令或脚本。
 
-带前端 DSH 扩展跨平台与 Node 接入为 **后续讨论，暂不展开**，本轮不确定前端桥接、服务位置或跨端加载机制；保留既有扩展产品方向。
+平台管理的脚本、CLI 与本地 MCP 按[信任范围与生命周期](../foundation/a5-execution-environments.md#工具在哪里运行)运行。第三方 DSH 前端通用桥接见[实施条件](../implementation-conditions.md)。
 
 ## 产品依据
 
