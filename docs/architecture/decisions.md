@@ -174,3 +174,12 @@
 - [B7-D02 平台与 Node 诊断](core/b7-observability/runtime-diagnostics.md) 两端用执行编号关联日志，分别报告服务、节点和模型请求的状态。
 - [B7-D03 日志与诊断导出](core/b7-observability/logs-and-exports.md) 技术日志轮转，用户在部署内按范围生成脱敏诊断包。
 - [B7-D04 Agent 可观测性](core/b7-observability/agent-observability.md) 执行轨迹和上下文观察优先复用 DSH 与 `dsh-context`，完整插件面板接入工作台后议。
+
+## B8 提示词、评测和 AI 质量
+
+2026-11-18 用户确认以下四项方向，具体实现和评测留待后续。[确认记录](../../openspec/changes/archive/2026-11-18-finalize-b8-ai-quality/design.md#决策记录)
+
+- [B8-D01 提示词归属](core/b8-evaluation/prompt-ownership.md) 平台、业务包和 DSH 各自维护其提示及对应版本。
+- [B8-D02 程序核验与质量判断](core/b8-evaluation/evidence-and-acceptance.md) 程序核对可查证的事实，开发评测由人判断证据能否支持结论。
+- [B8-D03 首批回归案例](core/b8-evaluation/scenario-cases.md) 用同一条可回查的安全告警比较四种情形下的行为。
+- [B8-D04 回归与发布](core/b8-evaluation/regression-checks.md) 日常离线检查，发布前或关键组合变化时用真实模型复测受影响路径。

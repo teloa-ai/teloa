@@ -11,7 +11,7 @@
 | 3 工作空间和业务团队                     | A4、B0、B1、C1                                                                                                                        |
 | 4 谁在干活                               | A4（主体模型）、C2、C3、C6                                                                                                            |
 | 5 工作怎么组织                           | B0（状态）、C4、C5、C6、C7                                                                                                            |
-| 6 验收、交接和接手                       | B2、B3、B8（自动核验）、C5                                                                                                            |
+| 6 验收、交接和接手                       | B2、B3、C5（线上任务验收）、[B8（开发评测与验收的边界）](core/b8-evaluation/evidence-and-acceptance.md)                               |
 | 7 能力：技能、应用、扩展、渠道、对外接口 | C9、B2、A5、D2、D5                                                                                                                    |
 | 8 资料、记忆和成果                       | A3、B1、B4、C11                                                                                                                       |
 | 9 业务数据                               | [C8 团队职责、记录存储与看板](modules/c8-business-data.md)，沿用 A3、B1、B2、B5                                                       |
@@ -24,6 +24,6 @@
 
 Teloa Node 是 A2 主导的跨议题专题，见[节点总览](foundation/a2-teloa-node/overview.md)。执行职责由 A1/A2/A6 承接，数据与恢复由 A3/B3 承接，身份、凭据与授权由 A4/A5/B2 承接，团队协作由 C1/C4 承接，模型与可选能力由 B4/B6/C9 承接，版本组合由 A7 承接。D1/C9 的带前端扩展跨端接入和容器节能机制均仅留后续讨论；现有业务对象和企业版边界不变。
 
-2026-11-18 [B3](core/b3-execution-runtime.md) 已采用 Temporal，并定稿任务执行、业务状态、并发排队、额度限制、暂停与恢复及故障接续原则，承接摘要第 5、6、9、10、13 节。A0/A2/A3/A6/A7 已同步组件、部署、数据、职责与版本恢复要求；[B5](core/b5-events-scheduling-and-notifications.md) 已确认调度、通知与补数的边界。C5/B8 承接验收表达，具体实现和运行验证留后续。
+2026-11-18 [B3](core/b3-execution-runtime.md) 已采用 Temporal，并定稿任务执行、业务状态、并发排队、额度限制、暂停与恢复及故障接续原则，承接摘要第 5、6、9、10、13 节。A0/A2/A3/A6/A7 已同步组件、部署、数据、职责与版本恢复要求。[B5](core/b5-events-scheduling-and-notifications.md) 已确认调度、通知与补数的边界。线上验收标准的具体表达留给 C5。
 
 产品 2.5 的可见对话对应 [D1 工作台](entrypoints/d1-workbench-architecture.md)与[B0 领域授权](core/b0-domain-contract.md)。4.1 的旧部件复用及 6.2 的安全运营里程碑归 [A7](foundation/a7-first-delivery.md)。[B4](core/b4-context-and-memory.md) 已确定按任务加载、授权检索、记忆撤回及可选 Hindsight 的边界。
