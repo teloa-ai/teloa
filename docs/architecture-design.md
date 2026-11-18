@@ -12,11 +12,11 @@
 
 ## 当前进度
 
-A0–A8、B0–B5 已按各议题确认的范围定稿。首个可用里程碑是[安全运营闭环](architecture/foundation/a7-first-delivery.md)。实施时点和统一术语见[架构实施条件](architecture/implementation-conditions.md)，历史确认按[决议索引](architecture/decisions.md)查阅。
+A0–A8、B0–B5 和 [C8 业务数据](architecture/modules/c8-business-data.md)已按各议题确认的范围定稿。首个可用里程碑是[安全运营闭环](architecture/foundation/a7-first-delivery.md)。实施时点和统一术语见[架构实施条件](architecture/implementation-conditions.md)，历史确认按[决议索引](architecture/decisions.md)查阅。
 
 ## 讨论顺序
 
-按用户要求提前讨论 [C8 业务数据](architecture/modules/c8-business-data.md)中平台与业务团队的分工。[B5 事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)已定稿，B6–B8 和其他业务模块按原状态保留。
+C8 在 B5 之后提前完成讨论。B6–B8 和其余业务模块的进度见下表。
 
 ## 开工前的四份设计
 
@@ -66,7 +66,7 @@ A0–A8、B0–B5 已按各议题确认的范围定稿。首个可用里程碑�
 | C5   | [任务、验收和交接](architecture/modules/c5-tasks-and-handoffs.md)                     | B2、B3、B8     | 待排期                       |
 | C6   | [项目](architecture/modules/c6-projects.md)                                           | B2、B3、B4     | 待排期                       |
 | C7   | [持续计划和任务模板](architecture/modules/c7-plans-and-task-templates.md)             | B3、B5         | 待排期                       |
-| C8   | [业务数据](architecture/modules/c8-business-data.md)                                  | A3、B1、B2、B5 | 提前讨论中                   |
+| C8   | [业务数据](architecture/modules/c8-business-data.md)                                  | A3、B1、B2、B5 | 职责与存储原则已定，待实施   |
 | C9   | [应用、技能和平台扩展](architecture/modules/c9-applications-skills-and-extensions.md) | A5、B1、B2     | 待排期                       |
 | C10  | [市场和分发](architecture/modules/c10-marketplace-and-distribution.md)                | A5、B1         | 待排期                       |
 | C11  | [资料、记忆和成果](architecture/modules/c11-knowledge-memory-and-deliverables.md)     | A3、B1、B4     | 待排期                       |

@@ -111,6 +111,7 @@
 ## 9. 业务数据
 
 - 业务数据是一个团队的全部业务记录，业务记录是其中一条（2.16）。
+- 团队可以直接录入，也可以接入多个外部数据源。团队定义规则和看板，平台按团队、来源和版本保存记录。来源明确撤回后，默认当前有效视图移出该记录，历史、研判和证据仍可追溯。[C8 业务数据](architecture/modules/c8-business-data.md)
 - 围绕它的五样设置：记录类型、数据源、业务视图、业务动作、看板；它们不算业务数据。设置随业务团队导出、能回滚；业务记录不导出、不跟着回滚（2.16）。
 - 业务动作：对一条或一批记录发起工作，引用任务模板或应用的工具，写明谁来做（2.16）。补回历史记录后，按当前状态、时效、授权和已有执行决定是否发起。[B5 回查规则](architecture/core/b5-events/data-backfill.md)
 - 业务修改：员工准备好的一组对业务记录的修改，你采用后才生效；状态是草稿、待采用、已采用、已拒绝、已过期（2.16，7.6 第 4 条）。
@@ -174,7 +175,7 @@
 
 2026-11-18 架构补充：[B3](architecture/core/b3-execution-runtime.md) 的 Temporal 选型与六项执行原则已定稿，A0/A2/A3/A6/A7 及 Node 已同步；具体实现和运行验证后续再做，企业版细节不展开。
 
-[四份开工前设计](architecture-design.md#开工前的四份设计)已对齐。旧部件复用须符合新设计、通过审查和测试，见 [A7](architecture/foundation/a7-reconstruction-boundary.md)。[B5](architecture/core/b5-events-scheduling-and-notifications.md) 五项方向已定，当前提前讨论 [C8 业务数据](architecture/modules/c8-business-data.md)。
+[四份开工前设计](architecture-design.md#开工前的四份设计)已对齐。旧部件复用须符合新设计、通过审查和测试，见 [A7](architecture/foundation/a7-reconstruction-boundary.md)。[B5](architecture/core/b5-events-scheduling-and-notifications.md) 的调度与补数规则、[C8](architecture/modules/c8-business-data.md) 的职责与存储原则均已定稿。
 
 ## 15. 要做的改动在哪里
 

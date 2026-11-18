@@ -146,3 +146,13 @@
 - [B5-D03「需要你」](core/b5-events/attention-items.md) 平台按授权统一汇总，原处处理后各端更新。
 - [B5-D04 通知与简报](core/b5-events/notifications-and-briefings.md) 投递前复核待办，按用户设置去重、合并并定时汇总。
 - [B5-D05 补数据与补动作](core/b5-events/data-backfill.md) 首个安全运营团队从可回查的来源补数，再按当前条件判断动作。
+
+## C8 业务数据
+
+2026-11-18 用户确认平台与团队的分工、存储方案及来源撤回后的处理。[确认记录](../../openspec/changes/archive/2026-11-18-finalize-c8-business-data/design.md#决策记录)
+
+- [C8-D01 平台与业务团队](modules/c8-business-data.md#平台和团队的职责c8-d01) 平台提供通用能力，业务规则和看板由团队定义。
+- [C8-D02 数据源与同步](modules/c8-business-data/sources-and-sync.md#零个或多个外部数据源c8-d02) 每个团队可接零个或多个来源，每条规则独立保存进度。
+- [C8-D03 记录与证据](modules/c8-business-data/record-storage.md) 团队共用记录表，研判和证据关联到当时的记录版本。
+- [C8-D04 看板与动作](modules/c8-business-data/views-and-actions.md) 指标按可读记录计算，动作执行时复核授权与审批。
+- [C8-D05 来源撤回](modules/c8-business-data/sources-and-sync.md#来源明确撤回c8-d05) 明确撤回后移出当前有效视图，历史、研判和证据保留。
