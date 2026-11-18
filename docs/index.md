@@ -20,7 +20,8 @@
 | [Teloa Node](architecture/foundation/a2-teloa-node/overview.md) · [扩展隔离](architecture/foundation/a5-extension-isolation.md)                    | 节点接入、可信边界、执行环境及扩展。         |
 | [A6 工程规范](architecture/foundation/a6-project-structure-and-ai-development.md) · [检查工具](architecture/foundation/a6-code-quality-tooling.md) | 工程职责、质量与验证约定。                   |
 | [安全运营里程碑](architecture/foundation/a7-first-delivery.md) · [旧部件复用与清理](architecture/foundation/a7-reconstruction-boundary.md)         | 首个可用闭环及交付条件。                     |
-| [B4 讨论](architecture/core/b4-context-and-memory.md)                                                                                              | 上下文、资料检索和记忆的已有约束与待决事项。 |
+| [B4 上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md)                                                                            | 四项定稿方向与专题入口。                     |
+| [B5 事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)                                                                 | 当前讨论的四项建议与已有产品规则。           |
 | [开发流程](development-workflow.md) · [协作规范](../openspec/specs/development-governance/spec.md) · [变更记录](../openspec/changes)               | 讨论、确认、实施、验证和历史查询。           |
 
 ## 架构逐项讨论与历史查询

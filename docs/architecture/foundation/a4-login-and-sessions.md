@@ -20,7 +20,7 @@ A2 的默认本机监听、显式开放跨设备访问保持有效。跨设备�
 
 登录密码使用用于验证的保护机制，与可供外部系统调用的凭据分别处理。A3 所说的凭据加密保存，不意味着可逆保存登录密码；具体密码和会话保护由 A5 与本专题衔接。
 
-登录限速、CSRF 与防护性 Cookie 设置按[统一实施条件](../implementation-conditions.md)等待明确实施指令。沿用跨设备 HTTP 可用、HTTPS 推荐的约定；公网强制 HTTPS 的建议未获采纳。远程 Node 通道另行认证加密。
+登录限速、CSRF 与防护性 Cookie 设置按[统一实施条件](../implementation-conditions.md)等待明确实施指令。沿用跨设备 HTTP 可用、HTTPS 推荐的约定；公网强制 HTTPS 的建议未获采纳。Node 通道使用独立配对身份，传输模式按[节点协议](a2-teloa-node/node-protocol.md)配置。
 
 ## 后续实施与验证
 

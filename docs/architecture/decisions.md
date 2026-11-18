@@ -48,7 +48,7 @@
 - [A4 操作追溯（A4-D06）](../../openspec/changes/archive/2026-11-16-finalize-a4-community-identity/design.md#决策记录) 有后果的动作关联执行者、代表对象与批准依据。
 - [A2 部署与执行解耦（A2-D07）](../../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录) 平台部署位置与执行目标独立选择。
 - [A5 统一执行目标（A5-D01）](../../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录) 终端、文件和工具跟随授权目标，离线不静默切换。
-- [A5 真实设备接入（A5-D02）](../../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录) Teloa Node 经所有者配对，远程通道独立认证加密。
+- [A5 真实设备接入（A5-D02）](../../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录) Teloa Node 经所有者配对并独立认证，原统一加密要求由 [NODE-D13](foundation/a2-teloa-node/node-protocol.md#websocket-传输node-d13) 调整。
 - [A5 本机与桌面能力（A5-D03）](../../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录) 文件、命令与桌面分别授权。
 - [A5 环境归属与生产隔离（A5-D04）](../../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录) 工作环境与平台管理资源隔离。
 - [A5 统一接入与后续扩展（A5-D05）](../../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录) 统一节点接入，云工作电脑另议。
@@ -126,3 +126,13 @@
 - 6．后台执行默认关联一个逻辑流程，首批实现验证资源和历史重放。[B3 编排](core/b3-execution/temporal-orchestration.md)
 - 7．安全运营闭环为首个可用里程碑，符合新设计且经审查测试的部件可以复用。[里程碑](foundation/a7-first-delivery.md) · [复用规则](foundation/a7-reconstruction-boundary.md)
 - 9．统一 Teloa Node 名称及实施条件，决议保留原始确认来源。[术语](implementation-conditions.md#架构用词)
+
+## Node 传输与 B4 定稿
+
+2026-11-18 用户确认传输选型和 B4 四项方向。[确认记录](../../openspec/changes/archive/2026-11-18-finalize-b4-and-node-transport/design.md#决策记录)
+
+- [NODE-D13 节点传输](foundation/a2-teloa-node/node-protocol.md#websocket-传输node-d13) 默认 WSS + JSON，可显式使用明文 WS，优先复用 `ws`，发起方取决于部署可达性。
+- [B4-D01 任务上下文](core/b4-context/task-context.md) 随任务提供职责、约束和明确引用，其他获准内容按需加载。
+- [B4-D02 资料检索](core/b4-context/knowledge-retrieval.md) 首期按授权范围使用关键词检索，返回来源和版本。
+- [B4-D03 记忆归属与来源](core/b4-context/memory-sources.md) 三种记忆按归属使用，撤回或来源失效后停止使用相应片段。
+- [B4-D04 可选 Hindsight](core/b4-context/optional-hindsight.md) 用户选定同步范围，平台基础能力可独立运行。

@@ -20,7 +20,7 @@
 | [B0 领域模型](../../core/b0-domain-model.md)                                                                                                   | 团队、员工、任务、对话与 Node 不固定一一对应；平台资源归属和业务状态不变。同团队共享环境内的可见性适用 NODE-D11，不将此例外扩大到跨团队平台资源或其他用户。                                                       |
 | [B1 资源版本](../../core/b1-resource-versioning.md)                                                                                            | 资源共用、任务固定版本和历史保留不变；多环境准备不自动复制成多份业务定义，也不触发完整关联修改或兼容治理框架。第 2、3 项继续等待明确需求。                                                                        |
 | [B2 授权](../../core/b2-authorization-and-approval.md)                                                                                         | Shell 按普通工具授权，执行目标仍是获准环境；不分析内部命令与脚本，也不在此层做网络访问控制。平台工具逐项检查及具体审批分类分别保留，见 NODE-D12。                                                                 |
-| [B3 运行时](../../core/b3-execution-runtime.md)、[B4 记忆](../../core/b4-context-and-memory.md)、[B6 模型](../../core/b6-model-integration.md) | 任务与引擎状态分开，未知外部结果不盲目重跑；平台记忆分发按授权，共享环境内已有副本适用 NODE-D11。模型端点从 Node 可达；其余调度、额度、恢复、记忆和模型策略继续按议题讨论。                                       |
+| [B3 运行时](../../core/b3-execution-runtime.md)、[B4 记忆](../../core/b4-context-and-memory.md)、[B6 模型](../../core/b6-model-integration.md) | 任务与引擎状态分开，未知外部结果不盲目重跑；平台记忆分发按授权，共享环境内已有副本适用 NODE-D11。模型端点从 Node 可达。调度、额度、恢复与记忆按 B3、B4 已定方向细化，模型策略归 B6。                              |
 
 ## 同团队共享环境（NODE-D11）
 

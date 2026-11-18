@@ -17,7 +17,7 @@
 | 运行观测         | OpenTelemetry 与观测后端方向       | 统一运行追踪方式，外部收集服务按需接入；具体采集与保留规则继续设计                                     | B7       |
 | 缓存与消息中间件 | Redis、消息队列等                  | 有明确缓存、排队或跨进程通信需求再选型，不为可插拔预先增加服务                                         | A3、B5   |
 
-2026-11-18，用户在 [B3-D01](../core/b3-execution/temporal-orchestration.md) 明确采用 Temporal，替代此前候选状态：服务与可信编排 Worker 职责纳入默认目标运行组合，不预建另一套可随意切换的任务引擎。具体接入和运行验证后续再做；A0 的核心组件统一选型原则继续有效。技能脚本、CLI 与有状态 MCP 的隔离和回收按[工具运行位置](a5-execution-environments.md#工具在哪里运行)执行，执行器后端另选。Hindsight 的可选方向不扩展为所有来源和全部服务端能力默认开放。
+2026-11-18，用户在 [B3-D01](../core/b3-execution/temporal-orchestration.md) 明确采用 Temporal，替代此前候选状态：服务与可信编排 Worker 职责纳入默认目标运行组合，不预建另一套可随意切换的任务引擎。具体接入和运行验证后续再做；A0 的核心组件统一选型原则继续有效。技能脚本、CLI 与有状态 MCP 的隔离和回收按[工具运行位置](a5-execution-environments.md#工具在哪里运行)执行，执行器后端另选。Hindsight 的同步范围、停用和离线行为见 [B4 可选增强](../core/b4-context/optional-hindsight.md)。
 
 ## 可选组件的共同要求
 
