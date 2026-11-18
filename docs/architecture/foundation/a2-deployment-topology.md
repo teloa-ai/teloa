@@ -31,22 +31,34 @@
 
 独立专题分为[架构总览](a2-teloa-node/overview.md)、[执行与数据](a2-teloa-node/execution-and-data.md)、[接入与凭据](a2-teloa-node/access-and-credentials.md)。本轮仅完成设计留档，运行改造待实施；容器节能休眠与自动拉起、带前端扩展跨平台/Node 接入明确留到后续讨论。
 
+## Temporal 编排补充
+
+2026-11-18 [B3-D01](../core/b3-execution/temporal-orchestration.md) 已确认采用 Temporal：服务与 Teloa 编排 Worker 职责纳入默认目标组合，Worker 位于平台可信侧，经既定 Node 接入层派发工作。Node 仍负责实际执行，不要求每个工作环境部署 Temporal，也不直接交给 Node 平台控制端凭据。具体实现和运行验证留后续。
+
 ## 目标运行拓扑
 
 ```mermaid
 flowchart TB
     Browser["浏览器｜本机或需登录的远程入口"] --> Platform
     subgraph Default["默认同机 Compose 组合"]
-        Platform["Teloa 平台服务"] --> DB["独立数据库与平台数据"]
+        subgraph Trusted["平台可信侧"]
+            Platform["Teloa 平台业务服务"] --> DB["PostgreSQL 业务主库"]
+            Platform --> Content["独立存储的平台内容文件"]
+            Platform <--> Worker["Teloa 编排 Worker"]
+            Worker <--> Temporal["Temporal 服务"]
+            Temporal --> History["持久化流程历史"]
+            Platform <--> Access["Node 接入层｜认证与授权"]
+            Worker <--> Access
+        end
         subgraph Work["独立工作环境"]
             Node["Teloa Node → harness-dsh → DSH"]
         end
-        Platform <-->|"认证、授权与运行事件"| Node
+        Access <-->|"可信派发与运行事件"| Node
     end
-    Platform -. "受控接入" .-> Remote["其他 Teloa Node<br/>个人电脑 / 云虚拟机 / 独立沙箱"]
+    Access -. "受控接入" .-> Remote["其他 Teloa Node<br/>个人电脑 / 云虚拟机 / 独立沙箱"]
 ```
 
-图示表达目标职责关系，节点和设备接入待实施；不固定全部容器数量或通信协议。具体执行环境、平台与 Node 的认证授权及持久化见节点专题；不可信代码按实际系统权限隔离，Cordis 宿主插件不自动构成安全边界。
+图示表达目标职责关系，Node 与 Temporal 接入均待实施；不固定物理进程、容器数量、存储实例或通信协议。平台业务主库与流程历史分别承担业务和编排数据职责，存储部署随实施确定。具体执行环境、平台与 Node 的认证授权及持久化见节点专题；不可信代码按实际系统权限隔离，Cordis 宿主插件不自动构成安全边界。
 
 ## 实施与验收约束
 
@@ -66,4 +78,4 @@ flowchart TB
 | [A8 版本边界](a8-edition-boundaries.md)                                             | 代码与发行边界已定；企业互通功能和协议另行讨论         |
 | 对应功能变更                                                                        | 镜像和依赖版本、端口、启动命令、检查方式及平台验收记录 |
 
-A2 的当前节点边界已确认；容器节能与前端扩展跨端接入明确后续讨论，B2/B3 的其他未决事项仍分别推进。具体实现按已定边界安排；出现改变产品、权限、数据归属或重要架构的新取舍时，再按 OpenSpec 确认。
+A2 的当前节点边界已确认；B2 五项原则及 B3 的 Temporal 与六项运行原则均已定稿，具体接入与运行验证后续再做。容器节能与前端扩展跨端接入仍为后续讨论。具体实现按已定边界安排；出现改变产品、权限、数据归属或重要架构的新取舍时，再按 OpenSpec 确认。

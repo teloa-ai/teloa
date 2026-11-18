@@ -32,13 +32,15 @@ A8 已于 2026-11-17 在代码边界原则层面定稿（A8-D01–D06）：公�
 
 B0 已于 2026-11-17 在原则层面收口，直接沿用已定产品与架构，模型实现待开展；B1 四项方向已定稿。B1 第 2、3 项仅保留设计，用户提出明确需求后才开发，见 [B1 实施边界](architecture/core/b1-resource-versioning.md#初期开发边界)及[本轮记录](../openspec/changes/archive/2026-11-17-finalize-b0-b1-principles/design.md#决策记录)。
 
-2026-11-17 [Teloa Node 架构](architecture/foundation/a2-teloa-node/overview.md)已确认（NODE-D01–D10），用平台与 Node 分离替代 A2-D02 的同进程要求；[执行与数据](architecture/foundation/a2-teloa-node/execution-and-data.md)、[接入与凭据](architecture/foundation/a2-teloa-node/access-and-credentials.md)分别成文。当前只支持 DSH，运行改造未实施；容器节能与带前端扩展跨端接入为后续讨论。B2/B3 已承接节点边界；后续 B2 定稿见下文，B3 其余未决事项继续讨论。本轮[既有设计对齐审查](architecture/foundation/a2-teloa-node/alignment-review.md)已按用户最新决定形成 NODE-D11、D12：同团队共享环境内不承诺员工相互隔离，Shell 按普通工具授权，不分析内部命令脚本，也不在此层做网络访问控制。
+2026-11-17 [Teloa Node 架构](architecture/foundation/a2-teloa-node/overview.md)已确认（NODE-D01–D10），用平台与 Node 分离替代 A2-D02 的同进程要求；[执行与数据](architecture/foundation/a2-teloa-node/execution-and-data.md)、[接入与凭据](architecture/foundation/a2-teloa-node/access-and-credentials.md)分别成文。当前只支持 DSH，运行改造未实施；容器节能与带前端扩展跨端接入为后续讨论。B2/B3 已承接节点边界；后续 B2、B3 定稿见下文。本轮[既有设计对齐审查](architecture/foundation/a2-teloa-node/alignment-review.md)已按用户最新决定形成 NODE-D11、D12：同团队共享环境内不承诺员工相互隔离，Shell 按普通工具授权，不分析内部命令脚本，也不在此层做网络访问控制。
 
 ## 讨论顺序
 
 2026-11-17 [B2 授权和审批](architecture/core/b2-authorization-and-approval.md)五项原则已定稿，按资源授权、工具审批、助手代批、批准有效性和必要记录拆分专题；产品 2.13、3.4 与摘要已同步，运行实现未开始。
 
-A0–A8 与 B0–B2 已在各自范围内完成原则收口，当前进入 B3；已定内容直接沿用，具体实现按 A6 随功能设计。企业版功能、组织、成员、多租户、互通和许可细节继续延后。设计定稿不代表实现或验收完成，不自动授权合并、升级、发布，也不解除 A5 专项及 B1 第 2、3 项的明确开发条件。
+2026-11-18 [B3 执行运行时](architecture/core/b3-execution-runtime.md) 已确认采用 Temporal，并按任务执行、业务状态、并发排队、额度限制、暂停与恢复、故障接续六项原则定稿；总览链接到七份短专题。A0/A2/A3/A6/A7 与 Node 已同步，具体实现和运行验证后续再做，见[确认记录](../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。
+
+A0–A8 与 B0–B3 已在各自范围内完成原则收口，后续可讨论 B4；已定内容直接沿用，具体实现按 A6 随功能设计。企业版功能、组织、成员、多租户、互通和许可细节继续延后。设计定稿不代表实现或验收完成，不自动授权合并、升级、发布，也不解除 A5 专项及 B1 第 2、3 项的明确开发条件。
 
 ## 地基
 
@@ -56,17 +58,17 @@ A0–A8 与 B0–B2 已在各自范围内完成原则收口，当前进入 B3；
 
 ## 平台核心
 
-| 编号 | 议题                                                                                | 前置议题   | 状态                                       |
-| ---- | ----------------------------------------------------------------------------------- | ---------- | ------------------------------------------ |
-| B0   | [核心领域模型、可见范围和状态](architecture/core/b0-domain-model.md)                | A3、A4     | 原则已收口；沿用已定依据，实现待开展       |
-| B1   | [资源、版本和变更](architecture/core/b1-resource-versioning.md)                     | A3、A4、B0 | 原则已定稿；第 2、3 项待用户明确需求才开发 |
-| B2   | [授权和审批](architecture/core/b2-authorization-and-approval.md)                    | A4、A5、B1 | 五项原则已定稿；运行实现未开始             |
-| B3   | [执行运行时：任务执行、额度、暂停和恢复](architecture/core/b3-execution-runtime.md) | A1、A3、B2 | 当前讨论；沿用 Node 与 B2 已定边界         |
-| B4   | [上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md)                | A3、B1、B6 | 待讨论                                     |
-| B5   | [事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)     | A3、B3     | 待讨论                                     |
-| B6   | [模型接入](architecture/core/b6-model-integration.md)                               | A1         | 待讨论                                     |
-| B7   | [可观测性和操作记录](architecture/core/b7-observability-and-audit.md)               | A3、A4     | 待讨论                                     |
-| B8   | [提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)            | A6、B6     | 待讨论                                     |
+| 编号 | 议题                                                                                | 前置议题   | 状态                                            |
+| ---- | ----------------------------------------------------------------------------------- | ---------- | ----------------------------------------------- |
+| B0   | [核心领域模型、可见范围和状态](architecture/core/b0-domain-model.md)                | A3、A4     | 原则已收口；沿用已定依据，实现待开展            |
+| B1   | [资源、版本和变更](architecture/core/b1-resource-versioning.md)                     | A3、A4、B0 | 原则已定稿；第 2、3 项待用户明确需求才开发      |
+| B2   | [授权和审批](architecture/core/b2-authorization-and-approval.md)                    | A4、A5、B1 | 五项原则已定稿；运行实现未开始                  |
+| B3   | [执行运行时：任务执行、额度、暂停和恢复](architecture/core/b3-execution-runtime.md) | A1、A3、B2 | Temporal 与六项原则已定；实现和运行验证后续再做 |
+| B4   | [上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md)                | A3、B1、B6 | 待讨论                                          |
+| B5   | [事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)     | A3、B3     | 待讨论                                          |
+| B6   | [模型接入](architecture/core/b6-model-integration.md)                               | A1         | 待讨论                                          |
+| B7   | [可观测性和操作记录](architecture/core/b7-observability-and-audit.md)               | A3、A4     | 待讨论                                          |
+| B8   | [提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)            | A6、B6     | 待讨论                                          |
 
 ## 业务模块
 
