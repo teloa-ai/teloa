@@ -156,3 +156,12 @@
 - [C8-D03 记录与证据](modules/c8-business-data/record-storage.md) 团队共用记录表，研判和证据关联到当时的记录版本。
 - [C8-D04 看板与动作](modules/c8-business-data/views-and-actions.md) 指标按可读记录计算，动作执行时复核授权与审批。
 - [C8-D05 来源撤回](modules/c8-business-data/sources-and-sync.md#来源明确撤回c8-d05) 明确撤回后移出当前有效视图，历史、研判和证据保留。
+
+## B6 模型接入
+
+2026-11-18 用户确认原讨论第 1、2、4、5 项，第 4 项收为可配置退避。[确认记录](../../openspec/changes/archive/2026-11-18-finalize-b6-model-integration/design.md#决策记录)
+
+- [B6-D01 主模型](core/b6-models/primary-model.md) 工作空间提供默认值，员工可另选，满足实际能力的本地模型也可担任主模型。
+- [B6-D02 辅助能力](core/b6-models/auxiliary-capabilities.md) 标题、视觉、语音和检索按用途选用相应能力。
+- [B6-D04 模型请求退避](core/b6-models/request-backoff.md) 用户可配置当前请求的重试次数、首次等待时间和单次最长等待时间。
+- [B6-D05 用量与费用](core/b6-models/usage-accounting.md) Node 按调用回报，平台去重汇总，费用标明实报、估算或未知。
