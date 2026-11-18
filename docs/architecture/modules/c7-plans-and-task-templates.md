@@ -16,4 +16,4 @@
 
 ## 待讨论问题
 
-条件触发的事件来源；错过的周期怎么补
+触发来源和错过时点的默认规则沿用 [B5 事件](../core/b5-events/event-delivery.md)与[调度恢复](../core/b5-events/schedule-recovery.md)。C7 后续讨论用户如何配置条件、查看错过的轮次和执行结果。

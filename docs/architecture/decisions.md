@@ -136,3 +136,13 @@
 - [B4-D02 资料检索](core/b4-context/knowledge-retrieval.md) 首期按授权范围使用关键词检索，返回来源和版本。
 - [B4-D03 记忆归属与来源](core/b4-context/memory-sources.md) 三种记忆按归属使用，撤回或来源失效后停止使用相应片段。
 - [B4-D04 可选 Hindsight](core/b4-context/optional-hindsight.md) 用户选定同步范围，平台基础能力可独立运行。
+
+## B5 定稿与首个告警源
+
+2026-11-18 用户确认以下五项和首发来源范围。[确认记录](../../openspec/changes/archive/2026-11-18-finalize-b5-events-and-scheduling/design.md#决策记录)
+
+- [B5-D01 业务事件与触发](core/b5-events/event-delivery.md) 业务变化与待发事件一并保存，同一触发只开一次工作。
+- [B5-D02 调度与恢复](core/b5-events/schedule-recovery.md) 同一持续计划默认不重叠，合并错过的简报并记录过期动作。
+- [B5-D03「需要你」](core/b5-events/attention-items.md) 平台按授权统一汇总，原处处理后各端更新。
+- [B5-D04 通知与简报](core/b5-events/notifications-and-briefings.md) 投递前复核待办，按用户设置去重、合并并定时汇总。
+- [B5-D05 补数据与补动作](core/b5-events/data-backfill.md) 首个安全运营团队从可回查的来源补数，再按当前条件判断动作。

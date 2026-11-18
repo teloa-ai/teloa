@@ -19,4 +19,4 @@
 
 工作暂停、服务停机、业务取消和容器节能休眠是不同操作。Temporal 流程等待或暂停不代表 Node 内部的进程已经停止；容器自动休眠和拉起继续暂缓。
 
-持续计划错过时间点以后如何处理留 B5；本轮不据暂停原则预定补跑或丢弃策略。停止意图与实际结束按[执行接口](../../foundation/a1-execution-contract.md)区分；等待时间和界面随实施验证。
+用户恢复后，持续计划按 [B5](../b5-events/schedule-recovery.md) 处理错过的时点，自动同步按[回查规则](../b5-events/data-backfill.md)补数。停止意图与实际结束按[执行接口](../../foundation/a1-execution-contract.md)区分；等待时间和界面随实施验证。
