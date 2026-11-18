@@ -23,7 +23,8 @@
 | [B4 上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md)                                                                            | 四项定稿方向与专题入口。                     |
 | [B5 事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)                                                                 | 五项定稿方向，含补数据与补动作的边界。       |
 | [B6 模型接入](architecture/core/b6-model-integration.md)                                                                                           | 主模型、辅助能力、可配置退避与用量计量。     |
-| [B7 可观测性和操作记录](architecture/core/b7-observability-and-audit.md)                                                                           | 已定产品边界与三项待确认建议。               |
+| [B7 可观测性和操作记录](architecture/core/b7-observability-and-audit.md)                                                                           | 平台操作记录、Node 诊断与 Agent 观察的分工。 |
+| [B8 提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)                                                                        | 已定验收规则及四项待确认建议。               |
 | [C8 业务数据](architecture/modules/c8-business-data.md)                                                                                            | 已定的团队职责、数据源、记录存储与看板规则。 |
 | [开发流程](development-workflow.md) · [协作规范](../openspec/specs/development-governance/spec.md) · [变更记录](../openspec/changes)               | 讨论、确认、实施、验证和历史查询。           |
 

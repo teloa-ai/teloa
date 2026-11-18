@@ -165,3 +165,12 @@
 - [B6-D02 辅助能力](core/b6-models/auxiliary-capabilities.md) 标题、视觉、语音和检索按用途选用相应能力。
 - [B6-D04 模型请求退避](core/b6-models/request-backoff.md) 用户可配置当前请求的重试次数、首次等待时间和单次最长等待时间。
 - [B6-D05 用量与费用](core/b6-models/usage-accounting.md) Node 按调用回报，平台去重汇总，费用标明实报、估算或未知。
+
+## B7 可观测性和操作记录
+
+2026-11-18 用户确认三项方向及 Agent 可观测性的职责分工。[确认记录](../../openspec/changes/archive/2026-11-18-finalize-b7-observability/design.md#决策记录)
+
+- [B7-D01 平台操作记录](core/b7-observability/operation-records.md) 按操作关联业务事实，统一时间线呈现可追溯的实际结果。
+- [B7-D02 平台与 Node 诊断](core/b7-observability/runtime-diagnostics.md) 两端用执行编号关联日志，分别报告服务、节点和模型请求的状态。
+- [B7-D03 日志与诊断导出](core/b7-observability/logs-and-exports.md) 技术日志轮转，用户在部署内按范围生成脱敏诊断包。
+- [B7-D04 Agent 可观测性](core/b7-observability/agent-observability.md) 执行轨迹和上下文观察优先复用 DSH 与 `dsh-context`，完整插件面板接入工作台后议。
