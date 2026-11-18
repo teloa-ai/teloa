@@ -148,6 +148,15 @@
 - [B5-D04 通知与简报](core/b5-events/notifications-and-briefings.md) 投递前复核待办，按用户设置去重、合并并定时汇总。
 - [B5-D05 补数据与补动作](core/b5-events/data-backfill.md) 首个安全运营团队从可回查的来源补数，再按当前条件判断动作。
 
+## C5 任务、验收和交接
+
+2026-11-18 用户确认交接、补证、回流三项决定，并明确允许团队配置承办员工自验。[C5 专题](modules/c5-tasks-and-handoffs.md) · [确认记录](../../openspec/changes/archive/2026-11-18-finalize-c5-task-handoffs/design.md#决策记录)
+
+- **C5-D01** 业务团队配置交接时可共享的原记录字段和证据。
+- **C5-D02** 在同一项子任务上补证，保留历次记录和证据版本。
+- **C5-D03** 成果回到原记录后先标待验收，通过的版本才定稿。
+- **C5-D04** 默认由派活方验收。担任验收人的 Agent 可直接更新验收状态，团队明确配置后承办员工也可自验。
+
 ## C8 业务数据
 
 2026-11-18 用户确认平台与团队的分工、存储方案及来源撤回后的处理。[确认记录](../../openspec/changes/archive/2026-11-18-finalize-c8-business-data/design.md#决策记录)

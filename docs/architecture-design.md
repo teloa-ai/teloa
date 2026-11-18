@@ -12,11 +12,11 @@
 
 ## 当前进度
 
-A0–A8、B0–B5 和 [C8 业务数据](architecture/modules/c8-business-data.md)已按各议题确认的范围定稿。首个可用里程碑是[安全运营闭环](architecture/foundation/a7-first-delivery.md)。实施时点和统一术语见[架构实施条件](architecture/implementation-conditions.md)，历史确认按[决议索引](architecture/decisions.md)查阅。
+A0–A8、B0–B5、[C5 交接与验收](architecture/modules/c5-tasks-and-handoffs.md)和 [C8 业务数据](architecture/modules/c8-business-data.md)已按各议题确认的范围定稿。首个可用里程碑是[安全运营闭环](architecture/foundation/a7-first-delivery.md)。实施时点和统一术语见[架构实施条件](architecture/implementation-conditions.md)，历史确认按[决议索引](architecture/decisions.md)查阅。
 
 ## 讨论顺序
 
-C8 在 B5 之后提前完成讨论。B6–B8 和其余业务模块的进度见下表。
+C8 和 C5 在 B5 之后分别完成讨论。各议题进度见下表。
 
 ## 开工前的四份设计
 
@@ -63,7 +63,7 @@ C8 在 B5 之后提前完成讨论。B6–B8 和其余业务模块的进度见�
 | C2   | [员工和员工模板](architecture/modules/c2-employees-and-templates.md)                  | B1、B2         | 待排期                       |
 | C3   | [Teloa 助手](architecture/modules/c3-teloa-assistant.md)                              | B2、B4、B5     | 待排期                       |
 | C4   | [对话和协作群](architecture/modules/c4-conversations-and-groups.md)                   | B3、B4         | 对话数据归属已定，其余待讨论 |
-| C5   | [任务、验收和交接](architecture/modules/c5-tasks-and-handoffs.md)                     | B2、B3、B8     | 待排期                       |
+| C5   | [任务、验收和交接](architecture/modules/c5-tasks-and-handoffs.md)                     | B2、B3、B8     | 交接与验收原则已定，待实施   |
 | C6   | [项目](architecture/modules/c6-projects.md)                                           | B2、B3、B4     | 待排期                       |
 | C7   | [持续计划和任务模板](architecture/modules/c7-plans-and-task-templates.md)             | B3、B5         | 待排期                       |
 | C8   | [业务数据](architecture/modules/c8-business-data.md)                                  | A3、B1、B2、B5 | 职责与存储原则已定，待实施   |
