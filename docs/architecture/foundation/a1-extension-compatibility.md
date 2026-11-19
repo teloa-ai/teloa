@@ -2,7 +2,7 @@
 
 [A1 执行引擎](a1-execution-engine.md) · [接入现状与依据](a1-dsh-integration-baseline.md) · [决议索引](../decisions.md)
 
-状态：方向已确认（A1-D02，2026-11-16），尚未实施本轮重构。扩展隔离六项原则已在 [A5 专题](a5-extension-isolation.md)确认；具体授权策略、入口布局及兼容清单随功能继续设计。
+状态：方向已确认（A1-D02，2026-11-16），尚未实施本轮重构。扩展隔离见 [A5 专题](a5-extension-isolation.md)。入口布局和兼容清单随功能设计。
 
 ## 本轮节点架构的讨论范围
 
@@ -48,7 +48,7 @@ Host 与浏览器各有自己的 Cordis 上下文，通过通信连接协作；�
 
 ## 权限与验证底线
 
-安装扩展不等于给员工授权其工具，创造模式也不绕过 Teloa 的授权和审批。Cordis 管理注册与清理，不是安全沙箱；宿主内插件代码可能直接接触平台进程，隔离、安装构建与信任边界已按 [A5-D06–D11](a5-extension-isolation.md)确认，沿用 [A0 的组件边界](a0-component-policy.md)；具体授权审批和安装治理交互由 [B2](../core/b2-authorization-and-approval.md)、[C9](../modules/c9-applications-skills-and-extensions.md) 继续设计。
+安装扩展后，员工仍须获得具体工具的授权，创造模式同样遵循 [B2 授权和审批](../core/b2-authorization-and-approval.md)。Cordis 管理注册与清理。宿主内插件代码可能直接接触平台进程，安装、构建与运行时隔离遵循 [A5-D06–D11](a5-extension-isolation.md) 和 [A0 的组件边界](a0-component-policy.md)。团队包如何声明和准备扩展见 [C9 团队依赖](../modules/c9-capabilities/team-dependencies.md)。
 
 后续实施至少覆盖：持久安装后重启恢复；启用、停用与更新的资源清理；带前端扩展的菜单显示及页面交互；依赖缺失和版本不兼容；不满足热加载条件时的重启提示；员工未授权时不能调用新增工具。引擎升级复用这些回归场景，不能以单次安装或编译成功代替验证。
 

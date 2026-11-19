@@ -49,6 +49,6 @@
 当前没有阻塞 A1 原则定稿的待决项，下一项进入 [A2 部署形态和运行拓扑](a2-deployment-topology.md)。普通实现细节在已定边界内自主完成，重要新取舍按 OpenSpec 确认。
 
 - 后续功能以执行契约验证适配、补丁及升级行为；外部编码工具另行讨论。
-- [A5 扩展隔离](a5-extension-isolation.md)已确认信任、归属、前后端隔离及受控热更新原则；[B2](../core/b2-authorization-and-approval.md)、[C9](../modules/c9-applications-skills-and-extensions.md)继续细化授权、审批及安装治理，Cordis 生命周期不替代代码隔离。
+- 扩展安装、启用和热更新按 [A5 扩展隔离](a5-extension-isolation.md)处理。员工使用扩展工具时按 [B2](../core/b2-authorization-and-approval.md)核对授权和审批，依赖是否就绪按 [C9](../modules/c9-capabilities/team-dependencies.md)判断。
 - [D1](../entrypoints/d1-web-workbench.md)：扩展入口的具体位置、支持的插槽与前端兼容表；沿用本议题的可见、可用、可清理要求。
 - [A3](a3-data-and-storage.md)、[A7](a7-release-and-upgrades.md)、[B3](../core/b3-execution-runtime.md)：新架构投入使用后的任务、数据、升级失败与回退策略，按各自议题确认后再实施；本次不承担旧系统迁移。
