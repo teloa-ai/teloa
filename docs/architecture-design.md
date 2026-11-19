@@ -73,14 +73,14 @@ C8、C5、C7、C4 和 C11 在 B5 之后分别完成讨论。C1 随后补齐示�
 
 ## 入口
 
-| 编号 | 议题                                                                                         | 前置议题 | 状态                     |
-| ---- | -------------------------------------------------------------------------------------------- | -------- | ------------------------ |
-| D1   | [网页工作台](architecture/entrypoints/d1-web-workbench.md)                                   | A1、A6   | 设计已定，运行验收待实施 |
-| D2   | [IM 渠道（产品议题 15）](architecture/entrypoints/d2-im-channels.md)                         | A4、B5   | 用户明确需要时再启动     |
-| D3   | [语音和硬件设备（议题 12 的一部分）](architecture/entrypoints/d3-voice-and-devices.md)       | B6       | 网页输入已定，其余暂缓   |
-| D4   | [员工各自的电脑（议题 12 的一部分）](architecture/entrypoints/d4-employee-environments.md)   | A2、A5   | 待排期                   |
-| D5   | [对外接口和 SDK](architecture/entrypoints/d5-api-and-sdk.md)                                 | A4、B3   | 长任务交付已定稿         |
-| D6   | [本地和云端互通（企业版，预留）](architecture/entrypoints/d6-deployment-interoperability.md) | A2、A4   | 待排期                   |
+| 编号 | 议题                                                                                         | 前置议题 | 状态                             |
+| ---- | -------------------------------------------------------------------------------------------- | -------- | -------------------------------- |
+| D1   | [网页工作台](architecture/entrypoints/d1-web-workbench.md)                                   | A1、A6   | 设计已定，运行验收待实施         |
+| D2   | [IM 渠道（产品议题 15）](architecture/entrypoints/d2-im-channels.md)                         | A4、B5   | 用户明确需要时再启动             |
+| D3   | [语音和硬件设备（议题 12 的一部分）](architecture/entrypoints/d3-voice-and-devices.md)       | B6       | 网页输入已定，其余暂缓           |
+| D4   | [员工各自的电脑（议题 12 的一部分）](architecture/entrypoints/d4-employee-environments.md)   | A2、A5   | 暂缓，用户明确需要时再讨论和开发 |
+| D5   | [对外接口和 SDK](architecture/entrypoints/d5-api-and-sdk.md)                                 | A4、B3   | 长任务交付已定稿                 |
+| D6   | [本地和云端互通（企业版，预留）](architecture/entrypoints/d6-deployment-interoperability.md) | A2、A4   | 企业版预留，有明确需求时再讨论   |
 
 ## 配套索引
 

@@ -36,7 +36,9 @@
 | [C11 资料、记忆和成果](architecture/modules/c11-knowledge-memory-and-deliverables.md)                                                              | 资料来源、成果保留和员工复核。               |
 | [D1 网页工作台](architecture/entrypoints/d1-web-workbench.md)                                                                                      | 手机日常工作、扩展入口和首批验收范围。       |
 | [D3 网页语音输入](architecture/entrypoints/d3-voice-and-devices.md)                                                                                | 录音在哪里识别、转写如何发送、原音何时丢弃。 |
+| [D4 员工各自的电脑](architecture/entrypoints/d4-employee-environments.md)                                                                          | 暂缓，用户明确需要时再讨论和开发。           |
 | [D5 对外接口和 SDK](architecture/entrypoints/d5-api-and-sdk.md)                                                                                    | 长任务补取、交付时点和验收前后的可见版本。   |
+| [D6 本地和云端互通](architecture/entrypoints/d6-deployment-interoperability.md)                                                                    | 社区版各部署独立，企业版互通按需讨论。       |
 | [开发流程](development-workflow.md) · [协作规范](../openspec/specs/development-governance/spec.md) · [变更记录](../openspec/changes)               | 讨论、确认、实施、验证和历史查询。           |
 
 ## 架构逐项讨论与历史查询

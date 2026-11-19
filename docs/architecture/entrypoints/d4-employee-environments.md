@@ -1,21 +1,13 @@
 # D4 员工各自的电脑（议题 12 的一部分）
 
-[架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
+[架构总览](../../architecture-design.md) · [产品原文第 5 节](../../product-concepts-and-boundaries.md#员工电脑) · [确认记录](../../../openspec/changes/archive/2026-11-19-defer-d4-and-d6-entrypoints/design.md#决策记录)
 
-架构状态：待排期，先保留范围和待回答问题；地基及平台核心明确后展开。
+**D4 暂缓（D4-D01，2026-11-19）。** 只有用户明确需要员工电脑时，才讨论具体方案并安排开发。
 
-前置议题：[A2](../foundation/a2-deployment-topology.md)、[A5](../foundation/a5-security-foundation.md)。沿用已确认的[执行环境与设备接入地基](../foundation/a5-execution-environments.md)：执行位置独立于平台部署，真实设备与桌面能力明确授权。
+## 已定的执行环境边界
 
-本轮只确认地基；云工作电脑的分配、接管、休眠、回收，以及企业版细节继续延后。远程设备接入不预设每位员工永久分配一台电脑。
+平台部署位置与任务执行位置分别确定。团队可以设置默认 Node，任务开始时绑定实际环境。同团队员工可以共用获准的环境。真实设备需配对授权，查看屏幕和操作桌面按各自权限执行。已有的浏览器操作、电脑操作按产品 6.2 默认关闭、按需启用。[Teloa Node 执行与数据](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04) · [A5 执行环境与设备接入](../foundation/a5-execution-environments.md)
 
-## 范围
+## 留待有明确需求时讨论
 
-每位员工的执行环境、浏览器和电脑操作、用户「接管」员工的电脑
-
-## 产品依据
-
-[产品概念与边界](../../product-concepts-and-boundaries.md)：第 5 节，2.18「接管」。
-
-## 待讨论问题
-
-本地和云端各怎么提供；屏幕怎么传到浏览器
+员工电脑如何提供、如何查看画面和接管输入，以及云工作电脑的分配、休眠与回收，届时按实际用途确定。产品中的「接管」指接过员工电脑的控制权，「由我接手」指由用户担任任务负责人。[产品 2.18](../../product-concepts-and-boundaries.md#218-添加版本和状态的用词议题-4已定)

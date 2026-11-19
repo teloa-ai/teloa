@@ -237,3 +237,8 @@
 - [C2 员工和员工模板](modules/c2-employees-and-templates.md) 模板更新由用户选择，跨团队复制另建员工，员工记忆默认不带，可由用户挑选确认。
 - [C3 Teloa 助手](modules/c3-teloa-assistant.md) 沿用私人身份与记忆、单独授权代批、按事派活和搭团队的规则。
 - [C6 项目](modules/c6-projects.md) 参与团队由成员决定。负责人依事件跟进，成员按用户指示调整工作后，负责人只收到调整记录。
+
+用户确认 D4、D6 各自的启动条件。[确认记录](../../openspec/changes/archive/2026-11-19-defer-d4-and-d6-entrypoints/design.md#决策记录)
+
+- **D4-D01** 员工电脑暂缓，用户明确需要时再讨论和开发。[D4 员工各自的电脑](entrypoints/d4-employee-environments.md)
+- **D6-D01** 社区版各部署保持独立，本地和云端部署互通按企业版预留。具体互通方式等企业版有明确需求时再讨论。[D6 本地和云端互通](entrypoints/d6-deployment-interoperability.md)
