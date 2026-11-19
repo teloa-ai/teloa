@@ -230,3 +230,10 @@
 - [D1-D02 扩展入口](entrypoints/d1-web-workbench.md#扩展入口d1-d02) 扩展统一在设置里管理。业务相关扩展也能从对应业务页打开，通用扩展从设置里打开。
 - [D1-D03 首批无障碍验收](entrypoints/d1-web-workbench.md#首批无障碍验收d1-d03) 五项日常工作逐项验证，电脑只用键盘、手机开启读屏都能办完。
 - [D1-D04 首屏性能](entrypoints/d1-web-workbench.md#首屏性能d1-d04) 工作台能运行后再用实际构建测量首屏性能。
+
+用户一并确认 C1、C2、C3、C6。C1 补充示例团队的去向，其余三项沿用产品原文。[四项确认记录](../../openspec/changes/archive/2026-11-19-finalize-c1-c2-c3-c6-modules/design.md#决策记录)
+
+- [C1-D01 从示例开始正式工作](modules/c1-workspaces-and-teams.md#从示例团队开始正式工作c1-d01) 另建正式团队，只带设置和定义。示例记录、试跑任务和报告留在示例团队，真实账号和数据源在正式团队绑定。
+- [C2 员工和员工模板](modules/c2-employees-and-templates.md) 模板更新由用户选择，跨团队复制另建员工，员工记忆默认不带，可由用户挑选确认。
+- [C3 Teloa 助手](modules/c3-teloa-assistant.md) 沿用私人身份与记忆、单独授权代批、按事派活和搭团队的规则。
+- [C6 项目](modules/c6-projects.md) 参与团队由成员决定。负责人依事件跟进，成员按用户指示调整工作后，负责人只收到调整记录。
