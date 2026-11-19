@@ -13,7 +13,7 @@
 | 5 工作怎么组织                           | B0（状态）、[C4 群历史](modules/c4-conversations-and-groups.md)、C5、C6、[C7 触发与生效](modules/c7-plans-and-task-templates.md)      |
 | 6 验收、交接和接手                       | B2、B3、[C5 交接、回流与线上验收](modules/c5-tasks-and-handoffs.md)、[B8 开发评测](core/b8-evaluation/evidence-and-acceptance.md)     |
 | 7 能力：技能、应用、扩展、渠道、对外接口 | C9、B2、A5、D2、D5                                                                                                                    |
-| 8 资料、记忆和成果                       | A3、B1、B4、C11                                                                                                                       |
+| 8 资料、记忆和成果                       | A3、B1、B4、[C11 资料来源、保留与复核](modules/c11-knowledge-memory-and-deliverables.md)                                              |
 | 9 业务数据                               | [C8 团队职责、记录存储与看板](modules/c8-business-data.md)，沿用 A3、B1、B2、B5                                                       |
 | 10 额度、「需要你」、通知和记录          | B3、B5、B7                                                                                                                            |
 | 11 用词：添加、版本和状态                | A6（代码名和用词检查）、B1、D1                                                                                                        |

@@ -205,3 +205,9 @@
 
 - [C4-D01 群历史设置](modules/c4-conversations-and-groups.md#群历史设置c4-d01) 每群单独设置。新建群默认只看本次入群后的消息，可按群开启入群前的讨论历史。
 - [C4-D02 设置变更与重新入群](modules/c4-conversations-and-groups.md#设置变更与重新入群c4-d02) 开关变更立即对该群当前所有成员生效。退群时收回群访问，重新加入按这次入群时间算。
+
+用户确认 C11 的首批资料来源、任务文件保留期限及员工复核方式。[C11 专题](modules/c11-knowledge-memory-and-deliverables.md) · [确认记录](../../openspec/changes/archive/2026-11-19-finalize-c11-knowledge-and-deliverables/design.md#决策记录)
+
+- [C11-D01 首批资料来源](modules/c11-knowledge-memory-and-deliverables.md#首批资料来源c11-d01) 用户可直接编写、粘贴或导入 `.md`、`.txt`。持续跟踪只接用户登记的本地 Markdown，市场和团队资料沿用原规则，在线来源按需接入。
+- [C11-D02 保留期限](modules/c11-knowledge-memory-and-deliverables.md#成果和附件保留多久c11-d02) 正式提交过的成果、附件和验收依据默认长期保留。可重建的临时文件从任务完成或取消时起保留 30 天。
+- [C11-D03 员工复核](modules/c11-knowledge-memory-and-deliverables.md#员工之间如何复核c11-d03) 复核方直接查阅有权读取的相关对话和执行记录，缺证据时在同一项子任务中补充。
