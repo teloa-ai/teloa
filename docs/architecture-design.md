@@ -16,7 +16,7 @@ A0–A8、B0–B8、[C5 交接与验收](architecture/modules/c5-tasks-and-hando
 
 ## 讨论顺序
 
-C8 和 C5 在 B5 之后分别完成讨论。平台核心议题已讨论至 [B8 提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)，其余议题的进度见下表。
+C8 和 C5 在 B5 之后分别完成讨论。平台核心议题已讨论至 [B8 提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)。当前并行讨论 [C9 应用、技能和平台扩展](architecture/modules/c9-applications-skills-and-extensions.md)与 [C10 市场和分发](architecture/modules/c10-marketplace-and-distribution.md)。
 
 ## 开工前的四份设计
 
@@ -67,8 +67,8 @@ C8 和 C5 在 B5 之后分别完成讨论。平台核心议题已讨论至 [B8 �
 | C6   | [项目](architecture/modules/c6-projects.md)                                           | B2、B3、B4     | 待排期                       |
 | C7   | [持续计划和任务模板](architecture/modules/c7-plans-and-task-templates.md)             | B3、B5         | 待排期                       |
 | C8   | [业务数据](architecture/modules/c8-business-data.md)                                  | A3、B1、B2、B5 | 职责与存储原则已定，待实施   |
-| C9   | [应用、技能和平台扩展](architecture/modules/c9-applications-skills-and-extensions.md) | A5、B1、B2     | 待排期                       |
-| C10  | [市场和分发](architecture/modules/c10-marketplace-and-distribution.md)                | A5、B1         | 待排期                       |
+| C9   | [应用、技能和平台扩展](architecture/modules/c9-applications-skills-and-extensions.md) | A5、B1、B2     | 讨论中                       |
+| C10  | [市场和分发](architecture/modules/c10-marketplace-and-distribution.md)                | A5、B1         | 讨论中                       |
 | C11  | [资料、记忆和成果](architecture/modules/c11-knowledge-memory-and-deliverables.md)     | A3、B1、B4     | 待排期                       |
 
 ## 入口

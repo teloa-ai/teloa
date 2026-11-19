@@ -193,3 +193,7 @@
 - [B8-D02 程序核验与质量判断](core/b8-evaluation/evidence-and-acceptance.md) 程序核对可查证的事实，开发评测由人判断证据能否支持结论。
 - [B8-D03 首批回归案例](core/b8-evaluation/scenario-cases.md) 用同一条可回查的安全告警比较四种情形下的行为。
 - [B8-D04 回归与发布](core/b8-evaluation/regression-checks.md) 日常离线检查，发布前或关键组合变化时用真实模型复测受影响路径。
+
+## 2026-11-19
+
+- [A1 首版引擎接入（A1-D07）](foundation/a1-oar-runtime-review.md#首版决定a1-d07) 首版由 Teloa Node 内的 `harness-dsh` 直接接入 DSH，首版不引入 OAR。

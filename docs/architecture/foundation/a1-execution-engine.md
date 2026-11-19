@@ -12,7 +12,7 @@
 | ---------------------------------------------------- | ------------------------------------------------------------------ |
 | [创造模式与扩展兼容](a1-extension-compatibility.md)  | 自定义扩展、Host/Client 分工、前端菜单与页面、受控热加载及验证底线 |
 | [DSH 接入现状与依据](a1-dsh-integration-baseline.md) | 历史统计、本轮代码复核、上游公开能力及目标与实现的差距             |
-| [OAR 运行时适配调研](a1-oar-runtime-review.md)       | 第三方适配器在当前基线的限制，可供参考的事件转换和测试工具         |
+| [OAR 运行时适配调研](a1-oar-runtime-review.md)       | 首版直接使用 `harness-dsh` 的决定，及可供参考的事件回放方法        |
 
 产品依据为[产品概念与边界](../../product-concepts-and-boundaries.md)的 2.12（平台扩展及工具授权）、5.4（运行模式收进高级设置）和 6.2（优先保证 DSH 默认组合）。保留创造模式不等于允许扩展绕过这些边界。
 
@@ -40,7 +40,7 @@
 
 ## Teloa Node 执行边界补充
 
-2026-11-17 确认的 [Teloa Node 架构](a2-teloa-node/overview.md)将执行引擎放入独立工作节点，平台业务通过自身契约协作，`harness-dsh` 继续集中适配 DSH。A1-D03 的 DSH 单一主引擎范围保持不变；Claude Code、Codex 等其他引擎及相应模型请求路由暂不展开。
+2026-11-17 确认的 [Teloa Node 架构](a2-teloa-node/overview.md)将执行引擎放入独立工作节点，平台业务通过自身契约协作。2026-11-19 用户确认首版由 Node 内的 `harness-dsh` 直接接入 DSH，首版不引入 OAR。其他引擎及相应模型请求路由留待后续需求。[首版决定（A1-D07）](a1-oar-runtime-review.md#首版决定a1-d07)
 
 模型调用从 Node 的环境发出，凭据依[节点凭据原则](a2-teloa-node/access-and-credentials.md)配置；可选外部能力优先通过工具、API 或公开扩展点接入，不据此授权改写 Agent 核心。带前端 DSH 扩展的跨平台/Node 接入明确后续讨论，既有创造模式与兼容扩展目标保留，不能将其写成已完成的跨端支持。
 

@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
 
-架构状态：待排期，先保留范围和待回答问题；地基及平台核心明确后展开。
+**讨论中（2026-11-19）。** 本轮讨论能力添加后，怎样判断员工能在选定环境中使用哪些工具。资源从哪里取得、怎样分发，见 [C10 市场和分发](c10-marketplace-and-distribution.md)。
 
 前置议题：[A5](../foundation/a5-security-foundation.md)、[B1](../core/b1-resource-versioning.md)、[B2](../core/b2-authorization-and-approval.md)。
 
@@ -20,8 +20,10 @@
 
 ## 产品依据
 
-[产品概念与边界](../../product-concepts-and-boundaries.md)：2.12。
+产品 2.12 已定应用、连接、账号和员工工具授权的关系。SSH 按 5.4 暂缓。[技能、应用和扩展](../../product-concepts-and-boundaries.md#212-技能应用和扩展) · [产品 5.4](../../product-concepts-and-boundaries.md#54-要舍的已定)
 
 ## 待讨论问题
 
-按产品结论重新讨论协议与实现边界；SSH 下线
+- MCP 服务新增、移除或实质改变工具时，如何向用户呈现变化并处理已有授权？
+- 同一个应用在不同连接或执行环境里的准备情况不同，怎样展示哪位员工可以使用、缺哪项配置？
+- 团队包引用技能脚本、CLI 或平台扩展时，准备清单怎样区分必需和可选依赖，并交给相应的执行或扩展环境？

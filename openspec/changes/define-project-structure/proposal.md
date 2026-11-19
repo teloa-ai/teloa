@@ -1,5 +1,7 @@
 # Proposal
 
+**2026-11-19 首版引擎接入。** 用户确认 DSH 继续由 Teloa Node 内的 `harness-dsh` 直接接入，首版不引入 OAR。[A1-D07](../../../docs/architecture/foundation/a1-oar-runtime-review.md#首版决定a1-d07)
+
 **2026-11-18 后续决议。** A6-D02 的前端 DSH 直连职责由[平台工作台](../../../docs/architecture/entrypoints/d1-workbench-architecture.md)替代；四份[开工前设计](../../../docs/architecture-design.md#开工前的四份设计)提供跨模块契约。旧部件符合新设计、经过审查和测试可作为唯一实现复用。下文保留当时的确认来源。
 
 **Teloa Node 后续更新（2026-11-17）：** 用户已确认[节点架构](../../../docs/architecture/foundation/a2-teloa-node/overview.md)，平台与 Node 分离替代 A2-D02 同进程要求，DSH 适配职责继续有效；节点身份、凭据、团队任务与数据职责见[独立决策记录](../archive/2026-11-17-define-teloa-node-architecture/design.md#决策记录)。容器节能与带前端扩展跨端接入留到后续讨论。下文原确认与验证保留为历史，不表示这些运行能力已实现，也不扩大本活动变更的实施授权。
