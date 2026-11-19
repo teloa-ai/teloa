@@ -2,7 +2,11 @@
 
 [A1 引擎设计](a1-execution-engine.md) · [Teloa 执行接口](a1-execution-contract.md) · [B8 回归设计](../core/b8-evaluation/regression-checks.md)
 
-2026-11-18 静态核对 OAR（Open Agent Runtime）公开发布的 `v0.118.0`。它用统一的会话接口驱动 DSH、Claude Code、Codex 等引擎。本页记录复用建议，组件选型尚待决定。[上游发行版](https://github.com/botiverse/oar/releases/tag/v0.118.0) · [支持的引擎](https://github.com/botiverse/oar/blob/v0.118.0/README.md#supported-runtimes)
+## 首版决定（A1-D07）
+
+2026-11-19 用户确认首版不引入 OAR。Teloa Node 继续通过 `harness-dsh` 直接接入 DSH。首版只支持这一种引擎，现有适配边界可以承接引擎差异，也便于验证 Teloa 自己的插件装配和工具审批。以后有其他引擎的明确需求时再评估 OAR。[确认记录](../../../openspec/changes/define-project-structure/design.md#决策记录)
+
+以下调研基于 2026-11-18 静态核对的 OAR（Open Agent Runtime）发布版 `v0.118.0`。它用统一的会话接口驱动 DSH、Claude Code、Codex 等引擎。事件回放和离线测试可供实施时参考。[上游发行版](https://github.com/botiverse/oar/releases/tag/v0.118.0) · [支持的引擎](https://github.com/botiverse/oar/blob/v0.118.0/README.md#supported-runtimes)
 
 ## 当前适配条件
 

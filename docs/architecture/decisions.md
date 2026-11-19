@@ -196,6 +196,8 @@
 
 ## 2026-11-19
 
+- [A1 首版引擎接入（A1-D07）](foundation/a1-oar-runtime-review.md#首版决定a1-d07) 首版由 Teloa Node 内的 `harness-dsh` 直接接入 DSH，首版不引入 OAR。
+
 用户确认 C7 持续计划的两项决定。[C7 专题](modules/c7-plans-and-task-templates.md) · [确认记录](../../openspec/changes/archive/2026-11-19-finalize-c7-plan-triggers/design.md#决策记录)
 
 - [C7-D01 何时触发](modules/c7-plans-and-task-templates.md#何时触发c7-d01) 保留定时和条件两类。团队配置条件，默认在记录从不满足变为满足时派一次，也可明确选择每次更新都检查、满足就派。
@@ -242,3 +244,18 @@
 
 - **D4-D01** 员工电脑暂缓，用户明确需要时再讨论和开发。[D4 员工各自的电脑](entrypoints/d4-employee-environments.md)
 - **D6-D01** 社区版各部署保持独立，本地和云端部署互通按企业版预留。具体互通方式等企业版有明确需求时再讨论。[D6 本地和云端互通](entrypoints/d6-deployment-interoperability.md)
+
+### C9 应用、技能和平台扩展
+
+用户于 2026-11-19 确认三项能力使用原则。[确认记录](../../openspec/changes/archive/2026-11-19-finalize-c9-applications-skills-extensions/design.md#决策记录)
+
+- [C9-D01 工具清单变化](modules/c9-capabilities/tool-catalog-changes.md) 新增和实质变更仅影响相应工具，临时离线保留原配置。
+- [C9-D02 员工与环境就绪](modules/c9-capabilities/employee-readiness.md) 按员工、账号、工具和实际执行环境显示可用情况及缺项。
+- [C9-D03 团队依赖与准备](modules/c9-capabilities/team-dependencies.md) 团队包区分必需和可选依赖，可选项缺失只影响依赖它的功能。
+
+### C10 市场和分发
+
+用户于 2026-11-19 确认首版的两种入口和第三方目录订阅的实施条件。[确认记录](../../openspec/changes/archive/2026-11-19-finalize-c10-marketplace-distribution/design.md#决策记录)
+
+- [C10-D01 官方目录与校验](modules/c10-distribution/official-catalog.md) 随发行固定目录快照，在线索引验签，添加包时核对内容摘要。
+- [C10-D02 文件导入与分享](modules/c10-distribution/file-import-and-sharing.md) 首版支持本地文件导入，第三方目录订阅在用户有明确需求后才开发。

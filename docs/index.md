@@ -33,6 +33,8 @@
 | [C6 项目](architecture/modules/c6-projects.md)                                                                                                     | 成员归属、负责人跟进、直接对话和项目验收。   |
 | [C7 持续计划和任务模板](architecture/modules/c7-plans-and-task-templates.md)                                                                       | 触发方式、规则生效时点与已有记录的补办。     |
 | [C8 业务数据](architecture/modules/c8-business-data.md)                                                                                            | 已定的团队职责、数据源、记录存储与看板规则。 |
+| [C9 应用、技能和平台扩展](architecture/modules/c9-applications-skills-and-extensions.md)                                                           | 工具变更、员工就绪条件和团队依赖。           |
+| [C10 市场和分发](architecture/modules/c10-marketplace-and-distribution.md)                                                                         | 官方目录、离线浏览、本地文件导入和分享。     |
 | [C11 资料、记忆和成果](architecture/modules/c11-knowledge-memory-and-deliverables.md)                                                              | 资料来源、成果保留和员工复核。               |
 | [D1 网页工作台](architecture/entrypoints/d1-web-workbench.md)                                                                                      | 手机日常工作、扩展入口和首批验收范围。       |
 | [D3 网页语音输入](architecture/entrypoints/d3-voice-and-devices.md)                                                                                | 录音在哪里识别、转写如何发送、原音何时丢弃。 |
