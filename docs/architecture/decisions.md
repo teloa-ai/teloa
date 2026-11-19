@@ -166,3 +166,30 @@
 - [C8-D03 记录与证据](modules/c8-business-data/record-storage.md) 团队共用记录表，研判和证据关联到当时的记录版本。
 - [C8-D04 看板与动作](modules/c8-business-data/views-and-actions.md) 指标按可读记录计算，动作执行时复核授权与审批。
 - [C8-D05 来源撤回](modules/c8-business-data/sources-and-sync.md#来源明确撤回c8-d05) 明确撤回后移出当前有效视图，历史、研判和证据保留。
+
+## B6 模型接入
+
+2026-11-18 用户确认原讨论第 1、2、4、5 项，第 4 项收为可配置退避。[确认记录](../../openspec/changes/archive/2026-11-18-finalize-b6-model-integration/design.md#决策记录)
+
+- [B6-D01 主模型](core/b6-models/primary-model.md) 工作空间提供默认值，员工可另选，满足实际能力的本地模型也可担任主模型。
+- [B6-D02 辅助能力](core/b6-models/auxiliary-capabilities.md) 标题、视觉、语音和检索按用途选用相应能力。
+- [B6-D04 模型请求退避](core/b6-models/request-backoff.md) 用户可配置当前请求的重试次数、首次等待时间和单次最长等待时间。
+- [B6-D05 用量与费用](core/b6-models/usage-accounting.md) Node 按调用回报，平台去重汇总，费用标明实报、估算或未知。
+
+## B7 可观测性和操作记录
+
+2026-11-18 用户确认三项方向及 Agent 可观测性的职责分工。[确认记录](../../openspec/changes/archive/2026-11-18-finalize-b7-observability/design.md#决策记录)
+
+- [B7-D01 平台操作记录](core/b7-observability/operation-records.md) 按操作关联业务事实，统一时间线呈现可追溯的实际结果。
+- [B7-D02 平台与 Node 诊断](core/b7-observability/runtime-diagnostics.md) 两端用执行编号关联日志，分别报告服务、节点和模型请求的状态。
+- [B7-D03 日志与诊断导出](core/b7-observability/logs-and-exports.md) 技术日志轮转，用户在部署内按范围生成脱敏诊断包。
+- [B7-D04 Agent 可观测性](core/b7-observability/agent-observability.md) 执行轨迹和上下文观察优先复用 DSH 与 `dsh-context`，完整插件面板接入工作台后议。
+
+## B8 提示词、评测和 AI 质量
+
+2026-11-18 用户确认以下四项方向，具体实现和评测留待后续。[确认记录](../../openspec/changes/archive/2026-11-18-finalize-b8-ai-quality/design.md#决策记录)
+
+- [B8-D01 提示词归属](core/b8-evaluation/prompt-ownership.md) 平台、业务包和 DSH 各自维护其提示及对应版本。
+- [B8-D02 程序核验与质量判断](core/b8-evaluation/evidence-and-acceptance.md) 程序核对可查证的事实，开发评测由人判断证据能否支持结论。
+- [B8-D03 首批回归案例](core/b8-evaluation/scenario-cases.md) 用同一条可回查的安全告警比较四种情形下的行为。
+- [B8-D04 回归与发布](core/b8-evaluation/regression-checks.md) 日常离线检查，发布前或关键组合变化时用真实模型复测受影响路径。

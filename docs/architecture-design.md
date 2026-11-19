@@ -12,11 +12,11 @@
 
 ## 当前进度
 
-A0–A8、B0–B5、[C5 交接与验收](architecture/modules/c5-tasks-and-handoffs.md)和 [C8 业务数据](architecture/modules/c8-business-data.md)已按各议题确认的范围定稿。首个可用里程碑是[安全运营闭环](architecture/foundation/a7-first-delivery.md)。实施时点和统一术语见[架构实施条件](architecture/implementation-conditions.md)，历史确认按[决议索引](architecture/decisions.md)查阅。
+A0–A8、B0–B8、[C5 交接与验收](architecture/modules/c5-tasks-and-handoffs.md)和 [C8 业务数据](architecture/modules/c8-business-data.md)已按各议题确认的范围定稿。首个可用里程碑是[安全运营闭环](architecture/foundation/a7-first-delivery.md)。实施时点和统一术语见[架构实施条件](architecture/implementation-conditions.md)，历史确认按[决议索引](architecture/decisions.md)查阅。
 
 ## 讨论顺序
 
-C8 和 C5 在 B5 之后分别完成讨论。各议题进度见下表。
+C8 和 C5 在 B5 之后分别完成讨论。平台核心议题已讨论至 [B8 提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)，其余议题的进度见下表。
 
 ## 开工前的四份设计
 
@@ -51,9 +51,9 @@ C8 和 C5 在 B5 之后分别完成讨论。各议题进度见下表。
 | B3   | [执行运行时：任务执行、额度、暂停和恢复](architecture/core/b3-execution-runtime.md) | A1、A3、B2 | Temporal 与六项原则已定；实现和运行验证后续再做 |
 | B4   | [上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md)                | A3、B1、B6 | 四项方向已定，实现与效果验证后续进行            |
 | B5   | [事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)     | A3、B3     | 五项方向已定，运行验证后续进行                  |
-| B6   | [模型接入](architecture/core/b6-model-integration.md)                               | A1         | 待讨论                                          |
-| B7   | [可观测性和操作记录](architecture/core/b7-observability-and-audit.md)               | A3、A4     | 待讨论                                          |
-| B8   | [提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)            | A6、B6     | 待讨论                                          |
+| B6   | [模型接入](architecture/core/b6-model-integration.md)                               | A1、A2、B3 | 四项方向已定，待实施验证                        |
+| B7   | [可观测性和操作记录](architecture/core/b7-observability-and-audit.md)               | A3、A4     | 三项方向与 Agent 观察边界已定，待实施验证       |
+| B8   | [提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)            | A6、B6     | 四项方向已定，实施与评测后续进行                |
 
 ## 业务模块
 
