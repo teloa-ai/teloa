@@ -223,3 +223,10 @@
 - [D5-D01 长任务受理与补取](entrypoints/d5-api-and-sdk.md#长任务受理与补取d5-d01) 先返回工作编号，回调可选。漏收时按编号查状态，按结果版本取正文。
 - [D5-D02 交付时点与回调重投](entrypoints/d5-api-and-sdk.md#交付时点与回调重投d5-d02) 正式结果可供调用方读取即算交付，回调失败只补发原通知。
 - [D5-D03 本人验收与版本可见性](entrypoints/d5-api-and-sdk.md#本人验收与版本可见性d5-d03) 按调用方选用本人验收后，先显示「待验收」，通过后才开放该版正文。退回修改期间上一版已交付结果仍可读。
+
+用户确认 D1 网页工作台入口与首批验收范围。[D1 专题](entrypoints/d1-web-workbench.md) · [确认记录](../../openspec/changes/archive/2026-11-19-finalize-d1-web-workbench/design.md#决策记录)
+
+- [D1-D01 手机日常工作与首次配置](entrypoints/d1-web-workbench.md#手机日常工作与首次配置d1-d01) 手机浏览器首批能办完对话派活、查进度、看证据、审批和验收。首次配模型、搭团队优先在电脑上做，随电脑端验收。
+- [D1-D02 扩展入口](entrypoints/d1-web-workbench.md#扩展入口d1-d02) 扩展统一在设置里管理。业务相关扩展也能从对应业务页打开，通用扩展从设置里打开。
+- [D1-D03 首批无障碍验收](entrypoints/d1-web-workbench.md#首批无障碍验收d1-d03) 五项日常工作逐项验证，电脑只用键盘、手机开启读屏都能办完。
+- [D1-D04 首屏性能](entrypoints/d1-web-workbench.md#首屏性能d1-d04) 工作台能运行后再用实际构建测量首屏性能。
