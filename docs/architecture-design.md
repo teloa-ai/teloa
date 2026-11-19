@@ -12,7 +12,7 @@
 
 ## 当前进度
 
-A0–A8、B0–B8、[C4 对话和协作群](architecture/modules/c4-conversations-and-groups.md)、[C5 交接与验收](architecture/modules/c5-tasks-and-handoffs.md)、[C7 持续计划](architecture/modules/c7-plans-and-task-templates.md)、[C8 业务数据](architecture/modules/c8-business-data.md)和 [C11 资料、记忆和成果](architecture/modules/c11-knowledge-memory-and-deliverables.md)已按各议题确认的范围定稿。首个可用里程碑是[安全运营闭环](architecture/foundation/a7-first-delivery.md)。实施时点和统一术语见[架构实施条件](architecture/implementation-conditions.md)，历史确认按[决议索引](architecture/decisions.md)查阅。
+A0–A8、B0–B8、[C4 对话和协作群](architecture/modules/c4-conversations-and-groups.md)、[C5 交接与验收](architecture/modules/c5-tasks-and-handoffs.md)、[C7 持续计划](architecture/modules/c7-plans-and-task-templates.md)、[C8 业务数据](architecture/modules/c8-business-data.md)和 [C11 资料、记忆和成果](architecture/modules/c11-knowledge-memory-and-deliverables.md)已按各议题确认的范围定稿。[D3 网页语音输入](architecture/entrypoints/d3-voice-and-devices.md)已定，语音通话和硬件配对暂缓。首个可用里程碑是[安全运营闭环](architecture/foundation/a7-first-delivery.md)。实施时点和统一术语见[架构实施条件](architecture/implementation-conditions.md)，历史确认按[决议索引](architecture/decisions.md)查阅。
 
 ## 讨论顺序
 
@@ -77,7 +77,7 @@ C8、C5、C7、C4 和 C11 在 B5 之后分别完成讨论。平台核心议题�
 | ---- | -------------------------------------------------------------------------------------------- | -------- | ------------------------ |
 | D1   | [网页工作台](architecture/entrypoints/d1-web-workbench.md)                                   | A1、A6   | 对话架构已定，其余待讨论 |
 | D2   | [IM 渠道（产品议题 15）](architecture/entrypoints/d2-im-channels.md)                         | A4、B5   | 用户明确需要时再启动     |
-| D3   | [语音和硬件设备（议题 12 的一部分）](architecture/entrypoints/d3-voice-and-devices.md)       | B6       | 待排期                   |
+| D3   | [语音和硬件设备（议题 12 的一部分）](architecture/entrypoints/d3-voice-and-devices.md)       | B6       | 网页输入已定，其余暂缓   |
 | D4   | [员工各自的电脑（议题 12 的一部分）](architecture/entrypoints/d4-employee-environments.md)   | A2、A5   | 待排期                   |
 | D5   | [对外接口和 SDK](architecture/entrypoints/d5-api-and-sdk.md)                                 | A4、B3   | 待排期                   |
 | D6   | [本地和云端互通（企业版，预留）](architecture/entrypoints/d6-deployment-interoperability.md) | A2、A4   | 待排期                   |

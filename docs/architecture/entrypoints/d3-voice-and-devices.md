@@ -1,21 +1,19 @@
 # D3 语音和硬件设备（议题 12 的一部分）
 
-[架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
+[架构总览](../../architecture-design.md) · [产品原文 6.2](../../product-concepts-and-boundaries.md#网页语音输入) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-d3-web-voice-input/design.md#决策记录)
 
-架构状态：待排期，先保留范围和待回答问题；地基及平台核心明确后展开。
+**网页语音输入已定稿（2026-11-19），待实施。** 正式社区版默认提供此入口。语音通话和硬件配对暂缓，后续可对照现有的 `realtime-voice`、`device-gateway` 和 `xiaozhi-mcp`。
 
-前置议题：[B6](../core/b6-model-integration.md)。
+## 录音在哪里识别（D3-D01）
 
-## 范围
+浏览器采集录音，平台将这次输入关联到发起录音的对话。默认由本部署的 Teloa Node 用本地模型识别。例如，从手机打开云端工作台时，录音默认由这套部署配套的节点转写。[D1 网页与平台的分工](d1-workbench-architecture.md#官方能力放在哪里)
 
-本地识别、播报、语音通话、小智设备、设备配对（`device-gateway`、`xiaozhi-mcp`、`realtime-voice`）
+模型未准备好时，网页提示用户准备模型，用户可以继续打字。只有用户明确选择第三方识别服务，才把录音发给所选服务。识别和播报各自配置。[B6 辅助能力](../core/b6-models/auxiliary-capabilities.md)
 
-## 产品依据
+## 转写和发送（D3-D02）
 
-[产品概念与边界](../../product-concepts-and-boundaries.md)：5.4、6.2。
+转写文字先填回原对话的输入框。用户可以改正听错的编号，核对后再点发送。此时才按普通文字消息写入对话历史。用户取消或识别失败时，保留原草稿。[D1 对话消息](d1-workbench-architecture.md#浏览器接口)
 
-网页采集与播放归浏览器，入口身份与对话关联归平台。识别计算和设备路径仍按本议题讨论。[官方入口分工](d1-workbench-architecture.md#官方能力放在哪里)
+## 原始录音与附件（D3-D03）
 
-## 待讨论问题
-
-做成平台扩展还是内置；部署在云端时识别模型放在哪儿
+原始录音只用于本次转写。转写完成、失败或取消后，Teloa 都丢弃原音，即使用户还在编辑文字草稿。需要留证时，用户单独把录音文件作为附件提交，按该附件所在对话或任务的权限与保留规则处理。[产品 2.15 附件](../../product-concepts-and-boundaries.md#附件本地文件工作目录) · [C11 正式提交的附件](../modules/c11-knowledge-memory-and-deliverables.md#成果和附件保留多久c11-d02)

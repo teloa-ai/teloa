@@ -211,3 +211,9 @@
 - [C11-D01 首批资料来源](modules/c11-knowledge-memory-and-deliverables.md#首批资料来源c11-d01) 用户可直接编写、粘贴或导入 `.md`、`.txt`。持续跟踪只接用户登记的本地 Markdown，市场和团队资料沿用原规则，在线来源按需接入。
 - [C11-D02 保留期限](modules/c11-knowledge-memory-and-deliverables.md#成果和附件保留多久c11-d02) 正式提交过的成果、附件和验收依据默认长期保留。可重建的临时文件从任务完成或取消时起保留 30 天。
 - [C11-D03 员工复核](modules/c11-knowledge-memory-and-deliverables.md#员工之间如何复核c11-d03) 复核方直接查阅有权读取的相关对话和执行记录，缺证据时在同一项子任务中补充。
+
+用户确认 D3 网页语音输入的三项决定，语音通话和硬件配对暂缓。[D3 专题](entrypoints/d3-voice-and-devices.md) · [确认记录](../../openspec/changes/archive/2026-11-19-finalize-d3-web-voice-input/design.md#决策记录)
+
+- [D3-D01 识别位置](entrypoints/d3-voice-and-devices.md#录音在哪里识别d3-d01) 默认在本部署的 Teloa Node 上识别。模型未就绪时提示用户继续打字，只有用户明确选用第三方识别服务才将录音发给它。
+- [D3-D02 转写和发送](entrypoints/d3-voice-and-devices.md#转写和发送d3-d02) 转写先回到原对话输入框，用户核对后再发送。取消或识别失败时保留原草稿。
+- [D3-D03 原始录音与附件](entrypoints/d3-voice-and-devices.md#原始录音与附件d3-d03) 原音只用于本次转写，完成、失败或取消后丢弃。需要留证时单独作为附件提交。
