@@ -193,3 +193,10 @@
 - [B8-D02 程序核验与质量判断](core/b8-evaluation/evidence-and-acceptance.md) 程序核对可查证的事实，开发评测由人判断证据能否支持结论。
 - [B8-D03 首批回归案例](core/b8-evaluation/scenario-cases.md) 用同一条可回查的安全告警比较四种情形下的行为。
 - [B8-D04 回归与发布](core/b8-evaluation/regression-checks.md) 日常离线检查，发布前或关键组合变化时用真实模型复测受影响路径。
+
+## 2026-11-19
+
+用户确认 C7 持续计划的两项决定。[C7 专题](modules/c7-plans-and-task-templates.md) · [确认记录](../../openspec/changes/archive/2026-11-19-finalize-c7-plan-triggers/design.md#决策记录)
+
+- [C7-D01 何时触发](modules/c7-plans-and-task-templates.md#何时触发c7-d01) 保留定时和条件两类。团队配置条件，默认在记录从不满足变为满足时派一次，也可明确选择每次更新都检查、满足就派。
+- [C7-D02 从何时起算](modules/c7-plans-and-task-templates.md#从何时起算c7-d02) 首次启用或修改条件从规则生效时起算。已有记录默认不派活，用户明确选择时才补办。生效后新建且满足条件的记录触发一次。

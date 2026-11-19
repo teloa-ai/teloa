@@ -10,7 +10,7 @@
 | 2 版本和部署                             | A2、A4、A5、A8（代码边界已定，企业功能延后）、D6                                                                                      |
 | 3 工作空间和业务团队                     | A4、B0、B1、C1                                                                                                                        |
 | 4 谁在干活                               | A4（主体模型）、C2、C3、C6                                                                                                            |
-| 5 工作怎么组织                           | B0（状态）、C4、C5、C6、C7                                                                                                            |
+| 5 工作怎么组织                           | B0（状态）、C4、C5、C6、[C7 持续计划的触发与生效](modules/c7-plans-and-task-templates.md)                                             |
 | 6 验收、交接和接手                       | B2、B3、[C5 交接、回流与线上验收](modules/c5-tasks-and-handoffs.md)、[B8 开发评测](core/b8-evaluation/evidence-and-acceptance.md)     |
 | 7 能力：技能、应用、扩展、渠道、对外接口 | C9、B2、A5、D2、D5                                                                                                                    |
 | 8 资料、记忆和成果                       | A3、B1、B4、C11                                                                                                                       |
