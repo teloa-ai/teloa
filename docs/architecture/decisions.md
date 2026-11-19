@@ -217,3 +217,9 @@
 - [D3-D01 识别位置](entrypoints/d3-voice-and-devices.md#录音在哪里识别d3-d01) 默认在本部署的 Teloa Node 上识别。模型未就绪时提示用户继续打字，只有用户明确选用第三方识别服务才将录音发给它。
 - [D3-D02 转写和发送](entrypoints/d3-voice-and-devices.md#转写和发送d3-d02) 转写先回到原对话输入框，用户核对后再发送。取消或识别失败时保留原草稿。
 - [D3-D03 原始录音与附件](entrypoints/d3-voice-and-devices.md#原始录音与附件d3-d03) 原音只用于本次转写，完成、失败或取消后丢弃。需要留证时单独作为附件提交。
+
+用户确认 D5 对外长任务的交付与补取规则。[D5 专题](entrypoints/d5-api-and-sdk.md) · [确认记录](../../openspec/changes/archive/2026-11-19-finalize-d5-external-work-delivery/design.md#决策记录)
+
+- [D5-D01 长任务受理与补取](entrypoints/d5-api-and-sdk.md#长任务受理与补取d5-d01) 先返回工作编号，回调可选。漏收时按编号查状态，按结果版本取正文。
+- [D5-D02 交付时点与回调重投](entrypoints/d5-api-and-sdk.md#交付时点与回调重投d5-d02) 正式结果可供调用方读取即算交付，回调失败只补发原通知。
+- [D5-D03 本人验收与版本可见性](entrypoints/d5-api-and-sdk.md#本人验收与版本可见性d5-d03) 按调用方选用本人验收后，先显示「待验收」，通过后才开放该版正文。退回修改期间上一版已交付结果仍可读。
