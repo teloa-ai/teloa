@@ -200,3 +200,8 @@
 
 - [C7-D01 何时触发](modules/c7-plans-and-task-templates.md#何时触发c7-d01) 保留定时和条件两类。团队配置条件，默认在记录从不满足变为满足时派一次，也可明确选择每次更新都检查、满足就派。
 - [C7-D02 从何时起算](modules/c7-plans-and-task-templates.md#从何时起算c7-d02) 首次启用或修改条件从规则生效时起算。已有记录默认不派活，用户明确选择时才补办。生效后新建且满足条件的记录触发一次。
+
+用户确认 C4 协作群消息历史的两项决定。[C4 专题](modules/c4-conversations-and-groups.md) · [确认记录](../../openspec/changes/archive/2026-11-19-finalize-c4-group-history/design.md#决策记录)
+
+- [C4-D01 群历史设置](modules/c4-conversations-and-groups.md#群历史设置c4-d01) 每群单独设置。新建群默认只看本次入群后的消息，可按群开启入群前的讨论历史。
+- [C4-D02 设置变更与重新入群](modules/c4-conversations-and-groups.md#设置变更与重新入群c4-d02) 开关变更立即对该群当前所有成员生效。退群时收回群访问，重新加入按这次入群时间算。

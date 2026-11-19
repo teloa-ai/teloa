@@ -25,6 +25,7 @@
 | [B6 模型接入](architecture/core/b6-model-integration.md)                                                                                           | 主模型、辅助能力、可配置退避与用量计量。     |
 | [B7 可观测性和操作记录](architecture/core/b7-observability-and-audit.md)                                                                           | 平台操作记录、Node 诊断与 Agent 观察的分工。 |
 | [B8 提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)                                                                        | 提示词归属、核验、回归案例与发布前复测。     |
+| [C4 对话和协作群](architecture/modules/c4-conversations-and-groups.md)                                                                             | 群消息历史的默认设置、开关生效与重新入群。   |
 | [C5 任务、验收和交接](architecture/modules/c5-tasks-and-handoffs.md)                                                                               | 跨团队共享、补证、成果回流和验收责任。       |
 | [C7 持续计划和任务模板](architecture/modules/c7-plans-and-task-templates.md)                                                                       | 触发方式、规则生效时点与已有记录的补办。     |
 | [C8 业务数据](architecture/modules/c8-business-data.md)                                                                                            | 已定的团队职责、数据源、记录存储与看板规则。 |
