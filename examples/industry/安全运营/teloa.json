@@ -2,7 +2,7 @@
   "format": "teloa.business-package/v2",
   "id": "security-operations",
   "title": "安全运营",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "domain": "security",
   "scope": "SOC",
   "description": "面向安全告警研判、证据整理与处置建议的行业模板。岗位以可回溯的分析和代拟为主，生产处置与外发动作必须经过授权边界。",
@@ -32,11 +32,11 @@
       "id": "security-triage",
       "kind": "knowledge",
       "title": "安全告警研判手册",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "required": true,
       "source": {
         "kind": "local",
-        "path": "knowledge/安全告警研判手册.md"
+        "path": "knowledge/alert-triage-handbook.md"
       },
       "localized": {
         "title": {
@@ -455,9 +455,7 @@
       "to": "isolate-tool"
     }
   ],
-  "entrypoints": [
-    "alert-triage"
-  ],
+  "entrypoints": ["alert-triage"],
   "localized": {
     "title": {
       "original": "安全运营",

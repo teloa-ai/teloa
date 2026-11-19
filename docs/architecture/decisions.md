@@ -259,3 +259,7 @@
 
 - [C10-D01 官方目录与校验](modules/c10-distribution/official-catalog.md) 随发行固定目录快照，在线索引验签，添加包时核对内容摘要。
 - [C10-D02 文件导入与分享](modules/c10-distribution/file-import-and-sharing.md) 首版支持本地文件导入，第三方目录订阅在用户有明确需求后才开发。
+
+### 首个安全运营闭环
+
+2026-11-19 用户确认手动与自动分诊、迟到告警、批准建单和首块看板四项业务规则归[安全运营团队包](../../examples/industry/安全运营/knowledge/alert-triage-handbook.md)。[A7 验收场景](foundation/a7-first-delivery.md#首个可用里程碑) · [确认记录](../../openspec/changes/archive/2026-11-19-define-soc-team-milestone/design.md#决策记录)
