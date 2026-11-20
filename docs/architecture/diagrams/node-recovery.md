@@ -1,6 +1,6 @@
 # Teloa Node 的配对、派发与重连
 
-[架构图导航](index.md) · [Node 协议](../foundation/a2-teloa-node/node-protocol.md) · [执行接口](../foundation/a1-execution-contract.md) · [恢复与重试](../core/b3-execution/recovery-and-retries.md)
+[架构图导航](index.md) · [Node 协议](../foundation/a2-teloa-node/node-protocol.md) · [文件分块与恢复](node-file-transfer.md) · [执行接口](../foundation/a1-execution-contract.md) · [恢复与重试](../core/b3-execution/recovery-and-retries.md)
 
 ## 首次连接与接单
 

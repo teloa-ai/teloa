@@ -26,7 +26,8 @@ flowchart TB
         Job -->|"Activity 派发"| Access
         Biz -->|"直接派发"| Access
     end
-    Access <-->|"Node 通道 · WSS + JSON<br/>可显式选 WS"| Node
+    Access <-->|"控制 · WSS + JSON<br/>可显式选 WS"| Node
+    Node -->|"报告与证据 · HTTP 分块"| Access
     subgraph Env["一次 Agent 执行的目标 · 助手私有或对应团队独立环境"]
         Node["Teloa Node<br/>harness-dsh → DSH Agent"]
         Local[("原生会话与工作文件")]
@@ -53,6 +54,7 @@ flowchart TB
 | 平台模块怎样协作，升级 DSH 会动到哪里？        | [Cordis 模块依赖图](../foundation/a1-platform-host.md#平台模块怎样协作)用任务派发说明服务注入和 Node 协议的边界。 |
 | 哪些东西属于同一个团队或任务？                 | [领域关系图](../core/b0-domain-contract.md)联系团队、对话、任务、执行、原生会话和成果版本。                       |
 | 平台怎样连到我的电脑或工作容器？掉线后怎么办？ | [Node 配对、派发与重连](node-recovery.md)列出身份核对、指令回执、缺段补发和外部结果待核对分支。                   |
+| Node 上的报告和截图什么时候能打开？            | [Node 文件交付](node-file-transfer.md)画出分块、核对摘要、拿到文件引用和正式提交的顺序。                          |
 | 发一条消息，文字从哪里来？多个页面如何同步？   | [网页对话](conversation.md)画出回复如何回到浏览器，以及标签页怎样共享 SSE、在关闭或断线后接续。                   |
 | 后台任务由谁推进，什么时候算完成？             | [任务执行与状态](task-execution.md)包含 Temporal 时序图和任务状态图。                                             |
 | 工具什么时候可以执行，谁来批准？               | [工具授权与审批](tool-approval.md)区分已有权限、一次批准与实际调用结果。                                          |

@@ -24,7 +24,7 @@
 
 ## Teloa Node 数据分工补充
 
-[NODE-D08](a2-teloa-node/execution-and-data.md) 的平台业务数据包括可见对话。Node 负责引擎数据、工作文件与安装配置。节点文件成为正式成果或资料时须经授权提交或复制。
+[NODE-D08](a2-teloa-node/execution-and-data.md) 的平台业务数据包括可见对话。Node 负责引擎数据、工作文件与安装配置。平台暂存收到的文件块，核对完整字节后持久保存内容并生成文件引用。节点文件成为正式成果或资料时，仍须经授权提交或明确复制，并记录业务归属和版本。[NODE-D15 文件交付](a2-teloa-node/file-transfer.md)
 
 备份需覆盖平台和节点的数据、必要配置及凭据恢复条件；会话文件保留不代表运行进程可原样恢复。平台托管与可选环境自管凭据的区别见[节点凭据专题](a2-teloa-node/access-and-credentials.md)。容器数据持久化不意味着本轮设计节能休眠或自动拉起。
 

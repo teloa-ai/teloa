@@ -28,7 +28,7 @@ A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | [B0 领域关系、编号和状态](architecture/core/b0-domain-contract.md)               | 业务对象、执行身份、八种任务状态和服务端可见范围检查。     |
 | [A1 Teloa 执行接口](architecture/foundation/a1-execution-contract.md)            | 开始、查询、取消、申请与处理审批，进度和终态。             |
-| [A2 平台与 Node 协议](architecture/foundation/a2-teloa-node/node-protocol.md)    | 配对认证、稳定指令号、去重、连续回执、断线补发与结果核对。 |
+| [A2 平台与 Node 协议](architecture/foundation/a2-teloa-node/node-protocol.md)    | 配对认证、去重与连续回执、断线补发、文件传输以及结果核对。 |
 | [D1 平台工作台与可见对话](architecture/entrypoints/d1-workbench-architecture.md) | 独立工作台、多标签共享 SSE、离线历史和官方入口分工。       |
 
 ## 地基

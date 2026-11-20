@@ -60,7 +60,7 @@ flowchart TB
     Platform <-->|"按需配对"| Remote["已配对的其他 Node<br/>个人电脑、云虚拟机或沙箱"]
 ```
 
-图以两个就绪团队为例，助手、团队甲、团队乙的三个框各代表一个工作容器。每个容器的 Teloa Node 经 `harness-dsh` 运行 DSH。平台通过独立 Node 通道派发到相应归属的环境，默认使用 WSS + JSON，可显式选 WS。工作环境的数量随团队变化。平台可信侧还直接调用模型处理限定的辅助文本任务，详见[整体架构图](../diagrams/index.md#整体架构)。节点通信见[配对与重连时序](../diagrams/node-recovery.md)。社区版业务库与 Temporal 库默认共享一个 PostgreSQL 实例，分库、分账号并独立迁移。
+图以两个就绪团队为例，助手、团队甲、团队乙的三个框各代表一个工作容器。每个容器的 Teloa Node 经 `harness-dsh` 运行 DSH。平台通过独立 Node 通道派发到相应归属的环境，默认使用 WSS + JSON，可显式选 WS。节点文件经按执行授权的 HTTP 通道进入平台内容存储。工作环境的数量随团队变化。平台可信侧还直接调用模型处理限定的辅助文本任务，详见[整体架构图](../diagrams/index.md#整体架构)。节点通信见[配对与重连时序](../diagrams/node-recovery.md)及[文件交付时序](../diagrams/node-file-transfer.md)。社区版业务库与 Temporal 库默认共享一个 PostgreSQL 实例，分库、分账号并独立迁移。
 
 ## 实施与验收约束
 

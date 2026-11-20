@@ -12,6 +12,7 @@
 | [接入与凭据](access-and-credentials.md) | 节点身份、授权审批、凭据来源及可信边界                             |
 | [既有设计对齐审查](alignment-review.md) | A0–A8、核心领域与产品边界的影响，以及两项冲突的确认结论            |
 | [平台与 Node 协议](node-protocol.md)    | WSS/WS、配对、指令与事件编号、断线补发和结果核对                   |
+| [执行文件交付](file-transfer.md)        | 按执行授权的 HTTP 分块传输、整文件校验及正式成果引用               |
 
 **既有设计已对齐：** 原 NODE-D01–D10 继续有效；用户随后确认同团队共享环境的员工隔离例外、Shell 按普通工具授权，形成 [NODE-D11、D12](alignment-review.md)。相关产品与地基同步限定适用范围，不扩大为跨团队或平台管理权限。
 
@@ -44,13 +45,14 @@ flowchart TB
         Adapter -->|"经可信执行器"| Isolated
         Adapter <--> Local
     end
-    Platform <-->|"WSS / 显式 WS，双向交换 JSON"| Node
+    Platform <-->|"控制 · WSS / 显式 WS"| Node
+    Node -->|"文件 · 按执行授权的 HTTP 分块"| Platform
     Adapter --> Model["已配置的模型服务"]
 ```
 
 由平台托管的业务凭据默认供可信连接代调用；选择环境自管时，工具只在指定环境引用相应变量。模型调用所需凭据按专门路径提供。同团队员工可共用环境，文件、登录态和会话的可访问性取决于实际系统权限。[凭据与共享环境边界](access-and-credentials.md) · [工具执行位置](../a5-execution-environments.md#工具在哪里运行)
 
-工作数据可以保存在主机持久目录或容器卷中。平台与 Node 的双向箭头表示消息可往返，双方均可按部署条件主动建连。[配对、回执与重连时序](../../diagrams/node-recovery.md)
+工作数据可以保存在主机持久目录或容器卷中。控制消息可往返，双方均可按部署条件主动建连。文件箭头表示字节从 Node 进入平台，HTTP 请求由能访问对端的一方发起。[配对、回执与重连时序](../../diagrams/node-recovery.md) · [文件交付时序](../../diagrams/node-file-transfer.md)
 
 ## 引擎、模型和外部能力（NODE-D02）
 
