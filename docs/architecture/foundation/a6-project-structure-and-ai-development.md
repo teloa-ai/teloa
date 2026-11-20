@@ -32,7 +32,7 @@ DSH 继续遵循 [A1 已定原则](a1-execution-engine.md)：由 Teloa Node 固�
 
 按 [NODE-D01](a2-teloa-node/overview.md)，平台与 Teloa Node 独立组织运行职责：平台保留业务规则、授权与任务协调；Node 管连接、执行授权落实、运行管理和事件回传；DSH 适配器仍集中处理引擎差异。跨端契约保持清晰，普通业务模块不直接依赖 DSH 内部类型。
 
-启动和发行分别组装平台与 Node。公共编号、执行操作、节点消息和前端接口使用[开工前设计](../../architecture-design.md#开工前的四份设计)，Node 的 WebSocket 通信优先复用仓库已有的 `ws` 库。包名和内部目录随实施确定。
+启动和发行分别组装平台与 Node。公共编号、执行操作、节点消息和前端接口使用[开工前设计](../../architecture-design.md#开工前的四份设计)，Node 的 WebSocket 通信优先复用仓库已有的 `ws` 库。DSH 适配器的包名和路径已经定稿，其余包名和内部目录在实施时按职责确定。[A6-D06 适配器命名](a6-rewrite-package-boundaries.md#dsh-适配器的包名)
 
 ## Temporal 编排职责补充
 
