@@ -36,7 +36,7 @@ A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 
 | 编号 | 议题                                                                                         | 前置议题             | 状态                                           |
 | ---- | -------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------- |
 | A0   | [架构原则、质量目标和容量假设](architecture/foundation/a0-principles-and-quality.md)         | —                    | 原则已定稿；容量目标待实测，具体选型分议题推进 |
-| A1   | [执行引擎：和 DSH、Cordis 的关系](architecture/foundation/a1-execution-engine.md)            | A0                   | 原则及执行接口已定                             |
+| A1   | [执行引擎：和 DSH、Cordis 的关系](architecture/foundation/a1-execution-engine.md)            | A0                   | 平台宿主、执行接口与引擎升级边界已定           |
 | A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 原则已定稿；Node 架构已补充，运行改造待实施    |
 | A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1、A2           | 原则已定，新架构存储、后续升级与恢复待验证     |
 | A4   | [身份与工作空间（社区版）](architecture/foundation/a4-identity-and-tenancy.md)               | A0、A2、A3           | 原则已定稿                                     |

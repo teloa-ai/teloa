@@ -12,7 +12,7 @@
 
 保留 DSH 创造模式，以及用户创建、安装和使用自定义平台扩展的能力。面向用户沿用“平台扩展”这一产品术语；技术文档中的 Plugin 指底层插件机制。运行模式按[产品边界](../../product-concepts-and-boundaries.md) 5.4 收进高级设置，不要求普通用户理解引擎内部结构。
 
-沿用 DSH 的扩展安装、装配和 Cordis 生命周期机制，由 Teloa 负责安装归属、产品权限、兼容适配和状态呈现。按 [A5-D06–D08](a5-extension-isolation.md)，通过适配层把操作送往对应的独立扩展环境，在环境内复用 DSH；平台内高信任扩展与用户隔离扩展分别管理。AI 生成的代码与社区提供的代码遵守相同边界，生成成功不会自动获得安装、运行或员工工具使用权限。
+Teloa 管理安装归属、产品权限、兼容声明与状态。平台原生扩展按平台级信任要求接入上游 Cordis 宿主。依赖 DSH 插件 API 的扩展由 Node 侧适配送往对应执行或隔离环境，在该环境内复用 DSH Plugin Manager 与配套 Cordis 的生命周期。AI 生成的代码与社区代码适用相同的安装、运行和员工工具授权规则。[平台宿主](a1-platform-host.md) · [A5-D06–D08](a5-extension-isolation.md)
 
 ## Host 与 Client 的分工
 
@@ -22,7 +22,7 @@
 | Client 扩展    | 在浏览器提供菜单、页面、设置等界面     | 由前端适配提供受支持的服务、共享依赖和插槽，并实际渲染入口 |
 | 前后端组合扩展 | 同一扩展同时提供 Host 与 Client 能力   | 分别检查两侧依赖和生命周期，通过公开通信契约连接           |
 
-Host 与浏览器各有自己的 Cordis 上下文，通过通信连接协作；解耦不等于没有服务、版本或界面依赖。Teloa 业务模块仍遵循 [A6](a6-project-structure-and-ai-development.md)：有独立生命周期或宿主接入需要时再封装插件，不要求每个领域都成为 Cordis 插件。
+上表的 Host 与 Client 指 DSH 扩展的两端。DSH Host 在 Node 侧，目标中的 DSH Client 使用扩展自己的沙箱页面。两端的上下文各自独立，跨端协议留待 NODE-D10 讨论。React 主工作台只使用平台接口。
 
 ## 带菜单和页面的扩展
 
@@ -48,7 +48,7 @@ Host 与浏览器各有自己的 Cordis 上下文，通过通信连接协作；�
 
 ## 权限与验证底线
 
-安装扩展后，员工仍须获得具体工具的授权，创造模式同样遵循 [B2 授权和审批](../core/b2-authorization-and-approval.md)。Cordis 管理注册与清理。宿主内插件代码可能直接接触平台进程，安装、构建与运行时隔离遵循 [A5-D06–D11](a5-extension-isolation.md) 和 [A0 的组件边界](a0-component-policy.md)。团队包如何声明和准备扩展见 [C9 团队依赖](../modules/c9-capabilities/team-dependencies.md)。
+安装扩展后，员工仍须获得具体工具的授权，创造模式同样遵循 [B2 授权和审批](../core/b2-authorization-and-approval.md)。Cordis 管理注册与清理。插件代码可接触所在进程。进入平台进程需要平台级信任，安装、构建与运行时隔离遵循 [A5-D06–D11](a5-extension-isolation.md) 和 [A0 的组件边界](a0-component-policy.md)。团队包如何声明和准备扩展见 [C9 团队依赖](../modules/c9-capabilities/team-dependencies.md)。
 
 后续实施至少覆盖：持久安装后重启恢复；启用、停用与更新的资源清理；带前端扩展的菜单显示及页面交互；依赖缺失和版本不兼容；不满足热加载条件时的重启提示；员工未授权时不能调用新增工具。引擎升级复用这些回归场景，不能以单次安装或编译成功代替验证。
 

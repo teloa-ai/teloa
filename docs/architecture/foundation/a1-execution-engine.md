@@ -2,28 +2,29 @@
 
 [架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
 
-架构状态：引擎原则与[Teloa 执行接口](a1-execution-contract.md)已定，扩展隔离见 [A5](a5-extension-isolation.md)。
+架构状态：平台 Cordis 宿主、Node 引擎边界与 [Teloa 执行接口](a1-execution-contract.md)已定。扩展隔离见 [A5](a5-extension-isolation.md)。
 
 前置议题：[A0](a0-principles-and-quality.md)。本议题只定职责、边界和验证要求，具体接口随功能设计。
 
 ## 阅读入口
 
-| 专题                                                 | 内容                                                               |
-| ---------------------------------------------------- | ------------------------------------------------------------------ |
-| [创造模式与扩展兼容](a1-extension-compatibility.md)  | 自定义扩展、Host/Client 分工、前端菜单与页面、受控热加载及验证底线 |
-| [DSH 接入现状与依据](a1-dsh-integration-baseline.md) | 历史统计、本轮代码复核、上游公开能力及目标与实现的差距             |
-| [OAR 运行时适配调研](a1-oar-runtime-review.md)       | 首版直接使用 `harness-dsh` 的决定，及可供参考的事件回放方法        |
+| 专题                                                    | 内容                                                               |
+| ------------------------------------------------------- | ------------------------------------------------------------------ |
+| [平台 Cordis 宿主与 Node 引擎边界](a1-platform-host.md) | 后端模块如何协作，哪些扩展可以加载，如何只升级 Node                |
+| [创造模式与扩展兼容](a1-extension-compatibility.md)     | 自定义扩展、Host/Client 分工、前端菜单与页面、受控热加载及验证底线 |
+| [DSH 接入现状与依据](a1-dsh-integration-baseline.md)    | 历史统计、本轮代码复核、上游公开能力及目标与实现的差距             |
+| [OAR 运行时适配调研](a1-oar-runtime-review.md)          | 首版直接使用 `harness-dsh` 的决定，及可供参考的事件回放方法        |
 
 产品依据为[产品概念与边界](../../product-concepts-and-boundaries.md)的 2.12（平台扩展及工具授权）、5.4（运行模式收进高级设置）和 6.2（优先保证 DSH 默认组合）。保留创造模式不等于允许扩展绕过这些边界。
 
 ## 已定原则
 
-1. **升级目标**：Teloa 业务契约保持稳定，DSH 的版本差异集中在适配边界处理，经过验证的精确引擎版本随 Teloa 发布。兼容变更可以只更新依赖并验证；破坏性变更需要适配。该目标不承诺任意新版自动兼容或升级全程无中断。
-2. **职责边界。** 平台业务使用 [Teloa 执行接口](a1-execution-contract.md)。Node 内的 `harness-dsh` 转换原生对象与事件，平台托管的 React 工作台使用平台 HTTP/SSE 接口。启动与发行固定配套版本并检查兼容。[工作台架构](../entrypoints/d1-workbench-architecture.md)
+1. **升级目标**：DSH 的依赖、补丁与版本适配集中在 Teloa Node。维持现有协议和能力时，仅更新 Node，使用原平台和工作台产物验证兼容，再登记精确版本组合。
+2. **职责边界。** 平台后端用上游 `cordis` 装配各功能模块，通过 [Teloa 执行接口](a1-execution-contract.md)派发工作。Node 内的 `harness-dsh` 转换原生对象与事件，平台托管的 React 工作台使用平台 HTTP/SSE 接口。启动与发行固定配套版本并检查兼容。[工作台架构](../entrypoints/d1-workbench-architecture.md)
 3. **补丁治理**：优先使用公开扩展接口，缺失的扩展点考虑向上游贡献，逐步减少依赖内部实现的补丁。必要补丁记录用途、适用版本和移除条件；这一方向不自动批准维护 DSH 分叉，也不设未经确认的补丁数量阈值。
 4. **升级验证**：除构建和类型检查，还验证任务启动、撤权、取消、额度、工具审批和历史会话恢复等业务语义，以及前端与扩展兼容。接口能编译、扩展安装成功，都不能单独证明升级兼容。
 5. **能力与迁移边界**：引擎升级成功不代表新增能力自动成为产品功能；涉及产品边界时按 OpenSpec 确认。新架构投入使用后的在途任务、数据演进与回退由 A3、A7、B3 联动确定；本次重构不承接旧 Teloa 数据和任务，见 [A7 重构边界](a7-reconstruction-boundary.md)。这不取消 DSH 适配和版本验证。
-6. **创造模式与扩展**：保留 DSH 创造模式和用户自定义平台扩展能力，沿用 DSH/Cordis 的公开扩展与生命周期机制。支持符合兼容要求的后端、前端及前后端组合扩展；通过 Teloa 的前端适配保留受支持的菜单、页面与设置入口。安装按归属送往对应环境，平台内高信任扩展与用户隔离扩展分开，热加载在对应环境内受控开放，不满足条件时明确需要重启；详见[扩展兼容](a1-extension-compatibility.md)与 [A5 隔离原则](a5-extension-isolation.md)。
+6. **创造模式与扩展**：保留 DSH 创造模式和用户自定义扩展。可信的平台原生扩展使用平台 Cordis 服务。依赖 DSH 的扩展在 Node 侧的对应环境内沿用 DSH 的公开机制。支持符合兼容要求的后端、前端及前后端组合扩展；通过 Teloa 的前端适配保留受支持的菜单、页面与设置入口。安装按归属送往对应环境，平台内高信任扩展与用户隔离扩展分开，热加载在对应环境内受控开放，不满足条件时明确需要重启；详见[扩展兼容](a1-extension-compatibility.md)与 [A5 隔离原则](a5-extension-isolation.md)。
 
 确认来源：第 1–5 条对应 2026-11-15 的 A1-D01，用户在 DSH 升级探索后回复“ok按照你的建议来”；第 6 条对应 2026-11-16 的 A1-D02，用户提出保留创造模式、自定义扩展与前端功能，经讨论后要求“补齐A1”。确认人均为用户，问题、选项、理由与范围见[活动决策记录](../../../openspec/changes/define-project-structure/design.md#决策记录)。本次完成设计留档，不代表兼容能力已经实现或验证。
 
@@ -46,7 +47,7 @@
 
 ## 后续分工
 
-DSH 执行接口与 [A2 部署拓扑](a2-deployment-topology.md)共同约束平台与 Node 的接线。引擎适配和升级时，再按具体变更验证。
+Teloa 执行接口与 [A2 部署拓扑](a2-deployment-topology.md)共同约束平台与 Node 的接线。引擎适配和升级时，再按具体变更验证。
 
 - 后续功能以执行契约验证适配、补丁及升级行为；外部编码工具另行讨论。
 - 扩展安装、启用和热更新按 [A5 扩展隔离](a5-extension-isolation.md)处理。员工使用扩展工具时按 [B2](../core/b2-authorization-and-approval.md)核对授权和审批，依赖是否就绪按 [C9](../modules/c9-capabilities/team-dependencies.md)判断。

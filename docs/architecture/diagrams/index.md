@@ -9,11 +9,11 @@
 ```mermaid
 flowchart TB
     accTitle: Teloa 社区版整体架构
-    accDescr: 工作台和外部调用方通过平台使用业务能力。后台流程由可信 Worker 和 Temporal 推进，Teloa Node 在选定环境运行 DSH。平台与节点分别保管业务数据和工作数据。
-    Web["网页工作台"] <-->|"HTTP / SSE"| Biz
+    accDescr: 工作台和外部调用方通过平台使用业务能力。平台后端独立用上游 Cordis 装配模块，可信 Worker 和 Temporal 推进后台流程，Teloa Node 在选定环境适配 DSH。平台与节点分别保管业务数据和工作数据。
+    Web["React 网页工作台"] <-->|"HTTP / SSE"| Biz
     Ext["外部系统与 SDK"] <-->|"提交与查询"| Biz
     subgraph Teloa["Teloa 平台可信侧"]
-        Biz["平台业务服务<br/>团队、对话、任务、授权与验收"]
+        Biz["平台后端 · 上游 Cordis<br/>团队、对话、任务、授权与验收"]
         Job["编排 Worker"]
         Temp["Temporal<br/>流程进度与历史"]
         Store[("PostgreSQL 业务库<br/>内容文件独立保存")]
@@ -24,9 +24,9 @@ flowchart TB
         Job -->|"Activity 派发"| Access
         Biz -->|"直接派发"| Access
     end
-    Access <-->|"Node 通道 · WSS + JSON<br/>可显式选 WS"| Env
+    Access <-->|"Node 通道 · WSS + JSON<br/>可显式选 WS"| Node
     subgraph Env["已绑定的电脑、虚拟机或工作容器"]
-        Node["Teloa Node<br/>harness-dsh → DSH"]
+        Node["Teloa Node<br/>harness-dsh → DSH Agent"]
         Local[("原生会话与工作文件")]
         Node --> Local
         Node --> Tools["获准的文件与工具操作"]
@@ -34,6 +34,7 @@ flowchart TB
     Node -->|"模型调用"| Model["所选模型服务"]
 ```
 
+- 平台后端通过上游 `cordis` 装配功能模块。Node 使用 DSH 配套的 Cordis，在节点侧适配引擎升级。两端在通道上交换 Teloa 定义的消息。[平台宿主与升级边界](../foundation/a1-platform-host.md)
 - 浏览器通过平台访问业务。平台先保存确定的消息，再推送可见更新。Node 离线时，平台已同步的历史仍可查。
 - 平台为业务团队提供数据接入、记录和看板，团队包定义来源、规则与视图。已绑定的业务应用可由平台可信连接代调用，内网或本机来源可经获准的 Node 读取。外部调用方按自己的授权提交工作、查状态和取结果。[C8 业务数据](../modules/c8-business-data.md) · [D5 对外接口](../entrypoints/d5-api-and-sdk.md)
 - 默认单机 Compose 中，平台与工作容器分开。也可把工作绑定到已配对的个人电脑、云虚拟机或另一个沙箱。双向箭头表示消息可往返，连接发起方按部署可达性选择。[部署拓扑](../foundation/a2-deployment-topology.md#目标运行拓扑) · [Node 内部与工具](../foundation/a2-teloa-node/overview.md#架构图)
@@ -41,15 +42,16 @@ flowchart TB
 
 ## 按问题找图
 
-| 想看什么                                       | 图与对应场景                                                                                                |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 哪些东西属于同一个团队或任务？                 | [领域关系图](../core/b0-domain-contract.md)联系团队、对话、任务、执行、原生会话和成果版本。                 |
-| 平台怎样连到我的电脑或工作容器？掉线后怎么办？ | [Node 配对、派发与重连](node-recovery.md)列出身份核对、指令回执、缺段补发和外部结果待核对分支。             |
-| 发一条消息，文字从哪里来？关掉网页还能看什么？ | [网页对话](conversation.md)画出从 HTTP 提交到 SSE 更新，以及两端分别断线时的读取路径。                      |
-| 后台任务由谁推进，什么时候算完成？             | [任务执行与状态](task-execution.md)包含 Temporal 时序图和任务状态图。                                       |
-| 工具什么时候可以执行，谁来批准？               | [工具授权与审批](tool-approval.md)区分已有权限、一次批准与实际调用结果。                                    |
-| 员工怎样把工作交给另一个团队？                 | [跨团队交接](team-handoff.md)展示共享证据、成果回流和指定版本的验收。                                       |
-| 业务包怎样变成一个可用的团队？                 | [业务团队包准备](team-package.md)展示目录和本地文件两个入口、离线示例、依赖及启用。                         |
-| 首个安全运营团队如何跑通闭环？                 | [安全运营时序](../../teams/security-operations/workflow.md)展示告警回查与派活、调查单回执、报告验收与看板。 |
+| 想看什么                                       | 图与对应场景                                                                                                      |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 平台模块怎样协作，升级 DSH 会动到哪里？        | [Cordis 模块依赖图](../foundation/a1-platform-host.md#平台模块怎样协作)用任务派发说明服务注入和 Node 协议的边界。 |
+| 哪些东西属于同一个团队或任务？                 | [领域关系图](../core/b0-domain-contract.md)联系团队、对话、任务、执行、原生会话和成果版本。                       |
+| 平台怎样连到我的电脑或工作容器？掉线后怎么办？ | [Node 配对、派发与重连](node-recovery.md)列出身份核对、指令回执、缺段补发和外部结果待核对分支。                   |
+| 发一条消息，文字从哪里来？关掉网页还能看什么？ | [网页对话](conversation.md)画出从 HTTP 提交到 SSE 更新，以及两端分别断线时的读取路径。                            |
+| 后台任务由谁推进，什么时候算完成？             | [任务执行与状态](task-execution.md)包含 Temporal 时序图和任务状态图。                                             |
+| 工具什么时候可以执行，谁来批准？               | [工具授权与审批](tool-approval.md)区分已有权限、一次批准与实际调用结果。                                          |
+| 员工怎样把工作交给另一个团队？                 | [跨团队交接](team-handoff.md)展示共享证据、成果回流和指定版本的验收。                                             |
+| 业务包怎样变成一个可用的团队？                 | [业务团队包准备](team-package.md)展示目录和本地文件两个入口、离线示例、依赖及启用。                               |
+| 首个安全运营团队如何跑通闭环？                 | [安全运营时序](../../teams/security-operations/workflow.md)展示告警回查与派活、调查单回执、报告验收与看板。       |
 
 具体扩展与设备边界另见[扩展隔离图](../foundation/a5-extension-isolation.md)和[远端设备接入图](../foundation/a5-remote-device-research.md#已确认的参考方向与后续评估)。

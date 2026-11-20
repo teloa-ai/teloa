@@ -1,5 +1,7 @@
 # Proposal
 
+**2026-11-20 平台模块装配。** 平台后端统一用上游 Cordis，DSH 引擎升级由 Teloa Node 适配。[现行设计](../../../docs/architecture/foundation/a1-platform-host.md)
+
 **2026-11-19 首版引擎接入。** 用户确认 DSH 继续由 Teloa Node 内的 `harness-dsh` 直接接入，首版不引入 OAR。[A1-D07](../../../docs/architecture/foundation/a1-oar-runtime-review.md#首版决定a1-d07)
 
 **2026-11-18 后续决议。** A6-D02 的前端 DSH 直连职责由[平台工作台](../../../docs/architecture/entrypoints/d1-workbench-architecture.md)替代；四份[开工前设计](../../../docs/architecture-design.md#开工前的四份设计)提供跨模块契约。旧部件符合新设计、经过审查和测试可作为唯一实现复用。下文保留当时的确认来源。

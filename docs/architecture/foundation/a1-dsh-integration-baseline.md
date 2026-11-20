@@ -4,6 +4,8 @@
 
 本文件区分历史快照、本轮静态复核和上游公开能力。源代码与配置可证明接线方式，不能代替安装、加载或升级的运行验证。
 
+2026-11-20 在 `db337389` 核对，[Web 启动入口](../../../packages/cli/src/runtime-webserver.ts)仍加载 DSH Web 宿主，[工作台入口](../../../packages/client/ui-workbench/src/index.ts)仍引用 DSH 设置插件和配套 Cordis。重构将按[平台宿主与升级边界](a1-platform-host.md)替换这两处接线。
+
 ## 历史口径
 
 原[实现快照](../baseline-snapshot.md)记录 320 个 DSH 包、42 个兼容补丁，固定 `0.2.1-rc.2`；补丁作用于运行目录中的私有副本。会话控制、子代理、Goal、tool-jobs、凭据、插件管理和遥测等涉及实现替换或继承上游类。业务核心不直接依赖 DSH，但 `harness-dsh` 同时承载计划调度、群路由和任务驱动；主插件集中注入服务，部分资源生命周期尚未托管。
