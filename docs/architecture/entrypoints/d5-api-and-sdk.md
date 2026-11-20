@@ -1,8 +1,8 @@
 # D5 对外接口和 SDK
 
-[架构总览](../../architecture-design.md) · [产品原文 2.12](../../product-concepts-and-boundaries.md#对外接口) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-d5-external-work-delivery/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品原文 2.12](../../product/concepts/skills-applications-and-approval.md#对外接口) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-d5-external-work-delivery/design.md#决策记录)
 
-**长任务交付规则已定稿（2026-11-19）。** 每个外部系统使用自己的调用密钥，只能向对它开放的员工派活，遵守该调用方的并发上限。调用方是系统身份，工作编号只用来定位其有权读取的工作。[产品 7.6 第 10 条](../../product-concepts-and-boundaries.md#第-10-条社区版部署在云端时是不是只给一个人用已定) · [A4 调用方身份](../foundation/a4-identity-and-tenancy.md) · [B3 任务执行](../core/b3-execution-runtime.md)
+**长任务交付规则已定稿（2026-11-19）。** 每个外部系统使用自己的调用密钥，只能向对它开放的员工派活，遵守该调用方的并发上限。调用方是系统身份，工作编号只用来定位其有权读取的工作。[产品 7.6 第 10 条](../../product/review/resources-and-ownership.md#第-10-条社区版部署在云端时是不是只给一个人用已定) · [A4 调用方身份](../foundation/a4-identity-and-tenancy.md) · [B3 任务执行](../core/b3-execution-runtime.md)
 
 ## 长任务受理与补取（D5-D01）
 
@@ -16,7 +16,7 @@ Teloa 受理后先返回工作编号，调用方可以把编号记在自己的�
 
 ## 本人验收与版本可见性（D5-D03）
 
-默认直接向调用方交付。对设为「由你验收」的调用方，员工提交本轮成果后，调用方先看到「待验收」。你验收通过时才开放这一版正文。若配置了回调，Teloa 此时才发送结果可取的通知，投递失败按 D5-D02 处理。[产品 7.6 第 1 条](../../product-concepts-and-boundaries.md#第-1-条自动派出的任务谁验收已定) · [C5 验收责任](../modules/c5-tasks-and-handoffs.md#谁能直接验收c5-d04)
+默认直接向调用方交付。对设为「由你验收」的调用方，员工提交本轮成果后，调用方先看到「待验收」。你验收通过时才开放这一版正文。若配置了回调，Teloa 此时才发送结果可取的通知，投递失败按 D5-D02 处理。[产品 7.6 第 1 条](../../product/review/task-acceptance.md#第-1-条自动派出的任务谁验收已定) · [C5 验收责任](../modules/c5-tasks-and-handoffs.md#谁能直接验收c5-d04)
 
 首次提交时，验收通过前还没有可取的正文。若第一版报告已交付，第二版被退回，调用方在修改期间仍能按第一版的版本号取回原报告。即使指定第二版，也要等你验收通过才能读取其正文。
 

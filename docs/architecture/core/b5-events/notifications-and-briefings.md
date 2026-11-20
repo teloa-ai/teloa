@@ -1,6 +1,6 @@
 # B5 通知与每日简报（B5-D04）
 
-[B5 总览](../b5-events-scheduling-and-notifications.md) · [「需要你」](attention-items.md) · [产品中的通知](../../../product-concepts-and-boundaries.md#219-复核时补的词73)
+[B5 总览](../b5-events-scheduling-and-notifications.md) · [「需要你」](attention-items.md) · [产品中的通知](../../../product/concepts/resources-and-versions.md#219-复核时补的词73)
 
 默认在有事需要用户动手时发通知。用户按事项类型和工作时间设置通知，也可为单个持续计划选择每次都通知、要你处理时才通知、只在失败时通知或不通知。工作时间外先暂存，标为不分时间的类型按设置发送。发待办通知前复核事项是否仍需处理。例如夜里有 12 条告警待验收，早上还剩 8 条，就把这 8 条合为一则通知。同一事项在多台设备上共用标识，避免反复提醒。
 

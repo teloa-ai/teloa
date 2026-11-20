@@ -1,6 +1,6 @@
 # B7 平台操作记录（B7-D01）
 
-[B7 总览](../b7-observability-and-audit.md) · [产品保留规则](../../../product-concepts-and-boundaries.md#73-第-4-个词操作记录已定保留实施优先级低) · [B2 必要审批记录](../b2-authorization/approval-records.md)
+[B7 总览](../b7-observability-and-audit.md) · [产品保留规则](../../../product/review/workspace-and-activity.md#73-第-4-个词操作记录已定保留实施优先级低) · [B2 必要审批记录](../b2-authorization/approval-records.md)
 
 平台从各模块保存的业务事实汇成一条只读时间线，只收录有后果的操作。每条说明时间、执行者、代表谁、所用账号、动作与对象、适用的批准人和实际结果。按当前访问权限展示摘要并连回原处。读资料等普通查询留在相应执行过程。
 

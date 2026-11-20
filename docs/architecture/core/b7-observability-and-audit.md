@@ -1,6 +1,6 @@
 # B7 可观测性和操作记录
 
-[架构总览](../../architecture-design.md) · [产品 7.3 操作记录](../../product-concepts-and-boundaries.md#73-第-4-个词操作记录已定保留实施优先级低) · [本轮确认记录](../../../openspec/changes/archive/2026-11-18-finalize-b7-observability/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品 7.3 操作记录](../../product/review/workspace-and-activity.md#73-第-4-个词操作记录已定保留实施优先级低) · [本轮确认记录](../../../openspec/changes/archive/2026-11-18-finalize-b7-observability/design.md#决策记录)
 
 **架构方向已定（2026-11-18）。** 用户从平台操作记录查业务结果，部署者从平台和 Teloa Node 的运行诊断查故障，Agent 每轮的执行轨迹与上下文观察优先复用 DSH 和 `dsh-context`。
 

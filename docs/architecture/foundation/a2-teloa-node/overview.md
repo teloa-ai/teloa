@@ -10,6 +10,7 @@
 | [执行与数据](execution-and-data.md)     | 环境、团队和任务关系、协作、状态、持久化及版本组合      |
 | [接入与凭据](access-and-credentials.md) | 节点身份、授权审批、凭据来源及可信边界                  |
 | [既有设计对齐审查](alignment-review.md) | A0–A8、核心领域与产品边界的影响，以及两项冲突的确认结论 |
+| [平台与 Node 协议](node-protocol.md)    | WSS/WS、配对、指令与事件编号、断线补发和结果核对        |
 
 **既有设计已对齐：** 原 NODE-D01–D10 继续有效；用户随后确认同团队共享环境的员工隔离例外、Shell 按普通工具授权，形成 [NODE-D11、D12](alignment-review.md)。相关产品与地基同步限定适用范围，不扩大为跨团队或平台管理权限。
 

@@ -16,7 +16,7 @@
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | OpenClaw Gateway + 设备节点    | Gateway 接收消息、运行模型调用与路由，另一台电脑上的 node host 执行命令，审批在节点落实；支持配对电脑的截图与桌面操作 | 最接近目标结构；参考环境选择、节点能力和执行端校验。它是另一套 Agent 平台，不因调研替换 DSH                |
 | MeshCentral Server + MeshAgent | 可自托管服务器，个人设备安装 agent；提供网页远程桌面、终端和文件管理。MeshCtrl 有远程命令、Shell、上传与下载入口      | 可评估复用设备连接和远程管理能力；接入 AI 的工具契约、业务授权和桌面动作仍需适配，完整运维平台的成本需衡量 |
-| MCP + 本机工具服务 + 设备通道  | MCP 提供工具调用的传输约定；工具可以由本机进程执行，但网络可达、设备配对和桌面驱动需另外提供                          | 适合作为连接器内部的工具接口候选；单独安装 MCP Server 不等于服务器已能穿透网络调用用户电脑                 |
+| MCP + 本机工具服务 + 设备通道  | MCP 提供工具调用的传输约定；工具可以由本机进程执行，但网络可达、设备配对和桌面驱动需另外提供                          | 可评估作为 Node 内部的工具接口；单独安装 MCP Server 不等于服务器已能穿透网络调用用户电脑                   |
 
 OpenClaw 依据：[Node host](https://docs.openclaw.ai/nodes/node-host)、[Computer Use](https://docs.openclaw.ai/nodes/computer-use)。MeshCentral 依据：[项目说明](https://github.com/Ylianst/MeshCentral/blob/master/readme.md)、[MeshCtrl 源码](https://github.com/Ylianst/MeshCentral/blob/master/meshctrl.js)。MCP 依据：[传输规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports)。
 
@@ -33,18 +33,16 @@ Claude Remote Control 把网页或手机连接到本机正在运行的 Claude Co
 
 ## 已确认的参考方向与后续评估
 
-下图保留 2026-11-16 调研时的设备主动连接示例。后续确认的部署与通信以 [Teloa Node 架构](a2-teloa-node/overview.md)与[节点协议](a2-teloa-node/node-protocol.md)为准。
+下图按后来定稿的 Teloa Node 架构标明 DSH 的位置。平台与 Node 均可按可达性主动连接，默认 WSS，也可显式使用 WS。文件、命令和桌面能力依实际目标及授权分别开放。[Node 架构](a2-teloa-node/overview.md) · [节点协议](a2-teloa-node/node-protocol.md)
 
 ```mermaid
 flowchart LR
-    Platform["服务器：Teloa + DSH"] --> Access["统一执行接入与授权"]
-    Device["个人电脑连接器"] -->|"主动建立受认证的加密连接"| Access
-    Access -. "通过已建连接下发获准请求" .-> Device
-    Device --> Files["获准文件与命令"]
-    Device --> Desktop["另行授权的桌面能力"]
+    Platform["Teloa 平台服务"] <-->|"已配对的连接"| Node["个人电脑上的 Teloa Node · DSH"]
+    Node --> Files["获准的文件与命令"]
+    Node --> Desktop["另行授权的桌面能力"]
 ```
 
-1. 已确认参考 OpenClaw 的服务端与设备节点分工，在 Teloa 的执行边界内提供轻量连接器；DSH 继续承担 Agent 执行引擎职责。用户原话：“设备接入就参考 OpenClaw 的思路，保留 DSH，具体组件后续再选。”确认范围见 [A5-D12](../../../openspec/changes/archive/2026-11-16-define-extension-isolation/design.md#决策记录)。以下分阶段交付和组件比较是后续评估建议，不因参考方向确认而成为依赖选型。
+1. 用户于 2026-11-16 确认「设备接入就参考 OpenClaw 的思路，保留 DSH，具体组件后续再选」。受信设备组件在现行设计中统一称 Teloa Node。以下组件比较供后续评估。[A5-D12](../../../openspec/changes/archive/2026-11-16-define-extension-isolation/design.md#决策记录)
 2. 个人电脑可主动连接服务端以免对外开放端口。NODE-D13 也支持平台主动连接可达的 Node。默认 WSS，也可显式采用 WS，双方均校验配对身份与执行授权。
 3. 文件/命令和 Computer Use 分阶段交付；后者另选桌面驱动，处理交互会话、操作系统授权、用户停止和共享输入协调。
 4. MeshCentral 适合作为需要完整设备管理时的复用候选；MCP 可作为工具协议候选。是否引入取决于兼容、维护和权限验证，本轮不新增必装组件。

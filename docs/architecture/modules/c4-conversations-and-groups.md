@@ -1,8 +1,8 @@
 # C4 对话和协作群
 
-[架构总览](../../architecture-design.md) · [产品原文 2.8](../../product-concepts-and-boundaries.md#28-协作群) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c4-group-history/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品原文 2.8](../../product/concepts/teams-and-work.md#28-协作群) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c4-group-history/design.md#决策记录)
 
-**C4 已定稿（2026-11-19），待实施。** 对话归属、工作目录和协调员工的职责沿用产品约定。跨团队协作群只共享明确放入群里的内容和资源。[产品 2.5](../../product-concepts-and-boundaries.md#25-对话) · [跨团队共享](../../product-concepts-and-boundaries.md#21-业务团队)
+**C4 已定稿（2026-11-19），待实施。** 对话归属、工作目录和协调员工的职责沿用产品约定。跨团队协作群只共享明确放入群里的内容和资源。[产品 2.5](../../product/concepts/teams-and-work.md#25-对话) · [跨团队共享](../../product/concepts/teams-and-work.md#21-业务团队)
 
 前置议题：[B3](../core/b3-execution-runtime.md)、[B4](../core/b4-context-and-memory.md)。
 

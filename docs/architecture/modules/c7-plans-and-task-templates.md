@@ -1,6 +1,6 @@
 # C7 持续计划和任务模板
 
-[架构总览](../../architecture-design.md) · [产品原文 2.9](../../product-concepts-and-boundaries.md#29-持续计划) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c7-plan-triggers/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品原文 2.9](../../product/concepts/teams-and-work.md#29-持续计划) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c7-plan-triggers/design.md#决策记录)
 
 **C7 已定稿（2026-11-19），待实施。** 持续计划按时间或条件把任务派给指定员工或 Teloa 助手。新建计划默认暂停，由用户核对后启用。
 
@@ -32,6 +32,6 @@
 
 ## 派出的任务与执行记录
 
-持续计划引用任务模板，派出的任务固定使用派发时的模板版本。验收标准来自模板，验收方式在派活时确定。通知和自动提额上限沿用既有计划设置。[产品 2.19](../../product-concepts-and-boundaries.md#219-复核时补的词73) · [C5 验收](c5-tasks-and-handoffs.md) · [额度规则](../core/b3-execution/quotas-and-limits.md)
+持续计划引用任务模板，派出的任务固定使用派发时的模板版本。验收标准来自模板，验收方式在派活时确定。通知和自动提额上限沿用既有计划设置。[产品 2.19](../../product/concepts/resources-and-versions.md#219-复核时补的词73) · [C5 验收](c5-tasks-and-handoffs.md) · [额度规则](../core/b3-execution/quotas-and-limits.md)
 
 执行记录保留每轮结果。错过的工作按 B5 规则合并，过期跳过时记录原因。配置条件和查看轮次的具体交互随实施验证。[B5 调度恢复](../core/b5-events/schedule-recovery.md) · [通知与简报](../core/b5-events/notifications-and-briefings.md)

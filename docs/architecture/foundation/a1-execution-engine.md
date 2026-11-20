@@ -46,7 +46,7 @@
 
 ## 后续分工
 
-当前没有阻塞 A1 原则定稿的待决项，下一项进入 [A2 部署形态和运行拓扑](a2-deployment-topology.md)。普通实现细节在已定边界内自主完成，重要新取舍按 OpenSpec 确认。
+DSH 执行接口与 [A2 部署拓扑](a2-deployment-topology.md)共同约束平台与 Node 的接线。引擎适配和升级时，再按具体变更验证。
 
 - 后续功能以执行契约验证适配、补丁及升级行为；外部编码工具另行讨论。
 - 扩展安装、启用和热更新按 [A5 扩展隔离](a5-extension-isolation.md)处理。员工使用扩展工具时按 [B2](../core/b2-authorization-and-approval.md)核对授权和审批，依赖是否就绪按 [C9](../modules/c9-capabilities/team-dependencies.md)判断。

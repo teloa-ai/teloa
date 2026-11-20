@@ -1,6 +1,6 @@
 # 业务团队包的 12 类资源
 
-[产品中的业务团队](../../../product-concepts-and-boundaries.md#21-业务团队) · [C1 团队归属](../c1-workspaces-and-teams.md) · [C10 导入与分享](file-import-and-sharing.md)
+[产品中的业务团队](../../../product/concepts/teams-and-work.md#21-业务团队) · [C1 团队归属](../c1-workspaces-and-teams.md) · [C10 导入与分享](file-import-and-sharing.md)
 
 业务团队包是分发团队定义的文件。用户添加业务团队时，可以先看它带来哪些资源、每项供谁使用、还需要配置什么。团队按业务需要选用下表中的类型，可以没有数据源，也可以使用多个。市场首页的「业务团队、员工、应用、技能」是浏览入口。
 

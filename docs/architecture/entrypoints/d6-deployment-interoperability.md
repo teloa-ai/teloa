@@ -1,6 +1,6 @@
 # D6 本地和云端互通（企业版，预留）
 
-[架构总览](../../architecture-design.md) · [产品原文 1.5](../../product-concepts-and-boundaries.md#本地和云端部署互通) · [确认记录](../../../openspec/changes/archive/2026-11-19-defer-d4-and-d6-entrypoints/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品原文 1.5](../../product/community-edition.md#本地和云端部署互通) · [确认记录](../../../openspec/changes/archive/2026-11-19-defer-d4-and-d6-entrypoints/design.md#决策记录)
 
 **D6 按企业版预留（D6-D01，2026-11-19）。** 社区版各部署保持独立。本地和云端两套部署之间怎么连接、交换哪些数据，等企业版有明确需求时再讨论。
 

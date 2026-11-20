@@ -1,6 +1,6 @@
 # C11 资料、记忆和成果
 
-[架构总览](../../architecture-design.md) · [产品原文 2.15](../../product-concepts-and-boundaries.md#215-资料记忆和成果) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c11-knowledge-and-deliverables/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品原文 2.15](../../product/concepts/knowledge-and-business-data.md#215-资料记忆和成果) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c11-knowledge-and-deliverables/design.md#决策记录)
 
 **C11 已定稿（2026-11-19），待实施。** 首批资料来源、保留期限以及员工复核工作的方式按以下决定执行。
 
@@ -16,7 +16,7 @@
 
 ## 成果和附件保留多久（C11-D02）
 
-正式提交过的成果、附件和验收依据默认长期保留。被退回的提交版本也要能回查，验收通过的版本标为定稿。归档后仍按当前权限查阅，永久清除按产品已有规则办理。[产品用词与清除规则](../../product-concepts-and-boundaries.md#218-添加版本和状态的用词议题-4已定) · [A3 文件存储](../foundation/a3-data-and-storage.md#已定原则)
+正式提交过的成果、附件和验收依据默认长期保留。被退回的提交版本也要能回查，验收通过的版本标为定稿。归档后仍按当前权限查阅，永久清除按产品已有规则办理。[产品用词与清除规则](../../product/concepts/resources-and-versions.md#218-添加版本和状态的用词议题-4已定) · [A3 文件存储](../foundation/a3-data-and-storage.md#已定原则)
 
 平台可重建的临时文件从任务完成或取消时起保留 30 天，期满可清理。例如调查报告和用于验收的日志片段按正式提交内容保留，为下载它们临时生成的压缩包适用 30 天期限。[C8 固定版本的证据](c8-business-data/record-storage.md)
 
@@ -30,4 +30,4 @@
 
 ## 记忆与资料复用
 
-员工记忆归员工，项目记忆归项目，「关于你」只供个人 Teloa 助手使用。查看来源、纠正和撤回按各自归属处理，修改记录的具体入口随工作台设计细化。用户撤回记忆或其依据失效后，后续任务停止使用相应内容。对话或群里的附件按原范围使用，要供以后工作参考时可明确存成资料，成果也可按版本存成资料。[B4 记忆归属与来源](../core/b4-context/memory-sources.md) · [产品中的成果](../../product-concepts-and-boundaries.md#成果)
+员工记忆归员工，项目记忆归项目，「关于你」只供个人 Teloa 助手使用。查看来源、纠正和撤回按各自归属处理，修改记录的具体入口随工作台设计细化。用户撤回记忆或其依据失效后，后续任务停止使用相应内容。对话或群里的附件按原范围使用，要供以后工作参考时可明确存成资料，成果也可按版本存成资料。[B4 记忆归属与来源](../core/b4-context/memory-sources.md) · [产品中的成果](../../product/concepts/knowledge-and-business-data.md#成果)

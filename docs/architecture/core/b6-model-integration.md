@@ -1,6 +1,6 @@
 # B6 模型接入
 
-[架构总览](../../architecture-design.md) · [产品 6.2](../../product-concepts-and-boundaries.md#62-开箱内容已定) · [本轮确认记录](../../../openspec/changes/archive/2026-11-18-finalize-b6-model-integration/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品 6.2](../../product/community-edition.md#62-开箱内容已定) · [本轮确认记录](../../../openspec/changes/archive/2026-11-18-finalize-b6-model-integration/design.md#决策记录)
 
 **四项架构方向已定（2026-11-18）。** 用户在平台设置模型，Teloa Node 通过 DSH 从执行环境调用模型服务。社区版沿用 DSH 单引擎、平台默认托管凭据及用户可选环境自管凭据的设计。[Node 的引擎与模型职责](../foundation/a2-teloa-node/overview.md#引擎模型和外部能力node-d02)
 

@@ -1,6 +1,6 @@
 # C8 业务数据
 
-[架构总览](../../architecture-design.md) · [产品 2.16](../../product-concepts-and-boundaries.md#216-业务数据看板额度和需要你) · [确认记录](../../../openspec/changes/archive/2026-11-18-finalize-c8-business-data/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品 2.16](../../product/concepts/knowledge-and-business-data.md#216-业务数据看板额度和需要你) · [确认记录](../../../openspec/changes/archive/2026-11-18-finalize-c8-business-data/design.md#决策记录)
 
 **职责与存储原则已定稿（2026-11-18）。** 平台为各团队提供接入、同步、存储、查询、展示和授权能力。团队定义业务规则，通过记录类型、数据源、业务视图、业务动作和看板表达。首个安全运营里程碑用一个可回查的告警源验证这套分工。[A7 首次交付](../foundation/a7-first-delivery.md)
 

@@ -1,6 +1,6 @@
 # B5 事件、调度和通知
 
-[架构总览](../../architecture-design.md) · [产品中的通知](../../product-concepts-and-boundaries.md#219-复核时补的词73) · [本轮确认记录](../../../openspec/changes/archive/2026-11-18-finalize-b5-events-and-scheduling/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品中的通知](../../product/concepts/resources-and-versions.md#219-复核时补的词73) · [本轮确认记录](../../../openspec/changes/archive/2026-11-18-finalize-b5-events-and-scheduling/design.md#决策记录)
 
 **五项架构方向已定（2026-11-18）。** 平台记录业务变化，按持续计划触发工作，并向用户呈现待办和通知。数据源补回的历史先成为业务记录，启动新的调查或处置时再判断当前条件。
 

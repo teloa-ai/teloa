@@ -1,6 +1,6 @@
 # B4 上下文、资料检索和记忆
 
-[架构总览](../../architecture-design.md) · [产品 2.15](../../product-concepts-and-boundaries.md#215-资料记忆和成果) · [本轮确认记录](../../../openspec/changes/archive/2026-11-18-finalize-b4-and-node-transport/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品 2.15](../../product/concepts/knowledge-and-business-data.md#215-资料记忆和成果) · [本轮确认记录](../../../openspec/changes/archive/2026-11-18-finalize-b4-and-node-transport/design.md#决策记录)
 
 **架构方向已定（2026-11-18）。** 员工处理一项任务时，平台按当前身份、任务和资料版本准备上下文。平台保存的可见对话、可以检索的资料和可以用于以后任务的记忆，各有自己的授权与用途。
 

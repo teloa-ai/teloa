@@ -1,6 +1,6 @@
 # B8 提示词、评测和 AI 质量
 
-[架构总览](../../architecture-design.md) · [产品 7.6 验收方式](../../product-concepts-and-boundaries.md#第-1-条自动派出的任务谁验收已定) · [本轮确认记录](../../../openspec/changes/archive/2026-11-18-finalize-b8-ai-quality/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品 7.6 验收方式](../../product/review/task-acceptance.md#第-1-条自动派出的任务谁验收已定) · [本轮确认记录](../../../openspec/changes/archive/2026-11-18-finalize-b8-ai-quality/design.md#决策记录)
 
 **架构方向已定（2026-11-18）。** B8 约定谁维护提示词，以及改动提示词、模型或 DSH 后，开发者怎样判断员工做事的质量。
 

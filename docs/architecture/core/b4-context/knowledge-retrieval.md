@@ -1,6 +1,6 @@
 # B4 资料检索（B4-D02）
 
-[B4 总览](../b4-context-and-memory.md) · [A3 数据与存储](../../foundation/a3-data-and-storage.md) · [产品中的资料](../../../product-concepts-and-boundaries.md#215-资料记忆和成果)
+[B4 总览](../b4-context-and-memory.md) · [A3 数据与存储](../../foundation/a3-data-and-storage.md) · [产品中的资料](../../../product/concepts/knowledge-and-business-data.md#215-资料记忆和成果)
 
 首期在平台已加入检索的资料上使用关键词。跟踪来源的资料保留来源和版本，结果给出命中片段及可回查的资料版本。团队跟随原版、停在选定版本、任务交办时固定版本，沿用现有产品规则。
 

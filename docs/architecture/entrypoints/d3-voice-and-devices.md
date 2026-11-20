@@ -1,6 +1,6 @@
 # D3 语音和硬件设备（议题 12 的一部分）
 
-[架构总览](../../architecture-design.md) · [产品原文 6.2](../../product-concepts-and-boundaries.md#网页语音输入) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-d3-web-voice-input/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品原文 6.2](../../product/community-edition.md#网页语音输入) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-d3-web-voice-input/design.md#决策记录)
 
 **网页语音输入已定稿（2026-11-19），待实施。** 正式社区版默认提供此入口。语音通话和硬件配对暂缓，后续可对照现有的 `realtime-voice`、`device-gateway` 和 `xiaozhi-mcp`。
 
@@ -16,4 +16,4 @@
 
 ## 原始录音与附件（D3-D03）
 
-原始录音只用于本次转写。转写完成、失败或取消后，Teloa 都丢弃原音，即使用户还在编辑文字草稿。需要留证时，用户单独把录音文件作为附件提交，按该附件所在对话或任务的权限与保留规则处理。[产品 2.15 附件](../../product-concepts-and-boundaries.md#附件本地文件工作目录) · [C11 正式提交的附件](../modules/c11-knowledge-memory-and-deliverables.md#成果和附件保留多久c11-d02)
+原始录音只用于本次转写。转写完成、失败或取消后，Teloa 都丢弃原音，即使用户还在编辑文字草稿。需要留证时，用户单独把录音文件作为附件提交，按该附件所在对话或任务的权限与保留规则处理。[产品 2.15 附件](../../product/concepts/knowledge-and-business-data.md#附件本地文件工作目录) · [C11 正式提交的附件](../modules/c11-knowledge-memory-and-deliverables.md#成果和附件保留多久c11-d02)

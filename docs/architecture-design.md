@@ -1,6 +1,6 @@
 # 软件架构设计总览
 
-状态：逐项讨论中。每个议题独立成文，按地基、平台核心、业务模块和入口归类；本文件只保留阅读约定、目录和进度。文档入口见[项目导航](index.md)。
+本页索引各架构议题、已确认范围和实施条件。架构按地基、平台核心、业务模块和入口归类。项目其他文档见[文档导航](index.md)。
 
 ## 阅读约定
 
@@ -12,11 +12,13 @@
 
 ## 当前进度
 
-A0–A8、B0–B8、[C1–C11](#业务模块)已按各议题确认的范围定稿。[D3 网页语音输入](architecture/entrypoints/d3-voice-and-devices.md)已定，语音通话和硬件配对暂缓。[D1 网页工作台](architecture/entrypoints/d1-web-workbench.md)的入口与首批验收范围、[D5 对外长任务交付](architecture/entrypoints/d5-api-and-sdk.md)均已定稿。首个可用里程碑是[安全运营闭环](architecture/foundation/a7-first-delivery.md)。实施时点和统一术语见[架构实施条件](architecture/implementation-conditions.md)，历史确认按[决议索引](architecture/decisions.md)查阅。
+A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 网页语音输入和 D5 对外长任务交付已定。D2 的 IM 对接、D4 员工电脑，以及 D3 的通话与硬件配对暂缓。D6 跨部署互通按企业版预留。首个可用里程碑为[安全运营闭环](architecture/foundation/a7-first-delivery.md)。[实施条件](architecture/implementation-conditions.md)与[决议索引](architecture/decisions.md)分别记录何时实施和决定来源。
 
-## 讨论顺序
+<a id="讨论顺序"></a>
 
-C8、C5、C7、C4 和 C11 在 B5 之后分别完成讨论。C1 随后补齐示例团队的规则，C2、C3、C6 沿用产品原文定稿。C9 与 C10 分别确定了团队能力的使用条件和首版资源分发方式。[业务团队包资源定义](architecture/modules/c10-distribution/team-package-resources.md)列出 12 类资源，[导入与分享](architecture/modules/c10-distribution/file-import-and-sharing.md)规定整包与跨包采用方式。平台核心议题已讨论至 [B8 提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)，其余议题的进度见下表。
+## 跨模块阅读
+
+设计或改动业务团队时，从 [C1 团队归属](architecture/modules/c1-workspaces-and-teams.md) 与 [C10 的 12 类资源](architecture/modules/c10-distribution/team-package-resources.md)进入。团队规则由业务包定义，平台的通用数据能力见 [C8](architecture/modules/c8-business-data.md)。跨模块实现同时核对下列四份契约。
 
 ## 开工前的四份设计
 
@@ -34,7 +36,7 @@ C8、C5、C7、C4 和 C11 在 B5 之后分别完成讨论。C1 随后补齐示�
 | A0   | [架构原则、质量目标和容量假设](architecture/foundation/a0-principles-and-quality.md)         | —                    | 原则已定稿；容量目标待实测，具体选型分议题推进 |
 | A1   | [执行引擎：和 DSH、Cordis 的关系](architecture/foundation/a1-execution-engine.md)            | A0                   | 原则及执行接口已定                             |
 | A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 原则已定稿；Node 架构已补充，运行改造待实施    |
-| A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1、A2           | 原则已定稿；存储改造、迁移与恢复验收待实施     |
+| A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1、A2           | 原则已定，新架构存储、后续升级与恢复待验证     |
 | A4   | [身份与工作空间（社区版）](architecture/foundation/a4-identity-and-tenancy.md)               | A0、A2、A3           | 原则已定稿                                     |
 | A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A1、A2、A3、A4       | 原则已定稿；低优先级专项待明确开发指示         |
 | A6   | [工程结构和 AI 开发规范](architecture/foundation/a6-project-structure-and-ai-development.md) | A1（引擎与组装边界） | 原则已定稿；实现细节随功能补充，代码重构未开始 |
@@ -86,5 +88,5 @@ C8、C5、C7、C4 和 C11 在 B5 之后分别完成讨论。C1 随后补齐示�
 
 - [历史实现快照](architecture/baseline-snapshot.md)：讨论前的代码基线与风险盘点。
 - [产品与架构对照](architecture/product-mapping.md)：每项产品结论由哪些议题承接。
-- [技术与产品取舍](architecture/product-tradeoffs.md)：需要结合技术限制继续讨论的问题。
+- [技术与产品取舍](architecture/product-tradeoffs.md)：按原问题追溯已定方向、按需事项与待测指标。
 - [架构决议索引](architecture/decisions.md)：确认来源、范围与后续替代关系。
