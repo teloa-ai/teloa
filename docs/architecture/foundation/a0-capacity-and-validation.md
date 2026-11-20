@@ -48,4 +48,4 @@
 
 ## Temporal 组合补充
 
-第一批实现 [B3 编排](../core/b3-execution/temporal-orchestration.md) 时测默认 Compose 组合的空闲内存和执行一个任务时的峰值，包含数据库、Temporal 服务、Worker、平台及 Node，注明模型服务位置、机器和负载。4 GB 仍为探索目标。
+在安全运营之前的[骨架里程碑](a7-skeleton-milestone.md#同一步测默认部署内存)实测默认 Compose 就绪时的空闲内存和一次后台执行的峰值，包含数据库、Temporal 服务、Worker、平台及 Node/DSH，注明模型服务位置、机器和负载。4 GB 仍为探索目标。[B3 编排](../core/b3-execution/temporal-orchestration.md)

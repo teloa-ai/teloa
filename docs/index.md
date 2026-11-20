@@ -16,7 +16,7 @@
 | 架构设计           | `architecture/foundation/` 放 [A 层地基](architecture-design.md#地基)，`core/` 放 [B 层平台核心](architecture-design.md#平台核心)，`modules/` 放 [C 层业务模块](architecture-design.md#业务模块)，`entrypoints/` 放 [D 层用户与系统入口](architecture-design.md#入口)。                                                                                  |
 | 产品如何落到架构   | [产品与架构对照](architecture/product-mapping.md)、[技术取舍](architecture/product-tradeoffs.md)和[架构决议](architecture/decisions.md)分别回答由谁负责、取舍如何定、决定来自哪里。                                                                                                                                                                      |
 | 业务团队包         | [12 类资源](architecture/modules/c10-distribution/team-package-resources.md)及[导入与分享](architecture/modules/c10-distribution/file-import-and-sharing.md)是平台通用规则。各团队的设计在 `teams/<team>/`，安全运营分别定义[告警分诊与调查单](teams/security-operations/triage.md)和[补证与看板](teams/security-operations/evidence-and-dashboard.md)。 |
-| 开工与交付         | [A6 工程规范](architecture/foundation/a6-project-structure-and-ai-development.md)、[质量工具](architecture/foundation/a6-code-quality-tooling.md)、[A7 首个里程碑](architecture/foundation/a7-first-delivery.md)及[旧部件复用与清理](architecture/foundation/a7-reconstruction-boundary.md)。                                                            |
+| 开工与交付         | [工程规范](architecture/foundation/a6-project-structure-and-ai-development.md)与[质量工具](architecture/foundation/a6-code-quality-tooling.md)。先过[工程骨架](architecture/foundation/a7-skeleton-milestone.md)，再验[安全运营](architecture/foundation/a7-first-delivery.md)。[旧部件复用](architecture/foundation/a7-reconstruction-boundary.md)      |
 
 ## 架构逐项讨论与历史查询
 

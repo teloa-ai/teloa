@@ -1,5 +1,7 @@
 # Design
 
+**2026-11-20 重写期间的包边界。** 新架构在独立的新包目录建设，骨架阶段接入 ESLint 导入限制。旧部件经审查、迁入新路径并通过测试后可复用。包内细节仍按职责确定。[A6-D06](../../../docs/architecture/foundation/a6-rewrite-package-boundaries.md)
+
 **2026-11-20 平台 Cordis 宿主决议。** 平台后端每个功能模块统一通过上游 `cordis` 装配。Node 跟随 DSH 配套 Cordis 并负责引擎升级适配。此前后端模块按需接入插件的建议已由[平台宿主与升级边界](../../../docs/architecture/foundation/a1-platform-host.md)替代。
 
 **2026-11-18 后续决议。** A6-D02 的前端 DSH 直连职责由[平台工作台](../../../docs/architecture/entrypoints/d1-workbench-architecture.md)替代；四份[开工前设计](../../../docs/architecture-design.md#开工前的四份设计)提供跨模块契约。旧部件符合新设计、经过审查和测试可作为唯一实现复用。下文保留当时的确认来源。

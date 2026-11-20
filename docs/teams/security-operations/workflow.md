@@ -1,6 +1,6 @@
 # 安全运营团队的闭环时序
 
-[架构图导航](../../architecture/diagrams/index.md) · [首个里程碑验收](../../architecture/foundation/a7-first-delivery.md#首个可用里程碑) · [分诊与调查单规则](triage.md) · [补证与看板口径](evidence-and-dashboard.md)
+[架构图导航](../../architecture/diagrams/index.md) · [首个可用里程碑验收](../../architecture/foundation/a7-first-delivery.md#首个可用里程碑) · [分诊与调查单规则](triage.md) · [补证与看板口径](evidence-and-dashboard.md)
 
 以下流程使用同一份正式安全运营包。平台负责采集、版本、任务、授权和查询。哪些告警要分诊、报告交付什么、何时计入看板，由团队包的计划、模板、动作和视图定义。
 

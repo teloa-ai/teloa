@@ -17,7 +17,7 @@
 
 **Node 内的事件转换。** OAR 区分“取消请求已送达”和“引擎已确认停止”，也区分流式文字和最终消息。可参考它的回放样例，将一段固定的 DSH 原始事件交给 `harness-dsh`，检查工作台是否重复显示文字、是否过早报告成功。平台继续按执行号和可见范围展示结果。[DSH 事件映射](https://github.com/botiverse/oar/blob/v0.118.0/docs/runtimes/dsh.md#oar-mapping) · [上游回放样例](https://github.com/botiverse/oar/blob/v0.118.0/tests/dsh/projection.test.ts)
 
-**B8 的离线检查。** 上游公开导出 `@botiverse/oar/testing` 的 `scriptedRuntime`，用脚本产生对话、工具回执、中断或进程退出，无需模型账号。它输出 OAR 的会话事件。若以后试用 OAR，可直接作为测试依赖。当前可借鉴其分层，在 Teloa 执行接口上核对行为，用安全运营案例评估告警证据与研判质量。[测试入口](https://github.com/botiverse/oar/blob/v0.118.0/packages/oar/src/testing/index.ts) · [脚本能力](https://github.com/botiverse/oar/blob/v0.118.0/packages/oar/src/testing/scripted-runtime.ts) · [跨引擎测试分层](https://github.com/botiverse/oar/blob/v0.118.0/sea-trial/README.md)
+**B8 的离线检查。** 上游 `scriptedRuntime` 用脚本产生对话、工具和进程退出事件。骨架采用这种测试思路，由[模拟 Node](../core/b8-evaluation/simulated-node.md)实现 Teloa 自己的协议与故障回放，CI 无需 OAR、DSH 或模型账号即可验证平台与工作台的行为。[上游脚本实现](https://github.com/botiverse/oar/blob/v0.118.0/packages/oar/src/testing/scripted-runtime.ts)
 
 **后续多引擎。** 若以后明确接第二种引擎，OAR 可作为 Teloa Node 内部驱动会话的候选。优先用一次需审批的工具调用和一次断线后的原执行核对来验证可行性。节点配对与重连、凭据、业务状态和验收仍按 Teloa 契约处理。[Node 协议](a2-teloa-node/node-protocol.md) · [B3 执行与恢复](../core/b3-execution/recovery-and-retries.md)
 

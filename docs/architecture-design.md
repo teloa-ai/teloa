@@ -14,7 +14,7 @@
 
 ## 当前进度
 
-A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 网页语音输入和 D5 对外长任务交付已定。D2 的 IM 对接、D4 员工电脑，以及 D3 的通话与硬件配对暂缓。D6 跨部署互通按企业版预留。首个可用里程碑为[安全运营闭环](architecture/foundation/a7-first-delivery.md)。[实施条件](architecture/implementation-conditions.md)与[决议索引](architecture/decisions.md)分别记录何时实施和决定来源。
+A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 网页语音输入和 D5 对外长任务交付已定。D2 的 IM 对接、D4 员工电脑，以及 D3 的通话与硬件配对暂缓。D6 跨部署互通按企业版预留。先通过[骨架工程验收](architecture/foundation/a7-skeleton-milestone.md)，首个可用里程碑为[安全运营闭环](architecture/foundation/a7-first-delivery.md)。[实施条件](architecture/implementation-conditions.md)与[决议索引](architecture/decisions.md)分别记录何时实施和决定来源。
 
 <a id="讨论顺序"></a>
 

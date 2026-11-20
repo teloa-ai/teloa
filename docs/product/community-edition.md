@@ -21,7 +21,7 @@
 
 ### 6.2 开箱内容（已定）
 
-2026-11-18 确认安全运营闭环为首个可用里程碑，首个团队采用能回查历史的告警源。只推送一次且事后查不到的来源不作为首发要求。正式社区版按下列开箱承诺另列验收清单。[里程碑范围](../architecture/foundation/a7-first-delivery.md)
+开发先通过[骨架工程验收](../architecture/foundation/a7-skeleton-milestone.md)，安全运营闭环是首个可用里程碑，首个团队采用能回查历史的告警源。只推送一次且事后查不到的来源不作为首发要求。正式社区版按下列开箱承诺另列验收清单。[里程碑范围](../architecture/foundation/a7-first-delivery.md)
 
 2026-11-19 确认首版通过官方目录添加资源，也支持从本地文件导入，两个入口共用准备清单。第三方目录订阅只在用户有明确需求后开发。[C10 市场和分发](../architecture/modules/c10-marketplace-and-distribution.md)
 

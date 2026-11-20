@@ -38,6 +38,6 @@ Temporal 服务和可信 Worker 职责纳入默认目标运行组合，属于核
 
 第一批 Workflow 实现即在 CI 使用代表性的已记录事件历史做重放测试。测试样本单独留存，使生产 Run 的历史过期后也能验证兼容性。涉及流程变化时核对新代码能否接续在途的旧历史，必要时做版本兼容处理。Workflow 编排可重放的步骤与判断，查库、模型、外部服务和 Node 调用放入 Activity，并按实际副作用处理重试。
 
-第一批默认部署实测整个组合空闲及跑一个任务时的内存，记录机器、负载与峰值。4 GB 是探索目标。若达不到，先比较实际开销，再另议是否评估 DBOS 等 PostgreSQL 持久流程方案。其事务能力只覆盖同一数据库事务内的写入与检查点。
+[骨架里程碑](../../foundation/a7-skeleton-milestone.md)用真实 Temporal 服务与 Worker 推进一次需要审批的后台执行，并实测默认组合空闲内存与运行峰值。4 GB 是探索目标。若达不到，先比较实际开销，再另议是否评估 DBOS 等 PostgreSQL 持久流程方案。其事务能力只覆盖同一数据库事务内的写入与检查点。
 
 [Temporal 重放测试](https://docs.temporal.io/develop/typescript/best-practices/testing-suite) · [Schedule](https://docs.temporal.io/schedule) · [DBOS 事务边界](https://docs.dbos.dev/typescript/tutorials/transaction-tutorial)

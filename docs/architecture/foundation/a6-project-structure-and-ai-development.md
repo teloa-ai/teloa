@@ -49,7 +49,7 @@ DSH 继续遵循 [A1 已定原则](a1-execution-engine.md)：由 Teloa Node 固�
 
 ## 本次重构的完成边界
 
-A7-D01–D03 要求清除被替代的旧实现。2026-11-18 用户确认旧部件符合新契约、经过审查和测试后可以复用，替代“旧代码和旧测试只能帮助定位功能”的旧表述。每个复用部件进入唯一的新路径，旧入口与接线按[A7 重构边界](a7-reconstruction-boundary.md)清理。
+A7-D01–D03 要求清除被替代的旧实现。旧部件符合新契约、经过审查和测试后可以复用。新职责包统一放在 `packages/teloa/` 下，骨架阶段用 ESLint 检查新旧包、层和领域之间的导入边界。每个复用部件进入唯一的新路径，旧入口与接线按 A7 清理。[A6-D06 新旧包与依赖方向](a6-rewrite-package-boundaries.md) · [A7 重构边界](a7-reconstruction-boundary.md)
 
 ## 已明确延后的安全专项
 

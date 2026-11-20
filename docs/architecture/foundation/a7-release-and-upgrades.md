@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
 
-架构状态：A7-D01–D09 原则已定。里程碑范围与旧部件复用条件已按 2026-11-18 的确认更新。
+架构状态：A7-D01–D09 已定稿。2026-11-20 另定 A7-D10，在安全运营闭环之前验收工程骨架。
 
 前置议题：[A1](a1-execution-engine.md)、[A2](a2-deployment-topology.md)、[A3](a3-data-and-storage.md)、[A4](a4-identity-and-tenancy.md)、[A5](a5-security-foundation.md)、[A6](a6-project-structure-and-ai-development.md)。
 
@@ -19,7 +19,7 @@
 
 ## 已定六项原则
 
-1. **首次交付（A7-D04）。** 安全运营闭环先作为[首个可用里程碑](a7-first-delivery.md)。正式社区版按开箱承诺另列清单，完成约定范围、工程规范与旧路径清理，只承诺实测组合。
+1. **首次交付（A7-D04）。** 先做[骨架工程验收（A7-D10）](a7-skeleton-milestone.md)，再交付作为首个可用里程碑的[安全运营闭环](a7-first-delivery.md)。正式社区版按开箱承诺另列清单，完成约定范围、工程规范与旧路径清理，只承诺实测组合。
 2. **版本组合（A7-D05）。** 对外提供有精确版本记录的默认组合。仅升级 DSH 时，可在现有平台验证后按[节点兼容规则](a7-version-combinations.md#节点接入兼容补充node-d09)单独更新 Node。
 3. **扩展兼容（A7-D06）：** 内置扩展随平台验证，用户扩展和可选组件独立版本；升级前检查兼容，冲突由用户选择处理，不静默删除扩展或数据。
 4. **升级路径（A7-D07）：** 从新架构首个正式版开始维护，优先保证相邻正式版可升级，跨版本沿验证路径逐步升级；每次发布明确支持来源版本。
