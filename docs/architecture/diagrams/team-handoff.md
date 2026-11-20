@@ -2,7 +2,7 @@
 
 [架构图导航](index.md) · [C5 任务、验收和交接](../modules/c5-tasks-and-handoffs.md) · [Node 上的团队协作](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04)
 
-员工 A 把原任务中的一项工作交给另一团队的员工 B。无论员工在哪个 Node 执行，交接子任务、可见范围和验收责任都由平台管理。
+员工 A 把原任务中的一项工作交给另一团队的员工 B。两名员工分别在各自团队环境执行，平台管理交接子任务、获准共享的材料和验收责任。
 
 ```mermaid
 sequenceDiagram

@@ -19,7 +19,7 @@
 
 ## 执行环境补充（A2-D07）
 
-平台部署位置与业务执行位置分别确定。Compose 默认使用与平台、数据库分开的工作容器；用户可通过配对的 Teloa Node 接入真实个人电脑或指定远端目标。终端、文件浏览和 AI 工具跟随选定环境，默认不进入平台管理容器。
+平台部署位置与业务执行位置分别确定。默认 Compose 给助手一个私有工作容器，每个业务团队另有自己的工作容器。同团队员工可共用，终端、文件浏览与 Agent 工具跟随实际绑定的环境。已配对的个人电脑或远端目标也须满足归属和隔离要求。[默认环境分配（NODE-D14）](a2-teloa-node/default-environments.md)
 
 原生本地运行采用当前系统用户下的受限执行，按需使用沙箱或容器；这是执行语义，未新增完整原生安装发行路线。A2-D01、D03–D06 的 Compose 标准组合、平台目标和网页 HTTP 结论继续有效；原 D02 已按下文替代，节点链路独立认证，默认 WSS，也可显式配置明文 WS。详见[节点协议](a2-teloa-node/node-protocol.md)。
 
@@ -39,31 +39,28 @@
 
 ```mermaid
 flowchart TB
-    accTitle: 单机 Compose 默认部署与可配对的远端节点
+    accTitle: 单机 Compose 中的平台、助手私有环境和各团队环境
+    accDescr: 平台可信侧通过 Node 通道连接助手私有工作容器和各团队独立工作容器。助手、团队甲和团队乙各自持有原生会话和工作数据，其他目标按归属配对。
     Browser["浏览器中的工作台"] <-->|"HTTP / SSE"| Platform
-    subgraph Default["默认同机 Compose 组合"]
-        subgraph Trusted["平台可信侧"]
-            subgraph PG["默认一个 PostgreSQL 实例"]
-                DB["业务库：任务、可见对话等"]
-                History["Temporal 持久化库及可见性库"]
-            end
-            Platform["Teloa 平台业务服务"] --> DB
-            Platform --> Content["独立存储的平台内容文件"]
-            Platform <--> Worker["Teloa 编排 Worker"]
-            Worker <--> Temporal["Temporal 服务"]
-            Temporal --> History
-            Platform <--> Access["Node 接入层｜认证与授权"]
-            Worker <--> Access
+    subgraph Default["默认同机 Compose"]
+        Platform["平台业务服务与 Node 接入"]
+        Platform <--> Worker["编排 Worker"]
+        Worker <--> Temporal["Temporal 服务"]
+        Platform -->|"业务库"| DB[("PostgreSQL 实例")]
+        Temporal -->|"持久化库、可见性库"| DB
+        Platform --> Files["平台内容文件"]
+        Platform <-->|"按归属派发"| Work
+        subgraph Work["工作容器 · 各自运行 Teloa Node 和 DSH"]
+            direction LR
+            Personal["助手私有环境<br/>私有会话与工作卷"]
+            TeamA["团队甲环境<br/>甲的会话与工作卷"]
+            TeamB["团队乙环境<br/>乙的会话与工作卷"]
         end
-        subgraph Work["独立工作环境"]
-            Node["Teloa Node → harness-dsh → DSH"]
-        end
-        Access <-->|"WSS + JSON · 可显式选 WS"| Node
     end
-    Access <-->|"按需配对，双向收发"| Remote["其他 Teloa Node<br/>个人电脑 / 云虚拟机 / 独立沙箱"]
+    Platform <-->|"按需配对"| Remote["已配对的其他 Node<br/>个人电脑、云虚拟机或沙箱"]
 ```
 
-图示表达默认运行组合。要看跨组件的职责与消息流向，见[整体架构图](../diagrams/index.md#整体架构)和[Node 连接时序](../diagrams/node-recovery.md)。平台与 Node 按[节点协议](a2-teloa-node/node-protocol.md)通信。社区版业务库与 Temporal 库默认共享一个 PostgreSQL 实例，分库、分账号并独立迁移。工作环境与可信控制侧按既定边界隔离。
+图以两个就绪团队为例，助手、团队甲、团队乙的三个框各代表一个工作容器。每个容器的 Teloa Node 经 `harness-dsh` 运行 DSH。平台通过独立 Node 通道派发到相应归属的环境，默认使用 WSS + JSON，可显式选 WS。工作环境的数量随团队变化。平台可信侧还直接调用模型处理限定的辅助文本任务，详见[整体架构图](../diagrams/index.md#整体架构)。节点通信见[配对与重连时序](../diagrams/node-recovery.md)。社区版业务库与 Temporal 库默认共享一个 PostgreSQL 实例，分库、分账号并独立迁移。
 
 ## 实施与验收约束
 

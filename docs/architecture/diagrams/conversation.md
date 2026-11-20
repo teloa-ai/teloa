@@ -2,7 +2,7 @@
 
 [架构图导航](index.md) · [工作台接口](../entrypoints/d1-workbench-architecture.md) · [执行事件](../foundation/a1-execution-contract.md) · [Node 序号与回执](../foundation/a2-teloa-node/node-protocol.md)
 
-个人助手和员工对话都从平台进入。下面是一条普通消息，平台可直接发起执行，任务和 Temporal Workflow 均可省略。
+个人助手和员工对话都从平台进入。平台按实际执行者绑定助手私有环境或所属团队环境。下图展示生成回复的一次 Agent 执行，任务和 Temporal Workflow 均可省略。生成对话标题另走[平台辅助调用时序](../core/b6-models/platform-auxiliary-calls.md#怎么记账失败后怎么办)。
 
 ```mermaid
 sequenceDiagram

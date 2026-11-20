@@ -24,7 +24,7 @@ flowchart LR
 
 例如，任务模块依赖授权服务和执行服务。派发任务时，它先调用授权服务核对主体与目标，再调用执行服务。执行服务通过 Node 协议派发。这样可以在测试中换掉执行服务，任务模块也无需导入节点适配器。模块之间的进程内通知可用 Cordis 事件，业务事实由所属模块持久化，需恢复的后台流程按 [B3](../core/b3-execution-runtime.md) 交给 Temporal。
 
-平台后端及其运行依赖、共享契约和 React 主工作台均独立于 DSH。工作台通过平台 HTTP/SSE 读取业务状态。平台与 Node 的消息使用 Teloa 定义的编号、操作、能力及事件，Cordis 上下文与服务实例只在各自进程内使用。DSH 的原生会话、事件及插件 API 由 Node 侧解释。[执行接口](a1-execution-contract.md) · [Node 协议](a2-teloa-node/node-protocol.md) · [工作台接口](../entrypoints/d1-workbench-architecture.md)
+平台后端及其运行依赖、共享契约和 React 主工作台均独立于 DSH。平台的辅助模型客户端也使用独立的 Cordis 服务，按限定用途直接请求模型。工作台通过平台 HTTP/SSE 读取业务状态。平台与 Node 的消息使用 Teloa 定义的编号、操作、能力及事件，Cordis 上下文与服务实例只在各自进程内使用。DSH 的原生会话、事件及插件 API 由 Node 侧解释。[执行接口](a1-execution-contract.md) · [Node 协议](a2-teloa-node/node-protocol.md) · [工作台接口](../entrypoints/d1-workbench-architecture.md)
 
 ## 扩展装在哪里
 

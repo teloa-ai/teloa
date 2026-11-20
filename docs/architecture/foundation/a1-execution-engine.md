@@ -43,7 +43,7 @@
 
 2026-11-17 确认的 [Teloa Node 架构](a2-teloa-node/overview.md)将执行引擎放入独立工作节点，平台业务通过自身契约协作。2026-11-19 用户确认首版由 Node 内的 `harness-dsh` 直接接入 DSH，首版不引入 OAR。其他引擎及相应模型请求路由留待后续需求。[首版决定（A1-D07）](a1-oar-runtime-review.md#首版决定a1-d07)
 
-模型调用从 Node 的环境发出，凭据依[节点凭据原则](a2-teloa-node/access-and-credentials.md)配置；可选外部能力优先通过工具、API 或公开扩展点接入，不据此授权改写 Agent 核心。带前端 DSH 扩展的跨平台/Node 接入明确后续讨论，既有创造模式与兼容扩展目标保留，不能将其写成已完成的跨端支持。
+Agent 的模型调用由 Node 发出，凭据依[节点凭据原则](a2-teloa-node/access-and-credentials.md)配置。平台通过自身的[辅助模型客户端](../core/b6-models/platform-auxiliary-calls.md)处理限定的文本用途。可选外部能力优先经公开扩展点接入。带前端 DSH 扩展的跨平台/Node 接入留待后续讨论。
 
 ## 后续分工
 

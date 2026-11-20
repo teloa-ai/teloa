@@ -37,7 +37,7 @@ A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 
 | ---- | -------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------- |
 | A0   | [架构原则、质量目标和容量假设](architecture/foundation/a0-principles-and-quality.md)         | —                    | 原则已定稿；容量目标待实测，具体选型分议题推进 |
 | A1   | [执行引擎：和 DSH、Cordis 的关系](architecture/foundation/a1-execution-engine.md)            | A0                   | 平台宿主、执行接口与引擎升级边界已定           |
-| A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 原则已定稿；Node 架构已补充，运行改造待实施    |
+| A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 部署、Node 及助手与团队的隔离边界已定          |
 | A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1、A2           | 原则已定，新架构存储、后续升级与恢复待验证     |
 | A4   | [身份与工作空间（社区版）](architecture/foundation/a4-identity-and-tenancy.md)               | A0、A2、A3           | 原则已定稿                                     |
 | A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A1、A2、A3、A4       | 原则已定稿；低优先级专项待明确开发指示         |
@@ -55,7 +55,7 @@ A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 
 | B3   | [执行运行时：任务执行、额度、暂停和恢复](architecture/core/b3-execution-runtime.md) | A1、A3、B2 | Temporal 与六项原则已定；实现和运行验证后续再做 |
 | B4   | [上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md)                | A3、B1、B6 | 四项方向已定，实现与效果验证后续进行            |
 | B5   | [事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)     | A3、B3     | 五项方向已定，运行验证后续进行                  |
-| B6   | [模型接入](architecture/core/b6-model-integration.md)                               | A1、A2、B3 | 四项方向已定，待实施验证                        |
+| B6   | [模型接入](architecture/core/b6-model-integration.md)                               | A1、A2、B3 | Agent 与平台辅助模型的调用边界已定，待实施验证  |
 | B7   | [可观测性和操作记录](architecture/core/b7-observability-and-audit.md)               | A3、A4     | 三项方向与 Agent 观察边界已定，待实施验证       |
 | B8   | [提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)            | A6、B6     | 四项方向已定，实施与评测后续进行                |
 

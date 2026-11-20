@@ -6,7 +6,7 @@
 
 ## 已定的执行环境边界
 
-平台部署位置与任务执行位置分别确定。团队可以设置默认 Node，任务开始时绑定实际环境。同团队员工可以共用获准的环境。真实设备需配对授权，查看屏幕和操作桌面按各自权限执行。已有的浏览器操作、电脑操作按产品 6.2 默认关闭、按需启用。[Teloa Node 执行与数据](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04) · [A5 执行环境与设备接入](../foundation/a5-execution-environments.md)
+平台部署位置与任务执行位置分别确定。助手和各团队各有独立的默认环境，同团队员工可共用。本团队可选用满足隔离要求的其他目标，任务开始时绑定实际环境。真实设备需配对授权，查看屏幕和操作桌面按各自权限执行。已有的浏览器操作、电脑操作按产品 6.2 默认关闭、按需启用。[Teloa Node 执行与数据](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04) · [A5 执行环境与设备接入](../foundation/a5-execution-environments.md)
 
 ## 留待有明确需求时讨论
 
