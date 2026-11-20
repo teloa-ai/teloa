@@ -12,4 +12,6 @@
 
 目录出现新版本时向用户展示更新，已添加资源继续使用当前版本。更新前让用户看到内容和权限变化。官方收录和验签用于确认来源与内容，平台授予工具权限及隔离可执行代码仍按 [C9](../c9-applications-skills-and-extensions.md) 与 [A5](../../foundation/a5-extension-isolation.md) 处理。
 
-安全运营示例和正式团队共用一个包。该包及示例素材是否随发行提供，关系到全新部署首次离线时能否直接添加，仍待确认。[本轮待确认事项](../../../../openspec/changes/archive/2026-11-20-define-team-package-boundaries/design.md#仍待确认)
+## 安全运营团队首次离线添加
+
+社区版发行随附可信目录快照所列版本的正式安全运营包，以及配套的虚构示例素材。本地按目录中的内容摘要校验该包。全新部署在断网、没有市场缓存时，用户也能打开「看看示例」，查看示例记录和看板，或从同一包添加独立的正式团队。正式团队从空的业务记录开始，真实来源与账号由用户另行绑定。读取真实告警、调用模型或创建调查单，各按所需服务的配置、可达性和授权判断。[团队包与示例](../c1-workspaces-and-teams.md#从示例团队开始正式工作c1-d01) · [确认记录](../../../../openspec/changes/archive/2026-11-20-confirm-soc-offline-package-and-source-onboarding/design.md#决策记录)

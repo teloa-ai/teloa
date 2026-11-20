@@ -201,7 +201,7 @@
 用户确认 C7 持续计划的两项决定。[C7 专题](modules/c7-plans-and-task-templates.md) · [确认记录](../../openspec/changes/archive/2026-11-19-finalize-c7-plan-triggers/design.md#决策记录)
 
 - [C7-D01 何时触发](modules/c7-plans-and-task-templates.md#何时触发c7-d01) 保留定时和条件两类。团队配置条件，默认在记录从不满足变为满足时派一次，也可明确选择每次更新都检查、满足就派。
-- [C7-D02 从何时起算](modules/c7-plans-and-task-templates.md#从何时起算c7-d02) 首次启用或修改条件从规则生效时起算。已有记录默认不派活，用户明确选择时才补办。生效后新建且满足条件的记录触发一次。
+- [C7-D02 从何时起算](modules/c7-plans-and-task-templates.md#从何时起算c7-d02) 首次启用或修改条件从规则生效时起算。已运行的持续计划首次接入新来源时，从该来源接入生效时起算，之前的历史由用户选择补办。
 
 用户确认 C4 协作群消息历史的两项决定。[C4 专题](modules/c4-conversations-and-groups.md) · [确认记录](../../openspec/changes/archive/2026-11-19-finalize-c4-group-history/design.md#决策记录)
 
@@ -257,7 +257,7 @@
 
 用户于 2026-11-19 确认首版的两种入口和第三方目录订阅的实施条件。[确认记录](../../openspec/changes/archive/2026-11-19-finalize-c10-marketplace-distribution/design.md#决策记录)
 
-- [C10-D01 官方目录与校验](modules/c10-distribution/official-catalog.md) 随发行固定目录快照，在线索引验签，添加包时核对内容摘要。
+- [C10-D01 官方目录与校验](modules/c10-distribution/official-catalog.md) 随发行提供固定目录快照、正式安全运营包和虚构示例素材。在线索引验签，添加包时核对内容摘要。
 - [C10-D02 文件导入与分享](modules/c10-distribution/file-import-and-sharing.md) 首版支持本地文件导入，第三方目录订阅在用户有明确需求后才开发。
 
 ### 首个安全运营闭环
@@ -265,3 +265,5 @@
 2026-11-19 用户确认手动与自动分诊、迟到告警、批准建单和首块看板四项业务规则由安全运营团队包定义。[A7 验收场景](foundation/a7-first-delivery.md#首个可用里程碑) · [确认记录](../../openspec/changes/archive/2026-11-19-define-soc-team-milestone/design.md#决策记录)
 
 2026-11-20 用户确认新架构重制一份正式安全运营包，细化了跨包选取资源、调查验收和补证边界。[团队包的 12 类资源](modules/c10-distribution/team-package-resources.md) · [分诊](../teams/security-operations/triage.md) · [补证与看板](../teams/security-operations/evidence-and-dashboard.md) · [确认记录](../../openspec/changes/archive/2026-11-20-define-team-package-boundaries/design.md#决策记录)
+
+2026-11-20 用户确认最后两项边界。安全运营团队可在全新部署离线添加，已运行的持续计划按新来源的接入生效时间区分历史补办与自动派活。[Q9、Q10 确认记录](../../openspec/changes/archive/2026-11-20-confirm-soc-offline-package-and-source-onboarding/design.md#决策记录)
