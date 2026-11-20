@@ -28,7 +28,7 @@ flowchart TB
     end
     Access <-->|"控制 · WSS + JSON<br/>可显式选 WS"| Node
     Node -->|"报告与证据 · HTTP 分块"| Access
-    subgraph Env["一次 Agent 执行的目标 · 助手私有或对应团队独立环境"]
+    subgraph Env["一次 Agent 执行的目标 · 助手选定的个人环境或所属团队容器"]
         Node["Teloa Node<br/>harness-dsh → DSH Agent"]
         Local[("原生会话与工作文件")]
         Node --> Local
@@ -42,12 +42,14 @@ flowchart TB
 - 助手和员工通过各自的环境运行 Agent。平台辅助客户端只处理获准的文本，使用平台可达的模型和托管凭据。图中的模型服务可以按用途分别配置，用量由平台统一记账。[环境分配](../foundation/a2-teloa-node/default-environments.md) · [辅助调用](../core/b6-models/platform-auxiliary-calls.md)
 - 浏览器通过平台访问业务。平台先保存确定的消息，再推送可见更新。Node 离线时，平台已同步的历史仍可查。
 - 平台为业务团队提供数据接入、记录和看板，团队包定义来源、规则与视图。已绑定的业务应用可由平台可信连接代调用，内网或本机来源可经获准的 Node 读取。外部调用方按自己的授权提交工作、查状态和取结果。[C8 业务数据](../modules/c8-business-data.md) · [D5 对外接口](../entrypoints/d5-api-and-sdk.md)
-- 默认单机 Compose 中，平台与工作容器分开。也可把工作绑定到已配对的个人电脑、云虚拟机或另一个沙箱。双向箭头表示消息可往返，连接发起方按部署可达性选择。[部署拓扑](../foundation/a2-deployment-topology.md#目标运行拓扑) · [Node 内部与工具](../foundation/a2-teloa-node/overview.md#架构图)
+- 本机 pnpm 直接启动平台和助手 Node，各团队分别用容器。Compose 把助手也放入私有容器，需要使用真实电脑时配对原生 Node。终端和文件面板在所选环境的项目工作区打开。双向箭头表示消息可往返，连接发起方按部署可达性选择。[部署拓扑](../foundation/a2-deployment-topology.md#目标运行拓扑) · [Node 内部与工具](../foundation/a2-teloa-node/overview.md#架构图)
 - 业务数据库和 Temporal 持久化、可见性数据库默认在同一个 PostgreSQL 实例中，分库、分账号。平台长期保管托管凭据，业务数据只留引用。工作文件经授权提交后才能成为正式成果。Hindsight 是按需启用的记忆增强。[存储归属](../foundation/a3-data-and-storage.md) · [凭据来源](../foundation/a2-teloa-node/access-and-credentials.md#凭据来源与使用node-d06) · [可选记忆](../core/b4-context/optional-hindsight.md)
 
 ## 按问题找图
 
 私聊标题的[平台辅助调用时序](../core/b6-models/platform-auxiliary-calls.md#怎么记账失败后怎么办)展示从授权读取消息、请求模型到记账和写回原对话的过程。
+
+[从终端打开侧聊](conversation.md#从终端打开侧聊)展示选目录、读取实时数据、重开侧聊及主动带回选段的路径。
 
 | 想看什么                                       | 图与对应场景                                                                                                      |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |

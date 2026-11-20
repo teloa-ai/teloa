@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
 
-架构状态：A5-D01–D17 原则已定。各子项的开发触发条件见[架构实施条件](../implementation-conditions.md)。
+架构状态：A5-D01–D19 原则已定。各子项的开发触发条件见[架构实施条件](../implementation-conditions.md)。
 
 前置议题：[A1](a1-execution-engine.md)、[A2](a2-deployment-topology.md)、[A3](a3-data-and-storage.md)、[A4](a4-identity-and-tenancy.md)。独立专题：[执行环境与设备接入](a5-execution-environments.md)、[远程设备调研](a5-remote-device-research.md)、[扩展隔离与热加载](a5-extension-isolation.md)、[密钥与凭据管理](a5-credentials-and-secrets.md)、[网络与外部内容](a5-network-and-external-content.md)、[网页防护](a5-web-security.md)、[安全记录与更新上报](a5-security-events-and-updates.md)、[实施顺序与代码归属](a5-security-delivery-plan.md)、[历史与现状依据](a5-security-baseline.md)。
 
@@ -13,16 +13,16 @@
 ## 沿用的边界
 
 - 保留创造模式、自定义及带前端的兼容平台扩展，支持受控热加载；生成或安装成功不自动获得运行及员工工具授权（A1）。
-- 本地与云端采用已定的 Compose 方向；跨设备 HTTP 可用、HTTPS 推荐。本地也统一登录（A2、A4）。
+- 本地可以通过 pnpm 或 Compose 启动平台，云端使用 Compose。两种启动方式都统一登录，跨设备允许 HTTP，推荐 HTTPS（A2、A4）。
 - 凭据与业务数据分离，业务数据保留引用，备份考虑主密钥恢复（A3）。
 - 单用户、单工作空间仍有执行身份、团队及个人数据边界；服务端一致检查授权，具体审批规则由 B2 确定（A4）。
 - 产品要求各用各的账号、秘密不进聊天或模型、默认能力从少开始。安全建议不能扩大既有授权。
 
 ## 已定：执行环境与设备接入
 
-平台部署、执行目标和资源权限分别确定；终端、文件和 AI 工具绑定选定环境。默认受限执行，保留经明确授权接入真实本机与远端设备的能力；文件/命令和桌面分别授权，执行端复核，生产业务执行与平台管理边界分开。详见[执行环境专题](a5-execution-environments.md)和[确认记录](../../../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录)。
+平台部署、执行环境和操作权限分别确定。终端、文件和 AI 工具绑定实际环境。首版 Agent 在该环境内完全访问，项目工作区指定起始目录。设备须明确接入，平台与节点核对归属，文件／命令与桌面能力分别启用。[执行环境专题](a5-execution-environments.md) · [A5-D18、D19 终端与 Agent 权限](a5-terminal-and-agent-permissions.md)
 
-该结论替代原先未确认的“社区版暂不开放全盘权限模式”建议，不等于批准全局取消隔离或审批。真实设备上的 Teloa Node 和 Computer Use 仍待实现；设备接入已确认参考 OpenClaw 的服务端与设备节点思路，保留 DSH（A5-D12）；[外部方案调研](a5-remote-device-research.md)不等于选定第三方组件。
+平台业务工具继续按 B2 授权和审批，工作容器与宿主隔离。真实设备接入沿用 OpenClaw 的服务端与设备节点思路，保留 DSH（A5-D12）。Computer Use 和具体接入组件留待对应实现。[外部方案调研](a5-remote-device-research.md)
 
 ## 已定：扩展隔离与受控热加载
 

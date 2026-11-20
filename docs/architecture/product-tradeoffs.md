@@ -16,6 +16,6 @@
 | 8    | 社区版与多租户        | 社区版一个部署一个用户、一个工作空间。企业版组织、成员、多工作空间与多租户待企业版另行设计。[A4 身份与归属](foundation/a4-identity-and-tenancy.md)                                                                                         |
 | 9    | Windows 上的本地部署  | 首选验证 Docker Desktop 的 WSL2 后端。实际支持按验收过的组合确认。[A2 部署拓扑](foundation/a2-deployment-topology.md)                                                                                                                      |
 | 10   | 默认 DSH 组合如何升级 | 固定 DSH 基线，通过适配层核对补丁、公开接口和扩展。新组合通过回归后再发布。历史补丁数量按对应基线及统计口径阅读。[A1 引擎](foundation/a1-execution-engine.md) · [A7 版本组合](foundation/a7-version-combinations.md)                       |
-| 11   | 云端平台选择工作目录  | 终端和文件浏览指向已授权的执行环境。Compose 默认使用独立工作容器，也可配对 Teloa Node 接入个人电脑。目标离线时保留原绑定，跨环境传输需明确授权。[A5 执行环境](foundation/a5-execution-environments.md)                                     |
+| 11   | 跨设备选择项目工作区  | 工作区目录由实际 Node 提供。终端和文件浏览跟随选中的电脑或容器，Compose 也可接入个人电脑。目标离线时保留原绑定，跨环境传输需明确授权。[A5 执行环境](foundation/a5-execution-environments.md)                                               |
 | 12   | 跨设备 HTTP 访问      | 默认仅本机访问，显式开放后可用 HTTP，仍需登录。推荐 HTTPS，网页麦克风等受限能力单独提示。登录专项按开发者明确指示实施。[A2 部署拓扑](foundation/a2-deployment-topology.md) · [A5 网页防护](foundation/a5-web-security.md)                  |
 | 13   | 离线期间的计划与简报  | 采集端或平台停机时按来源历史补数，恢复后核对当前条件，错过的工作按既定规则合并或跳过。全天接收需要能访问来源的常在线接收端。[B5 调度恢复](core/b5-events/schedule-recovery.md) · [补数据与补动作](core/b5-events/data-backfill.md)         |

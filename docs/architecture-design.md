@@ -29,7 +29,7 @@ A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 
 | [B0 领域关系、编号和状态](architecture/core/b0-domain-contract.md)               | 业务对象、执行身份、八种任务状态和服务端可见范围检查。     |
 | [A1 Teloa 执行接口](architecture/foundation/a1-execution-contract.md)            | 开始、查询、取消、申请与处理审批，进度和终态。             |
 | [A2 平台与 Node 协议](architecture/foundation/a2-teloa-node/node-protocol.md)    | 配对认证、去重与连续回执、断线补发、文件传输以及结果核对。 |
-| [D1 平台工作台与可见对话](architecture/entrypoints/d1-workbench-architecture.md) | 独立工作台、多标签共享 SSE、离线历史和官方入口分工。       |
+| [D1 平台工作台与可见对话](architecture/entrypoints/d1-workbench-architecture.md) | 独立工作台、环境面板与侧聊、共享 SSE 和离线历史。          |
 
 ## 地基
 
@@ -37,7 +37,7 @@ A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 
 | ---- | -------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------- |
 | A0   | [架构原则、质量目标和容量假设](architecture/foundation/a0-principles-and-quality.md)         | —                    | 原则已定稿；容量目标待实测，具体选型分议题推进 |
 | A1   | [执行引擎：和 DSH、Cordis 的关系](architecture/foundation/a1-execution-engine.md)            | A0                   | 平台宿主、执行接口与引擎升级边界已定           |
-| A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 部署、Node 及助手与团队的隔离边界已定          |
+| A2   | [部署形态和运行拓扑](architecture/foundation/a2-deployment-topology.md)                      | A0、A1               | 本机 pnpm、Compose 及环境归属已定              |
 | A3   | [数据和存储](architecture/foundation/a3-data-and-storage.md)                                 | A0、A1、A2           | 原则已定，新架构存储、后续升级与恢复待验证     |
 | A4   | [身份与工作空间（社区版）](architecture/foundation/a4-identity-and-tenancy.md)               | A0、A2、A3           | 原则已定稿                                     |
 | A5   | [安全底座](architecture/foundation/a5-security-foundation.md)                                | A1、A2、A3、A4       | 原则已定稿；低优先级专项待明确开发指示         |
@@ -77,14 +77,14 @@ A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 
 
 ## 入口
 
-| 编号 | 议题                                                                                         | 前置议题 | 状态                             |
-| ---- | -------------------------------------------------------------------------------------------- | -------- | -------------------------------- |
-| D1   | [网页工作台](architecture/entrypoints/d1-web-workbench.md)                                   | A1、A6   | 设计已定，运行验收待实施         |
-| D2   | [IM 渠道（产品议题 15）](architecture/entrypoints/d2-im-channels.md)                         | A4、B5   | 用户明确需要时再启动             |
-| D3   | [语音和硬件设备（议题 12 的一部分）](architecture/entrypoints/d3-voice-and-devices.md)       | B6       | 网页输入已定，其余暂缓           |
-| D4   | [员工各自的电脑（议题 12 的一部分）](architecture/entrypoints/d4-employee-environments.md)   | A2、A5   | 暂缓，用户明确需要时再讨论和开发 |
-| D5   | [对外接口和 SDK](architecture/entrypoints/d5-api-and-sdk.md)                                 | A4、B3   | 长任务交付已定稿                 |
-| D6   | [本地和云端互通（企业版，预留）](architecture/entrypoints/d6-deployment-interoperability.md) | A2、A4   | 企业版预留，有明确需求时再讨论   |
+| 编号 | 议题                                                                                         | 前置议题 | 状态                               |
+| ---- | -------------------------------------------------------------------------------------------- | -------- | ---------------------------------- |
+| D1   | [网页工作台](architecture/entrypoints/d1-web-workbench.md)                                   | A1、A6   | 对话、项目工作区及侧聊已定，待验收 |
+| D2   | [IM 渠道（产品议题 15）](architecture/entrypoints/d2-im-channels.md)                         | A4、B5   | 用户明确需要时再启动               |
+| D3   | [语音和硬件设备（议题 12 的一部分）](architecture/entrypoints/d3-voice-and-devices.md)       | B6       | 网页输入已定，其余暂缓             |
+| D4   | [员工各自的电脑（议题 12 的一部分）](architecture/entrypoints/d4-employee-environments.md)   | A2、A5   | 暂缓，用户明确需要时再讨论和开发   |
+| D5   | [对外接口和 SDK](architecture/entrypoints/d5-api-and-sdk.md)                                 | A4、B3   | 长任务交付已定稿                   |
+| D6   | [本地和云端互通（企业版，预留）](architecture/entrypoints/d6-deployment-interoperability.md) | A2、A4   | 企业版预留，有明确需求时再讨论     |
 
 ## 配套索引
 

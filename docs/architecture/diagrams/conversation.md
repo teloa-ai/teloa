@@ -2,7 +2,9 @@
 
 [架构图导航](index.md) · [工作台接口](../entrypoints/d1-workbench-architecture.md) · [工作台事件流](../entrypoints/d1-workbench-events.md) · [执行事件](../foundation/a1-execution-contract.md) · [Node 序号与回执](../foundation/a2-teloa-node/node-protocol.md)
 
-个人助手和员工对话都从平台进入。平台按实际执行者绑定助手私有环境或所属团队环境。下图展示生成回复的一次 Agent 执行，任务和 Temporal Workflow 均可省略。生成对话标题另走[平台辅助调用时序](../core/b6-models/platform-auxiliary-calls.md#怎么记账失败后怎么办)。
+个人助手和员工对话都从平台进入。助手在用户所选环境和目录里工作，员工在所属团队的容器里工作。侧聊从原对话发起，平台分别保存两边的可见消息。[选择环境](../entrypoints/d1-conversation-environment.md) · [侧聊保存与带回](../entrypoints/d1-side-chats.md)
+
+下图展示生成回复的一次 Agent 执行，任务和 Temporal Workflow 均可省略。生成对话标题另走[平台辅助调用时序](../core/b6-models/platform-auxiliary-calls.md#怎么记账失败后怎么办)。
 
 ```mermaid
 sequenceDiagram
@@ -13,7 +15,7 @@ sequenceDiagram
     participant D as 本节点的 DSH
     Note over B,P: 当前对话已加入共享的工作台 SSE
     B->>P: HTTP 提交消息和客户端请求标识
-    P->>P: 认证并校验对话与目标，保存用户消息及执行关联
+    P->>P: 核对对话、环境与起始目录，保存消息及执行关联
     P-->>B: 稳定消息号和执行号
     P->>N: 向绑定环境派发这次执行
     N->>D: 经 harness-dsh 运行原生会话
@@ -58,3 +60,31 @@ sequenceDiagram
 ```
 
 图中两页属于同一登录和工作空间。不同设备独立连接平台。共享不可用时，前台页用短 HTTP 请求刷新已确认的状态。[D1 共享与恢复](../entrypoints/d1-workbench-events.md)
+
+## 从终端打开侧聊
+
+```mermaid
+sequenceDiagram
+    accTitle: 在所选环境中打开终端、浏览文件并单独提问
+    actor U as 用户
+    participant W as 网页工作台
+    participant P as Teloa 平台
+    participant N as 所选环境的 Teloa Node
+    U->>W: 选择环境及其中的项目工作区
+    W->>P: 打开终端和文件浏览
+    P->>N: 核对目标，在选定目录打开终端、列目录
+    N-->>P: 终端会话和目录条目
+    P-->>W: 展示实际环境、路径和输出
+    U->>W: 选取几行输出，在侧聊提问
+    W->>P: 原对话关联、问题和选段
+    P->>N: 单独问答，主任务继续
+    N-->>P: 侧聊的可见回复
+    P-->>W: 保存并推送至侧聊
+    U->>W: 收起后，从原对话再次打开
+    W->>P: 获取独立保存的侧聊历史
+    P-->>W: 返回已同步问答
+    opt 用户选中答复并带回
+        W->>P: 提交选段至主聊
+        P-->>W: 返回新的主聊消息
+    end
+```

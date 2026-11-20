@@ -3,6 +3,7 @@
 ## 从哪里开始
 
 - 看平台、Teloa Node 和数据分别在哪里，从[整体架构图](architecture/diagrams/index.md#整体架构)开始。对话、审批、交接等流程可按问题查[UML 时序图](architecture/diagrams/index.md#按问题找图)。
+- 对照[本机 pnpm 与 Compose](architecture/foundation/a2-deployment-topology.md#两种平台启动方式a2-d08)、[对话里的环境与项目工作区](architecture/entrypoints/d1-conversation-environment.md)及[侧聊的保存和带回](architecture/entrypoints/d1-side-chats.md)。
 - 查一个产品概念或业务规则，先读[定稿摘要](product-concepts-summary.md)，再到[产品设计目录](product-concepts-and-boundaries.md)打开对应的原文章节。
 - 设计或实现模块时，从[软件架构总览](architecture-design.md)进入相应议题。跨模块工作先对齐[四份开工设计](architecture-design.md#开工前的四份设计)，再查[实施条件与术语](architecture/implementation-conditions.md)。
 - 开发与验收按[开发流程](development-workflow.md)和[项目协作规则](../AGENTS.md)留档。产品目标、已经实现的行为和实际验证结果分别记录。

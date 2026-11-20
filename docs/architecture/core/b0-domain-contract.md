@@ -35,6 +35,8 @@ flowchart LR
 | `workflowId`、`runId`         | 需要后台编排时默认每个 `executionId` 一个稳定的逻辑 `workflowId`。Temporal 管理其一次或多次运行的 `runId`。普通交互无须建立 Workflow。   |
 | `nodeId`、`nativeSessionId`   | 平台登记 Node，DSH 在该 Node 的引擎环境内分配原生会话号。以 Node、环境和原生会话号联合定位，保留执行与会话的关联；同一对话可跨多次执行。 |
 
+侧聊有自己的 `conversationId` 和原对话关联。消息保存在对应的侧聊里，只有用户主动带回的选段会在主聊中取得新消息号。项目工作区以执行环境和目录共同定位，选择目录不创建业务项目。[D1 侧聊](../entrypoints/d1-side-chats.md) · [D1 环境与目录](../entrypoints/d1-conversation-environment.md)
+
 归属按[产品原文](../../product-concepts-and-boundaries.md) 2.5–2.8。员工对话属员工的团队；助手对话可选团队，群只共享明确放入的内容。任务归实际干活的团队，可关联项目、派发方和验收方；交接保留原任务、接收任务及回流关系。任务内部执行过程在任务详情中呈现。
 
 ## 谁推进状态

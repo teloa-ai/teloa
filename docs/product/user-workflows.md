@@ -62,6 +62,8 @@
 
 **扩展入口（2026-11-19 已定）。** 平台扩展统一在设置里管理。跟具体业务有关的扩展，启用后也能从对应业务页打开。通用扩展从设置里打开。[D1 扩展入口](../architecture/entrypoints/d1-web-workbench.md#扩展入口d1-d02)
 
+在助手对话里，先按需要选择业务团队，再用执行环境旁的「项目工作区」选择电脑或容器里的目录。终端和文件浏览从这里打开。想单独问一句时可开侧聊，关闭后仍可从这次对话找回。[对话选择](../architecture/entrypoints/d1-conversation-environment.md) · [侧聊](../architecture/entrypoints/d1-side-chats.md)
+
 ### 3.4 在对话里改资源（已定）
 
 用户补充（2026-11-14）：

@@ -64,6 +64,10 @@
 
 原始录音只用于本次转写。转写完成、失败或取消后，Teloa 都丢弃原音。需要留证时，用户单独把录音作为附件提交，按相应的附件规则保留。语音通话和硬件配对暂缓。[D3 网页语音输入](../architecture/entrypoints/d3-voice-and-devices.md)
 
+#### 平台与助手在哪里运行
+
+本机可用 pnpm 直接启动平台，助手默认使用本机 Node。个人电脑和服务器都可使用 Compose，助手默认在私有容器里工作。两种方式均为每个业务团队准备独立工作容器。[启动与环境选择](../architecture/foundation/a2-deployment-topology.md#两种平台启动方式a2-d08)
+
 #### 本地和云端部署互通
 
 **已定（2026-11-19）。** 社区版各部署保持独立。同一个人在本地和云端各装一套，两边各有自己的工作空间、团队、资料和记录。两套部署互通按企业版预留，具体互通方式等企业版有明确需求时再讨论。[D6 本地和云端互通](../architecture/entrypoints/d6-deployment-interoperability.md)

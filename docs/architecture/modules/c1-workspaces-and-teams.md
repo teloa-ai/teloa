@@ -24,6 +24,6 @@
 
 ## 已定节点关系
 
-每个团队有自己的默认工作环境，可指定满足本团队隔离要求的其他节点。任务开始时绑定实际目标。平台按主体检查业务权限，同团队员工在获准的共享环境内可访问该环境系统权限允许的文件、会话和凭据。[默认分配](../foundation/a2-teloa-node/default-environments.md) · [任务绑定](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04) · [同团队共享](../foundation/a2-teloa-node/alignment-review.md#同团队共享环境node-d11)
+每个团队有独立工作容器，可使用其他已配对节点上属于本团队的容器。任务开始时绑定实际目标。平台按主体检查业务权限，同团队员工在获准的共享环境内可访问该环境系统权限允许的文件、会话和凭据。[默认分配](../foundation/a2-teloa-node/default-environments.md) · [任务绑定](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04) · [同团队共享](../foundation/a2-teloa-node/alignment-review.md#同团队共享环境node-d11)
 
 新实现统一使用 `team`。工作空间和团队的表结构随模块实施设计，按 A6、A7 清理旧 `scope`、`space`、`industry` 命名和接线，旧数据不迁入新模型。[A6 工程规范](../foundation/a6-project-structure-and-ai-development.md) · [A7 重构边界](../foundation/a7-reconstruction-boundary.md)

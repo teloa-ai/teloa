@@ -2,13 +2,13 @@
 
 [架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
 
-架构状态：**原则层面已定稿（2026-11-16）**。确认默认部署、进程分工、平台目标、网络访问、可选增强与企业互通边界；同日补充部署与执行环境解耦（A2-D07）；不代表部署改造或跨平台验收已经完成。
+架构状态：部署与执行环境已定。2026-11-20 补充本机 pnpm 与 Compose 两种平台启动方式（A2-D08）。运行组合待分别验收。
 
 前置议题：[A0](a0-principles-and-quality.md)、[A1](a1-execution-engine.md)。历史与当前代码证据见[部署现状专题](a2-deployment-baseline.md)。产品依据为[产品概念与边界](../../product-concepts-and-boundaries.md)的 1.5、6.2 和 7.6 第 10 条。
 
 ## 已定原则
 
-1. **标准部署（A2-D01）**：社区版先采用单机部署，本地和云端共用 Docker Compose 标准组合，本地接受 Docker 依赖。提供简单命令完成安装、启动和诊断；通过配置表达环境差异，减少独立安装与维护路径，默认平台与 Teloa Node 可同机运行，按下文受控接入其他节点；不提前引入平台集群或高可用架构。
+1. **标准部署（A2-D01，经 D08 扩展）**。社区版采用单机部署。Compose 标准组合适用于本地和云端，本机也支持用 pnpm 直接启动平台。两者共用平台代码、网页与 Node 协议，团队工作容器继续使用 Docker。
 2. **进程分工（NODE-D01，替代 A2-D02）**：平台服务与 Teloa Node 分开，Node 经 `harness-dsh` 运行 DSH；数据库与业务执行环境保留独立边界。平台管业务、权限与任务协调，Node 管执行接入和运行事件；具体职责见 [Teloa Node 总览](a2-teloa-node/overview.md)。
 3. **平台目标（A2-D03）**：优先 Linux AMD64/ARM64、Apple Silicon Mac；Windows 先通过 Docker Desktop 的 WSL2 后端运行 Linux 容器。具体平台与组件组合经实际验收后再承诺支持，原生 Windows 与 Intel Mac 未列为首批承诺。
 4. **网络访问（A2-D04）**：本地默认只允许本机访问；用户可开启跨设备访问，允许 HTTP，仍需登录；HTTPS 为推荐配置，不作为访问前提。云端同样提供登录保护；一个部署仍只给一个人使用，多设备访问不等于多人或多部署互通。
@@ -21,9 +21,19 @@
 
 平台部署位置与业务执行位置分别确定。默认 Compose 给助手一个私有工作容器，每个业务团队另有自己的工作容器。同团队员工可共用，终端、文件浏览与 Agent 工具跟随实际绑定的环境。已配对的个人电脑或远端目标也须满足归属和隔离要求。[默认环境分配（NODE-D14）](a2-teloa-node/default-environments.md)
 
-原生本地运行采用当前系统用户下的受限执行，按需使用沙箱或容器；这是执行语义，未新增完整原生安装发行路线。A2-D01、D03–D06 的 Compose 标准组合、平台目标和网页 HTTP 结论继续有效；原 D02 已按下文替代，节点链路独立认证，默认 WSS，也可显式配置明文 WS。详见[节点协议](a2-teloa-node/node-protocol.md)。
+原生 Node 使用本机操作系统账号。2026-11-20 的 A2-D08 扩展了此前仅说明节点原生执行的范围。两种启动方式的节点链路都独立认证，默认 WSS，也可显式配置明文 WS。[节点协议](a2-teloa-node/node-protocol.md)
 
 确认人：用户；2026-11-16，明确“执行环境这部分就按你的建议来……同步调整 A2 和 A5”。详见[执行环境专题](a5-execution-environments.md)及[补充决策](../../../openspec/changes/archive/2026-11-16-define-execution-environments/design.md#决策记录)。云工作电脑和企业版细节延后。
+
+## 两种平台启动方式（A2-D08）
+
+| 平台如何启动                      | 助手的默认环境                                                                              | 业务团队                     |
+| --------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------- |
+| 本机 pnpm，宿主机直接运行平台进程 | 同一条启动命令可启动独立的本机 Teloa Node。助手默认在这台电脑上用该 Node 管理的 DSH 工作。  | 每个团队使用独立的工作容器。 |
+| 本机 Docker Compose               | 助手私有工作容器。需要操作真实宿主机时，在宿主系统配对原生 Node，再在助手对话选择这台电脑。 | 每个团队使用独立的工作容器。 |
+| 服务器 Docker Compose             | 服务器上的助手私有工作容器。笔记本也可配对为助手的执行环境，用户之后可从任一浏览器选择它。  | 每个团队使用独立的工作容器。 |
+
+本机 pnpm 是平台启动入口，PostgreSQL、Temporal 仍可由 Compose 提供。原生 Node 和容器 Node 都经 `harness-dsh` 管理经验证的 DSH 版本，平台独立使用上游 Cordis。用户自行安装或升级的全局 `dsh` 不决定助手版本。具体命令名、适用系统和升级组合随实现验收。[引擎升级边界](a1-platform-host.md#如何验收一次-dsh-升级) · [确认记录](../../../openspec/changes/archive/2026-11-20-define-workbench-environments-and-side-chats/design.md#决策记录)
 
 ## Teloa Node 补充与替代关系
 
@@ -36,6 +46,20 @@
 2026-11-18 [B3-D01](../core/b3-execution/temporal-orchestration.md) 已确认采用 Temporal：服务与 Teloa 编排 Worker 职责纳入默认目标组合，Worker 位于平台可信侧，经既定 Node 接入层派发工作。Node 仍负责实际执行，不要求每个工作环境部署 Temporal，也不直接交给 Node 平台控制端凭据。具体实现和运行验证留后续。
 
 ## 目标运行拓扑
+
+本机 pnpm 组合中，助手在宿主系统上工作。下图以本机 Compose 提供 PostgreSQL 和 Temporal 为例。
+
+```mermaid
+flowchart TB
+    accTitle: 本机 pnpm 启动平台和助手 Node
+    accDescr: 平台直接在宿主系统运行。助手 Node 使用本机账号，团队 Node 和基础服务分别在容器中运行。
+    Browser["网页工作台"] <--> P["宿主系统<br/>Teloa 平台与编排 Worker"]
+    P <-->|"Teloa 协议"| A["本机助手 Node 与 DSH<br/>本机账号、所选项目目录"]
+    P <-->|"Teloa 协议"| T["每个团队一个工作容器<br/>本团队 Node、DSH 和目录"]
+    P <--> Infra["基础服务容器<br/>PostgreSQL 和 Temporal"]
+```
+
+下面是本机或服务器的完整 Compose 组合。
 
 ```mermaid
 flowchart TB
