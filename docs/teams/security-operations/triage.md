@@ -1,6 +1,6 @@
 # 安全运营团队的告警分诊与调查单
 
-[A7 首个可用里程碑](../../architecture/foundation/a7-first-delivery.md#首个可用里程碑) · [报告、补证与看板](evidence-and-dashboard.md) · [团队包资源清单](../../architecture/modules/c10-distribution/team-package-resources.md)
+[A7 首个可用里程碑](../../architecture/foundation/a7-first-delivery.md#首个可用里程碑) · [报告、补证与看板](evidence-and-dashboard.md) · [团队包资源清单](../../architecture/modules/c10-distribution/team-package-resources.md) · [闭环时序图](workflow.md)
 
 在新架构下重新制作一份正式的安全运营业务团队包。市场添加、开箱示例和里程碑验收使用同一标识、版本和内容摘要。正式包与虚构示例素材随社区版发行，全新部署断网时也能看示例和添加正式团队。示例记录留在示例团队，正式团队另行绑定自己的来源、账号和员工。成品和运行验收留待实施。[C10 离线添加](../../architecture/modules/c10-distribution/official-catalog.md#安全运营团队首次离线添加)
 

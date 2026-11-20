@@ -39,6 +39,7 @@
 
 ```mermaid
 flowchart TB
+    accTitle: 单机 Compose 默认部署与可配对的远端节点
     Browser["浏览器中的工作台"] <-->|"HTTP / SSE"| Platform
     subgraph Default["默认同机 Compose 组合"]
         subgraph Trusted["平台可信侧"]
@@ -57,12 +58,12 @@ flowchart TB
         subgraph Work["独立工作环境"]
             Node["Teloa Node → harness-dsh → DSH"]
         end
-        Access <-->|"可信派发与运行事件"| Node
+        Access <-->|"WSS + JSON · 可显式选 WS"| Node
     end
-    Access -. "受控接入" .-> Remote["其他 Teloa Node<br/>个人电脑 / 云虚拟机 / 独立沙箱"]
+    Access <-->|"按需配对，双向收发"| Remote["其他 Teloa Node<br/>个人电脑 / 云虚拟机 / 独立沙箱"]
 ```
 
-图示表达默认运行组合。平台与 Node 按[节点协议](a2-teloa-node/node-protocol.md)通信。社区版业务库与 Temporal 库默认共享一个 PostgreSQL 实例，分库、分账号并独立迁移。工作环境与可信控制侧按既定边界隔离。
+图示表达默认运行组合。要看跨组件的职责与消息流向，见[整体架构图](../diagrams/index.md#整体架构)和[Node 连接时序](../diagrams/node-recovery.md)。平台与 Node 按[节点协议](a2-teloa-node/node-protocol.md)通信。社区版业务库与 Temporal 库默认共享一个 PostgreSQL 实例，分库、分账号并独立迁移。工作环境与可信控制侧按既定边界隔离。
 
 ## 实施与验收约束
 

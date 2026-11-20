@@ -1,6 +1,6 @@
 # A2 平台与 Teloa Node 协议
 
-[Node 接入与凭据](access-and-credentials.md) · [执行接口](../a1-execution-contract.md) · [浏览器事件](../../entrypoints/d1-workbench-architecture.md)
+[Node 接入与凭据](access-and-credentials.md) · [执行接口](../a1-execution-contract.md) · [浏览器事件](../../entrypoints/d1-workbench-architecture.md) · [配对与重连时序图](../../diagrams/node-recovery.md)
 
 ## WebSocket 传输（NODE-D13）
 

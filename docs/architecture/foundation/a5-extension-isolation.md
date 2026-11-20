@@ -20,6 +20,7 @@ Teloa 负责安装归属、允许的能力、兼容检查、状态和操作记�
 
 ```mermaid
 flowchart TB
+    accTitle: 扩展安装的归属与运行环境
     Platform["Teloa：归属、授权、状态与记录"] --> API["受控接口"]
     API --> Current["当前用户的扩展环境：独立配置、数据与 DSH 运行时"]
     API -. "以后扩展" .-> Future["其他归属的独立扩展环境"]

@@ -1,6 +1,6 @@
 # B2 授权和审批（产品议题 10、13）
 
-[架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
+[架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md) · [工具授权与审批时序图](../diagrams/tool-approval.md)
 
 架构状态：**五项原则已定稿，运行实现未开始（2026-11-17）**。只确定大方向；字段、接口和执行检查随具体功能设计，不预先建设完整策略或审批平台。
 

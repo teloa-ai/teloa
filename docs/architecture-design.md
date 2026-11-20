@@ -2,6 +2,8 @@
 
 本页索引各架构议题、已确认范围和实施条件。架构按地基、平台核心、业务模块和入口归类。项目其他文档见[文档导航](index.md)。
 
+[整体架构图与 UML 时序图](architecture/diagrams/index.md)按一次请求经过哪些组件组织。部署图、领域关系图和首个安全运营团队的业务时序也可从这里找到。
+
 ## 阅读约定
 
 - 产品依据以[产品概念与边界](product-concepts-and-boundaries.md)的已定条款为准，[定稿摘要](product-concepts-summary.md)用于定位；架构讨论不自动改变产品结论。

@@ -1,6 +1,6 @@
 # C5 任务、验收和交接
 
-[架构总览](../../architecture-design.md) · [产品原文](../../product-concepts-and-boundaries.md) · [决策记录](../../../openspec/changes/archive/2026-11-18-finalize-c5-task-handoffs/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品原文](../../product-concepts-and-boundaries.md) · [决策记录](../../../openspec/changes/archive/2026-11-18-finalize-c5-task-handoffs/design.md#决策记录) · [交接时序图](../diagrams/team-handoff.md)
 
 **交接与验收原则已定（2026-11-18），待实施。** 转交时，更换原任务的负责人。跨团队交接由原团队在原任务下派一项子任务，指定另一个团队的员工承办。原任务等候结果。员工按业务团队的交接规则发起，规则以外由用户确认，目标团队尚未建立时进「需要你」。
 

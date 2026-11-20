@@ -1,6 +1,6 @@
 # B3 执行运行时：任务执行、额度、暂停和恢复
 
-[架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md)
+[架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md) · [执行与验收时序图](../diagrams/task-execution.md)
 
 架构状态：Temporal 选型与六项运行原则已定。
 

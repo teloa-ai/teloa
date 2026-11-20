@@ -1,6 +1,6 @@
 # C10 市场和分发
 
-[架构总览](../../architecture-design.md) · [产品 2.18 添加、版本和状态](../../product/concepts/resources-and-versions.md#218-添加版本和状态的用词议题-4已定) · [本轮确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c10-marketplace-distribution/design.md#决策记录)
+[架构总览](../../architecture-design.md) · [产品 2.18 添加、版本和状态](../../product/concepts/resources-and-versions.md#218-添加版本和状态的用词议题-4已定) · [本轮确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c10-marketplace-distribution/design.md#决策记录) · [团队包准备时序图](../diagrams/team-package.md)
 
 **首版分发范围已定（2026-11-19），具体实现与运行验证后续进行。** 社区版提供官方目录和本地文件导入。第三方目录订阅只在用户有明确需求后开发。两个入口共用准备清单，资源在部署中能否运行按 [C9](c9-applications-skills-and-extensions.md) 判断。
 

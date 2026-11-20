@@ -13,6 +13,7 @@
 
 ## 首个可用里程碑
 
+从告警回查到分诊、调查单、报告验收和看板的步骤，见[安全运营闭环时序图](../../teams/security-operations/workflow.md)。
 安全运营闭环是首个可用里程碑。首个团队使用获授权的只读服务账号接入能回查历史的告警源，核对稳定编号、可回查范围和来源状态。只推送一次且事后无法查询的来源不作为首发要求。[B5 补数据与补动作](../core/b5-events/data-backfill.md)
 
 新架构制作一份正式的安全运营团队包。市场添加、示例团队和里程碑验收使用同一标识、版本和内容摘要。分诊、调查单、补证和看板由包里的计划、模板、动作与视图定义。平台按 B5、C7、C8、B2 的通用规则支持这些配置。[团队分诊与调查单](../../teams/security-operations/triage.md) · [补证与看板](../../teams/security-operations/evidence-and-dashboard.md)

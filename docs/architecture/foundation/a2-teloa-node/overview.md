@@ -26,48 +26,30 @@ Teloa 平台服务层托管 React 工作台，保存用户可见的对话记录�
 
 ## 架构图
 
-方框表示职责与运行位置；虚线表示按配置启用的关系。容器节能管理和前端扩展跨端桥接未画成已选定的模块。
+这张图展开一个已绑定工作环境内的执行路径。平台、编排 Worker 和数据存储的位置见[整体架构图](../../diagrams/index.md#整体架构)。
 
 ```mermaid
 flowchart TB
-    UI["浏览器中的 React 工作台<br/>对话 · 团队 · 审批 · 终端 · 文件"]
-    subgraph PLATFORM["Teloa 平台｜本地或云端"]
-        BIZ["身份与业务服务<br/>用户 · 团队 · 员工 · 任务 · 平台工具"]
-        CONTROL["节点接入与执行协调<br/>派发 · 授权 · 审批 · 执行事件与进度"]
-        CONFIG["模型与工具配置<br/>默认由平台保管凭据"]
-        DB[("业务数据、可见对话与成果<br/>PostgreSQL + 内容文件")]
-        BIZ --> CONTROL
-        BIZ --> DB
-        CONFIG -.->|"业务凭据供可信工具使用"| BIZ
+    accTitle: 一个 Teloa Node 内的执行与数据边界
+    Platform["平台执行接口<br/>授权、派发与批准记录"]
+    subgraph Env["个人电脑、云虚拟机或独立工作容器"]
+        Node["Teloa Node<br/>核验平台、目标与本次授权"]
+        Adapter["harness-dsh → DSH<br/>原生会话、模型、工具与创造模式"]
+        Local[("本环境的原生会话、工作文件与安装配置")]
+        Own["当前环境的文件、Shell 与受信 CLI"]
+        Isolated["受限工具环境<br/>第三方脚本、CLI、本地 MCP"]
+        Node --> Adapter
+        Adapter --> Own
+        Adapter -->|"经可信执行器"| Isolated
+        Adapter <--> Local
     end
-    UI -->|"HTTP 提交与查询"| BIZ
-    BIZ -->|"SSE 可见更新"| UI
-    UI --> CONFIG
-    subgraph ENV["选定工作环境｜个人电脑 / 云虚拟机 / 独立沙箱<br/>同团队员工可共用"]
-        NODE["Teloa Node<br/>可信连接 · 授权复核 · 执行管理 · 事件回传"]
-        DSH["harness-dsh → DSH<br/>会话 · Agent 执行 · 创造模式"]
-        TOOLS["工作环境中的能力<br/>文件 · Shell · 受信 CLI"]
-        ENVKEY["环境自管凭据（可选）<br/>指定环境变量"]
-        NODE --> DSH
-        ISOLATED["受限工具环境<br/>第三方脚本 · CLI · 本地 MCP"]
-        DSH --> TOOLS
-        DSH -->|"经可信执行器"| ISOLATED
-        ENVKEY -.->|"明确配置环境自管"| TOOLS
-    end
-    CONTROL <-->|"WSS 或 WS · JSON · 任务、事件、审批"| NODE
-    CONFIG -.->|"模型配置及 DSH 所需凭据"| NODE
-    TOOLS -->|"平台业务工具 API"| BIZ
-    STORE[("按环境归属的持久数据<br/>工作文件 · DSH 会话 · 安装配置")]
-    DSH <--> STORE
-    TOOLS <--> STORE
-    MODEL["用户配置的模型 API"]
-    EXT["外部能力服务<br/>业务 API · 远程 MCP · 可选 Hindsight"]
-    DSH --> MODEL
-    TOOLS -.-> EXT
-    BIZ -.->|"可信连接组件代调用"| EXT
+    Platform <-->|"WSS / 显式 WS，双向交换 JSON"| Node
+    Adapter --> Model["已配置的模型服务"]
 ```
 
-图中的持久存储在逻辑上归属执行环境，容器卷的生命周期独立于容器进程；本机或虚拟机使用其持久目录。双向箭头表示消息流向。可由平台或 Node 发起连接，按部署可达性选择。双方身份、WebSocket 传输与断线核对见[节点协议](node-protocol.md)。
+由平台托管的业务凭据默认供可信连接代调用；选择环境自管时，工具只在指定环境引用相应变量。模型调用所需凭据按专门路径提供。同团队员工可共用环境，文件、登录态和会话的可访问性取决于实际系统权限。[凭据与共享环境边界](access-and-credentials.md) · [工具执行位置](../a5-execution-environments.md#工具在哪里运行)
+
+工作数据可以保存在主机持久目录或容器卷中。平台与 Node 的双向箭头表示消息可往返，双方均可按部署条件主动建连。[配对、回执与重连时序](../../diagrams/node-recovery.md)
 
 ## 引擎、模型和外部能力（NODE-D02）
 

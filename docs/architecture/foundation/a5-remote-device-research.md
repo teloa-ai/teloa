@@ -37,9 +37,10 @@ Claude Remote Control 把网页或手机连接到本机正在运行的 Claude Co
 
 ```mermaid
 flowchart LR
+    accTitle: 已配对个人电脑的文件、命令与可选桌面能力
     Platform["Teloa 平台服务"] <-->|"已配对的连接"| Node["个人电脑上的 Teloa Node · DSH"]
     Node --> Files["获准的文件与命令"]
-    Node --> Desktop["另行授权的桌面能力"]
+    Node -. "后续按需授权" .-> Desktop["桌面操作"]
 ```
 
 1. 用户于 2026-11-16 确认「设备接入就参考 OpenClaw 的思路，保留 DSH，具体组件后续再选」。受信设备组件在现行设计中统一称 Teloa Node。以下组件比较供后续评估。[A5-D12](../../../openspec/changes/archive/2026-11-16-define-extension-isolation/design.md#决策记录)
