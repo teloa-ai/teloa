@@ -30,4 +30,4 @@ D1-D01 的五项日常工作逐项验收。每项都要实际办完两遍，一�
 
 ## Teloa Node 入口补充
 
-平台托管工作台，经授权访问 Node。业务团队、执行环境和项目工作区的选择，以及侧边终端、文件的数据来源，见 [D1-D06](d1-conversation-environment.md)。可从原对话找回的侧聊见 [D1-D07](d1-side-chats.md)。凭据从专门入口配置，第三方 DSH 前端扩展的通用跨端桥接仍按 [NODE-D10](../foundation/a2-teloa-node/overview.md#已明确暂缓node-d10) 延后。
+平台托管工作台，经授权访问 Node。业务团队、执行环境和项目工作区的选择，以及侧边终端、文件的数据来源，见 [D1-D06](d1-conversation-environment.md)。侧聊与交互终端分别见 [D1-D07](d1-side-chats.md) 和 [D1-D08](d1-interactive-terminals.md)。凭据从专门入口配置，第三方 DSH 前端扩展的通用跨端桥接仍按 [NODE-D10](../foundation/a2-teloa-node/overview.md#已明确暂缓node-d10) 延后。

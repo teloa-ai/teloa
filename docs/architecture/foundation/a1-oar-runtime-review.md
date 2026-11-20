@@ -4,7 +4,7 @@
 
 ## 首版决定（A1-D07）
 
-2026-11-19 用户确认首版不引入 OAR。Teloa Node 继续通过 `harness-dsh` 直接接入 DSH。首版只支持这一种引擎，现有适配边界可以承接引擎差异，也便于验证 Teloa 自己的插件装配和工具审批。以后有其他引擎的明确需求时再评估 OAR。[确认记录](../../../openspec/changes/define-project-structure/design.md#决策记录)
+2026-11-19 用户确认首版不引入 OAR。Teloa Node 继续通过 DSH 适配器直接接入 DSH。首版只支持这一种引擎，现有适配边界可以承接引擎差异，也便于验证 Teloa 自己的插件装配和工具审批。以后有其他引擎的明确需求时再评估 OAR。[确认记录](../../../openspec/changes/define-project-structure/design.md#决策记录)
 
 以下调研基于 2026-11-18 静态核对的 OAR（Open Agent Runtime）发布版 `v0.118.0`。它用统一的会话接口驱动 DSH、Claude Code、Codex 等引擎。事件回放和离线测试可供实施时参考。[上游发行版](https://github.com/botiverse/oar/releases/tag/v0.118.0) · [支持的引擎](https://github.com/botiverse/oar/blob/v0.118.0/README.md#supported-runtimes)
 
@@ -15,7 +15,7 @@
 
 ## 哪些值得用
 
-**Node 内的事件转换。** OAR 区分“取消请求已送达”和“引擎已确认停止”，也区分流式文字和最终消息。可参考它的回放样例，将一段固定的 DSH 原始事件交给 `harness-dsh`，检查工作台是否重复显示文字、是否过早报告成功。平台继续按执行号和可见范围展示结果。[DSH 事件映射](https://github.com/botiverse/oar/blob/v0.118.0/docs/runtimes/dsh.md#oar-mapping) · [上游回放样例](https://github.com/botiverse/oar/blob/v0.118.0/tests/dsh/projection.test.ts)
+**Node 内的事件转换。** OAR 区分“取消请求已送达”和“引擎已确认停止”，也区分流式文字和最终消息。可参考它的回放样例，将一段固定的 DSH 原始事件交给 DSH 适配器，检查工作台是否重复显示文字、是否过早报告成功。平台继续按执行号和可见范围展示结果。[DSH 事件映射](https://github.com/botiverse/oar/blob/v0.118.0/docs/runtimes/dsh.md#oar-mapping) · [上游回放样例](https://github.com/botiverse/oar/blob/v0.118.0/tests/dsh/projection.test.ts)
 
 **B8 的离线检查。** 上游 `scriptedRuntime` 用脚本产生对话、工具和进程退出事件。骨架采用这种测试思路，由[模拟 Node](../core/b8-evaluation/simulated-node.md)实现 Teloa 自己的协议与故障回放，CI 无需 OAR、DSH 或模型账号即可验证平台与工作台的行为。[上游脚本实现](https://github.com/botiverse/oar/blob/v0.118.0/packages/oar/src/testing/scripted-runtime.ts)
 

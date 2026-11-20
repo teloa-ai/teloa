@@ -10,7 +10,7 @@
 flowchart TB
     accTitle: Teloa 社区版整体架构
     accDescr: 平台可信侧直接调用模型做辅助文本处理。助手和各团队的 Agent 分别在归属独立的环境中通过 DSH 调用模型。可信 Worker 和 Temporal 负责后台流程。
-    Web["React 网页工作台"] <-->|"HTTP / SSE"| Biz
+    Web["React 网页工作台"] <-->|"HTTP / SSE<br/>终端独立 WebSocket"| Biz
     Ext["外部系统与 SDK"] <-->|"提交与查询"| Biz
     subgraph Teloa["Teloa 平台可信侧"]
         Biz["平台后端 · 上游 Cordis<br/>团队、对话、任务、授权与验收"]
@@ -27,9 +27,10 @@ flowchart TB
         Biz -->|"直接派发"| Access
     end
     Access <-->|"控制 · WSS + JSON<br/>可显式选 WS"| Node
-    Node -->|"报告与证据 · HTTP 分块"| Access
+    Node -->|"固定内容 · HTTP 分块"| Access
+    Access <-->|"终端专属连接"| Node
     subgraph Env["一次 Agent 执行的目标 · 助手选定的个人环境或所属团队容器"]
-        Node["Teloa Node<br/>harness-dsh → DSH Agent"]
+        Node["Teloa Node<br/>DSH 适配器 → Agent"]
         Local[("原生会话与工作文件")]
         Node --> Local
         Node --> Tools["获准的文件与工具操作"]

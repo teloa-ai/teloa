@@ -12,7 +12,7 @@
 
 ## 1. Teloa 管规则，DSH 管插件机制（A5-D06）
 
-Teloa 负责安装归属、授权、兼容检查、状态与操作记录。对 DSH 扩展，由 Node 侧的 `harness-dsh` 对接目标扩展环境，在其中复用 DSH Plugin Manager、包安装、配置装配与生命周期。平台内代码的装配走[平台 Cordis 宿主](a1-platform-host.md)。
+Teloa 负责安装归属、授权、兼容检查、状态与操作记录。对 DSH 扩展，由 Node 侧的 DSH 适配器对接目标扩展环境，在其中复用 DSH Plugin Manager、包安装、配置装配与生命周期。平台内代码的装配走[平台 Cordis 宿主](a1-platform-host.md)。
 
 设置页面、创造模式和 AI 工具采用同一管理边界。AI 生成的代码与社区提供的代码遵守相同规则，不能因为由 AI 生成而自动取得安装或执行权限。
 

@@ -11,4 +11,4 @@
 
 每个脚本固定输入、事件顺序、断开位置和预期结果。测试目标单独记录已执行的操作编号与次数，能检出重复副作用。平台、工作台和 B8 的离线用例共用这些脚本。真实 DSH 的事件转换、模型表现和资源消耗分别用真实组合验收。[B8 回归与发布](regression-checks.md)
 
-参考 OAR `scriptedRuntime` 用脚本产生正常运行时事件的方式。Teloa 的模拟端回放自己的 Node 协议，并在 Node 与平台之间注入传输故障。正式 Node 由 `harness-dsh` 接入 DSH，发行组合不包含模拟端或 OAR。[OAR 的脚本实现](https://github.com/botiverse/oar/blob/v0.118.0/packages/oar/src/testing/scripted-runtime.ts) · [A1 引擎决定](../../foundation/a1-oar-runtime-review.md#首版决定a1-d07)
+参考 OAR `scriptedRuntime` 用脚本产生正常运行时事件的方式。Teloa 的模拟端回放自己的 Node 协议，并在 Node 与平台之间注入传输故障。正式 Node 由 DSH 适配器接入 DSH，发行组合不包含模拟端或 OAR。[OAR 的脚本实现](https://github.com/botiverse/oar/blob/v0.118.0/packages/oar/src/testing/scripted-runtime.ts) · [A1 引擎决定](../../foundation/a1-oar-runtime-review.md#首版决定a1-d07)

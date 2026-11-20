@@ -4,9 +4,11 @@
 
 ## WebSocket 传输（NODE-D13）
 
-平台与 Teloa Node 的控制通道默认使用 WSS + JSON，优先复用仓库已有的 Node.js `ws` 库。每条控制消息编码为一条 WebSocket 文本消息。WSS（`wss://`）使用 TLS 保护传输，部署也可以显式配置明文 WS（`ws://`）。选择 WS 时链路上的消息没有 TLS 提供的保密和防篡改保护。选择 WSS 时，TLS 校验失败就报告连接错误，不能自动降级。两种模式使用同一套消息和恢复规则。[WebSocket 标准](https://www.rfc-editor.org/rfc/rfc6455) · [仓库中的 ws 依赖](../../../../packages/device-gateway/package.json)
+平台与 Teloa Node 的控制通道默认使用 WSS + JSON，优先复用仓库已有的 Node.js `ws` 库。每条控制消息编码为一条 WebSocket 文本消息。同机回环、单机 Compose 私网和跨机器的配对都可以显式使用明文 WS（`ws://`）。跨机选择 WS 时，在配对或更改端点处提示控制消息及同样采用 WS 的终端输入输出可能被沿途读取或篡改。配对身份检查照常执行，无法代替传输保护。WSS 校验受信证书，也可在可信配对渠道预先核对对端证书指纹以使用自签名证书。证书或预期指纹不符时报告错误，不自动降级为 WS。两种模式使用同一套消息和恢复规则。[WebSocket 标准](https://www.rfc-editor.org/rfc/rfc6455) · [仓库中的 ws 依赖](../../../../packages/device-gateway/package.json)
 
-按部署环境的实际可达性选择谁主动连接。例如个人电脑位于路由器后面时可由 Node 连平台，平台能访问云端 Node 时也可由平台连 Node。连接建立后双方都能收发消息。无论谁监听，平台都负责派发和授权，Node 都要核对绑定的平台、目标环境和本次执行授权。浏览器仍通过平台的 HTTP 接口和 SSE 接收可见更新。[工作台契约](../../entrypoints/d1-workbench-architecture.md)
+按部署环境的实际可达性选择谁主动连接。例如个人电脑位于路由器后面时可由 Node 连平台，平台能访问云端 Node 时也可由平台连 Node。连接建立后双方都能收发消息。无论谁监听，平台都负责派发和授权，Node 都要核对绑定的平台、目标环境和本次执行授权。浏览器从平台 HTTP/SSE 取得对话与待办，交互终端另用[专属连接](../../entrypoints/d1-interactive-terminals.md)。[工作台契约](../../entrypoints/d1-workbench-architecture.md)
+
+实施时用两台机器分别验证显式 WS、可信 WSS 和错误证书。两种连接方向都检查配对身份和撤权，证书错误不能触发明文重连。
 
 ## 身份与消息
 
@@ -35,13 +37,13 @@
 
 首版每条 Teloa JSON 控制消息上限为 **64 KiB（65,536 字节）**，包括消息头字段和载荷。平台和 Node 无论作客户端还是服务端，从第一条消息起都显式设置 `ws` 的 `maxPayload`，发送前按序列化后的 UTF-8 字节数检查。接收端限制整条消息，涵盖分帧重组和启用压缩时的解压结果。超限用关闭码 `1009` 拒绝，保留上次已确认的执行序号。重新连接后按原执行核对。[ws 8.21.3 文档](https://raw.githubusercontent.com/websockets/ws/8.21.3/doc/ws.md) · [WebSocket 关闭码](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4.1)
 
-Agent 交付的文件正文只走按执行授权的 HTTP 通道，包括小截图。节点控制消息禁止内嵌文件字节或其 Base64。快照和长列表按页返回。超限的已确认对话正文可先经文件通道交付，平台取到完整文本再写入原对话，保持消息号和原可见范围。结果事件只携带文件引用，`received` 确认执行事件进度，文件收齐以平台校验后的 `fileRef` 为准。[分块、确认与恢复](file-transfer.md) · [D1 可见对话](../../entrypoints/d1-workbench-architecture.md)
+Agent 交付的文件正文只走按执行授权的 HTTP 通道，包括小截图。节点控制消息禁止内嵌文件字节或其 Base64。快照和长列表按页返回。所有超限持久事件按 [NODE-D17](event-content.md) 先交付完整载荷，再提交引用。已确认对话正文沿用原消息号和可见范围。结果事件只携带文件引用，`received` 确认执行事件进度，文件收齐以平台校验后的 `fileRef` 为准。[分块、确认与恢复](file-transfer.md) · [D1 可见对话](../../entrypoints/d1-workbench-architecture.md)
 
 ## 终端与目录浏览
 
 用户手动打开终端、选择项目工作区或预览文件时，浏览器经平台访问实际 Node。打开时绑定已登录用户、环境及该环境中的路径。Node 核实目录，按目标能力提供交互终端、目录列表和所请求文件的读取。容器只返回自身可见的目录与挂载。用户可以在没有 Agent 执行或业务任务时打开这些面板。[工作台交互](../../entrypoints/d1-conversation-environment.md)
 
-终端输入输出绑定原终端会话，断线恢复先核对会话是否仍在，已发输入不重放。目录列表可分页，文件正文走有范围的 HTTP 读取。预览只为本次读取提供内容，正式提交附件或成果才走 NODE-D15 的固定输出交付。终端数据帧、交互会话标识与预览接口的具体格式随实现验收，沿用现有控制消息大小和网页登录／Node 配对边界。
+终端数据通过[独立双向连接](../../entrypoints/d1-interactive-terminals.md)传输，控制连接只协调终端生命周期。目录列表可分页，文件正文走有范围的 HTTP 读取。预览只为本次读取提供内容，正式提交附件或成果才走 NODE-D15 的固定输出交付。
 
 ## 重复、断线与撤权
 

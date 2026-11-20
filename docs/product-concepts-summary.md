@@ -36,7 +36,7 @@
 - 社区版可以部署在本地或云端。即使同一人安装多套，各部署也保持独立，各有自己的工作空间（2.19，7.6 第 10 条）。两套部署互通按企业版预留，具体互通方式等企业版有明确需求时再讨论。[产品 1.5](product/community-edition.md#本地和云端部署互通) · [D6 本地和云端互通](architecture/entrypoints/d6-deployment-interoperability.md)
 - 原 Pro 的官方 Mac 应用、云账号和专用手机端已取消。社区版的手机入口是浏览器。[D1 网页工作台](architecture/entrypoints/d1-web-workbench.md)
 - 一个部署只给一个人用，只有一个登录账号，不能邀请成员；在几台设备上同时登录都算你；登录账号不要给别人用，部署说明和登录页上写明，几个人一起用要用企业版（7.6 第 10 条）。
-- 本机可用 pnpm 直接启动平台与助手 Node，Compose 可部署在个人电脑或服务器。两种方式中业务团队各用独立容器。[A2 启动方式](architecture/foundation/a2-deployment-topology.md#两种平台启动方式a2-d08)
+- 本机可用 pnpm 直接启动平台与助手 Node，Compose 可部署在个人电脑或服务器。[A2 启动方式](architecture/foundation/a2-deployment-topology.md#两种平台启动方式a2-d08)
 - 本地和云端部署的网页工作台统一登录，首次设置部署内账号的密码。[A4 登录与会话](architecture/foundation/a4-login-and-sessions.md)
 - 对外接口的调用方和收到成果的人都不算用户（7.6 第 10 条）。
 - 官网和品牌主张照旧用「AI 团队」，平台里的对象只叫业务团队（2.17 第 3 条）。
@@ -44,7 +44,7 @@
 ## 3. 工作空间和业务团队
 
 - 工作空间是一个部署里归你的全部东西。社区版只有一个，界面上不出现这个词，文档里照用；多人版本里也叫工作空间（2.19，2.14）。
-- 业务团队是负责一块长期业务的一组 AI 员工，加上他们干活用的应用、技能、资料、业务数据和持续计划。用户界面统一叫业务团队。分发文件可以携带或引用 12 类资源，团队各自保存实际配置。首版采用整包只新建团队，重试原请求仍回到原团队，从其他包给已有团队添加内容时选资源和依赖（2.1）。[资源定义](architecture/modules/c10-distribution/team-package-resources.md) · [导入与分享](architecture/modules/c10-distribution/file-import-and-sharing.md)
+- 业务团队是负责一块长期业务的一组 AI 员工，加上他们干活用的应用、技能、资料、业务数据和持续计划。用户界面统一叫业务团队。分发文件可以携带或引用 12 类资源，团队各自保存实际配置。[资源定义](architecture/modules/c10-distribution/team-package-resources.md) · [导入与分享](architecture/modules/c10-distribution/file-import-and-sharing.md)
 - 子模块：员工；应用、技能、资料；业务数据和它的五样设置；持续计划、任务模板。项目和群不算子模块，团队页里显示为「参与的项目」「相关的群」（2.17 第 1 条）。
 - 员工只属于一个团队；应用、技能、资料、任务模板存一份，可以加入几个团队（2.1，7.6 第 5 条）。
 - 通用团队：初始化时建一个，是空的；可以改名，不能删除；其余和别的业务团队一样（2.2，2.17 第 4 条）。
@@ -64,7 +64,7 @@
 - **项目负责人**：只能由参与团队里的 AI 员工担任，Teloa 助手不能当；由你指定；有事才动；改目标、范围、截止日期、里程碑或成员只能提调整申请，由你确认；离开时项目回到你手上，「需要你」里提醒你指定新的（2.4，2.17 第 6 条）。
 - **执行小组**：中文工作界面不写「Agent」；「小组任务」改叫「分工清单」，每一项标「由谁承担」（2.17 第 12 条）。
 
-平台保存用户可见的对话，Node 保存引擎原生会话。助手使用私有环境，各业务团队分别使用独立环境，团队内员工可共用。平台在线时可查看、搜索已经同步的历史，记忆按自身归属和可见范围分发（2.5）。[工作台设计](architecture/entrypoints/d1-workbench-architecture.md)
+平台保存用户可见的对话，Node 保存引擎原生会话。助手和员工按[环境归属](architecture/foundation/a2-teloa-node/default-environments.md)执行。平台在线时可查看、搜索已经同步的历史，记忆按自身归属和可见范围分发（2.5）。[工作台设计](architecture/entrypoints/d1-workbench-architecture.md)
 
 ## 5. 工作怎么组织
 

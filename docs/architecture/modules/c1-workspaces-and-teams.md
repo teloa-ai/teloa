@@ -12,7 +12,7 @@
 
 团队管理自己的员工、应用、技能、资料、业务数据及其设置、持续计划和任务模板。项目和协作群分别列为「参与的项目」「相关的群」。员工承办的任务归该员工所在团队。Teloa 助手承办的任务归对话选定的团队，未选时归通用团队。[产品 2.1](../../product/concepts/teams-and-work.md#21-业务团队) · [工作归属](../../product/review/task-acceptance.md#第-3-条没选团队时对话和任务算哪个团队的已定)
 
-多个团队采用同一资源版本时，各自保存员工和来源绑定、应用连接的选用、视图筛选和计划设置。看板只展示查看者获准读取的团队数据。单项资源按各自的版本规则采用。首版采用新版整包须另建团队。[团队包的 12 类资源](c10-distribution/team-package-resources.md)
+多个团队采用同一资源版本时，各自保存员工和来源绑定、应用连接的选用、视图筛选和计划设置。看板只展示查看者获准读取的团队数据。单项资源按各自的版本规则采用。整包采用按 [C10 首版导入](c10-distribution/file-import-and-sharing.md#首版重复导入c10-d03)办理。[团队包的 12 类资源](c10-distribution/team-package-resources.md)
 
 ## 从示例团队开始正式工作（C1-D01）
 
@@ -24,6 +24,6 @@
 
 ## 已定节点关系
 
-每个团队有独立工作容器，可使用其他已配对节点上属于本团队的容器。任务开始时绑定实际目标。平台按主体检查业务权限，同团队员工在获准的共享环境内可访问该环境系统权限允许的文件、会话和凭据。[默认分配](../foundation/a2-teloa-node/default-environments.md) · [任务绑定](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04) · [同团队共享](../foundation/a2-teloa-node/alignment-review.md#同团队共享环境node-d11)
+任务开始时按团队归属绑定实际目标。平台按主体检查业务权限，同团队员工在获准的共享环境内可访问该环境系统权限允许的文件、会话和凭据。[默认分配](../foundation/a2-teloa-node/default-environments.md) · [任务绑定](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04) · [同团队共享](../foundation/a2-teloa-node/alignment-review.md#同团队共享环境node-d11)
 
 新实现统一使用 `team`。工作空间和团队的表结构随模块实施设计，按 A6、A7 清理旧 `scope`、`space`、`industry` 命名和接线，旧数据不迁入新模型。[A6 工程规范](../foundation/a6-project-structure-and-ai-development.md) · [A7 重构边界](../foundation/a7-reconstruction-boundary.md)

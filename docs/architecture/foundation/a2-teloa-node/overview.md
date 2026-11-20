@@ -14,13 +14,15 @@
 | [平台与 Node 协议](node-protocol.md)    | WSS/WS、配对、指令与事件编号、断线补发和结果核对                   |
 | [执行文件交付](file-transfer.md)        | 按执行授权的 HTTP 分块传输、整文件校验及正式成果引用               |
 
+[宿主机权限与提示（NODE-D16）](host-trust.md) · [超限持久事件（NODE-D17）](event-content.md)
+
 **既有设计已对齐：** 原 NODE-D01–D10 继续有效；用户随后确认同团队共享环境的员工隔离例外、Shell 按普通工具授权，形成 [NODE-D11、D12](alignment-review.md)。相关产品与地基同步限定适用范围，不扩大为跨团队或平台管理权限。
 
 ## 分层与职责（NODE-D01）
 
-Teloa 平台后端使用上游 `cordis` 装配功能模块，托管 React 工作台，保存用户可见的对话记录，管理团队、员工、任务、业务数据、授权、审批与成果。Teloa Node 可独立部署，负责连接平台、落实执行授权、管理运行和回传事件，经 `harness-dsh` 使用 DSH。DSH 负责模型调用、原生会话、Agent 循环、工具执行以及引擎内扩展生命周期。
+Teloa 平台后端使用上游 `cordis` 装配功能模块，托管 React 工作台，保存用户可见的对话记录，管理团队、员工、任务、业务数据、授权、审批与成果。Teloa Node 可独立部署，负责连接平台、落实执行授权、管理运行和回传事件，经 DSH 适配器使用 DSH。DSH 负责模型调用、原生会话、Agent 循环、工具执行以及引擎内扩展生命周期。
 
-平台与 Node 可同机或分别部署。Node 内的 `harness-dsh` 使用 DSH 配套的 `@deepseek-ai/cordis`，集中处理引擎升级。两端独立锁定版本，协作边界见[平台 Cordis 宿主与 Node 引擎边界](../a1-platform-host.md)。上述职责不要求各自拆成微服务，也不改变“按职责分包、包内按业务领域组织”的 A6 原则。
+平台与 Node 可同机或分别部署。Node 内的 DSH 适配器使用 DSH 配套的 `@deepseek-ai/cordis`，集中处理引擎升级。两端独立锁定版本，协作边界见[平台 Cordis 宿主与 Node 引擎边界](../a1-platform-host.md)。上述职责不要求各自拆成微服务，也不改变“按职责分包、包内按业务领域组织”的 A6 原则。
 
 **替代关系：** 本决定替代 A2-D02 中“Teloa 与 DSH 同一主进程”的要求。A2-D01 的单机 Compose 默认组合、平台目标和网页访问原则继续有效；同机默认组合也采用平台与 Node 分开的执行职责。远端节点接入不等于新增多用户、跨平台业务数据互通、平台集群或高可用能力。
 
@@ -36,7 +38,7 @@ flowchart TB
     Platform["平台执行接口<br/>授权、派发与批准记录"]
     subgraph Env["个人电脑、云虚拟机或独立工作容器"]
         Node["Teloa Node<br/>核验平台、目标与本次授权"]
-        Adapter["harness-dsh → DSH<br/>原生会话、模型、工具与创造模式"]
+        Adapter["DSH 适配器与引擎<br/>原生会话、模型、工具与创造模式"]
         Local[("本环境的原生会话、工作文件与安装配置")]
         Own["当前环境的文件、Shell 与受信 CLI"]
         Isolated["受限工具环境<br/>第三方脚本、CLI、本地 MCP"]

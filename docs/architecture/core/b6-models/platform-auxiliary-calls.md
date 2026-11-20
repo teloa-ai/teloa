@@ -2,7 +2,7 @@
 
 [B6 模型接入](../b6-model-integration.md) · [平台 Cordis 宿主](../../foundation/a1-platform-host.md) · [用量与费用](usage-accounting.md) · [Agent 模型调用位置](../../foundation/a2-teloa-node/overview.md#引擎模型和外部能力node-d02) · [确认记录](../../../../openspec/changes/archive/2026-11-20-define-work-environments-and-auxiliary-models/design.md#决策记录)
 
-**平台用内置模型客户端处理标题、下一步建议、记忆提炼和每日简报的文本汇总。** 客户端以独立于 DSH 的 Cordis 服务装配在平台可信侧，直接请求配置的模型。用户与助手对话、员工执行任务、需要调用工具或继续原生会话的工作仍由对应 Teloa Node 经 `harness-dsh` 运行 DSH。
+**平台用内置模型客户端处理标题、下一步建议、记忆提炼和每日简报的文本汇总。** 客户端以独立于 DSH 的 Cordis 服务装配在平台可信侧，直接请求配置的模型。用户与助手对话、员工执行任务、需要调用工具或继续原生会话的工作仍由对应 Teloa Node 经 DSH 适配器运行 DSH。
 
 ## 谁可以调用，能看到什么
 

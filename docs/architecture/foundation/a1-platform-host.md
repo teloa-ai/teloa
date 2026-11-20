@@ -2,7 +2,7 @@
 
 [A1 执行引擎](a1-execution-engine.md) · [A6 工程规范](a6-project-structure-and-ai-development.md#六项工程规范) · [A7 版本组合](a7-version-combinations.md#节点接入兼容补充node-d09) · [整体架构图](../diagrams/index.md#整体架构)
 
-**设计已定（A1-D08，2026-11-20）。** 平台后端独立运行上游 `cordis`。DSH Agent 只在 Teloa Node 一侧运行，`harness-dsh` 负责适配 DSH 及其配套的 `@deepseek-ai/cordis`。两端各自锁定依赖，通过 Teloa 协议协作。[确认记录](../../../openspec/changes/archive/2026-11-20-clarify-platform-cordis-host/design.md#决策记录) · [Cordis 上游](https://github.com/cordiverse/cordis) · [Node 适配包的现有依赖](../../../packages/harness-dsh/package.json)
+**设计已定（A1-D08，2026-11-20）。** 平台后端独立运行上游 `cordis`。DSH Agent 只在 Teloa Node 一侧运行，DSH 适配器处理引擎接口及其配套的 `@deepseek-ai/cordis`。两端各自锁定依赖，通过 Teloa 协议协作。[确认记录](../../../openspec/changes/archive/2026-11-20-clarify-platform-cordis-host/design.md#决策记录) · [Cordis 上游](https://github.com/cordiverse/cordis) · [旧适配包的依赖快照](../../../packages/harness-dsh/package.json)
 
 ## 平台模块怎样协作
 
@@ -17,7 +17,7 @@ flowchart LR
         Task -->|"注入"| Exec["执行服务"]
     end
     subgraph Node["Teloa Node"]
-        Gateway["节点接入"] --> Adapter["harness-dsh"] --> Agent["DSH Agent<br/>配套 Cordis"]
+        Gateway["节点接入"] --> Adapter["DSH 适配器"] --> Agent["DSH Agent<br/>配套 Cordis"]
     end
     Exec <-->|"Teloa 协议"| Gateway
 ```
@@ -38,4 +38,4 @@ flowchart LR
 | 独立装配平台模块 | 使用替代服务装配消费方并验证业务行为。停用或重装模块后，监听、定时器与连接按生命周期释放。                                                                                 |
 | 只更换 Node      | 固定同一份平台和工作台产物，分别与升级前后的 Node 验证握手、执行事件、审批与撤权、取消、原生会话接续和可见历史。升级所需修改落在 Node 侧，发布记录保留两次测试的精确组合。 |
 
-例如，DSH 改了流式回复的事件格式，由 `harness-dsh` 转换成原有 Teloa 消息，已部署的平台继续处理。若适配后仍无法兑现已有能力，按 [NODE-D09](a2-teloa-node/execution-and-data.md#版本与接入兼容node-d09) 报告不兼容并停止派发相关工作。只有 Teloa 决定新增或改变公开能力时，才另行确认协议的演进和兼容范围。
+例如，DSH 改了流式回复的事件格式，由 DSH 适配器转换成原有 Teloa 消息，已部署的平台继续处理。若适配后仍无法兑现已有能力，按 [NODE-D09](a2-teloa-node/execution-and-data.md#版本与接入兼容node-d09) 报告不兼容并停止派发相关工作。只有 Teloa 决定新增或改变公开能力时，才另行确认协议的演进和兼容范围。
