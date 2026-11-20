@@ -24,6 +24,8 @@
 
 已运行的计划遇到采集中断时，先恢复可核实的数据，再按当前条件、时效、授权和已有工作判断是否派活。用户主动暂停后由用户恢复。[B5 补数据与补动作](../core/b5-events/data-backfill.md) · [B3 暂停与恢复](../core/b3-execution/pause-and-resume.md)
 
+计划已经运行且覆盖团队全部来源时，首次接入另一个来源是否自动给其历史记录派活，仍待确认。这项选择只涉及新来源首次接入。[本轮待确认事项](../../../openspec/changes/archive/2026-11-20-define-team-package-boundaries/design.md#仍待确认)
+
 ## 派出的任务与执行记录
 
 持续计划引用任务模板，派出的任务固定使用派发时的模板版本。验收标准来自模板，验收方式在派活时确定。通知和自动提额上限沿用既有计划设置。[产品 2.19](../../product-concepts-and-boundaries.md#219-复核时补的词73) · [C5 验收](c5-tasks-and-handoffs.md) · [额度规则](../core/b3-execution/quotas-and-limits.md)

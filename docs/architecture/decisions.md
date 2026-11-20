@@ -262,4 +262,6 @@
 
 ### 首个安全运营闭环
 
-2026-11-19 用户确认手动与自动分诊、迟到告警、批准建单和首块看板四项业务规则归[安全运营团队包](../../examples/industry/安全运营/knowledge/alert-triage-handbook.md)。[A7 验收场景](foundation/a7-first-delivery.md#首个可用里程碑) · [确认记录](../../openspec/changes/archive/2026-11-19-define-soc-team-milestone/design.md#决策记录)
+2026-11-19 用户确认手动与自动分诊、迟到告警、批准建单和首块看板四项业务规则由安全运营团队包定义。[A7 验收场景](foundation/a7-first-delivery.md#首个可用里程碑) · [确认记录](../../openspec/changes/archive/2026-11-19-define-soc-team-milestone/design.md#决策记录)
+
+2026-11-20 用户确认新架构重制一份正式安全运营包，细化了跨包选取资源、调查验收和补证边界。[团队包的 12 类资源](modules/c10-distribution/team-package-resources.md) · [分诊](../teams/security-operations/triage.md) · [补证与看板](../teams/security-operations/evidence-and-dashboard.md) · [确认记录](../../openspec/changes/archive/2026-11-20-define-team-package-boundaries/design.md#决策记录)

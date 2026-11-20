@@ -16,7 +16,7 @@ A0–A8、B0–B8、[C1–C11](#业务模块)已按各议题确认的范围定�
 
 ## 讨论顺序
 
-C8、C5、C7、C4 和 C11 在 B5 之后分别完成讨论。C1 随后补齐示例团队的规则，C2、C3、C6 沿用产品原文定稿。C9 与 C10 分别确定了团队能力的使用条件和首版资源分发方式。平台核心议题已讨论至 [B8 提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)，其余议题的进度见下表。
+C8、C5、C7、C4 和 C11 在 B5 之后分别完成讨论。C1 随后补齐示例团队的规则，C2、C3、C6 沿用产品原文定稿。C9 与 C10 分别确定了团队能力的使用条件和首版资源分发方式。[业务团队包资源定义](architecture/modules/c10-distribution/team-package-resources.md)列出 12 类资源，[导入与分享](architecture/modules/c10-distribution/file-import-and-sharing.md)规定整包与跨包采用方式。平台核心议题已讨论至 [B8 提示词、评测和 AI 质量](architecture/core/b8-prompts-and-evaluation.md)，其余议题的进度见下表。
 
 ## 开工前的四份设计
 

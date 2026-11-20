@@ -20,6 +20,8 @@
 | [Teloa Node](architecture/foundation/a2-teloa-node/overview.md) · [扩展隔离](architecture/foundation/a5-extension-isolation.md)                    | 节点接入、可信边界、执行环境及扩展。         |
 | [A6 工程规范](architecture/foundation/a6-project-structure-and-ai-development.md) · [检查工具](architecture/foundation/a6-code-quality-tooling.md) | 工程职责、质量与验证约定。                   |
 | [安全运营里程碑](architecture/foundation/a7-first-delivery.md) · [旧部件复用与清理](architecture/foundation/a7-reconstruction-boundary.md)         | 首个可用闭环及交付条件。                     |
+| [业务团队包的 12 类资源](architecture/modules/c10-distribution/team-package-resources.md)                                                          | 资源的定义、团队配置及跨包采用入口。         |
+| [安全运营分诊与调查单](teams/security-operations/triage.md) · [补证与看板](teams/security-operations/evidence-and-dashboard.md)                    | 新架构首个业务团队包的正式设计。             |
 | [B4 上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md)                                                                            | 四项定稿方向与专题入口。                     |
 | [B5 事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)                                                                 | 五项定稿方向，含补数据与补动作的边界。       |
 | [B6 模型接入](architecture/core/b6-model-integration.md)                                                                                           | 主模型、辅助能力、可配置退避与用量计量。     |

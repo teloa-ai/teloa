@@ -10,3 +10,5 @@
 | [C10-D02 文件导入与分享](c10-distribution/file-import-and-sharing.md) | 社区可用文件分享或向官方投稿。显示来源与版本，同名包分别识别，账号和业务数据留在原部署。 |
 
 市场默认展示业务团队、员工、应用、技能四类，其余通过筛选查找，首页先推荐安全运营。资源从官方目录“添加”，从文件“导入”，真正部署程序时才称“安装”。[产品开箱范围](../../product-concepts-summary.md#13-开箱内容市场和要加的功能) · [B1 导入导出](../core/b1-import-and-export.md)
+
+团队包可携带或引用的 12 类资源、每个团队独立保存的设置，见[团队包资源定义](c10-distribution/team-package-resources.md)。已有团队从其他包选取所需资源时，先查看关联依赖，再按自己的连接、来源和授权准备。[文件导入与分享](c10-distribution/file-import-and-sharing.md#整包导入与选取资源)
