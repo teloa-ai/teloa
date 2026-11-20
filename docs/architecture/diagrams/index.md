@@ -15,7 +15,7 @@ flowchart TB
     subgraph Teloa["Teloa 平台可信侧"]
         Biz["平台后端 · 上游 Cordis<br/>团队、对话、任务、授权与验收"]
         Job["编排 Worker"]
-        Temp["Temporal<br/>流程进度与历史"]
+        Temp["Temporal<br/>在途流程进度，关闭后限期保留历史"]
         Store[("PostgreSQL 业务库<br/>内容文件独立保存")]
         Access["执行接口与 Node 接入"]
         Aux["平台辅助模型客户端<br/>标题、建议、记忆提炼、简报"]

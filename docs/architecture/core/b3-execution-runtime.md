@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md) · [执行与验收时序图](../diagrams/task-execution.md)
 
-架构状态：Temporal 选型与六项运行原则已定。
+Temporal 选型、六项运行原则和流程历史的保留边界均已定稿，运行验证留待实施。
 
 前置依据：[A1 引擎](../foundation/a1-execution-engine.md)、[A3 存储](../foundation/a3-data-and-storage.md)、[Teloa Node](../foundation/a2-teloa-node/overview.md)、[B2 授权与审批](b2-authorization-and-approval.md)。旧代码和历史验收只作背景，不约束本次重构兼容。
 
@@ -17,8 +17,9 @@
 | B3-D05 | 平台统一核算工作与总额度，运行和重试有边界，无法计量的费用明确说明 | [额度与运行限制](b3-execution/quotas-and-limits.md)         |
 | B3-D06 | 暂停阻止新后台工作并请求安全停止在途工作，恢复由用户明确触发       | [暂停与恢复工作](b3-execution/pause-and-resume.md)          |
 | B3-D07 | 中断后先核对，只自动重试确定安全的步骤，未知外部结果不盲目重跑     | [故障恢复与重试](b3-execution/recovery-and-retries.md)      |
+| B3-D08 | 业务事实以业务库为准。关闭的 Run 默认保留 30 天历史，用于排障      | [业务记录与流程历史保留](b3-execution/history-retention.md) |
 
-确认人：用户；日期：2026-11-18。原话：“ok，那就采用 Temporal，B3 其余部分按你前面六条建议来，先整理到文档里，具体实现和验证后续再做，企业版细节先不展开。”D02–D07 与此前六条建议顺序对应；选项、理由、范围及完整确认见[决策记录](../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录)。Temporal 已确认采用，接入验证留后续，不再把先做验证作为本次选型定稿的前置条件。
+D01–D07 由用户于 2026-11-18 确认。原话：“ok，那就采用 Temporal，B3 其余部分按你前面六条建议来，先整理到文档里，具体实现和验证后续再做，企业版细节先不展开。”D02–D07 对应当时的六条建议。D08 是 2026-11-20 对历史保留期和灾后接续的补充。[选型确认](../../../openspec/changes/archive/2026-11-18-finalize-b3-temporal-runtime/design.md#决策记录) · [补充决议](../decisions/2026-11-19-to-20.md#2026-11-20)
 
 ## 直接沿用的产品与地基
 

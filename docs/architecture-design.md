@@ -52,7 +52,7 @@ A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 
 | B0   | [核心领域模型、可见范围和状态](architecture/core/b0-domain-model.md)                | A3、A4     | 领域关系、状态与授权入口已定                    |
 | B1   | [资源、版本和变更](architecture/core/b1-resource-versioning.md)                     | A3、A4、B0 | 原则已定稿；第 2、3 项待用户明确需求才开发      |
 | B2   | [授权和审批](architecture/core/b2-authorization-and-approval.md)                    | A4、A5、B1 | 五项原则已定稿；运行实现未开始                  |
-| B3   | [执行运行时：任务执行、额度、暂停和恢复](architecture/core/b3-execution-runtime.md) | A1、A3、B2 | Temporal 与六项原则已定；实现和运行验证后续再做 |
+| B3   | [执行运行时：任务执行、额度、暂停和恢复](architecture/core/b3-execution-runtime.md) | A1、A3、B2 | Temporal 编排与历史保留规则已定，运行验证待实施 |
 | B4   | [上下文、资料检索和记忆](architecture/core/b4-context-and-memory.md)                | A3、B1、B6 | 四项方向已定，实现与效果验证后续进行            |
 | B5   | [事件、调度和通知](architecture/core/b5-events-scheduling-and-notifications.md)     | A3、B3     | 五项方向已定，运行验证后续进行                  |
 | B6   | [模型接入](architecture/core/b6-model-integration.md)                               | A1、A2、B3 | Agent 与平台辅助模型的调用边界已定，待实施验证  |

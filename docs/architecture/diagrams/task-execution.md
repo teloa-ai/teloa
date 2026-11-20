@@ -17,7 +17,7 @@ sequenceDiagram
     P->>P: 记录 taskId、executionId、员工、版本和目标环境
     P->>T: 为这次后台执行启动对应 workflowId
     W->>T: 获取流程工作
-    T-->>W: 返回流程历史和待推进步骤
+    T-->>W: 提供本次 Run 的历史，供 Worker 重放
     W->>P: Activity 经执行接口请求派发
     P->>N: 核验授权并发送已登记的开始指令
     N->>P: 按执行授权经 HTTP 分块交付报告和证据
@@ -27,9 +27,9 @@ sequenceDiagram
     N->>P: 承办员工经成果提交接口提交版本和证据
     P->>P: 核验提交权限与版本，转为待验收
     P-->>W: 提供已核实的执行记录及业务进展
-    W->>T: 返回步骤结果，由服务持久记录进度
+    W->>T: 回报步骤结果，记录本次 Run 的进度
     P-->>V: 成果已提交，可验收这一版本
-    V->>P: 提交验收决定及依据
+    V->>P: 提交验收决定及依据，存入业务库
     alt 通过
         P->>P: 固定该版成果，任务进入已完成
     else 退回
@@ -38,6 +38,8 @@ sequenceDiagram
 ```
 
 默认每个需编排的 `executionId` 关联一个稳定的 `workflowId`。Temporal 的 `runId` 可变化。定时持续计划每次触发启动新的执行；某次执行等待批准可留在原流程。工作流保持可重放，查库、派发和有外部效果的调用经 Activity 或适配入口。断线沿用原执行号，用户明确重做才产生新的执行号。[任务与执行](../core/b3-execution/task-executions.md) · [结果不确定时的核对](node-recovery.md#断线后从哪里接续)
+
+审批、外部回执和验收版本从平台业务库查询。Run 关闭后，其在线历史默认保留 30 天供排障。[B3 流程历史保留](../core/b3-execution/history-retention.md)
 
 ## 用户看到的任务状态
 
