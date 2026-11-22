@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { ControlError, pairingSchema, publicIdentity } from '@teloa/protocol/node'
-import { NodeJournal, TeloaNode } from './index.ts'
+import { NodeJournal, TeloaNode, loadOperationTargets } from './index.ts'
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -55,7 +55,13 @@ try {
             ? (process.env[variable] ?? '')
             : '',
     })
-    const node = new TeloaNode(journal, pairing, run)
+    const toolsFile = process.env.TELOA_NODE_TOOLS_FILE
+    const node = new TeloaNode(
+      journal,
+      pairing,
+      run,
+      toolsFile ? await loadOperationTargets(toolsFile) : undefined,
+    )
     const shutdown = new AbortController()
     const stop = () => shutdown.abort()
     process.once('SIGTERM', stop)

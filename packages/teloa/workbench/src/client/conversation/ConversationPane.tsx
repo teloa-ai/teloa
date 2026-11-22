@@ -1,9 +1,11 @@
-import { useLayoutEffect, useRef } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import type { VisibleMessage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
 import { Composer } from './Composer.tsx'
+import { WorkApproval } from './approval/WorkApproval.tsx'
+import { Button } from './primitives/Button.tsx'
 import { MarkdownText } from './primitives/markdown/MarkdownText.tsx'
 import { markdownLabels } from './markdown-labels.ts'
 import type { useWorkbenchChat } from './chat-client.ts'
@@ -59,8 +61,16 @@ export function ConversationPane({
   chat: ReturnType<typeof useWorkbenchChat>
   home: boolean
 }) {
-  const { locale } = useI18n()
+  const { locale, t } = useI18n()
   const hero = !chat.messages.length && !chat.preview.length
+  const [preferredGrant, setPreferredGrant] = useState('')
+  const grant = chat.grants.find((g) => g.id === preferredGrant) ?? chat.grants[0]
+  const approval = chat.work.find(
+    (work) =>
+      work.approval === 'pending' &&
+      work.state === 'waiting-approval' &&
+      Date.parse(work.expiresAt) > Date.now(),
+  )
   const scroller = useRef<HTMLDivElement>(null)
   const nearEnd = useRef(true)
   useLayoutEffect(() => {
@@ -114,9 +124,40 @@ export function ConversationPane({
               {!hero && (
                 <div className={flow.root}>
                   <div className={flow.column} role="log" aria-live="off">
-                    {chat.messages.map((item) => (
-                      <Row key={item.id} id={item.id} role={item.role} text={item.body} />
-                    ))}
+                    {chat.messages.map((item) => {
+                      const work =
+                        item.role === 'user'
+                          ? chat.work.find((w) => w.executionId === item.executionId)
+                          : undefined
+                      return (
+                        <Fragment key={item.id}>
+                          <Row id={item.id} role={item.role} text={item.body} />
+                          {work && (
+                            <details data-work-operation={work.operationId}>
+                              <summary>
+                                {zh ? '审批记录' : 'Approval record'} · {work.title}
+                              </summary>
+                              <p>
+                                {work.tool.action} · {work.tool.target} · {work.tool.account}
+                              </p>
+                              <p>
+                                {work.approval} · {work.state}
+                              </p>
+                              {work.reason && (
+                                <p>
+                                  {work.reason === 'connection_lost_after_permit'
+                                    ? zh
+                                      ? '连接已断开，等待核对原操作。'
+                                      : 'Connection lost; waiting to verify the original operation.'
+                                    : work.reason}
+                                </p>
+                              )}
+                              {work.receipt && <p>{work.receipt}</p>}
+                            </details>
+                          )}
+                        </Fragment>
+                      )
+                    })}
                     {chat.preview
                       .filter((item) => !chat.messages.some((m) => m.id === item.id))
                       .map((item) => (
@@ -146,16 +187,50 @@ export function ConversationPane({
                           : 'Request did not complete. You can retry.')}
                     </div>
                   )}
-                  <Composer
-                    locale={locale}
-                    enabled={!!chat.id && !chat.sending}
-                    hero={hero}
-                    text={chat.draft}
-                    change={chat.setDraft}
-                    submit={(text) => {
-                      void chat.send(text)
-                    }}
-                  />
+                  {approval ? (
+                    <WorkApproval
+                      key={approval.approvalId}
+                      record={approval}
+                      decide={chat.decide}
+                    />
+                  ) : (
+                    <Composer
+                      locale={locale}
+                      enabled={!!chat.id && !chat.sending}
+                      hero={hero}
+                      text={chat.draft}
+                      change={chat.setDraft}
+                      tools={
+                        grant && (
+                          <>
+                            {chat.grants.length > 1 && (
+                              <select
+                                aria-label={zh ? '交办目标' : 'Task target'}
+                                value={grant.id}
+                                onChange={(event) => setPreferredGrant(event.target.value)}
+                              >
+                                {chat.grants.map((choice) => (
+                                  <option key={choice.id} value={choice.id}>
+                                    {choice.tool} · {choice.target} · {choice.account}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <Button
+                              variant="ghost"
+                              disabled={!chat.draft.trim() || chat.sending}
+                              onClick={() => void chat.send(chat.draft, grant.id)}
+                            >
+                              {t('home.action.newTask')}
+                            </Button>
+                          </>
+                        )
+                      }
+                      submit={(text) => {
+                        void chat.send(text)
+                      }}
+                    />
+                  )}
                 </div>
               </div>
             </div>

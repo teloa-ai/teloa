@@ -15,12 +15,14 @@ import type { Database } from '../storage/index.ts'
 import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
+import { recordOperationOutcome } from '../orchestration/index.ts'
 
 type Scope = { userId: string; workspace: { id: string } }
 type Ack = Extract<ControlFrame, { type: 'ack' }>
 type Delta = Extract<ControlFrame, { type: 'messageDelta' }>
 type Snapshot = Extract<ControlFrame, { type: 'snapshot' }>
 interface RunRow {
+  task_id: string | null
   id: string
   conversation_id: string
   input_id: string
@@ -83,7 +85,7 @@ export class Executions {
         )
       ).rows[0]
       if (prior) {
-        if (prior.body !== text || prior.requested_environment !== requested)
+        if (prior.task_id || prior.body !== text || prior.requested_environment !== requested)
           throw new HttpError(409, 'request_conflict')
         return response(prior)
       }
@@ -163,10 +165,15 @@ export class Executions {
     if (!row) throw new ControlError('execution_scope_rejected')
     return row
   }
-  async dispatch(b: Binding, id: string, knownByNode = false): Promise<ControlFrame | undefined> {
+  async dispatch(
+    b: Binding,
+    id: string,
+    knownByNode = false,
+    allowOperation = true,
+  ): Promise<ControlFrame | undefined> {
     return this.db.transaction(async (client) => {
       const run = await this.locked(client, b, id)
-      if (terminal.includes(run.state)) return
+      if (terminal.includes(run.state) || (run.task_id && !allowOperation)) return
       const row = (
         await client.query<{
           id: string
@@ -224,6 +231,8 @@ export class Executions {
     return this.db.transaction(async (client) => {
       const row = await this.locked(client, b, frame.executionId)
       if (terminal.includes(row.state)) return false
+      // Re-sending this preparation only requests a fresh platform check. An issued operation can only be inspected.
+      if (row.task_id && frame.lastSeq >= Number(row.through_seq)) return true
       if (
         frame.state === 'unknown' ||
         frame.state === 'needs-review' ||
@@ -281,7 +290,10 @@ export class Executions {
         if (!next) break
         const data = next.payload.data
         if (terminal.includes(run.state)) throw new ControlError('event_after_completion')
-        if (data.kind === 'messageCommitted') {
+        if (data.kind === 'operationOutcome') {
+          run.state = await recordOperationOutcome(client, b, run.id, data)
+        } else if (data.kind === 'messageCommitted') {
+          if (run.task_id) throw new ControlError('unexpected_background_message')
           if (data.messageId !== run.reply_id) throw new ControlError('message_scope_rejected')
           await saveExecutionMessage(client, {
             workspaceId: b.workspaceId,
@@ -292,6 +304,8 @@ export class Executions {
             text: data.text,
           })
         } else {
+          if (run.task_id && !['started', 'progress'].includes(data.kind))
+            throw new ControlError('operation_receipt_required')
           run.state = data.kind === 'started' || data.kind === 'progress' ? 'running' : data.kind
           await appendWorkbenchChange(client, b.workspaceId, {
             kind: 'executionChanged',
@@ -305,7 +319,7 @@ export class Executions {
       }
       if (applied.length)
         await client.query(
-          'UPDATE executions SET through_seq=$2,state=$3,review_reason=NULL WHERE id=$1',
+          "UPDATE executions SET through_seq=$2,state=$3,review_reason=CASE WHEN $3='needs-review' THEN review_reason END WHERE id=$1",
           [run.id, through, run.state],
         )
       return { run, through, applied }

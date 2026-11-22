@@ -49,7 +49,8 @@ export function forbiddenLayer(from, to) {
 
 function installedManifest(from, name) {
   const req = createRequire(join(from, 'package.json'))
-  for (const dir of req.resolve.paths(name) ?? []) {
+  // A published package can share a name with a Node builtin, such as webpack's browser dependency "events".
+  for (const dir of req.resolve.paths(name + '/package.json') ?? []) {
     const file = join(dir, name, 'package.json')
     if (existsSync(file)) return realpathSync(file)
   }

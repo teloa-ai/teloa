@@ -17,6 +17,8 @@
     "ws": "8.21.3"
   },
   "devDependencies": {
+    "@types/node": "24.0.0",
+    "typescript": "5.9.3",
     "@types/ws": "8.18.1"
   },
   "optionalDependencies": {

@@ -1,0 +1,21 @@
+services:
+  assistant:
+    environment:
+      TELOA_NODE_TOOLS_FILE: /etc/teloa/test-tools.json
+    volumes:
+      - ../../tests/community/background/tools.json:/etc/teloa/test-tools.json:ro
+    networks: [control, test-targets]
+  test-target:
+    image: node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    networks: [test-targets]
+    ports: ['127.0.0.1::9082']
+    entrypoint: [node, /srv/target.mjs]
+    volumes:
+      - ../../tests/community/background/target.mjs:/srv/target.mjs:ro
+networks:
+  test-targets: {}

@@ -5,6 +5,7 @@ import { storagePlugin } from './domains/storage/index.ts'
 import { conversationsPlugin } from './domains/conversations/index.ts'
 import { nodesPlugin } from './domains/nodes/index.ts'
 import { executionsPlugin } from './domains/executions/index.ts'
+import { approvalsPlugin } from './domains/approvals/index.ts'
 import { workbenchEventsPlugin } from './domains/workbench-events/index.ts'
 import type { KeyObject } from 'node:crypto'
 
@@ -19,6 +20,7 @@ export async function createPlatform(options: {
   ctx.plugin(identityPlugin, { secureCookies: options.secureCookies ?? false })
   ctx.plugin(conversationsPlugin)
   ctx.plugin(executionsPlugin)
+  ctx.plugin(approvalsPlugin)
   ctx.plugin(workbenchEventsPlugin)
   if (options.nodeSigningKey) ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
   try {

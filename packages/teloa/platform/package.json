@@ -7,6 +7,10 @@
     ".": {
       "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
+    },
+    "./orchestration": {
+      "types": "./lib/domains/orchestration/index.d.ts",
+      "default": "./lib/domains/orchestration/index.js"
     }
   },
   "dependencies": {

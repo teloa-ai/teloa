@@ -81,6 +81,39 @@ const migrations = [
    CREATE UNIQUE INDEX primary_assistant_conversation ON conversations(owner_id,workspace_id) WHERE is_primary_assistant;`,
   `ALTER TABLE node_bindings ADD COLUMN deployment_default boolean NOT NULL DEFAULT false;
    CREATE UNIQUE INDEX one_deployment_default ON node_bindings(deployment_default) WHERE deployment_default;`,
+  `CREATE TABLE tool_grants (
+    id uuid PRIMARY KEY, owner_id uuid NOT NULL REFERENCES deployment_users, workspace_id uuid NOT NULL REFERENCES workspaces,
+    environment_id uuid NOT NULL REFERENCES node_bindings(environment_id), tool text NOT NULL, action text NOT NULL,
+    target text NOT NULL, account text NOT NULL, revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE UNIQUE INDEX active_tool_grant ON tool_grants(owner_id,workspace_id,environment_id,tool,action,target,account) WHERE revoked_at IS NULL;
+  CREATE TABLE work_tasks (
+    id uuid PRIMARY KEY, team_id uuid NOT NULL REFERENCES teams, conversation_id uuid NOT NULL REFERENCES conversations,
+    title text NOT NULL, state text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+  );
+  ALTER TABLE executions ADD COLUMN task_id uuid REFERENCES work_tasks, ADD COLUMN workflow_id text UNIQUE, ADD COLUMN workflow_run_id uuid;
+  CREATE TABLE work_operations (
+    id uuid PRIMARY KEY, execution_id uuid UNIQUE NOT NULL REFERENCES executions,
+    grant_id uuid NOT NULL REFERENCES tool_grants, environment_id uuid NOT NULL REFERENCES node_bindings(environment_id),
+    identity jsonb NOT NULL, parameters jsonb NOT NULL, digest text NOT NULL, state text NOT NULL DEFAULT 'waiting',
+    issued_at timestamptz, receipt text, reason text
+  );
+  CREATE TABLE work_approvals (
+    id uuid PRIMARY KEY, operation_id uuid UNIQUE NOT NULL REFERENCES work_operations,
+    owner_id uuid NOT NULL REFERENCES deployment_users, state text NOT NULL DEFAULT 'pending',
+    expires_at timestamptz NOT NULL, decided_by uuid REFERENCES deployment_users,
+    decided_at timestamptz, decision_digest text, note text
+  );
+  CREATE TABLE approval_decisions (
+    id uuid PRIMARY KEY, approval_id uuid NOT NULL REFERENCES work_approvals, decision text NOT NULL,
+    digest text NOT NULL, actor_id uuid NOT NULL REFERENCES deployment_users, note text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(approval_id,decision)
+  );
+  CREATE TABLE workflow_notifications (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, execution_id uuid NOT NULL REFERENCES executions,
+    kind text NOT NULL CHECK(kind IN ('start','refresh')), lease uuid, lease_until timestamptz, delivered_at timestamptz
+  );
+  CREATE INDEX workflow_pending ON workflow_notifications(id) WHERE delivered_at IS NULL;`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -2,6 +2,8 @@ import { once } from 'node:events'
 import { WebSocket } from 'ws'
 import {
   chatCapability,
+  operationCapability,
+  operationDigest,
   connectionNonce,
   ControlError,
   controlLimit,
@@ -22,6 +24,9 @@ import {
   type ChatDriver,
 } from '@teloa/protocol/node'
 import { NodeJournal } from './journal.ts'
+import type { OperationDriver, ToolPermit } from './operations.ts'
+export { loadOperationTargets } from './operations.ts'
+export type { OperationDriver, ToolPermit } from './operations.ts'
 
 export { NodeJournal } from './journal.ts'
 export type { ChatTurn, ChatDriver } from '@teloa/protocol/node'
@@ -30,17 +35,26 @@ export class TeloaNode {
   private readonly journal: NodeJournal
   readonly pairing: Pairing
   private readonly runChat: ChatDriver
+  private readonly operationDriver: OperationDriver | undefined
+  private readonly operations = new Map<string, { operationId: string; digest: string }>()
+  private readonly operationJobs = new Set<Promise<void>>()
   private readonly jobs = new Map<string, AbortController>()
   private readonly conversationTails = new Map<string, Promise<void>>()
   private readonly queued = new Set<string>()
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
-  constructor(journal: NodeJournal, pairing: Pairing, runChat: ChatDriver) {
+  constructor(
+    journal: NodeJournal,
+    pairing: Pairing,
+    runChat: ChatDriver,
+    operationDriver?: OperationDriver,
+  ) {
     this.pairing = pairingSchema.parse(pairing)
     if (publicIdentity(journal.key) !== pairing.nodeKey)
       throw new ControlError('pairing_for_different_node')
     this.journal = journal
     this.runChat = runChat
+    this.operationDriver = operationDriver
   }
   async connect(endpoint: string, onReady?: () => void, signal?: AbortSignal) {
     const url = new URL(endpoint)
@@ -76,7 +90,7 @@ export class TeloaNode {
       nodeId: this.pairing.binding.nodeId,
       nonce: connectionNonce(),
       versions: [protocolVersion],
-      capabilities: [chatCapability],
+      capabilities: this.operationDriver ? [chatCapability, operationCapability] : [chatCapability],
     }
     const deadline = setTimeout(() => socket.close(1008, 'pairing_timeout'), 10_000).unref()
     const frames = readControlFrames(socket)
@@ -88,8 +102,8 @@ export class TeloaNode {
       const challenge = first.value
       if (
         !sameBinding(challenge.binding, this.pairing.binding) ||
-        challenge.capabilities.length !== 1 ||
-        challenge.capabilities[0] !== chatCapability
+        !challenge.capabilities.includes(chatCapability) ||
+        challenge.capabilities.some((cap) => !hello.capabilities.includes(cap))
       )
         throw new ControlError('platform_scope_rejected')
       verifyHandshake(this.pairing.platformKey, 'platform', hello, challenge, challenge.signature)
@@ -151,6 +165,31 @@ export class TeloaNode {
       this.journal.acknowledge(binding, frame.executionId, frame.through)
       const last = this.lastReplayed.get(frame.executionId)
       if (last !== undefined && frame.through >= last) this.replay(frame.executionId, frame.through)
+    } else if (frame.type === 'operationPermit') {
+      const expected = this.operations.get(frame.executionId)
+      if (
+        !this.operationDriver ||
+        !expected ||
+        expected.operationId !== frame.operationId ||
+        expected.digest !== frame.digest ||
+        operationDigest({
+          operationId: frame.operationId,
+          executionId: frame.executionId,
+          environmentId: binding.environmentId,
+          grantId: frame.grantId,
+          identity: frame.identity,
+          parameters: frame.parameters,
+        }) !== frame.digest
+      )
+        throw new ControlError('operation_permit_mismatch')
+      if (!this.jobs.has(frame.executionId)) {
+        const job = this.performOperation(frame, this.operationDriver)
+          .catch(() => this.active?.close(1011, 'operation_journal_unavailable'))
+          .finally(() => this.operationJobs.delete(job))
+        this.operationJobs.add(job)
+      }
+    } else if (frame.type === 'operationDenied') {
+      this.operations.delete(frame.executionId)
     } else if (frame.type === 'reconcile') {
       const snapshot = this.journal.snapshot(binding, frame.executionId)
       if (snapshot.state === 'running' && !this.jobs.has(frame.executionId))
@@ -162,6 +201,16 @@ export class TeloaNode {
       this.send({ type: 'ack', executionId: frame.executionId, commandId: frame.commandId, status })
       if (status === 'rejected') return
       const state = this.journal.snapshot(binding, frame.executionId).state
+      if (
+        frame.action.kind === 'prepareOperation' &&
+        state !== 'finished' &&
+        this.operationDriver &&
+        !this.jobs.has(frame.executionId)
+      ) {
+        const { operationId, digest } = frame.action
+        this.operations.set(frame.executionId, { operationId, digest })
+        this.send({ type: 'operationCheck', executionId: frame.executionId, operationId, digest })
+      }
       if (
         frame.action.kind === 'start' &&
         state === 'accepted' &&
@@ -202,6 +251,43 @@ export class TeloaNode {
     delete this.active
     for (const controller of this.jobs.values()) controller.abort()
     await Promise.allSettled(this.conversationTails.values())
+    await Promise.allSettled(this.operationJobs)
+  }
+  private async performOperation(permit: ToolPermit, driver: OperationDriver) {
+    const id = permit.executionId,
+      controller = new AbortController()
+    this.jobs.set(id, controller)
+    try {
+      const prior = this.journal.snapshot(this.pairing.binding, id)
+      if (prior.state === 'finished') return
+      if (prior.state === 'accepted') this.record(id, { kind: 'started' })
+      if (permit.mode === 'write' && prior.state === 'accepted') {
+        try {
+          await driver.write(permit, controller.signal)
+        } catch {
+          /* A missing response still requires an independent read-back. */
+        }
+      }
+      if (controller.signal.aborted || this.active?.readyState !== WebSocket.OPEN) return
+      let receipt: string | undefined
+      try {
+        receipt = await driver.inspect(permit, controller.signal)
+      } catch {
+        /* Keep the original operation for manual verification. */
+      }
+      if (controller.signal.aborted || this.active?.readyState !== WebSocket.OPEN) return
+      this.record(id, {
+        kind: 'operationOutcome',
+        operationId: permit.operationId,
+        digest: permit.digest,
+        result: receipt
+          ? { status: 'confirmed', receipt }
+          : { status: 'unverified', reason: 'external_receipt_unavailable' },
+      })
+    } finally {
+      this.jobs.delete(id)
+      this.operations.delete(id)
+    }
   }
   private async start(
     command: ExecutionCommand,

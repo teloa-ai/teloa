@@ -21,6 +21,7 @@ interface Props {
   hero: boolean
   change: (value: string) => void
   submit: (text: string) => void
+  tools?: React.ReactNode
 }
 export function Composer(props: Props) {
   const [editor] = useState(() =>
@@ -93,7 +94,7 @@ export function Composer(props: Props) {
           showPlaceholder={!props.text}
         />
         <div className={css.row}>
-          <div className={css.tools} />
+          <div className={css.tools}>{props.tools}</div>
           <div className={css.trailing}>
             <button
               type="button"

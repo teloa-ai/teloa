@@ -9,9 +9,14 @@ COPY packages/teloa/platform/package.json packages/teloa/platform/
 COPY packages/teloa/workbench/package.json packages/teloa/workbench/
 COPY deploy/community/isolate-build.cjs /opt/teloa-build/isolate-build.cjs
 RUN node /opt/teloa-build/isolate-build.cjs && pnpm install --frozen-lockfile
-COPY packages/teloa/protocol packages/teloa/protocol
-COPY packages/teloa/platform packages/teloa/platform
-COPY packages/teloa/workbench packages/teloa/workbench
+COPY packages/teloa/protocol/tsconfig*.json packages/teloa/protocol/
+COPY packages/teloa/protocol/src packages/teloa/protocol/src
+COPY packages/teloa/platform/tsconfig*.json packages/teloa/platform/
+COPY packages/teloa/platform/src packages/teloa/platform/src
+COPY packages/teloa/workbench/tsconfig*.json packages/teloa/workbench/
+COPY packages/teloa/workbench/src packages/teloa/workbench/src
+COPY packages/teloa/workbench/index.html packages/teloa/workbench/
+COPY packages/teloa/workbench/public packages/teloa/workbench/public
 COPY scripts/architecture/workbench.vite.mjs scripts/architecture/workspace.mjs scripts/architecture/
 RUN pnpm --config.verify-deps-before-run=false --filter @teloa/platform... --filter @teloa/workbench build \
  && pnpm --filter @teloa/platform deploy --legacy --prod /opt/release \

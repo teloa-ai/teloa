@@ -4,6 +4,8 @@ import type {
   VisibleMessage,
   WorkbenchNotice,
   WorkbenchSubscription,
+  BackgroundRecord,
+  ToolIdentity,
 } from '@teloa/protocol'
 import { SharedWorkbenchEvents } from '../feeds/shared-events.ts'
 
@@ -11,6 +13,7 @@ type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
 interface DraftRequest {
   requestId: string
   text: string
+  grantId?: string
 }
 interface Selection {
   id: string
@@ -60,6 +63,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
   const [state, setState] = useState('')
   const [sending, setSending] = useState(false)
   const [attention, setAttention] = useState(0)
+  const [work, setWork] = useState<BackgroundRecord[]>([])
+  const [grants, setGrants] = useState<(ToolIdentity & { id: string; environmentId: string })[]>([])
   const feed = useRef<SharedWorkbenchEvents>()
   const row = useRef<Selection>()
   const pending = useRef<DraftRequest>()
@@ -74,6 +79,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
     setDirectory([])
     setDraft('')
     setAttention(0)
+    setWork([])
+    setGrants([])
     setState('')
     setSending(false)
   }, [])
@@ -123,6 +130,30 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
       current.fetching = false
     }
   }
+  const refreshWork = async () => {
+    const selection = row.current
+    if (!selection) return
+    const [records, available] = await Promise.all([
+      api<{ work: BackgroundRecord[] }>('/conversations/' + selection.id + '/work'),
+      api<{ grants: (ToolIdentity & { id: string; environmentId: string })[] }>('/api/tool-grants'),
+    ])
+    if (row.current === selection) {
+      setWork(records.work)
+      setGrants(available.grants)
+    }
+  }
+  const decide = async (item: BackgroundRecord, decision: 'approved' | 'rejected') => {
+    try {
+      await api('/api/approvals/' + item.approvalId + '/decisions', {
+        decision,
+        digest: item.digest,
+      })
+      await refreshWork()
+    } catch (reason) {
+      fail(reason)
+      throw reason
+    }
+  }
   const select = (next: string, remember = true) => {
     if (row.current?.id === next) return
     const current = {
@@ -136,6 +167,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
     setId(next)
     setMessages([])
     setPreview([])
+    setWork([])
     setError('')
     setState('')
     setSending(false)
@@ -151,11 +183,13 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
     if (remember) history.replaceState(null, '', '#conversation=' + next)
     feed.current?.watch([next])
     void refresh()
+    void refreshWork().catch(fail)
   }
   const snapshot = (value: WorkbenchSubscription) => {
     setAttention(value.attention.pending)
     const current = row.current
     if (current) {
+      void refreshWork().catch(fail)
       const topic = value.conversations.find((item) => item.conversationId === current.id)
       if (topic) {
         setState(topic.latestExecution?.state ?? '')
@@ -181,6 +215,11 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
       const entry = value.change
       if (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id)
         setState(entry.state)
+      if (
+        entry.kind === 'attentionChanged' ||
+        (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id)
+      )
+        void refreshWork().catch(fail)
       if (entry.kind === 'messageChanged') {
         void refresh()
         void list().catch(fail)
@@ -257,14 +296,16 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
       window.removeEventListener('hashchange', onHash)
     }
   }, [scope])
-  const send = async (value = draft) => {
+  const send = async (value = draft, grantId?: string) => {
     const current = row.current,
       text = value.trim()
     if (!current || !text || sending) return false
     setError('')
     setSending(true)
     const input =
-      pending.current?.text === text ? pending.current : { requestId: crypto.randomUUID(), text }
+      pending.current?.text === text && pending.current.grantId === grantId
+        ? pending.current
+        : { requestId: crypto.randomUUID(), text, ...(grantId ? { grantId } : {}) }
     pending.current = input
     try {
       sessionStorage.setItem(key(current.id), JSON.stringify(input))
@@ -272,7 +313,19 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
       /* RAM still protects retries in this tab. */
     }
     try {
-      await api('/conversations/' + current.id + '/messages', input)
+      if (grantId) {
+        await api('/conversations/' + current.id + '/work', {
+          requestId: input.requestId,
+          grantId,
+          title: text.slice(0, 256),
+          parameters: { text },
+        })
+        await refreshWork()
+      } else
+        await api('/conversations/' + current.id + '/messages', {
+          requestId: input.requestId,
+          text,
+        })
       try {
         sessionStorage.removeItem(key(current.id))
       } catch {
@@ -311,6 +364,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
     create,
     select,
     attention,
+    work,
+    grants,
+    decide,
     state,
     error,
   }

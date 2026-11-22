@@ -1,9 +1,11 @@
 import { z } from 'zod'
+import { toolIdentity } from '../workbench/background.ts'
 
 export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const protocolVersion = 1
 export const chatCapability = 'assistant-chat'
+export const operationCapability = 'approved-tool'
 const id = z.uuid()
 const nonce = z.string().regex(/^[A-Za-z0-9_-]{43}$/u)
 const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/u)
@@ -65,6 +67,11 @@ const command = z.strictObject({
       text: z.string().min(1),
     }),
     z.strictObject({ kind: z.literal('cancel') }),
+    z.strictObject({
+      kind: z.literal('prepareOperation'),
+      operationId: id,
+      digest: z.string().regex(/^[0-9a-f]{64}$/),
+    }),
   ]),
 })
 export type ExecutionCommand = z.infer<typeof command>
@@ -81,6 +88,15 @@ const event = z.strictObject({
     z.strictObject({ kind: z.literal('completed') }),
     z.strictObject({ kind: z.literal('cancelled') }),
     z.strictObject({ kind: z.literal('failed'), reason: z.string().min(1).max(512) }),
+    z.strictObject({
+      kind: z.literal('operationOutcome'),
+      operationId: id,
+      digest: z.string().regex(/^[0-9a-f]{64}$/),
+      result: z.discriminatedUnion('status', [
+        z.strictObject({ status: z.literal('confirmed'), receipt: z.string().min(1).max(2048) }),
+        z.strictObject({ status: z.literal('unverified'), reason: z.string().min(1).max(512) }),
+      ]),
+    }),
   ]),
 })
 export type PersistentEvent = z.infer<typeof event>
@@ -125,6 +141,23 @@ const controlFrame = z.union([
   received,
   reconcile,
   snapshot,
+  z.strictObject({
+    type: z.literal('operationCheck'),
+    executionId: id,
+    operationId: id,
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+  z.strictObject({
+    type: z.literal('operationPermit'),
+    mode: z.enum(['write', 'inspect']),
+    executionId: id,
+    operationId: id,
+    grantId: id,
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    identity: toolIdentity,
+    parameters: z.record(z.string(), z.json()),
+  }),
+  z.strictObject({ type: z.literal('operationDenied'), executionId: id, operationId: id }),
 ])
 export type ControlFrame = z.infer<typeof controlFrame>
 

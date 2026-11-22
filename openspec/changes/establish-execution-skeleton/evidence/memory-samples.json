@@ -1,0 +1,132 @@
+{
+  "system": {
+    "architecture": "aarch64",
+    "cpus": 8,
+    "memoryBytes": 12480589824,
+    "system": "linux"
+  },
+  "source": "docker stats --no-stream; bytes; one snapshot across services",
+  "interval": "one Docker statistics sample followed by 300 ms",
+  "teamEnvironments": 0,
+  "model": "external when requested",
+  "excluded": ["test-target", "test browser and host verification process"],
+  "samples": [
+    {
+      "time": "2026-11-22T19:55:00.211Z",
+      "stage": "idle",
+      "bytes": {
+        "platform": 52051313,
+        "database": 79891005,
+        "temporal": 79901491,
+        "worker": 140718899,
+        "assistant": 30912020,
+        "test-target": 19388170
+      },
+      "total": 383474728
+    },
+    {
+      "time": "2026-11-22T19:55:02.657Z",
+      "stage": "idle",
+      "bytes": {
+        "platform": 51852083,
+        "database": 83770737,
+        "temporal": 82732646,
+        "worker": 140823757,
+        "assistant": 30912020,
+        "test-target": 19388170
+      },
+      "total": 390091243
+    },
+    {
+      "time": "2026-11-22T19:55:04.736Z",
+      "stage": "assistant",
+      "bytes": {
+        "platform": 52145684,
+        "database": 84745912,
+        "temporal": 82868961,
+        "worker": 140614042,
+        "assistant": 217055232,
+        "test-target": 19388170
+      },
+      "total": 577429831
+    },
+    {
+      "time": "2026-11-22T19:55:06.784Z",
+      "stage": "assistant",
+      "bytes": {
+        "platform": 52544143,
+        "database": 86559949,
+        "temporal": 82543903,
+        "worker": 0,
+        "assistant": 66448261,
+        "test-target": 19503514
+      },
+      "total": 288096256
+    },
+    {
+      "time": "2026-11-22T19:55:08.851Z",
+      "stage": "approval",
+      "bytes": {
+        "platform": 54672753,
+        "database": 76241961,
+        "temporal": 83078676,
+        "worker": 0,
+        "assistant": 66448261,
+        "test-target": 19524485
+      },
+      "total": 280441651
+    },
+    {
+      "time": "2026-11-22T19:55:10.861Z",
+      "stage": "approval",
+      "bytes": {
+        "platform": 54672753,
+        "database": 76525076,
+        "temporal": 82134958,
+        "worker": 0,
+        "assistant": 66437775,
+        "test-target": 19555942
+      },
+      "total": 279770562
+    },
+    {
+      "time": "2026-11-22T19:55:12.905Z",
+      "stage": "approval",
+      "bytes": {
+        "platform": 56025416,
+        "database": 81086382,
+        "temporal": 82984305,
+        "worker": 183186227,
+        "assistant": 0,
+        "test-target": 19713229
+      },
+      "total": 403282330
+    },
+    {
+      "time": "2026-11-22T19:55:14.946Z",
+      "stage": "reconcile",
+      "bytes": {
+        "platform": 55113155,
+        "database": 81317069,
+        "temporal": 83235963,
+        "worker": 183186227,
+        "assistant": 0,
+        "test-target": 19734200
+      },
+      "total": 402852414
+    },
+    {
+      "time": "2026-11-22T19:55:16.963Z",
+      "stage": "reconcile",
+      "bytes": {
+        "platform": 55050240,
+        "database": 83351306,
+        "temporal": 84620083,
+        "worker": 184654234,
+        "assistant": 32579256,
+        "test-target": 19776143
+      },
+      "total": 440255119
+    }
+  ]
+}

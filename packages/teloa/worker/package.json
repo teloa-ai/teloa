@@ -1,0 +1,25 @@
+{
+  "name": "@teloa/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "lib"
+  ],
+  "dependencies": {
+    "@teloa/platform": "workspace:*",
+    "@temporalio/client": "1.26.0",
+    "@temporalio/worker": "1.26.0",
+    "@temporalio/workflow": "1.26.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.0.0",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node lib/bundle.js",
+    "typecheck": "tsc --noEmit",
+    "start": "node lib/server.js",
+    "replay": "node --test tests/history-replay.test.mjs"
+  }
+}

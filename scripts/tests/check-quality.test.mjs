@@ -221,7 +221,13 @@ test('workspace boundaries check resolved aliases, public services, load forms a
   )
   repo.write(
     repos + 'platform/node_modules/transport/package.json',
-    manifest('transport', { dependencies: { runtime: 'npm:@deepseek-ai/dsh@1.0.0' } }),
+    manifest('transport', {
+      dependencies: { runtime: 'npm:@deepseek-ai/dsh@1.0.0', events: '3.3.0' },
+    }),
+  )
+  repo.write(
+    repos + 'platform/node_modules/transport/node_modules/events/package.json',
+    manifest('events'),
   )
   repo.write(
     repos + 'platform/node_modules/transport/node_modules/runtime/package.json',
@@ -230,4 +236,5 @@ test('workspace boundaries check resolved aliases, public services, load forms a
   const indirect = repo.run()
   assert.notEqual(indirect.status, 0)
   assert.match(indirect.stderr, /platform → transport → runtime/)
+  assert.doesNotMatch(indirect.stderr, /transport → events/)
 })

@@ -135,7 +135,7 @@ export class NodeJournal {
       const known = this.db
         .prepare('SELECT state FROM executions WHERE scope=? AND id=?')
         .get(scope, command.executionId)
-      if (command.action.kind === 'start') {
+      if (command.action.kind === 'start' || command.action.kind === 'prepareOperation') {
         if (known) return 'rejected'
         this.db
           .prepare("INSERT INTO executions(scope,id,state) VALUES(?,?,'accepted')")
@@ -178,7 +178,7 @@ export class NodeJournal {
       this.db
         .prepare('INSERT INTO events(scope,execution_id,seq,payload) VALUES(?,?,?,?)')
         .run(scope, executionId, event.seq, encodeControl(event))
-      const state = ['completed', 'failed', 'cancelled'].includes(data.kind)
+      const state = ['completed', 'failed', 'cancelled', 'operationOutcome'].includes(data.kind)
         ? 'finished'
         : 'running'
       this.db

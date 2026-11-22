@@ -1,42 +1,16 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { firefox } from 'playwright'
+import { isolatedCompose } from './compose-project.mjs'
 
 const key = process.env.DEEPSEEK_API_KEY
 assert.ok(key, 'Set DEEPSEEK_API_KEY to run the opt-in model acceptance')
-const project = 'teloa-test-' + randomUUID().slice(0, 12)
-const env = {
-  ...process.env,
-  TELOA_PLATFORM_IMAGE: process.argv[2] ?? 'teloa-platform:verification',
-  TELOA_NODE_IMAGE: process.argv[3] ?? 'teloa-node:verification',
-  TELOA_WEB_PORT: '0',
-  TELOA_BIND_ADDRESS: '127.0.0.1',
-  TELOA_ASSISTANT_MODEL_KEY_FILE: '/tmp/teloa-verification-model',
-}
-delete env.DEEPSEEK_API_KEY
-
-async function docker(args, input) {
-  const child = spawn('docker', args, { stdio: ['pipe', 'pipe', 'pipe'], env })
-  const done = once(child, 'close')
-  let output = '',
-    error = ''
-  child.stdout.on('data', (s) => {
-    output = (output + s).slice(-16000)
-  })
-  child.stderr.on('data', (s) => {
-    error = (error + s).slice(-4000)
-  })
-  child.stdin.on('error', () => {})
-  child.stdin.end(input)
-  const [code] = await done
-  if (code !== 0) throw new Error('Docker command failed: ' + error.replaceAll(key, '[redacted]'))
-  return output.trim()
-}
-const compose = (args, input) =>
-  docker(['compose', '-f', 'deploy/community/compose.yaml', '-p', project, ...args], input)
+const { project, docker, compose } = isolatedCompose({
+  platform: process.argv[2],
+  node: process.argv[3],
+  environment: { TELOA_ASSISTANT_MODEL_KEY_FILE: '/tmp/teloa-verification-model' },
+})
 async function configureModel() {
   await compose(
     ['exec', '-T', 'assistant', 'sh', '-ec', 'umask 077; cat > /tmp/teloa-verification-model'],
@@ -45,7 +19,7 @@ async function configureModel() {
 }
 let browser
 try {
-  await compose(['up', '-d', '--no-build', '--pull', 'never'])
+  await compose(['up', '-d', '--no-build', '--pull', 'never', 'assistant'])
   const binding = await compose(['port', 'platform', '3000'])
   assert.match(binding, /^127\.0\.0\.1:\d+$/)
   const base = 'http://' + binding

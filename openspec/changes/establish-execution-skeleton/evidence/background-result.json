@@ -1,0 +1,39 @@
+{
+  "conversationId": "14a18ed7-7b1f-4129-a0db-8f59b72c5bc6",
+  "nodeId": "265924ed-8488-4c9d-a2fb-f7a1c7f1b43c",
+  "environmentId": "c61215f1-5a45-489a-a9ab-f2cdb65232b2",
+  "ordinary": {
+    "executionId": "e663483c-0153-4732-b046-5cdb493bb286",
+    "messageId": "24dade78-5783-438d-97a0-7e9ace3f61e0",
+    "chunks": 11
+  },
+  "executionId": "e5421162-c999-463e-8a0a-02671fb8d61b",
+  "taskId": "105dc215-ef2e-439d-a248-0568f5be34b2",
+  "operationId": "59c733ec-9c98-43c5-981f-22768db3869f",
+  "approvalId": "7af7c550-7638-46ac-8169-c7f024968ee5",
+  "workflowId": "execution-e5421162-c999-463e-8a0a-02671fb8d61b",
+  "runId": "01a204d3-9fe5-7a20-b68d-b45dcb754764",
+  "digest": "b8e9e7229055f810bf2e1518c8c9c7d6b0f926de355e38c593beeb000168f34c",
+  "receipt": "test-receipt-59c733ec-9c98-43c5-981f-22768db3869f",
+  "target": {
+    "writes": 1,
+    "queries": 1,
+    "records": 1
+  },
+  "historyEvents": 35,
+  "idleBytes": 383474728,
+  "peakBytes": 577429831,
+  "refusals": {
+    "selfApproval": "denied",
+    "samePreviewWrongDigest": "denied",
+    "rejectedWrites": 0,
+    "revokedWrites": 0,
+    "expiredWrites": 0,
+    "withdrawnGrantWrites": 0,
+    "unverified": {
+      "writes": 1,
+      "queries": 1,
+      "records": 1
+    }
+  }
+}

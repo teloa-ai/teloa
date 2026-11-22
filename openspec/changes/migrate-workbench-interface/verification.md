@@ -33,3 +33,7 @@ S01 和 W01 的访客入口按 `61192a3b` 的 `packages/client/ui-workbench/src`
 本批从当前基准迁入助手问候、员工头像与会话页头。输入框沿用固定版 DSH 的 `DraftEditor`、`ComposerContentEditable`、`DecoratorPortals` 及编辑器与会话样式。确认正文与临时文字使用迁入的 `ui-primitives/src/markdown/MarkdownText`、其直接引用的组件和原聊天样式。会话编号、已确认消息、执行变化和临时文字通过平台 HTTP 与共享 SSE 取得。[迁入的会话源码](../../../packages/teloa/workbench/src/client/conversation) · [随工作台发行的许可](../../../packages/teloa/workbench/public/licenses/deepseek-harness.txt)
 
 Firefox 实测包括原输入框发送、跨页流式显示、Markdown 正文、刷新读回、不同对话的页面过滤及撤销后的清屏。[骨架验证记录](../establish-execution-skeleton/verification.md)登记命令和运行条件。富草稿引用、附件、对话管理、右栏和其余逐页验收仍在各自任务中。
+
+### 助手交办与原审批面板 · 2026-11-22
+
+骨架复用了固定 DSH 的 `ui-approval/ApprovalPanel`、`Button`、`StateDot`、原样式及键盘/输入法处理。面板的待办、完整参数和本人决定来自平台的审批接口。实际 Firefox 从同一段对话发起交办，核对目标、账号与参数，点击「允许一次」。Node 下线后刷新仍可查看决定和待核对原因，再次上线能从原对话读到唯一结果。关联编号见[骨架真实交办证据](../establish-execution-skeleton/evidence/background-result.json)。工作页其他类型的待办和任务详情按逐页清单继续验收。

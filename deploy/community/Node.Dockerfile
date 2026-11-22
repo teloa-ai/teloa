@@ -2,15 +2,22 @@ ARG NODE_IMAGE=node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a1
 FROM ${NODE_IMAGE} AS build
 WORKDIR /src
 RUN npm install --global pnpm@11.7.0 --no-audit --no-fund
+RUN npm install --prefix /opt/teloa-build yaml@2.9.0 --no-audit --no-fund
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/teloa/protocol/package.json packages/teloa/protocol/
 COPY packages/teloa/node/package.json packages/teloa/node/
 COPY packages/teloa/node-dsh-adapter/package.json packages/teloa/node-dsh-adapter/
-RUN pnpm install --frozen-lockfile
-COPY packages/teloa/protocol packages/teloa/protocol
-COPY packages/teloa/node packages/teloa/node
-COPY packages/teloa/node-dsh-adapter packages/teloa/node-dsh-adapter
+COPY deploy/community/isolate-build.cjs /opt/teloa-build/isolate-build.cjs
+RUN node /opt/teloa-build/isolate-build.cjs && pnpm install --frozen-lockfile
+COPY packages/teloa/protocol/tsconfig*.json packages/teloa/protocol/
+COPY packages/teloa/protocol/src packages/teloa/protocol/src
+COPY packages/teloa/node/tsconfig*.json packages/teloa/node/
+COPY packages/teloa/node/src packages/teloa/node/src
+COPY packages/teloa/node-dsh-adapter/tsconfig*.json packages/teloa/node-dsh-adapter/
+COPY packages/teloa/node-dsh-adapter/src packages/teloa/node-dsh-adapter/src
 RUN pnpm --filter @teloa/node... build && pnpm --filter @teloa/node deploy --legacy --prod /opt/release
+COPY deploy/community/verify-node-image.cjs /opt/teloa-build/verify-node-image.cjs
+RUN node /opt/teloa-build/verify-node-image.cjs /opt/release
 
 FROM ${NODE_IMAGE}
 WORKDIR /opt/teloa/node

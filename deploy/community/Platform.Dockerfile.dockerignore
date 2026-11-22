@@ -22,3 +22,9 @@
 !packages/teloa/workbench/index.html
 !packages/teloa/workbench/public/
 !packages/teloa/workbench/public/**
+
+**/node_modules
+**/lib
+**/dist
+**/*.tsbuildinfo
+**/.env*

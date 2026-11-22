@@ -3,6 +3,10 @@
 !pnpm-workspace.yaml
 !pnpm-lock.yaml
 !tsconfig.base.json
+!deploy/
+!deploy/community/
+!deploy/community/isolate-build.cjs
+!deploy/community/verify-node-image.cjs
 !packages/
 !packages/teloa/
 !packages/teloa/protocol/
@@ -12,3 +16,9 @@
 !packages/teloa/*/tsconfig*.json
 !packages/teloa/*/src/
 !packages/teloa/*/src/**
+
+**/node_modules
+**/lib
+**/dist
+**/*.tsbuildinfo
+**/.env*

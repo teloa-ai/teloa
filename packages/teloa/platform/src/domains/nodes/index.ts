@@ -3,6 +3,7 @@ import type { KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import {
   chatCapability,
+  operationCapability,
   connectionNonce,
   controlLimit,
   controlPath,
@@ -19,6 +20,8 @@ import { jsonBody, HttpError } from '../http/index.ts'
 import { assistantMessageInput } from '@teloa/protocol'
 import type { Executions } from '../executions/index.ts'
 import { NodeRegistry } from './registry.ts'
+import { authorizeOperation, markDisconnectedOperations } from '../orchestration/index.ts'
+import type { Database } from '../storage/index.ts'
 
 export { platformIdentity } from './identity-file.ts'
 
@@ -26,6 +29,9 @@ export class NodeGateway {
   readonly registry: NodeRegistry
   private readonly key: KeyObject
   private readonly executions: Executions
+  private readonly db: Database
+  private readonly toolsEnabled = new WeakSet<WebSocket>()
+  private scanning = false
   private readonly server = new WebSocketServer({
     noServer: true,
     maxPayload: controlLimit,
@@ -34,6 +40,7 @@ export class NodeGateway {
   private readonly connected = new Map<string, WebSocket>()
   constructor(ctx: Context, key: KeyObject) {
     this.key = key
+    this.db = ctx.database
     this.executions = ctx.executions
     this.registry = new NodeRegistry(ctx.database, key)
     ctx.http.upgrade(ctx, controlPath, (request, socket, head) => {
@@ -41,13 +48,33 @@ export class NodeGateway {
         void this.accept(ws)
       })
     })
+    const timer = setInterval(() => void this.scanPrepared().catch(() => {}), 500).unref()
     ctx.on('dispose', () => {
+      clearInterval(timer)
       this.closeConnections()
       this.server.close()
     })
   }
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
+  }
+  private async scanPrepared() {
+    if (this.scanning || !this.connected.size) return
+    this.scanning = true
+    try {
+      const online = [...this.connected]
+        .filter(([, ws]) => this.toolsEnabled.has(ws))
+        .map(([id]) => id)
+      if (!online.length) return
+      const { rows } = await this.db.pool.query<{ id: string; node_id: string }>(
+        `SELECT e.id,e.node_id FROM executions e JOIN execution_commands c ON c.execution_id=e.id
+        WHERE e.node_id=ANY($1::uuid[]) AND e.task_id IS NOT NULL AND e.state='queued' AND c.first_dispatch IS NULL ORDER BY e.id LIMIT 32`,
+        [online],
+      )
+      for (const row of rows) await this.dispatch(row.node_id, row.id)
+    } finally {
+      this.scanning = false
+    }
   }
   disconnect(id: string) {
     this.connected.get(id)?.close(1008, 'node_pairing_revoked')
@@ -71,7 +98,9 @@ export class NodeGateway {
         binding: pairing.binding,
         nonce: connectionNonce(),
         version: protocolVersion,
-        capabilities: [chatCapability],
+        capabilities: hello.capabilities.includes(operationCapability)
+          ? [chatCapability, operationCapability]
+          : [chatCapability],
       } as const
       const challenge = { ...negotiated, capabilities: [...negotiated.capabilities] }
       socket.send(
@@ -90,6 +119,7 @@ export class NodeGateway {
         throw new ControlError('node_pairing_revoked')
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
+      if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
       this.connected.set(hello.nodeId, socket)
       previous?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
@@ -113,8 +143,10 @@ export class NodeGateway {
     } finally {
       clearTimeout(deadline)
       await frames.return(undefined)
-      if (pairing && this.connected.get(pairing.binding.nodeId) === socket)
+      if (pairing && this.connected.get(pairing.binding.nodeId) === socket) {
         this.connected.delete(pairing.binding.nodeId)
+        await markDisconnectedOperations(this.db, pairing.binding.nodeId).catch(() => {})
+      }
     }
   }
   async dispatch(nodeId: string, id: string) {
@@ -128,13 +160,30 @@ export class NodeGateway {
   private async deliver(pairing: Pairing, id: string, known = false) {
     const socket = this.socketFor(pairing.binding.nodeId)
     if (!socket) return
-    const frame = await this.executions.dispatch(pairing.binding, id, known)
+    const frame = await this.executions.dispatch(
+      pairing.binding,
+      id,
+      known,
+      this.toolsEnabled.has(socket),
+    )
+    if (
+      frame?.type === 'command' &&
+      frame.action.kind === 'prepareOperation' &&
+      !this.toolsEnabled.has(socket)
+    )
+      return
     if (frame && socket === this.socketFor(pairing.binding.nodeId))
       socket.send(encodeControl(frame))
   }
   private async incoming(pairing: Pairing, frame: ControlFrame) {
     const b = pairing.binding
-    if (frame.type === 'event') {
+    if (frame.type === 'operationCheck') {
+      const socket = this.socketFor(b.nodeId)
+      if (!socket || !this.toolsEnabled.has(socket))
+        throw new ControlError('tool_capability_required')
+      const permit = await authorizeOperation(this.db, b, frame)
+      if (socket === this.socketFor(b.nodeId)) socket.send(encodeControl(permit))
+    } else if (frame.type === 'event') {
       const through = await this.executions.record(b, frame)
       this.socketFor(b.nodeId)?.send(
         encodeControl({ type: 'received', executionId: frame.executionId, through }),

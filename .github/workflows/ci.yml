@@ -91,6 +91,9 @@ jobs:
       - name: Verify paired Node admission and event recovery without a model account
         if: matrix.suite == 'checks'
         run: pnpm test:node-protocol
+      - name: Replay recorded Temporal approvals and execution recovery
+        if: matrix.suite == 'checks'
+        run: pnpm test:workflow-replay
       - run: pnpm check:client
         if: matrix.suite == 'checks'
       - run: pnpm check:dsh
@@ -137,6 +140,16 @@ jobs:
       - name: Sign in, stream replies and recover across community workbench tabs
         if: matrix.suite == 'bindings' && matrix.shard == 1
         run: node --test tests/community/workbench-login.test.mjs tests/community/workbench-chat.test.mjs
+      - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
+        if: matrix.suite == 'bindings' && matrix.shard == 1
+        env:
+          TELOA_PLATFORM_IMAGE: teloa-platform:verification
+          TELOA_NODE_IMAGE: teloa-node:verification
+          TELOA_WORKER_IMAGE: teloa-worker:verification
+        run: |
+          docker compose -f deploy/community/compose.yaml pull initialize database temporal-schema temporal
+          docker compose -f deploy/community/compose.yaml build platform node-identity worker
+          pnpm test:background
       - name: Configure Docker socket for isolated tests
         if: matrix.suite != 'bindings'
         run: |

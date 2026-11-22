@@ -48,6 +48,47 @@ services:
     volumes:
       - assistant-state:/var/lib/teloa/node
       - enrollment:/var/lib/teloa/enrollment
+  temporal-schema:
+    image: &temporalAdmin temporalio/admin-tools@sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754
+    depends_on:
+      database: { condition: service_healthy }
+    networks: [data]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: [sh, /etc/temporal/initialize-teloa.sh, schema]
+    volumes:
+      - ./initialize-temporal.sh:/etc/temporal/initialize-teloa.sh:ro
+      - temporal-db:/run/teloa/temporal:ro
+  temporal:
+    image: temporalio/server@sha256:7bf69188a6232fea14869b9cef3d94aa82a1601d99517f7e86c71f22da4e0670
+    depends_on:
+      temporal-schema: { condition: service_completed_successfully }
+    networks: [data]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: [sh, /etc/temporal/initialize-teloa.sh, server]
+    volumes:
+      - ./temporal-config.yaml:/etc/temporal/teloa.yaml:ro
+      - ./initialize-temporal.sh:/etc/temporal/initialize-teloa.sh:ro
+      - temporal-db:/run/teloa/temporal:ro
+    healthcheck:
+      test: [CMD, nc, -z, 127.0.0.1, '7233']
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  temporal-namespace:
+    image: *temporalAdmin
+    depends_on:
+      temporal: { condition: service_healthy }
+    networks: [data]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: [sh, /etc/temporal/initialize-teloa.sh, namespace]
+    volumes:
+      - ./initialize-temporal.sh:/etc/temporal/initialize-teloa.sh:ro
   platform:
     image: *platformImage
     build: { context: ../.., dockerfile: deploy/community/Platform.Dockerfile }
@@ -80,6 +121,22 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
+  worker:
+    image: ${TELOA_WORKER_IMAGE:-teloa-worker:community}
+    build: { context: ../.., dockerfile: deploy/community/Worker.Dockerfile }
+    depends_on:
+      temporal-namespace: { condition: service_completed_successfully }
+    networks: [data]
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    environment:
+      TELOA_DATABASE_URL_FILE: /run/teloa/db/business-url
+      TELOA_TEMPORAL_ADDRESS: temporal:7233
+    volumes:
+      - platform-db:/run/teloa/db:ro
   assistant:
     image: *nodeImage
     depends_on:

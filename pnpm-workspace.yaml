@@ -9,6 +9,7 @@ packageExtensions:
       immer: ^10.1.1
       zustand: ~4.4.7
 allowBuilds:
+  "@swc/core": false
   esbuild: true
   koffi: true
   node-pty: true

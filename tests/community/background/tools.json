@@ -1,0 +1,11 @@
+[
+  {
+    "identity": {
+      "tool": "synthetic-registry",
+      "action": "register",
+      "target": "acceptance-registry",
+      "account": "test-account"
+    },
+    "url": "http://test-target:9082/records"
+  }
+]

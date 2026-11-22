@@ -1,0 +1,47 @@
+# enable-template
+log:
+  stdout: true
+  level: warn
+persistence:
+  numHistoryShards: 4
+  defaultStore: workflow
+  visibilityStore: visibility
+  datastores:
+    workflow:
+      sql: &postgres
+        pluginName: postgres12
+        databaseName: temporal
+        connectAddr: database:5432
+        connectProtocol: tcp
+        user: teloa_temporal
+        password: '{{ env "SQL_PASSWORD" }}'
+        maxConns: 10
+        maxIdleConns: 2
+    visibility:
+      sql:
+        <<: *postgres
+        databaseName: temporal_visibility
+global:
+  membership:
+    maxJoinDuration: 30s
+    broadcastAddress: '{{ env "TEMPORAL_BROADCAST_ADDRESS" }}'
+services:
+  frontend:
+    rpc: { grpcPort: 7233, membershipPort: 6933, bindOnIP: 0.0.0.0 }
+  history:
+    rpc: { grpcPort: 7234, membershipPort: 6934, bindOnIP: 0.0.0.0 }
+  matching:
+    rpc: { grpcPort: 7235, membershipPort: 6935, bindOnIP: 0.0.0.0 }
+  worker:
+    rpc: { grpcPort: 7239, membershipPort: 6939, bindOnIP: 0.0.0.0 }
+clusterMetadata:
+  enableGlobalNamespace: false
+  failoverVersionIncrement: 10
+  masterClusterName: community
+  currentClusterName: community
+  clusterInformation:
+    community:
+      enabled: true
+      initialFailoverVersion: 1
+      rpcName: frontend
+      rpcAddress: 127.0.0.1:7233
