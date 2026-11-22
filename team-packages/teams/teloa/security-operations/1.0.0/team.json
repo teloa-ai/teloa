@@ -1,0 +1,527 @@
+{
+  "format": "teloa.team/v1",
+  "source": "teloa",
+  "key": "security-operations",
+  "version": "1.0.0",
+  "title": "安全运营团队",
+  "description": "回查告警、交办调查、验收报告与补证，并按需批准创建调查单。",
+  "resources": [
+    {
+      "kind": "material",
+      "source": "teloa",
+      "key": "alert-handbook",
+      "version": "1.0.0",
+      "title": "告警研判手册",
+      "description": "分析员可引用本版手册。",
+      "dependencies": [],
+      "definition": {
+        "format": "markdown",
+        "body": "区分来源事实、分析判断与待补证项。记录支持每项结论的来源和版本。只将经核实的外部调查单号写入报告。"
+      }
+    },
+    {
+      "kind": "skill",
+      "source": "teloa",
+      "key": "initial-assessment",
+      "version": "1.0.0",
+      "title": "告警初判",
+      "description": "整理已观察到的事实并标明未知项。",
+      "dependencies": [
+        {
+          "name": "handbook",
+          "resource": {
+            "kind": "material",
+            "source": "teloa",
+            "key": "alert-handbook",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "steps": [
+          "核对当前来源版本、变化时间和覆盖范围。",
+          "结合已有资料进行研判，列明判断依据和未取得的证据。",
+          "提交初判报告，引用本次所用版本。"
+        ]
+      }
+    },
+    {
+      "kind": "employee-template",
+      "source": "teloa",
+      "key": "alert-analyst",
+      "version": "1.0.0",
+      "title": "告警分析员",
+      "description": "负责初判、交付报告和补证。",
+      "dependencies": [
+        {
+          "name": "assessment",
+          "resource": {
+            "kind": "skill",
+            "source": "teloa",
+            "key": "initial-assessment",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "duties": "读取被分派的告警，核对来源，提交有依据的判断和报告。",
+        "scope": "在所属团队内处理获准读取的记录和资料。",
+        "needsModel": true
+      }
+    },
+    {
+      "kind": "application",
+      "source": "teloa",
+      "key": "alert-history",
+      "version": "1.0.0",
+      "title": "告警历史查询",
+      "description": "按稳定编号和变化时间回查来源记录。",
+      "dependencies": [],
+      "definition": {
+        "transport": "http",
+        "authentication": "bearer",
+        "tools": [
+          {
+            "key": "list-changes",
+            "title": "读取变化与历史",
+            "action": "read"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "application",
+      "source": "teloa",
+      "key": "investigation-tickets",
+      "version": "1.0.0",
+      "title": "调查单连接",
+      "description": "创建调查单并按原操作编号核对结果。",
+      "dependencies": [],
+      "definition": {
+        "transport": "http",
+        "authentication": "bearer",
+        "tools": [
+          {
+            "key": "create-ticket",
+            "title": "创建调查单",
+            "action": "write",
+            "lookup": "find-ticket"
+          },
+          {
+            "key": "find-ticket",
+            "title": "按关联编号查单",
+            "action": "read"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "record-type",
+      "source": "teloa",
+      "key": "alert",
+      "version": "1.0.0",
+      "title": "告警记录",
+      "description": "保存每个来源的告警版本及其来源状态。",
+      "dependencies": [],
+      "definition": {
+        "fields": [
+          {
+            "key": "title",
+            "title": "告警标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "key": "severity",
+            "title": "严重程度",
+            "type": "text",
+            "required": true
+          },
+          {
+            "key": "status",
+            "title": "来源状态",
+            "type": "text",
+            "required": true
+          },
+          {
+            "key": "summary",
+            "title": "来源摘要",
+            "type": "text",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "kind": "data-source",
+      "source": "teloa",
+      "key": "historical-alerts",
+      "version": "1.0.0",
+      "title": "可回查告警源",
+      "description": "使用团队绑定的只读采集身份。",
+      "dependencies": [
+        {
+          "name": "reader",
+          "resource": {
+            "kind": "application",
+            "source": "teloa",
+            "key": "alert-history",
+            "version": "1.0.0"
+          },
+          "required": true
+        },
+        {
+          "name": "record",
+          "resource": {
+            "kind": "record-type",
+            "source": "teloa",
+            "key": "alert",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "application": "reader",
+        "recordType": "record",
+        "readTool": "list-changes",
+        "history": "queryable",
+        "externalId": "id",
+        "changedAt": "changed-at",
+        "withdrawn": "withdrawn",
+        "mapping": {
+          "title": "title",
+          "severity": "severity",
+          "status": "status",
+          "summary": "summary"
+        }
+      }
+    },
+    {
+      "kind": "task-template",
+      "source": "teloa",
+      "key": "investigate-alert",
+      "version": "1.0.0",
+      "title": "告警初判调查",
+      "description": "一轮调查只有一位当前验收方。",
+      "dependencies": [
+        {
+          "name": "method",
+          "resource": {
+            "kind": "skill",
+            "source": "teloa",
+            "key": "initial-assessment",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "objective": "核实告警并交付初判报告。",
+        "steps": [
+          "核对告警来源和当前版本。",
+          "整理事实、判断与证据缺口。",
+          "提交报告给本次验收方。"
+        ],
+        "deliverables": ["初判报告注明已知事实、判断、证据引用和仍待补证的缺口。"]
+      }
+    },
+    {
+      "kind": "task-template",
+      "source": "teloa",
+      "key": "collect-evidence",
+      "version": "1.0.0",
+      "title": "补证任务",
+      "description": "在原调查轮次追补已验收报告中列明的缺口。",
+      "dependencies": [
+        {
+          "name": "handbook",
+          "resource": {
+            "kind": "material",
+            "source": "teloa",
+            "key": "alert-handbook",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "objective": "逐项补齐可查证的证据。",
+        "steps": [
+          "核对缺口和所属调查轮次。",
+          "逐项提交来源与版本。",
+          "由验收方确认，无法取得的证据可由本人记录原因结束追补。"
+        ],
+        "deliverables": ["各缺口的证据版本或结束追补的依据。"]
+      }
+    },
+    {
+      "kind": "business-action",
+      "source": "teloa",
+      "key": "request-investigation",
+      "version": "1.0.0",
+      "title": "交办调查",
+      "description": "就本条告警交办本轮调查。",
+      "dependencies": [
+        {
+          "name": "task",
+          "resource": {
+            "kind": "task-template",
+            "source": "teloa",
+            "key": "investigate-alert",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "template": "task",
+        "confirmation": "inherited"
+      }
+    },
+    {
+      "kind": "business-action",
+      "source": "teloa",
+      "key": "request-ticket",
+      "version": "1.0.0",
+      "title": "申请创建调查单",
+      "description": "使用团队选定的连接和账号，由本人批准本次外部写入。",
+      "dependencies": [
+        {
+          "name": "tickets",
+          "resource": {
+            "kind": "application",
+            "source": "teloa",
+            "key": "investigation-tickets",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "application": "tickets",
+        "tool": "create-ticket",
+        "confirmation": "per-call"
+      }
+    },
+    {
+      "kind": "plan",
+      "source": "teloa",
+      "key": "triage-new-alerts",
+      "version": "1.0.0",
+      "title": "高危告警分诊",
+      "description": "对已启用来源中新满足条件的有效告警派活。",
+      "dependencies": [
+        {
+          "name": "analyst",
+          "resource": {
+            "kind": "employee-template",
+            "source": "teloa",
+            "key": "alert-analyst",
+            "version": "1.0.0"
+          },
+          "required": true
+        },
+        {
+          "name": "task",
+          "resource": {
+            "kind": "task-template",
+            "source": "teloa",
+            "key": "investigate-alert",
+            "version": "1.0.0"
+          },
+          "required": true
+        },
+        {
+          "name": "record",
+          "resource": {
+            "kind": "record-type",
+            "source": "teloa",
+            "key": "alert",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "trigger": "record-changed",
+        "employee": "analyst",
+        "template": "task",
+        "filters": [
+          {
+            "field": "severity",
+            "operator": "eq",
+            "value": "high"
+          },
+          {
+            "field": "status",
+            "operator": "ne",
+            "value": "closed"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "business-view",
+      "source": "teloa",
+      "key": "open-high",
+      "version": "1.0.0",
+      "title": "源端未关闭的高危告警",
+      "description": "按当前有效告警去重计数和下钻。",
+      "dependencies": [
+        {
+          "name": "record",
+          "resource": {
+            "kind": "record-type",
+            "source": "teloa",
+            "key": "alert",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "recordType": "record",
+        "filters": [
+          {
+            "field": "severity",
+            "operator": "eq",
+            "value": "high"
+          },
+          {
+            "field": "status",
+            "operator": "ne",
+            "value": "closed"
+          }
+        ],
+        "columns": ["title", "severity", "status"],
+        "distinctBy": "record"
+      }
+    },
+    {
+      "kind": "business-view",
+      "source": "teloa",
+      "key": "awaiting-assessment",
+      "version": "1.0.0",
+      "title": "待初判",
+      "description": "按当前有效告警去重计数和下钻。",
+      "dependencies": [
+        {
+          "name": "record",
+          "resource": {
+            "kind": "record-type",
+            "source": "teloa",
+            "key": "alert",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "recordType": "record",
+        "filters": [
+          {
+            "field": "investigation.pending",
+            "operator": "eq",
+            "value": true
+          }
+        ],
+        "columns": ["title", "severity", "status"],
+        "distinctBy": "record"
+      }
+    },
+    {
+      "kind": "business-view",
+      "source": "teloa",
+      "key": "awaiting-evidence",
+      "version": "1.0.0",
+      "title": "待补证",
+      "description": "按当前有效告警去重计数和下钻。",
+      "dependencies": [
+        {
+          "name": "record",
+          "resource": {
+            "kind": "record-type",
+            "source": "teloa",
+            "key": "alert",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "recordType": "record",
+        "filters": [
+          {
+            "field": "evidence.pending",
+            "operator": "eq",
+            "value": true
+          }
+        ],
+        "columns": ["title", "severity", "status"],
+        "distinctBy": "record"
+      }
+    },
+    {
+      "kind": "dashboard",
+      "source": "teloa",
+      "key": "operations-overview",
+      "version": "1.0.0",
+      "title": "安全运营看板",
+      "description": "查看计数并打开相同条件下的记录。",
+      "dependencies": [
+        {
+          "name": "open",
+          "resource": {
+            "kind": "business-view",
+            "source": "teloa",
+            "key": "open-high",
+            "version": "1.0.0"
+          },
+          "required": true
+        },
+        {
+          "name": "assessment",
+          "resource": {
+            "kind": "business-view",
+            "source": "teloa",
+            "key": "awaiting-assessment",
+            "version": "1.0.0"
+          },
+          "required": true
+        },
+        {
+          "name": "evidence",
+          "resource": {
+            "kind": "business-view",
+            "source": "teloa",
+            "key": "awaiting-evidence",
+            "version": "1.0.0"
+          },
+          "required": true
+        }
+      ],
+      "definition": {
+        "cards": [
+          {
+            "title": "源端未关闭的高危告警",
+            "view": "open",
+            "display": "count"
+          },
+          {
+            "title": "待初判",
+            "view": "assessment",
+            "display": "count"
+          },
+          {
+            "title": "待补证",
+            "view": "evidence",
+            "display": "count"
+          }
+        ]
+      }
+    }
+  ]
+}

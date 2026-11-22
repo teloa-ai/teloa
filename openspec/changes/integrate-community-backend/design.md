@@ -28,6 +28,8 @@
 
 ## Risks / Trade-offs
 
+R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负责目录、固定资源版本、团队采用、账号绑定与工具授权。平台凭据服务迁入当前基线已使用的 AES-GCM 信封，按新凭据号派生密钥并验证密文身份。业务库保存密文，主密钥文件与 Node 配对密钥分开。[团队准备操作说明](../../../docs/teams/team-preparation.md) · [实际联验](verification.md)
+
 - 采集和任务各自用样本能通过，但实际来源的编号、缺口或时间语义可能不同。R02 先交出真实契约，R03/R04 共享可控样例，R05 再用可回查来源对账，使用原目标的独立记录证明建单次数。
 - 逐页核对时部分按钮可能只有外观。每个开放的动作需要真实对象号、版本或回执。暂缓入口按已定状态核对，迁入源码单独记。[页面交接表](../../../docs/architecture/foundation/a7-refactor-plan/workbench-handoffs.md)
 - 开发期间新旧代码并存。新入口从新包构建，先验导入边界，R09 核对完整安装、恢复与旧接线清除。迁入的旧部件均按新契约测试。[重构边界](../../../docs/architecture/foundation/a7-reconstruction-boundary.md)

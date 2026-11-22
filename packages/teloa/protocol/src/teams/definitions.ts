@@ -1,0 +1,229 @@
+import { z } from 'zod'
+
+const key = z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/)
+const title = z.string().trim().min(1).max(240)
+const text = z.string().trim().min(1).max(32000)
+const version = z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?$/)
+export const resourceKinds = [
+  'employee-template',
+  'skill',
+  'material',
+  'application',
+  'data-source',
+  'record-type',
+  'business-view',
+  'business-action',
+  'dashboard',
+  'task-template',
+  'plan',
+  'extension',
+] as const
+export const resourceKind = z.enum(resourceKinds)
+export const resourceRef = z.strictObject({ kind: resourceKind, source: key, key, version })
+export type ResourceRef = z.infer<typeof resourceRef>
+export const resourceKey = (r: ResourceRef) => [r.source, r.kind, r.key].join('/')
+export const versionKey = (r: ResourceRef) => resourceKey(r) + '@' + r.version
+const dependency = z.strictObject({ name: key, resource: resourceRef, required: z.boolean() })
+const identity = { source: key, key, version, title, description: text }
+const common = { ...identity, dependencies: z.array(dependency).max(100) }
+const fields = z
+  .array(
+    z.strictObject({
+      key,
+      title,
+      type: z.enum(['text', 'number', 'boolean', 'datetime', 'list']),
+      required: z.boolean(),
+    }),
+  )
+  .min(1)
+  .max(128)
+const fieldValue = z.union([z.string().max(1024), z.number(), z.boolean(), z.null()])
+const predicate = z.strictObject({
+  field: key,
+  operator: z.enum(['eq', 'ne', 'in', 'exists']),
+  value: z.union([fieldValue, z.array(fieldValue).max(64)]),
+})
+const steps = z.array(text).min(1).max(100)
+const tool = z.strictObject({
+  key,
+  title,
+  action: z.enum(['read', 'write']),
+  lookup: key.optional(),
+})
+const binding = z.enum(['none', 'bearer', 'environment', 'local-account'])
+export const resourceDefinition = z.discriminatedUnion('kind', [
+  z.strictObject({
+    ...common,
+    kind: z.literal('employee-template'),
+    definition: z.strictObject({ duties: text, scope: text, needsModel: z.boolean() }),
+  }),
+  z.strictObject({
+    ...common,
+    kind: z.literal('skill'),
+    definition: z.strictObject({
+      steps,
+      program: z
+        .strictObject({ artifact: key, digest: z.string().regex(/^[a-f0-9]{64}$/) })
+        .optional(),
+    }),
+  }),
+  z.strictObject({
+    ...common,
+    kind: z.literal('material'),
+    definition: z.strictObject({ format: z.enum(['markdown', 'text']), body: text }),
+  }),
+  z.strictObject({
+    ...common,
+    kind: z.literal('application'),
+    definition: z.strictObject({
+      transport: z.enum(['http', 'mcp', 'cli']),
+      authentication: binding,
+      tools: z.array(tool).min(1).max(100),
+    }),
+  }),
+  z.strictObject({
+    ...common,
+    kind: z.literal('data-source'),
+    definition: z.strictObject({
+      application: key,
+      recordType: key,
+      readTool: key,
+      history: z.enum(['queryable', 'push-only']),
+      externalId: key,
+      changedAt: key.optional(),
+      withdrawn: key.optional(),
+      mapping: z.record(key, key),
+    }),
+  }),
+  z.strictObject({
+    ...common,
+    kind: z.literal('record-type'),
+    definition: z.strictObject({ fields }),
+  }),
+  z.strictObject({
+    ...common,
+    kind: z.literal('business-view'),
+    definition: z.strictObject({
+      recordType: key,
+      filters: z.array(predicate).max(64),
+      columns: z.array(key).max(64),
+      distinctBy: z.enum(['record', 'version']),
+    }),
+  }),
+  z.strictObject({
+    ...common,
+    kind: z.literal('business-action'),
+    definition: z.strictObject({
+      template: key.optional(),
+      application: key.optional(),
+      tool: key.optional(),
+      confirmation: z.enum(['per-call', 'inherited']),
+    }),
+  }),
+  z.strictObject({
+    ...common,
+    kind: z.literal('dashboard'),
+    definition: z.strictObject({
+      cards: z
+        .array(z.strictObject({ title, view: key, display: z.enum(['count', 'list', 'table']) }))
+        .min(1)
+        .max(64),
+    }),
+  }),
+  z.strictObject({
+    ...common,
+    kind: z.literal('task-template'),
+    definition: z.strictObject({
+      objective: text,
+      steps,
+      deliverables: z.array(text).min(1).max(64),
+    }),
+  }),
+  z.strictObject({
+    ...common,
+    kind: z.literal('plan'),
+    definition: z.strictObject({
+      trigger: z.enum(['record-changed', 'schedule']),
+      employee: key,
+      template: key,
+      filters: z.array(predicate).max(64),
+      schedule: z.string().min(1).max(120).optional(),
+    }),
+  }),
+  z.strictObject({
+    ...common,
+    kind: z.literal('extension'),
+    definition: z.strictObject({
+      runtime: z.literal('dsh'),
+      artifact: key,
+      artifactVersion: version,
+      digest: z.string().regex(/^[a-f0-9]{64}$/),
+    }),
+  }),
+])
+export type TeamResource = z.infer<typeof resourceDefinition>
+export const teamPackage = z.strictObject({
+  format: z.literal('teloa.team/v1'),
+  ...identity,
+  resources: z.array(resourceDefinition).min(1).max(512),
+})
+export type TeamPackage = z.infer<typeof teamPackage>
+export const preparationSource = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('official'), source: key, key, version }),
+  z.strictObject({ kind: z.literal('file'), document: z.string().min(1).max(900000) }),
+])
+export const preparationInput = z.strictObject({
+  source: preparationSource,
+  target: z.discriminatedUnion('mode', [
+    z.strictObject({ mode: z.literal('new-team'), name: title }),
+    z.strictObject({
+      mode: z.literal('add-resources'),
+      teamId: z.uuid(),
+      selected: z.array(resourceRef).min(1).max(512),
+    }),
+  ]),
+})
+export const preparationConfirm = preparationInput.extend({
+  requestId: z.uuid(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  createAnother: z.boolean().default(false),
+})
+export type PreparationInput = z.infer<typeof preparationInput>
+export type PreparationConfirm = z.infer<typeof preparationConfirm>
+export const readinessBinding = z.strictObject({
+  type: z.enum(['model', 'account', 'connection', 'collector', 'program']),
+  reference: z.uuid(),
+})
+export const credentialInput = z.strictObject({
+  teamId: z.uuid().nullable().optional(),
+  name: title,
+  value: z.string().min(1).max(65536),
+})
+export const credentialRotation = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('rotate'),
+    version: z.int().positive(),
+    value: z.string().min(1).max(65536),
+  }),
+  z.strictObject({ action: z.literal('revoke'), version: z.int().positive() }),
+])
+
+const catalogEntry = z.strictObject({
+  source: key,
+  key,
+  version: z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.-]+)?$/),
+  title: z.string().min(1).max(240),
+  description: z.string().max(2000),
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
+  review: z.enum(['bundled', 'reviewed', 'unreviewed']),
+  resources: z
+    .array(resourceRef.extend({ title, description: text }))
+    .max(512)
+    .default([]),
+})
+export const officialCatalogSchema = z.strictObject({
+  format: z.literal('teloa.catalog/v1'),
+  revision: z.int().positive(),
+  teams: z.array(catalogEntry).max(1000),
+})
+export type CatalogEntry = z.infer<typeof catalogEntry>

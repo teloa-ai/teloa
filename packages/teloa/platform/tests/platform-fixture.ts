@@ -3,8 +3,11 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createPlatform } from '../src/index.ts'
 
-export async function launch(connectionString: string) {
-  const ctx = await createPlatform({ connectionString })
+export async function launch(
+  connectionString: string,
+  options: Omit<Parameters<typeof createPlatform>[0], 'connectionString'> = {},
+) {
+  const ctx = await createPlatform({ ...options, connectionString })
   const server = createServer((req, res) => void ctx.http.handle(req, res)).listen(0, '127.0.0.1')
   await once(server, 'listening')
   const binding = server.address()

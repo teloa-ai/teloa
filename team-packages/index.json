@@ -1,0 +1,145 @@
+{
+  "format": "teloa.catalog/v1",
+  "revision": 1,
+  "teams": [
+    {
+      "source": "teloa",
+      "key": "security-operations",
+      "version": "1.0.0",
+      "title": "安全运营团队",
+      "description": "回查告警、交办调查、验收报告与补证，并按需批准创建调查单。",
+      "digest": "523a9ddc004b7d879d31c2d0df8cd7862a7b08cd2221d5b0205c6f20b640ce7d",
+      "review": "bundled",
+      "resources": [
+        {
+          "kind": "material",
+          "source": "teloa",
+          "key": "alert-handbook",
+          "version": "1.0.0",
+          "title": "告警研判手册",
+          "description": "分析员可引用本版手册。"
+        },
+        {
+          "kind": "skill",
+          "source": "teloa",
+          "key": "initial-assessment",
+          "version": "1.0.0",
+          "title": "告警初判",
+          "description": "整理已观察到的事实并标明未知项。"
+        },
+        {
+          "kind": "employee-template",
+          "source": "teloa",
+          "key": "alert-analyst",
+          "version": "1.0.0",
+          "title": "告警分析员",
+          "description": "负责初判、交付报告和补证。"
+        },
+        {
+          "kind": "application",
+          "source": "teloa",
+          "key": "alert-history",
+          "version": "1.0.0",
+          "title": "告警历史查询",
+          "description": "按稳定编号和变化时间回查来源记录。"
+        },
+        {
+          "kind": "application",
+          "source": "teloa",
+          "key": "investigation-tickets",
+          "version": "1.0.0",
+          "title": "调查单连接",
+          "description": "创建调查单并按原操作编号核对结果。"
+        },
+        {
+          "kind": "record-type",
+          "source": "teloa",
+          "key": "alert",
+          "version": "1.0.0",
+          "title": "告警记录",
+          "description": "保存每个来源的告警版本及其来源状态。"
+        },
+        {
+          "kind": "data-source",
+          "source": "teloa",
+          "key": "historical-alerts",
+          "version": "1.0.0",
+          "title": "可回查告警源",
+          "description": "使用团队绑定的只读采集身份。"
+        },
+        {
+          "kind": "task-template",
+          "source": "teloa",
+          "key": "investigate-alert",
+          "version": "1.0.0",
+          "title": "告警初判调查",
+          "description": "一轮调查只有一位当前验收方。"
+        },
+        {
+          "kind": "task-template",
+          "source": "teloa",
+          "key": "collect-evidence",
+          "version": "1.0.0",
+          "title": "补证任务",
+          "description": "在原调查轮次追补已验收报告中列明的缺口。"
+        },
+        {
+          "kind": "business-action",
+          "source": "teloa",
+          "key": "request-investigation",
+          "version": "1.0.0",
+          "title": "交办调查",
+          "description": "就本条告警交办本轮调查。"
+        },
+        {
+          "kind": "business-action",
+          "source": "teloa",
+          "key": "request-ticket",
+          "version": "1.0.0",
+          "title": "申请创建调查单",
+          "description": "使用团队选定的连接和账号，由本人批准本次外部写入。"
+        },
+        {
+          "kind": "plan",
+          "source": "teloa",
+          "key": "triage-new-alerts",
+          "version": "1.0.0",
+          "title": "高危告警分诊",
+          "description": "对已启用来源中新满足条件的有效告警派活。"
+        },
+        {
+          "kind": "business-view",
+          "source": "teloa",
+          "key": "open-high",
+          "version": "1.0.0",
+          "title": "源端未关闭的高危告警",
+          "description": "按当前有效告警去重计数和下钻。"
+        },
+        {
+          "kind": "business-view",
+          "source": "teloa",
+          "key": "awaiting-assessment",
+          "version": "1.0.0",
+          "title": "待初判",
+          "description": "按当前有效告警去重计数和下钻。"
+        },
+        {
+          "kind": "business-view",
+          "source": "teloa",
+          "key": "awaiting-evidence",
+          "version": "1.0.0",
+          "title": "待补证",
+          "description": "按当前有效告警去重计数和下钻。"
+        },
+        {
+          "kind": "dashboard",
+          "source": "teloa",
+          "key": "operations-overview",
+          "version": "1.0.0",
+          "title": "安全运营看板",
+          "description": "查看计数并打开相同条件下的记录。"
+        }
+      ]
+    }
+  ]
+}

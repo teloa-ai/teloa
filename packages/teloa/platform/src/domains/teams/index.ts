@@ -1,0 +1,228 @@
+import { randomUUID } from 'node:crypto'
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import {
+  preparationConfirm,
+  preparationInput,
+  type PreparationInput,
+  type PreparationConfirm,
+} from '@teloa/protocol'
+import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import { HttpError, jsonBody } from '../http/index.ts'
+import type { TeamCatalog, ParsedPackage } from '../catalog/index.ts'
+import { reference, type TeamResources } from '../resources/index.ts'
+import type { Database } from '../storage/index.ts'
+export type TeamScope = { userId: string; workspace: { id: string } }
+export async function requireTeam(client: PoolClient, scope: TeamScope, id: string) {
+  const row = (
+    await client.query<{ id: string; name: string; isGeneral: boolean }>(
+      'SELECT t.id,t.name,t.is_general AS "isGeneral" FROM teams t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id::text=$1 AND t.workspace_id=$2 AND w.owner_id=$3',
+      [id, scope.workspace.id, scope.userId],
+    )
+  ).rows[0]
+  if (!row) throw new HttpError(404, 'team_not_found')
+  return row
+}
+export async function defaultTeamEnvironment(client: PoolClient, teamId: string) {
+  return (
+    await client.query<{ id: string }>(
+      'INSERT INTO team_environments(team_id,environment_id) VALUES($1,$2) ON CONFLICT(team_id) DO UPDATE SET team_id=EXCLUDED.team_id RETURNING environment_id AS id',
+      [teamId, randomUUID()],
+    )
+  ).rows[0]!.id
+}
+export class Teams {
+  private readonly db: Database
+  private readonly catalog: TeamCatalog
+  private readonly resources: TeamResources
+  constructor(db: Database, catalog: TeamCatalog, resources: TeamResources) {
+    this.db = db
+    this.catalog = catalog
+    this.resources = resources
+  }
+  private async plan(
+    client: PoolClient,
+    scope: TeamScope,
+    input: PreparationInput,
+    bundle: ParsedPackage,
+  ) {
+    const target = input.target
+    const teamId =
+      target.mode === 'new-team' ? null : (await requireTeam(client, scope, target.teamId)).id
+    const resourcePlan = await this.resources.plan(
+      client,
+      bundle,
+      teamId,
+      target.mode === 'add-resources' ? target.selected : undefined,
+    )
+    const previous = await client.query<{
+      id: string
+      name: string
+      version: string
+      digest: string
+    }>(
+      `SELECT t.id,t.name,p.version,p.digest FROM team_preparations p JOIN teams t ON t.id=p.team_id
+      WHERE p.owner_id=$1 AND p.workspace_id=$2 AND p.source=$3 AND p.package_key=$4 AND p.mode='new-team' ORDER BY p.created_at,t.id`,
+      [scope.userId, scope.workspace.id, bundle.manifest.source, bundle.manifest.key],
+    )
+    return { teamId, resourcePlan, previous: previous.rows }
+  }
+  async preview(scope: TeamScope, input: PreparationInput) {
+    const { parsed, origin, review } = await this.catalog.resolve(input.source)
+    return this.db.transaction(async (client) => {
+      const { resourcePlan, previous } = await this.plan(client, scope, input, parsed)
+      return {
+        source: parsed.manifest.source,
+        key: parsed.manifest.key,
+        version: parsed.manifest.version,
+        title: parsed.manifest.title,
+        digest: parsed.digest,
+        origin,
+        review,
+        previous,
+        resources: resourcePlan.chosen.map(({ resource, digest }) => ({
+          ...reference(resource),
+          title: resource.title,
+          description: resource.description,
+          dependencies: resource.dependencies,
+          digest,
+        })),
+        missing: resourcePlan.missing,
+        conflicts: resourcePlan.conflicts,
+        reused: resourcePlan.reused,
+      }
+    })
+  }
+  private async receipt(client: PoolClient, scope: TeamScope, id: string) {
+    const row = (
+      await client.query<{
+        id: string
+        teamId: string
+        version: string
+        digest: string
+        origin: string
+        review: string
+      }>(
+        `SELECT id,team_id AS "teamId",version,digest,origin,review FROM team_preparations WHERE id=$1 AND owner_id=$2 AND workspace_id=$3`,
+        [id, scope.userId, scope.workspace.id],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(404, 'preparation_missing')
+    return { ...row, team: await this.detailIn(client, scope, row.teamId) }
+  }
+  async apply(scope: TeamScope, input: PreparationConfirm) {
+    const fingerprint = sha256(canonicalJson(input))
+    const prior = async (client: PoolClient) => {
+      const row = (
+        await client.query<{ id: string; input_digest: string }>(
+          'SELECT id,input_digest FROM team_preparations WHERE workspace_id=$1 AND request_id=$2',
+          [scope.workspace.id, input.requestId],
+        )
+      ).rows[0]
+      if (row && row.input_digest !== fingerprint)
+        throw new HttpError(409, 'preparation_request_conflict')
+      return row ? this.receipt(client, scope, row.id) : undefined
+    }
+    const repeated = await this.db.transaction(prior)
+    if (repeated) return repeated
+    const { parsed, origin, review } = await this.catalog.resolve(input.source)
+    if (parsed.digest !== input.digest) throw new HttpError(409, 'package_preview_changed')
+    return this.db.transaction(async (client) => {
+      // Lock the owner’s preparation transaction before resolving two simultaneous confirmations.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+        'prepare:' + scope.workspace.id,
+      ])
+      const saved = await prior(client)
+      if (saved) return saved
+      const { resourcePlan, previous } = await this.plan(client, scope, input, parsed)
+      if (resourcePlan.conflicts.length) throw new HttpError(409, 'resource_version_conflict')
+      if (input.target.mode === 'new-team' && previous.length && !input.createAnother)
+        throw new HttpError(409, 'confirm_another_team')
+      const teamId = input.target.mode === 'new-team' ? randomUUID() : input.target.teamId
+      if (input.target.mode === 'new-team')
+        await client.query('INSERT INTO teams(id,workspace_id,name) VALUES($1,$2,$3)', [
+          teamId,
+          scope.workspace.id,
+          input.target.name,
+        ])
+      await defaultTeamEnvironment(client, teamId)
+      const id = randomUUID()
+      await client.query(
+        `INSERT INTO team_preparations(id,workspace_id,owner_id,request_id,input_digest,team_id,source,package_key,version,digest,origin,review,mode)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [
+          id,
+          scope.workspace.id,
+          scope.userId,
+          input.requestId,
+          fingerprint,
+          teamId,
+          parsed.manifest.source,
+          parsed.manifest.key,
+          parsed.manifest.version,
+          parsed.digest,
+          origin,
+          review,
+          input.target.mode,
+        ],
+      )
+      for (const entry of resourcePlan.chosen) await this.resources.adopt(client, teamId, id, entry)
+      return this.receipt(client, scope, id)
+    })
+  }
+  private async detailIn(client: PoolClient, scope: TeamScope, id: string) {
+    const team = await requireTeam(client, scope, id)
+    const environmentId = await defaultTeamEnvironment(client, team.id)
+    const employees = await client.query(
+      `SELECT id,resource_id AS "resourceId",identity_id AS "identityId",name,status FROM team_employees WHERE team_id=$1 ORDER BY name,id`,
+      [team.id],
+    )
+    return {
+      ...team,
+      environmentId,
+      resources: await this.resources.adopted(client, team.id),
+      employees: employees.rows,
+    }
+  }
+  detail(scope: TeamScope, id: string) {
+    return this.db.transaction((client) => this.detailIn(client, scope, id))
+  }
+  async list(scope: TeamScope) {
+    return (
+      await this.db.pool.query(
+        `SELECT t.id,t.name,t.is_general AS "isGeneral",e.environment_id AS "environmentId" FROM teams t JOIN workspaces w ON w.id=t.workspace_id LEFT JOIN team_environments e ON e.team_id=t.id WHERE t.workspace_id=$1 AND w.owner_id=$2 ORDER BY t.is_general DESC,t.name,t.id`,
+        [scope.workspace.id, scope.userId],
+      )
+    ).rows
+  }
+}
+declare module 'cordis' {
+  interface Context {
+    teams: Teams
+  }
+}
+export const teamsPlugin = {
+  inject: ['database', 'teamCatalog', 'teamResources', 'http', 'identity'],
+  apply(ctx: Context) {
+    const teams = new Teams(ctx.database, ctx.teamCatalog, ctx.teamResources)
+    ctx.set('teams', teams)
+    ctx.http.route(ctx, 'GET', '/api/teams', async ({ request }) => ({
+      teams: await teams.list(await ctx.identity.require(request)),
+    }))
+    ctx.http.route(ctx, 'GET', '/api/teams/:id', async ({ request, params }) =>
+      teams.detail(await ctx.identity.require(request), params.id!),
+    )
+    ctx.http.route(ctx, 'POST', '/api/team-preparations/preview', async ({ request }) => {
+      const owner = await ctx.identity.require(request),
+        input = preparationInput.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(400, 'invalid_preparation')
+      return teams.preview(owner, input.data)
+    })
+    ctx.http.route(ctx, 'POST', '/api/team-preparations', async ({ request }) => {
+      const owner = await ctx.identity.require(request),
+        input = preparationConfirm.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(400, 'invalid_preparation')
+      return teams.apply(owner, input.data)
+    })
+  },
+}

@@ -1,0 +1,390 @@
+import { useEffect, useState } from 'react'
+import {
+  versionKey,
+  type AccountDescriptor,
+  type TeamDetail,
+  type TeamReadiness,
+} from '@teloa/protocol'
+import { teamApi, teamRequest } from './teams-client.ts'
+import { useI18n } from './i18n/provider.tsx'
+import { EmployeeAvatar } from './EmployeeAvatar.tsx'
+import { StatusLabel } from './StatusLabel.tsx'
+import rosterCss from './StaffRoster.module.css'
+import css from './IndustryReadinessPanel.module.css'
+import teamCss from './TeamPage.module.css'
+
+type Account = AccountDescriptor & { id: string; active: boolean }
+type Grant = {
+  id: string
+  applicationId: string
+  accountId: string
+  tool: string
+  revokedAt: string | null
+}
+export default function TeamDirectory() {
+  const { locale, t } = useI18n(),
+    c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
+  const [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([]),
+    [selected, setSelected] = useState(''),
+    [team, setTeam] = useState<TeamDetail | null>(null),
+    [data, setData] = useState<TeamReadiness | null>(null)
+  const [accounts, setAccounts] = useState<Account[]>([]),
+    [employee, setEmployee] = useState(''),
+    [grants, setGrants] = useState<Grant[]>([])
+  const [app, setApp] = useState(''),
+    [tool, setTool] = useState(''),
+    [account, setAccount] = useState(''),
+    [edit, setEdit] = useState(''),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false),
+    [revision, setRevision] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    void teamApi
+      .list(controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted) {
+          setTeams(rows.teams)
+          setSelected((s) => s || rows.teams[0]?.id || '')
+        }
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    return () => controller.abort()
+  }, [revision])
+  useEffect(() => {
+    if (!selected) return
+    const controller = new AbortController()
+    void Promise.all([
+      teamApi.detail(selected, controller.signal),
+      teamApi.ready(selected, controller.signal),
+      teamRequest<{ accounts: Account[] }>(
+        '/api/teams/' + selected + '/accounts',
+        'GET',
+        undefined,
+        controller.signal,
+      ),
+    ])
+      .then(([row, ready, available]) => {
+        if (!controller.signal.aborted) {
+          setTeam(row)
+          setData(ready)
+          setAccounts(available.accounts)
+        }
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    return () => controller.abort()
+  }, [selected, revision])
+  const prefix = '/api/teams/' + selected
+  useEffect(() => {
+    setGrants([])
+    if (!employee) return
+    const controller = new AbortController()
+    void teamRequest<{ grants: Grant[] }>(
+      prefix + '/employees/' + employee + '/grants',
+      'GET',
+      undefined,
+      controller.signal,
+    )
+      .then((items) => {
+        if (!controller.signal.aborted) setGrants(items.grants)
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    return () => controller.abort()
+  }, [prefix, employee, revision])
+  const mutate = async (path: string, method: string, body?: unknown) => {
+    setBusy(true)
+    setError('')
+    try {
+      await teamRequest(path, method, body)
+      setRevision((n) => n + 1)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const picked = team?.resources.find((r) => r.id === app)?.resource
+  const who = team?.employees.find((e) => e.id === employee)
+  const bindingNames = {
+    account: c('员工账号', 'Employee account'),
+    model: c('模型', 'Model'),
+    connection: c('应用连接', 'Application connection'),
+    collector: c('采集身份', 'Collector identity'),
+    program: c('已安装程序', 'Installed program'),
+  }
+  const missingLabel = (reason: string) => {
+    if (reason.startsWith('binding:'))
+      return bindingNames[reason.slice(8) as keyof typeof bindingNames] ?? reason
+    if (reason === 'environment:offline') return c('团队执行环境离线', 'Team environment offline')
+    if (reason === 'employee:paused') return c('负责员工尚未启用', 'Assigned employee paused')
+    if (reason.startsWith('dependency:')) {
+      const ref = reason.slice('dependency:'.length)
+      return (
+        c('需先准备', 'Prepare first') +
+        ' · ' +
+        (team?.resources.find((r) => versionKey(r.resource) === ref)?.resource.title ?? ref)
+      )
+    }
+    return reason
+  }
+  return (
+    <section className={rosterCss.rosterStack}>
+      <header>
+        <h1>{t('navigation.v2.colleagues')}</h1>
+        <label>
+          {c('业务团队', 'Business team')}{' '}
+          <select
+            aria-label={c('业务团队', 'Business team')}
+            value={selected}
+            onChange={(e) => {
+              setTeam(null)
+              setData(null)
+              setSelected(e.target.value)
+              setEmployee('')
+              setApp('')
+              setEdit('')
+              setAccount('')
+              setTool('')
+              setError('')
+            }}
+          >
+            {teams.map((r) => (
+              <option value={r.id} key={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </header>
+      {error && <p role="alert">{error}</p>}
+      {team && data && (
+        <>
+          <dl className={teamCss.facts}>
+            <dt>{c('默认执行环境', 'Default execution environment')}</dt>
+            <dd>
+              {data.online ? c('在线', 'Online') : c('离线', 'Offline')} · {team.environmentId}
+            </dd>
+          </dl>
+          <div className={rosterCss.tableViewport}>
+            <table className={rosterCss.rosterTable}>
+              <thead>
+                <tr>
+                  <th scope="col">{c('姓名 · 职责', 'Name · duty')}</th>
+                  <th scope="col">{c('业务团队', 'Business team')}</th>
+                  <th scope="col">{c('当前状态', 'Status')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {team.employees.map((item) => {
+                  const e = team.resources.find((r) => r.id === item.resourceId)
+                  return (
+                    <tr key={item.id} data-roster-id={item.id}>
+                      <td>
+                        <button
+                          type="button"
+                          data-teloa-entry={item.id}
+                          className={rosterCss.cardIdentity}
+                          onClick={() => {
+                            setEmployee(item.id)
+                            setEdit(item.resourceId)
+                          }}
+                        >
+                          <EmployeeAvatar />
+                          <span className={rosterCss.personMain}>
+                            <strong>{item.name}</strong>
+                            <small>
+                              {e?.resource.kind === 'employee-template'
+                                ? e.resource.definition.duties
+                                : ''}
+                            </small>
+                          </span>
+                        </button>
+                      </td>
+                      <td>{team.name}</td>
+                      <td>
+                        <StatusLabel
+                          label={
+                            item.status === 'active'
+                              ? c('已启用', 'Enabled')
+                              : c('已暂停', 'Paused')
+                          }
+                          mark={item.status === 'active' ? 'enabled' : 'paused'}
+                        />
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <h2>{c('团队准备', 'Team readiness')}</h2>
+          <ul className={css.rows}>
+            {data.resources.map((r) => (
+              <li key={r.id}>
+                <button type="button" onClick={() => setEdit(r.id)}>
+                  {r.title}
+                </button>{' '}
+                · {r.missing.length ? c('待配置', 'Needs configuration') : c('已就绪', 'Ready')}
+              </li>
+            ))}
+          </ul>
+          {data.resources
+            .filter((r) => r.id === edit)
+            .map((r) => (
+              <section key={r.id} className={css.panel}>
+                <h3>{r.title}</h3>
+                {r.missing.length > 0 && (
+                  <ul>
+                    {r.missing.map((m) => (
+                      <li key={m}>{missingLabel(m)}</li>
+                    ))}
+                  </ul>
+                )}
+                {(['account', 'model', 'connection', 'collector'] as const)
+                  .filter((k) => r.missing.includes('binding:' + k) || k in r.bindings)
+                  .map((k) => (
+                    <label key={k}>
+                      {bindingNames[k]}{' '}
+                      <select
+                        aria-label={bindingNames[k]}
+                        disabled={busy}
+                        value={r.bindings[k] ?? ''}
+                        onChange={(e) => {
+                          if (e.target.value)
+                            void mutate(prefix + '/resources/' + r.id + '/bindings', 'PUT', {
+                              type: k,
+                              reference: e.target.value,
+                            })
+                        }}
+                      >
+                        <option value="" />
+                        {accounts
+                          .filter((a) => a.kind === k && a.active)
+                          .map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  ))}
+                {(r.kind === 'employee-template' || r.kind === 'plan') && (
+                  <button
+                    disabled={busy || (!r.enabled && r.missing.length > 0)}
+                    type="button"
+                    onClick={() =>
+                      void mutate(prefix + '/resources/' + r.id + '/enabled', 'PUT', {
+                        enabled: !r.enabled,
+                      })
+                    }
+                  >
+                    {r.enabled ? c('暂停', 'Pause') : c('启用', 'Enable')}
+                  </button>
+                )}
+              </section>
+            ))}
+          {who && (
+            <section className={css.panel}>
+              <h3>
+                {who.name} · {c('工具授权', 'Tool grants')}
+              </h3>
+              <label>
+                {c('应用', 'Application')}{' '}
+                <select
+                  aria-label={c('应用', 'Application')}
+                  value={app}
+                  onChange={(e) => {
+                    setApp(e.target.value)
+                    setTool('')
+                  }}
+                >
+                  <option value="" />
+                  {team.resources
+                    .filter((r) => r.resource.kind === 'application')
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.resource.title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                {c('工具', 'Tool')}{' '}
+                <select
+                  aria-label={c('工具', 'Tool')}
+                  value={tool}
+                  onChange={(e) => setTool(e.target.value)}
+                >
+                  <option value="" />
+                  {picked?.kind === 'application' &&
+                    picked.definition.tools.map((v) => (
+                      <option key={v.key} value={v.key}>
+                        {v.title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                {c('调用账号', 'Calling account')}{' '}
+                <select
+                  aria-label={c('调用账号', 'Calling account')}
+                  value={account}
+                  onChange={(e) => setAccount(e.target.value)}
+                >
+                  <option value="" />
+                  {accounts
+                    .filter((a) => a.kind === 'account' && a.active)
+                    .map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <button
+                disabled={busy || !app || !tool || !account}
+                type="button"
+                onClick={() =>
+                  void mutate(prefix + '/employees/' + employee + '/grants', 'POST', {
+                    applicationId: app,
+                    tool,
+                    accountId: account,
+                  })
+                }
+              >
+                {c('授予工具权限', 'Grant tool access')}
+              </button>
+              <ul>
+                {grants
+                  .filter((g) => !g.revokedAt)
+                  .map((g) => (
+                    <li key={g.id}>
+                      {g.tool} · {accounts.find((a) => a.id === g.accountId)?.name}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void mutate(
+                            prefix + '/employees/' + employee + '/grants/' + g.id,
+                            'DELETE',
+                          )
+                        }
+                      >
+                        {c('撤销授权', 'Revoke grant')}
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </section>
+  )
+}

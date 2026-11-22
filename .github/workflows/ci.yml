@@ -140,6 +140,9 @@ jobs:
       - name: Sign in, stream replies and recover across community workbench tabs
         if: matrix.suite == 'bindings' && matrix.shard == 1
         run: node --test tests/community/workbench-login.test.mjs tests/community/workbench-chat.test.mjs
+      - name: Prepare independent teams from the market and verify their grants in Firefox
+        if: matrix.suite == 'bindings' && matrix.shard == 2
+        run: pnpm test:team-preparation
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.suite == 'bindings' && matrix.shard == 1
         env:

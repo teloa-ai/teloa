@@ -1,0 +1,112 @@
+import type { Context } from 'cordis'
+import { accountDescriptor, enabledInput, employeeGrant, readinessBinding } from '@teloa/protocol'
+import { HttpError, jsonBody } from '../http/index.ts'
+import { TeamAccess } from './store.ts'
+export { TeamAccess } from './store.ts'
+declare module 'cordis' {
+  interface Context {
+    teamAccess: TeamAccess
+  }
+}
+export const teamAccessPlugin = {
+  inject: {
+    database: { required: true },
+    identity: { required: true },
+    http: { required: true },
+    teamResources: { required: true },
+    nodes: { required: false },
+  },
+  apply(ctx: Context) {
+    const access = new TeamAccess(
+      ctx.database,
+      ctx.teamResources,
+      (id) => ctx.nodes?.online(id) ?? false,
+    )
+    ctx.set('teamAccess', access)
+    ctx.http.route(ctx, 'GET', '/api/teams/:team/readiness', async ({ request, params }) =>
+      access.readiness(await ctx.identity.require(request), params.team!),
+    )
+    ctx.http.route(ctx, 'GET', '/api/teams/:team/accounts', async ({ request, params }) => ({
+      accounts: await access.accounts(await ctx.identity.require(request), params.team!),
+    }))
+    ctx.http.route(ctx, 'POST', '/api/accounts', async ({ request }) => {
+      const owner = await ctx.identity.require(request),
+        input = accountDescriptor.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(400, 'invalid_account')
+      return access.addAccount(owner, input.data)
+    })
+    ctx.http.route(
+      ctx,
+      'PUT',
+      '/api/teams/:team/resources/:id/bindings',
+      async ({ request, params }) => {
+        const owner = await ctx.identity.require(request),
+          input = readinessBinding.safeParse(await jsonBody(request))
+        if (!input.success) throw new HttpError(400, 'invalid_binding')
+        return access.bind(owner, params.team!, params.id!, input.data.type, input.data.reference)
+      },
+    )
+    ctx.http.route(
+      ctx,
+      'PUT',
+      '/api/teams/:team/resources/:id/enabled',
+      async ({ request, params }) => {
+        const owner = await ctx.identity.require(request),
+          input = enabledInput.safeParse(await jsonBody(request))
+        if (!input.success) throw new HttpError(400, 'invalid_resource_state')
+        return access.enabled(owner, params.team!, params.id!, input.data.enabled)
+      },
+    )
+    ctx.http.route(
+      ctx,
+      'POST',
+      '/api/teams/:team/employees/:id/grants',
+      async ({ request, params }) => {
+        const owner = await ctx.identity.require(request),
+          input = employeeGrant.safeParse(await jsonBody(request))
+        if (!input.success) throw new HttpError(400, 'invalid_employee_grant')
+        return access.grant(
+          owner,
+          params.team!,
+          params.id!,
+          input.data.applicationId,
+          input.data.accountId,
+          input.data.tool,
+        )
+      },
+    )
+    ctx.http.route(
+      ctx,
+      'DELETE',
+      '/api/teams/:team/employees/:id/grants/:grant',
+      async ({ request, params }) =>
+        access.revoke(await ctx.identity.require(request), params.team!, params.id!, params.grant!),
+    )
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/teams/:team/employees/:id/grants',
+      async ({ request, params }) => ({
+        grants: await access.grants(await ctx.identity.require(request), params.team!, params.id!),
+      }),
+    )
+    ctx.http.route(
+      ctx,
+      'POST',
+      '/api/teams/:team/employees/:id/tools/check',
+      async ({ request, params }) => {
+        const owner = await ctx.identity.require(request),
+          input = employeeGrant.safeParse(await jsonBody(request))
+        if (!input.success) throw new HttpError(400, 'invalid_employee_tool')
+        return access.check(
+          owner,
+          params.team!,
+          params.id!,
+          input.data.applicationId,
+          input.data.accountId,
+          input.data.tool,
+        )
+      },
+    )
+  },
+}

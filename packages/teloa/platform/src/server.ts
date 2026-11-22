@@ -34,6 +34,16 @@ const identityFile =
   join(homedir(), '.teloa', 'platform', 'node-signing.key')
 const ctx = await createPlatform({
   connectionString,
+  credentialMasterFile:
+    process.env.TELOA_MASTER_KEY_FILE ?? join(dirname(identityFile), 'credential-master.key'),
+  catalog: {
+    ...(process.env.TELOA_TEAM_CATALOG_DIR
+      ? { directory: process.env.TELOA_TEAM_CATALOG_DIR }
+      : {}),
+    ...(process.env.TELOA_TEAM_CATALOG_INDEX
+      ? { indexUrl: process.env.TELOA_TEAM_CATALOG_INDEX }
+      : {}),
+  },
   contentDirectory: process.env.TELOA_CONTENT_DIR ?? join(dirname(identityFile), 'content'),
   secureCookies: process.env.TELOA_PUBLIC_ORIGIN?.startsWith('https:') ?? false,
   ...(command === 'serve'

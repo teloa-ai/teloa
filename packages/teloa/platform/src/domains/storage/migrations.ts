@@ -131,6 +131,50 @@ const migrations = [
     direction text NOT NULL CHECK(direction IN ('upload','download')),expires_at timestamptz NOT NULL
   );
   CREATE INDEX execution_file_expiry ON execution_file_grants(expires_at);`,
+  `CREATE TABLE official_team_catalog (
+    singleton boolean PRIMARY KEY CHECK(singleton),revision integer NOT NULL,digest text NOT NULL,document text NOT NULL
+  );
+  CREATE TABLE team_package_cache (digest text PRIMARY KEY,document text NOT NULL);
+  CREATE TABLE team_versions (
+    id uuid PRIMARY KEY, source text NOT NULL,kind text NOT NULL,resource_key text NOT NULL,version text NOT NULL,
+    digest text NOT NULL,definition jsonb NOT NULL,UNIQUE(source,kind,resource_key,version)
+  );
+  CREATE TABLE team_preparations (
+    id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,owner_id uuid NOT NULL REFERENCES deployment_users,
+    request_id uuid NOT NULL, input_digest text NOT NULL,team_id uuid NOT NULL REFERENCES teams,
+    source text NOT NULL,package_key text NOT NULL,version text NOT NULL,digest text NOT NULL,origin text NOT NULL,review text NOT NULL,
+    mode text NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(workspace_id,request_id)
+  );
+  CREATE TABLE team_resources (
+    id uuid PRIMARY KEY,team_id uuid NOT NULL REFERENCES teams,version_id uuid NOT NULL REFERENCES team_versions,
+    preparation_id uuid NOT NULL REFERENCES team_preparations,source text NOT NULL,kind text NOT NULL,resource_key text NOT NULL,
+    enabled boolean NOT NULL DEFAULT false,settings jsonb NOT NULL DEFAULT '{}',UNIQUE(team_id,source,kind,resource_key)
+  );
+  CREATE TABLE team_environments (
+    team_id uuid PRIMARY KEY REFERENCES teams,environment_id uuid NOT NULL UNIQUE,created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE team_employees (
+    id uuid PRIMARY KEY,team_id uuid NOT NULL REFERENCES teams,resource_id uuid NOT NULL UNIQUE REFERENCES team_resources,
+    identity_id uuid NOT NULL UNIQUE,name text NOT NULL,status text NOT NULL DEFAULT 'paused'
+  );
+  CREATE TABLE team_accounts (
+    id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,team_id uuid REFERENCES teams,
+    kind text NOT NULL,name text NOT NULL,settings jsonb NOT NULL,CHECK(kind IN ('model','account','connection','collector','program'))
+  );
+  CREATE TABLE platform_credentials (
+    id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,team_id uuid REFERENCES teams,
+    name text NOT NULL,encrypted bytea NOT NULL,version integer NOT NULL DEFAULT 1,revoked_at timestamptz,
+    updated_at timestamptz NOT NULL DEFAULT now(),created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE team_resource_bindings (
+    resource_id uuid NOT NULL REFERENCES team_resources,kind text NOT NULL,account_id uuid NOT NULL REFERENCES team_accounts,
+    PRIMARY KEY(resource_id,kind)
+  );
+  CREATE TABLE employee_tool_grants (
+    id uuid PRIMARY KEY,employee_id uuid NOT NULL REFERENCES team_employees,application_id uuid NOT NULL REFERENCES team_resources,
+    account_id uuid NOT NULL REFERENCES team_accounts,tool text NOT NULL,revoked_at timestamptz
+  );
+  CREATE UNIQUE INDEX employee_active_tool ON employee_tool_grants(employee_id,application_id,account_id,tool) WHERE revoked_at IS NULL;`,
 ]
 
 export async function migrate(client: PoolClient) {

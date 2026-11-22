@@ -1,0 +1,325 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { HardDrive } from 'lucide-react'
+import type { AccountDescriptor, TeamDetail } from '@teloa/protocol'
+import { SettingsLayout } from './SettingsLayout.tsx'
+import { useI18n } from './i18n/provider.tsx'
+import { teamApi, teamRequest } from './teams-client.ts'
+import css from './AutoDreamSettingsPage.module.css'
+
+type Meta = {
+  id: string
+  teamId: string | null
+  name: string
+  version: number
+  revokedAt: string | null
+}
+export default function TeamSettings({ close }: { close: () => void }) {
+  const { t, locale } = useI18n(),
+    c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
+  const [tab, setTab] = useState('credentials'),
+    [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([])
+  const [team, setTeam] = useState(''),
+    [list, setList] = useState<Meta[]>([]),
+    [name, setName] = useState(''),
+    [secret, setSecret] = useState('')
+  const [error, setError] = useState(''),
+    [busy, setBusy] = useState(false),
+    [edit, setEdit] = useState<Meta | null>(null),
+    [refresh, setRefresh] = useState(0)
+  const [accountKind, setAccountKind] = useState<AccountDescriptor['kind']>('account'),
+    [principal, setPrincipal] = useState(''),
+    [url, setUrl] = useState('')
+  const [mode, setMode] = useState('none'),
+    [ref, setRef] = useState(''),
+    [variable, setVariable] = useState(''),
+    [notice, setNotice] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    void Promise.all([
+      teamApi.list(controller.signal),
+      teamRequest<{ credentials: Meta[] }>('/api/credentials', 'GET', undefined, controller.signal),
+    ])
+      .then(([rows, meta]) => {
+        if (!controller.signal.aborted) {
+          setTeams(rows.teams)
+          setList(meta.credentials)
+        }
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    return () => controller.abort()
+  }, [refresh])
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await action()
+      setRefresh((n) => n + 1)
+      setSecret('')
+      setEdit(null)
+      setName('')
+      setNotice(c('已保存', 'Saved'))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    if (!name.trim() && !edit) return
+    if (tab === 'credentials')
+      void run(() =>
+        edit
+          ? teamRequest('/api/credentials/' + edit.id + '/change', 'POST', {
+              action: 'rotate',
+              version: edit.version,
+              value: secret,
+            })
+          : teamRequest('/api/credentials', 'POST', { name, teamId: team || null, value: secret }),
+      )
+    else {
+      const auth =
+        mode === 'none'
+          ? { mode }
+          : mode === 'platform'
+            ? { mode, credentialId: ref }
+            : { mode, variable }
+      const settings =
+        accountKind === 'connection'
+          ? { url, secret: auth }
+          : accountKind === 'model'
+            ? {
+                provider: url ? 'openai-compatible' : 'dsh-default',
+                model: principal,
+                secret: auth,
+                ...(url ? { url } : {}),
+              }
+            : {
+                principal,
+                secret: auth,
+                ...(accountKind === 'collector' ? { readOnly: true } : {}),
+              }
+      void run(() =>
+        teamRequest('/api/accounts', 'POST', {
+          kind: accountKind,
+          name,
+          teamId: team || null,
+          settings,
+        }),
+      )
+    }
+  }
+  return (
+    <SettingsLayout
+      label={t('shell.settings')}
+      heading={t('shell.settings')}
+      actions={
+        <button type="button" onClick={close}>
+          {c('关闭设置', 'Close settings')}
+        </button>
+      }
+      selectedId={tab}
+      entries={[
+        { id: 'credentials', label: t('credentialStore.title') },
+        { id: 'accounts', label: c('账号、模型与连接', 'Accounts, models and connections') },
+      ]}
+      onSelect={(id) => {
+        setTab(id)
+        setError('')
+        setSecret('')
+        setName('')
+        setEdit(null)
+        setNotice('')
+      }}
+    >
+      <section className={css.page}>
+        <header>
+          <h2>
+            {tab === 'credentials'
+              ? t('credentialStore.title')
+              : c('账号、模型与连接', 'Accounts, models and connections')}
+          </h2>
+        </header>
+        {tab === 'credentials' && (
+          <div className={css.info}>
+            <HardDrive size={14} aria-hidden="true" />
+            <span>
+              {c(
+                '平台加密保管凭据。主密钥保存在平台所在设备。',
+                'The platform encrypts credentials. The master key stays on its host.',
+              )}
+            </span>
+          </div>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {notice && <p role="status">{notice}</p>}
+        <form onSubmit={save} className={css.card}>
+          <label>
+            {c('所属范围', 'Scope')}{' '}
+            <select
+              disabled={!!edit}
+              value={team}
+              onChange={(e) => {
+                setTeam(e.target.value)
+                setRef('')
+              }}
+            >
+              <option value="">{c('工作空间共享', 'Shared in workspace')}</option>
+              {teams.map((value) => (
+                <option key={value.id} value={value.id}>
+                  {value.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {c('名称', 'Name')}{' '}
+            <input
+              required
+              value={name}
+              disabled={!!edit}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          {tab === 'credentials' ? (
+            <label>
+              {c('凭据值', 'Secret value')}{' '}
+              <input
+                type="password"
+                required
+                autoComplete="new-password"
+                value={secret}
+                onChange={(e) => setSecret(e.target.value)}
+              />
+            </label>
+          ) : (
+            <>
+              <label>
+                {c('类型', 'Type')}{' '}
+                <select
+                  value={accountKind}
+                  onChange={(e) => setAccountKind(e.target.value as AccountDescriptor['kind'])}
+                >
+                  {[
+                    ['account', c('账号', 'Account')],
+                    ['model', c('模型', 'Model')],
+                    ['connection', c('应用连接', 'Application connection')],
+                    ['collector', c('只读采集身份', 'Read-only collector')],
+                  ].map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {accountKind !== 'connection' && (
+                <label>
+                  {accountKind === 'model'
+                    ? c('模型标识', 'Model ID')
+                    : c('主体标识', 'Principal ID')}{' '}
+                  <input
+                    value={principal}
+                    required
+                    onChange={(e) => setPrincipal(e.target.value)}
+                  />
+                </label>
+              )}
+              {['model', 'connection'].includes(accountKind) && (
+                <label>
+                  {c('服务地址', 'Service URL')}{' '}
+                  <input
+                    type="url"
+                    required={accountKind === 'connection'}
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                  />
+                </label>
+              )}
+              <label>
+                {c('凭据来源', 'Credential source')}{' '}
+                <select value={mode} onChange={(e) => setMode(e.target.value)}>
+                  <option value="none">{c('无', 'None')}</option>
+                  <option value="platform">{c('平台保管', 'Platform vault')}</option>
+                  <option value="environment">{c('运行环境变量', 'Environment variable')}</option>
+                </select>
+              </label>
+              {mode === 'platform' && (
+                <label>
+                  {c('选择凭据', 'Select credential')}{' '}
+                  <select value={ref} required onChange={(e) => setRef(e.target.value)}>
+                    <option value="" />
+                    {list
+                      .filter((v) => !v.revokedAt && (!v.teamId || v.teamId === team))
+                      .map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+              {mode === 'environment' && (
+                <label>
+                  {c('变量名', 'Variable name')}{' '}
+                  <input required value={variable} onChange={(e) => setVariable(e.target.value)} />
+                </label>
+              )}
+            </>
+          )}
+          <button type="submit" disabled={busy}>
+            {c('保存', 'Save')}
+          </button>
+        </form>
+        {tab === 'credentials' && (
+          <ul>
+            {list.map((v) => (
+              <li key={v.id}>
+                {v.name} · {v.revokedAt ? c('已撤销', 'Revoked') : c('已配置', 'Configured')}{' '}
+                {!v.revokedAt && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEdit(v)
+                        setTeam(v.teamId ?? '')
+                        setName(v.name)
+                        setSecret('')
+                      }}
+                    >
+                      {c('更换', 'Rotate')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            c(
+                              '撤销这份凭据？使用方须重新绑定。',
+                              'Revoke this credential for its consumers?',
+                            ),
+                          )
+                        )
+                          void run(() =>
+                            teamRequest('/api/credentials/' + v.id + '/change', 'POST', {
+                              action: 'revoke',
+                              version: v.version,
+                            }),
+                          )
+                      }}
+                    >
+                      {c('撤销', 'Revoke')}
+                    </button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </SettingsLayout>
+  )
+}

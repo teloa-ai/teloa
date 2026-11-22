@@ -1,0 +1,151 @@
+import { randomUUID } from 'node:crypto'
+import type { PoolClient } from 'pg'
+import type { Context } from 'cordis'
+import { versionKey, resourceKey, type ResourceRef, type TeamResource } from '@teloa/protocol'
+import type { ParsedPackage, ResourceVersion } from '../catalog/index.ts'
+import { HttpError } from '../http/index.ts'
+
+export type Adopted = {
+  id: string
+  versionId: string
+  digest: string
+  version: string
+  resource: TeamResource
+  enabled: boolean
+}
+export type DependencyGap = { required: boolean; resource: ResourceRef; neededBy: ResourceRef }
+export type ResourcePlan = {
+  chosen: ResourceVersion[]
+  missing: DependencyGap[]
+  conflicts: ResourceRef[]
+  reused: ResourceRef[]
+}
+export function reference(resource: ResourceRef): ResourceRef {
+  return {
+    kind: resource.kind,
+    source: resource.source,
+    key: resource.key,
+    version: resource.version,
+  }
+}
+async function adopted(client: PoolClient, teamId: string): Promise<Adopted[]> {
+  return (
+    await client.query<Adopted>(
+      `SELECT r.id,v.id AS "versionId",v.digest,v.version,v.definition AS resource,r.enabled
+  FROM team_resources r JOIN team_versions v ON v.id=r.version_id WHERE r.team_id=$1 ORDER BY r.source,r.kind,r.resource_key`,
+      [teamId],
+    )
+  ).rows
+}
+export class TeamResources {
+  adopted = adopted
+  async plan(
+    client: PoolClient,
+    bundle: ParsedPackage,
+    teamId: string | null,
+    selected?: ResourceRef[],
+  ): Promise<ResourcePlan> {
+    const existing = new Map(
+      (teamId ? await adopted(client, teamId) : []).map((r) => [resourceKey(r.resource), r]),
+    )
+    const plan: ResourcePlan = { chosen: [], missing: [], conflicts: [], reused: [] },
+      unseen = new Set<string>()
+    const chosen = new Map<string, ResourceVersion>(),
+      conflicts = new Map<string, ResourceRef>()
+    const include = (ref: ResourceRef, neededBy: ResourceRef, required: boolean) => {
+      const key = versionKey(ref),
+        entry = bundle.resources.get(key),
+        prior = existing.get(resourceKey(ref)),
+        seen = chosen.get(resourceKey(ref))
+      if (
+        (prior && (prior.version !== ref.version || (entry && prior.digest !== entry.digest))) ||
+        (seen && versionKey(seen.resource) !== key)
+      ) {
+        conflicts.set(key, ref)
+        return
+      }
+      if (!entry) {
+        if (!prior)
+          plan.missing.push({ required, resource: reference(ref), neededBy: reference(neededBy) })
+        return
+      }
+      if (unseen.has(key)) return
+      unseen.add(key)
+      for (const edge of entry.resource.dependencies) {
+        if (edge.required || !selected || existing.has(resourceKey(edge.resource)))
+          include(edge.resource, entry.resource, edge.required)
+        else if (!bundle.resources.has(versionKey(edge.resource)))
+          plan.missing.push({
+            required: false,
+            resource: edge.resource,
+            neededBy: reference(entry.resource),
+          })
+      }
+      if (prior) plan.reused.push(reference(ref))
+      chosen.set(resourceKey(ref), entry)
+    }
+    if (selected && selected.some((ref) => !bundle.resources.has(versionKey(ref))))
+      throw new HttpError(422, 'selected_resource_missing')
+    for (const r of selected ?? bundle.manifest.resources) include(r, r, true)
+    plan.chosen = [...chosen.values()]
+    const versions = await client.query<{
+      source: string
+      kind: ResourceRef['kind']
+      key: string
+      version: string
+      digest: string
+    }>(
+      `SELECT v.source,v.kind,v.resource_key AS key,v.version,v.digest
+      FROM team_versions v JOIN jsonb_to_recordset($1::jsonb) r(source text,kind text,key text,version text) ON (v.source,v.kind,v.resource_key,v.version)=(r.source,r.kind,r.key,r.version)`,
+      [JSON.stringify(plan.chosen.map((e) => reference(e.resource)))],
+    )
+    for (const row of versions.rows)
+      if (chosen.get(resourceKey(row))?.digest !== row.digest)
+        conflicts.set(versionKey(row), reference(row))
+    plan.conflicts = [...conflicts.values()]
+    return plan
+  }
+  async adopt(client: PoolClient, teamId: string, preparationId: string, entry: ResourceVersion) {
+    const resource = entry.resource
+    const version = await client.query<{ id: string }>(
+      `INSERT INTO team_versions(id,source,kind,resource_key,version,digest,definition) VALUES($1,$2,$3,$4,$5,$6,$7)
+      ON CONFLICT(source,kind,resource_key,version) DO UPDATE SET digest=team_versions.digest WHERE team_versions.digest=EXCLUDED.digest RETURNING id`,
+      [
+        randomUUID(),
+        resource.source,
+        resource.kind,
+        resource.key,
+        resource.version,
+        entry.digest,
+        resource,
+      ],
+    )
+    if (!version.rowCount) throw new HttpError(409, 'resource_version_conflict')
+    const adopted = await client.query<{ id: string }>(
+      `INSERT INTO team_resources(id,team_id,version_id,preparation_id,source,kind,resource_key) VALUES($1,$2,$3,$4,$5,$6,$7)
+      ON CONFLICT(team_id,source,kind,resource_key) DO NOTHING RETURNING id`,
+      [
+        randomUUID(),
+        teamId,
+        version.rows[0]!.id,
+        preparationId,
+        resource.source,
+        resource.kind,
+        resource.key,
+      ],
+    )
+    if (adopted.rowCount && resource.kind === 'employee-template')
+      await client.query(
+        'INSERT INTO team_employees(id,team_id,resource_id,identity_id,name) VALUES($1,$2,$3,$4,$5)',
+        [randomUUID(), teamId, adopted.rows[0]!.id, randomUUID(), resource.title],
+      )
+  }
+}
+declare module 'cordis' {
+  interface Context {
+    teamResources: TeamResources
+  }
+}
+export function resourcesPlugin(ctx: Context) {
+  ctx.set('teamResources', new TeamResources())
+}

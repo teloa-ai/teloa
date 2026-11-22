@@ -1,3 +1,4 @@
+export { officialCatalogSchema, type CatalogEntry } from './teams/definitions.ts'
 export type { DeploymentSession, Workspace } from './workbench/session.ts'
 export { sessionRoutes } from './workbench/session.ts'
 export { assistantMessageInput } from './workbench/messages.ts'
@@ -21,3 +22,36 @@ export type {
   WorkbenchNotice,
   WorkbenchSubscription,
 } from './workbench/feed.ts'
+export {
+  resourceKinds,
+  resourceKind,
+  resourceRef,
+  resourceDefinition,
+  resourceKey,
+  versionKey,
+  teamPackage,
+  preparationInput,
+  preparationConfirm,
+  readinessBinding,
+} from './teams/definitions.ts'
+export type {
+  ResourceRef,
+  TeamPackage,
+  TeamResource,
+  PreparationInput,
+  PreparationConfirm,
+} from './teams/definitions.ts'
+export { credentialInput, credentialRotation } from './teams/definitions.ts'
+export {
+  accountDescriptor,
+  employeeGrant,
+  enabledInput,
+  type AccountDescriptor,
+} from './teams/bindings.ts'
+export type {
+  TeamPreview,
+  TeamPreviewResource,
+  TeamDetail,
+  TeamReadiness,
+  TeamPreparationReceipt,
+} from './teams/workbench.ts'

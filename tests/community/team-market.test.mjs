@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { protocolFixture } from './protocol-fixture.mjs'
+
+test(
+  'the original market cards and directory preview local and official team packages in Firefox',
+  { timeout: 120000 },
+  async (t) => {
+    const { ctx, base, json, closePeers } = await protocolFixture(t)
+    ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    closePeers(() => browser.close())
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 1340, height: 900 },
+    })
+    const page = await context.newPage()
+    const browserErrors = []
+    page.on('pageerror', (err) => browserErrors.push(err.message))
+    t.after(() => assert.deepEqual(browserErrors, []))
+    await page.goto(base)
+    await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
+    await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
+    await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
+    await page.locator('[data-composer-input]').waitFor()
+    await page.getByRole('navigation').getByRole('button', { name: '市场', exact: true }).click()
+    await page.locator('[data-catalog-row="security-operations"]').click()
+    await page.getByRole('tab', { name: '包含资源' }).waitFor()
+    await page.getByRole('tab', { name: '包含资源' }).press('ArrowRight')
+    await page.getByLabel('团队名称').fill('工作台团队甲')
+    await page.getByRole('button', { name: '确认创建团队' }).click()
+    await page.getByRole('heading', { name: '工作台团队甲' }).waitFor()
+    await page.getByRole('button', { name: '返回市场' }).click()
+    const data = await readFile('team-packages/teams/teloa/security-operations/1.0.0/team.json')
+    await page
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'community-team.json', mimeType: 'application/json', buffer: data })
+    await page.getByRole('tab', { name: '准备团队' }).click()
+    await page.getByLabel('团队名称').fill('工作台团队乙')
+    assert.equal(await page.getByRole('button', { name: '确认创建团队' }).isDisabled(), true)
+    await page.getByRole('checkbox', { name: '保留已有团队，另建团队' }).check()
+    await page.getByRole('button', { name: '确认创建团队' }).click()
+    await page.getByRole('heading', { name: '工作台团队乙' }).waitFor()
+    const { teams } = await json('GET', '/api/teams')
+    const a = teams.find((row) => row.name === '工作台团队甲'),
+      b = teams.find((row) => row.name === '工作台团队乙')
+    assert.ok(a && b)
+    assert.notEqual(a.environmentId, b.environmentId)
+    await page.getByRole('button', { name: '返回市场' }).click()
+    await page.getByRole('button', { name: '技能', exact: true }).click()
+    await page.getByRole('button', { name: /告警初判/ }).click()
+    await page.getByRole('tab', { name: '准备团队' }).click()
+    assert.equal(
+      await page.getByRole('checkbox', { name: '告警初判', exact: true }).isChecked(),
+      true,
+    )
+    await page.locator('aside').getByRole('button', { name: '设置', exact: true }).click()
+    const settings = page.locator('[data-teloa-settings-layout]')
+    await settings.getByRole('heading', { name: '密钥存储', exact: true }).waitFor()
+    await settings.getByLabel('所属范围').selectOption(a.id)
+    await settings.getByLabel('名称', { exact: true }).fill('团队甲读取凭据')
+    const synthetic = 'synthetic browser credential'
+    await settings.getByLabel('凭据值').fill(synthetic)
+    await settings.getByRole('button', { name: '保存', exact: true }).click()
+    await settings.getByText('团队甲读取凭据 · 已配置').waitFor()
+    assert.equal(await settings.getByLabel('凭据值').inputValue(), '')
+    assert.equal((await settings.innerText()).includes(synthetic), false)
+    await settings.getByRole('button', { name: '账号、模型与连接', exact: true }).click()
+    await settings.getByLabel('名称', { exact: true }).fill('团队甲分析账号')
+    await settings.getByLabel('主体标识').fill('reviewer-a')
+    await settings.getByLabel('凭据来源').selectOption('platform')
+    await settings.getByLabel('选择凭据').selectOption({ label: '团队甲读取凭据' })
+    await settings.getByRole('button', { name: '保存', exact: true }).click()
+    await settings.getByText('已保存', { exact: true }).waitFor()
+    const account = (await json('GET', '/api/teams/' + a.id + '/accounts')).accounts.find(
+      (r) => r.name === '团队甲分析账号',
+    )
+    assert.ok(account)
+    await page.locator('aside').getByRole('button', { name: '员工', exact: true }).click()
+    const chooseTeam = page.getByLabel('业务团队', { exact: true })
+    await chooseTeam.selectOption(a.id)
+    await page
+      .locator('[data-roster-id]')
+      .getByRole('button', { name: /告警分析员/ })
+      .click()
+    const bind = page.getByLabel('员工账号', { exact: true })
+    await Promise.all([
+      page.waitForResponse(
+        (resp) =>
+          resp.url().endsWith('/bindings') && resp.request().method() === 'PUT' && resp.ok(),
+      ),
+      bind.selectOption(account.id),
+    ])
+    await page.getByLabel('应用', { exact: true }).selectOption({ label: '调查单连接' })
+    await page.getByLabel('工具', { exact: true }).selectOption({ label: '按关联编号查单' })
+    await page.getByLabel('调用账号', { exact: true }).selectOption(account.id)
+    await page.getByRole('button', { name: '授予工具权限' }).click()
+    await page.getByRole('button', { name: '撤销授权' }).waitFor()
+    const [person] = (await json('GET', '/api/teams/' + a.id)).employees
+    const granted = '/api/teams/' + a.id + '/employees/' + person.id + '/grants'
+    assert.equal((await json('GET', granted)).grants.filter((row) => !row.revokedAt).length, 1)
+    await page.getByRole('button', { name: '撤销授权' }).click()
+    await page.getByRole('button', { name: '撤销授权' }).waitFor({ state: 'detached' })
+    await chooseTeam.selectOption(b.id)
+    await page
+      .locator('[data-roster-id]')
+      .getByRole('button', { name: /告警分析员/ })
+      .click()
+    assert.equal(
+      await page
+        .getByLabel('员工账号', { exact: true })
+        .getByRole('option', { name: '团队甲分析账号' })
+        .count(),
+      0,
+    )
+    assert.equal((await json('GET', granted)).grants.filter((row) => !row.revokedAt).length, 0)
+  },
+)

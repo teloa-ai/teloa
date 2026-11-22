@@ -1,0 +1,59 @@
+import type {
+  PreparationInput,
+  PreparationConfirm,
+  TeamPreview,
+  TeamPreparationReceipt,
+  TeamDetail,
+  TeamReadiness,
+  CatalogEntry,
+} from '@teloa/protocol'
+
+export async function teamRequest<T>(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    ...(signal ? { signal } : {}),
+    headers: { 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}))
+    throw new Error(typeof detail.error === 'string' ? detail.error : 'HTTP ' + response.status)
+  }
+  return response.json() as Promise<T>
+}
+export const teamApi = {
+  catalog: (signal: AbortSignal) =>
+    teamRequest<{ teams: CatalogEntry[]; revision: number }>(
+      '/api/catalog/teams',
+      'GET',
+      undefined,
+      signal,
+    ),
+  list: (signal?: AbortSignal) =>
+    teamRequest<{ teams: Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[] }>(
+      '/api/teams',
+      'GET',
+      undefined,
+      signal,
+    ),
+  preview: (input: PreparationInput, signal?: AbortSignal) =>
+    teamRequest<TeamPreview>('/api/team-preparations/preview', 'POST', input, signal),
+  adopt: (input: PreparationConfirm) =>
+    teamRequest<TeamPreparationReceipt>('/api/team-preparations', 'POST', input),
+  detail: (id: string, signal?: AbortSignal) =>
+    teamRequest<TeamDetail>('/api/teams/' + encodeURIComponent(id), 'GET', undefined, signal),
+  ready: (id: string, signal?: AbortSignal) =>
+    teamRequest<TeamReadiness>(
+      '/api/teams/' + encodeURIComponent(id) + '/readiness',
+      'GET',
+      undefined,
+      signal,
+    ),
+}

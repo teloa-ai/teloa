@@ -1,0 +1,257 @@
+import assert from 'node:assert/strict'
+import { generateKeyPairSync, randomUUID } from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { openPeer } from './scripted-node.mjs'
+
+test(
+  'team preparation checks live independent Node identities, account scope, encrypted secrets and per-employee grants',
+  { timeout: 90000 },
+  async (t) => {
+    const { api, json, ctx, dir, endpoint, closePeers } = await protocolFixture(t)
+    const peers = []
+    closePeers(async () => {
+      await Promise.all(peers.map((p) => p.stop()))
+    })
+    const source = {
+      kind: 'official',
+      source: 'teloa',
+      key: 'security-operations',
+      version: '1.0.0',
+    }
+    const provision = async (name, another) => {
+      const target = { mode: 'new-team', name },
+        preview = await json('POST', '/api/team-preparations/preview', { source, target })
+      return (
+        await json('POST', '/api/team-preparations', {
+          source,
+          target,
+          requestId: randomUUID(),
+          digest: preview.digest,
+          createAnother: another,
+        })
+      ).team
+    }
+    const teamA = await provision('Synthetic A', false),
+      teamB = await provision('Synthetic B', true)
+    const urlA = '/api/teams/' + teamA.id,
+      urlB = '/api/teams/' + teamB.id
+    const empA = teamA.employees[0],
+      empB = teamB.employees[0]
+    const secret = 'synthetic-' + randomUUID()
+    const credential = await json('POST', '/api/credentials', {
+      teamId: teamA.id,
+      name: 'Synthetic read account',
+      value: secret,
+    })
+    assert.equal(JSON.stringify(credential).includes(secret), false)
+    const creds = await json('GET', '/api/credentials')
+    assert.equal(JSON.stringify(creds).includes(secret), false)
+    assert.equal((await api('GET', '/api/credentials/' + credential.id)).status, 404)
+    const raw = await ctx.database.pool.query(
+      'SELECT encrypted FROM platform_credentials WHERE id=$1',
+      [credential.id],
+    )
+    assert.equal(raw.rows[0].encrypted.includes(Buffer.from(secret)), false)
+    const master = join(dir, 'credential-master.key')
+    assert.equal((await readFile(master)).length, 32)
+    assert.equal((await stat(master)).mode & 0o077, 0)
+    const protectedRef = { mode: 'platform', credentialId: credential.id },
+      none = { mode: 'none' }
+    const account = (kind, teamId, settings) => ({
+      kind,
+      teamId,
+      name: 'Synthetic ' + kind,
+      settings,
+    })
+    assert.equal(
+      (
+        await api(
+          'POST',
+          '/api/accounts',
+          account('connection', teamB.id, {
+            url: 'https://example.invalid/',
+            secret: protectedRef,
+          }),
+        )
+      ).status,
+      403,
+    )
+    const conn = await json(
+      'POST',
+      '/api/accounts',
+      account('connection', teamA.id, { url: 'https://example.invalid/', secret: protectedRef }),
+    )
+    const accountA = await json(
+      'POST',
+      '/api/accounts',
+      account('account', teamA.id, { principal: 'employee-a', secret: none }),
+    )
+    const model = await json(
+      'POST',
+      '/api/accounts',
+      account('model', teamA.id, {
+        provider: 'dsh-default',
+        model: 'default',
+        secret: { mode: 'environment', variable: 'SYNTHETIC_MODEL_TOKEN' },
+      }),
+    )
+    assert.deepEqual((await json('GET', urlB + '/accounts')).accounts, [])
+    const appA = teamA.resources.find((r) => r.resource.key === 'investigation-tickets')
+    const bind = (url, id, kind, reference) =>
+      api('PUT', url + '/resources/' + id + '/bindings', { type: kind, reference })
+    assert.equal((await bind(urlB, empB.resourceId, 'account', accountA.id)).status, 403)
+    assert.equal((await bind(urlA, empA.resourceId, 'account', accountA.id)).status, 200)
+    assert.equal((await bind(urlA, empA.resourceId, 'model', model.id)).status, 200)
+    assert.equal((await bind(urlA, appA.id, 'connection', conn.id)).status, 200)
+    const state = (team, emp) =>
+      api('PUT', '/api/teams/' + team.id + '/resources/' + emp.resourceId + '/enabled', {
+        enabled: true,
+      })
+    assert.equal((await state(teamA, empA)).status, 409)
+    for (const team of [teamA, teamB]) {
+      const key = generateKeyPairSync('ed25519').privateKey
+      const pair = await json('POST', '/api/nodes', {
+        teamId: team.id,
+        nodeKey: publicIdentity(key),
+      })
+      assert.equal(pair.binding.environmentId, team.environmentId)
+      peers.push(await openPeer(endpoint, pair, key))
+    }
+    assert.equal((await state(teamA, empA)).status, 200)
+    assert.equal((await state(teamB, empB)).status, 409)
+    const grantPath = urlA + '/employees/' + empA.id + '/grants',
+      check = urlA + '/employees/' + empA.id + '/tools/check'
+    const selected = { applicationId: appA.id, tool: 'create-ticket', accountId: accountA.id }
+    assert.equal((await api('POST', check, selected)).status, 403)
+    const grant = await json('POST', grantPath, selected)
+    const second = {
+      ...teamA.resources.find((r) => r.resource.kind === 'employee-template').resource,
+      key: 'second-reviewer',
+      title: 'Second synthetic reviewer',
+      dependencies: [],
+    }
+    const packageSource = {
+      kind: 'file',
+      document: JSON.stringify({
+        format: 'teloa.team/v1',
+        source: 'test',
+        key: 'additional-reviewer',
+        version: '1.0.0',
+        title: 'Second reviewer',
+        description: 'Synthetic independent employee',
+        resources: [second],
+      }),
+    }
+    const { kind, source: publisher, key, version } = second
+    const target = {
+      mode: 'add-resources',
+      teamId: teamA.id,
+      selected: [{ kind, source: publisher, key, version }],
+    }
+    const preview = await json('POST', '/api/team-preparations/preview', {
+      source: packageSource,
+      target,
+    })
+    const added = await json('POST', '/api/team-preparations', {
+      source: packageSource,
+      target,
+      requestId: randomUUID(),
+      digest: preview.digest,
+    })
+    const colleague = added.team.employees.find((person) => person.id !== empA.id)
+    assert.notEqual(colleague.identityId, empA.identityId)
+    assert.equal((await bind(urlA, colleague.resourceId, 'account', accountA.id)).status, 200)
+    assert.equal((await bind(urlA, colleague.resourceId, 'model', model.id)).status, 200)
+    assert.equal((await state(teamA, colleague)).status, 200)
+    assert.equal(
+      (await api('POST', urlA + '/employees/' + colleague.id + '/tools/check', selected)).status,
+      403,
+    )
+    assert.equal((await json('POST', grantPath, selected)).id, grant.id)
+    assert.equal((await json('POST', check, selected)).identityId, empA.identityId)
+    assert.equal(
+      (await api('POST', urlB + '/employees/' + empB.id + '/tools/check', selected)).status,
+      404,
+    )
+    assert.equal((await api('GET', grantPath, undefined, '')).status, 401)
+    const owner = await json('GET', '/api/session')
+    const use = (teamId, cb) =>
+      ctx.database.transaction((c) => ctx.credentials.use(c, owner, teamId, credential.id, cb))
+    assert.equal(await use(teamA.id, async (value) => value === secret), true)
+    await assert.rejects(
+      use(teamB.id, async () => true),
+      /credential_unavailable/,
+    )
+    const other = await json('POST', '/api/credentials', {
+      teamId: teamA.id,
+      name: 'Other synthetic credential',
+      value: 'another synthetic value',
+    })
+    await ctx.database.pool.query(
+      'UPDATE platform_credentials SET encrypted=(SELECT encrypted FROM platform_credentials WHERE id=$2) WHERE id=$1',
+      [credential.id, other.id],
+    )
+    await assert.rejects(
+      use(teamA.id, async () => true),
+      /credential_integrity_failed/,
+    )
+    const damaged = JSON.parse(raw.rows[0].encrypted.toString())
+    const tag = Buffer.from(damaged.tag, 'base64')
+    tag[0] ^= 1
+    damaged.tag = tag.toString('base64')
+    await ctx.database.pool.query('UPDATE platform_credentials SET encrypted=$1 WHERE id=$2', [
+      Buffer.from(JSON.stringify(damaged)),
+      credential.id,
+    ])
+    await assert.rejects(
+      use(teamA.id, async () => true),
+      /credential_integrity_failed/,
+    )
+    await ctx.database.pool.query('UPDATE platform_credentials SET encrypted=$1 WHERE id=$2', [
+      raw.rows[0].encrypted,
+      credential.id,
+    ])
+    const rotated = 'synthetic-rotation-' + randomUUID()
+    assert.equal(
+      (
+        await json('POST', '/api/credentials/' + credential.id + '/change', {
+          action: 'rotate',
+          version: 1,
+          value: rotated,
+        })
+      ).version,
+      2,
+    )
+    assert.equal(await use(teamA.id, async (value) => value === rotated), true)
+    assert.equal(
+      (
+        await api('POST', '/api/credentials/' + credential.id + '/change', {
+          action: 'revoke',
+          version: 1,
+        })
+      ).status,
+      409,
+    )
+    await json('POST', '/api/credentials/' + credential.id + '/change', {
+      action: 'revoke',
+      version: 2,
+    })
+    assert.equal((await api('POST', check, selected)).status, 409)
+    await assert.rejects(
+      use(teamA.id, async () => true),
+      /credential_unavailable/,
+    )
+    await json('DELETE', grantPath + '/' + grant.id)
+    assert.equal((await api('POST', check, selected)).status, 403)
+    const readiness = await json('GET', urlA + '/readiness')
+    assert.equal(readiness.online, true)
+    assert.ok(
+      readiness.resources.find((r) => r.id === appA.id).missing.includes('binding:connection'),
+    )
+    assert.deepEqual(readiness.resources.find((r) => r.kind === 'employee-template').missing, [])
+  },
+)

@@ -7,6 +7,11 @@ import { nodesPlugin } from './domains/nodes/index.ts'
 import { executionsPlugin } from './domains/executions/index.ts'
 import { approvalsPlugin } from './domains/approvals/index.ts'
 import { filesPlugin } from './domains/files/index.ts'
+import { catalogPlugin, type CatalogOptions } from './domains/catalog/index.ts'
+import { resourcesPlugin } from './domains/resources/index.ts'
+import { teamsPlugin } from './domains/teams/index.ts'
+import { credentialsPlugin } from './domains/credentials/index.ts'
+import { teamAccessPlugin } from './domains/team-access/index.ts'
 import { workbenchEventsPlugin } from './domains/workbench-events/index.ts'
 import type { KeyObject } from 'node:crypto'
 
@@ -15,17 +20,27 @@ export async function createPlatform(options: {
   secureCookies?: boolean
   nodeSigningKey?: KeyObject
   contentDirectory?: string
+  catalog?: CatalogOptions
+  credentialMasterFile?: string
 }) {
   const ctx = new Context()
   ctx.plugin(httpPlugin)
   ctx.plugin(storagePlugin, { connectionString: options.connectionString })
   ctx.plugin(identityPlugin, { secureCookies: options.secureCookies ?? false })
   ctx.plugin(conversationsPlugin)
+  ctx.plugin(catalogPlugin, options.catalog ?? {})
+  ctx.plugin(resourcesPlugin)
+  ctx.plugin(teamsPlugin)
+  ctx.plugin(
+    credentialsPlugin,
+    options.credentialMasterFile ? { masterFile: options.credentialMasterFile } : {},
+  )
   ctx.plugin(filesPlugin, options.contentDirectory ? { root: options.contentDirectory } : {})
   ctx.plugin(executionsPlugin)
   ctx.plugin(approvalsPlugin)
   ctx.plugin(workbenchEventsPlugin)
   if (options.nodeSigningKey) ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
+  ctx.plugin(teamAccessPlugin)
   try {
     await ctx.start()
     await ctx.database.initialize()

@@ -1,0 +1,100 @@
+import {
+  teamPackage,
+  versionKey,
+  resourceKey,
+  type ResourceRef,
+  type TeamPackage,
+  type TeamResource,
+} from '@teloa/protocol'
+import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import { HttpError } from '../http/index.ts'
+
+export type ResourceVersion = { resource: TeamResource; digest: string }
+export type ParsedPackage = {
+  manifest: TeamPackage
+  digest: string
+  resources: Map<string, ResourceVersion>
+}
+function invalid(code: string): never {
+  throw new HttpError(422, code)
+}
+function checkAliases(r: TeamResource) {
+  const aliases = new Map(r.dependencies.map((d) => [d.name, d.resource]))
+  if (aliases.size !== r.dependencies.length) invalid('duplicate_dependency_name')
+  function ref(name: string, kind: ResourceRef['kind']) {
+    if (aliases.get(name)?.kind !== kind) invalid('unbound_resource_reference')
+  }
+  switch (r.kind) {
+    case 'data-source':
+      ref(r.definition.application, 'application')
+      ref(r.definition.recordType, 'record-type')
+      break
+    case 'business-view':
+      ref(r.definition.recordType, 'record-type')
+      break
+    case 'dashboard':
+      for (const card of r.definition.cards) ref(card.view, 'business-view')
+      break
+    case 'business-action':
+      if (r.definition.template) ref(r.definition.template, 'task-template')
+      if (r.definition.application) ref(r.definition.application, 'application')
+      if (
+        (!r.definition.template && !r.definition.application) ||
+        !!r.definition.application !== !!r.definition.tool
+      )
+        invalid('incomplete_business_action')
+      break
+    case 'plan':
+      ref(r.definition.employee, 'employee-template')
+      ref(r.definition.template, 'task-template')
+      if ((r.definition.trigger === 'schedule') !== !!r.definition.schedule)
+        invalid('invalid_plan_trigger')
+      break
+    case 'record-type':
+      if (new Set(r.definition.fields.map((f) => f.key)).size !== r.definition.fields.length)
+        invalid('duplicate_record_field')
+      break
+    case 'application': {
+      const tools = new Map(r.definition.tools.map((t) => [t.key, t]))
+      if (
+        tools.size !== r.definition.tools.length ||
+        r.definition.tools.some((t) => t.lookup && tools.get(t.lookup)?.action !== 'read')
+      )
+        invalid('invalid_application_tools')
+    }
+  }
+}
+export function parseTeamDocument(document: string): ParsedPackage {
+  if (Buffer.byteLength(document) > 900000) throw new HttpError(413, 'package_too_large')
+  let value: unknown
+  try {
+    value = JSON.parse(document)
+  } catch {
+    invalid('invalid_package_json')
+  }
+  const parsed = teamPackage.safeParse(value)
+  if (!parsed.success) invalid('invalid_team_package')
+  const manifest = parsed.data,
+    resources = new Map<string, ResourceVersion>(),
+    identities = new Set<string>()
+  for (const resource of manifest.resources) {
+    const key = resourceKey(resource)
+    if (identities.has(key)) invalid('duplicate_resource_identity')
+    identities.add(key)
+    checkAliases(resource)
+    resources.set(versionKey(resource), { resource, digest: sha256(canonicalJson(resource)) })
+  }
+  const visiting = new Set<string>(),
+    done = new Set<string>()
+  function visit(key: string) {
+    if (done.has(key)) return
+    if (visiting.has(key)) invalid('circular_resource_dependency')
+    visiting.add(key)
+    for (const dependency of resources.get(key)?.resource.dependencies ?? [])
+      if (resources.has(versionKey(dependency.resource))) visit(versionKey(dependency.resource))
+    visiting.delete(key)
+    done.add(key)
+  }
+  for (const key of resources.keys()) visit(key)
+  return { manifest, resources, digest: sha256(document) }
+}

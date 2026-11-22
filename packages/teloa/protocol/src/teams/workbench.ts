@@ -1,0 +1,55 @@
+import type { ResourceRef, TeamResource } from './definitions.ts'
+export type TeamPreviewResource = ResourceRef & {
+  digest: string
+  title: string
+  description: string
+  dependencies: TeamResource['dependencies']
+}
+export interface TeamPreview {
+  source: string
+  key: string
+  version: string
+  title: string
+  digest: string
+  review: 'bundled' | 'reviewed' | 'unreviewed'
+  origin: 'official' | 'file'
+  resources: TeamPreviewResource[]
+  conflicts: ResourceRef[]
+  reused: ResourceRef[]
+  missing: { required: boolean; resource: ResourceRef; neededBy: ResourceRef }[]
+  previous: { id: string; name: string; version: string; digest: string }[]
+}
+export interface TeamDetail {
+  id: string
+  name: string
+  isGeneral: boolean
+  environmentId: string
+  employees: { id: string; resourceId: string; identityId: string; name: string; status: string }[]
+  resources: {
+    id: string
+    versionId: string
+    digest: string
+    resource: TeamResource
+    enabled: boolean
+  }[]
+}
+export interface TeamReadiness {
+  online: boolean
+  nodeId: string | null
+  environmentId: string | null
+  resources: {
+    id: string
+    kind: TeamResource['kind']
+    title: string
+    enabled: boolean
+    missing: string[]
+    bindings: Record<string, string>
+  }[]
+}
+export interface TeamPreparationReceipt {
+  id: string
+  teamId: string
+  digest: string
+  version: string
+  team: TeamDetail
+}

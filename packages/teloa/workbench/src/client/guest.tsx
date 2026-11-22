@@ -38,6 +38,9 @@ import guestCss from './GuestWorkbench.module.css'
 import settingsCss from './SettingsShell.module.css'
 import tokens from './theme-tokens.module.css'
 const SignedInConversation = lazy(() => import('./conversation/SignedInConversation.tsx'))
+const TeamMarket = lazy(() => import('./TeamMarket.tsx'))
+const TeamDirectory = lazy(() => import('./TeamDirectory.tsx'))
+const TeamSettings = lazy(() => import('./TeamSettings.tsx'))
 
 export type GuestWorkbenchSettings = Readonly<{
   entries: readonly Readonly<{ id: string; label: string; content: HTMLElement }>[]
@@ -410,6 +413,21 @@ function GuestWorkbench({
             >
               <HostSettingsContent element={settingsEntry.content} />
             </SettingsLayout>
+          ) : account?.principal && view === 'settings' ? (
+            <Suspense fallback={null}>
+              <TeamSettings key={account.principal.sessionId} close={() => select('home')} />
+            </Suspense>
+          ) : account?.principal && view === 'team' ? (
+            <Suspense fallback={null}>
+              <TeamDirectory key={account.principal.sessionId} />
+            </Suspense>
+          ) : account?.principal && view === 'market' ? (
+            <Suspense fallback={null}>
+              <TeamMarket
+                key={account.principal.sessionId}
+                owner={account.principal.sessionId + ':' + account.principal.workspace.id}
+              />
+            </Suspense>
           ) : account?.principal && (view === 'home' || view === 'messages') ? (
             <Suspense fallback={null}>
               <SignedInConversation

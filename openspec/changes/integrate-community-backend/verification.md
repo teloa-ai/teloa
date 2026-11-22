@@ -20,3 +20,10 @@
 ## R01 骨架交接 · 2026-11-22
 
 从全新 Compose 重新验证固定版 DSH、DeepSeek 官方默认模型、Firefox、PostgreSQL、Temporal 和可信 Worker。工作台能从原输入框交谈，并从同一对话明确交办、本人批准、在 Node 断线后核对原操作。离线脚本使用相同的 Node 协议和真实 PostgreSQL。R02 可复用工作空间、Node 归属、请求去重及批准接口。[八项验收与可复现证据](../establish-execution-skeleton/verification.md)
+
+## R02 团队包准备、账号和授权 · 2026-11-22
+
+- `pnpm test:platform` 使用一次性 PostgreSQL。发行目录和本地文件预检返回同样的 16 项资源，涉及 11 类。只含资料的独立包可以建立零来源团队。数据库在插入过程中强制失败后，团队、员工和准备回执均未残留。两份相同请求并发重试取得同一结果，同号改参返回 409。明确另建时得到不同团队、员工身份与环境编号。定向采用一个看板得到含依赖在内的五项资源。签名有效的目录更新可用，损坏签名和回退版本被拒绝，原目录仍可读。[平台集成测试](../../../packages/teloa/platform/tests/team-preparation.test.ts)
+- `pnpm test:team-preparation` 使用 Firefox、独立 PostgreSQL 和分别配对的 WS Node。浏览器从原市场卡片、本地文件选择器及资源目录完成采用，在设置页保存凭据并建立账号，在员工页绑定账号、授予和撤销工具。切到另一团队后无法选择前一团队的账号。[工作台操作测试](../../../tests/community/team-market.test.mjs)
+- 凭据加密迁入自当前基线 `packages/harness-dsh/src/credentials/envelope.ts`，重新验证密文保管、更换密文所属对象、篡改认证标签、版本冲突、轮换及撤销。测试通过实际 HTTP 和可信适配入口检查跨团队绑定被拒。甲团队两名员工绑定同一账号，获准的员工能调用工具，另一名员工请求被拒。平台主密钥文件仅对运行账号开放。[授权和密文测试](../../../tests/community/team-access.test.mjs)
+- 本轮环境联验对象为有独立密钥的协议进程。完整 R02 还要核对真实团队容器，以及采集与计划共用的事实契约。正式包的虚构示例、真实来源、调查和报告交付纳入 R05。[分批任务](tasks.md)

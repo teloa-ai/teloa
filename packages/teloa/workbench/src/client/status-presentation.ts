@@ -1,0 +1,10 @@
+export type StatusMark =
+  | 'enabled'
+  | 'inactive'
+  | 'paused'
+  | 'retired'
+  | 'running'
+  | 'waiting'
+  | 'complete'
+  | 'blocked'
+  | 'info'

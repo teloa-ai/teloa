@@ -3,6 +3,7 @@ import { publicIdentity, publicKeyText, type Binding, type Pairing } from '@telo
 import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { PoolClient } from 'pg'
+import { requireTeam, defaultTeamEnvironment } from '../teams/index.ts'
 
 interface Scope {
   userId: string
@@ -43,18 +44,23 @@ export class NodeRegistry {
     return this.db.transaction((client) => this.registerIn(client, scope, key, team))
   }
   private async registerIn(client: PoolClient, scope: Scope, nodeKey: string, team: string | null) {
+    let environmentId: string = randomUUID()
+    let replaceRevokedDefault = false
     if (team !== null) {
-      const target = await client.query(
-        'SELECT id FROM teams WHERE id::text=$1 AND workspace_id=$2',
-        [team, scope.workspace.id],
+      await requireTeam(client, scope, team)
+      const reserved = await defaultTeamEnvironment(client, team)
+      const current = await client.query<{ revoked_at: Date | null }>(
+        'SELECT revoked_at FROM node_bindings WHERE environment_id=$1',
+        [reserved],
       )
-      if (!target.rowCount) throw new HttpError(404, 'team_not_found')
+      if (!current.rowCount) environmentId = reserved
+      else replaceRevokedDefault = current.rows[0]!.revoked_at !== null
     }
     const inserted = await client.query<Registered>(
       `INSERT INTO node_bindings(node_id,platform_id,owner_id,workspace_id,environment_id,team_id,public_key)
         SELECT $1,platform_id,$2,$3,$4,$5,$6 FROM platform_node_identity WHERE singleton
         ON CONFLICT(public_key) WHERE revoked_at IS NULL DO NOTHING RETURNING ` + columns,
-      [randomUUID(), scope.userId, scope.workspace.id, randomUUID(), team, nodeKey],
+      [randomUUID(), scope.userId, scope.workspace.id, environmentId, team, nodeKey],
     )
     const row =
       inserted.rows[0] ??
@@ -71,6 +77,13 @@ export class NodeRegistry {
       row.teamId !== team
     )
       throw new HttpError(409, 'node_key_already_paired')
+    if (team && replaceRevokedDefault && inserted.rowCount) {
+      // Revoked environment grants and in-flight executions keep their original target.
+      await client.query('UPDATE team_environments SET environment_id=$1 WHERE team_id=$2', [
+        environmentId,
+        team,
+      ])
+    }
     return this.pairing(row)
   }
   /** Only trusted deployment configuration can designate this first-install identity. */

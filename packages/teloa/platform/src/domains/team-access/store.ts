@@ -1,0 +1,328 @@
+import { randomUUID } from 'node:crypto'
+import type { PoolClient } from 'pg'
+import { versionKey, type TeamResource, type AccountDescriptor } from '@teloa/protocol'
+import type { Database } from '../storage/index.ts'
+import { HttpError } from '../http/index.ts'
+import { requireTeam, type TeamScope } from '../teams/index.ts'
+import type { TeamResources, Adopted } from '../resources/index.ts'
+
+type Kind = AccountDescriptor['kind'] | 'program'
+function required(r: TeamResource): Kind[] {
+  switch (r.kind) {
+    case 'employee-template':
+      return r.definition.needsModel ? ['account', 'model'] : ['account']
+    case 'data-source':
+      return ['collector']
+    case 'application':
+      return r.definition.transport === 'http' ? ['connection'] : ['program']
+    case 'extension':
+      return ['program']
+    case 'skill':
+      return r.definition.program ? ['program'] : []
+    default:
+      return []
+  }
+}
+type TeamAccount = {
+  id: string
+  teamId: string | null
+  kind: AccountDescriptor['kind']
+  name: string
+  settings: AccountDescriptor['settings']
+  active: boolean
+}
+const accountColumns = `a.id,a.team_id AS "teamId",a.kind,a.name,a.settings,
+  (COALESCE(a.settings->'secret'->>'mode','none')<>'platform' OR c.id IS NOT NULL AND c.revoked_at IS NULL) AS active`
+const accountJoin =
+  " FROM team_accounts a LEFT JOIN platform_credentials c ON c.id::text=a.settings->'secret'->>'credentialId' AND c.workspace_id=a.workspace_id AND (c.team_id IS NULL OR c.team_id=a.team_id) "
+export class TeamAccess {
+  private readonly db: Database
+  private readonly resources: TeamResources
+  private readonly isOnline: (id: string) => boolean
+  constructor(db: Database, resources: TeamResources, online: (id: string) => boolean) {
+    this.db = db
+    this.resources = resources
+    this.isOnline = online
+  }
+  async addAccount(owner: TeamScope, input: AccountDescriptor) {
+    return this.db.transaction(async (client) => {
+      if (input.teamId) await requireTeam(client, owner, input.teamId)
+      const secret = input.settings.secret
+      if (secret.mode === 'platform') {
+        const allowed = await client.query(
+          'SELECT 1 FROM platform_credentials WHERE id=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL FOR SHARE',
+          [secret.credentialId, owner.workspace.id, input.teamId],
+        )
+        if (!allowed.rowCount) throw new HttpError(403, 'credential_scope_rejected')
+      }
+      const id = randomUUID()
+      await client.query(
+        'INSERT INTO team_accounts(id,workspace_id,team_id,kind,name,settings) VALUES($1,$2,$3,$4,$5,$6)',
+        [id, owner.workspace.id, input.teamId, input.kind, input.name, input.settings],
+      )
+      return { id, ...input, active: true }
+    })
+  }
+  async accounts(owner: TeamScope, teamId: string) {
+    return this.db.transaction(async (client) => {
+      await requireTeam(client, owner, teamId)
+      return (
+        await client.query<TeamAccount>(
+          'SELECT ' +
+            accountColumns +
+            accountJoin +
+            'WHERE a.workspace_id=$1 AND (a.team_id IS NULL OR a.team_id=$2) ORDER BY a.name,a.id',
+          [owner.workspace.id, teamId],
+        )
+      ).rows
+    })
+  }
+  private async activeAccount(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    accountId: string,
+  ) {
+    const row = (
+      await client.query<TeamAccount>(
+        'SELECT ' +
+          accountColumns +
+          accountJoin +
+          'WHERE a.id=$1 AND a.workspace_id=$2 AND (a.team_id IS NULL OR a.team_id=$3) FOR SHARE OF a',
+        [accountId, owner.workspace.id, teamId],
+      )
+    ).rows[0]
+    if (!row?.active) throw new HttpError(403, 'account_unavailable')
+    return row
+  }
+  private async resource(client: PoolClient, owner: TeamScope, teamId: string, id: string) {
+    await requireTeam(client, owner, teamId)
+    const row = (
+      await client.query<{ definition: TeamResource }>(
+        'SELECT v.definition FROM team_resources r JOIN team_versions v ON v.id=r.version_id WHERE r.id::text=$1 AND r.team_id=$2 FOR UPDATE OF r',
+        [id, teamId],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(404, 'team_resource_missing')
+    return row.definition
+  }
+  async bind(owner: TeamScope, teamId: string, id: string, kind: Kind, accountId: string) {
+    return this.db.transaction(async (client) => {
+      const r = await this.resource(client, owner, teamId, id)
+      if (!required(r).includes(kind)) throw new HttpError(409, 'incompatible_binding')
+      const account = await this.activeAccount(client, owner, teamId, accountId)
+      if (account.kind !== kind) throw new HttpError(409, 'incompatible_binding')
+      await client.query(
+        'INSERT INTO team_resource_bindings(resource_id,kind,account_id) VALUES($1,$2,$3) ON CONFLICT(resource_id,kind) DO UPDATE SET account_id=EXCLUDED.account_id',
+        [id, kind, accountId],
+      )
+      return { resourceId: id, kind, accountId }
+    })
+  }
+  private async inspect(client: PoolClient, owner: TeamScope, teamId: string) {
+    await requireTeam(client, owner, teamId)
+    const list = await this.resources.adopted(client, teamId)
+    const entries = new Map(list.map((r) => [versionKey(r.resource), r]))
+    const results = await client.query<{
+      resource_id: string
+      kind: Kind
+      account_id: string
+      active: boolean
+    }>(
+      `SELECT b.resource_id,b.kind,b.account_id,COALESCE(a.settings->'secret'->>'mode','none')<>'platform' OR c.id IS NOT NULL AND c.revoked_at IS NULL AS active FROM team_resource_bindings b JOIN team_resources r ON r.id=b.resource_id JOIN team_accounts a ON a.id=b.account_id LEFT JOIN platform_credentials c ON c.id::text=a.settings->'secret'->>'credentialId' WHERE r.team_id=$1`,
+      [teamId],
+    )
+    const bindings = new Map<string, Map<Kind, string>>()
+    for (const row of results.rows)
+      if (row.active) {
+        const map = bindings.get(row.resource_id) ?? new Map<Kind, string>()
+        map.set(row.kind, row.account_id)
+        bindings.set(row.resource_id, map)
+      }
+    const env = (
+      await client.query<{ environment_id: string; node_id: string | null }>(
+        `SELECT e.environment_id,n.node_id FROM team_environments e LEFT JOIN node_bindings n ON n.environment_id=e.environment_id AND n.team_id=e.team_id AND n.revoked_at IS NULL WHERE e.team_id=$1`,
+        [teamId],
+      )
+    ).rows[0]
+    const online = !!env?.node_id && this.isOnline(env.node_id)
+    const cache = new Map<string, string[]>()
+    const reasons = (row: Adopted, trail: Set<string>): string[] => {
+      if (trail.has(row.id)) return ['dependency_cycle']
+      const previous = cache.get(row.id)
+      if (previous) return previous
+      const missing = new Set<string>(
+        required(row.resource)
+          .filter((k) => !bindings.get(row.id)?.has(k))
+          .map((k) => 'binding:' + k),
+      )
+      if (row.resource.kind === 'employee-template' && !online) missing.add('environment:offline')
+      for (const dep of row.resource.dependencies.filter((d) => d.required)) {
+        const key = versionKey(dep.resource),
+          entry = entries.get(key)
+        if (!entry || reasons(entry, new Set([...trail, row.id])).length)
+          missing.add('dependency:' + key)
+        if (
+          row.resource.kind === 'plan' &&
+          entry?.resource.kind === 'employee-template' &&
+          !entry.enabled
+        )
+          missing.add('employee:paused')
+      }
+      const result = [...missing]
+      cache.set(row.id, result)
+      return result
+    }
+    return {
+      environmentId: env?.environment_id ?? null,
+      nodeId: env?.node_id ?? null,
+      online,
+      resources: list.map((row) => ({
+        id: row.id,
+        title: row.resource.title,
+        kind: row.resource.kind,
+        enabled: row.enabled,
+        missing: reasons(row, new Set()),
+        bindings: Object.fromEntries(bindings.get(row.id) ?? []),
+      })),
+    }
+  }
+  readiness(owner: TeamScope, teamId: string) {
+    return this.db.transaction((client) => this.inspect(client, owner, teamId))
+  }
+  async enabled(owner: TeamScope, teamId: string, id: string, enable: boolean) {
+    return this.db.transaction(async (client) => {
+      const r = await this.resource(client, owner, teamId, id)
+      if (!['employee-template', 'plan'].includes(r.kind))
+        throw new HttpError(409, 'resource_has_no_lifecycle')
+      if (
+        enable &&
+        (await this.inspect(client, owner, teamId)).resources.find((x) => x.id === id)?.missing
+          .length
+      )
+        throw new HttpError(409, 'resource_not_ready')
+      await client.query('UPDATE team_resources SET enabled=$2 WHERE id=$1', [id, enable])
+      if (r.kind === 'employee-template')
+        await client.query('UPDATE team_employees SET status=$2 WHERE resource_id=$1', [
+          id,
+          enable ? 'active' : 'paused',
+        ])
+      return { id, enabled: enable }
+    })
+  }
+  private async assigned(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    employee: string,
+    application: string,
+    accountId: string,
+    tool: string,
+  ) {
+    const resource = await this.resource(client, owner, teamId, application)
+    if (resource.kind !== 'application' || !resource.definition.tools.some((t) => t.key === tool))
+      throw new HttpError(409, 'unknown_application_tool')
+    const person = (
+      await client.query<{ status: string; identity_id: string }>(
+        'SELECT status,identity_id FROM team_employees WHERE id::text=$1 AND team_id=$2 FOR SHARE',
+        [employee, teamId],
+      )
+    ).rows[0]
+    if (!person) throw new HttpError(404, 'employee_not_found')
+    const account = await this.activeAccount(client, owner, teamId, accountId)
+    if (account.kind !== 'account') throw new HttpError(409, 'tool_account_required')
+    return person
+  }
+  async grant(
+    owner: TeamScope,
+    teamId: string,
+    employee: string,
+    application: string,
+    accountId: string,
+    tool: string,
+  ) {
+    return this.db.transaction(async (client) => {
+      await this.assigned(client, owner, teamId, employee, application, accountId, tool)
+      return (
+        await client.query<{ id: string }>(
+          `INSERT INTO employee_tool_grants(id,employee_id,application_id,account_id,tool) VALUES($1,$2,$3,$4,$5)
+    ON CONFLICT(employee_id,application_id,account_id,tool) WHERE revoked_at IS NULL DO UPDATE SET tool=EXCLUDED.tool RETURNING id`,
+          [randomUUID(), employee, application, accountId, tool],
+        )
+      ).rows[0]!
+    })
+  }
+  async revoke(owner: TeamScope, teamId: string, employee: string, id: string) {
+    return this.db.transaction(async (client) => {
+      await requireTeam(client, owner, teamId)
+      const updated = await client.query(
+        'UPDATE employee_tool_grants g SET revoked_at=COALESCE(revoked_at,now()) FROM team_employees e WHERE g.id::text=$1 AND g.employee_id=e.id AND e.id::text=$2 AND e.team_id=$3',
+        [id, employee, teamId],
+      )
+      if (!updated.rowCount) throw new HttpError(404, 'grant_missing')
+      return { id, revoked: true }
+    })
+  }
+  async grants(owner: TeamScope, teamId: string, employee: string) {
+    return this.db.transaction(async (client) => {
+      await requireTeam(client, owner, teamId)
+      if (
+        !(
+          await client.query('SELECT id FROM team_employees WHERE id::text=$1 AND team_id=$2', [
+            employee,
+            teamId,
+          ])
+        ).rowCount
+      )
+        throw new HttpError(404, 'employee_not_found')
+      return (
+        await client.query(
+          'SELECT id,application_id AS "applicationId",account_id AS "accountId",tool,revoked_at AS "revokedAt" FROM employee_tool_grants WHERE employee_id=$1 ORDER BY tool,id',
+          [employee],
+        )
+      ).rows
+    })
+  }
+  check(
+    owner: TeamScope,
+    teamId: string,
+    employee: string,
+    application: string,
+    accountId: string,
+    tool: string,
+  ) {
+    return this.db.transaction((client) =>
+      this.authorize(client, owner, teamId, employee, application, accountId, tool),
+    )
+  }
+  async authorize(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    employee: string,
+    application: string,
+    accountId: string,
+    tool: string,
+  ) {
+    const p = await this.assigned(client, owner, teamId, employee, application, accountId, tool)
+    const grant = (
+      await client.query<{ id: string }>(
+        'SELECT id FROM employee_tool_grants WHERE employee_id=$1 AND application_id=$2 AND account_id=$3 AND tool=$4 AND revoked_at IS NULL FOR SHARE',
+        [employee, application, accountId, tool],
+      )
+    ).rows[0]
+    if (!grant || p.status !== 'active') throw new HttpError(403, 'employee_tool_not_authorized')
+    const ready = await this.inspect(client, owner, teamId)
+    if (!ready.online || ready.resources.find((x) => x.id === application)?.missing.length)
+      throw new HttpError(409, 'tool_not_ready')
+    return {
+      grantId: grant.id,
+      employeeId: employee,
+      identityId: p.identity_id,
+      teamId,
+      environmentId: ready.environmentId,
+      accountId,
+      tool,
+    }
+  }
+}

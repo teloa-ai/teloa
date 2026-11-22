@@ -22,6 +22,8 @@
 !packages/teloa/workbench/index.html
 !packages/teloa/workbench/public/
 !packages/teloa/workbench/public/**
+!team-packages/
+!team-packages/**
 
 **/node_modules
 **/lib

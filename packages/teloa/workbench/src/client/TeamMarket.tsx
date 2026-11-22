@@ -1,0 +1,499 @@
+import { useEffect, useRef, useState } from 'react'
+import clsx from 'clsx'
+import {
+  versionKey,
+  type CatalogEntry,
+  type PreparationInput,
+  type ResourceRef,
+  type TeamPreview,
+  type TeamPreparationReceipt,
+  type TeamDetail,
+} from '@teloa/protocol'
+import { useI18n } from './i18n/provider.tsx'
+import { MarketModuleNavigation, type MarketBrowseKind } from './MarketModuleNavigation.tsx'
+import { MarketTemplateDetails } from './MarketDirectoryLayout.tsx'
+import { IndustryResourceBrowser } from './IndustryResourceBrowser.tsx'
+import { staffAvatarSeed } from './staff-avatar-seed.ts'
+import { teamApi } from './teams-client.ts'
+import css from './MarketPage.module.css'
+import rows from './MarketUnifiedList.module.css'
+import form from './IndustryLoadForm.module.css'
+import staff from './StaffAvatar.module.css'
+
+type Source = PreparationInput['source']
+type Target = PreparationInput['target']
+const copyRef = ({ kind, source, key, version }: ResourceRef) => ({ kind, source, key, version })
+export default function TeamMarket({ owner }: { owner: string }) {
+  const { t, locale } = useI18n(),
+    c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
+  const [catalog, setCatalog] = useState<CatalogEntry[]>([]),
+    [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([])
+  const [kind, setKind] = useState<MarketBrowseKind>('teams'),
+    [query, setQuery] = useState(''),
+    [source, setSource] = useState<Source | null>(null)
+  const [full, setFull] = useState<TeamPreview | null>(null),
+    [preview, setPreview] = useState<TeamPreview | null>(null),
+    [name, setName] = useState('')
+  const [teamId, setTeamId] = useState(''),
+    [selected, setSelected] = useState<ResourceRef[]>([]),
+    [another, setAnother] = useState(false)
+  const [receipt, setReceipt] = useState<TeamPreparationReceipt | null>(null),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false),
+    [refresh, setRefresh] = useState(0)
+  const pending = useRef<{ key: string; id: string } | null>(null),
+    fileInput = useRef<HTMLInputElement>(null),
+    sequence = useRef(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    void Promise.all([teamApi.catalog(controller.signal), teamApi.list(controller.signal)])
+      .then(([index, directory]) => {
+        if (!controller.signal.aborted) {
+          setCatalog(index.teams)
+          setTeams(directory.teams)
+        }
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    return () => controller.abort()
+  }, [refresh])
+  const items =
+    kind === 'teams'
+      ? []
+      : catalog.flatMap((entry) =>
+          entry.resources
+            .filter(
+              (resource) =>
+                resource.kind ===
+                ({ employees: 'employee-template', apps: 'application', skill: 'skill' } as const)[
+                  kind
+                ],
+            )
+            .map((resource) => ({ entry, resource })),
+        )
+  const browse = async (s: Source, initial: string, picked?: ResourceRef) => {
+    const number = ++sequence.current
+    setError('')
+    setBusy(true)
+    setReceipt(null)
+    setSource(s)
+    setTeamId('')
+    setSelected([])
+    setAnother(false)
+    setFull(null)
+    setPreview(null)
+    try {
+      const view = await teamApi.preview({ source: s, target: { mode: 'new-team', name: initial } })
+      if (sequence.current !== number) return
+      setName(view.title)
+      setFull(view)
+      setPreview(view)
+      if (picked && teams[0]) {
+        setTeamId(teams[0].id)
+        setSelected([copyRef(picked)])
+      }
+    } catch (e) {
+      if (sequence.current === number) setError((e as Error).message)
+    } finally {
+      if (sequence.current === number) setBusy(false)
+    }
+  }
+  const reset = () => {
+    sequence.current++
+    setBusy(false)
+    setSource(null)
+    setReceipt(null)
+    setFull(null)
+    setPreview(null)
+    setError('')
+  }
+  const target: Target = teamId
+    ? { mode: 'add-resources', teamId, selected }
+    : { mode: 'new-team', name: name.trim() }
+  useEffect(() => {
+    if (!source || !full) return
+    if (!teamId) {
+      setPreview(full)
+      return
+    }
+    setPreview(null)
+    if (!selected.length) return
+    const controller = new AbortController()
+    void teamApi
+      .preview({ source, target: { mode: 'add-resources', teamId, selected } }, controller.signal)
+      .then((x) => {
+        if (!controller.signal.aborted) setPreview(x)
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    return () => controller.abort()
+  }, [teamId, selected, source, full])
+  const submit = async () => {
+    if (!source || !preview || busy) return
+    setError('')
+    setBusy(true)
+    const scope = 'teloa:pending:' + owner + ':preparation'
+    const key = JSON.stringify([source.kind, preview.digest, target, another])
+    let request = pending.current
+    try {
+      if (!request) request = JSON.parse(sessionStorage.getItem(scope) ?? 'null')
+    } catch {
+      /* Current tab can still retry. */
+    }
+    if (request?.key !== key) {
+      request = { key, id: crypto.randomUUID() }
+      pending.current = request
+      try {
+        sessionStorage.setItem(scope, JSON.stringify(request))
+      } catch {
+        /* Storage is optional. */
+      }
+    }
+    try {
+      const result = await teamApi.adopt({
+        source,
+        target,
+        requestId: request.id,
+        digest: preview.digest,
+        createAnother: another,
+      })
+      setReceipt(result)
+      setRefresh((n) => n + 1)
+      pending.current = null
+      try {
+        sessionStorage.removeItem(scope)
+      } catch {
+        /* Already confirmed. */
+      }
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const choose = (ref: ResourceRef) => {
+    const key = versionKey(ref)
+    setSelected((s) =>
+      s.some((r) => versionKey(r) === key)
+        ? s.filter((r) => versionKey(r) !== key)
+        : [...s, copyRef(ref)],
+    )
+  }
+  const entries = catalog.filter((e) =>
+    (e.title + ' ' + e.description).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  )
+  const visible = full?.resources.map((r) => ({ ...r, id: versionKey(r) })) ?? []
+  return (
+    <div className={css.page} aria-label={t('market.title')}>
+      <div className={css.content}>
+        <div className={css.container}>
+          {error && <p role="alert">{error}</p>}
+          {source ? (
+            <>
+              <button type="button" onClick={reset}>
+                {c('返回市场', 'Back to market')}
+              </button>
+              {busy && !full && (
+                <p role="status">{c('正在核对包内容', 'Checking package contents')}</p>
+              )}
+              {full && (
+                <>
+                  <header className={css.solutionHero}>
+                    <h1>{full.title}</h1>
+                    <p>
+                      {full.source} · {full.version}
+                    </p>
+                    <p>
+                      {full.origin === 'file'
+                        ? c('本地文件', 'Local file')
+                        : c('官方目录', 'Official catalog')}{' '}
+                      ·{' '}
+                      {full.review === 'bundled'
+                        ? c('与发行包一致', 'Matches the bundled release')
+                        : full.review === 'reviewed'
+                          ? c('与官方已审核版本一致', 'Matches a reviewed version')
+                          : c('未审核', 'Unreviewed')}
+                    </p>
+                    <small>SHA-256 {full.digest}</small>
+                  </header>
+                  {receipt ? (
+                    <section className={form.panel} role="status">
+                      <h2>{receipt.team.name}</h2>
+                      <p>
+                        {c('团队已准备', 'Team prepared')} · {receipt.team.resources.length}{' '}
+                        {c('项资源', 'resources')}
+                      </p>
+                      <p>{c('新员工和计划已暂停', 'New employees and plans are paused')}</p>
+                    </section>
+                  ) : (
+                    <MarketTemplateDetails
+                      sections={[
+                        {
+                          id: 'resources',
+                          title: c('包含资源', 'Resources'),
+                          content: (
+                            <IndustryResourceBrowser
+                              resources={visible}
+                              status={(r) => r.version}
+                              render={(r) => (
+                                <>
+                                  <p>{r.description}</p>
+                                  <p>
+                                    {r.source} · {r.version}
+                                  </p>
+                                  {r.dependencies.map((d) => (
+                                    <p key={d.name}>
+                                      {d.required ? c('必需', 'Required') : c('可选', 'Optional')} ·{' '}
+                                      {d.resource.key} {d.resource.version}
+                                    </p>
+                                  ))}
+                                </>
+                              )}
+                            />
+                          ),
+                        },
+                        {
+                          id: 'prepare',
+                          title: c('准备团队', 'Prepare team'),
+                          content: (
+                            <section className={form.panel}>
+                              <label>
+                                {c('添加到', 'Add to')}{' '}
+                                <select
+                                  value={teamId}
+                                  onChange={(e) => {
+                                    setPreview(null)
+                                    setTeamId(e.target.value)
+                                    setAnother(false)
+                                  }}
+                                >
+                                  <option value="">{c('新建团队', 'New team')}</option>
+                                  {teams.map((team) => (
+                                    <option key={team.id} value={team.id}>
+                                      {team.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              {teamId ? (
+                                <fieldset>
+                                  <legend>{c('选择要采用的资源', 'Select resources')}</legend>
+                                  {visible.map((r) => (
+                                    <label key={r.id}>
+                                      <input
+                                        type="checkbox"
+                                        checked={selected.some((s) => versionKey(s) === r.id)}
+                                        onChange={() => choose(r)}
+                                      />
+                                      {r.title}
+                                    </label>
+                                  ))}
+                                </fieldset>
+                              ) : (
+                                <label>
+                                  {c('团队名称', 'Team name')}{' '}
+                                  <input
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    required
+                                  />
+                                </label>
+                              )}
+                              {preview && (
+                                <>
+                                  <p>
+                                    {preview.resources.length}{' '}
+                                    {c('项资源（含依赖）', 'resources including dependencies')}
+                                  </p>
+                                  {preview.conflicts.map((r) => (
+                                    <p role="alert" key={versionKey(r)}>
+                                      {c('版本冲突', 'Version conflict')} · {r.key} {r.version}
+                                    </p>
+                                  ))}
+                                  {preview.missing.map((m, i) => (
+                                    <p key={i}>
+                                      {c('待绑定', 'Binding required')} · {m.resource.key}{' '}
+                                      {m.resource.version}
+                                    </p>
+                                  ))}
+                                  {!teamId && preview.previous.length > 0 && (
+                                    <>
+                                      <ul>
+                                        {preview.previous.map((p) => (
+                                          <li key={p.id}>
+                                            {p.name} · {p.version}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                      <label>
+                                        <input
+                                          type="checkbox"
+                                          checked={another}
+                                          onChange={(e) => setAnother(e.target.checked)}
+                                        />
+                                        {c(
+                                          '保留已有团队，另建团队',
+                                          'Keep existing teams and create another',
+                                        )}
+                                      </label>
+                                    </>
+                                  )}
+                                  <div className={form.actions}>
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        busy ||
+                                        !!preview.conflicts.length ||
+                                        (!teamId &&
+                                          (!name.trim() || (!!preview.previous.length && !another)))
+                                      }
+                                      onClick={() => void submit()}
+                                    >
+                                      {teamId
+                                        ? c('确认添加资源', 'Add selected resources')
+                                        : c('确认创建团队', 'Create team')}
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </section>
+                          ),
+                        },
+                      ]}
+                    />
+                  )}
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <h1>{t('market.title')}</h1>
+              <MarketModuleNavigation kind={kind} select={setKind} />
+              <label>
+                {c('搜索', 'Search')}{' '}
+                <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+              </label>
+              <button type="button" onClick={() => fileInput.current?.click()}>
+                {c('从本地文件导入', 'Import local file')}
+              </button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept="application/json,.json"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) {
+                    if (file.size > 900000) {
+                      setError(c('文件过大', 'File too large'))
+                      return
+                    }
+                    void file
+                      .text()
+                      .then((document) => browse({ kind: 'file', document }, file.name))
+                      .catch((e) => setError(e.message))
+                  }
+                }}
+              />
+              {kind === 'teams' ? (
+                <ul className={clsx(rows.grid, rows.cards)}>
+                  {entries.map((row) => (
+                    <li
+                      key={[row.source, row.key, row.version].join('/')}
+                      data-teloa-catalog-entry={row.key}
+                    >
+                      <button
+                        type="button"
+                        className={rows.gridCard}
+                        data-catalog-row={row.key}
+                        aria-label={row.title}
+                        onClick={() =>
+                          void browse(
+                            {
+                              kind: 'official',
+                              source: row.source,
+                              key: row.key,
+                              version: row.version,
+                            },
+                            row.title,
+                          )
+                        }
+                      >
+                        <span className={rows.cardHead}>
+                          <span
+                            className={clsx(
+                              css.bundleArt,
+                              rows.cardBundle,
+                              staff['tone' + staffAvatarSeed(row.key).tone],
+                            )}
+                            aria-hidden="true"
+                          >
+                            <span />
+                            <span />
+                            <span />
+                          </span>
+                          <span className={rows.cardIdentity}>
+                            <span className={rows.rowTop}>
+                              <strong className={rows.gridTitle}>{row.title}</strong>
+                            </span>
+                            <span className={rows.cardCredit}>
+                              {row.source} · {row.version}
+                            </span>
+                          </span>
+                        </span>
+                        <span className={rows.gridPitch}>{row.description}</span>
+                        <span className={rows.cardFoot}>
+                          <span className={rows.cardAction}>{t('market.primary.add')}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <ul className={rows.rows}>
+                  {items
+                    .filter(({ resource }) =>
+                      resource.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+                    )
+                    .map(({ entry, resource }) => (
+                      <li className={rows.row} key={versionKey(resource) + '/' + entry.key}>
+                        <button
+                          type="button"
+                          className={rows.rowButton}
+                          onClick={() =>
+                            void browse(
+                              {
+                                kind: 'official',
+                                source: entry.source,
+                                key: entry.key,
+                                version: entry.version,
+                              },
+                              entry.title,
+                              resource,
+                            )
+                          }
+                        >
+                          <span className={rows.rowMain}>
+                            <span className={rows.rowTop}>
+                              <strong className={rows.rowTitle}>{resource.title}</strong>
+                            </span>
+                            <span className={rows.rowSummary}>{resource.description}</span>
+                            <span className={rows.rowFacts}>
+                              {entry.title} · {resource.version}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

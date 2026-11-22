@@ -1,0 +1,131 @@
+import { randomUUID } from 'node:crypto'
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import { credentialInput, credentialRotation } from '@teloa/protocol'
+import type { Database } from '../storage/index.ts'
+import { HttpError, jsonBody } from '../http/index.ts'
+import { requireTeam, type TeamScope } from '../teams/index.ts'
+import { seal, open } from './envelope.ts'
+import { platformMaster } from './key.ts'
+
+const columns =
+  'id,team_id AS "teamId",name,version,revoked_at AS "revokedAt",updated_at AS "updatedAt"'
+export class PlatformCredentials {
+  private readonly db: Database
+  private readonly path: string | undefined
+  constructor(db: Database, path?: string) {
+    this.db = db
+    this.path = path
+  }
+  private async master(client: PoolClient) {
+    if (!this.path) throw new HttpError(503, 'credential_master_unavailable')
+    const { rowCount } = await client.query('SELECT 1 FROM platform_credentials LIMIT 1')
+    try {
+      return await platformMaster(this.path, !rowCount)
+    } catch {
+      throw new HttpError(503, 'credential_master_unavailable')
+    }
+  }
+  async add(
+    scope: TeamScope,
+    input: { name: string; value: string; teamId?: string | null | undefined },
+  ) {
+    return this.db.transaction(async (client) => {
+      if (input.teamId) await requireTeam(client, scope, input.teamId)
+      const id = randomUUID(),
+        envelope = seal(await this.master(client), id, input.value)
+      const row = await client.query(
+        'INSERT INTO platform_credentials(id,workspace_id,team_id,name,encrypted) VALUES($1,$2,$3,$4,$5) RETURNING ' +
+          columns,
+        [id, scope.workspace.id, input.teamId ?? null, input.name, Buffer.from(envelope)],
+      )
+      return row.rows[0]
+    })
+  }
+  async list(scope: TeamScope) {
+    return (
+      await this.db.pool.query(
+        'SELECT ' + columns + ' FROM platform_credentials WHERE workspace_id=$1 ORDER BY name,id',
+        [scope.workspace.id],
+      )
+    ).rows
+  }
+  async change(scope: TeamScope, id: string, version: number, value?: string) {
+    return this.db.transaction(async (client) => {
+      const row = (
+        await client.query<{ version: number; revoked_at: Date | null }>(
+          'SELECT version,revoked_at FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 FOR UPDATE',
+          [id, scope.workspace.id],
+        )
+      ).rows[0]
+      if (!row) throw new HttpError(404, 'credential_not_found')
+      if (row.version !== version || row.revoked_at) throw new HttpError(409, 'credential_changed')
+      const envelope =
+        value === undefined ? null : Buffer.from(seal(await this.master(client), id, value))
+      const updated = await client.query(
+        `UPDATE platform_credentials SET encrypted=COALESCE($2,encrypted),version=version+1,updated_at=now(),revoked_at=CASE WHEN $2::bytea IS NULL THEN now() END WHERE id=$1 RETURNING ` +
+          columns,
+        [id, envelope],
+      )
+      return updated.rows[0]
+    })
+  }
+  /** Trusted platform adapters call this only after authorizing their specific account and operation. */
+  async use<T>(
+    client: PoolClient,
+    scope: TeamScope,
+    teamId: string,
+    id: string,
+    perform: (value: string) => Promise<T>,
+  ): Promise<T> {
+    await requireTeam(client, scope, teamId)
+    const row = (
+      await client.query<{ id: string; encrypted: Buffer }>(
+        'SELECT id,encrypted FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL FOR SHARE',
+        [id, scope.workspace.id, teamId],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(403, 'credential_unavailable')
+    const key = await this.master(client)
+    let data
+    try {
+      data = open(key, row.encrypted.toString())
+      if (data.fileId !== id) throw new Error('Credential identity differs')
+    } catch {
+      throw new HttpError(409, 'credential_integrity_failed')
+    }
+    return perform(data.plaintext)
+  }
+}
+declare module 'cordis' {
+  interface Context {
+    credentials: PlatformCredentials
+  }
+}
+export const credentialsPlugin = {
+  inject: ['database', 'http', 'identity'],
+  apply(ctx: Context, options: { masterFile?: string }) {
+    const credentials = new PlatformCredentials(ctx.database, options.masterFile)
+    ctx.set('credentials', credentials)
+    ctx.http.route(ctx, 'GET', '/api/credentials', async ({ request }) => ({
+      credentials: await credentials.list(await ctx.identity.require(request)),
+    }))
+    ctx.http.route(ctx, 'POST', '/api/credentials', async ({ request }) => {
+      const owner = await ctx.identity.require(request),
+        data = credentialInput.safeParse(await jsonBody(request))
+      if (!data.success) throw new HttpError(400, 'invalid_credential')
+      return credentials.add(owner, data.data)
+    })
+    ctx.http.route(ctx, 'POST', '/api/credentials/:id/change', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        data = credentialRotation.safeParse(await jsonBody(request))
+      if (!data.success) throw new HttpError(400, 'invalid_credential_change')
+      return credentials.change(
+        owner,
+        params.id!,
+        data.data.version,
+        data.data.action === 'rotate' ? data.data.value : undefined,
+      )
+    })
+  },
+}

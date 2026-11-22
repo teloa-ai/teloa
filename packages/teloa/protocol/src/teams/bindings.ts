@@ -1,0 +1,55 @@
+import { z } from 'zod'
+const named = { name: z.string().trim().min(1).max(240), teamId: z.uuid().nullable() }
+const token = z.string().regex(/^[a-zA-Z_][a-zA-Z_0-9]{0,95}$/)
+export const secretSource = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('none') }),
+  z.strictObject({ mode: z.literal('platform'), credentialId: z.uuid() }),
+  z.strictObject({ mode: z.literal('environment'), variable: token }),
+])
+const endpoint = z.url().refine((raw) => {
+  const u = new URL(raw)
+  return (
+    ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password && !u.search && !u.hash
+  )
+}, 'Use an HTTP endpoint without embedded credentials')
+export const accountDescriptor = z.discriminatedUnion('kind', [
+  z.strictObject({
+    ...named,
+    kind: z.literal('model'),
+    settings: z.strictObject({
+      provider: z.enum(['dsh-default', 'openai-compatible']),
+      model: z.string().trim().min(1).max(240),
+      url: endpoint.optional(),
+      secret: secretSource,
+    }),
+  }),
+  z.strictObject({
+    ...named,
+    kind: z.literal('connection'),
+    settings: z.strictObject({ url: endpoint, secret: secretSource }),
+  }),
+  z.strictObject({
+    ...named,
+    kind: z.literal('account'),
+    settings: z.strictObject({
+      principal: z.string().trim().min(1).max(240),
+      secret: secretSource,
+    }),
+  }),
+  z.strictObject({
+    ...named,
+    kind: z.literal('collector'),
+    settings: z.strictObject({
+      principal: z.string().trim().min(1).max(240),
+      readOnly: z.literal(true),
+      secret: secretSource,
+    }),
+  }),
+])
+export type AccountDescriptor = z.infer<typeof accountDescriptor>
+export const employeeGrant = z.strictObject({
+  applicationId: z.uuid(),
+  tool: z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/),
+  accountId: z.uuid(),
+})
+export const enabledInput = z.strictObject({ enabled: z.boolean() })

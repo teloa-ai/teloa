@@ -35,6 +35,7 @@ export async function protocolFixture(t) {
     connectionString: database.getConnectionUri(),
     nodeSigningKey: generateKeyPairSync('ed25519').privateKey,
     contentDirectory: join(dir, 'sealed'),
+    credentialMasterFile: join(dir, 'credential-master.key'),
   })
   server = createServer((req, res) => void ctx.http.handle(req, res))
   ctx.http.attachUpgrades(server)
