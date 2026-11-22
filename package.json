@@ -39,7 +39,7 @@
     "community:team-environment": "node deploy/community/prepare-team-environment.mjs",
     "test:node-model": "node tests/community/run-dsh-live.mjs",
     "test:team-preparation": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench build && node --test tests/community/team-access.test.mjs tests/community/team-market.test.mjs",
-    "test:business-data": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench build && node --test tests/community/business-data.test.mjs tests/community/record-assignments.test.mjs",
+    "test:business-data": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench build && node --test tests/community/business-data.test.mjs tests/community/record-assignments.test.mjs tests/community/record-delivery.test.mjs",
     "test:team-environments": "node tests/community/team-containers.mjs",
     "test:private-source": "node tests/community/private-source-containers.mjs",
     "test:workbench-model": "node tests/community/run-workbench-model.mjs",

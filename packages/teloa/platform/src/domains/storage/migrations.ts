@@ -280,6 +280,22 @@ const migrations = [
     outcome text NOT NULL,reason text,task_id uuid REFERENCES work_assignments,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY(plan_id,fact_id));
   CREATE INDEX work_plan_pending_inputs ON work_plan_inputs(plan_id,created_at DESC) WHERE outcome='optional';`,
+  `ALTER TABLE work_assignments ADD COLUMN owner_handles boolean NOT NULL DEFAULT false;
+  CREATE TABLE work_report_versions(
+    id uuid PRIMARY KEY,task_id uuid NOT NULL REFERENCES work_assignments,version integer NOT NULL CHECK(version>0),
+    title text NOT NULL,body text NOT NULL,basis uuid NOT NULL REFERENCES business_source_facts,
+    author jsonb NOT NULL,gaps jsonb NOT NULL,status text NOT NULL CHECK(status IN ('submitted','returned','accepted')),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),UNIQUE(task_id,version));
+  CREATE UNIQUE INDEX one_pending_report_per_task ON work_report_versions(task_id) WHERE status='submitted';
+  CREATE TABLE work_report_evidence(
+    report_id uuid NOT NULL REFERENCES work_report_versions,ordinal integer NOT NULL,evidence_id uuid NOT NULL REFERENCES business_evidence,
+    record_version uuid NOT NULL REFERENCES business_record_versions,digest text NOT NULL,PRIMARY KEY(report_id,evidence_id),UNIQUE(report_id,ordinal));
+  CREATE TABLE work_report_decisions(
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,report_id uuid NOT NULL REFERENCES work_report_versions,
+    decision text NOT NULL CHECK(decision IN ('accept','return','withdraw-review')),actor jsonb NOT NULL,reason text NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp());
+  CREATE INDEX report_decision_history ON work_report_decisions(report_id,id);
+  CREATE TABLE work_delivery_requests(team_id uuid NOT NULL REFERENCES teams,request_id uuid NOT NULL,task_id uuid NOT NULL REFERENCES work_assignments,
+    command text NOT NULL,actor jsonb NOT NULL,input_digest text NOT NULL,receipt jsonb NOT NULL,note text,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),PRIMARY KEY(team_id,request_id));`,
 ]
 
 export async function migrate(client: PoolClient) {

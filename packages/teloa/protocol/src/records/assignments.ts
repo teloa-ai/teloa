@@ -32,6 +32,7 @@ export const reviewMethod = z.discriminatedUnion('kind', [
 ])
 export type ReviewMethod = z.infer<typeof reviewMethod>
 export interface AssignmentSummary {
+  ownerHandles: boolean
   taskId: string
   teamId: string
   conversationId: string

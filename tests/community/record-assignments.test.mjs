@@ -175,7 +175,20 @@ test(
     ])
     assert.equal((await outcome(oldB)).reason, 'before_source_activation')
     assert.equal((await outcome(unknown)).reason, 'source_time_unknown')
-    assert.equal((await outcome(newB)).outcome, 'assigned')
+    const newDecision = await outcome(newB)
+    assert.equal(newDecision.outcome, 'assigned')
+    const autoTask = tasks + '/' + newDecision.taskId
+    assert.deepEqual((await json('GET', autoTask)).reviewer, {
+      kind: 'employee',
+      employeeId: employee.id,
+    })
+    await json('POST', autoTask + '/delivery/commands', {
+      requestId: randomUUID(),
+      action: 'take-over',
+    })
+    const taken = await json('GET', autoTask)
+    assert.equal(taken.ownerHandles, true)
+    assert.deepEqual(taken.reviewer, { kind: 'owner' })
     const selection = send(oldB, 'backfill')
     assert.equal(
       (await json('POST', tasks, selection)).taskId,

@@ -1,0 +1,68 @@
+import type { Context } from 'cordis'
+import { deliveryCommand } from '@teloa/protocol'
+import { HttpError, jsonBody } from '../http/index.ts'
+import { WorkDeliveries } from './commands.ts'
+export { WorkDeliveries } from './commands.ts'
+function numberOf(raw: string) {
+  if (!/^[1-9]\d{0,8}$/.test(raw)) throw new HttpError(400, 'invalid_report_version')
+  return Number(raw)
+}
+declare module 'cordis' {
+  interface Context {
+    workDeliveries: WorkDeliveries
+  }
+}
+export const deliveriesPlugin = {
+  inject: [
+    'database',
+    'assignments',
+    'businessRecords',
+    'recordVisibility',
+    'evidence',
+    'http',
+    'identity',
+  ],
+  apply(ctx: Context) {
+    const reports = new WorkDeliveries(ctx)
+    ctx.set('workDeliveries', reports)
+    const route = '/api/teams/:team/assignments/:task/delivery'
+    ctx.http.route(ctx, 'GET', route, async ({ params, request, url }) => {
+      const raw = url.searchParams.get('before')
+      return reports.history(
+        await ctx.identity.require(request),
+        params.team!,
+        params.task!,
+        url.searchParams.get('asEmployee'),
+        raw === null ? null : numberOf(raw),
+      )
+    })
+    ctx.http.route(ctx, 'GET', route + '/versions/:version', async ({ params, request, url }) => {
+      const owner = await ctx.identity.require(request),
+        employee = url.searchParams.get('asEmployee')
+      return ctx.database.transaction(async (client) =>
+        reports.detail(
+          client,
+          owner,
+          await reports.task(client, owner, params.team!, params.task!, employee),
+          employee,
+          numberOf(params.version!),
+        ),
+      )
+    })
+    ctx.http.route(ctx, 'POST', route + '/commands', async ({ params, request }) => {
+      const owner = await ctx.identity.require(request),
+        input = deliveryCommand.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_delivery_command')
+      return ctx.database.transaction((client) =>
+        reports.apply(
+          client,
+          owner,
+          params.team!,
+          params.task!,
+          { kind: 'owner', id: owner.userId },
+          input.data,
+        ),
+      )
+    })
+  },
+}

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { generateKeyPairSync, randomUUID } from 'node:crypto'
+import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
+import { openPeer } from './scripted-node.mjs'
 
 export const officialTeam = {
   kind: 'official',
@@ -160,7 +162,49 @@ export async function publishRecords(ctx, json, team, source, rows) {
   )
 }
 
-export async function checkPinnedAttachment(ctx, api, json, file, content) {
+export async function activateTeamEmployee(json, team, endpoint) {
+  const employee = team.employees[0],
+    root = '/api/teams/' + team.id,
+    key = generateKeyPairSync('ed25519').privateKey
+  const pairing = await json('POST', '/api/nodes', {
+    teamId: team.id,
+    nodeKey: publicIdentity(key),
+  })
+  const peer = await openPeer(endpoint, pairing, key)
+  try {
+    const account = await json('POST', '/api/accounts', {
+      teamId: team.id,
+      kind: 'account',
+      name: 'Synthetic analyst',
+      settings: { principal: 'analyst', secret: { mode: 'none' } },
+    })
+    const model = await json('POST', '/api/accounts', {
+      teamId: team.id,
+      kind: 'model',
+      name: 'Offline model',
+      settings: {
+        provider: 'dsh-default',
+        model: 'default',
+        secret: { mode: 'environment', variable: 'SYNTHETIC_MODEL_TOKEN' },
+      },
+    })
+    for (const [role, id] of [
+      ['account', account.id],
+      ['model', model.id],
+    ])
+      await json('PUT', root + '/resources/' + employee.resourceId + '/bindings', {
+        type: role,
+        reference: id,
+      })
+    await json('PUT', root + '/resources/' + employee.resourceId + '/enabled', { enabled: true })
+    return { peer, employee, pairing, key }
+  } catch (error) {
+    await peer.stop()
+    throw error
+  }
+}
+
+export async function checkPinnedAttachment(ctx, api, json, file, content, endpoint) {
   const team = await recordTeam(json, 'Synthetic evidence team')
   const source = await recordSource(json, team, 'Evidence source')
   const [fact] = await publishRecords(ctx, json, team, source, [
@@ -197,7 +241,47 @@ export async function checkPinnedAttachment(ctx, api, json, file, content) {
   const response = await api('GET', contentPath)
   assert.equal(response.status, 200)
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), content)
+  const { peer } = await activateTeamEmployee(json, team, endpoint)
+  let reportPath
+  try {
+    const plan = team.resources.find((r) => r.resource.kind === 'plan')
+    const task = await json('POST', root + '/assignments', {
+      requestId: randomUUID(),
+      action: 'assign',
+      planId: plan.id,
+      factId: fact.id,
+    })
+    reportPath = root + '/assignments/' + task.taskId + '/delivery'
+    const command = (input) =>
+      json('POST', reportPath + '/commands', { requestId: randomUUID(), ...input })
+    await command({ action: 'take-over' })
+    const ref = { id: receipt.id, digest: file.digest, recordVersionId: fact.recordVersionId }
+    const submitted = await command({
+      action: 'submit',
+      expectedVersion: 0,
+      report: {
+        title: 'Review of transferred evidence',
+        body: 'Confirmed the received bytes.',
+        basis: { factId: fact.id, recordVersionId: fact.recordVersionId },
+        evidence: [ref],
+        gaps: [],
+      },
+    })
+    await command({
+      action: 'review',
+      decision: 'accept',
+      reportId: submitted.reportId,
+      version: 1,
+      reason: 'Matched the digest of the Node attachment.',
+    })
+    const formal = await json('GET', reportPath + '/versions/1' + audience)
+    assert.equal(formal.status, 'accepted')
+    assert.deepEqual(formal.report.evidence, [ref])
+  } finally {
+    await peer.stop()
+  }
   await json('DELETE', grantPath + '/' + grant.id)
   assert.equal((await api('GET', contentPath)).status, 404)
+  assert.equal((await api('GET', reportPath + '/versions/1' + audience)).status, 404)
   assert.deepEqual(await json('POST', path, submission), receipt)
 }

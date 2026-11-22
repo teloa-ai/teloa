@@ -9,6 +9,7 @@ import {
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { TaskCompletion } from '../work/TaskCompletion.tsx'
 import { RequestStatus, useBusinessRead } from './read.tsx'
 import base from '../work/TaskPage.module.css'
 import css from './BusinessPage.module.css'
@@ -211,18 +212,12 @@ function ActionForm({
             <p>
               {zh ? '任务编号' : 'Task ID'} · {detail.data.taskId}
             </p>
-            <p>
-              {zh ? '验收方' : 'Reviewer'} ·{' '}
-              {detail.data.reviewer.kind === 'owner'
-                ? zh
-                  ? '本人'
-                  : 'Owner'
-                : detail.data.reviewer.kind === 'automatic'
-                  ? zh
-                    ? '自动核验'
-                    : 'Automatic verification'
-                  : detail.data.reviewer.employeeId}
-            </p>
+            <TaskCompletion
+              key={detail.data.taskId}
+              team={fact.teamId}
+              taskId={detail.data.taskId}
+              basis={{ factId: fact.id, recordVersionId: fact.recordVersionId }}
+            />
           </section>
         ) : (
           <RequestStatus error={detail.error} />

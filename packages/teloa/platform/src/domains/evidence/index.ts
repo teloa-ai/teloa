@@ -69,6 +69,21 @@ export class EvidenceStore {
       ).rows
     })
   }
+  async verifyReference(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    record: string,
+    ref: { id: string; recordVersionId: string; digest: string },
+    employee: string | null,
+  ) {
+    await this.scope(client, owner, team, record, ref.recordVersionId, employee)
+    const result = await client.query(
+      'SELECT 1 FROM business_evidence WHERE id=$1 AND team_id=$2 AND record_id=$3 AND record_version_id=$4 AND digest=$5 AND complete FOR SHARE',
+      [ref.id, team, record, ref.recordVersionId, ref.digest],
+    )
+    if (!result.rowCount) throw new HttpError(404, 'report_evidence_missing')
+  }
   async pin(
     owner: TeamScope,
     team: string,

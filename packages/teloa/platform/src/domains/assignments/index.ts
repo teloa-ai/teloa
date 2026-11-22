@@ -14,7 +14,7 @@ export type AssignmentRoute = {
   title: string
   reviewer: ReviewMethod
 }
-const select = `SELECT a.task_id AS "taskId",a.team_id AS "teamId",t.conversation_id AS "conversationId",t.title,t.state,
+const select = `SELECT a.task_id AS "taskId",a.team_id AS "teamId",t.conversation_id AS "conversationId",t.title,t.state,a.owner_handles AS "ownerHandles",
  a.plan_id AS "planId",a.template_id AS "templateId",a.template_version_id AS "templateVersionId",a.employee_id AS "employeeId",
  a.record_id AS "recordId",a.first_fact AS "factId",f.version_id AS "recordVersionId",a.round,a.previous_task AS "previousTaskId",a.reviewer,t.created_at AS "createdAt"
  FROM work_assignments a JOIN work_tasks t ON t.id=a.task_id JOIN business_source_facts f ON f.id=a.first_fact`

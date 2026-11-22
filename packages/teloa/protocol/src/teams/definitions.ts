@@ -139,6 +139,13 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       objective: text,
       steps,
       deliverables: z.array(text).min(1).max(64),
+      verification: z
+        .strictObject({
+          sourceVersion: z.literal(true).optional(),
+          minimumEvidence: z.int().min(1).max(64).optional(),
+        })
+        .refine((checks) => checks.sourceVersion === true || checks.minimumEvidence !== undefined)
+        .optional(),
     }),
   }),
   z.strictObject({

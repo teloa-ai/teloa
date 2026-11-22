@@ -148,7 +148,7 @@ test(
     const publicFile = await api('GET', publicPath)
     assert.equal(publicFile.headers.get('content-digest'), contentDigest(attachment.digest))
     assert.deepEqual(Buffer.from(await publicFile.arrayBuffer()), data)
-    await checkPinnedAttachment(ctx, api, json, attachment, data)
+    await checkPinnedAttachment(ctx, api, json, attachment, data, endpoint)
     const partial = { ...attachment, id: randomUUID() }
     const partialOffer = { ...output, file: partial },
       partialGrant = await grantFor(partialOffer)
