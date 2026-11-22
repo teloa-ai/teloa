@@ -10,6 +10,7 @@
 !packages/
 !packages/teloa/
 !packages/teloa/protocol/
+!packages/teloa/source-http/
 !packages/teloa/node/
 !packages/teloa/node-dsh-adapter/
 !packages/teloa/*/package.json

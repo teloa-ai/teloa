@@ -51,6 +51,16 @@ const tool = z.strictObject({
   lookup: key.optional(),
 })
 const binding = z.enum(['none', 'bearer', 'environment', 'local-account'])
+export const dataSourceMapping = z.strictObject({
+  application: key,
+  recordType: key,
+  readTool: key,
+  history: z.enum(['queryable', 'push-only']),
+  externalId: key,
+  changedAt: key.optional(),
+  withdrawn: key.optional(),
+  mapping: z.record(key, key),
+})
 export const resourceDefinition = z.discriminatedUnion('kind', [
   z.strictObject({
     ...common,
@@ -84,16 +94,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
   z.strictObject({
     ...common,
     kind: z.literal('data-source'),
-    definition: z.strictObject({
-      application: key,
-      recordType: key,
-      readTool: key,
-      history: z.enum(['queryable', 'push-only']),
-      externalId: key,
-      changedAt: key.optional(),
-      withdrawn: key.optional(),
-      mapping: z.record(key, key),
-    }),
+    definition: dataSourceMapping,
   }),
   z.strictObject({
     ...common,

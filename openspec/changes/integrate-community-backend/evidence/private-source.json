@@ -1,0 +1,19 @@
+{
+  "platformReachable": false,
+  "privateNetwork": true,
+  "versions": [1, 2],
+  "sameRecord": true,
+  "queuedOnce": true,
+  "cursorBefore": "after-initial",
+  "cursorAfter": "after-update",
+  "sourceReceipts": [
+    {
+      "method": "GET",
+      "cursor": null
+    },
+    {
+      "method": "GET",
+      "cursor": "after-initial"
+    }
+  ]
+}

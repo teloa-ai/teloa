@@ -17,7 +17,8 @@
     "@teloa/protocol": "workspace:*",
     "cordis": "3.18.1",
     "pg": "8.23.0",
-    "ws": "8.21.3"
+    "ws": "8.21.3",
+    "@teloa/source-http": "workspace:*"
   },
   "devDependencies": {
     "@types/pg": "8.23.1",

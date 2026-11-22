@@ -9,6 +9,7 @@
 !packages/
 !packages/teloa/
 !packages/teloa/protocol/
+!packages/teloa/source-http/
 !packages/teloa/platform/
 !packages/teloa/worker/
 !packages/teloa/*/package.json

@@ -5,12 +5,15 @@ RUN npm install --global pnpm@11.7.0 --no-audit --no-fund
 RUN npm install --prefix /opt/teloa-build yaml@2.9.0 --no-audit --no-fund
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/teloa/protocol/package.json packages/teloa/protocol/
+COPY packages/teloa/source-http/package.json packages/teloa/source-http/
 COPY packages/teloa/node/package.json packages/teloa/node/
 COPY packages/teloa/node-dsh-adapter/package.json packages/teloa/node-dsh-adapter/
 COPY deploy/community/isolate-build.cjs /opt/teloa-build/isolate-build.cjs
 RUN node /opt/teloa-build/isolate-build.cjs && pnpm install --frozen-lockfile
 COPY packages/teloa/protocol/tsconfig*.json packages/teloa/protocol/
 COPY packages/teloa/protocol/src packages/teloa/protocol/src
+COPY packages/teloa/source-http/tsconfig*.json packages/teloa/source-http/
+COPY packages/teloa/source-http/src packages/teloa/source-http/src
 COPY packages/teloa/node/tsconfig*.json packages/teloa/node/
 COPY packages/teloa/node/src packages/teloa/node/src
 COPY packages/teloa/node-dsh-adapter/tsconfig*.json packages/teloa/node-dsh-adapter/

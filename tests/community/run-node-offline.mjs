@@ -46,7 +46,7 @@ try {
   )
   for (const file of ['pnpm-workspace.yaml', 'pnpm-lock.yaml'])
     await cp(file, join(temporary, file))
-  for (const name of ['platform', 'protocol', 'node']) {
+  for (const name of ['platform', 'protocol', 'source-http', 'node']) {
     const folder = 'packages/teloa/' + name
     const dest = join(temporary, folder)
     await mkdir(dest, { recursive: true })
@@ -61,6 +61,7 @@ try {
   await mkdir(join(temporary, 'tests/community/background'), { recursive: true })
   for (const file of [
     'node-recovery.test.mjs',
+    'node-collection.test.mjs',
     'file-transfer.test.mjs',
     'business-fixture.mjs',
     'scripted-background.test.mjs',
@@ -78,6 +79,8 @@ try {
     '--filter',
     '@teloa/platform',
     '--filter',
+    '@teloa/source-http',
+    '--filter',
     '@teloa/protocol',
     '--filter',
     '@teloa/node',
@@ -94,6 +97,7 @@ try {
   run(process.execPath, [
     '--test',
     'tests/community/node-recovery.test.mjs',
+    'tests/community/node-collection.test.mjs',
     'tests/community/file-transfer.test.mjs',
     'tests/community/scripted-background.test.mjs',
   ])

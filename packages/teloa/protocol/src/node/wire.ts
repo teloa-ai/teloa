@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { collectionNotice } from './collection.ts'
 import { toolIdentity } from '../workbench/background.ts'
 import {
   fileOfferSchema,
@@ -151,6 +152,7 @@ const snapshot = z.strictObject({
   lastSeq: z.int().nonnegative(),
 })
 const controlFrame = z.union([
+  collectionNotice,
   fileOfferSchema,
   fileReadSchema,
   fileGrantSchema,

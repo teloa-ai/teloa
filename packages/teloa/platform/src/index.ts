@@ -54,7 +54,7 @@ export async function createPlatform(options: {
   ctx.plugin(viewsPlugin)
   ctx.plugin(recordsPlugin)
   ctx.plugin(plansPlugin)
-  ctx.plugin(collectionPlugin)
+  ctx.plugin(collectionPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
   try {
     await ctx.start()
     await ctx.database.initialize()

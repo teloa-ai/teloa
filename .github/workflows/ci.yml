@@ -157,6 +157,7 @@ jobs:
           docker compose -f deploy/community/compose.yaml build platform node-identity worker
           pnpm test:background
           pnpm test:team-environments
+          pnpm test:private-source
       - name: Configure Docker socket for isolated tests
         if: matrix.suite != 'bindings'
         run: |

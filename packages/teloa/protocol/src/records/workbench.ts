@@ -63,6 +63,14 @@ export interface BusinessSourceStatus {
 }
 export interface BusinessSourceProgress {
   rule: BusinessSourceStatus
+  latestJob: {
+    id: string
+    state: 'waiting' | 'complete' | 'failed'
+    fromCursor: string | null
+    failure: string | null
+    receipt: { hasMore: boolean } | null
+    finishedAt: string | null
+  } | null
   batches: {
     id: string
     fromCursor: string | null

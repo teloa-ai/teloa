@@ -14,7 +14,8 @@
   ],
   "dependencies": {
     "@teloa/protocol": "workspace:*",
-    "ws": "8.21.3"
+    "ws": "8.21.3",
+    "@teloa/source-http": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.0.0",

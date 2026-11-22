@@ -158,76 +158,87 @@ export class BusinessRecords {
     origin: SourceInstanceInput['target'],
     body: SourcePage,
   ) {
+    return this.db.transaction((client) =>
+      this.commitInTransaction(client, owner, team, source, ruleId, origin, body),
+    )
+  }
+  async commitInTransaction(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    source: string,
+    ruleId: string,
+    origin: SourceInstanceInput['target'],
+    body: SourcePage,
+  ) {
     const input = sourcePage.safeParse(body)
     if (!input.success) throw new HttpError(422, 'invalid_source_page')
     const page = input.data,
       digest = sha256(canonicalJson(page))
-    return this.db.transaction(async (client) => {
-      const rule = await this.sources.rule(client, owner, team, source, ruleId, true)
-      if (rule.nodeId !== (origin.kind === 'node' ? origin.nodeId : null))
-        throw new HttpError(403, 'collector_target_mismatch')
-      await this.sources.verifyBindings(
-        client,
-        owner,
-        team,
-        rule.connectionId,
-        rule.collectorId,
-        rule.nodeId,
+    const rule = await this.sources.rule(client, owner, team, source, ruleId, true)
+    if (rule.nodeId !== (origin.kind === 'node' ? origin.nodeId : null))
+      throw new HttpError(403, 'collector_target_mismatch')
+    await this.sources.verifyBindings(
+      client,
+      owner,
+      team,
+      rule.connectionId,
+      rule.collectorId,
+      rule.nodeId,
+    )
+    const prior = (
+      await client.query<{
+        id: string
+        input_digest: string
+        fact_ids: string[]
+        next_cursor: string | null
+      }>(
+        'SELECT id,input_digest,fact_ids,next_cursor FROM business_sync_batches WHERE rule_id=$1 AND batch_key=$2',
+        [ruleId, page.batchKey],
       )
-      const prior = (
-        await client.query<{
-          id: string
-          input_digest: string
-          fact_ids: string[]
-          next_cursor: string | null
-        }>(
-          'SELECT id,input_digest,fact_ids,next_cursor FROM business_sync_batches WHERE rule_id=$1 AND batch_key=$2',
-          [ruleId, page.batchKey],
-        )
-      ).rows[0]
-      if (prior) {
-        if (prior.input_digest !== digest) throw new HttpError(409, 'source_batch_changed')
-        return {
-          id: prior.id,
-          sourceId: source,
-          ruleId,
-          factIds: prior.fact_ids,
-          cursor: prior.next_cursor,
-        }
+    ).rows[0]
+    if (prior) {
+      if (prior.input_digest !== digest) throw new HttpError(409, 'source_batch_changed')
+      return {
+        id: prior.id,
+        sourceId: source,
+        ruleId,
+        factIds: prior.fact_ids,
+        cursor: prior.next_cursor,
       }
-      if (rule.cursor !== page.cursor) throw new HttpError(409, 'source_cursor_changed')
-      const { record } = await this.sources.definitions(client, rule)
-      await client.query(
-        'INSERT INTO business_fact_positions(team_id) VALUES($1) ON CONFLICT(team_id) DO UPDATE SET team_id=EXCLUDED.team_id',
-        [team],
-      )
-      const factIds = new Set<string>()
-      for (const reading of page.readings)
-        factIds.add(await applyReading(client, rule, record, reading))
-      const id = randomUUID()
-      await client.query(
-        `WITH position AS (UPDATE business_fact_positions SET last_position=last_position+1 WHERE team_id=$10 RETURNING last_position)
+    }
+    if (rule.cursor !== page.cursor) throw new HttpError(409, 'source_cursor_changed')
+    const { record } = await this.sources.definitions(client, rule)
+    await client.query(
+      'INSERT INTO business_fact_positions(team_id) VALUES($1) ON CONFLICT(team_id) DO UPDATE SET team_id=EXCLUDED.team_id',
+      [team],
+    )
+    const factIds = new Set<string>()
+    for (const reading of page.readings)
+      factIds.add(await applyReading(client, rule, record, reading))
+    const id = randomUUID()
+    await client.query(
+      `WITH position AS (UPDATE business_fact_positions SET last_position=last_position+1 WHERE team_id=$10 RETURNING last_position)
          INSERT INTO business_sync_batches(id,rule_id,batch_key,input_digest,from_cursor,next_cursor,coverage,gaps,fact_ids,closed_position)
          SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,last_position FROM position`,
-        [
-          id,
-          ruleId,
-          page.batchKey,
-          digest,
-          page.cursor,
-          page.nextCursor,
-          page.coverage,
-          JSON.stringify(page.gaps),
-          [...factIds],
-          team,
-        ],
-      )
-      await client.query(
-        'UPDATE business_sync_rules SET cursor_value=$1,last_success=clock_timestamp(),last_error=NULL WHERE id=$2',
-        [page.nextCursor, ruleId],
-      )
-      return { id, sourceId: source, ruleId, factIds: [...factIds], cursor: page.nextCursor }
-    })
+      [
+        id,
+        ruleId,
+        page.batchKey,
+        digest,
+        page.cursor,
+        page.nextCursor,
+        page.coverage,
+        JSON.stringify(page.gaps),
+        [...factIds],
+        team,
+      ],
+    )
+    await client.query(
+      'UPDATE business_sync_rules SET cursor_value=$1,last_success=clock_timestamp(),last_error=NULL WHERE id=$2',
+      [page.nextCursor, ruleId],
+    )
+    return { id, sourceId: source, ruleId, factIds: [...factIds], cursor: page.nextCursor }
   }
 }
 declare module 'cordis' {

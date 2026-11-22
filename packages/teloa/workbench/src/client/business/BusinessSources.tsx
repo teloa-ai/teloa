@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Database } from 'lucide-react'
 import type {
   AccountDescriptor,
@@ -24,10 +24,17 @@ function SourceProgress({
 }) {
   const { t, locale, dateTime } = useI18n(),
     zh = locale.startsWith('zh')
-  const state = useBusinessRead<BusinessSourceProgress>(path + '/progress', revision)
+  const [poll, setPoll] = useState(0)
+  const state = useBusinessRead<BusinessSourceProgress>(path + '/progress', revision + poll)
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const [hasMore, setHasMore] = useState(false)
+  const waiting = state.data?.latestJob?.state === 'waiting'
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setPoll((i) => i + 1), 1500)
+    return () => clearTimeout(timer)
+  }, [waiting, poll])
   async function sync() {
     setBusy(true)
     setError('')
@@ -47,10 +54,21 @@ function SourceProgress({
     <section className={css.sheet} aria-label={rule.name}>
       <header>
         <h3>{rule.name}</h3>
-        <button type="button" disabled={busy} onClick={() => void sync()}>
-          {hasMore ? (zh ? '继续同步' : 'Continue sync') : t('business.dashboards.sync.run')}
+        <button type="button" disabled={busy || waiting} onClick={() => void sync()}>
+          {hasMore || state.data.latestJob?.receipt?.hasMore
+            ? zh
+              ? '继续同步'
+              : 'Continue sync'
+            : t('business.dashboards.sync.run')}
         </button>
       </header>
+      {waiting && (
+        <p role="status">
+          {zh
+            ? '等待已配对的团队 Node 完成本次读取'
+            : 'Waiting for the paired team Node to finish this read'}
+        </p>
+      )}
       <dl className={css.facts}>
         <dt>{zh ? '接入生效' : 'Effective from'}</dt>
         <dd>{dateTime(new Date(rule.effectiveAt))}</dd>

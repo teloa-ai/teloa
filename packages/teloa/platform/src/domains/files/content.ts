@@ -21,6 +21,9 @@ export class ContentFiles {
   constructor(root?: string) {
     this.root = root
   }
+  scoped(name: 'source-pages') {
+    return new ContentFiles(this.root ? join(this.root, 'staging', name) : undefined)
+  }
   private async directory(id: string) {
     if (!this.root) throw new HttpError(503, 'content_storage_unavailable')
     const dir = join(this.root, id)

@@ -41,6 +41,7 @@
     "test:team-preparation": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench build && node --test tests/community/team-access.test.mjs tests/community/team-market.test.mjs",
     "test:business-data": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench build && node --test tests/community/business-data.test.mjs",
     "test:team-environments": "node tests/community/team-containers.mjs",
+    "test:private-source": "node tests/community/private-source-containers.mjs",
     "test:workbench-model": "node tests/community/run-workbench-model.mjs",
     "test:background": "node tests/community/background/acceptance.mjs",
     "test:workflow-replay": "pnpm --filter @teloa/worker... build && pnpm --filter @teloa/worker replay",

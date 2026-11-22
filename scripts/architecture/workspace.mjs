@@ -35,9 +35,10 @@ export function isInstalledEngineFile(file) {
 const allowed = {
   protocol: [],
   workbench: ['protocol'],
-  platform: ['protocol'],
+  'source-http': ['protocol'],
+  platform: ['protocol', 'source-http'],
   worker: ['protocol', 'platform'],
-  node: ['protocol', 'node-dsh-adapter'],
+  node: ['protocol', 'source-http', 'node-dsh-adapter'],
   'node-dsh-adapter': ['protocol'],
 }
 

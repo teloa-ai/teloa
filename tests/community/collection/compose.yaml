@@ -1,0 +1,13 @@
+services:
+  history-source:
+    image: node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [source-private]
+    entrypoint: [node, /srv/history.mjs]
+    volumes:
+      - ../../tests/community/collection/history.mjs:/srv/history.mjs:ro
+networks:
+  source-private: { internal: true }

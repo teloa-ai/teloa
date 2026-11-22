@@ -234,6 +234,16 @@ const migrations = [
     attachment_id uuid REFERENCES execution_files,bytes bigint NOT NULL,digest text NOT NULL,complete boolean NOT NULL DEFAULT false,created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE(team_id,request_id)
   );`,
+  `CREATE TABLE business_collection_jobs (
+    id uuid PRIMARY KEY,rule_id uuid NOT NULL REFERENCES business_sync_rules,node_id uuid NOT NULL REFERENCES node_bindings,
+    from_cursor text,state text NOT NULL DEFAULT 'waiting' CHECK(state IN ('waiting','complete','failed')),
+    lease_digest text,lease_until timestamptz,body_lease text,body_digest text,body_bytes integer,receipt jsonb,failure text,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),finished_at timestamptz,cleaned_at timestamptz
+  );
+  CREATE UNIQUE INDEX business_active_collection ON business_collection_jobs(rule_id) WHERE state='waiting';
+  CREATE INDEX business_collection_dispatch ON business_collection_jobs(node_id,lease_until) WHERE state='waiting';
+  CREATE TABLE business_collection_parts(job_id uuid NOT NULL REFERENCES business_collection_jobs,part integer NOT NULL,
+    bytes integer NOT NULL,digest text NOT NULL,PRIMARY KEY(job_id,part));`,
 ]
 
 export async function migrate(client: PoolClient) {

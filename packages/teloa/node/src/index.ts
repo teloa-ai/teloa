@@ -25,6 +25,8 @@ import {
 } from '@teloa/protocol/node'
 import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
+import { NodeCollector } from './collector.ts'
+import { collectionCapability } from '@teloa/protocol/node'
 import { backgroundRequest } from '@teloa/protocol'
 import type { OperationDriver, ToolPermit } from './operations.ts'
 export { loadOperationTargets } from './operations.ts'
@@ -36,6 +38,7 @@ export type { ChatTurn, ChatDriver } from '@teloa/protocol/node'
 export class TeloaNode {
   private readonly journal: NodeJournal
   private readonly transfers: NodeTransfers
+  private readonly collector: NodeCollector
   readonly pairing: Pairing
   private readonly runChat: ChatDriver
   private readonly operationDriver: OperationDriver | undefined
@@ -61,6 +64,7 @@ export class TeloaNode {
     operationDriver?: OperationDriver,
   ) {
     this.pairing = pairingSchema.parse(pairing)
+    this.collector = new NodeCollector(journal.key, this.pairing)
     if (publicIdentity(journal.key) !== pairing.nodeKey)
       throw new ControlError('pairing_for_different_node')
     this.journal = journal
@@ -104,7 +108,11 @@ export class TeloaNode {
       nodeId: this.pairing.binding.nodeId,
       nonce: connectionNonce(),
       versions: [protocolVersion],
-      capabilities: this.operationDriver ? [chatCapability, operationCapability] : [chatCapability],
+      capabilities: [
+        chatCapability,
+        ...(this.operationDriver ? [operationCapability] : []),
+        ...(fileOrigin && this.pairing.binding.teamId ? [collectionCapability] : []),
+      ],
     }
     const deadline = setTimeout(() => socket.close(1008, 'pairing_timeout'), 10_000).unref()
     const frames = readControlFrames(socket)
@@ -134,6 +142,7 @@ export class TeloaNode {
       const old = this.active
       this.active = socket
       this.transfers.attach(fileOrigin)
+      this.collector.attach(fileOrigin)
       this.lastReplayed.clear()
       old?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
@@ -154,6 +163,7 @@ export class TeloaNode {
       if (this.active === socket) {
         delete this.active
         this.transfers.detach()
+        this.collector.detach()
       }
       await frames.return(undefined)
     }
@@ -190,7 +200,8 @@ export class TeloaNode {
   }
   private handle(frame: ControlFrame) {
     const binding = this.pairing.binding
-    if (frame.type === 'fileGrant') {
+    if (frame.type === 'collectSource') this.collector.receive(frame)
+    else if (frame.type === 'fileGrant') {
       this.transfers.receive(frame)
     } else if (frame.type === 'fileReceipt') {
       return
@@ -364,11 +375,13 @@ export class TeloaNode {
   }
   async stop() {
     this.transfers.detach()
+    this.collector.detach()
     this.active?.terminate()
     delete this.active
     for (const controller of this.jobs.values()) controller.abort()
     await Promise.allSettled(this.conversationTails.values())
     await Promise.allSettled(this.operationJobs)
+    await this.collector.stop()
   }
   private async performOperation(permit: ToolPermit, driver: OperationDriver) {
     const id = permit.executionId,

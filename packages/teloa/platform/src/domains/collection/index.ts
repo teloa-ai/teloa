@@ -1,12 +1,16 @@
 import type { Context } from 'cordis'
-import { versionKey } from '@teloa/protocol'
+import type { KeyObject } from 'node:crypto'
+import { readHistory, SourceReadError } from '@teloa/source-http'
+import { NodeCollectionJobs } from './node-jobs.ts'
+import { withSourceRequest } from './access.ts'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
-import { readHistory } from './http-feed.ts'
 
 export class SourceCollection {
   private readonly ctx: Context
-  constructor(ctx: Context) {
+  private readonly jobs: NodeCollectionJobs | undefined
+  constructor(ctx: Context, jobs?: NodeCollectionJobs) {
+    this.jobs = jobs
     this.ctx = ctx
   }
   async sync(owner: TeamScope, team: string, source: string, ruleId: string) {
@@ -15,53 +19,45 @@ export class SourceCollection {
     try {
       const result = await ctx.database.transaction(async (client) => {
         const rule = await ctx.businessSources.rule(client, owner, team, source, ruleId)
-        if (rule.nodeId) throw new HttpError(409, 'source_assigned_to_node')
-        const { source: mapping } = await ctx.businessSources.definitions(client, rule)
-        if (mapping.history !== 'queryable')
-          throw new HttpError(409, 'source_history_not_supported')
-        const { connection, collector } = await ctx.businessSources.verifyBindings(
+        start = rule.cursor
+        if (rule.nodeId) {
+          if (!this.jobs) throw new HttpError(503, 'collector_gateway_unavailable')
+          await ctx.businessSources.verifyBindings(
+            client,
+            owner,
+            team,
+            rule.connectionId,
+            rule.collectorId,
+            rule.nodeId,
+          )
+          return this.jobs.queue(client, rule)
+        }
+        return withSourceRequest(
+          ctx,
           client,
           owner,
-          team,
-          rule.connectionId,
-          rule.collectorId,
-          null,
+          rule,
+          async ({ endpoint, cursor, mapping, authentication }) => {
+            if (authentication.kind === 'environment')
+              throw new HttpError(409, 'runtime_credential_needs_node')
+            try {
+              return await readHistory(
+                endpoint,
+                cursor,
+                mapping,
+                authentication.kind === 'bearer' ? authentication.value : undefined,
+              )
+            } catch (err) {
+              if (err instanceof SourceReadError) throw new HttpError(err.status, err.message)
+              throw err
+            }
+          },
         )
-        const resources = await ctx.teamResources.adopted(client, team)
-        const adopted = resources.find((r) => r.id === rule.definitionId)?.resource
-        const reference = adopted?.dependencies.find(
-          (d) => d.name === mapping.application,
-        )?.resource
-        const app = resources.find(
-          (r) => reference && versionKey(r.resource) === versionKey(reference),
-        )?.resource
-        if (
-          !app ||
-          app.kind !== 'application' ||
-          app.definition.transport !== 'http' ||
-          !('url' in connection.settings) ||
-          !connection.settings.url
-        )
-          throw new HttpError(409, 'invalid_source_application')
-        const endpoint = connection.settings.url
-        start = rule.cursor
-        const read = (credential?: string) =>
-          readHistory(endpoint, rule.cursor, mapping, credential)
-        if (app.definition.authentication === 'none') return read()
-        if (app.definition.authentication !== 'bearer')
-          throw new HttpError(409, 'unsupported_source_authentication')
-        const id = new Set(
-          [collector, connection].flatMap((a) =>
-            a.settings.secret.mode === 'platform' ? [a.settings.secret.credentialId] : [],
-          ),
-        )
-        if (id.size !== 1)
-          throw new HttpError(
-            409,
-            id.size ? 'source_authentication_ambiguous' : 'source_credential_missing',
-          )
-        return ctx.credentials.use(client, owner, team, [...id][0]!, read)
       })
+      if ('jobId' in result) {
+        await this.jobs!.dispatch()
+        return result
+      }
       const receipt = await ctx.businessRecords.commitPage(
         owner,
         team,
@@ -94,7 +90,14 @@ export class SourceCollection {
           [ruleId],
         )
       ).rows
-      return { rule, batches }
+      const latestJob =
+        (
+          await client.query(
+            'SELECT id,state,from_cursor AS "fromCursor",failure,receipt,finished_at AS "finishedAt" FROM business_collection_jobs WHERE rule_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1',
+            [ruleId],
+          )
+        ).rows[0] ?? null
+      return { rule, batches, latestJob }
     })
   }
 }
@@ -104,17 +107,44 @@ declare module 'cordis' {
   }
 }
 export const collectionPlugin = {
-  inject: [
-    'database',
-    'businessSources',
-    'businessRecords',
-    'credentials',
-    'teamResources',
-    'http',
-    'identity',
-  ],
-  apply(ctx: Context) {
-    const collection = new SourceCollection(ctx)
+  inject: {
+    database: { required: true },
+    businessSources: { required: true },
+    businessRecords: { required: true },
+    credentials: { required: true },
+    teamResources: { required: true },
+    http: { required: true },
+    identity: { required: true },
+    files: { required: true },
+    nodes: { required: false },
+  },
+  apply(ctx: Context, options: { key?: KeyObject }) {
+    const jobs = options.key ? new NodeCollectionJobs(ctx, options.key) : undefined
+    if (jobs) {
+      const route = '/node/collections/:job/'
+      ctx.http.route(ctx, 'POST', route + 'input', ({ params, request }) =>
+        jobs.input(params.job!, request),
+      )
+      ctx.http.route(ctx, 'POST', route + 'manifest', ({ params, request }) =>
+        jobs.manifest(params.job!, request),
+      )
+      ctx.http.route(ctx, 'PUT', route + 'parts/:part', ({ params, request }) =>
+        jobs.part(params.job!, params.part!, request),
+      )
+      ctx.http.route(ctx, 'POST', route + 'complete', ({ params, request }) =>
+        jobs.complete(params.job!, request),
+      )
+      ctx.http.route(ctx, 'POST', route + 'failure', ({ params, request }) =>
+        jobs.fail(params.job!, request),
+      )
+      const timer = setInterval(() => void jobs.dispatch().catch(() => {}), 1000).unref()
+      const cleanup = setInterval(() => void jobs.clean().catch(() => {}), 60000).unref()
+      ctx.on('dispose', () => {
+        clearInterval(timer)
+        clearInterval(cleanup)
+      })
+    }
+    const collection = new SourceCollection(ctx, jobs)
     ctx.set('sourceCollection', collection)
     const route = '/api/teams/:team/sources/:source/rules/:rule'
     ctx.http.route(ctx, 'POST', route + '/sync', async ({ request, params }) =>

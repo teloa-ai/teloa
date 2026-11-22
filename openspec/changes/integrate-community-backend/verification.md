@@ -57,3 +57,9 @@
 | `pnpm test:node-protocol`，独立安装、无模型账号                  | 真正配对的 Node 通过分块文件通道产生的附件经正式交付后固定到记录版本。重复块、错误摘要、中断恢复、不同上传凭证、员工授权及撤权均有独立断言 [文件传输](../../../tests/community/file-transfer.test.mjs) · [固定到记录](../../../tests/community/business-fixture.mjs)                                                     |
 
 这批交付了记录与证据的固定引用。按版验收调查报告及其与任务的关联，分别由 R04、R05 验证。看板涉及待办理任务或待补证的计数会显示等待关联数据。[使用说明](../../../docs/teams/record-views-and-evidence.md)
+
+## R03 团队 Node 只读采集 · 2026-11-22
+
+`pnpm test:private-source` 在独立 Compose 项目中把合成来源放在私有 Docker 网络，仅让所选团队的 Node 加入。平台容器中实际 GET 失败。团队 Node 取回第一版后停机，同一来源两次同步只产生一个等待编号，游标保留。Node 重启后按原游标取回第二版，同一条记录保留两版。来源自身记录了两次 GET。[来源回执与结果](evidence/private-source.json) · [部署验收](../../../tests/community/private-source-containers.mjs)
+
+`pnpm test:node-protocol` 的五个离线用例在独立安装中运行。采集用例验证了错误配对签名、过期租约、重复分块、错误摘要、未传完即提交、断线重新读取、多块真实结果、平台保管的凭据及环境自管的凭据。变量缺失时源端未收到请求。撤销配对后拒绝再次采集，节点采集不会调用模型。[用例](../../../tests/community/node-collection.test.mjs) · [使用说明](../../../docs/teams/history-feed.md#只有团队-node-能访问来源时)

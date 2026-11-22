@@ -1021,6 +1021,9 @@ importers:
       '@teloa/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@teloa/source-http':
+        specifier: workspace:*
+        version: link:../source-http
       ws:
         specifier: 8.21.3
         version: 8.21.3
@@ -1141,6 +1144,9 @@ importers:
       '@teloa/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@teloa/source-http':
+        specifier: workspace:*
+        version: link:../source-http
       cordis:
         specifier: 3.18.1
         version: 3.18.1
@@ -1169,9 +1175,25 @@ importers:
 
   packages/teloa/protocol:
     dependencies:
+      jose:
+        specifier: 6.2.12
+        version: 6.2.12
       zod:
         specifier: 4.5.4
         version: 4.5.4
+    devDependencies:
+      '@types/node':
+        specifier: 24.0.0
+        version: 24.0.0
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  packages/teloa/source-http:
+    dependencies:
+      '@teloa/protocol':
+        specifier: workspace:*
+        version: link:../protocol
     devDependencies:
       '@types/node':
         specifier: 24.0.0

@@ -3,6 +3,7 @@ import type { KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import {
   chatCapability,
+  collectionCapability,
   operationCapability,
   connectionNonce,
   controlLimit,
@@ -14,6 +15,7 @@ import {
   signHandshake,
   verifyHandshake,
   type ControlFrame,
+  type CollectionNotice,
   type Pairing,
 } from '@teloa/protocol/node'
 import { jsonBody, HttpError } from '../http/index.ts'
@@ -33,6 +35,7 @@ export class NodeGateway {
   private readonly db: Database
   private readonly files: FileStore
   private readonly toolsEnabled = new WeakSet<WebSocket>()
+  private readonly collectors = new WeakSet<WebSocket>()
   private scanning = false
   private readonly server = new WebSocketServer({
     noServer: true,
@@ -66,6 +69,15 @@ export class NodeGateway {
   }
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
+  }
+  onlineCollectors() {
+    return [...this.connected]
+      .filter(([, socket]) => socket.readyState === WebSocket.OPEN && this.collectors.has(socket))
+      .map(([id]) => id)
+  }
+  collect(nodeId: string, frame: CollectionNotice) {
+    const socket = this.socketFor(nodeId)
+    if (socket && this.collectors.has(socket)) socket.send(encodeControl(frame))
   }
   private async scanPrepared() {
     if (this.scanning || !this.connected.size) return
@@ -107,9 +119,13 @@ export class NodeGateway {
         binding: pairing.binding,
         nonce: connectionNonce(),
         version: protocolVersion,
-        capabilities: hello.capabilities.includes(operationCapability)
-          ? [chatCapability, operationCapability]
-          : [chatCapability],
+        capabilities: [
+          chatCapability,
+          ...(hello.capabilities.includes(operationCapability) ? [operationCapability] : []),
+          ...(pairing.binding.teamId && hello.capabilities.includes(collectionCapability)
+            ? [collectionCapability]
+            : []),
+        ],
       } as const
       const challenge = { ...negotiated, capabilities: [...negotiated.capabilities] }
       socket.send(
@@ -129,6 +145,7 @@ export class NodeGateway {
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
+      if (negotiated.capabilities.includes(collectionCapability)) this.collectors.add(socket)
       this.connected.set(hello.nodeId, socket)
       previous?.close(1000, 'node_reconnected')
       clearTimeout(deadline)

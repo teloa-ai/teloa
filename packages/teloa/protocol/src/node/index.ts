@@ -1,4 +1,5 @@
 export * from './wire.ts'
+export * from './collection.ts'
 export * from './files.ts'
 export * from './proof.ts'
 export * from './frames.ts'

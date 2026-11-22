@@ -37,3 +37,11 @@
 ## 核对同步进度
 
 已登录的用户通过 `GET /api/teams/{team}/sources` 取得本团队的来源号和规则号。对 `/api/teams/{team}/sources/{source}/rules/{rule}/sync` 发起 POST 读取并提交一页。`progress` 的 GET 响应提供当前游标、最近成功时间、最近错误和近期批次覆盖。失败后按原游标继续，可在另外一个来源上独立同步。[平台端集成验证](../../packages/teloa/platform/tests/http-collection.test.ts)
+
+## 只有团队 Node 能访问来源时
+
+在「业务 → 数据来源概览」展开「去连接这个来源」，选择包内的来源定义、连接、只读采集身份，并在「采集位置」选已配对的团队 Node。让该容器的网络能到达来源。需要使用容器已有的 Bearer 凭据时，在对应账号的凭据来源选择环境变量并填写变量名。
+
+点击同步会取得本次读取的编号。Node 离线期间，重复点击返回同一个待办，页面保留已提交游标。Node 恢复后从这个游标读取。可以关闭浏览器，稍后从该来源的同步进度查看结果。`latestJob` 区分等待、完成和失败。环境变量缺失或读取失败时保留原位置，修复配置后可重新同步。
+
+平台保管的凭据只交给完成配对的团队 Node 中负责此次读取的 HTTP 连接器。平台把本次请求封装给 Node 的临时公钥，Node 核验平台签名后解封，凭据不入 Agent 会话或 Node 日志。环境自管的凭据由连接器就地读取。大页走带摘要的分块 HTTP 传输，平台核验完整页并提交业务记录后推进游标。[连接器](../../packages/teloa/source-http/src/index.ts) · [Node 传输验收](../../tests/community/node-collection.test.mjs)
