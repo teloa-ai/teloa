@@ -313,6 +313,29 @@ const migrations = [
   CREATE TABLE work_budget_decisions(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,task_id uuid REFERENCES work_assignments,
     workspace_id uuid NOT NULL REFERENCES workspaces,turn_id uuid REFERENCES work_turns,kind text NOT NULL,previous_value integer,next_value integer,
     actor uuid REFERENCES deployment_users,created_at timestamptz NOT NULL DEFAULT clock_timestamp());`,
+  `ALTER TABLE work_operations ALTER COLUMN grant_id DROP NOT NULL,
+     ADD COLUMN employee_grant_id uuid REFERENCES employee_tool_grants,
+     ADD CONSTRAINT one_operation_grant CHECK(num_nonnulls(grant_id,employee_grant_id)=1);
+  CREATE TABLE work_action_calls(
+    operation_id uuid PRIMARY KEY REFERENCES work_operations,task_id uuid NOT NULL REFERENCES work_assignments,team_id uuid NOT NULL REFERENCES teams,
+    employee_id uuid NOT NULL REFERENCES team_employees,action_id uuid NOT NULL REFERENCES team_resources,action_version uuid NOT NULL REFERENCES team_versions,
+    application_id uuid NOT NULL REFERENCES team_resources,application_version uuid NOT NULL REFERENCES team_versions,
+    connection_id uuid NOT NULL REFERENCES team_accounts,account_id uuid NOT NULL REFERENCES team_accounts,
+    lookup_tool text NOT NULL,title text NOT NULL,origin jsonb NOT NULL,source jsonb NOT NULL,request_id uuid NOT NULL,input_digest text NOT NULL,write_claim text,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),UNIQUE(team_id,request_id));
+  CREATE INDEX work_action_history ON work_action_calls(task_id,action_id,created_at);
+  CREATE VIEW work_action_rights AS
+    SELECT b.operation_id,
+      (t.state NOT IN ('cancelled','paused') AND NOT a.owner_handles AND p.status='active' AND access.record_readable AND g.revoked_at IS NULL
+       AND b.employee_id=a.employee_id AND EXISTS(SELECT 1 FROM team_resource_bindings rb WHERE rb.resource_id=b.application_id AND rb.kind='connection' AND rb.account_id=b.connection_id)
+       AND EXISTS(SELECT 1 FROM team_resource_bindings rb WHERE rb.resource_id=p.resource_id AND rb.kind='account' AND rb.account_id=b.account_id)) AS may_write,
+      (p.status='active' AND access.record_readable AND EXISTS(SELECT 1 FROM employee_tool_grants q WHERE q.employee_id=b.employee_id AND q.application_id=b.application_id
+       AND q.account_id=b.account_id AND q.tool=b.lookup_tool AND q.revoked_at IS NULL)) AS may_inspect
+    FROM work_action_calls b JOIN work_operations o ON o.id=b.operation_id JOIN employee_tool_grants g ON g.id=o.employee_grant_id
+    JOIN work_assignments a ON a.task_id=b.task_id JOIN work_tasks t ON t.id=b.task_id
+    JOIN team_employees p ON p.id=b.employee_id AND p.team_id=b.team_id JOIN business_record_index r ON a.record_id=r.id AND r.team_id=b.team_id
+    CROSS JOIN LATERAL(SELECT EXISTS(SELECT 1 FROM business_record_grants rg WHERE rg.team_id=b.team_id AND rg.employee_id=p.id
+      AND rg.record_type_id=r.record_type_id AND (rg.source_id IS NULL OR rg.source_id=r.source_id) AND rg.revoked_at IS NULL) AS record_readable) access;`,
 ]
 
 export async function migrate(client: PoolClient) {

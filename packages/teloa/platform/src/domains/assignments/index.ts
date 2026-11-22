@@ -53,7 +53,7 @@ export class Assignments {
     return (
       await client.query<AssignmentSummary>(
         select +
-          ' WHERE a.plan_id=$1 AND a.record_id=$2 ORDER BY a.round DESC LIMIT 1 FOR UPDATE OF t',
+          ' WHERE a.plan_id=$1 AND a.record_id=$2 ORDER BY a.round DESC LIMIT 1 FOR NO KEY UPDATE OF t',
         [planId, recordId],
       )
     ).rows[0]

@@ -34,8 +34,20 @@ export function WorkApproval({
             </dd>
             <dt>{chinese ? '目标和账号' : 'Target and account'}</dt>
             <dd>
-              {record.tool.target} · {record.tool.account}
+              {record.source
+                ? [record.source.application, record.source.connection, record.source.account].join(
+                    ' · ',
+                  )
+                : [record.tool.target, record.tool.account].join(' · ')}
             </dd>
+            {record.source && (
+              <>
+                <dt>{chinese ? '申请人' : 'Requested by'}</dt>
+                <dd>{record.source.requestedBy.name ?? (chinese ? '本人' : 'Owner')}</dd>
+                <dt>{chinese ? '来源记录版本' : 'Source record version'}</dt>
+                <dd>{record.source.recordVersionId}</dd>
+              </>
+            )}
             <dt>{chinese ? '执行环境' : 'Environment'}</dt>
             <dd>{record.environmentId}</dd>
           </dl>

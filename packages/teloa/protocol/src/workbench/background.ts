@@ -23,6 +23,18 @@ export type BackgroundRequest = z.infer<typeof backgroundRequest>
 export type ApprovalDecision = z.infer<typeof approvalDecision>
 
 export interface BackgroundRecord {
+  source?: {
+    requestedBy: { kind: 'owner' | 'employee'; id: string; name: string | null }
+    teamId: string
+    recordId: string
+    recordVersionId: string
+    factId: string
+    actionId: string
+    employeeId: string
+    application: string
+    account: string
+    connection: string
+  }
   taskId: string
   executionId: string
   workflowId: string

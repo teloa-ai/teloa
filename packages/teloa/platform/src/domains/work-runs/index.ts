@@ -9,6 +9,7 @@ export const workRunsPlugin = {
   inject: {
     database: { required: true },
     workDeliveries: { required: true },
+    workActions: { required: true },
     teamAccess: { required: true },
     businessRecords: { required: true },
     evidence: { required: true },

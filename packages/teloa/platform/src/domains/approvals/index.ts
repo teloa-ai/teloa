@@ -45,6 +45,9 @@ export const approvalsPlugin = {
     ctx.http.route(ctx, 'GET', '/api/approvals', async ({ request }) => ({
       items: await store.list(await ctx.identity.require(request)),
     }))
+    ctx.http.route(ctx, 'GET', '/api/approvals/:id', async ({ request, params }) =>
+      store.get(await ctx.identity.require(request), params.id!),
+    )
     ctx.http.route(ctx, 'POST', '/api/approvals/:id/decisions', async ({ request, params }) => {
       const scope = await ctx.identity.require(request),
         input = approvalDecision.safeParse(await jsonBody(request))

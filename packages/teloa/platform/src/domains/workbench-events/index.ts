@@ -182,10 +182,26 @@ export const workbenchEventsPlugin = {
   apply(ctx: Context) {
     const store = new SubscriptionStore(ctx.database)
     const active = new Set<WorkbenchStream>()
+    ctx.http.route(ctx, 'GET', '/workbench/attention/count', async ({ request }) => ({
+      pending: await store.count(await ctx.identity.require(request)),
+    }))
     ctx.http.route(ctx, 'GET', '/workbench/attention', async ({ request }) => {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query(
-        'SELECT id,source_kind AS "sourceKind",source_id AS "sourceId",category,title FROM attention_entries WHERE owner_id=$1 AND workspace_id=$2 AND resolved_at IS NULL ORDER BY id',
+        `SELECT a.id,a.source_kind AS "sourceKind",a.source_id AS "sourceId",a.category,a.title,
+          COALESCE(r.created_at,u.created_at,m.created_at) AS "createdAt",e.conversation_id AS "conversationId",
+          t.task_id AS "taskId",t.team_id AS "teamId",d.name AS "teamName",f.record_id AS "recordId",f.version_id AS "recordVersionId",f.id AS "factId"
+          FROM attention_entries a
+          LEFT JOIN work_report_versions r ON a.source_kind='work-report' AND r.id=a.source_id
+          LEFT JOIN work_turns u ON a.source_kind='work-quota' AND u.id=a.source_id
+          LEFT JOIN work_approvals p ON a.source_kind='tool-approval' AND p.id=a.source_id
+          LEFT JOIN work_operations o ON o.id=p.operation_id LEFT JOIN executions e ON e.id=o.execution_id
+          LEFT JOIN conversation_messages m ON m.id=e.input_id
+          LEFT JOIN work_assignments t ON t.task_id=COALESCE(r.task_id,u.task_id,e.task_id)
+          LEFT JOIN teams d ON d.id=t.team_id AND d.workspace_id=a.workspace_id
+          LEFT JOIN business_source_facts f ON f.id=COALESCE(r.basis,t.first_fact) AND f.team_id=d.id
+          WHERE a.owner_id=$1 AND a.workspace_id=$2 AND a.resolved_at IS NULL
+          ORDER BY COALESCE(r.created_at,u.created_at,m.created_at) DESC NULLS LAST,a.id`,
         [scope.userId, scope.workspace.id],
       )
       return { pending: result.rows.length, items: result.rows }

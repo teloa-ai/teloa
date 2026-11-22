@@ -46,7 +46,9 @@ function ActionForm({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [revision, setRevision] = useState(0)
-  const [inspected, setInspected] = useState<string | null>(null)
+  const [inspected, setInspected] = useState<string | null>(() =>
+    new URLSearchParams(location.hash.split('?')[1]).get('task'),
+  )
   const path = '/api/teams/' + fact.teamId + '/assignments',
     action = actions.find((a) => a.id === selected)
   const assigned = useBusinessRead<{ tasks: AssignmentSummary[] }>(

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { workReport } from '../records/delivery.ts'
+import { proposedAction } from '../records/actions.ts'
 import { secretSource } from '../teams/bindings.ts'
 export const teamWorkCapability = 'team-work'
 const id = z.uuid()
@@ -27,7 +28,11 @@ export const teamWorkInput = z.strictObject({
 })
 export type TeamWorkInput = z.infer<typeof teamWorkInput>
 export const workAnswer = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('submit'), report: workReport }),
+  z.strictObject({
+    action: z.literal('submit'),
+    report: workReport,
+    request: proposedAction.optional(),
+  }),
   z.strictObject({
     action: z.literal('review'),
     decision: z.enum(['accept', 'return', 'refer']),

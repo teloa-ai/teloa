@@ -189,6 +189,7 @@ export class Executions {
     knownByNode = false,
     allowOperation = true,
     allowTeamWork = false,
+    allowTeamAction = false,
   ): Promise<ControlFrame | undefined> {
     return this.db.transaction(async (client) => {
       const run = await this.locked(client, b, id)
@@ -203,7 +204,8 @@ export class Executions {
       ).rows[0]
       if (!row) return
       if (
-        (row.payload.action.kind === 'prepareOperation' && !allowOperation) ||
+        (row.payload.action.kind === 'prepareOperation' &&
+          !(row.payload.action.route === 'team' ? allowTeamAction : allowOperation)) ||
         (row.payload.action.kind === 'teamWork' && !allowTeamWork)
       )
         return

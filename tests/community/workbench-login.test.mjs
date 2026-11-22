@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
@@ -34,8 +34,17 @@ test(
     await mkdir(staging)
     for (const file of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml'])
       await cp(file, join(staging, file))
-    for (const name of ['platform', 'protocol']) {
-      const folder = 'packages/teloa/' + name
+    const packages = await exec('pnpm', [
+      '--filter',
+      '@teloa/platform...',
+      'list',
+      '--depth',
+      '-1',
+      '--json',
+    ])
+    for (const descriptor of JSON.parse(packages.stdout)) {
+      const folder = relative(process.cwd(), descriptor.path)
+      assert.ok(folder.startsWith('packages/teloa/'))
       await mkdir(join(staging, folder), { recursive: true })
       for (const file of ['package.json', 'lib'])
         await cp(join(folder, file), join(staging, folder, file), { recursive: true })

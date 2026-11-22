@@ -16,6 +16,7 @@ export const controlLimit = 64 * 1024
 export const protocolVersion = 1
 export const chatCapability = 'assistant-chat'
 export const operationCapability = 'approved-tool'
+export const teamActionCapability = 'team-application'
 const id = z.uuid()
 const nonce = z.string().regex(/^[A-Za-z0-9_-]{43}$/u)
 const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/u)
@@ -91,6 +92,7 @@ const command = z.strictObject({
     }),
     z.strictObject({
       kind: z.literal('prepareOperation'),
+      route: z.literal('team').optional(),
       operationId: id,
       digest: z.string().regex(/^[0-9a-f]{64}$/),
     }),

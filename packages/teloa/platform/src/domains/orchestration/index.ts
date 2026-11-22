@@ -42,7 +42,8 @@ async function settle(
     reason,
     receipt,
   ])
-  await client.query('UPDATE work_tasks SET state=$2 WHERE id=$1', [row.taskId, taskState])
+  if (!row.source)
+    await client.query('UPDATE work_tasks SET state=$2 WHERE id=$1', [row.taskId, taskState])
   await client.query('UPDATE executions SET state=$2,review_reason=$3 WHERE id=$1', [
     row.executionId,
     executionState,
@@ -85,9 +86,12 @@ export async function authorizeOperation(
   files: FileStore,
   binding: Binding,
   check: Check,
+  capabilities: { direct: boolean; team: boolean },
 ): Promise<ControlFrame> {
   return db.transaction(async (client) => {
     const row = await lockOperation(client, check.executionId)
+    if (!(row.source ? capabilities.team : capabilities.direct))
+      throw new ControlError('tool_capability_required')
     if (
       row.nodeId !== binding.nodeId ||
       row.workspaceId !== binding.workspaceId ||
@@ -104,7 +108,11 @@ export async function authorizeOperation(
     }
     if (terminal.has(row.operationState) || row.operationState === 'waiting') return denied
     const issued = row.operationState === 'issued'
-    if (!row.authorized || freshDigest(row) !== row.digest || (!issued && !stillApproved(row))) {
+    if (
+      !(issued ? row.lookupAuthorized : row.authorized && row.lookupAuthorized) ||
+      freshDigest(row) !== row.digest ||
+      (!issued && !stillApproved(row))
+    ) {
       await settle(client, row, issued ? 'unverified' : 'cancelled', 'authorization_changed', null)
       await workflowNotice(client, row.executionId, 'refresh')
       return denied
@@ -161,7 +169,8 @@ export async function authorizeOperation(
       await client.query("UPDATE work_operations SET state='issued',issued_at=now() WHERE id=$1", [
         row.operationId,
       ])
-      await client.query("UPDATE work_tasks SET state='running' WHERE id=$1", [row.taskId])
+      if (!row.source)
+        await client.query("UPDATE work_tasks SET state='running' WHERE id=$1", [row.taskId])
     }
     return response
   })
@@ -182,7 +191,10 @@ export async function recordOperationOutcome(
     row.operationState !== 'issued'
   )
     throw new ControlError('operation_result_scope_rejected')
-  const result = data.result
+  const result =
+    freshDigest(row) !== row.digest || (row.source && !row.lookupAuthorized)
+      ? { status: 'unverified' as const, reason: 'original_lookup_unavailable' }
+      : data.result
   await settle(
     client,
     row,
@@ -218,7 +230,8 @@ export async function markDisconnectedOperations(db: Database, nodeId: string) {
         "UPDATE work_operations SET reason='connection_lost_after_permit' WHERE id=$1",
         [row.operationId],
       )
-      await client.query("UPDATE work_tasks SET state='blocked' WHERE id=$1", [row.taskId])
+      if (!row.source)
+        await client.query("UPDATE work_tasks SET state='blocked' WHERE id=$1", [row.taskId])
       await client.query(
         "UPDATE executions SET state='needs-review',review_reason='connection_lost_after_permit' WHERE id=$1",
         [execution_id],
@@ -251,6 +264,7 @@ export class BackgroundRuntime {
       if (
         row.expired ||
         !row.authorized ||
+        !row.lookupAuthorized ||
         ['rejected', 'revoked'].includes(row.approval) ||
         freshDigest(row) !== row.digest
       ) {
@@ -262,7 +276,11 @@ export class BackgroundRuntime {
           client,
           row,
           'cancelled',
-          row.expired ? 'approval_expired' : !row.authorized ? 'grant_revoked' : 'approval_invalid',
+          row.expired
+            ? 'approval_expired'
+            : !row.authorized || !row.lookupAuthorized
+              ? 'grant_revoked'
+              : 'approval_invalid',
           null,
         )
         return { state: 'finished' }
@@ -286,7 +304,12 @@ export class BackgroundRuntime {
           commandId: randomUUID(),
           executionId,
           binding,
-          action: { kind: 'prepareOperation', operationId: row.operationId, digest: row.digest },
+          action: {
+            kind: 'prepareOperation',
+            operationId: row.operationId,
+            digest: row.digest,
+            ...(row.source ? { route: 'team' as const } : {}),
+          },
         }
         await client.query(
           'INSERT INTO execution_commands(id,execution_id,payload) VALUES($1,$2,$3)',
@@ -296,7 +319,8 @@ export class BackgroundRuntime {
           row.operationId,
         ])
         await client.query("UPDATE executions SET state='queued' WHERE id=$1", [executionId])
-        await client.query("UPDATE work_tasks SET state='queued' WHERE id=$1", [row.taskId])
+        if (!row.source)
+          await client.query("UPDATE work_tasks SET state='queued' WHERE id=$1", [row.taskId])
         await appendWorkbenchChange(client, row.workspaceId, {
           kind: 'executionChanged',
           conversationId: row.conversationId,

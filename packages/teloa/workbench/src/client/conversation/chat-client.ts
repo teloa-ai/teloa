@@ -7,7 +7,7 @@ import type {
   BackgroundRecord,
   ToolIdentity,
 } from '@teloa/protocol'
-import { SharedWorkbenchEvents } from '../feeds/shared-events.ts'
+import { observeWorkbench } from '../feeds/shared-events.ts'
 
 type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
 interface DraftRequest {
@@ -65,7 +65,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
   const [attention, setAttention] = useState(0)
   const [work, setWork] = useState<BackgroundRecord[]>([])
   const [grants, setGrants] = useState<(ToolIdentity & { id: string; environmentId: string })[]>([])
-  const feed = useRef<SharedWorkbenchEvents>()
+  const feed = useRef<ReturnType<typeof observeWorkbench>>()
   const row = useRef<Selection>()
   const pending = useRef<DraftRequest>()
   const scope = owner.sessionId + ':' + owner.workspace.id
@@ -252,7 +252,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
           if (mounted) fail(reason)
         })
     }
-    const shared = new SharedWorkbenchEvents(owner, {
+    const shared = observeWorkbench(owner, {
       snapshot: (v) => {
         if (mounted) snapshot(v)
       },

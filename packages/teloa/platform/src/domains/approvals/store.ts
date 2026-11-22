@@ -14,16 +14,35 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import type { Database } from '../storage/index.ts'
 
 export type OwnerScope = { userId: string; workspace: { id: string } }
+type OperationTarget = ToolIdentity & { environment_id: string; node_id: string; team_id: string }
+export type WorkActionOrigin = {
+  taskId: string
+  teamId: string
+  employeeId: string
+  actionId: string
+  actionVersion: string
+  applicationId: string
+  applicationVersion: string
+  connectionId: string
+  accountId: string
+  lookupTool: string
+  requestId: string
+  inputDigest: string
+  origin: { kind: 'owner' | 'employee'; id: string }
+  source: NonNullable<BackgroundRecord['source']>
+}
 export const operationRows = `SELECT t.id AS "taskId", e.id AS "executionId", e.workflow_id AS "workflowId",
   e.workflow_run_id AS "runId", e.conversation_id AS "conversationId", o.id AS "operationId",
-  a.id AS "approvalId", t.title, t.state, o.reason, a.state AS approval, o.digest, o.identity AS tool,
+  a.id AS "approvalId", COALESCE(b.title,t.title) AS title, CASE WHEN b.operation_id IS NULL THEN t.state ELSE e.state END AS state, b.source, o.reason, a.state AS approval, o.digest, o.identity AS tool,
   o.environment_id AS "environmentId", o.parameters, a.expires_at AS "expiresAt", a.note AS "decisionNote",
-  o.receipt, o.state AS "operationState", o.grant_id AS "grantId", c.owner_id AS "userId", c.workspace_id AS "workspaceId",
+  o.receipt, o.state AS "operationState", COALESCE(o.grant_id,o.employee_grant_id) AS "grantId", c.owner_id AS "userId", c.workspace_id AS "workspaceId",
   e.node_id AS "nodeId", e.reply_id AS "replyId", (a.expires_at<=clock_timestamp()) AS expired, a.decision_digest AS "decisionDigest",
-  (g.revoked_at IS NULL AND n.revoked_at IS NULL) AS authorized
+  (n.revoked_at IS NULL AND CASE WHEN o.employee_grant_id IS NULL THEN g.id IS NOT NULL AND g.revoked_at IS NULL ELSE COALESCE(rights.may_write,false) END) AS authorized,
+  (n.revoked_at IS NULL AND CASE WHEN o.employee_grant_id IS NULL THEN g.id IS NOT NULL AND g.revoked_at IS NULL ELSE COALESCE(rights.may_inspect,false) END) AS "lookupAuthorized"
   FROM work_operations o JOIN executions e ON e.id=o.execution_id JOIN work_tasks t ON t.id=e.task_id
   JOIN work_approvals a ON a.operation_id=o.id JOIN conversations c ON c.id=e.conversation_id
-  JOIN tool_grants g ON g.id=o.grant_id JOIN node_bindings n ON n.node_id=e.node_id`
+  LEFT JOIN tool_grants g ON g.id=o.grant_id JOIN node_bindings n ON n.node_id=e.node_id
+  LEFT JOIN work_action_calls b ON b.operation_id=o.id LEFT JOIN work_action_rights rights ON rights.operation_id=o.id`
 export type HeldOperation = BackgroundRecord & {
   operationState: string
   grantId: string
@@ -34,6 +53,7 @@ export type HeldOperation = BackgroundRecord & {
   expired: boolean
   decisionDigest: string | null
   authorized: boolean
+  lookupAuthorized: boolean
 }
 function publicRecord(row: HeldOperation): BackgroundRecord {
   const {
@@ -57,6 +77,7 @@ function publicRecord(row: HeldOperation): BackgroundRecord {
     receipt,
   } = row
   return {
+    ...(row.source ? { source: row.source } : {}),
     taskId,
     executionId,
     workflowId,
@@ -111,9 +132,20 @@ export async function workflowNotice(
   ])
 }
 export async function lockOperation(client: PoolClient, executionId: string) {
+  await client.query(
+    'SELECT g.id FROM work_operations o JOIN tool_grants g ON g.id=o.grant_id WHERE o.execution_id=$1 FOR SHARE OF g',
+    [executionId],
+  )
+  await client.query(
+    `SELECT g.id FROM work_operations o JOIN work_action_calls b ON b.operation_id=o.id JOIN employee_tool_grants g
+       ON g.employee_id=b.employee_id AND g.application_id=b.application_id AND g.account_id=b.account_id
+       AND (g.id=o.employee_grant_id OR (g.tool=b.lookup_tool AND g.revoked_at IS NULL))
+       WHERE o.execution_id=$1 ORDER BY g.id FOR SHARE OF g`,
+    [executionId],
+  )
   const row = (
     await client.query<HeldOperation>(
-      operationRows + ' WHERE e.id=$1 FOR UPDATE OF o,a,e,t FOR SHARE OF g,n',
+      operationRows + ' WHERE e.id=$1 FOR NO KEY UPDATE OF t,o,a,e FOR SHARE OF n',
       [executionId],
     )
   ).rows[0]
@@ -193,6 +225,7 @@ export class ApprovalStore {
       ).rows[0]
       if (existing) {
         if (
+          existing.source ||
           existing.grantId !== input.grantId ||
           existing.title !== input.title ||
           canonicalJson(existing.parameters) !== canonicalJson(input.parameters)
@@ -220,94 +253,146 @@ export class ApprovalStore {
         )
       ).rows[0]
       if (!grant) throw new HttpError(403, 'tool_grant_required')
-      const taskId = randomUUID(),
-        executionId = randomUUID(),
-        operationId = randomUUID(),
-        approvalId = randomUUID(),
-        inputId = randomUUID()
-      const identity = {
-        tool: grant.tool,
-        action: grant.action,
-        target: grant.target,
-        account: grant.account,
-      }
-      const digest = operationDigest({
-        operationId,
-        executionId,
-        environmentId: grant.environment_id,
-        grantId: input.grantId,
-        identity,
-        parameters: input.parameters,
-      })
+      return this.openOperation(client, scope, conversationId, input, grant)
+    })
+  }
+  async openOperation(
+    client: PoolClient,
+    scope: OwnerScope,
+    conversationId: string,
+    input: BackgroundRequest,
+    grant: OperationTarget,
+    team?: WorkActionOrigin,
+  ) {
+    const taskId = team?.taskId ?? randomUUID(),
+      executionId = randomUUID(),
+      operationId = randomUUID(),
+      approvalId = randomUUID(),
+      inputId = randomUUID()
+    const identity = {
+      tool: grant.tool,
+      action: grant.action,
+      target: grant.target,
+      account: grant.account,
+    }
+    const digest = operationDigest({
+      operationId,
+      executionId,
+      environmentId: grant.environment_id,
+      grantId: input.grantId,
+      identity,
+      parameters: input.parameters,
+    })
+    if (!team)
       await client.query(
         "INSERT INTO work_tasks(id,team_id,conversation_id,title,state) VALUES($1,$2,$3,$4,'waiting-approval')",
         [taskId, grant.team_id, conversationId, input.title],
       )
-      await saveExecutionMessage(client, {
-        id: inputId,
-        workspaceId: scope.workspace.id,
-        conversationId,
-        executionId,
-        role: 'user',
-        text: input.title,
-      })
-      await client.query(
-        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,state,task_id,workflow_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7,'waiting-approval',$8,$9)`,
-        [
-          executionId,
-          conversationId,
-          input.requestId,
-          grant.node_id,
-          grant.environment_id,
-          inputId,
-          randomUUID(),
-          taskId,
-          'execution-' + executionId,
-        ],
-      )
-      await client.query(
-        'INSERT INTO work_operations(id,execution_id,grant_id,environment_id,identity,parameters,digest) VALUES($1,$2,$3,$4,$5,$6,$7)',
-        [
-          operationId,
-          executionId,
-          input.grantId,
-          grant.environment_id,
-          identity,
-          input.parameters,
-          digest,
-        ],
-      )
-      await client.query(
-        "INSERT INTO work_approvals(id,operation_id,owner_id,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
-        [approvalId, operationId, scope.userId],
-      )
-      await client.query(
-        "INSERT INTO attention_entries(id,owner_id,workspace_id,source_kind,source_id,category,title) VALUES($1,$2,$3,'tool-approval',$1,'approval',$4)",
-        [approvalId, scope.userId, scope.workspace.id, input.title],
-      )
-      await appendWorkbenchChange(client, scope.workspace.id, { kind: 'attentionChanged' })
-      await workflowNotice(client, executionId, 'start')
-      const row = await lockOperation(client, executionId)
-      if (separateParameters(row))
-        await this.files.publish(
-          client,
-          row,
-          executionId,
-          operationId,
-          { kind: 'parameters', operationId },
-          Buffer.from(canonicalJson(row.parameters)),
-        )
-      return publicRecord(row)
+    await saveExecutionMessage(client, {
+      id: inputId,
+      workspaceId: scope.workspace.id,
+      conversationId,
+      executionId,
+      role: 'user',
+      text: input.title,
     })
+    await client.query(
+      `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,state,task_id,workflow_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,'waiting-approval',$8,$9)`,
+      [
+        executionId,
+        conversationId,
+        input.requestId,
+        grant.node_id,
+        grant.environment_id,
+        inputId,
+        randomUUID(),
+        taskId,
+        'execution-' + executionId,
+      ],
+    )
+    await client.query(
+      'INSERT INTO work_operations(id,execution_id,grant_id,environment_id,identity,parameters,digest,employee_grant_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+      [
+        operationId,
+        executionId,
+        team ? null : input.grantId,
+        grant.environment_id,
+        identity,
+        input.parameters,
+        digest,
+        team ? input.grantId : null,
+      ],
+    )
+    if (team)
+      await client.query(
+        `INSERT INTO work_action_calls(operation_id,task_id,team_id,employee_id,action_id,action_version,application_id,application_version,connection_id,account_id,lookup_tool,title,origin,source,request_id,input_digest)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [
+          operationId,
+          taskId,
+          team.teamId,
+          team.employeeId,
+          team.actionId,
+          team.actionVersion,
+          team.applicationId,
+          team.applicationVersion,
+          team.connectionId,
+          team.accountId,
+          team.lookupTool,
+          input.title,
+          team.origin,
+          team.source,
+          team.requestId,
+          team.inputDigest,
+        ],
+      )
+    await client.query(
+      "INSERT INTO work_approvals(id,operation_id,owner_id,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
+      [approvalId, operationId, scope.userId],
+    )
+    await client.query(
+      "INSERT INTO attention_entries(id,owner_id,workspace_id,source_kind,source_id,category,title) VALUES($1,$2,$3,'tool-approval',$1,'approval',$4)",
+      [approvalId, scope.userId, scope.workspace.id, input.title],
+    )
+    await appendWorkbenchChange(client, scope.workspace.id, { kind: 'attentionChanged' })
+    await workflowNotice(client, executionId, 'start')
+    const row = await lockOperation(client, executionId)
+    if (separateParameters(row))
+      await this.files.publish(
+        client,
+        row,
+        executionId,
+        operationId,
+        { kind: 'parameters', operationId },
+        Buffer.from(canonicalJson(row.parameters)),
+      )
+    return publicRecord(row)
   }
-  async list(scope: OwnerScope, conversationId?: string) {
-    const result = await this.database.pool.query<HeldOperation>(
+  async byExecution(client: PoolClient, id: string) {
+    return publicRecord(await lockOperation(client, id))
+  }
+  async list(
+    scope: OwnerScope,
+    conversationId?: string,
+    reader: Pick<PoolClient, 'query'> = this.database.pool,
+  ) {
+    const result = await reader.query<HeldOperation>(
       operationRows +
         ' WHERE c.owner_id=$1 AND c.workspace_id=$2 AND ($3::text IS NULL OR e.conversation_id::text=$3) ORDER BY t.created_at,a.id',
       [scope.userId, scope.workspace.id, conversationId ?? null],
     )
     return result.rows.map(publicRecord)
+  }
+  async get(scope: OwnerScope, id: string) {
+    const row = (
+      await this.database.pool.query<HeldOperation>(
+        operationRows + ' WHERE a.id::text=$1 AND c.owner_id=$2 AND c.workspace_id=$3',
+        [id, scope.userId, scope.workspace.id],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(404, 'approval_not_found')
+    return publicRecord(row)
   }
   async decide(scope: OwnerScope, id: string, input: ApprovalDecision) {
     return this.database.transaction(async (client) => {
@@ -328,7 +413,10 @@ export class ApprovalStore {
       }
       const revoking = input.decision === 'revoked' && row.approval === 'approved'
       if (row.approval !== 'pending' && !revoking) throw new HttpError(409, 'decision_conflict')
-      if (input.decision === 'approved' && (row.expired || !row.authorized))
+      if (
+        input.decision === 'approved' &&
+        (row.expired || !row.authorized || !row.lookupAuthorized)
+      )
         throw new HttpError(409, 'approval_inactive')
       if (input.decision === 'approved' && separateParameters(row))
         await this.files.verifyParameters(client, row.executionId, row.operationId, row.parameters)

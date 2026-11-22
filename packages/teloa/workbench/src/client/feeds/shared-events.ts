@@ -280,3 +280,47 @@ export class SharedWorkbenchEvents {
     this.peers.clear()
   }
 }
+
+interface TabSubscription {
+  watch(topics: readonly string[]): void
+  close(): void
+}
+type TabFeed = { stream: SharedWorkbenchEvents; members: Map<FeedObserver, readonly string[]> }
+const tabFeeds = new Map<string, TabFeed>()
+
+/** The sidebar and the active page are separate readers of the same tab connection. */
+export function observeWorkbench(owner: Owner, observer: FeedObserver): TabSubscription {
+  const key = owner.workspace.id + '/' + owner.sessionId
+  let group = tabFeeds.get(key)
+  if (!group) {
+    const members = new Map<FeedObserver, readonly string[]>()
+    const stream = new SharedWorkbenchEvents(owner, {
+      snapshot: (value) => members.forEach((_, reader) => reader.snapshot(value)),
+      notice: (value) => members.forEach((_, reader) => reader.notice(value)),
+      refresh: () => members.forEach((_, reader) => reader.refresh()),
+      clear: () => members.forEach((_, reader) => reader.clear()),
+    })
+    group = { stream, members }
+    tabFeeds.set(key, group)
+  }
+  const { stream, members } = group
+  members.set(observer, [])
+  const sync = () => stream.watch([...new Set([...members.values()].flat())])
+  return {
+    watch(topics) {
+      if (members.has(observer)) {
+        members.set(observer, topics)
+        sync()
+      }
+    },
+    close() {
+      if (!members.delete(observer)) return
+      if (members.size) {
+        sync()
+        return
+      }
+      stream.close()
+      tabFeeds.delete(key)
+    },
+  }
+}

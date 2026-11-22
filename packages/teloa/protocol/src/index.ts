@@ -115,3 +115,12 @@ export type {
   SourceScheduleInput,
   BusinessFact,
 } from './records/facts.ts'
+export {
+  proposedAction,
+  requestWorkAction,
+  type ProposedAction,
+  type RequestWorkAction,
+  type WorkActionChoice,
+} from './records/actions.ts'
+
+export type { AttentionEntry } from './workbench/feed.ts'

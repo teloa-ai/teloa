@@ -1,10 +1,7 @@
 import type { KeyObject } from 'node:crypto'
-import { setTimeout as delay } from 'node:timers/promises'
+import { requestNodeInput } from './scoped-request.ts'
 import {
   canonicalJson,
-  requestProof,
-  checkRequestProof,
-  sha256,
   scopedKey,
   openScopedInput,
   teamWorkInput,
@@ -29,50 +26,17 @@ export async function performTeamTurn(
   const path = '/node/turns/' + command.executionId + '/input',
     keys = await scopedKey(),
     body = canonicalJson(keys.publicKey)
-  const request = () =>
-    fetch(new URL(path, origin), {
-      method: 'POST',
-      body,
-      redirect: 'error',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
-      headers: {
-        'content-type': 'application/json',
-        'x-teloa-proof': requestProof(identity, command.commandId, 'POST', path, sha256(body)),
-      },
-    })
-  const response = await request().catch(async () => {
-    // A lost response can be retrieved with the same ephemeral key, before invoking the driver.
-    await delay(250, undefined, { signal })
-    return request()
-  })
-  if (response.status === 425) {
-    await response.body?.cancel()
-    return
-  }
-  if (!response.ok) {
-    await response.body?.cancel()
-    throw new Error('Work admission expired')
-  }
-  const envelope: unknown = await response.json()
-  if (
-    !envelope ||
-    typeof envelope !== 'object' ||
-    !('sealed' in envelope) ||
-    typeof envelope.sealed !== 'string' ||
-    envelope.sealed.length > 5 * 1024 * 1024 ||
-    !('proof' in envelope) ||
-    typeof envelope.proof !== 'string' ||
-    !checkRequestProof(
-      pairing.platformKey,
-      command.commandId,
-      'RESPONSE',
-      path,
-      sha256(envelope.sealed),
-      envelope.proof,
-    )
+  const sealed = await requestNodeInput(
+    origin,
+    path,
+    identity,
+    pairing,
+    command.commandId,
+    body,
+    signal,
   )
-    throw new Error('Invalid work input')
-  const input = await openScopedInput(keys.privateKey, teamWorkInput, envelope.sealed)
+  if (!sealed) return
+  const input = await openScopedInput(keys.privateKey, teamWorkInput, sealed)
   if (
     input.executionId !== command.executionId ||
     input.taskId !== command.action.taskId ||

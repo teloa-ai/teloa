@@ -44,3 +44,19 @@ export type WorkbenchNotice =
       reset?: boolean
     }
   | { type: 'reset'; reason: 'access_changed' | 'subscription_expired' | 'cursor_expired' }
+
+export interface AttentionEntry {
+  id: string
+  sourceKind: string
+  sourceId: string
+  category: string
+  title: string
+  createdAt: string | null
+  conversationId: string | null
+  taskId: string | null
+  teamId: string | null
+  teamName: string | null
+  recordId: string | null
+  recordVersionId: string | null
+  factId: string | null
+}

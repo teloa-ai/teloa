@@ -1,0 +1,132 @@
+import type { KeyObject } from 'node:crypto'
+import type { IncomingMessage } from 'node:http'
+import type { Context } from 'cordis'
+import {
+  actionAccessRequest,
+  canonicalJson,
+  checkRequestProof,
+  requestProof,
+  scopedActionInput,
+  sealScopedInput,
+  sha256,
+  type ScopedActionInput,
+} from '@teloa/protocol/node'
+import type { TeamResource } from '@teloa/protocol'
+import { lockOperation, freshDigest } from '../approvals/index.ts'
+import { HttpError, jsonBody } from '../http/index.ts'
+
+export async function actionAccess(
+  ctx: Context,
+  key: KeyObject | undefined,
+  id: string,
+  request: IncomingMessage,
+) {
+  const parsed = actionAccessRequest.safeParse(await jsonBody(request)),
+    proof = request.headers['x-teloa-proof']
+  if (!key || !parsed.success || typeof proof !== 'string')
+    throw new HttpError(403, 'action_proof_required')
+  const input = parsed.data,
+    path = '/node/operations/' + id + '/access',
+    claim = sha256(canonicalJson(input))
+  return ctx.database.transaction(async (client) => {
+    const target = (
+      await client.query<{
+        execution_id: string
+        token: string
+        node_key: string
+        account_id: string
+        connection_id: string
+        app: TeamResource
+      }>(
+        `SELECT o.execution_id,c.id AS token,n.public_key AS node_key,b.account_id,b.connection_id,v.definition AS app
+      FROM work_action_calls b JOIN work_operations o ON o.id=b.operation_id JOIN executions e ON e.id=o.execution_id JOIN execution_commands c ON c.execution_id=e.id
+      JOIN node_bindings n ON n.node_id=e.node_id AND n.team_id=b.team_id AND n.environment_id=o.environment_id AND n.revoked_at IS NULL
+      JOIN team_versions v ON v.id=b.application_version WHERE o.id::text=$1`,
+        [id],
+      )
+    ).rows[0]
+    if (!target || !checkRequestProof(target.node_key, target.token, 'POST', path, claim, proof))
+      throw new HttpError(403, 'action_proof_rejected')
+    const op = await lockOperation(client, target.execution_id)
+    const claimState = (
+      await client.query<{ write_claim: string | null }>(
+        'SELECT write_claim FROM work_action_calls WHERE operation_id=$1 FOR UPDATE',
+        [id],
+      )
+    ).rows[0]!
+    if (
+      !op.source ||
+      op.operationState !== 'issued' ||
+      freshDigest(op) !== op.digest ||
+      !op.lookupAuthorized
+    )
+      throw new HttpError(403, 'action_access_unavailable')
+    if (
+      input.mode === 'write' &&
+      (op.reason === 'connection_lost_after_permit' ||
+        !op.authorized ||
+        op.approval !== 'approved' ||
+        op.decisionDigest !== op.digest ||
+        op.expired ||
+        (claimState.write_claim !== null && claimState.write_claim !== claim))
+    )
+      throw new HttpError(403, 'action_write_unavailable')
+    const owner = { userId: op.userId, workspace: { id: op.workspaceId } },
+      team = op.source.teamId
+    const connection = await ctx.teamAccess.requireAccount(
+      client,
+      owner,
+      team,
+      target.connection_id,
+      'connection',
+    )
+    const account = await ctx.teamAccess.requireAccount(
+      client,
+      owner,
+      team,
+      target.account_id,
+      'account',
+    )
+    const endpoint = 'url' in connection.settings && connection.settings.url
+    if (!endpoint || target.app.kind !== 'application')
+      throw new HttpError(409, 'action_connection_unavailable')
+    const seal = (authentication: ScopedActionInput['authentication']) =>
+      sealScopedInput(input.publicKey, scopedActionInput, {
+        mode: input.mode,
+        operationId: id,
+        executionId: op.executionId,
+        nodeId: op.nodeId,
+        teamId: team,
+        digest: op.digest,
+        endpoint,
+        expiresAt: new Date(Date.now() + 60000).toISOString(),
+        authentication,
+      })
+    let sealed: string
+    if (target.app.definition.authentication === 'none') sealed = await seal({ kind: 'none' })
+    else {
+      const secrets = [account.settings.secret, connection.settings.secret].filter(
+        (s) => s.mode !== 'none',
+      )
+      const secret = secrets[0]
+      if (
+        target.app.definition.authentication !== 'bearer' ||
+        !secret ||
+        new Set(secrets.map((v) => canonicalJson(v))).size !== 1
+      )
+        throw new HttpError(409, 'action_credential_unavailable')
+      sealed =
+        secret.mode === 'environment'
+          ? await seal({ kind: 'environment', variable: secret.variable })
+          : await ctx.credentials.use(client, owner, team, secret.credentialId, (value) =>
+              seal({ kind: 'bearer', value }),
+            )
+    }
+    if (input.mode === 'write')
+      await client.query('UPDATE work_action_calls SET write_claim=$2 WHERE operation_id=$1', [
+        id,
+        claim,
+      ])
+    return { sealed, proof: requestProof(key, target.token, 'RESPONSE', path, sha256(sealed)) }
+  })
+}

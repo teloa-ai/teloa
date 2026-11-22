@@ -34,6 +34,13 @@ export class SubscriptionStore {
   constructor(database: Database) {
     this.database = database
   }
+  async count(scope: Principal, reader: Pick<PoolClient, 'query'> = this.database.pool) {
+    const result = await reader.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM attention_entries WHERE owner_id=$1 AND workspace_id=$2 AND resolved_at IS NULL',
+      [scope.userId, scope.workspace.id],
+    )
+    return result.rows[0]!.count
+  }
   async create(scope: Principal, requested: string[]): Promise<WorkbenchSubscription> {
     return this.database.transaction(async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
@@ -49,10 +56,7 @@ export class SubscriptionStore {
         [scope.userId, scope.workspace.id, requested],
       )
       if (requested.length && !rows.length) throw new HttpError(404, 'conversations_unavailable')
-      const pending = await client.query<{ count: number }>(
-        'SELECT count(*)::int AS count FROM attention_entries WHERE owner_id=$1 AND workspace_id=$2 AND resolved_at IS NULL',
-        [scope.userId, scope.workspace.id],
-      )
+      const pending = await this.count(scope, client)
       const subscriptionId = randomUUID()
       await client.query(
         `INSERT INTO workbench_subscriptions(id,session_id,workspace_id,topics,expires_at)
@@ -68,7 +72,7 @@ export class SubscriptionStore {
         subscriptionId,
         cursor: cursorOf(subscriptionId, await head(client, scope.workspace.id)),
         conversations: rows,
-        attention: { pending: pending.rows[0]!.count },
+        attention: { pending },
       }
     })
   }

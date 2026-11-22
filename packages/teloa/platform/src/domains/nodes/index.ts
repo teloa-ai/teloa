@@ -5,6 +5,7 @@ import {
   chatCapability,
   collectionCapability,
   teamWorkCapability,
+  teamActionCapability,
   operationCapability,
   connectionNonce,
   controlLimit,
@@ -38,6 +39,7 @@ export class NodeGateway {
   private readonly toolsEnabled = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
   private readonly workers = new WeakSet<WebSocket>()
+  private readonly teamActions = new WeakSet<WebSocket>()
   private scanning = false
   private readonly server = new WebSocketServer({
     noServer: true,
@@ -72,6 +74,10 @@ export class NodeGateway {
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
   }
+  supportsTeamActions(id: string) {
+    const socket = this.connected.get(id)
+    return !!socket && socket.readyState === WebSocket.OPEN && this.teamActions.has(socket)
+  }
   onlineCollectors() {
     return [...this.connected]
       .filter(([, socket]) => socket.readyState === WebSocket.OPEN && this.collectors.has(socket))
@@ -94,7 +100,10 @@ export class NodeGateway {
         .filter(([, ws]) => this.toolsEnabled.has(ws))
         .map(([id]) => id)
       const workers = this.onlineWorkers()
-      if (!online.length && !workers.length) return
+      const teamActions = [...this.connected]
+        .filter(([, ws]) => this.teamActions.has(ws))
+        .map(([id]) => id)
+      if (!online.length && !workers.length && !teamActions.length) return
       const { rows } = await this.db.pool.query<{ id: string; node_id: string }>(
         `WITH check_turns AS (
           UPDATE work_turns SET next_check=clock_timestamp()+interval '5 seconds' WHERE id IN (
@@ -103,9 +112,10 @@ export class NodeGateway {
           RETURNING id,node_id)
         SELECT id,node_id FROM check_turns UNION ALL
         (SELECT e.id,e.node_id FROM executions e JOIN execution_commands c ON c.execution_id=e.id
-        WHERE e.node_id=ANY($1::uuid[]) AND c.payload->'action'->>'kind'='prepareOperation'
+        WHERE c.payload->'action'->>'kind'='prepareOperation' AND
+          ((e.node_id=ANY($1::uuid[]) AND c.payload->'action'->>'route' IS NULL) OR (e.node_id=ANY($3::uuid[]) AND c.payload->'action'->>'route'='team'))
         AND e.task_id IS NOT NULL AND e.state='queued' AND c.first_dispatch IS NULL ORDER BY e.id LIMIT 32)`,
-        [online, workers],
+        [online, workers, teamActions],
       )
       for (const row of rows) await this.dispatch(row.node_id, row.id)
     } finally {
@@ -137,6 +147,9 @@ export class NodeGateway {
         capabilities: [
           chatCapability,
           ...(hello.capabilities.includes(operationCapability) ? [operationCapability] : []),
+          ...(pairing.binding.teamId && hello.capabilities.includes(teamActionCapability)
+            ? [teamActionCapability]
+            : []),
           ...(pairing.binding.teamId && hello.capabilities.includes(teamWorkCapability)
             ? [teamWorkCapability]
             : []),
@@ -163,6 +176,7 @@ export class NodeGateway {
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
+      if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
       if (negotiated.capabilities.includes(teamWorkCapability)) this.workers.add(socket)
       if (negotiated.capabilities.includes(collectionCapability)) this.collectors.add(socket)
       this.connected.set(hello.nodeId, socket)
@@ -211,11 +225,14 @@ export class NodeGateway {
       known,
       this.toolsEnabled.has(socket),
       this.workers.has(socket),
+      this.teamActions.has(socket),
     )
     if (
       frame?.type === 'command' &&
       frame.action.kind === 'prepareOperation' &&
-      !this.toolsEnabled.has(socket)
+      !(frame.action.route === 'team'
+        ? this.teamActions.has(socket)
+        : this.toolsEnabled.has(socket))
     )
       return
     if (frame && socket === this.socketFor(pairing.binding.nodeId))
@@ -245,9 +262,11 @@ export class NodeGateway {
       }
     } else if (frame.type === 'operationCheck') {
       const socket = this.socketFor(b.nodeId)
-      if (!socket || !this.toolsEnabled.has(socket))
-        throw new ControlError('tool_capability_required')
-      const permit = await authorizeOperation(this.db, this.files, b, frame)
+      if (!socket) throw new ControlError('tool_capability_required')
+      const permit = await authorizeOperation(this.db, this.files, b, frame, {
+        direct: this.toolsEnabled.has(socket),
+        team: this.teamActions.has(socket),
+      })
       if (socket === this.socketFor(b.nodeId)) socket.send(encodeControl(permit))
     } else if (frame.type === 'event') {
       try {

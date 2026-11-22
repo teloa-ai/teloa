@@ -29,7 +29,7 @@ export class ReportStore {
   ) {
     if (lock) {
       await client.query(
-        'SELECT t.id FROM work_tasks t JOIN teams s ON s.id=t.team_id JOIN workspaces w ON w.id=s.workspace_id WHERE t.id::text=$1 AND s.id::text=$2 AND w.id=$3 AND w.owner_id=$4 FOR UPDATE OF t',
+        'SELECT t.id FROM work_tasks t JOIN teams s ON s.id=t.team_id JOIN workspaces w ON w.id=s.workspace_id WHERE t.id::text=$1 AND s.id::text=$2 AND w.id=$3 AND w.owner_id=$4 FOR NO KEY UPDATE OF t',
         [id, team, owner.workspace.id, owner.userId],
       )
     }

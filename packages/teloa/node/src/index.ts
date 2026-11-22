@@ -27,7 +27,8 @@ import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
 import { NodeCollector } from './collector.ts'
 import { performTeamTurn } from './team-work.ts'
-import { teamWorkCapability } from '@teloa/protocol/node'
+import { teamWorkCapability, teamActionCapability } from '@teloa/protocol/node'
+import { teamApplicationDriver } from './work-action.ts'
 import { collectionCapability } from '@teloa/protocol/node'
 import { backgroundRequest } from '@teloa/protocol'
 import type { OperationDriver, ToolPermit } from './operations.ts'
@@ -49,6 +50,7 @@ export class TeloaNode {
     {
       operationId: string
       digest: string
+      applicationDriver?: OperationDriver
       contentDigest?: string
       parameters?: ToolPermit['parameters']
     }
@@ -60,6 +62,7 @@ export class TeloaNode {
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
   private workOrigin: URL | undefined
+  private applicationOrigin: URL | undefined
   constructor(
     journal: NodeJournal,
     pairing: Pairing,
@@ -114,6 +117,7 @@ export class TeloaNode {
       capabilities: [
         chatCapability,
         ...(this.operationDriver ? [operationCapability] : []),
+        ...(fileOrigin && this.pairing.binding.teamId ? [teamActionCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [collectionCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [teamWorkCapability] : []),
       ],
@@ -148,6 +152,9 @@ export class TeloaNode {
       this.transfers.attach(fileOrigin)
       this.collector.attach(fileOrigin)
       this.workOrigin = challenge.capabilities.includes(teamWorkCapability) ? fileOrigin : undefined
+      this.applicationOrigin = challenge.capabilities.includes(teamActionCapability)
+        ? fileOrigin
+        : undefined
       this.lastReplayed.clear()
       old?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
@@ -170,6 +177,7 @@ export class TeloaNode {
         this.transfers.detach()
         this.collector.detach()
         this.workOrigin = undefined
+        this.applicationOrigin = undefined
       }
       await frames.return(undefined)
     }
@@ -267,8 +275,9 @@ export class TeloaNode {
       if (last !== undefined && frame.through >= last) this.replay(frame.executionId, frame.through)
     } else if (frame.type === 'operationPermit') {
       const expected = this.operations.get(frame.executionId)
+      const driver = expected?.applicationDriver ?? this.operationDriver
       if (
-        !this.operationDriver ||
+        !driver ||
         !expected ||
         expected.operationId !== frame.operationId ||
         expected.digest !== frame.digest ||
@@ -283,7 +292,7 @@ export class TeloaNode {
       )
         throw new ControlError('operation_permit_mismatch')
       if (!this.jobs.has(frame.executionId)) {
-        const job = this.performOperation(frame, this.operationDriver)
+        const job = this.performOperation(frame, driver)
           .catch(() => this.active?.close(1011, 'operation_journal_unavailable'))
           .finally(() => this.operationJobs.delete(job))
         this.operationJobs.add(job)
@@ -345,11 +354,24 @@ export class TeloaNode {
       if (
         frame.action.kind === 'prepareOperation' &&
         state !== 'finished' &&
-        this.operationDriver &&
+        (frame.action.route === 'team' ? this.applicationOrigin : this.operationDriver) &&
         !this.jobs.has(frame.executionId)
       ) {
         const { operationId, digest } = frame.action
-        this.operations.set(frame.executionId, { operationId, digest })
+        const applicationDriver =
+          frame.action.route === 'team' && this.applicationOrigin
+            ? teamApplicationDriver(
+                this.applicationOrigin,
+                this.journal.key,
+                this.pairing,
+                frame.commandId,
+              )
+            : undefined
+        this.operations.set(frame.executionId, {
+          operationId,
+          digest,
+          ...(applicationDriver ? { applicationDriver } : {}),
+        })
         this.send({ type: 'operationCheck', executionId: frame.executionId, operationId, digest })
       }
       if (

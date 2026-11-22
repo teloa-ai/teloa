@@ -17,6 +17,7 @@ import { recordsPlugin } from './domains/records/index.ts'
 import { plansPlugin } from './domains/plans/index.ts'
 import { assignmentsPlugin } from './domains/assignments/index.ts'
 import { deliveriesPlugin } from './domains/deliveries/index.ts'
+import { workActionsPlugin } from './domains/work-actions/index.ts'
 import { workRunsPlugin } from './domains/work-runs/index.ts'
 import { collectionPlugin } from './domains/collection/index.ts'
 import { visibilityPlugin } from './domains/record-visibility/index.ts'
@@ -58,6 +59,7 @@ export async function createPlatform(options: {
   ctx.plugin(recordsPlugin)
   ctx.plugin(assignmentsPlugin)
   ctx.plugin(deliveriesPlugin)
+  ctx.plugin(workActionsPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
   ctx.plugin(workRunsPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
   ctx.plugin(plansPlugin)
   ctx.plugin(collectionPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})

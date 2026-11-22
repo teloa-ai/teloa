@@ -1,6 +1,7 @@
 import './browser-crypto-compat.js'
 import {
   lazy,
+  useCallback,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -33,6 +34,7 @@ import { guestCopy } from './guest-copy.js'
 import { personalAvatarInitials } from './personal-identity.js'
 import { installGuestStyles } from './guest-styles.js'
 import { SettingsLayout } from './SettingsLayout.js'
+import { useAttentionCount } from './feeds/attention-count.ts'
 import css from './WorkbenchFrame.module.css'
 import guestCss from './GuestWorkbench.module.css'
 import settingsCss from './SettingsShell.module.css'
@@ -41,6 +43,7 @@ const SignedInConversation = lazy(() => import('./conversation/SignedInConversat
 const TeamMarket = lazy(() => import('./TeamMarket.tsx'))
 const TeamDirectory = lazy(() => import('./TeamDirectory.tsx'))
 const TeamSettings = lazy(() => import('./TeamSettings.tsx'))
+const AttentionPage = lazy(() => import('./work/AttentionPage.tsx'))
 const BusinessPage = lazy(() => import('./business/BusinessPage.tsx'))
 
 export type GuestWorkbenchSettings = Readonly<{
@@ -154,7 +157,11 @@ function GuestWorkbench({
   const { locale, t } = useI18n(),
     copy = guestCopy(locale)
   const [view, setView] = useState<WorkbenchView>(() =>
-      location.hash.startsWith('#business?') ? 'spaces' : 'home',
+      location.hash === '#attention'
+        ? 'attention'
+        : location.hash.startsWith('#business?')
+          ? 'spaces'
+          : 'home',
     ),
     [prompt, setPrompt] = useState(options.initialPrompt ?? '')
   const [colorScheme, setColorScheme] = useState<'light' | 'dark'>(() =>
@@ -185,12 +192,17 @@ function GuestWorkbench({
   useEffect(() => {
     const restore = () => {
       if (location.hash.startsWith('#business?')) setView('spaces')
+      else if (location.hash === '#attention') setView('attention')
+      else if (location.hash.startsWith('#conversation=') && currentView.current !== 'home')
+        setView('messages')
     }
     window.addEventListener('hashchange', restore)
     return () => window.removeEventListener('hashchange', restore)
   }, [])
+  const refreshIdentity = useCallback(() => options.onSessionRefresh?.(), [options])
   controller.setPrompt = setPrompt
   controller.setAccount = setAccount
+  const needCount = useAttentionCount(account?.principal)
   const initials = account ? personalAvatarInitials(account.displayName ?? '') : ''
   const accountLabel = account ? copy.account : copy.login
   const openSettings = (id?: string) => {
@@ -220,7 +232,11 @@ function GuestWorkbench({
   controller.openSettings = openSettings
   controller.closeSettings = closeSettings
   const select = (next: WorkbenchView) => {
-    if (next !== 'spaces' && location.hash.startsWith('#business?'))
+    if (next === 'attention') history.replaceState(history.state, '', '#attention')
+    else if (
+      (next !== 'spaces' && location.hash.startsWith('#business?')) ||
+      location.hash === '#attention'
+    )
       history.replaceState(history.state, '', location.pathname + location.search)
     if (next === 'settings' && options.settings) {
       openSettings()
@@ -317,7 +333,12 @@ function GuestWorkbench({
           <span>{t('navigation.new')}</span>
         </button>
         <div className={css.navScroll}>
-          <WorkbenchNavigationItems view={view} onSelect={select} />
+          <WorkbenchNavigationItems
+            view={view}
+            onSelect={select}
+            needCount={needCount ?? 0}
+            attentionKnown={needCount !== undefined}
+          />
         </div>
         <div className={css.navFooter}>
           <button
@@ -428,6 +449,10 @@ function GuestWorkbench({
           ) : account?.principal && view === 'settings' ? (
             <Suspense fallback={null}>
               <TeamSettings key={account.principal.sessionId} close={() => select('home')} />
+            </Suspense>
+          ) : account?.principal && view === 'attention' ? (
+            <Suspense fallback={null}>
+              <AttentionPage owner={account.principal} onSessionRefresh={refreshIdentity} />
             </Suspense>
           ) : account?.principal && view === 'spaces' ? (
             <Suspense fallback={null}>

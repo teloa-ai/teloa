@@ -77,18 +77,33 @@ export async function loadOperationTargets(file: string): Promise<OperationDrive
       credentialEnvironment: value.credentialEnvironment,
     })
   }
-  async function call(request: ToolPermit, method: 'GET' | 'POST', signal: AbortSignal) {
+  return httpOperationDriver(async (request) => {
     const target = targets.get(canonicalJson(request.identity))
     if (!target) throw new Error('Tool target unavailable')
-    const headers: Record<string, string> = { accept: 'application/json' }
+    let bearer: string | undefined
     if (target.credentialFile || target.credentialEnvironment) {
       const key = target.credentialFile
         ? (await readFile(target.credentialFile, 'utf8')).trim()
         : process.env[target.credentialEnvironment!]
       if (!key) throw new Error('Tool account unavailable')
-      headers.authorization = 'Bearer ' + key
+      bearer = key
     }
-    const url = new URL(target.url)
+    return { url: target.url, bearer }
+  })
+}
+
+export function httpOperationDriver(
+  resolve: (
+    request: ToolPermit,
+    mode: 'write' | 'inspect',
+    signal: AbortSignal,
+  ) => Promise<{ url: URL; bearer?: string | undefined }>,
+): OperationDriver {
+  async function call(request: ToolPermit, method: 'GET' | 'POST', signal: AbortSignal) {
+    const target = await resolve(request, method === 'POST' ? 'write' : 'inspect', signal)
+    const url = new URL(target.url),
+      headers: Record<string, string> = { accept: 'application/json' }
+    if (target.bearer) headers.authorization = 'Bearer ' + target.bearer
     if (method === 'GET')
       url.pathname = url.pathname.replace(/\/$/, '') + '/' + encodeURIComponent(request.operationId)
     else {

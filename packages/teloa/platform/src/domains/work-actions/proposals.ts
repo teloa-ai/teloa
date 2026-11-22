@@ -1,0 +1,231 @@
+import { randomUUID } from 'node:crypto'
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import {
+  versionKey,
+  type AssignmentSummary,
+  type WorkActionChoice,
+  type RequestWorkAction,
+} from '@teloa/protocol'
+import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import { HttpError } from '../http/index.ts'
+import type { Adopted } from '../resources/index.ts'
+import type { TeamScope } from '../teams/index.ts'
+
+function applicationActions(resources: Adopted[]) {
+  const byVersion = new Map(resources.map((r) => [versionKey(r.resource), r]))
+  return resources.flatMap((action) => {
+    const def = action.resource
+    if (def.kind !== 'business-action' || !def.definition.application || !def.definition.tool)
+      return []
+    const dependency = def.dependencies.find((d) => d.name === def.definition.application)
+    const app = dependency && byVersion.get(versionKey(dependency.resource))
+    const appDef = app?.resource
+    const tool =
+      appDef?.kind === 'application'
+        ? appDef.definition.tools.find((t) => t.key === def.definition.tool && t.action === 'write')
+        : undefined
+    const lookup = tool?.lookup
+    const supported = !!(
+      app &&
+      appDef?.kind === 'application' &&
+      appDef.definition.transport === 'http' &&
+      ['none', 'bearer'].includes(appDef.definition.authentication) &&
+      lookup &&
+      appDef.definition.tools.some((t) => t.key === lookup && t.action === 'read') &&
+      def.definition.confirmation === 'per-call'
+    )
+    return [{ action, app, tool: def.definition.tool, lookup: lookup ?? '', supported }]
+  })
+}
+type Choice = ReturnType<typeof applicationActions>[number]
+
+export class WorkActions {
+  readonly ctx: Context
+  constructor(ctx: Context) {
+    this.ctx = ctx
+  }
+  private async target(
+    client: PoolClient,
+    owner: TeamScope,
+    task: AssignmentSummary,
+    choice: Choice,
+  ) {
+    if (!choice.supported || !choice.app) throw new HttpError(409, 'action_adapter_unavailable')
+    if (task.ownerHandles || ['paused', 'cancelled'].includes(task.state))
+      throw new HttpError(409, 'employee_not_handling_work')
+    await this.ctx.workDeliveries.task(client, owner, task.teamId, task.taskId, task.employeeId)
+    const binding = (
+      await client.query<{
+        employee_name: string
+        account_id: string
+        connection_id: string
+        node_id: string
+        environment_id: string
+      }>(
+        `SELECT p.name AS employee_name,ab.account_id,cb.account_id AS connection_id,n.node_id,n.environment_id
+      FROM team_employees p JOIN team_resource_bindings ab ON ab.resource_id=p.resource_id AND ab.kind='account'
+      JOIN team_resource_bindings cb ON cb.resource_id=$3 AND cb.kind='connection'
+      JOIN team_environments env ON env.team_id=p.team_id JOIN node_bindings n ON n.environment_id=env.environment_id AND n.team_id=env.team_id AND n.revoked_at IS NULL
+      WHERE p.id=$1 AND p.team_id=$2 FOR SHARE OF ab,cb,n`,
+        [task.employeeId, task.teamId, choice.app.id],
+      )
+    ).rows[0]
+    if (!binding) throw new HttpError(409, 'action_connection_required')
+    if (!this.ctx.nodes?.supportsTeamActions(binding.node_id))
+      throw new HttpError(409, 'team_application_node_required')
+    const check = (tool: string) =>
+      this.ctx.teamAccess.authorize(
+        client,
+        owner,
+        task.teamId,
+        task.employeeId,
+        choice.app!.id,
+        binding.account_id,
+        tool,
+      )
+    const write = await check(choice.tool)
+    await check(choice.lookup)
+    const connection = await this.ctx.teamAccess.requireAccount(
+      client,
+      owner,
+      task.teamId,
+      binding.connection_id,
+      'connection',
+    )
+    const account = await this.ctx.teamAccess.requireAccount(
+      client,
+      owner,
+      task.teamId,
+      binding.account_id,
+      'account',
+    )
+    return { binding, grantId: write.grantId, connection, account, app: choice.app }
+  }
+  async choices(
+    client: PoolClient,
+    owner: TeamScope,
+    task: AssignmentSummary,
+  ): Promise<WorkActionChoice[]> {
+    const result: WorkActionChoice[] = []
+    for (const choice of applicationActions(
+      await this.ctx.teamResources.adopted(client, task.teamId),
+    )) {
+      let reason: string | null = null
+      try {
+        await this.target(client, owner, task, choice)
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error
+        reason = error.message
+      }
+      result.push({
+        id: choice.action.id,
+        title: choice.action.resource.title,
+        application: choice.app?.resource.title ?? '',
+        tool: choice.tool,
+        lookup: choice.lookup,
+        available: reason === null,
+        reason,
+      })
+    }
+    return result
+  }
+  async propose(
+    client: PoolClient,
+    owner: TeamScope,
+    task: AssignmentSummary,
+    input: RequestWorkAction,
+    origin: { kind: 'owner' | 'employee'; id: string },
+  ) {
+    const digest = sha256(canonicalJson({ team: task.teamId, task: task.taskId, input, origin }))
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,105))', [
+      task.teamId + ':' + input.requestId,
+    ])
+    const old = (
+      await client.query<{ execution_id: string; input_digest: string }>(
+        'SELECT o.execution_id,b.input_digest FROM work_action_calls b JOIN work_operations o ON o.id=b.operation_id WHERE b.team_id=$1 AND b.request_id=$2',
+        [task.teamId, input.requestId],
+      )
+    ).rows[0]
+    if (old) {
+      if (old.input_digest !== digest) throw new HttpError(409, 'work_action_request_changed')
+      return this.ctx.approvals.byExecution(client, old.execution_id)
+    }
+    const choice = applicationActions(
+      await this.ctx.teamResources.adopted(client, task.teamId),
+    ).find((row) => row.action.id === input.actionId)
+    if (!choice) throw new HttpError(404, 'work_action_missing')
+    const { binding, grantId, connection, account, app } = await this.target(
+      client,
+      owner,
+      task,
+      choice,
+    )
+    if (origin.kind === 'employee' && origin.id !== task.employeeId)
+      throw new HttpError(403, 'work_handler_required')
+    // A revised report must not raise another request for an already pending, uncertain or confirmed effect.
+    const earlier = (
+      await client.query<{ execution_id: string }>(
+        `SELECT o.execution_id FROM work_action_calls b JOIN work_operations o ON o.id=b.operation_id
+      WHERE b.task_id=$1 AND b.action_id=$2 AND o.state<>'cancelled' ORDER BY b.created_at LIMIT 1`,
+        [task.taskId, choice.action.id],
+      )
+    ).rows[0]
+    if (earlier) throw new HttpError(409, 'work_action_already_requested')
+    const fact = await this.ctx.businessRecords.fact(client, owner, task.teamId, task.factId)
+    const source = {
+      teamId: task.teamId,
+      recordId: fact.recordId,
+      recordVersionId: fact.recordVersionId,
+      factId: fact.id,
+      actionId: choice.action.id,
+      employeeId: task.employeeId,
+      requestedBy: { ...origin, name: origin.kind === 'employee' ? binding.employee_name : null },
+      application: app.resource.title,
+      account: account.name,
+      connection: connection.name,
+    }
+    const parameters = {
+      source: {
+        teamId: task.teamId,
+        taskId: task.taskId,
+        recordId: fact.recordId,
+        sourceId: fact.sourceId,
+        externalId: fact.externalId,
+        versionId: fact.recordVersionId,
+      },
+      content: input.parameters,
+    }
+    return this.ctx.approvals.openOperation(
+      client,
+      owner,
+      task.conversationId,
+      { requestId: randomUUID(), grantId, title: choice.action.resource.title, parameters },
+      {
+        tool: app.resource.key,
+        action: choice.tool,
+        target: binding.connection_id,
+        account: binding.account_id,
+        node_id: binding.node_id,
+        environment_id: binding.environment_id,
+        team_id: task.teamId,
+      },
+      {
+        taskId: task.taskId,
+        teamId: task.teamId,
+        actionId: choice.action.id,
+        actionVersion: choice.action.versionId,
+        applicationId: app.id,
+        applicationVersion: app.versionId,
+        employeeId: task.employeeId,
+        connectionId: binding.connection_id,
+        accountId: binding.account_id,
+        lookupTool: choice.lookup,
+        origin,
+        source,
+        requestId: input.requestId,
+        inputDigest: digest,
+      },
+    )
+  }
+}
