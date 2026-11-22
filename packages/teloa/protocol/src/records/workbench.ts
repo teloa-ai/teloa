@@ -63,6 +63,23 @@ export interface BusinessSourceStatus {
 }
 export interface BusinessSourceProgress {
   rule: BusinessSourceStatus
+  schedule: {
+    ruleId: string
+    enabled: boolean
+    everySeconds: number
+    revision: number
+    appliedRevision: number
+  } | null
+  lastTick: {
+    workflowId: string
+    runId: string
+    revision: number
+    state: 'queued' | 'reading' | 'delegated' | 'complete' | 'skipped' | 'failed'
+    reason: string | null
+    receipt: { id: string; cursor: string | null; factIds: string[] } | null
+    createdAt: string
+    finishedAt: string | null
+  } | null
   latestJob: {
     id: string
     state: 'waiting' | 'complete' | 'failed'

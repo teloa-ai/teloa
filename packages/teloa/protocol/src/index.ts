@@ -60,6 +60,7 @@ export {
   sourceReading,
   sourcePage,
   sourceInstanceInput,
+  sourceScheduleInput,
   historyFeed,
 } from './records/facts.ts'
 export {
@@ -81,5 +82,6 @@ export type {
   SourceReading,
   SourcePage,
   SourceInstanceInput,
+  SourceScheduleInput,
   BusinessFact,
 } from './records/facts.ts'

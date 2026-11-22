@@ -34,6 +34,12 @@ export const sourceInstanceInput = z.strictObject({
   ]),
 })
 export type SourceInstanceInput = z.infer<typeof sourceInstanceInput>
+export const sourceScheduleInput = z.strictObject({
+  enabled: z.boolean(),
+  everySeconds: z.int().min(1).max(2147483647),
+  expectedRevision: z.int().nonnegative(),
+})
+export type SourceScheduleInput = z.infer<typeof sourceScheduleInput>
 const cursor = z.string().min(1).max(8192).nullable()
 const period = z
   .strictObject({ from: instant, to: instant })

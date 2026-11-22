@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { Connection, WorkflowClient } from '@temporalio/client'
+import { Client, Connection } from '@temporalio/client'
 import { NativeConnection, Worker } from '@temporalio/worker'
 import { openBackgroundRuntime } from '@teloa/platform/orchestration'
 import { pumpNotifications, taskQueue } from './outbox.ts'
+import { publishSourceSchedules } from './source-schedules.ts'
 
 const address = process.env.TELOA_TEMPORAL_ADDRESS ?? '127.0.0.1:7233'
 const namespace = process.env.TELOA_TEMPORAL_NAMESPACE ?? 'teloa'
@@ -16,11 +17,11 @@ const business = await openBackgroundRuntime(url)
 const stop = new AbortController()
 let native: NativeConnection | undefined,
   connection: Connection | undefined,
-  pump: Promise<void> | undefined
+  pumps: Promise<unknown> | undefined
 try {
   native = await NativeConnection.connect({ address })
   connection = await Connection.connect({ address })
-  const client = new WorkflowClient({ connection, namespace })
+  const client = new Client({ connection, namespace })
   const worker = await Worker.create({
     namespace,
     connection: native,
@@ -29,17 +30,28 @@ try {
     activities: {
       advanceExecution: (executionId: string, runId: string) =>
         business.runtime.advance(executionId, runId),
+      acceptSourceCollectionTick: async (
+        ruleId: string,
+        revision: number,
+        workflowId: string,
+        runId: string,
+      ) => {
+        await business.sourceSchedules.fire(ruleId, revision, workflowId, runId)
+      },
     },
     maxCachedWorkflows: 10,
     maxConcurrentWorkflowTaskExecutions: 2,
     maxConcurrentActivityTaskExecutions: 4,
   })
-  pump = pumpNotifications(client, business.runtime, stop.signal)
+  pumps = Promise.all([
+    pumpNotifications(client.workflow, business.runtime, stop.signal),
+    publishSourceSchedules(client, business.sourceSchedules, stop.signal),
+  ])
   // Worker.run handles its own shutdown signals and drains activities before returning.
   await worker.run()
 } finally {
   stop.abort()
-  await pump
+  await pumps
   await connection?.close()
   await native?.close()
   await business.close()

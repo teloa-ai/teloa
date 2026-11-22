@@ -244,6 +244,20 @@ const migrations = [
   CREATE INDEX business_collection_dispatch ON business_collection_jobs(node_id,lease_until) WHERE state='waiting';
   CREATE TABLE business_collection_parts(job_id uuid NOT NULL REFERENCES business_collection_jobs,part integer NOT NULL,
     bytes integer NOT NULL,digest text NOT NULL,PRIMARY KEY(job_id,part));`,
+  `ALTER TABLE business_collection_jobs ADD COLUMN manual_request boolean NOT NULL DEFAULT true, ADD COLUMN input_issued_at timestamptz;
+  CREATE TABLE business_collection_schedules(
+    rule_id uuid PRIMARY KEY REFERENCES business_sync_rules,enabled boolean NOT NULL,every_seconds integer NOT NULL CHECK(every_seconds>0),
+    revision integer NOT NULL,applied_revision integer NOT NULL DEFAULT 0,lease_id uuid,lease_until timestamptz,
+    effective_at timestamptz NOT NULL DEFAULT clock_timestamp()
+  );
+  CREATE TABLE business_collection_ticks(
+    workflow_id text PRIMARY KEY,run_id text NOT NULL,rule_id uuid NOT NULL REFERENCES business_collection_schedules,
+    revision integer NOT NULL,state text NOT NULL CHECK(state IN ('queued','reading','delegated','complete','skipped','failed')),
+    from_cursor text,lease_id uuid,lease_until timestamptz,node_job uuid REFERENCES business_collection_jobs,
+    receipt jsonb,reason text,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),finished_at timestamptz
+  );
+  CREATE INDEX collection_tick_work ON business_collection_ticks(state,lease_until) WHERE state IN ('queued','reading');
+  CREATE INDEX collection_tick_origin ON business_collection_ticks(rule_id,created_at DESC);`,
 ]
 
 export async function migrate(client: PoolClient) {

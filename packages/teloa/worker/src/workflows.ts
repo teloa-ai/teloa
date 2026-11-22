@@ -10,6 +10,12 @@ import type { Progress } from '@teloa/platform/orchestration'
 export const factsChanged = defineSignal('factsChanged')
 const activities = proxyActivities<{
   advanceExecution(executionId: string, runId: string): Promise<Progress>
+  acceptSourceCollectionTick(
+    ruleId: string,
+    revision: number,
+    workflowId: string,
+    runId: string,
+  ): Promise<void>
 }>({
   startToCloseTimeout: '30 seconds',
   retry: { initialInterval: '1 second', maximumInterval: '1 minute' },
@@ -28,4 +34,10 @@ export async function approvedBackgroundExecution(executionId: string): Promise<
     if (next.wakeAt === undefined) await condition(() => revision !== observed)
     else await condition(() => revision !== observed, Math.max(1, next.wakeAt - Date.now()))
   }
+}
+
+/** A scheduled check ends once its read has been recorded; the Node may reconnect later. */
+export async function sourceCollectionDue(ruleId: string, revision: number): Promise<void> {
+  const { workflowId, runId } = workflowInfo()
+  await activities.acceptSourceCollectionTick(ruleId, revision, workflowId, runId)
 }

@@ -5,6 +5,8 @@ import { ControlError } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { FileStore } from '../files/index.ts'
 import { Database } from '../storage/index.ts'
+import { CollectionSchedules } from '../collection/index.ts'
+export type { SourceCadence } from '../collection/index.ts'
 import {
   freshDigest,
   lockOperation,
@@ -343,7 +345,11 @@ export async function openBackgroundRuntime(connectionString: string) {
   const db = new Database(connectionString)
   try {
     await db.initialize()
-    return { runtime: new BackgroundRuntime(db), close: () => db.pool.end() }
+    return {
+      runtime: new BackgroundRuntime(db),
+      sourceSchedules: new CollectionSchedules(db),
+      close: () => db.pool.end(),
+    }
   } catch (error) {
     await db.pool.end()
     throw error

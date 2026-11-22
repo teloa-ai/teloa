@@ -4,6 +4,10 @@ import { migrate } from './migrations.ts'
 
 export class Database {
   readonly pool: pg.Pool
+  private migrated = false
+  get ready() {
+    return this.migrated
+  }
   constructor(connectionString: string) {
     this.pool = new pg.Pool({ connectionString })
     this.pool.on('error', (error) => {
@@ -33,8 +37,9 @@ export class Database {
       client.release(discard)
     }
   }
-  initialize() {
-    return this.transaction(migrate)
+  async initialize() {
+    await this.transaction(migrate)
+    this.migrated = true
   }
 }
 

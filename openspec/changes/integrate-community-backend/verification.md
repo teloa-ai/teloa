@@ -63,3 +63,9 @@
 `pnpm test:private-source` 在独立 Compose 项目中把合成来源放在私有 Docker 网络，仅让所选团队的 Node 加入。平台容器中实际 GET 失败。团队 Node 取回第一版后停机，同一来源两次同步只产生一个等待编号，游标保留。Node 重启后按原游标取回第二版，同一条记录保留两版。来源自身记录了两次 GET。[来源回执与结果](evidence/private-source.json) · [部署验收](../../../tests/community/private-source-containers.mjs)
 
 `pnpm test:node-protocol` 的五个离线用例在独立安装中运行。采集用例验证了错误配对签名、过期租约、重复分块、错误摘要、未传完即提交、断线重新读取、多块真实结果、平台保管的凭据及环境自管的凭据。变量缺失时源端未收到请求。撤销配对后拒绝再次采集，节点采集不会调用模型。[用例](../../../tests/community/node-collection.test.mjs) · [使用说明](../../../docs/teams/history-feed.md#只有团队-node-能访问来源时)
+
+## R03 后台周期采集 · 2026-11-22
+
+Firefox 在 Worker 已停机时为来源设置 3 秒周期。关闭浏览器后启动 Worker，真实 Temporal Schedule 触发一次短流程，团队 Node 从上次游标读取，业务库保存新游标和原批次回执。随后停掉 Node，确认有自动读取在等待，从工作台暂停，再启动 Node 并重启 Worker。超过两个周期，源端新增读取为 0，整个过程新增业务任务为 0。[实际结果](evidence/source-schedule.json) · [联验步骤](../../../tests/community/collection/schedule.mjs)
+
+在另一次离线等待期间，用户明确点击手动同步后再暂停，Node 重连只执行了该次手动读取。平台可达的 HTTP 来源通过独立 PostgreSQL 用例验证了设置并发冲突、将待发布设置更新到最新版本、重复投递同一次 Activity、迟到的旧周期以及两个来源各自的游标。平台测试共 7 项通过。`pnpm test:workflow-replay` 分别重放了批准流程和本次采集流程的真实历史。[平台用例](../../../packages/teloa/platform/tests/http-collection.test.ts) · [真实流程历史](../../../tests/community/background/fixtures/source-schedule-history.json)

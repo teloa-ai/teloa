@@ -1,0 +1,270 @@
+{
+  "events": [
+    {
+      "eventId": "1",
+      "eventTime": "2026-11-22T22:15:54.016518504Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED",
+      "taskId": "1048603",
+      "workflowExecutionStartedEventAttributes": {
+        "workflowType": {
+          "name": "sourceCollectionDue"
+        },
+        "taskQueue": {
+          "name": "teloa-executions",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "input": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "ImExYjUwMWNiLTYwMTctNGI3My04M2I4LTdiZWQzOTdmMzMyNCI="
+            },
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "MQ=="
+            }
+          ]
+        },
+        "workflowTaskTimeout": "10s",
+        "originalExecutionRunId": "01a20554-81a0-77e6-8284-ef780ac0d527",
+        "identity": "teloa-verification-worker",
+        "firstExecutionRunId": "01a20554-81a0-77e6-8284-ef780ac0d527",
+        "attempt": 1,
+        "firstWorkflowTaskBackoff": "0s",
+        "searchAttributes": {
+          "indexedFields": {
+            "TemporalScheduledById": {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg==",
+                "type": "S2V5d29yZA=="
+              },
+              "data": "InNvdXJjZS1hMWI1MDFjYi02MDE3LTRiNzMtODNiOC03YmVkMzk3ZjMzMjQi"
+            },
+            "TemporalScheduledStartTime": {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg==",
+                "type": "RGF0ZXRpbWU="
+              },
+              "data": "IjIwMjYtMTEtMjJUMjI6MTU6NTRaIg=="
+            }
+          }
+        },
+        "header": {},
+        "workflowId": "source-a1b501cb-6017-4b73-83b8-7bed397f3324-workflow-2026-11-22T22:15:54Z"
+      }
+    },
+    {
+      "eventId": "2",
+      "eventTime": "2026-11-22T22:15:54.016558754Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "taskId": "1048604",
+      "workflowTaskScheduledEventAttributes": {
+        "taskQueue": {
+          "name": "teloa-executions",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "startToCloseTimeout": "10s",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "3",
+      "eventTime": "2026-11-22T22:15:54.020503713Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "taskId": "1048617",
+      "workflowTaskStartedEventAttributes": {
+        "scheduledEventId": "2",
+        "identity": "teloa-verification-worker",
+        "requestId": "991673c6-3cfc-4c3a-8cfd-f297be50deae",
+        "historySizeBytes": "640",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.26.0+3310bb32fcefa863ce7989146e3301d1f5297e28dfc3d5da2e52b05c7d7a9f44"
+        }
+      }
+    },
+    {
+      "eventId": "4",
+      "eventTime": "2026-11-22T22:15:54.057586296Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "taskId": "1048621",
+      "workflowTaskCompletedEventAttributes": {
+        "scheduledEventId": "2",
+        "startedEventId": "3",
+        "identity": "teloa-verification-worker",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.26.0+3310bb32fcefa863ce7989146e3301d1f5297e28dfc3d5da2e52b05c7d7a9f44"
+        },
+        "sdkMetadata": {
+          "coreUsedFlags": [
+            4,
+            1,
+            2,
+            3
+          ],
+          "sdkName": "temporal-typescript",
+          "sdkVersion": "1.26.0"
+        },
+        "meteringMetadata": {}
+      }
+    },
+    {
+      "eventId": "5",
+      "eventTime": "2026-11-22T22:15:54.057629004Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+      "taskId": "1048622",
+      "activityTaskScheduledEventAttributes": {
+        "activityId": "1",
+        "activityType": {
+          "name": "acceptSourceCollectionTick"
+        },
+        "taskQueue": {
+          "name": "teloa-executions",
+          "kind": "TASK_QUEUE_KIND_NORMAL"
+        },
+        "header": {},
+        "input": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "ImExYjUwMWNiLTYwMTctNGI3My04M2I4LTdiZWQzOTdmMzMyNCI="
+            },
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "MQ=="
+            },
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "InNvdXJjZS1hMWI1MDFjYi02MDE3LTRiNzMtODNiOC03YmVkMzk3ZjMzMjQtd29ya2Zsb3ctMjAyNi0xMS0yMlQyMjoxNTo1NFoi"
+            },
+            {
+              "metadata": {
+                "encoding": "anNvbi9wbGFpbg=="
+              },
+              "data": "IjAxYTIwNTU0LTgxYTAtNzdlNi04Mjg0LWVmNzgwYWMwZDUyNyI="
+            }
+          ]
+        },
+        "scheduleToCloseTimeout": "0s",
+        "scheduleToStartTimeout": "0s",
+        "startToCloseTimeout": "30s",
+        "heartbeatTimeout": "0s",
+        "workflowTaskCompletedEventId": "4",
+        "retryPolicy": {
+          "initialInterval": "1s",
+          "backoffCoefficient": 2,
+          "maximumInterval": "60s"
+        },
+        "useWorkflowBuildId": true
+      }
+    },
+    {
+      "eventId": "6",
+      "eventTime": "2026-11-22T22:15:54.061492379Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+      "taskId": "1048629",
+      "activityTaskStartedEventAttributes": {
+        "scheduledEventId": "5",
+        "identity": "teloa-verification-worker",
+        "requestId": "36a0036c-ea5f-41ca-b2ac-8cb69ac81fd5",
+        "attempt": 1,
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.26.0+3310bb32fcefa863ce7989146e3301d1f5297e28dfc3d5da2e52b05c7d7a9f44"
+        }
+      }
+    },
+    {
+      "eventId": "7",
+      "eventTime": "2026-11-22T22:15:54.070444213Z",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+      "taskId": "1048630",
+      "activityTaskCompletedEventAttributes": {
+        "result": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "YmluYXJ5L251bGw="
+              }
+            }
+          ]
+        },
+        "scheduledEventId": "5",
+        "startedEventId": "6",
+        "identity": "teloa-verification-worker"
+      }
+    },
+    {
+      "eventId": "8",
+      "eventTime": "2026-11-22T22:15:54.070475004Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "taskId": "1048631",
+      "workflowTaskScheduledEventAttributes": {
+        "taskQueue": {
+          "name": "7@598a4333d470-ed95560a3dac4d53b869d036b039e094",
+          "kind": "TASK_QUEUE_KIND_STICKY",
+          "normalName": "teloa-executions"
+        },
+        "startToCloseTimeout": "10s",
+        "attempt": 1
+      }
+    },
+    {
+      "eventId": "9",
+      "eventTime": "2026-11-22T22:15:54.072736296Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "taskId": "1048635",
+      "workflowTaskStartedEventAttributes": {
+        "scheduledEventId": "8",
+        "identity": "teloa-verification-worker",
+        "requestId": "3a9abd98-fe2b-49da-98db-59b17b01072f",
+        "historySizeBytes": "1741",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.26.0+3310bb32fcefa863ce7989146e3301d1f5297e28dfc3d5da2e52b05c7d7a9f44"
+        }
+      }
+    },
+    {
+      "eventId": "10",
+      "eventTime": "2026-11-22T22:15:54.078047338Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "taskId": "1048639",
+      "workflowTaskCompletedEventAttributes": {
+        "scheduledEventId": "8",
+        "startedEventId": "9",
+        "identity": "teloa-verification-worker",
+        "workerVersion": {
+          "buildId": "@temporalio/worker@1.26.0+3310bb32fcefa863ce7989146e3301d1f5297e28dfc3d5da2e52b05c7d7a9f44"
+        },
+        "sdkMetadata": {},
+        "meteringMetadata": {}
+      }
+    },
+    {
+      "eventId": "11",
+      "eventTime": "2026-11-22T22:15:54.078066796Z",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED",
+      "taskId": "1048640",
+      "workflowExecutionCompletedEventAttributes": {
+        "result": {
+          "payloads": [
+            {
+              "metadata": {
+                "encoding": "YmluYXJ5L251bGw="
+              }
+            }
+          ]
+        },
+        "workflowTaskCompletedEventId": "10"
+      }
+    }
+  ]
+}

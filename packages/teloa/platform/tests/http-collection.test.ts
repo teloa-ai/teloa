@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
 import type { TeamDetail } from '@teloa/protocol'
@@ -186,6 +187,73 @@ test(
     await sync(a)
     assert.equal((await json(prefix + '/records/' + original.recordId)).current.withdrawn, true)
     assert.deepEqual(await json(prefix + '/sources/' + a.id + '/facts/' + one.factIds[0]), original)
+    await t.test(
+      'a schedule revision and a repeated Temporal activity cause one scoped read',
+      async () => {
+        const routeB = route(b) + '/schedule'
+        const config = { enabled: true, everySeconds: 30, expectedRevision: 0 }
+        assert.equal((await progress(b)).schedule, null)
+        assert.equal((await request(routeB, 'PUT', config)).status, 401)
+        assert.equal(
+          (await request(routeB, 'PUT', { ...config, everySeconds: 0 }, cookie)).status,
+          422,
+        )
+        assert.equal((await json(routeB, 'PUT', config)).revision, 1)
+        assert.equal((await json(routeB, 'PUT', config)).revision, 1)
+        assert.equal(
+          (await request(routeB, 'PUT', { ...config, everySeconds: 40 }, cookie)).status,
+          409,
+        )
+        const { ctx } = await app,
+          schedules = ctx.sourceCollection.schedules
+        const claim = await schedules.claimUpdate()
+        assert.ok(claim)
+        const newerConfig = { ...config, everySeconds: 45, expectedRevision: 1 }
+        await json(routeB, 'PUT', newerConfig)
+        const published: number[] = []
+        await schedules.reconcile(claim, async (row) => {
+          published.push(row.revision)
+        })
+        await schedules.reconcile(claim, async (row) => {
+          published.push(row.revision)
+        })
+        assert.deepEqual(published, [2])
+        assert.equal((await progress(b)).schedule.appliedRevision, 2)
+        const before = requests.length,
+          workflow = 'source-test-' + randomUUID(),
+          run = randomUUID()
+        assert.equal(
+          await schedules.fire(b.ruleId, 1, 'superseded-' + randomUUID(), randomUUID()),
+          'skipped',
+        )
+        mode = 'resume'
+        await Promise.all([
+          schedules.fire(b.ruleId, 2, workflow, run),
+          schedules.fire(b.ruleId, 2, workflow, run),
+        ])
+        const deadline = Date.now() + 8000
+        let state = await progress(b)
+        while (state.lastTick?.state !== 'complete' && Date.now() < deadline) {
+          await delay(65)
+          state = await progress(b)
+        }
+        assert.equal(state.lastTick?.workflowId, workflow)
+        assert.equal(state.lastTick.state, 'complete', state.lastTick.reason)
+        assert.equal(state.lastTick.receipt.cursor, 'resume')
+        assert.equal(await schedules.fire(b.ruleId, 2, workflow, run), 'complete')
+        assert.equal(requests.length, before + 1)
+        assert.equal(
+          (await json(routeB, 'PUT', { ...newerConfig, enabled: false, expectedRevision: 2 }))
+            .revision,
+          3,
+        )
+        assert.equal(
+          await schedules.fire(b.ruleId, 2, 'late-' + randomUUID(), randomUUID()),
+          'skipped',
+        )
+        assert.equal((await progress(a)).rule.cursor, 'withdrawn')
+      },
+    )
     const count = requests.length
     await json('/api/credentials/' + credential.id + '/change', 'POST', {
       action: 'revoke',

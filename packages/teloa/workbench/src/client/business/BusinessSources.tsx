@@ -12,6 +12,99 @@ import { teamRequest } from '../teams-client.ts'
 import { RequestStatus, useBusinessRead } from './read.tsx'
 import css from './BusinessPage.module.css'
 import form from './BusinessRecordPage.module.css'
+import dashboard from './BusinessDashboardPage.module.css'
+
+function SourceSchedule({
+  path,
+  schedule,
+  refresh,
+}: {
+  path: string
+  schedule: BusinessSourceProgress['schedule']
+  refresh: () => void
+}) {
+  const { t, number } = useI18n()
+  const [seconds, setSeconds] = useState(String(schedule?.everySeconds ?? 900))
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState('')
+  const enabled = schedule?.enabled ?? false
+  async function save(active: boolean, interval: number) {
+    setBusy(true)
+    setError('')
+    try {
+      await teamRequest(path + '/schedule', 'PUT', {
+        enabled: active,
+        everySeconds: interval,
+        expectedRevision: schedule?.revision ?? 0,
+      })
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+      refresh()
+    }
+  }
+  return (
+    <section className={dashboard.sync} aria-label={t('business.dashboards.sync.scope.title')}>
+      <strong>{t('business.dashboards.sync.scope.title')}</strong>
+      <form
+        className={dashboard.syncRule}
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save(true, Number(seconds))
+        }}
+      >
+        <label className={form.field}>
+          {t('business.dashboards.sync.intervalSeconds')}
+          <input
+            type="number"
+            min={1}
+            max={2147483647}
+            required
+            value={seconds}
+            onChange={(e) => setSeconds(e.target.value)}
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={busy || (enabled && Number(seconds) === schedule?.everySeconds)}
+        >
+          {t(
+            enabled
+              ? 'business.dashboards.sync.saveInterval'
+              : 'business.dashboards.sync.rule.enable',
+          )}
+        </button>
+        {enabled && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void save(false, schedule!.everySeconds)}
+          >
+            {t('business.dashboards.sync.rule.pause')}
+          </button>
+        )}
+      </form>
+      <span role="status">
+        {schedule && schedule.revision !== schedule.appliedRevision
+          ? t('business.dashboards.sync.applying')
+          : t(
+              enabled
+                ? 'business.dashboards.sync.rule.running'
+                : 'business.dashboards.sync.rule.paused',
+            )}
+        {enabled &&
+          ' · ' +
+            t('business.dashboards.sync.rule.every', { seconds: number(schedule!.everySeconds) })}
+      </span>
+      {error && (
+        <p role="alert">
+          {t('business.dashboards.sync.rule.updateUnknown')} · {error}
+        </p>
+      )}
+    </section>
+  )
+}
 
 function SourceProgress({
   path,
@@ -25,16 +118,18 @@ function SourceProgress({
   const { t, locale, dateTime } = useI18n(),
     zh = locale.startsWith('zh')
   const [poll, setPoll] = useState(0)
-  const state = useBusinessRead<BusinessSourceProgress>(path + '/progress', revision + poll)
+  const state = useBusinessRead<BusinessSourceProgress>(path + '/progress', revision + poll, true)
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const [hasMore, setHasMore] = useState(false)
   const waiting = state.data?.latestJob?.state === 'waiting'
+  const schedule = state.data?.schedule
+  const watching = waiting || schedule?.enabled || schedule?.revision !== schedule?.appliedRevision
   useEffect(() => {
-    if (!waiting) return
+    if (!watching) return
     const timer = setTimeout(() => setPoll((i) => i + 1), 1500)
     return () => clearTimeout(timer)
-  }, [waiting, poll])
+  }, [watching, poll])
   async function sync() {
     setBusy(true)
     setError('')
@@ -48,7 +143,17 @@ function SourceProgress({
       refresh()
     }
   }
-  if (!state.data) return <RequestStatus error={state.error} />
+  if (!state.data)
+    return (
+      <>
+        <RequestStatus error={state.error} />
+        {state.error && (
+          <button type="button" onClick={() => setPoll((n) => n + 1)}>
+            {t('business.ledger.retry')}
+          </button>
+        )}
+      </>
+    )
   const { rule, batches } = state.data
   return (
     <section className={css.sheet} aria-label={rule.name}>
@@ -62,6 +167,13 @@ function SourceProgress({
             : t('business.dashboards.sync.run')}
         </button>
       </header>
+      <SourceSchedule
+        key={schedule?.revision ?? 0}
+        path={path}
+        schedule={schedule ?? null}
+        refresh={refresh}
+      />
+      {state.data.lastTick?.reason && <p role="status">{state.data.lastTick.reason}</p>}
       {waiting && (
         <p role="status">
           {zh

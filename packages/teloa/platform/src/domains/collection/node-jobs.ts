@@ -92,21 +92,35 @@ export class NodeCollectionJobs {
       [id],
     )
   }
-  async queue(client: PoolClient, rule: SourceRule) {
+  async queue(client: PoolClient, rule: SourceRule, manual = true) {
     if (!rule.nodeId) throw new HttpError(409, 'source_requires_node')
     if (
       this.ctx.nodes.online(rule.nodeId) &&
       !this.ctx.nodes.onlineCollectors().includes(rule.nodeId)
     )
       throw new HttpError(409, 'collector_not_supported')
-    const result = await client.query<{ id: string }>(
-      `INSERT INTO business_collection_jobs(id,rule_id,node_id,from_cursor) VALUES($1,$2,$3,$4)
-    ON CONFLICT(rule_id) WHERE state='waiting' DO UPDATE SET rule_id=EXCLUDED.rule_id RETURNING id`,
-      [randomUUID(), rule.ruleId, rule.nodeId, rule.cursor],
-    )
+    // A scheduled read can follow an existing manual request while the Node is
+    // committing its result. It has no reason to lock or alter that request.
+    const existing = manual
+      ? undefined
+      : (
+          await client.query<{ id: string }>(
+            "SELECT id FROM business_collection_jobs WHERE rule_id=$1 AND state='waiting'",
+            [rule.ruleId],
+          )
+        ).rows[0]
+    const job =
+      existing ??
+      (
+        await client.query<{ id: string }>(
+          `INSERT INTO business_collection_jobs(id,rule_id,node_id,from_cursor,manual_request) VALUES($1,$2,$3,$4,$5)
+    ON CONFLICT(rule_id) WHERE state='waiting' DO UPDATE SET manual_request=business_collection_jobs.manual_request OR EXCLUDED.manual_request RETURNING id`,
+          [randomUUID(), rule.ruleId, rule.nodeId, rule.cursor, manual],
+        )
+      ).rows[0]!
     return {
       state: 'queued' as const,
-      jobId: result.rows[0]!.id,
+      jobId: job.id,
       sourceId: rule.id,
       ruleId: rule.ruleId,
       cursor: rule.cursor,
@@ -203,6 +217,10 @@ export class NodeCollectionJobs {
           ruleId: job.ruleId,
           expiresAt: job.leaseUntil.toISOString(),
         }),
+      )
+      await client.query(
+        'UPDATE business_collection_jobs SET input_issued_at=COALESCE(input_issued_at,clock_timestamp()) WHERE id=$1',
+        [id],
       )
       return { sealed, proof: requestProof(this.key, token, 'RESPONSE', path, sha256(sealed)) }
     })

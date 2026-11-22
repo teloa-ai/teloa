@@ -4,16 +4,11 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Worker } from '@temporalio/worker'
 
-test('approved background work replays the recorded approval, worker restart and result', async () => {
-  const file = new URL(
-    '../../../../tests/community/background/fixtures/approval-history.json',
-    import.meta.url,
-  )
+async function replay(name, check) {
+  const file = new URL('../../../../tests/community/background/fixtures/' + name, import.meta.url)
   const history = JSON.parse(await readFile(file, 'utf8'))
-  const events = history.events.map((event) => event.eventType)
-  assert.ok(events.includes('EVENT_TYPE_TIMER_STARTED'))
-  assert.ok(events.includes('EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED'))
-  assert.equal(events.at(-1), 'EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED')
+  assert.equal(history.events.at(-1).eventType, 'EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED')
+  check(history.events)
   await Worker.runReplayHistory(
     {
       workflowBundle: {
@@ -22,4 +17,27 @@ test('approved background work replays the recorded approval, worker restart and
     },
     history,
   )
-})
+}
+test('approved background work replays the recorded approval, worker restart and result', () =>
+  replay('approval-history.json', (events) => {
+    assert.ok(events.some((e) => e.eventType === 'EVENT_TYPE_TIMER_STARTED'))
+    assert.ok(events.some((e) => e.eventType === 'EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED'))
+  }))
+test('one recurring collection replays its short workflow with only the source identifiers', () =>
+  replay('source-schedule-history.json', (events) => {
+    const activity = events
+      .filter((e) => e.activityTaskScheduledEventAttributes)
+      .map((e) => e.activityTaskScheduledEventAttributes)
+    assert.deepEqual(
+      activity.map((a) => a.activityType.name),
+      ['acceptSourceCollectionTick'],
+    )
+    const args = activity[0].input.payloads.map((p) =>
+      JSON.parse(Buffer.from(p.data, 'base64').toString('utf8')),
+    )
+    assert.equal(args.length, 4)
+    assert.match(args[0], /^[a-f0-9-]{36}$/)
+    assert.equal(typeof args[1], 'number')
+    assert.ok(args[2].startsWith('source-' + args[0]))
+    assert.match(args[3], /^[a-f0-9-]{36}$/)
+  }))

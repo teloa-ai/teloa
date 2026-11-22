@@ -5,8 +5,15 @@ import { writeFile } from 'node:fs/promises'
 import { parseArgs, promisify } from 'node:util'
 import { isolatedCompose, until } from './compose-project.mjs'
 import { recordTeam } from './business-fixture.mjs'
+import { verifySchedule } from './collection/schedule.mjs'
 
-const { values } = parseArgs({ options: { evidence: { type: 'string' } } })
+const { values } = parseArgs({
+  options: {
+    evidence: { type: 'string' },
+    history: { type: 'string' },
+    scheduleEvidence: { type: 'string' },
+  },
+})
 const { compose, docker, project, address } = isolatedCompose({
   files: ['tests/community/collection/compose.yaml'],
   platform: process.env.TELOA_PLATFORM_IMAGE,
@@ -156,6 +163,21 @@ try {
   }
   if (values.evidence) await writeFile(values.evidence, JSON.stringify(report, null, 2) + '\n')
   console.log(JSON.stringify(report))
+  const scheduled = await verifySchedule({
+    compose,
+    docker,
+    base,
+    cookie,
+    teamId: team.id,
+    rulePath: path,
+    container: prepared.container,
+    requests,
+    json,
+    historyPath: values.history,
+  })
+  if (values.scheduleEvidence)
+    await writeFile(values.scheduleEvidence, JSON.stringify(scheduled, null, 2) + '\n')
+  console.log(JSON.stringify(scheduled))
 } finally {
   const filter = 'label=ai.teloa.project=' + project
   const containers = (await docker(['ps', '-aq', '--filter', filter])).split(/\s+/).filter(Boolean)

@@ -1,0 +1,14 @@
+{
+  "configuredFromWorkbench": true,
+  "browserClosedBeforeWorkerStarted": true,
+  "seconds": 3,
+  "scheduledReadFrom": "after-update",
+  "committedCursor": "after-schedule",
+  "workflow": "source-a1b501cb-6017-4b73-83b8-7bed397f3324-workflow-2026-11-22T22:15:54Z",
+  "run": "01a20554-81a0-77e6-8284-ef780ac0d527",
+  "historyEvents": 11,
+  "pausedRevision": 2,
+  "extraReadsAfterReconnect": 0,
+  "readsAfterExplicitManualRequest": 1,
+  "businessTasksCreated": 0
+}

@@ -1,25 +1,44 @@
 import type { Context } from 'cordis'
 import type { KeyObject } from 'node:crypto'
+import { sourceScheduleInput } from '@teloa/protocol'
 import { readHistory, SourceReadError } from '@teloa/source-http'
 import { NodeCollectionJobs } from './node-jobs.ts'
 import { withSourceRequest } from './access.ts'
-import { HttpError } from '../http/index.ts'
+import { CollectionSchedules, tickOwner, type CollectionTick } from './schedules.ts'
+import { HttpError, jsonBody } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 
+export { CollectionSchedules, type SourceCadence, type ScheduleUpdate } from './schedules.ts'
 export class SourceCollection {
   private readonly ctx: Context
   private readonly jobs: NodeCollectionJobs | undefined
+  readonly schedules: CollectionSchedules
   constructor(ctx: Context, jobs?: NodeCollectionJobs) {
     this.jobs = jobs
     this.ctx = ctx
+    this.schedules = new CollectionSchedules(ctx.database)
   }
-  async sync(owner: TeamScope, team: string, source: string, ruleId: string) {
+  async sync(
+    owner: TeamScope,
+    team: string,
+    source: string,
+    ruleId: string,
+    tick?: CollectionTick,
+  ) {
     const ctx = this.ctx
     let start: string | null | undefined
     try {
       const result = await ctx.database.transaction(async (client) => {
-        const rule = await ctx.businessSources.rule(client, owner, team, source, ruleId)
+        const rule = await ctx.businessSources.rule(
+          client,
+          owner,
+          team,
+          source,
+          ruleId,
+          Boolean(tick),
+        )
         start = rule.cursor
+        if (tick && !(await this.schedules.admissible(client, tick, rule.cursor))) return null
         if (rule.nodeId) {
           if (!this.jobs) throw new HttpError(503, 'collector_gateway_unavailable')
           await ctx.businessSources.verifyBindings(
@@ -30,7 +49,9 @@ export class SourceCollection {
             rule.collectorId,
             rule.nodeId,
           )
-          return this.jobs.queue(client, rule)
+          const job = await this.jobs.queue(client, rule, !tick)
+          if (tick) await this.schedules.finish(client, tick, 'delegated', null, null, job.jobId)
+          return job
         }
         return withSourceRequest(
           ctx,
@@ -54,19 +75,28 @@ export class SourceCollection {
           },
         )
       })
+      if (!result) return
       if ('jobId' in result) {
         await this.jobs!.dispatch()
         return result
       }
-      const receipt = await ctx.businessRecords.commitPage(
-        owner,
-        team,
-        source,
-        ruleId,
-        { kind: 'platform' },
-        result.page,
-      )
-      return { ...receipt, hasMore: result.hasMore }
+      return await ctx.database.transaction(async (client) => {
+        if (tick) {
+          const rule = await ctx.businessSources.rule(client, owner, team, source, ruleId, true)
+          if (!(await this.schedules.admissible(client, tick, rule.cursor))) return
+        }
+        const receipt = await ctx.businessRecords.commitInTransaction(
+          client,
+          owner,
+          team,
+          source,
+          ruleId,
+          { kind: 'platform' },
+          result.page,
+        )
+        if (tick) await this.schedules.finish(client, tick, 'complete', receipt)
+        return { ...receipt, hasMore: result.hasMore }
+      })
     } catch (error) {
       if (
         start !== undefined &&
@@ -78,8 +108,21 @@ export class SourceCollection {
           [error.message, ruleId, source, start],
         )
       }
-      throw error
+      if (!tick) throw error
+      await ctx.database.transaction((client) =>
+        this.schedules.finish(
+          client,
+          tick,
+          'failed',
+          null,
+          error instanceof HttpError ? error.message : 'source_read_failed',
+        ),
+      )
     }
+  }
+  async runScheduled() {
+    const tick = await this.schedules.claimRead()
+    if (tick) await this.sync(tickOwner(tick), tick.teamId, tick.sourceId, tick.ruleId, tick)
   }
   async progress(owner: TeamScope, team: string, source: string, ruleId: string) {
     return this.ctx.database.transaction(async (client) => {
@@ -97,7 +140,13 @@ export class SourceCollection {
             [ruleId],
           )
         ).rows[0] ?? null
-      return { rule, batches, latestJob }
+      return {
+        rule,
+        batches,
+        latestJob,
+        schedule: await this.schedules.current(client, ruleId),
+        lastTick: await this.schedules.last(client, ruleId),
+      }
     })
   }
 }
@@ -146,7 +195,37 @@ export const collectionPlugin = {
     }
     const collection = new SourceCollection(ctx, jobs)
     ctx.set('sourceCollection', collection)
+    let reading = false
+    const periodic = setInterval(() => {
+      if (reading || !ctx.database.ready) return
+      reading = true
+      void collection
+        .runScheduled()
+        .catch(() =>
+          console.error('Scheduled source read unavailable. The checkpoint is retained.'),
+        )
+        .finally(() => {
+          reading = false
+        })
+    }, 500).unref()
+    ctx.on('dispose', () => clearInterval(periodic))
     const route = '/api/teams/:team/sources/:source/rules/:rule'
+    ctx.http.route(ctx, 'PUT', route + '/schedule', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      const input = sourceScheduleInput.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_source_schedule')
+      return ctx.database.transaction(async (client) => {
+        const rule = await ctx.businessSources.rule(
+          client,
+          owner,
+          params.team!,
+          params.source!,
+          params.rule!,
+          true,
+        )
+        return collection.schedules.set(client, rule.ruleId, input.data)
+      })
+    })
     ctx.http.route(ctx, 'POST', route + '/sync', async ({ request, params }) =>
       collection.sync(
         await ctx.identity.require(request),
