@@ -69,3 +69,9 @@
 Firefox 在 Worker 已停机时为来源设置 3 秒周期。关闭浏览器后启动 Worker，真实 Temporal Schedule 触发一次短流程，团队 Node 从上次游标读取，业务库保存新游标和原批次回执。随后停掉 Node，确认有自动读取在等待，从工作台暂停，再启动 Node 并重启 Worker。超过两个周期，源端新增读取为 0，整个过程新增业务任务为 0。[实际结果](evidence/source-schedule.json) · [联验步骤](../../../tests/community/collection/schedule.mjs)
 
 在另一次离线等待期间，用户明确点击手动同步后再暂停，Node 重连只执行了该次手动读取。平台可达的 HTTP 来源通过独立 PostgreSQL 用例验证了设置并发冲突、将待发布设置更新到最新版本、重复投递同一次 Activity、迟到的旧周期以及两个来源各自的游标。平台测试共 7 项通过。`pnpm test:workflow-replay` 分别重放了批准流程和本次采集流程的真实历史。[平台用例](../../../packages/teloa/platform/tests/http-collection.test.ts) · [真实流程历史](../../../tests/community/background/fixtures/source-schedule-history.json)
+
+## R03 来源对账 · 2026-11-22
+
+从随发行的正式包另建团队，用独立只读身份经部署侧映射接入可回查的真实来源。核对了来源的稳定编号和发生时间。中断一次读取后重启平台，原游标仍可续读。下一页含一条源端重新查到的重叠事实和一条不同事实，重叠项沿用原记录版本。来源未提供的处置状态保留为未知。此次核对全程读取，未调用模型。
+
+可公开复测的同号、撤回、覆盖缺口和两个来源独立游标用例使用合成输入。实际部署的映射和身份由部署者保管。R05 继续验收派活、本人批准和报告。[来源契约](../../../docs/teams/history-feed.md) · [公开复测](../../../packages/teloa/platform/tests/http-collection.test.ts)
