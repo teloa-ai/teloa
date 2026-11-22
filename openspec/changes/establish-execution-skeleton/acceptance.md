@@ -31,6 +31,8 @@
 
 从默认 Compose 的空库登录，在助手默认环境发送普通消息。浏览器网络记录应显示经平台共享 SSE 收到部分文字，再收到已确认回复。刷新后同一 `conversationId`、`messageId` 只有一份完整内容。核对这次 `executionId` 对应助手私有 Node 和该环境的 DSH 会话，未创建业务任务或后台 Workflow。留存脱敏的消息、执行编号、流式片段及读回结果。[助手对话规范](specs/assistant-conversation-execution/spec.md) · [D1 事件流](../../../docs/architecture/entrypoints/d1-workbench-events.md)
 
+对照[原工作台](../../../docs/architecture/entrypoints/d1-workbench-architecture.md#前端迁移基准)走一遍本项覆盖的输入、发送、查看回复，记录所用组件及界面对照结果。
+
 <a id="sk-05"></a>
 
 ## SK-05 本人批准与一次写入

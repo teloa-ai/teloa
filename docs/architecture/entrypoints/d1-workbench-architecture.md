@@ -37,3 +37,9 @@
 工作台按执行编号关联 Node 上的 DSH 原生会话，展示用户可见的进度、工具和审批摘要。执行轨迹与上下文观察优先复用 DSH 和 `dsh-context`，完整插件面板接入此工作台的方式后续再讨论。[B7 Agent 可观测性](../core/b7-observability/agent-observability.md)
 
 原工作台按 DSH 前端插件装配，重构对话界面和官方入口时逐个对照上述分工。DSH 单个 `client.js` 的限制留在插件兼容范围。新工作台可以运行后，再用实际构建测量首屏体积和可用时间。[D1 首屏性能](d1-web-workbench.md#首屏性能d1-d04)
+
+## 前端迁移基准
+
+本次前端迁移以用户于 2026-11-22 指定的当前工作区为唯一基准。当时 `codex/openspec-workflow` 工作区干净，对应提交 `61192a3b`。从 `packages/client/ui-workbench` 的原页面、`packages/client/ui-kit` 的公共组件及其引用的样式和素材取材。DSH 提供的前端源码按该快照实际使用的包版本和已生效的界面补丁一并迁入 Teloa 自有前端包，保留来源及许可。[DSH 基线](../../../config/dsh-baseline.json)
+
+逐页保留原来的内容、布局和操作，把数据读取、提交和订阅接到平台公开接口。验收时从相同入口执行原操作，对照页面状态和结果。若新业务规则要求改变已有交互，先记录具体差异并与用户确认。[新包依赖边界](../foundation/a6-rewrite-package-boundaries.md)
