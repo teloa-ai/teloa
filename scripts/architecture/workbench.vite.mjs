@@ -1,12 +1,11 @@
 import { realpathSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vite'
 import { isInstalledEngineFile, within, workspacePackages } from './workspace.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const packages = workspacePackages(root)
-export default defineConfig({
+export default {
   plugins: [
     {
       name: 'teloa-workbench-inputs',
@@ -34,4 +33,4 @@ export default defineConfig({
       },
     },
   ],
-})
+}

@@ -1,0 +1,119 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  createEditor,
+  $getRoot,
+  $createParagraphNode,
+  $createTextNode,
+  COMMAND_PRIORITY_HIGH,
+  KEY_ENTER_COMMAND,
+} from 'lexical'
+import { registerPlainText } from '@lexical/plain-text'
+import { createEmptyHistoryState, registerHistory } from '@lexical/history'
+import clsx from 'clsx'
+import { DraftEditor } from './DraftEditor.tsx'
+import { zh, en } from './input-locales.ts'
+import css from './InputBar.module.css'
+
+interface Props {
+  locale: string
+  text: string
+  enabled: boolean
+  hero: boolean
+  change: (value: string) => void
+  submit: (text: string) => void
+}
+export function Composer(props: Props) {
+  const [editor] = useState(() =>
+    createEditor({
+      namespace: 'teloa-conversation-input',
+      onError(error) {
+        throw error
+      },
+    }),
+  )
+  const latest = useRef(props)
+  latest.current = props
+  const scroll = useRef<HTMLDivElement>(null)
+  const words = props.locale.startsWith('zh') ? zh : en
+  useEffect(() => {
+    const unplain = registerPlainText(editor)
+    const undo = registerHistory(editor, createEmptyHistoryState(), 300)
+    const observe = editor.registerUpdateListener(({ editorState }) =>
+      editorState.read(() => {
+        const value = $getRoot().getTextContent()
+        if (value !== latest.current.text) latest.current.change(value)
+      }),
+    )
+    const enter = editor.registerCommand(
+      KEY_ENTER_COMMAND,
+      (event) => {
+        if (!event || event.isComposing || event.shiftKey || !latest.current.enabled) return false
+        event.preventDefault()
+        const value = $getRoot().getTextContent()
+        if (value.trim()) latest.current.submit(value)
+        return true
+      },
+      COMMAND_PRIORITY_HIGH,
+    )
+    return () => {
+      enter()
+      observe()
+      undo()
+      unplain()
+    }
+  }, [editor])
+  useLayoutEffect(() => {
+    if (editor.getEditorState().read(() => $getRoot().getTextContent()) === props.text) return
+    editor.update(
+      () => {
+        const root = $getRoot().clear()
+        for (const line of props.text.split('\n'))
+          root.append($createParagraphNode().append($createTextNode(line)))
+      },
+      { discrete: true },
+    )
+  }, [editor, props.text])
+  const placeholder = words[props.hero ? 'placeholder.hero' : 'placeholder.default']
+  return (
+    <div className={clsx(css.root, props.hero && css.hero)}>
+      <div className={css.card} data-composer-card>
+        <DraftEditor
+          classNames={css}
+          editor={editor}
+          scrollRef={scroll}
+          editable={props.enabled}
+          editorDisabled={!props.enabled}
+          phase={props.enabled ? 'plain' : 'submitting'}
+          placeholderText={placeholder}
+          ariaLabel={placeholder}
+          workspaceTrigger={false}
+          workspacePickerOpen={false}
+          onWorkspaceKeyDown={() => {}}
+          hint={null}
+          showPlaceholder={!props.text}
+        />
+        <div className={css.row}>
+          <div className={css.tools} />
+          <div className={css.trailing}>
+            <button
+              type="button"
+              className={css.primary}
+              aria-label={words['input.send']}
+              disabled={!props.enabled || !props.text.trim()}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => props.submit(props.text)}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+                <path
+                  d="M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z"
+                  fill="currentColor"
+                />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className={css.dock} data-composer-dock />
+    </div>
+  )
+}

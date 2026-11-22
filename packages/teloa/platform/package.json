@@ -18,7 +18,9 @@
   "devDependencies": {
     "@types/pg": "8.23.1",
     "@types/ws": "8.18.1",
-    "@testcontainers/postgresql": "10.28.0"
+    "@testcontainers/postgresql": "10.28.0",
+    "typescript": "5.9.3",
+    "@types/node": "24.0.0"
   },
   "scripts": {
     "platform": "node lib/server.js",

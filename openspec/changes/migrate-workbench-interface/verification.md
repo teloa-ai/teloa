@@ -27,3 +27,9 @@
 S01 和 W01 的访客入口按 `61192a3b` 的 `packages/client/ui-workbench/src` 取材。迁入 `packages/teloa/workbench/src` 的组件与资源包括原 `guest.tsx`、导航、设置外壳、焦点处理、CSS、品牌图和语言目录。访客挂载、取消后保留输入、随浏览器切换外观的代码沿用原实现。导航视图类型和访客翻译接口提取为本地契约，显示名规范化函数取自同基线的 `packages/contract/src/personal-profile.ts`。原来只适用于 Mac 的执行位置提示改为所选环境。登录与首次设密走独立平台的账号服务。
 
 `pnpm build:workbench` 的 Rollup 输入清单记录了 1,958 个文件，其中 127 个来自工作台源码，DSH 包为零。Firefox 在单独打包的平台上验证设密、刷新保持登录、退出及重新登录。复现命令在[骨架验证记录](../establish-execution-skeleton/verification.md)。未据此勾选整页、登录后主工作台或完整的源码盘点。
+
+### 助手主聊的编辑、临时文字与确认正文 · 2026-11-22
+
+本批从当前基准迁入助手问候、员工头像与会话页头。输入框沿用固定版 DSH 的 `DraftEditor`、`ComposerContentEditable`、`DecoratorPortals` 及编辑器与会话样式。确认正文与临时文字使用迁入的 `ui-primitives/src/markdown/MarkdownText`、其直接引用的组件和原聊天样式。会话编号、已确认消息、执行变化和临时文字通过平台 HTTP 与共享 SSE 取得。[迁入的会话源码](../../../packages/teloa/workbench/src/client/conversation) · [随工作台发行的许可](../../../packages/teloa/workbench/public/licenses/deepseek-harness.txt)
+
+Firefox 实测包括原输入框发送、跨页流式显示、Markdown 正文、刷新读回、不同对话的页面过滤及撤销后的清屏。[骨架验证记录](../establish-execution-skeleton/verification.md)登记命令和运行条件。富草稿引用、附件、对话管理、右栏和其余逐页验收仍在各自任务中。

@@ -1,9 +1,21 @@
 import './browser-crypto-compat.js'
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react'
+import type { DeploymentSession } from '@teloa/protocol'
+import { EmployeeConversationHeader } from './EmployeeConversationHeader.tsx'
+import { EmployeeAvatar } from './EmployeeAvatar.tsx'
+import { conversationHeaderCopy } from './conversation-header-copy.ts'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import clsx from 'clsx'
-import { ArrowUp, Menu, Plus, Settings2, UserRound } from 'lucide-react'
+import { ArrowUp, Menu, PanelLeft, Plus, Settings2, UserRound } from 'lucide-react'
 import {
   WorkbenchNavigationBrand,
   WorkbenchNavigationItems,
@@ -25,6 +37,7 @@ import css from './WorkbenchFrame.module.css'
 import guestCss from './GuestWorkbench.module.css'
 import settingsCss from './SettingsShell.module.css'
 import tokens from './theme-tokens.module.css'
+const SignedInConversation = lazy(() => import('./conversation/SignedInConversation.tsx'))
 
 export type GuestWorkbenchSettings = Readonly<{
   entries: readonly Readonly<{ id: string; label: string; content: HTMLElement }>[]
@@ -40,9 +53,13 @@ export type GuestWorkbenchOptions = Readonly<{
   onPromptChange: (prompt: string) => void
   onStart: () => void | Promise<void>
   onAccount: () => void | Promise<void>
+  onSessionRefresh?: () => void
   settings?: GuestWorkbenchSettings
 }>
-export type GuestWorkbenchAccount = Readonly<{ displayName: string | null }>
+export type GuestWorkbenchAccount = Readonly<{
+  displayName: string | null
+  principal?: Extract<DeploymentSession, { status: 'signed-in' }>
+}>
 export type GuestWorkbenchHandle = Readonly<{
   dispose: () => void
   update: (input: Readonly<{ prompt?: string; account?: GuestWorkbenchAccount | null }>) => void
@@ -150,6 +167,7 @@ function GuestWorkbench({
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState<string>()
   const [account, setAccount] = useState<GuestWorkbenchAccount | null>(null)
+  const [directoryOpen, setDirectoryOpen] = useState(true)
   const [selectedSettings, setSelectedSettings] = useState(options.settings?.entries[0]?.id)
   const active = useRef(false),
     closing = useRef(false),
@@ -264,7 +282,13 @@ function GuestWorkbench({
       ref={frame}
       data-guest-workbench
       data-theme={colorScheme}
-      className={clsx(tokens.tokens, css.frame, guestCss.guest, navOpen && css.navOpen)}
+      className={clsx(
+        tokens.tokens,
+        css.frame,
+        guestCss.guest,
+        navOpen && css.navOpen,
+        account?.principal && view === 'messages' && directoryOpen && css.directoryOpen,
+      )}
       style={{ ...prototypeThemes[colorScheme], colorScheme } as CSSProperties}
     >
       <aside className={css.navigation} aria-label={t('navigation.main')}>
@@ -321,7 +345,26 @@ function GuestWorkbench({
           >
             <Menu size={16} />
           </button>
-          <strong>{title}</strong>
+          {account?.principal && view === 'messages' ? (
+            <EmployeeConversationHeader
+              name="Teloa"
+              avatar={<EmployeeAvatar assistant size="md" />}
+              topic={conversationHeaderCopy(locale, 'main')}
+            />
+          ) : (
+            <strong>{title}</strong>
+          )}
+          {account?.principal && view === 'messages' && (
+            <button
+              type="button"
+              className={css.iconButton}
+              onClick={() => setDirectoryOpen((v) => !v)}
+              aria-label={t('shell.conversationDirectory')}
+              aria-expanded={directoryOpen}
+            >
+              <PanelLeft size={16} />
+            </button>
+          )}
           <button
             type="button"
             className={clsx(css.button, guestCss.headerAccount)}
@@ -367,6 +410,17 @@ function GuestWorkbench({
             >
               <HostSettingsContent element={settingsEntry.content} />
             </SettingsLayout>
+          ) : account?.principal && (view === 'home' || view === 'messages') ? (
+            <Suspense fallback={null}>
+              <SignedInConversation
+                key={account.principal.sessionId}
+                owner={account.principal}
+                home={view === 'home'}
+                initialDraft={prompt}
+                onEngaged={() => select('messages')}
+                onSessionLost={() => options.onSessionRefresh?.()}
+              />
+            </Suspense>
           ) : (
             <div className={guestCss.content}>
               {view === 'home' ? (

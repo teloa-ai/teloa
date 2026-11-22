@@ -7,8 +7,25 @@ import type { DeploymentSession } from '@teloa/protocol'
 const language = navigator.language || 'en'
 document.documentElement.lang = language
 const accountRoot = createRoot(document.getElementById('account')!)
+let current: DeploymentSession | undefined
 function update(state: DeploymentSession) {
-  shell.update({ account: state.status === 'signed-in' ? { displayName: null } : null })
+  const changed =
+    current?.status === 'signed-in' &&
+    (state.status !== 'signed-in' || state.sessionId !== current.sessionId)
+  if (changed && current?.status === 'signed-in') {
+    const prefix = 'teloa:pending:' + current.sessionId + ':' + current.workspace.id + ':'
+    try {
+      for (const key of Object.keys(sessionStorage))
+        if (key.startsWith(prefix)) sessionStorage.removeItem(key)
+    } catch {
+      /* Storage is optional. */
+    }
+  }
+  current = state
+  shell.update({
+    account: state.status === 'signed-in' ? { displayName: null, principal: state } : null,
+    ...(changed ? { prompt: '' } : {}),
+  })
 }
 async function openAccount() {
   const state = await readSession()
@@ -31,6 +48,11 @@ const shell = mountGuestWorkbench(document.getElementById('workbench')!, {
   onPromptChange: () => {},
   onStart: openAccount,
   onAccount: openAccount,
+  onSessionRefresh: () => {
+    void readSession()
+      .then(update)
+      .catch(() => {})
+  },
 })
 void readSession()
   .then(update)

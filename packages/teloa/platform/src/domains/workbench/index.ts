@@ -10,6 +10,7 @@ const types: Record<string, string> = {
   svg: 'image/svg+xml',
   png: 'image/png',
   woff2: 'font/woff2',
+  txt: 'text/plain; charset=utf-8',
 }
 
 export const workbenchPlugin = {
@@ -31,6 +32,9 @@ export const workbenchPlugin = {
       response.end(content)
     }
     ctx.http.route(ctx, 'GET', '/', ({ response }) => serve(response, 'index.html'))
+    ctx.http.route(ctx, 'GET', '/licenses/deepseek-harness.txt', ({ response }) =>
+      serve(response, 'licenses/deepseek-harness.txt'),
+    )
     ctx.http.route(ctx, 'GET', '/assets/:file', ({ params, response }) => {
       if (!/^[A-Za-z0-9_-]+[.][A-Za-z0-9]+$/.test(params.file!))
         throw new HttpError(404, 'asset_not_found')

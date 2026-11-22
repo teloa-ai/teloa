@@ -1,0 +1,282 @@
+import type { DeploymentSession, WorkbenchNotice, WorkbenchSubscription } from '@teloa/protocol'
+import '../browser-crypto-compat.ts'
+
+type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
+interface Peer {
+  topics: string[]
+  foreground: boolean
+  seen: number
+}
+type Dispatch =
+  | { kind: 'hello' | 'presence'; topics: string[]; foreground: boolean; cursor?: string }
+  | { kind: 'leaving' | 'sync' | 'signed-out' }
+  | { kind: 'snapshot'; snapshot: WorkbenchSubscription }
+  | { kind: 'notice'; notice: WorkbenchNotice }
+type Envelope = Dispatch & { sender: string }
+export interface FeedObserver {
+  snapshot: (snapshot: WorkbenchSubscription) => void
+  notice: (notice: WorkbenchNotice) => void
+  refresh: () => void
+  clear: () => void
+}
+
+export class SharedWorkbenchEvents {
+  private readonly me = crypto.randomUUID()
+  private readonly channel: BroadcastChannel | undefined
+  private readonly observers: FeedObserver
+  private readonly peers = new Map<string, Peer>()
+  private topics: string[] = []
+  private leader = ''
+  private wantedSet = ''
+  private source: EventSource | undefined
+  private subscription: WorkbenchSubscription | undefined
+  private cursor = ''
+  private generation = 0
+  private timer: ReturnType<typeof setInterval>
+  private settle: ReturnType<typeof setTimeout> | undefined
+  private closed = false
+  private readonly fallback: boolean
+  private lastRefresh = 0
+  private failures = 0
+  private retryAt = 0
+  constructor(owner: Owner, observers: FeedObserver) {
+    this.observers = observers
+    try {
+      this.channel = new BroadcastChannel(
+        'teloa-workbench:' + owner.workspace.id + ':' + owner.sessionId,
+      )
+    } catch {
+      /* Poll the visible tab. */
+    }
+    this.fallback = !this.channel || typeof EventSource === 'undefined'
+    if (this.channel) this.channel.onmessage = ({ data }: { data: Envelope }) => this.receive(data)
+    this.timer = setInterval(() => this.tick(), 1200)
+    document.addEventListener('visibilitychange', this.visibility)
+    window.addEventListener('pagehide', this.away)
+    window.addEventListener('pageshow', this.visibility)
+    this.announce('hello')
+    this.plan()
+  }
+  watch(topics: readonly string[]) {
+    this.topics = [...new Set(topics)].sort()
+    this.announce('presence')
+    this.plan()
+  }
+  private broadcast(message: Dispatch) {
+    if (!this.closed) this.channel?.postMessage({ ...message, sender: this.me })
+  }
+  private announce(kind: 'hello' | 'presence') {
+    this.broadcast({
+      kind,
+      topics: this.topics,
+      foreground: !document.hidden,
+      ...(this.leader === this.me && this.cursor ? { cursor: this.cursor } : {}),
+    })
+  }
+  private visibility = () => {
+    this.announce('hello')
+    this.plan()
+    if (!document.hidden) this.observers.refresh()
+  }
+  private away = () => {
+    this.broadcast({ kind: 'leaving' })
+    this.abandon()
+    this.leader = ''
+  }
+  private receive(data: Envelope) {
+    if (!data || data.sender === this.me || typeof data.sender !== 'string' || this.closed) return
+    if (data.kind === 'signed-out') {
+      this.observers.clear()
+      this.close()
+      return
+    }
+    if (data.kind === 'hello' || data.kind === 'presence') {
+      if (!Array.isArray(data.topics) || data.topics.length > 64) return
+      this.peers.set(data.sender, {
+        topics: data.topics,
+        foreground: data.foreground,
+        seen: Date.now(),
+      })
+      if (data.kind === 'hello') this.announce('presence')
+      if (this.leader === data.sender && data.cursor && this.cursor !== data.cursor)
+        this.broadcast({ kind: 'sync' })
+      this.plan()
+      return
+    }
+    if (data.kind === 'leaving') {
+      this.peers.delete(data.sender)
+      this.plan()
+      return
+    }
+    if (data.kind === 'sync') {
+      if (this.leader === this.me && this.subscription) {
+        // A missed confirmation needs a current database snapshot at the new cursor.
+        this.wantedSet = ''
+        this.plan()
+      }
+      return
+    }
+    if (data.sender !== this.leader) return
+    if (data.kind === 'snapshot') {
+      this.applySnapshot(data.snapshot)
+      return
+    }
+    if (data.kind === 'notice') this.applyNotice(data.notice)
+  }
+  private applySnapshot(snapshot: WorkbenchSubscription) {
+    this.cursor = snapshot.cursor
+    this.observers.snapshot(snapshot)
+  }
+  private applyNotice(notice: WorkbenchNotice) {
+    if (notice.type === 'change') {
+      if (notice.cursor === this.cursor) return
+      if (notice.previousCursor !== this.cursor) {
+        this.observers.refresh()
+        this.broadcast({ kind: 'sync' })
+        return
+      }
+      this.cursor = notice.cursor
+    }
+    if (notice.type === 'reset') {
+      this.cursor = ''
+      this.observers.clear()
+      return
+    }
+    if (notice.type === 'text' && !this.topics.includes(notice.conversationId)) return
+    if (
+      notice.type === 'change' &&
+      'conversationId' in notice.change &&
+      !this.topics.includes(notice.change.conversationId)
+    )
+      return
+    this.observers.notice(notice)
+  }
+  private tick() {
+    const now = Date.now()
+    if (this.fallback || this.failures >= 3) {
+      if (!document.hidden && now - this.lastRefresh > 3800) {
+        this.lastRefresh = now
+        this.observers.refresh()
+      }
+      if (this.fallback) return
+    }
+    for (const [key, peer] of this.peers) if (now - peer.seen > 6000) this.peers.delete(key)
+    this.announce('presence')
+    this.plan()
+  }
+  private plan() {
+    if (this.closed || this.fallback || this.settle) return
+    this.settle = setTimeout(() => {
+      this.settle = undefined
+      this.elect()
+    }, 160)
+  }
+  private elect() {
+    const candidates = [...this.peers].map(([key, peer]) => ({ key, foreground: peer.foreground }))
+    candidates.push({ key: this.me, foreground: !document.hidden })
+    candidates.sort(
+      (a, b) => Number(b.foreground) - Number(a.foreground) || a.key.localeCompare(b.key),
+    )
+    const next = candidates[0]!.key
+    if (next !== this.leader) {
+      this.abandon()
+      this.cursor = ''
+      this.leader = next
+      this.observers.refresh()
+    }
+    if (next !== this.me || Date.now() < this.retryAt) return
+    const topics = [
+      ...new Set([...this.topics, ...[...this.peers.values()].flatMap((peer) => peer.topics)]),
+    ].sort()
+    const key = JSON.stringify(topics)
+    if (key === this.wantedSet) return
+    this.abandon()
+    this.wantedSet = key
+    void this.subscribe(topics, this.generation)
+  }
+  private async subscribe(topics: string[], generation: number) {
+    try {
+      const result = await fetch('/workbench/subscriptions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ conversations: topics }),
+      })
+      if (!result.ok) {
+        if (result.status === 401 || result.status === 403 || result.status === 404)
+          this.observers.clear()
+        throw new Error('subscription_unavailable')
+      }
+      const snapshot: WorkbenchSubscription = await result.json()
+      if (generation !== this.generation || this.closed) {
+        this.release(snapshot)
+        return
+      }
+      this.subscription = snapshot
+      this.applySnapshot(snapshot)
+      this.broadcast({ kind: 'snapshot', snapshot })
+      const query = new URLSearchParams({
+        subscription: snapshot.subscriptionId,
+        cursor: snapshot.cursor,
+      })
+      const source = new EventSource('/workbench/events?' + query.toString())
+      this.source = source
+      source.onopen = () => {
+        this.failures = 0
+        this.retryAt = 0
+      }
+      for (const kind of ['text', 'change', 'reset']) {
+        source.addEventListener(kind, (event: MessageEvent<string>) => {
+          if (this.source !== source || generation !== this.generation) return
+          const notice: WorkbenchNotice = JSON.parse(event.data)
+          this.applyNotice(notice)
+          this.broadcast({ kind: 'notice', notice })
+          if (notice.type === 'reset') {
+            this.abandon()
+            this.plan()
+          }
+        })
+      }
+      source.onerror = () => {
+        if (this.source !== source) return
+        this.observers.refresh()
+        // Let native EventSource send Last-Event-ID on a transient disconnect.
+        if (source.readyState === EventSource.CLOSED || ++this.failures >= 3) this.retry()
+      }
+    } catch {
+      if (generation === this.generation && !this.closed) this.retry()
+    }
+  }
+  private retry() {
+    this.failures++
+    this.retryAt = Date.now() + Math.min(15000, 500 * Math.max(1, this.failures))
+    this.abandon()
+    this.observers.refresh()
+  }
+  private release(snapshot: WorkbenchSubscription) {
+    void fetch('/workbench/subscriptions/' + snapshot.subscriptionId, {
+      method: 'DELETE',
+      keepalive: true,
+    }).catch(() => {})
+  }
+  private abandon() {
+    this.generation++
+    this.source?.close()
+    this.source = undefined
+    if (this.subscription) this.release(this.subscription)
+    this.subscription = undefined
+    this.wantedSet = ''
+  }
+  close(signedOut = false) {
+    if (this.closed) return
+    this.broadcast({ kind: signedOut ? 'signed-out' : 'leaving' })
+    this.closed = true
+    clearInterval(this.timer)
+    clearTimeout(this.settle)
+    document.removeEventListener('visibilitychange', this.visibility)
+    window.removeEventListener('pagehide', this.away)
+    window.removeEventListener('pageshow', this.visibility)
+    this.abandon()
+    this.channel?.close()
+    this.peers.clear()
+  }
+}

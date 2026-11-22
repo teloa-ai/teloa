@@ -3,6 +3,7 @@ import type { ServerResponse } from 'node:http'
 import { sessionRoutes } from '@teloa/protocol'
 import { jsonBody, type RequestContext } from '../http/index.ts'
 import { Identity, sessionToken } from './service.ts'
+export type { Principal } from './service.ts'
 
 declare module 'cordis' {
   interface Context {

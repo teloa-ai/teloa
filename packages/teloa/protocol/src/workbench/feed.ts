@@ -1,0 +1,46 @@
+import { z } from 'zod'
+export const workbenchSubscriptionId = z.uuid()
+export const workbenchSubscriptionInput = z.strictObject({
+  conversations: z.array(z.uuid()).max(64),
+})
+
+export interface VisibleMessage {
+  id: string
+  role: 'user' | 'assistant'
+  body: string
+  executionId: string | null
+  cursor: string
+  createdAt: string
+}
+export interface ConversationSnapshot {
+  conversationId: string
+  lastMessageId: string | null
+  messageCursor: string
+  latestExecution: { id: string; state: string; reason: string | null } | null
+}
+export interface WorkbenchSubscription {
+  subscriptionId: string
+  cursor: string
+  conversations: ConversationSnapshot[]
+  attention: { pending: number }
+}
+export type WorkbenchChange =
+  | {
+      kind: 'messageChanged'
+      conversationId: string
+      messageId: string
+      executionId: string | null
+    }
+  | { kind: 'executionChanged'; conversationId: string; executionId: string; state: string }
+  | { kind: 'attentionChanged' }
+export type WorkbenchNotice =
+  | { type: 'change'; change: WorkbenchChange; cursor: string; previousCursor: string }
+  | {
+      type: 'text'
+      conversationId: string
+      executionId: string
+      messageId: string
+      text: string
+      reset?: boolean
+    }
+  | { type: 'reset'; reason: 'access_changed' | 'subscription_expired' | 'cursor_expired' }

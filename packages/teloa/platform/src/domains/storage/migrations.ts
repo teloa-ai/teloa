@@ -60,6 +60,25 @@ const migrations = [
      id uuid NOT NULL UNIQUE, payload jsonb NOT NULL, PRIMARY KEY(execution_id,seq)
    );
    CREATE INDEX node_executions ON executions(node_id,state);`,
+  `CREATE TABLE workbench_heads (
+     workspace_id uuid PRIMARY KEY REFERENCES workspaces, revision bigint NOT NULL
+   );
+   CREATE TABLE workbench_changes (
+     workspace_id uuid NOT NULL, revision bigint NOT NULL, conversation_id uuid,
+     change jsonb NOT NULL, PRIMARY KEY(workspace_id,revision)
+   );
+   CREATE TABLE workbench_subscriptions (
+     id uuid PRIMARY KEY, session_id uuid NOT NULL REFERENCES web_sessions ON DELETE CASCADE,
+     workspace_id uuid NOT NULL REFERENCES workspaces, topics uuid[] NOT NULL, expires_at timestamptz NOT NULL
+   );
+   CREATE INDEX workbench_subscription_expiry ON workbench_subscriptions(expires_at);
+   CREATE TABLE attention_entries (
+     id uuid PRIMARY KEY, owner_id uuid NOT NULL REFERENCES deployment_users, workspace_id uuid NOT NULL REFERENCES workspaces,
+     source_kind text NOT NULL, source_id uuid NOT NULL, category text NOT NULL,
+     title text NOT NULL, resolved_at timestamptz, UNIQUE(workspace_id,source_kind,source_id)
+   );`,
+  `ALTER TABLE conversations ADD COLUMN is_primary_assistant boolean NOT NULL DEFAULT false;
+   CREATE UNIQUE INDEX primary_assistant_conversation ON conversations(owner_id,workspace_id) WHERE is_primary_assistant;`,
 ]
 
 export async function migrate(client: PoolClient) {

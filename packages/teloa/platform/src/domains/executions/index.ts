@@ -14,6 +14,7 @@ import {
 import type { Database } from '../storage/index.ts'
 import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 
 type Scope = { userId: string; workspace: { id: string } }
 type Ack = Extract<ControlFrame, { type: 'ack' }>
@@ -118,6 +119,7 @@ export class Executions {
         throw error
       }
       await saveExecutionMessage(client, {
+        workspaceId: scope.workspace.id,
         id: inputId,
         conversationId,
         executionId: id,
@@ -192,13 +194,30 @@ export class Executions {
         [frame.commandId, run.id, frame.status],
       )
       if (!result.rowCount) throw new ControlError('command_scope_rejected')
-      if (frame.status === 'rejected' && !terminal.includes(run.state))
+      if (
+        frame.status === 'rejected' &&
+        !terminal.includes(run.state) &&
+        run.state !== 'needs-review'
+      ) {
         await client.query(
           "UPDATE executions SET state='needs-review', review_reason='node_rejected_command' WHERE id=$1",
           [run.id],
         )
-      else if (run.state === 'queued')
+        await appendWorkbenchChange(client, b.workspaceId, {
+          kind: 'executionChanged',
+          conversationId: run.conversation_id,
+          executionId: run.id,
+          state: 'needs-review',
+        })
+      } else if (run.state === 'queued') {
         await client.query("UPDATE executions SET state='accepted' WHERE id=$1", [run.id])
+        await appendWorkbenchChange(client, b.workspaceId, {
+          kind: 'executionChanged',
+          conversationId: run.conversation_id,
+          executionId: run.id,
+          state: 'accepted',
+        })
+      }
     })
   }
   async snapshot(b: Binding, frame: Snapshot) {
@@ -210,10 +229,18 @@ export class Executions {
         frame.state === 'needs-review' ||
         frame.lastSeq < Number(row.through_seq)
       ) {
+        if (row.state === 'needs-review' && row.review_reason === 'node_history_unavailable')
+          return false
         await client.query(
           "UPDATE executions SET state='needs-review',review_reason='node_history_unavailable' WHERE id=$1",
           [row.id],
         )
+        await appendWorkbenchChange(client, b.workspaceId, {
+          kind: 'executionChanged',
+          conversationId: row.conversation_id,
+          executionId: row.id,
+          state: 'needs-review',
+        })
         return false
       }
       return frame.state === 'accepted' || frame.state === 'running' || frame.state === 'finished'
@@ -257,14 +284,22 @@ export class Executions {
         if (data.kind === 'messageCommitted') {
           if (data.messageId !== run.reply_id) throw new ControlError('message_scope_rejected')
           await saveExecutionMessage(client, {
+            workspaceId: b.workspaceId,
             id: data.messageId,
             conversationId: run.conversation_id,
             executionId: run.id,
             role: 'assistant',
             text: data.text,
           })
-        } else
+        } else {
           run.state = data.kind === 'started' || data.kind === 'progress' ? 'running' : data.kind
+          await appendWorkbenchChange(client, b.workspaceId, {
+            kind: 'executionChanged',
+            conversationId: run.conversation_id,
+            executionId: run.id,
+            state: run.state,
+          })
+        }
         through += 1
         applied.push(data)
       }

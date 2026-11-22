@@ -1,0 +1,27 @@
+ARG NODE_IMAGE=node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496
+FROM ${NODE_IMAGE} AS build
+WORKDIR /src
+RUN npm install --global pnpm@11.7.0 --no-audit --no-fund
+RUN npm install --prefix /opt/teloa-build yaml@2.9.0 --no-audit --no-fund
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
+COPY packages/teloa/protocol/package.json packages/teloa/protocol/
+COPY packages/teloa/platform/package.json packages/teloa/platform/
+COPY packages/teloa/workbench/package.json packages/teloa/workbench/
+COPY deploy/community/isolate-build.cjs /opt/teloa-build/isolate-build.cjs
+RUN node /opt/teloa-build/isolate-build.cjs && pnpm install --frozen-lockfile
+COPY packages/teloa/protocol packages/teloa/protocol
+COPY packages/teloa/platform packages/teloa/platform
+COPY packages/teloa/workbench packages/teloa/workbench
+COPY scripts/architecture/workbench.vite.mjs scripts/architecture/workspace.mjs scripts/architecture/
+RUN pnpm --config.verify-deps-before-run=false --filter @teloa/platform... --filter @teloa/workbench build \
+ && pnpm --filter @teloa/platform deploy --legacy --prod /opt/release \
+ && node -e "const fs=require('node:fs');for(const base of ['node_modules/.pnpm','/opt/release/node_modules/.pnpm']){if(fs.readdirSync(base).some(p=>p.startsWith('@deepseek-ai+')||p.startsWith('dsh-context@')))throw Error('DSH reached the platform build')}"
+
+FROM ${NODE_IMAGE}
+WORKDIR /opt/teloa/platform
+COPY --from=build /opt/release ./
+COPY --from=build /src/packages/teloa/workbench/dist /opt/teloa/workbench
+RUN mkdir -p /var/lib/teloa/platform && chown node:node /var/lib/teloa/platform
+ENV TELOA_HOST=0.0.0.0 TELOA_WORKBENCH_DIR=/opt/teloa/workbench TELOA_PLATFORM_IDENTITY_FILE=/var/lib/teloa/platform/node-signing.key
+USER node
+ENTRYPOINT ["node", "/opt/teloa/platform/lib/server.js"]
