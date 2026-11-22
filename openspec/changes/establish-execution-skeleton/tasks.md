@@ -2,6 +2,8 @@
 
 实施从第 1 组开始。每完成一项，用列出的检查核对后再勾选，并将可复现的证据写入[验证记录](verification.md)。需求由[三份能力规范](specs)描述，验收编号在[验收标准](acceptance.md)中可查。
 
+任务 1.2、2.2 和 3.3 使用[全量清单](../../../docs/architecture/entrypoints/workbench-migration/index.md)中实际走到的登录、助手输入/回复和待办操作。验收证据可被[后续逐页迁移](../migrate-workbench-interface/tasks.md)引用。骨架的八项验收范围沿用原计划。
+
 ## 1. 建立新包、独立平台和离线联调入口
 
 - [ ] 1.1 将实际用到的新职责包登记到 pnpm workspace，随首批包把新旧包、层间和领域间的导入限制接入 ESLint 及 CI。用允许和拒绝样例执行 `pnpm check:quality`，检查实际解析目标。[SK-01](acceptance.md#sk-01)

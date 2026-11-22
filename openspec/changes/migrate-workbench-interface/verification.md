@@ -1,0 +1,23 @@
+# 规划核对记录
+
+2026-11-22 在当前 `codex/openspec-workflow` 工作区检查。本轮验收对象为设计和任务计划。真实界面、平台契约、源码迁入、浏览器操作及许可证随实现核对。
+
+## 基准与原始证据
+
+- `git rev-parse --short HEAD` 在开工时返回 `c7d88108`。`git diff --exit-code 61192a3b HEAD -- packages config scripts pnpm-lock.yaml` 用于核对当前源文件与 D1 选定的界面基准。
+- 路由取[导航状态](../../../packages/client/ui-workbench/src/client/workbench-navigation-state.ts)、[实际页面挂载](../../../packages/client/ui-workbench/src/client/WorkbenchFrame.tsx)、[设置装配](../../../packages/client/ui-workbench/src/client/settings-integration.ts)和[独立入口声明](../../../packages/client/ui-workbench/package.json)。文件存在、视图可注册、服务实际可用分别核对。
+- DSH 取[固定包版本](../../../config/dsh-package-versions.json)、本机安装包的 `package.json#repository.directory`、`lib/types`、组件/`lib/client.js`、[组合与停用项](../../../packages/bundle/cordis.patch.yml)和[补丁装配](../../../scripts/runtime/native-runtime.mjs)。固定源包中的组件可用来定位实现，不等于已经迁入前端或在该部署启用。
+- 历史浏览器样本可从[工作台测试目录](../../../packages/client/ui-workbench/tests)定位，如 `attention-drawer.browser.test.ts`、`business-dashboard-live.browser.test.ts`、`employee-first-chrome.browser.test.ts`、`artifact-reading.browser.test.ts`、`market-share-import.browser.test.ts` 和 `guest-workbench.browser.test.ts`。它们描述原有操作，当前规划不引用其以往运行结果作为新实现的证据。
+
+## 本轮检查结果
+
+本节记录静态清单、文档质量及 OpenSpec 校验结果。待实施时按[任务清单](tasks.md)追加实际接口、运行环境、对照样本、执行结果和偏差。浏览器截图、移动读屏、Node、模型和 Temporal 联调尚待实施。
+
+| 实际检查                                                                                                                                                                     | 结果                                                                                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `git diff --exit-code 61192a3b HEAD -- packages config scripts pnpm-lock.yaml`，以及对上述基准执行 `git ls-tree -r --name-only`                                              | 前端及依赖输入与 D1 基准没有差异。基准工作台 client 目录共 1,251 个文件，已在源码索引标明完整取材范围                                                       |
+| 用 Python 对照 `workbench-navigation-state.ts` 的视图、子模式与业务栏目，提取装配入口中 `settings.section` 的静态键，逐一在清单定位                                          | 11 个视图、8 个子模式值、9 个业务栏目、13 个静态设置节键均有去向。目录下 15 个名称以 `Page.tsx` 结尾的组件、14 个以 `Settings.tsx` 结尾的组件均能在清单定位 |
+| 从逐页分册提取验收行、锚点、短源码指针，与工作区实际文件及 C10 正式表逐项比对                                                                                                | 53 个唯一验收行各有 UI、平台操作和可判定结果。清单的 196 个不同 Teloa TS/TSX 短文件名均存在。团队包 12 类资源名称和顺序与正式定义一致                       |
+| 通过固定包清单与安装包元数据比对 DSH 的 `dsh-client-ui-*` 包，抽查模块声明，再核对当前装配清单所选界面补丁                                                                   | 57 个具名 UI 包可解析到固定版本，其中 39 个关键组件找到具体类型声明。3 份前端 `lib/client.js` 补丁均在本基准装配清单。发布包、启用状态和实际画面分别核对    |
+| `openspec validate --all --strict --json`、`openspec status --change migrate-workbench-interface`、`openspec instructions apply --change migrate-workbench-interface --json` | 3 个活动变更及 1 份现行规范结构全部通过。新提案 4 份规划产物齐备，16 项实施任务完成 0 项                                                                    |
+| 本地相对链接、Markdown 标题/行锚点、从 `docs/index.md` 的可达性和英文文件名。`pnpm check:quality --base c7d88108`、`git diff --cached --check`                               | 架构文档与两份关联计划的链接、锚点和文档导航通过。变更文件通过格式检查与 Git 差异检查                                                                       |

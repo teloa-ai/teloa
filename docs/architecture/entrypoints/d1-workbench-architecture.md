@@ -43,3 +43,5 @@
 本次前端迁移以用户于 2026-11-22 指定的当前工作区为唯一基准。当时 `codex/openspec-workflow` 工作区干净，对应提交 `61192a3b`。从 `packages/client/ui-workbench` 的原页面、`packages/client/ui-kit` 的公共组件及其引用的样式和素材取材。DSH 提供的前端源码按该快照实际使用的包版本和已生效的界面补丁一并迁入 Teloa 自有前端包，保留来源及许可。[DSH 基线](../../../config/dsh-baseline.json)
 
 逐页保留原来的内容、布局和操作，把数据读取、提交和订阅接到平台公开接口。验收时从相同入口执行原操作，对照页面状态和结果。若新业务规则要求改变已有交互，先记录具体差异并与用户确认。[新包依赖边界](../foundation/a6-rewrite-package-boundaries.md)
+
+页面、DSH 源码、目标平台接口和逐页验收见[工作台迁移清单](workbench-migration/index.md)。

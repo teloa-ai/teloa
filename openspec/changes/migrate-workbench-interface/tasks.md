@@ -1,0 +1,31 @@
+# 工作台逐页迁移任务
+
+本表追踪未来的实现。[逐页清单](../../../docs/architecture/entrypoints/workbench-migration/index.md)中的每一行都有验收操作。骨架和首个可用里程碑可先验其中的必要流程，整行尚有操作未验时记录已覆盖的部分。此后按依赖开展第 3、4 组，各组可以分批交付。功能是否启动以正式实施条件为准。
+
+## 1. 固定迁移来源和公共契约
+
+- [ ] 1.1 按[当前 UI 基准](../../../docs/architecture/entrypoints/d1-workbench-architecture.md#前端迁移基准)生成页面和动态插槽的可达源码清册，记录原入口、文件、依赖、条件及目标文件。为各行取桌面/窄屏原图和操作样本，核对 11 个视图键、设置和条件入口。[原入口索引](../../../docs/architecture/entrypoints/workbench-migration/index.md)
+- [ ] 1.2 按[固定 DSH 源码](../../../docs/architecture/entrypoints/workbench-migration/dsh-sources.md)迁入各批实际使用的 TS/TSX、样式、素材、翻译和许可，逐项核对包版本和界面补丁。用构建输入和导入限制检查独立工作台的闭包，断开 DSH 宿主后能挂载对应页面。保留目的文件清册。
+- [ ] 1.3 按[平台接口分工](../../../docs/architecture/entrypoints/workbench-migration/platform-interfaces.md)为即将迁移的页面确定请求/响应、权限、版本、失败与重试。由各领域公开入口提供契约，旧前端调用只用于核对行为。用成功、越权和数据过程中的离线样本验证页面状态。
+
+## 2. 接入工程骨架及首个可用里程碑
+
+- [ ] 2.1 与[工程骨架 SK-01 至 SK-06](../establish-execution-skeleton/acceptance.md)共用原外壳、首次登录、助手输入/回复、工具审批及断线恢复。分别在模拟和真实链路留存实际组件、消息、回执及界面对照。可引用骨架证据，记录其覆盖 W01–03、C01–03、S01 的哪一步。
+- [ ] 2.2 按[安全运营首次交付](../../../docs/teams/security-operations/workflow.md)串起包预览/另建团队、告警回查、记录/证据、调查任务、本人批准、看板下钻。逐步在 M01–02、T03–05、B01–04/B07、W03–05、L04 行留下原入口和实际对象回执。核对一次真实外部效果，仓库内只存可公开的合成样本和脱敏证据。
+- [ ] 2.3 用同一包的两个团队、一个无数据源包、两个独立来源和断网虚构示例执行[团队包职责验收](../../../docs/architecture/entrypoints/workbench-migration/package-ownership.md)。核对 12 类资源哪些可分发、哪些须重新绑定、哪些数据留在部署内，以及看板数字和明细是否一致。
+
+## 3. 全量页面分批接入
+
+- [ ] 3.1 迁入[工作台 W01–W09](../../../docs/architecture/entrypoints/workbench-migration/work.md)，补齐目录、搜索、需要你、任务详情/交接、计划与历史、API 交付和草稿创建。在列表、详情和来源页交叉核对状态，重复提交无额外动作。
+- [ ] 3.2 迁入[对话 C01–C09](../../../docs/architecture/entrypoints/workbench-migration/conversations.md)，覆盖主聊、协作群、草拟回复、小窗/侧聊及文件、终端、语音转写和可见轨迹。核对目标切换、源权限、离线补读，以及慢终端与六标签页共享事件流。
+- [ ] 3.3 迁入[项目、团队与员工 T01–T07](../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md)，在目录、详情、引用抽屉和个人偏好间完整往返。验证跨团队项目成员、不同团队员工身份、权限与配置不串用。
+- [ ] 3.4 迁入[业务 B01–B07](../../../docs/architecture/entrypoints/workbench-migration/business.md)及制作、导出、处置页。用不同字段和动作的团队定义检验通用渲染，分别核对来源明确撤回、查不到、重试、预览取消和查询失败。
+- [ ] 3.5 迁入[资料和成果 L01–L04](../../../docs/architecture/entrypoints/workbench-migration/library.md)，验证目录/收藏、编辑冲突、资料引用、来源撤权以及 Node 临时文件和已发布版本的不同读取结果。
+- [ ] 3.6 迁入[市场 M01–M07](../../../docs/architecture/entrypoints/workbench-migration/market.md)，覆盖官方和本地两个入口、选资源、整包另建、单项准备、资源使用位置和扩展管理。公开评价保留界面，首版验关闭条件与目录独立可用。其他暂缓项按登记条件查验。
+- [ ] 3.7 迁入[设置和条件页 S01–S10](../../../docs/architecture/entrypoints/workbench-migration/settings.md)。逐节验证可见状态和实际归属，覆盖访客外壳、本人资料、供应商/本地模型、凭据、环境、检索、组件、市场分类和可选接入。未开放服务不应被界面当作可用。
+
+## 4. 逐页验收与交付
+
+- [ ] 4.1 对每行留存来源/版本、主题语言、数据与入口、迁前迁后截图、关键动作与真实回执、失败/恢复、差异及依据。覆盖刷新和深链、键盘焦点及窄屏返回。按 [D1](../../../docs/architecture/entrypoints/d1-web-workbench.md)用桌面纯键盘和手机读屏办完五项日常工作，实测首屏。
+- [ ] 4.2 清点全部行、间接依赖和条件面板。已启用、仅迁入源码、待功能启动、有差异待确认分别登记，首批骨架证据只用于其已验步骤。对照 [A6](../../../docs/architecture/foundation/a6-rewrite-package-boundaries.md)验证无旧包/DSH 浏览器运行依赖。旧前端清理随整体重写收尾另验。
+- [ ] 4.3 由另一位开发者或独立 CI 从正式入口复验对应契约、浏览器操作、可访问性、构建与质量检查。更新[验证记录](verification.md)、对应架构及使用说明，实际符合的增量规范再同步、归档。用签署的 Git 提交交付，记录命令、版本、未验证项和提交编号。

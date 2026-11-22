@@ -30,3 +30,5 @@
 包可声明所需身份、连接字段、权限需求和建议值。真实账号与凭据、实际授权、Node 绑定、业务记录、任务与执行历史、对话和记忆留在部署内。示例团队可载入专门制作的虚构素材。部署内资料的导出规则见[文件导入与分享](file-import-and-sharing.md)。
 
 MCP、HTTP、CLI 是应用的接入方式。工具是平台内置能力、应用或扩展提供的具体调用与授权单位。模型按独立配置和依赖检查管理。[C9 应用、技能和扩展](../c9-applications-skills-and-extensions.md) · [B6 模型接入](../../core/b6-model-integration.md)
+
+从工作台验收这些边界时，按[资源、平台操作与团队实例的对照](../../entrypoints/workbench-migration/package-ownership.md)定位对应页面。
