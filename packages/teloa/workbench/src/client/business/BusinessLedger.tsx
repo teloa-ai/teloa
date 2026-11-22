@@ -4,6 +4,7 @@ import type { BusinessEvidence, BusinessFact, BusinessViewPage, TeamDetail } fro
 import { useI18n } from '../i18n/provider.tsx'
 import { Coverage } from './BusinessDashboard.tsx'
 import { RecordEvidenceForm } from './RecordEvidenceForm.tsx'
+import { BusinessRecordActions } from './BusinessRecordActions.tsx'
 import ledgerCss from './BusinessLedger.module.css'
 import { businessLink, navigate } from './route.ts'
 import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
@@ -270,6 +271,7 @@ export function RecordDetail({
           <dd>{dateTime(new Date(selected.observedAt))}</dd>
         </div>
       </dl>
+      {!employee && <BusinessRecordActions fact={selected} />}
       <h3>{zh ? '本版证据' : 'Evidence for this version'}</h3>
       {!employee && (
         <RecordEvidenceForm

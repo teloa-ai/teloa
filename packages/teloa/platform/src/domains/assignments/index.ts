@@ -1,0 +1,153 @@
+import { randomUUID } from 'node:crypto'
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import type { AssignmentSummary, BusinessFact, ReviewMethod } from '@teloa/protocol'
+import { HttpError } from '../http/index.ts'
+import { requireTeam, type TeamScope } from '../teams/index.ts'
+import type { Database } from '../storage/index.ts'
+
+export type AssignmentRoute = {
+  planId: string
+  templateId: string
+  templateVersionId: string
+  employeeId: string
+  title: string
+  reviewer: ReviewMethod
+}
+const select = `SELECT a.task_id AS "taskId",a.team_id AS "teamId",t.conversation_id AS "conversationId",t.title,t.state,
+ a.plan_id AS "planId",a.template_id AS "templateId",a.template_version_id AS "templateVersionId",a.employee_id AS "employeeId",
+ a.record_id AS "recordId",a.first_fact AS "factId",f.version_id AS "recordVersionId",a.round,a.previous_task AS "previousTaskId",a.reviewer,t.created_at AS "createdAt"
+ FROM work_assignments a JOIN work_tasks t ON t.id=a.task_id JOIN business_source_facts f ON f.id=a.first_fact`
+export class Assignments {
+  private readonly db: Database
+  constructor(db: Database) {
+    this.db = db
+  }
+  async get(client: PoolClient, owner: TeamScope, team: string, id: string) {
+    await requireTeam(client, owner, team)
+    const row = (
+      await client.query<AssignmentSummary>(select + ' WHERE a.team_id=$1 AND a.task_id::text=$2', [
+        team,
+        id,
+      ])
+    ).rows[0]
+    if (!row) throw new HttpError(404, 'assignment_not_found')
+    return row
+  }
+  async list(owner: TeamScope, team: string, recordId: string | null, before: string | null) {
+    return this.db.transaction(async (client) => {
+      await requireTeam(client, owner, team)
+      const result = await client.query<AssignmentSummary>(
+        select +
+          ` WHERE a.team_id=$1 AND ($2::text IS NULL OR a.record_id::text=$2)
+        AND ($3::text IS NULL OR (t.created_at,t.id)<(SELECT t0.created_at,t0.id FROM work_tasks t0 WHERE t0.team_id=$1 AND t0.id::text=$3))
+        ORDER BY t.created_at DESC,t.id DESC LIMIT 51`,
+        [team, recordId, before],
+      )
+      const rows = result.rows.slice(0, 50)
+      return { tasks: rows, next: result.rows.length > 50 ? rows.at(-1)!.taskId : null }
+    })
+  }
+  async latest(client: PoolClient, planId: string, recordId: string) {
+    return (
+      await client.query<AssignmentSummary>(
+        select +
+          ' WHERE a.plan_id=$1 AND a.record_id=$2 ORDER BY a.round DESC LIMIT 1 FOR UPDATE OF t',
+        [planId, recordId],
+      )
+    ).rows[0]
+  }
+  async forFact(client: PoolClient, planId: string, factId: string) {
+    return (
+      await client.query<AssignmentSummary>(
+        select +
+          ' JOIN work_assignment_facts af ON af.task_id=a.task_id WHERE a.plan_id=$1 AND af.fact_id=$2 ORDER BY a.round DESC LIMIT 1',
+        [planId, factId],
+      )
+    ).rows[0]
+  }
+  async attach(
+    client: PoolClient,
+    task: AssignmentSummary,
+    fact: BusinessFact,
+    ownerFirst: boolean,
+  ) {
+    await client.query(
+      'INSERT INTO work_assignment_facts(task_id,fact_id) VALUES($1,$2) ON CONFLICT DO NOTHING',
+      [task.taskId, fact.id],
+    )
+    if (ownerFirst && task.factId === fact.id && !['completed', 'cancelled'].includes(task.state)) {
+      const updated = await client.query(
+        `UPDATE work_assignments SET reviewer='{"kind":"owner"}',owner_assigned=true WHERE task_id=$1 AND NOT owner_assigned`,
+        [task.taskId],
+      )
+      if (updated.rowCount) return { ...task, reviewer: { kind: 'owner' } as const }
+    }
+    return task
+  }
+  async create(
+    client: PoolClient,
+    owner: TeamScope,
+    fact: BusinessFact,
+    route: AssignmentRoute,
+    prior: AssignmentSummary | undefined,
+    manual: boolean,
+  ) {
+    const id = randomUUID(),
+      conversation = randomUUID()
+    await client.query('INSERT INTO conversations(id,owner_id,workspace_id) VALUES($1,$2,$3)', [
+      conversation,
+      owner.userId,
+      owner.workspace.id,
+    ])
+    await client.query(
+      "INSERT INTO work_tasks(id,team_id,conversation_id,title,state)VALUES($1,$2,$3,$4,'pending')",
+      [id, fact.teamId, conversation, route.title],
+    )
+    await client.query(
+      `INSERT INTO work_assignments(task_id,team_id,plan_id,template_id,template_version_id,employee_id,record_id,first_fact,round,previous_task,reviewer,owner_assigned)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [
+        id,
+        fact.teamId,
+        route.planId,
+        route.templateId,
+        route.templateVersionId,
+        route.employeeId,
+        fact.recordId,
+        fact.id,
+        (prior?.round ?? 0) + 1,
+        prior?.taskId ?? null,
+        manual ? { kind: 'owner' } : route.reviewer,
+        manual,
+      ],
+    )
+    const task = await this.get(client, owner, fact.teamId, id)
+    return this.attach(client, task, fact, false)
+  }
+}
+declare module 'cordis' {
+  interface Context {
+    assignments: Assignments
+  }
+}
+export const assignmentsPlugin = {
+  inject: ['database', 'http', 'identity'],
+  apply(ctx: Context) {
+    const store = new Assignments(ctx.database)
+    ctx.set('assignments', store)
+    const path = '/api/teams/:team/assignments'
+    ctx.http.route(ctx, 'GET', path, async ({ request, params, url }) =>
+      store.list(
+        await ctx.identity.require(request),
+        params.team!,
+        url.searchParams.get('record'),
+        url.searchParams.get('before'),
+      ),
+    )
+    ctx.http.route(ctx, 'GET', path + '/:task', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction((c) => store.get(c, owner, params.team!, params.task!))
+    })
+  },
+}

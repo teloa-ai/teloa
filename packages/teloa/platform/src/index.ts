@@ -15,6 +15,7 @@ import { teamAccessPlugin } from './domains/team-access/index.ts'
 import { sourcesPlugin } from './domains/sources/index.ts'
 import { recordsPlugin } from './domains/records/index.ts'
 import { plansPlugin } from './domains/plans/index.ts'
+import { assignmentsPlugin } from './domains/assignments/index.ts'
 import { collectionPlugin } from './domains/collection/index.ts'
 import { visibilityPlugin } from './domains/record-visibility/index.ts'
 import { evidencePlugin } from './domains/evidence/index.ts'
@@ -53,6 +54,7 @@ export async function createPlatform(options: {
   ctx.plugin(evidencePlugin)
   ctx.plugin(viewsPlugin)
   ctx.plugin(recordsPlugin)
+  ctx.plugin(assignmentsPlugin)
   ctx.plugin(plansPlugin)
   ctx.plugin(collectionPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
   try {

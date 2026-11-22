@@ -22,3 +22,9 @@
 | 下载获准证据                           | `GET /api/teams/{team}/evidence/{id}/content`，响应带完整内容的 `Content-Digest`                                               |
 
 下钻与翻页传回 `through`，下一页使用响应的 `nextBefore` 作为 `before`。员工范围预览用 `asEmployee` 缩小已登录本人的展示范围。[接口类型](../../packages/teloa/protocol/src/records/workbench.ts) · [配置可回查来源](history-feed.md)
+
+## 从一个记录版本交办
+
+用本人身份打开某一版记录，选择团队包提供的交办动作，填写本次目标，选择可读该来源的员工后提交。记录页列出相关轮次。点开已有任务可核对任务号和验收方。在同一标签页中遇到网络中断，可以刷新并点「恢复上次创建」取回原回执。平台保留提交时的记录版本、目标、动作版本和员工。
+
+计划暂停期间仍可明确交办。计划恢复后，从活动记录可以追查哪些来源变化已派活，哪些属于可选补办。选择补办时平台会重新检查来源现状与员工授权。[交办与补办契约](../../packages/teloa/protocol/src/records/assignments.ts)

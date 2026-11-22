@@ -1,4 +1,14 @@
 export { officialCatalogSchema, type CatalogEntry } from './teams/definitions.ts'
+export type { RecordPredicate } from './teams/definitions.ts'
+export {
+  recordAssignment,
+  reviewMethod,
+  type RecordAssignment,
+  type AssignmentAction,
+  type AssignmentState,
+  type AssignmentSummary,
+  type ReviewMethod,
+} from './records/assignments.ts'
 export type { DeploymentSession, Workspace } from './workbench/session.ts'
 export { sessionRoutes } from './workbench/session.ts'
 export { assistantMessageInput } from './workbench/messages.ts'

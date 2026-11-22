@@ -244,7 +244,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
           }
           const primary = await api<{ id: string }>('/conversations/assistant', {})
           if (mounted) {
-            select(primary.id)
+            select(primary.id, !location.hash || Boolean(hashConversation()))
             await list()
           }
         })
@@ -277,7 +277,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
     async function enter() {
       const fallback = await api<{ id: string }>('/conversations/assistant', {})
       if (!mounted) return
-      select(hashConversation() ?? fallback.id)
+      const linked = hashConversation()
+      // The user may already have opened a record while the primary conversation was loading.
+      select(linked ?? fallback.id, !location.hash || Boolean(linked))
       await list()
     }
     void enter().catch((reason) => {

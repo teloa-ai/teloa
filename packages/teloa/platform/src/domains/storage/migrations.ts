@@ -258,6 +258,28 @@ const migrations = [
   );
   CREATE INDEX collection_tick_work ON business_collection_ticks(state,lease_until) WHERE state IN ('queued','reading');
   CREATE INDEX collection_tick_origin ON business_collection_ticks(rule_id,created_at DESC);`,
+  `CREATE TABLE team_resource_enabled_periods(
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,resource_id uuid NOT NULL REFERENCES team_resources,
+    opened_at timestamptz NOT NULL DEFAULT clock_timestamp(),closed_at timestamptz);
+  CREATE UNIQUE INDEX one_open_resource_period ON team_resource_enabled_periods(resource_id) WHERE closed_at IS NULL;
+  INSERT INTO team_resource_enabled_periods(resource_id) SELECT id FROM team_resources WHERE enabled;
+  CREATE TABLE work_plan_cursors(plan_id uuid PRIMARY KEY REFERENCES team_resources,position bigint NOT NULL DEFAULT 0);
+  INSERT INTO work_plan_cursors(plan_id) SELECT id FROM team_resources WHERE kind='plan';
+  CREATE TABLE work_assignments(
+    task_id uuid PRIMARY KEY REFERENCES work_tasks,team_id uuid NOT NULL REFERENCES teams,plan_id uuid NOT NULL REFERENCES team_resources,
+    template_id uuid NOT NULL REFERENCES team_resources,template_version_id uuid NOT NULL REFERENCES team_versions,employee_id uuid NOT NULL REFERENCES team_employees,
+    record_id uuid NOT NULL REFERENCES business_record_index,first_fact uuid NOT NULL REFERENCES business_source_facts,round integer NOT NULL,
+    previous_task uuid REFERENCES work_assignments,reviewer jsonb NOT NULL,owner_assigned boolean NOT NULL DEFAULT false,
+    UNIQUE(team_id,plan_id,record_id,round));
+  CREATE TABLE work_assignment_facts(task_id uuid NOT NULL REFERENCES work_assignments,fact_id uuid NOT NULL REFERENCES business_source_facts,
+    PRIMARY KEY(task_id,fact_id));
+  CREATE TABLE work_assignment_requests(team_id uuid NOT NULL REFERENCES teams,request_id uuid NOT NULL,input_digest text NOT NULL,task_id uuid NOT NULL REFERENCES work_assignments,
+    goal text,action_version uuid REFERENCES team_versions,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY(team_id,request_id));
+  CREATE TABLE work_plan_inputs(plan_id uuid NOT NULL REFERENCES team_resources,fact_id uuid NOT NULL REFERENCES business_source_facts,
+    outcome text NOT NULL,reason text,task_id uuid REFERENCES work_assignments,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY(plan_id,fact_id));
+  CREATE INDEX work_plan_pending_inputs ON work_plan_inputs(plan_id,created_at DESC) WHERE outcome='optional';`,
 ]
 
 export async function migrate(client: PoolClient) {

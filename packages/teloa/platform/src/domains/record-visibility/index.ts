@@ -41,6 +41,23 @@ export class RecordVisibility {
     )
     if (!available.rowCount) throw new HttpError(404, 'record_not_visible')
   }
+  async assignees(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    type: string,
+    source: string,
+  ) {
+    await requireTeam(client, owner, team)
+    return (
+      await client.query<{ resource_id: string; id: string; name: string; available: boolean }>(
+        `SELECT e.resource_id,e.id,e.name,
+      e.status='active' AND EXISTS(SELECT 1 FROM business_record_grants g WHERE g.employee_id=e.id AND g.team_id=e.team_id AND g.record_type_id=$2 AND (g.source_id IS NULL OR g.source_id=$3) AND g.revoked_at IS NULL) AS available
+      FROM team_employees e WHERE e.team_id=$1 ORDER BY e.name,e.id`,
+        [team, type, source],
+      )
+    ).rows
+  }
   async grant(owner: TeamScope, team: string, employee: string, input: RecordAccessGrant) {
     return this.db.transaction(async (client) => {
       await this.actor(client, owner, team, employee)

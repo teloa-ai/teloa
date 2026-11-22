@@ -1,11 +1,112 @@
 import type { Context } from 'cordis'
-import { versionKey } from '@teloa/protocol'
-import { HttpError } from '../http/index.ts'
-import type { TeamScope } from '../teams/index.ts'
+import { versionKey, recordAssignment, reviewMethod } from '@teloa/protocol'
+import { HttpError, jsonBody } from '../http/index.ts'
+import { requireTeam, type TeamScope } from '../teams/index.ts'
+import { RecordPlans } from './record-plans.ts'
 
 export const plansPlugin = {
-  inject: ['database', 'businessRecords', 'teamResources', 'identity', 'http'],
+  inject: [
+    'database',
+    'businessRecords',
+    'teamResources',
+    'assignments',
+    'recordVisibility',
+    'identity',
+    'http',
+  ],
   apply(ctx: Context) {
+    const plans = new RecordPlans(ctx)
+    let polling = false,
+      disposed = false
+    const pump = async () => {
+      if (polling || !ctx.database.ready) return
+      polling = true
+      try {
+        for (let i = 0; i < 32 && !disposed; i++) {
+          if (!(await plans.next())) break
+        }
+      } catch {
+        if (!disposed)
+          console.error('Plan dispatch unavailable. The committed source position is retained.')
+      } finally {
+        polling = false
+      }
+    }
+    const timer = setInterval(() => void pump(), 500).unref()
+    ctx.on('dispose', () => {
+      disposed = true
+      clearInterval(timer)
+    })
+    ctx.http.route(ctx, 'POST', '/api/teams/:team/assignments', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      const typed = recordAssignment.safeParse(await jsonBody(request))
+      if (!typed.success) throw new HttpError(422, 'invalid_record_assignment')
+      return plans.manual(owner, params.team!, typed.data)
+    })
+    const path = '/api/teams/:team/plans/:plan'
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/teams/:team/records/:record/versions/:version/assignment-actions',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        return ctx.database.transaction((client) =>
+          plans.actions(
+            client,
+            owner,
+            params.team!,
+            params.record!,
+            params.version!,
+            url.searchParams.get('fact') ?? '',
+          ),
+        )
+      },
+    )
+    ctx.http.route(ctx, 'PUT', path + '/reviewer', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = reviewMethod.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_plan_reviewer')
+      return ctx.database.transaction(async (client) => {
+        await requireTeam(client, owner, params.team!)
+        if (input.data.kind === 'employee')
+          await ctx.recordVisibility.actor(client, owner, params.team!, input.data.employeeId)
+        const result = await client.query(
+          "UPDATE team_resources SET settings=jsonb_set(settings,'{reviewer}',$3::jsonb) WHERE team_id=$1 AND id::text=$2 AND kind='plan'",
+          [params.team, params.plan, input.data],
+        )
+        if (!result.rowCount) throw new HttpError(404, 'plan_not_found')
+        return input.data
+      })
+    })
+    ctx.http.route(ctx, 'GET', path + '/activity', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request),
+        before = url.searchParams.get('before')
+      if (
+        before !== null &&
+        (!/^[1-9]\d{0,18}$/.test(before) || BigInt(before) > 9223372036854775807n)
+      )
+        throw new HttpError(400, 'invalid_plan_cursor')
+      return ctx.database.transaction(async (client) => {
+        await requireTeam(client, owner, params.team!)
+        const plan = (
+          await client.query(
+            "SELECT r.enabled,COALESCE(r.settings->'reviewer','{\"kind\":\"owner\"}'::jsonb) AS reviewer,COALESCE(c.position,0)::text AS position FROM team_resources r LEFT JOIN work_plan_cursors c ON c.plan_id=r.id WHERE r.id::text=$1 AND r.team_id=$2 AND r.kind='plan'",
+            [params.plan, params.team],
+          )
+        ).rows[0]
+        if (!plan) throw new HttpError(404, 'plan_not_found')
+        const rows = (
+          await client.query(
+            `SELECT i.fact_id AS "factId",f.record_id AS "recordId",f.position::text AS position,i.outcome,i.reason,i.task_id AS "taskId",f.occurred_at AS "occurredAt"
+          FROM work_plan_inputs i JOIN business_source_facts f ON f.id=i.fact_id WHERE i.plan_id=$1 AND f.team_id=$2 AND ($3::bigint IS NULL OR f.position<$3)
+          AND ($4::boolean=false OR i.outcome='optional') ORDER BY f.position DESC LIMIT 51`,
+            [params.plan, params.team, before, url.searchParams.get('optional') === 'true'],
+          )
+        ).rows
+        const inputs = rows.slice(0, 50)
+        return { ...plan, inputs, next: rows.length > 50 ? inputs.at(-1)!.position : null }
+      })
+    })
     async function inputFact(owner: TeamScope, team: string, planId: string, factId: string) {
       return ctx.database.transaction(async (client) => {
         const fact = await ctx.businessRecords.fact(client, owner, team, factId)

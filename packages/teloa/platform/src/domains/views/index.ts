@@ -4,6 +4,7 @@ import { versionKey, type TeamResource, type BusinessFields } from '@teloa/proto
 import type { TeamScope } from '../teams/index.ts'
 import type { Adopted } from '../resources/index.ts'
 import { HttpError } from '../http/index.ts'
+import { recordConditions } from '../records/index.ts'
 
 type Options = {
   employee: string | null
@@ -31,24 +32,6 @@ function options(url: URL): Options {
 function resolved(resources: Adopted[], from: TeamResource, alias: string) {
   const ref = from.dependencies.find((d) => d.name === alias)?.resource
   return ref && resources.find((v) => versionKey(v.resource) === versionKey(ref))
-}
-function conditions(view: View, values: unknown[]) {
-  const bind = (value: unknown) => {
-    values.push(value)
-    return '$' + values.length
-  }
-  return view.filters.map((filter) => {
-    const key = bind(filter.field) + '::text',
-      field = '(fields -> ' + key + ')'
-    if (filter.operator === 'exists')
-      return (filter.value === false ? 'NOT ' : '') + '(fields ? ' + key + ')'
-    const value = bind(JSON.stringify(filter.value)) + '::jsonb'
-    if (filter.operator === 'in') {
-      if (!Array.isArray(filter.value)) throw new HttpError(422, 'invalid_view_filter')
-      return field + ' IN (SELECT value FROM jsonb_array_elements(' + value + '))'
-    }
-    return field + (filter.operator === 'eq' ? '=' : '<>') + value
-  })
 }
 async function coverage(
   client: PoolClient,
@@ -148,7 +131,7 @@ export class BusinessViews {
       input.limit + 1,
     ]
     const group = view.distinctBy === 'record' ? 'r.id' : 'v.id'
-    const filters = conditions(view, values)
+    const filters = recordConditions(view.filters, values)
     if (pendingInputs.length) filters.push('FALSE')
     const current = view.distinctBy === 'record' ? " AND f.disposition='current-at-ingest'" : ''
     const result = await client.query<{

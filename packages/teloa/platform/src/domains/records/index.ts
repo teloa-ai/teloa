@@ -13,6 +13,8 @@ import type { BusinessSources } from '../sources/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import { applyReading } from './apply-reading.ts'
+export { recordConditions } from './conditions.ts'
+export { recordTriggerHistory, type TriggerHistory } from './trigger-history.ts'
 import type { RecordVisibility } from '../record-visibility/index.ts'
 
 const factColumns = `SELECT f.id,f.position,t.workspace_id AS "workspaceId",f.team_id AS "teamId",r.source_id AS "sourceId",f.rule_id AS "ruleId",

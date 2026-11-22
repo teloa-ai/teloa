@@ -44,6 +44,7 @@ const predicate = z.strictObject({
   value: z.union([fieldValue, z.array(fieldValue).max(64)]),
 })
 const steps = z.array(text).min(1).max(100)
+export type RecordPredicate = z.infer<typeof predicate>
 const tool = z.strictObject({
   key,
   title,
@@ -149,6 +150,17 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       template: key,
       filters: z.array(predicate).max(64),
       schedule: z.string().min(1).max(120).optional(),
+      onMatch: z.enum(['enter', 'each-change']).optional(),
+      rounds: z
+        .discriminatedUnion('kind', [
+          z.strictObject({ kind: z.literal('event') }),
+          z.strictObject({
+            kind: z.literal('record'),
+            reopenAfter: z.array(predicate).min(1).max(32).optional(),
+          }),
+        ])
+        .optional(),
+      maxAgeSeconds: z.int().positive().optional(),
     }),
   }),
   z.strictObject({

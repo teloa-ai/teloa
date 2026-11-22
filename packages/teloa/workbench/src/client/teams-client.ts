@@ -7,6 +7,13 @@ import type {
   TeamReadiness,
   CatalogEntry,
 } from '@teloa/protocol'
+export class TeamRequestError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
 
 export async function teamRequest<T>(
   path: string,
@@ -24,7 +31,10 @@ export async function teamRequest<T>(
   })
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}))
-    throw new Error(typeof detail.error === 'string' ? detail.error : 'HTTP ' + response.status)
+    throw new TeamRequestError(
+      response.status,
+      typeof detail.error === 'string' ? detail.error : 'HTTP ' + response.status,
+    )
   }
   return response.json() as Promise<T>
 }

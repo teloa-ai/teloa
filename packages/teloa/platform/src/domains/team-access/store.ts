@@ -213,7 +213,21 @@ export class TeamAccess {
           .length
       )
         throw new HttpError(409, 'resource_not_ready')
-      await client.query('UPDATE team_resources SET enabled=$2 WHERE id=$1', [id, enable])
+      const changed = await client.query(
+        'UPDATE team_resources SET enabled=$2 WHERE id=$1 AND enabled<>$2',
+        [id, enable],
+      )
+      if (changed.rowCount) {
+        if (enable)
+          await client.query('INSERT INTO team_resource_enabled_periods(resource_id) VALUES($1)', [
+            id,
+          ])
+        else
+          await client.query(
+            'UPDATE team_resource_enabled_periods SET closed_at=clock_timestamp() WHERE resource_id=$1 AND closed_at IS NULL',
+            [id],
+          )
+      }
       if (r.kind === 'employee-template')
         await client.query('UPDATE team_employees SET status=$2 WHERE resource_id=$1', [
           id,
