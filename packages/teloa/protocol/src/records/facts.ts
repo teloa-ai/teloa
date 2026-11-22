@@ -1,0 +1,77 @@
+import { z } from 'zod'
+
+const identifier = z.string().trim().min(1).max(512)
+const instant = z.iso.datetime({ offset: true })
+export const businessValue = z.union([
+  z.string().max(32768),
+  z.number(),
+  z.boolean(),
+  z.array(z.string().max(1024)).max(256),
+])
+export type BusinessFields = Record<string, z.infer<typeof businessValue>>
+export const sourceReading = z.strictObject({
+  eventKey: identifier,
+  externalId: identifier,
+  revision: identifier,
+  order: z
+    .string()
+    .regex(/^(0|[1-9]\d{0,29})$/)
+    .nullable(),
+  occurredAt: instant.nullable(),
+  withdrawn: z.boolean(),
+  fields: z.record(z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/), businessValue),
+})
+export type SourceReading = z.infer<typeof sourceReading>
+export const sourceInstanceInput = z.strictObject({
+  requestId: z.uuid(),
+  name: z.string().trim().min(1).max(240),
+  definitionId: z.uuid(),
+  connectionId: z.uuid(),
+  collectorId: z.uuid(),
+  target: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('platform') }),
+    z.strictObject({ kind: z.literal('node'), nodeId: z.uuid() }),
+  ]),
+})
+export type SourceInstanceInput = z.infer<typeof sourceInstanceInput>
+const cursor = z.string().min(1).max(8192).nullable()
+const period = z
+  .strictObject({ from: instant, to: instant })
+  .refine((p) => Date.parse(p.from) <= Date.parse(p.to))
+export const sourcePage = z.strictObject({
+  batchKey: identifier,
+  cursor,
+  nextCursor: cursor,
+  coverage: period.nullable(),
+  gaps: z
+    .array(
+      z.strictObject({
+        period: period.nullable(),
+        reason: z.enum(['source-unavailable', 'history-expired', 'incomplete-range']),
+      }),
+    )
+    .max(32),
+  readings: z.array(sourceReading).max(256),
+})
+export type SourcePage = z.infer<typeof sourcePage>
+export interface BusinessFact {
+  id: string
+  position: string
+  workspaceId: string
+  teamId: string
+  sourceId: string
+  ruleId: string
+  recordTypeId: string
+  recordTypeVersionId: string
+  sourceVersionId: string
+  recordId: string
+  recordVersionId: string
+  externalId: string
+  sourceRevision: string
+  version: number
+  occurredAt: string | null
+  observedAt: string
+  withdrawn: boolean
+  disposition: 'current-at-ingest' | 'historical' | 'order-unknown'
+  fields: BusinessFields
+}

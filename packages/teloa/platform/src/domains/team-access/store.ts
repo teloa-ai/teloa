@@ -95,6 +95,18 @@ export class TeamAccess {
     if (!row?.active) throw new HttpError(403, 'account_unavailable')
     return row
   }
+  async requireAccount(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    id: string,
+    kind: AccountDescriptor['kind'],
+  ) {
+    await requireTeam(client, owner, teamId)
+    const account = await this.activeAccount(client, owner, teamId, id)
+    if (account.kind !== kind) throw new HttpError(409, 'incompatible_binding')
+    return account
+  }
   private async resource(client: PoolClient, owner: TeamScope, teamId: string, id: string) {
     await requireTeam(client, owner, teamId)
     const row = (

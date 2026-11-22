@@ -12,6 +12,9 @@ import { resourcesPlugin } from './domains/resources/index.ts'
 import { teamsPlugin } from './domains/teams/index.ts'
 import { credentialsPlugin } from './domains/credentials/index.ts'
 import { teamAccessPlugin } from './domains/team-access/index.ts'
+import { sourcesPlugin } from './domains/sources/index.ts'
+import { recordsPlugin } from './domains/records/index.ts'
+import { plansPlugin } from './domains/plans/index.ts'
 import { workbenchEventsPlugin } from './domains/workbench-events/index.ts'
 import type { KeyObject } from 'node:crypto'
 
@@ -41,6 +44,9 @@ export async function createPlatform(options: {
   ctx.plugin(workbenchEventsPlugin)
   if (options.nodeSigningKey) ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
   ctx.plugin(teamAccessPlugin)
+  ctx.plugin(sourcesPlugin)
+  ctx.plugin(recordsPlugin)
+  ctx.plugin(plansPlugin)
   try {
     await ctx.start()
     await ctx.database.initialize()

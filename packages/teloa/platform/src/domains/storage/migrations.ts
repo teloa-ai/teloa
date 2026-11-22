@@ -175,6 +175,46 @@ const migrations = [
     account_id uuid NOT NULL REFERENCES team_accounts,tool text NOT NULL,revoked_at timestamptz
   );
   CREATE UNIQUE INDEX employee_active_tool ON employee_tool_grants(employee_id,application_id,account_id,tool) WHERE revoked_at IS NULL;`,
+  `CREATE TABLE business_sources (
+    id uuid PRIMARY KEY,team_id uuid NOT NULL REFERENCES teams,name text NOT NULL,request_id uuid NOT NULL,
+    input_digest text NOT NULL,connection_id uuid NOT NULL REFERENCES team_accounts,collector_id uuid NOT NULL REFERENCES team_accounts,
+    node_id uuid REFERENCES node_bindings,effective_at timestamptz NOT NULL DEFAULT now(), UNIQUE(team_id,request_id)
+  );
+  CREATE TABLE business_sync_rules (
+    id uuid PRIMARY KEY,source_id uuid NOT NULL REFERENCES business_sources,definition_id uuid NOT NULL REFERENCES team_resources,
+    definition_version uuid NOT NULL REFERENCES team_versions,record_type_id uuid NOT NULL REFERENCES team_resources,
+    record_type_version uuid NOT NULL REFERENCES team_versions,cursor_value text,last_success timestamptz,last_error text,
+    UNIQUE(source_id,definition_id)
+  );
+  CREATE TABLE business_record_index (
+    id uuid PRIMARY KEY,team_id uuid NOT NULL REFERENCES teams,record_type_id uuid NOT NULL REFERENCES team_resources,
+    source_id uuid NOT NULL REFERENCES business_sources,external_key text NOT NULL,current_fact_id uuid,
+    UNIQUE(team_id,record_type_id,source_id,external_key)
+  );
+  CREATE TABLE business_fact_positions (team_id uuid PRIMARY KEY REFERENCES teams,last_position bigint NOT NULL DEFAULT 0);
+  CREATE TABLE business_record_versions (
+    id uuid PRIMARY KEY,record_id uuid NOT NULL REFERENCES business_record_index,
+    record_type_version uuid NOT NULL REFERENCES team_versions,source_version uuid NOT NULL REFERENCES team_versions,
+    version integer NOT NULL,body_digest text NOT NULL,withdrawn boolean NOT NULL,fields jsonb NOT NULL,UNIQUE(record_id,version)
+  );
+  CREATE TABLE business_source_facts (
+    id uuid PRIMARY KEY,team_id uuid NOT NULL REFERENCES teams,position bigint NOT NULL,
+    rule_id uuid NOT NULL REFERENCES business_sync_rules,record_id uuid NOT NULL REFERENCES business_record_index,
+    version_id uuid NOT NULL REFERENCES business_record_versions,source_revision text NOT NULL,payload_digest text NOT NULL,
+    source_order numeric(30,0),occurred_at timestamptz,observed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    disposition text NOT NULL CHECK(disposition IN ('current-at-ingest','historical','order-unknown')),
+    UNIQUE(record_id,source_revision),UNIQUE(team_id,position)
+  );
+  ALTER TABLE business_record_index ADD FOREIGN KEY(current_fact_id) REFERENCES business_source_facts;
+  CREATE TABLE business_source_events (
+    rule_id uuid NOT NULL REFERENCES business_sync_rules,external_key text NOT NULL,event_key text NOT NULL,
+    fact_id uuid NOT NULL REFERENCES business_source_facts,payload_digest text NOT NULL,PRIMARY KEY(rule_id,external_key,event_key)
+  );
+  CREATE TABLE business_sync_batches (
+    id uuid PRIMARY KEY,rule_id uuid NOT NULL REFERENCES business_sync_rules,batch_key text NOT NULL,input_digest text NOT NULL,
+    from_cursor text,next_cursor text,coverage jsonb,gaps jsonb NOT NULL,fact_ids uuid[] NOT NULL,
+    observed_at timestamptz NOT NULL DEFAULT clock_timestamp(),UNIQUE(rule_id,batch_key)
+  );`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -1,0 +1,210 @@
+import { randomUUID } from 'node:crypto'
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import {
+  sourcePage,
+  type BusinessFact,
+  type SourceInstanceInput,
+  type SourcePage,
+} from '@teloa/protocol'
+import { sha256, canonicalJson } from '@teloa/protocol/node'
+import type { Database } from '../storage/index.ts'
+import type { BusinessSources } from '../sources/index.ts'
+import { requireTeam, type TeamScope } from '../teams/index.ts'
+import { HttpError } from '../http/index.ts'
+import { applyReading } from './apply-reading.ts'
+
+const factColumns = `SELECT f.id,f.position,t.workspace_id AS "workspaceId",f.team_id AS "teamId",r.source_id AS "sourceId",f.rule_id AS "ruleId",
+ r.record_type_id AS "recordTypeId",v.record_type_version AS "recordTypeVersionId",v.source_version AS "sourceVersionId",
+ r.id AS "recordId",v.id AS "recordVersionId",r.external_key AS "externalId",f.source_revision AS "sourceRevision",v.version,
+ f.occurred_at AS "occurredAt",f.observed_at AS "observedAt",v.withdrawn,f.disposition,v.fields`
+const factTables =
+  ' FROM business_source_facts f JOIN business_record_versions v ON v.id=f.version_id JOIN business_record_index r ON r.id=f.record_id JOIN teams t ON t.id=f.team_id '
+type FactRow = Omit<BusinessFact, 'observedAt' | 'occurredAt'> & {
+  occurredAt: Date | null
+  observedAt: Date
+}
+const present = (row: FactRow): BusinessFact => ({
+  ...row,
+  observedAt: row.observedAt.toISOString(),
+  occurredAt: row.occurredAt?.toISOString() ?? null,
+})
+export class BusinessRecords {
+  private readonly db: Database
+  private readonly sources: BusinessSources
+  constructor(db: Database, sources: BusinessSources) {
+    this.db = db
+    this.sources = sources
+  }
+  async fact(client: PoolClient, owner: TeamScope, team: string, id: string) {
+    await requireTeam(client, owner, team)
+    const row = (
+      await client.query<FactRow>(
+        factColumns + factTables + ' WHERE f.team_id=$1 AND f.id::text=$2',
+        [team, id],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(404, 'source_fact_not_found')
+    return present(row)
+  }
+  async sourceFact(owner: TeamScope, team: string, source: string, id: string) {
+    return this.db.transaction(async (client) => {
+      const value = await this.fact(client, owner, team, id)
+      if (value.sourceId !== source) throw new HttpError(404, 'source_fact_not_found')
+      return value
+    })
+  }
+  async record(
+    owner: TeamScope,
+    team: string,
+    id: string,
+    before: string | null = null,
+    limit = 50,
+  ) {
+    if (
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 100 ||
+      (before !== null &&
+        (!/^(0|[1-9]\d{0,18})$/.test(before) || BigInt(before) > 9223372036854775807n))
+    )
+      throw new HttpError(400, 'invalid_history_page')
+    return this.db.transaction(async (client) => {
+      await requireTeam(client, owner, team)
+      const record = (
+        await client.query<{ current_fact_id: string }>(
+          'SELECT current_fact_id FROM business_record_index WHERE team_id=$1 AND id::text=$2 FOR SHARE',
+          [team, id],
+        )
+      ).rows[0]
+      if (!record) throw new HttpError(404, 'record_not_found')
+      const rows = (
+        await client.query<FactRow>(
+          factColumns +
+            factTables +
+            ' WHERE f.record_id=$1 AND ($2::bigint IS NULL OR f.position<$2) ORDER BY f.position DESC LIMIT $3',
+          [id, before, limit + 1],
+        )
+      ).rows
+      const history = rows.slice(0, limit).map(present)
+      return {
+        current: await this.fact(client, owner, team, record.current_fact_id),
+        history,
+        nextBefore: rows.length > limit ? history.at(-1)!.position : null,
+      }
+    })
+  }
+  async commitPage(
+    owner: TeamScope,
+    team: string,
+    source: string,
+    ruleId: string,
+    origin: SourceInstanceInput['target'],
+    body: SourcePage,
+  ) {
+    const input = sourcePage.safeParse(body)
+    if (!input.success) throw new HttpError(422, 'invalid_source_page')
+    const page = input.data,
+      digest = sha256(canonicalJson(page))
+    return this.db.transaction(async (client) => {
+      const rule = await this.sources.rule(client, owner, team, source, ruleId, true)
+      if (rule.nodeId !== (origin.kind === 'node' ? origin.nodeId : null))
+        throw new HttpError(403, 'collector_target_mismatch')
+      await this.sources.verifyBindings(
+        client,
+        owner,
+        team,
+        rule.connectionId,
+        rule.collectorId,
+        rule.nodeId,
+      )
+      const prior = (
+        await client.query<{
+          id: string
+          input_digest: string
+          fact_ids: string[]
+          next_cursor: string | null
+        }>(
+          'SELECT id,input_digest,fact_ids,next_cursor FROM business_sync_batches WHERE rule_id=$1 AND batch_key=$2',
+          [ruleId, page.batchKey],
+        )
+      ).rows[0]
+      if (prior) {
+        if (prior.input_digest !== digest) throw new HttpError(409, 'source_batch_changed')
+        return {
+          id: prior.id,
+          sourceId: source,
+          ruleId,
+          factIds: prior.fact_ids,
+          cursor: prior.next_cursor,
+        }
+      }
+      if (rule.cursor !== page.cursor) throw new HttpError(409, 'source_cursor_changed')
+      const { record } = await this.sources.definitions(client, rule)
+      await client.query(
+        'INSERT INTO business_fact_positions(team_id) VALUES($1) ON CONFLICT(team_id) DO UPDATE SET team_id=EXCLUDED.team_id',
+        [team],
+      )
+      const factIds = new Set<string>()
+      for (const reading of page.readings)
+        factIds.add(await applyReading(client, rule, record, reading))
+      const id = randomUUID()
+      await client.query(
+        'INSERT INTO business_sync_batches(id,rule_id,batch_key,input_digest,from_cursor,next_cursor,coverage,gaps,fact_ids)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [
+          id,
+          ruleId,
+          page.batchKey,
+          digest,
+          page.cursor,
+          page.nextCursor,
+          page.coverage,
+          JSON.stringify(page.gaps),
+          [...factIds],
+        ],
+      )
+      await client.query(
+        'UPDATE business_sync_rules SET cursor_value=$1,last_success=clock_timestamp(),last_error=NULL WHERE id=$2',
+        [page.nextCursor, ruleId],
+      )
+      return { id, sourceId: source, ruleId, factIds: [...factIds], cursor: page.nextCursor }
+    })
+  }
+}
+declare module 'cordis' {
+  interface Context {
+    businessRecords: BusinessRecords
+  }
+}
+export const recordsPlugin = {
+  inject: ['database', 'businessSources', 'identity', 'http'],
+  apply(ctx: Context) {
+    const records = new BusinessRecords(ctx.database, ctx.businessSources)
+    ctx.set('businessRecords', records)
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/teams/:team/sources/:source/facts/:fact',
+      async ({ request, params }) =>
+        records.sourceFact(
+          await ctx.identity.require(request),
+          params.team!,
+          params.source!,
+          params.fact!,
+        ),
+    )
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/teams/:team/records/:record',
+      async ({ request, params, url }) =>
+        records.record(
+          await ctx.identity.require(request),
+          params.team!,
+          params.record!,
+          url.searchParams.get('before'),
+          Number(url.searchParams.get('limit') ?? 50),
+        ),
+    )
+  },
+}
