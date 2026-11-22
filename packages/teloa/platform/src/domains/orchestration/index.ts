@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { Binding, ControlFrame, ExecutionCommand, PersistentEvent } from '@teloa/protocol/node'
-import { ControlError, encodeControl } from '@teloa/protocol/node'
+import { ControlError } from '@teloa/protocol/node'
+import { HttpError } from '../http/index.ts'
+import type { FileStore } from '../files/index.ts'
 import { Database } from '../storage/index.ts'
 import {
   freshDigest,
   lockOperation,
+  separateParameters,
   workflowNotice,
   type HeldOperation,
 } from '../approvals/index.ts'
@@ -76,6 +79,7 @@ function stillApproved(row: HeldOperation) {
 /** The gateway grants exactly one first attempt. A lost permission reply converts subsequent requests to read-back. */
 export async function authorizeOperation(
   db: Database,
+  files: FileStore,
   binding: Binding,
   check: Check,
 ): Promise<ControlFrame> {
@@ -115,14 +119,48 @@ export async function authorizeOperation(
         { type: 'operationPermit' }
       >['parameters'],
     }
-    encodeControl(permit)
+    let response: ControlFrame = permit
+    if (separateParameters(row)) {
+      let file
+      try {
+        file = await files.verifyParameters(
+          client,
+          row.executionId,
+          row.operationId,
+          row.parameters,
+        )
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error
+        await settle(client, row, 'unverified', 'approval_parameters_unavailable', null)
+        await workflowNotice(client, row.executionId, 'refresh')
+        return denied
+      }
+      if (check.contentDigest !== file.digest)
+        return {
+          type: 'operationContent',
+          executionId: row.executionId,
+          operationId: row.operationId,
+          digest: row.digest,
+          file,
+        }
+      response = {
+        type: 'operationPermitRef',
+        mode: permit.mode,
+        executionId: row.executionId,
+        operationId: row.operationId,
+        grantId: row.grantId,
+        digest: row.digest,
+        identity: row.tool,
+        file,
+      }
+    }
     if (!issued) {
       await client.query("UPDATE work_operations SET state='issued',issued_at=now() WHERE id=$1", [
         row.operationId,
       ])
       await client.query("UPDATE work_tasks SET state='running' WHERE id=$1", [row.taskId])
     }
-    return permit
+    return response
   })
 }
 

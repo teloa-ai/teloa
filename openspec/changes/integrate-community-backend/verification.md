@@ -16,3 +16,7 @@
 ## 留待实施
 
 实际启动、数据库恢复、真 Node/DSH/Temporal 执行、浏览器逐页对照、容量与安全运营端到端验收均留在[相应批次](tasks.md)。后续按批记录版本、命令、对象号、预期与实测、异常分支和签署提交号。涉及实际环境的记录只提交可公开的合成数据和脱敏结论。
+
+## R01 骨架交接 · 2026-11-22
+
+从全新 Compose 重新验证固定版 DSH、DeepSeek 官方默认模型、Firefox、PostgreSQL、Temporal 和可信 Worker。工作台能从原输入框交谈，并从同一对话明确交办、本人批准、在 Node 断线后核对原操作。离线脚本使用相同的 Node 协议和真实 PostgreSQL。R02 可复用工作空间、Node 归属、请求去重及批准接口。[八项验收与可复现证据](../establish-execution-skeleton/verification.md)

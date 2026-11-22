@@ -7,7 +7,7 @@ import { workbenchPlugin } from './domains/workbench/index.ts'
 import { platformIdentity, publishDefaultPairing } from './domains/nodes/index.ts'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -29,15 +29,16 @@ const connectionString =
     : undefined)
 if (!connectionString) throw new Error('Set TELOA_DATABASE_URL to the platform business database')
 const command = positionals[0] ?? 'serve'
+const identityFile =
+  process.env.TELOA_PLATFORM_IDENTITY_FILE ??
+  join(homedir(), '.teloa', 'platform', 'node-signing.key')
 const ctx = await createPlatform({
   connectionString,
+  contentDirectory: process.env.TELOA_CONTENT_DIR ?? join(dirname(identityFile), 'content'),
   secureCookies: process.env.TELOA_PUBLIC_ORIGIN?.startsWith('https:') ?? false,
   ...(command === 'serve'
     ? {
-        nodeSigningKey: await platformIdentity(
-          process.env.TELOA_PLATFORM_IDENTITY_FILE ??
-            join(homedir(), '.teloa', 'platform', 'node-signing.key'),
-        ),
+        nodeSigningKey: await platformIdentity(identityFile),
       }
     : {}),
 })

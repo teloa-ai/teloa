@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import { generateKeyPairSync } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PostgreSqlContainer } from '@testcontainers/postgresql'
+import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
+import { NodeJournal } from '../../packages/teloa/node/lib/index.js'
+import { publicIdentity, controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
+
+export async function protocolFixture(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'teloa-protocol-'))
+  const journal = new NodeJournal(join(dir, 'node.sqlite'))
+  let database, ctx, server
+  let cleanup = async () => {}
+  t.after(async () => {
+    try {
+      await cleanup()
+    } finally {
+      ctx?.nodes.closeConnections()
+      if (server) {
+        server.closeAllConnections()
+        await new Promise((done) => server.close(done))
+      }
+      if (ctx) await ctx.stop()
+      journal.close()
+      if (database) await database.stop()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+  database = await new PostgreSqlContainer('postgres:16.15-alpine').start()
+  ctx = await createPlatform({
+    connectionString: database.getConnectionUri(),
+    nodeSigningKey: generateKeyPairSync('ed25519').privateKey,
+    contentDirectory: join(dir, 'sealed'),
+  })
+  server = createServer((req, res) => void ctx.http.handle(req, res))
+  ctx.http.attachUpgrades(server)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const base = 'http://127.0.0.1:' + server.address().port
+  const endpoint = base.replace('http:', 'ws:') + controlPath
+  let cookie = ''
+  const api = (method, path, data, session = cookie) =>
+    fetch(base + path, {
+      method,
+      headers: { cookie: session, 'content-type': 'application/json' },
+      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+    })
+  const json = async (method, path, data) => {
+    const response = await api(method, path, data)
+    assert.equal(response.status, 200)
+    return response.json()
+  }
+  const setup = await api('POST', '/api/session/initialize', {
+    password: 'synthetic owner',
+    setupCode: await ctx.identity.createSetupCode(),
+  })
+  assert.equal(setup.status, 200)
+  cookie = setup.headers.get('set-cookie').split(';')[0]
+  const pairing = await json('POST', '/api/nodes', { nodeKey: publicIdentity(journal.key) })
+  return {
+    dir,
+    journal,
+    ctx,
+    endpoint,
+    base,
+    api,
+    json,
+    pairing,
+    closePeers(cb) {
+      cleanup = cb
+    },
+  }
+}

@@ -10,12 +10,14 @@ import {
   type ControlFrame,
   type ExecutionCommand,
   type PersistentEvent,
+  type ReferencedEvent,
 } from '@teloa/protocol/node'
 import type { Database } from '../storage/index.ts'
 import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { recordOperationOutcome } from '../orchestration/index.ts'
+import type { FileStore } from '../files/index.ts'
 
 type Scope = { userId: string; workspace: { id: string } }
 type Ack = Extract<ControlFrame, { type: 'ack' }>
@@ -62,8 +64,10 @@ export interface ExecutionUpdate {
 export class Executions {
   readonly updates = new EventEmitter<{ update: [ExecutionUpdate] }>()
   private readonly db: Database
-  constructor(db: Database) {
+  private readonly files: FileStore
+  constructor(db: Database, files: FileStore) {
     this.db = db
+    this.files = files
   }
   async start(
     scope: Scope,
@@ -113,13 +117,6 @@ export class Executions {
           text,
         },
       }
-      try {
-        encodeControl(command)
-      } catch (error) {
-        if (error instanceof ControlError && error.closeCode === 1009)
-          throw new HttpError(413, 'input_requires_transfer')
-        throw error
-      }
       await saveExecutionMessage(client, {
         workspaceId: scope.workspace.id,
         id: inputId,
@@ -133,6 +130,26 @@ export class Executions {
         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
         [id, conversationId, requestId, target.nodeId, requested, inputId, replyId],
       )
+      try {
+        encodeControl(command)
+      } catch (error) {
+        if (!(error instanceof ControlError) || error.closeCode !== 1009) throw error
+        const file = await this.files.publish(
+          client,
+          target,
+          id,
+          inputId,
+          { kind: 'input', messageId: inputId },
+          Buffer.from(text),
+        )
+        command.action = {
+          kind: 'startWithFile',
+          conversationId,
+          inputMessageId: inputId,
+          replyMessageId: replyId,
+          file,
+        }
+      }
       await client.query(
         'INSERT INTO execution_commands(id,execution_id,payload) VALUES($1,$2,$3)',
         [command.commandId, id, command],
@@ -261,9 +278,29 @@ export class Executions {
     if (!run || run.reply_id !== frame.messageId) throw new ControlError('message_scope_rejected')
     if (!terminal.includes(run.state)) this.notify(b, run, frame)
   }
-  async record(b: Binding, frame: PersistentEvent) {
+  async transferProblem(b: Binding, frame: Extract<ControlFrame, { type: 'fileProblem' }>) {
+    await this.db.transaction(async (client) => {
+      const row = await this.locked(client, b, frame.executionId)
+      if (terminal.includes(row.state) || row.review_reason === frame.reason) return
+      await client.query(
+        "UPDATE executions SET state='needs-review',review_reason=$2 WHERE id=$1",
+        [row.id, frame.reason],
+      )
+      await appendWorkbenchChange(client, b.workspaceId, {
+        kind: 'executionChanged',
+        conversationId: row.conversation_id,
+        executionId: row.id,
+        state: 'needs-review',
+      })
+    })
+  }
+  async record(b: Binding, frame: PersistentEvent | ReferencedEvent) {
     const result = await this.db.transaction(async (client) => {
       const run = await this.locked(client, b, frame.executionId)
+      const unpack = async (item: PersistentEvent | ReferencedEvent) =>
+        item.data.kind === 'fileRef'
+          ? (await this.files.resolve(client, b, item as ReferencedEvent)).data
+          : item.data
       const prior = (
         await client.query<{ payload: PersistentEvent }>(
           'SELECT payload FROM execution_events WHERE (execution_id=$1 AND seq=$2) OR id=$3',
@@ -272,6 +309,7 @@ export class Executions {
       ).rows
       if (prior.length && (prior.length !== 1 || !isDeepStrictEqual(prior[0]!.payload, frame)))
         throw new ControlError('conflicting_event')
+      if (!prior.length && frame.data.kind === 'fileRef') await unpack(frame)
       if (!prior.length)
         await client.query(
           'INSERT INTO execution_events(execution_id,seq,id,payload) VALUES($1,$2,$3,$4)',
@@ -282,16 +320,18 @@ export class Executions {
       // Each query reads only the immediately following sequence. A gap stays durable and unacknowledged.
       for (;;) {
         const next = (
-          await client.query<{ payload: PersistentEvent }>(
+          await client.query<{ payload: PersistentEvent | ReferencedEvent }>(
             'SELECT payload FROM execution_events WHERE execution_id=$1 AND seq=$2',
             [run.id, through + 1],
           )
         ).rows[0]
         if (!next) break
-        const data = next.payload.data
+        const data = await unpack(next.payload)
         if (terminal.includes(run.state)) throw new ControlError('event_after_completion')
         if (data.kind === 'operationOutcome') {
           run.state = await recordOperationOutcome(client, b, run.id, data)
+        } else if (data.kind === 'outputCommitted') {
+          await this.files.link(client, b, run.id, data.file)
         } else if (data.kind === 'messageCommitted') {
           if (run.task_id) throw new ControlError('unexpected_background_message')
           if (data.messageId !== run.reply_id) throw new ControlError('message_scope_rejected')
@@ -343,8 +383,8 @@ declare module 'cordis' {
   }
 }
 export const executionsPlugin = {
-  inject: ['database'],
+  inject: ['database', 'files'],
   apply(ctx: Context) {
-    ctx.set('executions', new Executions(ctx.database))
+    ctx.set('executions', new Executions(ctx.database, ctx.files))
   },
 }

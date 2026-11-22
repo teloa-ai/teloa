@@ -17,7 +17,12 @@ const { WebSocket } = require('ws')
 
 // The scripted peer uses a real socket, the production codec and an independently paired test key.
 // Tests control the exact boundary between durable local admission, transport and acknowledgement.
-export async function openPeer(endpoint, pairing, key, { versions = [1], proofFrom } = {}) {
+export async function openPeer(
+  endpoint,
+  pairing,
+  key,
+  { versions = [1], proofFrom, capabilities = [chatCapability] } = {},
+) {
   const socket = new WebSocket(endpoint, { maxPayload: controlLimit, perMessageDeflate: false })
   await once(socket, 'open')
   const frames = readControlFrames(socket)
@@ -32,7 +37,7 @@ export async function openPeer(endpoint, pairing, key, { versions = [1], proofFr
     type: 'hello',
     nodeId: pairing.binding.nodeId,
     versions,
-    capabilities: [chatCapability],
+    capabilities,
     nonce: connectionNonce(),
   }
   const closed = once(socket, 'close')

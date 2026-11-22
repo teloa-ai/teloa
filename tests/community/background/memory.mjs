@@ -11,9 +11,13 @@ export async function watchMemory(deployment) {
   const { compose, docker } = deployment,
     services = ['platform', 'database', 'temporal', 'worker', 'assistant', 'test-target']
   const ids = await Promise.all(services.map((s) => compose(['ps', '-q', s])))
+  for (const [index, id] of ids.entries())
+    if (!/^[a-f\d]{12,64}$/.test(id))
+      throw new Error('Expected a running ' + services[index] + ' container before memory sampling')
   const samples = []
   let stage = 'idle',
-    stopped = false
+    stopped = false,
+    samplingError
   const loop = (async () => {
     while (!stopped) {
       const label = stage,
@@ -42,12 +46,17 @@ export async function watchMemory(deployment) {
       if (!stopped) await delay(300)
     }
   })()
-  void loop.catch(() => {})
+  void loop.catch((error) => {
+    samplingError = error
+  })
   return {
     setStage(value) {
       stage = value
     },
-    samples,
+    get samples() {
+      if (samplingError) throw samplingError
+      return samples
+    },
     async stop() {
       stopped = true
       await loop

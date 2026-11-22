@@ -1,5 +1,13 @@
 import { z } from 'zod'
 import { toolIdentity } from '../workbench/background.ts'
+import {
+  fileOfferSchema,
+  fileGrantSchema,
+  fileReadSchema,
+  fileReceiptSchema,
+  fileRefSchema,
+  referencedEventSchema,
+} from './files.ts'
 
 export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
@@ -68,6 +76,13 @@ const command = z.strictObject({
     }),
     z.strictObject({ kind: z.literal('cancel') }),
     z.strictObject({
+      kind: z.literal('startWithFile'),
+      conversationId: id,
+      inputMessageId: id,
+      replyMessageId: id,
+      file: fileRefSchema,
+    }),
+    z.strictObject({
       kind: z.literal('prepareOperation'),
       operationId: id,
       digest: z.string().regex(/^[0-9a-f]{64}$/),
@@ -86,8 +101,13 @@ const event = z.strictObject({
     z.strictObject({ kind: z.literal('progress'), summary: z.string().max(2048) }),
     z.strictObject({ kind: z.literal('messageCommitted'), messageId: id, text: z.string() }),
     z.strictObject({ kind: z.literal('completed') }),
+    z.strictObject({ kind: z.literal('outputCommitted'), file: fileRefSchema }),
     z.strictObject({ kind: z.literal('cancelled') }),
-    z.strictObject({ kind: z.literal('failed'), reason: z.string().min(1).max(512) }),
+    z.strictObject({
+      kind: z.literal('failed'),
+      reason: z.string().min(1).max(512),
+      details: z.json().optional(),
+    }),
     z.strictObject({
       kind: z.literal('operationOutcome'),
       operationId: id,
@@ -100,6 +120,7 @@ const event = z.strictObject({
   ]),
 })
 export type PersistentEvent = z.infer<typeof event>
+export const executionEventData = event.shape.data
 const delta = z.strictObject({
   type: z.literal('messageDelta'),
   executionId: id,
@@ -130,6 +151,17 @@ const snapshot = z.strictObject({
   lastSeq: z.int().nonnegative(),
 })
 const controlFrame = z.union([
+  fileOfferSchema,
+  fileReadSchema,
+  fileGrantSchema,
+  fileReceiptSchema,
+  referencedEventSchema,
+  z.strictObject({
+    type: z.literal('fileProblem'),
+    executionId: id,
+    fileId: id,
+    reason: z.enum(['file_unavailable', 'file_rejected', 'file_quota']),
+  }),
   hello,
   challenge,
   proof,
@@ -146,6 +178,10 @@ const controlFrame = z.union([
     executionId: id,
     operationId: id,
     digest: z.string().regex(/^[0-9a-f]{64}$/),
+    contentDigest: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
   }),
   z.strictObject({
     type: z.literal('operationPermit'),
@@ -158,6 +194,23 @@ const controlFrame = z.union([
     parameters: z.record(z.string(), z.json()),
   }),
   z.strictObject({ type: z.literal('operationDenied'), executionId: id, operationId: id }),
+  z.strictObject({
+    type: z.literal('operationContent'),
+    executionId: id,
+    operationId: id,
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    file: fileRefSchema,
+  }),
+  z.strictObject({
+    type: z.literal('operationPermitRef'),
+    mode: z.enum(['write', 'inspect']),
+    executionId: id,
+    operationId: id,
+    grantId: id,
+    identity: toolIdentity,
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    file: fileRefSchema,
+  }),
 ])
 export type ControlFrame = z.infer<typeof controlFrame>
 

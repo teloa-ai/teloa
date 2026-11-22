@@ -2,7 +2,13 @@ import type { Context } from 'cordis'
 import { approvalDecision, backgroundRequest, grantInput } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { ApprovalStore } from './store.ts'
-export { ApprovalStore, freshDigest, lockOperation, workflowNotice } from './store.ts'
+export {
+  ApprovalStore,
+  freshDigest,
+  lockOperation,
+  separateParameters,
+  workflowNotice,
+} from './store.ts'
 export type { HeldOperation } from './store.ts'
 
 declare module 'cordis' {
@@ -11,9 +17,9 @@ declare module 'cordis' {
   }
 }
 export const approvalsPlugin = {
-  inject: ['database', 'identity', 'http'],
+  inject: ['database', 'identity', 'http', 'files'],
   apply(ctx: Context) {
-    const store = new ApprovalStore(ctx.database)
+    const store = new ApprovalStore(ctx.database, ctx.files)
     ctx.set('approvals', store)
     ctx.http.route(ctx, 'GET', '/api/tool-grants', async ({ request }) => ({
       grants: await store.grants(await ctx.identity.require(request)),

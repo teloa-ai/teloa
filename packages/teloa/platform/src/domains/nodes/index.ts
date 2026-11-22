@@ -22,6 +22,7 @@ import type { Executions } from '../executions/index.ts'
 import { NodeRegistry } from './registry.ts'
 import { authorizeOperation, markDisconnectedOperations } from '../orchestration/index.ts'
 import type { Database } from '../storage/index.ts'
+import type { FileStore } from '../files/index.ts'
 
 export { platformIdentity } from './identity-file.ts'
 
@@ -30,6 +31,7 @@ export class NodeGateway {
   private readonly key: KeyObject
   private readonly executions: Executions
   private readonly db: Database
+  private readonly files: FileStore
   private readonly toolsEnabled = new WeakSet<WebSocket>()
   private scanning = false
   private readonly server = new WebSocketServer({
@@ -41,6 +43,13 @@ export class NodeGateway {
   constructor(ctx: Context, key: KeyObject) {
     this.key = key
     this.db = ctx.database
+    this.files = ctx.files
+    const sendReceipt = (id: string, receipt: Extract<ControlFrame, { type: 'fileReceipt' }>) =>
+      this.socketFor(id)?.send(encodeControl(receipt))
+    this.files.receipts.on('verified', sendReceipt)
+    ctx.on('dispose', () => {
+      this.files.receipts.off('verified', sendReceipt)
+    })
     this.executions = ctx.executions
     this.registry = new NodeRegistry(ctx.database, key)
     ctx.http.upgrade(ctx, controlPath, (request, socket, head) => {
@@ -177,17 +186,53 @@ export class NodeGateway {
   }
   private async incoming(pairing: Pairing, frame: ControlFrame) {
     const b = pairing.binding
-    if (frame.type === 'operationCheck') {
+    if (frame.type === 'fileProblem') {
+      await this.executions.transferProblem(b, frame)
+    } else if (frame.type === 'fileOffer' || frame.type === 'fileRead') {
+      try {
+        const grant =
+          frame.type === 'fileOffer'
+            ? await this.files.offer(b, frame)
+            : await this.files.readGrant(b, frame.executionId, frame.file)
+        this.socketFor(b.nodeId)?.send(encodeControl(grant))
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error
+        const problem = {
+          type: 'fileProblem' as const,
+          executionId: frame.executionId,
+          fileId: frame.file.id,
+          reason: error.status === 429 ? ('file_quota' as const) : ('file_rejected' as const),
+        }
+        this.socketFor(b.nodeId)?.send(encodeControl(problem))
+        await this.executions.transferProblem(b, problem)
+      }
+    } else if (frame.type === 'operationCheck') {
       const socket = this.socketFor(b.nodeId)
       if (!socket || !this.toolsEnabled.has(socket))
         throw new ControlError('tool_capability_required')
-      const permit = await authorizeOperation(this.db, b, frame)
+      const permit = await authorizeOperation(this.db, this.files, b, frame)
       if (socket === this.socketFor(b.nodeId)) socket.send(encodeControl(permit))
     } else if (frame.type === 'event') {
-      const through = await this.executions.record(b, frame)
-      this.socketFor(b.nodeId)?.send(
-        encodeControl({ type: 'received', executionId: frame.executionId, through }),
-      )
+      try {
+        const through = await this.executions.record(b, frame)
+        this.socketFor(b.nodeId)?.send(
+          encodeControl({ type: 'received', executionId: frame.executionId, through }),
+        )
+      } catch (error) {
+        if (
+          !(error instanceof HttpError) ||
+          (frame.data.kind !== 'fileRef' && frame.data.kind !== 'outputCommitted')
+        )
+          throw error
+        const problem = {
+          type: 'fileProblem' as const,
+          executionId: frame.executionId,
+          fileId: frame.data.file.id,
+          reason: 'file_unavailable' as const,
+        }
+        this.socketFor(b.nodeId)?.send(encodeControl(problem))
+        await this.executions.transferProblem(b, problem)
+      }
     } else if (frame.type === 'messageDelta') await this.executions.delta(b, frame)
     else if (frame.type === 'ack') await this.executions.ack(b, frame)
     else if (frame.type === 'snapshot') {
@@ -202,7 +247,7 @@ declare module 'cordis' {
   }
 }
 export const nodesPlugin = {
-  inject: ['database', 'identity', 'http', 'executions'],
+  inject: ['database', 'identity', 'http', 'executions', 'files'],
   apply(ctx: Context, options: { key: KeyObject }) {
     const nodes = new NodeGateway(ctx, options.key)
     ctx.set('nodes', nodes)

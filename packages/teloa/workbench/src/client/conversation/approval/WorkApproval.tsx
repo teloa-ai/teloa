@@ -13,6 +13,8 @@ export function WorkApproval({
   const { locale } = useI18n(),
     chinese = locale.startsWith('zh'),
     words = chinese ? zh : en
+  const parameters = JSON.stringify(record.parameters, null, 2)
+  const abbreviated = parameters.length > 4096
   return (
     <ApprovalPanel
       pending={{
@@ -37,9 +39,16 @@ export function WorkApproval({
             <dt>{chinese ? '执行环境' : 'Environment'}</dt>
             <dd>{record.environmentId}</dd>
           </dl>
-          <details open>
+          {abbreviated && (
+            <p>
+              {chinese ? '参数预览（已截断）' : 'Parameter preview (truncated)'}
+              <br />
+              {parameters.slice(0, 512)}…
+            </p>
+          )}
+          <details open={!abbreviated}>
             <summary>{chinese ? '完整参数' : 'Full parameters'}</summary>
-            <pre>{JSON.stringify(record.parameters, null, 2)}</pre>
+            <pre>{parameters}</pre>
           </details>
           <small>SHA-256 {record.digest}</small>
         </div>

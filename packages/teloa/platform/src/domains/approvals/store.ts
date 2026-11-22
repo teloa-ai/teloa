@@ -6,7 +6,8 @@ import type {
   BackgroundRequest,
   ToolIdentity,
 } from '@teloa/protocol'
-import { canonicalJson, operationDigest } from '@teloa/protocol/node'
+import { canonicalJson, controlLimit, operationDigest } from '@teloa/protocol/node'
+import type { FileStore } from '../files/index.ts'
 import { HttpError } from '../http/index.ts'
 import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
@@ -86,6 +87,19 @@ export function freshDigest(row: HeldOperation) {
     parameters: row.parameters,
   })
 }
+export function separateParameters(row: HeldOperation) {
+  const envelope = {
+    type: 'operationPermit',
+    mode: 'inspect',
+    executionId: row.executionId,
+    operationId: row.operationId,
+    grantId: row.grantId,
+    digest: row.digest,
+    identity: row.tool,
+    parameters: row.parameters,
+  }
+  return Buffer.byteLength(JSON.stringify(envelope)) > controlLimit
+}
 export async function workflowNotice(
   client: PoolClient,
   executionId: string,
@@ -109,8 +123,10 @@ export async function lockOperation(client: PoolClient, executionId: string) {
 
 export class ApprovalStore {
   private readonly database: Database
-  constructor(database: Database) {
+  private readonly files: FileStore
+  constructor(database: Database, files: FileStore) {
     this.database = database
+    this.files = files
   }
   async grant(scope: OwnerScope, call: ToolIdentity & { environmentId: string }) {
     return this.database.transaction(async (client) => {
@@ -272,7 +288,17 @@ export class ApprovalStore {
       )
       await appendWorkbenchChange(client, scope.workspace.id, { kind: 'attentionChanged' })
       await workflowNotice(client, executionId, 'start')
-      return publicRecord(await lockOperation(client, executionId))
+      const row = await lockOperation(client, executionId)
+      if (separateParameters(row))
+        await this.files.publish(
+          client,
+          row,
+          executionId,
+          operationId,
+          { kind: 'parameters', operationId },
+          Buffer.from(canonicalJson(row.parameters)),
+        )
+      return publicRecord(row)
     })
   }
   async list(scope: OwnerScope, conversationId?: string) {
@@ -304,6 +330,8 @@ export class ApprovalStore {
       if (row.approval !== 'pending' && !revoking) throw new HttpError(409, 'decision_conflict')
       if (input.decision === 'approved' && (row.expired || !row.authorized))
         throw new HttpError(409, 'approval_inactive')
+      if (input.decision === 'approved' && separateParameters(row))
+        await this.files.verifyParameters(client, row.executionId, row.operationId, row.parameters)
       await client.query(
         'INSERT INTO approval_decisions(id,approval_id,decision,digest,actor_id,note) VALUES($1,$2,$3,$4,$5,$6)',
         [randomUUID(), id, input.decision, input.digest, scope.userId, input.note],

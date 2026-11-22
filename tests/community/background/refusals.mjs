@@ -65,6 +65,15 @@ export async function verifyRefusals({
     assert.equal((await decide(item.approvalId, item.digest, 'rejected')).status(), 200)
     await settled(item)
   }
+  const large = await create('Approved full parameters', { text: prefix + 'approved suffix' })
+  assert.equal((await decide(large.approvalId, large.digest, 'approved')).status(), 200)
+  await until(
+    () => read(large),
+    (row) => row?.state === 'completed',
+    'verified large approved parameters',
+  )
+  const largeCounts = await counters(target, large.operationId)
+  assert.deepEqual(largeCounts, { writes: 1, queries: 1, records: 1 })
   const unknown = await create('Unavailable external receipt')
   await fault(target, unknown.operationId, 'missing')
   assert.equal((await decide(unknown.approvalId, unknown.digest, 'approved')).status(), 200)
@@ -124,6 +133,7 @@ export async function verifyRefusals({
   return {
     selfApproval: 'denied',
     samePreviewWrongDigest: 'denied',
+    largeApprovedParameters: largeCounts,
     rejectedWrites: 0,
     revokedWrites: 0,
     expiredWrites: 0,

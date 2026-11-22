@@ -57,7 +57,15 @@ try {
   await mkdir(join(temporary, adapter), { recursive: true })
   await cp(join(adapter, 'package.json'), join(temporary, adapter, 'package.json'))
   await mkdir(join(temporary, 'tests/community'), { recursive: true })
-  for (const file of ['node-recovery.test.mjs', 'scripted-node.mjs']) {
+  await mkdir(join(temporary, 'tests/community/background'), { recursive: true })
+  for (const file of [
+    'node-recovery.test.mjs',
+    'file-transfer.test.mjs',
+    'scripted-background.test.mjs',
+    'protocol-fixture.mjs',
+    'scripted-node.mjs',
+    'background/target.mjs',
+  ]) {
     const path = 'tests/community/' + file
     await cp(path, join(temporary, path))
   }
@@ -81,7 +89,12 @@ try {
   if (packages.some((name) => name.startsWith('@deepseek-ai+') || name.startsWith('dsh-context@')))
     throw new Error('DSH entered the offline verification environment')
   console.log('Verified isolated Node protocol environment without DSH or model credentials')
-  run(process.execPath, ['--test', 'tests/community/node-recovery.test.mjs'])
+  run(process.execPath, [
+    '--test',
+    'tests/community/node-recovery.test.mjs',
+    'tests/community/file-transfer.test.mjs',
+    'tests/community/scripted-background.test.mjs',
+  ])
 } finally {
   await rm(temporary, { recursive: true, force: true })
 }

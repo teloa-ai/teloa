@@ -114,6 +114,23 @@ const migrations = [
     kind text NOT NULL CHECK(kind IN ('start','refresh')), lease uuid, lease_until timestamptz, delivered_at timestamptz
   );
   CREATE INDEX workflow_pending ON workflow_notifications(id) WHERE delivered_at IS NULL;`,
+  `CREATE TABLE execution_files (
+    id uuid PRIMARY KEY, execution_id uuid NOT NULL REFERENCES executions, node_id uuid NOT NULL REFERENCES node_bindings,
+    workspace_id uuid NOT NULL REFERENCES workspaces, purpose jsonb NOT NULL, bytes bigint NOT NULL CHECK(bytes>=0),
+    digest text NOT NULL, complete boolean NOT NULL DEFAULT false, linked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+    staged boolean NOT NULL DEFAULT true,touched_at timestamptz NOT NULL DEFAULT now(),cleaned_at timestamptz
+  );
+  CREATE INDEX execution_file_owner ON execution_files(execution_id);
+  CREATE UNIQUE INDEX execution_event_file ON execution_files(execution_id,(purpose->>'eventId')) WHERE purpose->>'kind'='event';
+  CREATE TABLE execution_file_parts (
+    file_id uuid NOT NULL REFERENCES execution_files ON DELETE CASCADE, number integer NOT NULL CHECK(number>=0),
+    bytes integer NOT NULL CHECK(bytes>0), digest text NOT NULL, PRIMARY KEY(file_id,number)
+  );
+  CREATE TABLE execution_file_grants (
+    token_hash text PRIMARY KEY,file_id uuid NOT NULL REFERENCES execution_files ON DELETE CASCADE,
+    direction text NOT NULL CHECK(direction IN ('upload','download')),expires_at timestamptz NOT NULL
+  );
+  CREATE INDEX execution_file_expiry ON execution_file_grants(expires_at);`,
 ]
 
 export async function migrate(client: PoolClient) {

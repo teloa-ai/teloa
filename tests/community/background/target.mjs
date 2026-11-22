@@ -1,13 +1,13 @@
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
-const db = new DatabaseSync('/tmp/registration.sqlite')
+const db = new DatabaseSync(process.env.TELOA_TEST_DATABASE ?? '/tmp/registration.sqlite')
 db.exec(`CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,writes INTEGER NOT NULL DEFAULT 0,queries INTEGER NOT NULL DEFAULT 0,mode TEXT);
 CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY,digest TEXT NOT NULL,receipt TEXT NOT NULL);`)
 const json = (response, code, value) => {
   response.writeHead(code, { 'content-type': 'application/json' })
   response.end(JSON.stringify(value))
 }
-createServer(async (request, response) => {
+const server = createServer(async (request, response) => {
   try {
     const pathname = new URL(request.url, 'http://test.invalid').pathname
     const [, , id] = pathname.split('/')
@@ -67,4 +67,9 @@ createServer(async (request, response) => {
   } catch {
     json(response, 400, {})
   }
-}).listen(9082, '0.0.0.0')
+})
+server.listen(
+  Number(process.env.TELOA_TEST_PORT ?? 9082),
+  process.env.TELOA_TEST_HOST ?? '0.0.0.0',
+  () => process.send?.({ port: server.address().port }),
+)

@@ -24,6 +24,8 @@ import {
   type ChatDriver,
 } from '@teloa/protocol/node'
 import { NodeJournal } from './journal.ts'
+import { NodeTransfers } from './transfers.ts'
+import { backgroundRequest } from '@teloa/protocol'
 import type { OperationDriver, ToolPermit } from './operations.ts'
 export { loadOperationTargets } from './operations.ts'
 export type { OperationDriver, ToolPermit } from './operations.ts'
@@ -33,10 +35,19 @@ export type { ChatTurn, ChatDriver } from '@teloa/protocol/node'
 
 export class TeloaNode {
   private readonly journal: NodeJournal
+  private readonly transfers: NodeTransfers
   readonly pairing: Pairing
   private readonly runChat: ChatDriver
   private readonly operationDriver: OperationDriver | undefined
-  private readonly operations = new Map<string, { operationId: string; digest: string }>()
+  private readonly operations = new Map<
+    string,
+    {
+      operationId: string
+      digest: string
+      contentDigest?: string
+      parameters?: ToolPermit['parameters']
+    }
+  >()
   private readonly operationJobs = new Set<Promise<void>>()
   private readonly jobs = new Map<string, AbortController>()
   private readonly conversationTails = new Map<string, Promise<void>>()
@@ -53,6 +64,7 @@ export class TeloaNode {
     if (publicIdentity(journal.key) !== pairing.nodeKey)
       throw new ControlError('pairing_for_different_node')
     this.journal = journal
+    this.transfers = new NodeTransfers(journal.key, (frame) => this.send(frame))
     this.runChat = runChat
     this.operationDriver = operationDriver
   }
@@ -78,13 +90,15 @@ export class TeloaNode {
     signal?.addEventListener('abort', abort, { once: true })
     try {
       await once(socket, 'open')
-      await this.serveConnection(socket, onReady)
+      const origin = new URL(url.origin)
+      origin.protocol = url.protocol === 'wss:' ? 'https:' : 'http:'
+      await this.serveConnection(socket, onReady, origin)
     } finally {
       signal?.removeEventListener('abort', abort)
       if (socket.readyState === WebSocket.OPEN) socket.close()
     }
   }
-  async serveConnection(socket: WebSocket, onReady?: () => void) {
+  async serveConnection(socket: WebSocket, onReady?: () => void, fileOrigin?: URL) {
     const hello: Hello = {
       type: 'hello',
       nodeId: this.pairing.binding.nodeId,
@@ -119,6 +133,7 @@ export class TeloaNode {
         throw new ControlError('node_not_accepted')
       const old = this.active
       this.active = socket
+      this.transfers.attach(fileOrigin)
       this.lastReplayed.clear()
       old?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
@@ -136,7 +151,10 @@ export class TeloaNode {
       throw error
     } finally {
       clearTimeout(deadline)
-      if (this.active === socket) delete this.active
+      if (this.active === socket) {
+        delete this.active
+        this.transfers.detach()
+      }
       await frames.return(undefined)
     }
   }
@@ -148,7 +166,18 @@ export class TeloaNode {
       if (frame.type !== 'messageDelta') socket.close(1013, 'node_backpressure')
       return
     }
-    socket.send(encodeControl(frame))
+    try {
+      socket.send(encodeControl(frame))
+    } catch (error) {
+      if (
+        error instanceof ControlError &&
+        error.closeCode === 1009 &&
+        frame.type === 'event' &&
+        frame.data.kind !== 'fileRef'
+      ) {
+        this.transfers.offer(frame as PersistentEvent)
+      } else throw error
+    }
   }
   private record(id: string, data: PersistentEvent['data']) {
     this.send(this.journal.append(this.pairing.binding, id, data))
@@ -161,7 +190,61 @@ export class TeloaNode {
   }
   private handle(frame: ControlFrame) {
     const binding = this.pairing.binding
-    if (frame.type === 'received') {
+    if (frame.type === 'fileGrant') {
+      this.transfers.receive(frame)
+    } else if (frame.type === 'fileReceipt') {
+      return
+    } else if (frame.type === 'fileProblem') {
+      this.transfers.unavailable(frame.executionId, frame.fileId)
+    } else if (frame.type === 'operationContent') {
+      const expected = this.operations.get(frame.executionId)
+      if (
+        !expected ||
+        expected.operationId !== frame.operationId ||
+        expected.digest !== frame.digest
+      )
+        throw new ControlError('operation_content_scope_rejected')
+      const connection = this.active
+      void this.transfers
+        .request(frame.executionId, frame.file)
+        .then((bytes) => {
+          if (this.operations.get(frame.executionId) !== expected) return
+          expected.parameters = backgroundRequest.shape.parameters.parse(
+            JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+          )
+          expected.contentDigest = frame.file.digest
+          this.send({
+            type: 'operationCheck',
+            executionId: frame.executionId,
+            operationId: frame.operationId,
+            digest: frame.digest,
+            contentDigest: frame.file.digest,
+          })
+        })
+        .catch(() => {
+          if (this.active === connection && this.operations.get(frame.executionId) === expected)
+            this.send({
+              type: 'fileProblem',
+              executionId: frame.executionId,
+              fileId: frame.file.id,
+              reason: 'file_unavailable',
+            })
+        })
+    } else if (frame.type === 'operationPermitRef') {
+      const expected = this.operations.get(frame.executionId)
+      if (!expected?.parameters || expected.contentDigest !== frame.file.digest)
+        throw new ControlError('verified_parameters_required')
+      this.handle({
+        type: 'operationPermit',
+        executionId: frame.executionId,
+        operationId: frame.operationId,
+        grantId: frame.grantId,
+        digest: frame.digest,
+        identity: frame.identity,
+        mode: frame.mode,
+        parameters: expected.parameters,
+      })
+    } else if (frame.type === 'received') {
       this.journal.acknowledge(binding, frame.executionId, frame.through)
       const last = this.lastReplayed.get(frame.executionId)
       if (last !== undefined && frame.through >= last) this.replay(frame.executionId, frame.through)
@@ -202,6 +285,14 @@ export class TeloaNode {
       if (status === 'rejected') return
       const state = this.journal.snapshot(binding, frame.executionId).state
       if (
+        frame.action.kind === 'startWithFile' &&
+        state === 'accepted' &&
+        !this.jobs.has(frame.executionId)
+      ) {
+        const action = frame.action
+        this.enqueue(frame, action)
+      }
+      if (
         frame.action.kind === 'prepareOperation' &&
         state !== 'finished' &&
         this.operationDriver &&
@@ -225,18 +316,43 @@ export class TeloaNode {
   }
   private enqueue(
     command: ExecutionCommand,
-    input: Extract<ExecutionCommand['action'], { kind: 'start' }>,
+    input: Extract<ExecutionCommand['action'], { kind: 'start' | 'startWithFile' }>,
   ) {
     if (this.queued.has(command.executionId)) return
     this.queued.add(command.executionId)
     const chain = this.conversationTails.get(input.conversationId) ?? Promise.resolve()
     const next = chain
+      .catch(() => {})
       .then(async () => {
         if (
-          this.active?.readyState === WebSocket.OPEN &&
-          this.journal.snapshot(this.pairing.binding, command.executionId).state === 'accepted'
+          this.active?.readyState !== WebSocket.OPEN ||
+          this.journal.snapshot(this.pairing.binding, command.executionId).state !== 'accepted'
         )
+          return
+        if (input.kind === 'start') {
           await this.start(command, input)
+          return
+        }
+        const connection = this.active
+        let text: string
+        try {
+          const data = await this.transfers.request(command.executionId, input.file)
+          text = new TextDecoder('utf-8', { fatal: true }).decode(data)
+        } catch {
+          return
+        }
+        if (
+          this.active === connection &&
+          this.journal.snapshot(this.pairing.binding, command.executionId).state === 'accepted'
+        ) {
+          await this.start(command, {
+            kind: 'start',
+            conversationId: input.conversationId,
+            inputMessageId: input.inputMessageId,
+            replyMessageId: input.replyMessageId,
+            text,
+          })
+        }
       })
       .finally(() => {
         this.queued.delete(command.executionId)
@@ -247,6 +363,7 @@ export class TeloaNode {
     void next.catch(() => this.active?.close(1011, 'node_journal_unavailable'))
   }
   async stop() {
+    this.transfers.detach()
     this.active?.terminate()
     delete this.active
     for (const controller of this.jobs.values()) controller.abort()
@@ -308,14 +425,25 @@ export class TeloaNode {
         onSession: (nativeId) =>
           this.journal.bindSession(this.pairing.binding, input.conversationId, nativeId),
         onText: (delta, reset) => {
-          if (!controller.signal.aborted)
+          if (controller.signal.aborted) return
+          let text = '',
+            first = true
+          const flush = () => {
             this.send({
               type: 'messageDelta',
               executionId: id,
               messageId: input.replyMessageId,
-              text: delta,
-              ...(reset ? { reset: true } : {}),
+              text,
+              ...(first && reset ? { reset: true } : {}),
             })
+            first = false
+            text = ''
+          }
+          for (const letter of delta) {
+            text += letter
+            if (text.length >= 8192) flush()
+          }
+          if (text || first) flush()
         },
       })
       if (controller.signal.aborted) this.record(id, { kind: 'cancelled' })
