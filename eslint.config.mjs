@@ -3,6 +3,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 import prettier from 'eslint-config-prettier/flat'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
+import { importBoundaries } from './scripts/architecture/import-boundaries.mjs'
 
 export default defineConfig(
   globalIgnores([
@@ -34,13 +35,21 @@ export default defineConfig(
     languageOptions: { globals: globals.node },
   },
   {
-    files: ['packages/client/*/src/**/*.{js,jsx,ts,tsx}'],
+    files: [
+      'packages/client/*/src/**/*.{js,jsx,ts,tsx}',
+      'packages/teloa/workbench/src/**/*.{js,jsx,ts,tsx}',
+    ],
     languageOptions: {
       globals: {
         ...Object.fromEntries(Object.keys(globals.node).map((name) => [name, 'off'])),
         ...globals.browser,
       },
     },
+  },
+  {
+    files: ['packages/teloa/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'],
+    plugins: { teloa: { rules: { 'import-boundaries': importBoundaries } } },
+    rules: { 'teloa/import-boundaries': 'error' },
   },
   prettier,
 )

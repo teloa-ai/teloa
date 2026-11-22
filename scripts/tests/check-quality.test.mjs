@@ -38,7 +38,14 @@ function fixture(t, files = {}) {
     )
     return git('rev-parse', 'HEAD')
   }
-  for (const name of ['.gitignore', '.prettierignore', '.prettierrc.json', 'eslint.config.mjs']) {
+  for (const name of [
+    '.gitignore',
+    '.prettierignore',
+    '.prettierrc.json',
+    'eslint.config.mjs',
+    'scripts/architecture/workspace.mjs',
+    'scripts/architecture/import-boundaries.mjs',
+  ]) {
     write(name, readFileSync(join(project, name), 'utf8'))
   }
   for (const [name, text] of Object.entries(files)) write(name, text)
@@ -143,4 +150,84 @@ test('Node globals are available to scripts but not browser JavaScript', (t) => 
   const result = repo.run()
   assert.equal(result.status, 1, result.stdout + result.stderr)
   assert.match(result.stdout, /no-undef/)
+})
+
+test('workspace boundaries check resolved aliases, public services, load forms and runtime dependencies', (t) => {
+  const manifest = (name, extra = {}) =>
+    JSON.stringify({ name, type: 'module', exports: './src/index.ts', ...extra }, null, 2) + '\n'
+  const repos = 'packages/teloa/'
+  const repo = fixture(t, {
+    'packages/old/package.json': manifest('@teloa/old'),
+    'packages/old/src/index.ts': 'export type Old = string\n',
+    [repos + 'protocol/package.json']: manifest('@teloa/protocol'),
+    [repos + 'protocol/src/index.ts']: 'export type Message = string\n',
+    [repos + 'node-dsh-adapter/package.json']: manifest('@teloa/node-dsh-adapter'),
+    [repos + 'node-dsh-adapter/src/index.ts']: 'export const adapter = true\n',
+    [repos + 'node/package.json']: manifest('@teloa/node'),
+    [repos + 'platform/package.json']: manifest('@teloa/platform'),
+    [repos + 'platform/src/index.ts']: 'export const host = true\n',
+    [repos + 'platform/src/domains/identity/index.ts']: 'export const authorized = true\n',
+    [repos + 'platform/src/domains/identity/private.ts']: 'export const secret = true\n',
+    [repos + 'workbench/package.json']: manifest('@teloa/workbench'),
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: {
+        moduleResolution: 'bundler',
+        module: 'ESNext',
+        paths: {
+          '@teloa/protocol': ['./packages/teloa/protocol/src/index.ts'],
+          '@teloa/node-dsh-adapter': ['./packages/teloa/node-dsh-adapter/src/index.ts'],
+          '#old': ['./packages/old/src/index.ts'],
+        },
+      },
+    }),
+  })
+  repo.write(repos + 'workbench/src/client.ts', "export type { Message } from '@teloa/protocol'\n")
+  repo.write(repos + 'node/src/runtime.ts', "export { adapter } from '@teloa/node-dsh-adapter'\n")
+  repo.write(
+    repos + 'platform/src/domains/tasks/authorize.ts',
+    "export { authorized } from '../identity/index.ts'\n",
+  )
+  const good = repo.run()
+  assert.equal(good.status, 0, good.stdout + good.stderr)
+  repo.commit()
+  const samples = {
+    'workbench/src/old-by-name.ts': "export * from '@teloa/old/private'\n",
+    'platform/src/old-by-path.ts': "export * from '../../../old/src/index.ts'\n",
+    'workbench/src/old-type.ts': "export type Value = import('#old').Old\n",
+    'platform/src/old-dynamic.ts': "export const load = () => import('#old')\n",
+    'node/src/old.cjs': "module.exports = require('@teloa/old')\n",
+    'platform/src/domains/tasks/private.ts': "export { secret } from '../identity/private.ts'\n",
+    'protocol/src/reverse.ts': "export type { Host } from '@teloa/platform'\n",
+    'platform/src/engine.ts': "export type { Context } from '@deepseek-ai/cordis'\n",
+    'workbench/src/context.ts': "export * from 'dsh-context'\n",
+    'platform/src/installed-engine.ts':
+      "export * from '../node_modules/@deepseek-ai/dsh/lib/index.js'\n",
+    'platform/src/adapter.ts': "export * from '@teloa/node-dsh-adapter'\n",
+  }
+  for (const [file, code] of Object.entries(samples)) repo.write(repos + file, code)
+  const bad = repo.run()
+  assert.notEqual(bad.status, 0)
+  for (const file of Object.keys(samples))
+    assert.ok(bad.stdout.includes(file), file + '\n' + bad.stdout)
+  assert.equal(
+    (bad.stdout.match(/teloa\/import-boundaries/g) ?? []).length,
+    Object.keys(samples).length,
+  )
+
+  // An npm alias inside a third-party dependency must not smuggle an engine into the server.
+  repo.write(
+    repos + 'platform/package.json',
+    manifest('@teloa/platform', { dependencies: { transport: '1.0.0' } }),
+  )
+  repo.write(
+    repos + 'platform/node_modules/transport/package.json',
+    manifest('transport', { dependencies: { runtime: 'npm:@deepseek-ai/dsh@1.0.0' } }),
+  )
+  repo.write(
+    repos + 'platform/node_modules/transport/node_modules/runtime/package.json',
+    manifest('@deepseek-ai/dsh'),
+  )
+  const indirect = repo.run()
+  assert.notEqual(indirect.status, 0)
+  assert.match(indirect.stderr, /platform → transport → runtime/)
 })

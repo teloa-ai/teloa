@@ -85,6 +85,9 @@ jobs:
       - run: pnpm test:quality
         if: matrix.suite == 'checks'
       - run: pnpm build
+      - name: Verify independent platform sessions and module lifecycle
+        if: matrix.suite == 'checks'
+        run: pnpm test:platform
       - run: pnpm check:client
         if: matrix.suite == 'checks'
       - run: pnpm check:dsh
@@ -128,6 +131,9 @@ jobs:
         if: matrix.suite == 'bindings'
         timeout-minutes: 25
         run: node --test --test-shard=${{ matrix.shard }}/4 --test-concurrency=2 --test-timeout=180000 packages/client/ui-workbench/tests/*.test.ts packages/client/ui-workbench/tests/*.test.mjs
+      - name: Sign in through the packaged community workbench
+        if: matrix.suite == 'bindings' && matrix.shard == 1
+        run: node --test tests/community/workbench-login.test.mjs
       - name: Configure Docker socket for isolated tests
         if: matrix.suite != 'bindings'
         run: |

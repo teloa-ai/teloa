@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { test } from 'node:test'
+import { promisify } from 'node:util'
+import { PostgreSqlContainer } from '@testcontainers/postgresql'
+import { firefox } from 'playwright'
+
+const exec = promisify(execFile)
+test(
+  'the original workbench signs in through a separately packaged platform without DSH or Node',
+  { timeout: 180_000 },
+  async (t) => {
+    const temporary = await mkdtemp(join(tmpdir(), 'teloa-platform-package-'))
+    const target = join(temporary, 'release')
+    const staging = join(temporary, 'workspace')
+    let database, child, exited
+    t.after(async () => {
+      try {
+        if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+        if (exited) await exited
+      } finally {
+        try {
+          if (database) await database.stop()
+        } finally {
+          await rm(temporary, { recursive: true, force: true })
+        }
+      }
+    })
+    await mkdir(staging)
+    for (const file of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml'])
+      await cp(file, join(staging, file))
+    for (const name of ['platform', 'protocol']) {
+      const folder = 'packages/teloa/' + name
+      await mkdir(join(staging, folder), { recursive: true })
+      for (const file of ['package.json', 'lib'])
+        await cp(join(folder, file), join(staging, folder, file), { recursive: true })
+    }
+    await exec('pnpm', ['--filter', '@teloa/platform', 'deploy', '--legacy', '--prod', target], {
+      cwd: staging,
+    })
+    const env = { ...process.env, TELOA_WORKBENCH_DIR: resolve('packages/teloa/workbench/dist') }
+    delete env.NODE_PATH
+    const { stdout } = await exec(
+      process.execPath,
+      [
+        '--input-type=commonjs',
+        '-e',
+        "for(const id of ['@deepseek-ai/dsh','@deepseek-ai/cordis','@teloa/node-dsh-adapter']){try{require.resolve(id);process.exitCode=1}catch(e){if(e.code!=='MODULE_NOT_FOUND')throw e}};console.log('isolated')",
+      ],
+      { cwd: target, env },
+    )
+    assert.match(stdout, /isolated/)
+    database = await new PostgreSqlContainer('postgres:16.15-alpine').start()
+    const webenv = { ...env, TELOA_DATABASE_URL: database.getConnectionUri() }
+    const { stdout: proof } = await exec(process.execPath, ['lib/server.js', 'setup-code'], {
+      cwd: target,
+      env: webenv,
+    })
+    child = spawn(process.execPath, ['lib/server.js', 'serve', '--port', '0'], {
+      cwd: target,
+      env: webenv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    exited = once(child, 'exit')
+    let stderr = ''
+    child.stderr.on('data', (s) => {
+      stderr += s
+    })
+    const lines = createInterface({ input: child.stdout })
+    let base = ''
+    for await (const line of lines) {
+      const match = line.match(/listening on (127\.0\.0\.1:\d+)/)
+      if (match) {
+        base = 'http://' + match[1]
+        break
+      }
+    }
+    assert.ok(base, stderr)
+    const browser = await firefox.launch({ headless: true })
+    try {
+      const page = await browser.newPage({ locale: 'zh-CN' })
+      const errors = []
+      page.on('pageerror', (err) => errors.push(err.message))
+      await page.goto(base)
+      await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel('部署初始化码', { exact: false }).fill(proof.trim())
+      await dialog.getByLabel('密码', { exact: true }).fill('browser test password')
+      await dialog.getByRole('button', { name: '设置登录密码' }).click()
+      await page.locator('header').getByRole('button', { name: '账号', exact: true }).waitFor()
+      const state = await page.evaluate(async () => (await fetch('/api/session')).json())
+      assert.equal(state.status, 'signed-in')
+      await page.reload()
+      await page.locator('header').getByRole('button', { name: '账号', exact: true }).click()
+      await page.getByRole('button', { name: '退出登录', exact: true }).click()
+      await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
+      await page
+        .getByRole('dialog')
+        .getByLabel('密码', { exact: true })
+        .fill('browser test password')
+      await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
+      await page.locator('header').getByRole('button', { name: '账号', exact: true }).waitFor()
+      const again = await page.evaluate(async () => (await fetch('/api/session')).json())
+      assert.equal(again.userId, state.userId)
+      assert.equal(again.workspace.generalTeamId, state.workspace.generalTeamId)
+      assert.notEqual(again.sessionId, state.sessionId)
+      assert.deepEqual(errors, [])
+    } finally {
+      await browser.close()
+    }
+  },
+)

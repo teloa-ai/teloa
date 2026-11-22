@@ -1,0 +1,37 @@
+import { realpathSync } from 'node:fs'
+import { isAbsolute, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { defineConfig } from 'vite'
+import { isInstalledEngineFile, within, workspacePackages } from './workspace.mjs'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const packages = workspacePackages(root)
+export default defineConfig({
+  plugins: [
+    {
+      name: 'teloa-workbench-inputs',
+      generateBundle() {
+        const inputs = new Set()
+        for (const module of this.getModuleIds()) {
+          const path = module.replace(/^\0/, '').split('?')[0]
+          if (!isAbsolute(path)) continue
+          const actual = realpathSync.native(path)
+          const owner = packages.find((pkg) => within(actual, pkg.dir))
+          const name = relative(root, actual)
+          if (
+            (owner && !['protocol', 'workbench'].includes(owner.role)) ||
+            isInstalledEngineFile(actual) ||
+            within(actual, resolve(root, '.runtime'))
+          )
+            this.error('Unexpected workbench input: ' + name)
+          inputs.add(name)
+        }
+        this.emitFile({
+          type: 'asset',
+          fileName: '.teloa-inputs.json',
+          source: JSON.stringify([...inputs].sort(), null, 2),
+        })
+      },
+    },
+  ],
+})

@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process'
-import { lstatSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { checkRuntimeDependencies } from './architecture/workspace.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -75,15 +76,49 @@ function runTool(root, name, args, files) {
 
 export function checkQuality(options = {}) {
   const { root, files } = selectFiles(options)
-  if (!files.length) {
+  const hasNewPackages = existsSync(resolve(root, 'packages/teloa'))
+  const packageErrors = hasNewPackages ? checkRuntimeDependencies(root) : []
+  for (const error of packageErrors) console.error(error)
+  // Dependency metadata and resolution options can invalidate untouched imports.
+  const changedStructure = (file) =>
+    /(^|\/)(package\.json|pnpm-(lock|workspace)\.yaml|tsconfig[^/]*\.json|eslint\.config\.mjs)$/.test(
+      file,
+    ) || file.startsWith('scripts/architecture/')
+  const removed = hasNewPackages
+    ? [
+        ...git(root, [
+          'diff',
+          '--no-renames',
+          '--name-only',
+          '-z',
+          '--diff-filter=D',
+          'HEAD',
+        ]).split('\0'),
+        ...(options.base
+          ? git(root, [
+              'diff',
+              '--no-renames',
+              '--name-only',
+              '-z',
+              '--diff-filter=D',
+              options.base + '...HEAD',
+            ]).split('\0')
+          : []),
+      ]
+    : []
+  const lintAllNew = hasNewPackages && [...files, ...removed].some(changedStructure)
+  if (!files.length && !lintAllNew && !packageErrors.length) {
     console.log('Quality check: no changed files; skipped.')
     return 0
   }
   console.log(`Quality check: ${files.length} selected files (${options.all ? 'all' : 'changed'}).`)
   const format = runTool(root, 'prettier', ['--check', '--ignore-unknown'], files)
   const scripts = files.filter((file) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file))
-  const lint = runTool(root, 'eslint', ['--max-warnings', '0', '--no-warn-ignored'], scripts)
-  return Math.max(format, lint)
+  const inputs = lintAllNew
+    ? [...scripts.filter((file) => !file.startsWith('packages/teloa/')), 'packages/teloa']
+    : scripts
+  const lint = runTool(root, 'eslint', ['--max-warnings', '0', '--no-warn-ignored'], inputs)
+  return Math.max(format, lint, packageErrors.length ? 1 : 0)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

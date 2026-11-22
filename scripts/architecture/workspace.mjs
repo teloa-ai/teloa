@@ -1,0 +1,99 @@
+import { existsSync, globSync, readFileSync, realpathSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+
+export const readManifest = (filename) => JSON.parse(readFileSync(filename, 'utf8'))
+
+export function workspacePackages(root) {
+  const locations = globSync(
+    ['packages/*/package.json', 'packages/client/*/package.json', 'packages/teloa/*/package.json'],
+    { cwd: root },
+  )
+  return locations.map((location) => {
+    const dir = realpathSync(resolve(root, dirname(location)))
+    const manifest = readManifest(join(dir, 'package.json'))
+    return {
+      dir,
+      manifest,
+      role: location.startsWith('packages/teloa/') ? location.split('/')[2] : 'legacy',
+    }
+  })
+}
+
+export function within(path, dir) {
+  const rel = relative(dir, path)
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !rel.startsWith(sep))
+}
+
+export const isEngine = (name) => name.startsWith('@deepseek-ai/') || name === 'dsh-context'
+
+// A relative path or a TypeScript alias can resolve straight into an installed package.
+export function isInstalledEngineFile(file) {
+  return /\/node_modules\/(?:@deepseek-ai\/|dsh-context(?:\/|$))/.test(file.split(sep).join('/'))
+}
+
+const allowed = {
+  protocol: [],
+  workbench: ['protocol'],
+  platform: ['protocol'],
+  worker: ['protocol', 'platform'],
+  node: ['protocol', 'node-dsh-adapter'],
+  'node-dsh-adapter': ['protocol'],
+}
+
+export function forbiddenLayer(from, to) {
+  if (to === 'legacy') return '旧包不能由新代码导入'
+  if (from === to || allowed[from]?.includes(to)) return null
+  return '依赖方向不允许'
+}
+
+function installedManifest(from, name) {
+  const req = createRequire(join(from, 'package.json'))
+  for (const dir of req.resolve.paths(name) ?? []) {
+    const file = join(dir, name, 'package.json')
+    if (existsSync(file)) return realpathSync(file)
+  }
+}
+
+export function checkRuntimeDependencies(root) {
+  const packages = workspacePackages(root)
+  const byDir = new Map(packages.map((pkg) => [pkg.dir, pkg]))
+  const errors = []
+  for (const origin of packages.filter((p) => p.role !== 'legacy')) {
+    const seen = new Set()
+    function visit(dir, manifest, chain) {
+      if (seen.has(dir)) return
+      seen.add(dir)
+      for (const name of Object.keys({
+        ...manifest.dependencies,
+        ...manifest.optionalDependencies,
+        ...manifest.peerDependencies,
+      })) {
+        const target = installedManifest(dir, name)
+        const next = [...chain, name]
+        if (!target) {
+          if (
+            !manifest.optionalDependencies?.[name] &&
+            !manifest.peerDependenciesMeta?.[name]?.optional
+          ) {
+            errors.push(next.join(' → ') + '：依赖未安装')
+          }
+          continue
+        }
+        const actual = readManifest(target)
+        const targetDir = dirname(target)
+        const workspace = byDir.get(targetDir)
+        // A legal Node → adapter edge starts a separate dependency tree owned by the adapter.
+        if (workspace && !forbiddenLayer(origin.role, workspace.role)) continue
+        const reason = workspace ? forbiddenLayer(origin.role, workspace.role) : null
+        if (reason || (isEngine(actual.name) && origin.role !== 'node-dsh-adapter')) {
+          errors.push(next.join(' → ') + '：' + (reason ?? 'DSH 依赖只属于 Node 适配器'))
+        } else {
+          visit(targetDir, actual, next)
+        }
+      }
+    }
+    visit(origin.dir, origin.manifest, [origin.manifest.name])
+  }
+  return errors
+}

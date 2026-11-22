@@ -2,6 +2,7 @@
 packages:
   - packages/*
   - packages/client/*
+  - packages/teloa/*
 packageExtensions:
   "@deepseek-ai/dsh-client-store@0.2.1-rc.2":
     dependencies:
@@ -377,12 +378,12 @@ minimumReleaseAgeExclude:
   - "@deepseek-ai/node-addon-system-linux-x64@0.1.2"
   - "@deepseek-ai/schemastery@3.18.5"
   - dsh-context@0.65.0
-  - '@deepseek-ai/dsh-client-ui-deepseek-model-label-1017@0.2.1-rc.2'
-  - '@deepseek-ai/dsh-client-ui-plugin-market@0.2.1-rc.2'
-  - '@deepseek-ai/dsh-experimental-plugin-market-bundle@0.2.1-rc.2'
-  - '@deepseek-ai/dsh-plugin-market-index@0.2.1-rc.2'
-  - '@deepseek-ai/dsh-plugin-market@0.2.1-rc.2'
-  - '@deepseek-ai/dsh-web-deepseek-api@0.2.1-rc.2'
+  - "@deepseek-ai/dsh-client-ui-deepseek-model-label-1017@0.2.1-rc.2"
+  - "@deepseek-ai/dsh-client-ui-plugin-market@0.2.1-rc.2"
+  - "@deepseek-ai/dsh-experimental-plugin-market-bundle@0.2.1-rc.2"
+  - "@deepseek-ai/dsh-plugin-market-index@0.2.1-rc.2"
+  - "@deepseek-ai/dsh-plugin-market@0.2.1-rc.2"
+  - "@deepseek-ai/dsh-web-deepseek-api@0.2.1-rc.2"
 overrides:
   "@deepseek-ai/cordis": "4.0.5"
   "@deepseek-ai/cordis-plugin-group": "1.0.5"

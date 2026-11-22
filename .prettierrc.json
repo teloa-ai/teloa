@@ -3,5 +3,11 @@
   "semi": false,
   "tabWidth": 2,
   "printWidth": 100,
-  "endOfLine": "lf"
+  "endOfLine": "lf",
+  "overrides": [
+    {
+      "files": "pnpm-workspace.yaml",
+      "options": { "singleQuote": false }
+    }
+  ]
 }

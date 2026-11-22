@@ -1,0 +1,12 @@
+export type WorkbenchView =
+  | 'home'
+  | 'attention'
+  | 'messages'
+  | 'team'
+  | 'spaces'
+  | 'market'
+  | 'resources'
+  | 'tasks'
+  | 'plans'
+  | 'projects'
+  | 'settings'

@@ -1,0 +1,30 @@
+{
+  "name": "@teloa/platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "dependencies": {
+    "@teloa/protocol": "workspace:*",
+    "cordis": "3.18.1",
+    "pg": "8.23.0"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "@testcontainers/postgresql": "10.28.0"
+  },
+  "scripts": {
+    "platform": "node lib/server.js",
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "files": [
+    "lib"
+  ]
+}

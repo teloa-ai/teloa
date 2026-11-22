@@ -21,3 +21,9 @@
 | 通过固定包清单与安装包元数据比对 DSH 的 `dsh-client-ui-*` 包，抽查模块声明，再核对当前装配清单所选界面补丁                                                                   | 57 个具名 UI 包可解析到固定版本，其中 39 个关键组件找到具体类型声明。3 份前端 `lib/client.js` 补丁均在本基准装配清单。发布包、启用状态和实际画面分别核对    |
 | `openspec validate --all --strict --json`、`openspec status --change migrate-workbench-interface`、`openspec instructions apply --change migrate-workbench-interface --json` | 3 个活动变更及 1 份现行规范结构全部通过。新提案 4 份规划产物齐备，16 项实施任务完成 0 项                                                                    |
 | 本地相对链接、Markdown 标题/行锚点、从 `docs/index.md` 的可达性和英文文件名。`pnpm check:quality --base c7d88108`、`git diff --cached --check`                               | 架构文档与两份关联计划的链接、锚点和文档导航通过。变更文件通过格式检查与 Git 差异检查                                                                       |
+
+## 首批迁入的原访客界面 · 2026-11-22
+
+S01 和 W01 的访客入口按 `61192a3b` 的 `packages/client/ui-workbench/src` 取材。迁入 `packages/teloa/workbench/src` 的组件与资源包括原 `guest.tsx`、导航、设置外壳、焦点处理、CSS、品牌图和语言目录。访客挂载、取消后保留输入、随浏览器切换外观的代码沿用原实现。导航视图类型和访客翻译接口提取为本地契约，显示名规范化函数取自同基线的 `packages/contract/src/personal-profile.ts`。原来只适用于 Mac 的执行位置提示改为所选环境。登录与首次设密走独立平台的账号服务。
+
+`pnpm build:workbench` 的 Rollup 输入清单记录了 1,958 个文件，其中 127 个来自工作台源码，DSH 包为零。Firefox 在单独打包的平台上验证设密、刷新保持登录、退出及重新登录。复现命令在[骨架验证记录](../establish-execution-skeleton/verification.md)。未据此勾选整页、登录后主工作台或完整的源码盘点。

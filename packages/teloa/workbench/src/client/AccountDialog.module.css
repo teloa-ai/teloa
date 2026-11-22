@@ -1,0 +1,42 @@
+.dialog {
+  width: min(380px, 88vw);
+  box-sizing: border-box;
+  color: CanvasText;
+  background: Canvas;
+  border: 1px solid #8886;
+  border-radius: 14px;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+  padding: 24px;
+}
+.dialog::backdrop {
+  background: #18181855;
+}
+.dialog h2 {
+  font-size: 20px;
+  margin: 0 0 16px;
+}
+.dialog label {
+  display: grid;
+  gap: 5px;
+  margin: 12px 0;
+}
+.dialog input,
+.dialog button {
+  font: inherit;
+  color: inherit;
+  background: Canvas;
+  border: 1px solid #8888;
+  padding: 7px 10px;
+  border-radius: 6px;
+}
+.dialog footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+.dialog small {
+  opacity: 0.8;
+}
