@@ -38,37 +38,80 @@ export class NodeRegistry {
       (body.teamId !== undefined && body.teamId !== null && typeof body.teamId !== 'string')
     )
       throw new HttpError(400, 'invalid_node_pairing')
-    const team = body.teamId ?? null
-    return this.db.transaction(async (client) => {
-      if (team !== null) {
-        const target = await client.query(
-          'SELECT id FROM teams WHERE id::text=$1 AND workspace_id=$2',
-          [team, scope.workspace.id],
-        )
-        if (!target.rowCount) throw new HttpError(404, 'team_not_found')
-      }
-      const inserted = await client.query<Registered>(
-        `INSERT INTO node_bindings(node_id,platform_id,owner_id,workspace_id,environment_id,team_id,public_key)
+    const team = typeof body.teamId === 'string' ? body.teamId : null
+    const key = publicKeyText.parse(body.nodeKey)
+    return this.db.transaction((client) => this.registerIn(client, scope, key, team))
+  }
+  private async registerIn(client: PoolClient, scope: Scope, nodeKey: string, team: string | null) {
+    if (team !== null) {
+      const target = await client.query(
+        'SELECT id FROM teams WHERE id::text=$1 AND workspace_id=$2',
+        [team, scope.workspace.id],
+      )
+      if (!target.rowCount) throw new HttpError(404, 'team_not_found')
+    }
+    const inserted = await client.query<Registered>(
+      `INSERT INTO node_bindings(node_id,platform_id,owner_id,workspace_id,environment_id,team_id,public_key)
         SELECT $1,platform_id,$2,$3,$4,$5,$6 FROM platform_node_identity WHERE singleton
         ON CONFLICT(public_key) WHERE revoked_at IS NULL DO NOTHING RETURNING ` + columns,
-        [randomUUID(), scope.userId, scope.workspace.id, randomUUID(), team, body.nodeKey],
+      [randomUUID(), scope.userId, scope.workspace.id, randomUUID(), team, nodeKey],
+    )
+    const row =
+      inserted.rows[0] ??
+      (
+        await client.query<Registered>(
+          'SELECT ' + columns + ' FROM node_bindings WHERE public_key=$1 AND revoked_at IS NULL',
+          [nodeKey],
+        )
+      ).rows[0]
+    if (
+      !row ||
+      row.userId !== scope.userId ||
+      row.workspaceId !== scope.workspace.id ||
+      row.teamId !== team
+    )
+      throw new HttpError(409, 'node_key_already_paired')
+    return this.pairing(row)
+  }
+  /** Only trusted deployment configuration can designate this first-install identity. */
+  async provisionDefault(nodeKey: string): Promise<Pairing | 'waiting' | 'revoked'> {
+    if (!publicKeyText.safeParse(nodeKey).success)
+      throw new Error('Invalid provisioned Node identity')
+    return this.db.transaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(1834771601, 3)')
+      const known = (
+        await client.query<Registered & { revoked_at: Date | null }>(
+          'SELECT ' + columns + ',revoked_at FROM node_bindings WHERE deployment_default',
+        )
+      ).rows[0]
+      if (known) {
+        if (known.nodeKey !== nodeKey)
+          throw new Error('Default Node identity differs from the enrolled identity')
+        const { revoked_at, ...binding } = known
+        if (revoked_at) return 'revoked'
+        return this.pairing(binding)
+      }
+      const owner = (
+        await client.query<{ user_id: string; workspace_id: string }>(
+          'SELECT owner_id AS user_id,id AS workspace_id FROM workspaces',
+        )
+      ).rows[0]
+      if (!owner) return 'waiting'
+      const withdrawn = await client.query(
+        'SELECT 1 FROM node_bindings WHERE public_key=$1 AND revoked_at IS NOT NULL',
+        [nodeKey],
       )
-      const row =
-        inserted.rows[0] ??
-        (
-          await client.query<Registered>(
-            'SELECT ' + columns + ' FROM node_bindings WHERE public_key=$1 AND revoked_at IS NULL',
-            [body.nodeKey],
-          )
-        ).rows[0]
-      if (
-        !row ||
-        row.userId !== scope.userId ||
-        row.workspaceId !== scope.workspace.id ||
-        row.teamId !== team
+      if (withdrawn.rowCount) return 'revoked'
+      const paired = await this.registerIn(
+        client,
+        { userId: owner.user_id, workspace: { id: owner.workspace_id } },
+        nodeKey,
+        null,
       )
-        throw new HttpError(409, 'node_key_already_paired')
-      return this.pairing(row)
+      await client.query('UPDATE node_bindings SET deployment_default=true WHERE node_id=$1', [
+        paired.binding.nodeId,
+      ])
+      return paired
     })
   }
   async active(nodeId: string): Promise<Pairing | undefined> {
@@ -87,7 +130,9 @@ export class NodeRegistry {
           columns +
           ` FROM node_bindings WHERE owner_id=$1 AND workspace_id=$2
       AND team_id IS NULL AND revoked_at IS NULL AND ($3::uuid IS NULL OR environment_id=$3)
-      ORDER BY created_at,node_id LIMIT 1`,
+      AND ($3::uuid IS NOT NULL OR deployment_default OR NOT EXISTS(
+        SELECT 1 FROM node_bindings WHERE owner_id=$1 AND workspace_id=$2 AND deployment_default))
+      ORDER BY deployment_default DESC,created_at,node_id LIMIT 1`,
         [scope.userId, scope.workspace.id, environmentId],
       )
     ).rows[0]

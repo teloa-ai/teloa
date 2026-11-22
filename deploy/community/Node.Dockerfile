@@ -15,7 +15,7 @@ RUN pnpm --filter @teloa/node... build && pnpm --filter @teloa/node deploy --leg
 FROM ${NODE_IMAGE}
 WORKDIR /opt/teloa/node
 COPY --from=build /opt/release ./
-RUN mkdir -p /var/lib/teloa/node /work && chown node:node /var/lib/teloa/node /work
+RUN mkdir -p /var/lib/teloa/node /var/lib/teloa/enrollment /work && chown node:node /var/lib/teloa/node /var/lib/teloa/enrollment /work
 ENV TELOA_NODE_DATABASE=/var/lib/teloa/node/journal.sqlite TELOA_DSH_HOME=/var/lib/teloa/node/dsh TELOA_NODE_WORKSPACE=/work
 USER node
 ENTRYPOINT ["node", "/opt/teloa/node/lib/cli.js"]

@@ -11,12 +11,12 @@
 - [x] 1.1 将实际用到的新职责包登记到 pnpm workspace，随首批包把新旧包、层间和领域间的导入限制接入 ESLint 及 CI。用允许和拒绝样例执行 `pnpm check:quality`，检查实际解析目标。[SK-01](acceptance.md#sk-01)
 - [ ] 1.2 用上游 Cordis 装配平台功能模块，按 [D1 前端迁移基准](../../../docs/architecture/entrypoints/d1-workbench-architecture.md#前端迁移基准)将骨架所需的原工作台界面接到独立 React 入口。检查平台运行依赖和前端构建输入，在没有 DSH 和在线 Node 的平台环境从正常入口启动。停用再装配一个模块，验证其监听只触发一次。记下启动命令。[SK-01](acceptance.md#sk-01) · [SK-02](acceptance.md#sk-02)
 - [x] 1.3 做通首次设密、登录、工作空间与通用团队初始化，以及已确认对话的业务库存取。用空库重启、已知历史、未登录和已撤销会话验证登录与历史读取。[SK-02](acceptance.md#sk-02)
-- [ ] 1.4 实现骨架所用的 Teloa 执行契约和 Node 协议，并在第一批交付使用同一协议的脚本模拟端。用独立测试身份验证配对、目标归属、持久登记及连续回执，覆盖临时回复、丢回执、乱序和重复。将离线命令及固定脚本接入 CI。[SK-03](acceptance.md#sk-03)
+- [x] 1.4 实现骨架所用的 Teloa 执行契约和 Node 协议，并在第一批交付使用同一协议的脚本模拟端。用独立测试身份验证配对、目标归属、持久登记及连续回执，覆盖临时回复、丢回执、乱序和重复。将离线命令及固定脚本接入 CI。[SK-03](acceptance.md#sk-03)
 
 ## 2. 从浏览器走通真实助手对话
 
-- [ ] 2.1 在 `packages/teloa/node-dsh-adapter/` 建立 `@teloa/node-dsh-adapter`，在默认 Compose 中接好平台与助手私有 Node 的启动和配对。由 Node 用该包接入固定的 DSH 基线和可用模型，记录版本。检查真实事件能转换为临时文字与已确认消息，助手容器也未获得平台主密钥、数据库或容器管理权限。[SK-01](acceptance.md#sk-01) · [SK-04](acceptance.md#sk-04)
-- [ ] 2.2 接通浏览器发送、共享订阅和平台历史补读。先用模拟 Node 验证同一请求重试返回原执行、同号异参被拒绝，以及流式输出、跨标签页共享、撤权后拒绝订阅、刷新和离线读回，再用真实助手完成同样的对话。保留消息号、执行号及网络记录。[SK-03](acceptance.md#sk-03) · [SK-04](acceptance.md#sk-04)
+- [x] 2.1 在 `packages/teloa/node-dsh-adapter/` 建立 `@teloa/node-dsh-adapter`，在默认 Compose 中接好平台与助手私有 Node 的启动和配对。由 Node 用该包接入固定的 DSH 基线和可用模型，记录版本。检查真实事件能转换为临时文字与已确认消息，助手容器也未获得平台主密钥、数据库或容器管理权限。[SK-01](acceptance.md#sk-01) · [SK-04](acceptance.md#sk-04)
+- [x] 2.2 接通浏览器发送、共享订阅和平台历史补读。先用模拟 Node 验证同一请求重试返回原执行、同号异参被拒绝，以及流式输出、跨标签页共享、撤权后拒绝订阅、刷新和离线读回，再用真实助手完成同样的对话。保留消息号、执行号及网络记录。[SK-03](acceptance.md#sk-03) · [SK-04](acceptance.md#sk-04)
 
 ## 3. 把一次本人批准的后台操作接到 Temporal
 

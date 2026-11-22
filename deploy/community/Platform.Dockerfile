@@ -21,7 +21,7 @@ FROM ${NODE_IMAGE}
 WORKDIR /opt/teloa/platform
 COPY --from=build /opt/release ./
 COPY --from=build /src/packages/teloa/workbench/dist /opt/teloa/workbench
-RUN mkdir -p /var/lib/teloa/platform && chown node:node /var/lib/teloa/platform
+RUN mkdir -p /var/lib/teloa/platform /var/lib/teloa/pairings && chown node:node /var/lib/teloa/platform /var/lib/teloa/pairings
 ENV TELOA_HOST=0.0.0.0 TELOA_WORKBENCH_DIR=/opt/teloa/workbench TELOA_PLATFORM_IDENTITY_FILE=/var/lib/teloa/platform/node-signing.key
 USER node
 ENTRYPOINT ["node", "/opt/teloa/platform/lib/server.js"]

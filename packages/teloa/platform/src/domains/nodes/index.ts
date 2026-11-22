@@ -197,3 +197,4 @@ export const nodesPlugin = {
     })
   },
 }
+export { publishDefaultPairing } from './deployment-enrollment.ts'

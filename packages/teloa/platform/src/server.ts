@@ -4,7 +4,8 @@ import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { createPlatform } from './index.ts'
 import { workbenchPlugin } from './domains/workbench/index.ts'
-import { platformIdentity } from './domains/nodes/index.ts'
+import { platformIdentity, publishDefaultPairing } from './domains/nodes/index.ts'
+import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -21,7 +22,11 @@ const { values, positionals } = parseArgs({
     },
   },
 })
-const connectionString = process.env.TELOA_DATABASE_URL
+const connectionString =
+  process.env.TELOA_DATABASE_URL ??
+  (process.env.TELOA_DATABASE_URL_FILE
+    ? (await readFile(process.env.TELOA_DATABASE_URL_FILE, 'utf8')).trim()
+    : undefined)
 if (!connectionString) throw new Error('Set TELOA_DATABASE_URL to the platform business database')
 const command = positionals[0] ?? 'serve'
 const ctx = await createPlatform({
@@ -48,6 +53,20 @@ try {
         .replace(/\r?\n$/, ''),
     )
   } else if (command === 'serve') {
+    const keyFile = process.env.TELOA_DEFAULT_NODE_PUBLIC_FILE,
+      pairingFile = process.env.TELOA_DEFAULT_NODE_PAIRING_FILE
+    if (Boolean(keyFile) !== Boolean(pairingFile))
+      throw new Error('Configure both default Node enrollment paths')
+    const shutdown = new AbortController()
+    const enrollment =
+      keyFile && pairingFile
+        ? publishDefaultPairing(ctx.nodes.registry, keyFile, pairingFile, shutdown.signal)
+        : Promise.resolve()
+    void enrollment.catch(() =>
+      console.error(
+        'Default Node enrollment failed. Check the provisioned identity and pairing volume.',
+      ),
+    )
     ctx.plugin(workbenchPlugin, { directory: values['web-dir']! })
     await ctx.lifecycle.flush()
     const server = createServer((request, response) => void ctx.http.handle(request, response))
@@ -58,6 +77,7 @@ try {
     if (address && typeof address !== 'string')
       console.log('Teloa platform listening on ' + address.address + ':' + address.port)
     const stop = () => {
+      shutdown.abort()
       ctx.nodes.closeConnections()
       server.close()
       server.closeAllConnections()
@@ -65,6 +85,8 @@ try {
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
     await once(server, 'close')
+    shutdown.abort()
+    await enrollment.catch(() => {})
   } else throw new Error('Unknown command: ' + command)
 } finally {
   await ctx.stop()

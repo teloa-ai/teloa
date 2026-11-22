@@ -79,6 +79,8 @@ const migrations = [
    );`,
   `ALTER TABLE conversations ADD COLUMN is_primary_assistant boolean NOT NULL DEFAULT false;
    CREATE UNIQUE INDEX primary_assistant_conversation ON conversations(owner_id,workspace_id) WHERE is_primary_assistant;`,
+  `ALTER TABLE node_bindings ADD COLUMN deployment_default boolean NOT NULL DEFAULT false;
+   CREATE UNIQUE INDEX one_deployment_default ON node_bindings(deployment_default) WHERE deployment_default;`,
 ]
 
 export async function migrate(client: PoolClient) {

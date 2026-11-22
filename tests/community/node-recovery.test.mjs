@@ -61,6 +61,7 @@ test(
     }
     journal = new NodeJournal(dbfile)
     const nodeKey = publicIdentity(journal.key)
+    assert.equal(await ctx.nodes.registry.provisionDefault(nodeKey), 'waiting')
     assert.equal((await http('POST', '/api/nodes', { nodeKey })).status, 401)
     const setup = await http('POST', '/api/session/initialize', {
       password: 'synthetic login',
@@ -72,6 +73,15 @@ test(
     const reg = await http('POST', '/api/nodes', { nodeKey })
     assert.equal(reg.status, 200)
     const pairing = await reg.json()
+    const managed = await Promise.all([
+      ctx.nodes.registry.provisionDefault(nodeKey),
+      ctx.nodes.registry.provisionDefault(nodeKey),
+    ])
+    assert.deepEqual(managed, [pairing, pairing])
+    await assert.rejects(
+      ctx.nodes.registry.provisionDefault(publicIdentity(generateKeyPairSync('ed25519').publicKey)),
+      /enrolled identity/,
+    )
     assert.deepEqual(await (await http('POST', '/api/nodes', { nodeKey })).json(), pairing)
     assert.equal(
       (await http('POST', '/api/nodes', { nodeKey, teamId: owner.workspace.generalTeamId })).status,
@@ -279,6 +289,7 @@ test(
       assert.deepEqual(adopted, [undefined, nativeSession])
       assert.throws(() => journal.bindSession(pairing.binding, convo.id, randomUUID()), /differs/)
       assert.equal((await http('DELETE', '/api/nodes/' + pairing.binding.nodeId)).status, 200)
+      assert.equal(await ctx.nodes.registry.provisionDefault(nodeKey), 'revoked')
       await settled
       assert.equal((await openPeer(endpoint, pairing, journal.key)).code, 1008)
       assert.equal((await (await http('GET', path)).json()).messages.length, 6)

@@ -1,0 +1,120 @@
+name: teloa-community
+x-platform-image: &platformImage ${TELOA_PLATFORM_IMAGE:-teloa-platform:community}
+x-node-image: &nodeImage ${TELOA_NODE_IMAGE:-teloa-node:community}
+services:
+  initialize:
+    image: node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496
+    network_mode: none
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    entrypoint: [node, /opt/teloa/initialize-deployment.mjs]
+    volumes:
+      - ./initialize-deployment.mjs:/opt/teloa/initialize-deployment.mjs:ro
+      - database-secrets:/bootstrap/database
+      - platform-db:/bootstrap/platform
+      - temporal-db:/bootstrap/temporal
+  database:
+    image: postgres:16.15-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+    depends_on:
+      initialize: { condition: service_completed_successfully }
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/teloa/database/postgres-password
+    volumes:
+      - database-data:/var/lib/postgresql/data
+      - database-secrets:/run/teloa/database:ro
+      - ./initialize-postgres.sh:/docker-entrypoint-initdb.d/10-teloa.sh:ro
+    networks: [data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -h, 127.0.0.1]
+      interval: 2s
+      timeout: 3s
+      retries: 40
+  node-identity:
+    image: *nodeImage
+    build: { context: ../.., dockerfile: deploy/community/Node.Dockerfile }
+    network_mode: none
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        umask 077
+        node /opt/teloa/node/lib/cli.js identity > /var/lib/teloa/enrollment/assistant.tmp
+        mv /var/lib/teloa/enrollment/assistant.tmp /var/lib/teloa/enrollment/assistant.json
+    volumes:
+      - assistant-state:/var/lib/teloa/node
+      - enrollment:/var/lib/teloa/enrollment
+  platform:
+    image: *platformImage
+    build: { context: ../.., dockerfile: deploy/community/Platform.Dockerfile }
+    depends_on:
+      database: { condition: service_healthy }
+      node-identity: { condition: service_completed_successfully }
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      TELOA_DATABASE_URL_FILE: /run/teloa/db/business-url
+      TELOA_DEFAULT_NODE_PUBLIC_FILE: /var/lib/teloa/enrollment/assistant.json
+      TELOA_DEFAULT_NODE_PAIRING_FILE: /var/lib/teloa/pairings/assistant.json
+    ports: ['${TELOA_BIND_ADDRESS:-127.0.0.1}:${TELOA_WEB_PORT:-3000}:3000']
+    volumes:
+      - platform-state:/var/lib/teloa/platform
+      - platform-db:/run/teloa/db:ro
+      - enrollment:/var/lib/teloa/enrollment:ro
+      - pairings:/var/lib/teloa/pairings
+    networks: [control, data]
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:3000/api/session').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  assistant:
+    image: *nodeImage
+    depends_on:
+      platform: { condition: service_healthy }
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    tmpfs:
+      - /tmp:exec,mode=1777
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        until test -s /var/lib/teloa/pairings/assistant.json; do sleep 1; done
+        exec node /opt/teloa/node/lib/cli.js connect
+    environment:
+      TELOA_NODE_ENDPOINT: ws://platform:3000/node/control
+      TELOA_NODE_PAIRING: /var/lib/teloa/pairings/assistant.json
+      TELOA_MODEL_KEY_FILE: ${TELOA_ASSISTANT_MODEL_KEY_FILE:-}
+    volumes:
+      - assistant-state:/var/lib/teloa/node
+      - assistant-work:/work
+      - pairings:/var/lib/teloa/pairings:ro
+    networks: [control]
+volumes:
+  database-secrets:
+  platform-db:
+  temporal-db:
+  database-data:
+  platform-state:
+  assistant-state:
+  assistant-work:
+  enrollment:
+  pairings:
+networks:
+  data: { internal: true }
+  control: {}
