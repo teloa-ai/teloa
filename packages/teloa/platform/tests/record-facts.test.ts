@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
 import type { SourcePage, SourceReading, TeamDetail } from '@teloa/protocol'
+import { sha256 } from '@teloa/protocol/node'
 import { cookieFrom, launch } from './platform-fixture.ts'
 
 test(
@@ -10,12 +14,14 @@ test(
   { timeout: 100000 },
   async (t) => {
     const pg = await new PostgreSqlContainer('postgres:16.15-alpine').start()
-    const platform = launch(pg.getConnectionUri())
+    const directory = await mkdtemp(join(tmpdir(), 'teloa-record-facts-'))
+    const contentDirectory = join(directory, 'content')
+    const platform = launch(pg.getConnectionUri(), { contentDirectory })
     t.after(async () => {
       try {
         await (await platform).stop()
       } finally {
-        await pg.stop()
+        await Promise.all([pg.stop(), rm(directory, { recursive: true, force: true })])
       }
     })
     const { ctx, request } = await platform
@@ -132,6 +138,104 @@ test(
     )
     assert.notEqual(first.recordId, second.recordId)
     assert.notEqual(first.recordVersionId, second.recordVersionId)
+    const dashboardPath =
+      prefix + '/dashboards/' + team.resources.find((r) => r.resource.kind === 'dashboard')!.id
+    const snapshots = await json(dashboardPath)
+    const viewPath = prefix + '/views/' + snapshots.cards[0].view.viewId
+    const detailAtStart = viewPath + '?through=' + snapshots.through
+    const board = snapshots.cards[0].view
+    assert.equal(board.count, 2)
+    assert.equal(board.coverage.state, 'unknown')
+    assert.equal(snapshots.cards[1].view.count, null)
+    assert.equal(snapshots.cards[1].view.rows.length, 0)
+    const details = await json(detailAtStart)
+    assert.deepEqual(
+      new Set(details.rows.map((row: { recordId: string }) => row.recordId)),
+      new Set([first.recordId, second.recordId]),
+    )
+    const pageOne = await json(detailAtStart + '&limit=1')
+    const pageTwo = await json(detailAtStart + '&limit=1&before=' + pageOne.nextBefore)
+    assert.notEqual(pageOne.rows[0].recordId, pageTwo.rows[0].recordId)
+    assert.equal(pageTwo.nextBefore, null)
+    const employee = team.employees[0]!.id
+    const grants = prefix + '/employees/' + employee + '/record-grants'
+    const grantInput = { recordTypeId: first.recordTypeId, sourceId: a.id, evidence: false }
+    const asEmployee = 'asEmployee=' + employee
+    assert.equal((await json(viewPath + '?' + asEmployee)).count, null)
+    const grant = await json(grants, 'POST', grantInput)
+    assert.equal((await json(dashboardPath + '?' + asEmployee)).cards[0].view.count, 1)
+    assert.equal((await json(detailAtStart + '&' + asEmployee)).rows[0].recordId, first.recordId)
+    assert.equal(
+      (
+        await request(
+          prefix + '/records/' + second.recordId + '?' + asEmployee,
+          'GET',
+          undefined,
+          cookie,
+        )
+      ).status,
+      404,
+    )
+    assert.equal(
+      (
+        await request(
+          dashboardPath + '?asEmployee=' + other.employees[0]!.id,
+          'GET',
+          undefined,
+          cookie,
+        )
+      ).status,
+      404,
+    )
+    const evidencePath =
+      prefix + '/records/' + first.recordId + '/versions/' + first.recordVersionId + '/evidence'
+    const text = 'Synthetic observation pinned to the original record.'
+    const evidenceInput = {
+      requestId: randomUUID(),
+      title: 'Original excerpt',
+      digest: sha256(text),
+      content: { kind: 'excerpt', text },
+    }
+    const denied = async (path: string) =>
+      assert.equal((await request(path, 'GET', undefined, cookie)).status, 404)
+    await denied(evidencePath + '?' + asEmployee)
+    assert.equal(
+      (
+        await request(
+          evidencePath,
+          'POST',
+          { ...evidenceInput, digest: sha256('different') },
+          cookie,
+        )
+      ).status,
+      409,
+    )
+    // Leave metadata reserved while the persistent directory is unavailable.
+    await writeFile(contentDirectory, 'temporarily unavailable')
+    const interrupted = await request(evidencePath, 'POST', evidenceInput, cookie)
+    assert.ok(interrupted.status >= 500)
+    assert.deepEqual((await json(evidencePath)).evidence, [])
+    await rename(contentDirectory, join(directory, 'interrupted'))
+    await mkdir(contentDirectory)
+    const [pinned, repeatedEvidence] = await Promise.all([
+      json(evidencePath, 'POST', evidenceInput),
+      json(evidencePath, 'POST', evidenceInput),
+    ])
+    assert.deepEqual(pinned, repeatedEvidence)
+    assert.equal(
+      (await request(evidencePath, 'POST', { ...evidenceInput, title: 'Different title' }, cookie))
+        .status,
+      409,
+    )
+    assert.equal((await json(evidencePath)).evidence.length, 1)
+    const download = prefix + '/evidence/' + pinned.id + '/content'
+    await denied(download + '?' + asEmployee)
+    const allowEvidence = await json(grants, 'POST', { ...grantInput, evidence: true })
+    assert.equal(allowEvidence.id, grant.id)
+    const bytes = await request(download + '?' + asEmployee, 'GET', undefined, cookie)
+    assert.equal(bytes.status, 200)
+    assert.equal(await bytes.text(), text)
+    assert.equal((await json(evidencePath + '?' + asEmployee)).evidence[0].digest, sha256(text))
     assert.equal((await request(factUrl(second.id), 'GET', undefined, cookie)).status, 404)
     assert.equal(
       (
@@ -191,6 +295,8 @@ test(
     assert.equal((await json(prefix + '/records/' + first.recordId)).history.length, 1)
     const updated = await commit(a, next('updated', 'page-1', 'page-2', [change]))
     const changed = await readPlan(updated.factIds[0]!)
+    assert.equal((await json(viewPath)).count, 1)
+    assert.equal((await json(detailAtStart)).count, 2)
     assert.equal(changed.recordId, first.recordId)
     assert.notEqual(changed.recordVersionId, first.recordVersionId)
     const late = {
@@ -227,6 +333,31 @@ test(
     await commit(a, next('withdrawal', 'page-4', 'page-5', [withdrawn]))
     assert.equal((await json(prefix + '/records/' + first.recordId)).current.withdrawn, true)
     assert.equal((await json(prefix + '/records/' + second.recordId)).current.withdrawn, false)
+    assert.equal((await json(evidencePath)).evidence[0].recordVersionId, first.recordVersionId)
+    const stored = join(contentDirectory, pinned.id, 'content')
+    await writeFile(stored, Buffer.alloc(Buffer.byteLength(text), 127))
+    assert.equal((await request(download, 'GET', undefined, cookie)).status, 409)
+    await writeFile(stored, text)
+    assert.equal((await json(viewPath + '?' + asEmployee)).coverage.state, 'partial')
+    assert.equal((await json(viewPath + '?' + asEmployee)).count, null)
+    await json(grants + '/' + grant.id, 'DELETE')
+    assert.equal((await json(detailAtStart + '&' + asEmployee)).rows.length, 0)
+    await denied(download + '?' + asEmployee)
+    await denied(evidencePath + '?' + asEmployee)
+    const period = { from: '2026-01-15T00:00:00Z', to: '2026-01-16T00:00:00Z' }
+    await json(grants, 'POST', { ...grantInput, sourceId: b.id })
+    await commit(b, {
+      ...next('known gap', 'page-1', 'missing', []),
+      gaps: [{ period, reason: 'incomplete-range' }],
+    })
+    const gapView = await json(viewPath + '?' + asEmployee)
+    assert.equal(gapView.coverage.state, 'partial')
+    await commit(b, { ...next('recovered gap', 'missing', 'recovered', []), coverage: period })
+    assert.equal((await json(viewPath + '?' + asEmployee)).coverage.state, 'covered')
+    assert.equal(
+      (await json(viewPath + '?' + asEmployee + '&through=' + gapView.through)).coverage.state,
+      'partial',
+    )
     const newest = await json(prefix + '/records/' + first.recordId + '?limit=1'),
       older = await json(
         prefix + '/records/' + first.recordId + '?limit=1&before=' + newest.nextBefore,
@@ -246,6 +377,6 @@ test(
     )
     assert.deepEqual(await json(factUrl(first.id)), first)
     info = (await json(prefix + '/sources')).sources.find((row: { id: string }) => row.id === b.id)
-    assert.equal(info.cursor, 'page-1')
+    assert.equal(info.cursor, 'recovered')
   },
 )

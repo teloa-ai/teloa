@@ -260,9 +260,13 @@ export class FileStore {
     )
     if (!result.rowCount) throw bad('attachment_not_available')
   }
-  async attachment(owner: { userId: string; workspace: { id: string } }, id: string) {
+  async attachment(
+    owner: { userId: string; workspace: { id: string } },
+    id: string,
+    client?: PoolClient,
+  ) {
     const row = (
-      await this.db.pool.query<FileRow>(
+      await (client ?? this.db.pool).query<FileRow>(
         `SELECT f.* FROM execution_files f JOIN executions e ON e.id=f.execution_id JOIN conversations c ON c.id=e.conversation_id
       WHERE f.id::text=$1 AND c.owner_id=$2 AND c.workspace_id=$3 AND f.complete AND f.linked_at IS NOT NULL AND f.purpose->>'kind'='attachment'`,
         [id, owner.userId, owner.workspace.id],

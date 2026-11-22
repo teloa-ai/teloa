@@ -8,6 +8,7 @@ import {
 import { teamApi, teamRequest } from './teams-client.ts'
 import { useI18n } from './i18n/provider.tsx'
 import { EmployeeAvatar } from './EmployeeAvatar.tsx'
+import { EmployeeRecordGrants } from './business/EmployeeRecordGrants.tsx'
 import { StatusLabel } from './StatusLabel.tsx'
 import rosterCss from './StaffRoster.module.css'
 import css from './IndustryReadinessPanel.module.css'
@@ -296,6 +297,7 @@ export default function TeamDirectory() {
                 )}
               </section>
             ))}
+          {who && <EmployeeRecordGrants key={who.id} team={team} employee={who.id} />}
           {who && (
             <section className={css.panel}>
               <h3>

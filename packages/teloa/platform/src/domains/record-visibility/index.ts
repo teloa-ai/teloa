@@ -1,0 +1,123 @@
+import { randomUUID } from 'node:crypto'
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import { recordAccessGrant, type RecordAccessGrant } from '@teloa/protocol'
+import { requireTeam, type TeamScope } from '../teams/index.ts'
+import type { Database } from '../storage/index.ts'
+import { HttpError, jsonBody } from '../http/index.ts'
+
+export class RecordVisibility {
+  private readonly db: Database
+  constructor(db: Database) {
+    this.db = db
+  }
+  async actor(client: PoolClient, owner: TeamScope, team: string, employee: string | null) {
+    await requireTeam(client, owner, team)
+    if (
+      employee !== null &&
+      !(
+        await client.query('SELECT 1 FROM team_employees WHERE team_id=$1 AND id::text=$2', [
+          team,
+          employee,
+        ])
+      ).rowCount
+    )
+      throw new HttpError(404, 'employee_not_found')
+  }
+  async require(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    employee: string | null,
+    type: string,
+    source: string,
+    includeEvidence = false,
+  ) {
+    await this.actor(client, owner, team, employee)
+    if (employee === null) return
+    const available = await client.query(
+      'SELECT 1 FROM business_record_grants WHERE team_id=$1 AND employee_id=$2 AND record_type_id=$3 AND (source_id IS NULL OR source_id=$4) AND (NOT $5::boolean OR evidence) AND revoked_at IS NULL FOR SHARE',
+      [team, employee, type, source, includeEvidence],
+    )
+    if (!available.rowCount) throw new HttpError(404, 'record_not_visible')
+  }
+  async grant(owner: TeamScope, team: string, employee: string, input: RecordAccessGrant) {
+    return this.db.transaction(async (client) => {
+      await this.actor(client, owner, team, employee)
+      const type = await client.query(
+        "SELECT 1 FROM team_resources WHERE id=$1 AND team_id=$2 AND kind='record-type'",
+        [input.recordTypeId, team],
+      )
+      if (!type.rowCount) throw new HttpError(404, 'record_type_missing')
+      if (input.sourceId) {
+        const source = await client.query(
+          'SELECT 1 FROM business_sources s JOIN business_sync_rules r ON r.source_id=s.id WHERE s.id=$1 AND s.team_id=$2 AND r.record_type_id=$3',
+          [input.sourceId, team, input.recordTypeId],
+        )
+        if (!source.rowCount) throw new HttpError(404, 'source_rule_not_found')
+      }
+      const result = await client.query<{ id: string }>(
+        `INSERT INTO business_record_grants(id,team_id,employee_id,record_type_id,source_id,evidence) VALUES($1,$2,$3,$4,$5,$6)
+       ON CONFLICT(employee_id,record_type_id,source_id) WHERE revoked_at IS NULL DO UPDATE SET evidence=EXCLUDED.evidence RETURNING id`,
+        [randomUUID(), team, employee, input.recordTypeId, input.sourceId, input.evidence],
+      )
+      return { id: result.rows[0]!.id, ...input }
+    })
+  }
+  async list(owner: TeamScope, team: string, employee: string) {
+    return this.db.transaction(async (client) => {
+      await this.actor(client, owner, team, employee)
+      return (
+        await client.query(
+          'SELECT id,record_type_id AS "recordTypeId",source_id AS "sourceId",evidence FROM business_record_grants WHERE team_id=$1 AND employee_id=$2 AND revoked_at IS NULL ORDER BY created_at,id',
+          [team, employee],
+        )
+      ).rows
+    })
+  }
+  async revoke(owner: TeamScope, team: string, employee: string, id: string) {
+    return this.db.transaction(async (client) => {
+      await this.actor(client, owner, team, employee)
+      const result = await client.query(
+        'UPDATE business_record_grants SET revoked_at=COALESCE(revoked_at,now()) WHERE id::text=$1 AND team_id=$2 AND employee_id=$3',
+        [id, team, employee],
+      )
+      if (!result.rowCount) throw new HttpError(404, 'record_grant_missing')
+      return { revoked: true }
+    })
+  }
+}
+declare module 'cordis' {
+  interface Context {
+    recordVisibility: RecordVisibility
+  }
+}
+export const visibilityPlugin = {
+  inject: ['database', 'identity', 'http'],
+  apply(ctx: Context) {
+    const access = new RecordVisibility(ctx.database)
+    ctx.set('recordVisibility', access)
+    const path = '/api/teams/:team/employees/:employee/record-grants'
+    ctx.http.route(ctx, 'GET', path, async ({ request, params }) => ({
+      grants: await access.list(
+        await ctx.identity.require(request),
+        params.team!,
+        params.employee!,
+      ),
+    }))
+    ctx.http.route(ctx, 'POST', path, async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        data = recordAccessGrant.safeParse(await jsonBody(request))
+      if (!data.success) throw new HttpError(422, 'invalid_record_grant')
+      return access.grant(owner, params.team!, params.employee!, data.data)
+    })
+    ctx.http.route(ctx, 'DELETE', path + '/:grant', async ({ request, params }) =>
+      access.revoke(
+        await ctx.identity.require(request),
+        params.team!,
+        params.employee!,
+        params.grant!,
+      ),
+    )
+  },
+}

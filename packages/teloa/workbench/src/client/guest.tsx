@@ -41,6 +41,7 @@ const SignedInConversation = lazy(() => import('./conversation/SignedInConversat
 const TeamMarket = lazy(() => import('./TeamMarket.tsx'))
 const TeamDirectory = lazy(() => import('./TeamDirectory.tsx'))
 const TeamSettings = lazy(() => import('./TeamSettings.tsx'))
+const BusinessPage = lazy(() => import('./business/BusinessPage.tsx'))
 
 export type GuestWorkbenchSettings = Readonly<{
   entries: readonly Readonly<{ id: string; label: string; content: HTMLElement }>[]
@@ -152,7 +153,9 @@ function GuestWorkbench({
 }) {
   const { locale, t } = useI18n(),
     copy = guestCopy(locale)
-  const [view, setView] = useState<WorkbenchView>('home'),
+  const [view, setView] = useState<WorkbenchView>(() =>
+      location.hash.startsWith('#business?') ? 'spaces' : 'home',
+    ),
     [prompt, setPrompt] = useState(options.initialPrompt ?? '')
   const [colorScheme, setColorScheme] = useState<'light' | 'dark'>(() =>
     globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
@@ -179,6 +182,13 @@ function GuestWorkbench({
     currentView = useRef(view),
     frame = useRef<HTMLDivElement>(null)
   currentView.current = view
+  useEffect(() => {
+    const restore = () => {
+      if (location.hash.startsWith('#business?')) setView('spaces')
+    }
+    window.addEventListener('hashchange', restore)
+    return () => window.removeEventListener('hashchange', restore)
+  }, [])
   controller.setPrompt = setPrompt
   controller.setAccount = setAccount
   const initials = account ? personalAvatarInitials(account.displayName ?? '') : ''
@@ -210,6 +220,8 @@ function GuestWorkbench({
   controller.openSettings = openSettings
   controller.closeSettings = closeSettings
   const select = (next: WorkbenchView) => {
+    if (next !== 'spaces' && location.hash.startsWith('#business?'))
+      history.replaceState(history.state, '', location.pathname + location.search)
     if (next === 'settings' && options.settings) {
       openSettings()
       return
@@ -416,6 +428,10 @@ function GuestWorkbench({
           ) : account?.principal && view === 'settings' ? (
             <Suspense fallback={null}>
               <TeamSettings key={account.principal.sessionId} close={() => select('home')} />
+            </Suspense>
+          ) : account?.principal && view === 'spaces' ? (
+            <Suspense fallback={null}>
+              <BusinessPage key={account.principal.sessionId} />
             </Suspense>
           ) : account?.principal && view === 'team' ? (
             <Suspense fallback={null}>

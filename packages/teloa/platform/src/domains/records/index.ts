@@ -13,6 +13,7 @@ import type { BusinessSources } from '../sources/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import { applyReading } from './apply-reading.ts'
+import type { RecordVisibility } from '../record-visibility/index.ts'
 
 const factColumns = `SELECT f.id,f.position,t.workspace_id AS "workspaceId",f.team_id AS "teamId",r.source_id AS "sourceId",f.rule_id AS "ruleId",
  r.record_type_id AS "recordTypeId",v.record_type_version AS "recordTypeVersionId",v.source_version AS "sourceVersionId",
@@ -32,9 +33,11 @@ const present = (row: FactRow): BusinessFact => ({
 export class BusinessRecords {
   private readonly db: Database
   private readonly sources: BusinessSources
-  constructor(db: Database, sources: BusinessSources) {
+  private readonly visibility: RecordVisibility
+  constructor(db: Database, sources: BusinessSources, visibility: RecordVisibility) {
     this.db = db
     this.sources = sources
+    this.visibility = visibility
   }
   async fact(client: PoolClient, owner: TeamScope, team: string, id: string) {
     await requireTeam(client, owner, team)
@@ -47,10 +50,24 @@ export class BusinessRecords {
     if (!row) throw new HttpError(404, 'source_fact_not_found')
     return present(row)
   }
-  async sourceFact(owner: TeamScope, team: string, source: string, id: string) {
+  async sourceFact(
+    owner: TeamScope,
+    team: string,
+    source: string,
+    id: string,
+    employee: string | null = null,
+  ) {
     return this.db.transaction(async (client) => {
       const value = await this.fact(client, owner, team, id)
       if (value.sourceId !== source) throw new HttpError(404, 'source_fact_not_found')
+      await this.visibility.require(
+        client,
+        owner,
+        team,
+        employee,
+        value.recordTypeId,
+        value.sourceId,
+      )
       return value
     })
   }
@@ -60,6 +77,7 @@ export class BusinessRecords {
     id: string,
     before: string | null = null,
     limit = 50,
+    employee: string | null = null,
   ) {
     if (
       !Number.isInteger(limit) ||
@@ -72,12 +90,20 @@ export class BusinessRecords {
     return this.db.transaction(async (client) => {
       await requireTeam(client, owner, team)
       const record = (
-        await client.query<{ current_fact_id: string }>(
-          'SELECT current_fact_id FROM business_record_index WHERE team_id=$1 AND id::text=$2 FOR SHARE',
+        await client.query<{ current_fact_id: string; source_id: string; record_type_id: string }>(
+          'SELECT current_fact_id,source_id,record_type_id FROM business_record_index WHERE team_id=$1 AND id::text=$2 FOR SHARE',
           [team, id],
         )
       ).rows[0]
       if (!record) throw new HttpError(404, 'record_not_found')
+      await this.visibility.require(
+        client,
+        owner,
+        team,
+        employee,
+        record.record_type_id,
+        record.source_id,
+      )
       const rows = (
         await client.query<FactRow>(
           factColumns +
@@ -92,6 +118,36 @@ export class BusinessRecords {
         history,
         nextBefore: rows.length > limit ? history.at(-1)!.position : null,
       }
+    })
+  }
+  async version(
+    owner: TeamScope,
+    team: string,
+    id: string,
+    version: string,
+    employee: string | null,
+    fact: string | null,
+  ) {
+    return this.db.transaction(async (client) => {
+      await requireTeam(client, owner, team)
+      const value = (
+        await client.query<FactRow>(
+          factColumns +
+            factTables +
+            ' WHERE r.team_id=$1 AND r.id::text=$2 AND v.id::text=$3 AND ($4::text IS NULL OR f.id::text=$4) ORDER BY f.position DESC LIMIT 1',
+          [team, id, version, fact],
+        )
+      ).rows[0]
+      if (!value) throw new HttpError(404, 'record_version_missing')
+      await this.visibility.require(
+        client,
+        owner,
+        team,
+        employee,
+        value.recordTypeId,
+        value.sourceId,
+      )
+      return present(value)
     })
   }
   async commitPage(
@@ -150,7 +206,9 @@ export class BusinessRecords {
         factIds.add(await applyReading(client, rule, record, reading))
       const id = randomUUID()
       await client.query(
-        'INSERT INTO business_sync_batches(id,rule_id,batch_key,input_digest,from_cursor,next_cursor,coverage,gaps,fact_ids)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        `WITH position AS (UPDATE business_fact_positions SET last_position=last_position+1 WHERE team_id=$10 RETURNING last_position)
+         INSERT INTO business_sync_batches(id,rule_id,batch_key,input_digest,from_cursor,next_cursor,coverage,gaps,fact_ids,closed_position)
+         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,last_position FROM position`,
         [
           id,
           ruleId,
@@ -161,6 +219,7 @@ export class BusinessRecords {
           page.coverage,
           JSON.stringify(page.gaps),
           [...factIds],
+          team,
         ],
       )
       await client.query(
@@ -177,20 +236,21 @@ declare module 'cordis' {
   }
 }
 export const recordsPlugin = {
-  inject: ['database', 'businessSources', 'identity', 'http'],
+  inject: ['database', 'businessSources', 'identity', 'http', 'recordVisibility'],
   apply(ctx: Context) {
-    const records = new BusinessRecords(ctx.database, ctx.businessSources)
+    const records = new BusinessRecords(ctx.database, ctx.businessSources, ctx.recordVisibility)
     ctx.set('businessRecords', records)
     ctx.http.route(
       ctx,
       'GET',
       '/api/teams/:team/sources/:source/facts/:fact',
-      async ({ request, params }) =>
+      async ({ request, params, url }) =>
         records.sourceFact(
           await ctx.identity.require(request),
           params.team!,
           params.source!,
           params.fact!,
+          url.searchParams.get('asEmployee'),
         ),
     )
     ctx.http.route(
@@ -204,6 +264,21 @@ export const recordsPlugin = {
           params.record!,
           url.searchParams.get('before'),
           Number(url.searchParams.get('limit') ?? 50),
+          url.searchParams.get('asEmployee'),
+        ),
+    )
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/teams/:team/records/:record/versions/:version',
+      async ({ request, params, url }) =>
+        records.version(
+          await ctx.identity.require(request),
+          params.team!,
+          params.record!,
+          params.version!,
+          url.searchParams.get('asEmployee'),
+          url.searchParams.get('fact'),
         ),
     )
   },

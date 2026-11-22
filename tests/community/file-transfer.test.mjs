@@ -12,6 +12,7 @@ import {
   sha256,
 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { checkPinnedAttachment } from './business-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 
 test(
@@ -147,6 +148,7 @@ test(
     const publicFile = await api('GET', publicPath)
     assert.equal(publicFile.headers.get('content-digest'), contentDigest(attachment.digest))
     assert.deepEqual(Buffer.from(await publicFile.arrayBuffer()), data)
+    await checkPinnedAttachment(ctx, api, json, attachment, data)
     const partial = { ...attachment, id: randomUUID() }
     const partialOffer = { ...output, file: partial },
       partialGrant = await grantFor(partialOffer)

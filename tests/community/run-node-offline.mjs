@@ -57,10 +57,12 @@ try {
   await mkdir(join(temporary, adapter), { recursive: true })
   await cp(join(adapter, 'package.json'), join(temporary, adapter, 'package.json'))
   await mkdir(join(temporary, 'tests/community'), { recursive: true })
+  await cp('team-packages', join(temporary, 'team-packages'), { recursive: true })
   await mkdir(join(temporary, 'tests/community/background'), { recursive: true })
   for (const file of [
     'node-recovery.test.mjs',
     'file-transfer.test.mjs',
+    'business-fixture.mjs',
     'scripted-background.test.mjs',
     'protocol-fixture.mjs',
     'scripted-node.mjs',

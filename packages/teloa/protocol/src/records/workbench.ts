@@ -1,0 +1,74 @@
+import type { BusinessFields, SourcePage } from './facts.ts'
+
+export interface BusinessViewRow {
+  recordId: string
+  recordVersionId: string
+  factId: string
+  sourceId: string
+  externalId: string
+  position: string
+  fields: BusinessFields
+}
+export interface BusinessViewPage {
+  viewId: string
+  versionId: string
+  title: string
+  columns: string[]
+  columnTitles: Record<string, string>
+  through: string
+  count: number | null
+  knownCount: number
+  coverage: {
+    state: 'unconfigured' | 'partial' | 'unknown' | 'covered'
+    sources: {
+      id: string
+      lastSuccess: string | null
+      lastError: string | null
+      covered: boolean
+      gap: boolean
+      periods: { from: string; to: string }[]
+    }[]
+  }
+  pendingInputs: string[]
+  rows: BusinessViewRow[]
+  nextBefore: string | null
+}
+export interface BusinessDashboardPage {
+  id: string
+  title: string
+  versionId: string
+  through: string
+  cards: { title: string; display: 'count' | 'list' | 'table'; view: BusinessViewPage }[]
+}
+export interface BusinessEvidence {
+  id: string
+  title: string
+  teamId: string
+  recordId: string
+  recordVersionId: string
+  createdAt: string
+  bytes: number
+  digest: string
+}
+export interface BusinessSourceStatus {
+  id: string
+  name: string
+  definitionId: string
+  ruleId: string
+  nodeId: string | null
+  effectiveAt: string
+  cursor: string | null
+  lastSuccess: string | null
+  lastError: string | null
+}
+export interface BusinessSourceProgress {
+  rule: BusinessSourceStatus
+  batches: {
+    id: string
+    fromCursor: string | null
+    nextCursor: string | null
+    observedAt: string
+    coverage: SourcePage['coverage']
+    gaps: SourcePage['gaps']
+  }[]
+}

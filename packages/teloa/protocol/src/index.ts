@@ -62,6 +62,20 @@ export {
   sourceInstanceInput,
   historyFeed,
 } from './records/facts.ts'
+export {
+  recordAccessGrant,
+  evidenceSubmission,
+  type RecordAccessGrant,
+  type EvidenceSubmission,
+} from './records/access.ts'
+export type {
+  BusinessViewRow,
+  BusinessViewPage,
+  BusinessDashboardPage,
+  BusinessEvidence,
+  BusinessSourceStatus,
+  BusinessSourceProgress,
+} from './records/workbench.ts'
 export type {
   BusinessFields,
   SourceReading,

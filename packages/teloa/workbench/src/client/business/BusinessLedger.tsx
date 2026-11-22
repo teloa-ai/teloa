@@ -1,0 +1,329 @@
+import { ArrowLeft, ArrowUpRight, Copy } from 'lucide-react'
+import { useState } from 'react'
+import type { BusinessEvidence, BusinessFact, BusinessViewPage, TeamDetail } from '@teloa/protocol'
+import { useI18n } from '../i18n/provider.tsx'
+import { Coverage } from './BusinessDashboard.tsx'
+import { RecordEvidenceForm } from './RecordEvidenceForm.tsx'
+import ledgerCss from './BusinessLedger.module.css'
+import { businessLink, navigate } from './route.ts'
+import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
+import board from './BusinessDashboardPage.module.css'
+import css from './BusinessRecordPage.module.css'
+import base from './BusinessWorkspace.module.css'
+
+function valueText(value: unknown) {
+  return Array.isArray(value) ? value.join(', ') : String(value ?? '—')
+}
+export function BusinessLedger({
+  team,
+  route,
+  revision,
+}: {
+  team: TeamDetail
+  route: URLSearchParams
+  revision: number
+}) {
+  const { t, locale, number } = useI18n()
+  const zh = locale.startsWith('zh'),
+    types = team.resources.filter((r) => r.resource.kind === 'record-type')
+  const view = route.get('view'),
+    type = route.get('type'),
+    employee = route.get('employee')
+  const prefix = '/api/teams/' + team.id
+  const id = view ?? type
+  const query = useBusinessRead<BusinessViewPage>(
+    id
+      ? scopePath(prefix + (view ? '/views/' : '/record-types/') + id, employee, {
+          through: route.get('through'),
+          before: route.get('before'),
+        })
+      : null,
+    revision,
+  )
+  if (!id)
+    return (
+      <section className={board.surface}>
+        <header className={board.header}>
+          <h2>{t('business.section.data')}</h2>
+        </header>
+        {types.length ? (
+          <div className={board.cards}>
+            {types.map((r) => (
+              <button
+                key={r.id}
+                data-record-type={r.id}
+                className={board.card}
+                type="button"
+                onClick={() => navigate(route, { team: team.id, type: r.id })}
+              >
+                <strong>{r.resource.title}</strong>
+                <small>{r.resource.description}</small>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p>{t('business.ledger.empty.types')}</p>
+        )}
+      </section>
+    )
+  if (!query.data) return <RequestStatus error={query.error} />
+  const page = query.data
+  return (
+    <section className={css.page} aria-label={page.title} data-business-ledger={id}>
+      <header className={css.header}>
+        <h2>{page.title}</h2>
+        <button
+          type="button"
+          onClick={() => navigate(route, { view: null, type: null, through: null, before: null })}
+        >
+          <ArrowLeft size={14} />
+          {view ? t('business.dashboards.back') : t('business.ledger.backDirectory')}
+        </button>
+      </header>
+      <p className={ledgerCss.note}>
+        {zh ? '可见记录' : 'Visible records'} ·{' '}
+        <strong data-view-count>{page.count === null ? '—' : number(page.count)}</strong>
+      </p>
+      <Coverage view={page} />
+      <div className={base.tableWrap}>
+        <table className={base.table}>
+          <thead>
+            <tr>
+              <th scope="col">{zh ? '来源编号' : 'Source identifier'}</th>
+              {page.columns.map((k) => (
+                <th scope="col" key={k}>
+                  {page.columnTitles[k] ?? k}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {page.rows.map((r) => (
+              <tr key={r.factId} data-record={r.recordId}>
+                <td>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(route, {
+                        team: team.id,
+                        through: page.through,
+                        record: r.recordId,
+                        version: r.recordVersionId,
+                        fact: r.factId,
+                      })
+                    }
+                  >
+                    {r.externalId}
+                    <ArrowUpRight size={13} />
+                  </button>
+                </td>
+                {page.columns.map((k) => (
+                  <td key={k}>{valueText(r.fields[k])}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!page.rows.length && page.count === 0 && <p>{t('business.records.empty')}</p>}
+      {route.get('before') && (
+        <button type="button" onClick={() => navigate(route, { before: null })}>
+          {zh ? '回到第一页' : 'First page'}
+        </button>
+      )}
+      {page.nextBefore && (
+        <button
+          type="button"
+          onClick={() => navigate(route, { through: page.through, before: page.nextBefore })}
+        >
+          {t('business.records.more')}
+        </button>
+      )}
+    </section>
+  )
+}
+export function RecordDetail({
+  team,
+  route,
+  revision,
+}: {
+  team: TeamDetail
+  route: URLSearchParams
+  revision: number
+}) {
+  const { t, locale, dateTime } = useI18n(),
+    zh = locale.startsWith('zh')
+  const employee = route.get('employee'),
+    record = route.get('record'),
+    version = route.get('version')
+  const prefix = '/api/teams/' + team.id,
+    basePath = prefix + '/records/' + record
+  const pinned = useBusinessRead<BusinessFact>(
+    version
+      ? scopePath(basePath + '/versions/' + version, employee, { fact: route.get('fact') })
+      : null,
+    revision,
+  )
+  const history = useBusinessRead<{
+    current: BusinessFact
+    history: BusinessFact[]
+    nextBefore: string | null
+  }>(scopePath(basePath, employee, { before: route.get('historyBefore') }), revision)
+  const selected = version ? pinned.data : history.data?.current
+  const [evidenceRevision, setEvidenceRevision] = useState(0)
+  const evidence = useBusinessRead<{ evidence: BusinessEvidence[] }>(
+    selected
+      ? scopePath(basePath + '/versions/' + selected.recordVersionId + '/evidence', employee)
+      : null,
+    revision + evidenceRevision,
+  )
+  const [showReference, setShowReference] = useState(false)
+  const back = () =>
+    navigate(route, { record: null, version: null, fact: null, historyBefore: null })
+  if (!selected)
+    return (
+      <>
+        <button type="button" onClick={back}>
+          {t('business.section.backLedger')}
+        </button>
+        <RequestStatus error={version ? pinned.error : history.error} />
+      </>
+    )
+  const definition = team.resources.find((r) => r.id === selected.recordTypeId)?.resource
+  const labels =
+    definition?.kind === 'record-type'
+      ? Object.fromEntries(definition.definition.fields.map((f) => [f.key, f.title]))
+      : {}
+  const first =
+    definition?.kind === 'record-type'
+      ? definition.definition.fields.find((f) => f.type === 'text')?.key
+      : null
+  const link = new URL(
+    businessLink(new URLSearchParams(), {
+      team: team.id,
+      section: 'data',
+      employee,
+      type: selected.recordTypeId,
+      record: selected.recordId,
+      version: selected.recordVersionId,
+      fact: selected.id,
+    }),
+    location.href,
+  ).href
+  return (
+    <section className={css.page} data-record-detail={selected.recordId}>
+      <header className={css.header}>
+        <div>
+          <h2>
+            {first ? valueText(selected.fields[first] ?? selected.externalId) : selected.externalId}
+          </h2>
+          <p>
+            {selected.externalId} · v{selected.version}
+            {selected.withdrawn && <> · {zh ? '来源已撤回' : 'Withdrawn at source'}</>}
+          </p>
+        </div>
+        <div className={css.actions}>
+          <button type="button" onClick={back}>
+            <ArrowLeft size={14} />
+            {t('business.section.backLedger')}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (navigator.clipboard)
+                void navigator.clipboard.writeText(link).catch(() => setShowReference(true))
+              else setShowReference(true)
+            }}
+          >
+            <Copy size={14} />
+            {zh ? '复制记录引用' : 'Copy reference'}
+          </button>
+        </div>
+      </header>
+      {showReference && (
+        <input
+          readOnly
+          aria-label={zh ? '记录引用' : 'Record reference'}
+          onFocus={(e) => e.target.select()}
+          value={link}
+        />
+      )}
+      <dl className={css.facts}>
+        {Object.entries(selected.fields).map(([k, v]) => (
+          <div key={k}>
+            <dt>{labels[k] ?? k}</dt>
+            <dd>{valueText(v)}</dd>
+          </div>
+        ))}
+        <div>
+          <dt>{zh ? '来源发生时间' : 'Source time'}</dt>
+          <dd>
+            {selected.occurredAt
+              ? dateTime(new Date(selected.occurredAt))
+              : zh
+                ? '未知'
+                : 'Unknown'}
+          </dd>
+        </div>
+        <div>
+          <dt>{zh ? '平台观察时间' : 'Observed at'}</dt>
+          <dd>{dateTime(new Date(selected.observedAt))}</dd>
+        </div>
+      </dl>
+      <h3>{zh ? '本版证据' : 'Evidence for this version'}</h3>
+      {!employee && (
+        <RecordEvidenceForm
+          key={selected.recordVersionId}
+          path={basePath + '/versions/' + selected.recordVersionId + '/evidence'}
+          onSaved={() => setEvidenceRevision((v) => v + 1)}
+        />
+      )}
+      {evidence.data ? (
+        <ul>
+          {evidence.data.evidence.map((e) => (
+            <li key={e.id}>
+              <a
+                download={e.title}
+                href={scopePath(prefix + '/evidence/' + e.id + '/content', employee)}
+              >
+                {e.title}
+              </a>{' '}
+              · {e.bytes} B
+            </li>
+          ))}
+        </ul>
+      ) : evidence.error === 'record_not_visible' ? (
+        <p>{zh ? '没有证据读取权限' : 'Evidence access is restricted'}</p>
+      ) : (
+        <RequestStatus error={evidence.error} />
+      )}
+      <h3>{t('business.records.history')}</h3>
+      {history.data ? (
+        <div className={css.history}>
+          <ol>
+            {history.data.history.map((v) => (
+              <li key={v.id}>
+                <button
+                  type="button"
+                  onClick={() => navigate(route, { version: v.recordVersionId, fact: v.id })}
+                >
+                  v{v.version} · {v.sourceRevision} · {dateTime(new Date(v.observedAt))}
+                </button>
+              </li>
+            ))}
+          </ol>
+          {history.data.nextBefore && (
+            <button
+              onClick={() => navigate(route, { historyBefore: history.data?.nextBefore ?? null })}
+              type="button"
+            >
+              {t('business.records.more')}
+            </button>
+          )}
+        </div>
+      ) : (
+        <RequestStatus error={history.error} />
+      )}
+    </section>
+  )
+}

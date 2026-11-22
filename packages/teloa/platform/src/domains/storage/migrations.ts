@@ -215,6 +215,25 @@ const migrations = [
     from_cursor text,next_cursor text,coverage jsonb,gaps jsonb NOT NULL,fact_ids uuid[] NOT NULL,
     observed_at timestamptz NOT NULL DEFAULT clock_timestamp(),UNIQUE(rule_id,batch_key)
   );`,
+  `ALTER TABLE business_sources ADD COLUMN created_position bigint NOT NULL DEFAULT 0;
+  ALTER TABLE business_sync_batches ADD COLUMN closed_position bigint;
+  UPDATE business_sync_batches b SET closed_position=COALESCE(p.last_position,0)
+    FROM business_sync_rules r JOIN business_sources s ON s.id=r.source_id LEFT JOIN business_fact_positions p ON p.team_id=s.team_id WHERE r.id=b.rule_id;
+  ALTER TABLE business_sync_batches ALTER COLUMN closed_position SET NOT NULL;
+  CREATE INDEX business_batch_coverage ON business_sync_batches(rule_id,closed_position);
+  CREATE TABLE business_record_grants (
+    id uuid PRIMARY KEY,team_id uuid NOT NULL REFERENCES teams,employee_id uuid NOT NULL REFERENCES team_employees,
+    record_type_id uuid NOT NULL REFERENCES team_resources,source_id uuid REFERENCES business_sources,evidence boolean NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),revoked_at timestamptz
+  );
+  CREATE UNIQUE INDEX business_record_grant_active ON business_record_grants(employee_id,record_type_id,source_id) NULLS NOT DISTINCT WHERE revoked_at IS NULL;
+  CREATE TABLE business_evidence (
+    id uuid PRIMARY KEY,team_id uuid NOT NULL REFERENCES teams,record_id uuid NOT NULL REFERENCES business_record_index,
+    record_version_id uuid NOT NULL REFERENCES business_record_versions,owner_id uuid NOT NULL REFERENCES deployment_users,
+    request_id uuid NOT NULL,input_digest text NOT NULL,title text NOT NULL,stored_id uuid NOT NULL,
+    attachment_id uuid REFERENCES execution_files,bytes bigint NOT NULL,digest text NOT NULL,complete boolean NOT NULL DEFAULT false,created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(team_id,request_id)
+  );`,
 ]
 
 export async function migrate(client: PoolClient) {

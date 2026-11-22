@@ -163,7 +163,11 @@ export class BusinessSources {
       const id = randomUUID(),
         ruleId = randomUUID()
       await client.query(
-        'INSERT INTO business_sources(id,team_id,name,request_id,input_digest,connection_id,collector_id,node_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+        `WITH position AS (
+          INSERT INTO business_fact_positions(team_id,last_position) VALUES($2,1)
+          ON CONFLICT(team_id) DO UPDATE SET last_position=business_fact_positions.last_position+1 RETURNING last_position)
+        INSERT INTO business_sources(id,team_id,name,request_id,input_digest,connection_id,collector_id,node_id,created_position)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8,last_position FROM position`,
         [
           id,
           teamId,
