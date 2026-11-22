@@ -13,6 +13,8 @@
 
 ## 首个可用里程碑
 
+各模块何时到位，以及这五项场景如何与工作台一起验，见[后端分批计划](a7-refactor-plan/index.md)。
+
 先通过[骨架里程碑（工程验收）](a7-skeleton-milestone.md)，验证真实运行链路与默认部署内存，再验收以下业务场景。
 
 从告警回查到分诊、调查单、报告验收和看板的步骤，见[安全运营闭环时序图](../../teams/security-operations/workflow.md)。

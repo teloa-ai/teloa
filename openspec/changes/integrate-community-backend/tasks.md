@@ -1,0 +1,64 @@
+# 社区版后端实施与联验任务
+
+依赖与批次出口见[重构总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)。每批在交付实际接口时一并提交契约测试、对应用户操作说明和本批正常/异常证据，按项目约定签署 Git 提交。[前端逐页任务](../migrate-workbench-interface/tasks.md)只在原变更勾选，本文记录其与后端的交接。任务勾选代表未来实际完成。
+
+## 1. R01 工程骨架交接
+
+- [ ] 1.1 从[已有 13 项任务](../establish-execution-skeleton/tasks.md)和 [SK-01 至 SK-08](../establish-execution-skeleton/acceptance.md)接收可运行的骨架。独立复查干净安装中真实流式回复、本人批准前后零/一次写入、断线核对、Temporal 历史重放及整组内存采样。记录能供下一批复用的契约、版本和样本，以及前端已走到的操作。
+
+## 2. R02 团队与资源准备
+
+- [ ] 2.1 接通官方目录、文件预检、选资源和整包另建。校验来源、摘要和依赖，在同号中断、同号改参、新版另建三种情况下对比团队号、采用版本和已有实例数量。[团队资源准备](specs/team-resource-provisioning/spec.md)
+- [ ] 2.2 建立团队、员工、默认容器、账号/模型/凭据绑定与准备状态，从市场、团队和设置页用同包两团队验证各自的连接、独立授权、暂停与启用。选用只含资料或模板的包验证零来源。[R02 验收](../../../docs/architecture/foundation/a7-refactor-plan/team-preparation.md)
+- [ ] 2.3 提供团队、事实来源、固定版本和发生时间可未知的公开契约，准备相同外部编号、重复事件和时间未知的合成数据。让采集端与计划端各从自己的接口读回同一组标识，作为 R03/R04 的共同输入。[领域契约](../../../docs/architecture/core/b0-domain-contract.md)
+
+## 3. R03 业务数据、证据与查询
+
+- [ ] 3.1 接上首包所用的一种可回查来源，按团队、记录类型、来源实例提供同步进度和版本历史。用两个来源同号、中断后回查、普通缺失与来源明确撤回验证游标和当前记录数量。[业务记录](specs/business-record-tracking/spec.md)
+- [ ] 3.2 接通证据存取与受控文件交付。实际中断再续传、发送重复分块和错误摘要，验证越权读取被拒、已提交报告的版本引用可追溯。[R03 验收](../../../docs/architecture/foundation/a7-refactor-plan/business-data.md)
+- [ ] 3.3 提供包驱动的记录查询、视图和看板下钻，从业务页用两个可见范围及两套不同的字段定义核对聚合与明细。向 R05 交付同一事实版本及覆盖证据。[记录与看板规范](specs/business-record-tracking/spec.md)
+
+## 4. R04 任务、计划、批准与按版验收
+
+- [ ] 4.1 在 R01 编排上实现按次运行的后台任务、调度、并发排队、额度、暂停和恢复。重放真实 Workflow 历史，检查在途状态、总额度和各次模型调用。已关闭流程的长期记录从业务库读取。[R04 验收](../../../docs/architecture/foundation/a7-refactor-plan/tasks-and-plans.md)
+- [ ] 4.2 接受 R02 事实或网页交办，应用计划与来源的生效点及团队声明的业务轮次。交换网页和条件事件的到达顺序，回放迟到、重复、暂停期间与未知时间样本，检查任务数及应由用户选取的补办项。[按轮次办理](specs/versioned-work-delivery/spec.md)
+- [ ] 4.3 接好业务批准、首包所需的外部写入与按原关联号查询结果的能力。从「需要你」办理拒绝、过期和批准，重试通知并在写入后断线。比较原目标的独立回执，确认改参被拒、已发生的写入不会再发。[R04 验收](../../../docs/architecture/foundation/a7-refactor-plan/tasks-and-plans.md)
+- [ ] 4.4 按工作归属验证唯一验收方、退回和修订版。用无权验收和原任务两次提交验证报告版本、状态、依据及来源页一致，作为 R05 的交付接口。[按版本交付](specs/versioned-work-delivery/spec.md)
+
+## 5. R05 首个可用的安全运营闭环
+
+- [ ] 5.1 用新架构制作并随发行提供一份正式团队包及虚构示例。按同一摘要验证断网首次打开和添加正式团队，接通可回查来源后比较示例与实际数据。用另一份通用资源包确认平台无安全运营专属规则。[R05 验收](../../../docs/architecture/foundation/a7-refactor-plan/security-operations.md)
+- [ ] 5.2 在真实链路验证来源回查、第二个来源首次接入和网页/计划双入口派活，再以已配置的目标核对本人批准与断线后的唯一建单，同时跑无工单连接的分支。[A7 场景 2–4](../../../docs/architecture/foundation/a7-first-delivery.md#首个可用里程碑)
+- [ ] 5.3 从看板下钻至已接受的报告和固定证据，逐个办理部分补证、补齐验收和明确结束追补。独立复核 A7 五个场景及前端第 2 组的实际操作，保存可公开的证据索引，记录首个可用里程碑的结果。[R05 验收](../../../docs/architecture/foundation/a7-refactor-plan/security-operations.md)
+
+## 6. R06 助手、知识与协作
+
+- [ ] 6.1 提供群成员、项目负责人、跨团队交接及事件通知。通过退群再加入、负责人移除、交接只发送指定内容、仅获授权的工具代批验证来源与待办。[协作上下文](specs/collaboration-context/spec.md)
+- [ ] 6.2 提供资料版本、检索、记忆来源及成果发布。用两团队验撤权前后的搜索、补读和 Agent 上下文，验证没有可选记忆组件时基础链路可用。[R06 验收](../../../docs/architecture/foundation/a7-refactor-plan/collaboration-and-knowledge.md)
+- [ ] 6.3 接通助手草拟、用户核对、团队资源预览/采用/导出和部署内的个人偏好。从编辑页核对取消与重试、从接收端核对可分发定义与选中资料，凭据和实际授权留在原部署。[12 类资源分工](../../../docs/architecture/entrypoints/workbench-migration/package-ownership.md)
+- [ ] 6.4 接好四类平台辅助调用并按实际归属记账。对比仅有 Node 凭据、来源撤权、同一尝试重复回执以及每日简报重新投递时的可见范围、用量和原任务号。[R06 验收](../../../docs/architecture/foundation/a7-refactor-plan/collaboration-and-knowledge.md)
+
+## 7. R07 环境、工具、扩展与运行诊断
+
+- [ ] 7.1 接通两种本机启动方式、配对、环境和目录选取。用个人电脑、助手容器与两个团队容器验证终端身份，切换目标后按原执行核对，检查真实宿主的首次提示。[环境绑定](specs/environment-capability-binding/spec.md)
+- [ ] 7.2 接工作台的文件树、预览和双向终端。六个标签页加一个慢终端，检查回压、撤权、掉线、文件目标与 SSE 补读，再在支持的 WS/WSS 组合核对身份和连接方向。[R07 验收](../../../docs/architecture/foundation/a7-refactor-plan/environments-and-capabilities.md)
+- [ ] 7.3 接好应用、CLI、MCP、技能及扩展准备和运行，以独立的调用授权、隔离失败、撤权和启停验证工具及菜单可用性。切换受支持的 Node/DSH 组合，重跑平台的既有公开契约。[环境能力](specs/environment-capability-binding/spec.md)
+- [ ] 7.4 从设置页配置主模型和模型请求退避，关联平台用量、操作记录与 Node 诊断。模拟限流、同一尝试重复回报及用量缺失，按执行号核对结果和可见轨迹。[R07 验收](../../../docs/architecture/foundation/a7-refactor-plan/environments-and-capabilities.md)
+
+## 8. R08 官方入口与工作台联验
+
+- [ ] 8.1 接入外部 API 和 SDK。用两个调用方查相同工作号，验证身份与限额、幂等受理、直接交付和需本人验收两种开放时点、旧版补取及签名回调重投。[按版本交付](specs/versioned-work-delivery/spec.md)
+- [ ] 8.2 完成网页语音、助手小窗与无工具侧聊。从手机录音、修改、取消各做一次，验证原音处置和原草稿。从终端发起侧聊，关闭再打开并仅选一段带回。检查工具执行次数为零。[R08 验收](../../../docs/architecture/foundation/a7-refactor-plan/entrypoints.md)
+- [ ] 8.3 接收[逐页变更](../migrate-workbench-interface/tasks.md)按 53 行登记的来源、截图、真实回执和条件入口状态。独立核对五项日常工作在桌面键盘与手机读屏均可完成，记录工作台构建与平台可独立启动、十种语言和首屏实测。[页面交接](../../../docs/architecture/foundation/a7-refactor-plan/workbench-handoffs.md)
+
+## 9. R09 正式社区版交付
+
+- [ ] 9.1 固定社区版依赖、组件及数据库结构版本，从无旧数据的本机 pnpm、本机 Compose 和服务器 Compose 按正式开箱清单逐项复验，发布清单列出实际验证的系统与组合。[R09 验收](../../../docs/architecture/foundation/a7-refactor-plan/release.md)
+- [ ] 9.2 在独立安装演练恢复全实例、内容、Node 数据、配置与凭据。对照业务记录、在途流程、Node 和原目标回执，记录恢复点、可恢复项和未知结果。为后续相邻正式版本留下升级起点。[A7 升级与恢复](../../../docs/architecture/foundation/a7-upgrade-and-recovery.md)
+- [ ] 9.3 清理已替代的旧模块、入口、注册、依赖、部署接线及测试，自干净检出验证构建和主要链路。逐项对照审查复用记录与允许的引擎边界。[A7 重构边界](../../../docs/architecture/foundation/a7-reconstruction-boundary.md)
+- [ ] 9.4 由独立开发者或 CI 复验本变更五份增量规范与各批证据，核对使用说明和实际组合，运行质量与规范检查，将差异、未验证项和签署提交号登记在[验证记录](verification.md)。
+
+## Workflow follow-up
+
+- 全部适用要求实施并验证后，按[开发流程](../../../docs/development-workflow.md)同步实际符合的规范并归档。骨架和逐页变更各自循原任务收口。
+- 某个变更先归档时，把总计划及其他活动变更中的链接指向实际归档位置，核对原任务号及证据仍可打开。

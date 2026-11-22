@@ -6,6 +6,8 @@
 
 ## 1. 建立新包、独立平台和离线联调入口
 
+本变更对应[整体计划 R01](../../../docs/architecture/foundation/a7-refactor-plan/index.md)。后续团队准备复用本处的验收与运行证据。
+
 - [ ] 1.1 将实际用到的新职责包登记到 pnpm workspace，随首批包把新旧包、层间和领域间的导入限制接入 ESLint 及 CI。用允许和拒绝样例执行 `pnpm check:quality`，检查实际解析目标。[SK-01](acceptance.md#sk-01)
 - [ ] 1.2 用上游 Cordis 装配平台功能模块，按 [D1 前端迁移基准](../../../docs/architecture/entrypoints/d1-workbench-architecture.md#前端迁移基准)将骨架所需的原工作台界面接到独立 React 入口。检查平台运行依赖和前端构建输入，在没有 DSH 和在线 Node 的平台环境从正常入口启动。停用再装配一个模块，验证其监听只触发一次。记下启动命令。[SK-01](acceptance.md#sk-01) · [SK-02](acceptance.md#sk-02)
 - [ ] 1.3 做通首次设密、登录、工作空间与通用团队初始化，以及已确认对话的业务库存取。用空库重启、已知历史、未登录和已撤销会话验证登录与历史读取。[SK-02](acceptance.md#sk-02)
