@@ -32,15 +32,21 @@ const journal = new NodeJournal(values.database!)
 try {
   if (command === 'identity') console.log(JSON.stringify({ nodeKey: publicIdentity(journal.key) }))
   else {
-    if (!values.endpoint || !values.pairing)
+    const pairingJson = process.env.TELOA_NODE_PAIRING_JSON
+    if (!values.endpoint || (!values.pairing && !pairingJson))
       throw new Error('Set an explicit WS/WSS --endpoint and its --pairing file')
+    if (values.pairing && pairingJson) throw new Error('Choose a single Node pairing source')
     const endpoint = new URL(values.endpoint)
     if (
       endpoint.protocol === 'ws:' &&
       !['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)
     )
       console.warn('此配对使用明文 WS。沿途设备可能读取或篡改控制消息和终端数据。')
-    const pairing = pairingSchema.parse(JSON.parse(await readFile(values.pairing, 'utf8')))
+    const pairing = pairingSchema.parse(
+      JSON.parse(values.pairing ? await readFile(values.pairing, 'utf8') : pairingJson!),
+    )
+    if (pairing.nodeKey !== publicIdentity(journal.key))
+      throw new Error('Pairing does not match this Node identity')
     const file = values['model-key-file'],
       variable = values['model-key-env']
     if (file && variable) throw new Error('Choose a single model credential source')

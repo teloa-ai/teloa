@@ -13,6 +13,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     host: { type: 'string', default: process.env.TELOA_HOST ?? '127.0.0.1' },
+    team: { type: 'string' },
     port: { type: 'string', default: process.env.TELOA_PORT ?? '3000' },
     'web-dir': {
       type: 'string',
@@ -46,7 +47,7 @@ const ctx = await createPlatform({
   },
   contentDirectory: process.env.TELOA_CONTENT_DIR ?? join(dirname(identityFile), 'content'),
   secureCookies: process.env.TELOA_PUBLIC_ORIGIN?.startsWith('https:') ?? false,
-  ...(command === 'serve'
+  ...(['serve', 'pair-team-environment', 'team-environment-info'].includes(command)
     ? {
         nodeSigningKey: await platformIdentity(identityFile),
       }
@@ -54,7 +55,22 @@ const ctx = await createPlatform({
 })
 try {
   if (command === 'setup-code') console.log(await ctx.identity.createSetupCode())
-  else if (command === 'reset-password') {
+  else if (command === 'team-environment-info') {
+    if (!values.team) throw new Error('Pass a team UUID with --team')
+    console.log(JSON.stringify(await ctx.nodes.registry.deploymentEnvironment(values.team)))
+  } else if (command === 'pair-team-environment') {
+    if (!values.team || process.stdin.isTTY)
+      throw new Error('Pass the team ID with --team and its public identity on stdin')
+    const chunks: Buffer[] = []
+    let size = 0
+    for await (const chunk of process.stdin) {
+      size += chunk.length
+      if (size > 4096) throw new Error('Invalid public identity')
+      chunks.push(chunk)
+    }
+    const { nodeKey } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    console.log(JSON.stringify(await ctx.nodes.registry.provisionTeam(values.team, nodeKey)))
+  } else if (command === 'reset-password') {
     if (process.stdin.isTTY) throw new Error('Pass the new password on standard input')
     const chunks: Buffer[] = []
     for await (const chunk of process.stdin) chunks.push(chunk)

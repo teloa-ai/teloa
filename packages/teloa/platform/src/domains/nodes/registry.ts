@@ -86,6 +86,48 @@ export class NodeRegistry {
     }
     return this.pairing(row)
   }
+  private async deploymentTeam(client: PoolClient, teamId: string) {
+    const team = (
+      await client.query<{ workspace_id: string; owner_id: string }>(
+        'SELECT t.workspace_id,w.owner_id FROM teams t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id::text=$1',
+        [teamId],
+      )
+    ).rows[0]
+    if (!team) throw new HttpError(404, 'team_not_found')
+    return { userId: team.owner_id, workspace: { id: team.workspace_id } }
+  }
+  async deploymentEnvironment(teamId: string) {
+    return this.db.transaction(async (client) => {
+      await this.deploymentTeam(client, teamId)
+      return { teamId, environmentId: await defaultTeamEnvironment(client, teamId) }
+    })
+  }
+  /** Local operator entry point. A generic Node pairing must never replace an active team default. */
+  async provisionTeam(teamId: string, nodeKey: string): Promise<Pairing> {
+    if (!publicKeyText.safeParse(nodeKey).success) throw new HttpError(400, 'invalid_node_pairing')
+    return this.db.transaction(async (client) => {
+      const scope = await this.deploymentTeam(client, teamId)
+      const expected = await defaultTeamEnvironment(client, teamId)
+      const active = (
+        await client.query<{ public_key: string }>(
+          'SELECT public_key FROM node_bindings WHERE environment_id=$1 AND revoked_at IS NULL',
+          [expected],
+        )
+      ).rows[0]
+      if (active && active.public_key !== nodeKey)
+        throw new HttpError(409, 'team_environment_already_paired')
+      const old = await client.query(
+        'SELECT 1 FROM node_bindings WHERE public_key=$1 AND revoked_at IS NOT NULL',
+        [nodeKey],
+      )
+      if (old.rowCount) throw new HttpError(403, 'node_pairing_revoked')
+      const result = await this.registerIn(client, scope, nodeKey, teamId)
+      const actual = await defaultTeamEnvironment(client, teamId)
+      if (result.binding.environmentId !== actual)
+        throw new HttpError(409, 'team_environment_already_paired')
+      return result
+    })
+  }
   /** Only trusted deployment configuration can designate this first-install identity. */
   async provisionDefault(nodeKey: string): Promise<Pairing | 'waiting' | 'revoked'> {
     if (!publicKeyText.safeParse(nodeKey).success)

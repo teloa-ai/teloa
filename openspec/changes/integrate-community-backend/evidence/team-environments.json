@@ -1,0 +1,55 @@
+{
+  "result": {
+    "workContainers": 3,
+    "teams": 2,
+    "independentEnvironments": 3,
+    "sharedTeamFile": true,
+    "crossTeamFilesVisible": 0,
+    "revokedEnrollment": "rejected",
+    "idleBytes": 503652026,
+    "peakBytes": 504228741
+  },
+  "usage": {
+    "system": {
+      "architecture": "aarch64",
+      "cpus": 8,
+      "memoryBytes": 12480589824,
+      "system": "linux"
+    },
+    "source": "docker stats --no-stream; bytes; one snapshot across services",
+    "interval": "one Docker statistics sample followed by 300 ms",
+    "teamEnvironments": 2,
+    "model": "no model requests",
+    "excluded": ["test browser and host verification process"],
+    "samples": [
+      {
+        "time": "2026-11-22T21:04:41.194Z",
+        "stage": "idle",
+        "bytes": {
+          "database": 122683392,
+          "platform": 52743373,
+          "worker": 141662618,
+          "temporal": 89003131,
+          "assistant": 32432456,
+          "team-a": 32694600,
+          "team-b": 32432456
+        },
+        "total": 503652026
+      },
+      {
+        "time": "2026-11-22T21:04:43.556Z",
+        "stage": "concurrent workspace access",
+        "bytes": {
+          "database": 123417395,
+          "platform": 52701430,
+          "worker": 141662618,
+          "temporal": 88646615,
+          "assistant": 32432456,
+          "team-a": 32705085,
+          "team-b": 32663142
+        },
+        "total": 504228741
+      }
+    ]
+  }
+}

@@ -171,6 +171,13 @@ export default function TeamDirectory() {
               {data.online ? c('在线', 'Online') : c('离线', 'Offline')} · {team.environmentId}
             </dd>
           </dl>
+          {!data.online && (
+            <details className={teamCss.notice}>
+              <summary>{c('准备团队容器', 'Prepare the team container')}</summary>
+              <p>{c('在运行此部署的电脑上执行', 'Run on the computer hosting this deployment')}</p>
+              <code>pnpm community:team-environment --team {team.id}</code>
+            </details>
+          )}
           <div className={rosterCss.tableViewport}>
             <table className={rosterCss.rosterTable}>
               <thead>
