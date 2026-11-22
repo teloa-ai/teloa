@@ -55,7 +55,13 @@ export type {
   TeamReadiness,
   TeamPreparationReceipt,
 } from './teams/workbench.ts'
-export { businessValue, sourceReading, sourcePage, sourceInstanceInput } from './records/facts.ts'
+export {
+  businessValue,
+  sourceReading,
+  sourcePage,
+  sourceInstanceInput,
+  historyFeed,
+} from './records/facts.ts'
 export type {
   BusinessFields,
   SourceReading,

@@ -15,6 +15,7 @@ import { teamAccessPlugin } from './domains/team-access/index.ts'
 import { sourcesPlugin } from './domains/sources/index.ts'
 import { recordsPlugin } from './domains/records/index.ts'
 import { plansPlugin } from './domains/plans/index.ts'
+import { collectionPlugin } from './domains/collection/index.ts'
 import { workbenchEventsPlugin } from './domains/workbench-events/index.ts'
 import type { KeyObject } from 'node:crypto'
 
@@ -47,6 +48,7 @@ export async function createPlatform(options: {
   ctx.plugin(sourcesPlugin)
   ctx.plugin(recordsPlugin)
   ctx.plugin(plansPlugin)
+  ctx.plugin(collectionPlugin)
   try {
     await ctx.start()
     await ctx.database.initialize()

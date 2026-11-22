@@ -54,6 +54,24 @@ export const sourcePage = z.strictObject({
   readings: z.array(sourceReading).max(256),
 })
 export type SourcePage = z.infer<typeof sourcePage>
+export const historyFeed = z.strictObject({
+  format: z.literal('teloa.changes/v1'),
+  batchKey: identifier,
+  nextCursor: cursor,
+  hasMore: z.boolean(),
+  coverage: sourcePage.shape.coverage,
+  gaps: sourcePage.shape.gaps,
+  items: z
+    .array(
+      z.strictObject({
+        eventKey: identifier,
+        revision: identifier,
+        order: sourceReading.shape.order,
+        record: z.record(z.string().min(1).max(256), z.unknown()),
+      }),
+    )
+    .max(256),
+})
 export interface BusinessFact {
   id: string
   position: string
