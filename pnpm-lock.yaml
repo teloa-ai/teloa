@@ -1028,6 +1028,29 @@ importers:
       '@types/ws':
         specifier: 8.18.1
         version: 8.18.1
+    optionalDependencies:
+      '@teloa/node-dsh-adapter':
+        specifier: workspace:*
+        version: link:../node-dsh-adapter
+
+  packages/teloa/node-dsh-adapter:
+    dependencies:
+      '@deepseek-ai/dsh':
+        specifier: 0.2.1-rc.2
+        version: 0.2.1-rc.2(d2c2a208e8e2871cb77d64a1363a807b)
+      '@teloa/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.0.5
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.10)(@deepseek-ai/cordis-plugin-loader@1.0.6)
+      '@deepseek-ai/dsh-agent':
+        specifier: 0.2.1-rc.2
+        version: 0.2.1-rc.2(ba922ad4037e40def714bb7e19d35103)
+      '@deepseek-ai/dsh-tools':
+        specifier: 0.2.1-rc.2
+        version: 0.2.1-rc.2(f4f5dafa2004c02f6afbbbc8518bca23)
 
   packages/teloa/platform:
     dependencies:

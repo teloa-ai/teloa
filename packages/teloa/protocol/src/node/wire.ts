@@ -89,6 +89,7 @@ const delta = z.strictObject({
   executionId: id,
   messageId: id,
   text: z.string(),
+  reset: z.boolean().optional(),
 })
 const ack = z.strictObject({
   type: z.literal('ack'),

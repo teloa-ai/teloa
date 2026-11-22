@@ -1,0 +1,11 @@
+/** The runtime adapter receives only the previously bound conversation and the current turn. */
+export interface ChatTurn {
+  conversationId: string
+  executionId: string
+  text: string
+  signal: AbortSignal
+  nativeSessionId?: string
+  onSession: (nativeSessionId: string) => void
+  onText: (delta: string, reset?: boolean) => void
+}
+export type ChatDriver = (turn: ChatTurn) => Promise<string>

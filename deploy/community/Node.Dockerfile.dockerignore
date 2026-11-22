@@ -1,0 +1,14 @@
+**
+!package.json
+!pnpm-workspace.yaml
+!pnpm-lock.yaml
+!tsconfig.base.json
+!packages/
+!packages/teloa/
+!packages/teloa/protocol/
+!packages/teloa/node/
+!packages/teloa/node-dsh-adapter/
+!packages/teloa/*/package.json
+!packages/teloa/*/tsconfig*.json
+!packages/teloa/*/src/
+!packages/teloa/*/src/**

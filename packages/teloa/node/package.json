@@ -19,8 +19,12 @@
   "devDependencies": {
     "@types/ws": "8.18.1"
   },
+  "optionalDependencies": {
+    "@teloa/node-dsh-adapter": "workspace:*"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "serve": "node lib/cli.js"
   }
 }

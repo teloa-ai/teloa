@@ -224,7 +224,17 @@ test(
     peer = undefined
     const ready = Promise.withResolvers()
     const abort = new AbortController()
+    const firstStarted = Promise.withResolvers()
+    const releaseFirst = Promise.withResolvers()
+    const adopted = []
+    const nativeSession = randomUUID()
     const node = new TeloaNode(journal, pairing, async (turn) => {
+      adopted.push(turn.nativeSessionId)
+      turn.onSession(nativeSession)
+      if (adopted.length === 1) {
+        firstStarted.resolve()
+        await releaseFirst.promise
+      }
       turn.onText('visible')
       return 'real node loop, synthetic driver'
     })
@@ -241,7 +251,7 @@ test(
       const seen = []
       const watch = (event) => {
         seen.push(event.update.type ?? event.update.kind)
-        if (event.update.kind === 'completed') done.resolve()
+        if (seen.filter((kind) => kind === 'completed').length === 2) done.resolve()
       }
       ctx.executions.updates.on('update', watch)
       try {
@@ -249,18 +259,38 @@ test(
           (await http('POST', path, { requestId: randomUUID(), text: 'second turn' })).status,
           200,
         )
+        await firstStarted.promise
+        assert.equal(
+          (
+            await http('POST', path, {
+              requestId: randomUUID(),
+              text: 'continue the same conversation',
+            })
+          ).status,
+          200,
+        )
+        releaseFirst.resolve()
         await done.promise
       } finally {
         ctx.executions.updates.off('update', watch)
       }
-      assert.deepEqual(seen, ['started', 'messageDelta', 'messageCommitted', 'completed'])
+      const sequence = ['started', 'messageDelta', 'messageCommitted', 'completed']
+      assert.deepEqual(seen, [...sequence, ...sequence])
+      assert.deepEqual(adopted, [undefined, nativeSession])
+      assert.throws(() => journal.bindSession(pairing.binding, convo.id, randomUUID()), /differs/)
       assert.equal((await http('DELETE', '/api/nodes/' + pairing.binding.nodeId)).status, 200)
       await settled
       assert.equal((await openPeer(endpoint, pairing, journal.key)).code, 1008)
-      assert.equal((await (await http('GET', path)).json()).messages.length, 4)
+      assert.equal((await (await http('GET', path)).json()).messages.length, 6)
+      journal.close()
+      journal = new NodeJournal(dbfile)
+      assert.equal(journal.nativeSession(pairing.binding, convo.id), nativeSession)
+      assert.equal(journal.nativeSession(team.binding, convo.id), undefined)
     } finally {
+      releaseFirst.resolve()
       abort.abort()
       await settled
+      await node.stop()
     }
   },
 )

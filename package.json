@@ -35,6 +35,8 @@
     "setup:workspace": "node scripts/准备本机工作目录.mjs",
     "release:pack": "node scripts/生成发行包.mjs",
     "platform": "pnpm --filter @teloa/platform run platform",
+    "teloa-node": "pnpm --filter @teloa/node run serve",
+    "test:node-model": "node tests/community/run-dsh-live.mjs",
     "test:platform": "pnpm build:platform && pnpm --filter @teloa/platform test",
     "build:workbench": "pnpm --filter @teloa/workbench build",
     "build:platform": "pnpm --filter @teloa/platform... build",

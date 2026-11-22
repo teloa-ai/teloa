@@ -1,0 +1,32 @@
+import { createWriteStream } from 'node:fs'
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-tools'
+
+export const name = 'teloa-execution-stream'
+export const inject = ['tools']
+export function apply(ctx: Context, config: { allowedTools: string[] }) {
+  const output = createWriteStream('', { fd: 3, autoClose: false })
+  let writable = true
+  output.on('error', () => {
+    writable = false
+  })
+  ctx.effect(() => () => {
+    output.end()
+  })
+  ctx.on('agent/created', ({ agent }) => {
+    agent.ctx.tools.restrict({ allow: config.allowedTools })
+    return undefined
+  })
+  // DSH keeps provisional text off its durable JSONL. Project that native feed on a private pipe.
+  ctx.on('agent/assistant-stream', ({ agent, frame }) => {
+    if (!writable || output.writableLength > 256 * 1024) return
+    if (frame.type === 'start')
+      output.write(JSON.stringify({ sessionId: String(agent.id), reset: true, text: '' }) + '\n')
+    else if (frame.type === 'chunk' && frame.chunk.type === 'text-delta' && frame.chunk.text)
+      output.write(
+        JSON.stringify({ sessionId: String(agent.id), reset: false, text: frame.chunk.text }) +
+          '\n',
+      )
+  })
+}

@@ -1,0 +1,145 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import type { Readable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+import type { ChatDriver } from '@teloa/protocol/node'
+
+export interface DshOptions {
+  home: string
+  workspace: string
+  modelKey: () => Promise<string>
+  allowedTools?: readonly string[]
+}
+type Fragment = { sessionId: string; text: string; reset: boolean }
+
+async function lines(stream: Readable, handle: (value: Record<string, unknown>) => void) {
+  for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+    const value: unknown = JSON.parse(line)
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+      throw new Error('Invalid DSH output')
+    handle(value as Record<string, unknown>)
+  }
+}
+
+/** One headless process owns one native turn. The Node persists its emitted session id. */
+export function createDshDriver(options: DshOptions): ChatDriver {
+  return async (turn) => {
+    turn.signal.throwIfAborted()
+    const workspace = await realpath(options.workspace)
+    await mkdir(options.home, { recursive: true, mode: 0o700 })
+    const home = await realpath(options.home)
+    const key = await options.modelKey()
+    if (!key?.trim()) throw new Error('Model credential missing')
+    const temp = await mkdtemp(join(home, 'teloa-turn-'))
+    try {
+      const patch = join(temp, 'adapter.patch.yml')
+      await writeFile(
+        patch,
+        JSON.stringify([
+          {
+            insert: [
+              {
+                id: 'teloa-execution-stream',
+                name: fileURLToPath(new URL('./stream-plugin.js', import.meta.url)),
+                config: { allowedTools: [...(options.allowedTools ?? [])] },
+              },
+            ],
+          },
+        ]),
+        { mode: 0o600 },
+      )
+      const bin = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh/lib/bin.js'))
+      const args = [bin, '--profile', 'headless', '--patch', patch, '--json']
+      if (turn.nativeSessionId) args.push('--session-id', turn.nativeSessionId)
+      args.push('-')
+      const child = spawn(process.execPath, args, {
+        cwd: workspace,
+        env: {
+          PATH: process.env.PATH,
+          DSH_HOME: home,
+          DSH_TELEMETRY_DISABLED: '1',
+          DEEPSEEK_API_KEY: key,
+          ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {}),
+        },
+        stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+      })
+      const exited = once(child, 'close')
+      let killTimer: NodeJS.Timeout | undefined
+      function interrupt() {
+        if (child.exitCode !== null || child.signalCode !== null) return
+        child.kill('SIGTERM')
+        killTimer ??= setTimeout(() => {
+          if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+        }, 3000).unref()
+      }
+      turn.signal.addEventListener('abort', interrupt, { once: true })
+      if (turn.signal.aborted) interrupt()
+      let root: string | undefined,
+        finalText: string | undefined,
+        reportedError = false
+      const waiting: Fragment[] = []
+      let waitingSize = 0
+      let sawStderr = false
+      child.stderr.on('data', () => {
+        sawStderr = true
+      })
+      child.stdin.on('error', () => {})
+      child.stdin.end(turn.text)
+      try {
+        const [status] = await Promise.all([
+          exited,
+          lines(child.stdout, (value) => {
+            if (value.type === 'session') {
+              if (
+                typeof value.sessionId !== 'string' ||
+                !value.sessionId ||
+                value.sessionId.length > 256 ||
+                (turn.nativeSessionId && value.sessionId !== turn.nativeSessionId) ||
+                (root && root !== value.sessionId)
+              )
+                throw new Error('DSH native session mismatch')
+              root = value.sessionId
+              turn.onSession(root)
+              for (const part of waiting)
+                if (part.sessionId === root) turn.onText(part.text, part.reset)
+              waiting.length = 0
+            } else if (value.type === 'final' && typeof value.text === 'string')
+              finalText = value.text
+            else if (value.type === 'error') reportedError = true
+          }),
+          lines(child.stdio[3] as Readable, (value) => {
+            if (
+              typeof value.sessionId !== 'string' ||
+              typeof value.text !== 'string' ||
+              typeof value.reset !== 'boolean'
+            )
+              throw new Error('Invalid DSH stream fragment')
+            if (root === value.sessionId) turn.onText(value.text, value.reset)
+            else if (!root && waitingSize < 128 * 1024) {
+              waiting.push({ sessionId: value.sessionId, text: value.text, reset: value.reset })
+              waitingSize += Buffer.byteLength(value.text) + 64
+            }
+          }),
+        ])
+        turn.signal.throwIfAborted()
+        if (status[0] !== 0 || reportedError || !root || finalText === undefined)
+          throw new Error(
+            sawStderr
+              ? 'DSH turn failed with runtime diagnostics'
+              : 'DSH turn did not commit a reply',
+          )
+        return finalText
+      } finally {
+        turn.signal.removeEventListener('abort', interrupt)
+        interrupt()
+        await exited.catch(() => {})
+        if (killTimer) clearTimeout(killTimer)
+      }
+    } finally {
+      await rm(temp, { recursive: true, force: true })
+    }
+  }
+}

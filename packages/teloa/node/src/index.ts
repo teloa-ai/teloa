@@ -19,24 +19,20 @@ import {
   type Hello,
   type Pairing,
   type PersistentEvent,
+  type ChatDriver,
 } from '@teloa/protocol/node'
 import { NodeJournal } from './journal.ts'
 
 export { NodeJournal } from './journal.ts'
-export interface ChatTurn {
-  conversationId: string
-  executionId: string
-  text: string
-  signal: AbortSignal
-  onText: (delta: string) => void
-}
-export type ChatDriver = (turn: ChatTurn) => Promise<string>
+export type { ChatTurn, ChatDriver } from '@teloa/protocol/node'
 
 export class TeloaNode {
   private readonly journal: NodeJournal
   readonly pairing: Pairing
   private readonly runChat: ChatDriver
   private readonly jobs = new Map<string, AbortController>()
+  private readonly conversationTails = new Map<string, Promise<void>>()
+  private readonly queued = new Set<string>()
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
   constructor(journal: NodeJournal, pairing: Pairing, runChat: ChatDriver) {
@@ -171,12 +167,41 @@ export class TeloaNode {
         state === 'accepted' &&
         !this.jobs.has(frame.executionId)
       )
-        void this.start(frame, frame.action)
+        this.enqueue(frame, frame.action)
       if (frame.action.kind === 'cancel') {
         this.jobs.get(frame.executionId)?.abort()
         if (state === 'accepted') this.record(frame.executionId, { kind: 'cancelled' })
       }
     } else throw new ControlError('unexpected_platform_message')
+  }
+  private enqueue(
+    command: ExecutionCommand,
+    input: Extract<ExecutionCommand['action'], { kind: 'start' }>,
+  ) {
+    if (this.queued.has(command.executionId)) return
+    this.queued.add(command.executionId)
+    const chain = this.conversationTails.get(input.conversationId) ?? Promise.resolve()
+    const next = chain
+      .then(async () => {
+        if (
+          this.active?.readyState === WebSocket.OPEN &&
+          this.journal.snapshot(this.pairing.binding, command.executionId).state === 'accepted'
+        )
+          await this.start(command, input)
+      })
+      .finally(() => {
+        this.queued.delete(command.executionId)
+        if (this.conversationTails.get(input.conversationId) === next)
+          this.conversationTails.delete(input.conversationId)
+      })
+    this.conversationTails.set(input.conversationId, next)
+    void next.catch(() => this.active?.close(1011, 'node_journal_unavailable'))
+  }
+  async stop() {
+    this.active?.terminate()
+    delete this.active
+    for (const controller of this.jobs.values()) controller.abort()
+    await Promise.allSettled(this.conversationTails.values())
   }
   private async start(
     command: ExecutionCommand,
@@ -187,18 +212,23 @@ export class TeloaNode {
     this.jobs.set(id, controller)
     try {
       this.record(id, { kind: 'started' })
+      const nativeSessionId = this.journal.nativeSession(this.pairing.binding, input.conversationId)
       const text = await this.runChat({
         executionId: id,
         conversationId: input.conversationId,
         text: input.text,
         signal: controller.signal,
-        onText: (delta) => {
+        ...(nativeSessionId ? { nativeSessionId } : {}),
+        onSession: (nativeId) =>
+          this.journal.bindSession(this.pairing.binding, input.conversationId, nativeId),
+        onText: (delta, reset) => {
           if (!controller.signal.aborted)
             this.send({
               type: 'messageDelta',
               executionId: id,
               messageId: input.replyMessageId,
               text: delta,
+              ...(reset ? { reset: true } : {}),
             })
         },
       })

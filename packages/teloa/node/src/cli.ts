@@ -1,0 +1,105 @@
+import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { parseArgs } from 'node:util'
+import { ControlError, pairingSchema, publicIdentity } from '@teloa/protocol/node'
+import { NodeJournal, TeloaNode } from './index.ts'
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    database: {
+      type: 'string',
+      default:
+        process.env.TELOA_NODE_DATABASE ?? join(homedir(), '.teloa', 'node', 'journal.sqlite'),
+    },
+    pairing: { type: 'string', default: process.env.TELOA_NODE_PAIRING },
+    endpoint: { type: 'string', default: process.env.TELOA_NODE_ENDPOINT },
+    workspace: { type: 'string', default: process.env.TELOA_NODE_WORKSPACE ?? process.cwd() },
+    'dsh-home': {
+      type: 'string',
+      default: process.env.TELOA_DSH_HOME ?? join(homedir(), '.teloa', 'node', 'dsh'),
+    },
+    'model-key-file': { type: 'string', default: process.env.TELOA_MODEL_KEY_FILE },
+    'model-key-env': { type: 'string', default: process.env.TELOA_MODEL_KEY_ENV },
+  },
+})
+const command = positionals[0]
+if (!['identity', 'connect'].includes(command ?? '') || positionals.length !== 1)
+  throw new Error('Use identity or connect with --database, --endpoint and --pairing')
+const journal = new NodeJournal(values.database!)
+try {
+  if (command === 'identity') console.log(JSON.stringify({ nodeKey: publicIdentity(journal.key) }))
+  else {
+    if (!values.endpoint || !values.pairing)
+      throw new Error('Set an explicit WS/WSS --endpoint and its --pairing file')
+    const endpoint = new URL(values.endpoint)
+    if (
+      endpoint.protocol === 'ws:' &&
+      !['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)
+    )
+      console.warn('此配对使用明文 WS。沿途设备可能读取或篡改控制消息和终端数据。')
+    const pairing = pairingSchema.parse(JSON.parse(await readFile(values.pairing, 'utf8')))
+    const file = values['model-key-file'],
+      variable = values['model-key-env']
+    if (file && variable) throw new Error('Choose a single model credential source')
+    const { createDshDriver } = await import('@teloa/node-dsh-adapter')
+    const run = createDshDriver({
+      workspace: resolve(values.workspace!),
+      home: resolve(values['dsh-home']!),
+      modelKey: async () =>
+        file
+          ? (await readFile(file, 'utf8')).trim()
+          : variable
+            ? (process.env[variable] ?? '')
+            : '',
+    })
+    const node = new TeloaNode(journal, pairing, run)
+    const shutdown = new AbortController()
+    const stop = () => shutdown.abort()
+    process.once('SIGTERM', stop)
+    process.once('SIGINT', stop)
+    let retry = 250
+    try {
+      while (!shutdown.signal.aborted) {
+        try {
+          await node.connect(
+            values.endpoint,
+            () => {
+              retry = 250
+              console.log('Teloa Node paired and ready')
+            },
+            shutdown.signal,
+          )
+        } catch (error) {
+          if (shutdown.signal.aborted) break
+          if (error instanceof ControlError) throw error
+          const code = (error as NodeJS.ErrnoException).code
+          if (
+            !code ||
+            ![
+              'ECONNREFUSED',
+              'ECONNRESET',
+              'ETIMEDOUT',
+              'EHOSTUNREACH',
+              'ENETUNREACH',
+              'ENOTFOUND',
+              'EAI_AGAIN',
+              'EPIPE',
+            ].includes(code)
+          )
+            throw error
+        }
+        await delay(retry, undefined, { signal: shutdown.signal }).catch(() => {})
+        retry = Math.min(10000, retry * 2)
+      }
+    } finally {
+      process.off('SIGTERM', stop)
+      process.off('SIGINT', stop)
+      await node.stop()
+    }
+  }
+} finally {
+  journal.close()
+}

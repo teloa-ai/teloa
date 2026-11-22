@@ -53,13 +53,30 @@ try {
     await cp(join(folder, 'package.json'), join(dest, 'package.json'))
     await cp(join(folder, 'lib'), join(dest, 'lib'), { recursive: true })
   }
+  const adapter = 'packages/teloa/node-dsh-adapter'
+  await mkdir(join(temporary, adapter), { recursive: true })
+  await cp(join(adapter, 'package.json'), join(temporary, adapter, 'package.json'))
   await mkdir(join(temporary, 'tests/community'), { recursive: true })
   for (const file of ['node-recovery.test.mjs', 'scripted-node.mjs']) {
     const path = 'tests/community/' + file
     await cp(path, join(temporary, path))
   }
   // Use only the populated pnpm store. The temporary root selects the three real compiled packages.
-  run('pnpm', ['install', '--offline', '--prod', '--no-frozen-lockfile'])
+  run('pnpm', [
+    '--filter',
+    'teloa-offline-verification',
+    '--filter',
+    '@teloa/platform',
+    '--filter',
+    '@teloa/protocol',
+    '--filter',
+    '@teloa/node',
+    'install',
+    '--offline',
+    '--prod',
+    '--no-optional',
+    '--no-frozen-lockfile',
+  ])
   const packages = await readdir(join(temporary, 'node_modules/.pnpm'))
   if (packages.some((name) => name.startsWith('@deepseek-ai+') || name.startsWith('dsh-context@')))
     throw new Error('DSH entered the offline verification environment')
