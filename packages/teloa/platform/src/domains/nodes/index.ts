@@ -1,0 +1,199 @@
+import type { Context } from 'cordis'
+import type { KeyObject } from 'node:crypto'
+import { WebSocket, WebSocketServer } from 'ws'
+import {
+  chatCapability,
+  connectionNonce,
+  controlLimit,
+  controlPath,
+  ControlError,
+  encodeControl,
+  protocolVersion,
+  readControlFrames,
+  signHandshake,
+  verifyHandshake,
+  type ControlFrame,
+  type Pairing,
+} from '@teloa/protocol/node'
+import { jsonBody, HttpError } from '../http/index.ts'
+import { assistantMessageInput } from '@teloa/protocol'
+import type { Executions } from '../executions/index.ts'
+import { NodeRegistry } from './registry.ts'
+
+export { platformIdentity } from './identity-file.ts'
+
+export class NodeGateway {
+  readonly registry: NodeRegistry
+  private readonly key: KeyObject
+  private readonly executions: Executions
+  private readonly server = new WebSocketServer({
+    noServer: true,
+    maxPayload: controlLimit,
+    perMessageDeflate: false,
+  })
+  private readonly connected = new Map<string, WebSocket>()
+  constructor(ctx: Context, key: KeyObject) {
+    this.key = key
+    this.executions = ctx.executions
+    this.registry = new NodeRegistry(ctx.database, key)
+    ctx.http.upgrade(ctx, controlPath, (request, socket, head) => {
+      this.server.handleUpgrade(request, socket, head, (ws) => {
+        void this.accept(ws)
+      })
+    })
+    ctx.on('dispose', () => {
+      this.closeConnections()
+      this.server.close()
+    })
+  }
+  online(id: string) {
+    return this.connected.get(id)?.readyState === WebSocket.OPEN
+  }
+  disconnect(id: string) {
+    this.connected.get(id)?.close(1008, 'node_pairing_revoked')
+  }
+  closeConnections() {
+    for (const socket of this.server.clients) socket.terminate()
+  }
+  private async accept(socket: WebSocket) {
+    const deadline = setTimeout(() => socket.close(1008, 'pairing_timeout'), 10_000).unref()
+    let pairing: Pairing | undefined
+    const frames = readControlFrames(socket)
+    try {
+      const first = await frames.next()
+      if (first.done || first.value.type !== 'hello') throw new ControlError('node_hello_required')
+      const hello = first.value
+      pairing = await this.registry.active(hello.nodeId)
+      if (!pairing) throw new ControlError('unknown_node_pairing')
+      if (!hello.versions.includes(protocolVersion) || !hello.capabilities.includes(chatCapability))
+        throw new ControlError('incompatible_node')
+      const negotiated = {
+        binding: pairing.binding,
+        nonce: connectionNonce(),
+        version: protocolVersion,
+        capabilities: [chatCapability],
+      } as const
+      const challenge = { ...negotiated, capabilities: [...negotiated.capabilities] }
+      socket.send(
+        encodeControl({
+          type: 'ready',
+          step: 'challenge',
+          ...challenge,
+          signature: signHandshake(this.key, 'platform', hello, challenge),
+        }),
+      )
+      const second = await frames.next()
+      if (second.done || second.value.type !== 'ready' || second.value.step !== 'proof')
+        throw new ControlError('node_proof_required')
+      verifyHandshake(pairing.nodeKey, 'node', hello, challenge, second.value.signature)
+      if (!(await this.registry.active(hello.nodeId)))
+        throw new ControlError('node_pairing_revoked')
+      if (socket.readyState !== WebSocket.OPEN) return
+      const previous = this.connected.get(hello.nodeId)
+      this.connected.set(hello.nodeId, socket)
+      previous?.close(1000, 'node_reconnected')
+      clearTimeout(deadline)
+      socket.send(encodeControl({ type: 'ready', step: 'accepted' }))
+      for (const run of await this.executions.live(pairing.binding))
+        await this.deliver(pairing, run.id)
+      for await (const frame of frames) {
+        if (
+          this.connected.get(hello.nodeId) !== socket ||
+          !(await this.registry.active(hello.nodeId))
+        )
+          throw new ControlError('stale_node_connection')
+        await this.incoming(pairing, frame)
+      }
+    } catch (error) {
+      if (socket.readyState === WebSocket.OPEN)
+        socket.close(
+          error instanceof ControlError ? error.closeCode : 1011,
+          error instanceof ControlError ? error.message : 'node_connection_failed',
+        )
+    } finally {
+      clearTimeout(deadline)
+      await frames.return(undefined)
+      if (pairing && this.connected.get(pairing.binding.nodeId) === socket)
+        this.connected.delete(pairing.binding.nodeId)
+    }
+  }
+  async dispatch(nodeId: string, id: string) {
+    const pairing = await this.registry.active(nodeId)
+    if (pairing) await this.deliver(pairing, id)
+  }
+  private socketFor(id: string) {
+    const socket = this.connected.get(id)
+    return socket?.readyState === WebSocket.OPEN ? socket : undefined
+  }
+  private async deliver(pairing: Pairing, id: string, known = false) {
+    const socket = this.socketFor(pairing.binding.nodeId)
+    if (!socket) return
+    const frame = await this.executions.dispatch(pairing.binding, id, known)
+    if (frame && socket === this.socketFor(pairing.binding.nodeId))
+      socket.send(encodeControl(frame))
+  }
+  private async incoming(pairing: Pairing, frame: ControlFrame) {
+    const b = pairing.binding
+    if (frame.type === 'event') {
+      const through = await this.executions.record(b, frame)
+      this.socketFor(b.nodeId)?.send(
+        encodeControl({ type: 'received', executionId: frame.executionId, through }),
+      )
+    } else if (frame.type === 'messageDelta') await this.executions.delta(b, frame)
+    else if (frame.type === 'ack') await this.executions.ack(b, frame)
+    else if (frame.type === 'snapshot') {
+      if (await this.executions.snapshot(b, frame))
+        await this.deliver(pairing, frame.executionId, true)
+    } else throw new ControlError('unexpected_node_message')
+  }
+}
+declare module 'cordis' {
+  interface Context {
+    nodes: NodeGateway
+  }
+}
+export const nodesPlugin = {
+  inject: ['database', 'identity', 'http', 'executions'],
+  apply(ctx: Context, options: { key: KeyObject }) {
+    const nodes = new NodeGateway(ctx, options.key)
+    ctx.set('nodes', nodes)
+    ctx.http.route(ctx, 'POST', '/api/nodes', async ({ request }) =>
+      nodes.registry.register(await ctx.identity.require(request), await jsonBody(request)),
+    )
+    ctx.http.route(ctx, 'GET', '/api/nodes', async ({ request }) => ({
+      nodes: (await nodes.registry.list(await ctx.identity.require(request))).map((row) => ({
+        ...row,
+        online: nodes.online(row.nodeId),
+      })),
+    }))
+    ctx.http.route(ctx, 'DELETE', '/api/nodes/:id', async ({ request, params }) => {
+      await nodes.registry.revoke(await ctx.identity.require(request), params.id!)
+      nodes.disconnect(params.id!)
+      return { revoked: true }
+    })
+    ctx.http.route(ctx, 'POST', '/conversations/:id/messages', async ({ request, params }) => {
+      const scope = await ctx.identity.require(request)
+      const parsed = assistantMessageInput.safeParse(await jsonBody(request))
+      if (!parsed.success) throw new HttpError(400, 'invalid_assistant_message')
+      const { requestId, text, environmentId } = parsed.data
+      const run = await ctx.executions.start(
+        scope,
+        params.id!,
+        requestId,
+        text,
+        environmentId ?? null,
+        async (client) => {
+          const target = await nodes.registry.assistantTarget(client, scope, environmentId ?? null)
+          if (!nodes.online(target.nodeId)) throw new HttpError(503, 'node_offline')
+          return target
+        },
+      )
+      await nodes.dispatch(run.nodeId, run.executionId)
+      return run
+    })
+    ctx.http.route(ctx, 'GET', '/executions/:id', async ({ request, params }) => {
+      const run = await ctx.executions.get(await ctx.identity.require(request), params.id!)
+      return { ...run, online: nodes.online(run.nodeId) }
+    })
+  },
+}

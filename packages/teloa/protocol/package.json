@@ -7,7 +7,14 @@
     ".": {
       "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
+    },
+    "./node": {
+      "types": "./lib/node/index.d.ts",
+      "default": "./lib/node/index.js"
     }
+  },
+  "dependencies": {
+    "zod": "4.5.4"
   },
   "files": [
     "lib"

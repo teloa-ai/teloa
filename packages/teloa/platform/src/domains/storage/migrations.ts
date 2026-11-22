@@ -32,6 +32,34 @@ const migrations = [
      body text NOT NULL, execution_id uuid, created_at timestamptz NOT NULL DEFAULT now()
    );
    CREATE INDEX conversation_message_order ON conversation_messages(conversation_id, sequence);`,
+  `CREATE TABLE platform_node_identity (
+     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+     platform_id uuid NOT NULL UNIQUE, public_key text NOT NULL
+   );
+   CREATE TABLE node_bindings (
+     node_id uuid PRIMARY KEY, platform_id uuid NOT NULL REFERENCES platform_node_identity(platform_id),
+     owner_id uuid NOT NULL REFERENCES deployment_users, workspace_id uuid NOT NULL REFERENCES workspaces,
+     environment_id uuid NOT NULL UNIQUE, team_id uuid REFERENCES teams, public_key text NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT now(), revoked_at timestamptz
+   );
+   CREATE UNIQUE INDEX active_node_key ON node_bindings(public_key) WHERE revoked_at IS NULL;`,
+  `CREATE TABLE executions (
+     id uuid PRIMARY KEY, conversation_id uuid NOT NULL REFERENCES conversations, request_id uuid NOT NULL,
+     node_id uuid NOT NULL REFERENCES node_bindings, requested_environment uuid,
+     input_id uuid NOT NULL UNIQUE REFERENCES conversation_messages, reply_id uuid UNIQUE NOT NULL,
+     state text NOT NULL DEFAULT 'queued', through_seq bigint NOT NULL DEFAULT 0, review_reason text,
+     UNIQUE(conversation_id,request_id)
+   );
+   CREATE TABLE execution_commands (
+     id uuid PRIMARY KEY, execution_id uuid NOT NULL REFERENCES executions, payload jsonb NOT NULL,
+     first_dispatch timestamptz, receipt text
+   );
+   CREATE INDEX execution_command_owner ON execution_commands(execution_id);
+   CREATE TABLE execution_events (
+     execution_id uuid NOT NULL REFERENCES executions, seq bigint NOT NULL CHECK(seq>0),
+     id uuid NOT NULL UNIQUE, payload jsonb NOT NULL, PRIMARY KEY(execution_id,seq)
+   );
+   CREATE INDEX node_executions ON executions(node_id,state);`,
 ]
 
 export async function migrate(client: PoolClient) {

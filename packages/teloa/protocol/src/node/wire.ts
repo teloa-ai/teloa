@@ -1,0 +1,162 @@
+import { z } from 'zod'
+
+export const controlPath = '/node/control'
+export const controlLimit = 64 * 1024
+export const protocolVersion = 1
+export const chatCapability = 'assistant-chat'
+const id = z.uuid()
+const nonce = z.string().regex(/^[A-Za-z0-9_-]{43}$/u)
+const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/u)
+const capabilities = z
+  .array(z.string().regex(/^[a-z0-9-]{1,64}$/u))
+  .max(32)
+  .refine((list) => new Set(list).size === list.length)
+export const publicKeyText = nonce
+
+export const bindingSchema = z.strictObject({
+  platformId: id,
+  userId: id,
+  workspaceId: id,
+  nodeId: id,
+  environmentId: id,
+  teamId: id.nullable(),
+})
+export const pairingSchema = z.strictObject({
+  binding: bindingSchema,
+  platformKey: publicKeyText,
+  nodeKey: publicKeyText,
+})
+export type Binding = z.infer<typeof bindingSchema>
+export type Pairing = z.infer<typeof pairingSchema>
+
+const hello = z.strictObject({
+  type: z.literal('hello'),
+  nodeId: id,
+  nonce,
+  versions: z.array(z.int().positive()).min(1).max(8),
+  capabilities,
+})
+const challenge = z.strictObject({
+  type: z.literal('ready'),
+  step: z.literal('challenge'),
+  binding: bindingSchema,
+  nonce,
+  version: z.literal(protocolVersion),
+  capabilities,
+  signature,
+})
+const proof = z.strictObject({ type: z.literal('ready'), step: z.literal('proof'), signature })
+const accepted = z.strictObject({ type: z.literal('ready'), step: z.literal('accepted') })
+
+export type Hello = z.infer<typeof hello>
+export type Challenge = z.infer<typeof challenge>
+
+const command = z.strictObject({
+  type: z.literal('command'),
+  commandId: id,
+  executionId: id,
+  binding: bindingSchema,
+  action: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('start'),
+      conversationId: id,
+      inputMessageId: id,
+      replyMessageId: id,
+      text: z.string().min(1),
+    }),
+    z.strictObject({ kind: z.literal('cancel') }),
+  ]),
+})
+export type ExecutionCommand = z.infer<typeof command>
+
+const event = z.strictObject({
+  type: z.literal('event'),
+  executionId: id,
+  eventId: id,
+  seq: z.int().positive(),
+  data: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('started') }),
+    z.strictObject({ kind: z.literal('progress'), summary: z.string().max(2048) }),
+    z.strictObject({ kind: z.literal('messageCommitted'), messageId: id, text: z.string() }),
+    z.strictObject({ kind: z.literal('completed') }),
+    z.strictObject({ kind: z.literal('cancelled') }),
+    z.strictObject({ kind: z.literal('failed'), reason: z.string().min(1).max(512) }),
+  ]),
+})
+export type PersistentEvent = z.infer<typeof event>
+const delta = z.strictObject({
+  type: z.literal('messageDelta'),
+  executionId: id,
+  messageId: id,
+  text: z.string(),
+})
+const ack = z.strictObject({
+  type: z.literal('ack'),
+  executionId: id,
+  commandId: id,
+  status: z.enum(['accepted', 'duplicate', 'rejected']),
+})
+const received = z.strictObject({
+  type: z.literal('received'),
+  executionId: id,
+  through: z.int().nonnegative(),
+})
+const reconcile = z.strictObject({
+  type: z.literal('reconcile'),
+  executionId: id,
+  through: z.int().nonnegative(),
+})
+const snapshot = z.strictObject({
+  type: z.literal('snapshot'),
+  executionId: id,
+  state: z.enum(['unknown', 'accepted', 'running', 'finished', 'needs-review']),
+  lastSeq: z.int().nonnegative(),
+})
+const controlFrame = z.union([
+  hello,
+  challenge,
+  proof,
+  accepted,
+  command,
+  ack,
+  event,
+  delta,
+  received,
+  reconcile,
+  snapshot,
+])
+export type ControlFrame = z.infer<typeof controlFrame>
+
+export class ControlError extends Error {
+  readonly closeCode: number
+  constructor(message: string, closeCode = 1008) {
+    super(message)
+    this.closeCode = closeCode
+  }
+}
+
+export function encodeControl(frame: ControlFrame): string {
+  const encoded = JSON.stringify(controlFrame.parse(frame))
+  if (Buffer.byteLength(encoded) > controlLimit) throw new ControlError('control_too_large', 1009)
+  return encoded
+}
+
+export function decodeControl(raw: Uint8Array): ControlFrame {
+  if (raw.byteLength > controlLimit) throw new ControlError('control_too_large', 1009)
+  try {
+    return controlFrame.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)))
+  } catch {
+    throw new ControlError('invalid_control_message', 1007)
+  }
+}
+
+export function sameBinding(a: Binding, b: Binding) {
+  return (
+    a.platformId === b.platformId &&
+    a.userId === b.userId &&
+    a.workspaceId === b.workspaceId &&
+    a.nodeId === b.nodeId &&
+    a.environmentId === b.environmentId &&
+    a.teamId === b.teamId
+  )
+}

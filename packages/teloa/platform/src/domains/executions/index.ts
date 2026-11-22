@@ -1,0 +1,301 @@
+import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { isDeepStrictEqual } from 'node:util'
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import {
+  ControlError,
+  encodeControl,
+  type Binding,
+  type ControlFrame,
+  type ExecutionCommand,
+  type PersistentEvent,
+} from '@teloa/protocol/node'
+import type { Database } from '../storage/index.ts'
+import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
+import { HttpError } from '../http/index.ts'
+
+type Scope = { userId: string; workspace: { id: string } }
+type Ack = Extract<ControlFrame, { type: 'ack' }>
+type Delta = Extract<ControlFrame, { type: 'messageDelta' }>
+type Snapshot = Extract<ControlFrame, { type: 'snapshot' }>
+interface RunRow {
+  id: string
+  conversation_id: string
+  input_id: string
+  reply_id: string
+  node_id: string
+  requested_environment: string | null
+  state: string
+  through_seq: string
+  review_reason: string | null
+}
+const terminal = ['completed', 'failed', 'cancelled']
+const runAccess = `SELECT e.* FROM executions e JOIN node_bindings n ON n.node_id=e.node_id
+ WHERE e.id=$1 AND n.node_id=$2 AND n.platform_id=$3 AND n.owner_id=$4 AND n.workspace_id=$5
+ AND n.environment_id=$6 AND n.team_id IS NOT DISTINCT FROM $7::uuid AND n.revoked_at IS NULL`
+function targetParams(b: Binding, id: string) {
+  return [id, b.nodeId, b.platformId, b.userId, b.workspaceId, b.environmentId, b.teamId]
+}
+function response(row: RunRow) {
+  return {
+    executionId: row.id,
+    conversationId: row.conversation_id,
+    inputMessageId: row.input_id,
+    replyMessageId: row.reply_id,
+    nodeId: row.node_id,
+    state: row.state,
+    through: Number(row.through_seq),
+    reviewReason: row.review_reason,
+  }
+}
+export interface ExecutionUpdate {
+  userId: string
+  workspaceId: string
+  conversationId: string
+  executionId: string
+  update: PersistentEvent['data'] | Delta | { kind: 'executionChanged' }
+}
+export class Executions {
+  readonly updates = new EventEmitter<{ update: [ExecutionUpdate] }>()
+  private readonly db: Database
+  constructor(db: Database) {
+    this.db = db
+  }
+  async start(
+    scope: Scope,
+    conversationId: string,
+    requestId: string,
+    text: string,
+    requested: string | null,
+    resolve: (client: PoolClient) => Promise<Binding>,
+  ) {
+    return this.db.transaction(async (client) => {
+      await requireConversation(client, scope, conversationId)
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+        conversationId + ':' + requestId,
+      ])
+      const prior = (
+        await client.query<RunRow & { body: string }>(
+          `SELECT e.*,m.body FROM executions e JOIN conversation_messages m ON m.id=e.input_id WHERE e.conversation_id=$1 AND e.request_id=$2`,
+          [conversationId, requestId],
+        )
+      ).rows[0]
+      if (prior) {
+        if (prior.body !== text || prior.requested_environment !== requested)
+          throw new HttpError(409, 'request_conflict')
+        return response(prior)
+      }
+      const target = await resolve(client)
+      // Lock the real binding through admission so revocation cannot race ownership validation.
+      const bound = await client.query(
+        `SELECT node_id FROM node_bindings WHERE node_id=$1 AND owner_id=$2 AND workspace_id=$3
+        AND team_id IS NULL AND revoked_at IS NULL AND environment_id=$4 FOR SHARE`,
+        [target.nodeId, scope.userId, scope.workspace.id, target.environmentId],
+      )
+      if (!bound.rowCount) throw new HttpError(409, 'environment_unavailable')
+      const id = randomUUID(),
+        inputId = randomUUID(),
+        replyId = randomUUID()
+      const command: ExecutionCommand = {
+        type: 'command',
+        executionId: id,
+        commandId: randomUUID(),
+        binding: target,
+        action: {
+          kind: 'start',
+          conversationId,
+          inputMessageId: inputId,
+          replyMessageId: replyId,
+          text,
+        },
+      }
+      try {
+        encodeControl(command)
+      } catch (error) {
+        if (error instanceof ControlError && error.closeCode === 1009)
+          throw new HttpError(413, 'input_requires_transfer')
+        throw error
+      }
+      await saveExecutionMessage(client, {
+        id: inputId,
+        conversationId,
+        executionId: id,
+        role: 'user',
+        text,
+      })
+      const row = await client.query<RunRow>(
+        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [id, conversationId, requestId, target.nodeId, requested, inputId, replyId],
+      )
+      await client.query(
+        'INSERT INTO execution_commands(id,execution_id,payload) VALUES($1,$2,$3)',
+        [command.commandId, id, command],
+      )
+      return response(row.rows[0]!)
+    })
+  }
+  async get(scope: Scope, id: string) {
+    const row = (
+      await this.db.pool.query<RunRow>(
+        `SELECT e.* FROM executions e JOIN conversations c ON c.id=e.conversation_id
+      WHERE e.id::text=$1 AND c.owner_id=$2 AND c.workspace_id=$3`,
+        [id, scope.userId, scope.workspace.id],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(404, 'execution_not_found')
+    return response(row)
+  }
+  async live(binding: Binding) {
+    const rows = await this.db.pool.query<{ id: string }>(
+      `SELECT id FROM executions WHERE node_id=$1 AND NOT(state=ANY($2::text[])) ORDER BY id`,
+      [binding.nodeId, terminal],
+    )
+    return rows.rows
+  }
+  private async locked(client: PoolClient, b: Binding, id: string) {
+    const row = (
+      await client.query<RunRow>(runAccess + ' FOR UPDATE OF e FOR SHARE OF n', targetParams(b, id))
+    ).rows[0]
+    if (!row) throw new ControlError('execution_scope_rejected')
+    return row
+  }
+  async dispatch(b: Binding, id: string, knownByNode = false): Promise<ControlFrame | undefined> {
+    return this.db.transaction(async (client) => {
+      const run = await this.locked(client, b, id)
+      if (terminal.includes(run.state)) return
+      const row = (
+        await client.query<{
+          id: string
+          payload: ExecutionCommand
+          first_dispatch: Date | null
+          receipt: string | null
+        }>('SELECT * FROM execution_commands WHERE execution_id=$1 ORDER BY id LIMIT 1', [id])
+      ).rows[0]
+      if (!row) return
+      if (!row.first_dispatch) {
+        await client.query('UPDATE execution_commands SET first_dispatch=now() WHERE id=$1', [
+          row.id,
+        ])
+        return row.payload
+      }
+      if (knownByNode && row.receipt !== 'rejected') return row.payload
+      return { type: 'reconcile', executionId: id, through: Number(run.through_seq) }
+    })
+  }
+  async ack(b: Binding, frame: Ack) {
+    await this.db.transaction(async (client) => {
+      const run = await this.locked(client, b, frame.executionId)
+      const result = await client.query(
+        'UPDATE execution_commands SET receipt=COALESCE(receipt,$3) WHERE id=$1 AND execution_id=$2',
+        [frame.commandId, run.id, frame.status],
+      )
+      if (!result.rowCount) throw new ControlError('command_scope_rejected')
+      if (frame.status === 'rejected' && !terminal.includes(run.state))
+        await client.query(
+          "UPDATE executions SET state='needs-review', review_reason='node_rejected_command' WHERE id=$1",
+          [run.id],
+        )
+      else if (run.state === 'queued')
+        await client.query("UPDATE executions SET state='accepted' WHERE id=$1", [run.id])
+    })
+  }
+  async snapshot(b: Binding, frame: Snapshot) {
+    return this.db.transaction(async (client) => {
+      const row = await this.locked(client, b, frame.executionId)
+      if (terminal.includes(row.state)) return false
+      if (
+        frame.state === 'unknown' ||
+        frame.state === 'needs-review' ||
+        frame.lastSeq < Number(row.through_seq)
+      ) {
+        await client.query(
+          "UPDATE executions SET state='needs-review',review_reason='node_history_unavailable' WHERE id=$1",
+          [row.id],
+        )
+        return false
+      }
+      return frame.state === 'accepted' || frame.state === 'running' || frame.state === 'finished'
+    })
+  }
+  async delta(b: Binding, frame: Delta) {
+    const run = (await this.db.pool.query<RunRow>(runAccess, targetParams(b, frame.executionId)))
+      .rows[0]
+    if (!run || run.reply_id !== frame.messageId) throw new ControlError('message_scope_rejected')
+    if (!terminal.includes(run.state)) this.notify(b, run, frame)
+  }
+  async record(b: Binding, frame: PersistentEvent) {
+    const result = await this.db.transaction(async (client) => {
+      const run = await this.locked(client, b, frame.executionId)
+      const prior = (
+        await client.query<{ payload: PersistentEvent }>(
+          'SELECT payload FROM execution_events WHERE (execution_id=$1 AND seq=$2) OR id=$3',
+          [run.id, frame.seq, frame.eventId],
+        )
+      ).rows
+      if (prior.length && (prior.length !== 1 || !isDeepStrictEqual(prior[0]!.payload, frame)))
+        throw new ControlError('conflicting_event')
+      if (!prior.length)
+        await client.query(
+          'INSERT INTO execution_events(execution_id,seq,id,payload) VALUES($1,$2,$3,$4)',
+          [run.id, frame.seq, frame.eventId, frame],
+        )
+      let through = Number(run.through_seq)
+      const applied: PersistentEvent['data'][] = []
+      // Each query reads only the immediately following sequence. A gap stays durable and unacknowledged.
+      for (;;) {
+        const next = (
+          await client.query<{ payload: PersistentEvent }>(
+            'SELECT payload FROM execution_events WHERE execution_id=$1 AND seq=$2',
+            [run.id, through + 1],
+          )
+        ).rows[0]
+        if (!next) break
+        const data = next.payload.data
+        if (terminal.includes(run.state)) throw new ControlError('event_after_completion')
+        if (data.kind === 'messageCommitted') {
+          if (data.messageId !== run.reply_id) throw new ControlError('message_scope_rejected')
+          await saveExecutionMessage(client, {
+            id: data.messageId,
+            conversationId: run.conversation_id,
+            executionId: run.id,
+            role: 'assistant',
+            text: data.text,
+          })
+        } else
+          run.state = data.kind === 'started' || data.kind === 'progress' ? 'running' : data.kind
+        through += 1
+        applied.push(data)
+      }
+      if (applied.length)
+        await client.query(
+          'UPDATE executions SET through_seq=$2,state=$3,review_reason=NULL WHERE id=$1',
+          [run.id, through, run.state],
+        )
+      return { run, through, applied }
+    })
+    for (const event of result.applied) this.notify(b, result.run, event)
+    return result.through
+  }
+  private notify(b: Binding, run: RunRow, update: ExecutionUpdate['update']) {
+    this.updates.emit('update', {
+      userId: b.userId,
+      workspaceId: b.workspaceId,
+      conversationId: run.conversation_id,
+      executionId: run.id,
+      update,
+    })
+  }
+}
+declare module 'cordis' {
+  interface Context {
+    executions: Executions
+  }
+}
+export const executionsPlugin = {
+  inject: ['database'],
+  apply(ctx: Context) {
+    ctx.set('executions', new Executions(ctx.database))
+  },
+}

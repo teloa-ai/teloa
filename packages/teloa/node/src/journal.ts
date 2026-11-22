@@ -1,0 +1,192 @@
+import {
+  createHash,
+  createPrivateKey,
+  generateKeyPairSync,
+  randomUUID,
+  type KeyObject,
+} from 'node:crypto'
+import { closeSync, constants, fstatSync, mkdirSync, openSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import {
+  ControlError,
+  encodeControl,
+  sameBinding,
+  type Binding,
+  type ControlFrame,
+  type ExecutionCommand,
+  type PersistentEvent,
+} from '@teloa/protocol/node'
+
+function nodeScope(binding: Binding) {
+  return JSON.stringify([
+    binding.platformId,
+    binding.userId,
+    binding.workspaceId,
+    binding.nodeId,
+    binding.environmentId,
+    binding.teamId,
+  ])
+}
+function openDatabase(path: string) {
+  if (path !== ':memory:') {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+    const fd = openSync(
+      path,
+      constants.O_CREAT | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
+      0o600,
+    )
+    try {
+      const stat = fstatSync(fd)
+      if (!stat.isFile() || (process.platform !== 'win32' && (stat.mode & 0o077) !== 0))
+        throw new Error('Use an owner-only Node database')
+    } finally {
+      closeSync(fd)
+    }
+  }
+  return new DatabaseSync(path)
+}
+
+type Snapshot = Extract<ControlFrame, { type: 'snapshot' }>
+type Ack = Extract<ControlFrame, { type: 'ack' }>
+
+export class NodeJournal {
+  static readonly pageSize = 64
+  private readonly db: DatabaseSync
+  readonly key: KeyObject
+  constructor(path: string) {
+    this.db = openDatabase(path)
+    try {
+      this.db.exec(
+        'PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON',
+      )
+      this.key = this.transaction(() => {
+        const version = this.db.prepare('PRAGMA user_version').get()?.user_version
+        if (version !== 0 && version !== 1) throw new Error('Unsupported Node journal version')
+        if (version === 0) {
+          this.db.exec(`CREATE TABLE identity(key TEXT NOT NULL);
+            CREATE TABLE executions(scope TEXT NOT NULL,id TEXT NOT NULL,state TEXT NOT NULL,last_seq INTEGER NOT NULL DEFAULT 0,
+              received INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(scope,id));
+            CREATE TABLE commands(scope TEXT NOT NULL,id TEXT NOT NULL,execution_id TEXT NOT NULL,digest TEXT NOT NULL,
+              PRIMARY KEY(scope,id),FOREIGN KEY(scope,execution_id) REFERENCES executions(scope,id));
+            CREATE TABLE events(scope TEXT NOT NULL,execution_id TEXT NOT NULL,seq INTEGER NOT NULL,payload TEXT NOT NULL,
+              PRIMARY KEY(scope,execution_id,seq),FOREIGN KEY(scope,execution_id) REFERENCES executions(scope,id));
+            PRAGMA user_version=1`)
+          const pem = generateKeyPairSync('ed25519').privateKey.export({
+            type: 'pkcs8',
+            format: 'pem',
+          })
+          this.db.prepare('INSERT INTO identity(key) VALUES(?)').run(pem)
+        }
+        const row = this.db.prepare('SELECT key FROM identity').get()
+        if (typeof row?.key !== 'string') throw new Error('Node identity missing')
+        return createPrivateKey(row.key)
+      })
+    } catch (error) {
+      this.db.close()
+      throw error
+    }
+  }
+  close() {
+    this.db.close()
+  }
+  private transaction<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const value = fn()
+      this.db.exec('COMMIT')
+      return value
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+  admit(binding: Binding, command: ExecutionCommand): Ack['status'] {
+    if (!sameBinding(binding, command.binding)) return 'rejected'
+    const scope = nodeScope(binding)
+    const digest = createHash('sha256').update(encodeControl(command)).digest('hex')
+    return this.transaction(() => {
+      const prior = this.db
+        .prepare('SELECT digest FROM commands WHERE scope=? AND id=?')
+        .get(scope, command.commandId)
+      if (prior) return prior.digest === digest ? 'duplicate' : 'rejected'
+      const known = this.db
+        .prepare('SELECT state FROM executions WHERE scope=? AND id=?')
+        .get(scope, command.executionId)
+      if (command.action.kind === 'start') {
+        if (known) return 'rejected'
+        this.db
+          .prepare("INSERT INTO executions(scope,id,state) VALUES(?,?,'accepted')")
+          .run(scope, command.executionId)
+      } else if (!known) return 'rejected'
+      this.db
+        .prepare('INSERT INTO commands(scope,id,execution_id,digest) VALUES(?,?,?,?)')
+        .run(scope, command.commandId, command.executionId, digest)
+      return 'accepted'
+    })
+  }
+  snapshot(binding: Binding, executionId: string): Snapshot {
+    const row = this.db
+      .prepare('SELECT state,last_seq FROM executions WHERE scope=? AND id=?')
+      .get(nodeScope(binding), executionId)
+    return {
+      type: 'snapshot',
+      executionId,
+      state: row ? (row.state as Snapshot['state']) : 'unknown',
+      lastSeq: Number(row?.last_seq ?? 0),
+    }
+  }
+  append(binding: Binding, executionId: string, data: PersistentEvent['data']): PersistentEvent {
+    const scope = nodeScope(binding)
+    return this.transaction(() => {
+      const current = this.snapshot(binding, executionId)
+      if (
+        current.state === 'unknown' ||
+        current.state === 'finished' ||
+        (data.kind === 'started' && current.state !== 'accepted')
+      )
+        throw new ControlError('invalid_execution_transition')
+      const event: PersistentEvent = {
+        type: 'event',
+        executionId,
+        eventId: randomUUID(),
+        seq: current.lastSeq + 1,
+        data,
+      }
+      this.db
+        .prepare('INSERT INTO events(scope,execution_id,seq,payload) VALUES(?,?,?,?)')
+        .run(scope, executionId, event.seq, encodeControl(event))
+      const state = ['completed', 'failed', 'cancelled'].includes(data.kind)
+        ? 'finished'
+        : 'running'
+      this.db
+        .prepare('UPDATE executions SET state=?,last_seq=? WHERE scope=? AND id=?')
+        .run(state, event.seq, scope, executionId)
+      return event
+    })
+  }
+  pending(binding: Binding, executionId: string, after: number): PersistentEvent[] {
+    return this.db
+      .prepare(
+        'SELECT payload FROM events WHERE scope=? AND execution_id=? AND seq>? ORDER BY seq LIMIT ?',
+      )
+      .all(nodeScope(binding), executionId, after, NodeJournal.pageSize)
+      .map((row) => JSON.parse(String(row.payload)) as PersistentEvent)
+  }
+  acknowledge(binding: Binding, executionId: string, through: number) {
+    const scope = nodeScope(binding)
+    this.transaction(() => {
+      const row = this.db
+        .prepare('SELECT last_seq,received FROM executions WHERE scope=? AND id=?')
+        .get(scope, executionId)
+      if (!row || through > Number(row.last_seq)) throw new ControlError('invalid_receipt')
+      if (through <= Number(row.received)) return
+      this.db
+        .prepare('DELETE FROM events WHERE scope=? AND execution_id=? AND seq<=?')
+        .run(scope, executionId, through)
+      this.db
+        .prepare('UPDATE executions SET received=? WHERE scope=? AND id=?')
+        .run(through, scope, executionId)
+    })
+  }
+}

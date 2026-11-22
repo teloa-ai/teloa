@@ -37,7 +37,8 @@
     "platform": "pnpm --filter @teloa/platform run platform",
     "test:platform": "pnpm build:platform && pnpm --filter @teloa/platform test",
     "build:workbench": "pnpm --filter @teloa/workbench build",
-    "build:platform": "pnpm --filter @teloa/platform... build"
+    "build:platform": "pnpm --filter @teloa/platform... build",
+    "test:node-protocol": "pnpm --filter @teloa/node... --filter @teloa/platform... build && node tests/community/run-node-offline.mjs"
   },
   "devDependencies": {
     "@deepseek-ai/dsh": "0.2.1-rc.2",

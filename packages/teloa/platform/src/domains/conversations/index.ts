@@ -1,6 +1,35 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
 import { HttpError } from '../http/index.ts'
+
+export async function requireConversation(
+  client: Pick<PoolClient, 'query'>,
+  scope: { userId: string; workspace: { id: string } },
+  id: string,
+) {
+  const row = await client.query(
+    'SELECT id FROM conversations WHERE id::text=$1 AND owner_id=$2 AND workspace_id=$3',
+    [id, scope.userId, scope.workspace.id],
+  )
+  if (!row.rowCount) throw new HttpError(404, 'conversation_not_found')
+}
+
+export async function saveExecutionMessage(
+  client: PoolClient,
+  msg: {
+    id: string
+    conversationId: string
+    executionId: string
+    role: 'user' | 'assistant'
+    text: string
+  },
+) {
+  await client.query(
+    'INSERT INTO conversation_messages(id,conversation_id,role,body,execution_id) VALUES($1,$2,$3,$4,$5)',
+    [msg.id, msg.conversationId, msg.role, msg.text, msg.executionId],
+  )
+}
 
 export const conversationsPlugin = {
   inject: ['http', 'identity', 'database'],
@@ -27,15 +56,11 @@ export const conversationsPlugin = {
       const after = url.searchParams.get('after') ?? '0'
       if (!/^\d{1,19}$/.test(after) || BigInt(after) > 9223372036854775807n)
         throw new HttpError(400, 'invalid_cursor')
-      const record = await ctx.database.pool.query(
-        'SELECT id FROM conversations WHERE id::text=$1 AND owner_id=$2 AND workspace_id=$3',
-        [params.id, scope.userId, scope.workspace.id],
-      )
-      if (!record.rowCount) throw new HttpError(404, 'conversation_not_found')
+      await requireConversation(ctx.database.pool, scope, params.id!)
       const { rows } = await ctx.database.pool.query(
         `SELECT id,role,body,execution_id AS "executionId",sequence::text AS cursor,created_at AS "createdAt"
          FROM conversation_messages WHERE conversation_id=$1 AND sequence>$2 ORDER BY sequence LIMIT 101`,
-        [record.rows[0].id, after],
+        [params.id, after],
       )
       const messages = rows.slice(0, 100)
       return {

@@ -88,6 +88,9 @@ jobs:
       - name: Verify independent platform sessions and module lifecycle
         if: matrix.suite == 'checks'
         run: pnpm test:platform
+      - name: Verify paired Node admission and event recovery without a model account
+        if: matrix.suite == 'checks'
+        run: pnpm test:node-protocol
       - run: pnpm check:client
         if: matrix.suite == 'checks'
       - run: pnpm check:dsh

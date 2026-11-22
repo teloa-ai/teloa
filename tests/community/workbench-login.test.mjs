@@ -43,7 +43,11 @@ test(
     await exec('pnpm', ['--filter', '@teloa/platform', 'deploy', '--legacy', '--prod', target], {
       cwd: staging,
     })
-    const env = { ...process.env, TELOA_WORKBENCH_DIR: resolve('packages/teloa/workbench/dist') }
+    const env = {
+      ...process.env,
+      TELOA_WORKBENCH_DIR: resolve('packages/teloa/workbench/dist'),
+      TELOA_PLATFORM_IDENTITY_FILE: join(temporary, 'private', 'node-signing.key'),
+    }
     delete env.NODE_PATH
     const { stdout } = await exec(
       process.execPath,

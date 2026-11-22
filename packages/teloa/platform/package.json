@@ -12,10 +12,12 @@
   "dependencies": {
     "@teloa/protocol": "workspace:*",
     "cordis": "3.18.1",
-    "pg": "8.23.0"
+    "pg": "8.23.0",
+    "ws": "8.21.3"
   },
   "devDependencies": {
     "@types/pg": "8.23.1",
+    "@types/ws": "8.18.1",
     "@testcontainers/postgresql": "10.28.0"
   },
   "scripts": {

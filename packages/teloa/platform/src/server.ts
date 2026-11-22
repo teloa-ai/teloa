@@ -4,6 +4,9 @@ import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { createPlatform } from './index.ts'
 import { workbenchPlugin } from './domains/workbench/index.ts'
+import { platformIdentity } from './domains/nodes/index.ts'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -20,11 +23,19 @@ const { values, positionals } = parseArgs({
 })
 const connectionString = process.env.TELOA_DATABASE_URL
 if (!connectionString) throw new Error('Set TELOA_DATABASE_URL to the platform business database')
+const command = positionals[0] ?? 'serve'
 const ctx = await createPlatform({
   connectionString,
   secureCookies: process.env.TELOA_PUBLIC_ORIGIN?.startsWith('https:') ?? false,
+  ...(command === 'serve'
+    ? {
+        nodeSigningKey: await platformIdentity(
+          process.env.TELOA_PLATFORM_IDENTITY_FILE ??
+            join(homedir(), '.teloa', 'platform', 'node-signing.key'),
+        ),
+      }
+    : {}),
 })
-const command = positionals[0] ?? 'serve'
 try {
   if (command === 'setup-code') console.log(await ctx.identity.createSetupCode())
   else if (command === 'reset-password') {
@@ -40,12 +51,14 @@ try {
     ctx.plugin(workbenchPlugin, { directory: values['web-dir']! })
     await ctx.lifecycle.flush()
     const server = createServer((request, response) => void ctx.http.handle(request, response))
+    ctx.http.attachUpgrades(server)
     server.listen(Number(values.port), values.host)
     await once(server, 'listening')
     const address = server.address()
     if (address && typeof address !== 'string')
       console.log('Teloa platform listening on ' + address.address + ':' + address.port)
     const stop = () => {
+      ctx.nodes.closeConnections()
       server.close()
       server.closeAllConnections()
     }

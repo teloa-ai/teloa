@@ -1,4 +1,5 @@
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
+import type { Duplex } from 'node:stream'
 import type { Context } from 'cordis'
 
 export class HttpError extends Error {
@@ -40,6 +41,32 @@ export async function jsonBody(request: IncomingMessage): Promise<Record<string,
 
 export class Router {
   private readonly routes = new Map<string, { method: string; pattern: RegExp; handler: Handler }>()
+  private readonly upgrades = new Map<
+    string,
+    (request: IncomingMessage, socket: Duplex, head: Buffer) => void
+  >()
+
+  upgrade(
+    ctx: Context,
+    path: string,
+    handler: (request: IncomingMessage, socket: Duplex, head: Buffer) => void,
+  ) {
+    if (this.upgrades.has(path)) throw new Error('Duplicate upgrade ' + path)
+    this.upgrades.set(path, handler)
+    ctx.on('dispose', () => {
+      this.upgrades.delete(path)
+    })
+  }
+  attachUpgrades(server: Server) {
+    server.on('upgrade', (request, socket, head) => {
+      const handler = this.upgrades.get(request.url ?? '')
+      if (!handler) {
+        socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
+        return
+      }
+      handler(request, socket, head)
+    })
+  }
 
   route(ctx: Context, method: string, path: string, handler: Handler) {
     const key = method + ' ' + path
