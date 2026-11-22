@@ -95,6 +95,36 @@ export class TeamAccess {
     if (!row?.active) throw new HttpError(403, 'account_unavailable')
     return row
   }
+  async employeeAccounts(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    employee: string,
+    executionModel?: string | null,
+  ) {
+    await requireTeam(client, owner, team)
+    const person = (
+      await client.query<{ resource_id: string; status: string }>(
+        'SELECT resource_id,status FROM team_employees WHERE team_id=$1 AND id=$2 FOR SHARE',
+        [team, employee],
+      )
+    ).rows[0]
+    if (person?.status !== 'active') throw new HttpError(409, 'employee_unavailable')
+    const bindings = (
+      await client.query<{ kind: string; account_id: string }>(
+        "SELECT kind,account_id FROM team_resource_bindings WHERE resource_id=$1 AND kind IN('account','model') FOR SHARE",
+        [person.resource_id],
+      )
+    ).rows
+    const accountId = bindings.find((b) => b.kind === 'account')?.account_id,
+      modelId = executionModel ?? bindings.find((b) => b.kind === 'model')?.account_id
+    if (!accountId || !modelId) throw new HttpError(409, 'employee_binding_missing')
+    const account = await this.activeAccount(client, owner, team, accountId),
+      model = await this.activeAccount(client, owner, team, modelId)
+    if (account.kind !== 'account' || model.kind !== 'model' || !('provider' in model.settings))
+      throw new HttpError(409, 'employee_binding_invalid')
+    return { accountId, modelId, model: model.settings }
+  }
   async requireAccount(
     client: PoolClient,
     owner: TeamScope,

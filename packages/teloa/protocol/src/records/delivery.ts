@@ -48,7 +48,7 @@ export const deliveryCommand = z.discriminatedUnion('action', [
     ...request,
     action: z.literal('review'),
     ...selected,
-    decision: z.enum(['accept', 'return']),
+    decision: z.enum(['accept', 'return', 'refer']),
   }),
   z.strictObject({ ...request, action: z.literal('withdraw-review'), ...selected }),
 ])
@@ -69,7 +69,7 @@ export interface ReportHeader {
   createdAt: string
 }
 export interface ReportDecision {
-  decision: 'accept' | 'return' | 'withdraw-review'
+  decision: 'accept' | 'return' | 'refer' | 'withdraw-review'
   actor: DeliveryActor
   reason: string
   createdAt: string

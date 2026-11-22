@@ -1,5 +1,18 @@
 export const WORK_DELIVERY_MESSAGE_ROWS = [
   [
+    'delivery.referred',
+    '已交由本人验收',
+    '已交由本人驗收',
+    'Referred to you',
+    '本人の検収を依頼',
+    '사용자 검토 요청',
+    'Đã chuyển cho bạn duyệt',
+    'Enviado para tu revisión',
+    'Soumis à votre validation',
+    'Zur Prüfung an Sie übergeben',
+    'Encaminhado para sua revisão',
+  ],
+  [
     'delivery.reviewer',
     '验收方',
     '驗收方',

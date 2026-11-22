@@ -266,7 +266,9 @@ export function TaskCompletion({
                     ? 'delivery.accept'
                     : d.decision === 'return'
                       ? 'task.detail.operation.changes'
-                      : 'delivery.withdraw',
+                      : d.decision === 'refer'
+                        ? 'delivery.referred'
+                        : 'delivery.withdraw',
                 )}{' '}
                 · {d.reason}
               </p>

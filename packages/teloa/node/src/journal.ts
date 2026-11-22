@@ -138,7 +138,8 @@ export class NodeJournal {
       if (
         command.action.kind === 'start' ||
         command.action.kind === 'startWithFile' ||
-        command.action.kind === 'prepareOperation'
+        command.action.kind === 'prepareOperation' ||
+        command.action.kind === 'teamWork'
       ) {
         if (known) return 'rejected'
         this.db
@@ -182,7 +183,9 @@ export class NodeJournal {
       this.db
         .prepare('INSERT INTO events(scope,execution_id,seq,payload) VALUES(?,?,?,?)')
         .run(scope, executionId, event.seq, JSON.stringify(event))
-      const state = ['completed', 'failed', 'cancelled', 'operationOutcome'].includes(data.kind)
+      const state = ['completed', 'failed', 'cancelled', 'operationOutcome', 'workAnswer'].includes(
+        data.kind,
+      )
         ? 'finished'
         : 'running'
       this.db

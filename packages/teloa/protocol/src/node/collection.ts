@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CompactEncrypt, compactDecrypt, importJWK, generateKeyPair, exportJWK } from 'jose'
+import { scopedKey, scopedPublicKey, sealScopedInput, openScopedInput } from './scoped-input.ts'
 import { dataSourceMapping } from '../teams/definitions.ts'
 export const collectionCapability = 'source-collection'
 export const collectionPageBytes = 4 * 1024 * 1024
@@ -9,13 +9,7 @@ export const collectionNotice = z.strictObject({
   token: z.string().regex(/^[a-zA-Z0-9_-]{43}$/),
 })
 export type CollectionNotice = z.infer<typeof collectionNotice>
-const coordinate = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
-export const collectionPublicKey = z.strictObject({
-  kty: z.literal('EC'),
-  crv: z.literal('P-256'),
-  x: coordinate,
-  y: coordinate,
-})
+export const collectionPublicKey = scopedPublicKey
 export const collectionInput = z.strictObject({
   jobId: z.uuid(),
   nodeId: z.uuid(),
@@ -61,30 +55,10 @@ export const collectionFailures = z.enum([
   'runtime_credential_missing',
   'source_configuration_unavailable',
 ])
-const alg = 'ECDH-ES',
-  enc = 'A256GCM'
-export async function collectionKey() {
-  const keys = await generateKeyPair(alg, { crv: 'P-256', extractable: true })
-  const { kty, crv, x, y } = await exportJWK(keys.publicKey)
-  return { publicKey: collectionPublicKey.parse({ kty, crv, x, y }), privateKey: keys.privateKey }
-}
-export async function sealCollectionInput(
-  key: z.infer<typeof collectionPublicKey>,
-  input: CollectionInput,
-) {
-  return new CompactEncrypt(new TextEncoder().encode(JSON.stringify(collectionInput.parse(input))))
-    .setProtectedHeader({ alg, enc })
-    .encrypt(await importJWK(key, alg))
-}
-export async function openCollectionInput(
-  privateKey: Awaited<ReturnType<typeof collectionKey>>['privateKey'],
+export const collectionKey = scopedKey
+export const sealCollectionInput = (key: z.infer<typeof scopedPublicKey>, input: CollectionInput) =>
+  sealScopedInput(key, collectionInput, input)
+export const openCollectionInput = (
+  key: Awaited<ReturnType<typeof scopedKey>>['privateKey'],
   sealed: string,
-) {
-  const value = await compactDecrypt(sealed, privateKey, {
-    keyManagementAlgorithms: [alg],
-    contentEncryptionAlgorithms: [enc],
-  })
-  return collectionInput.parse(
-    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(value.plaintext)),
-  )
-}
+) => openScopedInput(key, collectionInput, sealed)

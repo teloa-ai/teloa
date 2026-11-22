@@ -6,6 +6,7 @@ import { HttpError } from '../http/index.ts'
 import type { FileStore } from '../files/index.ts'
 import { Database } from '../storage/index.ts'
 import { CollectionSchedules } from '../collection/index.ts'
+import { TurnAdmission, blockTurn, type TurnState } from '../work-queue/index.ts'
 export type { SourceCadence } from '../collection/index.ts'
 import {
   freshDigest,
@@ -194,6 +195,7 @@ export async function recordOperationOutcome(
 }
 
 export interface WorkflowNotice {
+  workflowType: 'approvedBackgroundExecution' | 'assignedTeamExecution'
   id: string
   executionId: string
   workflowId: string
@@ -314,9 +316,11 @@ export class BackgroundRuntime {
         SELECT n.id FROM workflow_notifications n WHERE n.delivered_at IS NULL AND (n.lease_until IS NULL OR n.lease_until<now())
         AND NOT EXISTS(SELECT 1 FROM workflow_notifications earlier WHERE earlier.execution_id=n.execution_id AND earlier.id<n.id AND earlier.delivered_at IS NULL)
         ORDER BY n.id LIMIT 1 FOR UPDATE SKIP LOCKED)
-        UPDATE workflow_notifications n SET lease=$1,lease_until=now()+interval '20 seconds' FROM candidate c,executions e,work_operations o
-        WHERE n.id=c.id AND e.id=n.execution_id AND o.execution_id=e.id RETURNING n.id::text,n.execution_id AS "executionId",e.workflow_id AS "workflowId",
-        e.workflow_run_id AS "runId",n.kind,n.lease,(o.state IN ('confirmed','cancelled','unverified')) AS terminal`,
+        UPDATE workflow_notifications n SET lease=$1,lease_until=now()+interval '20 seconds' FROM candidate c,executions e
+        LEFT JOIN work_operations o ON o.execution_id=e.id LEFT JOIN work_turns u ON u.execution_id=e.id
+        WHERE n.id=c.id AND e.id=n.execution_id AND (o.id IS NOT NULL OR u.id IS NOT NULL) RETURNING n.id::text,n.execution_id AS "executionId",e.workflow_id AS "workflowId",
+        CASE WHEN u.id IS NULL THEN 'approvedBackgroundExecution' ELSE 'assignedTeamExecution' END AS "workflowType",
+        e.workflow_run_id AS "runId",n.kind,n.lease,COALESCE(o.state IN ('confirmed','cancelled','unverified'),u.status IN('done','blocked','cancelled')) AS terminal`,
           [lease],
         )
       ).rows[0]
@@ -330,9 +334,20 @@ export class BackgroundRuntime {
   }
   async missingWorkflow(notice: WorkflowNotice) {
     await this.db.transaction(async (client) => {
-      const row = await lockOperation(client, notice.executionId)
-      if (!terminal.has(row.operationState))
-        await settle(client, row, 'unverified', 'workflow_history_unavailable', null)
+      if (notice.workflowType === 'assignedTeamExecution') {
+        const turn = (
+          await client.query<TurnState>(
+            'SELECT * FROM work_turns WHERE execution_id=$1 FOR UPDATE',
+            [notice.executionId],
+          )
+        ).rows[0]
+        if (turn && !['done', 'blocked', 'cancelled'].includes(turn.status))
+          await blockTurn(client, turn, 'workflow_history_unavailable')
+      } else {
+        const row = await lockOperation(client, notice.executionId)
+        if (!terminal.has(row.operationState))
+          await settle(client, row, 'unverified', 'workflow_history_unavailable', null)
+      }
       await client.query(
         'UPDATE workflow_notifications SET delivered_at=now(),lease=NULL,lease_until=NULL WHERE id=$1 AND lease=$2',
         [notice.id, notice.lease],
@@ -348,6 +363,7 @@ export async function openBackgroundRuntime(connectionString: string) {
     return {
       runtime: new BackgroundRuntime(db),
       sourceSchedules: new CollectionSchedules(db),
+      turns: new TurnAdmission(db),
       close: () => db.pool.end(),
     }
   } catch (error) {

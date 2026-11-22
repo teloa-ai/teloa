@@ -322,11 +322,13 @@ export class RecordPlans {
       const owner = { userId: pick.owner, workspace: { id: pick.workspace } },
         fact = await this.ctx.businessRecords.fact(client, owner, pick.team, pick.fact)
       let result: Decision
+      await client.query('SAVEPOINT source_dispatch')
       try {
         const route = await this.route(client, fact, pick.plan)
         result = await this.dispatch(client, owner, route, fact, 'automatic')
       } catch (error) {
         if (!(error instanceof HttpError)) throw error
+        await client.query('ROLLBACK TO SAVEPOINT source_dispatch')
         result =
           error.message === 'plan_fact_out_of_scope'
             ? skipped(error.message)

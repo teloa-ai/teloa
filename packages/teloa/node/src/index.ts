@@ -26,6 +26,8 @@ import {
 import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
 import { NodeCollector } from './collector.ts'
+import { performTeamTurn } from './team-work.ts'
+import { teamWorkCapability } from '@teloa/protocol/node'
 import { collectionCapability } from '@teloa/protocol/node'
 import { backgroundRequest } from '@teloa/protocol'
 import type { OperationDriver, ToolPermit } from './operations.ts'
@@ -57,6 +59,7 @@ export class TeloaNode {
   private readonly queued = new Set<string>()
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
+  private workOrigin: URL | undefined
   constructor(
     journal: NodeJournal,
     pairing: Pairing,
@@ -112,6 +115,7 @@ export class TeloaNode {
         chatCapability,
         ...(this.operationDriver ? [operationCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [collectionCapability] : []),
+        ...(fileOrigin && this.pairing.binding.teamId ? [teamWorkCapability] : []),
       ],
     }
     const deadline = setTimeout(() => socket.close(1008, 'pairing_timeout'), 10_000).unref()
@@ -143,6 +147,7 @@ export class TeloaNode {
       this.active = socket
       this.transfers.attach(fileOrigin)
       this.collector.attach(fileOrigin)
+      this.workOrigin = challenge.capabilities.includes(teamWorkCapability) ? fileOrigin : undefined
       this.lastReplayed.clear()
       old?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
@@ -164,6 +169,7 @@ export class TeloaNode {
         delete this.active
         this.transfers.detach()
         this.collector.detach()
+        this.workOrigin = undefined
       }
       await frames.return(undefined)
     }
@@ -295,6 +301,39 @@ export class TeloaNode {
       this.send({ type: 'ack', executionId: frame.executionId, commandId: frame.commandId, status })
       if (status === 'rejected') return
       const state = this.journal.snapshot(binding, frame.executionId).state
+      if (
+        frame.action.kind === 'teamWork' &&
+        state === 'accepted' &&
+        this.workOrigin &&
+        !this.jobs.has(frame.executionId)
+      ) {
+        const id = frame.executionId,
+          controller = new AbortController()
+        this.jobs.set(id, controller)
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10 * 60 * 1000)])
+        const job = performTeamTurn(
+          this.workOrigin,
+          this.journal.key,
+          this.pairing,
+          frame,
+          this.runChat,
+          signal,
+          (data) => this.record(id, data),
+        )
+          .catch(() =>
+            this.record(
+              id,
+              controller.signal.aborted
+                ? { kind: 'cancelled' }
+                : { kind: 'failed', reason: 'assigned_work_incomplete' },
+            ),
+          )
+          .finally(() => {
+            this.jobs.delete(id)
+            this.operationJobs.delete(job)
+          })
+        this.operationJobs.add(job)
+      }
       if (
         frame.action.kind === 'startWithFile' &&
         state === 'accepted' &&

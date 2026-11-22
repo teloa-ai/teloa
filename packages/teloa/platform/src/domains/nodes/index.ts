@@ -4,6 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import {
   chatCapability,
   collectionCapability,
+  teamWorkCapability,
   operationCapability,
   connectionNonce,
   controlLimit,
@@ -36,6 +37,7 @@ export class NodeGateway {
   private readonly files: FileStore
   private readonly toolsEnabled = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
+  private readonly workers = new WeakSet<WebSocket>()
   private scanning = false
   private readonly server = new WebSocketServer({
     noServer: true,
@@ -75,6 +77,11 @@ export class NodeGateway {
       .filter(([, socket]) => socket.readyState === WebSocket.OPEN && this.collectors.has(socket))
       .map(([id]) => id)
   }
+  onlineWorkers() {
+    return [...this.connected]
+      .filter(([, ws]) => ws.readyState === WebSocket.OPEN && this.workers.has(ws))
+      .map(([id]) => id)
+  }
   collect(nodeId: string, frame: CollectionNotice) {
     const socket = this.socketFor(nodeId)
     if (socket && this.collectors.has(socket)) socket.send(encodeControl(frame))
@@ -86,11 +93,19 @@ export class NodeGateway {
       const online = [...this.connected]
         .filter(([, ws]) => this.toolsEnabled.has(ws))
         .map(([id]) => id)
-      if (!online.length) return
+      const workers = this.onlineWorkers()
+      if (!online.length && !workers.length) return
       const { rows } = await this.db.pool.query<{ id: string; node_id: string }>(
-        `SELECT e.id,e.node_id FROM executions e JOIN execution_commands c ON c.execution_id=e.id
-        WHERE e.node_id=ANY($1::uuid[]) AND e.task_id IS NOT NULL AND e.state='queued' AND c.first_dispatch IS NULL ORDER BY e.id LIMIT 32`,
-        [online],
+        `WITH check_turns AS (
+          UPDATE work_turns SET next_check=clock_timestamp()+interval '5 seconds' WHERE id IN (
+            SELECT id FROM work_turns WHERE status='ready' AND node_id=ANY($2::uuid[])
+            AND (next_check IS NULL OR next_check<=clock_timestamp()) ORDER BY created_at,id LIMIT 32 FOR UPDATE SKIP LOCKED)
+          RETURNING id,node_id)
+        SELECT id,node_id FROM check_turns UNION ALL
+        (SELECT e.id,e.node_id FROM executions e JOIN execution_commands c ON c.execution_id=e.id
+        WHERE e.node_id=ANY($1::uuid[]) AND c.payload->'action'->>'kind'='prepareOperation'
+        AND e.task_id IS NOT NULL AND e.state='queued' AND c.first_dispatch IS NULL ORDER BY e.id LIMIT 32)`,
+        [online, workers],
       )
       for (const row of rows) await this.dispatch(row.node_id, row.id)
     } finally {
@@ -122,6 +137,9 @@ export class NodeGateway {
         capabilities: [
           chatCapability,
           ...(hello.capabilities.includes(operationCapability) ? [operationCapability] : []),
+          ...(pairing.binding.teamId && hello.capabilities.includes(teamWorkCapability)
+            ? [teamWorkCapability]
+            : []),
           ...(pairing.binding.teamId && hello.capabilities.includes(collectionCapability)
             ? [collectionCapability]
             : []),
@@ -145,6 +163,7 @@ export class NodeGateway {
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
+      if (negotiated.capabilities.includes(teamWorkCapability)) this.workers.add(socket)
       if (negotiated.capabilities.includes(collectionCapability)) this.collectors.add(socket)
       this.connected.set(hello.nodeId, socket)
       previous?.close(1000, 'node_reconnected')
@@ -191,6 +210,7 @@ export class NodeGateway {
       id,
       known,
       this.toolsEnabled.has(socket),
+      this.workers.has(socket),
     )
     if (
       frame?.type === 'command' &&

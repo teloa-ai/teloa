@@ -1,6 +1,14 @@
 export { officialCatalogSchema, type CatalogEntry } from './teams/definitions.ts'
 export type { RecordPredicate } from './teams/definitions.ts'
 export {
+  controlAssignment,
+  workBudget,
+  workCapacity,
+  type AssignmentControl,
+  type WorkBudget,
+  type WorkCapacity,
+} from './records/turns.ts'
+export {
   deliveryCommand,
   workReport,
   type DeliveryCommand,

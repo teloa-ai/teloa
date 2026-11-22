@@ -18,6 +18,7 @@ import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { recordOperationOutcome } from '../orchestration/index.ts'
 import type { FileStore } from '../files/index.ts'
+import { receiveTurn, blockTurn, type TurnState } from '../work-queue/index.ts'
 
 type Scope = { userId: string; workspace: { id: string } }
 type Ack = Extract<ControlFrame, { type: 'ack' }>
@@ -187,10 +188,11 @@ export class Executions {
     id: string,
     knownByNode = false,
     allowOperation = true,
+    allowTeamWork = false,
   ): Promise<ControlFrame | undefined> {
     return this.db.transaction(async (client) => {
       const run = await this.locked(client, b, id)
-      if (terminal.includes(run.state) || (run.task_id && !allowOperation)) return
+      if (terminal.includes(run.state) || run.state === 'waiting') return
       const row = (
         await client.query<{
           id: string
@@ -200,6 +202,11 @@ export class Executions {
         }>('SELECT * FROM execution_commands WHERE execution_id=$1 ORDER BY id LIMIT 1', [id])
       ).rows[0]
       if (!row) return
+      if (
+        (row.payload.action.kind === 'prepareOperation' && !allowOperation) ||
+        (row.payload.action.kind === 'teamWork' && !allowTeamWork)
+      )
+        return
       if (!row.first_dispatch) {
         await client.query('UPDATE execution_commands SET first_dispatch=now() WHERE id=$1', [
           row.id,
@@ -227,6 +234,14 @@ export class Executions {
           "UPDATE executions SET state='needs-review', review_reason='node_rejected_command' WHERE id=$1",
           [run.id],
         )
+        const turn = (
+          await client.query<TurnState>(
+            'SELECT * FROM work_turns WHERE execution_id=$1 FOR UPDATE',
+            [run.id],
+          )
+        ).rows[0]
+        if (turn && !['done', 'blocked', 'cancelled'].includes(turn.status))
+          await blockTurn(client, turn, 'node_rejected_command')
         await appendWorkbenchChange(client, b.workspaceId, {
           kind: 'executionChanged',
           conversationId: run.conversation_id,
@@ -249,18 +264,35 @@ export class Executions {
       const row = await this.locked(client, b, frame.executionId)
       if (terminal.includes(row.state)) return false
       // Re-sending this preparation only requests a fresh platform check. An issued operation can only be inspected.
-      if (row.task_id && frame.lastSeq >= Number(row.through_seq)) return true
+      if (
+        row.task_id &&
+        frame.lastSeq >= Number(row.through_seq) &&
+        (await client.query('SELECT 1 FROM work_operations WHERE execution_id=$1', [row.id]))
+          .rowCount
+      )
+        return true
       if (
         frame.state === 'unknown' ||
         frame.state === 'needs-review' ||
         frame.lastSeq < Number(row.through_seq)
       ) {
+        const turn = (
+          await client.query<TurnState>(
+            'SELECT * FROM work_turns WHERE execution_id=$1 FOR UPDATE',
+            [row.id],
+          )
+        ).rows[0]
+        // A missing command can be sent again only when the platform proves no model input was issued.
+        if (turn && !turn.issued_at && frame.state === 'unknown' && Number(row.through_seq) === 0)
+          return turn.status === 'ready'
         if (row.state === 'needs-review' && row.review_reason === 'node_history_unavailable')
           return false
         await client.query(
           "UPDATE executions SET state='needs-review',review_reason='node_history_unavailable' WHERE id=$1",
           [row.id],
         )
+        if (turn && !['done', 'blocked', 'cancelled'].includes(turn.status))
+          await blockTurn(client, turn, 'node_history_unavailable')
         await appendWorkbenchChange(client, b.workspaceId, {
           kind: 'executionChanged',
           conversationId: row.conversation_id,
@@ -330,6 +362,16 @@ export class Executions {
         if (terminal.includes(run.state)) throw new ControlError('event_after_completion')
         if (data.kind === 'operationOutcome') {
           run.state = await recordOperationOutcome(client, b, run.id, data)
+        } else if (data.kind === 'workAnswer') {
+          if (!(await receiveTurn(client, b, run.id, data)))
+            throw new ControlError('turn_scope_rejected')
+          run.state = 'completed'
+          await appendWorkbenchChange(client, b.workspaceId, {
+            kind: 'executionChanged',
+            conversationId: run.conversation_id,
+            executionId: run.id,
+            state: run.state,
+          })
         } else if (data.kind === 'outputCommitted') {
           await this.files.link(client, b, run.id, data.file)
         } else if (data.kind === 'messageCommitted') {
@@ -344,7 +386,11 @@ export class Executions {
             text: data.text,
           })
         } else {
-          if (run.task_id && !['started', 'progress'].includes(data.kind))
+          const teamStopped =
+            run.task_id &&
+            (data.kind === 'failed' || data.kind === 'cancelled') &&
+            (await receiveTurn(client, b, run.id, data))
+          if (run.task_id && !teamStopped && !['started', 'progress'].includes(data.kind))
             throw new ControlError('operation_receipt_required')
           run.state = data.kind === 'started' || data.kind === 'progress' ? 'running' : data.kind
           await appendWorkbenchChange(client, b.workspaceId, {

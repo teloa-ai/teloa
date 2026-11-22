@@ -16,12 +16,17 @@ export const accountDescriptor = z.discriminatedUnion('kind', [
   z.strictObject({
     ...named,
     kind: z.literal('model'),
-    settings: z.strictObject({
-      provider: z.enum(['dsh-default', 'openai-compatible']),
-      model: z.string().trim().min(1).max(240),
-      url: endpoint.optional(),
-      secret: secretSource,
-    }),
+    settings: z
+      .strictObject({
+        provider: z.enum(['dsh-default', 'openai-compatible']),
+        model: z.string().trim().min(1).max(240),
+        url: endpoint.optional(),
+        secret: secretSource,
+      })
+      .refine(
+        (settings) => (settings.provider === 'openai-compatible' ? !!settings.url : !settings.url),
+        'Only a custom provider takes an endpoint',
+      ),
   }),
   z.strictObject({
     ...named,

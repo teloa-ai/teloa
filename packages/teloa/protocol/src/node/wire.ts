@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { collectionNotice } from './collection.ts'
+import { workAnswer, turnUsage } from './team-work.ts'
 import { toolIdentity } from '../workbench/background.ts'
 import {
   fileOfferSchema,
@@ -77,6 +78,11 @@ const command = z.strictObject({
     }),
     z.strictObject({ kind: z.literal('cancel') }),
     z.strictObject({
+      kind: z.literal('teamWork'),
+      taskId: id,
+      purpose: z.enum(['submit', 'review']),
+    }),
+    z.strictObject({
       kind: z.literal('startWithFile'),
       conversationId: id,
       inputMessageId: id,
@@ -99,6 +105,11 @@ const event = z.strictObject({
   seq: z.int().positive(),
   data: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('started') }),
+    z.strictObject({
+      kind: z.literal('workAnswer'),
+      answer: workAnswer,
+      usage: turnUsage.nullable(),
+    }),
     z.strictObject({ kind: z.literal('progress'), summary: z.string().max(2048) }),
     z.strictObject({ kind: z.literal('messageCommitted'), messageId: id, text: z.string() }),
     z.strictObject({ kind: z.literal('completed') }),

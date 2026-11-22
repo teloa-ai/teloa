@@ -1,0 +1,221 @@
+import { randomUUID, type KeyObject } from 'node:crypto'
+import type { IncomingMessage } from 'node:http'
+import type { Context } from 'cordis'
+import {
+  canonicalJson,
+  sha256,
+  checkRequestProof,
+  requestProof,
+  scopedPublicKey,
+  sealScopedInput,
+  teamWorkInput,
+  workAnswer,
+  type RuntimeModel,
+  type ExecutionCommand,
+  type Binding,
+} from '@teloa/protocol/node'
+import type { DeliveryCommand } from '@teloa/protocol'
+import { HttpError, jsonBody } from '../http/index.ts'
+import { saveExecutionMessage } from '../conversations/index.ts'
+import { blockTurn, signalTurn, type TurnState } from '../work-queue/index.ts'
+import { turnPrompt, turnScope } from './inputs.ts'
+
+export class TeamWorkRuns {
+  private readonly ctx: Context
+  private readonly key: KeyObject | undefined
+  constructor(ctx: Context, key: KeyObject | undefined) {
+    this.ctx = ctx
+    this.key = key
+  }
+  async prepare(nodes: string[]) {
+    if (!nodes.length) return false
+    return this.ctx.database.transaction(async (client) => {
+      const pick = (
+        await client.query<TurnState & Binding>(
+          `SELECT u.*,n.platform_id AS "platformId",n.owner_id AS "userId",n.workspace_id AS "workspaceId",n.team_id AS "teamId",n.environment_id AS "environmentId",n.node_id AS "nodeId"
+        FROM work_turns u JOIN team_environments env ON env.team_id=u.team_id JOIN node_bindings n ON n.environment_id=env.environment_id AND n.team_id=u.team_id AND n.workspace_id=u.workspace_id
+        JOIN work_tasks t ON t.id=u.task_id WHERE u.status='pending' AND t.state NOT IN('paused','completed','cancelled') AND n.revoked_at IS NULL AND n.node_id=ANY($1::uuid[])
+        ORDER BY u.created_at,u.id LIMIT 1 FOR UPDATE OF u SKIP LOCKED`,
+          [nodes],
+        )
+      ).rows[0]
+      if (!pick) return false
+      const binding: Binding = {
+        platformId: pick.platformId,
+        userId: pick.userId,
+        workspaceId: pick.workspaceId,
+        nodeId: pick.nodeId,
+        environmentId: pick.environmentId,
+        teamId: pick.teamId,
+      }
+      const owner = { userId: binding.userId, workspace: { id: binding.workspaceId } }
+      let admitted
+      try {
+        admitted = await turnScope(this.ctx, client, owner, pick)
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error
+        await blockTurn(client, pick, error.message)
+        return true
+      }
+      const inputId = randomUUID(),
+        replyId = randomUUID(),
+        command: ExecutionCommand = {
+          type: 'command',
+          commandId: randomUUID(),
+          executionId: pick.id,
+          binding,
+          action: { kind: 'teamWork', taskId: pick.task_id, purpose: pick.purpose },
+        }
+      await saveExecutionMessage(client, {
+        workspaceId: owner.workspace.id,
+        id: inputId,
+        conversationId: admitted.task.conversationId,
+        executionId: pick.id,
+        role: 'user',
+        text: admitted.task.title,
+      })
+      await client.query(
+        "INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,state,task_id,workflow_id)VALUES($1,$2,$1,$3,$4,$5,$6,'waiting',$7,$8)",
+        [
+          pick.id,
+          admitted.task.conversationId,
+          binding.nodeId,
+          binding.environmentId,
+          inputId,
+          replyId,
+          pick.task_id,
+          'team-turn-' + pick.id,
+        ],
+      )
+      await client.query(
+        'INSERT INTO execution_commands(id,execution_id,payload)VALUES($1,$2,$3)',
+        [command.commandId, pick.id, command],
+      )
+      await client.query(
+        "UPDATE work_turns SET execution_id=id,status='queued',node_id=$2,model_id=$3,account_id=$4 WHERE id=$1",
+        [pick.id, binding.nodeId, admitted.modelId, admitted.accountId],
+      )
+      await client.query(
+        "INSERT INTO workflow_notifications(execution_id,kind)VALUES($1,'start')",
+        [pick.id],
+      )
+      return true
+    })
+  }
+  async input(id: string, request: IncomingMessage) {
+    const key = scopedPublicKey.safeParse(await jsonBody(request)),
+      proof = request.headers['x-teloa-proof']
+    if (!key.success || typeof proof !== 'string' || !this.key)
+      throw new HttpError(403, 'turn_proof_required')
+    const path = '/node/turns/' + id + '/input',
+      digest = sha256(canonicalJson(key.data))
+    return this.ctx.database.transaction(async (client) => {
+      const row = (
+        await client.query<TurnState & { node_key: string; token: string; owner: string }>(
+          `SELECT u.*,n.public_key AS node_key,c.id AS token,n.owner_id AS owner FROM work_turns u JOIN node_bindings n ON n.node_id=u.node_id AND n.team_id=u.team_id AND n.workspace_id=u.workspace_id AND n.revoked_at IS NULL
+        JOIN execution_commands c ON c.execution_id=u.execution_id WHERE u.id::text=$1 FOR UPDATE OF u FOR SHARE OF n`,
+          [id],
+        )
+      ).rows[0]
+      if (!row || !checkRequestProof(row.node_key, row.token, 'POST', path, digest, proof))
+        throw new HttpError(403, 'turn_proof_rejected')
+      if (row.status === 'queued') throw new HttpError(425, 'turn_not_ready')
+      if (
+        !['ready', 'running'].includes(row.status) ||
+        (row.claim_digest && row.claim_digest !== digest)
+      )
+        throw new HttpError(409, 'turn_claim_unavailable')
+      const owner = { userId: row.owner, workspace: { id: row.workspace_id } }
+      const { task, model } = await turnScope(this.ctx, client, owner, row)
+      const prompt = await turnPrompt(this.ctx, client, owner, task, row)
+      const inputDigest = sha256(
+        canonicalJson({ prompt, modelId: row.model_id, accountId: row.account_id }),
+      )
+      if (row.input_digest && row.input_digest !== inputDigest)
+        throw new HttpError(409, 'turn_input_changed')
+      const seal = async (secret: RuntimeModel['secret']) =>
+        sealScopedInput(key.data, teamWorkInput, {
+          executionId: row.id,
+          nodeId: row.node_id!,
+          teamId: row.team_id,
+          employeeId: row.employee_id,
+          taskId: row.task_id,
+          purpose: row.purpose,
+          model: {
+            provider: model.provider,
+            name: model.model,
+            ...(model.url ? { url: model.url } : {}),
+            secret,
+          },
+          prompt,
+          expiresAt: new Date(Date.now() + 60000).toISOString(),
+        })
+      const envelope =
+        model.secret.mode === 'platform'
+          ? await this.ctx.credentials.use(
+              client,
+              owner,
+              row.team_id,
+              model.secret.credentialId,
+              (value) => seal({ mode: 'value', value }),
+            )
+          : await seal(model.secret)
+      await client.query(
+        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3 WHERE id=$1",
+        [id, digest, inputDigest],
+      )
+      if (row.purpose === 'submit')
+        await client.query(
+          "UPDATE work_tasks SET state='running' WHERE id=$1 AND state IN ('pending','waiting','blocked')",
+          [row.task_id],
+        )
+      return {
+        sealed: envelope,
+        proof: requestProof(this.key!, row.token, 'RESPONSE', path, sha256(envelope)),
+      }
+    })
+  }
+  async finish() {
+    return this.ctx.database.transaction(async (client) => {
+      const turn = (
+        await client.query<TurnState & { answer: unknown; owner: string }>(
+          `SELECT u.*,w.owner_id AS owner FROM work_tasks t JOIN work_turns u ON u.task_id=t.id JOIN workspaces w ON w.id=u.workspace_id WHERE u.status='received' AND t.state<>'paused' ORDER BY u.created_at,u.id LIMIT 1 FOR UPDATE OF t,u SKIP LOCKED`,
+        )
+      ).rows[0]
+      if (!turn) return false
+      await client.query('SAVEPOINT apply_work_answer')
+      try {
+        const owner = { userId: turn.owner, workspace: { id: turn.workspace_id } }
+        await turnScope(this.ctx, client, owner, turn)
+        const answer = workAnswer.parse(turn.answer)
+        const command: DeliveryCommand =
+          answer.action === 'submit'
+            ? { ...answer, expectedVersion: turn.base_version, requestId: turn.id }
+            : {
+                ...answer,
+                reportId: turn.report_id!,
+                version: turn.base_version,
+                requestId: turn.id,
+              }
+        await this.ctx.workDeliveries.apply(
+          client,
+          owner,
+          turn.team_id,
+          turn.task_id,
+          { kind: 'employee', id: turn.employee_id },
+          command,
+        )
+        await client.query(
+          "UPDATE work_turns SET status='done',decided_at=clock_timestamp(),answer=NULL WHERE id=$1",
+          [turn.id],
+        )
+        await signalTurn(client, turn.id)
+      } catch (error) {
+        if (!(error instanceof HttpError)) throw error
+        await client.query('ROLLBACK TO SAVEPOINT apply_work_answer')
+        await blockTurn(client, turn, error.message)
+      }
+      return true
+    })
+  }
+}

@@ -1,5 +1,7 @@
 /** The runtime adapter receives only the previously bound conversation and the current turn. */
 export interface ChatTurn {
+  model?: import('./team-work.ts').RuntimeModel
+  onUsage?: (usage: { input: number; output: number }) => void
   conversationId: string
   executionId: string
   text: string

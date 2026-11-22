@@ -5,6 +5,7 @@ import type { AssignmentSummary, BusinessFact, ReviewMethod } from '@teloa/proto
 import { HttpError } from '../http/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
 import type { Database } from '../storage/index.ts'
+import { queueTurn } from '../work-queue/index.ts'
 
 export type AssignmentRoute = {
   planId: string
@@ -123,6 +124,15 @@ export class Assignments {
       ],
     )
     const task = await this.get(client, owner, fact.teamId, id)
+    await queueTurn(client, {
+      workspace: owner.workspace.id,
+      team: fact.teamId,
+      task: id,
+      employee: route.employeeId,
+      purpose: 'submit',
+      version: 0,
+      origin: 'initial',
+    })
     return this.attach(client, task, fact, false)
   }
 }

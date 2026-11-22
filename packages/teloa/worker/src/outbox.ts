@@ -23,7 +23,7 @@ async function deliver(client: WorkflowClient, runtime: BackgroundRuntime, notic
       return
     }
     try {
-      await client.start('approvedBackgroundExecution', {
+      await client.start(notice.workflowType, {
         taskQueue,
         workflowId: notice.workflowId,
         args: [notice.executionId],

@@ -1,0 +1,41 @@
+import { z } from 'zod'
+import { workReport } from '../records/delivery.ts'
+import { secretSource } from '../teams/bindings.ts'
+export const teamWorkCapability = 'team-work'
+const id = z.uuid()
+export const runtimeModel = z.strictObject({
+  provider: z.enum(['dsh-default', 'openai-compatible']),
+  name: z.string().trim().min(1).max(240),
+  url: z.url().optional(),
+  secret: z.discriminatedUnion('mode', [
+    secretSource.options[0],
+    secretSource.options[2],
+    z.strictObject({ mode: z.literal('value'), value: z.string().min(1).max(65536) }),
+  ]),
+})
+export type RuntimeModel = z.infer<typeof runtimeModel>
+export const teamWorkInput = z.strictObject({
+  executionId: id,
+  nodeId: id,
+  teamId: id,
+  employeeId: id,
+  taskId: id,
+  purpose: z.enum(['submit', 'review']),
+  expiresAt: z.iso.datetime(),
+  model: runtimeModel,
+  prompt: z.string().min(1).max(512000),
+})
+export type TeamWorkInput = z.infer<typeof teamWorkInput>
+export const workAnswer = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('submit'), report: workReport }),
+  z.strictObject({
+    action: z.literal('review'),
+    decision: z.enum(['accept', 'return', 'refer']),
+    reason: z.string().trim().min(1).max(4000),
+  }),
+])
+export type WorkAnswer = z.infer<typeof workAnswer>
+export const turnUsage = z.strictObject({
+  input: z.int().nonnegative(),
+  output: z.int().nonnegative(),
+})

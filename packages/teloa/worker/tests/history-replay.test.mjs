@@ -41,3 +41,19 @@ test('one recurring collection replays its short workflow with only the source i
     assert.ok(args[2].startsWith('source-' + args[0]))
     assert.match(args[3], /^[a-f0-9-]{36}$/)
   }))
+
+test('employee execution replays the same admitted turn across quota changes and a Worker restart', () =>
+  replay('team-turn-history.json', (events) => {
+    const activities = events.flatMap((e) => e.activityTaskScheduledEventAttributes ?? [])
+    assert.ok(activities.length >= 2)
+    assert.ok(events.some((e) => e.eventType === 'EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED'))
+    const argumentsFor = (a) =>
+      a.input.payloads.map((p) => JSON.parse(Buffer.from(p.data, 'base64').toString('utf8')))
+    const args = argumentsFor(activities[0])
+    assert.equal(args.length, 2)
+    for (const id of args) assert.match(id, /^[a-f0-9-]{36}$/)
+    for (const a of activities) {
+      assert.equal(a.activityType.name, 'advanceTeamTurn')
+      assert.deepEqual(argumentsFor(a), args)
+    }
+  }))

@@ -11,6 +11,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import { ReportStore } from './store.ts'
+import { queueTurn, retireTurns } from '../work-queue/index.ts'
 
 type Author = { kind: 'owner' | 'employee'; id: string }
 const receipt = (
@@ -49,6 +50,40 @@ export class WorkDeliveries extends ReportStore {
     const latest = await this.latest(client, taskId)
     const result = await this.change(client, owner, task, actor, input, latest)
     await client.query('UPDATE work_tasks SET state=$2 WHERE id=$1', [taskId, result.state])
+    if (input.action === 'take-over') await retireTurns(client, taskId, null, 'owner_took_over')
+    else if (input.action === 'review-myself')
+      await retireTurns(client, taskId, 'review', 'reviewer_changed')
+    else if (
+      (input.action === 'submit' || input.action === 'withdraw-review') &&
+      result.state === 'awaiting-review' &&
+      task.reviewer.kind === 'employee' &&
+      result.reportId
+    ) {
+      await queueTurn(client, {
+        workspace: owner.workspace.id,
+        team,
+        task: taskId,
+        employee: task.reviewer.employeeId,
+        purpose: 'review',
+        version: result.version,
+        reportId: result.reportId,
+        origin: input.requestId,
+      })
+    } else if (
+      !task.ownerHandles &&
+      (input.action === 'request-revision' ||
+        (input.action === 'review' && input.decision === 'return'))
+    ) {
+      await queueTurn(client, {
+        workspace: owner.workspace.id,
+        team,
+        task: taskId,
+        employee: task.employeeId,
+        purpose: 'submit',
+        version: result.version,
+        origin: input.requestId,
+      })
+    }
     await client.query(
       'INSERT INTO work_delivery_requests(team_id,request_id,task_id,command,actor,input_digest,receipt,note)VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
       [
@@ -149,6 +184,19 @@ export class WorkDeliveries extends ReportStore {
         actor.kind === 'employee' ? actor.id : null,
         latest.version,
       )
+      if (input.decision === 'refer') {
+        if (actor.kind !== 'employee') throw new HttpError(403, 'designated_employee_required')
+        await client.query(
+          'UPDATE work_assignments SET reviewer=\'{"kind":"owner"}\' WHERE task_id=$1',
+          [task.taskId],
+        )
+        await client.query(
+          "INSERT INTO work_report_decisions(report_id,decision,actor,reason)VALUES($1,'refer',$2,$3)",
+          [latest.id, actor, input.reason],
+        )
+        await this.attention(client, owner, task, latest.id, true)
+        return receipt(task, 'awaiting-review', latest.version, latest.id)
+      }
       return this.decide(client, owner, task, latest, input.decision, actor, input.reason)
     }
     if (actor.kind !== 'owner') throw new HttpError(403, 'owner_required')

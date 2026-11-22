@@ -30,6 +30,8 @@ try {
     activities: {
       advanceExecution: (executionId: string, runId: string) =>
         business.runtime.advance(executionId, runId),
+      advanceTeamTurn: (executionId: string, runId: string) =>
+        business.turns.advance(executionId, runId),
       acceptSourceCollectionTick: async (
         ruleId: string,
         revision: number,

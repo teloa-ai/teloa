@@ -84,6 +84,43 @@ export class EvidenceStore {
     )
     if (!result.rowCount) throw new HttpError(404, 'report_evidence_missing')
   }
+  async forEmployeeTurn(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    record: string,
+    version: string,
+    employee: string,
+  ) {
+    await this.scope(client, owner, team, record, version, employee)
+    const rows = await client.query<Evidence & { stored_id: string; is_excerpt: boolean }>(
+      'SELECT ' +
+        columns +
+        ',e.stored_id,(e.attachment_id IS NULL) AS is_excerpt FROM business_evidence e WHERE e.team_id=$1 AND e.record_id=$2 AND e.record_version_id=$3 AND e.complete ORDER BY e.created_at,e.id LIMIT 64',
+      [team, record, version],
+    )
+    // Include verified short excerpts. An attachment or a larger item stays identifiable as a reference.
+    let remaining = 64 * 1024
+    const result = []
+    for (const item of rows.rows) {
+      const ref = {
+        id: item.id,
+        recordVersionId: item.recordVersionId,
+        digest: item.digest,
+        title: item.title,
+      }
+      if (item.is_excerpt && item.bytes <= Math.min(remaining, 16 * 1024)) {
+        const bytes = await this.ctx.files.content.read({
+          id: item.stored_id,
+          bytes: item.bytes,
+          digest: item.digest,
+        })
+        remaining -= bytes.length
+        result.push({ ...ref, excerpt: bytes.toString('utf8') })
+      } else result.push(ref)
+    }
+    return result
+  }
   async pin(
     owner: TeamScope,
     team: string,

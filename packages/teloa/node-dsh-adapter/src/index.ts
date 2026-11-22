@@ -31,14 +31,52 @@ export function createDshDriver(options: DshOptions): ChatDriver {
     const workspace = await realpath(options.workspace)
     await mkdir(options.home, { recursive: true, mode: 0o700 })
     const home = await realpath(options.home)
-    const key = await options.modelKey()
-    if (!key?.trim()) throw new Error('Model credential missing')
+    const model = turn.model,
+      custom = model?.provider === 'openai-compatible'
+    const key = model
+      ? model.secret.mode === 'value'
+        ? model.secret.value
+        : ''
+      : await options.modelKey()
+    if ((!custom && !key?.trim()) || (custom && !model.url))
+      throw new Error('Model configuration incomplete')
     const temp = await mkdtemp(join(home, 'teloa-turn-'))
     try {
       const patch = join(temp, 'adapter.patch.yml')
       await writeFile(
         patch,
         JSON.stringify([
+          // The platform owns auxiliary title generation and its accounting (B6-D06).
+          { id: 'session-title-llm', disabled: true },
+          ...(custom
+            ? [
+                {
+                  id: 'llm-pi-ai',
+                  config: {
+                    providers: {
+                      'teloa-configured': {
+                        api: 'openai-completions',
+                        baseURL: model.url,
+                        apiKeyEnv: 'TELOA_TEAM_MODEL_KEY',
+                        ...(key ? {} : { headers: { Authorization: null } }),
+                        models: [{ id: model.name }],
+                      },
+                    },
+                  },
+                },
+                {
+                  id: 'agent-default-model',
+                  config: { provider: 'teloa-configured', model: model.name },
+                },
+              ]
+            : model && model.name !== 'default'
+              ? [
+                  {
+                    id: 'agent-default-model',
+                    config: { provider: 'deepseek-official', model: model.name },
+                  },
+                ]
+              : []),
           {
             insert: [
               {
@@ -61,7 +99,11 @@ export function createDshDriver(options: DshOptions): ChatDriver {
           PATH: process.env.PATH,
           DSH_HOME: home,
           DSH_TELEMETRY_DISABLED: '1',
-          DEEPSEEK_API_KEY: key,
+          // The pinned SDK requires a nonempty constructor key. Its null header override omits
+          // Authorization on the wire for a route explicitly configured without a credential.
+          ...(custom
+            ? { TELOA_TEAM_MODEL_KEY: key || 'unused-by-keyless-provider' }
+            : { DEEPSEEK_API_KEY: key }),
           ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {}),
         },
         stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
@@ -80,6 +122,9 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       let root: string | undefined,
         finalText: string | undefined,
         reportedError = false
+      let sawStep = false,
+        completeUsage = true
+      const used = { input: 0, output: 0 }
       const waiting: Fragment[] = []
       let waitingSize = 0
       let sawStderr = false
@@ -106,6 +151,24 @@ export function createDshDriver(options: DshOptions): ChatDriver {
               for (const part of waiting)
                 if (part.sessionId === root) turn.onText(part.text, part.reset)
               waiting.length = 0
+            } else if (value.type === 'status' && value.phase === 'step_end') {
+              sawStep = true
+              const u = value.usage
+              if (
+                u &&
+                typeof u === 'object' &&
+                'inputTokens' in u &&
+                typeof u.inputTokens === 'number' &&
+                Number.isSafeInteger(u.inputTokens) &&
+                u.inputTokens >= 0 &&
+                'outputTokens' in u &&
+                typeof u.outputTokens === 'number' &&
+                Number.isSafeInteger(u.outputTokens) &&
+                u.outputTokens >= 0
+              ) {
+                used.input += u.inputTokens
+                used.output += u.outputTokens
+              } else completeUsage = false
             } else if (value.type === 'final' && typeof value.text === 'string')
               finalText = value.text
             else if (value.type === 'error') reportedError = true
@@ -131,6 +194,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
               ? 'DSH turn failed with runtime diagnostics'
               : 'DSH turn did not commit a reply',
           )
+        if (sawStep && completeUsage) turn.onUsage?.(used)
         return finalText
       } finally {
         turn.signal.removeEventListener('abort', interrupt)

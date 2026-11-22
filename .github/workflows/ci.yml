@@ -146,6 +146,9 @@ jobs:
       - name: Check source-scoped dashboard drilldowns and pinned evidence in Firefox
         if: matrix.suite == 'bindings' && matrix.shard == 2
         run: pnpm test:business-data
+      - name: Exercise assigned employee execution and review across a Worker restart
+        if: matrix.suite == 'bindings' && matrix.shard == 1
+        run: pnpm test:team-work
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.suite == 'bindings' && matrix.shard == 1
         env:

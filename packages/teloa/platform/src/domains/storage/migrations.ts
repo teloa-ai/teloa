@@ -296,6 +296,23 @@ const migrations = [
   CREATE INDEX report_decision_history ON work_report_decisions(report_id,id);
   CREATE TABLE work_delivery_requests(team_id uuid NOT NULL REFERENCES teams,request_id uuid NOT NULL,task_id uuid NOT NULL REFERENCES work_assignments,
     command text NOT NULL,actor jsonb NOT NULL,input_digest text NOT NULL,receipt jsonb NOT NULL,note text,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),PRIMARY KEY(team_id,request_id));`,
+  `ALTER TABLE work_report_decisions DROP CONSTRAINT work_report_decisions_decision_check;
+  ALTER TABLE work_report_decisions ADD CHECK(decision IN('accept','return','refer','withdraw-review'));
+  CREATE TABLE work_capacity(workspace_id uuid PRIMARY KEY REFERENCES workspaces,total_rounds integer CHECK(total_rounds>=0),concurrent integer NOT NULL DEFAULT 2 CHECK(concurrent>0),
+    per_node integer NOT NULL DEFAULT 1 CHECK(per_node>0),queue_limit integer NOT NULL DEFAULT 256 CHECK(queue_limit>0),version integer NOT NULL DEFAULT 1);
+  CREATE TABLE work_budgets(task_id uuid PRIMARY KEY REFERENCES work_assignments,rounds integer DEFAULT 4 CHECK(rounds>=0),auto_ceiling integer CHECK(auto_ceiling>=0),version integer NOT NULL DEFAULT 1);
+  CREATE TABLE work_turns(id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,team_id uuid NOT NULL REFERENCES teams,task_id uuid NOT NULL REFERENCES work_assignments,
+    employee_id uuid NOT NULL REFERENCES team_employees,purpose text NOT NULL CHECK(purpose IN ('submit','review')),base_version integer NOT NULL,report_id uuid REFERENCES work_report_versions,
+    origin text NOT NULL,execution_id uuid UNIQUE REFERENCES executions,node_id uuid REFERENCES node_bindings,model_id uuid REFERENCES team_accounts,account_id uuid REFERENCES team_accounts,
+    status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','queued','ready','running','received','done','blocked','cancelled')),
+    reason text,issued_at timestamptz,claim_digest text,input_digest text,answer jsonb,usage jsonb,decided_at timestamptz,finished_at timestamptz,
+    node_online boolean NOT NULL DEFAULT true,next_check timestamptz,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),UNIQUE(task_id,origin));
+  CREATE INDEX work_queue_admission ON work_turns(workspace_id,status,created_at,id);
+  CREATE INDEX work_turn_report ON work_turns(task_id,base_version,purpose);
+  CREATE TABLE work_budget_decisions(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,task_id uuid REFERENCES work_assignments,
+    workspace_id uuid NOT NULL REFERENCES workspaces,turn_id uuid REFERENCES work_turns,kind text NOT NULL,previous_value integer,next_value integer,
+    actor uuid REFERENCES deployment_users,created_at timestamptz NOT NULL DEFAULT clock_timestamp());`,
 ]
 
 export async function migrate(client: PoolClient) {
