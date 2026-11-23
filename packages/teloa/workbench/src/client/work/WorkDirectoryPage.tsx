@@ -253,8 +253,10 @@ export default function WorkDirectoryPage({
             {focused.data ? (
               taskRow(focused.data) ? (
                 <TaskDetail
-                  key={focused.data.id}
+                  key={[focused.data.id, route.reportVersion, route.through].join(':')}
                   task={focused.data}
+                  through={route.through}
+                  reportVersion={route.reportVersion}
                   revision={revision}
                   refresh={refresh}
                 />

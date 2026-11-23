@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { TeamResource } from '../teams/definitions.ts'
 export const proposedAction = z.strictObject({
   actionId: z.uuid(),
   parameters: z.record(z.string().min(1).max(120), z.json()),
@@ -14,4 +15,5 @@ export interface WorkActionChoice {
   lookup: string
   available: boolean
   reason: string | null
+  parameters?: Extract<TeamResource, { kind: 'business-action' }>['definition']['parameters']
 }

@@ -1,6 +1,6 @@
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import { versionKey, type TeamResource, type BusinessFields } from '@teloa/protocol'
+import { versionKey, type TeamResource, type BusinessViewPage } from '@teloa/protocol'
 import type { TeamScope } from '../teams/index.ts'
 import type { Adopted } from '../resources/index.ts'
 import { HttpError } from '../http/index.ts'
@@ -32,6 +32,32 @@ function options(url: URL): Options {
 function resolved(resources: Adopted[], from: TeamResource, alias: string) {
   const ref = from.dependencies.find((d) => d.name === alias)?.resource
   return ref && resources.find((v) => versionKey(v.resource) === versionKey(ref))
+}
+function relatedWork(match: NonNullable<View['work']>['match'], plan: string) {
+  const latest = match === 'current-round-awaiting-report'
+  const relevant =
+    match === 'open-follow-up' ? 's.open_gaps>0' : latest ? 's.report_id IS NULL' : 'true'
+  const permitted = (alias: string) =>
+    '($3::uuid IS NULL OR ' +
+    alias +
+    '.employee_id=$3 OR ' +
+    alias +
+    ".reviewer->>'employeeId'=$3::text)"
+  // Membership uses the full snapshot of a visible record. Only link to work the viewer can open.
+  return `LEFT JOIN LATERAL (
+    SELECT count(*) AS total, count(*) FILTER (WHERE ${relevant}) AS matched,
+      COALESCE(jsonb_agg(jsonb_build_object('taskId',s.task_id,'round',s.round,
+        'reportId',CASE WHEN rights.report THEN s.report_id END,'reportVersion',CASE WHEN rights.report THEN s.report_version END,
+        'followUpId',CASE WHEN ${permitted('child')} THEN s.child_task END,'openGaps',s.open_gaps)
+        ORDER BY s.round DESC) FILTER(WHERE ${relevant} AND ${permitted('root')}),'[]'::jsonb) AS work
+    FROM (SELECT * FROM (SELECT DISTINCT ON (task_id) b.* FROM business_work_rounds b
+      WHERE b.team_id=$1 AND b.record_id=chosen."recordId" AND b.plan_id=${plan} AND b.position<=$4
+      ORDER BY task_id,position DESC) rounds ORDER BY round DESC ${latest ? 'LIMIT 1' : ''}) s
+    JOIN work_assignments root ON root.task_id=s.task_id LEFT JOIN work_assignments child ON child.task_id=s.child_task
+    CROSS JOIN LATERAL (SELECT $3::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM work_report_evidence e WHERE e.report_id=s.report_id)
+      OR EXISTS(SELECT 1 FROM business_record_grants g WHERE g.team_id=$1 AND g.record_type_id=$2 AND g.employee_id=$3
+        AND (g.source_id IS NULL OR g.source_id=chosen."sourceId") AND g.evidence AND g.revoked_at IS NULL) AS report) rights
+  ) roll ON true`
 }
 async function coverage(
   client: PoolClient,
@@ -132,25 +158,31 @@ export class BusinessViews {
     ]
     const group = view.distinctBy === 'record' ? 'r.id' : 'v.id'
     const filters = recordConditions(view.filters, values)
+    let join = '',
+      workColumn = ''
+    if (view.work) {
+      const plan = resolved(resources, resource, view.work.plan)
+      if (plan?.resource.kind !== 'plan') pendingInputs.push(view.work.plan)
+      else {
+        values.push(plan.id)
+        join = relatedWork(view.work.match, '$' + values.length)
+        workColumn = ',roll.work'
+        if (view.work.match === 'current-round-awaiting-report')
+          filters.push('(roll.total=0 OR roll.matched>0)')
+        if (view.work.match === 'open-follow-up') filters.push('roll.matched>0')
+      }
+    }
     if (pendingInputs.length) filters.push('FALSE')
     const current = view.distinctBy === 'record' ? " AND f.disposition='current-at-ingest'" : ''
     const result = await client.query<{
       count: string
-      items: {
-        recordId: string
-        recordVersionId: string
-        factId: string
-        sourceId: string
-        externalId: string
-        position: string
-        fields: BusinessFields
-      }[]
+      items: BusinessViewPage['rows']
     }>(
       `WITH chosen AS (
      SELECT DISTINCT ON (${group}) r.id AS "recordId", v.id AS "recordVersionId",f.id AS "factId",r.source_id AS "sourceId",r.external_key AS "externalId",f.position,v.fields,v.withdrawn
      FROM business_record_index r JOIN business_source_facts f ON f.record_id=r.id JOIN business_record_versions v ON v.id=f.version_id
      WHERE r.team_id=$1 AND r.record_type_id=$2 AND ${scopePredicate} AND f.position<=$4 ${current}
-     ORDER BY ${group},f.position DESC), visible AS (SELECT * FROM chosen WHERE NOT withdrawn ${filters.map((f) => ' AND ' + f).join('')}),
+     ORDER BY ${group},f.position DESC), visible AS (SELECT chosen.*${workColumn} FROM chosen ${join} WHERE NOT withdrawn ${filters.map((f) => ' AND ' + f).join('')}),
      page AS (SELECT * FROM visible WHERE ($5::bigint IS NULL OR position<$5) ORDER BY position DESC LIMIT $6)
      SELECT (SELECT count(*)::text FROM visible) AS count,COALESCE((SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('position',p.position::text) ORDER BY p.position DESC) FROM page p),'[]'::jsonb) AS items`,
       values,

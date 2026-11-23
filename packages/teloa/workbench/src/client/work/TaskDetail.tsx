@@ -11,10 +11,14 @@ import { taskStateLabel } from './TaskList.tsx'
 import css from './TaskPage.module.css'
 export function TaskDetail({
   task,
+  reportVersion,
+  through,
   revision,
   refresh,
 }: {
   task: TaskDirectoryRow
+  reportVersion: number | null
+  through: string | null
   revision: number
   refresh: () => void
 }) {
@@ -57,6 +61,16 @@ export function TaskDetail({
       refresh()
     }
   }
+  if (through && task.factId && task.recordVersionId)
+    return (
+      <TaskCompletion
+        team={task.teamId}
+        taskId={task.id}
+        initialVersion={reportVersion}
+        through={through}
+        basis={{ factId: task.factId, recordVersionId: task.recordVersionId }}
+      />
+    )
   return (
     <>
       <header className={css.pageHeader}>
@@ -159,6 +173,7 @@ export function TaskDetail({
       {task.factId && task.recordVersionId && (
         <TaskCompletion
           team={task.teamId}
+          initialVersion={reportVersion}
           taskId={task.id}
           basis={{ factId: task.factId, recordVersionId: task.recordVersionId }}
         />

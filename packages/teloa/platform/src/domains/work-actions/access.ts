@@ -15,6 +15,7 @@ import {
 import type { TeamResource } from '@teloa/protocol'
 import { lockOperation, freshDigest } from '../approvals/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { checkActionRecord } from './conditions.ts'
 
 export async function actionAccess(
   ctx: Context,
@@ -38,11 +39,12 @@ export async function actionAccess(
         account_id: string
         connection_id: string
         app: TeamResource
+        action: TeamResource
       }>(
-        `SELECT o.execution_id,c.id AS token,n.public_key AS node_key,b.account_id,b.connection_id,v.definition AS app
+        `SELECT o.execution_id,c.id AS token,n.public_key AS node_key,b.account_id,b.connection_id,v.definition AS app,av.definition AS action
       FROM work_action_calls b JOIN work_operations o ON o.id=b.operation_id JOIN executions e ON e.id=o.execution_id JOIN execution_commands c ON c.execution_id=e.id
       JOIN node_bindings n ON n.node_id=e.node_id AND n.team_id=b.team_id AND n.environment_id=o.environment_id AND n.revoked_at IS NULL
-      JOIN team_versions v ON v.id=b.application_version WHERE o.id::text=$1`,
+      JOIN team_versions v ON v.id=b.application_version JOIN team_versions av ON av.id=b.action_version WHERE o.id::text=$1`,
         [id],
       )
     ).rows[0]
@@ -75,6 +77,11 @@ export async function actionAccess(
       throw new HttpError(403, 'action_write_unavailable')
     const owner = { userId: op.userId, workspace: { id: op.workspaceId } },
       team = op.source.teamId
+    if (input.mode === 'write') {
+      if (target.action.kind !== 'business-action')
+        throw new HttpError(409, 'action_version_unavailable')
+      await checkActionRecord(client, team, op.source.recordId, target.action.definition.conditions)
+    }
     const connection = await ctx.teamAccess.requireAccount(
       client,
       owner,

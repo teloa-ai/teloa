@@ -110,6 +110,12 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       filters: z.array(predicate).max(64),
       columns: z.array(key).max(64),
       distinctBy: z.enum(['record', 'version']),
+      work: z
+        .strictObject({
+          plan: key,
+          match: z.enum(['related-rounds', 'current-round-awaiting-report', 'open-follow-up']),
+        })
+        .optional(),
     }),
   }),
   z.strictObject({
@@ -120,6 +126,8 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       application: key.optional(),
       tool: key.optional(),
       confirmation: z.enum(['per-call', 'inherited']),
+      parameters: fields.optional(),
+      conditions: z.array(predicate).max(32).optional(),
     }),
   }),
   z.strictObject({
@@ -137,6 +145,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
     kind: z.literal('task-template'),
     definition: z.strictObject({
       objective: text,
+      followUpOnGaps: key.optional(),
       steps,
       deliverables: z.array(text).min(1).max(64),
       verification: z
@@ -182,6 +191,22 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
   }),
 ])
 export type TeamResource = z.infer<typeof resourceDefinition>
+export function matchesResourceField(type: z.infer<typeof fields>[number]['type'], value: unknown) {
+  switch (type) {
+    case 'datetime':
+      return (
+        typeof value === 'string' &&
+        /^\d{4}-\d\d-\d\dT/.test(value) &&
+        Number.isFinite(Date.parse(value))
+      )
+    case 'text':
+      return typeof value === 'string'
+    case 'list':
+      return Array.isArray(value)
+    default:
+      return typeof value === type
+  }
+}
 export const teamPackage = z.strictObject({
   format: z.literal('teloa.team/v1'),
   ...identity,
@@ -236,6 +261,7 @@ const catalogEntry = z.strictObject({
   description: z.string().max(2000),
   digest: z.string().regex(/^[0-9a-f]{64}$/),
   review: z.enum(['bundled', 'reviewed', 'unreviewed']),
+  archived: z.literal(true).optional(),
   resources: z
     .array(resourceRef.extend({ title, description: text }))
     .max(512)

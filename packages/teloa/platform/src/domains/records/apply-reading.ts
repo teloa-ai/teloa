@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { BusinessFact, SourceReading, TeamResource } from '@teloa/protocol'
+import { matchesResourceField } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { SourceRule } from '../sources/index.ts'
@@ -22,17 +23,7 @@ function validateFields(reading: SourceReading, definition: RecordDefinition) {
   for (const [key, value] of Object.entries(reading.fields)) {
     const field = fields.get(key)
     if (!field) throw new HttpError(422, 'unknown_record_field')
-    const valid =
-      field.type === 'datetime'
-        ? typeof value === 'string' &&
-          /^\d{4}-\d\d-\d\dT/.test(value) &&
-          Number.isFinite(Date.parse(value))
-        : field.type === 'text'
-          ? typeof value === 'string'
-          : field.type === 'list'
-            ? Array.isArray(value)
-            : typeof value === field.type
-    if (!valid) throw new HttpError(422, 'invalid_record_field')
+    if (!matchesResourceField(field.type, value)) throw new HttpError(422, 'invalid_record_field')
   }
 }
 function disposition(

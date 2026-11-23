@@ -11,6 +11,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { Adopted } from '../resources/index.ts'
 import type { TeamScope } from '../teams/index.ts'
+import { checkActionRecord, checkParameters } from './conditions.ts'
 
 function applicationActions(resources: Adopted[]) {
   const byVersion = new Map(resources.map((r) => [versionKey(r.resource), r]))
@@ -35,7 +36,16 @@ function applicationActions(resources: Adopted[]) {
       appDef.definition.tools.some((t) => t.key === lookup && t.action === 'read') &&
       def.definition.confirmation === 'per-call'
     )
-    return [{ action, app, tool: def.definition.tool, lookup: lookup ?? '', supported }]
+    return [
+      {
+        action,
+        app,
+        tool: def.definition.tool,
+        lookup: lookup ?? '',
+        supported,
+        definition: def.definition,
+      },
+    ]
   })
 }
 type Choice = ReturnType<typeof applicationActions>[number]
@@ -55,6 +65,7 @@ export class WorkActions {
     if (task.ownerHandles || ['paused', 'cancelled'].includes(task.state))
       throw new HttpError(409, 'employee_not_handling_work')
     await this.ctx.workDeliveries.task(client, owner, task.teamId, task.taskId, task.employeeId)
+    await checkActionRecord(client, task.teamId, task.recordId, choice.definition.conditions)
     const binding = (
       await client.query<{
         employee_name: string
@@ -126,6 +137,7 @@ export class WorkActions {
         lookup: choice.lookup,
         available: reason === null,
         reason,
+        ...(choice.definition.parameters ? { parameters: choice.definition.parameters } : {}),
       })
     }
     return result
@@ -155,6 +167,7 @@ export class WorkActions {
       await this.ctx.teamResources.adopted(client, task.teamId),
     ).find((row) => row.action.id === input.actionId)
     if (!choice) throw new HttpError(404, 'work_action_missing')
+    checkParameters(choice.definition.parameters, input.parameters)
     const { binding, grantId, connection, account, app } = await this.target(
       client,
       owner,

@@ -5,11 +5,14 @@ import type {
   DeliveryReceipt,
   ReportDetail,
   WorkDelivery,
+  WorkFollowUp,
 } from '@teloa/protocol'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import css from './TaskPage.module.css'
+import { ReportFollowUp } from './ReportFollowUp.tsx'
+import { directoryLink } from './directory-route.ts'
 
 type WithoutRequest<T> = T extends { requestId: string } ? Omit<T, 'requestId'> : never
 type Command = WithoutRequest<DeliveryCommand>
@@ -19,15 +22,19 @@ export function TaskCompletion({
   team,
   taskId,
   basis,
+  initialVersion = null,
+  through = null,
 }: {
   team: string
   taskId: string
   basis: { recordVersionId: string; factId: string }
+  initialVersion?: number | null
+  through?: string | null
 }) {
   const { t, dateTime } = useI18n()
   const path = '/api/teams/' + team + '/assignments/' + taskId + '/delivery'
   const [revision, setRevision] = useState(0),
-    [version, setVersion] = useState<number | null>(null),
+    [version, setVersion] = useState<number | null>(initialVersion),
     [before, setBefore] = useState<number | null>(null)
   const [reason, setReason] = useState(''),
     [title, setTitle] = useState(''),
@@ -37,12 +44,18 @@ export function TaskCompletion({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
   const pending = useRef<DeliveryCommand>()
+  const [resolutionEvidence, setResolutionEvidence] = useState<Record<string, string[]>>({})
   const history = useBusinessRead<WorkDelivery>(
     path + (before ? '?before=' + before : ''),
     revision,
     true,
   )
   const work = history.data
+  const follow = useBusinessRead<WorkFollowUp>(
+    path + '/follow-up' + (through ? '?through=' + encodeURIComponent(through) : ''),
+    revision,
+    true,
+  )
   const shown = version ?? work?.versions[0]?.version
   const detail = useBusinessRead<ReportDetail>(shown ? path + '/versions/' + shown : null, revision)
   const candidates = useBusinessRead<{ evidence: BusinessEvidence[] }>(
@@ -71,6 +84,7 @@ export function TaskCompletion({
         setTitle('')
         setGaps('')
         setEvidence([])
+        setResolutionEvidence({})
       }
       setReason('')
       setBefore(null)
@@ -85,11 +99,57 @@ export function TaskCompletion({
     }
   }
   if (!work) return <RequestStatus error={history.error} />
+  if (through)
+    return (
+      <section className={css.block} data-work-delivery={taskId}>
+        <h3>
+          {work.task.title} · {t('delivery.boardSnapshot')}
+        </h3>
+        <a href={directoryLink('tasks', { team, item: taskId })}>{t('delivery.openCurrent')}</a>
+        {initialVersion &&
+          (detail.data ? (
+            <article data-report-version={detail.data.version}>
+              <h4>
+                {detail.data.title} · v{detail.data.version}
+              </h4>
+              <p style={{ whiteSpace: 'pre-wrap' }}>{detail.data.report.body}</p>
+              <ul>
+                {detail.data.report.evidence.map((ref) => (
+                  <li key={ref.id}>
+                    <a download href={'/api/teams/' + team + '/evidence/' + ref.id + '/content'}>
+                      {ref.id}
+                    </a>{' '}
+                    · {ref.digest}
+                  </li>
+                ))}
+              </ul>
+            </article>
+          ) : (
+            <RequestStatus error={detail.error} />
+          ))}
+        {follow.data ? (
+          <ReportFollowUp
+            team={team}
+            task={taskId}
+            follow={follow.data}
+            through={through}
+            open={false}
+            onSaved={() => setRevision((v) => v + 1)}
+          />
+        ) : (
+          <RequestStatus error={follow.error} />
+        )}
+      </section>
+    )
   const { task } = work,
     latest = work.versions[0],
     atHead = before === null && detail.data?.version === work.latestVersion
   const open = !['cancelled', 'completed'].includes(task.state)
   const formDisabled = busy || !!pending.current
+  const child = !!task.parentTaskId
+  const resolutions = (follow.data?.gaps ?? [])
+    .filter((g) => g.status === 'open' && resolutionEvidence[g.id]?.length)
+    .map((g) => ({ gapId: g.id, evidence: resolutionEvidence[g.id]! }))
   return (
     <section
       className={css.block}
@@ -135,13 +195,24 @@ export function TaskCompletion({
           </button>
         )}
       </div>
+      {follow.data && (
+        <ReportFollowUp
+          team={team}
+          task={taskId}
+          follow={follow.data}
+          open={open}
+          onSaved={() => setRevision((v) => v + 1)}
+        />
+      )}
+      {follow.error && <RequestStatus error={follow.error} />}
       {task.ownerHandles && open && !['paused', 'awaiting-review'].includes(task.state) && (
         <form
           className={css.form}
           onSubmit={(e) => {
             e.preventDefault()
+            const selectedEvidence = child ? resolutions.flatMap((r) => r.evidence) : evidence
             const refs = (candidates.data?.evidence ?? [])
-              .filter((v) => evidence.includes(v.id))
+              .filter((v) => selectedEvidence.includes(v.id))
               .map(({ id, digest, recordVersionId }) => ({ id, digest, recordVersionId }))
             const missing = gaps
               .split('\n')
@@ -151,7 +222,14 @@ export function TaskCompletion({
             void run({
               action: 'submit',
               expectedVersion: work.latestVersion,
-              report: { title, body, basis, evidence: refs, gaps: missing },
+              report: {
+                title,
+                body,
+                basis,
+                evidence: refs,
+                gaps: missing,
+                ...(child ? { resolutions } : {}),
+              },
             })
           }}
         >
@@ -174,7 +252,33 @@ export function TaskCompletion({
               onChange={(e) => setBody(e.target.value)}
             />
           </label>
-          {candidates.data?.evidence.length ? (
+          {child ? (
+            follow.data?.gaps
+              .filter((g) => g.status === 'open')
+              .map((g) => (
+                <fieldset data-gap-evidence={g.id} key={g.id}>
+                  <legend>{g.title}</legend>
+                  {(candidates.data?.evidence ?? []).map((ref) => (
+                    <label key={ref.id}>
+                      <input
+                        type="checkbox"
+                        checked={resolutionEvidence[g.id]?.includes(ref.id) ?? false}
+                        onChange={(e) => {
+                          const selected = resolutionEvidence[g.id] ?? []
+                          setResolutionEvidence({
+                            ...resolutionEvidence,
+                            [g.id]: e.target.checked
+                              ? [...selected, ref.id]
+                              : selected.filter((id) => id !== ref.id),
+                          })
+                        }}
+                      />
+                      {ref.title}
+                    </label>
+                  ))}
+                </fieldset>
+              ))
+          ) : candidates.data?.evidence.length ? (
             <fieldset>
               <legend>{t('delivery.evidence')}</legend>
               {candidates.data.evidence.map((ref) => (
@@ -195,11 +299,18 @@ export function TaskCompletion({
               ))}
             </fieldset>
           ) : null}
-          <label>
-            {t('delivery.gaps')}
-            <textarea rows={2} value={gaps} onChange={(e) => setGaps(e.target.value)} />
-          </label>
-          <button type="submit" disabled={formDisabled || !title.trim() || !body.trim()}>
+          {!child && (
+            <label>
+              {t('delivery.gaps')}
+              <textarea rows={2} value={gaps} onChange={(e) => setGaps(e.target.value)} />
+            </label>
+          )}
+          <button
+            type="submit"
+            disabled={
+              formDisabled || !title.trim() || !body.trim() || (child && !resolutions.length)
+            }
+          >
             {t('delivery.submit')}
           </button>
         </form>
@@ -209,6 +320,11 @@ export function TaskCompletion({
           <label>
             {t('delivery.versions')}
             <select value={shown ?? ''} onChange={(e) => setVersion(Number(e.target.value))}>
+              {shown && detail.data && !work.versions.some((v) => v.version === shown) && (
+                <option value={shown}>
+                  {detail.data.title} · v{shown}
+                </option>
+              )}
               {work.versions.map((row) => (
                 <option key={row.id} value={row.version}>
                   {row.title} · v{row.version} · {t('delivery.' + row.status)}
@@ -258,17 +374,25 @@ export function TaskCompletion({
               {detail.data.report.gaps.map((g) => (
                 <li key={g.key}>{g.title}</li>
               ))}
+              {detail.data.report.resolutions?.map((r) => (
+                <li key={r.gapId}>
+                  {follow.data?.gaps.find((g) => g.id === r.gapId)?.title ?? r.gapId} ·{' '}
+                  {r.evidence.join(', ')}
+                </li>
+              ))}
             </ul>
             {detail.data.decisions.map((d, i) => (
               <p key={i}>
                 {t(
-                  d.decision === 'accept'
-                    ? 'delivery.accept'
-                    : d.decision === 'return'
-                      ? 'task.detail.operation.changes'
-                      : d.decision === 'refer'
-                        ? 'delivery.referred'
-                        : 'delivery.withdraw',
+                  d.decision === 'end-follow-up'
+                    ? 'delivery.superseded'
+                    : d.decision === 'accept'
+                      ? 'delivery.accept'
+                      : d.decision === 'return'
+                        ? 'task.detail.operation.changes'
+                        : d.decision === 'refer'
+                          ? 'delivery.referred'
+                          : 'delivery.withdraw',
                 )}{' '}
                 · {d.reason}
               </p>
@@ -280,7 +404,8 @@ export function TaskCompletion({
       {atHead &&
         latest &&
         ((latest.status === 'submitted' && task.reviewer.kind === 'owner') ||
-          (latest.status === 'accepted' && task.state === 'completed')) && (
+          (latest.status === 'accepted' &&
+            (task.state === 'completed' || (child && task.state === 'waiting')))) && (
           <form className={css.form} onSubmit={(e) => e.preventDefault()}>
             <label>
               {t('taskCompletion.note')}

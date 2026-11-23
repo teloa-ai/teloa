@@ -7,6 +7,7 @@ import { RecordEvidenceForm } from './RecordEvidenceForm.tsx'
 import { BusinessRecordActions } from './BusinessRecordActions.tsx'
 import ledgerCss from './BusinessLedger.module.css'
 import { businessLink, navigate } from './route.ts'
+import { directoryLink } from '../work/directory-route.ts'
 import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
 import board from './BusinessDashboardPage.module.css'
 import css from './BusinessRecordPage.module.css'
@@ -69,6 +70,7 @@ export function BusinessLedger({
     )
   if (!query.data) return <RequestStatus error={query.error} />
   const page = query.data
+  const workColumn = page.rows.some((r) => r.work !== undefined)
   return (
     <section className={css.page} aria-label={page.title} data-business-ledger={id}>
       <header className={css.header}>
@@ -96,6 +98,7 @@ export function BusinessLedger({
                   {page.columnTitles[k] ?? k}
                 </th>
               ))}
+              {workColumn && <th scope="col">{t('delivery.relatedWork')}</th>}
             </tr>
           </thead>
           <tbody>
@@ -121,6 +124,41 @@ export function BusinessLedger({
                 {page.columns.map((k) => (
                   <td key={k}>{valueText(r.fields[k])}</td>
                 ))}
+                {workColumn && (
+                  <td>
+                    {r.work?.map((w) => (
+                      <div key={w.taskId}>
+                        <a
+                          href={directoryLink('tasks', {
+                            team: team.id,
+                            item: w.taskId,
+                            through: page.through,
+                            report: w.reportVersion?.toString(),
+                          })}
+                        >
+                          {t('delivery.round', { round: w.round })}
+                          {w.reportVersion ? ' · v' + w.reportVersion : ''}
+                        </a>
+                        {w.followUpId && (
+                          <>
+                            {' '}
+                            ·{' '}
+                            <a
+                              data-follow-up-link={w.followUpId}
+                              href={directoryLink('tasks', {
+                                team: team.id,
+                                item: w.followUpId,
+                                through: page.through,
+                              })}
+                            >
+                              {t('delivery.followUp')}
+                            </a>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

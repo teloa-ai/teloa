@@ -13,6 +13,9 @@ import { HttpError } from '../http/index.ts'
 import { ReportStore } from './store.ts'
 import { queueTurn, retireTurns } from '../work-queue/index.ts'
 
+import { acceptFollowUp, validateResolutions } from './follow-ups.ts'
+import { recordWorkRound } from '../work-rounds/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 type Author = { kind: 'owner' | 'employee'; id: string }
 const receipt = (
   task: AssignmentSummary,
@@ -97,6 +100,7 @@ export class WorkDeliveries extends ReportStore {
         'reason' in input ? input.reason : null,
       ],
     )
+    await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
     return result
   }
   private async change(
@@ -127,6 +131,7 @@ export class WorkDeliveries extends ReportStore {
         actor.kind === 'employee' ? actor.id : null,
         input.report,
       )
+      await validateResolutions(client, task, input.report)
       const version = input.expectedVersion + 1,
         reportId = await this.save(client, task, version, actor, input.report)
       if (task.reviewer.kind === 'automatic') {
@@ -206,7 +211,7 @@ export class WorkDeliveries extends ReportStore {
         latest.id !== input.reportId ||
         latest.version !== input.version ||
         latest.status !== 'accepted' ||
-        task.state !== 'completed'
+        (task.state !== 'completed' && !(task.parentTaskId && task.state === 'waiting'))
       )
         throw new HttpError(409, 'review_version_changed')
       if (input.action === 'request-revision')
@@ -226,6 +231,12 @@ export class WorkDeliveries extends ReportStore {
         "INSERT INTO work_report_decisions(report_id,decision,actor,reason)VALUES($1,'withdraw-review',$2,$3)",
         [latest.id, actor, input.reason],
       )
+      if (task.parentTaskId)
+        await client.query(
+          "INSERT INTO work_gap_decisions(gap_id,decision,report_id,actor,reason) SELECT id,'reopened',$1,$2,$3 FROM work_current_gaps WHERE child_task=$4 AND accepted_report=$1 AND decision='verified'",
+          [latest.id, actor, input.reason, task.taskId],
+        )
+      await recordWorkRound(client, task.parentTaskId ?? task.taskId)
       return receipt(task, 'awaiting-review', latest.version, latest.id)
     }
     if (task.state === 'completed') throw new HttpError(409, 'task_completed')
@@ -269,7 +280,9 @@ export class WorkDeliveries extends ReportStore {
     await this.attention(client, owner, task, selected.id, false)
     return receipt(
       task,
-      choice === 'accept' ? 'completed' : 'running',
+      choice === 'accept'
+        ? await acceptFollowUp(this.ctx, client, owner, task, selected, actor, reason)
+        : 'running',
       selected.version,
       selected.id,
     )

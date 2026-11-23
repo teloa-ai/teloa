@@ -132,23 +132,31 @@ export class ReportStore {
           factId: string
           recordVersionId: string
           gaps: WorkReport['gaps']
+          resolutions: WorkReport['resolutions'] | null
         }
       >(
         'SELECT ' +
           header +
-          ',r.body,r.basis AS "factId",f.version_id AS "recordVersionId",r.gaps FROM work_report_versions r JOIN business_source_facts f ON f.id=r.basis WHERE r.task_id=$1 AND r.version=$2',
+          ',r.body,r.basis AS "factId",f.version_id AS "recordVersionId",r.gaps,r.resolutions FROM work_report_versions r JOIN business_source_facts f ON f.id=r.basis WHERE r.task_id=$1 AND r.version=$2',
         [task.taskId, version],
       )
     ).rows[0]
     if (!row) throw new HttpError(404, 'report_version_missing')
-    const { body, factId, recordVersionId, gaps, ...summary } = row
+    const { body, factId, recordVersionId, gaps, resolutions, ...summary } = row
     const evidence = (
       await client.query<WorkReport['evidence'][number]>(
         'SELECT evidence_id AS id,record_version AS "recordVersionId",digest FROM work_report_evidence WHERE report_id=$1 ORDER BY ordinal',
         [row.id],
       )
     ).rows
-    const report = { title: row.title, body, basis: { factId, recordVersionId }, evidence, gaps }
+    const report = {
+      title: row.title,
+      body,
+      basis: { factId, recordVersionId },
+      evidence,
+      gaps,
+      ...(resolutions ? { resolutions } : {}),
+    }
     await this.verify(client, owner, task, employee, report)
     const decisions = (
       await client.query<ReportDetail['decisions'][number]>(
@@ -200,7 +208,7 @@ export class ReportStore {
   ) {
     const id = randomUUID()
     await client.query(
-      "INSERT INTO work_report_versions(id,task_id,version,title,body,basis,author,gaps,status)VALUES($1,$2,$3,$4,$5,$6,$7,$8,'submitted')",
+      "INSERT INTO work_report_versions(id,task_id,version,title,body,basis,author,gaps,status,resolutions)VALUES($1,$2,$3,$4,$5,$6,$7,$8,'submitted',$9)",
       [
         id,
         task.taskId,
@@ -210,6 +218,7 @@ export class ReportStore {
         report.basis.factId,
         actor,
         JSON.stringify(report.gaps),
+        report.resolutions ? JSON.stringify(report.resolutions) : null,
       ],
     )
     for (const [ordinal, ref] of report.evidence.entries())

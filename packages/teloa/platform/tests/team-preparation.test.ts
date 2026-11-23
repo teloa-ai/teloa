@@ -60,8 +60,10 @@ test(
       return res.json()
     }
     const post = (path: string, input: unknown) => request(path, 'POST', input, cookie)
-    const list = await read('/api/catalog/teams'),
-      entry = list.teams[0]
+    const list = await read('/api/catalog/teams')
+    assert.equal(list.teams.length, 1)
+    assert.equal(list.teams[0].version, '1.1.0')
+    const entry = index.teams.find((e: { version: string }) => e.version === '1.0.0')
     const source = {
       kind: 'official',
       source: entry.source,
@@ -219,10 +221,10 @@ test(
     assert.notEqual(c.teamId, a.teamId)
     assert.equal((await read(adopt, 'POST', input)).version, '1.0.0')
     assert.equal(gets, 0)
-    assert.equal((await read('/api/catalog/refresh', 'POST', {})).revision, 2)
-    bytes = Buffer.from(JSON.stringify({ ...index, revision: 3 }))
+    assert.equal((await read('/api/catalog/refresh', 'POST', {})).revision, index.revision + 1)
+    bytes = Buffer.from(JSON.stringify({ ...index, revision: index.revision + 2 }))
     assert.equal((await post('/api/catalog/refresh', {})).status, 422)
-    assert.equal((await read('/api/catalog/teams')).revision, 2)
+    assert.equal((await read('/api/catalog/teams')).revision, index.revision + 1)
     bytes = Buffer.from(JSON.stringify(index))
     signature = sign(null, bytes, signing.privateKey)
     assert.equal((await post('/api/catalog/refresh', {})).status, 409)

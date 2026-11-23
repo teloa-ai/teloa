@@ -8,6 +8,14 @@ export interface BusinessViewRow {
   externalId: string
   position: string
   fields: BusinessFields
+  work?: {
+    taskId: string
+    round: number
+    reportId: string | null
+    reportVersion: number | null
+    followUpId: string | null
+    openGaps: number
+  }[]
 }
 export interface BusinessViewPage {
   viewId: string

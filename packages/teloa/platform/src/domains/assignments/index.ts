@@ -13,6 +13,8 @@ import type { Database } from '../storage/index.ts'
 import { queueTurn } from '../work-queue/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 
+import { recordWorkRound } from '../work-rounds/index.ts'
+
 export type AssignmentRoute = {
   planId: string
   templateId: string
@@ -23,7 +25,7 @@ export type AssignmentRoute = {
 }
 const select = `SELECT a.task_id AS "taskId",a.team_id AS "teamId",t.conversation_id AS "conversationId",t.title,t.state,a.owner_handles AS "ownerHandles",
  a.plan_id AS "planId",a.template_id AS "templateId",a.template_version_id AS "templateVersionId",a.employee_id AS "employeeId",
- a.record_id AS "recordId",a.first_fact AS "factId",f.version_id AS "recordVersionId",a.round,a.previous_task AS "previousTaskId",a.reviewer,t.created_at AS "createdAt"
+ a.record_id AS "recordId",a.first_fact AS "factId",f.version_id AS "recordVersionId",a.round,a.parent_task AS "parentTaskId",a.previous_task AS "previousTaskId",a.reviewer,t.created_at AS "createdAt"
  FROM work_assignments a JOIN work_tasks t ON t.id=a.task_id JOIN business_source_facts f ON f.id=a.first_fact`
 export class Assignments {
   private readonly db: Database
@@ -59,7 +61,7 @@ export class Assignments {
     return (
       await client.query<AssignmentSummary>(
         select +
-          ' WHERE a.plan_id=$1 AND a.record_id=$2 ORDER BY a.round DESC LIMIT 1 FOR NO KEY UPDATE OF t',
+          ' WHERE a.plan_id=$1 AND a.record_id=$2 AND a.parent_task IS NULL ORDER BY a.round DESC LIMIT 1 FOR NO KEY UPDATE OF t',
         [planId, recordId],
       )
     ).rows[0]
@@ -68,7 +70,7 @@ export class Assignments {
     return (
       await client.query<AssignmentSummary>(
         select +
-          ' JOIN work_assignment_facts af ON af.task_id=a.task_id WHERE a.plan_id=$1 AND af.fact_id=$2 ORDER BY a.round DESC LIMIT 1',
+          ' JOIN work_assignment_facts af ON af.task_id=a.task_id WHERE a.plan_id=$1 AND af.fact_id=$2 AND a.parent_task IS NULL ORDER BY a.round DESC LIMIT 1',
         [planId, factId],
       )
     ).rows[0]
@@ -100,6 +102,7 @@ export class Assignments {
     prior: AssignmentSummary | undefined,
     manual: boolean,
     budget?: AssignmentBudget,
+    parent?: AssignmentSummary,
   ) {
     const id = randomUUID(),
       conversation = randomUUID()
@@ -113,8 +116,8 @@ export class Assignments {
       [id, fact.teamId, conversation, route.title],
     )
     await client.query(
-      `INSERT INTO work_assignments(task_id,team_id,plan_id,template_id,template_version_id,employee_id,record_id,first_fact,round,previous_task,reviewer,owner_assigned)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      `INSERT INTO work_assignments(task_id,team_id,plan_id,template_id,template_version_id,employee_id,record_id,first_fact,round,previous_task,reviewer,owner_assigned,parent_task)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [
         id,
         fact.teamId,
@@ -124,10 +127,11 @@ export class Assignments {
         route.employeeId,
         fact.recordId,
         fact.id,
-        (prior?.round ?? 0) + 1,
+        parent?.round ?? (prior?.round ?? 0) + 1,
         prior?.taskId ?? null,
         manual ? { kind: 'owner' } : route.reviewer,
         manual,
+        parent?.taskId ?? null,
       ],
     )
     const task = await this.get(client, owner, fact.teamId, id)
@@ -138,10 +142,11 @@ export class Assignments {
       employee: route.employeeId,
       purpose: 'submit',
       version: 0,
-      origin: 'initial',
+      origin: parent ? 'follow-up' : 'initial',
       ...(budget ? { budget } : {}),
     })
     const assigned = await this.attach(client, task, fact, false)
+    if (!parent) await recordWorkRound(client, task.taskId)
     await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
     return assigned
   }

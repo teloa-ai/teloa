@@ -125,7 +125,7 @@ export class TeamCatalog {
   }
   async list() {
     const index = await this.active()
-    return { revision: index.revision, teams: index.teams }
+    return { revision: index.revision, teams: index.teams.filter((entry) => !entry.archived) }
   }
   async resolve(
     input: PreparationInput['source'],

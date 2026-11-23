@@ -36,7 +36,7 @@ test(
     await page.getByRole('button', { name: '确认创建团队' }).click()
     await page.getByRole('heading', { name: '工作台团队甲' }).waitFor()
     await page.getByRole('button', { name: '返回市场' }).click()
-    const data = await readFile('team-packages/teams/teloa/security-operations/1.0.0/team.json')
+    const data = await readFile('team-packages/teams/teloa/security-operations/1.1.0/team.json')
     await page
       .locator('input[type=file]')
       .setInputFiles({ name: 'community-team.json', mimeType: 'application/json', buffer: data })

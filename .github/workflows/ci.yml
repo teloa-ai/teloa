@@ -163,6 +163,9 @@ jobs:
       - name: Verify task and plan directories
         if: matrix.suite == 'bindings' && matrix.shard == 3
         run: pnpm test:work-directory
+      - name: Verify accepted reports and evidence follow-ups against dashboard drilldowns
+        if: matrix.suite == 'bindings' && matrix.shard == 4
+        run: pnpm test:report-follow-up
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.suite == 'bindings' && matrix.shard == 1
         env:

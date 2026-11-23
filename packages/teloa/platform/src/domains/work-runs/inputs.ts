@@ -5,6 +5,8 @@ import type { TurnState } from '../work-queue/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 
+import { readFollowUp } from '../deliveries/index.ts'
+
 export async function turnScope(
   ctx: Context,
   client: PoolClient,
@@ -83,12 +85,27 @@ export async function turnPrompt(
       throw error
     })
   const basis = { factId: fact.id, recordVersionId: fact.recordVersionId }
+  const followUp = task.parentTaskId
+    ? await readFollowUp(ctx.workDeliveries, client, owner, task, turn.employee_id)
+    : null
   const context = {
+    ...(followUp
+      ? {
+          followUp: {
+            parentTaskId: followUp.parentTaskId,
+            openGaps: followUp.gaps
+              .filter((g) => g.status === 'open')
+              .map((g) => ({ id: g.id, title: g.title, originReportId: g.originReportId })),
+            instructions:
+              'For each gap you can substantiate, put its gapId and the IDs of the corresponding cited evidence in report.resolutions. A reviewer checks each submitted version.',
+          },
+        }
+      : {}),
     availableActions:
       turn.purpose === 'submit'
         ? (await ctx.workActions.choices(client, owner, task))
             .filter((a) => a.available)
-            .map(({ id, title, tool }) => ({ id, title, tool }))
+            .map(({ id, title, tool, parameters }) => ({ id, title, tool, parameters }))
         : [],
     work: task.title,
     purpose: turn.purpose,

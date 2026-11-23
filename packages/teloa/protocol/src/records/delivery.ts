@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { AssignmentState, AssignmentSummary } from './assignments.ts'
 
-const evidenceReference = z.strictObject({
+export const evidenceReference = z.strictObject({
   id: z.uuid(),
   recordVersionId: z.uuid(),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -12,6 +12,10 @@ export const workReport = z
     body: z.string().trim().min(1).max(64000),
     basis: z.strictObject({ factId: z.uuid(), recordVersionId: z.uuid() }),
     evidence: z.array(evidenceReference).max(64),
+    resolutions: z
+      .array(z.strictObject({ gapId: z.uuid(), evidence: z.array(z.uuid()).min(1).max(64) }))
+      .max(64)
+      .optional(),
     gaps: z
       .array(
         z.strictObject({
@@ -24,7 +28,14 @@ export const workReport = z
   .refine(
     (value) =>
       new Set(value.evidence.map((e) => e.id)).size === value.evidence.length &&
-      new Set(value.gaps.map((g) => g.key)).size === value.gaps.length,
+      new Set(value.gaps.map((g) => g.key)).size === value.gaps.length &&
+      (!value.resolutions ||
+        (new Set(value.resolutions.map((r) => r.gapId)).size === value.resolutions.length &&
+          value.resolutions.every(
+            (r) =>
+              new Set(r.evidence).size === r.evidence.length &&
+              r.evidence.every((id) => value.evidence.some((e) => e.id === id)),
+          ))),
     'duplicate_reference',
   )
 export type WorkReport = z.infer<typeof workReport>
@@ -64,12 +75,12 @@ export interface ReportHeader {
   id: string
   version: number
   title: string
-  status: 'submitted' | 'returned' | 'accepted'
+  status: 'submitted' | 'returned' | 'accepted' | 'superseded'
   author: DeliveryActor
   createdAt: string
 }
 export interface ReportDecision {
-  decision: 'accept' | 'return' | 'refer' | 'withdraw-review'
+  decision: 'accept' | 'return' | 'refer' | 'withdraw-review' | 'end-follow-up'
   actor: DeliveryActor
   reason: string
   createdAt: string

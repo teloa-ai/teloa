@@ -376,6 +376,34 @@ const migrations = [
     FROM work_turns u JOIN work_assignments a ON a.task_id=u.task_id
     WHERE u.issued_at IS NOT NULL OR u.status='ready';
    CREATE INDEX work_turn_accounting ON work_turns(workspace_id,task_id,issued_at) WHERE issued_at IS NOT NULL OR status='ready';`,
+  `ALTER TABLE work_assignments DROP CONSTRAINT work_assignments_team_id_plan_id_record_id_round_key,
+     ADD COLUMN parent_task uuid REFERENCES work_assignments;
+   CREATE UNIQUE INDEX work_primary_round ON work_assignments(team_id,plan_id,record_id,round) WHERE parent_task IS NULL;
+   CREATE UNIQUE INDEX work_follow_up_per_round ON work_assignments(parent_task) WHERE parent_task IS NOT NULL;
+   ALTER TABLE work_report_versions ADD COLUMN resolutions jsonb;
+   CREATE TABLE work_report_gaps(id uuid PRIMARY KEY,child_task uuid NOT NULL REFERENCES work_assignments,origin_report uuid NOT NULL REFERENCES work_report_versions,
+     key text NOT NULL,title text NOT NULL,declared_at timestamptz NOT NULL DEFAULT clock_timestamp(),UNIQUE(origin_report,key));
+   CREATE TABLE work_gap_decisions(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,gap_id uuid NOT NULL REFERENCES work_report_gaps,decision text NOT NULL CHECK(decision IN('verified','ended','reopened')),
+     report_id uuid REFERENCES work_report_versions,evidence uuid[] NOT NULL DEFAULT '{}',actor jsonb NOT NULL,reason text NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp());
+   CREATE INDEX work_gap_decision_lookup ON work_gap_decisions(gap_id,id DESC);
+   CREATE TABLE work_gap_requests(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,digest text NOT NULL,receipt jsonb NOT NULL,PRIMARY KEY(workspace_id,request_id));
+   CREATE VIEW work_current_gaps AS SELECT g.*,r.status='accepted' AS origin_accepted,decision.id AS decision_id,decision.decision,decision.report_id AS accepted_report,decision.evidence,decision.actor,decision.reason,decision.created_at AS decided_at
+     FROM work_report_gaps g JOIN work_report_versions r ON r.id=g.origin_report LEFT JOIN LATERAL (SELECT * FROM work_gap_decisions d WHERE d.gap_id=g.id ORDER BY d.id DESC LIMIT 1) decision ON true;
+   CREATE TABLE business_work_rounds(team_id uuid NOT NULL REFERENCES teams,position bigint NOT NULL,record_id uuid NOT NULL REFERENCES business_record_index,
+     plan_id uuid NOT NULL REFERENCES team_resources,task_id uuid NOT NULL REFERENCES work_assignments,round integer NOT NULL,
+     report_id uuid REFERENCES work_report_versions,report_version integer,child_task uuid REFERENCES work_assignments,open_gaps integer NOT NULL,PRIMARY KEY(team_id,position));
+   CREATE INDEX business_work_round_lookup ON business_work_rounds(team_id,record_id,plan_id,task_id,position DESC);
+   CREATE TABLE work_gap_history(gap_id uuid NOT NULL REFERENCES work_report_gaps,position bigint NOT NULL,
+     origin_accepted boolean NOT NULL,decision_id bigint REFERENCES work_gap_decisions,PRIMARY KEY(gap_id,position));
+   ALTER TABLE work_report_versions DROP CONSTRAINT work_report_versions_status_check,
+     ADD CHECK(status IN('submitted','returned','accepted','superseded'));
+   ALTER TABLE work_report_decisions DROP CONSTRAINT work_report_decisions_decision_check,
+     ADD CHECK(decision IN('accept','return','refer','withdraw-review','end-follow-up'));
+   INSERT INTO business_work_rounds(team_id,position,record_id,plan_id,task_id,round,report_id,report_version,open_gaps)
+     SELECT a.team_id,p.last_position+row_number() OVER(PARTITION BY a.team_id ORDER BY a.round,a.task_id),a.record_id,a.plan_id,a.task_id,a.round,v.id,v.version,0
+     FROM work_assignments a JOIN business_fact_positions p ON p.team_id=a.team_id LEFT JOIN LATERAL (
+       SELECT r.id,r.version FROM work_report_versions r WHERE r.task_id=a.task_id AND r.status='accepted' ORDER BY r.version DESC LIMIT 1) v ON true;
+   UPDATE business_fact_positions p SET last_position=b.last_position FROM(SELECT team_id,max(position) AS last_position FROM business_work_rounds GROUP BY team_id)b WHERE b.team_id=p.team_id;`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -1,3 +1,4 @@
+export { endGapRequest, type FollowUpGap, type WorkFollowUp } from './records/follow-ups.ts'
 export {
   moneyAmount,
   modelPrice,
@@ -11,7 +12,11 @@ export {
   type WorkMeter,
   type MeterReason,
 } from './records/metering.ts'
-export { officialCatalogSchema, type CatalogEntry } from './teams/definitions.ts'
+export {
+  officialCatalogSchema,
+  matchesResourceField,
+  type CatalogEntry,
+} from './teams/definitions.ts'
 export type { RecordPredicate } from './teams/definitions.ts'
 export {
   controlAssignment,

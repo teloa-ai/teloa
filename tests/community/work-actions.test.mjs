@@ -6,7 +6,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { test } from 'node:test'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
-import { recordTeam, recordSource, publishRecords } from './business-fixture.mjs'
+import { officialTeam, recordTeam, recordSource, publishRecords } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { actionTarget } from './background/action-target.mjs'
@@ -35,7 +35,7 @@ test(
         await clock.close()
       }
     })
-    const team = await recordTeam(json, '调查单联验团队'),
+    const team = await recordTeam(json, '调查单联验团队', { ...officialTeam, version: '1.1.0' }),
       employee = team.employees[0],
       root = '/api/teams/' + team.id
     const pair = await json('POST', '/api/nodes', {
@@ -151,17 +151,56 @@ test(
     const ticket = {
       requestId: randomUUID(),
       actionId: action.id,
-      parameters: { subject: '合成记录' },
+      parameters: { subject: '合成记录', description: '核对本次合成记录。' },
     }
     assert.notEqual((await api('POST', without + '/actions', ticket)).status, 200)
     const lookup = await addGrant('find-ticket')
+    const fields = (await json('GET', without + '/actions')).actions[0].parameters
+    assert.deepEqual(
+      fields.map((f) => [f.key, f.required]),
+      [
+        ['subject', true],
+        ['description', true],
+      ],
+    )
+    for (const parameters of [
+      { subject: '缺少内容' },
+      { subject: 'x', description: ' ' },
+      { subject: 'x', description: 2 },
+      { ...ticket.parameters, extra: 'unapproved' },
+    ])
+      assert.equal(
+        (
+          await api('POST', without + '/actions', {
+            ...ticket,
+            requestId: randomUUID(),
+            parameters,
+          })
+        ).status,
+        422,
+      )
     const task = await assign(lost)
     const entry = (
       await until(
         () => json('GET', task + '/actions'),
         (a) => a.calls.length === 1,
         'employee requests approval',
-      )
+      ).catch(async (error) => {
+        const state = await json('GET', task + '/actions')
+        const turns = (
+          await ctx.database.pool.query('SELECT status,reason FROM work_turns WHERE task_id=$1', [
+            task.split('/').at(-1),
+          ])
+        ).rows
+        throw new Error(
+          error.message +
+            ' ' +
+            JSON.stringify({
+              availability: state.actions.map((a) => [a.available, a.reason]),
+              turns,
+            }),
+        )
+      })
     ).calls[0]
     const decision = (record, choice, digest = record.digest) =>
       api('POST', '/api/approvals/' + record.approvalId + '/decisions', {

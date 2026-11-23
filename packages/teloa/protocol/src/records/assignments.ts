@@ -48,6 +48,7 @@ export interface AssignmentSummary {
   factId: string
   recordVersionId: string
   round: number
+  parentTaskId: string | null
   previousTaskId: string | null
   reviewer: ReviewMethod
   createdAt: string

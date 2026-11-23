@@ -21,6 +21,10 @@ export function useDirectorySelection(kind: DirectoryKind) {
   const params = new URLSearchParams(directoryKind(hash) === kind ? hash.split('?')[1] : '')
   return {
     item: params.get('item'),
+    through: params.get('through'),
+    reportVersion: /^[1-9][0-9]{0,8}$/.test(params.get('report') ?? '')
+      ? Number(params.get('report'))
+      : null,
     team: params.get('team') ?? '',
     plan: params.get('plan') ?? '',
     select: (item: string | null, team: string | null, plan?: string | null) => {

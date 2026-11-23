@@ -29,13 +29,22 @@ function checkAliases(r: TeamResource) {
       ref(r.definition.application, 'application')
       ref(r.definition.recordType, 'record-type')
       break
+    case 'task-template':
+      if (r.definition.followUpOnGaps) ref(r.definition.followUpOnGaps, 'task-template')
+      break
     case 'business-view':
       ref(r.definition.recordType, 'record-type')
+      if (r.definition.work) ref(r.definition.work.plan, 'plan')
       break
     case 'dashboard':
       for (const card of r.definition.cards) ref(card.view, 'business-view')
       break
     case 'business-action':
+      if (
+        r.definition.parameters &&
+        new Set(r.definition.parameters.map((p) => p.key)).size !== r.definition.parameters.length
+      )
+        invalid('duplicate_action_parameter')
       if (r.definition.template) ref(r.definition.template, 'task-template')
       if (r.definition.application) ref(r.definition.application, 'application')
       if (
