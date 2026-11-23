@@ -88,6 +88,7 @@ export interface TaskExecutionRow {
   reportVersion: number | null
   reportId: string | null
   approvalId: string | null
+  waitingForEvidence: { reason: string; gaps: { id: string; title: string }[] } | null
 }
 export interface PlanInputRow {
   factId: string

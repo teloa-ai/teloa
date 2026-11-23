@@ -5,6 +5,7 @@ import {
   chatCapability,
   collectionCapability,
   teamWorkCapability,
+  evidenceWaitCapability,
   stopTeamWorkCapability,
   teamActionCapability,
   operationCapability,
@@ -41,6 +42,7 @@ export class NodeGateway {
   private readonly collectors = new WeakSet<WebSocket>()
   private readonly acceptsStops = new WeakSet<WebSocket>()
   private readonly workers = new WeakSet<WebSocket>()
+  private readonly evidenceWait = new WeakSet<WebSocket>()
   private readonly teamActions = new WeakSet<WebSocket>()
   private scanning = false
   private readonly server = new WebSocketServer({
@@ -79,6 +81,10 @@ export class NodeGateway {
   supportsTeamActions(id: string) {
     const socket = this.connected.get(id)
     return !!socket && socket.readyState === WebSocket.OPEN && this.teamActions.has(socket)
+  }
+  supportsEvidenceWait(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.evidenceWait.has(socket)
   }
   onlineCollectors() {
     return [...this.connected]
@@ -174,7 +180,10 @@ export class NodeGateway {
             ? [stopTeamWorkCapability]
             : []),
           ...(pairing.binding.teamId && hello.capabilities.includes(teamWorkCapability)
-            ? [teamWorkCapability]
+            ? [
+                teamWorkCapability,
+                ...hello.capabilities.filter((c) => c === evidenceWaitCapability),
+              ]
             : []),
           ...(pairing.binding.teamId && hello.capabilities.includes(collectionCapability)
             ? [collectionCapability]
@@ -202,6 +211,7 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
       if (negotiated.capabilities.includes(stopTeamWorkCapability)) this.acceptsStops.add(socket)
       if (negotiated.capabilities.includes(teamWorkCapability)) this.workers.add(socket)
+      if (negotiated.capabilities.includes(evidenceWaitCapability)) this.evidenceWait.add(socket)
       if (negotiated.capabilities.includes(collectionCapability)) this.collectors.add(socket)
       this.connected.set(hello.nodeId, socket)
       previous?.close(1000, 'node_reconnected')

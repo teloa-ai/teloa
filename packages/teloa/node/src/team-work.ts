@@ -2,6 +2,7 @@ import type { MoneyAmount } from '@teloa/protocol'
 import type { KeyObject } from 'node:crypto'
 import { requestNodeInput } from './scoped-request.ts'
 import {
+  answerMatchesTurn,
   canonicalJson,
   scopedKey,
   openScopedInput,
@@ -85,7 +86,8 @@ export async function performTeamTurn(
     const trimmed = result.trim()
     const json = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed)?.[1] ?? trimmed
     const answer = workAnswer.parse(JSON.parse(json))
-    if (answer.action !== input.purpose) throw new Error('Unexpected work answer')
+    if (!answerMatchesTurn(answer, input.purpose, input.evidenceWaitFor))
+      throw new Error('Unexpected work answer')
     record({ kind: 'workAnswer', answer, usage, meter: meter() })
   } catch {
     const measured = { usage, meter: meter() }

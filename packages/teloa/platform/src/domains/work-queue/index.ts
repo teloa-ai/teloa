@@ -10,7 +10,7 @@ import {
   type ResourceReservation,
 } from '../work-quotas/index.ts'
 import type { Binding, PersistentEvent } from '@teloa/protocol/node'
-import { ControlError } from '@teloa/protocol/node'
+import { answerMatchesTurn, ControlError } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { Database } from '../storage/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
@@ -37,6 +37,7 @@ export type TurnState = {
   stop_requested_at: Date | null
   claim_digest: string | null
   input_digest: string | null
+  wait_gaps: string[] | null
   input_estimate: number | null
   price: ModelPrice | null
   reservation: ResourceReservation | null
@@ -171,7 +172,10 @@ export async function receiveTurn(
     )
   ).rows[0]
   if (!turn) return false
-  if (data.kind === 'workAnswer' && (!turn.issued_at || data.answer.action !== turn.purpose))
+  if (
+    data.kind === 'workAnswer' &&
+    (!turn.issued_at || !answerMatchesTurn(data.answer, turn.purpose, turn.wait_gaps))
+  )
     throw new ControlError('turn_scope_rejected')
   await client.query(
     `UPDATE work_turns SET finished_at=COALESCE(finished_at,clock_timestamp()),usage=COALESCE(usage,$2),

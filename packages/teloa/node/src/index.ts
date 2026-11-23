@@ -28,7 +28,11 @@ import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
 import { NodeCollector } from './collector.ts'
 import { performTeamTurn } from './team-work.ts'
-import { teamWorkCapability, teamActionCapability } from '@teloa/protocol/node'
+import {
+  evidenceWaitCapability,
+  teamWorkCapability,
+  teamActionCapability,
+} from '@teloa/protocol/node'
 import { teamApplicationDriver } from './work-action.ts'
 import { collectionCapability } from '@teloa/protocol/node'
 import { backgroundRequest } from '@teloa/protocol'
@@ -123,7 +127,7 @@ export class TeloaNode {
         ...(fileOrigin && this.pairing.binding.teamId ? [teamActionCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [collectionCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId
-          ? [teamWorkCapability, stopTeamWorkCapability]
+          ? [teamWorkCapability, stopTeamWorkCapability, evidenceWaitCapability]
           : []),
       ],
     }

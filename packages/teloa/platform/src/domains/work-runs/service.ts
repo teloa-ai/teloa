@@ -18,6 +18,7 @@ import {
 import type { DeliveryCommand } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { saveExecutionMessage } from '../conversations/index.ts'
+import { readFollowUp } from '../deliveries/index.ts'
 import { blockTurn, releaseUnissued, signalTurn, type TurnState } from '../work-queue/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { reservationCurrent, estimatedInputTokens } from '../work-quotas/index.ts'
@@ -55,7 +56,14 @@ export class TeamWorkRuns {
       let admitted
       try {
         const scope = await turnScope(this.ctx, client, owner, pick)
-        const prompt = await turnPrompt(this.ctx, client, owner, scope.task, pick)
+        const { prompt } = await turnPrompt(
+          this.ctx,
+          client,
+          owner,
+          scope.task,
+          pick,
+          this.ctx.nodes?.supportsEvidenceWait(pick.nodeId) ?? false,
+        )
         admitted = { ...scope, estimate: estimatedInputTokens(prompt) }
       } catch (error) {
         if (!(error instanceof HttpError)) throw error
@@ -148,7 +156,17 @@ export class TeamWorkRuns {
       }
       const owner = { userId: row.owner, workspace: { id: row.workspace_id } }
       const { task, model } = await turnScope(this.ctx, client, owner, row)
-      const prompt = await turnPrompt(this.ctx, client, owner, task, row)
+      const supportsWait = this.ctx.nodes?.supportsEvidenceWait(row.node_id!) ?? false
+      if (row.issued_at && row.wait_gaps && !supportsWait)
+        throw new HttpError(409, 'turn_capability_changed')
+      const { prompt, waitFor } = await turnPrompt(
+        this.ctx,
+        client,
+        owner,
+        task,
+        row,
+        row.issued_at ? !!row.wait_gaps : supportsWait,
+      )
       const estimate = estimatedInputTokens(prompt)
       if (!row.issued_at && estimate !== row.input_estimate) {
         await client.query('UPDATE work_turns SET input_estimate=$2 WHERE id=$1', [
@@ -172,6 +190,7 @@ export class TeamWorkRuns {
           employeeId: row.employee_id,
           taskId: row.task_id,
           purpose: row.purpose,
+          ...(waitFor ? { evidenceWaitFor: waitFor } : {}),
           model: {
             provider: model.provider,
             name: model.model,
@@ -202,8 +221,8 @@ export class TeamWorkRuns {
             )
           : await seal(model.secret)
       await client.query(
-        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3 WHERE id=$1",
-        [id, digest, inputDigest],
+        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4 WHERE id=$1",
+        [id, digest, inputDigest, waitFor],
       )
       if (row.purpose === 'submit')
         await client.query(
@@ -233,6 +252,28 @@ export class TeamWorkRuns {
         const owner = { userId: turn.owner, workspace: { id: turn.workspace_id } }
         const { task } = await turnScope(this.ctx, client, owner, turn)
         const answer = workAnswer.parse(turn.answer)
+        if (answer.action === 'wait-for-evidence') {
+          const latest = await this.ctx.workDeliveries.latest(client, turn.task_id)
+          if (!task.parentTaskId || (latest?.version ?? 0) !== turn.base_version)
+            throw new HttpError(409, 'follow_up_gap_changed')
+          const follow = await readFollowUp(
+            this.ctx.workDeliveries,
+            client,
+            owner,
+            task,
+            turn.employee_id,
+          )
+          // The owner can end individual gaps while this reply is in flight.
+          if (follow.gaps.some((g) => g.status === 'open'))
+            await client.query("UPDATE work_tasks SET state='waiting' WHERE id=$1", [task.taskId])
+          await client.query(
+            "UPDATE work_turns SET status='done',reason='waiting_for_evidence',decided_at=clock_timestamp() WHERE id=$1",
+            [turn.id],
+          )
+          await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
+          await signalTurn(client, turn.id)
+          return true
+        }
         const command: DeliveryCommand =
           answer.action === 'submit'
             ? {

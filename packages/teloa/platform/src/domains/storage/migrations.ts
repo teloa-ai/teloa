@@ -444,6 +444,8 @@ const migrations = [
      ADD CHECK((missed_count=0 AND workflow_id IS NOT NULL AND run_id IS NOT NULL) OR
                (missed_count>0 AND workflow_id IS NULL AND run_id IS NULL));
    CREATE INDEX plan_clock_check ON work_plan_schedules((GREATEST(effective_at,clock_checked_at))) WHERE enabled AND problem IS NULL;`,
+  `ALTER TABLE work_turns ADD COLUMN wait_gaps uuid[], ADD CHECK(wait_gaps IS NULL OR
+     (purpose='submit' AND issued_at IS NOT NULL AND cardinality(wait_gaps)>0));`,
 ]
 
 export async function migrate(client: PoolClient) {

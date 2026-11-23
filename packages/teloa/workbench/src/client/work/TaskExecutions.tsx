@@ -32,6 +32,17 @@ function ExecutionDetail({ task, run }: { task: TaskDirectoryRow; run: TaskExecu
       </p>
       <p>{run.id}</p>
       {run.workflowId && <p>Temporal · {run.workflowId}</p>}
+      {run.waitingForEvidence && (
+        <section>
+          <h3>{t('delivery.gap.open')}</h3>
+          <p>{run.waitingForEvidence.reason}</p>
+          <ul>
+            {run.waitingForEvidence.gaps.map((gap) => (
+              <li key={gap.id}>{gap.title}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {run.reportId &&
         (report.data?.id === run.reportId ? (
           <section>

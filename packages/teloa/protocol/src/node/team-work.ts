@@ -4,6 +4,7 @@ import { workReport } from '../records/delivery.ts'
 import { proposedAction } from '../records/actions.ts'
 import { secretSource } from '../teams/bindings.ts'
 export const teamWorkCapability = 'team-work'
+export const evidenceWaitCapability = 'wait-for-evidence'
 const id = z.uuid()
 export const runtimeModel = z.strictObject({
   provider: z.enum(['dsh-default', 'openai-compatible']),
@@ -23,6 +24,7 @@ export const teamWorkInput = z.strictObject({
   employeeId: id,
   taskId: id,
   purpose: z.enum(['submit', 'review']),
+  evidenceWaitFor: z.array(id).min(1).optional(),
   expiresAt: z.iso.datetime(),
   model: runtimeModel,
   limits: z
@@ -45,8 +47,30 @@ export const workAnswer = z.discriminatedUnion('action', [
     decision: z.enum(['accept', 'return', 'refer']),
     reason: z.string().trim().min(1).max(4000),
   }),
+  z.strictObject({
+    action: z.literal('wait-for-evidence'),
+    gaps: z
+      .array(id)
+      .min(1)
+      .max(64)
+      .refine((ids) => new Set(ids).size === ids.length),
+    reason: z.string().trim().min(1).max(2000),
+  }),
 ])
 export type WorkAnswer = z.infer<typeof workAnswer>
+export function answerMatchesTurn(
+  answer: WorkAnswer,
+  purpose: TeamWorkInput['purpose'],
+  evidenceWaitFor?: readonly string[] | null,
+) {
+  if (answer.action === 'wait-for-evidence')
+    return (
+      purpose === 'submit' &&
+      !!evidenceWaitFor &&
+      answer.gaps.every((id) => evidenceWaitFor.includes(id))
+    )
+  return answer.action === purpose
+}
 export { turnUsage, type TurnUsage } from '../records/metering.ts'
 export const turnMeter = z.strictObject({
   elapsedMs: z.int().nonnegative(),

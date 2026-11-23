@@ -5,13 +5,29 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { test } from 'node:test'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
-import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
+import {
+  answerMatchesTurn,
+  publicIdentity,
+  workAnswer,
+} from '../../packages/teloa/protocol/lib/node/index.js'
 import { officialTeam, recordTeam } from './business-fixture.mjs'
 import { collectAlerts } from './collection/alert-source.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { actionTarget } from './background/action-target.mjs'
 import { until } from './compose-project.mjs'
+import { followUpAnswer, verifyEmployeeFollowUp } from './background/employee-follow-up.mjs'
+
+test('a waiting receipt only names open gaps offered with this submission turn', () => {
+  const gap = randomUUID()
+  const answer = workAnswer.parse({ action: 'wait-for-evidence', gaps: [gap], reason: '缺少来源' })
+  assert.equal(answerMatchesTurn(answer, 'submit', [gap]), true)
+  assert.equal(answerMatchesTurn(answer, 'review', [gap]), false)
+  assert.equal(answerMatchesTurn(answer, 'submit'), false)
+  assert.equal(answerMatchesTurn(answer, 'submit', [randomUUID()]), false)
+  assert.equal(workAnswer.safeParse({ ...answer, gaps: [gap, gap] }).success, false)
+  assert.equal(workAnswer.safeParse({ ...answer, request: {} }).success, false)
+})
 
 test(
   'team employee proposes a scoped write; owner decisions and original-target read-back survive disconnection and rebinding',
@@ -46,6 +62,11 @@ test(
     const connect = async () => {
       const driver = async (turn) => {
         const context = JSON.parse(turn.text.split('\nWork context: ')[1])
+        if (context.followUp) {
+          assert.ok(context.followUp.whenEvidenceIsMissing)
+          turn.onUsage({ input: 12, output: 8 })
+          return JSON.stringify(followUpAnswer(context))
+        }
         const action = context.availableActions?.[0]
         return JSON.stringify({
           action: 'submit',
@@ -400,6 +421,16 @@ test(
     await panel.getByRole('link').click()
     await page.waitForURL('**/#business?**')
     await page.getByText(lost.externalId, { exact: false }).first().waitFor()
+    await verifyEmployeeFollowUp({
+      json,
+      team,
+      parent: task,
+      page,
+      base,
+      fact: lost,
+      linked: followUp,
+    })
+    assert.equal(target.calls(entry.operationId).length, 2)
     assert.deepEqual(pageErrors, [])
   },
 )

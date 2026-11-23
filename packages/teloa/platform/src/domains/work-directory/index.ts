@@ -113,7 +113,11 @@ export const workDirectoryPlugin = {
         if (!visible.rowCount) throw new HttpError(404, 'work_item_not_found')
         const result = await ctx.database.pool.query(
           `SELECT e.id,e.state,e.review_reason AS reason,e.node_id AS "nodeId",u.purpose,m.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId",
-       rv.version AS "reportVersion",rv.id AS "reportId",p.id AS "approvalId"
+       rv.version AS "reportVersion",rv.id AS "reportId",p.id AS "approvalId",
+       CASE WHEN u.status='done' AND u.reason='waiting_for_evidence' THEN jsonb_build_object(
+         'reason',u.answer->>'reason','gaps',(SELECT jsonb_agg(jsonb_build_object('id',g.id,'title',g.title) ORDER BY a.ordinal)
+           FROM jsonb_array_elements_text(u.answer->'gaps') WITH ORDINALITY a(id,ordinal)
+           JOIN work_report_gaps g ON g.id=a.id::uuid AND g.child_task=u.task_id)) END AS "waitingForEvidence"
        FROM executions e JOIN conversation_messages m ON m.id=e.input_id LEFT JOIN work_turns u ON u.execution_id=e.id
        LEFT JOIN work_delivery_requests q ON q.task_id=e.task_id AND q.request_id=u.id
        LEFT JOIN work_report_versions rv ON rv.task_id=e.task_id AND (rv.id=u.report_id OR (u.purpose='submit' AND rv.id::text=q.receipt->>'reportId'))
