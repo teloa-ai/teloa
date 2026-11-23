@@ -78,7 +78,10 @@ export async function readPlanOccurrences(
 }
 
 export class PlanSchedules {
-  constructor(private readonly db: Database) {}
+  private readonly db: Database
+  constructor(db: Database) {
+    this.db = db
+  }
   async claimUpdate() {
     return (
       await this.db.pool.query<Lease>(
