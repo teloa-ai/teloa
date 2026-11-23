@@ -17,6 +17,7 @@ export const workRunsPlugin = {
   inject: {
     database: { required: true },
     workspaceModels: { required: true },
+    profiles: { required: true },
     materials: { required: true },
     memories: { required: true },
     workDeliveries: { required: true },

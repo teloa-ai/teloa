@@ -1,7 +1,7 @@
 import { backgroundPaused } from '../background-control/index.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import type { AssignmentBudget, ModelPrice, ResourcePolicy } from '@teloa/protocol'
+import type { AssignmentBudget, ModelPrice, OwnerBasics, ResourcePolicy } from '@teloa/protocol'
 import {
   initializeWorkBudget,
   assessResources,
@@ -20,6 +20,7 @@ export type TurnStatus =
   'pending' | 'queued' | 'ready' | 'running' | 'received' | 'done' | 'blocked' | 'cancelled'
 export type TurnState = {
   id: string
+  owner_basics: OwnerBasics | null
   workspace_id: string
   team_id: string
   task_id: string

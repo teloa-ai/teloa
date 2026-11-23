@@ -1,8 +1,5 @@
-/**展示姓名不是认证身份，也不从邮箱推导；群模型面与界面共用此规范化。 */
-export function usablePersonalName(value: string): string {
-  const name = value.normalize('NFC').trim().replace(/\s+/gu, ' ')
-  return /[@＠\p{Cc}]/u.test(name) || !/\p{L}/u.test(name) ? '' : name
-}
+import { normalizedDisplayName as usablePersonalName } from '@teloa/protocol'
+export { usablePersonalName }
 
 /** 姓名用于展示；邮箱只在账号设置中核对，不从邮箱推导本人姓名。 */
 export function personalDisplayName(value: string, fallback: string): string {

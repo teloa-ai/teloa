@@ -15,6 +15,7 @@ import {
 } from '@teloa/protocol/node'
 import type { Database } from '../storage/index.ts'
 import type { WorkspaceModelSettings } from '../models/index.ts'
+import type { OwnerProfiles } from '../profiles/index.ts'
 import { recordModelAttempt } from '../models/index.ts'
 export { personalInput } from './personal-input.ts'
 import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
@@ -76,7 +77,12 @@ export class Executions {
   private readonly db: Database
   private readonly files: FileStore
   private readonly models: WorkspaceModelSettings
-  constructor(db: Database, files: FileStore, models: WorkspaceModelSettings) {
+  constructor(
+    db: Database,
+    files: FileStore,
+    models: WorkspaceModelSettings,
+    private readonly profiles: OwnerProfiles,
+  ) {
     this.db = db
     this.files = files
     this.models = models
@@ -124,7 +130,15 @@ export class Executions {
       const primary = question ? null : await this.models.primary(client, scope)
       if (primary && !primary.available) throw new HttpError(409, 'execution_model_unavailable')
       const modelId = question ? await question.model(client) : (primary?.id ?? null)
-      const prompt = question ? await question.prompt(client) : text
+      const basics = question ? null : await this.profiles.forWork(client, scope)
+      const prompt = question
+        ? await question.prompt(client)
+        : basics
+          ? 'Current owner settings (quoted metadata): ' +
+            JSON.stringify(basics) +
+            '\n\nUser message:\n' +
+            text
+          : text
       const { target, place } = await resolve(client, modelId)
       const backoff = await this.models.policyForNode(client, scope, acceptsPolicy(target.nodeId))
       // Lock the real binding through admission so revocation cannot race ownership validation.
@@ -564,8 +578,11 @@ declare module 'cordis' {
   }
 }
 export const executionsPlugin = {
-  inject: ['database', 'files', 'workspaceModels'],
+  inject: ['database', 'files', 'workspaceModels', 'profiles'],
   apply(ctx: Context) {
-    ctx.set('executions', new Executions(ctx.database, ctx.files, ctx.workspaceModels))
+    ctx.set(
+      'executions',
+      new Executions(ctx.database, ctx.files, ctx.workspaceModels, ctx.profiles),
+    )
   },
 }

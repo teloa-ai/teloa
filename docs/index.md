@@ -8,6 +8,7 @@
 - 从市场导入团队、绑定本团队的账号或授予员工工具权限，见[团队准备操作说明](teams/team-preparation.md)。
 - 从工作台或私人助手回复起草资源，核对记录字段、看板和依赖，再采用到指定团队，见[起草并采用团队资源](teams/resource-drafts.md)。
 - 在「需要你」核对员工的工具申请、设置代批条件和收回委托，见[让私人助手代批](teams/delegated-approvals.md)。
+- 在「设置 → 个人资料」调整助手与员工使用的[称呼、时区、工作语言和工作时间](teams/personal-settings.md)。
 - 在对话输入框选择业务团队、电脑或容器，再选实际目录，见[为对话选择团队和项目目录](teams/conversation-environments.md)。
 - 在其他页面继续问个人助手、保留或交接输入草稿，见[使用助手小窗](teams/assistant-quick-chat.md)。
 - 从对话右侧打开所选机器上的文件、预览或下载固定版本，见[浏览所选环境的文件](teams/environment-files.md)。

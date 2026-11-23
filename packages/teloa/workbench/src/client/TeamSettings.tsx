@@ -3,6 +3,8 @@ import { HardDrive } from 'lucide-react'
 import type { AccountDescriptor, ModelPrice, TeamDetail } from '@teloa/protocol'
 import { BriefingSettings } from './models/Briefings.tsx'
 import { WorkspaceModels } from './models/WorkspaceModels.tsx'
+import { PersonalProfileSettings } from './profile/PersonalProfileSettings.tsx'
+import type { useOwnerProfile } from './profile/use-owner-profile.ts'
 import { DeviceLocations } from './environments/DeviceLocations.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import { ApprovalDelegationSettings } from './conversation/approval/DelegatedApproval.tsx'
@@ -28,10 +30,12 @@ type Meta = {
 export default function TeamSettings({
   close,
   owner,
+  profile,
   onSessionRefresh,
 }: {
   close: () => void
   owner: DirectoryOwner
+  profile: ReturnType<typeof useOwnerProfile>
   onSessionRefresh: () => void
 }) {
   const { t, locale } = useI18n(),
@@ -146,6 +150,7 @@ export default function TeamSettings({
       }
       selectedId={tab}
       entries={[
+        { id: 'general', label: t('profile.title') },
         { id: 'models', label: t('workspaceModel.title') },
         { id: 'locations', label: t('workspaceSettings.title') },
         { id: 'briefings', label: t('workspaceModel.briefing') },
@@ -164,7 +169,13 @@ export default function TeamSettings({
         setNotice('')
       }}
     >
-      {tab === 'approval-delegations' ? (
+      {tab === 'general' ? (
+        <PersonalProfileSettings
+          profile={profile}
+          scope={owner.sessionId + ':' + owner.workspace.id}
+          openMemory={() => setTab('private-memory')}
+        />
+      ) : tab === 'approval-delegations' ? (
         <ApprovalDelegationSettings />
       ) : tab === 'employee-integrations' ? (
         <EmployeeIntegrationSettings api={callerApi} />

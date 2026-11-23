@@ -443,3 +443,11 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R06 团队资源草稿、采用与接收
 
 [起草、两页冲突、丢失回执与独立导入](verification/resource-authoring.md)记录了从私人回复、手动编辑器到正式团队的实测路径。
+
+## R06 本人基本设置与员工执行
+
+2026-11-23。运行 `pnpm test:owner-profile`，Firefox 在「个人资料」保存跨午夜的工作时间，另一个请求更新时区，原页保留未提交的称呼。浏览器核对并保存后，头像、刷新后再次打开的个人资料和下一次助手主聊都使用新称呼。取消一次编辑保留已保存的值。平台实际保存成功后中断 HTTP 回执，页面重新读取相同设置，数据库仅增加一个版本。
+
+联验使用 PostgreSQL、Temporal Worker 和两台独立配对的测试 Node。平台派出员工执行后，本人再次改称呼才启动 Worker。员工提交的报告保留原称呼，员工端可见的个人设置只有四项。私人助手读到了单独登记的「关于你」，员工既无法经接口读取，也未在执行输入收到。模型回答由测试 Node 提供。[联验用例](../../../tests/community/owner-profile.test.mjs) · [用户操作](../../../docs/teams/personal-settings.md)
+
+相邻七项回归使用 `node --test --test-concurrency=1 tests/community/memory-boundaries.test.mjs tests/community/memory-browser.test.mjs tests/community/auxiliary-model.test.mjs tests/community/employee-working-directory.test.mjs`，覆盖资料撤权、原生会话失效、平台辅助模型和员工执行目录。

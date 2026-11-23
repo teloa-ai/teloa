@@ -190,3 +190,7 @@ W03、C03 的原待办抽屉和参数预览接入了本人委托。Firefox 实�
 ## R06 团队搭建与资源草稿
 
 2026-11-23。W09、B05 和 M05 的制作入口接入本人草稿与正式采用。沿用本分支原 `BusinessBuilderDirectory` 卡片、`BusinessBuilderPanel`、`BusinessSetupManualEditor` 样式、`IndustryResourceBrowser` 详情及离开草稿弹窗，桌面对照原双栏，窄屏切换「对话」「预览」。Firefox 在 1360 × 900 核对已有资源、字段与看板引用，在 390 × 844 从团队手工添加一名员工。两页发生冲突时保留各自输入，关闭预览可继续编辑。[桌面看板草稿](evidence/skeleton-screens/current-resource-preview.png) · [接收端及采用回执](../integrate-community-backend/verification/resource-authoring.md) · [工作台入口代码](../../../packages/teloa/workbench/src/client/resource-drafts)
+
+## S02 个人资料和私人记忆入口
+
+2026-11-23。保留原 `PersonalProfileSettings` 的名称与头像并排布局、设置表单和保存反馈。Firefox 在 1320 × 860 编辑和取消基本设置，核对另一页先保存的字段，刷新后再次打开个人资料。工作语言是给助手和员工的偏好。界面语言、主题与快捷键继续在 S02 核对。[桌面设置截图](evidence/skeleton-screens/current-owner-profile.png) · [员工执行与私人记忆联验](../integrate-community-backend/verification.md#r06-本人基本设置与员工执行)

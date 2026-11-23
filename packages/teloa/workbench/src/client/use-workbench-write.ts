@@ -9,6 +9,7 @@ export function useWorkbenchWrite(
     | 'project'
     | 'handoff'
     | 'model'
+    | 'profile'
     | 'memory'
     | 'place'
     | 'side'

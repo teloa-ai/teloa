@@ -58,6 +58,7 @@ export class TeamWorkRuns {
       let admitted
       try {
         const scope = await turnScope(this.ctx, client, owner, pick)
+        pick.owner_basics = await this.ctx.profiles.forWork(client, owner)
         const { prompt, handoffFiles } = await turnPrompt(
           this.ctx,
           client,
@@ -129,7 +130,7 @@ export class TeamWorkRuns {
         [command.commandId, pick.id, command],
       )
       await client.query(
-        "UPDATE work_turns SET execution_id=id,status='queued',node_id=$2,model_id=$3,account_id=$4,input_estimate=$5,price=$6 WHERE id=$1",
+        "UPDATE work_turns SET execution_id=id,status='queued',node_id=$2,model_id=$3,account_id=$4,input_estimate=$5,price=$6,owner_basics=$7 WHERE id=$1",
         [
           pick.id,
           binding.nodeId,
@@ -137,6 +138,7 @@ export class TeamWorkRuns {
           admitted.accountId,
           admitted.estimate,
           admitted.model.price ?? null,
+          pick.owner_basics,
         ],
       )
       await client.query(

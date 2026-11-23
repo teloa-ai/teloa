@@ -51,6 +51,7 @@ export type WorkbenchChange =
   | { kind: 'conversationPlaceChanged'; conversationId: string }
   | { kind: 'attentionChanged' }
   | { kind: 'backgroundChanged' }
+  | { kind: 'profileChanged' }
   | { kind: 'workChanged' }
   | { kind: 'groupChanged'; groupId: string }
   | { kind: 'projectChanged'; projectId: string }

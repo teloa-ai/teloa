@@ -805,6 +805,12 @@ const migrations = [
   externalWorkSchema,
   approvalDelegationSchema,
   resourceDraftSchema,
+  `CREATE TABLE workspace_owner_profiles(
+    workspace_id uuid PRIMARY KEY REFERENCES workspaces,revision integer NOT NULL,basics jsonb NOT NULL);
+   CREATE TABLE owner_profile_changes(
+    workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,signature text NOT NULL,revision integer NOT NULL,
+    PRIMARY KEY(workspace_id,request_id));
+   ALTER TABLE work_turns ADD COLUMN owner_basics jsonb;`,
 ]
 
 export async function migrate(client: PoolClient) {

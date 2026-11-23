@@ -172,6 +172,7 @@ export async function turnPrompt(
         })
     : []
   const context = {
+    ...(turn.owner_basics ? { ownerSettings: turn.owner_basics } : {}),
     ...(returnedNotes.length ? { ownerSharedMessages: returnedNotes } : {}),
     ...(employeeMemory.length ? { employeeMemory } : {}),
     ...(projectMemory.length ? { projectMemory } : {}),

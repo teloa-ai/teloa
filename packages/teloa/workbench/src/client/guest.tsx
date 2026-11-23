@@ -40,6 +40,7 @@ import { SettingsLayout } from './SettingsLayout.js'
 import { Eye, EyeOff } from 'lucide-react'
 import { useCompanionVisibility } from './companion/visibility.ts'
 import { useAttentionCount } from './feeds/attention-count.ts'
+import { useOwnerProfile } from './profile/use-owner-profile.ts'
 import css from './WorkbenchFrame.module.css'
 import guestCss from './GuestWorkbench.module.css'
 import settingsCss from './SettingsShell.module.css'
@@ -251,7 +252,10 @@ function GuestWorkbench({
     select('messages')
     location.hash = 'assistant'
   }
-  const initials = account ? personalAvatarInitials(account.displayName ?? '') : ''
+  const profile = useOwnerProfile(account?.principal)
+  const initials = account
+    ? personalAvatarInitials(account.displayName ?? profile.data?.basics.displayName ?? '')
+    : ''
   const accountLabel = account ? copy.account : copy.login
   const openSettings = (id?: string) => {
     const entries = options.settings?.entries
@@ -601,6 +605,7 @@ function GuestWorkbench({
             <Suspense fallback={null}>
               <TeamSettings
                 key={account.principal.sessionId}
+                profile={profile}
                 owner={account.principal}
                 onSessionRefresh={refreshIdentity}
                 close={() => select('home')}

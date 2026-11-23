@@ -85,6 +85,7 @@ export {
 } from './records/assignments.ts'
 export type { DeploymentSession, Workspace } from './workbench/session.ts'
 export { sessionRoutes } from './workbench/session.ts'
+export * from './workbench/profile.ts'
 export { assistantMessageInput } from './workbench/messages.ts'
 export * from './workbench/approval-delegations.ts'
 export * from './teams/resource-drafts.ts'
