@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { HardDrive } from 'lucide-react'
 import type { AccountDescriptor, ModelPrice, TeamDetail } from '@teloa/protocol'
 import { BriefingSettings } from './models/Briefings.tsx'
@@ -8,6 +8,11 @@ import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { ModelPriceFields } from './ModelPriceFields.tsx'
 import { SettingsLayout } from './SettingsLayout.tsx'
+import {
+  EmployeeIntegrationSettings,
+  employeeIntegrationSettingsTitle,
+} from './integrations/EmployeeIntegrationSettings.tsx'
+import { employeeIntegrationApi } from './integrations/employee-integration-api.ts'
 import { useI18n } from './i18n/provider.tsx'
 import { teamApi, teamRequest } from './teams-client.ts'
 import css from './AutoDreamSettingsPage.module.css'
@@ -32,6 +37,7 @@ export default function TeamSettings({
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
   const [tab, setTab] = useState('credentials'),
     [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([])
+  const callerApi = useMemo(() => employeeIntegrationApi(owner.workspace.id), [owner.workspace.id])
   const [team, setTeam] = useState(''),
     [list, setList] = useState<Meta[]>([]),
     [name, setName] = useState(''),
@@ -144,6 +150,7 @@ export default function TeamSettings({
         { id: 'briefings', label: t('workspaceModel.briefing') },
         { id: 'private-memory', label: t('memory.private') },
         { id: 'credentials', label: t('credentialStore.title') },
+        { id: 'employee-integrations', label: employeeIntegrationSettingsTitle(locale) },
         { id: 'accounts', label: c('账号、模型与连接', 'Accounts, models and connections') },
       ]}
       onSelect={(id) => {
@@ -155,7 +162,9 @@ export default function TeamSettings({
         setNotice('')
       }}
     >
-      {tab === 'locations' ? (
+      {tab === 'employee-integrations' ? (
+        <EmployeeIntegrationSettings api={callerApi} />
+      ) : tab === 'locations' ? (
         <DeviceLocations />
       ) : tab === 'briefings' ? (
         <BriefingSettings owner={owner} onSessionRefresh={onSessionRefresh} />

@@ -178,3 +178,7 @@ Firefox 在原输入框位置从个人电脑切到助手容器，从两个实际
 ## 2026-11-23 · C08 与悬浮助手的网页录音
 
 保留原工作台语音留言的开始、完成、取消、限时、提示和麦克风采集代码。主输入框和悬浮助手使用同一个平台转写接口。本轮覆盖 Firefox 和 Android Chrome 的草稿修改、权限拒绝、取消、切换对话和本人发送。完整对照行还有会话诊断、引用和条件页面项目。[本轮用例及环境](../integrate-community-backend/verification.md#2026-11-23--r08-网页语音回到原草稿)
+
+## R08 员工接入设置和对外工作详情
+
+S04 和 W08 已用 Firefox 操作签发、验收、续办恢复和撤销，原密钥抽屉、任务与来源会话入口可在同一部署核对。[命令、场景与复用来源](../integrate-community-backend/verification/external-employee-work.md)

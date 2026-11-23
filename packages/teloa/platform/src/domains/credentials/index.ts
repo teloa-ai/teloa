@@ -30,22 +30,34 @@ export class PlatformCredentials {
     scope: TeamScope,
     input: { name: string; value: string; teamId?: string | null | undefined },
   ) {
-    return this.db.transaction(async (client) => {
-      if (input.teamId) await requireFormalTeam(client, scope, input.teamId)
-      const id = randomUUID(),
-        envelope = seal(await this.master(client), id, input.value)
-      const row = await client.query(
-        'INSERT INTO platform_credentials(id,workspace_id,team_id,name,encrypted) VALUES($1,$2,$3,$4,$5) RETURNING ' +
+    return this.db.transaction((client) => this.store(client, scope, input, 'binding'))
+  }
+  async addWebhookKey(client: PoolClient, scope: TeamScope, id: string, value: string) {
+    return (await this.store(client, scope, { name: id, value }, 'caller-webhook')).id as string
+  }
+  private async store(
+    client: PoolClient,
+    scope: TeamScope,
+    input: { name: string; value: string; teamId?: string | null | undefined },
+    purpose: 'binding' | 'caller-webhook',
+  ) {
+    if (input.teamId) await requireFormalTeam(client, scope, input.teamId)
+    const id = randomUUID(),
+      envelope = seal(await this.master(client), id, input.value)
+    return (
+      await client.query(
+        'INSERT INTO platform_credentials(id,workspace_id,team_id,name,encrypted,purpose) VALUES($1,$2,$3,$4,$5,$6) RETURNING ' +
           columns,
-        [id, scope.workspace.id, input.teamId ?? null, input.name, Buffer.from(envelope)],
+        [id, scope.workspace.id, input.teamId ?? null, input.name, Buffer.from(envelope), purpose],
       )
-      return row.rows[0]
-    })
+    ).rows[0]
   }
   async list(scope: TeamScope) {
     return (
       await this.db.pool.query(
-        'SELECT ' + columns + ' FROM platform_credentials WHERE workspace_id=$1 ORDER BY name,id',
+        'SELECT ' +
+          columns +
+          " FROM platform_credentials WHERE workspace_id=$1 AND purpose='binding' ORDER BY name,id",
         [scope.workspace.id],
       )
     ).rows
@@ -54,7 +66,7 @@ export class PlatformCredentials {
     return this.db.transaction(async (client) => {
       const row = (
         await client.query<{ version: number; revoked_at: Date | null }>(
-          'SELECT version,revoked_at FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 FOR UPDATE',
+          "SELECT version,revoked_at FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND purpose='binding' FOR UPDATE",
           [id, scope.workspace.id],
         )
       ).rows[0]
@@ -78,11 +90,29 @@ export class PlatformCredentials {
     id: string,
     perform: (value: string) => Promise<T>,
   ): Promise<T> {
+    return this.openFor(client, scope, teamId, id, 'binding', perform)
+  }
+  async useWebhookKey<T>(
+    client: PoolClient,
+    scope: TeamScope,
+    id: string,
+    sign: (key: string) => Promise<T>,
+  ) {
+    return this.openFor(client, scope, null, id, 'caller-webhook', sign)
+  }
+  private async openFor<T>(
+    client: PoolClient,
+    scope: TeamScope,
+    teamId: string | null,
+    id: string,
+    purpose: string,
+    perform: (value: string) => Promise<T>,
+  ) {
     if (teamId) await requireTeam(client, scope, teamId)
     const row = (
       await client.query<{ id: string; encrypted: Buffer }>(
-        'SELECT id,encrypted FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM workspaces w WHERE w.id=$2 AND w.owner_id=$4) FOR SHARE',
-        [id, scope.workspace.id, teamId, scope.userId],
+        'SELECT id,encrypted FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL AND purpose=$5 AND EXISTS(SELECT 1 FROM workspaces w WHERE w.id=$2 AND w.owner_id=$4) FOR SHARE',
+        [id, scope.workspace.id, teamId, scope.userId, purpose],
       )
     ).rows[0]
     if (!row) throw new HttpError(403, 'credential_unavailable')

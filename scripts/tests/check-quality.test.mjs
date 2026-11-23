@@ -161,6 +161,11 @@ test('workspace boundaries check resolved aliases, public services, load forms a
     'packages/old/src/index.ts': 'export type Old = string\n',
     [repos + 'protocol/package.json']: manifest('@teloa/protocol'),
     [repos + 'protocol/src/index.ts']: 'export type Message = string\n',
+    [repos + 'sdk/package.json']: manifest('@teloa/sdk', {
+      exports: { '.': './index.mjs', './contract': './contract.mjs' },
+    }),
+    [repos + 'sdk/index.mjs']: 'export class TeloaClient {}\n',
+    [repos + 'sdk/contract.mjs']: "export const version = '1'\n",
     [repos + 'node-dsh-adapter/package.json']: manifest('@teloa/node-dsh-adapter'),
     [repos + 'node-dsh-adapter/src/index.ts']: 'export const adapter = true\n',
     [repos + 'node/package.json']: manifest('@teloa/node'),
@@ -175,6 +180,8 @@ test('workspace boundaries check resolved aliases, public services, load forms a
         module: 'ESNext',
         paths: {
           '@teloa/protocol': ['./packages/teloa/protocol/src/index.ts'],
+          '@teloa/sdk/contract': ['./packages/teloa/sdk/contract.mjs'],
+          '#sdk-client': ['./packages/teloa/sdk/index.mjs'],
           '@teloa/node-dsh-adapter': ['./packages/teloa/node-dsh-adapter/src/index.ts'],
           '#old': ['./packages/old/src/index.ts'],
         },
@@ -183,6 +190,7 @@ test('workspace boundaries check resolved aliases, public services, load forms a
   })
   repo.write(repos + 'workbench/src/client.ts', "export type { Message } from '@teloa/protocol'\n")
   repo.write(repos + 'node/src/runtime.ts', "export { adapter } from '@teloa/node-dsh-adapter'\n")
+  repo.write(repos + 'platform/src/external.ts', "export { version } from '@teloa/sdk/contract'\n")
   repo.write(
     repos + 'platform/src/domains/tasks/authorize.ts',
     "export { authorized } from '../identity/index.ts'\n",
@@ -203,6 +211,8 @@ test('workspace boundaries check resolved aliases, public services, load forms a
     'platform/src/installed-engine.ts':
       "export * from '../node_modules/@deepseek-ai/dsh/lib/index.js'\n",
     'platform/src/adapter.ts': "export * from '@teloa/node-dsh-adapter'\n",
+    'platform/src/caller-client.ts': "export { TeloaClient } from '@teloa/sdk'\n",
+    'platform/src/aliased-client.ts': "export { TeloaClient } from '#sdk-client'\n",
   }
   for (const [file, code] of Object.entries(samples)) repo.write(repos + file, code)
   const bad = repo.run()

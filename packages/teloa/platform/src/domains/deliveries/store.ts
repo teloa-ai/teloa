@@ -43,7 +43,7 @@ export class ReportStore {
       if (task.brief?.kind === 'handoff') {
         const h = await this.ctx.handoffAccess.record(client, owner, task.brief.id)
         await this.ctx.handoffAccess.requireReader(client, owner, h, employee)
-      } else if (task.brief) {
+      } else if (task.brief?.kind === 'project') {
         await this.ctx.projectAssignments.requireMember(
           client,
           owner,

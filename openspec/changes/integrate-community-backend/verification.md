@@ -431,3 +431,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 单独验证 Node 主动连与平台主动连。三秒 WAV 大于控制帧上限，完整内容经一次有效的 HTTP 请求交付。切换到另一台已配对电脑后，录音仍交给部署指定的私有 Node。撤销配对或离线时无法转写，其他电脑接收次数为零。取消转写后 Node 已借用的缓冲区清零，平台执行文件表为空。缺少模型时验证本地目录没有新增文件。[协议与引擎用例](../../../tests/community/web-voice.test.mjs)
 
 `pnpm test:web-voice` 构建三个入口并运行专项测试。设置 `TELOA_TEST_SPEECH_DIR` 和 `TELOA_TEST_SPEECH_WAV` 可重复真实识别，测试样本使用合成短句 “Please review the quarterly report before Friday.”。设置 `TELOA_TEST_ANDROID_SERIAL` 可接测试用 Android Chrome。另从 Node Dockerfile 构建镜像，在禁用外部网络的 Linux 容器中用 Node.js 24、UID 1000 和只读模型目录识别出同一句。模型权重和录音只在本机验收目录。[模型准备命令](../../../docs/deployment/local-startup.md#准备网页语音模型)
+
+## R08 对外派活与按版交付
+
+[2026-11-23 的 SDK、回调及工作台联验](verification/external-employee-work.md)记录了同号重试、并发、按版开放、撤权与网页续办。

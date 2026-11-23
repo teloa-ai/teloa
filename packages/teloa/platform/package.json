@@ -14,7 +14,9 @@
     }
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
     "@teloa/protocol": "workspace:*",
+    "@teloa/sdk": "workspace:*",
     "@teloa/source-http": "workspace:*",
     "cordis": "3.18.1",
     "pg": "8.23.0",

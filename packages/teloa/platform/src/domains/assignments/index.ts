@@ -20,6 +20,20 @@ import { recordWorkRound } from '../work-rounds/index.ts'
 type AssignmentTarget = { employeeId: string; title: string; reviewer: ReviewMethod }
 type RouteIds<Id extends string | null> = { planId: Id; templateId: Id; templateVersionId: Id }
 export type AssignmentRoute = AssignmentTarget & RouteIds<string>
+export async function closeAssignmentAttention(
+  ctx: Context,
+  client: PoolClient,
+  owner: TeamScope,
+  taskId: string,
+) {
+  await ctx.handoffDelegation.cancel(client, owner, taskId)
+  await client.query(
+    `UPDATE attention_entries SET resolved_at=clock_timestamp() WHERE workspace_id=$1 AND
+    (source_id IN(SELECT id FROM work_report_versions WHERE task_id=$2) OR source_id IN(SELECT id FROM work_turns WHERE task_id=$2)) AND resolved_at IS NULL`,
+    [owner.workspace.id, taskId],
+  )
+  await appendWorkbenchChange(client, owner.workspace.id, { kind: 'attentionChanged' })
+}
 const select = `SELECT a.task_id AS "taskId",a.team_id AS "teamId",t.conversation_id AS "conversationId",t.title,t.state,a.owner_handles AS "ownerHandles",
  a.plan_id AS "planId",a.template_id AS "templateId",a.template_version_id AS "templateVersionId",a.employee_id AS "employeeId",
  a.record_id AS "recordId",a.first_fact AS "factId",f.version_id AS "recordVersionId",a.round,a.parent_task AS "parentTaskId",a.previous_task AS "previousTaskId",a.reviewer,t.created_at AS "createdAt",

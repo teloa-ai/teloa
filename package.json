@@ -21,7 +21,7 @@
     "test:work": "pnpm --filter @teloa/backend test",
     "test:bindings": "node --test packages/client/ui-workbench/tests/*.test.ts packages/client/ui-workbench/tests/*.test.mjs",
     "test:contract": "node --test packages/contract/tests/*.test.ts packages/contract/tests/*.test.mjs",
-    "test:sdk": "node --test packages/sdk/tests/*.test.mjs",
+    "test:sdk": "pnpm --filter @teloa/sdk test",
     "dev:dsh": "pnpm build && node scripts/启动DSH.mjs",
     "dev:dsh:acceptance": "pnpm build && node scripts/启动浏览器验收.mjs",
     "build": "pnpm -r build",
@@ -79,7 +79,8 @@
     "test:model-receipts": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/node-dsh-adapter... --filter @teloa/workbench... build && node --test --test-concurrency=2 tests/community/model-backoff.test.mjs tests/community/model-receipts.test.mjs tests/community/primary-model.test.mjs tests/community/employee-material-execution.test.mjs",
     "build:workbench": "pnpm --filter @teloa/workbench build",
     "build:platform": "pnpm --filter @teloa/platform... build",
-    "test:node-protocol": "pnpm --filter @teloa/node... --filter @teloa/platform... build && node tests/community/run-node-offline.mjs"
+    "test:node-protocol": "pnpm --filter @teloa/node... --filter @teloa/platform... build && node tests/community/run-node-offline.mjs",
+    "test:external-work": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && pnpm test:sdk && node --test --test-concurrency=1 tests/community/external-employee*.test.mjs"
   },
   "devDependencies": {
     "@deepseek-ai/dsh": "0.2.1-rc.2",

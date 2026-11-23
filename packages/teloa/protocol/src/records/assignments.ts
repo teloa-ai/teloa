@@ -32,7 +32,7 @@ export const reviewMethod = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('automatic') }),
   z.strictObject({ kind: z.literal('employee'), employeeId: z.uuid() }),
 ])
-export type ReviewMethod = z.infer<typeof reviewMethod>
+export type ReviewMethod = z.infer<typeof reviewMethod> | { kind: 'direct' }
 export interface PlanOccurrence {
   id: string
   missedCount: number
@@ -54,7 +54,11 @@ export type DirectWorkBrief = {
   id: string
   goal: string
   criteria: string
-} & ({ kind: 'project'; projectId: string } | { kind: 'handoff'; projectId: string | null })
+} & (
+  | { kind: 'project'; projectId: string }
+  | { kind: 'handoff'; projectId: string | null }
+  | { kind: 'external'; projectId: null }
+)
 interface WorkAssignment {
   ownerHandles: boolean
   taskId: string

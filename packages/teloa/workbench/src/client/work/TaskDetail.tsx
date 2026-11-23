@@ -6,6 +6,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { TaskMaterialReferences } from './TaskMaterialReferences.tsx'
 import { TaskCompletion } from './TaskCompletion.tsx'
+import { EmployeeApiWorkPanel } from '../integrations/EmployeeApiWorkPanel.tsx'
 import { CrossTeamHandoffs } from './handoffs/CrossTeamHandoffs.tsx'
 import { TaskExecutions } from './TaskExecutions.tsx'
 import { WorkBudgetPanel } from './WorkBudgetPanel.tsx'
@@ -18,6 +19,7 @@ export function TaskDetail({
   reportVersion,
   through,
   revision,
+  session,
   refresh,
 }: {
   task: TaskDirectoryRow
@@ -25,6 +27,7 @@ export function TaskDetail({
   reportVersion: number | null
   through: string | null
   revision: number
+  session: string
   refresh: () => void
 }) {
   const { t } = useI18n(),
@@ -95,6 +98,14 @@ export function TaskDetail({
         </div>
       </header>
       {task.goal && <p>{task.goal}</p>}
+      {task.briefKind === 'external' && (
+        <EmployeeApiWorkPanel
+          key={task.id}
+          taskId={task.id}
+          revision={revision}
+          session={session}
+        />
+      )}
       {task.criteria && (
         <div>
           <h3>{t('project.staffing.criteria')}</h3>

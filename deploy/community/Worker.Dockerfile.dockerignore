@@ -10,6 +10,14 @@
 !packages/teloa/
 !packages/teloa/protocol/
 !packages/teloa/source-http/
+!packages/teloa/sdk/
+!packages/teloa/sdk/*.mjs
+!packages/teloa/sdk/*.d.mts
+!packages/teloa/sdk/*.json
+!packages/teloa/sdk/LICENSE
+!packages/teloa/sdk/README.md
+!packages/teloa/sdk/scripts/
+!packages/teloa/sdk/scripts/*.mjs
 !packages/teloa/platform/
 !packages/teloa/worker/
 !packages/teloa/*/package.json

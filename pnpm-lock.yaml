@@ -1159,9 +1159,15 @@ importers:
 
   packages/teloa/platform:
     dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.30.0
+        version: 1.30.0(zod@4.5.4)
       '@teloa/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@teloa/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@teloa/source-http':
         specifier: workspace:*
         version: link:../source-http
@@ -1209,6 +1215,8 @@ importers:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+
+  packages/teloa/sdk: {}
 
   packages/teloa/source-http:
     dependencies:

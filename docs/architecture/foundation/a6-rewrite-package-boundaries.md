@@ -19,6 +19,8 @@
 
 平台和团队 Node 均可执行标准 HTTP 历史读取，共用 `@teloa/source-http` 的公开入口。该包按声明的字段映射读取一页，依赖共享契约。归属校验、凭据解封、游标提交和来源记录留在各自的模块。[可回查来源的配置](../../teams/history-feed.md)
 
+对外员工 SDK 位于 `packages/teloa/sdk/`，公开包名为 `@teloa/sdk`。平台读取该包的 `/contract` 和 `/openapi.json`，外部系统从包的主入口使用客户端。旧 SDK 暂用私有包名 `@teloa/legacy-employee-sdk`，随 R09 清理。[D5 对外接口](../entrypoints/d5-api-and-sdk.md)
+
 ## 骨架开始时把规则交给 ESLint
 
 随首批新包给现有 ESLint 配置加导入限制，接入本地和 CI 的 `pnpm check:quality`。按导入解析后的实际目标检查包名、相对路径、别名、类型导入和再导出。项目使用的动态导入和 CommonJS 加载也要覆盖，不能只按包名前缀匹配。规则或包路径改变时检查全部新包。

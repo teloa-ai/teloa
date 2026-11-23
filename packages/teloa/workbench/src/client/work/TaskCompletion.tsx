@@ -174,7 +174,9 @@ export function TaskCompletion({
           ? t('business.task.self')
           : task.reviewer.kind === 'automatic'
             ? t('delivery.automatic')
-            : task.reviewer.employeeId}
+            : task.reviewer.kind === 'direct'
+              ? t('delivery.direct')
+              : task.reviewer.employeeId}
       </p>
       {error && (
         <p role="alert">
@@ -338,7 +340,12 @@ export function TaskCompletion({
               )}
               {work.versions.map((row) => (
                 <option key={row.id} value={row.version}>
-                  {row.title} · v{row.version} · {t('delivery.' + row.status)}
+                  {row.title} · v{row.version} ·{' '}
+                  {t(
+                    row.status === 'accepted' && task.reviewer.kind === 'direct'
+                      ? 'delivery.direct'
+                      : 'delivery.' + row.status,
+                  )}
                 </option>
               ))}
             </select>
@@ -403,17 +410,19 @@ export function TaskCompletion({
             {detail.data.decisions.map((d, i) => (
               <p key={i}>
                 {t(
-                  d.decision === 'end-follow-up'
-                    ? 'delivery.superseded'
-                    : d.decision === 'accept'
-                      ? 'delivery.accept'
-                      : d.decision === 'return'
-                        ? 'task.detail.operation.changes'
-                        : d.decision === 'refer'
-                          ? 'delivery.referred'
-                          : 'delivery.withdraw',
+                  d.actor.kind === 'direct'
+                    ? 'delivery.direct'
+                    : d.decision === 'end-follow-up'
+                      ? 'delivery.superseded'
+                      : d.decision === 'accept'
+                        ? 'delivery.accept'
+                        : d.decision === 'return'
+                          ? 'task.detail.operation.changes'
+                          : d.decision === 'refer'
+                            ? 'delivery.referred'
+                            : 'delivery.withdraw',
                 )}{' '}
-                · {d.reason}
+                {d.actor.kind === 'direct' ? '' : ' · ' + d.reason}
               </p>
             ))}
           </article>

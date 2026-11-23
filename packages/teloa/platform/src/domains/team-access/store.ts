@@ -36,7 +36,7 @@ type TeamAccount = {
 const accountColumns = `a.id,a.team_id AS "teamId",a.kind,a.name,a.settings,
   (COALESCE(a.settings->'secret'->>'mode','none')<>'platform' OR c.id IS NOT NULL AND c.revoked_at IS NULL) AS active`
 const accountJoin =
-  " FROM team_accounts a LEFT JOIN platform_credentials c ON c.id::text=a.settings->'secret'->>'credentialId' AND c.workspace_id=a.workspace_id AND (c.team_id IS NULL OR c.team_id=a.team_id) "
+  " FROM team_accounts a LEFT JOIN bindable_credentials c ON c.id::text=a.settings->'secret'->>'credentialId' AND c.workspace_id=a.workspace_id AND (c.team_id IS NULL OR c.team_id=a.team_id) "
 export class TeamAccess {
   private readonly db: Database
   private readonly resources: TeamResources
@@ -66,7 +66,7 @@ export class TeamAccess {
       const secret = input.settings.secret
       if (secret.mode === 'platform') {
         const allowed = await client.query(
-          'SELECT 1 FROM platform_credentials WHERE id=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL FOR SHARE',
+          'SELECT 1 FROM bindable_credentials WHERE id=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL FOR SHARE',
           [secret.credentialId, owner.workspace.id, input.teamId],
         )
         if (!allowed.rowCount) throw new HttpError(403, 'credential_scope_rejected')
@@ -199,7 +199,7 @@ export class TeamAccess {
       account_id: string
       active: boolean
     }>(
-      `SELECT b.resource_id,b.kind,b.account_id,COALESCE(a.settings->'secret'->>'mode','none')<>'platform' OR c.id IS NOT NULL AND c.revoked_at IS NULL AS active FROM team_resource_bindings b JOIN team_resources r ON r.id=b.resource_id JOIN team_accounts a ON a.id=b.account_id LEFT JOIN platform_credentials c ON c.id::text=a.settings->'secret'->>'credentialId' WHERE r.team_id=$1`,
+      `SELECT b.resource_id,b.kind,b.account_id,COALESCE(a.settings->'secret'->>'mode','none')<>'platform' OR c.id IS NOT NULL AND c.revoked_at IS NULL AS active FROM team_resource_bindings b JOIN team_resources r ON r.id=b.resource_id JOIN team_accounts a ON a.id=b.account_id LEFT JOIN bindable_credentials c ON c.id::text=a.settings->'secret'->>'credentialId' WHERE r.team_id=$1`,
       [teamId],
     )
     const bindings = new Map<string, Map<Kind, string>>()

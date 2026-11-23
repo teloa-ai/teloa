@@ -1,3 +1,4 @@
+import { closeAssignmentAttention } from '../assignments/index.ts'
 import type { Context } from 'cordis'
 import type { AssignmentControl, WorkCapacity, WorkBudget } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
@@ -213,17 +214,12 @@ export class WorkControls {
         }
       }
       await client.query('UPDATE work_tasks SET state=$2 WHERE id=$1', [taskId, state])
-      if (input.action === 'cancel') await this.ctx.handoffDelegation.cancel(client, owner, taskId)
       if (input.action === 'cancel' && task.brief?.kind === 'handoff') {
         await this.ctx.handoffAccess.cancelled(client, owner, task.brief.id, input.reason)
       }
       await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
       if (state === 'cancelled') {
-        await client.query(
-          `UPDATE attention_entries SET resolved_at=clock_timestamp() WHERE workspace_id=$1 AND (source_id IN(SELECT id FROM work_report_versions WHERE task_id=$2) OR source_id IN(SELECT id FROM work_turns WHERE task_id=$2)) AND resolved_at IS NULL`,
-          [owner.workspace.id, taskId],
-        )
-        await appendWorkbenchChange(client, owner.workspace.id, { kind: 'attentionChanged' })
+        await closeAssignmentAttention(this.ctx, client, owner, taskId)
       }
       const receipt = { taskId, state }
       await client.query(

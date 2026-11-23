@@ -40,7 +40,7 @@ export class WorkspaceModelSettings {
       a.id IS NOT NULL AND (a.settings->'secret'->>'mode'<>'platform' OR v.id IS NOT NULL) AS available
       FROM workspace_model_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.owner_id=$2
       LEFT JOIN team_accounts a ON a.id=(s.preferences->>'primaryId')::uuid AND a.workspace_id=w.id AND a.team_id IS NULL AND a.kind='model'
-      LEFT JOIN platform_credentials v ON v.id=(a.settings->'secret'->>'credentialId')::uuid AND v.workspace_id=w.id AND v.team_id IS NULL AND v.revoked_at IS NULL
+      LEFT JOIN bindable_credentials v ON v.id=(a.settings->'secret'->>'credentialId')::uuid AND v.workspace_id=w.id AND v.team_id IS NULL AND v.revoked_at IS NULL
       WHERE w.id=$1 AND s.preferences->>'primaryId' IS NOT NULL`,
       [owner.workspace.id, owner.userId],
     )
@@ -62,7 +62,7 @@ export class WorkspaceModelSettings {
     const { rows } = await c.query<WorkspaceModels['choices'][number]>(
       `SELECT a.id,a.name,a.settings->>'model' AS model,a.settings->'secret'->>'mode' AS authentication,
       (a.settings->'secret'->>'mode'<>'platform' OR v.id IS NOT NULL) AS active FROM team_accounts a JOIN workspaces w ON w.id=a.workspace_id AND w.owner_id=$2
-      LEFT JOIN platform_credentials v ON v.id::text=a.settings->'secret'->>'credentialId' AND v.workspace_id=w.id AND v.team_id IS NULL AND v.revoked_at IS NULL
+      LEFT JOIN bindable_credentials v ON v.id::text=a.settings->'secret'->>'credentialId' AND v.workspace_id=w.id AND v.team_id IS NULL AND v.revoked_at IS NULL
       WHERE a.workspace_id=$1 AND a.team_id IS NULL AND a.kind='model' ORDER BY a.name,a.id`,
       [owner.workspace.id, owner.userId],
     )

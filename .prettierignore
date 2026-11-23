@@ -17,6 +17,7 @@ CLAUDE.md
 **/__snapshots__/**
 packages/harness-dsh/compat/**
 config/dsh-package-versions.json
+packages/teloa/sdk/openapi.json
 
 # README cleanup is deferred by the current documentation scope.
 **/README*

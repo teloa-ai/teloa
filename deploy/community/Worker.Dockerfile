@@ -6,10 +6,12 @@ RUN npm install --prefix /opt/teloa-build yaml@2.9.0 --no-audit --no-fund
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/teloa/protocol/package.json packages/teloa/protocol/
 COPY packages/teloa/source-http/package.json packages/teloa/source-http/
+COPY packages/teloa/sdk/package.json packages/teloa/sdk/
 COPY packages/teloa/platform/package.json packages/teloa/platform/
 COPY packages/teloa/worker/package.json packages/teloa/worker/
 COPY deploy/community/isolate-build.cjs /opt/teloa-build/isolate-build.cjs
 RUN node /opt/teloa-build/isolate-build.cjs && pnpm install --frozen-lockfile
+COPY packages/teloa/sdk/ packages/teloa/sdk/
 COPY packages/teloa/protocol/tsconfig*.json packages/teloa/protocol/
 COPY packages/teloa/protocol/src packages/teloa/protocol/src
 COPY packages/teloa/source-http/tsconfig*.json packages/teloa/source-http/

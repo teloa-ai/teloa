@@ -49,6 +49,10 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 - 逐页核对时部分按钮可能只有外观。每个开放的动作需要真实对象号、版本或回执。暂缓入口按已定状态核对，迁入源码单独记。[页面交接表](../../../docs/architecture/foundation/a7-refactor-plan/workbench-handoffs.md)
 - 开发期间新旧代码并存。新入口从新包构建，先验导入边界，R09 核对完整安装、恢复与旧接线清除。迁入的旧部件均按新契约测试。[重构边界](../../../docs/architecture/foundation/a7-reconstruction-boundary.md)
 
+## R08 待确认的选模范围
+
+2026-11-23，对照旧 SDK 的请求级选模和 B6 的员工主模型设置，已请用户决定外部系统能否在每次派活时换模型。当前联验走已配置的员工或工作空间模型。若允许覆盖，调用方可以选哪些模型以及绑定的模型账号，需要在开放该字段前有明确依据。[B6 主模型](../../../docs/architecture/core/b6-models/primary-model.md) · [本轮已验证的 R08 范围](verification/external-employee-work.md)
+
 ## Migration Plan
 
 后续从 R01 已有任务开始。每批把可复测输入、实际接口、通过及失败分支、版本组合和结果写入对应验证记录。R05 通过后可交付安全运营闭环，R09 收正式版。各批详细验收在[总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)，待执行项在[任务清单](tasks.md)。升级和恢复演练适用于新架构产生的数据。

@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import { externalWorkSchema } from './external-work.ts'
 
 const migrations = [
   `CREATE TABLE deployment_users (
@@ -786,6 +787,20 @@ const migrations = [
    CREATE UNIQUE INDEX open_team_archive ON team_archives(team_id) WHERE ended_at IS NULL;
    CREATE TABLE team_lifecycle_requests(team_id uuid NOT NULL REFERENCES teams,request_id uuid NOT NULL,actor uuid NOT NULL REFERENCES deployment_users,
      signature text NOT NULL,receipt jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),PRIMARY KEY(team_id,request_id));`,
+  `ALTER TABLE platform_credentials ADD COLUMN purpose text NOT NULL DEFAULT 'binding' CHECK(purpose IN ('binding','caller-webhook'));
+   CREATE VIEW bindable_credentials AS SELECT * FROM platform_credentials WHERE purpose='binding';
+   CREATE TABLE employee_api_callers(
+     id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,input_digest text NOT NULL,
+     name text NOT NULL,token_hash text NOT NULL UNIQUE,permissions text[] NOT NULL,
+     delivery text NOT NULL CHECK(delivery IN ('direct','owner')),max_concurrent integer NOT NULL CHECK(max_concurrent BETWEEN 1 AND 4),
+     webhook_url text,signing_credential uuid UNIQUE REFERENCES platform_credentials,expires_at timestamptz NOT NULL,
+     revoked_at timestamptz,revision integer NOT NULL DEFAULT 1,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+     UNIQUE(workspace_id,request_id),CHECK((webhook_url IS NULL)=(signing_credential IS NULL)));
+   CREATE TABLE employee_api_grants(
+     caller_id uuid NOT NULL REFERENCES employee_api_callers,employee_id uuid NOT NULL REFERENCES team_employees,
+     version_id uuid NOT NULL REFERENCES team_versions,PRIMARY KEY(caller_id,employee_id));
+   CREATE INDEX employee_api_workspace ON employee_api_callers(workspace_id,created_at);`,
+  externalWorkSchema,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -141,6 +141,16 @@ export class WorkDeliveries extends ReportStore {
       await validateResolutions(client, task, input.report)
       const version = input.expectedVersion + 1,
         reportId = await this.save(client, task, version, actor, input.report)
+      if (task.reviewer.kind === 'direct' && task.brief?.kind === 'external')
+        return this.decide(
+          client,
+          owner,
+          task,
+          { id: reportId, version },
+          'accept',
+          { kind: 'direct', id: null },
+          'caller_direct_delivery',
+        )
       if (task.reviewer.kind === 'automatic') {
         const row = (
           await client.query<{ definition: TeamResource }>(

@@ -59,6 +59,12 @@ function importProblem(filename, specifier, root) {
     .slice(0, specifier.startsWith('@') ? 2 : 1)
     .join('/')
   const named = byName.get(name)
+  if (
+    owner.role === 'platform' &&
+    named?.role === 'sdk' &&
+    !['@teloa/sdk/contract', '@teloa/sdk/openapi.json'].includes(specifier)
+  )
+    return '平台只使用对外接口的公开契约'
   if (isEngine(name) && owner.role !== 'node-dsh-adapter') return 'DSH 仅能从 Node 适配器导入'
   if (named && forbiddenLayer(owner.role, named.role)) return forbiddenLayer(owner.role, named.role)
 
@@ -90,6 +96,12 @@ function importProblem(filename, specifier, root) {
   }
   const reason = forbiddenLayer(owner.role, target.role)
   if (reason) return reason
+  if (
+    owner.role === 'platform' &&
+    target.role === 'sdk' &&
+    !['contract.mjs', 'contract.d.mts', 'openapi.json'].includes(relative(target.dir, actual))
+  )
+    return '平台只使用对外接口的公开契约'
   if (owner !== target && !publicFiles(target).includes(actual)) return '使用包公开入口'
   const destDomain = domain(actual, target)
   if (destDomain && destDomain !== domain(filename, owner)) {

@@ -42,6 +42,7 @@ interface WorkDirectoryRow {
 export interface TaskDirectoryRow extends WorkDirectoryRow {
   projectId: string | null
   briefId: string | null
+  briefKind: 'project' | 'handoff' | 'external' | null
   criteria: string | null
   occurrence: PlanOccurrence | null
   state: (typeof directoryStates)[number]

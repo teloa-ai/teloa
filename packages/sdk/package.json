@@ -1,5 +1,5 @@
 {
-  "name": "@teloa/sdk",
+  "name": "@teloa/legacy-employee-sdk",
   "version": "0.2.4",
   "description": "TypeScript and JavaScript client for the Teloa employee work API",
   "type": "module",
@@ -30,5 +30,6 @@
   "scripts": {
     "build": "node scripts/openapi.mjs",
     "test": "node --test tests/*.test.mjs"
-  }
+  },
+  "private": true
 }

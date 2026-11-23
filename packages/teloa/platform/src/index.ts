@@ -37,6 +37,7 @@ import { groupsPlugin } from './domains/groups/index.ts'
 import { teamExportPlugin } from './domains/team-export/index.ts'
 import { examplesPlugin } from './domains/team-examples/index.ts'
 import { credentialsPlugin } from './domains/credentials/index.ts'
+import { employeeApiPlugin } from './domains/employee-api/index.ts'
 import { teamAccessPlugin } from './domains/team-access/index.ts'
 import { sourcesPlugin } from './domains/sources/index.ts'
 import { recordsPlugin } from './domains/records/index.ts'
@@ -140,6 +141,7 @@ export async function createPlatform(options: {
   ctx.plugin(examplesPlugin)
   ctx.plugin(recordsPlugin)
   ctx.plugin(assignmentsPlugin)
+  ctx.plugin(employeeApiPlugin)
   ctx.plugin(handoffAccessPlugin)
   ctx.plugin(deliveriesPlugin)
   ctx.plugin(publicationsPlugin)

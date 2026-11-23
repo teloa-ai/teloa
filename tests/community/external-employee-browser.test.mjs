@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { resolve, join } from 'node:path'
+import { mkdir } from 'node:fs/promises'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { TeloaClient } from '../../packages/teloa/sdk/index.mjs'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { until } from './compose-project.mjs'
+
+test(
+  'Firefox issues a caller key, reviews its fixed report and recovers a lost follow-up receipt from the original task',
+  { timeout: 110000 },
+  async (t) => {
+    const { ctx, base, json, endpoint, closePeers } = await protocolFixture(t, {
+      pairAssistant: false,
+    })
+    ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await ctx.lifecycle.flush()
+    const team = await recordTeam(json, '页面交付团队'),
+      { employee, peer } = await activateTeamEmployee(json, team, endpoint)
+    const browser = await firefox.launch(),
+      page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
+    closePeers(async () => {
+      await browser.close()
+      await peer.stop()
+    })
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.setDefaultTimeout(12000)
+    assert.equal(
+      (
+        await page.request.post(base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).status(),
+      200,
+    )
+    await page.goto(base)
+    const open = async () => {
+      await page.getByRole('button', { name: '设置', exact: true }).click()
+      await page.getByRole('button', { name: '员工对外调用', exact: true }).click()
+    }
+    await open()
+    const settings = page.getByRole('region', { name: '员工对外调用' })
+    await settings.getByLabel('名称（可选）').fill('合成系统')
+    await settings.getByLabel('允许发起和继续员工工作', { exact: false }).check()
+    await settings.getByLabel('成果交付', { exact: true }).selectOption('owner')
+    await settings.getByRole('button', { name: '创建凭据', exact: true }).click()
+    const drawer = page.getByRole('dialog', { name: '保存集成密钥' })
+    const token = await drawer.getByLabel('API Key', { exact: true }).inputValue()
+    const sdk = new TeloaClient({ baseUrl: base, apiKey: token })
+    await drawer.getByRole('button', { name: '关闭', exact: true }).click()
+    await settings.getByRole('heading', { name: '合成系统' }).waitFor()
+    if (process.env.TELOA_TEST_CAPTURE_DIR) {
+      await mkdir(process.env.TELOA_TEST_CAPTURE_DIR, { recursive: true })
+      await settings.screenshot({
+        path: join(process.env.TELOA_TEST_CAPTURE_DIR, 'employee-integrations.png'),
+      })
+    }
+    assert.equal(
+      await page.evaluate(
+        (secret) =>
+          Object.values(sessionStorage)
+            .concat(Object.values(localStorage))
+            .some((v) => String(v).includes(secret)),
+        token,
+      ),
+      false,
+    )
+    const work = await sdk.startWork(
+      { employeeId: employee.id, input: '核对网页交付', title: '合成核对工作' },
+      { requestId: randomUUID() },
+    )
+    const list = await json('GET', '/api/work/tasks?team=' + team.id)
+    const task = list.items.find((i) => i.title === '合成核对工作')
+    assert.equal(task.briefKind, 'external')
+    const path = '/api/teams/' + team.id + '/assignments/' + task.id
+    const apply = (input) =>
+      json('POST', path + '/delivery/commands', { requestId: randomUUID(), ...input })
+    await apply({ action: 'take-over' })
+    const report = {
+      title: '合成交付稿',
+      body: '网页验收后开放这一版。',
+      basis: { briefId: task.briefId },
+      gaps: [],
+      evidence: [],
+    }
+    await apply({ action: 'submit', expectedVersion: 0, report })
+    await page.goto(base + '/#tasks?item=' + task.id)
+    const panel = page.getByRole('region', { name: '原 API 工作' })
+    await panel.getByText(work.id, { exact: true }).waitFor()
+    await panel.getByText(/待你验收/).waitFor()
+    await assert.rejects(sdk.getResult(work.id), (e) => e.code === 'result_not_available')
+    const completion = page.locator('[data-work-delivery="' + task.id + '"]')
+    await completion.locator('form textarea').last().fill('已经核对这份报告')
+    await completion.getByRole('button', { name: '验收通过', exact: true }).click()
+    await until(
+      () => sdk.getWork(work.id),
+      (row) => row.resultVersion === 1,
+      'browser releases a version',
+    )
+    assert.equal((await sdk.getResult(work.id, { version: 1 })).text, report.body)
+    await panel.getByRole('link', { name: '已交付版本 1' }).waitFor()
+    if (process.env.TELOA_TEST_CAPTURE_DIR)
+      await panel.screenshot({
+        path: join(process.env.TELOA_TEST_CAPTURE_DIR, 'external-work-detail.png'),
+      })
+    await panel.getByRole('link', { name: '已交付版本 1' }).click()
+    await page.waitForURL((url) => url.hash.includes('report=1'))
+    await page.getByText(report.body, { exact: true }).first().waitFor()
+    await page.goBack()
+    await panel.getByRole('link', { name: '打开本轮原会话' }).click()
+    await page.waitForURL((url) => url.hash === '#conversation=' + task.conversationId)
+    await page.locator('[data-authenticated-conversation]').waitFor()
+    await page.goBack()
+    let attempts = 0
+    await page.route('**/external/inputs', async (route) => {
+      attempts++
+      if (attempts === 1) {
+        await route.fetch()
+        return route.abort('failed')
+      }
+      await route.continue()
+    })
+    await panel.getByLabel('继续原工作', { exact: true }).fill('再次核对第二项')
+    await panel.getByRole('button', { name: '提交后续轮次' }).click()
+    await panel.getByRole('button', { name: '核对上次续办' }).waitFor()
+    await page.reload()
+    await panel.getByRole('button', { name: '核对上次续办' }).click()
+    await panel.getByRole('link', { name: '打开最新轮次任务' }).click()
+    await page.waitForURL((url) => url.hash.includes('item=') && !url.hash.includes(task.id))
+    assert.equal(attempts, 2)
+    assert.equal((await sdk.getWork(work.id)).round, 2)
+    assert.equal(
+      (await json('GET', '/api/work/tasks?team=' + team.id)).items.filter(
+        (v) => v.briefKind === 'external',
+      ).length,
+      2,
+    )
+    await open()
+    await settings.getByRole('button', { name: '撤销', exact: true }).click()
+    await settings.getByRole('button', { name: '确认撤销', exact: true }).click()
+    await settings.getByText('已失效', { exact: true }).waitFor()
+    await assert.rejects(sdk.getWork(work.id), (e) => e.status === 401)
+    assert.deepEqual(errors, [])
+  },
+)

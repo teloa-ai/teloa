@@ -69,7 +69,10 @@ export const deliveryCommand = z.discriminatedUnion('action', [
   z.strictObject({ ...request, action: z.literal('withdraw-review'), ...selected }),
 ])
 export type DeliveryCommand = z.infer<typeof deliveryCommand>
-export type DeliveryActor = { kind: 'owner' | 'employee' | 'automatic'; id: string | null }
+export type DeliveryActor = {
+  kind: 'owner' | 'employee' | 'automatic' | 'direct'
+  id: string | null
+}
 export type DeliveryReceipt = {
   taskId: string
   reportId: string | null

@@ -8,6 +8,7 @@ import { HttpError } from '../http/index.ts'
 import { taskMaterials } from '../materials/index.ts'
 import { employeeChoices, priorDelegations } from '../handoffs/index.ts'
 import { readFollowUp } from '../deliveries/index.ts'
+import { requireExternalDispatch } from '../employee-api/index.ts'
 
 export async function turnScope(
   ctx: Context,
@@ -34,6 +35,8 @@ export async function turnScope(
   )
   if (['completed', 'cancelled', 'paused'].includes(task.state))
     throw new HttpError(409, 'work_not_active')
+  if (task.brief?.kind === 'external' && !turn.issued_at)
+    await requireExternalDispatch(client, task.taskId)
   if (
     turn.purpose === 'submit'
       ? task.ownerHandles ||
