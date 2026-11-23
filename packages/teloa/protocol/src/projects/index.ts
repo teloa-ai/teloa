@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { assignmentBudget } from '../records/turns.ts'
 import type { GroupParticipant } from '../workbench/groups.ts'
 
 export const projectStates = ['planning', 'running', 'review', 'completed', 'archived'] as const
@@ -35,6 +36,16 @@ export const changeProject = z.strictObject({
     }),
   ]),
 })
+export const assignProjectTask = z.strictObject({
+  requestId: z.uuid(),
+  expectedRevision: z.int().nonnegative(),
+  employeeId: z.uuid(),
+  title: text(160).refine(Boolean),
+  goal: text(8000).refine(Boolean),
+  criteria: text(4000).refine(Boolean),
+  budget: assignmentBudget.optional(),
+})
+export type AssignProjectTask = z.infer<typeof assignProjectTask>
 export const projectDirectoryQuery = z.strictObject({
   team: z.uuid().optional(),
   archived: z.enum(['yes', 'no', 'all']).default('no'),

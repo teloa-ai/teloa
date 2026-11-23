@@ -54,7 +54,7 @@
     "test:work-actions": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/work-actions.test.mjs",
     "test:team-work": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/node-dsh-adapter build && node --test tests/community/team-work.test.mjs tests/community/team-model.test.mjs",
     "test:platform": "pnpm build:platform && pnpm --filter @teloa/platform test",
-    "test:projects": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test --test-concurrency=1 tests/community/project-members.test.mjs tests/community/project-directory-browser.test.mjs",
+    "test:projects": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test --test-concurrency=1 tests/community/project-members.test.mjs tests/community/project-tasks.test.mjs tests/community/project-directory-browser.test.mjs",
     "test:groups": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/discussion-groups.test.mjs tests/community/discussion-groups-browser.test.mjs",
     "test:materials": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/material-versions.test.mjs tests/community/team-export.test.mjs",
     "build:workbench": "pnpm --filter @teloa/workbench build",

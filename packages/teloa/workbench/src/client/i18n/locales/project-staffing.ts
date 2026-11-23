@@ -129,4 +129,17 @@ export const PROJECT_STAFFING_ROWS = [
     'Projekte des Teams',
     'Projetos com esta equipe',
   ],
+  [
+    'project.staffing.briefId',
+    '交办说明编号',
+    '交辦說明編號',
+    'Assignment brief ID',
+    '依頼内容の識別子',
+    '업무 지시서 ID',
+    'Mã phiếu giao việc',
+    'ID del encargo',
+    'Identifiant de la consigne',
+    'Auftragsreferenz',
+    'ID da instrução',
+  ],
 ] as const

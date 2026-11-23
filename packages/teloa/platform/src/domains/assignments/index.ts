@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import type {
+  DirectWorkBrief,
   AssignmentBudget,
   AssignmentSummary,
   BusinessFact,
@@ -15,19 +16,15 @@ import { appendWorkbenchChange } from '../events/index.ts'
 
 import { recordWorkRound } from '../work-rounds/index.ts'
 
-export type AssignmentRoute = {
-  planId: string
-  templateId: string
-  templateVersionId: string
-  employeeId: string
-  title: string
-  reviewer: ReviewMethod
-}
+type AssignmentTarget = { employeeId: string; title: string; reviewer: ReviewMethod }
+type RouteIds<Id extends string | null> = { planId: Id; templateId: Id; templateVersionId: Id }
+export type AssignmentRoute = AssignmentTarget & RouteIds<string>
 const select = `SELECT a.task_id AS "taskId",a.team_id AS "teamId",t.conversation_id AS "conversationId",t.title,t.state,a.owner_handles AS "ownerHandles",
  a.plan_id AS "planId",a.template_id AS "templateId",a.template_version_id AS "templateVersionId",a.employee_id AS "employeeId",
  a.record_id AS "recordId",a.first_fact AS "factId",f.version_id AS "recordVersionId",a.round,a.parent_task AS "parentTaskId",a.previous_task AS "previousTaskId",a.reviewer,t.created_at AS "createdAt",
- CASE WHEN o.id IS NOT NULL THEN jsonb_build_object('id',o.id,'scheduledAt',o.scheduled_at,'timezone',o.timezone,'localTime',o.local_slot,'missedCount',o.missed_count) END AS occurrence
- FROM work_assignments a JOIN work_tasks t ON t.id=a.task_id LEFT JOIN business_source_facts f ON f.id=a.first_fact LEFT JOIN work_plan_occurrences o ON o.id=a.occurrence_id`
+ CASE WHEN o.id IS NOT NULL THEN jsonb_build_object('id',o.id,'scheduledAt',o.scheduled_at,'timezone',o.timezone,'localTime',o.local_slot,'missedCount',o.missed_count) END AS occurrence,
+ CASE WHEN b.id IS NOT NULL THEN jsonb_build_object('id',b.id,'kind',b.kind,'projectId',b.project_id,'goal',b.goal,'criteria',b.criteria) END AS brief
+ FROM work_assignments a JOIN work_tasks t ON t.id=a.task_id LEFT JOIN business_source_facts f ON f.id=a.first_fact LEFT JOIN work_plan_occurrences o ON o.id=a.occurrence_id LEFT JOIN work_briefs b ON b.id=a.brief_id`
 export class Assignments {
   private readonly db: Database
   constructor(db: Database) {
@@ -95,11 +92,43 @@ export class Assignments {
     }
     return task
   }
+  async direct(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    employeeId: string,
+    title: string,
+    brief: Omit<DirectWorkBrief, 'id'>,
+    budget?: AssignmentBudget,
+  ) {
+    const id = randomUUID()
+    await client.query(
+      'INSERT INTO work_briefs(id,team_id,kind,project_id,goal,criteria)VALUES($1,$2,$3,$4,$5,$6)',
+      [id, teamId, brief.kind, brief.projectId, brief.goal, brief.criteria],
+    )
+    return this.create(
+      client,
+      owner,
+      { teamId, briefId: id },
+      {
+        planId: null,
+        templateId: null,
+        templateVersionId: null,
+        employeeId,
+        title,
+        reviewer: { kind: 'owner' },
+      },
+      undefined,
+      true,
+      budget,
+    )
+  }
   async create(
     client: PoolClient,
     owner: TeamScope,
-    origin: BusinessFact | { teamId: string; occurrenceId: string },
-    route: AssignmentRoute,
+    origin:
+      BusinessFact | { teamId: string; occurrenceId: string } | { teamId: string; briefId: string },
+    route: AssignmentTarget & (RouteIds<string> | RouteIds<null>),
     prior: AssignmentSummary | undefined,
     manual: boolean,
     budget?: AssignmentBudget,
@@ -117,8 +146,8 @@ export class Assignments {
       [id, origin.teamId, conversation, route.title],
     )
     await client.query(
-      `INSERT INTO work_assignments(task_id,team_id,plan_id,template_id,template_version_id,employee_id,record_id,first_fact,round,previous_task,reviewer,owner_assigned,parent_task,occurrence_id)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      `INSERT INTO work_assignments(task_id,team_id,plan_id,template_id,template_version_id,employee_id,record_id,first_fact,round,previous_task,reviewer,owner_assigned,parent_task,occurrence_id,brief_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [
         id,
         origin.teamId,
@@ -134,6 +163,7 @@ export class Assignments {
         manual,
         parent?.taskId ?? null,
         'occurrenceId' in origin ? origin.occurrenceId : null,
+        'briefId' in origin ? origin.briefId : null,
       ],
     )
     const task = await this.get(client, owner, origin.teamId, id)

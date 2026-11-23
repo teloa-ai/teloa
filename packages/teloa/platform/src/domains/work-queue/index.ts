@@ -249,14 +249,14 @@ export class TurnAdmission {
           version: number
           resources: ResourcePolicy
           plan_resources: ResourcePolicy
-          plan_id: string
+          plan_id: string | null
           plan_rounds: number | null
           plan_ceiling: number | null
           plan_version: number
         }>(
-          `SELECT t.state,b.rounds,b.auto_ceiling,b.version,b.resources,p.resources AS plan_resources,p.plan_id,p.rounds AS plan_rounds,p.auto_ceiling AS plan_ceiling,p.version AS plan_version
-          FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id JOIN work_plan_budgets p ON p.plan_id=a.plan_id
-          JOIN work_budgets b ON b.task_id=t.id WHERE t.id=$1 FOR NO KEY UPDATE OF b,p`,
+          `SELECT t.state,b.rounds,b.auto_ceiling,b.version,b.resources,p.resources AS plan_resources,p.plan_id,p.rounds AS plan_rounds,p.auto_ceiling AS plan_ceiling,COALESCE(p.version,0) AS plan_version
+          FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id LEFT JOIN LATERAL (SELECT * FROM work_plan_budgets WHERE plan_id=a.plan_id FOR NO KEY UPDATE) p ON true
+          JOIN work_budgets b ON b.task_id=t.id WHERE t.id=$1 FOR NO KEY UPDATE OF b`,
           [turn.task_id],
         )
       ).rows[0]!
@@ -313,7 +313,9 @@ export class TurnAdmission {
           turn.workspace_id,
           [
             { kind: 'workspace', id: turn.workspace_id, resources: config.resources },
-            { kind: 'plan', id: work.plan_id, resources: work.plan_resources },
+            ...(work.plan_id
+              ? [{ kind: 'plan' as const, id: work.plan_id, resources: work.plan_resources }]
+              : []),
             { kind: 'work', id: turn.task_id, resources: work.resources },
           ],
           turn.input_estimate ?? 1,

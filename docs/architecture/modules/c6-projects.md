@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品原文 2.7](../../product/concepts/teams-and-work.md#27-项目) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c1-c2-c3-c6-modules/design.md#决策记录)
 
-**C6 已按产品原文定稿（2026-11-19）。** 已交付的成员、负责人及版本冲突操作见[使用说明](../../teams/projects.md)。
+**C6 已按产品原文定稿（2026-11-19）。** 成员、负责人、直接交办和版本冲突的工作台操作见[使用说明](../../teams/projects.md)。
 
 前置议题：[B2](../core/b2-authorization-and-approval.md)、[B3](../core/b3-execution-runtime.md)、[B4](../core/b4-context-and-memory.md)。
 

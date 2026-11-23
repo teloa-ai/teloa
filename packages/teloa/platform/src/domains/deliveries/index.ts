@@ -18,6 +18,7 @@ export const deliveriesPlugin = {
   inject: [
     'database',
     'assignments',
+    'projectAssignments',
     'teamResources',
     'businessRecords',
     'recordVisibility',

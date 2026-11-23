@@ -14,6 +14,7 @@ export const workReport = z
     basis: z.union([
       z.strictObject({ factId: z.uuid(), recordVersionId: z.uuid() }),
       z.strictObject({ planId: z.uuid(), occurrenceId: z.uuid() }),
+      z.strictObject({ briefId: z.uuid() }),
     ]),
     evidence: z.array(evidenceReference).max(64),
     resolutions: z

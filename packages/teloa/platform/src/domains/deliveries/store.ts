@@ -40,7 +40,15 @@ export class ReportStore {
         !(task.reviewer.kind === 'employee' && task.reviewer.employeeId === employee)
       )
         throw new HttpError(404, 'assignment_not_found')
-      if (task.factId) {
+      if (task.brief) {
+        await this.ctx.projectAssignments.requireMember(
+          client,
+          owner,
+          task.brief.projectId,
+          employee,
+          team,
+        )
+      } else if (task.factId) {
         const basis = await this.ctx.businessRecords.fact(client, owner, team, task.factId)
         await this.ctx.recordVisibility.require(
           client,
@@ -119,6 +127,7 @@ export class ReportStore {
           body: string
           factId: string | null
           recordVersionId: string | null
+          briefId: string | null
           occurrenceId: string | null
           gaps: WorkReport['gaps']
           resolutions: WorkReport['resolutions'] | null
@@ -126,13 +135,17 @@ export class ReportStore {
       >(
         'SELECT ' +
           header +
-          ',r.body,r.basis AS "factId",f.version_id AS "recordVersionId",r.occurrence_id AS "occurrenceId",r.gaps,r.resolutions FROM work_report_versions r LEFT JOIN business_source_facts f ON f.id=r.basis WHERE r.task_id=$1 AND r.version=$2',
+          ',r.body,r.basis AS "factId",f.version_id AS "recordVersionId",r.occurrence_id AS "occurrenceId",r.brief_id AS "briefId",r.gaps,r.resolutions FROM work_report_versions r LEFT JOIN business_source_facts f ON f.id=r.basis WHERE r.task_id=$1 AND r.version=$2',
         [task.taskId, version],
       )
     ).rows[0]
     if (!row) throw new HttpError(404, 'report_version_missing')
-    const { body, factId, recordVersionId, occurrenceId, gaps, resolutions, ...summary } = row
-    if (!occurrenceId && (!factId || !recordVersionId))
+    const { body, factId, recordVersionId, occurrenceId, briefId, gaps, resolutions, ...summary } =
+      row
+    if (
+      (!briefId && !occurrenceId && (!factId || !recordVersionId)) ||
+      (occurrenceId && !task.planId)
+    )
       throw new HttpError(409, 'report_basis_changed')
     const evidence = (
       await client.query<WorkReport['evidence'][number]>(
@@ -143,9 +156,11 @@ export class ReportStore {
     const report: WorkReport = {
       title: row.title,
       body,
-      basis: occurrenceId
-        ? { planId: task.planId, occurrenceId }
-        : { factId: factId!, recordVersionId: recordVersionId! },
+      basis: briefId
+        ? { briefId }
+        : occurrenceId
+          ? { planId: task.planId!, occurrenceId }
+          : { factId: factId!, recordVersionId: recordVersionId! },
       evidence,
       gaps,
       ...(resolutions ? { resolutions } : {}),
@@ -166,7 +181,9 @@ export class ReportStore {
     employee: string | null,
     report: WorkReport,
   ) {
-    if ('occurrenceId' in report.basis) {
+    if ('briefId' in report.basis) {
+      if (task.brief?.id !== report.basis.briefId) throw new HttpError(409, 'report_basis_changed')
+    } else if ('occurrenceId' in report.basis) {
       if (task.occurrence?.id !== report.basis.occurrenceId || task.planId !== report.basis.planId)
         throw new HttpError(409, 'report_basis_changed')
     } else {
@@ -211,7 +228,7 @@ export class ReportStore {
   ) {
     const id = randomUUID()
     await client.query(
-      "INSERT INTO work_report_versions(id,task_id,version,title,body,basis,author,gaps,status,resolutions,occurrence_id)VALUES($1,$2,$3,$4,$5,$6,$7,$8,'submitted',$9,$10)",
+      "INSERT INTO work_report_versions(id,task_id,version,title,body,basis,author,gaps,status,resolutions,occurrence_id,brief_id)VALUES($1,$2,$3,$4,$5,$6,$7,$8,'submitted',$9,$10,$11)",
       [
         id,
         task.taskId,
@@ -223,6 +240,7 @@ export class ReportStore {
         JSON.stringify(report.gaps),
         report.resolutions ? JSON.stringify(report.resolutions) : null,
         'occurrenceId' in report.basis ? report.basis.occurrenceId : null,
+        'briefId' in report.basis ? report.basis.briefId : null,
       ],
     )
     for (const [ordinal, ref] of report.evidence.entries())

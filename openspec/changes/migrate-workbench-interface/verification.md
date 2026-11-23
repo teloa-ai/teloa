@@ -100,3 +100,7 @@ Firefox 从正常导航导入一份 UTF-8 文本，用两个标签页制造并�
 ## T01、T02 项目与负责人入口 · 2026-11-22
 
 以原 `ProjectOverviewPage.tsx`、`ProjectWorkspace.tsx` 项目卡及 `ProjectForm.tsx` 的字段和布局接入平台项目接口。Firefox 已查验创建、成员编辑、跨页冲突保留草稿、待办深链、团队入口及窄屏取消归档。项目交付与里程碑单独验收。[R06 记录](../integrate-community-backend/verification.md#r06-项目负责人和版本编辑--2026-11-22)
+
+## T02 与 W04 项目任务往返 · 2026-11-22
+
+项目详情沿用当前基线 `ProjectWorkspace.tsx` 的任务分组、任务列表和已迁入的样式。通过项目派活接口新增工作，再按项目号读取任务目录。Firefox 从两个团队参与的项目向一名在岗成员派活，打开新任务、核对验收标准并返回原项目。用例纳入 `pnpm test:projects`，包括窄屏归档对话框及同一项目的跨标签页编辑。[工作台用例](../../../tests/community/project-directory-browser.test.mjs) · [员工办理及版本验收](../integrate-community-backend/verification.md#r06-项目直接交办与本人验收--2026-11-22)

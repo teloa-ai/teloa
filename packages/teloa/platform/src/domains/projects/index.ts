@@ -1,12 +1,25 @@
 import type { Context } from 'cordis'
-import { createProject, changeProject, projectDirectoryQuery } from '@teloa/protocol'
+import {
+  assignProjectTask,
+  createProject,
+  changeProject,
+  projectDirectoryQuery,
+} from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { candidates, directory, projectDetail } from './store.ts'
 import { editProject, releaseLeader, startProject } from './settings.ts'
 
+import { ProjectAssignments } from './tasks.ts'
+declare module 'cordis' {
+  interface Context {
+    projectAssignments: ProjectAssignments
+  }
+}
 export const projectsPlugin = {
-  inject: ['database', 'http', 'identity', 'teams', 'teamAccess'],
+  inject: ['database', 'http', 'identity', 'teams', 'teamAccess', 'assignments'],
   apply(ctx: Context) {
+    const assignments = new ProjectAssignments(ctx)
+    ctx.set('projectAssignments', assignments)
     ctx.on('employee-paused', releaseLeader)
     const path = '/api/projects',
       project = path + '/:project'
@@ -29,6 +42,14 @@ export const projectsPlugin = {
     ctx.http.route(ctx, 'GET', project, async ({ request, params }) => {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction((c) => projectDetail(c, owner, params.project!))
+    })
+    ctx.http.route(ctx, 'POST', project + '/tasks', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = assignProjectTask.safeParse(await jsonBody(request, 96 * 1024))
+      if (!input.success) throw new HttpError(422, 'invalid_project_task')
+      return ctx.database.transaction((c) =>
+        assignments.create(c, owner, params.project!, input.data),
+      )
     })
     ctx.http.route(ctx, 'POST', project + '/changes', async ({ request, params }) => {
       const owner = await ctx.identity.require(request),

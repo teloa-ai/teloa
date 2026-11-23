@@ -17,6 +17,7 @@ export const workDirectoryQuery = z.strictObject({
   team: z.uuid().optional(),
   employee: z.uuid().optional(),
   plan: z.uuid().optional(),
+  project: z.uuid().optional(),
   state: z.enum([...directoryStates, 'active']).optional(),
   query: z.string().trim().max(240).default(''),
   cursor: z.string().max(1024).optional(),
@@ -39,6 +40,9 @@ interface WorkDirectoryRow {
   updatedAt: string
 }
 export interface TaskDirectoryRow extends WorkDirectoryRow {
+  projectId: string | null
+  briefId: string | null
+  criteria: string | null
   occurrence: PlanOccurrence | null
   state: (typeof directoryStates)[number]
   conversationId: string

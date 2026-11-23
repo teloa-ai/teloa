@@ -36,20 +36,23 @@ export async function initializeWorkBudget(
   chosen?: AssignmentBudget,
 ) {
   const plan = (
-    await client.query<{ plan_id: string }>(
+    await client.query<{ plan_id: string | null }>(
       'SELECT plan_id FROM work_assignments WHERE task_id=$1',
       [task],
     )
   ).rows[0]!.plan_id
-  await client.query('INSERT INTO work_plan_budgets(plan_id)VALUES($1) ON CONFLICT DO NOTHING', [
-    plan,
-  ])
-  const defaults = (
-    await client.query<{ assignment: AssignmentBudget }>(
-      'SELECT assignment FROM work_plan_budgets WHERE plan_id=$1 FOR SHARE',
-      [plan],
-    )
-  ).rows[0]!.assignment
+  let defaults: AssignmentBudget = { rounds: 4, autoCeiling: null }
+  if (plan) {
+    await client.query('INSERT INTO work_plan_budgets(plan_id)VALUES($1) ON CONFLICT DO NOTHING', [
+      plan,
+    ])
+    defaults = (
+      await client.query<{ assignment: AssignmentBudget }>(
+        'SELECT assignment FROM work_plan_budgets WHERE plan_id=$1 FOR SHARE',
+        [plan],
+      )
+    ).rows[0]!.assignment
+  }
   const policy = { ...defaults, ...chosen }
   const created = await client.query(
     'INSERT INTO work_budgets(task_id,rounds,auto_ceiling,resources) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
@@ -80,9 +83,9 @@ export async function reservationCurrent(
   versions: number[] | null,
 ) {
   const r = await client.query<{ current: boolean }>(
-    `SELECT ARRAY[c.version,p.version,b.version]=$3::integer[] AS current FROM work_capacity c,work_assignments a
-     JOIN work_budgets b ON b.task_id=a.task_id JOIN work_plan_budgets p ON p.plan_id=a.plan_id
-     WHERE c.workspace_id=$1 AND a.task_id=$2 FOR SHARE OF c,p,b`,
+    `SELECT ARRAY[c.version,COALESCE(p.version,0),b.version]=$3::integer[] AS current FROM work_capacity c,work_assignments a
+     JOIN work_budgets b ON b.task_id=a.task_id LEFT JOIN LATERAL (SELECT version FROM work_plan_budgets WHERE plan_id=a.plan_id FOR SHARE) p ON true
+     WHERE c.workspace_id=$1 AND a.task_id=$2 FOR SHARE OF c,b`,
     [workspace, taskId, versions],
   )
   return r.rows[0]?.current === true

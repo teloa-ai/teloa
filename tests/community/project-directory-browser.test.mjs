@@ -96,6 +96,20 @@ test(
     await page.locator('[data-project-card="' + id + '"]').click()
     await page.getByRole('heading', { name: '最新版共同审阅' }).waitFor()
     assert.equal((await json('GET', '/api/projects/' + id)).leaderId, b.employees[0].id)
+    await page.getByRole('button', { name: '创建任务', exact: true }).click()
+    await modal.getByLabel('任务名称', { exact: true }).fill('直接交办的项目任务')
+    await modal.getByLabel('工作目标', { exact: true }).fill('核对本次交付范围')
+    await modal.getByLabel('验收标准', { exact: true }).fill('逐项列出核对结果')
+    assert.equal(
+      await modal.getByRole('combobox', { name: '负责人', exact: true }).inputValue(),
+      b.employees[0].id,
+    )
+    await modal.getByRole('button', { name: '创建任务', exact: true }).click()
+    await page.getByRole('link', { name: '直接交办的项目任务' }).click()
+    await page.getByRole('heading', { name: '直接交办的项目任务' }).waitFor()
+    await page.getByText('逐项列出核对结果', { exact: true }).waitFor()
+    await page.getByRole('link', { name: '项目', exact: true }).click()
+    await page.getByRole('heading', { name: '最新版共同审阅' }).waitFor()
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: '归档项目', exact: true }).click()
     await modal.getByRole('button', { name: '取消', exact: true }).click()

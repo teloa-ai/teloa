@@ -9,6 +9,7 @@ import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { useWorkChanges, useDirectoryPages, type DirectoryOwner } from '../work/directory-data.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { projectLink, useProjectRoute } from './route.ts'
+import { ProjectTasks } from './ProjectTasks.tsx'
 import { ProjectForm } from './ProjectForm.tsx'
 import css from './ProjectWorkspace.module.css'
 
@@ -159,6 +160,13 @@ export default function ProjectsPage({
                     </li>
                   ))}
                 </ul>
+                <ProjectTasks
+                  key={project.id}
+                  project={project}
+                  scope={scope}
+                  revision={revision}
+                  refresh={refresh}
+                />
               </section>
               <aside>
                 <h3>{t('project.owner')}</h3>

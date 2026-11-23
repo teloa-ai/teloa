@@ -22,7 +22,7 @@ export function estimatedInputTokens(prompt: string) {
   return Math.max(1, Math.ceil(Buffer.byteLength(prompt) / 3))
 }
 
-/** The caller holds the three policy rows until the slot commits. Released and settled turns reuse the same accounting view. */
+/** The caller holds each applicable policy row until the slot commits. Released and settled turns reuse the same accounting view. */
 export async function assessResources(
   client: PoolClient,
   workspace: string,

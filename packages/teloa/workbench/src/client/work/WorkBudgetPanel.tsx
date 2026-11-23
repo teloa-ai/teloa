@@ -216,7 +216,7 @@ function QuotaDetails({
         {t('planWork.budget.scope')}
         <select value={scope} onChange={(e) => setSelected(e.target.value as QuotaScope)}>
           <option value="work">{t('planWork.budget.account')}</option>
-          <option value="plan">{t('quota.plan')}</option>
+          {runs.task.planId && <option value="plan">{t('quota.plan')}</option>}
           <option value="workspace">{t('planWork.budget.owner')}</option>
         </select>
       </label>
@@ -246,7 +246,7 @@ function QuotaDetails({
           )}
         </p>
       )}
-      {scope === 'plan' ? (
+      {scope === 'plan' && runs.task.planId ? (
         <PlanQuotaSettings team={team} plan={runs.task.planId} />
       ) : settings ? (
         <BudgetForm key={scope} settings={settings} refresh={refresh} />

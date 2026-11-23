@@ -50,6 +50,13 @@ export interface PlanOccurrencePage {
   })[]
   next: string | null
 }
+export interface DirectWorkBrief {
+  id: string
+  kind: 'project'
+  projectId: string
+  goal: string
+  criteria: string
+}
 interface WorkAssignment {
   ownerHandles: boolean
   taskId: string
@@ -57,9 +64,6 @@ interface WorkAssignment {
   conversationId: string
   title: string
   state: AssignmentState
-  planId: string
-  templateId: string
-  templateVersionId: string
   employeeId: string
   round: number
   parentTaskId: string | null
@@ -67,10 +71,36 @@ interface WorkAssignment {
   reviewer: ReviewMethod
   createdAt: string
 }
+type PlannedAssignment = {
+  planId: string
+  templateId: string
+  templateVersionId: string
+  brief?: null
+}
 export type AssignmentSummary = WorkAssignment &
   (
-    | { recordId: string; factId: string; recordVersionId: string; occurrence: null }
-    | { recordId: null; factId: null; recordVersionId: null; occurrence: PlanOccurrence }
+    | (PlannedAssignment & {
+        recordId: string
+        factId: string
+        recordVersionId: string
+        occurrence: null
+      })
+    | (PlannedAssignment & {
+        recordId: null
+        factId: null
+        recordVersionId: null
+        occurrence: PlanOccurrence
+      })
+    | {
+        brief: DirectWorkBrief
+        planId: null
+        templateId: null
+        templateVersionId: null
+        recordId: null
+        factId: null
+        recordVersionId: null
+        occurrence: null
+      }
   )
 export interface AssignmentAction {
   id: string

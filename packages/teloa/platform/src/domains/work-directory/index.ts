@@ -47,11 +47,14 @@ async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: Wor
       (kind === 'tasks' && input.state === 'active'))
   )
     throw new HttpError(400, 'invalid_directory_state')
+  if (kind === 'plans' && input.project) throw new HttpError(400, 'invalid_work_directory_query')
+  const projectFilter =
+    kind === 'tasks' ? '($12::uuid IS NULL OR "projectId"=$12)' : '$12::uuid IS NULL'
   const result = await client.query<Row | EmptyPage>(
     `WITH visible AS (SELECT item.* FROM ` +
       relation(kind) +
       `
-     WHERE workspace=$1 AND owner=$2 AND ($3::uuid IS NULL OR "teamId"=$3) AND ($4::uuid IS NULL OR "employeeId"=$4)
+     WHERE workspace=$1 AND owner=$2 AND ${projectFilter} AND ($3::uuid IS NULL OR "teamId"=$3) AND ($4::uuid IS NULL OR "employeeId"=$4)
      AND ($5::text IS NULL OR state=$5) AND ($6::uuid IS NULL OR "planId"=$6)
      AND ($7::text='' OR position(lower($7) IN lower(concat_ws(' ',title,"teamName","employeeName",id::text,` +
       (kind === 'tasks' ? 'goal' : 'description') +
@@ -75,6 +78,7 @@ async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: Wor
       after?.updated ?? null,
       after?.id ?? null,
       limit + 1,
+      input.project ?? null,
     ],
   )
   const rows = result.rows.filter((row): row is Row => row.id !== null)

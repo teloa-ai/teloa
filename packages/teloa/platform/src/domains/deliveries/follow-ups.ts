@@ -149,7 +149,7 @@ export async function acceptFollowUp(
     )
     return remains.rowCount ? ('waiting' as const) : ('completed' as const)
   }
-  if (record.gaps.length) {
+  if (record.gaps.length && task.planId) {
     const definition = (
       await client.query<{ definition: TeamResource }>(
         'SELECT definition FROM team_versions WHERE id=$1',

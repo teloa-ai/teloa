@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { AssignmentControl, TaskDirectoryRow } from '@teloa/protocol'
+import { projectLink } from '../projects/route.ts'
 import { businessLink } from '../business/route.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
@@ -66,7 +67,9 @@ export function TaskDetail({
       ? { factId: task.factId, recordVersionId: task.recordVersionId }
       : task.occurrence && task.planId
         ? { planId: task.planId, occurrenceId: task.occurrence.id }
-        : null
+        : task.briefId
+          ? { briefId: task.briefId }
+          : null
   if (through && basis)
     return (
       <TaskCompletion
@@ -88,6 +91,12 @@ export function TaskDetail({
         </div>
       </header>
       {task.goal && <p>{task.goal}</p>}
+      {task.criteria && (
+        <div>
+          <h3>{t('project.staffing.criteria')}</h3>
+          <p>{task.criteria}</p>
+        </div>
+      )}
       <dl>
         <dt>{t('task.detail.currentOwnerLabel')}</dt>
         <dd>
@@ -98,6 +107,7 @@ export function TaskDetail({
       </dl>
       <div className={css.buttons}>
         <a href={'#conversation=' + task.conversationId}>{t('task.detail.sourceMessage')}</a>
+        {task.projectId && <a href={projectLink(task.projectId)}>{t('project.overview.title')}</a>}
         {task.occurrence && (
           <>
             <dt>{t('planWork.trigger')}</dt>
@@ -131,7 +141,7 @@ export function TaskDetail({
           </a>
         )}
       </div>
-      {task.planId && !closed && (
+      {(task.planId || task.briefId) && !closed && (
         <section className={css.block}>
           <div className={css.buttons}>
             {(task.state === 'paused' || task.state === 'blocked' || task.state === 'waiting'
@@ -197,7 +207,7 @@ export function TaskDetail({
           basis={basis}
         />
       )}
-      {task.planId && <WorkBudgetPanel team={task.teamId} taskId={task.id} />}
+      {(task.planId || task.briefId) && <WorkBudgetPanel team={task.teamId} taskId={task.id} />}
     </>
   )
 }

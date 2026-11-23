@@ -260,13 +260,17 @@ function ArtifactReader({
                     {t(
                       'recordVersionId' in output.report.basis
                         ? 'delivery.evidence'
-                        : 'planWork.trigger',
+                        : 'briefId' in output.report.basis
+                          ? 'project.staffing.briefId'
+                          : 'planWork.trigger',
                     )}
                   </dt>
                   <dd>
                     {'recordVersionId' in output.report.basis
                       ? output.report.basis.recordVersionId
-                      : output.report.basis.occurrenceId}
+                      : 'briefId' in output.report.basis
+                        ? output.report.basis.briefId
+                        : output.report.basis.occurrenceId}
                   </dd>
                 </dl>
               )}

@@ -512,6 +512,21 @@ const migrations = [
   CREATE TABLE project_requests(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,project_id uuid NOT NULL REFERENCES projects,digest text NOT NULL,receipt jsonb NOT NULL,PRIMARY KEY(workspace_id,request_id));
   CREATE TABLE project_changes(id uuid PRIMARY KEY,project_id uuid NOT NULL REFERENCES projects,revision integer NOT NULL,
     kind text NOT NULL,summary text NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(project_id,revision));`,
+  `CREATE TABLE work_briefs(
+     id uuid PRIMARY KEY,team_id uuid NOT NULL REFERENCES teams,kind text NOT NULL CHECK(kind='project'),
+     project_id uuid NOT NULL REFERENCES projects,goal text NOT NULL,criteria text NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),
+     UNIQUE(team_id,id));
+   ALTER TABLE work_assignments DROP CONSTRAINT work_assignments_check,ALTER COLUMN plan_id DROP NOT NULL,
+     ALTER COLUMN template_id DROP NOT NULL,ALTER COLUMN template_version_id DROP NOT NULL,ADD COLUMN brief_id uuid UNIQUE,
+     ADD FOREIGN KEY(team_id,brief_id) REFERENCES work_briefs(team_id,id),ADD UNIQUE(task_id,brief_id),
+     ADD CONSTRAINT work_assignment_origin CHECK(
+       (brief_id IS NULL AND plan_id IS NOT NULL AND template_id IS NOT NULL AND template_version_id IS NOT NULL AND
+         ((record_id IS NOT NULL AND first_fact IS NOT NULL AND occurrence_id IS NULL) OR (record_id IS NULL AND first_fact IS NULL AND occurrence_id IS NOT NULL)))
+       OR (brief_id IS NOT NULL AND plan_id IS NULL AND record_id IS NULL AND first_fact IS NULL AND occurrence_id IS NULL AND template_id IS NULL AND template_version_id IS NULL));
+   ALTER TABLE work_report_versions DROP CONSTRAINT work_report_versions_check,ADD COLUMN brief_id uuid REFERENCES work_briefs,
+     ADD CONSTRAINT work_report_origin CHECK(num_nonnulls(basis,occurrence_id,brief_id)=1),
+     ADD FOREIGN KEY(task_id,brief_id) REFERENCES work_assignments(task_id,brief_id);
+   CREATE INDEX work_brief_project ON work_briefs(project_id);`,
 ]
 
 export async function migrate(client: PoolClient) {
