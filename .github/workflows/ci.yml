@@ -85,6 +85,11 @@ jobs:
       - run: pnpm test:quality
         if: matrix.suite == 'checks'
       - run: pnpm build
+      - name: Match the pinned workbench sources to the independent browser build
+        if: matrix.suite == 'checks'
+        run: |
+          node --test scripts/tests/workbench-source-graph.test.mjs
+          pnpm check:workbench-sources
       - name: Verify independent platform sessions and module lifecycle
         if: matrix.suite == 'checks'
         run: pnpm test:platform

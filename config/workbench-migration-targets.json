@@ -1,0 +1,110 @@
+{
+  "W01": [
+    "guest.tsx",
+    "WorkbenchNavigationChrome.tsx",
+    "work-search/WorkspaceSearch.tsx",
+    "team-directory/PinnedTeamPages.tsx"
+  ],
+  "W02": ["work/WorkHome.tsx", "conversation/ConversationPane.tsx", "TeamExample.tsx"],
+  "W03": ["work/AttentionPage.tsx", "conversation/approval/WorkApproval.tsx"],
+  "W04": ["work/WorkDirectoryPage.tsx", "work/TaskList.tsx"],
+  "W05": [
+    "work/TaskDetail.tsx",
+    "work/TaskExecutions.tsx",
+    "work/handoffs/CrossTeamHandoffs.tsx",
+    "work/TaskCompletion.tsx"
+  ],
+  "W06": ["work/WorkDirectoryPage.tsx", "work/PlanDetail.tsx"],
+  "W07": ["work/PlanScheduleHistory.tsx", "work/PlanCatchupPanel.tsx"],
+  "W08": ["integrations/EmployeeApiWorkPanel.tsx", "work/TaskDetail.tsx"],
+  "W09": ["resource-drafts/TeamAuthoring.tsx", "resource-drafts/ReplyDraft.tsx"],
+  "C01": [
+    "conversation/directory/ConversationDirectory.tsx",
+    "conversation/directory/ConversationManagement.tsx",
+    "conversation/directory/FolderControls.tsx"
+  ],
+  "C02": [
+    "conversation/ConversationPane.tsx",
+    "conversation/Composer.tsx",
+    "ConversationWelcome.tsx"
+  ],
+  "C03": [
+    "conversation/approval/ApprovalPanel.tsx",
+    "conversation/DialogueAssignment.tsx",
+    "artifacts/ArtifactPanel.tsx"
+  ],
+  "C04": ["conversation/HomeComposerContext.tsx", "environments/DeviceLocations.tsx"],
+  "C05": ["files/FilePanels.tsx", "files/WorkingFilePreview.tsx", "terminals/TerminalBody.tsx"],
+  "C06": ["companion/AssistantMiniChat.tsx", "side-chats/SideConversations.tsx"],
+  "C07": [
+    "groups/DiscussionGroups.tsx",
+    "groups/GroupDiscussion.tsx",
+    "groups/GroupMembersPanel.tsx"
+  ],
+  "C08": ["voice/AssistantVoiceMessage.tsx", "models/ExecutionDiagnostics.tsx"],
+  "C09": ["groups/replies/GroupReplyDraft.tsx", "groups/replies/ReplyReview.tsx"],
+  "T01": ["projects/ProjectsPage.tsx", "projects/ProjectForm.tsx"],
+  "T02": [
+    "projects/ProjectsPage.tsx",
+    "projects/ProjectTasks.tsx",
+    "conversation/EmployeeChatButton.tsx"
+  ],
+  "T03": ["team-directory/TeamHub.tsx", "business/BusinessPage.tsx", "TeamDirectory.tsx"],
+  "T04": ["TeamDirectory.tsx", "EmployeeAvatar.tsx", "conversation/EmployeeChatButton.tsx"],
+  "T05": [
+    "TeamDirectory.tsx",
+    "business/EmployeeRecordGrants.tsx",
+    "integrations/EmployeeIntegrationSettings.tsx"
+  ],
+  "T06": ["library/EmployeeMaterialAccess.tsx", "memory/MemoryPanel.tsx", "TeamDirectory.tsx"],
+  "T07": ["business/TeamLifecycleActions.tsx", "work/handoffs/TeamRules.tsx"],
+  "B01": ["business/BusinessLedger.tsx", "business/RecordEvidenceForm.tsx"],
+  "B02": ["business/BusinessSources.tsx"],
+  "B03": ["business/BusinessDashboard.tsx", "business/BusinessLedger.tsx"],
+  "B04": ["business/BusinessRecordActions.tsx", "work/ReportFollowUp.tsx"],
+  "B05": ["resource-drafts/TeamAuthoring.tsx", "presentation/TeamPresentation.tsx"],
+  "B06": ["IndustryExport.tsx", "TeamMarket.tsx"],
+  "B07": [
+    "work/TaskCompletion.tsx",
+    "artifacts/EvidenceList.tsx",
+    "conversation/approval/WorkApproval.tsx"
+  ],
+  "L01": ["library/MaterialLibrary.tsx", "library/ScopedMaterialLibrary.tsx"],
+  "L02": [
+    "library/MaterialEditor.tsx",
+    "library/KnowledgeMarkdownEditor.tsx",
+    "library/TrackedFileDetails.tsx"
+  ],
+  "L03": ["library/EmployeeMaterialAccess.tsx", "work/TaskMaterialReferences.tsx"],
+  "L04": [
+    "artifacts/ArtifactPanel.tsx",
+    "artifacts/ArtifactReader.tsx",
+    "artifacts/ArtifactPublicationPanel.tsx"
+  ],
+  "M01": ["TeamMarket.tsx", "MarketDirectoryLayout.tsx", "MarketPublication.tsx"],
+  "M02": ["TeamMarket.tsx", "IndustryResourceBrowser.tsx"],
+  "M03": ["IndustryResourceBrowser.tsx", "TeamDirectory.tsx"],
+  "M04": [],
+  "M05": ["IndustryExport.tsx", "resource-drafts/TeamAuthoring.tsx"],
+  "M06": [],
+  "M07": [],
+  "S01": ["guest.tsx", "AccountDialog.tsx"],
+  "S02": [
+    "profile/PersonalProfileSettings.tsx",
+    "display/DisplaySettings.tsx",
+    "shortcuts/Reference.tsx",
+    "about/AboutSettings.tsx"
+  ],
+  "S03": ["models/WorkspaceModels.tsx", "models/ConversationUsage.tsx"],
+  "S04": ["TeamSettings.tsx", "integrations/EmployeeIntegrationSettings.tsx"],
+  "S05": [
+    "environments/DeviceLocations.tsx",
+    "environments/PersonalPairing.tsx",
+    "conversation/HomeComposerContext.tsx"
+  ],
+  "S06": ["memory/MemoryPanel.tsx", "models/Briefings.tsx"],
+  "S07": [],
+  "S08": [],
+  "S09": ["voice/AssistantVoiceMessage.tsx"],
+  "S10": ["models/ExecutionDiagnostics.tsx", "conversation/HomeComposerContext.tsx"]
+}

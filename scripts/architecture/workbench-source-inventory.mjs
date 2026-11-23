@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { fileURLToPath } from 'node:url'
+import { sourceGraph, sourceSnapshot } from './workbench-source-graph.mjs'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const baseline = '61192a3bacf85a16b2bf02055cde01425e3b23a5'
+const oldClient = 'packages/client/ui-workbench/src/client/'
+const newClient = 'packages/teloa/workbench/src/client/'
+const decisions = 'docs/architecture/entrypoints/workbench-migration/'
+const text = (path) => readFileSync(resolve(root, path), 'utf8')
+const json = (path) => JSON.parse(text(path))
+const { values } = parseArgs({
+  options: {
+    row: { type: 'string' },
+    slots: { type: 'boolean' },
+    dsh: { type: 'string' },
+    json: { type: 'boolean' },
+  },
+})
+const targetRows = json('config/workbench-migration-targets.json')
+const pinned = json('config/dsh-baseline.json')
+const lock = json('config/dsh-package-versions.json')
+assert.equal(lock.sourceCommit, pinned.commit)
+const inputs = new Set(
+  json('packages/teloa/workbench/dist/.teloa-inputs.json').map((p) => p.replaceAll('\\', '/')),
+)
+const snapshot = sourceSnapshot(root, baseline, [
+  'packages/client/ui-workbench',
+  'packages/client/ui-kit/src',
+  'packages/realtime-voice/src/client',
+  'packages/harness-dsh/compat',
+  'packages/bundle/package.json',
+  'LICENSE',
+])
+const graph = sourceGraph(snapshot)
+const host = graph.follow([oldClient + 'index.ts', oldClient + 'guest.tsx'])
+const hostSources = new Set(host.files)
+const injected = JSON.parse(snapshot.text('packages/client/ui-workbench/package.json')).dsh.client
+  .inject
+assert.deepEqual(
+  host.unresolved,
+  [],
+  'Inspect unresolved baseline imports before accepting this inventory',
+)
+const nav = snapshot.text(oldClient + 'workbench-navigation-state.ts')
+const viewNames = [...nav.match(/const views[^=]*=\[([^\]]+)\]/)[1].matchAll(/'([^']+)'/g)].map(
+  (m) => m[1],
+)
+assert.equal(new Set(viewNames).size, 11)
+
+// Read the primary files and the additionally required DSH families from the accepted page table.
+const chapters = [
+  'work',
+  'conversations',
+  'teams-and-projects',
+  'business',
+  'library',
+  'market',
+  'settings',
+]
+const families = new Map()
+for (const line of text(decisions + 'dsh-sources.md').split('\n')) {
+  const cells = line.split('|').map((s) => s.trim())
+  if (!cells[2] || !cells[2].includes('`ui-')) continue
+  const names = [
+    ...new Set(
+      [...cells[2].matchAll(/`(ui-[a-z0-9-]+|locale)[/`]/g)].map((m) => 'packages/client/' + m[1]),
+    ),
+  ]
+  if (cells[2].includes('packages/experimental/client-ui-voice-input'))
+    names.push('packages/experimental/client-ui-voice-input')
+  families.set(cells[1], names)
+}
+// These conditional native panels and the common brand/store are registered outside page imports.
+families
+  .get('配置')
+  .push(
+    ...['account', 'agent-loop', 'plugins', 'shell', 'subagent', 'web-search', 'session-log'].map(
+      (key) => 'packages/client/ui-settings-' + key,
+    ),
+  )
+families
+  .get('壳')
+  .push(
+    'packages/client/ui-brand-official',
+    'packages/client/ui-deepseek-model-label-1017',
+    'packages/client/store',
+    'packages/util/brand',
+  )
+const upstreamRoots = [...new Set([...families.values()].flat())].sort()
+const upstream =
+  values.dsh && sourceSnapshot(resolve(values.dsh), pinned.commit, ['LICENSE', ...upstreamRoots])
+const engineGraph = upstream && sourceGraph(upstream)
+const patchIndex = new Map()
+for (const file of snapshot.files.keys()) {
+  if (!file.startsWith('packages/harness-dsh/compat/') || !file.endsWith('.json')) continue
+  const item = JSON.parse(snapshot.text(file))
+  if (
+    item.upstreamCommit !== pinned.commit ||
+    !item.package?.includes('client-') ||
+    item.version !== lock.versions[item.package]
+  )
+    continue
+  const patch = file.replace(/\.json$/, '.patch')
+  assert.equal(
+    createHash('sha256').update(snapshot.text(patch)).digest('hex'),
+    item.patchSha256,
+    patch,
+  )
+  patchIndex.set(item.package, [
+    ...(patchIndex.get(item.package) ?? []),
+    { file: patch, sha256: item.patchSha256 },
+  ])
+}
+function inspectUpstream(directory) {
+  const name =
+    directory === 'packages/util/brand'
+      ? '@deepseek-ai/dsh-brand'
+      : '@deepseek-ai/dsh-' + directory.slice('packages/'.length).replaceAll('/', '-')
+  const version = lock.versions[name]
+  assert.ok(version, 'Missing DSH version for ' + name)
+  const ref = { directory, name, version, patches: patchIndex.get(name) ?? [] }
+  if (!upstream) return ref
+  const manifest = JSON.parse(upstream.text(directory + '/package.json'))
+  assert.equal(manifest.name, name)
+  assert.equal(manifest.version, version)
+  const entry = ['src/client/index.tsx', 'src/client/index.ts', 'src/index.tsx', 'src/index.ts']
+    .map((p) => directory + '/' + p)
+    .find((p) => upstream.files.has(p))
+  assert.ok(entry, 'Missing browser source entry for ' + name)
+  const closure = engineGraph.follow([entry])
+  assert.deepEqual(closure.unresolved, [], 'Inspect unresolved upstream imports for ' + name)
+  return { ...ref, entry, license: manifest.license, ...closure }
+}
+if (upstream)
+  assert.equal(
+    upstream.text('LICENSE').trim(),
+    text('packages/teloa/workbench/public/licenses/deepseek-harness.txt').trim(),
+    'Upstream copyright or license changed',
+  )
+const components = new Map(upstreamRoots.map((dir) => [dir, inspectUpstream(dir)]))
+const rows = []
+for (const chapter of chapters) {
+  for (const line of text(decisions + chapter + '.md').split('\n')) {
+    const cell = line.split('|')[1]?.trim()
+    const match = cell?.match(/^([WCTBLMS]\d{2}) /)
+    if (!match) continue
+    const id = match[1]
+    const primaries = [...cell.matchAll(/`([^`]+)`/g)].map((m) =>
+      m[1].startsWith('packages/') ? m[1] + '/index.ts' : oldClient + m[1],
+    )
+    assert.ok(primaries.length)
+    const sources = graph.follow(primaries)
+    assert.deepEqual(sources.unresolved, [], 'Inspect unresolved row imports for ' + id)
+    const sourceSet = new Set(sources.files)
+    const targets = targetRows[id].map((name) => newClient + name)
+    for (const target of targets)
+      assert.ok(inputs.has(target), 'Missing Vite input for ' + id + ': ' + target)
+    const familyNames = [...families.keys()].filter(
+      (name) => name === '壳' || cell.split('DSH')[1]?.includes(name),
+    )
+    rows.push({
+      id,
+      chapter,
+      primaries,
+      targets,
+      families: familyNames,
+      outsideHostClosure: primaries.filter((p) => !hostSources.has(p)),
+      hostRegistrations: host.slots.filter((slot) => sourceSet.has(slot.componentSource)),
+      ...sources,
+    })
+  }
+}
+assert.deepEqual(rows.map((r) => r.id).sort(), Object.keys(targetRows).sort())
+assert.equal(rows.length, 53)
+const selected = values.row && rows.find((r) => r.id === values.row.toUpperCase())
+if (values.row && !selected) throw Error('Unknown migration row ' + values.row)
+const overview = {
+  baseline,
+  dsh: pinned.commit,
+  upstreamSourceChecked: Boolean(upstream),
+  views: viewNames,
+  contextExtension: JSON.parse(snapshot.text('packages/bundle/package.json')).dependencies[
+    'dsh-context'
+  ],
+  hostServices: injected.map((name) => ({ name, version: lock.versions[name] })),
+  hostFiles: host.files.length,
+  registrations: host.slots.length,
+  pages: rows.length,
+  primaryFiles: new Set(rows.flatMap((r) => r.primaries)).size,
+  rowsWithTargets: rows.filter((r) => r.targets.length).length,
+  rowsWithoutTargets: rows.filter((r) => !r.targets.length).map((r) => r.id),
+}
+if (values.slots) {
+  console.log(JSON.stringify({ baseline, slots: host.slots }, null, 2))
+} else if (selected) {
+  const dirs = [...new Set(selected.families.flatMap((name) => families.get(name)))]
+  console.log(
+    JSON.stringify(
+      {
+        baseline,
+        dsh: pinned.commit,
+        page: selected,
+        upstream: dirs.map((dir) => components.get(dir)),
+      },
+      null,
+      2,
+    ),
+  )
+} else if (values.json) {
+  console.log(
+    JSON.stringify({ ...overview, rows, host, upstream: [...components.values()] }, null, 2),
+  )
+} else {
+  console.log(JSON.stringify(overview, null, 2))
+}
