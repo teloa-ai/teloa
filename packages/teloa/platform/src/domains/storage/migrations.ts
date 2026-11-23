@@ -343,6 +343,12 @@ const migrations = [
    CREATE TABLE background_decisions(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,digest text NOT NULL,action text NOT NULL,actor uuid NOT NULL REFERENCES deployment_users,reason text NOT NULL,receipt jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),PRIMARY KEY(workspace_id,request_id));
    ALTER TABLE work_turns ADD COLUMN stop_requested_at timestamptz, ADD COLUMN stop_check_at timestamptz;
    ALTER TABLE work_operations ADD COLUMN held_by_pause boolean NOT NULL DEFAULT false;`,
+  `CREATE TABLE work_plan_budgets(plan_id uuid PRIMARY KEY REFERENCES team_resources,rounds integer CHECK(rounds>=0),auto_ceiling integer CHECK(auto_ceiling>=rounds),
+    assignment jsonb NOT NULL DEFAULT '{"rounds":4,"autoCeiling":null}',version integer NOT NULL DEFAULT 1);
+   INSERT INTO work_plan_budgets(plan_id) SELECT DISTINCT plan_id FROM work_assignments;
+   ALTER TABLE work_budget_decisions ADD COLUMN plan_id uuid REFERENCES team_resources, ADD COLUMN policy jsonb;
+   ALTER TABLE work_turns ADD COLUMN admitted_versions integer[], ADD COLUMN quota_scope text;
+   CREATE INDEX work_assignment_plan ON work_assignments(plan_id,task_id);`,
 ]
 
 export async function migrate(client: PoolClient) {

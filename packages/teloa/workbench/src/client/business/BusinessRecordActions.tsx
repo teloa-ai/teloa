@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import {
   recordAssignment,
+  assignmentBudget,
+  type AssignmentBudget,
+  type PlanBudgetView,
   type AssignmentAction,
   type AssignmentSummary,
   type BusinessFact,
@@ -10,6 +13,8 @@ import {
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { TaskCompletion } from '../work/TaskCompletion.tsx'
+import { WorkBudgetFields } from '../work/WorkBudgetFields.tsx'
+import { WorkBudgetPanel } from '../work/WorkBudgetPanel.tsx'
 import { RequestStatus, useBusinessRead } from './read.tsx'
 import base from '../work/TaskPage.module.css'
 import css from './BusinessPage.module.css'
@@ -51,6 +56,11 @@ function ActionForm({
   )
   const path = '/api/teams/' + fact.teamId + '/assignments',
     action = actions.find((a) => a.id === selected)
+  const defaults = useBusinessRead<PlanBudgetView>(
+    plan ? '/api/teams/' + fact.teamId + '/plans/' + plan + '/budget' : null,
+  )
+  const [chosenBudget, setChosenBudget] = useState<AssignmentBudget>()
+  const budget = chosenBudget ?? defaults.data?.assignment
   const assigned = useBusinessRead<{ tasks: AssignmentSummary[] }>(
     path + '?record=' + encodeURIComponent(fact.recordId),
     revision,
@@ -79,6 +89,7 @@ function ActionForm({
       setInspected(task.taskId)
       setSelected('')
       setPlan('')
+      setChosenBudget(undefined)
       setGoal('')
       setRevision((r) => r + 1)
     } catch (e) {
@@ -108,6 +119,7 @@ function ActionForm({
               onClick={() => {
                 setSelected(a.id === selected ? '' : a.id)
                 setPlan('')
+                setChosenBudget(undefined)
                 setError('')
               }}
             >
@@ -146,13 +158,14 @@ function ActionForm({
               onSubmit={(e) => {
                 e.preventDefault()
                 const choice = action.assignees.find((p) => p.planId === plan && p.available)
-                if (choice)
+                if (choice && budget && assignmentBudget.safeParse(budget).success)
                   void submit({
                     requestId: crypto.randomUUID(),
                     factId: fact.id,
                     planId: choice.planId,
                     action: 'assign',
                     goal: goal.trim(),
+                    budget,
                     via: {
                       actionId: action.id,
                       actionVersionId: action.versionId,
@@ -175,7 +188,14 @@ function ActionForm({
               </label>
               <label>
                 {t('continuous.form.selectSavedRole')}
-                <select required value={plan} onChange={(e) => setPlan(e.target.value)}>
+                <select
+                  required
+                  value={plan}
+                  onChange={(e) => {
+                    setPlan(e.target.value)
+                    setChosenBudget(undefined)
+                  }}
+                >
                   <option value="">{t('continuous.form.selectRole')}</option>
                   {action.assignees.map((p) => (
                     <option key={p.planId} value={p.planId} disabled={!p.available}>
@@ -184,8 +204,24 @@ function ActionForm({
                   ))}
                 </select>
               </label>
+              {plan &&
+                (budget ? (
+                  <WorkBudgetFields
+                    key={plan}
+                    value={budget}
+                    onChange={setChosenBudget}
+                    legend={t('planWork.budget.newTitle')}
+                  />
+                ) : (
+                  <RequestStatus error={defaults.error} />
+                ))}
               <footer className={base.buttons}>
-                <button type="submit" disabled={busy || !goal.trim() || !plan}>
+                <button
+                  type="submit"
+                  disabled={
+                    busy || !goal.trim() || !budget || !assignmentBudget.safeParse(budget).success
+                  }
+                >
                   {t('business.task.create')}
                 </button>
               </footer>
@@ -219,6 +255,11 @@ function ActionForm({
               team={fact.teamId}
               taskId={detail.data.taskId}
               basis={{ factId: fact.id, recordVersionId: fact.recordVersionId }}
+            />
+            <WorkBudgetPanel
+              key={detail.data.taskId + '-budget'}
+              team={fact.teamId}
+              taskId={detail.data.taskId}
             />
           </section>
         ) : (

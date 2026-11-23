@@ -1,0 +1,252 @@
+import { useState } from 'react'
+import {
+  assignmentBudget,
+  type AssignmentBudget,
+  type PlanBudgetView,
+  type QuotaScope,
+  type StoredBudget,
+  type WorkCapacityView,
+  type WorkRunsView,
+} from '@teloa/protocol'
+import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { RequestStatus, useBusinessRead } from '../business/read.tsx'
+import { useI18n } from '../i18n/provider.tsx'
+import { WorkBudgetFields } from './WorkBudgetFields.tsx'
+import css from './TaskPage.module.css'
+import panel from './WorkBudgetPanel.module.css'
+
+type Settings = {
+  scope: QuotaScope
+  path: string
+  policy: StoredBudget
+  issued: number
+  reserved: number
+  assignment?: AssignmentBudget
+  capacity?: WorkCapacityView
+}
+function BudgetForm({ settings, refresh }: { settings: Settings; refresh: () => void }) {
+  const { t } = useI18n()
+  const [draft, setDraft] = useState<AssignmentBudget>(),
+    [nextAssignment, setNextAssignment] = useState<AssignmentBudget>()
+  const [checked, setChecked] = useState<number | null>(null),
+    [error, setError] = useState(''),
+    [notice, setNotice] = useState(''),
+    [busy, setBusy] = useState(false)
+  const { scope, policy, assignment, capacity } = settings
+  const label = t(
+    scope === 'plan'
+      ? 'quota.plan'
+      : scope === 'workspace'
+        ? 'planWork.budget.owner'
+        : 'planWork.budget.account',
+  )
+  const value = draft ?? { rounds: policy.rounds, autoCeiling: policy.autoCeiling }
+  const future = nextAssignment ?? assignment
+  const valid =
+    assignmentBudget.safeParse(value).success &&
+    (!future || assignmentBudget.safeParse(future).success)
+  async function save() {
+    if (busy || checked !== policy.version || !valid) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const input = capacity
+        ? {
+            expectedVersion: policy.version,
+            totalRounds: value.rounds,
+            concurrent: capacity.concurrent,
+            perNode: capacity.perNode,
+            queueLimit: capacity.queueLimit,
+          }
+        : scope === 'plan'
+          ? { expectedVersion: policy.version, ...value, assignment: future }
+          : { expectedVersion: policy.version, ...value }
+      await teamRequest(settings.path, 'PUT', input)
+      setDraft(undefined)
+      setNextAssignment(undefined)
+      setNotice(t('planWork.budget.saved', { scope: label, version: policy.version + 1 }))
+    } catch (e) {
+      setError(
+        e instanceof TeamRequestError && e.status === 409
+          ? t('planWork.budget.newConflict')
+          : (e as Error).message,
+      )
+    } finally {
+      setChecked(null)
+      setBusy(false)
+      refresh()
+    }
+  }
+  return (
+    <form
+      className={css.form}
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save()
+      }}
+    >
+      <p className={panel.hint}>
+        {t('quota.used', { issued: settings.issued, reserved: settings.reserved })}
+      </p>
+      <WorkBudgetFields
+        value={value}
+        automatic={scope !== 'workspace'}
+        legend={label}
+        onChange={(v) => {
+          setDraft(v)
+          setChecked(null)
+          setNotice('')
+        }}
+      />
+      {future && (
+        <WorkBudgetFields
+          value={future}
+          legend={t('planWork.budget.newTitle')}
+          onChange={(v) => {
+            setNextAssignment(v)
+            setChecked(null)
+            setNotice('')
+          }}
+        />
+      )}
+      <label className={panel.confirm}>
+        <input
+          type="checkbox"
+          checked={checked === policy.version}
+          onChange={(e) => setChecked(e.target.checked ? policy.version : null)}
+        />
+        {t('planWork.budget.confirm')}
+      </label>
+      <div className={css.buttons}>
+        <button type="submit" disabled={busy || !valid || checked !== policy.version}>
+          {t('planWork.budget.save')}
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+    </form>
+  )
+}
+export function PlanQuotaSettings({ team, plan }: { team: string; plan: string }) {
+  const path = '/api/teams/' + team + '/plans/' + plan + '/budget'
+  const [revision, setRevision] = useState(0),
+    { data, error } = useBusinessRead<PlanBudgetView>(path, revision, true)
+  return data ? (
+    <BudgetForm
+      key={path}
+      settings={{
+        scope: 'plan',
+        path,
+        policy: data,
+        assignment: data.assignment,
+        issued: data.issued,
+        reserved: data.reserved,
+      }}
+      refresh={() => setRevision((v) => v + 1)}
+    />
+  ) : (
+    <RequestStatus error={error} />
+  )
+}
+function QuotaDetails({
+  team,
+  taskId,
+  revision,
+  runs,
+  turnId,
+  refresh,
+}: {
+  team: string
+  taskId: string
+  revision: number
+  runs: WorkRunsView
+  turnId?: string | undefined
+  refresh: () => void
+}) {
+  const { t } = useI18n()
+  const [selected, setSelected] = useState<QuotaScope>()
+  const scope = selected ?? runs.turns.find((u) => u.id === turnId)?.quotaScope ?? 'work'
+  const capacity = useBusinessRead<WorkCapacityView>(
+    scope === 'workspace' ? '/api/work-capacity' : null,
+    revision,
+    true,
+  )
+  const base = '/api/teams/' + team + '/assignments/' + taskId
+  const settings: Settings | undefined =
+    scope === 'work'
+      ? {
+          scope,
+          path: base + '/budget',
+          policy: runs.budget,
+          issued: runs.issued,
+          reserved: runs.reserved,
+        }
+      : scope === 'workspace' && capacity.data
+        ? {
+            scope,
+            path: '/api/work-capacity',
+            policy: {
+              rounds: capacity.data.totalRounds,
+              autoCeiling: null,
+              version: capacity.data.version,
+            },
+            issued: capacity.data.issued,
+            reserved: capacity.data.reserved,
+            capacity: capacity.data,
+          }
+        : undefined
+  return (
+    <>
+      <label>
+        {t('planWork.budget.scope')}
+        <select value={scope} onChange={(e) => setSelected(e.target.value as QuotaScope)}>
+          <option value="work">{t('planWork.budget.account')}</option>
+          <option value="plan">{t('quota.plan')}</option>
+          <option value="workspace">{t('planWork.budget.owner')}</option>
+        </select>
+      </label>
+      {scope === 'plan' ? (
+        <PlanQuotaSettings team={team} plan={runs.task.planId} />
+      ) : settings ? (
+        <BudgetForm key={scope} settings={settings} refresh={refresh} />
+      ) : (
+        <RequestStatus error={capacity.error} />
+      )}
+    </>
+  )
+}
+export function WorkBudgetPanel({
+  team,
+  taskId,
+  turnId,
+}: {
+  team: string
+  taskId: string
+  turnId?: string | undefined
+}) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(!!turnId),
+    [revision, setRevision] = useState(0)
+  const path = '/api/teams/' + team + '/assignments/' + taskId + '/runs',
+    read = useBusinessRead<WorkRunsView>(open ? path : null, revision, true)
+  return (
+    <details className={panel.panel} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{t('planWork.budget.title')}</summary>
+      {open &&
+        (read.data ? (
+          <QuotaDetails
+            key={taskId}
+            team={team}
+            taskId={taskId}
+            revision={revision}
+            runs={read.data}
+            refresh={() => setRevision((v) => v + 1)}
+            turnId={turnId}
+          />
+        ) : (
+          <RequestStatus error={read.error} />
+        ))}
+    </details>
+  )
+}

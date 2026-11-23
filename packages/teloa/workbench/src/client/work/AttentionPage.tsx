@@ -20,6 +20,7 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { WorkApproval } from '../conversation/approval/WorkApproval.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { TaskCompletion } from './TaskCompletion.tsx'
+import { WorkBudgetPanel } from './WorkBudgetPanel.tsx'
 import directory from '../DirectoryPane.module.css'
 import css from './TaskPage.module.css'
 import card from './AttentionDecisionCard.module.css'
@@ -280,6 +281,14 @@ export default function AttentionPage({
               </dl>
               {selected.sourceKind === 'tool-approval' && (
                 <ApprovalDetail id={selected.sourceId} revision={revision} refresh={refresh} />
+              )}
+              {selected.sourceKind === 'work-quota' && selected.teamId && selected.taskId && (
+                <WorkBudgetPanel
+                  key={selected.sourceId}
+                  team={selected.teamId}
+                  taskId={selected.taskId}
+                  turnId={selected.sourceId}
+                />
               )}
               {selected.sourceKind === 'work-report' &&
                 selected.teamId &&

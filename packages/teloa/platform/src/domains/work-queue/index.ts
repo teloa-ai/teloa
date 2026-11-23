@@ -1,6 +1,8 @@
 import { backgroundPaused } from '../background-control/index.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
+import type { AssignmentBudget } from '@teloa/protocol'
+import { initializeWorkBudget } from '../work-quotas/index.ts'
 import type { Binding, PersistentEvent } from '@teloa/protocol/node'
 import { ControlError } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
@@ -29,6 +31,7 @@ export type TurnState = {
   stop_requested_at: Date | null
   claim_digest: string | null
   input_digest: string | null
+  admitted_versions: number[] | null
 }
 export const terminalTurn = (status: TurnStatus) =>
   ['done', 'blocked', 'cancelled'].includes(status)
@@ -43,6 +46,7 @@ export async function queueTurn(
     version: number
     reportId?: string
     origin: string
+    budget?: AssignmentBudget
   },
 ) {
   await client.query('INSERT INTO work_capacity(workspace_id)VALUES($1)ON CONFLICT DO NOTHING', [
@@ -61,9 +65,7 @@ export async function queueTurn(
     )
   ).rows[0]!.n
   if (count >= limit && input.origin === 'initial') throw new HttpError(429, 'work_queue_full')
-  await client.query('INSERT INTO work_budgets(task_id)VALUES($1)ON CONFLICT DO NOTHING', [
-    input.task,
-  ])
+  await initializeWorkBudget(client, input.workspace, input.task, input.budget)
   await client.query(
     'INSERT INTO work_turns(id,workspace_id,team_id,task_id,employee_id,purpose,base_version,report_id,origin,status,reason)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)ON CONFLICT(task_id,origin)DO NOTHING',
     [
@@ -206,7 +208,10 @@ export class TurnAdmission {
   async advance(id: string, runId: string) {
     return this.db.transaction(async (client) => {
       const turn = (
-        await client.query<TurnState>('SELECT * FROM work_turns WHERE id=$1 FOR UPDATE', [id])
+        await client.query<TurnState>(
+          'SELECT u.* FROM work_tasks t JOIN work_turns u ON u.task_id=t.id WHERE u.id=$1 FOR NO KEY UPDATE OF t,u',
+          [id],
+        )
       ).rows[0]
       if (!turn) throw new Error('Unknown team execution')
       const save = await client.query(
@@ -221,14 +226,27 @@ export class TurnAdmission {
       }
       if (turn.status !== 'queued') return { state: 'waiting' as const }
       const config = (
-        await client.query<{ total_rounds: number | null; concurrent: number; per_node: number }>(
-          'SELECT * FROM work_capacity WHERE workspace_id=$1 FOR UPDATE',
-          [turn.workspace_id],
-        )
+        await client.query<{
+          total_rounds: number | null
+          concurrent: number
+          per_node: number
+          version: number
+        }>('SELECT * FROM work_capacity WHERE workspace_id=$1 FOR UPDATE', [turn.workspace_id])
       ).rows[0]!
       const work = (
-        await client.query<{ state: string; rounds: number | null; auto_ceiling: number | null }>(
-          'SELECT t.state,b.rounds,b.auto_ceiling FROM work_tasks t JOIN work_budgets b ON b.task_id=t.id WHERE t.id=$1',
+        await client.query<{
+          state: string
+          rounds: number | null
+          auto_ceiling: number | null
+          version: number
+          plan_id: string
+          plan_rounds: number | null
+          plan_ceiling: number | null
+          plan_version: number
+        }>(
+          `SELECT t.state,b.rounds,b.auto_ceiling,b.version,p.plan_id,p.rounds AS plan_rounds,p.auto_ceiling AS plan_ceiling,p.version AS plan_version
+          FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id JOIN work_plan_budgets p ON p.plan_id=a.plan_id
+          JOIN work_budgets b ON b.task_id=t.id WHERE t.id=$1 FOR NO KEY UPDATE OF b,p`,
           [turn.task_id],
         )
       ).rows[0]!
@@ -245,6 +263,7 @@ export class TurnAdmission {
         await client.query<{
           global: number
           local: number
+          plan: number
           active: number
           on_node: number
           earlier: boolean
@@ -252,23 +271,31 @@ export class TurnAdmission {
           `SELECT
         count(*) FILTER(WHERE issued_at IS NOT NULL OR status='ready')::int AS global,
         count(*) FILTER(WHERE task_id=$2 AND (issued_at IS NOT NULL OR status='ready'))::int AS local,
+        count(*) FILTER(WHERE (issued_at IS NOT NULL OR status='ready') AND EXISTS(SELECT 1 FROM work_assignments a WHERE a.task_id=work_turns.task_id AND a.plan_id=$5))::int AS plan,
         count(*) FILTER(WHERE status='ready' OR (issued_at IS NOT NULL AND finished_at IS NULL AND status IN('running','cancelled')))::int AS active,
         count(*) FILTER(WHERE (status='ready' OR (issued_at IS NOT NULL AND finished_at IS NULL AND status IN('running','cancelled'))) AND node_id=$3)::int AS on_node,
         COALESCE(bool_or(status='queued' AND node_online AND node_id=$3 AND reason IS DISTINCT FROM 'work_quota' AND NOT EXISTS(SELECT 1 FROM work_tasks t WHERE t.id=work_turns.task_id AND t.state='paused') AND (created_at,id)<(SELECT created_at,id FROM work_turns WHERE id=$4)),false) AS earlier
         FROM work_turns WHERE workspace_id=$1`,
-          [turn.workspace_id, turn.task_id, turn.node_id, id],
+          [turn.workspace_id, turn.task_id, turn.node_id, id, work.plan_id],
         )
       ).rows[0]!
       if (usage.active >= config.concurrent || usage.on_node >= config.per_node || usage.earlier)
         return waiting
       const needsGlobal = config.total_rounds !== null && usage.global >= config.total_rounds
-      let needsWork = work.rounds !== null && usage.local >= work.rounds
-      if (
-        !needsGlobal &&
-        needsWork &&
-        work.auto_ceiling !== null &&
-        usage.local < work.auto_ceiling
-      ) {
+      const needsWork = work.rounds !== null && usage.local >= work.rounds
+      const needsPlan = work.plan_rounds !== null && usage.plan >= work.plan_rounds
+      const workBlocked =
+        needsWork && (work.auto_ceiling === null || usage.local >= work.auto_ceiling)
+      const planBlocked =
+        needsPlan && (work.plan_ceiling === null || usage.plan >= work.plan_ceiling)
+      const quotaScope = needsGlobal
+        ? 'workspace'
+        : planBlocked
+          ? 'plan'
+          : workBlocked
+            ? 'work'
+            : null
+      if (!quotaScope && needsWork) {
         await client.query('UPDATE work_budgets SET rounds=$2,version=version+1 WHERE task_id=$1', [
           turn.task_id,
           usage.local + 1,
@@ -277,9 +304,24 @@ export class TurnAdmission {
           "INSERT INTO work_budget_decisions(task_id,workspace_id,turn_id,kind,previous_value,next_value)VALUES($1,$2,$3,'automatic',$4,$5)",
           [turn.task_id, turn.workspace_id, id, work.rounds, usage.local + 1],
         )
-        needsWork = false
+        work.version++
       }
-      if (needsGlobal || needsWork) {
+      if (!quotaScope && needsPlan) {
+        await client.query(
+          'UPDATE work_plan_budgets SET rounds=$2,version=version+1 WHERE plan_id=$1',
+          [work.plan_id, usage.plan + 1],
+        )
+        await client.query(
+          "INSERT INTO work_budget_decisions(plan_id,workspace_id,turn_id,kind,previous_value,next_value)VALUES($1,$2,$3,'automatic_plan',$4,$5)",
+          [work.plan_id, turn.workspace_id, id, work.plan_rounds, usage.plan + 1],
+        )
+        work.plan_version++
+      }
+      if (quotaScope) {
+        await client.query(
+          'UPDATE work_turns SET quota_scope=$2 WHERE id=$1 AND quota_scope IS DISTINCT FROM $2',
+          [id, quotaScope],
+        )
         if (turn.reason !== 'work_quota') {
           await client.query("UPDATE work_turns SET reason='work_quota' WHERE id=$1", [id])
           await client.query("UPDATE work_tasks SET state='waiting' WHERE id=$1", [turn.task_id])
@@ -291,7 +333,10 @@ export class TurnAdmission {
         }
         return { state: 'waiting' as const }
       }
-      await client.query("UPDATE work_turns SET status='ready',reason=NULL WHERE id=$1", [id])
+      await client.query(
+        "UPDATE work_turns SET status='ready',reason=NULL,quota_scope=NULL,admitted_versions=$2 WHERE id=$1",
+        [id, [config.version, work.plan_version, work.version]],
+      )
       if (turn.reason === 'work_quota')
         await client.query("UPDATE work_tasks SET state=$2 WHERE id=$1 AND state='waiting'", [
           turn.task_id,

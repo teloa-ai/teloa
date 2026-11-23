@@ -203,6 +203,7 @@ export class RecordPlans {
     route: Route,
     fact: BusinessFact,
     action: 'automatic' | RecordAssignment['action'],
+    budget?: RecordAssignment['budget'],
   ): Promise<Decision> {
     await this.lockRecord(client, fact)
     const store = this.ctx.assignments
@@ -243,7 +244,7 @@ export class RecordPlans {
     const linked = existing ?? (keepPrior ? prior : undefined)
     const task = linked
       ? await store.attach(client, linked, fact, manual)
-      : await store.create(client, owner, fact, route, prior, manual)
+      : await store.create(client, owner, fact, route, prior, manual, budget)
     return { outcome: 'assigned', reason: linked ? 'existing_round' : null, taskId: task.taskId }
   }
   async manual(owner: TeamScope, team: string, input: RecordAssignment) {
@@ -287,7 +288,7 @@ export class RecordPlans {
         )
           throw new HttpError(409, 'business_action_changed')
       }
-      const result = await this.dispatch(client, owner, route, fact, input.action)
+      const result = await this.dispatch(client, owner, route, fact, input.action, input.budget)
       if (!result.taskId) throw new HttpError(409, 'assignment_unavailable')
       await client.query(
         'INSERT INTO work_assignment_requests(team_id,request_id,input_digest,task_id,goal,action_version)VALUES($1,$2,$3,$4,$5,$6)',

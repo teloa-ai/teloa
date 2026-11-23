@@ -155,6 +155,9 @@ jobs:
       - name: Pause running background work and resume from the stored checkpoint
         if: matrix.suite == 'bindings' && matrix.shard == 3
         run: pnpm test:background-control
+
+      - name: Verify assignment and plan limits
+        run: pnpm test:work-quotas
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.suite == 'bindings' && matrix.shard == 1
         env:

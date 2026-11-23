@@ -18,7 +18,8 @@ import {
 import type { DeliveryCommand } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { saveExecutionMessage } from '../conversations/index.ts'
-import { blockTurn, signalTurn, type TurnState } from '../work-queue/index.ts'
+import { blockTurn, releaseUnissued, signalTurn, type TurnState } from '../work-queue/index.ts'
+import { reservationCurrent } from '../work-quotas/index.ts'
 import { turnPrompt, turnScope } from './inputs.ts'
 
 export class TeamWorkRuns {
@@ -110,7 +111,7 @@ export class TeamWorkRuns {
       throw new HttpError(403, 'turn_proof_required')
     const path = '/node/turns/' + id + '/input',
       digest = sha256(canonicalJson(key.data))
-    return this.ctx.database.transaction(async (client) => {
+    const response = await this.ctx.database.transaction(async (client) => {
       const row = (
         await client.query<TurnState & { node_key: string; token: string; owner: string }>(
           `SELECT u.*,n.public_key AS node_key,c.id AS token,n.owner_id AS owner FROM work_turns u JOIN node_bindings n ON n.node_id=u.node_id AND n.team_id=u.team_id AND n.workspace_id=u.workspace_id AND n.revoked_at IS NULL
@@ -127,6 +128,14 @@ export class TeamWorkRuns {
         (row.claim_digest && row.claim_digest !== digest)
       )
         throw new HttpError(409, 'turn_claim_unavailable')
+      if (
+        !row.issued_at &&
+        !(await reservationCurrent(client, row.task_id, row.workspace_id, row.admitted_versions))
+      ) {
+        await releaseUnissued(client, [row.id])
+        await signalTurn(client, row.id)
+        return null
+      }
       const owner = { userId: row.owner, workspace: { id: row.workspace_id } }
       const { task, model } = await turnScope(this.ctx, client, owner, row)
       const prompt = await turnPrompt(this.ctx, client, owner, task, row)
@@ -176,6 +185,8 @@ export class TeamWorkRuns {
         proof: requestProof(this.key!, row.token, 'RESPONSE', path, sha256(envelope)),
       }
     })
+    if (!response) throw new HttpError(425, 'turn_limit_changed')
+    return response
   }
   async finish() {
     return this.ctx.database.transaction(async (client) => {

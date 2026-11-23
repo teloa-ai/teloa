@@ -1,21 +1,15 @@
 import type { Context } from 'cordis'
-import type { PoolClient } from 'pg'
 import type { AssignmentControl, WorkCapacity, WorkBudget } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import { queueTurn, releaseUnissued, retireTurns, signalTurn } from '../work-queue/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
+import { wakeBudgetWaiters } from '../work-quotas/index.ts'
 
 const limits =
   'total_rounds AS "totalRounds",concurrent,per_node AS "perNode",queue_limit AS "queueLimit",version'
 const budgetCols = 'rounds,auto_ceiling AS "autoCeiling",version'
-async function wake(client: PoolClient, workspace: string, task?: string) {
-  await client.query(
-    `INSERT INTO workflow_notifications(execution_id,kind) SELECT execution_id,'refresh' FROM work_turns WHERE workspace_id=$1 AND ($2::uuid IS NULL OR task_id=$2) AND status='queued' AND execution_id IS NOT NULL`,
-    [workspace, task ?? null],
-  )
-}
 export class WorkControls {
   private readonly ctx: Context
   constructor(ctx: Context) {
@@ -49,7 +43,7 @@ export class WorkControls {
           "INSERT INTO work_budget_decisions(workspace_id,kind,previous_value,next_value,actor)VALUES($1,'owner_total',$2,$3,$4)",
           [owner.workspace.id, current.total_rounds, input.totalRounds, owner.userId],
         )
-        await wake(client, owner.workspace.id)
+        await wakeBudgetWaiters(client, owner.workspace.id)
       }
       const config = (
         await client.query('SELECT ' + limits + ' FROM work_capacity WHERE workspace_id=$1', [
@@ -85,7 +79,7 @@ export class WorkControls {
           "INSERT INTO work_budget_decisions(task_id,workspace_id,kind,previous_value,next_value,actor)VALUES($1,$2,'owner_work',$3,$4,$5)",
           [task, owner.workspace.id, old.rounds, input.rounds, owner.userId],
         )
-        await wake(client, owner.workspace.id, task)
+        await wakeBudgetWaiters(client, owner.workspace.id, task)
       }
       const budget = (
         await client.query('SELECT ' + budgetCols + ' FROM work_budgets WHERE task_id=$1', [task])
@@ -93,7 +87,7 @@ export class WorkControls {
       const turns = (
         await client.query(
           `SELECT u.id,u.employee_id AS "employeeId",u.node_id AS "nodeId",u.model_id AS "modelId",u.purpose,u.base_version AS "baseVersion",
-        u.report_id AS "reportId",u.status,u.reason,u.usage,u.issued_at AS "issuedAt",u.finished_at AS "finishedAt",u.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId"
+        u.report_id AS "reportId",u.status,u.reason,u.quota_scope AS "quotaScope",u.usage,u.issued_at AS "issuedAt",u.finished_at AS "finishedAt",u.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId"
         FROM work_turns u LEFT JOIN executions e ON e.id=u.execution_id WHERE u.task_id=$1 ORDER BY u.created_at DESC,u.id DESC LIMIT 100`,
           [task],
         )

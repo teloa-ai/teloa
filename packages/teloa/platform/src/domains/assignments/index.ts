@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import type { AssignmentSummary, BusinessFact, ReviewMethod } from '@teloa/protocol'
+import type {
+  AssignmentBudget,
+  AssignmentSummary,
+  BusinessFact,
+  ReviewMethod,
+} from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
 import type { Database } from '../storage/index.ts'
@@ -93,6 +98,7 @@ export class Assignments {
     route: AssignmentRoute,
     prior: AssignmentSummary | undefined,
     manual: boolean,
+    budget?: AssignmentBudget,
   ) {
     const id = randomUUID(),
       conversation = randomUUID()
@@ -132,6 +138,7 @@ export class Assignments {
       purpose: 'submit',
       version: 0,
       origin: 'initial',
+      ...(budget ? { budget } : {}),
     })
     return this.attach(client, task, fact, false)
   }

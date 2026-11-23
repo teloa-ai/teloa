@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { assignmentBudget } from './turns.ts'
 
 export const recordAssignment = z.strictObject({
   requestId: z.uuid(),
@@ -6,6 +7,7 @@ export const recordAssignment = z.strictObject({
   factId: z.uuid(),
   action: z.enum(['assign', 'recheck', 'backfill']),
   goal: z.string().trim().min(1).max(8000).optional(),
+  budget: assignmentBudget.optional(),
   via: z
     .strictObject({
       actionId: z.uuid(),
