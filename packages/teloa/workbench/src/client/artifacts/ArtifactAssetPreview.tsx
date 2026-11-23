@@ -10,8 +10,18 @@ import css from './ArtifactAssetPreview.module.css'
 
 type Props = { file: BusinessEvidence; employee: string | null }
 const previewLimit = 8 * 1024 * 1024
-const pathFor = ({ file, employee }: Props) =>
-  scopePath('/api/teams/' + file.teamId + '/evidence/' + file.id + '/content', employee)
+export const evidenceDownloadPath = ({ file, employee }: Props) =>
+  scopePath(
+    file.shared
+      ? '/api/handoffs/' +
+          file.shared.handoffId +
+          '/editions/' +
+          file.shared.editionId +
+          '/files/' +
+          file.id
+      : '/api/teams/' + file.teamId + '/evidence/' + file.id + '/content',
+    employee,
+  )
 
 async function readPreview(path: string, bytes: number, digest: string, signal: AbortSignal) {
   const response = await fetch(path, { signal, credentials: 'same-origin', cache: 'no-store' })
@@ -41,7 +51,11 @@ async function readPreview(path: string, bytes: number, digest: string, signal: 
 export function ArtifactAssetDownload(props: Props) {
   const { locale } = useI18n()
   return (
-    <a className={css.download} download={artifactAssetName(props.file)} href={pathFor(props)}>
+    <a
+      className={css.download}
+      download={artifactAssetName(props.file)}
+      href={evidenceDownloadPath(props)}
+    >
       <Download size={16} aria-hidden="true" />
       {artifactAssetCopy(locale).download}
     </a>
@@ -51,7 +65,7 @@ export function ArtifactAssetDownload(props: Props) {
 export function ArtifactAssetPreview({ file, employee }: Props) {
   const { locale, t } = useI18n()
   const copy = artifactAssetCopy(locale)
-  const path = pathFor({ file, employee })
+  const path = evidenceDownloadPath({ file, employee })
   const { bytes, digest, title } = file
   const identity = JSON.stringify([path, digest, bytes, title])
   const [loaded, setLoaded] = useState<{

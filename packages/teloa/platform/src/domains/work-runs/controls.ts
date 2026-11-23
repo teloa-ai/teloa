@@ -132,6 +132,12 @@ export class WorkControls {
         return old.receipt
       }
       if (['cancelled', 'completed'].includes(task.state)) throw new HttpError(409, 'task_closed')
+      if (
+        input.action === 'resume' &&
+        (await client.query('SELECT 1 FROM work_handoff_holds WHERE source_task=$1', [taskId]))
+          .rowCount
+      )
+        throw new HttpError(409, 'handoff_results_pending')
       let state: typeof task.state
       if (input.action === 'cancel') {
         state = 'cancelled'
@@ -156,6 +162,8 @@ export class WorkControls {
             : task.ownerHandles
               ? 'running'
               : 'pending'
+        if (last?.status === 'submitted' && task.reviewer.kind !== 'employee')
+          await this.ctx.workDeliveries.attention(client, owner, task, last.id, true)
         const running = await client.query<{ id: string }>(
           "SELECT id FROM work_turns WHERE task_id=$1 AND status IN ('pending','queued','ready','running','received')",
           [taskId],
@@ -194,6 +202,9 @@ export class WorkControls {
         }
       }
       await client.query('UPDATE work_tasks SET state=$2 WHERE id=$1', [taskId, state])
+      if (input.action === 'cancel' && task.brief?.kind === 'handoff') {
+        await this.ctx.handoffAccess.cancelled(client, owner, task.brief.id, input.reason)
+      }
       await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
       if (state === 'cancelled') {
         await client.query(

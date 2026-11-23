@@ -33,6 +33,7 @@ import { MARKET_CATALOG_MESSAGE_ROWS } from './market-catalog.js'
 import { MARKET_COMPATIBILITY_ROWS } from './market-compatibility.js'
 import { MATERIAL_EDITION_ROWS } from './material-editions.js'
 import { TEAM_EXPORT_ROWS } from './team-export.js'
+import { WORK_HANDOFF_ROWS } from './work-handoffs.js'
 import { PROJECT_STAFFING_ROWS } from './project-staffing.js'
 import { GROUP_HISTORY_ROWS } from './group-history.js'
 import { CONNECTOR_MESSAGE_ROWS } from './connectors.js'
@@ -2217,6 +2218,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...TEAM_EXPORT_ROWS,
   ...GROUP_HISTORY_ROWS,
   ...PROJECT_STAFFING_ROWS,
+  ...WORK_HANDOFF_ROWS,
   ...CONNECTOR_MESSAGE_ROWS,
   ...WORKSPACE_SETTINGS_MESSAGE_ROWS,
   ...COLLABORATION_MESSAGE_ROWS,

@@ -6,6 +6,7 @@ import {
   collectionCapability,
   teamWorkCapability,
   evidenceWaitCapability,
+  handoffFilesCapability,
   stopTeamWorkCapability,
   teamActionCapability,
   operationCapability,
@@ -42,6 +43,7 @@ export class NodeGateway {
   private readonly collectors = new WeakSet<WebSocket>()
   private readonly acceptsStops = new WeakSet<WebSocket>()
   private readonly workers = new WeakSet<WebSocket>()
+  private readonly handoffFiles = new WeakSet<WebSocket>()
   private readonly evidenceWait = new WeakSet<WebSocket>()
   private readonly teamActions = new WeakSet<WebSocket>()
   private scanning = false
@@ -81,6 +83,10 @@ export class NodeGateway {
   supportsTeamActions(id: string) {
     const socket = this.connected.get(id)
     return !!socket && socket.readyState === WebSocket.OPEN && this.teamActions.has(socket)
+  }
+  supportsHandoffFiles(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.handoffFiles.has(socket)
   }
   supportsEvidenceWait(id: string) {
     const socket = this.socketFor(id)
@@ -182,7 +188,9 @@ export class NodeGateway {
           ...(pairing.binding.teamId && hello.capabilities.includes(teamWorkCapability)
             ? [
                 teamWorkCapability,
-                ...hello.capabilities.filter((c) => c === evidenceWaitCapability),
+                ...hello.capabilities.filter(
+                  (c) => c === evidenceWaitCapability || c === handoffFilesCapability,
+                ),
               ]
             : []),
           ...(pairing.binding.teamId && hello.capabilities.includes(collectionCapability)
@@ -211,6 +219,7 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
       if (negotiated.capabilities.includes(stopTeamWorkCapability)) this.acceptsStops.add(socket)
       if (negotiated.capabilities.includes(teamWorkCapability)) this.workers.add(socket)
+      if (negotiated.capabilities.includes(handoffFilesCapability)) this.handoffFiles.add(socket)
       if (negotiated.capabilities.includes(evidenceWaitCapability)) this.evidenceWait.add(socket)
       if (negotiated.capabilities.includes(collectionCapability)) this.collectors.add(socket)
       this.connected.set(hello.nodeId, socket)

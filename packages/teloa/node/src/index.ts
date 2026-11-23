@@ -30,6 +30,7 @@ import { NodeCollector } from './collector.ts'
 import { performTeamTurn } from './team-work.ts'
 import {
   evidenceWaitCapability,
+  handoffFilesCapability,
   teamWorkCapability,
   teamActionCapability,
 } from '@teloa/protocol/node'
@@ -127,7 +128,12 @@ export class TeloaNode {
         ...(fileOrigin && this.pairing.binding.teamId ? [teamActionCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [collectionCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId
-          ? [teamWorkCapability, stopTeamWorkCapability, evidenceWaitCapability]
+          ? [
+              teamWorkCapability,
+              stopTeamWorkCapability,
+              evidenceWaitCapability,
+              handoffFilesCapability,
+            ]
           : []),
       ],
     }

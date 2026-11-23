@@ -227,7 +227,14 @@ export class TurnAdmission {
       )
       if (!save.rowCount) throw new Error('Unrelated workflow run')
       if (terminalTurn(turn.status)) return { state: 'finished' as const }
-      if (await backgroundPaused(client, turn.workspace_id)) {
+      if (
+        (await backgroundPaused(client, turn.workspace_id)) ||
+        (
+          await client.query('SELECT 1 FROM work_handoff_holds WHERE source_task=$1', [
+            turn.task_id,
+          ])
+        ).rowCount
+      ) {
         if (turn.status === 'ready' && !turn.issued_at) await releaseUnissued(client, [turn.id])
         return { state: 'waiting' as const }
       }
@@ -284,7 +291,7 @@ export class TurnAdmission {
         count(*) FILTER(WHERE (issued_at IS NOT NULL OR status='ready') AND EXISTS(SELECT 1 FROM work_assignments a WHERE a.task_id=work_turns.task_id AND a.plan_id=$5))::int AS plan,
         count(*) FILTER(WHERE status='ready' OR (issued_at IS NOT NULL AND finished_at IS NULL AND status IN('running','cancelled','blocked')))::int AS active,
         count(*) FILTER(WHERE (status='ready' OR (issued_at IS NOT NULL AND finished_at IS NULL AND status IN('running','cancelled','blocked'))) AND node_id=$3)::int AS on_node,
-        COALESCE(bool_or(status='queued' AND node_online AND node_id=$3 AND coalesce(reason,'') NOT IN('work_quota','resource_busy') AND NOT EXISTS(SELECT 1 FROM work_tasks t WHERE t.id=work_turns.task_id AND t.state='paused') AND (created_at,id)<(SELECT created_at,id FROM work_turns WHERE id=$4)),false) AS earlier
+        COALESCE(bool_or(status='queued' AND node_online AND node_id=$3 AND coalesce(reason,'') NOT IN('work_quota','resource_busy') AND NOT EXISTS(SELECT 1 FROM work_tasks t WHERE t.id=work_turns.task_id AND t.state='paused') AND NOT EXISTS(SELECT 1 FROM work_handoff_holds h WHERE h.source_task=work_turns.task_id) AND (created_at,id)<(SELECT created_at,id FROM work_turns WHERE id=$4)),false) AS earlier
         FROM work_turns WHERE workspace_id=$1`,
           [turn.workspace_id, turn.task_id, turn.node_id, id, work.plan_id],
         )

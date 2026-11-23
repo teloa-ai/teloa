@@ -4,6 +4,7 @@ export interface ChatTurn {
   maxOutputTokens?: number
   onBilled?: (amount: import('../records/metering.ts').MoneyAmount) => void
   onUsage?: (usage: import('./team-work.ts').TurnUsage) => void
+  sharedFiles?: readonly { id: string; path: string; title: string }[]
   conversationId: string
   executionId: string
   text: string

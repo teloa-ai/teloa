@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import type { ServerResponse } from 'node:http'
+import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
@@ -203,26 +205,48 @@ export class EvidenceStore {
     })
   }
   async open(owner: TeamScope, team: string, id: string, employee: string | null) {
-    return this.ctx.database.transaction(async (client) => {
-      await requireTeam(client, owner, team)
-      const row = (
-        await client.query<Evidence & { stored_id: string }>(
-          'SELECT ' +
-            columns +
-            ',e.stored_id FROM business_evidence e WHERE e.team_id=$1 AND e.id::text=$2 AND e.complete',
-          [team, id],
-        )
-      ).rows[0]
-      if (!row) throw new HttpError(404, 'evidence_missing')
-      await this.scope(client, owner, team, row.recordId, row.recordVersionId, employee)
-      const stream = await this.ctx.files.content.verifiedStream({
-        id: row.stored_id,
-        bytes: row.bytes,
-        digest: row.digest,
-      })
-      return { title: row.title, bytes: row.bytes, digest: row.digest, stream }
-    })
+    return this.ctx.database.transaction((client) => this.openIn(client, owner, team, id, employee))
   }
+  async openIn(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    id: string,
+    employee: string | null,
+  ) {
+    await requireTeam(client, owner, team)
+    const row = (
+      await client.query<Evidence & { stored_id: string }>(
+        'SELECT ' +
+          columns +
+          ',e.stored_id FROM business_evidence e WHERE e.team_id=$1 AND e.id::text=$2 AND e.complete',
+        [team, id],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(404, 'evidence_missing')
+    await this.scope(client, owner, team, row.recordId, row.recordVersionId, employee)
+    const stream = await this.ctx.files.content.verifiedStream({
+      id: row.stored_id,
+      bytes: row.bytes,
+      digest: row.digest,
+    })
+    return { title: row.title, bytes: row.bytes, digest: row.digest, stream }
+  }
+}
+export async function sendEvidence(
+  response: ServerResponse,
+  result: { title: string; digest: string; bytes: number; stream: Readable },
+) {
+  response.writeHead(200, {
+    'content-type': 'application/octet-stream',
+    'content-length': result.bytes,
+    'content-digest': contentDigest(result.digest),
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'content-disposition':
+      "attachment; filename*=UTF-8''" + encodeURIComponent(result.title).replace(/'/g, '%27'),
+  })
+  await pipeline(result.stream, response)
 }
 declare module 'cordis' {
   interface Context {
@@ -261,16 +285,7 @@ export const evidencePlugin = {
           params.evidence!,
           url.searchParams.get('asEmployee'),
         )
-        response.writeHead(200, {
-          'content-type': 'application/octet-stream',
-          'content-length': result.bytes,
-          'content-digest': contentDigest(result.digest),
-          'cache-control': 'no-store',
-          'x-content-type-options': 'nosniff',
-          'content-disposition':
-            "attachment; filename*=UTF-8''" + encodeURIComponent(result.title).replace(/'/g, '%27'),
-        })
-        await pipeline(result.stream, response)
+        await sendEvidence(response, result)
       },
     )
   },

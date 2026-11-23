@@ -527,6 +527,29 @@ const migrations = [
      ADD CONSTRAINT work_report_origin CHECK(num_nonnulls(basis,occurrence_id,brief_id)=1),
      ADD FOREIGN KEY(task_id,brief_id) REFERENCES work_assignments(task_id,brief_id);
    CREATE INDEX work_brief_project ON work_briefs(project_id);`,
+  `ALTER TABLE work_briefs DROP CONSTRAINT work_briefs_kind_check,ALTER COLUMN project_id DROP NOT NULL,
+     ADD CONSTRAINT work_brief_kind CHECK((kind='project' AND project_id IS NOT NULL) OR kind='handoff');
+   CREATE TABLE work_handoffs(
+     id uuid PRIMARY KEY REFERENCES work_briefs,workspace_id uuid NOT NULL REFERENCES workspaces,
+     source_task uuid NOT NULL REFERENCES work_assignments,child_task uuid NOT NULL UNIQUE REFERENCES work_assignments,
+     sender_employee uuid REFERENCES team_employees,revision integer NOT NULL DEFAULT 1,settled_at timestamptz,
+     CHECK(source_task<>child_task));
+   CREATE INDEX work_handoffs_source ON work_handoffs(source_task,child_task);
+   CREATE TABLE work_handoff_holds(source_task uuid PRIMARY KEY REFERENCES work_assignments,previous_state text NOT NULL,
+     suspended_report uuid REFERENCES work_report_versions);
+   CREATE TABLE work_handoff_editions(id uuid PRIMARY KEY,handoff_id uuid NOT NULL REFERENCES work_handoffs,number integer NOT NULL,
+     fact_id uuid REFERENCES business_source_facts,field_names text[] NOT NULL,report_id uuid REFERENCES work_report_versions,
+     include_body boolean NOT NULL,active boolean NOT NULL DEFAULT true,UNIQUE(handoff_id,number));
+   CREATE TABLE work_handoff_files(edition_id uuid NOT NULL REFERENCES work_handoff_editions,evidence_id uuid NOT NULL REFERENCES business_evidence,
+     record_version uuid NOT NULL REFERENCES business_record_versions,digest text NOT NULL,active boolean NOT NULL DEFAULT true,
+     PRIMARY KEY(edition_id,evidence_id));
+   CREATE TABLE work_handoff_requests(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,digest text NOT NULL,
+     receipt jsonb NOT NULL,PRIMARY KEY(workspace_id,request_id));
+   CREATE TABLE work_handoff_events(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,handoff_id uuid NOT NULL REFERENCES work_handoffs,
+     kind text NOT NULL,reason text NOT NULL,report_id uuid REFERENCES work_report_versions,actor jsonb NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT clock_timestamp());
+   CREATE INDEX work_handoff_events_history ON work_handoff_events(handoff_id,id);
+   ALTER TABLE work_turns ADD COLUMN handoff_files jsonb;`,
 ]
 
 export async function migrate(client: PoolClient) {

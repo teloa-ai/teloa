@@ -14,6 +14,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import css from './TaskPage.module.css'
 import { ReportFollowUp } from './ReportFollowUp.tsx'
 import { directoryLink } from './directory-route.ts'
+import { evidenceDownloadPath } from '../artifacts/ArtifactAssetPreview.tsx'
 import { ReportPreviewButton } from '../artifacts/ArtifactReader.tsx'
 
 type WithoutRequest<T> = T extends { requestId: string } ? Omit<T, 'requestId'> : never
@@ -118,9 +119,9 @@ export function TaskCompletion({
               <ReportPreviewButton team={team} task={taskId} version={detail.data.version} fixed />
               <p style={{ whiteSpace: 'pre-wrap' }}>{detail.data.report.body}</p>
               <ul>
-                {detail.data.report.evidence.map((ref) => (
+                {detail.data.files.map((ref) => (
                   <li key={ref.id}>
-                    <a download href={'/api/teams/' + team + '/evidence/' + ref.id + '/content'}>
+                    <a download href={evidenceDownloadPath({ file: ref, employee: null })}>
                       {ref.id}
                     </a>{' '}
                     · {ref.digest}
@@ -381,9 +382,9 @@ export function TaskCompletion({
             <p style={{ whiteSpace: 'pre-wrap' }}>{detail.data.report.body}</p>
             <time>{dateTime(new Date(detail.data.createdAt))}</time>
             <ul>
-              {detail.data.report.evidence.map((ref) => (
+              {detail.data.files.map((ref) => (
                 <li key={ref.id}>
-                  <a download href={'/api/teams/' + team + '/evidence/' + ref.id + '/content'}>
+                  <a download href={evidenceDownloadPath({ file: ref, employee: null })}>
                     {ref.id}
                   </a>{' '}
                   · {ref.digest}

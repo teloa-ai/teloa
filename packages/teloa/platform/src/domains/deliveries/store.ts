@@ -40,7 +40,10 @@ export class ReportStore {
         !(task.reviewer.kind === 'employee' && task.reviewer.employeeId === employee)
       )
         throw new HttpError(404, 'assignment_not_found')
-      if (task.brief) {
+      if (task.brief?.kind === 'handoff') {
+        const h = await this.ctx.handoffAccess.record(client, owner, task.brief.id)
+        await this.ctx.handoffAccess.requireReader(client, owner, h, employee)
+      } else if (task.brief) {
         await this.ctx.projectAssignments.requireMember(
           client,
           owner,
@@ -73,17 +76,28 @@ export class ReportStore {
   ): Promise<WorkDelivery> {
     return this.ctx.database.transaction(async (client) => {
       const task = await this.task(client, owner, team, id, employee)
+      const shared =
+        employee && task.brief?.kind === 'handoff'
+          ? (
+              await this.ctx.handoffAccess.materials(
+                client,
+                owner,
+                await this.ctx.handoffAccess.record(client, owner, task.brief.id),
+                employee,
+              )
+            ).flatMap((e) => e.files.map((f) => f.id))
+          : []
       const visible = `r.task_id=$1 AND ($2::uuid IS NULL OR NOT EXISTS(
         SELECT 1 FROM work_report_evidence ref JOIN business_evidence e ON e.id=ref.evidence_id JOIN business_record_index b ON b.id=e.record_id
-        WHERE ref.report_id=r.id AND NOT EXISTS(SELECT 1 FROM business_record_grants g WHERE g.team_id=b.team_id AND
+        WHERE ref.report_id=r.id AND NOT(e.id=ANY($3::uuid[])) AND NOT EXISTS(SELECT 1 FROM business_record_grants g WHERE g.team_id=b.team_id AND
           g.employee_id=$2 AND g.record_type_id=b.record_type_id AND (g.source_id IS NULL OR g.source_id=b.source_id) AND g.evidence AND g.revoked_at IS NULL)))`
       const list = await client.query<ReportHeader>(
         'SELECT ' +
           header +
           ' FROM work_report_versions r WHERE ' +
           visible +
-          ' AND ($3::integer IS NULL OR r.version<$3) ORDER BY r.version DESC LIMIT 51',
-        [id, employee, before],
+          ' AND ($4::integer IS NULL OR r.version<$4) ORDER BY r.version DESC LIMIT 51',
+        [id, employee, shared, before],
       )
       const versions = list.rows.slice(0, 50)
       const latestVersion =
@@ -93,7 +107,7 @@ export class ReportStore {
               await client.query<{ version: number }>(
                 'SELECT COALESCE(MAX(r.version),0) AS version FROM work_report_versions r WHERE ' +
                   visible,
-                [id, employee],
+                [id, employee, shared],
               )
             ).rows[0]!.version
       return {
@@ -207,14 +221,20 @@ export class ReportStore {
     }
     const files = []
     for (const ref of report.evidence) {
-      const file = await this.ctx.evidence.verifyReference(
-        client,
-        owner,
-        task.teamId,
-        task.recordId,
-        ref,
-        employee,
-      )
+      const shared =
+        task.brief?.kind === 'handoff'
+          ? await this.ctx.handoffAccess.verifyFile(client, owner, task.brief.id, employee, ref)
+          : null
+      const file =
+        shared ??
+        (await this.ctx.evidence.verifyReference(
+          client,
+          owner,
+          task.teamId,
+          task.recordId,
+          ref,
+          employee,
+        ))
       files.push(file)
     }
     return files

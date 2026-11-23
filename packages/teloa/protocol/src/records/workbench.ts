@@ -49,6 +49,7 @@ export interface BusinessDashboardPage {
   cards: { title: string; display: 'count' | 'list' | 'table'; view: BusinessViewPage }[]
 }
 export interface BusinessEvidence {
+  shared?: { handoffId: string; editionId: string }
   id: string
   title: string
   teamId: string

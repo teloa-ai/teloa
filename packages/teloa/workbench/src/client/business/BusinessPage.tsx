@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { DirectoryOwner } from '../work/directory-data.ts'
 import type { TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { BusinessDashboard } from './BusinessDashboard.tsx'
@@ -9,7 +10,13 @@ import { useBusinessRead, RequestStatus } from './read.tsx'
 import css from './BusinessWorkspace.module.css'
 import { ExampleTeamActions } from '../TeamExample.tsx'
 
-export default function BusinessPage() {
+export default function BusinessPage({
+  owner,
+  onSessionRefresh,
+}: {
+  owner: DirectoryOwner
+  onSessionRefresh: () => void
+}) {
   const { locale, t } = useI18n(),
     zh = locale.startsWith('zh')
   const route = useBusinessLocation()
@@ -130,6 +137,8 @@ export default function BusinessPage() {
                 </div>
               ) : section === 'data' && route.has('record') ? (
                 <RecordDetail
+                  owner={owner}
+                  onSessionRefresh={onSessionRefresh}
                   key={[id, employee, route.get('record')].join('/')}
                   team={team.data}
                   route={route}

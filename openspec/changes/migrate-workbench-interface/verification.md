@@ -104,3 +104,7 @@ Firefox 从正常导航导入一份 UTF-8 文本，用两个标签页制造并�
 ## T02 与 W04 项目任务往返 · 2026-11-22
 
 项目详情沿用当前基线 `ProjectWorkspace.tsx` 的任务分组、任务列表和已迁入的样式。通过项目派活接口新增工作，再按项目号读取任务目录。Firefox 从两个团队参与的项目向一名在岗成员派活，打开新任务、核对验收标准并返回原项目。用例纳入 `pnpm test:projects`，包括窄屏归档对话框及同一项目的跨标签页编辑。[工作台用例](../../../tests/community/project-directory-browser.test.mjs) · [员工办理及版本验收](../integrate-community-backend/verification.md#r06-项目直接交办与本人验收--2026-11-22)
+
+## W05 与团队记录的交接入口 · 2026-11-23
+
+任务详情接入跨团队交接表单，可勾选共享字段、固定版报告正文及附件，从交接详情返回原任务或打开接手任务。原记录页展示接手方提交的版本、当前授权内的证据、验收决定和原因。Firefox 已验证从任务页交办、撤回附件、跳到接手任务，以及在窄屏原记录页接收新成果并在撤权后收起正文。[浏览器用例](../../../tests/community/team-handoffs-browser.test.mjs) · [R06 验收](../integrate-community-backend/verification.md#r06-本人发起跨团队交接--2026-11-23)

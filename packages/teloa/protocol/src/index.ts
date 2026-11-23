@@ -229,3 +229,20 @@ export {
   type ProjectDetail,
   type ProjectDirectory,
 } from './projects/index.ts'
+
+export {
+  createHandoff,
+  supplementHandoff,
+  handoffChange,
+  type CreateHandoff,
+  type SupplementHandoff,
+  type HandoffChange,
+  type HandoffEdition,
+  type HandoffMaterial,
+  type HandoffFile,
+  type HandoffSummary,
+  type HandoffOptions,
+  type HandoffDetail,
+  type ReturnedHandoff,
+  type ReturnedReport,
+} from './records/handoffs.ts'

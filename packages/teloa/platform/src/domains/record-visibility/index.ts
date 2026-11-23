@@ -5,6 +5,7 @@ import { recordAccessGrant, type RecordAccessGrant } from '@teloa/protocol'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
 import type { Database } from '../storage/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 
 export class RecordVisibility {
   private readonly db: Database
@@ -78,6 +79,7 @@ export class RecordVisibility {
        ON CONFLICT(employee_id,record_type_id,source_id) WHERE revoked_at IS NULL DO UPDATE SET evidence=EXCLUDED.evidence RETURNING id`,
         [randomUUID(), team, employee, input.recordTypeId, input.sourceId, input.evidence],
       )
+      await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
       return { id: result.rows[0]!.id, ...input }
     })
   }
@@ -100,6 +102,7 @@ export class RecordVisibility {
         [id, team, employee],
       )
       if (!result.rowCount) throw new HttpError(404, 'record_grant_missing')
+      await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
       return { revoked: true }
     })
   }

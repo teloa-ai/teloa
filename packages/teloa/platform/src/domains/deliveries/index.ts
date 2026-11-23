@@ -19,6 +19,7 @@ export const deliveriesPlugin = {
     'database',
     'assignments',
     'projectAssignments',
+    'handoffAccess',
     'teamResources',
     'businessRecords',
     'recordVisibility',

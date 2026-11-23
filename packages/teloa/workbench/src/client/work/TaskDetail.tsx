@@ -5,6 +5,7 @@ import { businessLink } from '../business/route.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { TaskCompletion } from './TaskCompletion.tsx'
+import { CrossTeamHandoffs } from './handoffs/CrossTeamHandoffs.tsx'
 import { TaskExecutions } from './TaskExecutions.tsx'
 import { WorkBudgetPanel } from './WorkBudgetPanel.tsx'
 import { directoryLink } from './directory-route.ts'
@@ -197,6 +198,9 @@ export function TaskDetail({
           )}
           {error && <p role="alert">{error}</p>}
         </section>
+      )}
+      {(task.planId || task.briefId) && (
+        <CrossTeamHandoffs key={task.id} task={task} revision={revision} refresh={refresh} />
       )}
       <TaskExecutions task={task} revision={revision} />
       {basis && (

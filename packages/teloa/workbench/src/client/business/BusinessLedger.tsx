@@ -14,6 +14,8 @@ import { EvidencePreviewButton } from '../artifacts/ArtifactPanel.tsx'
 import { EvidenceList } from '../artifacts/EvidenceList.tsx'
 import { ReportPreviewButton } from '../artifacts/ArtifactReader.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
+import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
+import { ReturnedReports } from '../work/handoffs/ReturnedReports.tsx'
 import { BusinessRecordActions } from './BusinessRecordActions.tsx'
 import ledgerCss from './BusinessLedger.module.css'
 import { businessLink, navigate } from './route.ts'
@@ -272,12 +274,17 @@ export function BusinessLedger({
 export function RecordDetail({
   team,
   route,
-  revision,
+  revision: localRevision,
+  owner,
+  onSessionRefresh,
 }: {
   team: TeamDetail
   route: URLSearchParams
   revision: number
+  owner: DirectoryOwner
+  onSessionRefresh: () => void
 }) {
+  const revision = localRevision + useWorkChanges(owner, null, onSessionRefresh).revision
   const { t, locale, dateTime } = useI18n(),
     zh = locale.startsWith('zh')
   const employee = route.get('employee'),
@@ -290,12 +297,13 @@ export function RecordDetail({
       ? scopePath(basePath + '/versions/' + version, employee, { fact: route.get('fact') })
       : null,
     revision,
+    true,
   )
   const history = useBusinessRead<{
     current: BusinessFact
     history: BusinessFact[]
     nextBefore: string | null
-  }>(scopePath(basePath, employee, { before: route.get('historyBefore') }), revision)
+  }>(scopePath(basePath, employee, { before: route.get('historyBefore') }), revision, true)
   const selected = version ? pinned.data : history.data?.current
   const [evidenceRevision, setEvidenceRevision] = useState(0)
   const evidence = useBusinessRead<{ evidence: BusinessEvidence[] }>(
@@ -398,6 +406,13 @@ export function RecordDetail({
         </div>
       </dl>
       {!employee && <BusinessRecordActions fact={selected} />}
+      <ReturnedReports
+        key={selected.recordId + (employee ?? '')}
+        team={team.id}
+        record={selected.recordId}
+        employee={employee}
+        revision={revision}
+      />
       <h3>{zh ? '本版证据' : 'Evidence for this version'}</h3>
       {!employee && (
         <RecordEvidenceForm

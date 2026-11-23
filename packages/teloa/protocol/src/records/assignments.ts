@@ -50,13 +50,11 @@ export interface PlanOccurrencePage {
   })[]
   next: string | null
 }
-export interface DirectWorkBrief {
+export type DirectWorkBrief = {
   id: string
-  kind: 'project'
-  projectId: string
   goal: string
   criteria: string
-}
+} & ({ kind: 'project'; projectId: string } | { kind: 'handoff'; projectId: string | null })
 interface WorkAssignment {
   ownerHandles: boolean
   taskId: string

@@ -50,6 +50,11 @@ export class WorkDeliveries extends ReportStore {
       if (previous.input_digest !== digest) throw new HttpError(409, 'delivery_request_changed')
       return previous.receipt
     }
+    if (
+      (await client.query('SELECT 1 FROM work_handoff_holds WHERE source_task=$1', [taskId]))
+        .rowCount
+    )
+      throw new HttpError(409, 'handoff_results_pending')
     const latest = await this.latest(client, taskId)
     const result = await this.change(client, owner, task, actor, input, latest)
     await client.query('UPDATE work_tasks SET state=$2 WHERE id=$1', [taskId, result.state])
@@ -100,6 +105,8 @@ export class WorkDeliveries extends ReportStore {
         'reason' in input ? input.reason : null,
       ],
     )
+    if (task.brief?.kind === 'handoff')
+      await this.ctx.handoffAccess.returned(client, owner, taskId, actor, input, result)
     await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
     return result
   }

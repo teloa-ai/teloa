@@ -73,7 +73,19 @@ export async function turnPrompt(
     )
   ).rows.map((r) => r.goal)
   const previous = turn.base_version
-    ? await ctx.workDeliveries.detail(client, owner, task, turn.employee_id, turn.base_version)
+    ? await ctx.workDeliveries
+        .detail(client, owner, task, turn.employee_id, turn.base_version)
+        .catch((e) => {
+          // A revision can use the remaining shared material after a former citation was withdrawn.
+          if (
+            turn.purpose === 'submit' &&
+            task.brief?.kind === 'handoff' &&
+            e instanceof HttpError &&
+            e.status === 404
+          )
+            return null
+          throw e
+        })
     : null
   if (turn.report_id && previous?.id !== turn.report_id)
     throw new HttpError(409, 'review_version_changed')
@@ -104,7 +116,12 @@ export async function turnPrompt(
   const waitFor =
     canWait && turn.purpose === 'submit' && openGaps.length ? openGaps.map((g) => g.id) : null
   const sharedMessages = await ctx.groups.forTask(client, owner, task.taskId, turn.employee_id)
+  const handoff =
+    task.brief?.kind === 'handoff'
+      ? await ctx.handoffAccess.context(client, owner, task.brief.id, turn.employee_id)
+      : null
   const context = {
+    ...(handoff ? { handoff: handoff.context } : {}),
     ...(sharedMessages.total ? { sharedGroupMessages: sharedMessages } : {}),
     ...(followUp
       ? {
@@ -149,6 +166,7 @@ export async function turnPrompt(
         ? { basis, goal: task.brief.goal, acceptance: task.brief.criteria }
         : { basis, occurrence: task.occurrence },
     evidence,
+    ...(turn.base_version && !previous ? { previousVersionWithheld: turn.base_version } : {}),
     previous,
   }
   const schema =
@@ -174,5 +192,5 @@ export async function turnPrompt(
     JSON.stringify(schema) +
     '\nWork context: ' +
     JSON.stringify(context)
-  return { prompt, waitFor }
+  return { prompt, waitFor, handoffFiles: handoff?.downloads ?? [] }
 }

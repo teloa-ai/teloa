@@ -14,6 +14,7 @@ export const workRunsPlugin = {
     businessRecords: { required: true },
     evidence: { required: true },
     groups: { required: true },
+    handoffAccess: { required: true },
     credentials: { required: true },
     http: { required: true },
     identity: { required: true },

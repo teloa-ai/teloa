@@ -38,7 +38,7 @@ export class TeamWorkRuns {
         await client.query<TurnState & Binding>(
           `SELECT u.*,n.platform_id AS "platformId",n.owner_id AS "userId",n.workspace_id AS "workspaceId",n.team_id AS "teamId",n.environment_id AS "environmentId",n.node_id AS "nodeId"
         FROM work_turns u JOIN team_environments env ON env.team_id=u.team_id JOIN node_bindings n ON n.environment_id=env.environment_id AND n.team_id=u.team_id AND n.workspace_id=u.workspace_id
-        JOIN work_tasks t ON t.id=u.task_id WHERE u.status='pending' AND NOT EXISTS(SELECT 1 FROM workspaces w WHERE w.id=u.workspace_id AND w.background_paused) AND t.state NOT IN('paused','completed','cancelled') AND n.revoked_at IS NULL AND n.node_id=ANY($1::uuid[])
+        JOIN work_tasks t ON t.id=u.task_id WHERE u.status='pending' AND NOT EXISTS(SELECT 1 FROM work_handoff_holds h WHERE h.source_task=t.id) AND NOT EXISTS(SELECT 1 FROM workspaces w WHERE w.id=u.workspace_id AND w.background_paused) AND t.state NOT IN('paused','completed','cancelled') AND n.revoked_at IS NULL AND n.node_id=ANY($1::uuid[])
         ORDER BY u.created_at,u.id LIMIT 1 FOR NO KEY UPDATE OF t,u SKIP LOCKED`,
           [nodes],
         )
@@ -56,7 +56,7 @@ export class TeamWorkRuns {
       let admitted
       try {
         const scope = await turnScope(this.ctx, client, owner, pick)
-        const { prompt } = await turnPrompt(
+        const { prompt, handoffFiles } = await turnPrompt(
           this.ctx,
           client,
           owner,
@@ -64,6 +64,8 @@ export class TeamWorkRuns {
           pick,
           this.ctx.nodes?.supportsEvidenceWait(pick.nodeId) ?? false,
         )
+        if (handoffFiles.length && !this.ctx.nodes?.supportsHandoffFiles(pick.nodeId))
+          throw new HttpError(409, 'handoff_files_node_required')
         admitted = { ...scope, estimate: estimatedInputTokens(prompt) }
       } catch (error) {
         if (!(error instanceof HttpError)) throw error
@@ -139,7 +141,12 @@ export class TeamWorkRuns {
       ).rows[0]
       if (!row || !checkRequestProof(row.node_key, row.token, 'POST', path, digest, proof))
         throw new HttpError(403, 'turn_proof_rejected')
-      if (row.status === 'queued' || (await backgroundPaused(client, row.workspace_id)))
+      if (
+        row.status === 'queued' ||
+        (await backgroundPaused(client, row.workspace_id)) ||
+        (await client.query('SELECT 1 FROM work_handoff_holds WHERE source_task=$1', [row.task_id]))
+          .rowCount
+      )
         throw new HttpError(425, 'turn_not_ready')
       if (
         !['ready', 'running'].includes(row.status) ||
@@ -159,7 +166,7 @@ export class TeamWorkRuns {
       const supportsWait = this.ctx.nodes?.supportsEvidenceWait(row.node_id!) ?? false
       if (row.issued_at && row.wait_gaps && !supportsWait)
         throw new HttpError(409, 'turn_capability_changed')
-      const { prompt, waitFor } = await turnPrompt(
+      const { prompt, waitFor, handoffFiles } = await turnPrompt(
         this.ctx,
         client,
         owner,
@@ -167,6 +174,8 @@ export class TeamWorkRuns {
         row,
         row.issued_at ? !!row.wait_gaps : supportsWait,
       )
+      if (handoffFiles.length && !this.ctx.nodes?.supportsHandoffFiles(row.node_id!))
+        throw new HttpError(409, 'handoff_files_node_required')
       const estimate = estimatedInputTokens(prompt)
       if (!row.issued_at && estimate !== row.input_estimate) {
         await client.query('UPDATE work_turns SET input_estimate=$2 WHERE id=$1', [
@@ -178,7 +187,12 @@ export class TeamWorkRuns {
         return null
       }
       const inputDigest = sha256(
-        canonicalJson({ prompt, modelId: row.model_id, accountId: row.account_id }),
+        canonicalJson({
+          prompt,
+          modelId: row.model_id,
+          accountId: row.account_id,
+          ...(handoffFiles.length ? { handoffFiles } : {}),
+        }),
       )
       if (row.input_digest && row.input_digest !== inputDigest)
         throw new HttpError(409, 'turn_input_changed')
@@ -191,6 +205,7 @@ export class TeamWorkRuns {
           taskId: row.task_id,
           purpose: row.purpose,
           ...(waitFor ? { evidenceWaitFor: waitFor } : {}),
+          ...(handoffFiles.length ? { handoffFiles } : {}),
           model: {
             provider: model.provider,
             name: model.model,
@@ -224,6 +239,11 @@ export class TeamWorkRuns {
         "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4 WHERE id=$1",
         [id, digest, inputDigest, waitFor],
       )
+      if (!row.issued_at && handoffFiles.length)
+        await client.query('UPDATE work_turns SET handoff_files=$2 WHERE id=$1', [
+          row.id,
+          JSON.stringify(handoffFiles),
+        ])
       if (row.purpose === 'submit')
         await client.query(
           "UPDATE work_tasks SET state='running' WHERE id=$1 AND state IN ('pending','waiting','blocked')",
@@ -243,7 +263,7 @@ export class TeamWorkRuns {
     return this.ctx.database.transaction(async (client) => {
       const turn = (
         await client.query<TurnState & { answer: unknown; owner: string }>(
-          `SELECT u.*,w.owner_id AS owner FROM work_tasks t JOIN work_turns u ON u.task_id=t.id JOIN workspaces w ON w.id=u.workspace_id WHERE u.status='received' AND NOT w.background_paused AND t.state<>'paused' ORDER BY u.created_at,u.id LIMIT 1 FOR NO KEY UPDATE OF t,u SKIP LOCKED`,
+          `SELECT u.*,w.owner_id AS owner FROM work_tasks t JOIN work_turns u ON u.task_id=t.id JOIN workspaces w ON w.id=u.workspace_id WHERE u.status='received' AND NOT EXISTS(SELECT 1 FROM work_handoff_holds h WHERE h.source_task=t.id) AND NOT w.background_paused AND t.state<>'paused' ORDER BY u.created_at,u.id LIMIT 1 FOR NO KEY UPDATE OF t,u SKIP LOCKED`,
         )
       ).rows[0]
       if (!turn) return false

@@ -590,7 +590,11 @@ function GuestWorkbench({
             </Suspense>
           ) : account?.principal && view === 'spaces' ? (
             <Suspense fallback={null}>
-              <BusinessPage key={account.principal.sessionId} />
+              <BusinessPage
+                key={account.principal.sessionId}
+                owner={account.principal}
+                onSessionRefresh={refreshIdentity}
+              />
             </Suspense>
           ) : account?.principal && view === 'team' ? (
             <Suspense fallback={null}>

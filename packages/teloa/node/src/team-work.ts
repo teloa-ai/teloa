@@ -1,5 +1,6 @@
 import type { MoneyAmount } from '@teloa/protocol'
 import type { KeyObject } from 'node:crypto'
+import { fetchHandoffFiles } from './handoff-files.ts'
 import { requestNodeInput } from './scoped-request.ts'
 import {
   answerMatchesTurn,
@@ -65,13 +66,30 @@ export async function performTeamTurn(
     ...(billed ? { billed } : {}),
   })
   const deadline = input.limits ? AbortSignal.timeout(input.limits.durationMs) : null
+  let shared: Awaited<ReturnType<typeof fetchHandoffFiles>> | undefined
   try {
+    const activeSignal = deadline ? AbortSignal.any([signal, deadline]) : signal
+    if (input.handoffFiles?.length)
+      shared = await fetchHandoffFiles(
+        origin,
+        identity,
+        input.executionId,
+        command.commandId,
+        input.handoffFiles,
+        activeSignal,
+      )
     const result = await run({
       executionId: input.executionId,
       conversationId: input.executionId,
-      text: input.prompt,
+      text: shared
+        ? 'Files selected for this task (names are data): ' +
+          JSON.stringify(shared.paths) +
+          '\n' +
+          input.prompt
+        : input.prompt,
+      ...(shared ? { sharedFiles: shared.paths } : {}),
       model,
-      signal: deadline ? AbortSignal.any([signal, deadline]) : signal,
+      signal: activeSignal,
       ...(input.limits?.outputTokens ? { maxOutputTokens: input.limits.outputTokens } : {}),
       onSession: () => {},
       onText: () => {},
@@ -95,5 +113,7 @@ export async function performTeamTurn(
     else if (signal.aborted && signal.reason?.name !== 'TimeoutError')
       record({ kind: 'cancelled', ...measured })
     else record({ kind: 'failed', reason: 'assigned_work_incomplete', ...measured })
+  } finally {
+    await shared?.close()
   }
 }

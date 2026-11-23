@@ -5,7 +5,17 @@ import { proposedAction } from '../records/actions.ts'
 import { secretSource } from '../teams/bindings.ts'
 export const teamWorkCapability = 'team-work'
 export const evidenceWaitCapability = 'wait-for-evidence'
+export const handoffFilesCapability = 'handoff-files-v1'
 const id = z.uuid()
+export const handoffFile = z.strictObject({
+  id,
+  editionId: id,
+  kind: z.enum(['evidence', 'material']),
+  title: z.string().max(512),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  bytes: z.int().nonnegative(),
+})
+export type HandoffDownload = z.infer<typeof handoffFile>
 export const runtimeModel = z.strictObject({
   provider: z.enum(['dsh-default', 'openai-compatible']),
   name: z.string().trim().min(1).max(240),
@@ -24,6 +34,7 @@ export const teamWorkInput = z.strictObject({
   employeeId: id,
   taskId: id,
   purpose: z.enum(['submit', 'review']),
+  handoffFiles: z.array(handoffFile).optional(),
   evidenceWaitFor: z.array(id).min(1).optional(),
   expiresAt: z.iso.datetime(),
   model: runtimeModel,
