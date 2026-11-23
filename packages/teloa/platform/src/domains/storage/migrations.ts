@@ -550,6 +550,13 @@ const migrations = [
      created_at timestamptz NOT NULL DEFAULT clock_timestamp());
    CREATE INDEX work_handoff_events_history ON work_handoff_events(handoff_id,id);
    ALTER TABLE work_turns ADD COLUMN handoff_files jsonb;`,
+  `ALTER TABLE work_turns ADD COLUMN material_handoff uuid REFERENCES work_handoffs, ADD COLUMN material_edition integer;
+   CREATE TABLE work_handoff_material_waits(handoff_id uuid PRIMARY KEY REFERENCES work_handoffs,turn_id uuid UNIQUE REFERENCES work_turns,
+     reason text NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp());
+   ALTER TABLE work_handoff_editions ADD COLUMN created_at timestamptz NOT NULL DEFAULT clock_timestamp();
+   CREATE TABLE work_handoff_source_updates(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),handoff_id uuid NOT NULL REFERENCES work_handoffs,
+     fact_id uuid NOT NULL REFERENCES business_source_facts,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),decision text,
+     reason text,edition_id uuid REFERENCES work_handoff_editions,resolved_at timestamptz,UNIQUE(handoff_id,fact_id));`,
 ]
 
 export async function migrate(client: PoolClient) {

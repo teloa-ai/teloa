@@ -12,21 +12,24 @@ import { directoryLink } from '../directory-route.ts'
 import { ReportPreviewButton } from '../../artifacts/ArtifactReader.tsx'
 import { ContextDrawer } from '../../ContextDrawer.tsx'
 import { HandoffForm } from './HandoffForm.tsx'
+import { SourceChanges } from './SourceChanges.tsx'
 import css from '../TaskPage.module.css'
 
 export function CrossTeamHandoffs({
   task,
+  initialHandoff,
   revision,
   refresh,
 }: {
   task: TaskDirectoryRow
+  initialHandoff: string | null
   revision: number
   refresh: () => void
 }) {
   const { t } = useI18n(),
     root = '/api/teams/' + task.teamId + '/assignments/' + task.id + '/handoffs'
   const list = useBusinessRead<{ items: HandoffSummary[] }>(root, revision, true)
-  const [selected, setSelected] = useState<string | null>(null),
+  const [selected, setSelected] = useState<string | null>(initialHandoff),
     [create, setCreate] = useState(false)
   const canAssign = !['cancelled', 'completed', 'paused'].includes(task.state)
   return (
@@ -61,7 +64,7 @@ export function CrossTeamHandoffs({
           close={() => setCreate(false)}
         />
       )}
-      {selected && (
+      {selected && list.data?.items.some((h) => h.id === selected) && (
         <HandoffReader
           key={selected}
           id={selected}
@@ -111,7 +114,7 @@ function HandoffReader({
   const write = useWorkbenchWrite(id, 'handoff'),
     [action, setAction] = useState<HandoffChange['action'] | null>(null),
     [reason, setReason] = useState(''),
-    [supplement, setSupplement] = useState(false)
+    [supplement, setSupplement] = useState<string | null>(null)
   const begin = (a: HandoffChange['action']) => {
     setAction(a)
     setReason('')
@@ -130,7 +133,7 @@ function HandoffReader({
     }
     refresh()
   }
-  if (supplement && data)
+  if (supplement !== null && data)
     return (
       <HandoffForm
         team={data.handoff.sourceTeam}
@@ -138,7 +141,8 @@ function HandoffReader({
         handoff={data.handoff}
         revision={revision}
         refresh={refresh}
-        close={() => setSupplement(false)}
+        initialFact={supplement}
+        close={() => setSupplement(null)}
       />
     )
   return (
@@ -177,7 +181,14 @@ function HandoffReader({
             <section key={m.id} className={css.block}>
               <header>
                 <h3>
-                  {t('workHandoff.sourceVersion')} · {m.number}
+                  {t('workHandoff.sharedEdition', { number: m.number })}
+                  {m.recordVersion && (
+                    <>
+                      {' '}
+                      · {t('workHandoff.sourceVersion')} v{m.recordVersion}
+                    </>
+                  )}
+                  {m.withdrawn && <> · {t('submission.withdrawn')}</>}
                 </h3>
                 <button
                   type="button"
@@ -226,13 +237,19 @@ function HandoffReader({
             </section>
           ))}
           <div className={css.buttons}>
-            <button type="button" onClick={() => setSupplement(true)}>
+            <button type="button" onClick={() => setSupplement('')}>
               {t('workHandoff.supplement')}
             </button>
             <button type="button" onClick={() => begin({ kind: 'request-material' })}>
               {t('workHandoff.request')}
             </button>
           </div>
+          <SourceChanges
+            handoff={data.handoff}
+            revision={revision}
+            share={setSupplement}
+            keep={(noticeId) => begin({ kind: 'keep-source', noticeId })}
+          />
           {action && (
             <form
               className={css.form}
@@ -257,9 +274,11 @@ function HandoffReader({
                 </button>
                 <button type="submit" disabled={write.busy || !reason.trim()}>
                   {t(
-                    action.kind === 'request-material'
-                      ? 'workHandoff.request'
-                      : 'workHandoff.withdraw',
+                    action.kind === 'keep-source'
+                      ? 'workHandoff.keepVersion'
+                      : action.kind === 'request-material'
+                        ? 'workHandoff.request'
+                        : 'workHandoff.withdraw',
                   )}
                 </button>
               </div>

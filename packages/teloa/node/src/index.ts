@@ -31,6 +31,7 @@ import { performTeamTurn } from './team-work.ts'
 import {
   evidenceWaitCapability,
   handoffFilesCapability,
+  handoffMaterialCapability,
   teamWorkCapability,
   teamActionCapability,
 } from '@teloa/protocol/node'
@@ -133,6 +134,7 @@ export class TeloaNode {
               stopTeamWorkCapability,
               evidenceWaitCapability,
               handoffFilesCapability,
+              handoffMaterialCapability,
             ]
           : []),
       ],

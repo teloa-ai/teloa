@@ -40,7 +40,10 @@ export const createHandoff = z.strictObject({
 export const supplementHandoff = z.strictObject({
   requestId: id,
   expectedRevision: z.int().nonnegative(),
-  share: handoffEdition,
+  share: handoffEdition.refine(
+    (s) => !!s.factId || !!s.report || s.evidence.length > 0,
+    'material_required',
+  ),
   reason: text(2000),
 })
 export const handoffChange = z.strictObject({
@@ -51,6 +54,7 @@ export const handoffChange = z.strictObject({
     z.strictObject({ kind: z.literal('withdraw-edition'), editionId: id }),
     z.strictObject({ kind: z.literal('withdraw-file'), editionId: id, evidenceId: id }),
     z.strictObject({ kind: z.literal('request-material') }),
+    z.strictObject({ kind: z.literal('keep-source'), noticeId: id }),
   ]),
 })
 export type HandoffEdition = z.infer<typeof handoffEdition>
@@ -70,6 +74,8 @@ export interface HandoffMaterial {
   number: number
   fields: BusinessFields
   recordVersionId: string | null
+  recordVersion: number | null
+  withdrawn: boolean | null
   report: { id: string; version: number; title: string; body: string | null } | null
   files: HandoffFile[]
 }
@@ -116,6 +122,18 @@ export interface HandoffDetail {
     createdAt: string
   }[]
   nextEvents: string | null
+}
+export interface HandoffSourceUpdate {
+  id: string
+  factId: string
+  recordId: string
+  recordVersionId: string
+  version: number
+  withdrawn: boolean
+  createdAt: string
+  decision: 'kept' | 'shared' | 'closed' | null
+  reason: string | null
+  editionId: string | null
 }
 
 export interface ReturnedHandoff {

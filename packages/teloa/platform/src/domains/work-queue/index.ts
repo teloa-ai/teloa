@@ -38,6 +38,8 @@ export type TurnState = {
   claim_digest: string | null
   input_digest: string | null
   wait_gaps: string[] | null
+  material_handoff: string | null
+  material_edition: number | null
   input_estimate: number | null
   price: ModelPrice | null
   reservation: ResourceReservation | null
@@ -174,7 +176,8 @@ export async function receiveTurn(
   if (!turn) return false
   if (
     data.kind === 'workAnswer' &&
-    (!turn.issued_at || !answerMatchesTurn(data.answer, turn.purpose, turn.wait_gaps))
+    (!turn.issued_at ||
+      !answerMatchesTurn(data.answer, turn.purpose, turn.wait_gaps, turn.material_handoff))
   )
     throw new ControlError('turn_scope_rejected')
   await client.query(

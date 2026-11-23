@@ -7,6 +7,7 @@ import { HandoffAccess } from './access.ts'
 import { results, resultReport } from './results.ts'
 import { options } from './options.ts'
 import { create, change } from './commands.ts'
+import { sourcePublished, sourceUpdates } from './source-updates.ts'
 
 declare module 'cordis' {
   interface Context {
@@ -36,6 +37,23 @@ export const handoffsPlugin = {
   apply(ctx: Context) {
     const source = '/api/teams/:team/assignments/:task/handoffs',
       path = '/api/handoffs/:id'
+    ctx.on('business-facts-published', sourcePublished)
+    ctx.http.route(ctx, 'GET', path + '/source-changes', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request),
+        before = url.searchParams.get('before')
+      if (before !== null && !/^[1-9]\d{0,17}$/.test(before))
+        throw new HttpError(400, 'invalid_handoff_cursor')
+      return ctx.database.transaction(async (c) =>
+        sourceUpdates(
+          ctx,
+          c,
+          owner,
+          await ctx.handoffAccess.record(c, owner, params.id!),
+          url.searchParams.get('asEmployee'),
+          before,
+        ),
+      )
+    })
     const record = '/api/teams/:team/records/:record/handoffs'
     ctx.http.route(ctx, 'GET', record, async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request),

@@ -36,7 +36,17 @@ export class BusinessRecords {
   private readonly db: Database
   private readonly sources: BusinessSources
   private readonly visibility: RecordVisibility
-  constructor(db: Database, sources: BusinessSources, visibility: RecordVisibility) {
+  constructor(
+    db: Database,
+    sources: BusinessSources,
+    visibility: RecordVisibility,
+    private readonly published: (
+      client: PoolClient,
+      owner: TeamScope,
+      team: string,
+      ids: string[],
+    ) => Promise<void>,
+  ) {
     this.db = db
     this.sources = sources
     this.visibility = visibility
@@ -244,10 +254,19 @@ export class BusinessRecords {
       'UPDATE business_sync_rules SET cursor_value=$1,last_success=clock_timestamp(),last_error=NULL WHERE id=$2',
       [page.nextCursor, ruleId],
     )
+    if (factIds.size) await this.published(client, owner, team, [...factIds])
     return { id, sourceId: source, ruleId, factIds: [...factIds], cursor: page.nextCursor }
   }
 }
 declare module 'cordis' {
+  interface Events {
+    'business-facts-published': (
+      client: PoolClient,
+      owner: TeamScope,
+      team: string,
+      ids: string[],
+    ) => Promise<void>
+  }
   interface Context {
     businessRecords: BusinessRecords
   }
@@ -255,7 +274,14 @@ declare module 'cordis' {
 export const recordsPlugin = {
   inject: ['database', 'businessSources', 'identity', 'http', 'recordVisibility'],
   apply(ctx: Context) {
-    const records = new BusinessRecords(ctx.database, ctx.businessSources, ctx.recordVisibility)
+    const records = new BusinessRecords(
+      ctx.database,
+      ctx.businessSources,
+      ctx.recordVisibility,
+      async (client, owner, team, ids) => {
+        await ctx.serial('business-facts-published', client, owner, team, ids)
+      },
+    )
     ctx.set('businessRecords', records)
     ctx.http.route(
       ctx,

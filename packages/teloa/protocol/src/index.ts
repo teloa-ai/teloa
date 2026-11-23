@@ -243,6 +243,7 @@ export {
   type HandoffSummary,
   type HandoffOptions,
   type HandoffDetail,
+  type HandoffSourceUpdate,
   type ReturnedHandoff,
   type ReturnedReport,
 } from './records/handoffs.ts'

@@ -6,6 +6,7 @@ import { secretSource } from '../teams/bindings.ts'
 export const teamWorkCapability = 'team-work'
 export const evidenceWaitCapability = 'wait-for-evidence'
 export const handoffFilesCapability = 'handoff-files-v1'
+export const handoffMaterialCapability = 'handoff-material-request-v1'
 const id = z.uuid()
 export const handoffFile = z.strictObject({
   id,
@@ -35,6 +36,7 @@ export const teamWorkInput = z.strictObject({
   taskId: id,
   purpose: z.enum(['submit', 'review']),
   handoffFiles: z.array(handoffFile).optional(),
+  materialRequestFor: id.optional(),
   evidenceWaitFor: z.array(id).min(1).optional(),
   expiresAt: z.iso.datetime(),
   model: runtimeModel,
@@ -48,6 +50,16 @@ export const teamWorkInput = z.strictObject({
 })
 export type TeamWorkInput = z.infer<typeof teamWorkInput>
 export const workAnswer = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('request-handoff-material'),
+    handoffId: id,
+    reason: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2000)
+      .refine((s) => !s.includes('\0')),
+  }),
   z.strictObject({
     action: z.literal('submit'),
     report: workReport,
@@ -73,7 +85,10 @@ export function answerMatchesTurn(
   answer: WorkAnswer,
   purpose: TeamWorkInput['purpose'],
   evidenceWaitFor?: readonly string[] | null,
+  materialRequestFor?: string | null,
 ) {
+  if (answer.action === 'request-handoff-material')
+    return purpose === 'submit' && answer.handoffId === materialRequestFor
   if (answer.action === 'wait-for-evidence')
     return (
       purpose === 'submit' &&

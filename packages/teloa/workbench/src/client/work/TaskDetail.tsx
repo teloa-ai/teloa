@@ -13,12 +13,14 @@ import { taskStateLabel } from './TaskList.tsx'
 import css from './TaskPage.module.css'
 export function TaskDetail({
   task,
+  handoff,
   reportVersion,
   through,
   revision,
   refresh,
 }: {
   task: TaskDirectoryRow
+  handoff: string | null
   reportVersion: number | null
   through: string | null
   revision: number
@@ -200,7 +202,13 @@ export function TaskDetail({
         </section>
       )}
       {(task.planId || task.briefId) && (
-        <CrossTeamHandoffs key={task.id} task={task} revision={revision} refresh={refresh} />
+        <CrossTeamHandoffs
+          key={task.id}
+          task={task}
+          initialHandoff={handoff}
+          revision={revision}
+          refresh={refresh}
+        />
       )}
       <TaskExecutions task={task} revision={revision} />
       {basis && (

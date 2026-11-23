@@ -63,6 +63,7 @@ export class TeamWorkRuns {
           scope.task,
           pick,
           this.ctx.nodes?.supportsEvidenceWait(pick.nodeId) ?? false,
+          this.ctx.nodes?.supportsMaterialRequests(pick.nodeId) ?? false,
         )
         if (handoffFiles.length && !this.ctx.nodes?.supportsHandoffFiles(pick.nodeId))
           throw new HttpError(409, 'handoff_files_node_required')
@@ -164,16 +165,22 @@ export class TeamWorkRuns {
       const owner = { userId: row.owner, workspace: { id: row.workspace_id } }
       const { task, model } = await turnScope(this.ctx, client, owner, row)
       const supportsWait = this.ctx.nodes?.supportsEvidenceWait(row.node_id!) ?? false
-      if (row.issued_at && row.wait_gaps && !supportsWait)
-        throw new HttpError(409, 'turn_capability_changed')
-      const { prompt, waitFor, handoffFiles } = await turnPrompt(
-        this.ctx,
-        client,
-        owner,
-        task,
-        row,
-        row.issued_at ? !!row.wait_gaps : supportsWait,
+      const supportsMaterial = this.ctx.nodes?.supportsMaterialRequests(row.node_id!) ?? false
+      if (
+        row.issued_at &&
+        ((row.wait_gaps && !supportsWait) || (row.material_handoff && !supportsMaterial))
       )
+        throw new HttpError(409, 'turn_capability_changed')
+      const { prompt, waitFor, handoffFiles, materialRequestFor, materialEdition } =
+        await turnPrompt(
+          this.ctx,
+          client,
+          owner,
+          task,
+          row,
+          row.issued_at ? !!row.wait_gaps : supportsWait,
+          row.issued_at ? !!row.material_handoff : supportsMaterial,
+        )
       if (handoffFiles.length && !this.ctx.nodes?.supportsHandoffFiles(row.node_id!))
         throw new HttpError(409, 'handoff_files_node_required')
       const estimate = estimatedInputTokens(prompt)
@@ -205,6 +212,7 @@ export class TeamWorkRuns {
           taskId: row.task_id,
           purpose: row.purpose,
           ...(waitFor ? { evidenceWaitFor: waitFor } : {}),
+          ...(materialRequestFor ? { materialRequestFor } : {}),
           ...(handoffFiles.length ? { handoffFiles } : {}),
           model: {
             provider: model.provider,
@@ -236,8 +244,15 @@ export class TeamWorkRuns {
             )
           : await seal(model.secret)
       await client.query(
-        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4 WHERE id=$1",
-        [id, digest, inputDigest, waitFor],
+        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6 WHERE id=$1",
+        [
+          id,
+          digest,
+          inputDigest,
+          waitFor,
+          materialRequestFor,
+          materialRequestFor ? materialEdition : null,
+        ],
       )
       if (!row.issued_at && handoffFiles.length)
         await client.query('UPDATE work_turns SET handoff_files=$2 WHERE id=$1', [
@@ -272,6 +287,27 @@ export class TeamWorkRuns {
         const owner = { userId: turn.owner, workspace: { id: turn.workspace_id } }
         const { task } = await turnScope(this.ctx, client, owner, turn)
         const answer = workAnswer.parse(turn.answer)
+        if (answer.action === 'request-handoff-material') {
+          if (turn.material_handoff !== answer.handoffId || turn.material_edition === null)
+            throw new HttpError(403, 'handoff_turn_mismatch')
+          const reason = await this.ctx.handoffAccess.missing(
+            client,
+            owner,
+            answer.handoffId,
+            task.taskId,
+            turn.employee_id,
+            turn.id,
+            turn.material_edition,
+            answer.reason,
+          )
+          await client.query(
+            "UPDATE work_turns SET status='done',reason=$2,answer=NULL,decided_at=clock_timestamp() WHERE id=$1",
+            [turn.id, reason],
+          )
+          await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
+          await signalTurn(client, turn.id)
+          return true
+        }
         if (answer.action === 'wait-for-evidence') {
           const latest = await this.ctx.workDeliveries.latest(client, turn.task_id)
           if (!task.parentTaskId || (latest?.version ?? 0) !== turn.base_version)

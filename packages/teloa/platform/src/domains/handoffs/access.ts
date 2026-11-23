@@ -13,6 +13,7 @@ import type {
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { holdSource, releaseSource } from './hold.ts'
+import { clearMaterialWait, requestMaterial, resumeWithMaterial } from './material-waits.ts'
 
 const columns = `h.id,h.source_task AS "sourceTask",s.team_id AS "sourceTeam",h.child_task AS "childTask",
   a.team_id AS "targetTeam",a.employee_id AS "employeeId",t.title,t.state,h.revision,b.project_id AS "projectId",h.sender_employee AS "senderId"`
@@ -115,7 +116,7 @@ export class HandoffAccess {
       await client.query<
         HandoffMaterial & { sourceId: string | null; recordTypeId: string | null }
       >(
-        `SELECT e.id,e.number,rv.id AS "recordVersionId",idx.source_id AS "sourceId",idx.record_type_id AS "recordTypeId",
+        `SELECT e.id,e.number,rv.id AS "recordVersionId",rv.version AS "recordVersion",rv.withdrawn,idx.source_id AS "sourceId",idx.record_type_id AS "recordTypeId",
        COALESCE((SELECT jsonb_object_agg(k,rv.fields->k) FROM unnest(e.field_names) k),'{}') AS fields,
        CASE WHEN r.id IS NOT NULL THEN jsonb_build_object('id',r.id,'version',r.version,'title',r.title,'body',CASE WHEN e.include_body THEN r.body END) END AS report
        FROM work_handoff_editions e LEFT JOIN business_source_facts f ON f.id=e.fact_id LEFT JOIN business_record_index idx ON idx.id=f.record_id LEFT JOIN business_record_versions rv ON rv.id=f.version_id
@@ -232,6 +233,8 @@ export class HandoffAccess {
         editionId: item.id,
         number: item.number,
         recordVersionId: item.recordVersionId,
+        recordVersion: item.recordVersion,
+        withdrawn: item.withdrawn,
         ...(inline ? contents : { materialFile: item.id }),
         files: item.files,
       }
@@ -267,6 +270,30 @@ export class HandoffAccess {
       throw new HttpError(409, 'handoff_material_changed')
     return { title: file.title, digest, bytes: bytes.length, stream: Readable.from([bytes]) }
   }
+  async missing(
+    client: PoolClient,
+    owner: TeamScope,
+    id: string,
+    task: string,
+    employee: string,
+    turn: string,
+    edition: number,
+    reason: string,
+  ) {
+    const h = await this.record(client, owner, id, true)
+    if (h.childTask !== task || h.employeeId !== employee)
+      throw new HttpError(403, 'handoff_turn_mismatch')
+    const material = await this.materials(client, owner, h, employee)
+    const newer = material.at(-1)
+    await event(client, id, 'request-material', reason, { kind: 'employee', id: employee })
+    if (newer && newer.number > edition) {
+      await clearMaterialWait(client, owner, id)
+      await resumeWithMaterial(client, owner, h, turn, newer.id)
+      return 'new_material_available'
+    }
+    await requestMaterial(client, owner, h, reason, turn)
+    return 'waiting_for_handoff_material'
+  }
   async returned(
     client: PoolClient,
     owner: TeamScope,
@@ -282,6 +309,8 @@ export class HandoffAccess {
       )
     ).rows[0]
     if (!row) return
+    if (cmd.action === 'submit' || cmd.action === 'take-over' || receipt.state === 'completed')
+      await clearMaterialWait(client, owner, row.id)
     const parent = (
       await client.query<{ state: string }>(
         'SELECT state FROM work_tasks WHERE id=$1 FOR NO KEY UPDATE',
@@ -308,6 +337,7 @@ export class HandoffAccess {
   }
   async cancelled(client: PoolClient, owner: TeamScope, id: string, reason: string) {
     const h = await this.record(client, owner, id, true)
+    await clearMaterialWait(client, owner, id)
     await client.query('SELECT id FROM work_tasks WHERE id=$1 FOR NO KEY UPDATE', [h.sourceTask])
     await event(client, h.id, 'cancel', reason, { kind: 'owner', id: owner.userId })
     await releaseSource(client, owner, { id: h.id, source: h.sourceTask })

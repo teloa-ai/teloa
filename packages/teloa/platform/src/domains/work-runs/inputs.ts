@@ -52,6 +52,7 @@ export async function turnPrompt(
   task: AssignmentSummary,
   turn: TurnState,
   canWait: boolean,
+  canAskForMaterial: boolean,
 ) {
   const fact = task.factId
     ? await ctx.businessRecords.fact(client, owner, turn.team_id, task.factId)
@@ -120,8 +121,27 @@ export async function turnPrompt(
     task.brief?.kind === 'handoff'
       ? await ctx.handoffAccess.context(client, owner, task.brief.id, turn.employee_id)
       : null
+  const materialRequestFor =
+    canAskForMaterial && turn.purpose === 'submit' && handoff ? handoff.context.id : null
+  const materialEdition = handoff?.context.editions.at(-1)?.number ?? 0
   const context = {
-    ...(handoff ? { handoff: handoff.context } : {}),
+    ...(handoff
+      ? {
+          handoff: {
+            ...handoff.context,
+            ...(materialRequestFor
+              ? {
+                  whenMaterialIsMissing: {
+                    action: 'request-handoff-material',
+                    handoffId: materialRequestFor,
+                    reason:
+                      'Describe the missing material. The same task resumes after the sender shares an additional version.',
+                  },
+                }
+              : {}),
+          },
+        }
+      : {}),
     ...(sharedMessages.total ? { sharedGroupMessages: sharedMessages } : {}),
     ...(followUp
       ? {
@@ -192,5 +212,11 @@ export async function turnPrompt(
     JSON.stringify(schema) +
     '\nWork context: ' +
     JSON.stringify(context)
-  return { prompt, waitFor, handoffFiles: handoff?.downloads ?? [] }
+  return {
+    prompt,
+    waitFor,
+    materialRequestFor,
+    materialEdition,
+    handoffFiles: handoff?.downloads ?? [],
+  }
 }

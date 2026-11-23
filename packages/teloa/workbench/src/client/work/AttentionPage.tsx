@@ -21,6 +21,7 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { WorkApproval } from '../conversation/approval/WorkApproval.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { TaskCompletion } from './TaskCompletion.tsx'
+import { directoryLink } from './directory-route.ts'
 import { WorkBudgetPanel } from './WorkBudgetPanel.tsx'
 import directory from '../DirectoryPane.module.css'
 import css from './TaskPage.module.css'
@@ -29,6 +30,8 @@ import card from './AttentionDecisionCard.module.css'
 type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
 function objectLink(item: AttentionEntry) {
   if (item.sourceKind === 'project-leader') return projectLink(item.sourceId)
+  if (item.handoffId && item.teamId && item.taskId)
+    return directoryLink('tasks', { team: item.teamId, item: item.taskId, handoff: item.handoffId })
   if (item.teamId && item.recordId)
     return businessLink(new URLSearchParams(), {
       team: item.teamId,
@@ -39,6 +42,12 @@ function objectLink(item: AttentionEntry) {
       task: item.taskId,
     })
   if (item.conversationId) return '#conversation=' + item.conversationId
+  if (item.teamId && item.taskId)
+    return directoryLink('tasks', {
+      team: item.teamId,
+      item: item.taskId,
+      report: item.reportVersion?.toString(),
+    })
 }
 
 function ApprovalDetail({
@@ -122,17 +131,21 @@ export default function AttentionPage({
     categories = [...new Set(items.map((i) => i.category))]
   const active = categories.includes(filter) ? filter : 'all'
   const label = (kind: string) =>
-    kind === 'project-leader'
-      ? t('project.staffing.chooseLeader')
-      : kind === 'approval'
-        ? t('attention.approval')
-        : kind === 'review'
-          ? t('attention.review')
-          : kind === 'quota'
-            ? locale.startsWith('zh')
-              ? '额度'
-              : 'Budget'
-            : kind
+    kind === 'handoff-source'
+      ? t('workHandoff.sourceChanges')
+      : kind === 'handoff-material'
+        ? t('workHandoff.request')
+        : kind === 'project-leader'
+          ? t('project.staffing.chooseLeader')
+          : kind === 'approval'
+            ? t('attention.approval')
+            : kind === 'review'
+              ? t('attention.review')
+              : kind === 'quota'
+                ? locale.startsWith('zh')
+                  ? '额度'
+                  : 'Budget'
+                : kind
   const stamp = (item: AttentionEntry) =>
     item.createdAt
       ? dateTime(item.createdAt, {

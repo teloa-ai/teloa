@@ -12,6 +12,7 @@ export function HandoffForm({
   task,
   revision,
   handoff,
+  initialFact = '',
   close,
   refresh,
 }: {
@@ -19,6 +20,7 @@ export function HandoffForm({
   task: string
   revision: number
   handoff?: HandoffSummary
+  initialFact?: string
   close: () => void
   refresh: () => void
 }) {
@@ -31,7 +33,7 @@ export function HandoffForm({
     [goal, setGoal] = useState(''),
     [criteria, setCriteria] = useState(''),
     [note, setNote] = useState('')
-  const [fact, setFact] = useState(''),
+  const [fact, setFact] = useState(initialFact),
     [version, setVersion] = useState(''),
     [body, setBody] = useState(false),
     [fields, setFields] = useState<string[]>([]),

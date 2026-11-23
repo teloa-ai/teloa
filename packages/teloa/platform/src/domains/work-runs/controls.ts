@@ -139,6 +139,17 @@ export class WorkControls {
       )
         throw new HttpError(409, 'handoff_results_pending')
       let state: typeof task.state
+      if (
+        input.action === 'resume' &&
+        task.brief?.kind === 'handoff' &&
+        (
+          await client.query(
+            'SELECT 1 FROM work_handoff_material_waits WHERE handoff_id=$1 AND turn_id IS NOT NULL',
+            [task.brief.id],
+          )
+        ).rowCount
+      )
+        throw new HttpError(409, 'handoff_material_pending')
       if (input.action === 'cancel') {
         state = 'cancelled'
         await retireTurns(client, taskId, null, 'owner_cancelled')

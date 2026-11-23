@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { releaseUnissued, signalTurn } from '../work-queue/index.ts'
+import { resolveSourceUpdates } from './source-updates.ts'
 
 /** Call with the source task locked. Several children can wait on the same original review. */
 export async function holdSource(
@@ -43,6 +44,7 @@ export async function releaseSource(
   owner: TeamScope,
   row: { id: string; source: string },
 ) {
+  await resolveSourceUpdates(client, owner, row.id, 'closed', '')
   await client.query(
     'UPDATE work_handoffs SET settled_at=COALESCE(settled_at,clock_timestamp()) WHERE id=$1',
     [row.id],

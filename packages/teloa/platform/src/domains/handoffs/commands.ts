@@ -14,6 +14,8 @@ import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { holdSource } from './hold.ts'
+import { clearMaterialWait, requestMaterial, resumeWithMaterial } from './material-waits.ts'
+import { resolveSourceUpdates } from './source-updates.ts'
 import { event } from './access.ts'
 
 function actor(owner: TeamScope): DeliveryActor {
@@ -182,14 +184,28 @@ export function change(
   input: SupplementHandoff | HandoffChange,
 ) {
   return once(client, owner, input.requestId, { id, input }, async () => {
+    // Worker decisions also lock the child before changing a handoff.
+    await client.query(
+      'SELECT t.id FROM work_tasks t JOIN work_handoffs h ON h.child_task=t.id WHERE h.workspace_id=$1 AND h.id::text=$2 FOR NO KEY UPDATE OF t',
+      [owner.workspace.id, id],
+    )
     const h = await ctx.handoffAccess.record(client, owner, id, true)
     if (h.revision !== input.expectedRevision) throw new HttpError(409, 'handoff_changed')
     if ('share' in input) {
       const source = await ctx.workDeliveries.task(client, owner, h.sourceTeam, h.sourceTask, null)
-      await addEdition(ctx, client, owner, source, id, input.share, null)
+      const edition = await addEdition(ctx, client, owner, source, id, input.share, null)
+      if (input.share.factId)
+        await resolveSourceUpdates(client, owner, id, 'shared', input.reason, {
+          factId: input.share.factId,
+          edition,
+        })
+      const turn = await clearMaterialWait(client, owner, h.id)
+      if (turn) await resumeWithMaterial(client, owner, h, turn, edition)
       await event(client, id, 'supplemented', input.reason, actor(owner))
     } else {
       const action = input.action
+      if (action.kind === 'request-material')
+        await requestMaterial(client, owner, h, input.reason, null)
       if (action.kind === 'withdraw-edition') {
         const res = await client.query(
           'UPDATE work_handoff_editions SET active=false WHERE id=$1 AND handoff_id=$2 AND active',
@@ -202,6 +218,12 @@ export function change(
           [id, action.editionId, action.evidenceId],
         )
         if (!res.rowCount) throw new HttpError(404, 'handoff_file_not_visible')
+      }
+      if (action.kind === 'keep-source') {
+        await resolveSourceUpdates(client, owner, id, 'kept', input.reason, {
+          notice: action.noticeId,
+        })
+        return { id, revision: h.revision }
       }
       await event(client, id, action.kind, input.reason, actor(owner))
     }
