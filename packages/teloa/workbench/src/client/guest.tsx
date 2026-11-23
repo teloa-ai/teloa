@@ -28,6 +28,7 @@ import { defaultDisplayPreferences, type DeploymentSession } from '@teloa/protoc
 import { EmployeeConversationHeader } from './EmployeeConversationHeader.tsx'
 import { EmployeeAvatar } from './EmployeeAvatar.tsx'
 import { conversationHeaderCopy } from './conversation-header-copy.ts'
+import { createToastStore, ToastHost, ToastProvider } from './Toast.tsx'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import clsx from 'clsx'
@@ -267,6 +268,8 @@ function GuestWorkbench({
   currentSession.current = account?.principal?.sessionId
   const creation = useWorkbenchWrite(currentSession.current ?? '', 'conversation')
   const [activeEmployee, setActiveEmployee] = useState<DialogueEmployee>()
+  const [conversationMenu, setConversationMenu] = useState<HTMLDivElement | null>(null)
+  const toastStore = useMemo(() => createToastStore(), [account?.principal?.sessionId])
   const [searchDirectory, setSearchDirectory] = useState(() =>
     location.hash.startsWith('#conversations?'),
   )
@@ -729,6 +732,9 @@ function GuestWorkbench({
           >
             {account ? initials || <UserRound size={16} /> : copy.login}
           </button>
+          {account?.principal && view === 'messages' && !groupRoute.open && (
+            <div ref={setConversationMenu} />
+          )}
         </header>
         <WorkbenchHubNavigation view={view} onSelect={select} />
         {account?.principal && !options.settings && (notice || creation.error) && (
@@ -853,6 +859,7 @@ function GuestWorkbench({
           ) : account?.principal && (view === 'home' || view === 'messages') ? (
             <Suspense fallback={null}>
               <SignedInConversation
+                headerActions={conversationMenu}
                 employeeChanged={setActiveEmployee}
                 focusDirectory={searchDirectory}
                 directoryFocused={() => setSearchDirectory(false)}
@@ -956,9 +963,14 @@ function GuestWorkbench({
         </Suspense>
       )}
       {keyboard && <ShortcutOverlay keyboard={keyboard} frame={frame} />}
+      <ToastHost />
     </div>
   )
-  return <KeyboardContext.Provider value={keyboard}>{workbench}</KeyboardContext.Provider>
+  return (
+    <KeyboardContext.Provider value={keyboard}>
+      <ToastProvider store={toastStore}>{workbench}</ToastProvider>
+    </KeyboardContext.Provider>
+  )
 }
 
 function WorkbenchRoot({

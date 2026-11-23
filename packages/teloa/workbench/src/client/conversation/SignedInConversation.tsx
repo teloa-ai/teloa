@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useReducer, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ConversationOptions } from '../diagnostics/ConversationOptions.tsx'
 import type { DeploymentSession, DialogueEmployee } from '@teloa/protocol'
 import { ConversationDirectory } from './directory/ConversationDirectory.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -19,6 +21,7 @@ function messageSearchTerm() {
 }
 const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
 export default function SignedInConversation({
+  headerActions,
   employeeChanged,
   filesOpen,
   focusDirectory,
@@ -33,6 +36,7 @@ export default function SignedInConversation({
   initialDraft,
   attentionCount,
 }: {
+  headerActions: HTMLElement | null
   employeeChanged: (employee: DialogueEmployee | undefined) => void
   filesOpen: boolean
   focusDirectory: boolean
@@ -105,6 +109,18 @@ export default function SignedInConversation({
       }
     >
       <div className={css.columns} data-authenticated-conversation>
+        {!home &&
+          chat.id &&
+          headerActions &&
+          createPortal(
+            <ConversationOptions
+              key={chat.id}
+              id={chat.id}
+              revision={chat.fileRevision}
+              {...(chat.place.data && !actor ? { create: newConversation } : {})}
+            />,
+            headerActions,
+          )}
         {!home && (
           <aside className={css.directory} aria-label={t('frame.directoryAria')}>
             <ConversationDirectory

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { buffer } from 'node:stream/consumers'
 import { test } from 'node:test'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
 import type { SourcePage, SourceReading, TeamDetail } from '@teloa/protocol'
@@ -378,5 +380,34 @@ test(
     assert.deepEqual(await json(factUrl(first.id)), first)
     info = (await json(prefix + '/sources')).sources.find((row: { id: string }) => row.id === b.id)
     assert.equal(info.cursor, 'recovered')
+    await t.test(
+      'verification and an interrupted download release their handles and preserve the verified version',
+      async () => {
+        const files = ctx.files.content
+        for (const size of [0, 256 * 1024 + 3]) {
+          const bytes = Buffer.alloc(size, 23)
+          const file = { id: randomUUID(), bytes: bytes.length, digest: sha256(bytes) }
+          await files.publish(file, bytes)
+          await files.verify(file)
+          await assert.rejects(
+            files.verify({ ...file, digest: sha256('different') }),
+            /stored_digest_mismatch/,
+          )
+          await assert.rejects(files.verify({ ...file, bytes: size + 1 }), /stored_digest_mismatch/)
+          const cancelled = await files.verifiedStream(file)
+          const closed = once(cancelled, 'close')
+          cancelled.destroy()
+          await closed
+          const reader = await files.verifiedStream(file)
+          const replacement = Buffer.from('replacement')
+          await files.publish(
+            { ...file, bytes: replacement.length, digest: sha256(replacement) },
+            replacement,
+          )
+          assert.deepEqual(await buffer(reader), bytes)
+          await assert.rejects(files.verify(file), /stored_digest_mismatch/)
+        }
+      },
+    )
   },
 )

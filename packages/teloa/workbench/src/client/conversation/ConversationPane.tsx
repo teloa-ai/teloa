@@ -220,91 +220,93 @@ export function ConversationPane({
               }}
             >
               {!hero && (
-                <div className={flow.root}>
-                  <div className={flow.column} role="log" aria-live="off">
-                    {chat.messages.map((item) => {
-                      const work =
-                        item.role === 'user'
-                          ? chat.work.find((w) => w.executionId === item.executionId)
-                          : undefined
-                      return (
-                        <Fragment key={item.id}>
-                          <QuoteRegion
-                            origin={{ kind: 'message', messageId: item.id }}
-                            text={item.body}
-                            actions={
-                              !chat.archived &&
-                              chat.place.data?.employee &&
-                              chat.id && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setAssigning({ conversation: chat.id!, message: item })
-                                  }
-                                >
-                                  {t('home.action.newTask')}
-                                </button>
-                              )
-                            }
-                          >
-                            <Row id={item.id} role={item.role} text={item.body} />
-                          </QuoteRegion>
-                          {item.role === 'assistant' &&
-                            chat.id &&
-                            !chat.place.data?.fixed &&
-                            item.body.includes('teloa.team/v1') && (
-                              <ReplyDraft
-                                conversation={chat.id}
-                                message={item.id}
-                                text={item.body}
-                                scope={chat.owner.sessionId + ':' + chat.owner.workspace.id}
-                                team={chat.place.data?.teamId ?? null}
-                              />
-                            )}
-                          {work && (
-                            <details data-work-operation={work.operationId}>
-                              <summary>
-                                {zh ? '审批记录' : 'Approval record'} · {work.title}
-                              </summary>
-                              <p>
-                                {work.tool.action} · {work.tool.target} · {work.tool.account}
-                              </p>
-                              <p>
-                                {work.approval} · {work.state}
-                              </p>
-                              {work.reason && (
-                                <p>
-                                  {work.reason === 'connection_lost_after_permit'
-                                    ? zh
-                                      ? '连接已断开，等待核对原操作。'
-                                      : 'Connection lost; waiting to verify the original operation.'
-                                    : work.reason}
-                                </p>
+                <div className={css.viewArea}>
+                  <div className={flow.root}>
+                    <div className={flow.column} role="log" aria-live="off">
+                      {chat.messages.map((item) => {
+                        const work =
+                          item.role === 'user'
+                            ? chat.work.find((w) => w.executionId === item.executionId)
+                            : undefined
+                        return (
+                          <Fragment key={item.id}>
+                            <QuoteRegion
+                              origin={{ kind: 'message', messageId: item.id }}
+                              text={item.body}
+                              actions={
+                                !chat.archived &&
+                                chat.place.data?.employee &&
+                                chat.id && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAssigning({ conversation: chat.id!, message: item })
+                                    }
+                                  >
+                                    {t('home.action.newTask')}
+                                  </button>
+                                )
+                              }
+                            >
+                              <Row id={item.id} role={item.role} text={item.body} />
+                            </QuoteRegion>
+                            {item.role === 'assistant' &&
+                              chat.id &&
+                              !chat.place.data?.fixed &&
+                              item.body.includes('teloa.team/v1') && (
+                                <ReplyDraft
+                                  conversation={chat.id}
+                                  message={item.id}
+                                  text={item.body}
+                                  scope={chat.owner.sessionId + ':' + chat.owner.workspace.id}
+                                  team={chat.place.data?.teamId ?? null}
+                                />
                               )}
-                              {work.receipt && <p>{work.receipt}</p>}
-                            </details>
-                          )}
-                        </Fragment>
-                      )
-                    })}
-                    {chat.preview
-                      .filter((item) => !chat.messages.some((m) => m.id === item.id))
-                      .map((item) => (
-                        <Row
-                          key={item.id}
-                          id={item.id}
-                          role="assistant"
-                          text={item.text}
-                          streaming
+                            {work && (
+                              <details data-work-operation={work.operationId}>
+                                <summary>
+                                  {zh ? '审批记录' : 'Approval record'} · {work.title}
+                                </summary>
+                                <p>
+                                  {work.tool.action} · {work.tool.target} · {work.tool.account}
+                                </p>
+                                <p>
+                                  {work.approval} · {work.state}
+                                </p>
+                                {work.reason && (
+                                  <p>
+                                    {work.reason === 'connection_lost_after_permit'
+                                      ? zh
+                                        ? '连接已断开，等待核对原操作。'
+                                        : 'Connection lost; waiting to verify the original operation.'
+                                      : work.reason}
+                                  </p>
+                                )}
+                                {work.receipt && <p>{work.receipt}</p>}
+                              </details>
+                            )}
+                          </Fragment>
+                        )
+                      })}
+                      {chat.preview
+                        .filter((item) => !chat.messages.some((m) => m.id === item.id))
+                        .map((item) => (
+                          <Row
+                            key={item.id}
+                            id={item.id}
+                            role="assistant"
+                            text={item.text}
+                            streaming
+                          />
+                        ))}
+                      {chat.id && (
+                        <ConversationFiles
+                          key={chat.id}
+                          conversation={chat.id}
+                          revision={chat.fileRevision}
                         />
-                      ))}
-                    {chat.id && (
-                      <ConversationFiles
-                        key={chat.id}
-                        conversation={chat.id}
-                        revision={chat.fileRevision}
-                      />
-                    )}
+                      )}
+                    </div>
                   </div>
                 </div>
               )}

@@ -66,8 +66,7 @@ export class ArtifactPublications {
     )
     for (const [order, file] of preview.content.files.entries()) {
       const ref = objects[order]!
-      const verified = await this.ctx.files.content.verifiedStream(ref)
-      verified.destroy()
+      await this.ctx.files.content.verify(ref)
       await c.query(
         'INSERT INTO artifact_publication_files(id,publication_id,ordinal,stored_id,title,bytes,digest) VALUES($1,$2,$3,$4,$5,$6,$7)',
         [randomUUID(), id, order, ref.id, file.title, file.bytes, file.digest],

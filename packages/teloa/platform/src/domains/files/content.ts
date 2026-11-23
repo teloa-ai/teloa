@@ -121,21 +121,40 @@ export class ContentFiles {
   async stream(id: string) {
     return createReadStream(join(await this.directory(id), 'content'))
   }
-  async verifiedStream(file: FileRef) {
+  private async openVerified(file: FileRef) {
     const fd = await open(join(await this.directory(file.id), 'content'), 'r').catch(() => {
       throw new HttpError(409, 'stored_content_missing')
     })
     try {
       if ((await fd.stat()).size !== file.bytes) throw new HttpError(409, 'stored_digest_mismatch')
       const hash = createHash('sha256')
-      for await (const chunk of fd.createReadStream({ autoClose: false, start: 0 }))
-        hash.update(chunk)
+      const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, file.bytes))
+      for (let offset = 0; offset < file.bytes;) {
+        const { bytesRead } = await fd.read(
+          buffer,
+          0,
+          Math.min(buffer.length, file.bytes - offset),
+          offset,
+        )
+        if (!bytesRead) throw new HttpError(409, 'stored_digest_mismatch')
+        hash.update(buffer.subarray(0, bytesRead))
+        offset += bytesRead
+      }
       if (hash.digest('hex') !== file.digest) throw new HttpError(409, 'stored_digest_mismatch')
-      return fd.createReadStream({ autoClose: true, start: 0 })
+      return fd
     } catch (error) {
       await fd.close()
       throw error
     }
+  }
+  async verify(file: FileRef) {
+    const fd = await this.openVerified(file)
+    await fd.close()
+  }
+  async verifiedStream(file: FileRef) {
+    const fd = await this.openVerified(file)
+    // Stream from the same file we verified, even if a concurrent publish replaces its path.
+    return fd.createReadStream({ autoClose: true, start: 0 })
   }
   async discard(id: string) {
     if (this.root) await rm(join(this.root, id), { recursive: true, force: true })

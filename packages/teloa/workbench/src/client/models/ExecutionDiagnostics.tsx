@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { ExecutionModelDiagnostics } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
+import { DiagnosticDownloadButton } from '../diagnostics/DiagnosticDownloadButton.tsx'
+import { downloadExecution } from '../diagnostics/download.ts'
 
 const labels: Readonly<Record<string, string>> = {
   running: 'status.running',
@@ -51,44 +53,47 @@ export function ExecutionDiagnostics({
       </button>
       {open &&
         (info ? (
-          <dl>
-            <dt>{t('workspaceModel.execution')}</dt>
-            <dd>
-              {info.executionId} · {t(modelStatusKey(info.phase))}
-            </dd>
-            <dt>Teloa Node</dt>
-            <dd>
-              {info.nodeId} ·{' '}
-              {t(info.online ? 'workspaceModel.nodeOnline' : 'workspaceModel.nodeOffline')}
-            </dd>
-            <dt>{t('settings.workspace')}</dt>
-            <dd>{info.environmentId}</dd>
-            {info.engineSessionId && (
-              <>
-                <dt>{t('workspaceModel.engineSession')}</dt>
-                <dd>{info.engineSessionId}</dd>
-              </>
-            )}
-            {info.dispatchedAt && (
-              <>
-                <dt>{t('workspaceModel.dispatch')}</dt>
-                <dd>{dateTime(info.dispatchedAt)}</dd>
-              </>
-            )}
-            <dt>{t('workspaceModel.confirmedThrough')}</dt>
-            <dd>{info.confirmedThrough}</dd>
-            {info.latest && (
-              <>
-                <dt>
-                  {t('workspaceModel.attempt')} {info.latest.ordinal}
-                </dt>
-                <dd>
-                  {info.latest.actualModel ?? info.latest.providerModel} ·{' '}
-                  {t(modelStatusKey(info.latest.status))}
-                </dd>
-              </>
-            )}
-          </dl>
+          <>
+            <dl>
+              <dt>{t('workspaceModel.execution')}</dt>
+              <dd>
+                {info.executionId} · {t(modelStatusKey(info.phase))}
+              </dd>
+              <dt>Teloa Node</dt>
+              <dd>
+                {info.nodeId} ·{' '}
+                {t(info.online ? 'workspaceModel.nodeOnline' : 'workspaceModel.nodeOffline')}
+              </dd>
+              <dt>{t('settings.workspace')}</dt>
+              <dd>{info.environmentId}</dd>
+              {info.engineSessionId && (
+                <>
+                  <dt>{t('workspaceModel.engineSession')}</dt>
+                  <dd>{info.engineSessionId}</dd>
+                </>
+              )}
+              {info.dispatchedAt && (
+                <>
+                  <dt>{t('workspaceModel.dispatch')}</dt>
+                  <dd>{dateTime(info.dispatchedAt)}</dd>
+                </>
+              )}
+              <dt>{t('workspaceModel.confirmedThrough')}</dt>
+              <dd>{info.confirmedThrough}</dd>
+              {info.latest && (
+                <>
+                  <dt>
+                    {t('workspaceModel.attempt')} {info.latest.ordinal}
+                  </dt>
+                  <dd>
+                    {info.latest.actualModel ?? info.latest.providerModel} ·{' '}
+                    {t(modelStatusKey(info.latest.status))}
+                  </dd>
+                </>
+              )}
+            </dl>
+            <DiagnosticDownloadButton id={id} download={downloadExecution} />
+          </>
         ) : (
           <RequestStatus error={result.error} />
         ))}

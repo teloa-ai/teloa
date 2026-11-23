@@ -93,6 +93,7 @@ export * from './workbench/approval-delegations.ts'
 export * from './teams/resource-drafts.ts'
 export * from './teams/presentation.ts'
 export * from './teams/market-categories.ts'
+export * from './workbench/diagnostic-copy.ts'
 export {
   approvalDecision,
   backgroundRequest,

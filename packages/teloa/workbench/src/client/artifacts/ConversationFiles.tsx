@@ -11,9 +11,11 @@ import css from './ArtifactPanel.module.css'
 export function ConversationFiles({
   conversation,
   revision,
+  close,
 }: {
   conversation: string
   revision: number
+  close?: () => void
 }) {
   const { t } = useI18n()
   const [pages, setPages] = useState<string[]>([]),
@@ -25,13 +27,16 @@ export function ConversationFiles({
     before ? path + '?before=' + before : path,
     revision,
   )
-  if (list.error) return <RequestStatus error={list.error} />
-  if (!list.data || (!pages.length && !list.data.items.length)) return null
-  const selected = list.data.items.find((file) => file.id === fileId)
-  return (
-    <section aria-label={t('artifact.panel.text.006')} data-conversation-files>
+  const items = list.data?.items ?? []
+  const selected = items.find((file) => file.id === fileId)
+  const listing =
+    !list.data || list.error ? (
+      <RequestStatus error={list.error} />
+    ) : !items.length && !pages.length ? (
+      <p>{t('artifact.panel.text.028')}</p>
+    ) : (
       <div className={css.previewActions}>
-        {list.data.items.map((f) => (
+        {items.map((f) => (
           <button
             key={f.id}
             type="button"
@@ -48,33 +53,65 @@ export function ConversationFiles({
             {t('library.back')}
           </button>
         )}
-        {list.data.next && (
+        {list.data?.next && (
           <button type="button" onClick={() => setPages((p) => [...p, list.data!.next!])}>
             {t('artifact.publication.more')}
           </button>
         )}
       </div>
-      {selected && (
-        <ArtifactPanel count={list.data.items.length} close={() => setFileId('')}>
-          <h3>{selected.title}</h3>
-          <div className={css.previewActions}>
-            <a download={selected.title} href={'/api/files/' + selected.id}>
-              {t('artifactFiles.download')}
-            </a>
-            <button type="button" onClick={() => setPublish(true)}>
-              {t('artifact.publication.entry')}
+    )
+  const detail = selected && (
+    <>
+      <h3>{selected.title}</h3>
+      <div className={css.previewActions}>
+        <a download={selected.title} href={'/api/files/' + selected.id}>
+          {t('artifactFiles.download')}
+        </a>
+        <button type="button" onClick={() => setPublish(true)}>
+          {t('artifact.publication.entry')}
+        </button>
+      </div>
+      <StoredAssetPreview file={selected} path={'/api/files/' + selected.id} />
+      {publish && (
+        <ContextDrawer title={t('artifact.publication.entry')} close={() => setPublish(false)}>
+          <ArtifactPublicationPanel
+            source={{ kind: 'file', executionId: selected.executionId, fileId: selected.id }}
+            title={selected.title}
+            version={1}
+          />
+        </ContextDrawer>
+      )}
+    </>
+  )
+  if (close)
+    return (
+      <ArtifactPanel count={items.length} close={close}>
+        {detail ? (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setFileId('')
+                setPublish(false)
+              }}
+            >
+              {t('library.back')}
             </button>
-          </div>
-          <StoredAssetPreview file={selected} path={'/api/files/' + selected.id} />
-          {publish && (
-            <ContextDrawer title={t('artifact.publication.entry')} close={() => setPublish(false)}>
-              <ArtifactPublicationPanel
-                source={{ kind: 'file', executionId: selected.executionId, fileId: selected.id }}
-                title={selected.title}
-                version={1}
-              />
-            </ContextDrawer>
-          )}
+            {detail}
+          </>
+        ) : (
+          listing
+        )}
+      </ArtifactPanel>
+    )
+  if (list.error) return <RequestStatus error={list.error} />
+  if (!list.data || (!pages.length && !items.length)) return null
+  return (
+    <section aria-label={t('artifact.panel.text.006')} data-conversation-files>
+      {listing}
+      {detail && (
+        <ArtifactPanel count={items.length} close={() => setFileId('')}>
+          {detail}
         </ArtifactPanel>
       )}
     </section>

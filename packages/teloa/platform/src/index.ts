@@ -2,6 +2,7 @@ import { Context } from 'cordis'
 import { httpPlugin } from './domains/http/index.ts'
 import { identityPlugin } from './domains/identity/index.ts'
 import { deploymentPlugin } from './domains/deployment/index.ts'
+import { diagnosticCopiesPlugin } from './domains/diagnostics/index.ts'
 import { profilesPlugin } from './domains/profiles/index.ts'
 import { storagePlugin } from './domains/storage/index.ts'
 import { sideChatsPlugin } from './domains/side-chats/index.ts'
@@ -111,6 +112,7 @@ export async function createPlatform(options: {
   ctx.plugin(storagePlugin, { connectionString: options.connectionString })
   ctx.plugin(identityPlugin, { secureCookies: options.secureCookies ?? false })
   ctx.plugin(deploymentPlugin)
+  ctx.plugin(diagnosticCopiesPlugin)
   ctx.plugin(profilesPlugin)
   ctx.plugin(modelsPlugin)
   ctx.plugin(modelDiagnosticsPlugin)

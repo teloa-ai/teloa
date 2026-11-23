@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { createPlatform } from '../src/index.ts'
+import { createPlatform } from '@teloa/platform'
 
 export async function launch(
   connectionString: string,

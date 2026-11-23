@@ -188,8 +188,7 @@ export class EvidenceStore {
       ).rows[0]!
       if (!entry.complete) {
         if (excerpt) await ctx.files.content.publish(reserved.file, excerpt)
-        const stream = await ctx.files.content.verifiedStream(reserved.file)
-        stream.destroy()
+        await ctx.files.content.verify(reserved.file)
         await client.query('UPDATE business_evidence SET complete=true WHERE id=$1', [entry.id])
       }
       return {
