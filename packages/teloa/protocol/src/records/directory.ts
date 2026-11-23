@@ -47,6 +47,7 @@ export interface TaskDirectoryRow extends WorkDirectoryRow {
   occurrence: PlanOccurrence | null
   state: (typeof directoryStates)[number]
   conversationId: string
+  sourceConversationId: string | null
   planId: string | null
   createdAt: string
   recordId: string | null

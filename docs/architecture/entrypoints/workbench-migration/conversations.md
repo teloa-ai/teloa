@@ -15,3 +15,5 @@
 | C09 本人草拟回复和群内带回。`GroupTwinDraftEntry.tsx`、`GroupTwinDraftComposer.tsx`、`TwinDraftEditor.tsx`、`TwinDraftWorkspace.tsx`。DSH 对话、输入 <a id="c09"></a>                          | 保留原对照、改稿、退回、确认发送界面。根据 C3 由同一位私人助手起草                                                         | 私人草稿绑定原群/对象和指定用户，按当前版本保存，只有本人明确发送才写目标对话。群成员按群权限取已发消息                                                                                                           | 起草、修改、取消在其他群成员处均无新消息。确认后能在原群找到唯一消息。员工名册不会因旧「分身」入口产生第二个助手。[C3](../../modules/c3-teloa-assistant.md)                                 |
 
 原权限预设、浏览器/电脑操作和完整插件面板在[条件入口](settings.md)登记。DSH 的 Agent 对话、工具卡和工作台聊天可见记录使用平台的执行关联。原生会话文件只在 Node 上供执行接续。
+
+C01 的普通对话目录、逐条定位和任务来源已接入平台。[目录验收与待迁入口](../../../../openspec/changes/migrate-workbench-interface/evidence/conversation-directory.md)

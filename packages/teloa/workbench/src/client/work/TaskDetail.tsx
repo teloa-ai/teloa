@@ -121,7 +121,11 @@ export function TaskDetail({
         </dd>
       </dl>
       <div className={css.buttons}>
-        <a href={'#conversation=' + task.conversationId}>{t('task.detail.sourceMessage')}</a>
+        {task.sourceConversationId && (
+          <a href={'#conversation=' + task.sourceConversationId}>
+            {t('task.detail.sourceMessage')}
+          </a>
+        )}
         {task.projectId && <a href={projectLink(task.projectId)}>{t('project.overview.title')}</a>}
         {task.occurrence && (
           <>

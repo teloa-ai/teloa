@@ -39,6 +39,7 @@ function Row({
     <div
       className={flow.flowItem}
       data-message-id={id}
+      tabIndex={-1}
       data-chat-group-part={role === 'user' ? 'trigger' : 'response'}
     >
       {role === 'user' ? (
@@ -63,10 +64,12 @@ function Row({
 }
 export function ConversationPane({
   chat,
+  locationRevision,
   home,
   briefing,
   openConversation,
 }: {
+  locationRevision: number
   chat: ReturnType<typeof useWorkbenchChat>
   home: boolean
   briefing: ReactNode
@@ -122,10 +125,29 @@ export function ConversationPane({
     return () => observer.disconnect()
   }, [home])
   const nearEnd = useRef(true)
+  const located = useRef<{ message: string; revision: number }>()
   useLayoutEffect(() => {
     const el = scroller.current
-    if (el && nearEnd.current) el.scrollTop = el.scrollHeight
-  }, [chat.messages, chat.preview])
+    if (!el || home) return
+    const route = new URLSearchParams(location.hash.slice(1)),
+      match = route.get('message')
+    if (
+      match &&
+      route.get('conversation') === chat.id &&
+      /^[a-f0-9-]{36}$/i.test(match) &&
+      (located.current?.message !== match || located.current.revision !== locationRevision)
+    ) {
+      const row = el.querySelector<HTMLElement>('[data-message-id="' + match + '"]')
+      if (row) {
+        located.current = { message: match, revision: locationRevision }
+        nearEnd.current = false
+        row.focus({ preventScroll: true })
+        row.scrollIntoView({ block: 'center' })
+        return
+      }
+    }
+    if (nearEnd.current) el.scrollTop = el.scrollHeight
+  }, [home, chat.id, chat.messages, chat.preview, locationRevision])
   const status =
     chat.error || (['failed', 'cancelled', 'needs-review'].includes(chat.state) ? chat.state : '')
   const modelProblems: Record<string, string> = {

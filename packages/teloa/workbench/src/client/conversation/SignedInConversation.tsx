@@ -1,12 +1,10 @@
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useReducer, useRef, useState } from 'react'
 import type { DeploymentSession } from '@teloa/protocol'
-import { groupLink } from '../groups/route.ts'
-import { MessageSquare, Plus, UsersRound } from 'lucide-react'
+import { ConversationDirectory } from './directory/ConversationDirectory.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { ConversationPane } from './ConversationPane.tsx'
 import { useWorkbenchChat } from './chat-client.ts'
 import css from '../WorkbenchFrame.module.css'
-import { conversationHeaderCopy } from '../conversation-header-copy.ts'
 import { ConversationUsage } from '../models/ConversationUsage.tsx'
 import { WorkHome } from '../work/WorkHome.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
@@ -17,6 +15,8 @@ import { useKeyboard, useKeyboardTarget } from '../shortcuts/use-shortcuts.ts'
 const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
 export default function SignedInConversation({
   filesOpen,
+  focusDirectory,
+  directoryFocused,
   openFiles,
   closeFiles,
   newConversation,
@@ -28,6 +28,8 @@ export default function SignedInConversation({
   attentionCount,
 }: {
   filesOpen: boolean
+  focusDirectory: boolean
+  directoryFocused: () => void
   openFiles: () => void
   closeFiles: () => void
   newConversation: () => void
@@ -38,7 +40,13 @@ export default function SignedInConversation({
   initialDraft: string
   attentionCount: number | undefined
 }) {
-  const { locale, t } = useI18n()
+  const { t } = useI18n()
+  const [query, setQuery] = useState('')
+  const [locationRevision, locationChanged] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    window.addEventListener('hashchange', locationChanged)
+    return () => window.removeEventListener('hashchange', locationChanged)
+  }, [])
   const chat = useWorkbenchChat(owner, onSessionLost, home)
   const launcher = useTerminalLauncher(owner.sessionId, chat.id, chat.place.data)
   useKeyboardTarget(useKeyboard(), 'terminal.new', () =>
@@ -55,9 +63,13 @@ export default function SignedInConversation({
     if (!chat.draft) chat.setDraft(seed.current)
     seed.current = ''
   }, [chat.id])
-  function openConversation(id: string) {
-    chat.select(id)
+  function openConversation(id: string, message?: string) {
+    chat.select(id, false)
     onEngaged()
+    const target = new URLSearchParams({ conversation: id })
+    if (message) target.set('message', message)
+    if (location.hash !== '#' + target) location.hash = target.toString()
+    else if (message) locationChanged()
   }
   return (
     <SideConversations
@@ -74,52 +86,33 @@ export default function SignedInConversation({
       <div className={css.columns} data-authenticated-conversation>
         {!home && (
           <aside className={css.directory} aria-label={t('frame.directoryAria')}>
-            <button type="button" className={css.navItem} onClick={newConversation}>
-              <Plus size={16} />
-              {t('navigation.newConversation')}
-            </button>
-            <button
-              type="button"
-              className={css.navItem}
-              onClick={() => {
-                location.hash = groupLink()
-              }}
+            <ConversationDirectory
+              query={query}
+              search={setQuery}
+              selected={chat.id}
+              open={openConversation}
+              create={newConversation}
+              revision={chat.directoryRevision}
+              focus={focusDirectory}
+              onFocus={directoryFocused}
             >
-              <UsersRound size={16} />
-              {t('collaboration.directory.group')}
-            </button>
-            {chat.id && (
-              <ConversationUsage
-                key={chat.id}
-                id={chat.id}
-                owner={owner}
-                onSessionRefresh={onSessionLost}
-              />
-            )}
-            <SideLauncher />
-            {chat.directory.map((item) => (
-              <button
-                type="button"
-                className={css.navItem}
-                key={item.id}
-                aria-current={chat.id === item.id ? 'page' : undefined}
-                onClick={() => openConversation(item.id)}
-              >
-                <MessageSquare size={16} />
-                <span>
-                  {item.title ??
-                    (item.isPrimary
-                      ? conversationHeaderCopy(locale, 'main')
-                      : t('navigation.newConversation'))}
-                </span>
-              </button>
-            ))}
+              {chat.id && (
+                <ConversationUsage
+                  key={chat.id}
+                  id={chat.id}
+                  owner={owner}
+                  onSessionRefresh={onSessionLost}
+                />
+              )}
+              <SideLauncher />
+            </ConversationDirectory>
           </aside>
         )}
         <div className={css.main}>
           <div className={css.nativeConversation}>
             <ConversationPane
               chat={chat}
+              locationRevision={locationRevision}
               home={home}
               openConversation={openConversation}
               briefing={

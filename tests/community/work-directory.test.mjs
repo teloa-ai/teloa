@@ -145,6 +145,17 @@ test(
     )
     const one = (await json('GET', '/api/work/tasks?team=' + left.id)).items
     assert.equal(one.length, 1)
+    assert.equal(one[0].sourceConversationId, null)
+    assert.ok(
+      !(await json('GET', '/conversations')).conversations.some(
+        (row) => row.id === one[0].conversationId,
+      ),
+    )
+    assert.ok(
+      !(await json('GET', '/api/work/conversations')).items.some(
+        (row) => row.id === one[0].conversationId,
+      ),
+    )
     assert.equal(one[0].factId, candidate.factId)
     assert.equal(one[0].recordVersionId, candidate.recordVersionId)
     assert.equal(request.action, 'backfill')
@@ -162,6 +173,10 @@ test(
     assert.deepEqual(
       (await json('GET', '/api/work/tasks/' + receipt.taskId + '/executions')).items,
       [],
+    )
+    assert.equal(
+      await detail.locator('a[href="#conversation=' + one[0].conversationId + '"]').count(),
+      0,
     )
     const sourceLink = detail.getByRole('link', { name: '业务记录', exact: true })
     assert.ok((await sourceLink.getAttribute('href')).includes(candidate.recordVersionId))

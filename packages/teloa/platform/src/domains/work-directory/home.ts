@@ -21,12 +21,11 @@ export async function readWorkHome(db: Database, owner: TeamScope): Promise<Work
       (SELECT 'task' AS kind,id,title,"teamId","teamName","employeeName",state,"updatedAt" FROM open_tasks ORDER BY "updatedAt" DESC,id LIMIT 5)
       UNION ALL
       (SELECT 'conversation',c.id,first.title,NULL::uuid,NULL::text,NULL::text,COALESCE(run.state,'idle'),last.created_at
-        FROM main_conversations c
+        FROM directory_conversations c
         JOIN LATERAL (SELECT left(m.body,80) title FROM conversation_messages m WHERE m.conversation_id=c.id AND m.role='user' ORDER BY m.sequence LIMIT 1) first ON true
         JOIN LATERAL (SELECT m.created_at FROM conversation_messages m WHERE m.conversation_id=c.id ORDER BY m.sequence DESC LIMIT 1) last ON true
         LEFT JOIN LATERAL (SELECT e.state FROM executions e JOIN conversation_messages m ON m.id=e.input_id WHERE e.conversation_id=c.id ORDER BY m.sequence DESC LIMIT 1) run ON true
-        WHERE c.workspace_id=$1 AND c.owner_id=$2 AND NOT EXISTS(
-          SELECT 1 FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id WHERE t.conversation_id=c.id)
+        WHERE c.workspace_id=$1 AND c.owner_id=$2
         ORDER BY last.created_at DESC,c.id LIMIT 5)
     ), recent AS (SELECT * FROM recent_items ORDER BY "updatedAt" DESC,id,kind LIMIT 5)
     SELECT (SELECT count(*)::int FROM my_tasks) AS "taskCount",

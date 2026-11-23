@@ -822,6 +822,10 @@ const migrations = [
    CREATE TABLE display_preference_changes(
     workspace_id uuid NOT NULL REFERENCES workspaces, request_id uuid NOT NULL, signature text NOT NULL, revision integer NOT NULL,
     PRIMARY KEY(workspace_id,request_id));`,
+  `ALTER TABLE conversations ADD COLUMN creation_request uuid;
+   CREATE UNIQUE INDEX conversation_creation_request ON conversations(owner_id,workspace_id,creation_request) WHERE creation_request IS NOT NULL;
+   CREATE VIEW directory_conversations AS SELECT c.* FROM main_conversations c WHERE NOT EXISTS(
+    SELECT 1 FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id WHERE t.conversation_id=c.id);`,
 ]
 
 export async function migrate(client: PoolClient) {

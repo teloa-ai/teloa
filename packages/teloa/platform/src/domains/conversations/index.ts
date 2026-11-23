@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import { HttpError } from '../http/index.ts'
+import { newConversationInput } from '@teloa/protocol'
+import { HttpError, jsonBody } from '../http/index.ts'
+import { registerConversationDirectory } from './directory.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 
 export async function requireConversation(
@@ -42,6 +44,7 @@ export async function saveExecutionMessage(
 export const conversationsPlugin = {
   inject: ['http', 'identity', 'database'],
   apply(ctx: Context) {
+    registerConversationDirectory(ctx)
     ctx.http.route(ctx, 'GET', '/conversations/assistant', async ({ request }) => {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query<{ id: string }>(
@@ -62,12 +65,27 @@ export const conversationsPlugin = {
     })
     ctx.http.route(ctx, 'POST', '/conversations', async ({ request }) => {
       const scope = await ctx.identity.require(request)
-      const id = randomUUID()
-      await ctx.database.pool.query(
-        'INSERT INTO conversations(id,owner_id,workspace_id) VALUES ($1,$2,$3)',
-        [id, scope.userId, scope.workspace.id],
-      )
-      return { id }
+      const hasBody =
+        Boolean(request.headers['transfer-encoding']) ||
+        Number(request.headers['content-length']) > 0
+      const input = newConversationInput.safeParse(hasBody ? await jsonBody(request) : {})
+      if (!input.success) throw new HttpError(422, 'invalid_new_conversation')
+      const proposed = randomUUID()
+      return ctx.database.transaction(async (client) => {
+        const {
+          rows: [conversation],
+        } = await client.query<{ id: string }>(
+          `INSERT INTO conversations(id,owner_id,workspace_id,creation_request) VALUES($1,$2,$3,$4)
+           ON CONFLICT(owner_id,workspace_id,creation_request) WHERE creation_request IS NOT NULL DO UPDATE SET creation_request=excluded.creation_request
+           RETURNING id`,
+          [proposed, scope.userId, scope.workspace.id, input.data.requestId ?? null],
+        )
+        if (conversation!.id === proposed)
+          await appendWorkbenchChange(client, scope.workspace.id, {
+            kind: 'conversationDirectoryChanged',
+          })
+        return conversation
+      })
     })
     ctx.http.route(ctx, 'GET', '/conversations', async ({ request }) => {
       const scope = await ctx.identity.require(request)
@@ -75,7 +93,7 @@ export const conversationsPlugin = {
         `SELECT c.id,c.created_at AS "createdAt",c.is_primary_assistant AS "isPrimary",
           COALESCE((SELECT a.content#>>'{}' FROM conversation_assistance a WHERE a.conversation_id=c.id AND a.purpose='title'),
              (SELECT left(m.body,80) FROM conversation_messages m WHERE m.conversation_id=c.id AND m.role='user' ORDER BY m.sequence LIMIT 1)) AS title
-          FROM main_conversations c WHERE c.owner_id=$1 AND c.workspace_id=$2 ORDER BY c.created_at DESC,c.id`,
+          FROM directory_conversations c WHERE c.owner_id=$1 AND c.workspace_id=$2 ORDER BY c.created_at DESC,c.id`,
         [scope.userId, scope.workspace.id],
       )
       return { conversations: result.rows }

@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { join, resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { pairedEnvironments } from './conversation-environment-fixture.mjs'
+import { until } from './compose-project.mjs'
+
+const path = '/api/work/conversations'
+async function send(f, target, text) {
+  const root = '/conversations/' + target + '/messages'
+  const { executionId } = await f.json('POST', root, { requestId: randomUUID(), text })
+  const history = await until(
+    () => f.json('GET', root),
+    (page) => page.messages.some((m) => m.role === 'assistant' && m.executionId === executionId),
+    'confirmed reply',
+  )
+  return history.messages.find((m) => m.role === 'assistant' && m.executionId === executionId)
+}
+test(
+  'offline searches only return the owner’s synchronized dialogues and the exact matching message',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await pairedEnvironments(t, () => '独立回执 · amber_% · 已核对')
+    const create = { requestId: randomUUID() }
+    const [first, retried] = await Promise.all([
+      f.json('POST', '/conversations', create),
+      f.json('POST', '/conversations', create),
+    ])
+    assert.deepEqual(first, retried)
+    await send(f, first.id, '排班安排')
+    await send(f, f.conversation.id, '本周待办')
+    await f.personal.stop()
+    await f.container.stop()
+    const privateId = randomUUID()
+    await f.ctx.database.pool.query(
+      `INSERT INTO conversations(id,owner_id,workspace_id,is_side)
+    SELECT $1,owner_id,workspace_id,true FROM conversations WHERE id=$2`,
+      [privateId, first.id],
+    )
+    await f.ctx.database.pool.query(
+      "INSERT INTO conversation_messages(id,conversation_id,role,body) VALUES($1,$2,'assistant',$3)",
+      [randomUUID(), privateId, 'amber_% private side'],
+    )
+    const search = path + '?query=' + encodeURIComponent('AMBER_%') + '&limit=1'
+    const page = await f.json('GET', search)
+    assert.equal(page.total, 2)
+    assert.equal(page.items.length, 1)
+    const tail = await f.json('GET', search + '&cursor=' + encodeURIComponent(page.next))
+    assert.equal(tail.next, null)
+    assert.deepEqual(
+      new Set([page.items[0].id, tail.items[0].id]),
+      new Set([first.id, f.conversation.id]),
+    )
+    for (const item of [page.items[0], tail.items[0]]) {
+      assert.equal(item.match.snippet, '独立回执 · amber_% · 已核对')
+      const messages = (await f.json('GET', '/conversations/' + item.id + '/messages')).messages
+      assert.equal(messages.find((m) => m.id === item.match.messageId)?.body, item.match.snippet)
+    }
+    assert.deepEqual((await f.json('GET', path + '?query=amberX')).items, [])
+    assert.equal(
+      (await f.api('GET', path + '?query=other&cursor=' + encodeURIComponent(page.next))).status,
+      400,
+    )
+    assert.equal((await f.api('GET', path + '?asEmployee=' + randomUUID())).status, 403)
+    assert.equal((await f.api('GET', path, undefined, '')).status, 401)
+    assert.equal((await f.api('GET', path + '?query=%00')).status, 400)
+    assert.deepEqual(
+      (await f.json('GET', '/conversations')).conversations.map((c) => c.id).sort(),
+      [first.id, f.conversation.id].sort(),
+    )
+    assert.deepEqual(await f.json('POST', '/conversations', create), first)
+    const events = await f.ctx.database.pool.query(
+      "SELECT count(*)::int AS n FROM workbench_changes WHERE change->>'kind'='conversationDirectoryChanged'",
+    )
+    assert.equal(events.rows[0].n, 1)
+  },
+)
+
+test(
+  'Firefox finds a confirmed reply offline, restores its deep link and recovers one creation after a lost acknowledgement',
+  { timeout: 110000 },
+  async (t) => {
+    const f = await pairedEnvironments(t, () => '保存后的目录验收片段·六月')
+    const item = await f.json('POST', '/conversations', {})
+    const messages = await send(f, item.id, '六月工作安排')
+    const target = messages.id
+    await f.personal.stop()
+    await f.container.stop()
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const context = await browser.newContext({
+      viewport: { width: 1366, height: 900 },
+      locale: 'zh-CN',
+      colorScheme: 'light',
+      reducedMotion: 'reduce',
+    })
+    await context.addInitScript(() =>
+      Object.defineProperty(navigator, 'platform', { value: 'Win32' }),
+    )
+    await context.request.post(f.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    const page = await context.newPage()
+    page.setDefaultTimeout(12000)
+    let releasePrimary
+    const loadingPrimary = new Promise((resolve) => {
+      releasePrimary = resolve
+    })
+    await page.route('**/conversations/assistant', async (route) => {
+      await loadingPrimary
+      return route.continue()
+    })
+    await page.goto(f.base + '/#conversation=' + f.conversation.id)
+    const directory = page.locator('[data-teloa-pane=directory]'),
+      search = directory.getByRole('textbox', { name: '搜索对话目录' }),
+      result = directory.locator('[data-session-id="' + item.id + '"]')
+    await directory.waitFor()
+    await page.keyboard.press('Control+Alt+KeyK')
+    releasePrimary()
+    await until(
+      () => search.evaluate((el) => el.ownerDocument.activeElement === el),
+      Boolean,
+      'search shortcut focuses directory',
+    )
+    let fail = true
+    await page.route('**/api/work/conversations?*', async (route) => {
+      if (fail && new URL(route.request().url()).searchParams.get('query') === '目录验收') {
+        fail = false
+        return route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'temporary_directory_failure' }),
+        })
+      }
+      return route.continue()
+    })
+    await search.fill('目录验收')
+    await directory.getByRole('alert').waitFor()
+    assert.equal(await search.inputValue(), '目录验收')
+    await directory.getByRole('button', { name: '重试', exact: true }).click()
+    await result.getByText(/保存后的目录验收片段/).waitFor()
+    await result.getByRole('button').click()
+    await page.waitForURL((url) => url.hash === '#conversation=' + item.id + '&message=' + target)
+    const hit = page.locator('[data-message-id="' + target + '"]')
+    await until(
+      () => hit.evaluate((el) => el === el.ownerDocument.activeElement),
+      Boolean,
+      'focus on the matching message',
+    )
+    assert.equal(await search.inputValue(), '目录验收')
+    await search.focus()
+    await result.getByRole('button').click()
+    await until(
+      () => hit.evaluate((el) => el === el.ownerDocument.activeElement),
+      Boolean,
+      'reselect the same matched platform message',
+    )
+    await page.reload()
+    await until(
+      () => hit.evaluate((el) => el === el.ownerDocument.activeElement),
+      Boolean,
+      'reloaded platform message link',
+    )
+    await search.fill('目录验收')
+    await result.getByText(/保存后的目录验收片段/).waitFor()
+    if (process.env.TELOA_UI_EVIDENCE)
+      await directory.screenshot({
+        path: join(process.env.TELOA_UI_EVIDENCE, 'current-conversation-directory.png'),
+        animations: 'disabled',
+      })
+    const initial = (await f.json('GET', '/conversations')).conversations.length
+    let accepted,
+      lost = true
+    await page.route('**/conversations', async (route) => {
+      if (lost && route.request().method() === 'POST') {
+        lost = false
+        const res = await route.fetch()
+        assert.ok(res.ok())
+        accepted = await res.json()
+        return route.abort('connectionreset')
+      }
+      return route.continue()
+    })
+    await page.keyboard.press('Control+Alt+KeyN')
+    await page.getByRole('alert').waitFor()
+    await page.reload()
+    await search.waitFor()
+    await page.keyboard.press('Control+Alt+KeyN')
+    await page.waitForURL((url) => url.hash === '#conversation=' + accepted.id)
+    assert.equal((await f.json('GET', '/conversations')).conversations.length, initial + 1)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(f.base + '/#home')
+    await page.locator('[data-composer-input]').waitFor()
+    await page.keyboard.press('Control+Alt+KeyK')
+    await until(() => search.isVisible(), Boolean, 'narrow screen opens the directory')
+    await until(
+      () => search.evaluate((el) => el === el.ownerDocument.activeElement),
+      Boolean,
+      'mobile directory focus',
+    )
+    await search.fill('目录验收')
+    await result.getByRole('button').click()
+    await hit.waitFor()
+    assert.equal(await directory.isVisible(), false)
+  },
+)

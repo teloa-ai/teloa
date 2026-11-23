@@ -184,6 +184,19 @@ export const WORK_DIRECTORY_MESSAGE_ROWS = [
     'Filtrar e gerir conversas',
   ),
   r(
+    'conversationDirectory.chats',
+    '对话',
+    '對話',
+    'Chats',
+    '会話',
+    '대화',
+    'Trò chuyện',
+    'Chats',
+    'Discussions',
+    'Chats',
+    'Conversas',
+  ),
+  r(
     'conversationDirectory.direct',
     '一对一',
     '一對一',
@@ -330,7 +343,7 @@ export const WORK_DIRECTORY_MESSAGE_ROWS = [
   ),
   r(
     'workDirectory.search.aria',
-    '搜索目录会话',
+    '搜索对话目录',
     '搜尋目錄對話',
     'Search directory conversations',
     '一覧の会話を検索',

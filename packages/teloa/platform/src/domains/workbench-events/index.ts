@@ -189,7 +189,7 @@ export const workbenchEventsPlugin = {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query(
         `SELECT a.id,a.source_kind AS "sourceKind",a.source_id AS "sourceId",a.category,a.title,
-          COALESCE(r.created_at,u.created_at,m.created_at,project.updated_at,mat.created_at,source_update.created_at,intent.created_at) AS "createdAt",e.conversation_id AS "conversationId",h.id AS "handoffId",r.version AS "reportVersion",
+          COALESCE(r.created_at,u.created_at,m.created_at,project.updated_at,mat.created_at,source_update.created_at,intent.created_at) AS "createdAt",source_chat.id AS "conversationId",h.id AS "handoffId",r.version AS "reportVersion",
           t.task_id AS "taskId",t.team_id AS "teamId",d.name AS "teamName",f.record_id AS "recordId",f.version_id AS "recordVersionId",f.id AS "factId"
           FROM attention_entries a
           LEFT JOIN projects project ON a.source_kind='project-leader' AND project.id=a.source_id AND project.workspace_id=a.workspace_id
@@ -201,6 +201,7 @@ export const workbenchEventsPlugin = {
           LEFT JOIN work_turns u ON a.source_kind='work-quota' AND u.id=a.source_id
           LEFT JOIN work_approvals p ON a.source_kind='tool-approval' AND p.id=a.source_id
           LEFT JOIN work_operations o ON o.id=p.operation_id LEFT JOIN executions e ON e.id=o.execution_id
+          LEFT JOIN directory_conversations source_chat ON source_chat.id=e.conversation_id AND source_chat.owner_id=a.owner_id AND source_chat.workspace_id=a.workspace_id
           LEFT JOIN conversation_messages m ON m.id=e.input_id
           LEFT JOIN work_assignments t ON t.task_id=COALESCE(r.task_id,u.task_id,e.task_id,h.source_task,intent.source_task)
           LEFT JOIN visible_teams d ON d.id=t.team_id AND d.workspace_id=a.workspace_id

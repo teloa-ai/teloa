@@ -23,6 +23,7 @@ const common = ['primary', 'alt'] as const
 const actions = [
   ['shortcuts.open', 'Slash', ['primary'], ['shortcuts', 'keyboard shortcuts']],
   ['session.new', 'KeyN', common, ['new session', 'new chat']],
+  ['session.search', 'KeyK', common, ['search conversations', 'search sessions']],
   ['sidebar.left.toggle', 'KeyB', common, ['sidebar', 'toggle left sidebar']],
   ['settings.open', 'Comma', common, ['settings', 'preferences']],
   ['sidebar.right.toggle', 'KeyB', ['primary', 'shift'], ['right sidebar', 'toggle right panel']],

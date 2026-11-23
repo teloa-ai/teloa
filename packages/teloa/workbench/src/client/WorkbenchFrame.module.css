@@ -208,6 +208,9 @@
   min-height: 0;
   position: relative;
 }
+.main > .columns {
+  height: 100%;
+}
 .directory {
   box-sizing: border-box;
   display: none;
@@ -687,7 +690,7 @@
   .detailsOpen .details {
     z-index: var(--teloa-z-column-overlay-narrow);
   }
-  .directoryOpen .main {
+  .directoryOpen .columns > .main {
     visibility: hidden;
   }
   .button {

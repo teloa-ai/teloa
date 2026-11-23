@@ -28,11 +28,6 @@ interface Selection {
   fetching: boolean
   again: boolean
 }
-export interface ConversationEntry {
-  id: string
-  title: string | null
-  isPrimary: boolean
-}
 function api<T>(path: string, body?: object) {
   return teamRequest<T>(path, body ? 'POST' : 'GET', body)
 }
@@ -42,7 +37,7 @@ function hashConversation() {
 }
 export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: boolean) {
   const [id, setId] = useState<string>()
-  const [directory, setDirectory] = useState<ConversationEntry[]>([])
+  const [directoryRevision, refreshDirectory] = useState(0)
   const [messages, setMessages] = useState<VisibleMessage[]>([])
   const [preview, setPreview] = useState<{ id: string; text: string }[]>([])
   const [suggestion, setSuggestion] = useState<{ anchor: string; text: string }>()
@@ -78,7 +73,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setSuggestion(undefined)
     setPreview([])
     setId(undefined)
-    setDirectory([])
+    refreshDirectory((n) => n + 1)
     setAttention(0)
     setWork([])
     setGrants([])
@@ -91,10 +86,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       clear()
       sessionLost()
     } else setError(reason instanceof Error ? reason.message : 'request_failed')
-  }
-  const list = async () => {
-    const result = await api<{ conversations: ConversationEntry[] }>('/conversations')
-    setDirectory(result.conversations)
   }
   const refresh = async () => {
     const current = row.current
@@ -247,6 +238,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id)
       )
         void refreshWork().catch(fail)
+      if (entry.kind === 'conversationDirectoryChanged') refreshDirectory((n) => n + 1)
       if (entry.kind === 'modelSettingsChanged') {
         setSuggestion(undefined)
         void refresh()
@@ -256,7 +248,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         (entry.kind === 'conversationAssistanceChanged' && entry.conversationId === row.current?.id)
       ) {
         void refresh()
-        void list().catch(fail)
+        refreshDirectory((n) => n + 1)
       }
       if (entry.kind === 'attentionChanged')
         void api<{ pending: number }>('/workbench/attention')
@@ -283,7 +275,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
               atHome.current ? primary.id : (hashConversation() ?? primary.id),
               !atHome.current,
             )
-            await list()
+            refreshDirectory((n) => n + 1)
           }
         })
         .catch((reason) => {
@@ -324,7 +316,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         atHome.current ? fallback.id : (linked ?? fallback.id),
         !atHome.current && (!location.hash || location.hash === '#assistant' || Boolean(linked)),
       )
-      await list()
+      refreshDirectory((n) => n + 1)
     }
     void enter().catch((reason) => {
       if (mounted) fail(reason)
@@ -333,7 +325,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       const next = hashConversation()
       if (next) {
         select(next, false)
-        void list().catch(fail)
+        refreshDirectory((n) => n + 1)
       } else if (location.hash === '#assistant' && primaryId.current) select(primaryId.current)
     }
     window.addEventListener('hashchange', onHash)
@@ -420,7 +412,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   }
   return {
     id,
-    directory,
+    directoryRevision,
     suggestion,
     messages,
     fileRevision,

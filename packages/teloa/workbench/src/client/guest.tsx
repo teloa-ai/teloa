@@ -8,7 +8,7 @@ import {
   useKeyboardTarget,
 } from './shortcuts/use-shortcuts.ts'
 import { ShortcutOverlay } from './shortcuts/ShortcutOverlay.tsx'
-import { teamRequest, TeamRequestError } from './teams-client.ts'
+import { useWorkbenchWrite } from './use-workbench-write.ts'
 import './browser-crypto-compat.js'
 import {
   lazy,
@@ -202,6 +202,7 @@ function GuestWorkbench({
               : location.hash.startsWith('#market?')
                 ? 'market'
                 : location.hash.startsWith('#conversation=') ||
+                    location.hash === '#conversations' ||
                     location.hash === '#assistant' ||
                     isGroupRoute(location.hash)
                   ? 'messages'
@@ -228,7 +229,7 @@ function GuestWorkbench({
   const colorScheme = preferences.theme === 'system' ? systemScheme : preferences.theme
   const [filesOpen, setFilesOpen] = useState(false)
   const [directoryOpen, setDirectoryOpen] = useState(
-    () => !window.matchMedia('(max-width: 740px)').matches,
+    () => location.hash === '#conversations' || !window.matchMedia('(max-width: 740px)').matches,
   )
   const [selectedSettings, setSelectedSettings] = useState(options.settings?.entries[0]?.id)
   const active = useRef(false),
@@ -236,18 +237,14 @@ function GuestWorkbench({
     pendingNavigation = useRef<{ view: WorkbenchView }>(),
     previousView = useRef<WorkbenchView>('home'),
     previousRoute = useRef<string>(),
-    creatingConversation = useRef<AbortController>(),
+    currentSession = useRef(account?.principal?.sessionId),
     currentView = useRef(view),
     frame = useRef<HTMLDivElement>(null)
   currentView.current = view
   const keyboard = useWorkbenchKeyboard(account?.principal?.sessionId, frame)
-  useEffect(
-    () => () => {
-      creatingConversation.current?.abort()
-      creatingConversation.current = undefined
-    },
-    [account?.principal?.sessionId],
-  )
+  currentSession.current = account?.principal?.sessionId
+  const creation = useWorkbenchWrite(currentSession.current ?? '', 'conversation')
+  const [searchDirectory, setSearchDirectory] = useState(false)
   useEffect(() => {
     const restore = () => {
       const work = directoryKind(location.hash)
@@ -255,7 +252,10 @@ function GuestWorkbench({
       else if (isProjectRoute(location.hash)) setView('projects')
       else if (work) setView(work)
       else if (location.hash === '#home') setView('home')
-      else if (/^#employees(?:\?|$)/.test(location.hash)) setView('team')
+      else if (location.hash === '#conversations') {
+        setView('messages')
+        setDirectoryOpen(true)
+      } else if (/^#employees(?:\?|$)/.test(location.hash)) setView('team')
       else if (/^#materials(?:\?|$)/.test(location.hash)) setView('resources')
       else if (location.hash.startsWith('#business?')) setView('spaces')
       else if (location.hash.startsWith('#market?')) setView('market')
@@ -274,6 +274,9 @@ function GuestWorkbench({
   }, [])
   const refreshIdentity = useCallback(() => options.onSessionRefresh?.(), [options])
   controller.setPrompt = setPrompt
+  useEffect(() => {
+    if (creation.status === 401) refreshIdentity()
+  }, [creation.status, refreshIdentity])
   const needCount = useAttentionCount(account?.principal)
   const [companionVisible, setCompanionVisible] = useCompanionVisibility(
     account?.principal?.workspace.id,
@@ -340,7 +343,9 @@ function GuestWorkbench({
       location.hash === '#attention' ||
       directoryKind(location.hash) ||
       (next === 'home' &&
-        (location.hash.startsWith('#conversation=') || location.hash === '#assistant'))
+        (location.hash.startsWith('#conversation=') ||
+          location.hash === '#assistant' ||
+          location.hash === '#conversations'))
     )
       history.replaceState(history.state, '', location.pathname + location.search)
     if (next === 'settings' && options.settings) {
@@ -364,29 +369,21 @@ function GuestWorkbench({
     if (!options.settings && route !== undefined && location.hash !== route) location.hash = route
   }
   async function newConversation() {
-    if (!account?.principal || creatingConversation.current) return
-    const controller = new AbortController()
-    creatingConversation.current = controller
+    const owner = currentSession.current
+    if (!owner || creation.busy) return
     setNotice(undefined)
-    try {
-      const result = await teamRequest<{ id: string }>(
-        '/conversations',
-        'POST',
-        {},
-        controller.signal,
-      )
-      if (controller.signal.aborted) return
-      select('messages')
-      location.hash = 'conversation=' + result.id
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        if (error instanceof TeamRequestError && error.status === 401) refreshIdentity()
-        else setNotice(copy.failed)
-      }
-    } finally {
-      if (creatingConversation.current === controller) creatingConversation.current = undefined
-    }
+    const result = await creation.send<{ id: string }>('/conversations', {})
+    if (currentSession.current !== owner) return
+    if (!result) return
+    select('messages')
+    location.hash = 'conversation=' + result.id
   }
+  useKeyboardTarget(keyboard, 'session.search', () => () => {
+    select('messages')
+    if (!location.hash.startsWith('#conversation=')) location.hash = 'conversations'
+    setDirectoryOpen(true)
+    setSearchDirectory(true)
+  })
   useKeyboardTarget(keyboard, 'session.new', () => () => void newConversation())
   useKeyboardTarget(
     keyboard,
@@ -666,9 +663,9 @@ function GuestWorkbench({
           </button>
         </header>
         <WorkbenchHubNavigation view={view} onSelect={select} />
-        {account?.principal && !options.settings && notice && (
+        {account?.principal && !options.settings && (notice || creation.error) && (
           <p className={guestCss.notice} role="alert">
-            {notice}
+            {notice ?? copy.failed}
           </p>
         )}
         <main
@@ -783,6 +780,8 @@ function GuestWorkbench({
           ) : account?.principal && (view === 'home' || view === 'messages') ? (
             <Suspense fallback={null}>
               <SignedInConversation
+                focusDirectory={searchDirectory}
+                directoryFocused={() => setSearchDirectory(false)}
                 newConversation={() => void newConversation()}
                 filesOpen={filesOpen}
                 openFiles={() => setFilesOpen(true)}
