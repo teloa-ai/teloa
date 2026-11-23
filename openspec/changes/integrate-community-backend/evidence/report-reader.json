@@ -1,0 +1,32 @@
+{
+  "sample": "synthetic",
+  "teamId": "ee57f46e-f2b1-4512-baa6-5715853f5325",
+  "recordId": "4dd12c3b-5edd-4f48-a5c5-0cab9842b6ae",
+  "recordVersionId": "60e088a3-3bd4-44bc-a7fd-63e30539a22e",
+  "parentTask": "d70ba3ce-ee4d-46f7-acb0-82b40af41a97",
+  "followUpTask": "2f14280c-1249-4d3b-960d-1812a42351db",
+  "reports": [
+    {
+      "version": 1,
+      "id": "b79c0bc5-6571-43a3-94ac-3bb4a1613113",
+      "file": {
+        "id": "40c038c3-5661-4df9-97e3-d085bf1fcfe3",
+        "digest": "06c4cb9432371b51f5e9dc533688174dd872fd706f633671c93e41d2330df2a0",
+        "recordVersionId": "60e088a3-3bd4-44bc-a7fd-63e30539a22e"
+      }
+    },
+    {
+      "version": 2,
+      "id": "9e76bc69-189b-4f3d-84a0-019469c679ed",
+      "file": {
+        "id": "fb1938a0-9fb7-4644-a51c-cea85567c38a",
+        "digest": "29cfa1e06faf791f7f91c0776c38add0fa89fd4bc9991fabf59aea7172c3b5c8",
+        "recordVersionId": "60e088a3-3bd4-44bc-a7fd-63e30539a22e"
+      }
+    }
+  ],
+  "entrypoints": ["task", "record", "employee-dashboard"],
+  "deniedDownload": 404,
+  "corruptPreview": "integrity-error",
+  "closeRestoredFocus": true
+}

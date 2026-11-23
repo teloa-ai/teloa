@@ -13,6 +13,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import css from './TaskPage.module.css'
 import { ReportFollowUp } from './ReportFollowUp.tsx'
 import { directoryLink } from './directory-route.ts'
+import { ReportPreviewButton } from '../artifacts/ArtifactReader.tsx'
 
 type WithoutRequest<T> = T extends { requestId: string } ? Omit<T, 'requestId'> : never
 type Command = WithoutRequest<DeliveryCommand>
@@ -44,6 +45,7 @@ export function TaskCompletion({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
   const pending = useRef<DeliveryCommand>()
+  const reviewerNote = useRef<HTMLTextAreaElement>(null)
   const [resolutionEvidence, setResolutionEvidence] = useState<Record<string, string[]>>({})
   const history = useBusinessRead<WorkDelivery>(
     path + (before ? '?before=' + before : ''),
@@ -112,6 +114,7 @@ export function TaskCompletion({
               <h4>
                 {detail.data.title} · v{detail.data.version}
               </h4>
+              <ReportPreviewButton team={team} task={taskId} version={detail.data.version} fixed />
               <p style={{ whiteSpace: 'pre-wrap' }}>{detail.data.report.body}</p>
               <ul>
                 {detail.data.report.evidence.map((ref) => (
@@ -147,6 +150,12 @@ export function TaskCompletion({
   const open = !['cancelled', 'completed'].includes(task.state)
   const formDisabled = busy || !!pending.current
   const child = !!task.parentTaskId
+  const canReview =
+    atHead &&
+    latest &&
+    ((latest.status === 'submitted' && task.reviewer.kind === 'owner') ||
+      (latest.status === 'accepted' &&
+        (task.state === 'completed' || (child && task.state === 'waiting'))))
   const resolutions = (follow.data?.gaps ?? [])
     .filter((g) => g.status === 'open' && resolutionEvidence[g.id]?.length)
     .map((g) => ({ gapId: g.id, evidence: resolutionEvidence[g.id]! }))
@@ -360,6 +369,14 @@ export function TaskCompletion({
             <h4>
               {detail.data.title} · v{detail.data.version}
             </h4>
+            <ReportPreviewButton
+              team={team}
+              task={taskId}
+              version={detail.data.version}
+              {...(canReview
+                ? { edit: () => requestAnimationFrame(() => reviewerNote.current?.focus()) }
+                : {})}
+            />
             <p style={{ whiteSpace: 'pre-wrap' }}>{detail.data.report.body}</p>
             <time>{dateTime(new Date(detail.data.createdAt))}</time>
             <ul>
@@ -401,79 +418,76 @@ export function TaskCompletion({
         ) : (
           <RequestStatus error={detail.error} />
         ))}
-      {atHead &&
-        latest &&
-        ((latest.status === 'submitted' && task.reviewer.kind === 'owner') ||
-          (latest.status === 'accepted' &&
-            (task.state === 'completed' || (child && task.state === 'waiting')))) && (
-          <form className={css.form} onSubmit={(e) => e.preventDefault()}>
-            <label>
-              {t('taskCompletion.note')}
-              <textarea
-                required
-                rows={3}
-                maxLength={4000}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </label>
-            {latest.status === 'submitted' ? (
-              <div className={css.buttons}>
-                {(['accept', 'return'] as const).map((decision) => (
-                  <button
-                    key={decision}
-                    type="button"
-                    disabled={!reason.trim() || formDisabled}
-                    onClick={() =>
-                      void run({
-                        action: 'review',
-                        reportId: latest.id,
-                        version: latest.version,
-                        decision,
-                        reason,
-                      })
-                    }
-                  >
-                    {t(decision === 'accept' ? 'delivery.accept' : 'task.detail.operation.changes')}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className={css.buttons}>
+      {canReview && (
+        <form className={css.form} onSubmit={(e) => e.preventDefault()}>
+          <label>
+            {t('taskCompletion.note')}
+            <textarea
+              ref={reviewerNote}
+              required
+              rows={3}
+              maxLength={4000}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+          {latest.status === 'submitted' ? (
+            <div className={css.buttons}>
+              {(['accept', 'return'] as const).map((decision) => (
+                <button
+                  key={decision}
+                  type="button"
+                  disabled={!reason.trim() || formDisabled}
+                  onClick={() =>
+                    void run({
+                      action: 'review',
+                      reportId: latest.id,
+                      version: latest.version,
+                      decision,
+                      reason,
+                    })
+                  }
+                >
+                  {t(decision === 'accept' ? 'delivery.accept' : 'task.detail.operation.changes')}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className={css.buttons}>
+              <button
+                type="button"
+                disabled={!reason.trim() || formDisabled}
+                onClick={() =>
+                  void run({
+                    action: 'request-revision',
+                    reportId: latest.id,
+                    version: latest.version,
+                    reason,
+                  })
+                }
+              >
+                {t('delivery.amend')}
+              </button>
+              {detail.data?.decisions.at(-1)?.actor.kind === 'employee' && (
                 <button
                   type="button"
                   disabled={!reason.trim() || formDisabled}
                   onClick={() =>
                     void run({
-                      action: 'request-revision',
+                      action: 'withdraw-review',
                       reportId: latest.id,
                       version: latest.version,
                       reason,
                     })
                   }
                 >
-                  {t('delivery.amend')}
+                  {t('delivery.withdraw')}
                 </button>
-                {detail.data?.decisions.at(-1)?.actor.kind === 'employee' && (
-                  <button
-                    type="button"
-                    disabled={!reason.trim() || formDisabled}
-                    onClick={() =>
-                      void run({
-                        action: 'withdraw-review',
-                        reportId: latest.id,
-                        version: latest.version,
-                        reason,
-                      })
-                    }
-                  >
-                    {t('delivery.withdraw')}
-                  </button>
-                )}
-              </div>
-            )}
-          </form>
-        )}
+              )}
+            </div>
+          )}
+        </form>
+      )}
     </section>
   )
 }

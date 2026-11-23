@@ -8,6 +8,7 @@ import { firefox } from 'playwright'
 import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { verifyReportReader } from './verify-report-reader.mjs'
 import {
   activateTeamEmployee,
   officialTeam,
@@ -202,7 +203,8 @@ test(
     })
 
     browser = await firefox.launch()
-    const page = await browser.newPage({ locale: 'zh-CN' })
+    const context = await browser.newContext({ locale: 'zh-CN' })
+    const page = await context.newPage()
     page.setDefaultTimeout(10000)
     await page.goto(base)
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
@@ -249,6 +251,22 @@ test(
       await panel.screenshot({ path: join(evidenceDirectory, 'accepted-evidence.png') })
     assert.deepEqual((await follow(child)).gaps[1].evidence, [evidenceTwo])
     assert.equal((await json('GET', delivery(child))).task.state, 'completed')
+    await verifyReportReader({
+      page,
+      base,
+      panel,
+      team: team.id,
+      fact,
+      employee: employee.id,
+      source: first.id,
+      file: evidenceTwo,
+      earlier: ref,
+      parentTask: task.taskId,
+      view: resource('open-high'),
+      json,
+      api,
+      directory: evidenceDirectory,
+    })
     const one = await board()
     assert.deepEqual(
       (await drill(one, 2)).rows[0].work.map((r) => r.followUpId),

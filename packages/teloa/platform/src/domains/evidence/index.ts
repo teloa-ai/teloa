@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { pipeline } from 'node:stream/promises'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import { evidenceSubmission, type EvidenceSubmission } from '@teloa/protocol'
+import { evidenceSubmission, type BusinessEvidence, type EvidenceSubmission } from '@teloa/protocol'
 import { canonicalJson, contentDigest, sha256, type FileRef } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
@@ -78,11 +78,15 @@ export class EvidenceStore {
     employee: string | null,
   ) {
     await this.scope(client, owner, team, record, ref.recordVersionId, employee)
-    const result = await client.query(
-      'SELECT 1 FROM business_evidence WHERE id=$1 AND team_id=$2 AND record_id=$3 AND record_version_id=$4 AND digest=$5 AND complete FOR SHARE',
+    const result = await client.query<Evidence>(
+      'SELECT ' +
+        columns +
+        ' FROM business_evidence e WHERE e.id=$1 AND e.team_id=$2 AND e.record_id=$3 AND e.record_version_id=$4 AND e.digest=$5 AND e.complete FOR SHARE',
       [ref.id, team, record, ref.recordVersionId, ref.digest],
     )
-    if (!result.rowCount) throw new HttpError(404, 'report_evidence_missing')
+    const item = result.rows[0]
+    if (!item) throw new HttpError(404, 'report_evidence_missing')
+    return { ...item, createdAt: item.createdAt.toISOString() } satisfies BusinessEvidence
   }
   async forEmployeeTurn(
     client: PoolClient,

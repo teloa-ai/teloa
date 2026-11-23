@@ -157,14 +157,14 @@ export class ReportStore {
       gaps,
       ...(resolutions ? { resolutions } : {}),
     }
-    await this.verify(client, owner, task, employee, report)
+    const files = await this.verify(client, owner, task, employee, report)
     const decisions = (
       await client.query<ReportDetail['decisions'][number]>(
         'SELECT decision,actor,reason,created_at AS "createdAt" FROM work_report_decisions WHERE report_id=$1 ORDER BY id',
         [row.id],
       )
     ).rows
-    return { ...summary, report, decisions }
+    return { ...summary, report, files, decisions }
   }
   async verify(
     client: PoolClient,
@@ -189,8 +189,9 @@ export class ReportStore {
       fact.recordTypeId,
       fact.sourceId,
     )
-    for (const ref of report.evidence)
-      await this.ctx.evidence.verifyReference(
+    const files = []
+    for (const ref of report.evidence) {
+      const file = await this.ctx.evidence.verifyReference(
         client,
         owner,
         task.teamId,
@@ -198,6 +199,9 @@ export class ReportStore {
         ref,
         employee,
       )
+      files.push(file)
+    }
+    return files
   }
   async save(
     client: PoolClient,

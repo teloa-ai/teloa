@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { writeFile } from 'node:fs/promises'
+
+export async function verifyReportReader({
+  page,
+  base,
+  panel,
+  team,
+  fact,
+  employee,
+  source,
+  file,
+  earlier,
+  parentTask,
+  view,
+  json,
+  api,
+  directory,
+}) {
+  const read = panel.locator('[data-report-preview]')
+  await read.click()
+  const dialog = page.getByRole('dialog', { name: '工作成果', exact: true })
+  await dialog.locator('[data-artifact-version="2"]').waitFor()
+  const secondReport = await dialog
+    .locator('[data-artifact-reader]')
+    .getAttribute('data-artifact-reader')
+  await dialog.getByRole('button', { name: '合成值班记录', exact: true }).click()
+  const original = dialog.locator('[data-evidence-id="' + file.id + '"] pre')
+  assert.equal(await original.textContent(), '合成值班记录')
+  const link = await dialog.getByRole('link', { name: '下载原件' }).getAttribute('href')
+  assert.equal(await (await api('GET', link)).text(), '合成值班记录')
+  if (directory) await dialog.screenshot({ path: join(directory, 'report-attachment.png') })
+  await dialog.getByRole('button', { name: '版本历史', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: '版本历史', exact: true })
+    .getByRole('button', { name: /^v1/ })
+    .click()
+  await dialog.locator('[data-artifact-version="1"]').waitFor()
+  const firstReport = await dialog
+    .locator('[data-artifact-reader]')
+    .getAttribute('data-artifact-reader')
+  assert.equal(await dialog.getByRole('button', { name: '合成值班记录', exact: true }).count(), 0)
+  await dialog.getByRole('button', { name: '合成时间线', exact: true }).click()
+  assert.equal(
+    await dialog.locator('[data-evidence-id="' + earlier.id + '"] pre').textContent(),
+    '合成时间线',
+  )
+  await dialog.getByRole('button', { name: '关闭产物面板' }).click()
+  assert.equal(await read.evaluate((el) => el.ownerDocument.activeElement === el), true)
+
+  const ledger = await page.context().newPage()
+  try {
+    const url = new URL(base)
+    url.hash =
+      'business?' +
+      new URLSearchParams({
+        team,
+        employee,
+        section: 'data',
+        record: fact.recordId,
+        version: fact.recordVersionId,
+        fact: fact.id,
+      })
+    await ledger.goto(url.href)
+    const launch = ledger.getByRole('button', { name: '成果预览 · 合成值班记录' })
+    const viewer = ledger.getByRole('dialog', { name: '工作成果' })
+    await launch.click()
+    assert.equal(
+      await viewer.locator('[data-evidence-id="' + file.id + '"] pre').textContent(),
+      '合成值班记录',
+    )
+    const employeeLink = await viewer.getByRole('link', { name: '下载原件' }).getAttribute('href')
+    assert.equal(employeeLink, link + '?asEmployee=' + employee)
+    await viewer.getByRole('button', { name: '关闭产物面板' }).click()
+    const grants = '/api/teams/' + team + '/employees/' + employee + '/record-grants'
+    const allow = (evidence) =>
+      json('POST', grants, { recordTypeId: fact.recordTypeId, sourceId: source, evidence })
+    await allow(false)
+    assert.equal((await api('GET', employeeLink)).status, 404)
+    await launch.click()
+    await viewer.locator('[data-asset-state="unavailable"]').waitFor()
+    assert.equal(await viewer.locator('pre').count(), 0)
+    await viewer.getByRole('button', { name: '关闭产物面板' }).click()
+    await allow(true)
+    await ledger.route('**/evidence/' + file.id + '/content?*', (route) =>
+      route.fulfill({ status: 200, body: 'different bytes' }),
+    )
+    await launch.click()
+    await viewer.locator('[data-asset-state="integrity-error"]').waitFor()
+    assert.equal(await viewer.locator('pre').count(), 0)
+    await viewer.getByRole('button', { name: '关闭产物面板' }).click()
+    await ledger.unrouteAll()
+    url.hash = 'business?' + new URLSearchParams({ team, employee, section: 'data', view })
+    await ledger.goto(url.href)
+    const row = ledger.locator('[data-employee-round="' + parentTask + '"]')
+    await row.locator('[data-view-follow-up]').click()
+    const gap = ledger.getByRole('dialog').getByRole('listitem').filter({ hasText: '值班记录' })
+    await gap.locator('[data-report-preview]').click()
+    await viewer.locator('[data-artifact-version="2"]').waitFor()
+    await viewer.getByRole('button', { name: '合成值班记录', exact: true }).click()
+    assert.equal(await viewer.locator('pre').textContent(), '合成值班记录')
+    assert.equal(
+      await viewer.getByRole('link', { name: '下载原件' }).getAttribute('href'),
+      employeeLink,
+    )
+    assert.equal(await row.locator('a[href*="#tasks"]').count(), 0)
+    if (directory) {
+      const evidence = {
+        sample: 'synthetic',
+        teamId: team,
+        recordId: fact.recordId,
+        recordVersionId: fact.recordVersionId,
+        parentTask,
+        followUpTask: await panel.getAttribute('data-work-delivery'),
+        reports: [
+          { version: 1, id: firstReport, file: earlier },
+          { version: 2, id: secondReport, file },
+        ],
+        entrypoints: ['task', 'record', 'employee-dashboard'],
+        deniedDownload: 404,
+        corruptPreview: 'integrity-error',
+        closeRestoredFocus: true,
+      }
+      await writeFile(
+        join(directory, 'report-reader.json'),
+        JSON.stringify(evidence, null, 2) + '\n',
+      )
+    }
+  } finally {
+    await ledger.close()
+  }
+}

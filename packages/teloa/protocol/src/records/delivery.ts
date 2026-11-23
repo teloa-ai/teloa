@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { AssignmentState, AssignmentSummary } from './assignments.ts'
+import type { BusinessEvidence } from './workbench.ts'
 
 export const evidenceReference = z.strictObject({
   id: z.uuid(),
@@ -87,6 +88,7 @@ export interface ReportDecision {
 }
 export interface ReportDetail extends ReportHeader {
   report: WorkReport
+  files: BusinessEvidence[]
   decisions: ReportDecision[]
 }
 export interface WorkDelivery {

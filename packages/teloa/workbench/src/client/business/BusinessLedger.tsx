@@ -1,9 +1,19 @@
 import { ArrowLeft, ArrowUpRight, Copy } from 'lucide-react'
 import { useState } from 'react'
-import type { BusinessEvidence, BusinessFact, BusinessViewPage, TeamDetail } from '@teloa/protocol'
+import type {
+  BusinessEvidence,
+  BusinessFact,
+  BusinessViewPage,
+  TeamDetail,
+  WorkFollowUp,
+} from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { Coverage } from './BusinessDashboard.tsx'
 import { RecordEvidenceForm } from './RecordEvidenceForm.tsx'
+import { EvidencePreviewButton } from '../artifacts/ArtifactPanel.tsx'
+import { EvidenceList } from '../artifacts/EvidenceList.tsx'
+import { ReportPreviewButton } from '../artifacts/ArtifactReader.tsx'
+import { ContextDrawer } from '../ContextDrawer.tsx'
 import { BusinessRecordActions } from './BusinessRecordActions.tsx'
 import ledgerCss from './BusinessLedger.module.css'
 import { businessLink, navigate } from './route.ts'
@@ -15,6 +25,74 @@ import base from './BusinessWorkspace.module.css'
 
 function valueText(value: unknown) {
   return Array.isArray(value) ? value.join(', ') : String(value ?? '—')
+}
+
+function EmployeeRound({
+  team,
+  employee,
+  through,
+  work,
+}: {
+  team: string
+  employee: string
+  through: string
+  work: NonNullable<BusinessViewPage['rows'][number]['work']>[number]
+}) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const follow = useBusinessRead<WorkFollowUp>(
+    open && work.followUpId
+      ? scopePath(
+          '/api/teams/' + team + '/assignments/' + work.followUpId + '/delivery/follow-up',
+          employee,
+          { through },
+        )
+      : null,
+  )
+  return (
+    <div data-employee-round={work.taskId}>
+      {t('delivery.round', { round: work.round })}
+      {work.reportVersion && (
+        <ReportPreviewButton
+          team={team}
+          task={work.taskId}
+          version={work.reportVersion}
+          employee={employee}
+          fixed
+        />
+      )}
+      {work.followUpId && (
+        <button type="button" data-view-follow-up onClick={() => setOpen(true)}>
+          {t('delivery.followUp')}
+        </button>
+      )}
+      {open && (
+        <ContextDrawer title={t('delivery.followUp')} close={() => setOpen(false)}>
+          {follow.data ? (
+            <ul>
+              {follow.data.gaps.map((g) => (
+                <li key={g.id}>
+                  {g.title} · {t('delivery.gap.' + g.status)}
+                  {g.reason && <p>{g.reason}</p>}
+                  {g.acceptedVersion && work.followUpId && (
+                    <ReportPreviewButton
+                      team={team}
+                      task={work.followUpId}
+                      version={g.acceptedVersion}
+                      employee={employee}
+                      fixed
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <RequestStatus error={follow.error} />
+          )}
+        </ContextDrawer>
+      )}
+    </div>
+  )
 }
 export function BusinessLedger({
   team,
@@ -126,37 +204,47 @@ export function BusinessLedger({
                 ))}
                 {workColumn && (
                   <td>
-                    {r.work?.map((w) => (
-                      <div key={w.taskId}>
-                        <a
-                          href={directoryLink('tasks', {
-                            team: team.id,
-                            item: w.taskId,
-                            through: page.through,
-                            report: w.reportVersion?.toString(),
-                          })}
-                        >
-                          {t('delivery.round', { round: w.round })}
-                          {w.reportVersion ? ' · v' + w.reportVersion : ''}
-                        </a>
-                        {w.followUpId && (
-                          <>
-                            {' '}
-                            ·{' '}
-                            <a
-                              data-follow-up-link={w.followUpId}
-                              href={directoryLink('tasks', {
-                                team: team.id,
-                                item: w.followUpId,
-                                through: page.through,
-                              })}
-                            >
-                              {t('delivery.followUp')}
-                            </a>
-                          </>
-                        )}
-                      </div>
-                    ))}
+                    {r.work?.map((w) =>
+                      employee ? (
+                        <EmployeeRound
+                          key={w.taskId}
+                          team={team.id}
+                          employee={employee}
+                          through={page.through}
+                          work={w}
+                        />
+                      ) : (
+                        <div key={w.taskId}>
+                          <a
+                            href={directoryLink('tasks', {
+                              team: team.id,
+                              item: w.taskId,
+                              through: page.through,
+                              report: w.reportVersion?.toString(),
+                            })}
+                          >
+                            {t('delivery.round', { round: w.round })}
+                            {w.reportVersion ? ' · v' + w.reportVersion : ''}
+                          </a>
+                          {w.followUpId && (
+                            <>
+                              {' '}
+                              ·{' '}
+                              <a
+                                data-follow-up-link={w.followUpId}
+                                href={directoryLink('tasks', {
+                                  team: team.id,
+                                  item: w.followUpId,
+                                  through: page.through,
+                                })}
+                              >
+                                {t('delivery.followUp')}
+                              </a>
+                            </>
+                          )}
+                        </div>
+                      ),
+                    )}
                   </td>
                 )}
               </tr>
@@ -319,19 +407,28 @@ export function RecordDetail({
         />
       )}
       {evidence.data ? (
-        <ul>
-          {evidence.data.evidence.map((e) => (
-            <li key={e.id}>
-              <a
-                download={e.title}
-                href={scopePath(prefix + '/evidence/' + e.id + '/content', employee)}
-              >
-                {e.title}
-              </a>{' '}
-              · {e.bytes} B
-            </li>
-          ))}
-        </ul>
+        <EvidenceList
+          entries={evidence.data.evidence.map((file) => ({
+            kind: 'text',
+            title: file.title,
+            source: selected.externalId + ' · v' + selected.version,
+            body: 'SHA-256 ' + file.digest + ' · ' + file.bytes + ' B',
+          }))}
+          actions={(index) => {
+            const e = evidence.data!.evidence[index]!
+            return (
+              <>
+                <a
+                  download={e.title}
+                  href={scopePath(prefix + '/evidence/' + e.id + '/content', employee)}
+                >
+                  {e.title}
+                </a>{' '}
+                <EvidencePreviewButton file={e} employee={employee} />
+              </>
+            )
+          }}
+        />
       ) : evidence.error === 'record_not_visible' ? (
         <p>{zh ? '没有证据读取权限' : 'Evidence access is restricted'}</p>
       ) : (
