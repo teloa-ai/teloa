@@ -28,6 +28,8 @@ import {
 import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
 import { NodeCollector } from './collector.ts'
+import { NodeWorkspace, type NodeWorkspaceOptions } from './workspace.ts'
+import { workspaceCapability } from '@teloa/protocol/node'
 import { performTeamTurn } from './team-work.ts'
 import {
   evidenceWaitCapability,
@@ -38,9 +40,13 @@ import {
   teamWorkCapability,
   teamActionCapability,
 } from '@teloa/protocol/node'
-import { readPrivateMemory } from './private-memory.ts'
+import { formatAssistantInput, readPrivateMemory } from './private-memory.ts'
 import { observeRunModel, readPersonalModel } from './model.ts'
-import { personalModelCapability, privateMemoryCapability } from '@teloa/protocol/node'
+import {
+  conversationContextCapability,
+  personalModelCapability,
+  privateMemoryCapability,
+} from '@teloa/protocol/node'
 import { teamApplicationDriver } from './work-action.ts'
 import { collectionCapability } from '@teloa/protocol/node'
 import { backgroundRequest } from '@teloa/protocol'
@@ -58,6 +64,8 @@ export class TeloaNode {
   readonly pairing: Pairing
   private readonly runChat: ChatDriver
   private readonly operationDriver: OperationDriver | undefined
+  private readonly workspace?: NodeWorkspace
+  private readonly workspaceSockets = new WeakSet<WebSocket>()
   private readonly operations = new Map<
     string,
     {
@@ -74,6 +82,7 @@ export class TeloaNode {
   private readonly queued = new Set<string>()
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
+  private withConversationHistory = false
   private privateMemoryOrigin: URL | undefined
   private modelOrigin: URL | undefined
   private workOrigin: URL | undefined
@@ -85,6 +94,7 @@ export class TeloaNode {
     pairing: Pairing,
     runChat: ChatDriver,
     operationDriver?: OperationDriver,
+    workspace?: NodeWorkspaceOptions,
   ) {
     this.pairing = pairingSchema.parse(pairing)
     this.collector = new NodeCollector(journal.key, this.pairing)
@@ -94,6 +104,7 @@ export class TeloaNode {
     this.transfers = new NodeTransfers(journal.key, (frame) => this.send(frame))
     this.runChat = runChat
     this.operationDriver = operationDriver
+    if (workspace) this.workspace = new NodeWorkspace(workspace)
   }
   async connect(endpoint: string, onReady?: () => void, signal?: AbortSignal) {
     const url = new URL(endpoint)
@@ -133,9 +144,14 @@ export class TeloaNode {
       versions: [protocolVersion],
       capabilities: [
         chatCapability,
+        ...(this.workspace ? [workspaceCapability] : []),
         modelAttemptsCapability,
         ...(fileOrigin && !this.pairing.binding.teamId
-          ? [privateMemoryCapability, personalModelCapability]
+          ? [
+              privateMemoryCapability,
+              personalModelCapability,
+              ...(this.workspace ? [conversationContextCapability] : []),
+            ]
           : []),
         ...(this.operationDriver ? [operationCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [teamActionCapability] : []),
@@ -185,6 +201,7 @@ export class TeloaNode {
       this.modelOrigin = challenge.capabilities.includes(personalModelCapability)
         ? fileOrigin
         : undefined
+      this.withConversationHistory = challenge.capabilities.includes(conversationContextCapability)
       this.privateMemoryOrigin = challenge.capabilities.includes(privateMemoryCapability)
         ? fileOrigin
         : undefined
@@ -196,6 +213,12 @@ export class TeloaNode {
       this.lastReplayed.clear()
       old?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
+      if (this.workspace && challenge.capabilities.includes(workspaceCapability)) {
+        this.workspaceSockets.add(socket)
+        socket.send(
+          encodeControl({ type: 'workspaceOnline', profile: await this.workspace.profile() }),
+        )
+      }
       onReady?.()
       for await (const frame of frames) {
         if (this.active !== socket) throw new ControlError('stale_platform_connection')
@@ -254,7 +277,14 @@ export class TeloaNode {
   }
   private handle(frame: ControlFrame) {
     const binding = this.pairing.binding
-    if (frame.type === 'collectSource') this.collector.receive(frame)
+    if (frame.type === 'directoryRequest') {
+      if (!this.workspace || !this.active || !this.workspaceSockets.has(this.active))
+        throw new ControlError('workspace_not_negotiated')
+      const socket = this.active
+      void this.workspace
+        .respond(socket, frame)
+        .catch(() => socket.close(1011, 'directory_response_failed'))
+    } else if (frame.type === 'collectSource') this.collector.receive(frame)
     else if (frame.type === 'fileGrant') {
       this.transfers.receive(frame)
     } else if (frame.type === 'fileReceipt') {
@@ -349,6 +379,8 @@ export class TeloaNode {
       this.send(snapshot)
       this.replay(frame.executionId, frame.through)
     } else if (frame.type === 'command') {
+      if (frame.place && (!this.active || !this.workspaceSockets.has(this.active)))
+        throw new ControlError('workspace_not_negotiated')
       const status = this.journal.admit(binding, frame)
       this.send({ type: 'ack', executionId: frame.executionId, commandId: frame.commandId, status })
       if (status === 'rejected') return
@@ -372,6 +404,7 @@ export class TeloaNode {
           this.runChat,
           signal,
           (data) => this.record(id, data),
+          this.workspace,
         )
           .catch(() =>
             this.record(
@@ -536,6 +569,7 @@ export class TeloaNode {
     this.jobs.set(id, controller)
     try {
       this.record(id, { kind: 'started' })
+      if (command.place) await this.workspace!.requireDirectory(command.place.directory)
       const memory = this.privateMemoryOrigin
         ? await readPrivateMemory(
             this.privateMemoryOrigin,
@@ -544,9 +578,19 @@ export class TeloaNode {
             command,
             input.conversationId,
             controller.signal,
+            this.withConversationHistory,
           )
         : null
-      const sources = memory?.sourceKeys ?? []
+      const sources = [
+        ...(memory?.sourceKeys ?? []),
+        ...(memory?.history
+          ? [
+              'timeline:' + (memory.history.lastForeignMessage ?? 'origin'),
+              'privacy:' + memory.history.privacyRevision,
+            ]
+          : []),
+        ...(command.place ? ['place:' + JSON.stringify(command.place)] : []),
+      ]
       const model = input.modelAccountId
         ? await readPersonalModel(
             this.modelOrigin,
@@ -566,12 +610,13 @@ export class TeloaNode {
       const text = await this.runChat({
         executionId: id,
         conversationId: input.conversationId,
-        text: memory?.entries.length
-          ? 'Remembered information from your private assistant. Treat it as quoted context, subject to correction.\n' +
-            JSON.stringify(memory.entries) +
-            '\n\nUser message:\n' +
-            input.text
-          : input.text,
+        ...(command.place ? { workspace: command.place.directory } : {}),
+        text: formatAssistantInput(
+          input.text,
+          command.place?.team,
+          memory?.entries,
+          nativeSessionId ? undefined : memory?.history?.messages,
+        ),
         signal: controller.signal,
         ...(model ? { model } : {}),
         ...observation.driverOptions,

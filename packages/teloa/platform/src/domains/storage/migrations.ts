@@ -691,6 +691,19 @@ const migrations = [
    CREATE INDEX execution_linked_attachments ON execution_files(execution_id,linked_at DESC,id) WHERE complete AND linked_at IS NOT NULL AND purpose->>'kind'='attachment';
    CREATE TABLE artifact_withdrawals(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,id uuid NOT NULL REFERENCES artifact_publications,
     signature text NOT NULL,PRIMARY KEY(workspace_id,request_id));`,
+  `ALTER TABLE node_bindings ADD COLUMN profile jsonb;
+   CREATE TABLE conversation_places(conversation_id uuid PRIMARY KEY REFERENCES conversations, revision integer NOT NULL DEFAULT 0,
+     team_id uuid REFERENCES teams,environment_id uuid REFERENCES node_bindings(environment_id));
+   CREATE TABLE conversation_directories(conversation_id uuid NOT NULL REFERENCES conversations, environment_id uuid NOT NULL REFERENCES node_bindings(environment_id),
+     path text NOT NULL,PRIMARY KEY(conversation_id,environment_id));
+   CREATE TABLE conversation_place_requests(conversation_id uuid NOT NULL REFERENCES conversations,request_id uuid NOT NULL,proof text NOT NULL,revision integer NOT NULL,
+     PRIMARY KEY(conversation_id,request_id));
+   ALTER TABLE executions ADD COLUMN requested_context_revision integer,ADD COLUMN place jsonb;
+   CREATE INDEX work_task_conversation ON work_tasks(conversation_id);
+   CREATE VIEW employee_conversation_targets AS SELECT t.conversation_id,t.team_id,e.environment_id
+     FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id LEFT JOIN team_environments e ON e.team_id=t.team_id;
+   CREATE TABLE assistant_context_sources(execution_id uuid PRIMARY KEY REFERENCES executions, source_keys text[] NOT NULL,privacy_revision bigint NOT NULL);
+   CREATE INDEX memory_version_evidence ON memory_versions USING gin(evidence jsonb_path_ops);`,
 ]
 
 export async function migrate(client: PoolClient) {

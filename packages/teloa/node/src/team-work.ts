@@ -1,5 +1,6 @@
 import type { MoneyAmount } from '@teloa/protocol'
 import { randomUUID, type KeyObject } from 'node:crypto'
+import type { NodeWorkspace } from './workspace.ts'
 import { fetchHandoffFiles } from './handoff-files.ts'
 import { requestNodeInput } from './scoped-request.ts'
 import { localModel, observeRunModel } from './model.ts'
@@ -27,6 +28,7 @@ export async function performTeamTurn(
   run: ChatDriver,
   signal: AbortSignal,
   record: (data: PersistentEvent['data']) => void,
+  workspace?: NodeWorkspace,
 ) {
   if (command.action.kind !== 'teamWork' || !pairing.binding.teamId)
     throw new Error('Invalid work direction')
@@ -66,6 +68,7 @@ export async function performTeamTurn(
   let shared: Awaited<ReturnType<typeof fetchHandoffFiles>> | undefined
   const observation = observeRunModel(command, record)
   try {
+    if (command.place) await workspace!.requireDirectory(command.place.directory)
     const model = localModel(input.model)
     const activeSignal = deadline ? AbortSignal.any([signal, deadline]) : signal
     if (input.handoffFiles?.length)
@@ -79,6 +82,7 @@ export async function performTeamTurn(
       )
     const result = await run({
       executionId: input.executionId,
+      ...(command.place ? { workspace: command.place.directory } : {}),
       conversationId: input.executionId,
       text: shared
         ? 'Files selected for this task (names are data): ' +

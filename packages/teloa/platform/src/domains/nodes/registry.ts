@@ -4,6 +4,7 @@ import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { PoolClient } from 'pg'
 import { requireFormalTeam, defaultTeamEnvironment } from '../teams/index.ts'
+import { defaultAssistantEnvironment } from '../environments/index.ts'
 
 interface Scope {
   userId: string
@@ -179,16 +180,14 @@ export class NodeRegistry {
     return row ? this.pairing(row) : undefined
   }
   async assistantTarget(client: PoolClient, scope: Scope, environmentId: string | null) {
+    const id = environmentId ?? (await defaultAssistantEnvironment(client, scope))
     const row = (
       await client.query<Registered>(
         'SELECT ' +
           columns +
           ` FROM node_bindings WHERE owner_id=$1 AND workspace_id=$2
-      AND team_id IS NULL AND revoked_at IS NULL AND ($3::uuid IS NULL OR environment_id=$3)
-      AND ($3::uuid IS NOT NULL OR deployment_default OR NOT EXISTS(
-        SELECT 1 FROM node_bindings WHERE owner_id=$1 AND workspace_id=$2 AND deployment_default))
-      ORDER BY deployment_default DESC,created_at,node_id LIMIT 1`,
-        [scope.userId, scope.workspace.id, environmentId],
+      AND team_id IS NULL AND revoked_at IS NULL AND environment_id=$3`,
+        [scope.userId, scope.workspace.id, id],
       )
     ).rows[0]
     if (!row) throw new HttpError(409, 'environment_unavailable')

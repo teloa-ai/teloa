@@ -17,6 +17,9 @@ const { values, positionals } = parseArgs({
     pairing: { type: 'string', default: process.env.TELOA_NODE_PAIRING },
     endpoint: { type: 'string', default: process.env.TELOA_NODE_ENDPOINT },
     workspace: { type: 'string', default: process.env.TELOA_NODE_WORKSPACE ?? process.cwd() },
+    name: { type: 'string', default: process.env.TELOA_NODE_NAME },
+    'platform-host': { type: 'boolean', default: process.env.TELOA_NODE_PLATFORM_HOST === '1' },
+    kind: { type: 'string', default: process.env.TELOA_NODE_KIND ?? 'computer' },
     'dsh-home': {
       type: 'string',
       default: process.env.TELOA_DSH_HOME ?? join(homedir(), '.teloa', 'node', 'dsh'),
@@ -62,11 +65,20 @@ try {
             : '',
     })
     const toolsFile = process.env.TELOA_NODE_TOOLS_FILE
+    const kind = values.kind
+    if (kind !== 'computer' && kind !== 'container' && kind !== 'server')
+      throw new Error('Use computer, container or server for --kind')
     const node = new TeloaNode(
       journal,
       pairing,
       run,
       toolsFile ? await loadOperationTargets(toolsFile) : undefined,
+      {
+        directory: resolve(values.workspace!),
+        kind,
+        ...(values.name ? { name: values.name } : {}),
+        platformHost: values['platform-host'],
+      },
     )
     const shutdown = new AbortController()
     const stop = () => shutdown.abort()

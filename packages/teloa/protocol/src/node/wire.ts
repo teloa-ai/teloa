@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { collectionNotice } from './collection.ts'
 import { modelBackoff } from '../models/index.ts'
 import { modelAttempt } from './model-attempts.ts'
+import { workspaceOnline, directoryRequest, directoryResult, executionPlace } from './workspaces.ts'
 import { workAnswer, turnUsage, turnMeter } from './team-work.ts'
 import { toolIdentity } from '../workbench/background.ts'
 import {
@@ -74,6 +75,7 @@ const command = z.strictObject({
   commandId: id,
   executionId: id,
   modelBackoff: modelBackoff.optional(),
+  place: executionPlace.optional(),
   binding: bindingSchema,
   action: z.discriminatedUnion('kind', [
     z.strictObject({
@@ -182,6 +184,9 @@ const snapshot = z.strictObject({
   lastSeq: z.int().nonnegative(),
 })
 const controlFrame = z.union([
+  workspaceOnline,
+  directoryRequest,
+  directoryResult,
   z.strictObject({ type: z.literal('stopAssignedWork'), executionId: id }),
   collectionNotice,
   fileOfferSchema,

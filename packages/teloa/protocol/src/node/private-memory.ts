@@ -18,3 +18,14 @@ export const privateMemoryInput = z.strictObject({
     )
     .max(8),
 })
+
+export const conversationContextCapability = 'assistant-conversation-context-v1'
+export const conversationContextInput = privateMemoryInput.extend({
+  history: z.strictObject({
+    privacyRevision: z.string().regex(/^[0-9]+$/),
+    lastForeignMessage: z.uuid().nullable(),
+    messages: z
+      .array(z.strictObject({ role: z.enum(['user', 'assistant']), text: z.string().max(4096) }))
+      .max(20),
+  }),
+})

@@ -7,6 +7,7 @@ import { OpenExample } from '../TeamExample.tsx'
 import { Composer } from './Composer.tsx'
 import { WorkApproval } from './approval/WorkApproval.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
+import { HomeComposerContext } from './HomeComposerContext.tsx'
 import { Button } from './primitives/Button.tsx'
 import { MarkdownText } from './primitives/markdown/MarkdownText.tsx'
 import { markdownLabels } from './markdown-labels.ts'
@@ -68,6 +69,7 @@ export function ConversationPane({
   openConversation: (id: string) => void
 }) {
   const { locale, t } = useI18n()
+  const [changingPlace, setChangingPlace] = useState(false)
   const hero = home || (!chat.messages.length && !chat.preview.length)
   const homeVisit = useRef(0)
   useLayoutEffect(() => {
@@ -82,7 +84,8 @@ export function ConversationPane({
       openConversation(id)
   }
   const [preferredGrant, setPreferredGrant] = useState('')
-  const grant = chat.grants.find((g) => g.id === preferredGrant) ?? chat.grants[0]
+  const grants = chat.grants.filter((g) => g.environmentId === chat.place.data?.environmentId)
+  const grant = grants.find((g) => g.id === preferredGrant) ?? grants[0]
   const approval = chat.work.find(
     (work) =>
       work.approval === 'pending' &&
@@ -122,6 +125,10 @@ export function ConversationPane({
   const status =
     chat.error || (['failed', 'cancelled', 'needs-review'].includes(chat.state) ? chat.state : '')
   const modelProblems: Record<string, string> = {
+    context_revision_changed: t('place.changed'),
+    node_workspace_capability_required: t('place.upgrade'),
+    environment_profile_pending: t('place.profilePending'),
+    directory_unavailable: t('place.unavailable'),
     node_model_capability_required: t('workspaceModel.upgradeNode'),
     model_credential_unavailable: t('workspaceModel.checkDeviceKey'),
     model_configuration_error: t('workspaceModel.configurationError'),
@@ -260,7 +267,13 @@ export function ConversationPane({
                   ) : (
                     <Composer
                       locale={locale}
-                      enabled={!!chat.id && !chat.sending}
+                      enabled={
+                        !!chat.id &&
+                        !chat.sending &&
+                        !changingPlace &&
+                        !!chat.place.data &&
+                        !chat.place.data.fixed
+                      }
                       hero={hero}
                       suggestion={
                         chat.state === 'completed' || !chat.state ? chat.suggestion : undefined
@@ -268,30 +281,42 @@ export function ConversationPane({
                       text={chat.draft}
                       change={chat.setDraft}
                       tools={
-                        grant && (
-                          <>
-                            {chat.grants.length > 1 && (
-                              <select
-                                aria-label={zh ? '交办目标' : 'Task target'}
-                                value={grant.id}
-                                onChange={(event) => setPreferredGrant(event.target.value)}
+                        <>
+                          {chat.id && chat.place.data && (
+                            <HomeComposerContext
+                              key={chat.id}
+                              conversation={chat.id}
+                              session={chat.owner.sessionId}
+                              place={chat.place.data}
+                              refresh={chat.refreshPlace}
+                              onBusy={setChangingPlace}
+                            />
+                          )}
+                          {grant && (
+                            <>
+                              {grants.length > 1 && (
+                                <select
+                                  aria-label={zh ? '交办目标' : 'Task target'}
+                                  value={grant.id}
+                                  onChange={(event) => setPreferredGrant(event.target.value)}
+                                >
+                                  {grants.map((choice) => (
+                                    <option key={choice.id} value={choice.id}>
+                                      {choice.tool} · {choice.target} · {choice.account}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              <Button
+                                variant="ghost"
+                                disabled={!chat.draft.trim() || chat.sending}
+                                onClick={() => void submit(chat.draft, grant.id)}
                               >
-                                {chat.grants.map((choice) => (
-                                  <option key={choice.id} value={choice.id}>
-                                    {choice.tool} · {choice.target} · {choice.account}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                            <Button
-                              variant="ghost"
-                              disabled={!chat.draft.trim() || chat.sending}
-                              onClick={() => void submit(chat.draft, grant.id)}
-                            >
-                              {t('home.action.newTask')}
-                            </Button>
-                          </>
-                        )
+                                {t('home.action.newTask')}
+                              </Button>
+                            </>
+                          )}
+                        </>
                       }
                       submit={(text) => {
                         void submit(text)

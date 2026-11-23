@@ -32,7 +32,9 @@ async function lines(stream: Readable, handle: (value: Record<string, unknown>) 
 export function createDshDriver(options: DshOptions): ChatDriver {
   return async (turn) => {
     turn.signal.throwIfAborted()
-    const workspace = await realpath(options.workspace)
+    const workspace = await realpath(turn.workspace ?? options.workspace).catch(() => null)
+    if (!workspace || (turn.workspace && workspace !== turn.workspace))
+      throw new Error('directory_unavailable')
     await mkdir(options.home, { recursive: true, mode: 0o700 })
     const home = await realpath(options.home)
     const model = turn.model,

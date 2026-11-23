@@ -48,6 +48,7 @@ export type WorkbenchChange =
   | { kind: 'modelAttemptChanged'; conversationId: string; executionId: string }
   | { kind: 'conversationAssistanceChanged'; conversationId: string }
   | { kind: 'conversationFilesChanged'; conversationId: string }
+  | { kind: 'conversationPlaceChanged'; conversationId: string }
   | { kind: 'attentionChanged' }
   | { kind: 'backgroundChanged' }
   | { kind: 'workChanged' }

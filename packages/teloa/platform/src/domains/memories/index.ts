@@ -1,9 +1,16 @@
 import type { Context } from 'cordis'
 import type { KeyObject } from 'node:crypto'
 import { changeMemory, createMemory, memoryScope, memorySource, memoryId } from '@teloa/protocol'
-import { canonicalJson, privateMemoryInput, sealScopedInput, sha256 } from '@teloa/protocol/node'
+import {
+  canonicalJson,
+  conversationContextInput,
+  privateMemoryInput,
+  sealScopedInput,
+  sha256,
+} from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { personalInput } from '../executions/index.ts'
+import { conversationHistory } from './conversation-history.ts'
 import { MemoryStore } from './store.ts'
 declare module 'cordis' {
   interface Context {
@@ -63,7 +70,7 @@ export const memoriesPlugin = {
         }>(
           `SELECT m.id AS "messageId",v.id AS "conversationId",m.sequence::text AS sequence,left(m.body,120) AS preview
          FROM conversation_messages m JOIN conversations v ON v.id=m.conversation_id AND v.owner_id=$1 AND v.workspace_id=$2
-         WHERE NOT EXISTS(SELECT 1 FROM work_tasks t WHERE t.conversation_id=v.id) AND ($3::bigint IS NULL OR m.sequence<$3) ORDER BY m.sequence DESC LIMIT 26`,
+         WHERE NOT EXISTS(SELECT 1 FROM employee_conversation_targets t WHERE t.conversation_id=v.id) AND NOT EXISTS(SELECT 1 FROM executions x WHERE x.id=m.execution_id AND x.task_id IS NOT NULL) AND ($3::bigint IS NULL OR m.sequence<$3) ORDER BY m.sequence DESC LIMIT 26`,
           [owner.userId, owner.workspace.id, before],
         )
         const items = rows.slice(0, 25)
@@ -127,30 +134,43 @@ export const memoriesPlugin = {
         store.change(c, owner, scope, idOf(params.entry!), input.data),
       )
     })
-    ctx.http.route(ctx, 'POST', '/node/executions/:id/private-memory', ({ request, params }) =>
-      personalInput(
-        ctx.database,
-        options.key,
-        request,
-        params.id!,
-        'private-memory',
-        async (c, row, recipient) => {
-          const entries = row.personal
-            ? await store.context(
-                c,
-                { userId: row.owner, workspace: { id: row.workspace } },
-                { kind: 'private' },
-                null,
-              )
-            : []
-          return sealScopedInput(recipient, privateMemoryInput, {
-            executionId: params.id!,
-            conversationId: row.conversation,
-            fingerprint: entries.length ? sha256(canonicalJson(entries)) : '',
-            entries,
-          })
-        },
-      ),
-    )
+    for (const resource of ['private-memory', 'conversation-context'] as const) {
+      ctx.http.route(ctx, 'POST', '/node/executions/:id/' + resource, ({ request, params }) =>
+        personalInput(
+          ctx.database,
+          options.key,
+          request,
+          params.id!,
+          resource,
+          async (c, row, recipient) => {
+            const entries = row.personal
+              ? await store.context(
+                  c,
+                  { userId: row.owner, workspace: { id: row.workspace } },
+                  { kind: 'private' },
+                  null,
+                )
+              : []
+            const result = {
+              executionId: params.id!,
+              conversationId: row.conversation,
+              fingerprint: entries.length ? sha256(canonicalJson(entries)) : '',
+              entries,
+            }
+            if (resource === 'private-memory')
+              return sealScopedInput(recipient, privateMemoryInput, result)
+            const history = row.personal
+              ? await conversationHistory(
+                  c,
+                  params.id!,
+                  row.conversation,
+                  entries.map((entry) => sha256(canonicalJson(entry))),
+                )
+              : { privacyRevision: '0', lastForeignMessage: null, messages: [] }
+            return sealScopedInput(recipient, conversationContextInput, { ...result, history })
+          },
+        ),
+      )
+    }
   },
 }

@@ -62,7 +62,7 @@ export async function sourceText(
       if (scope.kind !== 'private' || reader) throw new HttpError(404, 'memory_source_unavailable')
       const { rows } = await c.query<{ body: string }>(
         `SELECT m.body FROM conversation_messages m JOIN conversations v ON v.id=m.conversation_id
-        WHERE v.workspace_id=$1 AND v.owner_id=$2 AND v.id=$3 AND m.id=$4 AND NOT EXISTS(SELECT 1 FROM work_tasks t WHERE t.conversation_id=v.id) FOR SHARE OF m`,
+        WHERE v.workspace_id=$1 AND v.owner_id=$2 AND v.id=$3 AND m.id=$4 AND NOT EXISTS(SELECT 1 FROM employee_conversation_targets t WHERE t.conversation_id=v.id) AND NOT EXISTS(SELECT 1 FROM executions x WHERE x.id=m.execution_id AND x.task_id IS NOT NULL) FOR SHARE OF m`,
         [owner.workspace.id, owner.userId, source.conversationId, source.messageId],
       )
       if (!rows[0]) throw new HttpError(404, 'memory_source_unavailable')

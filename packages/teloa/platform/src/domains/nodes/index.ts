@@ -3,7 +3,9 @@ import type { KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import {
   chatCapability,
+  workspaceCapability,
   privateMemoryCapability,
+  conversationContextCapability,
   personalModelCapability,
   modelAttemptsCapability,
   collectionCapability,
@@ -28,12 +30,15 @@ import {
   type ControlFrame,
   type CollectionNotice,
   type Pairing,
+  type DirectoryRequest,
 } from '@teloa/protocol/node'
 import { jsonBody, HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { assistantMessageInput } from '@teloa/protocol'
 import type { Executions } from '../executions/index.ts'
 import { NodeRegistry } from './registry.ts'
+import { DirectoryQueries } from './directory.ts'
+import { selection, executionPlaceFor } from '../environments/index.ts'
 import { authorizeOperation, markDisconnectedOperations } from '../orchestration/index.ts'
 import type { Database } from '../storage/index.ts'
 import type { FileStore } from '../files/index.ts'
@@ -42,6 +47,7 @@ export { platformIdentity } from './identity-file.ts'
 
 export class NodeGateway {
   readonly registry: NodeRegistry
+  private readonly directories = new DirectoryQueries()
   private readonly privateMemoryAvailable: () => boolean
   private readonly key: KeyObject
   private readonly executions: Executions
@@ -93,6 +99,12 @@ export class NodeGateway {
   }
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
+  }
+  supportsWorkspace(nodeId: string) {
+    return this.directories.supported(this.socketFor(nodeId))
+  }
+  readDirectory(nodeId: string, query: Pick<DirectoryRequest, 'path' | 'after' | 'entries'>) {
+    return this.directories.request(this.socketFor(nodeId), query)
   }
   supportsPersonalModel(id: string) {
     const socket = this.socketFor(id)
@@ -210,6 +222,7 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(hello.capabilities.includes(workspaceCapability) ? [workspaceCapability] : []),
           ...(hello.capabilities.includes(modelAttemptsCapability)
             ? [modelAttemptsCapability]
             : []),
@@ -220,6 +233,11 @@ export class NodeGateway {
           this.privateMemoryAvailable() &&
           hello.capabilities.includes(privateMemoryCapability)
             ? [privateMemoryCapability]
+            : []),
+          ...(!pairing.binding.teamId &&
+          this.privateMemoryAvailable() &&
+          hello.capabilities.includes(conversationContextCapability)
+            ? [conversationContextCapability]
             : []),
           ...(hello.capabilities.includes(operationCapability) ? [operationCapability] : []),
           ...(pairing.binding.teamId && hello.capabilities.includes(teamActionCapability)
@@ -265,6 +283,7 @@ export class NodeGateway {
         throw new ControlError('node_pairing_revoked')
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
+      if (negotiated.capabilities.includes(workspaceCapability)) this.directories.enable(socket)
       if (negotiated.capabilities.includes(modelAttemptsCapability)) this.modelAttempts.add(socket)
       if (negotiated.capabilities.includes(personalModelCapability)) this.personalModels.add(socket)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
@@ -292,7 +311,7 @@ export class NodeGateway {
           !(await this.registry.active(hello.nodeId))
         )
           throw new ControlError('stale_node_connection')
-        await this.incoming(pairing, frame)
+        await this.incoming(pairing, frame, socket)
       }
     } catch (error) {
       if (socket.readyState === WebSocket.OPEN)
@@ -335,6 +354,7 @@ export class NodeGateway {
       this.teamActions.has(socket),
       this.personalModels.has(socket),
       this.modelAttempts.has(socket),
+      this.directories.supported(socket),
     )
     if (
       frame?.type === 'command' &&
@@ -347,9 +367,21 @@ export class NodeGateway {
     if (frame && socket === this.socketFor(pairing.binding.nodeId))
       socket.send(encodeControl(frame))
   }
-  private async incoming(pairing: Pairing, frame: ControlFrame) {
+  private async incoming(pairing: Pairing, frame: ControlFrame, socket: WebSocket) {
     const b = pairing.binding
-    if (frame.type === 'fileProblem') {
+    if (frame.type === 'workspaceOnline' || frame.type === 'directoryResult') {
+      if (!this.directories.supported(socket)) throw new ControlError('workspace_not_negotiated')
+      if (frame.type === 'directoryResult') this.directories.receive(socket, frame)
+      else
+        await this.db.transaction(async (client) => {
+          const changed = await client.query(
+            'UPDATE node_bindings SET profile=$2 WHERE node_id=$1 AND revoked_at IS NULL AND profile IS DISTINCT FROM $2::jsonb',
+            [b.nodeId, frame.profile],
+          )
+          if (changed.rowCount)
+            await appendWorkbenchChange(client, b.workspaceId, { kind: 'nodeAvailabilityChanged' })
+        })
+    } else if (frame.type === 'fileProblem') {
       await this.executions.transferProblem(b, frame)
     } else if (frame.type === 'fileOffer' || frame.type === 'fileRead') {
       try {
@@ -434,19 +466,38 @@ export const nodesPlugin = {
       const scope = await ctx.identity.require(request)
       const parsed = assistantMessageInput.safeParse(await jsonBody(request))
       if (!parsed.success) throw new HttpError(400, 'invalid_assistant_message')
-      const { requestId, text, environmentId } = parsed.data
+      const { requestId, text, environmentId, contextRevision } = parsed.data
       const run = await ctx.executions.start(
         scope,
         params.id!,
         requestId,
         text,
         environmentId ?? null,
+        contextRevision ?? null,
         async (client, modelId) => {
-          const target = await nodes.registry.assistantTarget(client, scope, environmentId ?? null)
+          const context = await selection(client, scope, params.id!)
+          if (context.fixed) throw new HttpError(409, 'employee_environment_fixed')
+          if (contextRevision !== undefined && contextRevision !== context.revision)
+            throw new HttpError(409, 'context_revision_changed')
+          const target = await nodes.registry.assistantTarget(
+            client,
+            scope,
+            environmentId ?? context.environmentId,
+          )
           if (!nodes.online(target.nodeId)) throw new HttpError(503, 'node_offline')
           if (modelId && !nodes.supportsPersonalModel(target.nodeId))
             throw new HttpError(409, 'node_model_capability_required')
-          return target
+          return {
+            target,
+            place: await executionPlaceFor(
+              client,
+              scope,
+              params.id!,
+              target,
+              context.teamId,
+              nodes.supportsWorkspace(target.nodeId),
+            ),
+          }
         },
         (id) => nodes.supportsModelAttempts(id),
       )

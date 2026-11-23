@@ -10,6 +10,7 @@ export type ToolIdentity = z.infer<typeof toolIdentity>
 export const grantInput = toolIdentity.extend({ environmentId: z.uuid() })
 export const backgroundRequest = z.strictObject({
   requestId: z.uuid(),
+  contextRevision: z.int().nonnegative().optional(),
   grantId: z.uuid(),
   title: z.string().trim().min(1).max(256),
   parameters: z.record(z.string(), z.json()),

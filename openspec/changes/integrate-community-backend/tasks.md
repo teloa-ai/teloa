@@ -42,7 +42,7 @@
 
 ## 7. R07 环境、工具、扩展与运行诊断
 
-- [ ] 7.1 接通两种本机启动方式、配对、环境和目录选取。用个人电脑、助手容器与两个团队容器验证终端身份，切换目标后按原执行核对，检查真实宿主的首次提示。[环境绑定](specs/environment-capability-binding/spec.md)
+- [ ] 7.1 接通两种本机启动方式、配对、环境和目录选取。用个人电脑、助手容器与两个团队容器验证终端身份，切换目标后按原执行核对，检查真实宿主的首次提示。[环境绑定](specs/environment-capability-binding/spec.md) · [对话选择与执行目录实测](verification.md#2026-11-23--r07-对话选择与实际执行目录)
 - [ ] 7.2 接工作台的文件树、预览和双向终端。六个标签页加一个慢终端，检查回压、撤权、掉线、文件目标与 SSE 补读，再在支持的 WS/WSS 组合核对身份和连接方向。[R07 验收](../../../docs/architecture/foundation/a7-refactor-plan/environments-and-capabilities.md)
 - [ ] 7.3 接好应用、CLI、MCP、技能及扩展准备和运行，以独立的调用授权、隔离失败、撤权和启停验证工具及菜单可用性。切换受支持的 Node/DSH 组合，重跑平台的既有公开契约。[环境能力](specs/environment-capability-binding/spec.md)
 - [x] 7.4 从设置页配置主模型和模型请求退避，关联平台用量、操作记录与 Node 诊断。模拟限流、同一尝试重复回报及用量缺失，按执行号核对结果和可见轨迹。[请求和诊断实测](verification.md#2026-11-23--r07-逐次模型请求与执行诊断)

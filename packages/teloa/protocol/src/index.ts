@@ -99,6 +99,7 @@ export type {
   ToolIdentity,
 } from './workbench/background.ts'
 export { workbenchSubscriptionId, workbenchSubscriptionInput } from './workbench/feed.ts'
+export * from './workbench/environments.ts'
 export type {
   VisibleMessage,
   ConversationFile,

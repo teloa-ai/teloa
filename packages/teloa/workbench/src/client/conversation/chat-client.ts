@@ -6,14 +6,17 @@ import type {
   WorkbenchSubscription,
   BackgroundRecord,
   ToolIdentity,
+  ConversationPlace,
 } from '@teloa/protocol'
 import { observeWorkbench } from '../feeds/shared-events.ts'
+import { useBusinessRead } from '../business/read.tsx'
 
 type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
 interface DraftRequest {
   requestId: string
   text: string
   grantId?: string
+  contextRevision?: number
 }
 interface Selection {
   id: string
@@ -63,6 +66,13 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [error, setError] = useState('')
   const [state, setState] = useState('')
   const [fileRevision, setFileRevision] = useState(0)
+  const [placeRevision, setPlaceRevision] = useState(0)
+  const refreshPlace = useCallback(() => setPlaceRevision((n) => n + 1), [])
+  const place = useBusinessRead<ConversationPlace>(
+    id ? '/conversations/' + id + '/context' : null,
+    placeRevision,
+    true,
+  )
   const [executionReason, setExecutionReason] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [attention, setAttention] = useState(0)
@@ -208,6 +218,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   }
   const snapshot = (value: WorkbenchSubscription) => {
     setFileRevision((n) => n + 1)
+    refreshPlace()
     setAttention(value.attention.pending)
     const current = row.current
     if (current) {
@@ -236,6 +247,11 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       })
     } else if (value.type === 'change') {
       const entry = value.change
+      if (
+        entry.kind === 'nodeAvailabilityChanged' ||
+        (entry.kind === 'conversationPlaceChanged' && entry.conversationId === row.current?.id)
+      )
+        refreshPlace()
       if (entry.kind === 'conversationFilesChanged' && entry.conversationId === row.current?.id)
         setFileRevision((n) => n + 1)
       if (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id) {
@@ -300,6 +316,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       },
       refresh: () => {
         if (mounted) {
+          refreshPlace()
           setFileRevision((n) => n + 1)
           void refresh()
           void api<{ pending: number }>('/workbench/attention')
@@ -355,7 +372,12 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     const input =
       pending.current?.text === text && pending.current.grantId === grantId
         ? pending.current
-        : { requestId: crypto.randomUUID(), text, ...(grantId ? { grantId } : {}) }
+        : {
+            requestId: crypto.randomUUID(),
+            text,
+            ...(grantId ? { grantId } : {}),
+            ...(place.data ? { contextRevision: place.data.revision } : {}),
+          }
     pending.current = input
     try {
       sessionStorage.setItem(key(current.id), JSON.stringify(input))
@@ -367,6 +389,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         await api('/conversations/' + current.id + '/work', {
           requestId: input.requestId,
           grantId,
+          ...(input.contextRevision !== undefined
+            ? { contextRevision: input.contextRevision }
+            : {}),
           title: text.slice(0, 256),
           parameters: { text },
         })
@@ -375,6 +400,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         await api('/conversations/' + current.id + '/messages', {
           requestId: input.requestId,
           text,
+          ...(input.contextRevision !== undefined
+            ? { contextRevision: input.contextRevision }
+            : {}),
         })
       try {
         sessionStorage.removeItem(key(current.id))
@@ -387,7 +415,18 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       await refresh()
       return true
     } catch (reason) {
-      if (row.current === current) fail(reason)
+      if (row.current === current) {
+        if (reason instanceof ApiError && reason.message === 'context_revision_changed') {
+          pending.current = undefined
+          try {
+            sessionStorage.removeItem(key(current.id))
+          } catch {
+            /* The draft remains in this tab. */
+          }
+          refreshPlace()
+        }
+        fail(reason)
+      }
       return false
     } finally {
       if (row.current === current) setSending(false)
@@ -408,6 +447,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     suggestion,
     messages,
     fileRevision,
+    place,
+    refreshPlace,
+    owner,
     preview,
     draft,
     setDraft,

@@ -22,13 +22,13 @@ type PersonalExecution = {
   personal: boolean
 }
 
-/** Both private inputs require a live command and the signature of the assistant's paired Node. */
+/** Private execution inputs require a live command and the signature of the assistant's paired Node. */
 export async function personalInput(
   db: Database,
   key: KeyObject | undefined,
   request: IncomingMessage,
   id: string,
-  resource: 'private-memory' | 'model',
+  resource: 'private-memory' | 'conversation-context' | 'model',
   prepare: (
     client: PoolClient,
     row: PersonalExecution,
@@ -44,7 +44,7 @@ export async function personalInput(
     const row = (
       await c.query<PersonalExecution>(
         `SELECT cmd.id AS token,n.public_key,v.owner_id AS owner,v.workspace_id AS workspace,v.id AS conversation,n.node_id AS node,e.model_account_id AS model,
-        NOT EXISTS(SELECT 1 FROM work_tasks t WHERE t.conversation_id=v.id) AS personal
+        NOT EXISTS(SELECT 1 FROM employee_conversation_targets t WHERE t.conversation_id=v.id) AS personal
         FROM executions e JOIN execution_commands cmd ON cmd.execution_id=e.id AND cmd.first_dispatch IS NOT NULL
         JOIN conversations v ON v.id=e.conversation_id JOIN node_bindings n ON n.node_id=e.node_id AND n.owner_id=v.owner_id AND n.workspace_id=v.workspace_id
         AND n.team_id IS NULL AND n.revoked_at IS NULL WHERE e.id::text=$1 AND e.task_id IS NULL AND e.state IN ('queued','accepted','running') FOR SHARE OF e,n`,

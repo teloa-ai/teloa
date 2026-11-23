@@ -9,6 +9,7 @@ import {
   type Binding,
   type ControlFrame,
   type ExecutionCommand,
+  type ExecutionPlace,
   type PersistentEvent,
   type ReferencedEvent,
 } from '@teloa/protocol/node'
@@ -36,6 +37,8 @@ interface RunRow {
   reply_id: string
   node_id: string
   requested_environment: string | null
+  requested_context_revision: number | null
+  place: ExecutionPlace | null
   state: string
   through_seq: string
   review_reason: string | null
@@ -58,6 +61,7 @@ function response(row: RunRow) {
     through: Number(row.through_seq),
     reviewReason: row.review_reason,
     modelAccountId: row.model_account_id,
+    ...(row.place ? { place: row.place } : {}),
   }
 }
 export interface ExecutionUpdate {
@@ -83,7 +87,11 @@ export class Executions {
     requestId: string,
     text: string,
     requested: string | null,
-    resolve: (client: PoolClient, modelId: string | null) => Promise<Binding>,
+    requestedRevision: number | null,
+    resolve: (
+      client: PoolClient,
+      modelId: string | null,
+    ) => Promise<{ target: Binding; place: ExecutionPlace | undefined }>,
     acceptsPolicy: (nodeId: string) => boolean,
   ) {
     return this.db.transaction(async (client) => {
@@ -98,14 +106,19 @@ export class Executions {
         )
       ).rows[0]
       if (prior) {
-        if (prior.task_id || prior.body !== text || prior.requested_environment !== requested)
+        if (
+          prior.task_id ||
+          prior.body !== text ||
+          prior.requested_environment !== requested ||
+          prior.requested_context_revision !== requestedRevision
+        )
           throw new HttpError(409, 'request_conflict')
         return response(prior)
       }
       const primary = await this.models.primary(client, scope)
       if (primary && !primary.available) throw new HttpError(409, 'execution_model_unavailable')
       const modelId = primary?.id ?? null
-      const target = await resolve(client, modelId)
+      const { target, place } = await resolve(client, modelId)
       const backoff = await this.models.policyForNode(client, scope, acceptsPolicy(target.nodeId))
       // Lock the real binding through admission so revocation cannot race ownership validation.
       const bound = await client.query(
@@ -122,6 +135,7 @@ export class Executions {
         executionId: id,
         commandId: randomUUID(),
         binding: target,
+        ...(place ? { place } : {}),
         ...(backoff ? { modelBackoff: backoff } : {}),
         action: {
           kind: 'start',
@@ -141,9 +155,20 @@ export class Executions {
         text,
       })
       const row = await client.query<RunRow>(
-        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id,model_price)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,(SELECT settings->'price' FROM team_accounts WHERE id=$8)) RETURNING *`,
-        [id, conversationId, requestId, target.nodeId, requested, inputId, replyId, modelId],
+        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id,model_price,requested_context_revision,place)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,(SELECT settings->'price' FROM team_accounts WHERE id=$8),$9,$10) RETURNING *`,
+        [
+          id,
+          conversationId,
+          requestId,
+          target.nodeId,
+          requested,
+          inputId,
+          replyId,
+          modelId,
+          requestedRevision,
+          place ?? null,
+        ],
       )
       try {
         encodeControl(command)
@@ -207,6 +232,7 @@ export class Executions {
     allowTeamAction = false,
     allowPersonalModel = false,
     allowModelAttempts = false,
+    allowWorkspace = false,
   ): Promise<ControlFrame | undefined> {
     return this.db.transaction(async (client) => {
       const run = await this.locked(client, b, id)
@@ -220,16 +246,20 @@ export class Executions {
         }>('SELECT * FROM execution_commands WHERE execution_id=$1 ORDER BY id LIMIT 1', [id])
       ).rows[0]
       if (!row) return
-      if (
-        (run.model_account_id && !allowPersonalModel) ||
-        (row.payload.modelBackoff && !allowModelAttempts)
-      ) {
-        // A reconnect to an older Node must never emit a command it would run on a different model.
-        if (!row.first_dispatch && run.review_reason !== 'node_model_capability_required') {
-          await client.query(
-            "UPDATE executions SET state='queued',review_reason='node_model_capability_required' WHERE id=$1",
-            [id],
-          )
+      const capabilityProblem =
+        row.payload.place && !allowWorkspace
+          ? 'node_workspace_capability_required'
+          : (run.model_account_id && !allowPersonalModel) ||
+              (row.payload.modelBackoff && !allowModelAttempts)
+            ? 'node_model_capability_required'
+            : null
+      if (capabilityProblem) {
+        // An older peer cannot drop the model or directory already chosen for this execution.
+        if (!row.first_dispatch && run.review_reason !== capabilityProblem) {
+          await client.query("UPDATE executions SET state='queued',review_reason=$2 WHERE id=$1", [
+            id,
+            capabilityProblem,
+          ])
           await appendWorkbenchChange(client, b.workspaceId, {
             kind: 'executionChanged',
             conversationId: run.conversation_id,
@@ -247,7 +277,10 @@ export class Executions {
       )
         return
       if (!row.first_dispatch) {
-        if (run.review_reason === 'node_model_capability_required')
+        if (
+          run.review_reason === 'node_model_capability_required' ||
+          run.review_reason === 'node_workspace_capability_required'
+        )
           await client.query('UPDATE executions SET review_reason=NULL WHERE id=$1', [id])
         await client.query('UPDATE execution_commands SET first_dispatch=now() WHERE id=$1', [
           row.id,

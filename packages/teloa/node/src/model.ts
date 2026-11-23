@@ -39,7 +39,11 @@ export function observeRunModel(
       }
     },
     failure(error: unknown, fallback: string) {
-      if (error instanceof NodeModelError) return error.message
+      if (
+        error instanceof NodeModelError ||
+        (error instanceof Error && error.message === 'directory_unavailable')
+      )
+        return error.message
       switch (lastStatus) {
         case 'configuration-error':
           return 'model_configuration_error'

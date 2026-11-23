@@ -23,6 +23,7 @@ import { blockTurn, releaseUnissued, signalTurn, type TurnState } from '../work-
 import { appendWorkbenchChange } from '../events/index.ts'
 import { reservationCurrent, estimatedInputTokens } from '../work-quotas/index.ts'
 import { turnPrompt, turnScope } from './inputs.ts'
+import { executionPlaceFor, selection } from '../environments/index.ts'
 import { withRuntimeModel } from '../models/index.ts'
 
 export class TeamWorkRuns {
@@ -74,9 +75,19 @@ export class TeamWorkRuns {
           owner,
           this.ctx.nodes?.supportsModelAttempts(pick.nodeId) ?? false,
         )
-        admitted = { ...scope, estimate: estimatedInputTokens(prompt), backoff }
+        await selection(client, owner, scope.task.conversationId)
+        const place = await executionPlaceFor(
+          client,
+          owner,
+          scope.task.conversationId,
+          binding,
+          binding.teamId,
+          this.ctx.nodes?.supportsWorkspace(pick.nodeId) ?? false,
+        )
+        admitted = { ...scope, estimate: estimatedInputTokens(prompt), backoff, place }
       } catch (error) {
         if (!(error instanceof HttpError)) throw error
+        if (error.message === 'environment_profile_pending') return false
         await blockTurn(client, pick, error.message)
         return true
       }
@@ -87,6 +98,7 @@ export class TeamWorkRuns {
           commandId: randomUUID(),
           executionId: pick.id,
           binding,
+          ...(admitted.place ? { place: admitted.place } : {}),
           ...(admitted.backoff ? { modelBackoff: admitted.backoff } : {}),
           action: { kind: 'teamWork', taskId: pick.task_id, purpose: pick.purpose },
         }
@@ -99,7 +111,7 @@ export class TeamWorkRuns {
         text: admitted.task.title,
       })
       await client.query(
-        "INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,state,task_id,workflow_id)VALUES($1,$2,$1,$3,$4,$5,$6,'waiting',$7,$8)",
+        "INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,state,task_id,workflow_id,place)VALUES($1,$2,$1,$3,$4,$5,$6,'waiting',$7,$8,$9)",
         [
           pick.id,
           admitted.task.conversationId,
@@ -109,6 +121,7 @@ export class TeamWorkRuns {
           replyId,
           pick.task_id,
           'team-turn-' + pick.id,
+          admitted.place ?? null,
         ],
       )
       await client.query(

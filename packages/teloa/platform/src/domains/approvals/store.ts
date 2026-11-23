@@ -10,6 +10,7 @@ import { canonicalJson, controlLimit, operationDigest } from '@teloa/protocol/no
 import type { FileStore } from '../files/index.ts'
 import { HttpError } from '../http/index.ts'
 import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
+import { selection, defaultAssistantEnvironment } from '../environments/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { Database } from '../storage/index.ts'
 
@@ -36,7 +37,7 @@ export const operationRows = `SELECT t.id AS "taskId", e.id AS "executionId", e.
   a.id AS "approvalId", COALESCE(b.title,t.title) AS title, CASE WHEN b.operation_id IS NULL THEN t.state ELSE e.state END AS state, b.source, o.reason, a.state AS approval, o.digest, o.identity AS tool,
   o.environment_id AS "environmentId", o.parameters, a.expires_at AS "expiresAt", a.note AS "decisionNote",
   o.receipt, o.state AS "operationState", COALESCE(o.grant_id,o.employee_grant_id) AS "grantId", c.owner_id AS "userId", c.workspace_id AS "workspaceId",
-  e.node_id AS "nodeId", e.reply_id AS "replyId", (a.expires_at<=clock_timestamp()) AS expired, a.decision_digest AS "decisionDigest",
+  e.node_id AS "nodeId", e.reply_id AS "replyId", e.requested_context_revision AS "requestedContextRevision", (a.expires_at<=clock_timestamp()) AS expired, a.decision_digest AS "decisionDigest",
   (n.revoked_at IS NULL AND CASE WHEN o.employee_grant_id IS NULL THEN g.id IS NOT NULL AND g.revoked_at IS NULL ELSE COALESCE(rights.may_write,false) END) AS authorized,
   (n.revoked_at IS NULL AND CASE WHEN o.employee_grant_id IS NULL THEN g.id IS NOT NULL AND g.revoked_at IS NULL ELSE COALESCE(rights.may_inspect,false) END) AS "lookupAuthorized"
   FROM work_operations o JOIN executions e ON e.id=o.execution_id JOIN work_tasks t ON t.id=e.task_id
@@ -44,6 +45,7 @@ export const operationRows = `SELECT t.id AS "taskId", e.id AS "executionId", e.
   LEFT JOIN tool_grants g ON g.id=o.grant_id JOIN node_bindings n ON n.node_id=e.node_id
   LEFT JOIN work_action_calls b ON b.operation_id=o.id LEFT JOIN work_action_rights rights ON rights.operation_id=o.id`
 export type HeldOperation = BackgroundRecord & {
+  requestedContextRevision: number | null
   operationState: string
   grantId: string
   userId: string
@@ -227,6 +229,7 @@ export class ApprovalStore {
         if (
           existing.source ||
           existing.grantId !== input.grantId ||
+          existing.requestedContextRevision !== (input.contextRevision ?? null) ||
           existing.title !== input.title ||
           canonicalJson(existing.parameters) !== canonicalJson(input.parameters)
         )
@@ -242,14 +245,21 @@ export class ApprovalStore {
         ).rowCount
       )
         throw new HttpError(409, 'request_conflict')
+      const context = await selection(client, scope, conversationId)
+      if (context.fixed) throw new HttpError(409, 'employee_environment_fixed')
+      if (input.contextRevision !== undefined && context.revision !== input.contextRevision)
+        throw new HttpError(409, 'context_revision_changed')
+      const environment =
+        context.environmentId ?? (await defaultAssistantEnvironment(client, scope))
       const grant = (
         await client.query<
           ToolIdentity & { environment_id: string; node_id: string; team_id: string }
         >(
-          `SELECT g.*,n.node_id,COALESCE(n.team_id,teams.id) AS team_id FROM tool_grants g JOIN node_bindings n ON n.environment_id=g.environment_id
-        JOIN teams ON teams.workspace_id=g.workspace_id AND teams.is_general WHERE g.id=$1 AND g.owner_id=$2 AND g.workspace_id=$3
-        AND g.revoked_at IS NULL AND n.revoked_at IS NULL FOR SHARE OF g,n`,
-          [input.grantId, scope.userId, scope.workspace.id],
+          `SELECT g.*,n.node_id,t.id AS team_id FROM tool_grants g JOIN node_bindings n ON n.environment_id=g.environment_id
+        JOIN visible_teams t ON t.workspace_id=g.workspace_id AND (($5::uuid IS NULL AND t.is_general) OR t.id=$5)
+        WHERE g.id=$1 AND g.owner_id=$2 AND g.workspace_id=$3 AND n.environment_id=$4 AND n.team_id IS NULL
+        AND g.revoked_at IS NULL AND n.revoked_at IS NULL AND NOT t.is_example FOR SHARE OF g,n,t`,
+          [input.grantId, scope.userId, scope.workspace.id, environment, context.teamId],
         )
       ).rows[0]
       if (!grant) throw new HttpError(403, 'tool_grant_required')
@@ -297,8 +307,8 @@ export class ApprovalStore {
       text: input.title,
     })
     await client.query(
-      `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,state,task_id,workflow_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7,'waiting-approval',$8,$9)`,
+      `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,state,task_id,workflow_id,requested_context_revision)
+        VALUES($1,$2,$3,$4,$5,$6,$7,'waiting-approval',$8,$9,$10)`,
       [
         executionId,
         conversationId,
@@ -309,6 +319,7 @@ export class ApprovalStore {
         randomUUID(),
         taskId,
         'execution-' + executionId,
+        input.contextRevision ?? null,
       ],
     )
     await client.query(

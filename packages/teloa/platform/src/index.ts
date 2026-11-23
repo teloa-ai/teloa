@@ -4,6 +4,7 @@ import { identityPlugin } from './domains/identity/index.ts'
 import { storagePlugin } from './domains/storage/index.ts'
 import { conversationsPlugin } from './domains/conversations/index.ts'
 import { nodesPlugin } from './domains/nodes/index.ts'
+import { environmentsPlugin } from './domains/environments/index.ts'
 import { executionsPlugin } from './domains/executions/index.ts'
 import { approvalsPlugin } from './domains/approvals/index.ts'
 import { backgroundControlPlugin } from './domains/background-control/index.ts'
@@ -112,6 +113,7 @@ export async function createPlatform(options: {
   if (options.nodeSigningKey) {
     ctx.plugin(personalModelPlugin, { key: options.nodeSigningKey })
     ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
+    ctx.plugin(environmentsPlugin)
   }
   ctx.plugin(teamAccessPlugin)
   ctx.plugin(projectsPlugin)

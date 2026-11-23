@@ -4,7 +4,7 @@ import { teamRequest, TeamRequestError } from './teams-client.ts'
 
 export function useWorkbenchWrite(
   scope: string,
-  area: 'group' | 'project' | 'handoff' | 'model' | 'memory',
+  area: 'group' | 'project' | 'handoff' | 'model' | 'memory' | 'place',
 ) {
   const lock = useRef(false),
     mounted = useRef(true),

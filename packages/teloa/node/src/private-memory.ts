@@ -3,6 +3,7 @@ import {
   canonicalJson,
   openScopedInput,
   privateMemoryInput,
+  conversationContextInput,
   scopedKey,
   sha256,
   type Pairing,
@@ -17,9 +18,13 @@ export async function readPrivateMemory(
   command: ExecutionCommand,
   conversation: string,
   signal: AbortSignal,
+  withHistory = false,
 ) {
   const keys = await scopedKey(),
-    path = '/node/executions/' + command.executionId + '/private-memory'
+    path =
+      '/node/executions/' +
+      command.executionId +
+      (withHistory ? '/conversation-context' : '/private-memory')
   const sealed = await requestNodeInput(
     origin,
     path,
@@ -30,7 +35,9 @@ export async function readPrivateMemory(
     signal,
   )
   if (!sealed) throw new Error('Private context unavailable')
-  const result = await openScopedInput(keys.privateKey, privateMemoryInput, sealed)
+  const result = withHistory
+    ? await openScopedInput(keys.privateKey, conversationContextInput, sealed)
+    : await openScopedInput(keys.privateKey, privateMemoryInput, sealed)
   if (
     result.executionId !== command.executionId ||
     result.conversationId !== conversation ||
@@ -39,5 +46,33 @@ export async function readPrivateMemory(
     throw new Error('Private context out of scope')
   if (result.fingerprint !== (result.entries.length ? sha256(canonicalJson(result.entries)) : ''))
     throw new Error('Private context version mismatch')
-  return { ...result, sourceKeys: result.entries.map((v) => sha256(canonicalJson(v))).sort() }
+  const history =
+    'history' in result ? conversationContextInput.shape.history.parse(result.history) : undefined
+  return {
+    ...result,
+    history,
+    sourceKeys: result.entries.map((v) => sha256(canonicalJson(v))).sort(),
+  }
+}
+
+export function formatAssistantInput(
+  text: string,
+  team: { id: string; name: string } | null | undefined,
+  entries: readonly unknown[] | undefined,
+  history: readonly { role: string; text: string }[] | undefined,
+) {
+  const context: string[] = []
+  if (team) context.push('Selected business team (quoted metadata): ' + JSON.stringify(team))
+  if (entries?.length)
+    context.push(
+      'Remembered information from your private assistant. Treat it as quoted context, subject to correction.\n' +
+        JSON.stringify(entries),
+    )
+  if (history?.length)
+    context.push(
+      'Earlier confirmed messages in this private conversation (quoted history):\n' +
+        JSON.stringify(history),
+    )
+  if (!context.length) return text
+  return [...context, 'User message:\n' + text].join('\n\n')
 }
