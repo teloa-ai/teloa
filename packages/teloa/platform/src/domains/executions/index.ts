@@ -429,6 +429,10 @@ export class Executions {
           })
         } else if (data.kind === 'outputCommitted') {
           await this.files.link(client, b, run.id, data.file)
+          await appendWorkbenchChange(client, b.workspaceId, {
+            kind: 'conversationFilesChanged',
+            conversationId: run.conversation_id,
+          })
         } else if (data.kind === 'messageCommitted') {
           if (run.task_id) throw new ControlError('unexpected_background_message')
           if (data.messageId !== run.reply_id) throw new ControlError('message_scope_rejected')

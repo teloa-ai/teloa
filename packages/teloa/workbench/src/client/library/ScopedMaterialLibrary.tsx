@@ -10,6 +10,7 @@ import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
 import { checkedBody } from './checked-body.ts'
 import { LibraryReaderHeader } from './LibraryReaderHeader.tsx'
 import { scopedLibraryLink } from './scoped-route.ts'
+import { publicationLink } from '../artifacts/publication-requests.ts'
 import css from './ResourceManager.module.css'
 import reader from './KnowledgeDocument.module.css'
 
@@ -78,6 +79,9 @@ export function ScopedMaterialLibrary({
       <div className={css.workspace}>
         <div className={css.directoryColumn}>
           <div className={css.libraryToolbar}>
+            {employee && (
+              <a href={publicationLink(undefined, employee, team)}>{t('library.publications')}</a>
+            )}
             <label className={css.librarySearch} data-teloa-field-shell>
               <Search size={16} />
               <input

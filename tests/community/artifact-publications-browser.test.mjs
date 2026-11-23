@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { sourceReport } from './handoff-fixture.mjs'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { openPeer } from './scripted-node.mjs'
+import {
+  contentDigest,
+  requestProof,
+  sha256,
+} from '../../packages/teloa/protocol/lib/node/index.js'
+
+async function ownerPage(browser, base) {
+  const context = await browser.newContext({
+    locale: 'zh-CN',
+    viewport: { width: 1280, height: 880 },
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(10000)
+  await page.goto(base)
+  await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
+  await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
+  await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
+  await page.locator('[data-composer-input]').waitFor()
+  return page
+}
+
+test(
+  'Firefox recovers a reviewed publication after losing its receipt and withdraws exactly the selected copy',
+  { timeout: 120000 },
+  async (t) => {
+    const { ctx, json, base, api, endpoint, closePeers } = await protocolFixture(t, {
+      pairAssistant: false,
+    })
+    ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await ctx.lifecycle.flush()
+    const a = await recordTeam(json, '原报告团队'),
+      b = await recordTeam(json, '接收报告团队'),
+      peers = []
+    let browser
+    closePeers(async () => {
+      await browser?.close()
+      for (const peer of peers) await peer.stop()
+    })
+    for (const team of [a, b]) peers.push((await activateTeamEmployee(json, team, endpoint)).peer)
+    const { task, fact } = await sourceReport(ctx, json, a)
+    browser = await firefox.launch()
+    const page = await ownerPage(browser, base)
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    const taskPage = base + '/#tasks?' + new URLSearchParams({ team: a.id, item: task.taskId })
+    async function sourcePanel() {
+      await page.goto(taskPage)
+      await page.locator('[data-report-preview]').first().click()
+      await page.locator('[data-artifact-reader] summary[aria-label="更多"]').click()
+      await page.getByRole('menuitem', { name: '发布与发布记录' }).click()
+      return page.getByRole('dialog', { name: '发布与发布记录', exact: true })
+    }
+    const panel = await sourcePanel()
+    await panel.getByLabel('业务范围', { exact: true }).selectOption(b.id)
+    await panel.getByRole('checkbox', { name: '准许交接的材料.txt' }).check()
+    await panel.getByRole('button', { name: '核对发布内容' }).click()
+    await panel.getByText('以这个版本作复核。', { exact: true }).waitFor()
+    assert.equal(await panel.getByText(/原团队的其他材料/).count(), 0)
+    const posted = []
+    await page.route('**/api/publications', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      posted.push(route.request().postDataJSON().requestId)
+      const response = await route.fetch()
+      assert.equal(response.status(), 200)
+      if (posted.length === 1)
+        return route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'receipt_unavailable' }),
+        })
+      return route.fulfill({ response })
+    })
+    await panel.getByRole('button', { name: '确认发布', exact: true }).click()
+    await panel.getByRole('button', { name: '核对原发布请求' }).waitFor()
+    await page.reload()
+    await page.goto(base + '/#materials')
+    await page.getByRole('link', { name: '发布记录', exact: true }).click()
+    await page.getByRole('button', { name: '核对原发布请求' }).click()
+    await page.getByRole('button', { name: '核对原发布请求' }).waitFor({ state: 'hidden' })
+    assert.equal(posted.length, 2)
+    assert.equal(posted[0], posted[1])
+    const [first] = (await json('GET', '/api/publications')).items
+    assert.ok(first)
+    assert.equal((await json('GET', '/api/publications')).items.length, 1)
+    await page.getByRole('link', { name: '打开发布副本' }).click()
+    const reader = page.locator('[data-published-copy]')
+    await reader.getByRole('button', { name: '准许交接的材料.txt' }).click()
+    assert.equal(await reader.locator('pre').innerText(), '准许交接的材料')
+    assert.equal(await reader.getByText(/原团队的其他材料/).count(), 0)
+    const employeeTab = await page.context().newPage()
+    await employeeTab.goto(
+      base +
+        '/#materials?' +
+        new URLSearchParams({
+          view: 'publications',
+          employee: b.employees[0].id,
+          id: first.id,
+          team: b.id,
+        }),
+    )
+    await employeeTab
+      .locator('[data-published-copy]')
+      .getByText('以这个版本作复核。', { exact: true })
+      .waitFor()
+    assert.equal(await employeeTab.getByRole('button', { name: '撤回这份发布副本' }).count(), 0)
+    const recordPage =
+      base +
+      '/#business?' +
+      new URLSearchParams({
+        team: a.id,
+        section: 'data',
+        record: fact.recordId,
+        version: fact.recordVersionId,
+        fact: fact.id,
+      })
+    const recordTab = await page.context().newPage()
+    await recordTab.goto(recordPage)
+    await recordTab.getByRole('button', { name: '发布这份记录' }).click()
+    const record = recordTab.getByRole('dialog', { name: '发布这份记录' })
+    await record.getByLabel('业务范围', { exact: true }).selectOption(b.id)
+    await record.getByRole('checkbox', { name: '严重程度', exact: true }).check()
+    await record.getByRole('button', { name: '核对发布内容' }).click()
+    await record.getByText('high', { exact: true }).waitFor()
+    await record.getByRole('button', { name: '确认发布', exact: true }).click()
+    await record.getByText('已发布', { exact: true }).waitFor()
+    await record.getByRole('button', { name: '打开发布副本' }).click()
+    await recordTab.locator('[data-published-copy]').getByText('high', { exact: true }).waitFor()
+    await recordTab
+      .getByRole('dialog', { name: '打开发布副本' })
+      .getByRole('button', { name: '关闭', exact: true })
+      .click()
+    await record.getByRole('button', { name: '关闭', exact: true }).click()
+    assert.equal(
+      await recordTab.locator('[data-record-detail]').getAttribute('data-record-detail'),
+      fact.recordId,
+    )
+    await reader.getByRole('button', { name: '撤回这份发布副本' }).click()
+    await reader.getByRole('button', { name: '确认撤回发布副本' }).click()
+    await reader.getByText(/已撤回/).waitFor()
+    await employeeTab.locator('[data-published-copy]').waitFor({ state: 'hidden' })
+    await employeeTab.getByRole('alert').filter({ hasText: 'publication_withdrawn' }).waitFor()
+    assert.equal(
+      (await api('GET', '/api/publications/' + first.id + '?asEmployee=' + b.employees[0].id))
+        .status,
+      410,
+    )
+    const copies = (await json('GET', '/api/publications?state=available')).items
+    assert.equal(copies.length, 1)
+    assert.deepEqual((await json('GET', '/api/publications/' + copies[0].id)).content.fields, {
+      severity: 'high',
+    })
+    assert.deepEqual(errors, [])
+  },
+)
+
+test(
+  'the open conversation presents a Node file only after registration and restores the same reader after publication',
+  { timeout: 90000 },
+  async (t) => {
+    const { ctx, base, api, json, journal, pairing, endpoint, closePeers } =
+      await protocolFixture(t)
+    ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await ctx.lifecycle.flush()
+    const target = await recordTeam(json, '文件接收方'),
+      conversation = await json('POST', '/conversations', {})
+    const peer = await openPeer(endpoint, pairing, journal.key)
+    let browser
+    closePeers(async () => {
+      await browser?.close()
+      await peer.stop()
+    })
+    const run = await json('POST', '/conversations/' + conversation.id + '/messages', {
+      requestId: randomUUID(),
+      text: '整理一份合成摘要',
+    })
+    journal.admit(pairing.binding, await peer.receive('command'))
+    async function emit(data) {
+      const event = journal.append(pairing.binding, run.executionId, data)
+      peer.send(event)
+      assert.equal((await peer.receive('received')).through, event.seq)
+    }
+    await emit({ kind: 'started' })
+    const bytes = Buffer.from('登记后的固定文件正文。')
+    const file = { id: randomUUID(), bytes: bytes.length, digest: sha256(bytes) }
+    peer.send({
+      type: 'fileOffer',
+      executionId: run.executionId,
+      file,
+      purpose: { kind: 'attachment', name: '摘要.txt' },
+    })
+    const grant = await peer.receive('fileGrant')
+    for (const [method, suffix, body] of [
+      ['PUT', 'parts/0', bytes],
+      ['POST', 'complete', undefined],
+    ]) {
+      const path = '/node/files/' + file.id + '/' + suffix,
+        digest = sha256(body ?? '')
+      const response = await fetch(base + path, {
+        method,
+        headers: {
+          authorization: 'Bearer ' + grant.token,
+          'x-teloa-proof': requestProof(journal.key, grant.token, method, path, digest),
+          ...(body ? { 'content-digest': contentDigest(digest) } : {}),
+        },
+        ...(body ? { body } : {}),
+      })
+      assert.equal(response.status, 200)
+    }
+    await peer.receive('fileReceipt')
+    browser = await firefox.launch()
+    const page = await ownerPage(browser, base)
+    const initial = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/conversations/' + conversation.id + '/files',
+    )
+    await page.goto(base + '/#conversation=' + conversation.id)
+    assert.deepEqual((await (await initial).json()).items, [])
+    assert.equal(await page.getByRole('button', { name: '摘要.txt' }).count(), 0)
+    await emit({ kind: 'outputCommitted', file })
+    await page.getByRole('button', { name: '摘要.txt', exact: true }).click()
+    await page
+      .locator('[data-evidence-id] pre')
+      .filter({ hasText: '登记后的固定文件正文。' })
+      .waitFor()
+    await page.getByRole('button', { name: '发布与发布记录' }).click()
+    const panel = page.getByRole('dialog', { name: '发布与发布记录' })
+    await panel.getByLabel('业务范围', { exact: true }).selectOption(target.id)
+    await panel.getByRole('button', { name: '核对发布内容' }).click()
+    await panel.getByText(new RegExp(file.digest)).waitFor()
+    await panel.getByRole('button', { name: '确认发布', exact: true }).click()
+    await panel.getByRole('button', { name: '打开发布副本' }).click()
+    const copy = page.locator('[data-published-copy]')
+    await copy.getByRole('button', { name: '摘要.txt' }).click()
+    assert.equal(await copy.locator('pre').innerText(), '登记后的固定文件正文。')
+    await page
+      .getByRole('dialog', { name: '打开发布副本' })
+      .getByRole('button', { name: '关闭', exact: true })
+      .click()
+    await panel.getByRole('button', { name: '关闭', exact: true }).click()
+    const original = page.getByRole('dialog', { name: '工作成果', exact: true })
+    assert.equal(await original.locator('pre').innerText(), '登记后的固定文件正文。')
+    await original.getByRole('button', { name: '关闭产物面板' }).click()
+    assert.equal(new URL(page.url()).hash, '#conversation=' + conversation.id)
+    await emit({ kind: 'completed' })
+    const [published] = (await json('GET', '/api/publications')).items
+    const [detached] = (await json('GET', '/api/publications/' + published.id)).content.files
+    // Make the original upload eligible for collection. The copy keeps the verified bytes.
+    await ctx.database.pool.query(
+      "UPDATE execution_files SET linked_at=NULL,touched_at=now()-interval '2 days' WHERE id=$1",
+      [file.id],
+    )
+    await ctx.database.pool.query(
+      "UPDATE execution_file_grants SET expires_at=now()-interval '1 second' WHERE file_id=$1",
+      [file.id],
+    )
+    await ctx.files.collect()
+    assert.equal((await api('GET', '/api/files/' + file.id)).status, 404)
+    assert.deepEqual(
+      Buffer.from(
+        await (
+          await api('GET', '/api/publications/' + published.id + '/files/' + detached.id)
+        ).arrayBuffer(),
+      ),
+      bytes,
+    )
+  },
+)

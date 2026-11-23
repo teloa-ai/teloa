@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FileText, Plus, Search } from 'lucide-react'
 import { MaterialEditTarget } from './MaterialEditTarget.tsx'
 import { ScopedMaterialLibrary } from './ScopedMaterialLibrary.tsx'
-import { useMaterialRoute } from './scoped-route.ts'
+import { scopedLibraryLink, useMaterialRoute } from './scoped-route.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import { teamRequest } from '../teams-client.ts'
 import { checkedBody } from './checked-body.ts'
@@ -11,6 +11,8 @@ import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { DetailsMenu } from '../artifacts/DetailsMenu.tsx'
+import { ArtifactPublicationDirectory } from '../artifacts/ArtifactPublicationDirectory.tsx'
+import { publicationLink } from '../artifacts/publication-requests.ts'
 import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
 import { MaterialAccess } from './MaterialAccess.tsx'
 import { LibraryReaderHeader } from './LibraryReaderHeader.tsx'
@@ -40,6 +42,30 @@ export default function MaterialLibrary({
 }) {
   const route = useMaterialRoute()
   const { t } = useI18n()
+  if (route.get('view') === 'publications') {
+    const employee = route.get('employee'),
+      team = route.get('team')
+    if (employee === '') return <RequestStatus error={t('library.sourceReadFailed')} />
+    return (
+      <section className={css.page}>
+        <div className={css.resourceContent}>
+          {(!employee || team) && (
+            <a href={team ? scopedLibraryLink(team, employee) : '#materials'}>
+              {t('library.back')}
+            </a>
+          )}
+          <ArtifactPublicationDirectory
+            key={owner.sessionId + '/' + employee}
+            owner={owner}
+            employee={employee}
+            team={team}
+            selected={route.get('id')}
+            onSessionRefresh={onSessionRefresh}
+          />
+        </div>
+      </section>
+    )
+  }
   if (route.has('team') || route.has('employee')) {
     const team = route.get('team'),
       employee = route.get('employee')
@@ -163,6 +189,7 @@ function OwnerMaterialLibrary() {
       <div className={css.workspace}>
         <div className={css.directoryColumn}>
           <div className={css.libraryToolbar}>
+            <a href={publicationLink()}>{t('library.publications')}</a>
             <label data-teloa-field-shell className={css.librarySearch}>
               <Search size={16} />
               <input

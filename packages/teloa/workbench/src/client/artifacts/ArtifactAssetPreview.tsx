@@ -63,9 +63,18 @@ export function ArtifactAssetDownload(props: Props) {
 }
 
 export function ArtifactAssetPreview({ file, employee }: Props) {
+  return <StoredAssetPreview file={file} path={evidenceDownloadPath({ file, employee })} />
+}
+
+export function StoredAssetPreview({
+  file,
+  path,
+}: {
+  file: Pick<BusinessEvidence, 'id' | 'title' | 'bytes' | 'digest'>
+  path: string
+}) {
   const { locale, t } = useI18n()
   const copy = artifactAssetCopy(locale)
-  const path = evidenceDownloadPath({ file, employee })
   const { bytes, digest, title } = file
   const identity = JSON.stringify([path, digest, bytes, title])
   const [loaded, setLoaded] = useState<{

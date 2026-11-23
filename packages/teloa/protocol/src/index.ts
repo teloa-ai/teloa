@@ -101,6 +101,8 @@ export type {
 export { workbenchSubscriptionId, workbenchSubscriptionInput } from './workbench/feed.ts'
 export type {
   VisibleMessage,
+  ConversationFile,
+  ConversationFilePage,
   ConversationSnapshot,
   WorkbenchChange,
   WorkbenchNotice,
@@ -284,3 +286,4 @@ export {
   type BriefingConfiguration,
   type WorkbenchBriefing,
 } from './workbench/briefings.ts'
+export * from './records/publications.ts'

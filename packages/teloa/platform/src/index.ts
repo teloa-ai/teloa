@@ -40,6 +40,7 @@ import {
   handoffsPlugin,
 } from './domains/handoffs/index.ts'
 import { deliveriesPlugin } from './domains/deliveries/index.ts'
+import { publicationsPlugin } from './domains/publications/index.ts'
 import { workActionsPlugin } from './domains/work-actions/index.ts'
 import { workRunsPlugin } from './domains/work-runs/index.ts'
 import { workQuotaPlugin } from './domains/work-quotas/index.ts'
@@ -123,6 +124,7 @@ export async function createPlatform(options: {
   ctx.plugin(assignmentsPlugin)
   ctx.plugin(handoffAccessPlugin)
   ctx.plugin(deliveriesPlugin)
+  ctx.plugin(publicationsPlugin)
   ctx.plugin(memoriesPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
   ctx.plugin(handoffsPlugin)
   ctx.plugin(workActionsPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})

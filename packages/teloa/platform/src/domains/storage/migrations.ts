@@ -677,6 +677,20 @@ const migrations = [
       CASE WHEN d.team_id IS NULL THEN 'assistant' ELSE 'employee' END,d.ordinal,d.provider,d.requested_model,d.actual_model,
       CASE WHEN d.status='running' AND d.execution_state IN('needs-review','failed','cancelled','completed') THEN 'uncertain' ELSE d.status END,
       d.issued_at,d.usage,d.price,d.billed,d.retry_delay_ms,d.retry_at FROM agent_attempt_details d;`,
+  `CREATE TABLE artifact_publications(
+    id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES workspaces,owner_id uuid NOT NULL REFERENCES deployment_users,
+    request_id uuid NOT NULL,signature text NOT NULL,source jsonb NOT NULL,source_key uuid NOT NULL,version integer NOT NULL,title text NOT NULL,
+    team_id uuid REFERENCES teams,project_id uuid REFERENCES projects,target_name text NOT NULL,
+    digest text NOT NULL,body text,fields jsonb NOT NULL,published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    withdrawn_at timestamptz,withdrawal_reason text,CHECK(num_nonnulls(team_id,project_id)=1),UNIQUE(workspace_id,request_id));
+   CREATE INDEX publications_directory ON artifact_publications(workspace_id,published_at DESC,id);
+   CREATE INDEX publications_origin ON artifact_publications(workspace_id,source_key);
+   CREATE TABLE artifact_publication_files(id uuid PRIMARY KEY,publication_id uuid NOT NULL REFERENCES artifact_publications,ordinal integer NOT NULL,
+    stored_id uuid NOT NULL,title text NOT NULL,bytes bigint NOT NULL,digest text NOT NULL,UNIQUE(publication_id,ordinal));
+   CREATE INDEX publication_file_retention ON artifact_publication_files(stored_id);
+   CREATE INDEX execution_linked_attachments ON execution_files(execution_id,linked_at DESC,id) WHERE complete AND linked_at IS NOT NULL AND purpose->>'kind'='attachment';
+   CREATE TABLE artifact_withdrawals(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,id uuid NOT NULL REFERENCES artifact_publications,
+    signature text NOT NULL,PRIMARY KEY(workspace_id,request_id));`,
 ]
 
 export async function migrate(client: PoolClient) {

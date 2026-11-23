@@ -6,6 +6,7 @@ import { ConversationWelcome } from '../ConversationWelcome.tsx'
 import { OpenExample } from '../TeamExample.tsx'
 import { Composer } from './Composer.tsx'
 import { WorkApproval } from './approval/WorkApproval.tsx'
+import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { Button } from './primitives/Button.tsx'
 import { MarkdownText } from './primitives/markdown/MarkdownText.tsx'
 import { markdownLabels } from './markdown-labels.ts'
@@ -221,6 +222,13 @@ export function ConversationPane({
                           streaming
                         />
                       ))}
+                    {chat.id && (
+                      <ConversationFiles
+                        key={chat.id}
+                        conversation={chat.id}
+                        revision={chat.fileRevision}
+                      />
+                    )}
                   </div>
                 </div>
               )}

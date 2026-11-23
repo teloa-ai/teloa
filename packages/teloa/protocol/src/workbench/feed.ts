@@ -18,6 +18,17 @@ export interface ConversationSnapshot {
   messageCursor: string
   latestExecution: { id: string; state: string; reason: string | null } | null
 }
+export interface ConversationFile {
+  id: string
+  title: string
+  executionId: string
+  bytes: number
+  digest: string
+}
+export interface ConversationFilePage {
+  items: ConversationFile[]
+  next: string | null
+}
 export interface WorkbenchSubscription {
   subscriptionId: string
   cursor: string
@@ -36,6 +47,7 @@ export type WorkbenchChange =
   | { kind: 'nodeAvailabilityChanged' }
   | { kind: 'modelAttemptChanged'; conversationId: string; executionId: string }
   | { kind: 'conversationAssistanceChanged'; conversationId: string }
+  | { kind: 'conversationFilesChanged'; conversationId: string }
   | { kind: 'attentionChanged' }
   | { kind: 'backgroundChanged' }
   | { kind: 'workChanged' }

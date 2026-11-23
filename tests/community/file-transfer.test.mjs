@@ -12,7 +12,7 @@ import {
   sha256,
 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
-import { checkPinnedAttachment } from './business-fixture.mjs'
+import { checkPinnedAttachment, recordTeam } from './business-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 
 test(
@@ -142,8 +142,46 @@ test(
     assert.equal((await httpFile(attachmentGrant, 'POST', 'complete')).status, 200)
     assert.deepEqual((await peer.receive('fileReceipt')).file, attachment)
     const publicPath = '/api/files/' + attachment.id
+    const target = await recordTeam(json, '合成文件接收团队'),
+      list = '/conversations/' + conversation.id + '/files'
+    const share = {
+      source: { kind: 'file', fileId: attachment.id, executionId: run.executionId },
+      target: { kind: 'team', id: target.id },
+    }
     assert.equal((await api('GET', publicPath)).status, 404)
+    assert.deepEqual((await json('GET', list)).items, [])
+    assert.equal((await api('POST', '/api/publications/preview', share)).status, 404)
     await emit({ kind: 'outputCommitted', file: attachment })
+    assert.equal((await api('GET', list, undefined, '')).status, 401)
+    assert.equal((await api('GET', '/conversations/' + randomUUID() + '/files')).status, 404)
+    assert.deepEqual((await json('GET', list)).items, [
+      { ...attachment, executionId: run.executionId, title: 'evidence.bin' },
+    ])
+    const unused = await json('POST', '/conversations', {})
+    assert.deepEqual((await json('GET', '/conversations/' + unused.id + '/files')).items, [])
+    assert.equal(
+      (
+        await api('POST', '/api/publications/preview', {
+          ...share,
+          source: { ...share.source, executionId: randomUUID() },
+        })
+      ).status,
+      404,
+    )
+    const visible = await json('POST', '/api/publications/preview', share)
+    const publication = await json('POST', '/api/publications', {
+      ...share,
+      requestId: randomUUID(),
+      digest: visible.digest,
+    })
+    const scope = '/api/publications/' + publication.id
+    const fixed = (await json('GET', scope)).content.files[0]
+    assert.notEqual(fixed.id, attachment.id)
+    assert.deepEqual(
+      Buffer.from(await (await api('GET', scope + '/files/' + fixed.id)).arrayBuffer()),
+      data,
+    )
+    assert.equal((await api('GET', scope + '/files/' + attachment.id)).status, 404)
     assert.equal((await api('GET', publicPath, undefined, '')).status, 401)
     const publicFile = await api('GET', publicPath)
     assert.equal(publicFile.headers.get('content-digest'), contentDigest(attachment.digest))

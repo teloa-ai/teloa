@@ -62,6 +62,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [state, setState] = useState('')
+  const [fileRevision, setFileRevision] = useState(0)
   const [executionReason, setExecutionReason] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [attention, setAttention] = useState(0)
@@ -206,6 +207,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     void refreshWork().catch(fail)
   }
   const snapshot = (value: WorkbenchSubscription) => {
+    setFileRevision((n) => n + 1)
     setAttention(value.attention.pending)
     const current = row.current
     if (current) {
@@ -234,6 +236,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       })
     } else if (value.type === 'change') {
       const entry = value.change
+      if (entry.kind === 'conversationFilesChanged' && entry.conversationId === row.current?.id)
+        setFileRevision((n) => n + 1)
       if (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id) {
         setExecutionReason(null)
         setState(entry.state)
@@ -296,6 +300,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       },
       refresh: () => {
         if (mounted) {
+          setFileRevision((n) => n + 1)
           void refresh()
           void api<{ pending: number }>('/workbench/attention')
             .then((value) => {
@@ -402,6 +407,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     directory,
     suggestion,
     messages,
+    fileRevision,
     preview,
     draft,
     setDraft,

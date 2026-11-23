@@ -13,6 +13,7 @@ import { RecordEvidenceForm } from './RecordEvidenceForm.tsx'
 import { EvidencePreviewButton } from '../artifacts/ArtifactPanel.tsx'
 import { EvidenceList } from '../artifacts/EvidenceList.tsx'
 import { ReportPreviewButton } from '../artifacts/ArtifactReader.tsx'
+import { ArtifactPublicationPanel } from '../artifacts/ArtifactPublicationPanel.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { ReturnedReports } from '../work/handoffs/ReturnedReports.tsx'
@@ -313,6 +314,7 @@ export function RecordDetail({
     revision + evidenceRevision,
   )
   const [showReference, setShowReference] = useState(false)
+  const [publishFact, setPublishFact] = useState('')
   const back = () =>
     navigate(route, { record: null, version: null, fact: null, historyBefore: null })
   if (!selected)
@@ -358,6 +360,11 @@ export function RecordDetail({
           </p>
         </div>
         <div className={css.actions}>
+          {!employee && (
+            <button type="button" onClick={() => setPublishFact(selected.id)}>
+              {t('artifact.recordPublication.entry')}
+            </button>
+          )}
           <button type="button" onClick={back}>
             <ArrowLeft size={14} />
             {t('business.section.backLedger')}
@@ -375,6 +382,30 @@ export function RecordDetail({
           </button>
         </div>
       </header>
+      {!employee && publishFact === selected.id && (
+        <ContextDrawer
+          title={t('artifact.recordPublication.entry')}
+          close={() => setPublishFact('')}
+        >
+          <ArtifactPublicationPanel
+            key={selected.id}
+            source={{
+              kind: 'record',
+              teamId: team.id,
+              recordId: selected.recordId,
+              factId: selected.id,
+            }}
+            title={
+              first ? valueText(selected.fields[first] ?? selected.externalId) : selected.externalId
+            }
+            version={selected.version}
+            files={evidence.data?.evidence ?? []}
+            fields={Object.fromEntries(
+              Object.keys(selected.fields).map((key) => [key, labels[key] ?? key]),
+            )}
+          />
+        </ContextDrawer>
+      )}
       {showReference && (
         <input
           readOnly

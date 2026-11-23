@@ -14,6 +14,7 @@ import { RequestStatus, scopePath, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { DetailsMenu } from './DetailsMenu.tsx'
 import { ArtifactPanel } from './ArtifactPanel.tsx'
+import { ArtifactPublicationPanel } from './ArtifactPublicationPanel.tsx'
 import { ArtifactAssetDownload, ArtifactAssetPreview } from './ArtifactAssetPreview.tsx'
 import { artifactReaderCopy } from './artifact-reader-copy.ts'
 import { MarkdownPreview } from './knowledge-markdown.tsx'
@@ -61,7 +62,9 @@ function ArtifactReader({
   const [version, setVersion] = useState(initial),
     [before, setBefore] = useState<number | null>(null)
   const [selection, select] = useState<string | null>(null),
-    [drawer, setDrawer] = useState<'history' | 'details' | 'files' | 'advanced' | null>(null)
+    [drawer, setDrawer] = useState<
+      'history' | 'details' | 'files' | 'advanced' | 'publication' | null
+    >(null)
   const base = '/api/teams/' + team + '/assignments/' + task + '/delivery'
   const history = useBusinessRead<WorkDelivery>(
     fixed ? null : scopePath(base, employee, { before: before === null ? null : String(before) }),
@@ -135,6 +138,11 @@ function ArtifactReader({
                   <button type="button" role="menuitem" onClick={() => setDrawer('advanced')}>
                     {copy.advanced}
                   </button>
+                  {!employee && (
+                    <button type="button" role="menuitem" onClick={() => setDrawer('publication')}>
+                      {t('artifact.publication.entry')}
+                    </button>
+                  )}
                 </div>
               </DetailsMenu>
             </div>
@@ -199,7 +207,19 @@ function ArtifactReader({
             )}
           </div>
           {drawer && (
-            <ContextDrawer title={copy[drawer]} close={() => setDrawer(null)}>
+            <ContextDrawer
+              title={drawer === 'publication' ? t('artifact.publication.entry') : copy[drawer]}
+              close={() => setDrawer(null)}
+            >
+              {drawer === 'publication' && !employee && (
+                <ArtifactPublicationPanel
+                  key={output.id}
+                  source={{ kind: 'report', teamId: team, taskId: task, version }}
+                  title={output.title}
+                  version={version}
+                  files={output.files}
+                />
+              )}
               {drawer === 'history' && (
                 <section className={panelCss.historyDrawer}>
                   {history.data ? (

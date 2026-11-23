@@ -284,6 +284,7 @@ export class FileStore {
         AND touched_at<now()-interval '1 day' AND purpose->>'kind' IN ('attachment','event')
         AND NOT EXISTS(SELECT 1 FROM execution_file_grants g WHERE g.file_id=f.id AND g.expires_at>now())
         AND NOT EXISTS(SELECT 1 FROM execution_events e WHERE e.id=f.id)
+        AND NOT EXISTS(SELECT 1 FROM artifact_publication_files p WHERE p.stored_id=f.id)
         ORDER BY touched_at LIMIT 32 FOR UPDATE OF f SKIP LOCKED`)
       const ids = stale.rows.map((row) => row.id)
       await client.query(
@@ -296,7 +297,7 @@ export class FileStore {
     // Clearing metadata first lets cleanup safely resume after a crash. Reopening the same ID takes the same row lock.
     await this.db.transaction(async (client) => {
       const { rows } = await client.query<{ id: string }>(
-        'SELECT id FROM execution_files WHERE NOT staged AND cleaned_at IS NULL LIMIT 32 FOR UPDATE SKIP LOCKED',
+        'SELECT f.id FROM execution_files f WHERE NOT staged AND cleaned_at IS NULL AND NOT EXISTS(SELECT 1 FROM artifact_publication_files p WHERE p.stored_id=f.id) LIMIT 32 FOR UPDATE OF f SKIP LOCKED',
       )
       for (const row of rows) await this.content.discard(row.id)
       await client.query('UPDATE execution_files SET cleaned_at=now() WHERE id=ANY($1::uuid[])', [
