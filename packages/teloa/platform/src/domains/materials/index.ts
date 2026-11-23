@@ -11,6 +11,7 @@ import { MaterialStore } from './store.ts'
 import { teamMaterials, teamMaterialVersion, teamUse } from './team-use.ts'
 import { searchTeamMaterials } from './retrieval.ts'
 export { teamMaterialVersion } from './team-use.ts'
+export { exportOptions, readDistributable } from './distribution.ts'
 export type { MaterialStore } from './store.ts'
 declare module 'cordis' {
   interface Context {
@@ -21,6 +22,8 @@ function versionNumber(raw: string) {
   if (!/^[1-9][0-9]{0,8}$/.test(raw)) throw new HttpError(400, 'invalid_material_version')
   return Number(raw)
 }
+// A UTF-8 text control character can occupy six bytes in the enclosing JSON string.
+const materialRequestBytes = 3 * 1024 * 1024
 function pageCursor(url: URL) {
   const cursor = url.searchParams.get('before')
   if (cursor !== null && !materialId.safeParse(cursor).success)
@@ -44,13 +47,13 @@ export const materialsPlugin = {
     })
     ctx.http.route(ctx, 'POST', path, async ({ request }) => {
       const owner = await ctx.identity.require(request),
-        input = createMaterial.safeParse(await jsonBody(request))
+        input = createMaterial.safeParse(await jsonBody(request, materialRequestBytes))
       if (!input.success) throw new HttpError(422, 'invalid_material')
       return materials.write(owner, null, input.data)
     })
     ctx.http.route(ctx, 'POST', doc + '/versions', async ({ request, params }) => {
       const owner = await ctx.identity.require(request),
-        input = reviseMaterial.safeParse(await jsonBody(request))
+        input = reviseMaterial.safeParse(await jsonBody(request, materialRequestBytes))
       if (!input.success) throw new HttpError(422, 'invalid_material')
       return materials.write(owner, params.doc!, input.data)
     })

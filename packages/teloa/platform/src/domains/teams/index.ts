@@ -13,6 +13,8 @@ import type { TeamCatalog, ParsedPackage } from '../catalog/index.ts'
 import { reference, type TeamResources } from '../resources/index.ts'
 import type { Database } from '../storage/index.ts'
 export type TeamScope = { userId: string; workspace: { id: string } }
+// JSON files are nested in a request string. Their unescaped 900 KB limit is checked by the manifest parser.
+const preparationRequestBytes = 3 * 1024 * 1024
 export async function requireTeam(client: PoolClient, scope: TeamScope, id: string) {
   const row = (
     await client.query<{ id: string; name: string; isGeneral: boolean; isExample: boolean }>(
@@ -233,13 +235,13 @@ export const teamsPlugin = {
     )
     ctx.http.route(ctx, 'POST', '/api/team-preparations/preview', async ({ request }) => {
       const owner = await ctx.identity.require(request),
-        input = preparationInput.safeParse(await jsonBody(request))
+        input = preparationInput.safeParse(await jsonBody(request, preparationRequestBytes))
       if (!input.success) throw new HttpError(400, 'invalid_preparation')
       return teams.preview(owner, input.data)
     })
     ctx.http.route(ctx, 'POST', '/api/team-preparations', async ({ request }) => {
       const owner = await ctx.identity.require(request),
-        input = preparationConfirm.safeParse(await jsonBody(request))
+        input = preparationConfirm.safeParse(await jsonBody(request, preparationRequestBytes))
       if (!input.success) throw new HttpError(400, 'invalid_preparation')
       return teams.apply(owner, input.data)
     })

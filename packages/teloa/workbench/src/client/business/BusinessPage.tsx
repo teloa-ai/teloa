@@ -22,8 +22,20 @@ export default function BusinessPage() {
     route.get('team') ?? list.data?.teams.find((v) => !v.isGeneral)?.id ?? list.data?.teams[0]?.id
   const [revision, setRevision] = useState(0)
   const team = useBusinessRead<TeamDetail>(id ? '/api/teams/' + encodeURIComponent(id) : null)
-  const section = route.get('section') ?? 'dashboards',
-    employee = route.get('employee')
+  const employee = route.get('employee')
+  const kinds = new Set(team.data?.resources.map((row) => row.resource.kind))
+  const tabs = [
+    ...(kinds.has('record-type') ? [{ key: 'data', label: t('business.section.data') }] : []),
+    ...(kinds.has('dashboard')
+      ? [{ key: 'dashboards', label: t('business.section.dashboards') }]
+      : []),
+    ...(!employee && kinds.has('data-source')
+      ? [{ key: 'sources', label: t('business.source.title') }]
+      : []),
+  ]
+  const requested =
+    route.has('view') || route.has('record') ? 'data' : (route.get('section') ?? 'dashboards')
+  const section = tabs.find((tab) => tab.key === requested)?.key ?? tabs[0]?.key
   const refresh = () => setRevision((v) => v + 1)
   return (
     <section className={css.workspace} data-business-workspace>
@@ -92,38 +104,38 @@ export default function BusinessPage() {
                   }}
                 />
               )}
-              <nav className={css.tabs} aria-label={t('navigation.v2.business')}>
-                {(
-                  [
-                    ['data', t('business.section.data')],
-                    ['dashboards', t('business.section.dashboards')],
-                    ...(!employee ? [['sources', t('business.source.title')]] : []),
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-current={key === section ? 'page' : undefined}
-                    onClick={() =>
-                      navigate(new URLSearchParams(), {
-                        team: team.data!.id,
-                        section: key ?? null,
-                        employee,
-                      })
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </nav>
-              {route.has('record') ? (
+              {tabs.length > 0 && (
+                <nav className={css.tabs} aria-label={t('navigation.v2.business')}>
+                  {tabs.map(({ key, label }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-current={key === section ? 'page' : undefined}
+                      onClick={() =>
+                        navigate(new URLSearchParams(), {
+                          team: team.data!.id,
+                          section: key,
+                          employee,
+                        })
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </nav>
+              )}
+              {!section ? (
+                <div className={css.empty}>
+                  <h2>{t('business.noTeamDefinitions')}</h2>
+                </div>
+              ) : section === 'data' && route.has('record') ? (
                 <RecordDetail
                   key={[id, employee, route.get('record')].join('/')}
                   team={team.data}
                   route={route}
                   revision={revision}
                 />
-              ) : route.has('view') || section === 'data' ? (
+              ) : section === 'data' ? (
                 <BusinessLedger team={team.data} route={route} revision={revision} />
               ) : section === 'sources' && !employee ? (
                 <BusinessSources key={id} team={team.data} revision={revision} refresh={refresh} />

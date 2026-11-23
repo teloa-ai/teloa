@@ -19,14 +19,17 @@ export interface RequestContext {
 
 type Handler = (context: RequestContext) => unknown | Promise<unknown>
 
-export async function jsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+export async function jsonBody(
+  request: IncomingMessage,
+  maxBytes = 1024 * 1024,
+): Promise<Record<string, unknown>> {
   if (request.headers['content-type']?.split(';')[0]?.trim() !== 'application/json')
     throw new HttpError(415, 'json_required')
   const chunks: Buffer[] = []
   let length = 0
   for await (const value of request) {
     length += value.length
-    if (length > 1024 * 1024) throw new HttpError(413, 'body_too_large')
+    if (length > maxBytes) throw new HttpError(413, 'body_too_large')
     chunks.push(value)
   }
   try {

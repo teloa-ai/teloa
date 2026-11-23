@@ -14,6 +14,7 @@ import {
 } from '@teloa/protocol'
 import { useI18n } from './i18n/provider.tsx'
 import { MarketModuleNavigation, type MarketBrowseKind } from './MarketModuleNavigation.tsx'
+import { IndustryExport } from './IndustryExport.tsx'
 import { MarketTeamCard, MarketTemplateDetails } from './MarketDirectoryLayout.tsx'
 import {
   MarketPublicationDetail,
@@ -286,6 +287,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
                         {c('项资源', 'resources')}
                       </p>
                       <p>{c('新员工和计划已暂停', 'New employees and plans are paused')}</p>
+                      <IndustryExport key={receipt.team.id} teamId={receipt.team.id} />
                     </section>
                   ) : (
                     <MarketTemplateDetails

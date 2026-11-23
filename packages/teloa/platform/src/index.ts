@@ -12,6 +12,7 @@ import { catalogPlugin, type CatalogOptions } from './domains/catalog/index.ts'
 import { resourcesPlugin } from './domains/resources/index.ts'
 import { teamsPlugin } from './domains/teams/index.ts'
 import { materialsPlugin } from './domains/materials/index.ts'
+import { teamExportPlugin } from './domains/team-export/index.ts'
 import { examplesPlugin } from './domains/team-examples/index.ts'
 import { credentialsPlugin } from './domains/credentials/index.ts'
 import { teamAccessPlugin } from './domains/team-access/index.ts'
@@ -48,6 +49,7 @@ export async function createPlatform(options: {
   ctx.plugin(resourcesPlugin)
   ctx.plugin(teamsPlugin)
   ctx.plugin(materialsPlugin)
+  ctx.plugin(teamExportPlugin)
   ctx.plugin(
     credentialsPlugin,
     options.credentialMasterFile ? { masterFile: options.credentialMasterFile } : {},

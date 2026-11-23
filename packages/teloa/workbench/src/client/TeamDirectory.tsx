@@ -13,6 +13,7 @@ import { StatusLabel } from './StatusLabel.tsx'
 import rosterCss from './StaffRoster.module.css'
 import css from './IndustryReadinessPanel.module.css'
 import teamCss from './TeamPage.module.css'
+import { IndustryExport } from './IndustryExport.tsx'
 
 type Account = AccountDescriptor & { id: string; active: boolean }
 type Grant = {
@@ -172,6 +173,12 @@ export default function TeamDirectory() {
               {data.online ? c('在线', 'Online') : c('离线', 'Offline')} · {team.environmentId}
             </dd>
           </dl>
+          {!team.isExample && (
+            <details className={teamCss.notice} key={team.id}>
+              <summary>{t('market.industry.export.title')}</summary>
+              <IndustryExport teamId={team.id} />
+            </details>
+          )}
           {!data.online && (
             <details className={teamCss.notice}>
               <summary>{c('准备团队容器', 'Prepare the team container')}</summary>

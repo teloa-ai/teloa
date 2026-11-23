@@ -463,6 +463,7 @@ const migrations = [
    CREATE INDEX materials_by_team ON material_team_uses(team_id,document_id) WHERE active;
    CREATE TABLE material_search_passages(document_id uuid NOT NULL, version integer NOT NULL, ordinal integer NOT NULL,
      passage text NOT NULL, PRIMARY KEY(document_id,version,ordinal), FOREIGN KEY(document_id,version) REFERENCES material_versions);`,
+  `ALTER TABLE teams ADD COLUMN export_key uuid NOT NULL UNIQUE DEFAULT gen_random_uuid();`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -146,7 +146,7 @@ jobs:
       - name: Check source-scoped dashboard drilldowns and pinned evidence in Firefox
         if: matrix.suite == 'bindings' && matrix.shard == 2
         run: pnpm test:business-data
-      - name: Check material editions, concurrent edits and scoped retrieval in Firefox
+      - name: Check material editions, scoped access and independent team package transfer in Firefox
         if: matrix.suite == 'bindings' && matrix.shard == 3
         run: pnpm test:materials
       - name: Exercise assigned employee execution and review across a Worker restart
