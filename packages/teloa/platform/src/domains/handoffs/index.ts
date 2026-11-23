@@ -8,6 +8,7 @@ import { results, resultReport } from './results.ts'
 import { options } from './options.ts'
 import { create, change } from './commands.ts'
 import { sourcePublished, sourceUpdates } from './source-updates.ts'
+export { handoffRulesPlugin, type TeamHandoffRules } from './rule-settings.ts'
 
 declare module 'cordis' {
   interface Context {

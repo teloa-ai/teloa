@@ -19,6 +19,14 @@ export {
 } from './teams/definitions.ts'
 export type { RecordPredicate } from './teams/definitions.ts'
 export {
+  teamHandoffRule,
+  editHandoffRule,
+  bindHandoffRule,
+  type TeamHandoffRule,
+  type HandoffRuleCandidate,
+  type InstalledHandoffRule,
+} from './teams/definitions.ts'
+export {
   marketDirectorySnapshot,
   type MarketPublication,
   type MarketDirectorySnapshot,

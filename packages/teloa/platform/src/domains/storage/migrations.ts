@@ -557,6 +557,8 @@ const migrations = [
    CREATE TABLE work_handoff_source_updates(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),handoff_id uuid NOT NULL REFERENCES work_handoffs,
      fact_id uuid NOT NULL REFERENCES business_source_facts,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),decision text,
      reason text,edition_id uuid REFERENCES work_handoff_editions,resolved_at timestamptz,UNIQUE(handoff_id,fact_id));`,
+  `CREATE TABLE team_handoff_rules(team_id uuid NOT NULL REFERENCES teams,rule_key text NOT NULL,definition jsonb NOT NULL,
+    revision integer NOT NULL DEFAULT 1,employee_id uuid REFERENCES team_employees,PRIMARY KEY(team_id,rule_key));`,
 ]
 
 export async function migrate(client: PoolClient) {

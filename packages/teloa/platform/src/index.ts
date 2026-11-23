@@ -22,7 +22,11 @@ import { sourcesPlugin } from './domains/sources/index.ts'
 import { recordsPlugin } from './domains/records/index.ts'
 import { plansPlugin } from './domains/plans/index.ts'
 import { assignmentsPlugin } from './domains/assignments/index.ts'
-import { handoffAccessPlugin, handoffsPlugin } from './domains/handoffs/index.ts'
+import {
+  handoffAccessPlugin,
+  handoffRulesPlugin,
+  handoffsPlugin,
+} from './domains/handoffs/index.ts'
 import { deliveriesPlugin } from './domains/deliveries/index.ts'
 import { workActionsPlugin } from './domains/work-actions/index.ts'
 import { workRunsPlugin } from './domains/work-runs/index.ts'
@@ -50,6 +54,7 @@ export async function createPlatform(options: {
   ctx.plugin(conversationsPlugin)
   ctx.plugin(catalogPlugin, options.catalog ?? {})
   ctx.plugin(resourcesPlugin)
+  ctx.plugin(handoffRulesPlugin)
   ctx.plugin(teamsPlugin)
   ctx.plugin(materialsPlugin)
   ctx.plugin(groupsPlugin)

@@ -1,4 +1,4 @@
-import type { ResourceRef, TeamResource } from './definitions.ts'
+import type { ResourceRef, TeamResource, TeamHandoffRule } from './definitions.ts'
 export type TeamPreviewResource = ResourceRef & {
   digest: string
   title: string
@@ -6,6 +6,7 @@ export type TeamPreviewResource = ResourceRef & {
   dependencies: TeamResource['dependencies']
 }
 export interface TeamPreview {
+  handoffs?: TeamHandoffRule[]
   source: string
   key: string
   version: string

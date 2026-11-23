@@ -15,6 +15,7 @@ import rosterCss from './StaffRoster.module.css'
 import css from './IndustryReadinessPanel.module.css'
 import teamCss from './TeamPage.module.css'
 import { IndustryExport } from './IndustryExport.tsx'
+import { TeamRules } from './work/handoffs/TeamRules.tsx'
 
 type Account = AccountDescriptor & { id: string; active: boolean }
 type Grant = {
@@ -183,6 +184,7 @@ export default function TeamDirectory() {
               <IndustryExport teamId={team.id} />
             </details>
           )}
+          {!team.isExample && <TeamRules key={team.id} team={team} />}
           {!data.online && (
             <details className={teamCss.notice}>
               <summary>{c('准备团队容器', 'Prepare the team container')}</summary>

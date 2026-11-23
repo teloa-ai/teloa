@@ -5,6 +5,7 @@ import { versionKey, type ExportMaterialOption, type TeamExportPreview } from '@
 import { teamRequest } from './teams-client.ts'
 import { RequestStatus, useBusinessRead } from './business/read.tsx'
 import { IndustryResourceBrowser } from './IndustryResourceBrowser.tsx'
+import { PackageRulePreview } from './work/handoffs/RuleDetails.tsx'
 import { useI18n } from './i18n/provider.tsx'
 import css from './MarketPage.module.css'
 
@@ -210,6 +211,7 @@ export function IndustryExport({ teamId }: { teamId: string }) {
           <p>
             {preview.title} · {preview.version} · {preview.bytes} B · SHA-256 {preview.digest}
           </p>
+          <PackageRulePreview rules={preview.handoffs} />
           <IndustryResourceBrowser
             resources={preview.resources.map((r) => ({ ...r, id: versionKey(r) }))}
             status={(r) => r.version}

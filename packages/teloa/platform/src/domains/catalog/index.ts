@@ -23,7 +23,7 @@ import {
   publicationKey,
   verifyCatalogBytes,
 } from './market-directory.ts'
-export { parseTeamDocument } from './manifest.ts'
+export { parseTeamDocument, validateHandoffRules } from './manifest.ts'
 export type { ParsedPackage, ResourceVersion } from './manifest.ts'
 
 export type CatalogOptions = { directory?: string; indexUrl?: string; publicKey?: string }

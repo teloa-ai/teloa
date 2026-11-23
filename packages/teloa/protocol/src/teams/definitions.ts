@@ -216,10 +216,75 @@ export function matchesResourceField(type: z.infer<typeof fields>[number]['type'
       return typeof value === type
   }
 }
+const employeeTemplateRef = resourceRef.extend({ kind: z.literal('employee-template') })
+export const teamHandoffRule = z
+  .strictObject({
+    key,
+    title,
+    description: text,
+    sender: employeeTemplateRef,
+    target: z.strictObject({
+      team: z.strictObject({ source: key, key }),
+      employee: employeeTemplateRef,
+    }),
+    when: z.strictObject({
+      recordType: resourceRef.extend({ kind: z.literal('record-type') }).optional(),
+      taskTemplate: resourceRef.extend({ kind: z.literal('task-template') }).optional(),
+      conditions: z
+        .array(
+          predicate.refine(
+            (c) =>
+              (c.operator !== 'in' || Array.isArray(c.value)) &&
+              (c.operator !== 'exists' || typeof c.value === 'boolean'),
+            'invalid_handoff_condition',
+          ),
+        )
+        .max(32),
+    }),
+    sharing: z.strictObject({
+      fields: z
+        .array(key)
+        .max(64)
+        .refine((a) => new Set(a).size === a.length),
+      report: z.enum(['none', 'reference', 'body']),
+      evidence: z.boolean(),
+    }),
+    reviewer: z.enum(['sender', 'recipient']),
+  })
+  .refine(
+    (rule) =>
+      !!rule.when.recordType || (!rule.when.conditions.length && !rule.sharing.fields.length),
+    'record_type_required',
+  )
+export type TeamHandoffRule = z.infer<typeof teamHandoffRule>
+export const editHandoffRule = z.strictObject({
+  requestId: z.uuid(),
+  expectedRevision: z.int().nonnegative(),
+  definition: teamHandoffRule,
+})
+export const bindHandoffRule = z.strictObject({
+  requestId: z.uuid(),
+  expectedRevision: z.int().positive(),
+  employeeId: z.uuid().nullable(),
+})
+export interface HandoffRuleCandidate {
+  id: string
+  name: string
+  teamId: string
+  teamName: string
+  active: boolean
+}
+export interface InstalledHandoffRule {
+  definition: TeamHandoffRule
+  revision: number
+  employeeId: string | null
+  candidates: HandoffRuleCandidate[]
+}
 export const teamPackage = z.strictObject({
   format: z.literal('teloa.team/v1'),
   ...identity,
   resources: z.array(resourceDefinition).min(1).max(512),
+  handoffs: z.array(teamHandoffRule).max(100).optional(),
 })
 export type TeamPackage = z.infer<typeof teamPackage>
 export const preparationSource = z.discriminatedUnion('kind', [

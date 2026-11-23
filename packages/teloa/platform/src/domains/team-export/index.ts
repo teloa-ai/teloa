@@ -63,6 +63,7 @@ async function buildExport(
     if (bytes > maxBytes) throw new HttpError(413, 'package_too_large')
   }
   if (!resources.size) throw new HttpError(422, 'empty_team_package')
+  const handoffs = await ctx.teamHandoffRules.portable(client, team)
   const manifest = {
     format: 'teloa.team/v1',
     source: 'community',
@@ -71,6 +72,7 @@ async function buildExport(
     title: input.title,
     description: input.description,
     resources: [...resources.keys()].sort().map((identity) => resources.get(identity)!),
+    ...(handoffs.length ? { handoffs } : {}),
   }
   const document = canonicalJson(manifest) + '\n',
     parsed = parseTeamDocument(document)
@@ -82,6 +84,7 @@ async function buildExport(
     bytes: Buffer.byteLength(document),
     digest: parsed.digest,
     filename: manifest.key + '-' + manifest.version + '.teloa.json',
+    ...(handoffs.length ? { handoffs } : {}),
     resources: [...parsed.resources.values()].map(({ resource, digest }) => ({
       ...resource,
       digest,
@@ -91,7 +94,15 @@ async function buildExport(
 }
 
 export const teamExportPlugin = {
-  inject: ['database', 'http', 'identity', 'materials', 'teamResources', 'teams'],
+  inject: [
+    'database',
+    'http',
+    'identity',
+    'materials',
+    'teamResources',
+    'teams',
+    'teamHandoffRules',
+  ],
   apply(ctx: Context) {
     const root = '/api/teams/:team/exports'
     ctx.http.route(ctx, 'GET', root + '/options', async ({ request, params, url }) => {

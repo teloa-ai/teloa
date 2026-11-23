@@ -5,6 +5,7 @@ import {
   type ResourceRef,
   type TeamPackage,
   type TeamResource,
+  type TeamHandoffRule,
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
@@ -77,6 +78,32 @@ function checkAliases(r: TeamResource) {
     }
   }
 }
+export function validateHandoffRules(
+  rules: TeamHandoffRule[],
+  resources: Map<string, ResourceVersion>,
+) {
+  const seen = new Set<string>()
+  for (const rule of rules) {
+    if (seen.has(rule.key)) invalid('duplicate_handoff_rule')
+    seen.add(rule.key)
+    if (
+      !resources.has(versionKey(rule.sender)) ||
+      (rule.when.taskTemplate && !resources.has(versionKey(rule.when.taskTemplate)))
+    )
+      invalid('handoff_rule_resource_missing')
+    if (rule.when.recordType) {
+      const record = resources.get(versionKey(rule.when.recordType))?.resource
+      if (record?.kind !== 'record-type') invalid('handoff_rule_resource_missing')
+      const fields = new Set(record.definition.fields.map((f) => f.key))
+      if (
+        [...rule.sharing.fields, ...rule.when.conditions.map((c) => c.field)].some(
+          (f) => !fields.has(f),
+        )
+      )
+        invalid('handoff_rule_field_missing')
+    }
+  }
+}
 export function parseTeamDocument(document: string): ParsedPackage {
   if (Buffer.byteLength(document) > 900000) throw new HttpError(413, 'package_too_large')
   let value: unknown
@@ -109,5 +136,6 @@ export function parseTeamDocument(document: string): ParsedPackage {
     done.add(key)
   }
   for (const key of resources.keys()) visit(key)
+  validateHandoffRules(manifest.handoffs ?? [], resources)
   return { manifest, resources, digest: sha256(document) }
 }

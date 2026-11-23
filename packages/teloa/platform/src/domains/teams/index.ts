@@ -12,6 +12,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import type { TeamCatalog, ParsedPackage } from '../catalog/index.ts'
 import { reference, type TeamResources } from '../resources/index.ts'
 import type { Database } from '../storage/index.ts'
+import type { TeamHandoffRules } from '../handoffs/index.ts'
 export type TeamScope = { userId: string; workspace: { id: string } }
 // JSON files are nested in a request string. Their unescaped 900 KB limit is checked by the manifest parser.
 const preparationRequestBytes = 3 * 1024 * 1024
@@ -42,7 +43,12 @@ export class Teams {
   private readonly db: Database
   private readonly catalog: TeamCatalog
   private readonly resources: TeamResources
-  constructor(db: Database, catalog: TeamCatalog, resources: TeamResources) {
+  constructor(
+    db: Database,
+    catalog: TeamCatalog,
+    resources: TeamResources,
+    private readonly handoffs: TeamHandoffRules,
+  ) {
     this.db = db
     this.catalog = catalog
     this.resources = resources
@@ -94,6 +100,9 @@ export class Teams {
           dependencies: resource.dependencies,
           digest,
         })),
+        ...(input.target.mode === 'new-team' && parsed.manifest.handoffs?.length
+          ? { handoffs: parsed.manifest.handoffs }
+          : {}),
         missing: resourcePlan.missing,
         conflicts: resourcePlan.conflicts,
         reused: resourcePlan.reused,
@@ -189,6 +198,8 @@ export class Teams {
       ],
     )
     for (const entry of resourcePlan.chosen) await this.resources.adopt(client, teamId, id, entry)
+    if (input.target.mode === 'new-team')
+      await this.handoffs.adopt(client, teamId, parsed.manifest.handoffs ?? [])
     return this.receipt(client, scope, id)
   }
   private async detailIn(client: PoolClient, scope: TeamScope, id: string) {
@@ -223,9 +234,9 @@ declare module 'cordis' {
   }
 }
 export const teamsPlugin = {
-  inject: ['database', 'teamCatalog', 'teamResources', 'http', 'identity'],
+  inject: ['database', 'teamCatalog', 'teamResources', 'teamHandoffRules', 'http', 'identity'],
   apply(ctx: Context) {
-    const teams = new Teams(ctx.database, ctx.teamCatalog, ctx.teamResources)
+    const teams = new Teams(ctx.database, ctx.teamCatalog, ctx.teamResources, ctx.teamHandoffRules)
     ctx.set('teams', teams)
     ctx.http.route(ctx, 'GET', '/api/teams', async ({ request }) => ({
       teams: await teams.list(await ctx.identity.require(request)),
