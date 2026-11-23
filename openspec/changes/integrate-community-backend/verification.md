@@ -469,3 +469,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R06、R08 员工与项目成员的对话
 
 员工名册与项目成员页已接入同一平台消息接口，分别按员工、项目和对话保留上下文。[员工对话联验](verification/employee-dialogues.md) · [从原消息交办任务](verification/dialogue-assignments.md)
+
+## R06 私人群回复草稿
+
+2026-11-23。实测选定的私人 Node、固定版 DSH 和只读问答输入，并核对版本冲突、目标群和发送回执。私人问答、改稿与退回意见均不能从群成员视图读取。[C09 平台与工作台联验](../migrate-workbench-interface/evidence/group-reply-drafts.md)

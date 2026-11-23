@@ -1,9 +1,14 @@
 import { useSyncExternalStore } from 'react'
 
 const cached = new Map<string, string>()
+const temporary = new Set<string>()
 const listeners = new Set<() => void>()
 const prefix = (scope: string) => 'teloa:draft:' + scope + ':'
-type Surface = 'full' | 'quick' | 'resource'
+type Surface = 'full' | 'quick' | 'resource' | 'group-reply'
+
+export function isDraftTemporary(scope: string, id: string, surface: Surface) {
+  return temporary.has(prefix(scope) + surface + ':' + id)
+}
 
 export function readDraft(scope: string, id: string, surface: Surface) {
   const key = prefix(scope) + surface + ':' + id
@@ -17,19 +22,22 @@ export function readDraft(scope: string, id: string, surface: Surface) {
 }
 export function saveDraft(scope: string, id: string, surface: Surface, value: string) {
   const key = prefix(scope) + surface + ':' + id
-  if (readDraft(scope, id, surface) === value) return
+  if (readDraft(scope, id, surface) === value && !temporary.has(key)) return true
   cached.set(key, value)
   try {
     if (value) sessionStorage.setItem(key, value)
     else sessionStorage.removeItem(key)
+    temporary.delete(key)
   } catch {
-    /* The draft remains available in this tab. */
+    temporary.add(key)
   }
   for (const listen of listeners) listen()
+  return !temporary.has(key)
 }
 export function forgetDrafts(scope: string) {
   const selected = prefix(scope)
   for (const key of cached.keys()) if (key.startsWith(selected)) cached.delete(key)
+  for (const key of temporary) if (key.startsWith(selected)) temporary.delete(key)
   try {
     for (const key of Object.keys(sessionStorage))
       if (key.startsWith(selected)) sessionStorage.removeItem(key)

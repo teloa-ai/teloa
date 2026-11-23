@@ -18,6 +18,35 @@ export async function textProvider(t, respond) {
       res.destroy()
       return
     }
+    if (value.stream) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      const base = {
+        id: 'synthetic-chat',
+        object: 'chat.completion.chunk',
+        model: body.model,
+        created: 1,
+      }
+      for (const [delta, finish] of [
+        [{ role: 'assistant', content: value.text }, null],
+        [{}, 'stop'],
+      ]) {
+        res.write(
+          'data: ' +
+            JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }] }) +
+            '\n\n',
+        )
+      }
+      res.end(
+        'data: ' +
+          JSON.stringify({
+            ...base,
+            choices: [],
+            usage: { prompt_tokens: 15, completion_tokens: 8, total_tokens: 23 },
+          }) +
+          '\n\ndata: [DONE]\n\n',
+      )
+      return
+    }
     res.writeHead(value.code ?? 200, { 'content-type': 'application/json' })
     res.end(
       JSON.stringify(

@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
 import clsx from 'clsx'
 import { ArrowLeft, FileText, Search, Settings2, UsersRound } from 'lucide-react'
-import type { GroupAttachment, GroupDetail, GroupHistoryPage } from '@teloa/protocol'
+import type { GroupAttachment, GroupDetail, GroupHistoryPage, GroupMessage } from '@teloa/protocol'
 import { RequestStatus, scopePath, useBusinessRead } from '../business/read.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
+import { GroupReplyDraft } from './replies/GroupReplyDraft.tsx'
 import { GroupAttachmentPreview, GroupTaskPicker } from './GroupMessageTools.tsx'
 import { GroupComposer } from './GroupComposer.tsx'
 import { groupLink } from './route.ts'
@@ -18,6 +19,7 @@ export function GroupDiscussion({
   group,
   revision,
   scope,
+  draftScope,
   refresh,
   settings,
   showMembers,
@@ -26,6 +28,7 @@ export function GroupDiscussion({
   group: GroupDetail
   revision: number
   scope: string
+  draftScope: string
   refresh: () => void
   settings: () => void
   showMembers: () => void
@@ -45,7 +48,23 @@ export function GroupDiscussion({
     revision,
   )
   const write = useWorkbenchWrite(scope, 'group')
+  const [draftSource, setDraftSource] = useState<GroupMessage>(),
+    [focusedMessage, focusMessage] = useState<string>('')
+  useEffect(() => {
+    if (focusedMessage && read.data?.messages.some((m) => m.id === focusedMessage)) {
+      const node = document.querySelector<HTMLElement>(
+        '[data-group-message="' + focusedMessage + '"]',
+      )
+      if (node) {
+        node.focus()
+        node.scrollIntoView({ block: 'nearest' })
+        focusMessage('')
+      }
+    }
+  }, [focusedMessage, read.data])
   function changeReader(id: string) {
+    setDraftSource(undefined)
+    focusMessage('')
     setEmployee(id || null)
     setPages([])
     setTaskMessage('')
@@ -254,6 +273,15 @@ export function GroupDiscussion({
                       ))}
                       {!employee && (
                         <div className={css.messageActions}>
+                          {!!m.body.trim() && (
+                            <button
+                              type="button"
+                              className={css.replyButton}
+                              onClick={() => setDraftSource(m)}
+                            >
+                              {t('reply.entry')}
+                            </button>
+                          )}
                           <button
                             type="button"
                             className={css.replyButton}
@@ -296,6 +324,24 @@ export function GroupDiscussion({
             employee={employee}
             revision={revision}
             close={() => setOpenFile(null)}
+          />
+        )}
+        {!employee && draftSource && (
+          <GroupReplyDraft
+            key={group.id + ':' + draftSource.id}
+            group={group.id}
+            name={group.name}
+            source={draftSource}
+            scope={draftScope}
+            revision={revision}
+            close={() => setDraftSource(undefined)}
+            view={(message, position) => {
+              setDraftSource(undefined)
+              setQuery('')
+              setPages([String(BigInt(position) + 1n)])
+              focusMessage(message)
+              refresh()
+            }}
           />
         )}
         {taskMessage && !employee && (

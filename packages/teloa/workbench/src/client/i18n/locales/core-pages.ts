@@ -47,6 +47,7 @@ import { MATERIAL_EDITION_ROWS } from './material-editions.js'
 import { TEAM_EXPORT_ROWS } from './team-export.js'
 import { WORK_HANDOFF_ROWS } from './work-handoffs.js'
 import { PROJECT_STAFFING_ROWS } from './project-staffing.js'
+import { GROUP_REPLY_ROWS } from './group-replies.js'
 import { GROUP_HISTORY_ROWS } from './group-history.js'
 import { CONNECTOR_MESSAGE_ROWS } from './connectors.js'
 import { WORKSPACE_SETTINGS_MESSAGE_ROWS } from './workspace-settings.js'
@@ -2267,6 +2268,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ],
   ...TEAM_EXPORT_ROWS,
   ...GROUP_HISTORY_ROWS,
+  ...GROUP_REPLY_ROWS,
   ...PROJECT_STAFFING_ROWS,
   ...WORK_HANDOFF_ROWS,
   ...CONNECTOR_MESSAGE_ROWS,

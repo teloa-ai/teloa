@@ -173,7 +173,7 @@ jobs:
       - name: Verify versioned cross-team handoffs through an independent Node and Firefox
         if: matrix.suite == 'bindings' && matrix.shard == 1
         run: pnpm test:handoffs
-      - name: Verify group membership, message history and scoped employee context
+      - name: Verify group history, scoped employee context and private reply review
         if: matrix.suite == 'bindings' && matrix.shard == 3
         run: pnpm test:groups
       - name: Exercise assigned employee execution and review across a Worker restart

@@ -1,3 +1,4 @@
+import { runPrivateQuestion } from '../executions/index.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
@@ -72,47 +73,28 @@ export async function askDraft(
     requireDraftRevision(row, input.expectedRevision)
     return row
   }
-  const run = await ctx.executions.start(
+  await runPrivateQuestion(
+    ctx,
     owner,
-    q.conversation,
-    q.id,
+    q,
     input.instruction,
-    q.environment,
-    null,
-    async (c, model) => {
-      const node = await ctx.nodes.registry.assistantTarget(c, owner, q.environment)
-      if (!ctx.nodes.online(node.nodeId)) throw new HttpError(503, 'node_offline')
-      if (!ctx.nodes.supportsQuestion(node.nodeId, !!model))
-        throw new HttpError(409, 'node_question_capability_required')
-      return { target: node, place: undefined }
+    async (c) => {
+      await verify(c)
     },
-    (n) => ctx.nodes.supportsModelAttempts(n),
-    {
-      kind: 'question',
-      authorize: async (c) => {
-        await verify(c)
-      },
-      model: async (c) => {
-        const model = await ctx.workspaceModels.primary(c, owner)
-        if (model && !model.available) throw new HttpError(409, 'execution_model_unavailable')
-        return model?.id ?? null
-      },
-      prompt: async (c) => {
-        const row = await verify(c)
-        return [
-          'Prepare a draft Teloa team package for the owner. Return one JSON object matching the schema below. Use the language of the request for user-facing names and descriptions.',
-          'You have no tools. Prepare only portable definitions, never include credentials, account bindings, grants, runtime identifiers or personal records. Keep stable identifiers for unchanged definitions. Reference dependencies by their exact version and alias. If something essential is unclear, ask the owner for clarification.',
-          format,
-          canonicalJson({
-            title: row.title,
-            existingDraft: row.document,
-            instruction: input.instruction,
-          }),
-        ].join('\n')
-      },
+    async (c) => {
+      const row = await verify(c)
+      return [
+        'Prepare a draft Teloa team package for the owner. Return one JSON object matching the schema below. Use the language of the request for user-facing names and descriptions.',
+        'You have no tools. Prepare only portable definitions, never include credentials, account bindings, grants, runtime identifiers or personal records. Keep stable identifiers for unchanged definitions. Reference dependencies by their exact version and alias. If something essential is unclear, ask the owner for clarification.',
+        format,
+        canonicalJson({
+          title: row.title,
+          existingDraft: row.document,
+          instruction: input.instruction,
+        }),
+      ].join('\n')
     },
   )
-  await ctx.nodes.dispatch(run.nodeId, run.executionId)
   return ctx.database.transaction((c) => readAnswer(c, owner, id, q.id))
 }
 export async function readAnswer(c: PoolClient, owner: TeamScope, id: string, question: string) {

@@ -42,6 +42,7 @@ import {
 } from './domains/auxiliary/index.ts'
 import { memoriesPlugin } from './domains/memories/index.ts'
 import { projectsPlugin } from './domains/projects/index.ts'
+import { groupReplyDraftsPlugin } from './domains/group-reply-drafts/index.ts'
 import { groupsPlugin } from './domains/groups/index.ts'
 import { teamExportPlugin } from './domains/team-export/index.ts'
 import { resourceDraftsPlugin } from './domains/resource-drafts/index.ts'
@@ -125,6 +126,7 @@ export async function createPlatform(options: {
   ctx.plugin(teamsPlugin)
   ctx.plugin(materialsPlugin)
   ctx.plugin(groupsPlugin)
+  ctx.plugin(groupReplyDraftsPlugin)
   ctx.plugin(teamExportPlugin)
   ctx.plugin(resourceDraftsPlugin)
   ctx.plugin(teamPresentationsPlugin)

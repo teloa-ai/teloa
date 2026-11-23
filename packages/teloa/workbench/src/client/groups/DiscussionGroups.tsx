@@ -28,7 +28,8 @@ export default function DiscussionGroups({
 }) {
   const { t } = useI18n()
   const { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
-  const org = useDialogueFolders(owner.sessionId + ':' + owner.workspace.id, revision)
+  const draftScope = owner.sessionId + ':' + owner.workspace.id
+  const org = useDialogueFolders(draftScope, revision)
   const directory = useBusinessRead<{ groups: GroupSummary[] }>(
     '/api/groups',
     revision + (org.state?.revision ?? 0),
@@ -173,6 +174,7 @@ export default function DiscussionGroups({
               group={detail.data}
               revision={revision}
               scope={scope}
+              draftScope={draftScope}
               refresh={refresh}
               settings={() => edit(detail.data!)}
               showMembers={() => setMemberPanel(showingMembers ? '' : selected)}

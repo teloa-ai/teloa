@@ -307,3 +307,5 @@ export * from './workbench/conversation-directory.ts'
 export * from './workbench/employee-dialogues.ts'
 
 export * from './workbench/dialogue-folders.ts'
+
+export * from './workbench/group-reply-drafts.ts'

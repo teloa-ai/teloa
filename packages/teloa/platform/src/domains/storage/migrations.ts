@@ -1,3 +1,4 @@
+import { groupReplyDraftSchema } from './group-reply-drafts.ts'
 import type { PoolClient } from 'pg'
 import { externalWorkSchema } from './external-work.ts'
 import { approvalDelegationSchema } from './approval-delegations.ts'
@@ -869,6 +870,7 @@ const migrations = [
        FROM directory_conversations d JOIN conversations v ON v.id=d.id
        LEFT JOIN conversation_assistance a ON a.conversation_id=d.id AND a.purpose='title'
        LEFT JOIN LATERAL(SELECT left(m.body,80) AS title FROM conversation_messages m WHERE m.conversation_id=d.id AND m.role='user' ORDER BY m.sequence LIMIT 1) first ON true;`,
+  groupReplyDraftSchema,
 ]
 
 export async function migrate(client: PoolClient) {

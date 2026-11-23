@@ -10,6 +10,7 @@ export function useWorkbenchWrite(
     | 'conversation-task'
     | 'employee-dialogue'
     | 'conversation'
+    | 'group-reply-draft'
     | 'group'
     | 'project'
     | 'handoff'

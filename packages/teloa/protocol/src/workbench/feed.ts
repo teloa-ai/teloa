@@ -46,6 +46,7 @@ export type WorkbenchChange =
   | { kind: 'modelSettingsChanged' }
   | { kind: 'nodeAvailabilityChanged' }
   | { kind: 'modelAttemptChanged'; conversationId: string; executionId: string }
+  | { kind: 'privateReplyDraftChanged' }
   | { kind: 'conversationDirectoryChanged'; editedConversationId?: string }
   | { kind: 'conversationAssistanceChanged'; conversationId: string }
   | { kind: 'conversationFilesChanged'; conversationId: string }
