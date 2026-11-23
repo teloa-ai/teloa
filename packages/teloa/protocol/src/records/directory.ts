@@ -1,0 +1,107 @@
+import { z } from 'zod'
+import type { ReviewMethod } from './assignments.ts'
+
+export const directoryStates = [
+  'pending',
+  'queued',
+  'running',
+  'waiting',
+  'waiting-approval',
+  'awaiting-review',
+  'blocked',
+  'paused',
+  'completed',
+  'cancelled',
+] as const
+export const workDirectoryQuery = z.strictObject({
+  team: z.uuid().optional(),
+  employee: z.uuid().optional(),
+  plan: z.uuid().optional(),
+  state: z.enum([...directoryStates, 'active']).optional(),
+  query: z.string().trim().max(240).default(''),
+  cursor: z.string().max(1024).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(40),
+})
+export const directoryCursor = z.strictObject({
+  key: z.string().length(64),
+  rank: z.int().min(0).max(4),
+  updated: z.iso.datetime(),
+  id: z.uuid(),
+})
+export type WorkDirectoryQuery = z.infer<typeof workDirectoryQuery>
+interface WorkDirectoryRow {
+  id: string
+  teamId: string
+  teamName: string
+  title: string
+  employeeId: string | null
+  employeeName: string | null
+  updatedAt: string
+}
+export interface TaskDirectoryRow extends WorkDirectoryRow {
+  state: (typeof directoryStates)[number]
+  conversationId: string
+  planId: string | null
+  createdAt: string
+  recordId: string | null
+  recordVersionId: string | null
+  factId: string | null
+  templateVersionId: string | null
+  reviewer: ReviewMethod | null
+  ownerHandles: boolean
+  goal: string | null
+  attention: 'approval' | 'review' | 'quota' | null
+  attentionId: string | null
+  executionId: string | null
+}
+export interface PlanDirectoryRow extends WorkDirectoryRow {
+  state: 'active' | 'paused'
+  versionId: string
+  version: string
+  description: string
+  trigger: 'record-changed' | 'schedule'
+  schedule: string | null
+  enabledAt: string | null
+  pausedAt: string | null
+  templateId: string | null
+  templateVersionId: string | null
+  templateTitle: string | null
+  taskCount: number
+  optionalCount: number
+}
+export interface WorkDirectoryPage<T> {
+  items: T[]
+  next: string | null
+  total: number
+}
+export interface TaskExecutionRow {
+  id: string
+  state: string
+  reason: string | null
+  nodeId: string | null
+  purpose: 'submit' | 'review' | null
+  createdAt: string
+  workflowId: string | null
+  workflowRunId: string | null
+  reportVersion: number | null
+  reportId: string | null
+  approvalId: string | null
+}
+export interface PlanInputRow {
+  factId: string
+  recordId: string
+  recordVersionId: string
+  externalId: string
+  position: string
+  outcome: 'optional' | 'assigned' | 'skipped'
+  reason: string | null
+  taskId: string | null
+  occurredAt: string | null
+}
+export interface PlanInputPage {
+  enabled: boolean
+  reviewer: ReviewMethod
+  position: string
+  inputs: PlanInputRow[]
+  next: string | null
+}

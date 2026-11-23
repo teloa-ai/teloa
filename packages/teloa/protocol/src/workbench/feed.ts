@@ -34,6 +34,7 @@ export type WorkbenchChange =
   | { kind: 'executionChanged'; conversationId: string; executionId: string; state: string }
   | { kind: 'attentionChanged' }
   | { kind: 'backgroundChanged' }
+  | { kind: 'workChanged' }
 export type WorkbenchNotice =
   | { type: 'change'; change: WorkbenchChange; cursor: string; previousCursor: string }
   | {

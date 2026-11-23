@@ -349,6 +349,17 @@ const migrations = [
    ALTER TABLE work_budget_decisions ADD COLUMN plan_id uuid REFERENCES team_resources, ADD COLUMN policy jsonb;
    ALTER TABLE work_turns ADD COLUMN admitted_versions integer[], ADD COLUMN quota_scope text;
    CREATE INDEX work_assignment_plan ON work_assignments(plan_id,task_id);`,
+  `ALTER TABLE work_tasks ADD COLUMN updated_at timestamptz;
+   UPDATE work_tasks t SET updated_at=GREATEST(t.created_at,
+     (SELECT max(u.decided_at) FROM work_turns u WHERE u.task_id=t.id),
+     (SELECT max(rv.created_at) FROM work_report_versions rv WHERE rv.task_id=t.id),
+     (SELECT max(q.created_at) FROM work_delivery_requests q WHERE q.task_id=t.id));
+   ALTER TABLE work_tasks ALTER COLUMN updated_at SET NOT NULL, ALTER COLUMN updated_at SET DEFAULT clock_timestamp();
+   CREATE FUNCTION touch_work_task() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at=clock_timestamp(); RETURN NEW; END $$;
+   CREATE TRIGGER work_task_change BEFORE UPDATE OF state,title ON work_tasks FOR EACH ROW
+     WHEN (OLD.state IS DISTINCT FROM NEW.state OR OLD.title IS DISTINCT FROM NEW.title) EXECUTE FUNCTION touch_work_task();
+   CREATE INDEX task_directory_team ON work_tasks(team_id,updated_at DESC,id);
+   CREATE INDEX execution_task_lookup ON executions(task_id) WHERE task_id IS NOT NULL;`,
 ]
 
 export async function migrate(client: PoolClient) {

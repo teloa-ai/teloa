@@ -282,6 +282,22 @@ test(
     assert.deepEqual(v1.author, { kind: 'employee', id: author.id })
     assert.deepEqual(v2.decisions[0].actor, { kind: 'employee', id: reviewer.id })
     assert.equal(v2.report.evidence.length, 1)
+    const directoryRows = await json('GET', '/api/work/tasks?team=' + team.id + '&state=completed')
+    assert.equal(
+      directoryRows.items.find((item) => item.id === taskId).templateVersionId,
+      result.task.templateVersionId,
+    )
+    const directoryRuns = await json('GET', '/api/work/tasks/' + taskId + '/executions')
+    assert.equal(directoryRuns.items.length, 4)
+    assert.deepEqual(
+      directoryRuns.items.map((run) => [run.purpose, run.reportVersion, run.reportId]),
+      [
+        ['review', 2, v2.id],
+        ['submit', 2, v2.id],
+        ['review', 1, v1.id],
+        ['submit', 1, v1.id],
+      ],
+    )
     assert.deepEqual(
       calls.map((r) => r.person),
       [author.id, reviewer.id, author.id, reviewer.id],

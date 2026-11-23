@@ -158,6 +158,9 @@ jobs:
 
       - name: Verify assignment and plan limits
         run: pnpm test:work-quotas
+
+      - name: Verify task and plan directories
+        run: pnpm test:work-directory
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.suite == 'bindings' && matrix.shard == 1
         env:

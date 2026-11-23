@@ -1,4 +1,5 @@
 import { backgroundPaused } from '../background-control/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
@@ -20,6 +21,7 @@ type Plan = Extract<TeamResource, { kind: 'plan' }>
 type Route = AssignmentRoute & {
   definition: Plan['definition']
   activeEmployee: boolean
+  enabled: boolean
 }
 type Decision = {
   outcome: 'skipped' | 'optional' | 'assigned'
@@ -36,8 +38,8 @@ export class RecordPlans {
   }
   private async route(client: PoolClient, fact: BusinessFact, planId: string): Promise<Route> {
     const planState = (
-      await client.query<{ settings: { reviewer?: ReviewMethod } }>(
-        "SELECT settings FROM team_resources WHERE id::text=$1 AND team_id=$2 AND kind='plan' FOR SHARE",
+      await client.query<{ enabled: boolean; settings: { reviewer?: ReviewMethod } }>(
+        "SELECT enabled,settings FROM team_resources WHERE id::text=$1 AND team_id=$2 AND kind='plan' FOR SHARE",
         [planId, fact.teamId],
       )
     ).rows[0]
@@ -79,6 +81,7 @@ export class RecordPlans {
       templateVersionId: template.versionId,
       employeeId: person.id,
       activeEmployee: person.status === 'active',
+      enabled: planState.enabled,
       title: template.resource.title,
       definition: plan.definition,
       reviewer: reviewMethod.parse(planState.settings.reviewer ?? { kind: 'owner' }),
@@ -221,6 +224,7 @@ export class RecordPlans {
       if (gate) return gate
     }
     if (action === 'backfill') {
+      if (!route.enabled) throw new HttpError(409, 'plan_paused')
       const candidate = await client.query(
         "SELECT 1 FROM work_plan_inputs WHERE plan_id=$1 AND fact_id=$2 AND outcome IN ('optional','assigned')",
         [route.planId, fact.id],
@@ -351,6 +355,8 @@ export class RecordPlans {
         'INSERT INTO work_plan_cursors(plan_id,position)VALUES($1,$2) ON CONFLICT(plan_id) DO UPDATE SET position=EXCLUDED.position',
         [pick.plan, pick.position],
       )
+      if (result.outcome === 'optional')
+        await appendWorkbenchChange(client, pick.workspace, { kind: 'workChanged' })
       return true
     })
   }

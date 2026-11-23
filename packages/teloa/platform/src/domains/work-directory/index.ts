@@ -1,0 +1,152 @@
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import {
+  workDirectoryQuery,
+  directoryCursor,
+  type WorkDirectoryQuery,
+  type TaskDirectoryRow,
+  type PlanDirectoryRow,
+} from '@teloa/protocol'
+import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import { HttpError } from '../http/index.ts'
+import type { TeamScope } from '../teams/index.ts'
+import { plans, tasks } from './queries.ts'
+
+type Kind = 'tasks' | 'plans'
+type Row = {
+  id: string
+  item: TaskDirectoryRow | PlanDirectoryRow
+  rank: number
+  total: number
+  updatedAt: Date
+}
+type EmptyPage = { id: null; item: null; rank: null; total: number; updatedAt: null }
+function decode(cursor: string | undefined, key: string) {
+  if (!cursor) return null
+  try {
+    const parsed = directoryCursor.parse(
+      JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')),
+    )
+    if (parsed.key === key) return parsed
+  } catch {
+    /* Invalid cursors cannot select other scopes. */
+  }
+  throw new HttpError(400, 'invalid_work_directory_cursor')
+}
+const exposed = (alias: string) =>
+  'to_jsonb(' + alias + ")-ARRAY['rank','workspace','owner','total'] AS item"
+const relation = (kind: Kind) => '(' + (kind === 'tasks' ? tasks : plans) + ') AS item'
+async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: WorkDirectoryQuery) {
+  const { cursor, limit, ...filters } = input
+  const key = sha256(canonicalJson({ workspace: owner.workspace.id, kind, filters })),
+    after = decode(cursor, key)
+  if (
+    input.state &&
+    ((kind === 'plans' && !['active', 'paused'].includes(input.state)) ||
+      (kind === 'tasks' && input.state === 'active'))
+  )
+    throw new HttpError(400, 'invalid_directory_state')
+  const result = await client.query<Row | EmptyPage>(
+    `WITH visible AS (SELECT item.* FROM ` +
+      relation(kind) +
+      `
+     WHERE workspace=$1 AND owner=$2 AND ($3::uuid IS NULL OR "teamId"=$3) AND ($4::uuid IS NULL OR "employeeId"=$4)
+     AND ($5::text IS NULL OR state=$5) AND ($6::uuid IS NULL OR "planId"=$6)
+     AND ($7::text='' OR position(lower($7) IN lower(concat_ws(' ',title,"teamName","employeeName",id::text,` +
+      (kind === 'tasks' ? 'goal' : 'description') +
+      `)))>0)), page AS (
+       SELECT * FROM visible WHERE $8::int IS NULL OR rank>$8 OR (rank=$8 AND ("updatedAt"<$9 OR ("updatedAt"=$9 AND id>$10)))
+       ORDER BY rank,"updatedAt" DESC,id LIMIT $11)
+     SELECT ` +
+      exposed('page') +
+      `,page.id,page.rank,page."updatedAt",counts.total
+       FROM (SELECT count(*)::int AS total FROM visible) counts LEFT JOIN page ON true
+       ORDER BY page.rank,page."updatedAt" DESC,page.id`,
+    [
+      owner.workspace.id,
+      owner.userId,
+      input.team ?? null,
+      input.employee ?? null,
+      input.state ?? null,
+      input.plan ?? null,
+      input.query,
+      after?.rank ?? null,
+      after?.updated ?? null,
+      after?.id ?? null,
+      limit + 1,
+    ],
+  )
+  const rows = result.rows.filter((row): row is Row => row.id !== null)
+  const page = rows.slice(0, limit),
+    last = page.at(-1)
+  return {
+    items: page.map((row) => row.item),
+    total: result.rows[0]!.total,
+    next:
+      rows.length > limit && last
+        ? Buffer.from(
+            JSON.stringify({
+              key,
+              rank: last.rank,
+              updated: last.updatedAt.toISOString(),
+              id: last.id,
+            }),
+          ).toString('base64url')
+        : null,
+  }
+}
+export const workDirectoryPlugin = {
+  inject: ['database', 'identity', 'http'],
+  apply(ctx: Context) {
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/work/tasks/:id/executions',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request),
+          id = params.id!,
+          before = url.searchParams.get('before')
+        const visible = await ctx.database.pool.query(
+          'SELECT 1 FROM work_tasks t JOIN teams d ON d.id=t.team_id JOIN conversations c ON c.id=t.conversation_id WHERE t.id::text=$1 AND d.workspace_id=$2 AND c.workspace_id=$2 AND c.owner_id=$3',
+          [id, owner.workspace.id, owner.userId],
+        )
+        if (!visible.rowCount) throw new HttpError(404, 'work_item_not_found')
+        const result = await ctx.database.pool.query(
+          `SELECT e.id,e.state,e.review_reason AS reason,e.node_id AS "nodeId",u.purpose,m.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId",
+       rv.version AS "reportVersion",rv.id AS "reportId",p.id AS "approvalId"
+       FROM executions e JOIN conversation_messages m ON m.id=e.input_id LEFT JOIN work_turns u ON u.execution_id=e.id
+       LEFT JOIN work_delivery_requests q ON q.task_id=e.task_id AND q.request_id=u.id
+       LEFT JOIN work_report_versions rv ON rv.task_id=e.task_id AND (rv.id=u.report_id OR (u.purpose='submit' AND rv.id::text=q.receipt->>'reportId'))
+       LEFT JOIN work_operations o ON o.execution_id=e.id LEFT JOIN work_approvals p ON p.operation_id=o.id
+       WHERE e.task_id=$1 AND ($2::text IS NULL OR (m.created_at,e.id)<(SELECT cm.created_at,re.id FROM executions re JOIN conversation_messages cm ON cm.id=re.input_id WHERE re.task_id=$1 AND re.id::text=$2))
+       ORDER BY m.created_at DESC,e.id DESC LIMIT 51`,
+          [id, before],
+        )
+        const items = result.rows.slice(0, 50)
+        return { items, next: result.rows.length > 50 ? items.at(-1)!.id : null }
+      },
+    )
+    for (const kind of ['tasks', 'plans'] as const) {
+      const path = '/api/work/' + kind
+      ctx.http.route(ctx, 'GET', path, async ({ request, url }) => {
+        const owner = await ctx.identity.require(request),
+          input = workDirectoryQuery.safeParse(Object.fromEntries(url.searchParams))
+        if (!input.success) throw new HttpError(400, 'invalid_work_directory_query')
+        return ctx.database.transaction((c) => list(c, owner, kind, input.data))
+      })
+      ctx.http.route(ctx, 'GET', path + '/:id', async ({ request, params }) => {
+        const owner = await ctx.identity.require(request)
+        const result = await ctx.database.pool.query<Row>(
+          'SELECT ' +
+            exposed('item') +
+            ' FROM ' +
+            relation(kind) +
+            ' WHERE workspace=$1 AND owner=$2 AND id::text=$3',
+          [owner.workspace.id, owner.userId, params.id],
+        )
+        if (!result.rows[0]) throw new HttpError(404, 'work_item_not_found')
+        return result.rows[0].item
+      })
+    }
+  },
+}

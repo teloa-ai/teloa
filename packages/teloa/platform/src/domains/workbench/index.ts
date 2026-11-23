@@ -36,7 +36,7 @@ export const workbenchPlugin = {
       serve(response, 'licenses/deepseek-harness.txt'),
     )
     ctx.http.route(ctx, 'GET', '/assets/:file', ({ params, response }) => {
-      if (!/^[A-Za-z0-9_-]+[.][A-Za-z0-9]+$/.test(params.file!))
+      if (!/^[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*[.][A-Za-z0-9]+$/.test(params.file!))
         throw new HttpError(404, 'asset_not_found')
       return serve(response, 'assets/' + params.file)
     })

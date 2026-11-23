@@ -11,6 +11,7 @@ import { HttpError } from '../http/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
 import type { Database } from '../storage/index.ts'
 import { queueTurn } from '../work-queue/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 
 export type AssignmentRoute = {
   planId: string
@@ -140,7 +141,9 @@ export class Assignments {
       origin: 'initial',
       ...(budget ? { budget } : {}),
     })
-    return this.attach(client, task, fact, false)
+    const assigned = await this.attach(client, task, fact, false)
+    await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
+    return assigned
   }
 }
 declare module 'cordis' {

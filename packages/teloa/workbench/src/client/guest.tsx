@@ -1,3 +1,4 @@
+import { directoryKind } from './work/directory-route.ts'
 import './browser-crypto-compat.js'
 import {
   lazy,
@@ -44,6 +45,7 @@ const TeamMarket = lazy(() => import('./TeamMarket.tsx'))
 const TeamDirectory = lazy(() => import('./TeamDirectory.tsx'))
 const TeamSettings = lazy(() => import('./TeamSettings.tsx'))
 const BackgroundControl = lazy(() => import('./work/BackgroundControl.tsx'))
+const WorkDirectoryPage = lazy(() => import('./work/WorkDirectoryPage.tsx'))
 const AttentionPage = lazy(() => import('./work/AttentionPage.tsx'))
 const BusinessPage = lazy(() => import('./business/BusinessPage.tsx'))
 
@@ -157,12 +159,16 @@ function GuestWorkbench({
 }) {
   const { locale, t } = useI18n(),
     copy = guestCopy(locale)
-  const [view, setView] = useState<WorkbenchView>(() =>
-      location.hash === '#attention'
-        ? 'attention'
-        : location.hash.startsWith('#business?')
-          ? 'spaces'
-          : 'home',
+  const [view, setView] = useState<WorkbenchView>(
+      () =>
+        directoryKind(location.hash) ??
+        (location.hash === '#attention'
+          ? 'attention'
+          : location.hash.startsWith('#business?')
+            ? 'spaces'
+            : location.hash.startsWith('#conversation=')
+              ? 'messages'
+              : 'home'),
     ),
     [prompt, setPrompt] = useState(options.initialPrompt ?? '')
   const [colorScheme, setColorScheme] = useState<'light' | 'dark'>(() =>
@@ -192,7 +198,9 @@ function GuestWorkbench({
   currentView.current = view
   useEffect(() => {
     const restore = () => {
-      if (location.hash.startsWith('#business?')) setView('spaces')
+      const work = directoryKind(location.hash)
+      if (work) setView(work)
+      else if (location.hash.startsWith('#business?')) setView('spaces')
       else if (location.hash === '#attention') setView('attention')
       else if (location.hash.startsWith('#conversation=') && currentView.current !== 'home')
         setView('messages')
@@ -233,10 +241,12 @@ function GuestWorkbench({
   controller.openSettings = openSettings
   controller.closeSettings = closeSettings
   const select = (next: WorkbenchView) => {
-    if (next === 'attention') history.replaceState(history.state, '', '#attention')
+    if (next === 'tasks' || next === 'plans') location.hash = next
+    else if (next === 'attention') history.replaceState(history.state, '', '#attention')
     else if (
       (next !== 'spaces' && location.hash.startsWith('#business?')) ||
-      location.hash === '#attention'
+      location.hash === '#attention' ||
+      directoryKind(location.hash)
     )
       history.replaceState(history.state, '', location.pathname + location.search)
     if (next === 'settings' && options.settings) {
@@ -455,6 +465,15 @@ function GuestWorkbench({
           ) : account?.principal && view === 'settings' ? (
             <Suspense fallback={null}>
               <TeamSettings key={account.principal.sessionId} close={() => select('home')} />
+            </Suspense>
+          ) : account?.principal && (view === 'tasks' || view === 'plans') ? (
+            <Suspense fallback={null}>
+              <WorkDirectoryPage
+                key={account.principal.sessionId + view}
+                kind={view}
+                owner={account.principal}
+                onSessionRefresh={refreshIdentity}
+              />
             </Suspense>
           ) : account?.principal && view === 'attention' ? (
             <Suspense fallback={null}>

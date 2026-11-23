@@ -183,6 +183,7 @@ export class WorkControls {
         }
       }
       await client.query('UPDATE work_tasks SET state=$2 WHERE id=$1', [taskId, state])
+      await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
       if (state === 'cancelled') {
         await client.query(
           `UPDATE attention_entries SET resolved_at=clock_timestamp() WHERE workspace_id=$1 AND (source_id IN(SELECT id FROM work_report_versions WHERE task_id=$2) OR source_id IN(SELECT id FROM work_turns WHERE task_id=$2)) AND resolved_at IS NULL`,

@@ -97,8 +97,8 @@ export const plansPlugin = {
         if (!plan) throw new HttpError(404, 'plan_not_found')
         const rows = (
           await client.query(
-            `SELECT i.fact_id AS "factId",f.record_id AS "recordId",f.position::text AS position,i.outcome,i.reason,i.task_id AS "taskId",f.occurred_at AS "occurredAt"
-          FROM work_plan_inputs i JOIN business_source_facts f ON f.id=i.fact_id WHERE i.plan_id=$1 AND f.team_id=$2 AND ($3::bigint IS NULL OR f.position<$3)
+            `SELECT i.fact_id AS "factId",f.record_id AS "recordId",f.version_id AS "recordVersionId",bi.external_key AS "externalId",f.position::text AS position,i.outcome,i.reason,i.task_id AS "taskId",f.occurred_at AS "occurredAt"
+          FROM work_plan_inputs i JOIN business_source_facts f ON f.id=i.fact_id JOIN business_record_index bi ON bi.id=f.record_id AND bi.team_id=f.team_id WHERE i.plan_id=$1 AND f.team_id=$2 AND ($3::bigint IS NULL OR f.position<$3)
           AND ($4::boolean=false OR i.outcome='optional') ORDER BY f.position DESC LIMIT 51`,
             [params.plan, params.team, before, url.searchParams.get('optional') === 'true'],
           )

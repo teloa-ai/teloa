@@ -138,3 +138,13 @@ export {
   type BackgroundCommand,
   type BackgroundStatus,
 } from './records/turns.ts'
+export {
+  directoryStates,
+  directoryCursor,
+  workDirectoryQuery,
+  type WorkDirectoryQuery,
+  type TaskDirectoryRow,
+  type PlanDirectoryRow,
+  type WorkDirectoryPage,
+} from './records/directory.ts'
+export type { TaskExecutionRow, PlanInputRow, PlanInputPage } from './records/directory.ts'

@@ -263,6 +263,8 @@ export class TeamAccess {
           id,
           enable ? 'active' : 'paused',
         ])
+      if (r.kind === 'plan' && changed.rowCount)
+        await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
       return { id, enabled: enable }
     })
   }
@@ -382,3 +384,4 @@ export class TeamAccess {
     }
   }
 }
+import { appendWorkbenchChange } from '../events/index.ts'

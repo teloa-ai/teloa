@@ -19,6 +19,7 @@ import type { DeliveryCommand } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { saveExecutionMessage } from '../conversations/index.ts'
 import { blockTurn, releaseUnissued, signalTurn, type TurnState } from '../work-queue/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 import { reservationCurrent } from '../work-quotas/index.ts'
 import { turnPrompt, turnScope } from './inputs.ts'
 
@@ -180,6 +181,8 @@ export class TeamWorkRuns {
           "UPDATE work_tasks SET state='running' WHERE id=$1 AND state IN ('pending','waiting','blocked')",
           [row.task_id],
         )
+      if (!row.issued_at)
+        await appendWorkbenchChange(client, row.workspace_id, { kind: 'workChanged' })
       return {
         sealed: envelope,
         proof: requestProof(this.key!, row.token, 'RESPONSE', path, sha256(envelope)),

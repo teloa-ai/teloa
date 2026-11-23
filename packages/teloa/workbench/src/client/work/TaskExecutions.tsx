@@ -1,0 +1,122 @@
+import { useState } from 'react'
+import type {
+  BackgroundRecord,
+  ReportDetail,
+  TaskDirectoryRow,
+  TaskExecutionRow,
+} from '@teloa/protocol'
+import { RequestStatus, useBusinessRead } from '../business/read.tsx'
+import { useI18n } from '../i18n/provider.tsx'
+import css from './TaskPage.module.css'
+
+function ExecutionDetail({ task, run }: { task: TaskDirectoryRow; run: TaskExecutionRow }) {
+  const { t } = useI18n()
+  const report = useBusinessRead<ReportDetail>(
+    run.reportId && run.reportVersion
+      ? '/api/teams/' +
+          task.teamId +
+          '/assignments/' +
+          task.id +
+          '/delivery/versions/' +
+          run.reportVersion
+      : null,
+  )
+  const operation = useBusinessRead<BackgroundRecord>(
+    run.approvalId ? '/api/approvals/' + run.approvalId : null,
+  )
+  return (
+    <div className={css.block} data-execution-detail={run.id}>
+      <p>
+        {t('task.detail.executionOutcome')} · {run.state}
+        {run.reason ? ' · ' + run.reason : ''}
+      </p>
+      <p>{run.id}</p>
+      {run.workflowId && <p>Temporal · {run.workflowId}</p>}
+      {run.reportId &&
+        (report.data?.id === run.reportId ? (
+          <section>
+            <h3>
+              {report.data.report.title} · v{report.data.version}
+            </h3>
+            <p>{report.data.report.body}</p>
+            <ul>
+              {report.data.report.evidence.map((e) => (
+                <li key={e.id}>
+                  <a href={'/api/teams/' + task.teamId + '/evidence/' + e.id + '/content'}>
+                    {e.id}
+                  </a>{' '}
+                  · {e.digest}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <RequestStatus error={report.error} />
+        ))}
+      {run.approvalId &&
+        (operation.data ? (
+          <section>
+            <h3>{operation.data.title}</h3>
+            <p>
+              {operation.data.approval} · {operation.data.state}
+            </p>
+            <p>
+              {operation.data.tool.target} · {operation.data.receipt ?? operation.data.reason}
+            </p>
+            <code>{operation.data.digest}</code>
+          </section>
+        ) : (
+          <RequestStatus error={operation.error} />
+        ))}
+    </div>
+  )
+}
+export function TaskExecutions({ task, revision }: { task: TaskDirectoryRow; revision: number }) {
+  const { t, dateTime } = useI18n(),
+    [selected, setSelected] = useState<string | null>(null),
+    [pages, setPages] = useState<(string | null)[]>([null])
+  const cursor = pages.at(-1),
+    read = useBusinessRead<{ items: TaskExecutionRow[]; next: string | null }>(
+      '/api/work/tasks/' + task.id + '/executions' + (cursor ? '?before=' + cursor : ''),
+      revision,
+      true,
+    )
+  const chosen = read.data?.items.find((r) => r.id === selected)
+  return (
+    <section className={css.block}>
+      <h3>{t('task.detail.executionOutcome')}</h3>
+      {read.data ? (
+        <>
+          <ul>
+            {read.data.items.map((run) => (
+              <li key={run.id}>
+                <button
+                  type="button"
+                  aria-expanded={run.id === selected}
+                  onClick={() => setSelected(run.id === selected ? null : run.id)}
+                >
+                  {dateTime(run.createdAt)} · {run.state}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {chosen && <ExecutionDetail key={chosen.id} task={task} run={chosen} />}
+          <div className={css.buttons}>
+            {pages.length > 1 && (
+              <button onClick={() => setPages((p) => p.slice(0, -1))}>
+                {t('continuous.detail.back')}
+              </button>
+            )}
+            {read.data.next && (
+              <button onClick={() => setPages((p) => [...p, read.data!.next])}>
+                {t('plan.directory.more')}
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <RequestStatus error={read.error} />
+      )}
+    </section>
+  )
+}
