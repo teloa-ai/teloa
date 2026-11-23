@@ -89,6 +89,7 @@ export interface GroupParticipant {
   teamName: string
 }
 export interface GroupSummary {
+  folderId?: string | null
   id: string
   name: string
   historyVisible: boolean

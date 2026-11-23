@@ -3,6 +3,7 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import { newConversationInput } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { registerDialogueFolders } from './folders.ts'
 import { registerConversationDirectory } from './directory.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 
@@ -45,6 +46,7 @@ export const conversationsPlugin = {
   inject: ['http', 'identity', 'database'],
   apply(ctx: Context) {
     registerConversationDirectory(ctx)
+    registerDialogueFolders(ctx)
     ctx.http.route(ctx, 'GET', '/conversations/assistant', async ({ request }) => {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query<{ id: string }>(

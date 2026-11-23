@@ -33,7 +33,7 @@ export const groupsPlugin = {
       const { rows } = await ctx.database.pool.query<GroupSummary>(
         'SELECT ' +
           groupColumns +
-          ' FROM discussion_groups g WHERE g.workspace_id=$1 AND g.owner_id=$2 ORDER BY g.name,g.id',
+          ',filing.folder_id AS "folderId" FROM discussion_groups g LEFT JOIN dialogue_folder_entries filing ON filing.group_id=g.id WHERE g.workspace_id=$1 AND g.owner_id=$2 ORDER BY g.name,g.id',
         [owner.workspace.id, owner.userId],
       )
       return { groups: rows }

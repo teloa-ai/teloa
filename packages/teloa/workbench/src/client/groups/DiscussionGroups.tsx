@@ -5,6 +5,12 @@ import type { GroupDetail, GroupSummary } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
+import {
+  FolderSection,
+  FolderDialogs,
+  EntryFolderMenu,
+} from '../conversation/directory/FolderControls.tsx'
+import { useDialogueFolders, draggableEntry } from '../conversation/directory/folder-state.ts'
 import { groupLink } from './route.ts'
 import { GroupMembersPanel } from './GroupMembersPanel.tsx'
 import { GroupSettings } from './GroupSettings.tsx'
@@ -22,7 +28,12 @@ export default function DiscussionGroups({
 }) {
   const { t } = useI18n()
   const { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
-  const directory = useBusinessRead<{ groups: GroupSummary[] }>('/api/groups', revision, true)
+  const org = useDialogueFolders(owner.sessionId + ':' + owner.workspace.id, revision)
+  const directory = useBusinessRead<{ groups: GroupSummary[] }>(
+    '/api/groups',
+    revision + (org.state?.revision ?? 0),
+    true,
+  )
   const detail = useBusinessRead<GroupDetail>(
     selected ? '/api/groups/' + encodeURIComponent(selected) : null,
     revision,
@@ -41,6 +52,40 @@ export default function DiscussionGroups({
   const groups = directory.data?.groups.filter((g) =>
     g.name.toLowerCase().includes(search.trim().toLowerCase()),
   )
+  function renderGroup(g: GroupSummary) {
+    return (
+      <div
+        key={g.id}
+        className={css.filingRow}
+        {...draggableEntry(org, { kind: 'group', id: g.id }, g.folderId ?? null)}
+      >
+        <button
+          type="button"
+          className={clsx(css.groupRow, css.mailRow)}
+          aria-current={selected === g.id ? 'page' : undefined}
+          onClick={() => {
+            location.hash = groupLink(g.id)
+          }}
+        >
+          <span className={css.avatar}>
+            <UsersRound size={16} />
+          </span>
+          <span className={css.mailBody}>
+            <span className={css.rowTop}>
+              <strong>{g.name}</strong>
+            </span>
+          </span>
+        </button>
+
+        <EntryFolderMenu
+          org={org}
+          entry={{ kind: 'group', id: g.id }}
+          title={g.name}
+          folderId={g.folderId ?? null}
+        />
+      </div>
+    )
+  }
   return (
     <section className={css.page} aria-label={t('collaboration.saved.title')}>
       <div
@@ -73,26 +118,25 @@ export default function DiscussionGroups({
             {!groups ? (
               <RequestStatus error={directory.error} />
             ) : (
-              groups.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  className={clsx(css.groupRow, css.mailRow)}
-                  aria-current={selected === g.id ? 'page' : undefined}
-                  onClick={() => {
-                    location.hash = groupLink(g.id)
-                  }}
-                >
-                  <span className={css.avatar}>
-                    <UsersRound size={16} />
-                  </span>
-                  <span className={css.mailBody}>
-                    <span className={css.rowTop}>
-                      <strong>{g.name}</strong>
-                    </span>
-                  </span>
-                </button>
-              ))
+              <>
+                {org.state?.folders.map((f) => {
+                  const rows = groups.filter((g) => g.folderId === f.id)
+                  return (
+                    <FolderSection
+                      key={f.id}
+                      org={org}
+                      folder={f}
+                      count={rows.length}
+                      query={search.trim()}
+                    >
+                      {rows.map(renderGroup)}
+                    </FolderSection>
+                  )
+                })}
+                <FolderSection org={org} count={groups.length} query={search.trim()}>
+                  {groups.filter((g) => !g.folderId || !org.state).map(renderGroup)}
+                </FolderSection>
+              </>
             )}
             {groups?.length === 0 && (
               <p className={css.hint}>
@@ -100,7 +144,16 @@ export default function DiscussionGroups({
               </p>
             )}
           </div>
+          <FolderDialogs org={org} />
           <div className={css.directoryFoot}>
+            <button
+              type="button"
+              className={css.secondary}
+              disabled={!org.state || org.busy}
+              onClick={() => org.open({ kind: 'create' })}
+            >
+              {t('folders.create')}
+            </button>
             <button
               type="button"
               className={css.secondary}

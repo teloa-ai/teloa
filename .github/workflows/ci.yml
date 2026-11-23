@@ -193,7 +193,7 @@ jobs:
       - name: Verify task and plan directories
         if: matrix.suite == 'bindings' && matrix.shard == 3
         run: pnpm test:work-directory
-      - name: Verify conversation search and task sources with the Node offline
+      - name: Verify offline conversation search, task sources and folder sync across devices
         if: matrix.suite == 'bindings' && matrix.shard == 2
         run: pnpm test:conversation-directory
       - name: Verify employee conversations and tasks assigned from a message

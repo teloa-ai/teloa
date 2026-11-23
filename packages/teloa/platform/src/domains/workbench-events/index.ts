@@ -39,7 +39,7 @@ class WorkbenchStream {
   private ended = false
   private lastPulse = Date.now()
   private lastRenew = Date.now()
-  private readonly ctx: Context
+  private readonly updates: Context['executions']['updates']
   private readonly store: SubscriptionStore
   private readonly scope: Principal
   private readonly subscriptionId: string
@@ -47,7 +47,7 @@ class WorkbenchStream {
   private readonly response: ServerResponse
   private readonly onClose: () => void
   constructor(
-    ctx: Context,
+    updates: Context['executions']['updates'],
     store: SubscriptionStore,
     scope: Principal,
     subscriptionId: string,
@@ -56,7 +56,7 @@ class WorkbenchStream {
     response: ServerResponse,
     onClose: () => void,
   ) {
-    this.ctx = ctx
+    this.updates = updates
     this.store = store
     this.scope = scope
     this.subscriptionId = subscriptionId
@@ -68,7 +68,7 @@ class WorkbenchStream {
   start() {
     open(this.response)
     this.response.once('close', this.close)
-    this.ctx.executions.updates.on('update', this.onExecution)
+    this.updates.on('update', this.onExecution)
     this.interval = setInterval(this.schedule, 1000).unref()
     this.schedule()
   }
@@ -171,7 +171,7 @@ class WorkbenchStream {
     this.ended = true
     clearTimeout(this.timer)
     clearInterval(this.interval)
-    this.ctx.executions.updates.off('update', this.onExecution)
+    this.updates.off('update', this.onExecution)
     this.response.off('close', this.close)
     if (!this.response.writableEnded && !this.response.destroyed) this.response.end()
     this.onClose()
@@ -182,6 +182,8 @@ export const workbenchEventsPlugin = {
   apply(ctx: Context) {
     const store = new SubscriptionStore(ctx.database)
     const active = new Set<WorkbenchStream>()
+    const updates = ctx.executions.updates
+    let disposed = false
     ctx.http.route(ctx, 'GET', '/workbench/attention/count', async ({ request }) => ({
       pending: await store.count(await ctx.identity.require(request)),
     }))
@@ -213,6 +215,7 @@ export const workbenchEventsPlugin = {
       return { pending: result.rows.length, items: result.rows }
     })
     ctx.on('dispose', () => {
+      disposed = true
       for (const stream of active) stream.close()
     })
     ctx.http.route(ctx, 'POST', '/workbench/subscriptions', async ({ request }) => {
@@ -247,8 +250,12 @@ export const workbenchEventsPlugin = {
         return
       }
       if (response.destroyed) return
+      if (disposed) {
+        response.end()
+        return
+      }
       const stream = new WorkbenchStream(
-        ctx,
+        updates,
         store,
         scope,
         subscriptionId,

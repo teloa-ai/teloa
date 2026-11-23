@@ -852,6 +852,14 @@ const migrations = [
       digest text NOT NULL, message_id uuid NOT NULL REFERENCES conversation_messages,
       UNIQUE(workspace_id,request_id));
     CREATE INDEX conversation_tasks_by_message ON conversation_task_sources(message_id,task_id);`,
+  `CREATE TABLE dialogue_directory_revisions(workspace_id uuid PRIMARY KEY REFERENCES workspaces,revision integer NOT NULL DEFAULT 0);
+    CREATE TABLE dialogue_folders(id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,name text NOT NULL,
+      collapsed boolean NOT NULL DEFAULT false,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),UNIQUE(workspace_id,name));
+    CREATE TABLE dialogue_folder_entries(folder_id uuid NOT NULL REFERENCES dialogue_folders ON DELETE CASCADE,
+      conversation_id uuid UNIQUE REFERENCES conversations,group_id uuid UNIQUE REFERENCES discussion_groups,CHECK(num_nonnulls(conversation_id,group_id)=1));
+    CREATE INDEX dialogue_folder_members ON dialogue_folder_entries(folder_id);
+    CREATE TABLE dialogue_folder_requests(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,digest text NOT NULL,
+      receipt jsonb NOT NULL,PRIMARY KEY(workspace_id,request_id));`,
 ]
 
 export async function migrate(client: PoolClient) {

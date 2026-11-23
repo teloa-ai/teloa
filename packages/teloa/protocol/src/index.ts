@@ -305,3 +305,5 @@ export * from './workbench/employee-integrations.ts'
 export * from './workbench/conversation-directory.ts'
 
 export * from './workbench/employee-dialogues.ts'
+
+export * from './workbench/dialogue-folders.ts'

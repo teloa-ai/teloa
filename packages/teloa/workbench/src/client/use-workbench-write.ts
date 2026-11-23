@@ -5,6 +5,7 @@ import { teamRequest, TeamRequestError } from './teams-client.ts'
 export function useWorkbenchWrite(
   scope: string,
   area:
+    | 'dialogue-folders'
     | 'conversation-task'
     | 'employee-dialogue'
     | 'conversation'
@@ -39,6 +40,7 @@ export function useWorkbenchWrite(
     body: object,
     method: 'POST' | 'PUT' | 'DELETE' = 'POST',
     existingRequestId?: string,
+    retryIdentity: object = body,
   ): Promise<T | undefined> {
     if (lock.current) return
     lock.current = true
@@ -46,8 +48,9 @@ export function useWorkbenchWrite(
     setError('')
     setStatus(undefined)
     const key = 'teloa:' + area + '-request:' + scope + ':' + path
-    const signature = Array.from(hash(new TextEncoder().encode(JSON.stringify(body))), (b) =>
-      b.toString(16).padStart(2, '0'),
+    const signature = Array.from(
+      hash(new TextEncoder().encode(JSON.stringify(retryIdentity))),
+      (b) => b.toString(16).padStart(2, '0'),
     ).join('')
     let id: string = existingRequestId ?? crypto.randomUUID()
     try {
@@ -99,5 +102,14 @@ export function useWorkbenchWrite(
       if (mounted.current) setBusy(false)
     }
   }
-  return { send, busy, error, status }
+  return {
+    send,
+    busy,
+    error,
+    status,
+    clearError: () => {
+      setError('')
+      setStatus(undefined)
+    },
+  }
 }

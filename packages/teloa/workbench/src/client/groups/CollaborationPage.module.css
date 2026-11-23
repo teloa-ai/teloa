@@ -3535,3 +3535,13 @@
 .messageSource > summary {
   min-height: var(--teloa-action-inline, 24px);
 }
+
+.filingRow {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.filingRow > .groupRow {
+  flex: 1;
+  min-width: 0;
+}

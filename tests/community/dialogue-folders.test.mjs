@@ -1,0 +1,303 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { until } from './compose-project.mjs'
+
+const folders = '/api/work/dialogue-folders',
+  change = folders + '/changes',
+  directory = '/api/work/conversations'
+test(
+  'folder writes are private, versioned and idempotent; filing never changes a chat, group or task',
+  { timeout: 70000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t),
+      staff = await f.staff('Team in a folder')
+    const assistant = await f.json('POST', '/conversations', { requestId: randomUUID() }),
+      employee = await f.open(staff)
+    await f.send(employee.id, 'Shared folder marker')
+    const group = await f.json('POST', '/api/groups', {
+      name: 'Group in folder',
+      employeeIds: [staff.employee.id],
+      requestId: randomUUID(),
+    })
+    const messages = '/api/groups/' + group.id + '/messages'
+    await f.json('POST', messages, {
+      requestId: randomUUID(),
+      body: 'Group history retained',
+      attachments: [],
+    })
+    assert.deepEqual(await f.json('GET', folders), { revision: 0, folders: [] })
+    const create = {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      change: { kind: 'create', name: '  Re\u0301vision   notes  ' },
+    }
+    const [first, same] = await Promise.all([
+      f.json('POST', change, create),
+      f.json('POST', change, create),
+    ])
+    assert.deepEqual(first, same)
+    assert.equal((await f.json('GET', folders)).folders[0].name, 'Révision notes')
+    assert.deepEqual(await f.json('POST', change, { ...create, expectedRevision: 1 }), first)
+    assert.equal(
+      (await f.api('POST', change, { ...create, change: { kind: 'create', name: 'different' } }))
+        .status,
+      409,
+    )
+    assert.equal((await f.api('POST', change, { ...create, requestId: randomUUID() })).status, 409)
+    assert.equal(
+      (
+        await f.api('POST', change, {
+          ...create,
+          requestId: randomUUID(),
+          expectedRevision: 1,
+          change: { kind: 'create', name: 'Révision notes' },
+        })
+      ).status,
+      409,
+    )
+    assert.equal((await f.api('GET', folders, undefined, '')).status, 401)
+    assert.equal(
+      (await f.api('POST', change + '?asEmployee=' + staff.employee.id, create)).status,
+      403,
+    )
+    async function apply(op) {
+      const base = (await f.json('GET', folders)).revision
+      return f.json('POST', change, { requestId: randomUUID(), expectedRevision: base, change: op })
+    }
+    for (const [kind, id] of [
+      ['conversation', assistant.id],
+      ['conversation', employee.id],
+      ['group', group.id],
+    ])
+      await f.json('POST', change, {
+        requestId: randomUUID(),
+        expectedRevision: first.revision,
+        change: { kind: 'move', folderId: first.folderId, fromFolderId: null, entry: { kind, id } },
+      })
+    const staleMove = await f.api('POST', change, {
+      requestId: randomUUID(),
+      expectedRevision: first.revision,
+      change: {
+        kind: 'move',
+        fromFolderId: null,
+        folderId: null,
+        entry: { kind: 'group', id: group.id },
+      },
+    })
+    assert.equal(staleMove.status, 409)
+    assert.equal((await staleMove.json()).error, 'folder_revision_changed')
+    assert.deepEqual((await f.json('GET', folders)).folders[0], {
+      id: first.folderId,
+      name: 'Révision notes',
+      collapsed: false,
+      assistant: 1,
+      employee: 1,
+      group: 1,
+    })
+    const inFolder = directory + '?folder=' + first.folderId + '&limit=1'
+    const page = await f.json('GET', inFolder),
+      tail = await f.json('GET', inFolder + '&cursor=' + page.next)
+    assert.deepEqual(
+      new Set([page.items[0].id, tail.items[0].id]),
+      new Set([assistant.id, employee.id]),
+    )
+    assert.equal(
+      (await f.api('GET', directory + '?folder=unfiled&cursor=' + page.next)).status,
+      400,
+    )
+    assert.equal((await f.api('GET', directory + '?folder=' + randomUUID())).status, 404)
+    const reply = (await f.json('GET', '/conversations/' + employee.id + '/messages')).messages.at(
+      -1,
+    )
+    const side = await f.json('POST', '/conversations/' + employee.id + '/side-chats', {
+      requestId: randomUUID(),
+      source: { kind: 'message', messageId: reply.id },
+      quote: 'Shared folder marker',
+    })
+    const base = (await f.json('GET', folders)).revision
+    const forbidden = (kind, id) =>
+      f.api('POST', change, {
+        requestId: randomUUID(),
+        expectedRevision: base,
+        change: { kind: 'move', entry: { kind, id }, folderId: first.folderId },
+      })
+    assert.equal((await forbidden('conversation', side.id)).status, 404)
+    assert.equal((await forbidden('group', employee.id)).status, 404)
+    const brief = await f.json(
+      'POST',
+      '/conversations/' + employee.id + '/messages/' + reply.id + '/tasks',
+      {
+        requestId: randomUUID(),
+        title: 'A task',
+        goal: 'Use the brief',
+        criteria: 'Show the result',
+      },
+    )
+    const task = await f.json('GET', '/api/work/tasks/' + brief.taskId)
+    assert.equal((await forbidden('conversation', task.conversationId)).status, 404)
+    await apply({ kind: 'collapse', folderId: first.folderId, collapsed: true })
+    await apply({
+      kind: 'move',
+      folderId: first.folderId,
+      entry: { kind: 'group', id: group.id },
+      expandDestination: true,
+    })
+    assert.equal((await f.json('GET', folders)).folders[0].collapsed, false)
+    await apply({ kind: 'rename', folderId: first.folderId, name: 'Renamed' })
+    await apply({ kind: 'remove', folderId: first.folderId })
+    assert.deepEqual((await f.json('GET', folders)).folders, [])
+    assert.deepEqual(
+      (await f.json('GET', directory + '?kind=employee&folder=unfiled')).items.map((v) => v.id),
+      [employee.id],
+    )
+    assert.equal(
+      (await f.json('GET', '/api/groups')).groups.find((v) => v.id === group.id).folderId,
+      null,
+    )
+    assert.equal((await f.json('GET', messages)).messages[0].body, 'Group history retained')
+    assert.equal(
+      (await f.json('GET', '/conversations/' + employee.id + '/context')).employee.id,
+      staff.employee.id,
+    )
+    assert.equal((await f.json('GET', '/api/work/tasks/' + brief.taskId)).sourceMessageId, reply.id)
+  },
+)
+
+test(
+  'two Firefox sessions file, search and restore chats and groups through the same platform folders',
+  { timeout: 110000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t),
+      staff = await f.staff('目录联验'),
+      chat = await f.json('POST', '/conversations', { requestId: randomUUID() })
+    await f.send(chat.id, '核对排班安排')
+    const group = await f.json('POST', '/api/groups', {
+      name: '协调群',
+      employeeIds: [staff.employee.id],
+      requestId: randomUUID(),
+    })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    async function login(width, hash) {
+      const context = await browser.newContext({
+        viewport: { width, height: 860 },
+        locale: 'zh-CN',
+        colorScheme: 'light',
+      })
+      assert.ok(
+        (
+          await context.request.post(f.base + '/api/session/login', {
+            data: { password: 'synthetic owner' },
+          })
+        ).ok(),
+      )
+      const page = await context.newPage()
+      page.setDefaultTimeout(13000)
+      await page.goto(f.base + '/' + hash)
+      return page
+    }
+    const desktop = await login(1366, '#conversations'),
+      phone = await login(390, '#groups')
+    const panel = desktop.locator('[data-teloa-pane="directory"]'),
+      dialog = desktop.getByRole('dialog')
+    const create = async () => {
+      await panel.getByRole('button', { name: '添加对话', exact: true }).click()
+      await panel.getByRole('button', { name: '新建分组', exact: true }).click()
+    }
+    await create()
+    await dialog.getByRole('textbox').fill('本周工作')
+    await desktop.keyboard.press('Escape')
+    await create()
+    assert.equal(await dialog.getByRole('textbox').inputValue(), '本周工作')
+    let lost = false
+    const requests = []
+    await desktop.route(f.base + change, async (route) => {
+      const input = route.request().postDataJSON()
+      if (input.change.kind === 'create') {
+        requests.push(input.requestId)
+        if (!lost) {
+          lost = true
+          const committed = await route.fetch()
+          assert.ok(committed.ok())
+          await committed.dispose()
+          return route.abort('connectionreset')
+        }
+      }
+      return route.continue()
+    })
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await dialog.getByRole('alert').waitFor()
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(requests.length, 2)
+    assert.equal(requests[0], requests[1])
+    const folder = panel.getByRole('region', { name: '本周工作', exact: true })
+    const phoneFolder = phone.getByRole('region', { name: '本周工作', exact: true })
+    await phoneFolder.waitFor()
+    const row = panel.locator('[data-session-id="' + chat.id + '"]')
+    await row.getByRole('button', { name: '管理「核对排班安排」', exact: true }).click()
+    await panel.getByRole('button', { name: '移到分组', exact: true }).click()
+    await dialog.getByRole('combobox').selectOption({ label: '本周工作' })
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await folder.getByText('核对排班安排', { exact: true }).waitFor()
+    await phone.getByRole('button', { name: '管理「协调群」', exact: true }).click()
+    await phone.getByRole('button', { name: '移到分组', exact: true }).click()
+    const mobileDialog = phone.getByRole('dialog')
+    await mobileDialog.getByRole('combobox').selectOption({ label: '本周工作' })
+    await mobileDialog.getByRole('button', { name: '保存', exact: true }).click()
+    await phoneFolder.getByRole('button', { name: '协调群', exact: true }).waitFor()
+    const unfiled = panel.getByRole('region', { name: '未分组', exact: true })
+    await folder.locator('[data-session-id="' + chat.id + '"]').dragTo(unfiled)
+    await unfiled.getByText('核对排班安排', { exact: true }).waitFor()
+    await unfiled.locator('[data-session-id="' + chat.id + '"]').dragTo(folder.locator('header'))
+    await folder.getByText('核对排班安排', { exact: true }).waitFor()
+    await folder.getByRole('button', { name: /^本周工作/ }).click()
+    await folder.getByText('核对排班安排', { exact: true }).waitFor({ state: 'hidden' })
+    const search = panel.getByRole('searchbox').or(panel.locator('input'))
+    await search.fill('核对排班')
+    await folder.getByText('核对排班安排', { exact: true }).waitFor()
+    if (process.env.TELOA_UI_EVIDENCE)
+      await panel.screenshot({
+        path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-dialogue-folders.png'),
+        animations: 'disabled',
+      })
+    await search.fill('')
+    await folder.getByText('核对排班安排', { exact: true }).waitFor({ state: 'hidden' })
+    await folder.getByRole('button', { name: '管理「本周工作」', exact: true }).click()
+    await panel.getByRole('button', { name: '重命名分组', exact: true }).click()
+    await dialog.getByRole('textbox').fill('第二份名称')
+    const snap = await f.json('GET', folders)
+    await f.json('POST', change, {
+      requestId: randomUUID(),
+      expectedRevision: snap.revision,
+      change: { kind: 'rename', folderId: snap.folders[0].id, name: '另一台设备的名称' },
+    })
+    await dialog.getByRole('button', { name: '使用最新分组', exact: true }).click()
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    const renamed = panel.getByRole('region', { name: '第二份名称', exact: true })
+    await renamed.getByRole('button', { name: '管理「第二份名称」', exact: true }).click()
+    await panel.getByRole('button', { name: '移除分组', exact: true }).click()
+    await dialog.getByRole('button', { name: '移除分组', exact: true }).click()
+    await panel
+      .getByRole('region', { name: '未分组', exact: true })
+      .getByText('核对排班安排', { exact: true })
+      .waitFor()
+    await phone
+      .getByRole('region', { name: '未分组', exact: true })
+      .getByRole('button', { name: '协调群', exact: true })
+      .click()
+    await phone.waitForURL((url) => url.hash === '#groups?group=' + group.id)
+    await until(
+      () => f.json('GET', folders),
+      (v) => v.folders.length === 0,
+      'folder removed across sessions',
+    )
+  },
+)

@@ -1,3 +1,5 @@
+import { FolderDialogs, FolderSection, EntryFolderMenu } from './FolderControls.tsx'
+import { useDialogueFolders, draggableEntry } from './folder-state.ts'
 import { useOpenEmployeeDialogue } from '../EmployeeChatButton.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
@@ -43,6 +45,7 @@ export function ConversationDirectory({
   onFocus: () => void
   children: ReactNode
 }) {
+  const org = useDialogueFolders(session, revision)
   const employeeChat = useOpenEmployeeDialogue(session)
   const { t, locale, dateTime } = useI18n(),
     input = useRef<HTMLInputElement>(null)
@@ -75,8 +78,74 @@ export function ConversationDirectory({
   }
   const path =
     '/api/work/conversations?' + new URLSearchParams({ query: applied, kind, limit: '50' })
-  const { page, error, more } = useDirectoryPages<ConversationDirectoryItem>(path, revision + retry)
+  const hasFolders = !!org.state?.folders.length
+  const unfiledPath = hasFolders && !applied ? path + '&folder=unfiled' : path
+  const { page, error, more } = useDirectoryPages<ConversationDirectoryItem>(
+    unfiledPath,
+    revision + retry + (org.state?.revision ?? 0),
+  )
   const ready = query.trim() === applied
+  function renderRow(row: ConversationDirectoryItem) {
+    const title =
+      row.title ??
+      (row.employee
+        ? t('conversationDirectory.employeeTitle', { name: row.employee.name })
+        : null) ??
+      (row.isPrimary ? conversationHeaderCopy(locale, 'main') : t('navigation.newConversation'))
+    return (
+      <div
+        key={row.id}
+        {...draggableEntry(org, { kind: 'conversation', id: row.id }, row.folderId)}
+        className={clsx(css.row, directory.row)}
+        data-session-id={row.id}
+        data-active={row.id === selected ? true : undefined}
+      >
+        <button
+          type="button"
+          className={css.open}
+          aria-current={row.id === selected ? 'page' : undefined}
+          onClick={() => open(row.id, row.match?.messageId)}
+        >
+          <span className={css.mailRow}>
+            <EmployeeAvatar assistant={!row.employee} size="sm" />
+            <span className={clsx(css.mailBody, directory.rowBody)}>
+              <span className={css.rowTop}>
+                <strong>{title}</strong>
+                <time
+                  dateTime={row.updatedAt}
+                  title={dateTime(row.updatedAt, {
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                >
+                  {shortTime(row.updatedAt)}
+                </time>
+              </span>
+              {row.employee && (
+                <small>
+                  {[row.employee.name, row.employee.projectTitle].filter(Boolean).join(' · ')}
+                </small>
+              )}
+              {row.match && (
+                <small className={directory.summary}>
+                  {t('workDirectory.contentMatch', { snippet: row.match.snippet })}
+                </small>
+              )}
+            </span>
+          </span>
+        </button>
+        <EntryFolderMenu
+          org={org}
+          entry={{ kind: 'conversation', id: row.id }}
+          title={title}
+          folderId={row.folderId}
+        />
+      </div>
+    )
+  }
   return (
     <section
       data-teloa-pane="directory"
@@ -140,6 +209,13 @@ export function ConversationDirectory({
               {t('navigation.newConversation')}
             </button>
           )}
+          <button
+            type="button"
+            disabled={!org.state || org.busy}
+            onClick={() => org.open({ kind: 'create' })}
+          >
+            {t('folders.create')}
+          </button>
         </DirectoryFilterPopover>
       </div>
       {employeeChat.error && <p role="alert">{t('employeeDialogue.unavailable')}</p>}
@@ -181,7 +257,7 @@ export function ConversationDirectory({
         ) : (
           page && (
             <>
-              {!page.items.length && (
+              {!page.items.length && (!hasFolders || applied) && (
                 <p role="status">
                   {t(
                     query.trim()
@@ -191,64 +267,33 @@ export function ConversationDirectory({
                 </p>
               )}
               <div className={clsx(css.rows, directory.rows)}>
-                {page.items.map((row) => {
-                  const title =
-                    row.title ??
-                    (row.employee
-                      ? t('conversationDirectory.employeeTitle', { name: row.employee.name })
-                      : null) ??
-                    (row.isPrimary
-                      ? conversationHeaderCopy(locale, 'main')
-                      : t('navigation.newConversation'))
+                {org.state?.folders.map((f) => {
+                  const matches = applied ? page.items.filter((row) => row.folderId === f.id) : []
                   return (
-                    <div
-                      key={row.id}
-                      className={clsx(css.row, directory.row)}
-                      data-session-id={row.id}
-                      data-active={row.id === selected ? true : undefined}
+                    <FolderSection
+                      key={f.id}
+                      org={org}
+                      folder={f}
+                      count={applied ? matches.length : f[kind]}
+                      query={applied}
                     >
-                      <button
-                        type="button"
-                        className={css.open}
-                        aria-current={row.id === selected ? 'page' : undefined}
-                        onClick={() => open(row.id, row.match?.messageId)}
-                      >
-                        <span className={css.mailRow}>
-                          <EmployeeAvatar assistant={!row.employee} size="sm" />
-                          <span className={clsx(css.mailBody, directory.rowBody)}>
-                            <span className={css.rowTop}>
-                              <strong>{title}</strong>
-                              <time
-                                dateTime={row.updatedAt}
-                                title={dateTime(row.updatedAt, {
-                                  year: 'numeric',
-                                  month: 'long',
-                                  day: 'numeric',
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              >
-                                {shortTime(row.updatedAt)}
-                              </time>
-                            </span>
-                            {row.employee && (
-                              <small>
-                                {[row.employee.name, row.employee.projectTitle]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                              </small>
-                            )}
-                            {row.match && (
-                              <small className={directory.summary}>
-                                {t('workDirectory.contentMatch', { snippet: row.match.snippet })}
-                              </small>
-                            )}
-                          </span>
-                        </span>
-                      </button>
-                    </div>
+                      {applied ? (
+                        matches.map(renderRow)
+                      ) : f[kind] > 0 ? (
+                        <FiledConversations
+                          path={path + '&folder=' + f.id}
+                          revision={revision + retry + (org.state?.revision ?? 0)}
+                          renderRow={renderRow}
+                        />
+                      ) : (
+                        <p className={folder.empty}>{t('workDirectory.empty.conversationTitle')}</p>
+                      )}
+                    </FolderSection>
                   )
                 })}
+                <FolderSection org={org} count={page.items.length} query={applied}>
+                  {page.items.filter((row) => !hasFolders || !row.folderId).map(renderRow)}
+                </FolderSection>
               </div>
               {page.next && (
                 <button type="button" onClick={() => void more()}>
@@ -259,7 +304,42 @@ export function ConversationDirectory({
           )
         )}
       </div>
+      <FolderDialogs org={org} />
       {children}
     </section>
+  )
+}
+
+function FiledConversations({
+  path,
+  revision,
+  renderRow,
+}: {
+  path: string
+  revision: number
+  renderRow: (item: ConversationDirectoryItem) => ReactNode
+}) {
+  const { t } = useI18n(),
+    [retry, setRetry] = useState(0)
+  const { page, error, more } = useDirectoryPages<ConversationDirectoryItem>(path, revision + retry)
+  if (error)
+    return (
+      <>
+        <RequestStatus error={error} />
+        <button type="button" onClick={() => setRetry((n) => n + 1)}>
+          {t('common.retry')}
+        </button>
+      </>
+    )
+  if (!page) return <RequestStatus />
+  return (
+    <>
+      {page.items.map(renderRow)}
+      {page.next && (
+        <button type="button" onClick={() => void more()}>
+          {t('plan.directory.more')}
+        </button>
+      )}
+    </>
   )
 }
