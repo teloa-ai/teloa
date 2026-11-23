@@ -106,4 +106,8 @@ export const groupsPlugin = {
   },
 }
 
-export { readMemorySource as readGroupMemorySource } from './messages.ts'
+export {
+  readMemorySource as readGroupMemorySource,
+  postMessage as postGroupMessage,
+} from './messages.ts'
+export { groupRecord } from './access.ts'

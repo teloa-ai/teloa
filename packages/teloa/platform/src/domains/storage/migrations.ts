@@ -751,6 +751,14 @@ const migrations = [
     reviewed_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(owner_id,workspace_id,digest));
    CREATE INDEX personal_node_reviews ON personal_node_enrollments(node_id,reviewed_at DESC);`,
   `ALTER TABLE work_handoffs ADD COLUMN final_report_id uuid REFERENCES work_report_versions;`,
+  `ALTER TABLE side_chats ALTER COLUMN parent_id DROP NOT NULL,
+    ADD COLUMN group_id uuid REFERENCES discussion_groups,
+    ADD UNIQUE(group_id,request_id),
+    ADD CHECK(num_nonnulls(parent_id,group_id)=1 AND (group_id IS NULL OR (team_id IS NULL AND employee_id IS NULL AND origin->>'kind'='message')));
+   CREATE INDEX group_side_chats ON side_chats(group_id,position) WHERE group_id IS NOT NULL;
+   CREATE TABLE group_side_returns(group_id uuid NOT NULL REFERENCES discussion_groups,request_id uuid NOT NULL,
+     side_id uuid NOT NULL REFERENCES side_chats,proof text NOT NULL,message_id uuid NOT NULL UNIQUE,
+     PRIMARY KEY(group_id,request_id),FOREIGN KEY(group_id,message_id) REFERENCES discussion_messages(group_id,id));`,
 ]
 
 export async function migrate(client: PoolClient) {

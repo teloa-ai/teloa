@@ -1,5 +1,32 @@
 export const SIDE_CHAT_ROWS = [
   [
+    'side.bringGroup',
+    '带回群聊',
+    '帶回群聊',
+    'Share with group',
+    'グループに共有',
+    '그룹에 공유',
+    'Chia sẻ với nhóm',
+    'Compartir con el grupo',
+    'Partager au groupe',
+    'Mit der Gruppe teilen',
+    'Compartilhar com o grupo',
+  ],
+  [
+    'side.returnedGroup',
+    '所选内容已发到原群。',
+    '所選內容已發到原群。',
+    'Selection shared with the original group.',
+    '選択した内容を元のグループに共有しました。',
+    '선택한 내용을 원래 그룹에 공유했습니다.',
+    'Đã chia sẻ đoạn đã chọn với nhóm ban đầu.',
+    'Selección compartida con el grupo original.',
+    'Extrait partagé avec le groupe d’origine.',
+    'Auswahl mit der ursprünglichen Gruppe geteilt.',
+    'Seleção compartilhada com o grupo original.',
+  ],
+
+  [
     'side.title',
     '私人侧聊',
     '私人側聊',

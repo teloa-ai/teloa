@@ -15,6 +15,7 @@ export interface PickText {
   end: number
 }
 export const SideSelection = createContext<{
+  group: boolean
   pick: (value: PickText) => void
   openList: () => void
 } | null>(null)
@@ -81,7 +82,13 @@ export function QuoteRegion({
           context.pick({ origin, text, ...(span ?? { start: 0, end: 0 }) })
         }}
       >
-        {t(origin.kind === 'return' ? 'side.bring' : 'side.ask')}
+        {t(
+          origin.kind === 'return'
+            ? context.group
+              ? 'side.bringGroup'
+              : 'side.bring'
+            : 'side.ask',
+        )}
       </button>
     </div>
   )

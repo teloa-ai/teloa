@@ -1,4 +1,6 @@
 import type { Context } from 'cordis'
+import type { SideParent } from './parent.ts'
+import type { IncomingMessage } from 'node:http'
 import type { PoolClient } from 'pg'
 import { openSideChat, returnSideText, sideQuestion, type SideQuestion } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
@@ -8,7 +10,7 @@ import { listSides, openSide, returnText, sideCursor, sideHistory, sideRow } fro
 async function ask(
   ctx: Context,
   owner: TeamScope,
-  parent: string,
+  parent: SideParent,
   id: string,
   input: SideQuestion,
 ) {
@@ -52,6 +54,8 @@ async function ask(
           ).rowCount
         )
           throw new HttpError(409, 'side_question_in_progress')
+        if (parent.kind === 'group')
+          return JSON.stringify({ excerpt: side.quote, history: [], question: input.text })
         const { rows } = await c.query<{ role: string; text: string }>(
           'SELECT role,left(body,4096) AS text FROM conversation_messages WHERE conversation_id=$1 ORDER BY sequence DESC LIMIT 12',
           [id],
@@ -71,39 +75,54 @@ async function ask(
 export const sideChatsPlugin = {
   inject: ['http', 'identity', 'database', 'nodes', 'executions', 'workspaceModels', 'teamAccess'],
   apply(ctx: Context) {
-    const list = '/conversations/:parent/side-chats',
-      thread = list + '/:side'
-    ctx.http.route(ctx, 'GET', list, async ({ request, params, url }) => {
-      const owner = await ctx.identity.require(request),
-        before = sideCursor(url.searchParams.get('before'))
-      return ctx.database.transaction((c) => listSides(c, owner, params.parent!, before))
-    })
-    ctx.http.route(ctx, 'POST', list, async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
-        input = openSideChat.safeParse(await jsonBody(request))
-      if (!input.success) throw new HttpError(422, 'invalid_side_source')
-      return openSide(ctx, owner, params.parent!, input.data, () => ctx.identity.require(request))
-    })
-    ctx.http.route(ctx, 'GET', thread, async ({ request, params, url }) => {
-      const owner = await ctx.identity.require(request),
-        before = sideCursor(url.searchParams.get('before'))
-      return ctx.database.transaction((c) =>
-        sideHistory(c, owner, params.parent!, params.side!, before),
-      )
-    })
-    ctx.http.route(ctx, 'POST', thread + '/questions', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
-        input = sideQuestion.safeParse(await jsonBody(request))
-      if (!input.success) throw new HttpError(422, 'invalid_side_question')
-      return ask(ctx, owner, params.parent!, params.side!, input.data)
-    })
-    ctx.http.route(ctx, 'POST', thread + '/return', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
-        input = returnSideText.safeParse(await jsonBody(request))
-      if (!input.success) throw new HttpError(422, 'invalid_side_return')
-      return ctx.database.transaction((c) =>
-        returnText(c, owner, params.parent!, params.side!, input.data),
-      )
-    })
+    for (const kind of ['conversation', 'group'] as const) mount(ctx, kind)
   },
+}
+function mount(ctx: Context, kind: SideParent['kind']) {
+  const list = (kind === 'group' ? '/api/groups' : '/conversations') + '/:parent/side-chats',
+    thread = list + '/:side'
+  const parent = (id: string): SideParent => ({ kind, id })
+  const ownerOf = async (request: IncomingMessage) => {
+    const owner = await ctx.identity.require(request)
+    if (
+      kind === 'group' &&
+      new URL(request.url!, 'http://localhost').searchParams.has('asEmployee')
+    )
+      throw new HttpError(403, 'private_group_question')
+    return owner
+  }
+  ctx.http.route(ctx, 'GET', list, async ({ request, params, url }) => {
+    const owner = await ownerOf(request),
+      before = sideCursor(url.searchParams.get('before'))
+    return ctx.database.transaction((c) => listSides(c, owner, parent(params.parent!), before))
+  })
+  ctx.http.route(ctx, 'POST', list, async ({ request, params }) => {
+    const owner = await ownerOf(request),
+      input = openSideChat.safeParse(await jsonBody(request))
+    if (!input.success) throw new HttpError(422, 'invalid_side_source')
+    return openSide(ctx, owner, parent(params.parent!), input.data, () =>
+      ctx.identity.require(request),
+    )
+  })
+  ctx.http.route(ctx, 'GET', thread, async ({ request, params, url }) => {
+    const owner = await ownerOf(request),
+      before = sideCursor(url.searchParams.get('before'))
+    return ctx.database.transaction((c) =>
+      sideHistory(c, owner, parent(params.parent!), params.side!, before),
+    )
+  })
+  ctx.http.route(ctx, 'POST', thread + '/questions', async ({ request, params }) => {
+    const owner = await ownerOf(request),
+      input = sideQuestion.safeParse(await jsonBody(request))
+    if (!input.success) throw new HttpError(422, 'invalid_side_question')
+    return ask(ctx, owner, parent(params.parent!), params.side!, input.data)
+  })
+  ctx.http.route(ctx, 'POST', thread + '/return', async ({ request, params }) => {
+    const owner = await ownerOf(request),
+      input = returnSideText.safeParse(await jsonBody(request))
+    if (!input.success) throw new HttpError(422, 'invalid_side_return')
+    return ctx.database.transaction((c) =>
+      returnText(ctx, c, owner, parent(params.parent!), params.side!, input.data),
+    )
+  })
 }

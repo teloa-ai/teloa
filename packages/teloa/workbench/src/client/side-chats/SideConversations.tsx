@@ -10,10 +10,12 @@ import css from './AssistantMiniChat.module.css'
 import act from './SideActions.module.css'
 
 function Picker({
+  group,
   value,
   accept,
   busy,
 }: {
+  group: boolean
   value: PickText
   accept: (start: number, end: number) => void
   busy: boolean
@@ -73,7 +75,9 @@ function Picker({
         disabled={busy || !quote.trim() || quote.length > 8192}
         onClick={() => accept(start, end)}
       >
-        {t(value.origin.kind === 'return' ? 'side.bring' : 'side.ask')}
+        {t(
+          value.origin.kind === 'return' ? (group ? 'side.bringGroup' : 'side.bring') : 'side.ask',
+        )}
       </button>
     </div>
   )
@@ -155,10 +159,12 @@ function Directory({
 }
 export function SideConversations({
   parent,
+  group = false,
   session,
   access,
   children,
 }: {
+  group?: boolean
   parent: string | undefined
   session: string
   access: string
@@ -172,7 +178,7 @@ export function SideConversations({
   const opener = useRef<HTMLElement | null>(null),
     dialog = useRef<HTMLDivElement>(null),
     write = useWorkbenchWrite(session, 'side')
-  const path = '/conversations/' + parent + '/side-chats'
+  const path = (group ? '/api/groups/' : '/conversations/') + parent + '/side-chats'
   function show() {
     if (!open)
       opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -231,6 +237,7 @@ export function SideConversations({
       value={
         parent
           ? {
+              group,
               pick: (value) => {
                 show()
                 setPick(value)
@@ -292,6 +299,7 @@ export function SideConversations({
           </header>
           {allowedPick ? (
             <Picker
+              group={group}
               key={JSON.stringify(allowedPick.origin)}
               value={allowedPick}
               accept={(a, b) => void accept(a, b)}
@@ -304,7 +312,7 @@ export function SideConversations({
           )}
           {returned && !allowedPick && (
             <p role="status" className={css.notice}>
-              {t('side.returned')}
+              {t(group ? 'side.returnedGroup' : 'side.returned')}
             </p>
           )}
           {write.error && allowedPick && (
