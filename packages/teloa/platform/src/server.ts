@@ -35,6 +35,9 @@ const identityFile =
   join(homedir(), '.teloa', 'platform', 'node-signing.key')
 const ctx = await createPlatform({
   connectionString,
+  ...(process.env.TELOA_NATIVE_STATE
+    ? { nativeStateDirectory: process.env.TELOA_NATIVE_STATE }
+    : {}),
   credentialMasterFile:
     process.env.TELOA_MASTER_KEY_FILE ?? join(dirname(identityFile), 'credential-master.key'),
   catalog: {
@@ -86,6 +89,29 @@ try {
     if (Boolean(keyFile) !== Boolean(pairingFile))
       throw new Error('Configure both default Node enrollment paths')
     const shutdown = new AbortController()
+    const listeners = [
+      { name: 'platform', host: values.host, port: Number(values.port), prefix: '/' },
+    ]
+    const nodeHost = process.env.TELOA_NODE_INGRESS_HOST,
+      nodePort = process.env.TELOA_NODE_INGRESS_PORT
+    if (nodeHost || nodePort) {
+      if (
+        !nodeHost ||
+        !nodePort ||
+        !Number.isInteger(Number(nodePort)) ||
+        Number(nodePort) < 1 ||
+        Number(nodePort) > 65535
+      )
+        throw new Error('Configure both the Node ingress address and its TCP port')
+      listeners.push({
+        name: 'Node ingress',
+        host: nodeHost,
+        port: Number(nodePort),
+        prefix: '/node/',
+      })
+    }
+    ctx.plugin(workbenchPlugin, { directory: values['web-dir']! })
+    await ctx.lifecycle.flush()
     const enrollment =
       keyFile && pairingFile
         ? publishDefaultPairing(ctx.nodes.registry, keyFile, pairingFile, shutdown.signal)
@@ -95,26 +121,42 @@ try {
         'Default Node enrollment failed. Check the provisioned identity and pairing volume.',
       ),
     )
-    ctx.plugin(workbenchPlugin, { directory: values['web-dir']! })
-    await ctx.lifecycle.flush()
-    const server = createServer((request, response) => void ctx.http.handle(request, response))
-    ctx.http.attachUpgrades(server)
-    server.listen(Number(values.port), values.host)
-    await once(server, 'listening')
-    const address = server.address()
-    if (address && typeof address !== 'string')
-      console.log('Teloa platform listening on ' + address.address + ':' + address.port)
-    const stop = () => {
-      shutdown.abort()
-      ctx.nodes.closeConnections()
-      server.close()
-      server.closeAllConnections()
-    }
+    const servers: ReturnType<typeof createServer>[] = []
+    const stop = () => shutdown.abort()
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
-    await once(server, 'close')
-    shutdown.abort()
-    await enrollment.catch(() => {})
+    try {
+      for (const { name, host, port, prefix } of listeners) {
+        const server = createServer(
+          (request, response) => void ctx.http.handle(request, response, prefix),
+        )
+        ctx.http.attachUpgrades(server, prefix)
+        servers.push(server)
+        server.listen(port, host)
+        await once(server, 'listening')
+        const address = server.address()
+        if (address && typeof address !== 'string')
+          console.log('Teloa ' + name + ' listening on ' + address.address + ':' + address.port)
+      }
+      if (process.connected) process.send?.({ type: 'teloa-platform-ready' })
+      if (!shutdown.signal.aborted) await once(shutdown.signal, 'abort')
+    } finally {
+      process.off('SIGINT', stop)
+      process.off('SIGTERM', stop)
+      shutdown.abort()
+      ctx.nodes.closeConnections()
+      await Promise.all(
+        servers
+          .filter((s) => s.listening)
+          .map((s) => {
+            const closed = once(s, 'close')
+            s.close()
+            s.closeAllConnections()
+            return closed
+          }),
+      )
+      await enrollment.catch(() => {})
+    }
   } else throw new Error('Unknown command: ' + command)
 } finally {
   await ctx.stop()

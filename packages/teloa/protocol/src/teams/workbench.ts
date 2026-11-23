@@ -36,6 +36,7 @@ export interface TeamDetail {
   }[]
 }
 export interface TeamReadiness {
+  nativeInstallation?: { directory: string; shell: 'posix' | 'powershell' }
   online: boolean
   nodeId: string | null
   environmentId: string | null

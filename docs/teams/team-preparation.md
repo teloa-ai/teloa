@@ -32,7 +32,7 @@
 
 需要从外部服务接入业务记录时，可按[只读历史接口](history-feed.md)配置实际来源。接入后可以[核对看板数字与固定版本的证据](record-views-and-evidence.md)。
 
-使用社区版 Compose 启动平台后，打开「员工」，选择团队，展开「准备团队容器」。在部署所在电脑的仓库根目录运行页面给出的命令。自定义 Compose 项目名时加上 `--project 项目名`。
+打开「员工」，选择团队，展开「准备团队容器」。在部署所在电脑的仓库根目录运行页面给出的命令。用 pnpm 启动时，命令带有这次安装的状态目录。使用自定义 Compose 项目名时加上 `--project 项目名`。以下为默认 Compose 示例。[两种启动入口](../deployment/local-startup.md)
 
 ```sh
 pnpm community:team-environment --team <team-id>

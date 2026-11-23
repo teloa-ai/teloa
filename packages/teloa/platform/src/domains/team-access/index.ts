@@ -22,7 +22,7 @@ export const teamAccessPlugin = {
     workspaceModels: { required: true },
     nodes: { required: false },
   },
-  apply(ctx: Context) {
+  apply(ctx: Context, options: { nativeStateDirectory?: string } = {}) {
     const access = new TeamAccess(
       ctx.database,
       ctx.teamResources,
@@ -31,9 +31,17 @@ export const teamAccessPlugin = {
       (client, owner, employeeId) => ctx.parallel('employee-paused', client, owner, employeeId),
     )
     ctx.set('teamAccess', access)
-    ctx.http.route(ctx, 'GET', '/api/teams/:team/readiness', async ({ request, params }) =>
-      access.readiness(await ctx.identity.require(request), params.team!),
-    )
+    ctx.http.route(ctx, 'GET', '/api/teams/:team/readiness', async ({ request, params }) => {
+      const readiness = await access.readiness(await ctx.identity.require(request), params.team!)
+      if (!options.nativeStateDirectory) return readiness
+      return {
+        ...readiness,
+        nativeInstallation: {
+          directory: options.nativeStateDirectory,
+          shell: process.platform === 'win32' ? 'powershell' : 'posix',
+        },
+      }
+    })
     ctx.http.route(ctx, 'GET', '/api/teams/:team/accounts', async ({ request, params }) => ({
       accounts: await access.accounts(await ctx.identity.require(request), params.team!),
     }))

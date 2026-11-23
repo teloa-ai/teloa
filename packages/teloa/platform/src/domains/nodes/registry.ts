@@ -89,12 +89,13 @@ export class NodeRegistry {
   }
   private async deploymentTeam(client: PoolClient, teamId: string) {
     const team = (
-      await client.query<{ workspace_id: string; owner_id: string }>(
-        'SELECT t.workspace_id,w.owner_id FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id::text=$1',
+      await client.query<{ workspace_id: string; owner_id: string; is_example: boolean }>(
+        'SELECT t.workspace_id,w.owner_id,t.is_example FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id::text=$1',
         [teamId],
       )
     ).rows[0]
     if (!team) throw new HttpError(404, 'team_not_found')
+    if (team.is_example) throw new HttpError(409, 'formal_team_required')
     return { userId: team.owner_id, workspace: { id: team.workspace_id } }
   }
   async deploymentEnvironment(teamId: string) {

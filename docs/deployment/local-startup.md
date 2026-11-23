@@ -1,0 +1,28 @@
+# 在本机启动社区版
+
+| 希望助手在哪里工作                 | 从仓库根目录启动                                                |
+| ---------------------------------- | --------------------------------------------------------------- |
+| 当前电脑，可选择本机项目目录       | `pnpm community:start --workspace /path/to/project`             |
+| 助手自己的容器，默认目录为 `/work` | `docker compose -f deploy/community/compose.yaml up -d --build` |
+
+两种入口分别创建自己的安装和数据。业务团队都在各自的工作容器里运行。[启动方式与环境归属](../architecture/foundation/a2-deployment-topology.md#两种平台启动方式a2-d08)
+
+## 用 pnpm 启动
+
+准备项目所需的 Node.js、pnpm 和本机 Docker，从仓库根目录执行 `pnpm install --frozen-lockfile`。启动命令会构建平台、工作台、Worker 和固定版 DSH 的 Node 适配器。若已构建这一版本，可以加 `--no-build`。Docker 提供 PostgreSQL、Temporal 和团队容器。
+
+启动终端会显示电脑名、系统账号、项目目录和工作台地址。首次登录时，在另一个终端运行 `pnpm community:setup-code`，把一次性初始化码填入工作台并设置密码。以后用同一个密码登录。[宿主机权限说明](../architecture/foundation/a2-teloa-node/host-trust.md)
+
+默认工作台地址是 `http://127.0.0.1:3000`。用 `--port` 更改端口，或用 `--host` 显式选择监听地址。团队容器经单独的 Node 端口连接宿主平台。数据库和 Temporal 的宿主端口只绑定回环地址。
+
+安装状态默认在 `~/.teloa/community`。若启动时指定了 `--state /path/to/installation`，获取初始化码时也传同一目录。在工作台添加正式团队后，使用团队详情中的编号准备容器。
+
+```sh
+pnpm community:team-environment --native ~/.teloa/community --team <team-id>
+```
+
+首次准备团队时会选择该安装的 Node 镜像，此后各团队使用同一镜像版本、各自的工作卷。按 Ctrl+C 停止本次本机运行。再次使用同一状态目录启动，可继续原对话，之前运行的团队恢复原配对与工作卷。[打开个人与团队终端](../teams/environment-terminals.md)
+
+## 用 Compose 启动
+
+首次获取初始化码用 `docker compose -f deploy/community/compose.yaml exec -T platform node lib/server.js setup-code`。准备团队时执行 `pnpm community:team-environment --team <team-id>`；如果使用了自定义 Compose 项目名，追加 `--project <name>`。助手默认在独立容器里工作。要在助手对话使用宿主电脑，需要另行配对那个 Node。[为对话选择环境](../teams/conversation-environments.md)

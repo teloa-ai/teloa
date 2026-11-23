@@ -27,6 +27,12 @@ type Grant = {
   tool: string
   revokedAt: string | null
 }
+function prepareTeamCommand(teamId: string, native: TeamReadiness['nativeInstallation']) {
+  const command = 'pnpm community:team-environment --team ' + teamId
+  if (!native) return command
+  const escaped = native.directory.replaceAll("'", native.shell === 'powershell' ? "''" : "'\\''")
+  return command + " --native '" + escaped + "'"
+}
 export default function TeamDirectory({
   owner,
   onSessionRefresh,
@@ -193,11 +199,11 @@ export default function TeamDirectory({
             </details>
           )}
           {!team.isExample && <TeamRules key={team.id} team={team} />}
-          {!data.online && (
+          {!team.isExample && !data.online && (
             <details className={teamCss.notice}>
               <summary>{c('准备团队容器', 'Prepare the team container')}</summary>
               <p>{c('在运行此部署的电脑上执行', 'Run on the computer hosting this deployment')}</p>
-              <code>pnpm community:team-environment --team {team.id}</code>
+              <code>{prepareTeamCommand(team.id, data.nativeInstallation)}</code>
             </details>
           )}
           <div className={rosterCss.tableViewport}>

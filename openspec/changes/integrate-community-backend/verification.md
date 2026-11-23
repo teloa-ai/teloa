@@ -377,3 +377,13 @@ Firefox 在原对话中选段、关闭、刷新、再次打开，模拟平台已
 六个 Firefox 标签页共用一条对话 SSE。一个终端持续生成 32 MiB 输出，浏览器暂停返还额度后，待显示的输出受 64 KiB 窗口限制。此时另一页能发消息、看到回复并批准工作。恢复终端后可以继续输入。本次暂停期间平台测试进程的 RSS 没有增加。用户选定的终端原文可发起私人侧聊，关闭再打开仍在原对话，其他输出没有进入聊天记录。[浏览器用例](../../../tests/community/interactive-terminal-browser.test.mjs) · [操作说明](../../../docs/teams/environment-terminals.md)
 
 `pnpm test:team-environments` 使用本次构建的镜像，在独立 Compose 项目中实测助手和两个团队。三个手动终端的 UID 分别为 1000、0、0，三个 Agent 进程均使用普通工作账号。两个团队和助手分别只能读到自己的工作卷；解除配对后，旧凭据重新登记被拒绝。上述结果覆盖同机 Docker 网络中的独立容器与本机测试进程。另行执行对话环境、配对文件与私人侧聊十五项回归，全部通过。[容器实测](../../../tests/community/team-containers.mjs)
+
+## 2026-11-23 · R07 本机 pnpm 启动与团队容器
+
+在 macOS 和 Docker Desktop 上，`pnpm test:native-installation` 使用独立安装目录启动平台、编排 Worker、本机助手 Node 及容器内的 PostgreSQL 和 Temporal。第一次登录前，启动终端显示实际电脑和系统账号，以及该账号能接触的平台数据、主密钥和 Docker 权限。同一状态目录同时启动第二次会被拒绝。用户的手动 PTY 在选定宿主目录读到了测试文件，固定版 DSH 给本地合成模型的对话请求也包含该目录。[本机启动用例](../../../tests/community/native-installation.test.mjs)
+
+Firefox 在正式团队页面显示了属于该安装的准备命令，带空格和单引号的本机路径可完整引用。两个团队分别经 Docker 内网连入宿主平台的 Node 端口，该端口对登录页和用户 API 返回 404。正常停止再启动后，原密码可登录，助手及两个团队保持原 Node 编号、对话历史和独立工作文件。另在完整 Compose 组合重跑 `pnpm test:team-environments`，助手和两队手动终端的 UID 分别为 1000、0、0。[容器用例](../../../tests/community/team-containers.mjs) · [操作说明](../../../docs/deployment/local-startup.md)
+
+这批验收覆盖 pnpm 的宿主助手和 Compose 的默认助手。Compose 平台另行配对宿主机时的网页确认仍由 R07.1 跟踪。Agent 通过已授权文件工具操作真实文件的覆盖范围在 R07.3 核对，手动终端的结果只证明本人终端的实际账号。
+
+另用全新安装从仓库构建首个团队镜像，两支团队并发准备后使用同一固定镜像。首次登录能读出发行目录里的 114 个条目和只能浏览的版本。已安装镜像的路径亦单独复测。市场版本兼容、工作台市场、团队授权和平台停止共四项回归通过。[市场用例](../../../tests/community/market-compatibility.test.mjs)

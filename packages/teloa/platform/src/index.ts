@@ -89,6 +89,7 @@ export async function createPlatform(options: {
   contentDirectory?: string
   catalog?: CatalogOptions
   credentialMasterFile?: string
+  nativeStateDirectory?: string
 }) {
   const ctx = new PlatformContext()
   ctx.plugin(httpPlugin)
@@ -125,7 +126,10 @@ export async function createPlatform(options: {
     ctx.plugin(sideChatsPlugin)
     ctx.plugin(trackedMaterialsPlugin)
   }
-  ctx.plugin(teamAccessPlugin)
+  ctx.plugin(
+    teamAccessPlugin,
+    options.nativeStateDirectory ? { nativeStateDirectory: options.nativeStateDirectory } : {},
+  )
   ctx.plugin(projectsPlugin)
   ctx.plugin(sourcesPlugin)
   ctx.plugin(visibilityPlugin)

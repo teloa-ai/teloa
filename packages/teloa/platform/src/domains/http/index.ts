@@ -60,9 +60,10 @@ export class Router {
       this.upgrades.delete(path)
     })
   }
-  attachUpgrades(server: Server) {
+  attachUpgrades(server: Server, prefix = '/') {
     server.on('upgrade', (request, socket, head) => {
-      const handler = this.upgrades.get(request.url ?? '')
+      const path = request.url ?? ''
+      const handler = path.startsWith(prefix) && this.upgrades.get(path)
       if (!handler) {
         socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
         return
@@ -88,9 +89,10 @@ export class Router {
     })
   }
 
-  async handle(request: IncomingMessage, response: ServerResponse) {
+  async handle(request: IncomingMessage, response: ServerResponse, prefix = '/') {
     try {
       const url = new URL(request.url ?? '/', 'http://platform.invalid')
+      if (!url.pathname.startsWith(prefix)) throw new HttpError(404, 'not_found')
       for (const route of this.routes.values()) {
         if (route.method !== request.method) continue
         const match = route.pattern.exec(url.pathname)
