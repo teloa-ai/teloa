@@ -706,6 +706,9 @@ export class TeloaNode {
         executionId: id,
         conversationId: input.conversationId,
         ...(command.place ? { workspace: command.place.directory } : {}),
+        ...(!command.questionOnly && !this.pairing.binding.teamId && command.place
+          ? { environmentTools: ['read-files', 'edit-files', 'shell'] as const }
+          : {}),
         text: command.questionOnly
           ? input.text
           : formatAssistantInput(

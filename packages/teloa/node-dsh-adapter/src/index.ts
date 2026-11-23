@@ -35,6 +35,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   run.answerQuestion = async (turn) => {
     if (
       'materials' in turn ||
+      'environmentTools' in turn ||
       'sharedFiles' in turn ||
       'nativeSessionId' in turn ||
       'workspace' in turn
@@ -65,6 +66,17 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
   const model = turn.model,
     custom = model?.provider === 'openai-compatible'
   const policy = turn.backoff ?? defaultModelBackoff
+  const environmentTools = turn.environmentTools ?? []
+  const nativeTools = environmentTools.flatMap((capability) => {
+    switch (capability) {
+      case 'read-files':
+        return ['read', 'read_image', 'glob', 'grep']
+      case 'edit-files':
+        return ['write', 'edit']
+      case 'shell':
+        return [process.platform === 'win32' ? 'pwsh' : 'bash']
+    }
+  })
   const retryPolicy = {
     mode: 'normal',
     maxRetries: policy.maxRetries,
@@ -131,6 +143,7 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
                 ...(question ? { questionOnly: true } : {}),
                 allowedTools: [
                   ...(options.allowedTools ?? []),
+                  ...nativeTools,
                   ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
                 ],
                 ...(turn.onModelAttempt ? { modelAttempts: true } : {}),
@@ -153,6 +166,15 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
         PATH: process.env.PATH,
         DSH_HOME: home,
         DSH_TELEMETRY_DISABLED: '1',
+        ...(nativeTools.length
+          ? {
+              DSH_PERMISSION_MODE: 'danger-full-access',
+              ...(process.env.HOME ? { HOME: process.env.HOME } : {}),
+              ...(process.platform === 'win32' && process.env.USERPROFILE
+                ? { USERPROFILE: process.env.USERPROFILE }
+                : {}),
+            }
+          : {}),
         // The pinned SDK requires a nonempty constructor key. Its null header override omits
         // Authorization on the wire for a route explicitly configured without a credential.
         ...(custom

@@ -1,6 +1,7 @@
 /** The runtime adapter receives only the previously bound conversation and the current turn. */
 export interface ChatTurn {
   workspace?: string
+  environmentTools?: readonly ('read-files' | 'edit-files' | 'shell')[]
   backoff?: import('../models/index.ts').ModelBackoff
   onModelAttempt?: (attempt: import('./model-attempts.ts').ModelAttempt) => void
   model?: import('./team-work.ts').RuntimeModel
@@ -25,7 +26,7 @@ export interface ChatTurn {
 }
 export type QuestionTurn = Omit<
   ChatTurn,
-  'workspace' | 'nativeSessionId' | 'materials' | 'sharedFiles'
+  'workspace' | 'environmentTools' | 'nativeSessionId' | 'materials' | 'sharedFiles'
 >
 export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   answerQuestion?: (turn: QuestionTurn) => Promise<string>

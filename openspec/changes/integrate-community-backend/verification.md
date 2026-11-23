@@ -455,3 +455,9 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R06 单个团队的配置
 
 [两个团队和独立接收端的实测](verification/team-presentations.md)覆盖正式团队配置、看板下钻、撤权、设置历史及跨部署导入。资源新增与采用、部署内个人设置另有各自的联验记录。
+
+## R07 私人主聊的文件和 Shell 工具
+
+2026-11-23，在 macOS 用普通网页消息接口派发到已配对的 Teloa Node。固定版 DSH 从选定项目读取标记，在测试账号的另一个临时目录创建并修改报告，再运行 Shell 返回实际工作目录。平台托管的合成模型密钥只供模型请求使用，Shell 子进程的两个模型密钥变量均为空。重复提交同一消息返回原执行。随后从这条消息选段问侧聊，模型的工具列表为空，文件保持原版本。[主聊与侧聊实测](../../../tests/community/personal-environment-tools.test.mjs)
+
+`pnpm test:conversation-environments` 通过 8 项，包含 Firefox 切换项目、不同机器的同名文件及员工的团队目录。用 `node --test --test-concurrency=1 tests/community/employee-material-execution.test.mjs tests/community/side-question-driver.test.mjs` 验证员工只得到已授予的资料工具、强行给侧聊配置 Shell 时也无法启动调用。另跑 4 个相邻测试文件共 12 项，覆盖断线、配置切换与来源撤权。此次使用本机合成模型端点驱动真实 DSH。Windows PowerShell 和团队受管程序的安装、启用与隔离仍需各自验收。

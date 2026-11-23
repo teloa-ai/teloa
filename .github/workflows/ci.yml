@@ -158,6 +158,9 @@ jobs:
       - name: Verify model selection and credential scope with the fixed DSH engine
         if: matrix.suite == 'bindings' && matrix.shard == 2
         run: pnpm test:execution-models
+      - name: Exercise environment selection and private assistant tools with the fixed engine
+        if: matrix.suite == 'bindings' && matrix.shard == 4
+        run: pnpm test:conversation-environments
       - name: Verify project leadership and membership changes in Firefox
         if: matrix.suite == 'bindings' && matrix.shard == 1
         run: pnpm test:projects

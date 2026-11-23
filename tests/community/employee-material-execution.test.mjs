@@ -77,6 +77,7 @@ test(
         for await (const part of req) parts.push(part)
         const input = JSON.parse(Buffer.concat(parts).toString('utf8'))
         const tools = input.tools?.map((x) => x.function.name) ?? []
+        assert.ok(!tools.some((name) => ['read', 'write', 'edit', 'bash', 'pwsh'].includes(name)))
         const replies = input.messages.filter((m) => m.role === 'tool')
         const contents = JSON.stringify(replies.at(-1)?.content)
         calls.push({ tools, step: replies.length })

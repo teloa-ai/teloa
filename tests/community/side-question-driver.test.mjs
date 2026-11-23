@@ -115,6 +115,10 @@ test(
       driver.answerQuestion({ ...turn(), nativeSessionId: 'main-session' }),
       /invalid_question_context/,
     )
+    await assert.rejects(
+      driver.answerQuestion({ ...turn(), environmentTools: ['shell'] }),
+      /invalid_question_context/,
+    )
     assert.equal(seen.length, count)
   },
 )
