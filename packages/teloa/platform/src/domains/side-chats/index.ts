@@ -4,6 +4,7 @@ import type { IncomingMessage } from 'node:http'
 import type { PoolClient } from 'pg'
 import { openSideChat, returnSideText, sideQuestion, type SideQuestion } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { requireActiveParent } from '../employee-dialogues/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { listSides, openSide, returnText, sideCursor, sideHistory, sideRow } from './store.ts'
 
@@ -14,7 +15,12 @@ async function ask(
   id: string,
   input: SideQuestion,
 ) {
-  const read = (c: PoolClient) => sideRow(c, owner, parent, id)
+  const read = async (c: PoolClient) => {
+    const row = await sideRow(c, owner, parent, id)
+    if (parent.kind === 'conversation' && row.employeeId)
+      await requireActiveParent(c, owner, parent.id)
+    return row
+  }
   const side = await ctx.database.transaction(read)
   const run = await ctx.executions.start(
     owner,
@@ -32,6 +38,7 @@ async function ask(
     },
     (node) => ctx.nodes.supportsModelAttempts(node),
     {
+      kind: 'question',
       authorize: async (c) => {
         await read(c)
       },

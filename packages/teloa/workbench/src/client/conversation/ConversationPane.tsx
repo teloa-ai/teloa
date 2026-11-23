@@ -148,9 +148,16 @@ export function ConversationPane({
     }
     if (nearEnd.current) el.scrollTop = el.scrollHeight
   }, [home, chat.id, chat.messages, chat.preview, locationRevision])
+  const unavailableEmployee = chat.place.data?.employee?.available === false
   const status =
-    chat.error || (['failed', 'cancelled', 'needs-review'].includes(chat.state) ? chat.state : '')
+    chat.error ||
+    (unavailableEmployee ? 'employee_unavailable' : '') ||
+    (['failed', 'cancelled', 'needs-review'].includes(chat.state) ? chat.state : '')
   const modelProblems: Record<string, string> = {
+    employee_unavailable: t('employeeDialogue.unavailable'),
+    employee_not_project_member: t('employeeDialogue.unavailable'),
+    project_archived: t('employeeDialogue.unavailable'),
+    node_employee_dialogue_capability_required: t('place.upgrade'),
     context_revision_changed: t('place.changed'),
     node_workspace_capability_required: t('place.upgrade'),
     environment_profile_pending: t('place.profilePending'),
@@ -163,7 +170,10 @@ export function ConversationPane({
     model_result_unconfirmed: t('workspaceModel.unconfirmed'),
     execution_model_unavailable: t('workspaceModel.checkPrimary'),
   }
-  const modelProblem = modelProblems[chat.error || chat.executionReason || '']
+  const modelProblem =
+    modelProblems[
+      chat.error || chat.executionReason || (unavailableEmployee ? 'employee_unavailable' : '')
+    ]
   const zh = locale.startsWith('zh')
   const problems: Record<string, string> = zh
     ? {
@@ -315,7 +325,7 @@ export function ConversationPane({
                         !chat.sending &&
                         !changingPlace &&
                         !!chat.place.data &&
-                        !chat.place.data.fixed
+                        (!chat.place.data.fixed || Boolean(chat.place.data.employee?.available))
                       }
                       hero={hero}
                       suggestion={

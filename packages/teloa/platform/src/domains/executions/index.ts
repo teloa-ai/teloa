@@ -26,6 +26,24 @@ import type { FileStore } from '../files/index.ts'
 import { receiveTurn, blockTurn, type TurnState } from '../work-queue/index.ts'
 
 type Scope = { userId: string; workspace: { id: string } }
+type ConversationPolicy = {
+  authorize: (client: PoolClient) => Promise<void>
+  model: (client: PoolClient) => Promise<string | null>
+} & (
+  | { kind: 'question'; prompt: (client: PoolClient) => Promise<string> }
+  | { kind: 'employee'; employeeId: string }
+)
+interface PeerCapabilities {
+  operations: boolean
+  teamWork: boolean
+  teamActions: boolean
+  personalModels: boolean
+  modelAttempts: boolean
+  workspace: boolean
+  questions: boolean
+  questionModels: boolean
+  employeeDialogues: boolean
+}
 type Ack = Extract<ControlFrame, { type: 'ack' }>
 type Delta = Extract<ControlFrame, { type: 'messageDelta' }>
 type Snapshot = Extract<ControlFrame, { type: 'snapshot' }>
@@ -99,14 +117,10 @@ export class Executions {
       modelId: string | null,
     ) => Promise<{ target: Binding; place: ExecutionPlace | undefined }>,
     acceptsPolicy: (nodeId: string) => boolean,
-    question?: {
-      authorize: (client: PoolClient) => Promise<void>
-      prompt: (client: PoolClient) => Promise<string>
-      model: (client: PoolClient) => Promise<string | null>
-    },
+    policy?: ConversationPolicy,
   ) {
     return this.db.transaction(async (client) => {
-      if (question) await question.authorize(client)
+      if (policy) await policy.authorize(client)
       else await requireConversation(client, scope, conversationId)
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
         conversationId + ':' + requestId,
@@ -127,18 +141,21 @@ export class Executions {
           throw new HttpError(409, 'request_conflict')
         return response(prior)
       }
-      const primary = question ? null : await this.models.primary(client, scope)
+      const primary = policy ? null : await this.models.primary(client, scope)
       if (primary && !primary.available) throw new HttpError(409, 'execution_model_unavailable')
-      const modelId = question ? await question.model(client) : (primary?.id ?? null)
-      const basics = question ? null : await this.profiles.forWork(client, scope)
-      const prompt = question
-        ? await question.prompt(client)
-        : basics
-          ? 'Current owner settings (quoted metadata): ' +
-            JSON.stringify(basics) +
-            '\n\nUser message:\n' +
-            text
-          : text
+      const modelId = policy ? await policy.model(client) : (primary?.id ?? null)
+      if (policy?.kind === 'employee' && !modelId)
+        throw new HttpError(409, 'employee_binding_missing')
+      const basics = policy ? null : await this.profiles.forWork(client, scope)
+      const prompt =
+        policy?.kind === 'question'
+          ? await policy.prompt(client)
+          : basics
+            ? 'Current owner settings (quoted metadata): ' +
+              JSON.stringify(basics) +
+              '\n\nUser message:\n' +
+              text
+            : text
       const { target, place } = await resolve(client, modelId)
       const backoff = await this.models.policyForNode(client, scope, acceptsPolicy(target.nodeId))
       // Lock the real binding through admission so revocation cannot race ownership validation.
@@ -150,7 +167,7 @@ export class Executions {
           scope.userId,
           scope.workspace.id,
           target.environmentId,
-          question ? target.teamId : null,
+          policy ? target.teamId : null,
         ],
       )
       if (!bound.rowCount) throw new HttpError(409, 'environment_unavailable')
@@ -162,17 +179,27 @@ export class Executions {
         executionId: id,
         commandId: randomUUID(),
         binding: target,
-        ...(question ? { questionOnly: true as const } : {}),
+        ...(policy?.kind === 'question' ? { questionOnly: true as const } : {}),
         ...(place ? { place } : {}),
         ...(backoff ? { modelBackoff: backoff } : {}),
-        action: {
-          kind: 'start',
-          conversationId,
-          inputMessageId: inputId,
-          replyMessageId: replyId,
-          ...(modelId ? { modelAccountId: modelId } : {}),
-          text: prompt,
-        },
+        action:
+          policy?.kind === 'employee' && modelId
+            ? {
+                kind: 'employeeDialogue',
+                conversationId,
+                inputMessageId: inputId,
+                replyMessageId: replyId,
+                employeeId: policy.employeeId,
+                modelAccountId: modelId,
+              }
+            : {
+                kind: 'start',
+                conversationId,
+                inputMessageId: inputId,
+                replyMessageId: replyId,
+                ...(modelId ? { modelAccountId: modelId } : {}),
+                text: prompt,
+              },
       }
       await saveExecutionMessage(client, {
         workspaceId: scope.workspace.id,
@@ -201,7 +228,12 @@ export class Executions {
       try {
         encodeControl(command)
       } catch (error) {
-        if (!(error instanceof ControlError) || error.closeCode !== 1009) throw error
+        if (
+          command.action.kind !== 'start' ||
+          !(error instanceof ControlError) ||
+          error.closeCode !== 1009
+        )
+          throw error
         const file = await this.files.publish(
           client,
           target,
@@ -254,15 +286,8 @@ export class Executions {
   async dispatch(
     b: Binding,
     id: string,
-    knownByNode = false,
-    allowOperation = true,
-    allowTeamWork = false,
-    allowTeamAction = false,
-    allowPersonalModel = false,
-    allowModelAttempts = false,
-    allowWorkspace = false,
-    allowQuestion = false,
-    allowQuestionModel = false,
+    knownByNode: boolean,
+    peer: PeerCapabilities,
   ): Promise<ControlFrame | undefined> {
     return this.db.transaction(async (client) => {
       const run = await this.locked(client, b, id)
@@ -276,6 +301,28 @@ export class Executions {
         }>('SELECT * FROM execution_commands WHERE execution_id=$1 ORDER BY id LIMIT 1', [id])
       ).rows[0]
       if (!row) return
+      if (row.payload.action.kind === 'employeeDialogue' || row.payload.questionOnly) {
+        const inactive = await client.query(
+          `SELECT 1 FROM employee_dialogues d WHERE d.conversation_id=
+          COALESCE((SELECT parent_id FROM side_chats WHERE id=$1),$1) AND NOT EXISTS(SELECT 1 FROM active_employee_dialogues live WHERE live.conversation_id=d.conversation_id)`,
+          [run.conversation_id],
+        )
+        if (inactive.rowCount) {
+          if (row.first_dispatch)
+            return { type: 'reconcile', executionId: id, through: Number(run.through_seq) }
+          await client.query(
+            "UPDATE executions SET state='cancelled',review_reason='employee_dialogue_unavailable' WHERE id=$1",
+            [id],
+          )
+          await appendWorkbenchChange(client, b.workspaceId, {
+            kind: 'executionChanged',
+            conversationId: run.conversation_id,
+            executionId: id,
+            state: 'cancelled',
+          })
+          return
+        }
+      }
       if (row.payload.questionOnly) {
         const review = (
           await client.query<{ active: boolean; inactive_reason: string }>(
@@ -296,15 +343,21 @@ export class Executions {
         }
       }
       const capabilityProblem =
-        row.payload.questionOnly && !allowQuestion
-          ? 'node_question_capability_required'
-          : row.payload.place && !allowWorkspace
-            ? 'node_workspace_capability_required'
-            : (run.model_account_id &&
-                  !(row.payload.questionOnly ? allowQuestionModel : allowPersonalModel)) ||
-                (row.payload.modelBackoff && !allowModelAttempts)
-              ? 'node_model_capability_required'
-              : null
+        row.payload.action.kind === 'employeeDialogue' && !peer.employeeDialogues
+          ? 'node_employee_dialogue_capability_required'
+          : row.payload.questionOnly && !peer.questions
+            ? 'node_question_capability_required'
+            : row.payload.place && !peer.workspace
+              ? 'node_workspace_capability_required'
+              : (run.model_account_id &&
+                    !(row.payload.action.kind === 'employeeDialogue'
+                      ? peer.employeeDialogues
+                      : row.payload.questionOnly
+                        ? peer.questionModels
+                        : peer.personalModels)) ||
+                  (row.payload.modelBackoff && !peer.modelAttempts)
+                ? 'node_model_capability_required'
+                : null
       if (capabilityProblem) {
         // An older peer cannot drop the model or directory already chosen for this execution.
         if (!row.first_dispatch && run.review_reason !== capabilityProblem) {
@@ -324,15 +377,16 @@ export class Executions {
       }
       if (
         (row.payload.action.kind === 'prepareOperation' &&
-          !(row.payload.action.route === 'team' ? allowTeamAction : allowOperation)) ||
-        (row.payload.action.kind === 'teamWork' && !allowTeamWork)
+          !(row.payload.action.route === 'team' ? peer.teamActions : peer.operations)) ||
+        (row.payload.action.kind === 'teamWork' && !peer.teamWork)
       )
         return
       if (!row.first_dispatch) {
         if (
           run.review_reason === 'node_model_capability_required' ||
           run.review_reason === 'node_workspace_capability_required' ||
-          run.review_reason === 'node_question_capability_required'
+          run.review_reason === 'node_question_capability_required' ||
+          run.review_reason === 'node_employee_dialogue_capability_required'
         )
           await client.query('UPDATE executions SET review_reason=NULL WHERE id=$1', [id])
         await client.query('UPDATE execution_commands SET first_dispatch=now() WHERE id=$1', [

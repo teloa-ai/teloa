@@ -49,6 +49,7 @@ export interface EnvironmentChoice {
   profile: EnvironmentProfile | null
 }
 export interface ConversationPlace {
+  employee?: import('./employee-dialogues.ts').DialogueEmployee
   revision: number
   fixed: boolean
   teamId: string | null

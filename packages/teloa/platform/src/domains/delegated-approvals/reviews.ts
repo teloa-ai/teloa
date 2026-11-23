@@ -177,6 +177,7 @@ async function ask(ctx: Context, q: Question) {
       },
       (node) => ctx.nodes.supportsModelAttempts(node),
       {
+        kind: 'question',
         authorize: async (c) => {
           await verify(c)
         },

@@ -7,6 +7,8 @@ import { storagePlugin } from './domains/storage/index.ts'
 import { sideChatsPlugin } from './domains/side-chats/index.ts'
 import { terminalsPlugin } from './domains/terminals/index.ts'
 import { voicePlugin } from './domains/voice/index.ts'
+import { conversationMessagingPlugin } from './domains/conversation-messaging/index.ts'
+import { employeeDialoguesPlugin } from './domains/employee-dialogues/index.ts'
 import { conversationsPlugin } from './domains/conversations/index.ts'
 import { nodesPlugin } from './domains/nodes/index.ts'
 import { environmentsPlugin } from './domains/environments/index.ts'
@@ -116,6 +118,7 @@ export async function createPlatform(options: {
   ctx.plugin(memoryAuxiliaryPlugin)
   ctx.plugin(briefingsPlugin)
   ctx.plugin(conversationsPlugin)
+  ctx.plugin(employeeDialoguesPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
   ctx.plugin(catalogPlugin, options.catalog ?? {})
   ctx.plugin(resourcesPlugin)
   ctx.plugin(handoffRulesPlugin)
@@ -138,6 +141,7 @@ export async function createPlatform(options: {
     ctx.plugin(personalModelPlugin, { key: options.nodeSigningKey })
     ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
     ctx.plugin(environmentsPlugin)
+    ctx.plugin(conversationMessagingPlugin)
     ctx.plugin(terminalsPlugin, options.publicOrigin ? { publicOrigin: options.publicOrigin } : {})
     ctx.plugin(sideChatsPlugin)
     ctx.plugin(delegatedApprovalsPlugin)

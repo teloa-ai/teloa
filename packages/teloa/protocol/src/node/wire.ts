@@ -98,6 +98,14 @@ const command = z.strictObject({
       modelAccountId: id.optional(),
       text: z.string().min(1),
     }),
+    z.strictObject({
+      kind: z.literal('employeeDialogue'),
+      conversationId: id,
+      inputMessageId: id,
+      replyMessageId: id,
+      employeeId: id,
+      modelAccountId: id,
+    }),
     z.strictObject({ kind: z.literal('cancel') }),
     z.strictObject({
       kind: z.literal('teamWork'),

@@ -223,6 +223,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       const entry = value.change
       if (
         entry.kind === 'nodeAvailabilityChanged' ||
+        entry.kind === 'projectChanged' ||
+        entry.kind === 'workChanged' ||
         (entry.kind === 'conversationPlaceChanged' && entry.conversationId === row.current?.id)
       )
         refreshPlace()

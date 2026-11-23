@@ -1,3 +1,4 @@
+import { EmployeeChatButton } from '../conversation/EmployeeChatButton.tsx'
 import { useState } from 'react'
 import clsx from 'clsx'
 import { ArrowLeft, CalendarDays, FolderKanban, Plus, RefreshCw } from 'lucide-react'
@@ -157,7 +158,14 @@ export default function ProjectsPage({
                 <ul>
                   {project.members.map((m) => (
                     <li key={m.id}>
-                      {m.teamName} · {m.name}
+                      {m.teamName} · {m.name}{' '}
+                      <EmployeeChatButton
+                        session={owner.sessionId}
+                        team={m.teamId}
+                        employee={m.id}
+                        name={m.name}
+                        project={project.id}
+                      />
                     </li>
                   ))}
                 </ul>

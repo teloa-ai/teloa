@@ -196,6 +196,9 @@ jobs:
       - name: Verify conversation search and task sources with the Node offline
         if: matrix.suite == 'bindings' && matrix.shard == 2
         run: pnpm test:conversation-directory
+      - name: Verify direct employee and project conversations on their assigned Node
+        if: matrix.suite == 'bindings' && matrix.shard == 2
+        run: pnpm test:employee-dialogues
       - name: Verify calendar plans through the workbench, Temporal and a team Node
         if: matrix.suite == 'bindings' && matrix.shard == 4
         run: pnpm test:scheduled-plans

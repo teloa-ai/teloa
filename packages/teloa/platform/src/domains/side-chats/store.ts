@@ -10,6 +10,7 @@ import type {
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { saveExecutionMessage } from '../conversations/index.ts'
+import { requireActiveParent } from '../employee-dialogues/index.ts'
 import { selection } from '../environments/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
@@ -108,13 +109,16 @@ async function openingTarget(
     }
   if (!place.teamId || !environment || environment !== place.environmentId)
     throw new HttpError(409, 'employee_environment_fixed')
-  const employee = (
-    await c.query<{ id: string }>(
-      `SELECT a.employee_id AS id FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id
+  if (place.employee) await requireActiveParent(c, owner, parent.id)
+  const employee =
+    place.employee ??
+    (
+      await c.query<{ id: string }>(
+        `SELECT a.employee_id AS id FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id
     JOIN visible_teams d ON d.id=t.team_id AND d.workspace_id=$3 WHERE t.conversation_id=$1 AND t.team_id=$2`,
-      [parent.id, place.teamId, owner.workspace.id],
-    )
-  ).rows[0]
+        [parent.id, place.teamId, owner.workspace.id],
+      )
+    ).rows[0]
   if (!employee) throw new HttpError(404, 'side_source_unavailable')
   return {
     target: await ctx.nodes.registry.boundTarget(c, owner, environment, place.teamId),
@@ -270,6 +274,7 @@ export async function returnText(
     if (prior.proof !== proof) throw new HttpError(409, 'request_conflict')
     return { messageId: prior.messageId }
   }
+  if (!group) await requireActiveParent(c, owner, parent.id)
   const found = await c.query(
     'SELECT 1 FROM conversation_messages WHERE conversation_id=$1 AND id=$2 AND strpos(body,$3)>0 FOR SHARE',
     [id, input.messageId, input.text],
@@ -302,5 +307,17 @@ export async function returnText(
       ',request_id,side_id,proof,message_id)VALUES($1,$2,$3,$4,$5)',
     [parent.id, input.requestId, id, proof, messageId],
   )
+  if (!group)
+    await c.query(
+      `UPDATE side_returns received SET employee_context=CASE WHEN s.origin->>'kind' IN ('file','terminal')
+      THEN 'environment:'||s.environment_id::text||':'||coalesce(member.membership_id::text,'') ELSE coalesce(used.context_digest,earlier.employee_context) END
+    FROM side_chats s JOIN employee_dialogues d ON d.conversation_id=s.parent_id
+    LEFT JOIN project_members member ON member.project_id=d.project_id AND member.employee_id=d.employee_id
+    LEFT JOIN conversation_messages original ON original.conversation_id=s.parent_id AND original.id=(s.origin->>'messageId')::uuid
+    LEFT JOIN employee_dialogue_inputs used ON used.execution_id=original.execution_id
+    LEFT JOIN side_returns earlier ON earlier.message_id=original.id AND earlier.parent_id=s.parent_id
+    WHERE received.message_id=$1 AND received.side_id=s.id`,
+      [messageId],
+    )
   return { messageId }
 }

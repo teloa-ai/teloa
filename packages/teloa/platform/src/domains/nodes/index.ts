@@ -4,6 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { personalEnrollmentRoutes } from './personal-enrollment.ts'
 import {
   chatCapability,
+  employeeDialogueCapability,
   questionCapability,
   questionModelCapability,
   workspaceCapability,
@@ -40,7 +41,6 @@ import {
 } from '@teloa/protocol/node'
 import { jsonBody, HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
-import { assistantMessageInput } from '@teloa/protocol'
 import { SpeechRequests } from './speech.ts'
 import { speechCapability } from '@teloa/protocol/node'
 import type { Executions } from '../executions/index.ts'
@@ -49,7 +49,6 @@ import { OutgoingNodes } from './outgoing.ts'
 import { WorkingFileReads } from './working-files.ts'
 import { TerminalChannels } from './terminal-channels.ts'
 import { DirectoryQueries } from './directory.ts'
-import { selection, executionPlaceFor } from '../environments/index.ts'
 import { authorizeOperation, markDisconnectedOperations } from '../orchestration/index.ts'
 import type { Database } from '../storage/index.ts'
 import type { FileStore } from '../files/index.ts'
@@ -72,6 +71,7 @@ export class NodeGateway {
   private readonly personalModels = new WeakSet<WebSocket>()
   private readonly modelAttempts = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
+  private readonly employeeDialogues = new WeakSet<WebSocket>()
   private readonly questions = new WeakSet<WebSocket>()
   private readonly questionModels = new WeakSet<WebSocket>()
   private readonly acceptsStops = new WeakSet<WebSocket>()
@@ -134,6 +134,10 @@ export class NodeGateway {
     authorize: () => Promise<void>,
   ) {
     return this.speech.run(this.socketFor(nodeId), conversationId, audio, signal, authorize)
+  }
+  supportsEmployeeDialogue(nodeId: string) {
+    const socket = this.socketFor(nodeId)
+    return !!socket && this.employeeDialogues.has(socket)
   }
   supportsQuestion(nodeId: string, model = false) {
     const socket = this.socketFor(nodeId)
@@ -270,6 +274,9 @@ export class NodeGateway {
           ...(!pairing.binding.teamId && hello.capabilities.includes(speechCapability)
             ? [speechCapability]
             : []),
+          ...(pairing.binding.teamId && hello.capabilities.includes(employeeDialogueCapability)
+            ? [employeeDialogueCapability]
+            : []),
           ...(hello.capabilities.includes(questionCapability)
             ? [
                 questionCapability,
@@ -353,6 +360,8 @@ export class NodeGateway {
       const previous = this.connected.get(hello.nodeId)
       if (negotiated.capabilities.includes(speechCapability))
         this.speech.enable(socket, pairing, expected?.origin)
+      if (negotiated.capabilities.includes(employeeDialogueCapability))
+        this.employeeDialogues.add(socket)
       if (negotiated.capabilities.includes(questionCapability)) this.questions.add(socket)
       if (negotiated.capabilities.includes(questionModelCapability)) this.questionModels.add(socket)
       if (negotiated.capabilities.includes(workingFileCapability))
@@ -426,19 +435,17 @@ export class NodeGateway {
   private async deliver(pairing: Pairing, id: string, known = false) {
     const socket = this.socketFor(pairing.binding.nodeId)
     if (!socket) return
-    const frame = await this.executions.dispatch(
-      pairing.binding,
-      id,
-      known,
-      this.toolsEnabled.has(socket),
-      this.workers.has(socket),
-      this.teamActions.has(socket),
-      this.personalModels.has(socket),
-      this.modelAttempts.has(socket),
-      this.directories.supported(socket),
-      this.questions.has(socket),
-      this.questionModels.has(socket),
-    )
+    const frame = await this.executions.dispatch(pairing.binding, id, known, {
+      operations: this.toolsEnabled.has(socket),
+      teamWork: this.workers.has(socket),
+      teamActions: this.teamActions.has(socket),
+      personalModels: this.personalModels.has(socket),
+      modelAttempts: this.modelAttempts.has(socket),
+      workspace: this.directories.supported(socket),
+      questions: this.questions.has(socket),
+      questionModels: this.questionModels.has(socket),
+      employeeDialogues: this.employeeDialogues.has(socket),
+    })
     if (
       frame?.type === 'command' &&
       frame.action.kind === 'prepareOperation' &&
@@ -578,48 +585,6 @@ export const nodesPlugin = {
       await nodes.registry.revoke(await ctx.identity.require(request), params.id!)
       nodes.disconnect(params.id!)
       return { revoked: true }
-    })
-    ctx.http.route(ctx, 'POST', '/conversations/:id/messages', async ({ request, params }) => {
-      const scope = await ctx.identity.require(request)
-      const parsed = assistantMessageInput.safeParse(await jsonBody(request))
-      if (!parsed.success) throw new HttpError(400, 'invalid_assistant_message')
-      const { requestId, text, environmentId, contextRevision } = parsed.data
-      const run = await ctx.executions.start(
-        scope,
-        params.id!,
-        requestId,
-        text,
-        environmentId ?? null,
-        contextRevision ?? null,
-        async (client, modelId) => {
-          const context = await selection(client, scope, params.id!)
-          if (context.fixed) throw new HttpError(409, 'employee_environment_fixed')
-          if (contextRevision !== undefined && contextRevision !== context.revision)
-            throw new HttpError(409, 'context_revision_changed')
-          const target = await nodes.registry.assistantTarget(
-            client,
-            scope,
-            environmentId ?? context.environmentId,
-          )
-          if (!nodes.online(target.nodeId)) throw new HttpError(503, 'node_offline')
-          if (modelId && !nodes.supportsPersonalModel(target.nodeId))
-            throw new HttpError(409, 'node_model_capability_required')
-          return {
-            target,
-            place: await executionPlaceFor(
-              client,
-              scope,
-              params.id!,
-              target,
-              context.teamId,
-              nodes.supportsWorkspace(target.nodeId),
-            ),
-          }
-        },
-        (id) => nodes.supportsModelAttempts(id),
-      )
-      await nodes.dispatch(run.nodeId, run.executionId)
-      return run
     })
     ctx.http.route(ctx, 'GET', '/executions/:id', async ({ request, params }) => {
       const run = await ctx.executions.get(await ctx.identity.require(request), params.id!)

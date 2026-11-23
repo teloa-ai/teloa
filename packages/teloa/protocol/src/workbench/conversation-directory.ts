@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 export const newConversationInput = z.strictObject({ requestId: z.uuid().optional() })
 export const conversationDirectoryQuery = z.strictObject({
+  kind: z.enum(['all', 'assistant', 'employee']).default('all'),
   query: z
     .string()
     .trim()
@@ -23,6 +24,7 @@ export const conversationDirectoryCursor = z.strictObject({
 export type ConversationDirectoryQuery = z.infer<typeof conversationDirectoryQuery>
 export interface ConversationDirectoryItem {
   id: string
+  employee: import('./employee-dialogues.ts').DialogueEmployee | null
   isPrimary: boolean
   title: string | null
   updatedAt: string

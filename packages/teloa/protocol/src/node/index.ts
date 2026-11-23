@@ -19,3 +19,5 @@ export * from './terminals.ts'
 export * from './terminal-handshake.ts'
 export * from './enrollment.ts'
 export * from './voice.ts'
+
+export * from './employee-dialogues.ts'

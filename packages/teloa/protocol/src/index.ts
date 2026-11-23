@@ -303,3 +303,5 @@ export * from './workbench/terminals.ts'
 export * from './workbench/node-enrollment.ts'
 export * from './workbench/employee-integrations.ts'
 export * from './workbench/conversation-directory.ts'
+
+export * from './workbench/employee-dialogues.ts'

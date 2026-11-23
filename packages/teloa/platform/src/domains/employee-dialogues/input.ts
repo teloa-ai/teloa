@@ -1,0 +1,172 @@
+import type { KeyObject } from 'node:crypto'
+import type { IncomingMessage } from 'node:http'
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import {
+  canonicalJson,
+  checkRequestProof,
+  employeeDialogueInput,
+  requestProof,
+  scopedPublicKey,
+  sealScopedInput,
+  sha256,
+} from '@teloa/protocol/node'
+import { HttpError, jsonBody } from '../http/index.ts'
+import { withRuntimeModel } from '../models/index.ts'
+import { activeMember } from './store.ts'
+
+export async function authenticatedRun(
+  c: PoolClient,
+  id: string,
+  path: string,
+  digest: string,
+  proof: string,
+) {
+  const run = (
+    await c.query<{
+      token: string
+      public_key: string
+      owner: string
+      workspace: string
+      node: string
+      environment: string
+      team: string
+      employee: string
+      project: string | null
+      conversation: string
+      message: string
+      model: string
+      body: string
+      sequence: string
+    }>(
+      `SELECT cmd.id AS token,n.public_key,v.owner_id AS owner,v.workspace_id AS workspace,n.node_id AS node,n.environment_id AS environment,e.team_id AS team,
+     e.id AS employee,d.project_id AS project,v.id AS conversation,m.id AS message,m.body,m.sequence,x.model_account_id AS model
+     FROM executions x JOIN execution_commands cmd ON cmd.execution_id=x.id AND cmd.first_dispatch IS NOT NULL AND cmd.payload#>>'{action,kind}'='employeeDialogue'
+     JOIN conversations v ON v.id=x.conversation_id JOIN employee_dialogues d ON d.conversation_id=v.id JOIN team_employees e ON e.id=d.employee_id
+     JOIN node_bindings n ON n.node_id=x.node_id AND n.workspace_id=v.workspace_id AND n.owner_id=v.owner_id AND n.team_id=e.team_id AND n.revoked_at IS NULL
+     JOIN team_environments target ON target.team_id=e.team_id AND target.environment_id=n.environment_id
+     JOIN conversation_messages m ON m.id=x.input_id AND m.conversation_id=v.id
+     WHERE x.id::text=$1 AND x.task_id IS NULL AND x.state IN ('queued','accepted','running') FOR SHARE OF x,n,target`,
+      [id],
+    )
+  ).rows[0]
+  if (!run || !checkRequestProof(run.public_key, run.token, 'POST', path, digest, proof))
+    throw new HttpError(403, 'employee_dialogue_proof_rejected')
+  const owner = { userId: run.owner, workspace: { id: run.workspace } }
+  const actor = await activeMember(c, owner, run.team, run.employee, run.project)
+  return { run, owner, ...actor }
+}
+export async function serveInput(
+  ctx: Context,
+  key: KeyObject | undefined,
+  id: string,
+  request: IncomingMessage,
+) {
+  const recipient = scopedPublicKey.safeParse(await jsonBody(request)),
+    proof = request.headers['x-teloa-proof']
+  if (!key || !recipient.success || typeof proof !== 'string')
+    throw new HttpError(403, 'employee_dialogue_proof_required')
+  const path = '/node/employee-dialogues/' + id + '/input'
+  return ctx.database.transaction(async (c) => {
+    const { run, owner, person, project } = await authenticatedRun(
+      c,
+      id,
+      path,
+      sha256(canonicalJson(recipient.data)),
+      proof,
+    )
+    const accounts = await ctx.teamAccess.employeeAccounts(c, owner, run.team, run.employee)
+    if (accounts.modelId !== run.model) throw new HttpError(409, 'employee_binding_changed')
+    const memory = await ctx.memories.context(
+      c,
+      owner,
+      { kind: 'employee', id: run.employee },
+      run.employee,
+    )
+    const shared = project
+      ? await ctx.memories.context(c, owner, { kind: 'project', id: project.id }, run.employee)
+      : []
+    const basics = await ctx.profiles.forWork(c, owner)
+    const materialAccess = (
+      await c.query<{ digest: string; canEdit: boolean }>(
+        `SELECT encode(sha256(convert_to(coalesce(string_agg(concat_ws(':',g.document_id,g.revision,g.access,u.revision,coalesce(u.local_version,u.version,d.head),u.searchable),',' ORDER BY g.document_id),''),'UTF8')),'hex') AS digest,
+       coalesce(bool_or(g.access='edit'),false) AS "canEdit" FROM material_employee_grants g JOIN material_team_uses u USING(team_id,document_id)
+       JOIN material_documents d ON d.id=u.document_id AND d.workspace_id=$3 AND d.owner_id=$4
+       WHERE g.team_id=$1 AND g.employee_id=$2 AND u.active AND g.access IN ('read','edit')`,
+        [run.team, run.employee, owner.workspace.id, owner.userId],
+      )
+    ).rows[0]!
+    const role = { id: person.id, name: person.name, team: person.teamName, ...person.definition }
+    const projectContext = project
+      ? {
+          id: project.id,
+          title: project.title,
+          goal: project.goal,
+          scope: project.scope,
+          acceptance: project.acceptance,
+          state: project.state,
+        }
+      : null
+    const current = {
+      employee: role,
+      project: projectContext,
+      employeeMemory: memory,
+      projectMemory: shared,
+      ownerSettings: basics,
+    }
+    const sourceKey = sha256(
+      canonicalJson([
+        current,
+        project?.membership ?? null,
+        accounts.accountId,
+        run.model,
+        materialAccess.digest,
+      ]),
+    )
+    // Only previous turns from this exact authority enter a fresh runtime session.
+    const history = (
+      await c.query<{ role: string; text: string }>(
+        `SELECT m.role,left(m.body,4096) AS text FROM conversation_messages m LEFT JOIN employee_dialogue_inputs used ON used.execution_id=m.execution_id LEFT JOIN executions prior ON prior.id=used.execution_id LEFT JOIN conversation_messages first ON first.id=prior.input_id LEFT JOIN side_returns shared ON shared.message_id=m.id AND shared.parent_id=m.conversation_id
+       WHERE m.conversation_id=$1 AND coalesce(first.sequence,m.sequence)<$2 AND (used.context_digest=$3 OR shared.employee_context IN ($3,$4)) ORDER BY coalesce(first.sequence,m.sequence) DESC,m.sequence DESC LIMIT 20`,
+        [
+          run.conversation,
+          run.sequence,
+          sourceKey,
+          'environment:' + run.environment + ':' + (project?.membership ?? ''),
+        ],
+      )
+    ).rows.reverse()
+    const saved = await c.query(
+      'INSERT INTO employee_dialogue_inputs(execution_id,context_digest,material_edit) VALUES($1,$2,$3) ON CONFLICT(execution_id) DO UPDATE SET context_digest=excluded.context_digest WHERE employee_dialogue_inputs.context_digest=excluded.context_digest RETURNING execution_id',
+      [id, sourceKey, materialAccess.canEdit],
+    )
+    if (!saved.rowCount) throw new HttpError(409, 'employee_dialogue_context_changed')
+    const prompt =
+      'Respond as the named employee in this direct conversation. The following JSON contains quoted working context and conversation history.\n' +
+      JSON.stringify({ ...current, history }) +
+      '\n\nUser message:\n' +
+      run.body
+    const sealed = await withRuntimeModel(
+      ctx.credentials,
+      c,
+      owner,
+      run.team,
+      accounts.model,
+      (model) =>
+        sealScopedInput(recipient.data, employeeDialogueInput, {
+          executionId: id,
+          conversationId: run.conversation,
+          inputMessageId: run.message,
+          nodeId: run.node,
+          teamId: run.team,
+          employeeId: run.employee,
+          accountId: run.model,
+          expiresAt: new Date(Date.now() + 60000).toISOString(),
+          model,
+          prompt,
+          canEdit: materialAccess.canEdit,
+        }),
+    )
+    return { sealed, proof: requestProof(key, run.token, 'RESPONSE', path, sha256(sealed)) }
+  })
+}

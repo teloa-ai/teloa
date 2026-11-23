@@ -15,10 +15,9 @@ import {
 import { HttpError, jsonBody } from '../http/index.ts'
 import {
   requireMaterialAccess,
-  searchTeamMaterials,
+  readEmployeeMaterial,
   taskMaterials,
   teamMaterialVersion,
-  teamMaterials,
 } from '../materials/index.ts'
 import type { TurnState } from '../work-queue/index.ts'
 import { turnScope } from './inputs.ts'
@@ -112,57 +111,17 @@ export async function serveMaterialCall(
         next: page.next,
       }
     }
-    if (call.kind === 'list' || call.kind === 'search') {
-      const page =
-        call.kind === 'list'
-          ? await teamMaterials(c, owner, row.team_id, call.after ?? null, row.employee_id)
-          : await searchTeamMaterials(
-              c,
-              owner,
-              row.team_id,
-              call.query,
-              call.after ?? null,
-              row.employee_id,
-            )
-      const items = page.items.slice(0, 32).map((v) => ({
-        documentId: v.documentId,
-        version: v.version,
-        title: v.title,
-        digest: v.digest,
-        ...('excerpt' in v ? { excerpt: v.excerpt } : {}),
-      }))
-      result = {
-        kind: 'list',
-        items,
-        next: page.items.length > 32 ? items.at(-1)!.documentId : page.next,
-      }
-    }
-    if (call.kind === 'read') {
-      const version = await ctx.materials.content(
-        await teamMaterialVersion(
-          ctx.materials,
-          c,
-          owner,
-          row.team_id,
-          call.documentId,
-          call.version,
-          row.employee_id,
-          task.taskId,
-        ),
+    if (call.kind === 'list' || call.kind === 'search' || call.kind === 'read')
+      result = await readEmployeeMaterial(
+        ctx.materials,
+        c,
+        owner,
+        row.team_id,
+        row.employee_id,
+        task.taskId,
+        call,
       )
-      const chars = Array.from(version.body)
-      if (call.offset > chars.length) throw new HttpError(422, 'material_offset_invalid')
-      const end = Math.min(chars.length, call.offset + 4096)
-      result = {
-        kind: 'passage',
-        documentId: call.documentId,
-        version: call.version,
-        digest: call.digest,
-        title: version.title,
-        offset: call.offset,
-        text: chars.slice(call.offset, end).join(''),
-        next: end < chars.length ? end : null,
-      }
+    if (call.kind === 'read') {
       await c.query(
         'INSERT INTO work_material_reads(turn_id,task_id,document_id,version,passage_offset)VALUES($1,$2,$3,$4,$5)ON CONFLICT DO NOTHING',
         [id, task.taskId, call.documentId, call.version, call.offset],

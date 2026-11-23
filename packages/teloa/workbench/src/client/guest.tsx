@@ -1,3 +1,4 @@
+import type { DialogueEmployee } from '@teloa/protocol'
 import { isProjectRoute } from './projects/route.ts'
 import { isGroupRoute, useGroupRoute } from './groups/route.ts'
 import { directoryKind } from './work/directory-route.ts'
@@ -244,6 +245,7 @@ function GuestWorkbench({
   const keyboard = useWorkbenchKeyboard(account?.principal?.sessionId, frame)
   currentSession.current = account?.principal?.sessionId
   const creation = useWorkbenchWrite(currentSession.current ?? '', 'conversation')
+  const [activeEmployee, setActiveEmployee] = useState<DialogueEmployee>()
   const [searchDirectory, setSearchDirectory] = useState(false)
   useEffect(() => {
     const restore = () => {
@@ -612,9 +614,14 @@ function GuestWorkbench({
           </button>
           {account?.principal && view === 'messages' && !groupRoute.open ? (
             <EmployeeConversationHeader
-              name="Teloa"
-              avatar={<EmployeeAvatar assistant size="md" />}
-              topic={conversationHeaderCopy(locale, 'main')}
+              name={activeEmployee?.name ?? 'Teloa'}
+              avatar={<EmployeeAvatar assistant={!activeEmployee} size="md" />}
+              topic={
+                activeEmployee
+                  ? (activeEmployee.projectTitle ??
+                    t('conversationDirectory.employeeTitle', { name: activeEmployee.name }))
+                  : conversationHeaderCopy(locale, 'main')
+              }
             />
           ) : view === 'settings' && settingsTitle ? (
             <div className={guestCss.settingsBreadcrumb}>
@@ -780,6 +787,7 @@ function GuestWorkbench({
           ) : account?.principal && (view === 'home' || view === 'messages') ? (
             <Suspense fallback={null}>
               <SignedInConversation
+                employeeChanged={setActiveEmployee}
                 focusDirectory={searchDirectory}
                 directoryFocused={() => setSearchDirectory(false)}
                 newConversation={() => void newConversation()}

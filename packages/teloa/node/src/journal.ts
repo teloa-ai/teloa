@@ -165,6 +165,7 @@ export class NodeJournal {
       if (
         command.action.kind === 'start' ||
         command.action.kind === 'startWithFile' ||
+        command.action.kind === 'employeeDialogue' ||
         command.action.kind === 'prepareOperation' ||
         command.action.kind === 'teamWork'
       ) {

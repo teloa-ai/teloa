@@ -826,6 +826,23 @@ const migrations = [
    CREATE UNIQUE INDEX conversation_creation_request ON conversations(owner_id,workspace_id,creation_request) WHERE creation_request IS NOT NULL;
    CREATE VIEW directory_conversations AS SELECT c.* FROM main_conversations c WHERE NOT EXISTS(
     SELECT 1 FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id WHERE t.conversation_id=c.id);`,
+  `ALTER TABLE project_members ADD COLUMN membership_id uuid NOT NULL DEFAULT gen_random_uuid();
+   ALTER TABLE side_returns ADD COLUMN employee_context text;
+   CREATE TABLE employee_dialogues(conversation_id uuid PRIMARY KEY REFERENCES conversations,employee_id uuid NOT NULL REFERENCES team_employees,
+    project_id uuid REFERENCES projects);
+   CREATE INDEX employee_dialogues_by_member ON employee_dialogues(employee_id,project_id);
+   CREATE TABLE employee_dialogue_requests(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,digest text NOT NULL,
+    conversation_id uuid NOT NULL REFERENCES employee_dialogues,PRIMARY KEY(workspace_id,request_id));
+   CREATE OR REPLACE VIEW employee_conversation_targets AS SELECT t.conversation_id,t.team_id,e.environment_id
+    FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id LEFT JOIN team_environments e ON e.team_id=t.team_id
+    UNION ALL SELECT d.conversation_id,p.team_id,n.environment_id FROM employee_dialogues d JOIN team_employees p ON p.id=d.employee_id
+    LEFT JOIN team_environments n ON n.team_id=p.team_id;
+   CREATE VIEW active_employee_dialogues AS SELECT d.conversation_id FROM employee_dialogues d
+    JOIN team_employees member ON member.id=d.employee_id AND member.status='active'
+    JOIN visible_teams t ON t.id=member.team_id AND t.archived_at IS NULL AND NOT t.is_example
+    WHERE d.project_id IS NULL OR EXISTS(SELECT 1 FROM project_members m JOIN projects p ON p.id=m.project_id
+      WHERE m.employee_id=member.id AND m.project_id=d.project_id AND p.state<>'archived' AND p.workspace_id=t.workspace_id);
+   CREATE TABLE employee_dialogue_inputs(execution_id uuid PRIMARY KEY REFERENCES executions,context_digest text NOT NULL,material_edit boolean NOT NULL);`,
 ]
 
 export async function migrate(client: PoolClient) {

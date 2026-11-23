@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useReducer, useRef, useState } from 'react'
-import type { DeploymentSession } from '@teloa/protocol'
+import type { DeploymentSession, DialogueEmployee } from '@teloa/protocol'
 import { ConversationDirectory } from './directory/ConversationDirectory.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { ConversationPane } from './ConversationPane.tsx'
@@ -14,6 +14,7 @@ import { useKeyboard, useKeyboardTarget } from '../shortcuts/use-shortcuts.ts'
 
 const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
 export default function SignedInConversation({
+  employeeChanged,
   filesOpen,
   focusDirectory,
   directoryFocused,
@@ -27,6 +28,7 @@ export default function SignedInConversation({
   initialDraft,
   attentionCount,
 }: {
+  employeeChanged: (employee: DialogueEmployee | undefined) => void
   filesOpen: boolean
   focusDirectory: boolean
   directoryFocused: () => void
@@ -48,6 +50,15 @@ export default function SignedInConversation({
     return () => window.removeEventListener('hashchange', locationChanged)
   }, [])
   const chat = useWorkbenchChat(owner, onSessionLost, home)
+  const actor = chat.place.data?.employee
+  const [kind, setKind] = useState<'assistant' | 'employee'>('assistant')
+  useEffect(() => {
+    if (chat.place.data) setKind(actor ? 'employee' : 'assistant')
+  }, [chat.id, actor?.id, Boolean(chat.place.data)])
+  useEffect(() => {
+    employeeChanged(actor)
+    return () => employeeChanged(undefined)
+  }, [actor?.id, actor?.name, actor?.projectTitle, employeeChanged])
   const launcher = useTerminalLauncher(owner.sessionId, chat.id, chat.place.data)
   useKeyboardTarget(useKeyboard(), 'terminal.new', () =>
     !home && launcher.available && !launcher.busy
@@ -87,6 +98,10 @@ export default function SignedInConversation({
         {!home && (
           <aside className={css.directory} aria-label={t('frame.directoryAria')}>
             <ConversationDirectory
+              kind={kind}
+              setKind={setKind}
+              actor={actor}
+              session={owner.sessionId}
               query={query}
               search={setQuery}
               selected={chat.id}

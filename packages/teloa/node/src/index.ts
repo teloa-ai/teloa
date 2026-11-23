@@ -26,6 +26,7 @@ import {
   type Pairing,
   type PersistentEvent,
   type ChatDriver,
+  type ChatTurn,
 } from '@teloa/protocol/node'
 import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
@@ -43,10 +44,12 @@ import {
   workingFileCapability,
   workspaceCapability,
 } from '@teloa/protocol/node'
+import { employeeTurn } from './employee-dialogue.ts'
 import { performTeamTurn } from './team-work.ts'
 import {
   evidenceWaitCapability,
   handoffFilesCapability,
+  employeeDialogueCapability,
   handoffMaterialCapability,
   employeeHandoffCapability,
   materialToolsCapability,
@@ -103,6 +106,7 @@ export class TeloaNode {
   private withConversationHistory = false
   private privateMemoryOrigin: URL | undefined
   private modelOrigin: URL | undefined
+  private employeeDialogueOrigin: URL | undefined
   private workOrigin: URL | undefined
   private readonly assignedControllers = new Map<string, AbortController>()
   private canStopAssigned = false
@@ -200,6 +204,7 @@ export class TeloaNode {
         ...(fileOrigin && this.pairing.binding.teamId
           ? [
               teamWorkCapability,
+              employeeDialogueCapability,
               stopTeamWorkCapability,
               evidenceWaitCapability,
               handoffFilesCapability,
@@ -251,6 +256,9 @@ export class TeloaNode {
         ? fileOrigin
         : undefined
       this.canStopAssigned = challenge.capabilities.includes(stopTeamWorkCapability)
+      this.employeeDialogueOrigin = challenge.capabilities.includes(employeeDialogueCapability)
+        ? fileOrigin
+        : undefined
       this.workOrigin = challenge.capabilities.includes(teamWorkCapability) ? fileOrigin : undefined
       this.applicationOrigin = challenge.capabilities.includes(teamActionCapability)
         ? fileOrigin
@@ -456,6 +464,11 @@ export class TeloaNode {
       this.replay(frame.executionId, frame.through)
     } else if (frame.type === 'command') {
       if (
+        frame.action.kind === 'employeeDialogue' &&
+        (!this.employeeDialogueOrigin || !binding.teamId || frame.questionOnly)
+      )
+        throw new ControlError('employee_dialogue_not_negotiated')
+      if (
         frame.questionOnly &&
         (!this.active ||
           !this.questionSockets.has(this.active) ||
@@ -537,7 +550,7 @@ export class TeloaNode {
         this.send({ type: 'operationCheck', executionId: frame.executionId, operationId, digest })
       }
       if (
-        frame.action.kind === 'start' &&
+        (frame.action.kind === 'start' || frame.action.kind === 'employeeDialogue') &&
         state === 'accepted' &&
         !this.jobs.has(frame.executionId)
       )
@@ -550,7 +563,10 @@ export class TeloaNode {
   }
   private enqueue(
     command: ExecutionCommand,
-    input: Extract<ExecutionCommand['action'], { kind: 'start' | 'startWithFile' }>,
+    input: Extract<
+      ExecutionCommand['action'],
+      { kind: 'start' | 'startWithFile' | 'employeeDialogue' }
+    >,
   ) {
     if (this.queued.has(command.executionId)) return
     this.queued.add(command.executionId)
@@ -563,7 +579,7 @@ export class TeloaNode {
           this.journal.snapshot(this.pairing.binding, command.executionId).state !== 'accepted'
         )
           return
-        if (input.kind === 'start') {
+        if (input.kind !== 'startWithFile') {
           await this.start(command, input)
           return
         }
@@ -653,9 +669,80 @@ export class TeloaNode {
       this.operations.delete(id)
     }
   }
+  private async chatInput(
+    command: ExecutionCommand,
+    input: Extract<ExecutionCommand['action'], { kind: 'start' | 'employeeDialogue' }>,
+    signal: AbortSignal,
+  ): Promise<
+    Pick<ChatTurn, 'text' | 'model' | 'materials' | 'environmentTools' | 'nativeSessionId'> & {
+      sources?: string[]
+    }
+  > {
+    if (input.kind === 'employeeDialogue')
+      return employeeTurn(
+        this.employeeDialogueOrigin,
+        this.journal.key,
+        this.pairing,
+        command,
+        input,
+        signal,
+      )
+    const memory =
+      !command.questionOnly && this.privateMemoryOrigin
+        ? await readPrivateMemory(
+            this.privateMemoryOrigin,
+            this.journal.key,
+            this.pairing,
+            command,
+            input.conversationId,
+            signal,
+            this.withConversationHistory,
+          )
+        : null
+    const sources = [
+      ...(memory?.sourceKeys ?? []),
+      ...(memory?.history
+        ? [
+            'timeline:' + (memory.history.lastForeignMessage ?? 'origin'),
+            'privacy:' + memory.history.privacyRevision,
+          ]
+        : []),
+      ...(command.place ? ['place:' + JSON.stringify(command.place)] : []),
+    ]
+    const model = input.modelAccountId
+      ? await readPersonalModel(
+          this.modelOrigin,
+          this.journal.key,
+          this.pairing,
+          command,
+          input.conversationId,
+          input.modelAccountId,
+          signal,
+        )
+      : undefined
+    const nativeSessionId = !command.questionOnly
+      ? this.journal.scopedSession(this.pairing.binding, input.conversationId, sources)
+      : undefined
+    return {
+      text: command.questionOnly
+        ? input.text
+        : formatAssistantInput(
+            input.text,
+            command.place?.team,
+            memory?.entries,
+            nativeSessionId ? undefined : memory?.history?.messages,
+          ),
+      ...(nativeSessionId ? { nativeSessionId } : {}),
+      ...(model ? { model } : {}),
+      ...(!command.questionOnly ? { sources } : {}),
+      ...(!command.questionOnly && !this.pairing.binding.teamId && command.place
+        ? { environmentTools: ['read-files', 'edit-files', 'shell'] as const }
+        : {}),
+    }
+  }
   private async start(
     command: ExecutionCommand,
-    input: Extract<ExecutionCommand['action'], { kind: 'start' }>,
+    input: Extract<ExecutionCommand['action'], { kind: 'start' | 'employeeDialogue' }>,
   ) {
     const id = command.executionId
     const observation = observeRunModel(command, (data) => this.record(id, data))
@@ -666,63 +753,16 @@ export class TeloaNode {
       if (command.place) await this.workspace!.requireDirectory(command.place.directory)
       const run = command.questionOnly ? this.runChat.answerQuestion : this.runChat
       if (!run) throw new Error('question_unavailable')
-      const memory =
-        !command.questionOnly && this.privateMemoryOrigin
-          ? await readPrivateMemory(
-              this.privateMemoryOrigin,
-              this.journal.key,
-              this.pairing,
-              command,
-              input.conversationId,
-              controller.signal,
-              this.withConversationHistory,
-            )
-          : null
-      const sources = [
-        ...(memory?.sourceKeys ?? []),
-        ...(memory?.history
-          ? [
-              'timeline:' + (memory.history.lastForeignMessage ?? 'origin'),
-              'privacy:' + memory.history.privacyRevision,
-            ]
-          : []),
-        ...(command.place ? ['place:' + JSON.stringify(command.place)] : []),
-      ]
-      const model = input.modelAccountId
-        ? await readPersonalModel(
-            this.modelOrigin,
-            this.journal.key,
-            this.pairing,
-            command,
-            input.conversationId,
-            input.modelAccountId,
-            controller.signal,
-          )
-        : undefined
-      const nativeSessionId = !command.questionOnly
-        ? this.journal.scopedSession(this.pairing.binding, input.conversationId, sources)
-        : undefined
+      const { sources, ...prepared } = await this.chatInput(command, input, controller.signal)
       const text = await run({
         executionId: id,
         conversationId: input.conversationId,
         ...(command.place ? { workspace: command.place.directory } : {}),
-        ...(!command.questionOnly && !this.pairing.binding.teamId && command.place
-          ? { environmentTools: ['read-files', 'edit-files', 'shell'] as const }
-          : {}),
-        text: command.questionOnly
-          ? input.text
-          : formatAssistantInput(
-              input.text,
-              command.place?.team,
-              memory?.entries,
-              nativeSessionId ? undefined : memory?.history?.messages,
-            ),
+        ...prepared,
         signal: controller.signal,
-        ...(model ? { model } : {}),
         ...observation.driverOptions,
-        ...(nativeSessionId ? { nativeSessionId } : {}),
         onSession: (nativeId) => {
-          if (!command.questionOnly)
+          if (sources)
             this.journal.bindSession(
               this.pairing.binding,
               input.conversationId,
@@ -765,7 +805,12 @@ export class TeloaNode {
           ? { kind: 'cancelled' }
           : {
               kind: 'failed',
-              reason: observation.failure(error, 'assistant_turn_failed'),
+              reason: observation.failure(
+                error,
+                input.kind === 'employeeDialogue'
+                  ? 'employee_dialogue_unavailable'
+                  : 'assistant_turn_failed',
+              ),
             },
       )
     } finally {

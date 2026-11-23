@@ -465,3 +465,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R08 部署内的显示设置
 
 部署本人的设置经平台写入 PostgreSQL，其他设备通过工作台事件刷新。跨设备与终端联验见[设置页面的实测](../migrate-workbench-interface/evidence/display-settings.md)。
+
+## R06、R08 员工与项目成员的对话
+
+员工名册与项目成员页已接入同一平台消息接口，分别按员工、项目和对话保留上下文。[员工对话联验](verification/employee-dialogues.md)

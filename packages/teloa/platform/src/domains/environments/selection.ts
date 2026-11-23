@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import type { EnvironmentProfile } from '@teloa/protocol'
+import type { DialogueEmployee, EnvironmentProfile } from '@teloa/protocol'
 import type { Binding, ExecutionPlace } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
@@ -20,20 +20,23 @@ export async function selection(
   const row = (
     await client.query<{
       revision: number
+      employee: DialogueEmployee | null
       fixed: boolean
       teamId: string | null
       environmentId: string | null
     }>(
-      `SELECT coalesce(p.revision,0) AS revision,employee.team_id IS NOT NULL AS fixed,coalesce(employee.team_id,p.team_id) AS "teamId",
+      `SELECT CASE WHEN d.conversation_id IS NOT NULL THEN jsonb_build_object('id',person.id,'name',person.name,'available',EXISTS(SELECT 1 FROM active_employee_dialogues live WHERE live.conversation_id=d.conversation_id),'teamId',person.team_id,'projectId',d.project_id,'projectTitle',project.title) END AS employee, coalesce(p.revision,0) AS revision,employee.team_id IS NOT NULL AS fixed,coalesce(employee.team_id,p.team_id) AS "teamId",
      CASE WHEN employee.team_id IS NULL THEN p.environment_id ELSE employee.environment_id END AS "environmentId"
      FROM main_conversations c LEFT JOIN conversation_places p ON p.conversation_id=c.id
+     LEFT JOIN employee_dialogues d ON d.conversation_id=c.id LEFT JOIN team_employees person ON person.id=d.employee_id LEFT JOIN projects project ON project.id=d.project_id
      LEFT JOIN LATERAL(SELECT team_id,environment_id FROM employee_conversation_targets WHERE conversation_id=c.id LIMIT 1) employee ON true
      WHERE c.id=$1`,
       [conversation],
     )
   ).rows[0]
   if (!row) throw new HttpError(404, 'conversation_not_found')
-  return row
+  const { employee, ...context } = row
+  return { ...context, ...(employee ? { employee } : {}) }
 }
 export async function workspaceTarget(
   client: PoolClient,

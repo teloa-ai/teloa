@@ -1,3 +1,4 @@
+import { EmployeeChatButton } from './conversation/EmployeeChatButton.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { projectLink } from './projects/route.ts'
@@ -223,6 +224,7 @@ export default function TeamDirectory({
                   <th scope="col">{c('姓名 · 职责', 'Name · duty')}</th>
                   <th scope="col">{c('业务团队', 'Business team')}</th>
                   <th scope="col">{c('当前状态', 'Status')}</th>
+                  <th scope="col">{t('conversationDirectory.chats')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -261,6 +263,16 @@ export default function TeamDirectory({
                           }
                           mark={item.status === 'active' ? 'enabled' : 'paused'}
                         />
+                      </td>
+                      <td>
+                        {!team.isExample && (
+                          <EmployeeChatButton
+                            session={owner.sessionId}
+                            team={team.id}
+                            employee={item.id}
+                            name={item.name}
+                          />
+                        )}
                       </td>
                     </tr>
                   )

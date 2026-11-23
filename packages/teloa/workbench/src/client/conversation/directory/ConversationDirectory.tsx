@@ -1,7 +1,8 @@
+import { useOpenEmployeeDialogue } from '../EmployeeChatButton.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { Plus, Search, X } from 'lucide-react'
-import type { ConversationDirectoryItem } from '@teloa/protocol'
+import type { ConversationDirectoryItem, DialogueEmployee } from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
 import { useDirectoryPages } from '../../work/directory-data.ts'
 import { DirectoryFilterPopover } from '../../DirectoryFilterPopover.tsx'
@@ -15,6 +16,10 @@ import directory from '../../DirectoryPane.module.css'
 
 export function ConversationDirectory({
   query,
+  kind,
+  setKind,
+  actor,
+  session,
   search,
   selected,
   open,
@@ -24,6 +29,10 @@ export function ConversationDirectory({
   onFocus,
   children,
 }: {
+  actor: DialogueEmployee | undefined
+  session: string
+  kind: 'assistant' | 'employee'
+  setKind: (kind: 'assistant' | 'employee') => void
   query: string
   search: (value: string) => void
   selected: string | undefined
@@ -34,6 +43,7 @@ export function ConversationDirectory({
   onFocus: () => void
   children: ReactNode
 }) {
+  const employeeChat = useOpenEmployeeDialogue(session)
   const { t, locale, dateTime } = useI18n(),
     input = useRef<HTMLInputElement>(null)
   const [applied, setApplied] = useState(query.trim()),
@@ -63,7 +73,8 @@ export function ConversationDirectory({
           },
     )
   }
-  const path = '/api/work/conversations?' + new URLSearchParams({ query: applied, limit: '50' })
+  const path =
+    '/api/work/conversations?' + new URLSearchParams({ query: applied, kind, limit: '50' })
   const { page, error, more } = useDirectoryPages<ConversationDirectoryItem>(path, revision + retry)
   const ready = query.trim() === applied
   return (
@@ -102,14 +113,50 @@ export function ConversationDirectory({
           closeOnSelect
           panelClassName={css.createPanel}
         >
-          <button type="button" onClick={create}>
-            {t('navigation.newConversation')}
-          </button>
+          {kind === 'employee' && actor ? (
+            <button
+              type="button"
+              disabled={employeeChat.busy}
+              onClick={() =>
+                void employeeChat.open(
+                  { team: actor.teamId, employee: actor.id, project: actor.projectId },
+                  'new',
+                )
+              }
+            >
+              {t('navigation.newConversation')}
+            </button>
+          ) : kind === 'employee' ? (
+            <button
+              type="button"
+              onClick={() => {
+                location.hash = 'employees'
+              }}
+            >
+              {t('navigation.v2.colleagues')}
+            </button>
+          ) : (
+            <button type="button" onClick={create}>
+              {t('navigation.newConversation')}
+            </button>
+          )}
         </DirectoryFilterPopover>
       </div>
+      {employeeChat.error && <p role="alert">{t('employeeDialogue.unavailable')}</p>}
       <div className={folder.types} role="group" aria-label={t('shell.conversationDirectory')}>
-        <button type="button" aria-pressed>
+        <button
+          type="button"
+          aria-pressed={kind === 'assistant'}
+          onClick={() => setKind('assistant')}
+        >
           {t('conversationDirectory.chats')}
+        </button>
+        <button
+          type="button"
+          aria-pressed={kind === 'employee'}
+          onClick={() => setKind('employee')}
+        >
+          {t('business.scope.stat.staff')}
         </button>
         <button
           type="button"
@@ -147,6 +194,9 @@ export function ConversationDirectory({
                 {page.items.map((row) => {
                   const title =
                     row.title ??
+                    (row.employee
+                      ? t('conversationDirectory.employeeTitle', { name: row.employee.name })
+                      : null) ??
                     (row.isPrimary
                       ? conversationHeaderCopy(locale, 'main')
                       : t('navigation.newConversation'))
@@ -164,7 +214,7 @@ export function ConversationDirectory({
                         onClick={() => open(row.id, row.match?.messageId)}
                       >
                         <span className={css.mailRow}>
-                          <EmployeeAvatar assistant size="sm" />
+                          <EmployeeAvatar assistant={!row.employee} size="sm" />
                           <span className={clsx(css.mailBody, directory.rowBody)}>
                             <span className={css.rowTop}>
                               <strong>{title}</strong>
@@ -181,6 +231,13 @@ export function ConversationDirectory({
                                 {shortTime(row.updatedAt)}
                               </time>
                             </span>
+                            {row.employee && (
+                              <small>
+                                {[row.employee.name, row.employee.projectTitle]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </small>
+                            )}
                             {row.match && (
                               <small className={directory.summary}>
                                 {t('workDirectory.contentMatch', { snippet: row.match.snippet })}

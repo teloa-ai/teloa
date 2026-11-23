@@ -88,6 +88,7 @@ export async function askDraft(
     },
     (n) => ctx.nodes.supportsModelAttempts(n),
     {
+      kind: 'question',
       authorize: async (c) => {
         await verify(c)
       },

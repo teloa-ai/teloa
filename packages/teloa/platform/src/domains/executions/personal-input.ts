@@ -53,7 +53,8 @@ export async function personalInput(
           side.environment_id=n.environment_id AND n.team_id IS NOT DISTINCT FROM side.team_id OR
           n.team_id IS NULL AND EXISTS(SELECT 1 FROM active_private_questions j WHERE j.conversation_id=v.id
             AND j.request_id=e.request_id AND j.environment_id=n.environment_id)) )
-        AND n.revoked_at IS NULL WHERE e.id::text=$1 AND e.task_id IS NULL AND e.state IN ('queued','accepted','running') FOR SHARE OF e,n`,
+        AND n.revoked_at IS NULL WHERE NOT EXISTS(SELECT 1 FROM employee_dialogues direct WHERE direct.conversation_id=side.parent_id
+          AND NOT EXISTS(SELECT 1 FROM active_employee_dialogues live WHERE live.conversation_id=direct.conversation_id)) AND e.id::text=$1 AND e.task_id IS NULL AND e.state IN ('queued','accepted','running') FOR SHARE OF e,n`,
         [id, resource],
       )
     ).rows[0]
