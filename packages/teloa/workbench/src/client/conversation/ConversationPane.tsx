@@ -5,6 +5,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
 import { OpenExample } from '../TeamExample.tsx'
 import { Composer } from './Composer.tsx'
+import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { WorkApproval } from './approval/WorkApproval.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
@@ -289,6 +290,14 @@ export function ConversationPane({
                       tools={
                         <>
                           {home && chat.id && <SideLauncher />}
+                          {chat.id && !chat.place.data?.fixed && (
+                            <AssistantVoiceMessage
+                              key={chat.id + ':' + (chat.place.data?.revision ?? '')}
+                              compact
+                              scope={chat.owner.sessionId + ':' + chat.owner.workspace.id}
+                              conversation={chat.id}
+                            />
+                          )}
                           {chat.id && chat.place.data && (
                             <HomeComposerContext
                               key={chat.id}

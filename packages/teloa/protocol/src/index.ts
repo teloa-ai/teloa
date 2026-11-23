@@ -292,6 +292,7 @@ export * from './records/publications.ts'
 export * from './records/publication-rules.ts'
 
 export * from './workbench/working-files.ts'
+export * from './workbench/voice.ts'
 export * from './workbench/side-chats.ts'
 export * from './workbench/terminals.ts'
 export * from './workbench/node-enrollment.ts'

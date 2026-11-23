@@ -30,6 +30,8 @@ import {
 import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
 import { NodeCollector } from './collector.ts'
+import { NodeSpeech } from './speech.ts'
+import { speechCapability, type LocalSpeech } from '@teloa/protocol/node'
 import { NodeWorkspace, type NodeWorkspaceOptions } from './workspace.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { NodeWorkingFiles } from './working-files.ts'
@@ -77,6 +79,7 @@ export class TeloaNode {
   private readonly operationDriver: OperationDriver | undefined
   private readonly localFiles?: NodeWorkingFiles
   readonly terminals?: NodeTerminals | ContainerTerminalBridge
+  readonly speech?: NodeSpeech
   private readonly fileSockets = new WeakMap<WebSocket, { origin: URL | undefined }>()
   private readonly workspace?: NodeWorkspace
   private readonly workspaceSockets = new WeakSet<WebSocket>()
@@ -110,6 +113,7 @@ export class TeloaNode {
     runChat: ChatDriver,
     operationDriver?: OperationDriver,
     workspace?: NodeWorkspaceOptions,
+    speech?: LocalSpeech,
   ) {
     this.pairing = pairingSchema.parse(pairing)
     this.collector = new NodeCollector(journal.key, this.pairing)
@@ -119,6 +123,8 @@ export class TeloaNode {
     this.transfers = new NodeTransfers(journal.key, (frame) => this.send(frame))
     this.runChat = runChat
     this.operationDriver = operationDriver
+    if (speech && !this.pairing.binding.teamId)
+      this.speech = new NodeSpeech(speech, this.pairing, journal.key)
     if (workspace) {
       this.workspace = new NodeWorkspace(workspace)
       this.localFiles = new NodeWorkingFiles(this.workspace, this.pairing, journal.key)
@@ -168,6 +174,7 @@ export class TeloaNode {
       versions: [protocolVersion],
       capabilities: [
         chatCapability,
+        ...(this.speech ? [speechCapability] : []),
         ...(this.runChat.answerQuestion
           ? [questionCapability, ...(fileOrigin ? [questionModelCapability] : [])]
           : []),
@@ -230,6 +237,7 @@ export class TeloaNode {
         throw new ControlError('node_not_accepted')
       const old = this.active
       this.active = socket
+      if (challenge.capabilities.includes(speechCapability)) this.speech?.enable(socket, fileOrigin)
       this.transfers.attach(fileOrigin)
       this.collector.attach(fileOrigin)
       if (challenge.capabilities.includes(questionCapability)) this.questionSockets.add(socket)
@@ -289,6 +297,7 @@ export class TeloaNode {
         this.applicationOrigin = undefined
       }
       this.localFiles?.detach(socket)
+      this.speech?.detach(socket)
       this.fileSockets.delete(socket)
       await frames.return(undefined)
     }
@@ -325,6 +334,10 @@ export class TeloaNode {
   }
   private handle(frame: ControlFrame) {
     const binding = this.pairing.binding
+    if (frame.type === 'speechOffer' || frame.type === 'cancelSpeech') {
+      if (!this.active || !this.speech) throw new ControlError('speech_not_negotiated')
+      return this.speech.handle(this.active, frame)
+    }
     if (
       frame.type === 'attachTerminal' ||
       frame.type === 'closeTerminal' ||
@@ -602,6 +615,7 @@ export class TeloaNode {
     await Promise.allSettled(this.conversationTails.values())
     await Promise.allSettled(this.operationJobs)
     await this.collector.stop()
+    await this.speech?.close()
   }
   private async performOperation(permit: ToolPermit, driver: OperationDriver) {
     const id = permit.executionId,

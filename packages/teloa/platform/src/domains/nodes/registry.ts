@@ -213,6 +213,16 @@ export class NodeRegistry {
     ).rows[0]
     return row ? this.pairing(row) : undefined
   }
+  async deploymentAssistant(scope: Scope) {
+    const row = (
+      await this.db.pool.query<{ id: string }>(
+        'SELECT node_id AS id FROM node_bindings WHERE deployment_default AND team_id IS NULL AND revoked_at IS NULL AND owner_id=$1 AND workspace_id=$2',
+        [scope.userId, scope.workspace.id],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(503, 'speech_unavailable')
+    return row.id
+  }
   async assistantTarget(client: PoolClient, scope: Scope, environmentId: string | null) {
     const id = environmentId ?? (await defaultAssistantEnvironment(client, scope))
     return this.boundTarget(client, scope, id, null)

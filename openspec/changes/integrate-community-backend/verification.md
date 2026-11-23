@@ -423,3 +423,11 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 用独立的 HTTP 告警源记录每次请求。归档期间手动读取被拒，周期采集按归档原因跳过，来源没有收到请求。恢复后第一次周期采集使用归档前的游标，漏掉的告警只列为可补办。本人重复确认只增加一个任务，恢复后的新告警按计划正常派活。日历另验了归档期间按时到达、恢复后才首次到达和同一通知重复三种情况，恢复后只有新的时点产生任务。[团队归档联验](../../../tests/community/team-archive.test.mjs) · [操作说明](../../../docs/teams/team-preparation.md#归档与恢复团队)
 
 联跑归档、来源派活、日历、项目、跨团队交接和 Node 采集共十三项通过。复查补证页面时发现，同一份证据在页面刷新期间会意外关闭。修正后再次验证，正常刷新保持阅读位置，撤掉证据权限后原面板关闭，原下载地址拒绝读取，重新获权仍由用户主动打开。另跑归档、补证、工具批准与回执共五项通过。[报告阅读器回归](../../../tests/community/verify-report-reader.mjs)
+
+## 2026-11-23 · R08 网页语音回到原草稿
+
+从本仓库构建工作台、平台和 Node，分别在桌面 Firefox 和 Android 15 本地模拟器的 Chrome 124 录入同一句合成语音。测试在麦克风输入处提供样本，实际经过 AudioWorklet、WAV 编码、平台 HTTP、配对 Node 和固定版 DSH 的 SenseVoice。录音时追加的键盘输入仍在，识别错字可改，点击发送前消息历史为空。拒绝麦克风、主动取消、切换对话及模型未准备时保留原草稿。悬浮助手从设置页录音后回到本人的完整主聊，另一段对话的草稿也保留。[浏览器用例](../../../tests/community/web-voice-browser.test.mjs)
+
+单独验证 Node 主动连与平台主动连。三秒 WAV 大于控制帧上限，完整内容经一次有效的 HTTP 请求交付。切换到另一台已配对电脑后，录音仍交给部署指定的私有 Node。撤销配对或离线时无法转写，其他电脑接收次数为零。取消转写后 Node 已借用的缓冲区清零，平台执行文件表为空。缺少模型时验证本地目录没有新增文件。[协议与引擎用例](../../../tests/community/web-voice.test.mjs)
+
+`pnpm test:web-voice` 构建三个入口并运行专项测试。设置 `TELOA_TEST_SPEECH_DIR` 和 `TELOA_TEST_SPEECH_WAV` 可重复真实识别，测试样本使用合成短句 “Please review the quarterly report before Friday.”。设置 `TELOA_TEST_ANDROID_SERIAL` 可接测试用 Android Chrome。另从 Node Dockerfile 构建镜像，在禁用外部网络的 Linux 容器中用 Node.js 24、UID 1000 和只读模型目录识别出同一句。模型权重和录音只在本机验收目录。[模型准备命令](../../../docs/deployment/local-startup.md#准备网页语音模型)

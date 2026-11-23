@@ -336,13 +336,23 @@ async function start() {
 
 try {
   if (positionals.length === 1 && positionals[0] === 'start') await start()
-  else if (positionals.length === 1 && positionals[0] === 'setup-code') {
+  else if (positionals.length === 1 && positionals[0] === 'prepare-voice') {
+    await readInstallation(state)
+    await command(
+      process.execPath,
+      [nodeEntry, 'prepare-voice', '--database', join(state, 'node', 'journal.sqlite')],
+      {
+        env: baseEnvironment(),
+        stdio: 'inherit',
+      },
+    )
+  } else if (positionals.length === 1 && positionals[0] === 'setup-code') {
     await readInstallation(state)
     await command(process.execPath, [platformEntry, 'setup-code'], {
       env: platformEnvironment(state),
       stdio: 'inherit',
     })
-  } else throw new Error('Use start or setup-code')
+  } else throw new Error('Use start, prepare-voice or setup-code')
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

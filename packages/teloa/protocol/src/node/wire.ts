@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { workingFileRead, workingFileStatus } from './working-files.ts'
+import { speechOffer, speechReply, cancelSpeech } from './voice.ts'
 import {
   terminalOffer,
   terminalNotice,
@@ -195,6 +196,9 @@ const snapshot = z.strictObject({
   lastSeq: z.int().nonnegative(),
 })
 const controlFrame = z.union([
+  speechOffer,
+  speechReply,
+  cancelSpeech,
   terminalOffer,
   terminalNotice,
   closeTerminal,

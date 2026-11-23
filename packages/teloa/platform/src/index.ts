@@ -4,6 +4,7 @@ import { identityPlugin } from './domains/identity/index.ts'
 import { storagePlugin } from './domains/storage/index.ts'
 import { sideChatsPlugin } from './domains/side-chats/index.ts'
 import { terminalsPlugin } from './domains/terminals/index.ts'
+import { voicePlugin } from './domains/voice/index.ts'
 import { conversationsPlugin } from './domains/conversations/index.ts'
 import { nodesPlugin } from './domains/nodes/index.ts'
 import { environmentsPlugin } from './domains/environments/index.ts'
@@ -124,6 +125,7 @@ export async function createPlatform(options: {
     ctx.plugin(environmentsPlugin)
     ctx.plugin(terminalsPlugin, options.publicOrigin ? { publicOrigin: options.publicOrigin } : {})
     ctx.plugin(sideChatsPlugin)
+    ctx.plugin(voicePlugin)
     ctx.plugin(trackedMaterialsPlugin)
   }
   ctx.plugin(

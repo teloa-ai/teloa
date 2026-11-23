@@ -3,6 +3,7 @@ import type { DeploymentSession } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { AssistantCompanion } from './AssistantCompanion.tsx'
 import { QuickChat } from './quick-chat.ts'
+import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
 
 export default function WorkbenchCompanion({
   owner,
@@ -43,6 +44,7 @@ export default function WorkbenchCompanion({
       storage={storage}
       activity={activity}
       chat={chat}
+      voiceMessage={<AssistantVoiceMessage scope={owner.sessionId + ':' + owner.workspace.id} />}
       needCount={needCount ?? 0}
       attentionKnown={needCount !== undefined}
       openConversation={async () => {

@@ -41,6 +41,8 @@ import {
 import { jsonBody, HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { assistantMessageInput } from '@teloa/protocol'
+import { SpeechRequests } from './speech.ts'
+import { speechCapability } from '@teloa/protocol/node'
 import type { Executions } from '../executions/index.ts'
 import { NodeRegistry } from './registry.ts'
 import { OutgoingNodes } from './outgoing.ts'
@@ -58,6 +60,7 @@ export class NodeGateway {
   readonly registry: NodeRegistry
   readonly outgoing: OutgoingNodes
   readonly workingFiles: WorkingFileReads
+  readonly speech: SpeechRequests
   readonly terminals: TerminalChannels
   private readonly directories = new DirectoryQueries()
   private readonly privateMemoryAvailable: () => boolean
@@ -90,6 +93,7 @@ export class NodeGateway {
     this.privateMemoryAvailable = () => Boolean(ctx.get('memories'))
     this.key = key
     this.workingFiles = new WorkingFileReads(key)
+    this.speech = new SpeechRequests(key)
     this.terminals = new TerminalChannels(ctx, key)
     this.outgoing = new OutgoingNodes(
       ctx.database,
@@ -121,6 +125,15 @@ export class NodeGateway {
   }
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
+  }
+  transcribe(
+    nodeId: string,
+    conversationId: string,
+    audio: Buffer | undefined,
+    signal: AbortSignal,
+    authorize: () => Promise<void>,
+  ) {
+    return this.speech.run(this.socketFor(nodeId), conversationId, audio, signal, authorize)
   }
   supportsQuestion(nodeId: string, model = false) {
     const socket = this.socketFor(nodeId)
@@ -254,6 +267,9 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(!pairing.binding.teamId && hello.capabilities.includes(speechCapability)
+            ? [speechCapability]
+            : []),
           ...(hello.capabilities.includes(questionCapability)
             ? [
                 questionCapability,
@@ -335,6 +351,8 @@ export class NodeGateway {
         throw new ControlError('node_pairing_revoked')
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
+      if (negotiated.capabilities.includes(speechCapability))
+        this.speech.enable(socket, pairing, expected?.origin)
       if (negotiated.capabilities.includes(questionCapability)) this.questions.add(socket)
       if (negotiated.capabilities.includes(questionModelCapability)) this.questionModels.add(socket)
       if (negotiated.capabilities.includes(workingFileCapability))
@@ -434,6 +452,10 @@ export class NodeGateway {
   }
   private async incoming(pairing: Pairing, frame: ControlFrame, socket: WebSocket) {
     const b = pairing.binding
+    if (frame.type === 'speechReply') {
+      void this.speech.receive(socket, frame)
+      return
+    }
     if (frame.type === 'terminalListening') {
       this.terminals.listening(socket, frame.ticket)
       return
@@ -526,6 +548,9 @@ export const nodesPlugin = {
     const nodes = new NodeGateway(ctx, options.key)
     ctx.set('nodes', nodes)
     personalEnrollmentRoutes(ctx, nodes.registry)
+    ctx.http.route(ctx, 'GET', '/node/voice/:id', ({ request, response, params }) =>
+      nodes.speech.download(params.id!, request, response),
+    )
     ctx.http.route(ctx, 'PUT', '/api/nodes/:id/connection', async ({ request, params }) => {
       const owner = await ctx.identity.require(request),
         body = await jsonBody(request)

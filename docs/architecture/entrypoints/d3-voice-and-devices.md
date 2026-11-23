@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品原文 6.2](../../product/community-edition.md#网页语音输入) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-d3-web-voice-input/design.md#决策记录)
 
-**网页语音输入已定稿（2026-11-19），待实施。** 正式社区版默认提供此入口。语音通话和硬件配对暂缓，后续可对照现有的 `realtime-voice`、`device-gateway` 和 `xiaozhi-mcp`。
+**网页语音输入于 2026-11-19 定稿。** 本地转写的移动端和桌面验收见 [R08 记录](../../../openspec/changes/integrate-community-backend/verification.md#2026-11-23--r08-网页语音回到原草稿)。语音通话和硬件配对暂缓。
 
 ## 录音在哪里识别（D3-D01）
 

@@ -28,6 +28,11 @@ export async function listenForPlatform(
   )
     throw Error('Invalid platform HTTP origin')
   const route = (req: IncomingMessage, res: ServerResponse) => {
+    const upload = req.method === 'PUT' && /^\/node\/voice\/([a-f0-9-]{36})$/.exec(req.url ?? '')
+    if (upload && node.speech) {
+      void node.speech.upload(upload[1]!, req, res).catch(() => res.destroy())
+      return
+    }
     const match =
       req.method === 'GET' && /^\/node\/working-files\/([a-f0-9-]{36})$/.exec(req.url ?? '')
     if (match) {

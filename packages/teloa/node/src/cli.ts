@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { listenForPlatform } from './listener.ts'
 import { readFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import {
@@ -44,10 +44,12 @@ const { values, positionals } = parseArgs({
 })
 const command = positionals[0]
 if (
-  !['identity', 'pairing-info', 'connect', 'listen'].includes(command ?? '') ||
+  !['identity', 'pairing-info', 'connect', 'listen', 'prepare-voice'].includes(command ?? '') ||
   positionals.length !== 1
 )
-  throw new Error('Use identity, pairing-info, connect or listen with the Node settings')
+  throw new Error(
+    'Use identity, pairing-info, prepare-voice, connect or listen with the Node settings',
+  )
 function workspaceOptions(): NodeWorkspaceOptions {
   const kind = values.kind
   if (kind !== 'computer' && kind !== 'container' && kind !== 'server')
@@ -59,9 +61,26 @@ function workspaceOptions(): NodeWorkspaceOptions {
     platformHost: values['platform-host'],
   }
 }
-const journal = new NodeJournal(values.database!)
+const speechDirectory = join(dirname(resolve(values.database!)), 'speech')
+async function prepareVoice() {
+  const { prepareLocalSpeech } = await import('@teloa/node-dsh-adapter/speech')
+  const stop = new AbortController(),
+    abort = () => stop.abort()
+  process.once('SIGINT', abort)
+  process.once('SIGTERM', abort)
+  try {
+    await prepareLocalSpeech(speechDirectory, stop.signal)
+    console.log('本地语音模型已就绪。')
+  } finally {
+    process.off('SIGINT', abort)
+    process.off('SIGTERM', abort)
+  }
+}
+const journal = command === 'prepare-voice' ? undefined : new NodeJournal(values.database!)
 try {
-  if (command === 'identity') console.log(JSON.stringify({ nodeKey: publicIdentity(journal.key) }))
+  if (!journal) await prepareVoice()
+  else if (command === 'identity')
+    console.log(JSON.stringify({ nodeKey: publicIdentity(journal.key) }))
   else if (command === 'pairing-info') {
     const profile = await new NodeWorkspace(workspaceOptions()).profile()
     console.log(JSON.stringify(makePersonalNodeOffer(journal.key, hostname(), profile)))
@@ -96,12 +115,16 @@ try {
             : '',
     })
     const toolsFile = process.env.TELOA_NODE_TOOLS_FILE
+    const speech = pairing.binding.teamId
+      ? undefined
+      : (await import('@teloa/node-dsh-adapter/speech')).localSpeech(speechDirectory)
     const node = new TeloaNode(
       journal,
       pairing,
       run,
       toolsFile ? await loadOperationTargets(toolsFile) : undefined,
       workspaceOptions(),
+      speech,
     )
     const shutdown = new AbortController()
     const stop = () => shutdown.abort()
@@ -166,5 +189,5 @@ try {
     }
   }
 } finally {
-  journal.close()
+  journal?.close()
 }
