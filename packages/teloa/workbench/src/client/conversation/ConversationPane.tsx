@@ -243,6 +243,9 @@ export function ConversationPane({
                       locale={locale}
                       enabled={!!chat.id && !chat.sending}
                       hero={hero}
+                      suggestion={
+                        chat.state === 'completed' || !chat.state ? chat.suggestion : undefined
+                      }
                       text={chat.draft}
                       change={chat.setDraft}
                       tools={

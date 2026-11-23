@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { hash } from 'fast-sha256'
 import { teamRequest, TeamRequestError } from './teams-client.ts'
 
-export function useWorkbenchWrite(scope: string, area: 'group' | 'project' | 'handoff' | 'memory') {
+export function useWorkbenchWrite(
+  scope: string,
+  area: 'group' | 'project' | 'handoff' | 'model' | 'memory',
+) {
   const lock = useRef(false),
     mounted = useRef(true),
     fallback = useRef<{ key: string; value: string }>()

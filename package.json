@@ -59,6 +59,7 @@
     "test:groups": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/discussion-groups.test.mjs tests/community/discussion-groups-browser.test.mjs",
     "test:materials": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test --test-concurrency=2 tests/community/material-versions.test.mjs tests/community/team-export.test.mjs tests/community/material-team-editions.test.mjs tests/community/employee-material-browser.test.mjs tests/community/employee-material-execution.test.mjs",
     "test:memory": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test --test-concurrency=2 tests/community/memory-boundaries.test.mjs tests/community/memory-browser.test.mjs",
+    "test:auxiliary-models": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test --test-concurrency=2 tests/community/auxiliary-model.test.mjs tests/community/auxiliary-evidence.test.mjs tests/community/auxiliary-browser.test.mjs",
     "build:workbench": "pnpm --filter @teloa/workbench build",
     "build:platform": "pnpm --filter @teloa/platform... build",
     "test:node-protocol": "pnpm --filter @teloa/node... --filter @teloa/platform... build && node tests/community/run-node-offline.mjs"

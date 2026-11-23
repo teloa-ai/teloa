@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { HardDrive } from 'lucide-react'
 import type { AccountDescriptor, ModelPrice, TeamDetail } from '@teloa/protocol'
+import { BriefingSettings } from './models/Briefings.tsx'
+import { WorkspaceModels } from './models/WorkspaceModels.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { ModelPriceFields } from './ModelPriceFields.tsx'
@@ -136,6 +138,8 @@ export default function TeamSettings({
       }
       selectedId={tab}
       entries={[
+        { id: 'models', label: t('workspaceModel.title') },
+        { id: 'briefings', label: t('workspaceModel.briefing') },
         { id: 'private-memory', label: t('memory.private') },
         { id: 'credentials', label: t('credentialStore.title') },
         { id: 'accounts', label: c('账号、模型与连接', 'Accounts, models and connections') },
@@ -149,7 +153,11 @@ export default function TeamSettings({
         setNotice('')
       }}
     >
-      {tab === 'private-memory' ? (
+      {tab === 'briefings' ? (
+        <BriefingSettings owner={owner} onSessionRefresh={onSessionRefresh} />
+      ) : tab === 'models' ? (
+        <WorkspaceModels owner={owner} onSessionRefresh={onSessionRefresh} />
+      ) : tab === 'private-memory' ? (
         <MemoryPanel
           owner={owner}
           onSessionRefresh={onSessionRefresh}

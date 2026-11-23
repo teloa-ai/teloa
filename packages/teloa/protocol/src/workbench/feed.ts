@@ -32,6 +32,8 @@ export type WorkbenchChange =
       executionId: string | null
     }
   | { kind: 'executionChanged'; conversationId: string; executionId: string; state: string }
+  | { kind: 'modelSettingsChanged' }
+  | { kind: 'conversationAssistanceChanged'; conversationId: string }
   | { kind: 'attentionChanged' }
   | { kind: 'backgroundChanged' }
   | { kind: 'workChanged' }

@@ -134,7 +134,7 @@ export async function assessResources(
 export async function applyAutomaticResources(
   client: PoolClient,
   workspace: string,
-  turn: string,
+  turn: string | null,
   changes: Update[],
 ) {
   for (const { scope, previous, next } of changes) {

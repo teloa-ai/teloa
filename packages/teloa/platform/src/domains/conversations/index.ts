@@ -65,8 +65,8 @@ export const conversationsPlugin = {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query(
         `SELECT c.id,c.created_at AS "createdAt",c.is_primary_assistant AS "isPrimary",
-          (SELECT left(m.body,80) FROM conversation_messages m WHERE m.conversation_id=c.id AND m.role='user'
-           ORDER BY m.sequence LIMIT 1) AS title
+          COALESCE((SELECT a.content#>>'{}' FROM conversation_assistance a WHERE a.conversation_id=c.id AND a.purpose='title'),
+             (SELECT left(m.body,80) FROM conversation_messages m WHERE m.conversation_id=c.id AND m.role='user' ORDER BY m.sequence LIMIT 1)) AS title
           FROM conversations c WHERE c.owner_id=$1 AND c.workspace_id=$2 ORDER BY c.created_at DESC,c.id`,
         [scope.userId, scope.workspace.id],
       )
@@ -89,7 +89,18 @@ export const conversationsPlugin = {
           WHERE e.conversation_id=$1 ORDER BY input.sequence DESC LIMIT 1`,
         [params.id],
       )
+      const suggestion = (
+        await ctx.database.pool.query<{ content: string[]; anchor: string }>(
+          `SELECT a.content,a.anchor FROM conversation_assistance a JOIN conversations v ON v.id=a.conversation_id JOIN workspace_model_settings s ON s.workspace_id=v.workspace_id
+         WHERE a.conversation_id=$1 AND a.purpose='suggestions' AND (s.preferences->>'suggestions')::boolean
+         AND a.anchor=(SELECT id FROM conversation_messages WHERE conversation_id=$1 ORDER BY sequence DESC LIMIT 1)`,
+          [params.id],
+        )
+      ).rows[0]
       return {
+        ...(suggestion
+          ? { suggestions: suggestion.content, suggestionAnchor: suggestion.anchor }
+          : {}),
         conversationId: params.id,
         messages,
         cursor: messages.at(-1)?.cursor ?? after,

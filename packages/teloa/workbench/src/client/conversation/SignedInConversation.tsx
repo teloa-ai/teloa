@@ -7,6 +7,7 @@ import { ConversationPane } from './ConversationPane.tsx'
 import { useWorkbenchChat } from './chat-client.ts'
 import css from '../WorkbenchFrame.module.css'
 import { conversationHeaderCopy } from '../conversation-header-copy.ts'
+import { ConversationUsage } from '../models/ConversationUsage.tsx'
 import { WorkHome } from '../work/WorkHome.tsx'
 
 export default function SignedInConversation({
@@ -54,6 +55,14 @@ export default function SignedInConversation({
             <UsersRound size={16} />
             {t('collaboration.directory.group')}
           </button>
+          {chat.id && (
+            <ConversationUsage
+              key={chat.id}
+              id={chat.id}
+              owner={owner}
+              onSessionRefresh={onSessionLost}
+            />
+          )}
           {chat.directory.map((item) => (
             <button
               type="button"

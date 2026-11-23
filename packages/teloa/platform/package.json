@@ -15,17 +15,18 @@
   },
   "dependencies": {
     "@teloa/protocol": "workspace:*",
+    "@teloa/source-http": "workspace:*",
     "cordis": "3.18.1",
     "pg": "8.23.0",
     "ws": "8.21.3",
-    "@teloa/source-http": "workspace:*"
+    "zod": "4.5.4"
   },
   "devDependencies": {
+    "@testcontainers/postgresql": "10.28.0",
+    "@types/node": "24.0.0",
     "@types/pg": "8.23.1",
     "@types/ws": "8.18.1",
-    "@testcontainers/postgresql": "10.28.0",
-    "typescript": "5.9.3",
-    "@types/node": "24.0.0"
+    "typescript": "5.9.3"
   },
   "scripts": {
     "platform": "node lib/server.js",

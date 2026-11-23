@@ -152,6 +152,9 @@ jobs:
       - name: Exercise private, employee and project memory through paired Nodes and Firefox
         if: matrix.suite == 'bindings' && matrix.shard == 3
         run: pnpm test:memory
+      - name: Verify platform model calls, usage receipts, memory extraction and briefing delivery
+        if: matrix.suite == 'bindings' && matrix.shard == 2
+        run: pnpm test:auxiliary-models
       - name: Verify project leadership and membership changes in Firefox
         if: matrix.suite == 'bindings' && matrix.shard == 1
         run: pnpm test:projects

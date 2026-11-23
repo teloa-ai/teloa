@@ -10,6 +10,7 @@ import {
 import { registerPlainText } from '@lexical/plain-text'
 import { createEmptyHistoryState, registerHistory } from '@lexical/history'
 import clsx from 'clsx'
+import { ComposerSuggestionGhost } from './ComposerSuggestionGhost.tsx'
 import { DraftEditor } from './DraftEditor.tsx'
 import { zh, en } from './input-locales.ts'
 import css from './InputBar.module.css'
@@ -21,6 +22,7 @@ interface Props {
   hero: boolean
   change: (value: string) => void
   submit: (text: string) => void
+  suggestion?: { anchor: string; text: string } | undefined
   tools?: React.ReactNode
 }
 export function Composer(props: Props) {
@@ -32,9 +34,16 @@ export function Composer(props: Props) {
       },
     }),
   )
+  const [target, setTarget] = useState<HTMLElement | null>(null),
+    [dismissed, setDismissed] = useState('')
+  useEffect(() => editor.registerRootListener((root) => setTarget(root)), [editor])
+  const suggestion = props.suggestion
   const latest = useRef(props)
   latest.current = props
   const scroll = useRef<HTMLDivElement>(null)
+  const currentDraftEmpty = () =>
+    !latest.current.text.trim() &&
+    editor.getEditorState().read(() => !$getRoot().getTextContent().trim())
   const words = props.locale.startsWith('zh') ? zh : en
   useEffect(() => {
     const unplain = registerPlainText(editor)
@@ -114,6 +123,20 @@ export function Composer(props: Props) {
           </div>
         </div>
       </div>
+      <ComposerSuggestionGhost
+        text={suggestion?.text ?? null}
+        target={target}
+        visible={
+          !!suggestion && dismissed !== suggestion.anchor && props.enabled && !props.text.trim()
+        }
+        onDismiss={() => setDismissed(suggestion?.anchor ?? '')}
+        onAccept={(text) => {
+          if (currentDraftEmpty() && suggestion) {
+            setDismissed(suggestion.anchor)
+            props.change(text)
+          }
+        }}
+      />
       <div className={css.dock} data-composer-dock />
     </div>
   )

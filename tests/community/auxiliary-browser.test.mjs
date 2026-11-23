@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { textProvider } from './auxiliary-fixture.mjs'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { until } from './compose-project.mjs'
+
+test(
+  'Firefox configures the auxiliary model and backoff, accepts a ghost suggestion into the draft and extracts private memory from a selected message',
+  { timeout: 90000 },
+  async (t) => {
+    const { ctx, json, base, endpoint, journal, pairing, closePeers } = await protocolFixture(t)
+    ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await ctx.lifecycle.flush()
+    const provider = await textProvider(t, (r) => {
+      const s = r.body.messages[0].content
+      return {
+        text: s.startsWith('Suggest')
+          ? '["请核对下一项。"]'
+          : s.startsWith('Extract')
+            ? '{"title":"合成偏好","body":"每周核对测试计划。"}'
+            : '每周测试计划',
+      }
+    })
+    const model = await json('POST', '/api/accounts', {
+      kind: 'model',
+      name: '测试用本地模型',
+      teamId: null,
+      settings: {
+        provider: 'openai-compatible',
+        url: provider.url,
+        model: 'offline-local-test',
+        secret: { mode: 'none' },
+      },
+    })
+    const node = new TeloaNode(journal, pairing, async () => '本周计划已准备。'),
+      abort = new AbortController(),
+      ready = Promise.withResolvers()
+    const connection = node.connect(endpoint, ready.resolve, abort.signal)
+    void connection.catch(() => {})
+    let browser
+    closePeers(async () => {
+      await browser?.close()
+      abort.abort()
+      await connection.catch(() => {})
+      await node.stop()
+    })
+    await ready.promise
+    browser = await firefox.launch()
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1420, height: 900 } })
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.setDefaultTimeout(12000)
+    assert.equal(
+      (
+        await page.request.post(base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).status(),
+      200,
+    )
+    await page.goto(base)
+    const settings = page.getByRole('button', { name: '设置', exact: true })
+    await settings.click()
+    await page.getByRole('button', { name: '模型', exact: true }).click()
+    await page.getByRole('combobox', { name: '工作空间默认模型' }).selectOption(model.id)
+    await page.getByRole('spinbutton', { name: '最多重试次数' }).fill('0')
+    await page.getByRole('button', { name: '保存修改' }).click()
+    await until(
+      () => json('GET', '/api/settings/models'),
+      (r) => r.revision === 1,
+      'actual saved model settings',
+    )
+    await page.getByRole('button', { name: '关闭设置' }).click()
+    const box = page.locator('[data-composer-input]')
+    await box.fill('每周核对测试计划。')
+    await box.press('Enter')
+    await page.getByText('本周计划已准备。', { exact: true }).waitFor()
+    const ghost = page.locator('[data-composer-suggestion]')
+    await ghost.getByText('请核对下一项。', { exact: true }).waitFor()
+    await box.focus()
+    await box.press('Tab')
+    await until(
+      () => box.innerText(),
+      (text) => text === '请核对下一项。',
+      'suggestion becomes a draft',
+    )
+    await ghost.waitFor({ state: 'hidden' })
+    const conversation = await json('POST', '/conversations/assistant')
+    const messages = (await json('GET', '/conversations/' + conversation.id + '/messages')).messages
+    assert.equal(messages.length, 2)
+    await page.getByRole('button', { name: '模型调用记录' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('heading', { name: '对话标题' }).waitFor()
+    await dialog
+      .getByText(/25 → 6/)
+      .first()
+      .waitFor()
+    await page.keyboard.press('Escape')
+    await settings.click()
+    await page.getByRole('button', { name: '关于你', exact: true }).click()
+    await page.getByRole('button', { name: '添加记忆' }).click()
+    await dialog.getByRole('combobox', { name: '记忆依据' }).selectOption('message')
+    await dialog.getByRole('combobox', { name: '来源消息' }).selectOption(messages[0].id)
+    await dialog.getByRole('button', { name: '从依据提炼记忆' }).click()
+    await page.getByText('合成偏好', { exact: true }).waitFor()
+    const notes = (await json('GET', '/api/memories/private/self')).items
+    assert.deepEqual(notes[0].evidence, [
+      [{ kind: 'message', messageId: messages[0].id, conversationId: conversation.id }],
+    ])
+    assert.equal(notes[0].origin, 'extracted')
+    assert.deepEqual(errors, [])
+  },
+)

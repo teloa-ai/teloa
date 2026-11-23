@@ -262,3 +262,22 @@ export {
   type ReturnedReport,
 } from './records/handoffs.ts'
 export * from './memories/index.ts'
+export {
+  modelBackoff,
+  modelPreferences,
+  editModels,
+  type ModelPreferences,
+  type WorkspaceModels,
+  type ModelConfiguration,
+  type ModelAttemptView,
+  type AuxiliaryPurpose,
+  type AuxiliaryStatus,
+  type AuxiliaryReceipt,
+} from './models/index.ts'
+export { turnUsage, type TurnUsage } from './records/metering.ts'
+
+export {
+  briefingPreferences,
+  type BriefingConfiguration,
+  type WorkbenchBriefing,
+} from './workbench/briefings.ts'

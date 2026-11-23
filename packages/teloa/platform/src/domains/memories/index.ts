@@ -52,6 +52,31 @@ export const memoriesPlugin = {
     const root = '/api/memories/:kind/:subject',
       item = root + '/:entry',
       version = item + '/versions/:version'
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/memories/private/self/message-sources',
+      async ({ request, url }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(404, 'memory_scope_unavailable')
+        const before = url.searchParams.get('before')
+        if (before !== null && !/^[1-9][0-9]{0,17}$/.test(before))
+          throw new HttpError(422, 'invalid_memory_cursor')
+        const { rows } = await ctx.database.pool.query<{
+          messageId: string
+          conversationId: string
+          sequence: string
+          preview: string
+        }>(
+          `SELECT m.id AS "messageId",v.id AS "conversationId",m.sequence::text AS sequence,left(m.body,120) AS preview
+         FROM conversation_messages m JOIN conversations v ON v.id=m.conversation_id AND v.owner_id=$1 AND v.workspace_id=$2
+         WHERE NOT EXISTS(SELECT 1 FROM work_tasks t WHERE t.conversation_id=v.id) AND ($3::bigint IS NULL OR m.sequence<$3) ORDER BY m.sequence DESC LIMIT 26`,
+          [owner.userId, owner.workspace.id, before],
+        )
+        const items = rows.slice(0, 25)
+        return { items, next: rows.length > 25 ? items.at(-1)!.sequence : null }
+      },
+    )
     ctx.http.route(ctx, 'GET', root, async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request),
         scope = scopeOf(params.kind!, params.subject!),

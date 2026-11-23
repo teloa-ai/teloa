@@ -58,6 +58,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [directory, setDirectory] = useState<ConversationEntry[]>([])
   const [messages, setMessages] = useState<VisibleMessage[]>([])
   const [preview, setPreview] = useState<{ id: string; text: string }[]>([])
+  const [suggestion, setSuggestion] = useState<{ anchor: string; text: string }>()
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [state, setState] = useState('')
@@ -78,6 +79,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     primaryId.current = undefined
     pending.current = undefined
     setMessages([])
+    setSuggestion(undefined)
     setPreview([])
     setId(undefined)
     setDirectory([])
@@ -113,10 +115,18 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           messages: VisibleMessage[]
           cursor: string
           hasMore: boolean
+          suggestions?: string[]
+          suggestionAnchor?: string
           latestExecution: { state: string } | null
         }>('/conversations/' + current.id + '/messages?after=' + current.cursor)
         if (row.current !== current) return
         setState(result.latestExecution?.state ?? '')
+        const next = result.suggestions?.[0]
+        setSuggestion(
+          next && result.suggestionAnchor
+            ? { text: next, anchor: result.suggestionAnchor }
+            : undefined,
+        )
         for (const msg of result.messages) current.messages.set(msg.id, msg)
         current.cursor = result.cursor
         if (result.messages.length) {
@@ -172,6 +182,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     row.current = current
     setId(next)
     setMessages([])
+    setSuggestion(undefined)
     setPreview([])
     setWork([])
     setError('')
@@ -225,7 +236,14 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id)
       )
         void refreshWork().catch(fail)
-      if (entry.kind === 'messageChanged') {
+      if (entry.kind === 'modelSettingsChanged') {
+        setSuggestion(undefined)
+        void refresh()
+      }
+      if (
+        entry.kind === 'messageChanged' ||
+        (entry.kind === 'conversationAssistanceChanged' && entry.conversationId === row.current?.id)
+      ) {
         void refresh()
         void list().catch(fail)
       }
@@ -374,6 +392,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   return {
     id,
     directory,
+    suggestion,
     messages,
     preview,
     draft,

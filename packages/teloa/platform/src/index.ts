@@ -12,6 +12,13 @@ import { catalogPlugin, type CatalogOptions } from './domains/catalog/index.ts'
 import { resourcesPlugin } from './domains/resources/index.ts'
 import { teamsPlugin } from './domains/teams/index.ts'
 import { materialsPlugin, indexInstalledMaterials } from './domains/materials/index.ts'
+import { briefingsPlugin } from './domains/briefings/index.ts'
+import { modelsPlugin } from './domains/models/index.ts'
+import {
+  auxiliaryPlugin,
+  conversationAuxiliaryPlugin,
+  memoryAuxiliaryPlugin,
+} from './domains/auxiliary/index.ts'
 import { memoriesPlugin } from './domains/memories/index.ts'
 import { projectsPlugin } from './domains/projects/index.ts'
 import { groupsPlugin } from './domains/groups/index.ts'
@@ -52,6 +59,11 @@ export async function createPlatform(options: {
   ctx.plugin(httpPlugin)
   ctx.plugin(storagePlugin, { connectionString: options.connectionString })
   ctx.plugin(identityPlugin, { secureCookies: options.secureCookies ?? false })
+  ctx.plugin(modelsPlugin)
+  ctx.plugin(auxiliaryPlugin)
+  ctx.plugin(conversationAuxiliaryPlugin)
+  ctx.plugin(memoryAuxiliaryPlugin)
+  ctx.plugin(briefingsPlugin)
   ctx.plugin(conversationsPlugin)
   ctx.plugin(catalogPlugin, options.catalog ?? {})
   ctx.plugin(resourcesPlugin)

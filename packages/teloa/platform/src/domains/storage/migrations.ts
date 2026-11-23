@@ -592,6 +592,54 @@ const migrations = [
    CREATE TABLE memory_versions(entry_id uuid NOT NULL REFERENCES memory_entries,version integer NOT NULL CHECK(version>0),title text NOT NULL,body text NOT NULL,evidence jsonb NOT NULL,
      origin text NOT NULL CHECK(origin IN ('owner','extracted')),created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(entry_id,version));
    CREATE TABLE memory_requests(workspace_id uuid NOT NULL REFERENCES workspaces,id uuid NOT NULL,digest text NOT NULL,receipt jsonb NOT NULL,PRIMARY KEY(workspace_id,id));`,
+  `CREATE TABLE workspace_model_settings(workspace_id uuid PRIMARY KEY REFERENCES workspaces,revision integer NOT NULL,preferences jsonb NOT NULL);
+   CREATE TABLE auxiliary_jobs(id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,owner_id uuid NOT NULL REFERENCES deployment_users,
+     purpose text NOT NULL CHECK(purpose IN ('title','suggestions','memory','briefing')),subject jsonb NOT NULL,subject_key text NOT NULL,model_id uuid NOT NULL REFERENCES team_accounts,
+     status text NOT NULL DEFAULT 'queued' CHECK(status IN('queued','running','waiting','completed','failed','needs-review')),reason text,attempts integer NOT NULL DEFAULT 0,
+     due_at timestamptz NOT NULL DEFAULT clock_timestamp(),expires_at timestamptz,created_at timestamptz NOT NULL DEFAULT clock_timestamp());
+   CREATE UNIQUE INDEX auxiliary_stable_subject ON auxiliary_jobs(workspace_id,purpose,subject_key) WHERE status<>'failed';
+   CREATE INDEX auxiliary_ready ON auxiliary_jobs(due_at,id) WHERE status IN('queued','waiting');
+   CREATE INDEX auxiliary_unsettled ON auxiliary_jobs(expires_at) WHERE status='running';
+   CREATE TABLE auxiliary_requests(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,job_id uuid NOT NULL REFERENCES auxiliary_jobs,signature text NOT NULL,PRIMARY KEY(workspace_id,request_id));
+   CREATE TABLE auxiliary_attempts(id uuid PRIMARY KEY,job_id uuid NOT NULL REFERENCES auxiliary_jobs,ordinal integer NOT NULL,workspace_id uuid NOT NULL REFERENCES workspaces,
+     conversation_id uuid REFERENCES conversations,team_id uuid REFERENCES teams,task_id uuid REFERENCES work_tasks,plan_id uuid REFERENCES team_resources,
+     source_digest text NOT NULL,model_id uuid NOT NULL REFERENCES team_accounts,requested_model text NOT NULL,actual_model text,price jsonb,reservation jsonb,usage jsonb,billed jsonb,
+     status text NOT NULL DEFAULT 'running',receipt text,issued_at timestamptz NOT NULL DEFAULT clock_timestamp(),finished_at timestamptz,UNIQUE(job_id,ordinal));
+   CREATE INDEX auxiliary_by_conversation ON auxiliary_attempts(conversation_id,issued_at DESC,id);
+   ALTER VIEW work_model_meter RENAME TO work_node_meter;
+   CREATE VIEW work_model_meter AS SELECT * FROM work_node_meter UNION ALL
+   SELECT id,workspace_id,plan_id,task_id,issued_at,finished_at,status,usage,price,reservation,billed,status='running',
+     greatest(0,trunc(extract(epoch FROM least(statement_timestamp(),coalesce(finished_at,statement_timestamp()))-greatest(issued_at,statement_timestamp()-interval '24 hours'))*1000)),
+     CASE WHEN usage IS NOT NULL AND price IS NOT NULL THEN ceil(((usage->>'input')::numeric*(price->>'inputMicrosPerMillion')::numeric+
+        (usage->>'output')::numeric*(price->>'outputMicrosPerMillion')::numeric)/1000000) END FROM auxiliary_attempts;
+   CREATE TABLE conversation_assistance(conversation_id uuid NOT NULL REFERENCES conversations,purpose text NOT NULL CHECK(purpose IN('title','suggestions')),
+     anchor uuid NOT NULL REFERENCES conversation_messages,job_id uuid NOT NULL UNIQUE REFERENCES auxiliary_jobs,content jsonb NOT NULL,PRIMARY KEY(conversation_id,purpose));
+   CREATE TABLE conversation_model_triggers(message_id uuid PRIMARY KEY REFERENCES conversation_messages,position bigint GENERATED ALWAYS AS IDENTITY UNIQUE);
+   CREATE FUNCTION enqueue_conversation_model()RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+     IF EXISTS(SELECT 1 FROM conversations c JOIN workspace_model_settings s ON s.workspace_id=c.workspace_id WHERE c.id=NEW.conversation_id AND coalesce(s.preferences->>'auxiliaryId',s.preferences->>'primaryId') IS NOT NULL
+       AND (NEW.role='user' OR coalesce((s.preferences->>'suggestions')::boolean,false)))THEN
+       INSERT INTO conversation_model_triggers(message_id)VALUES(NEW.id)ON CONFLICT DO NOTHING;
+     END IF;
+     RETURN NEW;
+   END $$;
+   CREATE TRIGGER conversation_auxiliary_after_message AFTER INSERT ON conversation_messages FOR EACH ROW EXECUTE FUNCTION enqueue_conversation_model();
+   CREATE TABLE report_memory_triggers(report_id uuid PRIMARY KEY REFERENCES work_report_versions,position bigint GENERATED ALWAYS AS IDENTITY UNIQUE);
+   CREATE FUNCTION enqueue_report_memory()RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+     IF NEW.status='accepted' AND NEW.author->>'kind'='employee' AND OLD.status IS DISTINCT FROM NEW.status AND EXISTS(SELECT 1 FROM work_assignments a JOIN teams t ON t.id=a.team_id JOIN workspace_model_settings s ON s.workspace_id=t.workspace_id
+       WHERE a.task_id=NEW.task_id AND a.employee_id::text=NEW.author->>'id' AND coalesce(s.preferences->>'auxiliaryId',s.preferences->>'primaryId') IS NOT NULL) THEN
+       INSERT INTO report_memory_triggers(report_id)VALUES(NEW.id)ON CONFLICT DO NOTHING;
+     END IF;
+     RETURN NEW;
+   END $$;
+   CREATE TRIGGER report_auxiliary_after_accept AFTER UPDATE OF status ON work_report_versions FOR EACH ROW EXECUTE FUNCTION enqueue_report_memory();
+   CREATE TABLE briefing_settings(workspace_id uuid PRIMARY KEY REFERENCES workspaces,revision integer NOT NULL,plan_id uuid REFERENCES team_resources,team_ids uuid[] NOT NULL,effective_at timestamptz NOT NULL DEFAULT clock_timestamp());
+   CREATE TABLE briefing_runs(id uuid PRIMARY KEY REFERENCES work_plan_occurrences,workspace_id uuid NOT NULL REFERENCES workspaces,owner_id uuid NOT NULL REFERENCES deployment_users,
+     plan_id uuid NOT NULL REFERENCES team_resources,task_id uuid NOT NULL REFERENCES work_assignments,selected_teams uuid[] NOT NULL,local_day date NOT NULL,opened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+     UNIQUE(workspace_id,local_day));
+   CREATE TABLE briefing_deliveries(id uuid PRIMARY KEY,run_id uuid NOT NULL UNIQUE REFERENCES briefing_runs,job_id uuid NOT NULL UNIQUE REFERENCES auxiliary_jobs,
+     team_ids uuid[] NOT NULL,body text NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp());`,
 ]
 
 export async function migrate(client: PoolClient) {

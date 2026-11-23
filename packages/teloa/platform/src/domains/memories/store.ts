@@ -22,6 +22,63 @@ const projection =
 const from = 'memory_entries e JOIN memory_versions v ON v.entry_id=e.id'
 export class MemoryStore {
   constructor(private readonly ctx: Context) {}
+  async extractedCount(c: PoolClient, owner: TeamScope, teams: string[], until: Date) {
+    let after = '0',
+      visible = 0
+    for (;;) {
+      const { rows } = await c.query<{
+        id: string
+        position: string
+        employee: string
+        evidence: MemorySource[][]
+      }>(
+        `SELECT e.id,e.position::text,e.subject_id AS employee,v.evidence
+        FROM memory_entries e JOIN memory_versions v ON v.entry_id=e.id AND v.version=e.head JOIN memory_versions original ON original.entry_id=e.id AND original.version=1
+        JOIN team_employees emp ON emp.id=e.subject_id JOIN visible_teams t ON t.id=emp.team_id
+        WHERE e.workspace_id=$1 AND e.owner_id=$2 AND e.kind='employee' AND t.id=ANY($3) AND original.origin='extracted' AND NOT e.withdrawn
+        AND original.created_at BETWEEN $4::timestamptz-interval '1 day' AND $4 AND e.position>$5 ORDER BY e.position LIMIT 48`,
+        [owner.workspace.id, owner.userId, teams, until, after],
+      )
+      for (const row of rows)
+        if (
+          (
+            await visibleEvidence(
+              this.ctx,
+              c,
+              owner,
+              { kind: 'employee', id: row.employee },
+              row.evidence,
+              row.employee,
+              null,
+            )
+          ).length
+        )
+          visible++
+      if (rows.length < 48) return visible
+      after = rows.at(-1)!.position
+    }
+  }
+  async extractionSources(
+    c: PoolClient,
+    owner: TeamScope,
+    scope: MemoryScope,
+    contributor: string | null,
+    sources: MemorySource[],
+  ) {
+    if (
+      sources.some((s) => s.kind === 'owner') ||
+      (scope.kind === 'private' && contributor !== null) ||
+      (scope.kind === 'employee' && contributor !== scope.id)
+    )
+      throw new HttpError(422, 'invalid_memory_source')
+    const reader = await scopeReader(this.ctx, c, owner, scope, contributor)
+    const fragments = []
+    for (const source of sources) {
+      const body = await sourceText(this.ctx, c, owner, scope, reader, source, true)
+      fragments.push({ source, text: Array.from(body).slice(0, 3600).join('') })
+    }
+    return { fragments, teamId: reader?.team }
+  }
   async request(
     c: PoolClient,
     owner: TeamScope,

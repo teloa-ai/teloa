@@ -1,0 +1,97 @@
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import {
+  editModels,
+  type WorkspaceModels,
+  type ModelPreferences,
+  type ModelConfiguration,
+} from '@teloa/protocol'
+import { HttpError, jsonBody } from '../http/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
+import type { TeamScope } from '../teams/index.ts'
+
+const defaults: ModelPreferences = {
+  primaryId: null,
+  auxiliaryId: null,
+  backoff: { maxRetries: 2, initialDelayMs: 1000, maxDelayMs: 8000 },
+  suggestions: true,
+}
+export class WorkspaceModelSettings {
+  async current(
+    c: PoolClient,
+    owner: TeamScope,
+  ): Promise<Pick<WorkspaceModels, 'revision' | 'preferences'>> {
+    const row = (
+      await c.query<{ revision: number; preferences: ModelPreferences }>(
+        'SELECT s.revision,s.preferences FROM workspace_model_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.owner_id=$2 WHERE s.workspace_id=$1',
+        [owner.workspace.id, owner.userId],
+      )
+    ).rows[0]
+    return row ?? { revision: 0, preferences: defaults }
+  }
+  async read(c: PoolClient, owner: TeamScope): Promise<WorkspaceModels> {
+    const { rows } = await c.query<WorkspaceModels['choices'][number]>(
+      `SELECT a.id,a.name,a.settings->>'model' AS model,a.settings->'secret'->>'mode' AS authentication,
+      (a.settings->'secret'->>'mode'<>'platform' OR v.id IS NOT NULL) AS active FROM team_accounts a JOIN workspaces w ON w.id=a.workspace_id AND w.owner_id=$2
+      LEFT JOIN platform_credentials v ON v.id::text=a.settings->'secret'->>'credentialId' AND v.workspace_id=w.id AND v.team_id IS NULL AND v.revoked_at IS NULL
+      WHERE a.workspace_id=$1 AND a.team_id IS NULL AND a.kind='model' ORDER BY a.name,a.id`,
+      [owner.workspace.id, owner.userId],
+    )
+    return { ...(await this.current(c, owner)), choices: rows }
+  }
+  async configure(c: PoolClient, owner: TeamScope, version: number, preferences: ModelPreferences) {
+    const lock = await c.query(
+      'SELECT id FROM workspaces WHERE id=$1 AND owner_id=$2 FOR NO KEY UPDATE',
+      [owner.workspace.id, owner.userId],
+    )
+    if (!lock.rowCount) throw new HttpError(404, 'workspace_missing')
+    const saved = await this.read(c, owner)
+    if (saved.revision !== version) throw new HttpError(409, 'model_settings_changed')
+    for (const id of [preferences.primaryId, preferences.auxiliaryId]) {
+      if (id && !saved.choices.some((m) => m.id === id && m.active))
+        throw new HttpError(422, 'model_outside_workspace')
+    }
+    await c.query(
+      'INSERT INTO workspace_model_settings(workspace_id,revision,preferences)VALUES($1,1,$2) ON CONFLICT(workspace_id) DO UPDATE SET revision=workspace_model_settings.revision+1,preferences=EXCLUDED.preferences',
+      [owner.workspace.id, preferences],
+    )
+    await appendWorkbenchChange(c, owner.workspace.id, { kind: 'modelSettingsChanged' })
+    return { ...saved, revision: version + 1, preferences }
+  }
+  async resolve(c: PoolClient, owner: TeamScope, id: string) {
+    const row = (
+      await c.query<{ settings: ModelConfiguration }>(
+        `SELECT a.settings FROM team_accounts a JOIN workspaces w ON w.id=a.workspace_id AND w.owner_id=$3
+      WHERE a.id=$1 AND a.workspace_id=$2 AND a.kind='model' AND a.team_id IS NULL FOR SHARE OF a`,
+        [id, owner.workspace.id, owner.userId],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(409, 'model_unavailable')
+    return row.settings
+  }
+}
+declare module 'cordis' {
+  interface Context {
+    workspaceModels: WorkspaceModelSettings
+  }
+}
+export const modelsPlugin = {
+  inject: ['http', 'identity', 'database'],
+  apply(ctx: Context) {
+    const models = new WorkspaceModelSettings()
+    ctx.set('workspaceModels', models)
+    const path = '/api/settings/models'
+    ctx.http.route(ctx, 'GET', path, async ({ request }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction((c) => models.read(c, owner))
+    })
+    ctx.http.route(ctx, 'PUT', path, async ({ request }) => {
+      const owner = await ctx.identity.require(request),
+        input = editModels.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_model_settings')
+      return ctx.database.transaction((c) =>
+        models.configure(c, owner, input.data.expectedRevision, input.data.preferences),
+      )
+    })
+  },
+}

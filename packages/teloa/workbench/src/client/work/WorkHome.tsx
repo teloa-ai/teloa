@@ -7,6 +7,7 @@ import {
   MessageSquare,
 } from 'lucide-react'
 import type { WorkHomeSummary } from '@teloa/protocol'
+import { HomeBriefings } from '../models/Briefings.tsx'
 import { useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { directoryLink } from './directory-route.ts'
@@ -171,6 +172,7 @@ export function WorkHome({
             </ul>
           )}
         </section>
+        <HomeBriefings owner={owner} revision={revision} refresh={refresh} />
         <section className={css.backgroundNote} aria-label={t('continuous.v2.title')}>
           <CalendarClock size={16} aria-hidden="true" />
           <p>

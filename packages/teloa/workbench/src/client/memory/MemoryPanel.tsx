@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MemoryScope, MemorySource, MemoryVersion } from '@teloa/protocol'
+import type { AuxiliaryReceipt, MemoryScope, MemorySource, MemoryVersion } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -8,6 +8,15 @@ import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { MemoryEditor, type MemoryReader, type EditDraft } from './MemoryEditor.tsx'
 import css from '../TeamPage.module.css'
+
+const extractionStatus = {
+  queued: 'status.waiting',
+  running: 'status.running',
+  waiting: 'status.waiting',
+  completed: 'status.completed',
+  failed: 'status.failed',
+  'needs-review': 'background.review',
+} as const
 
 export function MemoryPanel({
   owner,
@@ -42,6 +51,11 @@ export function MemoryPanel({
   const editRecord = list.data?.items.find((row) => row.id === editor),
     openRecord = list.data?.items.find((row) => row.id === inspect),
     withdrawRecord = list.data?.items.find((row) => row.id === withdraw)
+  const [extraction, setExtraction] = useState<string | null>(null)
+  const job = useBusinessRead<AuxiliaryReceipt>(
+    extraction ? root + '/extractions/' + extraction : null,
+    revision,
+  )
   const write = useWorkbenchWrite(owner.sessionId, 'memory')
   const draft = useRef<EditDraft | null>(null)
   // Keep an editor draft while an authorized correction is in progress. Hide it during every live access check.
@@ -70,6 +84,18 @@ export function MemoryPanel({
           {t('memory.add')}
         </button>
       </header>
+      {extraction && (
+        <p role="status">
+          {t('workspaceModel.extract')} ·{' '}
+          {job.data
+            ? t(
+                job.data.reason === 'model_credential_only_on_node'
+                  ? 'workspaceModel.needPlatformKey'
+                  : extractionStatus[job.data.status],
+              )
+            : job.error || '…'}
+        </p>
+      )}
       <input
         type="search"
         aria-label={t('memory.search')}
@@ -117,6 +143,11 @@ export function MemoryPanel({
       )}
       {(editor === 'new' || editRecord) && (
         <MemoryEditor
+          onExtraction={(id) => {
+            setEditor(null)
+            setExtraction(id)
+            refresh()
+          }}
           draft={draft}
           key={editor}
           root={root}

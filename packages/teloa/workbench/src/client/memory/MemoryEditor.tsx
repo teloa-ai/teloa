@@ -16,6 +16,7 @@ export function MemoryEditor({
   entry,
   close,
   finish,
+  onExtraction,
   revision,
   write,
 }: {
@@ -26,13 +27,14 @@ export function MemoryEditor({
   entry: MemoryVersion | null
   close: () => void
   finish: () => void
+  onExtraction: (id: string) => void
   revision: number
   write: ReturnType<typeof useWorkbenchWrite>
 }) {
   const { t } = useI18n()
   const [title, setTitle] = useState(draft.current?.title ?? entry?.title ?? ''),
     [body, setBody] = useState(draft.current?.body ?? entry?.body ?? '')
-  const [kind, setKind] = useState<'owner' | 'material'>('owner'),
+  const [kind, setKind] = useState<'owner' | 'material' | 'message'>('owner'),
     [readerId, setReaderId] = useState(readers[0]?.id ?? ''),
     [document, setDocument] = useState('')
   const [pages, setPages] = useState<(string | null)[]>([null])
@@ -50,21 +52,41 @@ export function MemoryEditor({
     revision,
   )
   const selected = choices.data?.items.find((r) => r.documentId === document)
-  async function save(e: FormEvent) {
-    e.preventDefault()
-    if (!title.trim() || !body.trim() || (kind === 'material' && !selected)) return
-    let evidence: MemorySource[][] = [[{ kind: 'owner' }]]
-    if (kind === 'material' && selected)
-      evidence = [
-        [
-          {
+  const messages = useBusinessRead<{
+    items: { conversationId: string; messageId: string; preview: string }[]
+    next: string | null
+  }>(
+    kind === 'message' && scope.kind === 'private'
+      ? root + '/message-sources' + (pages.at(-1) ? '?before=' + pages.at(-1) : '')
+      : null,
+    revision,
+  )
+  const picked = messages.data?.items.find((m) => m.messageId === document)
+  const source: MemorySource | null =
+    kind === 'owner'
+      ? { kind: 'owner' }
+      : kind === 'material' && selected
+        ? {
             kind: 'material',
             documentId: selected.documentId,
             version: selected.version,
             digest: selected.digest,
-          },
-        ],
-      ]
+          }
+        : kind === 'message' && picked
+          ? { kind: 'message', messageId: picked.messageId, conversationId: picked.conversationId }
+          : null
+  async function extract() {
+    if (!source || source.kind === 'owner' || write.busy) return
+    const job = await write.send<{ id: string }>(root + '/extractions', {
+      sources: [source],
+      ...(scope.kind === 'project' ? { contributorId: readerId } : {}),
+    })
+    if (job) onExtraction(job.id)
+  }
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    if (!title.trim() || !body.trim() || !source) return
+    const evidence = [[source]]
     const payload = entry
       ? { action: 'correct', expectedVersion: base, title, body }
       : {
@@ -110,19 +132,64 @@ export function MemoryEditor({
             }}
           />
         </label>
-        {!entry && readers.length > 0 && (
+        {!entry && (readers.length > 0 || scope.kind === 'private') && (
           <>
             <label>
               {t('memory.basis')}
               <select
                 aria-label={t('memory.basis')}
                 value={kind}
-                onChange={(e) => setKind(e.target.value === 'material' ? 'material' : 'owner')}
+                onChange={(e) => {
+                  setKind(
+                    e.target.value === 'message'
+                      ? 'message'
+                      : e.target.value === 'material'
+                        ? 'material'
+                        : 'owner',
+                  )
+                  setDocument('')
+                  setPages([null])
+                }}
               >
                 <option value="owner">{t('memory.ownerSource')}</option>
-                <option value="material">{t('material.version')}</option>
+                {readers.length > 0 && <option value="material">{t('material.version')}</option>}
+                {scope.kind === 'private' && (
+                  <option value="message">{t('memory.messageSource')}</option>
+                )}
               </select>
             </label>
+            {kind === 'message' && (
+              <>
+                <label>
+                  {t('memory.messageSource')}
+                  <select
+                    aria-label={t('memory.messageSource')}
+                    value={picked?.messageId ?? ''}
+                    onChange={(e) => setDocument(e.target.value)}
+                  >
+                    <option value="">—</option>
+                    {messages.data?.items.map((m) => (
+                      <option key={m.messageId} value={m.messageId}>
+                        {m.preview}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {pages.length > 1 && (
+                  <button type="button" onClick={() => setPages((p) => p.slice(0, -1))}>
+                    {t('library.back')}
+                  </button>
+                )}
+                {messages.data?.next && (
+                  <button
+                    type="button"
+                    onClick={() => setPages((p) => [...p, messages.data!.next])}
+                  >
+                    {t('plan.directory.more')}
+                  </button>
+                )}
+              </>
+            )}
             {kind === 'material' && (
               <>
                 {readers.length > 1 && (
@@ -196,6 +263,11 @@ export function MemoryEditor({
           <button type="button" disabled={write.busy} onClick={close}>
             {t('market.common.cancel')}
           </button>
+          {!entry && source && source.kind !== 'owner' && (
+            <button type="button" disabled={write.busy} onClick={() => void extract()}>
+              {t('workspaceModel.extract')}
+            </button>
+          )}
           <button
             type="submit"
             disabled={
@@ -203,7 +275,7 @@ export function MemoryEditor({
               (entry !== null && entry.version !== base) ||
               !title.trim() ||
               !body.trim() ||
-              (kind === 'material' && !selected)
+              !source
             }
           >
             {t('roleMemory.edit.save')}

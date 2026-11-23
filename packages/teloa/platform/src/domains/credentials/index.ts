@@ -74,15 +74,15 @@ export class PlatformCredentials {
   async use<T>(
     client: PoolClient,
     scope: TeamScope,
-    teamId: string,
+    teamId: string | null,
     id: string,
     perform: (value: string) => Promise<T>,
   ): Promise<T> {
-    await requireTeam(client, scope, teamId)
+    if (teamId) await requireTeam(client, scope, teamId)
     const row = (
       await client.query<{ id: string; encrypted: Buffer }>(
-        'SELECT id,encrypted FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL FOR SHARE',
-        [id, scope.workspace.id, teamId],
+        'SELECT id,encrypted FROM platform_credentials WHERE id::text=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM workspaces w WHERE w.id=$2 AND w.owner_id=$4) FOR SHARE',
+        [id, scope.workspace.id, teamId, scope.userId],
       )
     ).rows[0]
     if (!row) throw new HttpError(403, 'credential_unavailable')
