@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
+import { draftOrigin } from '../resource-drafts/links.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import type { TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -10,6 +11,7 @@ import { useBusinessRead, RequestStatus } from './read.tsx'
 import css from './BusinessWorkspace.module.css'
 import { ExampleTeamActions } from '../TeamExample.tsx'
 import { TeamLifecycleActions } from './TeamLifecycleActions.tsx'
+const TeamAuthoring = lazy(() => import('../resource-drafts/TeamAuthoring.tsx'))
 
 export default function BusinessPage({
   owner,
@@ -27,6 +29,8 @@ export default function BusinessPage({
     onSessionRefresh,
   )
   const archived = route.get('archived') === 'yes'
+  const newTeamDraft =
+    route.get('section') === 'builder' && route.get('build') === 'new' && !route.has('employee')
   const list = useBusinessRead<{ teams: Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[] }>(
     '/api/teams' + (archived ? '?archived=yes' : ''),
     listRevision,
@@ -53,8 +57,31 @@ export default function BusinessPage({
   ]
   const requested =
     route.has('view') || route.has('record') ? 'data' : (route.get('section') ?? 'dashboards')
-  const section = tabs.find((tab) => tab.key === requested)?.key ?? tabs[0]?.key
+  const canBuild = !employee && team.data && !team.data.isExample
+  const section =
+    canBuild && requested === 'builder'
+      ? 'builder'
+      : (tabs.find((tab) => tab.key === requested)?.key ?? tabs[0]?.key)
   const refresh = () => setRevision((v) => v + 1)
+  if (newTeamDraft)
+    return (
+      <section className={css.workspace} data-business-workspace>
+        <div className={css.scroll}>
+          <div className={css.container}>
+            <Suspense fallback={<RequestStatus />}>
+              <TeamAuthoring
+                key={owner.sessionId + ':new'}
+                scope={owner.sessionId + ':' + owner.workspace.id}
+                team={null}
+                origin={draftOrigin(route.get('origin'))}
+                id={route.get('draft')}
+                revision={listRevision}
+              />
+            </Suspense>
+          </div>
+        </div>
+      </section>
+    )
   return (
     <section className={css.workspace} data-business-workspace>
       <div className={css.scroll}>
@@ -64,6 +91,21 @@ export default function BusinessPage({
               <h1>{team.data?.name ?? t('navigation.v2.business')}</h1>
             </div>
             <div className={css.actions}>
+              {canBuild && (
+                <button
+                  type="button"
+                  aria-pressed={section === 'builder'}
+                  onClick={() =>
+                    navigate(new URLSearchParams(), {
+                      team: team.data!.id,
+                      section: 'builder',
+                      archived: archived ? 'yes' : null,
+                    })
+                  }
+                >
+                  {t('business.builder.title')}
+                </button>
+              )}
               <label>
                 <input
                   type="checkbox"
@@ -163,7 +205,11 @@ export default function BusinessPage({
                 <p role="status">{t('teamWork.archived.detail')}</p>
               )}
               {tabs.length > 0 && (
-                <nav className={css.tabs} aria-label={t('navigation.v2.business')}>
+                <nav
+                  data-workbench-navigation
+                  className={css.tabs}
+                  aria-label={t('navigation.v2.business')}
+                >
                   {tabs.map(({ key, label }) => (
                     <button
                       key={key}
@@ -183,7 +229,18 @@ export default function BusinessPage({
                   ))}
                 </nav>
               )}
-              {!section ? (
+              {section === 'builder' && !employee ? (
+                <Suspense fallback={<RequestStatus />}>
+                  <TeamAuthoring
+                    key={owner.sessionId + ':' + id}
+                    scope={owner.sessionId + ':' + owner.workspace.id}
+                    team={team.data.id}
+                    id={route.get('draft')}
+                    revision={revision + listRevision}
+                    origin={draftOrigin(route.get('origin'))}
+                  />
+                </Suspense>
+              ) : !section ? (
                 <div className={css.empty}>
                   <h2>{t('business.noTeamDefinitions')}</h2>
                 </div>

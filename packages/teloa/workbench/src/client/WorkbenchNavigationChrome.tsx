@@ -54,7 +54,7 @@ export function WorkbenchHubNavigation({
   const { t } = useI18n()
   if (!isWorkbenchHubView(view)) return null
   return (
-    <nav className={css.hubNavigation} aria-label={t('navigation.home')}>
+    <nav data-workbench-navigation className={css.hubNavigation} aria-label={t('navigation.home')}>
       {workbenchHubNavigation.map(([id, key]) => (
         <button
           type="button"
@@ -116,7 +116,7 @@ export function WorkbenchNavigationItems({
 }) {
   const { t } = useI18n()
   return (
-    <nav aria-label={t('navigation.main')}>
+    <nav data-workbench-navigation aria-label={t('navigation.main')}>
       {primaryNavigation.map(([id, key, Icon]) => {
         const active = view === id || (id === 'home' && isWorkbenchHubView(view))
         const groupKey = primaryNavigationGroupKeys[id as keyof typeof primaryNavigationGroupKeys]

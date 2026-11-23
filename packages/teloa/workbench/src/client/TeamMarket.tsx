@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
+import { authoringLink } from './resource-drafts/links.ts'
 import {
   versionKey,
   type CatalogEntry,
@@ -435,6 +436,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
             <>
               <h1>{t('market.title')}</h1>
               <MarketModuleNavigation kind={kind} select={setKind} />
+              <a href={authoringLink(null, 'market')}>{t('resourceDraft.team')}</a>
               <label>
                 {c('搜索', 'Search')}{' '}
                 <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />

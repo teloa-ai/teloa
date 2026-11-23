@@ -186,3 +186,7 @@ S04 和 W08 已用 Firefox 操作签发、验收、续办恢复和撤销，原�
 ## R06 待办抽屉里的工具代批
 
 W03、C03 的原待办抽屉和参数预览接入了本人委托。Firefox 实际展开参数、选范围、填写条件和期限，从同一抽屉核对处理人及回执。此项覆盖该操作的桌面与键盘行为。[原批准抽屉](evidence/skeleton-screens/original-approval-component.png) · [员工工具的委托表单](evidence/skeleton-screens/current-delegation-form.png) · [助手决定和应用回执](evidence/skeleton-screens/current-delegation-approved.png) · [平台联验](../integrate-community-backend/verification/delegated-tool-approvals.md)
+
+## R06 团队搭建与资源草稿
+
+2026-11-23。W09、B05 和 M05 的制作入口接入本人草稿与正式采用。沿用本分支原 `BusinessBuilderDirectory` 卡片、`BusinessBuilderPanel`、`BusinessSetupManualEditor` 样式、`IndustryResourceBrowser` 详情及离开草稿弹窗，桌面对照原双栏，窄屏切换「对话」「预览」。Firefox 在 1360 × 900 核对已有资源、字段与看板引用，在 390 × 844 从团队手工添加一名员工。两页发生冲突时保留各自输入，关闭预览可继续编辑。[桌面看板草稿](evidence/skeleton-screens/current-resource-preview.png) · [接收端及采用回执](../integrate-community-backend/verification/resource-authoring.md) · [工作台入口代码](../../../packages/teloa/workbench/src/client/resource-drafts)

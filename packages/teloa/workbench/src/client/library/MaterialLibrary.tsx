@@ -3,6 +3,7 @@ import { FileText, Plus, Search } from 'lucide-react'
 import { MaterialEditTarget } from './MaterialEditTarget.tsx'
 import { ScopedMaterialLibrary } from './ScopedMaterialLibrary.tsx'
 import { scopedLibraryLink, useMaterialRoute } from './scoped-route.ts'
+import { authoringLink } from '../resource-drafts/links.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { TrackedFileSetup } from './TrackedFileSetup.tsx'
 import { TrackedFileDetails } from './TrackedFileDetails.tsx'
@@ -221,6 +222,7 @@ function OwnerMaterialLibrary({
       <div className={css.workspace}>
         <div className={css.directoryColumn}>
           <div className={css.libraryToolbar}>
+            <a href={authoringLink(null, 'library')}>{t('resourceDraft.create')}</a>
             <a href={publicationLink()}>{t('library.publications')}</a>
             <label data-teloa-field-shell className={css.librarySearch}>
               <Search size={16} />

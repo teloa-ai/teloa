@@ -9,6 +9,8 @@ import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { WorkApproval } from './approval/WorkApproval.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
+import { authoringLink } from '../resource-drafts/links.ts'
+import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
 import { HomeComposerContext } from './HomeComposerContext.tsx'
 import { Button } from './primitives/Button.tsx'
 import { MarkdownText } from './primitives/markdown/MarkdownText.tsx'
@@ -199,6 +201,18 @@ export function ConversationPane({
                           >
                             <Row id={item.id} role={item.role} text={item.body} />
                           </QuoteRegion>
+                          {item.role === 'assistant' &&
+                            chat.id &&
+                            !chat.place.data?.fixed &&
+                            item.body.includes('teloa.team/v1') && (
+                              <ReplyDraft
+                                conversation={chat.id}
+                                message={item.id}
+                                text={item.body}
+                                scope={chat.owner.sessionId + ':' + chat.owner.workspace.id}
+                                team={chat.place.data?.teamId ?? null}
+                              />
+                            )}
                           {work && (
                             <details data-work-operation={work.operationId}>
                               <summary>
@@ -339,7 +353,12 @@ export function ConversationPane({
                       }}
                     />
                   )}
-                  {hero && home && <OpenExample />}
+                  {hero && home && (
+                    <>
+                      <OpenExample />
+                      <a href={authoringLink(null, 'home')}>{t('resourceDraft.team')}</a>
+                    </>
+                  )}
                 </div>
               </div>
             </div>

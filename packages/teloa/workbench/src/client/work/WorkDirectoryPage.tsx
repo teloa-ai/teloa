@@ -12,6 +12,7 @@ import { directoryChoiceCopy } from '../directory-choice-copy.ts'
 import { DirectoryFilterPopover } from '../DirectoryFilterPopover.tsx'
 import { CollectionFooter } from '../CollectionFooter.tsx'
 import { StatusLabel } from '../StatusLabel.tsx'
+import { authoringLink } from '../resource-drafts/links.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useWorkChanges, useDirectoryPages, type DirectoryOwner } from './directory-data.ts'
 import { useDirectorySelection, type DirectoryKind } from './directory-route.ts'
@@ -94,6 +95,9 @@ export default function WorkDirectoryPage({
             </p>
           )}
         </div>
+        <a href={authoringLink(route.team || null, isTasks ? 'work' : 'plans')}>
+          {t('resourceDraft.create')}
+        </a>
       </header>
       <div
         className={clsx(

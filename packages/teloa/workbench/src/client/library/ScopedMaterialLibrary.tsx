@@ -10,6 +10,7 @@ import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
 import { checkedBody } from './checked-body.ts'
 import { LibraryReaderHeader } from './LibraryReaderHeader.tsx'
 import { scopedLibraryLink } from './scoped-route.ts'
+import { authoringLink } from '../resource-drafts/links.ts'
 import { publicationLink } from '../artifacts/publication-requests.ts'
 import css from './ResourceManager.module.css'
 import reader from './KnowledgeDocument.module.css'
@@ -79,6 +80,7 @@ export function ScopedMaterialLibrary({
       <div className={css.workspace}>
         <div className={css.directoryColumn}>
           <div className={css.libraryToolbar}>
+            {!employee && <a href={authoringLink(team, 'library')}>{t('resourceDraft.create')}</a>}
             {employee && (
               <a href={publicationLink(undefined, employee, team)}>{t('library.publications')}</a>
             )}

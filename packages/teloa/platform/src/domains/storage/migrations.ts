@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import { externalWorkSchema } from './external-work.ts'
 import { approvalDelegationSchema } from './approval-delegations.ts'
+import { resourceDraftSchema } from './resource-drafts.ts'
 
 const migrations = [
   `CREATE TABLE deployment_users (
@@ -803,6 +804,7 @@ const migrations = [
    CREATE INDEX employee_api_workspace ON employee_api_callers(workspace_id,created_at);`,
   externalWorkSchema,
   approvalDelegationSchema,
+  resourceDraftSchema,
 ]
 
 export async function migrate(client: PoolClient) {

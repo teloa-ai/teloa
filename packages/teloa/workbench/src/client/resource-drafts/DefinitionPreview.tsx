@@ -1,0 +1,186 @@
+import { versionKey, type TeamResource } from '@teloa/protocol'
+import { useI18n } from '../i18n/provider.tsx'
+import css from './BusinessBuilderPanel.module.css'
+
+export function DefinitionPreview({
+  resource,
+  definitions,
+}: {
+  resource: TeamResource
+  definitions: ReadonlyMap<string, TeamResource>
+}) {
+  const { t, list } = useI18n()
+  function dependency(alias: string) {
+    const ref = resource.dependencies.find((d) => d.name === alias)?.resource
+    return ref && definitions.get(versionKey(ref))
+  }
+  const title = (alias: string) => dependency(alias)?.title ?? alias
+  function content() {
+    switch (resource.kind) {
+      case 'employee-template':
+        return (
+          <dl>
+            <div>
+              <dt>{t('business.manual.duty')}</dt>
+              <dd>{resource.definition.duties}</dd>
+            </div>
+            <div>
+              <dt>{t('project.staffing.scope')}</dt>
+              <dd>{resource.definition.scope}</dd>
+            </div>
+          </dl>
+        )
+      case 'record-type':
+        return (
+          <dl>
+            {resource.definition.fields.map((f) => (
+              <div key={f.key}>
+                <dt>{f.title}</dt>
+                <dd>
+                  {f.type === 'list'
+                    ? t('market.industry.business.viewKind.list')
+                    : t(`market.industry.business.fieldType.${f.type}`)}
+                  {f.required && ' · ' + t('business.plan.required')}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )
+      case 'dashboard':
+        return (
+          <dl>
+            {resource.definition.cards.map((card, i) => (
+              <div key={i}>
+                <dt>{card.title}</dt>
+                <dd>
+                  {title(card.view)} ·{' '}
+                  {t(
+                    card.display === 'count'
+                      ? 'market.industry.business.chart.number'
+                      : card.display === 'list'
+                        ? 'market.industry.business.viewKind.list'
+                        : 'market.industry.business.chart.table',
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )
+      case 'business-view': {
+        const record = dependency(resource.definition.recordType)
+        const field = (k: string) =>
+          record?.kind === 'record-type'
+            ? (record.definition.fields.find((f) => f.key === k)?.title ?? k)
+            : k
+        return (
+          <>
+            <p>
+              {title(resource.definition.recordType)} ·{' '}
+              {list(resource.definition.columns.map(field))}
+            </p>
+            {resource.definition.filters.length > 0 && (
+              <ul>
+                {resource.definition.filters.map((f, i) => (
+                  <li key={i}>
+                    {field(f.field)} · {f.operator} · {JSON.stringify(f.value)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )
+      }
+      case 'material':
+        return <p style={{ whiteSpace: 'pre-wrap' }}>{resource.definition.body}</p>
+      case 'application':
+        return (
+          <>
+            <p>
+              {resource.definition.transport.toUpperCase()} · {resource.definition.authentication}
+            </p>
+            <ul>
+              {resource.definition.tools.map((tool) => (
+                <li key={tool.key}>
+                  {tool.title} · {tool.action}
+                </li>
+              ))}
+            </ul>
+          </>
+        )
+      case 'task-template':
+        return (
+          <>
+            <p>{resource.definition.objective}</p>
+            <ol>
+              {resource.definition.steps.map((step, i) => (
+                <li key={i}>{step}</li>
+              ))}
+            </ol>
+            <h4>{t('task.detail.artifact')}</h4>
+            <ul>
+              {resource.definition.deliverables.map((v, i) => (
+                <li key={i}>{v}</li>
+              ))}
+            </ul>
+          </>
+        )
+      case 'skill':
+        return (
+          <ol>
+            {resource.definition.steps.map((step, i) => (
+              <li key={i}>{step}</li>
+            ))}
+          </ol>
+        )
+      case 'data-source':
+        return (
+          <>
+            <p>
+              {title(resource.definition.application)} → {title(resource.definition.recordType)}
+            </p>
+            <dl>
+              {Object.entries(resource.definition.mapping).map(([to, from]) => (
+                <div key={to}>
+                  <dt>{from}</dt>
+                  <dd>{to}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        )
+      case 'business-action':
+        return (
+          <p>
+            {list(
+              [resource.definition.template, resource.definition.application]
+                .filter((v): v is string => !!v)
+                .map(title),
+            )}{' '}
+            · {resource.definition.tool ?? resource.definition.confirmation}
+          </p>
+        )
+      case 'plan':
+        return (
+          <p>
+            {title(resource.definition.employee)} · {title(resource.definition.template)} ·{' '}
+            {resource.definition.schedule ?? resource.definition.trigger}
+          </p>
+        )
+      case 'extension':
+        return (
+          <p>
+            {resource.definition.artifact} · {resource.definition.artifactVersion}
+          </p>
+        )
+    }
+  }
+  return (
+    <div className={css.fieldPreview}>
+      {content()}
+      <details>
+        <summary>{t('resourceDraft.properties')}</summary>
+        <pre>{JSON.stringify(resource.definition, null, 2)}</pre>
+      </details>
+    </div>
+  )
+}

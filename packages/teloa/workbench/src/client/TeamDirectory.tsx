@@ -17,6 +17,7 @@ import rosterCss from './StaffRoster.module.css'
 import css from './IndustryReadinessPanel.module.css'
 import teamCss from './TeamPage.module.css'
 import { IndustryExport } from './IndustryExport.tsx'
+import { authoringLink } from './resource-drafts/links.ts'
 import { TeamRules } from './work/handoffs/TeamRules.tsx'
 
 type Account = AccountDescriptor & { id: string; active: boolean }
@@ -43,7 +44,11 @@ export default function TeamDirectory({
   const { locale, t } = useI18n(),
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
   const [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([]),
-    [selected, setSelected] = useState(''),
+    [selected, setSelected] = useState(() =>
+      location.hash.startsWith('#employees?')
+        ? (new URLSearchParams(location.hash.split('?')[1]).get('team') ?? '')
+        : '',
+    ),
     [team, setTeam] = useState<TeamDetail | null>(null),
     [data, setData] = useState<TeamReadiness | null>(null)
   const [accounts, setAccounts] = useState<Account[]>([]),
@@ -63,7 +68,9 @@ export default function TeamDirectory({
       .then((rows) => {
         if (!controller.signal.aborted) {
           setTeams(rows.teams)
-          setSelected((s) => s || rows.teams[0]?.id || '')
+          setSelected((s) =>
+            rows.teams.some((team) => team.id === s) ? s : (rows.teams[0]?.id ?? ''),
+          )
         }
       })
       .catch((e) => {
@@ -196,6 +203,9 @@ export default function TeamDirectory({
             <details className={teamCss.notice} key={team.id}>
               <summary>{t('market.industry.export.title')}</summary>
               <IndustryExport teamId={team.id} />
+              {!team.isExample && (
+                <a href={authoringLink(team.id, 'employees')}>{t('resourceDraft.create')}</a>
+              )}
             </details>
           )}
           {!team.isExample && <TeamRules key={team.id} team={team} />}

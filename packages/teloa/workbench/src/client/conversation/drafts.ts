@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 const cached = new Map<string, string>()
 const listeners = new Set<() => void>()
 const prefix = (scope: string) => 'teloa:draft:' + scope + ':'
-type Surface = 'full' | 'quick'
+type Surface = 'full' | 'quick' | 'resource'
 
 export function readDraft(scope: string, id: string, surface: Surface) {
   const key = prefix(scope) + surface + ':' + id

@@ -60,6 +60,7 @@
     "test:background-control": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench build && node --test tests/community/background-control.test.mjs",
     "test:work-actions": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/work-actions.test.mjs",
     "test:delegated-approvals": "pnpm build:community-native && node --test tests/community/delegated-approvals.test.mjs",
+    "test:resource-drafts": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/resource-drafts.test.mjs tests/community/resource-drafts-browser.test.mjs",
     "test:team-archive": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/team-archive.test.mjs",
     "test:web-voice": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench... build && node --test --test-concurrency=1 tests/community/web-voice*.test.mjs",
     "test:team-work": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/node-dsh-adapter build && node --test tests/community/team-work.test.mjs tests/community/team-model.test.mjs",

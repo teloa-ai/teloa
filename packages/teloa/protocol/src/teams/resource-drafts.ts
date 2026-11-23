@@ -1,0 +1,98 @@
+import { z } from 'zod'
+import { resourceRef } from './definitions.ts'
+import type { TeamPreview } from './workbench.ts'
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/)
+const draftText = z.string().max(900000)
+const excerpt = { start: z.int().nonnegative(), end: z.int().positive(), digest }
+const inputSource = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('manual'), document: draftText }),
+  z.strictObject({
+    kind: z.literal('assistant-message'),
+    conversationId: z.uuid(),
+    messageId: z.uuid(),
+    ...excerpt,
+  }),
+  z.strictObject({ kind: z.literal('draft-answer'), questionId: z.uuid(), ...excerpt }),
+])
+export const createResourceDraft = z.strictObject({
+  requestId: z.uuid(),
+  teamId: z.uuid().nullable(),
+  title: z.string().trim().min(1).max(240),
+  origin: z.enum([
+    'home',
+    'business',
+    'market',
+    'employees',
+    'work',
+    'plans',
+    'library',
+    'conversation',
+  ]),
+  source: inputSource,
+})
+export const editResourceDraft = z.strictObject({
+  requestId: z.uuid(),
+  expectedRevision: z.int().positive(),
+  title: z.string().trim().min(1).max(240),
+  source: inputSource,
+})
+export const discardResourceDraft = z.strictObject({
+  requestId: z.uuid(),
+  expectedRevision: z.int().positive(),
+})
+export const askResourceDraft = z.strictObject({
+  requestId: z.uuid(),
+  expectedRevision: z.int().positive(),
+  instruction: z.string().trim().min(1).max(16000),
+})
+export type AskResourceDraft = z.infer<typeof askResourceDraft>
+export type ResourceDraftAnswer = {
+  id: string
+  requestId: string
+  revision: number
+  instruction: string
+  state: string
+  executionId: string | null
+  body: string | null
+}
+export const previewResourceDraft = z.strictObject({
+  expectedRevision: z.int().positive(),
+  selected: z.array(resourceRef).min(1).max(512).optional(),
+})
+export const adoptResourceDraft = previewResourceDraft.extend({
+  requestId: z.uuid(),
+  previewDigest: digest,
+  createAnother: z.boolean(),
+})
+export type ResourceDraftSource = z.infer<typeof inputSource>
+export type CreateResourceDraft = z.infer<typeof createResourceDraft>
+export type EditResourceDraft = z.infer<typeof editResourceDraft>
+export type PreviewResourceDraft = z.infer<typeof previewResourceDraft>
+export type AdoptResourceDraft = z.infer<typeof adoptResourceDraft>
+export type ResourceDraftReceipt = {
+  id: string
+  revision: number
+  status: 'draft' | 'adopted' | 'discarded'
+  teamId: string | null
+  preparationId: string | null
+}
+export type ResourceDraftSummary = ResourceDraftReceipt & {
+  title: string
+  origin: CreateResourceDraft['origin']
+  targetTeamId: string | null
+  updatedAt: string
+  position: string
+}
+export type ResourceDraft = ResourceDraftSummary & {
+  document: string
+  originConversationId: string | null
+  source: Exclude<ResourceDraftSource, { kind: 'manual' }> | { kind: 'manual' }
+}
+export type ResourceDraftPreview = TeamPreview & {
+  previewDigest: string
+  revision: number
+  targetTeamId: string | null
+  targetName: string
+  canAdopt: boolean
+}

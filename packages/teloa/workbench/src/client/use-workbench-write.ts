@@ -13,6 +13,7 @@ export function useWorkbenchWrite(
     | 'place'
     | 'side'
     | 'terminal'
+    | 'resource-draft'
     | 'publication-rule',
 ) {
   const lock = useRef(false),
@@ -30,7 +31,8 @@ export function useWorkbenchWrite(
   async function send<T>(
     path: string,
     body: object,
-    method: 'POST' | 'DELETE' = 'POST',
+    method: 'POST' | 'PUT' | 'DELETE' = 'POST',
+    existingRequestId?: string,
   ): Promise<T | undefined> {
     if (lock.current) return
     lock.current = true
@@ -41,7 +43,7 @@ export function useWorkbenchWrite(
     const signature = Array.from(hash(new TextEncoder().encode(JSON.stringify(body))), (b) =>
       b.toString(16).padStart(2, '0'),
     ).join('')
-    let id = crypto.randomUUID()
+    let id: string = existingRequestId ?? crypto.randomUUID()
     try {
       let stored = fallback.current?.key === key ? fallback.current.value : ''
       try {
@@ -52,7 +54,12 @@ export function useWorkbenchWrite(
       if (stored) {
         try {
           const previous = JSON.parse(stored)
-          if (previous.signature === signature && typeof previous.id === 'string') id = previous.id
+          if (
+            !existingRequestId &&
+            previous.signature === signature &&
+            typeof previous.id === 'string'
+          )
+            id = previous.id
         } catch {
           /* Ignore incomplete browser data. */
         }

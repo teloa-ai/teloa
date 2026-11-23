@@ -5,7 +5,7 @@ type IndustryResourceKind = ResourceRef['kind']
 import css from './IndustryResourceBrowser.module.css'
 import { useI18n } from './i18n/provider.js'
 
-const localeKind = {
+export const localeKind = {
   'employee-template': 'role',
   skill: 'skill',
   material: 'knowledge',

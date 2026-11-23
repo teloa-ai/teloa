@@ -40,6 +40,7 @@ import { memoriesPlugin } from './domains/memories/index.ts'
 import { projectsPlugin } from './domains/projects/index.ts'
 import { groupsPlugin } from './domains/groups/index.ts'
 import { teamExportPlugin } from './domains/team-export/index.ts'
+import { resourceDraftsPlugin } from './domains/resource-drafts/index.ts'
 import { examplesPlugin } from './domains/team-examples/index.ts'
 import { credentialsPlugin } from './domains/credentials/index.ts'
 import { employeeApiPlugin } from './domains/employee-api/index.ts'
@@ -117,6 +118,7 @@ export async function createPlatform(options: {
   ctx.plugin(materialsPlugin)
   ctx.plugin(groupsPlugin)
   ctx.plugin(teamExportPlugin)
+  ctx.plugin(resourceDraftsPlugin)
   ctx.plugin(
     credentialsPlugin,
     options.credentialMasterFile ? { masterFile: options.credentialMasterFile } : {},

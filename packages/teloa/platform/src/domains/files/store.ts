@@ -48,8 +48,8 @@ const parameterAccess = ` AND (f.purpose->>'kind'<>'parameters' OR EXISTS(
     (g.id IS NOT NULL AND g.revoked_at IS NULL OR rights.may_inspect) AND
     (op.state='issued' OR (a.state='approved' AND a.expires_at>clock_timestamp() AND (g.id IS NOT NULL OR rights.may_write)
       AND (a.delegated_rule IS NULL OR EXISTS(SELECT 1 FROM matching_approval_delegations m WHERE m.operation_id=op.id AND m.rule_id=a.delegated_rule))))))
-  AND (f.purpose->>'kind'<>'input' OR NOT EXISTS(SELECT 1 FROM delegated_tool_reviews j WHERE j.conversation_id=e.conversation_id)
-    OR EXISTS(SELECT 1 FROM active_review_inputs j WHERE j.conversation_id=e.conversation_id AND j.approval_id=e.request_id AND j.assistant_environment=n.environment_id))`
+  AND (f.purpose->>'kind'<>'input' OR NOT EXISTS(SELECT 1 FROM private_question_runs j WHERE j.conversation_id=e.conversation_id)
+    OR EXISTS(SELECT 1 FROM active_private_questions j WHERE j.conversation_id=e.conversation_id AND j.request_id=e.request_id AND j.environment_id=n.environment_id))`
 const bad = (reason: string) => new HttpError(409, reason)
 function matches(row: FileRow, file: FileRef) {
   return row.id === file.id && row.digest === file.digest && Number(row.bytes) === file.bytes

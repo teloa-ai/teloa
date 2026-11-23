@@ -51,8 +51,8 @@ export async function personalInput(
         JOIN conversations v ON v.id=e.conversation_id LEFT JOIN side_chats side ON side.id=v.id JOIN node_bindings n ON n.node_id=e.node_id AND n.owner_id=v.owner_id AND n.workspace_id=v.workspace_id
         AND (NOT v.is_side AND n.team_id IS NULL OR v.is_side AND $2='model' AND (
           side.environment_id=n.environment_id AND n.team_id IS NOT DISTINCT FROM side.team_id OR
-          n.team_id IS NULL AND EXISTS(SELECT 1 FROM active_review_inputs j WHERE j.conversation_id=v.id
-            AND j.approval_id=e.request_id AND j.assistant_environment=n.environment_id)) )
+          n.team_id IS NULL AND EXISTS(SELECT 1 FROM active_private_questions j WHERE j.conversation_id=v.id
+            AND j.request_id=e.request_id AND j.environment_id=n.environment_id)) )
         AND n.revoked_at IS NULL WHERE e.id::text=$1 AND e.task_id IS NULL AND e.state IN ('queued','accepted','running') FOR SHARE OF e,n`,
         [id, resource],
       )

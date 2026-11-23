@@ -91,33 +91,39 @@ export class Teams {
     return { teamId, resourcePlan, previous: previous.rows }
   }
   async preview(scope: TeamScope, input: PreparationInput) {
-    const { parsed, origin, review } = await this.catalog.resolve(input.source)
-    return this.db.transaction(async (client) => {
-      const { resourcePlan, previous } = await this.plan(client, scope, input, parsed)
-      return {
-        source: parsed.manifest.source,
-        key: parsed.manifest.key,
-        version: parsed.manifest.version,
-        title: parsed.manifest.title,
-        digest: parsed.digest,
-        origin,
-        review,
-        previous,
-        resources: resourcePlan.chosen.map(({ resource, digest }) => ({
-          ...reference(resource),
-          title: resource.title,
-          description: resource.description,
-          dependencies: resource.dependencies,
-          digest,
-        })),
-        ...(input.target.mode === 'new-team' && parsed.manifest.handoffs?.length
-          ? { handoffs: parsed.manifest.handoffs }
-          : {}),
-        missing: resourcePlan.missing,
-        conflicts: resourcePlan.conflicts,
-        reused: resourcePlan.reused,
-      }
-    })
+    const bundle = await this.catalog.resolve(input.source)
+    return this.db.transaction((client) => this.previewIn(client, scope, input, bundle))
+  }
+  async previewIn(
+    client: PoolClient,
+    scope: TeamScope,
+    input: PreparationInput,
+    { parsed, origin, review }: Awaited<ReturnType<TeamCatalog['resolve']>>,
+  ) {
+    const { resourcePlan, previous } = await this.plan(client, scope, input, parsed)
+    return {
+      source: parsed.manifest.source,
+      key: parsed.manifest.key,
+      version: parsed.manifest.version,
+      title: parsed.manifest.title,
+      digest: parsed.digest,
+      origin,
+      review,
+      previous,
+      resources: resourcePlan.chosen.map(({ resource, digest }) => ({
+        ...reference(resource),
+        title: resource.title,
+        description: resource.description,
+        dependencies: resource.dependencies,
+        digest,
+      })),
+      ...(input.target.mode === 'new-team' && parsed.manifest.handoffs?.length
+        ? { handoffs: parsed.manifest.handoffs }
+        : {}),
+      missing: resourcePlan.missing,
+      conflicts: resourcePlan.conflicts,
+      reused: resourcePlan.reused,
+    }
   }
   private async receipt(client: PoolClient, scope: TeamScope, id: string) {
     const row = (

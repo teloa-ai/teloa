@@ -172,6 +172,7 @@ function GuestWorkbench({
       () =>
         (isProjectRoute(location.hash) ? 'projects' : null) ??
         directoryKind(location.hash) ??
+        (/^#employees(?:\?|$)/.test(location.hash) ? 'team' : null) ??
         (/^#materials(?:\?|$)/.test(location.hash)
           ? 'resources'
           : location.hash === '#attention'
@@ -220,6 +221,8 @@ function GuestWorkbench({
       const work = directoryKind(location.hash)
       if (isProjectRoute(location.hash)) setView('projects')
       else if (work) setView(work)
+      else if (location.hash === '#home') setView('home')
+      else if (/^#employees(?:\?|$)/.test(location.hash)) setView('team')
       else if (/^#materials(?:\?|$)/.test(location.hash)) setView('resources')
       else if (location.hash.startsWith('#business?')) setView('spaces')
       else if (location.hash.startsWith('#market?')) setView('market')
@@ -283,10 +286,13 @@ function GuestWorkbench({
     else if (next === 'messages' && isGroupRoute(location.hash)) location.hash = 'assistant'
     else if (next === 'tasks' || next === 'plans') location.hash = next
     else if (next === 'attention') history.replaceState(history.state, '', '#attention')
+    else if (next === 'team' && !/^#employees(?:\?|$)/.test(location.hash))
+      location.hash = 'employees'
     else if (
       isProjectRoute(location.hash) ||
       isGroupRoute(location.hash) ||
       (next !== 'spaces' && location.hash.startsWith('#business?')) ||
+      (next !== 'team' && /^#employees(?:\?|$)/.test(location.hash)) ||
       (next !== 'market' && location.hash.startsWith('#market?')) ||
       (next !== 'resources' && /^#materials(?:\?|$)/.test(location.hash)) ||
       location.hash === '#attention' ||

@@ -264,10 +264,10 @@ export class Executions {
       if (!row) return
       if (row.payload.questionOnly) {
         const review = (
-          await client.query<{ active: boolean }>(
-            `SELECT EXISTS(SELECT 1 FROM active_review_inputs permitted
-          WHERE permitted.approval_id=j.approval_id AND permitted.assistant_environment=$2) AS active
-          FROM delegated_tool_reviews j WHERE j.conversation_id=$1`,
+          await client.query<{ active: boolean; inactive_reason: string }>(
+            `SELECT j.inactive_reason,EXISTS(SELECT 1 FROM active_private_questions permitted
+          WHERE permitted.conversation_id=j.conversation_id AND permitted.request_id=j.request_id AND permitted.environment_id=$2) AS active
+          FROM private_question_runs j WHERE j.conversation_id=$1`,
             [run.conversation_id, b.environmentId],
           )
         ).rows[0]
@@ -275,8 +275,8 @@ export class Executions {
           if (row.first_dispatch)
             return { type: 'reconcile', executionId: id, through: Number(run.through_seq) }
           await client.query(
-            "UPDATE executions SET state='cancelled',review_reason='delegation_inactive' WHERE id=$1",
-            [id],
+            "UPDATE executions SET state='cancelled',review_reason=$2 WHERE id=$1",
+            [id, review.inactive_reason],
           )
           return
         }
