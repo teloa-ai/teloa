@@ -51,9 +51,11 @@ export function ArtifactPanel({
 export function EvidencePreviewButton({
   file,
   employee,
+  revision = 0,
 }: {
   file: BusinessEvidence
   employee: string | null
+  revision?: number
 }) {
   const [open, setOpen] = useState(false)
   const { t } = useI18n()
@@ -72,7 +74,7 @@ export function EvidencePreviewButton({
           <h3>{file.title}</h3>
           <p>SHA-256 {file.digest}</p>
           <ArtifactAssetDownload file={file} employee={employee} />
-          <ArtifactAssetPreview file={file} employee={employee} />
+          <ArtifactAssetPreview key={revision} file={file} employee={employee} />
         </ArtifactPanel>
       )}
     </>

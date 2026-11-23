@@ -779,6 +779,13 @@ const migrations = [
    END $$;
    CREATE TRIGGER accepted_project_publication AFTER INSERT ON work_report_decisions FOR EACH ROW
      WHEN (NEW.decision='accept') EXECUTE FUNCTION queue_accepted_project_publication();`,
+  `ALTER TABLE teams ADD COLUMN archived_at timestamptz, ADD COLUMN lifecycle_revision integer NOT NULL DEFAULT 0;
+   CREATE OR REPLACE VIEW visible_teams AS SELECT * FROM teams WHERE removed_at IS NULL;
+   CREATE TABLE team_archives(team_id uuid NOT NULL REFERENCES teams,revision integer NOT NULL,started_at timestamptz NOT NULL,ended_at timestamptz,
+     PRIMARY KEY(team_id,revision),CHECK(ended_at IS NULL OR ended_at>=started_at));
+   CREATE UNIQUE INDEX open_team_archive ON team_archives(team_id) WHERE ended_at IS NULL;
+   CREATE TABLE team_lifecycle_requests(team_id uuid NOT NULL REFERENCES teams,request_id uuid NOT NULL,actor uuid NOT NULL REFERENCES deployment_users,
+     signature text NOT NULL,receipt jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),PRIMARY KEY(team_id,request_id));`,
 ]
 
 export async function migrate(client: PoolClient) {

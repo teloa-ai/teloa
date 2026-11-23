@@ -77,7 +77,7 @@ export async function options(
   const recipients = (
     await client.query<HandoffOptions['recipients'][number]>(
       `SELECT e.id,e.name,t.id AS "teamId",t.name AS "teamName" FROM team_employees e JOIN visible_teams t ON t.id=e.team_id
-    WHERE t.workspace_id=$1 AND t.id<>$2 AND NOT t.is_example AND e.status='active' AND ($3::text IS NULL OR EXISTS(
+    WHERE t.workspace_id=$1 AND t.id<>$2 AND NOT t.is_example AND t.archived_at IS NULL AND e.status='active' AND ($3::text IS NULL OR EXISTS(
       SELECT 1 FROM project_members m JOIN projects p ON p.id=m.project_id WHERE m.employee_id=e.id AND p.id::text=$3 AND p.owner_id=$4 AND p.state NOT IN('archived','completed')))
       ORDER BY t.name,e.name,e.id`,
       [owner.workspace.id, team, query.get('project'), owner.userId],

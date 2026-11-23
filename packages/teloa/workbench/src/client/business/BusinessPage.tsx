@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { DirectoryOwner } from '../work/directory-data.ts'
+import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import type { TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { BusinessDashboard } from './BusinessDashboard.tsx'
@@ -9,6 +9,7 @@ import { useBusinessLocation, navigate } from './route.ts'
 import { useBusinessRead, RequestStatus } from './read.tsx'
 import css from './BusinessWorkspace.module.css'
 import { ExampleTeamActions } from '../TeamExample.tsx'
+import { TeamLifecycleActions } from './TeamLifecycleActions.tsx'
 
 export default function BusinessPage({
   owner,
@@ -20,15 +21,25 @@ export default function BusinessPage({
   const { locale, t } = useI18n(),
     zh = locale.startsWith('zh')
   const route = useBusinessLocation()
-  const [listRevision, setListRevision] = useState(0)
+  const { revision: listRevision, refresh: refreshTeams } = useWorkChanges(
+    owner,
+    null,
+    onSessionRefresh,
+  )
+  const archived = route.get('archived') === 'yes'
   const list = useBusinessRead<{ teams: Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[] }>(
-    '/api/teams',
+    '/api/teams' + (archived ? '?archived=yes' : ''),
     listRevision,
+    true,
   )
   const id =
     route.get('team') ?? list.data?.teams.find((v) => !v.isGeneral)?.id ?? list.data?.teams[0]?.id
   const [revision, setRevision] = useState(0)
-  const team = useBusinessRead<TeamDetail>(id ? '/api/teams/' + encodeURIComponent(id) : null)
+  const team = useBusinessRead<TeamDetail>(
+    id ? '/api/teams/' + encodeURIComponent(id) : null,
+    listRevision,
+    true,
+  )
   const employee = route.get('employee')
   const kinds = new Set(team.data?.resources.map((row) => row.resource.kind))
   const tabs = [
@@ -54,14 +65,36 @@ export default function BusinessPage({
             </div>
             <div className={css.actions}>
               <label>
+                <input
+                  type="checkbox"
+                  checked={archived}
+                  onChange={(e) =>
+                    navigate(new URLSearchParams(), {
+                      archived: e.target.checked ? 'yes' : null,
+                      section: 'dashboards',
+                    })
+                  }
+                />
+                {t('business.team.archivedList')}
+              </label>
+              <label>
                 {zh ? '业务团队' : 'Business team'}{' '}
                 <select
                   aria-label={zh ? '业务团队' : 'Business team'}
                   value={id ?? ''}
                   onChange={(e) =>
-                    navigate(new URLSearchParams(), { team: e.target.value, section: 'dashboards' })
+                    navigate(new URLSearchParams(), {
+                      team: e.target.value,
+                      section: 'dashboards',
+                      archived: archived ? 'yes' : null,
+                    })
                   }
                 >
+                  {team.data &&
+                    list.data &&
+                    !list.data.teams.some((v) => v.id === team.data!.id) && (
+                      <option value={team.data.id}>{team.data.name}</option>
+                    )}
                   {list.data?.teams.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name}
@@ -95,7 +128,11 @@ export default function BusinessPage({
               )}
             </div>
           </header>
-          {!team.data ? (
+          {!id && list.data && !list.data.teams.length ? (
+            <p role="status">
+              {t(archived ? 'business.team.noArchived' : 'business.team.noCurrent')}
+            </p>
+          ) : !team.data ? (
             <RequestStatus error={team.error ?? list.error} />
           ) : (
             <>
@@ -103,13 +140,27 @@ export default function BusinessPage({
                 <ExampleTeamActions
                   team={team.data.id}
                   onRemoved={() => {
-                    setListRevision((v) => v + 1)
+                    refreshTeams()
                     navigate(new URLSearchParams(), {
                       team: list.data?.teams.find((v) => v.isGeneral)?.id ?? null,
                       section: 'dashboards',
                     })
                   }}
                 />
+              )}
+              {!team.data.isExample && !employee && (
+                <TeamLifecycleActions
+                  key={owner.sessionId + team.data.id}
+                  team={team.data}
+                  scope={owner.sessionId + ':' + owner.workspace.id}
+                  changed={(nowArchived) => {
+                    refreshTeams()
+                    navigate(route, { team: team.data!.id, archived: nowArchived ? 'yes' : null })
+                  }}
+                />
+              )}
+              {employee && team.data.archivedAt && (
+                <p role="status">{t('teamWork.archived.detail')}</p>
               )}
               {tabs.length > 0 && (
                 <nav className={css.tabs} aria-label={t('navigation.v2.business')}>
@@ -123,6 +174,7 @@ export default function BusinessPage({
                           team: team.data!.id,
                           section: key,
                           employee,
+                          archived: archived ? 'yes' : null,
                         })
                       }
                     >

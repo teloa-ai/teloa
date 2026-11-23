@@ -13,7 +13,8 @@ import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 
 export const projectColumns = `p.id,p.title,p.goal,p.scope,p.acceptance,p.due_date::text AS "dueDate",p.state,p.leader_id AS "leaderId",p.needs_leader AS "needsLeader",p.revision,p.created_at AS "createdAt",p.updated_at AS "updatedAt"`
-const memberColumns = 'e.id,e.name,e.status,t.id AS "teamId",t.name AS "teamName"'
+const memberColumns =
+  'e.id,e.name,e.status,t.id AS "teamId",t.name AS "teamName",(t.archived_at IS NOT NULL) AS "teamArchived"'
 export async function candidates(
   client: PoolClient,
   owner: TeamScope,
@@ -26,7 +27,7 @@ export async function candidates(
         memberColumns +
         ` FROM team_employees e JOIN visible_teams t ON t.id=e.team_id JOIN workspaces w ON w.id=t.workspace_id
     WHERE w.id=$1 AND w.owner_id=$2 AND NOT t.is_example AND e.status<>'retired' AND ($3::uuid[] IS NULL OR e.id=ANY($3)) ORDER BY e.id` +
-        (ids ? ' FOR SHARE OF e' : ''),
+        (ids ? ' FOR SHARE OF t,e' : ''),
       [owner.workspace.id, owner.userId, ids ?? null],
     )
   ).rows

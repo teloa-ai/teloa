@@ -16,6 +16,7 @@ const triggerLabels = {
   before_source_activation: 'work.trigger.beforeSource',
   plan_was_paused: 'work.trigger.paused',
   workspace_was_paused: 'work.trigger.paused',
+  team_was_archived: 'teamWork.archived',
   source_order_unknown: 'work.trigger.unknown',
   source_time_unknown: 'work.trigger.unknown',
   current_condition_false: 'work.trigger.noMatch',

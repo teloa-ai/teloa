@@ -31,7 +31,7 @@ export const publicationsPlugin = {
     ctx.http.route(ctx, 'GET', root + '/targets', async ({ request }) => {
       const owner = await ctx.identity.require(request)
       const { rows } = await ctx.database.pool.query<PublicationTarget & { name: string }>(
-        `SELECT 'team' AS kind,t.id,t.name FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id WHERE w.id=$1 AND w.owner_id=$2 AND NOT t.is_example
+        `SELECT 'team' AS kind,t.id,t.name FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id WHERE w.id=$1 AND w.owner_id=$2 AND NOT t.is_example AND t.archived_at IS NULL
         UNION ALL SELECT 'project',p.id,p.title FROM projects p WHERE p.workspace_id=$1 AND p.owner_id=$2 AND p.state<>'archived' ORDER BY name,id`,
         [owner.workspace.id, owner.userId],
       )

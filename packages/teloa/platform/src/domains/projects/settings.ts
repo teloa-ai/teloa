@@ -21,7 +21,10 @@ async function roster(client: PoolClient, owner: TeamScope, fields: ProjectField
   const members = await candidates(client, owner, fields.employeeIds)
   if (members.length !== fields.employeeIds.length)
     throw new HttpError(404, 'project_employee_not_found')
-  if (fields.leaderId && !members.some((e) => e.id === fields.leaderId && e.status === 'active'))
+  if (
+    fields.leaderId &&
+    !members.some((e) => e.id === fields.leaderId && e.status === 'active' && !e.teamArchived)
+  )
     throw new HttpError(422, 'project_leader_inactive')
   return members
 }
@@ -30,7 +33,7 @@ function leadership(fields: ProjectFields, members: ProjectMember[], previous?: 
   if (previous?.leaderId && fields.employeeIds.includes(previous.leaderId))
     return { leader: previous.leaderId, needed: false }
   if (previous?.needsLeader || previous?.leaderId) return { leader: null, needed: true }
-  const active = members.filter((e) => e.status === 'active')
+  const active = members.filter((e) => e.status === 'active' && !e.teamArchived)
   if (active.length > 1) throw new HttpError(422, 'project_leader_required')
   return { leader: active[0]?.id ?? null, needed: false }
 }

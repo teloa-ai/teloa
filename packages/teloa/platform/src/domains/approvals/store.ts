@@ -12,6 +12,7 @@ import { HttpError } from '../http/index.ts'
 import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
 import { selection, defaultAssistantEnvironment } from '../environments/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
+import { requireTeamIntake } from '../teams/index.ts'
 import type { Database } from '../storage/index.ts'
 
 export type OwnerScope = { userId: string; workspace: { id: string } }
@@ -263,6 +264,7 @@ export class ApprovalStore {
         )
       ).rows[0]
       if (!grant) throw new HttpError(403, 'tool_grant_required')
+      await requireTeamIntake(client, grant.team_id)
       return this.openOperation(client, scope, conversationId, input, grant)
     })
   }

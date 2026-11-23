@@ -72,17 +72,17 @@ export async function verifyReportReader({
     )
     const employeeLink = await viewer.getByRole('link', { name: '下载原件' }).getAttribute('href')
     assert.equal(employeeLink, link + '?asEmployee=' + employee)
-    await viewer.getByRole('button', { name: '关闭产物面板' }).click()
     const grants = '/api/teams/' + team + '/employees/' + employee + '/record-grants'
     const allow = (evidence) =>
       json('POST', grants, { recordTypeId: fact.recordTypeId, sourceId: source, evidence })
     await allow(false)
     assert.equal((await api('GET', employeeLink)).status, 404)
-    await launch.click()
-    await viewer.locator('[data-asset-state="unavailable"]').waitFor()
+    await launch.waitFor({ state: 'hidden' })
+    await viewer.waitFor({ state: 'hidden' })
     assert.equal(await viewer.locator('pre').count(), 0)
-    await viewer.getByRole('button', { name: '关闭产物面板' }).click()
     await allow(true)
+    await launch.waitFor()
+    assert.equal(await viewer.count(), 0)
     await ledger.route('**/evidence/' + file.id + '/content?*', (route) =>
       route.fulfill({ status: 200, body: 'different bytes' }),
     )

@@ -1,0 +1,98 @@
+import type { PoolClient } from 'pg'
+import type { Context } from 'cordis'
+import { changeTeamLifecycle, type TeamLifecycle } from '@teloa/protocol'
+import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import { appendWorkbenchChange } from '../events/index.ts'
+import { HttpError, jsonBody } from '../http/index.ts'
+import type { TeamScope } from './index.ts'
+
+/** Serialize an admission with archive/restore. The caller has already resolved the authorized team. */
+export async function teamAcceptsWork(client: PoolClient, team: string) {
+  const { rows } = await client.query<{ active: boolean }>(
+    'SELECT archived_at IS NULL AS active FROM visible_teams WHERE id=$1 FOR SHARE',
+    [team],
+  )
+  if (!rows[0]) throw new HttpError(404, 'team_not_found')
+  return rows[0].active
+}
+export async function requireTeamIntake(client: PoolClient, team: string) {
+  if (!(await teamAcceptsWork(client, team))) throw new HttpError(409, 'team_archived')
+}
+
+declare module 'cordis' {
+  interface Events {
+    'team-archived': (client: PoolClient, owner: TeamScope, team: string) => Promise<void>
+  }
+}
+export function mountTeamLifecycle(ctx: Context) {
+  ctx.http.route(ctx, 'POST', '/api/teams/:id/lifecycle', async ({ request, params, url }) => {
+    const owner = await ctx.identity.require(request)
+    if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'team_owner_required')
+    const input = changeTeamLifecycle.safeParse(await jsonBody(request))
+    if (!input.success) throw new HttpError(422, 'invalid_team_lifecycle')
+    const { requestId, action, expectedRevision } = input.data
+    return ctx.database.transaction(async (c) => {
+      const current = (
+        await c.query<{
+          id: string
+          is_example: boolean
+          archived_at: Date | null
+          lifecycle_revision: number
+        }>(
+          'SELECT t.id,t.is_example,t.archived_at,t.lifecycle_revision FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id::text=$1 AND w.id=$2 AND w.owner_id=$3 FOR NO KEY UPDATE OF t',
+          [params.id, owner.workspace.id, owner.userId],
+        )
+      ).rows[0]
+      if (!current) throw new HttpError(404, 'team_not_found')
+      if (current.is_example) throw new HttpError(409, 'formal_team_required')
+      const signature = sha256(canonicalJson({ action, expectedRevision }))
+      const previous = (
+        await c.query<{ signature: string; receipt: TeamLifecycle }>(
+          'SELECT signature,receipt FROM team_lifecycle_requests WHERE team_id=$1 AND request_id=$2',
+          [current.id, requestId],
+        )
+      ).rows[0]
+      if (previous) {
+        if (previous.signature !== signature)
+          throw new HttpError(409, 'team_lifecycle_request_changed')
+        return previous.receipt
+      }
+      if (current.lifecycle_revision !== expectedRevision)
+        throw new HttpError(409, 'team_lifecycle_changed')
+      const archive = action === 'archive'
+      let receipt: TeamLifecycle = {
+        archivedAt: current.archived_at?.toISOString() ?? null,
+        lifecycleRevision: expectedRevision,
+      }
+      if (archive !== Boolean(current.archived_at)) {
+        const updated = (
+          await c.query<{ archived_at: Date | null; lifecycle_revision: number }>(
+            'UPDATE teams SET archived_at=CASE WHEN $2 THEN clock_timestamp() END,lifecycle_revision=lifecycle_revision+1 WHERE id=$1 RETURNING archived_at,lifecycle_revision',
+            [current.id, archive],
+          )
+        ).rows[0]!
+        if (archive) {
+          await c.query(
+            'INSERT INTO team_archives(team_id,revision,started_at) SELECT id,lifecycle_revision,archived_at FROM teams WHERE id=$1',
+            [current.id],
+          )
+          await ctx.parallel('team-archived', c, owner, current.id)
+        } else
+          await c.query(
+            'UPDATE team_archives SET ended_at=clock_timestamp() WHERE team_id=$1 AND ended_at IS NULL',
+            [current.id],
+          )
+        receipt = {
+          archivedAt: updated.archived_at?.toISOString() ?? null,
+          lifecycleRevision: updated.lifecycle_revision,
+        }
+        await appendWorkbenchChange(c, owner.workspace.id, { kind: 'workChanged' })
+      }
+      await c.query(
+        'INSERT INTO team_lifecycle_requests(team_id,request_id,actor,signature,receipt) VALUES($1,$2,$3,$4,$5)',
+        [current.id, requestId, owner.userId, signature, receipt],
+      )
+      return receipt
+    })
+  })
+}

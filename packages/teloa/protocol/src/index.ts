@@ -203,6 +203,7 @@ export type {
 } from './records/directory.ts'
 export * from './materials/index.ts'
 export * from './teams/export.ts'
+export * from './teams/lifecycle.ts'
 export {
   newDiscussionGroup,
   groupSettingsChange,

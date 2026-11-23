@@ -138,7 +138,7 @@ export async function dispatch(
   const target = (
     await client.query<{ teamId: string }>(
       `SELECT e.team_id AS "teamId" FROM team_employees e JOIN visible_teams t ON e.team_id=t.id
-      WHERE e.id=$1 AND e.status='active' AND t.workspace_id=$2 AND NOT t.is_example FOR SHARE OF e`,
+      WHERE e.id=$1 AND e.status='active' AND t.workspace_id=$2 AND NOT t.is_example AND t.archived_at IS NULL FOR SHARE OF t,e`,
       [input.employeeId, owner.workspace.id],
     )
   ).rows[0]

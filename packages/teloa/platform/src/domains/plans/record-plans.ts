@@ -10,7 +10,7 @@ import {
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
-import { requireTeam, type TeamScope } from '../teams/index.ts'
+import { requireTeam, requireTeamIntake, teamAcceptsWork, type TeamScope } from '../teams/index.ts'
 import { recordTriggerHistory, type TriggerHistory } from '../records/index.ts'
 import { planRoute, type Route } from './plan-route.ts'
 
@@ -44,6 +44,7 @@ export class RecordPlans {
     const fact = await this.ctx.businessRecords.fact(client, owner, team, factId)
     if (fact.recordId !== record || fact.recordVersionId !== version)
       throw new HttpError(404, 'record_version_missing')
+    if (!(await teamAcceptsWork(client, team))) return { actions: [] }
     const resources = await this.ctx.teamResources.adopted(client, team)
     const recordType = resources.find(
       (row) => row.id === fact.recordTypeId && row.versionId === fact.recordTypeVersionId,
@@ -120,6 +121,12 @@ export class RecordPlans {
     const occurred = every && fact.occurredAt ? new Date(fact.occurredAt) : every ? null : h.entryAt
     const observed = every ? new Date(fact.observedAt) : h.entryObservedAt
     if (!occurred || !observed) return optional('source_time_unknown')
+    const archive = await client.query(
+      `SELECT 1 FROM team_archives WHERE team_id=$1 AND
+      (ended_at IS NULL OR $2::timestamptz<ended_at OR tstzrange(started_at,ended_at,'[)') @> $3::timestamptz) LIMIT 1`,
+      [fact.teamId, occurred, observed],
+    )
+    if (archive.rowCount) return optional('team_was_archived')
     if (occurred < h.sourceSince) return optional('before_source_activation')
     const periods = await client.query<{ opened: Date | null; active: boolean; expired: boolean }>(
       `SELECT min(opened_at) AS opened,
@@ -208,6 +215,7 @@ export class RecordPlans {
         if (previous.input_digest !== digest) throw new HttpError(409, 'assignment_request_changed')
         return this.ctx.assignments.get(client, owner, team, previous.task_id)
       }
+      await requireTeamIntake(client, team)
       const fact = await this.ctx.businessRecords.fact(client, owner, team, input.factId),
         route = await planRoute(this.ctx, client, fact.teamId, input.planId, fact)
       if (input.via) {
@@ -268,10 +276,15 @@ export class RecordPlans {
         FROM team_resources r JOIN team_versions v ON v.id=r.version_id JOIN visible_teams t ON t.id=r.team_id JOIN workspaces w ON w.id=t.workspace_id
         LEFT JOIN work_plan_cursors c ON c.plan_id=r.id CROSS JOIN LATERAL(
           SELECT id,position,observed_at FROM business_source_facts WHERE team_id=r.team_id AND position>COALESCE(c.position,0) ORDER BY position LIMIT 1) f
-        WHERE r.kind='plan' AND r.enabled AND NOT w.background_paused AND v.definition->'definition'->>'trigger'='record-changed'
+        WHERE r.kind='plan' AND r.enabled AND t.archived_at IS NULL AND NOT w.background_paused AND v.definition->'definition'->>'trigger'='record-changed'
         ORDER BY f.observed_at,r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`)
       ).rows[0]
-      if (!pick || (await backgroundPaused(client, pick.workspace))) return false
+      if (
+        !pick ||
+        !(await teamAcceptsWork(client, pick.team)) ||
+        (await backgroundPaused(client, pick.workspace))
+      )
+        return false
       const owner = { userId: pick.owner, workspace: { id: pick.workspace } },
         fact = await this.ctx.businessRecords.fact(client, owner, pick.team, pick.fact)
       let result: Decision

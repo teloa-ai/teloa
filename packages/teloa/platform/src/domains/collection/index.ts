@@ -6,7 +6,7 @@ import { NodeCollectionJobs } from './node-jobs.ts'
 import { withSourceRequest } from './access.ts'
 import { CollectionSchedules, tickOwner, type CollectionTick } from './schedules.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
-import type { TeamScope } from '../teams/index.ts'
+import { requireTeamIntake, type TeamScope } from '../teams/index.ts'
 
 export { CollectionSchedules, type SourceCadence, type ScheduleUpdate } from './schedules.ts'
 export class SourceCollection {
@@ -38,6 +38,7 @@ export class SourceCollection {
           Boolean(tick),
         )
         if (rule.isExample) throw new HttpError(409, 'example_source_offline')
+        if (!tick) await requireTeamIntake(client, team)
         start = rule.cursor
         if (tick && !(await this.schedules.admissible(client, tick, rule.cursor))) return null
         if (rule.nodeId) {

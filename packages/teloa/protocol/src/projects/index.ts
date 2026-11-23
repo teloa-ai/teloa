@@ -59,6 +59,7 @@ export type ProjectDirectoryQuery = z.infer<typeof projectDirectoryQuery>
 export type ProjectState = (typeof projectStates)[number]
 export interface ProjectMember extends GroupParticipant {
   status: 'active' | 'paused' | 'retired'
+  teamArchived: boolean
 }
 export interface ProjectSummary {
   id: string

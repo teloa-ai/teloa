@@ -110,10 +110,12 @@ function SourceProgress({
   path,
   revision,
   refresh,
+  archived,
 }: {
   path: string
   revision: number
   refresh: () => void
+  archived: boolean
 }) {
   const { t, locale, dateTime } = useI18n(),
     zh = locale.startsWith('zh')
@@ -160,7 +162,7 @@ function SourceProgress({
       <header>
         <h3>{rule.name}</h3>
         {!rule.isExample && (
-          <button type="button" disabled={busy || waiting} onClick={() => void sync()}>
+          <button type="button" disabled={busy || waiting || archived} onClick={() => void sync()}>
             {hasMore || state.data.latestJob?.receipt?.hasMore
               ? zh
                 ? '继续同步'
@@ -285,6 +287,7 @@ export function BusinessSources({
       </section>
       {selected && (
         <SourceProgress
+          archived={!!team.archivedAt}
           key={selected.ruleId}
           path={prefix + '/sources/' + selected.id + '/rules/' + selected.ruleId}
           revision={revision}

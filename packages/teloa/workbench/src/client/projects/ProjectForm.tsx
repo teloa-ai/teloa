@@ -257,7 +257,10 @@ export function ProjectForm({
             >
               <option value="">{t('project.staffing.auto')}</option>
               {people.data?.employees
-                .filter((m) => m.status === 'active' && fields.employeeIds.includes(m.id))
+                .filter(
+                  (m) =>
+                    m.status === 'active' && !m.teamArchived && fields.employeeIds.includes(m.id),
+                )
                 .map((m) => (
                   <option value={m.id} key={m.id}>
                     {m.teamName} · {m.name}

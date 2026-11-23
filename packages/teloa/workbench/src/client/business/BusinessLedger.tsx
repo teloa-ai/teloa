@@ -312,6 +312,7 @@ export function RecordDetail({
       ? scopePath(basePath + '/versions/' + selected.recordVersionId + '/evidence', employee)
       : null,
     revision + evidenceRevision,
+    true,
   )
   const [showReference, setShowReference] = useState(false)
   const [publishFact, setPublishFact] = useState('')
@@ -470,7 +471,12 @@ export function RecordDetail({
                 >
                   {e.title}
                 </a>{' '}
-                <EvidencePreviewButton file={e} employee={employee} />
+                <EvidencePreviewButton
+                  key={e.id}
+                  file={e}
+                  employee={employee}
+                  revision={revision}
+                />
               </>
             )
           }}

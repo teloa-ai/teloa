@@ -13,13 +13,22 @@ import type { TeamCatalog, ParsedPackage } from '../catalog/index.ts'
 import { reference, type TeamResources } from '../resources/index.ts'
 import type { Database } from '../storage/index.ts'
 import type { TeamHandoffRules } from '../handoffs/index.ts'
+import { mountTeamLifecycle } from './lifecycle.ts'
+export { requireTeamIntake, teamAcceptsWork } from './lifecycle.ts'
 export type TeamScope = { userId: string; workspace: { id: string } }
 // JSON files are nested in a request string. Their unescaped 900 KB limit is checked by the manifest parser.
 const preparationRequestBytes = 3 * 1024 * 1024
 export async function requireTeam(client: PoolClient, scope: TeamScope, id: string) {
   const row = (
-    await client.query<{ id: string; name: string; isGeneral: boolean; isExample: boolean }>(
-      'SELECT t.id,t.name,t.is_general AS "isGeneral",t.is_example AS "isExample" FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id::text=$1 AND t.workspace_id=$2 AND w.owner_id=$3',
+    await client.query<{
+      id: string
+      name: string
+      isGeneral: boolean
+      isExample: boolean
+      archivedAt: Date | null
+      lifecycleRevision: number
+    }>(
+      'SELECT t.id,t.name,t.is_general AS "isGeneral",t.is_example AS "isExample",t.archived_at AS "archivedAt",t.lifecycle_revision AS "lifecycleRevision" FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id::text=$1 AND t.workspace_id=$2 AND w.owner_id=$3',
       [id, scope.workspace.id, scope.userId],
     )
   ).rows[0]
@@ -222,11 +231,11 @@ export class Teams {
   detail(scope: TeamScope, id: string) {
     return this.db.transaction((client) => this.detailIn(client, scope, id))
   }
-  async list(scope: TeamScope) {
+  async list(scope: TeamScope, archived = false) {
     return (
       await this.db.pool.query(
-        `SELECT t.id,t.name,t.is_general AS "isGeneral",t.is_example AS "isExample",e.environment_id AS "environmentId" FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id LEFT JOIN team_environments e ON e.team_id=t.id WHERE t.workspace_id=$1 AND w.owner_id=$2 ORDER BY t.is_general DESC,t.name,t.id`,
-        [scope.workspace.id, scope.userId],
+        `SELECT t.id,t.name,t.is_general AS "isGeneral",t.is_example AS "isExample",e.environment_id AS "environmentId",t.archived_at AS "archivedAt",t.lifecycle_revision AS "lifecycleRevision" FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id LEFT JOIN team_environments e ON e.team_id=t.id WHERE t.workspace_id=$1 AND w.owner_id=$2 AND (t.archived_at IS NOT NULL)=$3 ORDER BY t.is_general DESC,t.name,t.id`,
+        [scope.workspace.id, scope.userId, archived],
       )
     ).rows
   }
@@ -247,9 +256,14 @@ export const teamsPlugin = {
       (c, team) => ctx.parallel('team-materials-adopted', c, team),
     )
     ctx.set('teams', teams)
-    ctx.http.route(ctx, 'GET', '/api/teams', async ({ request }) => ({
-      teams: await teams.list(await ctx.identity.require(request)),
-    }))
+    mountTeamLifecycle(ctx)
+    ctx.http.route(ctx, 'GET', '/api/teams', async ({ request, url }) => {
+      const owner = await ctx.identity.require(request)
+      const option = url.searchParams.get('archived')
+      if (option !== null && option !== 'yes' && option !== 'no')
+        throw new HttpError(400, 'invalid_team_filter')
+      return { teams: await teams.list(owner, option === 'yes') }
+    })
     ctx.http.route(ctx, 'GET', '/api/teams/:id', async ({ request, params }) =>
       teams.detail(await ctx.identity.require(request), params.id!),
     )

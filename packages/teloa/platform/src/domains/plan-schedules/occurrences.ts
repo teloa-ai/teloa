@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { backgroundPaused } from '../background-control/index.ts'
+import { teamAcceptsWork } from '../teams/index.ts'
 
 export type MissedSlots = { lastSlot: string; count: number }
 export async function recordOccurrence(
@@ -17,6 +18,7 @@ export async function recordOccurrence(
   const rule = (
     await client.query<{
       workspace: string
+      team: string
       timezone: string
       slot: string
       expired: boolean
@@ -24,12 +26,14 @@ export async function recordOccurrence(
       enabled: boolean
       revision: number
       wasPaused: boolean
+      wasArchived: boolean
       laterSlot: boolean
     }>(
-      `SELECT t.workspace_id AS workspace,s.timezone,to_char($2::timestamptz AT TIME ZONE s.timezone,'YYYY-MM-DD"T"HH24:MI:SS') AS slot,
+      `SELECT t.workspace_id AS workspace,t.id AS team,s.timezone,to_char($2::timestamptz AT TIME ZONE s.timezone,'YYYY-MM-DD"T"HH24:MI:SS') AS slot,
           s.enabled,s.revision,s.effective_at<=$2::timestamptz AS effective,($3::timestamptz>$2::timestamptz AND date_trunc('second',$3::timestamptz AT TIME ZONE s.timezone)<>date_trunc('second',$2::timestamptz AT TIME ZONE s.timezone)) AS "laterSlot",
           COALESCE($2::timestamptz + ((v.definition->'definition'->>'maxAgeSeconds')::int * interval '1 second')<clock_timestamp(),false) AS expired,
-          EXISTS(SELECT 1 FROM background_pauses p WHERE p.workspace_id=t.workspace_id AND tstzrange(p.started_at,p.ended_at,'[)') @> $2::timestamptz) AS "wasPaused"
+          EXISTS(SELECT 1 FROM background_pauses p WHERE p.workspace_id=t.workspace_id AND tstzrange(p.started_at,p.ended_at,'[)') @> $2::timestamptz) AS "wasPaused",
+          EXISTS(SELECT 1 FROM team_archives a WHERE a.team_id=t.id AND (a.ended_at IS NULL OR $2::timestamptz<a.ended_at)) AS "wasArchived"
           FROM work_plan_schedules s JOIN team_resources r ON r.id=s.plan_id JOIN visible_teams t ON t.id=r.team_id
           JOIN team_versions v ON v.id=r.version_id WHERE s.plan_id=$1 FOR UPDATE OF s`,
       [planId, scheduledAt, latestAt],
@@ -48,13 +52,15 @@ export async function recordOccurrence(
   )
   const paused = await backgroundPaused(client, rule.workspace)
   const reason =
-    paused || rule.wasPaused
-      ? 'workspace_paused'
-      : rule.expired
-        ? 'schedule_expired'
-        : newer.rowCount || rule.laterSlot
-          ? 'coalesced'
-          : null
+    rule.wasArchived || !(await teamAcceptsWork(client, rule.team))
+      ? 'team_archived'
+      : paused || rule.wasPaused
+        ? 'workspace_paused'
+        : rule.expired
+          ? 'schedule_expired'
+          : newer.rowCount || rule.laterSlot
+            ? 'coalesced'
+            : null
   if (!reason)
     await client.query(
       "UPDATE work_plan_occurrences SET state='skipped',reason='coalesced' WHERE plan_id=$1 AND state='queued'",

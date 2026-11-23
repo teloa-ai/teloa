@@ -16,7 +16,7 @@ export async function destination(c: PoolClient, owner: TeamScope, target: Publi
   if (target.kind === 'team') {
     await requireFormalTeam(c, owner, target.id)
     const team = await c.query<{ name: string }>(
-      'SELECT name FROM teams WHERE id=$1 AND workspace_id=$2 AND removed_at IS NULL AND NOT is_example FOR SHARE',
+      'SELECT name FROM teams WHERE id=$1 AND workspace_id=$2 AND removed_at IS NULL AND archived_at IS NULL AND NOT is_example FOR SHARE',
       [target.id, owner.workspace.id],
     )
     if (team.rows[0]) return team.rows[0].name

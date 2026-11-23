@@ -10,6 +10,7 @@ const statusLabels = {
   assigned: 'work.trigger.assigned',
   skipped: 'work.trigger.skipped',
   workspace_paused: 'work.trigger.paused',
+  team_archived: 'teamWork.archived',
   schedule_expired: 'work.trigger.expired',
   schedule_changed: 'work.cadence.changed',
   assigned_employee_paused: 'work.cadence.employeePaused',

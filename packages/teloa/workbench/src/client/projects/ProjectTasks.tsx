@@ -23,7 +23,7 @@ export function ProjectTasks({
 }) {
   const { t } = useI18n(),
     list = useDirectoryPages<TaskDirectoryRow>('/api/work/tasks?project=' + project.id, revision)
-  const eligible = project.members.filter((m) => m.status === 'active')
+  const eligible = project.members.filter((m) => m.status === 'active' && !m.teamArchived)
   const write = useWorkbenchWrite(scope, 'project')
   const [base, setBase] = useState<number | null>(null),
     [title, setTitle] = useState(''),

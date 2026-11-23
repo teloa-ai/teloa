@@ -21,6 +21,13 @@ export const projectsPlugin = {
     const assignments = new ProjectAssignments(ctx)
     ctx.set('projectAssignments', assignments)
     ctx.on('employee-paused', releaseLeader)
+    ctx.on('team-archived', async (c, owner, team) => {
+      const leaders = await c.query<{ id: string }>(
+        'SELECT DISTINCT p.leader_id AS id FROM projects p JOIN team_employees e ON e.id=p.leader_id WHERE p.workspace_id=$1 AND p.owner_id=$2 AND e.team_id=$3 ORDER BY p.leader_id',
+        [owner.workspace.id, owner.userId, team],
+      )
+      for (const leader of leaders.rows) await releaseLeader(c, owner, leader.id)
+    })
     const path = '/api/projects',
       project = path + '/:project'
     ctx.http.route(ctx, 'GET', path, async ({ request, url }) => {

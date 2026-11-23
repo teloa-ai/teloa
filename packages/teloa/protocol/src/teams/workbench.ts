@@ -1,4 +1,5 @@
 import type { ResourceRef, TeamResource, TeamHandoffRule } from './definitions.ts'
+import type { TeamLifecycle } from './lifecycle.ts'
 export type TeamPreviewResource = ResourceRef & {
   digest: string
   title: string
@@ -20,7 +21,7 @@ export interface TeamPreview {
   missing: { required: boolean; resource: ResourceRef; neededBy: ResourceRef }[]
   previous: { id: string; name: string; version: string; digest: string }[]
 }
-export interface TeamDetail {
+export interface TeamDetail extends TeamLifecycle {
   id: string
   name: string
   isGeneral: boolean

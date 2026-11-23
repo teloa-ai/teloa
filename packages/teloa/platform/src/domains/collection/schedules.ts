@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg'
 import type { SourceScheduleInput } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
 import type { Database } from '../storage/index.ts'
-import type { TeamScope } from '../teams/index.ts'
+import { teamAcceptsWork, type TeamScope } from '../teams/index.ts'
 
 export type SourceCadence = {
   ruleId: string
@@ -122,18 +122,20 @@ export class CollectionSchedules {
         [ruleId],
       )
       const scope = (
-        await client.query<{ workspace: string }>(
-          'SELECT t.workspace_id AS workspace FROM business_sync_rules r JOIN business_sources s ON s.id=r.source_id JOIN visible_teams t ON t.id=s.team_id WHERE r.id=$1',
+        await client.query<{ workspace: string; team: string }>(
+          'SELECT t.workspace_id AS workspace,t.id AS team FROM business_sync_rules r JOIN business_sources s ON s.id=r.source_id JOIN visible_teams t ON t.id=s.team_id WHERE r.id=$1',
           [ruleId],
         )
       ).rows[0]!
-      const reason = (await backgroundPaused(client, scope.workspace))
-        ? 'workspace_paused'
-        : !schedule.enabled || schedule.revision !== revision
-          ? 'schedule_changed'
-          : pending.rowCount
-            ? 'read_already_pending'
-            : null
+      const reason = !(await teamAcceptsWork(client, scope.team))
+        ? 'team_archived'
+        : (await backgroundPaused(client, scope.workspace))
+          ? 'workspace_paused'
+          : !schedule.enabled || schedule.revision !== revision
+            ? 'schedule_changed'
+            : pending.rowCount
+              ? 'read_already_pending'
+              : null
       await client.query(
         `INSERT INTO business_collection_ticks(workflow_id,run_id,rule_id,revision,state,from_cursor,reason,finished_at)
         SELECT $1,$2,id,$4,$5,cursor_value,$6,CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() END FROM business_sync_rules WHERE id=$3`,
@@ -147,7 +149,7 @@ export class CollectionSchedules {
       await this.db.pool.query<CollectionTick>(
         `WITH candidate AS (
         SELECT t.workflow_id FROM business_collection_ticks t JOIN business_sync_rules r ON r.id=t.rule_id JOIN business_sources s ON s.id=r.source_id JOIN visible_teams tm ON tm.id=s.team_id JOIN workspaces w ON w.id=tm.workspace_id
-        WHERE NOT w.background_paused AND (t.state='queued' OR (t.state='reading' AND t.lease_until<clock_timestamp()))
+        WHERE tm.archived_at IS NULL AND NOT w.background_paused AND (t.state='queued' OR (t.state='reading' AND t.lease_until<clock_timestamp()))
         ORDER BY t.created_at,t.workflow_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED), reserved AS(
         UPDATE business_collection_ticks t SET state='reading',lease_id=$1,lease_until=clock_timestamp()+interval '45 seconds'
         FROM candidate c WHERE c.workflow_id=t.workflow_id RETURNING t.*)
@@ -165,6 +167,10 @@ export class CollectionSchedules {
     cursor: string | null,
     starting = true,
   ) {
+    if (starting && !(await teamAcceptsWork(client, tick.teamId))) {
+      await this.finish(client, tick, 'skipped', null, 'team_archived')
+      return false
+    }
     if (starting && (await backgroundPaused(client, tick.workspaceId, false))) {
       await this.finish(client, tick, 'skipped', null, 'workspace_paused')
       return false

@@ -1,4 +1,5 @@
 import { backgroundPaused } from '../background-control/index.ts'
+import { requireTeamIntake } from '../teams/index.ts'
 import { randomBytes, randomUUID, type KeyObject } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Context } from 'cordis'
@@ -138,7 +139,7 @@ export class NodeCollectionJobs {
       // One fresh dispatch per node per sweep; a process restart can resume from the same committed cursor.
       const jobs = await this.ctx.database.transaction(async (client) => {
         const result = await client.query<{ id: string; node_id: string }>(
-          `SELECT j.id,j.node_id FROM business_collection_jobs j JOIN node_bindings n ON n.node_id=j.node_id AND n.revoked_at IS NULL
+          `SELECT j.id,j.node_id FROM business_collection_jobs j JOIN node_bindings n ON n.node_id=j.node_id AND n.revoked_at IS NULL JOIN visible_teams t ON t.id=n.team_id AND t.archived_at IS NULL
          WHERE j.node_id=ANY($1::uuid[]) AND (j.manual_request OR NOT EXISTS(SELECT 1 FROM workspaces w WHERE w.id=n.workspace_id AND w.background_paused)) AND j.state='waiting' AND (j.lease_until IS NULL OR j.lease_until<=clock_timestamp())
          ORDER BY j.created_at,j.id LIMIT 32 FOR UPDATE OF j SKIP LOCKED`,
           [nodes],
@@ -198,6 +199,7 @@ export class NodeCollectionJobs {
     return this.ctx.database.transaction(async (client) => {
       const { job, token, path } = await this.authenticate(client, id, request, bytes)
       if (job.state !== 'waiting') throw new HttpError(409, 'collection_closed')
+      await requireTeamIntake(client, job.teamId)
       if (!job.manual && (await backgroundPaused(client, job.workspaceId)))
         throw new HttpError(425, 'background_paused')
       const parsed = collectionPublicKey.safeParse(json(bytes))
