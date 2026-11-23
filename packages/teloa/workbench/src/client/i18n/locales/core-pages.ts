@@ -42,6 +42,7 @@ import { EXAMPLE_DIRECTORY_MESSAGE_ROWS } from './example-directories.js'
 import { FORMAL_UI_RESIDUAL_MESSAGE_ROWS } from './formal-ui-residual.js'
 import { BUSINESS_FORM_MESSAGE_ROWS } from './business-forms.js'
 import { WORK_DELIVERY_MESSAGE_ROWS } from './work-delivery.js'
+import { TEAM_EXAMPLE_MESSAGE_ROWS } from './team-example.ts'
 import { ARTIFACT_KNOWLEDGE_SECONDARY_MESSAGE_ROWS } from './artifact-knowledge-secondary.js'
 import { HOME_SECONDARY_MESSAGE_ROWS } from './home-secondary.js'
 import { FORMAL_UI_P5_MESSAGE_ROWS } from './formal-ui-p5.js'
@@ -2140,6 +2141,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...FORMAL_UI_RESIDUAL_MESSAGE_ROWS,
   ...BUSINESS_FORM_MESSAGE_ROWS,
   ...WORK_DELIVERY_MESSAGE_ROWS,
+  ...TEAM_EXAMPLE_MESSAGE_ROWS,
   ...ARTIFACT_KNOWLEDGE_SECONDARY_MESSAGE_ROWS,
   ...HOME_SECONDARY_MESSAGE_ROWS,
   ...FORMAL_UI_P5_MESSAGE_ROWS,

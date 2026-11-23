@@ -23,6 +23,7 @@ export interface TeamDetail {
   id: string
   name: string
   isGeneral: boolean
+  isExample: boolean
   environmentId: string
   employees: { id: string; resourceId: string; identityId: string; name: string; status: string }[]
   resources: {

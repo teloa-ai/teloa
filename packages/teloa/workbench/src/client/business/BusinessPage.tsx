@@ -7,13 +7,16 @@ import { BusinessSources } from './BusinessSources.tsx'
 import { useBusinessLocation, navigate } from './route.ts'
 import { useBusinessRead, RequestStatus } from './read.tsx'
 import css from './BusinessWorkspace.module.css'
+import { ExampleTeamActions } from '../TeamExample.tsx'
 
 export default function BusinessPage() {
   const { locale, t } = useI18n(),
     zh = locale.startsWith('zh')
   const route = useBusinessLocation()
+  const [listRevision, setListRevision] = useState(0)
   const list = useBusinessRead<{ teams: Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[] }>(
     '/api/teams',
+    listRevision,
   )
   const id =
     route.get('team') ?? list.data?.teams.find((v) => !v.isGeneral)?.id ?? list.data?.teams[0]?.id
@@ -77,6 +80,18 @@ export default function BusinessPage() {
             <RequestStatus error={team.error ?? list.error} />
           ) : (
             <>
+              {team.data.isExample && !employee && (
+                <ExampleTeamActions
+                  team={team.data.id}
+                  onRemoved={() => {
+                    setListRevision((v) => v + 1)
+                    navigate(new URLSearchParams(), {
+                      team: list.data?.teams.find((v) => v.isGeneral)?.id ?? null,
+                      section: 'dashboards',
+                    })
+                  }}
+                />
+              )}
               <nav className={css.tabs} aria-label={t('navigation.v2.business')}>
                 {(
                   [

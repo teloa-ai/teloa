@@ -19,6 +19,14 @@ export {
 } from './teams/definitions.ts'
 export type { RecordPredicate } from './teams/definitions.ts'
 export {
+  bundledExample,
+  openExampleRequest,
+  type BundledExample,
+  type ExamplePackageRef,
+  type TeamExampleInfo,
+  type ExampleEntry,
+} from './teams/examples.ts'
+export {
   controlAssignment,
   assignmentBudget,
   planBudget,

@@ -61,3 +61,7 @@ Firefox 从计划详情选中一条历史变化。平台受理后，测试中断
 ## 业务看板与任务详情的补证入口 · 2026-11-22
 
 Firefox 从原业务看板的「待补证」进入同一统计时点的明细，打开关联任务，再进入当前任务办理。承办人给第二项缺口选择证据，提交后由本人验收。另一轮从任务页选择无法取得的材料并填写原因，用户可重新查阅报告和结束记录。测试支持通过 `TELOA_UI_EVIDENCE` 保存看板及已验收证据的截图。[浏览器步骤与断言](../../../tests/community/report-follow-up.test.mjs) · [后端核对](../integrate-community-backend/verification.md#r05-补证看板与调查单--2026-11-22)
+
+## 从原首页打开示例并另建团队 · 2026-11-22
+
+在无市场缓存、仅有内部网络的社区版 Compose 中，Firefox 从原首页登录，点「看看示例」进入原业务看板，再从示例固定的版本进入原市场的「准备团队」。正式团队的业务记录和账号绑定均为零，两次采用的包摘要相同。用本机浏览器另验移除示例、重复移除以及正式团队仍可访问。[开箱步骤](../../../tests/community/example/release.mjs) · [本次机器结果](../integrate-community-backend/evidence/offline-first-use.json)

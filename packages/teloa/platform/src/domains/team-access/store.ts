@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg'
 import { versionKey, type TeamResource, type AccountDescriptor } from '@teloa/protocol'
 import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
-import { requireTeam, type TeamScope } from '../teams/index.ts'
+import { requireTeam, requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import type { TeamResources, Adopted } from '../resources/index.ts'
 
 type Kind = AccountDescriptor['kind'] | 'program'
@@ -46,7 +46,7 @@ export class TeamAccess {
   }
   async addAccount(owner: TeamScope, input: AccountDescriptor) {
     return this.db.transaction(async (client) => {
-      if (input.teamId) await requireTeam(client, owner, input.teamId)
+      if (input.teamId) await requireFormalTeam(client, owner, input.teamId)
       const secret = input.settings.secret
       if (secret.mode === 'platform') {
         const allowed = await client.query(
@@ -150,6 +150,7 @@ export class TeamAccess {
   }
   async bind(owner: TeamScope, teamId: string, id: string, kind: Kind, accountId: string) {
     return this.db.transaction(async (client) => {
+      await requireFormalTeam(client, owner, teamId)
       const r = await this.resource(client, owner, teamId, id)
       if (!required(r).includes(kind)) throw new HttpError(409, 'incompatible_binding')
       const account = await this.activeAccount(client, owner, teamId, accountId)

@@ -170,7 +170,7 @@ export class BusinessRecords {
     team: string,
     source: string,
     ruleId: string,
-    origin: SourceInstanceInput['target'],
+    origin: SourceInstanceInput['target'] | { kind: 'example' },
     body: SourcePage,
   ) {
     const input = sourcePage.safeParse(body)
@@ -178,16 +178,20 @@ export class BusinessRecords {
     const page = input.data,
       digest = sha256(canonicalJson(page))
     const rule = await this.sources.rule(client, owner, team, source, ruleId, true)
-    if (rule.nodeId !== (origin.kind === 'node' ? origin.nodeId : null))
-      throw new HttpError(403, 'collector_target_mismatch')
-    await this.sources.verifyBindings(
-      client,
-      owner,
-      team,
-      rule.connectionId,
-      rule.collectorId,
-      rule.nodeId,
+    if (
+      rule.isExample !== (origin.kind === 'example') ||
+      rule.nodeId !== (origin.kind === 'node' ? origin.nodeId : null)
     )
+      throw new HttpError(403, 'collector_target_mismatch')
+    if (!rule.isExample)
+      await this.sources.verifyBindings(
+        client,
+        owner,
+        team,
+        rule.connectionId,
+        rule.collectorId,
+        rule.nodeId,
+      )
     const prior = (
       await client.query<{
         id: string

@@ -3,7 +3,7 @@ import { publicIdentity, publicKeyText, type Binding, type Pairing } from '@telo
 import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { PoolClient } from 'pg'
-import { requireTeam, defaultTeamEnvironment } from '../teams/index.ts'
+import { requireFormalTeam, defaultTeamEnvironment } from '../teams/index.ts'
 
 interface Scope {
   userId: string
@@ -47,7 +47,7 @@ export class NodeRegistry {
     let environmentId: string = randomUUID()
     let replaceRevokedDefault = false
     if (team !== null) {
-      await requireTeam(client, scope, team)
+      await requireFormalTeam(client, scope, team)
       const reserved = await defaultTeamEnvironment(client, team)
       const current = await client.query<{ revoked_at: Date | null }>(
         'SELECT revoked_at FROM node_bindings WHERE environment_id=$1',
@@ -89,7 +89,7 @@ export class NodeRegistry {
   private async deploymentTeam(client: PoolClient, teamId: string) {
     const team = (
       await client.query<{ workspace_id: string; owner_id: string }>(
-        'SELECT t.workspace_id,w.owner_id FROM teams t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id::text=$1',
+        'SELECT t.workspace_id,w.owner_id FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id::text=$1',
         [teamId],
       )
     ).rows[0]

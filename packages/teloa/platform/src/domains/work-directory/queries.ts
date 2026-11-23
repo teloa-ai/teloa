@@ -5,7 +5,7 @@ export const tasks = `SELECT t.id,t.title,t.state,d.id AS "teamId",d.name AS "te
    p.id AS "employeeId",p.name AS "employeeName",a.reviewer,COALESCE(a.owner_handles,false) AS "ownerHandles",request.goal,
    notice.category AS attention,notice.id AS "attentionId",run.id AS "executionId",
    CASE WHEN notice.category='approval' THEN 0 WHEN notice.category='quota' THEN 1 WHEN notice.category='review' THEN 2 WHEN t.state='blocked' THEN 3 ELSE 4 END AS rank
-  FROM work_tasks t JOIN teams d ON d.id=t.team_id JOIN workspaces w ON w.id=d.workspace_id
+  FROM work_tasks t JOIN visible_teams d ON d.id=t.team_id JOIN workspaces w ON w.id=d.workspace_id
   JOIN conversations c ON c.id=t.conversation_id AND c.workspace_id=w.id AND c.owner_id=w.owner_id
   LEFT JOIN work_assignments a ON a.task_id=t.id LEFT JOIN team_employees p ON p.id=a.employee_id AND p.team_id=d.id
   LEFT JOIN business_source_facts f ON f.id=a.first_fact AND f.team_id=d.id
@@ -27,7 +27,7 @@ export const plans = `SELECT r.id,v.definition->>'title' AS title,d.id AS "teamI
    (SELECT count(*)::int FROM work_assignments a WHERE a.plan_id=r.id) AS "taskCount",
    (SELECT count(*)::int FROM work_plan_inputs i WHERE i.plan_id=r.id AND i.outcome='optional') AS "optionalCount",
    CASE WHEN r.enabled THEN 0 ELSE 1 END AS rank
-  FROM team_resources r JOIN team_versions v ON v.id=r.version_id JOIN teams d ON d.id=r.team_id JOIN workspaces w ON w.id=d.workspace_id
+  FROM team_resources r JOIN team_versions v ON v.id=r.version_id JOIN visible_teams d ON d.id=r.team_id JOIN workspaces w ON w.id=d.workspace_id
   JOIN team_preparations prep ON prep.id=r.preparation_id
   LEFT JOIN LATERAL (SELECT opened_at,closed_at FROM team_resource_enabled_periods WHERE resource_id=r.id ORDER BY opened_at DESC LIMIT 1) period ON true
   LEFT JOIN LATERAL (SELECT e.id,e.name FROM jsonb_array_elements(v.definition->'dependencies') ref JOIN team_versions linked ON

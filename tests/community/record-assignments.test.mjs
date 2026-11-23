@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
-import { readFile } from 'node:fs/promises'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -9,7 +8,7 @@ import { test } from 'node:test'
 import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
-import { recordTeam, recordSource } from './business-fixture.mjs'
+import { officialTeam, recordTeam, recordSource } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
 
 test(
@@ -19,22 +18,9 @@ test(
     const { ctx, base, json, api, endpoint, closePeers } = await protocolFixture(t)
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
-    const manifest = JSON.parse(
-      await readFile('team-packages/teams/teloa/security-operations/1.0.0/team.json', 'utf8'),
-    )
-    manifest.source = 'synthetic-rounds'
-    for (const resource of manifest.resources) {
-      resource.source = manifest.source
-      for (const dep of resource.dependencies) dep.resource.source = manifest.source
-      if (resource.kind === 'plan')
-        resource.definition.rounds = {
-          kind: 'record',
-          reopenAfter: [{ field: 'status', operator: 'eq', value: 'closed' }],
-        }
-    }
     const team = await recordTeam(json, 'Synthetic assignment team', {
-        kind: 'file',
-        document: JSON.stringify(manifest),
+        ...officialTeam,
+        version: '1.1.0',
       }),
       owner = await json('GET', '/api/session'),
       root = '/api/teams/' + team.id

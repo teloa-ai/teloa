@@ -214,7 +214,13 @@ export const teamPackage = z.strictObject({
 })
 export type TeamPackage = z.infer<typeof teamPackage>
 export const preparationSource = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('official'), source: key, key, version }),
+  z.strictObject({
+    kind: z.literal('official'),
+    source: key,
+    key,
+    version,
+    bundled: z.literal(true).optional(),
+  }),
   z.strictObject({ kind: z.literal('file'), document: z.string().min(1).max(900000) }),
 ])
 export const preparationInput = z.strictObject({
@@ -262,6 +268,10 @@ const catalogEntry = z.strictObject({
   digest: z.string().regex(/^[0-9a-f]{64}$/),
   review: z.enum(['bundled', 'reviewed', 'unreviewed']),
   archived: z.literal(true).optional(),
+  exampleDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   resources: z
     .array(resourceRef.extend({ title, description: text }))
     .max(512)

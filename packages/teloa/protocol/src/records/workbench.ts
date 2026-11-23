@@ -60,6 +60,7 @@ export interface BusinessEvidence {
 }
 export interface BusinessSourceStatus {
   id: string
+  isExample: boolean
   name: string
   definitionId: string
   ruleId: string

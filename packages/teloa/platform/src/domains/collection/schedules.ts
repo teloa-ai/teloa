@@ -123,7 +123,7 @@ export class CollectionSchedules {
       )
       const scope = (
         await client.query<{ workspace: string }>(
-          'SELECT t.workspace_id AS workspace FROM business_sync_rules r JOIN business_sources s ON s.id=r.source_id JOIN teams t ON t.id=s.team_id WHERE r.id=$1',
+          'SELECT t.workspace_id AS workspace FROM business_sync_rules r JOIN business_sources s ON s.id=r.source_id JOIN visible_teams t ON t.id=s.team_id WHERE r.id=$1',
           [ruleId],
         )
       ).rows[0]!
@@ -146,7 +146,7 @@ export class CollectionSchedules {
     return (
       await this.db.pool.query<CollectionTick>(
         `WITH candidate AS (
-        SELECT t.workflow_id FROM business_collection_ticks t JOIN business_sync_rules r ON r.id=t.rule_id JOIN business_sources s ON s.id=r.source_id JOIN teams tm ON tm.id=s.team_id JOIN workspaces w ON w.id=tm.workspace_id
+        SELECT t.workflow_id FROM business_collection_ticks t JOIN business_sync_rules r ON r.id=t.rule_id JOIN business_sources s ON s.id=r.source_id JOIN visible_teams tm ON tm.id=s.team_id JOIN workspaces w ON w.id=tm.workspace_id
         WHERE NOT w.background_paused AND (t.state='queued' OR (t.state='reading' AND t.lease_until<clock_timestamp()))
         ORDER BY t.created_at,t.workflow_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED), reserved AS(
         UPDATE business_collection_ticks t SET state='reading',lease_id=$1,lease_until=clock_timestamp()+interval '45 seconds'
@@ -154,7 +154,7 @@ export class CollectionSchedules {
       SELECT ` +
           tickSelection +
           ` FROM reserved t JOIN business_sync_rules r ON r.id=t.rule_id JOIN business_sources s ON s.id=r.source_id
-      JOIN teams tm ON tm.id=s.team_id JOIN workspaces w ON w.id=tm.workspace_id`,
+      JOIN visible_teams tm ON tm.id=s.team_id JOIN workspaces w ON w.id=tm.workspace_id`,
         [randomUUID()],
       )
     ).rows[0]

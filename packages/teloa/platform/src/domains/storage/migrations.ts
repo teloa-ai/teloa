@@ -404,6 +404,19 @@ const migrations = [
      FROM work_assignments a JOIN business_fact_positions p ON p.team_id=a.team_id LEFT JOIN LATERAL (
        SELECT r.id,r.version FROM work_report_versions r WHERE r.task_id=a.task_id AND r.status='accepted' ORDER BY r.version DESC LIMIT 1) v ON true;
    UPDATE business_fact_positions p SET last_position=b.last_position FROM(SELECT team_id,max(position) AS last_position FROM business_work_rounds GROUP BY team_id)b WHERE b.team_id=p.team_id;`,
+  `ALTER TABLE teams ADD COLUMN is_example boolean NOT NULL DEFAULT false, ADD COLUMN removed_at timestamptz,
+     ADD CHECK(NOT (is_general AND is_example)),ADD CHECK(removed_at IS NULL OR is_example);
+   CREATE VIEW visible_teams AS SELECT * FROM teams WHERE removed_at IS NULL;
+   CREATE TABLE team_examples(team_id uuid PRIMARY KEY REFERENCES teams,workspace_id uuid NOT NULL REFERENCES workspaces,
+     package_source text NOT NULL,package_key text NOT NULL,version text NOT NULL,package_digest text NOT NULL,
+     example_digest text NOT NULL,dashboard_id uuid NOT NULL REFERENCES team_resources,removed_at timestamptz);
+   CREATE UNIQUE INDEX open_example_per_package ON team_examples(workspace_id,package_digest) WHERE removed_at IS NULL;
+   CREATE TABLE team_example_requests(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,
+     input_digest text NOT NULL,team_id uuid NOT NULL REFERENCES team_examples,PRIMARY KEY(workspace_id,request_id));
+   ALTER TABLE business_sources ALTER COLUMN connection_id DROP NOT NULL,ALTER COLUMN collector_id DROP NOT NULL,
+     ADD COLUMN is_example boolean NOT NULL DEFAULT false,ADD CHECK(
+       (is_example AND connection_id IS NULL AND collector_id IS NULL AND node_id IS NULL) OR
+       (NOT is_example AND connection_id IS NOT NULL AND collector_id IS NOT NULL));`,
 ]
 
 export async function migrate(client: PoolClient) {

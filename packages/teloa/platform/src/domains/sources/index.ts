@@ -18,8 +18,9 @@ export interface SourceRule {
   id: string
   teamId: string
   name: string
-  connectionId: string
-  collectorId: string
+  connectionId: string | null
+  collectorId: string | null
+  isExample: boolean
   nodeId: string | null
   effectiveAt: Date
   ruleId: string
@@ -31,7 +32,7 @@ export interface SourceRule {
   lastSuccess: Date | null
   lastError: string | null
 }
-const columns = `s.id,s.team_id AS "teamId",s.name,s.connection_id AS "connectionId",s.collector_id AS "collectorId",s.node_id AS "nodeId",s.effective_at AS "effectiveAt",
+const columns = `s.id,s.team_id AS "teamId",s.name,s.is_example AS "isExample",s.connection_id AS "connectionId",s.collector_id AS "collectorId",s.node_id AS "nodeId",s.effective_at AS "effectiveAt",
  r.id AS "ruleId",r.definition_id AS "definitionId",r.definition_version AS "sourceVersionId",r.record_type_id AS "recordTypeId",r.record_type_version AS "recordTypeVersionId",
  r.cursor_value AS cursor,r.last_success AS "lastSuccess",r.last_error AS "lastError"`
 const join = ' FROM business_sources s JOIN business_sync_rules r ON r.source_id=s.id '
@@ -68,10 +69,11 @@ export class BusinessSources {
     client: PoolClient,
     owner: TeamScope,
     teamId: string,
-    connectionId: string,
-    collectorId: string,
+    connectionId: string | null,
+    collectorId: string | null,
     nodeId: string | null,
   ) {
+    if (!connectionId || !collectorId) throw new HttpError(409, 'example_source_offline')
     const connection = await this.access.requireAccount(
       client,
       owner,
@@ -110,48 +112,67 @@ export class BusinessSources {
     })
   }
   async create(owner: TeamScope, teamId: string, input: SourceInstanceInput) {
-    return this.db.transaction(async (client) => {
-      await requireTeam(client, owner, teamId)
-      await client.query('SELECT id FROM teams WHERE id=$1 FOR UPDATE', [teamId])
-      const digest = sha256(canonicalJson(input))
-      const existing = await client.query<{ id: string; rule_id: string; input_digest: string }>(
-        'SELECT s.id,r.id AS rule_id,s.input_digest' +
-          join +
-          'WHERE s.team_id=$1 AND s.request_id=$2',
-        [teamId, input.requestId],
+    return this.db.transaction((client) => this.createIn(client, owner, teamId, input))
+  }
+  async createIn(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    input:
+      | SourceInstanceInput
+      | {
+          requestId: string
+          name: string
+          definitionId: string
+          connectionId: null
+          collectorId: null
+          target: { kind: 'example' }
+        },
+  ) {
+    const team = await requireTeam(client, owner, teamId)
+    const example = input.target.kind === 'example'
+    if (team.isExample !== example) throw new HttpError(409, 'source_team_kind_mismatch')
+    await client.query('SELECT id FROM teams WHERE id=$1 FOR UPDATE', [teamId])
+    const digest = sha256(canonicalJson(input))
+    const existing = await client.query<{ id: string; rule_id: string; input_digest: string }>(
+      'SELECT s.id,r.id AS rule_id,s.input_digest' +
+        join +
+        'WHERE s.team_id=$1 AND s.request_id=$2',
+      [teamId, input.requestId],
+    )
+    if (existing.rows[0]) {
+      if (existing.rows[0].input_digest !== digest)
+        throw new HttpError(409, 'source_request_changed')
+      return this.rule(client, owner, teamId, existing.rows[0].id, existing.rows[0].rule_id)
+    }
+    const adopted = await this.resources.adopted(client, teamId)
+    const definition = adopted.find((r) => r.id === input.definitionId)
+    if (!definition || definition.resource.kind !== 'data-source')
+      throw new HttpError(404, 'source_definition_missing')
+    const source = definition.resource
+    function dependency(name: string) {
+      const edge = source.dependencies.find((r) => r.name === name)
+      return edge && adopted.find((r) => versionKey(r.resource) === versionKey(edge.resource))
+    }
+    const record = dependency(source.definition.recordType),
+      application = dependency(source.definition.application)
+    if (
+      !record ||
+      record.resource.kind !== 'record-type' ||
+      !application ||
+      application.resource.kind !== 'application' ||
+      !application.resource.definition.tools.some(
+        (t) => t.key === source.definition.readTool && t.action === 'read',
       )
-      if (existing.rows[0]) {
-        if (existing.rows[0].input_digest !== digest)
-          throw new HttpError(409, 'source_request_changed')
-        return this.rule(client, owner, teamId, existing.rows[0].id, existing.rows[0].rule_id)
-      }
-      const adopted = await this.resources.adopted(client, teamId)
-      const definition = adopted.find((r) => r.id === input.definitionId)
-      if (!definition || definition.resource.kind !== 'data-source')
-        throw new HttpError(404, 'source_definition_missing')
-      const source = definition.resource
-      function dependency(name: string) {
-        const edge = source.dependencies.find((r) => r.name === name)
-        return edge && adopted.find((r) => versionKey(r.resource) === versionKey(edge.resource))
-      }
-      const record = dependency(source.definition.recordType),
-        application = dependency(source.definition.application)
-      if (
-        !record ||
-        record.resource.kind !== 'record-type' ||
-        !application ||
-        application.resource.kind !== 'application' ||
-        !application.resource.definition.tools.some(
-          (t) => t.key === source.definition.readTool && t.action === 'read',
-        )
-      )
-        throw new HttpError(409, 'source_dependencies_unavailable')
-      const fields = record.resource.definition.fields
-      if (Object.keys(source.definition.mapping).some((k) => !fields.some((f) => f.key === k)))
-        throw new HttpError(422, 'source_field_mapping_invalid')
-      if (input.target.kind === 'platform' && application.resource.definition.transport !== 'http')
-        throw new HttpError(409, 'source_requires_node')
-      const nodeId = input.target.kind === 'node' ? input.target.nodeId : null
+    )
+      throw new HttpError(409, 'source_dependencies_unavailable')
+    const fields = record.resource.definition.fields
+    if (Object.keys(source.definition.mapping).some((k) => !fields.some((f) => f.key === k)))
+      throw new HttpError(422, 'source_field_mapping_invalid')
+    if (input.target.kind === 'platform' && application.resource.definition.transport !== 'http')
+      throw new HttpError(409, 'source_requires_node')
+    const nodeId = input.target.kind === 'node' ? input.target.nodeId : null
+    if (!example)
       await this.verifyBindings(
         client,
         owner,
@@ -160,31 +181,31 @@ export class BusinessSources {
         input.collectorId,
         nodeId,
       )
-      const id = randomUUID(),
-        ruleId = randomUUID()
-      await client.query(
-        `WITH position AS (
+    const id = randomUUID(),
+      ruleId = randomUUID()
+    await client.query(
+      `WITH position AS (
           INSERT INTO business_fact_positions(team_id,last_position) VALUES($2,1)
           ON CONFLICT(team_id) DO UPDATE SET last_position=business_fact_positions.last_position+1 RETURNING last_position)
-        INSERT INTO business_sources(id,team_id,name,request_id,input_digest,connection_id,collector_id,node_id,created_position)
-        SELECT $1,$2,$3,$4,$5,$6,$7,$8,last_position FROM position`,
-        [
-          id,
-          teamId,
-          input.name,
-          input.requestId,
-          digest,
-          input.connectionId,
-          input.collectorId,
-          nodeId,
-        ],
-      )
-      await client.query(
-        'INSERT INTO business_sync_rules(id,source_id,definition_id,definition_version,record_type_id,record_type_version) VALUES($1,$2,$3,$4,$5,$6)',
-        [ruleId, id, definition.id, definition.versionId, record.id, record.versionId],
-      )
-      return this.rule(client, owner, teamId, id, ruleId)
-    })
+        INSERT INTO business_sources(id,team_id,name,request_id,input_digest,connection_id,collector_id,node_id,is_example,created_position)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,last_position FROM position`,
+      [
+        id,
+        teamId,
+        input.name,
+        input.requestId,
+        digest,
+        input.connectionId,
+        input.collectorId,
+        nodeId,
+        example,
+      ],
+    )
+    await client.query(
+      'INSERT INTO business_sync_rules(id,source_id,definition_id,definition_version,record_type_id,record_type_version) VALUES($1,$2,$3,$4,$5,$6)',
+      [ruleId, id, definition.id, definition.versionId, record.id, record.versionId],
+    )
+    return this.rule(client, owner, teamId, id, ruleId)
   }
   async definitions(client: PoolClient, rule: SourceRule) {
     const { rows } = await client.query<{ id: string; definition: TeamResource }>(

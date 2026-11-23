@@ -6,7 +6,8 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { test } from 'node:test'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
-import { officialTeam, recordTeam, recordSource, publishRecords } from './business-fixture.mjs'
+import { officialTeam, recordTeam } from './business-fixture.mjs'
+import { collectAlerts } from './collection/alert-source.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { actionTarget } from './background/action-target.mjs'
@@ -53,7 +54,13 @@ test(
             body: '仅使用所给来源。',
             basis: context.source.basis,
             evidence: [],
-            gaps: [],
+            gaps:
+              context.source.externalId === 'disconnected'
+                ? [
+                    { key: 'timeline', title: '时间线' },
+                    { key: 'duty-record', title: '值班记录' },
+                  ]
+                : [],
           },
           ...(action && context.source.externalId === 'disconnected'
             ? {
@@ -101,19 +108,15 @@ test(
     ])
       await resource(employee.resourceId, type, id)
     await json('PUT', root + '/resources/' + employee.resourceId + '/enabled', { enabled: true })
-    const source = await recordSource(json, team, '合成告警源')
-    const [lost, reject, expire, unseen, missing, changed] = await publishRecords(
-      ctx,
-      json,
-      team,
-      source,
-      ['disconnected', 'reject', 'expire', 'unknown', 'no-connection', 'withdraw-lookup'].map(
-        (externalId) => ({
-          externalId,
-          fields: { title: externalId, severity: 'high', status: 'open' },
-        }),
-      ),
-    )
+    const { source, facts, getFact } = await collectAlerts(t, json, team, [
+      'disconnected',
+      'reject',
+      'expire',
+      'unknown',
+      'no-connection',
+      'withdraw-lookup',
+    ])
+    const [lost, reject, expire, unseen, missing, changed] = facts
     await json('POST', root + '/employees/' + employee.id + '/record-grants', {
       recordTypeId: lost.recordTypeId,
       sourceId: source.id,
@@ -374,6 +377,22 @@ test(
     const delivery = await json('GET', task + '/delivery')
     assert.equal(delivery.versions.length, 1)
     assert.equal(delivery.versions[0].status, 'submitted')
+    await json('POST', task + '/delivery/commands', {
+      requestId: randomUUID(),
+      action: 'review',
+      version: delivery.versions[0].version,
+      reportId: delivery.versions[0].id,
+      decision: 'accept',
+      reason: '已核对本轮来源和独立工单回执。两项材料仍待补齐。',
+    })
+    const followUp = await json('GET', task + '/delivery/follow-up')
+    assert.ok(followUp.taskId)
+    assert.deepEqual(
+      followUp.gaps.map((gap) => gap.status),
+      ['open', 'open'],
+    )
+    assert.equal((await getFact(lost.id)).fields.status, 'open')
+    assert.equal(target.calls(entry.operationId).length, 2)
     assert.equal(
       (await api('GET', '/api/approvals/' + entry.approvalId, undefined, '')).status,
       401,

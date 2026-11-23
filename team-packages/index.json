@@ -1,6 +1,6 @@
 {
   "format": "teloa.catalog/v1",
-  "revision": 2,
+  "revision": 3,
   "teams": [
     {
       "source": "teloa",
@@ -139,7 +139,8 @@
           "title": "安全运营看板",
           "description": "查看计数并打开相同条件下的记录。"
         }
-      ]
+      ],
+      "exampleDigest": "a2e227e657f4ebf7cd71797873e14b32647181f470ea074b0b786a21cd8fcaee"
     },
     {
       "source": "teloa",

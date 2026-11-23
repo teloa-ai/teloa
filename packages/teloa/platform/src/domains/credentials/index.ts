@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg'
 import { credentialInput, credentialRotation } from '@teloa/protocol'
 import type { Database } from '../storage/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
-import { requireTeam, type TeamScope } from '../teams/index.ts'
+import { requireTeam, requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import { seal, open } from './envelope.ts'
 import { platformMaster } from './key.ts'
 
@@ -31,7 +31,7 @@ export class PlatformCredentials {
     input: { name: string; value: string; teamId?: string | null | undefined },
   ) {
     return this.db.transaction(async (client) => {
-      if (input.teamId) await requireTeam(client, scope, input.teamId)
+      if (input.teamId) await requireFormalTeam(client, scope, input.teamId)
       const id = randomUUID(),
         envelope = seal(await this.master(client), id, input.value)
       const row = await client.query(

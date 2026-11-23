@@ -10,7 +10,7 @@ import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
 import { NodeJournal } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity, controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
 
-export async function protocolFixture(t) {
+export async function protocolFixture(t, { catalog, pairAssistant = true } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'teloa-protocol-'))
   const journal = new NodeJournal(join(dir, 'node.sqlite'))
   let database, ctx, server
@@ -32,6 +32,7 @@ export async function protocolFixture(t) {
   })
   database = await new PostgreSqlContainer('postgres:16.15-alpine').start()
   ctx = await createPlatform({
+    catalog,
     connectionString: database.getConnectionUri(),
     nodeSigningKey: generateKeyPairSync('ed25519').privateKey,
     contentDirectory: join(dir, 'sealed'),
@@ -61,7 +62,9 @@ export async function protocolFixture(t) {
   })
   assert.equal(setup.status, 200)
   cookie = setup.headers.get('set-cookie').split(';')[0]
-  const pairing = await json('POST', '/api/nodes', { nodeKey: publicIdentity(journal.key) })
+  const pairing = pairAssistant
+    ? await json('POST', '/api/nodes', { nodeKey: publicIdentity(journal.key) })
+    : null
   return {
     dir,
     journal,

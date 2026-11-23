@@ -325,7 +325,7 @@ export class RecordPlans {
           workspace: string
           owner: string
         }>(`SELECT r.id AS plan,f.id AS fact,f.position,r.team_id AS team,w.id AS workspace,w.owner_id AS owner
-        FROM team_resources r JOIN team_versions v ON v.id=r.version_id JOIN teams t ON t.id=r.team_id JOIN workspaces w ON w.id=t.workspace_id
+        FROM team_resources r JOIN team_versions v ON v.id=r.version_id JOIN visible_teams t ON t.id=r.team_id JOIN workspaces w ON w.id=t.workspace_id
         LEFT JOIN work_plan_cursors c ON c.plan_id=r.id CROSS JOIN LATERAL(
           SELECT id,position,observed_at FROM business_source_facts WHERE team_id=r.team_id AND position>COALESCE(c.position,0) ORDER BY position LIMIT 1) f
         WHERE r.kind='plan' AND r.enabled AND NOT w.background_paused AND v.definition->'definition'->>'trigger'='record-changed'

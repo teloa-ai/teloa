@@ -1,0 +1,15 @@
+services:
+  offline-browser:
+    image: node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: [node, /opt/teloa/browser-ingress.mjs]
+    ports: ['127.0.0.1:0:3080']
+    volumes:
+      - ../../tests/community/example/browser-ingress.mjs:/opt/teloa/browser-ingress.mjs:ro
+    networks: [browser, control]
+networks:
+  control: { internal: true }
+  browser: {}

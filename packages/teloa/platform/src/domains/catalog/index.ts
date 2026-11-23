@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   officialCatalogSchema,
+  bundledExample,
+  type ExamplePackageRef,
   type CatalogEntry as Entry,
   type PreparationInput,
 } from '@teloa/protocol'
@@ -127,10 +129,54 @@ export class TeamCatalog {
     const index = await this.active()
     return { revision: index.revision, teams: index.teams.filter((entry) => !entry.archived) }
   }
+  async examples() {
+    const catalog = await this.bundled()
+    return catalog.teams
+      .filter((e) => e.exampleDigest && !e.archived)
+      .map(({ source, key, version, digest, title }) => ({
+        package: { source, key, version, digest },
+        title,
+      }))
+  }
+  async example(ref: ExamplePackageRef) {
+    const entry = (await this.bundled()).teams.find(
+      (e) => identity(e) === identity(ref) && e.digest === ref.digest && e.exampleDigest,
+    )
+    if (!entry?.exampleDigest) throw new HttpError(404, 'bundled_example_missing')
+    const directory = join(this.root, 'teams', identity(entry))
+    const [doc, sample] = await Promise.all([
+      readFile(join(directory, 'team.json'), 'utf8'),
+      readFile(join(directory, 'example.json'), 'utf8'),
+    ])
+    if (sha256(doc) !== ref.digest || sha256(sample) !== entry.exampleDigest)
+      throw new HttpError(422, 'example_digest_mismatch')
+    const parsed = parseTeamDocument(doc)
+    let raw: unknown
+    try {
+      raw = JSON.parse(sample)
+    } catch {
+      throw new HttpError(422, 'invalid_bundled_example')
+    }
+    const example = bundledExample.safeParse(raw)
+    if (
+      !example.success ||
+      identity(parsed.manifest) !== identity(ref) ||
+      canonicalJson(example.data.package) !== canonicalJson(ref)
+    )
+      throw new HttpError(422, 'invalid_bundled_example')
+    return {
+      parsed,
+      example: example.data,
+      exampleDigest: entry.exampleDigest,
+      origin: 'official' as const,
+      review: entry.review,
+    }
+  }
   async resolve(
     input: PreparationInput['source'],
   ): Promise<{ parsed: ParsedPackage; review: Entry['review']; origin: 'official' | 'file' }> {
-    const catalog = await this.active()
+    const catalog =
+      input.kind === 'official' && input.bundled ? await this.bundled() : await this.active()
     if (input.kind === 'file') {
       const parsed = parseTeamDocument(input.document)
       const match = catalog.teams.find(
@@ -151,7 +197,8 @@ export class TeamCatalog {
         document = await readFile(join(this.root, path), 'utf8')
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-        if (!this.options.indexUrl) throw new HttpError(503, 'team_package_offline')
+        if (input.bundled || !this.options.indexUrl)
+          throw new HttpError(503, 'team_package_offline')
         document = new TextDecoder('utf-8', { fatal: true }).decode(
           await fetchBytes(new URL(path, new URL('.', this.options.indexUrl)), 900000),
         )

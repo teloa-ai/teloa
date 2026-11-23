@@ -37,6 +37,7 @@ export class SourceCollection {
           ruleId,
           Boolean(tick),
         )
+        if (rule.isExample) throw new HttpError(409, 'example_source_offline')
         start = rule.cursor
         if (tick && !(await this.schedules.admissible(client, tick, rule.cursor))) return null
         if (rule.nodeId) {
@@ -223,6 +224,7 @@ export const collectionPlugin = {
           params.rule!,
           true,
         )
+        if (rule.isExample) throw new HttpError(409, 'example_source_offline')
         return collection.schedules.set(client, rule.ruleId, input.data)
       })
     })

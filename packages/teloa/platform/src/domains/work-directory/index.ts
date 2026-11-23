@@ -107,7 +107,7 @@ export const workDirectoryPlugin = {
           id = params.id!,
           before = url.searchParams.get('before')
         const visible = await ctx.database.pool.query(
-          'SELECT 1 FROM work_tasks t JOIN teams d ON d.id=t.team_id JOIN conversations c ON c.id=t.conversation_id WHERE t.id::text=$1 AND d.workspace_id=$2 AND c.workspace_id=$2 AND c.owner_id=$3',
+          'SELECT 1 FROM work_tasks t JOIN visible_teams d ON d.id=t.team_id JOIN conversations c ON c.id=t.conversation_id WHERE t.id::text=$1 AND d.workspace_id=$2 AND c.workspace_id=$2 AND c.owner_id=$3',
           [id, owner.workspace.id, owner.userId],
         )
         if (!visible.rowCount) throw new HttpError(404, 'work_item_not_found')

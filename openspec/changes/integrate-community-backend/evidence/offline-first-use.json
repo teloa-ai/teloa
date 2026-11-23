@@ -1,0 +1,20 @@
+{
+  "networks": {
+    "control": "internal",
+    "data": "internal"
+  },
+  "initialCatalogCache": 0,
+  "initialTeams": 0,
+  "package": {
+    "key": "security-operations",
+    "digest": "86449a29f26db026caa0ffd1fd3bdbb9ad15d42aea5d873683cbf43bfb919225",
+    "source": "teloa",
+    "version": "1.1.0"
+  },
+  "exampleDigest": "a2e227e657f4ebf7cd71797873e14b32647181f470ea074b0b786a21cd8fcaee",
+  "exampleRecords": 3,
+  "formalRecords": 0,
+  "formalBindings": 0,
+  "exampleCards": ["1", "1", "0"],
+  "browserExternalRequests": 0
+}

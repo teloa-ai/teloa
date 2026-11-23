@@ -103,7 +103,13 @@ export async function recordTeam(json, name, source = officialTeam) {
   ).team
 }
 
-export async function recordSource(json, team, name, url = 'https://example.invalid/history') {
+export async function recordSource(
+  json,
+  team,
+  name,
+  url = 'https://example.invalid/history',
+  collectorSecret = { mode: 'none' },
+) {
   const secret = { mode: 'none' },
     teamId = team.id
   const connection = await json('POST', '/api/accounts', {
@@ -116,7 +122,7 @@ export async function recordSource(json, team, name, url = 'https://example.inva
     teamId,
     kind: 'collector',
     name,
-    settings: { principal: 'fixture-reader', secret, readOnly: true },
+    settings: { principal: 'fixture-reader', secret: collectorSecret, readOnly: true },
   })
   return json('POST', '/api/teams/' + teamId + '/sources', {
     requestId: randomUUID(),

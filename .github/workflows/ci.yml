@@ -166,6 +166,9 @@ jobs:
       - name: Verify accepted reports and evidence follow-ups against dashboard drilldowns
         if: matrix.suite == 'bindings' && matrix.shard == 4
         run: pnpm test:report-follow-up
+      - name: Open a bundled example offline and adopt its package into a separate team
+        if: matrix.suite == 'bindings' && matrix.shard == 2
+        run: pnpm test:team-example
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.suite == 'bindings' && matrix.shard == 1
         env:
@@ -178,6 +181,7 @@ jobs:
           pnpm test:background
           pnpm test:team-environments
           pnpm test:private-source
+          node tests/community/example/release.mjs
       - name: Configure Docker socket for isolated tests
         if: matrix.suite != 'bindings'
         run: |

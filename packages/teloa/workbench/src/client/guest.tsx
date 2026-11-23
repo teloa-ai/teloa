@@ -166,9 +166,11 @@ function GuestWorkbench({
           ? 'attention'
           : location.hash.startsWith('#business?')
             ? 'spaces'
-            : location.hash.startsWith('#conversation=')
-              ? 'messages'
-              : 'home'),
+            : location.hash.startsWith('#market?')
+              ? 'market'
+              : location.hash.startsWith('#conversation=')
+                ? 'messages'
+                : 'home'),
     ),
     [prompt, setPrompt] = useState(options.initialPrompt ?? '')
   const [colorScheme, setColorScheme] = useState<'light' | 'dark'>(() =>
@@ -201,6 +203,7 @@ function GuestWorkbench({
       const work = directoryKind(location.hash)
       if (work) setView(work)
       else if (location.hash.startsWith('#business?')) setView('spaces')
+      else if (location.hash.startsWith('#market?')) setView('market')
       else if (location.hash === '#attention') setView('attention')
       else if (location.hash.startsWith('#conversation=') && currentView.current !== 'home')
         setView('messages')
@@ -245,6 +248,7 @@ function GuestWorkbench({
     else if (next === 'attention') history.replaceState(history.state, '', '#attention')
     else if (
       (next !== 'spaces' && location.hash.startsWith('#business?')) ||
+      (next !== 'market' && location.hash.startsWith('#market?')) ||
       location.hash === '#attention' ||
       directoryKind(location.hash)
     )

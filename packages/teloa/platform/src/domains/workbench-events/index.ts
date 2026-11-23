@@ -198,7 +198,7 @@ export const workbenchEventsPlugin = {
           LEFT JOIN work_operations o ON o.id=p.operation_id LEFT JOIN executions e ON e.id=o.execution_id
           LEFT JOIN conversation_messages m ON m.id=e.input_id
           LEFT JOIN work_assignments t ON t.task_id=COALESCE(r.task_id,u.task_id,e.task_id)
-          LEFT JOIN teams d ON d.id=t.team_id AND d.workspace_id=a.workspace_id
+          LEFT JOIN visible_teams d ON d.id=t.team_id AND d.workspace_id=a.workspace_id
           LEFT JOIN business_source_facts f ON f.id=COALESCE(r.basis,t.first_fact) AND f.team_id=d.id
           WHERE a.owner_id=$1 AND a.workspace_id=$2 AND a.resolved_at IS NULL
           ORDER BY COALESCE(r.created_at,u.created_at,m.created_at) DESC NULLS LAST,a.id`,

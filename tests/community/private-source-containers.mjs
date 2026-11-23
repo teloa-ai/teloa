@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { parseArgs, promisify } from 'node:util'
 import { isolatedCompose, until } from './compose-project.mjs'
-import { recordTeam } from './business-fixture.mjs'
+import { officialTeam, recordTeam } from './business-fixture.mjs'
 import { verifySchedule } from './collection/schedule.mjs'
 
 const { values } = parseArgs({
@@ -39,7 +39,10 @@ try {
     setupCode,
     password: 'Synthetic ' + randomUUID(),
   })
-  const team = await recordTeam(json, 'Synthetic private-network team')
+  const team = await recordTeam(json, 'Synthetic private-network team', {
+    ...officialTeam,
+    version: '1.1.0',
+  })
   const prepared = JSON.parse(
     (
       await promisify(execFile)(process.execPath, [

@@ -11,6 +11,7 @@ import { filesPlugin } from './domains/files/index.ts'
 import { catalogPlugin, type CatalogOptions } from './domains/catalog/index.ts'
 import { resourcesPlugin } from './domains/resources/index.ts'
 import { teamsPlugin } from './domains/teams/index.ts'
+import { examplesPlugin } from './domains/team-examples/index.ts'
 import { credentialsPlugin } from './domains/credentials/index.ts'
 import { teamAccessPlugin } from './domains/team-access/index.ts'
 import { sourcesPlugin } from './domains/sources/index.ts'
@@ -60,6 +61,7 @@ export async function createPlatform(options: {
   ctx.plugin(visibilityPlugin)
   ctx.plugin(evidencePlugin)
   ctx.plugin(viewsPlugin)
+  ctx.plugin(examplesPlugin)
   ctx.plugin(recordsPlugin)
   ctx.plugin(assignmentsPlugin)
   ctx.plugin(deliveriesPlugin)

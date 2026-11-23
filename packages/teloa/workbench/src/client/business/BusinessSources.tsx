@@ -159,20 +159,26 @@ function SourceProgress({
     <section className={css.sheet} aria-label={rule.name}>
       <header>
         <h3>{rule.name}</h3>
-        <button type="button" disabled={busy || waiting} onClick={() => void sync()}>
-          {hasMore || state.data.latestJob?.receipt?.hasMore
-            ? zh
-              ? '继续同步'
-              : 'Continue sync'
-            : t('business.dashboards.sync.run')}
-        </button>
+        {!rule.isExample && (
+          <button type="button" disabled={busy || waiting} onClick={() => void sync()}>
+            {hasMore || state.data.latestJob?.receipt?.hasMore
+              ? zh
+                ? '继续同步'
+                : 'Continue sync'
+              : t('business.dashboards.sync.run')}
+          </button>
+        )}
       </header>
-      <SourceSchedule
-        key={schedule?.revision ?? 0}
-        path={path}
-        schedule={schedule ?? null}
-        refresh={refresh}
-      />
+      {rule.isExample ? (
+        <p>{t('example.fiction')}</p>
+      ) : (
+        <SourceSchedule
+          key={schedule?.revision ?? 0}
+          path={path}
+          schedule={schedule ?? null}
+          refresh={refresh}
+        />
+      )}
       {state.data.lastTick?.reason && <p role="status">{state.data.lastTick.reason}</p>}
       {waiting && (
         <p role="status">
@@ -285,7 +291,7 @@ export function BusinessSources({
           refresh={refresh}
         />
       )}
-      {defs.length > 0 && (
+      {!team.isExample && defs.length > 0 && (
         <details className={form.editor}>
           <summary>{t('business.ledger.source.connect')}</summary>
           {!accounts.data || !ready.data ? (

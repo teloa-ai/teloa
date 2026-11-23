@@ -1,0 +1,68 @@
+{
+  "format": "teloa.team-example/v1",
+  "package": {
+    "source": "teloa",
+    "key": "security-operations",
+    "version": "1.1.0",
+    "digest": "86449a29f26db026caa0ffd1fd3bdbb9ad15d42aea5d873683cbf43bfb919225"
+  },
+  "teamName": "安全运营团队（示例）",
+  "dashboard": "operations-overview",
+  "sources": [
+    {
+      "definition": "historical-alerts",
+      "name": "虚构告警记录",
+      "page": {
+        "batchKey": "release-example",
+        "cursor": null,
+        "nextCursor": "example-end",
+        "coverage": { "from": "2026-01-12T00:00:00Z", "to": "2026-01-12T23:59:59Z" },
+        "gaps": [],
+        "readings": [
+          {
+            "externalId": "DEMO-001",
+            "eventKey": "first",
+            "revision": "1",
+            "order": "1",
+            "occurredAt": "2026-01-12T08:30:00Z",
+            "withdrawn": false,
+            "fields": {
+              "title": "示例归档账号出现异常登录提醒",
+              "severity": "high",
+              "status": "open",
+              "summary": "这是虚构记录。值班人员需要核对登录是否来自预约维护。"
+            }
+          },
+          {
+            "externalId": "DEMO-002",
+            "eventKey": "first",
+            "revision": "1",
+            "order": "1",
+            "occurredAt": "2026-01-12T09:15:00Z",
+            "withdrawn": false,
+            "fields": {
+              "title": "示例备份任务未在约定时间完成",
+              "severity": "medium",
+              "status": "open",
+              "summary": "虚构的备份任务已有延时通知。"
+            }
+          },
+          {
+            "externalId": "DEMO-003",
+            "eventKey": "first",
+            "revision": "1",
+            "order": "1",
+            "occurredAt": "2026-01-12T10:25:00Z",
+            "withdrawn": false,
+            "fields": {
+              "title": "示例证书到期提醒已处理",
+              "severity": "high",
+              "status": "closed",
+              "summary": "虚构来源已确认续期，记录保留在台账中。"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

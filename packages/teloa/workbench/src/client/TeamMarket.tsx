@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
   versionKey,
@@ -8,13 +8,14 @@ import {
   type TeamPreview,
   type TeamPreparationReceipt,
   type TeamDetail,
+  type TeamExampleInfo,
 } from '@teloa/protocol'
 import { useI18n } from './i18n/provider.tsx'
 import { MarketModuleNavigation, type MarketBrowseKind } from './MarketModuleNavigation.tsx'
 import { MarketTemplateDetails } from './MarketDirectoryLayout.tsx'
 import { IndustryResourceBrowser } from './IndustryResourceBrowser.tsx'
 import { staffAvatarSeed } from './staff-avatar-seed.ts'
-import { teamApi } from './teams-client.ts'
+import { teamApi, teamRequest } from './teams-client.ts'
 import css from './MarketPage.module.css'
 import rows from './MarketUnifiedList.module.css'
 import form from './IndustryLoadForm.module.css'
@@ -72,34 +73,63 @@ export default function TeamMarket({ owner }: { owner: string }) {
             )
             .map((resource) => ({ entry, resource })),
         )
-  const browse = async (s: Source, initial: string, picked?: ResourceRef) => {
-    const number = ++sequence.current
-    setError('')
-    setBusy(true)
-    setReceipt(null)
-    setSource(s)
-    setTeamId('')
-    setSelected([])
-    setAnother(false)
-    setFull(null)
-    setPreview(null)
-    try {
-      const view = await teamApi.preview({ source: s, target: { mode: 'new-team', name: initial } })
-      if (sequence.current !== number) return
-      setName(view.title)
-      setFull(view)
-      setPreview(view)
-      if (picked && teams[0]) {
-        setTeamId(teams[0].id)
-        setSelected([copyRef(picked)])
+  const browse = useCallback(
+    async (s: Source, initial: string, picked?: ResourceRef, destination?: string) => {
+      const number = ++sequence.current
+      setError('')
+      setBusy(true)
+      setReceipt(null)
+      setSource(s)
+      setTeamId('')
+      setSelected([])
+      setAnother(false)
+      setFull(null)
+      setPreview(null)
+      try {
+        const view = await teamApi.preview({
+          source: s,
+          target: { mode: 'new-team', name: initial },
+        })
+        if (sequence.current !== number) return
+        setName(view.title)
+        setFull(view)
+        setPreview(view)
+        if (picked && destination) {
+          setTeamId(destination)
+          setSelected([copyRef(picked)])
+        }
+      } catch (e) {
+        if (sequence.current === number) setError((e as Error).message)
+      } finally {
+        if (sequence.current === number) setBusy(false)
       }
-    } catch (e) {
-      if (sequence.current === number) setError((e as Error).message)
-    } finally {
-      if (sequence.current === number) setBusy(false)
-    }
-  }
+    },
+    [],
+  )
+  useEffect(() => {
+    if (!location.hash.startsWith('#market?')) return
+    const team = new URLSearchParams(location.hash.slice(8)).get('example')
+    if (!team) return
+    const controller = new AbortController()
+    void teamRequest<TeamExampleInfo>(
+      '/api/team-examples/' + encodeURIComponent(team),
+      'GET',
+      undefined,
+      controller.signal,
+    )
+      .then((info) => {
+        if (controller.signal.aborted) return
+        const { source, key, version } = info.package
+        return browse({ kind: 'official', source, key, version, bundled: true }, key)
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    return () => controller.abort()
+  }, [browse])
   const reset = () => {
+    if (location.hash.startsWith('#market?'))
+      history.replaceState(history.state, '', location.pathname + location.search)
     sequence.current++
     setBusy(false)
     setSource(null)
@@ -473,6 +503,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
                               },
                               entry.title,
                               resource,
+                              teams[0]?.id,
                             )
                           }
                         >

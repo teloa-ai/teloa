@@ -15,13 +15,18 @@ import type { Database } from '../storage/index.ts'
 export type TeamScope = { userId: string; workspace: { id: string } }
 export async function requireTeam(client: PoolClient, scope: TeamScope, id: string) {
   const row = (
-    await client.query<{ id: string; name: string; isGeneral: boolean }>(
-      'SELECT t.id,t.name,t.is_general AS "isGeneral" FROM teams t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id::text=$1 AND t.workspace_id=$2 AND w.owner_id=$3',
+    await client.query<{ id: string; name: string; isGeneral: boolean; isExample: boolean }>(
+      'SELECT t.id,t.name,t.is_general AS "isGeneral",t.is_example AS "isExample" FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id WHERE t.id::text=$1 AND t.workspace_id=$2 AND w.owner_id=$3',
       [id, scope.workspace.id, scope.userId],
     )
   ).rows[0]
   if (!row) throw new HttpError(404, 'team_not_found')
   return row
+}
+export async function requireFormalTeam(client: PoolClient, scope: TeamScope, id: string) {
+  const team = await requireTeam(client, scope, id)
+  if (team.isExample) throw new HttpError(409, 'formal_team_required')
+  return team
 }
 export async function defaultTeamEnvironment(client: PoolClient, teamId: string) {
   return (
@@ -61,7 +66,7 @@ export class Teams {
       version: string
       digest: string
     }>(
-      `SELECT t.id,t.name,p.version,p.digest FROM team_preparations p JOIN teams t ON t.id=p.team_id
+      `SELECT t.id,t.name,p.version,p.digest FROM team_preparations p JOIN visible_teams t ON t.id=p.team_id AND NOT t.is_example
       WHERE p.owner_id=$1 AND p.workspace_id=$2 AND p.source=$3 AND p.package_key=$4 AND p.mode='new-team' ORDER BY p.created_at,t.id`,
       [scope.userId, scope.workspace.id, bundle.manifest.source, bundle.manifest.key],
     )
@@ -134,41 +139,53 @@ export class Teams {
       ])
       const saved = await prior(client)
       if (saved) return saved
-      const { resourcePlan, previous } = await this.plan(client, scope, input, parsed)
-      if (resourcePlan.conflicts.length) throw new HttpError(409, 'resource_version_conflict')
-      if (input.target.mode === 'new-team' && previous.length && !input.createAnother)
-        throw new HttpError(409, 'confirm_another_team')
-      const teamId = input.target.mode === 'new-team' ? randomUUID() : input.target.teamId
-      if (input.target.mode === 'new-team')
-        await client.query('INSERT INTO teams(id,workspace_id,name) VALUES($1,$2,$3)', [
-          teamId,
-          scope.workspace.id,
-          input.target.name,
-        ])
-      await defaultTeamEnvironment(client, teamId)
-      const id = randomUUID()
-      await client.query(
-        `INSERT INTO team_preparations(id,workspace_id,owner_id,request_id,input_digest,team_id,source,package_key,version,digest,origin,review,mode)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-        [
-          id,
-          scope.workspace.id,
-          scope.userId,
-          input.requestId,
-          fingerprint,
-          teamId,
-          parsed.manifest.source,
-          parsed.manifest.key,
-          parsed.manifest.version,
-          parsed.digest,
-          origin,
-          review,
-          input.target.mode,
-        ],
-      )
-      for (const entry of resourcePlan.chosen) await this.resources.adopt(client, teamId, id, entry)
-      return this.receipt(client, scope, id)
+      return this.adoptIn(client, scope, input, { parsed, origin, review }, false)
     })
+  }
+  async adoptIn(
+    client: PoolClient,
+    scope: TeamScope,
+    input: PreparationConfirm,
+    verified: Awaited<ReturnType<TeamCatalog['resolve']>>,
+    example: boolean,
+  ) {
+    const { parsed, origin, review } = verified
+    const fingerprint = sha256(canonicalJson(input))
+    const { resourcePlan, previous } = await this.plan(client, scope, input, parsed)
+    if (resourcePlan.conflicts.length) throw new HttpError(409, 'resource_version_conflict')
+    if (input.target.mode === 'new-team' && previous.length && !input.createAnother)
+      throw new HttpError(409, 'confirm_another_team')
+    const teamId = input.target.mode === 'new-team' ? randomUUID() : input.target.teamId
+    if (input.target.mode === 'new-team')
+      await client.query('INSERT INTO teams(id,workspace_id,name,is_example) VALUES($1,$2,$3,$4)', [
+        teamId,
+        scope.workspace.id,
+        input.target.name,
+        example,
+      ])
+    await defaultTeamEnvironment(client, teamId)
+    const id = randomUUID()
+    await client.query(
+      `INSERT INTO team_preparations(id,workspace_id,owner_id,request_id,input_digest,team_id,source,package_key,version,digest,origin,review,mode)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [
+        id,
+        scope.workspace.id,
+        scope.userId,
+        input.requestId,
+        fingerprint,
+        teamId,
+        parsed.manifest.source,
+        parsed.manifest.key,
+        parsed.manifest.version,
+        parsed.digest,
+        origin,
+        review,
+        input.target.mode,
+      ],
+    )
+    for (const entry of resourcePlan.chosen) await this.resources.adopt(client, teamId, id, entry)
+    return this.receipt(client, scope, id)
   }
   private async detailIn(client: PoolClient, scope: TeamScope, id: string) {
     const team = await requireTeam(client, scope, id)
@@ -190,7 +207,7 @@ export class Teams {
   async list(scope: TeamScope) {
     return (
       await this.db.pool.query(
-        `SELECT t.id,t.name,t.is_general AS "isGeneral",e.environment_id AS "environmentId" FROM teams t JOIN workspaces w ON w.id=t.workspace_id LEFT JOIN team_environments e ON e.team_id=t.id WHERE t.workspace_id=$1 AND w.owner_id=$2 ORDER BY t.is_general DESC,t.name,t.id`,
+        `SELECT t.id,t.name,t.is_general AS "isGeneral",t.is_example AS "isExample",e.environment_id AS "environmentId" FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id LEFT JOIN team_environments e ON e.team_id=t.id WHERE t.workspace_id=$1 AND w.owner_id=$2 ORDER BY t.is_general DESC,t.name,t.id`,
         [scope.workspace.id, scope.userId],
       )
     ).rows

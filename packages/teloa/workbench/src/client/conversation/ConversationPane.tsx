@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import type { VisibleMessage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
+import { OpenExample } from '../TeamExample.tsx'
 import { Composer } from './Composer.tsx'
 import { WorkApproval } from './approval/WorkApproval.tsx'
 import { Button } from './primitives/Button.tsx'
@@ -231,6 +232,7 @@ export function ConversationPane({
                       }}
                     />
                   )}
+                  {hero && home && <OpenExample />}
                 </div>
               </div>
             </div>
