@@ -1,0 +1,123 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 clamp(300px, 32vw, 600px);
+  overflow: hidden;
+  min-width: 250px;
+  min-height: 0;
+  border-inline-start: 1px solid var(--teloa-border);
+  background: var(--teloa-surface);
+  color: var(--teloa-text);
+}
+.strip,
+.tabs,
+.tab,
+.fileHeader {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.strip {
+  min-height: 38px;
+  justify-content: space-between;
+  padding: 0 6px;
+  border-block-end: 1px solid var(--teloa-border);
+}
+.tabs {
+  min-width: 0;
+  overflow-x: auto;
+}
+.tab {
+  flex: none;
+}
+.panel button,
+.panel a {
+  font: inherit;
+  color: inherit;
+}
+.strip button,
+.fileHeader button,
+.fileHeader a,
+.preview nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  padding: 4px 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.strip button:hover,
+.strip button[aria-selected='true'],
+.preview nav button[aria-pressed='true'] {
+  background: var(--teloa-hover);
+}
+.panel :focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: -2px;
+}
+.body,
+.tree {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.tree[hidden] {
+  display: none;
+}
+.body > p,
+.preview > p {
+  margin: 12px 16px;
+  color: var(--teloa-muted);
+}
+.preview {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+}
+.fileHeader {
+  min-height: 38px;
+  border-bottom: 1px solid var(--teloa-border);
+  padding: 0 10px;
+}
+.fileHeader p {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview nav,
+.preview article,
+.preview pre {
+  margin: 12px 16px;
+}
+.preview pre {
+  font-family: var(--teloa-font-mono, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.preview img,
+.preview audio,
+.preview video {
+  object-fit: contain;
+  max-width: 100%;
+  max-height: 65vh;
+}
+@media (max-width: 740px) {
+  .panel {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    min-width: 0;
+    max-width: none;
+  }
+  .panel ~ * {
+    display: none;
+  }
+}

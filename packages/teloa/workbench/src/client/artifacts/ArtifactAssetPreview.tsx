@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
-import { hash } from 'fast-sha256'
+import { verifiedBytes } from './verified-bytes.ts'
 import type { BusinessEvidence } from '@teloa/protocol'
 import { scopePath } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -25,27 +25,7 @@ export const evidenceDownloadPath = ({ file, employee }: Props) =>
 
 async function readPreview(path: string, bytes: number, digest: string, signal: AbortSignal) {
   const response = await fetch(path, { signal, credentials: 'same-origin', cache: 'no-store' })
-  if (!response.ok || !response.body) throw Error('attachment_unavailable')
-  const reader = response.body.getReader()
-  const buffer = new Uint8Array(bytes)
-  let offset = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (offset + value.length > bytes) {
-        await reader.cancel()
-        throw Error('attachment_size_changed')
-      }
-      buffer.set(value, offset)
-      offset += value.length
-    }
-  } finally {
-    reader.releaseLock()
-  }
-  const actual = Array.from(hash(buffer), (n) => n.toString(16).padStart(2, '0')).join('')
-  if (offset !== bytes || actual !== digest) throw Error('attachment_digest_changed')
-  return buffer
+  return verifiedBytes(response, bytes, digest)
 }
 
 export function ArtifactAssetDownload(props: Props) {

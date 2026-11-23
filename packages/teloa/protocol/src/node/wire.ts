@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { workingFileRead, workingFileStatus } from './working-files.ts'
 import { collectionNotice } from './collection.ts'
 import { modelBackoff } from '../models/index.ts'
 import { modelAttempt } from './model-attempts.ts'
@@ -187,6 +188,8 @@ const controlFrame = z.union([
   workspaceOnline,
   directoryRequest,
   directoryResult,
+  workingFileRead,
+  workingFileStatus,
   z.strictObject({ type: z.literal('stopAssignedWork'), executionId: id }),
   collectionNotice,
   fileOfferSchema,

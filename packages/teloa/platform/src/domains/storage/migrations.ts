@@ -704,6 +704,7 @@ const migrations = [
      FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id LEFT JOIN team_environments e ON e.team_id=t.team_id;
    CREATE TABLE assistant_context_sources(execution_id uuid PRIMARY KEY REFERENCES executions, source_keys text[] NOT NULL,privacy_revision bigint NOT NULL);
    CREATE INDEX memory_version_evidence ON memory_versions USING gin(evidence jsonb_path_ops);`,
+  `ALTER TABLE node_bindings ADD COLUMN control_endpoint text;`,
 ]
 
 export async function migrate(client: PoolClient) {

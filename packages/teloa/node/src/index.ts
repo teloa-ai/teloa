@@ -29,7 +29,9 @@ import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
 import { NodeCollector } from './collector.ts'
 import { NodeWorkspace, type NodeWorkspaceOptions } from './workspace.ts'
-import { workspaceCapability } from '@teloa/protocol/node'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { NodeWorkingFiles } from './working-files.ts'
+import { workingFileCapability, workspaceCapability } from '@teloa/protocol/node'
 import { performTeamTurn } from './team-work.ts'
 import {
   evidenceWaitCapability,
@@ -64,6 +66,8 @@ export class TeloaNode {
   readonly pairing: Pairing
   private readonly runChat: ChatDriver
   private readonly operationDriver: OperationDriver | undefined
+  private readonly localFiles?: NodeWorkingFiles
+  private readonly fileSockets = new WeakMap<WebSocket, { origin: URL | undefined }>()
   private readonly workspace?: NodeWorkspace
   private readonly workspaceSockets = new WeakSet<WebSocket>()
   private readonly operations = new Map<
@@ -104,7 +108,10 @@ export class TeloaNode {
     this.transfers = new NodeTransfers(journal.key, (frame) => this.send(frame))
     this.runChat = runChat
     this.operationDriver = operationDriver
-    if (workspace) this.workspace = new NodeWorkspace(workspace)
+    if (workspace) {
+      this.workspace = new NodeWorkspace(workspace)
+      this.localFiles = new NodeWorkingFiles(this.workspace, this.pairing, journal.key)
+    }
   }
   async connect(endpoint: string, onReady?: () => void, signal?: AbortSignal) {
     const url = new URL(endpoint)
@@ -144,7 +151,7 @@ export class TeloaNode {
       versions: [protocolVersion],
       capabilities: [
         chatCapability,
-        ...(this.workspace ? [workspaceCapability] : []),
+        ...(this.workspace ? [workspaceCapability, workingFileCapability] : []),
         modelAttemptsCapability,
         ...(fileOrigin && !this.pairing.binding.teamId
           ? [
@@ -213,6 +220,8 @@ export class TeloaNode {
       this.lastReplayed.clear()
       old?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
+      if (this.localFiles && challenge.capabilities.includes(workingFileCapability))
+        this.fileSockets.set(socket, { origin: fileOrigin })
       if (this.workspace && challenge.capabilities.includes(workspaceCapability)) {
         this.workspaceSockets.add(socket)
         socket.send(
@@ -242,6 +251,8 @@ export class TeloaNode {
         this.workOrigin = undefined
         this.applicationOrigin = undefined
       }
+      this.localFiles?.detach(socket)
+      this.fileSockets.delete(socket)
       await frames.return(undefined)
     }
   }
@@ -277,7 +288,15 @@ export class TeloaNode {
   }
   private handle(frame: ControlFrame) {
     const binding = this.pairing.binding
-    if (frame.type === 'directoryRequest') {
+    if (frame.type === 'readWorkingFile') {
+      const socket = this.active,
+        connection = socket && this.fileSockets.get(socket)
+      if (!socket || !connection || !this.localFiles)
+        throw new ControlError('file_view_not_negotiated')
+      void this.localFiles
+        .serve(socket, connection.origin, frame)
+        .catch(() => socket.close(1008, 'invalid_file_read'))
+    } else if (frame.type === 'directoryRequest') {
       if (!this.workspace || !this.active || !this.workspaceSockets.has(this.active))
         throw new ControlError('workspace_not_negotiated')
       const socket = this.active
@@ -513,6 +532,14 @@ export class TeloaNode {
     this.conversationTails.set(input.conversationId, next)
     void next.catch(() => this.active?.close(1011, 'node_journal_unavailable'))
   }
+  downloadWorkingFile(id: string, req: IncomingMessage, res: ServerResponse) {
+    if (!this.localFiles) {
+      res.writeHead(404)
+      res.end()
+      return
+    }
+    this.localFiles.download(id, req, res)
+  }
   async stop() {
     this.transfers.detach()
     this.collector.detach()
@@ -672,3 +699,5 @@ export class TeloaNode {
     }
   }
 }
+
+export { listenForPlatform } from './listener.ts'

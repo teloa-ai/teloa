@@ -1,0 +1,15 @@
+# 浏览所选环境的文件
+
+打开对话，点右上角的「文件浏览器」。文件树从输入框显示的项目目录开始。展开文件夹可查看该目录的下一层，点刷新可重新读取目录。在两个环境中打开同名文件时，分别点文件标签，预览上方会显示各自的环境名和完整路径。[选择团队、环境和目录](conversation-environments.md)
+
+打开 Markdown 文件后可切换预览与源码。纯文本、图片、音频和视频可按文件内容预览。超过预览范围的文件会显示提示。点下载可获取打开时的完整版本。如果源文件已改动，刷新预览、核对后再下载。切换环境后，已打开的标签仍关联原机器。原机器离线或解除配对时，已打开的正文会收起。
+
+预览和下载从已配对的 Teloa Node 取回文件。平台只在传输时处理当前分块。要把内容保留在资料库中，从「资料」入口主动导入，并选择团队可用的版本。[资料版本与团队使用](material-editions.md)
+
+## 配置连接方向
+
+Node 能连到平台时，用 `pnpm --filter @teloa/node serve connect --endpoint <平台控制地址> --pairing <配对文件>`。控制地址以 `/node/control` 结尾。
+
+只能由平台发起连接时，在 Node 所在机器运行 `pnpm --filter @teloa/node serve listen --endpoint <监听地址> --pairing <配对文件>`，再通过已登录的平台会话向 `PUT /api/nodes/{nodeId}/connection` 提交 `{"endpoint":"ws://node.example:7411/node/control"}`。其中主机与端口须能从平台访问。传 `{"endpoint":null}` 可移除此地址。平台按配对身份核对监听方。
+
+选择 `wss://` 监听时，用 `--tls-cert` 和 `--tls-key` 指定该地址的证书与私钥，并让平台信任签发证书的 CA。控制连接使用 WS 时文件通道使用 HTTP，使用 WSS 时文件通道使用 HTTPS。双方分别用配对密钥校验每次传输。[连接与信任边界](../architecture/foundation/a2-teloa-node/node-protocol.md)

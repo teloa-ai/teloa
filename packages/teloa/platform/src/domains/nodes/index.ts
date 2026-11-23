@@ -4,6 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import {
   chatCapability,
   workspaceCapability,
+  workingFileCapability,
   privateMemoryCapability,
   conversationContextCapability,
   personalModelCapability,
@@ -37,6 +38,8 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import { assistantMessageInput } from '@teloa/protocol'
 import type { Executions } from '../executions/index.ts'
 import { NodeRegistry } from './registry.ts'
+import { OutgoingNodes } from './outgoing.ts'
+import { WorkingFileReads } from './working-files.ts'
 import { DirectoryQueries } from './directory.ts'
 import { selection, executionPlaceFor } from '../environments/index.ts'
 import { authorizeOperation, markDisconnectedOperations } from '../orchestration/index.ts'
@@ -47,6 +50,8 @@ export { platformIdentity } from './identity-file.ts'
 
 export class NodeGateway {
   readonly registry: NodeRegistry
+  readonly outgoing: OutgoingNodes
+  readonly workingFiles: WorkingFileReads
   private readonly directories = new DirectoryQueries()
   private readonly privateMemoryAvailable: () => boolean
   private readonly key: KeyObject
@@ -75,6 +80,13 @@ export class NodeGateway {
   constructor(ctx: Context, key: KeyObject) {
     this.privateMemoryAvailable = () => Boolean(ctx.get('memories'))
     this.key = key
+    this.workingFiles = new WorkingFileReads(key)
+    this.outgoing = new OutgoingNodes(
+      ctx.database,
+      (id) => this.online(id),
+      (socket, target) => this.accept(socket, target),
+    )
+    ctx.on('dispose', () => this.outgoing.close())
     this.db = ctx.database
     this.files = ctx.files
     const sendReceipt = (id: string, receipt: Extract<ControlFrame, { type: 'fileReceipt' }>) =>
@@ -102,6 +114,9 @@ export class NodeGateway {
   }
   supportsWorkspace(nodeId: string) {
     return this.directories.supported(this.socketFor(nodeId))
+  }
+  readWorkingFile(nodeId: string, query: import('@teloa/protocol').WorkingFileQuery) {
+    return this.workingFiles.read(this.socketFor(nodeId), query)
   }
   readDirectory(nodeId: string, query: Pick<DirectoryRequest, 'path' | 'after' | 'entries'>) {
     return this.directories.request(this.socketFor(nodeId), query)
@@ -203,8 +218,9 @@ export class NodeGateway {
   }
   closeConnections() {
     for (const socket of this.server.clients) socket.terminate()
+    for (const socket of this.connected.values()) socket.terminate()
   }
-  private async accept(socket: WebSocket) {
+  private async accept(socket: WebSocket, expected?: { nodeId: string; origin: URL }) {
     const deadline = setTimeout(() => socket.close(1008, 'pairing_timeout'), 10_000).unref()
     let pairing: Pairing | undefined
     const frames = readControlFrames(socket)
@@ -212,6 +228,8 @@ export class NodeGateway {
       const first = await frames.next()
       if (first.done || first.value.type !== 'hello') throw new ControlError('node_hello_required')
       const hello = first.value
+      if (expected && hello.nodeId !== expected.nodeId)
+        throw new ControlError('unexpected_node_identity')
       pairing = await this.registry.active(hello.nodeId)
       if (!pairing) throw new ControlError('unknown_node_pairing')
       if (!hello.versions.includes(protocolVersion) || !hello.capabilities.includes(chatCapability))
@@ -222,6 +240,7 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(hello.capabilities.includes(workingFileCapability) ? [workingFileCapability] : []),
           ...(hello.capabilities.includes(workspaceCapability) ? [workspaceCapability] : []),
           ...(hello.capabilities.includes(modelAttemptsCapability)
             ? [modelAttemptsCapability]
@@ -283,6 +302,8 @@ export class NodeGateway {
         throw new ControlError('node_pairing_revoked')
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
+      if (negotiated.capabilities.includes(workingFileCapability))
+        this.workingFiles.enable(socket, pairing, expected?.origin)
       if (negotiated.capabilities.includes(workspaceCapability)) this.directories.enable(socket)
       if (negotiated.capabilities.includes(modelAttemptsCapability)) this.modelAttempts.add(socket)
       if (negotiated.capabilities.includes(personalModelCapability)) this.personalModels.add(socket)
@@ -369,6 +390,10 @@ export class NodeGateway {
   }
   private async incoming(pairing: Pairing, frame: ControlFrame, socket: WebSocket) {
     const b = pairing.binding
+    if (frame.type === 'workingFileStatus') {
+      void this.workingFiles.status(socket, frame)
+      return
+    }
     if (frame.type === 'workspaceOnline' || frame.type === 'directoryResult') {
       if (!this.directories.supported(socket)) throw new ControlError('workspace_not_negotiated')
       if (frame.type === 'directoryResult') this.directories.receive(socket, frame)
@@ -448,6 +473,20 @@ export const nodesPlugin = {
   apply(ctx: Context, options: { key: KeyObject }) {
     const nodes = new NodeGateway(ctx, options.key)
     ctx.set('nodes', nodes)
+    ctx.http.route(ctx, 'PUT', '/api/nodes/:id/connection', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        body = await jsonBody(request)
+      if (
+        Object.keys(body).length !== 1 ||
+        !(typeof body.endpoint === 'string' || body.endpoint === null)
+      )
+        throw new HttpError(422, 'invalid_node_endpoint')
+      return nodes.outgoing.set(owner, params.id!, body.endpoint)
+    })
+    ctx.http.route(ctx, 'PUT', '/node/working-files/:id', async ({ request, params }) => {
+      await nodes.workingFiles.upload(params.id!, request)
+      return { received: true }
+    })
     ctx.http.route(ctx, 'POST', '/api/nodes', async ({ request }) =>
       nodes.registry.register(await ctx.identity.require(request), await jsonBody(request)),
     )

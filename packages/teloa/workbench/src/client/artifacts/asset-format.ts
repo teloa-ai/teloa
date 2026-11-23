@@ -1,9 +1,11 @@
 import type { BusinessEvidence } from '@teloa/protocol'
 type ArtifactFile = Pick<BusinessEvidence, 'title'>
-export function fileText(bytes: Uint8Array): string | null {
+export function fileText(bytes: Uint8Array, partial = false): string | null {
   try {
     if (bytes.some((byte) => byte < 32 && byte !== 9 && byte !== 10 && byte !== 13)) return null
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes, {
+      stream: partial,
+    })
   } catch {
     return null
   }
@@ -21,7 +23,7 @@ export function fileImageType(bytes: Uint8Array): string | null {
 export type ArtifactAssetKind = 'image' | 'video' | 'audio' | 'text' | 'binary'
 type Content = { kind: ArtifactAssetKind; mime: string; text?: string }
 export const artifactAssetName = (file: ArtifactFile) => file.title.split('/').at(-1) || file.title
-export function content(file: ArtifactFile, bytes: Uint8Array): Content {
+export function content(file: ArtifactFile, bytes: Uint8Array, partial = false): Content {
   const image = fileImageType(bytes)
   if (image) return { kind: 'image', mime: image }
   const ascii = (start: number, end: number) => String.fromCharCode(...bytes.subarray(start, end)),
@@ -90,7 +92,7 @@ export function content(file: ArtifactFile, bytes: Uint8Array): Content {
     ].includes(extension ?? '')
   )
     return { kind: 'binary', mime: 'application/octet-stream' }
-  const text = fileText(bytes)
+  const text = fileText(bytes, partial)
 
   return text === null
     ? { kind: 'binary', mime: 'application/octet-stream' }

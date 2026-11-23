@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import type { DeploymentSession } from '@teloa/protocol'
 import { groupLink } from '../groups/route.ts'
 import { MessageSquare, Plus, UsersRound } from 'lucide-react'
@@ -10,7 +10,10 @@ import { conversationHeaderCopy } from '../conversation-header-copy.ts'
 import { ConversationUsage } from '../models/ConversationUsage.tsx'
 import { WorkHome } from '../work/WorkHome.tsx'
 
+const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
 export default function SignedInConversation({
+  filesOpen,
+  closeFiles,
   owner,
   home,
   onEngaged,
@@ -18,6 +21,8 @@ export default function SignedInConversation({
   initialDraft,
   attentionCount,
 }: {
+  filesOpen: boolean
+  closeFiles: () => void
   owner: Extract<DeploymentSession, { status: 'signed-in' }>
   home: boolean
   onEngaged: () => void
@@ -102,6 +107,11 @@ export default function SignedInConversation({
           />
         </div>
       </div>
+      {filesOpen && chat.id && chat.place.data && (
+        <Suspense fallback={null}>
+          <FilePanels key={chat.id} place={chat.place.data} close={closeFiles} />
+        </Suspense>
+      )}
     </div>
   )
 }

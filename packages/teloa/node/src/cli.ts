@@ -1,3 +1,5 @@
+import { once } from 'node:events'
+import { listenForPlatform } from './listener.ts'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -15,6 +17,9 @@ const { values, positionals } = parseArgs({
         process.env.TELOA_NODE_DATABASE ?? join(homedir(), '.teloa', 'node', 'journal.sqlite'),
     },
     pairing: { type: 'string', default: process.env.TELOA_NODE_PAIRING },
+    'platform-origin': { type: 'string', default: process.env.TELOA_PLATFORM_ORIGIN },
+    'tls-cert': { type: 'string', default: process.env.TELOA_NODE_CERT },
+    'tls-key': { type: 'string', default: process.env.TELOA_NODE_TLS_KEY },
     endpoint: { type: 'string', default: process.env.TELOA_NODE_ENDPOINT },
     workspace: { type: 'string', default: process.env.TELOA_NODE_WORKSPACE ?? process.cwd() },
     name: { type: 'string', default: process.env.TELOA_NODE_NAME },
@@ -29,8 +34,8 @@ const { values, positionals } = parseArgs({
   },
 })
 const command = positionals[0]
-if (!['identity', 'connect'].includes(command ?? '') || positionals.length !== 1)
-  throw new Error('Use identity or connect with --database, --endpoint and --pairing')
+if (!['identity', 'connect', 'listen'].includes(command ?? '') || positionals.length !== 1)
+  throw new Error('Use identity, connect or listen with the paired Node settings')
 const journal = new NodeJournal(values.database!)
 try {
   if (command === 'identity') console.log(JSON.stringify({ nodeKey: publicIdentity(journal.key) }))
@@ -86,38 +91,56 @@ try {
     process.once('SIGINT', stop)
     let retry = 250
     try {
-      while (!shutdown.signal.aborted) {
+      if (command === 'listen') {
+        const cert = values['tls-cert'],
+          key = values['tls-key']
+        if (Boolean(cert) !== Boolean(key))
+          throw Error('Supply both the listener certificate and its key')
+        const listener = await listenForPlatform(node, endpoint, {
+          ...(cert && key ? { tls: { cert: await readFile(cert), key: await readFile(key) } } : {}),
+          ...(values['platform-origin']
+            ? { platformOrigin: new URL(values['platform-origin']) }
+            : {}),
+          onReady: () => console.log('Teloa Node paired and ready'),
+        })
         try {
-          await node.connect(
-            values.endpoint,
-            () => {
-              retry = 250
-              console.log('Teloa Node paired and ready')
-            },
-            shutdown.signal,
-          )
-        } catch (error) {
-          if (shutdown.signal.aborted) break
-          if (error instanceof ControlError) throw error
-          const code = (error as NodeJS.ErrnoException).code
-          if (
-            !code ||
-            ![
-              'ECONNREFUSED',
-              'ECONNRESET',
-              'ETIMEDOUT',
-              'EHOSTUNREACH',
-              'ENETUNREACH',
-              'ENOTFOUND',
-              'EAI_AGAIN',
-              'EPIPE',
-            ].includes(code)
-          )
-            throw error
+          if (!shutdown.signal.aborted) await once(shutdown.signal, 'abort')
+        } finally {
+          await listener.close()
         }
-        await delay(retry, undefined, { signal: shutdown.signal }).catch(() => {})
-        retry = Math.min(10000, retry * 2)
-      }
+      } else
+        while (!shutdown.signal.aborted) {
+          try {
+            await node.connect(
+              values.endpoint,
+              () => {
+                retry = 250
+                console.log('Teloa Node paired and ready')
+              },
+              shutdown.signal,
+            )
+          } catch (error) {
+            if (shutdown.signal.aborted) break
+            if (error instanceof ControlError) throw error
+            const code = (error as NodeJS.ErrnoException).code
+            if (
+              !code ||
+              ![
+                'ECONNREFUSED',
+                'ECONNRESET',
+                'ETIMEDOUT',
+                'EHOSTUNREACH',
+                'ENETUNREACH',
+                'ENOTFOUND',
+                'EAI_AGAIN',
+                'EPIPE',
+              ].includes(code)
+            )
+              throw error
+          }
+          await delay(retry, undefined, { signal: shutdown.signal }).catch(() => {})
+          retry = Math.min(10000, retry * 2)
+        }
     } finally {
       process.off('SIGTERM', stop)
       process.off('SIGINT', stop)

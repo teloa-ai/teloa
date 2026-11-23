@@ -25,7 +25,7 @@ export interface NodeWorkspaceOptions {
 export class NodeWorkspace {
   private reading = 0
   constructor(private readonly options: NodeWorkspaceOptions) {}
-  async directoryPath(input: string | null) {
+  async resolvePath(input: string | null) {
     const requested = input ?? this.options.directory
     const expanded =
       requested === '~'
@@ -33,7 +33,10 @@ export class NodeWorkspace {
         : requested.startsWith('~/')
           ? resolve(homedir(), requested.slice(2))
           : requested
-    const path = await realpath(resolve(this.options.directory, expanded))
+    return realpath(resolve(this.options.directory, expanded))
+  }
+  async directoryPath(input: string | null) {
+    const path = await this.resolvePath(input)
     if (!(await stat(path)).isDirectory()) throw new Error('directory_unavailable')
     await access(path, constants.R_OK | constants.X_OK)
     return path

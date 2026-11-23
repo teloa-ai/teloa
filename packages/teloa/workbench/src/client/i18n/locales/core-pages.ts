@@ -32,6 +32,7 @@ import { MARKET_FORM_MESSAGE_ROWS } from './market-forms.js'
 import { MARKET_CATALOG_MESSAGE_ROWS } from './market-catalog.js'
 import { MARKET_COMPATIBILITY_ROWS } from './market-compatibility.js'
 import { WORKSPACE_MODEL_ROWS } from './workspace-models.ts'
+import { WORKING_FILE_ROWS } from './working-files.ts'
 import { EXECUTION_ENVIRONMENT_ROWS } from './execution-environments.ts'
 import { MEMORY_ROWS } from './memory.js'
 import { MATERIAL_EDITION_ROWS } from './material-editions.js'
@@ -2221,6 +2222,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...MEMORY_ROWS,
   ...WORKSPACE_MODEL_ROWS,
   ...EXECUTION_ENVIRONMENT_ROWS,
+  ...WORKING_FILE_ROWS,
   ...TEAM_EXPORT_ROWS,
   ...GROUP_HISTORY_ROWS,
   ...PROJECT_STAFFING_ROWS,

@@ -12,6 +12,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
+import { mountWorkingFiles } from './files.ts'
 import { selection, workspaceTarget, directoryFor } from './selection.ts'
 export { selection, executionPlaceFor, defaultAssistantEnvironment } from './selection.ts'
 
@@ -180,6 +181,7 @@ export const environmentsPlugin = {
       if (!input.success) throw new HttpError(422, 'invalid_conversation_context')
       return places.change(owner, params.id!, input.data)
     })
+    mountWorkingFiles(ctx)
     ctx.http.route(
       ctx,
       'GET',

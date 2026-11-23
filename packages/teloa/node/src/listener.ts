@@ -1,0 +1,74 @@
+import { createServer as httpServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer as httpsServer, type ServerOptions } from 'node:https'
+import { once } from 'node:events'
+import { WebSocketServer } from 'ws'
+import { controlLimit, controlPath } from '@teloa/protocol/node'
+import type { TeloaNode } from './index.ts'
+
+export async function listenForPlatform(
+  node: TeloaNode,
+  address: URL,
+  options: { tls?: ServerOptions; platformOrigin?: URL; onReady?: () => void } = {},
+) {
+  if (
+    !['ws:', 'wss:'].includes(address.protocol) ||
+    address.pathname !== controlPath ||
+    address.search ||
+    address.hash ||
+    address.username ||
+    address.password ||
+    (address.protocol === 'wss:') !== Boolean(options.tls)
+  )
+    throw Error('Invalid paired Node listener')
+  if (
+    options.platformOrigin &&
+    (!['http:', 'https:'].includes(options.platformOrigin.protocol) ||
+      options.platformOrigin.href !== options.platformOrigin.origin + '/')
+  )
+    throw Error('Invalid platform HTTP origin')
+  const route = (req: IncomingMessage, res: ServerResponse) => {
+    const match =
+      req.method === 'GET' && /^\/node\/working-files\/([a-f0-9-]{36})$/.exec(req.url ?? '')
+    if (match) {
+      node.downloadWorkingFile(match[1]!, req, res)
+      return
+    }
+    res.writeHead(404, { 'cache-control': 'no-store' })
+    res.end()
+  }
+  const server = options.tls ? httpsServer(options.tls, route) : httpServer(route)
+  const ws = new WebSocketServer({
+    noServer: true,
+    maxPayload: controlLimit,
+    perMessageDeflate: false,
+  })
+  server.on('upgrade', (req, socket, head) => {
+    if (req.url !== controlPath || req.headers.origin !== undefined || ws.clients.size >= 8) {
+      socket.destroy()
+      return
+    }
+    ws.handleUpgrade(req, socket, head, (connection) => {
+      void node
+        .serveConnection(connection, options.onReady, options.platformOrigin)
+        .catch(() => connection.terminate())
+    })
+  })
+  server.listen(
+    Number(address.port || (address.protocol === 'ws:' ? 80 : 443)),
+    address.hostname.replace(/^\[|\]$/g, ''),
+  )
+  await once(server, 'listening')
+  const bound = server.address()
+  if (!bound || typeof bound === 'string') throw Error('Missing bound Node port')
+  const endpoint = new URL(address)
+  endpoint.port = String(bound.port)
+  return {
+    endpoint,
+    async close() {
+      for (const connection of ws.clients) connection.terminate()
+      ws.close()
+      server.closeAllConnections()
+      await new Promise<void>((done) => server.close(() => done()))
+    },
+  }
+}

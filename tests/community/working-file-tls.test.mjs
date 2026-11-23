@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:https'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
+import { controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { until } from './compose-project.mjs'
+
+const execute = promisify(execFile),
+  certs = process.env.TELOA_TEST_WORKING_FILE_TLS
+if (!certs) {
+  test(
+    'both control directions verify TLS and transfer preview bytes over HTTPS',
+    { timeout: 95000 },
+    async (t) => {
+      const dir = await mkdtemp(join(tmpdir(), 'teloa-preview-tls-'))
+      t.after(() => rm(dir, { recursive: true, force: true }))
+      const conf = join(dir, 'test.cnf'),
+        cert = join(dir, 'test.pem')
+      await writeFile(
+        conf,
+        '[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\nCN=localhost\n[ext]\nbasicConstraints=critical,CA:TRUE\nsubjectAltName=DNS:localhost,IP:127.0.0.1\n',
+      )
+      await execute('openssl', [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-keyout',
+        join(dir, 'key.pem'),
+        '-out',
+        cert,
+        '-days',
+        '1',
+        '-config',
+        conf,
+      ])
+      const env = { ...process.env, NODE_EXTRA_CA_CERTS: cert, TELOA_TEST_WORKING_FILE_TLS: dir }
+      delete env.NODE_TEST_CONTEXT
+      const result = await execute(
+        process.execPath,
+        ['--test', '--test-reporter=tap', fileURLToPath(import.meta.url)],
+        { env, timeout: 80000 },
+      )
+      assert.match(result.stdout, /pass 2/)
+    },
+  )
+} else {
+  for (const direction of ['connect', 'listen'])
+    test('verified HTTPS file read with Node ' + direction, { timeout: 30000 }, async (t) => {
+      const { dir, api, json, ctx, journal, pairing, closePeers } = await protocolFixture(t)
+      const path = join(await realpath(dir), 'tls-only.txt')
+      await writeFile(path, 'verified TLS ' + direction)
+      const node = new TeloaNode(
+        journal,
+        pairing,
+        async () => {
+          throw Error('unexpected model')
+        },
+        undefined,
+        { directory: dir, kind: 'server', name: 'tls' },
+      )
+      const tls = {
+        cert: await readFile(join(certs, 'test.pem')),
+        key: await readFile(join(certs, 'key.pem')),
+      }
+      const abort = new AbortController()
+      let server, live, listener
+      closePeers(async () => {
+        abort.abort()
+        await live?.catch(() => {})
+        await listener?.close()
+        await node.stop()
+        if (server) {
+          server.closeAllConnections()
+          await new Promise((done) => server.close(done))
+        }
+      })
+      if (direction === 'connect') {
+        server = createServer(tls, (req, res) => void ctx.http.handle(req, res))
+        ctx.http.attachUpgrades(server)
+        server.listen(0, '127.0.0.1')
+        await once(server, 'listening')
+        const ready = Promise.withResolvers()
+        live = node.connect(
+          'wss://127.0.0.1:' + server.address().port + controlPath,
+          ready.resolve,
+          abort.signal,
+        )
+        await Promise.race([live, ready.promise])
+      } else {
+        listener = await listenForPlatform(node, new URL('wss://127.0.0.1:0' + controlPath), {
+          tls,
+        })
+        await json('PUT', '/api/nodes/' + pairing.binding.nodeId + '/connection', {
+          endpoint: listener.endpoint.href,
+        })
+      }
+      await until(
+        () => json('GET', '/api/nodes'),
+        (r) => r.nodes.some((n) => n.online),
+        'TLS authenticated pairing',
+      )
+      const r = await api(
+        'GET',
+        '/api/environments/' +
+          pairing.binding.environmentId +
+          '/file?' +
+          new URLSearchParams({ path }),
+      )
+      assert.equal(r.status, 200)
+      assert.equal(await r.text(), 'verified TLS ' + direction)
+    })
+}

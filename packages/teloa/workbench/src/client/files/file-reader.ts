@@ -1,0 +1,59 @@
+import { workingFileInfo, workingFilePartBytes, type WorkingFileInfo } from '@teloa/protocol'
+import { verifiedBytes } from '../artifacts/verified-bytes.ts'
+
+export const fileUrl = (environment: string, path: string, query: Record<string, string> = {}) =>
+  '/api/environments/' + environment + '/file?' + new URLSearchParams({ path, ...query })
+export async function filePart(
+  environment: string,
+  path: string,
+  offset: number,
+  version: string | null,
+  signal: AbortSignal,
+) {
+  const res = await fetch(
+    fileUrl(environment, path, { offset: String(offset), ...(version ? { version } : {}) }),
+    { credentials: 'same-origin', cache: 'no-store', signal },
+  )
+  if (!res.ok)
+    throw new Error((await res.json().catch(() => ({}))).error ?? 'working_file_unavailable')
+  const encoded = res.headers.get('x-teloa-file-info')
+  if (!encoded || encoded.length > 16000) throw Error('file_view_integrity')
+  const metadata = new TextDecoder().decode(
+    Uint8Array.from(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)),
+  )
+  const info = workingFileInfo.parse(JSON.parse(metadata))
+  if (
+    info.offset !== offset ||
+    info.length !== Math.min(info.bytes - offset, workingFilePartBytes) ||
+    (version && version !== info.version) ||
+    Number(res.headers.get('content-length')) !== info.length
+  )
+    throw Error('file_view_integrity')
+  const bytes = await verifiedBytes(res, info.length, info.digest).catch((error: Error) => {
+    if (
+      error.message === 'attachment_size_changed' ||
+      error.message === 'attachment_digest_changed'
+    )
+      throw Error('file_view_integrity')
+    throw error
+  })
+  return { info, bytes }
+}
+export async function readPreview(
+  environment: string,
+  path: string,
+  signal: AbortSignal,
+): Promise<{ info: WorkingFileInfo; bytes: Uint8Array; complete: boolean }> {
+  const first = await filePart(environment, path, 0, null, signal)
+  if (first.info.length === first.info.bytes) return { ...first, complete: true }
+  // Large files retain a bounded first page; downloading streams the selected version from the Node.
+  if (first.info.bytes > 8 * 1024 * 1024) return { ...first, complete: false }
+  const bytes = new Uint8Array(first.info.bytes)
+  bytes.set(first.bytes)
+  for (let offset = first.bytes.length; offset < bytes.length;) {
+    const part = await filePart(environment, path, offset, first.info.version, signal)
+    bytes.set(part.bytes, offset)
+    offset += part.bytes.length
+  }
+  return { info: first.info, bytes, complete: true }
+}

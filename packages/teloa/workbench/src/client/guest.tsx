@@ -19,7 +19,7 @@ import { conversationHeaderCopy } from './conversation-header-copy.ts'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import clsx from 'clsx'
-import { ArrowUp, Menu, PanelLeft, Plus, Settings2, UserRound } from 'lucide-react'
+import { ArrowUp, Menu, PanelRight, PanelLeft, Plus, Settings2, UserRound } from 'lucide-react'
 import {
   WorkbenchNavigationBrand,
   WorkbenchNavigationItems,
@@ -200,6 +200,7 @@ function GuestWorkbench({
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState<string>()
   const [account, setAccount] = useState<GuestWorkbenchAccount | null>(null)
+  const [filesOpen, setFilesOpen] = useState(false)
   const [directoryOpen, setDirectoryOpen] = useState(
     () => !window.matchMedia('(max-width: 740px)').matches,
   )
@@ -509,6 +510,17 @@ function GuestWorkbench({
               <PanelLeft size={16} />
             </button>
           )}
+          {account?.principal && (view === 'home' || (view === 'messages' && !groupRoute.open)) && (
+            <button
+              type="button"
+              className={css.iconButton}
+              aria-label={t('workingFile.panel')}
+              aria-expanded={filesOpen}
+              onClick={() => setFilesOpen((v) => !v)}
+            >
+              <PanelRight size={16} />
+            </button>
+          )}
           {account?.principal && (
             <Suspense fallback={null}>
               <BackgroundControl owner={account.principal} />
@@ -632,6 +644,8 @@ function GuestWorkbench({
           ) : account?.principal && (view === 'home' || view === 'messages') ? (
             <Suspense fallback={null}>
               <SignedInConversation
+                filesOpen={filesOpen}
+                closeFiles={() => setFilesOpen(false)}
                 key={account.principal.sessionId}
                 owner={account.principal}
                 home={view === 'home'}
