@@ -1,0 +1,152 @@
+import { randomUUID } from 'node:crypto'
+import type { PoolClient } from 'pg'
+import type {
+  ProjectDetail,
+  ProjectMember,
+  ProjectSummary,
+  ProjectDirectoryQuery,
+  ProjectDirectory,
+} from '@teloa/protocol'
+import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import type { TeamScope } from '../teams/index.ts'
+import { HttpError } from '../http/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
+
+export const projectColumns = `p.id,p.title,p.goal,p.scope,p.acceptance,p.due_date::text AS "dueDate",p.state,p.leader_id AS "leaderId",p.needs_leader AS "needsLeader",p.revision,p.created_at AS "createdAt",p.updated_at AS "updatedAt"`
+const memberColumns = 'e.id,e.name,e.status,t.id AS "teamId",t.name AS "teamName"'
+export async function candidates(
+  client: PoolClient,
+  owner: TeamScope,
+  ids?: string[],
+): Promise<ProjectMember[]> {
+  // Keep status and membership changes ordered. Employee suspension locks the same row before notifying projects.
+  return (
+    await client.query<ProjectMember>(
+      'SELECT ' +
+        memberColumns +
+        ` FROM team_employees e JOIN visible_teams t ON t.id=e.team_id JOIN workspaces w ON w.id=t.workspace_id
+    WHERE w.id=$1 AND w.owner_id=$2 AND NOT t.is_example AND e.status<>'retired' AND ($3::uuid[] IS NULL OR e.id=ANY($3)) ORDER BY e.id` +
+        (ids ? ' FOR SHARE OF e' : ''),
+      [owner.workspace.id, owner.userId, ids ?? null],
+    )
+  ).rows
+}
+export async function projectRecord(
+  client: PoolClient,
+  owner: TeamScope,
+  id: string,
+  lock = false,
+) {
+  const row = (
+    await client.query<ProjectSummary>(
+      'SELECT ' +
+        projectColumns +
+        ' FROM projects p WHERE p.workspace_id=$1 AND p.owner_id=$2 AND p.id::text=$3 FOR ' +
+        (lock ? 'UPDATE' : 'SHARE'),
+      [owner.workspace.id, owner.userId, id],
+    )
+  ).rows[0]
+  if (!row) throw new HttpError(404, 'project_not_found')
+  return row
+}
+export async function projectDetail(
+  client: PoolClient,
+  owner: TeamScope,
+  id: string,
+): Promise<ProjectDetail> {
+  const project = await projectRecord(client, owner, id)
+  const { rows } = await client.query<ProjectMember>(
+    'SELECT ' +
+      memberColumns +
+      ` FROM project_members m JOIN team_employees e ON e.id=m.employee_id JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=$2 WHERE m.project_id=$1 ORDER BY t.name,e.name,e.id`,
+    [id, owner.workspace.id],
+  )
+  return { ...project, members: rows }
+}
+export async function directory(
+  client: PoolClient,
+  owner: TeamScope,
+  q: ProjectDirectoryQuery,
+): Promise<ProjectDirectory> {
+  const { rows } = await client.query<{ items: ProjectDirectory['items']; total: number }>(
+    'WITH matches AS (SELECT ' +
+      projectColumns +
+      `,COALESCE(teams.items,'[]'::jsonb) AS teams
+     FROM projects p LEFT JOIN LATERAL (
+       SELECT jsonb_agg(jsonb_build_object('id',t.id,'name',t.name) ORDER BY t.name,t.id) AS items
+       FROM visible_teams t WHERE t.workspace_id=p.workspace_id AND EXISTS (
+         SELECT 1 FROM project_members m JOIN team_employees e ON e.id=m.employee_id WHERE m.project_id=p.id AND e.team_id=t.id)
+     ) teams ON true WHERE p.workspace_id=$1 AND p.owner_id=$2 AND ($3='all' OR (p.state='archived')=($3='yes'))
+       AND ($4::uuid IS NULL OR teams.items @> jsonb_build_array(jsonb_build_object('id',$4::uuid)))
+       AND strpos(lower(p.title||' '||p.goal),lower($6))>0
+     ),page AS (SELECT * FROM matches WHERE $5::uuid IS NULL OR id<$5 ORDER BY id DESC LIMIT 51)
+     SELECT (SELECT count(*)::int FROM matches) AS total, COALESCE(jsonb_agg(to_jsonb(page) ORDER BY id DESC),'[]'::jsonb) AS items FROM page`,
+    [owner.workspace.id, owner.userId, q.archived, q.team ?? null, q.cursor ?? null, q.q],
+  )
+  const { items, total } = rows[0]!,
+    visible = items.slice(0, 50)
+  return { items: visible, total, next: items.length > 50 ? visible.at(-1)!.id : null }
+}
+export async function commitProjectRequest<T>(
+  client: PoolClient,
+  owner: TeamScope,
+  requestId: string,
+  operation: object,
+  write: () => Promise<{ projectId: string; receipt: T }>,
+): Promise<T> {
+  const digest = sha256(canonicalJson(operation))
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+    owner.workspace.id + ':project:' + requestId,
+  ])
+  const prior = (
+    await client.query<{ digest: string; receipt: T }>(
+      'SELECT digest,receipt FROM project_requests WHERE workspace_id=$1 AND request_id=$2',
+      [owner.workspace.id, requestId],
+    )
+  ).rows[0]
+  if (prior) {
+    if (prior.digest !== digest) throw new HttpError(409, 'project_request_changed')
+    return prior.receipt
+  }
+  const { projectId, receipt } = await write()
+  await client.query(
+    'INSERT INTO project_requests(workspace_id,request_id,project_id,digest,receipt)VALUES($1,$2,$3,$4,$5)',
+    [owner.workspace.id, requestId, projectId, digest, JSON.stringify(receipt)],
+  )
+  return receipt
+}
+export async function recordChange(
+  client: PoolClient,
+  owner: TeamScope,
+  id: string,
+  revision: number,
+  kind: string,
+  summary: string,
+) {
+  await client.query(
+    'INSERT INTO project_changes(id,project_id,revision,kind,summary)VALUES($1,$2,$3,$4,$5)',
+    [randomUUID(), id, revision, kind, summary],
+  )
+  await appendWorkbenchChange(client, owner.workspace.id, { kind: 'projectChanged', projectId: id })
+}
+export async function leaderNotice(
+  client: PoolClient,
+  owner: TeamScope,
+  id: string,
+  title: string,
+  needed: boolean,
+) {
+  const result = needed
+    ? await client.query(
+        `INSERT INTO attention_entries(id,owner_id,workspace_id,source_kind,source_id,category,title)
+    VALUES($1,$2,$3,'project-leader',$4,'project-leader',$5) ON CONFLICT(workspace_id,source_kind,source_id) DO UPDATE SET resolved_at=NULL,title=EXCLUDED.title
+    WHERE attention_entries.resolved_at IS NOT NULL OR attention_entries.title<>EXCLUDED.title`,
+        [randomUUID(), owner.userId, owner.workspace.id, id, title],
+      )
+    : await client.query(
+        "UPDATE attention_entries SET resolved_at=clock_timestamp() WHERE workspace_id=$1 AND owner_id=$2 AND source_kind='project-leader' AND source_id=$3 AND resolved_at IS NULL",
+        [owner.workspace.id, owner.userId, id],
+      )
+  if (result.rowCount)
+    await appendWorkbenchChange(client, owner.workspace.id, { kind: 'attentionChanged' })
+}

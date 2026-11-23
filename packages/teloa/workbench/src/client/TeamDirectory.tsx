@@ -1,3 +1,4 @@
+import { projectLink } from './projects/route.ts'
 import { useEffect, useState } from 'react'
 import {
   versionKey,
@@ -167,6 +168,9 @@ export default function TeamDirectory() {
       {error && <p role="alert">{error}</p>}
       {team && data && (
         <>
+          {!team.isExample && (
+            <a href={projectLink(null, team.id)}>{t('project.staffing.teamProjects')}</a>
+          )}
           <dl className={teamCss.facts}>
             <dt>{c('默认执行环境', 'Default execution environment')}</dt>
             <dd>

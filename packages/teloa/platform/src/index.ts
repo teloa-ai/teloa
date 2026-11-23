@@ -12,6 +12,7 @@ import { catalogPlugin, type CatalogOptions } from './domains/catalog/index.ts'
 import { resourcesPlugin } from './domains/resources/index.ts'
 import { teamsPlugin } from './domains/teams/index.ts'
 import { materialsPlugin } from './domains/materials/index.ts'
+import { projectsPlugin } from './domains/projects/index.ts'
 import { groupsPlugin } from './domains/groups/index.ts'
 import { teamExportPlugin } from './domains/team-export/index.ts'
 import { examplesPlugin } from './domains/team-examples/index.ts'
@@ -63,6 +64,7 @@ export async function createPlatform(options: {
   ctx.plugin(workbenchEventsPlugin)
   if (options.nodeSigningKey) ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
   ctx.plugin(teamAccessPlugin)
+  ctx.plugin(projectsPlugin)
   ctx.plugin(sourcesPlugin)
   ctx.plugin(visibilityPlugin)
   ctx.plugin(evidencePlugin)

@@ -1,3 +1,4 @@
+import { isProjectRoute } from './projects/route.ts'
 import { isGroupRoute, useGroupRoute } from './groups/route.ts'
 import { directoryKind } from './work/directory-route.ts'
 import './browser-crypto-compat.js'
@@ -41,6 +42,7 @@ import css from './WorkbenchFrame.module.css'
 import guestCss from './GuestWorkbench.module.css'
 import settingsCss from './SettingsShell.module.css'
 import tokens from './theme-tokens.module.css'
+const ProjectsPage = lazy(() => import('./projects/ProjectsPage.tsx'))
 const DiscussionGroups = lazy(() => import('./groups/DiscussionGroups.tsx'))
 const SignedInConversation = lazy(() => import('./conversation/SignedInConversation.tsx'))
 const TeamMarket = lazy(() => import('./TeamMarket.tsx'))
@@ -165,6 +167,7 @@ function GuestWorkbench({
   const groupRoute = useGroupRoute()
   const [view, setView] = useState<WorkbenchView>(
       () =>
+        (isProjectRoute(location.hash) ? 'projects' : null) ??
         directoryKind(location.hash) ??
         (/^#materials(?:\?|$)/.test(location.hash)
           ? 'resources'
@@ -211,7 +214,8 @@ function GuestWorkbench({
   useEffect(() => {
     const restore = () => {
       const work = directoryKind(location.hash)
-      if (work) setView(work)
+      if (isProjectRoute(location.hash)) setView('projects')
+      else if (work) setView(work)
       else if (/^#materials(?:\?|$)/.test(location.hash)) setView('resources')
       else if (location.hash.startsWith('#business?')) setView('spaces')
       else if (location.hash.startsWith('#market?')) setView('market')
@@ -261,10 +265,12 @@ function GuestWorkbench({
   controller.openSettings = openSettings
   controller.closeSettings = closeSettings
   const select = (next: WorkbenchView) => {
-    if (next === 'messages' && isGroupRoute(location.hash)) location.hash = 'assistant'
+    if (next === 'projects') location.hash = 'projects'
+    else if (next === 'messages' && isGroupRoute(location.hash)) location.hash = 'assistant'
     else if (next === 'tasks' || next === 'plans') location.hash = next
     else if (next === 'attention') history.replaceState(history.state, '', '#attention')
     else if (
+      isProjectRoute(location.hash) ||
       isGroupRoute(location.hash) ||
       (next !== 'spaces' && location.hash.startsWith('#business?')) ||
       (next !== 'market' && location.hash.startsWith('#market?')) ||
@@ -556,6 +562,14 @@ function GuestWorkbench({
           ) : account?.principal && view === 'settings' ? (
             <Suspense fallback={null}>
               <TeamSettings key={account.principal.sessionId} close={() => select('home')} />
+            </Suspense>
+          ) : account?.principal && view === 'projects' ? (
+            <Suspense fallback={null}>
+              <ProjectsPage
+                key={account.principal.sessionId}
+                owner={account.principal}
+                onSessionRefresh={refreshIdentity}
+              />
             </Suspense>
           ) : account?.principal && view === 'resources' ? (
             <Suspense fallback={null}>

@@ -96,3 +96,7 @@ Firefox 从正常导航导入一份 UTF-8 文本，用两个标签页制造并�
 ## C07 群目录、成员与历史 · 2026-11-22
 
 从原版 `SavedCollaborationPage.tsx` 和 `GroupMembersPanel.tsx` 迁入目录、群标题、会话正文、成员选择和设置布局及样式。新入口经平台查询群、成员和消息。两个 Firefox 标签页观察同一个群，在已打开的附件上撤回共享，旧页随即收回正文，并覆盖窄屏从群返回自己的会话。当前证据覆盖群历史和资源引用；话题、员工回群、其他面板与全页视觉对照继续在 3.1 跟踪。[R06 验收](../integrate-community-backend/verification.md#r06-协作群历史与任务引用--2026-11-22)
+
+## T01、T02 项目与负责人入口 · 2026-11-22
+
+以原 `ProjectOverviewPage.tsx`、`ProjectWorkspace.tsx` 项目卡及 `ProjectForm.tsx` 的字段和布局接入平台项目接口。Firefox 已查验创建、成员编辑、跨页冲突保留草稿、待办深链、团队入口及窄屏取消归档。项目交付与里程碑单独验收。[R06 记录](../integrate-community-backend/verification.md#r06-项目负责人和版本编辑--2026-11-22)

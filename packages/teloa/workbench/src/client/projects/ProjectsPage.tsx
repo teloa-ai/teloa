@@ -1,0 +1,339 @@
+import { useState } from 'react'
+import clsx from 'clsx'
+import { ArrowLeft, CalendarDays, FolderKanban, Plus, RefreshCw } from 'lucide-react'
+import type { ProjectDirectory, ProjectDetail, TeamDetail } from '@teloa/protocol'
+import { useI18n } from '../i18n/provider.tsx'
+import { ContextDrawer } from '../ContextDrawer.tsx'
+import { useBusinessRead, RequestStatus } from '../business/read.tsx'
+import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
+import { useWorkChanges, useDirectoryPages, type DirectoryOwner } from '../work/directory-data.ts'
+import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { projectLink, useProjectRoute } from './route.ts'
+import { ProjectForm } from './ProjectForm.tsx'
+import css from './ProjectWorkspace.module.css'
+
+export default function ProjectsPage({
+  owner,
+  onSessionRefresh,
+}: {
+  owner: DirectoryOwner
+  onSessionRefresh: () => void
+}) {
+  const { t, dateTime } = useI18n(),
+    route = useProjectRoute(),
+    { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
+  const [archive, setArchive] = useState('no'),
+    [query, setQuery] = useState(''),
+    [form, setForm] = useState<'new' | ProjectDetail | null>(null)
+  const [confirm, setConfirm] = useState<ProjectDetail | null>(null)
+  const scope = owner.workspace.id + ':' + owner.sessionId,
+    write = useWorkbenchWrite(scope, 'project')
+  const teams = useBusinessRead<{ teams: Pick<TeamDetail, 'id' | 'name'>[] }>(
+    '/api/teams',
+    revision,
+    true,
+  )
+  const search = new URLSearchParams({ archived: archive, q: query })
+  if (route.team) search.set('team', route.team)
+  const list = useDirectoryPages<ProjectDirectory['items'][number]>(
+    '/api/projects?' + search,
+    revision,
+  )
+  const detail = useBusinessRead<ProjectDetail>(
+    route.id ? '/api/projects/' + encodeURIComponent(route.id) : null,
+    revision,
+    true,
+  )
+  const project = detail.data
+  function open(id: string | null) {
+    setConfirm(null)
+    setForm(null)
+    location.hash = projectLink(id, route.team)
+  }
+  async function state(p: ProjectDetail, action: 'start' | 'archive' | 'restore') {
+    const reason = t(
+      action === 'start'
+        ? 'project.staffing.start'
+        : action === 'archive'
+          ? 'project.archive'
+          : 'project.restore',
+    )
+    if (
+      await write.send('/api/projects/' + p.id + '/changes', {
+        expectedRevision: p.revision,
+        change: { kind: 'state', action, reason },
+      })
+    ) {
+      setConfirm(null)
+      refresh()
+      if (action === 'archive') open(null)
+    }
+  }
+  const header =
+    route.id && project ? (
+      <>
+        <div className={css.detailToolbar}>
+          <button type="button" onClick={() => open(null)}>
+            <ArrowLeft size={16} />
+            {t('project.back')}
+          </button>
+        </div>
+        <header className={css.detailHeader}>
+          <div>
+            <h1>{project.title}</h1>
+            <small className={clsx(css.statePill, css['state_' + project.state])}>
+              {t('project.state.' + project.state)}
+            </small>
+          </div>
+          <div className={css.overviewActions}>
+            {project.state === 'archived' ? (
+              <button
+                type="button"
+                disabled={write.busy}
+                onClick={() => void state(project, 'restore')}
+              >
+                {t('project.restore')}
+              </button>
+            ) : (
+              <>
+                <button type="button" onClick={() => setForm(project)}>
+                  {t('project.edit')}
+                </button>
+                {project.state === 'planning' && (
+                  <button
+                    type="button"
+                    disabled={write.busy}
+                    onClick={() => void state(project, 'start')}
+                  >
+                    {t('project.staffing.start')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label={t('project.archive')}
+                  onClick={() => setConfirm(project)}
+                >
+                  {t('project.archive')}
+                </button>
+              </>
+            )}
+          </div>
+        </header>
+      </>
+    ) : null
+  return (
+    <section className={css.workspace} aria-label={t('project.overview.title')}>
+      {route.id ? (
+        !project ? (
+          <RequestStatus error={detail.error} />
+        ) : (
+          <div className={css.overviewBody}>
+            {header}
+            <div className={css.detailBody}>
+              <section>
+                <h2>{t('project.goal')}</h2>
+                <MarkdownPreview markdown={project.goal} images={false} />
+                {project.scope && (
+                  <>
+                    <h3>{t('project.staffing.scope')}</h3>
+                    <p>{project.scope}</p>
+                  </>
+                )}
+                {project.acceptance && (
+                  <>
+                    <h3>{t('project.staffing.criteria')}</h3>
+                    <p>{project.acceptance}</p>
+                  </>
+                )}
+                {project.dueDate && (
+                  <p>
+                    <CalendarDays size={14} />
+                    {project.dueDate}
+                  </p>
+                )}
+                <h2>{t('collaboration.form.tab.members')}</h2>
+                <ul>
+                  {project.members.map((m) => (
+                    <li key={m.id}>
+                      {m.teamName} · {m.name}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+              <aside>
+                <h3>{t('project.owner')}</h3>
+                <p>
+                  {project.members.find((m) => m.id === project.leaderId)?.name ??
+                    t('project.staffing.owner')}
+                </p>
+                {project.needsLeader && project.state !== 'archived' && (
+                  <button type="button" onClick={() => setForm(project)}>
+                    {t('project.staffing.chooseLeader')}
+                  </button>
+                )}
+                <h3>{t('project.staffing.participants')}</h3>
+                {[...new Map(project.members.map((m) => [m.teamId, m.teamName])).entries()].map(
+                  ([id, name]) => (
+                    <button
+                      type="button"
+                      key={id}
+                      onClick={() => {
+                        location.hash = projectLink(null, id)
+                      }}
+                    >
+                      {name}
+                    </button>
+                  ),
+                )}
+              </aside>
+            </div>
+          </div>
+        )
+      ) : (
+        <>
+          <header className={css.overviewHeader}>
+            <div>
+              <h1>{t('project.overview.title')}</h1>
+            </div>
+            <div className={css.overviewActions}>
+              <button type="button" aria-label={t('project.refresh')} onClick={refresh}>
+                <RefreshCw size={16} />
+              </button>
+              <button type="button" className={css.primary} onClick={() => setForm('new')}>
+                <Plus size={16} />
+                {t('project.create')}
+              </button>
+            </div>
+          </header>
+          <div className={css.overviewBody} data-teloa-pane="directory" tabIndex={-1}>
+            <div className={css.toolbar}>
+              <input
+                type="search"
+                value={query}
+                aria-label={t('project.name')}
+                placeholder={t('project.name')}
+                maxLength={240}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <select
+                aria-label={t('project.overview.businessFilter')}
+                value={route.team ?? ''}
+                onChange={(e) => {
+                  location.hash = projectLink(null, e.target.value)
+                }}
+              >
+                <option value="">{t('project.overview.allBusinesses')}</option>
+                {teams.data?.teams.map((team) => (
+                  <option key={team.id} value={team.id}>
+                    {team.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label={t('project.overview.stateFilter')}
+                value={archive}
+                onChange={(e) => setArchive(e.target.value)}
+              >
+                <option value="no">{t('project.current')}</option>
+                <option value="yes">{t('project.state.archived')}</option>
+              </select>
+            </div>
+            {!list.page ? (
+              <RequestStatus error={list.error} />
+            ) : list.page.items.length ? (
+              <div className={css.projectList}>
+                {list.page.items.map((p) => (
+                  <button
+                    type="button"
+                    key={p.id}
+                    className={css.projectCard}
+                    data-project-card={p.id}
+                    onClick={() => open(p.id)}
+                  >
+                    <span className={css.cardTitle}>
+                      <strong>{p.title}</strong>
+                      <small className={clsx(css.statePill, css['state_' + p.state])}>
+                        {t('project.state.' + p.state)}
+                      </small>
+                    </span>
+                    <span className={css.cardScope}>{p.teams.map((t) => t.name).join(' · ')}</span>
+                    <span className={css.cardGoal}>{p.goal}</span>
+                    <span className={css.cardFoot}>
+                      {p.dueDate ? (
+                        <span className={css.due}>
+                          <CalendarDays size={13} />
+                          {p.dueDate}
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      <time dateTime={p.updatedAt}>
+                        {dateTime(p.updatedAt, { month: 'numeric', day: 'numeric' })}
+                      </time>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className={css.directoryEmpty}>
+                <FolderKanban size={27} />
+                <h3>
+                  {t(route.team || query ? 'project.overview.noMatch' : 'project.overview.empty')}
+                </h3>
+                <button type="button" onClick={() => setForm('new')}>
+                  <Plus size={16} />
+                  {t('project.create')}
+                </button>
+              </div>
+            )}
+            {list.page?.next && (
+              <div className={css.loadMore}>
+                <button type="button" onClick={() => void list.more()}>
+                  {t('project.overview.loadMore')}
+                </button>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+      {write.error && !confirm && <p role="alert">{write.error}</p>}
+      {form && (form === 'new' ? !route.id : form.id === route.id) && (
+        <ProjectForm
+          initial={form === 'new' ? null : form}
+          scope={scope}
+          revision={revision}
+          refresh={refresh}
+          close={() => setForm(null)}
+          saved={(id) => {
+            open(id)
+            refresh()
+          }}
+        />
+      )}
+      {confirm && confirm.id === route.id && (
+        <ContextDrawer
+          title={t('project.archive')}
+          close={() => setConfirm(null)}
+          canClose={!write.busy}
+          padded
+        >
+          <p>{confirm.title}</p>
+          <p>{t('project.archiveWarning')}</p>
+          {write.error && <p role="alert">{write.error}</p>}
+          <footer>
+            <button type="button" onClick={() => setConfirm(null)} disabled={write.busy}>
+              {t('task.form.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={write.busy}
+              onClick={() => void state(confirm, 'archive')}
+            >
+              {t('project.archive')}
+            </button>
+          </footer>
+        </ContextDrawer>
+      )}
+    </section>
+  )
+}

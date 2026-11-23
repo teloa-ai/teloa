@@ -189,9 +189,10 @@ export const workbenchEventsPlugin = {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query(
         `SELECT a.id,a.source_kind AS "sourceKind",a.source_id AS "sourceId",a.category,a.title,
-          COALESCE(r.created_at,u.created_at,m.created_at) AS "createdAt",e.conversation_id AS "conversationId",
+          COALESCE(r.created_at,u.created_at,m.created_at,project.updated_at) AS "createdAt",e.conversation_id AS "conversationId",
           t.task_id AS "taskId",t.team_id AS "teamId",d.name AS "teamName",f.record_id AS "recordId",f.version_id AS "recordVersionId",f.id AS "factId"
           FROM attention_entries a
+          LEFT JOIN projects project ON a.source_kind='project-leader' AND project.id=a.source_id AND project.workspace_id=a.workspace_id
           LEFT JOIN work_report_versions r ON a.source_kind='work-report' AND r.id=a.source_id
           LEFT JOIN work_turns u ON a.source_kind='work-quota' AND u.id=a.source_id
           LEFT JOIN work_approvals p ON a.source_kind='tool-approval' AND p.id=a.source_id
@@ -201,7 +202,7 @@ export const workbenchEventsPlugin = {
           LEFT JOIN visible_teams d ON d.id=t.team_id AND d.workspace_id=a.workspace_id
           LEFT JOIN business_source_facts f ON f.id=COALESCE(r.basis,t.first_fact) AND f.team_id=d.id
           WHERE a.owner_id=$1 AND a.workspace_id=$2 AND a.resolved_at IS NULL
-          ORDER BY COALESCE(r.created_at,u.created_at,m.created_at) DESC NULLS LAST,a.id`,
+          ORDER BY COALESCE(r.created_at,u.created_at,m.created_at,project.updated_at) DESC NULLS LAST,a.id`,
         [scope.userId, scope.workspace.id],
       )
       return { pending: result.rows.length, items: result.rows }

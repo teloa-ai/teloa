@@ -36,6 +36,7 @@ export type WorkbenchChange =
   | { kind: 'backgroundChanged' }
   | { kind: 'workChanged' }
   | { kind: 'groupChanged'; groupId: string }
+  | { kind: 'projectChanged'; projectId: string }
 export type WorkbenchNotice =
   | { type: 'change'; change: WorkbenchChange; cursor: string; previousCursor: string }
   | {

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { hash } from 'fast-sha256'
-import { teamRequest } from '../teams-client.ts'
+import { teamRequest, TeamRequestError } from './teams-client.ts'
 
-export function useGroupWrite(scope: string) {
+export function useWorkbenchWrite(scope: string, area: 'group' | 'project') {
   const lock = useRef(false),
     mounted = useRef(true),
     fallback = useRef<{ key: string; value: string }>()
@@ -14,6 +14,7 @@ export function useGroupWrite(scope: string) {
       mounted.current = false
     }
   }, [])
+  const [status, setStatus] = useState<number>()
   async function send<T>(
     path: string,
     body: object,
@@ -23,7 +24,8 @@ export function useGroupWrite(scope: string) {
     lock.current = true
     setBusy(true)
     setError('')
-    const key = 'teloa:group-request:' + scope + ':' + path
+    setStatus(undefined)
+    const key = 'teloa:' + area + '-request:' + scope + ':' + path
     const signature = Array.from(hash(new TextEncoder().encode(JSON.stringify(body))), (b) =>
       b.toString(16).padStart(2, '0'),
     ).join('')
@@ -63,11 +65,14 @@ export function useGroupWrite(scope: string) {
       }
       if (mounted.current) return result
     } catch (reason) {
-      if (mounted.current) setError((reason as Error).message)
+      if (mounted.current) {
+        setError((reason as Error).message)
+        setStatus(reason instanceof TeamRequestError ? reason.status : undefined)
+      }
     } finally {
       lock.current = false
       if (mounted.current) setBusy(false)
     }
   }
-  return { send, busy, error }
+  return { send, busy, error, status }
 }

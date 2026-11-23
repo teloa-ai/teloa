@@ -6,7 +6,7 @@ import { ContextDrawer } from '../ContextDrawer.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
-import { useGroupWrite } from './use-group-write.ts'
+import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import css from './CollaborationPage.module.css'
 
 export function GroupSettings({
@@ -37,7 +37,7 @@ export function GroupSettings({
     revision,
     true,
   )
-  const { send, busy, error } = useGroupWrite(scope)
+  const { send, busy, error } = useWorkbenchWrite(scope, 'group')
   const fields = {
     name: name.trim(),
     employeeIds: [...selection].sort(),

@@ -15,6 +15,7 @@ import { StatusPill } from '../StatusPill.tsx'
 import { directoryChoiceCopy } from '../directory-choice-copy.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 import { useI18n } from '../i18n/provider.tsx'
+import { projectLink } from '../projects/route.ts'
 import { businessLink } from '../business/route.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { WorkApproval } from '../conversation/approval/WorkApproval.tsx'
@@ -27,6 +28,7 @@ import card from './AttentionDecisionCard.module.css'
 
 type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
 function objectLink(item: AttentionEntry) {
+  if (item.sourceKind === 'project-leader') return projectLink(item.sourceId)
   if (item.teamId && item.recordId)
     return businessLink(new URLSearchParams(), {
       team: item.teamId,
@@ -120,15 +122,17 @@ export default function AttentionPage({
     categories = [...new Set(items.map((i) => i.category))]
   const active = categories.includes(filter) ? filter : 'all'
   const label = (kind: string) =>
-    kind === 'approval'
-      ? t('attention.approval')
-      : kind === 'review'
-        ? t('attention.review')
-        : kind === 'quota'
-          ? locale.startsWith('zh')
-            ? '额度'
-            : 'Budget'
-          : kind
+    kind === 'project-leader'
+      ? t('project.staffing.chooseLeader')
+      : kind === 'approval'
+        ? t('attention.approval')
+        : kind === 'review'
+          ? t('attention.review')
+          : kind === 'quota'
+            ? locale.startsWith('zh')
+              ? '额度'
+              : 'Budget'
+            : kind
   const stamp = (item: AttentionEntry) =>
     item.createdAt
       ? dateTime(item.createdAt, {
@@ -138,7 +142,10 @@ export default function AttentionPage({
           minute: '2-digit',
         })
       : '—'
-  const source = (item: AttentionEntry) => item.teamName ?? t('attention.source.task')
+  const source = (item: AttentionEntry) =>
+    item.sourceKind === 'project-leader'
+      ? t('navigation.projects')
+      : (item.teamName ?? t('attention.source.task'))
   const link = selected && objectLink(selected)
   return (
     <section

@@ -499,6 +499,19 @@ const migrations = [
      PRIMARY KEY(group_id,request_id),FOREIGN KEY(task_id,message_id) REFERENCES discussion_task_references,
      FOREIGN KEY(group_id,message_id) REFERENCES discussion_messages(group_id,id)
    );`,
+  `CREATE TABLE projects (
+    id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,owner_id uuid NOT NULL REFERENCES deployment_users,
+    title text NOT NULL,goal text NOT NULL,scope text NOT NULL,acceptance text NOT NULL,due_date date,
+    state text NOT NULL DEFAULT 'planning' CHECK(state IN ('planning','running','review','completed','archived')),
+    archived_from text,leader_id uuid REFERENCES team_employees,needs_leader boolean NOT NULL DEFAULT false,revision integer NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),CHECK(NOT needs_leader OR leader_id IS NULL)
+  );
+  CREATE INDEX projects_workspace ON projects(workspace_id,owner_id,id);
+  CREATE INDEX projects_leader ON projects(leader_id) WHERE leader_id IS NOT NULL;
+  CREATE TABLE project_members(project_id uuid NOT NULL REFERENCES projects,employee_id uuid NOT NULL REFERENCES team_employees,PRIMARY KEY(project_id,employee_id));
+  CREATE TABLE project_requests(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,project_id uuid NOT NULL REFERENCES projects,digest text NOT NULL,receipt jsonb NOT NULL,PRIMARY KEY(workspace_id,request_id));
+  CREATE TABLE project_changes(id uuid PRIMARY KEY,project_id uuid NOT NULL REFERENCES projects,revision integer NOT NULL,
+    kind text NOT NULL,summary text NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(project_id,revision));`,
 ]
 
 export async function migrate(client: PoolClient) {

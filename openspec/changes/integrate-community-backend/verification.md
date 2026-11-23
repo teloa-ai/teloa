@@ -218,3 +218,11 @@ Firefox 从发送端团队页预览、下载 JSON，再从空部署的市场导�
 Firefox 通过「对话 → 群」新建跨团队群并发布资料，第二个标签页预览成员范围。撤回已打开的附件、切换历史、退群再加入后，两页均按当前权限读取。窄屏从原群退回目录，再恢复私人对话。[工作台用例](../../../tests/community/discussion-groups-browser.test.mjs) · [使用协作群](../../../docs/teams/group-discussions.md)
 
 执行 `pnpm test:groups`，平台与浏览器两项通过；增加重入后的第二次员工执行后，单独复跑 Node 用例通过。工作台类型检查通过。另运行 `node --test --test-concurrency=2 tests/community/work-actions.test.mjs tests/community/scheduled-plans.test.mjs tests/community/workbench-chat.test.mjs tests/community/work-home.test.mjs tests/community/material-versions.test.mjs`，九项回归通过。6.1 的项目交接和委托审批待独立验收。
+
+## R06 项目负责人和版本编辑 · 2026-11-22
+
+同一份创建请求并发提交只生成一个项目，改动输入后重试返回冲突。两个正式团队各提供一名独立员工；增加或移出成员后，团队目录同步显示实际参与的项目。负责人被移出、员工资源停用均在业务事务内把项目交回本人，产生可追溯到原项目的待办。重复停用、重新启用、重新分派及归档恢复均经过实际接口。再次启用先前负责人后仍由本人决定下一位负责人。[平台用例](../../../tests/community/project-members.test.mjs)
+
+Firefox 从原工作台目录创建跨团队项目，在两个标签页分别改名称和目标。「以最新版本继续编辑」保留未提交的目标并带入对方的名称。再从「需要你」回到项目并重新分派，从「员工 → 参与的项目」打开同一项目号，在 390 像素宽视口取消归档。[工作台用例](../../../tests/community/project-directory-browser.test.mjs) · [使用说明](../../../docs/teams/projects.md)
+
+`pnpm test:projects` 构建后串行执行服务器与浏览器两项验收，均通过。首次并行测试在 Testcontainers 创建回收容器时未取得映射端口；当时两项都未到应用断言。工作台类型检查和 OpenSpec 严格校验通过。

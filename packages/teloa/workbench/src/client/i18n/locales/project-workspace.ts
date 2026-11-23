@@ -719,8 +719,8 @@ export const PROJECT_WORKSPACE_MESSAGE_ROWS = [
   ],
   [
     'project.state.running',
-    '推进中',
-    '推進中',
+    '进行中',
+    '進行中',
     'In progress',
     '進行中',
     '진행 중',

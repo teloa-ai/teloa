@@ -11,7 +11,7 @@ import type {
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { useDirectoryPages } from '../work/directory-data.ts'
 import { checkedBody } from '../library/checked-body.ts'
-import { useGroupWrite } from './use-group-write.ts'
+import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import css from './CollaborationPage.module.css'
 
 export function GroupAttachmentPreview({
@@ -87,7 +87,7 @@ export function GroupTaskPicker({
       !task.ownerHandles &&
       members.some((m) => m.id === task.employeeId),
   )
-  const write = useGroupWrite(scope)
+  const write = useWorkbenchWrite(scope, 'group')
   async function apply() {
     if (!eligible?.some((t) => t.id === selected)) return
     if (await write.send(root + '/task-references', { taskId: selected, messageId })) done()

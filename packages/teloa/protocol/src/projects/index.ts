@@ -1,0 +1,73 @@
+import { z } from 'zod'
+import type { GroupParticipant } from '../workbench/groups.ts'
+
+export const projectStates = ['planning', 'running', 'review', 'completed', 'archived'] as const
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .refine((s) => !s.includes('\0'))
+export const projectDefinition = z
+  .strictObject({
+    title: text(160).refine(Boolean),
+    goal: text(8000).refine(Boolean),
+    scope: text(4000).default(''),
+    acceptance: text(4000).default(''),
+    dueDate: z.iso.date().nullable().default(null),
+    employeeIds: z
+      .array(z.uuid())
+      .max(200)
+      .refine((ids) => new Set(ids).size === ids.length),
+    leaderId: z.uuid().nullable().default(null),
+  })
+  .refine((p) => p.leaderId === null || p.employeeIds.includes(p.leaderId))
+export const createProject = z.strictObject({ requestId: z.uuid(), fields: projectDefinition })
+export const changeProject = z.strictObject({
+  requestId: z.uuid(),
+  expectedRevision: z.int().nonnegative(),
+  change: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('settings'), fields: projectDefinition }),
+    z.strictObject({
+      kind: z.literal('state'),
+      action: z.enum(['start', 'archive', 'restore']),
+      reason: text(2000).refine(Boolean),
+    }),
+  ]),
+})
+export const projectDirectoryQuery = z.strictObject({
+  team: z.uuid().optional(),
+  archived: z.enum(['yes', 'no', 'all']).default('no'),
+  q: text(240).default(''),
+  cursor: z.uuid().optional(),
+})
+export type ProjectFields = z.infer<typeof projectDefinition>
+export type CreateProject = z.infer<typeof createProject>
+export type ChangeProject = z.infer<typeof changeProject>
+export type ProjectDirectoryQuery = z.infer<typeof projectDirectoryQuery>
+export type ProjectState = (typeof projectStates)[number]
+export interface ProjectMember extends GroupParticipant {
+  status: 'active' | 'paused' | 'retired'
+}
+export interface ProjectSummary {
+  id: string
+  title: string
+  goal: string
+  scope: string
+  acceptance: string
+  dueDate: string | null
+  state: ProjectState
+  leaderId: string | null
+  needsLeader: boolean
+  revision: number
+  createdAt: string
+  updatedAt: string
+}
+export interface ProjectDetail extends ProjectSummary {
+  members: ProjectMember[]
+}
+export interface ProjectDirectory {
+  items: (ProjectSummary & { teams: { id: string; name: string }[] })[]
+  next: string | null
+  total: number
+}

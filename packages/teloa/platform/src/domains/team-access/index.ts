@@ -1,9 +1,14 @@
+import type { PoolClient } from 'pg'
+import type { TeamScope } from '../teams/index.ts'
 import type { Context } from 'cordis'
 import { accountDescriptor, enabledInput, employeeGrant, readinessBinding } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { TeamAccess } from './store.ts'
 export { TeamAccess } from './store.ts'
 declare module 'cordis' {
+  interface Events {
+    'employee-paused': (client: PoolClient, owner: TeamScope, employeeId: string) => Promise<void>
+  }
   interface Context {
     teamAccess: TeamAccess
   }
@@ -21,6 +26,7 @@ export const teamAccessPlugin = {
       ctx.database,
       ctx.teamResources,
       (id) => ctx.nodes?.online(id) ?? false,
+      (client, owner, employeeId) => ctx.parallel('employee-paused', client, owner, employeeId),
     )
     ctx.set('teamAccess', access)
     ctx.http.route(ctx, 'GET', '/api/teams/:team/readiness', async ({ request, params }) =>

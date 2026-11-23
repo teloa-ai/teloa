@@ -40,7 +40,18 @@ export class TeamAccess {
   private readonly db: Database
   private readonly resources: TeamResources
   private readonly isOnline: (id: string) => boolean
-  constructor(db: Database, resources: TeamResources, online: (id: string) => boolean) {
+  private readonly employeePaused: (
+    client: PoolClient,
+    owner: TeamScope,
+    id: string,
+  ) => Promise<void>
+  constructor(
+    db: Database,
+    resources: TeamResources,
+    online: (id: string) => boolean,
+    employeePaused: (client: PoolClient, owner: TeamScope, id: string) => Promise<void>,
+  ) {
+    this.employeePaused = employeePaused
     this.db = db
     this.resources = resources
     this.isOnline = online
@@ -267,11 +278,15 @@ export class TeamAccess {
             [id],
           )
       }
-      if (r.kind === 'employee-template')
-        await client.query('UPDATE team_employees SET status=$2 WHERE resource_id=$1', [
-          id,
-          enable ? 'active' : 'paused',
-        ])
+      if (r.kind === 'employee-template') {
+        const employee = (
+          await client.query<{ id: string }>(
+            'UPDATE team_employees SET status=$2 WHERE resource_id=$1 AND status<>$2 RETURNING id',
+            [id, enable ? 'active' : 'paused'],
+          )
+        ).rows[0]
+        if (employee && !enable) await this.employeePaused(client, owner, employee.id)
+      }
       const cadenceChanged =
         r.kind === 'plan' &&
         r.definition.trigger === 'schedule' &&

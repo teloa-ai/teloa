@@ -4,7 +4,7 @@ import type { GroupDetail, MaterialDocument } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
-import { useGroupWrite } from './use-group-write.ts'
+import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import css from './CollaborationPage.module.css'
 type Selection = { documentId: string; version: number; title: string }
 
@@ -33,7 +33,7 @@ export function GroupComposer({
     pick ? '/api/materials?' + query : null,
     revision,
   )
-  const write = useGroupWrite(scope)
+  const write = useWorkbenchWrite(scope, 'group')
   async function send() {
     if (!text.trim() && !refs.length) return
     const result = await write.send('/api/groups/' + group.id + '/messages', {

@@ -209,3 +209,20 @@ export {
   type GroupMessage,
   type GroupHistoryPage,
 } from './workbench/groups.ts'
+
+export {
+  projectStates,
+  projectDefinition,
+  createProject,
+  changeProject,
+  projectDirectoryQuery,
+  type ProjectFields,
+  type CreateProject,
+  type ChangeProject,
+  type ProjectDirectoryQuery,
+  type ProjectState,
+  type ProjectMember,
+  type ProjectSummary,
+  type ProjectDetail,
+  type ProjectDirectory,
+} from './projects/index.ts'

@@ -9,7 +9,7 @@ import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import { GroupAttachmentPreview, GroupTaskPicker } from './GroupMessageTools.tsx'
 import { GroupComposer } from './GroupComposer.tsx'
 import { groupLink } from './route.ts'
-import { useGroupWrite } from './use-group-write.ts'
+import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import css from './CollaborationPage.module.css'
 
 export function GroupDiscussion({
@@ -42,7 +42,7 @@ export function GroupDiscussion({
     scopePath(root + '/messages', employee, { q: query, before: pages.at(-1) ?? null }),
     revision,
   )
-  const write = useGroupWrite(scope)
+  const write = useWorkbenchWrite(scope, 'group')
   function changeReader(id: string) {
     setEmployee(id || null)
     setPages([])
