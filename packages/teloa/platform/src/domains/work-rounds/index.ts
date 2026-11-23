@@ -13,7 +13,7 @@ export async function recordWorkRound(client: PoolClient, parent: string) {
         (SELECT count(*)::int FROM work_current_gaps g WHERE g.child_task=c.task_id AND g.origin_accepted AND (g.decision IS NULL OR g.decision='reopened')) AS open_gaps
        FROM work_assignments a LEFT JOIN work_assignments c ON c.parent_task=a.task_id
        LEFT JOIN LATERAL (SELECT id,version FROM work_report_versions rv WHERE rv.task_id=a.task_id AND rv.status='accepted' ORDER BY version DESC LIMIT 1) v ON true
-       WHERE a.task_id=$1 AND a.parent_task IS NULL
+       WHERE a.task_id=$1 AND a.parent_task IS NULL AND a.record_id IS NOT NULL
     ), changed AS (SELECT s.* FROM state s LEFT JOIN LATERAL (SELECT * FROM business_work_rounds b WHERE b.team_id=s.team_id AND b.record_id=s.record_id AND b.plan_id=s.plan_id AND b.task_id=s.task_id ORDER BY position DESC LIMIT 1) old ON true
        WHERE old.position IS NULL OR (old.report_id,old.child_task,old.open_gaps) IS DISTINCT FROM (s.report_id,s.child_task,s.open_gaps) OR EXISTS(SELECT 1 FROM gap_changes)),
     tick AS (INSERT INTO business_fact_positions(team_id,last_position) SELECT team_id,1 FROM changed ON CONFLICT(team_id) DO UPDATE SET last_position=business_fact_positions.last_position+1 RETURNING team_id,last_position),

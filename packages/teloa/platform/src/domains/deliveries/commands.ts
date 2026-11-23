@@ -145,11 +145,17 @@ export class WorkDeliveries extends ReportStore {
           row?.definition.kind === 'task-template'
             ? row.definition.definition.verification
             : undefined
-        if (rule && input.report.evidence.length >= (rule.minimumEvidence ?? 0)) {
+        if (
+          rule &&
+          (!rule.sourceVersion || 'recordVersionId' in input.report.basis) &&
+          input.report.evidence.length >= (rule.minimumEvidence ?? 0)
+        ) {
           const basis = canonicalJson({
             templateVersionId: task.templateVersionId,
             checks: rule,
-            recordVersionId: input.report.basis.recordVersionId,
+            ...('recordVersionId' in input.report.basis
+              ? { recordVersionId: input.report.basis.recordVersionId }
+              : input.report.basis),
             evidenceIds: input.report.evidence.map((e) => e.id),
           })
           return this.decide(

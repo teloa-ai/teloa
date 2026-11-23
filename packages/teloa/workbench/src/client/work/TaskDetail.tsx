@@ -61,14 +61,20 @@ export function TaskDetail({
       refresh()
     }
   }
-  if (through && task.factId && task.recordVersionId)
+  const basis =
+    task.factId && task.recordVersionId
+      ? { factId: task.factId, recordVersionId: task.recordVersionId }
+      : task.occurrence && task.planId
+        ? { planId: task.planId, occurrenceId: task.occurrence.id }
+        : null
+  if (through && basis)
     return (
       <TaskCompletion
         team={task.teamId}
         taskId={task.id}
         initialVersion={reportVersion}
         through={through}
-        basis={{ factId: task.factId, recordVersionId: task.recordVersionId }}
+        basis={basis}
       />
     )
   return (
@@ -92,6 +98,16 @@ export function TaskDetail({
       </dl>
       <div className={css.buttons}>
         <a href={'#conversation=' + task.conversationId}>{t('task.detail.sourceMessage')}</a>
+        {task.occurrence && (
+          <>
+            <dt>{t('planWork.trigger')}</dt>
+            <dd>
+              <time dateTime={task.occurrence.scheduledAt}>
+                {task.occurrence.localTime} · {task.occurrence.timezone}
+              </time>
+            </dd>
+          </>
+        )}
         {task.recordId && (
           <a
             href={businessLink(new URLSearchParams(), {
@@ -170,12 +186,12 @@ export function TaskDetail({
         </section>
       )}
       <TaskExecutions task={task} revision={revision} />
-      {task.factId && task.recordVersionId && (
+      {basis && (
         <TaskCompletion
           team={task.teamId}
           initialVersion={reportVersion}
           taskId={task.id}
-          basis={{ factId: task.factId, recordVersionId: task.recordVersionId }}
+          basis={basis}
         />
       )}
       {task.planId && <WorkBudgetPanel team={task.teamId} taskId={task.id} />}

@@ -49,20 +49,26 @@ export async function readFollowUp(
 ): Promise<WorkFollowUp> {
   const ctx = store.ctx
   const parent = task.parentTaskId ?? task.taskId
-  const child =
-    (
-      await client.query<{ task_id: string }>(
-        'SELECT child_task AS task_id FROM business_work_rounds WHERE task_id=$1 AND team_id=$2 AND ($3::bigint IS NULL OR position<=$3) ORDER BY position DESC LIMIT 1',
-        [parent, task.teamId, through],
-      )
-    ).rows[0]?.task_id ?? null
+  const child = task.occurrence
+    ? ((
+        await client.query<{ task_id: string }>(
+          'SELECT task_id FROM work_assignments WHERE parent_task=$1 AND team_id=$2',
+          [parent, task.teamId],
+        )
+      ).rows[0]?.task_id ?? null)
+    : ((
+        await client.query<{ task_id: string }>(
+          'SELECT child_task AS task_id FROM business_work_rounds WHERE task_id=$1 AND team_id=$2 AND ($3::bigint IS NULL OR position<=$3) ORDER BY position DESC LIMIT 1',
+          [parent, task.teamId, through],
+        )
+      ).rows[0]?.task_id ?? null)
   if (child && employee) {
     await store.task(client, owner, task.teamId, task.parentTaskId ? parent : child, employee)
     const restricted = await client.query(
       'SELECT 1 FROM work_report_gaps g JOIN work_report_evidence e ON e.report_id=g.origin_report WHERE g.child_task=$1 LIMIT 1',
       [child],
     )
-    if (restricted.rowCount) {
+    if (restricted.rowCount && task.factId) {
       const fact = await ctx.businessRecords.fact(client, owner, task.teamId, task.factId)
       await ctx.recordVisibility.require(
         client,
@@ -73,6 +79,15 @@ export async function readFollowUp(
         fact.sourceId,
         true,
       )
+    }
+    if (restricted.rowCount && task.occurrence) {
+      const versions = await client.query<{ version: number }>(
+        'SELECT DISTINCT r.version FROM work_report_versions r JOIN work_report_gaps g ON g.origin_report=r.id WHERE g.child_task=$1',
+        [child],
+      )
+      const parentTask = await store.task(client, owner, task.teamId, parent, employee)
+      for (const { version } of versions.rows)
+        await store.detail(client, owner, parentTask, employee, version)
     }
   }
   const history =
@@ -158,12 +173,14 @@ export async function acceptFollowUp(
         )
       ).rows[0]?.task_id
       if (!child) {
-        const fact = await ctx.businessRecords.fact(client, owner, task.teamId, record.basis)
+        const origin = task.occurrence
+          ? { teamId: task.teamId, occurrenceId: task.occurrence.id }
+          : await ctx.businessRecords.fact(client, owner, task.teamId, record.basis)
         child = (
           await ctx.assignments.create(
             client,
             owner,
-            fact,
+            origin,
             {
               planId: task.planId,
               templateId: template.id,

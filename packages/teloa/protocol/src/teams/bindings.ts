@@ -59,4 +59,9 @@ export const employeeGrant = z.strictObject({
   tool: z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/),
   accountId: z.uuid(),
 })
-export const enabledInput = z.strictObject({ enabled: z.boolean() })
+const zone = z.string().trim().min(1).max(100)
+export const enabledInput = z.strictObject({
+  enabled: z.boolean(),
+  timezone: zone.optional(),
+  initialTimezone: zone.optional(),
+})

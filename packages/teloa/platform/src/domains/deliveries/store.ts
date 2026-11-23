@@ -40,15 +40,19 @@ export class ReportStore {
         !(task.reviewer.kind === 'employee' && task.reviewer.employeeId === employee)
       )
         throw new HttpError(404, 'assignment_not_found')
-      const basis = await this.ctx.businessRecords.fact(client, owner, team, task.factId)
-      await this.ctx.recordVisibility.require(
-        client,
-        owner,
-        team,
-        employee,
-        basis.recordTypeId,
-        basis.sourceId,
-      )
+      if (task.factId) {
+        const basis = await this.ctx.businessRecords.fact(client, owner, team, task.factId)
+        await this.ctx.recordVisibility.require(
+          client,
+          owner,
+          team,
+          employee,
+          basis.recordTypeId,
+          basis.sourceId,
+        )
+      } else {
+        await this.ctx.recordVisibility.actor(client, owner, team, employee)
+      }
     }
     return task
   }
@@ -61,33 +65,17 @@ export class ReportStore {
   ): Promise<WorkDelivery> {
     return this.ctx.database.transaction(async (client) => {
       const task = await this.task(client, owner, team, id, employee)
-      let canReadEvidence = true
-      if (employee !== null) {
-        const basis = await this.ctx.businessRecords.fact(client, owner, team, task.factId)
-        try {
-          await this.ctx.recordVisibility.require(
-            client,
-            owner,
-            team,
-            employee,
-            basis.recordTypeId,
-            basis.sourceId,
-            true,
-          )
-        } catch (error) {
-          if (!(error instanceof HttpError) || error.message !== 'record_not_visible') throw error
-          canReadEvidence = false
-        }
-      }
-      const visible =
-        'r.task_id=$1 AND ($2::boolean OR NOT EXISTS(SELECT 1 FROM work_report_evidence e WHERE e.report_id=r.id))'
+      const visible = `r.task_id=$1 AND ($2::uuid IS NULL OR NOT EXISTS(
+        SELECT 1 FROM work_report_evidence ref JOIN business_evidence e ON e.id=ref.evidence_id JOIN business_record_index b ON b.id=e.record_id
+        WHERE ref.report_id=r.id AND NOT EXISTS(SELECT 1 FROM business_record_grants g WHERE g.team_id=b.team_id AND
+          g.employee_id=$2 AND g.record_type_id=b.record_type_id AND (g.source_id IS NULL OR g.source_id=b.source_id) AND g.evidence AND g.revoked_at IS NULL)))`
       const list = await client.query<ReportHeader>(
         'SELECT ' +
           header +
           ' FROM work_report_versions r WHERE ' +
           visible +
           ' AND ($3::integer IS NULL OR r.version<$3) ORDER BY r.version DESC LIMIT 51',
-        [id, canReadEvidence, before],
+        [id, employee, before],
       )
       const versions = list.rows.slice(0, 50)
       const latestVersion =
@@ -97,7 +85,7 @@ export class ReportStore {
               await client.query<{ version: number }>(
                 'SELECT COALESCE(MAX(r.version),0) AS version FROM work_report_versions r WHERE ' +
                   visible,
-                [id, canReadEvidence],
+                [id, employee],
               )
             ).rows[0]!.version
       return {
@@ -129,30 +117,35 @@ export class ReportStore {
       await client.query<
         ReportHeader & {
           body: string
-          factId: string
-          recordVersionId: string
+          factId: string | null
+          recordVersionId: string | null
+          occurrenceId: string | null
           gaps: WorkReport['gaps']
           resolutions: WorkReport['resolutions'] | null
         }
       >(
         'SELECT ' +
           header +
-          ',r.body,r.basis AS "factId",f.version_id AS "recordVersionId",r.gaps,r.resolutions FROM work_report_versions r JOIN business_source_facts f ON f.id=r.basis WHERE r.task_id=$1 AND r.version=$2',
+          ',r.body,r.basis AS "factId",f.version_id AS "recordVersionId",r.occurrence_id AS "occurrenceId",r.gaps,r.resolutions FROM work_report_versions r LEFT JOIN business_source_facts f ON f.id=r.basis WHERE r.task_id=$1 AND r.version=$2',
         [task.taskId, version],
       )
     ).rows[0]
     if (!row) throw new HttpError(404, 'report_version_missing')
-    const { body, factId, recordVersionId, gaps, resolutions, ...summary } = row
+    const { body, factId, recordVersionId, occurrenceId, gaps, resolutions, ...summary } = row
+    if (!occurrenceId && (!factId || !recordVersionId))
+      throw new HttpError(409, 'report_basis_changed')
     const evidence = (
       await client.query<WorkReport['evidence'][number]>(
         'SELECT evidence_id AS id,record_version AS "recordVersionId",digest FROM work_report_evidence WHERE report_id=$1 ORDER BY ordinal',
         [row.id],
       )
     ).rows
-    const report = {
+    const report: WorkReport = {
       title: row.title,
       body,
-      basis: { factId, recordVersionId },
+      basis: occurrenceId
+        ? { planId: task.planId, occurrenceId }
+        : { factId: factId!, recordVersionId: recordVersionId! },
       evidence,
       gaps,
       ...(resolutions ? { resolutions } : {}),
@@ -173,22 +166,28 @@ export class ReportStore {
     employee: string | null,
     report: WorkReport,
   ) {
-    const fact = await this.ctx.businessRecords.fact(
-      client,
-      owner,
-      task.teamId,
-      report.basis.factId,
-    )
-    if (fact.recordId !== task.recordId || fact.recordVersionId !== report.basis.recordVersionId)
-      throw new HttpError(409, 'report_basis_changed')
-    await this.ctx.recordVisibility.require(
-      client,
-      owner,
-      task.teamId,
-      employee,
-      fact.recordTypeId,
-      fact.sourceId,
-    )
+    if ('occurrenceId' in report.basis) {
+      if (task.occurrence?.id !== report.basis.occurrenceId || task.planId !== report.basis.planId)
+        throw new HttpError(409, 'report_basis_changed')
+    } else {
+      if (!task.recordId) throw new HttpError(409, 'report_basis_changed')
+      const fact = await this.ctx.businessRecords.fact(
+        client,
+        owner,
+        task.teamId,
+        report.basis.factId,
+      )
+      if (fact.recordId !== task.recordId || fact.recordVersionId !== report.basis.recordVersionId)
+        throw new HttpError(409, 'report_basis_changed')
+      await this.ctx.recordVisibility.require(
+        client,
+        owner,
+        task.teamId,
+        employee,
+        fact.recordTypeId,
+        fact.sourceId,
+      )
+    }
     const files = []
     for (const ref of report.evidence) {
       const file = await this.ctx.evidence.verifyReference(
@@ -212,17 +211,18 @@ export class ReportStore {
   ) {
     const id = randomUUID()
     await client.query(
-      "INSERT INTO work_report_versions(id,task_id,version,title,body,basis,author,gaps,status,resolutions)VALUES($1,$2,$3,$4,$5,$6,$7,$8,'submitted',$9)",
+      "INSERT INTO work_report_versions(id,task_id,version,title,body,basis,author,gaps,status,resolutions,occurrence_id)VALUES($1,$2,$3,$4,$5,$6,$7,$8,'submitted',$9,$10)",
       [
         id,
         task.taskId,
         version,
         report.title,
         report.body,
-        report.basis.factId,
+        'factId' in report.basis ? report.basis.factId : null,
         actor,
         JSON.stringify(report.gaps),
         report.resolutions ? JSON.stringify(report.resolutions) : null,
+        'occurrenceId' in report.basis ? report.basis.occurrenceId : null,
       ],
     )
     for (const [ordinal, ref] of report.evidence.entries())
@@ -230,10 +230,11 @@ export class ReportStore {
         'INSERT INTO work_report_evidence(report_id,ordinal,evidence_id,record_version,digest)VALUES($1,$2,$3,$4,$5)',
         [id, ordinal, ref.id, ref.recordVersionId, ref.digest],
       )
-    await client.query(
-      'INSERT INTO work_assignment_facts(task_id,fact_id)VALUES($1,$2)ON CONFLICT DO NOTHING',
-      [task.taskId, report.basis.factId],
-    )
+    if ('factId' in report.basis)
+      await client.query(
+        'INSERT INTO work_assignment_facts(task_id,fact_id)VALUES($1,$2)ON CONFLICT DO NOTHING',
+        [task.taskId, report.basis.factId],
+      )
     return id
   }
   async attention(

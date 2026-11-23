@@ -7,6 +7,8 @@ import { HttpError } from '../http/index.ts'
 import type { FileStore } from '../files/index.ts'
 import { Database } from '../storage/index.ts'
 import { CollectionSchedules } from '../collection/index.ts'
+import { PlanSchedules } from '../plan-schedules/index.ts'
+export type { PlanCadence } from '../plan-schedules/index.ts'
 import { TurnAdmission, blockTurn, type TurnState } from '../work-queue/index.ts'
 export type { SourceCadence } from '../collection/index.ts'
 import {
@@ -408,6 +410,7 @@ export async function openBackgroundRuntime(connectionString: string) {
     return {
       runtime: new BackgroundRuntime(db),
       sourceSchedules: new CollectionSchedules(db),
+      planSchedules: new PlanSchedules(db),
       turns: new TurnAdmission(db),
       close: () => db.pool.end(),
     }

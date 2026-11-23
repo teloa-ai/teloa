@@ -11,7 +11,10 @@ export const workReport = z
   .strictObject({
     title: z.string().trim().min(1).max(240),
     body: z.string().trim().min(1).max(64000),
-    basis: z.strictObject({ factId: z.uuid(), recordVersionId: z.uuid() }),
+    basis: z.union([
+      z.strictObject({ factId: z.uuid(), recordVersionId: z.uuid() }),
+      z.strictObject({ planId: z.uuid(), occurrenceId: z.uuid() }),
+    ]),
     evidence: z.array(evidenceReference).max(64),
     resolutions: z
       .array(z.strictObject({ gapId: z.uuid(), evidence: z.array(z.uuid()).min(1).max(64) }))

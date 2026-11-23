@@ -256,8 +256,18 @@ function ArtifactReader({
                   <dd>
                     v{output.version} · {output.id}
                   </dd>
-                  <dt>{t('delivery.evidence')}</dt>
-                  <dd>{output.report.basis.recordVersionId}</dd>
+                  <dt>
+                    {t(
+                      'recordVersionId' in output.report.basis
+                        ? 'delivery.evidence'
+                        : 'planWork.trigger',
+                    )}
+                  </dt>
+                  <dd>
+                    {'recordVersionId' in output.report.basis
+                      ? output.report.basis.recordVersionId
+                      : output.report.basis.occurrenceId}
+                  </dd>
                 </dl>
               )}
               {drawer === 'advanced' && (

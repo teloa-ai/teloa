@@ -33,7 +33,23 @@ export const reviewMethod = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('employee'), employeeId: z.uuid() }),
 ])
 export type ReviewMethod = z.infer<typeof reviewMethod>
-export interface AssignmentSummary {
+export interface PlanOccurrence {
+  id: string
+  scheduledAt: string
+  timezone: string
+  localTime: string
+}
+export interface PlanOccurrencePage {
+  applied: boolean
+  problem: string | null
+  items: (PlanOccurrence & {
+    state: 'queued' | 'assigned' | 'skipped'
+    reason: string | null
+    taskId: string | null
+  })[]
+  next: string | null
+}
+interface WorkAssignment {
   ownerHandles: boolean
   taskId: string
   teamId: string
@@ -44,15 +60,17 @@ export interface AssignmentSummary {
   templateId: string
   templateVersionId: string
   employeeId: string
-  recordId: string
-  factId: string
-  recordVersionId: string
   round: number
   parentTaskId: string | null
   previousTaskId: string | null
   reviewer: ReviewMethod
   createdAt: string
 }
+export type AssignmentSummary = WorkAssignment &
+  (
+    | { recordId: string; factId: string; recordVersionId: string; occurrence: null }
+    | { recordId: null; factId: null; recordVersionId: null; occurrence: PlanOccurrence }
+  )
 export interface AssignmentAction {
   id: string
   versionId: string

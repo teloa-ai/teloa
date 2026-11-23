@@ -5,6 +5,7 @@ import { teamRequest } from '../teams-client.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { PlanQuotaSettings } from './WorkBudgetPanel.tsx'
 import { PlanCatchupPanel } from './PlanCatchupPanel.tsx'
+import { PlanScheduleHistory } from './PlanScheduleHistory.tsx'
 import { directoryLink } from './directory-route.ts'
 import css from './TaskPage.module.css'
 export function PlanDetail({
@@ -21,6 +22,8 @@ export function PlanDetail({
   const { t, dateTime } = useI18n(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
+  const [editedZone, setZone] = useState<string | null>(null)
+  const zone = editedZone ?? plan.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   const ready = useBusinessRead<TeamReadiness>(
       '/api/teams/' + plan.teamId + '/readiness',
       revision,
@@ -28,13 +31,15 @@ export function PlanDetail({
     ),
     resource = ready.data?.resources.find((r) => r.id === plan.id)
   const active = plan.state === 'active'
-  async function toggle() {
+  async function save(enabled: boolean) {
     setBusy(true)
     setError('')
     try {
       await teamRequest('/api/teams/' + plan.teamId + '/resources/' + plan.id + '/enabled', 'PUT', {
-        enabled: !active,
+        enabled,
+        ...(plan.trigger === 'schedule' ? { timezone: zone } : {}),
       })
+      setZone(null)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -79,6 +84,27 @@ export function PlanDetail({
           </>
         )}
       </dl>
+      {plan.trigger === 'schedule' && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void save(active)
+          }}
+        >
+          <label>
+            {t('continuous.form.timezone')}
+            <input
+              value={zone}
+              required
+              maxLength={100}
+              onChange={(e) => setZone(e.target.value)}
+            />
+          </label>
+          <button type="submit" disabled={busy || !editedZone || editedZone === plan.timezone}>
+            {t('continuous.form.save')}
+          </button>
+        </form>
+      )}
       {ready.error ? (
         <RequestStatus error={ready.error} />
       ) : resource?.missing.length ? (
@@ -90,7 +116,7 @@ export function PlanDetail({
         <button
           type="button"
           disabled={busy || (!active && (!resource || resource.missing.length > 0))}
-          onClick={() => void toggle()}
+          onClick={() => void save(!active)}
         >
           {t(active ? 'continuous.detail.pause' : 'continuous.detail.resume')}
         </button>
@@ -103,7 +129,11 @@ export function PlanDetail({
         <summary>{t('quota.plan')}</summary>
         <PlanQuotaSettings team={plan.teamId} plan={plan.id} />
       </details>
-      <PlanCatchupPanel plan={plan} revision={revision} refresh={refresh} session={session} />
+      {plan.trigger === 'schedule' ? (
+        <PlanScheduleHistory key={plan.id} plan={plan} revision={revision} />
+      ) : (
+        <PlanCatchupPanel plan={plan} revision={revision} refresh={refresh} session={session} />
+      )}
     </>
   )
 }

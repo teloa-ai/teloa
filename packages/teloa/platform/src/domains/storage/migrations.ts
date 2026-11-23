@@ -417,6 +417,27 @@ const migrations = [
      ADD COLUMN is_example boolean NOT NULL DEFAULT false,ADD CHECK(
        (is_example AND connection_id IS NULL AND collector_id IS NULL AND node_id IS NULL) OR
        (NOT is_example AND connection_id IS NOT NULL AND collector_id IS NOT NULL));`,
+  `CREATE TABLE work_plan_schedules(
+     plan_id uuid PRIMARY KEY REFERENCES team_resources,expression text NOT NULL,timezone text NOT NULL,
+     enabled boolean NOT NULL,revision integer NOT NULL,applied_revision integer NOT NULL DEFAULT 0,
+     effective_at timestamptz NOT NULL DEFAULT clock_timestamp(),lease_id uuid,lease_until timestamptz,problem text);
+   CREATE TABLE work_plan_occurrences(
+     id uuid PRIMARY KEY,plan_id uuid NOT NULL REFERENCES work_plan_schedules,revision integer NOT NULL,
+     timezone text NOT NULL,local_slot text NOT NULL,scheduled_at timestamptz NOT NULL,
+     workflow_id text NOT NULL UNIQUE,run_id text NOT NULL,state text NOT NULL CHECK(state IN('queued','assigned','skipped')),
+     reason text,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+     UNIQUE(plan_id,timezone,local_slot),UNIQUE(plan_id,id));
+   CREATE UNIQUE INDEX one_pending_plan_occurrence ON work_plan_occurrences(plan_id) WHERE state='queued';
+   ALTER TABLE work_assignments ALTER COLUMN record_id DROP NOT NULL,ALTER COLUMN first_fact DROP NOT NULL,
+     ADD COLUMN occurrence_id uuid,ADD FOREIGN KEY(plan_id,occurrence_id) REFERENCES work_plan_occurrences(plan_id,id),
+     ADD CHECK((record_id IS NOT NULL AND first_fact IS NOT NULL AND occurrence_id IS NULL) OR
+               (record_id IS NULL AND first_fact IS NULL AND occurrence_id IS NOT NULL));
+   CREATE UNIQUE INDEX primary_scheduled_task ON work_assignments(occurrence_id) WHERE parent_task IS NULL;
+   ALTER TABLE work_report_versions ALTER COLUMN basis DROP NOT NULL,ADD COLUMN occurrence_id uuid REFERENCES work_plan_occurrences,
+     ADD CHECK(num_nonnulls(basis,occurrence_id)=1);
+   INSERT INTO work_plan_schedules(plan_id,expression,timezone,enabled,revision)
+     SELECT r.id,v.definition->'definition'->>'schedule','UTC',r.enabled,1 FROM team_resources r JOIN team_versions v ON v.id=r.version_id
+     WHERE r.kind='plan' AND v.definition->'definition'->>'trigger'='schedule' AND r.enabled;`,
 ]
 
 export async function migrate(client: PoolClient) {

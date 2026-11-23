@@ -5,6 +5,7 @@ import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
 import { requireTeam, requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import type { TeamResources, Adopted } from '../resources/index.ts'
+import { configurePlanSchedule } from '../plan-schedules/index.ts'
 
 type Kind = AccountDescriptor['kind'] | 'program'
 function required(r: TeamResource): Kind[] {
@@ -233,7 +234,14 @@ export class TeamAccess {
   readiness(owner: TeamScope, teamId: string) {
     return this.db.transaction((client) => this.inspect(client, owner, teamId))
   }
-  async enabled(owner: TeamScope, teamId: string, id: string, enable: boolean) {
+  async enabled(
+    owner: TeamScope,
+    teamId: string,
+    id: string,
+    enable: boolean,
+    timezone?: string,
+    initialTimezone?: string,
+  ) {
     return this.db.transaction(async (client) => {
       const r = await this.resource(client, owner, teamId, id)
       if (!['employee-template', 'plan'].includes(r.kind))
@@ -264,7 +272,18 @@ export class TeamAccess {
           id,
           enable ? 'active' : 'paused',
         ])
-      if (r.kind === 'plan' && changed.rowCount)
+      const cadenceChanged =
+        r.kind === 'plan' &&
+        r.definition.trigger === 'schedule' &&
+        (await configurePlanSchedule(
+          client,
+          id,
+          r.definition.schedule!,
+          enable,
+          timezone,
+          initialTimezone,
+        ))
+      if (r.kind === 'plan' && (changed.rowCount || cadenceChanged))
         await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
       return { id, enabled: enable }
     })

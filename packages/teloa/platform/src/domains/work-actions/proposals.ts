@@ -62,6 +62,7 @@ export class WorkActions {
     choice: Choice,
   ) {
     if (!choice.supported || !choice.app) throw new HttpError(409, 'action_adapter_unavailable')
+    if (!task.recordId) throw new HttpError(409, 'action_record_required')
     if (task.ownerHandles || ['paused', 'cancelled'].includes(task.state))
       throw new HttpError(409, 'employee_not_handling_work')
     await this.ctx.workDeliveries.task(client, owner, task.teamId, task.taskId, task.employeeId)
@@ -119,6 +120,7 @@ export class WorkActions {
     task: AssignmentSummary,
   ): Promise<WorkActionChoice[]> {
     const result: WorkActionChoice[] = []
+    if (!task.recordId) return result
     for (const choice of applicationActions(
       await this.ctx.teamResources.adopted(client, task.teamId),
     )) {
@@ -185,6 +187,7 @@ export class WorkActions {
       )
     ).rows[0]
     if (earlier) throw new HttpError(409, 'work_action_already_requested')
+    if (!task.factId) throw new HttpError(409, 'action_record_required')
     const fact = await this.ctx.businessRecords.fact(client, owner, task.teamId, task.factId)
     const source = {
       teamId: task.teamId,

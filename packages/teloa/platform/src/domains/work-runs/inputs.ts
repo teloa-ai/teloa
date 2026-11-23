@@ -52,7 +52,9 @@ export async function turnPrompt(
   task: AssignmentSummary,
   turn: TurnState,
 ) {
-  const fact = await ctx.businessRecords.fact(client, owner, turn.team_id, task.factId)
+  const fact = task.factId
+    ? await ctx.businessRecords.fact(client, owner, turn.team_id, task.factId)
+    : null
   const template = (
     await client.query<{ definition: TeamResource }>(
       'SELECT definition FROM team_versions WHERE id=$1',
@@ -71,20 +73,24 @@ export async function turnPrompt(
     : null
   if (turn.report_id && previous?.id !== turn.report_id)
     throw new HttpError(409, 'review_version_changed')
-  const evidence = await ctx.evidence
-    .forEmployeeTurn(
-      client,
-      owner,
-      turn.team_id,
-      task.recordId,
-      fact.recordVersionId,
-      turn.employee_id,
-    )
-    .catch((error) => {
-      if (error instanceof HttpError && error.message === 'record_not_visible') return []
-      throw error
-    })
-  const basis = { factId: fact.id, recordVersionId: fact.recordVersionId }
+  const evidence = fact
+    ? await ctx.evidence
+        .forEmployeeTurn(
+          client,
+          owner,
+          turn.team_id,
+          fact.recordId,
+          fact.recordVersionId,
+          turn.employee_id,
+        )
+        .catch((error) => {
+          if (error instanceof HttpError && error.message === 'record_not_visible') return []
+          throw error
+        })
+    : []
+  const basis = fact
+    ? { factId: fact.id, recordVersionId: fact.recordVersionId }
+    : { planId: task.planId, occurrenceId: task.occurrence!.id }
   const followUp = task.parentTaskId
     ? await readFollowUp(ctx.workDeliveries, client, owner, task, turn.employee_id)
     : null
@@ -112,13 +118,15 @@ export async function turnPrompt(
     template: template.definition,
     employeeId: turn.employee_id,
     ownerInstructions: goals,
-    source: {
-      basis,
-      externalId: fact.externalId,
-      occurredAt: fact.occurredAt,
-      fields: fact.fields,
-      withdrawn: fact.withdrawn,
-    },
+    source: fact
+      ? {
+          basis,
+          externalId: fact.externalId,
+          occurredAt: fact.occurredAt,
+          fields: fact.fields,
+          withdrawn: fact.withdrawn,
+        }
+      : { basis, occurrence: task.occurrence },
     evidence,
     previous,
   }

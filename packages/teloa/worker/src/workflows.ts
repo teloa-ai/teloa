@@ -11,6 +11,13 @@ export const factsChanged = defineSignal('factsChanged')
 const activities = proxyActivities<{
   advanceExecution(executionId: string, runId: string): Promise<Progress>
   advanceTeamTurn(executionId: string, runId: string): Promise<Progress>
+  acceptPlanTick(
+    planId: string,
+    revision: number,
+    workflowId: string,
+    runId: string,
+    scheduledAt: string,
+  ): Promise<void>
   acceptSourceCollectionTick(
     ruleId: string,
     revision: number,
@@ -41,6 +48,16 @@ export async function approvedBackgroundExecution(executionId: string): Promise<
 export async function sourceCollectionDue(ruleId: string, revision: number): Promise<void> {
   const { workflowId, runId } = workflowInfo()
   await activities.acceptSourceCollectionTick(ruleId, revision, workflowId, runId)
+}
+
+export async function scheduledTeamWork(planId: string, revision: number): Promise<void> {
+  const info = workflowInfo()
+  const time = info.searchAttributes.TemporalScheduledStartTime?.[0]
+  // Use the scheduled instant from server history. A delayed Worker can start at a different wall time.
+  const scheduledAt =
+    time instanceof Date ? time.toISOString() : typeof time === 'string' ? time : null
+  if (!scheduledAt) throw new Error('Missing scheduled start time')
+  await activities.acceptPlanTick(planId, revision, info.workflowId, info.runId, scheduledAt)
 }
 
 export async function assignedTeamExecution(executionId: string): Promise<void> {

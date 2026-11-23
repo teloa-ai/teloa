@@ -6,6 +6,7 @@ import type {
   ReportDetail,
   WorkDelivery,
   WorkFollowUp,
+  WorkReport,
 } from '@teloa/protocol'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
@@ -28,7 +29,7 @@ export function TaskCompletion({
 }: {
   team: string
   taskId: string
-  basis: { recordVersionId: string; factId: string }
+  basis: WorkReport['basis']
   initialVersion?: number | null
   through?: string | null
 }) {
@@ -61,7 +62,7 @@ export function TaskCompletion({
   const shown = version ?? work?.versions[0]?.version
   const detail = useBusinessRead<ReportDetail>(shown ? path + '/versions/' + shown : null, revision)
   const candidates = useBusinessRead<{ evidence: BusinessEvidence[] }>(
-    work?.task.ownerHandles
+    work?.task.ownerHandles && 'recordVersionId' in basis
       ? '/api/teams/' +
           team +
           '/records/' +

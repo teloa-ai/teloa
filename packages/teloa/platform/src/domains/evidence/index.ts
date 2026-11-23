@@ -73,10 +73,18 @@ export class EvidenceStore {
     client: PoolClient,
     owner: TeamScope,
     team: string,
-    record: string,
+    record: string | null,
     ref: { id: string; recordVersionId: string; digest: string },
     employee: string | null,
   ) {
+    if (record === null) {
+      const target = await client.query<{ record_id: string }>(
+        'SELECT record_id FROM business_evidence WHERE team_id=$1 AND id=$2 AND record_version_id=$3 AND complete',
+        [team, ref.id, ref.recordVersionId],
+      )
+      if (!target.rows[0]) throw new HttpError(404, 'report_evidence_missing')
+      record = target.rows[0].record_id
+    }
     await this.scope(client, owner, team, record, ref.recordVersionId, employee)
     const result = await client.query<Evidence>(
       'SELECT ' +

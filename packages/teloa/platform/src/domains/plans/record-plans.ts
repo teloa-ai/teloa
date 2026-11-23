@@ -3,26 +3,17 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
-  reviewMethod,
   versionKey,
   type AssignmentAction,
   type BusinessFact,
   type RecordAssignment,
-  type ReviewMethod,
-  type TeamResource,
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
 import { recordTriggerHistory, type TriggerHistory } from '../records/index.ts'
-import type { AssignmentRoute } from '../assignments/index.ts'
+import { planRoute, type Route } from './plan-route.ts'
 
-type Plan = Extract<TeamResource, { kind: 'plan' }>
-type Route = AssignmentRoute & {
-  definition: Plan['definition']
-  activeEmployee: boolean
-  enabled: boolean
-}
 type Decision = {
   outcome: 'skipped' | 'optional' | 'assigned'
   reason: string | null
@@ -35,57 +26,6 @@ export class RecordPlans {
   private readonly ctx: Context
   constructor(ctx: Context) {
     this.ctx = ctx
-  }
-  private async route(client: PoolClient, fact: BusinessFact, planId: string): Promise<Route> {
-    const planState = (
-      await client.query<{ enabled: boolean; settings: { reviewer?: ReviewMethod } }>(
-        "SELECT enabled,settings FROM team_resources WHERE id::text=$1 AND team_id=$2 AND kind='plan' FOR SHARE",
-        [planId, fact.teamId],
-      )
-    ).rows[0]
-    if (!planState) throw new HttpError(404, 'plan_not_found')
-    const resources = await this.ctx.teamResources.adopted(client, fact.teamId),
-      adopted = resources.find((r) => r.id === planId),
-      plan = adopted?.resource
-    if (!adopted || plan?.kind !== 'plan' || plan.definition.trigger !== 'record-changed')
-      throw new HttpError(404, 'plan_fact_out_of_scope')
-    const links = new Map(
-      plan.dependencies.map((d) => [
-        d.name,
-        resources.find((r) => versionKey(r.resource) === versionKey(d.resource)),
-      ]),
-    )
-    const template = links.get(plan.definition.template),
-      employee = links.get(plan.definition.employee)
-    if (
-      !Array.from(links.values()).some(
-        (row) => row?.id === fact.recordTypeId && row.versionId === fact.recordTypeVersionId,
-      )
-    )
-      throw new HttpError(404, 'plan_fact_out_of_scope')
-    if (
-      template?.resource.kind !== 'task-template' ||
-      employee?.resource.kind !== 'employee-template'
-    )
-      throw new HttpError(409, 'plan_dependency_missing')
-    const person = (
-      await client.query<{ id: string; status: string }>(
-        'SELECT id,status FROM team_employees WHERE team_id=$1 AND resource_id=$2 FOR SHARE',
-        [fact.teamId, employee.id],
-      )
-    ).rows[0]
-    if (!person) throw new HttpError(409, 'plan_employee_missing')
-    return {
-      planId,
-      templateId: template.id,
-      templateVersionId: template.versionId,
-      employeeId: person.id,
-      activeEmployee: person.status === 'active',
-      enabled: planState.enabled,
-      title: template.resource.title,
-      definition: plan.definition,
-      reviewer: reviewMethod.parse(planState.settings.reviewer ?? { kind: 'owner' }),
-    }
   }
   private async lockRecord(client: PoolClient, fact: BusinessFact) {
     await client.query(
@@ -269,7 +209,7 @@ export class RecordPlans {
         return this.ctx.assignments.get(client, owner, team, previous.task_id)
       }
       const fact = await this.ctx.businessRecords.fact(client, owner, team, input.factId),
-        route = await this.route(client, fact, input.planId)
+        route = await planRoute(this.ctx, client, fact.teamId, input.planId, fact)
       if (input.via) {
         const via = input.via
         if (via.recordVersionId !== fact.recordVersionId || via.employeeId !== route.employeeId)
@@ -337,7 +277,7 @@ export class RecordPlans {
       let result: Decision
       await client.query('SAVEPOINT source_dispatch')
       try {
-        const route = await this.route(client, fact, pick.plan)
+        const route = await planRoute(this.ctx, client, fact.teamId, pick.plan, fact)
         result = await this.dispatch(client, owner, route, fact, 'automatic')
       } catch (error) {
         if (!(error instanceof HttpError)) throw error

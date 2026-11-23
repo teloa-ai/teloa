@@ -3,6 +3,8 @@ import { versionKey, recordAssignment, reviewMethod } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
 import { RecordPlans } from './record-plans.ts'
+import { dispatchScheduledWork } from './scheduled-dispatch.ts'
+import { readPlanOccurrences } from '../plan-schedules/index.ts'
 
 export const plansPlugin = {
   inject: [
@@ -23,7 +25,9 @@ export const plansPlugin = {
       polling = true
       try {
         for (let i = 0; i < 32 && !disposed; i++) {
-          if (!(await plans.next())) break
+          const recorded = await plans.next()
+          const scheduled = await dispatchScheduledWork(ctx)
+          if (!recorded && !scheduled) break
         }
       } catch {
         if (!disposed)
@@ -44,6 +48,18 @@ export const plansPlugin = {
       return plans.manual(owner, params.team!, typed.data)
     })
     const path = '/api/teams/:team/plans/:plan'
+    ctx.http.route(ctx, 'GET', path + '/occurrences', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction((client) =>
+        readPlanOccurrences(
+          client,
+          owner,
+          params.team!,
+          params.plan!,
+          url.searchParams.get('before'),
+        ),
+      )
+    })
     ctx.http.route(
       ctx,
       'GET',

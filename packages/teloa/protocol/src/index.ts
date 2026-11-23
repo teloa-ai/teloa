@@ -62,6 +62,8 @@ export {
   type AssignmentAction,
   type AssignmentState,
   type AssignmentSummary,
+  type PlanOccurrence,
+  type PlanOccurrencePage,
   type ReviewMethod,
 } from './records/assignments.ts'
 export type { DeploymentSession, Workspace } from './workbench/session.ts'

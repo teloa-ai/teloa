@@ -25,8 +25,9 @@ export type AssignmentRoute = {
 }
 const select = `SELECT a.task_id AS "taskId",a.team_id AS "teamId",t.conversation_id AS "conversationId",t.title,t.state,a.owner_handles AS "ownerHandles",
  a.plan_id AS "planId",a.template_id AS "templateId",a.template_version_id AS "templateVersionId",a.employee_id AS "employeeId",
- a.record_id AS "recordId",a.first_fact AS "factId",f.version_id AS "recordVersionId",a.round,a.parent_task AS "parentTaskId",a.previous_task AS "previousTaskId",a.reviewer,t.created_at AS "createdAt"
- FROM work_assignments a JOIN work_tasks t ON t.id=a.task_id JOIN business_source_facts f ON f.id=a.first_fact`
+ a.record_id AS "recordId",a.first_fact AS "factId",f.version_id AS "recordVersionId",a.round,a.parent_task AS "parentTaskId",a.previous_task AS "previousTaskId",a.reviewer,t.created_at AS "createdAt",
+ CASE WHEN o.id IS NOT NULL THEN jsonb_build_object('id',o.id,'scheduledAt',o.scheduled_at,'timezone',o.timezone,'localTime',o.local_slot) END AS occurrence
+ FROM work_assignments a JOIN work_tasks t ON t.id=a.task_id LEFT JOIN business_source_facts f ON f.id=a.first_fact LEFT JOIN work_plan_occurrences o ON o.id=a.occurrence_id`
 export class Assignments {
   private readonly db: Database
   constructor(db: Database) {
@@ -80,7 +81,7 @@ export class Assignments {
     task: AssignmentSummary,
     fact: BusinessFact,
     ownerFirst: boolean,
-  ) {
+  ): Promise<AssignmentSummary> {
     await client.query(
       'INSERT INTO work_assignment_facts(task_id,fact_id) VALUES($1,$2) ON CONFLICT DO NOTHING',
       [task.taskId, fact.id],
@@ -97,7 +98,7 @@ export class Assignments {
   async create(
     client: PoolClient,
     owner: TeamScope,
-    fact: BusinessFact,
+    origin: BusinessFact | { teamId: string; occurrenceId: string },
     route: AssignmentRoute,
     prior: AssignmentSummary | undefined,
     manual: boolean,
@@ -113,31 +114,32 @@ export class Assignments {
     ])
     await client.query(
       "INSERT INTO work_tasks(id,team_id,conversation_id,title,state)VALUES($1,$2,$3,$4,'pending')",
-      [id, fact.teamId, conversation, route.title],
+      [id, origin.teamId, conversation, route.title],
     )
     await client.query(
-      `INSERT INTO work_assignments(task_id,team_id,plan_id,template_id,template_version_id,employee_id,record_id,first_fact,round,previous_task,reviewer,owner_assigned,parent_task)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      `INSERT INTO work_assignments(task_id,team_id,plan_id,template_id,template_version_id,employee_id,record_id,first_fact,round,previous_task,reviewer,owner_assigned,parent_task,occurrence_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [
         id,
-        fact.teamId,
+        origin.teamId,
         route.planId,
         route.templateId,
         route.templateVersionId,
         route.employeeId,
-        fact.recordId,
-        fact.id,
+        'recordId' in origin ? origin.recordId : null,
+        'id' in origin ? origin.id : null,
         parent?.round ?? (prior?.round ?? 0) + 1,
         prior?.taskId ?? null,
         manual ? { kind: 'owner' } : route.reviewer,
         manual,
         parent?.taskId ?? null,
+        'occurrenceId' in origin ? origin.occurrenceId : null,
       ],
     )
-    const task = await this.get(client, owner, fact.teamId, id)
+    const task = await this.get(client, owner, origin.teamId, id)
     await queueTurn(client, {
       workspace: owner.workspace.id,
-      team: fact.teamId,
+      team: origin.teamId,
       task: id,
       employee: route.employeeId,
       purpose: 'submit',
@@ -145,10 +147,12 @@ export class Assignments {
       origin: parent ? 'follow-up' : 'initial',
       ...(budget ? { budget } : {}),
     })
-    const assigned = await this.attach(client, task, fact, false)
-    if (!parent) await recordWorkRound(client, task.taskId)
+    if ('recordId' in origin) {
+      await this.attach(client, task, origin, false)
+      if (!parent) await recordWorkRound(client, task.taskId)
+    }
     await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
-    return assigned
+    return task
   }
 }
 declare module 'cordis' {

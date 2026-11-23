@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { ReviewMethod } from './assignments.ts'
+import type { PlanOccurrence, ReviewMethod } from './assignments.ts'
 
 export const directoryStates = [
   'pending',
@@ -39,6 +39,7 @@ interface WorkDirectoryRow {
   updatedAt: string
 }
 export interface TaskDirectoryRow extends WorkDirectoryRow {
+  occurrence: PlanOccurrence | null
   state: (typeof directoryStates)[number]
   conversationId: string
   planId: string | null
@@ -55,6 +56,7 @@ export interface TaskDirectoryRow extends WorkDirectoryRow {
   executionId: string | null
 }
 export interface PlanDirectoryRow extends WorkDirectoryRow {
+  timezone: string | null
   state: 'active' | 'paused'
   versionId: string
   version: string
