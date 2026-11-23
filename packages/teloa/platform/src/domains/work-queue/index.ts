@@ -39,6 +39,7 @@ export type TurnState = {
   input_digest: string | null
   wait_gaps: string[] | null
   material_handoff: string | null
+  delegation_rules: import('@teloa/protocol').HandoffRuleOffer[] | null
   material_edition: number | null
   input_estimate: number | null
   price: ModelPrice | null
@@ -77,13 +78,27 @@ export async function queueTurn(
     )
   ).rows[0]!.n
   if (count >= limit && input.origin === 'initial') throw new HttpError(429, 'work_queue_full')
+  // A cross-team reviewer executes with the account and Node of the reviewer's own team.
+  let environmentTeam = input.team
+  if (input.purpose === 'review') {
+    const target = (
+      await client.query<{ team: string }>(
+        `SELECT e.team_id AS team FROM team_employees e JOIN teams s ON s.id=e.team_id
+      JOIN work_assignments a ON a.task_id=$3 AND a.team_id=$4 AND a.reviewer->>'employeeId'=e.id::text
+      WHERE e.id=$1 AND s.workspace_id=$2 FOR SHARE OF e`,
+        [input.employee, input.workspace, input.task, input.team],
+      )
+    ).rows[0]
+    if (!target) throw new HttpError(409, 'work_reviewer_changed')
+    environmentTeam = target.team
+  }
   await initializeWorkBudget(client, input.workspace, input.task, input.budget)
   await client.query(
     'INSERT INTO work_turns(id,workspace_id,team_id,task_id,employee_id,purpose,base_version,report_id,origin,status,reason)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)ON CONFLICT(task_id,origin)DO NOTHING',
     [
       randomUUID(),
       input.workspace,
-      input.team,
+      environmentTeam,
       input.task,
       input.employee,
       input.purpose,
@@ -177,7 +192,13 @@ export async function receiveTurn(
   if (
     data.kind === 'workAnswer' &&
     (!turn.issued_at ||
-      !answerMatchesTurn(data.answer, turn.purpose, turn.wait_gaps, turn.material_handoff))
+      !answerMatchesTurn(
+        data.answer,
+        turn.purpose,
+        turn.wait_gaps,
+        turn.material_handoff,
+        turn.delegation_rules ? turn.task_id : null,
+      ))
   )
     throw new ControlError('turn_scope_rejected')
   await client.query(

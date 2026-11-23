@@ -37,6 +37,34 @@ export const createHandoff = z.strictObject({
   criteria: text(4000),
   share: handoffEdition,
 })
+export const employeeHandoffRequest = z.strictObject({
+  action: z.literal('request-team-handoff'),
+  taskId: id,
+  target: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('rule'),
+      key: z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/),
+      revision: z.int().positive(),
+    }),
+    z.strictObject({
+      kind: z.literal('request'),
+      recipient: text(240),
+      ...createHandoff.pick({ title: true, goal: true, criteria: true }).shape,
+    }),
+  ]),
+  share: handoffEdition,
+})
+export type EmployeeHandoffRequest = z.infer<typeof employeeHandoffRequest>
+export const decideEmployeeHandoff = z.strictObject({
+  requestId: id,
+  reason: text(2000),
+  decision: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('assign'), employeeId: id }),
+    z.strictObject({ kind: z.literal('decline') }),
+    z.strictObject({ kind: z.literal('take-over') }),
+  ]),
+})
+export type DecideEmployeeHandoff = z.infer<typeof decideEmployeeHandoff>
 export const supplementHandoff = z.strictObject({
   requestId: id,
   expectedRevision: z.int().nonnegative(),
@@ -61,6 +89,23 @@ export type HandoffEdition = z.infer<typeof handoffEdition>
 export type CreateHandoff = z.infer<typeof createHandoff>
 export type SupplementHandoff = z.infer<typeof supplementHandoff>
 export type HandoffChange = z.infer<typeof handoffChange>
+export interface HandoffProposalPreview {
+  id: string
+  status: string
+  reason: string
+  sourceTask: string
+  sourceTeam: string
+  brief: { title: string; goal: string; criteria: string; recipient: string }
+  reviewer: 'sender' | 'recipient'
+  unavailable: boolean
+  recipients: { id: string; name: string; teamName: string }[]
+  material: {
+    fields: BusinessFields
+    version: number | null
+    report: { title: string; version: number; body: string | null } | null
+    files: { id: string; title: string; digest: string; recordVersionId: string }[]
+  } | null
+}
 export interface HandoffFile {
   id: string
   recordVersionId: string

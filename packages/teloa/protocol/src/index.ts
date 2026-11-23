@@ -24,6 +24,7 @@ export {
   bindHandoffRule,
   type TeamHandoffRule,
   type HandoffRuleCandidate,
+  type HandoffRuleOffer,
   type InstalledHandoffRule,
 } from './teams/definitions.ts'
 export {
@@ -240,12 +241,17 @@ export {
 
 export {
   createHandoff,
+  employeeHandoffRequest,
+  decideEmployeeHandoff,
+  type EmployeeHandoffRequest,
+  type DecideEmployeeHandoff,
   supplementHandoff,
   handoffChange,
   type CreateHandoff,
   type SupplementHandoff,
   type HandoffChange,
   type HandoffEdition,
+  type HandoffProposalPreview,
   type HandoffMaterial,
   type HandoffFile,
   type HandoffSummary,

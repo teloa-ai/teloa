@@ -559,6 +559,15 @@ const migrations = [
      reason text,edition_id uuid REFERENCES work_handoff_editions,resolved_at timestamptz,UNIQUE(handoff_id,fact_id));`,
   `CREATE TABLE team_handoff_rules(team_id uuid NOT NULL REFERENCES teams,rule_key text NOT NULL,definition jsonb NOT NULL,
     revision integer NOT NULL DEFAULT 1,employee_id uuid REFERENCES team_employees,PRIMARY KEY(team_id,rule_key));`,
+  `ALTER TABLE work_turns ADD COLUMN delegation_rules jsonb;
+   CREATE TABLE work_handoff_intents (
+     turn_id uuid PRIMARY KEY REFERENCES work_turns,source_task uuid NOT NULL REFERENCES work_assignments,
+     workspace_id uuid NOT NULL REFERENCES workspaces,sender uuid NOT NULL REFERENCES team_employees,
+     proposal jsonb NOT NULL,brief jsonb NOT NULL,reviewer text NOT NULL CHECK(reviewer IN ('sender','recipient')),
+     reason text NOT NULL,status text NOT NULL CHECK(status IN ('pending','assigned','declined','taken-over','cancelled')),
+     handoff_id uuid UNIQUE REFERENCES work_handoffs,decision_reason text,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),decided_at timestamptz);
+   CREATE INDEX work_intents_source ON work_handoff_intents(source_task,created_at);
+   ALTER TABLE work_handoff_holds ADD COLUMN resume_turn uuid REFERENCES work_turns;`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -70,7 +70,8 @@ export function RuleEditor({
   const [conditions, setConditions] = useState<Condition[]>(
     (rule?.when.conditions ?? []).map((c) => ({ ...c, value: JSON.stringify(c.value) })),
   )
-  const [preview, setPreview] = useState<TeamHandoffRule | null>(null),
+  const [criteria, setCriteria] = useState(rule?.criteria ?? ''),
+    [preview, setPreview] = useState<TeamHandoffRule | null>(null),
     [expected, setExpected] = useState(installed?.revision ?? 0)
   const role = roles.find((r) => versionKey(r) === sender),
     rt = types.find((r) => versionKey(r) === record),
@@ -81,6 +82,7 @@ export function RuleEditor({
     key,
     title,
     description,
+    ...(criteria.trim() ? { criteria: criteria.trim() } : {}),
     sender: role ? ref(role) : null,
     target: {
       team: packageParts.length === 2 ? { source: packageParts[0], key: packageParts[1] } : null,
@@ -166,6 +168,14 @@ export function RuleEditor({
                 onChange={(e) => setDescription(e.target.value)}
                 required
                 maxLength={32000}
+              />
+            </label>
+            <label>
+              {t('project.staffing.criteria')}
+              <textarea
+                value={criteria}
+                maxLength={4000}
+                onChange={(e) => setCriteria(e.target.value)}
               />
             </label>
             <label>

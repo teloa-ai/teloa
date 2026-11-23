@@ -213,6 +213,7 @@ export class WorkControls {
         }
       }
       await client.query('UPDATE work_tasks SET state=$2 WHERE id=$1', [taskId, state])
+      if (input.action === 'cancel') await this.ctx.handoffDelegation.cancel(client, owner, taskId)
       if (input.action === 'cancel' && task.brief?.kind === 'handoff') {
         await this.ctx.handoffAccess.cancelled(client, owner, task.brief.id, input.reason)
       }

@@ -8,6 +8,7 @@ import {
   evidenceWaitCapability,
   handoffFilesCapability,
   handoffMaterialCapability,
+  employeeHandoffCapability,
   stopTeamWorkCapability,
   teamActionCapability,
   operationCapability,
@@ -45,6 +46,7 @@ export class NodeGateway {
   private readonly acceptsStops = new WeakSet<WebSocket>()
   private readonly workers = new WeakSet<WebSocket>()
   private readonly handoffFiles = new WeakSet<WebSocket>()
+  private readonly employeeHandoffs = new WeakSet<WebSocket>()
   private readonly materialRequests = new WeakSet<WebSocket>()
   private readonly evidenceWait = new WeakSet<WebSocket>()
   private readonly teamActions = new WeakSet<WebSocket>()
@@ -89,6 +91,10 @@ export class NodeGateway {
   supportsHandoffFiles(id: string) {
     const socket = this.socketFor(id)
     return !!socket && this.handoffFiles.has(socket)
+  }
+  supportsEmployeeHandoffs(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.employeeHandoffs.has(socket)
   }
   supportsMaterialRequests(id: string) {
     const socket = this.socketFor(id)
@@ -198,7 +204,8 @@ export class NodeGateway {
                   (c) =>
                     c === evidenceWaitCapability ||
                     c === handoffFilesCapability ||
-                    c === handoffMaterialCapability,
+                    c === handoffMaterialCapability ||
+                    c === employeeHandoffCapability,
                 ),
               ]
             : []),
@@ -229,6 +236,8 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(stopTeamWorkCapability)) this.acceptsStops.add(socket)
       if (negotiated.capabilities.includes(teamWorkCapability)) this.workers.add(socket)
       if (negotiated.capabilities.includes(handoffFilesCapability)) this.handoffFiles.add(socket)
+      if (negotiated.capabilities.includes(employeeHandoffCapability))
+        this.employeeHandoffs.add(socket)
       if (negotiated.capabilities.includes(handoffMaterialCapability))
         this.materialRequests.add(socket)
       if (negotiated.capabilities.includes(evidenceWaitCapability)) this.evidenceWait.add(socket)

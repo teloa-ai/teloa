@@ -5,6 +5,7 @@ import type { TurnState } from '../work-queue/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 
+import { employeeChoices, priorDelegations } from '../handoffs/index.ts'
 import { readFollowUp } from '../deliveries/index.ts'
 
 export async function turnScope(
@@ -13,10 +14,20 @@ export async function turnScope(
   owner: TeamScope,
   turn: TurnState,
 ) {
+  const taskTeam =
+    turn.purpose === 'review'
+      ? (
+          await client.query<{ team_id: string }>(
+            'SELECT t.team_id FROM work_tasks t JOIN teams s ON s.id=t.team_id WHERE t.id=$1 AND s.workspace_id=$2',
+            [turn.task_id, owner.workspace.id],
+          )
+        ).rows[0]?.team_id
+      : turn.team_id
+  if (!taskTeam) throw new HttpError(404, 'assignment_not_found')
   const task = await ctx.workDeliveries.task(
     client,
     owner,
-    turn.team_id,
+    taskTeam,
     turn.task_id,
     turn.employee_id,
   )
@@ -53,6 +64,7 @@ export async function turnPrompt(
   turn: TurnState,
   canWait: boolean,
   canAskForMaterial: boolean,
+  canDelegate: boolean,
 ) {
   const fact = task.factId
     ? await ctx.businessRecords.fact(client, owner, turn.team_id, task.factId)
@@ -124,7 +136,17 @@ export async function turnPrompt(
   const materialRequestFor =
     canAskForMaterial && turn.purpose === 'submit' && handoff ? handoff.context.id : null
   const materialEdition = handoff?.context.editions.at(-1)?.number ?? 0
+  const offers =
+    canDelegate && turn.purpose === 'submit'
+      ? await ctx.handoffDelegation.offers(client, task, turn.employee_id)
+      : null
+  const returned =
+    turn.purpose === 'submit'
+      ? await priorDelegations(ctx, client, owner, task, turn.employee_id)
+      : []
   const context = {
+    ...(offers ? { teamHandoffs: employeeChoices(task.taskId, offers) } : {}),
+    ...(returned.length ? { returnedHandoffs: returned } : {}),
     ...(handoff
       ? {
           handoff: {
@@ -217,6 +239,7 @@ export async function turnPrompt(
     waitFor,
     materialRequestFor,
     materialEdition,
+    offers,
     handoffFiles: handoff?.downloads ?? [],
   }
 }

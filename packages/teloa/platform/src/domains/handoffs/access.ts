@@ -112,6 +112,14 @@ export class HandoffAccess {
     employee: string | null,
   ): Promise<HandoffMaterial[]> {
     await this.requireReader(client, owner, h, employee)
+    if (h.senderId) {
+      try {
+        await this.requireReader(client, owner, h, h.senderId)
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) return []
+        throw error
+      }
+    }
     const editions = (
       await client.query<
         HandoffMaterial & { sourceId: string | null; recordTypeId: string | null }
@@ -140,6 +148,18 @@ export class HandoffAccess {
           if (e instanceof HttpError && e.status === 404) continue
           throw e
         }
+      }
+      if (h.senderId && edition.report) {
+        const visible = await this.ctx.serial(
+          'handoff-source-report-visible',
+          client,
+          owner,
+          h.sourceTeam,
+          h.sourceTask,
+          h.senderId,
+          edition.report.version,
+        )
+        if (visible !== true) continue
       }
       const refs = (
         await client.query<HandoffFile>(

@@ -1,18 +1,39 @@
 import { checkRequestProof, sha256, type HandoffDownload } from '@teloa/protocol/node'
 import type { Context } from 'cordis'
-import { createHandoff, handoffChange, supplementHandoff } from '@teloa/protocol'
+import type { PoolClient } from 'pg'
+import type { TeamScope } from '../teams/index.ts'
+import {
+  decideEmployeeHandoff,
+  createHandoff,
+  handoffChange,
+  supplementHandoff,
+} from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { sendEvidence } from '../evidence/index.ts'
 import { HandoffAccess } from './access.ts'
 import { results, resultReport } from './results.ts'
+import { HandoffDelegation } from './delegation.ts'
+import { inspectIntent } from './delegation-views.ts'
+export { employeeChoices, priorDelegations } from './delegation-views.ts'
 import { options } from './options.ts'
 import { create, change } from './commands.ts'
 import { sourcePublished, sourceUpdates } from './source-updates.ts'
 export { handoffRulesPlugin, type TeamHandoffRules } from './rule-settings.ts'
 
 declare module 'cordis' {
+  interface Events {
+    'handoff-source-report-visible': (
+      c: PoolClient,
+      owner: TeamScope,
+      team: string,
+      task: string,
+      sender: string,
+      version: number,
+    ) => Promise<boolean>
+  }
   interface Context {
     handoffAccess: HandoffAccess
+    handoffDelegation: HandoffDelegation
   }
 }
 export const handoffAccessPlugin = {
@@ -34,10 +55,38 @@ export const handoffsPlugin = {
     'evidence',
     'projectAssignments',
     'handoffAccess',
+    'teamHandoffRules',
   ],
   apply(ctx: Context) {
     const source = '/api/teams/:team/assignments/:task/handoffs',
       path = '/api/handoffs/:id'
+    const delegation = new HandoffDelegation(ctx)
+    ctx.set('handoffDelegation', delegation)
+    ctx.http.route(ctx, 'GET', '/api/handoff-proposals/:id', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction((c) => inspectIntent(ctx, delegation, c, owner, params.id!))
+    })
+    ctx.http.route(
+      ctx,
+      'POST',
+      '/api/handoff-proposals/:id/decision',
+      async ({ request, params }) => {
+        const owner = await ctx.identity.require(request),
+          input = decideEmployeeHandoff.safeParse(await jsonBody(request))
+        if (!input.success) throw new HttpError(422, 'invalid_handoff_decision')
+        return ctx.database.transaction((c) => delegation.decide(c, owner, params.id!, input.data))
+      },
+    )
+    ctx.on('handoff-source-report-visible', async (c, owner, team, task, sender, version) => {
+      try {
+        const source = await ctx.workDeliveries.task(c, owner, team, task, sender)
+        await ctx.workDeliveries.detail(c, owner, source, sender, version)
+        return true
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) return false
+        throw error
+      }
+    })
     ctx.on('business-facts-published', sourcePublished)
     ctx.http.route(ctx, 'GET', path + '/source-changes', async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request),

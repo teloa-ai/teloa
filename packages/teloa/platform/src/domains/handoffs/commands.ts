@@ -20,12 +20,11 @@ import { event } from './access.ts'
 function actor(owner: TeamScope): DeliveryActor {
   return { kind: 'owner', id: owner.userId }
 }
-async function addEdition(
+export async function selectEdition(
   ctx: Context,
   client: PoolClient,
   owner: TeamScope,
   source: AssignmentSummary,
-  id: string,
   share: HandoffEdition,
   sender: string | null,
 ) {
@@ -52,19 +51,6 @@ async function addEdition(
     : null
   if (report && report.id !== share.report?.id)
     throw new HttpError(409, 'handoff_report_version_changed')
-  const edition = randomUUID()
-  await client.query(
-    `INSERT INTO work_handoff_editions(id,handoff_id,number,fact_id,field_names,report_id,include_body)
-    SELECT $1,$2,COALESCE(MAX(number),0)+1,$3,$4,$5,$6 FROM work_handoff_editions WHERE handoff_id=$2`,
-    [
-      edition,
-      id,
-      fact?.id ?? null,
-      share.fields,
-      report?.id ?? null,
-      share.report?.includeBody ?? false,
-    ],
-  )
   for (const ref of share.evidence) {
     const fromReport = report?.report.evidence.some(
       (e) =>
@@ -80,6 +66,33 @@ async function addEdition(
       ref,
       sender,
     )
+  }
+  return { fact, report }
+}
+async function addEdition(
+  ctx: Context,
+  client: PoolClient,
+  owner: TeamScope,
+  source: AssignmentSummary,
+  id: string,
+  share: HandoffEdition,
+  sender: string | null,
+) {
+  const { fact, report } = await selectEdition(ctx, client, owner, source, share, sender)
+  const edition = randomUUID()
+  await client.query(
+    `INSERT INTO work_handoff_editions(id,handoff_id,number,fact_id,field_names,report_id,include_body)
+    SELECT $1,$2,COALESCE(MAX(number),0)+1,$3,$4,$5,$6 FROM work_handoff_editions WHERE handoff_id=$2`,
+    [
+      edition,
+      id,
+      fact?.id ?? null,
+      share.fields,
+      report?.id ?? null,
+      share.report?.includeBody ?? false,
+    ],
+  )
+  for (const ref of share.evidence) {
     await client.query(
       'INSERT INTO work_handoff_files(edition_id,evidence_id,record_version,digest)VALUES($1,$2,$3,$4)',
       [edition, ref.id, ref.recordVersionId, ref.digest],
@@ -97,54 +110,75 @@ export function create(
 ) {
   return once(client, owner, input.requestId, { team, task, create: input }, async () => {
     const source = await ctx.workDeliveries.task(client, owner, team, task, null, true)
-    if (['cancelled', 'completed', 'paused'].includes(source.state))
-      throw new HttpError(409, 'handoff_source_not_active')
-    const target = (
-      await client.query<{ teamId: string }>(
-        `SELECT e.team_id AS "teamId" FROM team_employees e JOIN visible_teams t ON e.team_id=t.id
+    return dispatch(ctx, client, owner, source, input, null, 'sender')
+  })
+}
+export async function dispatch(
+  ctx: Context,
+  client: PoolClient,
+  owner: TeamScope,
+  source: AssignmentSummary,
+  input: Omit<CreateHandoff, 'requestId'>,
+  sender: string | null,
+  reviewer: 'sender' | 'recipient',
+) {
+  if (['cancelled', 'completed', 'paused'].includes(source.state))
+    throw new HttpError(409, 'handoff_source_not_active')
+  const target = (
+    await client.query<{ teamId: string }>(
+      `SELECT e.team_id AS "teamId" FROM team_employees e JOIN visible_teams t ON e.team_id=t.id
       WHERE e.id=$1 AND e.status='active' AND t.workspace_id=$2 AND NOT t.is_example FOR SHARE OF e`,
-        [input.employeeId, owner.workspace.id],
+      [input.employeeId, owner.workspace.id],
+    )
+  ).rows[0]
+  if (!target) throw new HttpError(404, 'handoff_recipient_missing')
+  if (target.teamId === source.teamId) throw new HttpError(422, 'handoff_requires_another_team')
+  if (input.projectId) {
+    const project = (
+      await client.query<{ state: string }>(
+        'SELECT state FROM projects WHERE id=$1 AND workspace_id=$2 AND owner_id=$3 FOR SHARE',
+        [input.projectId, owner.workspace.id, owner.userId],
       )
     ).rows[0]
-    if (!target) throw new HttpError(404, 'handoff_recipient_missing')
-    if (target.teamId === source.teamId) throw new HttpError(422, 'handoff_requires_another_team')
-    if (input.projectId) {
-      const project = (
-        await client.query<{ state: string }>(
-          'SELECT state FROM projects WHERE id=$1 AND workspace_id=$2 AND owner_id=$3 FOR SHARE',
-          [input.projectId, owner.workspace.id, owner.userId],
-        )
-      ).rows[0]
-      if (!project) throw new HttpError(404, 'project_not_found')
-      if (['archived', 'completed'].includes(project.state))
-        throw new HttpError(409, 'project_closed')
-      await ctx.projectAssignments.requireMember(
-        client,
-        owner,
-        input.projectId,
-        input.employeeId,
-        target.teamId,
-      )
-    }
-    await ctx.teamAccess.employeeAccounts(client, owner, target.teamId, input.employeeId)
-    const child = await ctx.assignments.direct(
+    if (!project) throw new HttpError(404, 'project_not_found')
+    if (['archived', 'completed'].includes(project.state))
+      throw new HttpError(409, 'project_closed')
+    await ctx.projectAssignments.requireMember(
       client,
       owner,
-      target.teamId,
+      input.projectId,
       input.employeeId,
-      input.title,
-      { kind: 'handoff', projectId: input.projectId, goal: input.goal, criteria: input.criteria },
+      target.teamId,
     )
-    const id = child.brief!.id
-    await client.query(
-      'INSERT INTO work_handoffs(id,workspace_id,source_task,child_task)VALUES($1,$2,$3,$4)',
-      [id, owner.workspace.id, source.taskId, child.taskId],
-    )
-    const edition = await addEdition(ctx, client, owner, source, id, input.share, null)
-    await holdSource(client, owner, task, source.state)
-    await event(client, id, 'assigned', input.goal, actor(owner))
-    return { id, childTask: child.taskId, sourceTask: task, edition, revision: 1 }
-  })
+  }
+  await ctx.teamAccess.employeeAccounts(client, owner, target.teamId, input.employeeId)
+  const child = await ctx.assignments.direct(
+    client,
+    owner,
+    target.teamId,
+    input.employeeId,
+    input.title,
+    { kind: 'handoff', projectId: input.projectId, goal: input.goal, criteria: input.criteria },
+    undefined,
+    sender
+      ? { kind: 'employee', employeeId: reviewer === 'recipient' ? input.employeeId : sender }
+      : { kind: 'owner' },
+  )
+  const id = child.brief!.id
+  await client.query(
+    'INSERT INTO work_handoffs(id,workspace_id,source_task,child_task,sender_employee)VALUES($1,$2,$3,$4,$5)',
+    [id, owner.workspace.id, source.taskId, child.taskId, sender],
+  )
+  const edition = await addEdition(ctx, client, owner, source, id, input.share, sender)
+  await holdSource(client, owner, source.taskId, source.state)
+  await event(
+    client,
+    id,
+    'assigned',
+    input.goal,
+    sender ? { kind: 'employee', id: sender } : actor(owner),
+  )
+  return { id, childTask: child.taskId, sourceTask: source.taskId, edition, revision: 1 }
 }
 export function change(
   ctx: Context,

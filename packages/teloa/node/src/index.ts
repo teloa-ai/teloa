@@ -32,6 +32,7 @@ import {
   evidenceWaitCapability,
   handoffFilesCapability,
   handoffMaterialCapability,
+  employeeHandoffCapability,
   teamWorkCapability,
   teamActionCapability,
 } from '@teloa/protocol/node'
@@ -135,6 +136,7 @@ export class TeloaNode {
               evidenceWaitCapability,
               handoffFilesCapability,
               handoffMaterialCapability,
+              employeeHandoffCapability,
             ]
           : []),
       ],

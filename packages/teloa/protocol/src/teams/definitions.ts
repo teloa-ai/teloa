@@ -222,6 +222,7 @@ export const teamHandoffRule = z
     key,
     title,
     description: text,
+    criteria: text.max(4000).optional(),
     sender: employeeTemplateRef,
     target: z.strictObject({
       team: z.strictObject({ source: key, key }),
@@ -267,6 +268,17 @@ export const bindHandoffRule = z.strictObject({
   expectedRevision: z.int().positive(),
   employeeId: z.uuid().nullable(),
 })
+export interface HandoffRuleOffer {
+  key: string
+  revision: number
+  title: string
+  goal: string
+  criteria: string
+  recipient: string
+  bound: boolean
+  reviewer: TeamHandoffRule['reviewer']
+  sharing: TeamHandoffRule['sharing']
+}
 export interface HandoffRuleCandidate {
   id: string
   name: string

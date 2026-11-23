@@ -64,6 +64,7 @@ export class TeamWorkRuns {
           pick,
           this.ctx.nodes?.supportsEvidenceWait(pick.nodeId) ?? false,
           this.ctx.nodes?.supportsMaterialRequests(pick.nodeId) ?? false,
+          this.ctx.nodes?.supportsEmployeeHandoffs(pick.nodeId) ?? false,
         )
         if (handoffFiles.length && !this.ctx.nodes?.supportsHandoffFiles(pick.nodeId))
           throw new HttpError(409, 'handoff_files_node_required')
@@ -166,12 +167,15 @@ export class TeamWorkRuns {
       const { task, model } = await turnScope(this.ctx, client, owner, row)
       const supportsWait = this.ctx.nodes?.supportsEvidenceWait(row.node_id!) ?? false
       const supportsMaterial = this.ctx.nodes?.supportsMaterialRequests(row.node_id!) ?? false
+      const supportsHandoffs = this.ctx.nodes?.supportsEmployeeHandoffs(row.node_id!) ?? false
       if (
         row.issued_at &&
-        ((row.wait_gaps && !supportsWait) || (row.material_handoff && !supportsMaterial))
+        ((row.delegation_rules && !supportsHandoffs) ||
+          (row.wait_gaps && !supportsWait) ||
+          (row.material_handoff && !supportsMaterial))
       )
         throw new HttpError(409, 'turn_capability_changed')
-      const { prompt, waitFor, handoffFiles, materialRequestFor, materialEdition } =
+      const { prompt, waitFor, handoffFiles, materialRequestFor, materialEdition, offers } =
         await turnPrompt(
           this.ctx,
           client,
@@ -180,6 +184,7 @@ export class TeamWorkRuns {
           row,
           row.issued_at ? !!row.wait_gaps : supportsWait,
           row.issued_at ? !!row.material_handoff : supportsMaterial,
+          row.issued_at ? !!row.delegation_rules : supportsHandoffs,
         )
       if (handoffFiles.length && !this.ctx.nodes?.supportsHandoffFiles(row.node_id!))
         throw new HttpError(409, 'handoff_files_node_required')
@@ -212,6 +217,7 @@ export class TeamWorkRuns {
           taskId: row.task_id,
           purpose: row.purpose,
           ...(waitFor ? { evidenceWaitFor: waitFor } : {}),
+          ...(offers ? { handoffRequestFor: task.taskId } : {}),
           ...(materialRequestFor ? { materialRequestFor } : {}),
           ...(handoffFiles.length ? { handoffFiles } : {}),
           model: {
@@ -244,7 +250,7 @@ export class TeamWorkRuns {
             )
           : await seal(model.secret)
       await client.query(
-        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6 WHERE id=$1",
+        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7 WHERE id=$1",
         [
           id,
           digest,
@@ -252,6 +258,7 @@ export class TeamWorkRuns {
           waitFor,
           materialRequestFor,
           materialRequestFor ? materialEdition : null,
+          offers ? JSON.stringify(offers) : null,
         ],
       )
       if (!row.issued_at && handoffFiles.length)
@@ -287,6 +294,29 @@ export class TeamWorkRuns {
         const owner = { userId: turn.owner, workspace: { id: turn.workspace_id } }
         const { task } = await turnScope(this.ctx, client, owner, turn)
         const answer = workAnswer.parse(turn.answer)
+        if (answer.action === 'request-team-handoff') {
+          if (
+            turn.purpose !== 'submit' ||
+            turn.delegation_rules === null ||
+            turn.task_id !== answer.taskId
+          )
+            throw new HttpError(403, 'handoff_turn_mismatch')
+          await this.ctx.handoffDelegation.propose(
+            client,
+            owner,
+            task,
+            turn.id,
+            turn.delegation_rules,
+            answer,
+          )
+          await client.query(
+            "UPDATE work_turns SET status='done',reason='handoff_requested',answer=NULL,decided_at=clock_timestamp() WHERE id=$1",
+            [turn.id],
+          )
+          await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
+          await signalTurn(client, turn.id)
+          return true
+        }
         if (answer.action === 'request-handoff-material') {
           if (turn.material_handoff !== answer.handoffId || turn.material_edition === null)
             throw new HttpError(403, 'handoff_turn_mismatch')
@@ -347,7 +377,7 @@ export class TeamWorkRuns {
         await this.ctx.workDeliveries.apply(
           client,
           owner,
-          turn.team_id,
+          task.teamId,
           turn.task_id,
           { kind: 'employee', id: turn.employee_id },
           command,

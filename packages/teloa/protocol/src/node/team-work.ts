@@ -1,10 +1,12 @@
 import { z } from 'zod'
 import { moneyAmount } from '../records/metering.ts'
+import { employeeHandoffRequest } from '../records/handoffs.ts'
 import { workReport } from '../records/delivery.ts'
 import { proposedAction } from '../records/actions.ts'
 import { secretSource } from '../teams/bindings.ts'
 export const teamWorkCapability = 'team-work'
 export const evidenceWaitCapability = 'wait-for-evidence'
+export const employeeHandoffCapability = 'employee-handoff-v1'
 export const handoffFilesCapability = 'handoff-files-v1'
 export const handoffMaterialCapability = 'handoff-material-request-v1'
 const id = z.uuid()
@@ -37,6 +39,7 @@ export const teamWorkInput = z.strictObject({
   purpose: z.enum(['submit', 'review']),
   handoffFiles: z.array(handoffFile).optional(),
   materialRequestFor: id.optional(),
+  handoffRequestFor: id.optional(),
   evidenceWaitFor: z.array(id).min(1).optional(),
   expiresAt: z.iso.datetime(),
   model: runtimeModel,
@@ -50,6 +53,7 @@ export const teamWorkInput = z.strictObject({
 })
 export type TeamWorkInput = z.infer<typeof teamWorkInput>
 export const workAnswer = z.discriminatedUnion('action', [
+  employeeHandoffRequest,
   z.strictObject({
     action: z.literal('request-handoff-material'),
     handoffId: id,
@@ -86,7 +90,10 @@ export function answerMatchesTurn(
   purpose: TeamWorkInput['purpose'],
   evidenceWaitFor?: readonly string[] | null,
   materialRequestFor?: string | null,
+  handoffRequestFor?: string | null,
 ) {
+  if (answer.action === 'request-team-handoff')
+    return purpose === 'submit' && answer.taskId === handoffRequestFor
   if (answer.action === 'request-handoff-material')
     return purpose === 'submit' && answer.handoffId === materialRequestFor
   if (answer.action === 'wait-for-evidence')

@@ -34,4 +34,6 @@
 
 接手员工申请补证、资料更新提醒和撤回后的版本选择已通过浏览器及团队 Node 验证。[补证与来源变化](../../../openspec/changes/integrate-community-backend/verification.md#r06-接手员工申请补证与来源变化--2026-11-23)
 
+员工按规则派活、规则外由本人决定、派出员工跨团队验收和明确配置自验的运行证据见[员工交接联验](../../../openspec/changes/integrate-community-backend/verification.md#r06-员工派活与跨团队验收--2026-11-23)。
+
 任务的八种状态、由我接手及验收时存为技能、任务模板或持续计划，沿用产品 2.6、5.3 和 7.6。实施时确定可核对条件的具体写法，验证证据访问、补证和退回后再提交、验收权限及版本追溯。具体业务字段由团队定义。开发者评估 AI 研判质量的办法见 [B8 核验与质量判断](../core/b8-evaluation/evidence-and-acceptance.md)。

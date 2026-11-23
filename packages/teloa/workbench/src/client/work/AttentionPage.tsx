@@ -22,6 +22,7 @@ import { WorkApproval } from '../conversation/approval/WorkApproval.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { TaskCompletion } from './TaskCompletion.tsx'
 import { directoryLink } from './directory-route.ts'
+import { HandoffDecision } from './handoffs/HandoffDecision.tsx'
 import { WorkBudgetPanel } from './WorkBudgetPanel.tsx'
 import directory from '../DirectoryPane.module.css'
 import css from './TaskPage.module.css'
@@ -120,32 +121,46 @@ export default function AttentionPage({
       refresh,
       clear: onSessionRefresh,
       notice: (n) => {
-        if (n.type === 'reset' || (n.type === 'change' && n.change.kind === 'attentionChanged'))
+        if (
+          n.type === 'reset' ||
+          (n.type === 'change' &&
+            (n.change.kind === 'attentionChanged' || n.change.kind === 'workChanged'))
+        )
           refresh()
       },
     })
     feed.watch([])
     return () => feed.close()
   }, [owner, refresh, onSessionRefresh])
+  useEffect(() => {
+    if (
+      data &&
+      selected?.sourceKind === 'employee-handoff' &&
+      !data.items.some((item) => item.id === selected.id)
+    )
+      setSelected(null)
+  }, [data, selected])
   const items = data?.items ?? [],
     categories = [...new Set(items.map((i) => i.category))]
   const active = categories.includes(filter) ? filter : 'all'
   const label = (kind: string) =>
-    kind === 'handoff-source'
-      ? t('workHandoff.sourceChanges')
-      : kind === 'handoff-material'
-        ? t('workHandoff.request')
-        : kind === 'project-leader'
-          ? t('project.staffing.chooseLeader')
-          : kind === 'approval'
-            ? t('attention.approval')
-            : kind === 'review'
-              ? t('attention.review')
-              : kind === 'quota'
-                ? locale.startsWith('zh')
-                  ? '额度'
-                  : 'Budget'
-                : kind
+    kind === 'employee-handoff'
+      ? t('handoffDecision.title')
+      : kind === 'handoff-source'
+        ? t('workHandoff.sourceChanges')
+        : kind === 'handoff-material'
+          ? t('workHandoff.request')
+          : kind === 'project-leader'
+            ? t('project.staffing.chooseLeader')
+            : kind === 'approval'
+              ? t('attention.approval')
+              : kind === 'review'
+                ? t('attention.review')
+                : kind === 'quota'
+                  ? locale.startsWith('zh')
+                    ? '额度'
+                    : 'Budget'
+                  : kind
   const stamp = (item: AttentionEntry) =>
     item.createdAt
       ? dateTime(item.createdAt, {
@@ -299,6 +314,14 @@ export default function AttentionPage({
                   </dd>
                 </div>
               </dl>
+              {selected.sourceKind === 'employee-handoff' && (
+                <HandoffDecision
+                  key={selected.sourceId}
+                  id={selected.sourceId}
+                  revision={revision}
+                  refresh={refresh}
+                />
+              )}
               {selected.sourceKind === 'tool-approval' && (
                 <ApprovalDetail id={selected.sourceId} revision={revision} refresh={refresh} />
               )}

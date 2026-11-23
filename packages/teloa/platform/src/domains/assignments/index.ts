@@ -100,6 +100,7 @@ export class Assignments {
     title: string,
     brief: Omit<DirectWorkBrief, 'id'>,
     budget?: AssignmentBudget,
+    reviewer: ReviewMethod = { kind: 'owner' },
   ) {
     const id = randomUUID()
     await client.query(
@@ -116,10 +117,10 @@ export class Assignments {
         templateVersionId: null,
         employeeId,
         title,
-        reviewer: { kind: 'owner' },
+        reviewer,
       },
       undefined,
-      true,
+      reviewer.kind === 'owner',
       budget,
     )
   }

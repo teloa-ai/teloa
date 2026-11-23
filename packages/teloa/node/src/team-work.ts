@@ -104,7 +104,15 @@ export async function performTeamTurn(
     const trimmed = result.trim()
     const json = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed)?.[1] ?? trimmed
     const answer = workAnswer.parse(JSON.parse(json))
-    if (!answerMatchesTurn(answer, input.purpose, input.evidenceWaitFor, input.materialRequestFor))
+    if (
+      !answerMatchesTurn(
+        answer,
+        input.purpose,
+        input.evidenceWaitFor,
+        input.materialRequestFor,
+        input.handoffRequestFor,
+      )
+    )
       throw new Error('Unexpected work answer')
     record({ kind: 'workAnswer', answer, usage, meter: meter() })
   } catch {

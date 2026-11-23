@@ -9,6 +9,11 @@ export function RuleDetails({ rule }: { rule: TeamHandoffRule }) {
   return (
     <div>
       <p>{rule.description}</p>
+      {rule.criteria && (
+        <p>
+          {t('project.staffing.criteria')} · {rule.criteria}
+        </p>
+      )}
       <div className={css.handoff}>
         <strong>{rule.sender.key}</strong>
         <ArrowRight size={16} />

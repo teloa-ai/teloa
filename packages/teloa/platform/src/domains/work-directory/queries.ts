@@ -18,6 +18,7 @@ export const tasks = `SELECT t.id,t.title,t.state,d.id AS "teamId",d.name AS "te
   LEFT JOIN LATERAL (SELECT n.id,n.category FROM attention_entries n JOIN (
     SELECT 'work-report' AS kind,rv.id FROM work_report_versions rv WHERE rv.task_id=t.id
     UNION ALL SELECT 'work-quota',u.id FROM work_turns u WHERE u.task_id=t.id
+    UNION ALL SELECT 'employee-handoff',i.turn_id FROM work_handoff_intents i WHERE i.source_task=t.id
     UNION ALL SELECT 'handoff-material',h.id FROM work_handoffs h WHERE h.source_task=t.id
     UNION ALL SELECT 'handoff-source',u.id FROM work_handoff_source_updates u JOIN work_handoffs h ON h.id=u.handoff_id WHERE h.source_task=t.id
     UNION ALL SELECT 'tool-approval',pr.id FROM executions e JOIN work_operations o ON o.execution_id=e.id JOIN work_approvals pr ON pr.operation_id=o.id WHERE e.task_id=t.id
