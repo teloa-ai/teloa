@@ -2,7 +2,7 @@
 
 [B2 总览](../b2-authorization-and-approval.md) · [工具审批](tool-approval.md) · [产品依据](../../../product-concepts-and-boundaries.md)
 
-状态：B2-D01 原则已确认（2026-11-17），运行实现未开始；确认来源见 B2 总览。
+B2-D01 于 2026-11-17 确认。已验证的资料编辑和团队授权见[资料授权、任务引用和团队改稿](../../../../openspec/changes/integrate-community-backend/verification.md#2026-11-23--r06-资料授权任务引用和团队改稿)。资源制作与采用进度见 [R06 任务](../../../../openspec/changes/integrate-community-backend/tasks.md#6-r06-助手知识与协作)。
 
 ## 工具能力与目标范围一起检查
 

@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品依据](../../product-concepts-summary.md) · [决议索引](../decisions.md) · [工具授权与审批时序图](../diagrams/tool-approval.md)
 
-架构状态：**五项原则已定稿，运行实现未开始（2026-11-17）**。只确定大方向；字段、接口和执行检查随具体功能设计，不预先建设完整策略或审批平台。
+五项原则于 2026-11-17 定稿。当前已验证团队应用经本人批准后执行，以及私人助手在单独委托内审核已核验的工具。其他资源与入口的进度按各自的实施批次记录。[团队动作与本人批准](../../../openspec/changes/integrate-community-backend/verification.md#r04-团队应用批准与回执核对--2026-11-22) · [工具代批联验](../../../openspec/changes/integrate-community-backend/verification/delegated-tool-approvals.md)
 
 前置议题：[A4](../foundation/a4-identity-and-tenancy.md)、[A5](../foundation/a5-security-foundation.md)、[B1](b1-resource-versioning.md)。
 

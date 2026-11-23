@@ -234,6 +234,22 @@ test(
     const read = async (path, id) =>
       (await json('GET', path + '/actions')).calls.find((x) => x.operationId === id)
     assert.equal(entry.approval, 'pending')
+    assert.equal(
+      (await json('GET', '/api/approvals/' + entry.approvalId + '/delegation')).eligible,
+      false,
+    )
+    assert.equal(
+      (
+        await api('POST', '/api/approvals/' + entry.approvalId + '/delegation', {
+          requestId: randomUUID(),
+          digest: entry.digest,
+          criteria: '本人专批事项',
+          scope: 'record',
+          expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        })
+      ).status,
+      403,
+    )
     assert.equal(entry.source.connection, original.name)
     assert.equal(entry.source.recordVersionId, lost.recordVersionId)
     assert.equal(entry.parameters.source.externalId, lost.externalId)

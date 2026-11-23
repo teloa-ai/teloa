@@ -24,6 +24,7 @@ import {
   verifyCatalogBytes,
 } from './market-directory.ts'
 export { parseTeamDocument, validateHandoffRules } from './manifest.ts'
+export { verifyCatalogBytes } from './market-directory.ts'
 export type { ParsedPackage, ResourceVersion } from './manifest.ts'
 
 export type CatalogOptions = { directory?: string; indexUrl?: string; publicKey?: string }
@@ -92,6 +93,9 @@ export class TeamCatalog {
   private async bundled() {
     return parseIndex(await readFile(join(this.root, 'index.json'), 'utf8'))
   }
+  async verificationKey() {
+    return this.options.publicKey ?? readFile(join(this.root, 'catalog-public.pem'), 'utf8')
+  }
   private async active(
     bundled: ReturnType<typeof parseIndex>,
     reader: Pick<PoolClient, 'query'> = this.db.pool,
@@ -110,7 +114,7 @@ export class TeamCatalog {
     const [bytes, signature, publicKey] = await Promise.all([
       fetchBytes(url, 5 * 1024 * 1024),
       fetchBytes(signatureUrl, 512),
-      this.options.publicKey ?? readFile(join(this.root, 'catalog-public.pem'), 'utf8'),
+      this.verificationKey(),
     ])
     verifyCatalogBytes(bytes, signature, publicKey)
     let document

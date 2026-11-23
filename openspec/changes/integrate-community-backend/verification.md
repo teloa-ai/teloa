@@ -435,3 +435,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R08 对外派活与按版交付
 
 [2026-11-23 的 SDK、回调及工作台联验](verification/external-employee-work.md)记录了同号重试、并发、按版开放、撤权与网页续办。
+
+## R06 私人助手代批员工工具申请
+
+[委托建立、实际审批与撤销联验](verification/delegated-tool-approvals.md)记录了员工和助手各自所在的 Node、批准前后的目标写入次数，以及本人接手同一申请时保留的决定记录。

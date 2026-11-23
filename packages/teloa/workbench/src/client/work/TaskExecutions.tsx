@@ -8,6 +8,7 @@ import type {
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { ExecutionDiagnostics } from '../models/ExecutionDiagnostics.tsx'
+import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
 import css from './TaskPage.module.css'
 
 function ExecutionDetail({
@@ -32,6 +33,8 @@ function ExecutionDetail({
   )
   const operation = useBusinessRead<BackgroundRecord>(
     run.approvalId ? '/api/approvals/' + run.approvalId : null,
+    revision,
+    true,
   )
   return (
     <div className={css.block} data-execution-detail={run.id}>
@@ -85,6 +88,9 @@ function ExecutionDetail({
               {operation.data.tool.target} · {operation.data.receipt ?? operation.data.reason}
             </p>
             <code>{operation.data.digest}</code>
+            {operation.data.source?.requestedBy.kind === 'employee' && (
+              <DelegatedApproval record={operation.data} revision={revision} />
+            )}
           </section>
         ) : (
           <RequestStatus error={operation.error} />

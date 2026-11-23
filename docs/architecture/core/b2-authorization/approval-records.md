@@ -2,7 +2,7 @@
 
 [B2 总览](../b2-authorization-and-approval.md) · [助手代批](delegated-approval.md) · [B7 可观测性](../b7-observability-and-audit.md)
 
-状态：B2-D05 原则已确认（2026-11-17），运行实现未开始；确认来源见 B2 总览。
+B2-D05 于 2026-11-17 确认。工具申请详情可核对本人和助手的决定、对应参数摘要及目标应用回执。[已验范围](../../../../openspec/changes/integrate-community-backend/verification/delegated-tool-approvals.md)
 
 ## 留下能说明决定的记录
 

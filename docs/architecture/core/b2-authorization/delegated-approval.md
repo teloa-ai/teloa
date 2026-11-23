@@ -2,7 +2,7 @@
 
 [B2 总览](../b2-authorization-and-approval.md) · [批准有效性](approval-lifecycle.md) · [必要记录](approval-records.md)
 
-状态：B2-D03 原则已确认（2026-11-17），运行实现未开始；确认来源见 B2 总览。
+B2-D03 于 2026-11-17 确认。已联验员工申请、本人限定范围、私人助手审核、外部回执与撤销。[用户操作](../../../teams/delegated-approvals.md) · [联验范围](../../../../openspec/changes/integrate-community-backend/verification/delegated-tool-approvals.md)
 
 ## 代批权单独授予
 

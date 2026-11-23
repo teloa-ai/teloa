@@ -18,6 +18,7 @@ export {
   selection,
   executionPlaceFor,
   defaultAssistantEnvironment,
+  primaryAssistantEnvironment,
   directoryFor,
   workspaceTarget,
 } from './selection.ts'

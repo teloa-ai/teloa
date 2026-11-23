@@ -10,7 +10,10 @@ import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
 import { NodeJournal } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity, controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
 
-export async function protocolFixture(t, { catalog, pairAssistant = true } = {}) {
+export async function protocolFixture(
+  t,
+  { catalog, pairAssistant = true, toolAssessmentFile } = {},
+) {
   const dir = await mkdtemp(join(tmpdir(), 'teloa-protocol-'))
   const journal = new NodeJournal(join(dir, 'node.sqlite'))
   let database, ctx, server
@@ -33,6 +36,7 @@ export async function protocolFixture(t, { catalog, pairAssistant = true } = {})
   database = await new PostgreSqlContainer('postgres:16.15-alpine').start()
   ctx = await createPlatform({
     catalog,
+    toolAssessmentFile,
     connectionString: database.getConnectionUri(),
     nodeSigningKey: generateKeyPairSync('ed25519').privateKey,
     contentDirectory: join(dir, 'sealed'),

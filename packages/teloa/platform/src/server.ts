@@ -35,6 +35,9 @@ const identityFile =
   join(homedir(), '.teloa', 'platform', 'node-signing.key')
 const ctx = await createPlatform({
   connectionString,
+  ...(command === 'serve' && process.env.TELOA_REVIEWED_TOOLS_FILE
+    ? { toolAssessmentFile: process.env.TELOA_REVIEWED_TOOLS_FILE }
+    : {}),
   ...(process.env.TELOA_NATIVE_STATE
     ? { nativeStateDirectory: process.env.TELOA_NATIVE_STATE }
     : {}),

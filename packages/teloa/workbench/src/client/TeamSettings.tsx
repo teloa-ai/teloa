@@ -5,6 +5,7 @@ import { BriefingSettings } from './models/Briefings.tsx'
 import { WorkspaceModels } from './models/WorkspaceModels.tsx'
 import { DeviceLocations } from './environments/DeviceLocations.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
+import { ApprovalDelegationSettings } from './conversation/approval/DelegatedApproval.tsx'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { ModelPriceFields } from './ModelPriceFields.tsx'
 import { SettingsLayout } from './SettingsLayout.tsx'
@@ -150,6 +151,7 @@ export default function TeamSettings({
         { id: 'briefings', label: t('workspaceModel.briefing') },
         { id: 'private-memory', label: t('memory.private') },
         { id: 'credentials', label: t('credentialStore.title') },
+        { id: 'approval-delegations', label: t('delegate.title') },
         { id: 'employee-integrations', label: employeeIntegrationSettingsTitle(locale) },
         { id: 'accounts', label: c('账号、模型与连接', 'Accounts, models and connections') },
       ]}
@@ -162,7 +164,9 @@ export default function TeamSettings({
         setNotice('')
       }}
     >
-      {tab === 'employee-integrations' ? (
+      {tab === 'approval-delegations' ? (
+        <ApprovalDelegationSettings />
+      ) : tab === 'employee-integrations' ? (
         <EmployeeIntegrationSettings api={callerApi} />
       ) : tab === 'locations' ? (
         <DeviceLocations />

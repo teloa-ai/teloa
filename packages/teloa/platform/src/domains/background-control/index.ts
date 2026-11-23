@@ -11,7 +11,10 @@ async function status(client: PoolClient, owner: TeamScope): Promise<BackgroundS
   const row = (
     await client.query<BackgroundStatus>(
       `SELECT w.background_paused AS paused,w.background_version AS version,w.background_changed_at AS "changedAt",
-    (SELECT count(*)::int FROM work_turns u WHERE u.workspace_id=w.id AND u.issued_at IS NOT NULL AND u.finished_at IS NULL AND u.status IN ('running','cancelled')) AS "modelCalls",
+    (SELECT count(*)::int FROM work_turns u WHERE u.workspace_id=w.id AND u.issued_at IS NOT NULL AND u.finished_at IS NULL AND u.status IN ('running','cancelled'))
+    +(SELECT count(*)::int FROM delegated_tool_reviews j JOIN conversations v ON v.id=j.conversation_id AND v.workspace_id=w.id
+      JOIN executions e ON e.conversation_id=v.id AND e.request_id=j.approval_id JOIN execution_commands c ON c.execution_id=e.id
+      WHERE c.first_dispatch IS NOT NULL AND e.state IN ('queued','accepted','running')) AS "modelCalls",
     (SELECT count(*)::int FROM work_operations o JOIN executions e ON e.id=o.execution_id JOIN conversations c ON c.id=e.conversation_id WHERE c.workspace_id=w.id AND o.state='issued') AS "applications",
     (SELECT count(*)::int FROM business_collection_ticks t JOIN business_sync_rules r ON r.id=t.rule_id JOIN business_sources s ON s.id=r.source_id JOIN teams tm ON tm.id=s.team_id WHERE tm.workspace_id=w.id AND t.state='reading')
     +(SELECT count(*)::int FROM business_collection_jobs j JOIN node_bindings n ON n.node_id=j.node_id WHERE n.workspace_id=w.id AND j.state='waiting' AND NOT j.manual_request AND j.input_issued_at IS NOT NULL) AS "sourceReads",

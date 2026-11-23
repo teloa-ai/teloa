@@ -135,6 +135,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       application: key.optional(),
       tool: key.optional(),
       confirmation: z.enum(['per-call', 'inherited']),
+      reviewer: z.enum(['owner', 'delegated-with-mandate']).optional(),
       parameters: fields.optional(),
       conditions: z.array(predicate).max(32).optional(),
     }),

@@ -19,6 +19,7 @@ import { projectLink } from '../projects/route.ts'
 import { businessLink } from '../business/route.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { WorkApproval } from '../conversation/approval/WorkApproval.tsx'
+import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { TaskCompletion } from './TaskCompletion.tsx'
 import { directoryLink } from './directory-route.ts'
@@ -86,12 +87,15 @@ function ApprovalDetail({
     <>
       {failure && <p role="alert">{failure}</p>}
       {data.approval === 'pending' ? (
-        <WorkApproval record={data} decide={decide} />
+        <WorkApproval record={data} decide={decide} revision={revision} />
       ) : (
         <p role="status">
           {outcomes[data.approval] ?? data.approval}
           {data.receipt ? ' · ' + data.receipt : ''}
         </p>
+      )}
+      {data.approval !== 'pending' && data.source?.requestedBy.kind === 'employee' && (
+        <DelegatedApproval record={data} revision={revision} />
       )}
     </>
   )

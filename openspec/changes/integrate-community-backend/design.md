@@ -53,6 +53,10 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 
 2026-11-23，对照旧 SDK 的请求级选模和 B6 的员工主模型设置，已请用户决定外部系统能否在每次派活时换模型。当前联验走已配置的员工或工作空间模型。若允许覆盖，调用方可以选哪些模型以及绑定的模型账号，需要在开放该字段前有明确依据。[B6 主模型](../../../docs/architecture/core/b6-models/primary-model.md) · [本轮已验证的 R08 范围](verification/external-employee-work.md)
 
+## R06 外部工具的核验
+
+2026-11-23。按 [B2-D03](../../../docs/architecture/core/b2-authorization/delegated-approval.md)，首个联验样本使用固定版本、固定目标的内部备注应用。平台的核验和用户对员工的具体委托各自留存。是否另外允许用户自行把本机安装的普通工具列入可委托范围，已交用户决定，当前仅实现平台已核验的路径。[联验范围](verification/delegated-tool-approvals.md)
+
 ## Migration Plan
 
 后续从 R01 已有任务开始。每批把可复测输入、实际接口、通过及失败分支、版本组合和结果写入对应验证记录。R05 通过后可交付安全运营闭环，R09 收正式版。各批详细验收在[总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)，待执行项在[任务清单](tasks.md)。升级和恢复演练适用于新架构产生的数据。

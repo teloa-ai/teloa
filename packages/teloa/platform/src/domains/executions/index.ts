@@ -262,6 +262,25 @@ export class Executions {
         }>('SELECT * FROM execution_commands WHERE execution_id=$1 ORDER BY id LIMIT 1', [id])
       ).rows[0]
       if (!row) return
+      if (row.payload.questionOnly) {
+        const review = (
+          await client.query<{ active: boolean }>(
+            `SELECT EXISTS(SELECT 1 FROM active_review_inputs permitted
+          WHERE permitted.approval_id=j.approval_id AND permitted.assistant_environment=$2) AS active
+          FROM delegated_tool_reviews j WHERE j.conversation_id=$1`,
+            [run.conversation_id, b.environmentId],
+          )
+        ).rows[0]
+        if (review && !review.active) {
+          if (row.first_dispatch)
+            return { type: 'reconcile', executionId: id, through: Number(run.through_seq) }
+          await client.query(
+            "UPDATE executions SET state='cancelled',review_reason='delegation_inactive' WHERE id=$1",
+            [id],
+          )
+          return
+        }
+      }
       const capabilityProblem =
         row.payload.questionOnly && !allowQuestion
           ? 'node_question_capability_required'

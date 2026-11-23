@@ -14,6 +14,7 @@ import { selection, defaultAssistantEnvironment } from '../environments/index.ts
 import { appendWorkbenchChange } from '../events/index.ts'
 import { requireTeamIntake } from '../teams/index.ts'
 import type { Database } from '../storage/index.ts'
+import { queueDelegatedReview } from './delegation-state.ts'
 
 export type OwnerScope = { userId: string; workspace: { id: string } }
 type OperationTarget = ToolIdentity & { environment_id: string; node_id: string; team_id: string }
@@ -39,6 +40,8 @@ export const operationRows = `SELECT t.id AS "taskId", e.id AS "executionId", e.
   o.environment_id AS "environmentId", o.parameters, a.expires_at AS "expiresAt", a.note AS "decisionNote",
   o.receipt, o.state AS "operationState", COALESCE(o.grant_id,o.employee_grant_id) AS "grantId", c.owner_id AS "userId", c.workspace_id AS "workspaceId",
   e.node_id AS "nodeId", e.reply_id AS "replyId", e.requested_context_revision AS "requestedContextRevision", (a.expires_at<=clock_timestamp()) AS expired, a.decision_digest AS "decisionDigest",
+  a.delegated_rule AS "delegatedRule",a.decided_by AS "ownerDecision",
+  (a.delegated_rule IS NULL OR EXISTS(SELECT 1 FROM matching_approval_delegations m WHERE m.operation_id=o.id AND m.rule_id=a.delegated_rule)) AS "delegationValid",
   (n.revoked_at IS NULL AND CASE WHEN o.employee_grant_id IS NULL THEN g.id IS NOT NULL AND g.revoked_at IS NULL ELSE COALESCE(rights.may_write,false) END) AS authorized,
   (n.revoked_at IS NULL AND CASE WHEN o.employee_grant_id IS NULL THEN g.id IS NOT NULL AND g.revoked_at IS NULL ELSE COALESCE(rights.may_inspect,false) END) AS "lookupAuthorized"
   FROM work_operations o JOIN executions e ON e.id=o.execution_id JOIN work_tasks t ON t.id=e.task_id
@@ -55,6 +58,9 @@ export type HeldOperation = BackgroundRecord & {
   replyId: string
   expired: boolean
   decisionDigest: string | null
+  delegatedRule: string | null
+  ownerDecision: string | null
+  delegationValid: boolean
   authorized: boolean
   lookupAuthorized: boolean
 }
@@ -81,6 +87,11 @@ function publicRecord(row: HeldOperation): BackgroundRecord {
   } = row
   return {
     ...(row.source ? { source: row.source } : {}),
+    ...(row.delegatedRule
+      ? { decidedBy: 'assistant' as const }
+      : row.ownerDecision
+        ? { decidedBy: 'owner' as const }
+        : {}),
     taskId,
     executionId,
     workflowId,
@@ -135,6 +146,13 @@ export async function workflowNotice(
   ])
 }
 export async function lockOperation(client: PoolClient, executionId: string) {
+  // A concurrent withdrawal must finish before the decision or the final write admission reads its authority.
+  await client.query(
+    `SELECT d.id FROM delegated_tool_reviews j JOIN approval_delegations d ON d.id=j.rule_id
+    JOIN reviewed_application_tools cap ON cap.id=d.assessment_id JOIN work_approvals a ON a.id=j.approval_id
+    JOIN work_operations o ON o.id=a.operation_id WHERE o.execution_id=$1 FOR SHARE OF d,cap`,
+    [executionId],
+  )
   await client.query(
     'SELECT g.id FROM work_operations o JOIN tool_grants g ON g.id=o.grant_id WHERE o.execution_id=$1 FOR SHARE OF g',
     [executionId],
@@ -153,6 +171,39 @@ export async function lockOperation(client: PoolClient, executionId: string) {
     )
   ).rows[0]
   if (!row) throw new HttpError(404, 'operation_not_found')
+  if (
+    row.delegatedRule &&
+    !row.delegationValid &&
+    row.approval === 'approved' &&
+    ['waiting', 'ready'].includes(row.operationState)
+  ) {
+    // Nothing was sent to the target. Keep the same operation and command for a fresh owner decision.
+    await client.query(
+      "UPDATE work_approvals SET state='pending',delegated_rule=NULL,decided_at=NULL,decision_digest=NULL,note=NULL WHERE id=$1",
+      [row.approvalId],
+    )
+    await client.query(
+      "UPDATE delegated_tool_reviews SET state='referred',reason='delegation_inactive',finished_at=clock_timestamp() WHERE approval_id=$1",
+      [row.approvalId],
+    )
+    await client.query('UPDATE attention_entries SET resolved_at=NULL WHERE id=$1', [
+      row.approvalId,
+    ])
+    if (row.operationState === 'ready')
+      await client.query('UPDATE work_operations SET held_by_pause=true WHERE id=$1', [
+        row.operationId,
+      ])
+    await appendWorkbenchChange(client, row.workspaceId, { kind: 'attentionChanged' })
+    await workflowNotice(client, row.executionId, 'refresh')
+    return {
+      ...row,
+      approval: 'pending',
+      delegatedRule: null,
+      decisionNote: null,
+      decisionDigest: null,
+      delegationValid: true,
+    }
+  }
   return row
 }
 
@@ -368,6 +419,7 @@ export class ApprovalStore {
       "INSERT INTO attention_entries(id,owner_id,workspace_id,source_kind,source_id,category,title) VALUES($1,$2,$3,'tool-approval',$1,'approval',$4)",
       [approvalId, scope.userId, scope.workspace.id, input.title],
     )
+    if (team?.origin.kind === 'employee') await queueDelegatedReview(client, approvalId)
     await appendWorkbenchChange(client, scope.workspace.id, { kind: 'attentionChanged' })
     await workflowNotice(client, executionId, 'start')
     const row = await lockOperation(client, executionId)
@@ -419,36 +471,71 @@ export class ApprovalStore {
       ).rows[0]
       if (!record) throw new HttpError(404, 'approval_not_found')
       const row = await lockOperation(client, record.execution_id)
-      if (input.digest !== row.digest || freshDigest(row) !== input.digest)
-        throw new HttpError(409, 'approval_scope_changed')
-      if (row.approval === input.decision) {
-        if (row.decisionNote !== input.note) throw new HttpError(409, 'decision_conflict')
-        return publicRecord(row)
-      }
-      const revoking = input.decision === 'revoked' && row.approval === 'approved'
-      if (row.approval !== 'pending' && !revoking) throw new HttpError(409, 'decision_conflict')
+      return this.recordDecision(client, row, input, null)
+    })
+  }
+  /** The private review worker calls this only with its durably received answer. Web routes always act as the signed-in owner. */
+  async recordDecision(
+    client: PoolClient,
+    row: HeldOperation,
+    input: ApprovalDecision,
+    delegatedRule: string | null,
+  ) {
+    const id = row.approvalId,
+      actor = delegatedRule ? null : row.userId
+    if (delegatedRule) {
+      const valid = await client.query(
+        `SELECT j.approval_id FROM delegated_tool_reviews j
+          JOIN matching_approval_delegations m ON m.rule_id=j.rule_id AND m.operation_id=$4
+          WHERE j.approval_id=$1 AND j.rule_id=$2 AND j.digest=$3 AND j.state='reviewing' FOR UPDATE OF j`,
+        [id, delegatedRule, input.digest, row.operationId],
+      )
       if (
-        input.decision === 'approved' &&
-        (row.expired || !row.authorized || !row.lookupAuthorized)
+        !valid.rowCount ||
+        row.approval !== 'pending' ||
+        row.expired ||
+        !row.authorized ||
+        !row.lookupAuthorized ||
+        input.decision === 'revoked'
       )
-        throw new HttpError(409, 'approval_inactive')
-      if (input.decision === 'approved' && separateParameters(row))
-        await this.files.verifyParameters(client, row.executionId, row.operationId, row.parameters)
+        throw new HttpError(409, 'delegation_inactive')
+    }
+    if (input.digest !== row.digest || freshDigest(row) !== input.digest)
+      throw new HttpError(409, 'approval_scope_changed')
+    if (row.approval === input.decision) {
+      if (row.decisionNote !== input.note) throw new HttpError(409, 'decision_conflict')
+      return publicRecord(row)
+    }
+    const revoking = input.decision === 'revoked' && row.approval === 'approved'
+    if (row.approval !== 'pending' && !revoking) throw new HttpError(409, 'decision_conflict')
+    if (input.decision === 'approved' && (row.expired || !row.authorized || !row.lookupAuthorized))
+      throw new HttpError(409, 'approval_inactive')
+    if (input.decision === 'approved' && separateParameters(row))
+      await this.files.verifyParameters(client, row.executionId, row.operationId, row.parameters)
+    await client.query(
+      'INSERT INTO approval_decisions(id,approval_id,decision,digest,actor_id,note,delegated_rule) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [randomUUID(), id, input.decision, input.digest, actor, input.note, delegatedRule],
+    )
+    await client.query(
+      'UPDATE work_approvals SET state=$2,decided_by=$3,decided_at=now(),decision_digest=$4,note=$5,delegated_rule=$6 WHERE id=$1',
+      [id, input.decision, actor, input.digest, input.note, delegatedRule],
+    )
+    if (delegatedRule)
       await client.query(
-        'INSERT INTO approval_decisions(id,approval_id,decision,digest,actor_id,note) VALUES($1,$2,$3,$4,$5,$6)',
-        [randomUUID(), id, input.decision, input.digest, scope.userId, input.note],
+        'UPDATE delegated_tool_reviews SET state=$2,reason=$3,finished_at=clock_timestamp() WHERE approval_id=$1',
+        [id, input.decision, input.note],
       )
+    else
       await client.query(
-        'UPDATE work_approvals SET state=$2,decided_by=$3,decided_at=now(),decision_digest=$4,note=$5 WHERE id=$1',
-        [id, input.decision, scope.userId, input.digest, input.note],
-      )
-      await client.query(
-        'UPDATE attention_entries SET resolved_at=COALESCE(resolved_at,now()) WHERE id=$1',
+        "UPDATE delegated_tool_reviews SET state='superseded',reason='owner_decided',finished_at=clock_timestamp() WHERE approval_id=$1 AND state IN ('queued','reviewing')",
         [id],
       )
-      await appendWorkbenchChange(client, scope.workspace.id, { kind: 'attentionChanged' })
-      await workflowNotice(client, row.executionId, 'refresh')
-      return publicRecord(await lockOperation(client, row.executionId))
-    })
+    await client.query(
+      'UPDATE attention_entries SET resolved_at=COALESCE(resolved_at,now()) WHERE id=$1',
+      [id],
+    )
+    await appendWorkbenchChange(client, row.workspaceId, { kind: 'attentionChanged' })
+    await workflowNotice(client, row.executionId, 'refresh')
+    return publicRecord(await lockOperation(client, row.executionId))
   }
 }

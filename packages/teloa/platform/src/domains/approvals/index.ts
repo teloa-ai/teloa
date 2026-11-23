@@ -10,6 +10,7 @@ export {
   workflowNotice,
 } from './store.ts'
 export type { HeldOperation } from './store.ts'
+export { queueDelegatedReview } from './delegation-state.ts'
 
 declare module 'cordis' {
   interface Context {

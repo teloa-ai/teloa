@@ -69,6 +69,7 @@ export async function actionAccess(
       ((await backgroundPaused(client, op.workspaceId)) ||
         op.reason === 'connection_lost_after_permit' ||
         !op.authorized ||
+        !op.delegationValid ||
         op.approval !== 'approved' ||
         op.decisionDigest !== op.digest ||
         op.expired ||

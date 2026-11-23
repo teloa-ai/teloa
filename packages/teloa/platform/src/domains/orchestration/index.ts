@@ -76,6 +76,7 @@ async function settle(
 function stillApproved(row: HeldOperation) {
   return (
     row.authorized &&
+    row.delegationValid &&
     !row.expired &&
     row.approval === 'approved' &&
     row.decisionDigest === row.digest &&
@@ -109,7 +110,12 @@ export async function authorizeOperation(
       executionId: row.executionId,
       operationId: row.operationId,
     }
-    if (terminal.has(row.operationState) || row.operationState === 'waiting') return denied
+    if (
+      terminal.has(row.operationState) ||
+      row.operationState === 'waiting' ||
+      (row.operationState === 'ready' && row.approval === 'pending')
+    )
+      return denied
     const issued = row.operationState === 'issued'
     if (!issued && (await backgroundPaused(client, row.workspaceId))) {
       await client.query('UPDATE work_operations SET held_by_pause=true WHERE id=$1', [

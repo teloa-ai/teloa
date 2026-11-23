@@ -10,6 +10,11 @@ import { nodesPlugin } from './domains/nodes/index.ts'
 import { environmentsPlugin } from './domains/environments/index.ts'
 import { executionsPlugin } from './domains/executions/index.ts'
 import { approvalsPlugin } from './domains/approvals/index.ts'
+import {
+  delegatedApprovalsPlugin,
+  readAssessments,
+  installAssessments,
+} from './domains/delegated-approvals/index.ts'
 import { backgroundControlPlugin } from './domains/background-control/index.ts'
 import { filesPlugin } from './domains/files/index.ts'
 import { catalogPlugin, type CatalogOptions } from './domains/catalog/index.ts'
@@ -90,6 +95,7 @@ export async function createPlatform(options: {
   nodeSigningKey?: KeyObject
   contentDirectory?: string
   catalog?: CatalogOptions
+  toolAssessmentFile?: string
   credentialMasterFile?: string
   nativeStateDirectory?: string
 }) {
@@ -126,6 +132,7 @@ export async function createPlatform(options: {
     ctx.plugin(environmentsPlugin)
     ctx.plugin(terminalsPlugin, options.publicOrigin ? { publicOrigin: options.publicOrigin } : {})
     ctx.plugin(sideChatsPlugin)
+    ctx.plugin(delegatedApprovalsPlugin)
     ctx.plugin(voicePlugin)
     ctx.plugin(trackedMaterialsPlugin)
   }
@@ -156,6 +163,20 @@ export async function createPlatform(options: {
   try {
     await ctx.start()
     await ctx.database.initialize()
+    if (options.toolAssessmentFile) {
+      try {
+        const assessed = await readAssessments(
+          options.toolAssessmentFile,
+          await ctx.teamCatalog.verificationKey(),
+        )
+        await ctx.database.transaction((c) => installAssessments(c, assessed))
+      } catch {
+        // The last verified edition keeps its original expiry. A failed optional import cannot take the workbench offline.
+        console.error(
+          'Reviewed tool catalog was not applied. Check its signature, revision and review IDs.',
+        )
+      }
+    }
     await ctx.database.transaction((c) => indexInstalledMaterials(c))
     if (options.nodeSigningKey) await ctx.nodes.registry.initialize()
     return ctx

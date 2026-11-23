@@ -73,6 +73,15 @@ export async function defaultAssistantEnvironment(client: PoolClient, owner: Tea
     ).rows[0]?.id ?? null
   )
 }
+export async function primaryAssistantEnvironment(client: PoolClient, owner: TeamScope) {
+  const primary = (
+    await client.query<{ id: string }>(
+      'SELECT id FROM main_conversations WHERE workspace_id=$1 AND owner_id=$2 AND is_primary_assistant FOR SHARE',
+      [owner.workspace.id, owner.userId],
+    )
+  ).rows[0]
+  return primary ? (await selection(client, owner, primary.id)).environmentId : null
+}
 export async function executionPlaceFor(
   client: PoolClient,
   owner: TeamScope,

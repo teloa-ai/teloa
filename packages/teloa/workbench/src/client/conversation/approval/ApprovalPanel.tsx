@@ -49,7 +49,10 @@ export function ApprovalPanel({ pending, reason, detail, t }: ApprovalPresentati
     )
       return
     if (event.key !== 'Enter' && event.key !== 'Escape') return
-    if (event.key === 'Enter' && element.closest('button, a[href], [role="button"]') !== null)
+    if (
+      event.key === 'Enter' &&
+      element.closest('button, summary, a[href], [role="button"]') !== null
+    )
       return
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
     event.preventDefault()

@@ -46,6 +46,11 @@ function checkAliases(r: TeamResource) {
       break
     case 'business-action':
       if (
+        r.definition.reviewer === 'delegated-with-mandate' &&
+        (!r.definition.application || r.definition.confirmation !== 'per-call')
+      )
+        invalid('invalid_action_reviewer')
+      if (
         r.definition.parameters &&
         new Set(r.definition.parameters.map((p) => p.key)).size !== r.definition.parameters.length
       )

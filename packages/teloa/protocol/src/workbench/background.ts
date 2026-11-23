@@ -53,5 +53,6 @@ export interface BackgroundRecord {
   parameters: Record<string, unknown>
   expiresAt: string
   decisionNote: string | null
+  decidedBy?: 'owner' | 'assistant'
   receipt: string | null
 }
