@@ -464,6 +464,41 @@ const migrations = [
    CREATE TABLE material_search_passages(document_id uuid NOT NULL, version integer NOT NULL, ordinal integer NOT NULL,
      passage text NOT NULL, PRIMARY KEY(document_id,version,ordinal), FOREIGN KEY(document_id,version) REFERENCES material_versions);`,
   `ALTER TABLE teams ADD COLUMN export_key uuid NOT NULL UNIQUE DEFAULT gen_random_uuid();`,
+  `CREATE TABLE discussion_groups (
+     id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES workspaces, owner_id uuid NOT NULL REFERENCES deployment_users,
+     name text NOT NULL, history_visible boolean NOT NULL DEFAULT false, coordinator_id uuid REFERENCES team_employees,
+     revision integer NOT NULL DEFAULT 0, last_position bigint NOT NULL DEFAULT 0,
+     request_id uuid NOT NULL, input_digest text NOT NULL, UNIQUE(workspace_id,request_id)
+   );
+   CREATE TABLE discussion_members (
+     group_id uuid NOT NULL REFERENCES discussion_groups, employee_id uuid NOT NULL REFERENCES team_employees,
+     joined_after bigint NOT NULL, active boolean NOT NULL, PRIMARY KEY(group_id,employee_id)
+   );
+   CREATE TABLE discussion_changes (
+     group_id uuid NOT NULL REFERENCES discussion_groups,request_id uuid NOT NULL,input_digest text NOT NULL,
+     revision integer NOT NULL, PRIMARY KEY(group_id,request_id)
+   );
+   CREATE TABLE discussion_messages (
+     id uuid PRIMARY KEY, group_id uuid NOT NULL REFERENCES discussion_groups, position bigint NOT NULL,
+     author_id uuid NOT NULL, employee_id uuid REFERENCES team_employees, body text NOT NULL,
+     request_id uuid NOT NULL,input_digest text NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+     UNIQUE(group_id,position), UNIQUE(group_id,request_id), UNIQUE(group_id,id),
+     CHECK(employee_id IS NULL OR employee_id=author_id)
+   );
+   CREATE TABLE discussion_attachments (
+     id uuid PRIMARY KEY,message_id uuid NOT NULL REFERENCES discussion_messages,document_id uuid NOT NULL,version integer NOT NULL,
+     active boolean NOT NULL DEFAULT true,UNIQUE(message_id,document_id,version),FOREIGN KEY(document_id,version) REFERENCES material_versions
+   );
+   CREATE TABLE discussion_task_references (
+     task_id uuid NOT NULL REFERENCES work_assignments,group_id uuid NOT NULL,message_id uuid NOT NULL,
+     active boolean NOT NULL DEFAULT true,PRIMARY KEY(task_id,message_id),
+     FOREIGN KEY(group_id,message_id) REFERENCES discussion_messages(group_id,id)
+   );
+   CREATE TABLE discussion_task_requests (
+     group_id uuid NOT NULL,request_id uuid NOT NULL,task_id uuid NOT NULL,message_id uuid NOT NULL,
+     PRIMARY KEY(group_id,request_id),FOREIGN KEY(task_id,message_id) REFERENCES discussion_task_references,
+     FOREIGN KEY(group_id,message_id) REFERENCES discussion_messages(group_id,id)
+   );`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Plus, Search } from 'lucide-react'
-import { hash } from 'fast-sha256'
+import { checkedBody } from './checked-body.ts'
 import type { CreateMaterial, MaterialDocument, MaterialVersion } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -25,13 +25,6 @@ const locationRef = () => {
   const id = query.get('id') ?? '',
     n = query.get('version') ?? ''
   return { id, version: /^[1-9][0-9]{0,8}$/.test(n) ? Number(n) : 0 }
-}
-function checkedBody(value: MaterialVersion & { body: string }) {
-  const bytes = new TextEncoder().encode(value.body)
-  return (
-    bytes.length === value.bytes &&
-    Array.from(hash(bytes), (b) => b.toString(16).padStart(2, '0')).join('') === value.digest
-  )
 }
 export default function MaterialLibrary() {
   const { t, dateTime } = useI18n()

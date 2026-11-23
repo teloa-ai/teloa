@@ -1,0 +1,302 @@
+import { useState } from 'react'
+import clsx from 'clsx'
+import { ArrowLeft, FileText, Search, Settings2, UsersRound } from 'lucide-react'
+import type { GroupAttachment, GroupDetail, GroupHistoryPage } from '@teloa/protocol'
+import { RequestStatus, scopePath, useBusinessRead } from '../business/read.tsx'
+import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
+import { useI18n } from '../i18n/provider.tsx'
+import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
+import { GroupAttachmentPreview, GroupTaskPicker } from './GroupMessageTools.tsx'
+import { GroupComposer } from './GroupComposer.tsx'
+import { groupLink } from './route.ts'
+import { useGroupWrite } from './use-group-write.ts'
+import css from './CollaborationPage.module.css'
+
+export function GroupDiscussion({
+  group,
+  revision,
+  scope,
+  refresh,
+  settings,
+  showMembers,
+  membersOpen,
+}: {
+  group: GroupDetail
+  revision: number
+  scope: string
+  refresh: () => void
+  settings: () => void
+  showMembers: () => void
+  membersOpen: boolean
+}) {
+  const { t, locale } = useI18n(),
+    root = '/api/groups/' + group.id
+  const [employee, setEmployee] = useState<string | null>(null),
+    [search, setSearch] = useState(''),
+    [query, setQuery] = useState(''),
+    [pages, setPages] = useState<string[]>([])
+  const [openFile, setOpenFile] = useState<GroupAttachment | null>(null),
+    [taskMessage, setTaskMessage] = useState(''),
+    [notice, setNotice] = useState('')
+  const read = useBusinessRead<GroupHistoryPage>(
+    scopePath(root + '/messages', employee, { q: query, before: pages.at(-1) ?? null }),
+    revision,
+  )
+  const write = useGroupWrite(scope)
+  function changeReader(id: string) {
+    setEmployee(id || null)
+    setPages([])
+    setTaskMessage('')
+    setOpenFile(null)
+    setNotice('')
+  }
+  const absent = employee && !group.members.some((m) => m.id === employee)
+  return (
+    <div className={css.discussion}>
+      <header className={css.groupHeader}>
+        <div className={css.heading}>
+          <button
+            type="button"
+            className={clsx(css.iconButton, css.mobileBack)}
+            aria-label={t('collaboration.action.back')}
+            onClick={() => {
+              location.hash = groupLink()
+            }}
+          >
+            <ArrowLeft size={16} />
+          </button>
+          <button
+            type="button"
+            className={clsx(css.avatar, css.groupAvatar)}
+            aria-label={t('collaboration.form.edit')}
+            onClick={settings}
+          >
+            <UsersRound size={16} />
+          </button>
+          <div>
+            <h1>
+              <button type="button" className={css.groupTitle} onClick={settings}>
+                {group.name}
+              </button>
+            </h1>
+            <span className={css.groupContext}>
+              {t('collaboration.members.savedCount', { count: group.members.length + 1 })}
+            </span>
+          </div>
+        </div>
+        <div className={css.actions}>
+          <button
+            type="button"
+            className={css.labelButton}
+            aria-label={t('group.panel.members')}
+            aria-expanded={membersOpen}
+            onClick={showMembers}
+          >
+            <UsersRound size={16} />
+            {group.members.length + 1}
+          </button>
+          <form
+            className={css.messageSearch}
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault()
+              setQuery(search.trim())
+              setPages([])
+            }}
+          >
+            <input
+              aria-label={t('group.messages.search')}
+              placeholder={t('group.messages.search')}
+              value={search}
+              maxLength={240}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <button type="submit" className={css.iconButton} aria-label={t('group.messages.find')}>
+              <Search size={16} />
+            </button>
+          </form>
+          <button
+            type="button"
+            className={css.iconButton}
+            aria-label={t('collaboration.settings.aria')}
+            onClick={settings}
+          >
+            <Settings2 size={16} />
+          </button>
+        </div>
+      </header>
+      <div className={css.discussionBody}>
+        <label className={css.scope}>
+          {t('group.history.reader')}
+          <select
+            aria-label={t('group.history.reader')}
+            value={employee ?? ''}
+            onChange={(e) => changeReader(e.target.value)}
+          >
+            <option value="">{t('collaboration.message.self')}</option>
+            {absent && (
+              <option value={employee!}>{t('collaboration.message.historicalMember')}</option>
+            )}
+            {group.members.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.teamName} · {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <section className={css.transcript} aria-label={t('collaboration.composer.aria')}>
+          <div>
+            {read.data?.hasMore && (
+              <button
+                type="button"
+                className={css.historyButton}
+                onClick={() => setPages([...pages, read.data!.messages[0]!.position])}
+              >
+                {t('group.messages.older')}
+              </button>
+            )}
+            {pages.length > 0 && (
+              <button
+                type="button"
+                className={css.historyButton}
+                onClick={() => setPages(pages.slice(0, -1))}
+              >
+                {t('group.messages.newer')}
+              </button>
+            )}
+            {query && (
+              <button
+                type="button"
+                className={css.historyButton}
+                onClick={() => {
+                  setSearch('')
+                  setQuery('')
+                  setPages([])
+                }}
+              >
+                {t('group.messages.closeSearch')}
+              </button>
+            )}
+          </div>
+          {read.error ? (
+            <p role="alert">{t('group.history.unavailable')}</p>
+          ) : !read.data ? (
+            <RequestStatus />
+          ) : (
+            read.data.messages.map((m) => {
+              const mine = m.author.kind === 'owner',
+                author = mine
+                  ? t('collaboration.message.self')
+                  : (m.author.name ?? t('collaboration.message.historicalMember'))
+              return (
+                <article
+                  key={m.id}
+                  className={clsx(css.message, mine && css.ownMessage)}
+                  data-group-message={m.id}
+                  data-teloa-message-id={m.id}
+                  aria-label={author}
+                  tabIndex={-1}
+                >
+                  {mine ? (
+                    <span className={css.avatar} aria-hidden>
+                      {author.slice(0, 1)}
+                    </span>
+                  ) : (
+                    <EmployeeAvatar size="md" />
+                  )}
+                  <div>
+                    <header>
+                      <strong>{author}</strong>
+                      <time className={css.messageTime} dateTime={m.createdAt}>
+                        {new Date(m.createdAt).toLocaleString(locale)}
+                      </time>
+                    </header>
+                    {m.body && (
+                      <div className={css.markdown}>
+                        <MarkdownPreview markdown={m.body} images={false} />
+                      </div>
+                    )}
+                    {m.attachments.map((a) => (
+                      <div className={css.referenceCard} key={a.id}>
+                        <button type="button" onClick={() => setOpenFile(a)}>
+                          <FileText size={14} />
+                          {a.title} · v{a.version}
+                        </button>
+                        {!employee && (
+                          <button
+                            type="button"
+                            disabled={write.busy}
+                            onClick={async () => {
+                              if (await write.send(root + '/attachments/' + a.id, {}, 'DELETE'))
+                                refresh()
+                            }}
+                          >
+                            {t('group.history.withdraw')}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {!employee && (
+                      <div className={css.messageActions}>
+                        <button
+                          type="button"
+                          className={css.replyButton}
+                          onClick={() => {
+                            setNotice('')
+                            setTaskMessage(m.id)
+                          }}
+                        >
+                          {t('group.history.shareTask')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              )
+            })
+          )}
+          {read.data?.messages.length === 0 && query && <p>{t('group.messages.noResults')}</p>}
+          {write.error && <p role="alert">{write.error}</p>}
+          {notice && <p role="status">{notice}</p>}
+        </section>
+        {!employee && (
+          <GroupComposer
+            group={group}
+            scope={scope}
+            revision={revision}
+            sent={() => {
+              setPages([])
+              setSearch('')
+              setQuery('')
+              refresh()
+            }}
+          />
+        )}
+      </div>
+      {openFile && (
+        <GroupAttachmentPreview
+          root={root}
+          attachment={openFile}
+          employee={employee}
+          revision={revision}
+          close={() => setOpenFile(null)}
+        />
+      )}
+      {taskMessage && !employee && (
+        <GroupTaskPicker
+          root={root}
+          scope={scope}
+          messageId={taskMessage}
+          members={group.members}
+          revision={revision}
+          close={() => setTaskMessage('')}
+          done={() => {
+            setTaskMessage('')
+            setNotice(t('group.history.sharedTask'))
+            refresh()
+          }}
+        />
+      )}
+    </div>
+  )
+}

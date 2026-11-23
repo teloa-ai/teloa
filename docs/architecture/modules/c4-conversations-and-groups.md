@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品原文 2.8](../../product/concepts/teams-and-work.md#28-协作群) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c4-group-history/design.md#决策记录)
 
-**C4 已定稿（2026-11-19），待实施。** 对话归属、工作目录和协调员工的职责沿用产品约定。跨团队协作群只共享明确放入群里的内容和资源。[产品 2.5](../../product/concepts/teams-and-work.md#25-对话) · [跨团队共享](../../product/concepts/teams-and-work.md#21-业务团队)
+**C4 已定稿（2026-11-19）。** 对话归属、工作目录和协调员工的职责沿用产品约定。跨团队协作群只共享明确放入群里的内容和资源。[产品 2.5](../../product/concepts/teams-and-work.md#25-对话) · [跨团队共享](../../product/concepts/teams-and-work.md#21-业务团队)
 
 前置议题：[B3](../core/b3-execution-runtime.md)、[B4](../core/b4-context-and-memory.md)。
 
@@ -17,6 +17,8 @@
 例如，员工周二入群。周三开启群历史后，可以补看周一的讨论。周四关闭后，只能看到周二入群后的消息。如果周五退群、周六重新加入，开关仍关闭时，只能看到周六这次入群后的消息。此时再开启，也可以回看离群期间的群消息。
 
 平台在读取历史、搜索、断线补读和向员工提供群对话上下文时，按同一可见范围返回消息。打开消息里的附件或成果时，另行核对该资源的当前权限。[B0 领域授权](../core/b0-domain-contract.md#可见范围在哪里检查) · [D1 工作台](../entrypoints/d1-workbench-architecture.md#浏览器接口)
+
+群历史、成员设置、资料附件和消息引用已通过平台、Firefox 和员工 Node 联调。[使用协作群](../../teams/group-discussions.md) · [R06 分项验收](../../../openspec/changes/integrate-community-backend/verification.md#r06-协作群历史与任务引用--2026-11-22)
 
 ## 已定节点协作边界
 

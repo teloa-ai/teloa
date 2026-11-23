@@ -190,3 +190,22 @@ export type {
 } from './records/directory.ts'
 export * from './materials/index.ts'
 export * from './teams/export.ts'
+export {
+  newDiscussionGroup,
+  groupSettingsChange,
+  groupPost,
+  groupHistoryQuery,
+  groupReaderQuery,
+  groupTaskReference,
+  type NewDiscussionGroup,
+  type GroupSettingsChange,
+  type GroupPost,
+  type GroupHistoryQuery,
+  type GroupTaskReference,
+  type GroupParticipant,
+  type GroupSummary,
+  type GroupDetail,
+  type GroupAttachment,
+  type GroupMessage,
+  type GroupHistoryPage,
+} from './workbench/groups.ts'

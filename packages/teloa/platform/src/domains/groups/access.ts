@@ -1,0 +1,61 @@
+import type { PoolClient } from 'pg'
+import type { GroupParticipant, GroupSummary } from '@teloa/protocol'
+import { HttpError } from '../http/index.ts'
+import type { TeamScope } from '../teams/index.ts'
+
+export const groupColumns =
+  'g.id,g.name,g.history_visible AS "historyVisible",g.coordinator_id AS "coordinatorId",g.revision'
+export const participantColumns = 'e.id,e.name,t.id AS "teamId",t.name AS "teamName"'
+
+// A member's cursor is the last committed message position at their most recent admission.
+// One predicate serves list, search, catch-up, attachment reads and employee turn input.
+export const visibleGroups = `WITH visible_groups AS (
+ SELECT g.id,CASE WHEN $3::uuid IS NULL OR g.history_visible THEN 0 ELSE member.joined_after END AS floor
+ FROM discussion_groups g LEFT JOIN LATERAL (
+   SELECT m.joined_after FROM discussion_members m JOIN team_employees e ON e.id=m.employee_id
+   JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=g.workspace_id AND NOT t.is_example
+   WHERE m.group_id=g.id AND m.employee_id=$3::uuid AND m.active
+ ) member ON true
+ WHERE g.workspace_id=$1 AND g.owner_id=$2 AND ($3::uuid IS NULL OR member.joined_after IS NOT NULL)
+), visible_messages AS (
+ SELECT m.* FROM discussion_messages m JOIN visible_groups g ON g.id=m.group_id AND m.position>g.floor
+)`
+
+export async function groupRecord(client: PoolClient, owner: TeamScope, id: string, write = false) {
+  const { rows } = await client.query<GroupSummary & { lastPosition: string }>(
+    'SELECT ' +
+      groupColumns +
+      ',g.last_position::text AS "lastPosition" FROM discussion_groups g WHERE g.id::text=$3 AND g.workspace_id=$1 AND g.owner_id=$2 FOR ' +
+      (write ? 'UPDATE' : 'SHARE'),
+    [owner.workspace.id, owner.userId, id],
+  )
+  if (!rows[0]) throw new HttpError(404, 'group_not_found')
+  return rows[0]
+}
+export async function participants(client: PoolClient, owner: TeamScope, ids?: string[]) {
+  return (
+    await client.query<GroupParticipant>(
+      'SELECT ' +
+        participantColumns +
+        ` FROM team_employees e JOIN visible_teams t ON t.id=e.team_id
+    JOIN workspaces w ON w.id=t.workspace_id WHERE w.id=$1 AND w.owner_id=$2 AND NOT t.is_example
+    AND ($3::uuid[] IS NULL OR e.id=ANY($3::uuid[])) ORDER BY t.name,e.name,e.id`,
+      [owner.workspace.id, owner.userId, ids ?? null],
+    )
+  ).rows
+}
+export async function requireGroupView(
+  client: PoolClient,
+  owner: TeamScope,
+  group: string,
+  employee: string | null,
+) {
+  await groupRecord(client, owner, group)
+  const result = await client.query(visibleGroups + ' SELECT id FROM visible_groups WHERE id=$4', [
+    owner.workspace.id,
+    owner.userId,
+    employee,
+    group,
+  ])
+  if (!result.rowCount) throw new HttpError(404, 'group_not_found')
+}

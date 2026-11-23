@@ -208,3 +208,13 @@ Firefox 从发送端团队页预览、下载 JSON，再从空部署的市场导�
 | 验收、补证与看板         | 原看板带入统计时点，用户从缺口钻取到同一个任务和证据版本。部分补齐、全部补齐后接受新版、注明原因结束三个路径都有相应业务记录。已接受的早期版本仍可打开。[看板和补证](../../../tests/community/report-follow-up.test.mjs) · [附件阅读回执](evidence/report-reader.json)                |
 
 干净检出的命令为 `node --test --test-concurrency=2 tests/community/team-example.test.mjs tests/community/team-export.test.mjs tests/community/record-assignments.test.mjs tests/community/work-actions.test.mjs tests/community/report-follow-up.test.mjs tests/community/business-data.test.mjs tests/community/record-delivery.test.mjs`。前端第 2 组另外核对了[骨架的七个入口](../migrate-workbench-interface/evidence/skeleton-pages.md)、[首包的逐页回执](../migrate-workbench-interface/evidence/first-delivery-pages.md)和[团队包跨部署导出、导入](#r05r06-团队包导出与独立接收--2026-11-22)。R06–R09 继续实施，正式社区版发行须另行全量验收。
+
+## R06 协作群历史与任务引用 · 2026-11-22
+
+用两个正式团队和一份合成资料验证 C4。测试同时提交相同建群和发言请求，各产生一条记录。相同请求换内容返回冲突。分页、关键字查找和断线后从旧位置补读均按最近一次入群计算。开关变更立即生效，退出期间无法查询，重新加入后按新的入群起点可见。撤回附件后，即使开放全部历史，旧链接仍返回 404。
+
+员工任务使用独立的 PostgreSQL、Temporal Worker 和配对的 Teloa Node，模型用离线脚本接收平台实际发出的任务输入。用户尝试引用两条消息；在执行前关闭历史，员工最终只收到仍可见且明确引用的一条。输入保留群号、消息号和选段，未引用的同群消息、已失效的旧消息和附件正文均未进入输入。第二次执行前停下 Worker，员工离群后重新加入。重启 Worker 后，同一员工在新的执行中只能拿到重新入群后选定的消息。固定模型的真实联通另见 R01。[平台与 Node 用例](../../../tests/community/discussion-groups.test.mjs)
+
+Firefox 通过「对话 → 群」新建跨团队群并发布资料，第二个标签页预览成员范围。撤回已打开的附件、切换历史、退群再加入后，两页均按当前权限读取。窄屏从原群退回目录，再恢复私人对话。[工作台用例](../../../tests/community/discussion-groups-browser.test.mjs) · [使用协作群](../../../docs/teams/group-discussions.md)
+
+执行 `pnpm test:groups`，平台与浏览器两项通过；增加重入后的第二次员工执行后，单独复跑 Node 用例通过。工作台类型检查通过。另运行 `node --test --test-concurrency=2 tests/community/work-actions.test.mjs tests/community/scheduled-plans.test.mjs tests/community/workbench-chat.test.mjs tests/community/work-home.test.mjs tests/community/material-versions.test.mjs`，九项回归通过。6.1 的项目交接和委托审批待独立验收。

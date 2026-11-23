@@ -168,10 +168,19 @@ export async function publishRecords(ctx, json, team, source, rows) {
   )
 }
 
-export async function activateTeamEmployee(json, team, endpoint) {
+export async function activateTeamEmployee(
+  json,
+  team,
+  endpoint,
+  key = generateKeyPairSync('ed25519').privateKey,
+  modelSettings = {
+    provider: 'dsh-default',
+    model: 'default',
+    secret: { mode: 'environment', variable: 'SYNTHETIC_MODEL_TOKEN' },
+  },
+) {
   const employee = team.employees[0],
-    root = '/api/teams/' + team.id,
-    key = generateKeyPairSync('ed25519').privateKey
+    root = '/api/teams/' + team.id
   const pairing = await json('POST', '/api/nodes', {
     teamId: team.id,
     nodeKey: publicIdentity(key),
@@ -188,11 +197,7 @@ export async function activateTeamEmployee(json, team, endpoint) {
       teamId: team.id,
       kind: 'model',
       name: 'Offline model',
-      settings: {
-        provider: 'dsh-default',
-        model: 'default',
-        secret: { mode: 'environment', variable: 'SYNTHETIC_MODEL_TOKEN' },
-      },
+      settings: modelSettings,
     })
     for (const [role, id] of [
       ['account', account.id],

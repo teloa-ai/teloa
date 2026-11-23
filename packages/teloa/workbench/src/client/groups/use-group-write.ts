@@ -1,0 +1,73 @@
+import { useEffect, useRef, useState } from 'react'
+import { hash } from 'fast-sha256'
+import { teamRequest } from '../teams-client.ts'
+
+export function useGroupWrite(scope: string) {
+  const lock = useRef(false),
+    mounted = useRef(true),
+    fallback = useRef<{ key: string; value: string }>()
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState('')
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  async function send<T>(
+    path: string,
+    body: object,
+    method: 'POST' | 'DELETE' = 'POST',
+  ): Promise<T | undefined> {
+    if (lock.current) return
+    lock.current = true
+    setBusy(true)
+    setError('')
+    const key = 'teloa:group-request:' + scope + ':' + path
+    const signature = Array.from(hash(new TextEncoder().encode(JSON.stringify(body))), (b) =>
+      b.toString(16).padStart(2, '0'),
+    ).join('')
+    let id = crypto.randomUUID()
+    try {
+      let stored = fallback.current?.key === key ? fallback.current.value : ''
+      try {
+        stored = sessionStorage.getItem(key) ?? stored
+      } catch {
+        /* Storage may be unavailable. */
+      }
+      if (stored) {
+        try {
+          const previous = JSON.parse(stored)
+          if (previous.signature === signature && typeof previous.id === 'string') id = previous.id
+        } catch {
+          /* Ignore incomplete browser data. */
+        }
+      }
+      const value = JSON.stringify({ id, signature })
+      fallback.current = { key, value }
+      try {
+        sessionStorage.setItem(key, value)
+      } catch {
+        /* A same-tab retry still has its request id. */
+      }
+      const result = await teamRequest<T>(
+        path,
+        method,
+        method === 'DELETE' ? undefined : { ...body, requestId: id },
+      )
+      fallback.current = undefined
+      try {
+        sessionStorage.removeItem(key)
+      } catch {
+        /* The committed request remains idempotent. */
+      }
+      if (mounted.current) return result
+    } catch (reason) {
+      if (mounted.current) setError((reason as Error).message)
+    } finally {
+      lock.current = false
+      if (mounted.current) setBusy(false)
+    }
+  }
+  return { send, busy, error }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { DeploymentSession } from '@teloa/protocol'
-import { MessageSquare, Plus } from 'lucide-react'
+import { groupLink } from '../groups/route.ts'
+import { MessageSquare, Plus, UsersRound } from 'lucide-react'
 import { useI18n } from '../i18n/provider.tsx'
 import { ConversationPane } from './ConversationPane.tsx'
 import { useWorkbenchChat } from './chat-client.ts'
@@ -42,6 +43,16 @@ export default function SignedInConversation({
           <button type="button" className={css.navItem} onClick={() => void chat.create()}>
             <Plus size={16} />
             {t('navigation.newConversation')}
+          </button>
+          <button
+            type="button"
+            className={css.navItem}
+            onClick={() => {
+              location.hash = groupLink()
+            }}
+          >
+            <UsersRound size={16} />
+            {t('collaboration.directory.group')}
           </button>
           {chat.directory.map((item) => (
             <button

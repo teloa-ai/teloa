@@ -4,6 +4,7 @@
 
 - 登录后的「工作台 → 总览」可续办任务、打开最近对话和查看自动化。直接在首页发送问题会进入个人助手主聊。「一起处理」打开当前待办。[首页与待办的操作样本](../openspec/changes/migrate-workbench-interface/evidence/skeleton-pages.md)
 - 从市场导入团队、绑定本团队的账号或授予员工工具权限，见[团队准备操作说明](teams/team-preparation.md)。
+- 创建跨团队协作群、核对员工可见的历史和撤回附件，见[使用协作群](teams/group-discussions.md)。
 - 在资料库编写、导入、固定版本或调整团队检索范围，见[资料版本与团队使用](teams/material-editions.md)。
 
 - 看平台、Teloa Node 和数据分别在哪里，从[整体架构图](architecture/diagrams/index.md#整体架构)开始。对话、审批、交接等流程可按问题查[UML 时序图](architecture/diagrams/index.md#按问题找图)。

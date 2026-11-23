@@ -98,7 +98,9 @@ export async function turnPrompt(
   const openGaps = followUp?.gaps.filter((g) => g.status === 'open') ?? []
   const waitFor =
     canWait && turn.purpose === 'submit' && openGaps.length ? openGaps.map((g) => g.id) : null
+  const sharedMessages = await ctx.groups.forTask(client, owner, task.taskId, turn.employee_id)
   const context = {
+    ...(sharedMessages.total ? { sharedGroupMessages: sharedMessages } : {}),
     ...(followUp
       ? {
           followUp: {

@@ -13,6 +13,7 @@ export const workRunsPlugin = {
     teamAccess: { required: true },
     businessRecords: { required: true },
     evidence: { required: true },
+    groups: { required: true },
     credentials: { required: true },
     http: { required: true },
     identity: { required: true },

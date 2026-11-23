@@ -1,3 +1,4 @@
+import { isGroupRoute, useGroupRoute } from './groups/route.ts'
 import { directoryKind } from './work/directory-route.ts'
 import './browser-crypto-compat.js'
 import {
@@ -40,6 +41,7 @@ import css from './WorkbenchFrame.module.css'
 import guestCss from './GuestWorkbench.module.css'
 import settingsCss from './SettingsShell.module.css'
 import tokens from './theme-tokens.module.css'
+const DiscussionGroups = lazy(() => import('./groups/DiscussionGroups.tsx'))
 const SignedInConversation = lazy(() => import('./conversation/SignedInConversation.tsx'))
 const TeamMarket = lazy(() => import('./TeamMarket.tsx'))
 const MaterialLibrary = lazy(() => import('./library/MaterialLibrary.tsx'))
@@ -160,6 +162,7 @@ function GuestWorkbench({
 }) {
   const { locale, t } = useI18n(),
     copy = guestCopy(locale)
+  const groupRoute = useGroupRoute()
   const [view, setView] = useState<WorkbenchView>(
       () =>
         directoryKind(location.hash) ??
@@ -171,7 +174,9 @@ function GuestWorkbench({
               ? 'spaces'
               : location.hash.startsWith('#market?')
                 ? 'market'
-                : location.hash.startsWith('#conversation=') || location.hash === '#assistant'
+                : location.hash.startsWith('#conversation=') ||
+                    location.hash === '#assistant' ||
+                    isGroupRoute(location.hash)
                   ? 'messages'
                   : 'home'),
     ),
@@ -211,7 +216,11 @@ function GuestWorkbench({
       else if (location.hash.startsWith('#business?')) setView('spaces')
       else if (location.hash.startsWith('#market?')) setView('market')
       else if (location.hash === '#attention') setView('attention')
-      else if (location.hash.startsWith('#conversation=') || location.hash === '#assistant') {
+      else if (
+        location.hash.startsWith('#conversation=') ||
+        location.hash === '#assistant' ||
+        isGroupRoute(location.hash)
+      ) {
         setView('messages')
         if (window.matchMedia('(max-width: 740px)').matches) setDirectoryOpen(false)
       }
@@ -252,9 +261,11 @@ function GuestWorkbench({
   controller.openSettings = openSettings
   controller.closeSettings = closeSettings
   const select = (next: WorkbenchView) => {
-    if (next === 'tasks' || next === 'plans') location.hash = next
+    if (next === 'messages' && isGroupRoute(location.hash)) location.hash = 'assistant'
+    else if (next === 'tasks' || next === 'plans') location.hash = next
     else if (next === 'attention') history.replaceState(history.state, '', '#attention')
     else if (
+      isGroupRoute(location.hash) ||
       (next !== 'spaces' && location.hash.startsWith('#business?')) ||
       (next !== 'market' && location.hash.startsWith('#market?')) ||
       (next !== 'resources' && /^#materials(?:\?|$)/.test(location.hash)) ||
@@ -366,7 +377,11 @@ function GuestWorkbench({
         css.frame,
         !account?.principal && guestCss.guest,
         navOpen && css.navOpen,
-        account?.principal && view === 'messages' && directoryOpen && css.directoryOpen,
+        account?.principal &&
+          view === 'messages' &&
+          !groupRoute.open &&
+          directoryOpen &&
+          css.directoryOpen,
       )}
       style={{ ...prototypeThemes[colorScheme], colorScheme } as CSSProperties}
     >
@@ -468,7 +483,7 @@ function GuestWorkbench({
           >
             <Menu size={16} />
           </button>
-          {account?.principal && view === 'messages' ? (
+          {account?.principal && view === 'messages' && !groupRoute.open ? (
             <EmployeeConversationHeader
               name="Teloa"
               avatar={<EmployeeAvatar assistant size="md" />}
@@ -477,7 +492,7 @@ function GuestWorkbench({
           ) : (
             <strong>{title}</strong>
           )}
-          {account?.principal && view === 'messages' && (
+          {account?.principal && view === 'messages' && !groupRoute.open && (
             <button
               type="button"
               className={css.iconButton}
@@ -572,6 +587,15 @@ function GuestWorkbench({
               <TeamMarket
                 key={account.principal.sessionId}
                 owner={account.principal.sessionId + ':' + account.principal.workspace.id}
+              />
+            </Suspense>
+          ) : account?.principal && view === 'messages' && groupRoute.open ? (
+            <Suspense fallback={null}>
+              <DiscussionGroups
+                key={account.principal.sessionId}
+                owner={account.principal}
+                selected={groupRoute.id}
+                onSessionRefresh={refreshIdentity}
               />
             </Suspense>
           ) : account?.principal && (view === 'home' || view === 'messages') ? (

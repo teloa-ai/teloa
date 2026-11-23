@@ -149,6 +149,9 @@ jobs:
       - name: Check material editions, scoped access and independent team package transfer in Firefox
         if: matrix.suite == 'bindings' && matrix.shard == 3
         run: pnpm test:materials
+      - name: Verify group membership, message history and scoped employee context
+        if: matrix.suite == 'bindings' && matrix.shard == 3
+        run: pnpm test:groups
       - name: Exercise assigned employee execution and review across a Worker restart
         if: matrix.suite == 'bindings' && matrix.shard == 1
         run: pnpm test:team-work

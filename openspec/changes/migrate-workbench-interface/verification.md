@@ -92,3 +92,7 @@ Firefox 从正常导航导入一份 UTF-8 文本，用两个标签页制造并�
 在 Firefox 从空首页打开「需要你」，再办理任务、打开自动化、续读另一段对话，返回首页提交私人问题。平台返回一项正式任务、一项计划和一名在办员工，示例团队和空对话对这些数字贡献为零。个人问题只在主聊写入一次，两段对话分别有一问一答。窄屏完成同一待办入口，六标签页仍共享一条 SSE。[桌面与窄屏截图、原组件及真实模型回执](evidence/skeleton-pages.md)
 
 工作台构建、前端类型检查通过。运行 `node --test --test-concurrency=2 tests/community/work-home.test.mjs tests/community/workbench-chat.test.mjs tests/community/workbench-login.test.mjs tests/community/work-actions.test.mjs tests/community/work-directory.test.mjs`，六项通过。另在原库的独立抽屉用例中重开、换版并提交批准，一项通过。第一组的全量清册和第三组的页面完整度继续逐项登记。
+
+## C07 群目录、成员与历史 · 2026-11-22
+
+从原版 `SavedCollaborationPage.tsx` 和 `GroupMembersPanel.tsx` 迁入目录、群标题、会话正文、成员选择和设置布局及样式。新入口经平台查询群、成员和消息。两个 Firefox 标签页观察同一个群，在已打开的附件上撤回共享，旧页随即收回正文，并覆盖窄屏从群返回自己的会话。当前证据覆盖群历史和资源引用；话题、员工回群、其他面板与全页视觉对照继续在 3.1 跟踪。[R06 验收](../integrate-community-backend/verification.md#r06-协作群历史与任务引用--2026-11-22)
