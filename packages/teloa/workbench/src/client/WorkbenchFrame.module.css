@@ -2154,3 +2154,12 @@
     justify-content: flex-end;
   }
 }
+
+@media (min-width: 1081px) {
+  .collapsedNavigation > .navigation {
+    display: none;
+  }
+  .collapsedNavigation .mobileNavigation {
+    display: inline-flex;
+  }
+}

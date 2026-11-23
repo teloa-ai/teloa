@@ -2,6 +2,13 @@ import { isProjectRoute } from './projects/route.ts'
 import { isGroupRoute, useGroupRoute } from './groups/route.ts'
 import { directoryKind } from './work/directory-route.ts'
 import { isSettingsRoute } from './settings-route.ts'
+import {
+  KeyboardContext,
+  useWorkbenchKeyboard,
+  useKeyboardTarget,
+} from './shortcuts/use-shortcuts.ts'
+import { ShortcutOverlay } from './shortcuts/ShortcutOverlay.tsx'
+import { teamRequest, TeamRequestError } from './teams-client.ts'
 import './browser-crypto-compat.js'
 import {
   lazy,
@@ -214,6 +221,7 @@ function GuestWorkbench({
     return () => preference.removeEventListener('change', sync)
   }, [])
   const [navOpen, setNavOpen] = useState(false),
+    [wideNavigationHidden, setWideNavigationHidden] = useState(false),
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState<string>()
   const preferences = display.data?.preferences ?? defaultDisplayPreferences
@@ -227,9 +235,19 @@ function GuestWorkbench({
     closing = useRef(false),
     pendingNavigation = useRef<{ view: WorkbenchView }>(),
     previousView = useRef<WorkbenchView>('home'),
+    previousRoute = useRef<string>(),
+    creatingConversation = useRef<AbortController>(),
     currentView = useRef(view),
     frame = useRef<HTMLDivElement>(null)
   currentView.current = view
+  const keyboard = useWorkbenchKeyboard(account?.principal?.sessionId, frame)
+  useEffect(
+    () => () => {
+      creatingConversation.current?.abort()
+      creatingConversation.current = undefined
+    },
+    [account?.principal?.sessionId],
+  )
   useEffect(() => {
     const restore = () => {
       const work = directoryKind(location.hash)
@@ -297,6 +315,10 @@ function GuestWorkbench({
   controller.openSettings = openSettings
   controller.closeSettings = closeSettings
   const select = (next: WorkbenchView) => {
+    if (next === 'settings' && currentView.current !== 'settings') {
+      previousView.current = currentView.current
+      previousRoute.current = location.hash
+    }
     if (next === 'settings' && !options.settings && !isSettingsRoute(location.hash))
       location.hash = 'settings'
     else if (next === 'projects') location.hash = 'projects'
@@ -336,6 +358,55 @@ function GuestWorkbench({
     setNavOpen(false)
     setNotice(undefined)
   }
+  const returnFromSettings = () => {
+    const route = previousRoute.current
+    select(previousView.current)
+    if (!options.settings && route !== undefined && location.hash !== route) location.hash = route
+  }
+  async function newConversation() {
+    if (!account?.principal || creatingConversation.current) return
+    const controller = new AbortController()
+    creatingConversation.current = controller
+    setNotice(undefined)
+    try {
+      const result = await teamRequest<{ id: string }>(
+        '/conversations',
+        'POST',
+        {},
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      select('messages')
+      location.hash = 'conversation=' + result.id
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (error instanceof TeamRequestError && error.status === 401) refreshIdentity()
+        else setNotice(copy.failed)
+      }
+    } finally {
+      if (creatingConversation.current === controller) creatingConversation.current = undefined
+    }
+  }
+  useKeyboardTarget(keyboard, 'session.new', () => () => void newConversation())
+  useKeyboardTarget(
+    keyboard,
+    'settings.open',
+    () => () => (view === 'settings' ? returnFromSettings() : select('settings')),
+  )
+  useKeyboardTarget(
+    keyboard,
+    'sidebar.left.toggle',
+    () => () =>
+      window.matchMedia('(max-width: 1080px)').matches
+        ? setNavOpen((v) => !v)
+        : setWideNavigationHidden((v) => !v),
+  )
+  useKeyboardTarget(keyboard, 'sidebar.right.toggle', () =>
+    view === 'messages' && !groupRoute.open ? () => setFilesOpen((v) => !v) : undefined,
+  )
+  useKeyboardTarget(keyboard, 'workspace.files', () =>
+    view === 'messages' && !groupRoute.open ? () => setFilesOpen(true) : undefined,
+  )
   const request = (kind: 'start' | 'account' | 'settings-close') => {
     if (active.current || closing.current) return
     if (kind === 'start' && !prompt.trim()) {
@@ -413,7 +484,7 @@ function GuestWorkbench({
       {initials || <UserRound size={16} aria-hidden />}
     </button>
   )
-  return (
+  const workbench = (
     <div
       ref={frame}
       lang={locale}
@@ -424,6 +495,7 @@ function GuestWorkbench({
         css.frame,
         !account?.principal && guestCss.guest,
         navOpen && css.navOpen,
+        wideNavigationHidden && css.collapsedNavigation,
         account?.principal &&
           view === 'messages' &&
           !groupRoute.open &&
@@ -533,7 +605,11 @@ function GuestWorkbench({
             type="button"
             className={css.mobileNavigation}
             aria-label={t('shell.navigation.open')}
-            onClick={() => setNavOpen(true)}
+            onClick={() =>
+              window.matchMedia('(max-width: 1080px)').matches
+                ? setNavOpen(true)
+                : setWideNavigationHidden(false)
+            }
           >
             <Menu size={16} />
           </button>
@@ -590,6 +666,11 @@ function GuestWorkbench({
           </button>
         </header>
         <WorkbenchHubNavigation view={view} onSelect={select} />
+        {account?.principal && !options.settings && notice && (
+          <p className={guestCss.notice} role="alert">
+            {notice}
+          </p>
+        )}
         <main
           className={clsx(
             css.main,
@@ -635,7 +716,7 @@ function GuestWorkbench({
                 theme={colorScheme}
                 owner={account.principal}
                 onSessionRefresh={refreshIdentity}
-                close={() => select('home')}
+                close={returnFromSettings}
               />
             </Suspense>
           ) : account?.principal && view === 'projects' ? (
@@ -702,7 +783,9 @@ function GuestWorkbench({
           ) : account?.principal && (view === 'home' || view === 'messages') ? (
             <Suspense fallback={null}>
               <SignedInConversation
+                newConversation={() => void newConversation()}
                 filesOpen={filesOpen}
+                openFiles={() => setFilesOpen(true)}
                 closeFiles={() => setFilesOpen(false)}
                 key={account.principal.sessionId}
                 owner={account.principal}
@@ -784,8 +867,10 @@ function GuestWorkbench({
           </Suspense>
         )}
       </div>
+      {keyboard && <ShortcutOverlay keyboard={keyboard} frame={frame} />}
     </div>
   )
+  return <KeyboardContext.Provider value={keyboard}>{workbench}</KeyboardContext.Provider>
 }
 
 function WorkbenchRoot({

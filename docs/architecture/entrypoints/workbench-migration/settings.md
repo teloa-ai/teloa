@@ -2,7 +2,7 @@
 
 [清单与验收方法](index.md) · [DSH 源码索引](dsh-sources.md) · [功能实施条件](../../implementation-conditions.md)
 
-S02 的显示设置与「关于」已用同尺寸原版页面、两台浏览器和一个已连接的终端联验。[源码、截图与实测](../../../../openspec/changes/migrate-workbench-interface/evidence/display-settings.md)
+S02 的显示设置与「关于」已用同尺寸原版页面、两台浏览器和一个已连接的终端联验。[源码、截图与实测](../../../../openspec/changes/migrate-workbench-interface/evidence/display-settings.md)。快捷键速查已接浏览器本地保存和所选 Node 的终端。[快捷键对照与命令范围](../../../../openspec/changes/migrate-workbench-interface/evidence/workbench-shortcuts.md)
 
 原设置注册来自 [settings-integration.ts](../../../../packages/client/ui-workbench/src/client/settings-integration.ts) 和[工作台装配入口](../../../../packages/client/ui-workbench/src/client/index.ts)。`SettingsLayout.tsx`、`SettingsShell.tsx` 保留左列导航、分组、手机单栏、关闭/返回、未保存输入和焦点。原生插件还可注册条件设置项，按下列能力归属核对实际装配。
 

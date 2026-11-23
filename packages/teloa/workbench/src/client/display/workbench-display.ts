@@ -21,8 +21,43 @@ export function workbenchStyle(
   const codeFamily = values.code.family
     ? values.code.family + ', ' + palette['--teloa-design-mono']
     : palette['--teloa-design-mono']
+  // The original Teloa theme maps the embedded controls' public tokens to its own palette.
+  const aliases: Record<string, string> = {}
+  for (const [token, color] of Object.entries({
+    'bg-base': 'bg',
+    'bg-layer-1': 'surface',
+    'bg-layer-2': 'subtle',
+    'bg-layer-3': 'hover',
+    'bg-overlay': 'surface',
+    'bg-module-platform': 'sidebar',
+    'bg-multi-select': 'accent-bg',
+    'bg-mask-1': 'overlay',
+    'bg-mask-2': 'overlay',
+    'label-primary': 'text',
+    'label-primary-bluish': 'text',
+    'label-primary-dimmed': 'text',
+    'label-secondary': 'muted',
+    'label-tertiary': 'muted',
+    'label-caption': 'muted',
+    'label-dimmed': 'muted',
+    'label-primary-inverted': 'surface',
+    'border-l1': 'border',
+    'border-l2': 'border',
+    'border-l3': 'border',
+    'border-l4': 'border',
+    'brand-primary': 'primary',
+    'brand-text': 'accent',
+    'brand-primary-invert': 'on-primary',
+    'interactive-bg-hover': 'hover',
+    'interactive-bg-active': 'hover',
+    'interactive-bg-hover-accent': 'accent-bg',
+    'button-info-fill': 'primary',
+    'button-info-hover': 'primary',
+  }))
+    aliases['--dsw-alias-' + token] = palette['--teloa-design-' + color]!
   return {
     ...palette,
+    ...aliases,
     colorScheme: scheme,
     '--teloa-design-font': textFamily,
     '--teloa-design-mono': codeFamily,

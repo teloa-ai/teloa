@@ -1,0 +1,25 @@
+# S02 快捷键速查与编辑
+
+2026-11-23。使用当前工作区原版工作台和新平台各自的「设置 → 通用设置 → 编辑快捷键」打开同一个面板。两端都用简体中文、浅色和 Mac 访问设备键位，桌面与窄屏各对照一次。键位取决于访问网页的设备。平台和所选执行环境可以使用其他操作系统。
+
+| 视口       | 原版                                                         | 新平台                                                      |
+| ---------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
+| 1320 × 900 | [原版桌面](skeleton-screens/original-shortcut-reference.png) | [新版桌面](skeleton-screens/current-shortcut-reference.png) |
+| 390 × 844  | [原版窄屏](skeleton-screens/original-shortcut-mobile.png)    | [新版窄屏](skeleton-screens/current-shortcut-mobile.png)    |
+
+## 代码和动作归属
+
+速查、物理按键录制、搜索排序、按系统校验、冲突反馈、确认弹窗和焦点恢复取自固定版 DSH 的 `ui-shortcuts`、`shortcuts` 和 `ui-primitives`。工作台保留其 MIT 许可。原 Teloa 的主题映射决定弹窗与键位标签的底色、文字和边线。简体中文、英文及繁体延用原有文案，工作台补充其余七种界面语言。[固定版本](../../../../config/dsh-baseline.json) · [快捷键与许可](../../../../packages/teloa/workbench/src/client/shortcuts) · [主题映射](../../../../packages/teloa/workbench/src/client/display/workbench-display.ts)
+
+编辑、清除和恢复默认保存在当前站点的浏览器存储。两页同时编辑时记录用户开始编辑的版本，较晚的一页可以核对和继续。配置损坏或来自更新版本时保留原文，说明如何处理。按键未送达网页时，原按钮仍可用。[浏览器读写](../../../../packages/teloa/workbench/src/client/shortcuts/storage.ts) · [跨标签写入](../../../../packages/teloa/workbench/src/client/shortcuts/browser-lock.ts)
+
+当前接入打开速查、新对话、设置、折叠主导航、文件侧栏、文件浏览器和新建终端。菜单、输入和审批区各自显示其局部按键。编辑快捷键只影响调用入口，实际操作继续走对应页面和平台接口。原目录的检索、改名、分支、归档，以及环境和右栏其他动作，随所属页面迁移和验收后注册。原图与新图的命令清单仍有这些差异。[对话目录和环境面板](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md) · [壳与搜索](../../../../docs/architecture/entrypoints/workbench-migration/work.md)
+
+## 验证
+
+`pnpm test:workbench-shortcuts` 从真实登录后的 Firefox 工作台验以下场景。[浏览器用例](../../../../tests/community/workbench-shortcuts.test.mjs)
+
+- 通过搜索找到设置命令。录入已占用组合后原键位保留。模拟浏览器拒绝保存，恢复存储后用同一份草稿重试。新键位能打开设置，再返回原页面链接。恢复全部默认时，焦点先落在取消按钮。
+- 两个同源标签页关闭 Web Locks 后同时保存不同命令，先后核对并保留两项修改。收到损坏配置或更新版本时，页面保留原文并暂停编辑。另一浏览器仍使用自己的默认值。
+- 在对话选择另一个已配对的 Node。中文输入法组字期间按终端组合键没有创建终端。结束组字后再次按键，终端读取所选环境的标记文件。速查弹窗内的新对话组合键不创建会话，关闭后按住组合键只创建一次。
+- 对照浅色弹窗的实际背景与文字颜色，切换深色后复验。逐一在十种界面语言打开速查和录键器，使用 Escape 退出。Linux 浏览器和 Mac 浏览器各自在同一部署取得适用键位。

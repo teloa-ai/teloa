@@ -11,11 +11,15 @@ import { ConversationUsage } from '../models/ConversationUsage.tsx'
 import { WorkHome } from '../work/WorkHome.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
 import { SideLauncher } from '../side-chats/selection.tsx'
+import { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
+import { useKeyboard, useKeyboardTarget } from '../shortcuts/use-shortcuts.ts'
 
 const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
 export default function SignedInConversation({
   filesOpen,
+  openFiles,
   closeFiles,
+  newConversation,
   owner,
   home,
   onEngaged,
@@ -24,7 +28,9 @@ export default function SignedInConversation({
   attentionCount,
 }: {
   filesOpen: boolean
+  openFiles: () => void
   closeFiles: () => void
+  newConversation: () => void
   owner: Extract<DeploymentSession, { status: 'signed-in' }>
   home: boolean
   onEngaged: () => void
@@ -34,6 +40,15 @@ export default function SignedInConversation({
 }) {
   const { locale, t } = useI18n()
   const chat = useWorkbenchChat(owner, onSessionLost, home)
+  const launcher = useTerminalLauncher(owner.sessionId, chat.id, chat.place.data)
+  useKeyboardTarget(useKeyboard(), 'terminal.new', () =>
+    !home && launcher.available && !launcher.busy
+      ? () => {
+          openFiles()
+          void launcher.launch()
+        }
+      : undefined,
+  )
   const seed = useRef(initialDraft)
   useEffect(() => {
     if (!chat.id || !seed.current) return
@@ -59,7 +74,7 @@ export default function SignedInConversation({
       <div className={css.columns} data-authenticated-conversation>
         {!home && (
           <aside className={css.directory} aria-label={t('frame.directoryAria')}>
-            <button type="button" className={css.navItem} onClick={() => void chat.create()}>
+            <button type="button" className={css.navItem} onClick={newConversation}>
               <Plus size={16} />
               {t('navigation.newConversation')}
             </button>
@@ -126,8 +141,8 @@ export default function SignedInConversation({
             <FilePanels
               key={chat.id}
               conversation={chat.id}
-              session={owner.sessionId}
               place={chat.place.data}
+              launcher={launcher}
               close={closeFiles}
             />
           </Suspense>

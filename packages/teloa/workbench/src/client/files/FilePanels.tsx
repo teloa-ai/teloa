@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Files, FileText, X } from 'lucide-react'
 import type { ConversationPlace, DirectoryEntry, TerminalView } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -8,26 +8,25 @@ import css from './FilePanels.module.css'
 import { TerminalGuide } from '../terminals/TerminalGuide.tsx'
 import { TerminalTitle } from '../terminals/TerminalTitle.tsx'
 import { useBusinessRead } from '../business/read.tsx'
-import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import type { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
 import { teamRequest } from '../teams-client.ts'
 const TerminalBody = lazy(() => import('../terminals/TerminalBody.tsx'))
 
 export default function FilePanels({
   place,
   conversation,
-  session,
   close,
+  launcher,
 }: {
   place: ConversationPlace
   conversation: string
-  session: string
   close: () => void
+  launcher: ReturnType<typeof useTerminalLauncher>
 }) {
   const { t } = useI18n(),
     [tabs, setTabs] = useState<FileTab[]>([]),
     [active, setActive] = useState<FileTab | null>(null)
-  const path = '/conversations/' + conversation + '/terminals',
-    create = useWorkbenchWrite(session, 'terminal')
+  const path = '/conversations/' + conversation + '/terminals'
   const [revision, refresh] = useState(0),
     [terminal, setTerminal] = useState<TerminalView | null>(null),
     [error, setError] = useState(false)
@@ -40,20 +39,13 @@ export default function FilePanels({
     setActive(null)
     setTerminal(tab)
   }
-  async function openTerminal(shell?: string) {
-    if (!chosen?.online) return
-    const tab = await create.send<TerminalView>(path, {
-      environmentId: chosen.id,
-      contextRevision: place.revision,
-      cols: 80,
-      rows: 24,
-      ...(shell ? { shell } : {}),
-    })
-    if (tab) {
-      selectTerminal(tab)
+  useEffect(() => {
+    if (launcher.opened) {
+      selectTerminal(launcher.opened)
       refresh((n) => n + 1)
+      launcher.acknowledge(launcher.opened.id)
     }
-  }
+  }, [launcher.opened, launcher.acknowledge])
   async function editTerminal(tab: TerminalView, title?: string) {
     setError(false)
     try {
@@ -217,15 +209,15 @@ export default function FilePanels({
         <TerminalGuide
           key={chosen?.id ?? ''}
           target={chosen}
-          disabled={!chosen?.online || !place.directory || create.busy}
-          launch={(shell) => void openTerminal(shell)}
+          disabled={!launcher.available || launcher.busy}
+          launch={(shell) => void launcher.launch(shell)}
         />
         <button type="button" aria-label={t('workingFile.close')} onClick={close}>
           <X size={16} />
         </button>
       </div>
       <div role="tabpanel" className={css.body}>
-        {(error || create.error || list.error) && (
+        {(error || launcher.error || list.error) && (
           <p role="alert">
             {t('pty.unavailable')}{' '}
             <button

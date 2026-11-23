@@ -5,6 +5,8 @@ import { BriefingSettings } from './models/Briefings.tsx'
 import { WorkspaceModels } from './models/WorkspaceModels.tsx'
 import { PersonalProfileSettings } from './profile/PersonalProfileSettings.tsx'
 import { DisplaySettings } from './display/DisplaySettings.tsx'
+import { useKeyboard } from './shortcuts/use-shortcuts.ts'
+import { KeyboardSettings } from './shortcuts/ShortcutControls.tsx'
 import type { useWorkbenchDisplay } from './display/workbench-display.ts'
 import { isSettingsRoute, settingsSection } from './settings-route.ts'
 import { directoryChoiceCopy } from './directory-choice-copy.ts'
@@ -52,6 +54,7 @@ export default function TeamSettings({
 }) {
   const { t, locale } = useI18n(),
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
+  const keyboard = useKeyboard()
   const [tab, setTab] = useState(() => settingsSection(location.hash)),
     [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([])
   const callerApi = useMemo(() => employeeIntegrationApi(owner.workspace.id), [owner.workspace.id])
@@ -230,6 +233,7 @@ export default function TeamSettings({
           {tab === 'general' && (
             <DisplaySettings display={display} scope={owner.sessionId + ':' + owner.workspace.id} />
           )}
+          {tab === 'general' && keyboard && <KeyboardSettings keyboard={keyboard} />}
         </section>
       ) : tab === 'teloa-about' ? (
         <Suspense fallback={null}>

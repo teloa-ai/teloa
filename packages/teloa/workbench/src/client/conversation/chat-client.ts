@@ -331,8 +331,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     })
     const onHash = () => {
       const next = hashConversation()
-      if (next) select(next, false)
-      else if (location.hash === '#assistant' && primaryId.current) select(primaryId.current)
+      if (next) {
+        select(next, false)
+        void list().catch(fail)
+      } else if (location.hash === '#assistant' && primaryId.current) select(primaryId.current)
     }
     window.addEventListener('hashchange', onHash)
     return () => {
@@ -416,15 +418,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       if (row.current === current) setSending(false)
     }
   }
-  const create = async () => {
-    try {
-      const result = await api<{ id: string }>('/conversations', {})
-      select(result.id)
-      await list()
-    } catch (reason) {
-      fail(reason)
-    }
-  }
   return {
     id,
     directory,
@@ -439,7 +432,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setDraft,
     sending,
     send,
-    create,
     select,
     attention,
     work,
