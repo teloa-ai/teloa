@@ -25,6 +25,8 @@ pnpm community:team-environment --native ~/.teloa/community --team <team-id>
 
 ## 用 Compose 启动
 
+迁移已在使用的社区版 Compose 安装时，可在维护窗口备份并恢复到独立安装。[备份与恢复](backup-and-recovery.md)
+
 首次获取初始化码用 `docker compose -f deploy/community/compose.yaml exec -T platform node lib/server.js setup-code`。准备团队时执行 `pnpm community:team-environment --team <team-id>`；如果使用了自定义 Compose 项目名，追加 `--project <name>`。助手默认在独立容器里工作。要在助手对话使用宿主电脑，需要[另行配对那台电脑](pair-a-computer.md)。[为对话选择环境](../teams/conversation-environments.md)
 
 ## 准备网页语音模型

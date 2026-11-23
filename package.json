@@ -42,6 +42,8 @@
     "community:prepare-voice": "node deploy/community/native.mjs prepare-voice",
     "community:setup-code": "node deploy/community/native.mjs setup-code",
     "community:team-environment": "node deploy/community/prepare-team-environment.mjs",
+    "community:recovery": "node deploy/community/recovery.mjs",
+    "test:community-recovery": "node tests/community/recovery/acceptance.mjs",
     "test:node-model": "node tests/community/run-dsh-live.mjs",
     "test:team-preparation": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench build && node --test tests/community/team-access.test.mjs tests/community/team-market.test.mjs tests/community/market-compatibility.test.mjs tests/community/market-reviews.test.mjs tests/community/market-categories.test.mjs",
     "test:business-data": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench build && node --test tests/community/business-data.test.mjs tests/community/record-assignments.test.mjs tests/community/record-delivery.test.mjs",

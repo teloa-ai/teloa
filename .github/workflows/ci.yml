@@ -232,6 +232,7 @@ jobs:
           pnpm test:team-environments
           pnpm test:private-source
           node tests/community/example/release.mjs
+          pnpm test:community-recovery
       - name: Configure Docker socket for isolated tests
         if: matrix.suite != 'bindings'
         run: |

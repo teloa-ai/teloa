@@ -303,6 +303,7 @@ try {
   const usage = await monitor.stop()
   monitor = undefined
   await docker(['stop', '-t', '4', right.container])
+  assert.equal(await docker(['inspect', '--format', '{{.State.ExitCode}}', right.container]), '0')
   await until(
     () => request('/api/teams/' + b.id + '/readiness'),
     (x) => !x.online,

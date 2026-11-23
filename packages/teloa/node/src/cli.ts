@@ -130,6 +130,11 @@ try {
     const stop = () => shutdown.abort()
     process.once('SIGTERM', stop)
     process.once('SIGINT', stop)
+    const supervised = pairing.binding.teamId && process.env.TELOA_TEAM_TERMINAL_BRIDGE === '1'
+    if (supervised) {
+      process.once('disconnect', stop)
+      if (!process.connected) stop()
+    }
     let retry = 250
     try {
       if (command === 'listen') {
@@ -185,6 +190,7 @@ try {
     } finally {
       process.off('SIGTERM', stop)
       process.off('SIGINT', stop)
+      if (supervised) process.off('disconnect', stop)
       await node.stop()
     }
   }

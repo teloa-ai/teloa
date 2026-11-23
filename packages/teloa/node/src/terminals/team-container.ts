@@ -94,12 +94,14 @@ child.on('message', (raw) => {
   } catch {
     if (raw && typeof raw === 'object' && 'id' in raw && typeof raw.id === 'string')
       sockets.get(raw.id)?.terminate()
-    else child.kill()
+    else stop()
   }
 })
 function stop() {
   terminals?.close()
-  child.kill('SIGTERM')
+  // The terminal operator and Node have different UIDs. Closing their IPC channel lets
+  // the ordinary Node drain its own work without giving the operator CAP_KILL.
+  if (child.connected) child.disconnect()
 }
 process.once('SIGINT', stop)
 process.once('SIGTERM', stop)

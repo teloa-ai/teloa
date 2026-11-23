@@ -479,3 +479,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R07 已配对环境的组件版本
 
 使用同一个已配对身份更换 Node，核对本次连接与上次报告的版本。平台模块由 Cordis 实际注册状态提供，工作台可在执行环境离线时读取最近一次报告。[协议、界面和实测](../migrate-workbench-interface/evidence/component-status.md)
+
+## R09 独立安装还原
+
+默认 Compose 在同一停写点导出 11 个卷。独立安装找回原定稿及 DSH 原生会话，待批准工作仍等本人决定，回执丢失的外部操作只写入一次。还验证了缺少密钥和解包中断两个分支。[实测与复验方法](verification/cold-recovery.md)

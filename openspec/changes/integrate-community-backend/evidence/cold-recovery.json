@@ -1,0 +1,27 @@
+{
+  "stoppedAt": "2026-11-23T23:50:18.924Z",
+  "volumes": 11,
+  "postgres": ["teloa", "temporal", "temporal_visibility"],
+  "confirmedBodyBytes": 70016,
+  "credentialWithheldStatus": 503,
+  "keptNativeSession": true,
+  "restoredTeamEnvironment": true,
+  "acceptedReportVersion": 1,
+  "pendingAfterRestore": "rejected by owner",
+  "rejected": {
+    "writes": 0,
+    "queries": 0,
+    "records": 0
+  },
+  "partialRestoreRolledBack": true,
+  "uncertain": {
+    "writes": 1,
+    "queries": 1,
+    "records": 1
+  },
+  "previouslyCompleted": {
+    "writes": 1,
+    "queries": 1,
+    "records": 1
+  }
+}

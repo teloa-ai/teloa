@@ -1,0 +1,13 @@
+services:
+  assistant:
+    environment:
+      TELOA_NODE_TOOLS_FILE: /etc/teloa/recovery-tools.json
+    volumes:
+      - ../../tests/community/background/tools.json:/etc/teloa/recovery-tools.json:ro
+    networks: [control, recovery-fixture]
+  platform:
+    networks: [control, data, recovery-fixture]
+networks:
+  recovery-fixture:
+    external: true
+    name: ${TELOA_RECOVERY_TEST_NETWORK:?Set the isolated test network}
