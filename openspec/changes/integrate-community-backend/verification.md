@@ -194,3 +194,17 @@ Firefox 从发送端团队页预览、下载 JSON，再从空部署的市场导�
 发送方已有来源、账号、凭据和一条合成告警。下载文件中没有这些专属内容，也没有本地资料号、原团队号、环境号或未选版本。接收方开出新的环境，业务记录、来源、绑定、凭据、实际授予的工具权限、任务和证据均为零。另将只有资料的包从同一市场导入，业务页显示对应空态。超过 1 MiB 的外层 JSON 请求也能还原符合文件大小约定的导出包。
 
 预览后变更包名、提交另一摘要、跨团队选择、选择仅可阅读的一版分别被拒。下载请求在资料锁上等待时撤回分发许可，返回 403，未发出附件。伪改资料正文后在接收端预检，返回 422。扩展运行与启用另按 R07 验证。[导出操作说明](../../../docs/teams/team-preparation.md#导出团队包)
+
+## R05 首个可用里程碑复核 · 2026-11-22
+
+从签署提交 `97160197` 独立导出源码，按根锁文件离线安装并构建平台、工作台、Worker 和 Node。对这一检出运行下列七个测试文件，九项全部通过。各场景的完整入口和证据如下。
+
+| A7 场景                  | 验到的结果                                                                                                                                                                                                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 首次开箱                 | 干净 Compose 在隔绝外网时能打开三个虚构样例，从相同版本和摘要另建的正式团队有零条业务记录。两个团队的执行环境不同。[断网安装](evidence/offline-first-use.json) · [团队环境](evidence/team-environments.json)                                                                          |
+| 停机补采、加入第二个来源 | 真实只读来源的稳定编号和两版记录可以回查。独立容器重启后接着原进度采集。后来加入的来源把生效前的事实列为可选补办。[公开采集证据](evidence/private-source.json) · [定时采集](evidence/source-schedule.json) · [来源与生效点用例](../../../tests/community/record-assignments.test.mjs) |
+| 网页交办与计划分诊       | 两种到达顺序落到同一调查轮次和任务。重复事实、暂停时手工交办、重新开启后新轮次分别核对。[交办与重复处理](../../../tests/community/record-assignments.test.mjs)                                                                                                                        |
+| 调查单与断线核对         | 没有工单绑定时仍能交报告。独立合成工单目标在批准后发生一次写入，丢失回执后向原目标读回；拒绝与过期的实际写入均为零。[业务批准联验](../../../tests/community/work-actions.test.mjs) · [逐版报告](../../../tests/community/record-delivery.test.mjs)                                    |
+| 验收、补证与看板         | 原看板带入统计时点，用户从缺口钻取到同一个任务和证据版本。部分补齐、全部补齐后接受新版、注明原因结束三个路径都有相应业务记录。已接受的早期版本仍可打开。[看板和补证](../../../tests/community/report-follow-up.test.mjs) · [附件阅读回执](evidence/report-reader.json)                |
+
+干净检出的命令为 `node --test --test-concurrency=2 tests/community/team-example.test.mjs tests/community/team-export.test.mjs tests/community/record-assignments.test.mjs tests/community/work-actions.test.mjs tests/community/report-follow-up.test.mjs tests/community/business-data.test.mjs tests/community/record-delivery.test.mjs`。前端第 2 组另外核对了[骨架的七个入口](../migrate-workbench-interface/evidence/skeleton-pages.md)、[首包的逐页回执](../migrate-workbench-interface/evidence/first-delivery-pages.md)和[团队包跨部署导出、导入](#r05r06-团队包导出与独立接收--2026-11-22)。R06–R09 继续实施，正式社区版发行须另行全量验收。

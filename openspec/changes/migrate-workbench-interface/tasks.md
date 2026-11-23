@@ -12,7 +12,7 @@
 
 ## 2. 接入工程骨架及首个可用里程碑
 
-- [ ] 2.1 与[工程骨架 SK-01 至 SK-06](../establish-execution-skeleton/acceptance.md)共用原外壳、首次登录、助手输入/回复、工具审批及断线恢复。分别在模拟和真实链路留存实际组件、消息、回执及界面对照。可引用骨架证据，记录其覆盖 W01–03、C01–03、S01 的哪一步。
+- [x] 2.1 与[工程骨架 SK-01 至 SK-06](../establish-execution-skeleton/acceptance.md)共用原外壳、首次登录、助手输入/回复、工具审批及断线恢复。[七个入口的验收步骤](evidence/skeleton-pages.md)列出模拟与真实链路、界面对照、回执和逐页剩余范围。
 - [x] 2.2 按[安全运营首次交付](../../../docs/teams/security-operations/workflow.md)串起包预览/另建团队、告警回查、记录/证据、调查任务、本人批准、看板下钻。逐步在 M01–02、T03–05、B01–04/B07、W03–05、L04 行留下原入口和实际对象回执。核对一次真实外部效果，仓库内只存可公开的合成样本和脱敏证据。[逐步操作与回执](evidence/first-delivery-pages.md)
 - [x] 2.3 用同一包的两个团队、一个无数据源包、两个独立来源和断网虚构示例执行[团队包职责验收](../../../docs/architecture/entrypoints/workbench-migration/package-ownership.md)。核对 12 类资源哪些可分发、哪些须重新绑定、哪些数据留在部署内，以及看板数字和明细是否一致。[四种情形的实际结果](verification.md#第-2-组团队包职责联验--2026-11-22)
 

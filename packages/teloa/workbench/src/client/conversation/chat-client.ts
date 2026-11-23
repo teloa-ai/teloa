@@ -53,7 +53,7 @@ function hashConversation() {
   const id = new URLSearchParams(location.hash.slice(1)).get('conversation')
   return id && /^[0-9a-f-]{36}$/i.test(id) ? id : undefined
 }
-export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
+export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: boolean) {
   const [id, setId] = useState<string>()
   const [directory, setDirectory] = useState<ConversationEntry[]>([])
   const [messages, setMessages] = useState<VisibleMessage[]>([])
@@ -67,11 +67,15 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
   const [grants, setGrants] = useState<(ToolIdentity & { id: string; environmentId: string })[]>([])
   const feed = useRef<ReturnType<typeof observeWorkbench>>()
   const row = useRef<Selection>()
+  const primaryId = useRef<string>()
+  const atHome = useRef(home)
+  atHome.current = home
   const pending = useRef<DraftRequest>()
   const scope = owner.sessionId + ':' + owner.workspace.id
   const key = (id: string) => 'teloa:pending:' + scope + ':' + id
   const clear = useCallback(() => {
     row.current = undefined
+    primaryId.current = undefined
     pending.current = undefined
     setMessages([])
     setPreview([])
@@ -155,6 +159,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
     }
   }
   const select = (next: string, remember = true) => {
+    if (remember && hashConversation() !== next)
+      history.replaceState(null, '', '#conversation=' + next)
     if (row.current?.id === next) return
     const current = {
       id: next,
@@ -180,7 +186,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
     }
     pending.current = carry
     setDraft(carry?.text ?? '')
-    if (remember) history.replaceState(null, '', '#conversation=' + next)
     feed.current?.watch([next])
     void refresh()
     void refreshWork().catch(fail)
@@ -244,7 +249,11 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
           }
           const primary = await api<{ id: string }>('/conversations/assistant', {})
           if (mounted) {
-            select(primary.id, !location.hash || Boolean(hashConversation()))
+            primaryId.current = primary.id
+            select(
+              atHome.current ? primary.id : (hashConversation() ?? primary.id),
+              !atHome.current,
+            )
             await list()
           }
         })
@@ -277,9 +286,13 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
     async function enter() {
       const fallback = await api<{ id: string }>('/conversations/assistant', {})
       if (!mounted) return
+      primaryId.current = fallback.id
       const linked = hashConversation()
       // The user may already have opened a record while the primary conversation was loading.
-      select(linked ?? fallback.id, !location.hash || Boolean(linked))
+      select(
+        atHome.current ? fallback.id : (linked ?? fallback.id),
+        !atHome.current && (!location.hash || location.hash === '#assistant' || Boolean(linked)),
+      )
       await list()
     }
     void enter().catch((reason) => {
@@ -288,6 +301,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
     const onHash = () => {
       const next = hashConversation()
       if (next) select(next, false)
+      else if (location.hash === '#assistant' && primaryId.current) select(primaryId.current)
     }
     window.addEventListener('hashchange', onHash)
     return () => {
@@ -298,6 +312,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void) {
       window.removeEventListener('hashchange', onHash)
     }
   }, [scope])
+  useEffect(() => {
+    if (home && primaryId.current) select(primaryId.current, false)
+  }, [home])
   const send = async (value = draft, grantId?: string) => {
     const current = row.current,
       text = value.trim()

@@ -182,6 +182,11 @@ export {
   type PlanDirectoryRow,
   type WorkDirectoryPage,
 } from './records/directory.ts'
-export type { TaskExecutionRow, PlanInputRow, PlanInputPage } from './records/directory.ts'
+export type {
+  TaskExecutionRow,
+  PlanInputRow,
+  PlanInputPage,
+  WorkHomeSummary,
+} from './records/directory.ts'
 export * from './materials/index.ts'
 export * from './teams/export.ts'

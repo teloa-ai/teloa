@@ -76,6 +76,26 @@ export interface WorkDirectoryPage<T> {
   next: string | null
   total: number
 }
+export interface WorkHomeSummary {
+  taskCount: number
+  planCount: number
+  employeeTasks: number
+  employees: number
+  recent: ({
+    id: string
+    title: string
+    updatedAt: string
+  } & (
+    | {
+        kind: 'task'
+        teamId: string
+        teamName: string
+        employeeName: string | null
+        state: TaskDirectoryRow['state']
+      }
+    | { kind: 'conversation'; teamId: null; teamName: null; employeeName: null; state: string }
+  ))[]
+}
 export interface TaskExecutionRow {
   id: string
   state: string

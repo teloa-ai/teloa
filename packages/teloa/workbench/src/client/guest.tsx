@@ -171,7 +171,7 @@ function GuestWorkbench({
               ? 'spaces'
               : location.hash.startsWith('#market?')
                 ? 'market'
-                : location.hash.startsWith('#conversation=')
+                : location.hash.startsWith('#conversation=') || location.hash === '#assistant'
                   ? 'messages'
                   : 'home'),
     ),
@@ -192,7 +192,9 @@ function GuestWorkbench({
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState<string>()
   const [account, setAccount] = useState<GuestWorkbenchAccount | null>(null)
-  const [directoryOpen, setDirectoryOpen] = useState(true)
+  const [directoryOpen, setDirectoryOpen] = useState(
+    () => !window.matchMedia('(max-width: 740px)').matches,
+  )
   const [selectedSettings, setSelectedSettings] = useState(options.settings?.entries[0]?.id)
   const active = useRef(false),
     closing = useRef(false),
@@ -209,8 +211,10 @@ function GuestWorkbench({
       else if (location.hash.startsWith('#business?')) setView('spaces')
       else if (location.hash.startsWith('#market?')) setView('market')
       else if (location.hash === '#attention') setView('attention')
-      else if (location.hash.startsWith('#conversation=') && currentView.current !== 'home')
+      else if (location.hash.startsWith('#conversation=') || location.hash === '#assistant') {
         setView('messages')
+        if (window.matchMedia('(max-width: 740px)').matches) setDirectoryOpen(false)
+      }
     }
     window.addEventListener('hashchange', restore)
     return () => window.removeEventListener('hashchange', restore)
@@ -255,7 +259,9 @@ function GuestWorkbench({
       (next !== 'market' && location.hash.startsWith('#market?')) ||
       (next !== 'resources' && /^#materials(?:\?|$)/.test(location.hash)) ||
       location.hash === '#attention' ||
-      directoryKind(location.hash)
+      directoryKind(location.hash) ||
+      (next === 'home' &&
+        (location.hash.startsWith('#conversation=') || location.hash === '#assistant'))
     )
       history.replaceState(history.state, '', location.pathname + location.search)
     if (next === 'settings' && options.settings) {
@@ -323,11 +329,33 @@ function GuestWorkbench({
   })
   const row = primaryNavigation.find(([id]) => id === view),
     hubRow = workbenchHubNavigation.find(([id]) => id === view),
-    title = hubRow ? t(hubRow[1]) : row ? t(row[1]) : t('navigation.v2.settings'),
+    title = hubRow
+      ? t(account?.principal ? 'navigation.home' : hubRow[1])
+      : row
+        ? t(row[1])
+        : t('navigation.v2.settings'),
     Icon = row?.[2] ?? Settings2
   const settingsEntry =
     options.settings?.entries.find((row) => row.id === selectedSettings) ??
     options.settings?.entries[0]
+  const brand = (
+    <WorkbenchNavigationBrand
+      product={options.product}
+      colorScheme={colorScheme}
+      onClose={() => setNavOpen(false)}
+    />
+  )
+  const accountButton = (
+    <button
+      type="button"
+      className={clsx(css.profileButton, css.avatar)}
+      aria-label={accountLabel}
+      disabled={pending}
+      onClick={() => request('account')}
+    >
+      {initials || <UserRound size={16} aria-hidden />}
+    </button>
+  )
   return (
     <div
       ref={frame}
@@ -336,22 +364,53 @@ function GuestWorkbench({
       className={clsx(
         tokens.tokens,
         css.frame,
-        guestCss.guest,
+        !account?.principal && guestCss.guest,
         navOpen && css.navOpen,
         account?.principal && view === 'messages' && directoryOpen && css.directoryOpen,
       )}
       style={{ ...prototypeThemes[colorScheme], colorScheme } as CSSProperties}
     >
       <aside className={css.navigation} aria-label={t('navigation.main')}>
-        <WorkbenchNavigationBrand
-          product={options.product}
-          colorScheme={colorScheme}
-          onClose={() => setNavOpen(false)}
-        />
-        <button type="button" className={css.newWork} onClick={() => select('home')}>
-          <Plus size={16} />
-          <span>{t('navigation.new')}</span>
-        </button>
+        {account?.principal ? (
+          <>
+            <div className={css.navHeader}>
+              {brand}
+              <div className={css.quickActions}>
+                <button
+                  type="button"
+                  className={css.newWork}
+                  aria-label={t('navigation.new')}
+                  title={t('navigation.new')}
+                  onClick={() => select('home')}
+                >
+                  <Plus size={16} aria-hidden />
+                </button>
+              </div>
+            </div>
+            <div className={css.assistantEntry}>
+              <button
+                type="button"
+                className={css.assistantPrimary}
+                title="Teloa"
+                onClick={() => {
+                  select('messages')
+                  location.hash = 'assistant'
+                }}
+              >
+                <EmployeeAvatar assistant size="sm" />
+                <span>Teloa</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {brand}
+            <button type="button" className={css.newWork} onClick={() => select('home')}>
+              <Plus size={16} />
+              <span>{t('navigation.new')}</span>
+            </button>
+          </>
+        )}
         <div className={css.navScroll}>
           <WorkbenchNavigationItems
             view={view}
@@ -361,26 +420,34 @@ function GuestWorkbench({
           />
         </div>
         <div className={css.navFooter}>
-          <button
-            type="button"
-            className={css.navItem}
-            aria-current={view === 'settings' ? 'page' : undefined}
-            onClick={() => select('settings')}
-          >
-            <Settings2 size={16} />
-            <span>{t('navigation.v2.settings')}</span>
-          </button>
-          <div className={css.account}>
-            <button
-              type="button"
-              className={clsx(css.profileButton, css.avatar)}
-              aria-label={accountLabel}
-              disabled={pending}
-              onClick={() => request('account')}
-            >
-              {initials || <UserRound size={16} aria-hidden />}
-            </button>
-          </div>
+          {account?.principal ? (
+            <div className={css.footerTools}>
+              {accountButton}
+              <span className={css.footerSpacer} />
+              <button
+                type="button"
+                className={clsx(css.iconButton, view === 'settings' && css.active)}
+                aria-label={t('navigation.v2.settings')}
+                title={t('navigation.v2.settings')}
+                onClick={() => select('settings')}
+              >
+                <Settings2 size={16} aria-hidden />
+              </button>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={css.navItem}
+                aria-current={view === 'settings' ? 'page' : undefined}
+                onClick={() => select('settings')}
+              >
+                <Settings2 size={16} />
+                <span>{t('navigation.v2.settings')}</span>
+              </button>
+              <div className={css.account}>{accountButton}</div>
+            </>
+          )}
         </div>
       </aside>
       {navOpen && (
@@ -513,9 +580,13 @@ function GuestWorkbench({
                 key={account.principal.sessionId}
                 owner={account.principal}
                 home={view === 'home'}
+                attentionCount={needCount}
                 initialDraft={prompt}
-                onEngaged={() => select('messages')}
-                onSessionLost={() => options.onSessionRefresh?.()}
+                onEngaged={() => {
+                  if (window.matchMedia('(max-width: 740px)').matches) setDirectoryOpen(false)
+                  select('messages')
+                }}
+                onSessionLost={refreshIdentity}
               />
             </Suspense>
           ) : (

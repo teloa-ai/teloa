@@ -86,3 +86,9 @@ Firefox 从正常导航导入一份 UTF-8 文本，用两个标签页制造并�
 | 甲有两个来源，查看不同范围 | 两个来源的同号记录分别计数，查看人的授权同时限定看板及下钻；后台办理和本人批准各有独立回执。[看板](../../../tests/community/business-data.test.mjs) · [派活与外部回执](../integrate-community-backend/verification.md#r05-来源派活与原工单回执--2026-11-22) |
 | 预览、下载、接收           | 在原导出面板预览每项资源、版本和依赖。另一套部署从下载文件重建 12 类定义，读取选定版正文；绑定和真实数据留在发送方。[发送端与接收端](../integrate-community-backend/verification.md#r05r06-团队包导出与独立接收--2026-11-22)                                |
 | 只有资料的包               | 接收方用同一市场另建团队。团队没有来源和记录定义，业务页给出对应空态，未出现台账、看板或来源标签。[同一浏览器用例](../../../tests/community/team-export.test.mjs)                                                                                           |
+
+## 前端第 2 组骨架交接 · 2026-11-22
+
+在 Firefox 从空首页打开「需要你」，再办理任务、打开自动化、续读另一段对话，返回首页提交私人问题。平台返回一项正式任务、一项计划和一名在办员工，示例团队和空对话对这些数字贡献为零。个人问题只在主聊写入一次，两段对话分别有一问一答。窄屏完成同一待办入口，六标签页仍共享一条 SSE。[桌面与窄屏截图、原组件及真实模型回执](evidence/skeleton-pages.md)
+
+工作台构建、前端类型检查通过。运行 `node --test --test-concurrency=2 tests/community/work-home.test.mjs tests/community/workbench-chat.test.mjs tests/community/workbench-login.test.mjs tests/community/work-actions.test.mjs tests/community/work-directory.test.mjs`，六项通过。另在原库的独立抽屉用例中重开、换版并提交批准，一项通过。第一组的全量清册和第三组的页面完整度继续逐项登记。

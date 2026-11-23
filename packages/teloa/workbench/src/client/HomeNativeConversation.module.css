@@ -1,3 +1,11 @@
+.conversation,
+.home {
+  --dsw-alias-bg-base: var(--teloa-design-bg);
+  --dsw-specific-input-major: var(--teloa-design-surface);
+  --dsw-alias-label-primary: var(--teloa-design-text);
+  --dsw-alias-button-info-fill: var(--teloa-design-primary);
+  --dsw-alias-button-info-hover: var(--teloa-design-text);
+}
 .conversation {
   display: flex;
   flex-direction: column;

@@ -289,6 +289,10 @@ test(
     }
     const declined = await request(reject)
     await open(declined.record)
+    if (process.env.TELOA_UI_EVIDENCE)
+      await page.screenshot({
+        path: join(process.env.TELOA_UI_EVIDENCE, 'current-tool-approval.png'),
+      })
     const other = await page.context().newPage()
     other.setDefaultTimeout(12000)
     await other.goto(base + '/#attention')

@@ -118,10 +118,13 @@ test(
     const otherConversation = await (
       await context.request.post(base + '/conversations', { data: {} })
     ).json()
+    const primary = await (
+      await context.request.post(base + '/conversations/assistant', { data: {} })
+    ).json()
     const peers = await Promise.all(
       Array.from({ length: 5 }, async (_, index) => {
         const tab = await context.newPage()
-        await tab.goto(index < 3 ? base : base + '#conversation=' + otherConversation.id)
+        await tab.goto(base + '#conversation=' + (index < 3 ? primary.id : otherConversation.id))
         await tab.locator('[data-conversation-session]').first().waitFor()
         return tab
       }),
@@ -154,6 +157,10 @@ test(
       prompt,
       '已确认的合成回复',
     ])
+    if (process.env.TELOA_UI_EVIDENCE)
+      await page.screenshot({
+        path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-confirmed-chat.png'),
+      })
     const conversation = await page
       .locator('[data-conversation-session]')
       .getAttribute('data-conversation-session')

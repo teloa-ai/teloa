@@ -6,6 +6,7 @@ import { ConversationPane } from './ConversationPane.tsx'
 import { useWorkbenchChat } from './chat-client.ts'
 import css from '../WorkbenchFrame.module.css'
 import { conversationHeaderCopy } from '../conversation-header-copy.ts'
+import { WorkHome } from '../work/WorkHome.tsx'
 
 export default function SignedInConversation({
   owner,
@@ -13,27 +14,27 @@ export default function SignedInConversation({
   onEngaged,
   onSessionLost,
   initialDraft,
+  attentionCount,
 }: {
   owner: Extract<DeploymentSession, { status: 'signed-in' }>
   home: boolean
   onEngaged: () => void
   onSessionLost: () => void
   initialDraft: string
+  attentionCount: number | undefined
 }) {
   const { locale, t } = useI18n()
-  const chat = useWorkbenchChat(owner, onSessionLost)
+  const chat = useWorkbenchChat(owner, onSessionLost, home)
   const seed = useRef(initialDraft)
   useEffect(() => {
     if (!chat.id || !seed.current) return
     if (!chat.draft) chat.setDraft(seed.current)
     seed.current = ''
   }, [chat.id])
-  const before = useRef<number>()
-  useEffect(() => {
-    if (home && before.current !== undefined && before.current === 0 && chat.messages.length)
-      onEngaged()
-    before.current = chat.messages.length
-  }, [chat.messages.length, home])
+  function openConversation(id: string) {
+    chat.select(id)
+    onEngaged()
+  }
   return (
     <div className={css.columns} data-authenticated-conversation>
       {!home && (
@@ -48,7 +49,7 @@ export default function SignedInConversation({
               className={css.navItem}
               key={item.id}
               aria-current={chat.id === item.id ? 'page' : undefined}
-              onClick={() => chat.select(item.id)}
+              onClick={() => openConversation(item.id)}
             >
               <MessageSquare size={16} />
               <span>
@@ -63,7 +64,22 @@ export default function SignedInConversation({
       )}
       <div className={css.main}>
         <div className={css.nativeConversation}>
-          <ConversationPane chat={chat} home={home} />
+          <ConversationPane
+            chat={chat}
+            home={home}
+            openConversation={openConversation}
+            briefing={
+              home && (
+                <WorkHome
+                  owner={owner}
+                  current={chat.id}
+                  attentionCount={attentionCount}
+                  onSessionRefresh={onSessionLost}
+                  openConversation={openConversation}
+                />
+              )
+            }
+          />
         </div>
       </div>
     </div>

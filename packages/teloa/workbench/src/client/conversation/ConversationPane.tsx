@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { VisibleMessage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -58,12 +58,28 @@ function Row({
 export function ConversationPane({
   chat,
   home,
+  briefing,
+  openConversation,
 }: {
   chat: ReturnType<typeof useWorkbenchChat>
   home: boolean
+  briefing: ReactNode
+  openConversation: (id: string) => void
 }) {
   const { locale, t } = useI18n()
-  const hero = !chat.messages.length && !chat.preview.length
+  const hero = home || (!chat.messages.length && !chat.preview.length)
+  const homeVisit = useRef(0)
+  useLayoutEffect(() => {
+    return () => {
+      homeVisit.current++
+    }
+  }, [home])
+  async function submit(text: string, grantId?: string) {
+    const id = chat.id
+    const visit = homeVisit.current
+    if ((await chat.send(text, grantId)) && id && home && visit === homeVisit.current)
+      openConversation(id)
+  }
   const [preferredGrant, setPreferredGrant] = useState('')
   const grant = chat.grants.find((g) => g.id === preferredGrant) ?? chat.grants[0]
   const approval = chat.work.find(
@@ -73,6 +89,30 @@ export function ConversationPane({
       Date.parse(work.expiresAt) > Date.now(),
   )
   const scroller = useRef<HTMLDivElement>(null)
+  const homeRoot = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const root = homeRoot.current
+    const region = root?.querySelector<HTMLElement>('[data-teloa-home-input]')
+    const stack = root?.querySelector<HTMLElement>('[data-composer-stack]')
+    if (!home || !root || !region || !stack) return
+    // The original home leaves a 40 px gap after the last usable input control at every font size.
+    const measure = () =>
+      root.style.setProperty(
+        '--teloa-home-hero-trim',
+        Math.max(
+          0,
+          region.getBoundingClientRect().bottom -
+            stack.getBoundingClientRect().bottom +
+            parseFloat(getComputedStyle(stack).paddingBottom) -
+            40,
+        ) + 'px',
+      )
+    const observer = new ResizeObserver(measure)
+    observer.observe(region)
+    observer.observe(stack)
+    measure()
+    return () => observer.disconnect()
+  }, [home])
   const nearEnd = useRef(true)
   useLayoutEffect(() => {
     const el = scroller.current
@@ -98,6 +138,7 @@ export function ConversationPane({
       }
   return (
     <section
+      ref={homeRoot}
       className={hero && home ? shell.home : shell.conversation}
       data-teloa-home={home || undefined}
     >
@@ -178,7 +219,10 @@ export function ConversationPane({
                 data-composer-seat=""
                 data-conversation-region="composer"
               >
-                <div className={clsx(css.composerStack, hero && css.composerHero)}>
+                <div
+                  className={clsx(css.composerStack, hero && css.composerHero)}
+                  data-composer-stack=""
+                >
                   {hero && <ConversationWelcome />}
                   {status && (
                     <div role="status" className={shell.notice}>
@@ -188,7 +232,7 @@ export function ConversationPane({
                           : 'Request did not complete. You can retry.')}
                     </div>
                   )}
-                  {approval ? (
+                  {!home && approval ? (
                     <WorkApproval
                       key={approval.approvalId}
                       record={approval}
@@ -220,7 +264,7 @@ export function ConversationPane({
                             <Button
                               variant="ghost"
                               disabled={!chat.draft.trim() || chat.sending}
-                              onClick={() => void chat.send(chat.draft, grant.id)}
+                              onClick={() => void submit(chat.draft, grant.id)}
                             >
                               {t('home.action.newTask')}
                             </Button>
@@ -228,7 +272,7 @@ export function ConversationPane({
                         )
                       }
                       submit={(text) => {
-                        void chat.send(text)
+                        void submit(text)
                       }}
                     />
                   )}
@@ -239,6 +283,7 @@ export function ConversationPane({
           </div>
         </div>
       </div>
+      {briefing}
     </section>
   )
 }

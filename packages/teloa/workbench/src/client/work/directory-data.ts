@@ -8,6 +8,7 @@ export function useWorkChanges(
   owner: DirectoryOwner,
   selectedConversation: string | null,
   onSessionRefresh: () => void,
+  includeMessages = false,
 ) {
   const [revision, setRevision] = useState(0)
   const refresh = useCallback(() => setRevision((n) => n + 1), [])
@@ -19,7 +20,7 @@ export function useWorkChanges(
       notice: (event) => {
         if (
           event.type === 'reset' ||
-          (event.type === 'change' && event.change.kind !== 'messageChanged')
+          (event.type === 'change' && (includeMessages || event.change.kind !== 'messageChanged'))
         )
           refresh()
       },
@@ -30,7 +31,7 @@ export function useWorkChanges(
       sub.close()
       window.removeEventListener('focus', refresh)
     }
-  }, [owner, selectedConversation, refresh, onSessionRefresh])
+  }, [owner, selectedConversation, refresh, onSessionRefresh, includeMessages])
   return { revision, refresh }
 }
 /** Filters and cursor belong to the same request. A late page for another team cannot append here. */
