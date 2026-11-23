@@ -193,6 +193,9 @@ jobs:
       - name: Verify task and plan directories
         if: matrix.suite == 'bindings' && matrix.shard == 3
         run: pnpm test:work-directory
+      - name: Verify workspace search, browser navigation and revoked results
+        if: matrix.suite == 'bindings' && matrix.shard == 3
+        run: pnpm test:workspace-search
       - name: Verify offline conversation search, folders, renaming and archive recovery
         if: matrix.suite == 'bindings' && matrix.shard == 2
         run: pnpm test:conversation-directory

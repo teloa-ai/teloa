@@ -87,7 +87,7 @@ test(
     await chooseTeam.selectOption(a.id)
     await page
       .locator('[data-roster-id]')
-      .getByRole('button', { name: /告警分析员/ })
+      .getByRole('button', { name: /^告警分析员(?:\s|$)/ })
       .click()
     const bind = page.getByLabel('员工账号', { exact: true })
     await Promise.all([
@@ -110,7 +110,7 @@ test(
     await chooseTeam.selectOption(b.id)
     await page
       .locator('[data-roster-id]')
-      .getByRole('button', { name: /告警分析员/ })
+      .getByRole('button', { name: /^告警分析员(?:\s|$)/ })
       .click()
     assert.equal(
       await page

@@ -1,4 +1,5 @@
 import type { DialogueEmployee } from '@teloa/protocol'
+import { useSearchNavigation } from './work-search/navigation.ts'
 import { isProjectRoute } from './projects/route.ts'
 import { isGroupRoute, useGroupRoute } from './groups/route.ts'
 import { directoryKind } from './work/directory-route.ts'
@@ -29,7 +30,16 @@ import { conversationHeaderCopy } from './conversation-header-copy.ts'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import clsx from 'clsx'
-import { ArrowUp, Menu, PanelRight, PanelLeft, Plus, Settings2, UserRound } from 'lucide-react'
+import {
+  ArrowUp,
+  Menu,
+  PanelRight,
+  PanelLeft,
+  Plus,
+  Search,
+  Settings2,
+  UserRound,
+} from 'lucide-react'
 import {
   WorkbenchNavigationBrand,
   WorkbenchNavigationItems,
@@ -55,6 +65,7 @@ import css from './WorkbenchFrame.module.css'
 import guestCss from './GuestWorkbench.module.css'
 import settingsCss from './SettingsShell.module.css'
 import tokens from './theme-tokens.module.css'
+const WorkspaceSearch = lazy(() => import('./work-search/WorkspaceSearch.tsx'))
 const WorkbenchCompanion = lazy(() => import('./companion/WorkbenchCompanion.tsx'))
 const ProjectsPage = lazy(() => import('./projects/ProjectsPage.tsx'))
 const DiscussionGroups = lazy(() => import('./groups/DiscussionGroups.tsx'))
@@ -200,10 +211,10 @@ function GuestWorkbench({
             ? 'attention'
             : location.hash.startsWith('#business?')
               ? 'spaces'
-              : location.hash.startsWith('#market?')
+              : /^#market(?:\?|$)/.test(location.hash)
                 ? 'market'
                 : location.hash.startsWith('#conversation=') ||
-                    location.hash === '#conversations' ||
+                    /^#conversations(?:\?|$)/.test(location.hash) ||
                     location.hash === '#assistant' ||
                     isGroupRoute(location.hash)
                   ? 'messages'
@@ -230,7 +241,9 @@ function GuestWorkbench({
   const colorScheme = preferences.theme === 'system' ? systemScheme : preferences.theme
   const [filesOpen, setFilesOpen] = useState(false)
   const [directoryOpen, setDirectoryOpen] = useState(
-    () => location.hash === '#conversations' || !window.matchMedia('(max-width: 740px)').matches,
+    () =>
+      /^#conversations(?:\?|$)/.test(location.hash) ||
+      !window.matchMedia('(max-width: 740px)').matches,
   )
   const [selectedSettings, setSelectedSettings] = useState(options.settings?.entries[0]?.id)
   const active = useRef(false),
@@ -242,25 +255,34 @@ function GuestWorkbench({
     currentView = useRef(view),
     frame = useRef<HTMLDivElement>(null)
   currentView.current = view
+  const searchScope = account?.principal
+    ? account.principal.sessionId + ':' + account.principal.workspace.id
+    : undefined
   const keyboard = useWorkbenchKeyboard(account?.principal?.sessionId, frame)
+  const search = useSearchNavigation(searchScope, view)
   currentSession.current = account?.principal?.sessionId
   const creation = useWorkbenchWrite(currentSession.current ?? '', 'conversation')
   const [activeEmployee, setActiveEmployee] = useState<DialogueEmployee>()
-  const [searchDirectory, setSearchDirectory] = useState(false)
+  const [searchDirectory, setSearchDirectory] = useState(() =>
+    location.hash.startsWith('#conversations?'),
+  )
   useEffect(() => {
     const restore = () => {
       const work = directoryKind(location.hash)
-      if (isSettingsRoute(location.hash)) setView('settings')
+      const origin = history.state?.teloaWorkspaceSearch
+      if (origin?.scope === searchScope && origin?.view) setView(origin.view)
+      else if (isSettingsRoute(location.hash)) setView('settings')
       else if (isProjectRoute(location.hash)) setView('projects')
       else if (work) setView(work)
       else if (location.hash === '#home') setView('home')
-      else if (location.hash === '#conversations') {
+      else if (/^#conversations(?:\?|$)/.test(location.hash)) {
         setView('messages')
         setDirectoryOpen(true)
+        if (location.hash.startsWith('#conversations?')) setSearchDirectory(true)
       } else if (/^#employees(?:\?|$)/.test(location.hash)) setView('team')
       else if (/^#materials(?:\?|$)/.test(location.hash)) setView('resources')
       else if (location.hash.startsWith('#business?')) setView('spaces')
-      else if (location.hash.startsWith('#market?')) setView('market')
+      else if (/^#market(?:\?|$)/.test(location.hash)) setView('market')
       else if (location.hash === '#attention') setView('attention')
       else if (
         location.hash.startsWith('#conversation=') ||
@@ -281,11 +303,13 @@ function GuestWorkbench({
     }
     narrow.addEventListener('change', resize)
     window.addEventListener('hashchange', restore)
+    window.addEventListener('popstate', restore)
     return () => {
       narrow.removeEventListener('change', resize)
       window.removeEventListener('hashchange', restore)
+      window.removeEventListener('popstate', restore)
     }
-  }, [])
+  }, [searchScope])
   const refreshIdentity = useCallback(() => options.onSessionRefresh?.(), [options])
   controller.setPrompt = setPrompt
   useEffect(() => {
@@ -352,14 +376,14 @@ function GuestWorkbench({
       isGroupRoute(location.hash) ||
       (next !== 'spaces' && location.hash.startsWith('#business?')) ||
       (next !== 'team' && /^#employees(?:\?|$)/.test(location.hash)) ||
-      (next !== 'market' && location.hash.startsWith('#market?')) ||
+      (next !== 'market' && /^#market(?:\?|$)/.test(location.hash)) ||
       (next !== 'resources' && /^#materials(?:\?|$)/.test(location.hash)) ||
       location.hash === '#attention' ||
       directoryKind(location.hash) ||
       (next === 'home' &&
         (location.hash.startsWith('#conversation=') ||
           location.hash === '#assistant' ||
-          location.hash === '#conversations'))
+          /^#conversations(?:\?|$)/.test(location.hash)))
     )
       history.replaceState(history.state, '', location.pathname + location.search)
     if (next === 'settings' && options.settings) {
@@ -529,6 +553,15 @@ function GuestWorkbench({
                   onClick={() => select('home')}
                 >
                   <Plus size={16} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className={css.iconButton}
+                  aria-label={t('navigation.search')}
+                  title={t('navigation.search') + ' · ⌘ K'}
+                  onClick={search.show}
+                >
+                  <Search size={16} aria-hidden />
                 </button>
               </div>
             </div>
@@ -886,6 +919,21 @@ function GuestWorkbench({
           </Suspense>
         )}
       </div>
+      {account?.principal && search.id && (
+        <Suspense fallback={null}>
+          <WorkspaceSearch
+            key={search.id + ':' + locale}
+            owner={account.principal}
+            entryId={search.id}
+            close={search.close}
+            visit={(target) => {
+              setNavOpen(false)
+              search.visit(target)
+            }}
+            onSessionRefresh={refreshIdentity}
+          />
+        </Suspense>
+      )}
       {keyboard && <ShortcutOverlay keyboard={keyboard} frame={frame} />}
     </div>
   )

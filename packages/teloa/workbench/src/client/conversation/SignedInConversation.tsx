@@ -12,6 +12,11 @@ import { SideLauncher } from '../side-chats/selection.tsx'
 import { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
 import { useKeyboard, useKeyboardTarget } from '../shortcuts/use-shortcuts.ts'
 
+function messageSearchTerm() {
+  return location.hash.startsWith('#conversations?')
+    ? new URLSearchParams(location.hash.split('?')[1]).get('query')
+    : null
+}
 const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
 export default function SignedInConversation({
   employeeChanged,
@@ -43,11 +48,16 @@ export default function SignedInConversation({
   attentionCount: number | undefined
 }) {
   const { t } = useI18n()
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(() => messageSearchTerm() ?? '')
   const [locationRevision, locationChanged] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
-    window.addEventListener('hashchange', locationChanged)
-    return () => window.removeEventListener('hashchange', locationChanged)
+    const restore = () => {
+      const term = messageSearchTerm()
+      if (term !== null) setQuery(term)
+      locationChanged()
+    }
+    window.addEventListener('hashchange', restore)
+    return () => window.removeEventListener('hashchange', restore)
   }, [])
   const chat = useWorkbenchChat(owner, onSessionLost, home)
   const actor = chat.place.data?.employee

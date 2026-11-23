@@ -7,6 +7,17 @@ export const marketPublication = z.strictObject({
   digest,
 })
 export type MarketPublication = z.infer<typeof marketPublication>
+export function publicationText(text: Record<string, string>, locale: string): string {
+  return (
+    text[locale] ??
+    (locale.startsWith('zh')
+      ? (text[locale === 'zh-CN' ? 'zh-CN' : 'zh-TW'] ?? text['zh-CN'])
+      : undefined) ??
+    text.en ??
+    Object.values(text)[0] ??
+    ''
+  )
+}
 const translations = (limit: number) =>
   z
     .record(

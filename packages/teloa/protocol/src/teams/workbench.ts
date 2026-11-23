@@ -60,6 +60,12 @@ export interface TeamReadiness {
     inheritedModelId?: string
   }[]
 }
+export function applicationReady(
+  team: Pick<TeamReadiness, 'online'>,
+  resource: Pick<TeamReadiness['resources'][number], 'kind' | 'missing'> | undefined,
+) {
+  return team.online && resource?.kind === 'application' && resource.missing.length === 0
+}
 export interface TeamPreparationReceipt {
   id: string
   teamId: string

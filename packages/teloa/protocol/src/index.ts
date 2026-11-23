@@ -29,6 +29,7 @@ export {
 } from './teams/definitions.ts'
 export {
   marketDirectorySnapshot,
+  publicationText,
   type MarketPublication,
   type MarketDirectorySnapshot,
   type MarketListing,
@@ -140,6 +141,7 @@ export {
   enabledInput,
   type AccountDescriptor,
 } from './teams/bindings.ts'
+export { applicationReady } from './teams/workbench.ts'
 export type {
   TeamPreview,
   TeamPreviewResource,
@@ -309,3 +311,13 @@ export * from './workbench/employee-dialogues.ts'
 export * from './workbench/dialogue-folders.ts'
 
 export * from './workbench/group-reply-drafts.ts'
+export {
+  workspaceSearchKinds,
+  workspaceSearchTabs,
+  workspaceSearchQuery,
+  type WorkspaceSearchKind,
+  type WorkspaceSearchTab,
+  type WorkspaceSearchQuery,
+  type WorkspaceSearchObject,
+  type WorkspaceSearchPage,
+} from './workbench/search.ts'

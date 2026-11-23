@@ -2,9 +2,11 @@ import { EmployeeChatButton } from './conversation/EmployeeChatButton.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { projectLink } from './projects/route.ts'
-import { useEffect, useState } from 'react'
+import { useRouteQuery } from './route-query.ts'
+import { useEffect, useRef, useState } from 'react'
 import {
   versionKey,
+  applicationReady,
   type AccountDescriptor,
   type TeamDetail,
   type TeamReadiness,
@@ -45,23 +47,50 @@ export default function TeamDirectory({
   const { locale, t } = useI18n(),
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
   const [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([]),
-    [selected, setSelected] = useState(() =>
-      location.hash.startsWith('#employees?')
-        ? (new URLSearchParams(location.hash.split('?')[1]).get('team') ?? '')
-        : '',
-    ),
     [team, setTeam] = useState<TeamDetail | null>(null),
     [data, setData] = useState<TeamReadiness | null>(null)
   const [accounts, setAccounts] = useState<Account[]>([]),
-    [employee, setEmployee] = useState(''),
     [grants, setGrants] = useState<Grant[]>([])
   const [app, setApp] = useState(''),
     [tool, setTool] = useState(''),
     [account, setAccount] = useState(''),
-    [edit, setEdit] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [revision, setRevision] = useState(0)
+  const route = useRouteQuery('employees'),
+    selected = route.get('team') ?? teams[0]?.id ?? ''
+  const employeeTarget = route.get('employee'),
+    applicationTarget = route.get('application'),
+    resourceTarget = route.get('resource')
+  const currentTeam = team?.id === selected ? team : null
+  const who = currentTeam?.employees.find((e) => e.id === employeeTarget)
+  const employee = who?.id ?? ''
+  const application = currentTeam?.resources.find(
+    (entry) => entry.id === applicationTarget,
+  )?.resource
+  const usable =
+    application?.kind === 'application' &&
+    application.definition.transport === 'http' &&
+    data &&
+    applicationReady(
+      data,
+      data.resources.find((entry) => entry.id === applicationTarget),
+    )
+  const edit =
+    who?.resourceId ??
+    (applicationTarget ? (usable ? applicationTarget : '') : (resourceTarget ?? ''))
+  const targetHeading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (edit && targetHeading.current) {
+      targetHeading.current.focus({ preventScroll: true })
+      targetHeading.current.scrollIntoView({ block: 'nearest' })
+    }
+  }, [edit, currentTeam?.id])
+  function selectEntry(teamId: string, kind?: 'employee' | 'resource', id?: string) {
+    const params = new URLSearchParams({ team: teamId })
+    if (kind && id) params.set(kind, id)
+    location.hash = 'employees?' + params
+  }
   useEffect(() => {
     const controller = new AbortController()
     void teamApi
@@ -69,9 +98,6 @@ export default function TeamDirectory({
       .then((rows) => {
         if (!controller.signal.aborted) {
           setTeams(rows.teams)
-          setSelected((s) =>
-            rows.teams.some((team) => team.id === s) ? s : (rows.teams[0]?.id ?? ''),
-          )
         }
       })
       .catch((e) => {
@@ -80,6 +106,13 @@ export default function TeamDirectory({
     return () => controller.abort()
   }, [revision])
   useEffect(() => {
+    setData(null)
+    setTeam(null)
+    setAccounts([])
+    setAccount('')
+    setTool('')
+    setApp('')
+    setError('')
     if (!selected) return
     const controller = new AbortController()
     void Promise.all([
@@ -136,7 +169,6 @@ export default function TeamDirectory({
     }
   }
   const picked = team?.resources.find((r) => r.id === app)?.resource
-  const who = team?.employees.find((e) => e.id === employee)
   const bindingNames = {
     account: c('员工账号', 'Employee account'),
     model: c('模型', 'Model'),
@@ -168,17 +200,7 @@ export default function TeamDirectory({
           <select
             aria-label={c('业务团队', 'Business team')}
             value={selected}
-            onChange={(e) => {
-              setTeam(null)
-              setData(null)
-              setSelected(e.target.value)
-              setEmployee('')
-              setApp('')
-              setEdit('')
-              setAccount('')
-              setTool('')
-              setError('')
-            }}
+            onChange={(e) => selectEntry(e.target.value)}
           >
             {teams.map((r) => (
               <option value={r.id} key={r.id}>
@@ -189,7 +211,14 @@ export default function TeamDirectory({
         </label>
       </header>
       {error && <p role="alert">{error}</p>}
-      {team && data && (
+      {currentTeam &&
+        data &&
+        ((employeeTarget && !who) ||
+          (applicationTarget && !usable) ||
+          (resourceTarget && !data.resources.some((r) => r.id === resourceTarget))) && (
+          <p role="alert">{c('该条目已不可用', 'This entry is no longer available')}</p>
+        )}
+      {team && currentTeam && data && (
         <>
           {!team.isExample && (
             <a href={projectLink(null, team.id)}>{t('project.staffing.teamProjects')}</a>
@@ -237,10 +266,7 @@ export default function TeamDirectory({
                           type="button"
                           data-teloa-entry={item.id}
                           className={rosterCss.cardIdentity}
-                          onClick={() => {
-                            setEmployee(item.id)
-                            setEdit(item.resourceId)
-                          }}
+                          onClick={() => selectEntry(selected, 'employee', item.id)}
                         >
                           <EmployeeAvatar />
                           <span className={rosterCss.personMain}>
@@ -284,7 +310,7 @@ export default function TeamDirectory({
           <ul className={css.rows}>
             {data.resources.map((r) => (
               <li key={r.id}>
-                <button type="button" onClick={() => setEdit(r.id)}>
+                <button type="button" onClick={() => selectEntry(selected, 'resource', r.id)}>
                   {r.title}
                 </button>{' '}
                 · {r.missing.length ? c('待配置', 'Needs configuration') : c('已就绪', 'Ready')}
@@ -295,7 +321,9 @@ export default function TeamDirectory({
             .filter((r) => r.id === edit)
             .map((r) => (
               <section key={r.id} className={css.panel}>
-                <h3>{r.title}</h3>
+                <h3 ref={targetHeading} tabIndex={-1}>
+                  {r.title}
+                </h3>
                 {r.missing.length > 0 && (
                   <ul>
                     {r.missing.map((m) => (

@@ -163,3 +163,4 @@ export const workDirectoryPlugin = {
   },
 }
 export { readBriefingFacts } from './briefing.ts'
+export { workspaceSearchPlugin } from './search/index.ts'

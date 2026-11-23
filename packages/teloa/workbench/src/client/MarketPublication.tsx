@@ -1,4 +1,5 @@
-import type { MarketListing } from '@teloa/protocol'
+import { publicationText, type MarketListing } from '@teloa/protocol'
+export { publicationText } from '@teloa/protocol'
 import { useI18n } from './i18n/provider.tsx'
 import clsx from 'clsx'
 import { MarketTeamCard } from './MarketDirectoryLayout.tsx'
@@ -13,16 +14,6 @@ const categories: Record<string, MarketBrowseKind> = {
   skill: 'skill',
   dashboard: 'dashboard',
   model: 'model',
-}
-export function publicationText(text: Record<string, string>, locale: string) {
-  return (
-    text[locale] ??
-    (locale.startsWith('zh')
-      ? (text[locale === 'zh-CN' ? 'zh-CN' : 'zh-TW'] ?? text['zh-CN'])
-      : undefined) ??
-    text.en ??
-    Object.values(text)[0]!
-  )
 }
 export function MarketPublicationRows({
   entries,

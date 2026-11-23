@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRouteQuery } from './route-query.ts'
 import clsx from 'clsx'
 import { authoringLink } from './resource-drafts/links.ts'
 import {
@@ -51,6 +52,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
   const { t, locale } = useI18n(),
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]),
+    [catalogReady, setCatalogReady] = useState(false),
     [market, setMarket] = useState<MarketDirectory | null>(null),
     [publication, setPublication] = useState<MarketListing | null>(null),
     [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([])
@@ -76,6 +78,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
       .then(([index, directory]) => {
         if (!controller.signal.aborted) {
           setCatalog(index.teams)
+          setCatalogReady(true)
           setMarket(index.market)
           setTeams(directory.teams)
         }
@@ -127,13 +130,28 @@ export default function TeamMarket({ owner }: { owner: string }) {
     },
     [],
   )
+  const route = useRouteQuery('market')
+  const example = route.get('example'),
+    publicationId = route.get('publication'),
+    packageKey = route.get('package'),
+    edition = route.get('version'),
+    packageSource = route.get('source')
+  const clearPreview = useCallback(() => {
+    sequence.current++
+    setBusy(false)
+    setSource(null)
+    setPublication(null)
+    setReceipt(null)
+    setFull(null)
+    setPreview(null)
+    setError('')
+  }, [])
   useEffect(() => {
-    if (!location.hash.startsWith('#market?')) return
-    const team = new URLSearchParams(location.hash.slice(8)).get('example')
-    if (!team) return
+    clearPreview()
+    if (!example) return
     const controller = new AbortController()
     void teamRequest<TeamExampleInfo>(
-      '/api/team-examples/' + encodeURIComponent(team),
+      '/api/team-examples/' + encodeURIComponent(example),
       'GET',
       undefined,
       controller.signal,
@@ -147,18 +165,55 @@ export default function TeamMarket({ owner }: { owner: string }) {
         if (!controller.signal.aborted) setError(e.message)
       })
     return () => controller.abort()
-  }, [browse])
+  }, [example, publicationId, packageKey, edition, packageSource, browse, clearPreview])
+  useEffect(() => {
+    if (!catalogReady || example || (!publicationId && !packageKey)) return
+    if (publicationId) {
+      const match = market?.entries.find(
+        (row) => row.id === publicationId && row.version === edition,
+      )
+      if (match) {
+        setPublication(match)
+        return
+      }
+    } else {
+      const match = catalog.find(
+        (row) => row.key === packageKey && row.source === packageSource && row.version === edition,
+      )
+      if (match) {
+        void browse(
+          {
+            kind: 'official',
+            source: match.source,
+            key: match.key,
+            version: match.version,
+            ...(match.review === 'bundled' ? { bundled: true } : {}),
+          },
+          match.title,
+        )
+        return
+      }
+    }
+    clearPreview()
+    setError(
+      locale.startsWith('zh') ? '该版本已不在当前目录中' : 'This version is no longer listed',
+    )
+  }, [
+    catalogReady,
+    example,
+    publicationId,
+    packageKey,
+    packageSource,
+    edition,
+    catalog,
+    market,
+    browse,
+    clearPreview,
+    locale,
+  ])
   const reset = () => {
-    if (location.hash.startsWith('#market?'))
-      history.replaceState(history.state, '', location.pathname + location.search)
-    sequence.current++
-    setBusy(false)
-    setSource(null)
-    setPublication(null)
-    setReceipt(null)
-    setFull(null)
-    setPreview(null)
-    setError('')
+    if (location.hash.startsWith('#market?')) location.hash = 'market'
+    clearPreview()
   }
   const target: Target = teamId
     ? { mode: 'add-resources', teamId, selected }
@@ -568,7 +623,11 @@ export default function TeamMarket({ owner }: { owner: string }) {
                   entries={market.entries}
                   kind={kind}
                   search={query}
-                  select={setPublication}
+                  select={(entry) => {
+                    location.hash =
+                      'market?' +
+                      new URLSearchParams({ publication: entry.id, version: entry.version })
+                  }}
                 />
               )}
             </>

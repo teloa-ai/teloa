@@ -65,7 +65,7 @@ import { publicationsPlugin } from './domains/publications/index.ts'
 import { workActionsPlugin } from './domains/work-actions/index.ts'
 import { workRunsPlugin } from './domains/work-runs/index.ts'
 import { workQuotaPlugin } from './domains/work-quotas/index.ts'
-import { workDirectoryPlugin } from './domains/work-directory/index.ts'
+import { workDirectoryPlugin, workspaceSearchPlugin } from './domains/work-directory/index.ts'
 import { collectionPlugin } from './domains/collection/index.ts'
 import { visibilityPlugin } from './domains/record-visibility/index.ts'
 import { evidencePlugin } from './domains/evidence/index.ts'
@@ -173,6 +173,7 @@ export async function createPlatform(options: {
   ctx.plugin(plansPlugin)
   ctx.plugin(workQuotaPlugin)
   ctx.plugin(workDirectoryPlugin)
+  ctx.plugin(workspaceSearchPlugin)
   ctx.plugin(collectionPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
   try {
     await ctx.start()

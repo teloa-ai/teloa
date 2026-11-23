@@ -4,7 +4,7 @@ const cached = new Map<string, string>()
 const temporary = new Set<string>()
 const listeners = new Set<() => void>()
 const prefix = (scope: string) => 'teloa:draft:' + scope + ':'
-type Surface = 'full' | 'quick' | 'resource' | 'group-reply'
+type Surface = 'full' | 'quick' | 'resource' | 'group-reply' | 'workspace-search'
 
 export function isDraftTemporary(scope: string, id: string, surface: Surface) {
   return temporary.has(prefix(scope) + surface + ':' + id)

@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import { versionKey, type TeamResource, type AccountDescriptor } from '@teloa/protocol'
+import {
+  applicationReady,
+  versionKey,
+  type TeamResource,
+  type AccountDescriptor,
+} from '@teloa/protocol'
 import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
 import { requireTeam, requireFormalTeam, type TeamScope } from '../teams/index.ts'
@@ -277,6 +282,36 @@ export class TeamAccess {
   readiness(owner: TeamScope, teamId: string) {
     return this.db.transaction((client) => this.inspect(client, owner, teamId))
   }
+  async searchableApplications(owner: TeamScope, query: string) {
+    return this.db.transaction(async (client) => {
+      const candidates = await client.query<{ id: string; name: string; resourceId: string }>(
+        `SELECT t.id,t.name,r.id AS "resourceId" FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id
+         JOIN team_resources r ON r.team_id=t.id JOIN team_versions v ON v.id=r.version_id
+         WHERE w.id=$1 AND w.owner_id=$2 AND t.archived_at IS NULL AND NOT t.is_example
+         AND r.kind='application' AND v.definition->'definition'->>'transport'='http'
+         AND strpos(lower(concat_ws(' ',t.name,r.id::text,v.definition->>'title')),lower($3))>0`,
+        [owner.workspace.id, owner.userId, query],
+      )
+      const teams = new Map<string, { name: string; resources: Set<string> }>()
+      for (const row of candidates.rows) {
+        let team = teams.get(row.id)
+        if (!team) {
+          team = { name: row.name, resources: new Set() }
+          teams.set(row.id, team)
+        }
+        team.resources.add(row.resourceId)
+      }
+      const ready: { id: string; title: string; teamId: string; teamName: string }[] = []
+      for (const [teamId, team] of teams) {
+        const current = await this.inspect(client, owner, teamId)
+        for (const entry of current.resources) {
+          if (team.resources.has(entry.id) && applicationReady(current, entry))
+            ready.push({ id: entry.id, title: entry.title, teamId, teamName: team.name })
+        }
+      }
+      return ready
+    })
+  }
   async enabled(
     owner: TeamScope,
     teamId: string,
@@ -438,7 +473,12 @@ export class TeamAccess {
     ).rows[0]
     if (!grant || p.status !== 'active') throw new HttpError(403, 'employee_tool_not_authorized')
     const ready = await this.inspect(client, owner, teamId)
-    if (!ready.online || ready.resources.find((x) => x.id === application)?.missing.length)
+    if (
+      !applicationReady(
+        ready,
+        ready.resources.find((x) => x.id === application),
+      )
+    )
       throw new HttpError(409, 'tool_not_ready')
     return {
       grantId: grant.id,
