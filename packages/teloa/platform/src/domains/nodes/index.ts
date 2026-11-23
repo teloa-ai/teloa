@@ -8,6 +8,7 @@ import {
   workspaceCapability,
   workingFileCapability,
   exactFilePathCapability,
+  terminalCapability,
   privateMemoryCapability,
   conversationContextCapability,
   personalModelCapability,
@@ -43,6 +44,7 @@ import type { Executions } from '../executions/index.ts'
 import { NodeRegistry } from './registry.ts'
 import { OutgoingNodes } from './outgoing.ts'
 import { WorkingFileReads } from './working-files.ts'
+import { TerminalChannels } from './terminal-channels.ts'
 import { DirectoryQueries } from './directory.ts'
 import { selection, executionPlaceFor } from '../environments/index.ts'
 import { authorizeOperation, markDisconnectedOperations } from '../orchestration/index.ts'
@@ -55,6 +57,7 @@ export class NodeGateway {
   readonly registry: NodeRegistry
   readonly outgoing: OutgoingNodes
   readonly workingFiles: WorkingFileReads
+  readonly terminals: TerminalChannels
   private readonly directories = new DirectoryQueries()
   private readonly privateMemoryAvailable: () => boolean
   private readonly key: KeyObject
@@ -86,6 +89,7 @@ export class NodeGateway {
     this.privateMemoryAvailable = () => Boolean(ctx.get('memories'))
     this.key = key
     this.workingFiles = new WorkingFileReads(key)
+    this.terminals = new TerminalChannels(ctx, key)
     this.outgoing = new OutgoingNodes(
       ctx.database,
       (id) => this.online(id),
@@ -266,6 +270,10 @@ export class NodeGateway {
               ]
             : []),
           ...(hello.capabilities.includes(workspaceCapability) ? [workspaceCapability] : []),
+          ...(hello.capabilities.includes(terminalCapability) &&
+          hello.capabilities.includes(workspaceCapability)
+            ? [terminalCapability]
+            : []),
           ...(hello.capabilities.includes(modelAttemptsCapability)
             ? [modelAttemptsCapability]
             : []),
@@ -336,6 +344,8 @@ export class NodeGateway {
           expected?.origin,
         )
       if (negotiated.capabilities.includes(workspaceCapability)) this.directories.enable(socket)
+      if (negotiated.capabilities.includes(terminalCapability))
+        this.terminals.enable(socket, pairing, expected?.origin)
       if (negotiated.capabilities.includes(modelAttemptsCapability)) this.modelAttempts.add(socket)
       if (negotiated.capabilities.includes(personalModelCapability)) this.personalModels.add(socket)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
@@ -423,6 +433,14 @@ export class NodeGateway {
   }
   private async incoming(pairing: Pairing, frame: ControlFrame, socket: WebSocket) {
     const b = pairing.binding
+    if (frame.type === 'terminalListening') {
+      this.terminals.listening(socket, frame.ticket)
+      return
+    }
+    if (frame.type === 'terminalQuoteResult') {
+      this.terminals.quoted(socket, frame)
+      return
+    }
     if (frame.type === 'workingFileStatus') {
       void this.workingFiles.status(socket, frame)
       return

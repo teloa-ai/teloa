@@ -291,3 +291,4 @@ export * from './records/publications.ts'
 
 export * from './workbench/working-files.ts'
 export * from './workbench/side-chats.ts'
+export * from './workbench/terminals.ts'

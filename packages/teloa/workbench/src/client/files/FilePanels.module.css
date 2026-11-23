@@ -1,4 +1,5 @@
 .panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 0 1 clamp(300px, 32vw, 600px);
@@ -8,6 +9,19 @@
   border-inline-start: 1px solid var(--teloa-border);
   background: var(--teloa-surface);
   color: var(--teloa-text);
+}
+.sizer {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 5px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+.sizer:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: -2px;
 }
 .strip,
 .tabs,
@@ -110,6 +124,9 @@
   max-height: 65vh;
 }
 @media (max-width: 740px) {
+  .sizer {
+    display: none;
+  }
   .panel {
     position: absolute;
     inset: 0;

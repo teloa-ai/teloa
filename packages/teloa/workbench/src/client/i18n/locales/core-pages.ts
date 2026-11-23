@@ -34,6 +34,7 @@ import { MARKET_COMPATIBILITY_ROWS } from './market-compatibility.js'
 import { WORKSPACE_MODEL_ROWS } from './workspace-models.ts'
 import { WORKING_FILE_ROWS } from './working-files.ts'
 import { SIDE_CHAT_ROWS } from './side-chats.ts'
+import { TERMINAL_ROWS } from './terminals.ts'
 import { EXECUTION_ENVIRONMENT_ROWS } from './execution-environments.ts'
 import { MEMORY_ROWS } from './memory.js'
 import { MATERIAL_EDITION_ROWS } from './material-editions.js'
@@ -2225,6 +2226,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...EXECUTION_ENVIRONMENT_ROWS,
   ...WORKING_FILE_ROWS,
   ...SIDE_CHAT_ROWS,
+  ...TERMINAL_ROWS,
   ...TEAM_EXPORT_ROWS,
   ...GROUP_HISTORY_ROWS,
   ...PROJECT_STAFFING_ROWS,

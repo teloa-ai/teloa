@@ -70,15 +70,8 @@ function volume(role) {
 }
 const state = volume('state'),
   work = volume('work')
-const restricted = [
-  '--read-only',
-  '--cap-drop',
-  'ALL',
-  '--security-opt',
-  'no-new-privileges:true',
-  '--user',
-  'node',
-]
+const restricted = ['--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true']
+const teamCapabilities = ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID']
 const stateMount = ['--mount', 'type=volume,source=' + state + ',target=/var/lib/teloa/node']
 const identity = docker([
   'run',
@@ -88,6 +81,8 @@ const identity = docker([
   '--network',
   'none',
   ...restricted,
+  '--user',
+  'node',
   ...stateMount,
   image,
   'identity',
@@ -106,10 +101,21 @@ function validateContainer(container) {
   )
     throw new Error('Review the existing team container image and pairing before replacing it')
   const mounts = container.Mounts.filter((m) => m.Type !== 'tmpfs')
+  const capabilities = new Set(
+    (container.HostConfig.CapAdd ?? []).map((cap) => cap.replace(/^CAP_/, '')),
+  )
   if (
     container.HostConfig.Privileged ||
+    !container.HostConfig.CapDrop?.includes('ALL') ||
+    !container.HostConfig.SecurityOpt?.some(
+      (value) => value === 'no-new-privileges:true' || value === 'no-new-privileges',
+    ) ||
+    capabilities.size !== teamCapabilities.length ||
+    !teamCapabilities.every((cap) => capabilities.has(cap)) ||
     !container.HostConfig.ReadonlyRootfs ||
-    container.Config.User !== 'node' ||
+    container.Config.User !== '0:0' ||
+    container.Config.Entrypoint?.join(' ') !== 'node' ||
+    container.Config.Cmd?.join(' ') !== '/opt/teloa/node/lib/terminals/team-container.js connect' ||
     Object.keys(container.NetworkSettings.Networks).some((n) => n !== network) ||
     mounts.length !== 2 ||
     !mounts.some(
@@ -131,12 +137,11 @@ if (!existing) {
     network,
     '--init',
     ...restricted,
-    '--cap-add',
-    'CHOWN',
-    '--cap-add',
-    'DAC_OVERRIDE',
-    '--cap-add',
-    'FOWNER',
+    '--user',
+    '0:0',
+    '--entrypoint',
+    'node',
+    ...teamCapabilities.flatMap((cap) => ['--cap-add', cap]),
     '--tmpfs',
     '/tmp:exec,mode=1777',
     ...argsForLabels,
@@ -152,6 +157,7 @@ if (!existing) {
     '--env',
     'TELOA_NODE_PAIRING_JSON=' + JSON.stringify(pairing),
     image,
+    '/opt/teloa/node/lib/terminals/team-container.js',
     'connect',
   ]
   try {

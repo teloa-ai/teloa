@@ -8,6 +8,7 @@ const text = z
   .refine((v) => v.trim().length > 0 && !v.includes('\0'))
 export const sideSource = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('message'), messageId: z.uuid() }),
+  z.strictObject({ kind: z.literal('terminal'), terminalId: z.uuid(), environmentId: z.uuid() }),
   z.strictObject({
     kind: z.literal('file'),
     environmentId: z.uuid(),

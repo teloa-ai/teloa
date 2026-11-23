@@ -3,6 +3,7 @@ import { httpPlugin } from './domains/http/index.ts'
 import { identityPlugin } from './domains/identity/index.ts'
 import { storagePlugin } from './domains/storage/index.ts'
 import { sideChatsPlugin } from './domains/side-chats/index.ts'
+import { terminalsPlugin } from './domains/terminals/index.ts'
 import { conversationsPlugin } from './domains/conversations/index.ts'
 import { nodesPlugin } from './domains/nodes/index.ts'
 import { environmentsPlugin } from './domains/environments/index.ts'
@@ -83,6 +84,7 @@ async function stopPlatform(context: Context) {
 export async function createPlatform(options: {
   connectionString: string
   secureCookies?: boolean
+  publicOrigin?: string
   nodeSigningKey?: KeyObject
   contentDirectory?: string
   catalog?: CatalogOptions
@@ -119,6 +121,7 @@ export async function createPlatform(options: {
     ctx.plugin(personalModelPlugin, { key: options.nodeSigningKey })
     ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
     ctx.plugin(environmentsPlugin)
+    ctx.plugin(terminalsPlugin, options.publicOrigin ? { publicOrigin: options.publicOrigin } : {})
     ctx.plugin(sideChatsPlugin)
     ctx.plugin(trackedMaterialsPlugin)
   }

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { rename, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { access, rename, writeFile } from 'node:fs/promises'
 import { userInfo } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { test } from 'node:test'
 import { until } from './compose-project.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
@@ -51,13 +52,20 @@ test(
     assert.equal(initial.fixed, false)
     assert.equal(initial.environmentId, personal.id)
     assert.equal(initial.directory, personal.directory)
-    assert.deepEqual(initial.environments[0].profile, {
+    const { shells, ...profile } = initial.environments[0].profile
+    assert.deepEqual(profile, {
       kind: 'computer',
       name: 'personal',
       account: userInfo().username,
       directory: personal.directory,
       platformHost: true,
     })
+    assert.ok(shells.length > 0 && shells.length <= 16)
+    assert.equal(new Set(shells).size, shells.length)
+    for (const shell of shells) {
+      assert.ok(isAbsolute(shell))
+      await access(shell, constants.X_OK)
+    }
     const browse = '/api/environments/' + personal.id + '/directories'
     assert.equal((await api('GET', browse, undefined, '')).status, 401)
     await failed(

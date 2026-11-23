@@ -1,25 +1,78 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Files, FileText, X } from 'lucide-react'
-import type { ConversationPlace, DirectoryEntry } from '@teloa/protocol'
+import type { ConversationPlace, DirectoryEntry, TerminalView } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { FilesBody } from './FilesBody.tsx'
 import { WorkingFilePreview, type FileTab } from './WorkingFilePreview.tsx'
 import css from './FilePanels.module.css'
+import { TerminalGuide } from '../terminals/TerminalGuide.tsx'
+import { TerminalTitle } from '../terminals/TerminalTitle.tsx'
+import { useBusinessRead } from '../business/read.tsx'
+import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { teamRequest } from '../teams-client.ts'
+const TerminalBody = lazy(() => import('../terminals/TerminalBody.tsx'))
 
 export default function FilePanels({
   place,
+  conversation,
+  session,
   close,
 }: {
   place: ConversationPlace
+  conversation: string
+  session: string
   close: () => void
 }) {
   const { t } = useI18n(),
     [tabs, setTabs] = useState<FileTab[]>([]),
     [active, setActive] = useState<FileTab | null>(null)
+  const path = '/conversations/' + conversation + '/terminals',
+    create = useWorkbenchWrite(session, 'terminal')
+  const [revision, refresh] = useState(0),
+    [terminal, setTerminal] = useState<TerminalView | null>(null),
+    [error, setError] = useState(false)
+  const [width, setWidth] = useState<number>(),
+    list = useBusinessRead<{ terminals: TerminalView[] }>(path, revision, true)
   const chosen = place.environments.find((e) => e.id === place.environmentId)
-  const origin = active ? place.environments.find((e) => e.id === active.environment) : chosen
+  const oldEnvironment = terminal?.environmentId ?? active?.environment
+  const origin = oldEnvironment ? place.environments.find((e) => e.id === oldEnvironment) : chosen
+  function selectTerminal(tab: TerminalView) {
+    setActive(null)
+    setTerminal(tab)
+  }
+  async function openTerminal(shell?: string) {
+    if (!chosen?.online) return
+    const tab = await create.send<TerminalView>(path, {
+      environmentId: chosen.id,
+      contextRevision: place.revision,
+      cols: 80,
+      rows: 24,
+      ...(shell ? { shell } : {}),
+    })
+    if (tab) {
+      selectTerminal(tab)
+      refresh((n) => n + 1)
+    }
+  }
+  async function editTerminal(tab: TerminalView, title?: string) {
+    setError(false)
+    try {
+      if (title) await teamRequest(path + '/' + tab.id + '/title', 'PUT', { title })
+      else {
+        await teamRequest(path + '/' + tab.id, 'DELETE')
+        if (terminal?.id === tab.id) setTerminal(null)
+      }
+      refresh((n) => n + 1)
+    } catch {
+      setError(true)
+    }
+  }
+  function size(value: number) {
+    setWidth(Math.min(Math.max(250, value), Math.max(250, window.innerWidth - 220)))
+  }
   function open(entry: DirectoryEntry) {
     if (!chosen) return
+    setTerminal(null)
     const existing = tabs.find((tab) => tab.environment === chosen.id && tab.path === entry.path)
     if (existing) {
       setActive(existing)
@@ -35,7 +88,46 @@ export default function FilePanels({
     setActive(tab)
   }
   return (
-    <aside className={css.panel} aria-label={t('workingFile.panel')} data-environment-files>
+    <aside
+      className={css.panel}
+      aria-label={t('workingFile.panel')}
+      data-environment-files
+      style={width ? { flexBasis: width } : undefined}
+    >
+      <div
+        className={css.sizer}
+        role="separator"
+        aria-label={t('workingFile.panel')}
+        aria-orientation="vertical"
+        tabIndex={0}
+        aria-valuemin={250}
+        aria-valuemax={Math.max(250, window.innerWidth - 220)}
+        aria-valuenow={Math.round(width ?? Math.max(250, window.innerWidth * 0.32))}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId)
+          e.preventDefault()
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            const bounds = e.currentTarget.parentElement!.getBoundingClientRect()
+            size(
+              getComputedStyle(e.currentTarget).direction === 'rtl'
+                ? e.clientX - bounds.left
+                : bounds.right - e.clientX,
+            )
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault()
+            const sign = getComputedStyle(e.currentTarget).direction === 'rtl' ? -1 : 1
+            size(
+              e.currentTarget.parentElement!.clientWidth +
+                sign * (e.key === 'ArrowLeft' ? 20 : -20),
+            )
+          }
+        }}
+      />
       <div className={css.strip}>
         <div
           className={css.tabs}
@@ -63,9 +155,12 @@ export default function FilePanels({
           <button
             type="button"
             role="tab"
-            tabIndex={active ? -1 : 0}
-            aria-selected={!active}
-            onClick={() => setActive(null)}
+            tabIndex={active || terminal ? -1 : 0}
+            aria-selected={!active && !terminal}
+            onClick={() => {
+              setActive(null)
+              setTerminal(null)
+            }}
           >
             <Files size={15} />
             {t('workingFile.tree')}
@@ -78,7 +173,10 @@ export default function FilePanels({
                 tabIndex={active === tab ? 0 : -1}
                 aria-selected={active === tab}
                 title={tab.name + ' · ' + tab.path}
-                onClick={() => setActive(tab)}
+                onClick={() => {
+                  setActive(tab)
+                  setTerminal(null)
+                }}
               >
                 <FileText size={14} />
                 {tab.title}
@@ -95,14 +193,54 @@ export default function FilePanels({
               </button>
             </span>
           ))}
+          {list.data?.terminals.map((tab, index) => {
+            const title = tab.title ?? t('pty.title') + ' ' + (index + 1)
+            return (
+              <span key={tab.id} className={css.tab}>
+                <TerminalTitle
+                  title={title}
+                  active={terminal?.id === tab.id}
+                  open={() => selectTerminal(tab)}
+                  rename={(next) => void editTerminal(tab, next)}
+                />
+                <button
+                  type="button"
+                  aria-label={t('workingFile.closeTab', { name: title })}
+                  onClick={() => void editTerminal(tab)}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )
+          })}
         </div>
+        <TerminalGuide
+          key={chosen?.id ?? ''}
+          target={chosen}
+          disabled={!chosen?.online || !place.directory || create.busy}
+          launch={(shell) => void openTerminal(shell)}
+        />
         <button type="button" aria-label={t('workingFile.close')} onClick={close}>
           <X size={16} />
         </button>
       </div>
       <div role="tabpanel" className={css.body}>
+        {(error || create.error || list.error) && (
+          <p role="alert">
+            {t('pty.unavailable')}{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setError(false)
+                refresh((n) => n + 1)
+              }}
+            >
+              {t('common.retry')}
+            </button>
+          </p>
+        )}
         {chosen?.available && chosen.online && place.directory && (
-          <div hidden={!!active} className={css.tree}>
+          <div hidden={!!active || !!terminal} className={css.tree}>
             <FilesBody
               key={chosen.id + ':' + place.directory}
               environment={chosen.id}
@@ -115,6 +253,14 @@ export default function FilePanels({
           <p role="status">{t(active || origin ? 'place.revoked' : 'place.noTarget')}</p>
         ) : !origin.online ? (
           <p role="status">{t('place.offline')}</p>
+        ) : terminal ? (
+          <Suspense fallback={<p role="status">{t('pty.connecting')}</p>}>
+            <TerminalBody
+              key={terminal.id}
+              tab={terminal}
+              name={origin.profile?.name ?? origin.id}
+            />
+          </Suspense>
         ) : active ? (
           <WorkingFilePreview key={active.environment + ':' + active.path} file={active} />
         ) : !place.directory ? (

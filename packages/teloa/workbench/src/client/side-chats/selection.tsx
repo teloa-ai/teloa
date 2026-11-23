@@ -5,6 +5,7 @@ import css from './SideActions.module.css'
 
 export type Origin =
   | Extract<SideSource, { kind: 'message' }>
+  | Extract<SideSource, { kind: 'terminal' }>
   | Omit<Extract<SideSource, { kind: 'file' }>, 'offset'>
   | { kind: 'return'; messageId: string; fileEnvironmentId?: string }
 export interface PickText {

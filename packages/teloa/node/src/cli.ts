@@ -7,6 +7,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { ControlError, pairingSchema, publicIdentity } from '@teloa/protocol/node'
 import { NodeJournal, TeloaNode, loadOperationTargets } from './index.ts'
+if (process.env.TELOA_TEAM_TERMINAL_BRIDGE === '1' && (process.getuid?.() === 0 || !process.send)) {
+  throw Error('Team agent requires its ordinary account and the in-container operator')
+}
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,

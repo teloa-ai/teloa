@@ -47,6 +47,7 @@ const ctx = await createPlatform({
   },
   contentDirectory: process.env.TELOA_CONTENT_DIR ?? join(dirname(identityFile), 'content'),
   secureCookies: process.env.TELOA_PUBLIC_ORIGIN?.startsWith('https:') ?? false,
+  ...(process.env.TELOA_PUBLIC_ORIGIN ? { publicOrigin: process.env.TELOA_PUBLIC_ORIGIN } : {}),
   ...(['serve', 'pair-team-environment', 'team-environment-info'].includes(command)
     ? {
         nodeSigningKey: await platformIdentity(identityFile),

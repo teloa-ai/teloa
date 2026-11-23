@@ -34,7 +34,9 @@ export function SideThread({
     seen = useRef<SideChatHistory>(),
     input = useRef<HTMLTextAreaElement>(null)
   const history =
-    saved?.chat.source.kind === 'file' && !access.split(',').includes(saved.chat.environmentId)
+    saved &&
+    saved.chat.source.kind !== 'message' &&
+    !access.split(',').includes(saved.chat.environmentId)
       ? undefined
       : saved
   const refresh = useCallback(() => setRevision((x) => x + 1), [])
@@ -164,7 +166,7 @@ export function SideThread({
                   origin={{
                     kind: 'return',
                     messageId: m.id,
-                    ...(history.chat.source.kind === 'file'
+                    ...(history.chat.source.kind !== 'message'
                       ? { fileEnvironmentId: history.chat.environmentId }
                       : {}),
                   }}

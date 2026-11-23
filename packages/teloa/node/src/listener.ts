@@ -2,7 +2,8 @@ import { createServer as httpServer, type IncomingMessage, type ServerResponse }
 import { createServer as httpsServer, type ServerOptions } from 'node:https'
 import { once } from 'node:events'
 import { WebSocketServer } from 'ws'
-import { controlLimit, controlPath } from '@teloa/protocol/node'
+import { terminalWindow } from '@teloa/protocol'
+import { controlLimit, controlPath, nodeTerminalPath } from '@teloa/protocol/node'
 import type { TeloaNode } from './index.ts'
 
 export async function listenForPlatform(
@@ -42,7 +43,28 @@ export async function listenForPlatform(
     maxPayload: controlLimit,
     perMessageDeflate: false,
   })
+  const terminalServer = new WebSocketServer({
+    noServer: true,
+    maxPayload: terminalWindow,
+    perMessageDeflate: false,
+  })
   server.on('upgrade', (req, socket, head) => {
+    if (req.url === nodeTerminalPath) {
+      const ticket = req.headers['x-teloa-terminal']
+      if (
+        req.headers.origin !== undefined ||
+        typeof ticket !== 'string' ||
+        !node.terminals?.expecting(ticket) ||
+        terminalServer.clients.size >= 48
+      ) {
+        socket.destroy()
+        return
+      }
+      terminalServer.handleUpgrade(req, socket, head, (connection) =>
+        node.terminals!.accept(ticket, connection),
+      )
+      return
+    }
     if (req.url !== controlPath || req.headers.origin !== undefined || ws.clients.size >= 8) {
       socket.destroy()
       return
@@ -66,6 +88,8 @@ export async function listenForPlatform(
     endpoint,
     async close() {
       for (const connection of ws.clients) connection.terminate()
+      for (const connection of terminalServer.clients) connection.terminate()
+      terminalServer.close()
       ws.close()
       server.closeAllConnections()
       await new Promise<void>((done) => server.close(() => done()))

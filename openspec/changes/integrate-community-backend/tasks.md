@@ -43,14 +43,14 @@
 ## 7. R07 环境、工具、扩展与运行诊断
 
 - [ ] 7.1 接通两种本机启动方式、配对、环境和目录选取。用个人电脑、助手容器与两个团队容器验证终端身份，切换目标后按原执行核对，检查真实宿主的首次提示。[环境绑定](specs/environment-capability-binding/spec.md) · [对话选择与执行目录实测](verification.md#2026-11-23--r07-对话选择与实际执行目录)
-- [ ] 7.2 接工作台的文件树、预览和双向终端。六个标签页加一个慢终端，检查回压、撤权、掉线、文件目标与 SSE 补读，再在支持的 WS/WSS 组合核对身份和连接方向。[R07 验收](../../../docs/architecture/foundation/a7-refactor-plan/environments-and-capabilities.md)
+- [x] 7.2 接工作台的文件树、预览和双向终端。六个标签页加一个慢终端，检查回压、撤权、掉线、文件目标与 SSE 补读，再在支持的 WS/WSS 组合核对身份和连接方向。[配对环境文件实测](verification.md#2026-11-23--r07-配对环境的文件浏览) · [交互终端实测](verification.md#2026-11-23--r07-工作台交互终端)
 - [ ] 7.3 接好应用、CLI、MCP、技能及扩展准备和运行，以独立的调用授权、隔离失败、撤权和启停验证工具及菜单可用性。切换受支持的 Node/DSH 组合，重跑平台的既有公开契约。[环境能力](specs/environment-capability-binding/spec.md)
 - [x] 7.4 从设置页配置主模型和模型请求退避，关联平台用量、操作记录与 Node 诊断。模拟限流、同一尝试重复回报及用量缺失，按执行号核对结果和可见轨迹。[请求和诊断实测](verification.md#2026-11-23--r07-逐次模型请求与执行诊断)
 
 ## 8. R08 官方入口与工作台联验
 
 - [ ] 8.1 接入外部 API 和 SDK。用两个调用方查相同工作号，验证身份与限额、幂等受理、直接交付和需本人验收两种开放时点、旧版补取及签名回调重投。[按版本交付](specs/versioned-work-delivery/spec.md)
-- [ ] 8.2 完成网页语音、助手小窗与无工具侧聊。从手机录音、修改、取消各做一次，验证原音处置和原草稿。从终端发起侧聊，关闭再打开并仅选一段带回。检查工具执行次数为零。[R08 验收](../../../docs/architecture/foundation/a7-refactor-plan/entrypoints.md) · [消息和文件选段实测](verification.md#2026-11-23--r08-从消息与文件发起私人侧聊)
+- [ ] 8.2 完成网页语音、助手小窗与无工具侧聊。从手机录音、修改、取消各做一次，验证原音处置和原草稿。从终端发起侧聊，关闭再打开并仅选一段带回。检查工具执行次数为零。[R08 验收](../../../docs/architecture/foundation/a7-refactor-plan/entrypoints.md) · [消息和文件选段](verification.md#2026-11-23--r08-从消息与文件发起私人侧聊) · [终端选段](verification.md#2026-11-23--r07-工作台交互终端)
 - [ ] 8.3 接收[逐页变更](../migrate-workbench-interface/tasks.md)按 53 行登记的来源、截图、真实回执和条件入口状态。独立核对五项日常工作在桌面键盘与手机读屏均可完成，记录工作台构建与平台可独立启动、十种语言和首屏实测。[页面交接](../../../docs/architecture/foundation/a7-refactor-plan/workbench-handoffs.md)
 
 ## 9. R09 正式社区版交付

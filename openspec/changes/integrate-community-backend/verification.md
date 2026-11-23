@@ -369,3 +369,11 @@ Firefox 在原对话中选段、关闭、刷新、再次打开，模拟平台已
 终端选段、跨页助手小窗和网页语音继续在 R07.2、R08.2 分项验收。
 
 关联回归通过十三项，覆盖模型授权与重连、员工资料工具、会话环境、文件浏览及员工记忆。工作台 TypeScript、变更文件质量检查和严格 OpenSpec 校验均通过。
+
+## 2026-11-23 · R07 工作台交互终端
+
+`pnpm test:interactive-terminals` 通过五项测试。在两个已配对环境中实际启动 PTY，验证起始目录、系统账号、输入权转移及解除配对后断开。模拟键盘回执丢失、更换对话环境再重连，原环境的文件只写入一行。退出登录后打开的终端失去输入权。分别用 WS 和受信的测试证书建立 WSS，覆盖平台主动和 Node 主动两种方向。[终端与回压用例](../../../tests/community/interactive-terminals.test.mjs) · [TLS 用例](../../../tests/community/working-file-tls.test.mjs)
+
+六个 Firefox 标签页共用一条对话 SSE。一个终端持续生成 32 MiB 输出，浏览器暂停返还额度后，待显示的输出受 64 KiB 窗口限制。此时另一页能发消息、看到回复并批准工作。恢复终端后可以继续输入。本次暂停期间平台测试进程的 RSS 没有增加。用户选定的终端原文可发起私人侧聊，关闭再打开仍在原对话，其他输出没有进入聊天记录。[浏览器用例](../../../tests/community/interactive-terminal-browser.test.mjs) · [操作说明](../../../docs/teams/environment-terminals.md)
+
+`pnpm test:team-environments` 使用本次构建的镜像，在独立 Compose 项目中实测助手和两个团队。三个手动终端的 UID 分别为 1000、0、0，三个 Agent 进程均使用普通工作账号。两个团队和助手分别只能读到自己的工作卷；解除配对后，旧凭据重新登记被拒绝。上述结果覆盖同机 Docker 网络中的独立容器与本机测试进程。另行执行对话环境、配对文件与私人侧聊十五项回归，全部通过。[容器实测](../../../tests/community/team-containers.mjs)

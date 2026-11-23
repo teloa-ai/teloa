@@ -14,13 +14,16 @@
   ],
   "dependencies": {
     "@teloa/protocol": "workspace:*",
-    "ws": "8.21.3",
-    "@teloa/source-http": "workspace:*"
+    "@teloa/source-http": "workspace:*",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
+    "node-pty": "1.2.0-beta.15",
+    "ws": "8.21.3"
   },
   "devDependencies": {
     "@types/node": "24.0.0",
-    "typescript": "5.9.3",
-    "@types/ws": "8.18.1"
+    "@types/ws": "8.18.1",
+    "typescript": "5.9.3"
   },
   "optionalDependencies": {
     "@teloa/node-dsh-adapter": "workspace:*"

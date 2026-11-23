@@ -131,7 +131,7 @@ function Directory({
   return (
     <div className={css.log}>
       {items
-        .filter((s) => s.source.kind !== 'file' || access.split(',').includes(s.environmentId))
+        .filter((s) => s.source.kind === 'message' || access.split(',').includes(s.environmentId))
         .map((s) => (
           <button className={act.entry} type="button" key={s.id} onClick={() => open(s.id)}>
             {s.quote}
@@ -189,7 +189,7 @@ export function SideConversations({
     if (open && !pick) dialog.current?.focus({ preventScroll: true })
   }, [open, !!pick])
   const pickEnvironment =
-    pick?.origin.kind === 'file'
+    pick?.origin.kind === 'file' || pick?.origin.kind === 'terminal'
       ? pick.origin.environmentId
       : pick?.origin.kind === 'return'
         ? pick.origin.fileEnvironmentId
@@ -215,7 +215,7 @@ export function SideConversations({
       }
     } else {
       const source: SideSource =
-        origin.kind === 'message'
+        origin.kind !== 'file'
           ? origin
           : { ...origin, offset: new TextEncoder().encode(text.slice(0, start)).length }
       const result = await write.send<SideChatSummary>(path, { source, quote })

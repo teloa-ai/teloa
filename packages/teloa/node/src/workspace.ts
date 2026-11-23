@@ -3,6 +3,7 @@ import { access, opendir, realpath, stat } from 'node:fs/promises'
 import { homedir, hostname, userInfo } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { WebSocket } from 'ws'
+import { availableShells } from './terminals/shells.ts'
 import {
   environmentProfile,
   type DirectoryEntry,
@@ -45,13 +46,14 @@ export class NodeWorkspace {
     const verified = await this.directoryPath(path).catch(() => null)
     if (verified !== path) throw new Error('directory_unavailable')
   }
-  async profile() {
+  async profile(terminal = false) {
     return environmentProfile.parse({
       name: this.options.name || hostname(),
       kind: this.options.kind,
       account: userInfo().username,
       directory: await this.directoryPath(null),
       platformHost: this.options.platformHost ?? false,
+      ...(terminal ? { shells: await availableShells() } : {}),
     })
   }
   private async list(request: DirectoryRequest): Promise<EnvironmentDirectory> {

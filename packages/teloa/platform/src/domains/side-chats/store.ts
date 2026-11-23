@@ -13,6 +13,7 @@ import { requireConversation, saveExecutionMessage } from '../conversations/inde
 import { selection } from '../environments/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
+import { terminalRow } from '../terminals/index.ts'
 
 type SideRow = SideChatSummary & {
   teamId: string | null
@@ -25,7 +26,7 @@ const columns = `s.id,s.origin AS source,s.quote,s.created_at AS "createdAt",s.e
 const visible = ` FROM side_chats s JOIN main_conversations p ON p.id=s.parent_id JOIN conversations v ON v.id=s.id AND v.is_side
   WHERE p.id::text=$1 AND p.owner_id=$2 AND p.workspace_id=$3 AND v.owner_id=p.owner_id AND v.workspace_id=p.workspace_id
   AND (s.team_id IS NULL OR EXISTS(SELECT 1 FROM visible_teams t WHERE t.id=s.team_id AND t.workspace_id=p.workspace_id))
-  AND (s.origin->>'kind' <> 'file' OR EXISTS(SELECT 1 FROM node_bindings n WHERE n.environment_id=s.environment_id
+  AND (s.origin->>'kind' = 'message' OR EXISTS(SELECT 1 FROM node_bindings n WHERE n.environment_id=s.environment_id
     AND n.owner_id=v.owner_id AND n.workspace_id=v.workspace_id AND n.team_id IS NOT DISTINCT FROM s.team_id AND n.revoked_at IS NULL FOR SHARE OF n))
   AND (s.origin->>'kind' <> 'message' OR EXISTS(SELECT 1 FROM conversation_messages m WHERE m.conversation_id=s.parent_id
     AND m.id=(s.origin->>'messageId')::uuid AND strpos(m.body,s.quote)>0))`
@@ -83,7 +84,12 @@ async function openingTarget(
     )
     if (!found.rowCount) throw new HttpError(404, 'side_source_unavailable')
   }
-  const environment = source.kind === 'file' ? source.environmentId : place.environmentId
+  if (source.kind === 'terminal') {
+    const terminal = await terminalRow(c, owner, parent, source.terminalId)
+    if (terminal.environmentId !== source.environmentId || terminal.state !== 'opened')
+      throw new HttpError(404, 'side_source_unavailable')
+  }
+  const environment = source.kind === 'message' ? place.environmentId : source.environmentId
   if (!place.fixed)
     return {
       target: await ctx.nodes.registry.assistantTarget(c, owner, environment),
@@ -131,6 +137,12 @@ export async function openSide(
     return openingTarget(ctx, c, owner, parent, source)
   })
   if ('previous' in prepared) return prepared.previous
+  if (
+    source.kind === 'terminal' &&
+    !(await ctx.nodes.terminals.quote(prepared.target.nodeId, source.terminalId, quote))
+  ) {
+    throw new HttpError(409, 'side_selection_changed')
+  }
   if (source.kind === 'file') {
     const part = await ctx.nodes.readWorkingFile(prepared.target.nodeId, {
       path: source.path,

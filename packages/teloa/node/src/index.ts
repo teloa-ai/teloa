@@ -33,6 +33,9 @@ import { NodeCollector } from './collector.ts'
 import { NodeWorkspace, type NodeWorkspaceOptions } from './workspace.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { NodeWorkingFiles } from './working-files.ts'
+import { NodeTerminals } from './terminals/index.ts'
+import { ContainerTerminalBridge } from './terminals/container-bridge.ts'
+import { terminalCapability } from '@teloa/protocol/node'
 import {
   exactFilePathCapability,
   workingFileCapability,
@@ -73,6 +76,7 @@ export class TeloaNode {
   private readonly runChat: ChatDriver
   private readonly operationDriver: OperationDriver | undefined
   private readonly localFiles?: NodeWorkingFiles
+  readonly terminals?: NodeTerminals | ContainerTerminalBridge
   private readonly fileSockets = new WeakMap<WebSocket, { origin: URL | undefined }>()
   private readonly workspace?: NodeWorkspace
   private readonly workspaceSockets = new WeakSet<WebSocket>()
@@ -118,6 +122,12 @@ export class TeloaNode {
     if (workspace) {
       this.workspace = new NodeWorkspace(workspace)
       this.localFiles = new NodeWorkingFiles(this.workspace, this.pairing, journal.key)
+      this.terminals =
+        this.pairing.binding.teamId &&
+        process.send &&
+        process.env.TELOA_TEAM_TERMINAL_BRIDGE === '1'
+          ? new ContainerTerminalBridge(journal.key)
+          : new NodeTerminals(this.workspace, this.pairing, journal.key)
     }
   }
   async connect(endpoint: string, onReady?: () => void, signal?: AbortSignal) {
@@ -162,7 +172,12 @@ export class TeloaNode {
           ? [questionCapability, ...(fileOrigin ? [questionModelCapability] : [])]
           : []),
         ...(this.workspace
-          ? [workspaceCapability, workingFileCapability, exactFilePathCapability]
+          ? [
+              workspaceCapability,
+              workingFileCapability,
+              exactFilePathCapability,
+              terminalCapability,
+            ]
           : []),
         modelAttemptsCapability,
         ...(fileOrigin && !this.pairing.binding.teamId
@@ -235,12 +250,19 @@ export class TeloaNode {
       this.lastReplayed.clear()
       old?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
+      if (challenge.capabilities.includes(terminalCapability))
+        this.terminals?.enable(socket, fileOrigin)
       if (this.localFiles && challenge.capabilities.includes(workingFileCapability))
         this.fileSockets.set(socket, { origin: fileOrigin })
       if (this.workspace && challenge.capabilities.includes(workspaceCapability)) {
         this.workspaceSockets.add(socket)
         socket.send(
-          encodeControl({ type: 'workspaceOnline', profile: await this.workspace.profile() }),
+          encodeControl({
+            type: 'workspaceOnline',
+            profile: await this.workspace.profile(
+              challenge.capabilities.includes(terminalCapability),
+            ),
+          }),
         )
       }
       onReady?.()
@@ -303,7 +325,14 @@ export class TeloaNode {
   }
   private handle(frame: ControlFrame) {
     const binding = this.pairing.binding
-    if (frame.type === 'readWorkingFile') {
+    if (
+      frame.type === 'attachTerminal' ||
+      frame.type === 'closeTerminal' ||
+      frame.type === 'checkTerminalQuote'
+    ) {
+      if (!this.active || !this.terminals) throw new ControlError('terminal_not_negotiated')
+      this.terminals.handle(this.active, frame)
+    } else if (frame.type === 'readWorkingFile') {
       const socket = this.active,
         connection = socket && this.fileSockets.get(socket)
       if (!socket || !connection || !this.localFiles)
@@ -564,6 +593,7 @@ export class TeloaNode {
     this.localFiles.download(id, req, res)
   }
   async stop() {
+    this.terminals?.close()
     this.transfers.detach()
     this.collector.detach()
     this.active?.terminate()

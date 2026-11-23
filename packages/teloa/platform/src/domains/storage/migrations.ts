@@ -738,6 +738,13 @@ const migrations = [
      RETURN NEW;
    END $$;
   `,
+  `CREATE TABLE workbench_terminals(
+     id uuid PRIMARY KEY,conversation_id uuid NOT NULL REFERENCES conversations,request_id uuid NOT NULL,proof text NOT NULL,
+     node_id uuid NOT NULL REFERENCES node_bindings,environment_id uuid NOT NULL REFERENCES node_bindings(environment_id),
+     directory text NOT NULL,shell text,title text,cols integer NOT NULL,rows integer NOT NULL,
+     state text NOT NULL DEFAULT 'new' CHECK(state IN ('new','opened','closed')),created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+     UNIQUE(conversation_id,request_id));
+   CREATE INDEX workbench_terminal_parent ON workbench_terminals(conversation_id,created_at) WHERE state<>'closed';`,
 ]
 
 export async function migrate(client: PoolClient) {

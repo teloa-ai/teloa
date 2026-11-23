@@ -123,7 +123,13 @@ export default function SignedInConversation({
         </div>
         {filesOpen && chat.id && chat.place.data && (
           <Suspense fallback={null}>
-            <FilePanels key={chat.id} place={chat.place.data} close={closeFiles} />
+            <FilePanels
+              key={chat.id}
+              conversation={chat.id}
+              session={owner.sessionId}
+              place={chat.place.data}
+              close={closeFiles}
+            />
           </Suspense>
         )}
       </div>

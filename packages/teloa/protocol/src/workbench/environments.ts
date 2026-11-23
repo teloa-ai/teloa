@@ -11,6 +11,7 @@ export const environmentProfile = z.strictObject({
   account: z.string().min(1).max(180),
   directory: environmentPath,
   platformHost: z.boolean(),
+  shells: z.array(environmentPath).max(16).optional(),
 })
 export const directoryEntry = z.strictObject({
   name: z.string().min(1).max(1024),

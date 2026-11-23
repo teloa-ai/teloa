@@ -12,6 +12,7 @@ import { TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/inde
 import { controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { terminalClient } from './terminal-client.mjs'
 
 const execute = promisify(execFile),
   certs = process.env.TELOA_TEST_WORKING_FILE_TLS
@@ -56,7 +57,8 @@ if (!certs) {
 } else {
   for (const direction of ['connect', 'listen'])
     test('verified HTTPS file read with Node ' + direction, { timeout: 30000 }, async (t) => {
-      const { dir, api, json, ctx, journal, pairing, closePeers } = await protocolFixture(t)
+      const f = await protocolFixture(t)
+      const { dir, api, json, ctx, journal, pairing, closePeers } = f
       const path = join(await realpath(dir), 'tls-only.txt')
       await writeFile(path, 'verified TLS ' + direction)
       const node = new TeloaNode(
@@ -84,11 +86,11 @@ if (!certs) {
           await new Promise((done) => server.close(done))
         }
       })
+      server = createServer(tls, (req, res) => void ctx.http.handle(req, res))
+      ctx.http.attachUpgrades(server)
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
       if (direction === 'connect') {
-        server = createServer(tls, (req, res) => void ctx.http.handle(req, res))
-        ctx.http.attachUpgrades(server)
-        server.listen(0, '127.0.0.1')
-        await once(server, 'listening')
         const ready = Promise.withResolvers()
         live = node.connect(
           'wss://127.0.0.1:' + server.address().port + controlPath,
@@ -118,5 +120,25 @@ if (!certs) {
       )
       assert.equal(r.status, 200)
       assert.equal(await r.text(), 'verified TLS ' + direction)
+      const chat = await json('POST', '/conversations/assistant'),
+        parent = '/conversations/' + chat.id
+      const client = await terminalClient(f, parent),
+        tab = await client.open(pairing.binding.environmentId)
+      const liveTerminal = await client.attach(tab.id, {
+        base: 'https://127.0.0.1:' + server.address().port,
+      })
+      try {
+        await liveTerminal.message('ready')
+        liveTerminal.credit(65536)
+        liveTerminal.write("printf 'verified-%s\\n' terminal\r")
+        await until(
+          () => liveTerminal.output(),
+          (s) => s.includes('verified-terminal'),
+          'WSS human terminal with Node ' + direction,
+        )
+      } finally {
+        liveTerminal.close()
+        await client.request('DELETE', '/' + tab.id)
+      }
     })
 }

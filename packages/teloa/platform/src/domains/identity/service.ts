@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
+import { EventEmitter } from 'node:events'
 import type { PoolClient } from 'pg'
 import type { DeploymentSession } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
@@ -36,6 +37,7 @@ async function issue(client: PoolClient, userId: string) {
 }
 
 export class Identity {
+  readonly sessionsChanged = new EventEmitter<{ revoked: [sessionId: string | null] }>()
   private readonly db: Database
   constructor(database: Database) {
     this.db = database
@@ -111,6 +113,7 @@ export class Identity {
       if (!account.rowCount) throw new HttpError(409, 'setup_required')
       await client.query('DELETE FROM web_sessions')
     })
+    this.sessionsChanged.emit('revoked', null)
   }
 
   async current(token: string): Promise<DeploymentSession> {
@@ -160,5 +163,6 @@ export class Identity {
       [owner, session],
     )
     if (!removed.rowCount) throw new HttpError(404, 'session_not_found')
+    this.sessionsChanged.emit('revoked', session)
   }
 }

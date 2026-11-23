@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { promisify, parseArgs } from 'node:util'
 import { isolatedCompose, until } from './compose-project.mjs'
 import { watchMemory } from './background/memory.mjs'
+import { terminalClient } from './terminal-client.mjs'
 
 const { values } = parseArgs({ options: { evidence: { type: 'string' } } })
 const deploy = isolatedCompose({
@@ -131,7 +132,14 @@ try {
   for (const [i, container] of inspections.entries()) {
     assert.equal(container.HostConfig.Privileged, false)
     assert.equal(container.HostConfig.ReadonlyRootfs, true)
-    assert.equal(container.Config.User, 'node')
+    if (i === 0) assert.equal(container.Config.User, 'node')
+    else {
+      assert.equal(container.Config.User, '0:0')
+      assert.deepEqual(container.Config.Cmd, [
+        '/opt/teloa/node/lib/terminals/team-container.js',
+        'connect',
+      ])
+    }
     assert.deepEqual(Object.keys(container.NetworkSettings.Networks), [project + '_control'])
     assert.equal(
       container.Mounts.some((m) => m.Type === 'bind' || m.Destination.includes('docker.sock')),
@@ -189,6 +197,81 @@ try {
     )
     assert.deepEqual(accessible, { uid: 0, work: markers[i], native: [markers[i]], host: [] })
   }
+  await request('/api/background-control', 'POST', {
+    requestId: randomUUID(),
+    action: 'pause',
+    expectedVersion: (await request('/api/background-control')).version,
+  })
+  const conversations = [(await request('/conversations/assistant', 'POST', {})).id]
+  for (const team of [a, b]) {
+    const employee = team.employees[0]
+    await request(
+      '/api/teams/' + team.id + '/resources/' + employee.resourceId + '/enabled',
+      'PUT',
+      { enabled: true },
+    )
+    const project = await request('/api/projects', 'POST', {
+      requestId: randomUUID(),
+      fields: {
+        title: 'Terminal acceptance',
+        goal: 'Review synthetic marker',
+        employeeIds: [employee.id],
+      },
+    })
+    const task = await request('/api/projects/' + project.id + '/tasks', 'POST', {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      employeeId: employee.id,
+      title: 'Read team marker',
+      goal: 'Review only this environment',
+      criteria: 'Confirm its marker',
+    })
+    conversations.push(
+      (await request('/api/teams/' + team.id + '/assignments/' + task.taskId)).conversationId,
+    )
+  }
+  const service = {
+    base,
+    api: (method, path, data, login) =>
+      fetch(base + path, {
+        method,
+        headers: { cookie: login, 'content-type': 'application/json' },
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      }),
+  }
+  const terminalUids = []
+  for (const [i, id] of conversations.entries()) {
+    const parent = '/conversations/' + id
+    const context = await until(
+      () => request(parent + '/context'),
+      (p) => p.environments.some((e) => e.id === p.environmentId && e.profile && e.online),
+      'ordinary Agent identity',
+    )
+    assert.equal(
+      context.environments.find((e) => e.id === context.environmentId).profile.account,
+      'node',
+    )
+    const owner = await terminalClient(service, parent, cookie),
+      tab = await owner.open(context.environmentId, context.revision),
+      pty = await owner.attach(tab.id)
+    try {
+      await pty.message('ready')
+      pty.credit(65536)
+      pty.write(
+        'printf \'terminal-uid=%s marker=%s cwd=%s\\n\' "$(id -u)" "$(cat current-team)" "$PWD"\r',
+      )
+      const uid = i === 0 ? '1000' : '0'
+      await until(
+        () => pty.output(),
+        (s) => s.includes('terminal-uid=' + uid + ' marker=' + markers[i] + ' cwd=/work'),
+        'human terminal identity in ' + markers[i],
+      )
+      terminalUids.push(Number(uid))
+    } finally {
+      pty.close()
+      await owner.request('DELETE', '/' + tab.id)
+    }
+  }
   // Two independent processes sharing team A's volume see the same work. Team B uses its own volume.
   await run(
     left.container,
@@ -242,6 +325,7 @@ try {
   await request('/api/nodes/' + right.nodeId, 'DELETE')
   await assert.rejects(prepare(b.id), /node_pairing_revoked/)
   const result = {
+    terminalUids,
     workContainers: 3,
     teams: 2,
     independentEnvironments: 3,

@@ -1,5 +1,12 @@
 import { z } from 'zod'
 import { workingFileRead, workingFileStatus } from './working-files.ts'
+import {
+  terminalOffer,
+  terminalNotice,
+  closeTerminal,
+  terminalQuoteCheck,
+  terminalQuoteResult,
+} from './terminals.ts'
 import { collectionNotice } from './collection.ts'
 import { modelBackoff } from '../models/index.ts'
 import { modelAttempt } from './model-attempts.ts'
@@ -188,6 +195,11 @@ const snapshot = z.strictObject({
   lastSeq: z.int().nonnegative(),
 })
 const controlFrame = z.union([
+  terminalOffer,
+  terminalNotice,
+  closeTerminal,
+  terminalQuoteCheck,
+  terminalQuoteResult,
   workspaceOnline,
   directoryRequest,
   directoryResult,
