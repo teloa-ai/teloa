@@ -60,6 +60,7 @@ export function projectMarketDirectory(value: unknown, digest: string) {
       kind: e.kind,
       title: info.title,
       summary: info.summary,
+      ...(e.taxonomy === undefined ? {} : { taxonomy: e.taxonomy }),
       review: {
         status: e.review.status,
         ...(e.review.reviewer === undefined ? {} : { reviewer: e.review.reviewer }),

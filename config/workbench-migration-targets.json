@@ -81,7 +81,12 @@
     "artifacts/ArtifactReader.tsx",
     "artifacts/ArtifactPublicationPanel.tsx"
   ],
-  "M01": ["TeamMarket.tsx", "MarketDirectoryLayout.tsx", "MarketPublication.tsx"],
+  "M01": [
+    "TeamMarket.tsx",
+    "MarketDirectoryLayout.tsx",
+    "MarketPublication.tsx",
+    "market-categories/MarketFilterBar.tsx"
+  ],
   "M02": ["TeamMarket.tsx", "IndustryResourceBrowser.tsx"],
   "M03": ["IndustryResourceBrowser.tsx", "TeamDirectory.tsx"],
   "M04": [],
@@ -104,7 +109,7 @@
   ],
   "S06": ["memory/MemoryPanel.tsx", "models/Briefings.tsx"],
   "S07": [],
-  "S08": [],
+  "S08": ["market-categories/MarketCategorySettings.tsx", "market-categories/MarketFilterBar.tsx"],
   "S09": ["voice/AssistantVoiceMessage.tsx"],
   "S10": ["models/ExecutionDiagnostics.tsx", "conversation/HomeComposerContext.tsx"]
 }

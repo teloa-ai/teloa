@@ -839,10 +839,7 @@ function GuestWorkbench({
             </Suspense>
           ) : account?.principal && view === 'market' ? (
             <Suspense fallback={null}>
-              <TeamMarket
-                key={account.principal.sessionId}
-                owner={account.principal.sessionId + ':' + account.principal.workspace.id}
-              />
+              <TeamMarket key={account.principal.sessionId} owner={account.principal} />
             </Suspense>
           ) : account?.principal && view === 'messages' && groupRoute.open ? (
             <Suspense fallback={null}>

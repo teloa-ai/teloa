@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouteQuery } from './route-query.ts'
 import clsx from 'clsx'
 import { authoringLink } from './resource-drafts/links.ts'
 import {
   versionKey,
+  defaultMarketCategoryConfiguration,
   type CatalogEntry,
   type MarketDirectory,
   type MarketListing,
@@ -15,7 +16,16 @@ import {
   type TeamExampleInfo,
 } from '@teloa/protocol'
 import { useI18n } from './i18n/provider.tsx'
-import { MarketModuleNavigation, type MarketBrowseKind } from './MarketModuleNavigation.tsx'
+import { MarketModuleNavigation } from './MarketModuleNavigation.tsx'
+import {
+  directoryKind,
+  directoryQuery,
+  marketLink,
+  marketView,
+} from './market-categories/catalog-view.ts'
+import { MarketFilterBar } from './market-categories/MarketFilterBar.tsx'
+import { useMarketCategories } from './market-categories/settings-api.ts'
+import type { DirectoryOwner } from './work/directory-data.ts'
 import { IndustryExport } from './IndustryExport.tsx'
 import { MarketTeamCard, MarketTemplateDetails } from './MarketDirectoryLayout.tsx'
 import {
@@ -34,21 +44,8 @@ import form from './IndustryLoadForm.module.css'
 type Source = PreparationInput['source']
 type Target = PreparationInput['target']
 const copyRef = ({ kind, source, key, version }: ResourceRef) => ({ kind, source, key, version })
-const resourceCategory: Record<ResourceRef['kind'], MarketBrowseKind> = {
-  'employee-template': 'employees',
-  application: 'apps',
-  skill: 'skill',
-  material: 'knowledge',
-  'data-source': 'data-source',
-  'task-template': 'work-template',
-  plan: 'plan',
-  'record-type': 'object-type',
-  'business-view': 'business-view',
-  'business-action': 'business-action',
-  dashboard: 'dashboard',
-  extension: 'plugin',
-}
-export default function TeamMarket({ owner }: { owner: string }) {
+const initialCategories = defaultMarketCategoryConfiguration()
+export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
   const { t, locale } = useI18n(),
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]),
@@ -56,9 +53,36 @@ export default function TeamMarket({ owner }: { owner: string }) {
     [market, setMarket] = useState<MarketDirectory | null>(null),
     [publication, setPublication] = useState<MarketListing | null>(null),
     [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([])
-  const [kind, setKind] = useState<MarketBrowseKind>('teams'),
-    [query, setQuery] = useState(''),
-    [source, setSource] = useState<Source | null>(null)
+  const [source, setSource] = useState<Source | null>(null)
+  const categories = useMarketCategories(owner)
+  const route = useRouteQuery('market')
+  const kind = directoryKind(route.get('type')),
+    query = route.get('q') ?? '',
+    industry = route.get('industry'),
+    fn = route.get('fn')
+  const listing = useMemo(
+    () =>
+      categories.data || (!industry && !fn)
+        ? marketView(
+            catalog,
+            market,
+            kind,
+            query,
+            { industry, fn },
+            categories.data ?? initialCategories,
+            locale,
+          )
+        : null,
+    [catalog, market, kind, query, industry, fn, categories.data, locale],
+  )
+  function updateDirectory(values: Record<string, string | null>) {
+    const params = directoryQuery(route)
+    for (const [key, value] of Object.entries(values))
+      if (value) params.set(key, value)
+      else params.delete(key)
+    history.replaceState(history.state, '', marketLink(params))
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  }
   const [full, setFull] = useState<TeamPreview | null>(null),
     [preview, setPreview] = useState<TeamPreview | null>(null),
     [name, setName] = useState('')
@@ -88,14 +112,6 @@ export default function TeamMarket({ owner }: { owner: string }) {
       })
     return () => controller.abort()
   }, [refresh])
-  const items =
-    kind === 'teams'
-      ? []
-      : catalog.flatMap((entry) =>
-          entry.resources
-            .filter((resource) => kind === 'all' || resourceCategory[resource.kind] === kind)
-            .map((resource) => ({ entry, resource })),
-        )
   const browse = useCallback(
     async (s: Source, initial: string, picked?: ResourceRef, destination?: string) => {
       const number = ++sequence.current
@@ -130,7 +146,6 @@ export default function TeamMarket({ owner }: { owner: string }) {
     },
     [],
   )
-  const route = useRouteQuery('market')
   const example = route.get('example'),
     publicationId = route.get('publication'),
     packageKey = route.get('package'),
@@ -222,7 +237,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
     locale,
   ])
   const reset = () => {
-    if (location.hash.startsWith('#market?')) location.hash = 'market'
+    if (location.hash.startsWith('#market?')) location.hash = marketLink(directoryQuery(route))
     clearPreview()
   }
   const target: Target = teamId
@@ -251,7 +266,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
     if (!source || !preview || busy) return
     setError('')
     setBusy(true)
-    const scope = 'teloa:pending:' + owner + ':preparation'
+    const scope = 'teloa:pending:' + owner.sessionId + ':' + owner.workspace.id + ':preparation'
     const key = JSON.stringify([source.kind, preview.digest, target, another])
     let request = pending.current
     try {
@@ -298,9 +313,6 @@ export default function TeamMarket({ owner }: { owner: string }) {
         : [...s, copyRef(ref)],
     )
   }
-  const entries = catalog.filter((e) =>
-    (e.title + ' ' + e.description).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
-  )
   const visible = full?.resources.map((r) => ({ ...r, id: versionKey(r) })) ?? []
   return (
     <div className={css.page} aria-label={t('market.title')}>
@@ -505,11 +517,18 @@ export default function TeamMarket({ owner }: { owner: string }) {
           ) : (
             <>
               <h1>{t('market.title')}</h1>
-              <MarketModuleNavigation kind={kind} select={setKind} />
+              <MarketModuleNavigation
+                kind={kind}
+                select={(v) => updateDirectory({ type: v === 'teams' ? null : v })}
+              />
               <a href={authoringLink(null, 'market')}>{t('resourceDraft.team')}</a>
               <label>
                 {c('搜索', 'Search')}{' '}
-                <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => updateDirectory({ q: e.target.value })}
+                />
               </label>
               <button type="button" onClick={() => fileInput.current?.click()}>
                 {c('从本地文件导入', 'Import local file')}
@@ -561,9 +580,36 @@ export default function TeamMarket({ owner }: { owner: string }) {
                   }
                 }}
               />
+              <a
+                href={
+                  '#settings?' +
+                  new URLSearchParams({
+                    section: 'teloa-market-categories',
+                    directory: directoryQuery(route).toString(),
+                  })
+                }
+              >
+                {c('管理市场分类', 'Manage market categories')}
+              </a>
+              {categories.error && (
+                <p role="alert">
+                  {categories.error}{' '}
+                  <button type="button" onClick={categories.refresh}>
+                    {c('重试读取分类', 'Retry categories')}
+                  </button>
+                </p>
+              )}
+              {categories.data && listing && (
+                <MarketFilterBar
+                  configuration={categories.data}
+                  rows={listing.counts}
+                  filter={listing.filter}
+                  choose={({ industry, fn }) => updateDirectory({ industry, fn })}
+                />
+              )}
               {(kind === 'teams' || kind === 'all') && (
                 <ul className={clsx(rows.grid, rows.cards)}>
-                  {entries.map((row) => (
+                  {listing?.entries.map((row) => (
                     <MarketTeamCard
                       key={[row.source, row.key, row.version].join('/')}
                       id={row.key}
@@ -590,53 +636,48 @@ export default function TeamMarket({ owner }: { owner: string }) {
               )}
               {kind !== 'teams' && (
                 <ul className={rows.rows}>
-                  {items
-                    .filter(({ resource }) =>
-                      resource.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
-                    )
-                    .map(({ entry, resource }) => (
-                      <li className={rows.row} key={versionKey(resource) + '/' + entry.key}>
-                        <button
-                          type="button"
-                          className={rows.rowButton}
-                          onClick={() =>
-                            void browse(
-                              {
-                                kind: 'official',
-                                source: entry.source,
-                                key: entry.key,
-                                version: entry.version,
-                              },
-                              entry.title,
-                              resource,
-                              teams[0]?.id,
-                            )
-                          }
-                        >
-                          <span className={rows.rowMain}>
-                            <span className={rows.rowTop}>
-                              <strong className={rows.rowTitle}>{resource.title}</strong>
-                            </span>
-                            <span className={rows.rowSummary}>{resource.description}</span>
-                            <span className={rows.rowFacts}>
-                              {entry.title} · {resource.version} ·{' '}
-                              {t('market.compatibility.adapted')}
-                            </span>
+                  {listing?.resources.map(({ entry, resource }) => (
+                    <li className={rows.row} key={versionKey(resource) + '/' + entry.key}>
+                      <button
+                        type="button"
+                        className={rows.rowButton}
+                        onClick={() =>
+                          void browse(
+                            {
+                              kind: 'official',
+                              source: entry.source,
+                              key: entry.key,
+                              version: entry.version,
+                            },
+                            entry.title,
+                            resource,
+                            teams[0]?.id,
+                          )
+                        }
+                      >
+                        <span className={rows.rowMain}>
+                          <span className={rows.rowTop}>
+                            <strong className={rows.rowTitle}>{resource.title}</strong>
                           </span>
-                        </button>
-                      </li>
-                    ))}
+                          <span className={rows.rowSummary}>{resource.description}</span>
+                          <span className={rows.rowFacts}>
+                            {entry.title} · {resource.version} · {t('market.compatibility.adapted')}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
                 </ul>
               )}
-              {market && (
+              {listing && (
                 <MarketPublicationRows
-                  entries={market.entries}
+                  entries={listing.publications}
                   kind={kind}
-                  search={query}
                   select={(entry) => {
-                    location.hash =
-                      'market?' +
-                      new URLSearchParams({ publication: entry.id, version: entry.version })
+                    const params = directoryQuery(route)
+                    params.set('publication', entry.id)
+                    params.set('version', entry.version)
+                    location.hash = marketLink(params)
                   }}
                 />
               )}

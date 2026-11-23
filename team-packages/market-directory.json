@@ -6,6 +6,10 @@
       "id": "anthropic.build-mcpb",
       "version": "1.0.0",
       "digest": "b311dad045669851d8ebbb982f107612e32f6b85f95892a2c71834c79754d7d0",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "MCPB 本地服务器打包",
@@ -25,6 +29,10 @@
       "id": "anthropic.commit",
       "version": "1.0.0",
       "digest": "9031866ffec339bde63ea904171ae4f003c40fe2fdf9325f8dad6e2a7b158db6",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["software/engineering"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "确认后提交",
@@ -44,6 +52,10 @@
       "id": "anthropic.feature-dev",
       "version": "1.0.0",
       "digest": "25569e64b5d699a966bebc4b5bf001ea702ef1e7f588239c2704d8acf2e8ad43",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["software/engineering"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "功能开发流程",
@@ -63,6 +75,10 @@
       "id": "anthropic.frontend-design",
       "version": "1.0.0",
       "digest": "2ad3e5c28e427c707639ce3955b2c5f4f97857aad3e3264474c8068e87d5984d",
+      "taxonomy": {
+        "functions": ["content-design", "dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "前端视觉设计",
@@ -82,6 +98,10 @@
       "id": "anthropic.internal-comms",
       "version": "1.0.0",
       "digest": "72acadab7b8f0fa6878d1207292250679ae02511098cf4ea6534066624998a84",
+      "taxonomy": {
+        "functions": ["office-docs"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "内部沟通稿",
@@ -101,6 +121,10 @@
       "id": "anthropic.mcp-builder",
       "version": "1.0.1",
       "digest": "1faf9edcbe00d4b9dc54955d99b18a916648e0ac9370af51f7f2e2a03d1ba4cd",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "MCP 服务器构建指南",
@@ -120,6 +144,10 @@
       "id": "anthropic.modernize-assess",
       "version": "1.0.0",
       "digest": "59f4412ea4245b4b31515de33869f1acebdf925e6bcfc81d9eb9b78414999072",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["software/engineering"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "遗留系统评估",
@@ -139,6 +167,10 @@
       "id": "anthropic.modernize-extract-rules",
       "version": "1.0.0",
       "digest": "89feb8d3dec00eaffcb8cff512035304d69b292bd94d19b4bd28dd1a5fc0498e",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["software/engineering"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "业务规则提取",
@@ -158,6 +190,10 @@
       "id": "anthropic.playground",
       "version": "1.0.0",
       "digest": "584007cb3003514480bb9e03adc0ca34e4c85653ab4579567c118c215903daec",
+      "taxonomy": {
+        "functions": ["dev-tools", "content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "交互式 HTML 演练页",
@@ -177,6 +213,10 @@
       "id": "anthropic.review-pr",
       "version": "1.0.0",
       "digest": "186df0aa2ca94d411abc73ca670a5fb42c5c357d069484be1422c6f2d505466c",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["software/engineering"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "本地改动分项审查",
@@ -196,6 +236,10 @@
       "id": "cursor.pstack-architect",
       "version": "0.15.23",
       "digest": "1c00e33b12183ef3a583c8069090f29d1dfbc441c351a97f757782531978bbdd",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "architect（pstack）",
@@ -217,6 +261,10 @@
       "id": "cursor.pstack-arena",
       "version": "0.15.23",
       "digest": "641f9bf690584ae49b7edb6340a9f66d781a9bc15a3b84e075acc8cb5bb1d6a1",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "arena（pstack）",
@@ -238,6 +286,10 @@
       "id": "cursor.pstack-automate-me",
       "version": "0.15.23",
       "digest": "bbe94e70b40f433fc67e7a940cceb7e92cc58db06a7ac82afaa8c0b016448694",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "automate-me（pstack）",
@@ -259,6 +311,10 @@
       "id": "cursor.pstack-benchmark-checklist",
       "version": "0.15.23",
       "digest": "b26eb6c71ba8684ddeb1fc2787c18203374ab904de65908cfe43f1192fcd795e",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "benchmark-checklist（pstack）",
@@ -280,6 +336,10 @@
       "id": "cursor.pstack-blast-radius",
       "version": "0.15.23",
       "digest": "3522d47b15cdc059509dffd79a2774d7b40ee3f2e2f5c4c076fe2797b48d9aa0",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "blast-radius（pstack）",
@@ -301,6 +361,10 @@
       "id": "cursor.pstack-bro",
       "version": "0.15.23",
       "digest": "0817191d53273456e69b904173ae44ed40fba7d6c0350e5b3229a62b3f5834be",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "bro（pstack）",
@@ -322,6 +386,10 @@
       "id": "cursor.pstack-correct",
       "version": "0.15.23",
       "digest": "f7067f221000b5e999e27c51308afe4499de33832356bbc19dd5601abdef6a82",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "correct（pstack）",
@@ -343,6 +411,10 @@
       "id": "cursor.pstack-create-verification-skill",
       "version": "0.15.23",
       "digest": "9d3fe84daf61eaac76675e4c66b584440722b2b419aa2423f5329be2c9f91f4a",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "create-verification-skill（pstack）",
@@ -364,6 +436,10 @@
       "id": "cursor.pstack-figure-it-out",
       "version": "0.15.23",
       "digest": "08222b19c4e6ad86865d51768cbd031acc52d33bd770e2e5e81409c232f22905",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "figure-it-out（pstack）",
@@ -385,6 +461,10 @@
       "id": "cursor.pstack-how",
       "version": "0.15.23",
       "digest": "212fe969e0bf3c2b8c9b67458de0f9add1ac9f432f2161e659c2d98f48fdebf2",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "how（pstack）",
@@ -406,6 +486,10 @@
       "id": "cursor.pstack-in-your-own-words",
       "version": "0.15.23",
       "digest": "77c3a1b560ef02ca47ec088fff85041d286ba22202265ff912f5998be0cc3c0a",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "in-your-own-words（pstack）",
@@ -427,6 +511,10 @@
       "id": "cursor.pstack-interrogate",
       "version": "0.15.23",
       "digest": "a74ed0584e4da8da0e50e1cb501ab08eeb540a46c921d7f0adfcbe22779ce660",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "interrogate（pstack）",
@@ -448,6 +536,10 @@
       "id": "cursor.pstack-ketchup",
       "version": "0.15.23",
       "digest": "0192076f1a1900607fd1ee4cbcae7da7aac3bc7728b14ca094ab014695f12e7c",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "ketchup（pstack）",
@@ -469,6 +561,10 @@
       "id": "cursor.pstack-maintain-verification-skill",
       "version": "0.15.23",
       "digest": "67da43dd28e3410c182a743d50eb50d443ef5e2e9201b828019da6a76d50f7c6",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "maintain-verification-skill（pstack）",
@@ -490,6 +586,10 @@
       "id": "cursor.pstack-no-comments",
       "version": "0.15.23",
       "digest": "881393880f2d0b1b76ca10fdd3b4611c24f36e0cb7d8f9bf61b5dbc0e1a307bc",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "no-comments（pstack）",
@@ -511,6 +611,10 @@
       "id": "cursor.pstack-poteto-help",
       "version": "0.15.23",
       "digest": "4c28ae5c74f0549ce7da1141407fc6d1a4934dfad43c6fd6f1f38484e0e82dc7",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "poteto-help（pstack）",
@@ -532,6 +636,10 @@
       "id": "cursor.pstack-principle-attack-the-premise",
       "version": "0.15.23",
       "digest": "50ab30654ea5a202b2080f03c0688b12c6911adbdcbe5ea07109c0b55f3ff953",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-attack-the-premise（pstack）",
@@ -553,6 +661,10 @@
       "id": "cursor.pstack-principle-boundary-discipline",
       "version": "0.15.23",
       "digest": "61a63684593784ba54a4a53981514eb083eea3c0cc624dd5695770b841584085",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-boundary-discipline（pstack）",
@@ -574,6 +686,10 @@
       "id": "cursor.pstack-principle-build-the-lever",
       "version": "0.15.23",
       "digest": "1986743a2b3ed75607b25822cd674df8c6a1680ec3abbff3756cdfbeb0969ca2",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-build-the-lever（pstack）",
@@ -595,6 +711,10 @@
       "id": "cursor.pstack-principle-encode-lessons-in-structure",
       "version": "0.15.23",
       "digest": "bee3e65e456179dd70ac389b97acf92c2c1b115f83830a34c9a9fa9e024fa694",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-encode-lessons-in-structure（pstack）",
@@ -616,6 +736,10 @@
       "id": "cursor.pstack-principle-exhaust-the-design-space",
       "version": "0.15.23",
       "digest": "f4b6f8be663385849c62cfde4ad521ef17451292e8a4fa12367c6f0ae6f9610f",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-exhaust-the-design-space（pstack）",
@@ -637,6 +761,10 @@
       "id": "cursor.pstack-principle-experience-first",
       "version": "0.15.23",
       "digest": "f565086acd3495545a9f0a957f13babba6e0123cce3d316d86830805379996a4",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-experience-first（pstack）",
@@ -658,6 +786,10 @@
       "id": "cursor.pstack-principle-explain-the-number",
       "version": "0.15.23",
       "digest": "9e4b24b8003ab4af354f150d8229cd2ae4c2f60ebacb62f886a0352b1cab923b",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-explain-the-number（pstack）",
@@ -679,6 +811,10 @@
       "id": "cursor.pstack-principle-fix-root-causes",
       "version": "0.15.23",
       "digest": "606ea898761c600f923841958a84bc0dc78105bb5f4fa31e0b0bbe348078fb0e",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-fix-root-causes（pstack）",
@@ -700,6 +836,10 @@
       "id": "cursor.pstack-principle-foundational-thinking",
       "version": "0.15.23",
       "digest": "8939c28b79c906006e3742c628451ae236dfa5ae21105f9c1550b700ef2de05a",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-foundational-thinking（pstack）",
@@ -721,6 +861,10 @@
       "id": "cursor.pstack-principle-guard-the-context-window",
       "version": "0.15.23",
       "digest": "009a842ff96f14440c9c44446071ec8ecc657a2915eb39979c0ca16b9417e12d",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-guard-the-context-window（pstack）",
@@ -742,6 +886,10 @@
       "id": "cursor.pstack-principle-laziness-protocol",
       "version": "0.15.23",
       "digest": "775a4bce286a4452e15b034f9a4a3b259eecd0df934a433eb9dd3921de8d7699",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-laziness-protocol（pstack）",
@@ -763,6 +911,10 @@
       "id": "cursor.pstack-principle-make-operations-idempotent",
       "version": "0.15.23",
       "digest": "89ab4ba92142ec22413d867c6e8292ac77e0d96013d20392e770f2bad9469ae5",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-make-operations-idempotent（pstack）",
@@ -784,6 +936,10 @@
       "id": "cursor.pstack-principle-migrate-callers-then-delete-legacy-apis",
       "version": "0.15.23",
       "digest": "09f6647f5e0889dba7819218a1904af7e16d1aee519fdef1956d0b55b31a24a6",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-migrate-callers-then-delete-legacy-apis（pstack）",
@@ -805,6 +961,10 @@
       "id": "cursor.pstack-principle-minimize-reader-load",
       "version": "0.15.23",
       "digest": "f92d5963e95e7cb866f108bcb2a5cba3ee011968c661a1881afbcb4b5b2c8d49",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-minimize-reader-load（pstack）",
@@ -826,6 +986,10 @@
       "id": "cursor.pstack-principle-model-the-domain",
       "version": "0.15.23",
       "digest": "baabf62df9cb0f91b2615251ef7cd43fb8b210c53041827e5e4679c2efe70a46",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-model-the-domain（pstack）",
@@ -847,6 +1011,10 @@
       "id": "cursor.pstack-principle-never-block-on-the-human",
       "version": "0.15.23",
       "digest": "529727b5038b97565e2cc55832ff984ecae8b3e0035e1f71bc75971da3164e89",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-never-block-on-the-human（pstack）",
@@ -868,6 +1036,10 @@
       "id": "cursor.pstack-principle-outcome-oriented-execution",
       "version": "0.15.23",
       "digest": "d65e0fdb3d3fa09bd6d917e35d52acaeb87be0e84dae16717ef64787b86db415",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-outcome-oriented-execution（pstack）",
@@ -889,6 +1061,10 @@
       "id": "cursor.pstack-principle-prove-it-works",
       "version": "0.15.23",
       "digest": "d19e3892570c46bb9235c41b6a4b62de30ed48a5f2b7cd190077838de4dbb966",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-prove-it-works（pstack）",
@@ -910,6 +1086,10 @@
       "id": "cursor.pstack-principle-redesign-from-first-principles",
       "version": "0.15.23",
       "digest": "ffaee71861f73dfa0acd74ff459ae6b02272e3851fae2bc67fb64ac424fb5613",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-redesign-from-first-principles（pstack）",
@@ -931,6 +1111,10 @@
       "id": "cursor.pstack-principle-separate-before-serializing-shared-state",
       "version": "0.15.23",
       "digest": "1d45f92498d4a04c844e505cddf72062421c625bfba26417bdcc4938f14a0426",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-separate-before-serializing-shared-state（pstack）",
@@ -952,6 +1136,10 @@
       "id": "cursor.pstack-principle-sequence-verifiable-units",
       "version": "0.15.23",
       "digest": "002c58283b7ff6036376327a0e55782ee8b00d92cc6b2e2d8d19ff419b2c25a7",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-sequence-verifiable-units（pstack）",
@@ -973,6 +1161,10 @@
       "id": "cursor.pstack-principle-subtract-before-you-add",
       "version": "0.15.23",
       "digest": "5508d823ebf486056b0184e6b1481a4625c7b57b6ffda82cd0e0b35af964c3d7",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-subtract-before-you-add（pstack）",
@@ -994,6 +1186,10 @@
       "id": "cursor.pstack-principle-test-behavior-not-implementation",
       "version": "0.15.23",
       "digest": "371b3aaafd47910a46c454aaffaba87c56617c61b3489900d12b699f8d5e84fc",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-test-behavior-not-implementation（pstack）",
@@ -1015,6 +1211,10 @@
       "id": "cursor.pstack-principle-type-system-discipline",
       "version": "0.15.23",
       "digest": "74dd84f12ace7b3d1d1e11876e8650a00d9f396e7d06b167e612b8546003051d",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "principle-type-system-discipline（pstack）",
@@ -1036,6 +1236,10 @@
       "id": "cursor.pstack-recall",
       "version": "0.15.23",
       "digest": "3fd43ce3b1f71d9619b89ef3b9d29a347177838b55f3076a33f5e38cbed454b1",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "recall（pstack）",
@@ -1057,6 +1261,10 @@
       "id": "cursor.pstack-reflect",
       "version": "0.15.23",
       "digest": "900c9d5e3bac1213e1c03a3c08361962a8a6517c34bbe755fb984f25766458d3",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "reflect（pstack）",
@@ -1078,6 +1286,10 @@
       "id": "cursor.pstack-setup-pstack",
       "version": "0.15.23",
       "digest": "378be41630b010ee26c29163b3547e38e315392b087f95875ae32b7009666f57",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "setup-pstack（pstack）",
@@ -1099,6 +1311,10 @@
       "id": "cursor.pstack-show-me-your-work",
       "version": "0.15.23",
       "digest": "0342859b030d1e65fc28aab6b2a8cff587db4eb6baedbc14ef970db32a1f3e71",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "show-me-your-work（pstack）",
@@ -1120,6 +1336,10 @@
       "id": "cursor.pstack-swarm",
       "version": "0.15.23",
       "digest": "b33f93d584b8f2e5f7ab37203f0f5953528695e7e498a580962d9e17accb1af0",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "swarm（pstack）",
@@ -1141,6 +1361,10 @@
       "id": "cursor.pstack-tdd",
       "version": "0.15.23",
       "digest": "6adfca4fbf9075be4e6949180698480e64b188a8d7959c1940b1a4789b4b05a6",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "tdd（pstack）",
@@ -1162,6 +1386,10 @@
       "id": "cursor.pstack-teach",
       "version": "0.15.23",
       "digest": "d80a217a283717fa65d1c400deb4ab55123046d516317507191ddffc27cf6ed3",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "teach（pstack）",
@@ -1183,6 +1411,10 @@
       "id": "cursor.pstack-technical-writing",
       "version": "0.15.23",
       "digest": "5d3e00c7cca53e9c042ef4721c1bb2d2e8f6c750dd17655aa977b4accc2dfdef",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "technical-writing（pstack）",
@@ -1204,6 +1436,10 @@
       "id": "cursor.pstack-typescript-best-practices",
       "version": "0.15.23",
       "digest": "f893a999e4287156b3bcdca870e4287da01b6d7e7a5bea3ab2d7299ab2f44f95",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "typescript-best-practices（pstack）",
@@ -1225,6 +1461,10 @@
       "id": "cursor.pstack-unslop",
       "version": "0.15.23",
       "digest": "170a8c5e0ef7195ee50b42646797f60c16853c6371b200ea059a98e11761cd75",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "unslop（pstack）",
@@ -1246,6 +1486,10 @@
       "id": "cursor.pstack-why",
       "version": "0.15.23",
       "digest": "d82f7c1817d801ea148cbdc869608fd4c378f0ad4bccc5dfbd3c1306fe082743",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "why（pstack）",
@@ -1267,6 +1511,10 @@
       "id": "cursor.remotion-remotion-best-practices",
       "version": "4.0.533",
       "digest": "1667d1dbe6c795824b975f618844a2c40a291ae6392d11fdd3cec9629b8c8319",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-best-practices（Remotion 视频制作）",
@@ -1288,6 +1536,10 @@
       "id": "cursor.remotion-remotion-captions",
       "version": "4.0.533",
       "digest": "e74d443670324a6812aca549b1f2287253e50696f894300450e058978e935a52",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-captions（Remotion 视频制作）",
@@ -1309,6 +1561,10 @@
       "id": "cursor.remotion-remotion-create",
       "version": "4.0.533",
       "digest": "6570f45f936905e7b9ca7205849b8e6719de89b6d1a448ae21d1fbd944c8ce8a",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-create（Remotion 视频制作）",
@@ -1330,6 +1586,10 @@
       "id": "cursor.remotion-remotion-docs",
       "version": "4.0.533",
       "digest": "3c63db8239a2b18b0d0d261f4eba561043d6764ddd881adf8065357c3f0aa65a",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-docs（Remotion 视频制作）",
@@ -1351,6 +1611,10 @@
       "id": "cursor.remotion-remotion-interactivity",
       "version": "4.0.533",
       "digest": "9290b1a420ce9ca79996194c20992542d2712316d70324bec412b6e6febc3100",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-interactivity（Remotion 视频制作）",
@@ -1372,6 +1636,10 @@
       "id": "cursor.remotion-remotion-maps",
       "version": "4.0.533",
       "digest": "81a4a2ab010b234b15f07d482f528b9881e1acbfb34084c5c8b6f56fef64cb9a",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-maps（Remotion 视频制作）",
@@ -1393,6 +1661,10 @@
       "id": "cursor.remotion-remotion-markup",
       "version": "4.0.533",
       "digest": "04a1fafe234eb60bd98d94220b566c6b0b10f18c765fd21f04dabf18007568d1",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-markup（Remotion 视频制作）",
@@ -1414,6 +1686,10 @@
       "id": "cursor.remotion-remotion-multimedia",
       "version": "4.0.533",
       "digest": "d58de10753bcefed2655e37fa018ecad1b12027d35204375fb979cf6ddd7a885",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-multimedia（Remotion 视频制作）",
@@ -1435,6 +1711,10 @@
       "id": "cursor.remotion-remotion-render",
       "version": "4.0.533",
       "digest": "2fb2131016bd6012fef6fdee386f1fb485baaa26bfa34c5b6242ccd0ead0bf01",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-render（Remotion 视频制作）",
@@ -1456,6 +1736,10 @@
       "id": "cursor.remotion-remotion-saas",
       "version": "4.0.533",
       "digest": "0d964945f05fb1161b7bb94a860bf0f86fc02ec53b08e04bb729c5165d77e999",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-saas（Remotion 视频制作）",
@@ -1477,6 +1761,10 @@
       "id": "cursor.remotion-remotion-studio",
       "version": "4.0.533",
       "digest": "43d0e0285e2da569fc836cef9db4e0d675d1726b635c4d7f864df14787522a57",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-studio（Remotion 视频制作）",
@@ -1498,6 +1786,10 @@
       "id": "cursor.remotion-remotion-upgrade",
       "version": "4.0.533",
       "digest": "e071370172732b56b0ef6bcd4f6d37617ddc30c0e16010619c19afccea223b9c",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "remotion-upgrade（Remotion 视频制作）",
@@ -1519,6 +1811,10 @@
       "id": "cursor.sentry-sentry-create-alert",
       "version": "1.4.3",
       "digest": "58c138eee80955c952199fc696a5f7e9ba4195121343d571835747718c0a6220",
+      "taxonomy": {
+        "functions": ["cloud-ops"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "sentry-create-alert（Sentry）",
@@ -1540,6 +1836,10 @@
       "id": "cursor.sentry-sentry-debug-issue",
       "version": "1.4.3",
       "digest": "f3cc517c360777b9020bed49bf248ac7b3e5f91b31e0d79a29846c3efcf37c49",
+      "taxonomy": {
+        "functions": ["cloud-ops"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "sentry-debug-issue（Sentry）",
@@ -1561,6 +1861,10 @@
       "id": "cursor.sentry-sentry-fix-stack-traces",
       "version": "1.4.3",
       "digest": "9e31fb6f3e8c45ca8f8c78be877c203053eb534190ad42c6fd4db84059c636cc",
+      "taxonomy": {
+        "functions": ["cloud-ops"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "sentry-fix-stack-traces（Sentry）",
@@ -1582,6 +1886,10 @@
       "id": "cursor.sentry-sentry-get-started",
       "version": "1.4.3",
       "digest": "389db7cf04ba694df818be65ec4b2e6375cf44294382b60e9b1ae108904ec5d6",
+      "taxonomy": {
+        "functions": ["cloud-ops"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "sentry-get-started（Sentry）",
@@ -1603,6 +1911,10 @@
       "id": "cursor.sentry-sentry-instrument",
       "version": "1.4.3",
       "digest": "fe7a975a05ee1dcd66e5332fe6b836a569b2ed5730f807ccbff3624df4534dd0",
+      "taxonomy": {
+        "functions": ["cloud-ops"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "sentry-instrument（Sentry）",
@@ -1624,6 +1936,10 @@
       "id": "cursor.sentry-sentry-otel-exporter-setup",
       "version": "1.4.3",
       "digest": "5c12f6e177614ed45e12e382bc10e87df92cde4843bc1de3a05a9ec17bc2497c",
+      "taxonomy": {
+        "functions": ["cloud-ops"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "sentry-otel-exporter-setup（Sentry）",
@@ -1645,6 +1961,10 @@
       "id": "cursor.sentry-sentry-setup-releases",
       "version": "1.4.3",
       "digest": "1c9023f950523b3c52b9c3f2a1bdceedb661d384531dc02eef63b2dfb8df239e",
+      "taxonomy": {
+        "functions": ["cloud-ops"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "sentry-setup-releases（Sentry）",
@@ -1666,6 +1986,10 @@
       "id": "cursor.sentry-sentry-snapshots-cocoa",
       "version": "1.4.3",
       "digest": "57d0e1648bc3b9091b5f22c6b0c92806136193a1f679ad4e25f1f0a340d6c2ca",
+      "taxonomy": {
+        "functions": ["cloud-ops"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "sentry-snapshots-cocoa（Sentry）",
@@ -1687,6 +2011,10 @@
       "id": "cursor.slack-block-kit",
       "version": "1.4.1",
       "digest": "3cdd3da9885ff002dd92d8d974530422a2127a89ca4fc281f85c2dcc59064874",
+      "taxonomy": {
+        "functions": ["communication"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "block-kit（Slack）",
@@ -1708,6 +2036,10 @@
       "id": "cursor.slack-create-slack-app",
       "version": "1.4.1",
       "digest": "f254985d185e1089a2fb4a307833a6d2baab51f259aa2fb2a06f296b9491a7fd",
+      "taxonomy": {
+        "functions": ["communication"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "create-slack-app（Slack）",
@@ -1729,6 +2061,10 @@
       "id": "cursor.slack-slack-api",
       "version": "1.4.1",
       "digest": "8cd9f4bbde29ffc4c647e5ab3ae065796e3513bf26707b9c8be937eb86282bfc",
+      "taxonomy": {
+        "functions": ["communication"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "slack-api（Slack）",
@@ -1750,6 +2086,10 @@
       "id": "cursor.slack-slack-cli",
       "version": "1.4.1",
       "digest": "e822c5401c3c425e87e06d879cecb0e5184180ee7fc5c0a00fcf02ddc1cdd0fa",
+      "taxonomy": {
+        "functions": ["communication"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "slack-cli（Slack）",
@@ -1771,6 +2111,10 @@
       "id": "cursor.slack-slack-docs",
       "version": "1.4.1",
       "digest": "d4f474bd5cffbc05ab243c6b6eeeeea477f6a61ac3139153f687b46048568c66",
+      "taxonomy": {
+        "functions": ["communication"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "slack-docs（Slack）",
@@ -1792,6 +2136,10 @@
       "id": "cursor.slack-slack-messaging",
       "version": "1.4.1",
       "digest": "13ec49c72326a43a998b2f11d7d04b15c443c9dc34195c081afd07c00163ccaf",
+      "taxonomy": {
+        "functions": ["communication"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "slack-messaging（Slack）",
@@ -1813,6 +2161,10 @@
       "id": "cursor.slack-slack-search",
       "version": "1.4.1",
       "digest": "2f4616838c9febb8d0cb5a2ff64dc8fd87692c720d74ab2772ceac3c9d264470",
+      "taxonomy": {
+        "functions": ["communication"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "slack-search（Slack）",
@@ -1834,6 +2186,10 @@
       "id": "cursor.slack-test-slack-app",
       "version": "1.4.1",
       "digest": "7e6390a2e7bdd9f1fb9fec040755025cb9bc8258be740e886f198a3af37ff9bf",
+      "taxonomy": {
+        "functions": ["communication"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "test-slack-app（Slack）",
@@ -1855,6 +2211,10 @@
       "id": "openai.security-best-practices",
       "version": "1.0.0",
       "digest": "fef22733788f4dd502b2bcc94be71aa90ac8952fc038e3fa9765d4c018d88ab7",
+      "taxonomy": {
+        "functions": ["security"],
+        "industries": ["software/engineering"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "语言与框架安全实践审查",
@@ -1874,6 +2234,10 @@
       "id": "openai.security-threat-model",
       "version": "1.0.0",
       "digest": "7a9bb00166d9d443d6221e72cde68b1bdfd541e247ba7fd27e89e5302bdb4df4",
+      "taxonomy": {
+        "functions": ["security"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "代码仓威胁建模",
@@ -1893,6 +2257,10 @@
       "id": "openai.skill-creator",
       "version": "1.0.0",
       "digest": "c7a70bb1d161d99782e6b61393ecae46bc6a71a6ef29e5d8f32903ec3a3b0773",
+      "taxonomy": {
+        "functions": ["dev-tools"],
+        "industries": ["general"]
+      },
       "kind": "skill",
       "title": {
         "zh-CN": "技能创建器",
@@ -1912,6 +2280,10 @@
       "id": "teloa.b2b-sales-followup-dashboard",
       "version": "1.0.0",
       "digest": "5e85b1074d3e7b29dff50feac9c852a32882a516dfe2bfc9047f527f83ee1c8d",
+      "taxonomy": {
+        "functions": ["business-ops"],
+        "industries": ["general"]
+      },
       "kind": "dashboard",
       "title": {
         "zh-CN": "B2B 销售与客户跟进看板",
@@ -1933,6 +2305,10 @@
       "id": "teloa.content-ops-dashboard",
       "version": "1.0.0",
       "digest": "6a112f412f67ef47ed4a598924f1317b2b1eb85a3c42f1e99a4de8a4617b9502",
+      "taxonomy": {
+        "functions": ["business-ops", "content-design"],
+        "industries": ["marketing/new-media", "marketing"]
+      },
       "kind": "dashboard",
       "title": {
         "zh-CN": "数字营销与内容运营看板",
@@ -1954,6 +2330,10 @@
       "id": "teloa.grok-call-followup",
       "version": "1.0.1",
       "digest": "550167da889390d7ca755461cb3f90550cabcd11100887d86950e85ebfe09810",
+      "taxonomy": {
+        "functions": ["office-docs", "communication"],
+        "industries": ["general"]
+      },
       "kind": "role",
       "title": {
         "zh-CN": "通话跟进员工",
@@ -1974,6 +2354,10 @@
       "id": "teloa.grok-competitor-watch",
       "version": "1.0.2",
       "digest": "cc9d15167e6675dc773fbca14695982b2b4f527384899088527809d49a936cb0",
+      "taxonomy": {
+        "functions": ["data-research"],
+        "industries": ["marketing", "marketing/new-media"]
+      },
       "kind": "role",
       "title": {
         "zh-CN": "竞品监测员工",
@@ -1994,6 +2378,10 @@
       "id": "teloa.grok-content-remix",
       "version": "1.0.2",
       "digest": "2befcd81fa8e26e6ce0bea90c0c8fa979c4cae5c2fe8e793dd72ab85b67e7a13",
+      "taxonomy": {
+        "functions": ["content-design"],
+        "industries": ["marketing", "marketing/new-media"]
+      },
       "kind": "role",
       "title": {
         "zh-CN": "内容改编员工",
@@ -2014,6 +2402,10 @@
       "id": "teloa.grok-feature-ask-collator",
       "version": "1.0.1",
       "digest": "620d85ce56cf7dd81ba19873fc993268bd4b03cd892cf050b58b78c5be6d9570",
+      "taxonomy": {
+        "functions": ["data-research", "business-ops"],
+        "industries": ["software/product", "software"]
+      },
       "kind": "role",
       "title": {
         "zh-CN": "需求归集员工",
@@ -2034,6 +2426,10 @@
       "id": "teloa.grok-launch-coordinator",
       "version": "1.0.1",
       "digest": "55d6c396a417347732597f4931449756bfbacb26ccb795fe869c54d14515fba7",
+      "taxonomy": {
+        "functions": ["business-ops", "communication"],
+        "industries": ["software/product", "software"]
+      },
       "kind": "role",
       "title": {
         "zh-CN": "发布协调员工",
@@ -2054,6 +2450,10 @@
       "id": "teloa.grok-marketing-team",
       "version": "1.0.2",
       "digest": "a8da9c7c040e7237557d48a61a12386196198e283b25b7d42c7074cf457a0076",
+      "taxonomy": {
+        "functions": ["content-design", "data-research"],
+        "industries": ["marketing", "marketing/new-media"]
+      },
       "kind": "solution",
       "title": {
         "zh-CN": "内容营销团队",
@@ -2074,6 +2474,10 @@
       "id": "teloa.grok-meeting-prep",
       "version": "1.0.1",
       "digest": "5d1b7f2fd51eb1f342e78f9dbe9a8891827ad1348d1602969f1bb60a8d68dbb0",
+      "taxonomy": {
+        "functions": ["office-docs", "business-ops"],
+        "industries": ["general"]
+      },
       "kind": "role",
       "title": {
         "zh-CN": "会前简报员工",
@@ -2094,6 +2498,10 @@
       "id": "teloa.grok-newsletter-desk",
       "version": "1.0.2",
       "digest": "579fbdeb540b7ff56ab62292b9fc1d4976f862215dd3d107ac202a91bdf63d95",
+      "taxonomy": {
+        "functions": ["content-design", "office-docs"],
+        "industries": ["marketing", "marketing/new-media"]
+      },
       "kind": "role",
       "title": {
         "zh-CN": "简报编辑员工",
@@ -2114,6 +2522,10 @@
       "id": "teloa.grok-product-performance",
       "version": "1.0.1",
       "digest": "17dd8d9cd028789f0bad0e8175402467d73d6914b60d10de809e10cc3608d2a3",
+      "taxonomy": {
+        "functions": ["data-research", "dev-tools"],
+        "industries": ["software/product", "software"]
+      },
       "kind": "role",
       "title": {
         "zh-CN": "产品性能调查员工",
@@ -2134,6 +2546,10 @@
       "id": "teloa.grok-product-team",
       "version": "1.0.1",
       "digest": "010d22ca6f3d48a5ae91a89fadf17e876e8e477b0d46c012beb0bc175899fc24",
+      "taxonomy": {
+        "functions": ["business-ops", "data-research"],
+        "industries": ["software/product", "software"]
+      },
       "kind": "solution",
       "title": {
         "zh-CN": "软件产品团队",
@@ -2154,6 +2570,10 @@
       "id": "teloa.grok-sales-outbound",
       "version": "1.0.1",
       "digest": "fd1c231345fba64aee27423c63754e211a5c1ba17b6b5e624d5974873605864e",
+      "taxonomy": {
+        "functions": ["data-research", "business-ops"],
+        "industries": ["general"]
+      },
       "kind": "role",
       "title": {
         "zh-CN": "外联研究员工",
@@ -2174,6 +2594,10 @@
       "id": "teloa.grok-sales-team",
       "version": "1.0.1",
       "digest": "3ecf1c7b89e65c4590aafd3ed6f86a3a2461383364e8d80966bd5da3bde0ad05",
+      "taxonomy": {
+        "functions": ["business-ops", "communication"],
+        "industries": ["general"]
+      },
       "kind": "solution",
       "title": {
         "zh-CN": "销售协作团队",
@@ -2194,6 +2618,10 @@
       "id": "teloa.mcp-figma",
       "version": "1.0.0",
       "digest": "16093166c19e1a588ae01eff54b5f84a7228b5493ca59a0a08f91bd9dfa02978",
+      "taxonomy": {
+        "functions": ["content-design", "communication"],
+        "industries": ["general"]
+      },
       "kind": "connector",
       "title": {
         "zh-CN": "Figma 远程（OAuth，需厂商白名单）",
@@ -2213,6 +2641,10 @@
       "id": "teloa.mcp-github",
       "version": "1.0.0",
       "digest": "c9c3184da923d9f04dc3408733ecd7cb7ca21849a57ebd31d9ba07af92de0772",
+      "taxonomy": {
+        "functions": ["dev-tools", "communication"],
+        "industries": ["general"]
+      },
       "kind": "connector",
       "title": {
         "zh-CN": "GitHub（官方远程 MCP）",
@@ -2232,6 +2664,10 @@
       "id": "teloa.mcp-linear",
       "version": "1.0.0",
       "digest": "1e7f7776fd1b398f25cda29b5a7b4177d48612ca1c61db0b1579143706f5fa13",
+      "taxonomy": {
+        "functions": ["communication"],
+        "industries": ["general"]
+      },
       "kind": "connector",
       "title": {
         "zh-CN": "Linear（官方远程 MCP）",
@@ -2251,6 +2687,10 @@
       "id": "teloa.mcp-notion-remote",
       "version": "1.0.1",
       "digest": "44accef499242312f3cabfb58f057fded6866f7a977bf7d37ca142cab40c3416",
+      "taxonomy": {
+        "functions": ["office-docs", "communication"],
+        "industries": ["general"]
+      },
       "kind": "connector",
       "title": {
         "zh-CN": "Notion 远程（OAuth）",
@@ -2270,6 +2710,10 @@
       "id": "teloa.mcp-sentry",
       "version": "1.0.0",
       "digest": "d992460307f236cf4fb5d55dc84df7a129ae27e5116943936d06cd026812191c",
+      "taxonomy": {
+        "functions": ["cloud-ops"],
+        "industries": ["general"]
+      },
       "kind": "connector",
       "title": {
         "zh-CN": "Sentry（错误监控）",
@@ -2289,6 +2733,10 @@
       "id": "teloa.mcp-slack",
       "version": "1.0.0",
       "digest": "c437344c63af30ca05332ebbd210af1374201a409446a8e9da0a553ed1fbcfcd",
+      "taxonomy": {
+        "functions": ["communication"],
+        "industries": ["general"]
+      },
       "kind": "connector",
       "title": {
         "zh-CN": "Slack（OAuth，需自建 Slack 应用）",
@@ -2308,6 +2756,10 @@
       "id": "teloa.model.sensevoice",
       "version": "1.0.0",
       "digest": "5c3c14353d2eda914adcafc138184f84ed5199495a16b6435b353727484fb50f",
+      "taxonomy": {
+        "functions": ["communication"],
+        "industries": ["general"]
+      },
       "kind": "model",
       "title": {
         "zh-CN": "SenseVoice 本地语音",
@@ -2327,6 +2779,10 @@
       "id": "teloa.saas-delivery-dashboard",
       "version": "1.0.0",
       "digest": "96eb02af988e835a8d5ed9e73c2ff788eb074c04270caf6c354656c5fd615285",
+      "taxonomy": {
+        "functions": ["business-ops"],
+        "industries": ["software/product", "software"]
+      },
       "kind": "dashboard",
       "title": {
         "zh-CN": "软件与 SaaS 产品交付看板",

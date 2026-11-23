@@ -871,6 +871,9 @@ const migrations = [
        LEFT JOIN conversation_assistance a ON a.conversation_id=d.id AND a.purpose='title'
        LEFT JOIN LATERAL(SELECT left(m.body,80) AS title FROM conversation_messages m WHERE m.conversation_id=d.id AND m.role='user' ORDER BY m.sequence LIMIT 1) first ON true;`,
   groupReplyDraftSchema,
+  `CREATE TABLE workspace_market_categories(workspace_id uuid PRIMARY KEY REFERENCES workspaces,configuration jsonb NOT NULL);
+    CREATE TABLE market_category_changes(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,
+      signature text NOT NULL,revision integer NOT NULL,PRIMARY KEY(workspace_id,request_id));`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { marketPublication } from './market-publications.ts'
+import { marketTaxonomy } from './market-categories.ts'
 import { materialContent, materialFormat } from '../materials/index.ts'
 
 const key = z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/)
@@ -380,13 +381,14 @@ const catalogEntry = z.strictObject({
   digest: z.string().regex(/^[0-9a-f]{64}$/),
   review: z.enum(['bundled', 'reviewed', 'unreviewed']),
   adaptedFrom: marketPublication.optional(),
+  taxonomy: marketTaxonomy.optional(),
   archived: z.literal(true).optional(),
   exampleDigest: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
   resources: z
-    .array(resourceRef.extend({ title, description: text }))
+    .array(resourceRef.extend({ title, description: text, taxonomy: marketTaxonomy.optional() }))
     .max(512)
     .default([]),
 })

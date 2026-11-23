@@ -56,7 +56,7 @@ export function useOwnerSetting<T extends { revision: number }>(
         const unavailable = !(error instanceof TeamRequestError) || error.status >= 500
         setLast((previous) => ({
           session,
-          ...(kind === 'displayChanged' &&
+          ...((kind === 'displayChanged' || kind === 'marketCategoriesChanged') &&
           unavailable &&
           previous?.session === session &&
           previous.data

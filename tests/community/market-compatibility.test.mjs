@@ -143,7 +143,7 @@ test(
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
     await page.locator('[data-composer-input]').waitFor()
     await page.getByRole('navigation').getByRole('button', { name: '市场', exact: true }).click()
-    await page.getByRole('button', { name: '全部', exact: true }).click()
+    await page.getByRole('navigation').getByRole('button', { name: '全部', exact: true }).click()
     const featured = installed.market.entries.find((e) => e.kind === 'dashboard')
     await page.getByRole('searchbox').fill(featured.id)
     await page.locator('[data-teloa-catalog-entry="' + featured.id + '"] button').click()

@@ -9,34 +9,16 @@ import rows from './MarketUnifiedList.module.css'
 import { PublicationReviews } from './market-reviews/PublicationReviews.tsx'
 import type { MarketReviewAccess } from './market-reviews/port.ts'
 
-const categories: Record<string, MarketBrowseKind> = {
-  solution: 'teams',
-  role: 'employees',
-  connector: 'apps',
-  skill: 'skill',
-  dashboard: 'dashboard',
-  model: 'model',
-}
 export function MarketPublicationRows({
-  entries,
+  entries: visible,
   kind,
-  search,
   select,
 }: {
   entries: MarketListing[]
   kind: MarketBrowseKind
-  search: string
   select: (entry: MarketListing) => void
 }) {
   const { t, locale } = useI18n()
-  const visible = entries.filter(
-    (e) =>
-      (kind === 'all' || kind === categories[e.kind]) &&
-      [e.id, e.version, publicationText(e.title, locale), publicationText(e.summary, locale)]
-        .join(' ')
-        .toLocaleLowerCase()
-        .includes(search.trim().toLocaleLowerCase()),
-  )
   if (!visible.length) return null
   if (kind === 'teams')
     return (

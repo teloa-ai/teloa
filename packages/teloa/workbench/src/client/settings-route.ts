@@ -11,6 +11,7 @@ const sections = new Set([
   'employee-integrations',
   'accounts',
   'teloa-about',
+  'teloa-market-categories',
 ])
 export function settingsSection(hash: string) {
   const section = new URLSearchParams(hash.split('?')[1]).get('section')

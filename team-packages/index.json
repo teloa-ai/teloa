@@ -1,7 +1,7 @@
 {
   "format": "teloa.catalog/v1",
-  "revision": 4,
-  "marketSnapshotDigest": "15041e62970cc75c7c8e4d3c2a2bb0c9513b0adc9f2521fdc93306f38a8a854a",
+  "revision": 5,
+  "marketSnapshotDigest": "0b4cdec9bc3c0723402e84a552d58094e3ef3a4c4bbbd0f76a6a1f4a554594e8",
   "teams": [
     {
       "source": "teloa",
@@ -141,7 +141,11 @@
           "description": "查看计数并打开相同条件下的记录。"
         }
       ],
-      "exampleDigest": "a2e227e657f4ebf7cd71797873e14b32647181f470ea074b0b786a21cd8fcaee"
+      "exampleDigest": "a2e227e657f4ebf7cd71797873e14b32647181f470ea074b0b786a21cd8fcaee",
+      "taxonomy": {
+        "functions": ["security"],
+        "industries": ["cyber-security/soc"]
+      }
     },
     {
       "source": "teloa",

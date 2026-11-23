@@ -92,6 +92,7 @@ export { assistantMessageInput } from './workbench/messages.ts'
 export * from './workbench/approval-delegations.ts'
 export * from './teams/resource-drafts.ts'
 export * from './teams/presentation.ts'
+export * from './teams/market-categories.ts'
 export {
   approvalDecision,
   backgroundRequest,

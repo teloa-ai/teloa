@@ -29,6 +29,11 @@ import css from './AutoDreamSettingsPage.module.css'
 const AboutSettings = lazy(() =>
   import('./about/AboutSettings.tsx').then((m) => ({ default: m.AboutSettings })),
 )
+const MarketCategorySettings = lazy(() =>
+  import('./market-categories/MarketCategorySettings.tsx').then((m) => ({
+    default: m.MarketCategorySettings,
+  })),
+)
 
 type Meta = {
   id: string
@@ -191,6 +196,7 @@ export default function TeamSettings({
           label: t('settings.general'),
           group: directoryChoiceCopy(locale, 'preferences'),
         },
+        { id: 'teloa-market-categories', label: c('市场分类', 'Market categories') },
         { id: 'profile', label: t('profile.title') },
         {
           id: 'models',
@@ -243,6 +249,10 @@ export default function TeamSettings({
         <ApprovalDelegationSettings />
       ) : tab === 'employee-integrations' ? (
         <EmployeeIntegrationSettings api={callerApi} />
+      ) : tab === 'teloa-market-categories' ? (
+        <Suspense fallback={null}>
+          <MarketCategorySettings owner={owner} />
+        </Suspense>
       ) : tab === 'locations' ? (
         <DeviceLocations />
       ) : tab === 'briefings' ? (

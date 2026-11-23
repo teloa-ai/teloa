@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { marketTaxonomy } from './market-categories.ts'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 export const marketPublication = z.strictObject({
@@ -26,6 +27,7 @@ const translations = (limit: number) =>
     )
     .refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= 32)
 export const marketPublicationDetails = marketPublication.extend({
+  taxonomy: marketTaxonomy.optional(),
   kind: z.string().regex(/^[a-z][a-z0-9-]{0,47}$/),
   title: translations(240),
   summary: translations(4000),

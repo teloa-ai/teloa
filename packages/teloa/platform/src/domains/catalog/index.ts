@@ -15,6 +15,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
 import { parseTeamDocument, type ParsedPackage } from './manifest.ts'
+import { registerMarketCategories } from './categories.ts'
 import {
   OfficialMarketDirectory,
   adaptedPackages,
@@ -296,6 +297,7 @@ export const catalogPlugin = {
   apply(ctx: Context, options: CatalogOptions) {
     const catalog = new TeamCatalog(ctx.database, options)
     ctx.set('teamCatalog', catalog)
+    registerMarketCategories(ctx)
     ctx.http.route(ctx, 'GET', '/api/catalog/teams', async ({ request }) => {
       await ctx.identity.require(request)
       return catalog.list()

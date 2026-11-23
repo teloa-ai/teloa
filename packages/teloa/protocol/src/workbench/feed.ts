@@ -55,6 +55,7 @@ export type WorkbenchChange =
   | { kind: 'backgroundChanged' }
   | { kind: 'profileChanged' }
   | { kind: 'displayChanged' }
+  | { kind: 'marketCategoriesChanged' }
   | { kind: 'workChanged' }
   | { kind: 'groupChanged'; groupId: string }
   | { kind: 'projectChanged'; projectId: string }
