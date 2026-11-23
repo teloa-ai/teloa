@@ -22,6 +22,10 @@
 
 导出团队时可分享设置、定义和允许分发的资料版本。首版整包用于新建团队。重复请求续办原团队，已有团队可从其他包选取资源及依赖。回退设置时业务记录保留。归档后团队从默认列表隐藏，可以取消归档。卸载时先处理在途工作，再归档数据。永久清除由用户单独确认，操作记录摘要按既定规则保留。[C10 导入与分享](c10-distribution/file-import-and-sharing.md) · [产品 2.18](../../product/concepts/resources-and-versions.md#218-添加版本和状态的用词议题-4已定) · [A3 数据和存储](../foundation/a3-data-and-storage.md#已定原则)
 
+## 归档期间如何接活（C1-D02）
+
+归档正式团队后，已经受理的任务可以继续办理、补证和验收。团队暂停接新任务，已启用的告警采集和持续计划也暂停接新活。团队保留原有的启用设置和采集位置。取消归档时按原设置恢复，历史数据从上次成功位置补取，漏掉的派活或外部写入由用户按现有规则选择补办。同一批历史告警不会仅因恢复就自动派活。[B5 补数据和补动作](../core/b5-events/data-backfill.md) · [C6 项目负责人](c6-projects.md)
+
 ## 已定节点关系
 
 任务开始时按团队归属绑定实际目标。平台按主体检查业务权限，同团队员工在获准的共享环境内可访问该环境系统权限允许的文件、会话和凭据。[默认分配](../foundation/a2-teloa-node/default-environments.md) · [任务绑定](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04) · [同团队共享](../foundation/a2-teloa-node/alignment-review.md#同团队共享环境node-d11)
