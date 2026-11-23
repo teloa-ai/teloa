@@ -61,6 +61,7 @@ test(
     )
     await page.locator('aside').getByRole('button', { name: '设置', exact: true }).click()
     const settings = page.locator('[data-teloa-settings-layout]')
+    await settings.getByRole('button', { name: '密钥存储', exact: true }).click()
     await settings.getByRole('heading', { name: '密钥存储', exact: true }).waitFor()
     await settings.getByLabel('所属范围').selectOption(a.id)
     await settings.getByLabel('名称', { exact: true }).fill('团队甲读取凭据')

@@ -1,6 +1,7 @@
 import { isProjectRoute } from './projects/route.ts'
 import { isGroupRoute, useGroupRoute } from './groups/route.ts'
 import { directoryKind } from './work/directory-route.ts'
+import { isSettingsRoute } from './settings-route.ts'
 import './browser-crypto-compat.js'
 import {
   lazy,
@@ -8,11 +9,12 @@ import {
   Suspense,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
-  type CSSProperties,
+  useSyncExternalStore,
 } from 'react'
-import type { DeploymentSession } from '@teloa/protocol'
+import { defaultDisplayPreferences, type DeploymentSession } from '@teloa/protocol'
 import { EmployeeConversationHeader } from './EmployeeConversationHeader.tsx'
 import { EmployeeAvatar } from './EmployeeAvatar.tsx'
 import { conversationHeaderCopy } from './conversation-header-copy.ts'
@@ -30,13 +32,13 @@ import {
 import type { WorkbenchView } from './navigation.ts'
 import { I18nProvider, useI18n } from './i18n/provider.js'
 import type { TeloaI18n } from './i18n/index.js'
-import { resolveProductLocale } from './i18n/locale.js'
+import { resolveProductLocale, type ProductLocale } from './i18n/locale.js'
 import { translateMessage } from './i18n/messages.js'
-import { prototypeThemes } from '../brand/prototype-theme.js'
+import { useWorkbenchDisplay, workbenchStyle } from './display/workbench-display.ts'
 import { guestCopy } from './guest-copy.js'
 import { personalAvatarInitials } from './personal-identity.js'
 import { installGuestStyles } from './guest-styles.js'
-import { SettingsLayout } from './SettingsLayout.js'
+import { SettingsLayout, settingsPageTitle } from './SettingsLayout.js'
 import { Eye, EyeOff } from 'lucide-react'
 import { useCompanionVisibility } from './companion/visibility.ts'
 import { useAttentionCount } from './feeds/attention-count.ts'
@@ -73,6 +75,7 @@ export type GuestWorkbenchOptions = Readonly<{
   onStart: () => void | Promise<void>
   onAccount: () => void | Promise<void>
   onSessionRefresh?: () => void
+  onLocaleChange?: (language: ProductLocale) => void
   settings?: GuestWorkbenchSettings
 }>
 export type GuestWorkbenchAccount = Readonly<{
@@ -162,15 +165,24 @@ function readGuestSettings(
 function GuestWorkbench({
   options,
   controller,
+  account,
+  display,
 }: {
   options: GuestWorkbenchOptions
   controller: GuestController
+  account: GuestWorkbenchAccount | null
+  display: ReturnType<typeof useWorkbenchDisplay>
 }) {
   const { locale, t } = useI18n(),
     copy = guestCopy(locale)
   const groupRoute = useGroupRoute()
+  const settingsTitle = useSyncExternalStore(
+    settingsPageTitle.subscribe,
+    settingsPageTitle.getSnapshot,
+  )
   const [view, setView] = useState<WorkbenchView>(
       () =>
+        (isSettingsRoute(location.hash) ? 'settings' : null) ??
         (isProjectRoute(location.hash) ? 'projects' : null) ??
         directoryKind(location.hash) ??
         (/^#employees(?:\?|$)/.test(location.hash) ? 'team' : null) ??
@@ -189,7 +201,7 @@ function GuestWorkbench({
                   : 'home'),
     ),
     [prompt, setPrompt] = useState(options.initialPrompt ?? '')
-  const [colorScheme, setColorScheme] = useState<'light' | 'dark'>(() =>
+  const [systemScheme, setColorScheme] = useState<'light' | 'dark'>(() =>
     globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
   )
   // 无本人设置的访客视图沿用系统外观；系统设置改变后同步令牌，不在左栏另设主题开关。
@@ -204,7 +216,8 @@ function GuestWorkbench({
   const [navOpen, setNavOpen] = useState(false),
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState<string>()
-  const [account, setAccount] = useState<GuestWorkbenchAccount | null>(null)
+  const preferences = display.data?.preferences ?? defaultDisplayPreferences
+  const colorScheme = preferences.theme === 'system' ? systemScheme : preferences.theme
   const [filesOpen, setFilesOpen] = useState(false)
   const [directoryOpen, setDirectoryOpen] = useState(
     () => !window.matchMedia('(max-width: 740px)').matches,
@@ -220,7 +233,8 @@ function GuestWorkbench({
   useEffect(() => {
     const restore = () => {
       const work = directoryKind(location.hash)
-      if (isProjectRoute(location.hash)) setView('projects')
+      if (isSettingsRoute(location.hash)) setView('settings')
+      else if (isProjectRoute(location.hash)) setView('projects')
       else if (work) setView(work)
       else if (location.hash === '#home') setView('home')
       else if (/^#employees(?:\?|$)/.test(location.hash)) setView('team')
@@ -242,7 +256,6 @@ function GuestWorkbench({
   }, [])
   const refreshIdentity = useCallback(() => options.onSessionRefresh?.(), [options])
   controller.setPrompt = setPrompt
-  controller.setAccount = setAccount
   const needCount = useAttentionCount(account?.principal)
   const [companionVisible, setCompanionVisible] = useCompanionVisibility(
     account?.principal?.workspace.id,
@@ -284,7 +297,9 @@ function GuestWorkbench({
   controller.openSettings = openSettings
   controller.closeSettings = closeSettings
   const select = (next: WorkbenchView) => {
-    if (next === 'projects') location.hash = 'projects'
+    if (next === 'settings' && !options.settings && !isSettingsRoute(location.hash))
+      location.hash = 'settings'
+    else if (next === 'projects') location.hash = 'projects'
     else if (next === 'resources' && !/^#materials(?:\?|$)/.test(location.hash))
       location.hash = 'materials'
     else if (next === 'messages' && isGroupRoute(location.hash)) location.hash = 'assistant'
@@ -294,6 +309,7 @@ function GuestWorkbench({
       location.hash = 'employees'
     else if (
       isProjectRoute(location.hash) ||
+      (next !== 'settings' && isSettingsRoute(location.hash)) ||
       isGroupRoute(location.hash) ||
       (next !== 'spaces' && location.hash.startsWith('#business?')) ||
       (next !== 'team' && /^#employees(?:\?|$)/.test(location.hash)) ||
@@ -400,6 +416,7 @@ function GuestWorkbench({
   return (
     <div
       ref={frame}
+      lang={locale}
       data-guest-workbench
       data-theme={colorScheme}
       className={clsx(
@@ -413,7 +430,7 @@ function GuestWorkbench({
           directoryOpen &&
           css.directoryOpen,
       )}
-      style={{ ...prototypeThemes[colorScheme], colorScheme } as CSSProperties}
+      style={workbenchStyle(colorScheme, preferences)}
     >
       <aside className={css.navigation} aria-label={t('navigation.main')}>
         {account?.principal ? (
@@ -526,6 +543,12 @@ function GuestWorkbench({
               avatar={<EmployeeAvatar assistant size="md" />}
               topic={conversationHeaderCopy(locale, 'main')}
             />
+          ) : view === 'settings' && settingsTitle ? (
+            <div className={guestCss.settingsBreadcrumb}>
+              <span>{title}</span>
+              <span aria-hidden="true">›</span>
+              <strong>{settingsTitle}</strong>
+            </div>
           ) : (
             <strong>{title}</strong>
           )}
@@ -570,7 +593,9 @@ function GuestWorkbench({
         <main
           className={clsx(
             css.main,
-            view === 'settings' && options.settings && guestCss.settingsMain,
+            view === 'settings' &&
+              (options.settings || account?.principal) &&
+              guestCss.settingsMain,
           )}
         >
           {view === 'settings' && options.settings && settingsEntry ? (
@@ -606,6 +631,8 @@ function GuestWorkbench({
               <TeamSettings
                 key={account.principal.sessionId}
                 profile={profile}
+                display={display}
+                theme={colorScheme}
                 owner={account.principal}
                 onSessionRefresh={refreshIdentity}
                 close={() => select('home')}
@@ -761,6 +788,40 @@ function GuestWorkbench({
   )
 }
 
+function WorkbenchRoot({
+  options,
+  controller,
+  initialLocale,
+}: {
+  options: GuestWorkbenchOptions
+  controller: GuestController
+  initialLocale: ProductLocale
+}) {
+  const [account, setAccount] = useState<GuestWorkbenchAccount | null>(null)
+  controller.setAccount = setAccount
+  const display = useWorkbenchDisplay(account?.principal)
+  const locale = display.data?.preferences.language ?? initialLocale
+  const runtime = useMemo<TeloaI18n>(() => {
+    const snapshot = { locale, revision: 0 }
+    return {
+      t: (key, params) => translateMessage(locale, key, params),
+      getSnapshot: () => snapshot,
+      subscribe: () => () => {},
+    }
+  }, [locale])
+  useLayoutEffect(() => options.onLocaleChange?.(locale), [options, locale])
+  return (
+    <I18nProvider runtime={runtime}>
+      <GuestWorkbench
+        options={options}
+        controller={controller}
+        account={account}
+        display={display}
+      />
+    </I18nProvider>
+  )
+}
+
 /** 可脱离 DSH 宿主挂载的公共工作台浏览入口。登录取消时保留此实例即可保留输入和导航。 */
 export function mountGuestWorkbench(
   element: HTMLElement,
@@ -773,21 +834,11 @@ export function mountGuestWorkbench(
       element.ownerDocument.defaultView?.navigator.language ||
       'en',
   )
-  const snapshot = Object.freeze({ locale, revision: 0 })
-  const runtime: TeloaI18n = {
-    t: (key, params) => translateMessage(locale, key, params),
-    getSnapshot: () => snapshot,
-    subscribe: () => () => {},
-  }
   installGuestStyles(element.ownerDocument, options.styleNonce)
   const root = createRoot(element),
     controller: GuestController = {}
   flushSync(() =>
-    root.render(
-      <I18nProvider runtime={runtime}>
-        <GuestWorkbench options={options} controller={controller} />
-      </I18nProvider>,
-    ),
+    root.render(<WorkbenchRoot options={options} controller={controller} initialLocale={locale} />),
   )
   let disposed = false
   return {

@@ -15,3 +15,8 @@ export const sessionRoutes = {
   logout: '/api/session/logout',
   sessions: '/api/session/devices',
 } as const
+/** Version reported by the platform serving this deployment. */
+export interface DeploymentRelease {
+  edition: 'community'
+  version: string
+}

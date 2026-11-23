@@ -1,7 +1,8 @@
 /* Figma font-weight 510 (an SF Pro variable-font weight) always renders as
    font-weight: 500 in this UI — non-variable webfonts snap intermediate
    weights unpredictably across platforms. */
-body {
+body,
+:where([data-guest-workbench]) {
   --dsw-static-amber-100: rgb(254, 245, 231);
   --dsw-static-amber-400: rgb(247, 173, 49);
   --dsw-static-amber-500: rgb(245, 158, 11);
@@ -82,7 +83,8 @@ body {
   --dsw-static-red-900: rgb(87, 12, 12);
 }
 
-body[data-ds-dark-theme] {
+body[data-ds-dark-theme],
+:where([data-guest-workbench])[data-theme='dark'] {
   --dsw-static-amber-100: rgb(254, 245, 231);
   --dsw-static-amber-400: rgb(247, 173, 49);
   --dsw-static-amber-500: rgb(245, 158, 11);
@@ -163,7 +165,8 @@ body[data-ds-dark-theme] {
   --dsw-static-red-900: rgb(87, 12, 12);
 }
 
-body {
+body,
+:where([data-guest-workbench]) {
   --dsw-alias-bg-base: var(--dsw-static-neutral-bluish-00);
   --dsw-alias-bg-document-preview: var(--dsw-static-neutral-bluish-100);
   --dsw-alias-bg-document-selection: color-mix(
@@ -293,7 +296,8 @@ body {
   background-color: var(--dsw-alias-bg-base);
 }
 
-body[data-ds-dark-theme] {
+body[data-ds-dark-theme],
+:where([data-guest-workbench])[data-theme='dark'] {
   --dsw-alias-bg-base: var(--dsw-static-neutral-bluish-950);
   --dsw-alias-bg-document-preview: var(--dsw-static-neutral-bluish-950);
   --dsw-alias-bg-document-selection: color-mix(

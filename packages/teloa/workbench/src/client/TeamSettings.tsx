@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { HardDrive } from 'lucide-react'
 import type { AccountDescriptor, ModelPrice, TeamDetail } from '@teloa/protocol'
 import { BriefingSettings } from './models/Briefings.tsx'
 import { WorkspaceModels } from './models/WorkspaceModels.tsx'
 import { PersonalProfileSettings } from './profile/PersonalProfileSettings.tsx'
+import { DisplaySettings } from './display/DisplaySettings.tsx'
+import type { useWorkbenchDisplay } from './display/workbench-display.ts'
+import { isSettingsRoute, settingsSection } from './settings-route.ts'
+import { directoryChoiceCopy } from './directory-choice-copy.ts'
+import shellCss from './SettingsShell.module.css'
 import type { useOwnerProfile } from './profile/use-owner-profile.ts'
 import { DeviceLocations } from './environments/DeviceLocations.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
@@ -19,6 +24,9 @@ import { employeeIntegrationApi } from './integrations/employee-integration-api.
 import { useI18n } from './i18n/provider.tsx'
 import { teamApi, teamRequest } from './teams-client.ts'
 import css from './AutoDreamSettingsPage.module.css'
+const AboutSettings = lazy(() =>
+  import('./about/AboutSettings.tsx').then((m) => ({ default: m.AboutSettings })),
+)
 
 type Meta = {
   id: string
@@ -31,16 +39,20 @@ export default function TeamSettings({
   close,
   owner,
   profile,
+  display,
+  theme,
   onSessionRefresh,
 }: {
   close: () => void
   owner: DirectoryOwner
   profile: ReturnType<typeof useOwnerProfile>
+  display: ReturnType<typeof useWorkbenchDisplay>
+  theme: 'light' | 'dark'
   onSessionRefresh: () => void
 }) {
   const { t, locale } = useI18n(),
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
-  const [tab, setTab] = useState('credentials'),
+  const [tab, setTab] = useState(() => settingsSection(location.hash)),
     [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([])
   const callerApi = useMemo(() => employeeIntegrationApi(owner.workspace.id), [owner.workspace.id])
   const [team, setTeam] = useState(''),
@@ -51,6 +63,17 @@ export default function TeamSettings({
     [busy, setBusy] = useState(false),
     [edit, setEdit] = useState<Meta | null>(null),
     [refresh, setRefresh] = useState(0)
+  function go(section: string) {
+    location.hash = 'settings?section=' + encodeURIComponent(section)
+    setTab(section)
+  }
+  useEffect(() => {
+    const follow = () => {
+      if (isSettingsRoute(location.hash)) setTab(settingsSection(location.hash))
+    }
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
+  }, [])
   const [accountKind, setAccountKind] = useState<AccountDescriptor['kind']>('account'),
     [principal, setPrincipal] = useState(''),
     [url, setUrl] = useState('')
@@ -60,6 +83,14 @@ export default function TeamSettings({
     [variable, setVariable] = useState(''),
     [notice, setNotice] = useState('')
   useEffect(() => {
+    setError('')
+    setSecret('')
+    setName('')
+    setEdit(null)
+    setNotice('')
+  }, [tab])
+  useEffect(() => {
+    if (tab !== 'credentials' && tab !== 'accounts') return
     const controller = new AbortController()
     void Promise.all([
       teamApi.list(controller.signal),
@@ -75,7 +106,7 @@ export default function TeamSettings({
         if (!controller.signal.aborted) setError(e.message)
       })
     return () => controller.abort()
-  }, [refresh])
+  }, [refresh, tab])
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true)
     setError('')
@@ -144,37 +175,66 @@ export default function TeamSettings({
       label={t('shell.settings')}
       heading={t('shell.settings')}
       actions={
-        <button type="button" onClick={close}>
-          {c('关闭设置', 'Close settings')}
-        </button>
+        <div className={shellCss.documentAction}>
+          <button type="button" onClick={close}>
+            {c('关闭设置', 'Close settings')}
+          </button>
+        </div>
       }
       selectedId={tab}
       entries={[
-        { id: 'general', label: t('profile.title') },
-        { id: 'models', label: t('workspaceModel.title') },
-        { id: 'locations', label: t('workspaceSettings.title') },
-        { id: 'briefings', label: t('workspaceModel.briefing') },
-        { id: 'private-memory', label: t('memory.private') },
+        {
+          id: 'general',
+          label: t('settings.general'),
+          group: directoryChoiceCopy(locale, 'preferences'),
+        },
+        { id: 'profile', label: t('profile.title') },
+        {
+          id: 'models',
+          label: t('workspaceModel.title'),
+          group: directoryChoiceCopy(locale, 'models'),
+        },
         { id: 'credentials', label: t('credentialStore.title') },
-        { id: 'approval-delegations', label: t('delegate.title') },
+        {
+          id: 'locations',
+          label: t('workspaceSettings.title'),
+          group: directoryChoiceCopy(locale, 'connections'),
+        },
         { id: 'employee-integrations', label: employeeIntegrationSettingsTitle(locale) },
         { id: 'accounts', label: c('账号、模型与连接', 'Accounts, models and connections') },
+        {
+          id: 'briefings',
+          label: t('workspaceModel.briefing'),
+          group: directoryChoiceCopy(locale, 'work'),
+        },
+        { id: 'private-memory', label: t('memory.private') },
+        { id: 'approval-delegations', label: t('delegate.title') },
+        {
+          id: 'teloa-about',
+          label: t('settings.about'),
+          group: directoryChoiceCopy(locale, 'advanced'),
+        },
       ]}
-      onSelect={(id) => {
-        setTab(id)
-        setError('')
-        setSecret('')
-        setName('')
-        setEdit(null)
-        setNotice('')
-      }}
+      onSelect={go}
     >
-      {tab === 'general' ? (
-        <PersonalProfileSettings
-          profile={profile}
-          scope={owner.sessionId + ':' + owner.workspace.id}
-          openMemory={() => setTab('private-memory')}
-        />
+      {tab === 'general' || tab === 'profile' ? (
+        <section className={tab === 'general' ? shellCss.general : undefined}>
+          {tab === 'general' && <h2 className={shellCss.pageTitle}>{t('settings.general')}</h2>}
+          <PersonalProfileSettings
+            key={tab}
+            nameOnly={tab === 'general'}
+            profile={profile}
+            scope={owner.sessionId + ':' + owner.workspace.id}
+            openMemory={() => go('private-memory')}
+          />
+          {tab === 'general' && (
+            <DisplaySettings display={display} scope={owner.sessionId + ':' + owner.workspace.id} />
+          )}
+        </section>
+      ) : tab === 'teloa-about' ? (
+        <Suspense fallback={null}>
+          <AboutSettings theme={theme} />
+        </Suspense>
       ) : tab === 'approval-delegations' ? (
         <ApprovalDelegationSettings />
       ) : tab === 'employee-integrations' ? (

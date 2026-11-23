@@ -26,10 +26,12 @@ export function PersonalProfileSettings({
   profile,
   scope,
   openMemory,
+  nameOnly = false,
 }: {
   profile: ReturnType<typeof useOwnerProfile>
   scope: string
   openMemory: () => void
+  nameOnly?: boolean
 }) {
   const { t, locale } = useI18n(),
     langList = useId(),
@@ -110,8 +112,21 @@ export function PersonalProfileSettings({
     ),
   )
   const languageNames = new Intl.DisplayNames([locale], { type: 'language' })
+  const submit = (
+    <button
+      type="submit"
+      disabled={
+        !value.success || !dirty || conflict || (!!edit && edit.revision > current.revision)
+      }
+    >
+      {t('profile.save')}
+    </button>
+  )
   return (
-    <section className={css.settings} aria-label={t('profile.title')}>
+    <section
+      className={nameOnly ? css.inlineSettings : css.settings}
+      aria-label={t('profile.title')}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -133,134 +148,144 @@ export function PersonalProfileSettings({
                 onChange={(e) => update({ displayName: e.target.value || null })}
               />
             </label>
-            {basics.displayName && (
-              <span className={css.avatar} aria-hidden="true">
-                {personalAvatarInitials(basics.displayName)}
-              </span>
-            )}
+            {nameOnly
+              ? submit
+              : basics.displayName && (
+                  <span className={css.avatar} aria-hidden="true">
+                    {personalAvatarInitials(basics.displayName)}
+                  </span>
+                )}
           </section>
-          <div className={css.profile}>
-            <div>
-              <strong>{t('ownerProfile.timeZone')}</strong>
-            </div>
-            <label>
-              <span className={css.srOnly}>{t('ownerProfile.timeZone')}</span>
-              <input
-                list={zoneList}
-                aria-label={t('ownerProfile.timeZone')}
-                value={basics.timeZone ?? ''}
-                onChange={(e) => update({ timeZone: e.target.value || null })}
-              />
-            </label>
-            <datalist id={zoneList}>
-              {['UTC', ...Intl.supportedValuesOf('timeZone')].map((z) => (
-                <option key={z} value={z} />
-              ))}
-            </datalist>
-          </div>
-          <div className={css.profile}>
-            <div>
-              <strong>{t('ownerProfile.language')}</strong>
-            </div>
-            <label>
-              <span className={css.srOnly}>{t('ownerProfile.language')}</span>
-              <input
-                list={langList}
-                aria-label={t('ownerProfile.language')}
-                value={basics.language ?? ''}
-                onChange={(e) => update({ language: e.target.value || null })}
-              />
-            </label>
-            <datalist id={langList}>
-              {MAIN_LOCALES.map((l) => (
-                <option key={l} value={l}>
-                  {languageNames.of(l)}
-                </option>
-              ))}
-            </datalist>
-          </div>
-          <section className={css.profile}>
-            <div>
-              <strong>{t('ownerProfile.hours')}</strong>
-              <p>{t('ownerProfile.hoursHint')}</p>
-            </div>
-            <button
-              type="button"
-              disabled={basics.workingHours.length >= 32}
-              onClick={() =>
-                update({
-                  timeZone:
-                    basics.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-                  workingHours: [
-                    ...basics.workingHours,
-                    { days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00' },
-                  ],
-                })
-              }
-            >
-              {t('ownerProfile.addHours')}
-            </button>
-            {basics.workingHours.map((w, index) => {
-              const replace = (patch: Partial<typeof w>) =>
-                update({
-                  workingHours: basics.workingHours.map((v, i) =>
-                    i === index ? { ...w, ...patch } : v,
-                  ),
-                })
-              return (
-                <fieldset className={css.hours} key={index}>
-                  <legend>
-                    {t('ownerProfile.hours')} · {index + 1}
-                  </legend>
-                  <div className={css.days}>
-                    {dayNames.map((label, i) => (
-                      <label key={i}>
+          {!nameOnly && (
+            <>
+              <div className={css.profile}>
+                <div>
+                  <strong>{t('ownerProfile.timeZone')}</strong>
+                </div>
+                <label>
+                  <span className={css.srOnly}>{t('ownerProfile.timeZone')}</span>
+                  <input
+                    list={zoneList}
+                    aria-label={t('ownerProfile.timeZone')}
+                    value={basics.timeZone ?? ''}
+                    onChange={(e) => update({ timeZone: e.target.value || null })}
+                  />
+                </label>
+                <datalist id={zoneList}>
+                  {['UTC', ...Intl.supportedValuesOf('timeZone')].map((z) => (
+                    <option key={z} value={z} />
+                  ))}
+                </datalist>
+              </div>
+              <div className={css.profile}>
+                <div>
+                  <strong>{t('ownerProfile.language')}</strong>
+                </div>
+                <label>
+                  <span className={css.srOnly}>{t('ownerProfile.language')}</span>
+                  <input
+                    list={langList}
+                    aria-label={t('ownerProfile.language')}
+                    value={basics.language ?? ''}
+                    onChange={(e) => update({ language: e.target.value || null })}
+                  />
+                </label>
+                <datalist id={langList}>
+                  {MAIN_LOCALES.map((l) => (
+                    <option key={l} value={l}>
+                      {languageNames.of(l)}
+                    </option>
+                  ))}
+                </datalist>
+              </div>
+              <section className={css.profile}>
+                <div>
+                  <strong>{t('ownerProfile.hours')}</strong>
+                  <p>{t('ownerProfile.hoursHint')}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={basics.workingHours.length >= 32}
+                  onClick={() =>
+                    update({
+                      timeZone:
+                        basics.timeZone ||
+                        Intl.DateTimeFormat().resolvedOptions().timeZone ||
+                        'UTC',
+                      workingHours: [
+                        ...basics.workingHours,
+                        { days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00' },
+                      ],
+                    })
+                  }
+                >
+                  {t('ownerProfile.addHours')}
+                </button>
+                {basics.workingHours.map((w, index) => {
+                  const replace = (patch: Partial<typeof w>) =>
+                    update({
+                      workingHours: basics.workingHours.map((v, i) =>
+                        i === index ? { ...w, ...patch } : v,
+                      ),
+                    })
+                  return (
+                    <fieldset className={css.hours} key={index}>
+                      <legend>
+                        {t('ownerProfile.hours')} · {index + 1}
+                      </legend>
+                      <div className={css.days}>
+                        {dayNames.map((label, i) => (
+                          <label key={i}>
+                            <input
+                              type="checkbox"
+                              checked={w.days.includes(i + 1)}
+                              onChange={(e) =>
+                                replace({
+                                  days: e.target.checked
+                                    ? [...w.days, i + 1].sort((a, b) => a - b)
+                                    : w.days.filter((d) => d !== i + 1),
+                                })
+                              }
+                            />
+                            {label}
+                          </label>
+                        ))}
+                      </div>
+                      <label>
+                        {t('ownerProfile.from')}
                         <input
-                          type="checkbox"
-                          checked={w.days.includes(i + 1)}
-                          onChange={(e) =>
-                            replace({
-                              days: e.target.checked
-                                ? [...w.days, i + 1].sort((a, b) => a - b)
-                                : w.days.filter((d) => d !== i + 1),
-                            })
-                          }
+                          type="time"
+                          value={w.start}
+                          onChange={(e) => replace({ start: e.target.value })}
                         />
-                        {label}
                       </label>
-                    ))}
-                  </div>
-                  <label>
-                    {t('ownerProfile.from')}
-                    <input
-                      type="time"
-                      value={w.start}
-                      onChange={(e) => replace({ start: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    {t('ownerProfile.until')}
-                    <input
-                      type="text"
-                      inputMode="text"
-                      placeholder="18:00"
-                      maxLength={5}
-                      value={w.end}
-                      onChange={(e) => replace({ end: e.target.value })}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      update({ workingHours: basics.workingHours.filter((_, i) => i !== index) })
-                    }
-                  >
-                    {t('ownerProfile.removeHours')}
-                  </button>
-                </fieldset>
-              )
-            })}
-          </section>
+                      <label>
+                        {t('ownerProfile.until')}
+                        <input
+                          type="text"
+                          inputMode="text"
+                          placeholder="18:00"
+                          maxLength={5}
+                          value={w.end}
+                          onChange={(e) => replace({ end: e.target.value })}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          update({
+                            workingHours: basics.workingHours.filter((_, i) => i !== index),
+                          })
+                        }
+                      >
+                        {t('ownerProfile.removeHours')}
+                      </button>
+                    </fieldset>
+                  )
+                })}
+              </section>
+            </>
+          )}
           {!value.success && <p role="alert">{t('ownerProfile.invalid')}</p>}
           {conflict && (
             <div role="alert">
@@ -303,39 +328,36 @@ export function PersonalProfileSettings({
               </button>
             </div>
           )}
-          <div className={css.actions}>
-            <button
-              type="submit"
-              disabled={
-                !value.success || !dirty || conflict || (!!edit && edit.revision > current.revision)
-              }
-            >
-              {t('profile.save')}
-            </button>
-            <button
-              type="button"
-              disabled={!dirty}
-              onClick={() => {
-                change(undefined)
-                setSaveState('idle')
-              }}
-            >
-              {t('market.common.cancel')}
-            </button>
-          </div>
+          {!nameOnly && (
+            <div className={css.actions}>
+              {submit}
+              <button
+                type="button"
+                disabled={!dirty}
+                onClick={() => {
+                  change(undefined)
+                  setSaveState('idle')
+                }}
+              >
+                {t('market.common.cancel')}
+              </button>
+            </div>
+          )}
         </fieldset>
       </form>
       {saveState === 'saved' && <p role="status">{t('profile.saved')}</p>}
       {saveState === 'failed' && write.error && <p role="alert">{write.error}</p>}
-      <section className={css.profile}>
-        <div>
-          <strong>{t('memory.private')}</strong>
-          <p>{t('ownerProfile.private')}</p>
-        </div>
-        <button type="button" onClick={openMemory}>
-          {t('memory.private')}
-        </button>
-      </section>
+      {!nameOnly && (
+        <section className={css.profile}>
+          <div>
+            <strong>{t('memory.private')}</strong>
+            <p>{t('ownerProfile.private')}</p>
+          </div>
+          <button type="button" onClick={openMemory}>
+            {t('memory.private')}
+          </button>
+        </section>
+      )}
     </section>
   )
 }

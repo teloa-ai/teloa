@@ -106,11 +106,15 @@
   max-width: 900px;
   padding: 0 20px 24px;
 }
-.settings > form > fieldset {
+.settings > form > fieldset,
+.inlineSettings > form > fieldset {
   min-width: 0;
   border: 0;
   margin: 0;
   padding: 0;
+}
+.inlineSettings .profile {
+  column-gap: 8px;
 }
 .profile .avatar {
   border-radius: 50%;

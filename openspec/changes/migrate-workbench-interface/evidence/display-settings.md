@@ -1,0 +1,23 @@
+# S02 通用设置与关于
+
+2026-11-23，用当前仓库的原工作台和新平台，分别在 Firefox 打开相同语言、主题和尺寸的页面。
+
+| 操作位置                             | 原工作台                                                 | 新工作台                                                |
+| ------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------- |
+| 通用设置，1320 × 900，简体中文、深色 | [原界面](skeleton-screens/original-display-settings.png) | [新界面](skeleton-screens/current-display-settings.png) |
+| 关于，390 × 844，简体中文、深色      | [原界面](skeleton-screens/original-about-mobile.png)     | [新界面](skeleton-screens/current-about-mobile.png)     |
+
+原工作台提供了通用设置的标题、分组导航、称呼、建议开关，以及关于页的标志、版本表、二维码与反馈表单。新界面保留原来的组件与样式，称呼接入部署内的个人资料，其余工作偏好在「个人资料」编辑。关于页显示独立平台的版本。两张桌面图片所示字号来自各自的设置。本机权限提示遵循现行执行环境设计。[原设置装配](../../../../packages/client/ui-workbench/src/client/SettingsShell.tsx) · [原关于页](../../../../packages/client/ui-workbench/src/client/AboutSettings.tsx) · [新设置入口](../../../../packages/teloa/workbench/src/client/TeamSettings.tsx)
+
+DSH 源码取固定提交中的 `packages/client/ui-theme/src/client`、`locale/src/client/LanguageRow.tsx` 和 `ui-primitives/src`。外观选择、字号、字体名、菜单和键盘焦点处理已迁入工作台。平台通过本人会话读取和保存偏好，浏览器可以在 Node 离线时打开两个页面。[固定版本](../../../../config/dsh-baseline.json) · [迁入的显示组件](../../../../packages/teloa/workbench/src/client/display) · [平台设置接口](../../../../packages/teloa/platform/src/domains/profiles/display.ts)
+
+## 实测
+
+- `pnpm test:workbench-display` 覆盖正常保存、旧版本冲突、相同请求重试、无效字号、未登录访问和员工身份拒绝。两个独立 Firefox 会话分别采用浅色和深色系统外观。选定语言后跨设备同步。桌面关闭输入建议后，手机仍可显示，平台模型设置保留原值。
+- 保存后丢失回执时，页面重新读取已提交的版本。请求在抵达平台前中断时，页面保留原外观，显示核对入口，再次操作可以保存。
+- 已连接的 Node 提供合成 Markdown 回复和手动终端。修改字体后，窗口中的正文、行内代码、代码块和 xterm 各自使用选定字阶。终端仍使用原连接和原进程接收输入、输出标记。
+- 通过手机直达链接打开关于页，当前页签可见且内容没有横向溢出。桌面从二维码弹窗按 Escape 回到原按钮。反馈提交在浏览器本地拦截，核对了人工确认、部署版本和回执，未向公共服务投递。
+
+浏览器和数据库用例见[设置联验](../../../../tests/community/workbench-display.test.mjs)。快捷键和其他设置栏目的覆盖范围分别在[逐页清单](../../../../docs/architecture/entrypoints/workbench-migration/settings.md)登记。
+
+相邻五项回归覆盖本人资料、市场准备、助手建议、六标签页与手动终端、独立平台发行包登录。登录回归原先假设每个包都从 `lib/` 交付，遇到直接发行 `index.mjs` 的 SDK 时复制失败。改为读取各包的发行清单后，五项全部通过。[独立打包与登录用例](../../../../tests/community/workbench-login.test.mjs)

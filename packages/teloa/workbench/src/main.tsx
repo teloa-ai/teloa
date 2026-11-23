@@ -34,7 +34,7 @@ async function openAccount() {
   return new Promise<void>((resolve) => {
     accountRoot.render(
       <AccountDialog
-        language={language}
+        language={document.documentElement.lang || language}
         state={state}
         onChange={update}
         onClose={() => {
@@ -47,6 +47,9 @@ async function openAccount() {
 }
 const shell = mountGuestWorkbench(document.getElementById('workbench')!, {
   product: 'Free',
+  onLocaleChange: (locale) => {
+    document.documentElement.lang = locale
+  },
   onPromptChange: () => {},
   onStart: openAccount,
   onAccount: openAccount,

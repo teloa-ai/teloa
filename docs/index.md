@@ -10,6 +10,7 @@
 - 调整正式团队的字段名称、视图筛选和看板卡片，见[修改一个团队的台账和看板](teams/team-display-settings.md)。
 - 在「需要你」核对员工的工具申请、设置代批条件和收回委托，见[让私人助手代批](teams/delegated-approvals.md)。
 - 在「设置 → 个人资料」调整助手与员工使用的[称呼、时区、工作语言和工作时间](teams/personal-settings.md)。
+- 界面语言、主题、字体和「关于」入口见[设置工作台的外观和语言](teams/workbench-display.md)。
 - 在对话输入框选择业务团队、电脑或容器，再选实际目录，见[为对话选择团队和项目目录](teams/conversation-environments.md)。
 - 在其他页面继续问个人助手、保留或交接输入草稿，见[使用助手小窗](teams/assistant-quick-chat.md)。
 - 从对话右侧打开所选机器上的文件、预览或下载固定版本，见[浏览所选环境的文件](teams/environment-files.md)。

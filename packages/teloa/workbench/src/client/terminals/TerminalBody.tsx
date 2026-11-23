@@ -44,6 +44,12 @@ export default function TerminalBody({ tab, name }: { tab: TerminalView; name: s
     const colors = () => {
       const style = getComputedStyle(node)
       theme.update(style.backgroundColor, style.color)
+      const size = Number.parseInt(style.getPropertyValue('--dsh-terminal-font-size'), 10) || 13
+      const family =
+        style.getPropertyValue('--dsh-font-family-terminal').trim() ||
+        'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+      if (term.options.fontSize !== size) term.options.fontSize = size
+      if (term.options.fontFamily !== family) term.options.fontFamily = family
     }
     colors()
     const cursor = observeTerminalCursor(term, node, () => theme.cursor)
@@ -66,11 +72,16 @@ export default function TerminalBody({ tab, name }: { tab: TerminalView; name: s
     takeControl.current = connection.takeControl
     const resize = new ResizeObserver(measure)
     resize.observe(node)
-    const style = new MutationObserver(colors)
+    const style = new MutationObserver(() => {
+      colors()
+      measure()
+    })
     style.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['class', 'style', 'data-theme'],
     })
+    const frame = node.closest('[data-guest-workbench]')
+    if (frame) style.observe(frame, { attributes: true, attributeFilter: ['style', 'data-theme'] })
     return () => {
       connection.dispose()
       takeControl.current = undefined

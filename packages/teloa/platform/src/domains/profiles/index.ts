@@ -5,6 +5,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
+import { registerDisplaySettings } from './display.ts'
 
 const empty: OwnerBasics = { displayName: null, timeZone: null, language: null, workingHours: [] }
 export class OwnerProfiles {
@@ -72,6 +73,7 @@ declare module 'cordis' {
 export const profilesPlugin = {
   inject: ['database', 'http', 'identity'],
   apply(ctx: Context) {
+    registerDisplaySettings(ctx)
     const profiles = new OwnerProfiles(),
       path = '/api/settings/profile'
     ctx.set('profiles', profiles)

@@ -192,3 +192,14 @@
   display: flex;
   flex-direction: column;
 }
+.settingsBreadcrumb {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  color: var(--teloa-muted);
+}
+.settingsBreadcrumb strong {
+  color: var(--teloa-text);
+}

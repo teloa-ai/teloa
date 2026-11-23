@@ -62,6 +62,14 @@ export function SettingsLayout({
   }, [])
   useEffect(() => {
     if (content.current) content.current.scrollTop = 0
+    const nav = shell.current?.querySelector('nav')
+    const selectedButton = nav?.querySelector('button[aria-current="page"]')
+    if (nav && selectedButton && nav.scrollWidth > nav.clientWidth) {
+      const item = selectedButton.getBoundingClientRect(),
+        viewport = nav.getBoundingClientRect()
+      if (item.left < viewport.left) nav.scrollLeft += item.left - viewport.left
+      else if (item.right > viewport.right - 32) nav.scrollLeft += item.right - viewport.right + 32
+    }
   }, [selected?.id])
   useEffect(() => {
     publishPageTitle(selected?.label)

@@ -817,6 +817,11 @@ const migrations = [
    CREATE TABLE team_presentation_receipts(
     resource_id uuid NOT NULL REFERENCES team_resources,request_id uuid NOT NULL,signature text NOT NULL,revision integer NOT NULL,
     PRIMARY KEY(resource_id,request_id));`,
+  `CREATE TABLE workspace_display_preferences(
+    workspace_id uuid PRIMARY KEY REFERENCES workspaces, revision integer NOT NULL, preferences jsonb NOT NULL);
+   CREATE TABLE display_preference_changes(
+    workspace_id uuid NOT NULL REFERENCES workspaces, request_id uuid NOT NULL, signature text NOT NULL, revision integer NOT NULL,
+    PRIMARY KEY(workspace_id,request_id));`,
 ]
 
 export async function migrate(client: PoolClient) {

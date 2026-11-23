@@ -10,6 +10,7 @@ export function useWorkbenchWrite(
     | 'handoff'
     | 'model'
     | 'profile'
+    | 'display'
     | 'presentation'
     | 'memory'
     | 'place'

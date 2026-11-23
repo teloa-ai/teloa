@@ -1,4 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  readSuggestionEnabled,
+  subscribeSuggestionEnabled,
+} from '../display/suggestion-preference.ts'
 import {
   createEditor,
   $getRoot,
@@ -37,7 +41,12 @@ export function Composer(props: Props) {
   const [target, setTarget] = useState<HTMLElement | null>(null),
     [dismissed, setDismissed] = useState('')
   useEffect(() => editor.registerRootListener((root) => setTarget(root)), [editor])
-  const suggestion = props.suggestion
+  const showSuggestion = useSyncExternalStore(
+    subscribeSuggestionEnabled,
+    readSuggestionEnabled,
+    () => true,
+  )
+  const suggestion = showSuggestion ? props.suggestion : undefined
   const latest = useRef(props)
   latest.current = props
   const scroll = useRef<HTMLDivElement>(null)
