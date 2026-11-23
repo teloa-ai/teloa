@@ -586,6 +586,12 @@ const migrations = [
    CREATE TABLE work_material_reads(turn_id uuid NOT NULL REFERENCES work_turns,task_id uuid NOT NULL REFERENCES work_assignments,document_id uuid NOT NULL,version integer NOT NULL,passage_offset integer NOT NULL CHECK(passage_offset>=0),PRIMARY KEY(turn_id,document_id,version,passage_offset),FOREIGN KEY(document_id,version) REFERENCES material_versions);
    CREATE TABLE work_material_references(task_id uuid NOT NULL REFERENCES work_assignments,document_id uuid NOT NULL,version integer NOT NULL,active boolean NOT NULL DEFAULT true,revision integer NOT NULL DEFAULT 1,created_at timestamptz NOT NULL DEFAULT now(),
      PRIMARY KEY(task_id,document_id,version),FOREIGN KEY(document_id,version) REFERENCES material_versions);`,
+  `CREATE TABLE memory_entries(id uuid PRIMARY KEY,position bigint GENERATED ALWAYS AS IDENTITY UNIQUE,workspace_id uuid NOT NULL REFERENCES workspaces,owner_id uuid NOT NULL,kind text NOT NULL CHECK(kind IN ('private','employee','project')),
+     subject_id uuid NOT NULL,contributor_id uuid REFERENCES team_employees,head integer NOT NULL CHECK(head>0),withdrawn boolean NOT NULL DEFAULT false,created_at timestamptz NOT NULL DEFAULT now());
+   CREATE INDEX memory_subject ON memory_entries(workspace_id,kind,subject_id,position DESC);
+   CREATE TABLE memory_versions(entry_id uuid NOT NULL REFERENCES memory_entries,version integer NOT NULL CHECK(version>0),title text NOT NULL,body text NOT NULL,evidence jsonb NOT NULL,
+     origin text NOT NULL CHECK(origin IN ('owner','extracted')),created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(entry_id,version));
+   CREATE TABLE memory_requests(workspace_id uuid NOT NULL REFERENCES workspaces,id uuid NOT NULL,digest text NOT NULL,receipt jsonb NOT NULL,PRIMARY KEY(workspace_id,id));`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -105,3 +105,5 @@ export const groupsPlugin = {
     })
   },
 }
+
+export { readMemorySource as readGroupMemorySource } from './messages.ts'

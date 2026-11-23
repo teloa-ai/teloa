@@ -146,7 +146,23 @@ export async function turnPrompt(
       ? await priorDelegations(ctx, client, owner, task, turn.employee_id)
       : []
   const pins = await taskMaterials(client, owner, task, turn.team_id, turn.employee_id)
+  const employeeMemory = await ctx.memories.context(
+    client,
+    owner,
+    { kind: 'employee', id: turn.employee_id },
+    turn.employee_id,
+  )
+  const projectMemory = task.brief?.projectId
+    ? await ctx.memories
+        .context(client, owner, { kind: 'project', id: task.brief.projectId }, turn.employee_id)
+        .catch((e) => {
+          if (e instanceof HttpError && e.status === 404) return []
+          throw e
+        })
+    : []
   const context = {
+    ...(employeeMemory.length ? { employeeMemory } : {}),
+    ...(projectMemory.length ? { projectMemory } : {}),
     ...(pins.items.length
       ? {
           referencedMaterials: pins.items.map(({ documentId, version, title, digest }) => ({

@@ -1,0 +1,163 @@
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import type { MemoryScope, MemorySource } from '@teloa/protocol'
+import { HttpError } from '../http/index.ts'
+import type { TeamScope } from '../teams/index.ts'
+import { teamMaterialVersion } from '../materials/index.ts'
+import { readGroupMemorySource } from '../groups/index.ts'
+
+export type Reader = { employee: string; team: string }
+export function subjectId(owner: TeamScope, scope: MemoryScope) {
+  return scope.kind === 'private' ? owner.userId : scope.id
+}
+export async function employeeReader(c: PoolClient, owner: TeamScope, id: string): Promise<Reader> {
+  const { rows } = await c.query<Reader>(
+    `SELECT e.id AS employee,e.team_id AS team FROM team_employees e JOIN visible_teams t ON e.team_id=t.id AND NOT t.is_example
+    JOIN workspaces w ON w.id=t.workspace_id WHERE e.id=$1 AND w.id=$2 AND w.owner_id=$3 AND e.status='active' FOR SHARE OF e`,
+    [id, owner.workspace.id, owner.userId],
+  )
+  if (!rows[0]) throw new HttpError(404, 'memory_reader_unavailable')
+  return rows[0]
+}
+/** The owner can withdraw a paused employee's entries. No agent inherits that management view. */
+export async function scopeReader(
+  ctx: Context,
+  c: PoolClient,
+  owner: TeamScope,
+  scope: MemoryScope,
+  employee: string | null,
+) {
+  if (scope.kind === 'private') {
+    if (employee !== null) throw new HttpError(404, 'memory_scope_unavailable')
+    return null
+  }
+  if (employee !== null) {
+    if (scope.kind === 'employee' && scope.id !== employee)
+      throw new HttpError(404, 'memory_scope_unavailable')
+    if (scope.kind === 'project')
+      await ctx.projectAssignments.requireMember(c, owner, scope.id, employee)
+    return employeeReader(c, owner, employee)
+  }
+  const query =
+    scope.kind === 'project'
+      ? 'SELECT p.id FROM projects p WHERE p.id=$1 AND p.workspace_id=$2 AND p.owner_id=$3 FOR SHARE'
+      : 'SELECT e.id FROM team_employees e JOIN visible_teams t ON t.id=e.team_id JOIN workspaces w ON w.id=t.workspace_id WHERE e.id=$1 AND w.id=$2 AND w.owner_id=$3 AND NOT t.is_example FOR SHARE OF e'
+  if (!(await c.query(query, [scope.id, owner.workspace.id, owner.userId])).rowCount)
+    throw new HttpError(404, 'memory_scope_unavailable')
+  return null
+}
+export async function sourceText(
+  ctx: Context,
+  c: PoolClient,
+  owner: TeamScope,
+  scope: MemoryScope,
+  reader: Reader | null,
+  source: MemorySource,
+  withBody = false,
+): Promise<string> {
+  switch (source.kind) {
+    case 'owner':
+      return ''
+    case 'message': {
+      if (scope.kind !== 'private' || reader) throw new HttpError(404, 'memory_source_unavailable')
+      const { rows } = await c.query<{ body: string }>(
+        `SELECT m.body FROM conversation_messages m JOIN conversations v ON v.id=m.conversation_id
+        WHERE v.workspace_id=$1 AND v.owner_id=$2 AND v.id=$3 AND m.id=$4 AND NOT EXISTS(SELECT 1 FROM work_tasks t WHERE t.conversation_id=v.id) FOR SHARE OF m`,
+        [owner.workspace.id, owner.userId, source.conversationId, source.messageId],
+      )
+      if (!rows[0]) throw new HttpError(404, 'memory_source_unavailable')
+      return withBody ? rows[0].body : ''
+    }
+    case 'group': {
+      if (scope.kind !== 'private' && !reader) throw new HttpError(404, 'memory_source_unavailable')
+      const body = await readGroupMemorySource(
+        c,
+        owner,
+        source.groupId,
+        source.messageId,
+        reader?.employee ?? null,
+      )
+      return withBody ? body : ''
+    }
+    case 'material': {
+      let edition
+      if (reader) {
+        edition = await teamMaterialVersion(
+          ctx.materials,
+          c,
+          owner,
+          reader.team,
+          source.documentId,
+          source.version,
+          reader.employee,
+        )
+      } else {
+        if (scope.kind !== 'private') throw new HttpError(404, 'memory_source_unavailable')
+        await ctx.materials.document(c, owner, source.documentId)
+        edition = await ctx.materials.version(c, source.documentId, source.version)
+        if (edition.teamId) throw new HttpError(404, 'memory_source_unavailable')
+      }
+      if (source.digest !== edition.digest) throw new HttpError(404, 'memory_source_unavailable')
+      return withBody ? (await ctx.materials.content(edition)).body : ''
+    }
+    case 'report': {
+      const task = await ctx.workDeliveries.task(
+        c,
+        owner,
+        source.teamId,
+        source.taskId,
+        reader?.employee ?? null,
+      )
+      if (scope.kind === 'project' && task.brief?.projectId !== scope.id)
+        throw new HttpError(404, 'memory_source_unavailable')
+      const report = await ctx.workDeliveries.detail(
+        c,
+        owner,
+        task,
+        reader?.employee ?? null,
+        source.version,
+      )
+      if (report.id !== source.reportId || report.status !== 'accepted')
+        throw new HttpError(404, 'memory_source_unavailable')
+      return withBody ? report.report.body : ''
+    }
+  }
+}
+export function unavailable(error: unknown) {
+  return error instanceof HttpError && [403, 404, 409].includes(error.status)
+}
+/** Omit the whole dependent statement unless one independently sufficient set is still available. */
+export async function visibleEvidence(
+  ctx: Context,
+  c: PoolClient,
+  owner: TeamScope,
+  scope: MemoryScope,
+  evidence: MemorySource[][],
+  contributor: string | null,
+  viewer: Reader | null,
+  requireAll = false,
+) {
+  let author: Reader | null = null
+  if (contributor) {
+    try {
+      author = await scopeReader(ctx, c, owner, scope, contributor)
+    } catch (e) {
+      if (!requireAll && unavailable(e)) return []
+      throw e
+    }
+  }
+  const visible: MemorySource[][] = []
+  for (const set of evidence) {
+    try {
+      for (const source of set) {
+        await sourceText(ctx, c, owner, scope, author, source)
+        if (viewer && viewer.employee !== author?.employee)
+          await sourceText(ctx, c, owner, scope, viewer, source)
+      }
+      visible.push(set)
+    } catch (e) {
+      if (requireAll || !unavailable(e)) throw e
+    }
+  }
+  return visible
+}

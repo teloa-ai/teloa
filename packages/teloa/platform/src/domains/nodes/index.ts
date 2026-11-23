@@ -3,6 +3,7 @@ import type { KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import {
   chatCapability,
+  privateMemoryCapability,
   collectionCapability,
   teamWorkCapability,
   evidenceWaitCapability,
@@ -38,6 +39,7 @@ export { platformIdentity } from './identity-file.ts'
 
 export class NodeGateway {
   readonly registry: NodeRegistry
+  private readonly privateMemoryAvailable: () => boolean
   private readonly key: KeyObject
   private readonly executions: Executions
   private readonly db: Database
@@ -60,6 +62,7 @@ export class NodeGateway {
   })
   private readonly connected = new Map<string, WebSocket>()
   constructor(ctx: Context, key: KeyObject) {
+    this.privateMemoryAvailable = () => Boolean(ctx.get('memories'))
     this.key = key
     this.db = ctx.database
     this.files = ctx.files
@@ -194,6 +197,11 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(!pairing.binding.teamId &&
+          this.privateMemoryAvailable() &&
+          hello.capabilities.includes(privateMemoryCapability)
+            ? [privateMemoryCapability]
+            : []),
           ...(hello.capabilities.includes(operationCapability) ? [operationCapability] : []),
           ...(pairing.binding.teamId && hello.capabilities.includes(teamActionCapability)
             ? [teamActionCapability]

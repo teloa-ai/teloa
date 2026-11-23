@@ -149,6 +149,9 @@ jobs:
       - name: Check material editions, scoped access and independent team package transfer in Firefox
         if: matrix.suite == 'bindings' && matrix.shard == 3
         run: pnpm test:materials
+      - name: Exercise private, employee and project memory through paired Nodes and Firefox
+        if: matrix.suite == 'bindings' && matrix.shard == 3
+        run: pnpm test:memory
       - name: Verify project leadership and membership changes in Firefox
         if: matrix.suite == 'bindings' && matrix.shard == 1
         run: pnpm test:projects

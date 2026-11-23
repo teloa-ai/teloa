@@ -9,6 +9,7 @@ import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { useWorkChanges, useDirectoryPages, type DirectoryOwner } from '../work/directory-data.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { projectLink, useProjectRoute } from './route.ts'
+import { MemoryPanel } from '../memory/MemoryPanel.tsx'
 import { ProjectTasks } from './ProjectTasks.tsx'
 import { ProjectForm } from './ProjectForm.tsx'
 import css from './ProjectWorkspace.module.css'
@@ -160,6 +161,13 @@ export default function ProjectsPage({
                     </li>
                   ))}
                 </ul>
+                <MemoryPanel
+                  key={'memory:' + project.id}
+                  owner={owner}
+                  onSessionRefresh={onSessionRefresh}
+                  scope={{ kind: 'project', id: project.id }}
+                  readers={project.members.filter((m) => m.status === 'active')}
+                />
                 <ProjectTasks
                   key={project.id}
                   project={project}

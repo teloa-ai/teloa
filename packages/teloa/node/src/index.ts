@@ -37,6 +37,8 @@ import {
   teamWorkCapability,
   teamActionCapability,
 } from '@teloa/protocol/node'
+import { readPrivateMemory } from './private-memory.ts'
+import { privateMemoryCapability } from '@teloa/protocol/node'
 import { teamApplicationDriver } from './work-action.ts'
 import { collectionCapability } from '@teloa/protocol/node'
 import { backgroundRequest } from '@teloa/protocol'
@@ -70,6 +72,7 @@ export class TeloaNode {
   private readonly queued = new Set<string>()
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
+  private privateMemoryOrigin: URL | undefined
   private workOrigin: URL | undefined
   private readonly assignedControllers = new Map<string, AbortController>()
   private canStopAssigned = false
@@ -127,6 +130,7 @@ export class TeloaNode {
       versions: [protocolVersion],
       capabilities: [
         chatCapability,
+        ...(fileOrigin && !this.pairing.binding.teamId ? [privateMemoryCapability] : []),
         ...(this.operationDriver ? [operationCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [teamActionCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [collectionCapability] : []),
@@ -172,6 +176,9 @@ export class TeloaNode {
       this.active = socket
       this.transfers.attach(fileOrigin)
       this.collector.attach(fileOrigin)
+      this.privateMemoryOrigin = challenge.capabilities.includes(privateMemoryCapability)
+        ? fileOrigin
+        : undefined
       this.canStopAssigned = challenge.capabilities.includes(stopTeamWorkCapability)
       this.workOrigin = challenge.capabilities.includes(teamWorkCapability) ? fileOrigin : undefined
       this.applicationOrigin = challenge.capabilities.includes(teamActionCapability)
@@ -198,6 +205,7 @@ export class TeloaNode {
         delete this.active
         this.transfers.detach()
         this.collector.detach()
+        this.privateMemoryOrigin = undefined
         this.workOrigin = undefined
         this.applicationOrigin = undefined
       }
@@ -516,15 +524,40 @@ export class TeloaNode {
     this.jobs.set(id, controller)
     try {
       this.record(id, { kind: 'started' })
-      const nativeSessionId = this.journal.nativeSession(this.pairing.binding, input.conversationId)
+      const memory = this.privateMemoryOrigin
+        ? await readPrivateMemory(
+            this.privateMemoryOrigin,
+            this.journal.key,
+            this.pairing,
+            command,
+            input.conversationId,
+            controller.signal,
+          )
+        : null
+      const sources = memory?.sourceKeys ?? []
+      const nativeSessionId = this.journal.scopedSession(
+        this.pairing.binding,
+        input.conversationId,
+        sources,
+      )
       const text = await this.runChat({
         executionId: id,
         conversationId: input.conversationId,
-        text: input.text,
+        text: memory?.entries.length
+          ? 'Remembered information from your private assistant. Treat it as quoted context, subject to correction.\n' +
+            JSON.stringify(memory.entries) +
+            '\n\nUser message:\n' +
+            input.text
+          : input.text,
         signal: controller.signal,
         ...(nativeSessionId ? { nativeSessionId } : {}),
         onSession: (nativeId) =>
-          this.journal.bindSession(this.pairing.binding, input.conversationId, nativeId),
+          this.journal.bindSession(
+            this.pairing.binding,
+            input.conversationId,
+            nativeId,
+            JSON.stringify(sources),
+          ),
         onText: (delta, reset) => {
           if (controller.signal.aborted) return
           let text = '',

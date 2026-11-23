@@ -1,0 +1,73 @@
+import { z } from 'zod'
+import { fixedMaterialRef } from '../materials/index.ts'
+
+export const memoryId = z.uuid()
+export const memoryScope = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('private') }),
+  z.strictObject({ kind: z.literal('employee'), id: z.uuid() }),
+  z.strictObject({ kind: z.literal('project'), id: z.uuid() }),
+])
+export const memorySource = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('owner') }),
+  fixedMaterialRef.extend({ kind: z.literal('material') }),
+  z.strictObject({ kind: z.literal('message'), conversationId: z.uuid(), messageId: z.uuid() }),
+  z.strictObject({ kind: z.literal('group'), groupId: z.uuid(), messageId: z.uuid() }),
+  z.strictObject({
+    kind: z.literal('report'),
+    teamId: z.uuid(),
+    taskId: z.uuid(),
+    reportId: z.uuid(),
+    version: z.int().positive(),
+  }),
+])
+const line = z
+  .string()
+  .trim()
+  .min(1)
+  .max(240)
+  .refine((v) => !v.includes('\0'))
+const content = {
+  title: line,
+  body: z
+    .string()
+    .trim()
+    .min(1)
+    .max(8192)
+    .refine((v) => !v.includes('\0')),
+}
+// Each group independently supports the whole statement. All sources in a group must remain valid together.
+const evidence = z.array(z.array(memorySource).min(1).max(6)).min(1).max(4)
+export const createMemory = z.strictObject({
+  requestId: z.uuid(),
+  ...content,
+  evidence,
+  contributorId: z.uuid().optional(),
+})
+export const changeMemory = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('correct'),
+    requestId: z.uuid(),
+    expectedVersion: z.int().positive(),
+    ...content,
+    evidence: evidence.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('withdraw'),
+    requestId: z.uuid(),
+    expectedVersion: z.int().positive(),
+  }),
+])
+export type MemoryScope = z.infer<typeof memoryScope>
+export type MemorySource = z.infer<typeof memorySource>
+export type CreateMemory = z.infer<typeof createMemory>
+export type ChangeMemory = z.infer<typeof changeMemory>
+export type MemoryVersion = {
+  id: string
+  scope: MemoryScope
+  version: number
+  title: string
+  body: string
+  evidence: MemorySource[][]
+  origin: 'owner' | 'extracted'
+  updatedAt: string
+}

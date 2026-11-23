@@ -62,7 +62,7 @@ export class NodeJournal {
       )
       this.key = this.transaction(() => {
         const version = this.db.prepare('PRAGMA user_version').get()?.user_version
-        if (version !== 0 && version !== 1 && version !== 2)
+        if (version !== 0 && version !== 1 && version !== 2 && version !== 3)
           throw new Error('Unsupported Node journal version')
         if (version === 0) {
           this.db.exec(`CREATE TABLE identity(key TEXT NOT NULL);
@@ -79,10 +79,14 @@ export class NodeJournal {
           })
           this.db.prepare('INSERT INTO identity(key) VALUES(?)').run(pem)
         }
-        if (version !== 2)
+        if (version === 0 || version === 1)
           this.db
             .exec(`CREATE TABLE sessions(scope TEXT NOT NULL,conversation_id TEXT NOT NULL,native_id TEXT NOT NULL,
           PRIMARY KEY(scope,conversation_id),UNIQUE(scope,native_id)); PRAGMA user_version=2`)
+        if (version !== 3)
+          this.db.exec(
+            "ALTER TABLE sessions ADD COLUMN context_key TEXT NOT NULL DEFAULT ''; PRAGMA user_version=3",
+          )
         const row = this.db.prepare('SELECT key FROM identity').get()
         if (typeof row?.key !== 'string') throw new Error('Node identity missing')
         return createPrivateKey(row.key)
@@ -101,13 +105,36 @@ export class NodeJournal {
       .get(nodeScope(binding), conversationId)
     return typeof row?.native_id === 'string' ? row.native_id : undefined
   }
-  bindSession(binding: Binding, conversationId: string, nativeId: string) {
+  scopedSession(binding: Binding, conversationId: string, sourceKeys: string[]) {
+    return this.transaction(() => {
+      const scope = nodeScope(binding)
+      const current = this.db
+        .prepare('SELECT native_id,context_key FROM sessions WHERE scope=? AND conversation_id=?')
+        .get(scope, conversationId)
+      if (!current) return undefined
+      const previous: unknown = current.context_key ? JSON.parse(String(current.context_key)) : []
+      if (
+        !Array.isArray(previous) ||
+        !previous.every((k) => typeof k === 'string' && sourceKeys.includes(k))
+      ) {
+        this.db
+          .prepare('DELETE FROM sessions WHERE scope=? AND conversation_id=?')
+          .run(scope, conversationId)
+        return undefined
+      }
+      this.db
+        .prepare('UPDATE sessions SET context_key=? WHERE scope=? AND conversation_id=?')
+        .run(JSON.stringify(sourceKeys), scope, conversationId)
+      return String(current.native_id)
+    })
+  }
+  bindSession(binding: Binding, conversationId: string, nativeId: string, contextKey = '') {
     this.transaction(() => {
       this.db
         .prepare(
-          'INSERT INTO sessions(scope,conversation_id,native_id) VALUES(?,?,?) ON CONFLICT(scope,conversation_id) DO NOTHING',
+          'INSERT INTO sessions(scope,conversation_id,native_id,context_key) VALUES(?,?,?,?) ON CONFLICT(scope,conversation_id) DO NOTHING',
         )
-        .run(nodeScope(binding), conversationId, nativeId)
+        .run(nodeScope(binding), conversationId, nativeId, contextKey)
       if (this.nativeSession(binding, conversationId) !== nativeId)
         throw new Error('Existing native session differs')
     })

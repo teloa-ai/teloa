@@ -1,0 +1,274 @@
+import { useEffect, useRef, useState } from 'react'
+import type { MemoryScope, MemorySource, MemoryVersion } from '@teloa/protocol'
+import { ContextDrawer } from '../ContextDrawer.tsx'
+import { RequestStatus, useBusinessRead } from '../business/read.tsx'
+import { useI18n } from '../i18n/provider.tsx'
+import { teamRequest } from '../teams-client.ts'
+import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
+import { MemoryEditor, type MemoryReader, type EditDraft } from './MemoryEditor.tsx'
+import css from '../TeamPage.module.css'
+
+export function MemoryPanel({
+  owner,
+  onSessionRefresh,
+  scope,
+  readers = [],
+}: {
+  owner: DirectoryOwner
+  onSessionRefresh: () => void
+  scope: MemoryScope
+  readers?: MemoryReader[]
+}) {
+  const { t } = useI18n(),
+    { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
+  const root = '/api/memories/' + scope.kind + '/' + (scope.kind === 'private' ? 'self' : scope.id)
+  const title = t(
+    scope.kind === 'private'
+      ? 'memory.private'
+      : scope.kind === 'employee'
+        ? 'memory.employee'
+        : 'memory.project',
+  )
+  const [q, setQ] = useState(''),
+    [pages, setPages] = useState<(string | null)[]>([null])
+  const [editor, setEditor] = useState<string | null>(null),
+    [inspect, setInspect] = useState<string | null>(null),
+    [withdraw, setWithdraw] = useState<string | null>(null)
+  const list = useBusinessRead<{ items: MemoryVersion[]; next: string | null }>(
+    root + '?' + new URLSearchParams({ q, ...(pages.at(-1) ? { after: pages.at(-1)! } : {}) }),
+    revision,
+  )
+  const editRecord = list.data?.items.find((row) => row.id === editor),
+    openRecord = list.data?.items.find((row) => row.id === inspect),
+    withdrawRecord = list.data?.items.find((row) => row.id === withdraw)
+  const write = useWorkbenchWrite(owner.sessionId, 'memory')
+  const draft = useRef<EditDraft | null>(null)
+  // Keep an editor draft while an authorized correction is in progress. Hide it during every live access check.
+  useEffect(() => {
+    if (editor && editor !== 'new' && list.data && !editRecord) {
+      setEditor(null)
+      draft.current = null
+    }
+  }, [editor, list.data, editRecord])
+  useEffect(() => {
+    if (list.data && inspect && !openRecord) setInspect(null)
+  }, [inspect, list.data, openRecord])
+  useEffect(() => {
+    if (list.data && withdraw && !withdrawRecord) setWithdraw(null)
+  }, [withdraw, list.data, withdrawRecord])
+  return (
+    <section aria-label={title}>
+      <header>
+        <h3>{title}</h3>
+        <button
+          onClick={() => {
+            draft.current = null
+            setEditor('new')
+          }}
+        >
+          {t('memory.add')}
+        </button>
+      </header>
+      <input
+        type="search"
+        aria-label={t('memory.search')}
+        placeholder={t('memory.search')}
+        value={q}
+        maxLength={240}
+        onChange={(e) => {
+          setQ(e.target.value)
+          setPages([null])
+        }}
+      />
+      {list.data ? (
+        <>
+          {list.data.items.map((entry) => (
+            <article key={entry.id} className={css.memory}>
+              <header>
+                <strong>{entry.title}</strong>
+                <span>v{entry.version}</span>
+              </header>
+              <p>{entry.body}</p>
+              <button onClick={() => setInspect(entry.id)}>{t('memory.source')}</button>
+              <button
+                onClick={() => {
+                  draft.current = null
+                  setEditor(entry.id)
+                }}
+              >
+                {t('memory.correct')}
+              </button>
+              <button onClick={() => setWithdraw(entry.id)}>{t('memory.withdraw')}</button>
+            </article>
+          ))}
+          {!list.data.items.length && <p>{t('memory.empty')}</p>}
+          {pages.length > 1 && (
+            <button onClick={() => setPages((p) => p.slice(0, -1))}>{t('library.back')}</button>
+          )}
+          {list.data.next && (
+            <button onClick={() => setPages((p) => [...p, list.data!.next])}>
+              {t('plan.directory.more')}
+            </button>
+          )}
+        </>
+      ) : (
+        <RequestStatus error={list.error} />
+      )}
+      {(editor === 'new' || editRecord) && (
+        <MemoryEditor
+          draft={draft}
+          key={editor}
+          root={root}
+          write={write}
+          scope={scope}
+          readers={readers}
+          entry={editRecord ?? null}
+          revision={revision}
+          close={() => setEditor(null)}
+          finish={() => {
+            setEditor(null)
+            refresh()
+          }}
+        />
+      )}
+      {openRecord && (
+        <MemorySources
+          key={openRecord.id}
+          root={root}
+          entry={openRecord}
+          revision={revision}
+          close={() => setInspect(null)}
+        />
+      )}
+      {withdrawRecord && (
+        <ContextDrawer title={t('memory.withdraw')} close={() => setWithdraw(null)} padded>
+          <p>
+            {withdrawRecord.title} · v{withdrawRecord.version}
+          </p>
+          <button disabled={write.busy} onClick={() => setWithdraw(null)}>
+            {t('market.common.cancel')}
+          </button>
+          <button
+            disabled={write.busy}
+            onClick={() =>
+              void write
+                .send(root + '/' + withdrawRecord.id + '/changes', {
+                  action: 'withdraw',
+                  expectedVersion: withdrawRecord.version,
+                })
+                .then((saved) => {
+                  if (saved) {
+                    setWithdraw(null)
+                    refresh()
+                  }
+                })
+            }
+          >
+            {t('memory.withdraw')}
+          </button>
+          {write.error && <p role="alert">{write.error}</p>}
+        </ContextDrawer>
+      )}
+    </section>
+  )
+}
+function MemorySources({
+  root,
+  entry,
+  revision,
+  close,
+}: {
+  root: string
+  entry: MemoryVersion
+  revision: number
+  close: () => void
+}) {
+  const { t } = useI18n()
+  const [n, setN] = useState(entry.version),
+    [pick, setPick] = useState<MemorySource | null>(null)
+  const version = useBusinessRead<MemoryVersion>(root + '/' + entry.id + '/versions/' + n, revision)
+  const checked = version.data?.evidence
+    .flat()
+    .find((s) => JSON.stringify(s) === JSON.stringify(pick))
+  const key = checked ? JSON.stringify([entry.id, n, checked, revision]) : ''
+  const [result, setResult] = useState<{ key: string; body?: string; error?: string }>()
+  useEffect(() => {
+    if (!key || !checked) return
+    const controller = new AbortController()
+    void teamRequest<{ body: string }>(
+      root + '/' + entry.id + '/versions/' + n + '/source',
+      'POST',
+      checked,
+      controller.signal,
+    ).then(
+      (value) => {
+        if (!controller.signal.aborted) setResult({ key, body: value.body })
+      },
+      (e) => {
+        if (!controller.signal.aborted) setResult({ key, error: (e as Error).message })
+      },
+    )
+    return () => controller.abort()
+  }, [key, checked, n, root, entry.id])
+  return (
+    <ContextDrawer title={t('memory.source')} close={close} padded>
+      {version.data ? (
+        <>
+          <h3>
+            {version.data.title} · v{n}
+          </h3>
+          <p>{version.data.body}</p>
+          {n > 1 && (
+            <button
+              onClick={() => {
+                setPick(null)
+                setN(n - 1)
+              }}
+            >
+              {t('roleMemory.edit.previous')}
+            </button>
+          )}
+          {n < entry.version && (
+            <button
+              onClick={() => {
+                setPick(null)
+                setN(entry.version)
+              }}
+            >
+              {t('roleMemory.edit.current')}
+            </button>
+          )}
+          {version.data.evidence.map((set, i) => (
+            <ul key={i}>
+              {set.map((s, j) => (
+                <li key={j}>
+                  <button onClick={() => setPick(s)}>
+                    {t(
+                      s.kind === 'owner'
+                        ? 'memory.ownerSource'
+                        : s.kind === 'material'
+                          ? 'material.version'
+                          : s.kind === 'report'
+                            ? 'memory.reportSource'
+                            : 'memory.messageSource',
+                    )}
+                    {'version' in s ? ' · v' + s.version : ''}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ))}
+          {key &&
+            (result?.key === key && result.body !== undefined ? (
+              <pre>{result.body}</pre>
+            ) : (
+              <RequestStatus error={result?.key === key ? result.error : undefined} />
+            ))}
+        </>
+      ) : (
+        <RequestStatus error={version.error} />
+      )}
+    </ContextDrawer>
+  )
+}

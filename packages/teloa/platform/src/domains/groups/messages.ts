@@ -124,3 +124,19 @@ export async function withdrawAttachment(
   await appendWorkbenchChange(client, owner.workspace.id, { kind: 'groupChanged', groupId: group })
   return { withdrawn: true }
 }
+
+export async function readMemorySource(
+  client: PoolClient,
+  owner: TeamScope,
+  group: string,
+  message: string,
+  employee: string | null,
+) {
+  await requireGroupView(client, owner, group, employee)
+  const { rows } = await client.query<{ body: string }>(
+    visibleGroups + ' SELECT body FROM visible_messages WHERE id=$4 AND group_id=$5',
+    [owner.workspace.id, owner.userId, employee, message, group],
+  )
+  if (!rows[0]) throw new HttpError(404, 'group_message_not_visible')
+  return rows[0].body
+}

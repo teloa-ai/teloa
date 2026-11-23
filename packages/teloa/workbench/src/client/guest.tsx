@@ -561,7 +561,12 @@ function GuestWorkbench({
             </SettingsLayout>
           ) : account?.principal && view === 'settings' ? (
             <Suspense fallback={null}>
-              <TeamSettings key={account.principal.sessionId} close={() => select('home')} />
+              <TeamSettings
+                key={account.principal.sessionId}
+                owner={account.principal}
+                onSessionRefresh={refreshIdentity}
+                close={() => select('home')}
+              />
             </Suspense>
           ) : account?.principal && view === 'projects' ? (
             <Suspense fallback={null}>
@@ -602,7 +607,11 @@ function GuestWorkbench({
             </Suspense>
           ) : account?.principal && view === 'team' ? (
             <Suspense fallback={null}>
-              <TeamDirectory key={account.principal.sessionId} />
+              <TeamDirectory
+                key={account.principal.sessionId}
+                owner={account.principal}
+                onSessionRefresh={refreshIdentity}
+              />
             </Suspense>
           ) : account?.principal && view === 'market' ? (
             <Suspense fallback={null}>

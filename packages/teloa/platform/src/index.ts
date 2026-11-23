@@ -12,6 +12,7 @@ import { catalogPlugin, type CatalogOptions } from './domains/catalog/index.ts'
 import { resourcesPlugin } from './domains/resources/index.ts'
 import { teamsPlugin } from './domains/teams/index.ts'
 import { materialsPlugin, indexInstalledMaterials } from './domains/materials/index.ts'
+import { memoriesPlugin } from './domains/memories/index.ts'
 import { projectsPlugin } from './domains/projects/index.ts'
 import { groupsPlugin } from './domains/groups/index.ts'
 import { teamExportPlugin } from './domains/team-export/index.ts'
@@ -80,6 +81,7 @@ export async function createPlatform(options: {
   ctx.plugin(assignmentsPlugin)
   ctx.plugin(handoffAccessPlugin)
   ctx.plugin(deliveriesPlugin)
+  ctx.plugin(memoriesPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
   ctx.plugin(handoffsPlugin)
   ctx.plugin(workActionsPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
   ctx.plugin(workRunsPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})

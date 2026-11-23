@@ -1,3 +1,5 @@
+import { MemoryPanel } from './memory/MemoryPanel.tsx'
+import type { DirectoryOwner } from './work/directory-data.ts'
 import { projectLink } from './projects/route.ts'
 import { useEffect, useState } from 'react'
 import {
@@ -25,7 +27,13 @@ type Grant = {
   tool: string
   revokedAt: string | null
 }
-export default function TeamDirectory() {
+export default function TeamDirectory({
+  owner,
+  onSessionRefresh,
+}: {
+  owner: DirectoryOwner
+  onSessionRefresh: () => void
+}) {
   const { locale, t } = useI18n(),
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
   const [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([]),
@@ -313,6 +321,15 @@ export default function TeamDirectory() {
                 )}
               </section>
             ))}
+          {who && team && (
+            <MemoryPanel
+              key={'memory:' + who.id}
+              owner={owner}
+              onSessionRefresh={onSessionRefresh}
+              scope={{ kind: 'employee', id: who.id }}
+              readers={[{ id: who.id, name: who.name, teamId: team.id }]}
+            />
+          )}
           {who && <EmployeeRecordGrants key={who.id} team={team} employee={who.id} />}
           {who && (
             <section className={css.panel}>
