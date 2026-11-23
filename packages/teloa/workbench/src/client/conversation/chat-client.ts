@@ -62,6 +62,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [state, setState] = useState('')
+  const [executionReason, setExecutionReason] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [attention, setAttention] = useState(0)
   const [work, setWork] = useState<BackgroundRecord[]>([])
@@ -88,6 +89,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setWork([])
     setGrants([])
     setState('')
+    setExecutionReason(null)
     setSending(false)
   }, [])
   const fail = (reason: unknown) => {
@@ -117,10 +119,11 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           hasMore: boolean
           suggestions?: string[]
           suggestionAnchor?: string
-          latestExecution: { state: string } | null
+          latestExecution: { state: string; reason: string | null } | null
         }>('/conversations/' + current.id + '/messages?after=' + current.cursor)
         if (row.current !== current) return
         setState(result.latestExecution?.state ?? '')
+        setExecutionReason(result.latestExecution?.reason ?? null)
         const next = result.suggestions?.[0]
         setSuggestion(
           next && result.suggestionAnchor
@@ -187,6 +190,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setWork([])
     setError('')
     setState('')
+    setExecutionReason(null)
     setSending(false)
     let carry: DraftRequest | undefined
     try {
@@ -209,6 +213,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       const topic = value.conversations.find((item) => item.conversationId === current.id)
       if (topic) {
         setState(topic.latestExecution?.state ?? '')
+        setExecutionReason(topic.latestExecution?.reason ?? null)
         void refresh()
       }
     }
@@ -229,8 +234,11 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       })
     } else if (value.type === 'change') {
       const entry = value.change
-      if (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id)
+      if (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id) {
+        setExecutionReason(null)
         setState(entry.state)
+        if (entry.state === 'failed' || entry.state === 'queued') void refresh()
+      }
       if (
         entry.kind === 'attentionChanged' ||
         (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id)
@@ -406,6 +414,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     grants,
     decide,
     state,
+    executionReason,
     error,
   }
 }

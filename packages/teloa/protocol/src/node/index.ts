@@ -11,3 +11,4 @@ export { actionAccessRequest, scopedActionInput, type ScopedActionInput } from '
 
 export * from './materials.ts'
 export * from './private-memory.ts'
+export * from './personal-model.ts'

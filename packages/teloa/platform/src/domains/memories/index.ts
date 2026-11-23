@@ -1,16 +1,9 @@
 import type { Context } from 'cordis'
 import type { KeyObject } from 'node:crypto'
 import { changeMemory, createMemory, memoryScope, memorySource, memoryId } from '@teloa/protocol'
-import {
-  canonicalJson,
-  checkRequestProof,
-  privateMemoryInput,
-  requestProof,
-  scopedPublicKey,
-  sealScopedInput,
-  sha256,
-} from '@teloa/protocol/node'
+import { canonicalJson, privateMemoryInput, sealScopedInput, sha256 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { personalInput } from '../executions/index.ts'
 import { MemoryStore } from './store.ts'
 declare module 'cordis' {
   interface Context {
@@ -134,48 +127,14 @@ export const memoriesPlugin = {
         store.change(c, owner, scope, idOf(params.entry!), input.data),
       )
     })
-    ctx.http.route(
-      ctx,
-      'POST',
-      '/node/executions/:id/private-memory',
-      async ({ request, params }) => {
-        const key = options.key,
-          proof = request.headers['x-teloa-proof'],
-          input = scopedPublicKey.safeParse(await jsonBody(request))
-        if (!key || typeof proof !== 'string' || !input.success)
-          throw new HttpError(403, 'execution_proof_required')
-        const id = params.id!,
-          path = '/node/executions/' + id + '/private-memory'
-        const { token, context } = await ctx.database.transaction(async (c) => {
-          const row = (
-            await c.query<{
-              token: string
-              public_key: string
-              owner: string
-              workspace: string
-              conversation: string
-              personal: boolean
-            }>(
-              `SELECT cmd.id AS token,n.public_key,v.owner_id AS owner,v.workspace_id AS workspace,v.id AS conversation,NOT EXISTS(SELECT 1 FROM work_tasks t WHERE t.conversation_id=v.id) AS personal
-          FROM executions e JOIN execution_commands cmd ON cmd.execution_id=e.id AND cmd.first_dispatch IS NOT NULL JOIN conversations v ON v.id=e.conversation_id
-          JOIN node_bindings n ON n.node_id=e.node_id AND n.owner_id=v.owner_id AND n.workspace_id=v.workspace_id AND n.team_id IS NULL AND n.revoked_at IS NULL
-          WHERE e.id::text=$1 AND e.task_id IS NULL AND e.state IN ('queued','accepted','running')
-          FOR SHARE OF e,n`,
-              [id],
-            )
-          ).rows[0]
-          if (
-            !row ||
-            !checkRequestProof(
-              row.public_key,
-              row.token,
-              'POST',
-              path,
-              sha256(canonicalJson(input.data)),
-              proof,
-            )
-          )
-            throw new HttpError(403, 'execution_proof_rejected')
+    ctx.http.route(ctx, 'POST', '/node/executions/:id/private-memory', ({ request, params }) =>
+      personalInput(
+        ctx.database,
+        options.key,
+        request,
+        params.id!,
+        'private-memory',
+        async (c, row, recipient) => {
           const entries = row.personal
             ? await store.context(
                 c,
@@ -184,19 +143,14 @@ export const memoriesPlugin = {
                 null,
               )
             : []
-          return {
-            token: row.token,
-            context: {
-              executionId: id,
-              conversationId: row.conversation,
-              fingerprint: entries.length ? sha256(canonicalJson(entries)) : '',
-              entries,
-            },
-          }
-        })
-        const sealed = await sealScopedInput(input.data, privateMemoryInput, context)
-        return { sealed, proof: requestProof(key, token, 'RESPONSE', path, sha256(sealed)) }
-      },
+          return sealScopedInput(recipient, privateMemoryInput, {
+            executionId: params.id!,
+            conversationId: row.conversation,
+            fingerprint: entries.length ? sha256(canonicalJson(entries)) : '',
+            entries,
+          })
+        },
+      ),
     )
   },
 }

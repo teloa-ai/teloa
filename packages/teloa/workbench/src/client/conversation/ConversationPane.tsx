@@ -120,6 +120,12 @@ export function ConversationPane({
   }, [chat.messages, chat.preview])
   const status =
     chat.error || (['failed', 'cancelled', 'needs-review'].includes(chat.state) ? chat.state : '')
+  const modelProblems: Record<string, string> = {
+    node_model_capability_required: t('workspaceModel.upgradeNode'),
+    model_credential_unavailable: t('workspaceModel.checkDeviceKey'),
+    execution_model_unavailable: t('workspaceModel.checkPrimary'),
+  }
+  const modelProblem = modelProblems[chat.error || chat.executionReason || '']
   const zh = locale.startsWith('zh')
   const problems: Record<string, string> = zh
     ? {
@@ -224,9 +230,10 @@ export function ConversationPane({
                   data-composer-stack=""
                 >
                   {hero && <ConversationWelcome />}
-                  {status && (
+                  {(status || modelProblem) && (
                     <div role="status" className={shell.notice}>
-                      {problems[status] ??
+                      {modelProblem ??
+                        problems[status] ??
                         (zh
                           ? '请求未完成，可以重试。'
                           : 'Request did not complete. You can retry.')}

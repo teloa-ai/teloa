@@ -328,10 +328,13 @@ export const preparationConfirm = preparationInput.extend({
 })
 export type PreparationInput = z.infer<typeof preparationInput>
 export type PreparationConfirm = z.infer<typeof preparationConfirm>
-export const readinessBinding = z.strictObject({
-  type: z.enum(['model', 'account', 'connection', 'collector', 'program']),
-  reference: z.uuid(),
-})
+export const readinessBinding = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('model'), reference: z.uuid().nullable() }),
+  z.strictObject({
+    type: z.enum(['account', 'connection', 'collector', 'program']),
+    reference: z.uuid(),
+  }),
+])
 export const credentialInput = z.strictObject({
   teamId: z.uuid().nullable().optional(),
   name: title,

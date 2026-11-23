@@ -2,6 +2,7 @@ import type { MoneyAmount } from '@teloa/protocol'
 import { randomUUID, type KeyObject } from 'node:crypto'
 import { fetchHandoffFiles } from './handoff-files.ts'
 import { requestNodeInput } from './scoped-request.ts'
+import { localModel } from './model.ts'
 import {
   answerMatchesTurn,
   canonicalJson,
@@ -53,12 +54,7 @@ export async function performTeamTurn(
   )
     throw new Error('Work input is out of scope')
   signal.throwIfAborted()
-  const model = input.model
-  if (model.secret.mode === 'environment') {
-    const value = process.env[model.secret.variable]
-    if (!value) throw new Error('Model credential unavailable')
-    model.secret = { mode: 'value', value }
-  }
+  const model = localModel(input.model)
   record({ kind: 'started' })
   let usage: TurnUsage | null = null
   let billed: MoneyAmount | undefined

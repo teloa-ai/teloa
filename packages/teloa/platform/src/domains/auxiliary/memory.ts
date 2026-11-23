@@ -148,10 +148,12 @@ export const memoryAuxiliaryPlugin = {
           pending = undefined
         })
     }, 700).unref()
-    ctx.on('dispose', async () => {
+    const stop = async () => {
       clearInterval(timer)
       await pending
-    })
+    }
+    ctx.on('platform-stopping', stop)
+    ctx.on('dispose', stop)
   },
 }
 async function nextReportMemory(ctx: Context, c: PoolClient) {

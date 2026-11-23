@@ -46,6 +46,7 @@ export interface TeamReadiness {
     enabled: boolean
     missing: string[]
     bindings: Record<string, string>
+    inheritedModelId?: string
   }[]
 }
 export interface TeamPreparationReceipt {

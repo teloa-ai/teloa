@@ -5,6 +5,7 @@ import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
 import { requireTeam, requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import type { TeamResources, Adopted } from '../resources/index.ts'
+import type { WorkspaceModelSettings } from '../models/index.ts'
 import { configurePlanSchedule } from '../plan-schedules/index.ts'
 
 type Kind = AccountDescriptor['kind'] | 'program'
@@ -39,6 +40,7 @@ const accountJoin =
 export class TeamAccess {
   private readonly db: Database
   private readonly resources: TeamResources
+  private readonly models: WorkspaceModelSettings
   private readonly isOnline: (id: string) => boolean
   private readonly employeePaused: (
     client: PoolClient,
@@ -48,12 +50,14 @@ export class TeamAccess {
   constructor(
     db: Database,
     resources: TeamResources,
+    models: WorkspaceModelSettings,
     online: (id: string) => boolean,
     employeePaused: (client: PoolClient, owner: TeamScope, id: string) => Promise<void>,
   ) {
     this.employeePaused = employeePaused
     this.db = db
     this.resources = resources
+    this.models = models
     this.isOnline = online
   }
   async addAccount(owner: TeamScope, input: AccountDescriptor) {
@@ -129,7 +133,10 @@ export class TeamAccess {
       )
     ).rows
     const accountId = bindings.find((b) => b.kind === 'account')?.account_id,
-      modelId = executionModel ?? bindings.find((b) => b.kind === 'model')?.account_id
+      modelId =
+        executionModel ??
+        bindings.find((b) => b.kind === 'model')?.account_id ??
+        (await this.models.current(client, owner)).preferences.primaryId
     if (!accountId || !modelId) throw new HttpError(409, 'employee_binding_missing')
     const account = await this.activeAccount(client, owner, team, accountId),
       model = await this.activeAccount(client, owner, team, modelId)
@@ -160,11 +167,19 @@ export class TeamAccess {
     if (!row) throw new HttpError(404, 'team_resource_missing')
     return row.definition
   }
-  async bind(owner: TeamScope, teamId: string, id: string, kind: Kind, accountId: string) {
+  async bind(owner: TeamScope, teamId: string, id: string, kind: Kind, accountId: string | null) {
     return this.db.transaction(async (client) => {
       await requireFormalTeam(client, owner, teamId)
       const r = await this.resource(client, owner, teamId, id)
       if (!required(r).includes(kind)) throw new HttpError(409, 'incompatible_binding')
+      if (accountId === null) {
+        if (kind !== 'model') throw new HttpError(409, 'incompatible_binding')
+        await client.query(
+          "DELETE FROM team_resource_bindings WHERE resource_id=$1 AND kind='model'",
+          [id],
+        )
+        return { resourceId: id, kind, accountId }
+      }
       const account = await this.activeAccount(client, owner, teamId, accountId)
       if (account.kind !== kind) throw new HttpError(409, 'incompatible_binding')
       await client.query(
@@ -188,6 +203,19 @@ export class TeamAccess {
       [teamId],
     )
     const bindings = new Map<string, Map<Kind, string>>()
+    const explicitModels = new Map(
+      results.rows
+        .filter((row) => row.kind === 'model')
+        .map((row) => [row.resource_id, row.account_id]),
+    )
+    const selected = await this.models.primary(client, owner)
+    const inherited = selected?.available ? selected.id : undefined
+    const inheritedModel = (row: Adopted) =>
+      row.resource.kind === 'employee-template' &&
+      row.resource.definition.needsModel &&
+      !explicitModels.has(row.id)
+        ? inherited
+        : undefined
     for (const row of results.rows)
       if (row.active) {
         const map = bindings.get(row.resource_id) ?? new Map<Kind, string>()
@@ -208,7 +236,7 @@ export class TeamAccess {
       if (previous) return previous
       const missing = new Set<string>(
         required(row.resource)
-          .filter((k) => !bindings.get(row.id)?.has(k))
+          .filter((k) => !bindings.get(row.id)?.has(k) && !(k === 'model' && inheritedModel(row)))
           .map((k) => 'binding:' + k),
       )
       if (row.resource.kind === 'employee-template' && !online) missing.add('environment:offline')
@@ -238,7 +266,11 @@ export class TeamAccess {
         kind: row.resource.kind,
         enabled: row.enabled,
         missing: reasons(row, new Set()),
-        bindings: Object.fromEntries(bindings.get(row.id) ?? []),
+        bindings: {
+          ...Object.fromEntries(bindings.get(row.id) ?? []),
+          ...(explicitModels.has(row.id) ? { model: explicitModels.get(row.id)! } : {}),
+        },
+        ...(inheritedModel(row) ? { inheritedModelId: inheritedModel(row)! } : {}),
       })),
     }
   }

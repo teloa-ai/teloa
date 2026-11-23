@@ -13,7 +13,7 @@ import { resourcesPlugin } from './domains/resources/index.ts'
 import { teamsPlugin } from './domains/teams/index.ts'
 import { materialsPlugin, indexInstalledMaterials } from './domains/materials/index.ts'
 import { briefingsPlugin } from './domains/briefings/index.ts'
-import { modelsPlugin } from './domains/models/index.ts'
+import { modelsPlugin, personalModelPlugin } from './domains/models/index.ts'
 import {
   auxiliaryPlugin,
   conversationAuxiliaryPlugin,
@@ -47,6 +47,28 @@ import { viewsPlugin } from './domains/views/index.ts'
 import { workbenchEventsPlugin } from './domains/workbench-events/index.ts'
 import type { KeyObject } from 'node:crypto'
 
+declare module 'cordis' {
+  interface Events {
+    'platform-stopping': () => void | Promise<void>
+  }
+}
+class PlatformContext extends Context {
+  private shutdown?: Promise<void>
+  override stop() {
+    return (this.shutdown ??= stopPlatform(this))
+  }
+}
+async function stopPlatform(context: Context) {
+  const database = context.get('database')
+  try {
+    await context.parallel('platform-stopping')
+  } finally {
+    // Cordis resets plugin scopes synchronously and does not await their asynchronous disposers.
+    await context.lifecycle.stop()
+    await database?.close()
+  }
+}
+
 export async function createPlatform(options: {
   connectionString: string
   secureCookies?: boolean
@@ -55,7 +77,7 @@ export async function createPlatform(options: {
   catalog?: CatalogOptions
   credentialMasterFile?: string
 }) {
-  const ctx = new Context()
+  const ctx = new PlatformContext()
   ctx.plugin(httpPlugin)
   ctx.plugin(storagePlugin, { connectionString: options.connectionString })
   ctx.plugin(identityPlugin, { secureCookies: options.secureCookies ?? false })
@@ -81,7 +103,10 @@ export async function createPlatform(options: {
   ctx.plugin(approvalsPlugin)
   ctx.plugin(backgroundControlPlugin)
   ctx.plugin(workbenchEventsPlugin)
-  if (options.nodeSigningKey) ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
+  if (options.nodeSigningKey) {
+    ctx.plugin(personalModelPlugin, { key: options.nodeSigningKey })
+    ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
+  }
   ctx.plugin(teamAccessPlugin)
   ctx.plugin(projectsPlugin)
   ctx.plugin(sourcesPlugin)

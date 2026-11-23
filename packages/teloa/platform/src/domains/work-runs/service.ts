@@ -23,6 +23,7 @@ import { blockTurn, releaseUnissued, signalTurn, type TurnState } from '../work-
 import { appendWorkbenchChange } from '../events/index.ts'
 import { reservationCurrent, estimatedInputTokens } from '../work-quotas/index.ts'
 import { turnPrompt, turnScope } from './inputs.ts'
+import { withRuntimeModel } from '../models/index.ts'
 
 export class TeamWorkRuns {
   private readonly ctx: Context
@@ -222,7 +223,7 @@ export class TeamWorkRuns {
       )
       if (row.input_digest && row.input_digest !== inputDigest)
         throw new HttpError(409, 'turn_input_changed')
-      const seal = async (secret: RuntimeModel['secret']) =>
+      const seal = async (runtime: RuntimeModel) =>
         sealScopedInput(key.data, teamWorkInput, {
           executionId: row.id,
           nodeId: row.node_id!,
@@ -235,12 +236,7 @@ export class TeamWorkRuns {
           ...(materialTools ? { materialTools: { canEdit: materialEdit } } : {}),
           ...(materialRequestFor ? { materialRequestFor } : {}),
           ...(handoffFiles.length ? { handoffFiles } : {}),
-          model: {
-            provider: model.provider,
-            name: model.model,
-            ...(model.url ? { url: model.url } : {}),
-            secret,
-          },
+          model: runtime,
           prompt,
           ...(row.reservation
             ? {
@@ -254,16 +250,14 @@ export class TeamWorkRuns {
             : {}),
           expiresAt: new Date(Date.now() + 60000).toISOString(),
         })
-      const envelope =
-        model.secret.mode === 'platform'
-          ? await this.ctx.credentials.use(
-              client,
-              owner,
-              row.team_id,
-              model.secret.credentialId,
-              (value) => seal({ mode: 'value', value }),
-            )
-          : await seal(model.secret)
+      const envelope = await withRuntimeModel(
+        this.ctx.credentials,
+        client,
+        owner,
+        row.team_id,
+        model,
+        seal,
+      )
       await client.query(
         "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7,material_tools=$8,material_edit=$9 WHERE id=$1",
         [

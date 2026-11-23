@@ -4,6 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import {
   chatCapability,
   privateMemoryCapability,
+  personalModelCapability,
   collectionCapability,
   teamWorkCapability,
   evidenceWaitCapability,
@@ -45,6 +46,7 @@ export class NodeGateway {
   private readonly db: Database
   private readonly files: FileStore
   private readonly toolsEnabled = new WeakSet<WebSocket>()
+  private readonly personalModels = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
   private readonly acceptsStops = new WeakSet<WebSocket>()
   private readonly workers = new WeakSet<WebSocket>()
@@ -88,6 +90,10 @@ export class NodeGateway {
   }
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
+  }
+  supportsPersonalModel(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.personalModels.has(socket)
   }
   supportsTeamActions(id: string) {
     const socket = this.connected.get(id)
@@ -197,6 +203,9 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(!pairing.binding.teamId && hello.capabilities.includes(personalModelCapability)
+            ? [personalModelCapability]
+            : []),
           ...(!pairing.binding.teamId &&
           this.privateMemoryAvailable() &&
           hello.capabilities.includes(privateMemoryCapability)
@@ -246,6 +255,7 @@ export class NodeGateway {
         throw new ControlError('node_pairing_revoked')
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
+      if (negotiated.capabilities.includes(personalModelCapability)) this.personalModels.add(socket)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
       if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
       if (negotiated.capabilities.includes(stopTeamWorkCapability)) this.acceptsStops.add(socket)
@@ -305,6 +315,7 @@ export class NodeGateway {
       this.toolsEnabled.has(socket),
       this.workers.has(socket),
       this.teamActions.has(socket),
+      this.personalModels.has(socket),
     )
     if (
       frame?.type === 'command' &&
@@ -411,9 +422,11 @@ export const nodesPlugin = {
         requestId,
         text,
         environmentId ?? null,
-        async (client) => {
+        async (client, modelId) => {
           const target = await nodes.registry.assistantTarget(client, scope, environmentId ?? null)
           if (!nodes.online(target.nodeId)) throw new HttpError(503, 'node_offline')
+          if (modelId && !nodes.supportsPersonalModel(target.nodeId))
+            throw new HttpError(409, 'node_model_capability_required')
           return target
         },
       )

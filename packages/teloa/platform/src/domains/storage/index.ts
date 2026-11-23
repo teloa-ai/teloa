@@ -5,6 +5,7 @@ import { migrate } from './migrations.ts'
 export class Database {
   readonly pool: pg.Pool
   private migrated = false
+  private closing?: Promise<void>
   get ready() {
     return this.migrated
   }
@@ -41,6 +42,10 @@ export class Database {
     await this.transaction(migrate)
     this.migrated = true
   }
+  close() {
+    this.migrated = false
+    return (this.closing ??= this.pool.end())
+  }
 }
 
 declare module 'cordis' {
@@ -52,5 +57,5 @@ declare module 'cordis' {
 export function storagePlugin(ctx: Context, config: { connectionString: string }) {
   const database = new Database(config.connectionString)
   ctx.set('database', database)
-  ctx.on('dispose', () => database.pool.end())
+  ctx.on('dispose', () => database.close())
 }

@@ -640,6 +640,7 @@ const migrations = [
      UNIQUE(workspace_id,local_day));
    CREATE TABLE briefing_deliveries(id uuid PRIMARY KEY,run_id uuid NOT NULL UNIQUE REFERENCES briefing_runs,job_id uuid NOT NULL UNIQUE REFERENCES auxiliary_jobs,
      team_ids uuid[] NOT NULL,body text NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp());`,
+  `ALTER TABLE executions ADD COLUMN model_account_id uuid REFERENCES team_accounts;`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -9,6 +9,7 @@ import {
 import { HttpError, jsonBody } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
+export { withRuntimeModel, personalModelPlugin } from './runtime.ts'
 
 const defaults: ModelPreferences = {
   primaryId: null,
@@ -17,6 +18,18 @@ const defaults: ModelPreferences = {
   suggestions: true,
 }
 export class WorkspaceModelSettings {
+  async primary(c: PoolClient, owner: TeamScope) {
+    const { rows } = await c.query<{ id: string; available: boolean }>(
+      `SELECT s.preferences->>'primaryId' AS id,
+      a.id IS NOT NULL AND (a.settings->'secret'->>'mode'<>'platform' OR v.id IS NOT NULL) AS available
+      FROM workspace_model_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.owner_id=$2
+      LEFT JOIN team_accounts a ON a.id=(s.preferences->>'primaryId')::uuid AND a.workspace_id=w.id AND a.team_id IS NULL AND a.kind='model'
+      LEFT JOIN platform_credentials v ON v.id=(a.settings->'secret'->>'credentialId')::uuid AND v.workspace_id=w.id AND v.team_id IS NULL AND v.revoked_at IS NULL
+      WHERE w.id=$1 AND s.preferences->>'primaryId' IS NOT NULL`,
+      [owner.workspace.id, owner.userId],
+    )
+    return rows[0] ?? null
+  }
   async current(
     c: PoolClient,
     owner: TeamScope,

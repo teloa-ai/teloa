@@ -12,10 +12,12 @@ export const auxiliaryPlugin = {
     const models = new AuxiliaryModels(ctx)
     ctx.set('auxiliaryModels', models)
     const timer = setInterval(() => models.tick(), 350).unref()
-    ctx.on('dispose', async () => {
+    const stop = async () => {
       clearInterval(timer)
       await models.stop()
-    })
+    }
+    ctx.on('platform-stopping', stop)
+    ctx.on('dispose', stop)
   },
 }
 export const conversationAuxiliaryPlugin = {
@@ -38,10 +40,12 @@ export const conversationAuxiliaryPlugin = {
             pending = undefined
           })
     }, 350).unref()
-    ctx.on('dispose', async () => {
+    const stop = async () => {
       clearInterval(timer)
       await pending
-    })
+    }
+    ctx.on('platform-stopping', stop)
+    ctx.on('dispose', stop)
   },
 }
 

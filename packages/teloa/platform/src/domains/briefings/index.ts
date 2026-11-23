@@ -60,9 +60,11 @@ export const briefingsPlugin = {
           pending = undefined
         })
     }, 750).unref()
-    ctx.on('dispose', async () => {
+    const stop = async () => {
       clearInterval(timer)
       await pending
-    })
+    }
+    ctx.on('platform-stopping', stop)
+    ctx.on('dispose', stop)
   },
 }

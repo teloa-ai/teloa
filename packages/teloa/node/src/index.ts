@@ -38,7 +38,8 @@ import {
   teamActionCapability,
 } from '@teloa/protocol/node'
 import { readPrivateMemory } from './private-memory.ts'
-import { privateMemoryCapability } from '@teloa/protocol/node'
+import { NodeModelError, readPersonalModel } from './model.ts'
+import { personalModelCapability, privateMemoryCapability } from '@teloa/protocol/node'
 import { teamApplicationDriver } from './work-action.ts'
 import { collectionCapability } from '@teloa/protocol/node'
 import { backgroundRequest } from '@teloa/protocol'
@@ -73,6 +74,7 @@ export class TeloaNode {
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
   private privateMemoryOrigin: URL | undefined
+  private modelOrigin: URL | undefined
   private workOrigin: URL | undefined
   private readonly assignedControllers = new Map<string, AbortController>()
   private canStopAssigned = false
@@ -130,7 +132,9 @@ export class TeloaNode {
       versions: [protocolVersion],
       capabilities: [
         chatCapability,
-        ...(fileOrigin && !this.pairing.binding.teamId ? [privateMemoryCapability] : []),
+        ...(fileOrigin && !this.pairing.binding.teamId
+          ? [privateMemoryCapability, personalModelCapability]
+          : []),
         ...(this.operationDriver ? [operationCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [teamActionCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [collectionCapability] : []),
@@ -176,6 +180,9 @@ export class TeloaNode {
       this.active = socket
       this.transfers.attach(fileOrigin)
       this.collector.attach(fileOrigin)
+      this.modelOrigin = challenge.capabilities.includes(personalModelCapability)
+        ? fileOrigin
+        : undefined
       this.privateMemoryOrigin = challenge.capabilities.includes(privateMemoryCapability)
         ? fileOrigin
         : undefined
@@ -206,6 +213,7 @@ export class TeloaNode {
         this.transfers.detach()
         this.collector.detach()
         this.privateMemoryOrigin = undefined
+        this.modelOrigin = undefined
         this.workOrigin = undefined
         this.applicationOrigin = undefined
       }
@@ -457,6 +465,7 @@ export class TeloaNode {
             conversationId: input.conversationId,
             inputMessageId: input.inputMessageId,
             replyMessageId: input.replyMessageId,
+            ...(input.modelAccountId ? { modelAccountId: input.modelAccountId } : {}),
             text,
           })
         }
@@ -535,6 +544,17 @@ export class TeloaNode {
           )
         : null
       const sources = memory?.sourceKeys ?? []
+      const model = input.modelAccountId
+        ? await readPersonalModel(
+            this.modelOrigin,
+            this.journal.key,
+            this.pairing,
+            command,
+            input.conversationId,
+            input.modelAccountId,
+            controller.signal,
+          )
+        : undefined
       const nativeSessionId = this.journal.scopedSession(
         this.pairing.binding,
         input.conversationId,
@@ -550,6 +570,7 @@ export class TeloaNode {
             input.text
           : input.text,
         signal: controller.signal,
+        ...(model ? { model } : {}),
         ...(nativeSessionId ? { nativeSessionId } : {}),
         onSession: (nativeId) =>
           this.journal.bindSession(
@@ -585,12 +606,15 @@ export class TeloaNode {
         this.record(id, { kind: 'messageCommitted', messageId: input.replyMessageId, text })
         this.record(id, { kind: 'completed' })
       }
-    } catch {
+    } catch (error) {
       this.record(
         id,
         controller.signal.aborted
           ? { kind: 'cancelled' }
-          : { kind: 'failed', reason: 'assistant_turn_failed' },
+          : {
+              kind: 'failed',
+              reason: error instanceof NodeModelError ? error.message : 'assistant_turn_failed',
+            },
       )
     } finally {
       this.jobs.delete(id)

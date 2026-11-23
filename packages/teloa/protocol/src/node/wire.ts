@@ -76,6 +76,7 @@ const command = z.strictObject({
       conversationId: id,
       inputMessageId: id,
       replyMessageId: id,
+      modelAccountId: id.optional(),
       text: z.string().min(1),
     }),
     z.strictObject({ kind: z.literal('cancel') }),
@@ -89,6 +90,7 @@ const command = z.strictObject({
       conversationId: id,
       inputMessageId: id,
       replyMessageId: id,
+      modelAccountId: id.optional(),
       file: fileRefSchema,
     }),
     z.strictObject({

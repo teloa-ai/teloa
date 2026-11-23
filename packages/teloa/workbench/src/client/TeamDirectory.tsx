@@ -276,7 +276,12 @@ export default function TeamDirectory({
                   </ul>
                 )}
                 {(['account', 'model', 'connection', 'collector'] as const)
-                  .filter((k) => r.missing.includes('binding:' + k) || k in r.bindings)
+                  .filter(
+                    (k) =>
+                      r.missing.includes('binding:' + k) ||
+                      k in r.bindings ||
+                      (k === 'model' && r.inheritedModelId),
+                  )
                   .map((k) => (
                     <label key={k}>
                       {bindingNames[k]}{' '}
@@ -285,18 +290,27 @@ export default function TeamDirectory({
                         disabled={busy}
                         value={r.bindings[k] ?? ''}
                         onChange={(e) => {
-                          if (e.target.value)
+                          if (e.target.value || k === 'model')
                             void mutate(prefix + '/resources/' + r.id + '/bindings', 'PUT', {
                               type: k,
-                              reference: e.target.value,
+                              reference: e.target.value || null,
                             })
                         }}
                       >
-                        <option value="" />
+                        <option value="">
+                          {k === 'model'
+                            ? [
+                                t('workspaceModel.inherit'),
+                                accounts.find((a) => a.id === r.inheritedModelId)?.name,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')
+                            : ''}
+                        </option>
                         {accounts
-                          .filter((a) => a.kind === k && a.active)
+                          .filter((a) => a.kind === k && (a.active || a.id === r.bindings[k]))
                           .map((a) => (
-                            <option key={a.id} value={a.id}>
+                            <option key={a.id} value={a.id} disabled={!a.active}>
                               {a.name}
                             </option>
                           ))}

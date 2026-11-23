@@ -13,6 +13,8 @@ import {
   type ReferencedEvent,
 } from '@teloa/protocol/node'
 import type { Database } from '../storage/index.ts'
+import type { WorkspaceModelSettings } from '../models/index.ts'
+export { personalInput } from './personal-input.ts'
 import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
@@ -25,6 +27,7 @@ type Ack = Extract<ControlFrame, { type: 'ack' }>
 type Delta = Extract<ControlFrame, { type: 'messageDelta' }>
 type Snapshot = Extract<ControlFrame, { type: 'snapshot' }>
 interface RunRow {
+  model_account_id: string | null
   task_id: string | null
   id: string
   conversation_id: string
@@ -53,6 +56,7 @@ function response(row: RunRow) {
     state: row.state,
     through: Number(row.through_seq),
     reviewReason: row.review_reason,
+    modelAccountId: row.model_account_id,
   }
 }
 export interface ExecutionUpdate {
@@ -66,9 +70,11 @@ export class Executions {
   readonly updates = new EventEmitter<{ update: [ExecutionUpdate] }>()
   private readonly db: Database
   private readonly files: FileStore
-  constructor(db: Database, files: FileStore) {
+  private readonly models: WorkspaceModelSettings
+  constructor(db: Database, files: FileStore, models: WorkspaceModelSettings) {
     this.db = db
     this.files = files
+    this.models = models
   }
   async start(
     scope: Scope,
@@ -76,7 +82,7 @@ export class Executions {
     requestId: string,
     text: string,
     requested: string | null,
-    resolve: (client: PoolClient) => Promise<Binding>,
+    resolve: (client: PoolClient, modelId: string | null) => Promise<Binding>,
   ) {
     return this.db.transaction(async (client) => {
       await requireConversation(client, scope, conversationId)
@@ -94,7 +100,10 @@ export class Executions {
           throw new HttpError(409, 'request_conflict')
         return response(prior)
       }
-      const target = await resolve(client)
+      const primary = await this.models.primary(client, scope)
+      if (primary && !primary.available) throw new HttpError(409, 'execution_model_unavailable')
+      const modelId = primary?.id ?? null
+      const target = await resolve(client, modelId)
       // Lock the real binding through admission so revocation cannot race ownership validation.
       const bound = await client.query(
         `SELECT node_id FROM node_bindings WHERE node_id=$1 AND owner_id=$2 AND workspace_id=$3
@@ -115,6 +124,7 @@ export class Executions {
           conversationId,
           inputMessageId: inputId,
           replyMessageId: replyId,
+          ...(modelId ? { modelAccountId: modelId } : {}),
           text,
         },
       }
@@ -127,9 +137,9 @@ export class Executions {
         text,
       })
       const row = await client.query<RunRow>(
-        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-        [id, conversationId, requestId, target.nodeId, requested, inputId, replyId],
+        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [id, conversationId, requestId, target.nodeId, requested, inputId, replyId, modelId],
       )
       try {
         encodeControl(command)
@@ -148,6 +158,7 @@ export class Executions {
           conversationId,
           inputMessageId: inputId,
           replyMessageId: replyId,
+          ...(modelId ? { modelAccountId: modelId } : {}),
           file,
         }
       }
@@ -190,6 +201,7 @@ export class Executions {
     allowOperation = true,
     allowTeamWork = false,
     allowTeamAction = false,
+    allowPersonalModel = false,
   ): Promise<ControlFrame | undefined> {
     return this.db.transaction(async (client) => {
       const run = await this.locked(client, b, id)
@@ -203,6 +215,23 @@ export class Executions {
         }>('SELECT * FROM execution_commands WHERE execution_id=$1 ORDER BY id LIMIT 1', [id])
       ).rows[0]
       if (!row) return
+      if (run.model_account_id && !allowPersonalModel) {
+        // A reconnect to an older Node must never emit a command it would run on a different model.
+        if (!row.first_dispatch && run.review_reason !== 'node_model_capability_required') {
+          await client.query(
+            "UPDATE executions SET state='queued',review_reason='node_model_capability_required' WHERE id=$1",
+            [id],
+          )
+          await appendWorkbenchChange(client, b.workspaceId, {
+            kind: 'executionChanged',
+            conversationId: run.conversation_id,
+            executionId: id,
+            state: 'queued',
+          })
+        }
+        if (!row.first_dispatch || knownByNode) return
+        return { type: 'reconcile', executionId: id, through: Number(run.through_seq) }
+      }
       if (
         (row.payload.action.kind === 'prepareOperation' &&
           !(row.payload.action.route === 'team' ? allowTeamAction : allowOperation)) ||
@@ -210,6 +239,8 @@ export class Executions {
       )
         return
       if (!row.first_dispatch) {
+        if (run.review_reason === 'node_model_capability_required')
+          await client.query('UPDATE executions SET review_reason=NULL WHERE id=$1', [id])
         await client.query('UPDATE execution_commands SET first_dispatch=now() WHERE id=$1', [
           row.id,
         ])
@@ -395,6 +426,7 @@ export class Executions {
           if (run.task_id && !teamStopped && !['started', 'progress'].includes(data.kind))
             throw new ControlError('operation_receipt_required')
           run.state = data.kind === 'started' || data.kind === 'progress' ? 'running' : data.kind
+          if (data.kind === 'failed') run.review_reason = data.reason
           await appendWorkbenchChange(client, b.workspaceId, {
             kind: 'executionChanged',
             conversationId: run.conversation_id,
@@ -407,8 +439,8 @@ export class Executions {
       }
       if (applied.length)
         await client.query(
-          "UPDATE executions SET through_seq=$2,state=$3,review_reason=CASE WHEN $3='needs-review' THEN review_reason END WHERE id=$1",
-          [run.id, through, run.state],
+          "UPDATE executions SET through_seq=$2,state=$3,review_reason=CASE WHEN $3='failed' THEN $4 WHEN $3='needs-review' THEN review_reason END WHERE id=$1",
+          [run.id, through, run.state, run.review_reason],
         )
       return { run, through, applied }
     })
@@ -431,8 +463,8 @@ declare module 'cordis' {
   }
 }
 export const executionsPlugin = {
-  inject: ['database', 'files'],
+  inject: ['database', 'files', 'workspaceModels'],
   apply(ctx: Context) {
-    ctx.set('executions', new Executions(ctx.database, ctx.files))
+    ctx.set('executions', new Executions(ctx.database, ctx.files, ctx.workspaceModels))
   },
 }

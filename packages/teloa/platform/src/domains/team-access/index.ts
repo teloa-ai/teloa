@@ -19,12 +19,14 @@ export const teamAccessPlugin = {
     identity: { required: true },
     http: { required: true },
     teamResources: { required: true },
+    workspaceModels: { required: true },
     nodes: { required: false },
   },
   apply(ctx: Context) {
     const access = new TeamAccess(
       ctx.database,
       ctx.teamResources,
+      ctx.workspaceModels,
       (id) => ctx.nodes?.online(id) ?? false,
       (client, owner, employeeId) => ctx.parallel('employee-paused', client, owner, employeeId),
     )
