@@ -100,6 +100,15 @@ test(
     const browser = await firefox.launch()
     closePeers(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1360, height: 900 } })
+    const publicReviewCalls = []
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (
+        /market-reviews|\/reviews(?:\/|$)|\/account\/connect\//.test(url.pathname) ||
+        url.host === 'market.teloa.ai'
+      )
+        publicReviewCalls.push(url.host + url.pathname)
+    })
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     const catalog = () => json('GET', '/api/catalog/teams')
@@ -139,6 +148,7 @@ test(
     await page.getByRole('searchbox').fill(featured.id)
     await page.locator('[data-teloa-catalog-entry="' + featured.id + '"] button').click()
     await page.getByRole('heading', { name: featured.title['zh-CN'], exact: true }).waitFor()
+    assert.equal(await page.locator('[data-teloa-reviews]').count(), 0)
     assert.equal(await page.getByRole('button', { name: '添加', exact: true }).isDisabled(), true)
     await page.getByText(/仅供浏览/).waitFor()
     assert.deepEqual(hits, [])
@@ -253,6 +263,7 @@ test(
     signature = Buffer.alloc(64)
     await rejected(await refresh(), 422, 'catalog_signature_invalid')
     assert.deepEqual((await catalog()).market, listing.market)
+    assert.deepEqual(publicReviewCalls, [])
     assert.deepEqual(errors, [])
   },
 )

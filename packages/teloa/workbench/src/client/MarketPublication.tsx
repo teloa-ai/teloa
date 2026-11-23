@@ -6,6 +6,8 @@ import { MarketTeamCard } from './MarketDirectoryLayout.tsx'
 import type { MarketBrowseKind } from './MarketModuleNavigation.tsx'
 import css from './MarketPage.module.css'
 import rows from './MarketUnifiedList.module.css'
+import { PublicationReviews } from './market-reviews/PublicationReviews.tsx'
+import type { MarketReviewAccess } from './market-reviews/port.ts'
 
 const categories: Record<string, MarketBrowseKind> = {
   solution: 'teams',
@@ -99,10 +101,12 @@ export function MarketPublicationDetail({
   entry,
   back,
   add,
+  reviews,
 }: {
   entry: MarketListing
   back: () => void
   add: () => void
+  reviews?: MarketReviewAccess
 }) {
   const { t, locale } = useI18n()
   return (
@@ -133,6 +137,7 @@ export function MarketPublicationDetail({
           {t('market.primary.add')}
         </button>
       </header>
+      <PublicationReviews entryId={entry.id} access={reviews} />
     </>
   )
 }
