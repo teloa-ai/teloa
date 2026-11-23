@@ -9,6 +9,7 @@ import {
 import { HttpError, jsonBody } from '../http/index.ts'
 import { sendEvidence } from '../evidence/index.ts'
 import { ArtifactPublications } from './store.ts'
+import { mountPublicationRules } from './rule-routes.ts'
 import { preparePublication } from './sources.ts'
 
 export const publicationsPlugin = {
@@ -25,6 +26,7 @@ export const publicationsPlugin = {
   ],
   apply(ctx: Context) {
     const publications = new ArtifactPublications(ctx)
+    mountPublicationRules(ctx, publications)
     const root = '/api/publications'
     ctx.http.route(ctx, 'GET', root + '/targets', async ({ request }) => {
       const owner = await ctx.identity.require(request)

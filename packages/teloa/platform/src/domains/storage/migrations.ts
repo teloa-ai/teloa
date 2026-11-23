@@ -759,6 +759,26 @@ const migrations = [
    CREATE TABLE group_side_returns(group_id uuid NOT NULL REFERENCES discussion_groups,request_id uuid NOT NULL,
      side_id uuid NOT NULL REFERENCES side_chats,proof text NOT NULL,message_id uuid NOT NULL UNIQUE,
      PRIMARY KEY(group_id,request_id),FOREIGN KEY(group_id,message_id) REFERENCES discussion_messages(group_id,id));`,
+  `CREATE TABLE project_publication_rules(id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,owner_id uuid NOT NULL REFERENCES deployment_users,
+     revision integer NOT NULL,project_id uuid NOT NULL REFERENCES projects,enabled boolean NOT NULL,definition jsonb NOT NULL);
+   CREATE UNIQUE INDEX enabled_project_publication_target ON project_publication_rules(project_id,(definition->'target'->>'kind'),(definition->'target'->>'id')) WHERE enabled;
+   CREATE TABLE project_publication_rule_versions(rule_id uuid NOT NULL REFERENCES project_publication_rules,revision integer NOT NULL,definition jsonb NOT NULL,PRIMARY KEY(rule_id,revision));
+   CREATE TABLE project_publication_requests(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,signature text NOT NULL,receipt jsonb NOT NULL,PRIMARY KEY(workspace_id,request_id));
+   CREATE TABLE project_publication_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),rule_id uuid NOT NULL,revision integer NOT NULL,
+     report_id uuid NOT NULL REFERENCES work_report_versions,state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','failed','cancelled','completed')),
+     attempts integer NOT NULL DEFAULT 0,reason text,publication_id uuid UNIQUE REFERENCES artifact_publications,updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),FOREIGN KEY(rule_id,revision) REFERENCES project_publication_rule_versions,UNIQUE(rule_id,report_id));
+   CREATE INDEX pending_project_publications ON project_publication_jobs(created_at,id) WHERE state='pending';
+   CREATE FUNCTION queue_accepted_project_publication() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+     INSERT INTO project_publication_jobs(rule_id,revision,report_id)
+     SELECT r.id,r.revision,NEW.report_id FROM work_report_versions v JOIN work_briefs b ON b.id=v.brief_id
+       JOIN project_publication_rules r ON r.project_id=b.project_id AND r.enabled
+       WHERE v.id=NEW.report_id ON CONFLICT(rule_id,report_id) DO NOTHING;
+     RETURN NEW;
+   END $$;
+   CREATE TRIGGER accepted_project_publication AFTER INSERT ON work_report_decisions FOR EACH ROW
+     WHEN (NEW.decision='accept') EXECUTE FUNCTION queue_accepted_project_publication();`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -12,7 +12,7 @@ import { canonicalJson, sha256, type FileRef } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 
-async function destination(c: PoolClient, owner: TeamScope, target: PublicationTarget) {
+export async function destination(c: PoolClient, owner: TeamScope, target: PublicationTarget) {
   if (target.kind === 'team') {
     await requireFormalTeam(c, owner, target.id)
     const team = await c.query<{ name: string }>(

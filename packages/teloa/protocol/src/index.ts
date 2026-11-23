@@ -288,6 +288,7 @@ export {
   type WorkbenchBriefing,
 } from './workbench/briefings.ts'
 export * from './records/publications.ts'
+export * from './records/publication-rules.ts'
 
 export * from './workbench/working-files.ts'
 export * from './workbench/side-chats.ts'

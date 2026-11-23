@@ -5,6 +5,7 @@ import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { type DirectoryOwner, useWorkChanges } from '../work/directory-data.ts'
 import { originId, publicationLink, usePublicationRequests } from './publication-requests.ts'
+import { ArtifactPublicationRules } from './ArtifactPublicationRules.tsx'
 import { PublishedCopy } from './PublishedCopy.tsx'
 import css from './ArtifactPublicationPanel.module.css'
 
@@ -201,6 +202,16 @@ export function ArtifactPublicationDirectory({
         </>
       ) : (
         <RequestStatus error={list.error} />
+      )}
+      {!employee && (
+        <ArtifactPublicationRules
+          key={owner.workspace.id + ':' + owner.sessionId}
+          owner={owner}
+          revision={revision}
+          refresh={refresh}
+          team={team}
+          targets={targeted.data?.items ?? []}
+        />
       )}
       {selected && (
         <ContextDrawer
