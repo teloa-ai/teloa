@@ -1,0 +1,67 @@
+.settingsDrawer.settingsDrawer {
+  width: min(720px, 100vw);
+}
+.settingsDrawer .detailsBody {
+  padding: 0;
+}
+.settingsLayout:not([hidden]) {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  min-height: 100%;
+}
+.settingsNav {
+  padding: 16px 10px;
+  border-right: 1px solid var(--teloa-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.settingsNav button {
+  font: inherit;
+  text-align: left;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--teloa-muted);
+  cursor: pointer;
+}
+.settingsNav button[aria-current='page'] {
+  color: var(--teloa-text);
+  background: var(--teloa-selected);
+  font-weight: 500;
+}
+.settingsPanel {
+  min-width: 0;
+  padding: 20px;
+}
+.settingsPanel h2 {
+  font-size: var(--teloa-font-section);
+  margin: 0 0 10px;
+}
+.settingsHint {
+  font-size: var(--teloa-font-control);
+  line-height: var(--teloa-leading-body);
+  color: var(--teloa-muted);
+}
+.settingsPanel [hidden] {
+  display: none;
+}
+@media (max-width: 600px) {
+  .settingsLayout:not([hidden]) {
+    display: block;
+  }
+  .settingsNav {
+    border-right: 0;
+    border-bottom: 1px solid var(--teloa-border);
+    flex-direction: row;
+    overflow: auto;
+  }
+  .settingsNav button {
+    white-space: nowrap;
+    flex: none;
+  }
+  .settingsPanel {
+    padding: 18px;
+  }
+}

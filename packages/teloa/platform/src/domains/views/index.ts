@@ -1,12 +1,20 @@
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import { versionKey, type TeamResource, type BusinessViewPage } from '@teloa/protocol'
+import {
+  versionKey,
+  presentedResource,
+  type PresentationSettings,
+  type TeamResource,
+  type BusinessViewPage,
+} from '@teloa/protocol'
 import type { TeamScope } from '../teams/index.ts'
 import type { Adopted } from '../resources/index.ts'
 import { HttpError } from '../http/index.ts'
 import { recordConditions } from '../records/index.ts'
 
 type Options = {
+  viewRevision?: number | null
+  typeRevision?: number | null
   employee: string | null
   through: string | null
   before: string | null
@@ -27,7 +35,47 @@ function options(url: URL): Options {
     limit > 100
   )
     throw new HttpError(400, 'invalid_view_page')
-  return { employee: url.searchParams.get('asEmployee'), through, before, limit }
+  function revision(name: string) {
+    const value = url.searchParams.get(name)
+    if (value === null) return null
+    if (!/^(0|[1-9]\d{0,9})$/.test(value) || Number(value) > 2147483647)
+      throw new HttpError(400, 'invalid_presentation_revision')
+    return Number(value)
+  }
+  return {
+    employee: url.searchParams.get('asEmployee'),
+    through,
+    before,
+    limit,
+    viewRevision: revision('viewRevision'),
+    typeRevision: revision('typeRevision'),
+  }
+}
+async function displayAt(
+  client: PoolClient,
+  row: Adopted,
+  revision?: number | null,
+): Promise<Adopted> {
+  let settings = row.settings
+  if (revision != null && revision !== row.settingsRevision) {
+    if (revision === 0) settings = null
+    else {
+      const previous = (
+        await client.query<{ settings: PresentationSettings | null }>(
+          'SELECT settings FROM team_resource_presentations WHERE resource_id=$1 AND revision=$2',
+          [row.id, revision],
+        )
+      ).rows[0]
+      if (!previous) throw new HttpError(404, 'presentation_revision_missing')
+      settings = previous.settings
+    }
+  }
+  return {
+    ...row,
+    settings,
+    settingsRevision: revision ?? row.settingsRevision,
+    resource: presentedResource(row.resource, settings),
+  }
 }
 function resolved(resources: Adopted[], from: TeamResource, alias: string) {
   const ref = from.dependencies.find((d) => d.name === alias)?.resource
@@ -120,18 +168,35 @@ export class BusinessViews {
     client: PoolClient,
     team: string,
     resources: Adopted[],
-    item: Adopted,
+    adopted: Adopted,
     input: Options,
     through: string,
   ) {
+    if (
+      adopted.resource.kind === 'record-type' &&
+      input.viewRevision != null &&
+      input.typeRevision != null &&
+      input.viewRevision !== input.typeRevision
+    )
+      throw new HttpError(400, 'invalid_presentation_revision')
+    const item = await displayAt(
+      client,
+      adopted,
+      input.viewRevision ?? (adopted.resource.kind === 'record-type' ? input.typeRevision : null),
+    )
     const resource = item.resource
     if (resource.kind !== 'business-view' && resource.kind !== 'record-type')
       throw new HttpError(404, 'view_not_found')
-    const type =
+    const sourceType =
       resource.kind === 'record-type'
         ? item
         : resolved(resources, resource, resource.definition.recordType)
-    if (type?.resource.kind !== 'record-type') throw new HttpError(409, 'view_record_type_missing')
+    if (!sourceType) throw new HttpError(409, 'view_record_type_missing')
+    const type =
+      resource.kind === 'record-type'
+        ? item
+        : await displayAt(client, sourceType, input.typeRevision)
+    if (type.resource.kind !== 'record-type') throw new HttpError(409, 'view_record_type_missing')
     const columnTitles = Object.fromEntries(
       type.resource.definition.fields.map((f) => [f.key, f.title]),
     )
@@ -198,6 +263,8 @@ export class BusinessViews {
     const incomplete = pendingInputs.length > 0 || sourceCoverage.state !== 'covered'
     return {
       viewId: item.id,
+      viewRevision: item.settingsRevision,
+      typeRevision: type.settingsRevision,
       versionId: item.versionId,
       title: resource.title,
       columns: view.columns,
@@ -226,8 +293,12 @@ export class BusinessViews {
       if (!item || item.resource.kind !== kind) throw new HttpError(404, 'view_not_found')
       if (item.resource.kind !== 'dashboard')
         return this.read(client, team, resources, item, input, through)
+      if (input.viewRevision != null || input.typeRevision != null)
+        throw new HttpError(400, 'invalid_presentation_revision')
+      const configuredCards =
+        item.settings?.kind === 'dashboard' ? item.settings.cards : item.resource.definition.cards
       const cards = []
-      for (const card of item.resource.definition.cards) {
+      for (const card of configuredCards) {
         const target = resolved(resources, item.resource, card.view)
         if (!target) throw new HttpError(409, 'dashboard_view_missing')
         const view = await this.read(

@@ -118,6 +118,8 @@ export function BusinessLedger({
     id
       ? scopePath(prefix + (view ? '/views/' : '/record-types/') + id, employee, {
           through: route.get('through'),
+          viewRevision: route.get('viewRevision'),
+          typeRevision: route.get('typeRevision'),
           before: route.get('before'),
         })
       : null,
@@ -151,6 +153,11 @@ export function BusinessLedger({
     )
   if (!query.data) return <RequestStatus error={query.error} />
   const page = query.data
+  const pin = {
+    through: page.through,
+    viewRevision: String(page.viewRevision),
+    typeRevision: String(page.typeRevision),
+  }
   const workColumn = page.rows.some((r) => r.work !== undefined)
   return (
     <section className={css.page} aria-label={page.title} data-business-ledger={id}>
@@ -158,7 +165,16 @@ export function BusinessLedger({
         <h2>{page.title}</h2>
         <button
           type="button"
-          onClick={() => navigate(route, { view: null, type: null, through: null, before: null })}
+          onClick={() =>
+            navigate(route, {
+              view: null,
+              type: null,
+              through: null,
+              before: null,
+              viewRevision: null,
+              typeRevision: null,
+            })
+          }
         >
           <ArrowLeft size={14} />
           {view ? t('business.dashboards.back') : t('business.ledger.backDirectory')}
@@ -191,7 +207,7 @@ export function BusinessLedger({
                     onClick={() =>
                       navigate(route, {
                         team: team.id,
-                        through: page.through,
+                        ...pin,
                         record: r.recordId,
                         version: r.recordVersionId,
                         fact: r.factId,
@@ -222,7 +238,7 @@ export function BusinessLedger({
                             href={directoryLink('tasks', {
                               team: team.id,
                               item: w.taskId,
-                              through: page.through,
+                              ...pin,
                               report: w.reportVersion?.toString(),
                             })}
                           >
@@ -238,7 +254,7 @@ export function BusinessLedger({
                                 href={directoryLink('tasks', {
                                   team: team.id,
                                   item: w.followUpId,
-                                  through: page.through,
+                                  ...pin,
                                 })}
                               >
                                 {t('delivery.followUp')}
@@ -262,10 +278,7 @@ export function BusinessLedger({
         </button>
       )}
       {page.nextBefore && (
-        <button
-          type="button"
-          onClick={() => navigate(route, { through: page.through, before: page.nextBefore })}
-        >
+        <button type="button" onClick={() => navigate(route, { ...pin, before: page.nextBefore })}>
           {t('business.records.more')}
         </button>
       )}

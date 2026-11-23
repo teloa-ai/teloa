@@ -24,6 +24,7 @@ import {
 } from './MarketPublication.tsx'
 import { IndustryResourceBrowser } from './IndustryResourceBrowser.tsx'
 import { PackageRulePreview } from './work/handoffs/RuleDetails.tsx'
+import { PackagePresentations } from './presentation/Summary.tsx'
 import { teamApi, teamRequest } from './teams-client.ts'
 import css from './MarketPage.module.css'
 import rows from './MarketUnifiedList.module.css'
@@ -377,6 +378,10 @@ export default function TeamMarket({ owner }: { owner: string }) {
                                     </p>
                                   ))}
                                   <PackageRulePreview rules={preview.handoffs} />
+                                  <PackagePresentations
+                                    items={preview.presentations}
+                                    resources={preview.resources}
+                                  />
                                   {preview.missing.map((m, i) => (
                                     <p key={i}>
                                       {c('待绑定', 'Binding required')} · {m.resource.key}{' '}

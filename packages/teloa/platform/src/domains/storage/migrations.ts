@@ -811,6 +811,12 @@ const migrations = [
     workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,signature text NOT NULL,revision integer NOT NULL,
     PRIMARY KEY(workspace_id,request_id));
    ALTER TABLE work_turns ADD COLUMN owner_basics jsonb;`,
+  `CREATE TABLE team_resource_presentations(
+    resource_id uuid NOT NULL REFERENCES team_resources,revision integer NOT NULL CHECK(revision>0),
+    settings jsonb,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),PRIMARY KEY(resource_id,revision));
+   CREATE TABLE team_presentation_receipts(
+    resource_id uuid NOT NULL REFERENCES team_resources,request_id uuid NOT NULL,signature text NOT NULL,revision integer NOT NULL,
+    PRIMARY KEY(resource_id,request_id));`,
 ]
 
 export async function migrate(client: PoolClient) {

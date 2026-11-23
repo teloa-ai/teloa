@@ -37,6 +37,7 @@ import { SIDE_CHAT_ROWS } from './side-chats.ts'
 import { APPROVAL_DELEGATION_ROWS } from './approval-delegations.ts'
 import { RESOURCE_DRAFT_ROWS } from './resource-drafts.ts'
 import { OWNER_PROFILE_ROWS } from './owner-profile.ts'
+import { TEAM_PRESENTATION_ROWS } from './team-presentation.ts'
 import { TERMINAL_ROWS } from './terminals.ts'
 import { COMPANION_ROWS } from './companion.ts'
 import { NODE_ENROLLMENT_ROWS } from './node-enrollment.ts'
@@ -2234,6 +2235,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...APPROVAL_DELEGATION_ROWS,
   ...RESOURCE_DRAFT_ROWS,
   ...OWNER_PROFILE_ROWS,
+  ...TEAM_PRESENTATION_ROWS,
   ...TERMINAL_ROWS,
   ...NODE_ENROLLMENT_ROWS,
   ...COMPANION_ROWS,

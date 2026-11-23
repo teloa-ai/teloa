@@ -2,6 +2,8 @@ import {
   teamPackage,
   versionKey,
   resourceKey,
+  presentationFits,
+  type PresentationSettings,
   type ResourceRef,
   type TeamPackage,
   type TeamResource,
@@ -10,7 +12,11 @@ import {
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 
-export type ResourceVersion = { resource: TeamResource; digest: string }
+export type ResourceVersion = {
+  resource: TeamResource
+  digest: string
+  settings?: PresentationSettings
+}
 export type ParsedPackage = {
   manifest: TeamPackage
   digest: string
@@ -85,7 +91,7 @@ function checkAliases(r: TeamResource) {
 }
 export function validateHandoffRules(
   rules: TeamHandoffRule[],
-  resources: Map<string, ResourceVersion>,
+  resources: ReadonlyMap<string, Pick<ResourceVersion, 'resource'>>,
 ) {
   const seen = new Set<string>()
   for (const rule of rules) {
@@ -141,6 +147,16 @@ export function parseTeamDocument(document: string): ParsedPackage {
     done.add(key)
   }
   for (const key of resources.keys()) visit(key)
+  for (const { resource, settings } of manifest.presentations ?? []) {
+    const entry = resources.get(versionKey(resource))
+    if (
+      !entry ||
+      entry.settings ||
+      !presentationFits(entry.resource, settings, (ref) => resources.get(versionKey(ref))?.resource)
+    )
+      invalid('invalid_team_presentation')
+    entry.settings = settings
+  }
   validateHandoffRules(manifest.handoffs ?? [], resources)
   return { manifest, resources, digest: sha256(document) }
 }

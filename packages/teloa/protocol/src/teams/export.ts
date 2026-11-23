@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { materialId } from '../materials/index.ts'
-import { teamPackage, type TeamResource, type TeamHandoffRule } from './definitions.ts'
+import {
+  teamPackage,
+  type TeamResource,
+  type TeamHandoffRule,
+  type PortablePresentation,
+} from './definitions.ts'
 
 export const exportMaterialEdition = z.strictObject({
   documentId: materialId,
@@ -20,6 +25,7 @@ export type TeamExportInput = z.infer<typeof teamExportInput>
 export type ExportMaterialEdition = z.infer<typeof exportMaterialEdition>
 export type ExportMaterialOption = ExportMaterialEdition & { title: string; digest: string }
 export interface TeamExportPreview {
+  presentations?: PortablePresentation[]
   handoffs?: TeamHandoffRule[]
   source: string
   key: string

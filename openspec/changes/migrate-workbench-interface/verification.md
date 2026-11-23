@@ -194,3 +194,7 @@ W03、C03 的原待办抽屉和参数预览接入了本人委托。Firefox 实�
 ## S02 个人资料和私人记忆入口
 
 2026-11-23。保留原 `PersonalProfileSettings` 的名称与头像并排布局、设置表单和保存反馈。Firefox 在 1320 × 860 编辑和取消基本设置，核对另一页先保存的字段，刷新后再次打开个人资料。工作语言是给助手和员工的偏好。界面语言、主题与快捷键继续在 S02 核对。[桌面设置截图](evidence/skeleton-screens/current-owner-profile.png) · [员工执行与私人记忆联验](../integrate-community-backend/verification.md#r06-本人基本设置与员工执行)
+
+## B05 已有团队的显示设置
+
+2026-11-23。「业务」复用原业务配置抽屉 `BusinessConfigurationSurface` 的宽度、设置导航与窄屏布局，手工表单复用原 `BusinessSetupManualEditor` 样式。Firefox 核对当前生效的卡片和本次修改，实际查看字段及所用视图，并在 390 × 844 设置筛选。桌面与手机均从原业务页面打开。[桌面卡片核对](evidence/skeleton-screens/current-team-presentation.png) · [手机筛选核对](evidence/skeleton-screens/current-team-presentation-mobile.png) · [设置历史与接收端](../integrate-community-backend/verification/team-presentations.md)

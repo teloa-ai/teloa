@@ -14,6 +14,7 @@ import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import css from './BusinessBuilderPanel.module.css'
 import fields from './BusinessSetupManualEditor.module.css'
 import { DefinitionPreview } from './DefinitionPreview.tsx'
+import { PackagePresentations } from '../presentation/Summary.tsx'
 
 function definitions(doc: string): TeamResource[] {
   try {
@@ -129,6 +130,7 @@ export function Preview({
               {t('resourceDraft.closePreview')}
             </button>
           </header>
+          <PackagePresentations items={preview.presentations} resources={preview.resources} />
           <IndustryResourceBrowser
             showCategories={false}
             resources={preview.resources.map((r) => ({ ...r, id: versionKey(r) }))}

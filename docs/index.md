@@ -7,6 +7,7 @@
 - 登录后的「工作台 → 总览」可续办任务、打开最近对话和查看自动化。直接在首页发送问题会进入个人助手主聊。「一起处理」打开当前待办。[首页与待办的操作样本](../openspec/changes/migrate-workbench-interface/evidence/skeleton-pages.md)
 - 从市场导入团队、绑定本团队的账号或授予员工工具权限，见[团队准备操作说明](teams/team-preparation.md)。
 - 从工作台或私人助手回复起草资源，核对记录字段、看板和依赖，再采用到指定团队，见[起草并采用团队资源](teams/resource-drafts.md)。
+- 调整正式团队的字段名称、视图筛选和看板卡片，见[修改一个团队的台账和看板](teams/team-display-settings.md)。
 - 在「需要你」核对员工的工具申请、设置代批条件和收回委托，见[让私人助手代批](teams/delegated-approvals.md)。
 - 在「设置 → 个人资料」调整助手与员工使用的[称呼、时区、工作语言和工作时间](teams/personal-settings.md)。
 - 在对话输入框选择业务团队、电脑或容器，再选实际目录，见[为对话选择团队和项目目录](teams/conversation-environments.md)。

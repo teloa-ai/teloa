@@ -19,6 +19,8 @@ export interface BusinessViewRow {
 }
 export interface BusinessViewPage {
   viewId: string
+  viewRevision: number
+  typeRevision: number
   versionId: string
   title: string
   columns: string[]

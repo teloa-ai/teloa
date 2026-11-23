@@ -113,6 +113,8 @@ export function BusinessDashboard({
               team: team.id,
               view: card.view.viewId,
               through: page.through,
+              viewRevision: String(card.view.viewRevision),
+              typeRevision: String(card.view.typeRevision),
               before: null,
             })
           const style = {

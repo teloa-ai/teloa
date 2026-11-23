@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from 'react'
 import { draftOrigin } from '../resource-drafts/links.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
-import type { TeamDetail } from '@teloa/protocol'
+import { presentedResource, type TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { BusinessDashboard } from './BusinessDashboard.tsx'
 import { BusinessLedger, RecordDetail } from './BusinessLedger.tsx'
@@ -11,7 +11,9 @@ import { useBusinessRead, RequestStatus } from './read.tsx'
 import css from './BusinessWorkspace.module.css'
 import { ExampleTeamActions } from '../TeamExample.tsx'
 import { TeamLifecycleActions } from './TeamLifecycleActions.tsx'
+import { Button } from '../conversation/primitives/Button.tsx'
 const TeamAuthoring = lazy(() => import('../resource-drafts/TeamAuthoring.tsx'))
+const TeamPresentation = lazy(() => import('../presentation/TeamPresentation.tsx'))
 
 export default function BusinessPage({
   owner,
@@ -45,6 +47,16 @@ export default function BusinessPage({
     true,
   )
   const employee = route.get('employee')
+  const [editingTeam, editTeam] = useState<string>()
+  const displayedTeam = team.data && {
+    ...team.data,
+    resources: team.data.resources.map((r) => ({
+      ...r,
+      resource: presentedResource(r.resource, r.settings),
+    })),
+  }
+  const displayRevision =
+    revision + (team.data?.resources.reduce((n, r) => n + (r.settingsRevision ?? 0), 0) ?? 0)
   const kinds = new Set(team.data?.resources.map((row) => row.resource.kind))
   const tabs = [
     ...(kinds.has('record-type') ? [{ key: 'data', label: t('business.section.data') }] : []),
@@ -204,6 +216,26 @@ export default function BusinessPage({
               {employee && team.data.archivedAt && (
                 <p role="status">{t('teamWork.archived.detail')}</p>
               )}
+              {!employee &&
+                !team.data.isExample &&
+                (kinds.has('record-type') ||
+                  kinds.has('dashboard') ||
+                  kinds.has('business-view')) && (
+                  <Button size="sm" variant="ghost" onClick={() => editTeam(team.data!.id)}>
+                    {t('presentation.settings')}
+                  </Button>
+                )}
+              {editingTeam === team.data.id && !employee && !team.data.isExample && (
+                <Suspense fallback={<RequestStatus />}>
+                  <TeamPresentation
+                    key={owner.sessionId + team.data.id}
+                    team={team.data}
+                    scope={owner.sessionId + ':' + team.data.id}
+                    changed={refreshTeams}
+                    close={() => editTeam(undefined)}
+                  />
+                </Suspense>
+              )}
               {tabs.length > 0 && (
                 <nav
                   data-workbench-navigation
@@ -249,19 +281,19 @@ export default function BusinessPage({
                   owner={owner}
                   onSessionRefresh={onSessionRefresh}
                   key={[id, employee, route.get('record')].join('/')}
-                  team={team.data}
+                  team={displayedTeam!}
                   route={route}
-                  revision={revision}
+                  revision={displayRevision}
                 />
               ) : section === 'data' ? (
-                <BusinessLedger team={team.data} route={route} revision={revision} />
+                <BusinessLedger team={displayedTeam!} route={route} revision={displayRevision} />
               ) : section === 'sources' && !employee ? (
                 <BusinessSources key={id} team={team.data} revision={revision} refresh={refresh} />
               ) : (
                 <BusinessDashboard
-                  team={team.data}
+                  team={displayedTeam!}
                   route={route}
-                  revision={revision}
+                  revision={displayRevision}
                   refresh={refresh}
                 />
               )}

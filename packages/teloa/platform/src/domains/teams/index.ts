@@ -110,6 +110,15 @@ export class Teams {
       origin,
       review,
       previous,
+      ...(resourcePlan.chosen.some((entry) => entry.settings)
+        ? {
+            presentations: resourcePlan.chosen.flatMap((entry) =>
+              entry.settings
+                ? [{ resource: reference(entry.resource), settings: entry.settings }]
+                : [],
+            ),
+          }
+        : {}),
       resources: resourcePlan.chosen.map(({ resource, digest }) => ({
         ...reference(resource),
         title: resource.title,

@@ -13,6 +13,7 @@ import { parseTeamDocument } from '../catalog/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { exportOptions, readDistributable } from '../materials/index.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
+import { reference } from '../resources/index.ts'
 
 const maxBytes = 900000
 
@@ -64,6 +65,9 @@ async function buildExport(
   }
   if (!resources.size) throw new HttpError(422, 'empty_team_package')
   const handoffs = await ctx.teamHandoffRules.portable(client, team)
+  const presentations = adopted.flatMap(({ resource, settings }) =>
+    settings ? [{ resource: reference(resource), settings }] : [],
+  )
   const manifest = {
     format: 'teloa.team/v1',
     source: 'community',
@@ -73,6 +77,7 @@ async function buildExport(
     description: input.description,
     resources: [...resources.keys()].sort().map((identity) => resources.get(identity)!),
     ...(handoffs.length ? { handoffs } : {}),
+    ...(presentations.length ? { presentations } : {}),
   }
   const document = canonicalJson(manifest) + '\n',
     parsed = parseTeamDocument(document)
@@ -85,6 +90,7 @@ async function buildExport(
     digest: parsed.digest,
     filename: manifest.key + '-' + manifest.version + '.teloa.json',
     ...(handoffs.length ? { handoffs } : {}),
+    ...(presentations.length ? { presentations } : {}),
     resources: [...parsed.resources.values()].map(({ resource, digest }) => ({
       ...resource,
       digest,

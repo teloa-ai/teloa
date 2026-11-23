@@ -1,4 +1,10 @@
-import type { ResourceRef, TeamResource, TeamHandoffRule } from './definitions.ts'
+import type {
+  ResourceRef,
+  TeamResource,
+  TeamHandoffRule,
+  PortablePresentation,
+  PresentationSettings,
+} from './definitions.ts'
 import type { TeamLifecycle } from './lifecycle.ts'
 export type TeamPreviewResource = ResourceRef & {
   digest: string
@@ -7,6 +13,7 @@ export type TeamPreviewResource = ResourceRef & {
   dependencies: TeamResource['dependencies']
 }
 export interface TeamPreview {
+  presentations?: PortablePresentation[]
   handoffs?: TeamHandoffRule[]
   source: string
   key: string
@@ -33,6 +40,8 @@ export interface TeamDetail extends TeamLifecycle {
     versionId: string
     digest: string
     resource: TeamResource
+    settings?: PresentationSettings | null
+    settingsRevision?: number
     enabled: boolean
   }[]
 }

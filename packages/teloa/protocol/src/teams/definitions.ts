@@ -45,6 +45,31 @@ const predicate = z.strictObject({
   operator: z.enum(['eq', 'ne', 'in', 'exists']),
   value: z.union([fieldValue, z.array(fieldValue).max(64)]),
 })
+const columns = z.array(key).max(64)
+const distinctBy = z.enum(['record', 'version'])
+const cards = z
+  .array(z.strictObject({ title, view: key, display: z.enum(['count', 'list', 'table']) }))
+  .min(1)
+  .max(64)
+export const presentationSettings = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('record-type'),
+    fields: z.array(z.strictObject({ key, title })).min(1).max(128),
+  }),
+  z.strictObject({
+    kind: z.literal('business-view'),
+    columns,
+    filters: z.array(predicate).max(64),
+    distinctBy,
+  }),
+  z.strictObject({ kind: z.literal('dashboard'), cards }),
+])
+export type PresentationSettings = z.infer<typeof presentationSettings>
+const portablePresentation = z.strictObject({
+  resource: resourceRef,
+  settings: presentationSettings,
+})
+export type PortablePresentation = z.infer<typeof portablePresentation>
 const steps = z.array(text).min(1).max(100)
 export type RecordPredicate = z.infer<typeof predicate>
 const tool = z.strictObject({
@@ -117,8 +142,8 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
     definition: z.strictObject({
       recordType: key,
       filters: z.array(predicate).max(64),
-      columns: z.array(key).max(64),
-      distinctBy: z.enum(['record', 'version']),
+      columns,
+      distinctBy,
       work: z
         .strictObject({
           plan: key,
@@ -143,12 +168,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
   z.strictObject({
     ...common,
     kind: z.literal('dashboard'),
-    definition: z.strictObject({
-      cards: z
-        .array(z.strictObject({ title, view: key, display: z.enum(['count', 'list', 'table']) }))
-        .min(1)
-        .max(64),
-    }),
+    definition: z.strictObject({ cards }),
   }),
   z.strictObject({
     ...common,
@@ -297,6 +317,7 @@ export const teamPackage = z.strictObject({
   format: z.literal('teloa.team/v1'),
   ...identity,
   resources: z.array(resourceDefinition).min(1).max(512),
+  presentations: z.array(portablePresentation).max(512).optional(),
   handoffs: z.array(teamHandoffRule).max(100).optional(),
 })
 export type TeamPackage = z.infer<typeof teamPackage>

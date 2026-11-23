@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { Context } from 'cordis'
-import { versionKey, resourceKey, type ResourceRef, type TeamResource } from '@teloa/protocol'
+import {
+  versionKey,
+  resourceKey,
+  defaultPresentation,
+  type PresentationSettings,
+  type ResourceRef,
+  type TeamResource,
+} from '@teloa/protocol'
+import { canonicalJson } from '@teloa/protocol/node'
 import type { ParsedPackage, ResourceVersion } from '../catalog/index.ts'
 import { HttpError } from '../http/index.ts'
 
@@ -11,6 +19,8 @@ export type Adopted = {
   digest: string
   version: string
   resource: TeamResource
+  settings: PresentationSettings | null
+  settingsRevision: number
   enabled: boolean
 }
 export type DependencyGap = { required: boolean; resource: ResourceRef; neededBy: ResourceRef }
@@ -31,8 +41,10 @@ export function reference(resource: ResourceRef): ResourceRef {
 async function adopted(client: PoolClient, teamId: string): Promise<Adopted[]> {
   return (
     await client.query<Adopted>(
-      `SELECT r.id,v.id AS "versionId",v.digest,v.version,v.definition AS resource,r.enabled
-  FROM team_resources r JOIN team_versions v ON v.id=r.version_id WHERE r.team_id=$1 ORDER BY r.source,r.kind,r.resource_key`,
+      `SELECT r.id,v.id AS "versionId",v.digest,v.version,v.definition AS resource,r.enabled,s.settings,coalesce(s.revision,0) AS "settingsRevision"
+  FROM team_resources r JOIN team_versions v ON v.id=r.version_id
+  LEFT JOIN LATERAL (SELECT revision,settings FROM team_resource_presentations WHERE resource_id=r.id ORDER BY revision DESC LIMIT 1) s ON true
+  WHERE r.team_id=$1 ORDER BY r.source,r.kind,r.resource_key`,
       [teamId],
     )
   ).rows
@@ -58,7 +70,12 @@ export class TeamResources {
         prior = existing.get(resourceKey(ref)),
         seen = chosen.get(resourceKey(ref))
       if (
-        (prior && (prior.version !== ref.version || (entry && prior.digest !== entry.digest))) ||
+        (prior &&
+          (prior.version !== ref.version ||
+            (entry && prior.digest !== entry.digest) ||
+            (entry?.settings &&
+              canonicalJson(prior.settings ?? defaultPresentation(prior.resource)) !==
+                canonicalJson(entry.settings)))) ||
         (seen && versionKey(seen.resource) !== key)
       ) {
         conflicts.set(key, ref)
@@ -134,6 +151,11 @@ export class TeamResources {
         resource.key,
       ],
     )
+    if (adopted.rowCount && entry.settings)
+      await client.query(
+        'INSERT INTO team_resource_presentations(resource_id,revision,settings) VALUES($1,1,$2)',
+        [adopted.rows[0]!.id, entry.settings],
+      )
     if (adopted.rowCount && resource.kind === 'employee-template')
       await client.query(
         'INSERT INTO team_employees(id,team_id,resource_id,identity_id,name) VALUES($1,$2,$3,$4,$5)',

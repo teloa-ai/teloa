@@ -451,3 +451,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 联验使用 PostgreSQL、Temporal Worker 和两台独立配对的测试 Node。平台派出员工执行后，本人再次改称呼才启动 Worker。员工提交的报告保留原称呼，员工端可见的个人设置只有四项。私人助手读到了单独登记的「关于你」，员工既无法经接口读取，也未在执行输入收到。模型回答由测试 Node 提供。[联验用例](../../../tests/community/owner-profile.test.mjs) · [用户操作](../../../docs/teams/personal-settings.md)
 
 相邻七项回归使用 `node --test --test-concurrency=1 tests/community/memory-boundaries.test.mjs tests/community/memory-browser.test.mjs tests/community/auxiliary-model.test.mjs tests/community/employee-working-directory.test.mjs`，覆盖资料撤权、原生会话失效、平台辅助模型和员工执行目录。
+
+## R06 单个团队的配置
+
+[两个团队和独立接收端的实测](verification/team-presentations.md)覆盖正式团队配置、看板下钻、撤权、设置历史及跨部署导入。资源新增与采用、部署内个人设置另有各自的联验记录。
