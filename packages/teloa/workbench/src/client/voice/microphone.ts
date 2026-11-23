@@ -165,9 +165,14 @@ export async function openVoiceMicrophone(
     }
     if (closed || signal?.aborted) throw voiceAbortError()
     node = new root.AudioWorkletNode(context, 'teloa-voice-capture')
-    node.port.onmessage = (event) => {
-      if (!closed && event.data instanceof Float32Array) onSamples(event.data, context!.sampleRate)
-    }
+    // The audio context can report "running" before the device has delivered any PCM.
+    const firstBlock = new Promise<void>((ready) => {
+      node!.port.onmessage = (event) => {
+        if (closed || !(event.data instanceof Float32Array) || !event.data.length) return
+        onSamples(event.data, context!.sampleRate)
+        ready()
+      }
+    })
     source = context.createMediaStreamSource(stream)
     silence = context.createGain()
     silence.gain.value = 0
@@ -180,6 +185,15 @@ export async function openVoiceMicrophone(
       stream.getAudioTracks().length === 1 &&
       stream.getAudioTracks().every((track) => track.readyState === 'live')
     if (!isLive()) throw Error('麦克风不可用。')
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error('麦克风未提供音频。')), 8000)
+      })
+      await abortable(Promise.race([firstBlock, deadline]), signal)
+    } finally {
+      clearTimeout(timer)
+    }
     return {
       setMuted(muted) {
         if (closed) throw Error('麦克风已关闭。')

@@ -432,6 +432,8 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 
 `pnpm test:web-voice` 构建三个入口并运行专项测试。设置 `TELOA_TEST_SPEECH_DIR` 和 `TELOA_TEST_SPEECH_WAV` 可重复真实识别，测试样本使用合成短句 “Please review the quarterly report before Friday.”。设置 `TELOA_TEST_ANDROID_SERIAL` 可接测试用 Android Chrome。另从 Node Dockerfile 构建镜像，在禁用外部网络的 Linux 容器中用 Node.js 24、UID 1000 和只读模型目录识别出同一句。模型权重和录音只在本机验收目录。[模型准备命令](../../../docs/deployment/local-startup.md#准备网页语音模型)
 
+桌面 Firefox 用一秒钟合成音频核对短留言，收到第一块麦克风采样后才显示录音状态。Android Chrome 打开软键盘后继续改稿和点击「完成录音」，输入框与录音控件均在可视区内。两端另用同一段合成语音经过本地 SenseVoice 完成转写、核对和发送。专项默认命令通过 3 项，另外启用真实模型和 Android 模拟器的两端联验通过 2 项。
+
 ## R08 对外派活与按版交付
 
 [2026-11-23 的 SDK、回调及工作台联验](verification/external-employee-work.md)记录了同号重试、并发、按版开放、撤权与网页续办。

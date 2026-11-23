@@ -193,6 +193,7 @@ export function AssistantVoiceMessage({
           finish('idle', 'failed')
         }
       }
+      r.finish = complete
       const mic = await openVoiceMicrophone(
         (part, sampleRate) => {
           if (!r.finish || !live()) return
@@ -211,7 +212,6 @@ export function AssistantVoiceMessage({
         return
       }
       r.mic = mic
-      r.finish = complete
       setState('recording')
       r.timer = setTimeout(() => void complete(), voiceSeconds * 1000)
     } catch (cause) {
