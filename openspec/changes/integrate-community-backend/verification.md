@@ -21,6 +21,14 @@
 
 从全新 Compose 重新验证固定版 DSH、DeepSeek 官方默认模型、Firefox、PostgreSQL、Temporal 和可信 Worker。工作台能从原输入框交谈，并从同一对话明确交办、本人批准、在 Node 断线后核对原操作。离线脚本使用相同的 Node 协议和真实 PostgreSQL。R02 可复用工作空间、Node 归属、请求去重及批准接口。[八项验收与可复现证据](../establish-execution-skeleton/verification.md)
 
+## R02 原官方目录与版本适配 · 2026-11-22
+
+使用平台的默认官方地址和发行公钥刷新，Ed25519 验签通过。目录版本为 `2026.10.18.2`，索引 SHA-256 为 `bd0d37f7d85a2f0340c1ccbde7a75c26d619d78ae94f37ce01309cfb1c5f5676`。114 个原目录条目均仅供浏览，线上与随发行的展示内容一致。新架构的安全运营包仍可单独添加。发行构建从已验签的原文件仅提取展示字段，并在发行目录中固定摘要。[快照生成工具](../../../scripts/build-market-directory.mjs) · [随发行提供的目录](../../../team-packages/market-directory.json)
+
+Firefox 在首次打开市场时通过「全部」查到原目录看板，打开详情可见审核、版本、兼容状态，浏览期间测试源收到零次请求。两份同名合成发布中只为旧版本登记适配，旧版经网页预检后添加一个只有资料的团队，新版直接调用接口返回 409。另一份确认请求在等待写入时遇到适配撤回，平台拒绝该请求，团队数保持不变。对签名损坏、重复条目、目录回退和同版本换内容分别保留上次通过验签的目录。[目录集成用例](../../../tests/community/market-compatibility.test.mjs) · [团队资源准备的其他场景](../../../packages/teloa/platform/tests/team-preparation.test.ts)
+
+`pnpm test:platform` 的七项平台测试、`pnpm test:team-preparation` 的三项团队准备测试、Firefox 断网示例、工作台类型检查和五项 OpenSpec 严格校验通过。平台源文件测试也覆盖了计划模块在 Node 原生 TypeScript 读取模式下的启动。
+
 ## R02 团队包准备、账号和授权 · 2026-11-22
 
 - `pnpm test:platform` 使用一次性 PostgreSQL。发行目录和本地文件预检返回同样的 16 项资源，涉及 11 类。只含资料的独立包可以建立零来源团队。数据库在插入过程中强制失败后，团队、员工和准备回执均未残留。两份相同请求并发重试取得同一结果，同号改参返回 409。明确另建时得到不同团队、员工身份与环境编号。定向采用一个看板得到含依赖在内的五项资源。签名有效的目录更新可用，损坏签名和回退版本被拒绝，原目录仍可读。[平台集成测试](../../../packages/teloa/platform/tests/team-preparation.test.ts)

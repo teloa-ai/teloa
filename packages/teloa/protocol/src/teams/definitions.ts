@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { marketPublication } from './market-publications.ts'
 
 const key = z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/)
 const title = z.string().trim().min(1).max(240)
@@ -214,6 +215,7 @@ export const teamPackage = z.strictObject({
 })
 export type TeamPackage = z.infer<typeof teamPackage>
 export const preparationSource = z.discriminatedUnion('kind', [
+  marketPublication.extend({ kind: z.literal('market') }),
   z.strictObject({
     kind: z.literal('official'),
     source: key,
@@ -267,6 +269,7 @@ const catalogEntry = z.strictObject({
   description: z.string().max(2000),
   digest: z.string().regex(/^[0-9a-f]{64}$/),
   review: z.enum(['bundled', 'reviewed', 'unreviewed']),
+  adaptedFrom: marketPublication.optional(),
   archived: z.literal(true).optional(),
   exampleDigest: z
     .string()
@@ -280,6 +283,10 @@ const catalogEntry = z.strictObject({
 export const officialCatalogSchema = z.strictObject({
   format: z.literal('teloa.catalog/v1'),
   revision: z.int().positive(),
+  marketSnapshotDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   teams: z.array(catalogEntry).max(1000),
 })
 export type CatalogEntry = z.infer<typeof catalogEntry>

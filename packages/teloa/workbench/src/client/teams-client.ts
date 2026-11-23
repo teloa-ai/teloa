@@ -6,6 +6,7 @@ import type {
   TeamDetail,
   TeamReadiness,
   CatalogEntry,
+  MarketDirectory,
 } from '@teloa/protocol'
 export class TeamRequestError extends Error {
   readonly status: number
@@ -40,7 +41,7 @@ export async function teamRequest<T>(
 }
 export const teamApi = {
   catalog: (signal: AbortSignal) =>
-    teamRequest<{ teams: CatalogEntry[]; revision: number }>(
+    teamRequest<{ teams: CatalogEntry[]; revision: number; market: MarketDirectory | null }>(
       '/api/catalog/teams',
       'GET',
       undefined,

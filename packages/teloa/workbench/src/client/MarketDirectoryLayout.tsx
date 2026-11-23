@@ -1,5 +1,65 @@
 import { useId, useState, type ReactNode } from 'react'
+import clsx from 'clsx'
+import art from './MarketPage.module.css'
+import staff from './StaffAvatar.module.css'
+import { staffAvatarSeed } from './staff-avatar-seed.ts'
 import css from './MarketUnifiedList.module.css'
+export function MarketTeamCard({
+  id,
+  title,
+  description,
+  credit,
+  action,
+  open,
+}: {
+  id: string
+  title: string
+  description: string
+  credit: string
+  action: string
+  open: () => void
+}) {
+  const label = useId()
+  return (
+    <li data-teloa-catalog-entry={id}>
+      <button
+        type="button"
+        className={css.gridCard}
+        data-catalog-row={id}
+        aria-label={title}
+        aria-describedby={label}
+        onClick={open}
+      >
+        <span className={css.cardHead}>
+          <span
+            className={clsx(
+              art.bundleArt,
+              css.cardBundle,
+              staff['tone' + staffAvatarSeed(id).tone],
+            )}
+            aria-hidden="true"
+          >
+            <span />
+            <span />
+            <span />
+          </span>
+          <span className={css.cardIdentity}>
+            <span className={css.rowTop}>
+              <strong className={css.gridTitle}>{title}</strong>
+            </span>
+            <span className={css.cardCredit} id={label}>
+              {credit}
+            </span>
+          </span>
+        </span>
+        <span className={css.gridPitch}>{description}</span>
+        <span className={css.cardFoot}>
+          <span className={css.cardAction}>{action}</span>
+        </span>
+      </button>
+    </li>
+  )
+}
 export function MarketDirectoryLayout({ nav, children }: { nav: ReactNode; children: ReactNode }) {
   return (
     <div className={css.directory}>

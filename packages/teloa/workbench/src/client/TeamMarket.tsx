@@ -3,6 +3,8 @@ import clsx from 'clsx'
 import {
   versionKey,
   type CatalogEntry,
+  type MarketDirectory,
+  type MarketListing,
   type PreparationInput,
   type ResourceRef,
   type TeamPreview,
@@ -12,22 +14,41 @@ import {
 } from '@teloa/protocol'
 import { useI18n } from './i18n/provider.tsx'
 import { MarketModuleNavigation, type MarketBrowseKind } from './MarketModuleNavigation.tsx'
-import { MarketTemplateDetails } from './MarketDirectoryLayout.tsx'
+import { MarketTeamCard, MarketTemplateDetails } from './MarketDirectoryLayout.tsx'
+import {
+  MarketPublicationDetail,
+  MarketPublicationRows,
+  publicationText,
+} from './MarketPublication.tsx'
 import { IndustryResourceBrowser } from './IndustryResourceBrowser.tsx'
-import { staffAvatarSeed } from './staff-avatar-seed.ts'
 import { teamApi, teamRequest } from './teams-client.ts'
 import css from './MarketPage.module.css'
 import rows from './MarketUnifiedList.module.css'
 import form from './IndustryLoadForm.module.css'
-import staff from './StaffAvatar.module.css'
 
 type Source = PreparationInput['source']
 type Target = PreparationInput['target']
 const copyRef = ({ kind, source, key, version }: ResourceRef) => ({ kind, source, key, version })
+const resourceCategory: Record<ResourceRef['kind'], MarketBrowseKind> = {
+  'employee-template': 'employees',
+  application: 'apps',
+  skill: 'skill',
+  material: 'knowledge',
+  'data-source': 'data-source',
+  'task-template': 'work-template',
+  plan: 'plan',
+  'record-type': 'object-type',
+  'business-view': 'business-view',
+  'business-action': 'business-action',
+  dashboard: 'dashboard',
+  extension: 'plugin',
+}
 export default function TeamMarket({ owner }: { owner: string }) {
   const { t, locale } = useI18n(),
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]),
+    [market, setMarket] = useState<MarketDirectory | null>(null),
+    [publication, setPublication] = useState<MarketListing | null>(null),
     [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([])
   const [kind, setKind] = useState<MarketBrowseKind>('teams'),
     [query, setQuery] = useState(''),
@@ -51,6 +72,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
       .then(([index, directory]) => {
         if (!controller.signal.aborted) {
           setCatalog(index.teams)
+          setMarket(index.market)
           setTeams(directory.teams)
         }
       })
@@ -64,13 +86,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
       ? []
       : catalog.flatMap((entry) =>
           entry.resources
-            .filter(
-              (resource) =>
-                resource.kind ===
-                ({ employees: 'employee-template', apps: 'application', skill: 'skill' } as const)[
-                  kind
-                ],
-            )
+            .filter((resource) => kind === 'all' || resourceCategory[resource.kind] === kind)
             .map((resource) => ({ entry, resource })),
         )
   const browse = useCallback(
@@ -79,6 +95,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
       setError('')
       setBusy(true)
       setReceipt(null)
+      setPublication(null)
       setSource(s)
       setTeamId('')
       setSelected([])
@@ -133,6 +150,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
     sequence.current++
     setBusy(false)
     setSource(null)
+    setPublication(null)
     setReceipt(null)
     setFull(null)
     setPreview(null)
@@ -220,7 +238,19 @@ export default function TeamMarket({ owner }: { owner: string }) {
       <div className={css.content}>
         <div className={css.container}>
           {error && <p role="alert">{error}</p>}
-          {source ? (
+          {publication ? (
+            <MarketPublicationDetail
+              entry={publication}
+              back={reset}
+              add={() => {
+                const { id, version, digest } = publication
+                void browse(
+                  { kind: 'market', id, version, digest },
+                  publicationText(publication.title, locale),
+                )
+              }}
+            />
+          ) : source ? (
             <>
               <button type="button" onClick={reset}>
                 {c('返回市场', 'Back to market')}
@@ -233,7 +263,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
                   <header className={css.solutionHero}>
                     <h1>{full.title}</h1>
                     <p>
-                      {full.source} · {full.version}
+                      {full.source} · {full.version} · {t('market.compatibility.adapted')}
                     </p>
                     <p>
                       {full.origin === 'file'
@@ -408,6 +438,33 @@ export default function TeamMarket({ owner }: { owner: string }) {
               <button type="button" onClick={() => fileInput.current?.click()}>
                 {c('从本地文件导入', 'Import local file')}
               </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true)
+                  setError('')
+                  try {
+                    const updated = await teamRequest<{
+                      teams: CatalogEntry[]
+                      market: MarketDirectory | null
+                    }>('/api/catalog/refresh', 'POST', {})
+                    setCatalog(updated.teams)
+                    setMarket(updated.market)
+                  } catch {
+                    setError(t('market.compatibility.refreshFailed'))
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+              >
+                {t('market.compatibility.update')}
+              </button>
+              {market && (
+                <small role="status">
+                  {t('market.catalog.official.version', { version: market.catalogVersion })}
+                </small>
+              )}
               <input
                 ref={fileInput}
                 type="file"
@@ -428,61 +485,34 @@ export default function TeamMarket({ owner }: { owner: string }) {
                   }
                 }}
               />
-              {kind === 'teams' ? (
+              {(kind === 'teams' || kind === 'all') && (
                 <ul className={clsx(rows.grid, rows.cards)}>
                   {entries.map((row) => (
-                    <li
+                    <MarketTeamCard
                       key={[row.source, row.key, row.version].join('/')}
-                      data-teloa-catalog-entry={row.key}
-                    >
-                      <button
-                        type="button"
-                        className={rows.gridCard}
-                        data-catalog-row={row.key}
-                        aria-label={row.title}
-                        onClick={() =>
-                          void browse(
-                            {
-                              kind: 'official',
-                              source: row.source,
-                              key: row.key,
-                              version: row.version,
-                            },
-                            row.title,
-                          )
-                        }
-                      >
-                        <span className={rows.cardHead}>
-                          <span
-                            className={clsx(
-                              css.bundleArt,
-                              rows.cardBundle,
-                              staff['tone' + staffAvatarSeed(row.key).tone],
-                            )}
-                            aria-hidden="true"
-                          >
-                            <span />
-                            <span />
-                            <span />
-                          </span>
-                          <span className={rows.cardIdentity}>
-                            <span className={rows.rowTop}>
-                              <strong className={rows.gridTitle}>{row.title}</strong>
-                            </span>
-                            <span className={rows.cardCredit}>
-                              {row.source} · {row.version}
-                            </span>
-                          </span>
-                        </span>
-                        <span className={rows.gridPitch}>{row.description}</span>
-                        <span className={rows.cardFoot}>
-                          <span className={rows.cardAction}>{t('market.primary.add')}</span>
-                        </span>
-                      </button>
-                    </li>
+                      id={row.key}
+                      title={row.title}
+                      description={row.description}
+                      credit={
+                        row.source + ' · ' + row.version + ' · ' + t('market.compatibility.adapted')
+                      }
+                      action={t('market.primary.add')}
+                      open={() =>
+                        void browse(
+                          {
+                            kind: 'official',
+                            source: row.source,
+                            key: row.key,
+                            version: row.version,
+                          },
+                          row.title,
+                        )
+                      }
+                    />
                   ))}
                 </ul>
-              ) : (
+              )}
+              {kind !== 'teams' && (
                 <ul className={rows.rows}>
                   {items
                     .filter(({ resource }) =>
@@ -513,13 +543,22 @@ export default function TeamMarket({ owner }: { owner: string }) {
                             </span>
                             <span className={rows.rowSummary}>{resource.description}</span>
                             <span className={rows.rowFacts}>
-                              {entry.title} · {resource.version}
+                              {entry.title} · {resource.version} ·{' '}
+                              {t('market.compatibility.adapted')}
                             </span>
                           </span>
                         </button>
                       </li>
                     ))}
                 </ul>
+              )}
+              {market && (
+                <MarketPublicationRows
+                  entries={market.entries}
+                  kind={kind}
+                  search={query}
+                  select={setPublication}
+                />
               )}
             </>
           )}

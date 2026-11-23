@@ -19,6 +19,13 @@ export {
 } from './teams/definitions.ts'
 export type { RecordPredicate } from './teams/definitions.ts'
 export {
+  marketDirectorySnapshot,
+  type MarketPublication,
+  type MarketDirectorySnapshot,
+  type MarketListing,
+  type MarketDirectory,
+} from './teams/market-publications.ts'
+export {
   bundledExample,
   openExampleRequest,
   type BundledExample,

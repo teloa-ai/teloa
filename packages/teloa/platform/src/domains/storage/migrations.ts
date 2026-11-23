@@ -446,6 +446,7 @@ const migrations = [
    CREATE INDEX plan_clock_check ON work_plan_schedules((GREATEST(effective_at,clock_checked_at))) WHERE enabled AND problem IS NULL;`,
   `ALTER TABLE work_turns ADD COLUMN wait_gaps uuid[], ADD CHECK(wait_gaps IS NULL OR
      (purpose='submit' AND issued_at IS NOT NULL AND cardinality(wait_gaps)>0));`,
+  `CREATE TABLE official_market_directory(singleton boolean PRIMARY KEY CHECK(singleton),directory jsonb NOT NULL);`,
 ]
 
 export async function migrate(client: PoolClient) {

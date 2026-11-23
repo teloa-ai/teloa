@@ -1,6 +1,22 @@
 import { useI18n } from './i18n/provider.js'
-export type MarketBrowseKind = 'teams' | 'employees' | 'apps' | 'skill'
-export const marketNavigation = ['teams', 'employees', 'apps', 'skill'] as const
+export const marketNavigation = [
+  'teams',
+  'employees',
+  'apps',
+  'skill',
+  'knowledge',
+  'data-source',
+  'work-template',
+  'plan',
+  'object-type',
+  'business-view',
+  'business-action',
+  'dashboard',
+  'plugin',
+  'model',
+  'all',
+] as const
+export type MarketBrowseKind = (typeof marketNavigation)[number]
 import css from './MarketModuleDirectory.module.css'
 
 const names = {

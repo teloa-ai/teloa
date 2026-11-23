@@ -139,6 +139,8 @@ export class Teams {
       ])
       const saved = await prior(client)
       if (saved) return saved
+      if (input.source.kind === 'market')
+        await this.catalog.confirmMarketVersion(client, input.source, input.digest)
       return this.adoptIn(client, scope, input, { parsed, origin, review }, false)
     })
   }

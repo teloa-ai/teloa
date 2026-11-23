@@ -1,11 +1,12 @@
 import type { Context } from 'cordis'
-import { createPublicKey, verify } from 'node:crypto'
+import type { PoolClient } from 'pg'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   officialCatalogSchema,
   bundledExample,
+  type MarketPublication,
   type ExamplePackageRef,
   type CatalogEntry as Entry,
   type PreparationInput,
@@ -14,26 +15,44 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
 import { parseTeamDocument, type ParsedPackage } from './manifest.ts'
+import {
+  OfficialMarketDirectory,
+  adaptedPackages,
+  officialMarketUrl,
+  projectMarketDirectory,
+  publicationKey,
+  verifyCatalogBytes,
+} from './market-directory.ts'
 export { parseTeamDocument } from './manifest.ts'
 export type { ParsedPackage, ResourceVersion } from './manifest.ts'
 
 export type CatalogOptions = { directory?: string; indexUrl?: string; publicKey?: string }
 const identity = (v: Pick<Entry, 'key' | 'source' | 'version'>) =>
   [v.source, v.key, v.version].join('/')
-function parseIndex(input: string) {
-  let parsed: unknown
+function parseJson(input: string): unknown {
   try {
-    parsed = JSON.parse(input)
+    return JSON.parse(input)
   } catch {
     throw new HttpError(422, 'invalid_catalog')
   }
-  const result = officialCatalogSchema.safeParse(parsed)
+}
+function parseIndex(input: string) {
+  const result = officialCatalogSchema.safeParse(parseJson(input))
   if (!result.success || new Set(result.data.teams.map(identity)).size !== result.data.teams.length)
     throw new HttpError(422, 'invalid_catalog')
+  const refs = result.data.teams
+    .filter((e) => !e.archived && e.adaptedFrom)
+    .map((e) => publicationKey(e.adaptedFrom!))
+  if (new Set(refs).size !== refs.length) throw new HttpError(422, 'ambiguous_market_adaptation')
   return result.data
 }
 async function fetchBytes(url: URL, limit: number) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(10000), redirect: 'error' })
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(10000),
+    redirect: 'error',
+  }).catch(() => {
+    throw new HttpError(503, 'catalog_offline')
+  })
   if (!response.ok || !response.body) throw new HttpError(503, 'catalog_offline')
   const reader = response.body.getReader(),
     parts: Uint8Array[] = []
@@ -49,6 +68,9 @@ async function fetchBytes(url: URL, limit: number) {
       }
       parts.push(next.value)
     }
+  } catch (error) {
+    if (error instanceof HttpError) throw error
+    throw new HttpError(503, 'catalog_offline')
   } finally {
     reader.releaseLock()
   }
@@ -58,19 +80,23 @@ export class TeamCatalog {
   readonly root: string
   private readonly db: Database
   private readonly options: CatalogOptions
+  private readonly market: OfficialMarketDirectory
   constructor(db: Database, options: CatalogOptions) {
     this.db = db
     this.options = options
     this.root =
       options.directory ??
       fileURLToPath(new URL('../../../../../../team-packages/', import.meta.url))
+    this.market = new OfficialMarketDirectory(db, this.root)
   }
   private async bundled() {
     return parseIndex(await readFile(join(this.root, 'index.json'), 'utf8'))
   }
-  private async active() {
-    const bundled = await this.bundled()
-    const latest = await this.db.pool.query<{ document: string }>(
+  private async active(
+    bundled: ReturnType<typeof parseIndex>,
+    reader: Pick<PoolClient, 'query'> = this.db.pool,
+  ) {
+    const latest = await reader.query<{ document: string }>(
       'SELECT document FROM official_team_catalog WHERE singleton AND revision>=$1',
       [bundled.revision],
     )
@@ -78,30 +104,36 @@ export class TeamCatalog {
     return parseIndex(latest.rows[0]!.document)
   }
   async refresh() {
-    const address = this.options.indexUrl
-    if (!address) throw new HttpError(409, 'catalog_update_not_configured')
-    const url = new URL(address)
+    const url = new URL(this.options.indexUrl ?? officialMarketUrl)
     const signatureUrl = new URL(url)
     signatureUrl.pathname += '.sig'
     const [bytes, signature, publicKey] = await Promise.all([
-      fetchBytes(url, 4 * 1024 * 1024),
+      fetchBytes(url, 5 * 1024 * 1024),
       fetchBytes(signatureUrl, 512),
       this.options.publicKey ?? readFile(join(this.root, 'catalog-public.pem'), 'utf8'),
     ])
-    const key = createPublicKey(publicKey)
-    const signed =
-      signature.length === 64
-        ? signature
-        : Buffer.from(signature.toString('ascii').trim(), 'base64')
+    verifyCatalogBytes(bytes, signature, publicKey)
+    let document
+    try {
+      document = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    } catch {
+      throw new HttpError(422, 'invalid_catalog')
+    }
+    const raw = parseJson(document)
+    const bundled = await this.bundled()
     if (
-      key.asymmetricKeyType !== 'ed25519' ||
-      signed.length !== 64 ||
-      !verify(null, bytes, key, signed)
-    )
-      throw new HttpError(422, 'catalog_signature_invalid')
-    const document = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    const update = parseIndex(document),
-      bundled = await this.bundled()
+      raw &&
+      typeof raw === 'object' &&
+      'format' in raw &&
+      (raw.format === 'teloa.market-index/v2' || raw.format === 'teloa.market-index/v1')
+    ) {
+      await this.market.accept(
+        projectMarketDirectory(raw, sha256(bytes)),
+        bundled.marketSnapshotDigest,
+      )
+      return this.list()
+    }
+    const update = parseIndex(document)
     await this.db.transaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(1834771601,2)')
       const seen = await client.query<{ revision: number; digest: string }>(
@@ -126,8 +158,13 @@ export class TeamCatalog {
     return this.list()
   }
   async list() {
-    const index = await this.active()
-    return { revision: index.revision, teams: index.teams.filter((entry) => !entry.archived) }
+    const bundled = await this.bundled()
+    const index = await this.active(bundled)
+    return {
+      revision: index.revision,
+      teams: index.teams.filter((entry) => !entry.archived),
+      market: await this.market.list(bundled.marketSnapshotDigest, index.teams),
+    }
   }
   async examples() {
     const catalog = await this.bundled()
@@ -172,11 +209,39 @@ export class TeamCatalog {
       review: entry.review,
     }
   }
+  private async marketPackage(
+    input: MarketPublication,
+    bundledDigest: string | undefined,
+    teams: Entry[],
+    reader: Pick<PoolClient, 'query'> = this.db.pool,
+  ) {
+    const directory = await this.market.current(bundledDigest, reader)
+    const listed = directory?.entries.find((e) => e.id === input.id && e.version === input.version)
+    if (!listed) throw new HttpError(404, 'catalog_entry_missing')
+    if (listed.digest !== input.digest) throw new HttpError(409, 'market_entry_changed')
+    const entry = adaptedPackages(teams).get(publicationKey(listed))
+    if (!entry) throw new HttpError(409, 'market_version_not_adapted')
+    return entry
+  }
+  async confirmMarketVersion(client: PoolClient, input: MarketPublication, digest: string) {
+    await client.query('SELECT pg_advisory_xact_lock_shared(1834771601,2)')
+    await client.query('SELECT pg_advisory_xact_lock_shared(1834771601,3)')
+    const bundled = await this.bundled(),
+      active = await this.active(bundled, client)
+    const entry = await this.marketPackage(
+      input,
+      bundled.marketSnapshotDigest,
+      active.teams,
+      client,
+    )
+    if (entry.digest !== digest) throw new HttpError(409, 'package_preview_changed')
+  }
   async resolve(
     input: PreparationInput['source'],
   ): Promise<{ parsed: ParsedPackage; review: Entry['review']; origin: 'official' | 'file' }> {
-    const catalog =
-      input.kind === 'official' && input.bundled ? await this.bundled() : await this.active()
+    const bundled = await this.bundled()
+    const fromRelease = input.kind === 'official' && input.bundled
+    const catalog = fromRelease ? bundled : await this.active(bundled)
     if (input.kind === 'file') {
       const parsed = parseTeamDocument(input.document)
       const match = catalog.teams.find(
@@ -184,7 +249,10 @@ export class TeamCatalog {
       )
       return { parsed, review: match?.review ?? 'unreviewed', origin: 'file' }
     }
-    const entry = catalog.teams.find((e) => identity(e) === identity(input))
+    const entry =
+      input.kind === 'market'
+        ? await this.marketPackage(input, bundled.marketSnapshotDigest, catalog.teams)
+        : catalog.teams.find((e) => identity(e) === identity(input))
     if (!entry) throw new HttpError(404, 'catalog_entry_missing')
     const cached = await this.db.pool.query<{ document: string }>(
       'SELECT document FROM team_package_cache WHERE digest=$1',
@@ -197,8 +265,7 @@ export class TeamCatalog {
         document = await readFile(join(this.root, path), 'utf8')
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-        if (input.bundled || !this.options.indexUrl)
-          throw new HttpError(503, 'team_package_offline')
+        if (fromRelease || !this.options.indexUrl) throw new HttpError(503, 'team_package_offline')
         document = new TextDecoder('utf-8', { fatal: true }).decode(
           await fetchBytes(new URL(path, new URL('.', this.options.indexUrl)), 900000),
         )
