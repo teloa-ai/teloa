@@ -1,5 +1,5 @@
 /** Preference updates across browser tabs on the same origin. */
-import { withShortcutWrite } from './browser-lock.ts'
+import { withBrowserPreferenceWrite } from '../browser-preference-lock.ts'
 import { ShortcutPersistence } from './protocol.ts'
 import type {
   ShortcutStorageApi,
@@ -44,7 +44,10 @@ export function webShortcutStorage(
       persistence.setDefinitions(definitions)
       return persistence.readCurrent()
     },
-    edit: (edit, revision) => withShortcutWrite(window, () => persistence.edit(edit, revision)),
+    edit: (edit, revision) =>
+      withBrowserPreferenceWrite(window, 'teloa.keybindings', 'teloa-keyboard-writes', () =>
+        persistence.edit(edit, revision),
+      ),
     dispose: () => {
       window.removeEventListener('storage', changed)
       persistence.dispose()

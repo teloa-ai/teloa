@@ -1,0 +1,41 @@
+import { z } from 'zod'
+
+export const teamDirectoryQuery = z.strictObject({
+  view: z.enum(['teams', 'employees']).default('teams'),
+  state: z.enum(['active', 'archived']).default('active'),
+  q: z
+    .string()
+    .trim()
+    .max(240)
+    .refine((value) => !value.includes('\0'))
+    .default(''),
+  team: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(40),
+  cursor: z.string().max(2048).optional(),
+})
+export type TeamDirectoryQuery = z.infer<typeof teamDirectoryQuery>
+export interface DirectoryTeamCard {
+  kind: 'team'
+  id: string
+  name: string
+  isGeneral: boolean
+  isExample: boolean
+  archived: boolean
+  employeeCount: number
+  employees: { id: string; name: string }[]
+  sources: number
+  activeWork: number
+  attention: number
+  plans: number
+}
+export interface DirectoryEmployeeCard {
+  kind: 'employee'
+  id: string
+  name: string
+  teamId: string
+  teamName: string
+  isExample: boolean
+  status: string
+  duties: string
+  task: { id: string; title: string } | null
+}

@@ -1,3 +1,4 @@
+import { openTeamPage } from '../team-directory-actions.mjs'
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -14,8 +15,7 @@ async function sourcePage(base, cookie, teamId, act) {
     ])
     const page = await context.newPage()
     await page.goto(base)
-    await page.locator('aside').getByRole('button', { name: '业务', exact: true }).click()
-    await page.getByLabel('业务团队', { exact: true }).selectOption(teamId)
+    await openTeamPage(page, teamId, 'business')
     await page.getByRole('button', { name: '数据来源概览', exact: true }).click()
     await page.getByRole('button', { name: /Private feed/ }).click()
     const response = page.waitForResponse(

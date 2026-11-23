@@ -1,4 +1,5 @@
 import type { DialogueEmployee } from '@teloa/protocol'
+import { useWorkbenchHash } from './route-query.ts'
 import { useSearchNavigation } from './work-search/navigation.ts'
 import { isProjectRoute } from './projects/route.ts'
 import { isGroupRoute, useGroupRoute } from './groups/route.ts'
@@ -65,6 +66,8 @@ import css from './WorkbenchFrame.module.css'
 import guestCss from './GuestWorkbench.module.css'
 import settingsCss from './SettingsShell.module.css'
 import tokens from './theme-tokens.module.css'
+const PinnedTeamPages = lazy(() => import('./team-directory/PinnedTeamPages.tsx'))
+const TeamHub = lazy(() => import('./team-directory/TeamHub.tsx'))
 const WorkspaceSearch = lazy(() => import('./work-search/WorkspaceSearch.tsx'))
 const WorkbenchCompanion = lazy(() => import('./companion/WorkbenchCompanion.tsx'))
 const ProjectsPage = lazy(() => import('./projects/ProjectsPage.tsx'))
@@ -195,6 +198,7 @@ function GuestWorkbench({
   const { locale, t } = useI18n(),
     copy = guestCopy(locale)
   const groupRoute = useGroupRoute()
+  const teamHub = /^#teams(?:\?|$)/.test(useWorkbenchHash())
   const settingsTitle = useSyncExternalStore(
     settingsPageTitle.subscribe,
     settingsPageTitle.getSnapshot,
@@ -209,7 +213,7 @@ function GuestWorkbench({
           ? 'resources'
           : location.hash === '#attention'
             ? 'attention'
-            : location.hash.startsWith('#business?')
+            : teamHub || location.hash.startsWith('#business?')
               ? 'spaces'
               : /^#market(?:\?|$)/.test(location.hash)
                 ? 'market'
@@ -281,7 +285,8 @@ function GuestWorkbench({
         if (location.hash.startsWith('#conversations?')) setSearchDirectory(true)
       } else if (/^#employees(?:\?|$)/.test(location.hash)) setView('team')
       else if (/^#materials(?:\?|$)/.test(location.hash)) setView('resources')
-      else if (location.hash.startsWith('#business?')) setView('spaces')
+      else if (/^#teams(?:\?|$)/.test(location.hash) || location.hash.startsWith('#business?'))
+        setView('spaces')
       else if (/^#market(?:\?|$)/.test(location.hash)) setView('market')
       else if (location.hash === '#attention') setView('attention')
       else if (
@@ -362,6 +367,7 @@ function GuestWorkbench({
     }
     if (next === 'settings' && !options.settings && !isSettingsRoute(location.hash))
       location.hash = 'settings'
+    else if (next === 'spaces') location.hash = 'teams'
     else if (next === 'projects') location.hash = 'projects'
     else if (next === 'resources' && !/^#materials(?:\?|$)/.test(location.hash))
       location.hash = 'materials'
@@ -374,7 +380,8 @@ function GuestWorkbench({
       isProjectRoute(location.hash) ||
       (next !== 'settings' && isSettingsRoute(location.hash)) ||
       isGroupRoute(location.hash) ||
-      (next !== 'spaces' && location.hash.startsWith('#business?')) ||
+      location.hash.startsWith('#business?') ||
+      /^#teams(?:\?|$)/.test(location.hash) ||
       (next !== 'team' && /^#employees(?:\?|$)/.test(location.hash)) ||
       (next !== 'market' && /^#market(?:\?|$)/.test(location.hash)) ||
       (next !== 'resources' && /^#materials(?:\?|$)/.test(location.hash)) ||
@@ -490,7 +497,7 @@ function GuestWorkbench({
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
   })
-  const row = primaryNavigation.find(([id]) => id === view),
+  const row = primaryNavigation.find(([id]) => id === (view === 'team' ? 'spaces' : view)),
     hubRow = workbenchHubNavigation.find(([id]) => id === view),
     title = hubRow
       ? t(account?.principal ? 'navigation.home' : hubRow[1])
@@ -603,6 +610,15 @@ function GuestWorkbench({
             needCount={needCount ?? 0}
             attentionKnown={needCount !== undefined}
           />
+          {account?.principal && (
+            <Suspense fallback={null}>
+              <PinnedTeamPages
+                owner={account.principal}
+                closeMenu={() => setNavOpen(false)}
+                onSessionRefresh={refreshIdentity}
+              />
+            </Suspense>
+          )}
         </div>
         <div className={css.navFooter}>
           {account?.principal ? (
@@ -796,6 +812,14 @@ function GuestWorkbench({
           ) : account?.principal && view === 'attention' ? (
             <Suspense fallback={null}>
               <AttentionPage owner={account.principal} onSessionRefresh={refreshIdentity} />
+            </Suspense>
+          ) : account?.principal && view === 'spaces' && teamHub ? (
+            <Suspense fallback={null}>
+              <TeamHub
+                key={account.principal.sessionId}
+                owner={account.principal}
+                onSessionRefresh={refreshIdentity}
+              />
             </Suspense>
           ) : account?.principal && view === 'spaces' ? (
             <Suspense fallback={null}>

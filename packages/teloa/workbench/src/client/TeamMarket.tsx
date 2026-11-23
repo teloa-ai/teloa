@@ -136,6 +136,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
     packageKey = route.get('package'),
     edition = route.get('version'),
     packageSource = route.get('source')
+  const openedCatalogTarget = useRef('')
   const clearPreview = useCallback(() => {
     sequence.current++
     setBusy(false)
@@ -147,6 +148,7 @@ export default function TeamMarket({ owner }: { owner: string }) {
     setError('')
   }, [])
   useEffect(() => {
+    openedCatalogTarget.current = ''
     clearPreview()
     if (!example) return
     const controller = new AbortController()
@@ -168,12 +170,16 @@ export default function TeamMarket({ owner }: { owner: string }) {
   }, [example, publicationId, packageKey, edition, packageSource, browse, clearPreview])
   useEffect(() => {
     if (!catalogReady || example || (!publicationId && !packageKey)) return
+    const targetKey = JSON.stringify([publicationId, packageKey, packageSource, edition])
+    const alreadyOpen = openedCatalogTarget.current === targetKey
     if (publicationId) {
       const match = market?.entries.find(
         (row) => row.id === publicationId && row.version === edition,
       )
       if (match) {
-        setPublication(match)
+        openedCatalogTarget.current = targetKey
+        if (alreadyOpen) setPublication((current) => (current ? match : current))
+        else setPublication(match)
         return
       }
     } else {
@@ -181,6 +187,8 @@ export default function TeamMarket({ owner }: { owner: string }) {
         (row) => row.key === packageKey && row.source === packageSource && row.version === edition,
       )
       if (match) {
+        if (alreadyOpen) return
+        openedCatalogTarget.current = targetKey
         void browse(
           {
             kind: 'official',
@@ -194,12 +202,14 @@ export default function TeamMarket({ owner }: { owner: string }) {
         return
       }
     }
+    if (receipt) return
     clearPreview()
     setError(
       locale.startsWith('zh') ? '该版本已不在当前目录中' : 'This version is no longer listed',
     )
   }, [
     catalogReady,
+    receipt,
     example,
     publicationId,
     packageKey,

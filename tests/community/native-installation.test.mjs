@@ -1,3 +1,4 @@
+import { openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -260,8 +261,7 @@ test(
       ])
       const page = await context.newPage()
       await page.goto(base)
-      await page.locator('aside').getByRole('button', { name: '员工', exact: true }).click()
-      await page.getByLabel('业务团队', { exact: true }).selectOption(teams[0].id)
+      await openTeamPage(page, teams[0].id, 'staff')
       const details = page
         .locator('details')
         .filter({ has: page.locator('summary', { hasText: '准备团队容器' }) })

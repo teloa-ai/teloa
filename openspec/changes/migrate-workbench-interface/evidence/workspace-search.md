@@ -11,6 +11,6 @@
 
 [原版桌面](skeleton-screens/original-workspace-search.png) · [新版桌面](skeleton-screens/current-workspace-search.png) · [原版窄屏](skeleton-screens/original-workspace-search-mobile.png) · [新版窄屏](skeleton-screens/current-workspace-search-mobile.png)
 
-原图来自原组件及其合成用例。新版截图来自真实 PostgreSQL、平台和 Firefox，包含两个独立添加的合成团队。两组图保留各自用例的数据。原组件的焦点回环测试另行通过。独立工作台的数据库、HTTP 接口和浏览器检查见 [全局搜索用例](../../../../tests/community/workspace-search.test.mjs)。本页覆盖 W01 的搜索操作。六项主导航的归并及其他工作台页面分别验收。
+原组件和独立工作台在 Firefox 中搜索同一个虚构协作群。桌面显示全部分类，窄屏选择群。新版通过真实平台和 PostgreSQL 读取群、消息与团队，另用两支独立团队验证归属。原组件的焦点回环测试另行通过。独立工作台的数据库、HTTP 接口和浏览器检查见 [全局搜索用例](../../../../tests/community/workspace-search.test.mjs)。本页覆盖 W01 的搜索操作。六项主导航的归并见[团队目录与侧栏固定项](team-directory.md)。
 
 本轮运行 `pnpm test:workspace-search` 通过 4 项。团队绑定、市场、资料、对话目录和工作台快捷键回归通过 11 项。`pnpm --filter @teloa/workbench typecheck`、`pnpm check:quality` 及 `openspec validate --all --strict` 通过。构建仍报告已有的大分块提醒。

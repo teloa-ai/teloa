@@ -1,3 +1,4 @@
+import { openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -40,8 +41,7 @@ test(
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
-    await page.getByRole('button', { name: '员工', exact: true }).click()
-    await page.getByRole('combobox', { name: '业务团队', exact: true }).selectOption(a.id)
+    await openTeamPage(page, a.id, 'staff')
     await page.getByText('已登记的交接依赖', { exact: true }).click()
     await page.getByRole('button', { name: '新建交接规则' }).click()
     const form = page.getByRole('dialog')

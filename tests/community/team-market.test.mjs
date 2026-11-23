@@ -1,3 +1,4 @@
+import { openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -82,9 +83,8 @@ test(
       (r) => r.name === '团队甲分析账号',
     )
     assert.ok(account)
-    await page.locator('aside').getByRole('button', { name: '员工', exact: true }).click()
+    await openTeamPage(page, a.id, 'staff')
     const chooseTeam = page.getByLabel('业务团队', { exact: true })
-    await chooseTeam.selectOption(a.id)
     await page
       .locator('[data-roster-id]')
       .getByRole('button', { name: /^告警分析员(?:\s|$)/ })

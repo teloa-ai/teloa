@@ -1,3 +1,4 @@
+import { openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -45,11 +46,10 @@ test(
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
-    await page.getByRole('button', { name: '员工', exact: true }).click()
-    await page.getByRole('combobox', { name: '业务团队', exact: true }).selectOption(team.id)
+    await openTeamPage(page, team.id, 'staff')
     await page
       .locator('tr[data-roster-id="' + actor.id + '"]')
-      .getByRole('button')
+      .locator('[data-teloa-entry]')
       .click()
     const panel = page.getByRole('region', { name: '员工记忆', exact: true })
     await panel.getByRole('button', { name: '添加记忆' }).click()

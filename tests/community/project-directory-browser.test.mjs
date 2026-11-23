@@ -1,3 +1,4 @@
+import { openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
@@ -90,8 +91,7 @@ test(
     await modal.getByRole('button', { name: '保存', exact: false }).click()
     await modal.waitFor({ state: 'hidden' })
     assert.equal((await json('GET', '/workbench/attention')).pending, 0)
-    await page.getByRole('button', { name: '员工', exact: true }).click()
-    await page.getByRole('combobox', { name: '业务团队', exact: true }).selectOption(b.id)
+    await openTeamPage(page, b.id, 'staff')
     await page.getByRole('link', { name: '参与的项目' }).click()
     await page.locator('[data-project-card="' + id + '"]').click()
     await page.getByRole('heading', { name: '最新版共同审阅' }).waitFor()

@@ -2,6 +2,7 @@ import { EmployeeChatButton } from './conversation/EmployeeChatButton.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { projectLink } from './projects/route.ts'
+import { TeamPinButton } from './team-directory/PinnedTeamPages.tsx'
 import { useRouteQuery } from './route-query.ts'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -194,7 +195,11 @@ export default function TeamDirectory({
   return (
     <section className={rosterCss.rosterStack}>
       <header>
+        <a href="#teams?view=employees">{t('teamDirectory.byEmployee')}</a>
         <h1>{t('navigation.v2.colleagues')}</h1>
+        {currentTeam && !employeeTarget && !applicationTarget && !resourceTarget && (
+          <TeamPinButton owner={owner} target={{ team: currentTeam.id, section: 'employees' }} />
+        )}
         <label>
           {c('业务团队', 'Business team')}{' '}
           <select

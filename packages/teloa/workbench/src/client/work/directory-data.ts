@@ -87,5 +87,10 @@ export function useDirectoryPages<T extends { id: string }>(path: string, revisi
       if (!current.signal.aborted) setLoadingMore(false)
     }
   }
-  return { page: live, error: failure?.path === path ? failure.reason : undefined, more }
+  return {
+    page: live,
+    error: failure?.path === path ? failure.reason : undefined,
+    more,
+    loadingMore,
+  }
 }

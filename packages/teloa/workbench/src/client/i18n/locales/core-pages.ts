@@ -9,6 +9,7 @@ import { ROLE_MODELS_MESSAGE_ROWS } from './role-models.js'
 import { LOCAL_MODELS_MESSAGE_ROWS } from './local-models.js'
 import { EXTENSION_MANAGEMENT_MESSAGE_ROWS } from './extension-management.js'
 import { TELOA_FEEDBACK_MESSAGE_ROWS } from './teloa-feedback.js'
+import { TEAM_DIRECTORY_MESSAGES } from './team-directory.ts'
 import { TEAM_DETAIL_MESSAGE_ROWS } from './team-details.js'
 import { TASK_DETAIL_MESSAGE_ROWS } from './task-details.js'
 import { CONTINUOUS_DETAIL_MESSAGE_ROWS } from './continuous-details.js'
@@ -2193,6 +2194,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
     'Jeden {weekday} um {time} · {timezone}',
     'Todas as {weekday} às {time} · {timezone}',
   ],
+  ...TEAM_DIRECTORY_MESSAGES,
   ...TEAM_DETAIL_MESSAGE_ROWS,
   ...TASK_DETAIL_MESSAGE_ROWS,
   ...CONTINUOUS_DETAIL_MESSAGE_ROWS,

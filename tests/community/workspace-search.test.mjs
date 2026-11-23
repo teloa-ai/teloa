@@ -206,10 +206,14 @@ test(
     const group = dialog.getByRole('option', { name: /合成协作群/ })
     await group.waitFor()
     if (process.env.TELOA_UI_EVIDENCE) {
+      await input.fill('合成协作群')
+      await group.waitFor()
       await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
       await dialog.screenshot({
         path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-workspace-search.png'),
       })
+      await input.fill('合成')
+      await group.waitFor()
     }
     await tabs.nth(2).click()
     assert.equal(await tabs.nth(2).getAttribute('aria-selected'), 'true')
@@ -323,7 +327,7 @@ test(
     await page.goBack()
     await input.waitFor()
     await page.setViewportSize({ width: 390, height: 800 })
-    await input.fill('合成')
+    await input.fill('合成协作群')
     await tabs.nth(2).click()
     await group.waitFor()
     assert.ok(

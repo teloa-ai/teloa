@@ -1,3 +1,4 @@
+import { openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -240,8 +241,7 @@ test(
       receivingPage = await signedIn(browser, receiver)
     const errors = []
     for (const p of [page, receivingPage]) p.on('pageerror', (e) => errors.push(e.message))
-    await page.locator('aside').getByRole('button', { name: '员工', exact: true }).click()
-    await page.getByLabel('业务团队', { exact: true }).selectOption(team.id)
+    await openTeamPage(page, team.id, 'staff')
     await page.locator('summary').filter({ hasText: '导出模板' }).click()
     const sheet = page.getByRole('region', { name: '导出模板' })
     await sheet.getByLabel('对外显示的包名').fill('可分享的合成团队')

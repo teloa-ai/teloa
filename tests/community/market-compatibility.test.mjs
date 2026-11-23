@@ -199,7 +199,15 @@ test(
     await page.getByRole('button', { name: '添加', exact: true }).click()
     await page.getByRole('tab', { name: '准备团队' }).click()
     await page.getByLabel('团队名称').fill(target.name)
-    await page.getByRole('button', { name: '确认创建团队' }).click()
+    await Promise.all([
+      page.waitForResponse(
+        (resp) =>
+          resp.url().endsWith('/api/catalog/teams') &&
+          resp.request().method() === 'GET' &&
+          resp.ok(),
+      ),
+      page.getByRole('button', { name: '确认创建团队' }).click(),
+    ])
     await page.getByRole('heading', { name: target.name, exact: true }).waitFor()
     const after = (await json('GET', '/api/teams')).teams
     assert.equal(after.length, initialTeams + 1)

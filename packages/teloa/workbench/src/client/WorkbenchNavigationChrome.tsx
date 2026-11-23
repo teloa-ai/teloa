@@ -1,14 +1,5 @@
 import clsx from 'clsx'
-import {
-  LayoutGrid,
-  BriefcaseBusiness,
-  MessageSquare,
-  Users,
-  Library,
-  Folder,
-  Store,
-  X,
-} from 'lucide-react'
+import { LayoutGrid, MessageSquare, Users, Library, Folder, Store, X } from 'lucide-react'
 import type { WorkbenchView } from './navigation.ts'
 import { useI18n } from './i18n/provider.js'
 import { applicationProductName, type ApplicationPresentation } from './application-presentation.js'
@@ -21,14 +12,12 @@ export const primaryNavigation = [
   ['home', 'navigation.home', LayoutGrid],
   ['messages', 'navigation.v2.conversations', MessageSquare],
   ['projects', 'navigation.projects', Folder],
-  ['team', 'navigation.v2.colleagues', Users],
-  ['spaces', 'navigation.v2.business', BriefcaseBusiness],
+  ['spaces', 'teamDirectory.title', Users],
   ['resources', 'navigation.v2.library', Library],
   ['market', 'market.title', Store],
 ] as const
 const primaryNavigationGroupKeys = {
   home: 'navigation.group.work',
-  team: 'navigation.group.team',
   resources: 'navigation.group.resources',
 } as const
 
@@ -118,7 +107,10 @@ export function WorkbenchNavigationItems({
   return (
     <nav data-workbench-navigation aria-label={t('navigation.main')}>
       {primaryNavigation.map(([id, key, Icon]) => {
-        const active = view === id || (id === 'home' && isWorkbenchHubView(view))
+        const active =
+          view === id ||
+          (id === 'spaces' && view === 'team') ||
+          (id === 'home' && isWorkbenchHubView(view))
         const groupKey = primaryNavigationGroupKeys[id as keyof typeof primaryNavigationGroupKeys]
         return (
           <div key={id}>

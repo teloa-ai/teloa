@@ -1,0 +1,16 @@
+# 从六项主导航打开团队业务页、名册和固定页
+
+2026-11-23。原版工作台基准为 `61192a3b`。团队卡片沿用 [BusinessHome](../../../../packages/client/ui-workbench/src/client/BusinessHome.tsx) 的状态、成员头像和快捷入口；按员工列用 [StaffRoster](../../../../packages/client/ui-workbench/src/client/StaffRoster.tsx) 的头像、工作状态、联系动作和窄屏布局。新版通过 [TeamHub](../../../../packages/teloa/workbench/src/client/team-directory/TeamHub.tsx) 读取当前登录人的团队和员工目录。[W01](../../../../docs/architecture/entrypoints/workbench-migration/work.md#w01) · [T03](../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t03)
+
+| 操作                   | 验收时核对的对象                                                                                                                                                                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 浏览两个同源团队       | 在 PostgreSQL 中分别采用同一份包，只给甲组配置一个来源。两张卡片分别返回一个和零个来源。给同名员工查档案和对话时，团队号与员工号成对匹配。归档甲组后在「已归档」能找回，与乙组分开显示。                                                                                                         |
+| 从目录进入原页面再后退 | Firefox 打开六个主入口之一「团队」。点甲组名称进入业务页，点乙组的「查看员工」进入乙组名册。在「按员工列」筛选乙组，打开员工、刷新、返回仍能找回其档案和原条件。启用该员工后点对话按钮，平台会话记录指向乙组的员工号。                                                                           |
+| 从两个标签页同时固定   | 一个页面固定甲组看板，另一个固定乙组名册。在禁用 Web Locks 的 Firefox 中，两个标签页都保留两项。刷新后打开固定页仍是原看板、原名册。取消固定同步到另一页。移除示例团队后，已固定的看板在刷新后显示「该固定页已不可用」，按钮禁用且原名消失。浏览器保存的偏好中只有对象引用，访客界面没有固定项。 |
+| 目录查询范围           | 未登录读取返回 401。按员工身份读取本人目录返回 403。把团队分页游标用于员工目录返回 400。两页结果合在一起恰好是这两支合成团队。                                                                                                                                                                   |
+
+桌面使用同名的甲乙两个合成团队。390 像素窄屏选择乙组的「告警分析员」。原图取自原组件，新图取自独立工作台。新页面把两种目录放在同一入口，员工的文字对话能打开，实时通话按 D3 已定的启用条件处理。[原版桌面](skeleton-screens/original-team-directory.png) · [新版桌面](skeleton-screens/current-team-directory.png) · [原版窄屏](skeleton-screens/original-team-directory-employees-mobile.png) · [新版窄屏](skeleton-screens/current-team-directory-employees-mobile.png)
+
+`pnpm test:team-directory` 覆盖上述三组接口和浏览器用例。各团队内的工作、授权和业务数据还需分别按各自验收行核对。[目录用例](../../../../tests/community/team-directory.test.mjs) · [固定页](../../../../packages/teloa/workbench/src/client/team-directory/PinnedTeamPages.tsx)
+
+本轮目录专项通过 3 项，业务、市场、资料、导出、项目、搜索及快捷键联合回归通过 16 项。另运行了 `pnpm test:native-installation` 和使用本次构建镜像的 `pnpm test:private-source`。后者从团队目录配置采集，关闭浏览器后取得下一条历史，再次连接时额外采集数为零，业务任务数为零。

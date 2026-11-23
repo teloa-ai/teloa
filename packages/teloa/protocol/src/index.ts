@@ -321,3 +321,10 @@ export {
   type WorkspaceSearchObject,
   type WorkspaceSearchPage,
 } from './workbench/search.ts'
+
+export {
+  teamDirectoryQuery,
+  type TeamDirectoryQuery,
+  type DirectoryTeamCard,
+  type DirectoryEmployeeCard,
+} from './workbench/team-directory.ts'

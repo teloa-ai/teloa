@@ -196,6 +196,9 @@ jobs:
       - name: Verify workspace search, browser navigation and revoked results
         if: matrix.suite == 'bindings' && matrix.shard == 3
         run: pnpm test:workspace-search
+      - name: Browse team rosters and reopen pinned team pages across tabs
+        if: matrix.suite == 'bindings' && matrix.shard == 3
+        run: pnpm test:team-directory
       - name: Verify offline conversation search, folders, renaming and archive recovery
         if: matrix.suite == 'bindings' && matrix.shard == 2
         run: pnpm test:conversation-directory

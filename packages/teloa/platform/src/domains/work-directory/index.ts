@@ -11,6 +11,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { plans, tasks } from './queries.ts'
+import { mountTeamDirectory } from './team-directory.ts'
 import { readWorkHome } from './home.ts'
 
 type Kind = 'tasks' | 'plans'
@@ -103,6 +104,7 @@ async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: Wor
 export const workDirectoryPlugin = {
   inject: ['database', 'identity', 'http'],
   apply(ctx: Context) {
+    mountTeamDirectory(ctx)
     ctx.http.route(ctx, 'GET', '/api/work/home', async ({ request }) =>
       readWorkHome(ctx.database, await ctx.identity.require(request)),
     )

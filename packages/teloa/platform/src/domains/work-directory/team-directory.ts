@@ -1,0 +1,112 @@
+import type { Context } from 'cordis'
+import { z } from 'zod'
+import {
+  teamDirectoryQuery,
+  type TeamDirectoryQuery,
+  type DirectoryTeamCard,
+  type DirectoryEmployeeCard,
+  type WorkDirectoryPage,
+} from '@teloa/protocol'
+import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import type { TeamScope } from '../teams/index.ts'
+import { HttpError } from '../http/index.ts'
+import { tasks } from './queries.ts'
+
+const cursorSchema = z.tuple([z.hash('sha256'), z.int().min(0).max(2), z.string(), z.uuid()])
+const scopeSql = `WITH teams AS MATERIALIZED (
+  SELECT t.id,t.name,t.is_general,t.is_example,t.archived_at FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id
+  WHERE w.id=$1 AND w.owner_id=$2 AND (t.archived_at IS NOT NULL)=$3 AND ($4::uuid IS NULL OR t.id=$4)
+), work AS MATERIALIZED (
+ SELECT t.* FROM (${tasks}) t JOIN teams d ON d.id=t."teamId"
+ WHERE t.workspace=$1 AND t.owner=$2 AND t.state NOT IN('completed','cancelled')
+)`
+const teamRows = `SELECT d.id,d.name,CASE WHEN d.is_general THEN 0 WHEN d.is_example THEN 2 ELSE 1 END AS rank,
+  jsonb_build_object('kind','team','id',d.id,'name',d.name,'isGeneral',d.is_general,'isExample',d.is_example,'archived',d.archived_at IS NOT NULL,
+   'employeeCount',(SELECT count(*) FROM team_employees e WHERE e.team_id=d.id),
+   'employees',coalesce((SELECT jsonb_agg(to_jsonb(staff) ORDER BY name,id) FROM (SELECT e.id,e.name FROM team_employees e WHERE e.team_id=d.id ORDER BY e.name,e.id LIMIT 5) staff),'[]'::jsonb),
+   'sources',(SELECT count(*) FROM business_sources s WHERE s.team_id=d.id),
+   'activeWork',(SELECT count(*) FROM work WHERE work."teamId"=d.id),
+   'attention',(SELECT count(*) FROM work WHERE work."teamId"=d.id AND work.attention IS NOT NULL),
+   'plans',(SELECT count(*) FROM team_resources p WHERE p.team_id=d.id AND p.kind='plan' AND p.enabled)) AS item
+  FROM teams d WHERE strpos(lower(d.name),lower($5))>0`
+const employeeRows = `SELECT e.id,e.name,CASE WHEN d.is_example THEN 2 ELSE 1 END AS rank,
+   jsonb_build_object('kind','employee','id',e.id,'name',e.name,'status',e.status,'teamId',d.id,'teamName',d.name,'isExample',d.is_example,
+     'duties',coalesce(v.definition->'definition'->>'duties',''),
+     'task',(SELECT jsonb_build_object('id',work.id,'title',work.title) FROM work WHERE work."teamId"=d.id AND work."employeeId"=e.id AND NOT work."ownerHandles"
+       ORDER BY work."updatedAt" DESC,work.id LIMIT 1)) AS item
+   FROM teams d JOIN team_employees e ON e.team_id=d.id JOIN team_resources r ON r.id=e.resource_id JOIN team_versions v ON v.id=r.version_id
+   WHERE strpos(lower(concat_ws(' ',e.name,d.name,v.definition->'definition'->>'duties')),lower($5))>0`
+
+async function directory(
+  ctx: Context,
+  owner: TeamScope,
+  input: TeamDirectoryQuery,
+): Promise<WorkDirectoryPage<DirectoryTeamCard | DirectoryEmployeeCard>> {
+  const scope = sha256(
+    canonicalJson([
+      owner.userId,
+      owner.workspace.id,
+      input.view,
+      input.state,
+      input.team ?? null,
+      input.q,
+    ]),
+  )
+  let after: z.infer<typeof cursorSchema> | undefined
+  if (input.cursor) {
+    try {
+      after = cursorSchema.parse(
+        JSON.parse(Buffer.from(input.cursor, 'base64url').toString('utf8')),
+      )
+    } catch {
+      throw new HttpError(400, 'invalid_team_directory_cursor')
+    }
+    if (after[0] !== scope) throw new HttpError(400, 'invalid_team_directory_cursor')
+  }
+  type Row = {
+    rank: number
+    name: string
+    id: string
+    item: DirectoryTeamCard | DirectoryEmployeeCard
+  }
+  const result = await ctx.database.pool.query<{ total: number; rows: Row[] }>(
+    scopeSql +
+      `, matches AS MATERIALIZED (` +
+      (input.view === 'teams' ? teamRows : employeeRows) +
+      `), page AS (
+      SELECT * FROM matches WHERE $6::int IS NULL OR (rank,lower(name) COLLATE "C",id)>($6,lower($7) COLLATE "C",$8::uuid)
+      ORDER BY rank,lower(name) COLLATE "C",id LIMIT $9)
+      SELECT (SELECT count(*)::int FROM matches) AS total,coalesce((SELECT jsonb_agg(to_jsonb(page) ORDER BY rank,lower(name) COLLATE "C",id) FROM page),'[]') AS rows`,
+    [
+      owner.workspace.id,
+      owner.userId,
+      input.state === 'archived',
+      input.team ?? null,
+      input.q,
+      after?.[1] ?? null,
+      after?.[2] ?? null,
+      after?.[3] ?? null,
+      input.limit + 1,
+    ],
+  )
+  const { total, rows } = result.rows[0]!,
+    page = rows.slice(0, input.limit),
+    last = page.at(-1)
+  return {
+    total,
+    items: page.map((row) => row.item),
+    next:
+      rows.length > input.limit && last
+        ? Buffer.from(JSON.stringify([scope, last.rank, last.name, last.id])).toString('base64url')
+        : null,
+  }
+}
+export function mountTeamDirectory(ctx: Context) {
+  ctx.http.route(ctx, 'GET', '/api/work/team-directory', async ({ request, url }) => {
+    const owner = await ctx.identity.require(request)
+    if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+    const query = teamDirectoryQuery.safeParse(Object.fromEntries(url.searchParams))
+    if (!query.success) throw new HttpError(400, 'invalid_team_directory_query')
+    return directory(ctx, owner, query.data)
+  })
+}

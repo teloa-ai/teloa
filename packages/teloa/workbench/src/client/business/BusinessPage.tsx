@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
+import { TeamPinButton } from '../team-directory/PinnedTeamPages.tsx'
 import { draftOrigin } from '../resource-drafts/links.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { presentedResource, type TeamDetail } from '@teloa/protocol'
@@ -74,6 +75,21 @@ export default function BusinessPage({
     canBuild && requested === 'builder'
       ? 'builder'
       : (tabs.find((tab) => tab.key === requested)?.key ?? tabs[0]?.key)
+  const pinSection = !section
+    ? 'overview'
+    : section === 'data' || section === 'dashboards'
+      ? section
+      : null
+  const board = route.get('board')
+  const pinnable =
+    team.data &&
+    !employee &&
+    pinSection &&
+    !route.has('record') &&
+    !route.has('view') &&
+    (!board ||
+      (pinSection === 'dashboards' &&
+        team.data.resources.some((row) => row.id === board && row.resource.kind === 'dashboard')))
   const refresh = () => setRevision((v) => v + 1)
   if (newTeamDraft)
     return (
@@ -100,9 +116,16 @@ export default function BusinessPage({
         <div className={css.container}>
           <header className={css.header}>
             <div>
+              {!employee && <a href="#teams">{t('teamDirectory.all')}</a>}
               <h1>{team.data?.name ?? t('navigation.v2.business')}</h1>
             </div>
             <div className={css.actions}>
+              {pinnable && team.data && pinSection && (
+                <TeamPinButton
+                  owner={owner}
+                  target={{ team: team.data.id, section: pinSection, ...(board ? { board } : {}) }}
+                />
+              )}
               {canBuild && (
                 <button
                   type="button"

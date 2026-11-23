@@ -1,3 +1,4 @@
+import { openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
@@ -103,21 +104,18 @@ test(
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
     await page.locator('[data-composer-input]').waitFor()
-    const sidebar = page.locator('aside')
-    await sidebar.getByRole('button', { name: '员工', exact: true }).click()
-    await page.getByLabel('业务团队', { exact: true }).selectOption(team.id)
+    await openTeamPage(page, team.id, 'staff')
     await page
       .locator('[data-roster-id]')
-      .getByRole('button', { name: /告警分析员/ })
+      .getByRole('button', { name: /^告警分析员(?:\s|$)/ })
       .click()
     await page.getByLabel('来源范围').selectOption(a.id)
     await page.getByLabel('允许读取证据').check()
     await page.getByRole('button', { name: '保存记录授权' }).click()
     await page.getByRole('button', { name: '撤销记录授权' }).waitFor()
     const [grant] = (await json('GET', grantPath)).grants
-    await sidebar.getByRole('button', { name: '业务', exact: true }).click()
+    await openTeamPage(page, team.id, 'business')
     await page.locator('[data-business-workspace]').waitFor()
-    await page.getByLabel('业务团队', { exact: true }).selectOption(team.id)
     await page.locator('[data-dashboard-card]').click()
     const card = page.locator('[data-widget]').first()
     await card.getByText('2', { exact: true }).waitFor()

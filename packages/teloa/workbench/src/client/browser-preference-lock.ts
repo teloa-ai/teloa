@@ -1,9 +1,14 @@
 /** Serialize the local preference read/check/write in every same-origin tab, including HTTP. */
-export async function withShortcutWrite<T>(window: Window, write: () => Promise<T>): Promise<T> {
-  if (window.navigator.locks) return window.navigator.locks.request('teloa.keybindings', write)
+export async function withBrowserPreferenceWrite<T>(
+  window: Window,
+  lockName: string,
+  databaseName: string,
+  write: () => Promise<T>,
+): Promise<T> {
+  if (window.navigator.locks) return window.navigator.locks.request(lockName, write)
   // Insecure origins have IndexedDB transactions even when Web Locks are unavailable.
   const database = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = window.indexedDB.open('teloa-keyboard-writes', 1)
+    const request = window.indexedDB.open(databaseName, 1)
     request.onupgradeneeded = () => request.result.createObjectStore('writers')
     request.onerror = () => reject(request.error)
     request.onsuccess = () => resolve(request.result)
