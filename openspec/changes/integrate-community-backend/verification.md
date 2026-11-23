@@ -387,3 +387,9 @@ Firefox 在正式团队页面显示了属于该安装的准备命令，带空格
 这批验收覆盖 pnpm 的宿主助手和 Compose 的默认助手。Compose 平台另行配对宿主机时的网页确认仍由 R07.1 跟踪。Agent 通过已授权文件工具操作真实文件的覆盖范围在 R07.3 核对，手动终端的结果只证明本人终端的实际账号。
 
 另用全新安装从仓库构建首个团队镜像，两支团队并发准备后使用同一固定镜像。首次登录能读出发行目录里的 114 个条目和只能浏览的版本。已安装镜像的路径亦单独复测。市场版本兼容、工作台市场、团队授权和平台停止共四项回归通过。[市场用例](../../../tests/community/market-compatibility.test.mjs)
+
+## 2026-11-23 · R07 从工作台配对 Compose 宿主
+
+从本批源码构建平台、Node、Worker 三个镜像，在独立 Compose 安装执行 `pnpm test:personal-node-pairing`。两个用例通过。Firefox 先核对本机 Node 签名的电脑名、操作系统账号、默认目录和同机权限，关闭确认页后仍只有助手容器。再次核对并确认，下载配对文件并用本机 Node 连接。原对话仍选助手容器；用户主动切到宿主后，文件树出现合成项目里的标记文件，终端实际以本机 UID 读到其内容。设置页解除配对后，只有原容器在线。[Compose 与浏览器用例](../../../tests/community/personal-node-compose.test.mjs)
+
+真实 PostgreSQL 验证了未登录、身份说明被改动、错误摘要、已有团队占用同一公钥和并发确认。同一份已确认文件只能取回原配对。撤销后使用这份文件返回 410，目标电脑重新生成说明、本人再次确认会取得新的环境编号。八项回归覆盖市场兼容展示、平台与 Node 断线核对、对话的环境和目录切换。本次实际配对的是运行 Docker Desktop 的同一台 macOS 电脑，传输使用回环 WS。[身份与重试用例](../../../tests/community/personal-node-enrollment.test.mjs) · [配对使用说明](../../../docs/deployment/pair-a-computer.md)

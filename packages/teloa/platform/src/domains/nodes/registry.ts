@@ -1,5 +1,6 @@
 import { randomUUID, type KeyObject } from 'node:crypto'
 import { publicIdentity, publicKeyText, type Binding, type Pairing } from '@teloa/protocol/node'
+import type { EnvironmentProfile, PersonalNodeReview } from '@teloa/protocol'
 import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { PoolClient } from 'pg'
@@ -43,6 +44,38 @@ export class NodeRegistry {
     const team = typeof body.teamId === 'string' ? body.teamId : null
     const key = publicKeyText.parse(body.nodeKey)
     return this.db.transaction((client) => this.registerIn(client, scope, key, team))
+  }
+  /** Reusing an admitted identity file must never re-enroll a subsequently revoked Node. */
+  async confirmPersonal(scope: Scope, review: PersonalNodeReview) {
+    return this.db.transaction(async (client) => {
+      const key = [scope.userId, scope.workspace.id, review.digest]
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+        'personal-node:' + key.join(':'),
+      ])
+      const prior = (
+        await client.query<Registered & { revoked_at: Date | null }>(
+          'SELECT ' +
+            columns +
+            ',revoked_at FROM node_bindings WHERE node_id=(SELECT node_id FROM personal_node_enrollments WHERE owner_id=$1 AND workspace_id=$2 AND digest=$3) FOR UPDATE',
+          key,
+        )
+      ).rows[0]
+      if (prior) {
+        const { revoked_at, ...identity } = prior
+        if (revoked_at) throw new HttpError(410, 'node_pairing_revoked')
+        return this.pairing(identity)
+      }
+      const pairing = await this.registerIn(client, scope, review.nodeKey, null)
+      await client.query(
+        'UPDATE node_bindings SET profile=COALESCE(profile,$2::jsonb) WHERE node_id=$1',
+        [pairing.binding.nodeId, JSON.stringify(review.profile)],
+      )
+      await client.query(
+        'INSERT INTO personal_node_enrollments(owner_id,workspace_id,digest,node_id,machine) VALUES ($1,$2,$3,$4,$5)',
+        [...key, pairing.binding.nodeId, review.machine],
+      )
+      return pairing
+    })
   }
   private async registerIn(client: PoolClient, scope: Scope, nodeKey: string, team: string | null) {
     let environmentId: string = randomUUID()
@@ -203,10 +236,13 @@ export class NodeRegistry {
         revokedAt: Date | null
         endpoint: string | null
         name: string | null
+        machine: string | null
+        profile: EnvironmentProfile | null
       }
     >(
-      `SELECT node_id AS "nodeId",environment_id AS "environmentId",team_id AS "teamId",revoked_at AS "revokedAt",control_endpoint AS endpoint,profile->>'name' AS name
-       FROM node_bindings WHERE owner_id=$1 AND workspace_id=$2 ORDER BY created_at,node_id`,
+      `SELECT node_id AS "nodeId",environment_id AS "environmentId",team_id AS "teamId",revoked_at AS "revokedAt",control_endpoint AS endpoint,profile->>'name' AS name,profile,
+         (SELECT machine FROM personal_node_enrollments WHERE node_id=b.node_id ORDER BY reviewed_at DESC LIMIT 1) AS machine
+       FROM node_bindings b WHERE owner_id=$1 AND workspace_id=$2 ORDER BY created_at,node_id`,
       [scope.userId, scope.workspace.id],
     )
     return rows.rows

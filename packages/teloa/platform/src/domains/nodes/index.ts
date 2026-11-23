@@ -1,6 +1,7 @@
 import type { Context } from 'cordis'
 import type { KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
+import { personalEnrollmentRoutes } from './personal-enrollment.ts'
 import {
   chatCapability,
   questionCapability,
@@ -524,6 +525,7 @@ export const nodesPlugin = {
   apply(ctx: Context, options: { key: KeyObject }) {
     const nodes = new NodeGateway(ctx, options.key)
     ctx.set('nodes', nodes)
+    personalEnrollmentRoutes(ctx, nodes.registry)
     ctx.http.route(ctx, 'PUT', '/api/nodes/:id/connection', async ({ request, params }) => {
       const owner = await ctx.identity.require(request),
         body = await jsonBody(request)

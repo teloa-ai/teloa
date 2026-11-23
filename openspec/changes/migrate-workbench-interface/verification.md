@@ -166,3 +166,7 @@ Firefox 在原输入框位置从个人电脑切到助手容器，从两个实际
 ## 团队详情中的本机准备命令 · 2026-11-23
 
 在用 pnpm 启动的平台中，Firefox 打开「员工」，选中尚未准备容器的团队并展开原有提示。界面展示该团队编号和本次安装实际使用的状态目录，包括目录名中的空格及单引号。该命令用于本机操作人员准备团队容器。[本机与 Compose 验收](../integrate-community-backend/verification.md#2026-11-23--r07-本机-pnpm-启动与团队容器)
+
+## S05 执行位置与宿主机配对 · 2026-11-23
+
+「设置 → 执行位置」沿用原设置导航及执行位置列表的行、按钮、路径和删除确认样式。Firefox 在确认前核对了真实机器名、账号和同机权限，取消后查到的配对数量不变。确认后可下载配对文件、检查 WS 提示、显式选择电脑，在原文件侧栏打开本机终端，最后回到原设置撤销。[样式来源](../../../packages/client/ui-workbench/src/client/WorkspaceSettings.module.css) · [配对用例与结果](../integrate-community-backend/verification.md#2026-11-23--r07-从工作台配对-compose-宿主)

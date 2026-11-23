@@ -745,6 +745,11 @@ const migrations = [
      state text NOT NULL DEFAULT 'new' CHECK(state IN ('new','opened','closed')),created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
      UNIQUE(conversation_id,request_id));
    CREATE INDEX workbench_terminal_parent ON workbench_terminals(conversation_id,created_at) WHERE state<>'closed';`,
+  `CREATE TABLE personal_node_enrollments(
+    owner_id uuid NOT NULL REFERENCES deployment_users(id), workspace_id uuid NOT NULL REFERENCES workspaces(id),
+    digest text NOT NULL, node_id uuid NOT NULL REFERENCES node_bindings(node_id), machine text NOT NULL,
+    reviewed_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(owner_id,workspace_id,digest));
+   CREATE INDEX personal_node_reviews ON personal_node_enrollments(node_id,reviewed_at DESC);`,
 ]
 
 export async function migrate(client: PoolClient) {

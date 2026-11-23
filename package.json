@@ -45,6 +45,7 @@
     "test:business-data": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench build && node --test tests/community/business-data.test.mjs tests/community/record-assignments.test.mjs tests/community/record-delivery.test.mjs",
     "test:team-environments": "node tests/community/team-containers.mjs",
     "test:native-installation": "pnpm build:community-native && node --test tests/community/native-installation.test.mjs",
+    "test:personal-node-pairing": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/personal-node-enrollment.test.mjs tests/community/personal-node-compose.test.mjs",
     "test:private-source": "node tests/community/private-source-containers.mjs",
     "test:workbench-model": "node tests/community/run-workbench-model.mjs",
     "test:background": "node tests/community/background/acceptance.mjs",

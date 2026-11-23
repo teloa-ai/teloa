@@ -3,6 +3,7 @@ import { HardDrive } from 'lucide-react'
 import type { AccountDescriptor, ModelPrice, TeamDetail } from '@teloa/protocol'
 import { BriefingSettings } from './models/Briefings.tsx'
 import { WorkspaceModels } from './models/WorkspaceModels.tsx'
+import { DeviceLocations } from './environments/DeviceLocations.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { ModelPriceFields } from './ModelPriceFields.tsx'
@@ -139,6 +140,7 @@ export default function TeamSettings({
       selectedId={tab}
       entries={[
         { id: 'models', label: t('workspaceModel.title') },
+        { id: 'locations', label: t('workspaceSettings.title') },
         { id: 'briefings', label: t('workspaceModel.briefing') },
         { id: 'private-memory', label: t('memory.private') },
         { id: 'credentials', label: t('credentialStore.title') },
@@ -153,7 +155,9 @@ export default function TeamSettings({
         setNotice('')
       }}
     >
-      {tab === 'briefings' ? (
+      {tab === 'locations' ? (
+        <DeviceLocations />
+      ) : tab === 'briefings' ? (
         <BriefingSettings owner={owner} onSessionRefresh={onSessionRefresh} />
       ) : tab === 'models' ? (
         <WorkspaceModels owner={owner} onSessionRefresh={onSessionRefresh} />

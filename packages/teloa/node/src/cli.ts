@@ -1,12 +1,18 @@
 import { once } from 'node:events'
 import { listenForPlatform } from './listener.ts'
 import { readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { ControlError, pairingSchema, publicIdentity } from '@teloa/protocol/node'
+import {
+  ControlError,
+  makePersonalNodeOffer,
+  pairingSchema,
+  publicIdentity,
+} from '@teloa/protocol/node'
 import { NodeJournal, TeloaNode, loadOperationTargets } from './index.ts'
+import { NodeWorkspace, type NodeWorkspaceOptions } from './workspace.ts'
 if (process.env.TELOA_TEAM_TERMINAL_BRIDGE === '1' && (process.getuid?.() === 0 || !process.send)) {
   throw Error('Team agent requires its ordinary account and the in-container operator')
 }
@@ -37,12 +43,29 @@ const { values, positionals } = parseArgs({
   },
 })
 const command = positionals[0]
-if (!['identity', 'connect', 'listen'].includes(command ?? '') || positionals.length !== 1)
-  throw new Error('Use identity, connect or listen with the paired Node settings')
+if (
+  !['identity', 'pairing-info', 'connect', 'listen'].includes(command ?? '') ||
+  positionals.length !== 1
+)
+  throw new Error('Use identity, pairing-info, connect or listen with the Node settings')
+function workspaceOptions(): NodeWorkspaceOptions {
+  const kind = values.kind
+  if (kind !== 'computer' && kind !== 'container' && kind !== 'server')
+    throw new Error('Use computer, container or server for --kind')
+  return {
+    directory: resolve(values.workspace!),
+    kind,
+    ...(values.name ? { name: values.name } : {}),
+    platformHost: values['platform-host'],
+  }
+}
 const journal = new NodeJournal(values.database!)
 try {
   if (command === 'identity') console.log(JSON.stringify({ nodeKey: publicIdentity(journal.key) }))
-  else {
+  else if (command === 'pairing-info') {
+    const profile = await new NodeWorkspace(workspaceOptions()).profile()
+    console.log(JSON.stringify(makePersonalNodeOffer(journal.key, hostname(), profile)))
+  } else {
     const pairingJson = process.env.TELOA_NODE_PAIRING_JSON
     if (!values.endpoint || (!values.pairing && !pairingJson))
       throw new Error('Set an explicit WS/WSS --endpoint and its --pairing file')
@@ -73,20 +96,12 @@ try {
             : '',
     })
     const toolsFile = process.env.TELOA_NODE_TOOLS_FILE
-    const kind = values.kind
-    if (kind !== 'computer' && kind !== 'container' && kind !== 'server')
-      throw new Error('Use computer, container or server for --kind')
     const node = new TeloaNode(
       journal,
       pairing,
       run,
       toolsFile ? await loadOperationTargets(toolsFile) : undefined,
-      {
-        directory: resolve(values.workspace!),
-        kind,
-        ...(values.name ? { name: values.name } : {}),
-        platformHost: values['platform-host'],
-      },
+      workspaceOptions(),
     )
     const shutdown = new AbortController()
     const stop = () => shutdown.abort()
