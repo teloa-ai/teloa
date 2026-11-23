@@ -14,9 +14,8 @@ import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
 
-function schedulePackage(expression) {
-  const source = 'calendar-fixture',
-    version = '1.0.0'
+function schedulePackage(expression, { source = 'calendar-fixture', maxAgeSeconds } = {}) {
+  const version = '1.0.0'
   const resource = (kind, key, title, definition, dependencies = []) => ({
     source,
     version,
@@ -52,6 +51,7 @@ function schedulePackage(expression) {
       filters: [],
       employee: 'editor',
       template: 'digest',
+      ...(maxAgeSeconds ? { maxAgeSeconds } : {}),
     },
     [depends('editor', employee), depends('digest', template)],
   )
@@ -331,3 +331,79 @@ test('delivery retries and both UTC instants of a repeated local hour create one
   )
   assert.equal((await json('GET', root + '/plans/' + plan.id + '/occurrences')).items.length, 1)
 })
+
+test(
+  'two missing spring times in the Temporal calendar become one current check or a recorded expiry according to the package',
+  { timeout: 90000 },
+  async (t) => {
+    const { ctx, json, endpoint, closePeers } = await protocolFixture(t)
+    const clock = await teamTurnWorker(ctx.database.pool.options.connectionString),
+      peers = []
+    closePeers(async () => {
+      try {
+        await Promise.all(peers.map((p) => p.stop()))
+      } finally {
+        await clock.close()
+      }
+    })
+    const sql = ctx.database.pool
+    for (const expires of [false, true]) {
+      const team = await recordTeam(
+        json,
+        expires ? '已过时的排期' : '补一期简报',
+        schedulePackage('0,30 2 8 3 * 2026', {
+          source: expires ? 'expiring-calendar' : 'current-calendar',
+          maxAgeSeconds: expires ? 60 : undefined,
+        }),
+      )
+      peers.push((await activateTeamEmployee(json, team, endpoint)).peer)
+      const plan = team.resources.find((r) => r.resource.kind === 'plan'),
+        root = '/api/teams/' + team.id
+      const settings = root + '/resources/' + plan.id + '/enabled',
+        activity = root + '/plans/' + plan.id + '/occurrences'
+      await json('PUT', settings, { enabled: true, timezone: 'America/New_York' })
+      await until(
+        () => json('GET', activity),
+        (v) => v.applied && !v.problem,
+        'actual Temporal calendar',
+      )
+      // Set the persisted verification checkpoint immediately before the historical clock change.
+      const checkpoint =
+        "UPDATE work_plan_schedules SET effective_at='2026-03-08T06:59:30Z',clock_checked_at='2026-03-08T06:59:30Z' WHERE plan_id=$1"
+      await sql.query(checkpoint, [plan.id])
+      const result = await until(
+        () => json('GET', activity),
+        (v) => v.items[0]?.state === (expires ? 'skipped' : 'assigned'),
+        'spring clock change',
+      )
+      const [slot] = result.items
+      assert.equal(slot.missedCount, 2)
+      assert.equal(slot.localTime, '2026-03-08T02:30:00')
+      assert.equal(new Date(slot.scheduledAt).toISOString(), '2026-03-08T07:00:00.000Z')
+      assert.equal(slot.reason, expires ? 'schedule_expired' : null)
+      assert.equal(!!slot.taskId, !expires)
+      assert.equal(
+        (await sql.query('SELECT workflow_id FROM work_plan_occurrences WHERE id=$1', [slot.id]))
+          .rows[0].workflow_id,
+        null,
+      )
+      await sql.query(checkpoint, [plan.id])
+      await until(
+        () =>
+          sql.query(
+            "SELECT clock_checked_at>'2026-03-08T07:00Z'::timestamptz AS checked FROM work_plan_schedules WHERE plan_id=$1",
+            [plan.id],
+          ),
+        (r) => r.rows[0].checked,
+        'checkpoint retried',
+      )
+      assert.deepEqual(
+        (await json('GET', activity)).items.map((x) => x.id),
+        [slot.id],
+      )
+      assert.equal((await json('GET', root + '/assignments')).tasks.length, expires ? 0 : 1)
+      await json('PUT', settings, { enabled: false })
+    }
+    assert.equal((await sql.query('SELECT count(*)::int AS n FROM work_operations')).rows[0].n, 0)
+  },
+)

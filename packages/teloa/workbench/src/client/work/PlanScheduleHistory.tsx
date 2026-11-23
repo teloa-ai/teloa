@@ -50,6 +50,9 @@ export function PlanScheduleHistory({
                 <time dateTime={item.scheduledAt}>
                   {item.localTime} · {item.timezone}
                 </time>
+                {item.missedCount > 0 && (
+                  <> · {t('work.cadence.clockGap', { count: item.missedCount })}</>
+                )}
                 {' · '}
                 {t(
                   statusLabels[(item.reason ?? item.state) as keyof typeof statusLabels] ??

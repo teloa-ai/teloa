@@ -438,6 +438,12 @@ const migrations = [
    INSERT INTO work_plan_schedules(plan_id,expression,timezone,enabled,revision)
      SELECT r.id,v.definition->'definition'->>'schedule','UTC',r.enabled,1 FROM team_resources r JOIN team_versions v ON v.id=r.version_id
      WHERE r.kind='plan' AND v.definition->'definition'->>'trigger'='schedule' AND r.enabled;`,
+  `ALTER TABLE work_plan_schedules ADD COLUMN clock_checked_at timestamptz;
+   ALTER TABLE work_plan_occurrences ALTER COLUMN workflow_id DROP NOT NULL,ALTER COLUMN run_id DROP NOT NULL,
+     ADD COLUMN missed_count integer NOT NULL DEFAULT 0,
+     ADD CHECK((missed_count=0 AND workflow_id IS NOT NULL AND run_id IS NOT NULL) OR
+               (missed_count>0 AND workflow_id IS NULL AND run_id IS NULL));
+   CREATE INDEX plan_clock_check ON work_plan_schedules((GREATEST(effective_at,clock_checked_at))) WHERE enabled AND problem IS NULL;`,
 ]
 
 export async function migrate(client: PoolClient) {

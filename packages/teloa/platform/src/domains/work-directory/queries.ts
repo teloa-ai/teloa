@@ -3,7 +3,7 @@ export const tasks = `SELECT t.id,t.title,t.state,d.id AS "teamId",d.name AS "te
    t.conversation_id AS "conversationId",t.created_at AS "createdAt",date_trunc('milliseconds',t.updated_at) AS "updatedAt",
    a.plan_id AS "planId",a.record_id AS "recordId",f.version_id AS "recordVersionId",a.first_fact AS "factId",a.template_version_id AS "templateVersionId",
    p.id AS "employeeId",p.name AS "employeeName",a.reviewer,COALESCE(a.owner_handles,false) AS "ownerHandles",request.goal,
-   CASE WHEN slot.id IS NOT NULL THEN jsonb_build_object('id',slot.id,'scheduledAt',slot.scheduled_at,'timezone',slot.timezone,'localTime',slot.local_slot) END AS occurrence,
+   CASE WHEN slot.id IS NOT NULL THEN jsonb_build_object('id',slot.id,'scheduledAt',slot.scheduled_at,'timezone',slot.timezone,'localTime',slot.local_slot,'missedCount',slot.missed_count) END AS occurrence,
    notice.category AS attention,notice.id AS "attentionId",run.id AS "executionId",
    CASE WHEN notice.category='approval' THEN 0 WHEN notice.category='quota' THEN 1 WHEN notice.category='review' THEN 2 WHEN t.state='blocked' THEN 3 ELSE 4 END AS rank
   FROM work_tasks t JOIN visible_teams d ON d.id=t.team_id JOIN workspaces w ON w.id=d.workspace_id

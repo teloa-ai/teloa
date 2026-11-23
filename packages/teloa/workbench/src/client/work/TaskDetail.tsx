@@ -105,6 +105,9 @@ export function TaskDetail({
               <time dateTime={task.occurrence.scheduledAt}>
                 {task.occurrence.localTime} · {task.occurrence.timezone}
               </time>
+              {task.occurrence.missedCount > 0 && (
+                <> · {t('work.cadence.clockGap', { count: task.occurrence.missedCount })}</>
+              )}
             </dd>
           </>
         )}

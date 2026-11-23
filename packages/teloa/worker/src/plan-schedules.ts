@@ -1,9 +1,28 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { ScheduleAlreadyRunning, ScheduleNotFoundError, type Client } from '@temporalio/client'
-import type { openBackgroundRuntime, PlanCadence } from '@teloa/platform/orchestration'
+import type { openBackgroundRuntime, PlanCadence, ClockWindow } from '@teloa/platform/orchestration'
 import { taskQueue } from './outbox.ts'
+import { missedCalendarSlots } from './clock-gaps.ts'
 
 type Schedules = Awaited<ReturnType<typeof openBackgroundRuntime>>['planSchedules']
+function latestOccurrence(actions: { scheduledAt: Date }[]) {
+  return actions.reduce((latest, entry) => Math.max(latest, entry.scheduledAt.getTime()), 0)
+}
+async function inspectClock(client: Client, window: ClockWindow) {
+  const description = await client.connection.withDeadline(Date.now() + 8000, () =>
+    client.schedule.getHandle('plan-' + window.planId).describe(),
+  )
+  if (
+    description.action.type !== 'startWorkflow' ||
+    description.action.args?.[1] !== window.revision
+  )
+    throw new Error('Schedule revision differs from the stored rule')
+  const latest = latestOccurrence(description.info.recentActions)
+  return {
+    missed: missedCalendarSlots(description.spec, window.startsAt, window.endsAt),
+    latestAt: latest ? new Date(latest).toISOString() : null,
+  }
+}
 async function publish(client: Client, rule: PlanCadence): Promise<'accepted' | 'invalid'> {
   const scheduleId = 'plan-' + rule.planId
   const options = {
@@ -36,6 +55,7 @@ export async function publishPlanSchedules(
   schedules: Schedules,
   signal: AbortSignal,
 ) {
+  let nextClockCheck = 0
   while (!signal.aborted) {
     try {
       const claim = await schedules.claimUpdate()
@@ -44,6 +64,14 @@ export async function publishPlanSchedules(
           client.connection.withDeadline(Date.now() + 8000, () => publish(client, value)),
         )
         continue
+      }
+      if (Date.now() >= nextClockCheck) {
+        nextClockCheck = Date.now() + 5000
+        const progressed = await schedules.checkClock((window) => inspectClock(client, window))
+        if (progressed) {
+          nextClockCheck = 0
+          continue
+        }
       }
     } catch {
       console.error('Plan schedule publication unavailable. The stored revision will be retried.')
@@ -65,9 +93,8 @@ export async function acceptPlanTick(
     const result = await client.connection.withDeadline(Date.now() + 8000, () =>
       client.schedule.getHandle('plan-' + planId).describe(),
     )
-    const mostRecent = result.info.recentActions.at(-1)
-    if (mostRecent && mostRecent.scheduledAt.getTime() > Date.parse(latest))
-      latest = mostRecent.scheduledAt.toISOString()
+    const recent = latestOccurrence(result.info.recentActions)
+    if (recent > Date.parse(latest)) latest = new Date(recent).toISOString()
   } catch (error) {
     if (!(error instanceof ScheduleNotFoundError)) throw error
     return

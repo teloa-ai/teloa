@@ -26,7 +26,7 @@ export type AssignmentRoute = {
 const select = `SELECT a.task_id AS "taskId",a.team_id AS "teamId",t.conversation_id AS "conversationId",t.title,t.state,a.owner_handles AS "ownerHandles",
  a.plan_id AS "planId",a.template_id AS "templateId",a.template_version_id AS "templateVersionId",a.employee_id AS "employeeId",
  a.record_id AS "recordId",a.first_fact AS "factId",f.version_id AS "recordVersionId",a.round,a.parent_task AS "parentTaskId",a.previous_task AS "previousTaskId",a.reviewer,t.created_at AS "createdAt",
- CASE WHEN o.id IS NOT NULL THEN jsonb_build_object('id',o.id,'scheduledAt',o.scheduled_at,'timezone',o.timezone,'localTime',o.local_slot) END AS occurrence
+ CASE WHEN o.id IS NOT NULL THEN jsonb_build_object('id',o.id,'scheduledAt',o.scheduled_at,'timezone',o.timezone,'localTime',o.local_slot,'missedCount',o.missed_count) END AS occurrence
  FROM work_assignments a JOIN work_tasks t ON t.id=a.task_id LEFT JOIN business_source_facts f ON f.id=a.first_fact LEFT JOIN work_plan_occurrences o ON o.id=a.occurrence_id`
 export class Assignments {
   private readonly db: Database

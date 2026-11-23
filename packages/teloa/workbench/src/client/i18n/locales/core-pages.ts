@@ -99,6 +99,19 @@ type CorePageMessageRow =
 
 export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   [
+    'work.cadence.clockGap',
+    '时钟前拨，合并核对 {count} 个错过时点',
+    '時鐘向前調整，合併核對 {count} 個錯過時點',
+    'Clock advanced, checked {count} missed times together',
+    '時計の繰り上げで飛んだ {count} 件をまとめて確認',
+    '시계 변경으로 건너뛴 시점 {count}개를 함께 확인',
+    'Đã kiểm tra chung {count} mốc bị bỏ qua khi đồng hồ chạy sớm',
+    'Se revisaron juntos {count} horarios omitidos al adelantar el reloj',
+    'Vérification groupée de {count} échéances sautées au changement d’heure',
+    '{count} übersprungene Termine gemeinsam geprüft',
+    'Com o adiantamento do relógio, foram verificados {count} horários em conjunto',
+  ],
+  [
     'work.cadence.coalesced',
     '已合并至较新时点',
     '已合併至較新時點',

@@ -35,6 +35,7 @@ export const reviewMethod = z.discriminatedUnion('kind', [
 export type ReviewMethod = z.infer<typeof reviewMethod>
 export interface PlanOccurrence {
   id: string
+  missedCount: number
   scheduledAt: string
   timezone: string
   localTime: string

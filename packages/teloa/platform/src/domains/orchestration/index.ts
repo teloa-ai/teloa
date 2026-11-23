@@ -8,7 +8,7 @@ import type { FileStore } from '../files/index.ts'
 import { Database } from '../storage/index.ts'
 import { CollectionSchedules } from '../collection/index.ts'
 import { PlanSchedules } from '../plan-schedules/index.ts'
-export type { PlanCadence } from '../plan-schedules/index.ts'
+export type { PlanCadence, ClockWindow } from '../plan-schedules/index.ts'
 import { TurnAdmission, blockTurn, type TurnState } from '../work-queue/index.ts'
 export type { SourceCadence } from '../collection/index.ts'
 import {

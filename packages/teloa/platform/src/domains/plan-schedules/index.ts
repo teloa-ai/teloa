@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import { backgroundPaused } from '../background-control/index.ts'
+import { recordOccurrence } from './occurrences.ts'
+import { checkClockWindow, type InspectClock } from './clock.ts'
+export type { ClockWindow } from './clock.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { Database } from '../storage/index.ts'
@@ -65,7 +67,7 @@ export async function readPlanOccurrences(
   ).rows[0]
   if (!rule) throw new HttpError(404, 'scheduled_plan_not_found')
   const result = await client.query<PlanOccurrencePage['items'][number]>(
-    `SELECT o.id,o.local_slot AS "localTime",o.scheduled_at AS "scheduledAt",o.timezone,o.state,o.reason,a.task_id AS "taskId"
+    `SELECT o.id,o.local_slot AS "localTime",o.scheduled_at AS "scheduledAt",o.timezone,o.state,o.reason,o.missed_count AS "missedCount",a.task_id AS "taskId"
     FROM work_plan_occurrences o LEFT JOIN work_assignments a ON a.occurrence_id=o.id AND a.parent_task IS NULL WHERE o.plan_id=$1 AND
     ($2::text IS NULL OR (o.scheduled_at,o.id)<(SELECT scheduled_at,id FROM work_plan_occurrences WHERE plan_id=$1 AND id::text=$2))
     ORDER BY o.scheduled_at DESC,o.id DESC LIMIT 51`,
@@ -120,69 +122,11 @@ export class PlanSchedules {
     scheduledAt: string,
     latestAt: string,
   ) {
-    return this.db.transaction(async (client) => {
-      const rule = (
-        await client.query<{
-          workspace: string
-          timezone: string
-          slot: string
-          expired: boolean
-          effective: boolean
-          enabled: boolean
-          revision: number
-          wasPaused: boolean
-          laterSlot: boolean
-        }>(
-          `SELECT t.workspace_id AS workspace,s.timezone,to_char($2::timestamptz AT TIME ZONE s.timezone,'YYYY-MM-DD"T"HH24:MI:SS') AS slot,
-          s.enabled,s.revision,s.effective_at<=$2::timestamptz AS effective,($3::timestamptz>$2::timestamptz AND date_trunc('second',$3::timestamptz AT TIME ZONE s.timezone)<>date_trunc('second',$2::timestamptz AT TIME ZONE s.timezone)) AS "laterSlot",
-          COALESCE($2::timestamptz + ((v.definition->'definition'->>'maxAgeSeconds')::int * interval '1 second')<clock_timestamp(),false) AS expired,
-          EXISTS(SELECT 1 FROM background_pauses p WHERE p.workspace_id=t.workspace_id AND tstzrange(p.started_at,p.ended_at,'[)') @> $2::timestamptz) AS "wasPaused"
-          FROM work_plan_schedules s JOIN team_resources r ON r.id=s.plan_id JOIN visible_teams t ON t.id=r.team_id
-          JOIN team_versions v ON v.id=r.version_id WHERE s.plan_id=$1 FOR UPDATE OF s`,
-          [planId, scheduledAt, latestAt],
-        )
-      ).rows[0]
-      if (!rule || !rule.enabled || revision !== rule.revision || !rule.effective) return
-      const previous = await client.query(
-        `SELECT 1 FROM work_plan_occurrences WHERE workflow_id=$1 OR (plan_id=$2 AND timezone=$3 AND local_slot=$4)`,
-        [workflowId, planId, rule.timezone, rule.slot],
-      )
-      if (previous.rowCount) return
-      const newer = await client.query(
-        'SELECT 1 FROM work_plan_occurrences WHERE plan_id=$1 AND revision=$2 AND scheduled_at>$3 LIMIT 1',
-        [planId, revision, scheduledAt],
-      )
-      const paused = await backgroundPaused(client, rule.workspace)
-      const reason =
-        paused || rule.wasPaused
-          ? 'workspace_paused'
-          : rule.expired
-            ? 'schedule_expired'
-            : newer.rowCount || rule.laterSlot
-              ? 'coalesced'
-              : null
-      if (!reason)
-        await client.query(
-          "UPDATE work_plan_occurrences SET state='skipped',reason='coalesced' WHERE plan_id=$1 AND state='queued'",
-          [planId],
-        )
-      await client.query(
-        `INSERT INTO work_plan_occurrences(id,plan_id,revision,timezone,local_slot,scheduled_at,workflow_id,run_id,state,reason)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [
-          randomUUID(),
-          planId,
-          revision,
-          rule.timezone,
-          rule.slot,
-          scheduledAt,
-          workflowId,
-          runId,
-          reason ? 'skipped' : 'queued',
-          reason,
-        ],
-      )
-      await appendWorkbenchChange(client, rule.workspace, { kind: 'workChanged' })
-    })
+    return this.db.transaction((client) =>
+      recordOccurrence(client, planId, revision, workflowId, runId, scheduledAt, latestAt),
+    )
+  }
+  async checkClock(inspect: InspectClock) {
+    return this.db.transaction((client) => checkClockWindow(client, inspect))
   }
 }
