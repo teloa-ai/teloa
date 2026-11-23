@@ -20,7 +20,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { saveExecutionMessage } from '../conversations/index.ts'
 import { blockTurn, releaseUnissued, signalTurn, type TurnState } from '../work-queue/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
-import { reservationCurrent } from '../work-quotas/index.ts'
+import { reservationCurrent, estimatedInputTokens } from '../work-quotas/index.ts'
 import { turnPrompt, turnScope } from './inputs.ts'
 
 export class TeamWorkRuns {
@@ -54,7 +54,9 @@ export class TeamWorkRuns {
       const owner = { userId: binding.userId, workspace: { id: binding.workspaceId } }
       let admitted
       try {
-        admitted = await turnScope(this.ctx, client, owner, pick)
+        const scope = await turnScope(this.ctx, client, owner, pick)
+        const prompt = await turnPrompt(this.ctx, client, owner, scope.task, pick)
+        admitted = { ...scope, estimate: estimatedInputTokens(prompt) }
       } catch (error) {
         if (!(error instanceof HttpError)) throw error
         await blockTurn(client, pick, error.message)
@@ -95,8 +97,15 @@ export class TeamWorkRuns {
         [command.commandId, pick.id, command],
       )
       await client.query(
-        "UPDATE work_turns SET execution_id=id,status='queued',node_id=$2,model_id=$3,account_id=$4 WHERE id=$1",
-        [pick.id, binding.nodeId, admitted.modelId, admitted.accountId],
+        "UPDATE work_turns SET execution_id=id,status='queued',node_id=$2,model_id=$3,account_id=$4,input_estimate=$5,price=$6 WHERE id=$1",
+        [
+          pick.id,
+          binding.nodeId,
+          admitted.modelId,
+          admitted.accountId,
+          admitted.estimate,
+          admitted.model.price ?? null,
+        ],
       )
       await client.query(
         "INSERT INTO workflow_notifications(execution_id,kind)VALUES($1,'start')",
@@ -140,6 +149,16 @@ export class TeamWorkRuns {
       const owner = { userId: row.owner, workspace: { id: row.workspace_id } }
       const { task, model } = await turnScope(this.ctx, client, owner, row)
       const prompt = await turnPrompt(this.ctx, client, owner, task, row)
+      const estimate = estimatedInputTokens(prompt)
+      if (!row.issued_at && estimate !== row.input_estimate) {
+        await client.query('UPDATE work_turns SET input_estimate=$2 WHERE id=$1', [
+          row.id,
+          estimate,
+        ])
+        await releaseUnissued(client, [row.id])
+        await signalTurn(client, row.id)
+        return null
+      }
       const inputDigest = sha256(
         canonicalJson({ prompt, modelId: row.model_id, accountId: row.account_id }),
       )
@@ -160,6 +179,16 @@ export class TeamWorkRuns {
             secret,
           },
           prompt,
+          ...(row.reservation
+            ? {
+                limits: {
+                  durationMs: row.reservation.durationMs,
+                  ...(row.reservation.limitOutput
+                    ? { outputTokens: row.reservation.outputTokens }
+                    : {}),
+                },
+              }
+            : {}),
           expiresAt: new Date(Date.now() + 60000).toISOString(),
         })
       const envelope =

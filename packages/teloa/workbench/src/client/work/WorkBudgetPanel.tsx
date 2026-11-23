@@ -5,12 +5,14 @@ import {
   type PlanBudgetView,
   type QuotaScope,
   type StoredBudget,
+  type WorkMeter,
   type WorkCapacityView,
   type WorkRunsView,
 } from '@teloa/protocol'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
+import { WorkMeterSummary } from './WorkMeterSummary.tsx'
 import { WorkBudgetFields } from './WorkBudgetFields.tsx'
 import css from './TaskPage.module.css'
 import panel from './WorkBudgetPanel.module.css'
@@ -19,6 +21,7 @@ type Settings = {
   scope: QuotaScope
   path: string
   policy: StoredBudget
+  meter: WorkMeter
   issued: number
   reserved: number
   assignment?: AssignmentBudget
@@ -40,7 +43,11 @@ function BudgetForm({ settings, refresh }: { settings: Settings; refresh: () => 
         ? 'planWork.budget.owner'
         : 'planWork.budget.account',
   )
-  const value = draft ?? { rounds: policy.rounds, autoCeiling: policy.autoCeiling }
+  const value = draft ?? {
+    rounds: policy.rounds,
+    autoCeiling: policy.autoCeiling,
+    resources: policy.resources,
+  }
   const future = nextAssignment ?? assignment
   const valid =
     assignmentBudget.safeParse(value).success &&
@@ -55,6 +62,7 @@ function BudgetForm({ settings, refresh }: { settings: Settings; refresh: () => 
         ? {
             expectedVersion: policy.version,
             totalRounds: value.rounds,
+            resources: value.resources,
             concurrent: capacity.concurrent,
             perNode: capacity.perNode,
             queueLimit: capacity.queueLimit,
@@ -89,6 +97,7 @@ function BudgetForm({ settings, refresh }: { settings: Settings; refresh: () => 
       <p className={panel.hint}>
         {t('quota.used', { issued: settings.issued, reserved: settings.reserved })}
       </p>
+      <WorkMeterSummary meter={settings.meter} />
       <WorkBudgetFields
         value={value}
         automatic={scope !== 'workspace'}
@@ -140,6 +149,7 @@ export function PlanQuotaSettings({ team, plan }: { team: string; plan: string }
         path,
         policy: data,
         assignment: data.assignment,
+        meter: data.meter,
         issued: data.issued,
         reserved: data.reserved,
       }}
@@ -166,7 +176,8 @@ function QuotaDetails({
 }) {
   const { t } = useI18n()
   const [selected, setSelected] = useState<QuotaScope>()
-  const scope = selected ?? runs.turns.find((u) => u.id === turnId)?.quotaScope ?? 'work'
+  const held = runs.turns.find((u) => u.id === turnId)
+  const scope = selected ?? held?.quotaScope ?? 'work'
   const capacity = useBusinessRead<WorkCapacityView>(
     scope === 'workspace' ? '/api/work-capacity' : null,
     revision,
@@ -179,6 +190,7 @@ function QuotaDetails({
           scope,
           path: base + '/budget',
           policy: runs.budget,
+          meter: runs.meter,
           issued: runs.issued,
           reserved: runs.reserved,
         }
@@ -188,9 +200,11 @@ function QuotaDetails({
             path: '/api/work-capacity',
             policy: {
               rounds: capacity.data.totalRounds,
+              resources: capacity.data.resources,
               autoCeiling: null,
               version: capacity.data.version,
             },
+            meter: capacity.data.meter,
             issued: capacity.data.issued,
             reserved: capacity.data.reserved,
             capacity: capacity.data,
@@ -206,6 +220,32 @@ function QuotaDetails({
           <option value="workspace">{t('planWork.budget.owner')}</option>
         </select>
       </label>
+      {held?.quotaMeasure && (
+        <p role="status">
+          {t(
+            held.quotaMeasure === 'price_unknown'
+              ? 'quota.priceMissing'
+              : held.quotaMeasure === 'usage_unknown'
+                ? 'quota.measureMissing'
+                : 'quota.limited',
+            {
+              resource: t(
+                (
+                  {
+                    rounds: 'planWork.rounds',
+                    tokens: 'planWork.tokens',
+                    duration: 'planWork.elapsed',
+                    concurrency: 'planWork.concurrent',
+                    cost: 'quota.money',
+                    price_unknown: 'quota.money',
+                    usage_unknown: 'planWork.tokens',
+                  } as const
+                )[held.quotaMeasure],
+              ),
+            },
+          )}
+        </p>
+      )}
       {scope === 'plan' ? (
         <PlanQuotaSettings team={team} plan={runs.task.planId} />
       ) : settings ? (

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
-import type { AssignmentBudget } from '@teloa/protocol'
+import { unlimitedResources, type AssignmentBudget } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { ResourceBudgetFields } from './ResourceBudgetFields.tsx'
 import css from './WorkBudgetFields.module.css'
 
 /** Keep the finite input when switching to unlimited, as in the original work form. */
@@ -74,6 +75,11 @@ export function WorkBudgetFields({
           />
         </div>
       )}
+      <ResourceBudgetFields
+        value={value.resources ?? unlimitedResources}
+        automatic={automatic}
+        onChange={(resources) => onChange({ ...value, resources })}
+      />
     </fieldset>
   )
 }

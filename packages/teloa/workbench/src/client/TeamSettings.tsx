@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { HardDrive } from 'lucide-react'
-import type { AccountDescriptor, TeamDetail } from '@teloa/protocol'
+import type { AccountDescriptor, ModelPrice, TeamDetail } from '@teloa/protocol'
+import { ModelPriceFields } from './ModelPriceFields.tsx'
 import { SettingsLayout } from './SettingsLayout.tsx'
 import { useI18n } from './i18n/provider.tsx'
 import { teamApi, teamRequest } from './teams-client.ts'
@@ -29,6 +30,7 @@ export default function TeamSettings({ close }: { close: () => void }) {
   const [accountKind, setAccountKind] = useState<AccountDescriptor['kind']>('account'),
     [principal, setPrincipal] = useState(''),
     [url, setUrl] = useState('')
+  const [price, setPrice] = useState<ModelPrice | null>(null)
   const [mode, setMode] = useState('none'),
     [ref, setRef] = useState(''),
     [variable, setVariable] = useState(''),
@@ -94,6 +96,7 @@ export default function TeamSettings({ close }: { close: () => void }) {
             ? {
                 provider: url ? 'openai-compatible' : 'dsh-default',
                 model: principal,
+                ...(price ? { price } : {}),
                 secret: auth,
                 ...(url ? { url } : {}),
               }
@@ -227,6 +230,7 @@ export default function TeamSettings({ close }: { close: () => void }) {
                   />
                 </label>
               )}
+              {accountKind === 'model' && <ModelPriceFields price={price} change={setPrice} />}
               {['model', 'connection'].includes(accountKind) && (
                 <label>
                   {c('服务地址', 'Service URL')}{' '}

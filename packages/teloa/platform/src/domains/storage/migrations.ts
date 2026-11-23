@@ -360,6 +360,22 @@ const migrations = [
      WHEN (OLD.state IS DISTINCT FROM NEW.state OR OLD.title IS DISTINCT FROM NEW.title) EXECUTE FUNCTION touch_work_task();
    CREATE INDEX task_directory_team ON work_tasks(team_id,updated_at DESC,id);
    CREATE INDEX execution_task_lookup ON executions(task_id) WHERE task_id IS NOT NULL;`,
+  `ALTER TABLE work_capacity ADD COLUMN resources jsonb NOT NULL DEFAULT '{"maxTokens":null,"maxElapsedMs":null,"maxConcurrent":null,"money":null}';
+   ALTER TABLE work_plan_budgets ADD COLUMN resources jsonb NOT NULL DEFAULT '{"maxTokens":null,"maxElapsedMs":null,"maxConcurrent":null,"money":null}';
+   ALTER TABLE work_budgets ADD COLUMN resources jsonb NOT NULL DEFAULT '{"maxTokens":null,"maxElapsedMs":null,"maxConcurrent":null,"money":null}';
+   ALTER TABLE work_turns ADD COLUMN input_estimate integer, ADD COLUMN price jsonb, ADD COLUMN reservation jsonb, ADD COLUMN elapsed_ms bigint CHECK(elapsed_ms>=0), ADD COLUMN billed jsonb, ADD COLUMN quota_measure text;
+   CREATE VIEW work_model_meter AS
+    SELECT u.id,u.workspace_id,a.plan_id,u.task_id,u.issued_at,u.finished_at,u.status,u.usage,u.price,u.reservation,u.billed,
+     u.status='ready' OR (u.issued_at IS NOT NULL AND u.finished_at IS NULL AND u.status IN('running','cancelled','blocked')) AS active,
+     CASE WHEN u.issued_at IS NULL THEN 0 ELSE greatest(0, trunc(extract(epoch FROM
+       least(statement_timestamp(),coalesce(u.issued_at+u.elapsed_ms*interval '1 millisecond',u.finished_at,statement_timestamp())) -
+       greatest(u.issued_at,statement_timestamp()-interval '24 hours'))*1000)) END AS elapsed,
+     CASE WHEN u.usage IS NOT NULL AND u.price IS NOT NULL THEN
+       ceil(((u.usage->>'input')::numeric*(u.price->>'inputMicrosPerMillion')::numeric +
+       (u.usage->>'output')::numeric*(u.price->>'outputMicrosPerMillion')::numeric)/1000000) END AS estimated_cost
+    FROM work_turns u JOIN work_assignments a ON a.task_id=u.task_id
+    WHERE u.issued_at IS NOT NULL OR u.status='ready';
+   CREATE INDEX work_turn_accounting ON work_turns(workspace_id,task_id,issued_at) WHERE issued_at IS NOT NULL OR status='ready';`,
 ]
 
 export async function migrate(client: PoolClient) {

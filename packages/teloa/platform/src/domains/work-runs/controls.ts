@@ -5,11 +5,11 @@ import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import { queueTurn, releaseUnissued, retireTurns, signalTurn } from '../work-queue/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
-import { wakeBudgetWaiters } from '../work-quotas/index.ts'
+import { readMeter, wakeBudgetWaiters } from '../work-quotas/index.ts'
 
 const limits =
-  'total_rounds AS "totalRounds",concurrent,per_node AS "perNode",queue_limit AS "queueLimit",version'
-const budgetCols = 'rounds,auto_ceiling AS "autoCeiling",version'
+  'total_rounds AS "totalRounds",concurrent,per_node AS "perNode",queue_limit AS "queueLimit",resources,version'
+const budgetCols = 'rounds,auto_ceiling AS "autoCeiling",resources,version'
 export class WorkControls {
   private readonly ctx: Context
   constructor(ctx: Context) {
@@ -30,18 +30,19 @@ export class WorkControls {
         ).rows[0]
         if (!current) throw new HttpError(409, 'capacity_changed')
         await client.query(
-          'UPDATE work_capacity SET total_rounds=$2,concurrent=$3,per_node=$4,queue_limit=$5,version=version+1 WHERE workspace_id=$1',
+          'UPDATE work_capacity SET total_rounds=$2,concurrent=$3,per_node=$4,queue_limit=$5,resources=COALESCE($6,resources),version=version+1 WHERE workspace_id=$1',
           [
             owner.workspace.id,
             input.totalRounds,
             input.concurrent,
             input.perNode,
             input.queueLimit,
+            input.resources ?? null,
           ],
         )
         await client.query(
-          "INSERT INTO work_budget_decisions(workspace_id,kind,previous_value,next_value,actor)VALUES($1,'owner_total',$2,$3,$4)",
-          [owner.workspace.id, current.total_rounds, input.totalRounds, owner.userId],
+          "INSERT INTO work_budget_decisions(workspace_id,kind,previous_value,next_value,actor,policy)VALUES($1,'owner_total',$2,$3,$4,$5)",
+          [owner.workspace.id, current.total_rounds, input.totalRounds, owner.userId, input],
         )
         await wakeBudgetWaiters(client, owner.workspace.id)
       }
@@ -53,11 +54,15 @@ export class WorkControls {
       const spend = (
         await client.query(
           `SELECT COUNT(*) FILTER(WHERE issued_at IS NOT NULL)::int AS issued,COUNT(*) FILTER(WHERE issued_at IS NULL AND status='ready')::int AS reserved,
-        count(*) FILTER(WHERE status='ready' OR (issued_at IS NOT NULL AND finished_at IS NULL AND status IN('running','cancelled')))::int AS active FROM work_turns WHERE workspace_id=$1`,
+        count(*) FILTER(WHERE status='ready' OR (issued_at IS NOT NULL AND finished_at IS NULL AND status IN('running','cancelled','blocked')))::int AS active FROM work_turns WHERE workspace_id=$1`,
           [owner.workspace.id],
         )
       ).rows[0]
-      return { ...config, ...spend }
+      return {
+        ...config,
+        ...spend,
+        meter: await readMeter(client, { workspace: owner.workspace.id }),
+      }
     })
   }
   async runs(owner: TeamScope, team: string, task: string, input?: WorkBudget) {
@@ -72,12 +77,12 @@ export class WorkControls {
         ).rows[0]
         if (!old) throw new HttpError(409, 'work_budget_changed')
         await client.query(
-          'UPDATE work_budgets SET rounds=$2,auto_ceiling=$3,version=version+1 WHERE task_id=$1',
-          [task, input.rounds, input.autoCeiling],
+          'UPDATE work_budgets SET rounds=$2,auto_ceiling=$3,resources=COALESCE($4,resources),version=version+1 WHERE task_id=$1',
+          [task, input.rounds, input.autoCeiling, input.resources ?? null],
         )
         await client.query(
-          "INSERT INTO work_budget_decisions(task_id,workspace_id,kind,previous_value,next_value,actor)VALUES($1,$2,'owner_work',$3,$4,$5)",
-          [task, owner.workspace.id, old.rounds, input.rounds, owner.userId],
+          "INSERT INTO work_budget_decisions(task_id,workspace_id,kind,previous_value,next_value,actor,policy)VALUES($1,$2,'owner_work',$3,$4,$5,$6)",
+          [task, owner.workspace.id, old.rounds, input.rounds, owner.userId, input],
         )
         await wakeBudgetWaiters(client, owner.workspace.id, task)
       }
@@ -87,7 +92,7 @@ export class WorkControls {
       const turns = (
         await client.query(
           `SELECT u.id,u.employee_id AS "employeeId",u.node_id AS "nodeId",u.model_id AS "modelId",u.purpose,u.base_version AS "baseVersion",
-        u.report_id AS "reportId",u.status,u.reason,u.quota_scope AS "quotaScope",u.usage,u.issued_at AS "issuedAt",u.finished_at AS "finishedAt",u.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId"
+        u.report_id AS "reportId",u.status,u.reason,u.quota_scope AS "quotaScope",u.quota_measure AS "quotaMeasure",u.usage,u.issued_at AS "issuedAt",u.finished_at AS "finishedAt",u.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId"
         FROM work_turns u LEFT JOIN executions e ON e.id=u.execution_id WHERE u.task_id=$1 ORDER BY u.created_at DESC,u.id DESC LIMIT 100`,
           [task],
         )
@@ -99,7 +104,13 @@ export class WorkControls {
           [task],
         )
       ).rows[0]
-      return { task: current, budget, ...accounting, turns }
+      return {
+        task: current,
+        budget,
+        ...accounting,
+        turns,
+        meter: await readMeter(client, { workspace: owner.workspace.id, task }),
+      }
     })
   }
   async control(owner: TeamScope, team: string, taskId: string, input: AssignmentControl) {

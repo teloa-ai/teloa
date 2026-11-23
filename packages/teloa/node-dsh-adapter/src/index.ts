@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import type { ChatDriver } from '@teloa/protocol/node'
+import type { ChatDriver, TurnUsage } from '@teloa/protocol/node'
 
 export interface DshOptions {
   home: string
@@ -82,7 +82,10 @@ export function createDshDriver(options: DshOptions): ChatDriver {
               {
                 id: 'teloa-execution-stream',
                 name: fileURLToPath(new URL('./stream-plugin.js', import.meta.url)),
-                config: { allowedTools: [...(options.allowedTools ?? [])] },
+                config: {
+                  allowedTools: [...(options.allowedTools ?? [])],
+                  ...(turn.maxOutputTokens ? { maxOutputTokens: turn.maxOutputTokens } : {}),
+                },
               },
             ],
           },
@@ -124,7 +127,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
         reportedError = false
       let sawStep = false,
         completeUsage = true
-      const used = { input: 0, output: 0 }
+      const used: TurnUsage = { input: 0, output: 0 }
       const waiting: Fragment[] = []
       let waitingSize = 0
       let sawStderr = false
@@ -166,7 +169,24 @@ export function createDshDriver(options: DshOptions): ChatDriver {
                 Number.isSafeInteger(u.outputTokens) &&
                 u.outputTokens >= 0
               ) {
-                used.input += u.inputTokens
+                const cached = 'cacheReadTokens' in u ? u.cacheReadTokens : 0
+                const written = 'cacheWriteTokens' in u ? u.cacheWriteTokens : 0
+                if (
+                  typeof cached !== 'number' ||
+                  !Number.isSafeInteger(cached) ||
+                  cached < 0 ||
+                  typeof written !== 'number' ||
+                  !Number.isSafeInteger(written) ||
+                  written < 0 ||
+                  u.inputTokens + cached + written + u.outputTokens === 0
+                ) {
+                  // Both pinned adapters can synthesize an all-zero step when the provider omitted usage.
+                  completeUsage = false
+                  return
+                }
+                if (cached) used.cacheRead = (used.cacheRead ?? 0) + cached
+                if (written) used.cacheWrite = (used.cacheWrite ?? 0) + written
+                used.input += u.inputTokens + cached + written
                 used.output += u.outputTokens
               } else completeUsage = false
             } else if (value.type === 'final' && typeof value.text === 'string')
@@ -187,6 +207,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
             }
           }),
         ])
+        if (sawStep && completeUsage) turn.onUsage?.(used)
         turn.signal.throwIfAborted()
         if (status[0] !== 0 || reportedError || !root || finalText === undefined)
           throw new Error(
@@ -194,7 +215,6 @@ export function createDshDriver(options: DshOptions): ChatDriver {
               ? 'DSH turn failed with runtime diagnostics'
               : 'DSH turn did not commit a reply',
           )
-        if (sawStep && completeUsage) turn.onUsage?.(used)
         return finalText
       } finally {
         turn.signal.removeEventListener('abort', interrupt)

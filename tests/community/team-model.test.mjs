@@ -14,7 +14,8 @@ test(
   async (t) => {
     const home = await mkdtemp(join(tmpdir(), 'teloa-team-model-')),
       token = randomUUID(),
-      calls = []
+      calls = [],
+      outputLimits = []
     const server = createServer(async (req, res) => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
@@ -23,6 +24,7 @@ test(
         input.model === 'keyless-local'
           ? !Object.hasOwn(req.headers, 'authorization')
           : req.headers.authorization === 'Bearer ' + token
+      outputLimits.push(input.max_completion_tokens ?? input.max_tokens ?? null)
       calls.push({ url: req.url, authorized, model: input.model })
       if (req.url !== '/v1/chat/completions' || !authorized) {
         res.writeHead(400)
@@ -45,12 +47,23 @@ test(
             JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }] }) +
             '\n\n',
         )
+      if (input.model === 'missing-measurements') {
+        res.end('data: [DONE]\n\n')
+        return
+      }
       res.end(
         'data: ' +
           JSON.stringify({
             ...base,
             choices: [],
-            usage: { prompt_tokens: 13, completion_tokens: 3, total_tokens: 16 },
+            usage: {
+              prompt_tokens: 13,
+              completion_tokens: 3,
+              total_tokens: 16,
+              ...(input.model === 'keyless-local'
+                ? { prompt_tokens_details: { cached_tokens: 7 } }
+                : {}),
+            },
           }) +
           '\n\ndata: [DONE]\n\n',
       )
@@ -95,6 +108,7 @@ test(
     assert.deepEqual(calls, [
       { url: '/v1/chat/completions', authorized: true, model: 'fixture-employee' },
     ])
+    const keylessUsage = []
     const keyless = { ...model, name: 'keyless-local', secret: { mode: 'none' } }
     const reply = await driver({
       executionId: randomUUID(),
@@ -102,6 +116,8 @@ test(
       text: 'Check local access.',
       signal: AbortSignal.timeout(12000),
       model: keyless,
+      maxOutputTokens: 73,
+      onUsage: (value) => keylessUsage.push(value),
       onSession: () => {},
       onText: () => {},
     }).catch((error) => {
@@ -111,8 +127,22 @@ test(
       throw error
     })
     assert.equal(reply.trim(), 'Synthetic reply.')
+    assert.deepEqual(keylessUsage, [{ input: 13, output: 3, cacheRead: 7 }])
+    assert.equal(outputLimits[1], 73)
     assert.deepEqual(calls.slice(1), [
       { url: '/v1/chat/completions', authorized: true, model: 'keyless-local' },
     ])
+    const unknown = []
+    await driver({
+      executionId: randomUUID(),
+      conversationId: randomUUID(),
+      text: 'One synthetic reply.',
+      model: { ...model, name: 'missing-measurements' },
+      signal: AbortSignal.timeout(12000),
+      onText: () => {},
+      onSession: () => {},
+      onUsage: (value) => unknown.push(value),
+    })
+    assert.deepEqual(unknown, [])
   },
 )

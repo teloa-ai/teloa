@@ -1,8 +1,14 @@
 import { backgroundPaused } from '../background-control/index.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import type { AssignmentBudget } from '@teloa/protocol'
-import { initializeWorkBudget } from '../work-quotas/index.ts'
+import type { AssignmentBudget, ModelPrice, ResourcePolicy } from '@teloa/protocol'
+import {
+  initializeWorkBudget,
+  assessResources,
+  applyAutomaticResources,
+  wakeBudgetWaiters,
+  type ResourceReservation,
+} from '../work-quotas/index.ts'
 import type { Binding, PersistentEvent } from '@teloa/protocol/node'
 import { ControlError } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
@@ -31,6 +37,9 @@ export type TurnState = {
   stop_requested_at: Date | null
   claim_digest: string | null
   input_digest: string | null
+  input_estimate: number | null
+  price: ModelPrice | null
+  reservation: ResourceReservation | null
   admitted_versions: number[] | null
 }
 export const terminalTurn = (status: TurnStatus) =>
@@ -162,30 +171,24 @@ export async function receiveTurn(
     )
   ).rows[0]
   if (!turn) return false
+  if (data.kind === 'workAnswer' && (!turn.issued_at || data.answer.action !== turn.purpose))
+    throw new ControlError('turn_scope_rejected')
   await client.query(
-    'UPDATE work_turns SET finished_at=COALESCE(finished_at,clock_timestamp()) WHERE id=$1',
-    [id],
+    `UPDATE work_turns SET finished_at=COALESCE(finished_at,clock_timestamp()),usage=COALESCE(usage,$2),
+     elapsed_ms=COALESCE(elapsed_ms,$3),billed=COALESCE(billed,$4) WHERE id=$1`,
+    [
+      id,
+      turn.issued_at ? (data.usage ?? null) : null,
+      turn.issued_at ? (data.meter?.elapsedMs ?? null) : null,
+      turn.issued_at ? (data.meter?.billed ?? null) : null,
+    ],
   )
-  if (terminalTurn(turn.status)) {
-    if (
-      data.kind === 'workAnswer' &&
-      turn.issued_at &&
-      data.answer.action === turn.purpose &&
-      data.usage
-    )
-      await client.query('UPDATE work_turns SET usage=COALESCE(usage,$2) WHERE id=$1', [
-        id,
-        data.usage,
-      ])
-    return true
-  }
+  await wakeBudgetWaiters(client, turn.workspace_id)
+  if (terminalTurn(turn.status)) return true
   if (data.kind === 'workAnswer') {
-    if (!turn.issued_at || data.answer.action !== turn.purpose)
-      throw new ControlError('turn_scope_rejected')
-    await client.query("UPDATE work_turns SET status='received',answer=$2,usage=$3 WHERE id=$1", [
+    await client.query("UPDATE work_turns SET status='received',answer=$2 WHERE id=$1", [
       id,
       data.answer,
-      data.usage,
     ])
   } else if (data.kind === 'cancelled' && turn.stop_requested_at) {
     await client.query(
@@ -227,6 +230,7 @@ export class TurnAdmission {
       if (turn.status !== 'queued') return { state: 'waiting' as const }
       const config = (
         await client.query<{
+          resources: ResourcePolicy
           total_rounds: number | null
           concurrent: number
           per_node: number
@@ -239,12 +243,14 @@ export class TurnAdmission {
           rounds: number | null
           auto_ceiling: number | null
           version: number
+          resources: ResourcePolicy
+          plan_resources: ResourcePolicy
           plan_id: string
           plan_rounds: number | null
           plan_ceiling: number | null
           plan_version: number
         }>(
-          `SELECT t.state,b.rounds,b.auto_ceiling,b.version,p.plan_id,p.rounds AS plan_rounds,p.auto_ceiling AS plan_ceiling,p.version AS plan_version
+          `SELECT t.state,b.rounds,b.auto_ceiling,b.version,b.resources,p.resources AS plan_resources,p.plan_id,p.rounds AS plan_rounds,p.auto_ceiling AS plan_ceiling,p.version AS plan_version
           FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id JOIN work_plan_budgets p ON p.plan_id=a.plan_id
           JOIN work_budgets b ON b.task_id=t.id WHERE t.id=$1 FOR NO KEY UPDATE OF b,p`,
           [turn.task_id],
@@ -272,9 +278,9 @@ export class TurnAdmission {
         count(*) FILTER(WHERE issued_at IS NOT NULL OR status='ready')::int AS global,
         count(*) FILTER(WHERE task_id=$2 AND (issued_at IS NOT NULL OR status='ready'))::int AS local,
         count(*) FILTER(WHERE (issued_at IS NOT NULL OR status='ready') AND EXISTS(SELECT 1 FROM work_assignments a WHERE a.task_id=work_turns.task_id AND a.plan_id=$5))::int AS plan,
-        count(*) FILTER(WHERE status='ready' OR (issued_at IS NOT NULL AND finished_at IS NULL AND status IN('running','cancelled')))::int AS active,
-        count(*) FILTER(WHERE (status='ready' OR (issued_at IS NOT NULL AND finished_at IS NULL AND status IN('running','cancelled'))) AND node_id=$3)::int AS on_node,
-        COALESCE(bool_or(status='queued' AND node_online AND node_id=$3 AND reason IS DISTINCT FROM 'work_quota' AND NOT EXISTS(SELECT 1 FROM work_tasks t WHERE t.id=work_turns.task_id AND t.state='paused') AND (created_at,id)<(SELECT created_at,id FROM work_turns WHERE id=$4)),false) AS earlier
+        count(*) FILTER(WHERE status='ready' OR (issued_at IS NOT NULL AND finished_at IS NULL AND status IN('running','cancelled','blocked')))::int AS active,
+        count(*) FILTER(WHERE (status='ready' OR (issued_at IS NOT NULL AND finished_at IS NULL AND status IN('running','cancelled','blocked'))) AND node_id=$3)::int AS on_node,
+        COALESCE(bool_or(status='queued' AND node_online AND node_id=$3 AND coalesce(reason,'') NOT IN('work_quota','resource_busy') AND NOT EXISTS(SELECT 1 FROM work_tasks t WHERE t.id=work_turns.task_id AND t.state='paused') AND (created_at,id)<(SELECT created_at,id FROM work_turns WHERE id=$4)),false) AS earlier
         FROM work_turns WHERE workspace_id=$1`,
           [turn.workspace_id, turn.task_id, turn.node_id, id, work.plan_id],
         )
@@ -288,13 +294,46 @@ export class TurnAdmission {
         needsWork && (work.auto_ceiling === null || usage.local >= work.auto_ceiling)
       const planBlocked =
         needsPlan && (work.plan_ceiling === null || usage.plan >= work.plan_ceiling)
-      const quotaScope = needsGlobal
+      let quotaScope: 'workspace' | 'plan' | 'work' | null = needsGlobal
         ? 'workspace'
         : planBlocked
           ? 'plan'
           : workBlocked
             ? 'work'
             : null
+      let measure = 'rounds'
+      let reservation: ResourceReservation | null = null
+      if (!quotaScope) {
+        const assessment = await assessResources(
+          client,
+          turn.workspace_id,
+          [
+            { kind: 'workspace', id: turn.workspace_id, resources: config.resources },
+            { kind: 'plan', id: work.plan_id, resources: work.plan_resources },
+            { kind: 'work', id: turn.task_id, resources: work.resources },
+          ],
+          turn.input_estimate ?? 1,
+          turn.price,
+        )
+        if ('reason' in assessment) {
+          if (assessment.temporary) {
+            await client.query(
+              "UPDATE work_turns SET reason='resource_busy',quota_measure='concurrency',quota_scope=$2 WHERE id=$1",
+              [id, assessment.scope],
+            )
+            return waiting
+          }
+          quotaScope = assessment.scope
+          measure = assessment.reason
+        } else {
+          reservation = assessment.reservation
+          await applyAutomaticResources(client, turn.workspace_id, id, assessment.updates)
+          for (const { scope } of assessment.updates) {
+            if (scope.kind === 'plan') work.plan_version++
+            else work.version++
+          }
+        }
+      }
       if (!quotaScope && needsWork) {
         await client.query('UPDATE work_budgets SET rounds=$2,version=version+1 WHERE task_id=$1', [
           turn.task_id,
@@ -318,9 +357,9 @@ export class TurnAdmission {
         work.plan_version++
       }
       if (quotaScope) {
-        await client.query(
-          'UPDATE work_turns SET quota_scope=$2 WHERE id=$1 AND quota_scope IS DISTINCT FROM $2',
-          [id, quotaScope],
+        const changed = await client.query(
+          'UPDATE work_turns SET quota_scope=$2,quota_measure=$3 WHERE id=$1 AND (quota_scope IS DISTINCT FROM $2 OR quota_measure IS DISTINCT FROM $3)',
+          [id, quotaScope, measure],
         )
         if (turn.reason !== 'work_quota') {
           await client.query("UPDATE work_turns SET reason='work_quota' WHERE id=$1", [id])
@@ -329,13 +368,16 @@ export class TurnAdmission {
             "INSERT INTO attention_entries(id,owner_id,workspace_id,source_kind,source_id,category,title)SELECT $1,w.owner_id,w.id,'work-quota',$1,'quota',t.title FROM workspaces w,work_tasks t WHERE w.id=$2 AND t.id=$3 ON CONFLICT(workspace_id,source_kind,source_id)DO UPDATE SET resolved_at=NULL",
             [id, turn.workspace_id, turn.task_id],
           )
-          await appendWorkbenchChange(client, turn.workspace_id, { kind: 'attentionChanged' })
         }
-        return { state: 'waiting' as const }
+        if (changed.rowCount || turn.reason !== 'work_quota')
+          await appendWorkbenchChange(client, turn.workspace_id, { kind: 'attentionChanged' })
+        return measure === 'duration'
+          ? { state: 'waiting' as const, wakeAt: Date.now() + 60_000 }
+          : { state: 'waiting' as const }
       }
       await client.query(
-        "UPDATE work_turns SET status='ready',reason=NULL,quota_scope=NULL,admitted_versions=$2 WHERE id=$1",
-        [id, [config.version, work.plan_version, work.version]],
+        "UPDATE work_turns SET status='ready',reason=NULL,quota_scope=NULL,quota_measure=NULL,admitted_versions=$2,reservation=$3 WHERE id=$1",
+        [id, [config.version, work.plan_version, work.version], reservation],
       )
       if (turn.reason === 'work_quota')
         await client.query("UPDATE work_tasks SET state=$2 WHERE id=$1 AND state='waiting'", [
@@ -343,11 +385,11 @@ export class TurnAdmission {
           turn.purpose === 'review' ? 'awaiting-review' : 'pending',
         ])
       await client.query("UPDATE executions SET state='queued' WHERE id=$1", [id])
-      await client.query(
+      const resolved = await client.query(
         'UPDATE attention_entries SET resolved_at=now() WHERE id=$1 AND resolved_at IS NULL',
         [id],
       )
-      if (turn.reason === 'work_quota')
+      if (resolved.rowCount)
         await appendWorkbenchChange(client, turn.workspace_id, { kind: 'attentionChanged' })
       return { state: 'waiting' as const }
     })

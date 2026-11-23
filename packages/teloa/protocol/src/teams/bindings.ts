@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { modelPrice } from '../records/metering.ts'
 const named = { name: z.string().trim().min(1).max(240), teamId: z.uuid().nullable() }
 const token = z.string().regex(/^[a-zA-Z_][a-zA-Z_0-9]{0,95}$/)
 export const secretSource = z.discriminatedUnion('mode', [
@@ -19,6 +20,7 @@ export const accountDescriptor = z.discriminatedUnion('kind', [
     settings: z
       .strictObject({
         provider: z.enum(['dsh-default', 'openai-compatible']),
+        price: modelPrice.optional(),
         model: z.string().trim().min(1).max(240),
         url: endpoint.optional(),
         secret: secretSource,

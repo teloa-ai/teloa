@@ -1,3 +1,4 @@
+import type { MoneyAmount } from '@teloa/protocol'
 import type { KeyObject } from 'node:crypto'
 import { requestNodeInput } from './scoped-request.ts'
 import {
@@ -7,6 +8,7 @@ import {
   teamWorkInput,
   workAnswer,
   type ChatDriver,
+  type TurnUsage,
   type ExecutionCommand,
   type Pairing,
   type PersistentEvent,
@@ -54,23 +56,42 @@ export async function performTeamTurn(
     model.secret = { mode: 'value', value }
   }
   record({ kind: 'started' })
-  let usage: { input: number; output: number } | null = null
-  const result = await run({
-    executionId: input.executionId,
-    conversationId: input.executionId,
-    text: input.prompt,
-    model,
-    signal,
-    onSession: () => {},
-    onText: () => {},
-    onUsage: (value) => {
-      usage = value
-    },
+  let usage: TurnUsage | null = null
+  let billed: MoneyAmount | undefined
+  const started = performance.now()
+  const meter = () => ({
+    elapsedMs: Math.ceil(performance.now() - started),
+    ...(billed ? { billed } : {}),
   })
-  // A driver may finish at the stop boundary. Retain a complete answer in the journal for reconciliation.
-  const trimmed = result.trim()
-  const json = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed)?.[1] ?? trimmed
-  const answer = workAnswer.parse(JSON.parse(json))
-  if (answer.action !== input.purpose) throw new Error('Unexpected work answer')
-  record({ kind: 'workAnswer', answer, usage })
+  const deadline = input.limits ? AbortSignal.timeout(input.limits.durationMs) : null
+  try {
+    const result = await run({
+      executionId: input.executionId,
+      conversationId: input.executionId,
+      text: input.prompt,
+      model,
+      signal: deadline ? AbortSignal.any([signal, deadline]) : signal,
+      ...(input.limits?.outputTokens ? { maxOutputTokens: input.limits.outputTokens } : {}),
+      onSession: () => {},
+      onText: () => {},
+      onUsage: (value) => {
+        usage = value
+      },
+      onBilled: (value) => {
+        billed = value
+      },
+    })
+    // A driver can return a complete answer at the pause boundary. Keep it for reconciliation.
+    const trimmed = result.trim()
+    const json = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed)?.[1] ?? trimmed
+    const answer = workAnswer.parse(JSON.parse(json))
+    if (answer.action !== input.purpose) throw new Error('Unexpected work answer')
+    record({ kind: 'workAnswer', answer, usage, meter: meter() })
+  } catch {
+    const measured = { usage, meter: meter() }
+    if (deadline?.aborted) record({ kind: 'failed', reason: 'model_duration_limit', ...measured })
+    else if (signal.aborted && signal.reason?.name !== 'TimeoutError')
+      record({ kind: 'cancelled', ...measured })
+    else record({ kind: 'failed', reason: 'assigned_work_incomplete', ...measured })
+  }
 }

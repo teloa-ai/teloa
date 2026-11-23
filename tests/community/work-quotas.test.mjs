@@ -193,6 +193,8 @@ test(
     const rounds = form.getByRole('spinbutton', { name: '累计轮次上限', exact: true })
     assert.equal(await rounds.inputValue(), '2')
     await rounds.fill('0')
+    await form.getByRole('combobox', { name: '累计 token 上限限制方式' }).selectOption('finite')
+    await form.getByRole('spinbutton', { name: '累计 token 上限', exact: true }).fill('9000')
     const accepted = page.waitForResponse(
       (r) => r.url().endsWith(tasks) && r.request().method() === 'POST',
     )
@@ -200,6 +202,7 @@ test(
     const one = await (await accepted).json(),
       before = await waiting(one.taskId, 'work')
     assert.deepEqual([before.issued, before.budget.rounds, calls.length], [0, 0, 0])
+    assert.equal(before.budget.resources.maxTokens, 9000)
     await page.goto(base + '/#attention')
     await page
       .locator('[data-attention-id="' + before.turns[0].id + '"]')

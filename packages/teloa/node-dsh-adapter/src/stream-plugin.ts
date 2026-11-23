@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 
 export const name = 'teloa-execution-stream'
 export const inject = ['tools']
-export function apply(ctx: Context, config: { allowedTools: string[] }) {
+export function apply(ctx: Context, config: { allowedTools: string[]; maxOutputTokens?: number }) {
   const output = createWriteStream('', { fd: 3, autoClose: false })
   let writable = true
   output.on('error', () => {
@@ -14,6 +14,13 @@ export function apply(ctx: Context, config: { allowedTools: string[] }) {
   ctx.effect(() => () => {
     output.end()
   })
+  const cap = config.maxOutputTokens
+  if (cap) {
+    ctx.on('agent/request', async (_request, next) => {
+      const route = await next()
+      return { ...route, maxTokens: Math.min(cap, route.maxTokens ?? cap) }
+    })
+  }
   ctx.on('agent/created', ({ agent }) => {
     agent.ctx.tools.restrict({ allow: config.allowedTools })
     return undefined

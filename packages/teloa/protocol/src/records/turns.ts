@@ -1,14 +1,16 @@
 import { z } from 'zod'
+import { resourcePolicy, resourceLimits, type WorkMeter, type MeterReason } from './metering.ts'
 const count = z.int().min(0).max(100000000).nullable()
 export const workCapacity = z.strictObject({
   expectedVersion: z.int().positive(),
   totalRounds: count,
+  resources: resourceLimits.optional(),
   concurrent: z.int().min(1).max(32),
   perNode: z.int().min(1).max(16),
   queueLimit: z.int().min(1).max(4096),
 })
 export const assignmentBudget = z
-  .strictObject({ rounds: count, autoCeiling: count })
+  .strictObject({ rounds: count, autoCeiling: count, resources: resourcePolicy.optional() })
   .refine(
     (v) => v.autoCeiling === null || (v.rounds !== null && v.autoCeiling >= v.rounds),
     'invalid_automatic_limit',
@@ -21,11 +23,13 @@ export type QuotaScope = 'work' | 'plan' | 'workspace'
 export type StoredBudget = AssignmentBudget & { version: number }
 export type PlanBudgetView = StoredBudget & {
   assignment: AssignmentBudget
+  meter: WorkMeter
   issued: number
   reserved: number
 }
 export type WorkCapacityView = Omit<WorkCapacity, 'expectedVersion'> & {
   version: number
+  meter: WorkMeter
   issued: number
   reserved: number
   active: number
@@ -33,6 +37,7 @@ export type WorkCapacityView = Omit<WorkCapacity, 'expectedVersion'> & {
 export interface WorkRunsView {
   task: import('./assignments.ts').AssignmentSummary
   budget: StoredBudget
+  meter: WorkMeter
   issued: number
   reserved: number
   unknownUsage: number
@@ -41,8 +46,9 @@ export interface WorkRunsView {
     purpose: 'submit' | 'review'
     status: string
     reason: string | null
+    quotaMeasure: MeterReason | null
     quotaScope: QuotaScope | null
-    usage: { input: number; output: number } | null
+    usage: import('./metering.ts').TurnUsage | null
     issuedAt: string | null
     finishedAt: string | null
     modelId: string | null

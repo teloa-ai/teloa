@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { collectionNotice } from './collection.ts'
-import { workAnswer, turnUsage } from './team-work.ts'
+import { workAnswer, turnUsage, turnMeter } from './team-work.ts'
 import { toolIdentity } from '../workbench/background.ts'
 import {
   fileOfferSchema,
@@ -112,14 +112,21 @@ const event = z.strictObject({
       kind: z.literal('workAnswer'),
       answer: workAnswer,
       usage: turnUsage.nullable(),
+      meter: turnMeter.optional(),
     }),
     z.strictObject({ kind: z.literal('progress'), summary: z.string().max(2048) }),
     z.strictObject({ kind: z.literal('messageCommitted'), messageId: id, text: z.string() }),
     z.strictObject({ kind: z.literal('completed') }),
     z.strictObject({ kind: z.literal('outputCommitted'), file: fileRefSchema }),
-    z.strictObject({ kind: z.literal('cancelled') }),
+    z.strictObject({
+      kind: z.literal('cancelled'),
+      meter: turnMeter.optional(),
+      usage: turnUsage.nullable().optional(),
+    }),
     z.strictObject({
       kind: z.literal('failed'),
+      meter: turnMeter.optional(),
+      usage: turnUsage.nullable().optional(),
       reason: z.string().min(1).max(512),
       details: z.json().optional(),
     }),

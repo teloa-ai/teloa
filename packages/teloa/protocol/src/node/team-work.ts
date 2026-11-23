@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { moneyAmount } from '../records/metering.ts'
 import { workReport } from '../records/delivery.ts'
 import { proposedAction } from '../records/actions.ts'
 import { secretSource } from '../teams/bindings.ts'
@@ -24,6 +25,12 @@ export const teamWorkInput = z.strictObject({
   purpose: z.enum(['submit', 'review']),
   expiresAt: z.iso.datetime(),
   model: runtimeModel,
+  limits: z
+    .strictObject({
+      outputTokens: z.int().positive().optional(),
+      durationMs: z.int().positive().max(600000),
+    })
+    .optional(),
   prompt: z.string().min(1).max(512000),
 })
 export type TeamWorkInput = z.infer<typeof teamWorkInput>
@@ -40,7 +47,8 @@ export const workAnswer = z.discriminatedUnion('action', [
   }),
 ])
 export type WorkAnswer = z.infer<typeof workAnswer>
-export const turnUsage = z.strictObject({
-  input: z.int().nonnegative(),
-  output: z.int().nonnegative(),
+export { turnUsage, type TurnUsage } from '../records/metering.ts'
+export const turnMeter = z.strictObject({
+  elapsedMs: z.int().nonnegative(),
+  billed: moneyAmount.optional(),
 })

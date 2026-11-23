@@ -1,8 +1,17 @@
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import { planBudget, type AssignmentBudget, type PlanBudget } from '@teloa/protocol'
+import {
+  planBudget,
+  unlimitedResources,
+  type AssignmentBudget,
+  type PlanBudget,
+} from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
+
+import { readMeter } from './metering.ts'
+export { readMeter, type ResourceReservation } from './metering.ts'
+export { assessResources, applyAutomaticResources, estimatedInputTokens } from './reservations.ts'
 
 export async function wakeBudgetWaiters(
   client: PoolClient,
@@ -35,17 +44,16 @@ export async function initializeWorkBudget(
   await client.query('INSERT INTO work_plan_budgets(plan_id)VALUES($1) ON CONFLICT DO NOTHING', [
     plan,
   ])
-  const policy =
-    chosen ??
-    (
-      await client.query<{ assignment: AssignmentBudget }>(
-        'SELECT assignment FROM work_plan_budgets WHERE plan_id=$1 FOR SHARE',
-        [plan],
-      )
-    ).rows[0]!.assignment
+  const defaults = (
+    await client.query<{ assignment: AssignmentBudget }>(
+      'SELECT assignment FROM work_plan_budgets WHERE plan_id=$1 FOR SHARE',
+      [plan],
+    )
+  ).rows[0]!.assignment
+  const policy = { ...defaults, ...chosen }
   const created = await client.query(
-    'INSERT INTO work_budgets(task_id,rounds,auto_ceiling) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',
-    [task, policy.rounds, policy.autoCeiling],
+    'INSERT INTO work_budgets(task_id,rounds,auto_ceiling,resources) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+    [task, policy.rounds, policy.autoCeiling, policy.resources ?? unlimitedResources],
   )
   if (created.rowCount)
     await client.query(
@@ -63,7 +71,7 @@ export async function initializeWorkBudget(
     )
 }
 
-const budgetColumns = 'rounds,auto_ceiling AS "autoCeiling",assignment,version'
+const budgetColumns = 'rounds,auto_ceiling AS "autoCeiling",resources,assignment,version'
 /** A user may lower a limit between slot reservation and a signed Node request. */
 export async function reservationCurrent(
   client: PoolClient,
@@ -97,8 +105,15 @@ async function readPlanBudget(
   ])
   if (change) {
     const updated = await client.query(
-      'UPDATE work_plan_budgets SET rounds=$3,auto_ceiling=$4,assignment=$5,version=version+1 WHERE plan_id=$1 AND version=$2',
-      [planId, change.expectedVersion, change.rounds, change.autoCeiling, change.assignment],
+      'UPDATE work_plan_budgets SET rounds=$3,auto_ceiling=$4,assignment=assignment || $5::jsonb,resources=COALESCE($6,resources),version=version+1 WHERE plan_id=$1 AND version=$2',
+      [
+        planId,
+        change.expectedVersion,
+        change.rounds,
+        change.autoCeiling,
+        change.assignment,
+        change.resources ?? null,
+      ],
     )
     if (!updated.rowCount) throw new HttpError(409, 'plan_budget_changed')
     await client.query(
@@ -120,7 +135,11 @@ async function readPlanBudget(
       [teamId, planId],
     )
   ).rows[0]
-  return { ...policy, ...usage }
+  return {
+    ...policy,
+    ...usage,
+    meter: await readMeter(client, { workspace: scope.workspace.id, plan: planId }),
+  }
 }
 
 export const workQuotaPlugin = {

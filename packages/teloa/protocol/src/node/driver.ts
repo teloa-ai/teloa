@@ -1,7 +1,9 @@
 /** The runtime adapter receives only the previously bound conversation and the current turn. */
 export interface ChatTurn {
   model?: import('./team-work.ts').RuntimeModel
-  onUsage?: (usage: { input: number; output: number }) => void
+  maxOutputTokens?: number
+  onBilled?: (amount: import('../records/metering.ts').MoneyAmount) => void
+  onUsage?: (usage: import('./team-work.ts').TurnUsage) => void
   conversationId: string
   executionId: string
   text: string

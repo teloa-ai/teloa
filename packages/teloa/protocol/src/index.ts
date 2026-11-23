@@ -1,3 +1,16 @@
+export {
+  moneyAmount,
+  modelPrice,
+  resourceLimits,
+  resourcePolicy,
+  unlimitedResources,
+  type MoneyAmount,
+  type ModelPrice,
+  type ResourceLimits,
+  type ResourcePolicy,
+  type WorkMeter,
+  type MeterReason,
+} from './records/metering.ts'
 export { officialCatalogSchema, type CatalogEntry } from './teams/definitions.ts'
 export type { RecordPredicate } from './teams/definitions.ts'
 export {

@@ -157,9 +157,11 @@ jobs:
         run: pnpm test:background-control
 
       - name: Verify assignment and plan limits
+        if: matrix.suite == 'bindings' && matrix.shard == 4
         run: pnpm test:work-quotas
 
       - name: Verify task and plan directories
+        if: matrix.suite == 'bindings' && matrix.shard == 3
         run: pnpm test:work-directory
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.suite == 'bindings' && matrix.shard == 1
