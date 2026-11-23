@@ -13,6 +13,7 @@ export async function options(
   query: URLSearchParams,
 ): Promise<HandoffOptions> {
   const source = await ctx.workDeliveries.task(client, owner, team, task, null)
+  const finalReview = query.get('finalReview') === '1'
   const raw = query.get('report'),
     id = query.get('fact') ?? source.factId
   if (raw !== null && !/^[1-9]\d{0,8}$/.test(raw))
@@ -20,6 +21,8 @@ export async function options(
   const detail = raw
     ? await ctx.workDeliveries.detail(client, owner, source, null, Number(raw))
     : null
+  if (finalReview && detail && detail.status !== 'accepted')
+    throw new HttpError(409, 'final_report_required')
   const fact = id ? await ctx.businessRecords.fact(client, owner, team, id) : null
   if (fact && fact.recordId !== source.recordId) throw new HttpError(404, 'source_fact_not_found')
   const beforeFact = query.get('beforeFact'),
@@ -37,8 +40,8 @@ export async function options(
     : []
   const reports = (
     await client.query<{ id: string; version: number; title: string }>(
-      'SELECT id,version,title FROM work_report_versions WHERE task_id=$1 AND ($2::bigint IS NULL OR version<$2) ORDER BY version DESC LIMIT 51',
-      [task, beforeReport],
+      "SELECT id,version,title FROM work_report_versions WHERE task_id=$1 AND ($2::bigint IS NULL OR version<$2) AND (NOT $3::boolean OR status='accepted') ORDER BY version DESC LIMIT 51",
+      [task, beforeReport, finalReview],
     )
   ).rows
   const visibleFacts = facts.slice(0, 50).map(({ id, version }) => ({ id, version }))

@@ -15,7 +15,7 @@ import type { TeamScope } from '../teams/index.ts'
 import { holdSource, releaseSource } from './hold.ts'
 import { clearMaterialWait, requestMaterial, resumeWithMaterial } from './material-waits.ts'
 
-const columns = `h.id,h.source_task AS "sourceTask",s.team_id AS "sourceTeam",h.child_task AS "childTask",
+const columns = `h.id,h.final_report_id AS "finalReportId",h.source_task AS "sourceTask",s.team_id AS "sourceTeam",h.child_task AS "childTask",
   a.team_id AS "targetTeam",a.employee_id AS "employeeId",t.title,t.state,h.revision,b.project_id AS "projectId",h.sender_employee AS "senderId"`
 const tables = ` FROM work_handoffs h JOIN work_assignments s ON s.task_id=h.source_task
   JOIN work_assignments a ON a.task_id=h.child_task JOIN work_tasks t ON t.id=a.task_id JOIN work_briefs b ON b.id=h.id
@@ -323,20 +323,19 @@ export class HandoffAccess {
     receipt: DeliveryReceipt,
   ) {
     const row = (
-      await client.query<{ id: string; source: string; settled_at: Date | null }>(
-        'SELECT id,source_task AS source,settled_at FROM work_handoffs WHERE child_task=$1',
+      await client.query<{
+        id: string
+        source: string
+        settled_at: Date | null
+        final_report_id: string | null
+      }>(
+        'SELECT id,source_task AS source,settled_at,final_report_id FROM work_handoffs WHERE child_task=$1',
         [child],
       )
     ).rows[0]
     if (!row) return
     if (cmd.action === 'submit' || cmd.action === 'take-over' || receipt.state === 'completed')
       await clearMaterialWait(client, owner, row.id)
-    const parent = (
-      await client.query<{ state: string }>(
-        'SELECT state FROM work_tasks WHERE id=$1 FOR NO KEY UPDATE',
-        [row.source],
-      )
-    ).rows[0]!
     await event(
       client,
       row.id,
@@ -345,6 +344,21 @@ export class HandoffAccess {
       actor,
       receipt.reportId,
     )
+    if (row.final_report_id) {
+      if (receipt.state === 'completed') await releaseSource(client, owner, row)
+      else if (
+        row.settled_at &&
+        (cmd.action === 'withdraw-review' || cmd.action === 'request-revision')
+      )
+        await client.query('UPDATE work_handoffs SET settled_at=NULL WHERE id=$1', [row.id])
+      return
+    }
+    const parent = (
+      await client.query<{ state: string }>(
+        'SELECT state FROM work_tasks WHERE id=$1 FOR NO KEY UPDATE',
+        [row.source],
+      )
+    ).rows[0]!
     if (receipt.state === 'completed') await releaseSource(client, owner, row)
     else if (
       row.settled_at &&
@@ -358,7 +372,8 @@ export class HandoffAccess {
   async cancelled(client: PoolClient, owner: TeamScope, id: string, reason: string) {
     const h = await this.record(client, owner, id, true)
     await clearMaterialWait(client, owner, id)
-    await client.query('SELECT id FROM work_tasks WHERE id=$1 FOR NO KEY UPDATE', [h.sourceTask])
+    if (!h.finalReportId)
+      await client.query('SELECT id FROM work_tasks WHERE id=$1 FOR NO KEY UPDATE', [h.sourceTask])
     await event(client, h.id, 'cancel', reason, { kind: 'owner', id: owner.userId })
     await releaseSource(client, owner, { id: h.id, source: h.sourceTask })
   }

@@ -31,14 +31,15 @@ export function CrossTeamHandoffs({
   const list = useBusinessRead<{ items: HandoffSummary[] }>(root, revision, true)
   const [selected, setSelected] = useState<string | null>(initialHandoff),
     [create, setCreate] = useState(false)
-  const canAssign = !['cancelled', 'completed', 'paused'].includes(task.state)
+  const finalReview = task.state === 'completed'
+  const canAssign = !['cancelled', 'paused'].includes(task.state)
   return (
     <section className={css.block} aria-label={t('workHandoff.title')}>
       <header>
         <h3>{t('workHandoff.title')}</h3>
         {canAssign && (
           <button type="button" onClick={() => setCreate(true)}>
-            {t('workHandoff.assign')}
+            {t(finalReview ? 'workHandoff.finalReview' : 'workHandoff.assign')}
           </button>
         )}
       </header>
@@ -50,6 +51,7 @@ export function CrossTeamHandoffs({
             <li key={h.id}>
               <button type="button" onClick={() => setSelected(h.id)}>
                 {h.title}
+                {h.finalReportId && ` · ${t('workHandoff.finalReview')}`}
               </button>
             </li>
           ))}
@@ -59,6 +61,7 @@ export function CrossTeamHandoffs({
         <HandoffForm
           team={task.teamId}
           task={task.id}
+          finalReview={finalReview}
           revision={revision}
           refresh={refresh}
           close={() => setCreate(false)}

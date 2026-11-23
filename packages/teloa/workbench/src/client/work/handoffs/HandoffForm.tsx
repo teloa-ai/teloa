@@ -13,6 +13,7 @@ export function HandoffForm({
   revision,
   handoff,
   initialFact = '',
+  finalReview = false,
   close,
   refresh,
 }: {
@@ -21,6 +22,7 @@ export function HandoffForm({
   revision: number
   handoff?: HandoffSummary
   initialFact?: string
+  finalReview?: boolean
   close: () => void
   refresh: () => void
 }) {
@@ -45,6 +47,7 @@ export function HandoffForm({
   if (beforeReport) q.set('beforeReport', beforeReport)
   if (fact) q.set('fact', fact)
   if (version) q.set('report', version)
+  if (finalReview) q.set('finalReview', '1')
   if (project) q.set('project', project)
   const read = useBusinessRead<HandoffOptions>(root + '/options?' + q, revision, true),
     data = read.data
@@ -55,7 +58,7 @@ export function HandoffForm({
   const toggle = (arr: string[], id: string, yes: boolean) =>
     yes ? [...arr, id] : arr.filter((k) => k !== id)
   const submit = async () => {
-    if (!data || write.busy) return
+    if (!data || write.busy || (finalReview && !data.report)) return
     const selected = data.files
       .filter((f) => files.includes(f.id))
       .map(({ id, recordVersionId, digest }) => ({ id, recordVersionId, digest }))
@@ -74,6 +77,7 @@ export function HandoffForm({
           reason: note,
         })
       : await write.send(root, {
+          ...(finalReview ? { finalReview: true } : {}),
           projectId: project || null,
           employeeId: employee,
           title,
@@ -84,7 +88,13 @@ export function HandoffForm({
     if (receipt) close()
     refresh()
   }
-  const label = t(handoff ? 'workHandoff.supplement' : 'workHandoff.assign')
+  const label = t(
+    handoff
+      ? 'workHandoff.supplement'
+      : finalReview
+        ? 'workHandoff.finalReview'
+        : 'workHandoff.assign',
+  )
   return (
     <ContextDrawer title={label} close={close} canClose={!write.busy} padded compact={false}>
       <form
@@ -232,6 +242,7 @@ export function HandoffForm({
                 ))}
               </fieldset>
             )}
+            {finalReview && <p role="status">{t('workHandoff.finalReviewHint')}</p>}
             {!!data.reports.length && (
               <label>
                 {t('delivery.versions')}
@@ -303,6 +314,7 @@ export function HandoffForm({
             disabled={
               write.busy ||
               !data ||
+              (finalReview && !data.report) ||
               (!handoff &&
                 (!data.recipients.some((m) => m.id === employee) ||
                   !title.trim() ||

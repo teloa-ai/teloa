@@ -45,15 +45,15 @@ export async function releaseSource(
   row: { id: string; source: string },
 ) {
   await resolveSourceUpdates(client, owner, row.id, 'closed', '')
-  await client.query(
-    'UPDATE work_handoffs SET settled_at=COALESCE(settled_at,clock_timestamp()) WHERE id=$1',
+  const settled = await client.query<{ final_report_id: string | null }>(
+    'UPDATE work_handoffs SET settled_at=COALESCE(settled_at,clock_timestamp()) WHERE id=$1 RETURNING final_report_id',
     [row.id],
   )
-  await restoreSource(client, owner, row.source)
+  if (settled.rows[0]?.final_report_id === null) await restoreSource(client, owner, row.source)
 }
 export async function restoreSource(client: PoolClient, owner: TeamScope, source: string) {
   const unresolved = await client.query(
-    "SELECT 1 FROM work_handoffs WHERE source_task=$1 AND settled_at IS NULL UNION ALL SELECT 1 FROM work_handoff_intents WHERE source_task=$1 AND status='pending' LIMIT 1",
+    "SELECT 1 FROM work_handoffs WHERE source_task=$1 AND final_report_id IS NULL AND settled_at IS NULL UNION ALL SELECT 1 FROM work_handoff_intents WHERE source_task=$1 AND status='pending' LIMIT 1",
     [source],
   )
   if (unresolved.rowCount) return

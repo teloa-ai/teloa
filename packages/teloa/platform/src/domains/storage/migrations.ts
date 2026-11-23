@@ -750,6 +750,7 @@ const migrations = [
     digest text NOT NULL, node_id uuid NOT NULL REFERENCES node_bindings(node_id), machine text NOT NULL,
     reviewed_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(owner_id,workspace_id,digest));
    CREATE INDEX personal_node_reviews ON personal_node_enrollments(node_id,reviewed_at DESC);`,
+  `ALTER TABLE work_handoffs ADD COLUMN final_report_id uuid REFERENCES work_report_versions;`,
 ]
 
 export async function migrate(client: PoolClient) {

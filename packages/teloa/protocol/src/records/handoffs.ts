@@ -30,6 +30,7 @@ export const handoffEdition = z
   )
 export const createHandoff = z.strictObject({
   requestId: id,
+  finalReview: z.literal(true).optional(),
   employeeId: id,
   projectId: id.nullable().default(null),
   title: text(160),
@@ -125,6 +126,7 @@ export interface HandoffMaterial {
   files: HandoffFile[]
 }
 export interface HandoffSummary {
+  finalReportId: string | null
   senderId: string | null
   id: string
   sourceTask: string

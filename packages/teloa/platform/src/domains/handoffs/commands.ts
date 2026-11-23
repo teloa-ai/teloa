@@ -122,7 +122,18 @@ export async function dispatch(
   sender: string | null,
   reviewer: 'sender' | 'recipient',
 ) {
-  if (['cancelled', 'completed', 'paused'].includes(source.state))
+  let finalReportId: string | null = null
+  if (input.finalReview) {
+    const ref = input.share.report
+    if (sender || source.state !== 'completed' || !ref)
+      throw new HttpError(409, 'final_report_required')
+    const accepted = await client.query(
+      "SELECT 1 FROM work_report_versions WHERE task_id=$1 AND id=$2 AND version=$3 AND status='accepted' FOR SHARE",
+      [source.taskId, ref.id, ref.version],
+    )
+    if (!accepted.rowCount) throw new HttpError(409, 'final_report_required')
+    finalReportId = ref.id
+  } else if (['cancelled', 'completed', 'paused'].includes(source.state))
     throw new HttpError(409, 'handoff_source_not_active')
   const target = (
     await client.query<{ teamId: string }>(
@@ -166,11 +177,11 @@ export async function dispatch(
   )
   const id = child.brief!.id
   await client.query(
-    'INSERT INTO work_handoffs(id,workspace_id,source_task,child_task,sender_employee)VALUES($1,$2,$3,$4,$5)',
-    [id, owner.workspace.id, source.taskId, child.taskId, sender],
+    'INSERT INTO work_handoffs(id,workspace_id,source_task,child_task,sender_employee,final_report_id)VALUES($1,$2,$3,$4,$5,$6)',
+    [id, owner.workspace.id, source.taskId, child.taskId, sender, finalReportId],
   )
   const edition = await addEdition(ctx, client, owner, source, id, input.share, sender)
-  await holdSource(client, owner, source.taskId, source.state)
+  if (!finalReportId) await holdSource(client, owner, source.taskId, source.state)
   await event(
     client,
     id,
