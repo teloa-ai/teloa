@@ -24,7 +24,7 @@ const names = {
   employees: ['员工', 'Employees'],
   apps: ['应用', 'Applications'],
   skill: ['技能', 'Skills'],
-  knowledge: ['知识', 'Knowledge'],
+  knowledge: ['资料', 'Materials'],
   'data-source': ['数据源', 'Data sources'],
   'work-template': ['任务模板', 'Task templates'],
   plan: ['自动化', 'Automations'],

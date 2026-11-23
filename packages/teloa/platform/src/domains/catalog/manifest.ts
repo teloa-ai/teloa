@@ -25,6 +25,10 @@ function checkAliases(r: TeamResource) {
     if (aliases.get(name)?.kind !== kind) invalid('unbound_resource_reference')
   }
   switch (r.kind) {
+    case 'material':
+      if ('digest' in r.definition && sha256(r.definition.body) !== r.definition.digest)
+        invalid('material_digest_mismatch')
+      break
     case 'data-source':
       ref(r.definition.application, 'application')
       ref(r.definition.recordType, 'record-type')

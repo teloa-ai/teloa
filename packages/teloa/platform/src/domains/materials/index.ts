@@ -1,0 +1,127 @@
+import type { Context } from 'cordis'
+import {
+  createMaterial,
+  reviseMaterial,
+  materialDistribution,
+  materialId,
+  materialTeamUse,
+} from '@teloa/protocol'
+import { HttpError, jsonBody } from '../http/index.ts'
+import { MaterialStore } from './store.ts'
+import { teamMaterials, teamMaterialVersion, teamUse } from './team-use.ts'
+import { searchTeamMaterials } from './retrieval.ts'
+export { teamMaterialVersion } from './team-use.ts'
+export type { MaterialStore } from './store.ts'
+declare module 'cordis' {
+  interface Context {
+    materials: MaterialStore
+  }
+}
+function versionNumber(raw: string) {
+  if (!/^[1-9][0-9]{0,8}$/.test(raw)) throw new HttpError(400, 'invalid_material_version')
+  return Number(raw)
+}
+function pageCursor(url: URL) {
+  const cursor = url.searchParams.get('before')
+  if (cursor !== null && !materialId.safeParse(cursor).success)
+    throw new HttpError(400, 'invalid_material_cursor')
+  return cursor?.toLowerCase() ?? null
+}
+export const materialsPlugin = {
+  inject: ['database', 'http', 'identity', 'files', 'teams'],
+  apply(ctx: Context) {
+    const materials = new MaterialStore(ctx)
+    ctx.set('materials', materials)
+    const path = '/api/materials',
+      doc = path + '/:doc',
+      version = doc + '/versions/:version',
+      team = '/api/teams/:team/materials'
+    ctx.http.route(ctx, 'GET', path, async ({ request, url }) => {
+      const owner = await ctx.identity.require(request),
+        q = url.searchParams.get('q')?.trim() ?? ''
+      if (q.length > 240 || q.includes('\0')) throw new HttpError(422, 'invalid_material_query')
+      return materials.list(owner, pageCursor(url), q)
+    })
+    ctx.http.route(ctx, 'POST', path, async ({ request }) => {
+      const owner = await ctx.identity.require(request),
+        input = createMaterial.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_material')
+      return materials.write(owner, null, input.data)
+    })
+    ctx.http.route(ctx, 'POST', doc + '/versions', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = reviseMaterial.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_material')
+      return materials.write(owner, params.doc!, input.data)
+    })
+    ctx.http.route(ctx, 'GET', doc + '/versions', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request),
+        before = url.searchParams.get('before')
+      return ctx.database.transaction((c) =>
+        materials.history(c, owner, params.doc!, before === null ? null : versionNumber(before)),
+      )
+    })
+    ctx.http.route(ctx, 'GET', version, async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction(async (c) => {
+        await materials.document(c, owner, params.doc!)
+        return materials.content(
+          await materials.version(c, params.doc!, versionNumber(params.version!)),
+        )
+      })
+    })
+    ctx.http.route(ctx, 'PUT', version + '/distribution', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = materialDistribution.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_material_distribution')
+      return ctx.database.transaction((c) =>
+        materials.distribution(c, owner, params.doc!, versionNumber(params.version!), input.data),
+      )
+    })
+    ctx.http.route(ctx, 'GET', team, async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction((c) => teamMaterials(c, owner, params.team!, pageCursor(url)))
+    })
+    ctx.http.route(ctx, 'GET', team + '/search', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction((c) =>
+        searchTeamMaterials(
+          c,
+          owner,
+          params.team!,
+          url.searchParams.get('q')?.trim() ?? '',
+          pageCursor(url),
+        ),
+      )
+    })
+    ctx.http.route(ctx, 'GET', team + '/:doc/use', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction((c) =>
+        teamUse(c, owner, materials, params.doc!, params.team!),
+      )
+    })
+    ctx.http.route(ctx, 'PUT', team + '/:doc/use', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = materialTeamUse.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_material_team_use')
+      return ctx.database.transaction((c) =>
+        teamUse(c, owner, materials, params.doc!, params.team!, input.data),
+      )
+    })
+    ctx.http.route(ctx, 'GET', team + '/:doc/versions/:version', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction(async (c) =>
+        materials.content(
+          await teamMaterialVersion(
+            materials,
+            c,
+            owner,
+            params.team!,
+            params.doc!,
+            versionNumber(params.version!),
+          ),
+        ),
+      )
+    })
+  },
+}

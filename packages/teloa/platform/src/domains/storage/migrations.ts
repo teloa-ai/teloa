@@ -447,6 +447,22 @@ const migrations = [
   `ALTER TABLE work_turns ADD COLUMN wait_gaps uuid[], ADD CHECK(wait_gaps IS NULL OR
      (purpose='submit' AND issued_at IS NOT NULL AND cardinality(wait_gaps)>0));`,
   `CREATE TABLE official_market_directory(singleton boolean PRIMARY KEY CHECK(singleton),directory jsonb NOT NULL);`,
+  `CREATE TABLE material_documents(id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,owner_id uuid NOT NULL REFERENCES deployment_users,
+     public_key uuid NOT NULL UNIQUE,source jsonb NOT NULL,head integer NOT NULL CHECK(head>0),UNIQUE(workspace_id,id));
+   CREATE TABLE material_versions(document_id uuid NOT NULL REFERENCES material_documents,version integer NOT NULL CHECK(version>0),
+     title text NOT NULL,format text NOT NULL CHECK(format IN('markdown','text')),file_id uuid NOT NULL UNIQUE,
+     digest text NOT NULL,bytes integer NOT NULL CHECK(bytes>0),created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+     distributable boolean NOT NULL DEFAULT false,distribution_revision integer NOT NULL DEFAULT 0,PRIMARY KEY(document_id,version));
+   ALTER TABLE material_documents ADD FOREIGN KEY(id,head) REFERENCES material_versions(document_id,version) DEFERRABLE INITIALLY DEFERRED;
+   CREATE TABLE material_write_requests(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,input_digest text NOT NULL,
+     document_id uuid NOT NULL,file_id uuid NOT NULL UNIQUE,version integer,PRIMARY KEY(workspace_id,request_id),
+     FOREIGN KEY(document_id,version) REFERENCES material_versions(document_id,version));
+   CREATE TABLE material_team_uses(document_id uuid NOT NULL REFERENCES material_documents,team_id uuid NOT NULL REFERENCES teams,
+     version integer,active boolean NOT NULL,searchable boolean NOT NULL,revision integer NOT NULL CHECK(revision>0),
+     PRIMARY KEY(document_id,team_id),FOREIGN KEY(document_id,version) REFERENCES material_versions(document_id,version));
+   CREATE INDEX materials_by_team ON material_team_uses(team_id,document_id) WHERE active;
+   CREATE TABLE material_search_passages(document_id uuid NOT NULL, version integer NOT NULL, ordinal integer NOT NULL,
+     passage text NOT NULL, PRIMARY KEY(document_id,version,ordinal), FOREIGN KEY(document_id,version) REFERENCES material_versions);`,
 ]
 
 export async function migrate(client: PoolClient) {

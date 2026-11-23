@@ -42,6 +42,7 @@ import settingsCss from './SettingsShell.module.css'
 import tokens from './theme-tokens.module.css'
 const SignedInConversation = lazy(() => import('./conversation/SignedInConversation.tsx'))
 const TeamMarket = lazy(() => import('./TeamMarket.tsx'))
+const MaterialLibrary = lazy(() => import('./library/MaterialLibrary.tsx'))
 const TeamDirectory = lazy(() => import('./TeamDirectory.tsx'))
 const TeamSettings = lazy(() => import('./TeamSettings.tsx'))
 const BackgroundControl = lazy(() => import('./work/BackgroundControl.tsx'))
@@ -162,15 +163,17 @@ function GuestWorkbench({
   const [view, setView] = useState<WorkbenchView>(
       () =>
         directoryKind(location.hash) ??
-        (location.hash === '#attention'
-          ? 'attention'
-          : location.hash.startsWith('#business?')
-            ? 'spaces'
-            : location.hash.startsWith('#market?')
-              ? 'market'
-              : location.hash.startsWith('#conversation=')
-                ? 'messages'
-                : 'home'),
+        (/^#materials(?:\?|$)/.test(location.hash)
+          ? 'resources'
+          : location.hash === '#attention'
+            ? 'attention'
+            : location.hash.startsWith('#business?')
+              ? 'spaces'
+              : location.hash.startsWith('#market?')
+                ? 'market'
+                : location.hash.startsWith('#conversation=')
+                  ? 'messages'
+                  : 'home'),
     ),
     [prompt, setPrompt] = useState(options.initialPrompt ?? '')
   const [colorScheme, setColorScheme] = useState<'light' | 'dark'>(() =>
@@ -202,6 +205,7 @@ function GuestWorkbench({
     const restore = () => {
       const work = directoryKind(location.hash)
       if (work) setView(work)
+      else if (/^#materials(?:\?|$)/.test(location.hash)) setView('resources')
       else if (location.hash.startsWith('#business?')) setView('spaces')
       else if (location.hash.startsWith('#market?')) setView('market')
       else if (location.hash === '#attention') setView('attention')
@@ -249,6 +253,7 @@ function GuestWorkbench({
     else if (
       (next !== 'spaces' && location.hash.startsWith('#business?')) ||
       (next !== 'market' && location.hash.startsWith('#market?')) ||
+      (next !== 'resources' && /^#materials(?:\?|$)/.test(location.hash)) ||
       location.hash === '#attention' ||
       directoryKind(location.hash)
     )
@@ -469,6 +474,10 @@ function GuestWorkbench({
           ) : account?.principal && view === 'settings' ? (
             <Suspense fallback={null}>
               <TeamSettings key={account.principal.sessionId} close={() => select('home')} />
+            </Suspense>
+          ) : account?.principal && view === 'resources' ? (
+            <Suspense fallback={null}>
+              <MaterialLibrary key={account.principal.sessionId} />
             </Suspense>
           ) : account?.principal && (view === 'tasks' || view === 'plans') ? (
             <Suspense fallback={null}>

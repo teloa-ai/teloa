@@ -1,0 +1,151 @@
+import { randomUUID } from 'node:crypto'
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import type {
+  CreateMaterial,
+  MaterialDistribution,
+  MaterialVersion,
+  ReviseMaterial,
+} from '@teloa/protocol'
+import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import { HttpError } from '../http/index.ts'
+import type { TeamScope } from '../teams/index.ts'
+import { indexPassages } from './retrieval.ts'
+
+type DocumentRow = { id: string; head: number; source: CreateMaterial['source']; publicKey: string }
+type VersionRow = MaterialVersion & { fileId: string }
+const columns = `v.document_id AS "documentId",v.version,v.title,v.format,v.digest,v.bytes,v.created_at AS "createdAt",
+  v.distributable,v.distribution_revision AS "distributionRevision"`
+type Reserved = { document: string; file: string; version: number | null; hash: string }
+export class MaterialStore {
+  readonly ctx: Context
+  constructor(ctx: Context) {
+    this.ctx = ctx
+  }
+  async document(client: PoolClient, owner: TeamScope, id: string, write = false) {
+    const row = (
+      await client.query<DocumentRow>(
+        'SELECT id,head,source,public_key AS "publicKey" FROM material_documents WHERE id::text=$1 AND workspace_id=$2 AND owner_id=$3 ' +
+          (write ? 'FOR UPDATE' : 'FOR SHARE'),
+        [id, owner.workspace.id, owner.userId],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(404, 'material_not_found')
+    return row
+  }
+  async list(owner: TeamScope, before: string | null, query: string) {
+    const rows = await this.ctx.database.pool.query<
+      MaterialVersion & { source: DocumentRow['source'] }
+    >(
+      `SELECT ${columns},d.source FROM material_documents d JOIN material_versions v ON v.document_id=d.id AND v.version=d.head
+       WHERE d.workspace_id=$1 AND d.owner_id=$2 AND ($3::text IS NULL OR d.id::text>$3) AND strpos(lower(v.title),lower($4))>0 ORDER BY d.id LIMIT 101`,
+      [owner.workspace.id, owner.userId, before, query],
+    )
+    const items = rows.rows
+      .slice(0, 100)
+      .map(({ source, ...latest }) => ({ id: latest.documentId, source, latest }))
+    return { items, next: rows.rows.length > 100 ? items.at(-1)!.id : null }
+  }
+  async history(client: PoolClient, owner: TeamScope, id: string, before: number | null) {
+    const doc = await this.document(client, owner, id)
+    const result = await client.query<MaterialVersion>(
+      `SELECT ${columns} FROM material_versions v WHERE document_id=$1 AND ($2::int IS NULL OR version<$2) ORDER BY version DESC LIMIT 101`,
+      [doc.id, before],
+    )
+    const versions = result.rows.slice(0, 100)
+    return {
+      source: doc.source,
+      head: doc.head,
+      versions,
+      next: result.rows.length > 100 ? versions.at(-1)!.version : null,
+    }
+  }
+  async version(client: PoolClient, id: string, version: number) {
+    const row = (
+      await client.query<VersionRow>(
+        `SELECT ${columns},v.file_id AS "fileId" FROM material_versions v WHERE v.document_id=$1 AND v.version=$2`,
+        [id, version],
+      )
+    ).rows[0]
+    if (!row) throw new HttpError(404, 'material_version_missing')
+    return row
+  }
+  async content(row: VersionRow) {
+    const { fileId, ...version } = row
+    const bytes = await this.ctx.files.content.read({
+      id: fileId,
+      bytes: row.bytes,
+      digest: row.digest,
+    })
+    return { ...version, body: bytes.toString('utf8') }
+  }
+  async write(owner: TeamScope, id: string | null, input: CreateMaterial | ReviseMaterial) {
+    const bytes = Buffer.from(input.body)
+    if (bytes.length > 512000) throw new HttpError(413, 'material_too_large')
+    const inputDigest = sha256(canonicalJson({ id, input })),
+      digest = sha256(bytes)
+    const select =
+      'SELECT document_id AS document,file_id AS file,version,input_digest AS hash FROM material_write_requests WHERE workspace_id=$1 AND request_id=$2 FOR UPDATE'
+    const key = [owner.workspace.id, input.requestId]
+    // Reserve a stable file ID before writing bytes, so an interrupted publish can resume in place.
+    await this.ctx.database.transaction(async (client) => {
+      if (id) await this.document(client, owner, id)
+      await client.query(
+        'INSERT INTO material_write_requests(workspace_id,request_id,input_digest,document_id,file_id)VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
+        [...key, inputDigest, id ?? randomUUID(), randomUUID()],
+      )
+    })
+    return this.ctx.database.transaction(async (client) => {
+      const receipt = (await client.query<Reserved>(select, key)).rows[0]!
+      if (receipt.hash !== inputDigest) throw new HttpError(409, 'material_request_changed')
+      if (receipt.version !== null)
+        return { documentId: receipt.document, version: receipt.version, digest }
+      let next = 1
+      if ('expectedVersion' in input) {
+        const doc = await this.document(client, owner, receipt.document, true)
+        if (doc.head !== input.expectedVersion) throw new HttpError(409, 'material_version_changed')
+        next = doc.head + 1
+        await client.query('UPDATE material_documents SET head=$2 WHERE id=$1', [doc.id, next])
+      } else {
+        await client.query(
+          'INSERT INTO material_documents(id,workspace_id,owner_id,public_key,source,head)VALUES($1,$2,$3,$4,$5,1)',
+          [receipt.document, owner.workspace.id, owner.userId, randomUUID(), input.source],
+        )
+      }
+      await this.ctx.files.content.publish({ id: receipt.file, bytes: bytes.length, digest }, bytes)
+      await client.query(
+        'INSERT INTO material_versions(document_id,version,title,format,file_id,digest,bytes)VALUES($1,$2,$3,$4,$5,$6,$7)',
+        [receipt.document, next, input.title, input.format, receipt.file, digest, bytes.length],
+      )
+      await indexPassages(client, receipt.document, next, input.body)
+      await client.query(
+        'UPDATE material_write_requests SET version=$3 WHERE workspace_id=$1 AND request_id=$2',
+        [...key, next],
+      )
+      return { documentId: receipt.document, version: next, digest }
+    })
+  }
+  async distribution(
+    client: PoolClient,
+    owner: TeamScope,
+    id: string,
+    version: number,
+    input: MaterialDistribution,
+  ) {
+    await this.document(client, owner, id, true)
+    const found = await this.version(client, id, version)
+    if (found.distributionRevision !== input.expectedRevision) {
+      if (
+        found.distributionRevision === input.expectedRevision + 1 &&
+        found.distributable === input.allowed
+      )
+        return { allowed: found.distributable, revision: found.distributionRevision }
+      throw new HttpError(409, 'material_distribution_changed')
+    }
+    const changed = await client.query<{ revision: number }>(
+      'UPDATE material_versions SET distributable=$3,distribution_revision=distribution_revision+1 WHERE document_id=$1 AND version=$2 RETURNING distribution_revision AS revision',
+      [id, version, input.allowed],
+    )
+    return { allowed: input.allowed, revision: changed.rows[0]!.revision }
+  }
+}

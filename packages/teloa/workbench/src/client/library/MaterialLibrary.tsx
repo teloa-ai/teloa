@@ -1,0 +1,334 @@
+import { useEffect, useRef, useState } from 'react'
+import { FileText, Plus, Search } from 'lucide-react'
+import { hash } from 'fast-sha256'
+import type { CreateMaterial, MaterialDocument, MaterialVersion } from '@teloa/protocol'
+import { useI18n } from '../i18n/provider.tsx'
+import { RequestStatus, useBusinessRead } from '../business/read.tsx'
+import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
+import { DetailsMenu } from '../artifacts/DetailsMenu.tsx'
+import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
+import { MaterialAccess } from './MaterialAccess.tsx'
+import { LibraryReaderHeader } from './LibraryReaderHeader.tsx'
+import css from './ResourceManager.module.css'
+import reader from './KnowledgeDocument.module.css'
+
+const newMaterial = (): DraftMaterial => ({
+  title: '',
+  body: '',
+  format: 'markdown',
+  source: { kind: 'authored' },
+})
+const locationRef = () => {
+  const query = new URLSearchParams(
+    location.hash.startsWith('#materials?') ? location.hash.slice(11) : '',
+  )
+  const id = query.get('id') ?? '',
+    n = query.get('version') ?? ''
+  return { id, version: /^[1-9][0-9]{0,8}$/.test(n) ? Number(n) : 0 }
+}
+function checkedBody(value: MaterialVersion & { body: string }) {
+  const bytes = new TextEncoder().encode(value.body)
+  return (
+    bytes.length === value.bytes &&
+    Array.from(hash(bytes), (b) => b.toString(16).padStart(2, '0')).join('') === value.digest
+  )
+}
+export default function MaterialLibrary() {
+  const { t, dateTime } = useI18n()
+  const [selected, setSelected] = useState(locationRef),
+    [draft, setDraft] = useState<DraftMaterial | null>(null)
+  const [revision, setRevision] = useState(0),
+    [error, setError] = useState(''),
+    [query, setQuery] = useState(''),
+    [cursors, setCursors] = useState<(string | null)[]>([null])
+  const [historyPage, setHistoryPage] = useState<{ id: string; before: (number | null)[] }>({
+    id: '',
+    before: [null],
+  })
+  const file = useRef<HTMLInputElement>(null),
+    search = useRef<HTMLInputElement>(null),
+    readFileGeneration = useRef(0)
+  useEffect(() => {
+    const changed = () => {
+      setSelected(locationRef())
+      setDraft(null)
+    }
+    window.addEventListener('hashchange', changed)
+    return () => {
+      window.removeEventListener('hashchange', changed)
+      readFileGeneration.current++
+    }
+  }, [])
+  const before = cursors.at(-1),
+    params = new URLSearchParams()
+  if (before) params.set('before', before)
+  if (query.trim()) params.set('q', query.trim())
+  const list = useBusinessRead<{ items: MaterialDocument[]; next: string | null }>(
+    '/api/materials' + (params.size ? '?' + params : ''),
+    revision,
+    true,
+  )
+  const base = selected.id
+    ? '/api/materials/' + encodeURIComponent(selected.id) + '/versions'
+    : null
+  const history = historyPage.id === selected.id ? historyPage.before : [null],
+    older = history.at(-1)
+  const versions = useBusinessRead<{
+    source: CreateMaterial['source']
+    head: number
+    versions: MaterialVersion[]
+    next: number | null
+  }>(base && older ? base + '?before=' + older : base, revision, true)
+  const requested = selected.version || versions.data?.head
+  const version = useBusinessRead<MaterialVersion & { body: string }>(
+    base && requested ? base + '/' + requested : null,
+    revision,
+    true,
+  )
+  const body = version.data && checkedBody(version.data) ? version.data : null
+  const open = (id: string, n: number) => {
+    setDraft(null)
+    setError('')
+    setSelected({ id, version: n })
+    readFileGeneration.current++
+    location.hash = id
+      ? 'materials?' + new URLSearchParams({ id, version: String(n) })
+      : 'materials'
+  }
+  const back = () => {
+    open('', 0)
+    requestAnimationFrame(() => search.current?.focus())
+  }
+  async function importFile(item: File) {
+    const seq = ++readFileGeneration.current
+    try {
+      if (!/\.(md|txt)$/i.test(item.name) || item.size > 512000)
+        throw new Error(t('material.importError'))
+      const body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+        await item.arrayBuffer(),
+      )
+      if (seq === readFileGeneration.current) {
+        setError('')
+        setDraft({
+          title: item.name,
+          body,
+          format: /\.md$/i.test(item.name) ? 'markdown' : 'text',
+          source: { kind: 'file-import', name: item.name },
+        })
+      }
+    } catch {
+      if (seq === readFileGeneration.current) setError(t('material.importError'))
+    }
+  }
+  const reading = !!selected.id || !!draft
+  return (
+    <section
+      className={css.page}
+      data-reading={reading ? 'true' : undefined}
+      data-mobile-detail={reading ? 'open' : 'directory'}
+      aria-label={t('library.title')}
+    >
+      <h1 className={css.srOnly}>{t('library.title')}</h1>
+      <div className={css.workspace}>
+        <div className={css.directoryColumn}>
+          <div className={css.libraryToolbar}>
+            <label data-teloa-field-shell className={css.librarySearch}>
+              <Search size={16} />
+              <input
+                ref={search}
+                type="search"
+                aria-label={t('library.search')}
+                value={query}
+                placeholder={t('library.search')}
+                onChange={(e) => {
+                  setQuery(e.target.value)
+                  setCursors([null])
+                }}
+              />
+            </label>
+            <DetailsMenu className={css.addMenu} resetKey={String(reading)} closeOnSelect>
+              <summary aria-label={t('library.add')}>
+                <Plus size={16} />
+              </summary>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('')
+                    setDraft(newMaterial())
+                  }}
+                >
+                  <FileText size={16} />
+                  {t('material.write')}
+                </button>
+                <button type="button" onClick={() => file.current?.click()}>
+                  {t('material.import')}
+                </button>
+              </div>
+            </DetailsMenu>
+            <input
+              type="file"
+              accept=".md,.txt"
+              hidden
+              ref={file}
+              onChange={(e) => {
+                const picked = e.target.files?.[0]
+                e.target.value = ''
+                if (picked) void importFile(picked)
+              }}
+            />
+          </div>
+        </div>
+        <div className={css.mainColumn}>
+          <div className={css.resourceContent}>
+            {error && <p role="alert">{error}</p>}
+            {draft ? (
+              <MaterialEditor
+                key={draft.documentId ?? draft.source.kind}
+                initial={draft}
+                cancel={() => {
+                  setDraft(null)
+                  if (!selected.id) back()
+                }}
+                finish={(id, n) => {
+                  setRevision((r) => r + 1)
+                  open(id, n)
+                }}
+              />
+            ) : selected.id ? (
+              <section className={reader.document} data-library-reader>
+                <LibraryReaderHeader
+                  title={body?.title ?? t('library.loading')}
+                  navigation={<button onClick={back}>{t('library.back')}</button>}
+                >
+                  {body && versions.data?.head === body.version && (
+                    <button
+                      onClick={() =>
+                        setDraft({
+                          title: body.title,
+                          body: body.body,
+                          format: body.format,
+                          source: versions.data!.source,
+                          documentId: body.documentId,
+                          version: body.version,
+                        })
+                      }
+                    >
+                      {t('material.edit')}
+                    </button>
+                  )}
+                </LibraryReaderHeader>
+                {versions.data && (
+                  <label>
+                    {t('material.version')}
+                    <select
+                      aria-label={t('material.version')}
+                      value={requested ?? ''}
+                      onChange={(e) => open(selected.id, Number(e.target.value))}
+                    >
+                      {requested &&
+                        !versions.data.versions.some((v) => v.version === requested) && (
+                          <option value={requested}>v{requested}</option>
+                        )}
+                      {versions.data.versions.map((v) => (
+                        <option key={v.version} value={v.version}>
+                          v{v.version} · {v.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {history.length > 1 && (
+                  <button
+                    onClick={() =>
+                      setHistoryPage({ id: selected.id, before: history.slice(0, -1) })
+                    }
+                  >
+                    {t('library.back')}
+                  </button>
+                )}
+                {versions.data?.next && (
+                  <button
+                    onClick={() =>
+                      setHistoryPage({ id: selected.id, before: [...history, versions.data!.next] })
+                    }
+                  >
+                    {t('plan.directory.more')}
+                  </button>
+                )}
+                {body ? (
+                  <div className={reader.body}>
+                    <main className={reader.canvas}>
+                      {body.format === 'markdown' ? (
+                        <MarkdownPreview markdown={body.body} images={false} />
+                      ) : (
+                        <pre>{body.body}</pre>
+                      )}
+                      <p>
+                        {versions.data?.source.kind === 'file-import'
+                          ? versions.data.source.name
+                          : t('material.write')}{' '}
+                        · SHA-256 {body.digest}
+                      </p>
+                      <MaterialAccess version={body} onChange={() => setRevision((r) => r + 1)} />
+                    </main>
+                  </div>
+                ) : (
+                  <RequestStatus
+                    error={
+                      versions.error ??
+                      version.error ??
+                      (version.data ? t('library.sourceReadFailed') : undefined)
+                    }
+                  />
+                )}
+              </section>
+            ) : list.data ? (
+              <>
+                <h2>{t('library.mine')}</h2>
+                <div className={css.tableScroll}>
+                  <table className={css.fileTable} aria-label={t('library.views')}>
+                    <thead>
+                      <tr>
+                        <th scope="col">{t('library.name')}</th>
+                        <th scope="col">{t('material.version')}</th>
+                        <th scope="col">{t('material.updated')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {list.data.items.map((d) => (
+                        <tr key={d.id}>
+                          <td>
+                            <button onClick={() => open(d.id, d.latest.version)}>
+                              <FileText size={16} />
+                              {d.latest.title}
+                            </button>
+                          </td>
+                          <td>v{d.latest.version}</td>
+                          <td>{dateTime(d.latest.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {!list.data.items.length && <p>{t('library.empty')}</p>}
+                {cursors.length > 1 && (
+                  <button onClick={() => setCursors((p) => p.slice(0, -1))}>
+                    {t('library.back')}
+                  </button>
+                )}
+                {list.data.next && (
+                  <button onClick={() => setCursors((p) => [...p, list.data!.next])}>
+                    {t('plan.directory.more')}
+                  </button>
+                )}
+              </>
+            ) : (
+              <RequestStatus error={list.error} />
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}

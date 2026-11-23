@@ -31,6 +31,7 @@ import { MARKET_INSTALLATION_MESSAGE_ROWS } from './market-installations.js'
 import { MARKET_FORM_MESSAGE_ROWS } from './market-forms.js'
 import { MARKET_CATALOG_MESSAGE_ROWS } from './market-catalog.js'
 import { MARKET_COMPATIBILITY_ROWS } from './market-compatibility.js'
+import { MATERIAL_EDITION_ROWS } from './material-editions.js'
 import { CONNECTOR_MESSAGE_ROWS } from './connectors.js'
 import { WORKSPACE_SETTINGS_MESSAGE_ROWS } from './workspace-settings.js'
 import { COLLABORATION_MESSAGE_ROWS } from './collaboration.js'
@@ -2209,6 +2210,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...MARKET_FORM_MESSAGE_ROWS,
   ...MARKET_CATALOG_MESSAGE_ROWS,
   ...MARKET_COMPATIBILITY_ROWS,
+  ...MATERIAL_EDITION_ROWS,
   ...CONNECTOR_MESSAGE_ROWS,
   ...WORKSPACE_SETTINGS_MESSAGE_ROWS,
   ...COLLABORATION_MESSAGE_ROWS,

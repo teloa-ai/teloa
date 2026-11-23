@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { marketPublication } from './market-publications.ts'
+import { materialContent, materialFormat } from '../materials/index.ts'
 
 const key = z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/)
 const title = z.string().trim().min(1).max(240)
@@ -82,7 +83,14 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
   z.strictObject({
     ...common,
     kind: z.literal('material'),
-    definition: z.strictObject({ format: z.enum(['markdown', 'text']), body: text }),
+    definition: z.union([
+      z.strictObject({ format: materialFormat, body: text }),
+      z.strictObject({
+        format: materialFormat,
+        body: materialContent,
+        digest: z.string().regex(/^[a-f0-9]{64}$/),
+      }),
+    ]),
   }),
   z.strictObject({
     ...common,
