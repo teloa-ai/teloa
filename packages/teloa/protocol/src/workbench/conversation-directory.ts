@@ -3,6 +3,7 @@ import { z } from 'zod'
 export const newConversationInput = z.strictObject({ requestId: z.uuid().optional() })
 export const conversationDirectoryQuery = z.strictObject({
   kind: z.enum(['all', 'assistant', 'employee']).default('all'),
+  state: z.enum(['active', 'archived']).default('active'),
   folder: z.union([z.uuid(), z.literal('unfiled')]).optional(),
   query: z
     .string()
@@ -27,8 +28,36 @@ export interface ConversationDirectoryItem {
   id: string
   employee: import('./employee-dialogues.ts').DialogueEmployee | null
   folderId: string | null
+  managementRevision: number
+  archived: boolean
   isPrimary: boolean
   title: string | null
   updatedAt: string
   match: { messageId: string; snippet: string } | null
+}
+
+export const conversationManagementChange = z.strictObject({
+  requestId: z.uuid(),
+  expectedRevision: z.int().nonnegative(),
+  change: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('rename'),
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .refine((s) => !s.includes('\0')),
+    }),
+    z.strictObject({ kind: z.literal('archive') }),
+    z.strictObject({ kind: z.literal('restore') }),
+  ]),
+})
+export type ConversationManagementChange = z.infer<typeof conversationManagementChange>
+export interface ConversationPresentation {
+  id: string
+  isPrimary: boolean
+  title: string | null
+  revision: number
+  archived: boolean
 }

@@ -9,6 +9,6 @@
 | 键盘、刷新与窄屏 | 快捷键打开目录并聚焦搜索框。点击正文命中项定位实际消息，同一项可以再次定位，刷新后沿用同一链接。窄屏选中结果后，收起目录并显示正文。               |
 | 请求中断         | 目录查询失败可保留搜索词重试。新建请求在服务器提交后丢失回复，刷新页面再试仍打开原对话；相同请求并发创建也只发出一次目录更新。                     |
 
-检索只使用平台已同步的内容。参见[员工单聊及项目成员入口](../../integrate-community-backend/verification/employee-dialogues.md)和[对话与群的目录分组](dialogue-folders.md)。其余业务对象入口及归档操作见 [C01 逐页清单](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md#c01)。
+检索只使用平台已同步的内容。参见[员工单聊及项目成员入口](../../integrate-community-backend/verification/employee-dialogues.md)、[对话与群的目录分组](dialogue-folders.md)和[普通对话归档恢复](conversation-management.md)。其余业务对象入口见 [C01 逐页清单](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md#c01)。
 
 运行 `pnpm test:conversation-directory` 和 `pnpm test:work-directory`，本轮两组命令各通过 2 项，覆盖目录、平台消息及任务来源。六标签页、外部员工回执和相邻操作的 7 项回归通过。用例通过真实平台 HTTP、临时 PostgreSQL 和 Firefox 执行。[目录用例](../../../../tests/community/conversation-directory.test.mjs) · [任务用例](../../../../tests/community/work-directory.test.mjs)

@@ -107,7 +107,7 @@ export async function openDialogue(
   if (input.mode === 'recent')
     id = (
       await c.query<{ id: string }>(
-        `SELECT v.id FROM employee_dialogues d JOIN conversations v ON v.id=d.conversation_id
+        `SELECT v.id FROM employee_dialogues d JOIN conversations v ON v.id=d.conversation_id AND v.archived_at IS NULL
      WHERE v.owner_id=$1 AND v.workspace_id=$2 AND d.employee_id=$3 AND d.project_id IS NOT DISTINCT FROM $4::uuid
      ORDER BY coalesce((SELECT max(created_at) FROM conversation_messages m WHERE m.conversation_id=v.id),v.created_at) DESC,v.id LIMIT 1`,
         [owner.userId, owner.workspace.id, employee, project],

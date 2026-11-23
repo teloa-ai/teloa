@@ -1,14 +1,24 @@
 import { FolderDialogs, FolderSection, EntryFolderMenu } from './FolderControls.tsx'
 import { useDialogueFolders, draggableEntry } from './folder-state.ts'
+import {
+  useConversationManagement,
+  ManagementMenuItems,
+  ConversationManagementStatus,
+} from './ConversationManagement.tsx'
 import { useOpenEmployeeDialogue } from '../EmployeeChatButton.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { Plus, Search, X } from 'lucide-react'
-import type { ConversationDirectoryItem, DialogueEmployee } from '@teloa/protocol'
+import { ArchiveRestore, ListFilter, Plus, Search, X } from 'lucide-react'
+import type {
+  ConversationDirectoryItem,
+  ConversationPresentation,
+  DialogueEmployee,
+} from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
 import { useDirectoryPages } from '../../work/directory-data.ts'
 import { DirectoryFilterPopover } from '../../DirectoryFilterPopover.tsx'
-import { RequestStatus } from '../../business/read.tsx'
+import { useKeyboard, useKeyboardTarget } from '../../shortcuts/use-shortcuts.ts'
+import { RequestStatus, useBusinessRead } from '../../business/read.tsx'
 import { conversationHeaderCopy } from '../../conversation-header-copy.ts'
 import { EmployeeAvatar } from '../../EmployeeAvatar.tsx'
 import { groupLink } from '../../groups/route.ts'
@@ -50,7 +60,35 @@ export function ConversationDirectory({
   const { t, locale, dateTime } = useI18n(),
     input = useRef<HTMLInputElement>(null)
   const [applied, setApplied] = useState(query.trim()),
-    [retry, setRetry] = useState(0)
+    [retry, setRetry] = useState(0),
+    [archived, showArchived] = useState(false)
+  const manage = useConversationManagement(session, () => setRetry((n) => n + 1))
+  const keyboard = useKeyboard()
+  const current = useBusinessRead<ConversationPresentation>(
+    selected ? '/api/work/conversations/' + encodeURIComponent(selected) + '/presentation' : null,
+    revision + retry,
+    true,
+  ).data
+  const target =
+    current && !current.archived && !manage.write.busy
+      ? {
+          id: current.id,
+          title:
+            current.title ??
+            (current.isPrimary
+              ? conversationHeaderCopy(locale, 'main')
+              : t('navigation.newConversation')),
+          revision: current.revision,
+        }
+      : undefined
+  useKeyboardTarget(keyboard, 'session.rename', () =>
+    target ? () => manage.begin(target) : undefined,
+  )
+  useKeyboardTarget(keyboard, 'session.archive', () =>
+    target && !current?.isPrimary
+      ? () => void manage.apply(target, { kind: 'archive' })
+      : undefined,
+  )
   useEffect(() => {
     const timer = setTimeout(() => setApplied(query.trim()), 160)
     return () => clearTimeout(timer)
@@ -77,9 +115,16 @@ export function ConversationDirectory({
     )
   }
   const path =
-    '/api/work/conversations?' + new URLSearchParams({ query: applied, kind, limit: '50' })
+    '/api/work/conversations?' +
+    new URLSearchParams({
+      query: applied,
+      kind,
+      limit: '50',
+      ...(archived ? { state: 'archived' } : {}),
+    })
   const hasFolders = !!org.state?.folders.length
-  const unfiledPath = hasFolders && !applied ? path + '&folder=unfiled' : path
+  const groupResults = !!applied || archived
+  const unfiledPath = hasFolders && !groupResults ? path + '&folder=unfiled' : path
   const { page, error, more } = useDirectoryPages<ConversationDirectoryItem>(
     unfiledPath,
     revision + retry + (org.state?.revision ?? 0),
@@ -92,6 +137,34 @@ export function ConversationDirectory({
         ? t('conversationDirectory.employeeTitle', { name: row.employee.name })
         : null) ??
       (row.isPrimary ? conversationHeaderCopy(locale, 'main') : t('navigation.newConversation'))
+    if (row.archived)
+      return (
+        <div key={row.id} className={clsx(css.row, directory.row)} data-session-id={row.id}>
+          <div className={clsx(css.archived, directory.rowBody)}>
+            <span>{title}</span>
+            <small className={directory.metadata}>{t('status.archived')}</small>
+            {row.match && (
+              <small className={directory.summary}>
+                {t('workDirectory.contentMatch', { snippet: row.match.snippet })}
+              </small>
+            )}
+          </div>
+          <button
+            type="button"
+            className={css.more}
+            aria-label={t('conversationManagement.restore') + ' · ' + title}
+            disabled={manage.write.busy}
+            onClick={() =>
+              void manage.apply(
+                { id: row.id, title, revision: row.managementRevision },
+                { kind: 'restore' },
+              )
+            }
+          >
+            <ArchiveRestore size={16} />
+          </button>
+        </div>
+      )
     return (
       <div
         key={row.id}
@@ -142,7 +215,9 @@ export function ConversationDirectory({
           entry={{ kind: 'conversation', id: row.id }}
           title={title}
           folderId={row.folderId}
-        />
+        >
+          <ManagementMenuItems row={row} title={title} manage={manage} />
+        </EntryFolderMenu>
       </div>
     )
   }
@@ -176,6 +251,19 @@ export function ConversationDirectory({
             </button>
           )}
         </label>
+        <DirectoryFilterPopover
+          label={t('workDirectory.management.title')}
+          icon={<ListFilter size={16} />}
+          closeOnSelect
+          panelClassName={css.createPanel}
+        >
+          <button type="button" aria-pressed={!archived} onClick={() => showArchived(false)}>
+            {t('workDirectory.tab.active')}
+          </button>
+          <button type="button" aria-pressed={archived} onClick={() => showArchived(true)}>
+            {t('workDirectory.tab.archived')}
+          </button>
+        </DirectoryFilterPopover>
         <DirectoryFilterPopover
           label={t('conversationDirectory.new')}
           icon={<Plus size={18} />}
@@ -257,7 +345,7 @@ export function ConversationDirectory({
         ) : (
           page && (
             <>
-              {!page.items.length && (!hasFolders || applied) && (
+              {!page.items.length && (!hasFolders || groupResults) && (
                 <p role="status">
                   {t(
                     query.trim()
@@ -268,16 +356,19 @@ export function ConversationDirectory({
               )}
               <div className={clsx(css.rows, directory.rows)}>
                 {org.state?.folders.map((f) => {
-                  const matches = applied ? page.items.filter((row) => row.folderId === f.id) : []
+                  const matches = groupResults
+                    ? page.items.filter((row) => row.folderId === f.id)
+                    : []
+                  if (archived && !matches.length) return null
                   return (
                     <FolderSection
                       key={f.id}
                       org={org}
                       folder={f}
-                      count={applied ? matches.length : f[kind]}
+                      count={groupResults ? matches.length : f[kind]}
                       query={applied}
                     >
-                      {applied ? (
+                      {groupResults ? (
                         matches.map(renderRow)
                       ) : f[kind] > 0 ? (
                         <FiledConversations
@@ -304,6 +395,7 @@ export function ConversationDirectory({
           )
         )}
       </div>
+      <ConversationManagementStatus manage={manage} revision={revision + retry} />
       <FolderDialogs org={org} />
       {children}
     </section>

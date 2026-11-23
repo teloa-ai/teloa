@@ -233,6 +233,7 @@ export function ConversationPane({
                             origin={{ kind: 'message', messageId: item.id }}
                             text={item.body}
                             actions={
+                              !chat.archived &&
                               chat.place.data?.employee &&
                               chat.id && (
                                 <button
@@ -326,7 +327,12 @@ export function ConversationPane({
                           : 'Request did not complete. You can retry.')}
                     </div>
                   )}
-                  {!home && approval ? (
+                  {chat.archived ? (
+                    <p className={shell.notice} role="status">
+                      {t('workDirectory.management.archived')}{' '}
+                      {t('workDirectory.archive.noRestore')}
+                    </p>
+                  ) : !home && approval ? (
                     <WorkApproval
                       key={approval.approvalId}
                       record={approval}

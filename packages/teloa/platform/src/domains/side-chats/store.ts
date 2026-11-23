@@ -9,7 +9,7 @@ import type {
   SideSource,
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
-import { saveExecutionMessage } from '../conversations/index.ts'
+import { requireWritableConversation, saveExecutionMessage } from '../conversations/index.ts'
 import { requireActiveParent } from '../employee-dialogues/index.ts'
 import { selection } from '../environments/index.ts'
 import { HttpError } from '../http/index.ts'
@@ -274,7 +274,10 @@ export async function returnText(
     if (prior.proof !== proof) throw new HttpError(409, 'request_conflict')
     return { messageId: prior.messageId }
   }
-  if (!group) await requireActiveParent(c, owner, parent.id)
+  if (!group) {
+    await requireActiveParent(c, owner, parent.id)
+    await requireWritableConversation(c, parent.id)
+  }
   const found = await c.query(
     'SELECT 1 FROM conversation_messages WHERE conversation_id=$1 AND id=$2 AND strpos(body,$3)>0 FOR SHARE',
     [id, input.messageId, input.text],

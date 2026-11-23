@@ -3,20 +3,24 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import { newConversationInput } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { registerConversationManagement } from './management.ts'
 import { registerDialogueFolders } from './folders.ts'
 import { registerConversationDirectory } from './directory.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
+
+export { requireWritableConversation } from './management.ts'
 
 export async function requireConversation(
   client: Pick<PoolClient, 'query'>,
   scope: { userId: string; workspace: { id: string } },
   id: string,
 ) {
-  const row = await client.query(
-    'SELECT id FROM main_conversations WHERE id::text=$1 AND owner_id=$2 AND workspace_id=$3',
+  const row = await client.query<{ archived: boolean }>(
+    'SELECT archived_at IS NOT NULL AS archived FROM conversations WHERE id::text=$1 AND owner_id=$2 AND workspace_id=$3 AND NOT is_side',
     [id, scope.userId, scope.workspace.id],
   )
   if (!row.rowCount) throw new HttpError(404, 'conversation_not_found')
+  return row.rows[0]!
 }
 
 export async function saveExecutionMessage(
@@ -46,6 +50,7 @@ export const conversationsPlugin = {
   inject: ['http', 'identity', 'database'],
   apply(ctx: Context) {
     registerConversationDirectory(ctx)
+    registerConversationManagement(ctx)
     registerDialogueFolders(ctx)
     ctx.http.route(ctx, 'GET', '/conversations/assistant', async ({ request }) => {
       const scope = await ctx.identity.require(request)
@@ -92,10 +97,8 @@ export const conversationsPlugin = {
     ctx.http.route(ctx, 'GET', '/conversations', async ({ request }) => {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query(
-        `SELECT c.id,c.created_at AS "createdAt",c.is_primary_assistant AS "isPrimary",
-          COALESCE((SELECT a.content#>>'{}' FROM conversation_assistance a WHERE a.conversation_id=c.id AND a.purpose='title'),
-             (SELECT left(m.body,80) FROM conversation_messages m WHERE m.conversation_id=c.id AND m.role='user' ORDER BY m.sequence LIMIT 1)) AS title
-          FROM directory_conversations c WHERE c.owner_id=$1 AND c.workspace_id=$2 ORDER BY c.created_at DESC,c.id`,
+        `SELECT id,created_at AS "createdAt",is_primary_assistant AS "isPrimary",title
+          FROM conversation_directory_titles WHERE owner_id=$1 AND workspace_id=$2 AND archived_at IS NULL ORDER BY created_at DESC,id`,
         [scope.userId, scope.workspace.id],
       )
       return { conversations: result.rows }
@@ -110,7 +113,7 @@ export const conversationsPlugin = {
         (!tail && (!/^\d{1,19}$/.test(cursor) || BigInt(cursor) > 9223372036854775807n))
       )
         throw new HttpError(400, 'invalid_cursor')
-      await requireConversation(ctx.database.pool, scope, params.id!)
+      const current = await requireConversation(ctx.database.pool, scope, params.id!)
       const direction =
         before === null
           ? 'sequence>$2 ORDER BY sequence ASC'
@@ -138,6 +141,7 @@ export const conversationsPlugin = {
         )
       ).rows[0]
       return {
+        ...(current.archived ? { archived: true } : {}),
         ...(suggestion
           ? { suggestions: suggestion.content, suggestionAnchor: suggestion.anchor }
           : {}),

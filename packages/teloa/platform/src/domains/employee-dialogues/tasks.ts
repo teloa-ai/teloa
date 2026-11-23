@@ -1,3 +1,4 @@
+import { requireWritableConversation } from '../conversations/index.ts'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import { assignDialogueTask, type AssignDialogueTask, type DialogueTaskLink } from '@teloa/protocol'
@@ -39,6 +40,7 @@ async function assign(
     if (prior.digest !== digest) throw new HttpError(409, 'assignment_request_changed')
     return { taskId: prior.taskId, teamId: prior.teamId }
   }
+  await requireWritableConversation(c, id)
   const { project } = await activeMember(c, owner, actor.team, actor.employee, actor.project)
   if (project?.state === 'completed') throw new HttpError(409, 'project_closed')
   await ctx.teamAccess.employeeAccounts(c, owner, actor.team, actor.employee)

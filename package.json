@@ -63,7 +63,7 @@
     "test:resource-drafts": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/resource-drafts.test.mjs tests/community/resource-drafts-browser.test.mjs",
     "test:owner-profile": "pnpm build:community-native && node --test tests/community/owner-profile.test.mjs",
     "test:employee-dialogues": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/employee-dialogues.test.mjs tests/community/dialogue-assignments.test.mjs",
-    "test:conversation-directory": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/conversation-directory.test.mjs tests/community/dialogue-folders.test.mjs",
+    "test:conversation-directory": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/conversation-directory.test.mjs tests/community/dialogue-folders.test.mjs tests/community/conversation-management.test.mjs",
     "test:workbench-shortcuts": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/workbench-shortcuts.test.mjs",
     "test:workbench-display": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/workbench-display.test.mjs",
     "test:team-presentations": "pnpm build:community-native && node --test tests/community/team-presentations.test.mjs",

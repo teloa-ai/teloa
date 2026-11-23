@@ -9,7 +9,11 @@ import type {
 import { canonicalJson, controlLimit, operationDigest } from '@teloa/protocol/node'
 import type { FileStore } from '../files/index.ts'
 import { HttpError } from '../http/index.ts'
-import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
+import {
+  requireWritableConversation,
+  requireConversation,
+  saveExecutionMessage,
+} from '../conversations/index.ts'
 import { selection, defaultAssistantEnvironment } from '../environments/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { requireTeamIntake } from '../teams/index.ts'
@@ -297,6 +301,7 @@ export class ApprovalStore {
         ).rowCount
       )
         throw new HttpError(409, 'request_conflict')
+      await requireWritableConversation(client, conversationId)
       const context = await selection(client, scope, conversationId)
       if (context.fixed) throw new HttpError(409, 'employee_environment_fixed')
       if (input.contextRevision !== undefined && context.revision !== input.contextRevision)

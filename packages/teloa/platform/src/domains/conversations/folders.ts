@@ -131,9 +131,9 @@ export function registerDialogueFolders(ctx: Context) {
     const { rows } = await ctx.database.pool.query<DialogueFolders>(
       `SELECT coalesce((SELECT revision FROM dialogue_directory_revisions WHERE workspace_id=$1),0) AS revision,
        coalesce((SELECT jsonb_agg(to_jsonb(folder)-'created_at' ORDER BY folder.created_at,folder.id) FROM (
-        SELECT f.id,f.name,f.collapsed,f.created_at,count(e.conversation_id) FILTER(WHERE d.conversation_id IS NULL)::int AS assistant,
-          count(d.conversation_id)::int AS employee,count(e.group_id)::int AS "group"
-        FROM dialogue_folders f LEFT JOIN dialogue_folder_entries e ON e.folder_id=f.id LEFT JOIN employee_dialogues d ON d.conversation_id=e.conversation_id
+        SELECT f.id,f.name,f.collapsed,f.created_at,count(e.conversation_id) FILTER(WHERE d.conversation_id IS NULL AND v.archived_at IS NULL)::int AS assistant,
+          count(d.conversation_id) FILTER(WHERE v.archived_at IS NULL)::int AS employee,count(e.group_id)::int AS "group"
+        FROM dialogue_folders f LEFT JOIN dialogue_folder_entries e ON e.folder_id=f.id LEFT JOIN employee_dialogues d ON d.conversation_id=e.conversation_id LEFT JOIN conversations v ON v.id=e.conversation_id
         WHERE f.workspace_id=$1 GROUP BY f.id) folder),'[]'::jsonb) AS folders`,
       [owner.workspace.id],
     )

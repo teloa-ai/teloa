@@ -13,7 +13,7 @@
 
 编辑、清除和恢复默认保存在当前站点的浏览器存储。两页同时编辑时记录用户开始编辑的版本，较晚的一页可以核对和继续。配置损坏或来自更新版本时保留原文，说明如何处理。按键未送达网页时，原按钮仍可用。[浏览器读写](../../../../packages/teloa/workbench/src/client/shortcuts/storage.ts) · [跨标签写入](../../../../packages/teloa/workbench/src/client/shortcuts/browser-lock.ts)
 
-当前接入打开速查、新对话、设置、折叠主导航、文件侧栏、文件浏览器和新建终端。菜单、输入和审批区各自显示其局部按键。编辑快捷键只影响调用入口，实际操作继续走对应页面和平台接口。对话检索已随[目录迁移](conversation-directory.md)接入。改名、分支、归档及环境和右栏的其余动作随所属页面验收。原图与新图的命令清单仍有这些差异。[对话目录和环境面板](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md) · [壳与搜索](../../../../docs/architecture/entrypoints/workbench-migration/work.md)
+当前接入打开速查、新对话、设置、折叠主导航、文件侧栏、文件浏览器和新建终端。菜单、输入和审批区各自显示其局部按键。编辑快捷键只影响调用入口，实际操作继续走对应页面和平台接口。对话检索已随[目录迁移](conversation-directory.md)接入。普通对话改名和归档已在[目录管理联验](conversation-management.md)中使用真实按键验证。分支、环境和右栏的其余动作随所属页面验收。原图与新图的命令清单仍有这些差异。[对话目录和环境面板](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md) · [壳与搜索](../../../../docs/architecture/entrypoints/workbench-migration/work.md)
 
 ## 验证
 

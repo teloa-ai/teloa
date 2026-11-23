@@ -18,7 +18,11 @@ import type { WorkspaceModelSettings } from '../models/index.ts'
 import type { OwnerProfiles } from '../profiles/index.ts'
 import { recordModelAttempt } from '../models/index.ts'
 export { personalInput } from './personal-input.ts'
-import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
+import {
+  requireWritableConversation,
+  requireConversation,
+  saveExecutionMessage,
+} from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { recordOperationOutcome } from '../orchestration/index.ts'
@@ -141,6 +145,7 @@ export class Executions {
           throw new HttpError(409, 'request_conflict')
         return response(prior)
       }
+      await requireWritableConversation(client, conversationId)
       const primary = policy ? null : await this.models.primary(client, scope)
       if (primary && !primary.available) throw new HttpError(409, 'execution_model_unavailable')
       const modelId = policy ? await policy.model(client) : (primary?.id ?? null)

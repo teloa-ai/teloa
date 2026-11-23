@@ -860,6 +860,15 @@ const migrations = [
     CREATE INDEX dialogue_folder_members ON dialogue_folder_entries(folder_id);
     CREATE TABLE dialogue_folder_requests(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,digest text NOT NULL,
       receipt jsonb NOT NULL,PRIMARY KEY(workspace_id,request_id));`,
+  `ALTER TABLE conversations ADD COLUMN owner_title text, ADD COLUMN archived_at timestamptz,
+       ADD COLUMN management_revision integer NOT NULL DEFAULT 0;
+    CREATE TABLE conversation_management_requests(conversation_id uuid NOT NULL REFERENCES conversations,
+       request_id uuid NOT NULL,digest text NOT NULL,receipt jsonb NOT NULL,PRIMARY KEY(conversation_id,request_id));
+    CREATE VIEW conversation_directory_titles AS SELECT d.id,d.owner_id,d.workspace_id,d.created_at,d.is_primary_assistant,
+       v.archived_at,v.management_revision,coalesce(v.owner_title,a.content#>>'{}',first.title) AS title
+       FROM directory_conversations d JOIN conversations v ON v.id=d.id
+       LEFT JOIN conversation_assistance a ON a.conversation_id=d.id AND a.purpose='title'
+       LEFT JOIN LATERAL(SELECT left(m.body,80) AS title FROM conversation_messages m WHERE m.conversation_id=d.id AND m.role='user' ORDER BY m.sequence LIMIT 1) first ON true;`,
 ]
 
 export async function migrate(client: PoolClient) {

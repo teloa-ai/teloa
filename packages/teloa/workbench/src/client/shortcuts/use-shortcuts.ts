@@ -30,6 +30,10 @@ function useKeyboardLabels(): KeyboardLabels {
             return shortcut('open')
           case 'settings.open':
             return t('shell.settings')
+          case 'session.rename':
+            return t('workDirectory.rename.title')
+          case 'session.archive':
+            return t('workDirectory.archive.title')
           case 'session.search':
             return t('workDirectory.search.aria')
           case 'session.new':

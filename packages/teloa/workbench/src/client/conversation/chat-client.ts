@@ -44,7 +44,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const scope = owner.sessionId + ':' + owner.workspace.id
   const [draft, setDraft] = useFullDraft(scope, id)
   const [error, setError] = useState('')
-  const [state, setState] = useState('')
+  const [state, setState] = useState(''),
+    [archived, setArchived] = useState(false)
   const [fileRevision, setFileRevision] = useState(0)
   const [placeRevision, setPlaceRevision] = useState(0)
   const refreshPlace = useCallback(() => setPlaceRevision((n) => n + 1), [])
@@ -78,6 +79,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setWork([])
     setGrants([])
     setState('')
+    setArchived(false)
     setExecutionReason(null)
     setSending(false)
   }, [])
@@ -99,6 +101,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       do {
         current.again = false
         const result = await api<{
+          archived?: boolean
           messages: VisibleMessage[]
           cursor: string
           hasMore: boolean
@@ -107,6 +110,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           latestExecution: { state: string; reason: string | null } | null
         }>('/conversations/' + current.id + '/messages?after=' + current.cursor)
         if (row.current !== current) return
+        setArchived(Boolean(result.archived))
         setState(result.latestExecution?.state ?? '')
         setExecutionReason(result.latestExecution?.reason ?? null)
         const next = result.suggestions?.[0]
@@ -175,6 +179,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setWork([])
     setError('')
     setState('')
+    setArchived(false)
     setExecutionReason(null)
     setSending(false)
     let carry: DraftRequest | undefined
@@ -240,7 +245,11 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id)
       )
         void refreshWork().catch(fail)
-      if (entry.kind === 'conversationDirectoryChanged') refreshDirectory((n) => n + 1)
+      if (entry.kind === 'conversationDirectoryChanged') {
+        refreshDirectory((n) => n + 1)
+        if (entry.editedConversationId === row.current?.id && entry.editedConversationId)
+          void refresh()
+      }
       if (entry.kind === 'modelSettingsChanged') {
         setSuggestion(undefined)
         void refresh()
@@ -345,7 +354,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const send = async (value = draft, grantId?: string) => {
     const current = row.current,
       text = value.trim()
-    if (!current || !text || sending) return false
+    if (!current || !text || sending || archived) return false
     setError('')
     setSending(true)
     const input =
@@ -415,6 +424,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   return {
     id,
     directoryRevision,
+    archived,
     workRevision: placeRevision,
     suggestion,
     messages,

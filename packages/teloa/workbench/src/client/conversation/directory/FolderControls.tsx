@@ -17,14 +17,16 @@ export function EntryFolderMenu({
   entry,
   title,
   folderId,
+  children,
 }: {
   org: FolderController
   entry: FolderEntry
   title: string
   folderId: string | null
+  children?: ReactNode
 }) {
   const { t } = useI18n()
-  if (!org.state?.folders.length) return null
+  if (!children && !org.state?.folders.length) return null
   return (
     <DirectoryFilterPopover
       label={t('folders.manage', { name: title })}
@@ -32,12 +34,15 @@ export function EntryFolderMenu({
       closeOnSelect
       panelClassName={css.folderMenu}
     >
-      <button
-        type="button"
-        onClick={() => org.open({ kind: 'move', entry, title, from: folderId })}
-      >
-        {t('folders.move')}
-      </button>
+      {children}
+      {!!org.state?.folders.length && (
+        <button
+          type="button"
+          onClick={() => org.open({ kind: 'move', entry, title, from: folderId })}
+        >
+          {t('folders.move')}
+        </button>
+      )}
     </DirectoryFilterPopover>
   )
 }

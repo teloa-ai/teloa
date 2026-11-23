@@ -31,6 +31,10 @@
 - 工具审批、原权限预设、Node 文件/终端、同对话小窗和独立无工具侧聊，各自按 D1、A5、B2 对应契约。在原控件位置使用新数据和状态，证据见[对话逐页验收](../../../docs/architecture/entrypoints/workbench-migration/conversations.md)。
 - 新版整包另建、原地更新及第三方订阅、IM/实时通话/员工电脑、第三方 DSH 前端跨端接入和完整观察面板按既有决定安排。保存其界面来源和触发条件，分开记录源码已迁、入口已启用和实际运行证据。[市场](../../../docs/architecture/entrypoints/workbench-migration/market.md) · [设置](../../../docs/architecture/entrypoints/workbench-migration/settings.md)
 
+### 首页和助手小窗共用主聊的归档去向
+
+2026-11-23，原目录的归档与恢复已能用于普通对话。若本人归档的是首页和小窗共用的主聊，两处下次提问可以另开主聊并保留原历史，或继续固定同一主聊、只允许归档其他对话。已向项目负责人提议前者，等待确认。此项仅影响固定主聊的归档入口。
+
 ## Risks / Trade-offs
 
 | 实施时容易漏掉什么                                               | 以什么证据核对                                                                                                 |

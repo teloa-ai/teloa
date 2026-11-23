@@ -143,7 +143,7 @@ test(
     assert.equal(await search.inputValue(), '目录验收')
     await directory.getByRole('button', { name: '重试', exact: true }).click()
     await result.getByText(/保存后的目录验收片段/).waitFor()
-    await result.getByRole('button').click()
+    await result.locator(':scope > button').click()
     await page.waitForURL((url) => url.hash === '#conversation=' + item.id + '&message=' + target)
     const hit = page.locator('[data-message-id="' + target + '"]')
     await until(
@@ -153,7 +153,7 @@ test(
     )
     assert.equal(await search.inputValue(), '目录验收')
     await search.focus()
-    await result.getByRole('button').click()
+    await result.locator(':scope > button').click()
     await until(
       () => hit.evaluate((el) => el === el.ownerDocument.activeElement),
       Boolean,
@@ -203,7 +203,7 @@ test(
       'mobile directory focus',
     )
     await search.fill('目录验收')
-    await result.getByRole('button').click()
+    await result.locator(':scope > button').click()
     await hit.waitFor()
     assert.equal(await directory.isVisible(), false)
   },
