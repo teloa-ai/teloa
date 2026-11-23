@@ -214,3 +214,5 @@ W03、C03 的原待办抽屉和参数预览接入了本人委托。Firefox 实�
 ## C01、T02、T04 员工与项目成员对话
 
 2026-11-23。沿用当前基准的员工名册、项目成员表、员工头像与对话页头。Firefox 从员工和项目分别打开同一个人，发送消息后从原入口续聊，并在项目对话目录中单独新建。对照了员工目录选中状态、项目名称、刷新和窄屏返回。[员工目录截图](evidence/skeleton-screens/current-employee-dialogues.png) · [执行回执与可见范围](../integrate-community-backend/verification/employee-dialogues.md)
+
+W02、C01、T02 共用的任务详情可按来源消息号定位。员工对话内复用任务字段、详情抽屉和返回焦点，实际操作及断线重试见[对话交办联验](../integrate-community-backend/verification/dialogue-assignments.md)。

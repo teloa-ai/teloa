@@ -468,4 +468,4 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 
 ## R06、R08 员工与项目成员的对话
 
-员工名册与项目成员页已接入同一平台消息接口，分别按员工、项目和对话保留上下文。[员工对话联验](verification/employee-dialogues.md)
+员工名册与项目成员页已接入同一平台消息接口，分别按员工、项目和对话保留上下文。[员工对话联验](verification/employee-dialogues.md) · [从原消息交办任务](verification/dialogue-assignments.md)

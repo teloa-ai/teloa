@@ -5,6 +5,7 @@ import { assistantMessageInput, openEmployeeDialogue } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { executionPlaceFor, selection } from '../environments/index.ts'
 import { activeMember, dialogue, openDialogue } from './store.ts'
+import { registerDialogueTasks } from './tasks.ts'
 import { serveInput } from './input.ts'
 import { serveDialogueMaterials } from './materials.ts'
 
@@ -20,8 +21,10 @@ export const employeeDialoguesPlugin = {
     'teamAccess',
     'credentials',
     'materials',
+    'assignments',
   ],
   apply(ctx: Context, options: { key?: KeyObject }) {
+    registerDialogueTasks(ctx)
     ctx.http.route(
       ctx,
       'POST',

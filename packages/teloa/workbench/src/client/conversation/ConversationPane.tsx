@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'rea
 import clsx from 'clsx'
 import type { VisibleMessage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { DialogueAssignment } from './DialogueAssignment.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
 import { OpenExample } from '../TeamExample.tsx'
 import { Composer } from './Composer.tsx'
@@ -77,6 +78,7 @@ export function ConversationPane({
 }) {
   const { locale, t } = useI18n()
   const [changingPlace, setChangingPlace] = useState(false)
+  const [assigning, setAssigning] = useState<{ conversation: string; message: VisibleMessage }>()
   const hero = home || (!chat.messages.length && !chat.preview.length)
   const homeVisit = useRef(0)
   useLayoutEffect(() => {
@@ -230,6 +232,19 @@ export function ConversationPane({
                           <QuoteRegion
                             origin={{ kind: 'message', messageId: item.id }}
                             text={item.body}
+                            actions={
+                              chat.place.data?.employee &&
+                              chat.id && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAssigning({ conversation: chat.id!, message: item })
+                                  }
+                                >
+                                  {t('home.action.newTask')}
+                                </button>
+                              )
+                            }
                           >
                             <Row id={item.id} role={item.role} text={item.body} />
                           </QuoteRegion>
@@ -397,6 +412,17 @@ export function ConversationPane({
           </div>
         </div>
       </div>
+      {assigning && assigning.conversation === chat.id && chat.place.data?.employee && (
+        <DialogueAssignment
+          key={assigning.message.id}
+          conversation={assigning.conversation}
+          message={assigning.message}
+          employee={chat.place.data.employee}
+          session={chat.owner.sessionId + ':' + chat.owner.workspace.id}
+          revision={chat.workRevision}
+          close={() => setAssigning(undefined)}
+        />
+      )}
       {briefing}
     </section>
   )

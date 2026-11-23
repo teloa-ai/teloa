@@ -2,7 +2,7 @@
   position: relative;
   min-width: 0;
 }
-.quote,
+.messageActions > button,
 .launch {
   font: inherit;
   color: var(--teloa-muted);
@@ -12,7 +12,9 @@
   cursor: pointer;
   padding: 3px 8px;
 }
-.quote {
+.messageActions {
+  display: flex;
+  gap: 4px;
   opacity: 0;
   position: absolute;
   right: 3px;
@@ -20,10 +22,16 @@
   font-size: var(--teloa-font-caption);
   z-index: 1;
 }
-.region:hover > .quote,
-.region:focus-within > .quote,
-.quote:focus-visible {
+.region:hover > .messageActions,
+.region:focus-within > .messageActions {
   opacity: 1;
+}
+@media (hover: none) {
+  .messageActions {
+    position: static;
+    justify-content: flex-end;
+    opacity: 1;
+  }
 }
 .launch {
   align-self: flex-start;

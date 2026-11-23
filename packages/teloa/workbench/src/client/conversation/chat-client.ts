@@ -415,6 +415,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   return {
     id,
     directoryRevision,
+    workRevision: placeRevision,
     suggestion,
     messages,
     fileRevision,

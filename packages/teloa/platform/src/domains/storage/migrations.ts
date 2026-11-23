@@ -843,6 +843,15 @@ const migrations = [
     WHERE d.project_id IS NULL OR EXISTS(SELECT 1 FROM project_members m JOIN projects p ON p.id=m.project_id
       WHERE m.employee_id=member.id AND m.project_id=d.project_id AND p.state<>'archived' AND p.workspace_id=t.workspace_id);
    CREATE TABLE employee_dialogue_inputs(execution_id uuid PRIMARY KEY REFERENCES executions,context_digest text NOT NULL,material_edit boolean NOT NULL);`,
+  `ALTER TABLE work_briefs DROP CONSTRAINT work_brief_kind,
+    ADD CONSTRAINT work_brief_kind CHECK((kind='project' AND project_id IS NOT NULL) OR kind='handoff' OR
+      (kind IN ('external','conversation') AND project_id IS NULL));
+    CREATE TABLE conversation_task_sources(
+      task_id uuid PRIMARY KEY REFERENCES work_tasks,
+      workspace_id uuid NOT NULL REFERENCES workspaces, request_id uuid NOT NULL,
+      digest text NOT NULL, message_id uuid NOT NULL REFERENCES conversation_messages,
+      UNIQUE(workspace_id,request_id));
+    CREATE INDEX conversation_tasks_by_message ON conversation_task_sources(message_id,task_id);`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -57,7 +57,7 @@ export type DirectWorkBrief = {
 } & (
   | { kind: 'project'; projectId: string }
   | { kind: 'handoff'; projectId: string | null }
-  | { kind: 'external'; projectId: null }
+  | { kind: 'external' | 'conversation'; projectId: null }
 )
 interface WorkAssignment {
   ownerHandles: boolean

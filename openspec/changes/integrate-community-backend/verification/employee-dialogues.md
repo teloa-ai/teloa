@@ -11,6 +11,6 @@
 | 从项目移除成员，然后停止团队 Node                      | 本人可查旧消息。平台拒绝向已移除的项目成员发新消息，团队环境离线返回 503，私人助手收到零次调用。                                                                                |
 | 在桌面、窄屏和刷新后从原入口续聊                       | Firefox 从两份名单打开同一员工，显示相应项目和正文。在目录另起一段后仍可回原对话，在 390 × 844 的窄屏下可从名册直接返回普通员工对话。                                           |
 
-运行 `pnpm test:employee-dialogues`，三个用例通过。测试使用临时 PostgreSQL 16、真实平台 HTTP 与配对的 Node，界面用例运行 Firefox。固定版 DSH 使用本机合成模型响应驱动资料读写。另跑目录检索、员工任务资料、原对话侧聊、团队工作目录及六标签页事件流。[集成用例](../../../../tests/community/employee-dialogues.test.mjs) · [员工目录截图](../../migrate-workbench-interface/evidence/skeleton-screens/current-employee-dialogues.png)
+员工单聊文件中的三个用例均通过；`pnpm test:employee-dialogues` 现同时运行[对话交办用例](dialogue-assignments.md)。测试使用临时 PostgreSQL 16、真实平台 HTTP 与配对的 Node，界面用例运行 Firefox。固定版 DSH 使用本机合成模型响应驱动资料读写。另跑目录检索、员工任务资料、原对话侧聊、团队工作目录及六标签页事件流。[集成用例](../../../../tests/community/employee-dialogues.test.mjs) · [员工目录截图](../../migrate-workbench-interface/evidence/skeleton-screens/current-employee-dialogues.png)
 
-本轮证据覆盖单聊消息、资料和目录。对话整理、转成任务、项目纠正与项目规则按[工作台逐页清单](../../migrate-workbench-interface/tasks.md)继续验收。
+本轮证据覆盖单聊消息、资料和目录。从一条消息正式交办另见[对话交办联验](dialogue-assignments.md)。对话整理、项目纠正与项目规则按[工作台逐页清单](../../migrate-workbench-interface/tasks.md)继续验收。

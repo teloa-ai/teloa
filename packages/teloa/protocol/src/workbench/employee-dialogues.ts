@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { assignProjectTask } from '../projects/index.ts'
 
 export const openEmployeeDialogue = z.strictObject({
   requestId: z.uuid(),
@@ -13,4 +14,19 @@ export interface DialogueEmployee {
   teamId: string
   projectId: string | null
   projectTitle: string | null
+}
+
+export const assignDialogueTask = assignProjectTask.pick({
+  requestId: true,
+  title: true,
+  goal: true,
+  criteria: true,
+  budget: true,
+})
+export type AssignDialogueTask = z.infer<typeof assignDialogueTask>
+export interface DialogueTaskLink {
+  id: string
+  teamId: string
+  title: string
+  state: string
 }

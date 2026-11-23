@@ -271,8 +271,20 @@ function GuestWorkbench({
         if (window.matchMedia('(max-width: 740px)').matches) setDirectoryOpen(false)
       }
     }
+    const narrow = window.matchMedia('(max-width: 740px)')
+    const resize = (event: MediaQueryListEvent) => {
+      if (
+        event.matches &&
+        (location.hash.startsWith('#conversation=') || location.hash === '#assistant')
+      )
+        setDirectoryOpen(false)
+    }
+    narrow.addEventListener('change', resize)
     window.addEventListener('hashchange', restore)
-    return () => window.removeEventListener('hashchange', restore)
+    return () => {
+      narrow.removeEventListener('change', resize)
+      window.removeEventListener('hashchange', restore)
+    }
   }, [])
   const refreshIdentity = useCallback(() => options.onSessionRefresh?.(), [options])
   controller.setPrompt = setPrompt

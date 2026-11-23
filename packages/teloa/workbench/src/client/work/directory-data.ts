@@ -62,7 +62,7 @@ export function useDirectoryPages<T extends { id: string }>(path: string, revisi
     setLoadingMore(true)
     try {
       const next = await teamRequest<WorkDirectoryPage<T>>(
-        path + '&cursor=' + encodeURIComponent(live.next),
+        path + (path.includes('?') ? '&' : '?') + 'cursor=' + encodeURIComponent(live.next),
         'GET',
         undefined,
         current.signal,

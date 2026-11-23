@@ -122,8 +122,14 @@ export function TaskDetail({
       </dl>
       <div className={css.buttons}>
         {task.sourceConversationId && (
-          <a href={'#conversation=' + task.sourceConversationId}>
-            {t('task.detail.sourceMessage')}
+          <a
+            href={
+              '#conversation=' +
+              task.sourceConversationId +
+              (task.sourceMessageId ? '&message=' + task.sourceMessageId : '')
+            }
+          >
+            {t('memory.messageSource')}
           </a>
         )}
         {task.projectId && <a href={projectLink(task.projectId)}>{t('project.overview.title')}</a>}

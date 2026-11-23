@@ -33,16 +33,24 @@ export function QuoteRegion({
   origin,
   text,
   children,
+  actions,
 }: {
   origin: Origin
   text: string
   children: ReactNode
+  actions?: ReactNode
 }) {
   const context = useContext(SideSelection),
     { t } = useI18n(),
     body = useRef<HTMLDivElement>(null),
     saved = useRef<{ start: number; end: number } | null>(null)
-  if (!context || !text) return <>{children}</>
+  if (!context || !text)
+    return (
+      <>
+        {children}
+        {actions}
+      </>
+    )
   function selected() {
     const selection = window.getSelection(),
       el = body.current
@@ -71,25 +79,27 @@ export function QuoteRegion({
       <div ref={body} onPointerUp={capture} onKeyUp={capture}>
         {children}
       </div>
-      <button
-        type="button"
-        className={css.quote}
-        onPointerDown={(e) => {
-          if (selected()) e.preventDefault()
-        }}
-        onClick={() => {
-          const span = selected() ?? saved.current
-          context.pick({ origin, text, ...(span ?? { start: 0, end: 0 }) })
-        }}
-      >
-        {t(
-          origin.kind === 'return'
-            ? context.group
-              ? 'side.bringGroup'
-              : 'side.bring'
-            : 'side.ask',
-        )}
-      </button>
+      <div className={css.messageActions}>
+        {actions}
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            if (selected()) e.preventDefault()
+          }}
+          onClick={() => {
+            const span = selected() ?? saved.current
+            context.pick({ origin, text, ...(span ?? { start: 0, end: 0 }) })
+          }}
+        >
+          {t(
+            origin.kind === 'return'
+              ? context.group
+                ? 'side.bringGroup'
+                : 'side.bring'
+              : 'side.ask',
+          )}
+        </button>
+      </div>
     </div>
   )
 }
