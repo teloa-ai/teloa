@@ -9,6 +9,12 @@ export const modelBackoff = z
     maxDelayMs: z.int().min(100).max(600000),
   })
   .refine((p) => p.maxDelayMs >= p.initialDelayMs, 'maximum delay must cover the first delay')
+export type ModelBackoff = z.infer<typeof modelBackoff>
+export const defaultModelBackoff: ModelBackoff = {
+  maxRetries: 2,
+  initialDelayMs: 1000,
+  maxDelayMs: 8000,
+}
 export const modelPreferences = z.strictObject({
   primaryId: z.uuid().nullable(),
   auxiliaryId: z.uuid().nullable(),
@@ -43,7 +49,12 @@ export type AuxiliaryReceipt = {
 }
 export type ModelAttemptView = {
   id: string
-  purpose: AuxiliaryPurpose
+  purpose: AuxiliaryPurpose | 'assistant' | 'employee'
+  executionId?: string | null
+  nodeId?: string | null
+  provider?: string | null
+  retryAt?: string | null
+  retryDelayMs?: number | null
   ordinal: number
   providerModel: string
   actualModel: string | null
@@ -53,4 +64,24 @@ export type ModelAttemptView = {
   price: ModelPrice | null
   billed: MoneyAmount | null
   estimated: MoneyAmount | null
+}
+export type ExecutionModelDiagnostics = {
+  executionId: string
+  nodeId: string
+  environmentId: string
+  online: boolean
+  state: string
+  engineSessionId: string | null
+  confirmedThrough: number
+  dispatchedAt: string | null
+  phase:
+    | 'offline'
+    | 'waiting'
+    | 'requesting'
+    | 'backoff'
+    | 'completed'
+    | 'failed'
+    | 'cancelled'
+    | 'needs-review'
+  latest: ModelAttemptView | null
 }

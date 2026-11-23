@@ -270,9 +270,12 @@ export {
   type WorkspaceModels,
   type ModelConfiguration,
   type ModelAttemptView,
+  type ExecutionModelDiagnostics,
   type AuxiliaryPurpose,
   type AuxiliaryStatus,
   type AuxiliaryReceipt,
+  defaultModelBackoff,
+  type ModelBackoff,
 } from './models/index.ts'
 export { turnUsage, type TurnUsage } from './records/metering.ts'
 

@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { WebSocket } from 'ws'
 import {
   chatCapability,
+  modelAttemptsCapability,
   stopTeamWorkCapability,
   operationCapability,
   operationDigest,
@@ -38,7 +39,7 @@ import {
   teamActionCapability,
 } from '@teloa/protocol/node'
 import { readPrivateMemory } from './private-memory.ts'
-import { NodeModelError, readPersonalModel } from './model.ts'
+import { observeRunModel, readPersonalModel } from './model.ts'
 import { personalModelCapability, privateMemoryCapability } from '@teloa/protocol/node'
 import { teamApplicationDriver } from './work-action.ts'
 import { collectionCapability } from '@teloa/protocol/node'
@@ -132,6 +133,7 @@ export class TeloaNode {
       versions: [protocolVersion],
       capabilities: [
         chatCapability,
+        modelAttemptsCapability,
         ...(fileOrigin && !this.pairing.binding.teamId
           ? [privateMemoryCapability, personalModelCapability]
           : []),
@@ -529,6 +531,7 @@ export class TeloaNode {
     input: Extract<ExecutionCommand['action'], { kind: 'start' }>,
   ) {
     const id = command.executionId
+    const observation = observeRunModel(command, (data) => this.record(id, data))
     const controller = new AbortController()
     this.jobs.set(id, controller)
     try {
@@ -571,14 +574,17 @@ export class TeloaNode {
           : input.text,
         signal: controller.signal,
         ...(model ? { model } : {}),
+        ...observation.driverOptions,
         ...(nativeSessionId ? { nativeSessionId } : {}),
-        onSession: (nativeId) =>
+        onSession: (nativeId) => {
           this.journal.bindSession(
             this.pairing.binding,
             input.conversationId,
             nativeId,
             JSON.stringify(sources),
-          ),
+          )
+          observation.onSession(nativeId)
+        },
         onText: (delta, reset) => {
           if (controller.signal.aborted) return
           let text = '',
@@ -613,7 +619,7 @@ export class TeloaNode {
           ? { kind: 'cancelled' }
           : {
               kind: 'failed',
-              reason: error instanceof NodeModelError ? error.message : 'assistant_turn_failed',
+              reason: observation.failure(error, 'assistant_turn_failed'),
             },
       )
     } finally {

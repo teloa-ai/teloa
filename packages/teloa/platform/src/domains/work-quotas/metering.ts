@@ -61,7 +61,7 @@ export async function readBalance(client: PoolClient, scope: MeterScope, currenc
       coalesce((billed->>'micros')::numeric,estimated_cost,(reservation->>'costMicros')::numeric) AS charge,
       coalesce((usage->>'input')::numeric+(usage->>'output')::numeric,
        (reservation->>'inputTokens')::numeric+(reservation->>'outputTokens')::numeric) AS tokens
-      FROM work_model_meter WHERE (task_id IS NOT NULL OR plan_id IS NOT NULL) AND ` +
+      FROM work_budget_meter WHERE (task_id IS NOT NULL OR plan_id IS NOT NULL) AND ` +
       filter +
       `)
      SELECT coalesce(sum(tokens),0)::float8 AS tokens,count(*) FILTER(WHERE tokens IS NULL)::int AS "unknownTokens",

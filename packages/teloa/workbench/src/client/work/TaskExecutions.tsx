@@ -7,9 +7,18 @@ import type {
 } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
+import { ExecutionDiagnostics } from '../models/ExecutionDiagnostics.tsx'
 import css from './TaskPage.module.css'
 
-function ExecutionDetail({ task, run }: { task: TaskDirectoryRow; run: TaskExecutionRow }) {
+function ExecutionDetail({
+  task,
+  run,
+  revision,
+}: {
+  task: TaskDirectoryRow
+  run: TaskExecutionRow
+  revision: number
+}) {
   const { t } = useI18n()
   const report = useBusinessRead<ReportDetail>(
     run.reportId && run.reportVersion
@@ -32,6 +41,7 @@ function ExecutionDetail({ task, run }: { task: TaskDirectoryRow; run: TaskExecu
       </p>
       <p>{run.id}</p>
       {run.workflowId && <p>Temporal · {run.workflowId}</p>}
+      {run.nodeId && <ExecutionDiagnostics id={run.id} revision={revision} />}
       {run.waitingForEvidence && (
         <section>
           <h3>{t('delivery.gap.open')}</h3>
@@ -111,7 +121,9 @@ export function TaskExecutions({ task, revision }: { task: TaskDirectoryRow; rev
               </li>
             ))}
           </ul>
-          {chosen && <ExecutionDetail key={chosen.id} task={task} run={chosen} />}
+          {chosen && (
+            <ExecutionDetail key={chosen.id} task={task} run={chosen} revision={revision} />
+          )}
           <div className={css.buttons}>
             {pages.length > 1 && (
               <button onClick={() => setPages((p) => p.slice(0, -1))}>

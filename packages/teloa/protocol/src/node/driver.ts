@@ -1,5 +1,7 @@
 /** The runtime adapter receives only the previously bound conversation and the current turn. */
 export interface ChatTurn {
+  backoff?: import('../models/index.ts').ModelBackoff
+  onModelAttempt?: (attempt: import('./model-attempts.ts').ModelAttempt) => void
   model?: import('./team-work.ts').RuntimeModel
   maxOutputTokens?: number
   onBilled?: (amount: import('../records/metering.ts').MoneyAmount) => void

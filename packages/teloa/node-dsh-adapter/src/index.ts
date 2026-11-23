@@ -7,6 +7,9 @@ import { createInterface } from 'node:readline'
 import type { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import type { ChatDriver, TurnUsage } from '@teloa/protocol/node'
+import { defaultModelBackoff } from '@teloa/protocol'
+import { modelAttempt } from '@teloa/protocol/node'
+import { measuredUsage } from './model-attempts.ts'
 
 export interface DshOptions {
   home: string
@@ -34,6 +37,17 @@ export function createDshDriver(options: DshOptions): ChatDriver {
     const home = await realpath(options.home)
     const model = turn.model,
       custom = model?.provider === 'openai-compatible'
+    const policy = turn.backoff ?? defaultModelBackoff
+    const retryPolicy = {
+      mode: 'normal',
+      maxRetries: policy.maxRetries,
+      retryableCodes: ['RATE_LIMIT', 'SERVER'],
+      backoff: {
+        initialDelayMs: policy.initialDelayMs,
+        maxDelayMs: policy.maxDelayMs,
+        jitterRatio: 0,
+      },
+    }
     const key = model
       ? model.secret.mode === 'value'
         ? model.secret.value
@@ -49,6 +63,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
         JSON.stringify([
           // The platform owns auxiliary title generation and its accounting (B6-D06).
           { id: 'session-title-llm', disabled: true },
+          ...(!custom ? [{ id: 'llm-deepseek', config: { retryPolicy } }] : []),
           ...(custom
             ? [
                 {
@@ -59,6 +74,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
                         api: 'openai-completions',
                         baseURL: model.url,
                         apiKeyEnv: 'TELOA_TEAM_MODEL_KEY',
+                        retryPolicy,
                         ...(key ? {} : { headers: { Authorization: null } }),
                         models: [{ id: model.name }],
                       },
@@ -88,6 +104,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
                     ...(options.allowedTools ?? []),
                     ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
                   ],
+                  ...(turn.onModelAttempt ? { modelAttempts: true } : {}),
                   ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
                   ...(turn.maxOutputTokens ? { maxOutputTokens: turn.maxOutputTokens } : {}),
                 },
@@ -164,44 +181,24 @@ export function createDshDriver(options: DshOptions): ChatDriver {
               waiting.length = 0
             } else if (value.type === 'status' && value.phase === 'step_end') {
               sawStep = true
-              const u = value.usage
-              if (
-                u &&
-                typeof u === 'object' &&
-                'inputTokens' in u &&
-                typeof u.inputTokens === 'number' &&
-                Number.isSafeInteger(u.inputTokens) &&
-                u.inputTokens >= 0 &&
-                'outputTokens' in u &&
-                typeof u.outputTokens === 'number' &&
-                Number.isSafeInteger(u.outputTokens) &&
-                u.outputTokens >= 0
-              ) {
-                const cached = 'cacheReadTokens' in u ? u.cacheReadTokens : 0
-                const written = 'cacheWriteTokens' in u ? u.cacheWriteTokens : 0
-                if (
-                  typeof cached !== 'number' ||
-                  !Number.isSafeInteger(cached) ||
-                  cached < 0 ||
-                  typeof written !== 'number' ||
-                  !Number.isSafeInteger(written) ||
-                  written < 0 ||
-                  u.inputTokens + cached + written + u.outputTokens === 0
-                ) {
-                  // Both pinned adapters can synthesize an all-zero step when the provider omitted usage.
-                  completeUsage = false
-                  return
-                }
-                if (cached) used.cacheRead = (used.cacheRead ?? 0) + cached
-                if (written) used.cacheWrite = (used.cacheWrite ?? 0) + written
-                used.input += u.inputTokens + cached + written
-                used.output += u.outputTokens
+              const measurement = measuredUsage(value.usage)
+              if (measurement) {
+                used.input += measurement.input
+                used.output += measurement.output
+                if (measurement.cacheRead)
+                  used.cacheRead = (used.cacheRead ?? 0) + measurement.cacheRead
+                if (measurement.cacheWrite)
+                  used.cacheWrite = (used.cacheWrite ?? 0) + measurement.cacheWrite
               } else completeUsage = false
             } else if (value.type === 'final' && typeof value.text === 'string')
               finalText = value.text
             else if (value.type === 'error') reportedError = true
           }),
           lines(child.stdio[3] as Readable, (value) => {
+            if ('attempt' in value) {
+              turn.onModelAttempt?.(modelAttempt.parse(value.attempt))
+              return
+            }
             if (
               typeof value.sessionId !== 'string' ||
               typeof value.text !== 'string' ||

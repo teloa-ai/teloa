@@ -53,6 +53,7 @@ test(
       grant = root + '/' + ref.documentId + '/employees/' + employee
     const calls = [],
       errors = []
+    const releaseThird = Promise.withResolvers()
     let basis = null
     function nextTool(name, args) {
       return {
@@ -79,6 +80,7 @@ test(
         const replies = input.messages.filter((m) => m.role === 'tool')
         const contents = JSON.stringify(replies.at(-1)?.content)
         calls.push({ tools, step: replies.length })
+        if (calls.length === 3) await releaseThird.promise
         assert.deepEqual(
           tools.filter((n) => n.startsWith('teloa_material_')).sort(),
           ['list', 'read', 'references', 'revise', 'search'].map((k) => 'teloa_material_' + k),
@@ -162,6 +164,7 @@ test(
     await once(server, 'listening')
     let worker, node, connected, abort, enabled
     closePeers(async () => {
+      releaseThird.resolve()
       abort?.abort()
       await connected?.catch(() => {})
       await node?.stop()
@@ -259,6 +262,19 @@ test(
     void connected.catch(() => {})
     await Promise.race([ready.promise, connected])
     worker = await teamTurnWorker(ctx.database.pool.options.connectionString)
+    const during = await until(
+      () =>
+        ctx.database.pool.query(
+          `SELECT count(*)::int AS rows,count(*) FILTER(WHERE active)::int AS active,
+        sum((usage->>'input')::integer)::int AS input FROM work_budget_meter WHERE task_id=$1`,
+          [task.taskId],
+        ),
+      (result) => result.rows[0].rows === 3 && calls.length === 3,
+      'one live reservation and two settled attempts',
+    )
+    assert.deepEqual(during.rows[0], { rows: 3, active: 1, input: 22 })
+    assert.equal((await json('GET', path + '/runs')).meter.active, 1)
+    releaseThird.resolve()
     await until(
       async () => {
         if (errors.length) throw errors[0]
@@ -272,6 +288,24 @@ test(
       'employee reads, revises, and submits via DSH',
     )
     assert.equal(calls.length, 5)
+    const runs = await json('GET', path + '/runs')
+    assert.equal(runs.meter.inputTokens, 55)
+    assert.equal(runs.meter.outputTokens, 15)
+    assert.equal(runs.meter.unknownTokens, 0)
+    assert.equal(runs.meter.active, 0)
+    const details = await json('GET', '/api/work/tasks/' + task.taskId)
+    const { attempts } = await json(
+      'GET',
+      '/conversations/' + details.conversationId + '/model-usage',
+    )
+    assert.deepEqual(
+      attempts.map((a) => [a.purpose, a.ordinal, a.executionId, a.status]),
+      [5, 4, 3, 2, 1].map((ordinal) => ['employee', ordinal, runs.turns[0].id, 'completed']),
+    )
+    const trace = await json('GET', '/executions/' + runs.turns[0].id + '/model-diagnostics')
+    assert.ok(trace.engineSessionId)
+    assert.equal(trace.latest.id, attempts[0].id)
+    assert.equal(trace.environmentId, enabled.pairing.binding.environmentId)
     assert.equal(writeIds.length, 2)
     assert.equal(new Set(writeIds).size, 1)
     const version = await json('GET', root + '/' + ref.documentId + '/current')

@@ -69,7 +69,12 @@ export class TeamWorkRuns {
         )
         if (handoffFiles.length && !this.ctx.nodes?.supportsHandoffFiles(pick.nodeId))
           throw new HttpError(409, 'handoff_files_node_required')
-        admitted = { ...scope, estimate: estimatedInputTokens(prompt) }
+        const backoff = await this.ctx.workspaceModels.policyForNode(
+          client,
+          owner,
+          this.ctx.nodes?.supportsModelAttempts(pick.nodeId) ?? false,
+        )
+        admitted = { ...scope, estimate: estimatedInputTokens(prompt), backoff }
       } catch (error) {
         if (!(error instanceof HttpError)) throw error
         await blockTurn(client, pick, error.message)
@@ -82,6 +87,7 @@ export class TeamWorkRuns {
           commandId: randomUUID(),
           executionId: pick.id,
           binding,
+          ...(admitted.backoff ? { modelBackoff: admitted.backoff } : {}),
           action: { kind: 'teamWork', taskId: pick.task_id, purpose: pick.purpose },
         }
       await saveExecutionMessage(client, {

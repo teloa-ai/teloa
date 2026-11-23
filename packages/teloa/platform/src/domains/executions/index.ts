@@ -14,6 +14,7 @@ import {
 } from '@teloa/protocol/node'
 import type { Database } from '../storage/index.ts'
 import type { WorkspaceModelSettings } from '../models/index.ts'
+import { recordModelAttempt } from '../models/index.ts'
 export { personalInput } from './personal-input.ts'
 import { requireConversation, saveExecutionMessage } from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
@@ -83,6 +84,7 @@ export class Executions {
     text: string,
     requested: string | null,
     resolve: (client: PoolClient, modelId: string | null) => Promise<Binding>,
+    acceptsPolicy: (nodeId: string) => boolean,
   ) {
     return this.db.transaction(async (client) => {
       await requireConversation(client, scope, conversationId)
@@ -104,6 +106,7 @@ export class Executions {
       if (primary && !primary.available) throw new HttpError(409, 'execution_model_unavailable')
       const modelId = primary?.id ?? null
       const target = await resolve(client, modelId)
+      const backoff = await this.models.policyForNode(client, scope, acceptsPolicy(target.nodeId))
       // Lock the real binding through admission so revocation cannot race ownership validation.
       const bound = await client.query(
         `SELECT node_id FROM node_bindings WHERE node_id=$1 AND owner_id=$2 AND workspace_id=$3
@@ -119,6 +122,7 @@ export class Executions {
         executionId: id,
         commandId: randomUUID(),
         binding: target,
+        ...(backoff ? { modelBackoff: backoff } : {}),
         action: {
           kind: 'start',
           conversationId,
@@ -137,8 +141,8 @@ export class Executions {
         text,
       })
       const row = await client.query<RunRow>(
-        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        `INSERT INTO executions(id,conversation_id,request_id,node_id,requested_environment,input_id,reply_id,model_account_id,model_price)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,(SELECT settings->'price' FROM team_accounts WHERE id=$8)) RETURNING *`,
         [id, conversationId, requestId, target.nodeId, requested, inputId, replyId, modelId],
       )
       try {
@@ -202,6 +206,7 @@ export class Executions {
     allowTeamWork = false,
     allowTeamAction = false,
     allowPersonalModel = false,
+    allowModelAttempts = false,
   ): Promise<ControlFrame | undefined> {
     return this.db.transaction(async (client) => {
       const run = await this.locked(client, b, id)
@@ -215,7 +220,10 @@ export class Executions {
         }>('SELECT * FROM execution_commands WHERE execution_id=$1 ORDER BY id LIMIT 1', [id])
       ).rows[0]
       if (!row) return
-      if (run.model_account_id && !allowPersonalModel) {
+      if (
+        (run.model_account_id && !allowPersonalModel) ||
+        (row.payload.modelBackoff && !allowModelAttempts)
+      ) {
         // A reconnect to an older Node must never emit a command it would run on a different model.
         if (!row.first_dispatch && run.review_reason !== 'node_model_capability_required') {
           await client.query(
@@ -393,7 +401,21 @@ export class Executions {
         if (!next) break
         const data = await unpack(next.payload)
         if (terminal.includes(run.state)) throw new ControlError('event_after_completion')
-        if (data.kind === 'operationOutcome') {
+        if (data.kind === 'modelAttempt') {
+          if (await recordModelAttempt(client, run.id, data.attempt))
+            await appendWorkbenchChange(client, b.workspaceId, {
+              kind: 'modelAttemptChanged',
+              conversationId: run.conversation_id,
+              executionId: run.id,
+            })
+        } else if (data.kind === 'engineSession') {
+          const associated = await client.query(
+            `UPDATE executions e SET engine_session_id=$2 WHERE e.id=$1 AND (e.engine_session_id IS NULL OR e.engine_session_id=$2)
+             AND EXISTS(SELECT 1 FROM execution_commands m WHERE m.execution_id=e.id AND m.first_dispatch IS NOT NULL AND m.payload ? 'modelBackoff')`,
+            [run.id, data.sessionId],
+          )
+          if (!associated.rowCount) throw new ControlError('engine_session_conflict')
+        } else if (data.kind === 'operationOutcome') {
           run.state = await recordOperationOutcome(client, b, run.id, data)
         } else if (data.kind === 'workAnswer') {
           if (!(await receiveTurn(client, b, run.id, data)))
@@ -448,6 +470,9 @@ export class Executions {
     return result.through
   }
   private notify(b: Binding, run: RunRow, update: ExecutionUpdate['update']) {
+    // Call receipts have a separate, scoped view. Conversation subscribers receive conversational events.
+    if ('kind' in update && (update.kind === 'engineSession' || update.kind === 'modelAttempt'))
+      return
     this.updates.emit('update', {
       userId: b.userId,
       workspaceId: b.workspaceId,

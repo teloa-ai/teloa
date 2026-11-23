@@ -5,6 +5,7 @@ import {
   chatCapability,
   privateMemoryCapability,
   personalModelCapability,
+  modelAttemptsCapability,
   collectionCapability,
   teamWorkCapability,
   evidenceWaitCapability,
@@ -29,6 +30,7 @@ import {
   type Pairing,
 } from '@teloa/protocol/node'
 import { jsonBody, HttpError } from '../http/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 import { assistantMessageInput } from '@teloa/protocol'
 import type { Executions } from '../executions/index.ts'
 import { NodeRegistry } from './registry.ts'
@@ -47,6 +49,7 @@ export class NodeGateway {
   private readonly files: FileStore
   private readonly toolsEnabled = new WeakSet<WebSocket>()
   private readonly personalModels = new WeakSet<WebSocket>()
+  private readonly modelAttempts = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
   private readonly acceptsStops = new WeakSet<WebSocket>()
   private readonly workers = new WeakSet<WebSocket>()
@@ -94,6 +97,10 @@ export class NodeGateway {
   supportsPersonalModel(id: string) {
     const socket = this.socketFor(id)
     return !!socket && this.personalModels.has(socket)
+  }
+  supportsModelAttempts(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.modelAttempts.has(socket)
   }
   supportsTeamActions(id: string) {
     const socket = this.connected.get(id)
@@ -203,6 +210,9 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(hello.capabilities.includes(modelAttemptsCapability)
+            ? [modelAttemptsCapability]
+            : []),
           ...(!pairing.binding.teamId && hello.capabilities.includes(personalModelCapability)
             ? [personalModelCapability]
             : []),
@@ -255,6 +265,7 @@ export class NodeGateway {
         throw new ControlError('node_pairing_revoked')
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
+      if (negotiated.capabilities.includes(modelAttemptsCapability)) this.modelAttempts.add(socket)
       if (negotiated.capabilities.includes(personalModelCapability)) this.personalModels.add(socket)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
       if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
@@ -272,6 +283,7 @@ export class NodeGateway {
       previous?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
       socket.send(encodeControl({ type: 'ready', step: 'accepted' }))
+      if (!previous) await this.notifyAvailability(pairing)
       for (const run of await this.executions.live(pairing.binding))
         await this.deliver(pairing, run.id)
       for await (const frame of frames) {
@@ -294,8 +306,14 @@ export class NodeGateway {
       if (pairing && this.connected.get(pairing.binding.nodeId) === socket) {
         this.connected.delete(pairing.binding.nodeId)
         await markDisconnectedOperations(this.db, pairing.binding.nodeId).catch(() => {})
+        await this.notifyAvailability(pairing).catch(() => {})
       }
     }
+  }
+  private notifyAvailability(pairing: Pairing) {
+    return this.db.transaction((c) =>
+      appendWorkbenchChange(c, pairing.binding.workspaceId, { kind: 'nodeAvailabilityChanged' }),
+    )
   }
   async dispatch(nodeId: string, id: string) {
     const pairing = await this.registry.active(nodeId)
@@ -316,6 +334,7 @@ export class NodeGateway {
       this.workers.has(socket),
       this.teamActions.has(socket),
       this.personalModels.has(socket),
+      this.modelAttempts.has(socket),
     )
     if (
       frame?.type === 'command' &&
@@ -429,6 +448,7 @@ export const nodesPlugin = {
             throw new HttpError(409, 'node_model_capability_required')
           return target
         },
+        (id) => nodes.supportsModelAttempts(id),
       )
       await nodes.dispatch(run.nodeId, run.executionId)
       return run

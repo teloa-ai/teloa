@@ -2,7 +2,7 @@ import type { MoneyAmount } from '@teloa/protocol'
 import { randomUUID, type KeyObject } from 'node:crypto'
 import { fetchHandoffFiles } from './handoff-files.ts'
 import { requestNodeInput } from './scoped-request.ts'
-import { localModel } from './model.ts'
+import { localModel, observeRunModel } from './model.ts'
 import {
   answerMatchesTurn,
   canonicalJson,
@@ -54,7 +54,6 @@ export async function performTeamTurn(
   )
     throw new Error('Work input is out of scope')
   signal.throwIfAborted()
-  const model = localModel(input.model)
   record({ kind: 'started' })
   let usage: TurnUsage | null = null
   let billed: MoneyAmount | undefined
@@ -65,7 +64,9 @@ export async function performTeamTurn(
   })
   const deadline = input.limits ? AbortSignal.timeout(input.limits.durationMs) : null
   let shared: Awaited<ReturnType<typeof fetchHandoffFiles>> | undefined
+  const observation = observeRunModel(command, record)
   try {
+    const model = localModel(input.model)
     const activeSignal = deadline ? AbortSignal.any([signal, deadline]) : signal
     if (input.handoffFiles?.length)
       shared = await fetchHandoffFiles(
@@ -110,9 +111,10 @@ export async function performTeamTurn(
           }
         : {}),
       model,
+      ...observation.driverOptions,
       signal: activeSignal,
       ...(input.limits?.outputTokens ? { maxOutputTokens: input.limits.outputTokens } : {}),
-      onSession: () => {},
+      onSession: observation.onSession,
       onText: () => {},
       onUsage: (value) => {
         usage = value
@@ -136,12 +138,17 @@ export async function performTeamTurn(
     )
       throw new Error('Unexpected work answer')
     record({ kind: 'workAnswer', answer, usage, meter: meter() })
-  } catch {
+  } catch (error) {
     const measured = { usage, meter: meter() }
     if (deadline?.aborted) record({ kind: 'failed', reason: 'model_duration_limit', ...measured })
     else if (signal.aborted && signal.reason?.name !== 'TimeoutError')
       record({ kind: 'cancelled', ...measured })
-    else record({ kind: 'failed', reason: 'assigned_work_incomplete', ...measured })
+    else
+      record({
+        kind: 'failed',
+        reason: observation.failure(error, 'assigned_work_incomplete'),
+        ...measured,
+      })
   } finally {
     await shared?.close()
   }

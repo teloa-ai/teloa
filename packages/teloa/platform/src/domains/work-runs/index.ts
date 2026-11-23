@@ -16,6 +16,7 @@ import { refreshWorkerAvailability } from '../work-queue/index.ts'
 export const workRunsPlugin = {
   inject: {
     database: { required: true },
+    workspaceModels: { required: true },
     materials: { required: true },
     memories: { required: true },
     workDeliveries: { required: true },

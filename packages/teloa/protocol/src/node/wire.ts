@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { collectionNotice } from './collection.ts'
+import { modelBackoff } from '../models/index.ts'
+import { modelAttempt } from './model-attempts.ts'
 import { workAnswer, turnUsage, turnMeter } from './team-work.ts'
 import { toolIdentity } from '../workbench/background.ts'
 import {
@@ -15,6 +17,8 @@ export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const protocolVersion = 1
 export const chatCapability = 'assistant-chat'
+export const modelAttemptsCapability = 'model-attempts-v1'
+export const engineSessionId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/u)
 export const operationCapability = 'approved-tool'
 export const teamActionCapability = 'team-application'
 export const stopTeamWorkCapability = 'stop-assigned-work'
@@ -69,6 +73,7 @@ const command = z.strictObject({
   type: z.literal('command'),
   commandId: id,
   executionId: id,
+  modelBackoff: modelBackoff.optional(),
   binding: bindingSchema,
   action: z.discriminatedUnion('kind', [
     z.strictObject({
@@ -110,6 +115,8 @@ const event = z.strictObject({
   seq: z.int().positive(),
   data: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('started') }),
+    z.strictObject({ kind: z.literal('modelAttempt'), attempt: modelAttempt }),
+    z.strictObject({ kind: z.literal('engineSession'), sessionId: engineSessionId }),
     z.strictObject({
       kind: z.literal('workAnswer'),
       answer: workAnswer,

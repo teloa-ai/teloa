@@ -641,6 +641,42 @@ const migrations = [
    CREATE TABLE briefing_deliveries(id uuid PRIMARY KEY,run_id uuid NOT NULL UNIQUE REFERENCES briefing_runs,job_id uuid NOT NULL UNIQUE REFERENCES auxiliary_jobs,
      team_ids uuid[] NOT NULL,body text NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp());`,
   `ALTER TABLE executions ADD COLUMN model_account_id uuid REFERENCES team_accounts;`,
+  `ALTER TABLE executions ADD COLUMN engine_session_id text, ADD COLUMN model_price jsonb;
+    CREATE TABLE agent_model_attempts(
+      id uuid PRIMARY KEY,execution_id uuid NOT NULL REFERENCES executions,node_receipt_id uuid NOT NULL,ordinal integer NOT NULL CHECK(ordinal>0),
+      provider text NOT NULL,requested_model text NOT NULL,start_digest text NOT NULL,issued_at timestamptz NOT NULL,
+      status text NOT NULL DEFAULT 'running',actual_model text,usage jsonb,billed jsonb,finished_at timestamptz,receipt text,
+      retry_delay_ms integer,retry_at timestamptz,retry_digest text,UNIQUE(execution_id,ordinal),UNIQUE(execution_id,node_receipt_id));
+    CREATE VIEW agent_attempt_details AS SELECT a.*,c.owner_id,c.workspace_id,c.id AS conversation_id,n.node_id,n.environment_id,n.team_id,
+      e.task_id,assignment.plan_id,CASE WHEN u.id IS NULL THEN e.model_price ELSE u.price END AS price,
+      e.state AS execution_state,e.review_reason,u.employee_id
+      FROM agent_model_attempts a JOIN executions e ON e.id=a.execution_id JOIN conversations c ON c.id=e.conversation_id
+      JOIN node_bindings n ON n.node_id=e.node_id LEFT JOIN work_turns u ON u.execution_id=e.id
+      LEFT JOIN work_assignments assignment ON assignment.task_id=e.task_id;
+    ALTER VIEW work_model_meter RENAME TO work_turn_and_aux_meter;
+    CREATE VIEW work_model_meter AS SELECT p.* FROM work_turn_and_aux_meter p WHERE NOT EXISTS(SELECT 1 FROM agent_model_attempts a WHERE a.execution_id=p.id)
+      UNION ALL SELECT d.id,d.workspace_id,d.plan_id,d.task_id,d.issued_at,d.finished_at,d.status,d.usage,d.price,t.reservation,d.billed,
+        CASE WHEN t.id IS NULL THEN d.status='running' AND d.execution_state IN ('accepted','running')
+             ELSE d.ordinal=1 AND t.active END AS active,
+        CASE WHEN t.id IS NULL THEN greatest(0,trunc(extract(epoch FROM least(statement_timestamp(),coalesce(d.finished_at,statement_timestamp()))-
+          greatest(d.issued_at,statement_timestamp()-interval '24 hours'))*1000)) WHEN d.ordinal=1 THEN t.elapsed ELSE 0 END AS elapsed,
+        CASE WHEN d.usage IS NOT NULL AND d.price IS NOT NULL THEN ceil(((d.usage->>'input')::numeric*(d.price->>'inputMicrosPerMillion')::numeric+
+          (d.usage->>'output')::numeric*(d.price->>'outputMicrosPerMillion')::numeric)/1000000) END AS estimated_cost
+      FROM agent_attempt_details d LEFT JOIN work_node_meter t ON t.id=d.execution_id;
+    -- Keep the live turn's reservation until its final receipt. Prior attempts add their own consumption.
+    CREATE VIEW work_budget_meter AS SELECT p.* FROM work_turn_and_aux_meter p WHERE p.active OR NOT EXISTS(
+      SELECT 1 FROM agent_model_attempts a WHERE a.execution_id=p.id)
+      UNION ALL SELECT m.id,m.workspace_id,m.plan_id,m.task_id,m.issued_at,m.finished_at,m.status,m.usage,m.price,m.reservation,m.billed,
+        false AS active,CASE WHEN t.active THEN 0 ELSE m.elapsed END AS elapsed,m.estimated_cost
+      FROM agent_model_attempts a JOIN work_model_meter m ON m.id=a.id JOIN work_node_meter t ON t.id=a.execution_id
+      WHERE NOT t.active OR EXISTS(SELECT 1 FROM agent_model_attempts newer WHERE newer.execution_id=a.execution_id AND newer.ordinal>a.ordinal);
+    CREATE VIEW conversation_model_attempts AS SELECT a.id,a.workspace_id,j.owner_id,a.conversation_id,NULL::uuid AS execution_id,NULL::uuid AS node_id,
+      j.purpose,a.ordinal,NULL::text AS provider,a.requested_model,a.actual_model,a.status,a.issued_at,a.usage,a.price,a.billed,NULL::integer AS retry_delay_ms,NULL::timestamptz AS retry_at
+      FROM auxiliary_attempts a JOIN auxiliary_jobs j ON j.id=a.job_id
+      UNION ALL SELECT d.id,d.workspace_id,d.owner_id,d.conversation_id,d.execution_id,d.node_id,
+      CASE WHEN d.team_id IS NULL THEN 'assistant' ELSE 'employee' END,d.ordinal,d.provider,d.requested_model,d.actual_model,
+      CASE WHEN d.status='running' AND d.execution_state IN('needs-review','failed','cancelled','completed') THEN 'uncertain' ELSE d.status END,
+      d.issued_at,d.usage,d.price,d.billed,d.retry_delay_ms,d.retry_at FROM agent_attempt_details d;`,
 ]
 
 export async function migrate(client: PoolClient) {

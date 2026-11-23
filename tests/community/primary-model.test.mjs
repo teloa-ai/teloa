@@ -164,6 +164,39 @@ test(
     )
     assert.equal(failed.reviewReason, 'model_credential_unavailable')
     assert.equal(calls.length, 3)
+    const { attempts } = await json('GET', '/conversations/' + conversation.id + '/model-usage')
+    assert.deepEqual(
+      attempts.map((a) => [a.executionId, a.purpose, a.providerModel, a.ordinal, a.usage]),
+      [
+        [next.executionId, 'assistant', 'model-b', 1, { input: 11, output: 2 }],
+        [queued.executionId, 'assistant', 'model-a', 1, { input: 11, output: 2 }],
+        [run.executionId, 'assistant', 'model-a', 1, { input: 11, output: 2 }],
+      ],
+    )
+    const diagnostics = await json('GET', '/executions/' + next.executionId + '/model-diagnostics')
+    assert.equal(diagnostics.phase, 'completed')
+    assert.ok(diagnostics.engineSessionId)
+    assert.ok(diagnostics.confirmedThrough >= 5)
+    assert.equal(diagnostics.nodeId, pairing.binding.nodeId)
+    assert.equal(diagnostics.latest.id, attempts[0].id)
+    assert.equal(
+      (await json('GET', '/executions/' + fail.executionId + '/model-diagnostics')).latest,
+      null,
+    )
+    process.env[variable] = randomUUID()
+    const refused = await submit('Synthetic request with an invalid test credential.')
+    const denied = await until(
+      () => json('GET', '/executions/' + refused.executionId),
+      (r) => r.state === 'failed',
+      'credential failure returns immediately',
+    )
+    assert.equal(denied.reviewReason, 'model_configuration_error')
+    assert.equal(calls.length, 4)
+    assert.equal(
+      (await json('GET', '/executions/' + refused.executionId + '/model-diagnostics')).latest
+        .status,
+      'configuration-error',
+    )
   },
 )
 

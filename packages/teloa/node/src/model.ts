@@ -1,16 +1,60 @@
 import type { KeyObject } from 'node:crypto'
 import {
   canonicalJson,
+  engineSessionId,
   openScopedInput,
   personalModelInput,
   scopedKey,
   type ExecutionCommand,
   type Pairing,
   type RuntimeModel,
+  type ModelAttempt,
+  type PersistentEvent,
 } from '@teloa/protocol/node'
 import { requestNodeInput } from './scoped-request.ts'
 
 export class NodeModelError extends Error {}
+
+export function observeRunModel(
+  command: ExecutionCommand,
+  record: (data: PersistentEvent['data']) => void,
+) {
+  let lastStatus: Extract<ModelAttempt, { phase: 'finished' }>['status'] | null = null
+  let session: string | null = null
+  return {
+    driverOptions: command.modelBackoff
+      ? {
+          backoff: command.modelBackoff,
+          onModelAttempt(attempt: ModelAttempt) {
+            if (attempt.phase === 'started') lastStatus = null
+            if (attempt.phase === 'finished') lastStatus = attempt.status
+            record({ kind: 'modelAttempt', attempt })
+          },
+        }
+      : {},
+    onSession(id: string) {
+      if (command.modelBackoff && id !== session && engineSessionId.safeParse(id).success) {
+        record({ kind: 'engineSession', sessionId: id })
+        session = id
+      }
+    },
+    failure(error: unknown, fallback: string) {
+      if (error instanceof NodeModelError) return error.message
+      switch (lastStatus) {
+        case 'configuration-error':
+          return 'model_configuration_error'
+        case 'rate-limited':
+          return 'model_rate_limited'
+        case 'service-unavailable':
+          return 'model_service_unavailable'
+        case 'uncertain':
+          return 'model_result_unconfirmed'
+        default:
+          return fallback
+      }
+    },
+  }
+}
 
 export function localModel(model: RuntimeModel): RuntimeModel {
   if (model.secret.mode !== 'environment') return model

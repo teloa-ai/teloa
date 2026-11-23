@@ -1,4 +1,5 @@
 import { registerMaterialTools } from './material-tools.ts'
+import { observeModelAttempts } from './model-attempts.ts'
 import { createWriteStream } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -10,6 +11,7 @@ export function apply(
   ctx: Context,
   config: {
     allowedTools: string[]
+    modelAttempts?: boolean
     maxOutputTokens?: number
     materialTools?: { canEdit: boolean }
   },
@@ -17,6 +19,8 @@ export function apply(
   if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
   const output = createWriteStream('', { fd: 3, autoClose: false })
   let writable = true
+  if (config.modelAttempts)
+    observeModelAttempts(ctx, (attempt) => output.write(JSON.stringify({ attempt }) + '\n'))
   output.on('error', () => {
     writable = false
   })

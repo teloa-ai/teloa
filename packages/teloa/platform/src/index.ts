@@ -13,7 +13,11 @@ import { resourcesPlugin } from './domains/resources/index.ts'
 import { teamsPlugin } from './domains/teams/index.ts'
 import { materialsPlugin, indexInstalledMaterials } from './domains/materials/index.ts'
 import { briefingsPlugin } from './domains/briefings/index.ts'
-import { modelsPlugin, personalModelPlugin } from './domains/models/index.ts'
+import {
+  modelsPlugin,
+  personalModelPlugin,
+  modelDiagnosticsPlugin,
+} from './domains/models/index.ts'
 import {
   auxiliaryPlugin,
   conversationAuxiliaryPlugin,
@@ -82,6 +86,7 @@ export async function createPlatform(options: {
   ctx.plugin(storagePlugin, { connectionString: options.connectionString })
   ctx.plugin(identityPlugin, { secureCookies: options.secureCookies ?? false })
   ctx.plugin(modelsPlugin)
+  ctx.plugin(modelDiagnosticsPlugin)
   ctx.plugin(auxiliaryPlugin)
   ctx.plugin(conversationAuxiliaryPlugin)
   ctx.plugin(memoryAuxiliaryPlugin)

@@ -2,6 +2,7 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
   editModels,
+  defaultModelBackoff,
   type WorkspaceModels,
   type ModelPreferences,
   type ModelConfiguration,
@@ -10,14 +11,29 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 export { withRuntimeModel, personalModelPlugin } from './runtime.ts'
+export { recordModelAttempt } from './attempts.ts'
+export { modelDiagnosticsPlugin } from './diagnostics.ts'
 
 const defaults: ModelPreferences = {
   primaryId: null,
   auxiliaryId: null,
-  backoff: { maxRetries: 2, initialDelayMs: 1000, maxDelayMs: 8000 },
+  backoff: defaultModelBackoff,
   suggestions: true,
 }
 export class WorkspaceModelSettings {
+  async policyForNode(c: PoolClient, owner: TeamScope, supported: boolean) {
+    const {
+      preferences: { backoff },
+    } = await this.current(c, owner)
+    if (supported) return backoff
+    if (
+      backoff.maxRetries !== defaults.backoff.maxRetries ||
+      backoff.initialDelayMs !== defaults.backoff.initialDelayMs ||
+      backoff.maxDelayMs !== defaults.backoff.maxDelayMs
+    )
+      throw new HttpError(409, 'node_model_capability_required')
+    return null
+  }
   async primary(c: PoolClient, owner: TeamScope) {
     const { rows } = await c.query<{ id: string; available: boolean }>(
       `SELECT s.preferences->>'primaryId' AS id,

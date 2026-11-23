@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import type { AuxiliaryPurpose, ModelAttemptView } from '@teloa/protocol'
+import type { AuxiliaryPurpose } from '@teloa/protocol'
 import type { TeamScope } from '../teams/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { requireConversation } from '../conversations/index.ts'
@@ -133,23 +133,6 @@ export function registerConversationModel(ctx: Context) {
       )
     },
   )
-  ctx.http.route(ctx, 'GET', '/conversations/:id/model-usage', async ({ request, params, url }) => {
-    const owner = await ctx.identity.require(request)
-    return ctx.database.transaction(async (c) => {
-      await requireConversation(c, owner, params.id!)
-      const before = url.searchParams.get('before')
-      if (before && !z.uuid().safeParse(before).success)
-        throw new HttpError(422, 'invalid_model_usage_cursor')
-      const { rows } = await c.query<ModelAttemptView>(
-        `SELECT a.id,j.purpose,a.ordinal,a.requested_model AS "providerModel",a.actual_model AS "actualModel",a.status,a.issued_at AS "issuedAt",a.usage,a.price,a.billed,CASE WHEN meter.estimated_cost IS NOT NULL THEN jsonb_build_object('currency',a.price->>'currency','micros',meter.estimated_cost) END AS estimated
-      FROM auxiliary_attempts a JOIN auxiliary_jobs j ON j.id=a.job_id JOIN work_model_meter meter ON meter.id=a.id WHERE a.workspace_id=$1 AND j.owner_id=$2 AND a.conversation_id=$3 AND ($4::uuid IS NULL OR (a.issued_at,a.id)<(SELECT b.issued_at,b.id FROM auxiliary_attempts b WHERE b.id=$4 AND b.workspace_id=$1 AND b.conversation_id=$3))
-      ORDER BY a.issued_at DESC,a.id DESC LIMIT 51`,
-        [owner.workspace.id, owner.userId, params.id, before],
-      )
-      const attempts = rows.slice(0, 50)
-      return { attempts, next: rows.length > 50 ? attempts.at(-1)!.id : null }
-    })
-  })
 }
 /** Dispatch one durable message trigger in its own transaction. An optional model failure cannot roll back a visible message. */
 export async function nextConversationAuxiliary(ctx: Context, c: PoolClient) {

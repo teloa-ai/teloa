@@ -123,6 +123,10 @@ export function ConversationPane({
   const modelProblems: Record<string, string> = {
     node_model_capability_required: t('workspaceModel.upgradeNode'),
     model_credential_unavailable: t('workspaceModel.checkDeviceKey'),
+    model_configuration_error: t('workspaceModel.configurationError'),
+    model_rate_limited: t('workspaceModel.rateLimited'),
+    model_service_unavailable: t('workspaceModel.retryable'),
+    model_result_unconfirmed: t('workspaceModel.unconfirmed'),
     execution_model_unavailable: t('workspaceModel.checkPrimary'),
   }
   const modelProblem = modelProblems[chat.error || chat.executionReason || '']
