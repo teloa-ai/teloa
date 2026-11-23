@@ -5,6 +5,7 @@ import type { TurnState } from '../work-queue/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 
+import { taskMaterials } from '../materials/index.ts'
 import { employeeChoices, priorDelegations } from '../handoffs/index.ts'
 import { readFollowUp } from '../deliveries/index.ts'
 
@@ -144,7 +145,19 @@ export async function turnPrompt(
     turn.purpose === 'submit'
       ? await priorDelegations(ctx, client, owner, task, turn.employee_id)
       : []
+  const pins = await taskMaterials(client, owner, task, turn.team_id, turn.employee_id)
   const context = {
+    ...(pins.items.length
+      ? {
+          referencedMaterials: pins.items.map(({ documentId, version, title, digest }) => ({
+            documentId,
+            version,
+            title,
+            digest,
+          })),
+          moreReferencedMaterials: !!pins.next,
+        }
+      : {}),
     ...(offers ? { teamHandoffs: employeeChoices(task.taskId, offers) } : {}),
     ...(returned.length ? { returnedHandoffs: returned } : {}),
     ...(handoff

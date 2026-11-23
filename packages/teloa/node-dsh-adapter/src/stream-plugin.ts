@@ -1,3 +1,4 @@
+import { registerMaterialTools } from './material-tools.ts'
 import { createWriteStream } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -5,7 +6,15 @@ import type {} from '@deepseek-ai/dsh-tools'
 
 export const name = 'teloa-execution-stream'
 export const inject = ['tools']
-export function apply(ctx: Context, config: { allowedTools: string[]; maxOutputTokens?: number }) {
+export function apply(
+  ctx: Context,
+  config: {
+    allowedTools: string[]
+    maxOutputTokens?: number
+    materialTools?: { canEdit: boolean }
+  },
+) {
+  if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
   const output = createWriteStream('', { fd: 3, autoClose: false })
   let writable = true
   output.on('error', () => {

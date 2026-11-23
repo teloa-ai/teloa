@@ -1,5 +1,23 @@
 import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
 import {
+  adoptPackageEdition,
+  materialEditTargets,
+  teamEditionState,
+  teamEditionBody,
+  resolveTeamEdition,
+} from './team-editions.ts'
+import { adoptPackageMaterial, resolveMaterialEdit } from '@teloa/protocol'
+import { indexInstalledMaterials } from './package-materials.ts'
+export {
+  pinTemplateMaterials,
+  taskMaterials,
+  taskMaterialState,
+  setTaskMaterial,
+} from './task-references.ts'
+export { indexInstalledMaterials } from './package-materials.ts'
+import {
+  employeeMaterialGrant,
   createMaterial,
   reviseMaterial,
   materialDistribution,
@@ -9,11 +27,17 @@ import {
 import { HttpError, jsonBody } from '../http/index.ts'
 import { MaterialStore } from './store.ts'
 import { teamMaterials, teamMaterialVersion, teamUse } from './team-use.ts'
+import { materialGrants, changeMaterialGrant } from './employee-access.ts'
 import { searchTeamMaterials } from './retrieval.ts'
-export { teamMaterialVersion } from './team-use.ts'
+export { requireMaterialAccess } from './employee-access.ts'
+export { searchTeamMaterials } from './retrieval.ts'
+export { teamMaterials, teamMaterialVersion } from './team-use.ts'
 export { exportOptions, readDistributable } from './distribution.ts'
 export type { MaterialStore } from './store.ts'
 declare module 'cordis' {
+  interface Events {
+    'team-materials-adopted': (c: PoolClient, team: string) => Promise<void>
+  }
   interface Context {
     materials: MaterialStore
   }
@@ -33,6 +57,7 @@ function pageCursor(url: URL) {
 export const materialsPlugin = {
   inject: ['database', 'http', 'identity', 'files', 'teams'],
   apply(ctx: Context) {
+    ctx.on('team-materials-adopted', indexInstalledMaterials)
     const materials = new MaterialStore(ctx)
     ctx.set('materials', materials)
     const path = '/api/materials',
@@ -68,9 +93,9 @@ export const materialsPlugin = {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction(async (c) => {
         await materials.document(c, owner, params.doc!)
-        return materials.content(
-          await materials.version(c, params.doc!, versionNumber(params.version!)),
-        )
+        const row = await materials.version(c, params.doc!, versionNumber(params.version!))
+        if (row.teamId) throw new HttpError(404, 'original_material_not_found')
+        return materials.content(row)
       })
     })
     ctx.http.route(ctx, 'PUT', version + '/distribution', async ({ request, params }) => {
@@ -83,7 +108,9 @@ export const materialsPlugin = {
     })
     ctx.http.route(ctx, 'GET', team, async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
-      return ctx.database.transaction((c) => teamMaterials(c, owner, params.team!, pageCursor(url)))
+      return ctx.database.transaction((c) =>
+        teamMaterials(c, owner, params.team!, pageCursor(url), url.searchParams.get('asEmployee')),
+      )
     })
     ctx.http.route(ctx, 'GET', team + '/search', async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
@@ -94,7 +121,74 @@ export const materialsPlugin = {
           params.team!,
           url.searchParams.get('q')?.trim() ?? '',
           pageCursor(url),
+          url.searchParams.get('asEmployee'),
         ),
+      )
+    })
+    ctx.http.route(ctx, 'PUT', doc + '/head', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = adoptPackageMaterial.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_material_edition')
+      return ctx.database.transaction((c) =>
+        adoptPackageEdition(
+          c,
+          owner,
+          materials,
+          params.doc!,
+          input.data.expectedHead,
+          input.data.version,
+        ),
+      )
+    })
+    ctx.http.route(ctx, 'GET', doc + '/teams', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction(async (c) => ({
+        items: await materialEditTargets(c, owner, materials, params.doc!),
+      }))
+    })
+    ctx.http.route(ctx, 'GET', team + '/:doc/edition', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction((c) =>
+        teamEditionState(c, owner, materials, params.team!, params.doc!),
+      )
+    })
+    ctx.http.route(ctx, 'GET', team + '/:doc/current', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction((c) =>
+        teamEditionBody(c, owner, materials, params.team!, params.doc!),
+      )
+    })
+    ctx.http.route(ctx, 'POST', team + '/:doc/versions', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = reviseMaterial.safeParse(await jsonBody(request, materialRequestBytes))
+      if (!input.success) throw new HttpError(422, 'invalid_material')
+      return materials.write(owner, params.doc!, input.data, {
+        team: params.team!,
+        authorize: async (c) => {
+          await teamEditionState(c, owner, materials, params.team!, params.doc!)
+        },
+      })
+    })
+    ctx.http.route(ctx, 'PUT', team + '/:doc/edition', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = resolveMaterialEdit.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_material_resolution')
+      return ctx.database.transaction((c) =>
+        resolveTeamEdition(c, owner, materials, params.team!, params.doc!, input.data),
+      )
+    })
+    ctx.http.route(ctx, 'GET', team + '/:doc/employees', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction(async (c) => ({
+        items: await materialGrants(c, owner, params.team!, params.doc!),
+      }))
+    })
+    ctx.http.route(ctx, 'PUT', team + '/:doc/employees/:person', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = employeeMaterialGrant.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_material_grant')
+      return ctx.database.transaction((c) =>
+        changeMaterialGrant(c, owner, params.team!, params.doc!, params.person!, input.data),
       )
     })
     ctx.http.route(ctx, 'GET', team + '/:doc/use', async ({ request, params }) => {
@@ -111,20 +205,26 @@ export const materialsPlugin = {
         teamUse(c, owner, materials, params.doc!, params.team!, input.data),
       )
     })
-    ctx.http.route(ctx, 'GET', team + '/:doc/versions/:version', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request)
-      return ctx.database.transaction(async (c) =>
-        materials.content(
-          await teamMaterialVersion(
-            materials,
-            c,
-            owner,
-            params.team!,
-            params.doc!,
-            versionNumber(params.version!),
+    ctx.http.route(
+      ctx,
+      'GET',
+      team + '/:doc/versions/:version',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        return ctx.database.transaction(async (c) =>
+          materials.content(
+            await teamMaterialVersion(
+              materials,
+              c,
+              owner,
+              params.team!,
+              params.doc!,
+              versionNumber(params.version!),
+              url.searchParams.get('asEmployee'),
+            ),
           ),
-        ),
-      )
-    })
+        )
+      },
+    )
   },
 }

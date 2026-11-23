@@ -4,6 +4,13 @@ export interface ChatTurn {
   maxOutputTokens?: number
   onBilled?: (amount: import('../records/metering.ts').MoneyAmount) => void
   onUsage?: (usage: import('./team-work.ts').TurnUsage) => void
+  materials?: {
+    canEdit: boolean
+    call: (
+      request: import('./materials.ts').MaterialToolCall,
+      signal?: AbortSignal,
+    ) => Promise<import('./materials.ts').MaterialToolResult>
+  }
   sharedFiles?: readonly { id: string; path: string; title: string }[]
   conversationId: string
   executionId: string

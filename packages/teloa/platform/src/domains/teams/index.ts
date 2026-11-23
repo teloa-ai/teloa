@@ -48,6 +48,7 @@ export class Teams {
     catalog: TeamCatalog,
     resources: TeamResources,
     private readonly handoffs: TeamHandoffRules,
+    private readonly onAdopt: (client: PoolClient, team: string) => Promise<void>,
   ) {
     this.db = db
     this.catalog = catalog
@@ -198,6 +199,8 @@ export class Teams {
       ],
     )
     for (const entry of resourcePlan.chosen) await this.resources.adopt(client, teamId, id, entry)
+    if (resourcePlan.chosen.some((entry) => entry.resource.kind === 'material'))
+      await this.onAdopt(client, teamId)
     if (input.target.mode === 'new-team')
       await this.handoffs.adopt(client, teamId, parsed.manifest.handoffs ?? [])
     return this.receipt(client, scope, id)
@@ -236,7 +239,13 @@ declare module 'cordis' {
 export const teamsPlugin = {
   inject: ['database', 'teamCatalog', 'teamResources', 'teamHandoffRules', 'http', 'identity'],
   apply(ctx: Context) {
-    const teams = new Teams(ctx.database, ctx.teamCatalog, ctx.teamResources, ctx.teamHandoffRules)
+    const teams = new Teams(
+      ctx.database,
+      ctx.teamCatalog,
+      ctx.teamResources,
+      ctx.teamHandoffRules,
+      (c, team) => ctx.parallel('team-materials-adopted', c, team),
+    )
     ctx.set('teams', teams)
     ctx.http.route(ctx, 'GET', '/api/teams', async ({ request }) => ({
       teams: await teams.list(await ctx.identity.require(request)),

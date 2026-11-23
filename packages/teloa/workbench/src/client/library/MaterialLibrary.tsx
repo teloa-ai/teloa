@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Plus, Search } from 'lucide-react'
+import { MaterialEditTarget } from './MaterialEditTarget.tsx'
+import { ScopedMaterialLibrary } from './ScopedMaterialLibrary.tsx'
+import { useMaterialRoute } from './scoped-route.ts'
+import type { DirectoryOwner } from '../work/directory-data.ts'
+import { teamRequest } from '../teams-client.ts'
 import { checkedBody } from './checked-body.ts'
-import type { CreateMaterial, MaterialDocument, MaterialVersion } from '@teloa/protocol'
+import type { MaterialDocument, MaterialVersion } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
@@ -26,7 +31,40 @@ const locationRef = () => {
     n = query.get('version') ?? ''
   return { id, version: /^[1-9][0-9]{0,8}$/.test(n) ? Number(n) : 0 }
 }
-export default function MaterialLibrary() {
+export default function MaterialLibrary({
+  owner,
+  onSessionRefresh,
+}: {
+  owner: DirectoryOwner
+  onSessionRefresh: () => void
+}) {
+  const route = useMaterialRoute()
+  const { t } = useI18n()
+  if (route.has('team') || route.has('employee')) {
+    const team = route.get('team'),
+      employee = route.get('employee')
+    if (
+      !team ||
+      (!employee && route.get('view') !== 'team') ||
+      (!employee && route.has('employee'))
+    )
+      return <RequestStatus error={t('library.sourceReadFailed')} />
+    return (
+      <ScopedMaterialLibrary
+        key={team + '/' + employee}
+        owner={owner}
+        onSessionRefresh={onSessionRefresh}
+        team={team}
+        employee={employee}
+        task={route.get('task')}
+        documentId={route.get('id') ?? ''}
+        version={Number(route.get('version') ?? 0)}
+      />
+    )
+  }
+  return <OwnerMaterialLibrary />
+}
+function OwnerMaterialLibrary() {
   const { t, dateTime } = useI18n()
   const [selected, setSelected] = useState(locationRef),
     [draft, setDraft] = useState<DraftMaterial | null>(null)
@@ -67,13 +105,13 @@ export default function MaterialLibrary() {
   const history = historyPage.id === selected.id ? historyPage.before : [null],
     older = history.at(-1)
   const versions = useBusinessRead<{
-    source: CreateMaterial['source']
+    source: MaterialDocument['source']
     head: number
     versions: MaterialVersion[]
     next: number | null
   }>(base && older ? base + '?before=' + older : base, revision, true)
   const requested = selected.version || versions.data?.head
-  const version = useBusinessRead<MaterialVersion & { body: string }>(
+  const version = useBusinessRead<MaterialVersion & { body: string; packageVersion?: string }>(
     base && requested ? base + '/' + requested : null,
     revision,
     true,
@@ -194,21 +232,35 @@ export default function MaterialLibrary() {
                   title={body?.title ?? t('library.loading')}
                   navigation={<button onClick={back}>{t('library.back')}</button>}
                 >
-                  {body && versions.data?.head === body.version && (
+                  {body?.packageVersion && versions.data && versions.data.head !== body.version && (
                     <button
                       onClick={() =>
+                        void teamRequest('/api/materials/' + body.documentId + '/head', 'PUT', {
+                          expectedHead: versions.data!.head,
+                          version: body.version,
+                        }).then(
+                          () => setRevision((r) => r + 1),
+                          (e: Error) => setError(e.message),
+                        )
+                      }
+                    >
+                      {t('material.adoptEdition', { version: body.packageVersion })}
+                    </button>
+                  )}
+                  {body && versions.data?.head === body.version && (
+                    <MaterialEditTarget
+                      edition={body}
+                      editOriginal={() =>
                         setDraft({
                           title: body.title,
                           body: body.body,
                           format: body.format,
-                          source: versions.data!.source,
+                          source: { kind: 'authored' },
                           documentId: body.documentId,
                           version: body.version,
                         })
                       }
-                    >
-                      {t('material.edit')}
-                    </button>
+                    />
                   )}
                 </LibraryReaderHeader>
                 {versions.data && (
@@ -260,7 +312,9 @@ export default function MaterialLibrary() {
                       <p>
                         {versions.data?.source.kind === 'file-import'
                           ? versions.data.source.name
-                          : t('material.write')}{' '}
+                          : versions.data?.source.kind === 'package'
+                            ? versions.data.source.source + '/' + versions.data.source.key
+                            : t('material.write')}{' '}
                         · SHA-256 {body.digest}
                       </p>
                       <MaterialAccess version={body} onChange={() => setRevision((r) => r + 1)} />

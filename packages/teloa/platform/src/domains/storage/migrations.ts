@@ -568,6 +568,24 @@ const migrations = [
      handoff_id uuid UNIQUE REFERENCES work_handoffs,decision_reason text,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),decided_at timestamptz);
    CREATE INDEX work_intents_source ON work_handoff_intents(source_task,created_at);
    ALTER TABLE work_handoff_holds ADD COLUMN resume_turn uuid REFERENCES work_turns;`,
+  `ALTER TABLE material_versions ALTER COLUMN file_id DROP NOT NULL,ADD COLUMN package_version_id uuid REFERENCES team_versions,
+     ADD CHECK(num_nonnulls(file_id,package_version_id)=1),ADD UNIQUE(document_id,package_version_id);
+   CREATE TABLE material_package_sources(workspace_id uuid NOT NULL REFERENCES workspaces,source text NOT NULL,resource_key text NOT NULL,
+     document_id uuid NOT NULL UNIQUE REFERENCES material_documents,PRIMARY KEY(workspace_id,source,resource_key));
+   CREATE TABLE material_package_uses(resource_id uuid PRIMARY KEY REFERENCES team_resources,document_id uuid NOT NULL,version integer NOT NULL,
+     FOREIGN KEY(document_id,version) REFERENCES material_versions);
+   ALTER TABLE work_turns ADD COLUMN material_tools boolean NOT NULL DEFAULT false,ADD COLUMN material_edit boolean NOT NULL DEFAULT false;
+   ALTER TABLE material_versions ADD COLUMN author jsonb,ADD COLUMN team_id uuid REFERENCES teams,ADD COLUMN base_version integer,
+     ADD FOREIGN KEY(document_id,base_version) REFERENCES material_versions;
+   ALTER TABLE material_team_uses ADD COLUMN local_version integer,ADD COLUMN base_version integer,
+     ADD FOREIGN KEY(document_id,local_version) REFERENCES material_versions,
+     ADD FOREIGN KEY(document_id,base_version) REFERENCES material_versions;
+   CREATE TABLE material_employee_grants(team_id uuid NOT NULL,document_id uuid NOT NULL,employee_id uuid NOT NULL REFERENCES team_employees,
+     access text NOT NULL CHECK(access IN ('none','read','edit')),revision integer NOT NULL DEFAULT 1,PRIMARY KEY(team_id,document_id,employee_id),
+     FOREIGN KEY(document_id,team_id) REFERENCES material_team_uses);
+   CREATE TABLE work_material_reads(turn_id uuid NOT NULL REFERENCES work_turns,task_id uuid NOT NULL REFERENCES work_assignments,document_id uuid NOT NULL,version integer NOT NULL,passage_offset integer NOT NULL CHECK(passage_offset>=0),PRIMARY KEY(turn_id,document_id,version,passage_offset),FOREIGN KEY(document_id,version) REFERENCES material_versions);
+   CREATE TABLE work_material_references(task_id uuid NOT NULL REFERENCES work_assignments,document_id uuid NOT NULL,version integer NOT NULL,active boolean NOT NULL DEFAULT true,revision integer NOT NULL DEFAULT 1,created_at timestamptz NOT NULL DEFAULT now(),
+     PRIMARY KEY(task_id,document_id,version),FOREIGN KEY(document_id,version) REFERENCES material_versions);`,
 ]
 
 export async function migrate(client: PoolClient) {

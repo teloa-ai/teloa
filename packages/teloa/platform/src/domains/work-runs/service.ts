@@ -165,6 +165,20 @@ export class TeamWorkRuns {
       }
       const owner = { userId: row.owner, workspace: { id: row.workspace_id } }
       const { task, model } = await turnScope(this.ctx, client, owner, row)
+      const supportsMaterialTools = this.ctx.nodes?.supportsMaterialTools(row.node_id!) ?? false
+      const materialTools = row.issued_at ? row.material_tools : supportsMaterialTools
+      const materialEdit = row.issued_at
+        ? row.material_edit
+        : materialTools &&
+          row.purpose === 'submit' &&
+          !!(
+            await client.query(
+              "SELECT 1 FROM material_employee_grants g JOIN material_team_uses u USING(team_id,document_id) WHERE g.employee_id=$1 AND g.team_id=$2 AND g.access='edit' AND u.active LIMIT 1",
+              [row.employee_id, row.team_id],
+            )
+          ).rowCount
+      if (materialTools && !supportsMaterialTools)
+        throw new HttpError(409, 'turn_capability_changed')
       const supportsWait = this.ctx.nodes?.supportsEvidenceWait(row.node_id!) ?? false
       const supportsMaterial = this.ctx.nodes?.supportsMaterialRequests(row.node_id!) ?? false
       const supportsHandoffs = this.ctx.nodes?.supportsEmployeeHandoffs(row.node_id!) ?? false
@@ -218,6 +232,7 @@ export class TeamWorkRuns {
           purpose: row.purpose,
           ...(waitFor ? { evidenceWaitFor: waitFor } : {}),
           ...(offers ? { handoffRequestFor: task.taskId } : {}),
+          ...(materialTools ? { materialTools: { canEdit: materialEdit } } : {}),
           ...(materialRequestFor ? { materialRequestFor } : {}),
           ...(handoffFiles.length ? { handoffFiles } : {}),
           model: {
@@ -250,7 +265,7 @@ export class TeamWorkRuns {
             )
           : await seal(model.secret)
       await client.query(
-        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7 WHERE id=$1",
+        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7,material_tools=$8,material_edit=$9 WHERE id=$1",
         [
           id,
           digest,
@@ -259,6 +274,8 @@ export class TeamWorkRuns {
           materialRequestFor,
           materialRequestFor ? materialEdition : null,
           offers ? JSON.stringify(offers) : null,
+          materialTools,
+          materialEdit,
         ],
       )
       if (!row.issued_at && handoffFiles.length)

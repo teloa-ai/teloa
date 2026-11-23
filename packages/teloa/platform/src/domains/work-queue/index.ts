@@ -38,6 +38,8 @@ export type TurnState = {
   claim_digest: string | null
   input_digest: string | null
   wait_gaps: string[] | null
+  material_edit: boolean
+  material_tools: boolean
   material_handoff: string | null
   delegation_rules: import('@teloa/protocol').HandoffRuleOffer[] | null
   material_edition: number | null

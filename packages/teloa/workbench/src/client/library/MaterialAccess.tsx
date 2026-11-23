@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { MaterialUse, MaterialVersion, TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
+import { scopedLibraryLink } from './scoped-route.ts'
+import { EmployeeMaterialAccess } from './EmployeeMaterialAccess.tsx'
 import { teamRequest } from '../teams-client.ts'
 
 export function MaterialAccess({
@@ -131,6 +133,19 @@ export function MaterialAccess({
                   />
                   {t('material.searchable')}
                 </label>
+                <a
+                  href={scopedLibraryLink(team, null, {
+                    documentId: version.documentId,
+                    version: use.data.localVersion ?? use.data.version ?? 0,
+                  })}
+                >
+                  {t('material.teamEdition')}
+                </a>
+                <EmployeeMaterialAccess
+                  key={team + '/' + version.documentId}
+                  team={team}
+                  document={version.documentId}
+                />
                 <button disabled={busy} onClick={() => apply('remove')}>
                   {t('material.revoke')}
                 </button>

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { connectMaterialTools, materialToolNames } from './material-tools.ts'
 import { createInterface } from 'node:readline'
 import type { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
@@ -83,7 +84,11 @@ export function createDshDriver(options: DshOptions): ChatDriver {
                 id: 'teloa-execution-stream',
                 name: fileURLToPath(new URL('./stream-plugin.js', import.meta.url)),
                 config: {
-                  allowedTools: [...(options.allowedTools ?? [])],
+                  allowedTools: [
+                    ...(options.allowedTools ?? []),
+                    ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
+                  ],
+                  ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
                   ...(turn.maxOutputTokens ? { maxOutputTokens: turn.maxOutputTokens } : {}),
                 },
               },
@@ -109,7 +114,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
             : { DEEPSEEK_API_KEY: key }),
           ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {}),
         },
-        stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+        stdio: ['pipe', 'pipe', 'pipe', 'pipe', ...(turn.materials ? ['ipc' as const] : [])],
       })
       const exited = once(child, 'close')
       let killTimer: NodeJS.Timeout | undefined
@@ -120,6 +125,9 @@ export function createDshDriver(options: DshOptions): ChatDriver {
           if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
         }, 3000).unref()
       }
+      const closeMaterialTools = turn.materials
+        ? connectMaterialTools(child, turn.materials)
+        : undefined
       turn.signal.addEventListener('abort', interrupt, { once: true })
       if (turn.signal.aborted) interrupt()
       let root: string | undefined,
@@ -131,15 +139,15 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       const waiting: Fragment[] = []
       let waitingSize = 0
       let sawStderr = false
-      child.stderr.on('data', () => {
+      child.stderr!.on('data', () => {
         sawStderr = true
       })
-      child.stdin.on('error', () => {})
-      child.stdin.end(turn.text)
+      child.stdin!.on('error', () => {})
+      child.stdin!.end(turn.text)
       try {
         const [status] = await Promise.all([
           exited,
-          lines(child.stdout, (value) => {
+          lines(child.stdout!, (value) => {
             if (value.type === 'session') {
               if (
                 typeof value.sessionId !== 'string' ||
@@ -217,6 +225,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
           )
         return finalText
       } finally {
+        closeMaterialTools?.()
         turn.signal.removeEventListener('abort', interrupt)
         interrupt()
         await exited.catch(() => {})

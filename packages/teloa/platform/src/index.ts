@@ -11,7 +11,7 @@ import { filesPlugin } from './domains/files/index.ts'
 import { catalogPlugin, type CatalogOptions } from './domains/catalog/index.ts'
 import { resourcesPlugin } from './domains/resources/index.ts'
 import { teamsPlugin } from './domains/teams/index.ts'
-import { materialsPlugin } from './domains/materials/index.ts'
+import { materialsPlugin, indexInstalledMaterials } from './domains/materials/index.ts'
 import { projectsPlugin } from './domains/projects/index.ts'
 import { groupsPlugin } from './domains/groups/index.ts'
 import { teamExportPlugin } from './domains/team-export/index.ts'
@@ -90,6 +90,7 @@ export async function createPlatform(options: {
   try {
     await ctx.start()
     await ctx.database.initialize()
+    await ctx.database.transaction((c) => indexInstalledMaterials(c))
     if (options.nodeSigningKey) await ctx.nodes.registry.initialize()
     return ctx
   } catch (error) {

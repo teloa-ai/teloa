@@ -15,7 +15,8 @@ test(
     const home = await mkdtemp(join(tmpdir(), 'teloa-team-model-')),
       token = randomUUID(),
       calls = [],
-      outputLimits = []
+      outputLimits = [],
+      materialTools = []
     const server = createServer(async (req, res) => {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
@@ -24,6 +25,12 @@ test(
         input.model === 'keyless-local'
           ? !Object.hasOwn(req.headers, 'authorization')
           : req.headers.authorization === 'Bearer ' + token
+      materialTools.push(
+        (input.tools ?? [])
+          .map((tool) => tool.function.name)
+          .filter((name) => name.startsWith('teloa_material_'))
+          .sort(),
+      )
       outputLimits.push(input.max_completion_tokens ?? input.max_tokens ?? null)
       calls.push({ url: req.url, authorized, model: input.model })
       if (req.url !== '/v1/chat/completions' || !authorized) {
@@ -116,6 +123,12 @@ test(
       text: 'Check local access.',
       signal: AbortSignal.timeout(12000),
       model: keyless,
+      materials: {
+        canEdit: false,
+        call: async () => {
+          throw Error('No material requested')
+        },
+      },
       maxOutputTokens: 73,
       onUsage: (value) => keylessUsage.push(value),
       onSession: () => {},
@@ -129,6 +142,11 @@ test(
     assert.equal(reply.trim(), 'Synthetic reply.')
     assert.deepEqual(keylessUsage, [{ input: 13, output: 3, cacheRead: 7 }])
     assert.equal(outputLimits[1], 73)
+    assert.deepEqual(materialTools[0], [])
+    assert.deepEqual(
+      materialTools[1],
+      ['list', 'read', 'references', 'search'].map((k) => 'teloa_material_' + k),
+    )
     assert.deepEqual(calls.slice(1), [
       { url: '/v1/chat/completions', authorized: true, model: 'keyless-local' },
     ])

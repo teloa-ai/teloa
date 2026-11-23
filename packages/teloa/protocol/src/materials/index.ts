@@ -64,6 +64,8 @@ export type ReviseMaterial = z.infer<typeof reviseMaterial>
 export type MaterialDistribution = z.infer<typeof materialDistribution>
 export type MaterialTeamUse = z.infer<typeof materialTeamUse>
 export interface MaterialVersion {
+  teamId?: string | null
+  author?: { kind: 'employee' | 'owner'; id: string; turnId?: string } | null
   documentId: string
   version: number
   title: string
@@ -76,13 +78,60 @@ export interface MaterialVersion {
 }
 export interface MaterialDocument {
   id: string
-  source: CreateMaterial['source']
+  source: MaterialSource
   latest: MaterialVersion
 }
 export interface MaterialUse {
   teamId: string
+  localVersion: number | null
+  baseVersion: number | null
   version: number | null
   active: boolean
   searchable: boolean
   revision: number
 }
+
+export type MaterialSource =
+  CreateMaterial['source'] | { kind: 'package'; source: string; key: string }
+export const employeeMaterialGrant = z.strictObject({
+  expectedRevision: z.int().nonnegative(),
+  access: z.enum(['none', 'read', 'edit']),
+})
+export type EmployeeMaterialGrant = z.infer<typeof employeeMaterialGrant>
+export type MaterialGrantView = {
+  id: string
+  name: string
+  status: string
+  access: EmployeeMaterialGrant['access']
+  revision: number
+}
+export const fixedMaterialRef = z.strictObject({
+  documentId: materialId,
+  version: z.int().positive(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+})
+export type FixedMaterialRef = z.infer<typeof fixedMaterialRef>
+
+export type MaterialTaskReference = FixedMaterialRef & { title: string; revision: number }
+export const changeTaskMaterial = fixedMaterialRef.extend({
+  active: z.boolean(),
+  expectedRevision: z.int().nonnegative(),
+})
+
+export const resolveMaterialEdit = z.strictObject({
+  expectedRevision: z.int().nonnegative(),
+  original: z.int().positive(),
+  local: z.int().positive(),
+  keep: z.enum(['team', 'original']),
+})
+export type TeamEditionState = {
+  current: number
+  original: number
+  base: number | null
+  local: number | null
+  revision: number
+}
+export const adoptPackageMaterial = z.strictObject({
+  expectedHead: z.int().positive(),
+  version: z.int().positive(),
+})

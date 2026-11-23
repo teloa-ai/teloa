@@ -11,6 +11,7 @@ export type DraftMaterial = {
   body: string
   format: 'markdown' | 'text'
   source: CreateMaterial['source']
+  teamId?: string
   documentId?: string
   version?: number
 }
@@ -43,13 +44,12 @@ export function MaterialEditor({
       format: initial.format,
       ...(initial.documentId ? { expectedVersion: base } : { source: initial.source }),
     }
+    const path = initial.teamId ? '/api/teams/' + initial.teamId + '/materials' : '/api/materials'
     const key = JSON.stringify(payload)
     if (pending.current?.key !== key) pending.current = { key, id: crypto.randomUUID() }
     try {
       const saved = await teamRequest<{ documentId: string; version: number }>(
-        initial.documentId
-          ? '/api/materials/' + initial.documentId + '/versions'
-          : '/api/materials',
+        initial.documentId ? path + '/' + initial.documentId + '/versions' : '/api/materials',
         'POST',
         { ...payload, requestId: pending.current.id },
       )
@@ -61,14 +61,16 @@ export function MaterialEditor({
         initial.documentId
       ) {
         try {
-          const versions = await teamRequest<{ head: number }>(
-            '/api/materials/' + initial.documentId + '/versions',
-          )
-          setConflict(
-            await teamRequest(
-              '/api/materials/' + initial.documentId + '/versions/' + versions.head,
-            ),
-          )
+          if (initial.teamId)
+            setConflict(await teamRequest(path + '/' + initial.documentId + '/current'))
+          else {
+            const versions = await teamRequest<{ head: number }>(
+              path + '/' + initial.documentId + '/versions',
+            )
+            setConflict(
+              await teamRequest(path + '/' + initial.documentId + '/versions/' + versions.head),
+            )
+          }
         } catch (cause) {
           setError((cause as Error).message)
         }

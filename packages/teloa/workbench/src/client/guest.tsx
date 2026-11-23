@@ -573,7 +573,11 @@ function GuestWorkbench({
             </Suspense>
           ) : account?.principal && view === 'resources' ? (
             <Suspense fallback={null}>
-              <MaterialLibrary key={account.principal.sessionId} />
+              <MaterialLibrary
+                key={account.principal.sessionId}
+                owner={account.principal}
+                onSessionRefresh={refreshIdentity}
+              />
             </Suspense>
           ) : account?.principal && (view === 'tasks' || view === 'plans') ? (
             <Suspense fallback={null}>

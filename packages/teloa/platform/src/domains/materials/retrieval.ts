@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
+import { requireMaterialEmployee } from './employee-access.ts'
 import { HttpError } from '../http/index.ts'
 
 // Overlap by the longest allowed query so a match across a passage boundary remains visible.
@@ -26,8 +27,10 @@ export async function searchTeamMaterials(
   team: string,
   q: string,
   before: string | null,
+  employee: string | null = null,
 ) {
   await requireFormalTeam(client, owner, team)
+  if (employee !== null) await requireMaterialEmployee(client, owner, team, employee)
   if (!q || q.length > queryLimit || q.includes('\0'))
     throw new HttpError(422, 'invalid_material_query')
   const results = await client.query<{
@@ -39,8 +42,8 @@ export async function searchTeamMaterials(
   }>(
     `WITH allowed AS MATERIALIZED (
          SELECT v.document_id,v.version,v.title,v.digest FROM material_team_uses u JOIN material_documents d ON d.id=u.document_id
-         JOIN material_versions v ON v.document_id=d.id AND v.version=COALESCE(u.version,d.head)
-         WHERE u.team_id=$1 AND u.active AND u.searchable AND d.workspace_id=$2 AND d.owner_id=$3 AND ($5::text IS NULL OR d.id::text>$5)
+         JOIN material_versions v ON v.document_id=d.id AND v.version=COALESCE(u.local_version,u.version,d.head)
+         WHERE u.team_id=$1 AND u.active AND u.searchable AND d.workspace_id=$2 AND d.owner_id=$3 AND ($5::text IS NULL OR d.id::text>$5) AND ($6::uuid IS NULL OR EXISTS(SELECT 1 FROM material_employee_grants g WHERE g.document_id=d.id AND g.team_id=u.team_id AND g.employee_id=$6 AND g.access IN ('read','edit')))
        )
        SELECT a.document_id AS "documentId",a.version,a.title,a.digest,
          CASE WHEN hit.pos>0 THEN substr(hit.passage,greatest(1,hit.pos-48),192) ELSE a.title END AS excerpt
@@ -49,7 +52,7 @@ export async function searchTeamMaterials(
          WHERE p.document_id=a.document_id AND p.version=a.version AND (strpos(lower(p.passage),lower($4))>0 OR strpos(lower(a.title),lower($4))>0)
          ORDER BY p.ordinal LIMIT 1
        ) hit ON true ORDER BY a.document_id LIMIT 101`,
-    [team, owner.workspace.id, owner.userId, q, before],
+    [team, owner.workspace.id, owner.userId, q, before, employee],
   )
   const items = results.rows.slice(0, 100)
   return { items, next: results.rows.length > 100 ? items.at(-1)!.documentId : null }

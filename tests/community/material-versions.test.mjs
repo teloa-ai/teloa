@@ -45,7 +45,10 @@ test(
     assert.equal((await api('GET', v + '/1', undefined, '')).status, 401)
     assert.equal((await json('GET', v + '/1')).body, original)
     assert.equal((await json('GET', v + '/1')).distributable, false)
-    assert.deepEqual((await json('GET', team(a.id))).items, [])
+    assert.equal(
+      (await json('GET', team(a.id))).items.some((item) => item.documentId === one.documentId),
+      false,
+    )
     assert.equal((await api('GET', team(b.id) + '/' + one.documentId + '/versions/1')).status, 404)
     const fixed = { expectedRevision: 0, use: { mode: 'fixed', version: 1, searchable: true } }
     const grant = await json('PUT', use(a.id), fixed)
@@ -91,7 +94,8 @@ test(
     )
     assert.equal((await json('GET', '/api/materials?q=nomatch')).items.length, 0)
     const { rows } = await ctx.database.pool.query(
-      'SELECT count(*)::int AS n FROM material_versions',
+      'SELECT count(*)::int AS n FROM material_versions WHERE document_id=$1',
+      [one.documentId],
     )
     assert.equal(rows[0].n, 2)
   },

@@ -1,21 +1,28 @@
 import { randomUUID } from 'node:crypto'
+import { reconcileTeamEditions } from './team-editions.ts'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import type {
   CreateMaterial,
   MaterialDistribution,
   MaterialVersion,
+  MaterialSource,
   ReviseMaterial,
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 import { indexPassages } from './retrieval.ts'
 
-type DocumentRow = { id: string; head: number; source: CreateMaterial['source']; publicKey: string }
-type VersionRow = MaterialVersion & { fileId: string }
+type DocumentRow = { id: string; head: number; source: MaterialSource; publicKey: string }
+type VersionRow = MaterialVersion & {
+  fileId: string | null
+  packageBody: string | null
+  packageVersion: string | null
+}
 const columns = `v.document_id AS "documentId",v.version,v.title,v.format,v.digest,v.bytes,v.created_at AS "createdAt",
-  v.distributable,v.distribution_revision AS "distributionRevision"`
+  v.distributable,v.distribution_revision AS "distributionRevision",v.author,v.team_id AS "teamId"`
 type Reserved = { document: string; file: string; version: number | null; hash: string }
 export class MaterialStore {
   readonly ctx: Context
@@ -49,7 +56,7 @@ export class MaterialStore {
   async history(client: PoolClient, owner: TeamScope, id: string, before: number | null) {
     const doc = await this.document(client, owner, id)
     const result = await client.query<MaterialVersion>(
-      `SELECT ${columns} FROM material_versions v WHERE document_id=$1 AND ($2::int IS NULL OR version<$2) ORDER BY version DESC LIMIT 101`,
+      `SELECT ${columns} FROM material_versions v WHERE document_id=$1 AND team_id IS NULL AND ($2::int IS NULL OR version<$2) ORDER BY version DESC LIMIT 101`,
       [doc.id, before],
     )
     const versions = result.rows.slice(0, 100)
@@ -63,7 +70,7 @@ export class MaterialStore {
   async version(client: PoolClient, id: string, version: number) {
     const row = (
       await client.query<VersionRow>(
-        `SELECT ${columns},v.file_id AS "fileId" FROM material_versions v WHERE v.document_id=$1 AND v.version=$2`,
+        `SELECT ${columns},v.file_id AS "fileId",p.definition->'definition'->>'body' AS "packageBody",p.version AS "packageVersion" FROM material_versions v LEFT JOIN team_versions p ON p.id=v.package_version_id WHERE v.document_id=$1 AND v.version=$2`,
         [id, version],
       )
     ).rows[0]
@@ -71,7 +78,16 @@ export class MaterialStore {
     return row
   }
   async content(row: VersionRow) {
-    const { fileId, ...version } = row
+    const { fileId, packageBody, packageVersion, ...version } = row
+    if (packageBody !== null && packageVersion !== null) {
+      if (
+        sha256(packageBody) !== version.digest ||
+        Buffer.byteLength(packageBody) !== version.bytes
+      )
+        throw new HttpError(409, 'material_digest_changed')
+      return { ...version, packageVersion, body: packageBody }
+    }
+    if (!fileId) throw new HttpError(409, 'material_content_missing')
     const bytes = await this.ctx.files.content.read({
       id: fileId,
       bytes: row.bytes,
@@ -79,10 +95,32 @@ export class MaterialStore {
     })
     return { ...version, body: bytes.toString('utf8') }
   }
-  async write(owner: TeamScope, id: string | null, input: CreateMaterial | ReviseMaterial) {
+  async write(
+    owner: TeamScope,
+    id: string | null,
+    input: CreateMaterial | ReviseMaterial,
+    execution?: {
+      team: string
+      employee?: string
+      turn?: string
+      authorize: (c: PoolClient) => Promise<void>
+    },
+  ) {
     const bytes = Buffer.from(input.body)
     if (bytes.length > 512000) throw new HttpError(413, 'material_too_large')
-    const inputDigest = sha256(canonicalJson({ id, input })),
+    const inputDigest = sha256(
+        canonicalJson({
+          id,
+          input,
+          ...(execution
+            ? {
+                team: execution.team,
+                employee: execution.employee ?? null,
+                turn: execution.turn ?? null,
+              }
+            : {}),
+        }),
+      ),
       digest = sha256(bytes)
     const select =
       'SELECT document_id AS document,file_id AS file,version,input_digest AS hash FROM material_write_requests WHERE workspace_id=$1 AND request_id=$2 FOR UPDATE'
@@ -90,22 +128,48 @@ export class MaterialStore {
     // Reserve a stable file ID before writing bytes, so an interrupted publish can resume in place.
     await this.ctx.database.transaction(async (client) => {
       if (id) await this.document(client, owner, id)
+      if (execution) await execution.authorize(client)
       await client.query(
         'INSERT INTO material_write_requests(workspace_id,request_id,input_digest,document_id,file_id)VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
         [...key, inputDigest, id ?? randomUUID(), randomUUID()],
       )
     })
     return this.ctx.database.transaction(async (client) => {
+      const doc = id ? await this.document(client, owner, id, true) : null
+      if (execution) await execution.authorize(client)
       const receipt = (await client.query<Reserved>(select, key)).rows[0]!
       if (receipt.hash !== inputDigest) throw new HttpError(409, 'material_request_changed')
       if (receipt.version !== null)
         return { documentId: receipt.document, version: receipt.version, digest }
-      let next = 1
+      let next = 1,
+        originalBase: number | null = null
       if ('expectedVersion' in input) {
-        const doc = await this.document(client, owner, receipt.document, true)
-        if (doc.head !== input.expectedVersion) throw new HttpError(409, 'material_version_changed')
-        next = doc.head + 1
-        await client.query('UPDATE material_documents SET head=$2 WHERE id=$1', [doc.id, next])
+        if (!doc) throw new HttpError(404, 'material_not_found')
+        let head = doc.head
+        if (execution) {
+          const use = (
+            await client.query<{
+              version: number | null
+              local_version: number | null
+              base_version: number | null
+            }>(
+              'SELECT version,local_version,base_version FROM material_team_uses WHERE team_id=$1 AND document_id=$2 AND active FOR UPDATE',
+              [execution.team, doc.id],
+            )
+          ).rows[0]
+          if (!use) throw new HttpError(404, 'team_material_not_found')
+          head = use.local_version ?? use.version ?? doc.head
+          originalBase = use.base_version ?? use.version ?? doc.head
+        }
+        if (head !== input.expectedVersion) throw new HttpError(409, 'material_version_changed')
+        next = (
+          await client.query<{ next: number }>(
+            'SELECT COALESCE(max(version),0)+1 AS next FROM material_versions WHERE document_id=$1',
+            [doc.id],
+          )
+        ).rows[0]!.next
+        if (!execution)
+          await client.query('UPDATE material_documents SET head=$2 WHERE id=$1', [doc.id, next])
       } else {
         await client.query(
           'INSERT INTO material_documents(id,workspace_id,owner_id,public_key,source,head)VALUES($1,$2,$3,$4,$5,1)',
@@ -114,14 +178,34 @@ export class MaterialStore {
       }
       await this.ctx.files.content.publish({ id: receipt.file, bytes: bytes.length, digest }, bytes)
       await client.query(
-        'INSERT INTO material_versions(document_id,version,title,format,file_id,digest,bytes)VALUES($1,$2,$3,$4,$5,$6,$7)',
-        [receipt.document, next, input.title, input.format, receipt.file, digest, bytes.length],
+        'INSERT INTO material_versions(document_id,version,title,format,file_id,digest,bytes,author,team_id,base_version)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+        [
+          receipt.document,
+          next,
+          input.title,
+          input.format,
+          receipt.file,
+          digest,
+          bytes.length,
+          execution?.employee
+            ? { kind: 'employee', id: execution.employee, turnId: execution.turn }
+            : { kind: 'owner', id: owner.userId },
+          execution?.team ?? null,
+          originalBase,
+        ],
       )
+      if (execution)
+        await client.query(
+          'UPDATE material_team_uses SET local_version=$3,base_version=$4,revision=revision+1 WHERE team_id=$1 AND document_id=$2',
+          [execution.team, receipt.document, next, originalBase],
+        )
+      await reconcileTeamEditions(client, owner, receipt.document)
       await indexPassages(client, receipt.document, next, input.body)
       await client.query(
         'UPDATE material_write_requests SET version=$3 WHERE workspace_id=$1 AND request_id=$2',
         [...key, next],
       )
+      await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
       return { documentId: receipt.document, version: next, digest }
     })
   }

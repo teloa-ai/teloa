@@ -8,3 +8,5 @@ export * from './frames.ts'
 export type { ChatDriver, ChatTurn } from './driver.ts'
 export { canonicalJson, operationDigest } from './operation.ts'
 export { actionAccessRequest, scopedActionInput, type ScopedActionInput } from './action-input.ts'
+
+export * from './materials.ts'

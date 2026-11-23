@@ -1,10 +1,12 @@
 import type { MoneyAmount } from '@teloa/protocol'
-import type { KeyObject } from 'node:crypto'
+import { randomUUID, type KeyObject } from 'node:crypto'
 import { fetchHandoffFiles } from './handoff-files.ts'
 import { requestNodeInput } from './scoped-request.ts'
 import {
   answerMatchesTurn,
   canonicalJson,
+  materialToolCall,
+  materialToolResult,
   scopedKey,
   openScopedInput,
   teamWorkInput,
@@ -88,6 +90,29 @@ export async function performTeamTurn(
           input.prompt
         : input.prompt,
       ...(shared ? { sharedFiles: shared.paths } : {}),
+      ...(input.materialTools
+        ? {
+            materials: {
+              canEdit: input.materialTools.canEdit,
+              call: async (raw, requestSignal) => {
+                const call = materialToolCall.parse(raw)
+                if (call.kind === 'revise' && !input.materialTools?.canEdit)
+                  throw new Error('Material edit unavailable')
+                const response = await requestNodeInput(
+                  origin,
+                  '/node/turns/' + input.executionId + '/materials',
+                  identity,
+                  pairing,
+                  command.commandId,
+                  canonicalJson({ key: keys.publicKey, callId: randomUUID(), call }),
+                  requestSignal ? AbortSignal.any([activeSignal, requestSignal]) : activeSignal,
+                )
+                if (!response) throw new Error('Material unavailable')
+                return openScopedInput(keys.privateKey, materialToolResult, response)
+              },
+            },
+          }
+        : {}),
       model,
       signal: activeSignal,
       ...(input.limits?.outputTokens ? { maxOutputTokens: input.limits.outputTokens } : {}),

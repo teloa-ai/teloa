@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { protocolFixture } from './protocol-fixture.mjs'
+
+test(
+  'Firefox grants one employee access, searches permitted passages, pins an old edition, and clears an open source after revocation',
+  { timeout: 120000 },
+  async (t) => {
+    const { base, json, ctx, api, endpoint, closePeers } = await protocolFixture(t, {
+      pairAssistant: false,
+    })
+    const ownerTeam = await recordTeam(json, '资料责任团队'),
+      other = await recordTeam(json, '资料对照团队'),
+      root = '/api/teams/' + ownerTeam.id + '/materials'
+    const member = await activateTeamEmployee(json, ownerTeam, endpoint)
+    let browser
+    closePeers(async () => {
+      await browser?.close()
+      await member.peer.stop()
+    })
+    const employee = member.employee
+    const doc = async (body) =>
+      json('POST', '/api/materials', {
+        requestId: randomUUID(),
+        source: { kind: 'authored' },
+        format: 'text',
+        title: '同名材料',
+        body,
+      })
+    const allowed = await doc('核对关键词。可见的原始片段。'),
+      hidden = await doc('核对关键词。未共享的片段。')
+    for (const ref of [allowed, hidden])
+      await json('PUT', root + '/' + ref.documentId + '/use', {
+        expectedRevision: 0,
+        use: { mode: 'follow', searchable: true },
+      })
+    const path = root + '/' + allowed.documentId + '/employees/' + employee.id
+    ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await ctx.lifecycle.flush()
+    browser = await firefox.launch()
+    const context = await browser.newContext({ locale: 'zh-CN' }),
+      owner = await context.newPage()
+    owner.setDefaultTimeout(12000)
+    await owner.goto(base)
+    await owner.locator('header').getByRole('button', { name: '登录', exact: true }).click()
+    await owner.getByLabel('密码', { exact: true }).fill('synthetic owner')
+    await owner.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
+    await owner.locator('[data-composer-input]').waitFor()
+    await owner.goto(base + '/#materials?id=' + allowed.documentId + '&version=1')
+    await owner.getByLabel('业务团队', { exact: true }).selectOption(ownerTeam.id)
+    const grant = owner.getByLabel('员工资料权限 · ' + employee.name, { exact: true })
+    const change = async (access) => {
+      const saved = owner.waitForResponse(
+        (r) => r.url().endsWith(path) && r.request().method() === 'PUT' && r.ok(),
+      )
+      await grant.selectOption(access)
+      await saved
+    }
+    await change('read')
+    const link = owner.getByRole('link', { name: '查看' + employee.name + '可用的资料' })
+    const preview = await context.newPage()
+    preview.setDefaultTimeout(12000)
+    const requests = []
+    preview.on('request', (req) => requests.push(new URL(req.url()).pathname))
+    await preview.goto(new URL(await link.getAttribute('href'), base).toString())
+    const search = preview.getByRole('searchbox', { name: '搜索资料' })
+    await preview.getByRole('heading', { name: '员工可用资料' }).waitFor()
+    await search.fill('核对关键词')
+    await preview.getByText('核对关键词。可见的原始片段。', { exact: true }).waitFor()
+    assert.equal(await preview.getByText(/未共享的片段/).count(), 0)
+    assert.equal(await preview.getByRole('link', { name: '同名材料' }).count(), 1)
+    await preview.getByRole('link', { name: '同名材料' }).click()
+    const excerpt = preview.locator('pre').getByText(/可见的原始片段/)
+    await excerpt.waitFor()
+    assert.match(preview.url(), new RegExp(allowed.documentId))
+    await change('none')
+    await preview.getByRole('alert').waitFor()
+    assert.equal(await excerpt.count(), 0)
+    assert.equal(await preview.getByRole('heading', { name: '同名材料', exact: true }).count(), 0)
+    await preview.getByRole('link', { name: /返回/ }).click()
+    await preview.getByRole('heading', { name: '员工可用资料' }).waitFor()
+    assert.equal(await preview.getByRole('link', { name: '同名材料' }).count(), 0)
+    assert.ok(
+      !requests.includes('/api/materials') &&
+        !requests.some((p) => p.startsWith('/api/materials/')),
+    )
+    await change('read')
+    await json('POST', '/api/materials/' + allowed.documentId + '/versions', {
+      requestId: randomUUID(),
+      expectedVersion: 1,
+      title: '第二版材料',
+      format: 'text',
+      body: '换版后的说明。',
+    })
+    const project = await json('POST', '/api/projects', {
+      requestId: randomUUID(),
+      fields: { title: '引用核对', goal: '固定旧版', employeeIds: [employee.id] },
+    })
+    const task = await json('POST', '/api/projects/' + project.id + '/tasks', {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      employeeId: employee.id,
+      title: '核对原版',
+      goal: '使用原始材料',
+      criteria: '按原始版本核对',
+    })
+    await owner.goto(base + '/#tasks?item=' + task.taskId + '&team=' + ownerTeam.id)
+    const section = owner
+      .locator('section')
+      .filter({ has: owner.getByRole('heading', { name: '任务引用资料', exact: true }) })
+      .last()
+    await section.getByLabel('选择资料', { exact: true }).selectOption(allowed.documentId)
+    await section.getByRole('spinbutton', { name: '资料版本' }).fill('1')
+    await section.getByRole('button', { name: '引用这个版本' }).click()
+    const fixedLink = section.getByRole('link', { name: '同名材料 · v1' })
+    await fixedLink.waitFor()
+    await section.getByRole('button', { name: '移除引用' }).click()
+    await fixedLink.waitFor({ state: 'hidden' })
+    await section.getByRole('button', { name: '引用这个版本' }).click()
+    await fixedLink.waitFor()
+    await json('PUT', root + '/' + allowed.documentId + '/use', {
+      expectedRevision: 1,
+      use: { mode: 'fixed', version: 2, searchable: true },
+    })
+    assert.equal(
+      (await api('GET', root + '/' + allowed.documentId + '/versions/1?asEmployee=' + employee.id))
+        .status,
+      404,
+    )
+    await fixedLink.click()
+    await owner
+      .locator('pre')
+      .getByText(/原始片段/)
+      .waitFor()
+    assert.equal(
+      (
+        await api(
+          'GET',
+          root + '/' + allowed.documentId + '/versions/1?asEmployee=' + other.employees[0].id,
+        )
+      ).status,
+      404,
+    )
+    await json('PUT', '/api/teams/' + other.id + '/materials/' + allowed.documentId + '/use', {
+      expectedRevision: 0,
+      use: { mode: 'follow', searchable: false },
+    })
+    await owner.goto(base + '/#materials?id=' + allowed.documentId + '&version=2')
+    await owner.getByRole('button', { name: '编辑资料', exact: true }).click()
+    await owner
+      .getByRole('group', { name: '修改哪一份资料？' })
+      .getByRole('button', { name: ownerTeam.name, exact: true })
+      .click()
+    await owner.getByRole('button', { name: '编辑团队版本' }).click()
+    await owner.getByRole('tabpanel').locator('textarea').fill('团队独立稿。')
+    await owner.getByRole('button', { name: '保存版本' }).click()
+    await owner.locator('pre').getByText('团队独立稿。').waitFor()
+    assert.equal(
+      (
+        await json(
+          'GET',
+          '/api/teams/' + other.id + '/materials/' + allowed.documentId + '/current',
+        )
+      ).version,
+      2,
+    )
+    await owner.goto(base + '/#materials?employee=' + employee.id)
+    await owner.getByRole('alert').waitFor()
+    assert.equal(await owner.locator('pre').count(), 0)
+  },
+)

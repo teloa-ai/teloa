@@ -8,6 +8,7 @@ import type {
   BusinessFact,
   ReviewMethod,
 } from '@teloa/protocol'
+import { pinTemplateMaterials } from '../materials/index.ts'
 import { HttpError } from '../http/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
 import type { Database } from '../storage/index.ts'
@@ -168,6 +169,7 @@ export class Assignments {
       ],
     )
     const task = await this.get(client, owner, origin.teamId, id)
+    await pinTemplateMaterials(client, task)
     await queueTurn(client, {
       workspace: owner.workspace.id,
       team: origin.teamId,

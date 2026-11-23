@@ -4,6 +4,7 @@ import { projectLink } from '../projects/route.ts'
 import { businessLink } from '../business/route.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { TaskMaterialReferences } from './TaskMaterialReferences.tsx'
 import { TaskCompletion } from './TaskCompletion.tsx'
 import { CrossTeamHandoffs } from './handoffs/CrossTeamHandoffs.tsx'
 import { TaskExecutions } from './TaskExecutions.tsx'
@@ -207,6 +208,17 @@ export function TaskDetail({
           task={task}
           initialHandoff={handoff}
           revision={revision}
+          refresh={refresh}
+        />
+      )}
+      {task.employeeId && (task.planId || task.briefId) && (
+        <TaskMaterialReferences
+          key={task.id + ':' + task.employeeId}
+          team={task.teamId}
+          taskId={task.id}
+          employee={task.employeeId}
+          revision={revision}
+          closed={closed}
           refresh={refresh}
         />
       )}
