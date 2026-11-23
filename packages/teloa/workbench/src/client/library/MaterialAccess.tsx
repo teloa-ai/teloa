@@ -9,9 +9,11 @@ import { teamRequest } from '../teams-client.ts'
 export function MaterialAccess({
   version,
   onChange,
+  followSource = false,
 }: {
   version: MaterialVersion
   onChange: () => void
+  followSource?: boolean
 }) {
   const { t } = useI18n(),
     [team, setTeam] = useState(''),
@@ -104,12 +106,15 @@ export function MaterialAccess({
                   : t('material.fixed', { version: use.data.version })
                 : t('material.unshared')}
             </p>
-            <button disabled={busy} onClick={() => apply('fixed')}>
-              {t('material.fixed', { version: version.version })}
-            </button>
-            <button disabled={busy} onClick={() => apply('follow')}>
-              {t('material.follow')}
-            </button>
+            {(followSource ? (['follow', 'fixed'] as const) : (['fixed', 'follow'] as const)).map(
+              (mode) => (
+                <button key={mode} disabled={busy} onClick={() => apply(mode)}>
+                  {mode === 'follow'
+                    ? t(followSource && !use.data?.active ? 'tracked.join' : 'material.follow')
+                    : t('material.fixed', { version: version.version })}
+                </button>
+              ),
+            )}
             {use.data.active && (
               <>
                 <label>

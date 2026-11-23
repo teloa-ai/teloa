@@ -198,9 +198,10 @@ export class NodeRegistry {
       Pick<Binding, 'nodeId' | 'environmentId' | 'teamId'> & {
         revokedAt: Date | null
         endpoint: string | null
+        name: string | null
       }
     >(
-      `SELECT node_id AS "nodeId",environment_id AS "environmentId",team_id AS "teamId",revoked_at AS "revokedAt",control_endpoint AS endpoint
+      `SELECT node_id AS "nodeId",environment_id AS "environmentId",team_id AS "teamId",revoked_at AS "revokedAt",control_endpoint AS endpoint,profile->>'name' AS name
        FROM node_bindings WHERE owner_id=$1 AND workspace_id=$2 ORDER BY created_at,node_id`,
       [scope.userId, scope.workspace.id],
     )

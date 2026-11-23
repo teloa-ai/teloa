@@ -14,6 +14,11 @@ import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { indexPassages } from './retrieval.ts'
+import {
+  guardMaterialFileWrite,
+  recordMaterialFileRead,
+  type MaterialFileWrite,
+} from './tracked-write.ts'
 
 type DocumentRow = { id: string; head: number; source: MaterialSource; publicKey: string }
 type VersionRow = MaterialVersion & {
@@ -98,13 +103,17 @@ export class MaterialStore {
   async write(
     owner: TeamScope,
     id: string | null,
-    input: CreateMaterial | ReviseMaterial,
+    input:
+      | CreateMaterial
+      | ReviseMaterial
+      | (Omit<CreateMaterial, 'source'> & { source: { kind: 'tracked-markdown' } }),
     execution?: {
       team: string
       employee?: string
       turn?: string
       authorize: (c: PoolClient) => Promise<void>
     },
+    file?: MaterialFileWrite,
   ) {
     const bytes = Buffer.from(input.body)
     if (bytes.length > 512000) throw new HttpError(413, 'material_too_large')
@@ -112,6 +121,7 @@ export class MaterialStore {
         canonicalJson({
           id,
           input,
+          ...(file ? { file } : {}),
           ...(execution
             ? {
                 team: execution.team,
@@ -141,6 +151,8 @@ export class MaterialStore {
       if (receipt.hash !== inputDigest) throw new HttpError(409, 'material_request_changed')
       if (receipt.version !== null)
         return { documentId: receipt.document, version: receipt.version, digest }
+      if (file || (!execution && doc?.source.kind === 'tracked-markdown'))
+        await guardMaterialFileWrite(client, owner, id, file)
       let next = 1,
         originalBase: number | null = null
       if ('expectedVersion' in input) {
@@ -189,7 +201,9 @@ export class MaterialStore {
           bytes.length,
           execution?.employee
             ? { kind: 'employee', id: execution.employee, turnId: execution.turn }
-            : { kind: 'owner', id: owner.userId },
+            : file?.mode === 'refresh'
+              ? { kind: 'source', id: receipt.document }
+              : { kind: 'owner', id: owner.userId },
           execution?.team ?? null,
           originalBase,
         ],
@@ -199,6 +213,8 @@ export class MaterialStore {
           'UPDATE material_team_uses SET local_version=$3,base_version=$4,revision=revision+1 WHERE team_id=$1 AND document_id=$2',
           [execution.team, receipt.document, next, originalBase],
         )
+      if (file)
+        await recordMaterialFileRead(client, owner, receipt.document, input.requestId, digest, file)
       await reconcileTeamEditions(client, owner, receipt.document)
       await indexPassages(client, receipt.document, next, input.body)
       await client.query(

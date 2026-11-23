@@ -65,7 +65,7 @@ export type MaterialDistribution = z.infer<typeof materialDistribution>
 export type MaterialTeamUse = z.infer<typeof materialTeamUse>
 export interface MaterialVersion {
   teamId?: string | null
-  author?: { kind: 'employee' | 'owner'; id: string; turnId?: string } | null
+  author?: { kind: 'employee' | 'owner' | 'source'; id: string; turnId?: string } | null
   documentId: string
   version: number
   title: string
@@ -92,7 +92,40 @@ export interface MaterialUse {
 }
 
 export type MaterialSource =
-  CreateMaterial['source'] | { kind: 'package'; source: string; key: string }
+  | CreateMaterial['source']
+  | { kind: 'package'; source: string; key: string }
+  | { kind: 'tracked-markdown' }
+const localPath = z
+  .string()
+  .min(1)
+  .max(4096)
+  .regex(/\.(?:md|markdown)$/iu)
+  .refine((v) => Array.from(v).every((c) => c.charCodeAt(0) >= 32))
+export const previewTrackedMaterial = z.strictObject({ environmentId: materialId, path: localPath })
+export const confirmTrackedMaterial = previewTrackedMaterial.extend({
+  requestId: z.uuid(),
+  version: z.string().regex(/^[a-f0-9]{64}$/),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+})
+export type TrackedMaterialInput = z.infer<typeof confirmTrackedMaterial>
+export interface TrackedMaterialPreview {
+  environmentId: string
+  path: string
+  version: string
+  digest: string
+  bytes: number
+  body: string
+  title: string
+}
+export interface TrackedMaterialState {
+  environmentId: string
+  environmentName: string
+  path: string
+  active: boolean
+  checkedAt: string
+  status: 'current' | 'offline' | 'unavailable' | 'changed' | 'stopped'
+  head: number
+}
 export const employeeMaterialGrant = z.strictObject({
   expectedRevision: z.int().nonnegative(),
   access: z.enum(['none', 'read', 'edit']),

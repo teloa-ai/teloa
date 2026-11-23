@@ -5,6 +5,7 @@ import {
   chatCapability,
   workspaceCapability,
   workingFileCapability,
+  exactFilePathCapability,
   privateMemoryCapability,
   conversationContextCapability,
   personalModelCapability,
@@ -240,7 +241,14 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
-          ...(hello.capabilities.includes(workingFileCapability) ? [workingFileCapability] : []),
+          ...(hello.capabilities.includes(workingFileCapability)
+            ? [
+                workingFileCapability,
+                ...(hello.capabilities.includes(exactFilePathCapability)
+                  ? [exactFilePathCapability]
+                  : []),
+              ]
+            : []),
           ...(hello.capabilities.includes(workspaceCapability) ? [workspaceCapability] : []),
           ...(hello.capabilities.includes(modelAttemptsCapability)
             ? [modelAttemptsCapability]
@@ -303,7 +311,12 @@ export class NodeGateway {
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
       if (negotiated.capabilities.includes(workingFileCapability))
-        this.workingFiles.enable(socket, pairing, expected?.origin)
+        this.workingFiles.enable(
+          socket,
+          pairing,
+          negotiated.capabilities.includes(exactFilePathCapability),
+          expected?.origin,
+        )
       if (negotiated.capabilities.includes(workspaceCapability)) this.directories.enable(socket)
       if (negotiated.capabilities.includes(modelAttemptsCapability)) this.modelAttempts.add(socket)
       if (negotiated.capabilities.includes(personalModelCapability)) this.personalModels.add(socket)

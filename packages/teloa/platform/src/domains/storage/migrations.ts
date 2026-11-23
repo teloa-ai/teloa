@@ -705,6 +705,15 @@ const migrations = [
    CREATE TABLE assistant_context_sources(execution_id uuid PRIMARY KEY REFERENCES executions, source_keys text[] NOT NULL,privacy_revision bigint NOT NULL);
    CREATE INDEX memory_version_evidence ON memory_versions USING gin(evidence jsonb_path_ops);`,
   `ALTER TABLE node_bindings ADD COLUMN control_endpoint text;`,
+  `CREATE TABLE material_file_sources(
+    document_id uuid PRIMARY KEY REFERENCES material_documents, workspace_id uuid NOT NULL REFERENCES workspaces,
+    environment_id uuid NOT NULL REFERENCES node_bindings(environment_id), path text NOT NULL, active boolean NOT NULL DEFAULT true,
+    request_id uuid NOT NULL, registration_proof text NOT NULL, first_digest text NOT NULL, observed_version text NOT NULL,
+    status text NOT NULL CHECK(status IN ('current','offline','unavailable','changed','stopped')),
+    checked_at timestamptz NOT NULL DEFAULT clock_timestamp(), next_check timestamptz NOT NULL DEFAULT clock_timestamp()+interval '1 minute',
+    UNIQUE(workspace_id,request_id));
+   CREATE UNIQUE INDEX material_file_registration ON material_file_sources(workspace_id,environment_id,path) WHERE active;
+   CREATE INDEX due_material_file_sources ON material_file_sources(next_check) WHERE active;`,
 ]
 
 export async function migrate(client: PoolClient) {

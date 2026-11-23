@@ -267,6 +267,8 @@ function GuestWorkbench({
   controller.closeSettings = closeSettings
   const select = (next: WorkbenchView) => {
     if (next === 'projects') location.hash = 'projects'
+    else if (next === 'resources' && !/^#materials(?:\?|$)/.test(location.hash))
+      location.hash = 'materials'
     else if (next === 'messages' && isGroupRoute(location.hash)) location.hash = 'assistant'
     else if (next === 'tasks' || next === 'plans') location.hash = next
     else if (next === 'attention') history.replaceState(history.state, '', '#attention')

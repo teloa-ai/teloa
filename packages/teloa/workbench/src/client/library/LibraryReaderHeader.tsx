@@ -7,7 +7,7 @@ export function LibraryReaderHeader({
 }: {
   navigation?: ReactNode
   title: string
-  children: ReactNode
+  children?: ReactNode
 }) {
   return (
     <header className={css.documentHeader}>

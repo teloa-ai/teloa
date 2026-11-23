@@ -150,3 +150,7 @@ Firefox 在原输入框位置从个人电脑切到助手容器，从两个实际
 ## C05 对话右侧的文件树与预览 · 2026-11-23
 
 文件树迁自固定 DSH 前端 `dsh-client-ui-sidebar-files` 的 `FilesBody` 及目录行样式，沿用已迁入的文件类型图标。文件标签按实际环境和路径区分，可用方向键切换。Firefox 核对了目录展开、Markdown 预览、源码、下载、跨环境同名文件及撤权后的显示。复杂文档预览、终端和逐页视觉对照仍分别跟踪。[迁入源码与许可证](../../../packages/teloa/workbench/src/client/files/) · [实际验收](../integrate-community-backend/verification.md#2026-11-23--r07-配对环境的文件浏览)
+
+## L02 本地 Markdown 的登记和来源状态 · 2026-11-23
+
+沿用当前基线资料添加菜单的文件登记、草稿核对及阅读器的来源、复制、保存版本入口。新增配对环境选择，以实际 Node 身份替换原平台读取本机文件的接线。Firefox 验证刷新找回确认回执、保存独立副本、回来源修改以及停止跟踪后在 Teloa 维护。[操作与实测](../integrate-community-backend/verification.md#2026-11-23--r06-跟踪本人登记的-markdown)

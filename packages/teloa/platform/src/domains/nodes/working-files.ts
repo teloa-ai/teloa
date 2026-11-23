@@ -42,11 +42,14 @@ const reasonStatus = {
 }
 
 export class WorkingFileReads {
-  private readonly enabled = new WeakMap<WebSocket, { pairing: Pairing; origin: URL | undefined }>()
+  private readonly enabled = new WeakMap<
+    WebSocket,
+    { pairing: Pairing; origin: URL | undefined; exactPaths: boolean }
+  >()
   private readonly requests = new Map<string, Request>()
   constructor(private readonly key: KeyObject) {}
-  enable(socket: WebSocket, pairing: Pairing, origin?: URL) {
-    this.enabled.set(socket, { pairing, origin })
+  enable(socket: WebSocket, pairing: Pairing, exactPaths: boolean, origin?: URL) {
+    this.enabled.set(socket, { pairing, origin, exactPaths })
     socket.once('close', () => {
       for (const r of this.requests.values())
         if (r.socket === socket) r.reject(new HttpError(503, 'node_offline'))
@@ -55,7 +58,8 @@ export class WorkingFileReads {
   read(socket: WebSocket | undefined, query: WorkingFileQuery): Promise<FilePiece> {
     if (!socket || socket.readyState !== WebSocket.OPEN) throw new HttpError(503, 'node_offline')
     const peer = this.enabled.get(socket)
-    if (!peer) throw new HttpError(409, 'working_file_capability_required')
+    if (!peer || (query.exactPath && !peer.exactPaths))
+      throw new HttpError(409, 'working_file_capability_required')
     if (
       this.requests.size >= 64 ||
       Array.from(this.requests.values()).filter((r) => r.socket === socket).length >= 8

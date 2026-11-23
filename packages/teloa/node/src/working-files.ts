@@ -31,7 +31,11 @@ const stamp = (s: BigIntStats) => sha256([s.dev, s.ino, s.ctimeNs, s.mtimeNs, s.
 
 async function readPiece(workspace: NodeWorkspace, query: WorkingFileQuery): Promise<Piece> {
   const path = await workspace.resolvePath(query.path)
-  const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
+  if (query.exactPath && path !== query.path) throw new FileProblem('working_file_changed')
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_NONBLOCK | (query.exactPath ? constants.O_NOFOLLOW : 0),
+  )
   try {
     const stat = await handle.stat({ bigint: true })
     if (!stat.isFile() || stat.size > BigInt(Number.MAX_SAFE_INTEGER))

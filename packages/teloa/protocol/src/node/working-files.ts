@@ -8,6 +8,7 @@ import { canonicalJson } from './operation.ts'
 import { sha256 } from './files.ts'
 import type { Binding } from './wire.ts'
 
+export const exactFilePathCapability = 'working-file-exact-path-v1'
 export const workingFileCapability = 'working-file-reads-v1'
 export const workingFileRead = z.strictObject({
   type: z.literal('readWorkingFile'),

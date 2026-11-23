@@ -12,7 +12,11 @@ import { filesPlugin } from './domains/files/index.ts'
 import { catalogPlugin, type CatalogOptions } from './domains/catalog/index.ts'
 import { resourcesPlugin } from './domains/resources/index.ts'
 import { teamsPlugin } from './domains/teams/index.ts'
-import { materialsPlugin, indexInstalledMaterials } from './domains/materials/index.ts'
+import {
+  materialsPlugin,
+  trackedMaterialsPlugin,
+  indexInstalledMaterials,
+} from './domains/materials/index.ts'
 import { briefingsPlugin } from './domains/briefings/index.ts'
 import {
   modelsPlugin,
@@ -114,6 +118,7 @@ export async function createPlatform(options: {
     ctx.plugin(personalModelPlugin, { key: options.nodeSigningKey })
     ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
     ctx.plugin(environmentsPlugin)
+    ctx.plugin(trackedMaterialsPlugin)
   }
   ctx.plugin(teamAccessPlugin)
   ctx.plugin(projectsPlugin)

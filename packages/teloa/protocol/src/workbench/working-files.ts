@@ -8,6 +8,7 @@ export const workingFileQuery = z.strictObject({
   offset: z.int().nonnegative(),
   limit: z.int().min(1).max(workingFilePartBytes),
   version: revisionDigest.nullable(),
+  exactPath: z.literal(true).optional(),
 })
 export const workingFileInfo = z.strictObject({
   path: environmentPath,

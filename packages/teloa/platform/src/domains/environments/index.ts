@@ -14,7 +14,12 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import { mountWorkingFiles } from './files.ts'
 import { selection, workspaceTarget, directoryFor } from './selection.ts'
-export { selection, executionPlaceFor, defaultAssistantEnvironment } from './selection.ts'
+export {
+  selection,
+  executionPlaceFor,
+  defaultAssistantEnvironment,
+  workspaceTarget,
+} from './selection.ts'
 
 export class ConversationPlaces {
   constructor(private readonly ctx: Context) {}

@@ -3,10 +3,12 @@ import { FileText, Plus, Search } from 'lucide-react'
 import { MaterialEditTarget } from './MaterialEditTarget.tsx'
 import { ScopedMaterialLibrary } from './ScopedMaterialLibrary.tsx'
 import { scopedLibraryLink, useMaterialRoute } from './scoped-route.ts'
-import type { DirectoryOwner } from '../work/directory-data.ts'
+import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
+import { TrackedFileSetup } from './TrackedFileSetup.tsx'
+import { TrackedFileDetails } from './TrackedFileDetails.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { checkedBody } from './checked-body.ts'
-import type { MaterialDocument, MaterialVersion } from '@teloa/protocol'
+import type { MaterialDocument, MaterialVersion, TrackedMaterialState } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
@@ -88,16 +90,27 @@ export default function MaterialLibrary({
       />
     )
   }
-  return <OwnerMaterialLibrary />
+  return <OwnerMaterialLibrary owner={owner} onSessionRefresh={onSessionRefresh} />
 }
-function OwnerMaterialLibrary() {
+function OwnerMaterialLibrary({
+  owner,
+  onSessionRefresh,
+}: {
+  owner: DirectoryOwner
+  onSessionRefresh: () => void
+}) {
   const { t, dateTime } = useI18n()
   const [selected, setSelected] = useState(locationRef),
     [draft, setDraft] = useState<DraftMaterial | null>(null)
-  const [revision, setRevision] = useState(0),
+  const events = useWorkChanges(owner, null, onSessionRefresh)
+  const isTracking = () => location.hash === '#materials?view=track'
+  const [tracking, setTracking] = useState(isTracking)
+  const sourceControls = useRef<HTMLDivElement>(null)
+  const [localRevision, setRevision] = useState(0),
     [error, setError] = useState(''),
     [query, setQuery] = useState(''),
     [cursors, setCursors] = useState<(string | null)[]>([null])
+  const revision = events.revision + localRevision
   const [historyPage, setHistoryPage] = useState<{ id: string; before: (number | null)[] }>({
     id: '',
     before: [null],
@@ -109,6 +122,7 @@ function OwnerMaterialLibrary() {
     const changed = () => {
       setSelected(locationRef())
       setDraft(null)
+      setTracking(isTracking())
     }
     window.addEventListener('hashchange', changed)
     return () => {
@@ -143,7 +157,24 @@ function OwnerMaterialLibrary() {
     true,
   )
   const body = version.data && checkedBody(version.data) ? version.data : null
+  const tracked = versions.data?.source.kind === 'tracked-markdown'
+  const fileState = useBusinessRead<TrackedMaterialState>(
+    tracked ? '/api/materials/' + selected.id + '/file-source' : null,
+    revision,
+    true,
+  )
+  function editBody(copy = false) {
+    if (!body) return
+    setDraft({
+      title: body.title,
+      body: body.body,
+      format: body.format,
+      source: { kind: 'authored' },
+      ...(copy ? {} : { documentId: body.documentId, version: body.version }),
+    })
+  }
   const open = (id: string, n: number) => {
+    setTracking(false)
     setDraft(null)
     setError('')
     setSelected({ id, version: n })
@@ -166,6 +197,7 @@ function OwnerMaterialLibrary() {
       )
       if (seq === readFileGeneration.current) {
         setError('')
+        setTracking(false)
         setDraft({
           title: item.name,
           body,
@@ -177,7 +209,7 @@ function OwnerMaterialLibrary() {
       if (seq === readFileGeneration.current) setError(t('material.importError'))
     }
   }
-  const reading = !!selected.id || !!draft
+  const reading = !!selected.id || !!draft || tracking
   return (
     <section
       className={css.page}
@@ -213,6 +245,7 @@ function OwnerMaterialLibrary() {
                   type="button"
                   onClick={() => {
                     setError('')
+                    setTracking(false)
                     setDraft(newMaterial())
                   }}
                 >
@@ -221,6 +254,18 @@ function OwnerMaterialLibrary() {
                 </button>
                 <button type="button" onClick={() => file.current?.click()}>
                   {t('material.import')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraft(null)
+                    setError('')
+                    location.hash = 'materials?view=track'
+                    setTracking(true)
+                  }}
+                >
+                  <FileText size={16} />
+                  {t('knowledge.local.track')}
                 </button>
               </div>
             </DetailsMenu>
@@ -240,7 +285,17 @@ function OwnerMaterialLibrary() {
         <div className={css.mainColumn}>
           <div className={css.resourceContent}>
             {error && <p role="alert">{error}</p>}
-            {draft ? (
+            {tracking ? (
+              <TrackedFileSetup
+                session={owner.sessionId}
+                revision={revision}
+                cancel={back}
+                finish={(id, n) => {
+                  setRevision((r) => r + 1)
+                  open(id, n)
+                }}
+              />
+            ) : draft ? (
               <MaterialEditor
                 key={draft.documentId ?? draft.source.kind}
                 initial={draft}
@@ -274,18 +329,11 @@ function OwnerMaterialLibrary() {
                       {t('material.adoptEdition', { version: body.packageVersion })}
                     </button>
                   )}
-                  {body && versions.data?.head === body.version && (
+                  {body && versions.data?.head === body.version && (!tracked || fileState.data) && (
                     <MaterialEditTarget
                       edition={body}
                       editOriginal={() =>
-                        setDraft({
-                          title: body.title,
-                          body: body.body,
-                          format: body.format,
-                          source: { kind: 'authored' },
-                          documentId: body.documentId,
-                          version: body.version,
-                        })
+                        fileState.data?.active ? sourceControls.current?.focus() : editBody()
                       }
                     />
                   )}
@@ -341,10 +389,33 @@ function OwnerMaterialLibrary() {
                           ? versions.data.source.name
                           : versions.data?.source.kind === 'package'
                             ? versions.data.source.source + '/' + versions.data.source.key
-                            : t('material.write')}{' '}
+                            : tracked
+                              ? t('knowledge.local.track')
+                              : t('material.write')}{' '}
                         · SHA-256 {body.digest}
                       </p>
-                      <MaterialAccess version={body} onChange={() => setRevision((r) => r + 1)} />
+                      {tracked && (
+                        <div tabIndex={-1} ref={sourceControls}>
+                          {fileState.data ? (
+                            <TrackedFileDetails
+                              key={body.documentId}
+                              documentId={body.documentId}
+                              source={fileState.data}
+                              latest={body.version === fileState.data.head}
+                              edit={() => editBody()}
+                              copy={() => editBody(true)}
+                              refresh={() => setRevision((r) => r + 1)}
+                            />
+                          ) : (
+                            <RequestStatus error={fileState.error} />
+                          )}
+                        </div>
+                      )}
+                      <MaterialAccess
+                        version={body}
+                        followSource={tracked && fileState.data?.active === true}
+                        onChange={() => setRevision((r) => r + 1)}
+                      />
                     </main>
                   </div>
                 ) : (

@@ -1,3 +1,4 @@
+export { trackedMaterialsPlugin } from './tracked-files.ts'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {

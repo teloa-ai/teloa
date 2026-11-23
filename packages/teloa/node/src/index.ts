@@ -31,7 +31,11 @@ import { NodeCollector } from './collector.ts'
 import { NodeWorkspace, type NodeWorkspaceOptions } from './workspace.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { NodeWorkingFiles } from './working-files.ts'
-import { workingFileCapability, workspaceCapability } from '@teloa/protocol/node'
+import {
+  exactFilePathCapability,
+  workingFileCapability,
+  workspaceCapability,
+} from '@teloa/protocol/node'
 import { performTeamTurn } from './team-work.ts'
 import {
   evidenceWaitCapability,
@@ -151,7 +155,9 @@ export class TeloaNode {
       versions: [protocolVersion],
       capabilities: [
         chatCapability,
-        ...(this.workspace ? [workspaceCapability, workingFileCapability] : []),
+        ...(this.workspace
+          ? [workspaceCapability, workingFileCapability, exactFilePathCapability]
+          : []),
         modelAttemptsCapability,
         ...(fileOrigin && !this.pairing.binding.teamId
           ? [
