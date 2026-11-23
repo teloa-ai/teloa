@@ -296,3 +296,9 @@
     font-size: var(--teloa-font-touch-input);
   }
 }
+.target {
+  padding: 0 12px;
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-caption);
+  overflow-wrap: anywhere;
+}

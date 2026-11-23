@@ -134,7 +134,7 @@ export function HomeComposerContext({
   )
 }
 
-function HostNotice({ environment }: { environment: EnvironmentChoice }) {
+export function HostNotice({ environment }: { environment: EnvironmentChoice }) {
   const { t } = useI18n(),
     key = 'teloa:host-notice:' + environment.id
   const [open, setOpen] = useState(() => {

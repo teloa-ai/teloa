@@ -170,3 +170,7 @@ Firefox 在原输入框位置从个人电脑切到助手容器，从两个实际
 ## S05 执行位置与宿主机配对 · 2026-11-23
 
 「设置 → 执行位置」沿用原设置导航及执行位置列表的行、按钮、路径和删除确认样式。Firefox 在确认前核对了真实机器名、账号和同机权限，取消后查到的配对数量不变。确认后可下载配对文件、检查 WS 提示、显式选择电脑，在原文件侧栏打开本机终端，最后回到原设置撤销。[样式来源](../../../packages/client/ui-workbench/src/client/WorkspaceSettings.module.css) · [配对用例与结果](../integrate-community-backend/verification.md#2026-11-23--r07-从工作台配对-compose-宿主)
+
+## C06 跨页助手小窗 · 2026-11-23
+
+从当前基线迁入松鼠入口、十张原始 WebP、拖动与避让、键盘位置调整、表情选择和小窗组件。保留原来默认隐藏、由左栏显式打开的交互。新工作台从平台读取主聊身份、可见历史和执行进度。Firefox 检查了相同消息号、回执丢失、分页、草稿交接、退出清理及十种语言的入口。逐页前后截图与手机读屏仍由整体验收负责。[原素材出处](../../../packages/client/ui-workbench/src/brand/companion/README.md) · [运行证据](../integrate-community-backend/verification.md#2026-11-23--r08-助手小窗续写主聊)

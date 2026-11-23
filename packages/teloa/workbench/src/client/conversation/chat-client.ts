@@ -8,8 +8,11 @@ import type {
   ToolIdentity,
   ConversationPlace,
 } from '@teloa/protocol'
+import { teamRequest, TeamRequestError as ApiError } from '../teams-client.ts'
+import { submitAssistantText } from './submit-text.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 import { useBusinessRead } from '../business/read.tsx'
+import { readDraft, saveDraft, useFullDraft } from './drafts.ts'
 
 type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
 interface DraftRequest {
@@ -30,27 +33,8 @@ export interface ConversationEntry {
   title: string | null
   isPrimary: boolean
 }
-class ApiError extends Error {
-  readonly status: number
-  constructor(status: number, reason: string) {
-    super(reason)
-    this.status = status
-  }
-}
-async function api<T>(url: string, body?: object): Promise<T> {
-  const response = await fetch(url, {
-    ...(body
-      ? {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        }
-      : {}),
-    cache: 'no-store',
-  })
-  const result = await response.json()
-  if (!response.ok) throw new ApiError(response.status, result.error ?? 'request_failed')
-  return result
+function api<T>(path: string, body?: object) {
+  return teamRequest<T>(path, body ? 'POST' : 'GET', body)
 }
 function hashConversation() {
   const id = new URLSearchParams(location.hash.slice(1)).get('conversation')
@@ -62,7 +46,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [messages, setMessages] = useState<VisibleMessage[]>([])
   const [preview, setPreview] = useState<{ id: string; text: string }[]>([])
   const [suggestion, setSuggestion] = useState<{ anchor: string; text: string }>()
-  const [draft, setDraft] = useState('')
+  const scope = owner.sessionId + ':' + owner.workspace.id
+  const [draft, setDraft] = useFullDraft(scope, id)
   const [error, setError] = useState('')
   const [state, setState] = useState('')
   const [fileRevision, setFileRevision] = useState(0)
@@ -84,7 +69,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const atHome = useRef(home)
   atHome.current = home
   const pending = useRef<DraftRequest>()
-  const scope = owner.sessionId + ':' + owner.workspace.id
   const key = (id: string) => 'teloa:pending:' + scope + ':' + id
   const clear = useCallback(() => {
     row.current = undefined
@@ -95,7 +79,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setPreview([])
     setId(undefined)
     setDirectory([])
-    setDraft('')
     setAttention(0)
     setWork([])
     setGrants([])
@@ -211,7 +194,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       /* Private browsing can disable storage. */
     }
     pending.current = carry
-    setDraft(carry?.text ?? '')
+    if (carry && !readDraft(scope, next, 'full')) saveDraft(scope, next, 'full', carry.text)
     feed.current?.watch([next])
     void refresh()
     void refreshWork().catch(fail)
@@ -397,7 +380,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         })
         await refreshWork()
       } else
-        await api('/conversations/' + current.id + '/messages', {
+        await submitAssistantText(current.id, {
           requestId: input.requestId,
           text,
           ...(input.contextRevision !== undefined
@@ -411,7 +394,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       }
       if (row.current !== current) return true
       pending.current = undefined
-      setDraft('')
+      if (readDraft(scope, current.id, 'full').trim() === text)
+        saveDraft(scope, current.id, 'full', '')
       await refresh()
       return true
     } catch (reason) {

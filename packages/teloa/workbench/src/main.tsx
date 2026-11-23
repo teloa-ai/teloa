@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { mountGuestWorkbench } from './client/guest.tsx'
 import { readSession } from './client/session-client.ts'
+import { forgetDrafts } from './client/conversation/drafts.ts'
 import { AccountDialog } from './client/AccountDialog.tsx'
 import type { DeploymentSession } from '@teloa/protocol'
 
@@ -13,6 +14,7 @@ function update(state: DeploymentSession) {
     current?.status === 'signed-in' &&
     (state.status !== 'signed-in' || state.sessionId !== current.sessionId)
   if (changed && current?.status === 'signed-in') {
+    forgetDrafts(current.sessionId + ':' + current.workspace.id)
     const prefix = 'teloa:pending:' + current.sessionId + ':' + current.workspace.id + ':'
     try {
       for (const key of Object.keys(sessionStorage))

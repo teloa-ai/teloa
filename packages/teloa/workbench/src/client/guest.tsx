@@ -37,11 +37,14 @@ import { guestCopy } from './guest-copy.js'
 import { personalAvatarInitials } from './personal-identity.js'
 import { installGuestStyles } from './guest-styles.js'
 import { SettingsLayout } from './SettingsLayout.js'
+import { Eye, EyeOff } from 'lucide-react'
+import { useCompanionVisibility } from './companion/visibility.ts'
 import { useAttentionCount } from './feeds/attention-count.ts'
 import css from './WorkbenchFrame.module.css'
 import guestCss from './GuestWorkbench.module.css'
 import settingsCss from './SettingsShell.module.css'
 import tokens from './theme-tokens.module.css'
+const WorkbenchCompanion = lazy(() => import('./companion/WorkbenchCompanion.tsx'))
 const ProjectsPage = lazy(() => import('./projects/ProjectsPage.tsx'))
 const DiscussionGroups = lazy(() => import('./groups/DiscussionGroups.tsx'))
 const SignedInConversation = lazy(() => import('./conversation/SignedInConversation.tsx'))
@@ -237,6 +240,14 @@ function GuestWorkbench({
   controller.setPrompt = setPrompt
   controller.setAccount = setAccount
   const needCount = useAttentionCount(account?.principal)
+  const [companionVisible, setCompanionVisible] = useCompanionVisibility(
+    account?.principal?.workspace.id,
+  )
+  const companionLabel = t(companionVisible ? 'companion.hide' : 'companion.show')
+  const openPrimary = () => {
+    select('messages')
+    location.hash = 'assistant'
+  }
   const initials = account ? personalAvatarInitials(account.displayName ?? '') : ''
   const accountLabel = account ? copy.account : copy.login
   const openSettings = (id?: string) => {
@@ -416,13 +427,20 @@ function GuestWorkbench({
                 type="button"
                 className={css.assistantPrimary}
                 title="Teloa"
-                onClick={() => {
-                  select('messages')
-                  location.hash = 'assistant'
-                }}
+                onClick={openPrimary}
               >
                 <EmployeeAvatar assistant size="sm" />
                 <span>Teloa</span>
+              </button>
+              <button
+                type="button"
+                className={clsx(css.iconButton, css.assistantToggle)}
+                aria-pressed={companionVisible}
+                aria-label={companionLabel}
+                title={companionLabel}
+                onClick={() => setCompanionVisible(!companionVisible)}
+              >
+                {companionVisible ? <Eye size={16} /> : <EyeOff size={16} />}
               </button>
             </div>
           </>
@@ -714,6 +732,19 @@ function GuestWorkbench({
             </div>
           )}
         </main>
+        {account?.principal && companionVisible && (
+          <Suspense fallback={null}>
+            <WorkbenchCompanion
+              key={account.principal.sessionId + locale}
+              owner={account.principal}
+              sessionLost={refreshIdentity}
+              needCount={needCount}
+              close={() => setCompanionVisible(false)}
+              openConversation={openPrimary}
+              openAttention={() => select('attention')}
+            />
+          </Suspense>
+        )}
       </div>
     </div>
   )

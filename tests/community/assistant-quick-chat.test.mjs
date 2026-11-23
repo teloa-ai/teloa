@@ -1,0 +1,298 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { pairedEnvironments } from './conversation-environment-fixture.mjs'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { until } from './compose-project.mjs'
+
+test('reading the primary assistant does not create it; backward and forward history retain the same scoped message IDs', async (t) => {
+  const { json, api, ctx } = await protocolFixture(t, { pairAssistant: false })
+  assert.deepEqual(await json('GET', '/conversations/assistant'), { id: null })
+  const adHoc = await json('POST', '/conversations', {})
+  assert.deepEqual(await json('GET', '/conversations/assistant'), { id: null })
+  const { id } = await json('POST', '/conversations/assistant', {})
+  assert.equal((await json('GET', '/conversations/assistant')).id, id)
+  const seed = (team) =>
+    ctx.database.pool.query(
+      "INSERT INTO conversation_messages(id,conversation_id,role,body) SELECT gen_random_uuid(),$1,'user','synthetic-'||n FROM generate_series(1,103) n ORDER BY n",
+      [team],
+    )
+  await seed(id)
+  await seed(adHoc.id)
+  const path = '/conversations/' + id + '/messages'
+  const newest = await json('GET', path + '?before=latest')
+  assert.equal(newest.hasMore, true)
+  assert.equal(newest.messages[0].body, 'synthetic-4')
+  const earlier = await json('GET', path + '?before=' + newest.messages[0].cursor)
+  assert.deepEqual(
+    earlier.messages.map((m) => m.body),
+    ['synthetic-1', 'synthetic-2', 'synthetic-3'],
+  )
+  assert.equal(earlier.hasMore, false)
+  const forward = await json('GET', path + '?after=' + earlier.cursor)
+  assert.deepEqual(forward.messages, newest.messages)
+  for (const query of ['?after=2&before=1', '?before=abc', '?before=9223372036854775808'])
+    assert.equal((await api('GET', path + query)).status, 400)
+  assert.equal((await api('GET', path + '?before=latest', undefined, '')).status, 401)
+  assert.equal(
+    (await api('GET', '/conversations/' + randomUUID() + '/messages?before=latest')).status,
+    404,
+  )
+})
+
+test(
+  'Firefox resumes the original chat from settings, reconciles a lost send receipt, and preserves both drafts',
+  { timeout: 115000 },
+  async (t) => {
+    const gate = Promise.withResolvers()
+    const f = await pairedEnvironments(t, async (turn) => {
+      turn.onText('小窗里的临时回复')
+      await gate.promise
+      return '从设置收到的正式回复'
+    })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    try {
+      const context = await browser.newContext({
+        locale: 'zh-CN',
+        viewport: { width: 1370, height: 900 },
+      })
+      await context.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+      const page = await context.newPage(),
+        full = await context.newPage(),
+        errors = []
+      for (const p of [page, full]) {
+        p.setDefaultTimeout(12000)
+        p.on('pageerror', (e) => errors.push(e.message))
+      }
+      const button = (scope, name) => scope.getByRole('button', { name, exact: true })
+      const openMain = f.base + '/#conversation=' + f.conversation.id
+      await Promise.all([page.goto(openMain), full.goto(openMain)])
+      const composer = page.locator('[data-composer-input]')
+      await page.locator('[data-conversation-place]').waitFor()
+      await composer.fill('完整会话原有的草稿')
+      await button(page, '设置').click()
+      await button(page, '显示 Teloa 助手悬浮入口').click()
+      const pet = page.locator('[data-assistant-companion]'),
+        panel = page.locator('[data-assistant-mini-chat]')
+      await button(pet, '继续对话').click()
+      const input = panel.getByRole('textbox')
+      await panel
+        .locator('details')
+        .getByText(/Docker/)
+        .waitFor()
+      const requests = []
+      await page.route('**' + f.root + '/messages', async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        requests.push(route.request().postDataJSON())
+        if (requests.length === 1) {
+          await route.fetch()
+          return route.abort('failed')
+        }
+        return route.continue()
+      })
+      await input.fill('从设置询问同一个助手')
+      await input.press('Enter')
+      await panel
+        .getByRole('alert')
+        .getByText(/发送回执/)
+        .waitFor()
+      await panel.locator('[data-state=streaming]').getByText('小窗里的临时回复').waitFor()
+      await full.locator('[data-streaming]').getByText('小窗里的临时回复').waitFor()
+      await button(panel, '发送').click()
+      await until(
+        () => requests.length,
+        (n) => n === 2,
+        'explicit receipt retry',
+      )
+      assert.equal(requests[0].requestId, requests[1].requestId)
+      gate.resolve()
+      await panel.getByRole('log').getByText('从设置收到的正式回复', { exact: true }).waitFor()
+      await full.getByRole('log').getByText('从设置收到的正式回复', { exact: true }).waitFor()
+      const durable = await f.json('GET', f.root + '/messages')
+      assert.deepEqual(
+        durable.messages.map((x) => x.body),
+        ['从设置询问同一个助手', '从设置收到的正式回复'],
+      )
+      for (const item of durable.messages) {
+        assert.equal(await panel.locator('[data-message-id="' + item.id + '"]').count(), 1)
+        assert.equal(await full.locator('[data-message-id="' + item.id + '"]').count(), 1)
+      }
+      assert.equal(f.turns.length, 1)
+      assert.equal((await f.json('GET', '/conversations')).conversations.length, 1)
+      await input.fill('保留小窗草稿')
+      await button(panel, '关闭小窗').click()
+      await button(pet, '继续对话').click()
+      assert.equal(await panel.getByRole('textbox').inputValue(), '保留小窗草稿')
+      await button(panel, '打开完整会话').click()
+      await panel.getByText(/完整会话已有草稿/).waitFor()
+      await page.locator('[data-conversation-place="' + f.conversation.id + '"]').waitFor()
+      await until(
+        () => composer.innerText(),
+        (value) => value === '完整会话原有的草稿',
+        'original draft after main conversation mounts',
+      )
+      await composer.fill('')
+      await button(panel, '打开完整会话').click()
+      await panel.waitFor({ state: 'detached' })
+      await until(
+        () => composer.innerText(),
+        (x) => x === '保留小窗草稿',
+        'quick draft handed to original composer',
+      )
+      await page.reload()
+      await page.locator('[data-conversation-place]').waitFor()
+      assert.equal(await composer.innerText(), '保留小窗草稿')
+      await button(page, '隐藏 Teloa 助手悬浮入口').click()
+      assert.equal(await pet.count(), 0)
+      assert.deepEqual(errors, [])
+    } finally {
+      gate.resolve()
+      await browser.close()
+    }
+  },
+)
+
+test(
+  'the floating assistant stays on its primary chat over another conversation, pages older history, and clears drafts on sign-out',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await pairedEnvironments(t)
+    const other = await f.json('POST', '/conversations', {})
+    await f.ctx.database.pool.query(
+      "INSERT INTO conversation_messages(id,conversation_id,role,body) SELECT gen_random_uuid(),$1,'user','original-historical-'||n FROM generate_series(1,102) n ORDER BY n",
+      [f.conversation.id],
+    )
+    await f.ctx.database.pool.query(
+      "INSERT INTO conversation_messages(id,conversation_id,role,body) VALUES(gen_random_uuid(),$1,'user','Only in the other conversation')",
+      [other.id],
+    )
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    try {
+      const context = await browser.newContext({
+        locale: 'en',
+        viewport: { width: 1300, height: 950 },
+      })
+      await context.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+      const page = await context.newPage()
+      page.setDefaultTimeout(12000)
+      await page.goto(f.base + '/#conversation=' + other.id)
+      const full = page.locator('[data-authenticated-conversation]')
+      await full
+        .getByRole('log')
+        .getByText('Only in the other conversation', { exact: true })
+        .waitFor()
+      await page.getByRole('button', { name: 'Show floating Teloa assistant', exact: true }).click()
+      await page
+        .locator('[data-assistant-companion]')
+        .getByRole('button', { name: 'Continue conversation', exact: true })
+        .click()
+      const quick = page.locator('[data-assistant-mini-chat]')
+      await quick.getByText('original-historical-102', { exact: true }).waitFor()
+      assert.equal(await quick.getByText('original-historical-1', { exact: true }).count(), 0)
+      await quick.getByRole('button', { name: 'Load earlier messages' }).click()
+      await quick.getByText('original-historical-1', { exact: true }).waitFor()
+      assert.equal(
+        await quick.getByText('Only in the other conversation', { exact: true }).count(),
+        0,
+      )
+      assert.equal(new URL(page.url()).hash, '#conversation=' + other.id)
+      await quick.getByRole('textbox').fill('Only for this signed-in session')
+      await page.route('**' + f.root + '/messages', async (route) => {
+        if (route.request().method() === 'POST') {
+          const place = await f.json('GET', f.root + '/context')
+          await f.json('POST', f.root + '/context', {
+            requestId: randomUUID(),
+            expectedRevision: place.revision,
+            change: { kind: 'environment', environmentId: f.container.id },
+          })
+        }
+        return route.continue()
+      })
+      await quick.getByRole('textbox').press('Enter')
+      await quick.getByText(/conversation settings changed/i).waitFor()
+      assert.equal(await quick.getByRole('textbox').inputValue(), 'Only for this signed-in session')
+      assert.equal(f.turns.length, 0)
+      await full.locator('[data-composer-input]').fill('Draft of the other conversation')
+      assert.equal((await context.request.post(f.base + '/api/session/logout')).status(), 200)
+      await page.locator('header').getByRole('button', { name: 'Log in', exact: true }).waitFor()
+      assert.equal(await quick.count(), 0)
+      assert.equal(
+        await page.getByText('Only in the other conversation', { exact: true }).count(),
+        0,
+      )
+      assert.deepEqual(
+        await page.evaluate(() =>
+          Object.keys(sessionStorage).filter((k) => k.startsWith('teloa:draft:')),
+        ),
+        [],
+      )
+    } finally {
+      await browser.close()
+    }
+  },
+)
+
+test(
+  'the original floating launcher and mini-chat can be opened in all ten workbench languages',
+  { timeout: 130000 },
+  async (t) => {
+    const f = await pairedEnvironments(t)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const versions = [
+      ['zh-CN', '显示 Teloa 助手悬浮入口', '继续对话', '小窗对话'],
+      ['zh-TW', '顯示 Teloa 助理浮動入口', '繼續對話', '小窗對話'],
+      ['en', 'Show floating Teloa assistant', 'Continue conversation', 'Quick chat'],
+      ['ja', 'Teloa アシスタントを表示', '会話を続ける', 'クイックチャット'],
+      ['ko', 'Teloa 플로팅 도우미 표시', '대화 계속하기', '빠른 대화'],
+      ['vi', 'Hiện trợ lý Teloa nổi', 'Tiếp tục trò chuyện', 'Trò chuyện nhanh'],
+      ['es', 'Mostrar el asistente flotante de Teloa', 'Continuar conversación', 'Chat rápido'],
+      [
+        'fr',
+        'Afficher l’assistant flottant Teloa',
+        'Continuer la conversation',
+        'Discussion rapide',
+      ],
+      ['de', 'Schwebenden Teloa-Assistenten anzeigen', 'Gespräch fortsetzen', 'Schnellchat'],
+      ['pt', 'Mostrar o assistente flutuante Teloa', 'Continuar conversa', 'Conversa rápida'],
+    ]
+    const browser = await firefox.launch()
+    try {
+      for (const [locale, show, launch, title] of versions) {
+        const context = await browser.newContext({ locale, viewport: { width: 1280, height: 900 } })
+        try {
+          await context.request.post(f.base + '/api/session/login', {
+            data: { password: 'synthetic owner' },
+          })
+          const page = await context.newPage()
+          page.setDefaultTimeout(10000)
+          await page.goto(f.base + '/#attention')
+          await page.getByRole('button', { name: show, exact: true }).click()
+          await page
+            .locator('[data-assistant-companion]')
+            .getByRole('button', { name: launch, exact: true })
+            .click()
+          const dialog = page.getByRole('dialog', { name: 'Teloa · ' + title, exact: true })
+          await dialog.getByRole('log', { name: title, exact: true }).waitFor()
+          await dialog.locator('textarea:enabled').waitFor()
+        } finally {
+          await context.close()
+        }
+      }
+      assert.equal(f.turns.length, 0)
+    } finally {
+      await browser.close()
+    }
+  },
+)

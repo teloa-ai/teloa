@@ -1,0 +1,55 @@
+import { useSyncExternalStore } from 'react'
+
+const cached = new Map<string, string>()
+const listeners = new Set<() => void>()
+const prefix = (scope: string) => 'teloa:draft:' + scope + ':'
+type Surface = 'full' | 'quick'
+
+export function readDraft(scope: string, id: string, surface: Surface) {
+  const key = prefix(scope) + surface + ':' + id
+  const value = cached.get(key)
+  if (value !== undefined) return value
+  try {
+    return sessionStorage.getItem(key) ?? ''
+  } catch {
+    return ''
+  }
+}
+export function saveDraft(scope: string, id: string, surface: Surface, value: string) {
+  const key = prefix(scope) + surface + ':' + id
+  if (readDraft(scope, id, surface) === value) return
+  cached.set(key, value)
+  try {
+    if (value) sessionStorage.setItem(key, value)
+    else sessionStorage.removeItem(key)
+  } catch {
+    /* The draft remains available in this tab. */
+  }
+  for (const listen of listeners) listen()
+}
+export function forgetDrafts(scope: string) {
+  const selected = prefix(scope)
+  for (const key of cached.keys()) if (key.startsWith(selected)) cached.delete(key)
+  try {
+    for (const key of Object.keys(sessionStorage))
+      if (key.startsWith(selected)) sessionStorage.removeItem(key)
+  } catch {
+    /* Storage is optional. */
+  }
+  for (const listen of listeners) listen()
+}
+function subscribe(listen: () => void) {
+  listeners.add(listen)
+  return () => {
+    listeners.delete(listen)
+  }
+}
+export function useFullDraft(scope: string, id?: string) {
+  const value = useSyncExternalStore(subscribe, () => (id ? readDraft(scope, id, 'full') : ''))
+  return [
+    value,
+    (next: string) => {
+      if (id) saveDraft(scope, id, 'full', next)
+    },
+  ] as const
+}

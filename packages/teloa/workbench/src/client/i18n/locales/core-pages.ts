@@ -35,6 +35,7 @@ import { WORKSPACE_MODEL_ROWS } from './workspace-models.ts'
 import { WORKING_FILE_ROWS } from './working-files.ts'
 import { SIDE_CHAT_ROWS } from './side-chats.ts'
 import { TERMINAL_ROWS } from './terminals.ts'
+import { COMPANION_ROWS } from './companion.ts'
 import { NODE_ENROLLMENT_ROWS } from './node-enrollment.ts'
 import { EXECUTION_ENVIRONMENT_ROWS } from './execution-environments.ts'
 import { MEMORY_ROWS } from './memory.js'
@@ -2229,6 +2230,33 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...SIDE_CHAT_ROWS,
   ...TERMINAL_ROWS,
   ...NODE_ENROLLMENT_ROWS,
+  ...COMPANION_ROWS,
+  [
+    'companion.show',
+    '显示 Teloa 助手悬浮入口',
+    '顯示 Teloa 助理浮動入口',
+    'Show floating Teloa assistant',
+    'Teloa アシスタントを表示',
+    'Teloa 플로팅 도우미 표시',
+    'Hiện trợ lý Teloa nổi',
+    'Mostrar el asistente flotante de Teloa',
+    'Afficher l’assistant flottant Teloa',
+    'Schwebenden Teloa-Assistenten anzeigen',
+    'Mostrar o assistente flutuante Teloa',
+  ],
+  [
+    'companion.hide',
+    '隐藏 Teloa 助手悬浮入口',
+    '隱藏 Teloa 助理浮動入口',
+    'Hide floating Teloa assistant',
+    'Teloa アシスタントを隠す',
+    'Teloa 플로팅 도우미 숨기기',
+    'Ẩn trợ lý Teloa nổi',
+    'Ocultar el asistente flotante de Teloa',
+    'Masquer l’assistant flottant Teloa',
+    'Schwebenden Teloa-Assistenten ausblenden',
+    'Ocultar o assistente flutuante Teloa',
+  ],
   ...TEAM_EXPORT_ROWS,
   ...GROUP_HISTORY_ROWS,
   ...PROJECT_STAFFING_ROWS,

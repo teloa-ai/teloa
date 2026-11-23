@@ -42,6 +42,14 @@ export async function saveExecutionMessage(
 export const conversationsPlugin = {
   inject: ['http', 'identity', 'database'],
   apply(ctx: Context) {
+    ctx.http.route(ctx, 'GET', '/conversations/assistant', async ({ request }) => {
+      const scope = await ctx.identity.require(request)
+      const result = await ctx.database.pool.query<{ id: string }>(
+        'SELECT id FROM main_conversations WHERE is_primary_assistant AND owner_id=$1 AND workspace_id=$2',
+        [scope.userId, scope.workspace.id],
+      )
+      return { id: result.rows[0]?.id ?? null }
+    })
     ctx.http.route(ctx, 'POST', '/conversations/assistant', async ({ request }) => {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query<{ id: string }>(
@@ -74,16 +82,28 @@ export const conversationsPlugin = {
     })
     ctx.http.route(ctx, 'GET', '/conversations/:id/messages', async ({ request, params, url }) => {
       const scope = await ctx.identity.require(request)
-      const after = url.searchParams.get('after') ?? '0'
-      if (!/^\d{1,19}$/.test(after) || BigInt(after) > 9223372036854775807n)
+      const before = url.searchParams.get('before')
+      const cursor = before ?? url.searchParams.get('after') ?? '0'
+      const tail = before === 'latest'
+      if (
+        (before !== null && url.searchParams.has('after')) ||
+        (!tail && (!/^\d{1,19}$/.test(cursor) || BigInt(cursor) > 9223372036854775807n))
+      )
         throw new HttpError(400, 'invalid_cursor')
       await requireConversation(ctx.database.pool, scope, params.id!)
+      const direction =
+        before === null
+          ? 'sequence>$2 ORDER BY sequence ASC'
+          : '($2::bigint IS NULL OR sequence<$2) ORDER BY sequence DESC'
       const { rows } = await ctx.database.pool.query(
         `SELECT id,role,body,execution_id AS "executionId",sequence::text AS cursor,created_at AS "createdAt"
-         FROM conversation_messages WHERE conversation_id=$1 AND sequence>$2 ORDER BY sequence LIMIT 101`,
-        [params.id, after],
+         FROM conversation_messages WHERE conversation_id=$1 AND ` +
+          direction +
+          ' LIMIT 101',
+        [params.id, tail ? null : cursor],
       )
       const messages = rows.slice(0, 100)
+      if (before !== null) messages.reverse()
       const latest = await ctx.database.pool.query(
         `SELECT e.id,e.state,e.review_reason AS reason FROM executions e JOIN conversation_messages input ON input.id=e.input_id
           WHERE e.conversation_id=$1 ORDER BY input.sequence DESC LIMIT 1`,
@@ -103,7 +123,7 @@ export const conversationsPlugin = {
           : {}),
         conversationId: params.id,
         messages,
-        cursor: messages.at(-1)?.cursor ?? after,
+        cursor: messages.at(-1)?.cursor ?? (tail ? '0' : cursor),
         hasMore: rows.length > 100,
         latestExecution: latest.rows[0] ?? null,
       }
