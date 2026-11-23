@@ -1,3 +1,4 @@
+import { backgroundPaused } from '../background-control/index.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { Binding, PersistentEvent } from '@teloa/protocol/node'
@@ -25,6 +26,7 @@ export type TurnState = {
   model_id: string | null
   account_id: string | null
   issued_at: Date | null
+  stop_requested_at: Date | null
   claim_digest: string | null
   input_digest: string | null
 }
@@ -183,6 +185,15 @@ export async function receiveTurn(
       data.answer,
       data.usage,
     ])
+  } else if (data.kind === 'cancelled' && turn.stop_requested_at) {
+    await client.query(
+      "UPDATE work_turns SET status='cancelled',reason='pause_acknowledged',decided_at=clock_timestamp() WHERE id=$1",
+      [id],
+    )
+    await client.query("UPDATE work_tasks SET state='waiting' WHERE id=$1 AND state='running'", [
+      turn.task_id,
+    ])
+    await signalTurn(client, id)
   } else await blockTurn(client, turn, data.kind === 'cancelled' ? 'turn_stopped' : data.reason)
   return true
 }
@@ -204,6 +215,10 @@ export class TurnAdmission {
       )
       if (!save.rowCount) throw new Error('Unrelated workflow run')
       if (terminalTurn(turn.status)) return { state: 'finished' as const }
+      if (await backgroundPaused(client, turn.workspace_id)) {
+        if (turn.status === 'ready' && !turn.issued_at) await releaseUnissued(client, [turn.id])
+        return { state: 'waiting' as const }
+      }
       if (turn.status !== 'queued') return { state: 'waiting' as const }
       const config = (
         await client.query<{ total_rounds: number | null; concurrent: number; per_node: number }>(

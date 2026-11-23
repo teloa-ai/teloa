@@ -5,6 +5,7 @@ import {
   chatCapability,
   collectionCapability,
   teamWorkCapability,
+  stopTeamWorkCapability,
   teamActionCapability,
   operationCapability,
   connectionNonce,
@@ -38,6 +39,7 @@ export class NodeGateway {
   private readonly files: FileStore
   private readonly toolsEnabled = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
+  private readonly acceptsStops = new WeakSet<WebSocket>()
   private readonly workers = new WeakSet<WebSocket>()
   private readonly teamActions = new WeakSet<WebSocket>()
   private scanning = false
@@ -100,6 +102,21 @@ export class NodeGateway {
         .filter(([, ws]) => this.toolsEnabled.has(ws))
         .map(([id]) => id)
       const workers = this.onlineWorkers()
+      const stoppable = workers.filter((id) => this.acceptsStops.has(this.connected.get(id)!))
+      if (stoppable.length) {
+        const requests = await this.db.pool.query<{ id: string; node_id: string }>(
+          `WITH picked AS (
+          SELECT u.id FROM work_turns u JOIN workspaces w ON w.id=u.workspace_id WHERE u.status='running' AND u.finished_at IS NULL
+          AND (w.background_paused OR u.stop_requested_at IS NOT NULL) AND u.node_id=ANY($1::uuid[]) AND (u.stop_check_at IS NULL OR u.stop_check_at<=clock_timestamp())
+          ORDER BY u.issued_at,u.id LIMIT 32 FOR UPDATE OF u SKIP LOCKED)
+          UPDATE work_turns u SET stop_requested_at=COALESCE(stop_requested_at,clock_timestamp()),stop_check_at=clock_timestamp()+interval '3 seconds' FROM picked p WHERE u.id=p.id RETURNING u.id,u.node_id`,
+          [stoppable],
+        )
+        for (const row of requests.rows)
+          this.socketFor(row.node_id)?.send(
+            encodeControl({ type: 'stopAssignedWork', executionId: row.id }),
+          )
+      }
       const teamActions = [...this.connected]
         .filter(([, ws]) => this.teamActions.has(ws))
         .map(([id]) => id)
@@ -107,12 +124,13 @@ export class NodeGateway {
       const { rows } = await this.db.pool.query<{ id: string; node_id: string }>(
         `WITH check_turns AS (
           UPDATE work_turns SET next_check=clock_timestamp()+interval '5 seconds' WHERE id IN (
-            SELECT id FROM work_turns WHERE status='ready' AND node_id=ANY($2::uuid[])
+            SELECT id FROM work_turns WHERE status='ready' AND NOT EXISTS(SELECT 1 FROM workspaces w WHERE w.id=work_turns.workspace_id AND w.background_paused) AND node_id=ANY($2::uuid[])
             AND (next_check IS NULL OR next_check<=clock_timestamp()) ORDER BY created_at,id LIMIT 32 FOR UPDATE SKIP LOCKED)
           RETURNING id,node_id)
         SELECT id,node_id FROM check_turns UNION ALL
         (SELECT e.id,e.node_id FROM executions e JOIN execution_commands c ON c.execution_id=e.id
-        WHERE c.payload->'action'->>'kind'='prepareOperation' AND
+        JOIN conversations conv ON conv.id=e.conversation_id JOIN workspaces w ON w.id=conv.workspace_id
+        WHERE NOT w.background_paused AND c.payload->'action'->>'kind'='prepareOperation' AND
           ((e.node_id=ANY($1::uuid[]) AND c.payload->'action'->>'route' IS NULL) OR (e.node_id=ANY($3::uuid[]) AND c.payload->'action'->>'route'='team'))
         AND e.task_id IS NOT NULL AND e.state='queued' AND c.first_dispatch IS NULL ORDER BY e.id LIMIT 32)`,
         [online, workers, teamActions],
@@ -150,6 +168,11 @@ export class NodeGateway {
           ...(pairing.binding.teamId && hello.capabilities.includes(teamActionCapability)
             ? [teamActionCapability]
             : []),
+          ...(pairing.binding.teamId &&
+          hello.capabilities.includes(teamWorkCapability) &&
+          hello.capabilities.includes(stopTeamWorkCapability)
+            ? [stopTeamWorkCapability]
+            : []),
           ...(pairing.binding.teamId && hello.capabilities.includes(teamWorkCapability)
             ? [teamWorkCapability]
             : []),
@@ -177,6 +200,7 @@ export class NodeGateway {
       const previous = this.connected.get(hello.nodeId)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
       if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
+      if (negotiated.capabilities.includes(stopTeamWorkCapability)) this.acceptsStops.add(socket)
       if (negotiated.capabilities.includes(teamWorkCapability)) this.workers.add(socket)
       if (negotiated.capabilities.includes(collectionCapability)) this.collectors.add(socket)
       this.connected.set(hello.nodeId, socket)

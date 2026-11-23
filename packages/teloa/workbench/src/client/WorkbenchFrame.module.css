@@ -2131,3 +2131,26 @@
   min-height: var(--teloa-action-inline, 24px);
   line-height: var(--teloa-leading-label, 1.5);
 }
+
+.backgroundControl {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.backgroundControl > span {
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-caption);
+}
+.backgroundControl button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+@media (max-width: 680px) {
+  .backgroundControl {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}

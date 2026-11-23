@@ -1,3 +1,4 @@
+import { backgroundPaused } from '../background-control/index.ts'
 import type { KeyObject } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Context } from 'cordis'
@@ -63,7 +64,8 @@ export async function actionAccess(
       throw new HttpError(403, 'action_access_unavailable')
     if (
       input.mode === 'write' &&
-      (op.reason === 'connection_lost_after_permit' ||
+      ((await backgroundPaused(client, op.workspaceId)) ||
+        op.reason === 'connection_lost_after_permit' ||
         !op.authorized ||
         op.approval !== 'approved' ||
         op.decisionDigest !== op.digest ||

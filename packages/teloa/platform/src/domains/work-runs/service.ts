@@ -1,3 +1,4 @@
+import { backgroundPaused } from '../background-control/index.ts'
 import { randomUUID, type KeyObject } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Context } from 'cordis'
@@ -34,7 +35,7 @@ export class TeamWorkRuns {
         await client.query<TurnState & Binding>(
           `SELECT u.*,n.platform_id AS "platformId",n.owner_id AS "userId",n.workspace_id AS "workspaceId",n.team_id AS "teamId",n.environment_id AS "environmentId",n.node_id AS "nodeId"
         FROM work_turns u JOIN team_environments env ON env.team_id=u.team_id JOIN node_bindings n ON n.environment_id=env.environment_id AND n.team_id=u.team_id AND n.workspace_id=u.workspace_id
-        JOIN work_tasks t ON t.id=u.task_id WHERE u.status='pending' AND t.state NOT IN('paused','completed','cancelled') AND n.revoked_at IS NULL AND n.node_id=ANY($1::uuid[])
+        JOIN work_tasks t ON t.id=u.task_id WHERE u.status='pending' AND NOT EXISTS(SELECT 1 FROM workspaces w WHERE w.id=u.workspace_id AND w.background_paused) AND t.state NOT IN('paused','completed','cancelled') AND n.revoked_at IS NULL AND n.node_id=ANY($1::uuid[])
         ORDER BY u.created_at,u.id LIMIT 1 FOR NO KEY UPDATE OF t,u SKIP LOCKED`,
           [nodes],
         )
@@ -119,7 +120,8 @@ export class TeamWorkRuns {
       ).rows[0]
       if (!row || !checkRequestProof(row.node_key, row.token, 'POST', path, digest, proof))
         throw new HttpError(403, 'turn_proof_rejected')
-      if (row.status === 'queued') throw new HttpError(425, 'turn_not_ready')
+      if (row.status === 'queued' || (await backgroundPaused(client, row.workspace_id)))
+        throw new HttpError(425, 'turn_not_ready')
       if (
         !['ready', 'running'].includes(row.status) ||
         (row.claim_digest && row.claim_digest !== digest)
@@ -179,7 +181,7 @@ export class TeamWorkRuns {
     return this.ctx.database.transaction(async (client) => {
       const turn = (
         await client.query<TurnState & { answer: unknown; owner: string }>(
-          `SELECT u.*,w.owner_id AS owner FROM work_tasks t JOIN work_turns u ON u.task_id=t.id JOIN workspaces w ON w.id=u.workspace_id WHERE u.status='received' AND t.state<>'paused' ORDER BY u.created_at,u.id LIMIT 1 FOR NO KEY UPDATE OF t,u SKIP LOCKED`,
+          `SELECT u.*,w.owner_id AS owner FROM work_tasks t JOIN work_turns u ON u.task_id=t.id JOIN workspaces w ON w.id=u.workspace_id WHERE u.status='received' AND NOT w.background_paused AND t.state<>'paused' ORDER BY u.created_at,u.id LIMIT 1 FOR NO KEY UPDATE OF t,u SKIP LOCKED`,
         )
       ).rows[0]
       if (!turn) return false

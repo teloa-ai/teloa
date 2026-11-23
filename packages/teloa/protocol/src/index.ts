@@ -124,3 +124,8 @@ export {
 } from './records/actions.ts'
 
 export type { AttentionEntry } from './workbench/feed.ts'
+export {
+  backgroundCommand,
+  type BackgroundCommand,
+  type BackgroundStatus,
+} from './records/turns.ts'

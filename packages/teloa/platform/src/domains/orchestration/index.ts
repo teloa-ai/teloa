@@ -1,3 +1,4 @@
+import { backgroundPaused } from '../background-control/index.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { Binding, ControlFrame, ExecutionCommand, PersistentEvent } from '@teloa/protocol/node'
@@ -108,6 +109,12 @@ export async function authorizeOperation(
     }
     if (terminal.has(row.operationState) || row.operationState === 'waiting') return denied
     const issued = row.operationState === 'issued'
+    if (!issued && (await backgroundPaused(client, row.workspaceId))) {
+      await client.query('UPDATE work_operations SET held_by_pause=true WHERE id=$1', [
+        row.operationId,
+      ])
+      return denied
+    }
     if (
       !(issued ? row.lookupAuthorized : row.authorized && row.lookupAuthorized) ||
       freshDigest(row) !== row.digest ||
@@ -286,7 +293,21 @@ export class BackgroundRuntime {
         return { state: 'finished' }
       }
       const wakeAt = new Date(row.expiresAt).getTime()
-      if (row.approval === 'pending') return { state: 'waiting', wakeAt }
+      if (row.approval === 'pending' || (await backgroundPaused(client, row.workspaceId)))
+        return { state: 'waiting', wakeAt }
+      if (row.operationState === 'ready') {
+        const held = await client.query(
+          'UPDATE work_operations SET held_by_pause=false WHERE id=$1 AND held_by_pause RETURNING id',
+          [row.operationId],
+        )
+        if (held.rowCount) {
+          await client.query(
+            'UPDATE execution_commands SET first_dispatch=NULL WHERE execution_id=$1',
+            [executionId],
+          )
+          await client.query("UPDATE executions SET state='queued' WHERE id=$1", [executionId])
+        }
+      }
       if (!stillApproved(row)) {
         await settle(client, row, 'cancelled', 'approval_scope_changed', null)
         return { state: 'finished' }

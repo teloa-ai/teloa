@@ -6,6 +6,7 @@ import { conversationsPlugin } from './domains/conversations/index.ts'
 import { nodesPlugin } from './domains/nodes/index.ts'
 import { executionsPlugin } from './domains/executions/index.ts'
 import { approvalsPlugin } from './domains/approvals/index.ts'
+import { backgroundControlPlugin } from './domains/background-control/index.ts'
 import { filesPlugin } from './domains/files/index.ts'
 import { catalogPlugin, type CatalogOptions } from './domains/catalog/index.ts'
 import { resourcesPlugin } from './domains/resources/index.ts'
@@ -49,6 +50,7 @@ export async function createPlatform(options: {
   ctx.plugin(filesPlugin, options.contentDirectory ? { root: options.contentDirectory } : {})
   ctx.plugin(executionsPlugin)
   ctx.plugin(approvalsPlugin)
+  ctx.plugin(backgroundControlPlugin)
   ctx.plugin(workbenchEventsPlugin)
   if (options.nodeSigningKey) ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
   ctx.plugin(teamAccessPlugin)

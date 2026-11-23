@@ -83,7 +83,7 @@ export class SourceCollection {
       return await ctx.database.transaction(async (client) => {
         if (tick) {
           const rule = await ctx.businessSources.rule(client, owner, team, source, ruleId, true)
-          if (!(await this.schedules.admissible(client, tick, rule.cursor))) return
+          if (!(await this.schedules.admissible(client, tick, rule.cursor, false))) return
         }
         const receipt = await ctx.businessRecords.commitInTransaction(
           client,

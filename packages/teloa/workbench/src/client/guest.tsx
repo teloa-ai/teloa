@@ -43,6 +43,7 @@ const SignedInConversation = lazy(() => import('./conversation/SignedInConversat
 const TeamMarket = lazy(() => import('./TeamMarket.tsx'))
 const TeamDirectory = lazy(() => import('./TeamDirectory.tsx'))
 const TeamSettings = lazy(() => import('./TeamSettings.tsx'))
+const BackgroundControl = lazy(() => import('./work/BackgroundControl.tsx'))
 const AttentionPage = lazy(() => import('./work/AttentionPage.tsx'))
 const BusinessPage = lazy(() => import('./business/BusinessPage.tsx'))
 
@@ -400,6 +401,11 @@ function GuestWorkbench({
             >
               <PanelLeft size={16} />
             </button>
+          )}
+          {account?.principal && (
+            <Suspense fallback={null}>
+              <BackgroundControl owner={account.principal} />
+            </Suspense>
           )}
           <button
             type="button"

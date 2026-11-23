@@ -1,3 +1,4 @@
+import { backgroundPaused } from '../background-control/index.ts'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
@@ -166,6 +167,7 @@ export class RecordPlans {
     fact: BusinessFact,
     route: Route,
     h: TriggerHistory,
+    workspace: string,
   ): Promise<Decision | undefined> {
     if (!h.currentMatches) return skipped('current_condition_false')
     if (h.ambiguous) return optional('source_order_unknown')
@@ -187,6 +189,12 @@ export class RecordPlans {
     if (!period.opened || observed < period.opened || occurred < period.opened)
       return optional('before_plan_activation')
     if (!period.active) return optional('plan_was_paused')
+    const interrupted = await client.query(
+      `SELECT 1 FROM background_pauses WHERE workspace_id=$1 AND
+      (tstzrange(started_at,ended_at,'[)') @> $2::timestamptz OR tstzrange(started_at,ended_at,'[)') @> $3::timestamptz) LIMIT 1`,
+      [workspace, observed, occurred],
+    )
+    if (interrupted.rowCount) return optional('workspace_was_paused')
     if (period.expired) return skipped('source_change_expired')
   }
   private async dispatch(
@@ -208,7 +216,7 @@ export class RecordPlans {
       prior?.factId ?? null,
     )
     if (action === 'automatic') {
-      const gate = await this.automaticGate(client, fact, route, history)
+      const gate = await this.automaticGate(client, fact, route, history, owner.workspace.id)
       if (gate) return gate
     }
     if (action === 'backfill') {
@@ -315,10 +323,10 @@ export class RecordPlans {
         FROM team_resources r JOIN team_versions v ON v.id=r.version_id JOIN teams t ON t.id=r.team_id JOIN workspaces w ON w.id=t.workspace_id
         LEFT JOIN work_plan_cursors c ON c.plan_id=r.id CROSS JOIN LATERAL(
           SELECT id,position,observed_at FROM business_source_facts WHERE team_id=r.team_id AND position>COALESCE(c.position,0) ORDER BY position LIMIT 1) f
-        WHERE r.kind='plan' AND r.enabled AND v.definition->'definition'->>'trigger'='record-changed'
+        WHERE r.kind='plan' AND r.enabled AND NOT w.background_paused AND v.definition->'definition'->>'trigger'='record-changed'
         ORDER BY f.observed_at,r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`)
       ).rows[0]
-      if (!pick) return false
+      if (!pick || (await backgroundPaused(client, pick.workspace))) return false
       const owner = { userId: pick.owner, workspace: { id: pick.workspace } },
         fact = await this.ctx.businessRecords.fact(client, owner, pick.team, pick.fact)
       let result: Decision

@@ -21,3 +21,19 @@ export const controlAssignment = z.strictObject({
 export type WorkBudget = z.infer<typeof workBudget>
 export type WorkCapacity = z.infer<typeof workCapacity>
 export type AssignmentControl = z.infer<typeof controlAssignment>
+export const backgroundCommand = z.strictObject({
+  requestId: z.uuid(),
+  expectedVersion: z.int().positive(),
+  action: z.enum(['pause', 'resume']),
+  reason: z.string().trim().max(2048).default(''),
+})
+export type BackgroundCommand = z.infer<typeof backgroundCommand>
+export interface BackgroundStatus {
+  paused: boolean
+  version: number
+  changedAt: string | null
+  modelCalls: number
+  applications: number
+  sourceReads: number
+  needsReview: number
+}

@@ -67,7 +67,7 @@ export async function performTeamTurn(
       usage = value
     },
   })
-  signal.throwIfAborted()
+  // A driver may finish at the stop boundary. Retain a complete answer in the journal for reconciliation.
   const trimmed = result.trim()
   const json = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed)?.[1] ?? trimmed
   const answer = workAnswer.parse(JSON.parse(json))

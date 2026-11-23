@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { WebSocket } from 'ws'
 import {
   chatCapability,
+  stopTeamWorkCapability,
   operationCapability,
   operationDigest,
   connectionNonce,
@@ -62,6 +63,8 @@ export class TeloaNode {
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
   private workOrigin: URL | undefined
+  private readonly assignedControllers = new Map<string, AbortController>()
+  private canStopAssigned = false
   private applicationOrigin: URL | undefined
   constructor(
     journal: NodeJournal,
@@ -119,7 +122,9 @@ export class TeloaNode {
         ...(this.operationDriver ? [operationCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [teamActionCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [collectionCapability] : []),
-        ...(fileOrigin && this.pairing.binding.teamId ? [teamWorkCapability] : []),
+        ...(fileOrigin && this.pairing.binding.teamId
+          ? [teamWorkCapability, stopTeamWorkCapability]
+          : []),
       ],
     }
     const deadline = setTimeout(() => socket.close(1008, 'pairing_timeout'), 10_000).unref()
@@ -151,6 +156,7 @@ export class TeloaNode {
       this.active = socket
       this.transfers.attach(fileOrigin)
       this.collector.attach(fileOrigin)
+      this.canStopAssigned = challenge.capabilities.includes(stopTeamWorkCapability)
       this.workOrigin = challenge.capabilities.includes(teamWorkCapability) ? fileOrigin : undefined
       this.applicationOrigin = challenge.capabilities.includes(teamActionCapability)
         ? fileOrigin
@@ -297,6 +303,9 @@ export class TeloaNode {
           .finally(() => this.operationJobs.delete(job))
         this.operationJobs.add(job)
       }
+    } else if (frame.type === 'stopAssignedWork') {
+      if (!this.canStopAssigned) throw new ControlError('unsupported_stop_request')
+      this.assignedControllers.get(frame.executionId)?.abort()
     } else if (frame.type === 'operationDenied') {
       this.operations.delete(frame.executionId)
     } else if (frame.type === 'reconcile') {
@@ -319,6 +328,7 @@ export class TeloaNode {
         const id = frame.executionId,
           controller = new AbortController()
         this.jobs.set(id, controller)
+        this.assignedControllers.set(id, controller)
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10 * 60 * 1000)])
         const job = performTeamTurn(
           this.workOrigin,
@@ -338,6 +348,7 @@ export class TeloaNode {
             ),
           )
           .finally(() => {
+            this.assignedControllers.delete(id)
             this.jobs.delete(id)
             this.operationJobs.delete(job)
           })

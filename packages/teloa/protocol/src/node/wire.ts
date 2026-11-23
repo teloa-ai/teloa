@@ -17,6 +17,7 @@ export const protocolVersion = 1
 export const chatCapability = 'assistant-chat'
 export const operationCapability = 'approved-tool'
 export const teamActionCapability = 'team-application'
+export const stopTeamWorkCapability = 'stop-assigned-work'
 const id = z.uuid()
 const nonce = z.string().regex(/^[A-Za-z0-9_-]{43}$/u)
 const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/u)
@@ -165,6 +166,7 @@ const snapshot = z.strictObject({
   lastSeq: z.int().nonnegative(),
 })
 const controlFrame = z.union([
+  z.strictObject({ type: z.literal('stopAssignedWork'), executionId: id }),
   collectionNotice,
   fileOfferSchema,
   fileReadSchema,

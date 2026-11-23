@@ -336,6 +336,13 @@ const migrations = [
     JOIN team_employees p ON p.id=b.employee_id AND p.team_id=b.team_id JOIN business_record_index r ON a.record_id=r.id AND r.team_id=b.team_id
     CROSS JOIN LATERAL(SELECT EXISTS(SELECT 1 FROM business_record_grants rg WHERE rg.team_id=b.team_id AND rg.employee_id=p.id
       AND rg.record_type_id=r.record_type_id AND (rg.source_id IS NULL OR rg.source_id=r.source_id) AND rg.revoked_at IS NULL) AS record_readable) access;`,
+  `ALTER TABLE workspaces ADD COLUMN background_paused boolean NOT NULL DEFAULT false, ADD COLUMN background_version integer NOT NULL DEFAULT 1, ADD COLUMN background_changed_at timestamptz;
+   CREATE TABLE background_pauses(id uuid PRIMARY KEY,workspace_id uuid NOT NULL REFERENCES workspaces,started_at timestamptz NOT NULL,ended_at timestamptz);
+   CREATE UNIQUE INDEX active_background_pause ON background_pauses(workspace_id) WHERE ended_at IS NULL;
+   CREATE INDEX background_pause_periods ON background_pauses(workspace_id,started_at,ended_at);
+   CREATE TABLE background_decisions(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,digest text NOT NULL,action text NOT NULL,actor uuid NOT NULL REFERENCES deployment_users,reason text NOT NULL,receipt jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),PRIMARY KEY(workspace_id,request_id));
+   ALTER TABLE work_turns ADD COLUMN stop_requested_at timestamptz, ADD COLUMN stop_check_at timestamptz;
+   ALTER TABLE work_operations ADD COLUMN held_by_pause boolean NOT NULL DEFAULT false;`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -1,3 +1,4 @@
+import { backgroundPaused } from '../background-control/index.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { SourceScheduleInput } from '@teloa/protocol'
@@ -120,8 +121,15 @@ export class CollectionSchedules {
         WHERE t.rule_id=$1 AND (t.state IN ('queued','reading') OR (t.state='delegated' AND j.state='waiting')) LIMIT 1`,
         [ruleId],
       )
-      const reason =
-        !schedule.enabled || schedule.revision !== revision
+      const scope = (
+        await client.query<{ workspace: string }>(
+          'SELECT t.workspace_id AS workspace FROM business_sync_rules r JOIN business_sources s ON s.id=r.source_id JOIN teams t ON t.id=s.team_id WHERE r.id=$1',
+          [ruleId],
+        )
+      ).rows[0]!
+      const reason = (await backgroundPaused(client, scope.workspace))
+        ? 'workspace_paused'
+        : !schedule.enabled || schedule.revision !== revision
           ? 'schedule_changed'
           : pending.rowCount
             ? 'read_already_pending'
@@ -138,8 +146,9 @@ export class CollectionSchedules {
     return (
       await this.db.pool.query<CollectionTick>(
         `WITH candidate AS (
-        SELECT workflow_id FROM business_collection_ticks WHERE state='queued' OR (state='reading' AND lease_until<clock_timestamp())
-        ORDER BY created_at,workflow_id LIMIT 1 FOR UPDATE SKIP LOCKED), reserved AS(
+        SELECT t.workflow_id FROM business_collection_ticks t JOIN business_sync_rules r ON r.id=t.rule_id JOIN business_sources s ON s.id=r.source_id JOIN teams tm ON tm.id=s.team_id JOIN workspaces w ON w.id=tm.workspace_id
+        WHERE NOT w.background_paused AND (t.state='queued' OR (t.state='reading' AND t.lease_until<clock_timestamp()))
+        ORDER BY t.created_at,t.workflow_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED), reserved AS(
         UPDATE business_collection_ticks t SET state='reading',lease_id=$1,lease_until=clock_timestamp()+interval '45 seconds'
         FROM candidate c WHERE c.workflow_id=t.workflow_id RETURNING t.*)
       SELECT ` +
@@ -150,7 +159,16 @@ export class CollectionSchedules {
       )
     ).rows[0]
   }
-  async admissible(client: PoolClient, tick: CollectionTick, cursor: string | null) {
+  async admissible(
+    client: PoolClient,
+    tick: CollectionTick,
+    cursor: string | null,
+    starting = true,
+  ) {
+    if (starting && (await backgroundPaused(client, tick.workspaceId, false))) {
+      await this.finish(client, tick, 'skipped', null, 'workspace_paused')
+      return false
+    }
     const row = (
       await client.query<{ enabled: boolean; current: number; revision: number }>(
         `SELECT s.enabled,s.revision AS current,t.revision FROM business_collection_ticks t JOIN business_collection_schedules s ON s.rule_id=t.rule_id
