@@ -144,7 +144,7 @@ export async function nextConversationAuxiliary(ctx: Context, c: PoolClient) {
       workspace: string
       role: string
     }>(`SELECT q.message_id AS id,v.id AS "conversationId",v.owner_id AS owner,v.workspace_id AS workspace,m.role
-    FROM conversation_model_triggers q JOIN conversation_messages m ON m.id=q.message_id JOIN conversations v ON v.id=m.conversation_id
+    FROM conversation_model_triggers q JOIN conversation_messages m ON m.id=q.message_id JOIN main_conversations v ON v.id=m.conversation_id
     ORDER BY q.position LIMIT 1 FOR UPDATE OF q SKIP LOCKED`)
   ).rows[0]
   if (!item) return

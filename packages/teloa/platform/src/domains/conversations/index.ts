@@ -10,7 +10,7 @@ export async function requireConversation(
   id: string,
 ) {
   const row = await client.query(
-    'SELECT id FROM conversations WHERE id::text=$1 AND owner_id=$2 AND workspace_id=$3',
+    'SELECT id FROM main_conversations WHERE id::text=$1 AND owner_id=$2 AND workspace_id=$3',
     [id, scope.userId, scope.workspace.id],
   )
   if (!row.rowCount) throw new HttpError(404, 'conversation_not_found')
@@ -22,7 +22,7 @@ export async function saveExecutionMessage(
     id: string
     workspaceId: string
     conversationId: string
-    executionId: string
+    executionId: string | null
     role: 'user' | 'assistant'
     text: string
   },
@@ -67,7 +67,7 @@ export const conversationsPlugin = {
         `SELECT c.id,c.created_at AS "createdAt",c.is_primary_assistant AS "isPrimary",
           COALESCE((SELECT a.content#>>'{}' FROM conversation_assistance a WHERE a.conversation_id=c.id AND a.purpose='title'),
              (SELECT left(m.body,80) FROM conversation_messages m WHERE m.conversation_id=c.id AND m.role='user' ORDER BY m.sequence LIMIT 1)) AS title
-          FROM conversations c WHERE c.owner_id=$1 AND c.workspace_id=$2 ORDER BY c.created_at DESC,c.id`,
+          FROM main_conversations c WHERE c.owner_id=$1 AND c.workspace_id=$2 ORDER BY c.created_at DESC,c.id`,
         [scope.userId, scope.workspace.id],
       )
       return { conversations: result.rows }
@@ -91,7 +91,7 @@ export const conversationsPlugin = {
       )
       const suggestion = (
         await ctx.database.pool.query<{ content: string[]; anchor: string }>(
-          `SELECT a.content,a.anchor FROM conversation_assistance a JOIN conversations v ON v.id=a.conversation_id JOIN workspace_model_settings s ON s.workspace_id=v.workspace_id
+          `SELECT a.content,a.anchor FROM conversation_assistance a JOIN main_conversations v ON v.id=a.conversation_id JOIN workspace_model_settings s ON s.workspace_id=v.workspace_id
          WHERE a.conversation_id=$1 AND a.purpose='suggestions' AND (s.preferences->>'suggestions')::boolean
          AND a.anchor=(SELECT id FROM conversation_messages WHERE conversation_id=$1 ORDER BY sequence DESC LIMIT 1)`,
           [params.id],

@@ -76,7 +76,8 @@ export async function readPersonalModel(
   accountId: string,
   signal: AbortSignal,
 ) {
-  if (!origin || pairing.binding.teamId) throw new NodeModelError('node_model_capability_required')
+  if (!origin || (pairing.binding.teamId && !command.questionOnly))
+    throw new NodeModelError('node_model_capability_required')
   const keys = await scopedKey()
   try {
     const sealed = await requestNodeInput(

@@ -50,7 +50,7 @@
 ## 8. R08 官方入口与工作台联验
 
 - [ ] 8.1 接入外部 API 和 SDK。用两个调用方查相同工作号，验证身份与限额、幂等受理、直接交付和需本人验收两种开放时点、旧版补取及签名回调重投。[按版本交付](specs/versioned-work-delivery/spec.md)
-- [ ] 8.2 完成网页语音、助手小窗与无工具侧聊。从手机录音、修改、取消各做一次，验证原音处置和原草稿。从终端发起侧聊，关闭再打开并仅选一段带回。检查工具执行次数为零。[R08 验收](../../../docs/architecture/foundation/a7-refactor-plan/entrypoints.md)
+- [ ] 8.2 完成网页语音、助手小窗与无工具侧聊。从手机录音、修改、取消各做一次，验证原音处置和原草稿。从终端发起侧聊，关闭再打开并仅选一段带回。检查工具执行次数为零。[R08 验收](../../../docs/architecture/foundation/a7-refactor-plan/entrypoints.md) · [消息和文件选段实测](verification.md#2026-11-23--r08-从消息与文件发起私人侧聊)
 - [ ] 8.3 接收[逐页变更](../migrate-workbench-interface/tasks.md)按 53 行登记的来源、截图、真实回执和条件入口状态。独立核对五项日常工作在桌面键盘与手机读屏均可完成，记录工作台构建与平台可独立启动、十种语言和首屏实测。[页面交接](../../../docs/architecture/foundation/a7-refactor-plan/workbench-handoffs.md)
 
 ## 9. R09 正式社区版交付

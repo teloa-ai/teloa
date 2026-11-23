@@ -32,7 +32,7 @@ export function withRuntimeModel<T>(
 }
 
 export const personalModelPlugin = {
-  inject: ['http', 'database', 'workspaceModels', 'credentials'],
+  inject: ['http', 'database', 'workspaceModels', 'credentials', 'teamAccess'],
   apply(ctx: Context, options: { key: KeyObject }) {
     ctx.http.route(ctx, 'POST', '/node/executions/:id/model', ({ request, params }) =>
       personalInput(
@@ -45,8 +45,12 @@ export const personalModelPlugin = {
           if (!row.model) throw new HttpError(404, 'execution_model_unconfigured')
           const owner = { userId: row.owner, workspace: { id: row.workspace } },
             accountId = row.model
-          const settings = await ctx.workspaceModels.resolve(c, owner, accountId)
-          return withRuntimeModel(ctx.credentials, c, owner, null, settings, (model) =>
+          const settings =
+            row.team && row.employee
+              ? (await ctx.teamAccess.employeeAccounts(c, owner, row.team, row.employee, accountId))
+                  .model
+              : await ctx.workspaceModels.resolve(c, owner, accountId)
+          return withRuntimeModel(ctx.credentials, c, owner, row.team, settings, (model) =>
             sealScopedInput(recipient, personalModelInput, {
               executionId: params.id!,
               conversationId: row.conversation,

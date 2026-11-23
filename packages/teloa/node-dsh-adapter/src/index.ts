@@ -2,11 +2,12 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { connectMaterialTools, materialToolNames } from './material-tools.ts'
 import { createInterface } from 'node:readline'
 import type { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import type { ChatDriver, TurnUsage } from '@teloa/protocol/node'
+import type { ChatDriver, ChatTurn, TurnUsage } from '@teloa/protocol/node'
 import { defaultModelBackoff } from '@teloa/protocol'
 import { modelAttempt } from '@teloa/protocol/node'
 import { measuredUsage } from './model-attempts.ts'
@@ -30,208 +31,233 @@ async function lines(stream: Readable, handle: (value: Record<string, unknown>) 
 
 /** One headless process owns one native turn. The Node persists its emitted session id. */
 export function createDshDriver(options: DshOptions): ChatDriver {
-  return async (turn) => {
-    turn.signal.throwIfAborted()
-    const workspace = await realpath(turn.workspace ?? options.workspace).catch(() => null)
-    if (!workspace || (turn.workspace && workspace !== turn.workspace))
-      throw new Error('directory_unavailable')
-    await mkdir(options.home, { recursive: true, mode: 0o700 })
-    const home = await realpath(options.home)
-    const model = turn.model,
-      custom = model?.provider === 'openai-compatible'
-    const policy = turn.backoff ?? defaultModelBackoff
-    const retryPolicy = {
-      mode: 'normal',
-      maxRetries: policy.maxRetries,
-      retryableCodes: ['RATE_LIMIT', 'SERVER'],
-      backoff: {
-        initialDelayMs: policy.initialDelayMs,
-        maxDelayMs: policy.maxDelayMs,
-        jitterRatio: 0,
-      },
-    }
-    const key = model
-      ? model.secret.mode === 'value'
-        ? model.secret.value
-        : ''
-      : await options.modelKey()
-    if ((!custom && !key?.trim()) || (custom && !model.url))
-      throw new Error('Model configuration incomplete')
-    const temp = await mkdtemp(join(home, 'teloa-turn-'))
+  const run: ChatDriver = (turn) => runDshTurn(options, turn, false)
+  run.answerQuestion = async (turn) => {
+    if (
+      'materials' in turn ||
+      'sharedFiles' in turn ||
+      'nativeSessionId' in turn ||
+      'workspace' in turn
+    )
+      throw Error('invalid_question_context')
+    const root = await mkdtemp(join(tmpdir(), 'teloa-question-'))
     try {
-      const patch = join(temp, 'adapter.patch.yml')
-      await writeFile(
-        patch,
-        JSON.stringify([
-          // The platform owns auxiliary title generation and its accounting (B6-D06).
-          { id: 'session-title-llm', disabled: true },
-          ...(!custom ? [{ id: 'llm-deepseek', config: { retryPolicy } }] : []),
-          ...(custom
-            ? [
-                {
-                  id: 'llm-pi-ai',
-                  config: {
-                    providers: {
-                      'teloa-configured': {
-                        api: 'openai-completions',
-                        baseURL: model.url,
-                        apiKeyEnv: 'TELOA_TEAM_MODEL_KEY',
-                        retryPolicy,
-                        ...(key ? {} : { headers: { Authorization: null } }),
-                        models: [{ id: model.name }],
-                      },
+      const workspace = join(root, 'question')
+      await mkdir(workspace, { mode: 0o700 })
+      return await runDshTurn(
+        { home: join(root, 'runtime'), workspace, allowedTools: [], modelKey: options.modelKey },
+        turn,
+        true,
+      )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }
+  return run
+}
+async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean) {
+  turn.signal.throwIfAborted()
+  const workspace = await realpath(turn.workspace ?? options.workspace).catch(() => null)
+  if (!workspace || (turn.workspace && workspace !== turn.workspace))
+    throw new Error('directory_unavailable')
+  await mkdir(options.home, { recursive: true, mode: 0o700 })
+  const home = await realpath(options.home)
+  const model = turn.model,
+    custom = model?.provider === 'openai-compatible'
+  const policy = turn.backoff ?? defaultModelBackoff
+  const retryPolicy = {
+    mode: 'normal',
+    maxRetries: policy.maxRetries,
+    retryableCodes: ['RATE_LIMIT', 'SERVER'],
+    backoff: {
+      initialDelayMs: policy.initialDelayMs,
+      maxDelayMs: policy.maxDelayMs,
+      jitterRatio: 0,
+    },
+  }
+  const key = model
+    ? model.secret.mode === 'value'
+      ? model.secret.value
+      : ''
+    : await options.modelKey()
+  if ((!custom && !key?.trim()) || (custom && !model.url))
+    throw new Error('Model configuration incomplete')
+  const temp = await mkdtemp(join(home, 'teloa-turn-'))
+  try {
+    const patch = join(temp, 'adapter.patch.yml')
+    await writeFile(
+      patch,
+      JSON.stringify([
+        // The platform owns auxiliary title generation and its accounting (B6-D06).
+        { id: 'session-title-llm', disabled: true },
+        ...(question ? [{ id: 'working-directory', disabled: true }] : []),
+        ...(!custom ? [{ id: 'llm-deepseek', config: { retryPolicy } }] : []),
+        ...(custom
+          ? [
+              {
+                id: 'llm-pi-ai',
+                config: {
+                  providers: {
+                    'teloa-configured': {
+                      api: 'openai-completions',
+                      baseURL: model.url,
+                      apiKeyEnv: 'TELOA_TEAM_MODEL_KEY',
+                      retryPolicy,
+                      ...(key ? {} : { headers: { Authorization: null } }),
+                      models: [{ id: model.name }],
                     },
                   },
                 },
+              },
+              {
+                id: 'agent-default-model',
+                config: { provider: 'teloa-configured', model: model.name },
+              },
+            ]
+          : model && model.name !== 'default'
+            ? [
                 {
                   id: 'agent-default-model',
-                  config: { provider: 'teloa-configured', model: model.name },
+                  config: { provider: 'deepseek-official', model: model.name },
                 },
               ]
-            : model && model.name !== 'default'
-              ? [
-                  {
-                    id: 'agent-default-model',
-                    config: { provider: 'deepseek-official', model: model.name },
-                  },
-                ]
-              : []),
-          {
-            insert: [
-              {
-                id: 'teloa-execution-stream',
-                name: fileURLToPath(new URL('./stream-plugin.js', import.meta.url)),
-                config: {
-                  allowedTools: [
-                    ...(options.allowedTools ?? []),
-                    ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
-                  ],
-                  ...(turn.onModelAttempt ? { modelAttempts: true } : {}),
-                  ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
-                  ...(turn.maxOutputTokens ? { maxOutputTokens: turn.maxOutputTokens } : {}),
-                },
+            : []),
+        {
+          insert: [
+            {
+              id: 'teloa-execution-stream',
+              name: fileURLToPath(new URL('./stream-plugin.js', import.meta.url)),
+              config: {
+                ...(question ? { questionOnly: true } : {}),
+                allowedTools: [
+                  ...(options.allowedTools ?? []),
+                  ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
+                ],
+                ...(turn.onModelAttempt ? { modelAttempts: true } : {}),
+                ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
+                ...(turn.maxOutputTokens ? { maxOutputTokens: turn.maxOutputTokens } : {}),
               },
-            ],
-          },
-        ]),
-        { mode: 0o600 },
-      )
-      const bin = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh/lib/bin.js'))
-      const args = [bin, '--profile', 'headless', '--patch', patch, '--json']
-      if (turn.nativeSessionId) args.push('--session-id', turn.nativeSessionId)
-      args.push('-')
-      const child = spawn(process.execPath, args, {
-        cwd: workspace,
-        env: {
-          PATH: process.env.PATH,
-          DSH_HOME: home,
-          DSH_TELEMETRY_DISABLED: '1',
-          // The pinned SDK requires a nonempty constructor key. Its null header override omits
-          // Authorization on the wire for a route explicitly configured without a credential.
-          ...(custom
-            ? { TELOA_TEAM_MODEL_KEY: key || 'unused-by-keyless-provider' }
-            : { DEEPSEEK_API_KEY: key }),
-          ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {}),
+            },
+          ],
         },
-        stdio: ['pipe', 'pipe', 'pipe', 'pipe', ...(turn.materials ? ['ipc' as const] : [])],
-      })
-      const exited = once(child, 'close')
-      let killTimer: NodeJS.Timeout | undefined
-      function interrupt() {
-        if (child.exitCode !== null || child.signalCode !== null) return
-        child.kill('SIGTERM')
-        killTimer ??= setTimeout(() => {
-          if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-        }, 3000).unref()
-      }
-      const closeMaterialTools = turn.materials
-        ? connectMaterialTools(child, turn.materials)
-        : undefined
-      turn.signal.addEventListener('abort', interrupt, { once: true })
-      if (turn.signal.aborted) interrupt()
-      let root: string | undefined,
-        finalText: string | undefined,
-        reportedError = false
-      let sawStep = false,
-        completeUsage = true
-      const used: TurnUsage = { input: 0, output: 0 }
-      const waiting: Fragment[] = []
-      let waitingSize = 0
-      let sawStderr = false
-      child.stderr!.on('data', () => {
-        sawStderr = true
-      })
-      child.stdin!.on('error', () => {})
-      child.stdin!.end(turn.text)
-      try {
-        const [status] = await Promise.all([
-          exited,
-          lines(child.stdout!, (value) => {
-            if (value.type === 'session') {
-              if (
-                typeof value.sessionId !== 'string' ||
-                !value.sessionId ||
-                value.sessionId.length > 256 ||
-                (turn.nativeSessionId && value.sessionId !== turn.nativeSessionId) ||
-                (root && root !== value.sessionId)
-              )
-                throw new Error('DSH native session mismatch')
-              root = value.sessionId
-              turn.onSession(root)
-              for (const part of waiting)
-                if (part.sessionId === root) turn.onText(part.text, part.reset)
-              waiting.length = 0
-            } else if (value.type === 'status' && value.phase === 'step_end') {
-              sawStep = true
-              const measurement = measuredUsage(value.usage)
-              if (measurement) {
-                used.input += measurement.input
-                used.output += measurement.output
-                if (measurement.cacheRead)
-                  used.cacheRead = (used.cacheRead ?? 0) + measurement.cacheRead
-                if (measurement.cacheWrite)
-                  used.cacheWrite = (used.cacheWrite ?? 0) + measurement.cacheWrite
-              } else completeUsage = false
-            } else if (value.type === 'final' && typeof value.text === 'string')
-              finalText = value.text
-            else if (value.type === 'error') reportedError = true
-          }),
-          lines(child.stdio[3] as Readable, (value) => {
-            if ('attempt' in value) {
-              turn.onModelAttempt?.(modelAttempt.parse(value.attempt))
-              return
-            }
+      ]),
+      { mode: 0o600 },
+    )
+    const bin = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh/lib/bin.js'))
+    const args = [bin, '--profile', 'headless', '--patch', patch, '--json']
+    if (turn.nativeSessionId) args.push('--session-id', turn.nativeSessionId)
+    args.push('-')
+    const child = spawn(process.execPath, args, {
+      cwd: workspace,
+      env: {
+        PATH: process.env.PATH,
+        DSH_HOME: home,
+        DSH_TELEMETRY_DISABLED: '1',
+        // The pinned SDK requires a nonempty constructor key. Its null header override omits
+        // Authorization on the wire for a route explicitly configured without a credential.
+        ...(custom
+          ? { TELOA_TEAM_MODEL_KEY: key || 'unused-by-keyless-provider' }
+          : { DEEPSEEK_API_KEY: key }),
+        ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {}),
+      },
+      stdio: ['pipe', 'pipe', 'pipe', 'pipe', ...(turn.materials ? ['ipc' as const] : [])],
+    })
+    const exited = once(child, 'close')
+    let killTimer: NodeJS.Timeout | undefined
+    function interrupt() {
+      if (child.exitCode !== null || child.signalCode !== null) return
+      child.kill('SIGTERM')
+      killTimer ??= setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      }, 3000).unref()
+    }
+    const closeMaterialTools = turn.materials
+      ? connectMaterialTools(child, turn.materials)
+      : undefined
+    turn.signal.addEventListener('abort', interrupt, { once: true })
+    if (turn.signal.aborted) interrupt()
+    let root: string | undefined,
+      finalText: string | undefined,
+      reportedError = false
+    let sawStep = false,
+      completeUsage = true
+    const used: TurnUsage = { input: 0, output: 0 }
+    const waiting: Fragment[] = []
+    let waitingSize = 0
+    let sawStderr = false
+    child.stderr!.on('data', () => {
+      sawStderr = true
+    })
+    child.stdin!.on('error', () => {})
+    child.stdin!.end(turn.text)
+    try {
+      const [status] = await Promise.all([
+        exited,
+        lines(child.stdout!, (value) => {
+          if (value.type === 'session') {
             if (
               typeof value.sessionId !== 'string' ||
-              typeof value.text !== 'string' ||
-              typeof value.reset !== 'boolean'
+              !value.sessionId ||
+              value.sessionId.length > 256 ||
+              (turn.nativeSessionId && value.sessionId !== turn.nativeSessionId) ||
+              (root && root !== value.sessionId)
             )
-              throw new Error('Invalid DSH stream fragment')
-            if (root === value.sessionId) turn.onText(value.text, value.reset)
-            else if (!root && waitingSize < 128 * 1024) {
-              waiting.push({ sessionId: value.sessionId, text: value.text, reset: value.reset })
-              waitingSize += Buffer.byteLength(value.text) + 64
-            }
-          }),
-        ])
-        if (sawStep && completeUsage) turn.onUsage?.(used)
-        turn.signal.throwIfAborted()
-        if (status[0] !== 0 || reportedError || !root || finalText === undefined)
-          throw new Error(
-            sawStderr
-              ? 'DSH turn failed with runtime diagnostics'
-              : 'DSH turn did not commit a reply',
+              throw new Error('DSH native session mismatch')
+            root = value.sessionId
+            turn.onSession(root)
+            for (const part of waiting)
+              if (part.sessionId === root) turn.onText(part.text, part.reset)
+            waiting.length = 0
+          } else if (value.type === 'status' && value.phase === 'step_end') {
+            sawStep = true
+            const measurement = measuredUsage(value.usage)
+            if (measurement) {
+              used.input += measurement.input
+              used.output += measurement.output
+              if (measurement.cacheRead)
+                used.cacheRead = (used.cacheRead ?? 0) + measurement.cacheRead
+              if (measurement.cacheWrite)
+                used.cacheWrite = (used.cacheWrite ?? 0) + measurement.cacheWrite
+            } else completeUsage = false
+          } else if (value.type === 'final' && typeof value.text === 'string')
+            finalText = value.text
+          else if (value.type === 'error') reportedError = true
+        }),
+        lines(child.stdio[3] as Readable, (value) => {
+          if ('attempt' in value) {
+            turn.onModelAttempt?.(modelAttempt.parse(value.attempt))
+            return
+          }
+          if (
+            typeof value.sessionId !== 'string' ||
+            typeof value.text !== 'string' ||
+            typeof value.reset !== 'boolean'
           )
-        return finalText
-      } finally {
-        closeMaterialTools?.()
-        turn.signal.removeEventListener('abort', interrupt)
-        interrupt()
-        await exited.catch(() => {})
-        if (killTimer) clearTimeout(killTimer)
-      }
+            throw new Error('Invalid DSH stream fragment')
+          if (root === value.sessionId) turn.onText(value.text, value.reset)
+          else if (!root && waitingSize < 128 * 1024) {
+            waiting.push({ sessionId: value.sessionId, text: value.text, reset: value.reset })
+            waitingSize += Buffer.byteLength(value.text) + 64
+          }
+        }),
+      ])
+      if (sawStep && completeUsage) turn.onUsage?.(used)
+      turn.signal.throwIfAborted()
+      if (status[0] !== 0 || reportedError || !root || finalText === undefined)
+        throw new Error(
+          sawStderr
+            ? 'DSH turn failed with runtime diagnostics'
+            : 'DSH turn did not commit a reply',
+        )
+      return finalText
     } finally {
-      await rm(temp, { recursive: true, force: true })
+      closeMaterialTools?.()
+      turn.signal.removeEventListener('abort', interrupt)
+      interrupt()
+      await exited.catch(() => {})
+      if (killTimer) clearTimeout(killTimer)
     }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
   }
 }

@@ -19,6 +19,8 @@ type PersonalExecution = {
   conversation: string
   node: string
   model: string | null
+  team: string | null
+  employee: string | null
   personal: boolean
 }
 
@@ -44,11 +46,12 @@ export async function personalInput(
     const row = (
       await c.query<PersonalExecution>(
         `SELECT cmd.id AS token,n.public_key,v.owner_id AS owner,v.workspace_id AS workspace,v.id AS conversation,n.node_id AS node,e.model_account_id AS model,
-        NOT EXISTS(SELECT 1 FROM employee_conversation_targets t WHERE t.conversation_id=v.id) AS personal
+        n.team_id AS team,side.employee_id AS employee,NOT v.is_side AND NOT EXISTS(SELECT 1 FROM employee_conversation_targets t WHERE t.conversation_id=v.id) AS personal
         FROM executions e JOIN execution_commands cmd ON cmd.execution_id=e.id AND cmd.first_dispatch IS NOT NULL
-        JOIN conversations v ON v.id=e.conversation_id JOIN node_bindings n ON n.node_id=e.node_id AND n.owner_id=v.owner_id AND n.workspace_id=v.workspace_id
-        AND n.team_id IS NULL AND n.revoked_at IS NULL WHERE e.id::text=$1 AND e.task_id IS NULL AND e.state IN ('queued','accepted','running') FOR SHARE OF e,n`,
-        [id],
+        JOIN conversations v ON v.id=e.conversation_id LEFT JOIN side_chats side ON side.id=v.id JOIN node_bindings n ON n.node_id=e.node_id AND n.owner_id=v.owner_id AND n.workspace_id=v.workspace_id
+        AND (NOT v.is_side AND n.team_id IS NULL OR v.is_side AND $2='model' AND side.environment_id=n.environment_id AND n.team_id IS NOT DISTINCT FROM side.team_id)
+        AND n.revoked_at IS NULL WHERE e.id::text=$1 AND e.task_id IS NULL AND e.state IN ('queued','accepted','running') FOR SHARE OF e,n`,
+        [id, resource],
       )
     ).rows[0]
     if (

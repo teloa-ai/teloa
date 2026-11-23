@@ -6,6 +6,7 @@
 - 从市场导入团队、绑定本团队的账号或授予员工工具权限，见[团队准备操作说明](teams/team-preparation.md)。
 - 在对话输入框选择业务团队、电脑或容器，再选实际目录，见[为对话选择团队和项目目录](teams/conversation-environments.md)。
 - 从对话右侧打开所选机器上的文件、预览或下载固定版本，见[浏览所选环境的文件](teams/environment-files.md)。
+- 在原对话或打开的文件上选段提问，见[找回私人侧聊并分享选段](teams/side-chats.md)。
 - 从团队进入项目、调整负责人或直接交办任务，见[项目成员、负责人和交办任务](teams/projects.md)。
 - 交给另一团队复核并从原记录查看成果，见[跨团队交接](teams/cross-team-handoffs.md)。
 - 创建跨团队协作群、核对员工可见的历史和撤回附件，见[使用协作群](teams/group-discussions.md)。

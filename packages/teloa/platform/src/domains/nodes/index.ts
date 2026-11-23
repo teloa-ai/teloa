@@ -3,6 +3,8 @@ import type { KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import {
   chatCapability,
+  questionCapability,
+  questionModelCapability,
   workspaceCapability,
   workingFileCapability,
   exactFilePathCapability,
@@ -63,6 +65,8 @@ export class NodeGateway {
   private readonly personalModels = new WeakSet<WebSocket>()
   private readonly modelAttempts = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
+  private readonly questions = new WeakSet<WebSocket>()
+  private readonly questionModels = new WeakSet<WebSocket>()
   private readonly acceptsStops = new WeakSet<WebSocket>()
   private readonly workers = new WeakSet<WebSocket>()
   private readonly handoffFiles = new WeakSet<WebSocket>()
@@ -112,6 +116,10 @@ export class NodeGateway {
   }
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
+  }
+  supportsQuestion(nodeId: string, model = false) {
+    const socket = this.socketFor(nodeId)
+    return !!socket && this.questions.has(socket) && (!model || this.questionModels.has(socket))
   }
   supportsWorkspace(nodeId: string) {
     return this.directories.supported(this.socketFor(nodeId))
@@ -241,6 +249,14 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(hello.capabilities.includes(questionCapability)
+            ? [
+                questionCapability,
+                ...(hello.capabilities.includes(questionModelCapability)
+                  ? [questionModelCapability]
+                  : []),
+              ]
+            : []),
           ...(hello.capabilities.includes(workingFileCapability)
             ? [
                 workingFileCapability,
@@ -310,6 +326,8 @@ export class NodeGateway {
         throw new ControlError('node_pairing_revoked')
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
+      if (negotiated.capabilities.includes(questionCapability)) this.questions.add(socket)
+      if (negotiated.capabilities.includes(questionModelCapability)) this.questionModels.add(socket)
       if (negotiated.capabilities.includes(workingFileCapability))
         this.workingFiles.enable(
           socket,
@@ -389,6 +407,8 @@ export class NodeGateway {
       this.personalModels.has(socket),
       this.modelAttempts.has(socket),
       this.directories.supported(socket),
+      this.questions.has(socket),
+      this.questionModels.has(socket),
     )
     if (
       frame?.type === 'command' &&

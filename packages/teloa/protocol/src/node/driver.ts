@@ -23,4 +23,10 @@ export interface ChatTurn {
   onSession: (nativeSessionId: string) => void
   onText: (delta: string, reset?: boolean) => void
 }
-export type ChatDriver = (turn: ChatTurn) => Promise<string>
+export type QuestionTurn = Omit<
+  ChatTurn,
+  'workspace' | 'nativeSessionId' | 'materials' | 'sharedFiles'
+>
+export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
+  answerQuestion?: (turn: QuestionTurn) => Promise<string>
+}

@@ -12,7 +12,7 @@ export async function selection(
 ) {
   // Acquire the parent lock in its own statement so the following snapshot sees a concurrent change.
   const locked = await client.query(
-    'SELECT id FROM conversations WHERE id::text=$1 AND owner_id=$2 AND workspace_id=$3 FOR ' +
+    'SELECT id FROM main_conversations WHERE id::text=$1 AND owner_id=$2 AND workspace_id=$3 FOR ' +
       (lock === 'change' ? 'UPDATE' : 'SHARE'),
     [conversation, owner.userId, owner.workspace.id],
   )
@@ -26,7 +26,7 @@ export async function selection(
     }>(
       `SELECT coalesce(p.revision,0) AS revision,employee.team_id IS NOT NULL AS fixed,coalesce(employee.team_id,p.team_id) AS "teamId",
      CASE WHEN employee.team_id IS NULL THEN p.environment_id ELSE employee.environment_id END AS "environmentId"
-     FROM conversations c LEFT JOIN conversation_places p ON p.conversation_id=c.id
+     FROM main_conversations c LEFT JOIN conversation_places p ON p.conversation_id=c.id
      LEFT JOIN LATERAL(SELECT team_id,environment_id FROM employee_conversation_targets WHERE conversation_id=c.id LIMIT 1) employee ON true
      WHERE c.id=$1`,
       [conversation],

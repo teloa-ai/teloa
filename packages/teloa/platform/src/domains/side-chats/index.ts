@@ -1,0 +1,109 @@
+import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
+import { openSideChat, returnSideText, sideQuestion, type SideQuestion } from '@teloa/protocol'
+import { HttpError, jsonBody } from '../http/index.ts'
+import type { TeamScope } from '../teams/index.ts'
+import { listSides, openSide, returnText, sideCursor, sideHistory, sideRow } from './store.ts'
+
+async function ask(
+  ctx: Context,
+  owner: TeamScope,
+  parent: string,
+  id: string,
+  input: SideQuestion,
+) {
+  const read = (c: PoolClient) => sideRow(c, owner, parent, id)
+  const side = await ctx.database.transaction(read)
+  const run = await ctx.executions.start(
+    owner,
+    id,
+    input.requestId,
+    input.text,
+    side.environmentId,
+    null,
+    async (c, model) => {
+      const target = await ctx.nodes.registry.boundTarget(c, owner, side.environmentId, side.teamId)
+      if (!ctx.nodes.online(target.nodeId)) throw new HttpError(503, 'node_offline')
+      if (!ctx.nodes.supportsQuestion(target.nodeId, !!model))
+        throw new HttpError(409, 'node_question_capability_required')
+      return { target, place: undefined }
+    },
+    (node) => ctx.nodes.supportsModelAttempts(node),
+    {
+      authorize: async (c) => {
+        await read(c)
+      },
+      model: async (c) => {
+        if (side.teamId && side.employeeId)
+          return (await ctx.teamAccess.employeeAccounts(c, owner, side.teamId, side.employeeId))
+            .modelId
+        const model = await ctx.workspaceModels.primary(c, owner)
+        if (model && !model.available) throw new HttpError(409, 'execution_model_unavailable')
+        return model?.id ?? null
+      },
+      prompt: async (c) => {
+        await c.query('SELECT id FROM side_chats WHERE id=$1 FOR UPDATE', [id])
+        if (
+          (
+            await c.query(
+              "SELECT 1 FROM executions WHERE conversation_id=$1 AND state NOT IN('completed','failed','cancelled') LIMIT 1",
+              [id],
+            )
+          ).rowCount
+        )
+          throw new HttpError(409, 'side_question_in_progress')
+        const { rows } = await c.query<{ role: string; text: string }>(
+          'SELECT role,left(body,4096) AS text FROM conversation_messages WHERE conversation_id=$1 ORDER BY sequence DESC LIMIT 12',
+          [id],
+        )
+        // The isolated driver receives only this approved quotation and the recent private exchange.
+        return JSON.stringify({
+          excerpt: side.quote,
+          history: rows.reverse(),
+          question: input.text,
+        })
+      },
+    },
+  )
+  await ctx.nodes.dispatch(run.nodeId, run.executionId)
+  return run
+}
+export const sideChatsPlugin = {
+  inject: ['http', 'identity', 'database', 'nodes', 'executions', 'workspaceModels', 'teamAccess'],
+  apply(ctx: Context) {
+    const list = '/conversations/:parent/side-chats',
+      thread = list + '/:side'
+    ctx.http.route(ctx, 'GET', list, async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request),
+        before = sideCursor(url.searchParams.get('before'))
+      return ctx.database.transaction((c) => listSides(c, owner, params.parent!, before))
+    })
+    ctx.http.route(ctx, 'POST', list, async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = openSideChat.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_side_source')
+      return openSide(ctx, owner, params.parent!, input.data, () => ctx.identity.require(request))
+    })
+    ctx.http.route(ctx, 'GET', thread, async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request),
+        before = sideCursor(url.searchParams.get('before'))
+      return ctx.database.transaction((c) =>
+        sideHistory(c, owner, params.parent!, params.side!, before),
+      )
+    })
+    ctx.http.route(ctx, 'POST', thread + '/questions', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = sideQuestion.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_side_question')
+      return ask(ctx, owner, params.parent!, params.side!, input.data)
+    })
+    ctx.http.route(ctx, 'POST', thread + '/return', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = returnSideText.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_side_return')
+      return ctx.database.transaction((c) =>
+        returnText(c, owner, params.parent!, params.side!, input.data),
+      )
+    })
+  },
+}

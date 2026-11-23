@@ -93,9 +93,15 @@ export class Executions {
       modelId: string | null,
     ) => Promise<{ target: Binding; place: ExecutionPlace | undefined }>,
     acceptsPolicy: (nodeId: string) => boolean,
+    question?: {
+      authorize: (client: PoolClient) => Promise<void>
+      prompt: (client: PoolClient) => Promise<string>
+      model: (client: PoolClient) => Promise<string | null>
+    },
   ) {
     return this.db.transaction(async (client) => {
-      await requireConversation(client, scope, conversationId)
+      if (question) await question.authorize(client)
+      else await requireConversation(client, scope, conversationId)
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
         conversationId + ':' + requestId,
       ])
@@ -115,16 +121,23 @@ export class Executions {
           throw new HttpError(409, 'request_conflict')
         return response(prior)
       }
-      const primary = await this.models.primary(client, scope)
+      const primary = question ? null : await this.models.primary(client, scope)
       if (primary && !primary.available) throw new HttpError(409, 'execution_model_unavailable')
-      const modelId = primary?.id ?? null
+      const modelId = question ? await question.model(client) : (primary?.id ?? null)
+      const prompt = question ? await question.prompt(client) : text
       const { target, place } = await resolve(client, modelId)
       const backoff = await this.models.policyForNode(client, scope, acceptsPolicy(target.nodeId))
       // Lock the real binding through admission so revocation cannot race ownership validation.
       const bound = await client.query(
         `SELECT node_id FROM node_bindings WHERE node_id=$1 AND owner_id=$2 AND workspace_id=$3
-        AND team_id IS NULL AND revoked_at IS NULL AND environment_id=$4 FOR SHARE`,
-        [target.nodeId, scope.userId, scope.workspace.id, target.environmentId],
+        AND team_id IS NOT DISTINCT FROM $5::uuid AND revoked_at IS NULL AND environment_id=$4 FOR SHARE`,
+        [
+          target.nodeId,
+          scope.userId,
+          scope.workspace.id,
+          target.environmentId,
+          question ? target.teamId : null,
+        ],
       )
       if (!bound.rowCount) throw new HttpError(409, 'environment_unavailable')
       const id = randomUUID(),
@@ -135,6 +148,7 @@ export class Executions {
         executionId: id,
         commandId: randomUUID(),
         binding: target,
+        ...(question ? { questionOnly: true as const } : {}),
         ...(place ? { place } : {}),
         ...(backoff ? { modelBackoff: backoff } : {}),
         action: {
@@ -143,7 +157,7 @@ export class Executions {
           inputMessageId: inputId,
           replyMessageId: replyId,
           ...(modelId ? { modelAccountId: modelId } : {}),
-          text,
+          text: prompt,
         },
       }
       await saveExecutionMessage(client, {
@@ -180,7 +194,7 @@ export class Executions {
           id,
           inputId,
           { kind: 'input', messageId: inputId },
-          Buffer.from(text),
+          Buffer.from(prompt),
         )
         command.action = {
           kind: 'startWithFile',
@@ -201,7 +215,7 @@ export class Executions {
   async get(scope: Scope, id: string) {
     const row = (
       await this.db.pool.query<RunRow>(
-        `SELECT e.* FROM executions e JOIN conversations c ON c.id=e.conversation_id
+        `SELECT e.* FROM executions e JOIN main_conversations c ON c.id=e.conversation_id
       WHERE e.id::text=$1 AND c.owner_id=$2 AND c.workspace_id=$3`,
         [id, scope.userId, scope.workspace.id],
       )
@@ -233,6 +247,8 @@ export class Executions {
     allowPersonalModel = false,
     allowModelAttempts = false,
     allowWorkspace = false,
+    allowQuestion = false,
+    allowQuestionModel = false,
   ): Promise<ControlFrame | undefined> {
     return this.db.transaction(async (client) => {
       const run = await this.locked(client, b, id)
@@ -247,12 +263,15 @@ export class Executions {
       ).rows[0]
       if (!row) return
       const capabilityProblem =
-        row.payload.place && !allowWorkspace
-          ? 'node_workspace_capability_required'
-          : (run.model_account_id && !allowPersonalModel) ||
-              (row.payload.modelBackoff && !allowModelAttempts)
-            ? 'node_model_capability_required'
-            : null
+        row.payload.questionOnly && !allowQuestion
+          ? 'node_question_capability_required'
+          : row.payload.place && !allowWorkspace
+            ? 'node_workspace_capability_required'
+            : (run.model_account_id &&
+                  !(row.payload.questionOnly ? allowQuestionModel : allowPersonalModel)) ||
+                (row.payload.modelBackoff && !allowModelAttempts)
+              ? 'node_model_capability_required'
+              : null
       if (capabilityProblem) {
         // An older peer cannot drop the model or directory already chosen for this execution.
         if (!row.first_dispatch && run.review_reason !== capabilityProblem) {
@@ -279,7 +298,8 @@ export class Executions {
       if (!row.first_dispatch) {
         if (
           run.review_reason === 'node_model_capability_required' ||
-          run.review_reason === 'node_workspace_capability_required'
+          run.review_reason === 'node_workspace_capability_required' ||
+          run.review_reason === 'node_question_capability_required'
         )
           await client.query('UPDATE executions SET review_reason=NULL WHERE id=$1', [id])
         await client.query('UPDATE execution_commands SET first_dispatch=now() WHERE id=$1', [

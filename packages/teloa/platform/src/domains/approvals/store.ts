@@ -388,6 +388,7 @@ export class ApprovalStore {
     conversationId?: string,
     reader: Pick<PoolClient, 'query'> = this.database.pool,
   ) {
+    if (conversationId) await requireConversation(reader, scope, conversationId)
     const result = await reader.query<HeldOperation>(
       operationRows +
         ' WHERE c.owner_id=$1 AND c.workspace_id=$2 AND ($3::text IS NULL OR e.conversation_id::text=$3) ORDER BY t.created_at,a.id',

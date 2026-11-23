@@ -181,13 +181,16 @@ export class NodeRegistry {
   }
   async assistantTarget(client: PoolClient, scope: Scope, environmentId: string | null) {
     const id = environmentId ?? (await defaultAssistantEnvironment(client, scope))
+    return this.boundTarget(client, scope, id, null)
+  }
+  async boundTarget(client: PoolClient, scope: Scope, id: string | null, team: string | null) {
     const row = (
       await client.query<Registered>(
         'SELECT ' +
           columns +
           ` FROM node_bindings WHERE owner_id=$1 AND workspace_id=$2
-      AND team_id IS NULL AND revoked_at IS NULL AND environment_id=$3`,
-        [scope.userId, scope.workspace.id, id],
+      AND team_id IS NOT DISTINCT FROM $4::uuid AND revoked_at IS NULL AND environment_id=$3 FOR SHARE`,
+        [scope.userId, scope.workspace.id, id, team],
       )
     ).rows[0]
     if (!row) throw new HttpError(409, 'environment_unavailable')

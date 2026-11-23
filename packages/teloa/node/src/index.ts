@@ -2,6 +2,8 @@ import { once } from 'node:events'
 import { WebSocket } from 'ws'
 import {
   chatCapability,
+  questionCapability,
+  questionModelCapability,
   modelAttemptsCapability,
   stopTeamWorkCapability,
   operationCapability,
@@ -90,6 +92,7 @@ export class TeloaNode {
   private readonly queued = new Set<string>()
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
+  private readonly questionSockets = new WeakSet<WebSocket>()
   private withConversationHistory = false
   private privateMemoryOrigin: URL | undefined
   private modelOrigin: URL | undefined
@@ -155,6 +158,9 @@ export class TeloaNode {
       versions: [protocolVersion],
       capabilities: [
         chatCapability,
+        ...(this.runChat.answerQuestion
+          ? [questionCapability, ...(fileOrigin ? [questionModelCapability] : [])]
+          : []),
         ...(this.workspace
           ? [workspaceCapability, workingFileCapability, exactFilePathCapability]
           : []),
@@ -211,9 +217,12 @@ export class TeloaNode {
       this.active = socket
       this.transfers.attach(fileOrigin)
       this.collector.attach(fileOrigin)
-      this.modelOrigin = challenge.capabilities.includes(personalModelCapability)
-        ? fileOrigin
-        : undefined
+      if (challenge.capabilities.includes(questionCapability)) this.questionSockets.add(socket)
+      this.modelOrigin =
+        challenge.capabilities.includes(personalModelCapability) ||
+        challenge.capabilities.includes(questionModelCapability)
+          ? fileOrigin
+          : undefined
       this.withConversationHistory = challenge.capabilities.includes(conversationContextCapability)
       this.privateMemoryOrigin = challenge.capabilities.includes(privateMemoryCapability)
         ? fileOrigin
@@ -404,6 +413,14 @@ export class TeloaNode {
       this.send(snapshot)
       this.replay(frame.executionId, frame.through)
     } else if (frame.type === 'command') {
+      if (
+        frame.questionOnly &&
+        (!this.active ||
+          !this.questionSockets.has(this.active) ||
+          !['start', 'startWithFile'].includes(frame.action.kind) ||
+          frame.place)
+      )
+        throw new ControlError('question_not_negotiated')
       if (frame.place && (!this.active || !this.workspaceSockets.has(this.active)))
         throw new ControlError('workspace_not_negotiated')
       const status = this.journal.admit(binding, frame)
@@ -603,17 +620,20 @@ export class TeloaNode {
     try {
       this.record(id, { kind: 'started' })
       if (command.place) await this.workspace!.requireDirectory(command.place.directory)
-      const memory = this.privateMemoryOrigin
-        ? await readPrivateMemory(
-            this.privateMemoryOrigin,
-            this.journal.key,
-            this.pairing,
-            command,
-            input.conversationId,
-            controller.signal,
-            this.withConversationHistory,
-          )
-        : null
+      const run = command.questionOnly ? this.runChat.answerQuestion : this.runChat
+      if (!run) throw new Error('question_unavailable')
+      const memory =
+        !command.questionOnly && this.privateMemoryOrigin
+          ? await readPrivateMemory(
+              this.privateMemoryOrigin,
+              this.journal.key,
+              this.pairing,
+              command,
+              input.conversationId,
+              controller.signal,
+              this.withConversationHistory,
+            )
+          : null
       const sources = [
         ...(memory?.sourceKeys ?? []),
         ...(memory?.history
@@ -635,32 +655,33 @@ export class TeloaNode {
             controller.signal,
           )
         : undefined
-      const nativeSessionId = this.journal.scopedSession(
-        this.pairing.binding,
-        input.conversationId,
-        sources,
-      )
-      const text = await this.runChat({
+      const nativeSessionId = !command.questionOnly
+        ? this.journal.scopedSession(this.pairing.binding, input.conversationId, sources)
+        : undefined
+      const text = await run({
         executionId: id,
         conversationId: input.conversationId,
         ...(command.place ? { workspace: command.place.directory } : {}),
-        text: formatAssistantInput(
-          input.text,
-          command.place?.team,
-          memory?.entries,
-          nativeSessionId ? undefined : memory?.history?.messages,
-        ),
+        text: command.questionOnly
+          ? input.text
+          : formatAssistantInput(
+              input.text,
+              command.place?.team,
+              memory?.entries,
+              nativeSessionId ? undefined : memory?.history?.messages,
+            ),
         signal: controller.signal,
         ...(model ? { model } : {}),
         ...observation.driverOptions,
         ...(nativeSessionId ? { nativeSessionId } : {}),
         onSession: (nativeId) => {
-          this.journal.bindSession(
-            this.pairing.binding,
-            input.conversationId,
-            nativeId,
-            JSON.stringify(sources),
-          )
+          if (!command.questionOnly)
+            this.journal.bindSession(
+              this.pairing.binding,
+              input.conversationId,
+              nativeId,
+              JSON.stringify(sources),
+            )
           observation.onSession(nativeId)
         },
         onText: (delta, reset) => {

@@ -30,7 +30,7 @@ async function diagnostics(
       >
     >(
       `SELECT e.node_id AS "nodeId",n.environment_id AS "environmentId",e.state,e.engine_session_id AS "engineSessionId",e.through_seq::float8 AS "confirmedThrough",
-    (SELECT min(m.first_dispatch) FROM execution_commands m WHERE m.execution_id=e.id) AS "dispatchedAt" FROM executions e JOIN conversations v ON v.id=e.conversation_id
+    (SELECT min(m.first_dispatch) FROM execution_commands m WHERE m.execution_id=e.id) AS "dispatchedAt" FROM executions e JOIN main_conversations v ON v.id=e.conversation_id
     JOIN node_bindings n ON n.node_id=e.node_id WHERE e.id::text=$1 AND v.workspace_id=$2 AND v.owner_id=$3`,
       [id, owner.workspace.id, owner.userId],
     )

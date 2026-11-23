@@ -130,6 +130,14 @@ export async function turnPrompt(
   const waitFor =
     canWait && turn.purpose === 'submit' && openGaps.length ? openGaps.map((g) => g.id) : null
   const sharedMessages = await ctx.groups.forTask(client, owner, task.taskId, turn.employee_id)
+  const returnedNotes = (
+    await client.query<{ text: string }>(
+      `SELECT left(m.body,2048) AS text FROM side_returns r
+    JOIN conversation_messages m ON m.id=r.message_id JOIN work_tasks t ON t.conversation_id=r.parent_id
+    JOIN work_assignments a ON a.task_id=t.id WHERE t.id=$1 AND t.team_id=$2 AND a.employee_id=$3 ORDER BY m.sequence DESC LIMIT 12`,
+      [task.taskId, turn.team_id, turn.employee_id],
+    )
+  ).rows.reverse()
   const handoff =
     task.brief?.kind === 'handoff'
       ? await ctx.handoffAccess.context(client, owner, task.brief.id, turn.employee_id)
@@ -161,6 +169,7 @@ export async function turnPrompt(
         })
     : []
   const context = {
+    ...(returnedNotes.length ? { ownerSharedMessages: returnedNotes } : {}),
     ...(employeeMemory.length ? { employeeMemory } : {}),
     ...(projectMemory.length ? { projectMemory } : {}),
     ...(pins.items.length

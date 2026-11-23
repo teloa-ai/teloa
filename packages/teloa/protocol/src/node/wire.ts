@@ -19,6 +19,8 @@ export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const protocolVersion = 1
 export const chatCapability = 'assistant-chat'
+export const questionCapability = 'private-question-v1'
+export const questionModelCapability = 'private-question-model-v1'
 export const modelAttemptsCapability = 'model-attempts-v1'
 export const engineSessionId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/u)
 export const operationCapability = 'approved-tool'
@@ -76,6 +78,7 @@ const command = z.strictObject({
   commandId: id,
   executionId: id,
   modelBackoff: modelBackoff.optional(),
+  questionOnly: z.literal(true).optional(),
   place: executionPlace.optional(),
   binding: bindingSchema,
   action: z.discriminatedUnion('kind', [

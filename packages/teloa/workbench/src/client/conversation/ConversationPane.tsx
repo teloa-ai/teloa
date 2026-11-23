@@ -5,6 +5,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
 import { OpenExample } from '../TeamExample.tsx'
 import { Composer } from './Composer.tsx'
+import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { WorkApproval } from './approval/WorkApproval.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { HomeComposerContext } from './HomeComposerContext.tsx'
@@ -191,7 +192,12 @@ export function ConversationPane({
                           : undefined
                       return (
                         <Fragment key={item.id}>
-                          <Row id={item.id} role={item.role} text={item.body} />
+                          <QuoteRegion
+                            origin={{ kind: 'message', messageId: item.id }}
+                            text={item.body}
+                          >
+                            <Row id={item.id} role={item.role} text={item.body} />
+                          </QuoteRegion>
                           {work && (
                             <details data-work-operation={work.operationId}>
                               <summary>
@@ -282,6 +288,7 @@ export function ConversationPane({
                       change={chat.setDraft}
                       tools={
                         <>
+                          {home && chat.id && <SideLauncher />}
                           {chat.id && chat.place.data && (
                             <HomeComposerContext
                               key={chat.id}

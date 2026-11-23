@@ -4,6 +4,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { content } from '../artifacts/asset-format.ts'
 import { fileUrl, readPreview } from './file-reader.ts'
+import { QuoteRegion } from '../side-chats/selection.tsx'
 import css from './FilePanels.module.css'
 
 export interface FileTab {
@@ -99,13 +100,23 @@ export function WorkingFilePreview({ file }: { file: FileTab }) {
                   </button>
                 </nav>
               )}
-              {markdown && !raw ? (
-                <article>
-                  <MarkdownPreview markdown={result.text ?? ''} images={false} />
-                </article>
-              ) : (
-                <pre>{result.text}</pre>
-              )}
+              <QuoteRegion
+                origin={{
+                  kind: 'file',
+                  environmentId: file.environment,
+                  path: loaded.info.path,
+                  version: loaded.info.version,
+                }}
+                text={result.text ?? ''}
+              >
+                {markdown && !raw ? (
+                  <article>
+                    <MarkdownPreview markdown={result.text ?? ''} images={false} />
+                  </article>
+                ) : (
+                  <pre>{result.text}</pre>
+                )}
+              </QuoteRegion>
             </>
           ) : media && result?.kind === 'image' ? (
             <img src={media} alt={file.title} />

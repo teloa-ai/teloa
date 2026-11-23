@@ -34,18 +34,20 @@ export async function conversationHistory(
        SELECT e.node_id,e.place,i.sequence FROM executions e JOIN conversation_messages i ON i.id=e.input_id WHERE e.id=$1
      ), recent AS (
        SELECT m.role,left(m.body,2048) AS text,m.sequence
-       FROM conversation_messages m JOIN executions previous ON previous.id=m.execution_id
-       JOIN assistant_context_sources used ON used.execution_id=previous.id CROSS JOIN current_input
-       WHERE m.conversation_id=$2 AND previous.task_id IS NULL AND previous.state='completed'
-         AND m.sequence<current_input.sequence AND used.source_keys <@ $3::text[] AND (m.role='user' OR used.privacy_revision=$4)
+       FROM conversation_messages m LEFT JOIN executions previous ON previous.id=m.execution_id
+       LEFT JOIN assistant_context_sources used ON used.execution_id=previous.id CROSS JOIN current_input
+       WHERE m.conversation_id=$2 AND m.sequence<current_input.sequence AND (
+         (previous.task_id IS NULL AND previous.state='completed' AND used.source_keys <@ $3::text[] AND (m.role='user' OR used.privacy_revision=$4))
+         OR EXISTS(SELECT 1 FROM side_returns r WHERE r.parent_id=$2 AND r.message_id=m.id))
          AND NOT EXISTS(SELECT 1 FROM memory_versions mv JOIN memory_entries me ON me.id=mv.entry_id
            WHERE me.kind='private' AND (me.withdrawn OR mv.version<>me.head)
            AND mv.evidence @> jsonb_build_array(jsonb_build_array(jsonb_build_object('kind','message','conversationId',$2::text,'messageId',m.id::text))))
        ORDER BY m.sequence DESC LIMIT 20
      ), last_other AS (
-       SELECT m.id FROM conversation_messages m JOIN executions previous ON m.execution_id=previous.id CROSS JOIN current_input
+       SELECT m.id FROM conversation_messages m LEFT JOIN executions previous ON m.execution_id=previous.id CROSS JOIN current_input
        WHERE m.conversation_id=$2 AND previous.task_id IS NULL AND m.sequence<current_input.sequence
-         AND (previous.node_id<>current_input.node_id OR previous.place IS DISTINCT FROM current_input.place)
+         AND (previous.node_id<>current_input.node_id OR previous.place IS DISTINCT FROM current_input.place
+           OR EXISTS(SELECT 1 FROM side_returns r WHERE r.parent_id=$2 AND r.message_id=m.id))
        ORDER BY m.sequence DESC LIMIT 1)
      SELECT recent.role,recent.text,(SELECT id FROM last_other) AS foreign_id FROM current_input LEFT JOIN recent ON true ORDER BY recent.sequence`,
     [execution, conversation, sourceKeys, revision],

@@ -95,13 +95,15 @@ export class FileStore {
       'files:' + binding.workspaceId,
     ])
     const run = (
-      await client.query<{ state: string }>(
-        `SELECT e.state FROM executions e JOIN node_bindings n ON n.node_id=e.node_id JOIN conversations c ON c.id=e.conversation_id
+      await client.query<{ state: string; is_side: boolean }>(
+        `SELECT e.state,c.is_side FROM executions e JOIN node_bindings n ON n.node_id=e.node_id JOIN conversations c ON c.id=e.conversation_id
       WHERE e.id=$1 AND n.node_id=$2 AND n.environment_id=$3 AND c.owner_id=$4 AND c.workspace_id=$5 AND n.revoked_at IS NULL FOR SHARE OF e,n`,
         [executionId, binding.nodeId, binding.environmentId, binding.userId, binding.workspaceId],
       )
     ).rows[0]
     if (!run || ['cancelled', 'failed'].includes(run.state))
+      throw new HttpError(403, 'transfer_not_authorized')
+    if (run.is_side && !['event', 'input'].includes(purpose.kind))
       throw new HttpError(403, 'transfer_not_authorized')
     const existing = (
       await client.query<FileRow>('SELECT * FROM execution_files WHERE id=$1 FOR UPDATE', [file.id])
@@ -267,7 +269,7 @@ export class FileStore {
   ) {
     const row = (
       await (client ?? this.db.pool).query<FileRow>(
-        `SELECT f.* FROM execution_files f JOIN executions e ON e.id=f.execution_id JOIN conversations c ON c.id=e.conversation_id
+        `SELECT f.* FROM execution_files f JOIN executions e ON e.id=f.execution_id JOIN main_conversations c ON c.id=e.conversation_id
       WHERE f.id::text=$1 AND c.owner_id=$2 AND c.workspace_id=$3 AND f.complete AND f.linked_at IS NOT NULL AND f.purpose->>'kind'='attachment'`,
         [id, owner.userId, owner.workspace.id],
       )

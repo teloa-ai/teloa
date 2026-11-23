@@ -9,6 +9,8 @@ import css from '../WorkbenchFrame.module.css'
 import { conversationHeaderCopy } from '../conversation-header-copy.ts'
 import { ConversationUsage } from '../models/ConversationUsage.tsx'
 import { WorkHome } from '../work/WorkHome.tsx'
+import { SideConversations } from '../side-chats/SideConversations.tsx'
+import { SideLauncher } from '../side-chats/selection.tsx'
 
 const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
 export default function SignedInConversation({
@@ -43,75 +45,88 @@ export default function SignedInConversation({
     onEngaged()
   }
   return (
-    <div className={css.columns} data-authenticated-conversation>
-      {!home && (
-        <aside className={css.directory} aria-label={t('frame.directoryAria')}>
-          <button type="button" className={css.navItem} onClick={() => void chat.create()}>
-            <Plus size={16} />
-            {t('navigation.newConversation')}
-          </button>
-          <button
-            type="button"
-            className={css.navItem}
-            onClick={() => {
-              location.hash = groupLink()
-            }}
-          >
-            <UsersRound size={16} />
-            {t('collaboration.directory.group')}
-          </button>
-          {chat.id && (
-            <ConversationUsage
-              key={chat.id}
-              id={chat.id}
-              owner={owner}
-              onSessionRefresh={onSessionLost}
-            />
-          )}
-          {chat.directory.map((item) => (
+    <SideConversations
+      key={owner.sessionId + ':' + (chat.id ?? '')}
+      session={owner.sessionId}
+      parent={chat.id}
+      access={
+        chat.place.data?.environments
+          .filter((e) => e.available)
+          .map((e) => e.id)
+          .join(',') ?? ''
+      }
+    >
+      <div className={css.columns} data-authenticated-conversation>
+        {!home && (
+          <aside className={css.directory} aria-label={t('frame.directoryAria')}>
+            <button type="button" className={css.navItem} onClick={() => void chat.create()}>
+              <Plus size={16} />
+              {t('navigation.newConversation')}
+            </button>
             <button
               type="button"
               className={css.navItem}
-              key={item.id}
-              aria-current={chat.id === item.id ? 'page' : undefined}
-              onClick={() => openConversation(item.id)}
+              onClick={() => {
+                location.hash = groupLink()
+              }}
             >
-              <MessageSquare size={16} />
-              <span>
-                {item.title ??
-                  (item.isPrimary
-                    ? conversationHeaderCopy(locale, 'main')
-                    : t('navigation.newConversation'))}
-              </span>
+              <UsersRound size={16} />
+              {t('collaboration.directory.group')}
             </button>
-          ))}
-        </aside>
-      )}
-      <div className={css.main}>
-        <div className={css.nativeConversation}>
-          <ConversationPane
-            chat={chat}
-            home={home}
-            openConversation={openConversation}
-            briefing={
-              home && (
-                <WorkHome
-                  owner={owner}
-                  current={chat.id}
-                  attentionCount={attentionCount}
-                  onSessionRefresh={onSessionLost}
-                  openConversation={openConversation}
-                />
-              )
-            }
-          />
+            {chat.id && (
+              <ConversationUsage
+                key={chat.id}
+                id={chat.id}
+                owner={owner}
+                onSessionRefresh={onSessionLost}
+              />
+            )}
+            <SideLauncher />
+            {chat.directory.map((item) => (
+              <button
+                type="button"
+                className={css.navItem}
+                key={item.id}
+                aria-current={chat.id === item.id ? 'page' : undefined}
+                onClick={() => openConversation(item.id)}
+              >
+                <MessageSquare size={16} />
+                <span>
+                  {item.title ??
+                    (item.isPrimary
+                      ? conversationHeaderCopy(locale, 'main')
+                      : t('navigation.newConversation'))}
+                </span>
+              </button>
+            ))}
+          </aside>
+        )}
+        <div className={css.main}>
+          <div className={css.nativeConversation}>
+            <ConversationPane
+              chat={chat}
+              home={home}
+              openConversation={openConversation}
+              briefing={
+                home && (
+                  <WorkHome
+                    owner={owner}
+                    current={chat.id}
+                    attentionCount={attentionCount}
+                    onSessionRefresh={onSessionLost}
+                    openConversation={openConversation}
+                  />
+                )
+              }
+            />
+          </div>
         </div>
+        {filesOpen && chat.id && chat.place.data && (
+          <Suspense fallback={null}>
+            <FilePanels key={chat.id} place={chat.place.data} close={closeFiles} />
+          </Suspense>
+        )}
       </div>
-      {filesOpen && chat.id && chat.place.data && (
-        <Suspense fallback={null}>
-          <FilePanels key={chat.id} place={chat.place.data} close={closeFiles} />
-        </Suspense>
-      )}
-    </div>
+    </SideConversations>
   )
 }

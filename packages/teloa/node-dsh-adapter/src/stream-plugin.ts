@@ -11,12 +11,32 @@ export function apply(
   ctx: Context,
   config: {
     allowedTools: string[]
+    questionOnly?: boolean
     modelAttempts?: boolean
     maxOutputTokens?: number
     materialTools?: { canEdit: boolean }
   },
 ) {
-  if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
+  if (config.questionOnly) {
+    if (config.materialTools || config.allowedTools.length) throw Error('invalid_question_tools')
+    ctx.tools.guard(() => 'question_has_no_tools')
+    ctx.on('system-prompt/assemble', async () => ({
+      sections: [
+        {
+          name: 'side-question',
+          text: 'Answer the private question using the supplied text. You have no tools.',
+          interpolate: false,
+        },
+      ],
+      contexts: [],
+      variables: {},
+      tools: [],
+    }))
+    ctx.on('llm/stream', async function* (request, next) {
+      if (request.tools?.length) throw Error('question_tools_unavailable')
+      yield* next()
+    })
+  } else if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
   const output = createWriteStream('', { fd: 3, autoClose: false })
   let writable = true
   if (config.modelAttempts)

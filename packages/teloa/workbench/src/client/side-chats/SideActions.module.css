@@ -1,0 +1,74 @@
+.region {
+  position: relative;
+  min-width: 0;
+}
+.quote,
+.launch {
+  font: inherit;
+  color: var(--teloa-muted);
+  background: var(--teloa-surface);
+  border: 1px solid var(--teloa-border);
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 3px 8px;
+}
+.quote {
+  opacity: 0;
+  position: absolute;
+  right: 3px;
+  bottom: 0;
+  font-size: var(--teloa-font-caption);
+  z-index: 1;
+}
+.region:hover > .quote,
+.region:focus-within > .quote,
+.quote:focus-visible {
+  opacity: 1;
+}
+.launch {
+  align-self: flex-start;
+  font-size: var(--teloa-font-caption);
+}
+.picker {
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  min-height: 0;
+  flex: 1;
+  grid-template-rows: auto 1fr auto;
+}
+.picker textarea {
+  width: 100%;
+  min-height: 0;
+  resize: none;
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  background: var(--teloa-subtle);
+  border: 1px solid var(--teloa-border);
+  border-radius: 6px;
+  padding: 8px;
+}
+.entry {
+  border: 0;
+  background: none;
+  text-align: start;
+  padding: 6px 4px;
+  overflow-wrap: anywhere;
+}
+.excerpt {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 7em;
+  overflow: auto;
+  border-inline-start: 2px solid var(--teloa-border);
+  padding-inline-start: 8px;
+  color: var(--teloa-muted);
+}
+@media (hover: none) {
+  .quote {
+    opacity: 1;
+    position: relative;
+  }
+}

@@ -714,6 +714,30 @@ const migrations = [
     UNIQUE(workspace_id,request_id));
    CREATE UNIQUE INDEX material_file_registration ON material_file_sources(workspace_id,environment_id,path) WHERE active;
    CREATE INDEX due_material_file_sources ON material_file_sources(next_check) WHERE active;`,
+  `ALTER TABLE conversations ADD COLUMN is_side boolean NOT NULL DEFAULT false;
+   CREATE VIEW main_conversations AS SELECT * FROM conversations WHERE NOT is_side;
+   CREATE TABLE side_chats(id uuid PRIMARY KEY REFERENCES conversations,parent_id uuid NOT NULL REFERENCES conversations,
+     request_id uuid NOT NULL,proof text NOT NULL,origin jsonb NOT NULL,quote text NOT NULL,
+     environment_id uuid NOT NULL REFERENCES node_bindings(environment_id),team_id uuid REFERENCES teams,employee_id uuid REFERENCES team_employees,
+     position bigint GENERATED ALWAYS AS IDENTITY UNIQUE,created_at timestamptz NOT NULL DEFAULT clock_timestamp(), UNIQUE(parent_id,request_id));
+   CREATE INDEX parent_side_chats ON side_chats(parent_id,position);
+   CREATE TABLE side_returns(parent_id uuid NOT NULL REFERENCES conversations,request_id uuid NOT NULL,side_id uuid NOT NULL REFERENCES side_chats,
+     proof text NOT NULL,message_id uuid NOT NULL UNIQUE REFERENCES conversation_messages,PRIMARY KEY(parent_id,request_id));
+   CREATE OR REPLACE VIEW agent_attempt_details AS SELECT a.*,c.owner_id,c.workspace_id,c.id AS conversation_id,n.node_id,n.environment_id,n.team_id,
+     e.task_id,assignment.plan_id,CASE WHEN u.id IS NULL THEN e.model_price ELSE u.price END AS price,
+     e.state AS execution_state,e.review_reason,coalesce(u.employee_id,s.employee_id) AS employee_id
+     FROM agent_model_attempts a JOIN executions e ON e.id=a.execution_id JOIN conversations c ON c.id=e.conversation_id
+     JOIN node_bindings n ON n.node_id=e.node_id LEFT JOIN work_turns u ON u.execution_id=e.id
+     LEFT JOIN work_assignments assignment ON assignment.task_id=e.task_id LEFT JOIN side_chats s ON s.id=c.id;
+   CREATE OR REPLACE FUNCTION enqueue_conversation_model()RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+     IF EXISTS(SELECT 1 FROM main_conversations c JOIN workspace_model_settings s ON s.workspace_id=c.workspace_id WHERE c.id=NEW.conversation_id AND coalesce(s.preferences->>'auxiliaryId',s.preferences->>'primaryId') IS NOT NULL
+       AND (NEW.role='user' OR coalesce((s.preferences->>'suggestions')::boolean,false)))THEN
+       INSERT INTO conversation_model_triggers(message_id)VALUES(NEW.id)ON CONFLICT DO NOTHING;
+     END IF;
+     RETURN NEW;
+   END $$;
+  `,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -6,7 +6,7 @@ import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
 import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
-export async function pairedEnvironments(t, beforeRead) {
+export async function pairedEnvironments(t, beforeRead, answerQuestion) {
   const f = await protocolFixture(t, { pairAssistant: false })
   const peers = [],
     turns = []
@@ -23,26 +23,27 @@ export async function pairedEnvironments(t, beforeRead) {
     await mkdir(project, { recursive: true })
     await writeFile(join(directory, 'marker.txt'), name + ' default')
     await writeFile(join(project, 'marker.txt'), name + ' project')
-    const node = new TeloaNode(
-      journal,
-      pairing,
-      async (turn) => {
-        const native = turn.nativeSessionId ?? randomUUID()
-        turns.push({
-          name,
-          text: turn.text,
-          directory: turn.workspace,
-          prior: turn.nativeSessionId,
-          native,
-        })
-        turn.onSession(native)
-        const override = await beforeRead?.(turn)
-        if (override !== undefined) return override
-        return readFile(join(turn.workspace, 'marker.txt'), 'utf8')
-      },
-      undefined,
-      { directory, kind, name, platformHost },
-    )
+    const driver = async (turn) => {
+      const native = turn.nativeSessionId ?? randomUUID()
+      turns.push({
+        name,
+        text: turn.text,
+        directory: turn.workspace,
+        prior: turn.nativeSessionId,
+        native,
+      })
+      turn.onSession(native)
+      const override = await beforeRead?.(turn)
+      if (override !== undefined) return override
+      return readFile(join(turn.workspace, 'marker.txt'), 'utf8')
+    }
+    if (answerQuestion) driver.answerQuestion = (turn) => answerQuestion(turn, name)
+    const node = new TeloaNode(journal, pairing, driver, undefined, {
+      directory,
+      kind,
+      name,
+      platformHost,
+    })
     const abort = new AbortController(),
       ready = Promise.withResolvers()
     const connected = node.connect(f.endpoint, ready.resolve, abort.signal)
