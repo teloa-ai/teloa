@@ -150,7 +150,7 @@ jobs:
         run: pnpm test:workbench-shortcuts
       - name: Sign in, stream replies and recover across community workbench tabs
         if: matrix.suite == 'bindings' && matrix.shard == 1
-        run: node --test tests/community/workbench-login.test.mjs tests/community/workbench-chat.test.mjs tests/community/diagnostic-copy.test.mjs
+        run: node --test --test-concurrency=2 tests/community/workbench-login.test.mjs tests/community/workbench-chat.test.mjs tests/community/diagnostic-copy.test.mjs tests/community/component-status.test.mjs
       - name: Prepare independent teams from the market and verify their grants in Firefox
         if: matrix.suite == 'bindings' && matrix.shard == 2
         run: pnpm test:team-preparation

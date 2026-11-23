@@ -1,3 +1,4 @@
+import { SYSTEM_COMPONENT_MESSAGE_ROWS } from './system-components.js'
 import { MARKET_APPS_MESSAGE_ROWS } from './market-apps.js'
 import { BUSINESS_DAILY_MESSAGE_ROWS } from './business-daily.js'
 import { BUSINESS_CONFIGURATION_MESSAGE_ROWS } from './business-configuration.js'
@@ -1001,6 +1002,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...LOCAL_MODELS_MESSAGE_ROWS,
   ...ROLE_MODELS_MESSAGE_ROWS,
   ...EXTENSION_MANAGEMENT_MESSAGE_ROWS,
+  ...SYSTEM_COMPONENT_MESSAGE_ROWS,
   ...LOCAL_RETRIEVAL_MESSAGE_ROWS,
   [
     'navigation.v2.attention',

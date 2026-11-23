@@ -330,3 +330,4 @@ export {
   type DirectoryTeamCard,
   type DirectoryEmployeeCard,
 } from './workbench/team-directory.ts'
+export * from './workbench/components.ts'

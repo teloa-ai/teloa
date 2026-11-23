@@ -1,9 +1,10 @@
 import type { Context } from 'cordis'
-import type { KeyObject } from 'node:crypto'
+import { randomUUID, type KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import { personalEnrollmentRoutes } from './personal-enrollment.ts'
 import {
   chatCapability,
+  componentReportCapability,
   employeeDialogueCapability,
   questionCapability,
   questionModelCapability,
@@ -45,6 +46,8 @@ import { SpeechRequests } from './speech.ts'
 import { speechCapability } from '@teloa/protocol/node'
 import type { Executions } from '../executions/index.ts'
 import { NodeRegistry } from './registry.ts'
+import { recordComponents } from './components.ts'
+export { ownedComponentTargets } from './components.ts'
 import { OutgoingNodes } from './outgoing.ts'
 import { WorkingFileReads } from './working-files.ts'
 import { TerminalChannels } from './terminal-channels.ts'
@@ -68,6 +71,7 @@ export class NodeGateway {
   private readonly db: Database
   private readonly files: FileStore
   private readonly toolsEnabled = new WeakSet<WebSocket>()
+  private readonly componentReports = new WeakMap<WebSocket, string | null>()
   private readonly personalModels = new WeakSet<WebSocket>()
   private readonly modelAttempts = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
@@ -271,6 +275,9 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(hello.capabilities.includes(componentReportCapability)
+            ? [componentReportCapability]
+            : []),
           ...(!pairing.binding.teamId && hello.capabilities.includes(speechCapability)
             ? [speechCapability]
             : []),
@@ -358,6 +365,8 @@ export class NodeGateway {
         throw new ControlError('node_pairing_revoked')
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
+      if (negotiated.capabilities.includes(componentReportCapability))
+        this.componentReports.set(socket, null)
       if (negotiated.capabilities.includes(speechCapability))
         this.speech.enable(socket, pairing, expected?.origin)
       if (negotiated.capabilities.includes(employeeDialogueCapability))
@@ -392,7 +401,7 @@ export class NodeGateway {
       previous?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
       socket.send(encodeControl({ type: 'ready', step: 'accepted' }))
-      if (!previous) await this.notifyAvailability(pairing)
+      await this.notifyAvailability(pairing)
       for (const run of await this.executions.live(pairing.binding))
         await this.deliver(pairing, run.id)
       for await (const frame of frames) {
@@ -432,6 +441,10 @@ export class NodeGateway {
     const socket = this.connected.get(id)
     return socket?.readyState === WebSocket.OPEN ? socket : undefined
   }
+  currentComponentReport(id: string, observation: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.componentReports.get(socket) === observation
+  }
   private async deliver(pairing: Pairing, id: string, known = false) {
     const socket = this.socketFor(pairing.binding.nodeId)
     if (!socket) return
@@ -459,6 +472,20 @@ export class NodeGateway {
   }
   private async incoming(pairing: Pairing, frame: ControlFrame, socket: WebSocket) {
     const b = pairing.binding
+    if (frame.type === 'componentReport') {
+      if (!this.componentReports.has(socket)) throw new ControlError('components_not_negotiated')
+      if (this.componentReports.get(socket)) throw new ControlError('components_already_reported')
+      const observation = randomUUID()
+      this.componentReports.set(socket, observation)
+      await recordComponents(
+        this.db,
+        b,
+        observation,
+        frame.components,
+        () => this.socketFor(b.nodeId) === socket,
+      )
+      return
+    }
     if (frame.type === 'speechReply') {
       void this.speech.receive(socket, frame)
       return

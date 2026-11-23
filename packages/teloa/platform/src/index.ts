@@ -1,7 +1,8 @@
-import { Context } from 'cordis'
+import { Context, type Plugin } from 'cordis'
 import { httpPlugin } from './domains/http/index.ts'
 import { identityPlugin } from './domains/identity/index.ts'
-import { deploymentPlugin } from './domains/deployment/index.ts'
+import { deploymentPlugin, describePlatformModules } from './domains/deployment/index.ts'
+import { workbenchPlugin } from './domains/workbench/index.ts'
 import { diagnosticCopiesPlugin } from './domains/diagnostics/index.ts'
 import { profilesPlugin } from './domains/profiles/index.ts'
 import { storagePlugin } from './domains/storage/index.ts'
@@ -108,75 +109,104 @@ export async function createPlatform(options: {
   nativeStateDirectory?: string
 }) {
   const ctx = new PlatformContext()
-  ctx.plugin(httpPlugin)
-  ctx.plugin(storagePlugin, { connectionString: options.connectionString })
-  ctx.plugin(identityPlugin, { secureCookies: options.secureCookies ?? false })
-  ctx.plugin(deploymentPlugin)
-  ctx.plugin(diagnosticCopiesPlugin)
-  ctx.plugin(profilesPlugin)
-  ctx.plugin(modelsPlugin)
-  ctx.plugin(modelDiagnosticsPlugin)
-  ctx.plugin(auxiliaryPlugin)
-  ctx.plugin(conversationAuxiliaryPlugin)
-  ctx.plugin(memoryAuxiliaryPlugin)
-  ctx.plugin(briefingsPlugin)
-  ctx.plugin(conversationsPlugin)
-  ctx.plugin(employeeDialoguesPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
-  ctx.plugin(catalogPlugin, options.catalog ?? {})
-  ctx.plugin(resourcesPlugin)
-  ctx.plugin(handoffRulesPlugin)
-  ctx.plugin(teamsPlugin)
-  ctx.plugin(materialsPlugin)
-  ctx.plugin(groupsPlugin)
-  ctx.plugin(groupReplyDraftsPlugin)
-  ctx.plugin(teamExportPlugin)
-  ctx.plugin(resourceDraftsPlugin)
-  ctx.plugin(teamPresentationsPlugin)
-  ctx.plugin(
+  const modules = new Map<string, object>([['workbench', workbenchPlugin]])
+  function install(name: string, plugin: Plugin<Context, undefined>): void
+  function install<T>(name: string, plugin: Plugin<Context, T>, config: T): void
+  function install<T>(name: string, plugin: Plugin<Context, T>, config?: T) {
+    ctx.registry.plugin(plugin, config)
+    modules.set(name, plugin)
+  }
+  install('http', httpPlugin)
+  install('storage', storagePlugin, { connectionString: options.connectionString })
+  install('identity', identityPlugin, { secureCookies: options.secureCookies ?? false })
+  install('deployment', deploymentPlugin, { modules: () => describePlatformModules(ctx, modules) })
+  install('diagnostic-copies', diagnosticCopiesPlugin)
+  install('profiles', profilesPlugin)
+  install('models', modelsPlugin)
+  install('model-diagnostics', modelDiagnosticsPlugin)
+  install('auxiliary', auxiliaryPlugin)
+  install('conversation-auxiliary', conversationAuxiliaryPlugin)
+  install('memory-auxiliary', memoryAuxiliaryPlugin)
+  install('briefings', briefingsPlugin)
+  install('conversations', conversationsPlugin)
+  install(
+    'employee-dialogues',
+    employeeDialoguesPlugin,
+    options.nodeSigningKey ? { key: options.nodeSigningKey } : {},
+  )
+  install('catalog', catalogPlugin, options.catalog ?? {})
+  install('resources', resourcesPlugin)
+  install('handoff-rules', handoffRulesPlugin)
+  install('teams', teamsPlugin)
+  install('materials', materialsPlugin)
+  install('groups', groupsPlugin)
+  install('group-reply-drafts', groupReplyDraftsPlugin)
+  install('team-export', teamExportPlugin)
+  install('resource-drafts', resourceDraftsPlugin)
+  install('team-presentations', teamPresentationsPlugin)
+  install(
+    'credentials',
     credentialsPlugin,
     options.credentialMasterFile ? { masterFile: options.credentialMasterFile } : {},
   )
-  ctx.plugin(filesPlugin, options.contentDirectory ? { root: options.contentDirectory } : {})
-  ctx.plugin(executionsPlugin)
-  ctx.plugin(approvalsPlugin)
-  ctx.plugin(backgroundControlPlugin)
-  ctx.plugin(workbenchEventsPlugin)
+  install('files', filesPlugin, options.contentDirectory ? { root: options.contentDirectory } : {})
+  install('executions', executionsPlugin)
+  install('approvals', approvalsPlugin)
+  install('background-control', backgroundControlPlugin)
+  install('workbench-events', workbenchEventsPlugin)
   if (options.nodeSigningKey) {
-    ctx.plugin(personalModelPlugin, { key: options.nodeSigningKey })
-    ctx.plugin(nodesPlugin, { key: options.nodeSigningKey })
-    ctx.plugin(environmentsPlugin)
-    ctx.plugin(conversationMessagingPlugin)
-    ctx.plugin(terminalsPlugin, options.publicOrigin ? { publicOrigin: options.publicOrigin } : {})
-    ctx.plugin(sideChatsPlugin)
-    ctx.plugin(delegatedApprovalsPlugin)
-    ctx.plugin(voicePlugin)
-    ctx.plugin(trackedMaterialsPlugin)
+    install('personal-model', personalModelPlugin, { key: options.nodeSigningKey })
+    install('nodes', nodesPlugin, { key: options.nodeSigningKey })
+    install('environments', environmentsPlugin)
+    install('conversation-messaging', conversationMessagingPlugin)
+    install(
+      'terminals',
+      terminalsPlugin,
+      options.publicOrigin ? { publicOrigin: options.publicOrigin } : {},
+    )
+    install('side-chats', sideChatsPlugin)
+    install('delegated-approvals', delegatedApprovalsPlugin)
+    install('voice', voicePlugin)
+    install('tracked-materials', trackedMaterialsPlugin)
   }
-  ctx.plugin(
+  install(
+    'team-access',
     teamAccessPlugin,
     options.nativeStateDirectory ? { nativeStateDirectory: options.nativeStateDirectory } : {},
   )
-  ctx.plugin(projectsPlugin)
-  ctx.plugin(sourcesPlugin)
-  ctx.plugin(visibilityPlugin)
-  ctx.plugin(evidencePlugin)
-  ctx.plugin(viewsPlugin)
-  ctx.plugin(examplesPlugin)
-  ctx.plugin(recordsPlugin)
-  ctx.plugin(assignmentsPlugin)
-  ctx.plugin(employeeApiPlugin)
-  ctx.plugin(handoffAccessPlugin)
-  ctx.plugin(deliveriesPlugin)
-  ctx.plugin(publicationsPlugin)
-  ctx.plugin(memoriesPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
-  ctx.plugin(handoffsPlugin)
-  ctx.plugin(workActionsPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
-  ctx.plugin(workRunsPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
-  ctx.plugin(plansPlugin)
-  ctx.plugin(workQuotaPlugin)
-  ctx.plugin(workDirectoryPlugin)
-  ctx.plugin(workspaceSearchPlugin)
-  ctx.plugin(collectionPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
+  install('projects', projectsPlugin)
+  install('sources', sourcesPlugin)
+  install('visibility', visibilityPlugin)
+  install('evidence', evidencePlugin)
+  install('views', viewsPlugin)
+  install('examples', examplesPlugin)
+  install('records', recordsPlugin)
+  install('assignments', assignmentsPlugin)
+  install('employee-api', employeeApiPlugin)
+  install('handoff-access', handoffAccessPlugin)
+  install('deliveries', deliveriesPlugin)
+  install('publications', publicationsPlugin)
+  install('memories', memoriesPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
+  install('handoffs', handoffsPlugin)
+  install(
+    'work-actions',
+    workActionsPlugin,
+    options.nodeSigningKey ? { key: options.nodeSigningKey } : {},
+  )
+  install(
+    'work-runs',
+    workRunsPlugin,
+    options.nodeSigningKey ? { key: options.nodeSigningKey } : {},
+  )
+  install('plans', plansPlugin)
+  install('work-quota', workQuotaPlugin)
+  install('work-directory', workDirectoryPlugin)
+  install('workspace-search', workspaceSearchPlugin)
+  install(
+    'collection',
+    collectionPlugin,
+    options.nodeSigningKey ? { key: options.nodeSigningKey } : {},
+  )
   try {
     await ctx.start()
     await ctx.database.initialize()

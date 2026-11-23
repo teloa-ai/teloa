@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { nodeComponents } from '../workbench/components.ts'
 import { workingFileRead, workingFileStatus } from './working-files.ts'
 import { speechOffer, speechReply, cancelSpeech } from './voice.ts'
 import {
@@ -30,6 +31,7 @@ export const chatCapability = 'assistant-chat'
 export const questionCapability = 'private-question-v1'
 export const questionModelCapability = 'private-question-model-v1'
 export const modelAttemptsCapability = 'model-attempts-v1'
+export const componentReportCapability = 'component-report-v1'
 export const engineSessionId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/u)
 export const operationCapability = 'approved-tool'
 export const teamActionCapability = 'team-application'
@@ -204,6 +206,7 @@ const snapshot = z.strictObject({
   lastSeq: z.int().nonnegative(),
 })
 const controlFrame = z.union([
+  z.strictObject({ type: z.literal('componentReport'), components: nodeComponents }),
   speechOffer,
   speechReply,
   cancelSpeech,

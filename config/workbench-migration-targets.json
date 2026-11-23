@@ -112,7 +112,11 @@
     "conversation/HomeComposerContext.tsx"
   ],
   "S06": ["memory/MemoryPanel.tsx", "models/Briefings.tsx"],
-  "S07": ["diagnostics/DiagnosticDownloadButton.tsx"],
+  "S07": [
+    "components/ComponentsPage.tsx",
+    "components/ComponentCard.tsx",
+    "diagnostics/DiagnosticDownloadButton.tsx"
+  ],
   "S08": ["market-categories/MarketCategorySettings.tsx", "market-categories/MarketFilterBar.tsx"],
   "S09": ["voice/AssistantVoiceMessage.tsx"],
   "S10": ["models/ExecutionDiagnostics.tsx", "conversation/HomeComposerContext.tsx"]

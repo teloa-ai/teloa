@@ -29,5 +29,6 @@ export type QuestionTurn = Omit<
   'workspace' | 'environmentTools' | 'nativeSessionId' | 'materials' | 'sharedFiles'
 >
 export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
+  components?: import('../workbench/components.ts').RuntimeComponents
   answerQuestion?: (turn: QuestionTurn) => Promise<string>
 }

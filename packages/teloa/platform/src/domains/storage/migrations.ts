@@ -874,6 +874,8 @@ const migrations = [
   `CREATE TABLE workspace_market_categories(workspace_id uuid PRIMARY KEY REFERENCES workspaces,configuration jsonb NOT NULL);
     CREATE TABLE market_category_changes(workspace_id uuid NOT NULL REFERENCES workspaces,request_id uuid NOT NULL,
       signature text NOT NULL,revision integer NOT NULL,PRIMARY KEY(workspace_id,request_id));`,
+  `CREATE TABLE node_component_reports(node_id uuid PRIMARY KEY REFERENCES node_bindings,
+    observation_id uuid NOT NULL,received_at timestamptz NOT NULL,components jsonb NOT NULL);`,
 ]
 
 export async function migrate(client: PoolClient) {

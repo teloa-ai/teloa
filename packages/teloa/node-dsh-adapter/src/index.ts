@@ -5,10 +5,11 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { connectMaterialTools, materialToolNames } from './material-tools.ts'
 import { createInterface } from 'node:readline'
+import { createRequire } from 'node:module'
 import type { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import type { ChatDriver, ChatTurn, TurnUsage } from '@teloa/protocol/node'
-import { defaultModelBackoff } from '@teloa/protocol'
+import { defaultModelBackoff, installedComponent } from '@teloa/protocol'
 import { modelAttempt } from '@teloa/protocol/node'
 import { measuredUsage } from './model-attempts.ts'
 
@@ -32,6 +33,17 @@ async function lines(stream: Readable, handle: (value: Record<string, unknown>) 
 /** One headless process owns one native turn. The Node persists its emitted session id. */
 export function createDshDriver(options: DshOptions): ChatDriver {
   const run: ChatDriver = (turn) => runDshTurn(options, turn, false)
+  const require = createRequire(import.meta.url)
+  const component = ({ name, version }: { name: string; version: string }) =>
+    installedComponent.parse({ name, version })
+  const adapter = component(require('../package.json'))
+  let engine = null
+  try {
+    engine = component(require('@deepseek-ai/dsh/package.json'))
+  } catch {
+    // The Node can still report the adapter when it cannot identify the installed engine.
+  }
+  run.components = { adapter, engine }
   run.answerQuestion = async (turn) => {
     if (
       'materials' in turn ||

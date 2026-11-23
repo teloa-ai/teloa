@@ -1,7 +1,9 @@
 import { once } from 'node:events'
+import { createRequire } from 'node:module'
 import { WebSocket } from 'ws'
 import {
   chatCapability,
+  componentReportCapability,
   questionCapability,
   questionModelCapability,
   modelAttemptsCapability,
@@ -72,6 +74,8 @@ export type { OperationDriver, ToolPermit } from './operations.ts'
 
 export { NodeJournal } from './journal.ts'
 export type { ChatTurn, ChatDriver } from '@teloa/protocol/node'
+
+const nodeVersion: string = createRequire(import.meta.url)('../package.json').version
 
 export class TeloaNode {
   private readonly journal: NodeJournal
@@ -191,6 +195,7 @@ export class TeloaNode {
             ]
           : []),
         modelAttemptsCapability,
+        componentReportCapability,
         ...(fileOrigin && !this.pairing.binding.teamId
           ? [
               privateMemoryCapability,
@@ -242,6 +247,14 @@ export class TeloaNode {
         throw new ControlError('node_not_accepted')
       const old = this.active
       this.active = socket
+      if (challenge.capabilities.includes(componentReportCapability)) {
+        socket.send(
+          encodeControl({
+            type: 'componentReport',
+            components: { nodeVersion, runtime: this.runChat.components ?? null },
+          }),
+        )
+      }
       if (challenge.capabilities.includes(speechCapability)) this.speech?.enable(socket, fileOrigin)
       this.transfers.attach(fileOrigin)
       this.collector.attach(fileOrigin)

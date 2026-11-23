@@ -475,3 +475,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R06 私人群回复草稿
 
 2026-11-23。实测选定的私人 Node、固定版 DSH 和只读问答输入，并核对版本冲突、目标群和发送回执。私人问答、改稿与退回意见均不能从群成员视图读取。[C09 平台与工作台联验](../migrate-workbench-interface/evidence/group-reply-drafts.md)
+
+## R07 已配对环境的组件版本
+
+使用同一个已配对身份更换 Node，核对本次连接与上次报告的版本。平台模块由 Cordis 实际注册状态提供，工作台可在执行环境离线时读取最近一次报告。[协议、界面和实测](../migrate-workbench-interface/evidence/component-status.md)

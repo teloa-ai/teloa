@@ -18,6 +18,9 @@ import { ApprovalDelegationSettings } from './conversation/approval/DelegatedApp
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { ModelPriceFields } from './ModelPriceFields.tsx'
 import { SettingsLayout } from './SettingsLayout.tsx'
+const ComponentsPage = lazy(() =>
+  import('./components/ComponentsPage.tsx').then((m) => ({ default: m.ComponentsPage })),
+)
 import {
   EmployeeIntegrationSettings,
   employeeIntegrationSettingsTitle,
@@ -219,10 +222,11 @@ export default function TeamSettings({
         { id: 'private-memory', label: t('memory.private') },
         { id: 'approval-delegations', label: t('delegate.title') },
         {
-          id: 'teloa-about',
-          label: t('settings.about'),
+          id: 'plugins',
+          label: t('settings.systemComponents'),
           group: directoryChoiceCopy(locale, 'advanced'),
         },
+        { id: 'teloa-about', label: t('settings.about') },
       ]}
       onSelect={go}
     >
@@ -241,6 +245,10 @@ export default function TeamSettings({
           )}
           {tab === 'general' && keyboard && <KeyboardSettings keyboard={keyboard} />}
         </section>
+      ) : tab === 'plugins' ? (
+        <Suspense fallback={null}>
+          <ComponentsPage owner={owner} />
+        </Suspense>
       ) : tab === 'teloa-about' ? (
         <Suspense fallback={null}>
           <AboutSettings theme={theme} />

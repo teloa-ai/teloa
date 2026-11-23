@@ -64,12 +64,19 @@ export function SettingsLayout({
     if (content.current) content.current.scrollTop = 0
     const nav = shell.current?.querySelector('nav')
     const selectedButton = nav?.querySelector('button[aria-current="page"]')
-    if (nav && selectedButton && nav.scrollWidth > nav.clientWidth) {
+    if (!nav || !selectedButton) return
+    const reveal = () => {
+      if (nav.scrollWidth <= nav.clientWidth) return
       const item = selectedButton.getBoundingClientRect(),
         viewport = nav.getBoundingClientRect()
       if (item.left < viewport.left) nav.scrollLeft += item.left - viewport.left
       else if (item.right > viewport.right - 32) nav.scrollLeft += item.right - viewport.right + 32
     }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(nav)
+    observer.observe(selectedButton)
+    return () => observer.disconnect()
   }, [selected?.id])
   useEffect(() => {
     publishPageTitle(selected?.label)
