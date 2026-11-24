@@ -440,12 +440,24 @@ export class TeamAccess {
     }
     if (r.kind === 'employee-template') {
       const employee = (
-        await client.query<{ id: string }>(
-          'UPDATE team_employees SET status=$2 WHERE resource_id=$1 AND status<>$2 RETURNING id',
-          [id, enable ? 'active' : 'paused'],
+        await client.query<{ id: string; status: string }>(
+          'SELECT id,status FROM team_employees WHERE resource_id=$1 FOR UPDATE',
+          [id],
         )
       ).rows[0]
-      if (employee && !enable) await this.employeePaused(client, owner, employee.id)
+      const status = enable ? 'active' : 'paused'
+      if (employee?.status === 'retired' && enable) throw new HttpError(409, 'employee_retired')
+      if (employee && employee.status !== 'retired' && employee.status !== status) {
+        await client.query(
+          'UPDATE team_employees SET status=$2,lifecycle_revision=lifecycle_revision+1 WHERE id=$1',
+          [employee.id, status],
+        )
+        if (!enable) await this.employeePaused(client, owner, employee.id)
+        await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
+        await appendWorkbenchChange(client, owner.workspace.id, {
+          kind: 'conversationDirectoryChanged',
+        })
+      }
     }
     const cadenceChanged =
       r.kind === 'plan' &&

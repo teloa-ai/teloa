@@ -92,6 +92,7 @@
     "library/EmployeeMaterialAccess.tsx",
     "memory/MemoryPanel.tsx",
     "employees/EmployeeResponsibilities.tsx",
+    "employees/EmployeeLifecyclePanel.tsx",
     "TeamDirectory.tsx"
   ],
   "T07": ["business/TeamLifecycleActions.tsx", "work/handoffs/TeamRules.tsx"],

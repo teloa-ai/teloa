@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { handOffPlan, type HandOffPlan } from '@teloa/protocol'
+import { handOffPlan } from '@teloa/protocol'
 import type {
   PlanDirectoryRow,
   PlanHandoffHistory,
@@ -10,6 +10,7 @@ import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useLightDraft } from '../light-dialog-drafts.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { usePendingCommand } from '../use-pending-command.ts'
 import css from './TaskPage.module.css'
 
 const emptyDraft = () => ({
@@ -40,27 +41,7 @@ export function PlanHandoff({
   const teamPath = '/api/teams/' + plan.teamId
   const path = teamPath + '/plans/' + plan.id + '/handoffs'
   const pendingKey = 'teloa:pending-plan-handoff:' + session + ':' + path
-  const [storageError, setStorageError] = useState('')
-  const [pending, setPending] = useState<HandOffPlan | 'damaged' | null>(() => {
-    try {
-      const raw = sessionStorage.getItem(pendingKey)
-      return raw === null ? null : handOffPlan.parse(JSON.parse(raw))
-    } catch {
-      return 'damaged'
-    }
-  })
-  function remember(command: HandOffPlan | null) {
-    try {
-      if (command) sessionStorage.setItem(pendingKey, JSON.stringify(command))
-      else sessionStorage.removeItem(pendingKey)
-      setPending(command)
-      setStorageError('')
-      return true
-    } catch {
-      setStorageError(command ? 'error.browserRecoveryWrite' : 'error.browserRecoveryClear')
-      return false
-    }
-  }
+  const { pending, remember, storageError } = usePendingCommand(pendingKey, handOffPlan)
   const team = useBusinessRead<TeamDetail>(open ? teamPath : null, revision, true)
   const cursor = before.at(-1)
   const history = useBusinessRead<PlanHandoffHistory>(
