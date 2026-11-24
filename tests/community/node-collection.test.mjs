@@ -189,9 +189,21 @@ test(
     node = new TeloaNode(journal, pairing, async () => {
       throw new Error('Collection used the model')
     })
-    const ready = Promise.withResolvers()
-    connection = node.connect(endpoint, ready.resolve)
-    await ready.promise
+    // Hold one real progress read after it observes the old cursor, while the Node finishes.
+    const readStarted = Promise.withResolvers(),
+      finishRead = Promise.withResolvers()
+    const originalRule = ctx.businessSources.rule
+    const hook = t.mock.method(ctx.businessSources, 'rule', async function (...args) {
+      const rule = await originalRule.apply(this, args)
+      if (args[4] === source.ruleId && !args[5]) {
+        hook.mock.restore()
+        readStarted.resolve()
+        await finishRead.promise
+      }
+      return rule
+    })
+    const overlapping = json('GET', path(source) + '/progress')
+    await readStarted.promise
     const completed = async (s, id, state = 'complete') => {
       const deadline = Date.now() + 20000
       do {
@@ -203,7 +215,19 @@ test(
       } while (Date.now() < deadline)
       assert.fail('Timed out waiting for ' + state)
     }
-    const done = await completed(source, queued.jobId)
+    let done
+    try {
+      const ready = Promise.withResolvers()
+      connection = node.connect(endpoint, ready.resolve)
+      await ready.promise
+      done = await completed(source, queued.jobId)
+    } finally {
+      finishRead.resolve()
+    }
+    const before = await overlapping
+    assert.equal(before.rule.cursor, null)
+    assert.equal(before.latestJob.state, 'waiting')
+    assert.deepEqual(before.batches, [])
     assert.equal(done.rule.cursor, 'checkpoint')
     assert.equal(done.latestJob.receipt.factIds.length, 27)
     assert.deepEqual(contacts, [{ mode: 'platform', method: 'GET', cursor: null }])

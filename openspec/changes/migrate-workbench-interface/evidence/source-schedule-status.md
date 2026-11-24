@@ -10,3 +10,7 @@
 | 在同一团队接入第二个来源   | 用原表单选该团队实际的应用连接和只读身份，平台返回独立的来源号与规则号，页面直接打开新规则。原来源保留已启用的周期，新规则尚未设置周期。浏览这些状态和接入第二个来源的全过程，对外采集次数为零。 |
 
 2026-11-24，用 Firefox 和 PostgreSQL 复验上述状态和浏览器地址。另验归档恢复与后台暂停三个既有场景。旧版本在规则状态处无法给出归档原因。[来源页联验](../../../../tests/community/source-progress-browser.test.mjs) · [归档时的实际调度](../../../../tests/community/team-archive.test.mjs) · [暂停与恢复后台工作](../../../../tests/community/background-control.test.mjs)
+
+## 采集完成时读取进度
+
+同一条进度请求先读到了旧游标，此时让已配对 Node 完成一批 27 条记录，再让请求读完。修正前回执已显示完成，但游标仍为空。改用同一个 PostgreSQL 只读快照后，这次读取显示等待、空游标、零批次；重新读取显示已完成、已提交的游标和 27 条记录的回执。采集进度和工作台来源深链两个用例均通过。[并发复现](../../../../tests/community/node-collection.test.mjs) · [浏览器核对](../../../../tests/community/source-progress-browser.test.mjs)

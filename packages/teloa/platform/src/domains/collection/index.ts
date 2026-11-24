@@ -129,6 +129,8 @@ export class SourceCollection {
   }
   async progress(owner: TeamScope, team: string, source: string, ruleId: string) {
     return this.ctx.database.transaction(async (client) => {
+      // The cursor, completed receipt and recorded batches belong to one observation.
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
       const rule = await this.ctx.businessSources.rule(client, owner, team, source, ruleId)
       const batches = (
         await client.query(
