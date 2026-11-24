@@ -1,5 +1,18 @@
 export const EMPLOYEE_PROFILE_ROWS = [
   [
+    'employeeProfile.handoffChecklist',
+    '查看待交接的工作',
+    '查看待交接的工作',
+    'Review work to hand over',
+    '引き継ぐ仕事を確認',
+    '인계할 업무 확인',
+    'Xem công việc cần bàn giao',
+    'Ver tareas pendientes de traspaso',
+    'Voir le travail à transmettre',
+    'Zu übergebende Arbeit ansehen',
+    'Ver trabalho a transferir',
+  ],
+  [
     'employeeHire.prepare',
     '请为「{team}」起草一份员工模板。参照下面的 JSON 结构，填写姓名、职责和负责范围，交我核对。',
     '請為「{team}」起草一份員工範本。參照下面的 JSON 結構，填寫姓名、職責和負責範圍，交我核對。',

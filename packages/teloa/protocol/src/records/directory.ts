@@ -16,6 +16,7 @@ export const directoryStates = [
 export const workDirectoryQuery = z.strictObject({
   team: z.uuid().optional(),
   employee: z.uuid().optional(),
+  assignment: z.literal('outstanding').optional(),
   plan: z.uuid().optional(),
   project: z.uuid().optional(),
   state: z.enum([...directoryStates, 'active']).optional(),

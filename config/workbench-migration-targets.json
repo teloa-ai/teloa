@@ -88,7 +88,12 @@
     "business/EmployeeRecordGrants.tsx",
     "integrations/EmployeeIntegrationSettings.tsx"
   ],
-  "T06": ["library/EmployeeMaterialAccess.tsx", "memory/MemoryPanel.tsx", "TeamDirectory.tsx"],
+  "T06": [
+    "library/EmployeeMaterialAccess.tsx",
+    "memory/MemoryPanel.tsx",
+    "employees/EmployeeResponsibilities.tsx",
+    "TeamDirectory.tsx"
+  ],
   "T07": ["business/TeamLifecycleActions.tsx", "work/handoffs/TeamRules.tsx"],
   "B01": ["business/BusinessLedger.tsx", "business/RecordEvidenceForm.tsx"],
   "B02": ["business/BusinessSources.tsx"],

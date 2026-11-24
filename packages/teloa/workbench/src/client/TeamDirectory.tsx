@@ -1,6 +1,7 @@
 import { readRosterStatus, TeamEmployeeRoster } from './team-directory/EmployeeRoster.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import { useWorkChanges, type DirectoryOwner } from './work/directory-data.ts'
+import { EmployeeResponsibilities } from './employees/EmployeeResponsibilities.tsx'
 import { EmployeeProfilePanel } from './employees/EmployeeProfilePanel.tsx'
 import { projectLink } from './projects/route.ts'
 import { TeamPinButton } from './team-directory/PinnedTeamPages.tsx'
@@ -337,6 +338,14 @@ export default function TeamDirectory({
                     refresh={() => setRevision((n) => n + 1)}
                     editable={!team.isExample && who.status !== 'retired'}
                     example={team.isExample}
+                  />
+                )}
+                {who?.resourceId === r.id && !team.isExample && (
+                  <EmployeeResponsibilities
+                    team={team.id}
+                    employee={who.id}
+                    revision={revision}
+                    refresh={() => setRevision((n) => n + 1)}
                   />
                 )}
                 {selectedResource?.id === r.id && selectedResource.resource.kind === 'skill' && (

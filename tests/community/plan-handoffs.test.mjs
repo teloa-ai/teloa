@@ -234,6 +234,16 @@ test(
     const receiver = async () =>
       (await choices()).actions[0].assignees.find((r) => r.planId === plan.id)
     assert.equal((await receiver()).employeeId, next.id)
+    const responsibilities = (employee) =>
+      json('GET', '/api/work/plans?' + new URLSearchParams({ team: team.id, employee }))
+    assert.equal(
+      (await responsibilities(original.id)).items.some((entry) => entry.id === plan.id),
+      false,
+    )
+    assert.equal(
+      (await responsibilities(next.id)).items.filter((entry) => entry.id === plan.id).length,
+      1,
+    )
     assert.equal((await receiver()).available, false)
     const refused = await api('POST', root + '/assignments', assign(second))
     assert.equal(refused.status, 404)

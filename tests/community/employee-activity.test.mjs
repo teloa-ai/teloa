@@ -80,6 +80,17 @@ test(
       (await list({ section: 'tasks' })).items.map((item) => item.id),
       [task.taskId],
     )
+    const outstanding =
+      '/api/work/tasks?' +
+      new URLSearchParams({ team: a.id, employee: person.id, assignment: 'outstanding' })
+    assert.deepEqual(
+      (await f.json('GET', outstanding)).items.map((row) => row.id),
+      [task.taskId],
+    )
+    assert.equal((await f.api('GET', outstanding, undefined, '')).status, 401)
+    assert.equal((await f.api('GET', '/api/work/tasks?assignment=outstanding')).status, 400)
+    assert.equal((await f.api('GET', outstanding.replace('/tasks?', '/plans?'))).status, 400)
+    assert.equal((await f.json('GET', outstanding.replace(a.id, b.id))).total, 0)
     const root = '/api/teams/' + a.id + '/materials'
     const makeDoc = async (title) => {
       const receipt = await f.json('POST', '/api/materials', {
@@ -226,6 +237,64 @@ test(
     await page.goto(locationFor(b, other, 'work'))
     await drawer.getByText('没有正在运行的工作', { exact: true }).waitFor()
     assert.equal(await drawer.getByRole('link', { name: /核对三处来源/ }).count(), 0)
+    const employeeUrl =
+      f.base + '/#employees?' + new URLSearchParams({ team: a.id, employee: person.id })
+    await page.goto(employeeUrl)
+    const check = page.locator('summary').filter({ hasText: '查看待交接的工作' })
+    await check.click()
+    const outstandingTasks = page.locator('[data-responsibility-kind="tasks"]')
+    const assignedPlans = page.locator('[data-responsibility-kind="plans"]')
+    const assignedTask = outstandingTasks.getByRole('link', { name: '核对三处来源', exact: true })
+    await assignedTask.waitFor()
+    const plan = a.resources.find((entry) => entry.resource.kind === 'plan')
+    const planLink = assignedPlans.getByRole('link', { name: plan.resource.title, exact: true })
+    assert.equal(
+      new URLSearchParams((await planLink.getAttribute('href')).split('?')[1]).get('item'),
+      plan.id,
+    )
+    if (process.env.TELOA_UI_EVIDENCE) {
+      const checklist = page.locator('details').filter({ has: check })
+      for (const [width, height, label] of [
+        [1366, 900, 'desktop'],
+        [390, 844, 'narrow'],
+      ]) {
+        await page.setViewportSize({ width, height })
+        await checklist.screenshot({
+          path: resolve(
+            process.env.TELOA_UI_EVIDENCE,
+            'current-employee-responsibilities-' + label + '.png',
+          ),
+          animations: 'disabled',
+        })
+      }
+    }
+    await planLink.click()
+    await page
+      .locator('article[data-teloa-pane="detail"]')
+      .getByRole('heading', { name: plan.resource.title, exact: true })
+      .waitFor()
+    await page.goBack()
+    await assignedTask.click()
+    await page
+      .locator('article[data-teloa-pane="detail"]')
+      .getByRole('heading', { name: '核对三处来源', exact: true })
+      .waitFor()
+    await f.json(
+      'POST',
+      '/api/teams/' + a.id + '/assignments/' + task.taskId + '/delivery/commands',
+      { requestId: randomUUID(), action: 'take-over' },
+    )
+    await page.goBack()
+    await outstandingTasks.getByText(/未完成工作.*0/).waitFor()
+    assert.equal(await assignedTask.count(), 0)
+    await planLink.waitFor()
+    assert.deepEqual(
+      (await list({ section: 'tasks' })).items.map((row) => row.id),
+      [task.taskId],
+    )
+    await page.reload()
+    await outstandingTasks.getByText(/未完成工作.*0/).waitFor()
+    assert.equal(await assignedPlans.getByRole('link').count(), 1)
     assert.deepEqual(errors, [])
   },
 )
