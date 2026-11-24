@@ -117,6 +117,15 @@ test(
       await initialRead.promise
       await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
       const dialog = page.getByRole('dialog')
+      const setupHelp = dialog.locator('details')
+      await setupHelp.locator('summary').click()
+      assert.deepEqual(await setupHelp.locator('code').allTextContents(), [
+        'pnpm community:setup-code',
+        'docker compose -f deploy/community/compose.yaml exec -T platform node lib/server.js setup-code',
+      ])
+      await page.setViewportSize({ width: 390, height: 844 })
+      assert.ok(await setupHelp.evaluate((element) => element.scrollWidth <= element.clientWidth))
+      await setupHelp.locator('summary').click()
       await dialog.getByLabel('部署初始化码', { exact: false }).fill(proof.trim())
       await dialog.getByLabel('密码', { exact: true }).fill('browser test password')
       await dialog.getByRole('button', { name: '设置登录密码' }).click()

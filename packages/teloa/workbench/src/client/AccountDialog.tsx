@@ -57,20 +57,43 @@ export function AccountDialog({ state, onClose, onChange, language }: Props) {
       <form onSubmit={submit}>
         <h2 id="account-title">{title}</h2>
         {setup && (
-          <label>
-            {zh ? '部署初始化码' : 'Deployment setup code'}
-            <input
-              required
-              value={proof}
-              autoComplete="off"
-              onChange={(e) => setProof(e.currentTarget.value)}
-            />
-            <small>
-              {zh
-                ? '在部署机器运行 pnpm platform setup-code 获取。'
-                : 'Run pnpm platform setup-code on the deployment machine.'}
-            </small>
-          </label>
+          <>
+            <label>
+              {zh ? '部署初始化码' : 'Deployment setup code'}
+              <input
+                required
+                value={proof}
+                autoComplete="off"
+                onChange={(e) => setProof(e.currentTarget.value)}
+              />
+            </label>
+            <details className={css.setupHelp}>
+              <summary>{zh ? '如何获取初始化码' : 'How to get the setup code'}</summary>
+              <p>
+                {zh
+                  ? '在部署机器的 Teloa 目录中，按启动方式运行对应的命令。'
+                  : 'In the Teloa directory on the deployment machine, use the command for your installation.'}
+              </p>
+              <dl>
+                <dt>pnpm</dt>
+                <dd>
+                  <code>pnpm community:setup-code</code>
+                </dd>
+                <dt>Docker Compose</dt>
+                <dd>
+                  <code>
+                    docker compose -f deploy/community/compose.yaml exec -T platform node
+                    lib/server.js setup-code
+                  </code>
+                </dd>
+              </dl>
+              <p>
+                {zh
+                  ? '如果自定义了状态目录或 Compose 项目名，请使用启动时的同一设置。'
+                  : 'If you chose a state directory or Compose project name at startup, use the same setting here.'}
+              </p>
+            </details>
+          </>
         )}
         {state.status !== 'signed-in' && (
           <label>

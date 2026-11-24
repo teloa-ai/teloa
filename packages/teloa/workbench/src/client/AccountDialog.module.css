@@ -37,6 +37,15 @@
   justify-content: flex-end;
   margin-top: 20px;
 }
-.dialog small {
-  opacity: 0.8;
+.setupHelp {
+  font-size: 0.9em;
+}
+.setupHelp summary {
+  cursor: pointer;
+}
+.setupHelp dd {
+  margin: 0 0 8px;
+}
+.setupHelp code {
+  overflow-wrap: anywhere;
 }

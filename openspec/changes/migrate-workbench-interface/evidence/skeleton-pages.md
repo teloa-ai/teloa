@@ -14,3 +14,9 @@
 原完整工作台在本次测试中从首页切换「需要你」曾触发 React #310，堆栈指向原 `TaskPage`。原批准视图另用仓库已有的浏览器用例运行实际组件，核对关闭、重新打开及参数换版重新确认。新版在完整工作台完成同一入口的跳转和办理。[原抽屉测试](../../../../packages/client/ui-workbench/tests/attention-drawer.browser.test.ts)
 
 两组首页截图保留了当前差异。新版增加了「看看示例」和后台工作开关。全局搜索、对话目录整理、执行环境、模型选择和语音等控件按各自批次迁入，继续在[逐页任务](../tasks.md)验收。
+
+## S01 首次登录时获取初始化码
+
+在独立 Linux Compose 安装上首次设密时，登录弹窗原先给出的 `pnpm platform setup-code` 与发行入口不符。弹窗现在可以展开查看本机 pnpm 和 Compose 的两条实际命令。[安装命令](../../../../docs/deployment/local-startup.md)
+
+在 390 像素宽的 Firefox 中展开说明，两条命令均可完整阅读。使用本次安装的一次性码完成设密，刷新、退出，再用同一密码登录原工作空间。运行 `node --test tests/community/workbench-login.test.mjs`，1 项通过。[登录验收](../../../../tests/community/workbench-login.test.mjs)
