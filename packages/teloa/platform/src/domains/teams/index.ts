@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
@@ -156,6 +157,18 @@ export class Teams {
     if (!row) throw new HttpError(404, 'preparation_missing')
     return { ...row, team: await this.detailIn(client, scope, row.teamId) }
   }
+  receiptForRequest(scope: TeamScope, requestId: string) {
+    if (!z.uuid().safeParse(requestId).success)
+      throw new HttpError(400, 'invalid_preparation_request')
+    return this.db.transaction(async (client) => {
+      const result = await client.query<{ id: string }>(
+        'SELECT id FROM team_preparations WHERE workspace_id=$1 AND request_id=$2 AND owner_id=$3',
+        [scope.workspace.id, requestId, scope.userId],
+      )
+      if (!result.rows[0]) throw new HttpError(404, 'preparation_request_not_found')
+      return this.receipt(client, scope, result.rows[0].id)
+    })
+  }
   async apply(scope: TeamScope, input: PreparationConfirm) {
     const fingerprint = sha256(canonicalJson(input))
     const prior = async (client: PoolClient) => {
@@ -307,6 +320,16 @@ export const teamsPlugin = {
       if (!input.success) throw new HttpError(400, 'invalid_preparation')
       return teams.preview(owner, input.data)
     })
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/team-preparations/requests/:id',
+      async ({ request, url, params }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'workspace_owner_required')
+        return teams.receiptForRequest(owner, params.id!)
+      },
+    )
     ctx.http.route(ctx, 'POST', '/api/team-preparations', async ({ request }) => {
       const owner = await ctx.identity.require(request),
         input = preparationConfirm.safeParse(await jsonBody(request, preparationRequestBytes))

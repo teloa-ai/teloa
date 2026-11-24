@@ -112,6 +112,9 @@
     "applications/TemplateDraftPreview.tsx"
   ],
   "M06": [
+    "market-preparation/IndustryUpdatePreview.tsx",
+    { "sourceOnly": "market-preparation/IndustryEmployeeUpgradeReview.tsx" },
+    { "sourceOnly": "market-preparation/EmployeeTemplateDifferences.tsx" },
     "extensions/MaintenancePage.tsx",
     "extensions/MarketPluginInstallations.tsx",
     "extensions/RuntimeExtensionDetail.tsx",

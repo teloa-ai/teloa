@@ -46,7 +46,10 @@ import {
 import { IndustryResourceBrowser } from './IndustryResourceBrowser.tsx'
 import { PackageRulePreview } from './work/handoffs/RuleDetails.tsx'
 import { PackagePresentations } from './presentation/Summary.tsx'
-import { teamApi, teamRequest } from './teams-client.ts'
+import { teamApi, teamRequest, TeamRequestError } from './teams-client.ts'
+import { preparationKey, usePreparationRequests } from './market-preparation/requests.ts'
+import { findPreparation, PreparationRecovery } from './market-preparation/PreparationRecovery.tsx'
+import { IndustryUpdatePreview } from './market-preparation/IndustryUpdatePreview.tsx'
 import css from './MarketPage.module.css'
 import rows from './MarketUnifiedList.module.css'
 import form from './IndustryLoadForm.module.css'
@@ -153,9 +156,17 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
   const [receipt, setReceipt] = useState<TeamPreparationReceipt | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
-  const pending = useRef<{ key: string; id: string } | null>(null),
-    fileInput = useRef<HTMLInputElement>(null),
+  const requestScope =
+    'teloa:pending:' + owner.sessionId + ':' + owner.workspace.id + ':preparation'
+  const requests = usePreparationRequests(requestScope)
+  const fileInput = useRef<HTMLInputElement>(null),
     sequence = useRef(0)
+  useEffect(
+    () => () => {
+      sequence.current++
+    },
+    [requestScope],
+  )
   useEffect(() => {
     const controller = new AbortController()
     void Promise.all([teamApi.catalog(controller.signal), teamApi.list(controller.signal)])
@@ -326,43 +337,68 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     if (!source || !preview || busy) return
     setError('')
     setBusy(true)
-    const scope = 'teloa:pending:' + owner.sessionId + ':' + owner.workspace.id + ':preparation'
-    const key = JSON.stringify([source.kind, preview.digest, target, another])
-    let request = pending.current
+    const number = sequence.current
+    const key = preparationKey(source.kind, preview.digest, target)
+    const outstanding = requests.find(key)
+    const request =
+      outstanding ??
+      requests.begin(
+        key,
+        target.mode === 'new-team'
+          ? target.name
+          : (teams.find((t) => t.id === target.teamId)?.name ?? preview.title),
+        another,
+      )
+    let submitted = false
     try {
-      if (!request) request = JSON.parse(sessionStorage.getItem(scope) ?? 'null')
-    } catch {
-      /* Current tab can still retry. */
-    }
-    if (request?.key !== key) {
-      request = { key, id: crypto.randomUUID() }
-      pending.current = request
-      try {
-        sessionStorage.setItem(scope, JSON.stringify(request))
-      } catch {
-        /* Storage is optional. */
-      }
-    }
-    try {
-      const result = await teamApi.adopt({
-        source,
-        target,
-        requestId: request.id,
-        digest: preview.digest,
-        createAnother: another,
-      })
+      const previous = outstanding ? await findPreparation(outstanding.id) : null
+      if (sequence.current !== number) return
+      submitted = !previous
+      const result =
+        previous ??
+        (await teamApi.adopt({
+          source,
+          target,
+          requestId: request.id,
+          digest: preview.digest,
+          createAnother: request.createAnother,
+        }))
+      if (sequence.current !== number) return
+      requests.finish(request.id)
       setReceipt(result)
       setRefresh((n) => n + 1)
-      pending.current = null
-      try {
-        sessionStorage.removeItem(scope)
-      } catch {
-        /* Already confirmed. */
-      }
     } catch (e) {
-      setError((e as Error).message)
+      if (sequence.current !== number) return
+      if (e instanceof TeamRequestError && e.message === 'confirm_another_team') {
+        requests.finish(request.id)
+        setAnother(false)
+        try {
+          const current = await teamApi.preview({ source, target })
+          if (sequence.current === number) {
+            setFull(current)
+            setPreview(current)
+          }
+        } catch (reason) {
+          if (sequence.current === number) setError((reason as Error).message)
+          return
+        }
+        if (sequence.current === number) setError(t('market.preparation.otherTeam'))
+      } else {
+        if (
+          submitted &&
+          e instanceof TeamRequestError &&
+          [400, 403, 404, 409, 422].includes(e.status) &&
+          e.message !== 'preparation_request_conflict'
+        )
+          requests.finish(request.id)
+        setError(
+          e instanceof TeamRequestError && e.status < 500
+            ? e.message
+            : t('market.preparation.unknown'),
+        )
+      }
     } finally {
-      setBusy(false)
+      if (sequence.current === number) setBusy(false)
     }
   }
   const choose = (ref: ResourceRef) => {
@@ -374,6 +410,10 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     )
   }
   const visible = full?.resources.map((r) => ({ ...r, id: versionKey(r) })) ?? []
+  const pendingSelection =
+    source && preview
+      ? requests.find(preparationKey(source.kind, preview.digest, target))
+      : undefined
   if (['1', 'skills'].includes(route.get('extensionDirectory') ?? ''))
     return <MaintenancePage owner={owner} teams={teams} back={marketLink(directoryQuery(route))} />
   const installed = kind === 'apps' && route.get('applicationView') === 'installed'
@@ -419,6 +459,12 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     <div className={css.page} aria-label={t('market.title')}>
       <div className={css.content}>
         <div className={css.container}>
+          <PreparationRecovery
+            key={requestScope}
+            requests={requests.items}
+            finish={requests.finish}
+            busy={busy}
+          />
           {error && <p role="alert">{error}</p>}
           {publication ? (
             <MarketPublicationDetail
@@ -568,13 +614,10 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                   ))}
                                   {!teamId && preview.previous.length > 0 && (
                                     <>
-                                      <ul>
-                                        {preview.previous.map((p) => (
-                                          <li key={p.id}>
-                                            {p.name} · {p.version}
-                                          </li>
-                                        ))}
-                                      </ul>
+                                      <IndustryUpdatePreview
+                                        key={preview.digest}
+                                        preview={preview}
+                                      />
                                       <label>
                                         <input
                                           type="checkbox"
@@ -595,13 +638,18 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                                         busy ||
                                         !!preview.conflicts.length ||
                                         (!teamId &&
-                                          (!name.trim() || (!!preview.previous.length && !another)))
+                                          (!name.trim() ||
+                                            (!!preview.previous.length &&
+                                              !another &&
+                                              !pendingSelection)))
                                       }
                                       onClick={() => void submit()}
                                     >
-                                      {teamId
-                                        ? c('确认添加资源', 'Add selected resources')
-                                        : c('确认创建团队', 'Create team')}
+                                      {pendingSelection
+                                        ? t('market.preparation.retry')
+                                        : teamId
+                                          ? c('确认添加资源', 'Add selected resources')
+                                          : c('确认创建团队', 'Create team')}
                                     </button>
                                   </div>
                                 </>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -157,9 +157,22 @@ for (const chapter of chapters) {
     const sources = graph.follow(primaries)
     assert.deepEqual(sources.unresolved, [], 'Inspect unresolved row imports for ' + id)
     const sourceSet = new Set(sources.files)
-    const targets = targetRows[id].map((name) => newClient + name)
+    const entries = targetRows[id]
+    const targets = entries
+      .filter((entry) => typeof entry === 'string')
+      .map((name) => newClient + name)
     for (const target of targets)
       assert.ok(inputs.has(target), 'Missing Vite input for ' + id + ': ' + target)
+    const retainedSources = entries
+      .filter((entry) => typeof entry !== 'string')
+      .map(({ sourceOnly }) => newClient + sourceOnly)
+    for (const file of retainedSources) {
+      assert.ok(existsSync(resolve(root, file)), 'Missing retained source for ' + id + ': ' + file)
+      assert.ok(
+        !inputs.has(file),
+        'Move bundled source into active targets for ' + id + ': ' + file,
+      )
+    }
     const familyNames = [...families.keys()].filter(
       (name) => name === '壳' || cell.split('DSH')[1]?.includes(name),
     )
@@ -168,6 +181,7 @@ for (const chapter of chapters) {
       chapter,
       primaries,
       targets,
+      retainedSources,
       families: familyNames,
       outsideHostClosure: primaries.filter((p) => !hostSources.has(p)),
       hostRegistrations: host.slots.filter((slot) => sourceSet.has(slot.componentSource)),

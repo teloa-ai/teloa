@@ -485,3 +485,9 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R09 独立安装还原
 
 默认 Compose 在同一停写点导出 11 个卷。独立安装找回原定稿及 DSH 原生会话，待批准工作仍等本人决定，回执丢失的外部操作只写入一次。还验证了缺少密钥和解包中断两个分支。[实测与复验方法](verification/cold-recovery.md)
+
+## R02 按原请求号找回建队回执
+
+联验了平台受理前后的两种中断、乱序抵达的网页回执和两个标签页先后建队。用 2.0 另建时，1.0 团队的详情和在办任务逐项相同。Firefox 的操作、状态码和截图见[团队包版本与导入回执](../migrate-workbench-interface/evidence/team-package-editions.md)。
+
+同一工作树复跑团队归档、定稿另建复核、按定稿自动发布及群消息私人侧聊四项决议。六个场景均通过，包括恢复后重放定时回调，以及自动发布受阻后按原规则版本重试。命令为 `node --test --test-concurrency=2 tests/community/team-archive.test.mjs tests/community/final-report-review.test.mjs tests/community/project-publication-rules.test.mjs tests/community/group-side-chat.test.mjs`。

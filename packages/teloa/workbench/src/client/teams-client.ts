@@ -58,6 +58,13 @@ export const teamApi = {
     teamRequest<TeamPreview>('/api/team-preparations/preview', 'POST', input, signal),
   adopt: (input: PreparationConfirm) =>
     teamRequest<TeamPreparationReceipt>('/api/team-preparations', 'POST', input),
+  preparationReceipt: (requestId: string, signal?: AbortSignal) =>
+    teamRequest<TeamPreparationReceipt>(
+      '/api/team-preparations/requests/' + encodeURIComponent(requestId),
+      'GET',
+      undefined,
+      signal,
+    ),
   detail: (id: string, signal?: AbortSignal) =>
     teamRequest<TeamDetail>('/api/teams/' + encodeURIComponent(id), 'GET', undefined, signal),
   ready: (id: string, signal?: AbortSignal) =>

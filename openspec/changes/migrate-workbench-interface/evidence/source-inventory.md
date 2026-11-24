@@ -2,6 +2,8 @@
 
 基准为 `61192a3b`。从原工作台的插件入口和独立访客入口出发，逐文件追踪静态导入、字面量动态导入、相对样式和素材。类型导入单列。页面编号和主要文件来自七份正式逐页清单，新工作台的入口按 Vite 实际构建输入校验。[逐页清单](../../../../docs/architecture/entrypoints/workbench-migration/index.md) · [新工作台目标文件](../../../../config/workbench-migration-targets.json)
 
+查询单行时，`targets` 给出实际进入工作台构建的文件，`retainedSources` 给出已按条件迁入、留作后续启用的源码。清册同时核对源码存在及其打包状态。[员工模板比较组件的独立验收](team-package-editions.md#员工模板比较界面)
+
 ## 复查一页
 
 ```sh

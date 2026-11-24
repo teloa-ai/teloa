@@ -2,41 +2,17 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { build } from 'vite'
+import { buildBrowserFixture } from './browser-fixture-bundle.mjs'
 import { firefox } from 'playwright'
-
-async function fixtureBundle() {
-  const bundle = await build({
-    configFile: false,
-    logLevel: 'error',
-    esbuild: { jsx: 'automatic' },
-    define: { 'process.env.NODE_ENV': '"production"' },
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry: resolve('tests/community/market-reviews/fixture.tsx'),
-        name: 'ReviewFixture',
-        formats: ['iife'],
-      },
-      rollupOptions: { output: { inlineDynamicImports: true } },
-    },
-  })
-  const { output } = Array.isArray(bundle) ? bundle[0] : bundle
-  return {
-    code: output.find((r) => r.type === 'chunk').code,
-    css: output
-      .filter((r) => r.type === 'asset' && r.fileName.endsWith('.css'))
-      .map((r) => r.source)
-      .join('\n'),
-  }
-}
 
 test(
   'retained market reviews render only when enabled and recheck the author before publishing or deleting',
   { timeout: 90000 },
   async (t) => {
-    const { code, css } = await fixtureBundle()
+    const { code, css } = await buildBrowserFixture(
+      'tests/community/market-reviews/fixture.tsx',
+      'ReviewFixture',
+    )
     const browser = await firefox.launch()
     t.after(() => browser.close())
     const page = await browser.newPage({
