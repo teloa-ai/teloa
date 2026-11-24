@@ -22,6 +22,13 @@
   font-size: var(--teloa-font-caption);
   z-index: 1;
 }
+.messageActions[data-quote-actions='inline'] {
+  position: static;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.region:hover .messageActions[data-quote-actions='inline'],
+.region:focus-within .messageActions[data-quote-actions='inline'],
 .region:hover > .messageActions,
 .region:focus-within > .messageActions {
   opacity: 1;

@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useRef, type ReactNode, type SyntheticEvent } from 'react'
 import type { SideSource } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import css from './SideActions.module.css'
@@ -37,23 +37,27 @@ export function QuoteRegion({
 }: {
   origin: Origin
   text: string
-  children: ReactNode
+  children: ReactNode | ((controls: ReactNode) => ReactNode)
   actions?: ReactNode
 }) {
   const context = useContext(SideSelection),
     { t } = useI18n(),
     body = useRef<HTMLDivElement>(null),
     saved = useRef<{ start: number; end: number } | null>(null)
+  const renderControls = typeof children === 'function' ? children : undefined
+  const content = typeof children === 'function' ? null : children
   if (!context || !text)
-    return (
+    return renderControls ? (
+      renderControls(actions)
+    ) : (
       <>
-        {children}
+        {content}
         {actions}
       </>
     )
   function selected() {
     const selection = window.getSelection(),
-      el = body.current
+      el = body.current?.querySelector('[data-message-body]') ?? body.current
     if (!el || !selection?.rangeCount || selection.isCollapsed) return null
     const range = selection.getRangeAt(0)
     if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null
@@ -71,35 +75,39 @@ export function QuoteRegion({
         : -1
     return start < 0 ? null : { start, end: start + quote.length }
   }
-  const capture = () => {
+  const capture = (event: SyntheticEvent) => {
+    if (event.target instanceof Element && event.target.closest('[data-quote-actions]')) return
     saved.current = selected()
   }
+  const controls = (
+    <div className={css.messageActions} data-quote-actions={renderControls ? 'inline' : 'overlay'}>
+      {actions}
+      <button
+        type="button"
+        onPointerDown={(e) => {
+          if (selected()) e.preventDefault()
+        }}
+        onClick={() => {
+          const span = selected() ?? saved.current
+          context.pick({ origin, text, ...(span ?? { start: 0, end: 0 }) })
+        }}
+      >
+        {t(
+          origin.kind === 'return'
+            ? context.group
+              ? 'side.bringGroup'
+              : 'side.bring'
+            : 'side.ask',
+        )}
+      </button>
+    </div>
+  )
   return (
     <div className={css.region} data-side-source={origin.kind}>
       <div ref={body} onPointerUp={capture} onKeyUp={capture}>
-        {children}
+        {renderControls ? renderControls(controls) : content}
       </div>
-      <div className={css.messageActions}>
-        {actions}
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            if (selected()) e.preventDefault()
-          }}
-          onClick={() => {
-            const span = selected() ?? saved.current
-            context.pick({ origin, text, ...(span ?? { start: 0, end: 0 }) })
-          }}
-        >
-          {t(
-            origin.kind === 'return'
-              ? context.group
-                ? 'side.bringGroup'
-                : 'side.bring'
-              : 'side.ask',
-          )}
-        </button>
-      </div>
+      {renderControls ? null : controls}
     </div>
   )
 }

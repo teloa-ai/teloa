@@ -144,6 +144,7 @@ test(
       .locator('[data-streaming]')
       .getByText('合成的流式片段')
       .waitFor({ timeout: 12_000 })
+    assert.equal(await page.locator('[data-streaming] [data-clock]').count(), 0)
     gate.resolve()
     await Promise.all(
       [page, ...peers.slice(0, 3)].map((tab) =>
@@ -153,10 +154,10 @@ test(
     for (const other of peers.slice(3))
       assert.equal(await other.locator('[data-message-id]').count(), 0)
     assert.equal(calls, 1)
-    assert.deepEqual(await page.locator('[data-message-id]').allTextContents(), [
-      prompt,
-      '已确认的合成回复',
-    ])
+    assert.deepEqual(
+      await page.locator('[data-message-id] [data-message-body]').allTextContents(),
+      [prompt, '已确认的合成回复'],
+    )
     if (process.env.TELOA_UI_EVIDENCE)
       await page.screenshot({
         path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-confirmed-chat.png'),
@@ -170,6 +171,62 @@ test(
     assert.equal(history.messages.length, 2)
     assert.ok(history.messages[0].executionId)
     assert.equal(history.messages[1].executionId, history.messages[0].executionId)
+    // Keep the clipboard inside the test browser; both buttons must copy the confirmed source.
+    await page.evaluate(() => {
+      globalThis.copyAttempts = []
+      globalThis.rejectCopy = true
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (value) => {
+            globalThis.copyAttempts.push(value)
+            if (globalThis.rejectCopy) throw new Error('Clipboard unavailable')
+          },
+        },
+      })
+    })
+    const confirmedCopy = (message) =>
+      page
+        .locator('[data-message-id="' + message.id + '"] [data-clock]')
+        .getByRole('button', { name: /^(复制|已复制)$/u })
+    const [user, reply] = history.messages
+    await confirmedCopy(user).click()
+    assert.equal(await confirmedCopy(user).getAttribute('aria-label'), '复制')
+    await page.evaluate(() => {
+      globalThis.rejectCopy = false
+    })
+    await confirmedCopy(user).focus()
+    await confirmedCopy(user).press('Enter')
+    await page
+      .locator('[data-message-id="' + user.id + '"]')
+      .getByRole('button', { name: '已复制' })
+      .waitFor()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await confirmedCopy(reply).click()
+    await page
+      .locator('[data-message-id="' + reply.id + '"]')
+      .getByRole('button', { name: '已复制' })
+      .waitFor()
+    assert.deepEqual(await page.evaluate(() => globalThis.copyAttempts), [
+      prompt,
+      prompt,
+      reply.body,
+    ])
+    assert.equal(reply.body, '**已确认的合成回复**')
+    const row = page.locator('[data-message-id="' + reply.id + '"] [data-clock="end"]')
+    assert.match(await row.innerText(), /\d{2}:\d{2}/)
+    if (process.env.TELOA_UI_EVIDENCE) {
+      await page.mouse.move(0, 0)
+      await row.getByRole('button', { name: '复制' }).waitFor()
+      await row.screenshot({
+        path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-message-actions-narrow.png'),
+      })
+      await page.setViewportSize({ width: 1366, height: 900 })
+      await row.screenshot({
+        path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-message-actions-desktop.png'),
+      })
+    }
+
     abort.abort()
     await connected
     await node.stop()

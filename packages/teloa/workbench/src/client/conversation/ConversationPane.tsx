@@ -16,6 +16,9 @@ import { authoringLink } from '../resource-drafts/links.ts'
 import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
 import { HomeComposerContext } from './HomeComposerContext.tsx'
 import { Button } from './primitives/Button.tsx'
+import { MessageIconActions } from './MessageIconActions.tsx'
+import { formatMessageClock } from './message-clock.ts'
+import { useCalendarDay } from './use-calendar-day.ts'
 import { MarkdownText } from './primitives/markdown/MarkdownText.tsx'
 import { markdownLabels } from './markdown-labels.ts'
 import type { useWorkbenchChat } from './chat-client.ts'
@@ -31,11 +34,17 @@ function Row({
   role,
   text,
   streaming = false,
+  time,
+  latest,
+  actions,
 }: {
   id: string
   role: VisibleMessage['role']
   text: string
   streaming?: boolean
+  time?: string
+  latest?: boolean
+  actions?: ReactNode
 }) {
   const { locale } = useI18n()
   return (
@@ -43,23 +52,38 @@ function Row({
       className={flow.flowItem}
       data-message-id={id}
       tabIndex={-1}
+      data-actions-reveal={latest ? 'always' : 'hover'}
       data-chat-group-part={role === 'user' ? 'trigger' : 'response'}
     >
       {role === 'user' ? (
         <div className={message.userRow}>
           <div className={message.userStack}>
-            <div className={message.bubble}>{text}</div>
+            <div className={message.bubble} data-message-body>
+              {text}
+            </div>
+            {time !== undefined && (
+              <MessageIconActions extraActions={actions} text={text} time={time} clock="start" />
+            )}
           </div>
         </div>
       ) : (
         <div className={assistant.root} data-streaming={streaming || undefined}>
-          <div className={assistant.body}>
+          <div className={assistant.body} data-message-body>
             <MarkdownText
               text={text}
               streaming={streaming}
               labels={markdownLabels[locale.startsWith('zh') ? 'zh' : 'en']}
             />
           </div>
+          {time !== undefined && (
+            <MessageIconActions
+              extraActions={actions}
+              text={text}
+              time={time}
+              clock="end"
+              className={assistant.actions}
+            />
+          )}
         </div>
       )}
     </div>
@@ -79,6 +103,10 @@ export function ConversationPane({
   openConversation: (id: string) => void
 }) {
   const { locale, t } = useI18n()
+  const day = useCalendarDay()
+  const latestUser = chat.messages.filter((item) => item.role === 'user').at(-1)?.id
+  const latestMessage = chat.messages.at(-1)?.id
+  const previews = chat.preview.filter((item) => !chat.messages.some((m) => m.id === item.id))
   const messageMaterial = useMessageMaterial('conversation', chat.id ?? null, chat.owner.sessionId)
   const sources = useDialogueMaterialSources(
     !home && chat.place.data?.employee ? chat.id : undefined,
@@ -277,7 +305,20 @@ export function ConversationPane({
                                 </>
                               }
                             >
-                              <Row id={item.id} role={item.role} text={item.body} />
+                              {(actions) => (
+                                <Row
+                                  actions={actions}
+                                  id={item.id}
+                                  role={item.role}
+                                  text={item.body}
+                                  time={formatMessageClock(item.createdAt, day, locale)}
+                                  latest={
+                                    item.role === 'user'
+                                      ? item.id === latestUser
+                                      : item.id === latestMessage && previews.length === 0
+                                  }
+                                />
+                              )}
                             </QuoteRegion>
                             {item.role === 'assistant' && sources.links(item.id)}
                             {item.role === 'assistant' &&
@@ -318,17 +359,15 @@ export function ConversationPane({
                           </Fragment>
                         )
                       })}
-                      {chat.preview
-                        .filter((item) => !chat.messages.some((m) => m.id === item.id))
-                        .map((item) => (
-                          <Row
-                            key={item.id}
-                            id={item.id}
-                            role="assistant"
-                            text={item.text}
-                            streaming
-                          />
-                        ))}
+                      {previews.map((item) => (
+                        <Row
+                          key={item.id}
+                          id={item.id}
+                          role="assistant"
+                          text={item.text}
+                          streaming
+                        />
+                      ))}
                       {chat.id && (
                         <ConversationFiles
                           key={chat.id}
