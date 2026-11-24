@@ -4,12 +4,13 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import {
   canonicalJson,
   chatCapability,
   checkRequestProof,
+  contentDigest,
   openScopedInput,
   personalModelCapability,
   personalModelInput,
@@ -57,10 +58,16 @@ function responseStream(res, model) {
   res.end('data: [DONE]\n\n')
 }
 
-test(
-  'the assistant holds its admitted model across configuration changes and reads each credential on its designated side',
-  { timeout: 90000 },
-  async (t) => {
+for (const direction of ['connect', 'listen']) {
+  test(
+    'the assistant holds its admitted model across configuration changes with Node ' + direction,
+    { timeout: 90000 },
+    checkSelectedModel(direction),
+  )
+}
+
+function checkSelectedModel(direction) {
+  return async (t) => {
     const { ctx, json, dir, journal, pairing, endpoint, closePeers } = await protocolFixture(t)
     const first = Promise.withResolvers(),
       release = Promise.withResolvers(),
@@ -108,18 +115,29 @@ test(
     const node = new TeloaNode(journal, pairing, driver),
       abort = new AbortController(),
       ready = Promise.withResolvers()
-    const connected = node.connect(endpoint, ready.resolve, abort.signal)
-    void connected.catch(() => {})
+    let connected, listener
     closePeers(async () => {
       release.resolve()
       abort.abort()
-      await connected.catch(() => {})
+      await connected?.catch(() => {})
       await node.stop()
+      await listener?.close()
       provider.closeAllConnections()
       await new Promise((done) => provider.close(done))
       if (prev === undefined) delete process.env[variable]
       else process.env[variable] = prev
     })
+    if (direction === 'connect') {
+      connected = node.connect(endpoint, ready.resolve, abort.signal)
+      void connected.catch(() => {})
+    } else {
+      listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
+        onReady: ready.resolve,
+      })
+      await json('PUT', '/api/nodes/' + pairing.binding.nodeId + '/connection', {
+        endpoint: listener.endpoint.href,
+      })
+    }
     await ready.promise
     const conversation = await json('POST', '/conversations/assistant'),
       root = '/conversations/' + conversation.id + '/messages'
@@ -197,8 +215,8 @@ test(
         .status,
       'configuration-error',
     )
-  },
-)
+  }
+}
 
 test(
   'only the original live personal execution can claim its model, including after reconnect, credential rotation and revocation',
@@ -345,5 +363,152 @@ test(
     await set(null)
     assert.equal((await actual()).modelId, b.id)
     assert.equal((await api('PUT', binding, { type: 'account', reference: null })).status, 400)
+  },
+)
+
+test(
+  'an inbound-only private assistant can use the owner’s selected account and memory; side questions receive only their approved excerpt',
+  { timeout: 65000 },
+  async (t) => {
+    const { dir, journal, pairing, api, json, closePeers } = await protocolFixture(t)
+    const synthetic = 'synthetic-sealed-configuration-'.repeat(1900)
+    const key = await json('POST', '/api/credentials', {
+      name: 'Test account for listening Node',
+      value: synthetic,
+    })
+    const model = await account(json, 'sealed-listener-model', {
+      mode: 'platform',
+      credentialId: key.id,
+    })
+    await select(json, model.id, model.id)
+    const memory = 'remembered private marker'
+    await json('POST', '/api/memories/private/self', {
+      requestId: randomUUID(),
+      title: 'Private note',
+      body: memory,
+      evidence: [[{ kind: 'owner' }]],
+    })
+    const visits = []
+    const hasModel = (turn) =>
+      turn.model?.name === 'sealed-listener-model' &&
+      turn.model.secret?.mode === 'value' &&
+      turn.model.secret.value === synthetic
+    const driver = async (turn) => {
+      assert.ok(hasModel(turn), 'sealed configuration belongs to this execution')
+      assert.ok(turn.text.includes(memory), 'authorized personal memory accompanies this main chat')
+      visits.push('main')
+      return 'Confirmed first answer'
+    }
+    driver.answerQuestion = async (turn) => {
+      assert.ok(hasModel(turn))
+      assert.deepEqual(JSON.parse(turn.text), {
+        excerpt: 'quoted detail',
+        history: [],
+        question: 'explain',
+      })
+      for (const key of [
+        'workspace',
+        'environmentTools',
+        'nativeSessionId',
+        'materials',
+        'sharedFiles',
+        'readSkill',
+      ])
+        assert.equal(key in turn, false)
+      visits.push('side')
+      return 'Private clarification'
+    }
+    const node = new TeloaNode(journal, pairing, driver, undefined, {
+      directory: dir,
+      kind: 'server',
+      name: 'Test listener',
+    })
+    const ready = Promise.withResolvers()
+    const listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
+      onReady: ready.resolve,
+    })
+    closePeers(async () => {
+      await node.stop()
+      await listener.close()
+    })
+    const packets = []
+    let firstTicket, unsignedStatus
+    const receive = node.receivePrivateInput.bind(node)
+    node.receivePrivateInput = async (ticket, req, res) => {
+      if (req.headers['x-teloa-proof']) {
+        if (!firstTicket) {
+          firstTicket = new URL(req.url, listener.endpoint.origin.replace('ws:', 'http:'))
+          const sample = Buffer.from('unverified input')
+          unsignedStatus = (
+            await fetch(firstTicket, {
+              method: 'PUT',
+              headers: { 'content-digest': contentDigest(sha256(sample)) },
+              body: sample,
+            })
+          ).status
+        }
+        const chunks = []
+        req.on('data', (chunk) => chunks.push(chunk))
+        req.once('end', () => {
+          const body = Buffer.concat(chunks).toString('utf8')
+          packets.push({
+            size: Buffer.byteLength(body),
+            sealed: body.split('.').length === 5,
+            leaked: body.includes(synthetic) || body.includes(memory),
+          })
+        })
+      }
+      return receive(ticket, req, res)
+    }
+    await json('PUT', '/api/nodes/' + pairing.binding.nodeId + '/connection', {
+      endpoint: listener.endpoint.href,
+    })
+    await ready.promise
+    const chat = await json('POST', '/conversations/assistant')
+    const root = '/conversations/' + chat.id
+    const submit = await api('POST', root + '/messages', {
+      requestId: randomUUID(),
+      text: 'quoted detail and other material',
+    })
+    assert.equal(submit.status, 200, 'paired listener can take an account-backed private chat')
+    const main = await submit.json()
+    const wait = (run) =>
+      until(
+        () => json('GET', '/executions/' + run.executionId),
+        (r) => r.state === 'completed',
+        'selected model completes turn',
+        15000,
+      )
+    await wait(main)
+    const side = await json('POST', root + '/side-chats', {
+      requestId: randomUUID(),
+      source: { kind: 'message', messageId: main.inputMessageId },
+      quote: 'quoted detail',
+    })
+    const thread = root + '/side-chats/' + side.id
+    await json('POST', thread + '/questions', { requestId: randomUUID(), text: 'explain' })
+    await until(
+      () => json('GET', thread),
+      (r) => r.latest?.state === 'completed',
+      'side answer under selected account',
+      15000,
+    )
+    assert.deepEqual(visits, ['main', 'side'])
+    assert.equal(unsignedStatus, 403)
+    assert.equal((await fetch(firstTicket)).status, 404)
+    assert.ok(
+      packets.some((p) => p.size > 65536),
+      'large ciphertext used the HTTP listener',
+    )
+    assert.ok(
+      packets.length >= 3 && packets.every((p) => p.sealed && !p.leaked),
+      'only sealed data was delivered',
+    )
+    const visible = await json('GET', root + '/messages')
+    assert.equal(
+      visible.messages.some((m) => m.body === 'Private clarification'),
+      false,
+    )
+    assert.equal(JSON.stringify(visible).includes(synthetic), false)
   },
 )

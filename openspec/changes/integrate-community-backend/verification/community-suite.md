@@ -100,3 +100,7 @@ Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和�
 ## `c12d28c1` 的社区回归
 
 2026-11-24 从该提交运行 `pnpm test:community`，246 项中 245 项通过，1 项失败，跳过和取消均为 0。前一轮失败的 PostgreSQL 采集用例在本轮通过。唯一失败出在十种语言的快捷键用例，越南语界面等待编辑面板超时。保持同一提交单独复跑，该用例通过。随后让设置在按住鼠标期间完成加载，在 Firefox 重现面板未打开的现象。修正后，快捷键文件的 5 项用例通过。[快捷键面板复验](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#在设置读取期间打开快捷键面板)
+
+## `d53f5fad` 的社区回归
+
+2026-11-24 在固定提交运行 `pnpm test:community`，248/248 通过，失败、取消和跳过均为 0。前轮超时的十种语言快捷键面板、本轮新增的设置延迟载入，以及两团队同名采集来源的深链复验均通过。用时 20 分 37 秒。[快捷键](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#在设置读取期间打开快捷键面板) · [采集状态与团队范围](../../migrate-workbench-interface/evidence/source-schedule-status.md)

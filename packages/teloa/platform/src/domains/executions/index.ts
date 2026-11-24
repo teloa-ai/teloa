@@ -18,7 +18,8 @@ import type { Database } from '../storage/index.ts'
 import type { WorkspaceModelSettings } from '../models/index.ts'
 import type { OwnerProfiles } from '../profiles/index.ts'
 import { recordModelAttempt } from '../models/index.ts'
-export { personalInput } from './personal-input.ts'
+import { PersonalInputs } from './personal-input.ts'
+export type { PersonalInputs } from './personal-input.ts'
 import {
   requireWritableConversation,
   requireConversation,
@@ -103,6 +104,7 @@ export interface ExecutionUpdate {
   update: PersistentEvent['data'] | Delta | { kind: 'executionChanged' }
 }
 export class Executions {
+  readonly personalInputs: PersonalInputs
   readonly updates = new EventEmitter<{ update: [ExecutionUpdate] }>()
   private readonly db: Database
   private readonly files: FileStore
@@ -113,6 +115,7 @@ export class Executions {
     models: WorkspaceModelSettings,
     private readonly profiles: OwnerProfiles,
   ) {
+    this.personalInputs = new PersonalInputs(db)
     this.db = db
     this.files = files
     this.models = models

@@ -1,6 +1,5 @@
 import type { KeyObject } from 'node:crypto'
 import {
-  canonicalJson,
   engineSessionId,
   openScopedInput,
   personalModelInput,
@@ -11,7 +10,7 @@ import {
   type ModelAttempt,
   type PersistentEvent,
 } from '@teloa/protocol/node'
-import { requestNodeInput } from './scoped-request.ts'
+import { requestPrivateInput, type PrivateInputChannel } from './private-input-channel.ts'
 
 export class NodeModelError extends Error {}
 
@@ -68,7 +67,7 @@ export function localModel(model: RuntimeModel): RuntimeModel {
 }
 
 export async function readPersonalModel(
-  origin: URL | undefined,
+  channel: PrivateInputChannel | undefined,
   identity: KeyObject,
   pairing: Pairing,
   command: ExecutionCommand,
@@ -76,17 +75,17 @@ export async function readPersonalModel(
   accountId: string,
   signal: AbortSignal,
 ) {
-  if (!origin || (pairing.binding.teamId && !command.questionOnly))
+  if (!channel || (pairing.binding.teamId && !command.questionOnly))
     throw new NodeModelError('node_model_capability_required')
   const keys = await scopedKey()
   try {
-    const sealed = await requestNodeInput(
-      origin,
-      '/node/executions/' + command.executionId + '/model',
+    const sealed = await requestPrivateInput(
+      channel,
       identity,
       pairing,
-      command.commandId,
-      canonicalJson(keys.publicKey),
+      command,
+      'model',
+      keys.publicKey,
       signal,
     )
     if (!sealed) throw new Error('Missing model')

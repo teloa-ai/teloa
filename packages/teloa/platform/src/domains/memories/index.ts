@@ -9,7 +9,6 @@ import {
   sha256,
 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
-import { personalInput } from '../executions/index.ts'
 import { conversationHistory } from './conversation-history.ts'
 import { MemoryStore } from './store.ts'
 declare module 'cordis' {
@@ -38,6 +37,7 @@ function viewerOf(url: URL) {
 }
 export const memoriesPlugin = {
   inject: [
+    'executions',
     'database',
     'http',
     'identity',
@@ -135,41 +135,37 @@ export const memoriesPlugin = {
       )
     })
     for (const resource of ['private-memory', 'conversation-context'] as const) {
-      ctx.http.route(ctx, 'POST', '/node/executions/:id/' + resource, ({ request, params }) =>
-        personalInput(
-          ctx.database,
-          options.key,
-          request,
-          params.id!,
-          resource,
-          async (c, row, recipient) => {
-            const entries = row.personal
-              ? await store.context(
-                  c,
-                  { userId: row.owner, workspace: { id: row.workspace } },
-                  { kind: 'private' },
-                  null,
-                )
-              : []
-            const result = {
-              executionId: params.id!,
-              conversationId: row.conversation,
-              fingerprint: entries.length ? sha256(canonicalJson(entries)) : '',
-              entries,
-            }
-            if (resource === 'private-memory')
-              return sealScopedInput(recipient, privateMemoryInput, result)
-            const history = row.personal
-              ? await conversationHistory(
-                  c,
-                  params.id!,
-                  row.conversation,
-                  entries.map((entry) => sha256(canonicalJson(entry))),
-                )
-              : { privacyRevision: '0', lastForeignMessage: null, messages: [] }
-            return sealScopedInput(recipient, conversationContextInput, { ...result, history })
-          },
-        ),
+      ctx.executions.personalInputs.register(
+        ctx,
+        options.key,
+        resource,
+        async (c, row, recipient, executionId) => {
+          const entries = row.personal
+            ? await store.context(
+                c,
+                { userId: row.owner, workspace: { id: row.workspace } },
+                { kind: 'private' },
+                null,
+              )
+            : []
+          const result = {
+            executionId: executionId,
+            conversationId: row.conversation,
+            fingerprint: entries.length ? sha256(canonicalJson(entries)) : '',
+            entries,
+          }
+          if (resource === 'private-memory')
+            return sealScopedInput(recipient, privateMemoryInput, result)
+          const history = row.personal
+            ? await conversationHistory(
+                c,
+                executionId,
+                row.conversation,
+                entries.map((entry) => sha256(canonicalJson(entry))),
+              )
+            : { privacyRevision: '0', lastForeignMessage: null, messages: [] }
+          return sealScopedInput(recipient, conversationContextInput, { ...result, history })
+        },
       )
     }
   },

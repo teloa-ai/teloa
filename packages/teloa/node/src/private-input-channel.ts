@@ -1,0 +1,178 @@
+import { randomUUID, type KeyObject } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import {
+  canonicalJson,
+  checkRequestProof,
+  contentDigest,
+  privateInputPath,
+  privateInputTicketPath,
+  privateInputByteLimit,
+  maxPendingPrivateInputs,
+  readExactBytes,
+  requestProof,
+  sha256,
+  type ControlFrame,
+  type PrivateInputRequest,
+  type PrivateInputResource,
+  type Pairing,
+  type ExecutionCommand,
+} from '@teloa/protocol/node'
+import { requestNodeInput } from './scoped-request.ts'
+
+type Recipient = PrivateInputRequest['recipient']
+type Claim = {
+  command: string
+  path: string
+  signal: AbortSignal
+  reading: boolean
+  accept: (sealed: string) => void
+  fail: (error: Error) => void
+}
+export type PrivateInputChannel = URL | NodePrivateInputs
+
+export function requestPrivateInput(
+  channel: PrivateInputChannel,
+  identity: KeyObject,
+  pairing: Pairing,
+  command: ExecutionCommand,
+  resource: PrivateInputResource,
+  recipient: Recipient,
+  signal: AbortSignal,
+) {
+  if (channel instanceof URL)
+    return requestNodeInput(
+      channel,
+      privateInputPath(command.executionId, resource),
+      identity,
+      pairing,
+      command.commandId,
+      canonicalJson(recipient),
+      signal,
+    )
+  return channel.read(command, resource, recipient, signal)
+}
+
+/** The ephemeral public key is scoped to one turn. Encrypted replies stay in memory. */
+export class NodePrivateInputs {
+  private readonly claims = new Map<string, Claim>()
+  private connection = new AbortController()
+  constructor(
+    private readonly identity: KeyObject,
+    private readonly pairing: Pairing,
+    private readonly send: (frame: ControlFrame) => void,
+  ) {}
+  detach() {
+    this.connection.abort()
+    this.connection = new AbortController()
+  }
+  async read(
+    command: ExecutionCommand,
+    resource: PrivateInputResource,
+    recipient: Recipient,
+    caller: AbortSignal,
+  ): Promise<string> {
+    if (this.claims.size >= maxPendingPrivateInputs) throw Error('Execution input busy')
+    const signal = AbortSignal.any([caller, this.connection.signal, AbortSignal.timeout(15_000)])
+    signal.throwIfAborted()
+    const ticket = randomUUID(),
+      path = privateInputPath(command.executionId, resource)
+    return new Promise<string>((resolve, reject) => {
+      const cleanup = () => {
+        signal.removeEventListener('abort', abort)
+        this.claims.delete(ticket)
+      }
+      const fail = (error: Error) => {
+        cleanup()
+        reject(error)
+      }
+      const abort = () => fail(new Error('Execution input cancelled'))
+      this.claims.set(ticket, {
+        command: command.commandId,
+        path,
+        signal,
+        reading: false,
+        accept: (sealed) => {
+          cleanup()
+          resolve(sealed)
+        },
+        fail,
+      })
+      signal.addEventListener('abort', abort, { once: true })
+      try {
+        this.send({
+          type: 'privateInputRequest',
+          ticket,
+          executionId: command.executionId,
+          resource,
+          recipient,
+          proof: requestProof(
+            this.identity,
+            command.commandId,
+            'POST',
+            path,
+            sha256(canonicalJson(recipient)),
+          ),
+        })
+      } catch {
+        fail(new Error('Execution input unavailable'))
+      }
+    })
+  }
+  unavailable(ticket: string) {
+    this.claims.get(ticket)?.fail(new Error('Execution input unavailable'))
+  }
+  async receive(ticket: string, req: IncomingMessage, res: ServerResponse) {
+    const end = (status: number) => {
+      res.writeHead(status, { 'cache-control': 'no-store' })
+      res.end()
+    }
+    const claim = this.claims.get(ticket)
+    if (!claim || claim.signal.aborted) return end(404)
+    if (req.method !== 'PUT' || req.headers.origin !== undefined) return end(403)
+    const size = Number(req.headers['content-length'])
+    const header = String(req.headers['content-digest'] ?? '')
+    const match = /^sha-256=:([A-Za-z0-9+/]{43}=):$/.exec(header)
+    if (
+      !match ||
+      req.headers['content-encoding'] ||
+      !Number.isInteger(size) ||
+      size <= 0 ||
+      size > privateInputByteLimit
+    )
+      return end(422)
+    const digest = Buffer.from(match[1]!, 'base64').toString('hex')
+    if (
+      !checkRequestProof(
+        this.pairing.platformKey,
+        ticket,
+        'PUT',
+        privateInputTicketPath(ticket),
+        digest,
+        String(req.headers['x-teloa-proof'] ?? ''),
+      ) ||
+      !checkRequestProof(
+        this.pairing.platformKey,
+        claim.command,
+        'RESPONSE',
+        claim.path,
+        digest,
+        String(req.headers['x-teloa-response-proof'] ?? ''),
+      )
+    )
+      return end(403)
+    if (claim.reading) return end(409)
+    claim.reading = true
+    const cancel = () => req.destroy()
+    claim.signal.addEventListener('abort', cancel, { once: true })
+    try {
+      const sealed = await readExactBytes(req, size, privateInputByteLimit)
+      if (contentDigest(sha256(sealed)) !== header) return end(422)
+      if (claim.signal.aborted || this.claims.get(ticket) !== claim) return end(404)
+      end(204)
+      claim.accept(sealed.toString('utf8'))
+    } finally {
+      claim.signal.removeEventListener('abort', cancel)
+      claim.reading = false
+    }
+  }
+}

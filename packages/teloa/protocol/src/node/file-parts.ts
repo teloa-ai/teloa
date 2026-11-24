@@ -51,7 +51,14 @@ export type ReversePartResult = z.infer<typeof reversePartResult>
 
 /** Reads exactly one uncompressed HTTP file part and bounds allocation before copying input. */
 export async function readPartBytes(source: AsyncIterable<Uint8Array>, expected: number) {
-  if (!Number.isInteger(expected) || expected <= 0 || expected > filePartBytes)
+  return readExactBytes(source, expected, filePartBytes)
+}
+export async function readExactBytes(
+  source: AsyncIterable<Uint8Array>,
+  expected: number,
+  limit: number,
+) {
+  if (!Number.isInteger(expected) || expected <= 0 || expected > limit)
     throw new Error('Invalid file part length')
   const bytes = Buffer.alloc(expected)
   let offset = 0

@@ -28,6 +28,11 @@ export async function listenForPlatform(
   )
     throw Error('Invalid platform HTTP origin')
   const route = (req: IncomingMessage, res: ServerResponse) => {
+    const input = /^\/node\/private-inputs\/([a-f0-9-]{36})$/.exec(req.url ?? '')
+    if (input) {
+      void node.receivePrivateInput(input[1]!, req, res).catch(() => res.destroy())
+      return
+    }
     const part = /^\/node\/file-parts\/([a-f0-9-]{36})$/.exec(req.url ?? '')
     if (part) {
       void node.serveExecutionFilePart(part[1]!, req, res).catch(() => res.destroy())

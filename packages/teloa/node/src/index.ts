@@ -5,6 +5,8 @@ import {
   chatCapability,
   conversationAttachmentsCapability,
   reverseFilePartsCapability,
+  listenerModelCapability,
+  listenerContextCapability,
   componentReportCapability,
   questionCapability,
   questionModelCapability,
@@ -36,6 +38,7 @@ import { LocalModelInventory } from './local-models/inventory.ts'
 import { localModelInventoryCapability } from '@teloa/protocol/node'
 import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
+import { NodePrivateInputs, type PrivateInputChannel } from './private-input-channel.ts'
 import { receiveMessageFiles } from './message-files.ts'
 import { NodeCollector } from './collector.ts'
 import { NodeMcpDiscovery } from './mcp-discovery.ts'
@@ -124,8 +127,9 @@ export class TeloaNode {
   private active?: WebSocket
   private readonly questionSockets = new WeakSet<WebSocket>()
   private withConversationHistory = false
-  private privateMemoryOrigin: URL | undefined
-  private modelOrigin: URL | undefined
+  private readonly privateInputs: NodePrivateInputs
+  private privateMemoryChannel: PrivateInputChannel | undefined
+  private modelChannel: PrivateInputChannel | undefined
   private employeeDialogueOrigin: URL | undefined
   private workOrigin: URL | undefined
   private readonly assignedControllers = new Map<string, AbortController>()
@@ -146,6 +150,9 @@ export class TeloaNode {
     if (publicIdentity(journal.key) !== pairing.nodeKey)
       throw new ControlError('pairing_for_different_node')
     this.journal = journal
+    this.privateInputs = new NodePrivateInputs(journal.key, this.pairing, (frame) =>
+      this.send(frame),
+    )
     this.transfers = new NodeTransfers(journal.key, this.pairing.platformKey, (frame) =>
       this.send(frame),
     )
@@ -198,7 +205,7 @@ export class TeloaNode {
     socket: WebSocket,
     onReady?: () => void,
     fileOrigin?: URL,
-    listenerFiles = false,
+    acceptsHttp = false,
   ) {
     const hello: Hello = {
       type: 'hello',
@@ -209,8 +216,14 @@ export class TeloaNode {
         chatCapability,
         ...(fileOrigin
           ? [conversationAttachmentsCapability]
-          : listenerFiles
-            ? [reverseFilePartsCapability]
+          : acceptsHttp
+            ? [
+                reverseFilePartsCapability,
+                ...(!this.pairing.binding.teamId || this.runChat.answerQuestion
+                  ? [listenerModelCapability]
+                  : []),
+                ...(!this.pairing.binding.teamId ? [listenerContextCapability] : []),
+              ]
             : []),
         ...(this.speech ? [speechCapability] : []),
         ...(this.runChat.answerQuestion
@@ -304,15 +317,22 @@ export class TeloaNode {
         challenge.capabilities.includes(mcpDiscoveryCapability) ? fileOrigin : undefined,
       )
       if (challenge.capabilities.includes(questionCapability)) this.questionSockets.add(socket)
-      this.modelOrigin =
-        challenge.capabilities.includes(personalModelCapability) ||
-        challenge.capabilities.includes(questionModelCapability)
+      this.privateInputs.detach()
+      const listenerContext = challenge.capabilities.includes(listenerContextCapability)
+      this.modelChannel = challenge.capabilities.includes(listenerModelCapability)
+        ? this.privateInputs
+        : challenge.capabilities.includes(personalModelCapability) ||
+            challenge.capabilities.includes(questionModelCapability)
           ? fileOrigin
           : undefined
-      this.withConversationHistory = challenge.capabilities.includes(conversationContextCapability)
-      this.privateMemoryOrigin = challenge.capabilities.includes(privateMemoryCapability)
-        ? fileOrigin
-        : undefined
+      this.withConversationHistory =
+        challenge.capabilities.includes(conversationContextCapability) ||
+        (listenerContext && Boolean(this.workspace))
+      this.privateMemoryChannel = listenerContext
+        ? this.privateInputs
+        : challenge.capabilities.includes(privateMemoryCapability)
+          ? fileOrigin
+          : undefined
       this.canStopAssigned = challenge.capabilities.includes(stopTeamWorkCapability)
       this.employeeDialogueOrigin = challenge.capabilities.includes(employeeDialogueCapability)
         ? fileOrigin
@@ -361,10 +381,11 @@ export class TeloaNode {
       if (this.active === socket) {
         delete this.active
         this.transfers.detach()
+        this.privateInputs.detach()
         this.collector.detach()
         this.mcpDiscovery.detach()
-        this.privateMemoryOrigin = undefined
-        this.modelOrigin = undefined
+        this.privateMemoryChannel = undefined
+        this.modelChannel = undefined
         this.workOrigin = undefined
         this.applicationOrigin = undefined
         this.mcpActions = false
@@ -443,6 +464,8 @@ export class TeloaNode {
     else if (frame.type === 'discoverMcp') this.mcpDiscovery.receive(frame.id)
     else if (frame.type === 'fileGrant') {
       this.transfers.receive(frame)
+    } else if (frame.type === 'privateInputUnavailable') {
+      this.privateInputs.unavailable(frame.ticket)
     } else if (frame.type === 'filePartResult') {
       this.transfers.listener.receive(frame)
     } else if (frame.type === 'fileReceipt') {
@@ -704,6 +727,9 @@ export class TeloaNode {
     this.conversationTails.set(input.conversationId, next)
     void next.catch(() => this.active?.close(1011, 'node_journal_unavailable'))
   }
+  receivePrivateInput(ticket: string, req: IncomingMessage, res: ServerResponse) {
+    return this.privateInputs.receive(ticket, req, res)
+  }
   serveExecutionFilePart(ticket: string, req: IncomingMessage, res: ServerResponse) {
     return this.transfers.listener.serve(ticket, req, res)
   }
@@ -718,6 +744,7 @@ export class TeloaNode {
   async stop() {
     this.terminals?.close()
     this.transfers.detach()
+    this.privateInputs.detach()
     this.collector.detach()
     this.mcpDiscovery.detach()
     this.active?.terminate()
@@ -784,9 +811,9 @@ export class TeloaNode {
         signal,
       )
     const memory =
-      !command.questionOnly && this.privateMemoryOrigin
+      !command.questionOnly && this.privateMemoryChannel
         ? await readPrivateMemory(
-            this.privateMemoryOrigin,
+            this.privateMemoryChannel,
             this.journal.key,
             this.pairing,
             command,
@@ -807,7 +834,7 @@ export class TeloaNode {
     ]
     const model = input.modelAccountId
       ? await readPersonalModel(
-          this.modelOrigin,
+          this.modelChannel,
           this.journal.key,
           this.pairing,
           command,

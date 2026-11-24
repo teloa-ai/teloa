@@ -6,6 +6,9 @@ import {
   chatCapability,
   conversationAttachmentsCapability,
   reverseFilePartsCapability,
+  listenerContextCapability,
+  listenerModelCapability,
+  type PrivateInputResource,
   componentReportCapability,
   employeeDialogueCapability,
   questionCapability,
@@ -57,6 +60,7 @@ import { recordComponents } from './components.ts'
 export { ownedComponentTargets } from './components.ts'
 import { OutgoingNodes } from './outgoing.ts'
 import { PairedFileParts } from './reverse-file-parts.ts'
+import { PrivateInputDeliveries } from './private-inputs.ts'
 import { WorkingFileReads } from './working-files.ts'
 import { TerminalChannels } from './terminal-channels.ts'
 import { NodeReadRequests } from './read-requests.ts'
@@ -99,6 +103,7 @@ export class NodeGateway {
   private readonly key: KeyObject
   private readonly executions: Executions
   private readonly db: Database
+  private readonly privateInputs: PrivateInputDeliveries
   private readonly reverseParts: PairedFileParts
   private readonly files: FileStore
   private readonly toolsEnabled = new WeakSet<WebSocket>()
@@ -152,6 +157,7 @@ export class NodeGateway {
       this.files.receipts.off('verified', sendReceipt)
     })
     this.executions = ctx.executions
+    this.privateInputs = new PrivateInputDeliveries(this.executions.personalInputs, key)
     this.registry = new NodeRegistry(ctx.database, key)
     ctx.http.upgrade(ctx, controlPath, (request, socket, head) => {
       this.server.handleUpgrade(request, socket, head, (ws) => {
@@ -354,6 +360,19 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(expected &&
+          hello.capabilities.includes(listenerModelCapability) &&
+          this.executions.personalInputs.available('model') &&
+          (!pairing.binding.teamId || hello.capabilities.includes(questionCapability))
+            ? [listenerModelCapability]
+            : []),
+          ...(expected &&
+          !pairing.binding.teamId &&
+          hello.capabilities.includes(listenerContextCapability) &&
+          this.executions.personalInputs.available('private-memory') &&
+          this.executions.personalInputs.available('conversation-context')
+            ? [listenerContextCapability]
+            : []),
           ...(expected && hello.capabilities.includes(reverseFilePartsCapability)
             ? [reverseFilePartsCapability]
             : []),
@@ -481,7 +500,19 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(employeeDialogueCapability))
         this.employeeDialogues.add(socket)
       if (negotiated.capabilities.includes(questionCapability)) this.questions.add(socket)
-      if (negotiated.capabilities.includes(questionModelCapability)) this.questionModels.add(socket)
+      const listenerModel = negotiated.capabilities.includes(listenerModelCapability)
+      const listenerContext = negotiated.capabilities.includes(listenerContextCapability)
+      if (expected && (listenerModel || listenerContext)) {
+        const allowed: PrivateInputResource[] = []
+        if (listenerModel) allowed.push('model')
+        if (listenerContext) allowed.push('private-memory', 'conversation-context')
+        this.privateInputs.enable(socket, pairing.binding, expected.origin, allowed)
+      }
+      if (
+        negotiated.capabilities.includes(questionModelCapability) ||
+        (listenerModel && this.questions.has(socket))
+      )
+        this.questionModels.add(socket)
       if (negotiated.capabilities.includes(workingFileCapability))
         this.workingFiles.enable(
           socket,
@@ -495,7 +526,11 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(terminalCapability))
         this.terminals.enable(socket, pairing, expected?.origin)
       if (negotiated.capabilities.includes(modelAttemptsCapability)) this.modelAttempts.add(socket)
-      if (negotiated.capabilities.includes(personalModelCapability)) this.personalModels.add(socket)
+      if (
+        negotiated.capabilities.includes(personalModelCapability) ||
+        (listenerModel && !pairing.binding.teamId)
+      )
+        this.personalModels.add(socket)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
       if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
       if (negotiated.capabilities.includes(stopTeamWorkCapability)) this.acceptsStops.add(socket)
@@ -521,7 +556,10 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(mcpDiscoveryCapability)) this.mcpDiscoverers.add(socket)
       if (negotiated.capabilities.includes(mcpActionCapability)) this.mcpActions.add(socket)
       this.connected.set(hello.nodeId, socket)
-      if (previous) this.reverseParts.detach(previous)
+      if (previous) {
+        this.reverseParts.detach(previous)
+        this.privateInputs.detach(previous)
+      }
       previous?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
       socket.send(encodeControl({ type: 'ready', step: 'accepted' }))
@@ -545,6 +583,7 @@ export class NodeGateway {
     } finally {
       clearTimeout(deadline)
       this.reverseParts.detach(socket)
+      this.privateInputs.detach(socket)
       await frames.return(undefined)
       if (pairing && this.connected.get(pairing.binding.nodeId) === socket) {
         this.connected.delete(pairing.binding.nodeId)
@@ -592,6 +631,12 @@ export class NodeGateway {
   }
   private async incoming(pairing: Pairing, frame: ControlFrame, socket: WebSocket) {
     const b = pairing.binding
+    if (frame.type === 'privateInputRequest') {
+      void this.privateInputs
+        .receive(socket, frame)
+        .catch(() => socket.close(1008, 'private_input_not_negotiated'))
+      return
+    }
     if (frame.type === 'filePartRequest') {
       void this.reverseParts
         .receive(socket, frame)

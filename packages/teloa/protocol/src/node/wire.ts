@@ -1,3 +1,4 @@
+import { privateInputRequest, privateInputUnavailable } from './private-input-wire.ts'
 import { reversePartRequest, reversePartResult } from './file-parts.ts'
 import { z } from 'zod'
 import { maxMessageFiles } from '../workbench/message-files.ts'
@@ -244,6 +245,8 @@ const controlFrame = z.union([
   fileReceiptSchema,
   reversePartRequest,
   reversePartResult,
+  privateInputRequest,
+  privateInputUnavailable,
   referencedEventSchema,
   z.strictObject({
     type: z.literal('fileProblem'),

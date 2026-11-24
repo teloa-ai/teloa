@@ -9,10 +9,10 @@ import {
   type Pairing,
   type ExecutionCommand,
 } from '@teloa/protocol/node'
-import { requestNodeInput } from './scoped-request.ts'
+import { requestPrivateInput, type PrivateInputChannel } from './private-input-channel.ts'
 
 export async function readPrivateMemory(
-  origin: URL,
+  channel: PrivateInputChannel,
   identity: KeyObject,
   pairing: Pairing,
   command: ExecutionCommand,
@@ -20,18 +20,14 @@ export async function readPrivateMemory(
   signal: AbortSignal,
   withHistory = false,
 ) {
-  const keys = await scopedKey(),
-    path =
-      '/node/executions/' +
-      command.executionId +
-      (withHistory ? '/conversation-context' : '/private-memory')
-  const sealed = await requestNodeInput(
-    origin,
-    path,
+  const keys = await scopedKey()
+  const sealed = await requestPrivateInput(
+    channel,
     identity,
     pairing,
-    command.commandId,
-    canonicalJson(keys.publicKey),
+    command,
+    withHistory ? 'conversation-context' : 'private-memory',
+    keys.publicKey,
     signal,
   )
   if (!sealed) throw new Error('Private context unavailable')
