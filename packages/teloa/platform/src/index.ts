@@ -23,6 +23,7 @@ import {
 } from './domains/delegated-approvals/index.ts'
 import { backgroundControlPlugin } from './domains/background-control/index.ts'
 import { filesPlugin } from './domains/files/index.ts'
+import { skillLibraryPlugin } from './domains/skill-library/index.ts'
 import { catalogPlugin, type CatalogOptions } from './domains/catalog/index.ts'
 import { resourcesPlugin } from './domains/resources/index.ts'
 import { teamsPlugin } from './domains/teams/index.ts'
@@ -150,6 +151,7 @@ export async function createPlatform(options: {
     options.credentialMasterFile ? { masterFile: options.credentialMasterFile } : {},
   )
   install('files', filesPlugin, options.contentDirectory ? { root: options.contentDirectory } : {})
+  install('skill-library', skillLibraryPlugin)
   install('executions', executionsPlugin)
   install('approvals', approvalsPlugin)
   install('background-control', backgroundControlPlugin)

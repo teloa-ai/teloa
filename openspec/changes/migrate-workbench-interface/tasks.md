@@ -23,7 +23,7 @@
 - [ ] 3.3 迁入[项目、团队与员工 T01–T07](../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md)，在目录、详情、引用抽屉和个人偏好间完整往返。验证跨团队项目成员、不同团队员工身份、权限与配置不串用。[T03 目录、名册和同名员工](evidence/team-directory.md)
 - [ ] 3.4 迁入[业务 B01–B07](../../../docs/architecture/entrypoints/workbench-migration/business.md)及制作、导出、处置页。用不同字段和动作的团队定义检验通用渲染，分别核对来源明确撤回、查不到、重试、预览取消和查询失败。
 - [ ] 3.5 迁入[资料和成果 L01–L04](../../../docs/architecture/entrypoints/workbench-migration/library.md)，验证目录/收藏、编辑冲突、资料引用、来源撤权以及 Node 临时文件和已发布版本的不同读取结果。
-- [ ] 3.6 迁入[市场 M01–M07](../../../docs/architecture/entrypoints/workbench-migration/market.md)，覆盖官方和本地两个入口、选资源、整包另建、单项准备、资源使用位置和扩展管理。公开评价保留界面，首版验关闭条件与目录独立可用。其他暂缓项按登记条件查验。[M07 评价原界面和正式市场的关闭条件](evidence/market-reviews.md) · [市场分类、保存冲突与目录筛选](evidence/market-categories.md)
+- [ ] 3.6 迁入[市场 M01–M07](../../../docs/architecture/entrypoints/workbench-migration/market.md)，覆盖官方和本地两个入口、选资源、整包另建、单项准备、资源使用位置和扩展管理。公开评价保留界面，首版验关闭条件与目录独立可用。其他暂缓项按登记条件查验。[M07 评价原界面和正式市场的关闭条件](evidence/market-reviews.md) · [市场分类、保存冲突与目录筛选](evidence/market-categories.md) · [M04 独立技能的目录导入与读取](evidence/local-skill-import.md)
 - [ ] 3.7 迁入[设置和条件页 S01–S10](../../../docs/architecture/entrypoints/workbench-migration/settings.md)。逐节验证可见状态和实际归属，覆盖访客外壳、本人资料、供应商/本地模型、凭据、环境、检索、组件、市场分类和可选接入。未开放服务不应被界面当作可用。[S02 显示设置和关于](evidence/display-settings.md) · [快捷键与实际命令](evidence/workbench-shortcuts.md) · [市场分类、保存冲突与目录筛选](evidence/market-categories.md) · [会话及执行诊断下载](evidence/conversation-diagnostics.md) · [平台与所选环境的组件状态](evidence/component-status.md)
 
 ## 4. 逐页验收与交付

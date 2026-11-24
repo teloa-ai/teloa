@@ -10,6 +10,7 @@
   "W04": ["work/WorkDirectoryPage.tsx", "work/TaskList.tsx"],
   "W05": [
     "work/TaskDetail.tsx",
+    "work/TaskSkillFacts.tsx",
     "work/TaskExecutions.tsx",
     "work/handoffs/CrossTeamHandoffs.tsx",
     "work/TaskCompletion.tsx"
@@ -93,7 +94,7 @@
   ],
   "M02": ["TeamMarket.tsx", "IndustryResourceBrowser.tsx"],
   "M03": ["IndustryResourceBrowser.tsx", "TeamDirectory.tsx"],
-  "M04": [],
+  "M04": ["skills/AtomicSkillImport.tsx", "skills/LocalSkillDetails.tsx"],
   "M05": ["IndustryExport.tsx", "resource-drafts/TeamAuthoring.tsx"],
   "M06": [],
   "M07": ["market-reviews/PublicationReviews.tsx", "market-reviews/MarketReviews.tsx"],

@@ -877,6 +877,18 @@ const migrations = [
   `CREATE TABLE node_component_reports(node_id uuid PRIMARY KEY REFERENCES node_bindings,
     observation_id uuid NOT NULL,received_at timestamptz NOT NULL,components jsonb NOT NULL);`,
   `ALTER TABLE work_turns ADD COLUMN skill_resources uuid[];`,
+  `CREATE TABLE local_skill_editions(
+     id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES workspaces(id), identity_key text NOT NULL,
+     version text NOT NULL, metadata jsonb NOT NULL, files jsonb NOT NULL, digest text NOT NULL,
+     bytes integer NOT NULL, content_digest text, saved_at timestamptz,
+     UNIQUE(workspace_id,digest), UNIQUE(workspace_id,id)
+   );
+   CREATE UNIQUE INDEX local_skill_identity ON local_skill_editions(workspace_id,identity_key,version) WHERE saved_at IS NOT NULL;
+   CREATE TABLE local_skill_import_requests(
+     workspace_id uuid NOT NULL, request_id uuid NOT NULL, edition_id uuid NOT NULL,
+     PRIMARY KEY(workspace_id,request_id),
+     FOREIGN KEY(workspace_id,edition_id) REFERENCES local_skill_editions(workspace_id,id)
+   );`,
 ]
 
 export async function migrate(client: PoolClient) {

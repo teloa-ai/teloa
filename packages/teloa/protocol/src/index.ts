@@ -214,6 +214,7 @@ export * from './materials/index.ts'
 export * from './teams/export.ts'
 export * from './teams/lifecycle.ts'
 export type { TaskSkill, TaskSkillDirectory } from './teams/task-skills.ts'
+export * from './teams/local-skills.ts'
 export {
   newDiscussionGroup,
   groupSettingsChange,

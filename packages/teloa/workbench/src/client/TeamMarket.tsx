@@ -6,6 +6,7 @@ import {
   versionKey,
   defaultMarketCategoryConfiguration,
   type CatalogEntry,
+  type LocalSkillSummary,
   type MarketDirectory,
   type MarketListing,
   type PreparationInput,
@@ -17,6 +18,9 @@ import {
 } from '@teloa/protocol'
 import { useI18n } from './i18n/provider.tsx'
 import { MarketModuleNavigation } from './MarketModuleNavigation.tsx'
+import { AtomicSkillImport } from './skills/AtomicSkillImport.tsx'
+import { LocalSkillDetails } from './skills/LocalSkillDetails.tsx'
+import { useBusinessRead } from './business/read.tsx'
 import {
   directoryKind,
   directoryQuery,
@@ -60,6 +64,27 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     query = route.get('q') ?? '',
     industry = route.get('industry'),
     fn = route.get('fn')
+  const [importingSkill, setImportingSkill] = useState<'market' | 'apps' | null>(null)
+  const importMenu = useRef<HTMLDetailsElement>(null)
+  function fromImportMenu(action: () => void) {
+    if (importMenu.current) {
+      importMenu.current.querySelector('summary')?.focus()
+      importMenu.current.open = false
+    }
+    action()
+  }
+  const [skillRevision, setSkillRevision] = useState(0)
+  const localSkill = route.get('localSkill')
+  const savedSkills = useBusinessRead<{ items: LocalSkillSummary[] }>(
+    kind === 'skill' || kind === 'all' ? '/api/skill-library' : null,
+    skillRevision,
+    true,
+  )
+  function skillLink(id: string) {
+    const params = directoryQuery(route)
+    params.set('localSkill', id)
+    return marketLink(params)
+  }
   const listing = useMemo(
     () =>
       categories.data || (!industry && !fn)
@@ -71,9 +96,10 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
             { industry, fn },
             categories.data ?? initialCategories,
             locale,
+            savedSkills.data?.items,
           )
         : null,
-    [catalog, market, kind, query, industry, fn, categories.data, locale],
+    [catalog, market, kind, query, industry, fn, categories.data, locale, savedSkills.data],
   )
   function updateDirectory(values: Record<string, string | null>) {
     const params = directoryQuery(route)
@@ -533,6 +559,63 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               <button type="button" onClick={() => fileInput.current?.click()}>
                 {c('从本地文件导入', 'Import local file')}
               </button>
+              <details ref={importMenu} className={css.toolMenu}>
+                <summary
+                  aria-label={t('capabilityCenter.createOrImport')}
+                  title={t('capabilityCenter.createOrImport')}
+                >
+                  {t('market.create.action')}
+                </summary>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      fromImportMenu(() => {
+                        location.hash = authoringLink(null, 'market')
+                      })
+                    }
+                  >
+                    {t('market.create.team')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fromImportMenu(() => fileInput.current?.click())}
+                  >
+                    {t('market.import.industry')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fromImportMenu(() => setImportingSkill('market'))}
+                  >
+                    {t('market.import.skill')}
+                  </button>
+                </div>
+              </details>
+              {kind === 'apps' && (
+                <button type="button" onClick={() => setImportingSkill('apps')}>
+                  {t('market.apps.importSkill')}
+                </button>
+              )}
+              {importingSkill && (
+                <AtomicSkillImport
+                  owner={owner}
+                  entryKey={importingSkill}
+                  close={() => setImportingSkill(null)}
+                  save={(r) => {
+                    setImportingSkill(null)
+                    setSkillRevision((n) => n + 1)
+                    location.hash = skillLink(r.id)
+                  }}
+                />
+              )}
+              {savedSkills.error && (
+                <p role="alert">
+                  {savedSkills.error}{' '}
+                  <button type="button" onClick={() => setSkillRevision((n) => n + 1)}>
+                    {t('common.retry')}
+                  </button>
+                </p>
+              )}
               <button
                 type="button"
                 disabled={busy}
@@ -636,6 +719,21 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               )}
               {kind !== 'teams' && (
                 <ul className={rows.rows}>
+                  {listing?.localSkills.map((item) => (
+                    <li key={item.id} className={rows.row}>
+                      <a className={rows.rowButton} href={skillLink(item.id)}>
+                        <span className={rows.rowMain}>
+                          <strong className={rows.rowTitle}>{item.metadata.title}</strong>
+                          <span className={rows.rowFacts}>
+                            {t('market.skill.import.localVersion', {
+                              version: item.metadata.version,
+                            })}{' '}
+                            · {item.metadata.id}
+                          </span>
+                        </span>
+                      </a>
+                    </li>
+                  ))}
                   {listing?.resources.map(({ entry, resource }) => (
                     <li className={rows.row} key={versionKey(resource) + '/' + entry.key}>
                       <button
@@ -682,6 +780,13 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                 />
               )}
             </>
+          )}
+          {localSkill && (
+            <LocalSkillDetails
+              key={localSkill}
+              id={localSkill}
+              back={marketLink(directoryQuery(route))}
+            />
           )}
         </div>
       </div>

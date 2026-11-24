@@ -1,6 +1,7 @@
 import {
   publicationText,
   type CatalogEntry,
+  type LocalSkillSummary,
   type MarketDirectory,
   type MarketCategoryConfiguration,
   type MarketTaxonomy,
@@ -57,6 +58,7 @@ export function marketView(
   requested: CategoryFilter,
   config: MarketCategoryConfiguration,
   locale: string,
+  savedSkills: LocalSkillSummary[] = [],
 ) {
   const classification = createClassification(config),
     filter = classification.filter(requested)
@@ -100,5 +102,13 @@ export function marketView(
           e.taxonomy,
         ),
     ) ?? []
-  return { entries, resources, publications, counts, filter }
+  const localSkills =
+    kind === 'skill' || kind === 'all'
+      ? savedSkills.filter(({ metadata }) =>
+          include(
+            [metadata.id, metadata.title, metadata.version, ...metadata.categories].join(' '),
+          ),
+        )
+      : []
+  return { entries, resources, publications, localSkills, counts, filter }
 }
