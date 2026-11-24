@@ -23,3 +23,9 @@
 这两套结果覆盖本机的默认服务版本、部分开箱操作和故障核对。服务器 Compose 的独立安装、正式开箱清单其余流程，以及 R09.4 的独立复验仍单独记录。Ubuntu CI 已接入相同的安装用例，本次没有远程运行回执。
 
 两套安装核对后，又用当前构建复跑了团队归档、独立复核、定稿自动发布及群聊侧聊的 6 个场景，均通过。[四项决定及正式依据](../design.md#团队交接发布和侧聊的四项补充)
+
+## 员工职责版本进入发行包
+
+2026-11-24 在 `1e2a06a5` 上运行社区版 108 个常规测试文件，175 项通过，包含 Android Chrome 实际录音、员工职责历史及既有授权复核。另从本次提交分别构建三种镜像，在全新本机 pnpm 和 Compose 安装上复验，通过 2 项安装测试。运行中的两套工作台资源摘要均以 `890a63837d12` 开头，PostgreSQL 16.15、业务库版本 77、Node 日志库版本 3、Temporal Server 1.32.2。Linux 与 macOS 的 Worker 保留各自的原始摘要，去掉内嵌调试映射后的工作流程序 SHA-256 均为 `0569fae2d59244ff00c254cbabbb1265c6accbb1f0cea6b58964f0b18a4f056c`。[安装版本核对](../../../../tests/community/release-versions.mjs) · [员工职责与对外授权专项](../../migrate-workbench-interface/evidence/employee-profiles.md)
+
+在无出口网络、空目录缓存和空团队的 Compose 安装中打开随附示例，读到 3 条虚构记录。随后从同一正式包添加团队，实际记录和账号绑定均为 0，浏览器外部请求数为 0。[断网开箱用例](../../../../tests/community/example/release.mjs)
