@@ -97,10 +97,11 @@ test(
       const downloading = f.api('POST', root + '/download', { ...request, digest: p.digest })
       await t.waitFor(
         async () =>
-          Boolean(
+          assert.ok(
             (
               await f.ctx.database.pool.query(
-                "SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'SELECT id,head,source%FOR SHARE'",
+                "SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)) AND query LIKE 'SELECT id,head,source%FOR SHARE'",
+                [lock.processID],
               )
             ).rowCount,
           ),

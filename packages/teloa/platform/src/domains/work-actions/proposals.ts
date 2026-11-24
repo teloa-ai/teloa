@@ -197,12 +197,6 @@ export class WorkActions {
     ).find((row) => row.action.id === input.actionId)
     if (!choice) throw new HttpError(404, 'work_action_missing')
     checkParameters(choice.definition.parameters, input.parameters)
-    const { binding, grantId, mcpLookupGrantId, connection, account, app } = await this.target(
-      client,
-      owner,
-      task,
-      choice,
-    )
     if (origin.kind === 'employee' && origin.id !== task.employeeId)
       throw new HttpError(403, 'work_handler_required')
     // A revised report must not raise another request for an already pending, uncertain or confirmed effect.
@@ -214,6 +208,12 @@ export class WorkActions {
       )
     ).rows[0]
     if (earlier) throw new HttpError(409, 'work_action_already_requested')
+    const { binding, grantId, mcpLookupGrantId, connection, account, app } = await this.target(
+      client,
+      owner,
+      task,
+      choice,
+    )
     if (!task.factId) throw new HttpError(409, 'action_record_required')
     const fact = await this.ctx.businessRecords.fact(client, owner, task.teamId, task.factId)
     const source = {

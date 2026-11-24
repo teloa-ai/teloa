@@ -15,6 +15,10 @@ import { collectAlerts } from './collection/alert-source.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { actionTarget } from './background/action-target.mjs'
+import {
+  proposeWhilePlanRevisits,
+  repeatWhileSourceIsChanging,
+} from './background/work-action-concurrency.mjs'
 import { until } from './compose-project.mjs'
 import { followUpAnswer, verifyEmployeeFollowUp } from './background/employee-follow-up.mjs'
 
@@ -371,7 +375,17 @@ test(
     )
     assert.deepEqual(target.calls(revoked.record.operationId), [])
     await addGrant('find-ticket')
-    const unknown = await request(unseen)
+    const unknownPath = await assign(unseen)
+    const record = await proposeWhilePlanRevisits({
+      ctx,
+      owner: await json('GET', '/api/session'),
+      team: team.id,
+      task: unknownPath.split('/').at(-1),
+      input: { ...ticket, requestId: randomUUID() },
+      revisit: () => assign(unseen),
+      expectedPath: unknownPath,
+    })
+    const unknown = { path: unknownPath, record }
     target.fault(unknown.record.operationId, 'unknown')
     assert.equal((await decision(unknown.record, 'approved')).status, 200)
     await until(
@@ -383,9 +397,14 @@ test(
       target.calls(unknown.record.operationId).map((c) => c.method),
       ['POST', 'GET'],
     )
-    assert.equal(
-      (await api('POST', unknown.path + '/actions', { ...ticket, requestId: randomUUID() })).status,
-      409,
+    const duplicate = await repeatWhileSourceIsChanging(ctx, unknown.record, () =>
+      api('POST', unknown.path + '/actions', { ...ticket, requestId: randomUUID() }),
+    )
+    assert.equal(duplicate.status, 409)
+    assert.deepEqual(await duplicate.json(), { error: 'work_action_already_requested' })
+    assert.deepEqual(
+      target.calls(unknown.record.operationId).map((c) => c.method),
+      ['POST', 'GET'],
     )
     target.fault(entry.operationId, 'hold')
     await open(entry)

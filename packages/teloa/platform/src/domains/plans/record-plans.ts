@@ -27,12 +27,6 @@ export class RecordPlans {
   constructor(ctx: Context) {
     this.ctx = ctx
   }
-  private async lockRecord(client: PoolClient, fact: BusinessFact) {
-    await client.query(
-      'SELECT id FROM business_record_index WHERE id=$1 AND team_id=$2 FOR UPDATE',
-      [fact.recordId, fact.teamId],
-    )
-  }
   async actions(
     client: PoolClient,
     owner: TeamScope,
@@ -155,9 +149,17 @@ export class RecordPlans {
     action: 'automatic' | RecordAssignment['action'],
     budget?: RecordAssignment['budget'],
   ): Promise<Decision> {
-    await this.lockRecord(client, fact)
+    // Serialize selection even before the first round exists. Proposals and dispatches then
+    // lock the task before reading its current source, so neither waits on the other's record.
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,106))', [
+      route.planId + ':' + fact.recordId,
+    ])
     const store = this.ctx.assignments
     const prior = await store.latest(client, route.planId, fact.recordId)
+    await client.query(
+      'SELECT id FROM business_record_index WHERE id=$1 AND team_id=$2 FOR SHARE',
+      [fact.recordId, fact.teamId],
+    )
     const policy = route.definition.rounds
     const history = await recordTriggerHistory(
       client,
