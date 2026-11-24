@@ -1,3 +1,4 @@
+import { importTeamPackage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
@@ -80,7 +81,7 @@ test(
       secondName = '设备清点二组'
     async function choose(file, name) {
       await page.goto(market)
-      await page.locator('input[type=file]').setInputFiles({
+      await importTeamPackage(page, {
         name: 'team.json',
         mimeType: 'application/json',
         buffer: Buffer.from(file.document),

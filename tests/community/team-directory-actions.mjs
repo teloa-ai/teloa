@@ -8,3 +8,11 @@ export async function openTeamPage(page, id, view) {
   if (view === 'staff') await card.locator('[data-team-staff]').click()
   else await card.getByRole('button').first().click()
 }
+
+export async function importTeamPackage(page, file) {
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: '从本地文件导入', exact: true }).click(),
+  ])
+  await picker.setFiles(file)
+}

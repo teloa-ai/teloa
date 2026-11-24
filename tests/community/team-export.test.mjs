@@ -1,4 +1,4 @@
-import { openTeamPage } from './team-directory-actions.mjs'
+import { importTeamPackage, openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -301,7 +301,7 @@ test(
       .getByRole('navigation')
       .getByRole('button', { name: '市场', exact: true })
       .click()
-    await receivingPage.locator('input[type=file]').setInputFiles({
+    await importTeamPackage(receivingPage, {
       name: downloaded.suggestedFilename(),
       mimeType: 'application/json',
       buffer: bytes,
@@ -356,7 +356,7 @@ test(
       title: '仅资料包',
       resources: [portable],
     }
-    await receivingPage.locator('input[type=file]').setInputFiles({
+    await importTeamPackage(receivingPage, {
       name: 'materials-only.json',
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(companion)),

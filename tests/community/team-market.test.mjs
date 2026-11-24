@@ -1,4 +1,4 @@
-import { openTeamPage } from './team-directory-actions.mjs'
+import { importTeamPackage, openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -38,9 +38,11 @@ test(
     await page.getByRole('heading', { name: '工作台团队甲' }).waitFor()
     await page.getByRole('button', { name: '返回市场' }).click()
     const data = await readFile('team-packages/teams/teloa/security-operations/1.1.0/team.json')
-    await page
-      .locator('input[type=file]')
-      .setInputFiles({ name: 'community-team.json', mimeType: 'application/json', buffer: data })
+    await importTeamPackage(page, {
+      name: 'community-team.json',
+      mimeType: 'application/json',
+      buffer: data,
+    })
     await page.getByRole('tab', { name: '准备团队' }).click()
     await page.getByLabel('团队名称').fill('工作台团队乙')
     assert.equal(await page.getByRole('button', { name: '确认创建团队' }).isDisabled(), true)
