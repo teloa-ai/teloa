@@ -33,3 +33,9 @@ pnpm check:workbench-sources --slots
 | 基准中未从两入口导入的主要文件 | W06 的 `PlanScheduleSummary`、T03 的 `BusinessSpaceForm`、B02 的 `BusinessDataSourceSummary`、B04 的 `BusinessReassignment`、S03 的 `ConversationBudgetSettings` 均有源码。对这些行还需在对应页面核对实际承担该操作的控件。 |
 
 固定版 DSH 的清册包括按条件提供的面板。第三方 `dsh-context` 单列为组合依赖。新旧路径进入同一行，只表明能定位需要对照的代码。页面是否可用，仍以对应的浏览器操作、前后截图、回执和启用条件为准。当前各行是否有新入口由检查命令实时列出。[DSH 取材范围](../../../../docs/architecture/entrypoints/workbench-migration/dsh-sources.md) · [逐页验收进度](../tasks.md)
+
+## 独立第三方插件 dsh-context
+
+2026-11-24 核对了基准工作台采用的 `dsh-context@0.65.0`。npm 发行记录的 `gitHead` 与上游标签 `v0.65.0` 指向同一提交 `65d1c77ac95a6d4fc16b1613bccf4446cab9b325`。发行压缩包的 SHA-512 与 pnpm 锁文件的 integrity 相同。解包后的 `lib/client.js` 与基准安装逐字节相同（661293 字节，SHA-256 为 `070e82d3e5933471a058ee15e082683e44be6c9ce36a2e680cdc08eb1aca3a71`）。许可证与该提交的 Apache-2.0 原文一致。[固定发行记录](https://registry.npmjs.org/dsh-context/0.65.0) · [固定源码及许可证](https://github.com/bowenliang123/dsh-context/tree/65d1c77ac95a6d4fc16b1613bccf4446cab9b325)
+
+原界面的 TypeScript 位于该提交的 `src/client/`。从 `index.ts` 可定位对话标签、右侧栏、概览、设置和 `/context` 命令。npm 发行包仅含编译后的客户端。后续复核面板或适配 Node 时使用同一源码版本；当前跨端接入范围见 B7。[原界面入口](https://github.com/bowenliang123/dsh-context/blob/65d1c77ac95a6d4fc16b1613bccf4446cab9b325/src/client/index.ts) · [Agent 可观测性](../../../../docs/architecture/core/b7-observability/agent-observability.md)
