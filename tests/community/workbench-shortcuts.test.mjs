@@ -149,7 +149,7 @@ test(
     assert.equal(await phone.evaluate((k) => localStorage.getItem(k), storageKey), null)
     const linux = await f.visit(await f.device('Linux armv8l', 390))
     await button(linux, '编辑快捷键').click()
-    assert.ok(await editSettings(linux).locator('..').getByText('暂无快捷键').isVisible())
+    await editSettings(linux).locator('..').getByText('暂无快捷键', { exact: true }).waitFor()
   },
 )
 
@@ -259,6 +259,15 @@ test(
       .getByText('container default', { exact: true })
       .first()
       .waitFor()
+    const options = page.locator('[data-teloa-conversation-options]')
+    await options.click()
+    const openMenu = page.getByRole('menu').filter({ has: page.getByRole('menuitem') })
+    await openMenu.waitFor()
+    const sessions = (await f.json('GET', '/conversations')).conversations.length
+    await page.keyboard.press('Control+Alt+KeyN')
+    assert.equal((await f.json('GET', '/conversations')).conversations.length, sessions)
+    await page.keyboard.press('Escape')
+    await openMenu.waitFor({ state: 'hidden' })
     await composer.focus()
     await page.keyboard.press('Control+Slash')
     await originalDialog(page).waitFor()

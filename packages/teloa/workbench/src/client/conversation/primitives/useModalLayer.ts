@@ -7,6 +7,19 @@ import { focusWithoutRing } from './focus.ts'
 /** Dialog and menu elements whose document order determines foreground shortcut ownership. */
 export const modalSelector = '[role="dialog"][aria-modal="true"], [role="menu"]'
 
+/** Native details keep their menu in the DOM even while the summary is collapsed. */
+export function foregroundModal(candidates: NodeListOf<HTMLElement>): HTMLElement | undefined {
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const element = candidates[i]
+    if (
+      element &&
+      !element.closest('details:not([open]), [hidden], [inert], [aria-hidden="true"]') &&
+      element.getClientRects().length > 0
+    )
+      return element
+  }
+}
+
 const layers = new WeakMap<Document, { element: HTMLElement; close: () => void }[]>()
 
 /**
@@ -17,7 +30,7 @@ const layers = new WeakMap<Document, { element: HTMLElement; close: () => void }
 export function closeTopModal(document: Document): void {
   const top = layers.get(document)?.at(-1)
   if (top === undefined) return
-  const foreground = [...document.querySelectorAll(modalSelector)].at(-1)
+  const foreground = foregroundModal(document.querySelectorAll<HTMLElement>(modalSelector))
   if (foreground === top.element) top.close()
 }
 /**

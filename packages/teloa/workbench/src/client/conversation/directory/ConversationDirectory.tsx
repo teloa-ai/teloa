@@ -64,31 +64,48 @@ export function ConversationDirectory({
     [archived, showArchived] = useState(false)
   const manage = useConversationManagement(session, () => setRetry((n) => n + 1))
   const keyboard = useKeyboard()
-  const current = useBusinessRead<ConversationPresentation>(
+  const presentation = useBusinessRead<ConversationPresentation>(
     selected ? '/api/work/conversations/' + encodeURIComponent(selected) + '/presentation' : null,
     revision + retry,
     true,
-  ).data
-  const target =
-    current && !current.archived && !manage.write.busy
-      ? {
-          id: current.id,
-          title:
-            current.title ??
-            (current.isPrimary
-              ? conversationHeaderCopy(locale, 'main')
-              : t('navigation.newConversation')),
-          revision: current.revision,
-        }
-      : undefined
-  useKeyboardTarget(keyboard, 'session.rename', () =>
-    target ? () => manage.begin(target) : undefined,
   )
-  useKeyboardTarget(keyboard, 'session.archive', () =>
-    target && !current?.isPrimary
-      ? () => void manage.apply(target, { kind: 'archive' })
-      : undefined,
-  )
+  const current = presentation.data
+  type Shortcut = 'rename' | 'archive'
+  const pendingShortcut = useRef<{ id: string; action: Shortcut }>()
+  function applyShortcut() {
+    const request = pendingShortcut.current
+    if (!request) return
+    if (request.id !== selected || presentation.error || manage.write.busy) {
+      pendingShortcut.current = undefined
+      return
+    }
+    if (!current) return
+    pendingShortcut.current = undefined
+    if (current.archived || (request.action === 'archive' && current.isPrimary)) return
+    const target = {
+      id: current.id,
+      title:
+        current.title ??
+        (current.isPrimary
+          ? conversationHeaderCopy(locale, 'main')
+          : t('navigation.newConversation')),
+      revision: current.revision,
+    }
+    if (request.action === 'rename') manage.begin(target)
+    else void manage.apply(target, { kind: 'archive' })
+  }
+  function command(action: Shortcut) {
+    if (!selected || presentation.error || manage.write.busy || current?.archived) return
+    if (action === 'archive' && current?.isPrimary) return
+    return () => {
+      pendingShortcut.current = { id: selected, action }
+      applyShortcut()
+    }
+  }
+  useKeyboardTarget(keyboard, 'session.rename', () => command('rename'))
+  useKeyboardTarget(keyboard, 'session.archive', () => command('archive'))
+  // The first visible message can arrive before the selected conversation's management revision.
+  useEffect(applyShortcut, [selected, current, presentation.error])
   useEffect(() => {
     const timer = setTimeout(() => setApplied(query.trim()), 160)
     return () => clearTimeout(timer)

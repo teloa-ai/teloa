@@ -112,6 +112,8 @@ test(
     await page.waitForURL((url) => url.hash.includes('report=1'))
     await page.getByText(report.body, { exact: true }).first().waitFor()
     await page.goBack()
+    await panel.getByText(work.id, { exact: true }).waitFor()
+    assert.equal(await panel.count(), 1)
     await panel.getByRole('link', { name: '打开本轮原会话' }).click()
     await page.waitForURL((url) => url.hash === '#conversation=' + task.conversationId)
     await page.locator('[data-authenticated-conversation]').waitFor()

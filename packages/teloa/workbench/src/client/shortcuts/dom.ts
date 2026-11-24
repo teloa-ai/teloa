@@ -1,5 +1,5 @@
 /** Main-document keyboard adapter; local controls arbitrate before window bubbling. */
-import { modalSelector } from '../conversation/primitives/useModalLayer.ts'
+import { foregroundModal, modalSelector } from '../conversation/primitives/useModalLayer.ts'
 import { observeComposition } from '../conversation/primitives/keyboard-composition.ts'
 import type { ShortcutContext, ShortcutFixedInput } from './types.ts'
 import type { ShortcutRegistry } from './registry.ts'
@@ -95,7 +95,7 @@ export function installKeyboard(
     // Local handlers can change modals before MutationObserver delivers its records.
     changedModals(observer.takeRecords())
     dialogs ??= document.querySelectorAll<HTMLElement>(modalSelector)
-    const top = dialogs[dialogs.length - 1]
+    const top = foregroundModal(dialogs)
     const context: ShortcutContext = {
       region,
       modal: top === undefined ? null : (top.dataset.shortcutModal ?? 'other'),

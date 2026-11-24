@@ -273,7 +273,7 @@ test(
     await taskOwner.getByText('Teloa 助手', { exact: true }).waitFor()
     await showHome()
     await page.setViewportSize({ width: 390, height: 844 })
-    await briefing.getByRole('button', { name: '一起处理' }).scrollIntoViewIfNeeded()
+    await briefing.getByRole('button', { name: '一起处理' }).waitFor()
     assert.ok(
       await page.evaluate(
         () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,

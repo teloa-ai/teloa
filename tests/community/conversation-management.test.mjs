@@ -252,10 +252,16 @@ test(
     await row.waitFor({ state: 'hidden' })
     await pane.getByRole('button', { name: '会话管理', exact: true }).click()
     await pane.getByRole('button', { name: '工作会话', exact: true }).click()
+    const selectedPresentation = Promise.withResolvers()
+    await page.route('**' + path(chat.id), async (route) => {
+      if (route.request().method() === 'GET') await selectedPresentation.promise
+      return route.fallback()
+    })
     await row.getByText('本人确认的标题', { exact: true }).click()
     await page.getByText('private assistant response', { exact: true }).waitFor()
     await page.locator('[data-message-id]').first().focus()
     await page.keyboard.press('Meta+Alt+g')
+    selectedPresentation.resolve()
     await dialog.getByRole('textbox').waitFor()
     await page.keyboard.press('Escape')
     await page.keyboard.press('Meta+Alt+a')
