@@ -69,7 +69,11 @@ import {
   privateMemoryCapability,
 } from '@teloa/protocol/node'
 import { teamApplicationDriver } from './work-action.ts'
-import { collectionCapability, mcpDiscoveryCapability } from '@teloa/protocol/node'
+import {
+  collectionCapability,
+  mcpDiscoveryCapability,
+  mcpActionCapability,
+} from '@teloa/protocol/node'
 import { backgroundRequest } from '@teloa/protocol'
 import type { OperationDriver, ToolPermit } from './operations.ts'
 export { loadOperationTargets } from './operations.ts'
@@ -119,6 +123,7 @@ export class TeloaNode {
   private readonly assignedControllers = new Map<string, AbortController>()
   private canStopAssigned = false
   private applicationOrigin: URL | undefined
+  private mcpActions = false
   constructor(
     journal: NodeJournal,
     pairing: Pairing,
@@ -211,7 +216,7 @@ export class TeloaNode {
         ...(this.operationDriver ? [operationCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [teamActionCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId
-          ? [collectionCapability, mcpDiscoveryCapability]
+          ? [collectionCapability, mcpDiscoveryCapability, mcpActionCapability]
           : []),
         ...(fileOrigin && this.pairing.binding.teamId
           ? [
@@ -288,6 +293,7 @@ export class TeloaNode {
       this.applicationOrigin = challenge.capabilities.includes(teamActionCapability)
         ? fileOrigin
         : undefined
+      this.mcpActions = challenge.capabilities.includes(mcpActionCapability)
       this.lastReplayed.clear()
       old?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
@@ -329,6 +335,7 @@ export class TeloaNode {
         this.modelOrigin = undefined
         this.workOrigin = undefined
         this.applicationOrigin = undefined
+        this.mcpActions = false
       }
       this.localFiles?.detach(socket)
       this.speech?.detach(socket)
@@ -556,17 +563,19 @@ export class TeloaNode {
       if (
         frame.action.kind === 'prepareOperation' &&
         state !== 'finished' &&
-        (frame.action.route === 'team' ? this.applicationOrigin : this.operationDriver) &&
+        (frame.action.route ? this.applicationOrigin : this.operationDriver) &&
+        (frame.action.route !== 'team-mcp' || this.mcpActions) &&
         !this.jobs.has(frame.executionId)
       ) {
         const { operationId, digest } = frame.action
         const applicationDriver =
-          frame.action.route === 'team' && this.applicationOrigin
+          frame.action.route && this.applicationOrigin
             ? teamApplicationDriver(
                 this.applicationOrigin,
                 this.journal.key,
                 this.pairing,
                 frame.commandId,
+                frame.action.route === 'team-mcp',
               )
             : undefined
         this.operations.set(frame.executionId, {

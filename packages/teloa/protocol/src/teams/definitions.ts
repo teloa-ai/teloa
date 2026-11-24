@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { marketPublication } from './market-publications.ts'
 import { marketTaxonomy } from './market-categories.ts'
 import { fixedSkillDirectory } from './local-skills.ts'
+import { mcpToolName } from './mcp.ts'
 import { materialContent, materialFormat } from '../materials/index.ts'
 
 const key = z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/)
@@ -77,10 +78,10 @@ export type PortablePresentation = z.infer<typeof portablePresentation>
 const steps = z.array(text).min(1).max(100)
 export type RecordPredicate = z.infer<typeof predicate>
 const tool = z.strictObject({
-  key,
+  key: mcpToolName,
   title,
   action: z.enum(['read', 'write']),
-  lookup: key.optional(),
+  lookup: mcpToolName.optional(),
 })
 const binding = z.enum(['none', 'bearer', 'environment', 'local-account'])
 export const dataSourceMapping = z.strictObject({
@@ -139,7 +140,11 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       .refine(
         (d) =>
           (d.transport === 'mcp' || d.mcpTransport === undefined) &&
-          (d.tools.length > 0 || (d.transport === 'mcp' && d.mcpTransport === 'streamable-http')),
+          (d.tools.length > 0 || (d.transport === 'mcp' && d.mcpTransport === 'streamable-http')) &&
+          (d.transport === 'mcp' ||
+            d.tools.every(
+              (t) => key.safeParse(t.key).success && (!t.lookup || key.safeParse(t.lookup).success),
+            )),
       ),
   }),
   z.strictObject({
@@ -174,7 +179,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
     definition: z.strictObject({
       template: key.optional(),
       application: key.optional(),
-      tool: key.optional(),
+      tool: mcpToolName.optional(),
       confirmation: z.enum(['per-call', 'inherited']),
       reviewer: z.enum(['owner', 'delegated-with-mandate']).optional(),
       parameters: fields.optional(),

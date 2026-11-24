@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { scopedPublicKey } from './scoped-input.ts'
+import { mcpActionPair } from './mcp.ts'
 export const actionAccessRequest = z.strictObject({
   mode: z.enum(['write', 'inspect']),
   publicKey: scopedPublicKey,
@@ -12,6 +13,7 @@ export const scopedActionInput = z.strictObject({
   teamId: z.uuid(),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   endpoint: z.url(),
+  mcp: mcpActionPair.optional(),
   expiresAt: z.iso.datetime(),
   authentication: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('none') }),

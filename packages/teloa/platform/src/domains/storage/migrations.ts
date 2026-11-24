@@ -909,6 +909,22 @@ const migrations = [
      node_id uuid NOT NULL REFERENCES node_bindings,verified_at timestamptz NOT NULL,tools jsonb NOT NULL,changes jsonb NOT NULL);
    ALTER TABLE employee_tool_grants ADD COLUMN mcp_connection_id uuid REFERENCES team_accounts,
      ADD COLUMN mcp_node_id uuid REFERENCES node_bindings,ADD COLUMN mcp_tool_digest text;`,
+  `ALTER TABLE work_action_calls ADD COLUMN mcp_lookup_grant_id uuid REFERENCES employee_tool_grants;
+   CREATE OR REPLACE VIEW work_action_rights AS
+    SELECT b.operation_id,
+      (t.state NOT IN ('cancelled','paused') AND NOT a.owner_handles AND p.status='active' AND access.record_readable AND g.revoked_at IS NULL
+       AND b.employee_id=a.employee_id AND EXISTS(SELECT 1 FROM team_resource_bindings rb WHERE rb.resource_id=b.application_id AND rb.kind='connection' AND rb.account_id=b.connection_id)
+       AND EXISTS(SELECT 1 FROM team_resource_bindings rb WHERE rb.resource_id=p.resource_id AND rb.kind='account' AND rb.account_id=b.account_id)) AS may_write,
+      (p.status='active' AND access.record_readable AND EXISTS(SELECT 1 FROM employee_tool_grants q WHERE q.employee_id=b.employee_id AND q.application_id=b.application_id
+       AND q.account_id=b.account_id AND q.tool=b.lookup_tool AND q.revoked_at IS NULL
+       AND (b.mcp_lookup_grant_id IS NULL OR (q.mcp_connection_id=b.connection_id AND q.mcp_node_id=pinned.mcp_node_id
+         AND q.mcp_tool_digest=pinned.mcp_tool_digest)))) AS may_inspect
+    FROM work_action_calls b JOIN work_operations o ON o.id=b.operation_id JOIN employee_tool_grants g ON g.id=o.employee_grant_id
+    LEFT JOIN employee_tool_grants pinned ON pinned.id=b.mcp_lookup_grant_id
+    JOIN work_assignments a ON a.task_id=b.task_id JOIN work_tasks t ON t.id=b.task_id
+    JOIN team_employees p ON p.id=b.employee_id AND p.team_id=b.team_id JOIN business_record_index r ON a.record_id=r.id AND r.team_id=b.team_id
+    CROSS JOIN LATERAL(SELECT EXISTS(SELECT 1 FROM business_record_grants rg WHERE rg.team_id=b.team_id AND rg.employee_id=p.id
+      AND rg.record_type_id=r.record_type_id AND (rg.source_id IS NULL OR rg.source_id=r.source_id) AND rg.revoked_at IS NULL) AS record_readable) access;`,
 ]
 
 export async function migrate(client: PoolClient) {

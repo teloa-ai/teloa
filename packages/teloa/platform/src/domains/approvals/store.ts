@@ -33,6 +33,7 @@ export type WorkActionOrigin = {
   connectionId: string
   accountId: string
   lookupTool: string
+  mcpLookupGrantId: string | null
   requestId: string
   inputDigest: string
   origin: { kind: 'owner' | 'employee'; id: string }
@@ -40,7 +41,7 @@ export type WorkActionOrigin = {
 }
 export const operationRows = `SELECT t.id AS "taskId", e.id AS "executionId", e.workflow_id AS "workflowId",
   e.workflow_run_id AS "runId", e.conversation_id AS "conversationId", o.id AS "operationId",
-  a.id AS "approvalId", COALESCE(b.title,t.title) AS title, CASE WHEN b.operation_id IS NULL THEN t.state ELSE e.state END AS state, b.source, o.reason, a.state AS approval, o.digest, o.identity AS tool,
+  a.id AS "approvalId", COALESCE(b.title,t.title) AS title, CASE WHEN b.operation_id IS NULL THEN t.state ELSE e.state END AS state, b.source, b.mcp_lookup_grant_id IS NOT NULL AS "remoteMcp", o.reason, a.state AS approval, o.digest, o.identity AS tool,
   o.environment_id AS "environmentId", o.parameters, a.expires_at AS "expiresAt", a.note AS "decisionNote",
   o.receipt, o.state AS "operationState", COALESCE(o.grant_id,o.employee_grant_id) AS "grantId", c.owner_id AS "userId", c.workspace_id AS "workspaceId",
   e.node_id AS "nodeId", e.reply_id AS "replyId", e.requested_context_revision AS "requestedContextRevision", (a.expires_at<=clock_timestamp()) AS expired, a.decision_digest AS "decisionDigest",
@@ -53,6 +54,7 @@ export const operationRows = `SELECT t.id AS "taskId", e.id AS "executionId", e.
   LEFT JOIN tool_grants g ON g.id=o.grant_id JOIN node_bindings n ON n.node_id=e.node_id
   LEFT JOIN work_action_calls b ON b.operation_id=o.id LEFT JOIN work_action_rights rights ON rights.operation_id=o.id`
 export type HeldOperation = BackgroundRecord & {
+  remoteMcp: boolean
   requestedContextRevision: number | null
   operationState: string
   grantId: string
@@ -395,8 +397,8 @@ export class ApprovalStore {
     )
     if (team)
       await client.query(
-        `INSERT INTO work_action_calls(operation_id,task_id,team_id,employee_id,action_id,action_version,application_id,application_version,connection_id,account_id,lookup_tool,title,origin,source,request_id,input_digest)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        `INSERT INTO work_action_calls(operation_id,task_id,team_id,employee_id,action_id,action_version,application_id,application_version,connection_id,account_id,lookup_tool,title,origin,source,request_id,input_digest,mcp_lookup_grant_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         [
           operationId,
           taskId,
@@ -414,6 +416,7 @@ export class ApprovalStore {
           team.source,
           team.requestId,
           team.inputDigest,
+          team.mcpLookupGrantId,
         ],
       )
     await client.query(

@@ -63,7 +63,7 @@
     "test:team-example": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/team-example.test.mjs",
     "test:work-quotas": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/work-quotas.test.mjs tests/community/work-resources.test.mjs",
     "test:background-control": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench build && node --test tests/community/background-control.test.mjs",
-    "test:work-actions": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/work-actions.test.mjs",
+    "test:work-actions": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/work-actions.test.mjs tests/community/remote-mcp-actions.test.mjs",
     "test:delegated-approvals": "pnpm build:community-native && node --test tests/community/delegated-approvals.test.mjs",
     "test:resource-drafts": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/resource-drafts.test.mjs tests/community/resource-drafts-browser.test.mjs",
     "test:owner-profile": "pnpm build:community-native && node --test tests/community/owner-profile.test.mjs",

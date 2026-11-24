@@ -18,6 +18,7 @@ import {
   modelAttemptsCapability,
   collectionCapability,
   mcpDiscoveryCapability,
+  mcpActionCapability,
   teamWorkCapability,
   evidenceWaitCapability,
   handoffFilesCapability,
@@ -79,6 +80,7 @@ export class NodeGateway {
   private readonly modelAttempts = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
   private readonly mcpDiscoverers = new WeakSet<WebSocket>()
+  private readonly mcpActions = new WeakSet<WebSocket>()
   private readonly employeeDialogues = new WeakSet<WebSocket>()
   private readonly questions = new WeakSet<WebSocket>()
   private readonly questionModels = new WeakSet<WebSocket>()
@@ -174,6 +176,10 @@ export class NodeGateway {
     const socket = this.connected.get(id)
     return !!socket && socket.readyState === WebSocket.OPEN && this.teamActions.has(socket)
   }
+  supportsMcpActions(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.mcpActions.has(socket)
+  }
   supportsHandoffFiles(id: string) {
     const socket = this.socketFor(id)
     return !!socket && this.handoffFiles.has(socket)
@@ -253,6 +259,7 @@ export class NodeGateway {
       const teamActions = [...this.connected]
         .filter(([, ws]) => this.teamActions.has(ws))
         .map(([id]) => id)
+      const mcpActions = teamActions.filter((id) => this.supportsMcpActions(id))
       if (!online.length && !workers.length && !teamActions.length) return
       const { rows } = await this.db.pool.query<{ id: string; node_id: string }>(
         `WITH check_turns AS (
@@ -264,9 +271,11 @@ export class NodeGateway {
         (SELECT e.id,e.node_id FROM executions e JOIN execution_commands c ON c.execution_id=e.id
         JOIN conversations conv ON conv.id=e.conversation_id JOIN workspaces w ON w.id=conv.workspace_id
         WHERE NOT w.background_paused AND c.payload->'action'->>'kind'='prepareOperation' AND
-          ((e.node_id=ANY($1::uuid[]) AND c.payload->'action'->>'route' IS NULL) OR (e.node_id=ANY($3::uuid[]) AND c.payload->'action'->>'route'='team'))
+          ((e.node_id=ANY($1::uuid[]) AND c.payload->'action'->>'route' IS NULL) OR (e.node_id=ANY($3::uuid[]) AND c.payload->'action'->>'route'='team')
+           OR (e.node_id=ANY($3::uuid[]) AND c.payload->'action'->>'route'='team-mcp'
+             AND (e.node_id=ANY($4::uuid[]) OR e.review_reason IS DISTINCT FROM 'team_mcp_action_node_required')))
         AND e.task_id IS NOT NULL AND e.state='queued' AND c.first_dispatch IS NULL ORDER BY e.id LIMIT 32)`,
-        [online, workers, teamActions],
+        [online, workers, teamActions, mcpActions],
       )
       for (const row of rows) await this.dispatch(row.node_id, row.id)
     } finally {
@@ -377,6 +386,11 @@ export class NodeGateway {
           ...(pairing.binding.teamId && hello.capabilities.includes(mcpDiscoveryCapability)
             ? [mcpDiscoveryCapability]
             : []),
+          ...(pairing.binding.teamId &&
+          hello.capabilities.includes(teamActionCapability) &&
+          hello.capabilities.includes(mcpActionCapability)
+            ? [mcpActionCapability]
+            : []),
         ],
       } as const
       const challenge = { ...negotiated, capabilities: [...negotiated.capabilities] }
@@ -432,6 +446,7 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(evidenceWaitCapability)) this.evidenceWait.add(socket)
       if (negotiated.capabilities.includes(collectionCapability)) this.collectors.add(socket)
       if (negotiated.capabilities.includes(mcpDiscoveryCapability)) this.mcpDiscoverers.add(socket)
+      if (negotiated.capabilities.includes(mcpActionCapability)) this.mcpActions.add(socket)
       this.connected.set(hello.nodeId, socket)
       previous?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
@@ -487,6 +502,7 @@ export class NodeGateway {
       operations: this.toolsEnabled.has(socket),
       teamWork: this.workers.has(socket),
       teamActions: this.teamActions.has(socket),
+      mcpActions: this.mcpActions.has(socket),
       personalModels: this.personalModels.has(socket),
       modelAttempts: this.modelAttempts.has(socket),
       workspace: this.directories.supported(socket),
@@ -494,14 +510,6 @@ export class NodeGateway {
       questionModels: this.questionModels.has(socket),
       employeeDialogues: this.employeeDialogues.has(socket),
     })
-    if (
-      frame?.type === 'command' &&
-      frame.action.kind === 'prepareOperation' &&
-      !(frame.action.route === 'team'
-        ? this.teamActions.has(socket)
-        : this.toolsEnabled.has(socket))
-    )
-      return
     if (frame && socket === this.socketFor(pairing.binding.nodeId))
       socket.send(encodeControl(frame))
   }
@@ -575,6 +583,7 @@ export class NodeGateway {
       const permit = await authorizeOperation(this.db, this.files, b, frame, {
         direct: this.toolsEnabled.has(socket),
         team: this.teamActions.has(socket),
+        mcp: this.mcpActions.has(socket),
       })
       if (socket === this.socketFor(b.nodeId)) socket.send(encodeControl(permit))
     } else if (frame.type === 'event') {

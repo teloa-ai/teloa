@@ -17,7 +17,7 @@ type Target = {
   connectionId: string | null
   nodeId: string | null
 }
-export function connectionSecret(
+export function mcpCredentialSource(
   app: Target['definition'],
   settings: AccountDescriptor['settings'],
 ) {
@@ -139,7 +139,7 @@ export async function startCheck(
       ? 'node_offline'
       : !ctx.nodes.supportsMcpDiscovery(target.nodeId)
         ? 'mcp_node_update_required'
-        : !connectionSecret(target.definition, account.settings)
+        : !mcpCredentialSource(target.definition, account.settings)
           ? 'runtime_credential_missing'
           : null
     const saved =

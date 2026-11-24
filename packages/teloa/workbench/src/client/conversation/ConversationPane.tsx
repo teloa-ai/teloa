@@ -165,6 +165,7 @@ export function ConversationPane({
     environment_profile_pending: t('place.profilePending'),
     directory_unavailable: t('place.unavailable'),
     node_model_capability_required: t('workspaceModel.upgradeNode'),
+    team_mcp_action_node_required: t('mcp.action.updateNode'),
     model_credential_unavailable: t('workspaceModel.checkDeviceKey'),
     model_configuration_error: t('workspaceModel.configurationError'),
     model_rate_limited: t('workspaceModel.rateLimited'),

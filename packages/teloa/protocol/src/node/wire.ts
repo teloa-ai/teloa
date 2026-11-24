@@ -125,7 +125,7 @@ const command = z.strictObject({
     }),
     z.strictObject({
       kind: z.literal('prepareOperation'),
-      route: z.literal('team').optional(),
+      route: z.enum(['team', 'team-mcp']).optional(),
       operationId: id,
       digest: z.string().regex(/^[0-9a-f]{64}$/),
     }),

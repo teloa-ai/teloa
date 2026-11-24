@@ -90,11 +90,11 @@ export async function authorizeOperation(
   files: FileStore,
   binding: Binding,
   check: Check,
-  capabilities: { direct: boolean; team: boolean },
+  capabilities: { direct: boolean; team: boolean; mcp: boolean },
 ): Promise<ControlFrame> {
   return db.transaction(async (client) => {
     const row = await lockOperation(client, check.executionId)
-    if (!(row.source ? capabilities.team : capabilities.direct))
+    if (!(row.remoteMcp ? capabilities.mcp : row.source ? capabilities.team : capabilities.direct))
       throw new ControlError('tool_capability_required')
     if (
       row.nodeId !== binding.nodeId ||
@@ -337,7 +337,9 @@ export class BackgroundRuntime {
             kind: 'prepareOperation',
             operationId: row.operationId,
             digest: row.digest,
-            ...(row.source ? { route: 'team' as const } : {}),
+            ...(row.source
+              ? { route: row.remoteMcp ? ('team-mcp' as const) : ('team' as const) }
+              : {}),
           },
         }
         await client.query(

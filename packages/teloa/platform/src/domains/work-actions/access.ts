@@ -11,11 +11,13 @@ import {
   sealScopedInput,
   sha256,
   type ScopedActionInput,
+  type McpActionPair,
 } from '@teloa/protocol/node'
 import type { TeamResource } from '@teloa/protocol'
 import { lockOperation, freshDigest } from '../approvals/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { checkActionRecord } from './conditions.ts'
+import { mcpCredentialSource } from '../mcp-tools/index.ts'
 
 export async function actionAccess(
   ctx: Context,
@@ -40,9 +42,14 @@ export async function actionAccess(
         connection_id: string
         app: TeamResource
         action: TeamResource
+        mcp: McpActionPair | null
       }>(
-        `SELECT o.execution_id,c.id AS token,n.public_key AS node_key,b.account_id,b.connection_id,v.definition AS app,av.definition AS action
+        `SELECT o.execution_id,c.id AS token,n.public_key AS node_key,b.account_id,b.connection_id,v.definition AS app,av.definition AS action,
+        CASE WHEN pinned.id IS NOT NULL THEN jsonb_build_object(
+          'write',jsonb_build_object('name',original.tool,'digest',original.mcp_tool_digest),
+          'lookup',jsonb_build_object('name',pinned.tool,'digest',pinned.mcp_tool_digest)) END AS mcp
       FROM work_action_calls b JOIN work_operations o ON o.id=b.operation_id JOIN executions e ON e.id=o.execution_id JOIN execution_commands c ON c.execution_id=e.id
+      JOIN employee_tool_grants original ON original.id=o.employee_grant_id LEFT JOIN employee_tool_grants pinned ON pinned.id=b.mcp_lookup_grant_id
       JOIN node_bindings n ON n.node_id=e.node_id AND n.team_id=b.team_id AND n.environment_id=o.environment_id AND n.revoked_at IS NULL
       JOIN team_versions v ON v.id=b.application_version JOIN team_versions av ON av.id=b.action_version WHERE o.id::text=$1`,
         [id],
@@ -100,6 +107,9 @@ export async function actionAccess(
     const endpoint = 'url' in connection.settings && connection.settings.url
     if (!endpoint || target.app.kind !== 'application')
       throw new HttpError(409, 'action_connection_unavailable')
+    const remoteMcp = target.app.definition.transport === 'mcp'
+    if (remoteMcp && (!target.mcp || !ctx.nodes?.supportsMcpActions(op.nodeId)))
+      throw new HttpError(409, 'team_mcp_action_node_required')
     const seal = (authentication: ScopedActionInput['authentication']) =>
       sealScopedInput(input.publicKey, scopedActionInput, {
         mode: input.mode,
@@ -109,6 +119,7 @@ export async function actionAccess(
         teamId: team,
         digest: op.digest,
         endpoint,
+        ...(remoteMcp && target.mcp ? { mcp: target.mcp } : {}),
         expiresAt: new Date(Date.now() + 60000).toISOString(),
         authentication,
       })
@@ -118,11 +129,13 @@ export async function actionAccess(
       const secrets = [account.settings.secret, connection.settings.secret].filter(
         (s) => s.mode !== 'none',
       )
-      const secret = secrets[0]
+      const secret = remoteMcp ? mcpCredentialSource(target.app, account.settings) : secrets[0]
       if (
-        target.app.definition.authentication !== 'bearer' ||
         !secret ||
-        new Set(secrets.map((v) => canonicalJson(v))).size !== 1
+        secret.mode === 'none' ||
+        (!remoteMcp &&
+          (target.app.definition.authentication !== 'bearer' ||
+            new Set(secrets.map((v) => canonicalJson(v))).size !== 1))
       )
         throw new HttpError(409, 'action_credential_unavailable')
       sealed =

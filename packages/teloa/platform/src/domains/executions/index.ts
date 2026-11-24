@@ -42,6 +42,7 @@ interface PeerCapabilities {
   operations: boolean
   teamWork: boolean
   teamActions: boolean
+  mcpActions: boolean
   personalModels: boolean
   modelAttempts: boolean
   workspace: boolean
@@ -349,23 +350,27 @@ export class Executions {
         }
       }
       const capabilityProblem =
-        row.payload.action.kind === 'employeeDialogue' && !peer.employeeDialogues
-          ? 'node_employee_dialogue_capability_required'
-          : row.payload.questionOnly && !peer.questions
-            ? 'node_question_capability_required'
-            : row.payload.place && !peer.workspace
-              ? 'node_workspace_capability_required'
-              : (run.model_account_id &&
-                    !(row.payload.action.kind === 'employeeDialogue'
-                      ? peer.employeeDialogues
-                      : row.payload.questionOnly
-                        ? peer.questionModels
-                        : peer.personalModels)) ||
-                  (row.payload.modelBackoff && !peer.modelAttempts)
-                ? 'node_model_capability_required'
-                : null
+        row.payload.action.kind === 'prepareOperation' &&
+        row.payload.action.route === 'team-mcp' &&
+        (!peer.mcpActions || !peer.teamActions)
+          ? 'team_mcp_action_node_required'
+          : row.payload.action.kind === 'employeeDialogue' && !peer.employeeDialogues
+            ? 'node_employee_dialogue_capability_required'
+            : row.payload.questionOnly && !peer.questions
+              ? 'node_question_capability_required'
+              : row.payload.place && !peer.workspace
+                ? 'node_workspace_capability_required'
+                : (run.model_account_id &&
+                      !(row.payload.action.kind === 'employeeDialogue'
+                        ? peer.employeeDialogues
+                        : row.payload.questionOnly
+                          ? peer.questionModels
+                          : peer.personalModels)) ||
+                    (row.payload.modelBackoff && !peer.modelAttempts)
+                  ? 'node_model_capability_required'
+                  : null
       if (capabilityProblem) {
-        // An older peer cannot drop the model or directory already chosen for this execution.
+        // Keep the chosen model, directory and application transport when an older peer connects.
         if (!row.first_dispatch && run.review_reason !== capabilityProblem) {
           await client.query("UPDATE executions SET state='queued',review_reason=$2 WHERE id=$1", [
             id,
@@ -383,7 +388,7 @@ export class Executions {
       }
       if (
         (row.payload.action.kind === 'prepareOperation' &&
-          !(row.payload.action.route === 'team' ? peer.teamActions : peer.operations)) ||
+          !(row.payload.action.route ? peer.teamActions : peer.operations)) ||
         (row.payload.action.kind === 'teamWork' && !peer.teamWork)
       )
         return
@@ -392,6 +397,7 @@ export class Executions {
           run.review_reason === 'node_model_capability_required' ||
           run.review_reason === 'node_workspace_capability_required' ||
           run.review_reason === 'node_question_capability_required' ||
+          run.review_reason === 'team_mcp_action_node_required' ||
           run.review_reason === 'node_employee_dialogue_capability_required'
         )
           await client.query('UPDATE executions SET review_reason=NULL WHERE id=$1', [id])

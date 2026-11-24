@@ -12,6 +12,7 @@ import { HttpError } from '../http/index.ts'
 import type { Adopted } from '../resources/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { checkActionRecord, checkParameters } from './conditions.ts'
+import { mcpCredentialSource, requireMcpActionContract } from '../mcp-tools/index.ts'
 
 function applicationActions(resources: Adopted[]) {
   const byVersion = new Map(resources.map((r) => [versionKey(r.resource), r]))
@@ -30,8 +31,11 @@ function applicationActions(resources: Adopted[]) {
     const supported = !!(
       app &&
       appDef?.kind === 'application' &&
-      appDef.definition.transport === 'http' &&
-      ['none', 'bearer'].includes(appDef.definition.authentication) &&
+      ((appDef.definition.transport === 'http' &&
+        ['none', 'bearer'].includes(appDef.definition.authentication)) ||
+        (appDef.definition.transport === 'mcp' &&
+          appDef.definition.mcpTransport !== 'stdio' &&
+          appDef.definition.authentication !== 'local-account')) &&
       lookup &&
       appDef.definition.tools.some((t) => t.key === lookup && t.action === 'read') &&
       def.definition.confirmation === 'per-call'
@@ -97,7 +101,21 @@ export class WorkActions {
         tool,
       )
     const write = await check(choice.tool)
-    await check(choice.lookup)
+    const lookup = await check(choice.lookup)
+    const definition = choice.app.resource
+    const remoteMcp = definition.kind === 'application' && definition.definition.transport === 'mcp'
+    if (remoteMcp) {
+      if (!this.ctx.nodes.supportsMcpActions(binding.node_id))
+        throw new HttpError(409, 'team_mcp_action_node_required')
+      await requireMcpActionContract(
+        client,
+        choice.app.id,
+        binding.connection_id,
+        binding.node_id,
+        choice.tool,
+        choice.lookup,
+      )
+    }
     const connection = await this.ctx.teamAccess.requireAccount(
       client,
       owner,
@@ -112,7 +130,16 @@ export class WorkActions {
       binding.account_id,
       'account',
     )
-    return { binding, grantId: write.grantId, connection, account, app: choice.app }
+    if (remoteMcp && !mcpCredentialSource(definition, account.settings))
+      throw new HttpError(409, 'mcp_employee_credential_required')
+    return {
+      binding,
+      grantId: write.grantId,
+      mcpLookupGrantId: remoteMcp ? lookup.grantId : null,
+      connection,
+      account,
+      app: choice.app,
+    }
   }
   async choices(
     client: PoolClient,
@@ -170,7 +197,7 @@ export class WorkActions {
     ).find((row) => row.action.id === input.actionId)
     if (!choice) throw new HttpError(404, 'work_action_missing')
     checkParameters(choice.definition.parameters, input.parameters)
-    const { binding, grantId, connection, account, app } = await this.target(
+    const { binding, grantId, mcpLookupGrantId, connection, account, app } = await this.target(
       client,
       owner,
       task,
@@ -237,6 +264,7 @@ export class WorkActions {
         connectionId: binding.connection_id,
         accountId: binding.account_id,
         lookupTool: choice.lookup,
+        mcpLookupGrantId,
         origin,
         source,
         requestId: input.requestId,

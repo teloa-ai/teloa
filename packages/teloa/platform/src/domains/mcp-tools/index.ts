@@ -16,13 +16,14 @@ import {
 import { HttpError, jsonBody } from '../http/index.ts'
 import {
   checkIdentity,
-  connectionSecret,
+  mcpCredentialSource,
   currentCheck,
   finishCheck,
   startCheck,
   viewInventory,
 } from './store.ts'
-export { observedMcpGrant } from './permissions.ts'
+export { observedMcpGrant, requireMcpActionContract } from './permissions.ts'
+export { mcpCredentialSource } from './store.ts'
 
 async function fromNode(
   ctx: Context,
@@ -82,7 +83,7 @@ async function fromNode(
       })
       return { sealed, proof: requestProof(signingKey, id, 'RESPONSE', path, sha256(sealed)) }
     }
-    const secret = connectionSecret(target.definition, account.settings)
+    const secret = mcpCredentialSource(target.definition, account.settings)
     if (!secret) throw new HttpError(409, 'mcp_connection_credential_required')
     if (secret.mode === 'none') return seal({ kind: 'none' })
     if (secret.mode === 'environment')

@@ -40,7 +40,11 @@ function ExecutionDetail({
     <div className={css.block} data-execution-detail={run.id}>
       <p>
         {t('task.detail.executionOutcome')} · {run.state}
-        {run.reason ? ' · ' + run.reason : ''}
+        {run.reason &&
+          ' · ' +
+            (run.reason === 'team_mcp_action_node_required'
+              ? t('mcp.action.updateNode')
+              : run.reason)}
       </p>
       <p>{run.id}</p>
       {run.workflowId && <p>Temporal · {run.workflowId}</p>}
@@ -119,6 +123,7 @@ export function TaskExecutions({ task, revision }: { task: TaskDirectoryRow; rev
               <li key={run.id}>
                 <button
                   type="button"
+                  data-execution-id={run.id}
                   aria-expanded={run.id === selected}
                   onClick={() => setSelected(run.id === selected ? null : run.id)}
                 >

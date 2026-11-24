@@ -36,7 +36,11 @@ async function receipt(response: Response, request: ToolPermit) {
   } finally {
     reader.releaseLock()
   }
-  const parsed = JSON.parse(Buffer.concat(parts).toString('utf8'))
+  return operationReceipt(JSON.parse(Buffer.concat(parts).toString('utf8')), request)
+}
+export function operationReceipt(value: unknown, request: ToolPermit) {
+  if (!value || typeof value !== 'object') return
+  const parsed = value as Record<string, unknown>
   if (
     parsed?.operationId === request.operationId &&
     parsed.digest === request.digest &&
@@ -44,7 +48,7 @@ async function receipt(response: Response, request: ToolPermit) {
     parsed.receipt.length > 0 &&
     parsed.receipt.length <= 2048
   )
-    return parsed.receipt as string
+    return parsed.receipt
 }
 /** Addresses and accounts come from the installed target descriptors. Tool arguments cannot choose a HTTP endpoint. */
 export async function loadOperationTargets(file: string): Promise<OperationDriver> {

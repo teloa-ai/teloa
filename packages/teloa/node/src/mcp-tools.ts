@@ -16,10 +16,19 @@ export async function discoverMcpTools(
   bearer: string | undefined,
   signal: AbortSignal,
 ): Promise<McpObservedTool[]> {
+  return withMcpInventory(endpoint, bearer, signal, (_, tools) => tools)
+}
+export async function withMcpInventory<T>(
+  endpoint: string,
+  bearer: string | undefined,
+  signal: AbortSignal,
+  use: (client: Client, tools: McpObservedTool[]) => T | Promise<T>,
+): Promise<T> {
   const url = new URL(endpoint)
   const client = new Client({ name: 'Teloa Node', version: '1' }, { capabilities: {} })
   let failure: McpProbeFailure | undefined
   let receivedPage = false
+  let verified = false
   const fail = (reason: McpProbeFailure) => {
     failure = reason
     return new McpProbeError(reason)
@@ -64,7 +73,10 @@ export async function discoverMcpTools(
   try {
     // The pinned SDK exposes sessionId as undefined until the HTTP session is established.
     await client.connect(transport as Parameters<typeof client.connect>[0], { signal })
-    if (!client.getServerCapabilities()?.tools) return []
+    if (!client.getServerCapabilities()?.tools) {
+      verified = true
+      return await use(client, [])
+    }
     const tools = new Map<string, McpObservedTool>(),
       cursors = new Set<string>()
     let cursor: string | undefined
@@ -109,9 +121,13 @@ export async function discoverMcpTools(
         cursors.add(cursor)
       }
     } while (cursor !== undefined)
-    return [...tools.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    verified = true
+    return await use(
+      client,
+      [...tools.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+    )
   } catch (error) {
-    if (error instanceof McpProbeError) throw error
+    if (verified || error instanceof McpProbeError) throw error
     throw new McpProbeError(
       failure ?? (receivedPage ? 'mcp_inventory_incomplete' : 'mcp_unreachable'),
     )
