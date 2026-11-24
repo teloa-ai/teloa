@@ -41,9 +41,9 @@ export async function proposeWhilePlanRevisits({
   return submitted
 }
 
-export async function repeatWhileSourceIsChanging(ctx, original, request) {
+export async function repeatWhileSourceIsChanging(ctx, original, request, listChoices) {
   let response
-  let pending
+  let pending, listing
   try {
     await ctx.database.transaction(async (source) => {
       const locked = await source.query(
@@ -51,24 +51,26 @@ export async function repeatWhileSourceIsChanging(ctx, original, request) {
         [original.source.recordId],
       )
       assert.equal(locked.rowCount, 1)
+      // Another viewer can check available actions while the source is changing.
+      listing = listChoices()
+      await until(
+        () => waitsFor(ctx.database, source, 'SELECT r.id FROM business_record_index'),
+        Boolean,
+        'another view waits to read current action eligibility',
+        10000,
+      )
       pending = request().then((result) => {
         response = result
       })
       await until(
-        async () =>
-          response ||
-          (await waitsFor(ctx.database, source, 'SELECT r.id FROM business_record_index')),
+        () => response,
         Boolean,
-        'repeated request receives a decision',
+        'the duplicate request receives its decision while the source is locked',
         10000,
-      )
-      assert.ok(
-        response,
-        'a recorded effect must be reported while the source row is being updated',
       )
     })
   } finally {
-    await pending
+    await Promise.all([pending, listing])
   }
   return response
 }

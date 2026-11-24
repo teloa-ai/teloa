@@ -397,8 +397,11 @@ test(
       target.calls(unknown.record.operationId).map((c) => c.method),
       ['POST', 'GET'],
     )
-    const duplicate = await repeatWhileSourceIsChanging(ctx, unknown.record, () =>
-      api('POST', unknown.path + '/actions', { ...ticket, requestId: randomUUID() }),
+    const duplicate = await repeatWhileSourceIsChanging(
+      ctx,
+      unknown.record,
+      () => api('POST', unknown.path + '/actions', { ...ticket, requestId: randomUUID() }),
+      () => json('GET', unknown.path + '/actions'),
     )
     assert.equal(duplicate.status, 409)
     assert.deepEqual(await duplicate.json(), { error: 'work_action_already_requested' })

@@ -118,3 +118,9 @@ Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和�
 2026-11-24，固定此 Git 提交运行 `pnpm test:community`，255 项中 254 项通过，1 项失败，无跳过。员工跟进任务的数据库与 API 已有待补证原因，但 Firefox 打开执行后等待同一段正文超时。原用例在独立临时部署重跑 2/2 通过。随后专项复现了鼠标按下后上方内容变化导致该执行未展开，并核对修正后的实测。[任务执行入口](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#在跟进任务中打开待补证的执行)
 
 同一提交从 Git 归档开始，离线安装依赖并重新构建正式产物。原生 pnpm 和本机 Compose 的安装用例 2/2 通过。阻断外网并从空目录首次启动后，示例实际有 3 条记录，从随发行的同一包新建的正式团队有 0 条记录、0 个绑定账号，期间浏览器向外部地址请求 0 次。[开箱验收](release-first-use.md)
+
+## `6fba57c2` 的社区回归与应用动作并发核对
+
+2026-11-24，在固定的工作树运行 `pnpm test:community`，257 项全部通过，跳过 0 项，耗时 21 分 3 秒。此组包含打开跟进任务执行详情的 Firefox 回归。正式安装分组另行记录，本次运行覆盖常规分组。[任务详情修复](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#在跟进任务中打开待补证的执行)
+
+后续联跑时，有一次用例把另一个数据库连接等待来源行，当成了重复工单请求本身被阻塞。使用相同运行代码复现：一笔事务占住来源记录，另一个浏览请求取可用动作并等待这行，然后再请求同一已生效或待核对的动作。原断言提前失败。现在在来源仍锁定时等待该重复请求自己的 HTTP 回执，得到 409；解除来源锁后，旁观页面也正常返回。外部系统仍只有原本的一次写入和一次查询。固定两位请求方复跑 `tests/community/work-actions.test.mjs`，2/2 通过。[并发条件](../../../../tests/community/background/work-action-concurrency.mjs) · [真实工单流程](../../../../tests/community/work-actions.test.mjs)
