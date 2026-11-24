@@ -42,3 +42,9 @@ Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和�
 2026-11-24 从同一签署提交的 Git 归档构建正式镜像，在干净工作区先完整运行本机 pnpm 与本机 Compose 两种安装，2/2 通过。断网、目录缓存为空时，新安装读到随附示例的 3 条虚构记录，添加的正式团队有 0 条业务记录、0 个来源绑定。浏览器外部请求为 0。
 
 安装结束后串行切到工作台和社区回归。121 个测试文件中 202/202 通过，跳过 0。群附件在鼠标按下至松开的间隔发生权限复核时仍能取回获准的正文；撤权后收起原文，拖动取消保持有效。此组结果对应 `d24dcbee`，其后由新提交新增的测试另计。[群附件验收](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#打开群附件时重新核对历史) · [正式安装的验收范围](release-versions.md)
+
+## `7961c2d3` 的安装和串行回归
+
+2026-11-24 以该提交的 Git 归档重建平台、Node 和 Worker 镜像。本机 pnpm 和本机 Compose 安装 2/2 通过。断网、无目录缓存的浏览器首启读到随附示例的 3 条记录；正式团队的业务记录和来源绑定均为 0，浏览器对外请求为 0。
+
+安装结束后，以同一检出运行全部 123 个常规测试文件，205/205 通过，失败、取消及跳过均为 0。本轮包含新增的原硬件、语音和 IM 设置入口；员工档案中的独立电脑入口在后续提交中验收。[设置入口](../../migrate-workbench-interface/evidence/optional-messaging-settings.md) · [员工档案电脑](../../migrate-workbench-interface/evidence/employee-device-entries.md)
