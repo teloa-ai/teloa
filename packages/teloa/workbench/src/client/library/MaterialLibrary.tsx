@@ -28,6 +28,7 @@ import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
 import { MaterialAccess } from './MaterialAccess.tsx'
 import { LibraryReaderHeader } from './LibraryReaderHeader.tsx'
 import { LibraryViews, LibraryList } from './LibraryList.tsx'
+import { EmployeeMaterialRegistration } from './retrieval/EmployeeMaterialRegistration.tsx'
 import { LibraryFileTree } from './LibraryFileTree.tsx'
 import { LibraryFolderEditor, type FolderEdit } from './LibraryFolderEditor.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
@@ -122,6 +123,7 @@ function OwnerMaterialLibrary({
   const [editFolder, setEditFolder] = useState<FolderEdit | null>(null)
   const [selected, setSelected] = useState(locationRef),
     [draft, setDraft] = useState<DraftMaterial | null>(null)
+  const [employeeActionSlot, setEmployeeActionSlot] = useState<HTMLSpanElement | null>(null)
   const events = useWorkChanges(owner, null, onSessionRefresh)
   const isTracking = () => location.hash === '#materials?view=track'
   const [tracking, setTracking] = useState(isTracking)
@@ -387,6 +389,13 @@ function OwnerMaterialLibrary({
               }}
             />
           </div>
+          <EmployeeMaterialRegistration
+            documentId={body?.documentId ?? ''}
+            scope={owner.userId + '/' + owner.workspace.id}
+            revision={revision}
+            slot={employeeActionSlot}
+            onRetry={refresh}
+          />
           <LibraryFileTree
             directory={directory.data}
             error={directory.error}
@@ -450,6 +459,7 @@ function OwnerMaterialLibrary({
                   title={body?.title ?? t('library.loading')}
                   navigation={<button onClick={back}>{t('library.back')}</button>}
                 >
+                  <span ref={setEmployeeActionSlot} style={{ display: 'contents' }} />
                   {body && entry.data && (
                     <>
                       <button

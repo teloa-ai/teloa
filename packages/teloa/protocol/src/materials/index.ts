@@ -64,6 +64,31 @@ export type CreateMaterial = z.infer<typeof createMaterial>
 export type ReviseMaterial = z.infer<typeof reviseMaterial>
 export type MaterialDistribution = z.infer<typeof materialDistribution>
 export type MaterialTeamUse = z.infer<typeof materialTeamUse>
+export const materialSearchEnrollment = z.strictObject({
+  employeeId: z.uuid(),
+  expectedVersion: z.int().positive(),
+  expectedRevision: z.int().nonnegative(),
+})
+export type MaterialSearchEnrollment = z.infer<typeof materialSearchEnrollment>
+export interface MaterialRetrievalGroup {
+  id: string
+  name: string
+  teamId: string
+  teamName: string
+  documents: number
+}
+export interface MaterialEnrollmentReceipt {
+  documentId: string
+  version: number
+  revision: number
+  outcome: 'added' | 'present'
+}
+export interface TeamLibraryMaterial extends MaterialVersion {
+  following: boolean
+  searchable: boolean
+  useRevision: number
+}
+
 export interface MaterialVersion {
   teamId?: string | null
   author?: { kind: 'employee' | 'owner' | 'source'; id: string; turnId?: string } | null

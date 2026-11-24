@@ -1,3 +1,4 @@
+import { materialPageCursor } from './library-directory.ts'
 export { trackedMaterialsPlugin } from './tracked-files.ts'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
@@ -22,15 +23,16 @@ import {
   createMaterial,
   reviseMaterial,
   materialDistribution,
-  materialId,
   readMaterialExcerptRange,
   materialTeamUse,
+  materialSearchEnrollment,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { MaterialStore } from './store.ts'
 import { registerMaterialLibrary } from './library.ts'
 import { teamMaterials, teamMaterialVersion, teamUse } from './team-use.ts'
 import { materialGrants, changeMaterialGrant } from './employee-access.ts'
+import { enrollEmployeeMaterial } from './search-enrollment.ts'
 import { readSearchExcerpt, searchTeamMaterials } from './retrieval.ts'
 export { requireMaterialAccess } from './employee-access.ts'
 export { searchTeamMaterials } from './retrieval.ts'
@@ -51,12 +53,7 @@ function versionNumber(raw: string) {
 }
 // A UTF-8 text control character can occupy six bytes in the enclosing JSON string.
 const materialRequestBytes = 3 * 1024 * 1024
-function pageCursor(url: URL) {
-  const cursor = url.searchParams.get('before')
-  if (cursor !== null && !materialId.safeParse(cursor).success)
-    throw new HttpError(400, 'invalid_material_cursor')
-  return cursor?.toLowerCase() ?? null
-}
+
 export const materialsPlugin = {
   inject: ['database', 'http', 'identity', 'files', 'teams'],
   apply(ctx: Context) {
@@ -72,7 +69,7 @@ export const materialsPlugin = {
       const owner = await ctx.identity.require(request),
         q = url.searchParams.get('q')?.trim() ?? ''
       if (q.length > 240 || q.includes('\0')) throw new HttpError(422, 'invalid_material_query')
-      return materials.list(owner, pageCursor(url), q)
+      return materials.list(owner, materialPageCursor(url), q)
     })
     ctx.http.route(ctx, 'POST', path, async ({ request }) => {
       const owner = await ctx.identity.require(request),
@@ -113,9 +110,29 @@ export const materialsPlugin = {
     ctx.http.route(ctx, 'GET', team, async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction((c) =>
-        teamMaterials(c, owner, params.team!, pageCursor(url), url.searchParams.get('asEmployee')),
+        teamMaterials(
+          c,
+          owner,
+          params.team!,
+          materialPageCursor(url),
+          url.searchParams.get('asEmployee'),
+        ),
       )
     })
+    ctx.http.route(
+      ctx,
+      'PUT',
+      team + '/:doc/search-enrollment',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        const input = materialSearchEnrollment.safeParse(await jsonBody(request))
+        if (!input.success) throw new HttpError(422, 'invalid_material_search_enrollment')
+        return ctx.database.transaction((c) =>
+          enrollEmployeeMaterial(c, owner, materials, params.team!, params.doc!, input.data),
+        )
+      },
+    )
     ctx.http.route(ctx, 'GET', team + '/search', async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction((c) =>
@@ -124,7 +141,7 @@ export const materialsPlugin = {
           owner,
           params.team!,
           url.searchParams.get('q')?.trim() ?? '',
-          pageCursor(url),
+          materialPageCursor(url),
           url.searchParams.get('asEmployee'),
         ),
       )

@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { protocolFixture } from './protocol-fixture.mjs'
+
+test(
+  'the owner can cancel remaining registrations and reconcile an interrupted employee batch without repeating a write',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const a = await recordTeam(f.json, '检索甲组'),
+      b = await recordTeam(f.json, '检索乙组')
+    for (const team of [a, b]) {
+      const member = await activateTeamEmployee(f.json, team, f.endpoint)
+      f.closePeers(() => member.peer.stop())
+    }
+    const me = a.employees[0],
+      other = b.employees[0]
+    assert.equal(me.name, other.name)
+    const docs = []
+    const root = (team) => '/api/teams/' + team.id + '/materials'
+    for (const [i, title] of ['值班手册', '相同标题', '相同标题', '第三份资料'].entries()) {
+      const d = await f.json('POST', '/api/materials', {
+        requestId: randomUUID(),
+        source: { kind: 'authored' },
+        title,
+        format: 'text',
+        body: '合成检索练习 ' + i,
+      })
+      docs.push({ ...d, title })
+      for (const [team, employee] of i === 0
+        ? [
+            [a, me],
+            [b, other],
+          ]
+        : [[a, me]]) {
+        const path = root(team) + '/' + d.documentId
+        await f.json('PUT', path + '/use', {
+          expectedRevision: 0,
+          use: { mode: 'follow', searchable: false },
+        })
+        await f.json('PUT', path + '/employees/' + employee.id, {
+          expectedRevision: 0,
+          access: 'read',
+        })
+      }
+    }
+    const chosen = docs[0],
+      reader =
+        f.base + '/#materials?' + new URLSearchParams({ id: chosen.documentId, version: '1' })
+    const allowed = async (team) =>
+      (await f.json('GET', root(team) + '?asEmployee=' + team.employees[0].id)).items
+    const rows = await allowed(a)
+    const candidates = rows.filter((r) => !r.searchable)
+    assert.ok(candidates.length >= 4)
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 1366, height: 880 },
+      reducedMotion: 'reduce',
+    })
+    context.setDefaultTimeout(14000)
+    assert.ok(
+      (
+        await context.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const p = await context.newPage(),
+      errors = [],
+      writes = []
+    p.on('pageerror', (e) => errors.push(e.message))
+    p.on('request', (r) => {
+      if (r.method() === 'PUT' && r.url().endsWith('/search-enrollment')) writes.push(r.url())
+    })
+    const groupRule = '**/retrieval-employees'
+    let groupsOffline = true
+    await p.route(groupRule, (route) =>
+      groupsOffline
+        ? route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })
+        : route.continue(),
+    )
+    await p.goto(reader)
+    const toolbar = p.getByRole('button', { name: '员工资料操作', exact: true })
+    await toolbar.click()
+    const readError = p.getByRole('dialog', { name: '员工资料操作' }).getByRole('alert')
+    await readError.waitFor()
+    assert.match(await readError.innerText(), /读取失败/)
+    groupsOffline = false
+    await Promise.all([
+      p.waitForResponse(
+        (response) => response.url().endsWith('/retrieval-employees') && response.ok(),
+      ),
+      readError.getByRole('button', { name: '重试' }).click(),
+    ])
+    assert.equal(writes.length, 0)
+    await toolbar.click()
+    const employee = p.getByRole('combobox', { name: '员工', exact: true })
+    await employee.selectOption(other.id)
+    await p.getByText('登记在检索乙组的检索范围内，员工按各自已有的阅读授权搜索。').waitFor()
+    await employee.selectOption(me.id)
+    const all = p.getByRole('button', { name: '全部加入检索（' + rows.length + '）', exact: true })
+    await p.getByText('登记在检索甲组的检索范围内，员工按各自已有的阅读授权搜索。').waitFor()
+    const rule = '**/search-enrollment'
+    let dropped = ''
+    await p.route(
+      rule,
+      async (route) => {
+        const res = await route.fetch()
+        assert.ok(res.ok())
+        dropped = new URL(route.request().url()).pathname.split('/').at(-2)
+        await route.abort('failed')
+      },
+      { times: 1 },
+    )
+    await all.click()
+    const result = p.locator('[data-retrieval-batch]')
+    await result.getByRole('button', { name: '核对原操作结果' }).waitFor()
+    assert.equal(writes.length, 1)
+    assert.ok((await allowed(a)).find((r) => r.documentId === dropped).searchable)
+    await p.reload()
+    await result.getByText('已恢复原批次记录，没有重新发送加入请求。').waitFor()
+    const journal = await p.evaluate(() =>
+      Object.entries(globalThis.sessionStorage)
+        .filter(([k]) => k.startsWith('teloa.material-enrollment/'))
+        .map(([, v]) => v)
+        .join(''),
+    )
+    assert.ok(journal.includes(dropped))
+    assert.ok(
+      !['值班手册', '相同标题', '第三份资料', me.name, a.name].some((name) =>
+        journal.includes(name),
+      ),
+    )
+    await result.getByRole('button', { name: '核对原操作结果' }).click()
+    await result.locator('[data-batch-state="present"]').first().waitFor()
+    await result.getByRole('button', { name: '核对原操作结果' }).waitFor({ state: 'hidden' })
+    assert.equal(writes.length, 1)
+    const began = Promise.withResolvers(),
+      release = Promise.withResolvers()
+    await p.route(
+      rule,
+      async (route) => {
+        began.resolve()
+        await release.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await toolbar.click()
+    await all.click()
+    try {
+      await began.promise
+      await result.getByRole('button', { name: '取消剩余项目' }).click()
+      await result.getByText('已停止后续加入，等待在途回执').waitFor()
+    } finally {
+      release.resolve()
+    }
+    await result.getByText('本次处理结果', { exact: true }).waitFor()
+    await result.locator('[data-batch-state="added"]').waitFor()
+    assert.equal(writes.length, 2)
+    assert.ok((await result.locator('[data-batch-state="cancelled"]').count()) >= 2)
+    if (process.env.TELOA_UI_EVIDENCE) {
+      await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+      await result.screenshot({
+        path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-employee-search-batch.png'),
+        animations: 'disabled',
+      })
+    }
+    assert.equal(
+      (await allowed(b)).find((r) => r.documentId === chosen.documentId).searchable,
+      false,
+    )
+    const revoked = docs.find((d) => d.documentId !== chosen.documentId && d.title === '第三份资料')
+    await f.json('PUT', root(a) + '/' + revoked.documentId + '/employees/' + me.id, {
+      expectedRevision: 1,
+      access: 'none',
+    })
+    await p.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+    await result.getByText(revoked.title, { exact: true }).waitFor({ state: 'hidden' })
+    await f.json('PUT', root(a) + '/' + chosen.documentId + '/employees/' + me.id, {
+      expectedRevision: 1,
+      access: 'none',
+    })
+    await p.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+    await p.getByRole('button', { name: '员工资料操作 · 请重新选择员工', exact: true }).click()
+    await employee.getByRole('option', { name: '请重新选择员工' }).waitFor({ state: 'attached' })
+    assert.equal(await employee.inputValue(), '')
+    assert.equal(await p.getByRole('button', { name: /全部加入检索/ }).count(), 0)
+    assert.equal(writes.length, 2)
+    await p.goto(f.base + '/#materials?' + new URLSearchParams({ team: a.id, employee: me.id }))
+    await p.getByRole('heading', { name: '员工可用资料' }).waitFor()
+    assert.equal(await toolbar.count(), 0)
+    assert.equal(await result.count(), 0)
+    assert.deepEqual(errors, [])
+  },
+)

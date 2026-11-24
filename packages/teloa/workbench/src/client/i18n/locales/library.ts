@@ -1,4 +1,17 @@
 const rows = [
+  [
+    'teamSearchScope',
+    '登记在{name}的检索范围内，员工按各自已有的阅读授权搜索。',
+    '登記在{name}的檢索範圍內，員工按各自已有的閱讀授權搜尋。',
+    'Registration applies to {name}. Each employee searches within their existing read access.',
+  ],
+  [
+    'enrollmentCheck',
+    '请核对当前版本和该员工的阅读授权。',
+    '請核對目前版本和該員工的閱讀授權。',
+    'Check the current edition and this employee’s read access.',
+  ],
+  ['chooseEmployee', '请重新选择员工', '請重新選擇員工', 'Select the employee again'],
   ['employeeActions', '员工资料操作', '員工資料操作', 'Employee materials'],
   ['employeeActionScope', '员工', '員工', 'Employee'],
   ['retrieval', '资料检索', '資料檢索', 'Material retrieval'],

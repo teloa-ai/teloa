@@ -1,3 +1,4 @@
+import { materialId } from '@teloa/protocol'
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { libraryView, type LibraryItem } from '@teloa/protocol'
@@ -113,4 +114,11 @@ export async function listLibrary(c: PoolClient, owner: TeamScope, params: URLSe
           )
         : null,
   }
+}
+
+export function materialPageCursor(url: URL) {
+  const cursor = url.searchParams.get('before')
+  if (cursor !== null && !materialId.safeParse(cursor).success)
+    throw new HttpError(400, 'invalid_material_cursor')
+  return cursor?.toLowerCase() ?? null
 }

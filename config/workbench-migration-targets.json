@@ -135,6 +135,8 @@
     "library/TrackedFileDetails.tsx"
   ],
   "L03": [
+    "library/retrieval/EmployeeMaterialActions.tsx",
+    "library/retrieval/EmployeeRetrievalBatch.tsx",
     "conversation/DialogueMaterialSources.tsx",
     "library/RetrievalExcerpt.tsx",
     "library/EmployeeMaterialAccess.tsx",

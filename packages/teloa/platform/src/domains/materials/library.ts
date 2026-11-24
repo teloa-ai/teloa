@@ -1,3 +1,4 @@
+import { employeeRetrievalGroups } from './search-enrollment.ts'
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Context } from 'cordis'
@@ -13,7 +14,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
-import { listLibrary, requireLibraryFolder } from './library-directory.ts'
+import { listLibrary, requireLibraryFolder, materialPageCursor } from './library-directory.ts'
 import type { MaterialStore } from './store.ts'
 import { readOriginalMessage } from './message-sources.ts'
 
@@ -163,6 +164,17 @@ export function registerMaterialLibrary(ctx: Context, store: MaterialStore) {
       throw new HttpError(403, 'owner_required')
     return owner
   }
+  ctx.http.route(
+    ctx,
+    'GET',
+    path + '/:doc/retrieval-employees',
+    async ({ request, url, params }) => {
+      const owner = await ownerOf(request, url)
+      return ctx.database.transaction((c) =>
+        employeeRetrievalGroups(c, owner, store, params.doc!, materialPageCursor(url)),
+      )
+    },
+  )
   ctx.http.route(ctx, 'POST', path + '/from-message', async ({ request, url }) => {
     const owner = await ownerOf(request, url)
     const parsed = captureMessageMaterial.safeParse(await jsonBody(request, 3 * 1024 * 1024))

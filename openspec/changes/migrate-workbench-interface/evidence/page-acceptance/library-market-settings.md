@@ -6,7 +6,7 @@
 
 - [L01 资料目录](../../../../../docs/architecture/entrypoints/workbench-migration/library.md#l01)。收藏、最近访问和文件夹以资料身份区分同名条目，可在窄屏进入并返回。 [原目录和两个视口](../material-library.md) · [保存、撤回和重试](../../../../../tests/community/material-library.test.mjs)
 - [L02 阅读、编辑与跟踪](../../../../../docs/architecture/entrypoints/workbench-migration/library.md#l02)。并发改同一版时保留草稿，只读回实际保存的版本，原文件离线时仍可读平台留存版。 [版本和编辑冲突](../../../../../tests/community/material-versions.test.mjs) · [跟踪的本机文件](../../../../../tests/community/tracked-materials-browser.test.mjs)
-- [L03 检索与原文引用](../../../../../docs/architecture/entrypoints/workbench-migration/library.md#l03)。从同名资料命中精确打开原版本和段落，撤权时收起已读正文。消息选段保留可回查来源。员工回复可回读原片段。批量准备另验。 [同名资料和片段](../retrieval-excerpts.md) · [消息选段](../message-materials.md) · [原回复来源](../dialogue-material-sources.md)
+- [L03 检索与原文引用](../../../../../docs/architecture/entrypoints/workbench-migration/library.md#l03)。从同名资料命中精确打开原版本和段落，撤权时收起已读正文。消息选段保留可回查来源。员工回复可回读原片段。可按所选员工批量加入团队关键词检索，取消和回执丢失后可逐项核对。[批量加入和撤权](../employee-search-batch.md)。 [同名资料和片段](../retrieval-excerpts.md) · [消息选段](../message-materials.md) · [原回复来源](../dialogue-material-sources.md)
 - [L04 成果阅读与发布](../../../../../docs/architecture/entrypoints/workbench-migration/library.md#l04)。从阅读器核对固定报告和附件再发布，撤回指定副本。Node 文件登记为成果后才可交付。 [成果阅读与证据](../first-delivery-pages.md) · [发布、撤下和文件登记](../../../../../tests/community/artifact-publications-browser.test.mjs)
 
 ## 市场

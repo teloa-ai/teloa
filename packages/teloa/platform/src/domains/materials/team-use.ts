@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import type { MaterialTeamUse, MaterialUse, MaterialVersion } from '@teloa/protocol'
+import type { MaterialTeamUse, MaterialUse, TeamLibraryMaterial } from '@teloa/protocol'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import { requireMaterialAccess, requireMaterialEmployee } from './employee-access.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
@@ -70,9 +70,9 @@ export async function teamMaterials(
 ) {
   await requireFormalTeam(client, owner, team)
   if (employee !== null) await requireMaterialEmployee(client, owner, team, employee)
-  const rows = await client.query<MaterialVersion & { following: boolean; searchable: boolean }>(
+  const rows = await client.query<TeamLibraryMaterial>(
     `SELECT d.id AS "documentId",v.version,v.title,v.format,v.digest,v.bytes,v.created_at AS "createdAt",
-     v.distributable,v.distribution_revision AS "distributionRevision",u.version IS NULL AS following,u.searchable
+     v.distributable,v.distribution_revision AS "distributionRevision",u.version IS NULL AS following,u.searchable,u.revision AS "useRevision"
      FROM material_team_uses u JOIN material_documents d ON d.id=u.document_id JOIN material_versions v ON v.document_id=d.id AND v.version=COALESCE(u.local_version,u.version,d.head)
      WHERE u.team_id=$1 AND u.active AND d.workspace_id=$2 AND d.owner_id=$3 AND ($4::text IS NULL OR d.id::text>$4) AND ($5::uuid IS NULL OR EXISTS(SELECT 1 FROM material_employee_grants g WHERE g.team_id=u.team_id AND g.document_id=u.document_id AND g.employee_id=$5 AND g.access IN ('read','edit'))) ORDER BY d.id LIMIT 101`,
     [team, owner.workspace.id, owner.userId, before, employee],
