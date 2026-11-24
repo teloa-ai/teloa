@@ -6,7 +6,9 @@ import { z } from 'zod'
 import { requireConversation } from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
 import { FileStore } from './store.ts'
+import { registerConversationUploads } from './conversation-uploads.ts'
 export { FileStore } from './store.ts'
+export { attachMessageFiles, readMessageUploadIds } from './confirmed-inputs.ts'
 declare module 'cordis' {
   interface Context {
     files: FileStore
@@ -21,6 +23,7 @@ export const filesPlugin = {
   apply(ctx: Context, config: { root?: string }) {
     const files = new FileStore(ctx.database, config.root)
     ctx.set('files', files)
+    registerConversationUploads(ctx, files.content)
     if (config.root) {
       const collector = setInterval(
         () => void files.collect().catch(() => {}),

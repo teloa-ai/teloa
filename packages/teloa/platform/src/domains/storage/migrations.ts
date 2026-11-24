@@ -1,3 +1,4 @@
+import { conversationAttachmentsSchema } from './conversation-attachments.ts'
 import { dialogueMaterialSourceSchema } from './dialogue-material-sources.ts'
 import { planHandoffSchema } from './plan-handoffs.ts'
 import { taskResponsibilitySchema } from './task-responsibility.ts'
@@ -963,6 +964,7 @@ const migrations = [
   dialogueMaterialSourceSchema,
   `ALTER TABLE node_bindings ADD COLUMN local_model_origin text,
      ADD COLUMN local_model_revision integer NOT NULL DEFAULT 0 CHECK (local_model_revision >= 0);`,
+  conversationAttachmentsSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

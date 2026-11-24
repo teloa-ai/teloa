@@ -7,6 +7,7 @@ export const workbenchSubscriptionInput = z.strictObject({
 export interface VisibleMessage {
   id: string
   role: 'user' | 'assistant'
+  attachments?: { id: string; name: string; mediaType: string; bytes: number; digest: string }[]
   body: string
   executionId: string | null
   cursor: string

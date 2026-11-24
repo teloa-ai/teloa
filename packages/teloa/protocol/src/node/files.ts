@@ -1,9 +1,9 @@
 import { createHash, createPublicKey, sign, verify, type KeyObject } from 'node:crypto'
 import { z } from 'zod'
+import { filePartBytes, fileSizeLimit } from '../file-limits.ts'
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const number = z.int().nonnegative()
-export const filePartBytes = 256 * 1024
-export const fileSizeLimit = 256 * 1024 * 1024
+export { filePartBytes, fileSizeLimit }
 export const eventSizeLimit = 16 * 1024 * 1024
 export const fileRefSchema = z.strictObject({
   id: z.uuid(),

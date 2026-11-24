@@ -2,11 +2,31 @@ import type { Context } from 'cordis'
 import { assistantMessageInput } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { executionPlaceFor, selection } from '../environments/index.ts'
+import { requireConversation } from '../conversations/index.ts'
 import { startEmployeeDialogue } from '../employee-dialogues/index.ts'
 
 export const conversationMessagingPlugin = {
   inject: ['identity', 'http', 'database', 'nodes', 'executions', 'teamAccess', 'employeeProfiles'],
   apply(ctx: Context) {
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/conversations/:id/message-requests/:requestId',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        await requireConversation(ctx.database.pool, owner, params.id!)
+        const { rows } = await ctx.database.pool.query(
+          `SELECT m.id AS "messageId", e.id AS "executionId",m.body AS text,
+           ARRAY(SELECT u.request_id FROM conversation_attachment_uploads u WHERE u.message_id=m.id ORDER BY u.position) AS "fileRequestIds"
+         FROM executions e JOIN conversation_messages m ON m.id=e.input_id
+         WHERE e.conversation_id=$1 AND e.request_id::text=$2 AND e.task_id IS NULL`,
+          [params.id, params.requestId],
+        )
+        if (!rows.length) throw new HttpError(404, 'message_receipt_not_found')
+        return rows[0]
+      },
+    )
     ctx.http.route(ctx, 'POST', '/conversations/:id/messages', async ({ request, params, url }) => {
       const scope = await ctx.identity.require(request)
       if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
@@ -18,7 +38,7 @@ export const conversationMessagingPlugin = {
       )
       if (employee.rowCount) return startEmployeeDialogue(ctx, scope, params.id!, parsed.data)
       const nodes = ctx.nodes
-      const { requestId, text, environmentId, contextRevision } = parsed.data
+      const { requestId, text, environmentId, contextRevision, attachments } = parsed.data
       const run = await ctx.executions.start(
         scope,
         params.id!,
@@ -37,6 +57,8 @@ export const conversationMessagingPlugin = {
             environmentId ?? context.environmentId,
           )
           if (!nodes.online(target.nodeId)) throw new HttpError(503, 'node_offline')
+          if (attachments?.length && !nodes.supportsConversationAttachments(target.nodeId))
+            throw new HttpError(409, 'node_attachment_capability_required')
           if (modelId && !nodes.supportsPersonalModel(target.nodeId))
             throw new HttpError(409, 'node_model_capability_required')
           return {
@@ -52,6 +74,8 @@ export const conversationMessagingPlugin = {
           }
         },
         (id) => nodes.supportsModelAttempts(id),
+        undefined,
+        attachments,
       )
       await nodes.dispatch(run.nodeId, run.executionId)
       return run

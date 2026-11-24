@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { maxMessageFiles } from '../workbench/message-files.ts'
 import { nodeComponents } from '../workbench/components.ts'
 import { localModelQuery, localModelResponse } from './local-models.ts'
 import { workingFileRead, workingFileStatus } from './working-files.ts'
@@ -29,6 +30,7 @@ import {
 export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const protocolVersion = 1
+export const conversationAttachmentsCapability = 'conversation-attachments-v1'
 export const chatCapability = 'assistant-chat'
 export const questionCapability = 'private-question-v1'
 export const questionModelCapability = 'private-question-model-v1'
@@ -85,10 +87,13 @@ const accepted = z.strictObject({ type: z.literal('ready'), step: z.literal('acc
 export type Hello = z.infer<typeof hello>
 export type Challenge = z.infer<typeof challenge>
 
+const commandAttachment = fileRefSchema.extend({ name: z.string().min(1).max(200) })
+export type CommandAttachment = z.infer<typeof commandAttachment>
 const command = z.strictObject({
   type: z.literal('command'),
   commandId: id,
   executionId: id,
+  attachments: z.array(commandAttachment).min(1).max(maxMessageFiles).optional(),
   modelBackoff: modelBackoff.optional(),
   questionOnly: z.literal(true).optional(),
   place: executionPlace.optional(),

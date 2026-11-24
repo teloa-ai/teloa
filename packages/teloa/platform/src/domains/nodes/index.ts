@@ -4,6 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { personalEnrollmentRoutes } from './personal-enrollment.ts'
 import {
   chatCapability,
+  conversationAttachmentsCapability,
   componentReportCapability,
   employeeDialogueCapability,
   questionCapability,
@@ -104,6 +105,7 @@ export class NodeGateway {
   private readonly collectors = new WeakSet<WebSocket>()
   private readonly mcpDiscoverers = new WeakSet<WebSocket>()
   private readonly mcpActions = new WeakSet<WebSocket>()
+  private readonly conversationAttachments = new WeakSet<WebSocket>()
   private readonly employeeDialogues = new WeakSet<WebSocket>()
   private readonly questions = new WeakSet<WebSocket>()
   private readonly questionModels = new WeakSet<WebSocket>()
@@ -170,6 +172,10 @@ export class NodeGateway {
     authorize: () => Promise<void>,
   ) {
     return this.speech.run(this.socketFor(nodeId), conversationId, audio, signal, authorize)
+  }
+  supportsConversationAttachments(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.conversationAttachments.has(socket)
   }
   supportsEmployeeDialogue(nodeId: string) {
     const socket = this.socketFor(nodeId)
@@ -344,6 +350,9 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(hello.capabilities.includes(conversationAttachmentsCapability)
+            ? [conversationAttachmentsCapability]
+            : []),
           ...(hello.capabilities.includes(localModelInventoryCapability)
             ? [localModelInventoryCapability]
             : []),
@@ -486,6 +495,8 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(teamWorkCapability)) this.workers.add(socket)
       if (negotiated.capabilities.includes(assistantReportCapability))
         this.assistantReports.add(socket)
+      if (negotiated.capabilities.includes(conversationAttachmentsCapability))
+        this.conversationAttachments.add(socket)
       if (negotiated.capabilities.includes(handoffFilesCapability)) this.handoffFiles.add(socket)
       if (negotiated.capabilities.includes(materialToolsCapability)) this.materialTools.add(socket)
       if (negotiated.capabilities.includes(taskSkillCapability)) this.taskSkills.add(socket)
@@ -562,6 +573,7 @@ export class NodeGateway {
       questions: this.questions.has(socket),
       questionModels: this.questionModels.has(socket),
       employeeDialogues: this.employeeDialogues.has(socket),
+      conversationAttachments: this.conversationAttachments.has(socket),
     })
     if (frame && socket === this.socketFor(pairing.binding.nodeId))
       socket.send(encodeControl(frame))

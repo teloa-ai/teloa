@@ -1,4 +1,5 @@
-import type { KeyObject } from 'node:crypto'
+import { createHash, type KeyObject } from 'node:crypto'
+import { open } from 'node:fs/promises'
 import {
   contentDigest,
   ControlError,
@@ -14,6 +15,7 @@ import {
 
 type Source = { file: FileRef; event: PersistentEvent; bytes: Buffer }
 type Destination = {
+  output?: { path: string; signal: AbortSignal }
   file: FileRef
   executionId: string
   result: Promise<Buffer>
@@ -69,9 +71,21 @@ export class NodeTransfers {
   }
   request(executionId: string, file: FileRef): Promise<Buffer> {
     if (file.bytes > eventSizeLimit) throw new ControlError('event_content_too_large')
+    return this.read(executionId, file)
+  }
+  async requestToFile(executionId: string, file: FileRef, path: string, signal: AbortSignal) {
+    signal.throwIfAborted()
+    await this.read(executionId, file, { path, signal })
+  }
+  private read(
+    executionId: string,
+    file: FileRef,
+    output?: Destination['output'],
+  ): Promise<Buffer> {
     const existing = this.destinations.get(file.id)
     if (existing) {
       if (
+        existing.output?.path !== output?.path ||
         existing.executionId !== executionId ||
         existing.file.digest !== file.digest ||
         existing.file.bytes !== file.bytes
@@ -84,7 +98,19 @@ export class NodeTransfers {
       finish = resolve
       reject = fail
     })
-    this.destinations.set(file.id, { file, executionId, result, finish, reject })
+    const destination = { file, executionId, result, finish, reject, ...(output ? { output } : {}) }
+    this.destinations.set(file.id, destination)
+    if (output) {
+      const cancel = () => {
+        if (this.destinations.get(file.id) === destination) this.destinations.delete(file.id)
+        reject(new Error('File transfer cancelled'))
+      }
+      output.signal.addEventListener('abort', cancel, { once: true })
+      void result.then(
+        () => output.signal.removeEventListener('abort', cancel),
+        () => output.signal.removeEventListener('abort', cancel),
+      )
+    }
     this.send({ type: 'fileRead', executionId, file })
     return result
   }
@@ -109,7 +135,10 @@ export class NodeTransfers {
       expected.file.digest !== grant.file.digest
     )
       throw new ControlError('file_grant_scope_rejected')
-    const signal = this.shutdown.signal
+    const connection = this.shutdown.signal
+    const signal = destination?.output
+      ? AbortSignal.any([connection, destination.output.signal])
+      : connection
     this.jobs.add(grant.file.id)
     const operation =
       grant.direction === 'upload'
@@ -128,7 +157,7 @@ export class NodeTransfers {
         }
       })
       .finally(() => {
-        if (!signal.aborted) this.jobs.delete(grant.file.id)
+        if (!connection.aborted) this.jobs.delete(grant.file.id)
       })
   }
   private async http(
@@ -195,28 +224,34 @@ export class NodeTransfers {
   }
   private async download(grant: FileGrant, destination: Destination, signal: AbortSignal) {
     if (!grant.complete) throw new Error('Unsealed file')
-    const parts: Buffer[] = []
-    for (let i = 0; i < Math.ceil(grant.file.bytes / filePartBytes); i++) {
-      const res = await this.http(grant, 'parts/' + i, 'GET', signal)
-      const size = Math.min(filePartBytes, grant.file.bytes - i * filePartBytes)
-      if (Number(res.headers.get('content-length')) !== size) {
-        await res.body?.cancel()
-        throw new Error('Unexpected file part length')
+    const parts: Buffer[] = [],
+      hash = createHash('sha256')
+    const out = destination.output ? await open(destination.output.path, 'wx', 0o600) : undefined
+    try {
+      for (let i = 0; i < Math.ceil(grant.file.bytes / filePartBytes); i++) {
+        const res = await this.http(grant, 'parts/' + i, 'GET', signal)
+        const size = Math.min(filePartBytes, grant.file.bytes - i * filePartBytes)
+        if (Number(res.headers.get('content-length')) !== size) {
+          await res.body?.cancel()
+          throw new Error('Unexpected file part length')
+        }
+        const bytes = Buffer.from(await res.arrayBuffer())
+        if (
+          bytes.length !== size ||
+          res.headers.get('content-digest') !== contentDigest(sha256(bytes))
+        )
+          throw new Error('Unexpected file part digest')
+        hash.update(bytes)
+        if (out) await out.writeFile(bytes)
+        else parts.push(bytes)
       }
-      const bytes = Buffer.from(await res.arrayBuffer())
-      if (
-        bytes.length !== size ||
-        res.headers.get('content-digest') !== contentDigest(sha256(bytes))
-      )
-        throw new Error('Unexpected file part digest')
-      parts.push(bytes)
+      if (hash.digest('hex') !== grant.file.digest) throw new Error('Unexpected file digest')
+    } finally {
+      await out?.close()
     }
-    const bytes = Buffer.concat(parts)
-    if (bytes.length !== grant.file.bytes || sha256(bytes) !== grant.file.digest)
-      throw new Error('Unexpected file digest')
-    if (!signal.aborted) {
+    if (!signal.aborted && this.destinations.get(grant.file.id) === destination) {
       this.destinations.delete(grant.file.id)
-      destination.finish(bytes)
+      destination.finish(Buffer.concat(parts))
     }
   }
 }

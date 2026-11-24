@@ -89,6 +89,8 @@ export async function startEmployeeDialogue(
         target.team,
       )
       if (!ctx.nodes.online(binding.nodeId)) throw new HttpError(503, 'node_offline')
+      if (input.attachments?.length && !ctx.nodes.supportsConversationAttachments(binding.nodeId))
+        throw new HttpError(409, 'node_attachment_capability_required')
       if (!ctx.nodes.supportsEmployeeDialogue(binding.nodeId))
         throw new HttpError(409, 'node_employee_dialogue_capability_required')
       return {
@@ -123,6 +125,7 @@ export async function startEmployeeDialogue(
           .modelId
       },
     },
+    input.attachments,
   )
   await ctx.nodes.dispatch(run.nodeId, run.executionId)
   return run

@@ -119,13 +119,17 @@ export const conversationsPlugin = {
           ? 'sequence>$2 ORDER BY sequence ASC'
           : '($2::bigint IS NULL OR sequence<$2) ORDER BY sequence DESC'
       const { rows } = await ctx.database.pool.query(
-        `SELECT id,role,body,execution_id AS "executionId",sequence::text AS cursor,created_at AS "createdAt"
-         FROM conversation_messages WHERE conversation_id=$1 AND ` +
+        `SELECT id,role,body,execution_id AS "executionId",sequence::text AS cursor,created_at AS "createdAt",
+         (SELECT jsonb_agg(jsonb_build_object('id',u.file_id,'name',u.name,'mediaType',u.media_type,'bytes',u.bytes,'digest',u.digest) ORDER BY u.position)
+          FROM conversation_attachment_uploads u WHERE u.message_id=m.id AND u.conversation_id=m.conversation_id) AS attachments
+         FROM conversation_messages m WHERE conversation_id=$1 AND ` +
           direction +
           ' LIMIT 101',
         [params.id, tail ? null : cursor],
       )
-      const messages = rows.slice(0, 100)
+      const messages = rows
+        .slice(0, 100)
+        .map(({ attachments, ...row }) => (attachments ? { ...row, attachments } : row))
       if (before !== null) messages.reverse()
       const latest = await ctx.database.pool.query(
         `SELECT e.id,e.state,e.review_reason AS reason FROM executions e JOIN conversation_messages input ON input.id=e.input_id

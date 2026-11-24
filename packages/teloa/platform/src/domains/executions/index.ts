@@ -27,7 +27,7 @@ import {
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { recordOperationOutcome } from '../orchestration/index.ts'
-import type { FileStore } from '../files/index.ts'
+import { attachMessageFiles, readMessageUploadIds, type FileStore } from '../files/index.ts'
 import { receiveTurn, blockTurn, type TurnState } from '../work-queue/index.ts'
 
 type Scope = { userId: string; workspace: { id: string } }
@@ -54,6 +54,7 @@ interface PeerCapabilities {
   questions: boolean
   questionModels: boolean
   employeeDialogues: boolean
+  conversationAttachments: boolean
 }
 type Ack = Extract<ControlFrame, { type: 'ack' }>
 type Delta = Extract<ControlFrame, { type: 'messageDelta' }>
@@ -129,6 +130,7 @@ export class Executions {
     ) => Promise<{ target: Binding; place: ExecutionPlace | undefined }>,
     acceptsPolicy: (nodeId: string) => boolean,
     policy?: ConversationPolicy,
+    attachments: string[] = [],
   ) {
     return this.db.transaction(async (client) => {
       if (policy) await policy.authorize(client)
@@ -147,7 +149,9 @@ export class Executions {
           prior.task_id ||
           prior.body !== text ||
           prior.requested_environment !== requested ||
-          prior.requested_context_revision !== requestedRevision
+          prior.requested_context_revision !== requestedRevision ||
+          JSON.stringify(await readMessageUploadIds(client, prior.input_id)) !==
+            JSON.stringify(attachments)
         )
           throw new HttpError(409, 'request_conflict')
         return response(prior)
@@ -210,7 +214,7 @@ export class Executions {
                 inputMessageId: inputId,
                 replyMessageId: replyId,
                 ...(modelId ? { modelAccountId: modelId } : {}),
-                text: prompt,
+                text: prompt || 'The user sent the attached files.',
               },
       }
       await saveExecutionMessage(client, {
@@ -237,6 +241,19 @@ export class Executions {
           place ?? null,
         ],
       )
+      if (attachments.length) {
+        if (policy?.kind === 'question')
+          throw new HttpError(403, 'question_attachments_unavailable')
+        command.attachments = await attachMessageFiles(
+          this.files,
+          client,
+          target,
+          conversationId,
+          id,
+          inputId,
+          attachments,
+        )
+      }
       if (policy?.kind === 'employee') await policy.pinRole(client, id)
       try {
         encodeControl(command)
@@ -356,27 +373,29 @@ export class Executions {
         }
       }
       const capabilityProblem =
-        row.payload.action.kind === 'prepareOperation' &&
-        row.payload.action.route === 'team-mcp' &&
-        (!peer.mcpActions || !peer.teamActions)
-          ? 'team_mcp_action_node_required'
-          : row.payload.action.kind === 'employeeDialogue' && !peer.employeeDialogues
-            ? 'node_employee_dialogue_capability_required'
-            : row.payload.action.kind === 'assistantReport' && !peer.assistantReports
-              ? 'node_assistant_report_capability_required'
-              : row.payload.questionOnly && !peer.questions
-                ? 'node_question_capability_required'
-                : row.payload.place && !peer.workspace
-                  ? 'node_workspace_capability_required'
-                  : (run.model_account_id &&
-                        !(row.payload.action.kind === 'employeeDialogue'
-                          ? peer.employeeDialogues
-                          : row.payload.questionOnly
-                            ? peer.questionModels
-                            : peer.personalModels)) ||
-                      (row.payload.modelBackoff && !peer.modelAttempts)
-                    ? 'node_model_capability_required'
-                    : null
+        row.payload.attachments && !peer.conversationAttachments
+          ? 'node_attachment_capability_required'
+          : row.payload.action.kind === 'prepareOperation' &&
+              row.payload.action.route === 'team-mcp' &&
+              (!peer.mcpActions || !peer.teamActions)
+            ? 'team_mcp_action_node_required'
+            : row.payload.action.kind === 'employeeDialogue' && !peer.employeeDialogues
+              ? 'node_employee_dialogue_capability_required'
+              : row.payload.action.kind === 'assistantReport' && !peer.assistantReports
+                ? 'node_assistant_report_capability_required'
+                : row.payload.questionOnly && !peer.questions
+                  ? 'node_question_capability_required'
+                  : row.payload.place && !peer.workspace
+                    ? 'node_workspace_capability_required'
+                    : (run.model_account_id &&
+                          !(row.payload.action.kind === 'employeeDialogue'
+                            ? peer.employeeDialogues
+                            : row.payload.questionOnly
+                              ? peer.questionModels
+                              : peer.personalModels)) ||
+                        (row.payload.modelBackoff && !peer.modelAttempts)
+                      ? 'node_model_capability_required'
+                      : null
       if (capabilityProblem) {
         // Keep the chosen model, directory and application transport when an older peer connects.
         if (!row.first_dispatch && run.review_reason !== capabilityProblem) {

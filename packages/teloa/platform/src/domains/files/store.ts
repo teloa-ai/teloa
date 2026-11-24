@@ -21,7 +21,9 @@ import {
 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { Database } from '../storage/index.ts'
+import { discardExpiredConversationUploads } from './conversation-uploads.ts'
 import { ContentFiles } from './content.ts'
+import { chunkDigest, requestBytes, sizeOf } from './parts.ts'
 
 type FileRow = {
   id: string
@@ -53,28 +55,6 @@ const parameterAccess = ` AND (f.purpose->>'kind'<>'parameters' OR EXISTS(
 const bad = (reason: string) => new HttpError(409, reason)
 function matches(row: FileRow, file: FileRef) {
   return row.id === file.id && row.digest === file.digest && Number(row.bytes) === file.bytes
-}
-function sizeOf(file: FileRef, number: number) {
-  if (
-    !Number.isSafeInteger(number) ||
-    number < 0 ||
-    number >= Math.ceil(file.bytes / filePartBytes)
-  )
-    throw new HttpError(416, 'chunk_out_of_range')
-  return Math.min(filePartBytes, file.bytes - number * filePartBytes)
-}
-async function requestBytes(request: IncomingMessage, expected: number) {
-  if (Number(request.headers['content-length']) !== expected)
-    throw new HttpError(400, 'chunk_length_mismatch')
-  let length = 0
-  const chunks: Buffer[] = []
-  for await (const chunk of request) {
-    length += chunk.length
-    if (length > expected) throw new HttpError(413, 'chunk_too_large')
-    chunks.push(chunk)
-  }
-  if (length !== expected) throw new HttpError(400, 'chunk_length_mismatch')
-  return Buffer.concat(chunks, length)
 }
 export class FileStore {
   private readonly db: Database
@@ -191,13 +171,18 @@ export class FileStore {
   async offer(binding: Binding, offer: FileOffer) {
     if (offer.purpose.kind === 'event' && offer.purpose.eventId !== offer.file.id)
       throw bad('event_file_id_mismatch')
-    return this.db.transaction(async (client) =>
-      this.grant(
+    return this.db.transaction(async (client) => {
+      const reserved = await client.query(
+        'SELECT 1 FROM conversation_attachment_uploads WHERE file_id=$1',
+        [offer.file.id],
+      )
+      if (reserved.rowCount) throw new HttpError(403, 'transfer_not_authorized')
+      return this.grant(
         client,
         await this.register(client, binding, offer.executionId, offer.file, offer.purpose),
         'upload',
-      ),
-    )
+      )
+    })
   }
   async publish(
     client: PoolClient,
@@ -242,7 +227,9 @@ export class FileStore {
         await client.query<FileRow>(
           `SELECT f.* FROM execution_files f JOIN executions e ON e.id=f.execution_id JOIN node_bindings n ON n.node_id=f.node_id
         WHERE f.id=$1 AND e.id=$2 AND n.node_id=$3 AND n.owner_id=$4 AND n.workspace_id=$5 AND n.environment_id=$6 AND n.revoked_at IS NULL
-        AND e.state NOT IN ('cancelled','failed') AND f.complete` +
+        AND e.state NOT IN ('cancelled','failed') AND f.complete
+        AND (f.purpose->>'kind' IN ('input','parameters') OR (e.state<>'completed' AND f.purpose->>'kind'='attachment' AND EXISTS(
+          SELECT 1 FROM conversation_attachment_uploads u WHERE u.file_id=f.id AND u.message_id=e.input_id AND u.complete)))` +
             parameterAccess +
             ' FOR SHARE OF n,e',
           [
@@ -255,8 +242,7 @@ export class FileStore {
           ],
         )
       ).rows[0]
-      if (!row || !matches(row, file) || !['parameters', 'input'].includes(row.purpose.kind))
-        throw new HttpError(403, 'read_not_authorized')
+      if (!row || !matches(row, file)) throw new HttpError(403, 'read_not_authorized')
       return this.grant(client, row, 'download')
     })
   }
@@ -284,6 +270,7 @@ export class FileStore {
   }
   async collect() {
     if (!this.content.root) return
+    await discardExpiredConversationUploads(this.db, this.content)
     await this.db.transaction(async (client) => {
       const stale = await client.query<{
         id: string
@@ -327,7 +314,9 @@ export class FileStore {
       await client.query<FileRow & { public_key: string }>(
         `SELECT f.*,n.public_key FROM execution_file_grants g JOIN execution_files f ON f.id=g.file_id
       JOIN node_bindings n ON n.node_id=f.node_id JOIN executions e ON e.id=f.execution_id WHERE g.token_hash=$1 AND f.id=$2 AND g.direction=$3
-      AND g.expires_at>clock_timestamp() AND n.revoked_at IS NULL AND e.state NOT IN ('cancelled','failed')` +
+      AND g.expires_at>clock_timestamp() AND n.revoked_at IS NULL AND e.state NOT IN ('cancelled','failed')
+      AND (g.direction<>'download' OR f.purpose->>'kind'<>'attachment' OR (e.state<>'completed' AND EXISTS(
+        SELECT 1 FROM conversation_attachment_uploads u WHERE u.file_id=f.id AND u.message_id=e.input_id AND u.complete)))` +
           parameterAccess +
           ' FOR UPDATE OF f FOR SHARE OF n,e',
         [sha256(token), id, direction],
@@ -348,10 +337,7 @@ export class FileStore {
     return row
   }
   async put(request: IncomingMessage, id: string, number: number, path: string) {
-    const header = String(request.headers['content-digest'] ?? '')
-    const base64 = /^sha-256=:([A-Za-z0-9+/]{43}=):$/.exec(header)?.[1]
-    if (!base64) throw new HttpError(400, 'chunk_digest_required')
-    const digest = Buffer.from(base64, 'base64').toString('hex')
+    const digest = chunkDigest(request)
     return this.db.transaction(async (client) => {
       const row = await this.authorize(client, request, id, path, 'upload', digest),
         file = ref(row)
