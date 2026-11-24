@@ -87,7 +87,7 @@ export function ConversationPane({
   const hero = home || (chat.historyReady && !hasMessages)
   const phase = hero
     ? 'hero'
-    : hasMessages || chat.historyReady || chat.error
+    : hasMessages || chat.historyReady || chat.error || chat.draft
       ? 'active'
       : 'settling'
   const homeVisit = useRef(0)
@@ -359,6 +359,7 @@ export function ConversationPane({
                     />
                   ) : (
                     <Composer
+                      key={chat.id}
                       locale={locale}
                       enabled={
                         !!chat.id &&

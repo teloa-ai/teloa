@@ -8,6 +8,7 @@ import {
   $getRoot,
   $createParagraphNode,
   $createTextNode,
+  $createLineBreakNode,
   COMMAND_PRIORITY_HIGH,
   KEY_ENTER_COMMAND,
 } from 'lexical'
@@ -54,14 +55,17 @@ export function Composer(props: Props) {
     !latest.current.text.trim() &&
     editor.getEditorState().read(() => !$getRoot().getTextContent().trim())
   const words = props.locale.startsWith('zh') ? zh : en
-  useEffect(() => {
+  useLayoutEffect(() => {
     const unplain = registerPlainText(editor)
     const undo = registerHistory(editor, createEmptyHistoryState(), 300)
-    const observe = editor.registerUpdateListener(({ editorState }) =>
-      editorState.read(() => {
-        const value = $getRoot().getTextContent()
-        if (value !== latest.current.text) latest.current.change(value)
-      }),
+    const observe = editor.registerUpdateListener(
+      ({ editorState, tags, dirtyElements, dirtyLeaves }) => {
+        if (tags.has('restore-draft') || (!dirtyElements.size && !dirtyLeaves.size)) return
+        editorState.read(() => {
+          const value = $getRoot().getTextContent()
+          if (value !== latest.current.text) latest.current.change(value)
+        })
+      },
     )
     const enter = editor.registerCommand(
       KEY_ENTER_COMMAND,
@@ -85,11 +89,15 @@ export function Composer(props: Props) {
     if (editor.getEditorState().read(() => $getRoot().getTextContent()) === props.text) return
     editor.update(
       () => {
-        const root = $getRoot().clear()
-        for (const line of props.text.split('\n'))
-          root.append($createParagraphNode().append($createTextNode(line)))
+        // A saved newline is one line break. Lexical inserts two between paragraphs.
+        const paragraph = $createParagraphNode()
+        for (const [index, line] of props.text.split('\n').entries()) {
+          if (index) paragraph.append($createLineBreakNode())
+          if (line) paragraph.append($createTextNode(line))
+        }
+        $getRoot().clear().append(paragraph)
       },
-      { discrete: true },
+      { discrete: true, tag: 'restore-draft' },
     )
   }, [editor, props.text])
   const placeholder = words[props.hero ? 'placeholder.hero' : 'placeholder.default']
