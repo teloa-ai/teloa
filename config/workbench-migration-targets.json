@@ -210,6 +210,8 @@
   "S09": [
     "voice/AssistantVoiceMessage.tsx",
     "conditional-settings/ConnectionSettingsStatus.tsx",
+    { "sourceOnly": "voice/call/EmployeeVoiceCall.tsx" },
+    { "sourceOnly": "voice/call/duplex-voice.ts" },
     { "sourceOnly": "conditional-settings/ImChannelsSettingsPage.tsx" },
     {
       "sourceOnly": "conditional-settings/HardwareDevicesSettings.tsx"
