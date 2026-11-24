@@ -6,6 +6,7 @@ import {
   conversationAttachmentsCapability,
   reverseFilePartsCapability,
   listenerModelCapability,
+  listenerAssignedWorkCapability,
   listenerContextCapability,
   componentReportCapability,
   questionCapability,
@@ -133,7 +134,7 @@ export class TeloaNode {
   private privateMemoryChannel: PrivateInputChannel | undefined
   private modelChannel: PrivateInputChannel | undefined
   private employeeDialogueOrigin: URL | undefined
-  private workOrigin: URL | undefined
+  private workInput: PrivateInputChannel | undefined
   private readonly assignedControllers = new Map<string, AbortController>()
   private canStopAssigned = false
   private applicationOrigin: URL | undefined
@@ -221,6 +222,13 @@ export class TeloaNode {
           : acceptsHttp
             ? [
                 reverseFilePartsCapability,
+                ...(this.pairing.binding.teamId || this.workspace
+                  ? [
+                      listenerAssignedWorkCapability,
+                      stopTeamWorkCapability,
+                      ...(this.pairing.binding.teamId ? [evidenceWaitCapability] : []),
+                    ]
+                  : []),
                 ...(!this.pairing.binding.teamId || this.runChat.answerQuestion
                   ? [listenerModelCapability]
                   : []),
@@ -321,7 +329,7 @@ export class TeloaNode {
         challenge.capabilities.includes(mcpDiscoveryCapability) ? fileOrigin : undefined,
       )
       if (challenge.capabilities.includes(questionCapability)) this.questionSockets.add(socket)
-      this.privateInputs.detach()
+      this.privateInputs.attach(challenge.capabilities.includes(listenerAssignedWorkCapability))
       const listenerContext = challenge.capabilities.includes(listenerContextCapability)
       this.modelChannel = challenge.capabilities.includes(listenerModelCapability)
         ? this.privateInputs
@@ -341,9 +349,10 @@ export class TeloaNode {
       this.employeeDialogueOrigin = challenge.capabilities.includes(employeeDialogueCapability)
         ? fileOrigin
         : undefined
-      this.workOrigin =
-        challenge.capabilities.includes(teamWorkCapability) ||
-        challenge.capabilities.includes(assistantReportCapability)
+      this.workInput = challenge.capabilities.includes(listenerAssignedWorkCapability)
+        ? this.privateInputs
+        : challenge.capabilities.includes(teamWorkCapability) ||
+            challenge.capabilities.includes(assistantReportCapability)
           ? fileOrigin
           : undefined
       this.applicationOrigin = challenge.capabilities.includes(teamActionCapability)
@@ -390,7 +399,7 @@ export class TeloaNode {
         this.mcpDiscovery.detach()
         this.privateMemoryChannel = undefined
         this.modelChannel = undefined
-        this.workOrigin = undefined
+        this.workInput = undefined
         this.applicationOrigin = undefined
         this.mcpActions = false
       }
@@ -469,7 +478,7 @@ export class TeloaNode {
     else if (frame.type === 'fileGrant') {
       this.transfers.receive(frame)
     } else if (frame.type === 'privateInputUnavailable') {
-      this.privateInputs.unavailable(frame.ticket)
+      this.privateInputs.unavailable(frame.ticket, frame.deferred)
     } else if (frame.type === 'filePartResult') {
       this.transfers.listener.receive(frame)
     } else if (frame.type === 'fileReceipt') {
@@ -572,11 +581,11 @@ export class TeloaNode {
           !['start', 'startWithFile', 'employeeDialogue'].includes(frame.action.kind))
       )
         throw new ControlError('message_attachments_not_negotiated')
-      if (frame.action.kind === 'teamWork' && (!this.workOrigin || !binding.teamId))
+      if (frame.action.kind === 'teamWork' && (!this.workInput || !binding.teamId))
         throw new ControlError('team_work_not_negotiated')
       if (
         frame.action.kind === 'assistantReport' &&
-        (!this.workOrigin || binding.teamId || !frame.place || frame.questionOnly)
+        (!this.workInput || binding.teamId || !frame.place || frame.questionOnly)
       )
         throw new ControlError('assistant_report_not_negotiated')
       if (
@@ -601,7 +610,7 @@ export class TeloaNode {
       if (
         (frame.action.kind === 'teamWork' || frame.action.kind === 'assistantReport') &&
         state === 'accepted' &&
-        this.workOrigin &&
+        this.workInput &&
         !this.jobs.has(frame.executionId)
       ) {
         const id = frame.executionId,
@@ -610,7 +619,7 @@ export class TeloaNode {
         this.assignedControllers.set(id, controller)
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10 * 60 * 1000)])
         const job = performAssignedTurn(
-          this.workOrigin,
+          this.workInput,
           this.journal.key,
           this.pairing,
           frame,

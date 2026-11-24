@@ -8,6 +8,7 @@ import {
   reverseFilePartsCapability,
   listenerContextCapability,
   listenerModelCapability,
+  listenerAssignedWorkCapability,
   type PrivateInputResource,
   componentReportCapability,
   employeeDialogueCapability,
@@ -62,7 +63,7 @@ import { recordComponents } from './components.ts'
 export { ownedComponentTargets } from './components.ts'
 import { OutgoingNodes } from './outgoing.ts'
 import { PairedFileParts } from './reverse-file-parts.ts'
-import { PrivateInputDeliveries } from './private-inputs.ts'
+import { PrivateInputDeliveries, type AssignedInput } from './private-inputs.ts'
 import { WorkingFileReads } from './working-files.ts'
 import { TerminalChannels } from './terminal-channels.ts'
 import { NodeReadRequests } from './read-requests.ts'
@@ -174,6 +175,9 @@ export class NodeGateway {
       this.closeConnections()
       this.server.close()
     })
+  }
+  registerAssignedInput(ctx: Context, read: AssignedInput) {
+    this.privateInputs.registerWork(ctx, read)
   }
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
@@ -366,12 +370,31 @@ export class NodeGateway {
       if (!pairing) throw new ControlError('unknown_node_pairing')
       if (!hello.versions.includes(protocolVersion) || !hello.capabilities.includes(chatCapability))
         throw new ControlError('incompatible_node')
+      const listenerWork = Boolean(
+        expected &&
+        this.privateInputs.offersWork &&
+        hello.capabilities.includes(listenerAssignedWorkCapability) &&
+        !hello.capabilities.includes(teamWorkCapability) &&
+        !hello.capabilities.includes(assistantReportCapability) &&
+        (pairing.binding.teamId || hello.capabilities.includes(workspaceCapability)),
+      )
       const negotiated = {
         binding: pairing.binding,
         nonce: connectionNonce(),
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(listenerWork
+            ? [
+                listenerAssignedWorkCapability,
+                ...(hello.capabilities.includes(stopTeamWorkCapability)
+                  ? [stopTeamWorkCapability]
+                  : []),
+                ...(pairing.binding.teamId && hello.capabilities.includes(evidenceWaitCapability)
+                  ? [evidenceWaitCapability]
+                  : []),
+              ]
+            : []),
           ...(expected &&
           hello.capabilities.includes(listenerModelCapability) &&
           this.executions.personalInputs.available('model') &&
@@ -516,8 +539,9 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(questionCapability)) this.questions.add(socket)
       const listenerModel = negotiated.capabilities.includes(listenerModelCapability)
       const listenerContext = negotiated.capabilities.includes(listenerContextCapability)
-      if (expected && (listenerModel || listenerContext)) {
+      if (expected && (listenerModel || listenerContext || listenerWork)) {
         const allowed: PrivateInputResource[] = []
+        if (listenerWork) allowed.push('assigned-work')
         if (listenerModel) allowed.push('model')
         if (listenerContext) allowed.push('private-memory', 'conversation-context')
         this.privateInputs.enable(socket, pairing.binding, expected.origin, allowed)
@@ -548,8 +572,15 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
       if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
       if (negotiated.capabilities.includes(stopTeamWorkCapability)) this.acceptsStops.add(socket)
-      if (negotiated.capabilities.includes(teamWorkCapability)) this.workers.add(socket)
-      if (negotiated.capabilities.includes(assistantReportCapability))
+      if (
+        negotiated.capabilities.includes(teamWorkCapability) ||
+        (listenerWork && pairing.binding.teamId)
+      )
+        this.workers.add(socket)
+      if (
+        negotiated.capabilities.includes(assistantReportCapability) ||
+        (listenerWork && !pairing.binding.teamId)
+      )
         this.assistantReports.add(socket)
       const reverseFiles = negotiated.capabilities.includes(reverseFilePartsCapability)
       if (reverseFiles && expected)

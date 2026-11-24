@@ -88,3 +88,7 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 2026-11-24。落实已由用户确认的[产品 2.16](../../../docs/product/concepts/knowledge-and-business-data.md#业务修改)和 [B2-D01](../../../docs/architecture/core/b2-authorization/resource-authorization.md#员工提交的业务修改仍由用户采用)。员工从已签发的任务提交建议，每次核对获得读取权的实际记录和版本。本人采用时核验整组摘要和每条记录的原版，在同一事务内保存决定、各新版本和回执。外部工单操作和报告验收沿用各自入口。[本地更正范围和验收](verification/business-record-changes.md)
 
 有关外部来源的原始等级和员工研判同时存在时，看板所用字段已单独向用户提问。现有来源采集与员工本地录入继续按已定 C8 执行，这次实施不替用户选择团队的统计口径。
+
+### 监听环境办理已派任务
+
+2026-11-24，本轮落实已确认的 [Node 连接方向与身份契约](../../../docs/architecture/foundation/a2-teloa-node/node-protocol.md#监听-node-领取已派任务)。交办时的员工或助手身份、团队、来源、模型和验收方沿用已有决定。两种连接方向共用同一任务签发入口。[实施与复验](verification/listening-assigned-work.md)

@@ -84,9 +84,13 @@ export const workRunsPlugin = {
     ctx.http.route(ctx, 'POST', '/node/turns/:id/skills', ({ request, params }) =>
       serveSkillRead(ctx, options.key, params.id!, request),
     )
-    ctx.http.route(ctx, 'POST', '/node/turns/:id/input', ({ params, request }) =>
-      runs.input(params.id!, request),
+    ctx.http.route(ctx, 'POST', '/node/turns/:id/input', async ({ params, request }) =>
+      runs.input(params.id!, await jsonBody(request), request.headers['x-teloa-proof']),
     )
+    if (options.key)
+      ctx.nodes?.registerAssignedInput(ctx, (id, recipient, proof, binding) =>
+        runs.input(id, recipient, proof, binding),
+      )
     const route = '/api/teams/:team/assignments/:task'
     ctx.http.route(ctx, 'GET', route + '/skills', async ({ request, params }) => {
       const owner = await ctx.identity.require(request)

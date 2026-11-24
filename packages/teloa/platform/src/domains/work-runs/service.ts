@@ -1,6 +1,5 @@
 import { backgroundPaused } from '../background-control/index.ts'
 import { randomUUID, type KeyObject } from 'node:crypto'
-import type { IncomingMessage } from 'node:http'
 import type { Context } from 'cordis'
 import {
   canonicalJson,
@@ -18,7 +17,7 @@ import {
   type Binding,
 } from '@teloa/protocol/node'
 import type { DeliveryCommand } from '@teloa/protocol'
-import { HttpError, jsonBody } from '../http/index.ts'
+import { HttpError } from '../http/index.ts'
 import { saveExecutionMessage } from '../conversations/index.ts'
 import { readFollowUp } from '../deliveries/index.ts'
 import { blockTurn, releaseUnissued, signalTurn, type TurnState } from '../work-queue/index.ts'
@@ -168,9 +167,8 @@ export class TeamWorkRuns {
       return true
     })
   }
-  async input(id: string, request: IncomingMessage) {
-    const key = scopedPublicKey.safeParse(await jsonBody(request)),
-      proof = request.headers['x-teloa-proof']
+  async input(id: string, raw: unknown, proof: unknown, binding?: Binding) {
+    const key = scopedPublicKey.safeParse(raw)
     if (!key.success || typeof proof !== 'string' || !this.key)
       throw new HttpError(403, 'turn_proof_required')
     const path = '/node/turns/' + id + '/input',
@@ -187,7 +185,16 @@ export class TeamWorkRuns {
           [id],
         )
       ).rows[0]
-      if (!row || !checkRequestProof(row.node_key, row.token, 'POST', path, digest, proof))
+      if (
+        !row ||
+        (binding &&
+          (row.node_id !== binding.nodeId ||
+            row.owner !== binding.userId ||
+            row.workspace_id !== binding.workspaceId ||
+            row.environment !== binding.environmentId ||
+            (row.employee_id ? row.team_id : null) !== binding.teamId)) ||
+        !checkRequestProof(row.node_key, row.token, 'POST', path, digest, proof)
+      )
         throw new HttpError(403, 'turn_proof_rejected')
       if (
         row.status === 'queued' ||

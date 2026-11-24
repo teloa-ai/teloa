@@ -1,4 +1,5 @@
 import { randomUUID, type KeyObject } from 'node:crypto'
+import { once } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   canonicalJson,
@@ -19,13 +20,15 @@ import {
 } from '@teloa/protocol/node'
 import { requestNodeInput } from './scoped-request.ts'
 
+class InputConnectionClosed extends Error {}
 type Recipient = PrivateInputRequest['recipient']
 type Claim = {
+  resource: PrivateInputResource
   command: string
   path: string
   signal: AbortSignal
   reading: boolean
-  accept: (sealed: string) => void
+  accept: (sealed: string | undefined) => void
   fail: (error: Error) => void
 }
 export type PrivateInputChannel = URL | NodePrivateInputs
@@ -56,12 +59,20 @@ export function requestPrivateInput(
 export class NodePrivateInputs {
   private readonly claims = new Map<string, Claim>()
   private connection = new AbortController()
+  private workReady = false
+  private readonly availability = new EventTarget()
   constructor(
     private readonly identity: KeyObject,
     private readonly pairing: Pairing,
     private readonly send: (frame: ControlFrame) => void,
   ) {}
+  attach(assignedWork: boolean) {
+    this.detach()
+    this.workReady = assignedWork
+    if (assignedWork) this.availability.dispatchEvent(new Event('assigned-work'))
+  }
   detach() {
+    this.workReady = false
     this.connection.abort()
     this.connection = new AbortController()
   }
@@ -70,13 +81,34 @@ export class NodePrivateInputs {
     resource: PrivateInputResource,
     recipient: Recipient,
     caller: AbortSignal,
-  ): Promise<string> {
+  ): Promise<string | undefined> {
+    if (resource !== 'assigned-work') return this.claim(command, resource, recipient, caller)
+    // The platform pins this recipient on first issuance. A new ticket may claim the same
+    // encrypted brief after reconnection while the original job is still waiting to start.
+    const signal = AbortSignal.any([caller, AbortSignal.timeout(45_000)])
+    for (;;) {
+      signal.throwIfAborted()
+      if (!this.workReady) await once(this.availability, 'assigned-work', { signal })
+      try {
+        return await this.claim(command, resource, recipient, signal)
+      } catch (error) {
+        if (!(error instanceof InputConnectionClosed)) throw error
+      }
+    }
+  }
+  private claim(
+    command: ExecutionCommand,
+    resource: PrivateInputResource,
+    recipient: Recipient,
+    caller: AbortSignal,
+  ): Promise<string | undefined> {
     if (this.claims.size >= maxPendingPrivateInputs) throw Error('Execution input busy')
-    const signal = AbortSignal.any([caller, this.connection.signal, AbortSignal.timeout(15_000)])
+    const connection = this.connection.signal
+    const signal = AbortSignal.any([caller, connection, AbortSignal.timeout(15_000)])
     signal.throwIfAborted()
     const ticket = randomUUID(),
       path = privateInputPath(command.executionId, resource)
-    return new Promise<string>((resolve, reject) => {
+    return new Promise<string | undefined>((resolve, reject) => {
       const cleanup = () => {
         signal.removeEventListener('abort', abort)
         this.claims.delete(ticket)
@@ -85,8 +117,14 @@ export class NodePrivateInputs {
         cleanup()
         reject(error)
       }
-      const abort = () => fail(new Error('Execution input cancelled'))
+      const abort = () =>
+        fail(
+          connection.aborted
+            ? new InputConnectionClosed('Execution input connection closed')
+            : new Error('Execution input cancelled'),
+        )
       this.claims.set(ticket, {
+        resource,
         command: command.commandId,
         path,
         signal,
@@ -118,8 +156,10 @@ export class NodePrivateInputs {
       }
     })
   }
-  unavailable(ticket: string) {
-    this.claims.get(ticket)?.fail(new Error('Execution input unavailable'))
+  unavailable(ticket: string, deferred = false) {
+    const claim = this.claims.get(ticket)
+    if (deferred && claim?.resource === 'assigned-work') claim.accept(undefined)
+    else claim?.fail(new Error('Execution input unavailable'))
   }
   async receive(ticket: string, req: IncomingMessage, res: ServerResponse) {
     const end = (status: number) => {

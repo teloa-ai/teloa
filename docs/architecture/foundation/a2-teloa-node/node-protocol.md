@@ -37,6 +37,12 @@
 
 例如平台发送 `command(start, C1, E1)`，Node 回 `ack(C1, accepted)`，随后发 `event(E1, seq=1, started)`。平台保存后回 `received(E1, through=1)`。收到该回执后 Node 才可释放对应持久事件的重传副本。
 
+### 监听 Node 领取已派任务
+
+当只有平台能连接 Node 时，双方可协商 `listener-assigned-work-v1`。团队 Node 可领取签给本团队员工的任务，配有项目目录的私人 Node 可领取交给助手的报告任务。Node 通过已认证的控制连接提交执行号、临时接收公钥及签名。平台用同一套任务签发检查核对用户、工作空间、Node、环境与团队，把简报和本轮可用的模型配置加密交付到该 Node 的一次性 HTTP 地址。
+
+领取前遇到后台暂停或额度重新计算，Node 等待平台按原任务核对。输入签发后、送达前断线，只要原执行仍在 Node 内等待，它可在短时重连后用原接收公钥和新传输地址再取一次。报告已写入 Node 日志时，按原执行号补交。专项工具、资料及附件按各自协商的能力判断。连接方向和协议版本取自实际握手。[员工任务及私人报告的两种连接实测](../../../../openspec/changes/integrate-community-backend/verification/listening-assigned-work.md)
+
 ## 控制消息大小与文件交付（NODE-D15）
 
 首版每条 Teloa JSON 控制消息上限为 **64 KiB（65,536 字节）**，包括消息头字段和载荷。平台和 Node 无论作客户端还是服务端，从第一条消息起都显式设置 `ws` 的 `maxPayload`，发送前按序列化后的 UTF-8 字节数检查。接收端限制整条消息，涵盖分帧重组和启用压缩时的解压结果。超限用关闭码 `1009` 拒绝，保留上次已确认的执行序号。重新连接后按原执行核对。[ws 8.21.3 文档](https://raw.githubusercontent.com/websockets/ws/8.21.3/doc/ws.md) · [WebSocket 关闭码](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4.1)

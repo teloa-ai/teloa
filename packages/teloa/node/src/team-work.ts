@@ -2,6 +2,7 @@ import { recordChangeCommand, recordChangeReceipt, type MoneyAmount } from '@tel
 import { randomUUID, type KeyObject } from 'node:crypto'
 import type { NodeWorkspace } from './workspace.ts'
 import { fetchHandoffFiles } from './handoff-files.ts'
+import { requestPrivateInput, type PrivateInputChannel } from './private-input-channel.ts'
 import { requestNodeInput } from './scoped-request.ts'
 import { localModel, observeRunModel } from './model.ts'
 import {
@@ -27,7 +28,7 @@ import {
 } from '@teloa/protocol/node'
 
 export async function performAssignedTurn(
-  origin: URL,
+  channel: PrivateInputChannel,
   identity: KeyObject,
   pairing: Pairing,
   command: ExecutionCommand,
@@ -41,16 +42,14 @@ export async function performAssignedTurn(
   const privateReport = command.action.kind === 'assistantReport'
   if (privateReport !== (pairing.binding.teamId === null) || (privateReport && !command.place))
     throw new Error('Invalid work environment')
-  const path = '/node/turns/' + command.executionId + '/input',
-    keys = await scopedKey(),
-    body = canonicalJson(keys.publicKey)
-  const sealed = await requestNodeInput(
-    origin,
-    path,
+  const keys = await scopedKey()
+  const sealed = await requestPrivateInput(
+    channel,
     identity,
     pairing,
-    command.commandId,
-    body,
+    command,
+    'assigned-work',
+    keys.publicKey,
     signal,
   )
   if (!sealed) return
@@ -84,32 +83,39 @@ export async function performAssignedTurn(
     if (command.place) await workspace!.requireDirectory(command.place.directory)
     const model = input.model && localModel(input.model)
     const activeSignal = deadline ? AbortSignal.any([signal, deadline]) : signal
-    async function recordRequest(
-      resource: 'record-entries' | 'record-changes',
+    async function toolRequest(
+      resource: 'record-entries' | 'record-changes' | 'skills' | 'materials',
       call: object,
       requestSignal?: AbortSignal,
     ) {
+      if (!(channel instanceof URL)) throw new Error('Task tool input not negotiated')
       const response = await requestNodeInput(
-        origin,
+        channel,
         '/node/turns/' + input.executionId + '/' + resource,
         identity,
         pairing,
         command.commandId,
-        canonicalJson({ key: keys.publicKey, call }),
+        canonicalJson({
+          key: keys.publicKey,
+          call,
+          ...(resource === 'materials' ? { callId: randomUUID() } : {}),
+        }),
         requestSignal ? AbortSignal.any([activeSignal, requestSignal]) : activeSignal,
       )
-      if (!response) throw new Error('Record operation unavailable')
+      if (!response) throw new Error('Task tool input unavailable')
       return response
     }
-    if (employee?.handoffFiles?.length)
+    if (employee?.handoffFiles?.length) {
+      if (!(channel instanceof URL)) throw new Error('Handoff file transfer not negotiated')
       shared = await fetchHandoffFiles(
-        origin,
+        channel,
         identity,
         input.executionId,
         command.commandId,
         employee.handoffFiles,
         activeSignal,
       )
+    }
     const result = await run({
       executionId: input.executionId,
       ...(command.place ? { workspace: command.place.directory } : {}),
@@ -126,7 +132,7 @@ export async function performAssignedTurn(
               openScopedInput(
                 keys.privateKey,
                 recordEntryResult,
-                await recordRequest('record-entries', recordEntryCall.parse(raw), requestSignal),
+                await toolRequest('record-entries', recordEntryCall.parse(raw), requestSignal),
               ),
           }
         : {}),
@@ -136,11 +142,7 @@ export async function performAssignedTurn(
               openScopedInput(
                 keys.privateKey,
                 recordChangeReceipt,
-                await recordRequest(
-                  'record-changes',
-                  recordChangeCommand.parse(raw),
-                  requestSignal,
-                ),
+                await toolRequest('record-changes', recordChangeCommand.parse(raw), requestSignal),
               ),
           }
         : {}),
@@ -148,16 +150,7 @@ export async function performAssignedTurn(
         ? {
             readSkill: async (raw, requestSignal) => {
               const call = skillRead.parse(raw)
-              const response = await requestNodeInput(
-                origin,
-                '/node/turns/' + input.executionId + '/skills',
-                identity,
-                pairing,
-                command.commandId,
-                canonicalJson({ key: keys.publicKey, call }),
-                requestSignal ? AbortSignal.any([activeSignal, requestSignal]) : activeSignal,
-              )
-              if (!response) throw new Error('Skill unavailable')
+              const response = await toolRequest('skills', call, requestSignal)
               return openScopedInput(keys.privateKey, skillPassage, response)
             },
           }
@@ -171,16 +164,7 @@ export async function performAssignedTurn(
                 const call = materialToolCall.parse(raw)
                 if (call.kind === 'revise' && !employee.materialTools?.canEdit)
                   throw new Error('Material edit unavailable')
-                const response = await requestNodeInput(
-                  origin,
-                  '/node/turns/' + input.executionId + '/materials',
-                  identity,
-                  pairing,
-                  command.commandId,
-                  canonicalJson({ key: keys.publicKey, callId: randomUUID(), call }),
-                  requestSignal ? AbortSignal.any([activeSignal, requestSignal]) : activeSignal,
-                )
-                if (!response) throw new Error('Material unavailable')
+                const response = await toolRequest('materials', call, requestSignal)
                 return openScopedInput(keys.privateKey, materialToolResult, response)
               },
             },

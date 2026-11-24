@@ -28,6 +28,7 @@ type PersonalExecution = {
   personal: boolean
 }
 
+type PersonalInputResource = Exclude<PrivateInputResource, 'assigned-work'>
 type Recipient = ReturnType<typeof scopedPublicKey.parse>
 type Prepare = (
   client: PoolClient,
@@ -39,12 +40,12 @@ type Provider = { key: KeyObject | undefined; prepare: Prepare }
 
 /** Both pairing directions use the domain provider registered for this resource and the same live command. */
 export class PersonalInputs {
-  private readonly providers = new Map<PrivateInputResource, Provider>()
+  private readonly providers = new Map<PersonalInputResource, Provider>()
   constructor(private readonly db: Database) {}
   register(
     ctx: Context,
     key: KeyObject | undefined,
-    resource: PrivateInputResource,
+    resource: PersonalInputResource,
     prepare: Prepare,
   ) {
     const provider = { key, prepare }
@@ -60,12 +61,12 @@ export class PersonalInputs {
       return this.read(params.id!, resource, recipient.data, proof)
     })
   }
-  available(resource: PrivateInputResource) {
+  available(resource: PersonalInputResource) {
     return Boolean(this.providers.get(resource)?.key)
   }
   async read(
     id: string,
-    resource: PrivateInputResource,
+    resource: PersonalInputResource,
     recipient: Recipient,
     proof: string,
     scope?: Binding,

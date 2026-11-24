@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
-import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 import { answer } from './model-response.mjs'
@@ -175,10 +175,8 @@ test(
   },
 )
 
-test(
-  'offline intake in the general team resumes on the paired private Node with the pinned DSH',
-  { timeout: 120000 },
-  async (t) => {
+function offlineReportOnPrivateNode(direction) {
+  return async (t) => {
     const f = await protocolFixture(t)
     const workspace = await realpath(f.dir)
     const received = []
@@ -258,15 +256,30 @@ test(
       })
       const abort = new AbortController(),
         ready = Promise.withResolvers()
-      const loop = node.connect(f.endpoint, ready.resolve, abort.signal)
-      void loop.catch(() => {})
-      stop = async () => {
-        abort.abort()
-        await loop.catch(() => {})
-        await node.stop()
-        stop = undefined
+      if (direction === 'listen') {
+        const route = '/api/nodes/' + f.pairing.binding.nodeId + '/connection'
+        const listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
+          onReady: ready.resolve,
+        })
+        stop = async () => {
+          await f.json('PUT', route, { endpoint: null })
+          await node.stop()
+          await listener.close()
+          stop = undefined
+        }
+        await f.json('PUT', route, { endpoint: listener.endpoint.href })
+        await ready.promise
+      } else {
+        const loop = node.connect(f.endpoint, ready.resolve, abort.signal)
+        void loop.catch(() => {})
+        stop = async () => {
+          abort.abort()
+          await loop.catch(() => {})
+          await node.stop()
+          stop = undefined
+        }
+        await Promise.race([ready.promise, loop])
       }
-      await Promise.race([ready.promise, loop])
       await until(
         () => f.json('GET', root + '/context'),
         (p) => p.environments.some((e) => e.online && e.profile?.directory === workspace),
@@ -289,7 +302,11 @@ test(
       title: 'Offline intake',
       goal: 'Check the chosen samples',
       criteria: 'State the result',
-      place: { revision: 0, environmentId: f.pairing.binding.environmentId, directory: workspace },
+      place: {
+        revision: 0,
+        environmentId: f.pairing.binding.environmentId,
+        directory: workspace,
+      },
     }
     await stop()
     const old = await openPeer(f.endpoint, f.pairing, f.journal.key)
@@ -344,5 +361,13 @@ test(
     )
     assert.deepEqual((await f.json('GET', second + '/delivery')).versions, [])
     assert.equal((await f.json('GET', task + '/delivery/versions/1')).status, 'submitted')
-  },
-)
+  }
+}
+
+for (const direction of ['connect', 'listen'])
+  test(
+    'offline intake in the general team resumes with the pinned DSH when the private Node uses ' +
+      direction,
+    { timeout: 120000 },
+    offlineReportOnPrivateNode(direction),
+  )

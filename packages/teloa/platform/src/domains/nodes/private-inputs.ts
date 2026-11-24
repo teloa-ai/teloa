@@ -1,4 +1,5 @@
 import type { KeyObject } from 'node:crypto'
+import type { Context } from 'cordis'
 import { WebSocket } from 'ws'
 import {
   ControlError,
@@ -14,6 +15,14 @@ import {
   type PrivateInputResource,
 } from '@teloa/protocol/node'
 import type { PersonalInputs } from '../executions/index.ts'
+import { HttpError } from '../http/index.ts'
+
+export type AssignedInput = (
+  id: string,
+  recipient: PrivateInputRequest['recipient'],
+  proof: string,
+  binding: Binding,
+) => Promise<{ sealed: string; proof: string }>
 
 type Target = {
   binding: Binding
@@ -25,11 +34,21 @@ type Target = {
 
 /** Deliver only a resource for which this authenticated command may obtain an encrypted response. */
 export class PrivateInputDeliveries {
+  private work: AssignedInput | undefined
   private readonly targets = new WeakMap<WebSocket, Target>()
   constructor(
     private readonly inputs: PersonalInputs,
     private readonly key: KeyObject,
   ) {}
+  registerWork(ctx: Context, read: AssignedInput) {
+    this.work = read
+    ctx.on('dispose', () => {
+      if (this.work === read) this.work = undefined
+    })
+  }
+  get offersWork() {
+    return Boolean(this.work)
+  }
   enable(socket: WebSocket, binding: Binding, origin: URL, allowed: PrivateInputResource[]) {
     this.targets.set(socket, {
       binding,
@@ -48,9 +67,15 @@ export class PrivateInputDeliveries {
     const target = this.targets.get(socket)
     if (!target || !target.allowed.has(req.resource))
       throw new ControlError('private_input_not_negotiated')
-    const unavailable = () => {
+    const unavailable = (deferred = false) => {
       if (!target.closed.signal.aborted && socket.readyState === WebSocket.OPEN)
-        socket.send(encodeControl({ type: 'privateInputUnavailable', ticket: req.ticket }))
+        socket.send(
+          encodeControl({
+            type: 'privateInputUnavailable',
+            ticket: req.ticket,
+            ...(deferred ? { deferred: true as const } : {}),
+          }),
+        )
     }
     if (target.requests.has(req.ticket)) return
     if (target.requests.size >= maxPendingPrivateInputs) {
@@ -60,13 +85,17 @@ export class PrivateInputDeliveries {
     target.requests.add(req.ticket)
     const signal = AbortSignal.any([target.closed.signal, AbortSignal.timeout(12_000)])
     try {
-      const envelope = await this.inputs.read(
-        req.executionId,
-        req.resource,
-        req.recipient,
-        req.proof,
-        target.binding,
-      )
+      const envelope =
+        req.resource === 'assigned-work'
+          ? await this.work?.(req.executionId, req.recipient, req.proof, target.binding)
+          : await this.inputs.read(
+              req.executionId,
+              req.resource,
+              req.recipient,
+              req.proof,
+              target.binding,
+            )
+      if (!envelope) return unavailable()
       const bytes = Buffer.from(envelope.sealed)
       if (bytes.length > privateInputByteLimit) throw Error('Encrypted input exceeds the limit')
       const digest = sha256(bytes),
@@ -86,8 +115,10 @@ export class PrivateInputDeliveries {
       })
       await response.body?.cancel()
       if (response.status !== 204) unavailable()
-    } catch {
-      unavailable()
+    } catch (error) {
+      unavailable(
+        req.resource === 'assigned-work' && error instanceof HttpError && error.status === 425,
+      )
     } finally {
       target.requests.delete(req.ticket)
     }
