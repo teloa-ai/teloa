@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { until } from './compose-project.mjs'
 import {
   recordTeam,
   recordSource,
@@ -137,11 +138,37 @@ test(
     assert.equal(await preview.getByRole('textbox', { name: '群讨论消息' }).count(), 0)
     const attachment = preview.getByRole('button', { name: /共享合成资料/ })
     async function pressDuringHistoryCheck(dragAway) {
-      await attachment.hover()
-      const bounds = await attachment.boundingBox()
-      assert.ok(bounds)
-      await preview.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
-      await preview.mouse.down()
+      const bounds = await until(
+        async () => {
+          await attachment.hover()
+          // An access check can remove the hovered row before the mouse is pressed.
+          // Record the bounds of the button that actually received this native press.
+          const hit = await preview.evaluateHandle(() => {
+            const result = { bounds: null }
+            globalThis.document.addEventListener(
+              'pointerdown',
+              (event) => {
+                const button = event.target.closest?.('[data-group-message] button')
+                if (button?.textContent.includes('共享合成资料'))
+                  result.bounds = button.getBoundingClientRect().toJSON()
+              },
+              { capture: true, once: true },
+            )
+            return result
+          })
+          await preview.mouse.down()
+          const box = await hit.evaluate((result) => result.bounds)
+          await hit.dispose()
+          if (!box) {
+            await preview.mouse.move(0, 0)
+            await preview.mouse.up()
+          }
+          return box
+        },
+        Boolean,
+        'mouse is pressed on the authorized attachment',
+        10000,
+      )
       const held = Promise.withResolvers(),
         release = Promise.withResolvers()
       const history = (url) =>
