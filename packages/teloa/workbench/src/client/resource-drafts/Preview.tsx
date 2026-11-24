@@ -16,7 +16,7 @@ import fields from './BusinessSetupManualEditor.module.css'
 import { DefinitionPreview } from './DefinitionPreview.tsx'
 import { PackagePresentations } from '../presentation/Summary.tsx'
 
-function definitions(doc: string): TeamResource[] {
+export function definitions(doc: string): TeamResource[] {
   try {
     const parsed = teamPackage.safeParse(JSON.parse(doc))
     return parsed.success ? parsed.data.resources : []

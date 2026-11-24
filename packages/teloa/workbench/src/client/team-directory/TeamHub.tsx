@@ -7,6 +7,7 @@ import { useRouteQuery } from '../route-query.ts'
 import { useDirectoryPages, useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
+import { EmployeeCreateEntry } from '../employees/EmployeeCreateEntry.tsx'
 import { EmployeeRows, openRoster, readRosterStatus, RosterFilter } from './EmployeeRoster.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
 import css from './BusinessHome.module.css'
@@ -140,7 +141,7 @@ export default function TeamHub({
   const { page, error, more, loadingMore } = useDirectoryPages<
     DirectoryTeamCard | DirectoryEmployeeCard
   >(path, revision)
-  const teams = useBusinessRead<{ teams: { id: string; name: string }[] }>(
+  const teams = useBusinessRead<{ teams: { id: string; name: string; isExample: boolean }[] }>(
     view === 'employees' ? '/api/teams?archived=' + (state === 'archived' ? 'yes' : 'no') : null,
     revision,
     true,
@@ -189,16 +190,26 @@ export default function TeamHub({
               <Store size={14} aria-hidden />
               {t('business.builder.market')}
             </button>
-            <button
-              className={css.primaryAction}
-              type="button"
-              onClick={() => {
-                location.hash = authoringLink(null, 'business')
-              }}
-            >
-              <Plus size={16} aria-hidden />
-              {t('teamDirectory.create')}
-            </button>
+            {view === 'employees' && state === 'active' && (
+              <EmployeeCreateEntry
+                key={team ?? 'all'}
+                teams={teams.data?.teams ?? []}
+                selected={team ?? undefined}
+                session={owner.sessionId + ':' + owner.workspace.id}
+              />
+            )}
+            {view === 'teams' && (
+              <button
+                className={css.primaryAction}
+                type="button"
+                onClick={() => {
+                  location.hash = authoringLink(null, 'business')
+                }}
+              >
+                <Plus size={16} aria-hidden />
+                {t('teamDirectory.create')}
+              </button>
+            )}
           </div>
         </header>
         <div className={css.filters} role="group" aria-label={t('teamDirectory.title')}>

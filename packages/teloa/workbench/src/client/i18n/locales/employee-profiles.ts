@@ -1,5 +1,18 @@
 export const EMPLOYEE_PROFILE_ROWS = [
   [
+    'employeeHire.prepare',
+    '请为「{team}」起草一份员工模板。参照下面的 JSON 结构，填写姓名、职责和负责范围，交我核对。',
+    '請為「{team}」起草一份員工範本。參照下面的 JSON 結構，填寫姓名、職責和負責範圍，交我核對。',
+    'Draft an employee template for {team}. Use the JSON structure below to propose a name, duties and scope for my review.',
+    '「{team}」の従業員テンプレートを下書きしてください。以下の JSON 構造に沿って、確認用の名前、職務、担当範囲を記入してください。',
+    '{team} 팀의 직원 템플릿 초안을 작성해 주세요. 아래 JSON 구조에 이름, 직무, 담당 범위를 기입해 제가 검토할 수 있게 해 주세요.',
+    'Soạn một mẫu nhân viên cho {team}. Dùng cấu trúc JSON bên dưới để đề xuất tên, nhiệm vụ và phạm vi để tôi xem lại.',
+    'Redacta una plantilla de empleado para {team}. Usa la estructura JSON de abajo para proponer un nombre, funciones y ámbito que pueda revisar.',
+    'Prépare un modèle de collaborateur pour {team}. Utilise la structure JSON ci-dessous pour me proposer un nom, des missions et un périmètre à vérifier.',
+    'Entwirf eine Mitarbeitervorlage für {team}. Schlage mir mit der folgenden JSON-Struktur einen Namen, die Aufgaben und den Zuständigkeitsbereich zur Prüfung vor.',
+    'Prepare um modelo de funcionário para {team}. Use a estrutura JSON abaixo para propor um nome, as funções e o âmbito para minha revisão.',
+  ],
+  [
     'employeeProfile.message',
     '发消息',
     '傳送訊息',

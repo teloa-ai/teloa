@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouteQuery } from './route-query.ts'
 import clsx from 'clsx'
+import { EmployeeAdoptionLinks } from './employees/EmployeeAdoptionLinks.tsx'
 import { authoringLink } from './resource-drafts/links.ts'
 import {
   versionKey,
@@ -73,6 +74,10 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     query = route.get('q') ?? '',
     industry = route.get('industry'),
     fn = route.get('fn')
+  const requestedTeam = kind === 'employees' ? route.get('hireTeam') : null
+  const hireTeam = requestedTeam
+    ? teams.find((row) => row.id === requestedTeam && !row.isExample)
+    : undefined
   const [importingSkill, setImportingSkill] = useState<'market' | 'apps' | null>(null)
   const importMenu = useRef<HTMLDetailsElement>(null)
   function fromImportMenu(action: () => void) {
@@ -140,6 +145,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     for (const [key, value] of Object.entries(values))
       if (value) params.set(key, value)
       else params.delete(key)
+    if (params.get('type') !== 'employees') params.delete('hireTeam')
     if (params.get('type') !== 'apps' || params.get('applicationView') !== 'installed') {
       params.delete('applicationView')
       params.delete('applicationAfter')
@@ -204,10 +210,13 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
         if (sequence.current !== number) return
         setName(view.title)
         setFull(view)
-        setPreview(view)
-        if (picked && destination) {
+        setPreview(destination ? null : view)
+        if (destination) {
+          const employees = view.resources.filter((row) => row.kind === 'employee-template')
           setTeamId(destination)
-          setSelected([copyRef(picked)])
+          setSelected(
+            picked ? [copyRef(picked)] : employees.length === 1 ? [copyRef(employees[0]!)] : [],
+          )
         }
       } catch (e) {
         if (sequence.current === number) setError((e as Error).message)
@@ -253,10 +262,26 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
         if (!controller.signal.aborted) setError(e.message)
       })
     return () => controller.abort()
-  }, [example, publicationId, packageKey, edition, packageSource, browse, clearPreview])
+  }, [
+    example,
+    publicationId,
+    packageKey,
+    edition,
+    packageSource,
+    requestedTeam,
+    browse,
+    clearPreview,
+  ])
   useEffect(() => {
     if (!catalogReady || example || (!publicationId && !packageKey)) return
-    const targetKey = JSON.stringify([publicationId, packageKey, packageSource, edition])
+    if (requestedTeam && !hireTeam) return
+    const targetKey = JSON.stringify([
+      publicationId,
+      packageKey,
+      packageSource,
+      edition,
+      requestedTeam,
+    ])
     const alreadyOpen = openedCatalogTarget.current === targetKey
     if (publicationId) {
       const match = market?.entries.find(
@@ -284,6 +309,8 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
             ...(match.review === 'bundled' ? { bundled: true } : {}),
           },
           match.title,
+          undefined,
+          hireTeam?.id,
         )
         return
       }
@@ -295,6 +322,8 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     )
   }, [
     catalogReady,
+    requestedTeam,
+    hireTeam,
     receipt,
     example,
     publicationId,
@@ -466,15 +495,29 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
             busy={busy}
           />
           {error && <p role="alert">{error}</p>}
+          {requestedTeam &&
+            (hireTeam ? (
+              <a href={'#employees?' + new URLSearchParams({ team: hireTeam.id })}>
+                {t('business.more.team')} · {hireTeam.name}
+              </a>
+            ) : (
+              catalogReady && <p role="alert">{t('material.chooseTeam')}</p>
+            ))}
           {publication ? (
             <MarketPublicationDetail
               entry={publication}
               back={reset}
               add={() => {
+                if (requestedTeam && !hireTeam) {
+                  setError(t('material.chooseTeam'))
+                  return
+                }
                 const { id, version, digest } = publication
                 void browse(
                   { kind: 'market', id, version, digest },
                   publicationText(publication.title, locale),
+                  undefined,
+                  hireTeam?.id,
                 )
               }}
             />
@@ -514,6 +557,9 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                         {c('项资源', 'resources')}
                       </p>
                       <p>{c('新员工和计划已暂停', 'New employees and plans are paused')}</p>
+                      {requestedTeam && receipt.teamId === teamId && (
+                        <EmployeeAdoptionLinks team={receipt.team} selected={selected} />
+                      )}
                       <IndustryExport key={receipt.team.id} teamId={receipt.team.id} />
                     </section>
                   ) : (
@@ -901,6 +947,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                       <button
                         type="button"
                         className={rows.rowButton}
+                        disabled={!!requestedTeam && !hireTeam}
                         onClick={() =>
                           void browse(
                             {
@@ -911,7 +958,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                             },
                             entry.title,
                             resource,
-                            teams[0]?.id,
+                            hireTeam?.id ?? teams.find((row) => !row.isExample)?.id,
                           )
                         }
                       >

@@ -45,6 +45,8 @@ export function directoryQuery(raw: URLSearchParams) {
     const v = raw.get(key)
     if (v) result.set(key, v)
   }
+  const hireTeam = raw.get('hireTeam')
+  if (result.get('type') === 'employees' && hireTeam) result.set('hireTeam', hireTeam)
   if (result.get('type') === 'apps' && raw.get('applicationView') === 'installed') {
     result.set('applicationView', 'installed')
     const after = raw.get('applicationAfter')

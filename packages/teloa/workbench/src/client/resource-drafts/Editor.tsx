@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import type { ResourceDraft, ResourceDraftReceipt } from '@teloa/protocol'
+import type { ResourceDraft, ResourceDraftReceipt, TeamDetail } from '@teloa/protocol'
 import { readDraft, saveDraft } from '../conversation/drafts.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { DefinitionEditor } from './DefinitionEditor.tsx'
 import { AssistantPanel } from './AssistantPanel.tsx'
-import { Preview } from './Preview.tsx'
+import { EmployeeAdoptionLinks } from '../employees/EmployeeAdoptionLinks.tsx'
+import { definitions, Preview } from './Preview.tsx'
 import { originLink } from './links.ts'
 import { LeaveDraft } from './LeaveDraft.tsx'
 import css from './BusinessSetupManualEditor.module.css'
@@ -90,6 +91,13 @@ export function Editor({
     [discard, setDiscard] = useState(false),
     [history, showHistory] = useState(false),
     [pane, setPane] = useState<'conversation' | 'preview'>('conversation')
+  const adopted = useBusinessRead<TeamDetail>(
+    draft.status === 'adopted' && draft.origin === 'employees' && draft.teamId
+      ? '/api/teams/' + draft.teamId
+      : null,
+    draft.revision,
+  )
+  const resources = adopted.data ? definitions(draft.document) : []
   const edit = local ?? draft,
     dirty = !!local && (local.title !== draft.title || local.document !== draft.document)
   const conflict = dirty && local.revision !== draft.revision
@@ -144,6 +152,9 @@ export function Editor({
         <p>
           <a href={'#business?team=' + draft.teamId}>{t('business.builder.open')}</a>
         </p>
+      )}
+      {adopted.data && resources.length === 1 && (
+        <EmployeeAdoptionLinks team={adopted.data} selected={resources} />
       )}
       <div className={layout.workspace} data-pane={pane}>
         {draft.status === 'draft' && (

@@ -63,6 +63,9 @@
   ],
   "T03": ["team-directory/TeamHub.tsx", "business/BusinessPage.tsx", "TeamDirectory.tsx"],
   "T04": [
+    "employees/EmployeeCreateEntry.tsx",
+    "resource-drafts/PrepareDescription.tsx",
+    "resource-drafts/EntryDrafts.tsx",
     "employees/EmployeeActivity.tsx",
     "employees/EmployeeGroupInvite.tsx",
     "employees/EmployeeCapabilities.tsx",
@@ -124,7 +127,7 @@
     "extensions/InstalledApplications.tsx",
     "extensions/RealSkillInstallations.tsx",
     "applications/CustomMcpAppEntry.tsx",
-    "applications/ApplicationDrafts.tsx",
+    "resource-drafts/EntryDrafts.tsx",
     "applications/McpAppDescription.tsx",
     "applications/McpConnectionSettings.tsx",
     "applications/McpConnectionView.tsx",

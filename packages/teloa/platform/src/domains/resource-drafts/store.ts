@@ -46,10 +46,10 @@ export async function listDrafts(
   const scope =
     "workspace_id=$1 AND owner_id=$2 AND ($3::text IS NULL OR $3='new' AND target_team IS NULL OR target_team::text=$3)"
   if (market) {
-    const app =
+    const definition =
       market.resource === 'remote-mcp'
         ? { kind: 'application', definition: { transport: 'mcp', mcpTransport: 'streamable-http' } }
-        : { kind: 'application' }
+        : { kind: market.resource === 'employee-template' ? 'employee-template' : 'application' }
     const rows = (
       await c.query<{ item: ResourceDraftSummary; total: number }>(
         `
@@ -66,7 +66,7 @@ export async function listDrafts(
           team,
           cursor,
           market.history,
-          JSON.stringify({ format: 'teloa.team/v1', resources: [app] }),
+          JSON.stringify({ format: 'teloa.team/v1', resources: [definition] }),
           market.resource !== 'other-template',
         ],
       )

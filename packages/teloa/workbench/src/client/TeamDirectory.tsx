@@ -24,6 +24,7 @@ import css from './IndustryReadinessPanel.module.css'
 import teamCss from './TeamPage.module.css'
 import { IndustryExport } from './IndustryExport.tsx'
 import { authoringLink } from './resource-drafts/links.ts'
+import { EmployeeCreateEntry } from './employees/EmployeeCreateEntry.tsx'
 import { TeamRules } from './work/handoffs/TeamRules.tsx'
 
 type Account = AccountDescriptor & { id: string; active: boolean }
@@ -285,6 +286,14 @@ export default function TeamDirectory({
               <p>{c('在运行此部署的电脑上执行', 'Run on the computer hosting this deployment')}</p>
               <code>{prepareTeamCommand(team.id, data.nativeInstallation)}</code>
             </details>
+          )}
+          {!team.isExample && !team.archivedAt && (
+            <EmployeeCreateEntry
+              key={'hire-' + team.id}
+              session={owner.sessionId + ':' + owner.workspace.id}
+              teams={[team]}
+              selected={team.id}
+            />
           )}
           <TeamEmployeeRoster
             key={team.id}

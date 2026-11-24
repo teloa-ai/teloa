@@ -3,20 +3,22 @@ import { RefreshCw } from 'lucide-react'
 import type { ResourceDraftSummary } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
-import { authoringLink } from '../resource-drafts/links.ts'
+import { authoringLink } from './links.ts'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
-import { TemplateDraftPreview } from './TemplateDraftPreview.tsx'
-import css from './CreateEntry.module.css'
+import { TemplateDraftPreview } from '../applications/TemplateDraftPreview.tsx'
+import css from '../applications/CreateEntry.module.css'
 
-type Group = 'remote-mcp' | 'application-template' | 'other-template'
+type Group = 'remote-mcp' | 'application-template' | 'other-template' | 'employee-template'
 type Directory = { items: ResourceDraftSummary[]; next: string | null; total: number }
 
 function DraftList({
   group,
+  team,
   history,
   template,
 }: {
   group: Group
+  team?: string | undefined
   history?: boolean
   template: boolean
 }) {
@@ -27,6 +29,7 @@ function DraftList({
   const read = useBusinessRead<Directory>(
     '/api/resource-drafts?resource=' +
       group +
+      (team ? '&team=' + encodeURIComponent(team) : '') +
       (history ? '&phase=history' : '') +
       (before ? '&before=' + before : ''),
   )
@@ -99,12 +102,14 @@ function DraftList({
     )
   return content
 }
-export function ApplicationDrafts({
+export function EntryDrafts({
   group,
+  team,
   template,
   refresh,
 }: {
   group: Group
+  team?: string | undefined
   template: boolean
   refresh: () => void
 }) {
@@ -115,8 +120,8 @@ export function ApplicationDrafts({
         <h3 className={css.draftsTitle}>{t('create.drafts.title')}</h3>
         <ToolbarIconButton label={t('create.retry')} icon={RefreshCw} onClick={refresh} />
       </div>
-      <DraftList group={group} template={template} />
-      <DraftList group={group} template={template} history />
+      <DraftList team={team} group={group} template={template} />
+      <DraftList team={team} group={group} template={template} history />
     </>
   )
 }
