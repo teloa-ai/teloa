@@ -1,18 +1,24 @@
 import { z } from 'zod'
 
-export const teamDirectoryQuery = z.strictObject({
-  view: z.enum(['teams', 'employees']).default('teams'),
-  state: z.enum(['active', 'archived']).default('active'),
-  q: z
-    .string()
-    .trim()
-    .max(240)
-    .refine((value) => !value.includes('\0'))
-    .default(''),
-  team: z.uuid().optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(40),
-  cursor: z.string().max(2048).optional(),
-})
+export const rosterStatus = z.enum(['all', 'busy', 'paused'])
+export type RosterStatus = z.infer<typeof rosterStatus>
+
+export const teamDirectoryQuery = z
+  .strictObject({
+    view: z.enum(['teams', 'employees']).default('teams'),
+    status: rosterStatus.default('all'),
+    state: z.enum(['active', 'archived']).default('active'),
+    q: z
+      .string()
+      .trim()
+      .max(240)
+      .refine((value) => !value.includes('\0'))
+      .default(''),
+    team: z.uuid().optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(40),
+    cursor: z.string().max(2048).optional(),
+  })
+  .refine((input) => input.view === 'employees' || input.status === 'all')
 export type TeamDirectoryQuery = z.infer<typeof teamDirectoryQuery>
 export interface DirectoryTeamCard {
   kind: 'team'

@@ -32,10 +32,13 @@ const teamRows = `SELECT d.id,d.name,CASE WHEN d.is_general THEN 0 WHEN d.is_exa
 const employeeRows = `SELECT e.id,e.name,CASE WHEN d.is_example THEN 2 ELSE 1 END AS rank,
    jsonb_build_object('kind','employee','id',e.id,'name',e.name,'status',e.status,'teamId',d.id,'teamName',d.name,'isExample',d.is_example,
      'duties',e.definition->>'duties','avatarKey',e.avatar_key,
-     'task',(SELECT jsonb_build_object('id',work.id,'title',work.title) FROM work WHERE work."teamId"=d.id AND work."employeeId"=e.id AND NOT work."ownerHandles"
-       ORDER BY work."updatedAt" DESC,work.id LIMIT 1)) AS item
+     'task',CASE WHEN current_task.id IS NOT NULL THEN jsonb_build_object('id',current_task.id,'title',current_task.title) END) AS item
    FROM teams d JOIN current_employee_profiles e ON e.team_id=d.id
-   WHERE strpos(lower(concat_ws(' ',e.name,d.name,e.definition->>'duties')),lower($5))>0`
+   LEFT JOIN LATERAL (SELECT work.id,work.title FROM work
+     WHERE work."teamId"=d.id AND work."employeeId"=e.id AND NOT work."ownerHandles"
+     ORDER BY work."updatedAt" DESC,work.id LIMIT 1) current_task ON true
+   WHERE strpos(lower(concat_ws(' ',e.name,d.name,e.definition->>'duties')),lower($5))>0
+     AND ($10::text='all' OR ($10='busy' AND current_task.id IS NOT NULL) OR ($10='paused' AND e.status='paused'))`
 
 async function directory(
   ctx: Context,
@@ -50,6 +53,7 @@ async function directory(
       input.state,
       input.team ?? null,
       input.q,
+      ...(input.status === 'all' ? [] : [input.status]),
     ]),
   )
   let after: z.infer<typeof cursorSchema> | undefined
@@ -87,6 +91,7 @@ async function directory(
       after?.[2] ?? null,
       after?.[3] ?? null,
       input.limit + 1,
+      ...(input.view === 'employees' ? [input.status] : []),
     ],
   )
   const { total, rows } = result.rows[0]!,

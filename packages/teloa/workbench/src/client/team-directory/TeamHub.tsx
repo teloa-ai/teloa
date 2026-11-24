@@ -1,25 +1,19 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { Globe2, MessageCircle, Plus, Store, Users } from 'lucide-react'
+import { Globe2, Plus, Store, Users } from 'lucide-react'
 import type { DirectoryTeamCard, DirectoryEmployeeCard } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { useRouteQuery } from '../route-query.ts'
 import { useDirectoryPages, useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
-import { useOpenEmployeeDialogue } from '../conversation/EmployeeChatButton.tsx'
-import { StatusLabel } from '../StatusLabel.tsx'
+import { EmployeeRows, openRoster, readRosterStatus, RosterFilter } from './EmployeeRoster.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
 import css from './BusinessHome.module.css'
 import base from '../work/TaskPage.module.css'
-import roster from '../StaffRoster.module.css'
 
 function openTeam(id: string, section?: string) {
   location.hash = 'business?' + new URLSearchParams({ team: id, ...(section ? { section } : {}) })
-}
-function openRoster(id: string, employee?: string) {
-  location.hash =
-    'employees?' + new URLSearchParams({ team: id, ...(employee ? { employee } : {}) })
 }
 function TeamCard({ card, tone }: { card: DirectoryTeamCard; tone: number }) {
   const { t, number } = useI18n()
@@ -114,108 +108,6 @@ function TeamCard({ card, tone }: { card: DirectoryTeamCard; tone: number }) {
     </article>
   )
 }
-function EmployeeRows({ rows, session }: { rows: DirectoryEmployeeCard[]; session: string }) {
-  const dialogue = useOpenEmployeeDialogue(session)
-  const { t } = useI18n()
-  return (
-    <div className={roster.rosterStack}>
-      <div className={roster.tableViewport}>
-        <table className={roster.rosterTable}>
-          <thead>
-            <tr>
-              <th scope="col">{t('navigation.team')}</th>
-              <th scope="col">{t('teamDirectory.title')}</th>
-              <th scope="col">{t('teamDirectory.work')}</th>
-              <th scope="col">{t('teamDirectory.contact')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id} data-directory-employee={row.id}>
-                <td>
-                  <button
-                    type="button"
-                    className={roster.cardIdentity}
-                    onClick={() => openRoster(row.teamId, row.id)}
-                  >
-                    <EmployeeAvatar avatarKey={row.avatarKey ?? undefined} />
-                    <span className={roster.personMain}>
-                      <strong>{row.name}</strong>
-                      <small>{row.duties}</small>
-                    </span>
-                  </button>
-                </td>
-                <td data-label={t('teamDirectory.title')}>
-                  <button
-                    type="button"
-                    className={roster.workLink}
-                    onClick={() => openTeam(row.teamId)}
-                  >
-                    {row.teamName}
-                  </button>
-                  {row.isExample && (
-                    <small className={roster.cardScopes}>{t('example.label')}</small>
-                  )}
-                </td>
-                <td data-label={t('teamDirectory.work')}>
-                  <StatusLabel
-                    label={t(
-                      row.status === 'active'
-                        ? 'team.roster.status.active'
-                        : row.status === 'paused'
-                          ? 'team.roster.status.paused'
-                          : 'team.roster.status.retired',
-                    )}
-                    mark={
-                      row.status === 'active'
-                        ? 'enabled'
-                        : row.status === 'paused'
-                          ? 'paused'
-                          : 'retired'
-                    }
-                    tone={row.status === 'active' ? 'good' : 'muted'}
-                  />
-                  {row.task ? (
-                    <a
-                      className={roster.workLink}
-                      href={'#tasks?' + new URLSearchParams({ item: row.task.id })}
-                    >
-                      {row.task.title}
-                    </a>
-                  ) : (
-                    <small className={roster.cardScopes}>{t('team.roster.idle')}</small>
-                  )}
-                </td>
-                <td>
-                  <div className={roster.contacts}>
-                    {!row.isExample && (
-                      <button
-                        type="button"
-                        disabled={dialogue.busy}
-                        aria-label={t('conversationDirectory.employeeTitle', { name: row.name })}
-                        title={t(
-                          row.status === 'retired'
-                            ? 'team.profile.action.history'
-                            : 'team.profile.action.chat',
-                        )}
-                        onClick={() =>
-                          void dialogue.open({ team: row.teamId, employee: row.id }, 'recent')
-                        }
-                      >
-                        <MessageCircle size={16} aria-hidden />
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {dialogue.error && <p role="alert">{t('employeeDialogue.unavailable')}</p>}
-    </div>
-  )
-}
 export default function TeamHub({
   owner,
   onSessionRefresh,
@@ -228,7 +120,8 @@ export default function TeamHub({
   const view = route.get('view') === 'employees' ? 'employees' : 'teams',
     state = route.get('state') === 'archived' ? 'archived' : 'active',
     q = route.get('q') ?? '',
-    team = route.get('team')
+    team = route.get('team'),
+    status = readRosterStatus(route)
   const [applied, setApplied] = useState(q.trim())
   useEffect(() => {
     const timer = setTimeout(() => setApplied(q.trim()), 140)
@@ -241,6 +134,7 @@ export default function TeamHub({
       view,
       state,
       q: applied,
+      ...(view === 'employees' ? { status } : {}),
       ...(view === 'employees' && team ? { team } : {}),
     })
   const { page, error, more, loadingMore } = useDirectoryPages<
@@ -311,7 +205,7 @@ export default function TeamHub({
           <button
             type="button"
             aria-pressed={view === 'teams'}
-            onClick={() => change({ view: null, team: null })}
+            onClick={() => change({ view: null, team: null, status: null })}
           >
             {t('teamDirectory.byTeam')}
           </button>
@@ -352,6 +246,12 @@ export default function TeamHub({
             {t('teamWork.archived')}
           </button>
         </div>
+        {view === 'employees' && (
+          <RosterFilter
+            status={status}
+            onChange={(value) => change({ status: value === 'all' ? null : value })}
+          />
+        )}
         {teams.error && <RequestStatus error={teams.error} />}
         {error && (
           <div role="alert" className={base.error}>

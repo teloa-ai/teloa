@@ -1,4 +1,4 @@
-import { EmployeeChatButton } from './conversation/EmployeeChatButton.tsx'
+import { readRosterStatus, TeamEmployeeRoster } from './team-directory/EmployeeRoster.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import { useWorkChanges, type DirectoryOwner } from './work/directory-data.ts'
 import { EmployeeProfilePanel } from './employees/EmployeeProfilePanel.tsx'
@@ -15,12 +15,10 @@ import {
 } from '@teloa/protocol'
 import { teamApi, teamRequest } from './teams-client.ts'
 import { useI18n } from './i18n/provider.tsx'
-import { EmployeeAvatar } from './EmployeeAvatar.tsx'
 import { EmployeeRecordGrants } from './business/EmployeeRecordGrants.tsx'
 import { useBusinessRead } from './business/read.tsx'
 import { mcpToolsPath, mcpLink, McpToolDetails } from './applications/McpConnectionView.tsx'
 import type { McpInventoryView, McpToolIdentity } from '@teloa/protocol'
-import { StatusLabel } from './StatusLabel.tsx'
 import rosterCss from './StaffRoster.module.css'
 import css from './IndustryReadinessPanel.module.css'
 import teamCss from './TeamPage.module.css'
@@ -65,7 +63,8 @@ export default function TeamDirectory({
   const [mcpChoice, setMcpChoice] = useState<McpToolIdentity>()
   const route = useRouteQuery('employees'),
     selected = route.get('team') ?? teams[0]?.id ?? ''
-  const { revision: workRevision } = useWorkChanges(owner, null, onSessionRefresh)
+  const status = readRosterStatus(route)
+  const { revision: workRevision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
   const revision = localRevision + workRevision
   const employeeTarget = route.get('employee'),
     applicationTarget = route.get('application'),
@@ -97,6 +96,7 @@ export default function TeamDirectory({
   }, [edit, currentTeam?.id])
   function selectEntry(teamId: string, kind?: 'employee' | 'resource', id?: string) {
     const params = new URLSearchParams({ team: teamId })
+    if (status !== 'all') params.set('status', status)
     if (kind && id) params.set(kind, id)
     location.hash = 'employees?' + params
   }
@@ -239,6 +239,9 @@ export default function TeamDirectory({
             value={selected}
             onChange={(e) => selectEntry(e.target.value)}
           >
+            {currentTeam?.archivedAt && !teams.some((row) => row.id === currentTeam.id) && (
+              <option value={currentTeam.id}>{currentTeam.name}</option>
+            )}
             {teams.map((r) => (
               <option value={r.id} key={r.id}>
                 {r.name}
@@ -283,61 +286,21 @@ export default function TeamDirectory({
               <code>{prepareTeamCommand(team.id, data.nativeInstallation)}</code>
             </details>
           )}
-          <div className={rosterCss.tableViewport}>
-            <table className={rosterCss.rosterTable}>
-              <thead>
-                <tr>
-                  <th scope="col">{c('姓名 · 职责', 'Name · duty')}</th>
-                  <th scope="col">{c('业务团队', 'Business team')}</th>
-                  <th scope="col">{c('当前状态', 'Status')}</th>
-                  <th scope="col">{t('conversationDirectory.chats')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {team.employees.map((item) => {
-                  return (
-                    <tr key={item.id} data-roster-id={item.id}>
-                      <td>
-                        <button
-                          type="button"
-                          data-teloa-entry={item.id}
-                          className={rosterCss.cardIdentity}
-                          onClick={() => selectEntry(selected, 'employee', item.id)}
-                        >
-                          <EmployeeAvatar avatarKey={item.avatarKey ?? undefined} />
-                          <span className={rosterCss.personMain}>
-                            <strong>{item.name}</strong>
-                            <small>{item.duties}</small>
-                          </span>
-                        </button>
-                      </td>
-                      <td>{team.name}</td>
-                      <td>
-                        <StatusLabel
-                          label={
-                            item.status === 'active'
-                              ? c('已启用', 'Enabled')
-                              : c('已暂停', 'Paused')
-                          }
-                          mark={item.status === 'active' ? 'enabled' : 'paused'}
-                        />
-                      </td>
-                      <td>
-                        {!team.isExample && (
-                          <EmployeeChatButton
-                            session={owner.sessionId}
-                            team={team.id}
-                            employee={item.id}
-                            name={item.name}
-                          />
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+          <TeamEmployeeRoster
+            key={team.id}
+            team={team.id}
+            archived={!!team.archivedAt}
+            status={status}
+            session={owner.sessionId}
+            revision={revision}
+            refresh={refresh}
+            onEmployee={(id) => selectEntry(team.id, 'employee', id)}
+            onStatus={(value) => {
+              const query = new URLSearchParams({ team: team.id })
+              if (value !== 'all') query.set('status', value)
+              location.hash = 'employees?' + query
+            }}
+          />
           <h2>{c('团队准备', 'Team readiness')}</h2>
           <ul className={css.rows}>
             {data.resources.map((r) => (

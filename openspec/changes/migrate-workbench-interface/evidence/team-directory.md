@@ -14,3 +14,11 @@
 `pnpm test:team-directory` 覆盖上述三组接口和浏览器用例。各团队内的工作、授权和业务数据还需分别按各自验收行核对。[目录用例](../../../../tests/community/team-directory.test.mjs) · [固定页](../../../../packages/teloa/workbench/src/client/team-directory/PinnedTeamPages.tsx)
 
 本轮目录专项通过 3 项，业务、市场、资料、导出、项目、搜索及快捷键联合回归通过 16 项。另运行了 `pnpm test:native-installation` 和使用本次构建镜像的 `pnpm test:private-source`。后者从团队目录配置采集，关闭浏览器后取得下一条历史，再次连接时额外采集数为零，业务任务数为零。
+
+## 按员工状态筛选
+
+2026-11-24。团队目录的「按员工列」和选定团队的名册共用原版的「全部」「有待办」「暂停」三项。名册先按团队归属、搜索词和状态筛选，再统计人数和分页。员工名下最近一项未结束的工作可以直接打开。[原版状态选择](../../../../packages/client/ui-workbench/src/client/TeamPage.tsx) · [原版待办口径](../../../../packages/client/ui-workbench/src/client/team-roster-counts.ts) · [新版桌面](skeleton-screens/current-roster-filter-desktop.png) · [新版窄屏](skeleton-screens/current-roster-filter-narrow.png)
+
+两个来自不同团队的同名员工参加同一项目。甲有两项待办，乙有一项，接口返回两人。暂停甲后，两种筛选都能找到这位员工。本人依次接手两项，名册先显示剩下的一项，再移出甲。归档乙的团队后，仍可从已归档团队查看乙名下的既有工作。切换团队、状态或视图时，旧翻页游标会被拒绝。
+
+Firefox 从待办链接打开指定任务，返回后保留所选团队和状态。390 像素下可用键盘进入员工档案，返回、刷新及切换团队后仍按选中条件取数。「按员工列」和团队名册、市场准备、员工对话与档案、资料授权及员工记忆的 15 项联合测试均通过。[接口与浏览器用例](../../../../tests/community/team-roster.test.mjs)

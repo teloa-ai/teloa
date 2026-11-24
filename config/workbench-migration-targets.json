@@ -63,6 +63,7 @@
   ],
   "T03": ["team-directory/TeamHub.tsx", "business/BusinessPage.tsx", "TeamDirectory.tsx"],
   "T04": [
+    "team-directory/EmployeeRoster.tsx",
     "TeamDirectory.tsx",
     "EmployeeAvatar.tsx",
     "employees/EmployeeProfilePanel.tsx",

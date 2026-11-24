@@ -333,6 +333,8 @@ export {
 
 export {
   teamDirectoryQuery,
+  rosterStatus,
+  type RosterStatus,
   type TeamDirectoryQuery,
   type DirectoryTeamCard,
   type DirectoryEmployeeCard,

@@ -1,5 +1,18 @@
 export const TEAM_DIRECTORY_MESSAGES = [
   [
+    'teamDirectory.nameAndDuty',
+    '姓名 · 职责',
+    '姓名 · 職責',
+    'Name · role',
+    '氏名・役割',
+    '이름 · 역할',
+    'Tên · vai trò',
+    'Nombre · función',
+    'Nom · rôle',
+    'Name · Rolle',
+    'Nome · função',
+  ],
+  [
     'teamDirectory.contact',
     '联系',
     '聯絡',
