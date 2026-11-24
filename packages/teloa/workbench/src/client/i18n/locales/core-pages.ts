@@ -95,6 +95,7 @@ import { GROUP_REACTION_MESSAGE_ROWS } from './group-reaction.js'
 import { GROUP_CONTINUITY_MESSAGE_ROWS } from './group-continuity.js'
 import { WEB_ACCESS_MESSAGE_ROWS } from './web-access.js'
 import { MARKET_TAXONOMY_MESSAGE_ROWS } from './market-taxonomy.js'
+import { OPTIONAL_CONNECTION_MESSAGE_ROWS } from './optional-connections.ts'
 import { IM_CHANNELS_MESSAGE_ROWS } from './im-channels.js'
 import { CREDENTIAL_STORE_MESSAGE_ROWS } from './credential-store.js'
 import { BUNDLED_EXTENSIONS_MESSAGE_ROWS } from './bundled-extensions.js'
@@ -2504,6 +2505,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...WEB_ACCESS_MESSAGE_ROWS,
   ...MARKET_TAXONOMY_MESSAGE_ROWS,
   ...IM_CHANNELS_MESSAGE_ROWS,
+  ...OPTIONAL_CONNECTION_MESSAGE_ROWS,
   ...CREDENTIAL_STORE_MESSAGE_ROWS,
   ...BUNDLED_EXTENSIONS_MESSAGE_ROWS,
   ...SESSION_BROWSER_STOP_MESSAGE_ROWS,

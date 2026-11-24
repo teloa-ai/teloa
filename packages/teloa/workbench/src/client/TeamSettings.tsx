@@ -8,7 +8,13 @@ import { DisplaySettings } from './display/DisplaySettings.tsx'
 import { useKeyboard } from './shortcuts/use-shortcuts.ts'
 import { KeyboardSettings } from './shortcuts/ShortcutControls.tsx'
 import type { useWorkbenchDisplay } from './display/workbench-display.ts'
-import { isSettingsRoute, settingsSection } from './settings-route.ts'
+import { ConnectionSettingsStatus } from './conditional-settings/ConnectionSettingsStatus.tsx'
+import {
+  isSettingsRoute,
+  settingsSection,
+  optionalConnectionSections,
+  isOptionalConnectionSection,
+} from './settings-route.ts'
 import { directoryChoiceCopy } from './directory-choice-copy.ts'
 import shellCss from './SettingsShell.module.css'
 import type { useOwnerProfile } from './profile/use-owner-profile.ts'
@@ -213,9 +219,21 @@ export default function TeamSettings({
         },
         { id: 'credentials', label: t('credentialStore.title') },
         {
+          id: 'teloa-voice-service',
+          label: t(optionalConnectionSections['teloa-voice-service'].title),
+        },
+        {
           id: 'locations',
           label: t('workspaceSettings.title'),
           group: directoryChoiceCopy(locale, 'connections'),
+        },
+        {
+          id: 'teloa-im-channels',
+          label: t(optionalConnectionSections['teloa-im-channels'].title),
+        },
+        {
+          id: 'teloa-hardware-devices',
+          label: t(optionalConnectionSections['teloa-hardware-devices'].title),
         },
         { id: 'employee-integrations', label: employeeIntegrationSettingsTitle(locale) },
         { id: 'accounts', label: c('账号、模型与连接', 'Accounts, models and connections') },
@@ -263,6 +281,8 @@ export default function TeamSettings({
         <Suspense fallback={null}>
           <AboutSettings theme={theme} />
         </Suspense>
+      ) : isOptionalConnectionSection(tab) ? (
+        <ConnectionSettingsStatus section={tab} />
       ) : tab === 'approval-delegations' ? (
         <ApprovalDelegationSettings />
       ) : tab === 'employee-integrations' ? (

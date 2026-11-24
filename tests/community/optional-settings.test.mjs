@@ -147,18 +147,24 @@ test(
     )
     const requests = []
     page.on('request', (r) => requests.push(r.url()))
-    for (const query of [
-      '/#settings?section=teloa-hardware-devices',
-      '/#settings?section=teloa-voice-service',
-      '/?employeeComputer=sample-employee#settings',
+    await page.goto(f.base + '/#settings?section=general')
+    for (const [id, title, status] of [
+      ['teloa-hardware-devices', '硬件连接', '当前部署未启用硬件配对。'],
+      [
+        'teloa-voice-service',
+        '语音服务',
+        '当前部署未启用实时通话。语音输入可从对话框的麦克风打开。',
+      ],
+      ['teloa-im-channels', 'IM 通道', '当前部署未启用 IM 通道。'],
     ]) {
-      await page.goto(f.base + query)
-      await page.locator('#settings-entry-general[aria-current="page"]').waitFor()
-      assert.equal(
-        await page.getByRole('button', { name: /管理设备|授权并开始配对|申请接管/ }).count(),
-        0,
-      )
-      assert.equal(await page.getByRole('combobox', { name: '播报厂商' }).count(), 0)
+      await page.locator('#settings-entry-' + id).click()
+      const region = page.getByRole('region', { name: title, exact: true })
+      await region.getByText(status, { exact: true }).waitFor()
+      assert.equal(new URL(page.url()).hash, '#settings?section=' + id)
+      await page.reload()
+      await page.locator('#settings-entry-' + id + '[aria-current="page"]').waitFor()
+      await region.getByText(status, { exact: true }).waitFor()
+      assert.equal(await region.locator('input,select,button').count(), 0)
     }
     await page.locator('#settings-entry-plugins').click()
     await page.getByRole('region', { name: '组件状态' }).waitFor()
@@ -166,7 +172,9 @@ test(
     const serviceRequests = requests
       .map((address) => new URL(address).pathname)
       .filter((path) =>
-        /(?:hardware|devices\/direct|employee-computer|voice-service|usb-pairing)/.test(path),
+        /(?:hardware|devices\/|im\/(?:channels|pairing|bindings|groups)|employee-computer|voice-service|usb-pairing)/.test(
+          path,
+        ),
       )
     assert.deepEqual(foreign, [])
     assert.deepEqual(serviceRequests, [])

@@ -1,5 +1,21 @@
+export const optionalConnectionSections = {
+  'teloa-voice-service': {
+    title: 'optionalConnection.voice.title',
+    status: 'optionalConnection.voice.status',
+  },
+  'teloa-im-channels': { title: 'imChannels.title', status: 'optionalConnection.im.status' },
+  'teloa-hardware-devices': {
+    title: 'optionalConnection.hardware.title',
+    status: 'optionalConnection.hardware.status',
+  },
+} as const
+export type OptionalConnectionSection = keyof typeof optionalConnectionSections
+export function isOptionalConnectionSection(id: string): id is OptionalConnectionSection {
+  return Object.hasOwn(optionalConnectionSections, id)
+}
 export const isSettingsRoute = (hash: string) => /^#settings(?:\?|$)/u.test(hash)
 const sections = new Set([
+  ...Object.keys(optionalConnectionSections),
   'plugins',
   'extensions',
   'general',

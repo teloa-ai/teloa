@@ -59,6 +59,8 @@
   "C08": [
     "conversation/DialogueMaterialSources.tsx",
     "voice/AssistantVoiceMessage.tsx",
+    "conditional-settings/ConnectionSettingsStatus.tsx",
+    { "sourceOnly": "conditional-settings/ImChannelsSettingsPage.tsx" },
     "models/ExecutionDiagnostics.tsx",
     "diagnostics/DiagnosticDownloadButton.tsx"
   ],
@@ -206,6 +208,8 @@
   "S08": ["market-categories/MarketCategorySettings.tsx", "market-categories/MarketFilterBar.tsx"],
   "S09": [
     "voice/AssistantVoiceMessage.tsx",
+    "conditional-settings/ConnectionSettingsStatus.tsx",
+    { "sourceOnly": "conditional-settings/ImChannelsSettingsPage.tsx" },
     {
       "sourceOnly": "conditional-settings/HardwareDevicesSettings.tsx"
     },
