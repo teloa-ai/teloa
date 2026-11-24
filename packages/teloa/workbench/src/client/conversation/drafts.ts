@@ -1,3 +1,4 @@
+import { forgetFileDrafts } from './attachments/draft-files.ts'
 import { useSyncExternalStore } from 'react'
 
 const cached = new Map<string, string>()
@@ -35,6 +36,7 @@ export function saveDraft(scope: string, id: string, surface: Surface, value: st
   return !temporary.has(key)
 }
 export function forgetDrafts(scope: string) {
+  void forgetFileDrafts(scope)
   const selected = prefix(scope)
   for (const key of cached.keys()) if (key.startsWith(selected)) cached.delete(key)
   for (const key of temporary) if (key.startsWith(selected)) temporary.delete(key)

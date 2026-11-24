@@ -12,6 +12,8 @@ import { teamRequest, TeamRequestError as ApiError } from '../teams-client.ts'
 import { submitAssistantText } from './submit-text.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 import { useBusinessRead } from '../business/read.tsx'
+import { forgetSentFiles } from './attachments/draft-files.ts'
+import { useMessageFiles } from './attachments/use-message-files.ts'
 import { readDraft, saveDraft, useFullDraft } from './drafts.ts'
 
 type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
@@ -19,6 +21,8 @@ interface DraftRequest {
   requestId: string
   text: string
   grantId?: string
+  fileRequestIds?: string[]
+  fileNames?: { id: string; name: string }[]
   contextRevision?: number
 }
 interface Selection {
@@ -79,6 +83,11 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const atHome = useRef(home)
   atHome.current = home
   const pending = useRef<DraftRequest>()
+  const [fileReview, setFileReview] = useState<{
+    requestId: string
+    files: { id: string; name: string }[]
+    state: 'changed' | 'checking' | 'missing'
+  } | null>(null)
   const key = (id: string) => 'teloa:pending:' + scope + ':' + id
   const clear = useCallback(() => {
     row.current = undefined
@@ -96,6 +105,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setState('')
     setArchived(false)
     setExecutionReason(null)
+    setFileReview(null)
     setSending(false)
   }, [])
   const fail = (reason: unknown) => {
@@ -103,6 +113,67 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       clear()
       sessionLost()
     } else setError(reason instanceof Error ? reason.message : 'request_failed')
+  }
+  const messageFiles = useMessageFiles(scope, id, fail)
+  async function settle(conversation: string, input: DraftRequest) {
+    await forgetSentFiles(scope, conversation, input.fileRequestIds ?? [])
+    if (row.current?.id === conversation && pending.current?.requestId !== input.requestId) return
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(key(conversation)) ?? 'null')
+      if (stored && stored.requestId !== input.requestId) return
+      sessionStorage.removeItem(key(conversation))
+    } catch {
+      /* The in-memory receipt still applies in this tab. */
+    }
+    if (readDraft(scope, conversation, 'full').trim() === input.text)
+      saveDraft(scope, conversation, 'full', '')
+    if (row.current?.id === conversation) {
+      pending.current = undefined
+      setFileReview(null)
+    }
+  }
+  async function checkFileReceipt() {
+    const original = pending.current,
+      current = row.current
+    if (!original?.fileRequestIds || !current) return
+    const review = { requestId: original.requestId, files: original.fileNames ?? [] }
+    setFileReview({ ...review, state: 'checking' })
+    try {
+      const receipt = await api<{ text: string; fileRequestIds: string[] }>(
+        '/conversations/' + current.id + '/message-requests/' + original.requestId,
+      )
+      if (row.current !== current || pending.current !== original) return
+      if (
+        receipt.text !== original.text ||
+        JSON.stringify(receipt.fileRequestIds) !== JSON.stringify(original.fileRequestIds)
+      )
+        throw Error('request_conflict')
+      await settle(current.id, original)
+    } catch (reason) {
+      if (row.current !== current || pending.current !== original) return
+      if (reason instanceof ApiError && reason.status === 404)
+        setFileReview({ ...review, state: 'missing' })
+      else {
+        setFileReview({ ...review, state: 'changed' })
+        fail(reason)
+      }
+    }
+  }
+  function keepCurrentDraft() {
+    const current = row.current
+    if (
+      !current ||
+      fileReview?.state !== 'missing' ||
+      pending.current?.requestId !== fileReview.requestId
+    )
+      return
+    try {
+      sessionStorage.removeItem(key(current.id))
+    } catch {
+      /* This tab still owns the draft. */
+    }
+    pending.current = undefined
+    setFileReview(null)
   }
   const refresh = async () => {
     const current = row.current
@@ -198,6 +269,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setState('')
     setArchived(false)
     setExecutionReason(null)
+    setFileReview(null)
     setSending(false)
     let carry: DraftRequest | undefined
     try {
@@ -208,6 +280,23 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     }
     pending.current = carry
     if (carry && !readDraft(scope, next, 'full')) saveDraft(scope, next, 'full', carry.text)
+    if (carry?.fileRequestIds?.length) {
+      const original = carry
+      void api<{ text: string; fileRequestIds: string[] }>(
+        '/conversations/' + next + '/message-requests/' + original.requestId,
+      )
+        .then(async (receipt) => {
+          if (row.current !== current || pending.current?.requestId !== original.requestId) return
+          if (
+            receipt.text === original.text &&
+            JSON.stringify(receipt.fileRequestIds) === JSON.stringify(original.fileRequestIds)
+          )
+            await settle(next, original)
+        })
+        .catch(() => {
+          /* With no receipt the original request remains available for an explicit retry. */
+        })
+    }
     feed.current?.watch([next])
     void refresh()
     void refreshWork().catch(fail)
@@ -371,15 +460,44 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const send = async (value = draft, grantId?: string) => {
     const current = row.current,
       text = value.trim()
-    if (!current || !text || sending || archived) return false
+    const fileRequestIds = messageFiles.fileDraft.files.map((f) => f.id)
+    if (
+      !current ||
+      (!text && !fileRequestIds.length) ||
+      !messageFiles.fileDraft.ready ||
+      sending ||
+      archived
+    )
+      return false
+    if (grantId && fileRequestIds.length) return false
+    const original = pending.current
+    if (
+      original?.fileRequestIds?.length &&
+      (original.text !== text ||
+        JSON.stringify(original.fileRequestIds) !== JSON.stringify(fileRequestIds))
+    ) {
+      await checkFileReceipt()
+      return false
+    }
     setError('')
     setSending(true)
     const input =
-      pending.current?.text === text && pending.current.grantId === grantId
+      pending.current?.text === text &&
+      pending.current.grantId === grantId &&
+      JSON.stringify(pending.current.fileRequestIds ?? []) === JSON.stringify(fileRequestIds)
         ? pending.current
         : {
             requestId: crypto.randomUUID(),
             text,
+            ...(fileRequestIds.length
+              ? {
+                  fileRequestIds,
+                  fileNames: messageFiles.fileDraft.files.map(({ id, file }) => ({
+                    id,
+                    name: file.name,
+                  })),
+                }
+              : {}),
             ...(grantId ? { grantId } : {}),
             ...(place.data ? { contextRevision: place.data.revision } : {}),
           }
@@ -401,23 +519,20 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           parameters: { text },
         })
         await refreshWork()
-      } else
+      } else {
+        const tickets = await messageFiles.tickets()
+        messageFiles.fileDraft.signal?.throwIfAborted()
         await submitAssistantText(current.id, {
+          ...(tickets.length ? { attachments: tickets } : {}),
           requestId: input.requestId,
           text,
           ...(input.contextRevision !== undefined
             ? { contextRevision: input.contextRevision }
             : {}),
         })
-      try {
-        sessionStorage.removeItem(key(current.id))
-      } catch {
-        /* Storage may be disabled. */
       }
+      await settle(current.id, input)
       if (row.current !== current) return true
-      pending.current = undefined
-      if (readDraft(scope, current.id, 'full').trim() === text)
-        saveDraft(scope, current.id, 'full', '')
       await refresh()
       return true
     } catch (reason) {
@@ -440,6 +555,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   }
   return {
     id,
+    ...messageFiles,
+    fileReview,
+    checkFileReceipt,
+    keepCurrentDraft,
     generation: selection.generation,
     directoryRevision,
     archived,

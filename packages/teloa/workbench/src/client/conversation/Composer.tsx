@@ -28,6 +28,9 @@ interface Props {
   change: (value: string) => void
   submit: (text: string) => void
   suggestion?: { anchor: string; text: string } | undefined
+  attachments?: React.ReactNode
+  onPasteFiles?: (files: File[]) => void
+  hasFiles?: boolean
   tools?: React.ReactNode
 }
 export function Composer(props: Props) {
@@ -73,7 +76,7 @@ export function Composer(props: Props) {
         if (!event || event.isComposing || event.shiftKey || !latest.current.enabled) return false
         event.preventDefault()
         const value = $getRoot().getTextContent()
-        if (value.trim()) latest.current.submit(value)
+        if (value.trim() || latest.current.hasFiles) latest.current.submit(value)
         return true
       },
       COMMAND_PRIORITY_HIGH,
@@ -103,7 +106,18 @@ export function Composer(props: Props) {
   const placeholder = words[props.hero ? 'placeholder.hero' : 'placeholder.default']
   return (
     <div className={clsx(css.root, props.hero && css.hero)}>
-      <div className={css.card} data-composer-card>
+      <div
+        className={css.card}
+        data-composer-card
+        onPasteCapture={(e) => {
+          if (props.enabled && props.onPasteFiles && e.clipboardData.files.length) {
+            e.preventDefault()
+            e.stopPropagation()
+            props.onPasteFiles(Array.from(e.clipboardData.files))
+          }
+        }}
+      >
+        {props.attachments}
         <DraftEditor
           classNames={css}
           editor={editor}
@@ -117,7 +131,7 @@ export function Composer(props: Props) {
           workspacePickerOpen={false}
           onWorkspaceKeyDown={() => {}}
           hint={null}
-          showPlaceholder={!props.text}
+          showPlaceholder={!props.text && !props.hasFiles}
         />
         <div className={css.row}>
           <div className={css.tools}>{props.tools}</div>
@@ -126,7 +140,7 @@ export function Composer(props: Props) {
               type="button"
               className={css.primary}
               aria-label={words['input.send']}
-              disabled={!props.enabled || !props.text.trim()}
+              disabled={!props.enabled || (!props.text.trim() && !props.hasFiles)}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => props.submit(props.text)}
             >

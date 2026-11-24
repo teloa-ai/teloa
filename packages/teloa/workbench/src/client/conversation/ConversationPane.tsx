@@ -16,6 +16,11 @@ import { authoringLink } from '../resource-drafts/links.ts'
 import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
 import { HomeComposerContext } from './HomeComposerContext.tsx'
 import { Button } from './primitives/Button.tsx'
+import {
+  AttachmentPicker,
+  DraftAttachments,
+  MessageAttachments,
+} from './attachments/AttachmentViews.tsx'
 import { MessageIconActions } from './MessageIconActions.tsx'
 import { formatMessageClock } from './message-clock.ts'
 import { useCalendarDay } from './use-calendar-day.ts'
@@ -37,6 +42,7 @@ function Row({
   time,
   latest,
   actions,
+  attachments,
 }: {
   id: string
   role: VisibleMessage['role']
@@ -45,6 +51,7 @@ function Row({
   time?: string
   latest?: boolean
   actions?: ReactNode
+  attachments?: VisibleMessage['attachments']
 }) {
   const { locale } = useI18n()
   return (
@@ -58,6 +65,7 @@ function Row({
       {role === 'user' ? (
         <div className={message.userRow}>
           <div className={message.userStack}>
+            {attachments?.length ? <MessageAttachments files={attachments} /> : null}
             <div className={message.bubble} data-message-body>
               {text}
             </div>
@@ -308,6 +316,7 @@ export function ConversationPane({
                               {(actions) => (
                                 <Row
                                   actions={actions}
+                                  attachments={item.attachments}
                                   id={item.id}
                                   role={item.role}
                                   text={item.body}
@@ -415,12 +424,18 @@ export function ConversationPane({
                       locale={locale}
                       enabled={
                         !!chat.id &&
+                        chat.fileDraft.ready &&
                         !chat.sending &&
                         !changingPlace &&
                         !!chat.place.data &&
                         (!chat.place.data.fixed || Boolean(chat.place.data.employee?.available))
                       }
                       hero={hero}
+                      hasFiles={!!chat.fileDraft.files.length}
+                      onPasteFiles={(files) => {
+                        void chat.addFiles(files)
+                      }}
+                      attachments={<DraftAttachments chat={chat} />}
                       suggestion={
                         chat.state === 'completed' || !chat.state ? chat.suggestion : undefined
                       }
@@ -428,6 +443,7 @@ export function ConversationPane({
                       change={chat.setDraft}
                       tools={
                         <>
+                          <AttachmentPicker chat={chat} />
                           {home && chat.id && <SideLauncher />}
                           {chat.id && chat.place.data && !chat.place.data.fixed && (
                             <AssistantVoiceMessage
@@ -464,7 +480,11 @@ export function ConversationPane({
                               )}
                               <Button
                                 variant="ghost"
-                                disabled={!chat.draft.trim() || chat.sending}
+                                disabled={
+                                  !chat.draft.trim() ||
+                                  chat.sending ||
+                                  !!chat.fileDraft.files.length
+                                }
                                 onClick={() => void submit(chat.draft, grant.id)}
                               >
                                 {t('home.action.newTask')}

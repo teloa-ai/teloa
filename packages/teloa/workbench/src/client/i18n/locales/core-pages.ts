@@ -42,6 +42,7 @@ import { EMPLOYEE_PROFILE_ROWS } from './employee-profiles.ts'
 import { OWNER_PROFILE_ROWS } from './owner-profile.ts'
 import { TEAM_PRESENTATION_ROWS } from './team-presentation.ts'
 import { TERMINAL_ROWS } from './terminals.ts'
+import { MESSAGE_FILE_ROWS } from './message-files.ts'
 import { COMPANION_ROWS } from './companion.ts'
 import { NODE_ENROLLMENT_ROWS } from './node-enrollment.ts'
 import { EXECUTION_ENVIRONMENT_ROWS } from './execution-environments.ts'
@@ -2285,6 +2286,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...TEAM_PRESENTATION_ROWS,
   ...TERMINAL_ROWS,
   ...NODE_ENROLLMENT_ROWS,
+  ...MESSAGE_FILE_ROWS,
   ...COMPANION_ROWS,
   [
     'companion.show',

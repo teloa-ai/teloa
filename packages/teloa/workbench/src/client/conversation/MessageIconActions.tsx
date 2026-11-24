@@ -59,11 +59,13 @@ export function MessageIconActions({
       data-clock={clock}
     >
       {clock === 'start' ? clockEl : null}
-      <Tooltip label={label} side="bottom">
-        <button type="button" className={css.action} aria-label={label} onClick={onCopy}>
-          {copied ? <IconCheckOutlineRegular /> : <IconCopyOutlineRegular />}
-        </button>
-      </Tooltip>
+      {text.length > 0 && (
+        <Tooltip label={label} side="bottom">
+          <button type="button" className={css.action} aria-label={label} onClick={onCopy}>
+            {copied ? <IconCheckOutlineRegular /> : <IconCopyOutlineRegular />}
+          </button>
+        </Tooltip>
+      )}
       {extraActions}
       {clock === 'end' ? <span className={css.endInfo}>{clockEl}</span> : null}
     </div>
