@@ -63,6 +63,7 @@ export interface TaskDirectoryRow extends WorkDirectoryRow {
   executionId: string | null
 }
 export interface PlanDirectoryRow extends WorkDirectoryRow {
+  assigneeRevision: number
   timezone: string | null
   state: 'active' | 'paused'
   versionId: string

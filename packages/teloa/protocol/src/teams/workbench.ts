@@ -74,6 +74,7 @@ export interface TeamReadiness {
     enabled: boolean
     missing: string[]
     bindings: Record<string, string>
+    assigneeRevision?: number
     inheritedModelId?: string
     skillEditionId?: string
   }[]

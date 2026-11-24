@@ -32,8 +32,8 @@ export const tasks = `SELECT t.id,t.title,t.state,d.id AS "teamId",d.name AS "te
 export const plans = `SELECT r.id,v.definition->>'title' AS title,d.id AS "teamId",d.name AS "teamName",w.id AS workspace,w.owner_id AS owner,r.id AS "planId",
    CASE WHEN r.enabled THEN 'active' ELSE 'paused' END AS state,v.id AS "versionId",v.version,v.definition->>'description' AS description,
    v.definition->'definition'->>'trigger' AS trigger,v.definition->'definition'->>'schedule' AS schedule,s.timezone,
-   period.opened_at AS "enabledAt",period.closed_at AS "pausedAt",date_trunc('milliseconds',COALESCE(period.closed_at,period.opened_at,prep.created_at)) AS "updatedAt",
-   person.id AS "employeeId",person.name AS "employeeName",template.id AS "templateId",template.version AS "templateVersionId",template.title AS "templateTitle",
+   period.opened_at AS "enabledAt",period.closed_at AS "pausedAt",date_trunc('milliseconds',GREATEST(period.closed_at,period.opened_at,prep.created_at,person.changed_at)) AS "updatedAt",
+   person.employee_id AS "employeeId",person.name AS "employeeName",person.revision AS "assigneeRevision",template.id AS "templateId",template.version AS "templateVersionId",template.title AS "templateTitle",
    (SELECT count(*)::int FROM work_assignments a WHERE a.plan_id=r.id) AS "taskCount",
    (SELECT count(*)::int FROM work_plan_inputs i WHERE i.plan_id=r.id AND i.outcome='optional') AS "optionalCount",
    CASE WHEN r.enabled THEN 0 ELSE 1 END AS rank
@@ -41,10 +41,7 @@ export const plans = `SELECT r.id,v.definition->>'title' AS title,d.id AS "teamI
   JOIN team_preparations prep ON prep.id=r.preparation_id
   LEFT JOIN work_plan_schedules s ON s.plan_id=r.id
   LEFT JOIN LATERAL (SELECT opened_at,closed_at FROM team_resource_enabled_periods WHERE resource_id=r.id ORDER BY opened_at DESC LIMIT 1) period ON true
-  LEFT JOIN LATERAL (SELECT e.id,e.name FROM jsonb_array_elements(v.definition->'dependencies') ref JOIN team_versions linked ON
-     (linked.source,linked.kind,linked.resource_key,linked.version)=(ref->'resource'->>'source',ref->'resource'->>'kind',ref->'resource'->>'key',ref->'resource'->>'version')
-     JOIN team_resources adopted ON adopted.version_id=linked.id AND adopted.team_id=r.team_id JOIN team_employees e ON e.resource_id=adopted.id
-     WHERE ref->>'name'=v.definition->'definition'->>'employee') person ON true
+  LEFT JOIN team_plan_assignees person ON person.plan_id=r.id AND person.team_id=r.team_id
   LEFT JOIN LATERAL (SELECT adopted.id,linked.id AS version,linked.definition->>'title' AS title FROM jsonb_array_elements(v.definition->'dependencies') ref JOIN team_versions linked ON
      (linked.source,linked.kind,linked.resource_key,linked.version)=(ref->'resource'->>'source',ref->'resource'->>'kind',ref->'resource'->>'key',ref->'resource'->>'version')
      JOIN team_resources adopted ON adopted.version_id=linked.id AND adopted.team_id=r.team_id WHERE ref->>'name'=v.definition->'definition'->>'template') template ON true

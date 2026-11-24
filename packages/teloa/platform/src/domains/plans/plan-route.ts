@@ -60,8 +60,9 @@ export async function planRoute(
     throw new HttpError(409, 'plan_dependency_missing')
   const person = (
     await client.query<{ id: string; status: string }>(
-      'SELECT id,status FROM team_employees WHERE team_id=$1 AND resource_id=$2 FOR SHARE',
-      [teamId, employee.id],
+      `SELECT p.id,p.status FROM team_plan_assignees a JOIN team_employees p ON p.id=a.employee_id AND p.team_id=a.team_id
+       WHERE a.team_id=$1 AND a.plan_id=$2 FOR SHARE OF p`,
+      [teamId, planId],
     )
   ).rows[0]
   if (!person) throw new HttpError(409, 'plan_employee_missing')

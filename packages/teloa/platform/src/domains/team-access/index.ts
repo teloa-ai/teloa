@@ -70,14 +70,7 @@ export const teamAccessPlugin = {
         const owner = await ctx.identity.require(request),
           input = enabledInput.safeParse(await jsonBody(request))
         if (!input.success) throw new HttpError(400, 'invalid_resource_state')
-        return access.enabled(
-          owner,
-          params.team!,
-          params.id!,
-          input.data.enabled,
-          input.data.timezone,
-          input.data.initialTimezone,
-        )
+        return access.enabled(owner, params.team!, params.id!, input.data)
       },
     )
     ctx.http.route(

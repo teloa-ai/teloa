@@ -6,6 +6,7 @@ import {
   type TeamResource,
   type AccountDescriptor,
   type McpToolIdentity,
+  type ResourceEnabledInput,
 } from '@teloa/protocol'
 import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
@@ -234,6 +235,18 @@ export class TeamAccess {
     await requireTeam(client, owner, teamId)
     const list = await this.resources.adopted(client, teamId)
     const entries = new Map(list.map((r) => [versionKey(r.resource), r]))
+    const byId = new Map(list.map((r) => [r.id, r]))
+    const handoffs = new Map(
+      (
+        await client.query<{ plan_id: string; resource_id: string; revision: number }>(
+          `SELECT DISTINCT ON (h.plan_id) h.plan_id,e.resource_id,h.revision
+           FROM work_plan_handoffs h JOIN team_resources p ON p.id=h.plan_id
+           JOIN team_employees e ON e.id=h.employee_id AND e.team_id=p.team_id
+           WHERE p.team_id=$1 ORDER BY h.plan_id,h.revision DESC`,
+          [teamId],
+        )
+      ).rows.map((row) => [row.plan_id, row]),
+    )
     const results = await client.query<{
       resource_id: string
       kind: Kind
@@ -317,8 +330,14 @@ export class TeamAccess {
       )
         missing.add('skill:directory')
       for (const dep of row.resource.dependencies.filter((d) => d.required)) {
-        const key = versionKey(dep.resource),
-          entry = entries.get(key)
+        const handoff =
+          row.resource.kind === 'plan' && dep.name === row.resource.definition.employee
+            ? handoffs.get(row.id)
+            : undefined
+        const entry = handoff
+          ? byId.get(handoff.resource_id)
+          : entries.get(versionKey(dep.resource))
+        const key = versionKey(entry?.resource ?? dep.resource)
         if (!entry || reasons(entry, new Set([...trail, row.id])).length)
           missing.add('dependency:' + key)
         if (
@@ -346,6 +365,7 @@ export class TeamAccess {
           ...Object.fromEntries(bindings.get(row.id) ?? []),
           ...(explicitModels.has(row.id) ? { model: explicitModels.get(row.id)! } : {}),
         },
+        ...(handoffs.has(row.id) ? { assigneeRevision: handoffs.get(row.id)!.revision } : {}),
         ...(inheritedModel(row) ? { inheritedModelId: inheritedModel(row)! } : {}),
         ...(directories.has(row.id) ? { skillEditionId: directories.get(row.id)! } : {}),
       })),
@@ -384,63 +404,63 @@ export class TeamAccess {
       return ready
     })
   }
-  async enabled(
+  enabled(owner: TeamScope, teamId: string, id: string, input: ResourceEnabledInput) {
+    return this.db.transaction((client) => this.setEnabledIn(client, owner, teamId, id, input))
+  }
+  async setEnabledIn(
+    client: PoolClient,
     owner: TeamScope,
     teamId: string,
     id: string,
-    enable: boolean,
-    timezone?: string,
-    initialTimezone?: string,
+    { enabled: enable, timezone, initialTimezone, expectedAssigneeRevision }: ResourceEnabledInput,
   ) {
-    return this.db.transaction(async (client) => {
-      const r = await this.resource(client, owner, teamId, id)
-      if (!['employee-template', 'plan'].includes(r.kind))
-        throw new HttpError(409, 'resource_has_no_lifecycle')
-      if (
-        enable &&
-        (await this.inspect(client, owner, teamId)).resources.find((x) => x.id === id)?.missing
-          .length
-      )
-        throw new HttpError(409, 'resource_not_ready')
-      const changed = await client.query(
-        'UPDATE team_resources SET enabled=$2 WHERE id=$1 AND enabled<>$2',
-        [id, enable],
-      )
-      if (changed.rowCount) {
-        if (enable)
-          await client.query('INSERT INTO team_resource_enabled_periods(resource_id) VALUES($1)', [
-            id,
-          ])
-        else
-          await client.query(
-            'UPDATE team_resource_enabled_periods SET closed_at=clock_timestamp() WHERE resource_id=$1 AND closed_at IS NULL',
-            [id],
-          )
-      }
-      if (r.kind === 'employee-template') {
-        const employee = (
-          await client.query<{ id: string }>(
-            'UPDATE team_employees SET status=$2 WHERE resource_id=$1 AND status<>$2 RETURNING id',
-            [id, enable ? 'active' : 'paused'],
-          )
-        ).rows[0]
-        if (employee && !enable) await this.employeePaused(client, owner, employee.id)
-      }
-      const cadenceChanged =
-        r.kind === 'plan' &&
-        r.definition.trigger === 'schedule' &&
-        (await configurePlanSchedule(
-          client,
+    const r = await this.resource(client, owner, teamId, id)
+    if (!['employee-template', 'plan'].includes(r.kind))
+      throw new HttpError(409, 'resource_has_no_lifecycle')
+    if (enable) {
+      const item = (await this.inspect(client, owner, teamId)).resources.find((x) => x.id === id)
+      if (r.kind === 'plan' && (item?.assigneeRevision ?? 0) !== (expectedAssigneeRevision ?? 0))
+        throw new HttpError(409, 'plan_assignee_changed')
+      if (item?.missing.length) throw new HttpError(409, 'resource_not_ready')
+    }
+    const changed = await client.query(
+      'UPDATE team_resources SET enabled=$2 WHERE id=$1 AND enabled<>$2',
+      [id, enable],
+    )
+    if (changed.rowCount) {
+      if (enable)
+        await client.query('INSERT INTO team_resource_enabled_periods(resource_id) VALUES($1)', [
           id,
-          r.definition.schedule!,
-          enable,
-          timezone,
-          initialTimezone,
-        ))
-      if (r.kind === 'plan' && (changed.rowCount || cadenceChanged))
-        await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
-      return { id, enabled: enable }
-    })
+        ])
+      else
+        await client.query(
+          'UPDATE team_resource_enabled_periods SET closed_at=clock_timestamp() WHERE resource_id=$1 AND closed_at IS NULL',
+          [id],
+        )
+    }
+    if (r.kind === 'employee-template') {
+      const employee = (
+        await client.query<{ id: string }>(
+          'UPDATE team_employees SET status=$2 WHERE resource_id=$1 AND status<>$2 RETURNING id',
+          [id, enable ? 'active' : 'paused'],
+        )
+      ).rows[0]
+      if (employee && !enable) await this.employeePaused(client, owner, employee.id)
+    }
+    const cadenceChanged =
+      r.kind === 'plan' &&
+      r.definition.trigger === 'schedule' &&
+      (await configurePlanSchedule(
+        client,
+        id,
+        r.definition.schedule!,
+        enable,
+        timezone,
+        initialTimezone,
+      ))
+    if (r.kind === 'plan' && (changed.rowCount || cadenceChanged))
+      await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
+    return { id, enabled: enable }
   }
   private async assigned(
     client: PoolClient,

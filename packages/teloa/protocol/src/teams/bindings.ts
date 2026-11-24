@@ -67,4 +67,6 @@ export const enabledInput = z.strictObject({
   enabled: z.boolean(),
   timezone: zone.optional(),
   initialTimezone: zone.optional(),
+  expectedAssigneeRevision: z.int().nonnegative().optional(),
 })
+export type ResourceEnabledInput = z.infer<typeof enabledInput>

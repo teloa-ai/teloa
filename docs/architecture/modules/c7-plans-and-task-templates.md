@@ -30,6 +30,10 @@
 
 例如，持续计划周一启用，来源乙周三接入。乙周二已符合条件的告警会入库，等用户选择是否补办。另一条告警虽在周二创建，周四才首次符合条件，按当前分诊规则办理。接入乙不改变来源甲的进度。乙日后断线重连也沿用乙原有的生效范围和同步进度。[C8 来源同步](c8-business-data/sources-and-sync.md) · [确认记录](../../../openspec/changes/archive/2026-11-20-confirm-soc-offline-package-and-source-onboarding/design.md#决策记录)
 
+## 交接负责员工
+
+本人可以在正式团队的计划详情选择本团队另一位在岗员工，填写交接说明。保存时平台登记双方、说明和交接版本，并暂停后续触发。本人核对接任员工的账号、模型和计划依赖后，可恢复这版计划。每次新派活都检查接任员工自己的资料授权。已经派出的任务保留原经办人，团队包仍引用原有员工模板。[员工交接与退役](c2-employees-and-templates.md) · [交接验收](../../../openspec/changes/migrate-workbench-interface/evidence/plan-handoffs.md)
+
 ## 派出的任务与执行记录
 
 持续计划引用任务模板，派出的任务固定使用派发时的模板版本。验收标准来自模板，验收方式在派活时确定。通知和自动提额上限沿用既有计划设置。[产品 2.19](../../product/concepts/resources-and-versions.md#219-复核时补的词73) · [C5 验收](c5-tasks-and-handoffs.md) · [额度规则](../core/b3-execution/quotas-and-limits.md)

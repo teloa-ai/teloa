@@ -4,6 +4,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { PlanQuotaSettings } from './WorkBudgetPanel.tsx'
+import { PlanHandoff } from './PlanHandoff.tsx'
 import { PlanCatchupPanel } from './PlanCatchupPanel.tsx'
 import { PlanScheduleHistory } from './PlanScheduleHistory.tsx'
 import { PlanScheduleSummary } from './PlanScheduleSummary.tsx'
@@ -38,6 +39,7 @@ export function PlanDetail({
     try {
       await teamRequest('/api/teams/' + plan.teamId + '/resources/' + plan.id + '/enabled', 'PUT', {
         enabled,
+        expectedAssigneeRevision: plan.assigneeRevision,
         ...(plan.trigger === 'schedule' ? { timezone: zone } : {}),
       })
       setZone(null)
@@ -126,6 +128,15 @@ export function PlanDetail({
         </a>
       </div>
       {error && <p role="alert">{error}</p>}
+      {plan.employeeId && (
+        <PlanHandoff
+          key={plan.id}
+          plan={plan}
+          revision={revision}
+          session={session}
+          refresh={refresh}
+        />
+      )}
       <details>
         <summary>{t('quota.plan')}</summary>
         <PlanQuotaSettings team={plan.teamId} plan={plan.id} />

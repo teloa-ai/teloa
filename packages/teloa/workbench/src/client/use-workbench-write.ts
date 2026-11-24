@@ -11,6 +11,7 @@ export function useWorkbenchWrite(
     | 'conversation-task'
     | 'employee-dialogue'
     | 'employee-profile'
+    | 'plan-handoff'
     | 'conversation'
     | 'group-reply-draft'
     | 'group'

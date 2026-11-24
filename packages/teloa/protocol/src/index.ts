@@ -93,6 +93,7 @@ export { assistantMessageInput } from './workbench/messages.ts'
 export * from './workbench/approval-delegations.ts'
 export * from './teams/resource-drafts.ts'
 export * from './teams/presentation.ts'
+export * from './records/plan-handoffs.ts'
 export * from './teams/market-categories.ts'
 export * from './workbench/diagnostic-copy.ts'
 export {
@@ -142,6 +143,7 @@ export {
   accountDescriptor,
   employeeGrant,
   enabledInput,
+  type ResourceEnabledInput,
   type AccountDescriptor,
 } from './teams/bindings.ts'
 export { applicationReady } from './teams/workbench.ts'

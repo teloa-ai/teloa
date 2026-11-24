@@ -51,8 +51,15 @@ export class RecordPlans {
       fact.recordTypeId,
       fact.sourceId,
     )
-    const employees = new Map(memberships.map((e) => [e.resource_id, e]))
-    const assets = new Map(resources.map((row) => [versionKey(row.resource), row]))
+    const employees = new Map(memberships.map((e) => [e.id, e]))
+    const assignees = new Map(
+      (
+        await client.query<{ plan_id: string; employee_id: string }>(
+          'SELECT plan_id,employee_id FROM team_plan_assignees WHERE team_id=$1 AND employee_id IS NOT NULL',
+          [team],
+        )
+      ).rows.map((r) => [r.plan_id, r.employee_id]),
+    )
     const choices = new Map<string, AssignmentAction['assignees']>()
     for (const row of resources) {
       const plan = row.resource
@@ -62,9 +69,8 @@ export class RecordPlans {
         !plan.dependencies.some((d) => versionKey(d.resource) === versionKey(recordType.resource))
       )
         continue
-      const employee = plan.dependencies.find((d) => d.name === plan.definition.employee)?.resource
       const template = plan.dependencies.find((d) => d.name === plan.definition.template)?.resource
-      const actor = employee && employees.get(assets.get(versionKey(employee))?.id ?? '')
+      const actor = employees.get(assignees.get(row.id) ?? '')
       if (!actor || !template) continue
       const key = versionKey(template),
         options = choices.get(key) ?? []

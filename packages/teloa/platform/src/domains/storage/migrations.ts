@@ -1,3 +1,4 @@
+import { planHandoffSchema } from './plan-handoffs.ts'
 import { groupReplyDraftSchema } from './group-reply-drafts.ts'
 import type { PoolClient } from 'pg'
 import { externalWorkSchema } from './external-work.ts'
@@ -952,6 +953,7 @@ const migrations = [
    CREATE INDEX work_plan_latest_occurrence ON work_plan_occurrences(plan_id,scheduled_at DESC,id DESC);
    CREATE INDEX work_plan_latest_skip ON work_plan_occurrences(plan_id,scheduled_at DESC,id DESC) WHERE state='skipped';`,
   employeeProfileSchema,
+  planHandoffSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

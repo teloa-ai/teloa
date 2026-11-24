@@ -455,6 +455,9 @@ export default function TeamDirectory({
                     onClick={() =>
                       void mutate(prefix + '/resources/' + r.id + '/enabled', 'PUT', {
                         enabled: !r.enabled,
+                        ...(r.assigneeRevision
+                          ? { expectedAssigneeRevision: r.assigneeRevision }
+                          : {}),
                         ...(r.kind === 'plan' && !r.enabled
                           ? { initialTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone }
                           : {}),

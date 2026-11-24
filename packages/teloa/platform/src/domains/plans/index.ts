@@ -2,6 +2,7 @@ import type { Context } from 'cordis'
 import { versionKey, recordAssignment, reviewMethod } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
+import { mountPlanHandoffs } from './handoffs.ts'
 import { RecordPlans } from './record-plans.ts'
 import { dispatchScheduledWork } from './scheduled-dispatch.ts'
 import { readPlanOccurrences, readScheduleSummary } from '../plan-schedules/index.ts'
@@ -11,6 +12,7 @@ export const plansPlugin = {
     'database',
     'businessRecords',
     'teamResources',
+    'teamAccess',
     'assignments',
     'recordVisibility',
     'identity',
@@ -48,6 +50,7 @@ export const plansPlugin = {
       return plans.manual(owner, params.team!, typed.data)
     })
     const path = '/api/teams/:team/plans/:plan'
+    mountPlanHandoffs(ctx, path + '/handoffs')
     ctx.http.route(ctx, 'GET', path + '/schedule', async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
       if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
