@@ -6,6 +6,7 @@ import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { PlanQuotaSettings } from './WorkBudgetPanel.tsx'
 import { PlanCatchupPanel } from './PlanCatchupPanel.tsx'
 import { PlanScheduleHistory } from './PlanScheduleHistory.tsx'
+import { PlanScheduleSummary } from './PlanScheduleSummary.tsx'
 import { directoryLink } from './directory-route.ts'
 import css from './TaskPage.module.css'
 export function PlanDetail({
@@ -130,7 +131,10 @@ export function PlanDetail({
         <PlanQuotaSettings team={plan.teamId} plan={plan.id} />
       </details>
       {plan.trigger === 'schedule' ? (
-        <PlanScheduleHistory key={plan.id} plan={plan} revision={revision} />
+        <>
+          <PlanScheduleSummary plan={plan} revision={revision} />
+          <PlanScheduleHistory key={plan.id} plan={plan} revision={revision} />
+        </>
       ) : (
         <PlanCatchupPanel plan={plan} revision={revision} refresh={refresh} session={session} />
       )}

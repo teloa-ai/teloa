@@ -121,6 +121,10 @@ test(
     )
     assert.equal(busy.items.filter((o) => o.state === 'queued').length, 1)
     assert.equal((await list()).tasks.length, 1)
+    const summary = await json('GET', root + '/plans/' + plan.id + '/schedule')
+    assert.ok(summary.latest)
+    assert.equal(summary.lastSkipped.reason, 'coalesced')
+    assert.ok(busy.items.some((item) => item.taskId === first.taskId))
     const { workflow_id, run_id } = (
       await ctx.database.pool.query(
         'SELECT workflow_id,run_id FROM work_plan_occurrences WHERE id=$1',

@@ -16,6 +16,11 @@ const statusLabels = {
   assigned_employee_paused: 'work.cadence.employeePaused',
   coalesced: 'work.cadence.coalesced',
 } as const
+export function occurrenceStatusLabel(item: PlanOccurrencePage['items'][number]) {
+  return (
+    statusLabels[(item.reason ?? item.state) as keyof typeof statusLabels] ?? statusLabels.skipped
+  )
+}
 export function PlanScheduleHistory({
   plan,
   revision,
@@ -41,10 +46,6 @@ export function PlanScheduleHistory({
       <h3>{t('work.planActivity')}</h3>
       {runs.data ? (
         <>
-          {runs.data.problem && <p role="alert">{t('work.cadence.invalid')}</p>}
-          {!runs.data.applied && plan.state === 'active' && (
-            <p role="status">{t('work.cadence.pending')}</p>
-          )}
           <ul className={css.items}>
             {runs.data.items.map((item) => (
               <li key={item.id}>
@@ -55,10 +56,7 @@ export function PlanScheduleHistory({
                   <> · {t('work.cadence.clockGap', { count: item.missedCount })}</>
                 )}
                 {' · '}
-                {t(
-                  statusLabels[(item.reason ?? item.state) as keyof typeof statusLabels] ??
-                    statusLabels.skipped,
-                )}
+                {t(occurrenceStatusLabel(item))}
                 {item.taskId && (
                   <>
                     {' '}

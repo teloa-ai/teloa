@@ -4,7 +4,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
 import { RecordPlans } from './record-plans.ts'
 import { dispatchScheduledWork } from './scheduled-dispatch.ts'
-import { readPlanOccurrences } from '../plan-schedules/index.ts'
+import { readPlanOccurrences, readScheduleSummary } from '../plan-schedules/index.ts'
 
 export const plansPlugin = {
   inject: [
@@ -48,6 +48,13 @@ export const plansPlugin = {
       return plans.manual(owner, params.team!, typed.data)
     })
     const path = '/api/teams/:team/plans/:plan'
+    ctx.http.route(ctx, 'GET', path + '/schedule', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      return ctx.database.transaction((client) =>
+        readScheduleSummary(client, owner, params.team!, params.plan!),
+      )
+    })
     ctx.http.route(ctx, 'GET', path + '/occurrences', async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction((client) =>

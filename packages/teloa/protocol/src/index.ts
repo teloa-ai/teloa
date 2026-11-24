@@ -82,6 +82,7 @@ export {
   type DirectWorkBrief,
   type PlanOccurrence,
   type PlanOccurrencePage,
+  type PlanScheduleSummary,
   type ReviewMethod,
 } from './records/assignments.ts'
 export type { DeploymentSession, DeploymentRelease, Workspace } from './workbench/session.ts'

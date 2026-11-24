@@ -65,6 +65,10 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 
 2026-11-24，落实[产品 3.1、3.2](../../../docs/product/user-workflows.md#31-我想)及[任务归属和验收方](../../../docs/product/review/task-acceptance.md)。员工和助手沿用同一份任务、版本和本人验收契约。首次交办分别记录业务归属和本人选择的私人环境，由配对的 Node 领取确认的工作简报。源消息的链接供本人回查，团队成员继续按各自权限阅读。退回后是否开放重新选环境已交用户决定。
 
+## 已生效计划的排期核对
+
+2026-11-24，落实 [W06 计划详情](../../../docs/architecture/entrypoints/workbench-migration/work.md#w06)。可信 Worker 读取 Temporal 为当前计划修订返回的时点，平台只向本人展示仍有效的排期。读取在独立循环内完成，等待调度服务时释放业务库锁。交办、暂停以及在途任务各自沿用原流程。团队归档时的接活规则见[团队生命周期](../../../docs/teams/team-preparation.md#归档与恢复团队)。
+
 ## Migration Plan
 
 后续从 R01 已有任务开始。每批把可复测输入、实际接口、通过及失败分支、版本组合和结果写入对应验证记录。R05 通过后可交付安全运营闭环，R09 收正式版。各批详细验收在[总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)，待执行项在[任务清单](tasks.md)。升级和恢复演练适用于新架构产生的数据。

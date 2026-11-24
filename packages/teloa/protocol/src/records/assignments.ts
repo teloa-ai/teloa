@@ -50,6 +50,23 @@ export interface PlanOccurrencePage {
   })[]
   next: string | null
 }
+export interface PlanScheduleSummary {
+  state:
+    | 'scheduled'
+    | 'paused'
+    | 'team-archived'
+    | 'background-paused'
+    | 'pending'
+    | 'invalid'
+    | 'unverified'
+    | 'no-next'
+  asOf: string
+  checkedAt: string | null
+  timezone: string | null
+  nextAt: string | null
+  latest: PlanOccurrencePage['items'][number] | null
+  lastSkipped: PlanOccurrencePage['items'][number] | null
+}
 export type DirectWorkBrief = {
   id: string
   goal: string

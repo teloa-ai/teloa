@@ -22,7 +22,7 @@
     "work/handoffs/CrossTeamHandoffs.tsx",
     "work/TaskCompletion.tsx"
   ],
-  "W06": ["work/WorkDirectoryPage.tsx", "work/PlanDetail.tsx"],
+  "W06": ["work/WorkDirectoryPage.tsx", "work/PlanDetail.tsx", "work/PlanScheduleSummary.tsx"],
   "W07": ["work/PlanScheduleHistory.tsx", "work/PlanCatchupPanel.tsx"],
   "W08": ["integrations/EmployeeApiWorkPanel.tsx", "work/TaskDetail.tsx"],
   "W09": ["resource-drafts/TeamAuthoring.tsx", "resource-drafts/ReplyDraft.tsx"],

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import { recordOccurrence } from './occurrences.ts'
+import { occurrenceRows, recordOccurrence } from './occurrences.ts'
 import { checkClockWindow, type InspectClock } from './clock.ts'
+import { observeSchedule, type InspectSchedule } from './forecast.ts'
 export type { ClockWindow } from './clock.ts'
+export { readScheduleSummary } from './forecast.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { Database } from '../storage/index.ts'
@@ -37,7 +39,8 @@ export async function configurePlanSchedule(
   const change = await client.query(
     `INSERT INTO work_plan_schedules AS s(plan_id,expression,timezone,enabled,revision)
     VALUES($1,$2,COALESCE($3,$5,'UTC'),$4,1) ON CONFLICT(plan_id) DO UPDATE SET expression=$2,
-    timezone=COALESCE($3,s.timezone),enabled=$4,revision=s.revision+1,effective_at=clock_timestamp(),problem=NULL
+    timezone=COALESCE($3,s.timezone),enabled=$4,revision=s.revision+1,effective_at=clock_timestamp(),problem=NULL,
+    forecast_due_at='epoch',forecast_claim=NULL,forecast_checked_at=NULL,forecast_times=NULL
     WHERE (s.expression,s.timezone,s.enabled) IS DISTINCT FROM ($2,COALESCE($3,s.timezone),$4)`,
     [plan, expression, timezone ?? null, enabled, initialTimezone ?? null],
   )
@@ -67,8 +70,8 @@ export async function readPlanOccurrences(
   ).rows[0]
   if (!rule) throw new HttpError(404, 'scheduled_plan_not_found')
   const result = await client.query<PlanOccurrencePage['items'][number]>(
-    `SELECT o.id,o.local_slot AS "localTime",o.scheduled_at AS "scheduledAt",o.timezone,o.state,o.reason,o.missed_count AS "missedCount",a.task_id AS "taskId"
-    FROM work_plan_occurrences o LEFT JOIN work_assignments a ON a.occurrence_id=o.id AND a.parent_task IS NULL WHERE o.plan_id=$1 AND
+    occurrenceRows +
+      ` WHERE o.plan_id=$1 AND
     ($2::text IS NULL OR (o.scheduled_at,o.id)<(SELECT scheduled_at,id FROM work_plan_occurrences WHERE plan_id=$1 AND id::text=$2))
     ORDER BY o.scheduled_at DESC,o.id DESC LIMIT 51`,
     [plan, before],
@@ -131,5 +134,8 @@ export class PlanSchedules {
   }
   async checkClock(inspect: InspectClock) {
     return this.db.transaction((client) => checkClockWindow(client, inspect))
+  }
+  observe(inspect: InspectSchedule) {
+    return observeSchedule(this.db, inspect)
   }
 }

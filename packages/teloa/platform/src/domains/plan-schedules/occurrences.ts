@@ -5,6 +5,9 @@ import { backgroundPaused } from '../background-control/index.ts'
 import { teamAcceptsWork } from '../teams/index.ts'
 
 export type MissedSlots = { lastSlot: string; count: number }
+export const occurrenceRows = `SELECT o.id,o.local_slot AS "localTime",o.scheduled_at AS "scheduledAt",o.timezone,
+  o.state,o.reason,o.missed_count AS "missedCount",a.task_id AS "taskId"
+  FROM work_plan_occurrences o LEFT JOIN work_assignments a ON a.occurrence_id=o.id AND a.parent_task IS NULL`
 export async function recordOccurrence(
   client: PoolClient,
   planId: string,

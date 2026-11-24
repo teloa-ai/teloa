@@ -5,7 +5,7 @@ import { NativeConnection, Worker } from '@temporalio/worker'
 import { openBackgroundRuntime } from '@teloa/platform/orchestration'
 import { pumpNotifications, taskQueue } from './outbox.ts'
 import { publishSourceSchedules } from './source-schedules.ts'
-import { acceptPlanTick, publishPlanSchedules } from './plan-schedules.ts'
+import { acceptPlanTick, observePlanSchedules, publishPlanSchedules } from './plan-schedules.ts'
 
 const address = process.env.TELOA_TEMPORAL_ADDRESS ?? '127.0.0.1:7233'
 const namespace = process.env.TELOA_TEMPORAL_NAMESPACE ?? 'teloa'
@@ -52,6 +52,7 @@ try {
     pumpNotifications(client.workflow, business.runtime, stop.signal),
     publishSourceSchedules(client, business.sourceSchedules, stop.signal),
     publishPlanSchedules(client, business.planSchedules, stop.signal),
+    observePlanSchedules(client, business.planSchedules, stop.signal),
   ])
   // Worker.run handles its own shutdown signals and drains activities before returning.
   await worker.run()

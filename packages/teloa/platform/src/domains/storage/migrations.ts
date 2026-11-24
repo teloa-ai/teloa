@@ -944,6 +944,11 @@ const migrations = [
        LEFT JOIN team_environments e ON e.team_id=t.team_id WHERE a.employee_id IS NOT NULL
      UNION ALL SELECT d.conversation_id,p.team_id,n.environment_id FROM employee_dialogues d JOIN team_employees p ON p.id=d.employee_id
        LEFT JOIN team_environments n ON n.team_id=p.team_id;`,
+  `ALTER TABLE work_plan_schedules ADD COLUMN forecast_due_at timestamptz NOT NULL DEFAULT 'epoch',
+     ADD COLUMN forecast_claim uuid, ADD COLUMN forecast_checked_at timestamptz, ADD COLUMN forecast_times timestamptz[];
+   CREATE INDEX work_plan_forecast_due ON work_plan_schedules(forecast_due_at,plan_id) WHERE enabled AND problem IS NULL;
+   CREATE INDEX work_plan_latest_occurrence ON work_plan_occurrences(plan_id,scheduled_at DESC,id DESC);
+   CREATE INDEX work_plan_latest_skip ON work_plan_occurrences(plan_id,scheduled_at DESC,id DESC) WHERE state='skipped';`,
 ]
 
 export const businessSchemaVersion = migrations.length

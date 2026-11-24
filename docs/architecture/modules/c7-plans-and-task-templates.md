@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品原文 2.9](../../product/concepts/teams-and-work.md#29-持续计划) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c7-plan-triggers/design.md#决策记录)
 
-**C7 已定稿（2026-11-19），待实施。** 持续计划按时间或条件把任务派给指定员工或 Teloa 助手。新建计划默认暂停，由用户核对后启用。
+**C7 已定稿（2026-11-19）。** 持续计划按时间或条件把任务派给指定员工或 Teloa 助手。新建计划默认暂停，由用户核对后启用。定时派给员工、时区变更及计划详情的排期核对已有运行记录。[定时计划操作与实测](../../teams/scheduled-plans.md)
 
 ## 何时触发（C7-D01）
 

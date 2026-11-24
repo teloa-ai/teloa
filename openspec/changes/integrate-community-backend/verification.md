@@ -511,3 +511,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R06、R08 私人助手交办报告 · 2026-11-24
 
 从私人对话交办到本人验收，并在通用团队上实测 Node 离线受理、真实 DSH 重连交稿。工作台可按任务号回到原消息。[输入、角色和验收回执](verification/assistant-reports.md)
+
+## R04 已生效计划的下次触发 · 2026-11-24
+
+用真实 Temporal 的排期、Worker 读取的计划修订和 Firefox 显示的时区逐项核对。另用延迟回执验证更改配置时，旧排期不能覆盖新修订。页面读取和重试均无新的派活。[测试、截图和验收边界](../migrate-workbench-interface/evidence/plan-schedule-summary.md)

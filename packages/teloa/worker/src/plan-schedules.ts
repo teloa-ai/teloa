@@ -79,6 +79,36 @@ export async function publishPlanSchedules(
     await delay(500, undefined, { signal }).catch(() => {})
   }
 }
+/** Preview reads have their own loop so an unavailable calendar cannot delay applying a pause. */
+export async function observePlanSchedules(
+  client: Client,
+  schedules: Schedules,
+  signal: AbortSignal,
+) {
+  while (!signal.aborted) {
+    try {
+      const checked = await schedules.observe(async (rule) => {
+        const schedule = await client.connection.withDeadline(Date.now() + 5000, () =>
+          client.schedule.getHandle('plan-' + rule.planId).describe(),
+        )
+        if (
+          schedule.state.paused ||
+          schedule.action.type !== 'startWorkflow' ||
+          schedule.action.workflowType !== 'scheduledTeamWork' ||
+          schedule.action.args?.[0] !== rule.planId ||
+          schedule.action.args[1] !== rule.revision ||
+          (schedule.spec.timezone || 'UTC') !== rule.timezone
+        )
+          throw new Error('The active schedule differs from the applied rule')
+        return schedule.info.nextActionTimes
+      })
+      if (checked) continue
+    } catch {
+      console.error('Plan schedule preview unavailable. The Worker will check again.')
+    }
+    await delay(3000, undefined, { signal }).catch(() => {})
+  }
+}
 export async function acceptPlanTick(
   client: Client,
   schedules: Schedules,
