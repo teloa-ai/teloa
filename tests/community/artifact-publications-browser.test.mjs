@@ -190,7 +190,33 @@ test(
       await recordTab.locator('[data-record-detail]').getAttribute('data-record-detail'),
       fact.recordId,
     )
-    await reader.getByRole('button', { name: '撤回这份发布副本' }).click()
+    await page.bringToFront()
+    const holdDetail = Promise.withResolvers(),
+      checking = Promise.withResolvers()
+    let holdReads = false
+    await page.route(
+      (url) => url.pathname === '/api/publications/' + first.id,
+      async (route) => {
+        if (holdReads && route.request().method() === 'GET') {
+          checking.resolve()
+          await holdDetail.promise
+        }
+        await route.continue()
+      },
+    )
+    const withdraw = reader.getByRole('button', { name: '撤回这份发布副本' })
+    await withdraw.hover()
+    await page.mouse.down()
+    holdReads = true
+    await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+    await checking.promise
+    try {
+      await page.getByText('以这个版本作复核。', { exact: true }).waitFor({ state: 'hidden' })
+    } finally {
+      holdDetail.resolve()
+    }
+    await reader.getByText('以这个版本作复核。', { exact: true }).waitFor()
+    await page.mouse.up()
     await reader.getByRole('button', { name: '确认撤回发布副本' }).click()
     await reader.getByText(/已撤回/).waitFor()
     await employeeTab.locator('[data-published-copy]').waitFor({ state: 'hidden' })
@@ -301,13 +327,26 @@ test(
       .locator('[data-evidence-id] pre')
       .filter({ hasText: '登记后的固定文件正文。' })
       .waitFor()
+    const releaseHistory = Promise.withResolvers()
+    await page.route(
+      (url) => url.pathname === '/api/publications' && url.searchParams.get('source') === 'file',
+      async (route) => {
+        await releaseHistory.promise
+        await route.continue()
+      },
+    )
     await page.getByRole('button', { name: '发布与发布记录' }).click()
     const panel = page.getByRole('dialog', { name: '发布与发布记录' })
     await panel.getByLabel('业务范围', { exact: true }).selectOption(target.id)
     await panel.getByRole('button', { name: '核对发布内容' }).click()
     await panel.getByText(new RegExp(file.digest)).waitFor()
     await panel.getByRole('button', { name: '确认发布', exact: true }).click()
-    await panel.getByRole('button', { name: '打开发布副本' }).click()
+    const openCopy = panel.getByRole('button', { name: '打开发布副本' })
+    await openCopy.hover()
+    await page.mouse.down()
+    releaseHistory.resolve()
+    await panel.getByRole('heading', { name: '摘要.txt', exact: true }).waitFor()
+    await page.mouse.up()
     const copy = page.locator('[data-published-copy]')
     await copy.getByRole('button', { name: '摘要.txt' }).click()
     assert.equal(await copy.locator('pre').innerText(), '登记后的固定文件正文。')

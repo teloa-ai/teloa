@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { hash } from 'fast-sha256'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import css from './BusinessRecordPage.module.css'
 
 export function RecordEvidenceForm({ path, onSaved }: { path: string; onSaved: () => void }) {
@@ -9,10 +10,11 @@ export function RecordEvidenceForm({ path, onSaved }: { path: string; onSaved: (
     zh = locale.startsWith('zh')
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
+  const mouse = useMousePress()
   const last = useRef<{ key: string; id: string } | null>(null)
   return (
     <details className={css.editor}>
-      <summary>{zh ? '保存证据片段' : 'Save an evidence excerpt'}</summary>
+      <summary {...mouse}>{zh ? '保存证据片段' : 'Save an evidence excerpt'}</summary>
       <form
         className={css.formGrid}
         onSubmit={async (e) => {

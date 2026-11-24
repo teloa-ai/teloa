@@ -122,12 +122,29 @@ test(
     await card.getByRole('button', { name: '查看对象' }).click()
     await page.locator('[data-business-ledger]').waitFor()
     assert.equal(await page.locator('tr[data-record]').count(), 2)
+    const releaseActions = Promise.withResolvers()
+    const actions = (url) => url.pathname.endsWith('/assignment-actions')
+    await page.route(actions, async (route) => {
+      await releaseActions.promise
+      await route.continue()
+    })
     await page
       .getByRole('row')
       .filter({ hasText: '合成记录甲' })
       .getByRole('button', { name: '123' })
       .click()
-    await page.locator('summary').filter({ hasText: '保存证据片段' }).click()
+    const editor = page.locator('summary').filter({ hasText: '保存证据片段' })
+    await editor.hover()
+    await page.mouse.down()
+    const loadedActions = page.waitForResponse((res) => actions(new URL(res.url())) && res.ok())
+    releaseActions.resolve()
+    await loadedActions
+    await page
+      .locator('[data-record-detail] [role=status]')
+      .filter({ hasText: '正在读取' })
+      .first()
+      .waitFor({ state: 'hidden' })
+    await page.mouse.up()
     await page.getByLabel('证据名称').fill('人工核对')
     await page.getByLabel('证据正文').fill('已核对来源版本。')
     await page.getByRole('button', { name: '固定到本版' }).click()

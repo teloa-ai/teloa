@@ -13,6 +13,7 @@ import { type DirectoryOwner, useWorkChanges } from '../work/directory-data.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import { originId, publicationLink, usePublicationRequests } from './publication-requests.ts'
 import { MarkdownPreview } from './knowledge-markdown.tsx'
 import { PublishedCopy } from './PublishedCopy.tsx'
@@ -272,6 +273,7 @@ function SourcePublicationHistory({
   receipt: string
 }) {
   const { t } = useI18n()
+  const mouse = useMousePress()
   const [identityRevision, setIdentityRevision] = useState(0)
   const clear = useCallback(() => setIdentityRevision((n) => n + 1), [])
   const { revision, refresh } = useWorkChanges(owner, null, clear)
@@ -283,32 +285,35 @@ function SourcePublicationHistory({
     '/api/publications?' + query,
     revision + identityRevision,
   )
+  // The receipt and its directory row refer to one copy. Keep the same button while the row loads.
+  const copies = new Map<string, PublicationPage['items'][number] | undefined>()
+  if (receipt) copies.set(receipt, undefined)
+  for (const row of rows.data?.items ?? []) copies.set(row.id, row)
   return (
     <section className={css.directory}>
       <header>
         <h3>{t('artifact.publication.directory')}</h3>
         <a href={publicationLink()}>{t('library.publications')}</a>
       </header>
-      {receipt && !rows.data?.items.some((row) => row.id === receipt) && (
-        <button type="button" onClick={() => setOpened(receipt)}>
-          {t('artifact.publication.open')}
-        </button>
-      )}
-      {rows.data ? (
-        <>
-          {!rows.data.items.length && !receipt && <p>{t('artifact.publication.empty')}</p>}
-          {rows.data.items.map((row) => (
-            <article key={row.id} className={css.copy}>
+      {Array.from(copies, ([id, row]) => (
+        <article key={id} className={css.copy}>
+          {row && (
+            <>
               <h4>{row.title}</h4>
               <p>
                 v{row.version} · {row.targetName}
                 {row.withdrawnAt && ' · ' + t('artifact.publication.withdrawn')}
               </p>
-              <button type="button" onClick={() => setOpened(row.id)}>
-                {t('artifact.publication.open')}
-              </button>
-            </article>
-          ))}
+            </>
+          )}
+          <button type="button" {...mouse} onClick={() => setOpened(id)}>
+            {t('artifact.publication.open')}
+          </button>
+        </article>
+      ))}
+      {rows.data ? (
+        <>
+          {!copies.size && <p>{t('artifact.publication.empty')}</p>}
           {!!before.length && (
             <button type="button" onClick={() => setBefore((p) => p.slice(0, -1))}>
               {t('library.back')}
