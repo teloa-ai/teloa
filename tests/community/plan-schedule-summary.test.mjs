@@ -129,15 +129,35 @@ test(
     )
     assert.ok(changed.nextAt.endsWith('T00:30:00.000Z'))
     await summary.getByText(/下次触发.*09:30:00.*Asia\/Tokyo/).waitFor()
-    await page.route(f.base + path, (route) =>
-      route.fulfill({ status: 503, json: { error: 'schedule_unavailable' } }),
-    )
+    await page.route(f.base + path, async (route) => {
+      const retried = await page.evaluate(
+        () => globalThis.document.documentElement.dataset.scheduleRetried === 'true',
+      )
+      if (retried) return route.continue()
+      return route.fulfill({ status: 503, json: { error: 'schedule_unavailable' } })
+    })
     await page.reload()
     await summary.getByRole('alert').waitFor()
     assert.equal(await summary.getByText(/下次触发/).count(), 0)
-    await page.unroute(f.base + path)
+    // A focus or event-stream refresh may re-read the plan before the user presses retry.
+    await summary.evaluate((region) => {
+      region.addEventListener(
+        'click',
+        (event) => {
+          if (event.isTrusted && event.target.closest('[role="alert"] button')) {
+            region.ownerDocument.documentElement.dataset.scheduleRetried = 'true'
+          }
+        },
+        true,
+      )
+    })
+    const resumed = page.waitForResponse(
+      (response) => response.url() === f.base + path && response.ok(),
+    )
     await summary.getByRole('button', { name: '重试读取调度状态' }).click()
+    await resumed
     await summary.getByText(/下次触发.*09:30:00.*Asia\/Tokyo/).waitFor()
+    await page.unroute(f.base + path)
     await f.change(false, 'Asia/Tokyo')
     await summary.getByText(/计划已暂停/).waitFor()
     assert.equal((await read()).nextAt, null)

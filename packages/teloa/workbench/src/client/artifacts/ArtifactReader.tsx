@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   ChevronDown,
   Download,
@@ -31,7 +31,13 @@ type Props = {
   edit?: (version: number) => void
 }
 export function ReportPreviewButton(props: Props) {
+  const { team, task, version, employee, fixed } = props
+  return <ReportPreview key={[team, task, version, employee, fixed].join(':')} {...props} />
+}
+
+function ReportPreview(props: Props) {
   const [open, setOpen] = useState(false)
+  const press = useRef<{ x: number; y: number } | null>(null)
   const { t } = useI18n()
   return (
     <>
@@ -39,6 +45,26 @@ export function ReportPreviewButton(props: Props) {
         type="button"
         data-report-preview
         aria-haspopup="dialog"
+        onPointerDown={(event) => {
+          if (event.pointerType !== 'mouse' || !event.isPrimary || event.button !== 0) return
+          press.current = { x: event.clientX, y: event.clientY }
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }}
+        onPointerMove={(event) => {
+          const button = event.currentTarget
+          const start = press.current
+          if (!start || !button.hasPointerCapture(event.pointerId)) return
+          // A stationary press follows this report through a layout shift. Dragging away still cancels.
+          if (event.clientX === start.x && event.clientY === start.y) return
+          if (
+            !button.contains(button.ownerDocument.elementFromPoint(event.clientX, event.clientY))
+          ) {
+            button.releasePointerCapture(event.pointerId)
+          }
+        }}
+        onLostPointerCapture={() => {
+          press.current = null
+        }}
         onClick={() => setOpen(true)}
       >
         {t('artifact.panel.text.048')}

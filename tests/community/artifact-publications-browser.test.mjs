@@ -53,26 +53,47 @@ test(
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     const taskPage = base + '/#tasks?' + new URLSearchParams({ team: a.id, item: task.taskId })
-    const releaseChoices = Promise.withResolvers()
+    const releaseDetails = Promise.withResolvers()
     const choices = (url) =>
       url.pathname === '/api/teams/' + a.id + '/materials' && url.searchParams.has('asEmployee')
-    await page.route(choices, async (route) => {
-      await releaseChoices.promise
-      await route.continue()
-    })
+    const responsibility = (url) =>
+      url.pathname === '/api/teams/' + a.id + '/assignments/' + task.taskId + '/responsibility'
+    await page.route(
+      (url) => choices(url) || responsibility(url),
+      async (route) => {
+        await releaseDetails.promise
+        await route.continue()
+      },
+    )
     async function sourcePanel() {
       await page.goto(taskPage)
       const preview = page.locator('[data-report-preview]').first()
       await preview.hover()
       await page.mouse.down()
-      const available = page.waitForResponse((res) => choices(new URL(res.url())) && res.ok())
-      releaseChoices.resolve()
+      await page.mouse.move(1, 1)
+      await page.mouse.up()
+      assert.equal(await page.locator('[data-artifact-close]').count(), 0)
+      await preview.hover()
+      await page.mouse.down()
+      const available = Promise.all(
+        [choices, responsibility].map((matches) =>
+          page.waitForResponse((res) => matches(new URL(res.url())) && res.ok()),
+        ),
+      )
+      releaseDetails.resolve()
       await available
       await page.waitForFunction(
         () =>
           globalThis.document.querySelector('select[aria-label="选择资料"]')?.disabled === false,
       )
+      await page.evaluate(
+        () =>
+          new Promise((done) =>
+            globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(done)),
+          ),
+      )
       await page.mouse.up()
+      await page.locator('[data-artifact-reader][data-artifact-version="1"]').waitFor()
       await page.locator('[data-artifact-reader] summary[aria-label="更多"]').click()
       await page.getByRole('menuitem', { name: '发布与发布记录' }).click()
       return page.getByRole('dialog', { name: '发布与发布记录', exact: true })
