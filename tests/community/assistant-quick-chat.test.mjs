@@ -279,10 +279,30 @@ test(
           page.setDefaultTimeout(10000)
           await page.goto(f.base + '/#attention')
           await page.getByRole('button', { name: show, exact: true }).click()
-          await page
+          const entry = page
             .locator('[data-assistant-companion]')
             .getByRole('button', { name: launch, exact: true })
-            .click()
+          if (locale === 'en') {
+            await entry.hover()
+            await page.mouse.down()
+            await page.mouse.move(8, 8)
+            await page.mouse.up()
+            assert.equal(await page.locator('[data-assistant-mini-chat]').count(), 0)
+            await entry.hover()
+            const before = await entry.boundingBox()
+            await page.mouse.down()
+            await page.setViewportSize({ width: 1440, height: 900 })
+            await page.waitForFunction(
+              ({ label, x }) => {
+                const control = [
+                  ...globalThis.document.querySelectorAll('[data-assistant-companion] button'),
+                ].find((b) => b.getAttribute('aria-label') === label)
+                return control && Math.abs(control.getBoundingClientRect().x - x) > 40
+              },
+              { label: launch, x: before.x },
+            )
+            await page.mouse.up()
+          } else await entry.click()
           const dialog = page.getByRole('dialog', { name: 'Teloa · ' + title, exact: true })
           await dialog.getByRole('log', { name: title, exact: true }).waitFor()
           await dialog.locator('textarea:enabled').waitFor()

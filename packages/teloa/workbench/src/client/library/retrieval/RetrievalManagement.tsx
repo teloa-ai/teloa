@@ -208,15 +208,14 @@ function KeywordIndex({
                 {t('retrieval.resources.cancel')}
               </button>
             ) : (
-              !employee &&
-              !!enrolled?.length && (
-                <details className={css.more}>
+              !employee && (
+                <details className={css.more} hidden={!enrolled?.length}>
                   <summary>{t('retrieval.resources.more')}</summary>
                   <div className={css.moreMenu}>
                     <button
                       type="button"
                       className={css.menuItem}
-                      disabled={!!operation}
+                      disabled={!!operation || !enrolled?.length}
                       onClick={(event) => {
                         event.currentTarget.closest('details')!.open = false
                         void rebuild()

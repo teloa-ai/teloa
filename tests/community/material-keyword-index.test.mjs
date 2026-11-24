@@ -204,7 +204,23 @@ test(
     await drawer.getByText('技术详情', { exact: true }).click()
     assert.ok((await drawer.getByText(/1 个索引块/).count()) >= 2)
     await drawer.getByText('更多', { exact: true }).click()
+    const statusRead = Promise.withResolvers(),
+      releaseStatus = Promise.withResolvers()
+    const statusRoute = '**/materials/search-status'
+    await page.route(statusRoute, async (route) => {
+      statusRead.resolve()
+      await releaseStatus.promise
+      await route.continue()
+    })
+    try {
+      await drawer.getByRole('button', { name: '刷新', exact: true }).click()
+      await statusRead.promise
+      assert.equal(writes.length, 0)
+    } finally {
+      releaseStatus.resolve()
+    }
     await drawer.getByRole('button', { name: /重建/ }).click()
+    await page.unroute(statusRoute)
     await drawer.getByRole('status').filter({ hasText: '已完成' }).waitFor()
     assert.ok(writes.some((path) => path.includes(doc.documentId)))
     const baselineWrites = writes.length

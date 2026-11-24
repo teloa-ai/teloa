@@ -27,6 +27,7 @@ import curious from '../../brand/companion/curious.webp'
 import cheeky from '../../brand/companion/cheeky.webp'
 import lyingflat from '../../brand/companion/lying-flat.webp'
 import mememelon from '../../brand/companion/meme-melon.webp'
+import { useMousePress } from '../use-mouse-press.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import css from './AssistantCompanion.module.css'
 import type { AssistantCompanionActivitySnapshot } from './quick-chat.ts'
@@ -107,6 +108,7 @@ export function AssistantCompanion({
 }: AssistantCompanionProps) {
   const { locale, number, t } = useI18n(),
     text = (key: CompanionLabel) => t(`companion.pet.${key}`)
+  const chatPress = useMousePress()
   const [initial] = useState(() => readPresentation(storage)),
     [collapsed, setCollapsed] = useState(initial?.collapsed ?? false),
     [pose, setPose] = useState<string>(initial?.pose ?? 'standing'),
@@ -541,6 +543,7 @@ export function AssistantCompanion({
           <button
             type="button"
             className={css.name}
+            {...chatPress}
             disabled={opening}
             aria-busy={opening}
             aria-expanded={chat ? panel === 'chat' : undefined}
@@ -562,6 +565,7 @@ export function AssistantCompanion({
               className={css.icon}
               disabled={opening}
               aria-label={text('conversation')}
+              {...chatPress}
               title={text('conversation')}
               aria-haspopup={chat ? 'dialog' : undefined}
               aria-expanded={chat ? panel === 'chat' : undefined}

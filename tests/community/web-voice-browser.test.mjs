@@ -72,6 +72,7 @@ for (const mobile of [false, true]) {
         promisify(execFile)(process.env.TELOA_TEST_ADB || 'adb', ['-s', android, ...args])
       let browser, context, page, forward
       const port = new URL(f.base).port
+      const landing = f.base + '/api/session?voice-test=' + id
       try {
         if (mobile) {
           await adb('reverse', 'tcp:' + port, 'tcp:' + port)
@@ -82,7 +83,7 @@ for (const mobile of [false, true]) {
             '-a',
             'android.intent.action.VIEW',
             '-d',
-            'about:blank',
+            landing,
             '-p',
             'com.android.chrome',
           )
@@ -101,14 +102,20 @@ for (const mobile of [false, true]) {
           )
           browser = await chromium.connectOverCDP(address)
           context = browser.contexts()[0]
+          page = await until(
+            () => context.pages().find((candidate) => candidate.url() === landing),
+            Boolean,
+            'the voice test tab on the paired device',
+            15000,
+          )
         } else {
           browser = await firefox.launch({ firefoxUserPrefs: { 'media.autoplay.default': 0 } })
           context = await browser.newContext({
             locale: 'zh-CN',
             viewport: { width: 1280, height: 850 },
           })
+          page = await context.newPage()
         }
-        page = await context.newPage()
         page.setDefaultTimeout(12000)
         const errors = []
         page.on('pageerror', (e) => errors.push(e.message))
@@ -120,11 +127,11 @@ for (const mobile of [false, true]) {
           data: { password: 'synthetic owner' },
         })
         assert.equal(login.status(), 200)
-        await page.goto(f.base + '/#conversation=' + id)
+        await page.goto(f.base + '/#conversation=' + id, { waitUntil: 'commit', timeout: 30000 })
         if (mobile) assert.match(await page.evaluate(() => navigator.userAgent), /Android.*Chrome/)
         const button = (label) => page.getByRole('button', { name: label, exact: true })
         const input = page.locator('[data-composer-input]')
-        await page.locator('[data-conversation-place]').waitFor()
+        await page.locator('[data-conversation-place="' + id + '"]').waitFor({ timeout: 30000 })
         const chinese =
           (await page.locator('html').getAttribute('lang'))?.startsWith('zh') ||
           (await button('语音输入').count()) > 0
@@ -277,7 +284,25 @@ for (const mobile of [false, true]) {
         if (!mobile) await context?.close()
         await browser?.close()
         if (mobile) {
-          if (forward) await adb('forward', '--remove', 'tcp:' + forward)
+          if (forward) {
+            // CDP may fail before Playwright can claim the tab started by this test.
+            if (!page) {
+              const devtools = 'http://127.0.0.1:' + forward
+              const targets = await fetch(devtools + '/json/list', {
+                signal: AbortSignal.timeout(3000),
+              })
+                .then((response) => response.json())
+                .catch(() => [])
+              for (const target of targets.filter(
+                (tab) => tab.type === 'page' && tab.url === landing,
+              )) {
+                await fetch(devtools + '/json/close/' + encodeURIComponent(target.id), {
+                  signal: AbortSignal.timeout(3000),
+                }).catch(() => {})
+              }
+            }
+            await adb('forward', '--remove', 'tcp:' + forward)
+          }
           await adb('reverse', '--remove', 'tcp:' + port)
         }
       }
