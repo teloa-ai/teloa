@@ -179,11 +179,15 @@ test(
     )
     const page = await context.newPage()
     page.setDefaultTimeout(10000)
-    let failSearch = true
-    await page.route('**/api/work/search?**', (route) => {
+    // A background refresh can retry before the owner presses Retry. Keep the outage active until that click.
+    await page.route('**/api/work/search?**', async (route) => {
       const params = new URL(route.request().url()).searchParams
-      if (failSearch && params.get('q') === '合成') {
-        failSearch = false
+      if (
+        params.get('q') === '合成' &&
+        !(await page.evaluate(() =>
+          globalThis.document.documentElement.hasAttribute('data-test-search-recovered'),
+        ))
+      ) {
         return route.fulfill({ status: 503, json: { error: 'synthetic_temporary_search_failure' } })
       }
       return route.continue()
@@ -200,6 +204,16 @@ test(
     await page.keyboard.press('Control+k')
     await input.waitFor()
     assert.equal(await input.evaluate((el) => globalThis.document.activeElement === el), true)
+    await dialog.evaluate((el) => {
+      el.addEventListener(
+        'click',
+        (event) => {
+          if (event.target?.closest?.('button')?.textContent === '重试')
+            globalThis.document.documentElement.setAttribute('data-test-search-recovered', '')
+        },
+        { capture: true },
+      )
+    })
     await input.fill('合成')
     await dialog.getByRole('alert').waitFor()
     await dialog.getByRole('button', { name: '重试', exact: true }).click()
