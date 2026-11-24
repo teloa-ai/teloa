@@ -5,6 +5,7 @@ import { personalEnrollmentRoutes } from './personal-enrollment.ts'
 import {
   chatCapability,
   conversationAttachmentsCapability,
+  reverseFilePartsCapability,
   componentReportCapability,
   employeeDialogueCapability,
   questionCapability,
@@ -55,6 +56,7 @@ import { NodeRegistry } from './registry.ts'
 import { recordComponents } from './components.ts'
 export { ownedComponentTargets } from './components.ts'
 import { OutgoingNodes } from './outgoing.ts'
+import { PairedFileParts } from './reverse-file-parts.ts'
 import { WorkingFileReads } from './working-files.ts'
 import { TerminalChannels } from './terminal-channels.ts'
 import { NodeReadRequests } from './read-requests.ts'
@@ -97,6 +99,7 @@ export class NodeGateway {
   private readonly key: KeyObject
   private readonly executions: Executions
   private readonly db: Database
+  private readonly reverseParts: PairedFileParts
   private readonly files: FileStore
   private readonly toolsEnabled = new WeakSet<WebSocket>()
   private readonly componentReports = new WeakMap<WebSocket, string | null>()
@@ -141,6 +144,7 @@ export class NodeGateway {
     ctx.on('dispose', () => this.outgoing.close())
     this.db = ctx.database
     this.files = ctx.files
+    this.reverseParts = new PairedFileParts(this.files, key)
     const sendReceipt = (id: string, receipt: Extract<ControlFrame, { type: 'fileReceipt' }>) =>
       this.socketFor(id)?.send(encodeControl(receipt))
     this.files.receipts.on('verified', sendReceipt)
@@ -350,6 +354,9 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(expected && hello.capabilities.includes(reverseFilePartsCapability)
+            ? [reverseFilePartsCapability]
+            : []),
           ...(hello.capabilities.includes(conversationAttachmentsCapability)
             ? [conversationAttachmentsCapability]
             : []),
@@ -495,7 +502,10 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(teamWorkCapability)) this.workers.add(socket)
       if (negotiated.capabilities.includes(assistantReportCapability))
         this.assistantReports.add(socket)
-      if (negotiated.capabilities.includes(conversationAttachmentsCapability))
+      const reverseFiles = negotiated.capabilities.includes(reverseFilePartsCapability)
+      if (reverseFiles && expected)
+        this.reverseParts.enable(socket, pairing.binding, expected.origin)
+      if (reverseFiles || negotiated.capabilities.includes(conversationAttachmentsCapability))
         this.conversationAttachments.add(socket)
       if (negotiated.capabilities.includes(handoffFilesCapability)) this.handoffFiles.add(socket)
       if (negotiated.capabilities.includes(materialToolsCapability)) this.materialTools.add(socket)
@@ -511,6 +521,7 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(mcpDiscoveryCapability)) this.mcpDiscoverers.add(socket)
       if (negotiated.capabilities.includes(mcpActionCapability)) this.mcpActions.add(socket)
       this.connected.set(hello.nodeId, socket)
+      if (previous) this.reverseParts.detach(previous)
       previous?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
       socket.send(encodeControl({ type: 'ready', step: 'accepted' }))
@@ -533,6 +544,7 @@ export class NodeGateway {
         )
     } finally {
       clearTimeout(deadline)
+      this.reverseParts.detach(socket)
       await frames.return(undefined)
       if (pairing && this.connected.get(pairing.binding.nodeId) === socket) {
         this.connected.delete(pairing.binding.nodeId)
@@ -580,6 +592,12 @@ export class NodeGateway {
   }
   private async incoming(pairing: Pairing, frame: ControlFrame, socket: WebSocket) {
     const b = pairing.binding
+    if (frame.type === 'filePartRequest') {
+      void this.reverseParts
+        .receive(socket, frame)
+        .catch(() => socket.close(1008, 'file_parts_not_negotiated'))
+      return
+    }
     if (frame.type === 'localModelResponse') {
       if (!this.localModelQueries.supported(socket))
         throw new ControlError('model_inventory_not_negotiated')

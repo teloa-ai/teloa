@@ -37,6 +37,8 @@ type FileRow = {
   staged: boolean
 }
 type FileScope = Pick<Binding, 'nodeId' | 'workspaceId' | 'environmentId' | 'userId'>
+type ExecutionFileScope = FileScope & { executionId: string }
+type FileProof = Pick<IncomingMessage, 'method' | 'headers'>
 const ref = (row: FileRow): FileRef => ({
   id: row.id,
   bytes: Number(row.bytes),
@@ -136,6 +138,25 @@ export class FileStore {
       )
     ).rows[0]!
   }
+  private async receivedParts(client: PoolClient, row: FileRow) {
+    if (row.complete) return []
+    const { rows } = await client.query<{ number: number }>(
+      'SELECT number FROM execution_file_parts WHERE file_id=$1 ORDER BY number',
+      [row.id],
+    )
+    return rows.map((part) => part.number)
+  }
+  async uploadProgress(request: FileProof, id: string, path: string) {
+    return this.db.transaction(async (client) => {
+      const row = await this.authorize(client, request, id, path, 'upload', sha256(''))
+      return {
+        executionId: row.execution_id,
+        file: ref(row),
+        complete: row.complete,
+        received: await this.receivedParts(client, row),
+      }
+    })
+  }
   private async grant(
     client: PoolClient,
     row: FileRow,
@@ -148,14 +169,6 @@ export class FileStore {
       "INSERT INTO execution_file_grants(token_hash,file_id,direction,expires_at) VALUES($1,$2,$3,now()+interval '5 minutes') RETURNING expires_at",
       [sha256(token), row.id, direction],
     )
-    const parts = row.complete
-      ? []
-      : (
-          await client.query<{ number: number }>(
-            'SELECT number FROM execution_file_parts WHERE file_id=$1 ORDER BY number',
-            [row.id],
-          )
-        ).rows.map((x) => x.number)
     return {
       type: 'fileGrant',
       executionId: row.execution_id,
@@ -164,7 +177,7 @@ export class FileStore {
       partBytes: filePartBytes,
       token,
       expiresAt: rows[0]!.expires_at.toISOString(),
-      received: parts,
+      received: await this.receivedParts(client, row),
       complete: row.complete,
     }
   }
@@ -301,18 +314,21 @@ export class FileStore {
   }
   private async authorize(
     client: PoolClient,
-    request: IncomingMessage,
+    request: FileProof,
     id: string,
     path: string,
     direction: FileGrant['direction'],
     digest: string,
+    scope?: ExecutionFileScope,
   ) {
     if (!fileRefSchema.shape.id.safeParse(id).success) throw new HttpError(404, 'file_not_found')
     const token = /^Bearer ([\w-]{43})$/.exec(request.headers.authorization ?? '')?.[1]
     if (!token || !hashPattern.test(digest)) throw new HttpError(401, 'file_proof_required')
     const row = (
-      await client.query<FileRow & { public_key: string }>(
-        `SELECT f.*,n.public_key FROM execution_file_grants g JOIN execution_files f ON f.id=g.file_id
+      await client.query<
+        FileRow & { public_key: string; owner_id: string; environment_id: string }
+      >(
+        `SELECT f.*,n.public_key,n.owner_id,n.environment_id FROM execution_file_grants g JOIN execution_files f ON f.id=g.file_id
       JOIN node_bindings n ON n.node_id=f.node_id JOIN executions e ON e.id=f.execution_id WHERE g.token_hash=$1 AND f.id=$2 AND g.direction=$3
       AND g.expires_at>clock_timestamp() AND n.revoked_at IS NULL AND e.state NOT IN ('cancelled','failed')
       AND (g.direction<>'download' OR f.purpose->>'kind'<>'attachment' OR (e.state<>'completed' AND EXISTS(
@@ -324,6 +340,12 @@ export class FileStore {
     ).rows[0]
     if (
       !row ||
+      (scope &&
+        (row.execution_id !== scope.executionId ||
+          row.node_id !== scope.nodeId ||
+          row.workspace_id !== scope.workspaceId ||
+          row.owner_id !== scope.userId ||
+          row.environment_id !== scope.environmentId)) ||
       !checkRequestProof(
         row.public_key,
         token,
@@ -337,12 +359,29 @@ export class FileStore {
     return row
   }
   async put(request: IncomingMessage, id: string, number: number, path: string) {
-    const digest = chunkDigest(request)
+    return this.storePart(request, id, number, path, chunkDigest(request), (size) =>
+      requestBytes(request, size),
+    )
+  }
+  async storePart(
+    request: FileProof,
+    id: string,
+    number: number,
+    path: string,
+    digest: string,
+    read: (size: number) => Promise<Buffer>,
+    scope?: ExecutionFileScope,
+  ) {
+    // Never hold a database lock across a network read. Recheck the live grant before committing.
+    const size = await this.db.transaction(async (client) =>
+      sizeOf(ref(await this.authorize(client, request, id, path, 'upload', digest, scope)), number),
+    )
+    const bytes = await read(size)
+    if (bytes.length !== size || sha256(bytes) !== digest)
+      throw new HttpError(422, 'chunk_digest_mismatch')
     return this.db.transaction(async (client) => {
-      const row = await this.authorize(client, request, id, path, 'upload', digest),
+      const row = await this.authorize(client, request, id, path, 'upload', digest, scope),
         file = ref(row)
-      const bytes = await requestBytes(request, sizeOf(file, number))
-      if (sha256(bytes) !== digest) throw new HttpError(422, 'chunk_digest_mismatch')
       const existing = (
         await client.query<{ digest: string }>(
           'SELECT digest FROM execution_file_parts WHERE file_id=$1 AND number=$2',
@@ -361,9 +400,9 @@ export class FileStore {
       return { number, digest }
     })
   }
-  async complete(request: IncomingMessage, id: string, path: string) {
+  async complete(request: FileProof, id: string, path: string, scope?: ExecutionFileScope) {
     const result = await this.db.transaction(async (client) => {
-      const row = await this.authorize(client, request, id, path, 'upload', sha256('')),
+      const row = await this.authorize(client, request, id, path, 'upload', sha256(''), scope),
         file = ref(row)
       const parts = (
         await client.query<{ number: number; bytes: number; digest: string }>(
@@ -391,9 +430,15 @@ export class FileStore {
     this.receipts.emit('verified', result.nodeId, result.receipt)
     return result.receipt
   }
-  async download(request: IncomingMessage, id: string, number: number, path: string) {
+  async download(
+    request: FileProof,
+    id: string,
+    number: number,
+    path: string,
+    scope?: ExecutionFileScope,
+  ) {
     return this.db.transaction(async (client) => {
-      const row = await this.authorize(client, request, id, path, 'download', sha256(''))
+      const row = await this.authorize(client, request, id, path, 'download', sha256(''), scope)
       if (!row.complete) throw bad('file_incomplete')
       const bytes = await this.content.part(ref(row), number)
       return { bytes, digest: contentDigest(sha256(bytes)) }

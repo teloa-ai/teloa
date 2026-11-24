@@ -1,10 +1,13 @@
 import { createHash, type KeyObject } from 'node:crypto'
 import { open } from 'node:fs/promises'
+import { NodeFilePartListener } from './reverse-file-parts.ts'
 import {
   contentDigest,
   ControlError,
   eventSizeLimit,
   filePartBytes,
+  filePartTarget,
+  type FilePartOperation,
   requestProof,
   sha256,
   type ControlFrame,
@@ -25,17 +28,21 @@ type Destination = {
 export class NodeTransfers {
   private readonly key: KeyObject
   private readonly send: (frame: ControlFrame) => void
+  readonly listener: NodeFilePartListener
+  private reverseEnabled = false
   private origin: URL | undefined
   private shutdown = new AbortController()
   private readonly sources = new Map<string, Source>()
   private readonly destinations = new Map<string, Destination>()
   private readonly jobs = new Set<string>()
-  constructor(key: KeyObject, send: (frame: ControlFrame) => void) {
+  constructor(key: KeyObject, platformKey: string, send: (frame: ControlFrame) => void) {
+    this.listener = new NodeFilePartListener(platformKey, send)
     this.key = key
     this.send = send
   }
-  attach(origin?: URL) {
+  attach(origin?: URL, reverseEnabled = false) {
     this.detach()
+    this.reverseEnabled = reverseEnabled
     this.origin = origin
     this.shutdown = new AbortController()
   }
@@ -46,6 +53,7 @@ export class NodeTransfers {
     this.sources.clear()
     this.destinations.clear()
     this.jobs.clear()
+    this.reverseEnabled = false
     this.origin = undefined
   }
   offer(event: PersistentEvent) {
@@ -162,21 +170,23 @@ export class NodeTransfers {
   }
   private async http(
     grant: FileGrant,
-    suffix: string,
-    method: string,
+    operation: FilePartOperation,
     signal: AbortSignal,
     bytes?: Buffer,
   ) {
-    if (!this.origin) throw new Error('No paired HTTP file channel')
-    const path = '/node/files/' + grant.file.id + '/' + suffix
-    const digest = sha256(bytes ?? '')
+    const { path, method, digest } = filePartTarget(grant.file.id, operation)
+    const proof = requestProof(this.key, grant.token, method, path, digest)
+    if (!this.origin) {
+      if (!this.reverseEnabled) throw new Error('No paired HTTP file channel')
+      return this.listener.exchange(grant, operation, proof, signal, bytes)
+    }
     const response = await fetch(new URL(path, this.origin), {
       method,
       redirect: 'error',
       signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
       headers: {
         authorization: 'Bearer ' + grant.token,
-        'x-teloa-proof': requestProof(this.key, grant.token, method, path, digest),
+        'x-teloa-proof': proof,
         ...(bytes
           ? { 'content-type': 'application/octet-stream', 'content-digest': contentDigest(digest) }
           : {}),
@@ -195,12 +205,17 @@ export class NodeTransfers {
       for (let i = 0; i < Math.ceil(source.file.bytes / filePartBytes); i++) {
         if (received.has(i)) continue
         const part = source.bytes.subarray(i * filePartBytes, (i + 1) * filePartBytes)
-        const response = await this.http(grant, 'parts/' + i, 'PUT', signal, part)
+        const response = await this.http(
+          grant,
+          { kind: 'storePart', number: i, digest: sha256(part) },
+          signal,
+          part,
+        )
         const receipt = await response.json()
         if (receipt.number !== i || receipt.digest !== sha256(part))
           throw new Error('Unexpected file part receipt')
       }
-      const receipt = await (await this.http(grant, 'complete', 'POST', signal)).json()
+      const receipt = await (await this.http(grant, { kind: 'complete' }, signal)).json()
       if (
         receipt.type !== 'fileReceipt' ||
         receipt.executionId !== grant.executionId ||
@@ -229,7 +244,7 @@ export class NodeTransfers {
     const out = destination.output ? await open(destination.output.path, 'wx', 0o600) : undefined
     try {
       for (let i = 0; i < Math.ceil(grant.file.bytes / filePartBytes); i++) {
-        const res = await this.http(grant, 'parts/' + i, 'GET', signal)
+        const res = await this.http(grant, { kind: 'readPart', number: i }, signal)
         const size = Math.min(filePartBytes, grant.file.bytes - i * filePartBytes)
         if (Number(res.headers.get('content-length')) !== size) {
           await res.body?.cancel()

@@ -4,6 +4,7 @@ import { WebSocket } from 'ws'
 import {
   chatCapability,
   conversationAttachmentsCapability,
+  reverseFilePartsCapability,
   componentReportCapability,
   questionCapability,
   questionModelCapability,
@@ -145,7 +146,9 @@ export class TeloaNode {
     if (publicIdentity(journal.key) !== pairing.nodeKey)
       throw new ControlError('pairing_for_different_node')
     this.journal = journal
-    this.transfers = new NodeTransfers(journal.key, (frame) => this.send(frame))
+    this.transfers = new NodeTransfers(journal.key, this.pairing.platformKey, (frame) =>
+      this.send(frame),
+    )
     this.runChat = runChat
     this.operationDriver = operationDriver
     if (speech && !this.pairing.binding.teamId)
@@ -191,7 +194,12 @@ export class TeloaNode {
       if (socket.readyState === WebSocket.OPEN) socket.close()
     }
   }
-  async serveConnection(socket: WebSocket, onReady?: () => void, fileOrigin?: URL) {
+  async serveConnection(
+    socket: WebSocket,
+    onReady?: () => void,
+    fileOrigin?: URL,
+    listenerFiles = false,
+  ) {
     const hello: Hello = {
       type: 'hello',
       nodeId: this.pairing.binding.nodeId,
@@ -199,7 +207,11 @@ export class TeloaNode {
       versions: [protocolVersion],
       capabilities: [
         chatCapability,
-        ...(fileOrigin ? [conversationAttachmentsCapability] : []),
+        ...(fileOrigin
+          ? [conversationAttachmentsCapability]
+          : listenerFiles
+            ? [reverseFilePartsCapability]
+            : []),
         ...(this.speech ? [speechCapability] : []),
         ...(this.runChat.answerQuestion
           ? [questionCapability, ...(fileOrigin ? [questionModelCapability] : [])]
@@ -283,9 +295,10 @@ export class TeloaNode {
       if (challenge.capabilities.includes(localModelInventoryCapability))
         this.localModels.enable(socket)
       if (challenge.capabilities.includes(speechCapability)) this.speech?.enable(socket, fileOrigin)
-      if (challenge.capabilities.includes(conversationAttachmentsCapability))
+      const reverseFiles = challenge.capabilities.includes(reverseFilePartsCapability)
+      if (reverseFiles || challenge.capabilities.includes(conversationAttachmentsCapability))
         this.attachmentSockets.add(socket)
-      this.transfers.attach(fileOrigin)
+      this.transfers.attach(fileOrigin, reverseFiles)
       this.collector.attach(fileOrigin)
       this.mcpDiscovery.attach(
         challenge.capabilities.includes(mcpDiscoveryCapability) ? fileOrigin : undefined,
@@ -430,6 +443,8 @@ export class TeloaNode {
     else if (frame.type === 'discoverMcp') this.mcpDiscovery.receive(frame.id)
     else if (frame.type === 'fileGrant') {
       this.transfers.receive(frame)
+    } else if (frame.type === 'filePartResult') {
+      this.transfers.listener.receive(frame)
     } else if (frame.type === 'fileReceipt') {
       return
     } else if (frame.type === 'fileProblem') {
@@ -688,6 +703,9 @@ export class TeloaNode {
       })
     this.conversationTails.set(input.conversationId, next)
     void next.catch(() => this.active?.close(1011, 'node_journal_unavailable'))
+  }
+  serveExecutionFilePart(ticket: string, req: IncomingMessage, res: ServerResponse) {
+    return this.transfers.listener.serve(ticket, req, res)
   }
   downloadWorkingFile(id: string, req: IncomingMessage, res: ServerResponse) {
     if (!this.localFiles) {

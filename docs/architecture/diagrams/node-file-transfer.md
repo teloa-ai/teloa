@@ -13,7 +13,7 @@ sequenceDiagram
     participant B as 平台业务服务
     N->>P: WS fileOffer，申报执行、输出号、长度和 SHA-256
     P->>P: 检查当前授权、归属、用途和额度
-    P-->>N: WS fileGrant，返回 uploadId、传输方式和期限
+    P-->>N: WS fileGrant，返回文件号、已收块、方向和期限
     alt Node 可访问平台
         N->>P: HTTP 查询该上传已收的范围
         loop 缺少的块
@@ -24,10 +24,13 @@ sequenceDiagram
         N->>P: HTTP 请求确认整份文件
     else 只有平台可访问 Node
         loop 平台尚缺的块
-            P->>N: HTTP GET 本次已登记输出的指定块
+            N->>P: 控制消息，登记本次缺块的临时票据
+            P->>N: 签名 HTTP GET，读取该票据绑定的输出块
             N-->>P: 固定版本的字节及摘要
             P->>F: 同样校验并暂存
+            P-->>N: 控制消息，返回该块的回执
         end
+        N->>P: 控制消息，请求确认整份文件
     end
     P->>P: 复核授权、字节范围、总长度与整文件 SHA-256
     alt 已收齐且校验通过

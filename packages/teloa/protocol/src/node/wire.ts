@@ -1,3 +1,4 @@
+import { reversePartRequest, reversePartResult } from './file-parts.ts'
 import { z } from 'zod'
 import { maxMessageFiles } from '../workbench/message-files.ts'
 import { nodeComponents } from '../workbench/components.ts'
@@ -241,6 +242,8 @@ const controlFrame = z.union([
   fileReadSchema,
   fileGrantSchema,
   fileReceiptSchema,
+  reversePartRequest,
+  reversePartResult,
   referencedEventSchema,
   z.strictObject({
     type: z.literal('fileProblem'),

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:https'
 import { tmpdir } from 'node:os'
@@ -18,7 +19,7 @@ const execute = promisify(execFile),
   certs = process.env.TELOA_TEST_WORKING_FILE_TLS
 if (!certs) {
   test(
-    'both control directions verify TLS and transfer preview bytes over HTTPS',
+    'both control directions verify TLS and exchange preview and multi-part execution bytes over HTTPS',
     { timeout: 95000 },
     async (t) => {
       const dir = await mkdtemp(join(tmpdir(), 'teloa-preview-tls-'))
@@ -61,11 +62,16 @@ if (!certs) {
       const { dir, api, json, ctx, journal, pairing, closePeers } = f
       const path = join(await realpath(dir), 'tls-only.txt')
       await writeFile(path, 'verified TLS ' + direction)
+      const input = '核对正文📎'.repeat(20000),
+        reply = '核对回复📄'.repeat(21000)
+      let turns = 0
       const node = new TeloaNode(
         journal,
         pairing,
-        async () => {
-          throw Error('unexpected model')
+        async (turn) => {
+          assert.ok(turn.text.endsWith(input))
+          turns++
+          return reply
         },
         undefined,
         { directory: dir, kind: 'server', name: 'tls' },
@@ -122,6 +128,15 @@ if (!certs) {
       assert.equal(await r.text(), 'verified TLS ' + direction)
       const chat = await json('POST', '/conversations/assistant'),
         parent = '/conversations/' + chat.id
+      const run = await json('POST', parent + '/messages', { requestId: randomUUID(), text: input })
+      await until(
+        () => json('GET', '/executions/' + run.executionId),
+        (r) => r.state === 'completed',
+        'fixed reply via TLS file parts',
+      )
+      const history = await json('GET', parent + '/messages')
+      assert.equal(history.messages.find((m) => m.id === run.replyMessageId)?.body, reply)
+      assert.equal(turns, 1)
       const client = await terminalClient(f, parent),
         tab = await client.open(pairing.binding.environmentId)
       const liveTerminal = await client.attach(tab.id, {

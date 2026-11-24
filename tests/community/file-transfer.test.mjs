@@ -63,7 +63,7 @@ test(
       return peer.receive('fileGrant')
     }
     const httpFile = async (grant, method, suffix, value, options = {}) => {
-      const path = '/node/files/' + grant.file.id + '/' + suffix
+      const path = '/node/files/' + grant.file.id + (suffix ? '/' + suffix : '')
       const digest = options.digest ?? sha256(value ?? '')
       const token = options.token ?? grant.token
       return fetch(base + path, {
@@ -100,6 +100,22 @@ test(
       409,
     )
     assert.equal((await httpFile(grant, 'POST', 'complete')).status, 409)
+    const progress = await httpFile(grant, 'GET', '')
+    assert.equal(progress.status, 200)
+    assert.deepEqual(await progress.json(), {
+      executionId: run.executionId,
+      file,
+      complete: false,
+      received: [last],
+    })
+    assert.equal(
+      (
+        await httpFile(grant, 'GET', '', undefined, {
+          key: generateKeyPairSync('ed25519').privateKey,
+        })
+      ).status,
+      403,
+    )
     assert.equal((await json('GET', messages)).messages.length, 1)
     await peer.stop()
     peer = await openPeer(endpoint, pairing, journal.key)
@@ -119,6 +135,12 @@ test(
     const whole = await httpFile(grant, 'POST', 'complete')
     assert.equal(whole.status, 200)
     assert.deepEqual((await whole.json()).file, file)
+    assert.deepEqual(await (await httpFile(grant, 'GET', '')).json(), {
+      executionId: run.executionId,
+      file,
+      complete: true,
+      received: [],
+    })
     assert.deepEqual((await peer.receive('fileReceipt')).file, file)
     assert.equal((await grantFor(offer)).complete, true)
     const referenced = { ...event, data: { kind: 'fileRef', file } }

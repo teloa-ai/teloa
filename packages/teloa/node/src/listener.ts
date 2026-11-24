@@ -28,6 +28,11 @@ export async function listenForPlatform(
   )
     throw Error('Invalid platform HTTP origin')
   const route = (req: IncomingMessage, res: ServerResponse) => {
+    const part = /^\/node\/file-parts\/([a-f0-9-]{36})$/.exec(req.url ?? '')
+    if (part) {
+      void node.serveExecutionFilePart(part[1]!, req, res).catch(() => res.destroy())
+      return
+    }
     const upload = req.method === 'PUT' && /^\/node\/voice\/([a-f0-9-]{36})$/.exec(req.url ?? '')
     if (upload && node.speech) {
       void node.speech.upload(upload[1]!, req, res).catch(() => res.destroy())
@@ -76,7 +81,7 @@ export async function listenForPlatform(
     }
     ws.handleUpgrade(req, socket, head, (connection) => {
       void node
-        .serveConnection(connection, options.onReady, options.platformOrigin)
+        .serveConnection(connection, options.onReady, options.platformOrigin, true)
         .catch(() => connection.terminate())
     })
   })

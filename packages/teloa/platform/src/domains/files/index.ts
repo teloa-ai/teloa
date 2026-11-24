@@ -81,6 +81,9 @@ export const filesPlugin = {
       })
       await pipeline(await files.content.stream(result.file.id), response)
     })
+    ctx.http.route(ctx, 'GET', '/node/files/:id', async ({ request, params, url }) =>
+      files.uploadProgress(request, params.id!, url.pathname),
+    )
     ctx.http.route(ctx, 'PUT', '/node/files/:id/parts/:part', async ({ request, params, url }) =>
       files.put(request, params.id!, partNumber(params.part!), url.pathname),
     )
