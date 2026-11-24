@@ -86,6 +86,21 @@ test(
     const searched = items.find((s) => s.documentId === second.documentId)
     assert.ok(explicit && searched)
     const exact = (msg, id) => rootChat + '/messages/' + msg + '/material-sources/' + id
+    const historyPath = rootChat + '/material-history'
+    const editions = await f.json('GET', historyPath + '?limit=1')
+    const older = await f.json('GET', historyPath + '?limit=1&cursor=' + editions.next)
+    assert.equal(editions.total, 2)
+    assert.equal(older.next, null)
+    assert.deepEqual(
+      new Set([...editions.items, ...older.items].map((i) => i.documentId)),
+      new Set([first.documentId, second.documentId]),
+    )
+    assert.ok(
+      editions.items.every(
+        (row) => row.messageId === reply.id && row.version === 1 && !('text' in row),
+      ),
+    )
+    assert.equal((await f.api('GET', historyPath + '?asEmployee=' + staff.employee.id)).status, 403)
     const current = await f.json('GET', exact(reply.id, explicit.id))
     assert.equal(current.items.length, 2)
     const directExcerpt = current.items.find((r) => r.start === 2)
@@ -168,6 +183,21 @@ test(
         .waitFor()
       await links.screenshot({ path: join(evidence, 'current-dialogue-sources-desktop.png') })
     }
+    await page.getByRole('button', { name: '工作概览', exact: true }).click()
+    const overview = page.locator('[data-work-overview]')
+    await overview.locator('summary').filter({ hasText: '资料来源' }).click()
+    const fromHistory = overview.locator('[data-citation-document="' + second.documentId + '"]')
+    await fromHistory.getByRole('button').click()
+    await page
+      .locator('[data-retrieval-excerpt] pre')
+      .filter({ hasText: '乙组唯一原文：' + term + '。' })
+      .waitFor()
+    assert.equal(
+      new URLSearchParams(new URL(page.url()).hash.slice(1)).get('materialSource'),
+      searched.id,
+    )
+    await page.getByRole('dialog').getByRole('button', { name: '关闭' }).click()
+    await page.locator('[data-environment-panel-toggle]').click()
     const versionButtons = [...new Set(items.map((s) => s.documentId))]
     await buttons.nth(versionButtons.indexOf(first.documentId)).click()
     const originalParts = page.locator('[data-retrieval-excerpt] pre')
@@ -244,6 +274,7 @@ test(
       access: 'none',
     })
     assert.deepEqual((await f.json('GET', list)).items, [])
+    assert.equal((await f.json('GET', historyPath)).total, 0)
     assert.equal((await f.api('GET', exact(reply.id, explicit.id))).status, 404)
   },
 )

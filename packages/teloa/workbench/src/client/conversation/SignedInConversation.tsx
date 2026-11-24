@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { ConversationOptions } from '../diagnostics/ConversationOptions.tsx'
 import type { DeploymentSession, DialogueEmployee } from '@teloa/protocol'
 import { ConversationDirectory } from './directory/ConversationDirectory.tsx'
+import { OverviewEntry, useOverviewRoom } from './overview/OverviewEntry.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { ConversationPane } from './ConversationPane.tsx'
 import { useWorkbenchChat } from './chat-client.ts'
@@ -64,6 +65,29 @@ export default function SignedInConversation({
     return () => window.removeEventListener('hashchange', restore)
   }, [])
   const chat = useWorkbenchChat(owner, onSessionLost, home)
+  const columns = useRef<HTMLDivElement>(null)
+  const room = useOverviewRoom(columns, filesOpen, chat.id)
+  const [overview, setOverview] = useState<{ conversation: string; selected: boolean } | null>(null)
+  const overviewTab = !home && !!overview && overview.conversation === chat.id
+  const overviewActive = filesOpen && overviewTab && overview.selected
+  function chooseFiles() {
+    setOverview((current) => (current?.selected ? { ...current, selected: false } : current))
+  }
+  function openOverview() {
+    if (!chat.id || !room) return
+    setOverview({ conversation: chat.id, selected: true })
+    openFiles()
+  }
+  useEffect(() => {
+    if (!filesOpen || home || (overview && overview.conversation !== chat.id)) setOverview(null)
+  }, [filesOpen, home, chat.id, overview])
+  useEffect(() => {
+    if (overviewActive && !room) {
+      setOverview(null)
+      closeFiles()
+      document.querySelector<HTMLButtonElement>('[data-environment-panel-toggle]')?.focus()
+    }
+  }, [overviewActive, room, closeFiles])
   const actor = chat.place.data?.employee
   const [kind, setKind] = useState<'assistant' | 'employee'>('assistant')
   useEffect(() => {
@@ -77,6 +101,7 @@ export default function SignedInConversation({
   useKeyboardTarget(useKeyboard(), 'terminal.new', () =>
     !home && launcher.available && !launcher.busy
       ? () => {
+          chooseFiles()
           openFiles()
           void launcher.launch()
         }
@@ -108,21 +133,28 @@ export default function SignedInConversation({
           .join(',') ?? ''
       }
     >
-      <div className={css.columns} data-authenticated-conversation>
+      <div className={css.columns} ref={columns} data-authenticated-conversation>
         {!home &&
           chat.id &&
           headerActions &&
           createPortal(
-            <ConversationOptions
-              key={chat.id}
-              id={chat.id}
-              revision={chat.fileRevision}
-              {...(chat.place.data && !actor ? { create: newConversation } : {})}
-            />,
+            <>
+              <OverviewEntry room={room} active={overviewActive} open={openOverview} />
+              <ConversationOptions
+                key={chat.id}
+                id={chat.id}
+                revision={chat.fileRevision}
+                {...(chat.place.data && !actor ? { create: newConversation } : {})}
+              />
+            </>,
             headerActions,
           )}
         {!home && (
-          <aside className={css.directory} aria-label={t('frame.directoryAria')}>
+          <aside
+            className={css.directory}
+            data-conversation-directory
+            aria-label={t('frame.directoryAria')}
+          >
             <ConversationDirectory
               kind={kind}
               setKind={setKind}
@@ -149,7 +181,7 @@ export default function SignedInConversation({
             </ConversationDirectory>
           </aside>
         )}
-        <div className={css.main}>
+        <div className={css.main} data-conversation-main>
           <div className={css.nativeConversation}>
             <ConversationPane
               chat={chat}
@@ -177,6 +209,11 @@ export default function SignedInConversation({
               conversation={chat.id}
               place={chat.place.data}
               launcher={launcher}
+              overviewTab={overviewTab && room}
+              overviewActive={overviewActive}
+              showOverview={openOverview}
+              showFiles={chooseFiles}
+              workRevision={chat.workRevision + chat.fileRevision}
               close={closeFiles}
             />
           </Suspense>

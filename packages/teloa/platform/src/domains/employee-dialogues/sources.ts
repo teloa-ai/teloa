@@ -6,6 +6,7 @@ import type {
   DialogueMaterialExcerptPage,
 } from '@teloa/protocol'
 import { requireConversation, messageRange, messageSequence } from '../conversations/index.ts'
+import { registerCitationHistory } from './citation-history.ts'
 import { HttpError } from '../http/index.ts'
 import {
   readMaterialExcerpts,
@@ -40,6 +41,7 @@ const columns =
   'id,message_id AS "messageId",document_id AS "documentId",version,title,digest,passage_start AS start,passage_end AS "end"'
 
 export function registerDialogueMaterialSources(ctx: Context) {
+  registerCitationHistory(ctx)
   ctx.http.route(
     ctx,
     'GET',

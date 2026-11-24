@@ -46,6 +46,11 @@
   "C03": [
     "conversation/approval/ApprovalPanel.tsx",
     "conversation/DialogueAssignment.tsx",
+    "conversation/DialogueTaskCards.tsx",
+    "conversation/overview/OverviewEntry.tsx",
+    "conversation/overview/ConversationOverview.tsx",
+    "conversation/overview/WorkArtifactCard.tsx",
+    "conversation/overview/ResourceCitationHistory.tsx",
     "artifacts/ArtifactPanel.tsx"
   ],
   "C04": ["conversation/HomeComposerContext.tsx", "environments/DeviceLocations.tsx"],

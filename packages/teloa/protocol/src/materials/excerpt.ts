@@ -27,6 +27,11 @@ export type DialogueMaterialSource = MaterialExcerptRange & {
   title: string
   digest: string
 }
+export type DialogueCitation = Pick<
+  DialogueMaterialSource,
+  'id' | 'messageId' | 'documentId' | 'version' | 'digest' | 'title'
+> & { createdAt: string }
+
 export interface DialogueMaterialSourcePage {
   conversationId: string
   items: DialogueMaterialSource[]

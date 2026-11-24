@@ -38,10 +38,11 @@ async function appendPage<T extends { id: string }>(
   path: string,
   previous: WorkDirectoryPage<T>,
   cursor: string,
+  cursorParameter: string,
   signal: AbortSignal,
 ): Promise<WorkDirectoryPage<T>> {
   const next = await teamRequest<WorkDirectoryPage<T>>(
-    path + (path.includes('?') ? '&' : '?') + 'cursor=' + encodeURIComponent(cursor),
+    path + (path.includes('?') ? '&' : '?') + cursorParameter + '=' + encodeURIComponent(cursor),
     'GET',
     undefined,
     signal,
@@ -59,7 +60,7 @@ async function appendPage<T extends { id: string }>(
 export function useDirectoryPages<T extends { id: string }>(
   path: string,
   revision: number,
-  { preserveVisibleRange = false } = {},
+  { preserveVisibleRange = false, cursorParameter = 'cursor' } = {},
 ) {
   const selection = useMemo(() => ({ path }), [path])
   const [data, setData] = useState<{
@@ -90,7 +91,7 @@ export function useDirectoryPages<T extends { id: string }>(
         current.signal,
       )
       while (page.next && page.items.length < count) {
-        page = await appendPage(selection.path, page, page.next, current.signal)
+        page = await appendPage(selection.path, page, page.next, cursorParameter, current.signal)
       }
       if (!current.signal.aborted) setData({ selection, revision, page })
     }
@@ -101,13 +102,19 @@ export function useDirectoryPages<T extends { id: string }>(
       setFailure({ selection, reason: error.message })
     })
     return () => current.abort()
-  }, [selection, revision, preserveVisibleRange])
+  }, [selection, revision, preserveVisibleRange, cursorParameter])
   async function more() {
     const current = controller.current
     if (!live?.next || !fresh || loadingMore || !current || current.signal.aborted) return
     setLoadingMore(true)
     try {
-      const page = await appendPage(selection.path, live, live.next, current.signal)
+      const page = await appendPage(
+        selection.path,
+        live,
+        live.next,
+        cursorParameter,
+        current.signal,
+      )
       if (!current.signal.aborted)
         setData((previous) => (previous?.page === live ? { ...previous, page } : previous))
     } catch (e) {

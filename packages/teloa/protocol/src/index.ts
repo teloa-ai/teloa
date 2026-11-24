@@ -215,6 +215,10 @@ export type {
   PlanInputPage,
   WorkHomeSummary,
 } from './records/directory.ts'
+export type {
+  ConversationOverviewReport,
+  ConversationOverviewTask,
+} from './records/conversation-overview.ts'
 export * from './materials/index.ts'
 export * from './materials/excerpt.ts'
 export * from './materials/library.ts'

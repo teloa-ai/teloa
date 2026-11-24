@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ConversationFilePage } from '@teloa/protocol'
+import type { ConversationFile, ConversationFilePage } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -19,8 +19,7 @@ export function ConversationFiles({
 }) {
   const { t } = useI18n()
   const [pages, setPages] = useState<string[]>([]),
-    [fileId, setFileId] = useState(''),
-    [publish, setPublish] = useState(false)
+    [fileId, setFileId] = useState('')
   const path = '/conversations/' + encodeURIComponent(conversation) + '/files',
     before = pages.at(-1)
   const list = useBusinessRead<ConversationFilePage>(
@@ -42,7 +41,6 @@ export function ConversationFiles({
             type="button"
             onClick={() => {
               setFileId(f.id)
-              setPublish(false)
             }}
           >
             {f.title}
@@ -60,29 +58,7 @@ export function ConversationFiles({
         )}
       </div>
     )
-  const detail = selected && (
-    <>
-      <h3>{selected.title}</h3>
-      <div className={css.previewActions}>
-        <a download={selected.title} href={'/api/files/' + selected.id}>
-          {t('artifactFiles.download')}
-        </a>
-        <button type="button" onClick={() => setPublish(true)}>
-          {t('artifact.publication.entry')}
-        </button>
-      </div>
-      <StoredAssetPreview file={selected} path={'/api/files/' + selected.id} />
-      {publish && (
-        <ContextDrawer title={t('artifact.publication.entry')} close={() => setPublish(false)}>
-          <ArtifactPublicationPanel
-            source={{ kind: 'file', executionId: selected.executionId, fileId: selected.id }}
-            title={selected.title}
-            version={1}
-          />
-        </ContextDrawer>
-      )}
-    </>
-  )
+  const detail = selected && <ConversationFileDetail key={selected.id} selected={selected} />
   if (close)
     return (
       <ArtifactPanel count={items.length} close={close}>
@@ -92,7 +68,6 @@ export function ConversationFiles({
               type="button"
               onClick={() => {
                 setFileId('')
-                setPublish(false)
               }}
             >
               {t('library.back')}
@@ -115,5 +90,33 @@ export function ConversationFiles({
         </ArtifactPanel>
       )}
     </section>
+  )
+}
+
+export function ConversationFileDetail({ selected }: { selected: ConversationFile }) {
+  const { t } = useI18n()
+  const [publish, setPublish] = useState(false)
+  return (
+    <>
+      <h3>{selected.title}</h3>
+      <div className={css.previewActions}>
+        <a download={selected.title} href={'/api/files/' + selected.id}>
+          {t('artifactFiles.download')}
+        </a>
+        <button type="button" onClick={() => setPublish(true)}>
+          {t('artifact.publication.entry')}
+        </button>
+      </div>
+      <StoredAssetPreview file={selected} path={'/api/files/' + selected.id} />
+      {publish && (
+        <ContextDrawer title={t('artifact.publication.entry')} close={() => setPublish(false)}>
+          <ArtifactPublicationPanel
+            source={{ kind: 'file', executionId: selected.executionId, fileId: selected.id }}
+            title={selected.title}
+            version={1}
+          />
+        </ContextDrawer>
+      )}
+    </>
   )
 }

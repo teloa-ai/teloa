@@ -42,21 +42,29 @@ export const filesPlugin = {
         const owner = await ctx.identity.require(request),
           conversation = params.id!,
           before = url.searchParams.get('before')
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
         if (before !== null && !z.uuid().safeParse(before).success)
           throw new HttpError(422, 'invalid_cursor')
         return ctx.database.transaction(async (client) => {
           await requireConversation(client, owner, conversation)
-          const { rows } = await client.query<ConversationFile>(
-            `SELECT f.id,f.purpose->>'name' AS title,f.execution_id AS "executionId",f.bytes::float8 AS bytes,f.digest
-           FROM execution_files f JOIN executions e ON e.id=f.execution_id
-           WHERE e.conversation_id=$1 AND f.complete AND f.linked_at IS NOT NULL AND f.purpose->>'kind'='attachment'
-           AND ($2::uuid IS NULL OR (f.linked_at,f.id)<(SELECT p.linked_at,p.id FROM execution_files p
-             JOIN executions prior ON prior.id=p.execution_id WHERE prior.conversation_id=$1 AND p.id=$2 AND p.complete AND p.purpose->>'kind'='attachment'))
-           ORDER BY f.linked_at DESC,f.id DESC LIMIT 51`,
+          const { rows } = await client.query<{ total: number; page: ConversationFile[] }>(
+            `WITH visible AS MATERIALIZED (
+             SELECT f.id,f.linked_at,f.purpose->>'name' AS title,f.execution_id AS "executionId",f.bytes::float8 AS bytes,f.digest
+             FROM execution_files f JOIN executions e ON e.id=f.execution_id
+             WHERE e.conversation_id=$1 AND f.complete AND f.linked_at IS NOT NULL AND f.purpose->>'kind'='attachment'
+           ), page AS (SELECT * FROM visible WHERE $2::uuid IS NULL OR (linked_at,id)<(SELECT p.linked_at,p.id FROM visible p WHERE p.id=$2)
+             ORDER BY linked_at DESC,id DESC LIMIT 51)
+           SELECT (SELECT count(*)::int FROM visible) AS total,COALESCE((SELECT jsonb_agg(to_jsonb(page)-'linked_at' ORDER BY linked_at DESC,id DESC)
+             FROM page),'[]'::jsonb) AS page`,
             [conversation, before],
           )
-          const items = rows.slice(0, 50)
-          return { items, next: rows.length > 50 ? items.at(-1)!.id : null }
+          const result = rows[0]!,
+            items = result.page.slice(0, 50)
+          return {
+            total: result.total,
+            items,
+            next: result.page.length > 50 ? items.at(-1)!.id : null,
+          }
         })
       },
     )

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
@@ -149,7 +151,7 @@ test(
       target: { kind: 'team', id: target.id },
     }
     assert.equal((await api('GET', publicPath)).status, 404)
-    assert.deepEqual((await json('GET', list)).items, [])
+    assert.deepEqual(await json('GET', list), { items: [], next: null, total: 0 })
     assert.equal((await api('POST', '/api/publications/preview', share)).status, 404)
     await emit({ kind: 'outputCommitted', file: attachment })
     assert.equal((await api('GET', list, undefined, '')).status, 401)
@@ -218,6 +220,40 @@ test(
     peer = undefined
     assert.equal((await json('GET', messages)).messages[1].body, longText)
     assert.equal((await json('GET', publicPath + '/metadata')).executionId, run.executionId)
+    assert.equal((await json('GET', list)).total, 1)
+    assert.equal((await api('GET', list + '?asEmployee=' + randomUUID())).status, 403)
+    ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    try {
+      const context = await browser.newContext({
+        locale: 'zh-CN',
+        viewport: { width: 1440, height: 900 },
+      })
+      await context.request.post(base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+      const page = await context.newPage()
+      await page.goto(base + '/#conversation=' + conversation.id)
+      await page.getByRole('button', { name: '工作概览', exact: true }).click()
+      const card = page
+        .locator('[data-work-overview] [data-teloa-artifact-row]')
+        .filter({ hasText: 'evidence.bin' })
+      await card.getByRole('button').first().click()
+      await page.getByRole('dialog').getByRole('heading', { name: 'evidence.bin' }).waitFor()
+      await page
+        .getByRole('dialog')
+        .locator('[data-evidence-id="' + attachment.id + '"]')
+        .waitFor()
+      await page.locator('[data-artifact-close]').click()
+      const downloaded = page.waitForEvent('download')
+      await card.getByRole('button').last().click()
+      const result = await downloaded
+      assert.equal(result.suggestedFilename(), 'evidence.bin')
+      assert.deepEqual(await readFile(await result.path()), data)
+    } finally {
+      await browser.close()
+    }
     const saved = await ctx.database.pool.query(
       'SELECT payload FROM execution_events WHERE id=$1',
       [file.id],

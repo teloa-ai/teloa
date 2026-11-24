@@ -1,0 +1,34 @@
+.entry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--teloa-muted);
+  cursor: pointer;
+}
+.entry:hover {
+  background: var(--teloa-hover);
+  color: var(--teloa-text);
+}
+.entry:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}
+.entry {
+  width: var(--teloa-action-height, 32px);
+  height: var(--teloa-action-height, 32px);
+  padding: 0;
+  line-height: 1;
+}
+.entry > svg {
+  width: var(--teloa-icon-control, 16px);
+  height: var(--teloa-icon-control, 16px);
+}
+.entry:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

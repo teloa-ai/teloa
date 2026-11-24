@@ -700,6 +700,7 @@ function GuestWorkbench({
               type="button"
               className={css.iconButton}
               aria-label={t('workingFile.panel')}
+              data-environment-panel-toggle
               aria-expanded={filesOpen}
               onClick={() => setFilesOpen((v) => !v)}
             >

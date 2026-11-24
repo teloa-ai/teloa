@@ -27,6 +27,7 @@ export interface ConversationFile {
   digest: string
 }
 export interface ConversationFilePage {
+  total: number
   items: ConversationFile[]
   next: string | null
 }

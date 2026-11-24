@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Files, FileText, X } from 'lucide-react'
+import { Files, FileText, ListTree, X } from 'lucide-react'
 import type { ConversationPlace, DirectoryEntry, TerminalView } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { FilesBody } from './FilesBody.tsx'
@@ -10,6 +10,7 @@ import { TerminalTitle } from '../terminals/TerminalTitle.tsx'
 import { useBusinessRead } from '../business/read.tsx'
 import type { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
 import { teamRequest } from '../teams-client.ts'
+const ConversationOverview = lazy(() => import('../conversation/overview/ConversationOverview.tsx'))
 const TerminalBody = lazy(() => import('../terminals/TerminalBody.tsx'))
 
 export default function FilePanels({
@@ -17,25 +18,41 @@ export default function FilePanels({
   conversation,
   close,
   launcher,
+  overviewTab,
+  overviewActive,
+  showOverview,
+  showFiles,
+  workRevision,
 }: {
   place: ConversationPlace
   conversation: string
+  overviewTab: boolean
+  overviewActive: boolean
+  showOverview: () => void
+  showFiles: () => void
+  workRevision: number
   close: () => void
   launcher: ReturnType<typeof useTerminalLauncher>
 }) {
   const { t } = useI18n(),
     [tabs, setTabs] = useState<FileTab[]>([]),
     [active, setActive] = useState<FileTab | null>(null)
+  const [visitedFiles, setVisitedFiles] = useState(!overviewActive)
+  useEffect(() => {
+    if (!overviewActive) setVisitedFiles(true)
+  }, [overviewActive])
+  const renderFiles = !overviewActive || visitedFiles
   const path = '/conversations/' + conversation + '/terminals'
   const [revision, refresh] = useState(0),
     [terminal, setTerminal] = useState<TerminalView | null>(null),
     [error, setError] = useState(false)
   const [width, setWidth] = useState<number>(),
-    list = useBusinessRead<{ terminals: TerminalView[] }>(path, revision, true)
+    list = useBusinessRead<{ terminals: TerminalView[] }>(renderFiles ? path : null, revision, true)
   const chosen = place.environments.find((e) => e.id === place.environmentId)
   const oldEnvironment = terminal?.environmentId ?? active?.environment
   const origin = oldEnvironment ? place.environments.find((e) => e.id === oldEnvironment) : chosen
   function selectTerminal(tab: TerminalView) {
+    showFiles()
     setActive(null)
     setTerminal(tab)
   }
@@ -147,9 +164,10 @@ export default function FilePanels({
           <button
             type="button"
             role="tab"
-            tabIndex={active || terminal ? -1 : 0}
-            aria-selected={!active && !terminal}
+            tabIndex={overviewActive || active || terminal ? -1 : 0}
+            aria-selected={!overviewActive && !active && !terminal}
             onClick={() => {
+              showFiles()
               setActive(null)
               setTerminal(null)
             }}
@@ -157,15 +175,28 @@ export default function FilePanels({
             <Files size={15} />
             {t('workingFile.tree')}
           </button>
+          {overviewTab && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={overviewActive}
+              tabIndex={overviewActive ? 0 : -1}
+              onClick={showOverview}
+            >
+              <ListTree size={15} />
+              {t('overview.title')}
+            </button>
+          )}
           {tabs.map((tab) => (
             <span key={tab.environment + ':' + tab.path} className={css.tab}>
               <button
                 type="button"
                 role="tab"
-                tabIndex={active === tab ? 0 : -1}
-                aria-selected={active === tab}
+                tabIndex={!overviewActive && active === tab ? 0 : -1}
+                aria-selected={!overviewActive && active === tab}
                 title={tab.name + ' · ' + tab.path}
                 onClick={() => {
+                  showFiles()
                   setActive(tab)
                   setTerminal(null)
                 }}
@@ -191,7 +222,7 @@ export default function FilePanels({
               <span key={tab.id} className={css.tab}>
                 <TerminalTitle
                   title={title}
-                  active={terminal?.id === tab.id}
+                  active={!overviewActive && terminal?.id === tab.id}
                   open={() => selectTerminal(tab)}
                   rename={(next) => void editTerminal(tab, next)}
                 />
@@ -216,49 +247,62 @@ export default function FilePanels({
           <X size={16} />
         </button>
       </div>
-      <div role="tabpanel" className={css.body}>
-        {(error || launcher.error || list.error) && (
-          <p role="alert">
-            {t('pty.unavailable')}{' '}
-            <button
-              type="button"
-              onClick={() => {
-                setError(false)
-                refresh((n) => n + 1)
-              }}
-            >
-              {t('common.retry')}
-            </button>
-          </p>
-        )}
-        {chosen?.available && chosen.online && place.directory && (
-          <div hidden={!!active || !!terminal} className={css.tree}>
-            <FilesBody
-              key={chosen.id + ':' + place.directory}
-              environment={chosen.id}
-              directory={place.directory}
-              onOpen={open}
-            />
-          </div>
-        )}
-        {!origin || !origin.available ? (
-          <p role="status">{t(active || origin ? 'place.revoked' : 'place.noTarget')}</p>
-        ) : !origin.online ? (
-          <p role="status">{t('place.offline')}</p>
-        ) : terminal ? (
-          <Suspense fallback={<p role="status">{t('pty.connecting')}</p>}>
-            <TerminalBody
-              key={terminal.id}
-              tab={terminal}
-              name={origin.profile?.name ?? origin.id}
+      {overviewActive && (
+        <div role="tabpanel" aria-label={t('overview.title')} className={css.body}>
+          <Suspense fallback={null}>
+            <ConversationOverview
+              key={conversation}
+              conversation={conversation}
+              revision={workRevision}
             />
           </Suspense>
-        ) : active ? (
-          <WorkingFilePreview key={active.environment + ':' + active.path} file={active} />
-        ) : !place.directory ? (
-          <p role="status">{t('place.profilePending')}</p>
-        ) : null}
-      </div>
+        </div>
+      )}
+      {renderFiles && (
+        <div role="tabpanel" className={css.body} hidden={overviewActive}>
+          {(error || launcher.error || list.error) && (
+            <p role="alert">
+              {t('pty.unavailable')}{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setError(false)
+                  refresh((n) => n + 1)
+                }}
+              >
+                {t('common.retry')}
+              </button>
+            </p>
+          )}
+          {chosen?.available && chosen.online && place.directory && (
+            <div hidden={!!active || !!terminal} className={css.tree}>
+              <FilesBody
+                key={chosen.id + ':' + place.directory}
+                environment={chosen.id}
+                directory={place.directory}
+                onOpen={open}
+              />
+            </div>
+          )}
+          {!origin || !origin.available ? (
+            <p role="status">{t(active || origin ? 'place.revoked' : 'place.noTarget')}</p>
+          ) : !origin.online ? (
+            <p role="status">{t('place.offline')}</p>
+          ) : terminal ? (
+            <Suspense fallback={<p role="status">{t('pty.connecting')}</p>}>
+              <TerminalBody
+                key={terminal.id}
+                tab={terminal}
+                name={origin.profile?.name ?? origin.id}
+              />
+            </Suspense>
+          ) : active ? (
+            <WorkingFilePreview key={active.environment + ':' + active.path} file={active} />
+          ) : !place.directory ? (
+            <p role="status">{t('place.profilePending')}</p>
+          ) : null}
+        </div>
+      )}
     </aside>
   )
 }

@@ -18,6 +18,7 @@ import { ArtifactPanel } from './ArtifactPanel.tsx'
 import { ArtifactPublicationPanel } from './ArtifactPublicationPanel.tsx'
 import { ArtifactAssetDownload, ArtifactAssetPreview } from './ArtifactAssetPreview.tsx'
 import { artifactReaderCopy } from './artifact-reader-copy.ts'
+import { reportDownload } from './report-download.ts'
 import { MarkdownPreview } from './knowledge-markdown.tsx'
 import panelCss from './ArtifactPanel.module.css'
 import css from './ArtifactReader.module.css'
@@ -28,6 +29,8 @@ type Props = {
   task: string
   version: number
   employee?: string | null
+  revision?: number
+  expectedId?: string
   fixed?: boolean
   edit?: (version: number) => void
 }
@@ -56,12 +59,14 @@ function ReportPreview(props: Props) {
   )
 }
 
-function ArtifactReader({
+export function ArtifactReader({
   team,
   task,
   version: initial,
   employee = null,
   fixed = false,
+  expectedId,
+  revision = 0,
   edit,
   close,
 }: Props & { close: () => void }) {
@@ -76,9 +81,16 @@ function ArtifactReader({
   const base = '/api/teams/' + team + '/assignments/' + task + '/delivery'
   const history = useBusinessRead<WorkDelivery>(
     fixed ? null : scopePath(base, employee, { before: before === null ? null : String(before) }),
+    revision,
   )
-  const detail = useBusinessRead<ReportDetail>(scopePath(base + '/versions/' + version, employee))
-  const output = detail.data
+  const detail = useBusinessRead<ReportDetail>(
+    scopePath(base + '/versions/' + version, employee),
+    revision,
+  )
+  const mismatch =
+    !!detail.data &&
+    (detail.data.version !== version || (!!expectedId && detail.data.id !== expectedId))
+  const output = mismatch ? undefined : detail.data
   const latest = fixed ? initial : history.data?.latestVersion
   const file = output?.files.find((f) => f.id === selection)
   const chooseVersion = (number: number) => {
@@ -86,11 +98,10 @@ function ArtifactReader({
     select(null)
     setDrawer(null)
   }
-  const markdown = output ? '# ' + output.title + '\n\n' + output.report.body + '\n' : ''
   return (
     <ArtifactPanel count={fixed ? 1 : (latest ?? 0)} close={close}>
       {!output ? (
-        <RequestStatus error={detail.error} />
+        <RequestStatus error={mismatch ? t('library.sourceReadFailed') : detail.error} />
       ) : (
         <section
           className={css.reader}
@@ -103,10 +114,7 @@ function ArtifactReader({
               {file ? (
                 <ArtifactAssetDownload file={file} employee={employee} />
               ) : (
-                <a
-                  download={'teloa-' + task + '-v' + version + '.md'}
-                  href={'data:text/markdown;charset=utf-8,' + encodeURIComponent(markdown)}
-                >
+                <a {...reportDownload(task, output)}>
                   <Download size={16} />
                   {copy.download}
                 </a>
