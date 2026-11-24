@@ -2,7 +2,7 @@
 
 [架构总览](../../architecture-design.md) · [产品原文 2.1](../../product/concepts/teams-and-work.md#21-业务团队) · [确认记录](../../../openspec/changes/archive/2026-11-19-finalize-c1-c2-c3-c6-modules/design.md#决策记录)
 
-**C1 已定稿（2026-11-19），待实施。** 工作空间、团队归属及资源生命周期沿用产品原文。用户补充确认了从示例团队开始正式工作的规则。
+**C1 的团队归属与示例团队规则已定稿（2026-11-19）。** 从示例添加正式团队、归档后收尾与恢复接活已在社区版验证。[示例与正式团队](../../../openspec/changes/integrate-community-backend/tasks.md#5-r05-首个可用的安全运营闭环) · [归档与恢复验收](../../../openspec/changes/integrate-community-backend/verification.md#2026-11-23--r06-归档期间收尾与恢复接活)
 
 前置议题：[A3](../foundation/a3-data-and-storage.md)、[A4](../foundation/a4-identity-and-tenancy.md)、[B0](../core/b0-domain-model.md)、[B1](../core/b1-resource-versioning.md)。
 
