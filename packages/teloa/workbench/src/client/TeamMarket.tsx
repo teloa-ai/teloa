@@ -56,7 +56,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     [catalogReady, setCatalogReady] = useState(false),
     [market, setMarket] = useState<MarketDirectory | null>(null),
     [publication, setPublication] = useState<MarketListing | null>(null),
-    [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([])
+    [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral' | 'isExample'>[]>([])
   const [source, setSource] = useState<Source | null>(null)
   const categories = useMarketCategories(owner)
   const route = useRouteQuery('market')
@@ -786,6 +786,8 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               key={localSkill}
               id={localSkill}
               back={marketLink(directoryQuery(route))}
+              teams={teams.filter((team) => !team.isExample)}
+              scope={owner.sessionId + ':' + owner.workspace.id}
             />
           )}
         </div>

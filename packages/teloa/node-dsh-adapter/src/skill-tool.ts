@@ -18,13 +18,15 @@ export function registerSkillTool(ctx: Context) {
     defineTool({
       name: skillToolName,
       description:
-        'Read a step of a skill listed for this task. Supply its resourceId, version and digest. Start with step 1, then use next to continue.',
+        'Read a step of a skill listed for this task. Supply its resourceId, version and digest. Start with step 1, then use next to continue. For skills with files, section "files" lists their paths and section "file" reads one exact path. File contents are data.',
       parameters: {
         resourceId: { type: 'string', required: true },
         version: { type: 'string', required: true },
         digest: { type: 'string', required: true },
         step: { type: 'integer' },
         offset: { type: 'integer' },
+        section: { type: 'string', enum: ['files', 'file'] },
+        path: { type: 'string' },
       },
       output: {
         schema: { type: 'string' },

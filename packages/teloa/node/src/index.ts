@@ -56,6 +56,7 @@ import {
   employeeHandoffCapability,
   materialToolsCapability,
   taskSkillCapability,
+  taskSkillDirectoryCapability,
   teamWorkCapability,
   teamActionCapability,
 } from '@teloa/protocol/node'
@@ -218,6 +219,7 @@ export class TeloaNode {
               employeeHandoffCapability,
               materialToolsCapability,
               taskSkillCapability,
+              taskSkillDirectoryCapability,
             ]
           : []),
       ],

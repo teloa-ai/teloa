@@ -14,6 +14,7 @@ import {
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
+import { confirmedEdition, directoryPackage } from '../skill-library/index.ts'
 import { parseTeamDocument, type ParsedPackage } from './manifest.ts'
 import { registerMarketCategories } from './categories.ts'
 import {
@@ -243,7 +244,17 @@ export class TeamCatalog {
   }
   async resolve(
     input: PreparationInput['source'],
+    workspace?: string,
   ): Promise<{ parsed: ParsedPackage; review: Entry['review']; origin: 'official' | 'file' }> {
+    if (input.kind === 'local-skill') {
+      if (!workspace) throw new HttpError(403, 'workspace_owner_required')
+      const edition = await confirmedEdition(this.db.pool, workspace, input.id, input.digest)
+      return {
+        parsed: parseTeamDocument(JSON.stringify(directoryPackage(edition))),
+        review: 'unreviewed',
+        origin: 'file',
+      }
+    }
     const bundled = await this.bundled()
     const fromRelease = input.kind === 'official' && input.bundled
     const catalog = fromRelease ? bundled : await this.active(bundled)

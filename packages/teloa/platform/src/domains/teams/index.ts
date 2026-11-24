@@ -10,7 +10,7 @@ import {
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import type { TeamCatalog, ParsedPackage } from '../catalog/index.ts'
-import { reference, type TeamResources } from '../resources/index.ts'
+import { bindSkillDirectory, reference, type TeamResources } from '../resources/index.ts'
 import type { Database } from '../storage/index.ts'
 import type { TeamHandoffRules } from '../handoffs/index.ts'
 import { mountTeamLifecycle } from './lifecycle.ts'
@@ -70,6 +70,10 @@ export class Teams {
     bundle: ParsedPackage,
   ) {
     const target = input.target
+    if (input.source.kind === 'local-skill') {
+      if (target.mode !== 'add-resources') throw new HttpError(422, 'choose_existing_team')
+      await requireFormalTeam(client, scope, target.teamId)
+    }
     const teamId =
       target.mode === 'new-team' ? null : (await requireTeam(client, scope, target.teamId)).id
     const resourcePlan = await this.resources.plan(
@@ -91,7 +95,7 @@ export class Teams {
     return { teamId, resourcePlan, previous: previous.rows }
   }
   async preview(scope: TeamScope, input: PreparationInput) {
-    const bundle = await this.catalog.resolve(input.source)
+    const bundle = await this.catalog.resolve(input.source, scope.workspace.id)
     return this.db.transaction((client) => this.previewIn(client, scope, input, bundle))
   }
   async previewIn(
@@ -166,7 +170,7 @@ export class Teams {
     }
     const repeated = await this.db.transaction(prior)
     if (repeated) return repeated
-    const { parsed, origin, review } = await this.catalog.resolve(input.source)
+    const { parsed, origin, review } = await this.catalog.resolve(input.source, scope.workspace.id)
     if (parsed.digest !== input.digest) throw new HttpError(409, 'package_preview_changed')
     return this.db.transaction(async (client) => {
       // Lock the owner’s preparation transaction before resolving two simultaneous confirmations.
@@ -223,6 +227,15 @@ export class Teams {
       ],
     )
     for (const entry of resourcePlan.chosen) await this.resources.adopt(client, teamId, id, entry)
+    if (input.source.kind === 'local-skill')
+      await bindSkillDirectory(
+        client,
+        scope.workspace.id,
+        teamId,
+        input.source.id,
+        input.source.digest,
+        parsed.manifest,
+      )
     if (resourcePlan.chosen.some((entry) => entry.resource.kind === 'material'))
       await this.onAdopt(client, teamId)
     if (input.target.mode === 'new-team')

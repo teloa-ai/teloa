@@ -889,6 +889,14 @@ const migrations = [
      PRIMARY KEY(workspace_id,request_id),
      FOREIGN KEY(workspace_id,edition_id) REFERENCES local_skill_editions(workspace_id,id)
    );`,
+  `CREATE TABLE team_skill_directories(resource_id uuid PRIMARY KEY REFERENCES team_resources(id),
+      edition_id uuid NOT NULL REFERENCES local_skill_editions(id));
+    CREATE VIEW bound_team_skill_directories AS
+      SELECT r.id AS resource_id,r.team_id,e.id AS edition_id,e.workspace_id,e.digest,e.files
+      FROM team_skill_directories b JOIN team_resources r ON r.id=b.resource_id AND r.kind='skill'
+      JOIN teams t ON t.id=r.team_id JOIN team_versions v ON v.id=r.version_id
+      JOIN local_skill_editions e ON e.id=b.edition_id AND e.workspace_id=t.workspace_id
+        AND e.saved_at IS NOT NULL AND e.digest=v.definition#>>'{definition,directory,digest}';`,
 ]
 
 export async function migrate(client: PoolClient) {

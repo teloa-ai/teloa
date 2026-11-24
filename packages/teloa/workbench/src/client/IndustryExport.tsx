@@ -220,6 +220,9 @@ export function IndustryExport({ teamId }: { teamId: string }) {
             render={(r) => (
               <>
                 <p>{r.description}</p>
+                {r.kind === 'skill' && r.definition.directory && (
+                  <p>{t('market.skill.exportReference')}</p>
+                )}
                 <p>
                   {versionKey(r)} · SHA-256 {r.digest}
                 </p>

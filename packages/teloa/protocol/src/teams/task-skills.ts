@@ -6,6 +6,7 @@ export interface TaskSkill {
   digest: string
   title: string
   stepCount: number
+  files?: number
 }
 export interface TaskSkillDirectory {
   items: TaskSkill[]
@@ -16,6 +17,6 @@ export interface TaskSkillDirectory {
     version: string
     title: string
     required: boolean
-    reason: 'skill_program_unavailable' | 'task_skill_unavailable'
+    reason: 'skill_program_unavailable' | 'task_skill_unavailable' | 'skill_directory_unbound'
   }[]
 }

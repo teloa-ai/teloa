@@ -234,6 +234,14 @@ export class TeamAccess {
       )
     ).rows[0]
     const online = !!env?.node_id && this.isOnline(env.node_id)
+    const directories = new Map(
+      (
+        await client.query<{ resource_id: string; edition_id: string }>(
+          'SELECT resource_id,edition_id FROM bound_team_skill_directories WHERE team_id=$1',
+          [teamId],
+        )
+      ).rows.map((row) => [row.resource_id, row.edition_id]),
+    )
     const cache = new Map<string, string[]>()
     const reasons = (row: Adopted, trail: Set<string>): string[] => {
       if (trail.has(row.id)) return ['dependency_cycle']
@@ -245,6 +253,12 @@ export class TeamAccess {
           .map((k) => 'binding:' + k),
       )
       if (row.resource.kind === 'employee-template' && !online) missing.add('environment:offline')
+      if (
+        row.resource.kind === 'skill' &&
+        row.resource.definition.directory &&
+        !directories.has(row.id)
+      )
+        missing.add('skill:directory')
       for (const dep of row.resource.dependencies.filter((d) => d.required)) {
         const key = versionKey(dep.resource),
           entry = entries.get(key)
@@ -276,6 +290,7 @@ export class TeamAccess {
           ...(explicitModels.has(row.id) ? { model: explicitModels.get(row.id)! } : {}),
         },
         ...(inheritedModel(row) ? { inheritedModelId: inheritedModel(row)! } : {}),
+        ...(directories.has(row.id) ? { skillEditionId: directories.get(row.id)! } : {}),
       })),
     }
   }

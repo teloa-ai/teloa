@@ -17,3 +17,5 @@
 - 损坏已保存文件后，下载返回 409。重新提供同一份原始文件，通过逐文件校验后恢复到原编号和摘要。整个保存过程无需配对 Node，数据库里新增的正式团队和员工工具授权均为零。
 
 2026-11-23，`pnpm test:team-preparation` 通过 9 项，其中两项针对本入口。平台、工作台类型检查通过，`pnpm check:workbench-sources --row M04` 找到了新入口的实际构建输入。M04 的应用连接、程序安装、员工授权和技能被团队采用后的使用仍按对应操作分别验收。[回归用例](../../../../tests/community/local-skills.test.mjs) · [任务引用内容技能](../../integrate-community-backend/verification/task-skills.md)
+
+同日的后续联验覆盖了选择正式团队、取消预览、丢失确认回执后找回采用结果，以及在独立安装重新提供原目录。[团队采用与交接](../../integrate-community-backend/verification/local-skill-adoption.md)

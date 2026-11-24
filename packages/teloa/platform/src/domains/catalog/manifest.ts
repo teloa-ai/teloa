@@ -11,6 +11,7 @@ import {
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
+import { directoryReference } from '../skill-library/index.ts'
 
 export type ResourceVersion = {
   resource: TeamResource
@@ -32,6 +33,16 @@ function checkAliases(r: TeamResource) {
     if (aliases.get(name)?.kind !== kind) invalid('unbound_resource_reference')
   }
   switch (r.kind) {
+    case 'skill': {
+      const fixed = r.definition.directory
+      if (
+        fixed &&
+        (versionKey(r) !== versionKey(directoryReference(fixed.metadata)) ||
+          r.title !== fixed.metadata.title)
+      )
+        invalid('skill_directory_identity_mismatch')
+      break
+    }
     case 'material':
       if ('digest' in r.definition && sha256(r.definition.body) !== r.definition.digest)
         invalid('material_digest_mismatch')

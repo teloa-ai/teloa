@@ -24,6 +24,7 @@ export type Adopted = {
   enabled: boolean
 }
 export { templateSkills, skillStep } from './task-skills.ts'
+export { bindSkillDirectory } from './skill-directories.ts'
 export type DependencyGap = { required: boolean; resource: ResourceRef; neededBy: ResourceRef }
 export type ResourcePlan = {
   chosen: ResourceVersion[]

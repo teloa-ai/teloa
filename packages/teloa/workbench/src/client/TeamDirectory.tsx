@@ -179,6 +179,7 @@ export default function TeamDirectory({
     program: c('已安装程序', 'Installed program'),
   }
   const missingLabel = (reason: string) => {
+    if (reason === 'skill:directory') return t('task.skill.directoryRequired')
     if (reason.startsWith('binding:'))
       return bindingNames[reason.slice(8) as keyof typeof bindingNames] ?? reason
     if (reason === 'environment:offline') return c('团队执行环境离线', 'Team environment offline')
@@ -339,11 +340,40 @@ export default function TeamDirectory({
                     <small>
                       {t('market.skill.status.contentHash', { hash: selectedResource.digest })}
                     </small>
-                    <ol>
-                      {selectedResource.resource.definition.steps.map((step, index) => (
-                        <li key={index}>{step}</li>
-                      ))}
-                    </ol>
+                    {selectedResource.resource.definition.directory ? (
+                      <>
+                        <p>
+                          {t('market.skill.files')} ·{' '}
+                          {selectedResource.resource.definition.directory.fileCount}
+                        </p>
+                        <p>
+                          <small>
+                            SHA-256 {selectedResource.resource.definition.directory.digest}
+                          </small>
+                        </p>
+                        <a
+                          href={
+                            '#market?' +
+                            new URLSearchParams(
+                              r.skillEditionId
+                                ? { type: 'skill', localSkill: r.skillEditionId }
+                                : {
+                                    type: 'skill',
+                                    q: selectedResource.resource.definition.directory.metadata.id,
+                                  },
+                            )
+                          }
+                        >
+                          {t('market.skill.fixedSource')}
+                        </a>
+                      </>
+                    ) : (
+                      <ol>
+                        {selectedResource.resource.definition.steps.map((step, index) => (
+                          <li key={index}>{step}</li>
+                        ))}
+                      </ol>
+                    )}
                   </>
                 )}
                 {r.missing.length > 0 && (

@@ -24,6 +24,7 @@ import {
   employeeHandoffCapability,
   materialToolsCapability,
   taskSkillCapability,
+  taskSkillDirectoryCapability,
   stopTeamWorkCapability,
   teamActionCapability,
   operationCapability,
@@ -84,6 +85,7 @@ export class NodeGateway {
   private readonly handoffFiles = new WeakSet<WebSocket>()
   private readonly materialTools = new WeakSet<WebSocket>()
   private readonly taskSkills = new WeakSet<WebSocket>()
+  private readonly taskSkillDirectories = new WeakSet<WebSocket>()
   private readonly employeeHandoffs = new WeakSet<WebSocket>()
   private readonly materialRequests = new WeakSet<WebSocket>()
   private readonly evidenceWait = new WeakSet<WebSocket>()
@@ -181,6 +183,10 @@ export class NodeGateway {
   supportsTaskSkills(id: string) {
     const socket = this.socketFor(id)
     return !!socket && this.taskSkills.has(socket)
+  }
+  supportsTaskSkillDirectories(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.taskSkillDirectories.has(socket)
   }
   supportsEmployeeHandoffs(id: string) {
     const socket = this.socketFor(id)
@@ -346,7 +352,9 @@ export class NodeGateway {
                     c === handoffMaterialCapability ||
                     c === employeeHandoffCapability ||
                     c === materialToolsCapability ||
-                    c === taskSkillCapability,
+                    c === taskSkillCapability ||
+                    (c === taskSkillDirectoryCapability &&
+                      hello.capabilities.includes(taskSkillCapability)),
                 ),
               ]
             : []),
@@ -399,6 +407,8 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(handoffFilesCapability)) this.handoffFiles.add(socket)
       if (negotiated.capabilities.includes(materialToolsCapability)) this.materialTools.add(socket)
       if (negotiated.capabilities.includes(taskSkillCapability)) this.taskSkills.add(socket)
+      if (negotiated.capabilities.includes(taskSkillDirectoryCapability))
+        this.taskSkillDirectories.add(socket)
       if (negotiated.capabilities.includes(employeeHandoffCapability))
         this.employeeHandoffs.add(socket)
       if (negotiated.capabilities.includes(handoffMaterialCapability))

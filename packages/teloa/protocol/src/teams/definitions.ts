@@ -1,12 +1,15 @@
 import { z } from 'zod'
 import { marketPublication } from './market-publications.ts'
 import { marketTaxonomy } from './market-categories.ts'
+import { fixedSkillDirectory } from './local-skills.ts'
 import { materialContent, materialFormat } from '../materials/index.ts'
 
 const key = z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/)
 const title = z.string().trim().min(1).max(240)
 const text = z.string().trim().min(1).max(32000)
-const version = z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?$/)
+const version = z
+  .string()
+  .regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/)
 export const resourceKinds = [
   'employee-template',
   'skill',
@@ -99,12 +102,17 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
   z.strictObject({
     ...common,
     kind: z.literal('skill'),
-    definition: z.strictObject({
-      steps,
-      program: z
-        .strictObject({ artifact: key, digest: z.string().regex(/^[a-f0-9]{64}$/) })
-        .optional(),
-    }),
+    definition: z
+      .strictObject({
+        steps: z.array(text).max(100),
+        directory: fixedSkillDirectory.optional(),
+        program: z
+          .strictObject({ artifact: key, digest: z.string().regex(/^[a-f0-9]{64}$/) })
+          .optional(),
+      })
+      .refine((value) =>
+        value.directory ? value.steps.length === 0 && !value.program : value.steps.length > 0,
+      ),
   }),
   z.strictObject({
     ...common,
@@ -324,6 +332,11 @@ export const teamPackage = z.strictObject({
 export type TeamPackage = z.infer<typeof teamPackage>
 export const preparationSource = z.discriminatedUnion('kind', [
   marketPublication.extend({ kind: z.literal('market') }),
+  z.strictObject({
+    kind: z.literal('local-skill'),
+    id: z.uuid(),
+    digest: z.string().regex(/^[a-f0-9]{64}$/u),
+  }),
   z.strictObject({
     kind: z.literal('official'),
     source: key,

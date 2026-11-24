@@ -38,9 +38,11 @@ export function TaskSkillFacts({
             <span key={skill.source + '/' + skill.key + '@' + skill.version}>
               {skill.title} · {skill.version} ·{' '}
               {t(
-                skill.reason === 'skill_program_unavailable'
-                  ? 'task.skill.programPending'
-                  : 'task.skill.versionMissing',
+                skill.reason === 'skill_directory_unbound'
+                  ? 'task.skill.directoryRequired'
+                  : skill.reason === 'skill_program_unavailable'
+                    ? 'task.skill.programPending'
+                    : 'task.skill.versionMissing',
               )}
             </span>
           ))}

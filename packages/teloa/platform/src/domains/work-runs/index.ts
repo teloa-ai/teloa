@@ -21,6 +21,7 @@ export const workRunsPlugin = {
     workspaceModels: { required: true },
     profiles: { required: true },
     materials: { required: true },
+    files: { required: true },
     memories: { required: true },
     workDeliveries: { required: true },
     assignments: { required: true },

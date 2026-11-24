@@ -23,6 +23,7 @@ export function useWorkbenchWrite(
     | 'side'
     | 'terminal'
     | 'resource-draft'
+    | 'skill-adoption'
     | 'publication-rule',
 ) {
   const lock = useRef(false),

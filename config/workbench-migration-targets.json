@@ -94,7 +94,11 @@
   ],
   "M02": ["TeamMarket.tsx", "IndustryResourceBrowser.tsx"],
   "M03": ["IndustryResourceBrowser.tsx", "TeamDirectory.tsx"],
-  "M04": ["skills/AtomicSkillImport.tsx", "skills/LocalSkillDetails.tsx"],
+  "M04": [
+    "skills/AtomicSkillImport.tsx",
+    "skills/LocalSkillDetails.tsx",
+    "skills/LocalSkillAdoption.tsx"
+  ],
   "M05": ["IndustryExport.tsx", "resource-drafts/TeamAuthoring.tsx"],
   "M06": [],
   "M07": ["market-reviews/PublicationReviews.tsx", "market-reviews/MarketReviews.tsx"],

@@ -125,6 +125,18 @@ export function DefinitionPreview({
           </>
         )
       case 'skill':
+        if (resource.definition.directory) {
+          const { metadata, digest, fileCount } = resource.definition.directory
+          return (
+            <>
+              <p>
+                {metadata.id} · {metadata.version} · {t('market.skill.files')} · {fileCount}
+              </p>
+              <small>SHA-256 {digest}</small>
+              <p>{t('task.skill.directoryRequired')}</p>
+            </>
+          )
+        }
         return (
           <ol>
             {resource.definition.steps.map((step, i) => (

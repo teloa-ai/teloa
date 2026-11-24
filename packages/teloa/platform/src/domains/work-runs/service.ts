@@ -70,6 +70,7 @@ export class TeamWorkRuns {
             material: this.ctx.nodes?.supportsMaterialRequests(pick.nodeId) ?? false,
             delegation: this.ctx.nodes?.supportsEmployeeHandoffs(pick.nodeId) ?? false,
             skills: this.ctx.nodes?.supportsTaskSkills(pick.nodeId) ?? false,
+            skillDirectories: this.ctx.nodes?.supportsTaskSkillDirectories(pick.nodeId) ?? false,
           },
         )
         if (handoffFiles.length && !this.ctx.nodes?.supportsHandoffFiles(pick.nodeId))
@@ -226,6 +227,7 @@ export class TeamWorkRuns {
         wait: row.issued_at ? !!row.wait_gaps : supportsWait,
         material: row.issued_at ? !!row.material_handoff : supportsMaterial,
         delegation: row.issued_at ? !!row.delegation_rules : supportsHandoffs,
+        skillDirectories: this.ctx.nodes?.supportsTaskSkillDirectories(row.node_id!) ?? false,
         skills:
           (!row.issued_at || row.skill_resources !== null) &&
           (this.ctx.nodes?.supportsTaskSkills(row.node_id!) ?? false),

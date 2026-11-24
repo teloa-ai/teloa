@@ -34,7 +34,7 @@ export async function serveSkillRead(
       !row.skill_resources?.includes(call.resourceId)
     )
       throw new HttpError(404, 'task_skill_unavailable')
-    const result = await skillStep(client, row.team_id, task.templateVersionId, call)
+    const result = await skillStep(ctx, client, row.team_id, task.templateVersionId, call)
     const sealed = await sealScopedInput(input.data.key, skillPassage, result)
     return { sealed, proof: requestProof(key, row.token, 'RESPONSE', path, sha256(sealed)) }
   })

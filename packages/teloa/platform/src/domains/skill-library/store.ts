@@ -10,6 +10,7 @@ import type {
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
+import { directoryReference } from './definition.ts'
 
 type Edition = LocalSkillSummary & { files: LocalSkillFile[]; contentDigest: string | null }
 const columns = 'id,metadata,digest,bytes,jsonb_array_length(files) AS "fileCount"'
@@ -158,25 +159,45 @@ export async function listEditions(client: Reader, workspace: string) {
     )
   ).rows
 }
-async function stored(ctx: Context, workspace: string, id: string) {
+export async function confirmedEdition(
+  client: Reader,
+  workspace: string,
+  id: string,
+  digest: string,
+) {
+  const result = await client.query<LocalSkillSummary>(
+    'SELECT ' +
+      columns +
+      ' FROM local_skill_editions WHERE workspace_id=$1 AND id::text=$2 AND digest=$3 AND saved_at IS NOT NULL',
+    [workspace, id, digest],
+  )
+  if (!result.rows[0]) throw new HttpError(404, 'local_skill_missing')
+  return result.rows[0]
+}
+async function readyEdition(ctx: Context, workspace: string, id: string) {
   const row = await edition(ctx.database.pool, workspace, id)
   if (!row.contentDigest) throw new HttpError(404, 'local_skill_missing')
-  const bytes = await ctx.files.content
-    .read({ id, bytes: row.bytes, digest: row.contentDigest })
-    .catch((error) => {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-        throw new HttpError(409, 'stored_content_missing')
-      throw error
-    })
-  return { row, bytes }
+  return row
+}
+export async function readEditionFile(
+  ctx: Context,
+  id: string,
+  files: LocalSkillFile[],
+  index: number,
+) {
+  const { file, offset } = bounds(files, index)
+  const bytes = await ctx.files.content.readVerifiedSlice(id, offset, file.bytes, file.digest)
+  return { file, bytes }
 }
 export async function detail(
   ctx: Context,
   workspace: string,
   id: string,
 ): Promise<LocalSkillDetail> {
-  const { row, bytes } = await stored(ctx, workspace, id)
-  const { file, offset } = bounds(
+  const row = await readyEdition(ctx, workspace, id)
+  const { bytes } = await readEditionFile(
+    ctx,
+    id,
     row.files,
     row.files.findIndex((f) => f.path === 'SKILL.md'),
   )
@@ -184,15 +205,15 @@ export async function detail(
   return {
     id,
     metadata,
+    resource: directoryReference(metadata),
     digest,
     files,
     fileCount,
     bytes: row.bytes,
-    text: skillText(bytes.subarray(offset, offset + file.bytes)),
+    text: skillText(bytes),
   }
 }
 export async function fileBytes(ctx: Context, workspace: string, id: string, index: number) {
-  const { row, bytes } = await stored(ctx, workspace, id)
-  const { file, offset } = bounds(row.files, index)
-  return { file, bytes: bytes.subarray(offset, offset + file.bytes) }
+  const row = await readyEdition(ctx, workspace, id)
+  return readEditionFile(ctx, id, row.files, index)
 }

@@ -118,6 +118,27 @@ export class ContentFiles {
       throw new HttpError(409, 'stored_digest_mismatch')
     return bytes
   }
+  async readVerifiedSlice(id: string, offset: number, length: number, digest: string) {
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0)
+      throw new HttpError(416, 'chunk_out_of_range')
+    const fd = await open(join(await this.directory(id), 'content'), 'r').catch(() => {
+      throw new HttpError(409, 'stored_content_missing')
+    })
+    try {
+      if ((await fd.stat()).size < offset + length)
+        throw new HttpError(409, 'stored_digest_mismatch')
+      const bytes = Buffer.alloc(length)
+      for (let at = 0; at < length;) {
+        const { bytesRead } = await fd.read(bytes, at, length - at, offset + at)
+        if (!bytesRead) throw new HttpError(409, 'stored_digest_mismatch')
+        at += bytesRead
+      }
+      if (sha256(bytes) !== digest) throw new HttpError(409, 'stored_digest_mismatch')
+      return bytes
+    } finally {
+      await fd.close()
+    }
+  }
   async stream(id: string) {
     return createReadStream(join(await this.directory(id), 'content'))
   }

@@ -67,7 +67,13 @@ export async function turnPrompt(
   owner: TeamScope,
   task: AssignmentSummary,
   turn: TurnState,
-  support: { wait: boolean; material: boolean; delegation: boolean; skills: boolean },
+  support: {
+    wait: boolean
+    material: boolean
+    delegation: boolean
+    skills: boolean
+    skillDirectories: boolean
+  },
 ) {
   const fact = task.factId
     ? await ctx.businessRecords.fact(client, owner, turn.team_id, task.factId)
@@ -87,12 +93,25 @@ export async function turnPrompt(
     task.teamId === turn.team_id &&
     (!turn.issued_at || turn.skill_resources !== null)
       ? await templateSkills(client, turn.team_id, task.templateVersionId)
-      : { items: [], required: false, unavailable: [] }
+      : { items: [], required: false, requiredDirectory: false, unavailable: [] }
   const missingSkill = skillCatalog.unavailable.find((item) => item.required)
   if (missingSkill) throw new HttpError(409, missingSkill.reason)
-  if (!support.skills && (skillCatalog.required || turn.skill_resources?.length))
+  if (
+    !turn.issued_at &&
+    ((!support.skills && skillCatalog.required) ||
+      (!support.skillDirectories && skillCatalog.requiredDirectory))
+  )
     throw new HttpError(409, 'task_skill_reader_required')
-  const skills = support.skills ? skillCatalog.items : []
+  const issued = new Set(turn.skill_resources ?? [])
+  const skills = support.skills
+    ? skillCatalog.items.filter(
+        (item) =>
+          (item.files === undefined || support.skillDirectories) &&
+          (!turn.issued_at || issued.has(item.resourceId)),
+      )
+    : []
+  if (turn.issued_at && skills.length !== issued.size)
+    throw new HttpError(409, 'turn_capability_changed')
   const goals = (
     await client.query<{ goal: string }>(
       'SELECT goal FROM work_assignment_requests WHERE task_id=$1 AND goal IS NOT NULL ORDER BY created_at DESC LIMIT 8',

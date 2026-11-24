@@ -3,6 +3,8 @@ import type { Context } from 'cordis'
 import { skillImportRequest } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { detail, fileBytes, listEditions, prepareImport, uploadContent } from './store.ts'
+export { confirmedEdition, readEditionFile } from './store.ts'
+export { directoryPackage, directoryReference } from './definition.ts'
 
 async function readUpload(request: IncomingMessage, length: number) {
   if (request.headers['content-type']?.split(';')[0] !== 'application/octet-stream')

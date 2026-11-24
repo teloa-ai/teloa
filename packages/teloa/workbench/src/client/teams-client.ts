@@ -48,7 +48,7 @@ export const teamApi = {
       signal,
     ),
   list: (signal?: AbortSignal) =>
-    teamRequest<{ teams: Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[] }>(
+    teamRequest<{ teams: Pick<TeamDetail, 'id' | 'name' | 'isGeneral' | 'isExample'>[] }>(
       '/api/teams',
       'GET',
       undefined,

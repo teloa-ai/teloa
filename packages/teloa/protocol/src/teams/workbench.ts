@@ -58,6 +58,7 @@ export interface TeamReadiness {
     missing: string[]
     bindings: Record<string, string>
     inheritedModelId?: string
+    skillEditionId?: string
   }[]
 }
 export function applicationReady(

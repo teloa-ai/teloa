@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ResourceRef } from './definitions.ts'
 
 export const skillDirectoryLimits = {
   files: 500,
@@ -26,6 +27,12 @@ export const localSkillMetadata = z.strictObject({
     .refine((values) => new Set(values).size === values.length),
 })
 export type LocalSkillMetadata = z.infer<typeof localSkillMetadata>
+export const fixedSkillDirectory = z.strictObject({
+  metadata: localSkillMetadata,
+  digest,
+  fileCount: z.int().min(1).max(skillDirectoryLimits.files),
+  bytes: z.int().min(1).max(skillDirectoryLimits.totalBytes),
+})
 
 /** File names identify bytes in this edition. They are never host paths. */
 export function validSkillPath(path: string) {
@@ -69,6 +76,7 @@ export interface LocalSkillSummary {
 export interface LocalSkillDetail extends LocalSkillSummary {
   files: LocalSkillFile[]
   text: string
+  resource: ResourceRef
 }
 export interface SkillImportReceipt {
   id: string

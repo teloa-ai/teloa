@@ -5,6 +5,7 @@ import { verifiedBytes } from '../artifacts/verified-bytes.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { ToolbarIconButton } from './ToolbarIconButton.tsx'
+import { LocalSkillAdoption, type SkillAdoptionTarget } from './LocalSkillAdoption.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import css from '../MarketPage.module.css'
 
@@ -81,7 +82,17 @@ function SourceFile({ file, path }: { file: LocalSkillFile; path: string }) {
     </li>
   )
 }
-export function LocalSkillDetails({ id, back }: { id: string; back: string }) {
+export function LocalSkillDetails({
+  id,
+  back,
+  teams,
+  scope,
+}: {
+  id: string
+  back: string
+  teams: SkillAdoptionTarget[]
+  scope: string
+}) {
   const { t } = useI18n()
   const path = '/api/skill-library/' + encodeURIComponent(id)
   const { data, error } = useBusinessRead<LocalSkillDetail>(path)
@@ -122,6 +133,7 @@ export function LocalSkillDetails({ id, back }: { id: string; back: string }) {
                 </ul>
               </details>
             </section>
+            <LocalSkillAdoption skill={data} teams={teams} scope={scope} />
           </>
         ) : (
           <RequestStatus error={error} />
