@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { nodeComponents } from '../workbench/components.ts'
+import { localModelQuery, localModelResponse } from './local-models.ts'
 import { workingFileRead, workingFileStatus } from './working-files.ts'
 import { speechOffer, speechReply, cancelSpeech } from './voice.ts'
 import {
@@ -223,6 +224,8 @@ const controlFrame = z.union([
   terminalQuoteResult,
   workspaceOnline,
   directoryRequest,
+  localModelQuery,
+  localModelResponse,
   directoryResult,
   workingFileRead,
   workingFileStatus,

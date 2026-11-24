@@ -197,7 +197,12 @@
     "shortcuts/Reference.tsx",
     "about/AboutSettings.tsx"
   ],
-  "S03": ["models/WorkspaceModels.tsx", "models/ConversationUsage.tsx"],
+  "S03": [
+    "models/NodeLocalModels.tsx",
+    "models/LocalModelsView.tsx",
+    "models/WorkspaceModels.tsx",
+    "models/ConversationUsage.tsx"
+  ],
   "S04": ["TeamSettings.tsx", "integrations/EmployeeIntegrationSettings.tsx"],
   "S05": [
     "environments/DeviceLocations.tsx",

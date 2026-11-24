@@ -23,3 +23,5 @@ export * from './enrollment.ts'
 export * from './voice.ts'
 
 export * from './employee-dialogues.ts'
+
+export * from './local-models.ts'

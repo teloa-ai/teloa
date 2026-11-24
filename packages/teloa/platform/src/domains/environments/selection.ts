@@ -45,12 +45,13 @@ export async function workspaceTarget(
   owner: TeamScope,
   id: string,
   assistantOnly: boolean,
+  lock: 'share' | 'update' = 'share',
 ) {
   const target = (
     await client.query<{ nodeId: string; profile: EnvironmentProfile | null }>(
       `SELECT b.node_id AS "nodeId",b.profile FROM node_bindings b WHERE b.environment_id::text=$1 AND b.owner_id=$2 AND b.workspace_id=$3
      AND b.revoked_at IS NULL AND (b.team_id IS NULL OR (NOT $4::boolean AND EXISTS (SELECT 1 FROM visible_teams t
-       WHERE t.id=b.team_id AND t.workspace_id=$3 AND NOT t.is_example))) FOR SHARE OF b`,
+       WHERE t.id=b.team_id AND t.workspace_id=$3 AND NOT t.is_example))) FOR ${lock === 'update' ? 'UPDATE' : 'SHARE'} OF b`,
       [id, owner.userId, owner.workspace.id, assistantOnly],
     )
   ).rows[0]

@@ -21,6 +21,7 @@ const sections = new Set([
   'general',
   'profile',
   'models',
+  'teloa-local-models',
   'locations',
   'briefings',
   'private-memory',

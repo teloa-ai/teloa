@@ -13,6 +13,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import { mountWorkingFiles } from './files.ts'
+import { mountLocalModels } from './local-models.ts'
 import { selection, workspaceTarget, directoryFor } from './selection.ts'
 export {
   selection,
@@ -189,6 +190,7 @@ export const environmentsPlugin = {
       return places.change(owner, params.id!, input.data)
     })
     mountWorkingFiles(ctx)
+    mountLocalModels(ctx)
     ctx.http.route(
       ctx,
       'GET',

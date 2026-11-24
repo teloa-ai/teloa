@@ -961,6 +961,8 @@ const migrations = [
   employeeRetirementSchema,
   taskResponsibilitySchema,
   dialogueMaterialSourceSchema,
+  `ALTER TABLE node_bindings ADD COLUMN local_model_origin text,
+     ADD COLUMN local_model_revision integer NOT NULL DEFAULT 0 CHECK (local_model_revision >= 0);`,
 ]
 
 export const businessSchemaVersion = migrations.length

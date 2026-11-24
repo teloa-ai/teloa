@@ -56,7 +56,9 @@ export { ownedComponentTargets } from './components.ts'
 import { OutgoingNodes } from './outgoing.ts'
 import { WorkingFileReads } from './working-files.ts'
 import { TerminalChannels } from './terminal-channels.ts'
-import { DirectoryQueries } from './directory.ts'
+import { NodeReadRequests } from './read-requests.ts'
+import type { EnvironmentDirectory, LocalModelPage } from '@teloa/protocol'
+import { localModelInventoryCapability, type LocalModelQuery } from '@teloa/protocol/node'
 import { authorizeOperation, markDisconnectedOperations } from '../orchestration/index.ts'
 import type { Database } from '../storage/index.ts'
 import type { FileStore } from '../files/index.ts'
@@ -69,7 +71,27 @@ export class NodeGateway {
   readonly workingFiles: WorkingFileReads
   readonly speech: SpeechRequests
   readonly terminals: TerminalChannels
-  private readonly directories = new DirectoryQueries()
+  private readonly directories = new NodeReadRequests<
+    Pick<DirectoryRequest, 'path' | 'after' | 'entries'>,
+    EnvironmentDirectory
+  >((id, query) => ({ type: 'directoryRequest', id, ...query }), {
+    unsupported: 'node_workspace_capability_required',
+    busy: 'directory_busy',
+    timeout: 'directory_timed_out',
+  })
+  private readonly localModelQueries = new NodeReadRequests<
+    Pick<LocalModelQuery, 'address' | 'after'>,
+    LocalModelPage
+  >((id, query) => ({ type: 'localModelQuery', id, ...query }), {
+    unsupported: 'node_model_inventory_capability_required',
+    busy: 'model_inventory_busy',
+    timeout: 'model_inventory_timed_out',
+    status: {
+      model_service_unavailable: 503,
+      model_service_denied: 403,
+      invalid_model_inventory: 502,
+    },
+  })
   private readonly privateMemoryAvailable: () => boolean
   private readonly key: KeyObject
   private readonly executions: Executions
@@ -169,6 +191,9 @@ export class NodeGateway {
   }
   readDirectory(nodeId: string, query: Pick<DirectoryRequest, 'path' | 'after' | 'entries'>) {
     return this.directories.request(this.socketFor(nodeId), query)
+  }
+  readLocalModels(nodeId: string, query: Pick<LocalModelQuery, 'address' | 'after'>) {
+    return this.localModelQueries.request(this.socketFor(nodeId), query)
   }
   supportsPersonalModel(id: string) {
     const socket = this.socketFor(id)
@@ -319,6 +344,9 @@ export class NodeGateway {
         version: protocolVersion,
         capabilities: [
           chatCapability,
+          ...(hello.capabilities.includes(localModelInventoryCapability)
+            ? [localModelInventoryCapability]
+            : []),
           ...(hello.capabilities.includes(componentReportCapability)
             ? [componentReportCapability]
             : []),
@@ -445,6 +473,8 @@ export class NodeGateway {
           negotiated.capabilities.includes(exactFilePathCapability),
           expected?.origin,
         )
+      if (negotiated.capabilities.includes(localModelInventoryCapability))
+        this.localModelQueries.enable(socket)
       if (negotiated.capabilities.includes(workspaceCapability)) this.directories.enable(socket)
       if (negotiated.capabilities.includes(terminalCapability))
         this.terminals.enable(socket, pairing, expected?.origin)
@@ -538,6 +568,12 @@ export class NodeGateway {
   }
   private async incoming(pairing: Pairing, frame: ControlFrame, socket: WebSocket) {
     const b = pairing.binding
+    if (frame.type === 'localModelResponse') {
+      if (!this.localModelQueries.supported(socket))
+        throw new ControlError('model_inventory_not_negotiated')
+      this.localModelQueries.receive(socket, frame)
+      return
+    }
     if (frame.type === 'componentReport') {
       if (!this.componentReports.has(socket)) throw new ControlError('components_not_negotiated')
       if (this.componentReports.get(socket)) throw new ControlError('components_already_reported')

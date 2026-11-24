@@ -10,6 +10,8 @@
 
 实施时用两台机器分别验证显式 WS、可信 WSS 和错误证书。两种连接方向都检查配对身份和撤权，证书错误不能触发明文重连。
 
+已配对且协商 `local-model-inventory-v1` 的 Node，可按所选环境的已保存地址分页查询 Ollama。工作台读取的配置与现场清单分开。协议消息及离线、改址处理见[B6 主模型](../../core/b6-models/primary-model.md)。
+
 ## 身份与消息
 
 派发 Agent 工作时，平台从实际执行者确定助手私有环境或承办员工的团队环境，Node 按本次授权核对目标归属。相同用户、工作空间或对话中选定的团队均不能替代该检查。平台生成标题等辅助文本使用自己的模型客户端，链路上没有对应的 Agent 启动指令。[默认环境](default-environments.md) · [辅助调用](../../core/b6-models/platform-auxiliary-calls.md)

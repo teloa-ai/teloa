@@ -40,6 +40,9 @@ import { employeeIntegrationApi } from './integrations/employee-integration-api.
 import { useI18n } from './i18n/provider.tsx'
 import { teamApi, teamRequest } from './teams-client.ts'
 import css from './AutoDreamSettingsPage.module.css'
+const NodeLocalModels = lazy(() =>
+  import('./models/NodeLocalModels.tsx').then((m) => ({ default: m.NodeLocalModels })),
+)
 const LocalRetrievalSettings = lazy(() =>
   import('./models/retrieval/LocalRetrievalSettings.tsx').then((m) => ({
     default: m.LocalRetrievalSettings,
@@ -222,6 +225,7 @@ export default function TeamSettings({
           label: t('workspaceModel.title'),
           group: directoryChoiceCopy(locale, 'models'),
         },
+        { id: 'teloa-local-models', label: t('localModels.title') },
         { id: 'credentials', label: t('credentialStore.title') },
         {
           id: 'teloa-voice-service',
@@ -300,6 +304,11 @@ export default function TeamSettings({
         <DeviceLocations />
       ) : tab === 'briefings' ? (
         <BriefingSettings owner={owner} onSessionRefresh={onSessionRefresh} />
+      ) : tab === 'teloa-local-models' ? (
+        <Suspense fallback={null}>
+          <NodeLocalModels owner={owner} />
+          <LocalRetrievalSettings />
+        </Suspense>
       ) : tab === 'models' ? (
         <>
           <WorkspaceModels owner={owner} onSessionRefresh={onSessionRefresh} />

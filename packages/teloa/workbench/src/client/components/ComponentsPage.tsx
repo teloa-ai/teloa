@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
-import type { ComponentTarget, DeploymentComponents, ModuleState } from '@teloa/protocol'
-import { useBusinessRead, RequestStatus } from '../business/read.tsx'
+import { useId, useState, type ReactNode } from 'react'
+import type { ComponentTarget, ModuleState } from '@teloa/protocol'
+import { RequestStatus } from '../business/read.tsx'
 import { Menu } from '../conversation/primitives/Menu.tsx'
 import {
   IconChevronDownOutlineRegular,
   IconSearchOutlineRegular,
 } from '../conversation/primitives/icons/index.tsx'
-import { observeWorkbench } from '../feeds/shared-events.ts'
+import { useDeploymentComponents } from './use-deployment-components.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import type { MessageKey } from '../i18n/messages.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
@@ -72,29 +72,7 @@ function ComponentGroup({
 
 export function ComponentsPage({ owner }: { owner: DirectoryOwner }) {
   const { locale, t } = useI18n()
-  const [revision, setRevision] = useState(0)
-  const refresh = useCallback(() => setRevision((v) => v + 1), [])
-  const { data, error } = useBusinessRead<DeploymentComponents>(
-    '/api/deployment/components',
-    revision,
-    true,
-  )
-  useEffect(() => {
-    const feed = observeWorkbench(owner, {
-      snapshot: refresh,
-      refresh,
-      clear: refresh,
-      notice: (n) => {
-        if (
-          n.type === 'reset' ||
-          (n.type === 'change' && n.change.kind === 'nodeAvailabilityChanged')
-        )
-          refresh()
-      },
-    })
-    feed.watch([])
-    return () => feed.close()
-  }, [owner, refresh])
+  const { data, error, refresh } = useDeploymentComponents(owner)
   const [choice, setChoice] = useState<string>()
   const [menu, setMenu] = useState(false)
   const [query, setQuery] = useState('')

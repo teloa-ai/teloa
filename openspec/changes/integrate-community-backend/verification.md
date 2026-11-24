@@ -571,3 +571,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## 2026-11-24 · R06 员工资料检索登记
 
 资料阅读器按已读授权列出可选择的员工。平台在同一事务中核对团队采用的资料版本、员工资格和登记修订，通过了并发、重复、过期请求及撤权检查。[接口与浏览器验收](../migrate-workbench-interface/evidence/employee-search-batch.md)
+
+## R07 所选 Node 的本地模型 · 2026-11-24
+
+两个配对环境分别读取自己的 Ollama 清单。实测覆盖分页、改址冲突、迟到的回包、运行状态未知和离线读取保存地址。操作、原界面对照及仍需验收的模型管理动作见[S03 本地模型](../migrate-workbench-interface/evidence/local-model-environments.md)。

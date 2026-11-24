@@ -1,24 +1,27 @@
 import { randomUUID } from 'node:crypto'
 import { WebSocket } from 'ws'
-import type { EnvironmentDirectory } from '@teloa/protocol'
-import {
-  controlLimit,
-  encodeControl,
-  type DirectoryRequest,
-  type DirectoryResult,
-} from '@teloa/protocol/node'
+import { controlLimit, encodeControl, type ControlFrame } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 
-interface Waiting {
-  resolve: (result: EnvironmentDirectory) => void
+interface Waiting<Result> {
+  resolve: (result: Result) => void
   reject: (error: Error) => void
   timer: NodeJS.Timeout
 }
 /** Read-only responses belong to the paired socket that received the request. */
-export class DirectoryQueries {
-  private readonly connections = new WeakMap<WebSocket, Map<string, Waiting>>()
+export class NodeReadRequests<Query, Result extends object> {
+  constructor(
+    private readonly frame: (id: string, query: Query) => ControlFrame,
+    private readonly errors: {
+      unsupported: string
+      busy: string
+      timeout: string
+      status?: Readonly<Record<string, number>>
+    },
+  ) {}
+  private readonly connections = new WeakMap<WebSocket, Map<string, Waiting<Result>>>()
   enable(socket: WebSocket) {
-    const pending = new Map<string, Waiting>()
+    const pending = new Map<string, Waiting<Result>>()
     this.connections.set(socket, pending)
     socket.once('close', () => {
       for (const request of pending.values()) {
@@ -31,21 +34,18 @@ export class DirectoryQueries {
   supported(socket: WebSocket | undefined) {
     return !!socket && this.connections.has(socket)
   }
-  request(
-    socket: WebSocket | undefined,
-    query: Pick<DirectoryRequest, 'path' | 'after' | 'entries'>,
-  ) {
+  request(socket: WebSocket | undefined, query: Query) {
     if (!socket || socket.readyState !== WebSocket.OPEN) throw new HttpError(503, 'node_offline')
     const pending = this.connections.get(socket)
-    if (!pending) throw new HttpError(409, 'node_workspace_capability_required')
+    if (!pending) throw new HttpError(409, this.errors.unsupported)
     if (pending.size >= 8 || socket.bufferedAmount > 8 * controlLimit)
-      throw new HttpError(429, 'directory_busy')
+      throw new HttpError(429, this.errors.busy)
     const id = randomUUID(),
-      frame = encodeControl({ type: 'directoryRequest', id, ...query })
-    return new Promise<EnvironmentDirectory>((resolve, reject) => {
+      frame = encodeControl(this.frame(id, query))
+    return new Promise<Result>((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id)
-        reject(new HttpError(504, 'directory_timed_out'))
+        reject(new HttpError(504, this.errors.timeout))
       }, 10000).unref()
       pending.set(id, { resolve, reject, timer })
       socket.send(frame, (error) => {
@@ -56,7 +56,7 @@ export class DirectoryQueries {
       })
     })
   }
-  receive(socket: WebSocket, frame: DirectoryResult) {
+  receive(socket: WebSocket, frame: { id: string; result: Result | { error: string } }) {
     const pending = this.connections.get(socket),
       request = pending?.get(frame.id)
     if (!request) return
@@ -64,7 +64,12 @@ export class DirectoryQueries {
     clearTimeout(request.timer)
     if ('error' in frame.result)
       request.reject(
-        new HttpError(frame.result.error === 'directory_busy' ? 429 : 409, frame.result.error),
+        new HttpError(
+          frame.result.error === this.errors.busy
+            ? 429
+            : (this.errors.status?.[frame.result.error] ?? 409),
+          frame.result.error,
+        ),
       )
     else request.resolve(frame.result)
   }

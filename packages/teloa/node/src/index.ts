@@ -30,6 +30,8 @@ import {
   type ChatDriver,
   type ChatTurn,
 } from '@teloa/protocol/node'
+import { LocalModelInventory } from './local-models/inventory.ts'
+import { localModelInventoryCapability } from '@teloa/protocol/node'
 import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
 import { NodeCollector } from './collector.ts'
@@ -98,6 +100,7 @@ export class TeloaNode {
   readonly speech?: NodeSpeech
   private readonly fileSockets = new WeakMap<WebSocket, { origin: URL | undefined }>()
   private readonly workspace?: NodeWorkspace
+  private readonly localModels = new LocalModelInventory()
   private readonly workspaceSockets = new WeakSet<WebSocket>()
   private readonly operations = new Map<
     string,
@@ -200,6 +203,7 @@ export class TeloaNode {
         ...(this.workspace
           ? [
               workspaceCapability,
+              localModelInventoryCapability,
               workingFileCapability,
               exactFilePathCapability,
               terminalCapability,
@@ -272,6 +276,8 @@ export class TeloaNode {
           }),
         )
       }
+      if (challenge.capabilities.includes(localModelInventoryCapability))
+        this.localModels.enable(socket)
       if (challenge.capabilities.includes(speechCapability)) this.speech?.enable(socket, fileOrigin)
       this.transfers.attach(fileOrigin)
       this.collector.attach(fileOrigin)
@@ -401,6 +407,12 @@ export class TeloaNode {
       void this.localFiles
         .serve(socket, connection.origin, frame)
         .catch(() => socket.close(1008, 'invalid_file_read'))
+    } else if (frame.type === 'localModelQuery') {
+      const socket = this.active
+      if (!socket) throw new ControlError('model_inventory_not_negotiated')
+      void this.localModels
+        .respond(socket, frame)
+        .catch(() => socket.close(1008, 'model_inventory_not_negotiated'))
     } else if (frame.type === 'directoryRequest') {
       if (!this.workspace || !this.active || !this.workspaceSockets.has(this.active))
         throw new ControlError('workspace_not_negotiated')

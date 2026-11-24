@@ -349,3 +349,5 @@ export * from './teams/employee-avatars.ts'
 export * from './teams/employee-profiles.ts'
 export * from './teams/employee-lifecycle.ts'
 export * from './records/task-responsibility.ts'
+
+export * from './models/local-inventory.ts'
