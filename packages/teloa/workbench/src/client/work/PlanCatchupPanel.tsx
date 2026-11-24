@@ -153,7 +153,7 @@ export function PlanCatchupPanel({
                     />
                   )}
                   <span>
-                    {input.externalId}
+                    {input.externalId ?? input.recordId}
                     <small>
                       {input.occurredAt ? dateTime(input.occurredAt) : t('security.timeUnknown')} ·{' '}
                       {t(

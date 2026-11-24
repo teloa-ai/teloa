@@ -131,7 +131,7 @@ export interface PlanInputRow {
   factId: string
   recordId: string
   recordVersionId: string
-  externalId: string
+  externalId: string | null
   position: string
   outcome: 'optional' | 'assigned' | 'skipped'
   reason: string | null

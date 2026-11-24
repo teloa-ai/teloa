@@ -1,8 +1,10 @@
 import { ArrowLeft, ArrowUpRight, Copy } from 'lucide-react'
 import { useState } from 'react'
+import { presentedResource } from '@teloa/protocol'
 import type {
   BusinessEvidence,
   BusinessFact,
+  BusinessVersionRead,
   BusinessViewPage,
   TeamDetail,
   WorkFollowUp,
@@ -10,6 +12,7 @@ import type {
 import { useI18n } from '../i18n/provider.tsx'
 import { Coverage } from './BusinessDashboard.tsx'
 import { RecordEvidenceForm } from './RecordEvidenceForm.tsx'
+import { LocalRecordEditor } from './LocalRecordEditor.tsx'
 import { EvidencePreviewButton } from '../artifacts/ArtifactPanel.tsx'
 import { EvidenceList } from '../artifacts/EvidenceList.tsx'
 import { ReportPreviewButton } from '../artifacts/ArtifactReader.tsx'
@@ -98,10 +101,12 @@ function EmployeeRound({
   )
 }
 export function BusinessLedger({
+  session,
   team,
   route,
   revision,
 }: {
+  session: string
   team: TeamDetail
   route: URLSearchParams
   revision: number
@@ -114,6 +119,8 @@ export function BusinessLedger({
     employee = route.get('employee')
   const prefix = '/api/teams/' + team.id
   const id = view ?? type
+  const directType = !view && types.find((item) => item.id === type)
+  const directDefinition = directType && presentedResource(directType.resource, directType.settings)
   const query = useBusinessRead<BusinessViewPage>(
     id
       ? scopePath(prefix + (view ? '/views/' : '/record-types/') + id, employee, {
@@ -124,6 +131,7 @@ export function BusinessLedger({
         })
       : null,
     revision,
+    !employee,
   )
   if (!id)
     return (
@@ -180,6 +188,27 @@ export function BusinessLedger({
           {view ? t('business.dashboards.back') : t('business.ledger.backDirectory')}
         </button>
       </header>
+      {!employee && directType && directDefinition && directDefinition.kind === 'record-type' && (
+        <LocalRecordEditor
+          key={session + '/' + team.id + '/' + directType.id}
+          session={session}
+          team={team.id}
+          typeId={directType.id}
+          definition={directDefinition}
+          definitionVersionId={directType.versionId}
+          canStart={!team.isExample && !team.archivedAt}
+          saved={(receipt) =>
+            navigate(route, {
+              record: receipt.recordId,
+              version: receipt.recordVersionId,
+              fact: receipt.factId,
+              through: null,
+              before: null,
+              historyBefore: null,
+            })
+          }
+        />
+      )}
       <p className={ledgerCss.note}>
         {zh ? '可见记录' : 'Visible records'} ·{' '}
         <strong data-view-count>{page.count === null ? '—' : number(page.count)}</strong>
@@ -214,7 +243,7 @@ export function BusinessLedger({
                       })
                     }
                   >
-                    {r.externalId}
+                    {r.externalId ?? r.recordId}
                     <ArrowUpRight size={13} />
                   </button>
                 </td>
@@ -306,9 +335,12 @@ export function RecordDetail({
     version = route.get('version')
   const prefix = '/api/teams/' + team.id,
     basePath = prefix + '/records/' + record
-  const pinned = useBusinessRead<BusinessFact>(
+  const pinned = useBusinessRead<BusinessVersionRead>(
     version
-      ? scopePath(basePath + '/versions/' + version, employee, { fact: route.get('fact') })
+      ? scopePath(basePath + '/versions/' + version, employee, {
+          fact: route.get('fact'),
+          includeCurrent: 'yes',
+        })
       : null,
     revision,
     true,
@@ -318,7 +350,7 @@ export function RecordDetail({
     history: BusinessFact[]
     nextBefore: string | null
   }>(scopePath(basePath, employee, { before: route.get('historyBefore') }), revision, true)
-  const selected = version ? pinned.data : history.data?.current
+  const selected = version ? pinned.data?.fact : history.data?.current
   const [evidenceRevision, setEvidenceRevision] = useState(0)
   const evidence = useBusinessRead<{ evidence: BusinessEvidence[] }>(
     selected
@@ -340,7 +372,10 @@ export function RecordDetail({
         <RequestStatus error={version ? pinned.error : history.error} />
       </>
     )
-  const definition = team.resources.find((r) => r.id === selected.recordTypeId)?.resource
+  const recordLabel = selected.externalId ?? selected.recordId
+  const recordType = team.resources.find((r) => r.id === selected.recordTypeId)
+  const editDefinition = recordType && presentedResource(recordType.resource, recordType.settings)
+  const definition = recordType?.resource
   const labels =
     definition?.kind === 'record-type'
       ? Object.fromEntries(definition.definition.fields.map((f) => [f.key, f.title]))
@@ -365,11 +400,14 @@ export function RecordDetail({
     <section className={css.page} data-record-detail={selected.recordId}>
       <header className={css.header}>
         <div>
-          <h2>
-            {first ? valueText(selected.fields[first] ?? selected.externalId) : selected.externalId}
-          </h2>
+          <h2>{first ? valueText(selected.fields[first] ?? recordLabel) : recordLabel}</h2>
           <p>
-            {selected.externalId} · v{selected.version}
+            {selected.author && (
+              <span data-record-origin="local">
+                {t('business.records.collection.local')} · {t('business.task.self')} ·{' '}
+              </span>
+            )}
+            {recordLabel} · v{selected.version}
             {selected.withdrawn && <> · {zh ? '来源已撤回' : 'Withdrawn at source'}</>}
           </p>
         </div>
@@ -396,6 +434,33 @@ export function RecordDetail({
           </button>
         </div>
       </header>
+      {!employee && selected.author && recordType && editDefinition?.kind === 'record-type' && (
+        <LocalRecordEditor
+          key={owner.sessionId + '/' + selected.recordId + '/' + (version ?? 'current')}
+          session={owner.sessionId}
+          team={team.id}
+          typeId={recordType.id}
+          definition={editDefinition}
+          editionScope={version ?? 'current'}
+          definitionVersionId={recordType.versionId}
+          record={selected}
+          canStart={
+            !team.archivedAt &&
+            !team.isExample &&
+            (!version || pinned.data?.isCurrent === true) &&
+            history.data?.current.recordVersionId === selected.recordVersionId
+          }
+          saved={(receipt) =>
+            navigate(route, {
+              version: receipt.recordVersionId,
+              fact: receipt.factId,
+              through: null,
+              before: null,
+              historyBefore: null,
+            })
+          }
+        />
+      )}
       {!employee && publishFact === selected.id && (
         <ContextDrawer
           title={t('artifact.recordPublication.entry')}
@@ -409,9 +474,7 @@ export function RecordDetail({
               recordId: selected.recordId,
               factId: selected.id,
             }}
-            title={
-              first ? valueText(selected.fields[first] ?? selected.externalId) : selected.externalId
-            }
+            title={first ? valueText(selected.fields[first] ?? recordLabel) : recordLabel}
             version={selected.version}
             files={evidence.data?.evidence ?? []}
             fields={Object.fromEntries(
@@ -471,7 +534,7 @@ export function RecordDetail({
           entries={evidence.data.evidence.map((file) => ({
             kind: 'text',
             title: file.title,
-            source: selected.externalId + ' · v' + selected.version,
+            source: recordLabel + ' · v' + selected.version,
             body: 'SHA-256 ' + file.digest + ' · ' + file.bytes + ' B',
           }))}
           actions={(index) => {
@@ -509,7 +572,8 @@ export function RecordDetail({
                   type="button"
                   onClick={() => navigate(route, { version: v.recordVersionId, fact: v.id })}
                 >
-                  v{v.version} · {v.sourceRevision} · {dateTime(new Date(v.observedAt))}
+                  v{v.version} · {v.sourceRevision && v.sourceRevision + ' · '}
+                  {dateTime(new Date(v.observedAt))}
                 </button>
               </li>
             ))}

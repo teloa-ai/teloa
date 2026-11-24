@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
+  localRecordWrite,
+  type LocalRecordWrite,
   sourcePage,
   type BusinessFact,
   type SourceInstanceInput,
@@ -11,7 +13,10 @@ import { sha256, canonicalJson } from '@teloa/protocol/node'
 import type { Database } from '../storage/index.ts'
 import type { BusinessSources } from '../sources/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
-import { HttpError } from '../http/index.ts'
+import { HttpError, jsonBody } from '../http/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
+import type { TeamResources } from '../resources/index.ts'
+import { writeLocalRecord } from './local-writes.ts'
 import { applyReading } from './apply-reading.ts'
 export { recordConditions } from './conditions.ts'
 export { recordTriggerHistory, type TriggerHistory } from './trigger-history.ts'
@@ -20,6 +25,7 @@ import type { RecordVisibility } from '../record-visibility/index.ts'
 const factColumns = `SELECT f.id,f.position,t.workspace_id AS "workspaceId",f.team_id AS "teamId",r.source_id AS "sourceId",f.rule_id AS "ruleId",
  r.record_type_id AS "recordTypeId",v.record_type_version AS "recordTypeVersionId",v.source_version AS "sourceVersionId",
  r.id AS "recordId",v.id AS "recordVersionId",r.external_key AS "externalId",f.source_revision AS "sourceRevision",v.version,
+ CASE WHEN f.author_user_id IS NOT NULL THEN jsonb_build_object('kind','owner','id',f.author_user_id) END AS author,
  f.occurred_at AS "occurredAt",f.observed_at AS "observedAt",v.withdrawn,f.disposition,v.fields`
 const factTables =
   ' FROM business_source_facts f JOIN business_record_versions v ON v.id=f.version_id JOIN business_record_index r ON r.id=f.record_id JOIN teams t ON t.id=f.team_id '
@@ -40,6 +46,7 @@ export class BusinessRecords {
     db: Database,
     sources: BusinessSources,
     visibility: RecordVisibility,
+    private readonly resources: TeamResources,
     private readonly published: (
       client: PoolClient,
       owner: TeamScope,
@@ -50,6 +57,23 @@ export class BusinessRecords {
     this.db = db
     this.sources = sources
     this.visibility = visibility
+  }
+  async writeLocal(owner: TeamScope, team: string, type: string, input: LocalRecordWrite) {
+    return this.db.transaction(async (client) => {
+      const { receipt, changed } = await writeLocalRecord(
+        client,
+        this.resources,
+        owner,
+        team,
+        type,
+        input,
+      )
+      if (changed) {
+        await this.published(client, owner, team, [receipt.factId])
+        await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
+      }
+      return receipt
+    })
   }
   async fact(client: PoolClient, owner: TeamScope, team: string, id: string) {
     await requireTeam(client, owner, team)
@@ -102,7 +126,11 @@ export class BusinessRecords {
     return this.db.transaction(async (client) => {
       await requireTeam(client, owner, team)
       const record = (
-        await client.query<{ current_fact_id: string; source_id: string; record_type_id: string }>(
+        await client.query<{
+          current_fact_id: string
+          source_id: string | null
+          record_type_id: string
+        }>(
           'SELECT current_fact_id,source_id,record_type_id FROM business_record_index WHERE team_id=$1 AND id::text=$2 FOR SHARE',
           [team, id],
         )
@@ -140,11 +168,22 @@ export class BusinessRecords {
     employee: string | null,
     fact: string | null,
   ) {
+    return (await this.versionView(owner, team, id, version, employee, fact)).fact
+  }
+  async versionView(
+    owner: TeamScope,
+    team: string,
+    id: string,
+    version: string,
+    employee: string | null,
+    fact: string | null,
+  ) {
     return this.db.transaction(async (client) => {
       await requireTeam(client, owner, team)
       const value = (
-        await client.query<FactRow>(
+        await client.query<FactRow & { isCurrent: boolean }>(
           factColumns +
+            ',r.current_fact_id=f.id AS "isCurrent"' +
             factTables +
             ' WHERE r.team_id=$1 AND r.id::text=$2 AND v.id::text=$3 AND ($4::text IS NULL OR f.id::text=$4) ORDER BY f.position DESC LIMIT 1',
           [team, id, version, fact],
@@ -159,7 +198,8 @@ export class BusinessRecords {
         value.recordTypeId,
         value.sourceId,
       )
-      return present(value)
+      const { isCurrent, ...row } = value
+      return { fact: present(row), isCurrent }
     })
   }
   async commitPage(
@@ -272,17 +312,30 @@ declare module 'cordis' {
   }
 }
 export const recordsPlugin = {
-  inject: ['database', 'businessSources', 'identity', 'http', 'recordVisibility'],
+  inject: ['database', 'businessSources', 'identity', 'http', 'recordVisibility', 'teamResources'],
   apply(ctx: Context) {
     const records = new BusinessRecords(
       ctx.database,
       ctx.businessSources,
       ctx.recordVisibility,
+      ctx.teamResources,
       async (client, owner, team, ids) => {
         await ctx.serial('business-facts-published', client, owner, team, ids)
       },
     )
     ctx.set('businessRecords', records)
+    ctx.http.route(
+      ctx,
+      'POST',
+      '/api/teams/:team/record-types/:type/local-records',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_write_required')
+        const input = localRecordWrite.safeParse(await jsonBody(request))
+        if (!input.success) throw new HttpError(422, 'invalid_local_record')
+        return records.writeLocal(owner, params.team!, params.type!, input.data)
+      },
+    )
     ctx.http.route(
       ctx,
       'GET',
@@ -314,15 +367,17 @@ export const recordsPlugin = {
       ctx,
       'GET',
       '/api/teams/:team/records/:record/versions/:version',
-      async ({ request, params, url }) =>
-        records.version(
+      async ({ request, params, url }) => {
+        const view = await records.versionView(
           await ctx.identity.require(request),
           params.team!,
           params.record!,
           params.version!,
           url.searchParams.get('asEmployee'),
           url.searchParams.get('fact'),
-        ),
+        )
+        return url.searchParams.get('includeCurrent') === 'yes' ? view : view.fact
+      },
     )
   },
 }

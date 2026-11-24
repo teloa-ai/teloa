@@ -1,3 +1,4 @@
+import { localBusinessRecordsSchema } from './local-business-records.ts'
 import { conversationPlansSchema } from './conversation-plans.ts'
 import { conversationAttachmentsSchema } from './conversation-attachments.ts'
 import { dialogueMaterialSourceSchema } from './dialogue-material-sources.ts'
@@ -967,6 +968,7 @@ const migrations = [
      ADD COLUMN local_model_revision integer NOT NULL DEFAULT 0 CHECK (local_model_revision >= 0);`,
   conversationAttachmentsSchema,
   conversationPlansSchema,
+  localBusinessRecordsSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

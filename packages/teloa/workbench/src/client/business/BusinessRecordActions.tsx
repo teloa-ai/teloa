@@ -133,7 +133,7 @@ function ActionForm({
         <section className={css.realDataDetail} aria-label={t('business.task.recover')}>
           <p>
             {t('business.task.recoveryPending', {
-              type: fact.externalId,
+              type: fact.externalId ?? fact.recordId,
               id: fact.recordId,
               version: fact.version,
             })}
@@ -148,7 +148,8 @@ function ActionForm({
             <header>
               <div>
                 <span>
-                  {t('business.real.pinnedSnapshotPrefix')} {fact.externalId} · v{fact.version}
+                  {t('business.real.pinnedSnapshotPrefix')} {fact.externalId ?? fact.recordId} · v
+                  {fact.version}
                 </span>
                 <h3>{t('business.task.create')}</h3>
               </div>

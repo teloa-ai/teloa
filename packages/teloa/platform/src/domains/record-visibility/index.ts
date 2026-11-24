@@ -31,7 +31,7 @@ export class RecordVisibility {
     team: string,
     employee: string | null,
     type: string,
-    source: string,
+    source: string | null,
     includeEvidence = false,
   ) {
     await this.actor(client, owner, team, employee)
@@ -47,7 +47,7 @@ export class RecordVisibility {
     owner: TeamScope,
     team: string,
     type: string,
-    source: string,
+    source: string | null,
   ) {
     await requireTeam(client, owner, team)
     return (

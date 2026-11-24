@@ -4,8 +4,8 @@ export interface BusinessViewRow {
   recordId: string
   recordVersionId: string
   factId: string
-  sourceId: string
-  externalId: string
+  sourceId: string | null
+  externalId: string | null
   position: string
   fields: BusinessFields
   work?: {
@@ -29,7 +29,7 @@ export interface BusinessViewPage {
   count: number | null
   knownCount: number
   coverage: {
-    state: 'unconfigured' | 'partial' | 'unknown' | 'covered'
+    state: 'unconfigured' | 'partial' | 'unknown' | 'covered' | 'local'
     sources: {
       id: string
       lastSuccess: string | null

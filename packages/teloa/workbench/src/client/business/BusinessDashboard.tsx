@@ -8,12 +8,13 @@ import base from './BusinessPage.module.css'
 import css from './BusinessDashboardPage.module.css'
 
 export function Coverage({ view }: { view: BusinessViewPage }) {
-  const { locale, dateTime } = useI18n()
+  const { locale, dateTime, t } = useI18n()
   const zh = locale.startsWith('zh')
   const labels = {
     unconfigured: zh ? '没有可见的数据来源' : 'No visible sources',
     partial: zh ? '来源历史有缺口' : 'Source history has gaps',
     unknown: zh ? '覆盖范围未知' : 'Coverage unknown',
+    local: t('business.records.collection.local'),
     covered: zh ? '已覆盖来源报告的区间' : 'Source-reported ranges covered',
   }
   const times = view.coverage.sources

@@ -13,7 +13,10 @@ type Current = {
   source_order: string | null
   occurred_at: Date | null
 }
-function validateFields(reading: SourceReading, definition: RecordDefinition) {
+export function validateRecordFields(
+  reading: Pick<SourceReading, 'fields' | 'withdrawn'>,
+  definition: RecordDefinition,
+) {
   const fields = new Map(definition.fields.map((f) => [f.key, f]))
   if (
     !reading.withdrawn &&
@@ -50,7 +53,7 @@ export async function applyReading(
   definition: RecordDefinition,
   reading: SourceReading,
 ) {
-  validateFields(reading, definition)
+  validateRecordFields(reading, definition)
   const { eventKey, ...payload } = reading
   const digest = sha256(canonicalJson(payload))
   const seen = (

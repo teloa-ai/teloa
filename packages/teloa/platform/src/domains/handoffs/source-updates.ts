@@ -53,7 +53,7 @@ export async function sourceUpdates(
   }
   const rows = (
     await client.query<
-      HandoffSourceUpdate & { position: string; recordTypeId: string; sourceId: string }
+      HandoffSourceUpdate & { position: string; recordTypeId: string; sourceId: string | null }
     >(
       `SELECT n.id,n.fact_id AS "factId",n.decision,n.reason,n.created_at AS "createdAt",n.edition_id AS "editionId",
     f.record_id AS "recordId",v.id AS "recordVersionId",v.version,v.withdrawn,f.position::text,

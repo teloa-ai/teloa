@@ -114,7 +114,12 @@
     "business/TeamLifecycleActions.tsx",
     "work/handoffs/TeamRules.tsx"
   ],
-  "B01": ["business/BusinessLedger.tsx", "business/RecordEvidenceForm.tsx"],
+  "B01": [
+    "business/BusinessLedger.tsx",
+    "business/RecordEvidenceForm.tsx",
+    "business/LocalRecordEditor.tsx",
+    "business/LocalRecordFields.tsx"
+  ],
   "B02": ["business/BusinessSources.tsx"],
   "B03": ["business/BusinessDashboard.tsx", "business/BusinessLedger.tsx"],
   "B04": ["business/BusinessRecordActions.tsx", "work/ReportFollowUp.tsx"],

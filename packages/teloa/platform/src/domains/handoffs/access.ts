@@ -134,7 +134,7 @@ export class HandoffAccess {
     ).rows
     const result: HandoffMaterial[] = []
     for (const { sourceId, recordTypeId, ...edition } of editions) {
-      if (h.senderId && sourceId && recordTypeId) {
+      if (h.senderId && recordTypeId) {
         try {
           await this.ctx.recordVisibility.require(
             client,

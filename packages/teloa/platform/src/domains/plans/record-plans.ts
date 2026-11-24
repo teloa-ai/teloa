@@ -127,7 +127,7 @@ export class RecordPlans {
       [fact.teamId, occurred, observed],
     )
     if (archive.rowCount) return optional('team_was_archived')
-    if (occurred < h.sourceSince) return optional('before_source_activation')
+    if (h.sourceSince && occurred < h.sourceSince) return optional('before_source_activation')
     const periods = await client.query<{ opened: Date | null; active: boolean; expired: boolean }>(
       `SELECT min(opened_at) AS opened,
       COALESCE(bool_or(opened_at<=$2 AND (closed_at IS NULL OR closed_at>$2)),false) AS active,

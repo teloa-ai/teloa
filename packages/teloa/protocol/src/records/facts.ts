@@ -83,19 +83,26 @@ export interface BusinessFact {
   position: string
   workspaceId: string
   teamId: string
-  sourceId: string
-  ruleId: string
+  sourceId: string | null
+  ruleId: string | null
+  author: { kind: 'owner'; id: string } | null
   recordTypeId: string
   recordTypeVersionId: string
-  sourceVersionId: string
+  sourceVersionId: string | null
   recordId: string
   recordVersionId: string
-  externalId: string
-  sourceRevision: string
+  externalId: string | null
+  sourceRevision: string | null
   version: number
   occurredAt: string | null
   observedAt: string
   withdrawn: boolean
   disposition: 'current-at-ingest' | 'historical' | 'order-unknown'
   fields: BusinessFields
+}
+
+/** Whether a pinned fact is still current belongs to the read, not to the immutable fact. */
+export interface BusinessVersionRead {
+  fact: BusinessFact
+  isCurrent: boolean
 }

@@ -212,7 +212,16 @@ export class BusinessViews {
     const pendingInputs = view.filters
       .filter((f) => !Object.hasOwn(columnTitles, f.field))
       .map((f) => f.field)
-    const sourceCoverage = await coverage(client, team, type.id, input.employee, through)
+    const coverageAtSnapshot = await coverage(client, team, type.id, input.employee, through)
+    const expectsExternal = resources.some(
+      ({ resource }) =>
+        resource.kind === 'data-source' &&
+        resolved(resources, resource, resource.definition.recordType)?.id === type.id,
+    )
+    const sourceCoverage =
+      coverageAtSnapshot.state === 'unconfigured' && !expectsExternal
+        ? { ...coverageAtSnapshot, state: 'local' as const }
+        : coverageAtSnapshot
     const values: unknown[] = [
       team,
       type.id,
@@ -260,7 +269,8 @@ export class BusinessViews {
           view.columns.filter((k) => Object.hasOwn(r.fields, k)).map((k) => [k, r.fields[k]]),
         ),
       }))
-    const incomplete = pendingInputs.length > 0 || sourceCoverage.state !== 'covered'
+    const incomplete =
+      pendingInputs.length > 0 || !['covered', 'local'].includes(sourceCoverage.state)
     return {
       viewId: item.id,
       viewRevision: item.settingsRevision,

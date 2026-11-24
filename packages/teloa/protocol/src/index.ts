@@ -157,6 +157,11 @@ export type {
   TeamPreparationReceipt,
 } from './teams/workbench.ts'
 export {
+  localRecordWrite,
+  type LocalRecordWrite,
+  type LocalRecordReceipt,
+} from './records/local-writes.ts'
+export {
   businessValue,
   sourceReading,
   sourcePage,
@@ -185,6 +190,7 @@ export type {
   SourceInstanceInput,
   SourceScheduleInput,
   BusinessFact,
+  BusinessVersionRead,
 } from './records/facts.ts'
 export {
   proposedAction,

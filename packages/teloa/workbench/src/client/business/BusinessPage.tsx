@@ -324,7 +324,12 @@ export default function BusinessPage({
                   revision={displayRevision}
                 />
               ) : section === 'data' ? (
-                <BusinessLedger team={displayedTeam!} route={route} revision={displayRevision} />
+                <BusinessLedger
+                  session={owner.sessionId}
+                  team={displayedTeam!}
+                  route={route}
+                  revision={displayRevision}
+                />
               ) : section === 'sources' && !employee ? (
                 <BusinessSources
                   key={id}

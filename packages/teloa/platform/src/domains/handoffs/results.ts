@@ -15,7 +15,7 @@ async function scope(
 ) {
   await requireTeam(c, owner, team)
   const row = (
-    await c.query<{ source_id: string; record_type_id: string }>(
+    await c.query<{ source_id: string | null; record_type_id: string }>(
       'SELECT source_id,record_type_id FROM business_record_index WHERE team_id=$1 AND id::text=$2',
       [team, record],
     )

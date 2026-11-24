@@ -36,7 +36,7 @@ export class EvidenceStore {
   ) {
     await requireTeam(client, owner, team)
     const row = (
-      await client.query<{ source_id: string; record_type_id: string }>(
+      await client.query<{ source_id: string | null; record_type_id: string }>(
         'SELECT r.source_id,r.record_type_id FROM business_record_index r JOIN business_record_versions v ON v.record_id=r.id WHERE r.id::text=$1 AND v.id::text=$2 AND r.team_id=$3',
         [record, version, team],
       )

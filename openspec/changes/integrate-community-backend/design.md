@@ -74,3 +74,9 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 ## Migration Plan
 
 后续从 R01 已有任务开始。每批把可复测输入、实际接口、通过及失败分支、版本组合和结果写入对应验证记录。R05 通过后可交付安全运营闭环，R09 收正式版。各批详细验收在[总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)，待执行项在[任务清单](tasks.md)。升级和恢复演练适用于新架构产生的数据。
+
+## B01 本地台账写入
+
+2026-11-24 对照 [B01 原界面](../../../docs/architecture/entrypoints/workbench-migration/business.md#b01) 和 [C8-D03](../../../docs/architecture/modules/c8-business-data/record-storage.md) 复核。现有分批计划中的外部采集已覆盖 R03.1，直接录入的行为来自此前用户确认的 C8 与 B2；本轮补入源码迁移和 R03.4 的验收范围。
+
+本地录入沿用平台的记录、固定版本和业务事实。每次命令绑定团队、记录类型版本、目标、预期记录版本和请求号。平台以实际登录身份或获得写入权的员工登记作者。外部采集的依据继续由原来源提供。两种写入都交给原有的看板范围、权限与持续计划判断。[记录存储](../../../docs/architecture/modules/c8-business-data/record-storage.md) · [条件触发](../../../docs/architecture/modules/c7-plans-and-task-templates.md#何时触发c7-d01)
