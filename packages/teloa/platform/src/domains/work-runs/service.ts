@@ -9,6 +9,8 @@ import {
   requestProof,
   scopedPublicKey,
   sealScopedInput,
+  assistantReportInput,
+  isAssistantReport,
   teamWorkInput,
   workAnswer,
   type RuntimeModel,
@@ -37,9 +39,15 @@ export class TeamWorkRuns {
     if (!nodes.length) return false
     return this.ctx.database.transaction(async (client) => {
       const pick = (
-        await client.query<TurnState & Binding>(
-          `SELECT u.*,n.platform_id AS "platformId",n.owner_id AS "userId",n.workspace_id AS "workspaceId",n.team_id AS "teamId",n.environment_id AS "environmentId",n.node_id AS "nodeId"
-        FROM work_turns u JOIN team_environments env ON env.team_id=u.team_id JOIN node_bindings n ON n.environment_id=env.environment_id AND n.team_id=u.team_id AND n.workspace_id=u.workspace_id
+        await client.query<
+          TurnState & Binding & { assistant_directory: string | null; team_name: string }
+        >(
+          `SELECT u.*,a.assistant_directory,team.name AS team_name,n.platform_id AS "platformId",n.owner_id AS "userId",n.workspace_id AS "workspaceId",n.team_id AS "teamId",n.environment_id AS "environmentId",n.node_id AS "nodeId"
+        FROM work_turns u JOIN work_assignments a ON a.task_id=u.task_id JOIN teams team ON team.id=a.team_id
+        JOIN workspaces w ON w.id=u.workspace_id LEFT JOIN team_environments env ON env.team_id=u.team_id AND u.employee_id IS NOT NULL
+        JOIN node_bindings n ON n.workspace_id=u.workspace_id AND n.owner_id=w.owner_id AND
+          ((u.employee_id IS NOT NULL AND n.environment_id=env.environment_id AND n.team_id=u.team_id) OR
+           (u.employee_id IS NULL AND n.environment_id=a.assistant_environment AND n.team_id IS NULL))
         JOIN work_tasks t ON t.id=u.task_id WHERE u.status='pending' AND NOT EXISTS(SELECT 1 FROM work_handoff_holds h WHERE h.source_task=t.id) AND NOT EXISTS(SELECT 1 FROM workspaces w WHERE w.id=u.workspace_id AND w.background_paused) AND t.state NOT IN('paused','completed','cancelled') AND n.revoked_at IS NULL AND n.node_id=ANY($1::uuid[])
         ORDER BY u.created_at,u.id LIMIT 1 FOR NO KEY UPDATE OF t,u SKIP LOCKED`,
           [nodes],
@@ -81,14 +89,19 @@ export class TeamWorkRuns {
           this.ctx.nodes?.supportsModelAttempts(pick.nodeId) ?? false,
         )
         await selection(client, owner, scope.task.conversationId)
-        const place = await executionPlaceFor(
-          client,
-          owner,
-          scope.task.conversationId,
-          binding,
-          binding.teamId,
-          this.ctx.nodes?.supportsWorkspace(pick.nodeId) ?? false,
-        )
+        const place = pick.assistant_directory
+          ? {
+              directory: pick.assistant_directory,
+              team: { id: scope.task.teamId, name: pick.team_name },
+            }
+          : await executionPlaceFor(
+              client,
+              owner,
+              scope.task.conversationId,
+              binding,
+              binding.teamId,
+              this.ctx.nodes?.supportsWorkspace(pick.nodeId) ?? false,
+            )
         admitted = { ...scope, estimate: estimatedInputTokens(prompt), backoff, place }
       } catch (error) {
         if (!(error instanceof HttpError)) throw error
@@ -105,7 +118,10 @@ export class TeamWorkRuns {
           binding,
           ...(admitted.place ? { place: admitted.place } : {}),
           ...(admitted.backoff ? { modelBackoff: admitted.backoff } : {}),
-          action: { kind: 'teamWork', taskId: pick.task_id, purpose: pick.purpose },
+          action:
+            pick.employee_id === null
+              ? { kind: 'assistantReport', taskId: pick.task_id, purpose: 'submit' }
+              : { kind: 'teamWork', taskId: pick.task_id, purpose: pick.purpose },
         }
       await saveExecutionMessage(client, {
         workspaceId: owner.workspace.id,
@@ -141,7 +157,7 @@ export class TeamWorkRuns {
           admitted.modelId,
           admitted.accountId,
           admitted.estimate,
-          admitted.model.price ?? null,
+          admitted.model?.price ?? null,
           pick.owner_basics,
         ],
       )
@@ -161,8 +177,12 @@ export class TeamWorkRuns {
       digest = sha256(canonicalJson(key.data))
     const response = await this.ctx.database.transaction(async (client) => {
       const row = (
-        await client.query<TurnState & { node_key: string; token: string; owner: string }>(
-          `SELECT u.*,n.public_key AS node_key,c.id AS token,n.owner_id AS owner FROM work_turns u JOIN node_bindings n ON n.node_id=u.node_id AND n.team_id=u.team_id AND n.workspace_id=u.workspace_id AND n.revoked_at IS NULL
+        await client.query<
+          TurnState & { node_key: string; token: string; owner: string; environment: string }
+        >(
+          `SELECT u.*,n.public_key AS node_key,c.id AS token,n.owner_id AS owner,n.environment_id AS environment FROM work_turns u JOIN work_assignments a ON a.task_id=u.task_id
+        JOIN node_bindings n ON n.node_id=u.node_id AND n.workspace_id=u.workspace_id AND n.revoked_at IS NULL AND
+          ((u.employee_id IS NOT NULL AND n.team_id=u.team_id) OR (u.employee_id IS NULL AND n.team_id IS NULL AND n.environment_id=a.assistant_environment))
         JOIN execution_commands c ON c.execution_id=u.execution_id WHERE u.id::text=$1 FOR UPDATE OF u FOR SHARE OF n`,
           [id],
         )
@@ -191,7 +211,8 @@ export class TeamWorkRuns {
       }
       const owner = { userId: row.owner, workspace: { id: row.workspace_id } }
       const { task, model } = await turnScope(this.ctx, client, owner, row)
-      const supportsMaterialTools = this.ctx.nodes?.supportsMaterialTools(row.node_id!) ?? false
+      const supportsMaterialTools =
+        row.employee_id !== null && (this.ctx.nodes?.supportsMaterialTools(row.node_id!) ?? false)
       const materialTools = row.issued_at ? row.material_tools : supportsMaterialTools
       const materialEdit = row.issued_at
         ? row.material_edit
@@ -254,42 +275,57 @@ export class TeamWorkRuns {
       )
       if (row.input_digest && row.input_digest !== inputDigest)
         throw new HttpError(409, 'turn_input_changed')
-      const seal = async (runtime: RuntimeModel) =>
-        sealScopedInput(key.data, teamWorkInput, {
-          executionId: row.id,
-          nodeId: row.node_id!,
+      const common = {
+        executionId: row.id,
+        nodeId: row.node_id!,
+        taskId: row.task_id,
+        prompt,
+        ...(row.reservation
+          ? {
+              limits: {
+                durationMs: row.reservation.durationMs,
+                ...(row.reservation.limitOutput
+                  ? { outputTokens: row.reservation.outputTokens }
+                  : {}),
+              },
+            }
+          : {}),
+        expiresAt: new Date(Date.now() + 60000).toISOString(),
+      }
+      const seal = async (runtime?: RuntimeModel) => {
+        if (row.employee_id === null && task.brief)
+          return sealScopedInput(key.data, assistantReportInput, {
+            ...common,
+            environmentId: row.environment,
+            briefId: task.brief.id,
+            purpose: 'submit',
+            ...(runtime ? { model: runtime } : {}),
+          })
+        if (!row.employee_id || !runtime) throw new HttpError(409, 'work_role_changed')
+        return sealScopedInput(key.data, teamWorkInput, {
+          ...common,
           teamId: row.team_id,
           employeeId: row.employee_id,
-          taskId: row.task_id,
           purpose: row.purpose,
+          model: runtime,
           ...(waitFor ? { evidenceWaitFor: waitFor } : {}),
           ...(offers ? { handoffRequestFor: task.taskId } : {}),
           ...(materialTools ? { materialTools: { canEdit: materialEdit } } : {}),
           ...(skillResources.length ? { readSkills: true as const } : {}),
           ...(materialRequestFor ? { materialRequestFor } : {}),
           ...(handoffFiles.length ? { handoffFiles } : {}),
-          model: runtime,
-          prompt,
-          ...(row.reservation
-            ? {
-                limits: {
-                  durationMs: row.reservation.durationMs,
-                  ...(row.reservation.limitOutput
-                    ? { outputTokens: row.reservation.outputTokens }
-                    : {}),
-                },
-              }
-            : {}),
-          expiresAt: new Date(Date.now() + 60000).toISOString(),
         })
-      const envelope = await withRuntimeModel(
-        this.ctx.credentials,
-        client,
-        owner,
-        row.team_id,
-        model,
-        seal,
-      )
+      }
+      const envelope = model
+        ? await withRuntimeModel(
+            this.ctx.credentials,
+            client,
+            owner,
+            row.employee_id ? row.team_id : null,
+            model,
+            seal,
+          )
+        : await seal()
       await client.query(
         "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7,material_tools=$8,material_edit=$9,skill_resources=$10 WHERE id=$1",
         [
@@ -338,8 +374,11 @@ export class TeamWorkRuns {
         const owner = { userId: turn.owner, workspace: { id: turn.workspace_id } }
         const { task } = await turnScope(this.ctx, client, owner, turn)
         const answer = workAnswer.parse(turn.answer)
+        if (turn.employee_id === null && (!task.brief || !isAssistantReport(answer, task.brief.id)))
+          throw new HttpError(403, 'work_role_changed')
         if (answer.action === 'request-team-handoff') {
           if (
+            !turn.employee_id ||
             turn.purpose !== 'submit' ||
             turn.delegation_rules === null ||
             turn.task_id !== answer.taskId
@@ -362,7 +401,11 @@ export class TeamWorkRuns {
           return true
         }
         if (answer.action === 'request-handoff-material') {
-          if (turn.material_handoff !== answer.handoffId || turn.material_edition === null)
+          if (
+            !turn.employee_id ||
+            turn.material_handoff !== answer.handoffId ||
+            turn.material_edition === null
+          )
             throw new HttpError(403, 'handoff_turn_mismatch')
           const reason = await this.ctx.handoffAccess.missing(
             client,
@@ -423,11 +466,13 @@ export class TeamWorkRuns {
           owner,
           task.teamId,
           turn.task_id,
-          { kind: 'employee', id: turn.employee_id },
+          turn.employee_id
+            ? { kind: 'employee', id: turn.employee_id }
+            : { kind: 'assistant', id: null },
           command,
         )
         let actionProblem: string | null = null
-        if (answer.action === 'submit' && answer.request) {
+        if (answer.action === 'submit' && answer.request && turn.employee_id) {
           await client.query('SAVEPOINT optional_action')
           try {
             await this.ctx.workActions.propose(

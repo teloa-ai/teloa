@@ -48,7 +48,7 @@ import {
   workspaceCapability,
 } from '@teloa/protocol/node'
 import { employeeTurn } from './employee-dialogue.ts'
-import { performTeamTurn } from './team-work.ts'
+import { performAssignedTurn } from './team-work.ts'
 import {
   evidenceWaitCapability,
   handoffFilesCapability,
@@ -59,6 +59,7 @@ import {
   taskSkillCapability,
   taskSkillDirectoryCapability,
   teamWorkCapability,
+  assistantReportCapability,
   teamActionCapability,
 } from '@teloa/protocol/node'
 import { formatAssistantInput, readPrivateMemory } from './private-memory.ts'
@@ -210,7 +211,9 @@ export class TeloaNode {
           ? [
               privateMemoryCapability,
               personalModelCapability,
-              ...(this.workspace ? [conversationContextCapability] : []),
+              ...(this.workspace
+                ? [conversationContextCapability, assistantReportCapability, stopTeamWorkCapability]
+                : []),
             ]
           : []),
         ...(this.operationDriver ? [operationCapability] : []),
@@ -289,7 +292,11 @@ export class TeloaNode {
       this.employeeDialogueOrigin = challenge.capabilities.includes(employeeDialogueCapability)
         ? fileOrigin
         : undefined
-      this.workOrigin = challenge.capabilities.includes(teamWorkCapability) ? fileOrigin : undefined
+      this.workOrigin =
+        challenge.capabilities.includes(teamWorkCapability) ||
+        challenge.capabilities.includes(assistantReportCapability)
+          ? fileOrigin
+          : undefined
       this.applicationOrigin = challenge.capabilities.includes(teamActionCapability)
         ? fileOrigin
         : undefined
@@ -497,6 +504,13 @@ export class TeloaNode {
       this.send(snapshot)
       this.replay(frame.executionId, frame.through)
     } else if (frame.type === 'command') {
+      if (frame.action.kind === 'teamWork' && (!this.workOrigin || !binding.teamId))
+        throw new ControlError('team_work_not_negotiated')
+      if (
+        frame.action.kind === 'assistantReport' &&
+        (!this.workOrigin || binding.teamId || !frame.place || frame.questionOnly)
+      )
+        throw new ControlError('assistant_report_not_negotiated')
       if (
         frame.action.kind === 'employeeDialogue' &&
         (!this.employeeDialogueOrigin || !binding.teamId || frame.questionOnly)
@@ -517,7 +531,7 @@ export class TeloaNode {
       if (status === 'rejected') return
       const state = this.journal.snapshot(binding, frame.executionId).state
       if (
-        frame.action.kind === 'teamWork' &&
+        (frame.action.kind === 'teamWork' || frame.action.kind === 'assistantReport') &&
         state === 'accepted' &&
         this.workOrigin &&
         !this.jobs.has(frame.executionId)
@@ -527,7 +541,7 @@ export class TeloaNode {
         this.jobs.set(id, controller)
         this.assignedControllers.set(id, controller)
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10 * 60 * 1000)])
-        const job = performTeamTurn(
+        const job = performAssignedTurn(
           this.workOrigin,
           this.journal.key,
           this.pairing,

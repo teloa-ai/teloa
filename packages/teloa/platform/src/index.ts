@@ -59,7 +59,7 @@ import { mcpToolsPlugin } from './domains/mcp-tools/index.ts'
 import { sourcesPlugin } from './domains/sources/index.ts'
 import { recordsPlugin } from './domains/records/index.ts'
 import { plansPlugin } from './domains/plans/index.ts'
-import { assignmentsPlugin } from './domains/assignments/index.ts'
+import { assignmentsPlugin, conversationAssignmentsPlugin } from './domains/assignments/index.ts'
 import {
   handoffAccessPlugin,
   handoffRulesPlugin,
@@ -192,6 +192,7 @@ export async function createPlatform(options: {
   install('examples', examplesPlugin)
   install('records', recordsPlugin)
   install('assignments', assignmentsPlugin)
+  install('conversation-assignments', conversationAssignmentsPlugin)
   install('employee-api', employeeApiPlugin)
   install('handoff-access', handoffAccessPlugin)
   install('deliveries', deliveriesPlugin)

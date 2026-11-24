@@ -16,7 +16,7 @@ import { queueTurn, retireTurns } from '../work-queue/index.ts'
 import { acceptFollowUp, validateResolutions } from './follow-ups.ts'
 import { recordWorkRound } from '../work-rounds/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
-type Author = { kind: 'owner' | 'employee'; id: string }
+type Author = { kind: 'owner' | 'employee'; id: string } | { kind: 'assistant'; id: null }
 const receipt = (
   task: AssignmentSummary,
   state: AssignmentSummary['state'],
@@ -123,7 +123,9 @@ export class WorkDeliveries extends ReportStore {
       if (
         task.ownerHandles
           ? actor.kind !== 'owner'
-          : actor.kind !== 'employee' || actor.id !== task.employeeId
+          : task.employeeId === null
+            ? actor.kind !== 'assistant'
+            : actor.kind !== 'employee' || actor.id !== task.employeeId
       )
         throw new HttpError(403, 'work_handler_required')
       if (

@@ -5,26 +5,33 @@ import { assignDialogueTask, type AssignDialogueTask, type DialogueTaskLink } fr
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
-import { activeMember, dialogue } from './store.ts'
+import type { Principal } from '../identity/index.ts'
+import { employeeAssignmentTarget } from '../employee-dialogues/index.ts'
+import {
+  selection,
+  defaultAssistantEnvironment,
+  directoryFor,
+  workspaceTarget,
+} from '../environments/index.ts'
 
 async function source(c: PoolClient, owner: TeamScope, id: string, message: string) {
-  const actor = await dialogue(c, owner, id)
   const saved = await c.query(
-    'SELECT id FROM conversation_messages WHERE conversation_id=$1 AND id::text=$2',
-    [id, message],
+    `SELECT d.employee_id FROM directory_conversations v JOIN conversation_messages m ON m.conversation_id=v.id
+     LEFT JOIN employee_dialogues d ON d.conversation_id=v.id WHERE v.id::text=$1 AND m.id::text=$2 AND v.owner_id=$3 AND v.workspace_id=$4`,
+    [id, message, owner.userId, owner.workspace.id],
   )
   if (!saved.rowCount) throw new HttpError(404, 'source_message_not_found')
-  return actor
+  return saved.rows[0].employee_id !== null
 }
 async function assign(
   ctx: Context,
   c: PoolClient,
-  owner: TeamScope,
+  owner: Principal,
   id: string,
   message: string,
   input: AssignDialogueTask,
 ) {
-  const actor = await source(c, owner, id, message)
+  const fromEmployee = await source(c, owner, id, message)
   const { requestId, ...brief } = input,
     digest = sha256(canonicalJson([id, message, brief]))
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
@@ -41,18 +48,42 @@ async function assign(
     return { taskId: prior.taskId, teamId: prior.teamId }
   }
   await requireWritableConversation(c, id)
-  const { project } = await activeMember(c, owner, actor.team, actor.employee, actor.project)
-  if (project?.state === 'completed') throw new HttpError(409, 'project_closed')
-  await ctx.teamAccess.employeeAccounts(c, owner, actor.team, actor.employee)
+  let team: string, assignee: string | { environmentId: string; directory: string }
+  let projectId: string | null = null
+  if (fromEmployee) {
+    if (input.place) throw new HttpError(409, 'employee_environment_fixed')
+    const actor = await employeeAssignmentTarget(ctx, c, owner, id)
+    team = actor.team
+    assignee = actor.employee
+    projectId = actor.project
+  } else {
+    const current = await selection(c, owner, id)
+    const env = current.environmentId ?? (await defaultAssistantEnvironment(c, owner))
+    if (
+      !input.place ||
+      current.fixed ||
+      input.place.revision !== current.revision ||
+      input.place.environmentId !== env
+    )
+      throw new HttpError(409, 'context_revision_changed')
+    const target = await workspaceTarget(c, owner, env, true)
+    if (ctx.nodes.online(target.nodeId) && !ctx.nodes.supportsAssistantReports(target.nodeId))
+      throw new HttpError(409, 'node_assistant_report_capability_required')
+    const directory = (await directoryFor(c, id, env)) ?? target.profile?.directory
+    if (!directory || directory !== input.place.directory)
+      throw new HttpError(409, 'context_revision_changed')
+    team = current.teamId ?? owner.workspace.generalTeamId
+    assignee = { environmentId: env, directory }
+  }
   const task = await ctx.assignments.direct(
     c,
     owner,
-    actor.team,
-    actor.employee,
+    team,
+    assignee,
     brief.title,
     {
-      kind: project ? 'project' : 'conversation',
-      projectId: project?.id ?? null,
+      kind: projectId ? 'project' : 'conversation',
+      projectId,
       goal: brief.goal,
       criteria: brief.criteria,
     },
@@ -64,7 +95,7 @@ async function assign(
   )
   return { taskId: task.taskId, teamId: task.teamId }
 }
-export function registerDialogueTasks(ctx: Context) {
+function registerDialogueTasks(ctx: Context) {
   const path = '/conversations/:id/messages/:message/tasks'
   ctx.http.route(ctx, 'POST', path, async ({ request, params, url }) => {
     const owner = await ctx.identity.require(request)
@@ -106,4 +137,9 @@ export function registerDialogueTasks(ctx: Context) {
       }
     })
   })
+}
+
+export const conversationAssignmentsPlugin = {
+  inject: ['http', 'identity', 'database', 'nodes', 'teamAccess', 'assignments'],
+  apply: registerDialogueTasks,
 }

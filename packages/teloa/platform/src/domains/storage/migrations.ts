@@ -930,6 +930,20 @@ const migrations = [
       application_id uuid NOT NULL REFERENCES team_resources,request_id uuid NOT NULL,owner_id uuid NOT NULL REFERENCES deployment_users,
       input_digest text NOT NULL,connection_id uuid REFERENCES team_accounts,PRIMARY KEY(application_id,request_id));`,
   materialLibrarySchema,
+  `ALTER TABLE work_assignments ALTER COLUMN employee_id DROP NOT NULL,
+     ADD COLUMN assistant_environment uuid REFERENCES node_bindings(environment_id),
+     ADD COLUMN assistant_directory text,
+     ADD CONSTRAINT work_assignment_handler CHECK(
+       (employee_id IS NOT NULL AND assistant_environment IS NULL AND assistant_directory IS NULL) OR
+       (employee_id IS NULL AND assistant_environment IS NOT NULL AND assistant_directory IS NOT NULL AND length(assistant_directory)>0
+         AND brief_id IS NOT NULL AND reviewer='{"kind":"owner"}'::jsonb));
+   ALTER TABLE work_turns ALTER COLUMN employee_id DROP NOT NULL,
+     ADD CHECK(employee_id IS NOT NULL OR purpose='submit');
+   CREATE OR REPLACE VIEW employee_conversation_targets AS
+     SELECT t.conversation_id,t.team_id,e.environment_id FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id
+       LEFT JOIN team_environments e ON e.team_id=t.team_id WHERE a.employee_id IS NOT NULL
+     UNION ALL SELECT d.conversation_id,p.team_id,n.environment_id FROM employee_dialogues d JOIN team_employees p ON p.id=d.employee_id
+       LEFT JOIN team_environments n ON n.team_id=p.team_id;`,
 ]
 
 export const businessSchemaVersion = migrations.length

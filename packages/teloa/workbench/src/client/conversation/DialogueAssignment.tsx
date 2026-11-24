@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { DialogueEmployee, DialogueTaskLink, VisibleMessage } from '@teloa/protocol'
+import type { ConversationPlace, DialogueTaskLink, VisibleMessage } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -11,14 +11,14 @@ import css from '../projects/ProjectWorkspace.module.css'
 export function DialogueAssignment({
   conversation,
   message,
-  employee,
+  place,
   session,
   revision,
   close,
 }: {
   conversation: string
   message: VisibleMessage
-  employee: DialogueEmployee
+  place: ConversationPlace
   session: string
   revision: number
   close: () => void
@@ -27,6 +27,13 @@ export function DialogueAssignment({
     write = useWorkbenchWrite(session, 'conversation-task')
   const path = '/conversations/' + conversation + '/messages/' + message.id + '/tasks'
   const list = useDirectoryPages<DialogueTaskLink>(path, revision)
+  const employee = place.employee
+  const selected = place.environments.find((item) => item.id === place.environmentId)
+  const privatePlace =
+    !employee && selected?.available && place.directory
+      ? { environmentId: selected.id, directory: place.directory, revision: place.revision }
+      : null
+  const available = employee?.available ?? !!privatePlace
   const [title, setTitle] = useState(''),
     [goal, setGoal] = useState(message.body.length <= 8000 ? message.body : ''),
     [criteria, setCriteria] = useState('')
@@ -35,6 +42,7 @@ export function DialogueAssignment({
       title: title.trim(),
       goal: goal.trim(),
       criteria: criteria.trim(),
+      ...(privatePlace ? { place: privatePlace } : {}),
     })
     if (saved) {
       close()
@@ -77,9 +85,21 @@ export function DialogueAssignment({
         }}
       >
         <p>
-          {t('task.form.owner')} · {employee.name}
-          {employee.projectTitle && ' · ' + employee.projectTitle}
+          {t('task.form.owner')} · {employee?.name ?? t('workspaceModel.assistant')}
+          {employee?.projectTitle && ' · ' + employee.projectTitle}
         </p>
+        {!employee && (
+          <p>
+            {place.teams.find((team) => team.id === place.teamId)?.name ?? t('place.generalTeam')}
+            {selected?.profile && ' · ' + selected.profile.name}
+            {place.directory && (
+              <>
+                {' '}
+                · <bdi>{place.directory}</bdi>
+              </>
+            )}
+          </p>
+        )}
         <label>
           {t('task.form.title')}
           <input
@@ -110,8 +130,18 @@ export function DialogueAssignment({
             disabled={write.busy}
           />
         </label>
-        {!employee.available && <p role="status">{t('employeeDialogue.unavailable')}</p>}
-        {write.error && <p role="alert">{write.error}</p>}
+        {!available && (
+          <p role="status">{t(employee ? 'employeeDialogue.unavailable' : 'place.unavailable')}</p>
+        )}
+        {write.error && (
+          <p role="alert">
+            {write.error === 'node_assistant_report_capability_required'
+              ? t('place.reportUpgrade')
+              : write.error === 'context_revision_changed'
+                ? t('place.changed')
+                : write.error}
+          </p>
+        )}
         <footer>
           <button type="button" onClick={close} disabled={write.busy}>
             {t('task.form.cancel')}
@@ -119,9 +149,7 @@ export function DialogueAssignment({
           <button
             className={css.primary}
             type="submit"
-            disabled={
-              !employee.available || write.busy || !title.trim() || !goal.trim() || !criteria.trim()
-            }
+            disabled={!available || write.busy || !title.trim() || !goal.trim() || !criteria.trim()}
           >
             {t('task.form.createTask')}
           </button>

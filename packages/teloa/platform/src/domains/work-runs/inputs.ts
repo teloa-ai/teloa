@@ -50,6 +50,20 @@ export async function turnScope(
         )
   )
     throw new HttpError(403, 'work_role_changed')
+  if (turn.employee_id === null) {
+    if (
+      turn.purpose !== 'submit' ||
+      task.brief?.kind !== 'conversation' ||
+      task.reviewer.kind !== 'owner'
+    )
+      throw new HttpError(403, 'work_role_changed')
+    const modelId =
+      turn.status === 'pending'
+        ? ((await ctx.workspaceModels.primary(client, owner))?.id ?? null)
+        : turn.model_id
+    const model = modelId ? await ctx.workspaceModels.resolve(client, owner, modelId) : null
+    return { task, model, modelId, accountId: null }
+  }
   const accounts = await ctx.teamAccess.employeeAccounts(
     client,
     owner,
@@ -75,6 +89,49 @@ export async function turnPrompt(
     skillDirectories: boolean
   },
 ) {
+  if (turn.employee_id === null) {
+    if (!task.brief || task.brief.kind !== 'conversation')
+      throw new HttpError(403, 'work_role_changed')
+    const previous = turn.base_version
+      ? (
+          await client.query(
+            `SELECT r.title,r.body,r.version,(SELECT reason FROM work_report_decisions d WHERE d.report_id=r.id AND d.decision='return' ORDER BY d.id DESC LIMIT 1) AS feedback
+       FROM work_report_versions r WHERE r.task_id=$1 AND r.version=$2`,
+            [task.taskId, turn.base_version],
+          )
+        ).rows[0]
+      : null
+    const brief = {
+      title: task.title,
+      goal: task.brief.goal,
+      criteria: task.brief.criteria,
+      basis: { briefId: task.brief.id },
+      ...(previous ? { previous } : {}),
+    }
+    const prompt =
+      'Prepare a report for the owner to review. Use the confirmed brief below. Mention missing information in gaps. Return one JSON object of this shape: ' +
+      JSON.stringify({
+        action: 'submit',
+        report: {
+          title: 'Report title',
+          body: 'Report text',
+          basis: { briefId: task.brief.id },
+          evidence: [],
+          gaps: [],
+        },
+      }) +
+      '\nWork context: ' +
+      JSON.stringify(brief)
+    return {
+      prompt,
+      skillResources: [],
+      waitFor: null,
+      materialRequestFor: null,
+      materialEdition: 0,
+      offers: null,
+      handoffFiles: [],
+    }
+  }
   const fact = task.factId
     ? await ctx.businessRecords.fact(client, owner, turn.team_id, task.factId)
     : null

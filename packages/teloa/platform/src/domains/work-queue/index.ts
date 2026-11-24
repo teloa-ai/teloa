@@ -10,7 +10,7 @@ import {
   type ResourceReservation,
 } from '../work-quotas/index.ts'
 import type { Binding, PersistentEvent } from '@teloa/protocol/node'
-import { answerMatchesTurn, ControlError } from '@teloa/protocol/node'
+import { answerMatchesTurn, isAssistantReport, ControlError } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { Database } from '../storage/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
@@ -24,7 +24,7 @@ export type TurnState = {
   workspace_id: string
   team_id: string
   task_id: string
-  employee_id: string
+  employee_id: string | null
   purpose: TurnPurpose
   base_version: number
   report_id: string | null
@@ -58,7 +58,7 @@ export async function queueTurn(
     workspace: string
     team: string
     task: string
-    employee: string
+    employee: string | null
     purpose: TurnPurpose
     version: number
     reportId?: string
@@ -187,15 +187,20 @@ export async function receiveTurn(
   data: Extract<PersistentEvent['data'], { kind: 'workAnswer' | 'failed' | 'cancelled' }>,
 ) {
   const turn = (
-    await client.query<TurnState>(
-      'SELECT * FROM work_turns WHERE execution_id=$1 AND node_id=$2 AND team_id=$3 AND workspace_id=$4 FOR UPDATE',
-      [id, b.nodeId, b.teamId, b.workspaceId],
+    await client.query<TurnState & { brief_id: string | null }>(
+      `SELECT u.*,a.brief_id FROM work_turns u JOIN work_assignments a ON a.task_id=u.task_id
+       WHERE u.execution_id=$1 AND u.node_id=$2 AND u.workspace_id=$4 AND
+         ((u.employee_id IS NOT NULL AND u.team_id=$3::uuid) OR (u.employee_id IS NULL AND $3 IS NULL AND a.assistant_environment=$5))
+       FOR UPDATE OF u`,
+      [id, b.nodeId, b.teamId, b.workspaceId, b.environmentId],
     )
   ).rows[0]
   if (!turn) return false
   if (
     data.kind === 'workAnswer' &&
     (!turn.issued_at ||
+      (turn.employee_id === null &&
+        (!turn.brief_id || !isAssistantReport(data.answer, turn.brief_id))) ||
       !answerMatchesTurn(
         data.answer,
         turn.purpose,

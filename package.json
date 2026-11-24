@@ -68,7 +68,7 @@
     "test:delegated-approvals": "pnpm build:community-native && node --test tests/community/delegated-approvals.test.mjs",
     "test:resource-drafts": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/resource-drafts.test.mjs tests/community/resource-drafts-browser.test.mjs",
     "test:owner-profile": "pnpm build:community-native && node --test tests/community/owner-profile.test.mjs",
-    "test:employee-dialogues": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/employee-dialogues.test.mjs tests/community/dialogue-assignments.test.mjs",
+    "test:employee-dialogues": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/employee-dialogues.test.mjs tests/community/dialogue-assignments.test.mjs tests/community/assistant-report.test.mjs",
     "test:conversation-directory": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/conversation-directory.test.mjs tests/community/dialogue-folders.test.mjs tests/community/conversation-management.test.mjs",
     "test:workbench-shortcuts": "pnpm build:community-native && node --test --test-concurrency=1 tests/community/workbench-shortcuts.test.mjs",
     "test:daily-work": "pnpm build:community-native && node --test tests/community/daily-work-keyboard.test.mjs",

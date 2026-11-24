@@ -43,6 +43,7 @@ export interface WorkRunsView {
   unknownUsage: number
   turns: {
     id: string
+    employeeId: string | null
     purpose: 'submit' | 'review'
     status: string
     reason: string | null

@@ -16,10 +16,14 @@ import { queueTurn } from '../work-queue/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 
 import { recordWorkRound } from '../work-rounds/index.ts'
+export { conversationAssignmentsPlugin } from './from-conversation.ts'
 
-type AssignmentTarget = { employeeId: string; title: string; reviewer: ReviewMethod }
+type PrivateWorkplace = { environmentId: string; directory: string }
+type AssignmentTarget = { title: string; reviewer: ReviewMethod } & (
+  { employeeId: string; assistant?: never } | { employeeId: null; assistant: PrivateWorkplace }
+)
 type RouteIds<Id extends string | null> = { planId: Id; templateId: Id; templateVersionId: Id }
-export type AssignmentRoute = AssignmentTarget & RouteIds<string>
+export type AssignmentRoute = AssignmentTarget & RouteIds<string> & { employeeId: string }
 export async function closeAssignmentAttention(
   ctx: Context,
   client: PoolClient,
@@ -111,7 +115,7 @@ export class Assignments {
     client: PoolClient,
     owner: TeamScope,
     teamId: string,
-    employeeId: string,
+    assignee: string | PrivateWorkplace,
     title: string,
     brief: Omit<DirectWorkBrief, 'id'>,
     budget?: AssignmentBudget,
@@ -130,7 +134,9 @@ export class Assignments {
         planId: null,
         templateId: null,
         templateVersionId: null,
-        employeeId,
+        ...(typeof assignee === 'string'
+          ? { employeeId: assignee }
+          : { employeeId: null, assistant: assignee }),
         title,
         reviewer,
       },
@@ -164,8 +170,8 @@ export class Assignments {
       [id, origin.teamId, conversation, route.title],
     )
     await client.query(
-      `INSERT INTO work_assignments(task_id,team_id,plan_id,template_id,template_version_id,employee_id,record_id,first_fact,round,previous_task,reviewer,owner_assigned,parent_task,occurrence_id,brief_id)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      `INSERT INTO work_assignments(task_id,team_id,plan_id,template_id,template_version_id,employee_id,record_id,first_fact,round,previous_task,reviewer,owner_assigned,parent_task,occurrence_id,brief_id,assistant_environment,assistant_directory)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
       [
         id,
         origin.teamId,
@@ -182,6 +188,8 @@ export class Assignments {
         parent?.taskId ?? null,
         'occurrenceId' in origin ? origin.occurrenceId : null,
         'briefId' in origin ? origin.briefId : null,
+        route.assistant?.environmentId ?? null,
+        route.assistant?.directory ?? null,
       ],
     )
     const task = await this.get(client, owner, origin.teamId, id)

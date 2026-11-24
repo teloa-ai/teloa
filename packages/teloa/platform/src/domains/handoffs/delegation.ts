@@ -50,6 +50,7 @@ export class HandoffDelegation {
       [turn, task.taskId],
     )
     if (prior.rowCount) return
+    if (!task.employeeId) throw new HttpError(403, 'handoff_turn_mismatch')
     const target = proposal.target
     let brief: Brief,
       reviewer: 'sender' | 'recipient' = 'sender',

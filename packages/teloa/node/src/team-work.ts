@@ -6,7 +6,9 @@ import { requestNodeInput } from './scoped-request.ts'
 import { localModel, observeRunModel } from './model.ts'
 import {
   answerMatchesTurn,
+  assistantReportInput,
   canonicalJson,
+  isAssistantReport,
   materialToolCall,
   materialToolResult,
   skillRead,
@@ -22,7 +24,7 @@ import {
   type PersistentEvent,
 } from '@teloa/protocol/node'
 
-export async function performTeamTurn(
+export async function performAssignedTurn(
   origin: URL,
   identity: KeyObject,
   pairing: Pairing,
@@ -32,8 +34,11 @@ export async function performTeamTurn(
   record: (data: PersistentEvent['data']) => void,
   workspace?: NodeWorkspace,
 ) {
-  if (command.action.kind !== 'teamWork' || !pairing.binding.teamId)
+  if (command.action.kind !== 'teamWork' && command.action.kind !== 'assistantReport')
     throw new Error('Invalid work direction')
+  const privateReport = command.action.kind === 'assistantReport'
+  if (privateReport !== (pairing.binding.teamId === null) || (privateReport && !command.place))
+    throw new Error('Invalid work environment')
   const path = '/node/turns/' + command.executionId + '/input',
     keys = await scopedKey(),
     body = canonicalJson(keys.publicKey)
@@ -47,13 +52,17 @@ export async function performTeamTurn(
     signal,
   )
   if (!sealed) return
-  const input = await openScopedInput(keys.privateKey, teamWorkInput, sealed)
+  const input = privateReport
+    ? await openScopedInput(keys.privateKey, assistantReportInput, sealed)
+    : await openScopedInput(keys.privateKey, teamWorkInput, sealed)
+  const employee = 'employeeId' in input ? input : undefined
   if (
     input.executionId !== command.executionId ||
     input.taskId !== command.action.taskId ||
     input.purpose !== command.action.purpose ||
     input.nodeId !== pairing.binding.nodeId ||
-    input.teamId !== pairing.binding.teamId ||
+    (employee && employee.teamId !== pairing.binding.teamId) ||
+    ('environmentId' in input && input.environmentId !== pairing.binding.environmentId) ||
     Date.parse(input.expiresAt) <= Date.now()
   )
     throw new Error('Work input is out of scope')
@@ -71,15 +80,15 @@ export async function performTeamTurn(
   const observation = observeRunModel(command, record)
   try {
     if (command.place) await workspace!.requireDirectory(command.place.directory)
-    const model = localModel(input.model)
+    const model = input.model && localModel(input.model)
     const activeSignal = deadline ? AbortSignal.any([signal, deadline]) : signal
-    if (input.handoffFiles?.length)
+    if (employee?.handoffFiles?.length)
       shared = await fetchHandoffFiles(
         origin,
         identity,
         input.executionId,
         command.commandId,
-        input.handoffFiles,
+        employee.handoffFiles,
         activeSignal,
       )
     const result = await run({
@@ -92,7 +101,7 @@ export async function performTeamTurn(
           '\n' +
           input.prompt
         : input.prompt,
-      ...(input.readSkills
+      ...(employee?.readSkills
         ? {
             readSkill: async (raw, requestSignal) => {
               const call = skillRead.parse(raw)
@@ -111,13 +120,13 @@ export async function performTeamTurn(
           }
         : {}),
       ...(shared ? { sharedFiles: shared.paths } : {}),
-      ...(input.materialTools
+      ...(employee?.materialTools
         ? {
             materials: {
-              canEdit: input.materialTools.canEdit,
+              canEdit: employee.materialTools.canEdit,
               call: async (raw, requestSignal) => {
                 const call = materialToolCall.parse(raw)
-                if (call.kind === 'revise' && !input.materialTools?.canEdit)
+                if (call.kind === 'revise' && !employee.materialTools?.canEdit)
                   throw new Error('Material edit unavailable')
                 const response = await requestNodeInput(
                   origin,
@@ -134,7 +143,7 @@ export async function performTeamTurn(
             },
           }
         : {}),
-      model,
+      ...(model ? { model } : {}),
       ...observation.driverOptions,
       signal: activeSignal,
       ...(input.limits?.outputTokens ? { maxOutputTokens: input.limits.outputTokens } : {}),
@@ -152,13 +161,15 @@ export async function performTeamTurn(
     const json = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed)?.[1] ?? trimmed
     const answer = workAnswer.parse(JSON.parse(json))
     if (
-      !answerMatchesTurn(
-        answer,
-        input.purpose,
-        input.evidenceWaitFor,
-        input.materialRequestFor,
-        input.handoffRequestFor,
-      )
+      'briefId' in input
+        ? !isAssistantReport(answer, input.briefId)
+        : !answerMatchesTurn(
+            answer,
+            input.purpose,
+            input.evidenceWaitFor,
+            input.materialRequestFor,
+            input.handoffRequestFor,
+          )
     )
       throw new Error('Unexpected work answer')
     record({ kind: 'workAnswer', answer, usage, meter: meter() })

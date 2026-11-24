@@ -70,7 +70,7 @@ export const deliveryCommand = z.discriminatedUnion('action', [
 ])
 export type DeliveryCommand = z.infer<typeof deliveryCommand>
 export type DeliveryActor = {
-  kind: 'owner' | 'employee' | 'automatic' | 'direct'
+  kind: 'owner' | 'employee' | 'assistant' | 'automatic' | 'direct'
   id: string | null
 }
 export type DeliveryReceipt = {

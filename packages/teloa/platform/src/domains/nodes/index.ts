@@ -20,6 +20,7 @@ import {
   mcpDiscoveryCapability,
   mcpActionCapability,
   teamWorkCapability,
+  assistantReportCapability,
   evidenceWaitCapability,
   handoffFilesCapability,
   handoffMaterialCapability,
@@ -86,6 +87,7 @@ export class NodeGateway {
   private readonly questionModels = new WeakSet<WebSocket>()
   private readonly acceptsStops = new WeakSet<WebSocket>()
   private readonly workers = new WeakSet<WebSocket>()
+  private readonly assistantReports = new WeakSet<WebSocket>()
   private readonly handoffFiles = new WeakSet<WebSocket>()
   private readonly materialTools = new WeakSet<WebSocket>()
   private readonly taskSkills = new WeakSet<WebSocket>()
@@ -158,6 +160,10 @@ export class NodeGateway {
   supportsWorkspace(nodeId: string) {
     return this.directories.supported(this.socketFor(nodeId))
   }
+  supportsAssistantReports(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.assistantReports.has(socket)
+  }
   readWorkingFile(nodeId: string, query: import('@teloa/protocol').WorkingFileQuery) {
     return this.workingFiles.read(this.socketFor(nodeId), query)
   }
@@ -215,7 +221,11 @@ export class NodeGateway {
   }
   onlineWorkers() {
     return [...this.connected]
-      .filter(([, ws]) => ws.readyState === WebSocket.OPEN && this.workers.has(ws))
+      .filter(
+        ([, ws]) =>
+          ws.readyState === WebSocket.OPEN &&
+          (this.workers.has(ws) || this.assistantReports.has(ws)),
+      )
       .map(([id]) => id)
   }
   collect(nodeId: string, frame: CollectionNotice) {
@@ -346,6 +356,16 @@ export class NodeGateway {
             ? [personalModelCapability]
             : []),
           ...(!pairing.binding.teamId &&
+          hello.capabilities.includes(workspaceCapability) &&
+          hello.capabilities.includes(assistantReportCapability)
+            ? [
+                assistantReportCapability,
+                ...(hello.capabilities.includes(stopTeamWorkCapability)
+                  ? [stopTeamWorkCapability]
+                  : []),
+              ]
+            : []),
+          ...(!pairing.binding.teamId &&
           this.privateMemoryAvailable() &&
           hello.capabilities.includes(privateMemoryCapability)
             ? [privateMemoryCapability]
@@ -434,6 +454,8 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
       if (negotiated.capabilities.includes(stopTeamWorkCapability)) this.acceptsStops.add(socket)
       if (negotiated.capabilities.includes(teamWorkCapability)) this.workers.add(socket)
+      if (negotiated.capabilities.includes(assistantReportCapability))
+        this.assistantReports.add(socket)
       if (negotiated.capabilities.includes(handoffFilesCapability)) this.handoffFiles.add(socket)
       if (negotiated.capabilities.includes(materialToolsCapability)) this.materialTools.add(socket)
       if (negotiated.capabilities.includes(taskSkillCapability)) this.taskSkills.add(socket)
@@ -501,6 +523,7 @@ export class NodeGateway {
     const frame = await this.executions.dispatch(pairing.binding, id, known, {
       operations: this.toolsEnabled.has(socket),
       teamWork: this.workers.has(socket),
+      assistantReports: this.assistantReports.has(socket),
       teamActions: this.teamActions.has(socket),
       mcpActions: this.mcpActions.has(socket),
       personalModels: this.personalModels.has(socket),

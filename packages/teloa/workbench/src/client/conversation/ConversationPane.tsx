@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import type { VisibleMessage } from '@teloa/protocol'
+import type { ConversationPlace, VisibleMessage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { DialogueAssignment } from './DialogueAssignment.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
@@ -78,7 +78,11 @@ export function ConversationPane({
 }) {
   const { locale, t } = useI18n()
   const [changingPlace, setChangingPlace] = useState(false)
-  const [assigning, setAssigning] = useState<{ conversation: string; message: VisibleMessage }>()
+  const [assigning, setAssigning] = useState<{
+    conversation: string
+    message: VisibleMessage
+    place: ConversationPlace
+  }>()
   const hero = home || (!chat.messages.length && !chat.preview.length)
   const homeVisit = useRef(0)
   useLayoutEffect(() => {
@@ -236,12 +240,18 @@ export function ConversationPane({
                               text={item.body}
                               actions={
                                 !chat.archived &&
-                                chat.place.data?.employee &&
+                                chat.place.data &&
+                                (chat.place.data.canAssignFromMessage ??
+                                  !!chat.place.data.employee) &&
                                 chat.id && (
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      setAssigning({ conversation: chat.id!, message: item })
+                                      setAssigning({
+                                        conversation: chat.id!,
+                                        message: item,
+                                        place: chat.place.data!,
+                                      })
                                     }
                                   >
                                     {t('home.action.newTask')}
@@ -421,12 +431,12 @@ export function ConversationPane({
           </div>
         </div>
       </div>
-      {assigning && assigning.conversation === chat.id && chat.place.data?.employee && (
+      {assigning && assigning.conversation === chat.id && (
         <DialogueAssignment
           key={assigning.message.id}
           conversation={assigning.conversation}
           message={assigning.message}
-          employee={chat.place.data.employee}
+          place={assigning.place}
           session={chat.owner.sessionId + ':' + chat.owner.workspace.id}
           revision={chat.workRevision}
           close={() => setAssigning(undefined)}

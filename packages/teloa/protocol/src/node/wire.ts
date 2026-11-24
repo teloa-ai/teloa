@@ -111,6 +111,11 @@ const command = z.strictObject({
     }),
     z.strictObject({ kind: z.literal('cancel') }),
     z.strictObject({
+      kind: z.literal('assistantReport'),
+      taskId: id,
+      purpose: z.literal('submit'),
+    }),
+    z.strictObject({
       kind: z.literal('teamWork'),
       taskId: id,
       purpose: z.enum(['submit', 'review']),

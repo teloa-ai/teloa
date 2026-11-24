@@ -49,6 +49,7 @@ export interface EnvironmentChoice {
   profile: EnvironmentProfile | null
 }
 export interface ConversationPlace {
+  canAssignFromMessage?: boolean
   employee?: import('./employee-dialogues.ts').DialogueEmployee
   revision: number
   fixed: boolean

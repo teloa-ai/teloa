@@ -5,6 +5,7 @@ import { workReport } from '../records/delivery.ts'
 import { proposedAction } from '../records/actions.ts'
 import { secretSource } from '../teams/bindings.ts'
 export const teamWorkCapability = 'team-work'
+export const assistantReportCapability = 'assistant-report-v1'
 export const evidenceWaitCapability = 'wait-for-evidence'
 export const employeeHandoffCapability = 'employee-handoff-v1'
 export const handoffFilesCapability = 'handoff-files-v1'
@@ -54,6 +55,22 @@ export const teamWorkInput = z.strictObject({
   prompt: z.string().min(1).max(512000),
 })
 export type TeamWorkInput = z.infer<typeof teamWorkInput>
+export const assistantReportInput = teamWorkInput
+  .pick({
+    executionId: true,
+    nodeId: true,
+    taskId: true,
+    expiresAt: true,
+    limits: true,
+    prompt: true,
+  })
+  .extend({
+    environmentId: id,
+    briefId: id,
+    purpose: z.literal('submit'),
+    model: runtimeModel.optional(),
+  })
+export type AssistantReportInput = z.infer<typeof assistantReportInput>
 export const workAnswer = z.discriminatedUnion('action', [
   employeeHandoffRequest,
   z.strictObject({
@@ -87,6 +104,17 @@ export const workAnswer = z.discriminatedUnion('action', [
   }),
 ])
 export type WorkAnswer = z.infer<typeof workAnswer>
+
+export function isAssistantReport(answer: WorkAnswer, briefId: string) {
+  return (
+    answer.action === 'submit' &&
+    !answer.request &&
+    !answer.report.evidence.length &&
+    !answer.report.resolutions?.length &&
+    'briefId' in answer.report.basis &&
+    answer.report.basis.briefId === briefId
+  )
+}
 export function answerMatchesTurn(
   answer: WorkAnswer,
   purpose: TeamWorkInput['purpose'],

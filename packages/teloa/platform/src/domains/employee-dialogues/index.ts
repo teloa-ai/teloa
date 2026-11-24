@@ -1,11 +1,11 @@
 import type { KeyObject } from 'node:crypto'
 import type { Context } from 'cordis'
+import type { PoolClient } from 'pg'
 import type { TeamScope } from '../teams/index.ts'
 import { assistantMessageInput, openEmployeeDialogue } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { executionPlaceFor, selection } from '../environments/index.ts'
 import { activeMember, dialogue, openDialogue } from './store.ts'
-import { registerDialogueTasks } from './tasks.ts'
 import { serveInput } from './input.ts'
 import { serveDialogueMaterials } from './materials.ts'
 
@@ -21,10 +21,8 @@ export const employeeDialoguesPlugin = {
     'teamAccess',
     'credentials',
     'materials',
-    'assignments',
   ],
   apply(ctx: Context, options: { key?: KeyObject }) {
-    registerDialogueTasks(ctx)
     ctx.http.route(
       ctx,
       'POST',
@@ -46,6 +44,19 @@ export const employeeDialoguesPlugin = {
       serveDialogueMaterials(ctx, options.key, params.id!, request),
     )
   },
+}
+
+export async function employeeAssignmentTarget(
+  ctx: Context,
+  client: PoolClient,
+  owner: TeamScope,
+  id: string,
+) {
+  const actor = await dialogue(client, owner, id)
+  const { project } = await activeMember(client, owner, actor.team, actor.employee, actor.project)
+  if (project?.state === 'completed') throw new HttpError(409, 'project_closed')
+  await ctx.teamAccess.employeeAccounts(client, owner, actor.team, actor.employee)
+  return actor
 }
 
 export async function startEmployeeDialogue(

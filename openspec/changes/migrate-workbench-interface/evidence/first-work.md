@@ -25,6 +25,6 @@
 
 ## 首页和任务页显示同一位负责人
 
-2026-11-24，在 Firefox 给员工交办一项工作，首页和任务详情都显示员工姓名。本人接手后，「继续工作」和任务目录显示「本人」，首页的员工在办数减一。又从私人主聊提交一项需要批准的工具操作，首页显示「通用团队 · Teloa 助手」，任务列表和详情显示「Teloa 助手」。测试读回 PostgreSQL 中的任务，并实际点击三个入口。私人助手承办有验收标准的报告另行联验。[首页用例](../../../../tests/community/work-home.test.mjs)
+2026-11-24，在 Firefox 给员工交办一项工作，首页和任务详情都显示员工姓名。本人接手后，「继续工作」和任务目录显示「本人」，首页的员工在办数减一。又从私人主聊提交一项需要批准的工具操作，首页显示「通用团队 · Teloa 助手」，任务列表和详情显示「Teloa 助手」。测试读回 PostgreSQL 中的任务，并实际点击三个入口。私人助手也能从本人选定的消息接办报告，再由本人逐版验收。[首页用例](../../../../tests/community/work-home.test.mjs) · [私人报告的首次交办与验收](../../integrate-community-backend/verification/assistant-reports.md)
 
 运行 `node --test tests/community/work-home.test.mjs tests/community/work-directory.test.mjs tests/community/conversation-environments.test.mjs`，7 项通过；另核对 W02、W04 的源码清单和工作台类型。

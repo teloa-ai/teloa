@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { assignProjectTask } from '../projects/index.ts'
+import { environmentPath } from './environments.ts'
 
 export const openEmployeeDialogue = z.strictObject({
   requestId: z.uuid(),
@@ -16,13 +17,23 @@ export interface DialogueEmployee {
   projectTitle: string | null
 }
 
-export const assignDialogueTask = assignProjectTask.pick({
-  requestId: true,
-  title: true,
-  goal: true,
-  criteria: true,
-  budget: true,
-})
+export const assignDialogueTask = assignProjectTask
+  .pick({
+    requestId: true,
+    title: true,
+    goal: true,
+    criteria: true,
+    budget: true,
+  })
+  .extend({
+    place: z
+      .strictObject({
+        revision: z.int().nonnegative(),
+        environmentId: z.uuid(),
+        directory: environmentPath,
+      })
+      .optional(),
+  })
 export type AssignDialogueTask = z.infer<typeof assignDialogueTask>
 export interface DialogueTaskLink {
   id: string

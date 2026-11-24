@@ -158,7 +158,11 @@ function ArtifactReader({
             )}
             <span aria-hidden="true">·</span>
             <span>
-              {output.author.kind === 'owner' ? t('business.task.self') : output.author.id}
+              {output.author.kind === 'owner'
+                ? t('business.task.self')
+                : output.author.kind === 'assistant'
+                  ? t('workspaceModel.assistant')
+                  : output.author.id}
             </span>
             <span aria-hidden="true">·</span>
             <time dateTime={output.createdAt}>{dateTime(new Date(output.createdAt))}</time>

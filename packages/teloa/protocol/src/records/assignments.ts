@@ -66,7 +66,7 @@ interface WorkAssignment {
   conversationId: string
   title: string
   state: AssignmentState
-  employeeId: string
+  employeeId: string | null
   round: number
   parentTaskId: string | null
   previousTaskId: string | null
@@ -74,6 +74,7 @@ interface WorkAssignment {
   createdAt: string
 }
 type PlannedAssignment = {
+  employeeId: string
   planId: string
   templateId: string
   templateVersionId: string
