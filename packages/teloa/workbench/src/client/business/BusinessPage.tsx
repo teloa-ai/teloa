@@ -6,6 +6,7 @@ import { presentedResource, type TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { BusinessDashboard } from './BusinessDashboard.tsx'
 import { BusinessLedger, RecordDetail } from './BusinessLedger.tsx'
+import { RecordChangeList, BusinessChangeSetPreview } from './BusinessChangeSetPreview.tsx'
 import { BusinessSources } from './BusinessSources.tsx'
 import { useBusinessLocation, navigate } from './route.ts'
 import { useBusinessRead, RequestStatus } from './read.tsx'
@@ -89,6 +90,7 @@ export default function BusinessPage({
     !employee &&
     pinSection &&
     !route.has('record') &&
+    !route.has('change') &&
     !route.has('view') &&
     (!board ||
       (pinSection === 'dashboards' &&
@@ -298,6 +300,24 @@ export default function BusinessPage({
                     </button>
                   ))}
                 </nav>
+              )}
+              {section === 'data' && !employee && !team.data.isExample && !route.has('record') && (
+                <RecordChangeList
+                  key={team.data.id}
+                  team={team.data.id}
+                  revision={displayRevision}
+                />
+              )}
+              {route.get('change') && !employee && !team.data.isExample && (
+                <BusinessChangeSetPreview
+                  key={owner.sessionId + team.data.id + route.get('change')}
+                  id={route.get('change')!}
+                  edition={route.get('changeVersion')}
+                  team={team.data.id}
+                  session={owner.sessionId}
+                  revision={displayRevision}
+                  close={() => navigate(route, { change: null, changeVersion: null })}
+                />
               )}
               {section === 'builder' && !employee ? (
                 <Suspense fallback={<RequestStatus />}>

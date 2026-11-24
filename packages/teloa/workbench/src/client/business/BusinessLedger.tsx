@@ -20,6 +20,7 @@ import { ArtifactPublicationPanel } from '../artifacts/ArtifactPublicationPanel.
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { ReturnedReports } from '../work/handoffs/ReturnedReports.tsx'
+import { RecordChangeList } from './BusinessChangeSetPreview.tsx'
 import { BusinessRecordActions } from './BusinessRecordActions.tsx'
 import ledgerCss from './BusinessLedger.module.css'
 import { businessLink, navigate } from './route.ts'
@@ -413,6 +414,16 @@ export function RecordDetail({
               </span>
             )}
             {recordLabel} · v{selected.version}
+            {!employee && selected.author?.kind === 'owner' && selected.author.adoptedChangeId && (
+              <>
+                <dt>{t('business.changes.title')}</dt>
+                <dd>
+                  <a href={businessLink(route, { change: selected.author.adoptedChangeId })}>
+                    {t('business.changes.review')}
+                  </a>
+                </dd>
+              </>
+            )}
             {!employee && selected.author?.kind === 'employee' && (
               <>
                 {' '}
@@ -528,6 +539,9 @@ export function RecordDetail({
         </div>
       </dl>
       {!employee && <BusinessRecordActions fact={selected} />}
+      {!employee && !team.isExample && (
+        <RecordChangeList key={selected.id} team={team.id} fact={selected.id} revision={revision} />
+      )}
       <ReturnedReports
         key={selected.recordId + (employee ?? '')}
         team={team.id}

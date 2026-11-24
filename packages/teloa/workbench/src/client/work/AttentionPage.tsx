@@ -16,6 +16,8 @@ import { directoryChoiceCopy } from '../directory-choice-copy.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { projectLink } from '../projects/route.ts'
+import { useRouteQuery } from '../route-query.ts'
+import { BusinessChangeSetPreview } from '../business/BusinessChangeSetPreview.tsx'
 import { businessLink } from '../business/route.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { WorkApproval } from '../conversation/approval/WorkApproval.tsx'
@@ -31,6 +33,12 @@ import card from './AttentionDecisionCard.module.css'
 
 type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
 function objectLink(item: AttentionEntry) {
+  if (item.sourceKind === 'record-change' && item.teamId)
+    return businessLink(new URLSearchParams(), {
+      team: item.teamId,
+      section: 'data',
+      change: item.sourceId,
+    })
   if (item.sourceKind === 'task-assignee' && item.teamId && item.taskId)
     return directoryLink('tasks', { team: item.teamId, item: item.taskId })
   if (item.sourceKind === 'project-leader') return projectLink(item.sourceId)
@@ -115,6 +123,16 @@ export default function AttentionPage({
   const [revision, setRevision] = useState(0),
     [filter, setFilter] = useState('all')
   const [selected, setSelected] = useState<AttentionEntry | null>(null)
+  const route = useRouteQuery('attention'),
+    change = route.get('change'),
+    changeTeam = route.get('team')
+  function openItem(item: AttentionEntry) {
+    if (item.sourceKind === 'record-change' && item.teamId) {
+      setSelected(null)
+      location.hash =
+        '#attention?' + new URLSearchParams({ team: item.teamId, change: item.sourceId })
+    } else setSelected(item)
+  }
   const refresh = useCallback(() => setRevision((v) => v + 1), [])
   const { data, error } = useBusinessRead<{ pending: number; items: AttentionEntry[] }>(
     '/workbench/attention',
@@ -150,25 +168,29 @@ export default function AttentionPage({
     categories = [...new Set(items.map((i) => i.category))]
   const active = categories.includes(filter) ? filter : 'all'
   const label = (kind: string) =>
-    kind === 'task-assignee'
-      ? t('task.detail.handoffPending')
-      : kind === 'employee-handoff'
-        ? t('handoffDecision.title')
-        : kind === 'handoff-source'
-          ? t('workHandoff.sourceChanges')
-          : kind === 'handoff-material'
-            ? t('workHandoff.request')
-            : kind === 'project-leader'
-              ? t('project.staffing.chooseLeader')
-              : kind === 'approval'
-                ? t('attention.approval')
-                : kind === 'review'
-                  ? t('attention.review')
-                  : kind === 'quota'
-                    ? locale.startsWith('zh')
-                      ? '额度'
-                      : 'Budget'
-                    : kind
+    kind === 'record-change'
+      ? t('business.changes.title')
+      : kind === 'record-change-expired'
+        ? t('business.changes.expired')
+        : kind === 'task-assignee'
+          ? t('task.detail.handoffPending')
+          : kind === 'employee-handoff'
+            ? t('handoffDecision.title')
+            : kind === 'handoff-source'
+              ? t('workHandoff.sourceChanges')
+              : kind === 'handoff-material'
+                ? t('workHandoff.request')
+                : kind === 'project-leader'
+                  ? t('project.staffing.chooseLeader')
+                  : kind === 'approval'
+                    ? t('attention.approval')
+                    : kind === 'review'
+                      ? t('attention.review')
+                      : kind === 'quota'
+                        ? locale.startsWith('zh')
+                          ? '额度'
+                          : 'Budget'
+                        : kind
   const stamp = (item: AttentionEntry) =>
     item.createdAt
       ? dateTime(item.createdAt, {
@@ -239,7 +261,9 @@ export default function AttentionPage({
             {items
               .filter((i) => active === 'all' || i.category === active)
               .map((item) => {
-                const isSelected = selected?.id === item.id,
+                const isSelected =
+                    selected?.id === item.id ||
+                    (item.sourceKind === 'record-change' && item.sourceId === change),
                   href = objectLink(item)
                 return (
                   <div
@@ -253,7 +277,7 @@ export default function AttentionPage({
                         className={clsx(css.row, directory.row, css.attentionRow)}
                         aria-expanded={isSelected}
                         aria-controls={isSelected ? 'attention-card-' + item.id : undefined}
-                        onClick={() => setSelected(item)}
+                        onClick={() => openItem(item)}
                       >
                         <span className={css.attentionItemCell}>
                           <span className={css.attentionIcon}>
@@ -297,7 +321,24 @@ export default function AttentionPage({
           </div>
         </aside>
       </div>
-      {selected && (
+      {change && changeTeam && (
+        <BusinessChangeSetPreview
+          key={owner.sessionId + changeTeam + change}
+          team={changeTeam}
+          session={owner.sessionId}
+          id={change}
+          revision={revision}
+          edition={route.get('changeVersion')}
+          editionLink={(n) =>
+            '#attention?' +
+            new URLSearchParams({ team: changeTeam, change, changeVersion: String(n) })
+          }
+          close={() => {
+            location.hash = '#attention'
+          }}
+        />
+      )}
+      {!change && selected && (
         <ContextDrawer title={selected.title} close={() => setSelected(null)}>
           <div className={css.attentionDrawerBody}>
             <div id={'attention-card-' + selected.id} className={card.card}>

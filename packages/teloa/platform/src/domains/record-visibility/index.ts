@@ -29,6 +29,21 @@ export class RecordVisibility {
     )
       throw new HttpError(404, 'employee_not_found')
   }
+  async localRecordReads(
+    client: PoolClient,
+    team: string,
+    employee: string,
+    issued: string[] | null = null,
+  ) {
+    return (
+      await client.query<{ id: string; recordTypeId: string }>(
+        `SELECT id,record_type_id AS "recordTypeId" FROM business_record_grants
+       WHERE team_id=$1 AND employee_id=$2 AND source_id IS NULL AND revoked_at IS NULL
+       AND ($3::uuid[] IS NULL OR id=ANY($3)) ORDER BY id FOR SHARE`,
+        [team, employee, issued],
+      )
+    ).rows
+  }
   async require(
     client: PoolClient,
     owner: TeamScope,

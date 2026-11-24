@@ -9,6 +9,7 @@ import { TaskSkillFacts } from './TaskSkillFacts.tsx'
 import { TaskCompletion } from './TaskCompletion.tsx'
 import { EmployeeApiWorkPanel } from '../integrations/EmployeeApiWorkPanel.tsx'
 import { CrossTeamHandoffs } from './handoffs/CrossTeamHandoffs.tsx'
+import { RecordChangeList } from '../business/BusinessChangeSetPreview.tsx'
 import { TaskExecutions } from './TaskExecutions.tsx'
 import { WorkBudgetPanel } from './WorkBudgetPanel.tsx'
 import { directoryLink } from './directory-route.ts'
@@ -160,6 +161,9 @@ export function TaskDetail({
         />
       )}
       <TaskExecutions task={task} revision={revision} />
+      {task.employeeId && (
+        <RecordChangeList team={task.teamId} task={task.id} revision={revision} />
+      )}
       {basis && (
         <TaskCompletion
           session={session}

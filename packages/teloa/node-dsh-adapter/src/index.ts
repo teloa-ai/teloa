@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { connectMaterialTools, materialToolNames } from './material-tools.ts'
+import { connectRecordChanges, recordChangeToolNames } from './record-change-tools.ts'
 import { connectRecordEntry, recordEntryToolNames } from './record-entry-tools.ts'
 import { connectSkillTool, skillToolName } from './skill-tool.ts'
 import { createInterface } from 'node:readline'
@@ -48,6 +49,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   run.components = { adapter, engine }
   run.answerQuestion = async (turn) => {
     if (
+      'recordChanges' in turn ||
       'recordEntry' in turn ||
       'materials' in turn ||
       'readSkill' in turn ||
@@ -164,6 +166,7 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
                   ...(options.allowedTools ?? []),
                   ...nativeTools,
                   ...(scopedFileReads ? ['read', 'read_image'] : []),
+                  ...(turn.recordChanges ? recordChangeToolNames : []),
                   ...(turn.recordEntry ? recordEntryToolNames : []),
                   ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
                   ...(turn.readSkill ? [skillToolName] : []),
@@ -171,6 +174,7 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
                 ...(scopedFileReads ? { sharedReadPaths: scopedFileReads } : {}),
                 ...(turn.onModelAttempt ? { modelAttempts: true } : {}),
                 ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
+                ...(turn.recordChanges ? { recordChanges: true } : {}),
                 ...(turn.recordEntry ? { recordEntry: true } : {}),
                 ...(turn.readSkill ? { readSkills: true } : {}),
                 ...(turn.maxOutputTokens ? { maxOutputTokens: turn.maxOutputTokens } : {}),
@@ -212,7 +216,9 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
         'pipe',
         'pipe',
         'pipe',
-        ...(turn.materials || turn.readSkill || turn.recordEntry ? ['ipc' as const] : []),
+        ...(turn.materials || turn.readSkill || turn.recordEntry || turn.recordChanges
+          ? ['ipc' as const]
+          : []),
       ],
     })
     const exited = once(child, 'close')
@@ -224,6 +230,9 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
         if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
       }, 3000).unref()
     }
+    const closeChanges = turn.recordChanges
+      ? connectRecordChanges(child, turn.recordChanges)
+      : undefined
     const closeRecords = turn.recordEntry ? connectRecordEntry(child, turn.recordEntry) : undefined
     const closeMaterialTools = turn.materials
       ? connectMaterialTools(child, turn.materials)
@@ -306,6 +315,7 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
         )
       return finalText
     } finally {
+      closeChanges?.()
       closeRecords?.()
       closeMaterialTools?.()
       closeSkillTool?.()

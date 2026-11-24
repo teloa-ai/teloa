@@ -82,3 +82,9 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 本地录入沿用平台的记录、固定版本和业务事实。每次命令绑定团队、记录类型版本、目标、预期记录版本和请求号。平台以实际登录身份或获得写入权的员工登记作者。外部采集的依据继续由原来源提供。两种写入都交给原有的看板范围、权限与持续计划判断。[记录存储](../../../docs/architecture/modules/c8-business-data/record-storage.md) · [条件触发](../../../docs/architecture/modules/c7-plans-and-task-templates.md#何时触发c7-d01)
 
 2026-11-24，落实 C8 已确认的「获授权员工直接录入」。本人按团队、员工和记录类型授予新增权。平台在任务首次签发时固定授权决定号，每次调用再核对签发记录与当前有效决定。录入号由同一任务重复使用，回执及作者落在同一业务事务。这个入口用于新增本地记录。员工提交对已有业务记录的修改仍由本人决定是否采用。[资源与业务修改](../../../docs/architecture/core/b2-authorization/resource-authorization.md) · [实测](verification/employee-record-entry.md)
+
+## 员工提交、本人采用的台账更正
+
+2026-11-24。落实已由用户确认的[产品 2.16](../../../docs/product/concepts/knowledge-and-business-data.md#业务修改)和 [B2-D01](../../../docs/architecture/core/b2-authorization/resource-authorization.md#员工提交的业务修改仍由用户采用)。员工从已签发的任务提交建议，每次核对获得读取权的实际记录和版本。本人采用时核验整组摘要和每条记录的原版，在同一事务内保存决定、各新版本和回执。外部工单操作和报告验收沿用各自入口。[本地更正范围和验收](verification/business-record-changes.md)
+
+有关外部来源的原始等级和员工研判同时存在时，看板所用字段已单独向用户提问。现有来源采集与员工本地录入继续按已定 C8 执行，这次实施不替用户选择团队的统计口径。

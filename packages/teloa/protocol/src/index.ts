@@ -366,3 +366,4 @@ export * from './records/task-responsibility.ts'
 export * from './models/local-inventory.ts'
 
 export { changeEntryGrant, type ChangeEntryGrant, type EntryGrant } from './records/entry-grants.ts'
+export * from './records/record-changes.ts'

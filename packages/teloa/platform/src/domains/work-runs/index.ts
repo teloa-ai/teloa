@@ -11,6 +11,7 @@ import {
   teamMaterialVersion,
 } from '../materials/index.ts'
 import { serveMaterialCall } from './material-tools.ts'
+import { serveRecordChanges } from './record-changes.ts'
 import { serveRecordEntry } from './record-entry-tool.ts'
 import { serveSkillRead } from './skill-tools.ts'
 import { templateSkills } from '../resources/index.ts'
@@ -30,6 +31,7 @@ export const workRunsPlugin = {
     teamAccess: { required: true },
     businessRecords: { required: true },
     recordVisibility: { required: true },
+    recordChanges: { required: true },
     teamResources: { required: true },
     evidence: { required: true },
     groups: { required: true },
@@ -70,6 +72,9 @@ export const workRunsPlugin = {
       disposed = true
       clearInterval(timer)
     })
+    ctx.http.route(ctx, 'POST', '/node/turns/:id/record-changes', ({ request, params }) =>
+      serveRecordChanges(ctx, options.key, params.id!, request),
+    )
     ctx.http.route(ctx, 'POST', '/node/turns/:id/record-entries', ({ request, params }) =>
       serveRecordEntry(ctx, options.key, params.id!, request),
     )

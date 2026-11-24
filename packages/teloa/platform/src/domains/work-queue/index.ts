@@ -42,6 +42,7 @@ export type TurnState = {
   wait_gaps: string[] | null
   material_edit: boolean
   record_entry_grants: string[] | null
+  record_change_grants: string[] | null
   material_tools: boolean
   skill_resources: string[] | null
   material_handoff: string | null
@@ -55,19 +56,25 @@ export type TurnState = {
 export const terminalTurn = (status: TurnStatus) =>
   ['done', 'blocked', 'cancelled'].includes(status)
 /** Resolve the stored author of a new record; keep the turn active through the write. */
-export async function recordEntryTurn(
+export async function recordToolTurn(
   client: PoolClient,
   workspace: string,
   team: string,
   turn: string,
+  mode: 'entry' | 'changes' = 'entry',
 ) {
+  const column = mode === 'entry' ? 'record_entry_grants' : 'record_change_grants'
   const { rows } = await client.query<{ employeeId: string; taskId: string; grants: string[] }>(
-    `SELECT employee_id AS "employeeId", task_id AS "taskId", record_entry_grants AS grants FROM work_turns
+    `SELECT employee_id AS "employeeId", task_id AS "taskId", ${column} AS grants FROM work_turns
      WHERE id::text=$1 AND workspace_id=$2 AND team_id=$3 AND employee_id IS NOT NULL AND purpose='submit'
-       AND status='running' AND issued_at IS NOT NULL AND stop_requested_at IS NULL AND cardinality(record_entry_grants)>0 FOR SHARE`,
+       AND status='running' AND issued_at IS NOT NULL AND stop_requested_at IS NULL AND cardinality(${column})>0 FOR SHARE`,
     [turn, workspace, team],
   )
-  if (!rows[0]) throw new HttpError(403, 'record_entry_not_offered')
+  if (!rows[0])
+    throw new HttpError(
+      403,
+      mode === 'entry' ? 'record_entry_not_offered' : 'record_change_not_offered',
+    )
   return rows[0]
 }
 

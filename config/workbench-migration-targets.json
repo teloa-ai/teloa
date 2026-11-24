@@ -13,7 +13,11 @@
     "resource-drafts/AssistantPanel.tsx",
     "models/WorkspaceModels.tsx"
   ],
-  "W03": ["work/AttentionPage.tsx", "conversation/approval/WorkApproval.tsx"],
+  "W03": [
+    "work/AttentionPage.tsx",
+    "conversation/approval/WorkApproval.tsx",
+    "business/BusinessChangeSetPreview.tsx"
+  ],
   "W04": ["work/WorkDirectoryPage.tsx", "work/TaskList.tsx"],
   "W05": [
     "work/TaskDetail.tsx",
@@ -118,6 +122,7 @@
   "B01": [
     "business/BusinessLedger.tsx",
     "business/RecordEvidenceForm.tsx",
+    "business/BusinessChangeSetPreview.tsx",
     "business/LocalRecordEditor.tsx",
     "business/LocalRecordFields.tsx"
   ],

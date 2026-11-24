@@ -197,7 +197,7 @@ function viewForHash(hash: string): WorkbenchView | undefined {
   const work = directoryKind(hash)
   if (work) return work
   if (hash === '#home') return 'home'
-  if (hash === '#attention') return 'attention'
+  if (/^#attention(?:\?|$)/.test(hash)) return 'attention'
   if (/^#employees(?:\?|$)/.test(hash)) return 'team'
   if (/^#materials(?:\?|$)/.test(hash)) return 'resources'
   if (/^#teams(?:\?|$)/.test(hash) || hash.startsWith('#business?')) return 'spaces'
@@ -358,7 +358,7 @@ function GuestWorkbench({
       location.hash = 'materials'
     else if (next === 'messages' && isGroupRoute(location.hash)) location.hash = 'assistant'
     else if (next === 'tasks' || next === 'plans') location.hash = next
-    else if (next === 'attention') history.replaceState(history.state, '', '#attention')
+    else if (next === 'attention') location.hash = 'attention'
     else if (next === 'team' && !/^#employees(?:\?|$)/.test(location.hash))
       location.hash = 'employees'
     else if (
@@ -370,7 +370,7 @@ function GuestWorkbench({
       (next !== 'team' && /^#employees(?:\?|$)/.test(location.hash)) ||
       (next !== 'market' && /^#market(?:\?|$)/.test(location.hash)) ||
       (next !== 'resources' && /^#materials(?:\?|$)/.test(location.hash)) ||
-      location.hash === '#attention' ||
+      viewForHash(location.hash) === 'attention' ||
       directoryKind(location.hash) ||
       (next === 'home' &&
         (location.hash.startsWith('#conversation=') ||

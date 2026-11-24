@@ -1,4 +1,4 @@
-import type { MoneyAmount } from '@teloa/protocol'
+import { recordChangeCommand, recordChangeReceipt, type MoneyAmount } from '@teloa/protocol'
 import { randomUUID, type KeyObject } from 'node:crypto'
 import type { NodeWorkspace } from './workspace.ts'
 import { fetchHandoffFiles } from './handoff-files.ts'
@@ -84,6 +84,23 @@ export async function performAssignedTurn(
     if (command.place) await workspace!.requireDirectory(command.place.directory)
     const model = input.model && localModel(input.model)
     const activeSignal = deadline ? AbortSignal.any([signal, deadline]) : signal
+    async function recordRequest(
+      resource: 'record-entries' | 'record-changes',
+      call: object,
+      requestSignal?: AbortSignal,
+    ) {
+      const response = await requestNodeInput(
+        origin,
+        '/node/turns/' + input.executionId + '/' + resource,
+        identity,
+        pairing,
+        command.commandId,
+        canonicalJson({ key: keys.publicKey, call }),
+        requestSignal ? AbortSignal.any([activeSignal, requestSignal]) : activeSignal,
+      )
+      if (!response) throw new Error('Record operation unavailable')
+      return response
+    }
     if (employee?.handoffFiles?.length)
       shared = await fetchHandoffFiles(
         origin,
@@ -105,20 +122,26 @@ export async function performAssignedTurn(
         : input.prompt,
       ...(employee?.recordEntry
         ? {
-            recordEntry: async (raw, requestSignal) => {
-              const call = recordEntryCall.parse(raw)
-              const response = await requestNodeInput(
-                origin,
-                '/node/turns/' + input.executionId + '/record-entries',
-                identity,
-                pairing,
-                command.commandId,
-                canonicalJson({ key: keys.publicKey, call }),
-                requestSignal ? AbortSignal.any([activeSignal, requestSignal]) : activeSignal,
-              )
-              if (!response) throw new Error('Record entry unavailable')
-              return openScopedInput(keys.privateKey, recordEntryResult, response)
-            },
+            recordEntry: async (raw, requestSignal) =>
+              openScopedInput(
+                keys.privateKey,
+                recordEntryResult,
+                await recordRequest('record-entries', recordEntryCall.parse(raw), requestSignal),
+              ),
+          }
+        : {}),
+      ...(employee?.recordChanges
+        ? {
+            recordChanges: async (raw, requestSignal) =>
+              openScopedInput(
+                keys.privateKey,
+                recordChangeReceipt,
+                await recordRequest(
+                  'record-changes',
+                  recordChangeCommand.parse(raw),
+                  requestSignal,
+                ),
+              ),
           }
         : {}),
       ...(employee?.readSkills

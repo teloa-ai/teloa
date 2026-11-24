@@ -59,6 +59,7 @@ import { taskResponsibilityPlugin } from './domains/task-responsibility/index.ts
 import { teamAccessPlugin } from './domains/team-access/index.ts'
 import { mcpToolsPlugin } from './domains/mcp-tools/index.ts'
 import { sourcesPlugin } from './domains/sources/index.ts'
+import { recordChangesPlugin } from './domains/record-changes/index.ts'
 import { recordsPlugin } from './domains/records/index.ts'
 import { plansPlugin } from './domains/plans/index.ts'
 import { assignmentsPlugin, conversationAssignmentsPlugin } from './domains/assignments/index.ts'
@@ -194,6 +195,7 @@ export async function createPlatform(options: {
   install('views', viewsPlugin)
   install('examples', examplesPlugin)
   install('records', recordsPlugin)
+  install('record-changes', recordChangesPlugin)
   install('assignments', assignmentsPlugin)
   install('conversation-assignments', conversationAssignmentsPlugin)
   install('employee-api', employeeApiPlugin)

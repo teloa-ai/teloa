@@ -11,6 +11,13 @@ export type RecordEmployeeOrigin = { employeeId: string; taskId: string; turnId:
 
 type Current = LocalRecordReceipt & { digest: string; sourceId: string | null }
 
+export async function lockFactStream(client: PoolClient, team: string) {
+  await client.query(
+    'INSERT INTO business_fact_positions(team_id) VALUES($1) ON CONFLICT(team_id) DO UPDATE SET team_id=EXCLUDED.team_id',
+    [team],
+  )
+}
+
 export async function writeLocalRecord(
   client: PoolClient,
   resources: TeamResources,
@@ -18,19 +25,19 @@ export async function writeLocalRecord(
   team: string,
   type: string,
   input: LocalRecordWrite,
-  employee?: RecordEmployeeOrigin,
+  origin?: RecordEmployeeOrigin | { adoptedChangeId: string },
 ): Promise<{ receipt: LocalRecordReceipt; changed: boolean }> {
   await requireFormalTeam(client, owner, team)
   const active = await teamAcceptsWork(client, team)
   // Collectors also lock the team stream before appending facts and evaluating plans.
-  await client.query(
-    'INSERT INTO business_fact_positions(team_id) VALUES($1) ON CONFLICT(team_id) DO UPDATE SET team_id=EXCLUDED.team_id',
-    [team],
-  )
+  await lockFactStream(client, team)
+  const employee = origin && 'employeeId' in origin ? origin : undefined
+  const adoption = origin && 'adoptedChangeId' in origin ? origin.adoptedChangeId : undefined
   const signature = sha256(
     canonicalJson({
       type,
       input,
+      ...(adoption ? { adoptedChangeId: adoption } : {}),
       ...(employee ? { employeeId: employee.employeeId, taskId: employee.taskId } : {}),
     }),
   )
@@ -48,7 +55,7 @@ export async function writeLocalRecord(
     return { receipt, changed: false }
   }
   // A verified running employee can finish the assigned task during archive.
-  if (!active && !employee) throw new HttpError(409, 'team_archived')
+  if (!active && !origin) throw new HttpError(409, 'team_archived')
   if (employee && input.target.kind !== 'create')
     throw new HttpError(403, 'record_entry_create_only')
   const adopted = (await resources.adopted(client, team)).find((r) => r.id === type)
@@ -107,8 +114,8 @@ export async function writeLocalRecord(
     await client.query(
       `WITH position AS (UPDATE business_fact_positions SET last_position=last_position+1 WHERE team_id=$2 RETURNING last_position),
            edit AS (SELECT clock_timestamp() AS at)
-       INSERT INTO business_source_facts(id,team_id,position,record_id,version_id,payload_digest,occurred_at,observed_at,disposition,author_user_id,author_employee_id,actor_task,actor_turn)
-       SELECT $1,$2,last_position,$3,$4,$5,edit.at,edit.at,'current-at-ingest',$6,$7,$8,$9 FROM position,edit`,
+       INSERT INTO business_source_facts(id,team_id,position,record_id,version_id,payload_digest,occurred_at,observed_at,disposition,author_user_id,author_employee_id,actor_task,actor_turn,adopted_change)
+       SELECT $1,$2,last_position,$3,$4,$5,edit.at,edit.at,'current-at-ingest',$6,$7,$8,$9,$10 FROM position,edit`,
       [
         factId,
         team,
@@ -119,6 +126,7 @@ export async function writeLocalRecord(
         employee?.employeeId ?? null,
         employee?.taskId ?? null,
         employee?.turnId ?? null,
+        adoption ?? null,
       ],
     )
     await client.query('UPDATE business_record_index SET current_fact_id=$2 WHERE id=$1', [

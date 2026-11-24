@@ -4,6 +4,10 @@ import type { PoolClient } from 'pg'
 import {
   localRecordWrite,
   type LocalRecordWrite,
+  type LocalRecordReceipt,
+  type RecordChangeLine,
+  type BusinessFields,
+  presentedResource,
   sourcePage,
   type BusinessFact,
   type SourceInstanceInput,
@@ -16,9 +20,9 @@ import { requireTeam, type TeamScope } from '../teams/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamResources } from '../resources/index.ts'
-import { writeLocalRecord, type RecordEmployeeOrigin } from './local-writes.ts'
-import { recordEntryTurn } from '../work-queue/index.ts'
-import { applyReading } from './apply-reading.ts'
+import { lockFactStream, writeLocalRecord, type RecordEmployeeOrigin } from './local-writes.ts'
+import { recordToolTurn } from '../work-queue/index.ts'
+import { applyReading, validateRecordFields } from './apply-reading.ts'
 export { recordConditions } from './conditions.ts'
 export { recordTriggerHistory, type TriggerHistory } from './trigger-history.ts'
 import type { RecordVisibility } from '../record-visibility/index.ts'
@@ -26,7 +30,8 @@ import type { RecordVisibility } from '../record-visibility/index.ts'
 const factColumns = `SELECT f.id,f.position,t.workspace_id AS "workspaceId",f.team_id AS "teamId",r.source_id AS "sourceId",f.rule_id AS "ruleId",
  r.record_type_id AS "recordTypeId",v.record_type_version AS "recordTypeVersionId",v.source_version AS "sourceVersionId",
  r.id AS "recordId",v.id AS "recordVersionId",r.external_key AS "externalId",f.source_revision AS "sourceRevision",v.version,
- CASE WHEN f.author_user_id IS NOT NULL THEN jsonb_build_object('kind','owner','id',f.author_user_id)
+ CASE WHEN f.adopted_change IS NOT NULL THEN jsonb_build_object('kind','owner','id',f.author_user_id,'adoptedChangeId',f.adopted_change)
+  WHEN f.author_user_id IS NOT NULL THEN jsonb_build_object('kind','owner','id',f.author_user_id)
   WHEN f.author_employee_id IS NOT NULL THEN jsonb_build_object('kind','employee','id',f.author_employee_id,'taskId',f.actor_task,'turnId',f.actor_turn) END AS author,
  f.occurred_at AS "occurredAt",f.observed_at AS "observedAt",v.withdrawn,f.disposition,v.fields`
 const factTables =
@@ -41,6 +46,7 @@ const present = (row: FactRow): BusinessFact => ({
   occurredAt: row.occurredAt?.toISOString() ?? null,
 })
 export class BusinessRecords {
+  readonly lockStream = lockFactStream
   private readonly db: Database
   private readonly sources: BusinessSources
   private readonly visibility: RecordVisibility
@@ -71,7 +77,7 @@ export class BusinessRecords {
     turnId: string,
     entry: { entryKey: string; definitionVersionId: string; fields: LocalRecordWrite['fields'] },
   ) {
-    const { employeeId, taskId, grants } = await recordEntryTurn(
+    const { employeeId, taskId, grants } = await recordToolTurn(
       client,
       owner.workspace.id,
       team,
@@ -122,6 +128,91 @@ export class BusinessRecords {
       await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
     }
     return receipt
+  }
+  async previewLocalEdits(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    allowed: Set<string>,
+    edits: { factId: string; fields: BusinessFields }[],
+  ) {
+    const types = await this.resources.adopted(client, team)
+    const seen = new Set<string>()
+    const lines: RecordChangeLine[] = []
+    let previewBytes = 0
+    for (const edit of edits) {
+      const fact = await this.fact(client, owner, team, edit.factId)
+      if (fact.sourceId !== null || !allowed.has(fact.recordTypeId))
+        throw new HttpError(404, 'record_not_visible')
+      if (seen.has(fact.recordId)) throw new HttpError(422, 'duplicate_record_change')
+      seen.add(fact.recordId)
+      const type = types.find((t) => t.id === fact.recordTypeId)
+      if (!type || type.versionId !== fact.recordTypeVersionId)
+        throw new HttpError(409, 'record_definition_changed')
+      const view = presentedResource(type.resource, type.settings)
+      if (view.kind !== 'record-type') throw new HttpError(409, 'record_definition_changed')
+      const after = { ...fact.fields, ...edit.fields }
+      validateRecordFields({ fields: after, withdrawn: false }, view.definition)
+      if (canonicalJson(after) === canonicalJson(fact.fields))
+        throw new HttpError(422, 'record_change_empty')
+      const line: RecordChangeLine = {
+        factId: fact.id,
+        recordId: fact.recordId,
+        recordVersionId: fact.recordVersionId,
+        version: fact.version,
+        recordTypeId: type.id,
+        definitionVersionId: type.versionId,
+        typeTitle: view.title,
+        labels: Object.fromEntries(view.definition.fields.map((f) => [f.key, f.title])),
+        before: fact.fields,
+        after,
+      }
+      previewBytes += Buffer.byteLength(JSON.stringify(line))
+      if (previewBytes > 2 * 1024 * 1024)
+        throw new HttpError(413, 'record_change_preview_too_large')
+      lines.push(line)
+    }
+    return lines
+  }
+  async adoptLocalEdits(client: PoolClient, owner: TeamScope, team: string, changeId: string) {
+    const stored = (
+      await client.query<{ edits: RecordChangeLine[] }>(
+        `SELECT e.edits FROM business_changes c JOIN business_change_editions e ON e.change_id=c.id AND e.revision=c.revision
+       WHERE c.id=$1 AND c.team_id=$2 AND c.decided_by=$3 AND c.state='adopted' AND c.results IS NULL FOR SHARE OF c`,
+        [changeId, team, owner.userId],
+      )
+    ).rows[0]
+    if (!stored) throw new HttpError(409, 'record_change_decision_required')
+    const lines = stored.edits
+    const receipts: LocalRecordReceipt[] = [],
+      facts: string[] = []
+    for (const line of lines) {
+      const { receipt, changed } = await writeLocalRecord(
+        client,
+        this.resources,
+        owner,
+        team,
+        line.recordTypeId,
+        {
+          requestId: randomUUID(),
+          definitionVersionId: line.definitionVersionId,
+          target: {
+            kind: 'revise',
+            recordId: line.recordId,
+            expectedVersionId: line.recordVersionId,
+          },
+          fields: line.after,
+        },
+        { adoptedChangeId: changeId },
+      )
+      receipts.push(receipt)
+      if (changed) facts.push(receipt.factId)
+    }
+    if (facts.length) {
+      await this.published(client, owner, team, facts)
+      await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
+    }
+    return receipts
   }
   async fact(client: PoolClient, owner: TeamScope, team: string, id: string) {
     await requireTeam(client, owner, team)

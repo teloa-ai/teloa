@@ -14,7 +14,7 @@
 
 ## 业务
 
-- [B01 业务台账](../../../../../docs/architecture/entrypoints/workbench-migration/business.md#b01)。来源和团队分别约束可读记录，按固定版本打开证据，明确撤回后仍可回查历史。 [手工录入、重试与两页并发更正](../../../integrate-community-backend/verification/local-business-records.md) · [台账和历史版本](../first-delivery-pages.md) · [另一团队的定义和范围](../../../../../tests/community/business-data.test.mjs) · [从员工录入的记录追到原任务](../../../integrate-community-backend/verification/employee-record-entry.md)
+- [B01 业务台账](../../../../../docs/architecture/entrypoints/workbench-migration/business.md#b01)。来源和团队分别约束可读记录，按固定版本打开证据，明确撤回后仍可回查历史。 [手工录入、重试与两页并发更正](../../../integrate-community-backend/verification/local-business-records.md) · [台账和历史版本](../first-delivery-pages.md) · [另一团队的定义和范围](../../../../../tests/community/business-data.test.mjs) · [从员工录入的记录追到原任务](../../../integrate-community-backend/verification/employee-record-entry.md) · [审阅员工的本地台账更正](../record-change-review.md)
 - [B02 数据源与同步](../../../../../docs/architecture/entrypoints/workbench-migration/business.md#b02)。核对来源各自的进度、Node 恢复后补读，以及没有来源的正式团队。按团队归档或全局暂停回读原规则。[来源状态、链接与接入回执](../source-schedule-status.md) · [来源断线和回执](../../../../../tests/community/node-collection.test.mjs) · [空团队](../../../../../tests/community/team-example.test.mjs)
 - [B03 看板与下钻](../../../../../docs/architecture/entrypoints/workbench-migration/business.md#b03)。用两种团队定义分别对账卡片与明细，安全运营看板按同一时点统计已验收与待补证的记录。 [两类看板](../../../../../tests/community/business-data.test.mjs) · [处置统计](../../../../../tests/community/report-follow-up.test.mjs)
 - [B04 业务动作与执行](../../../../../docs/architecture/entrypoints/workbench-migration/business.md#b04)。本人核对目标和参数，遇写入后掉线时向原目标查询。页面区分拒绝、待核对和已写入。 [首包处置页](../first-delivery-pages.md) · [独立目标回执](../../../../../tests/community/work-actions.test.mjs)

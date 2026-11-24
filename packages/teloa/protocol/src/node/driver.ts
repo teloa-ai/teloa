@@ -15,6 +15,10 @@ export interface ChatTurn {
       signal?: AbortSignal,
     ) => Promise<import('./materials.ts').MaterialToolResult>
   }
+  recordChanges?: (
+    call: import('../records/record-changes.ts').RecordChangeCommand,
+    signal?: AbortSignal,
+  ) => Promise<import('../records/record-changes.ts').RecordChangeReceipt>
   recordEntry?: (
     call: import('./record-entry.ts').RecordEntryCall,
     signal?: AbortSignal,
@@ -41,6 +45,7 @@ export type QuestionTurn = Omit<
   | 'environmentTools'
   | 'nativeSessionId'
   | 'materials'
+  | 'recordChanges'
   | 'recordEntry'
   | 'readSkill'
   | 'sharedFiles'

@@ -3,6 +3,7 @@ import { MARKET_APPS_MESSAGE_ROWS } from './market-apps.js'
 import { BUSINESS_DAILY_MESSAGE_ROWS } from './business-daily.js'
 import { BUSINESS_CONFIGURATION_MESSAGE_ROWS } from './business-configuration.js'
 import { BUSINESS_BUILDER_MESSAGE_ROWS } from './business-builder.js'
+import { RECORD_CHANGE_MESSAGES } from './record-changes.js'
 import { BUSINESS_RECORD_MESSAGE_ROWS } from './business-records.js'
 import { SESSION_BROWSER_STOP_MESSAGE_ROWS } from './session-browser-stop.js'
 import { LOCAL_RETRIEVAL_MESSAGE_ROWS } from './local-retrieval.js'
@@ -1117,6 +1118,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...BUSINESS_CONFIGURATION_MESSAGE_ROWS,
   ...BUSINESS_DAILY_MESSAGE_ROWS,
   ...BUSINESS_RECORD_MESSAGE_ROWS,
+  ...RECORD_CHANGE_MESSAGES,
   ...BUSINESS_BUILDER_MESSAGE_ROWS,
   ...TELOA_FEEDBACK_MESSAGE_ROWS,
   ...LOCAL_MODELS_MESSAGE_ROWS,

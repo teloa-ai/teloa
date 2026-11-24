@@ -191,9 +191,10 @@ export const workbenchEventsPlugin = {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query(
         `SELECT a.id,a.source_kind AS "sourceKind",a.source_id AS "sourceId",a.category,a.title,
-          COALESCE(a.noticed_at,r.created_at,u.created_at,m.created_at,project.updated_at,mat.created_at,source_update.created_at,intent.created_at) AS "createdAt",source_chat.id AS "conversationId",h.id AS "handoffId",r.version AS "reportVersion",
+          COALESCE(a.noticed_at,r.created_at,u.created_at,m.created_at,project.updated_at,mat.created_at,source_update.created_at,intent.created_at,changes.created_at) AS "createdAt",source_chat.id AS "conversationId",h.id AS "handoffId",r.version AS "reportVersion",
           t.task_id AS "taskId",t.team_id AS "teamId",d.name AS "teamName",f.record_id AS "recordId",f.version_id AS "recordVersionId",f.id AS "factId"
           FROM workbench_attention a
+          LEFT JOIN business_changes changes ON a.source_kind='record-change' AND changes.id=a.source_id
           LEFT JOIN projects project ON a.source_kind='project-leader' AND project.id=a.source_id AND project.workspace_id=a.workspace_id
           LEFT JOIN work_handoff_material_waits mat ON a.source_kind='handoff-material' AND mat.handoff_id=a.source_id
           LEFT JOIN work_handoff_source_updates source_update ON a.source_kind='handoff-source' AND source_update.id=a.source_id
@@ -205,7 +206,7 @@ export const workbenchEventsPlugin = {
           LEFT JOIN work_operations o ON o.id=p.operation_id LEFT JOIN executions e ON e.id=o.execution_id
           LEFT JOIN directory_conversations source_chat ON source_chat.id=e.conversation_id AND source_chat.owner_id=a.owner_id AND source_chat.workspace_id=a.workspace_id
           LEFT JOIN conversation_messages m ON m.id=e.input_id
-          LEFT JOIN work_assignments t ON t.task_id=COALESCE(r.task_id,u.task_id,e.task_id,h.source_task,intent.source_task,CASE WHEN a.source_kind='task-assignee' THEN a.source_id END)
+          LEFT JOIN work_assignments t ON t.task_id=COALESCE(r.task_id,u.task_id,e.task_id,h.source_task,intent.source_task,changes.task_id,CASE WHEN a.source_kind='task-assignee' THEN a.source_id END)
           LEFT JOIN visible_teams d ON d.id=t.team_id AND d.workspace_id=a.workspace_id
           LEFT JOIN business_source_facts f ON f.id=COALESCE(r.basis,t.first_fact) AND f.team_id=d.id
           WHERE a.owner_id=$1 AND a.workspace_id=$2 AND a.resolved_at IS NULL

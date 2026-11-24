@@ -86,7 +86,7 @@ export interface BusinessFact {
   sourceId: string | null
   ruleId: string | null
   author:
-    | { kind: 'owner'; id: string }
+    | { kind: 'owner'; id: string; adoptedChangeId?: string }
     | { kind: 'employee'; id: string; taskId: string; turnId: string }
     | null
   recordTypeId: string

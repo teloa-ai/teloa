@@ -1,3 +1,4 @@
+import { businessChangesSchema } from './business-changes.ts'
 import { employeeRecordEntrySchema } from './employee-record-entry.ts'
 import { localBusinessRecordsSchema } from './local-business-records.ts'
 import { conversationPlansSchema } from './conversation-plans.ts'
@@ -971,6 +972,7 @@ const migrations = [
   conversationPlansSchema,
   localBusinessRecordsSchema,
   employeeRecordEntrySchema,
+  businessChangesSchema,
 ]
 
 export const businessSchemaVersion = migrations.length
