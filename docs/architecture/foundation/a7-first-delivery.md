@@ -2,7 +2,7 @@
 
 [A7 总览](a7-release-and-upgrades.md) · [重构边界](a7-reconstruction-boundary.md) · [A2 标准部署](a2-deployment-topology.md)
 
-状态：**原则已确认，交付改造与运行验收待实施**（2026-11-17，A7-D04）。确认来源见[决策记录](../../../openspec/changes/archive/2026-11-17-finalize-a7-release-principles/design.md#决策记录)。
+A7-D04 于 2026-11-17 确认。[首个安全运营闭环](../../../openspec/changes/integrate-community-backend/verification.md#r05-首个可用里程碑复核--2026-11-22)和[三种安装的首次办理](../../../openspec/changes/integrate-community-backend/verification/release-first-use.md)已分别验收。确认来源见[决策记录](../../../openspec/changes/archive/2026-11-17-finalize-a7-release-principles/design.md#决策记录)。
 
 ## 已定方向
 

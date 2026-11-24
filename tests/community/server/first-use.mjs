@@ -7,11 +7,18 @@ import { firefox } from 'playwright'
 import { firstTeamFromBundle, readFromDeployment } from '../example/first-use.mjs'
 import { verifyRelease } from '../release-versions.mjs'
 
-/** Checks an empty server using its normal web endpoint and its operator's version report. */
-export async function checkServerFirstUse({ base, installed, setupCode, password }) {
+/** Checks an empty release through its web endpoint and the operator's version report. */
+export async function checkReleaseFirstUse({
+  base,
+  installed,
+  setupCode,
+  password,
+  mode = 'compose',
+}) {
   const origin = new URL(base)
   assert.ok(['http:', 'https:'].includes(origin.protocol) && origin.origin === base)
-  assert.equal(installed.mode, 'compose')
+  assert.ok(['native', 'compose'].includes(mode))
+  assert.equal(installed.mode, mode)
   const browser = await firefox.launch()
   try {
     const desktop = await browser.newContext({
@@ -27,7 +34,7 @@ export async function checkServerFirstUse({ base, installed, setupCode, password
       password,
       teamName,
     })
-    await verifyRelease({ installed, mode: 'compose', base, get })
+    await verifyRelease({ installed, mode, base, get })
     const owner = await get('/api/session')
     await desktop.close()
     const mobile = await browser.newContext({
@@ -66,6 +73,7 @@ if (import.meta.main) {
   const { values } = parseArgs({
     options: {
       origin: { type: 'string' },
+      mode: { type: 'string', default: 'compose' },
       versions: { type: 'string' },
       'password-file': { type: 'string' },
     },
@@ -77,7 +85,8 @@ if (import.meta.main) {
   const setupCode = (await text(process.stdin)).trim()
   assert.ok(setupCode)
   const installed = JSON.parse(await readFile(values.versions, 'utf8'))
-  const result = await checkServerFirstUse({
+  const result = await checkReleaseFirstUse({
+    mode: values.mode,
     base: values.origin,
     installed,
     setupCode,

@@ -11,12 +11,15 @@ const { values } = parseArgs({
     origin: { type: 'string' },
     team: { type: 'string' },
     provider: { type: 'string' },
+    'team-provider': { type: 'string' },
+    mode: { type: 'string', default: 'compose' },
     speech: { type: 'string' },
     'password-file': { type: 'string' },
   },
 })
 for (const field of ['origin', 'team', 'provider', 'speech', 'password-file'])
   assert.ok(values[field], 'Missing --' + field)
+assert.ok(['native', 'compose'].includes(values.mode))
 const base = new URL(values.origin).origin
 assert.equal(base, values.origin)
 const password = (await readFile(values['password-file'], 'utf8')).trim()
@@ -48,7 +51,7 @@ try {
   assert.ok(personal && teamNode)
   assert.notEqual(personal.environmentId, teamNode.environmentId)
   assert.equal(teamNode.environmentId, team.environmentId)
-  assert.equal(personal.profile.kind, 'container')
+  assert.equal(personal.profile.kind, values.mode === 'native' ? 'computer' : 'container')
   assert.equal(teamNode.profile.kind, 'container')
   const secret = { mode: 'none' }
   const account = (teamId, name, kind, settings) =>
@@ -57,7 +60,7 @@ try {
     account(teamId, name, 'model', {
       provider: 'openai-compatible',
       model: name,
-      url: values.provider,
+      url: teamId ? (values['team-provider'] ?? values.provider) : values.provider,
       secret,
     })
   const primary = await model(null, 'server-assistant-test')
@@ -180,6 +183,8 @@ try {
   assert.equal((await api('GET', linked)).items[0].state, 'completed')
   console.log(
     JSON.stringify({
+      personalEnvironment: personal.profile.kind,
+      teamEnvironment: teamNode.profile.kind,
       assistantAndTeamUseDifferentEnvironments: true,
       voiceEditedBeforeSend: true,
       assistantMessages: confirmed.messages.length,

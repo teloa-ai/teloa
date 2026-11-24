@@ -1,0 +1,108 @@
+{
+  "format": 1,
+  "edition": "community",
+  "version": "0.1.0",
+  "mode": "compose",
+  "components": {
+    "platform": {
+      "name": "@teloa/platform",
+      "version": "0.1.0",
+      "codeSha256": "d86ffc1ed8cb7e634e0f005ca4b0bef8db248b0e2d1f16238233cfb50a71768c",
+      "runtime": {
+        "node": "24.22.3",
+        "os": "linux",
+        "arch": "arm64"
+      },
+      "protocol": {
+        "name": "@teloa/protocol",
+        "version": "0.1.0",
+        "wire": 1
+      },
+      "framework": {
+        "name": "cordis",
+        "version": "3.18.1"
+      },
+      "businessSchema": 83,
+      "workbench": {
+        "name": "@teloa/workbench",
+        "version": "0.1.0",
+        "assetsSha256": "ceaef96826521ae414b950d022c756ef97ac283fe319d6afb3f39252a3df6b27",
+        "indexSha256": "ad096f5a56ce35b6cbc42a525db370b2dba79b74b2e0dba6ebe1371624e21461"
+      }
+    },
+    "node": {
+      "name": "@teloa/node",
+      "version": "0.1.0",
+      "codeSha256": "e040e3bd8b9a50387dc5e23687ccd0ab5e29ed3ce25c5956b5fe24223aca54f8",
+      "runtime": {
+        "node": "24.22.3",
+        "os": "linux",
+        "arch": "arm64"
+      },
+      "protocol": {
+        "name": "@teloa/protocol",
+        "version": "0.1.0",
+        "wire": 1
+      },
+      "adapter": {
+        "name": "@teloa/node-dsh-adapter",
+        "version": "0.1.0",
+        "codeSha256": "d7eb876d763a52a2cd41dbe8a802f96690243371dc02bd8ed281c39bc3ed07a1"
+      },
+      "engine": {
+        "name": "@deepseek-ai/dsh",
+        "version": "0.2.1-rc.2"
+      },
+      "framework": {
+        "name": "@deepseek-ai/cordis",
+        "version": "4.0.5"
+      }
+    },
+    "worker": {
+      "name": "@teloa/worker",
+      "version": "0.1.0",
+      "codeSha256": "02993f68a33a2c9323b6d425a3fd2c502998013285ce0c6bb4b6eff27ce76f62",
+      "runtime": {
+        "node": "24.22.3",
+        "os": "linux",
+        "arch": "arm64"
+      },
+      "temporal": {
+        "client": "1.26.0",
+        "worker": "1.26.0",
+        "workflow": "1.26.0"
+      }
+    }
+  },
+  "launcher": {
+    "name": "docker compose",
+    "version": "5.6.1"
+  },
+  "compose": {
+    "name": "docker compose",
+    "version": "5.6.1"
+  },
+  "dockerEngine": "29.9.2",
+  "temporalServer": "1.32.2",
+  "databases": {
+    "postgres": "16.15",
+    "business": 83,
+    "temporal": {
+      "current": "1.19",
+      "minimumCompatible": "1.0"
+    },
+    "visibility": {
+      "current": "1.14",
+      "minimumCompatible": "0.1"
+    },
+    "nodeJournal": 3
+  },
+  "images": {
+    "platform": "sha256:c8a1b79e37049e10f9ed67874af19cd88af72415237a50964754ff50ae65a17c",
+    "node": "sha256:016c0136c38d1c0c5aede74b89f8984022b59bc3533a0cc4113548c64c786a6b",
+    "worker": "sha256:6dadf4e8a2c992749538d28abafe4bb2de2102d8d077f61ad5b417271fa6e572",
+    "database": "sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
+    "temporal": "sha256:7bf69188a6232fea14869b9cef3d94aa82a1601d99517f7e86c71f22da4e0670",
+    "schemaInstaller": "sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754"
+  }
+}

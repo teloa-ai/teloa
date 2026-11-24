@@ -587,3 +587,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 Node 先按本次交办的授权下载选定文件并核对长度和摘要。适配器把这些临时文件交给 DSH 自带的 `read` 和 `read_image`，只为本次交接增加这些文件的读取能力。用真实存在的无关文件分别调用两个工具，均得到 `outside_shared_files`。本次实测的成功读取内容为 UTF-8 文本。
 
 `node --test --test-concurrency=1 tests/community/{team-handoffs,handoff-material,final-report-review,task-skills,side-question-driver,personal-environment-tools}.test.mjs` 的六项测试通过。另通过 Node 及其依赖的构建、类型和改动文件质量检查。[真实工具回合与两版材料](../../../tests/community/team-handoffs.test.mjs) · [交接操作](../../../docs/teams/cross-team-handoffs.md)
+
+## R09 两种本机安装的完整首次办理 · 2026-11-24
+
+在同一份签署提交的 Git 归档上，分别用本机 pnpm 和 Compose 从空状态验证了设密、再次登录、示例、建队、语音、两种身份的对话、员工交办及本人验收。两套安装的私人助手分别报告宿主电脑与容器，员工均报告独立团队容器。[三种安装、实际版本与复验步骤](verification/release-first-use.md)
