@@ -1547,3 +1547,10 @@
   box-sizing: border-box;
   text-decoration: none;
 }
+
+.scopedMaterialCell {
+  vertical-align: top;
+}
+.scopedMaterialCell > a {
+  display: block;
+}

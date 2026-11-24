@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { FileText, Search } from 'lucide-react'
-import type { FixedMaterialRef, MaterialVersion } from '@teloa/protocol'
+import { Search } from 'lucide-react'
+import type { MaterialVersion } from '@teloa/protocol'
 import { scopePath, RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
+import { ScopedMaterialDirectory } from './ScopedMaterialDirectory.tsx'
 import { TeamEditionControls } from './TeamEditionControls.tsx'
 import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
 import { checkedBody } from './checked-body.ts'
@@ -15,7 +16,6 @@ import { publicationLink } from '../artifacts/publication-requests.ts'
 import css from './ResourceManager.module.css'
 import reader from './KnowledgeDocument.module.css'
 
-type Hit = FixedMaterialRef & { title: string; excerpt?: string }
 export function ScopedMaterialLibrary({
   owner,
   onSessionRefresh,
@@ -41,15 +41,10 @@ export function ScopedMaterialLibrary({
   const root = '/api/teams/' + encodeURIComponent(team) + '/materials'
   const query = term.trim(),
     reading = !!documentId
-  const directory = useBusinessRead<{ items: Hit[]; next: string | null }>(
-    reading
-      ? null
-      : scopePath(query ? root + '/search' : root, employee, {
-          before: cursors.at(-1) ?? null,
-          q: query || null,
-        }),
-    revision,
-  )
+  const directoryPath = scopePath(query ? root + '/search' : root, employee, {
+    before: cursors.at(-1) ?? null,
+    q: query || null,
+  })
   const contentPath =
     !version && !task && !employee
       ? root + '/' + encodeURIComponent(documentId) + '/current'
@@ -159,47 +154,16 @@ export function ScopedMaterialLibrary({
                   />
                 )}
               </section>
-            ) : directory.data ? (
-              <>
-                <h2>{t(employee ? 'material.employeeLibrary' : 'material.team')}</h2>
-                <div className={css.tableScroll}>
-                  <table className={css.fileTable} aria-label={t('library.views')}>
-                    <thead>
-                      <tr>
-                        <th>{t('library.name')}</th>
-                        <th>{t('material.version')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {directory.data.items.map((hit) => (
-                        <tr key={hit.documentId}>
-                          <td>
-                            <a href={scopedLibraryLink(team, employee, hit)}>
-                              <FileText size={16} />
-                              {hit.title}
-                            </a>
-                            {hit.excerpt && <p>{hit.excerpt}</p>}
-                          </td>
-                          <td>v{hit.version}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {!directory.data.items.length && <p>{t('library.empty')}</p>}
-                {cursors.length > 1 && (
-                  <button onClick={() => setCursors((p) => p.slice(0, -1))}>
-                    {t('library.back')}
-                  </button>
-                )}
-                {directory.data.next && (
-                  <button onClick={() => setCursors((p) => [...p, directory.data!.next])}>
-                    {t('plan.directory.more')}
-                  </button>
-                )}
-              </>
             ) : (
-              <RequestStatus error={directory.error} />
+              <ScopedMaterialDirectory
+                key={directoryPath}
+                path={directoryPath}
+                revision={revision}
+                team={team}
+                employee={employee}
+                back={cursors.length > 1 ? () => setCursors((pages) => pages.slice(0, -1)) : null}
+                more={(next) => setCursors((pages) => [...pages, next])}
+              />
             )}
           </div>
         </div>

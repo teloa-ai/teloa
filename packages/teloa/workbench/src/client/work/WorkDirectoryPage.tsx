@@ -63,6 +63,7 @@ export default function WorkDirectoryPage({
   const { page, fresh, error, more, loadingMore } = useDirectoryPages<Row>(
     path + '?' + params,
     revision,
+    { preserveVisibleRange: true },
   )
   const focused = useBusinessRead<Row>(
     route.item ? path + '/' + encodeURIComponent(route.item) : null,

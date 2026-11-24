@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { clickDuringUpdate } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
@@ -77,7 +78,29 @@ test(
     const edition = new URLSearchParams((await available.getAttribute('href')).split('?')[1])
     assert.equal(edition.get('id'), allowed.documentId)
     assert.equal(edition.get('version'), '1')
-    await available.click()
+    const scopedSearch = (url) =>
+      url.pathname === root + '/search' && url.searchParams.get('asEmployee') === employee.id
+    const recheck = Promise.withResolvers()
+    await preview.route(
+      scopedSearch,
+      async (route) => {
+        await recheck.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    const requested = preview.waitForRequest((r) => scopedSearch(new URL(r.url())))
+    await clickDuringUpdate(preview, available, async () => {
+      try {
+        await preview.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await requested
+        await available.waitFor({ state: 'hidden' })
+        assert.equal(await preview.getByText(/可见的原始片段|未共享的片段/).count(), 0)
+      } finally {
+        recheck.resolve()
+      }
+      await available.waitFor()
+    })
     const excerpt = preview.locator('pre').getByText(/可见的原始片段/)
     await excerpt.waitFor()
     assert.match(preview.url(), new RegExp(allowed.documentId))

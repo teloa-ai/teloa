@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { clickDuringUpdate } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import {
   recordTeam,
@@ -355,7 +356,32 @@ test(
     assert.ok(attempts >= 2)
     const lastId = await entries.nth(50).getAttribute('data-teloa-entry')
     const lastPlan = directoryView.locator('[data-teloa-entry="' + lastId + '"]')
-    await lastPlan.click()
+    const secondPage = Promise.withResolvers()
+    await page.route(
+      readMore,
+      async (route) => {
+        await secondPage.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    const refreshing = page.waitForRequest((r) => readMore(new URL(r.url())))
+    await clickDuringUpdate(page, lastPlan, async () => {
+      const refreshed = page.waitForResponse((r) => readMore(new URL(r.url())) && r.ok())
+      try {
+        await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await refreshing
+        assert.equal(
+          await lastPlan.count(),
+          1,
+          'the selected page stays mounted until all refreshed rows arrive',
+        )
+      } finally {
+        secondPage.resolve()
+      }
+      await refreshed
+      await lastPlan.waitFor()
+    })
     await page.waitForURL(
       (url) => new URLSearchParams(url.hash.split('?')[1]).get('item') === lastId,
     )

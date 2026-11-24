@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DeploymentSession, WorkDirectoryPage } from '@teloa/protocol'
-import { teamRequest } from '../teams-client.ts'
+import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 export type DirectoryOwner = Extract<DeploymentSession, { status: 'signed-in' }>
 
@@ -34,57 +34,84 @@ export function useWorkChanges(
   }, [owner, selectedConversation, refresh, onSessionRefresh, includeMessages])
   return { revision, refresh }
 }
-/** Filters and cursor belong to the same request. A late page for another team cannot append here. */
-export function useDirectoryPages<T extends { id: string }>(path: string, revision: number) {
-  const [data, setData] = useState<{ path: string; revision: number; page: WorkDirectoryPage<T> }>()
-  const [failure, setFailure] = useState<{ path: string; reason: string }>()
+async function appendPage<T extends { id: string }>(
+  path: string,
+  previous: WorkDirectoryPage<T>,
+  cursor: string,
+  signal: AbortSignal,
+): Promise<WorkDirectoryPage<T>> {
+  const next = await teamRequest<WorkDirectoryPage<T>>(
+    path + (path.includes('?') ? '&' : '?') + 'cursor=' + encodeURIComponent(cursor),
+    'GET',
+    undefined,
+    signal,
+  )
+  const unique = new Map(previous.items.map((row) => [row.id, row]))
+  for (const row of next.items) unique.set(row.id, row)
+  return {
+    items: [...unique.values()],
+    next: next.next,
+    total: next.items.length ? next.total : previous.total,
+  }
+}
+
+/** Every page of a refreshed range uses cursors from that same read and filter. */
+export function useDirectoryPages<T extends { id: string }>(
+  path: string,
+  revision: number,
+  { preserveVisibleRange = false } = {},
+) {
+  const selection = useMemo(() => ({ path }), [path])
+  const [data, setData] = useState<{
+    selection: typeof selection
+    revision: number
+    page: WorkDirectoryPage<T>
+  }>()
+  const [failure, setFailure] = useState<{ selection: typeof selection; reason: string }>()
   const [loadingMore, setLoadingMore] = useState(false)
   const controller = useRef<AbortController>()
-  const live = data?.path === path ? data.page : undefined
+  const visibleRows = useRef(0)
+  const live = data?.selection === selection ? data.page : undefined
   const fresh = !!live && data?.revision === revision
+  useLayoutEffect(() => {
+    visibleRows.current = live?.items.length ?? 0
+  }, [live])
   useEffect(() => {
     const current = new AbortController()
     controller.current = current
     setFailure(undefined)
     setLoadingMore(false)
-    void teamRequest<WorkDirectoryPage<T>>(path, 'GET', undefined, current.signal).then(
-      (page) => {
-        if (!current.signal.aborted) setData({ path, revision, page })
-      },
-      (e) => {
-        if (!current.signal.aborted) setFailure({ path, reason: (e as Error).message })
-      },
-    )
-    return () => current.abort()
-  }, [path, revision])
-  async function more() {
-    const current = controller.current
-    if (!live?.next || loadingMore || !current || current.signal.aborted) return
-    setLoadingMore(true)
-    try {
-      const next = await teamRequest<WorkDirectoryPage<T>>(
-        path + (path.includes('?') ? '&' : '?') + 'cursor=' + encodeURIComponent(live.next),
+    const count = preserveVisibleRange ? visibleRows.current : 0
+    async function reload() {
+      let page = await teamRequest<WorkDirectoryPage<T>>(
+        selection.path,
         'GET',
         undefined,
         current.signal,
       )
+      while (page.next && page.items.length < count) {
+        page = await appendPage(selection.path, page, page.next, current.signal)
+      }
+      if (!current.signal.aborted) setData({ selection, revision, page })
+    }
+    void reload().catch((error: Error) => {
+      if (current.signal.aborted) return
+      if (error instanceof TeamRequestError && [401, 403, 404].includes(error.status))
+        setData(undefined)
+      setFailure({ selection, reason: error.message })
+    })
+    return () => current.abort()
+  }, [selection, revision, preserveVisibleRange])
+  async function more() {
+    const current = controller.current
+    if (!live?.next || !fresh || loadingMore || !current || current.signal.aborted) return
+    setLoadingMore(true)
+    try {
+      const page = await appendPage(selection.path, live, live.next, current.signal)
       if (!current.signal.aborted)
-        setData((previous) => {
-          if (previous?.path !== path || previous.page.next !== live.next) return previous
-          const unique = new Map(previous.page.items.map((row) => [row.id, row]))
-          for (const row of next.items) unique.set(row.id, row)
-          return {
-            path,
-            revision: previous.revision,
-            page: {
-              items: [...unique.values()],
-              next: next.next,
-              total: next.items.length ? next.total : live.total,
-            },
-          }
-        })
+        setData((previous) => (previous?.page === live ? { ...previous, page } : previous))
     } catch (e) {
-      if (!current.signal.aborted) setFailure({ path, reason: (e as Error).message })
+      if (!current.signal.aborted) setFailure({ selection, reason: (e as Error).message })
     } finally {
       if (!current.signal.aborted) setLoadingMore(false)
     }
@@ -92,7 +119,7 @@ export function useDirectoryPages<T extends { id: string }>(path: string, revisi
   return {
     page: live,
     fresh,
-    error: failure?.path === path ? failure.reason : undefined,
+    error: failure?.selection === selection ? failure.reason : undefined,
     more,
     loadingMore,
   }
