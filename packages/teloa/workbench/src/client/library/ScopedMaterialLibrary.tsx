@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Search } from 'lucide-react'
+import { MoreHorizontal, Search } from 'lucide-react'
 import type { MaterialVersion } from '@teloa/protocol'
 import { scopePath, RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
@@ -8,6 +8,8 @@ import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { ScopedMaterialDirectory } from './ScopedMaterialDirectory.tsx'
 import { RetrievalExcerpt } from './RetrievalExcerpt.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
+import { DetailsMenu } from '../artifacts/DetailsMenu.tsx'
+import { RetrievalManagement } from './retrieval/RetrievalManagement.tsx'
 import { TeamEditionControls } from './TeamEditionControls.tsx'
 import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
 import { checkedBody } from './checked-body.ts'
@@ -42,6 +44,7 @@ export function ScopedMaterialLibrary({
   const { t } = useI18n()
   const [draft, setDraft] = useState<DraftMaterial | null>(null)
   const { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
+  const [inspectSearch, setInspectSearch] = useState(false)
   const [term, setTerm] = useState(''),
     [cursors, setCursors] = useState<(string | null)[]>([null])
   const root = '/api/teams/' + encodeURIComponent(team) + '/materials'
@@ -100,6 +103,16 @@ export function ScopedMaterialLibrary({
                 }}
               />
             </label>
+            <DetailsMenu className={css.addMenu} resetKey={team + '/' + employee} closeOnSelect>
+              <summary aria-label={t('retrieval.keyword.moreDetails')}>
+                <MoreHorizontal size={16} />
+              </summary>
+              <div>
+                <button type="button" onClick={() => setInspectSearch(true)}>
+                  {t('retrieval.keyword.manager')}
+                </button>
+              </div>
+            </DetailsMenu>
           </div>
         </div>
         <div className={css.mainColumn}>
@@ -174,6 +187,14 @@ export function ScopedMaterialLibrary({
           </div>
         </div>
       </div>
+      {inspectSearch && (
+        <RetrievalManagement
+          team={team}
+          employee={employee}
+          revision={revision}
+          close={() => setInspectSearch(false)}
+        />
+      )}
       {documentId && passage !== null && (
         <ContextDrawer
           title={t('retrieval.citation.original')}

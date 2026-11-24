@@ -26,14 +26,16 @@ import {
   readMaterialExcerptRange,
   materialTeamUse,
   materialSearchEnrollment,
+  materialIndexRebuild,
+  changeMaterialSearch,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { MaterialStore } from './store.ts'
 import { registerMaterialLibrary } from './library.ts'
-import { teamMaterials, teamMaterialVersion, teamUse } from './team-use.ts'
+import { teamMaterials, teamMaterialIndex, teamMaterialVersion, teamUse } from './team-use.ts'
 import { materialGrants, changeMaterialGrant } from './employee-access.ts'
-import { enrollEmployeeMaterial } from './search-enrollment.ts'
-import { readSearchExcerpt, searchTeamMaterials } from './retrieval.ts'
+import { enrollEmployeeMaterial, setMaterialSearch } from './search-enrollment.ts'
+import { readSearchExcerpt, rebuildMaterialIndex, searchTeamMaterials } from './retrieval.ts'
 export { requireMaterialAccess } from './employee-access.ts'
 export { searchTeamMaterials } from './retrieval.ts'
 export { teamMaterials, teamMaterialVersion } from './team-use.ts'
@@ -130,6 +132,49 @@ export const materialsPlugin = {
         if (!input.success) throw new HttpError(422, 'invalid_material_search_enrollment')
         return ctx.database.transaction((c) =>
           enrollEmployeeMaterial(c, owner, materials, params.team!, params.doc!, input.data),
+        )
+      },
+    )
+    ctx.http.route(ctx, 'PUT', team + '/:doc/search-status', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      const input = changeMaterialSearch.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_material_search_enrollment')
+      return ctx.database.transaction((c) =>
+        setMaterialSearch(c, owner, materials, params.team!, params.doc!, input.data),
+      )
+    })
+    ctx.http.route(ctx, 'GET', team + '/search-status', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction((c) =>
+        teamMaterialIndex(
+          c,
+          owner,
+          params.team!,
+          materialPageCursor(url),
+          url.searchParams.get('asEmployee'),
+        ),
+      )
+    })
+    ctx.http.route(
+      ctx,
+      'PUT',
+      team + '/:doc/versions/:version/search-index',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        const input = materialIndexRebuild.safeParse(await jsonBody(request))
+        if (!input.success) throw new HttpError(422, 'invalid_material_search_index')
+        return ctx.database.transaction((c) =>
+          rebuildMaterialIndex(
+            c,
+            materials,
+            owner,
+            params.team!,
+            params.doc!,
+            versionNumber(params.version!),
+            input.data.digest,
+          ),
         )
       },
     )

@@ -1,5 +1,10 @@
 import type { PoolClient } from 'pg'
-import type { MaterialTeamUse, MaterialUse, TeamLibraryMaterial } from '@teloa/protocol'
+import type {
+  MaterialIndexEntry,
+  MaterialTeamUse,
+  MaterialUse,
+  TeamLibraryMaterial,
+} from '@teloa/protocol'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import { requireMaterialAccess, requireMaterialEmployee } from './employee-access.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
@@ -61,24 +66,42 @@ export async function teamUse(
   await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
   return updated.rows[0]!
 }
-export async function teamMaterials(
+type DirectoryScope = [
   client: PoolClient,
   owner: TeamScope,
   team: string,
   before: string | null,
-  employee: string | null = null,
+  employee?: string | null,
+]
+async function teamMaterialPage<Row extends { documentId: string }>(
+  columns: string,
+  [client, owner, team, before, employee = null]: DirectoryScope,
 ) {
   await requireFormalTeam(client, owner, team)
   if (employee !== null) await requireMaterialEmployee(client, owner, team, employee)
-  const rows = await client.query<TeamLibraryMaterial>(
-    `SELECT d.id AS "documentId",v.version,v.title,v.format,v.digest,v.bytes,v.created_at AS "createdAt",
-     v.distributable,v.distribution_revision AS "distributionRevision",u.version IS NULL AS following,u.searchable,u.revision AS "useRevision"
+  const rows = await client.query<Row>(
+    `SELECT d.id AS "documentId",v.version,v.title,v.digest,${columns}
      FROM material_team_uses u JOIN material_documents d ON d.id=u.document_id JOIN material_versions v ON v.document_id=d.id AND v.version=COALESCE(u.local_version,u.version,d.head)
      WHERE u.team_id=$1 AND u.active AND d.workspace_id=$2 AND d.owner_id=$3 AND ($4::text IS NULL OR d.id::text>$4) AND ($5::uuid IS NULL OR EXISTS(SELECT 1 FROM material_employee_grants g WHERE g.team_id=u.team_id AND g.document_id=u.document_id AND g.employee_id=$5 AND g.access IN ('read','edit'))) ORDER BY d.id LIMIT 101`,
     [team, owner.workspace.id, owner.userId, before, employee],
   )
   const items = rows.rows.slice(0, 100)
   return { items, next: rows.rows.length > 100 ? items.at(-1)!.documentId : null }
+}
+export function teamMaterials(...scope: DirectoryScope) {
+  return teamMaterialPage<TeamLibraryMaterial>(
+    `v.format,v.bytes,v.created_at AS "createdAt",
+     v.distributable,v.distribution_revision AS "distributionRevision",u.version IS NULL AS following,u.searchable,u.revision AS "useRevision"`,
+    scope,
+  )
+}
+export function teamMaterialIndex(...scope: DirectoryScope) {
+  return teamMaterialPage<MaterialIndexEntry>(
+    `u.revision AS "useRevision", CASE WHEN u.searchable THEN
+      (SELECT count(*)::int FROM material_search_passages p WHERE p.document_id=v.document_id AND p.version=v.version)
+    END AS passages`,
+    scope,
+  )
 }
 export async function teamMaterialVersion(
   store: MaterialStore,

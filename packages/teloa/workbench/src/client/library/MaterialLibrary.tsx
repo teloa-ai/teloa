@@ -28,6 +28,7 @@ import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
 import { MaterialAccess } from './MaterialAccess.tsx'
 import { LibraryReaderHeader } from './LibraryReaderHeader.tsx'
 import { LibraryViews, LibraryList } from './LibraryList.tsx'
+import { RetrievalManagement } from './retrieval/RetrievalManagement.tsx'
 import { EmployeeMaterialRegistration } from './retrieval/EmployeeMaterialRegistration.tsx'
 import { LibraryFileTree } from './LibraryFileTree.tsx'
 import { LibraryFolderEditor, type FolderEdit } from './LibraryFolderEditor.tsx'
@@ -123,6 +124,7 @@ function OwnerMaterialLibrary({
   const [editFolder, setEditFolder] = useState<FolderEdit | null>(null)
   const [selected, setSelected] = useState(locationRef),
     [draft, setDraft] = useState<DraftMaterial | null>(null)
+  const [inspectSearch, setInspectSearch] = useState(false)
   const [employeeActionSlot, setEmployeeActionSlot] = useState<HTMLSpanElement | null>(null)
   const events = useWorkChanges(owner, null, onSessionRefresh)
   const isTracking = () => location.hash === '#materials?view=track'
@@ -321,6 +323,9 @@ function OwnerMaterialLibrary({
       aria-label={t('library.title')}
     >
       <h1 className={css.srOnly}>{t('library.title')}</h1>
+      {inspectSearch && (
+        <RetrievalManagement revision={revision} close={() => setInspectSearch(false)} />
+      )}
       <div className={css.workspace}>
         <div className={css.directoryColumn}>
           <div className={css.libraryToolbar}>
@@ -370,10 +375,13 @@ function OwnerMaterialLibrary({
               </div>
             </DetailsMenu>
             <DetailsMenu className={css.addMenu} resetKey={String(reading)} closeOnSelect>
-              <summary aria-label={t('library.views')}>
+              <summary aria-label={t('retrieval.keyword.moreDetails')}>
                 <MoreHorizontal size={16} />
               </summary>
               <div>
+                <button type="button" onClick={() => setInspectSearch(true)}>
+                  {t('retrieval.keyword.manager')}
+                </button>
                 <a href={authoringLink(null, 'library')}>{t('resourceDraft.create')}</a>
               </div>
             </DetailsMenu>

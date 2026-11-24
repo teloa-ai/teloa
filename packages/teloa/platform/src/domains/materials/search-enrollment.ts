@@ -1,5 +1,7 @@
 import type { PoolClient } from 'pg'
 import type {
+  ChangeMaterialSearch,
+  MaterialSearchReceipt,
   MaterialEnrollmentReceipt,
   MaterialRetrievalGroup,
   MaterialSearchEnrollment,
@@ -18,10 +20,28 @@ export async function enrollEmployeeMaterial(
   document: string,
   input: MaterialSearchEnrollment,
 ): Promise<MaterialEnrollmentReceipt> {
+  const { documentId, version, revision, changed } = await setMaterialSearch(
+    c,
+    owner,
+    store,
+    team,
+    document,
+    { ...input, searchable: true },
+    input.employeeId,
+  )
+  return { documentId, version, revision, outcome: changed ? 'added' : 'present' }
+}
+
+export async function lockTeamSearchEdition(
+  c: PoolClient,
+  owner: TeamScope,
+  store: MaterialStore,
+  team: string,
+  document: string,
+) {
   await requireFormalTeam(c, owner, team)
   const doc = await store.document(c, owner, document, true)
-  // Team adoption, local edits and grants can all change while a batch is running.
-  // Lock in the same order as a team edit or grant change before checking the selected edition.
+  // Adoption and edits lock the original document before its team edition.
   const use = (
     await c.query<{ version: number; revision: number; searchable: boolean }>(
       `SELECT coalesce(local_version,version,$3::int) AS version,revision,searchable
@@ -30,18 +50,36 @@ export async function enrollEmployeeMaterial(
     )
   ).rows[0]
   if (!use) throw new HttpError(404, 'team_material_not_found')
-  await requireMaterialAccess(c, owner, team, input.employeeId, doc.id)
+  return use
+}
+
+export async function setMaterialSearch(
+  c: PoolClient,
+  owner: TeamScope,
+  store: MaterialStore,
+  team: string,
+  document: string,
+  input: ChangeMaterialSearch,
+  employee?: string,
+): Promise<MaterialSearchReceipt> {
+  const use = await lockTeamSearchEdition(c, owner, store, team, document)
+  if (employee) await requireMaterialAccess(c, owner, team, employee, document)
   if (use.version !== input.expectedVersion)
     throw new HttpError(409, 'material_search_edition_changed')
-  const target = { documentId: doc.id, version: use.version, revision: use.revision }
-  if (use.searchable) return { ...target, outcome: 'present' }
+  const target = {
+    documentId: document,
+    version: use.version,
+    revision: use.revision,
+    searchable: input.searchable,
+  }
+  if (use.searchable === input.searchable) return { ...target, changed: false }
   if (use.revision !== input.expectedRevision) throw new HttpError(409, 'material_team_use_changed')
   await c.query(
-    'UPDATE material_team_uses SET searchable=true,revision=revision+1 WHERE document_id=$1 AND team_id=$2',
-    [doc.id, team],
+    'UPDATE material_team_uses SET searchable=$3,revision=revision+1 WHERE document_id=$1 AND team_id=$2',
+    [document, team, input.searchable],
   )
   await appendWorkbenchChange(c, owner.workspace.id, { kind: 'workChanged' })
-  return { ...target, revision: use.revision + 1, outcome: 'added' }
+  return { ...target, revision: use.revision + 1, changed: true }
 }
 
 export async function employeeRetrievalGroups(

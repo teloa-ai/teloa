@@ -135,6 +135,8 @@
     "library/TrackedFileDetails.tsx"
   ],
   "L03": [
+    "library/retrieval/RetrievalManagement.tsx",
+    "library/retrieval/KeywordTrial.tsx",
     "library/retrieval/EmployeeMaterialActions.tsx",
     "library/retrieval/EmployeeRetrievalBatch.tsx",
     "conversation/DialogueMaterialSources.tsx",
@@ -202,7 +204,11 @@
     "environments/PersonalPairing.tsx",
     "conversation/HomeComposerContext.tsx"
   ],
-  "S06": ["memory/MemoryPanel.tsx", "models/Briefings.tsx"],
+  "S06": [
+    "memory/MemoryPanel.tsx",
+    "models/Briefings.tsx",
+    "library/retrieval/RetrievalManagement.tsx"
+  ],
   "S07": [
     "components/ComponentsPage.tsx",
     "components/ComponentCard.tsx",

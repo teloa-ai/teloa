@@ -7,6 +7,8 @@ import {
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import { requireMaterialEmployee } from './employee-access.ts'
 import { HttpError } from '../http/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
+import { lockTeamSearchEdition } from './search-enrollment.ts'
 import { teamMaterialVersion } from './team-use.ts'
 import type { MaterialStore } from './store.ts'
 
@@ -28,6 +30,32 @@ export async function indexPassages(
     SELECT $1,$2,n,passage FROM unnest($3::text[]) WITH ORDINALITY AS p(passage,n)`,
     [document, version, passages],
   )
+  return passages.length
+}
+
+export async function rebuildMaterialIndex(
+  client: PoolClient,
+  store: MaterialStore,
+  owner: TeamScope,
+  team: string,
+  document: string,
+  version: number,
+  digest: string,
+) {
+  const use = await lockTeamSearchEdition(client, owner, store, team, document)
+  if (!use.searchable) throw new HttpError(404, 'team_material_not_found')
+  if (use.version !== version) throw new HttpError(409, 'material_search_edition_changed')
+  const edition = await store.version(client, document, version)
+  if (edition.digest !== digest) throw new HttpError(409, 'material_digest_changed')
+  // Read and verify the fixed body before replacing derived passages, in the same transaction.
+  const { body } = await store.content(edition)
+  await client.query('DELETE FROM material_search_passages WHERE document_id=$1 AND version=$2', [
+    document,
+    version,
+  ])
+  const passages = await indexPassages(client, document, version, body)
+  await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
+  return { documentId: document, version, digest, passages }
 }
 export async function searchTeamMaterials(
   client: PoolClient,

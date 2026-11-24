@@ -70,6 +70,27 @@ export const materialSearchEnrollment = z.strictObject({
   expectedRevision: z.int().nonnegative(),
 })
 export type MaterialSearchEnrollment = z.infer<typeof materialSearchEnrollment>
+export const changeMaterialSearch = materialSearchEnrollment
+  .omit({ employeeId: true })
+  .extend({ searchable: z.boolean() })
+export type ChangeMaterialSearch = z.infer<typeof changeMaterialSearch>
+export interface MaterialSearchReceipt {
+  documentId: string
+  version: number
+  revision: number
+  searchable: boolean
+  changed: boolean
+}
+export const materialIndexRebuild = z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/) })
+/** Only the effective edition in this team and, if supplied, the selected employee's current grant. */
+export type MaterialIndexEntry = Pick<
+  MaterialVersion,
+  'documentId' | 'version' | 'title' | 'digest'
+> & {
+  useRevision: number
+  /** Null means excluded from this team's search. Zero means enrolled with no stored passages. */
+  passages: number | null
+}
 export interface MaterialRetrievalGroup {
   id: string
   name: string
