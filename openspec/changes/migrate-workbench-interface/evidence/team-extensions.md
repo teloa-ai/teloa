@@ -1,0 +1,27 @@
+# M04、M06 各团队的安装记录
+
+在基线 `61192a3b` 的工作台打开「市场 → 应用 → 已安装 → 应用安装记录」，在同一浏览器和视口通过独立工作台走同一条路径。源页面由 `MarketPage`、`MarketPluginInstallations` 和 `RealSkillInstallations` 构成。新页面从平台读取记录。[新工作台页面](../../../../packages/teloa/workbench/src/client/extensions/MaintenancePage.tsx) · [操作说明](../../../../docs/teams/extension-preparation.md)
+
+| Firefox 视口 | 原版空列表                                                            | 新版空列表                                                           | 新版有记录                                                                  |
+| ------------ | --------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| 1280 × 880   | [原页面](skeleton-screens/original-team-extensions-empty-desktop.png) | [新页面](skeleton-screens/current-team-extensions-empty-desktop.png) | [团队扩展详情](skeleton-screens/current-team-extensions-detail-desktop.png) |
+| 390 × 844    | [原页面](skeleton-screens/original-team-extensions-empty-narrow.png)  | [新页面](skeleton-screens/current-team-extensions-empty-narrow.png)  | [团队扩展详情](skeleton-screens/current-team-extensions-detail-narrow.png)  |
+
+截图按「已安装」页面边界取景。窄屏均为 390 × 559，桌面原版为 1040 × 562，新版为 1040 × 560。标题、返回按钮、两枚页签、刷新和浏览入口在对应位置。空列表文案具体说明当前是否有团队采用平台扩展。
+
+## 在两支团队复验
+
+- 同一包分别建立甲、乙两支团队。相同扩展的资源实例、使用位置分属各团队，定义和制品的两份摘要可以分别核对。以甲团队的资源号访问乙的详情返回 404。
+- 从市场进入设置，给甲的环境配对并连接脚本化 Node，观察到上线、离线及刷新后的离线状态。乙继续显示尚未配对。两边的加载状态均为待核对。尝试从普通资源启停入口开启扩展，平台返回 409。
+- 在技能页签只给甲采用固定版目录，用「已安装」找到该版本并读取正文。返回后搜索和状态筛选保留。切换筛选后打开乙的待准备技能，目标是乙自己的团队资源。
+- 应用视图能找到团队名下的 HTTP、远程 MCP 和本地 MCP 定义。远程 MCP 打开所属团队的连接设置，本地程序打开对应团队资源。打开安装记录再返回，仍停在应用的「已安装」视图。
+- 对 51 个团队扩展连续取两页，合计 51 个不同的实例。未登录、伪装员工和无效游标分别得到 401、403、400。
+
+[Firefox 和真实平台接口验收](../../../../tests/community/team-extensions.test.mjs)覆盖上述操作。Node 在此用例中只报告自己的连接状态。目标扩展的实际安装、加载、启停和菜单随运行状态变化仍由 [R07.3](../../integrate-community-backend/tasks.md) 跟踪。
+
+## 验证命令
+
+- `pnpm test:team-preparation` 通过 12 项。首次全并发运行时，原有的创建 MCP 应用浏览器用例等待手动表单超时。该用例单独通过后，按仓库其他浏览器套件的方式限制为最多同时运行两个测试文件，完整重跑通过。
+- `node --test --test-concurrency=2 tests/community/component-status.test.mjs tests/community/team-export.test.mjs tests/community/resource-drafts.test.mjs tests/community/local-skill-adoption.test.mjs` 通过 8 项，覆盖组件状态、导出、草案与技能采用。
+- `pnpm --filter @teloa/workbench --filter @teloa/platform typecheck`、`pnpm --filter @teloa/protocol exec tsc --noEmit` 和 `pnpm check:workbench-sources --row M06` 通过。
+- `pnpm check:quality` 检查本批 38 个文件，`openspec validate --all --strict` 通过 5 项。变更文档的 250 处相对链接和锚点均可解析。

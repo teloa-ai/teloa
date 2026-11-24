@@ -6,6 +6,15 @@ import type {
   PresentationSettings,
 } from './definitions.ts'
 import type { TeamLifecycle } from './lifecycle.ts'
+export interface TeamApplicationEntry {
+  id: string
+  teamId: string
+  teamName: string
+  title: string
+  version: string
+  transport: 'http' | 'cli' | 'mcp'
+  mcpTransport: 'streamable-http' | 'stdio' | null
+}
 export type TeamPreviewResource = ResourceRef & {
   digest: string
   title: string

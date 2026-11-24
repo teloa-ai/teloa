@@ -22,8 +22,11 @@ import { AtomicSkillImport } from './skills/AtomicSkillImport.tsx'
 import { LocalSkillDetails } from './skills/LocalSkillDetails.tsx'
 import { McpConnectionView, mcpLink } from './applications/McpConnectionView.tsx'
 import { CustomMcpAppEntry } from './applications/CustomMcpAppEntry.tsx'
+import { MaintenancePage } from './extensions/MaintenancePage.tsx'
 import type { TeamMcpApplication } from '@teloa/protocol'
 import { useBusinessRead } from './business/read.tsx'
+import { InstalledApplications } from './extensions/InstalledApplications.tsx'
+import moduleCss from './MarketModuleDirectory.module.css'
 import {
   directoryKind,
   directoryQuery,
@@ -134,6 +137,10 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     for (const [key, value] of Object.entries(values))
       if (value) params.set(key, value)
       else params.delete(key)
+    if (params.get('type') !== 'apps' || params.get('applicationView') !== 'installed') {
+      params.delete('applicationView')
+      params.delete('applicationAfter')
+    }
     history.replaceState(history.state, '', marketLink(params))
     window.dispatchEvent(new HashChangeEvent('hashchange'))
   }
@@ -367,6 +374,47 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     )
   }
   const visible = full?.resources.map((r) => ({ ...r, id: versionKey(r) })) ?? []
+  if (['1', 'skills'].includes(route.get('extensionDirectory') ?? ''))
+    return <MaintenancePage owner={owner} teams={teams} back={marketLink(directoryQuery(route))} />
+  const installed = kind === 'apps' && route.get('applicationView') === 'installed'
+  const navigation = (
+    <>
+      <h1>{t('market.title')}</h1>
+      <MarketModuleNavigation
+        kind={kind}
+        select={(v) => updateDirectory({ type: v === 'teams' ? null : v })}
+      />
+      {kind === 'apps' && (
+        <div
+          className={moduleCss.modes}
+          role="group"
+          aria-label={c('目录与已安装', 'Catalog and installed')}
+        >
+          <button
+            type="button"
+            aria-pressed={!installed}
+            onClick={() => updateDirectory({ applicationView: null, applicationAfter: null })}
+          >
+            {c('目录', 'Catalog')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={installed}
+            onClick={() =>
+              updateDirectory({ applicationView: 'installed', applicationAfter: null })
+            }
+          >
+            {t('market.installation.title')}
+          </button>
+        </div>
+      )}
+    </>
+  )
+  function openMaintenance() {
+    const params = directoryQuery(route)
+    params.set('extensionDirectory', '1')
+    location.hash = marketLink(params)
+  }
   return (
     <div className={css.page} aria-label={t('market.title')}>
       <div className={css.content}>
@@ -567,13 +615,18 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                 </>
               )}
             </>
+          ) : installed ? (
+            <>
+              {navigation}
+              <InstalledApplications
+                filters={directoryQuery(route)}
+                change={updateDirectory}
+                maintenance={openMaintenance}
+              />
+            </>
           ) : (
             <>
-              <h1>{t('market.title')}</h1>
-              <MarketModuleNavigation
-                kind={kind}
-                select={(v) => updateDirectory({ type: v === 'teams' ? null : v })}
-              />
+              {navigation}
               <a href={authoringLink(null, 'market')}>{t('resourceDraft.team')}</a>
               <label>
                 {c('搜索', 'Search')}{' '}
@@ -630,6 +683,11 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                     {t('market.apps.importSkill')}
                   </button>
                 </>
+              )}
+              {kind === 'plugin' && (
+                <button type="button" onClick={openMaintenance}>
+                  {t('market.plugin.install.maintenance.title')}
+                </button>
               )}
               {importingSkill && (
                 <AtomicSkillImport

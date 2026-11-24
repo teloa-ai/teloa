@@ -9,6 +9,7 @@ import {
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { listAdoptedApplications } from './applications.ts'
 import type { TeamCatalog, ParsedPackage } from '../catalog/index.ts'
 import { bindSkillDirectory, reference, type TeamResources } from '../resources/index.ts'
 import type { Database } from '../storage/index.ts'
@@ -295,6 +296,11 @@ export const teamsPlugin = {
     ctx.http.route(ctx, 'GET', '/api/teams/:id', async ({ request, params }) =>
       teams.detail(await ctx.identity.require(request), params.id!),
     )
+    ctx.http.route(ctx, 'GET', '/api/team-applications', async ({ request, url }) => {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'workspace_owner_required')
+      return listAdoptedApplications(ctx.database.pool, owner, url.searchParams)
+    })
     ctx.http.route(ctx, 'POST', '/api/team-preparations/preview', async ({ request }) => {
       const owner = await ctx.identity.require(request),
         input = preparationInput.safeParse(await jsonBody(request, preparationRequestBytes))

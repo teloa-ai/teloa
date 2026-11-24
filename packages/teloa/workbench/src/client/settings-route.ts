@@ -1,6 +1,7 @@
 export const isSettingsRoute = (hash: string) => /^#settings(?:\?|$)/u.test(hash)
 const sections = new Set([
   'plugins',
+  'extensions',
   'general',
   'profile',
   'models',

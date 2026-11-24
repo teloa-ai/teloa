@@ -145,6 +145,7 @@ export {
 } from './teams/bindings.ts'
 export { applicationReady } from './teams/workbench.ts'
 export type {
+  TeamApplicationEntry,
   TeamPreview,
   TeamPreviewResource,
   TeamDetail,
@@ -335,3 +336,4 @@ export {
   type DirectoryEmployeeCard,
 } from './workbench/team-directory.ts'
 export * from './workbench/components.ts'
+export type { TeamExtension, TeamExtensionDetail } from './teams/extensions.ts'

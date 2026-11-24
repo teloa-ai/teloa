@@ -95,6 +95,8 @@
   "M02": ["TeamMarket.tsx", "IndustryResourceBrowser.tsx"],
   "M03": ["IndustryResourceBrowser.tsx", "TeamDirectory.tsx"],
   "M04": [
+    "extensions/InstalledApplications.tsx",
+    "extensions/RealSkillInstallations.tsx",
     "applications/CustomMcpAppEntry.tsx",
     "applications/ApplicationDrafts.tsx",
     "applications/McpAppDescription.tsx",
@@ -109,7 +111,12 @@
     "resource-drafts/TeamAuthoring.tsx",
     "applications/TemplateDraftPreview.tsx"
   ],
-  "M06": [],
+  "M06": [
+    "extensions/MaintenancePage.tsx",
+    "extensions/MarketPluginInstallations.tsx",
+    "extensions/RuntimeExtensionDetail.tsx",
+    "extensions/RealSkillInstallations.tsx"
+  ],
   "M07": ["market-reviews/PublicationReviews.tsx", "market-reviews/MarketReviews.tsx"],
   "S01": ["guest.tsx", "AccountDialog.tsx"],
   "S02": [

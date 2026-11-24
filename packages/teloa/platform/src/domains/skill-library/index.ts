@@ -3,6 +3,7 @@ import type { Context } from 'cordis'
 import { skillImportRequest } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { detail, fileBytes, listEditions, prepareImport, uploadContent } from './store.ts'
+import { teamSkillInstallations } from './installations.ts'
 export { confirmedEdition, readEditionFile } from './store.ts'
 export { directoryPackage, directoryReference } from './definition.ts'
 
@@ -33,6 +34,9 @@ export const skillLibraryPlugin = {
       if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'workspace_owner_required')
       return session.workspace.id
     }
+    ctx.http.route(ctx, 'GET', '/api/skill-installations', async ({ request, url }) =>
+      teamSkillInstallations(ctx, await owner(request, url), url.searchParams),
+    )
     ctx.http.route(ctx, 'POST', root + '/imports', async ({ request, url }) => {
       const workspace = await owner(request, url)
       const result = skillImportRequest.safeParse(await jsonBody(request))

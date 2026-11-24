@@ -1,0 +1,210 @@
+import { useEffect, useState } from 'react'
+import { ArrowLeft, ChevronRight, PackageOpen, Puzzle, RefreshCw } from 'lucide-react'
+import type { TeamExtension, TeamExtensionDetail, TeamDetail } from '@teloa/protocol'
+import { useBusinessRead, RequestStatus } from '../business/read.tsx'
+import { useI18n } from '../i18n/provider.tsx'
+import { useRouteQuery } from '../route-query.ts'
+import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
+import type { DirectoryOwner } from '../work/directory-data.ts'
+import { observeWorkbench } from '../feeds/shared-events.ts'
+import { RuntimeExtensionDetail } from './RuntimeExtensionDetail.tsx'
+import css from './RealSkillInstallations.module.css'
+
+export function extensionSettings(team?: string, id?: string) {
+  const query = new URLSearchParams({ section: 'extensions' })
+  if (team && id) {
+    query.set('extensionOwner', team)
+    query.set('extension', id)
+  }
+  return '#settings?' + query
+}
+export function MarketPluginInstallations({
+  page,
+  owner,
+  browse = '#market?type=plugin',
+}: {
+  page: 'settings' | 'market'
+  owner: DirectoryOwner
+  browse?: string
+}) {
+  const { t } = useI18n(),
+    route = useRouteQuery(page)
+  const filter = route.get('extensionTeam'),
+    selected = route.get('extension'),
+    team = route.get('extensionOwner'),
+    after = route.get('extensionAfter')
+  const [revision, refresh] = useState(0)
+  useEffect(() => {
+    const changed = () => refresh((n) => n + 1)
+    const feed = observeWorkbench(owner, {
+      snapshot: changed,
+      refresh: changed,
+      clear: changed,
+      notice: (n) => {
+        if (
+          n.type === 'reset' ||
+          (n.type === 'change' && n.change.kind === 'nodeAvailabilityChanged')
+        )
+          changed()
+      },
+    })
+    return () => feed.close()
+  }, [owner])
+  function link(values: Record<string, string | null>) {
+    const next = new URLSearchParams(route)
+    for (const [key, value] of Object.entries(values))
+      if (value) next.set(key, value)
+      else next.delete(key)
+    return '#' + page + '?' + next
+  }
+  const query = new URLSearchParams()
+  if (filter) query.set('team', filter)
+  if (after) query.set('after', after)
+  const directory = useBusinessRead<{ items: TeamExtension[]; next: string | null }>(
+    selected ? null : '/api/extensions?' + query,
+    revision,
+    true,
+  )
+  const teams = useBusinessRead<{ teams: Pick<TeamDetail, 'id' | 'name' | 'isExample'>[] }>(
+    selected ? null : '/api/teams',
+    revision,
+    true,
+  )
+  const detail = useBusinessRead<TeamExtensionDetail>(
+    selected && team
+      ? '/api/teams/' + encodeURIComponent(team) + '/extensions/' + encodeURIComponent(selected)
+      : null,
+    revision,
+    true,
+  )
+  const listLink = link({ extension: null, extensionOwner: null })
+  const controls = (
+    <div className={css.buttons}>
+      {selected && (
+        <ToolbarIconButton
+          label={t('market.plugin.install.action.back')}
+          icon={ArrowLeft}
+          onClick={() => {
+            location.hash = listLink
+          }}
+        />
+      )}
+      <ToolbarIconButton
+        label={t('market.plugin.install.action.refresh')}
+        icon={RefreshCw}
+        onClick={() => refresh((n) => n + 1)}
+      />
+    </div>
+  )
+  return (
+    <section className={css.page + ' ' + css.embeddedPage} aria-label={t('extension.team.title')}>
+      <header className={css.directoryHeader}>
+        {page === 'settings' ? (
+          <h2>{t('extension.team.title')}</h2>
+        ) : !after && !directory.data?.next && directory.data?.items.length ? (
+          <span>{t('market.installation.count', { count: directory.data.items.length })}</span>
+        ) : null}
+        {controls}
+      </header>
+      {selected ? (
+        detail.data ? (
+          <RuntimeExtensionDetail
+            item={detail.data}
+            manage={
+              page === 'market' ? extensionSettings(detail.data.team.id, detail.data.id) : undefined
+            }
+          />
+        ) : (
+          <RequestStatus error={team ? detail.error : 'team_extension_missing'} />
+        )
+      ) : (
+        <div className={css.content}>
+          {(filter || !!directory.data?.items.length) && (
+            <div className={css.filters}>
+              <label>
+                {t('material.chooseTeam')}{' '}
+                <select
+                  aria-label={t('material.chooseTeam')}
+                  value={filter ?? ''}
+                  onChange={(e) => {
+                    location.hash = link({
+                      extensionTeam: e.target.value || null,
+                      extensionAfter: null,
+                    })
+                  }}
+                >
+                  <option value="">{t('market.apps.all')}</option>
+                  {teams.data?.teams
+                    .filter((x) => !x.isExample)
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </div>
+          )}
+          {teams.error && <RequestStatus error={teams.error} />}
+          {!directory.data ? (
+            <RequestStatus error={directory.error} />
+          ) : directory.data.items.length ? (
+            <div className={css.list}>
+              {directory.data.items.map((item) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  onClick={() => {
+                    location.hash = link({ extensionOwner: item.team.id, extension: item.id })
+                  }}
+                >
+                  <span className={css.resourceIdentity}>
+                    <span className={css.rowIcon}>
+                      <Puzzle size={16} aria-hidden />
+                    </span>
+                    <span>
+                      <strong>{item.version.title}</strong>
+                      <small>
+                        {item.team.name} · {item.artifact.name} · {item.artifact.version}
+                      </small>
+                    </span>
+                  </span>
+                  <span className={css.installationStatus}>{t('extension.unverified')}</span>
+                  <ChevronRight size={16} aria-hidden />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className={css.empty}>
+              <PackageOpen size={32} aria-hidden />
+              <h2>{t('extension.team.empty')}</h2>
+              <button
+                type="button"
+                className={css.browseAction}
+                onClick={() => {
+                  location.hash = browse
+                }}
+              >
+                {t('market.installation.browse')}
+              </button>
+            </div>
+          )}
+          {(after || directory.data?.next) && (
+            <div className={css.buttons}>
+              {after && (
+                <a href={link({ extensionAfter: null })}>
+                  {t('market.plugin.install.action.back')}
+                </a>
+              )}
+              {directory.data?.next && (
+                <a href={link({ extensionAfter: directory.data.next })}>
+                  {t('resourceDraft.next')}
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}

@@ -73,6 +73,16 @@ export interface LocalSkillSummary {
   bytes: number
   fileCount: number
 }
+export interface TeamSkillInstallation {
+  id: string
+  teamId: string
+  teamName: string
+  key: string
+  title: string
+  version: string
+  editionId: string | null
+  state: 'ready' | 'directory-required' | 'program-required'
+}
 export interface LocalSkillDetail extends LocalSkillSummary {
   files: LocalSkillFile[]
   text: string

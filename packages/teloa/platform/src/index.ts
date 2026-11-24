@@ -2,6 +2,7 @@ import { Context, type Plugin } from 'cordis'
 import { httpPlugin } from './domains/http/index.ts'
 import { identityPlugin } from './domains/identity/index.ts'
 import { deploymentPlugin, describePlatformModules } from './domains/deployment/index.ts'
+import { extensionsPlugin } from './domains/extensions/index.ts'
 import { workbenchPlugin } from './domains/workbench/index.ts'
 import { diagnosticCopiesPlugin } from './domains/diagnostics/index.ts'
 import { profilesPlugin } from './domains/profiles/index.ts'
@@ -122,6 +123,7 @@ export async function createPlatform(options: {
   install('storage', storagePlugin, { connectionString: options.connectionString })
   install('identity', identityPlugin, { secureCookies: options.secureCookies ?? false })
   install('deployment', deploymentPlugin, { modules: () => describePlatformModules(ctx, modules) })
+  install('extensions', extensionsPlugin)
   install('diagnostic-copies', diagnosticCopiesPlugin)
   install('profiles', profilesPlugin)
   install('models', modelsPlugin)

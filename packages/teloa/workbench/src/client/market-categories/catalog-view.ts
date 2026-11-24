@@ -45,6 +45,11 @@ export function directoryQuery(raw: URLSearchParams) {
     const v = raw.get(key)
     if (v) result.set(key, v)
   }
+  if (result.get('type') === 'apps' && raw.get('applicationView') === 'installed') {
+    result.set('applicationView', 'installed')
+    const after = raw.get('applicationAfter')
+    if (after) result.set('applicationAfter', after)
+  }
   return result
 }
 export const marketLink = (params: URLSearchParams) => '#market' + (params.size ? '?' + params : '')
