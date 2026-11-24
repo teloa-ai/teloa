@@ -15,6 +15,63 @@ import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
+  'the empty home offers all first-work routes in each supported language',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const locales = [
+      ['zh-CN', '配置模型'],
+      ['zh-TW', '設定模型'],
+      ['en', 'Set up a model'],
+      ['ja', 'モデルを設定する'],
+      ['ko', '모델 설정'],
+      ['vi', 'Thiết lập mô hình'],
+      ['es', 'Configurar un modelo'],
+      ['fr', 'Configurer un modèle'],
+      ['de', 'Modell einrichten'],
+      ['pt', 'Configurar um modelo'],
+    ]
+    for (const [locale, label] of locales) {
+      const context = await browser.newContext({ locale, viewport: { width: 390, height: 844 } })
+      try {
+        assert.ok(
+          (
+            await context.request.post(f.base + '/api/session/login', {
+              data: { password: 'synthetic owner' },
+            })
+          ).ok(),
+        )
+        const page = await context.newPage()
+        await page.goto(f.base + '/#home')
+        const guide = page.locator('[data-teloa-home-briefing] ol').first()
+        const setup = guide.getByRole('link', { name: label, exact: true })
+        await setup.waitFor()
+        assert.equal(await setup.getAttribute('href'), '#settings?section=models')
+        assert.equal(await guide.locator(':scope > li').count(), 3)
+        const alternatives = guide.locator('..').locator(':scope > details')
+        await alternatives.locator('summary').click()
+        const links = alternatives.getByRole('link')
+        assert.equal(await links.count(), 12)
+        for (const text of await links.allTextContents())
+          assert.ok(text.trim() && !text.includes('firstWork.'))
+        assert.ok(
+          await page.evaluate(
+            () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+          ),
+        )
+      } finally {
+        await context.close()
+      }
+    }
+    assert.deepEqual((await f.json('GET', '/api/work/home')).recent, [])
+  },
+)
+
+test(
   'original home opens real work, keeps personal chat in its own thread and excludes example work',
   { timeout: 120000 },
   async (t) => {
@@ -76,6 +133,11 @@ test(
     const briefing = page.locator('[data-teloa-home-briefing]')
     await briefing.getByRole('heading', { name: '继续工作' }).waitFor()
     await briefing.getByRole('button', { name: '任务 0 项' }).waitFor()
+    await briefing.getByText('交办第一件事', { exact: true }).click()
+    await briefing.getByRole('link', { name: 'Teloa 助手', exact: true }).click()
+    await page.locator('[data-conversation-session="' + primary.id + '"]').waitFor()
+    assert.deepEqual(calls, [])
+    await page.locator('aside nav').getByRole('button', { name: '工作台', exact: true }).click()
     await briefing.getByRole('button', { name: '一起处理' }).click()
     await page.getByRole('heading', { name: '没有需要你处理的事项' }).waitFor()
     const team = await recordTeam(json, '首页合成团队')
@@ -127,6 +189,7 @@ test(
       page.locator('aside nav').getByRole('button', { name: '工作台', exact: true }).click()
     await showHome()
     await briefing.getByRole('button', { name: '任务 1 项' }).waitFor()
+    assert.equal(await briefing.getByRole('link', { name: '配置模型', exact: true }).count(), 0)
     const openTitle = (title) => briefing.getByRole('button', { name: new RegExp(title) })
     await openTitle(summary.recent[1].title).click()
     await page

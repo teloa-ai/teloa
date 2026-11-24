@@ -495,3 +495,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R08 五项工作回执与已登录首页
 
 两套独立测试数据均走正式网页、配对 Node 和业务库，验收到原任务、一次外部写入及第一版报告。R08.3 继续按逐页清单追踪其余操作与截图。[桌面和手机验收](../migrate-workbench-interface/evidence/daily-work-accessibility.md) · [已登录首页实测](../migrate-workbench-interface/evidence/first-screen.md)
+
+## R09 开箱的首页入口
+
+从空工作空间验证了模型设置、第一份团队草稿的采用和承办人选择。实际组合、测试数据与界面对照见[W02 首次使用](../migrate-workbench-interface/evidence/first-work.md)。各发行方式的干净安装仍在 R09.1 单独验收。

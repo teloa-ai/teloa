@@ -33,6 +33,7 @@ test(
     const driver = async () => quote
     driver.answerQuestion = async (turn) => {
       assert.ok(turn.text.includes('货架盘点'))
+      assert.ok(turn.text.includes('库房登记簿'))
       questions++
       return '```json\n' + doc + '\n```'
     }
@@ -60,8 +61,62 @@ test(
     )
     const page = await session.newPage()
     page.setDefaultTimeout(14000)
-    await page.goto(f.base + '/')
-    await page.getByRole('link', { name: '搭建业务团队', exact: true }).click()
+    const formalTeams = async () =>
+      (await f.json('GET', '/api/teams')).teams.filter((team) => !team.isGeneral && !team.isExample)
+    await page.goto(f.base + '/#home')
+    const guide = page.getByRole('heading', { name: '从第一项工作开始' }).locator('..')
+    if (process.env.TELOA_UI_EVIDENCE) {
+      for (const [width, height, label] of [
+        [1360, 900, 'desktop'],
+        [390, 844, 'narrow'],
+      ]) {
+        await page.setViewportSize({ width, height })
+        await guide.screenshot({
+          path: join(process.env.TELOA_UI_EVIDENCE, 'current-first-work-' + label + '.png'),
+          animations: 'disabled',
+        })
+      }
+      await page.setViewportSize({ width: 1360, height: 900 })
+    }
+    await guide.getByRole('link', { name: '配置模型' }).click()
+    const mainModel = page.getByRole('combobox', { name: '工作空间默认模型', exact: true })
+    await mainModel.waitFor()
+    await page.getByRole('link', { name: '添加模型账号', exact: true }).click()
+    await page.getByRole('combobox', { name: /^类型/ }).selectOption('model')
+    assert.equal(await page.getByRole('combobox', { name: /^所属范围/ }).inputValue(), '')
+    await page.getByLabel('名称', { exact: true }).fill('开箱模型')
+    await page.getByLabel('模型标识', { exact: true }).fill('synthetic-first')
+    await page.getByLabel('服务地址', { exact: true }).fill('http://127.0.0.1:9/v1')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await page.getByRole('link', { name: '工作空间默认模型', exact: true }).click()
+    await mainModel.selectOption({ label: '开箱模型 · synthetic-first' })
+    await page.getByRole('button', { name: '保存修改', exact: true }).click()
+    await until(
+      () => f.json('GET', '/api/settings/models'),
+      (saved) =>
+        saved.choices.some(
+          (m) => m.id === saved.preferences.primaryId && m.model === 'synthetic-first',
+        ),
+      'primary model selected by the owner',
+    )
+    await page.goto(f.base + '/#home')
+    await guide.getByText('我想……', { exact: true }).click()
+    await guide.getByRole('link', { name: '查看团队的业务看板' }).click()
+    await page.locator('[data-team-directory]').waitFor()
+    await page.goBack()
+    await guide.getByText('交办第一件事', { exact: true }).click()
+    assert.equal(
+      await guide.getByRole('link', { name: 'Teloa 助手', exact: true }).getAttribute('href'),
+      '#assistant',
+    )
+    await guide.getByRole('link', { name: '选择员工' }).click()
+    await page
+      .locator('[data-team-directory]')
+      .getByRole('combobox', { name: '团队', exact: true })
+      .waitFor()
+    await page.goBack()
+    assert.equal((await formalTeams()).length, 0)
+    await guide.getByRole('link', { name: '请助手帮我搭建第一个团队' }).click()
     await page.getByLabel('草稿名称', { exact: true }).fill('库房工作团队')
     await page.getByRole('button', { name: '新建资源草稿' }).click()
     await page.getByLabel('希望团队完成什么工作？').waitFor()
@@ -91,11 +146,26 @@ test(
       action: 'revoke',
       version: credential.version,
     })
-    await page.getByLabel('希望团队完成什么工作？').fill('帮我设计货架盘点的团队。')
+    const goal = page.getByLabel('希望团队完成什么工作？')
+    await goal.fill('a'.repeat(16000))
+    await page.getByLabel('团队会用到哪些系统？（可选）').fill('库房登记簿')
+    assert.equal(
+      await page.getByRole('button', { name: '请助手起草', exact: true }).isDisabled(),
+      true,
+    )
+    await page.getByRole('alert').filter({ hasText: '16,000' }).waitFor()
+    assert.equal((await f.json('GET', root + '/questions')).items.length, 0)
+    await goal.fill('帮我设计货架盘点的团队。')
+    if (process.env.TELOA_UI_EVIDENCE)
+      await page.getByRole('region', { name: '请助手起草' }).screenshot({
+        path: join(process.env.TELOA_UI_EVIDENCE, 'current-first-team-questions.png'),
+        animations: 'disabled',
+      })
     await page.getByRole('button', { name: '请助手起草', exact: true }).click()
     await page.getByRole('button', { name: '重试', exact: true }).waitFor()
     const pending = (await f.json('GET', root + '/questions')).items
     assert.equal(pending.length, 1)
+    assert.ok(pending[0].instruction.includes('库房登记簿'))
     assert.equal(pending[0].state, 'not-started')
     assert.equal(questions, 0)
     await f.json('PUT', '/api/settings/models', {
@@ -112,6 +182,7 @@ test(
     )
     assert.equal((await f.json('GET', root)).source.kind, 'draft-answer')
     assert.equal(questions, 1)
+    assert.equal((await formalTeams()).length, 0)
     assert.equal((await f.json('GET', '/api/teams')).teams.length, 1)
     const other = await session.newPage()
     await other.goto(page.url())

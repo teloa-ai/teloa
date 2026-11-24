@@ -305,6 +305,11 @@ export default function TeamSettings({
           )}
           {error && <p role="alert">{error}</p>}
           {notice && <p role="status">{notice}</p>}
+          {notice && tab === 'accounts' && accountKind === 'model' && !team && (
+            <p>
+              <a href="#settings?section=models">{t('workspaceModel.primary')}</a>
+            </p>
+          )}
           <form onSubmit={save} className={css.card}>
             <label>
               {c('所属范围', 'Scope')}{' '}

@@ -18,7 +18,7 @@
 
 ## 3. 全量页面分批接入
 
-- [ ] 3.1 迁入[工作台 W01–W09](../../../docs/architecture/entrypoints/workbench-migration/work.md)，补齐目录、搜索、需要你、任务详情/交接、计划与历史、API 交付和草稿创建。在列表、详情和来源页交叉核对状态，重复提交无额外动作。[W01 全局搜索、返回原位与撤权](evidence/workspace-search.md) · [六项主导航和侧栏固定页](evidence/team-directory.md)
+- [ ] 3.1 迁入[工作台 W01–W09](../../../docs/architecture/entrypoints/workbench-migration/work.md)，补齐目录、搜索、需要你、任务详情/交接、计划与历史、API 交付和草稿创建。在列表、详情和来源页交叉核对状态，重复提交无额外动作。[W01 全局搜索、返回原位与撤权](evidence/workspace-search.md) · [六项主导航和侧栏固定页](evidence/team-directory.md) · [W02 首次使用与团队起草](evidence/first-work.md)
 - [ ] 3.2 迁入[对话 C01–C09](../../../docs/architecture/entrypoints/workbench-migration/conversations.md)，覆盖主聊、协作群、草拟回复、小窗/侧聊及文件、终端、语音转写和可见轨迹。核对目标切换、源权限、离线补读，以及慢终端与六标签页共享事件流。[C01 目录检索、定位和任务来源](evidence/conversation-directory.md) · [目录分组跨设备联验](evidence/dialogue-folders.md) · [普通对话改名和归档](evidence/conversation-management.md) · [员工单聊及项目成员入口](../integrate-community-backend/verification/employee-dialogues.md) · [C09 原群消息的私人回复草稿](evidence/group-reply-drafts.md) · [会话及执行诊断下载](evidence/conversation-diagnostics.md)
 - [ ] 3.3 迁入[项目、团队与员工 T01–T07](../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md)，在目录、详情、引用抽屉和个人偏好间完整往返。验证跨团队项目成员、不同团队员工身份、权限与配置不串用。[T03 目录、名册和同名员工](evidence/team-directory.md)
 - [ ] 3.4 迁入[业务 B01–B07](../../../docs/architecture/entrypoints/workbench-migration/business.md)及制作、导出、处置页。用不同字段和动作的团队定义检验通用渲染，分别核对来源明确撤回、查不到、重试、预览取消和查询失败。

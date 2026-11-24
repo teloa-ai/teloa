@@ -28,11 +28,17 @@ export function AssistantPanel({
   const { t } = useI18n(),
     write = useWorkbenchWrite(scope + draft.id, 'resource-draft')
   const [instruction, setInstruction] = useState(''),
+    [systems, setSystems] = useState(''),
     [question, choose] = useState<string>(),
     [selectedExcerpt, selectExcerpt] = useState<{ id: string; start: number }>(),
     [before, page] = useState<string>(),
     [tick, refresh] = useState(0)
   const root = '/api/resource-drafts/' + draft.id
+  const firstTeam = draft.origin === 'home' && !draft.targetTeamId
+  const brief =
+    firstTeam && systems.trim()
+      ? [instruction.trim(), t('firstWork.systems'), systems.trim()].join('\n\n')
+      : instruction.trim()
   const questions = useBusinessRead<{ items: Question[]; next: string | null }>(
     root + '/questions' + (before ? '?before=' + before : ''),
     tick + draft.revision,
@@ -60,7 +66,7 @@ export function AssistantPanel({
       root + '/questions',
       {
         expectedRevision: retry?.revision ?? draft.revision,
-        instruction: retry?.instruction ?? instruction.trim(),
+        instruction: retry?.instruction ?? brief,
       },
       'POST',
       retry?.requestId,
@@ -69,7 +75,10 @@ export function AssistantPanel({
     if (result) {
       page(undefined)
       choose(result.id)
-      if (!retry) setInstruction('')
+      if (!retry) {
+        setInstruction('')
+        setSystems('')
+      }
     }
   }
   async function use() {
@@ -105,7 +114,21 @@ export function AssistantPanel({
               onChange={(e) => setInstruction(e.target.value)}
             />
           </label>
-          <button type="submit" disabled={dirty || write.busy || !instruction.trim()}>
+          {firstTeam && (
+            <label>
+              {t('firstWork.systems')}
+              <textarea
+                value={systems}
+                maxLength={16000}
+                onChange={(e) => setSystems(e.target.value)}
+              />
+            </label>
+          )}
+          {brief.length > 16000 && <p role="alert">{t('firstWork.briefLimit')}</p>}
+          <button
+            type="submit"
+            disabled={dirty || write.busy || !instruction.trim() || brief.length > 16000}
+          >
             {t('resourceDraft.ask')}
           </button>
         </form>

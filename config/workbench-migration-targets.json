@@ -5,7 +5,14 @@
     "work-search/WorkspaceSearch.tsx",
     "team-directory/PinnedTeamPages.tsx"
   ],
-  "W02": ["work/WorkHome.tsx", "conversation/ConversationPane.tsx", "TeamExample.tsx"],
+  "W02": [
+    "work/WorkHome.tsx",
+    "work/FirstWork.tsx",
+    "conversation/ConversationPane.tsx",
+    "TeamExample.tsx",
+    "resource-drafts/AssistantPanel.tsx",
+    "models/WorkspaceModels.tsx"
+  ],
   "W03": ["work/AttentionPage.tsx", "conversation/approval/WorkApproval.tsx"],
   "W04": ["work/WorkDirectoryPage.tsx", "work/TaskList.tsx"],
   "W05": [

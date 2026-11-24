@@ -1,0 +1,24 @@
+# W02 首次使用与团队起草
+
+原版「继续工作」没有最近工作时，会显示对话图标、标题「从第一项工作开始」和一句提示。新工作台保留图标、标题、位置以及上方的助手输入框。首次使用的三步和「我想……」放在原提示所在处。已开始的工作仍在原列表显示。[原首页源码](../../../../packages/client/ui-workbench/src/client/WorkHome.tsx) · [产品开箱约定](../../../../docs/product/community-edition.md#62-开箱内容已定) · [意图和目的地](../../../../docs/product/user-workflows.md#31-我想)
+
+| Firefox 视口 | 原版空态                                                   | 新版空态                                                  |
+| ------------ | ---------------------------------------------------------- | --------------------------------------------------------- |
+| 1360 × 900   | [原桌面](skeleton-screens/original-first-work-desktop.png) | [新桌面](skeleton-screens/current-first-work-desktop.png) |
+| 390 × 844    | [原窄屏](skeleton-screens/original-first-work-narrow.png)  | [新窄屏](skeleton-screens/current-first-work-narrow.png)  |
+
+原版从 `61192a3b` 对应的工作台和空数据启动，两侧均从页面截取同一段空态。查看示例后，正式首页仍显示三步引导。
+
+## 三步各自办理到哪里
+
+1. **配置模型。** 从首页进入模型设置；没有可用账号时，点「添加模型账号」。用工作空间共享范围保存一条合成的本地模型连接，回到「工作空间默认模型」选择并保存。平台读回的模型就是刚添加的一条。此处验证账号和默认配置的保存，模型回复另有真实 DSH 验收。[模型设置](../../../../docs/teams/auxiliary-models.md) · [真实模型验收](../../establish-execution-skeleton/verification.md)
+2. **搭建团队。** 私人助手先取得用户填写的工作目标和可选系统名称。测试填写「货架盘点」和「库房登记簿」，检查申请和配对 Node 收到的内容。凭据失效时没有模型调用，重试沿用同一申请。查看建议、存为草稿、预览三个阶段均可单独核对。只有本人确认采用后才创建正式团队，重复取回采用回执保持同一个团队号。[问题表单](skeleton-screens/current-first-team-questions.png) · [从配置到采用的 Firefox 用例](../../../../tests/community/resource-drafts-browser.test.mjs) · [起草与采用说明](../../../../docs/teams/resource-drafts.md)
+3. **交办第一件事。** 可打开本人的 Teloa 助手主聊，或按员工列出各团队的承办人。打开入口会定位原对话，派活要由用户发起。员工链路分别核对了原名册、发送消息、从消息创建任务、按任务要求提交以及本人验收。首页在产生正式工作后恢复最近工作列表。[员工对话](../../../../tests/community/employee-dialogues.test.mjs) · [消息派活与验收](../../../../tests/community/dialogue-assignments.test.mjs)
+
+在十种产品语言的 Firefox 窄屏上核对三步的入口、本地化模型按钮、「我想……」里的十二个去处和页面宽度。另从空安装断网打开随发行提供的示例，再以同包新建正式团队，核对后者没有示例记录。[首页用例](../../../../tests/community/work-home.test.mjs) · [离线示例和同包另建](../../../../tests/community/team-example.test.mjs)
+
+## 本次复验
+
+- `pnpm test:resource-drafts` 构建社区版并通过 3 项。另从首页依次走到名册、发消息、按明确目标创建任务，连同草稿和交办用例共通过 6 项。
+- 首页、断网示例及消息交办组合通过 5 项。市场、工作空间主模型和员工模型的相邻用例通过 5 项。各组合有重叠用例，分别记录运行结果。
+- 工作台类型检查、`pnpm check:workbench-sources --row W02` 和 OpenSpec 全量严格校验通过。新生产包用两个桌面浏览器重测了首页首次可输入时间。[条件与样本](first-screen.md#首次引导接入后)

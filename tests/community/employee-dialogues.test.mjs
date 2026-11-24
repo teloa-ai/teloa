@@ -208,7 +208,14 @@ test(
     )
     const page = await context.newPage()
     page.setDefaultTimeout(12000)
-    await page.goto(f.base + '/#employees?team=' + a.team.id)
+    await page.goto(f.base + '/#home')
+    const first = page.locator('[data-teloa-home-briefing]')
+    await first.getByText('交办第一件事', { exact: true }).click()
+    await first.getByRole('link', { name: '选择员工', exact: true }).click()
+    await page
+      .locator('[data-directory-employee="' + a.employee.id + '"]')
+      .getByText(a.employee.name, { exact: true })
+      .click()
     const button = page.getByRole('button', { name: '与' + a.employee.name + '对话', exact: true })
     await button.click()
     const header = page
