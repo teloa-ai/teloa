@@ -8,6 +8,8 @@ export async function mcpActionTarget(t, inventoryToken, employeeToken) {
     calls = [],
     faults = new Map()
   let edition = 'initial'
+  let requests = 0
+  let toolCalls = 0
   let waiting
   const names = { write: 'Append.Note', lookup: 'Find_Note' }
   function definition(name, read) {
@@ -29,6 +31,7 @@ export async function mcpActionTarget(t, inventoryToken, employeeToken) {
     }
   }
   const server = createServer(async (req, res) => {
+    requests++
     const auth = req.headers.authorization
     const employee = auth === 'Bearer ' + employeeToken
     if (!employee && auth !== 'Bearer ' + inventoryToken) {
@@ -42,6 +45,7 @@ export async function mcpActionTarget(t, inventoryToken, employeeToken) {
     const parts = []
     for await (const part of req) parts.push(part)
     const msg = JSON.parse(Buffer.concat(parts))
+    if (msg.method === 'tools/call') toolCalls++
     const reply = (result) =>
       res
         .writeHead(200, { 'content-type': 'application/json' })
@@ -106,6 +110,8 @@ export async function mcpActionTarget(t, inventoryToken, employeeToken) {
       return { incoming: started.promise, release: released.resolve }
     },
     names,
+    requests: () => requests,
+    toolCalls: () => toolCalls,
     url: (path) => 'http://127.0.0.1:' + server.address().port + '/' + path,
     edition: (value) => {
       edition = value

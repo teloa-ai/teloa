@@ -9,6 +9,7 @@ import type { DirectoryOwner } from '../work/directory-data.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 import css from './McpConnectionView.module.css'
 import market from '../MarketPage.module.css'
+import { McpConnectionSettings } from './McpConnectionSettings.tsx'
 
 export const mcpToolsPath = (team: string, app: string) =>
   '/api/teams/' +
@@ -91,6 +92,7 @@ export function McpConnectionView({
 }) {
   const { t, locale } = useI18n(),
     [revision, setRevision] = useState(0)
+  const [settings, setSettings] = useState(false)
   const live = useMcpRevision(owner, team, app)
   const path = mcpToolsPath(team, app),
     read = useBusinessRead<McpInventoryView>(path, revision + live, true)
@@ -178,6 +180,14 @@ export function McpConnectionView({
             )}
             <div className={css.actions}>
               <button
+                className={css.btn}
+                type="button"
+                aria-expanded={settings}
+                onClick={() => setSettings(!settings)}
+              >
+                {t('mcp.setup.configure')}
+              </button>
+              <button
                 className={css.btn + ' ' + css.btnPrimary}
                 type="button"
                 disabled={
@@ -194,6 +204,19 @@ export function McpConnectionView({
                 {t('mcp.inventory.connection')}
               </a>
             </div>
+            {settings && (
+              <McpConnectionSettings
+                team={team}
+                app={app}
+                owner={owner}
+                title={row.title}
+                revision={revision + live}
+                done={() => {
+                  setSettings(false)
+                  setRevision((n) => n + 1)
+                }}
+              />
+            )}
             {write.error && (
               <p className={css.error} role="alert">
                 {write.error}

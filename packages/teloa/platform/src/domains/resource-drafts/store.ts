@@ -39,14 +39,49 @@ export async function listDrafts(
   owner: TeamScope,
   team: string | null,
   before: string | null,
+  market: { resource: string; history: boolean } | null = null,
 ) {
   if (team && team !== 'new') await requireFormalTeam(c, owner, team)
+  const cursor = draftCursor(before)
+  const scope =
+    "workspace_id=$1 AND owner_id=$2 AND ($3::text IS NULL OR $3='new' AND target_team IS NULL OR target_team::text=$3)"
+  if (market) {
+    const app =
+      market.resource === 'remote-mcp'
+        ? { kind: 'application', definition: { transport: 'mcp', mcpTransport: 'streamable-http' } }
+        : { kind: 'application' }
+    const rows = (
+      await c.query<{ item: ResourceDraftSummary; total: number }>(
+        `
+      WITH matches AS (
+        SELECT ${fields},team_resource_drafts.position AS sort_key,count(*) OVER()::integer AS total FROM team_resource_drafts
+        WHERE ${scope} AND (status<>'draft')=$5 AND
+          COALESCE((CASE WHEN pg_input_is_valid(document,'jsonb') THEN document::jsonb END) @> $6::jsonb,false)=$7
+      )
+      SELECT to_jsonb(matches)-'sort_key'-'total' AS item,total FROM matches
+      WHERE ($4::bigint IS NULL OR sort_key<$4) ORDER BY sort_key DESC LIMIT 51`,
+        [
+          owner.workspace.id,
+          owner.userId,
+          team,
+          cursor,
+          market.history,
+          JSON.stringify({ format: 'teloa.team/v1', resources: [app] }),
+          market.resource !== 'other-template',
+        ],
+      )
+    ).rows
+    return {
+      items: rows.slice(0, 50).map((row) => row.item),
+      next: rows.length > 50 ? rows[49]!.item.position : null,
+      total: rows[0]?.total ?? 0,
+    }
+  }
   const rows = (
     await c.query<ResourceDraftSummary>(
-      `SELECT ${fields} FROM team_resource_drafts WHERE workspace_id=$1 AND owner_id=$2
-    AND ($3::text IS NULL OR $3='new' AND target_team IS NULL OR target_team::text=$3) AND ($4::bigint IS NULL OR position<$4)
+      `SELECT ${fields} FROM team_resource_drafts WHERE ${scope} AND ($4::bigint IS NULL OR position<$4)
     ORDER BY team_resource_drafts.position DESC LIMIT 51`,
-      [owner.workspace.id, owner.userId, team, draftCursor(before)],
+      [owner.workspace.id, owner.userId, team, cursor],
     )
   ).rows
   return { items: rows.slice(0, 50), next: rows.length > 50 ? rows[49]!.position : null }

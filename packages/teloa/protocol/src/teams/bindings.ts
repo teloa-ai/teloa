@@ -14,6 +14,7 @@ const endpoint = z.url().refine((raw) => {
     ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password && !u.search && !u.hash
   )
 }, 'Use an HTTP endpoint without embedded credentials')
+export const connectionSettings = z.strictObject({ url: endpoint, secret: secretSource })
 export const accountDescriptor = z.discriminatedUnion('kind', [
   z.strictObject({
     ...named,
@@ -34,7 +35,7 @@ export const accountDescriptor = z.discriminatedUnion('kind', [
   z.strictObject({
     ...named,
     kind: z.literal('connection'),
-    settings: z.strictObject({ url: endpoint, secret: secretSource }),
+    settings: connectionSettings,
   }),
   z.strictObject({
     ...named,

@@ -41,8 +41,17 @@ export const resourceDraftsPlugin = {
     }
     ctx.http.route(ctx, 'GET', root, async ({ request, url }) => {
       const owner = await ownerOf(request, url)
+      const resource = url.searchParams.get('resource')
+      if (resource && !['remote-mcp', 'application-template', 'other-template'].includes(resource))
+        throw new HttpError(400, 'invalid_draft_filter')
       return ctx.database.transaction((c) =>
-        listDrafts(c, owner, url.searchParams.get('team'), url.searchParams.get('before')),
+        listDrafts(
+          c,
+          owner,
+          url.searchParams.get('team'),
+          url.searchParams.get('before'),
+          resource ? { resource, history: url.searchParams.get('phase') === 'history' } : null,
+        ),
       )
     })
     ctx.http.route(ctx, 'POST', root, async ({ request, url }) => {

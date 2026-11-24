@@ -925,6 +925,9 @@ const migrations = [
     JOIN team_employees p ON p.id=b.employee_id AND p.team_id=b.team_id JOIN business_record_index r ON a.record_id=r.id AND r.team_id=b.team_id
     CROSS JOIN LATERAL(SELECT EXISTS(SELECT 1 FROM business_record_grants rg WHERE rg.team_id=b.team_id AND rg.employee_id=p.id
       AND rg.record_type_id=r.record_type_id AND (rg.source_id IS NULL OR rg.source_id=r.source_id) AND rg.revoked_at IS NULL) AS record_readable) access;`,
+  `CREATE TABLE team_mcp_connection_requests (
+      application_id uuid NOT NULL REFERENCES team_resources,request_id uuid NOT NULL,owner_id uuid NOT NULL REFERENCES deployment_users,
+      input_digest text NOT NULL,connection_id uuid REFERENCES team_accounts,PRIMARY KEY(application_id,request_id));`,
 ]
 
 export async function migrate(client: PoolClient) {

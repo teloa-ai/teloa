@@ -14,6 +14,7 @@ import {
   sha256,
 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { mountMcpConnection, requireMcpOwner } from './connection.ts'
 import {
   checkIdentity,
   mcpCredentialSource,
@@ -103,9 +104,10 @@ export const mcpToolsPlugin = {
     nodes: { required: false },
   },
   apply(ctx: Context, options: { key?: KeyObject }) {
+    mountMcpConnection(ctx)
     const path = '/api/teams/:team/applications/:app/mcp-tools'
-    ctx.http.route(ctx, 'GET', '/api/mcp-applications', async ({ request }) => {
-      const owner = await ctx.identity.require(request)
+    ctx.http.route(ctx, 'GET', '/api/mcp-applications', async ({ request, url }) => {
+      const owner = await requireMcpOwner(ctx, request, url)
       const { rows } = await ctx.database.pool.query(
         `SELECT t.id AS "teamId",t.name AS "teamName",r.id AS "applicationId",v.definition->>'title' AS title
         FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id JOIN team_resources r ON r.team_id=t.id JOIN team_versions v ON r.version_id=v.id
@@ -116,14 +118,14 @@ export const mcpToolsPlugin = {
       )
       return { items: rows }
     })
-    ctx.http.route(ctx, 'GET', path, async ({ request, params }) => {
-      const owner = await ctx.identity.require(request)
+    ctx.http.route(ctx, 'GET', path, async ({ request, params, url }) => {
+      const owner = await requireMcpOwner(ctx, request, url)
       return ctx.database.transaction((c) =>
         viewInventory(ctx, c, owner, params.team!, params.app!),
       )
     })
-    ctx.http.route(ctx, 'POST', path + '/checks', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', path + '/checks', async ({ request, params, url }) => {
+      const owner = await requireMcpOwner(ctx, request, url),
         input = z.strictObject({ requestId: z.uuid() }).safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_mcp_check')
       if (!options.key) throw new HttpError(503, 'node_identity_unavailable')

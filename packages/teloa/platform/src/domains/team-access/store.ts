@@ -14,6 +14,7 @@ import type { TeamResources, Adopted } from '../resources/index.ts'
 import type { WorkspaceModelSettings } from '../models/index.ts'
 import { configurePlanSchedule } from '../plan-schedules/index.ts'
 import { observedMcpGrant } from '../mcp-tools/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 
 type Kind = AccountDescriptor['kind'] | 'program'
 function required(r: TeamResource, connectedMcp = false): Kind[] {
@@ -73,23 +74,24 @@ export class TeamAccess {
     this.isOnline = online
   }
   async addAccount(owner: TeamScope, input: AccountDescriptor) {
-    return this.db.transaction(async (client) => {
-      if (input.teamId) await requireFormalTeam(client, owner, input.teamId)
-      const secret = input.settings.secret
-      if (secret.mode === 'platform') {
-        const allowed = await client.query(
-          'SELECT 1 FROM bindable_credentials WHERE id=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL FOR SHARE',
-          [secret.credentialId, owner.workspace.id, input.teamId],
-        )
-        if (!allowed.rowCount) throw new HttpError(403, 'credential_scope_rejected')
-      }
-      const id = randomUUID()
-      await client.query(
-        'INSERT INTO team_accounts(id,workspace_id,team_id,kind,name,settings) VALUES($1,$2,$3,$4,$5,$6)',
-        [id, owner.workspace.id, input.teamId, input.kind, input.name, input.settings],
+    return this.db.transaction((client) => this.addAccountIn(client, owner, input))
+  }
+  async addAccountIn(client: PoolClient, owner: TeamScope, input: AccountDescriptor) {
+    if (input.teamId) await requireFormalTeam(client, owner, input.teamId)
+    const secret = input.settings.secret
+    if (secret.mode === 'platform') {
+      const allowed = await client.query(
+        'SELECT 1 FROM bindable_credentials WHERE id=$1 AND workspace_id=$2 AND (team_id IS NULL OR team_id=$3) AND revoked_at IS NULL FOR SHARE',
+        [secret.credentialId, owner.workspace.id, input.teamId],
       )
-      return { id, ...input, active: true }
-    })
+      if (!allowed.rowCount) throw new HttpError(403, 'credential_scope_rejected')
+    }
+    const id = randomUUID()
+    await client.query(
+      'INSERT INTO team_accounts(id,workspace_id,team_id,kind,name,settings) VALUES($1,$2,$3,$4,$5,$6)',
+      [id, owner.workspace.id, input.teamId, input.kind, input.name, input.settings],
+    )
+    return { id, ...input, active: true }
   }
   async accounts(owner: TeamScope, teamId: string) {
     return this.db.transaction(async (client) => {
@@ -180,37 +182,53 @@ export class TeamAccess {
     return row.definition
   }
   async bind(owner: TeamScope, teamId: string, id: string, kind: Kind, accountId: string | null) {
-    return this.db.transaction(async (client) => {
-      await requireFormalTeam(client, owner, teamId)
-      const r = await this.resource(client, owner, teamId, id)
-      if (!required(r, kind === 'connection').includes(kind))
-        throw new HttpError(409, 'incompatible_binding')
-      if (accountId === null) {
-        if (kind !== 'model') throw new HttpError(409, 'incompatible_binding')
-        await client.query(
-          "DELETE FROM team_resource_bindings WHERE resource_id=$1 AND kind='model'",
-          [id],
-        )
-        return { resourceId: id, kind, accountId }
-      }
+    return this.db.transaction((client) => this.bindIn(client, owner, teamId, id, kind, accountId))
+  }
+  async bindIn(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    id: string,
+    kind: Kind,
+    accountId: string | null,
+  ) {
+    await requireFormalTeam(client, owner, teamId)
+    const r = await this.resource(client, owner, teamId, id)
+    if (!required(r, kind === 'connection').includes(kind))
+      throw new HttpError(409, 'incompatible_binding')
+    const mcp =
+      r.kind === 'application' && r.definition.transport === 'mcp' && kind === 'connection'
+    if (accountId !== null) {
       const account = await this.activeAccount(client, owner, teamId, accountId)
       if (account.kind !== kind) throw new HttpError(409, 'incompatible_binding')
-      if (r.kind === 'application' && r.definition.transport === 'mcp' && kind === 'connection') {
-        await client.query(
-          'UPDATE employee_tool_grants SET revoked_at=clock_timestamp() WHERE application_id=$1 AND revoked_at IS NULL AND mcp_connection_id IS DISTINCT FROM $2::uuid',
-          [id, accountId],
-        )
-        await client.query(
-          'DELETE FROM team_mcp_catalogs WHERE application_id=$1 AND connection_id<>$2',
-          [id, accountId],
-        )
-      }
+    } else if (kind !== 'model' && !mcp) throw new HttpError(409, 'incompatible_binding')
+    if (mcp) {
       await client.query(
-        'INSERT INTO team_resource_bindings(resource_id,kind,account_id) VALUES($1,$2,$3) ON CONFLICT(resource_id,kind) DO UPDATE SET account_id=EXCLUDED.account_id',
-        [id, kind, accountId],
+        'UPDATE employee_tool_grants SET revoked_at=clock_timestamp() WHERE application_id=$1 AND revoked_at IS NULL AND ($2::uuid IS NULL OR mcp_connection_id IS DISTINCT FROM $2)',
+        [id, accountId],
       )
+      await client.query(
+        'DELETE FROM team_mcp_catalogs WHERE application_id=$1 AND connection_id IS DISTINCT FROM $2::uuid',
+        [id, accountId],
+      )
+      await appendWorkbenchChange(client, owner.workspace.id, {
+        kind: 'mcpCatalogChanged',
+        teamId,
+        applicationId: id,
+      })
+    }
+    if (accountId === null) {
+      await client.query('DELETE FROM team_resource_bindings WHERE resource_id=$1 AND kind=$2', [
+        id,
+        kind,
+      ])
       return { resourceId: id, kind, accountId }
-    })
+    }
+    await client.query(
+      'INSERT INTO team_resource_bindings(resource_id,kind,account_id) VALUES($1,$2,$3) ON CONFLICT(resource_id,kind) DO UPDATE SET account_id=EXCLUDED.account_id',
+      [id, kind, accountId],
+    )
+    return { resourceId: id, kind, accountId }
   }
   private async inspect(client: PoolClient, owner: TeamScope, teamId: string) {
     await requireTeam(client, owner, teamId)
@@ -480,7 +498,7 @@ export class TeamAccess {
         AND (mcp_connection_id IS DISTINCT FROM $5::uuid OR mcp_node_id IS DISTINCT FROM $6::uuid OR mcp_tool_digest IS DISTINCT FROM $7)`,
           [employee, application, accountId, tool, mcp.connectionId, mcp.nodeId, mcp.digest],
         )
-      return (
+      const grant = (
         await client.query<{ id: string }>(
           `INSERT INTO employee_tool_grants(id,employee_id,application_id,account_id,tool,mcp_connection_id,mcp_node_id,mcp_tool_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
     ON CONFLICT(employee_id,application_id,account_id,tool) WHERE revoked_at IS NULL DO UPDATE SET tool=EXCLUDED.tool RETURNING id`,
@@ -496,16 +514,33 @@ export class TeamAccess {
           ],
         )
       ).rows[0]!
+      if (mcp)
+        await appendWorkbenchChange(client, owner.workspace.id, {
+          kind: 'mcpCatalogChanged',
+          teamId,
+          applicationId: application,
+        })
+      return grant
     })
   }
   async revoke(owner: TeamScope, teamId: string, employee: string, id: string) {
     return this.db.transaction(async (client) => {
       await requireTeam(client, owner, teamId)
-      const updated = await client.query(
-        'UPDATE employee_tool_grants g SET revoked_at=COALESCE(revoked_at,now()) FROM team_employees e WHERE g.id::text=$1 AND g.employee_id=e.id AND e.id::text=$2 AND e.team_id=$3',
+      const updated = await client.query<{
+        application_id: string
+        mcp_connection_id: string | null
+      }>(
+        'UPDATE employee_tool_grants g SET revoked_at=COALESCE(revoked_at,now()) FROM team_employees e WHERE g.id::text=$1 AND g.employee_id=e.id AND e.id::text=$2 AND e.team_id=$3 RETURNING g.application_id,g.mcp_connection_id',
         [id, employee, teamId],
       )
       if (!updated.rowCount) throw new HttpError(404, 'grant_missing')
+      const grant = updated.rows[0]!
+      if (grant.mcp_connection_id)
+        await appendWorkbenchChange(client, owner.workspace.id, {
+          kind: 'mcpCatalogChanged',
+          teamId,
+          applicationId: grant.application_id,
+        })
       return { id, revoked: true }
     })
   }
@@ -585,4 +620,3 @@ export class TeamAccess {
     }
   }
 }
-import { appendWorkbenchChange } from '../events/index.ts'

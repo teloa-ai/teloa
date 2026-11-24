@@ -21,6 +21,7 @@ import { MarketModuleNavigation } from './MarketModuleNavigation.tsx'
 import { AtomicSkillImport } from './skills/AtomicSkillImport.tsx'
 import { LocalSkillDetails } from './skills/LocalSkillDetails.tsx'
 import { McpConnectionView, mcpLink } from './applications/McpConnectionView.tsx'
+import { CustomMcpAppEntry } from './applications/CustomMcpAppEntry.tsx'
 import type { TeamMcpApplication } from '@teloa/protocol'
 import { useBusinessRead } from './business/read.tsx'
 import {
@@ -80,6 +81,11 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
   const localSkill = route.get('localSkill')
   const mcpTeam = route.get('mcpTeam'),
     mcpApp = route.get('mcpApplication')
+  function openMcpCreator() {
+    const params = directoryQuery(route)
+    params.set('createMcp', '1')
+    location.hash = marketLink(params)
+  }
   const installedMcp = useBusinessRead<{ items: TeamMcpApplication[] }>(
     kind === 'apps' || kind === 'all' ? '/api/mcp-applications' : null,
     refresh,
@@ -610,12 +616,20 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                   >
                     {t('market.import.skill')}
                   </button>
+                  <button type="button" onClick={() => fromImportMenu(openMcpCreator)}>
+                    {t('market.apps.createApp')}
+                  </button>
                 </div>
               </details>
               {kind === 'apps' && (
-                <button type="button" onClick={() => setImportingSkill('apps')}>
-                  {t('market.apps.importSkill')}
-                </button>
+                <>
+                  <button type="button" onClick={openMcpCreator}>
+                    {t('market.apps.createApp')}
+                  </button>
+                  <button type="button" onClick={() => setImportingSkill('apps')}>
+                    {t('market.apps.importSkill')}
+                  </button>
+                </>
               )}
               {importingSkill && (
                 <AtomicSkillImport
@@ -839,6 +853,19 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               app={mcpApp}
               owner={owner}
               back={marketLink(directoryQuery(route))}
+            />
+          )}
+          {route.get('createMcp') === '1' && (
+            <CustomMcpAppEntry
+              teams={teams.filter((team) => !team.isExample)}
+              scope={owner.sessionId + ':' + owner.workspace.id}
+              close={() => {
+                location.hash = marketLink(directoryQuery(route))
+              }}
+              created={(team, app) => {
+                setRefresh((n) => n + 1)
+                location.hash = mcpLink(team, app, directoryQuery(route))
+              }}
             />
           )}
         </div>

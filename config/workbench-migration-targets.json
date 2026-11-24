@@ -95,12 +95,20 @@
   "M02": ["TeamMarket.tsx", "IndustryResourceBrowser.tsx"],
   "M03": ["IndustryResourceBrowser.tsx", "TeamDirectory.tsx"],
   "M04": [
+    "applications/CustomMcpAppEntry.tsx",
+    "applications/ApplicationDrafts.tsx",
+    "applications/McpAppDescription.tsx",
+    "applications/McpConnectionSettings.tsx",
     "applications/McpConnectionView.tsx",
     "skills/AtomicSkillImport.tsx",
     "skills/LocalSkillDetails.tsx",
     "skills/LocalSkillAdoption.tsx"
   ],
-  "M05": ["IndustryExport.tsx", "resource-drafts/TeamAuthoring.tsx"],
+  "M05": [
+    "IndustryExport.tsx",
+    "resource-drafts/TeamAuthoring.tsx",
+    "applications/TemplateDraftPreview.tsx"
+  ],
   "M06": [],
   "M07": ["market-reviews/PublicationReviews.tsx", "market-reviews/MarketReviews.tsx"],
   "S01": ["guest.tsx", "AccountDialog.tsx"],
