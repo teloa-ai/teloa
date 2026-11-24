@@ -111,6 +111,8 @@ Codex 与 Claude 共用 `.agents/skills/openspec-*`；`.claude/skills` 内对应
 
 ## 5. 验证、归档和提交
 
+社区版可运行 `pnpm test:community` 复验当前目录中的常规契约与工作台操作。正式安装在发行镜像就绪后复验，两种模式共用一个测试入口。[运行入口](../tests/community/run-suite.mjs) · [CI 配置](../.github/workflows/ci.yml)
+
 格式与代码规则使用 Prettier 和 ESLint；本地执行 `pnpm check:quality` 检查工作区改动，比较已提交的分支改动时指定 `--base <ref>`。检查读取工作区内容，提交时应保持暂存内容与验证结果一致。全量审计、修复与 CI 范围见 [A6 编码质量工具](architecture/foundation/a6-code-quality-tooling.md)。这些检查不代替类型检查与行为测试。
 
 按变更范围运行检查，命令以当前 `package.json`、README 和受影响包为准。接口修改同步契约、客户端和后端测试；纯文档与工具配置修改检查结构、规则注入、链接和差异即可，不用运行无关的产品完整测试。

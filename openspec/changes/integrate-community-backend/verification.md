@@ -555,3 +555,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## 归档期间的计划回调 · 2026-11-24
 
 [触发步骤、数据库记录和浏览器结果](../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#团队归档时点与群消息范围)
+
+## R09 全部社区测试的 CI 入口 · 2026-11-24
+
+新增的社区用例随目录自动纳入分片，两个正式安装用例使用当前发行镜像。[本机验证、命令和设备条件](verification/community-suite.md)

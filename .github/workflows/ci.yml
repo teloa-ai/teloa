@@ -88,7 +88,7 @@ jobs:
       - name: Match the pinned workbench sources to the independent browser build
         if: matrix.suite == 'checks'
         run: |
-          node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/community-build-output.test.mjs
+          node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/community-build-output.test.mjs scripts/tests/community-suite.test.mjs
           pnpm check:workbench-sources
       - name: Verify independent platform sessions and module lifecycle
         if: matrix.suite == 'checks'
@@ -142,86 +142,9 @@ jobs:
         if: matrix.suite == 'bindings'
         timeout-minutes: 25
         run: node --test --test-shard=${{ matrix.shard }}/4 --test-concurrency=2 --test-timeout=180000 packages/client/ui-workbench/tests/*.test.ts packages/client/ui-workbench/tests/*.test.mjs
-      - name: Verify owner display settings across browsers and in an open terminal
-        if: matrix.suite == 'bindings' && matrix.shard == 1
-        run: pnpm test:workbench-display
-      - name: Verify keyboard edits, cross-tab conflicts and real workbench commands
-        if: matrix.suite == 'bindings' && matrix.shard == 1
-        run: pnpm test:workbench-shortcuts
-      - name: Complete the five daily workflows with keyboard input
-        if: matrix.suite == 'bindings' && matrix.shard == 1
-        run: node --test tests/community/daily-work-keyboard.test.mjs
-      - name: Sign in, stream replies and recover across community workbench tabs
-        if: matrix.suite == 'bindings' && matrix.shard == 1
-        run: node --test --test-concurrency=2 tests/community/workbench-login.test.mjs tests/community/workbench-chat.test.mjs tests/community/diagnostic-copy.test.mjs tests/community/component-status.test.mjs
-      - name: Prepare independent teams from the market and verify their grants in Firefox
-        if: matrix.suite == 'bindings' && matrix.shard == 2
-        run: pnpm test:team-preparation
-      - name: Check source-scoped dashboard drilldowns and pinned evidence in Firefox
-        if: matrix.suite == 'bindings' && matrix.shard == 2
-        run: pnpm test:business-data
-      - name: Check material editions, scoped access and independent team package transfer in Firefox
-        if: matrix.suite == 'bindings' && matrix.shard == 3
-        run: pnpm test:materials
-      - name: Exercise private, employee and project memory through paired Nodes and Firefox
-        if: matrix.suite == 'bindings' && matrix.shard == 3
-        run: pnpm test:memory
-      - name: Verify platform model calls, usage receipts, memory extraction and briefing delivery
-        if: matrix.suite == 'bindings' && matrix.shard == 2
-        run: pnpm test:auxiliary-models
-      - name: Verify model selection and credential scope with the fixed DSH engine
-        if: matrix.suite == 'bindings' && matrix.shard == 2
-        run: pnpm test:execution-models
-      - name: Exercise environment selection and private assistant tools with the fixed engine
-        if: matrix.suite == 'bindings' && matrix.shard == 4
-        run: pnpm test:conversation-environments
-      - name: Verify project leadership and membership changes in Firefox
-        if: matrix.suite == 'bindings' && matrix.shard == 1
-        run: pnpm test:projects
-      - name: Verify versioned cross-team handoffs through an independent Node and Firefox
-        if: matrix.suite == 'bindings' && matrix.shard == 1
-        run: pnpm test:handoffs
-      - name: Verify group history, scoped employee context and private reply review
-        if: matrix.suite == 'bindings' && matrix.shard == 3
-        run: pnpm test:groups
-      - name: Exercise assigned employee execution and review across a Worker restart
-        if: matrix.suite == 'bindings' && matrix.shard == 1
-        run: pnpm test:team-work
-      - name: Verify team application approvals and independent ticket read-back in Firefox
-        if: matrix.suite == 'bindings' && matrix.shard == 2
-        run: pnpm test:work-actions
-      - name: Pause running background work and resume from the stored checkpoint
-        if: matrix.suite == 'bindings' && matrix.shard == 3
-        run: pnpm test:background-control
-
-      - name: Verify assignment and plan limits
-        if: matrix.suite == 'bindings' && matrix.shard == 4
-        run: pnpm test:work-quotas
-
-      - name: Verify task and plan directories
-        if: matrix.suite == 'bindings' && matrix.shard == 3
-        run: pnpm test:work-directory
-      - name: Verify workspace search, browser navigation and revoked results
-        if: matrix.suite == 'bindings' && matrix.shard == 3
-        run: pnpm test:workspace-search
-      - name: Browse team rosters and reopen pinned team pages across tabs
-        if: matrix.suite == 'bindings' && matrix.shard == 3
-        run: pnpm test:team-directory
-      - name: Verify offline conversation search, folders, renaming and archive recovery
-        if: matrix.suite == 'bindings' && matrix.shard == 2
-        run: pnpm test:conversation-directory
-      - name: Verify employee conversations and tasks assigned from a message
-        if: matrix.suite == 'bindings' && matrix.shard == 2
-        run: pnpm test:employee-dialogues
-      - name: Verify calendar plans through the workbench, Temporal and a team Node
-        if: matrix.suite == 'bindings' && matrix.shard == 4
-        run: pnpm test:scheduled-plans
-      - name: Verify accepted reports and evidence follow-ups against dashboard drilldowns
-        if: matrix.suite == 'bindings' && matrix.shard == 4
-        run: pnpm test:report-follow-up
-      - name: Open a bundled example offline and adopt its package into a separate team
-        if: matrix.suite == 'bindings' && matrix.shard == 2
-        run: pnpm test:team-example
+      - name: Run community contracts and workbench flows from the test directory
+        if: matrix.suite == 'bindings'
+        run: pnpm test:community --shard=${{ matrix.shard }}/4
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.suite == 'bindings' && matrix.shard == 1
         env:
@@ -235,7 +158,7 @@ jobs:
           pnpm test:team-environments
           pnpm test:private-source
           node tests/community/example/release.mjs
-          node --test tests/community/native-installation.test.mjs
+          node tests/community/run-suite.mjs --installers
           pnpm test:community-recovery
       - name: Configure Docker socket for isolated tests
         if: matrix.suite != 'bindings'
