@@ -7,6 +7,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 test('reading the primary assistant does not create it; backward and forward history retain the same scoped message IDs', async (t) => {
   const { json, api, ctx } = await protocolFixture(t, { pairAssistant: false })
@@ -272,9 +273,10 @@ test(
       for (const [locale, show, launch, title] of versions) {
         const context = await browser.newContext({ locale, viewport: { width: 1280, height: 900 } })
         try {
-          await context.request.post(f.base + '/api/session/login', {
+          const login = await context.request.post(f.base + '/api/session/login', {
             data: { password: 'synthetic owner' },
           })
+          assert.equal(login.status(), 200, locale)
           const page = await context.newPage()
           page.setDefaultTimeout(10000)
           await page.goto(f.base + '/#attention')
@@ -283,14 +285,11 @@ test(
             .locator('[data-assistant-companion]')
             .getByRole('button', { name: launch, exact: true })
           if (locale === 'en') {
-            await entry.hover()
-            await page.mouse.down()
+            await pressMouseOn(page, entry)
             await page.mouse.move(8, 8)
             await page.mouse.up()
             assert.equal(await page.locator('[data-assistant-mini-chat]').count(), 0)
-            await entry.hover()
-            const before = await entry.boundingBox()
-            await page.mouse.down()
+            const before = await pressMouseOn(page, entry)
             await page.setViewportSize({ width: 1440, height: 900 })
             await page.waitForFunction(
               ({ label, x }) => {

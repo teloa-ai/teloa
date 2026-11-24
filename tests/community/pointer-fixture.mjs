@@ -1,3 +1,43 @@
+import { until } from './compose-project.mjs'
+
+/** Move or resize only after the requested control received a native primary press. */
+export async function pressMouseOn(page, control) {
+  return until(
+    async () => {
+      await control.hover()
+      const hit = await control.evaluateHandle((element) => {
+        const result = { bounds: null }
+        element.ownerDocument.addEventListener(
+          'pointerdown',
+          (event) => {
+            if (
+              event.isTrusted &&
+              event.isPrimary &&
+              event.button === 0 &&
+              element.contains(event.target)
+            ) {
+              result.bounds = element.getBoundingClientRect().toJSON()
+            }
+          },
+          { capture: true, once: true },
+        )
+        return result
+      })
+      await page.mouse.down()
+      const bounds = await hit.evaluate((result) => result.bounds)
+      await hit.dispose()
+      if (!bounds) {
+        await page.mouse.move(0, 0)
+        await page.mouse.up()
+      }
+      return bounds
+    },
+    Boolean,
+    'native primary press on the intended control',
+    10000,
+  )
+}
+
 /** Finish a real mouse click after the data that can move its target has been painted. */
 export async function clickDuringUpdate(page, target, update) {
   await target.hover()
