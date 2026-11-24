@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import type { AuxiliaryPurpose, AuxiliaryReceipt, ModelConfiguration } from '@teloa/protocol'
@@ -277,7 +278,18 @@ export class AuxiliaryModels {
       maxTokens,
       signal,
     })
-    await this.ctx.database.transaction((c) => this.settle(c, job.id, attempt, answer))
+    // The provider has already answered. Retry only a database transaction PostgreSQL
+    // explicitly rolled back, using the same attempt and receipt on every try.
+    for (let retries = 0; ; retries++) {
+      try {
+        await this.ctx.database.transaction((c) => this.settle(c, job.id, attempt, answer))
+        return
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException)?.code
+        if (retries >= 2 || (code !== '40P01' && code !== '40001')) throw error
+        await delay(25 * (retries + 1))
+      }
+    }
   }
   async recover() {
     await this.ctx.database.transaction(async (c) => {

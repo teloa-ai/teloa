@@ -93,6 +93,20 @@ test(
     const title = send('title', result.messages[0].id),
       next = send('suggestions', result.messages[1].id)
     const write = async (p) => json('POST', path + '/assistance', p)
+    // PostgreSQL rolls back the publication and meter update together. A sequence survives
+    // the rollback so only the first two writes of the received title fail.
+    await ctx.database.pool.query(`CREATE SEQUENCE receipt_commit_attempt;
+      CREATE FUNCTION interrupt_title_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+      DECLARE ordinal bigint;
+      BEGIN
+        ordinal := nextval('receipt_commit_attempt');
+        IF ordinal=1 THEN RAISE EXCEPTION 'synthetic deadlock' USING ERRCODE='40P01'; END IF;
+        IF ordinal=2 THEN RAISE EXCEPTION 'synthetic serialization conflict' USING ERRCODE='40001'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER interrupt_title BEFORE UPDATE OF status ON auxiliary_jobs
+        FOR EACH ROW WHEN (OLD.status='running' AND NEW.status='completed' AND NEW.purpose='title')
+        EXECUTE FUNCTION interrupt_title_receipt();`)
     const job = await write(title)
     const state = async (p, id) =>
       until(
@@ -101,6 +115,11 @@ test(
         'auxiliary ' + p,
       )
     assert.equal((await state('title', job.id)).status, 'completed')
+    assert.equal(
+      (await ctx.database.pool.query('SELECT last_value::int AS count FROM receipt_commit_attempt'))
+        .rows[0].count,
+      3,
+    )
     assert.equal((await write(title)).id, job.id)
     assert.equal((await write({ ...title, requestId: randomUUID() })).id, job.id)
     assert.equal(
