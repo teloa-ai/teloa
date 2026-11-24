@@ -551,3 +551,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R06 消息选段与本人资料目录 · 2026-11-24
 
 对同文的单聊和群消息分别核对来源、所选正文、目录版本、重复提交和团队采用后的可见范围。[跨接口与工作台复验](../migrate-workbench-interface/evidence/message-materials.md)
+
+## 归档期间的计划回调 · 2026-11-24
+
+[触发步骤、数据库记录和浏览器结果](../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#团队归档时点与群消息范围)

@@ -105,7 +105,31 @@ test(
     await page.getByRole('button', { name: '添加记忆' }).click()
     await dialog.getByRole('combobox', { name: '记忆依据' }).selectOption('message')
     await dialog.getByRole('combobox', { name: '来源消息' }).selectOption(messages[0].id)
-    await dialog.getByRole('button', { name: '从依据提炼记忆' }).click()
+    // Refresh the private source between pointerdown and pointerup, after the user picked the message.
+    const extract = dialog.getByRole('button', { name: '从依据提炼记忆' })
+    const original = await extract.elementHandle()
+    const entered = Promise.withResolvers(),
+      resume = Promise.withResolvers()
+    await page.route('**/api/memories/private/self/message-sources*', async (route) => {
+      entered.resolve()
+      await resume.promise
+      await route.continue().catch(() => {})
+    })
+    const bounds = await extract.boundingBox()
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+    await page.mouse.down()
+    await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+    try {
+      await entered.promise
+      assert.ok(await original.evaluate((el) => el.isConnected))
+      assert.equal(
+        await dialog.getByRole('combobox', { name: '来源消息' }).locator('option').count(),
+        1,
+      )
+      await page.mouse.up()
+    } finally {
+      resume.resolve()
+    }
     await page.getByText('合成偏好', { exact: true }).waitFor()
     const notes = (await json('GET', '/api/memories/private/self')).items
     assert.deepEqual(notes[0].evidence, [

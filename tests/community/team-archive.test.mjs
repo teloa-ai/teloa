@@ -309,13 +309,22 @@ test(
       json('POST', root + '/lifecycle', { requestId: randomUUID(), expectedRevision, action })
     const occurrences = () => json('GET', root + '/plans/' + plan + '/occurrences')
     await decide(0, 'archive')
-    const then = new Date().toISOString(),
+    // Use the same clock as the persisted lifecycle boundaries, including fractional seconds.
+    const dbTime = async () =>
+      (await ctx.database.pool.query('SELECT clock_timestamp()::text AS instant')).rows[0].instant
+    const then = await dbTime(),
       run = randomUUID()
     await clock.fire(plan, 1, 'archived-delivery', run, then, then)
     await delay(1100)
-    const missed = new Date().toISOString()
-    await delay(5)
+    const missed = await dbTime()
     await decide(1, 'restore')
+    const {
+      rows: [window],
+    } = await ctx.database.pool.query(
+      "SELECT tstzrange(started_at,ended_at,'[)') @> $2::timestamptz AS first, tstzrange(started_at,ended_at,'[)') @> $3::timestamptz AS second, ended_at::text AS restored FROM team_archives WHERE team_id=$1 AND ended_at IS NOT NULL",
+      [team.id, then, missed],
+    )
+    assert.ok(window.first && window.second)
     await clock.fire(plan, 1, 'archived-delivery', run, then, then)
     await clock.fire(plan, 1, 'late-archived-delivery', randomUUID(), missed, missed)
     let { items } = await occurrences()
@@ -323,7 +332,7 @@ test(
     assert.ok(items.every((item) => item.state === 'skipped' && item.reason === 'team_archived'))
     assert.deepEqual((await json('GET', root + '/assignments')).tasks, [])
     // Use a distinct local minute, as the real scheduler identifies occurrences by local slot.
-    const after = new Date(Date.now() + 60000).toISOString()
+    const after = new Date(Date.parse(window.restored) + 60000).toISOString()
     await clock.fire(plan, 1, 'restored-delivery', randomUUID(), after, after)
     items = (
       await until(

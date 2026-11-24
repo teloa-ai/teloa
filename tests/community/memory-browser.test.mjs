@@ -57,13 +57,36 @@ test(
     await dialog.getByLabel('记忆标题', { exact: true }).fill('可核查的经验')
     await dialog.getByLabel('记忆正文', { exact: true }).fill('上一轮记下的条件。')
     await dialog.getByRole('combobox').first().selectOption('material')
-    await dialog.getByRole('combobox', { name: '选择资料' }).selectOption(material.documentId)
+    const picker = dialog.getByRole('combobox', { name: '选择资料' })
+    await picker.selectOption(material.documentId)
+    const second = await json('POST', '/api/materials/' + material.documentId + '/versions', {
+      requestId: randomUUID(),
+      expectedVersion: 1,
+      title: '版本依据',
+      format: 'text',
+      body: '本人重新选取的第二版。',
+    })
+    await json('PUT', use + '/use', {
+      expectedRevision: 1,
+      use: { mode: 'fixed', version: 2, searchable: false },
+    })
+    await picker.locator('option').filter({ hasText: /v2/ }).waitFor({ state: 'attached' })
+    assert.equal(await picker.inputValue(), '')
+    assert.equal(await dialog.getByRole('button', { name: '保存修改' }).isDisabled(), true)
+    assert.equal(
+      await dialog.getByLabel('记忆正文', { exact: true }).inputValue(),
+      '上一轮记下的条件。',
+    )
+    await picker.selectOption(material.documentId)
     await dialog.getByRole('button', { name: '保存修改' }).click()
     await panel.getByText('上一轮记下的条件。', { exact: true }).waitFor()
     await panel.getByRole('button', { name: '纠正记忆' }).click()
     await dialog.getByLabel('记忆正文', { exact: true }).fill('经核实的修正。')
     const root = '/api/memories/employee/' + actor.id
-    const [{ id }] = (await json('GET', root)).items
+    const [{ id, evidence }] = (await json('GET', root)).items
+    assert.deepEqual(evidence, [
+      [{ kind: 'material', documentId: material.documentId, version: 2, digest: second.digest }],
+    ])
     await json('POST', root + '/' + id + '/changes', {
       requestId: randomUUID(),
       expectedVersion: 1,
@@ -83,12 +106,12 @@ test(
     await panel.getByText('经核实的修正。', { exact: true }).waitFor()
     await panel.getByRole('button', { name: '查看记忆依据' }).click()
     await dialog.getByRole('button', { name: /资料版本/ }).click()
-    await dialog.locator('pre').getByText('已核对的合成来源原文。').waitFor()
+    await dialog.locator('pre').getByText('本人重新选取的第二版。').waitFor()
     await json('PUT', grant, { expectedRevision: 1, access: 'none' })
     await dialog.waitFor({ state: 'hidden' })
     await panel.getByText('没有可用记忆', { exact: true }).waitFor()
     assert.equal(await page.getByText('经核实的修正。', { exact: true }).count(), 0)
-    assert.equal(await page.getByText('已核对的合成来源原文。', { exact: true }).count(), 0)
+    assert.equal(await page.getByText('本人重新选取的第二版。', { exact: true }).count(), 0)
     await json('PUT', grant, { expectedRevision: 2, access: 'read' })
     await panel.getByRole('button', { name: '撤回记忆' }).click()
     await dialog.getByRole('button', { name: '撤回记忆' }).click()

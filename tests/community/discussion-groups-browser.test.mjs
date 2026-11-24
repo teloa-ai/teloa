@@ -122,8 +122,18 @@ test(
     await preview.goto(page.url())
     await preview.getByRole('combobox', { name: '查看范围' }).selectOption(employee)
     const posts = preview.locator('[data-group-message]')
-    await posts.getByText('入群后的浏览器消息', { exact: true }).waitFor()
-    assert.equal(await posts.count(), 1)
+    // Read exactly one DOM frame; a focus or revocation check intentionally hides all pending rows.
+    async function assertHistoryIncludes(expected) {
+      const rendered = await preview.waitForFunction((body) => {
+        const text = Array.from(
+          globalThis.document.querySelectorAll('[data-group-message] p'),
+          (el) => el.textContent,
+        )
+        return text.includes(body) ? text : null
+      }, expected)
+      assert.deepEqual(await rendered.jsonValue(), [expected])
+    }
+    await assertHistoryIncludes('入群后的浏览器消息')
     assert.equal(await preview.getByRole('textbox', { name: '群讨论消息' }).count(), 0)
     await preview.getByRole('button', { name: /共享合成资料/ }).click()
     const document = preview.getByRole('dialog')
@@ -163,8 +173,7 @@ test(
     await preview.getByRole('alert').getByText('当前范围无法读取这项内容。').waitFor()
     await shift(true)
     await post('重新加入后的浏览器消息')
-    await posts.getByText('重新加入后的浏览器消息', { exact: true }).waitFor()
-    assert.deepEqual(await posts.locator('p').allTextContents(), ['重新加入后的浏览器消息'])
+    await assertHistoryIncludes('重新加入后的浏览器消息')
     await preview.setViewportSize({ width: 390, height: 844 })
     await preview.getByRole('button', { name: '返回群目录' }).click()
     await preview

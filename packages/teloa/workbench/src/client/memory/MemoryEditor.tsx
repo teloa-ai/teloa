@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type MutableRefObject } from 'react'
+import { useEffect, useState, type FormEvent, type MutableRefObject } from 'react'
 import type { FixedMaterialRef, MemoryScope, MemorySource, MemoryVersion } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -36,7 +36,10 @@ export function MemoryEditor({
     [body, setBody] = useState(draft.current?.body ?? entry?.body ?? '')
   const [kind, setKind] = useState<'owner' | 'material' | 'message'>('owner'),
     [readerId, setReaderId] = useState(readers[0]?.id ?? ''),
-    [document, setDocument] = useState('')
+    [selectedSource, setSelectedSource] = useState<Extract<
+      MemorySource,
+      { kind: 'message' | 'material' }
+    > | null>(null)
   const [pages, setPages] = useState<(string | null)[]>([null])
   const [base, setBase] = useState(draft.current?.base ?? entry?.version ?? 0)
   const reader = readers.find((r) => r.id === readerId)
@@ -51,7 +54,6 @@ export function MemoryEditor({
       : null,
     revision,
   )
-  const selected = choices.data?.items.find((r) => r.documentId === document)
   const messages = useBusinessRead<{
     items: { conversationId: string; messageId: string; preview: string }[]
     next: string | null
@@ -61,20 +63,43 @@ export function MemoryEditor({
       : null,
     revision,
   )
-  const picked = messages.data?.items.find((m) => m.messageId === document)
-  const source: MemorySource | null =
-    kind === 'owner'
-      ? { kind: 'owner' }
-      : kind === 'material' && selected
-        ? {
-            kind: 'material',
-            documentId: selected.documentId,
-            version: selected.version,
-            digest: selected.digest,
-          }
-        : kind === 'message' && picked
-          ? { kind: 'message', messageId: picked.messageId, conversationId: picked.conversationId }
-          : null
+  // Keep only the exact identity chosen by the user while refreshing the access-controlled previews.
+  function currentSource(): MemorySource | null {
+    if (kind === 'owner') return { kind: 'owner' }
+    if (selectedSource?.kind !== kind) return null
+    if (selectedSource.kind === 'message') {
+      if (
+        messages.error ||
+        (messages.data &&
+          !messages.data.items.some(
+            (m) =>
+              m.messageId === selectedSource.messageId &&
+              m.conversationId === selectedSource.conversationId,
+          ))
+      )
+        return null
+    } else if (
+      !reader ||
+      choices.error ||
+      (choices.data &&
+        !choices.data.items.some(
+          (m) =>
+            m.documentId === selectedSource.documentId &&
+            m.version === selectedSource.version &&
+            m.digest === selectedSource.digest,
+        ))
+    )
+      return null
+    return selectedSource
+  }
+  const source = currentSource()
+  useEffect(() => {
+    if (selectedSource && !source) setSelectedSource(null)
+  }, [selectedSource, source])
+  function turnPage(next?: string | null) {
+    setSelectedSource(null)
+    setPages((p) => (next ? [...p, next] : p.slice(0, -1)))
+  }
   async function extract() {
     if (!source || source.kind === 'owner' || write.busy) return
     const job = await write.send<{ id: string }>(root + '/extractions', {
@@ -147,7 +172,7 @@ export function MemoryEditor({
                         ? 'material'
                         : 'owner',
                   )
-                  setDocument('')
+                  setSelectedSource(null)
                   setPages([null])
                 }}
               >
@@ -164,8 +189,21 @@ export function MemoryEditor({
                   {t('memory.messageSource')}
                   <select
                     aria-label={t('memory.messageSource')}
-                    value={picked?.messageId ?? ''}
-                    onChange={(e) => setDocument(e.target.value)}
+                    value={source?.kind === 'message' ? source.messageId : ''}
+                    onChange={(e) => {
+                      const message = messages.data?.items.find(
+                        (m) => m.messageId === e.target.value,
+                      )
+                      setSelectedSource(
+                        message
+                          ? {
+                              kind: 'message',
+                              messageId: message.messageId,
+                              conversationId: message.conversationId,
+                            }
+                          : null,
+                      )
+                    }}
                   >
                     <option value="">—</option>
                     {messages.data?.items.map((m) => (
@@ -176,15 +214,12 @@ export function MemoryEditor({
                   </select>
                 </label>
                 {pages.length > 1 && (
-                  <button type="button" onClick={() => setPages((p) => p.slice(0, -1))}>
+                  <button type="button" onClick={() => turnPage()}>
                     {t('library.back')}
                   </button>
                 )}
                 {messages.data?.next && (
-                  <button
-                    type="button"
-                    onClick={() => setPages((p) => [...p, messages.data!.next])}
-                  >
+                  <button type="button" onClick={() => turnPage(messages.data?.next)}>
                     {t('plan.directory.more')}
                   </button>
                 )}
@@ -200,7 +235,7 @@ export function MemoryEditor({
                       value={readerId}
                       onChange={(e) => {
                         setReaderId(e.target.value)
-                        setDocument('')
+                        setSelectedSource(null)
                         setPages([null])
                       }}
                     >
@@ -216,8 +251,22 @@ export function MemoryEditor({
                   {t('material.selectReference')}
                   <select
                     aria-label={t('material.selectReference')}
-                    value={selected?.documentId ?? ''}
-                    onChange={(e) => setDocument(e.target.value)}
+                    value={source?.kind === 'material' ? source.documentId : ''}
+                    onChange={(e) => {
+                      const material = choices.data?.items.find(
+                        (m) => m.documentId === e.target.value,
+                      )
+                      setSelectedSource(
+                        material
+                          ? {
+                              kind: 'material',
+                              documentId: material.documentId,
+                              version: material.version,
+                              digest: material.digest,
+                            }
+                          : null,
+                      )
+                    }}
                   >
                     <option value="">—</option>
                     {choices.data?.items.map((m) => (
@@ -228,12 +277,12 @@ export function MemoryEditor({
                   </select>
                 </label>
                 {pages.length > 1 && (
-                  <button type="button" onClick={() => setPages((p) => p.slice(0, -1))}>
+                  <button type="button" onClick={() => turnPage()}>
                     {t('library.back')}
                   </button>
                 )}
                 {choices.data?.next && (
-                  <button type="button" onClick={() => setPages((p) => [...p, choices.data!.next])}>
+                  <button type="button" onClick={() => turnPage(choices.data?.next)}>
                     {t('plan.directory.more')}
                   </button>
                 )}
@@ -263,8 +312,8 @@ export function MemoryEditor({
           <button type="button" disabled={write.busy} onClick={close}>
             {t('market.common.cancel')}
           </button>
-          {!entry && source && source.kind !== 'owner' && (
-            <button type="button" disabled={write.busy} onClick={() => void extract()}>
+          {!entry && kind !== 'owner' && (
+            <button type="button" disabled={!source || write.busy} onClick={() => void extract()}>
               {t('workspaceModel.extract')}
             </button>
           )}
