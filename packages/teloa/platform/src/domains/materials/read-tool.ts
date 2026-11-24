@@ -17,16 +17,9 @@ export async function readEmployeeMaterial(
 ): Promise<MaterialToolResult> {
   if (call.kind === 'read') {
     const version = await store.content(
-      await teamMaterialVersion(
-        store,
-        c,
-        owner,
-        team,
-        call.documentId,
-        call.version,
-        employee,
-        task,
-      ),
+      await teamMaterialVersion(store, c, owner, team, call.documentId, call.version, employee, {
+        taskId: task,
+      }),
     )
     if (version.digest !== call.digest) throw new HttpError(409, 'material_digest_changed')
     const chars = Array.from(version.body)

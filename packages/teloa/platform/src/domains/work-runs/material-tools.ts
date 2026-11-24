@@ -62,7 +62,7 @@ export async function serveMaterialCall(
             call.documentId,
             call.version,
             row.employee_id,
-            call.kind === 'read' ? task.taskId : null,
+            { taskId: call.kind === 'read' ? task.taskId : null },
           )
       if (version.teamId && version.teamId !== row.team_id)
         throw new HttpError(404, 'team_material_not_found')

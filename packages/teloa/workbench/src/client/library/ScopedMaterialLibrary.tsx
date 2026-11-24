@@ -6,6 +6,8 @@ import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { ScopedMaterialDirectory } from './ScopedMaterialDirectory.tsx'
+import { RetrievalExcerpt } from './RetrievalExcerpt.tsx'
+import { ContextDrawer } from '../ContextDrawer.tsx'
 import { TeamEditionControls } from './TeamEditionControls.tsx'
 import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
 import { checkedBody } from './checked-body.ts'
@@ -24,6 +26,8 @@ export function ScopedMaterialLibrary({
   task,
   documentId,
   version,
+  passage,
+  digest,
 }: {
   owner: DirectoryOwner
   onSessionRefresh: () => void
@@ -32,6 +36,8 @@ export function ScopedMaterialLibrary({
   task: string | null
   documentId: string
   version: number
+  passage: string | null
+  digest: string | null
 }) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<DraftMaterial | null>(null)
@@ -40,7 +46,7 @@ export function ScopedMaterialLibrary({
     [cursors, setCursors] = useState<(string | null)[]>([null])
   const root = '/api/teams/' + encodeURIComponent(team) + '/materials'
   const query = term.trim(),
-    reading = !!documentId
+    reading = !!documentId && passage === null
   const directoryPath = scopePath(query ? root + '/search' : root, employee, {
     before: cursors.at(-1) ?? null,
     q: query || null,
@@ -98,7 +104,7 @@ export function ScopedMaterialLibrary({
         </div>
         <div className={css.mainColumn}>
           <div className={css.resourceContent}>
-            {draft && draft.documentId === documentId && !employee ? (
+            {reading && draft && draft.documentId === documentId && !employee ? (
               <MaterialEditor
                 initial={draft}
                 cancel={() => setDraft(null)}
@@ -168,6 +174,24 @@ export function ScopedMaterialLibrary({
           </div>
         </div>
       </div>
+      {documentId && passage !== null && (
+        <ContextDrawer
+          title={t('retrieval.citation.original')}
+          close={() => {
+            location.hash = scopedLibraryLink(team, employee)
+          }}
+        >
+          <RetrievalExcerpt
+            team={team}
+            employee={employee}
+            documentId={documentId}
+            version={version}
+            passage={passage}
+            digest={digest}
+            revision={revision}
+          />
+        </ContextDrawer>
+      )}
     </section>
   )
 }

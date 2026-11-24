@@ -215,6 +215,7 @@ export type {
   WorkHomeSummary,
 } from './records/directory.ts'
 export * from './materials/index.ts'
+export * from './materials/excerpt.ts'
 export * from './materials/library.ts'
 export * from './materials/message.ts'
 export * from './teams/export.ts'

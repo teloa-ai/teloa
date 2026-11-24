@@ -88,10 +88,11 @@ export async function teamMaterialVersion(
   document: string,
   version: number,
   employee: string | null = null,
-  taskId: string | null = null,
+  { taskId, searchable }: { taskId?: string | null; searchable?: boolean } = {},
 ) {
   const grant = await teamUse(client, owner, store, document, team)
-  if (!grant.active) throw new HttpError(404, 'team_material_not_found')
+  if (!grant.active || (searchable && !grant.searchable))
+    throw new HttpError(404, 'team_material_not_found')
   if (employee !== null) await requireMaterialAccess(client, owner, team, employee, document)
   const row = await store.version(client, document, version).catch((e) => {
     if (e instanceof HttpError && e.status === 404)

@@ -86,10 +86,10 @@ test(
       await recheck.promise
       await route.continue()
     }
-    await preview.route(scopedSearch, holdRead)
-    const requested = preview.waitForRequest((r) => scopedSearch(new URL(r.url())))
     await clickDuringUpdate(preview, available, async () => {
       try {
+        await preview.route(scopedSearch, holdRead)
+        const requested = preview.waitForRequest((r) => scopedSearch(new URL(r.url())))
         await preview.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
         await requested
         const superseding = preview.waitForRequest((r) => scopedSearch(new URL(r.url())))
@@ -130,9 +130,7 @@ test(
       await hold.promise
       await route.continue()
     }
-    await preview.route(scopedSearch, holdSearch)
     try {
-      const checking = preview.waitForRequest((r) => scopedSearch(new URL(r.url())))
       const denied = preview.waitForResponse((r) => {
         const url = new URL(r.url())
         return (
@@ -142,6 +140,8 @@ test(
         )
       })
       await clickDuringUpdate(preview, available, async () => {
+        await preview.route(scopedSearch, holdSearch)
+        const checking = preview.waitForRequest((r) => scopedSearch(new URL(r.url())))
         await preview.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
         await checking
         await available.waitFor({ state: 'hidden' })

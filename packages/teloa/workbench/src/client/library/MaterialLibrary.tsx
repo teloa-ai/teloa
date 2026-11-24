@@ -100,6 +100,8 @@ export default function MaterialLibrary({
         task={route.get('task')}
         documentId={route.get('id') ?? ''}
         version={Number(route.get('version') ?? 0)}
+        passage={route.get('passage')}
+        digest={route.get('digest')}
       />
     )
   }

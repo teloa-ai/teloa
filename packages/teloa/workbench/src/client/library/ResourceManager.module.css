@@ -1551,7 +1551,8 @@
 .scopedMaterialCell {
   vertical-align: top;
 }
-.scopedMaterialCell > a {
+.scopedMaterialCell > a,
+.passageLink {
   display: block;
 }
 

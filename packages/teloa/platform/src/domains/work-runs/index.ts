@@ -183,7 +183,7 @@ export const workRunsPlugin = {
             documentId,
             version,
             employee,
-            task.taskId,
+            { taskId: task.taskId },
           )
           return ctx.materials.content(row)
         })

@@ -23,6 +23,7 @@ import {
   reviseMaterial,
   materialDistribution,
   materialId,
+  readMaterialExcerptRange,
   materialTeamUse,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
@@ -30,7 +31,7 @@ import { MaterialStore } from './store.ts'
 import { registerMaterialLibrary } from './library.ts'
 import { teamMaterials, teamMaterialVersion, teamUse } from './team-use.ts'
 import { materialGrants, changeMaterialGrant } from './employee-access.ts'
-import { searchTeamMaterials } from './retrieval.ts'
+import { readSearchExcerpt, searchTeamMaterials } from './retrieval.ts'
 export { requireMaterialAccess } from './employee-access.ts'
 export { searchTeamMaterials } from './retrieval.ts'
 export { teamMaterials, teamMaterialVersion } from './team-use.ts'
@@ -128,6 +129,31 @@ export const materialsPlugin = {
         ),
       )
     })
+    ctx.http.route(
+      ctx,
+      'GET',
+      team + '/:doc/versions/:version/excerpt',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        const range = readMaterialExcerptRange(url.searchParams.get('passage'))
+        const digest = url.searchParams.get('digest')
+        if (!range || !digest || !/^[a-f0-9]{64}$/.test(digest))
+          throw new HttpError(422, 'invalid_material_excerpt')
+        return ctx.database.transaction((c) =>
+          readSearchExcerpt(
+            c,
+            materials,
+            owner,
+            params.team!,
+            url.searchParams.get('asEmployee'),
+            params.doc!,
+            versionNumber(params.version!),
+            digest,
+            range,
+          ),
+        )
+      },
+    )
     ctx.http.route(ctx, 'PUT', doc + '/head', async ({ request, params }) => {
       const owner = await ctx.identity.require(request),
         input = adoptPackageMaterial.safeParse(await jsonBody(request))

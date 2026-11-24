@@ -1,13 +1,55 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
-import type { FixedMaterialRef } from '@teloa/protocol'
+import type { FixedMaterialRef, MaterialExcerptRange } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { scopedLibraryLink } from './scoped-route.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import css from './ResourceManager.module.css'
 
-type Hit = FixedMaterialRef & { title: string; excerpt?: string }
+type Hit = FixedMaterialRef & {
+  title: string
+  excerpt?: string
+  range?: MaterialExcerptRange | null
+}
 type PendingRow = Pick<FixedMaterialRef, 'documentId' | 'version'> & { height: number }
+
+function ExcerptLink({ row, edition }: { row: Hit | PendingRow; edition: string }) {
+  const { t } = useI18n()
+  const mouse = useMousePress()
+  const press = useRef<{ href: string; height: number } | null>(null)
+  const hit = 'excerpt' in row && row.excerpt ? row : null
+  const href = hit?.range
+    ? edition + '&passage=' + hit.range.start + '-' + hit.range.end + '&digest=' + hit.digest
+    : undefined
+  if (!href && !press.current) return hit ? <p>{hit.excerpt}</p> : null
+  return (
+    <p>
+      <a
+        className={css.passageLink}
+        href={href ?? press.current?.href}
+        style={hit ? undefined : { minHeight: press.current?.height }}
+        tabIndex={hit ? undefined : -1}
+        aria-label={hit ? t('retrieval.trial.excerpt', { title: hit.title }) : undefined}
+        {...mouse}
+        onPointerDown={(event) => {
+          mouse.onPointerDown(event)
+          press.current = href
+            ? { href, height: event.currentTarget.getBoundingClientRect().height }
+            : null
+        }}
+        onClick={() => {
+          press.current = null
+        }}
+        onPointerCancel={() => {
+          press.current = null
+        }}
+      >
+        {hit?.excerpt ?? t('library.loading')}
+      </a>
+    </p>
+  )
+}
 
 export function ScopedMaterialDirectory({
   path,
@@ -97,7 +139,7 @@ export function ScopedMaterialDirectory({
                       <FileText size={16} aria-hidden="true" />
                       {'title' in row ? row.title : t('library.loading')}
                     </a>
-                    {'excerpt' in row && row.excerpt && <p>{row.excerpt}</p>}
+                    <ExcerptLink row={row} edition={scopedLibraryLink(team, employee, row)} />
                   </td>
                   <td>{data && 'v' + row.version}</td>
                 </tr>

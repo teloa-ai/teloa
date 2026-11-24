@@ -1,0 +1,49 @@
+.source {
+  padding: 18px;
+  color: var(--teloa-text);
+  font-size: var(--teloa-font-control);
+  overflow: auto;
+  height: 100%;
+  box-sizing: border-box;
+}
+.source header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  justify-content: space-between;
+}
+.source h2 {
+  margin: 0;
+  font-size: var(--teloa-font-body);
+  font-weight: var(--teloa-weight-heading);
+}
+.source header span,
+.caption {
+  font-size: var(--teloa-font-caption);
+  color: var(--teloa-muted);
+}
+.caption {
+  margin: 8px 0 18px;
+  line-height: var(--teloa-leading-label);
+}
+.source section {
+  margin: 16px 0;
+}
+.source section strong {
+  font-weight: var(--teloa-weight-medium);
+}
+.source pre {
+  font: inherit;
+  line-height: var(--teloa-leading-reading);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--teloa-border);
+}
+.unavailable {
+  padding: 18px;
+  font-size: var(--teloa-font-control);
+  color: var(--teloa-muted);
+  line-height: var(--teloa-leading-body);
+}

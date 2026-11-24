@@ -129,6 +129,7 @@
     "library/TrackedFileDetails.tsx"
   ],
   "L03": [
+    "library/RetrievalExcerpt.tsx",
     "library/EmployeeMaterialAccess.tsx",
     "work/TaskMaterialReferences.tsx",
     "library/MessageMaterial.tsx",
