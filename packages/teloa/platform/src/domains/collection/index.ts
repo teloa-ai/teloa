@@ -1,3 +1,4 @@
+import { backgroundPaused } from '../background-control/index.ts'
 import type { Context } from 'cordis'
 import type { KeyObject } from 'node:crypto'
 import { sourceScheduleInput } from '@teloa/protocol'
@@ -146,6 +147,7 @@ export class SourceCollection {
         rule,
         batches,
         latestJob,
+        workspacePaused: await backgroundPaused(client, owner.workspace.id, false),
         schedule: await this.schedules.current(client, ruleId),
         lastTick: await this.schedules.last(client, ruleId),
       }

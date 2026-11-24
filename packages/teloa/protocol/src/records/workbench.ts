@@ -74,6 +74,7 @@ export interface BusinessSourceStatus {
   lastError: string | null
 }
 export interface BusinessSourceProgress {
+  workspacePaused: boolean
   rule: BusinessSourceStatus
   schedule: {
     ruleId: string

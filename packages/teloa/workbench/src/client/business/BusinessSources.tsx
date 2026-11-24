@@ -8,19 +8,31 @@ import type {
   TeamReadiness,
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { navigate } from './route.ts'
 import { teamRequest } from '../teams-client.ts'
 import { RequestStatus, useBusinessRead } from './read.tsx'
 import css from './BusinessPage.module.css'
 import form from './BusinessRecordPage.module.css'
 import dashboard from './BusinessDashboardPage.module.css'
 
+const timestamp = { dateStyle: 'short', timeStyle: 'short' } as const
+const skippedReason = {
+  team_archived: 'teamWork.archived',
+  workspace_paused: 'work.trigger.paused',
+  schedule_changed: 'work.cadence.changed',
+} as const
+
 function SourceSchedule({
   path,
   schedule,
+  archived,
+  workspacePaused,
   refresh,
 }: {
   path: string
   schedule: BusinessSourceProgress['schedule']
+  archived: boolean
+  workspacePaused: boolean
   refresh: () => void
 }) {
   const { t, number } = useI18n()
@@ -28,6 +40,13 @@ function SourceSchedule({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const enabled = schedule?.enabled ?? false
+  let cadenceLabel: Parameters<typeof t>[0] = enabled
+    ? 'business.dashboards.sync.rule.running'
+    : 'business.dashboards.sync.rule.paused'
+  if (schedule && schedule.revision !== schedule.appliedRevision)
+    cadenceLabel = 'business.dashboards.sync.applying'
+  if (enabled && workspacePaused) cadenceLabel = 'business.dashboards.sync.rule.scopePaused'
+  if (enabled && archived) cadenceLabel = 'business.dashboards.sync.rule.teamArchived'
   async function save(active: boolean, interval: number) {
     setBusy(true)
     setError('')
@@ -45,8 +64,8 @@ function SourceSchedule({
     }
   }
   return (
-    <section className={dashboard.sync} aria-label={t('business.dashboards.sync.scope.title')}>
-      <strong>{t('business.dashboards.sync.scope.title')}</strong>
+    <section className={dashboard.sync} aria-label={t('business.dashboards.sync.sourceCadence')}>
+      <strong>{t('business.dashboards.sync.sourceCadence')}</strong>
       <form
         className={dashboard.syncRule}
         onSubmit={(e) => {
@@ -86,13 +105,7 @@ function SourceSchedule({
         )}
       </form>
       <span role="status">
-        {schedule && schedule.revision !== schedule.appliedRevision
-          ? t('business.dashboards.sync.applying')
-          : t(
-              enabled
-                ? 'business.dashboards.sync.rule.running'
-                : 'business.dashboards.sync.rule.paused',
-            )}
+        {t(cadenceLabel)}
         {enabled &&
           ' · ' +
             t('business.dashboards.sync.rule.every', { seconds: number(schedule!.everySeconds) })}
@@ -156,7 +169,11 @@ function SourceProgress({
         )}
       </>
     )
-  const { rule, batches } = state.data
+  const { rule, batches, lastTick } = state.data
+  const reasonKey =
+    lastTick?.reason && Object.hasOwn(skippedReason, lastTick.reason)
+      ? skippedReason[lastTick.reason as keyof typeof skippedReason]
+      : null
   return (
     <section className={css.sheet} aria-label={rule.name}>
       <header>
@@ -178,10 +195,18 @@ function SourceProgress({
           key={schedule?.revision ?? 0}
           path={path}
           schedule={schedule ?? null}
+          archived={archived}
+          workspacePaused={state.data.workspacePaused}
           refresh={refresh}
         />
       )}
-      {state.data.lastTick?.reason && <p role="status">{state.data.lastTick.reason}</p>}
+      {lastTick?.reason && (
+        <p>
+          {t('business.dashboards.sync.previousTrigger')} ·{' '}
+          <time dateTime={lastTick.createdAt}>{dateTime(lastTick.createdAt, timestamp)}</time> ·{' '}
+          {reasonKey ? t(reasonKey) : lastTick.reason}
+        </p>
+      )}
       {waiting && (
         <p role="status">
           {zh
@@ -191,19 +216,19 @@ function SourceProgress({
       )}
       <dl className={css.facts}>
         <dt>{zh ? '接入生效' : 'Effective from'}</dt>
-        <dd>{dateTime(new Date(rule.effectiveAt))}</dd>
+        <dd>{dateTime(rule.effectiveAt, timestamp)}</dd>
         <dt>{zh ? '已提交游标' : 'Committed cursor'}</dt>
         <dd>{rule.cursor ?? '—'}</dd>
       </dl>
       {(error || rule.lastError) && <p role="alert">{error || rule.lastError}</p>}
       {batches.map((batch) => (
         <div className={css.receipt} key={batch.id}>
-          <header>{dateTime(new Date(batch.observedAt))}</header>
+          <header>{dateTime(batch.observedAt, timestamp)}</header>
           <p>
             {batch.coverage
-              ? dateTime(new Date(batch.coverage.from)) +
+              ? dateTime(batch.coverage.from, timestamp) +
                 ' – ' +
-                dateTime(new Date(batch.coverage.to))
+                dateTime(batch.coverage.to, timestamp)
               : zh
                 ? '覆盖范围未知'
                 : 'Coverage unknown'}
@@ -214,7 +239,7 @@ function SourceProgress({
               {gap.period && (
                 <>
                   {' '}
-                  · {dateTime(new Date(gap.period.from))} – {dateTime(new Date(gap.period.to))}
+                  · {dateTime(gap.period.from, timestamp)} – {dateTime(gap.period.to, timestamp)}
                 </>
               )}
             </p>
@@ -226,10 +251,12 @@ function SourceProgress({
 }
 export function BusinessSources({
   team,
+  route,
   revision,
   refresh,
 }: {
   team: TeamDetail
+  route: URLSearchParams
   revision: number
   refresh: () => void
 }) {
@@ -244,14 +271,21 @@ export function BusinessSources({
     accounts: (AccountDescriptor & { id: string; active: boolean })[]
   }>(prefix + '/accounts', revision)
   const ready = useBusinessRead<TeamReadiness>(prefix + '/readiness', revision)
-  const [selection, setSelection] = useState(''),
-    [busy, setBusy] = useState(false),
+  const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const pending = useRef<{ key: string; id: string } | null>(null)
   if (!sources.data) return <RequestStatus error={sources.error} />
   const rows = sources.data.sources,
-    selected = rows.find((r) => r.ruleId === selection),
+    selected = rows.find((r) => r.id === route.get('source') && r.ruleId === route.get('rule')),
     defs = team.resources.filter((r) => r.resource.kind === 'data-source')
+  function selectSource(row?: BusinessSourceStatus) {
+    navigate(route, {
+      team: team.id,
+      section: 'sources',
+      source: row?.id ?? null,
+      rule: row?.ruleId ?? null,
+    })
+  }
   return (
     <div>
       <section className={css.sourceSummary} aria-label={t('business.source.aria')}>
@@ -267,7 +301,12 @@ export function BusinessSources({
         </header>
         <div className={css.sourceSummaryRows}>
           {rows.map((r) => (
-            <button key={r.ruleId} type="button" onClick={() => setSelection(r.ruleId)}>
+            <button
+              key={r.ruleId}
+              type="button"
+              aria-pressed={r.ruleId === selected?.ruleId}
+              onClick={() => selectSource(selected?.ruleId === r.ruleId ? undefined : r)}
+            >
               <span>
                 <strong>{r.name}</strong>
                 <small>{defs.find((d) => d.id === r.definitionId)?.resource.title}</small>
@@ -276,7 +315,12 @@ export function BusinessSources({
                 <small>{t('business.source.latest')}</small>
                 <strong>
                   {r.lastSuccess
-                    ? dateTime(new Date(r.lastSuccess))
+                    ? dateTime(r.lastSuccess, {
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
                     : t('business.dashboards.neverUpdated')}
                 </strong>
               </span>
@@ -285,6 +329,9 @@ export function BusinessSources({
         </div>
         {!rows.length && <p>{t('business.ledger.source.notConnected')}</p>}
       </section>
+      {!selected && (route.has('source') || route.has('rule')) && (
+        <p role="status">{t('business.dashboards.sync.sourceUnavailable')}</p>
+      )}
       {selected && (
         <SourceProgress
           archived={!!team.archivedAt}
@@ -306,7 +353,8 @@ export function BusinessSources({
                 event.preventDefault()
                 const formElement = event.currentTarget,
                   values = new FormData(formElement),
-                  node = values.get('node')
+                  node = values.get('node'),
+                  openedAt = location.hash
                 const binding = {
                   name: String(values.get('name')),
                   definitionId: String(values.get('definition')),
@@ -325,7 +373,7 @@ export function BusinessSources({
                     requestId: pending.current.id,
                   })
                   pending.current = null
-                  setSelection(row.ruleId)
+                  if (formElement.isConnected && openedAt === location.hash) selectSource(row)
                   formElement.reset()
                   refresh()
                 } catch (e) {
