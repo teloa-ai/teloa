@@ -107,6 +107,25 @@ test(
     await panel.getByRole('button', { name: '查看记忆依据' }).click()
     await dialog.getByRole('button', { name: /资料版本/ }).click()
     await dialog.locator('pre').getByText('本人重新选取的第二版。').waitFor()
+    const checkingAccess = Promise.withResolvers()
+    const allowRead = Promise.withResolvers()
+    await page.route(
+      (url) => url.pathname === root,
+      async (route) => {
+        checkingAccess.resolve()
+        await allowRead.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event('focus')))
+      await checkingAccess.promise
+      await dialog.locator('pre').waitFor({ state: 'hidden' })
+    } finally {
+      allowRead.resolve()
+    }
+    await dialog.locator('pre').getByText('本人重新选取的第二版。').waitFor()
     await json('PUT', grant, { expectedRevision: 1, access: 'none' })
     await dialog.waitFor({ state: 'hidden' })
     await panel.getByText('没有可用记忆', { exact: true }).waitFor()

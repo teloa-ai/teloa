@@ -18,6 +18,8 @@ const extractionStatus = {
   'needs-review': 'background.review',
 } as const
 
+type SourceSelection = { id: string; version: number; source: MemorySource | null }
+
 export function MemoryPanel({
   owner,
   onSessionRefresh,
@@ -42,14 +44,14 @@ export function MemoryPanel({
   const [q, setQ] = useState(''),
     [pages, setPages] = useState<(string | null)[]>([null])
   const [editor, setEditor] = useState<string | null>(null),
-    [inspect, setInspect] = useState<string | null>(null),
+    [inspect, setInspect] = useState<SourceSelection | null>(null),
     [withdraw, setWithdraw] = useState<string | null>(null)
   const list = useBusinessRead<{ items: MemoryVersion[]; next: string | null }>(
     root + '?' + new URLSearchParams({ q, ...(pages.at(-1) ? { after: pages.at(-1)! } : {}) }),
     revision,
   )
   const editRecord = list.data?.items.find((row) => row.id === editor),
-    openRecord = list.data?.items.find((row) => row.id === inspect),
+    openRecord = list.data?.items.find((row) => row.id === inspect?.id),
     withdrawRecord = list.data?.items.find((row) => row.id === withdraw)
   const [extraction, setExtraction] = useState<string | null>(null)
   const job = useBusinessRead<AuxiliaryReceipt>(
@@ -116,7 +118,11 @@ export function MemoryPanel({
                 <span>v{entry.version}</span>
               </header>
               <p>{entry.body}</p>
-              <button onClick={() => setInspect(entry.id)}>{t('memory.source')}</button>
+              <button
+                onClick={() => setInspect({ id: entry.id, version: entry.version, source: null })}
+              >
+                {t('memory.source')}
+              </button>
               <button
                 onClick={() => {
                   draft.current = null
@@ -163,9 +169,11 @@ export function MemoryPanel({
           }}
         />
       )}
-      {openRecord && (
+      {inspect && openRecord && (
         <MemorySources
           key={openRecord.id}
+          selection={inspect}
+          select={(version, source) => setInspect({ id: openRecord.id, version, source })}
           root={root}
           entry={openRecord}
           revision={revision}
@@ -207,17 +215,20 @@ export function MemoryPanel({
 function MemorySources({
   root,
   entry,
+  selection,
+  select,
   revision,
   close,
 }: {
   root: string
   entry: MemoryVersion
+  selection: SourceSelection
+  select: (version: number, source: MemorySource | null) => void
   revision: number
   close: () => void
 }) {
   const { t } = useI18n()
-  const [n, setN] = useState(entry.version),
-    [pick, setPick] = useState<MemorySource | null>(null)
+  const { version: n, source: pick } = selection
   const version = useBusinessRead<MemoryVersion>(root + '/' + entry.id + '/versions/' + n, revision)
   const checked = version.data?.evidence
     .flat()
@@ -251,22 +262,10 @@ function MemorySources({
           </h3>
           <p>{version.data.body}</p>
           {n > 1 && (
-            <button
-              onClick={() => {
-                setPick(null)
-                setN(n - 1)
-              }}
-            >
-              {t('roleMemory.edit.previous')}
-            </button>
+            <button onClick={() => select(n - 1, null)}>{t('roleMemory.edit.previous')}</button>
           )}
           {n < entry.version && (
-            <button
-              onClick={() => {
-                setPick(null)
-                setN(entry.version)
-              }}
-            >
+            <button onClick={() => select(entry.version, null)}>
               {t('roleMemory.edit.current')}
             </button>
           )}
@@ -274,7 +273,7 @@ function MemorySources({
             <ul key={i}>
               {set.map((s, j) => (
                 <li key={j}>
-                  <button onClick={() => setPick(s)}>
+                  <button onClick={() => select(n, s)}>
                     {t(
                       s.kind === 'owner'
                         ? 'memory.ownerSource'
