@@ -1,0 +1,65 @@
+.root {
+  color: var(--teloa-text);
+  font-size: var(--teloa-font-body);
+  line-height: var(--teloa-leading-body);
+  min-width: 0;
+}
+.root time {
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-caption);
+}
+.message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  margin: 16px 0;
+}
+.reference {
+  display: inline-block;
+  border: 1px solid var(--teloa-border);
+  border-radius: 5px;
+  background: var(--teloa-subtle);
+  padding: 1px 6px;
+  font-size: var(--teloa-font-control);
+}
+.root :is(button, a) {
+  text-decoration: none;
+  font: inherit;
+  color: var(--teloa-text);
+  background: var(--teloa-surface);
+  border: 1px solid var(--teloa-border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.root :is(button, a):focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}
+.root button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.capture {
+  display: grid;
+  gap: 14px;
+  color: var(--teloa-text);
+}
+.capture label {
+  display: grid;
+  gap: 6px;
+}
+.capture :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+}
+.capture textarea {
+  min-height: 10em;
+  resize: vertical;
+}
+.capture button,
+.capture a {
+  justify-self: start;
+}

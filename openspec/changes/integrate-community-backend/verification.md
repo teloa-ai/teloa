@@ -547,3 +547,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R06 首次建库时的退役复核 · 2026-11-24
 
 在空数据库上持有迁移锁 12 秒，修复前出现两次缺少退役表的错误。后台复核改为等待数据库就绪，同一场景的缺表错误降为 0。建库后的退役仍会在已接工作完成后自动收尾，停止平台也会等待已开始的事务。[首次建库与关停](../../../tests/community/platform-stop.test.mjs) · [员工退役用例](../../../tests/community/employee-retirement.test.mjs)
+
+## R06 消息选段与本人资料目录 · 2026-11-24
+
+对同文的单聊和群消息分别核对来源、所选正文、目录版本、重复提交和团队采用后的可见范围。[跨接口与工作台复验](../migrate-workbench-interface/evidence/message-materials.md)

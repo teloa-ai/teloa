@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
+  captureMessageMaterial,
   libraryChange,
   libraryVisit,
   type LibraryChange,
@@ -14,8 +15,9 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { listLibrary, requireLibraryFolder } from './library-directory.ts'
 import type { MaterialStore } from './store.ts'
+import { readOriginalMessage } from './message-sources.ts'
 
-async function editDirectory(
+export async function editDirectory(
   c: PoolClient,
   store: MaterialStore,
   owner: TeamScope,
@@ -161,6 +163,28 @@ export function registerMaterialLibrary(ctx: Context, store: MaterialStore) {
       throw new HttpError(403, 'owner_required')
     return owner
   }
+  ctx.http.route(ctx, 'POST', path + '/from-message', async ({ request, url }) => {
+    const owner = await ownerOf(request, url)
+    const parsed = captureMessageMaterial.safeParse(await jsonBody(request, 3 * 1024 * 1024))
+    if (!parsed.success) throw new HttpError(422, 'invalid_material_message')
+    const { requestId, title, body, origin, folder, directoryRevision } = parsed.data
+    return store.write(owner, null, {
+      requestId,
+      title,
+      body,
+      format: 'text',
+      source: { kind: 'authored', message: origin },
+      destination: { folder, directoryRevision },
+    })
+  })
+  ctx.http.route(ctx, 'GET', path + '/:doc/original-message', async ({ request, url, params }) => {
+    const owner = await ownerOf(request, url)
+    return ctx.database.transaction(async (client) => {
+      const { source } = await store.document(client, owner, params.doc!)
+      if (!('message' in source)) throw new HttpError(404, 'material_message_not_found')
+      return readOriginalMessage(client, owner, source.message)
+    })
+  })
   ctx.http.route(ctx, 'GET', path, async ({ request, url }) => {
     const owner = await ownerOf(request, url)
     const { rows } = await ctx.database.pool.query<LibraryDirectory>(

@@ -1,3 +1,4 @@
+import { ResourceMessageDrawer } from './ResourceMessageDrawer.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { FileText, MoreHorizontal, Plus, Search, Star } from 'lucide-react'
 import { MaterialEditTarget } from './MaterialEditTarget.tsx'
@@ -564,6 +565,14 @@ function OwnerMaterialLibrary({
                               : t('material.write')}{' '}
                         · SHA-256 {body.digest}
                       </p>
+                      {versions.data && 'message' in versions.data.source && (
+                        <ResourceMessageDrawer
+                          key={body.documentId}
+                          documentId={body.documentId}
+                          origin={versions.data.source.message}
+                          revision={revision}
+                        />
+                      )}
                       {tracked && (
                         <div tabIndex={-1} ref={sourceControls}>
                           {fileState.data ? (

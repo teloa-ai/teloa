@@ -1,3 +1,4 @@
+import { libraryDestinations } from './library-destinations.ts'
 import { useState } from 'react'
 import type { LibraryChange, LibraryDirectory } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
@@ -47,18 +48,10 @@ export function LibraryFolderEditor({
         ? 'knowledge.manager.rename'
         : 'knowledge.manager.move',
   )
-  const destinations = directory.folders.flatMap((f) => {
-    const names = [f.name]
-    let ancestor = f
-    while (true) {
-      if (edit.kind === 'moveFolder' && ancestor.id === edit.id) return []
-      const parent = ancestor.parent && folders.get(ancestor.parent)
-      if (!parent) break
-      names.unshift(parent.name)
-      ancestor = parent
-    }
-    return [{ id: f.id, label: names.join(' / ') }]
-  })
+  const destinations = libraryDestinations(
+    directory,
+    edit.kind === 'moveFolder' ? edit.id : undefined,
+  )
   async function submit() {
     let change: LibraryChange['change']
     switch (edit.kind) {

@@ -170,6 +170,7 @@ export default function DiscussionGroups({
         {selected ? (
           detail.data ? (
             <GroupDiscussion
+              session={owner.sessionId}
               key={selected}
               group={detail.data}
               revision={revision}

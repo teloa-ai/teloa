@@ -1,3 +1,4 @@
+import { useMessageMaterial } from '../library/MessageMaterial.tsx'
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ConversationPlace, VisibleMessage } from '@teloa/protocol'
@@ -77,6 +78,7 @@ export function ConversationPane({
   openConversation: (id: string) => void
 }) {
   const { locale, t } = useI18n()
+  const messageMaterial = useMessageMaterial('conversation', chat.id ?? null, chat.owner.sessionId)
   const [changingPlace, setChangingPlace] = useState(false)
   const [assigning, setAssigning] = useState<{
     conversation: string
@@ -245,24 +247,27 @@ export function ConversationPane({
                               origin={{ kind: 'message', messageId: item.id }}
                               text={item.body}
                               actions={
-                                !chat.archived &&
-                                chat.place.data &&
-                                (chat.place.data.canAssignFromMessage ??
-                                  !!chat.place.data.employee) &&
-                                chat.id && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setAssigning({
-                                        conversation: chat.id!,
-                                        message: item,
-                                        place: chat.place.data!,
-                                      })
-                                    }
-                                  >
-                                    {t('home.action.newTask')}
-                                  </button>
-                                )
+                                <>
+                                  {messageMaterial.action(item.id, item.body)}
+                                  {!chat.archived &&
+                                    chat.place.data &&
+                                    (chat.place.data.canAssignFromMessage ??
+                                      !!chat.place.data.employee) &&
+                                    chat.id && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setAssigning({
+                                            conversation: chat.id!,
+                                            message: item,
+                                            place: chat.place.data!,
+                                          })
+                                        }
+                                      >
+                                        {t('home.action.newTask')}
+                                      </button>
+                                    )}
+                                </>
                               }
                             >
                               <Row id={item.id} role={item.role} text={item.body} />
@@ -438,6 +443,7 @@ export function ConversationPane({
           </div>
         </div>
       </div>
+      {messageMaterial.drawer}
       {assigning && assigning.conversation === chat.id && (
         <DialogueAssignment
           key={assigning.message.id}

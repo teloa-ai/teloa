@@ -1,3 +1,4 @@
+import { useMessageMaterial } from '../library/MessageMaterial.tsx'
 import { useEffect, useState } from 'react'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
@@ -20,6 +21,7 @@ export function GroupDiscussion({
   revision,
   scope,
   draftScope,
+  session,
   refresh,
   settings,
   showMembers,
@@ -28,6 +30,7 @@ export function GroupDiscussion({
   group: GroupDetail
   revision: number
   scope: string
+  session: string
   draftScope: string
   refresh: () => void
   settings: () => void
@@ -40,6 +43,7 @@ export function GroupDiscussion({
     [search, setSearch] = useState(''),
     [query, setQuery] = useState(''),
     [pages, setPages] = useState<string[]>([])
+  const messageMaterial = useMessageMaterial('group', employee ? null : group.id, session)
   const [openFile, setOpenFile] = useState<GroupAttachment | null>(null),
     [taskMessage, setTaskMessage] = useState(''),
     [notice, setNotice] = useState('')
@@ -245,7 +249,11 @@ export function GroupDiscussion({
                         </time>
                       </header>
                       {m.body && (
-                        <QuoteRegion origin={{ kind: 'message', messageId: m.id }} text={m.body}>
+                        <QuoteRegion
+                          origin={{ kind: 'message', messageId: m.id }}
+                          text={m.body}
+                          actions={messageMaterial.action(m.id, m.body)}
+                        >
                           <div className={css.markdown}>
                             <MarkdownPreview markdown={m.body} images={false} />
                           </div>
@@ -326,6 +334,7 @@ export function GroupDiscussion({
             close={() => setOpenFile(null)}
           />
         )}
+        {messageMaterial.drawer}
         {!employee && draftSource && (
           <GroupReplyDraft
             key={group.id + ':' + draftSource.id}

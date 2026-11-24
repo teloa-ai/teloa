@@ -4,6 +4,7 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import type {
   CreateMaterial,
+  CaptureMessageMaterial,
   MaterialDistribution,
   MaterialVersion,
   MaterialSource,
@@ -14,6 +15,8 @@ import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { indexPassages } from './retrieval.ts'
+import { editDirectory } from './library.ts'
+import { readOriginalMessage } from './message-sources.ts'
 import {
   guardMaterialFileWrite,
   recordMaterialFileRead,
@@ -29,6 +32,10 @@ type VersionRow = MaterialVersion & {
 export const materialVersionColumns = `v.document_id AS "documentId",v.version,v.title,v.format,v.digest,v.bytes,v.created_at AS "createdAt",
   v.distributable,v.distribution_revision AS "distributionRevision",v.author,v.team_id AS "teamId"`
 type Reserved = { document: string; file: string; version: number | null; hash: string }
+type FromMessage = Omit<CreateMaterial, 'source'> & {
+  source: { kind: 'authored'; message: CaptureMessageMaterial['origin'] }
+  destination: Pick<CaptureMessageMaterial, 'folder' | 'directoryRevision'>
+}
 export class MaterialStore {
   readonly ctx: Context
   constructor(ctx: Context) {
@@ -105,6 +112,7 @@ export class MaterialStore {
     id: string | null,
     input:
       | CreateMaterial
+      | FromMessage
       | ReviseMaterial
       | (Omit<CreateMaterial, 'source'> & { source: { kind: 'tracked-markdown' } }),
     execution?: {
@@ -151,6 +159,15 @@ export class MaterialStore {
       if (receipt.hash !== inputDigest) throw new HttpError(409, 'material_request_changed')
       if (receipt.version !== null)
         return { documentId: receipt.document, version: receipt.version, digest }
+      if ('destination' in input) {
+        const origin = input.source.message
+        const message = await readOriginalMessage(client, owner, origin)
+        if (
+          origin.end > message.body.length ||
+          message.body.slice(origin.start, origin.end) !== input.body
+        )
+          throw new HttpError(409, 'material_message_changed')
+      }
       if (file || (!execution && doc?.source.kind === 'tracked-markdown'))
         await guardMaterialFileWrite(client, owner, id, file)
       let next = 1,
@@ -188,6 +205,14 @@ export class MaterialStore {
           [receipt.document, owner.workspace.id, owner.userId, randomUUID(), input.source],
         )
       }
+      const placedInFolder = 'destination' in input && input.destination.folder
+      if (placedInFolder) {
+        await editDirectory(client, this, owner, {
+          requestId: input.requestId,
+          expectedRevision: input.destination.directoryRevision,
+          change: { kind: 'place', document: receipt.document, folder: input.destination.folder },
+        })
+      }
       await this.ctx.files.content.publish({ id: receipt.file, bytes: bytes.length, digest }, bytes)
       await client.query(
         'INSERT INTO material_versions(document_id,version,title,format,file_id,digest,bytes,author,team_id,base_version)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
@@ -221,7 +246,9 @@ export class MaterialStore {
         'UPDATE material_write_requests SET version=$3 WHERE workspace_id=$1 AND request_id=$2',
         [...key, next],
       )
-      await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
+      // Filing the document already publishes the same change in this transaction.
+      if (!placedInFolder)
+        await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
       return { documentId: receipt.document, version: next, digest }
     })
   }

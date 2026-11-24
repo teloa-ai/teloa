@@ -128,7 +128,12 @@
     "library/KnowledgeMarkdownEditor.tsx",
     "library/TrackedFileDetails.tsx"
   ],
-  "L03": ["library/EmployeeMaterialAccess.tsx", "work/TaskMaterialReferences.tsx"],
+  "L03": [
+    "library/EmployeeMaterialAccess.tsx",
+    "work/TaskMaterialReferences.tsx",
+    "library/MessageMaterial.tsx",
+    "library/ResourceMessageDrawer.tsx"
+  ],
   "L04": [
     "artifacts/ArtifactPanel.tsx",
     "artifacts/ArtifactReader.tsx",

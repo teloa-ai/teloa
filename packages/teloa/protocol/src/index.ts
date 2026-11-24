@@ -216,6 +216,7 @@ export type {
 } from './records/directory.ts'
 export * from './materials/index.ts'
 export * from './materials/library.ts'
+export * from './materials/message.ts'
 export * from './teams/export.ts'
 export * from './teams/lifecycle.ts'
 export type { TaskSkill, TaskSkillDirectory } from './teams/task-skills.ts'

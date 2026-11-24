@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { MaterialMessageOrigin } from './message.ts'
 
 export const materialId = z.uuid()
 export const materialFormat = z.enum(['markdown', 'text'])
@@ -93,6 +94,7 @@ export interface MaterialUse {
 
 export type MaterialSource =
   | CreateMaterial['source']
+  | { kind: 'authored'; message: MaterialMessageOrigin }
   | { kind: 'package'; source: string; key: string }
   | { kind: 'tracked-markdown' }
 const localPath = z
