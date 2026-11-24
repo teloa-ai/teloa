@@ -18,12 +18,15 @@ export function ConversationOptions({
   create?: () => void
 }) {
   const [files, setFiles] = useState(false)
+  // Keep the actions under the pointer in place while conversation metadata is arriving.
+  const [offerNewConversation, setOfferNewConversation] = useState(false)
   const { locale, t } = useI18n(),
     label = conversationHeaderCopy(locale, 'options')
   return (
     <>
       <DetailsMenu className={css.messageContext} resetKey={id} closeOnSelect>
         <summary
+          onClick={() => setOfferNewConversation(Boolean(create))}
           data-teloa-conversation-options
           data-conversation-id={id}
           aria-label={label}
@@ -32,8 +35,8 @@ export function ConversationOptions({
           <MoreHorizontal size={16} />
         </summary>
         <div role="menu">
-          {create && (
-            <button type="button" role="menuitem" onClick={create}>
+          {offerNewConversation && (
+            <button type="button" role="menuitem" disabled={!create} onClick={create}>
               {t('navigation.newConversation')}
             </button>
           )}

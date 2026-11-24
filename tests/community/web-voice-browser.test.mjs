@@ -243,10 +243,27 @@ for (const mobile of [false, true]) {
         await page.locator('[data-conversation-session="' + second.id + '"]').waitFor()
         await page.waitForFunction(() => globalThis.voiceTest.ended === 2)
         assert.equal(await input.innerText().then((v) => v.trim()), '')
+        const contextRead = Promise.withResolvers(),
+          releaseContext = Promise.withResolvers()
+        await page.route('**/conversations/' + id + '/context', async (route) => {
+          contextRead.resolve()
+          await releaseContext.promise
+          await route.continue()
+        })
         await page.evaluate((next) => {
           globalThis.location.hash = 'conversation=' + next
         }, id)
         await page.locator('[data-conversation-session="' + id + '"]').waitFor()
+        await contextRead.promise
+        try {
+          assert.equal(
+            await button(voice).count(),
+            0,
+            'recording waits for the selected conversation context',
+          )
+        } finally {
+          releaseContext.resolve()
+        }
         await button(voice).click()
         await button(start).click()
         await page.getByText(recording, { exact: true }).waitFor()

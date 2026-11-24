@@ -3,7 +3,7 @@ import { savePublicationRule } from '@teloa/protocol'
 import type {
   PublicationJob,
   PublicationRule,
-  PublicationRuleDefinition,
+  SavePublicationRule,
   PublicationTarget,
 } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -29,7 +29,8 @@ interface Props {
   targets: Target[]
 }
 const path = '/api/publication-rules'
-const savedCommand = savePublicationRule.omit({ requestId: true })
+// Earlier drafts keep their request id in the session write journal.
+const savedCommand = savePublicationRule.partial({ requestId: true })
 interface Evidence {
   id: string
   title: string
@@ -93,14 +94,15 @@ function Editor({ owner, revision, refresh, team, targets }: Props) {
   )
   const write = useWorkbenchWrite(scope, 'publication-rule'),
     pendingKey = 'teloa:publication-rule:' + scope + ':pending'
-  type Command = { ruleId: string; expectedRevision: number; definition: PublicationRuleDefinition }
+  type Command = Omit<SavePublicationRule, 'requestId'> & { requestId?: string }
   const [pending, setPending] = useState<Command | 'damaged' | null>(() => {
     let raw
     try {
       raw = sessionStorage.getItem(pendingKey)
       if (!raw) return null
-      const result = savedCommand.safeParse(JSON.parse(raw))
-      return result.success ? result.data : 'damaged'
+      const stored = JSON.parse(raw)
+      // Preserve the original input for the signature of commands saved without an explicit id.
+      return savedCommand.safeParse(stored).success ? stored : 'damaged'
     } catch {
       return raw ? 'damaged' : null
     }
@@ -126,7 +128,7 @@ function Editor({ owner, revision, refresh, team, targets }: Props) {
   }
   async function save(command: Command) {
     remember(command)
-    if (await write.send(path, command)) {
+    if (await write.send(path, command, 'POST', command.requestId)) {
       remember(null)
       edit()
       refresh()
@@ -357,7 +359,14 @@ function Editor({ owner, revision, refresh, team, targets }: Props) {
                   (draft.enabled &&
                     (!confirmed || (draft.evidenceIds.length > 0 && !selection.data)))
                 }
-                onClick={() => void save({ ruleId: id, expectedRevision, definition })}
+                onClick={() =>
+                  void save({
+                    requestId: crypto.randomUUID(),
+                    ruleId: id,
+                    expectedRevision,
+                    definition,
+                  })
+                }
               >
                 {t('artifact.rules.save')}
               </button>

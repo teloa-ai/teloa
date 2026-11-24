@@ -370,9 +370,9 @@ export function ConversationPane({
                       tools={
                         <>
                           {home && chat.id && <SideLauncher />}
-                          {chat.id && !chat.place.data?.fixed && (
+                          {chat.id && chat.place.data && !chat.place.data.fixed && (
                             <AssistantVoiceMessage
-                              key={chat.id + ':' + (chat.place.data?.revision ?? '')}
+                              key={chat.id + ':' + chat.place.data.revision}
                               compact
                               scope={chat.owner.sessionId + ':' + chat.owner.workspace.id}
                               conversation={chat.id}

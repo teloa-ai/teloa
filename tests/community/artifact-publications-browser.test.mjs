@@ -219,6 +219,12 @@ test(
     await peer.receive('fileReceipt')
     browser = await firefox.launch()
     const page = await ownerPage(browser, base)
+    const contextReady = Promise.withResolvers()
+    const contextPath = '/conversations/' + conversation.id + '/context'
+    await page.route('**' + contextPath, async (route) => {
+      await contextReady.promise
+      await route.continue()
+    })
     const initial = page.waitForResponse(
       (r) => new URL(r.url()).pathname === '/conversations/' + conversation.id + '/files',
     )
@@ -226,7 +232,15 @@ test(
     assert.deepEqual((await (await initial).json()).items, [])
     assert.equal(await page.getByRole('button', { name: '摘要.txt' }).count(), 0)
     await page.getByLabel('会话选项', { exact: true }).click()
-    await page.getByRole('menuitem', { name: '工作成果' }).click()
+    const outputsAction = page.getByRole('menuitem', { name: '工作成果' })
+    await outputsAction.hover()
+    await page.mouse.down()
+    const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === contextPath && r.ok())
+    contextReady.resolve()
+    await loaded
+    // The assistant's additional menu entry becomes available between press and release.
+    await page.getByRole('button', { name: '语音输入', exact: true }).waitFor()
+    await page.mouse.up()
     const outputs = page.getByRole('dialog').filter({ hasText: '当前工作还没有成果' })
     await outputs.waitFor()
     await emit({ kind: 'outputCommitted', file })
@@ -259,6 +273,11 @@ test(
     const original = page.getByRole('dialog', { name: '工作成果', exact: true })
     assert.equal(await original.locator('pre').innerText(), '登记后的固定文件正文。')
     await original.getByRole('button', { name: '关闭产物面板' }).click()
+    const options = page.getByLabel('会话选项', { exact: true })
+    await options.focus()
+    await options.press('Enter')
+    await page.getByRole('menuitem', { name: '新建工作会话' }).waitFor()
+    await page.keyboard.press('Escape')
     assert.equal(new URL(page.url()).hash, '#conversation=' + conversation.id)
     await emit({ kind: 'completed' })
     const [published] = (await json('GET', '/api/publications')).items

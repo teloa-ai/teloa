@@ -111,26 +111,49 @@ test(
     assert.equal(await panel.getByText(privateFile.digest, { exact: true }).count(), 0)
     await panel.getByRole('checkbox').check()
     const sent = []
+    const committed = Promise.withResolvers(),
+      deliverReceipt = Promise.withResolvers()
     await page.route('**/api/publication-rules', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
-      sent.push(route.request().postDataJSON())
+      const attempt = sent.push(route.request().postDataJSON())
       const response = await route.fetch()
-      assert.equal(response.status(), 200)
-      if (sent.length === 1)
+      if (attempt === 1) {
+        assert.equal(response.status(), 200)
         return route.fulfill({
           status: 503,
           contentType: 'application/json',
           body: JSON.stringify({ error: 'receipt_unavailable' }),
         })
+      }
+      if (attempt === 2) {
+        committed.resolve(response.status())
+        await deliverReceipt.promise
+      }
       return route.fulfill({ response })
     })
+    const recover = page.getByRole('button', { name: '核对原规则请求' })
     await panel.getByRole('button', { name: '确认保存规则' }).click()
-    await page.getByRole('button', { name: '核对原规则请求' }).waitFor()
+    await page.getByRole('alert').filter({ hasText: 'receipt_unavailable' }).waitFor()
     await page.reload()
     await open()
-    await page.getByRole('button', { name: '核对原规则请求' }).click()
-    await page.getByRole('button', { name: '核对原规则请求' }).waitFor({ state: 'hidden' })
-    assert.deepEqual(sent[1], sent[0])
+    await recover.click()
+    assert.equal(await committed.promise, 200)
+    // Leave just before the successful receipt arrives. The command must still be recoverable
+    // when the generic write hook has consumed its receipt while the editor was unmounted.
+    await open()
+    const acknowledged = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === rules && r.request().method() === 'POST' && r.ok(),
+    )
+    deliverReceipt.resolve()
+    await acknowledged
+    await page.waitForFunction(
+      () =>
+        !Object.keys(sessionStorage).some((k) => k.startsWith('teloa:publication-rule-request:')),
+    )
+    await open()
+    await recover.click()
+    await recover.waitFor({ state: 'hidden' })
+    assert.deepEqual(sent, [sent[0], sent[0], sent[0]])
     const [rule] = (await json('GET', rules)).items
     assert.equal(rule.revision, 1)
     const change = (extra) => ({ ...sent[0], requestId: randomUUID(), ...extra })
