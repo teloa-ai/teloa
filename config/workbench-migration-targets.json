@@ -109,7 +109,9 @@
   "B06": [
     "IndustryExport.tsx",
     "TeamMarket.tsx",
-    { "sourceOnly": "market-preparation/BusinessDashboardUpgradePanel.tsx" }
+    {
+      "sourceOnly": "market-preparation/BusinessDashboardUpgradePanel.tsx"
+    }
   ],
   "B07": [
     "work/TaskCompletion.tsx",
@@ -169,8 +171,12 @@
   ],
   "M06": [
     "market-preparation/IndustryUpdatePreview.tsx",
-    { "sourceOnly": "market-preparation/IndustryEmployeeUpgradeReview.tsx" },
-    { "sourceOnly": "market-preparation/EmployeeTemplateDifferences.tsx" },
+    {
+      "sourceOnly": "market-preparation/IndustryEmployeeUpgradeReview.tsx"
+    },
+    {
+      "sourceOnly": "market-preparation/EmployeeTemplateDifferences.tsx"
+    },
     "extensions/MaintenancePage.tsx",
     "extensions/MarketPluginInstallations.tsx",
     "extensions/RuntimeExtensionDetail.tsx",
@@ -198,6 +204,29 @@
     "diagnostics/DiagnosticDownloadButton.tsx"
   ],
   "S08": ["market-categories/MarketCategorySettings.tsx", "market-categories/MarketFilterBar.tsx"],
-  "S09": ["voice/AssistantVoiceMessage.tsx"],
-  "S10": ["models/ExecutionDiagnostics.tsx", "conversation/HomeComposerContext.tsx"]
+  "S09": [
+    "voice/AssistantVoiceMessage.tsx",
+    {
+      "sourceOnly": "conditional-settings/HardwareDevicesSettings.tsx"
+    },
+    {
+      "sourceOnly": "conditional-settings/DirectDeviceSettings.tsx"
+    },
+    {
+      "sourceOnly": "conditional-settings/MiniMaxVoiceSettings.tsx"
+    },
+    {
+      "sourceOnly": "conditional-settings/MiniMaxVoicePicker.tsx"
+    }
+  ],
+  "S10": [
+    "models/ExecutionDiagnostics.tsx",
+    "conversation/HomeComposerContext.tsx",
+    {
+      "sourceOnly": "employee-computer/EmployeeComputerPage.tsx"
+    },
+    {
+      "sourceOnly": "employee-computer/EmployeeComputerPreview.tsx"
+    }
+  ]
 }

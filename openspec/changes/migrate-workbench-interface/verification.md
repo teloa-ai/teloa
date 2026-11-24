@@ -394,3 +394,7 @@ Firefox 从原搜索框进入群、指定员工、市场固定版本、团队资
 ## C07 群附件复核期间的点击 · 2026-11-24
 
 [鼠标松开、主动拖出、键盘打开及跨页撤回](evidence/workbench-interrupted-actions.md#打开群附件时重新核对历史)均已在 Firefox 验证。
+
+## 2026-11-24 · S09/S10 条件界面
+
+Firefox 在桌面和窄屏分别核对设备配对、语音设置和员工电脑的原界面与迁入组件。正式工作台的已登录会话也验证了服务未接入时的入口行为。[基准、操作与验收范围](evidence/optional-voice-and-device-interfaces.md)
