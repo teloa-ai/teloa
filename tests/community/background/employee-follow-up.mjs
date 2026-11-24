@@ -49,11 +49,29 @@ export async function verifyEmployeeFollowUp({ json, team, parent, page, base, f
   assert.equal(receipt.reportId, null)
   await page.goto(base + '/#tasks?team=' + team.id + '&item=' + task)
   const detail = page.locator('[data-task-directory-mode="tasks"] article')
-  await detail
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: '执行与效果', exact: true }) })
-    .getByRole('button', { name: /completed$/ })
-    .click()
+  const execution = detail.locator('[data-execution-id="' + receipt.id + '"]')
+  const resume = detail.getByRole('button', { name: '继续任务', exact: true })
+  const form = detail.locator('form').filter({ has: page.getByRole('textbox', { name: /原因/ }) })
+  // Opening a form above the run while the mouse is stationary moves its button.
+  await execution.hover()
+  await page.mouse.down()
+  await resume.press('Enter')
+  await form.waitFor()
+  await page.mouse.up()
+  assert.equal(
+    await execution.getAttribute('aria-expanded'),
+    'true',
+    'the pressed execution opens after a layout change',
+  )
+  await detail.getByText(requestEvidence, { exact: true }).waitFor()
+  await execution.press('Enter')
+  assert.equal(await execution.getAttribute('aria-expanded'), 'false')
+  await execution.hover()
+  await page.mouse.down()
+  await page.mouse.move(1, 1)
+  await page.mouse.up()
+  assert.equal(await execution.getAttribute('aria-expanded'), 'false')
+  await execution.press('Space')
   await detail.getByText(requestEvidence, { exact: true }).waitFor()
   const ended = linked.gaps.find((g) => g.title === '时间线')
   await json('POST', path + '/delivery/follow-up/end', {
@@ -73,8 +91,6 @@ export async function verifyEmployeeFollowUp({ json, team, parent, page, base, f
     },
   )
   assert.equal((await runs()).issued, 1)
-  await detail.getByRole('button', { name: '继续任务', exact: true }).click()
-  const form = detail.locator('form').filter({ has: page.getByRole('textbox', { name: /原因/ }) })
   await form.getByRole('textbox').fill('已补上合成值班记录。')
   await form.getByRole('button', { name: '继续任务', exact: true }).click()
   const submitted = await until(

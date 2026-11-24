@@ -6,6 +6,7 @@ import type {
   TaskExecutionRow,
 } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
+import { useMousePress } from '../use-mouse-press.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { ExecutionDiagnostics } from '../models/ExecutionDiagnostics.tsx'
 import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
@@ -106,6 +107,7 @@ export function TaskExecutions({ task, revision }: { task: TaskDirectoryRow; rev
   const { t, dateTime } = useI18n(),
     [selected, setSelected] = useState<string | null>(null),
     [pages, setPages] = useState<(string | null)[]>([null])
+  const mouse = useMousePress()
   const cursor = pages.at(-1),
     read = useBusinessRead<{ items: TaskExecutionRow[]; next: string | null }>(
       '/api/work/tasks/' + task.id + '/executions' + (cursor ? '?before=' + cursor : ''),
@@ -123,9 +125,10 @@ export function TaskExecutions({ task, revision }: { task: TaskDirectoryRow; rev
               <li key={run.id}>
                 <button
                   type="button"
+                  {...mouse}
                   data-execution-id={run.id}
                   aria-expanded={run.id === selected}
-                  onClick={() => setSelected(run.id === selected ? null : run.id)}
+                  onClick={() => setSelected((id) => (id === run.id ? null : run.id))}
                 >
                   {dateTime(run.createdAt)} · {run.state}
                 </button>
