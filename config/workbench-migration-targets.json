@@ -95,7 +95,11 @@
   "B03": ["business/BusinessDashboard.tsx", "business/BusinessLedger.tsx"],
   "B04": ["business/BusinessRecordActions.tsx", "work/ReportFollowUp.tsx"],
   "B05": ["resource-drafts/TeamAuthoring.tsx", "presentation/TeamPresentation.tsx"],
-  "B06": ["IndustryExport.tsx", "TeamMarket.tsx"],
+  "B06": [
+    "IndustryExport.tsx",
+    "TeamMarket.tsx",
+    { "sourceOnly": "market-preparation/BusinessDashboardUpgradePanel.tsx" }
+  ],
   "B07": [
     "work/TaskCompletion.tsx",
     "artifacts/EvidenceList.tsx",
