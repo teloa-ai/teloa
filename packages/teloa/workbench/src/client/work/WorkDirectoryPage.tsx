@@ -339,9 +339,13 @@ export default function WorkDirectoryPage({
               taskRow(focused.data) ? (
                 <TaskDetail
                   session={owner.sessionId}
-                  key={[focused.data.id, route.reportVersion, route.through, route.handoff].join(
-                    ':',
-                  )}
+                  key={[
+                    owner.sessionId,
+                    focused.data.id,
+                    route.reportVersion,
+                    route.through,
+                    route.handoff,
+                  ].join(':')}
                   handoff={route.handoff}
                   task={focused.data}
                   through={route.through}

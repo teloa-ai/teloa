@@ -14,6 +14,8 @@ export function useWorkbenchWrite(
     | 'employee-lifecycle'
     | 'plan-handoff'
     | 'task-responsibility'
+    | 'task-control'
+    | 'work-delivery'
     | 'conversation'
     | 'group-reply-draft'
     | 'group'

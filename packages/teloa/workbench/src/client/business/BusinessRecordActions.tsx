@@ -251,7 +251,8 @@ function ActionForm({
               {zh ? '任务编号' : 'Task ID'} · {detail.data.taskId}
             </p>
             <TaskCompletion
-              key={detail.data.taskId}
+              key={sessionId + ':' + detail.data.taskId}
+              session={sessionId}
               team={fact.teamId}
               taskId={detail.data.taskId}
               basis={{ factId: fact.id, recordVersionId: fact.recordVersionId }}

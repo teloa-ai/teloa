@@ -519,20 +519,26 @@
 }
 .assigneeControl > header {
   display: flex;
+  min-height: 28px;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-.assigneeControl > header > div {
+.assigneeControl > header > dl {
   display: flex;
   align-items: baseline;
   gap: 7px;
+  margin: 0;
   font-size: var(--teloa-font-caption);
   color: var(--teloa-muted);
 }
-.assigneeControl > header strong {
+.assigneeControl > header dd {
+  margin: 0;
   color: var(--teloa-text);
   font-weight: var(--teloa-weight-medium);
+}
+.assigneeControl > header > p {
+  margin: 0;
 }
 .assigneeControl > header > button {
   min-height: 28px;

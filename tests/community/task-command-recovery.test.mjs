@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+
+async function recoveryFixture(t) {
+  const f = await employeeDialogueFixture(t),
+    a = await f.staff('交付核对组')
+  const p = await f.json('POST', '/api/projects', {
+    requestId: randomUUID(),
+    fields: { title: '确认工作进度', goal: '核对', employeeIds: [a.employee.id] },
+  })
+  async function create(title) {
+    return f.json('POST', '/api/projects/' + p.id + '/tasks', {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      employeeId: a.employee.id,
+      title,
+      goal: '核对',
+      criteria: '提交说明',
+    })
+  }
+  const task = await create('暂停与取消的原任务'),
+    other = await create('另一个任务')
+  const root = '/api/teams/' + a.team.id + '/assignments/' + task.taskId
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const browser = await firefox.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  assert.equal(
+    (
+      await page.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+    ).status(),
+    200,
+  )
+  const open = (id) => page.goto(f.base + '/#tasks?item=' + id + '&team=' + a.team.id)
+  const detail = page.locator('[data-teloa-pane="detail"]')
+  return { f, task, other, root, page, open, detail }
+}
+
+async function loseInitialReceipts(page, backend) {
+  const bodies = []
+  await page.route('**' + backend, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    const input = route.request().postDataJSON()
+    const first = !bodies.some((row) => row.requestId === input.requestId)
+    bodies.push(input)
+    const response = await route.fetch()
+    assert.ok(response.ok())
+    if (first) return route.fulfill({ status: 503, json: { error: 'response_was_lost' } })
+    return route.fulfill({ response })
+  })
+  return bodies
+}
+
+test(
+  'the owner can reconcile a committed task pause and cancellation after refresh, only on the original task',
+  { timeout: 85000 },
+  async (t) => {
+    const { f, task, other, root, page, open, detail } = await recoveryFixture(t)
+    const backend = root + '/control'
+    const recover = detail.getByRole('button', { name: '核对未完成请求', exact: true })
+    const bodies = await loseInitialReceipts(page, backend)
+    await open(task.taskId)
+    for (const [label, action, state] of [
+      ['暂停任务', 'pause', 'paused'],
+      ['取消任务', 'cancel', 'cancelled'],
+    ]) {
+      const message = '核对后' + label
+      await detail.getByRole('button', { name: label, exact: true }).click()
+      const reason = detail.getByRole('textbox', { name: '操作原因' })
+      await reason.fill(message)
+      const posted = page.waitForResponse(
+        (r) => r.url().endsWith(backend) && r.request().method() === 'POST' && r.status() === 503,
+      )
+      await detail
+        .locator('form')
+        .filter({ has: page.getByRole('textbox', { name: '操作原因' }) })
+        .getByRole('button', { name: label, exact: true })
+        .click()
+      await posted
+      assert.equal((await f.json('GET', '/api/work/tasks/' + task.taskId)).state, state)
+      await page.reload()
+      await open(other.taskId)
+      await detail.getByRole('heading', { name: '另一个任务' }).waitFor()
+      assert.equal(await recover.count(), 0)
+      const responsibility = '**' + root + '/responsibility'
+      const waiting = Promise.withResolvers()
+      const release = Promise.withResolvers()
+      const delayed = async (route) => {
+        waiting.resolve()
+        await release.promise
+        return route.continue().catch(() => {})
+      }
+      await page.route(responsibility, delayed)
+      await open(task.taskId)
+      try {
+        await waiting.promise
+        await detail.getByRole('heading', { name: '暂停与取消的原任务' }).waitFor()
+        await recover.waitFor()
+        assert.ok((await detail.innerText()).includes(message))
+        await recover.scrollIntoViewIfNeeded()
+        const button = await recover.boundingBox()
+        await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2)
+        await page.mouse.down()
+        const checked = page.waitForResponse(
+          (r) => r.url().endsWith(root + '/responsibility') && r.ok(),
+        )
+        release.resolve()
+        await checked
+        await page.evaluate(
+          () =>
+            new Promise((done) =>
+              globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(done)),
+            ),
+        )
+        await page.mouse.up()
+      } finally {
+        release.resolve()
+        await page.unroute(responsibility, delayed)
+      }
+      await recover.waitFor({ state: 'detached' })
+      const attempts = bodies.filter((row) => row.action === action)
+      assert.equal(attempts.length, 2)
+      assert.deepEqual(attempts[0], attempts[1])
+      const saved = await f.ctx.database.pool.query(
+        'SELECT count(*)::int AS count FROM work_delivery_requests WHERE task_id=$1 AND command=$2 AND note=$3',
+        [task.taskId, action, message],
+      )
+      assert.equal(saved.rows[0].count, 1)
+    }
+    assert.equal((await f.json('GET', '/api/work/tasks/' + other.taskId)).state, 'pending')
+  },
+)
+
+test(
+  'report submission and acceptance each recover the reviewed version after a lost reply and refresh',
+  { timeout: 85000 },
+  async (t) => {
+    const { f, task, other, root, page, open } = await recoveryFixture(t)
+    const backend = root + '/delivery/commands'
+    await f.json('POST', backend, { requestId: randomUUID(), action: 'take-over' })
+    const attempts = await loseInitialReceipts(page, backend)
+    const panel = page.locator('[data-work-delivery="' + task.taskId + '"]')
+    const retry = panel.getByRole('button', { name: '核对上次提交', exact: true })
+    await open(task.taskId)
+    const actions = [
+      ['提交报告', 'submit'],
+      ['验收通过', 'review'],
+    ]
+    let reportId
+    for (const [label, action] of actions) {
+      if (action === 'submit') {
+        await panel.getByRole('textbox', { name: '报告标题' }).fill('原版值班小结')
+        await panel.getByRole('textbox', { name: '报告正文' }).fill('这是仅发给原任务的合成报告。')
+      } else {
+        await panel.getByRole('textbox', { name: '结项说明' }).fill('已核对第一版')
+      }
+      const lost = page.waitForResponse(
+        (r) => r.url().endsWith(backend) && r.request().method() === 'POST' && r.status() === 503,
+      )
+      await panel.getByRole('button', { name: label, exact: true }).click()
+      await lost
+      await page.reload()
+      await open(other.taskId)
+      const foreign = page.locator('[data-work-delivery="' + other.taskId + '"]')
+      await foreign.getByRole('heading').first().waitFor()
+      assert.equal(await foreign.getByRole('button', { name: '核对上次提交' }).count(), 0)
+      await open(task.taskId)
+      await retry.waitFor()
+      await retry.click()
+      await retry.waitFor({ state: 'detached' })
+      const same = attempts.filter((row) => row.action === action)
+      assert.equal(same.length, 2)
+      assert.deepEqual(same[0], same[1])
+      const live = await f.json('GET', root + '/delivery/versions/1')
+      reportId ??= live.id
+      assert.equal(live.id, reportId)
+      assert.equal(live.report.body, '这是仅发给原任务的合成报告。')
+      assert.equal(live.status, action === 'submit' ? 'submitted' : 'accepted')
+      assert.equal(
+        live.decisions.filter((d) => d.decision === 'accept').length,
+        action === 'review' ? 1 : 0,
+      )
+      if (action === 'review') {
+        assert.equal(same[0].reportId, reportId)
+        assert.equal(same[0].version, 1)
+      }
+    }
+    assert.equal((await f.json('GET', root + '/delivery')).versions.length, 1)
+    assert.deepEqual(
+      await page.evaluate(() =>
+        Object.keys(sessionStorage).filter((key) => key.startsWith('teloa:pending-work-delivery:')),
+      ),
+      [],
+    )
+    const current = await (await page.request.get(f.base + '/api/session')).json()
+    await page.evaluate((session) => {
+      sessionStorage.setItem(
+        'teloa:pending-work-delivery:' + session + ':unconfirmed',
+        'private draft',
+      )
+      sessionStorage.setItem('unrelated preference', 'keep')
+    }, current.sessionId)
+    await page.locator('header').getByRole('button', { name: '账号', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '退出登录', exact: true }).click()
+    await page.locator('header').getByRole('button', { name: '登录', exact: true }).waitFor()
+    assert.deepEqual(
+      await page.evaluate(() =>
+        Object.keys(sessionStorage).filter((key) => key.startsWith('teloa:pending-work-delivery:')),
+      ),
+      [],
+    )
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('unrelated preference')), 'keep')
+  },
+)

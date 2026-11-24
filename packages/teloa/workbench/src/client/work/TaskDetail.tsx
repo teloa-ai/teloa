@@ -1,9 +1,8 @@
-import { useState } from 'react'
-import type { AssignmentControl, TaskDirectoryRow } from '@teloa/protocol'
+import type { TaskDirectoryRow } from '@teloa/protocol'
 import { projectLink } from '../projects/route.ts'
 import { businessLink } from '../business/route.ts'
 import { useI18n } from '../i18n/provider.tsx'
-import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { TaskControls } from './TaskControls.tsx'
 import { TaskMaterialReferences } from './TaskMaterialReferences.tsx'
 import { TaskResponsibilityPanel } from './TaskResponsibility.tsx'
 import { TaskSkillFacts } from './TaskSkillFacts.tsx'
@@ -32,45 +31,8 @@ export function TaskDetail({
   session: string
   refresh: () => void
 }) {
-  const { t } = useI18n(),
-    [reason, setReason] = useState(''),
-    [action, setAction] = useState<AssignmentControl['action'] | null>(null)
-  const [pending, setPending] = useState<AssignmentControl>(),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('')
-  const label = (k: AssignmentControl['action']) =>
-    t(
-      k === 'pause'
-        ? 'task.detail.action.pause'
-        : k === 'resume'
-          ? 'task.detail.action.resume'
-          : 'task.detail.action.cancel',
-      { demo: '' },
-    )
+  const { t } = useI18n()
   const closed = ['completed', 'cancelled'].includes(task.state)
-  async function submit() {
-    if (!action || !reason.trim() || busy) return
-    const input = pending ?? { requestId: crypto.randomUUID(), action, reason: reason.trim() }
-    setBusy(true)
-    setPending(input)
-    setError('')
-    try {
-      await teamRequest(
-        '/api/teams/' + task.teamId + '/assignments/' + task.id + '/control',
-        'POST',
-        input,
-      )
-      setReason('')
-      setAction(null)
-      setPending(undefined)
-    } catch (e) {
-      setError((e as Error).message)
-      if (e instanceof TeamRequestError && e.status >= 400 && e.status < 500) setPending(undefined)
-    } finally {
-      setBusy(false)
-      refresh()
-    }
-  }
   const basis =
     task.factId && task.recordVersionId
       ? { factId: task.factId, recordVersionId: task.recordVersionId }
@@ -82,6 +44,7 @@ export function TaskDetail({
   if (through && basis)
     return (
       <TaskCompletion
+        session={session}
         team={task.teamId}
         taskId={task.id}
         initialVersion={reportVersion}
@@ -117,7 +80,6 @@ export function TaskDetail({
       task.briefKind !== 'handoff' &&
       task.briefKind !== 'external' ? (
         <TaskResponsibilityPanel
-          key={session + ':' + task.id}
           task={task}
           revision={revision}
           session={session}
@@ -175,62 +137,8 @@ export function TaskDetail({
           </a>
         )}
       </div>
-      {(task.planId || task.briefId) && !closed && (
-        <section className={css.block}>
-          <div className={css.buttons}>
-            {(task.state === 'paused' || task.state === 'blocked' || task.state === 'waiting'
-              ? (['resume', 'cancel'] as const)
-              : (['pause', 'cancel'] as const)
-            ).map((k) => (
-              <button
-                type="button"
-                key={k}
-                disabled={!!pending}
-                onClick={() => {
-                  setError('')
-                  setAction(k)
-                }}
-              >
-                {label(k)}
-              </button>
-            ))}
-          </div>
-          {action && (
-            <form
-              className={css.form}
-              onSubmit={(e) => {
-                e.preventDefault()
-                void submit()
-              }}
-            >
-              <label>
-                {t('work.controlReason')}
-                <textarea
-                  required
-                  maxLength={2048}
-                  readOnly={!!pending}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
-              </label>
-              <button type="submit" disabled={busy || !reason.trim()}>
-                {label(action)}
-              </button>
-              {!pending && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAction(null)
-                    setReason('')
-                  }}
-                >
-                  {t('task.form.cancel')}
-                </button>
-              )}
-            </form>
-          )}
-          {error && <p role="alert">{error}</p>}
-        </section>
+      {(task.planId || task.briefId) && (
+        <TaskControls task={task} session={session} refresh={refresh} />
       )}
       {(task.planId || task.briefId) && (
         <CrossTeamHandoffs
@@ -254,6 +162,7 @@ export function TaskDetail({
       <TaskExecutions task={task} revision={revision} />
       {basis && (
         <TaskCompletion
+          session={session}
           team={task.teamId}
           initialVersion={reportVersion}
           taskId={task.id}

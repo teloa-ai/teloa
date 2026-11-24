@@ -148,10 +148,11 @@ export function TaskResponsibilityPanel({
         </>
       ) : (
         <header>
-          <div>
-            <span>{t('task.detail.currentOwnerLabel')}</span>
-            <strong>{owner}</strong>
-          </div>
+          <dl>
+            <dt>{t('task.detail.currentOwnerLabel')}</dt>
+            <dd>{owner}</dd>
+          </dl>
+          {!data && !result.error && <RequestStatus />}
           {!passive &&
             data &&
             !pending &&
@@ -187,7 +188,7 @@ export function TaskResponsibilityPanel({
           </button>
         </div>
       )}
-      {!data && <RequestStatus error={result.error} />}
+      {!data && (passive || result.error) && <RequestStatus error={result.error} />}
       {data?.reason === 'reconcile' && (
         <p role="status">{t('task.attention.reason.taskBlocked')}</p>
       )}

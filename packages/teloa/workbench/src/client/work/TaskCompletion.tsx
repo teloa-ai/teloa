@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { deliveryCommand } from '@teloa/protocol'
 import type {
   BusinessEvidence,
   DeliveryCommand,
@@ -8,7 +9,8 @@ import type {
   WorkFollowUp,
   WorkReport,
 } from '@teloa/protocol'
-import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { usePendingCommand } from '../use-pending-command.ts'
+import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import css from './TaskPage.module.css'
@@ -24,12 +26,14 @@ type Command = WithoutRequest<DeliveryCommand>
 export function TaskCompletion({
   team,
   taskId,
+  session,
   basis,
   initialVersion = null,
   through = null,
 }: {
   team: string
   taskId: string
+  session: string
   basis: WorkReport['basis']
   initialVersion?: number | null
   through?: string | null
@@ -44,9 +48,20 @@ export function TaskCompletion({
     [body, setBody] = useState(''),
     [gaps, setGaps] = useState('')
   const [evidence, setEvidence] = useState<string[]>([]),
-    [error, setError] = useState(''),
-    [busy, setBusy] = useState(false)
-  const pending = useRef<DeliveryCommand>()
+    [invalid, setInvalid] = useState(false)
+  const sending = useRef(false)
+  const write = useWorkbenchWrite(session, 'work-delivery')
+  const { pending, remember, storageError } = usePendingCommand(
+    'teloa:pending-work-delivery:' + session + ':' + path,
+    deliveryCommand,
+  )
+  const requested = pending === 'damaged' ? null : pending
+  const rejected =
+    write.status !== undefined &&
+    write.status >= 400 &&
+    write.status < 500 &&
+    write.status !== 408 &&
+    write.status !== 429
   const reviewerNote = useRef<HTMLTextAreaElement>(null)
   const [resolutionEvidence, setResolutionEvidence] = useState<Record<string, string[]>>({})
   const history = useBusinessRead<WorkDelivery>(
@@ -75,15 +90,32 @@ export function TaskCompletion({
     revision,
   )
   async function run(input: Command | DeliveryCommand) {
-    if (busy) return
-    const request = 'requestId' in input ? input : { ...input, requestId: crypto.randomUUID() }
-    setBusy(true)
-    setError('')
-    pending.current = request
+    if (
+      sending.current ||
+      pending === 'damaged' ||
+      (requested && (!('requestId' in input) || requested.requestId !== input.requestId))
+    )
+      return
+    const checked = deliveryCommand.safeParse(
+      'requestId' in input ? input : { ...input, requestId: crypto.randomUUID() },
+    )
+    if (!checked.success) {
+      setInvalid(true)
+      return
+    }
+    const request = checked.data
+    if (!requested && !remember(request)) return
+    setInvalid(false)
+    sending.current = true
     try {
-      const receipt = await teamRequest<DeliveryReceipt>(path + '/commands', 'POST', request)
-      pending.current = undefined
-      if (input.action === 'submit') {
+      const receipt = await write.send<DeliveryReceipt>(
+        path + '/commands',
+        request,
+        'POST',
+        request.requestId,
+      )
+      if (!receipt || !remember(null)) return
+      if (request.action === 'submit') {
         setBody('')
         setTitle('')
         setGaps('')
@@ -94,13 +126,14 @@ export function TaskCompletion({
       setBefore(null)
       setVersion(receipt.version || null)
       setRevision((v) => v + 1)
-    } catch (e) {
-      if (e instanceof TeamRequestError && e.status >= 400 && e.status < 500)
-        pending.current = undefined
-      setError((e as Error).message)
     } finally {
-      setBusy(false)
+      sending.current = false
     }
+  }
+  function recheck() {
+    if (!remember(null)) return
+    write.clearError()
+    setRevision((v) => v + 1)
   }
   if (!work) return <RequestStatus error={history.error} />
   if (through)
@@ -150,7 +183,7 @@ export function TaskCompletion({
     latest = work.versions[0],
     atHead = before === null && detail.data?.version === work.latestVersion
   const open = !['cancelled', 'completed'].includes(task.state)
-  const formDisabled = busy || !!pending.current
+  const formDisabled = write.busy || !!pending
   const child = !!task.parentTaskId
   const canReview =
     atHead &&
@@ -178,15 +211,36 @@ export function TaskCompletion({
               ? t('delivery.direct')
               : task.reviewer.employeeId}
       </p>
-      {error && (
-        <p role="alert">
-          {error}
-          {pending.current && (
-            <button type="button" onClick={() => pending.current && void run(pending.current)}>
+      {write.error && <p role="alert">{write.error}</p>}
+      {invalid && <p role="alert">{t('task.detail.reviewCurrent')}</p>}
+      {storageError && <p role="alert">{t(storageError)}</p>}
+      {pending === 'damaged' && (
+        <div role="alert">
+          <p>{t('recovery.nextStep')}</p>
+          <button type="button" onClick={recheck}>
+            {t('recovery.discard')}
+          </button>
+        </div>
+      )}
+      {requested && (
+        <div className={css.pendingAction}>
+          {requested.action === 'submit' ? (
+            <p>{requested.report.title}</p>
+          ) : 'version' in requested ? (
+            <p>
+              v{requested.version} · {requested.reason}
+            </p>
+          ) : null}
+          {rejected ? (
+            <button type="button" onClick={recheck}>
+              {t('task.detail.reviewCurrent')}
+            </button>
+          ) : (
+            <button type="button" disabled={write.busy} onClick={() => void run(requested)}>
               {t('delivery.retry')}
             </button>
           )}
-        </p>
+        </div>
       )}
       <div className={css.buttons}>
         {open && !task.ownerHandles && (

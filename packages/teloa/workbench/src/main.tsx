@@ -9,7 +9,9 @@ const language = navigator.language || 'en'
 document.documentElement.lang = language
 const accountRoot = createRoot(document.getElementById('account')!)
 let current: DeploymentSession | undefined
+let sessionRead = 0
 function update(state: DeploymentSession) {
+  sessionRead++
   const changed =
     current?.status === 'signed-in' &&
     (state.status !== 'signed-in' || state.sessionId !== current.sessionId)
@@ -17,8 +19,10 @@ function update(state: DeploymentSession) {
     forgetDrafts(current.sessionId + ':' + current.workspace.id)
     const prefix = 'teloa:pending:' + current.sessionId + ':' + current.workspace.id + ':'
     try {
-      for (const key of Object.keys(sessionStorage))
-        if (key.startsWith(prefix)) sessionStorage.removeItem(key)
+      for (const key of Object.keys(sessionStorage)) {
+        const command = key.startsWith('teloa:pending-') && key.split(':')[2] === current.sessionId
+        if (key.startsWith(prefix) || command) sessionStorage.removeItem(key)
+      }
     } catch {
       /* Storage is optional. */
     }
@@ -28,6 +32,14 @@ function update(state: DeploymentSession) {
     account: state.status === 'signed-in' ? { displayName: null, principal: state } : null,
     ...(changed ? { prompt: '' } : {}),
   })
+}
+function refreshSession() {
+  const read = ++sessionRead
+  void readSession()
+    .then((state) => {
+      if (sessionRead === read) update(state)
+    })
+    .catch(() => {})
 }
 async function openAccount() {
   const state = await readSession()
@@ -53,12 +65,6 @@ const shell = mountGuestWorkbench(document.getElementById('workbench')!, {
   onPromptChange: () => {},
   onStart: openAccount,
   onAccount: openAccount,
-  onSessionRefresh: () => {
-    void readSession()
-      .then(update)
-      .catch(() => {})
-  },
+  onSessionRefresh: refreshSession,
 })
-void readSession()
-  .then(update)
-  .catch(() => {})
+refreshSession()

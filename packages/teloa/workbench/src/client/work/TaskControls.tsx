@@ -1,0 +1,166 @@
+import { useRef, useState } from 'react'
+import { controlAssignment, type AssignmentControl, type TaskDirectoryRow } from '@teloa/protocol'
+import { useI18n } from '../i18n/provider.tsx'
+import { usePendingCommand } from '../use-pending-command.ts'
+import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import css from './TaskPage.module.css'
+
+export function TaskControls({
+  task,
+  session,
+  refresh,
+}: {
+  task: TaskDirectoryRow
+  session: string
+  refresh: () => void
+}) {
+  const { t } = useI18n()
+  const [action, setAction] = useState<AssignmentControl['action'] | null>(null),
+    [reason, setReason] = useState('')
+  const path = '/api/teams/' + task.teamId + '/assignments/' + task.id + '/control'
+  const { pending, remember, storageError } = usePendingCommand(
+    'teloa:pending-task-control:' + session + ':' + path,
+    controlAssignment,
+  )
+  const write = useWorkbenchWrite(session, 'task-control')
+  const sending = useRef(false)
+  const closed = task.state === 'cancelled' || task.state === 'completed'
+  const requested = pending === 'damaged' ? null : pending
+  const rejected =
+    write.status !== undefined &&
+    write.status >= 400 &&
+    write.status < 500 &&
+    write.status !== 408 &&
+    write.status !== 429
+  const label = (value: AssignmentControl['action']) =>
+    t(
+      value === 'pause'
+        ? 'task.detail.action.pause'
+        : value === 'resume'
+          ? 'task.detail.action.resume'
+          : 'task.detail.action.cancel',
+      { demo: '' },
+    )
+  function reset() {
+    setAction(null)
+    setReason('')
+    write.clearError()
+  }
+  async function send() {
+    if (
+      sending.current ||
+      pending === 'damaged' ||
+      (!requested && (!action || !reason.trim() || closed))
+    )
+      return
+    const command = requested ?? {
+      requestId: crypto.randomUUID(),
+      action: action!,
+      reason: reason.trim(),
+    }
+    if (!requested && !remember(command)) return
+    sending.current = true
+    try {
+      const receipt = await write.send<{ taskId: string; state: string }>(
+        path,
+        command,
+        'POST',
+        command.requestId,
+      )
+      if (receipt && remember(null)) reset()
+    } finally {
+      sending.current = false
+      refresh()
+    }
+  }
+  if (closed && !pending && !storageError) return null
+  return (
+    <section className={css.block}>
+      {!closed && !pending && (
+        <div className={css.buttons}>
+          {(task.state === 'paused' || task.state === 'blocked' || task.state === 'waiting'
+            ? (['resume', 'cancel'] as const)
+            : (['pause', 'cancel'] as const)
+          ).map((value) => (
+            <button
+              type="button"
+              key={value}
+              onClick={() => {
+                write.clearError()
+                setAction(value)
+              }}
+            >
+              {label(value)}
+            </button>
+          ))}
+        </div>
+      )}
+      {requested && (
+        <div className={css.pendingAction}>
+          <strong>{label(requested.action)}</strong>
+          <p>{requested.reason}</p>
+          {rejected ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (remember(null)) {
+                  reset()
+                  refresh()
+                }
+              }}
+            >
+              {t('task.detail.reviewCurrent')}
+            </button>
+          ) : (
+            <button type="button" disabled={write.busy} onClick={() => void send()}>
+              {t('collaboration.action.recover')}
+            </button>
+          )}
+        </div>
+      )}
+      {pending === 'damaged' && (
+        <div role="alert">
+          <p>{t('recovery.nextStep')}</p>
+          <button
+            type="button"
+            onClick={() => {
+              if (remember(null)) {
+                reset()
+                refresh()
+              }
+            }}
+          >
+            {t('recovery.discard')}
+          </button>
+        </div>
+      )}
+      {!closed && !pending && action && (
+        <form
+          className={css.form}
+          onSubmit={(e) => {
+            e.preventDefault()
+            void send()
+          }}
+        >
+          <label>
+            {t('work.controlReason')}
+            <textarea
+              required
+              maxLength={2048}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+          <button type="submit" disabled={write.busy || !reason.trim()}>
+            {label(action)}
+          </button>
+          <button type="button" onClick={reset}>
+            {t('task.form.cancel')}
+          </button>
+        </form>
+      )}
+      {storageError && <p role="alert">{t(storageError)}</p>}
+      {write.error && <p role="alert">{write.error}</p>}
+    </section>
+  )
+}

@@ -100,13 +100,41 @@ test(
       const page = await browser.newPage({ locale: 'zh-CN' })
       const errors = []
       page.on('pageerror', (err) => errors.push(err.message))
+      const initialRead = Promise.withResolvers()
+      const releaseInitial = Promise.withResolvers()
+      const sessionUrl = base + '/api/session'
+      const delayInitial = async (route) => {
+        const response = await route.fetch()
+        initialRead.resolve()
+        await releaseInitial.promise
+        await route.fulfill({
+          response,
+          headers: { ...response.headers(), 'x-delayed-session': 'setup' },
+        })
+      }
+      await page.route(sessionUrl, delayInitial, { times: 1 })
       await page.goto(base)
+      await initialRead.promise
       await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
       const dialog = page.getByRole('dialog')
       await dialog.getByLabel('部署初始化码', { exact: false }).fill(proof.trim())
       await dialog.getByLabel('密码', { exact: true }).fill('browser test password')
       await dialog.getByRole('button', { name: '设置登录密码' }).click()
       await page.locator('header').getByRole('button', { name: '账号', exact: true }).waitFor()
+      const oldRead = page.waitForResponse(
+        (r) => r.url() === sessionUrl && r.headers()['x-delayed-session'] === 'setup',
+      )
+      releaseInitial.resolve()
+      await oldRead
+      await page.evaluate(
+        () =>
+          new Promise((done) =>
+            globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(done)),
+          ),
+      )
+      assert.ok(
+        await page.locator('header').getByRole('button', { name: '账号', exact: true }).isVisible(),
+      )
       const state = await page.evaluate(async () => (await fetch('/api/session')).json())
       assert.equal(state.status, 'signed-in')
       await page.reload()

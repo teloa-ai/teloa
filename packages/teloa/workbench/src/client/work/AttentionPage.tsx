@@ -347,6 +347,8 @@ export default function AttentionPage({
                 selected.factId &&
                 selected.recordVersionId && (
                   <TaskCompletion
+                    key={owner.sessionId + ':' + selected.taskId}
+                    session={owner.sessionId}
                     team={selected.teamId}
                     taskId={selected.taskId}
                     basis={{ factId: selected.factId, recordVersionId: selected.recordVersionId }}
