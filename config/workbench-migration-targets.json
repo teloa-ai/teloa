@@ -236,6 +236,8 @@
     "employee-computer/EmployeeComputerPage.tsx",
     "employee-computer/EmployeeComputerPreview.tsx",
     { "sourceOnly": "conversation/inspection/SessionBrowserStopNotice.tsx" },
-    { "sourceOnly": "conversation/inspection/SidebarRightTabBody.tsx" }
+    { "sourceOnly": "conversation/inspection/SidebarRightTabBody.tsx" },
+    { "sourceOnly": "conversation/trajectory/TrajectoryView.tsx" },
+    { "sourceOnly": "conversation/trajectory/TrajectoryTimeline.tsx" }
   ]
 }
