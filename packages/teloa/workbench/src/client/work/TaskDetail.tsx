@@ -12,7 +12,7 @@ import { CrossTeamHandoffs } from './handoffs/CrossTeamHandoffs.tsx'
 import { TaskExecutions } from './TaskExecutions.tsx'
 import { WorkBudgetPanel } from './WorkBudgetPanel.tsx'
 import { directoryLink } from './directory-route.ts'
-import { taskStateLabel } from './TaskList.tsx'
+import { taskOwnerLabel, taskStateLabel } from './TaskList.tsx'
 import css from './TaskPage.module.css'
 export function TaskDetail({
   task,
@@ -118,11 +118,7 @@ export function TaskDetail({
       )}
       <dl>
         <dt>{t('task.detail.currentOwnerLabel')}</dt>
-        <dd>
-          {task.ownerHandles
-            ? t('home.owner.me')
-            : (task.employeeName ?? t('continuous.ownerAgent'))}
-        </dd>
+        <dd>{taskOwnerLabel(task, t)}</dd>
       </dl>
       <div className={css.buttons}>
         {task.sourceConversationId && (

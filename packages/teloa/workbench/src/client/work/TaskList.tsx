@@ -20,6 +20,15 @@ const stateKeys = {
 } as const
 export const taskStateLabel = (state: TaskDirectoryRow['state'], t: TeloaTranslate) =>
   t(stateKeys[state])
+
+export function taskOwnerLabel(
+  task: Pick<TaskDirectoryRow, 'ownerHandles' | 'employeeName'>,
+  t: TeloaTranslate,
+) {
+  if (task.ownerHandles) return t('home.owner.me')
+  return task.employeeName ?? t('workspaceModel.assistant')
+}
+
 export function TaskList({
   rows,
   selected,
@@ -81,9 +90,7 @@ export function TaskList({
                   : task.attention === 'review'
                     ? t('attention.review')
                     : ''
-            const owner = task.ownerHandles
-              ? t('home.owner.me')
-              : (task.employeeName ?? t('continuous.ownerAgent'))
+            const owner = taskOwnerLabel(task, t)
             const status = taskStateLabel(task.state, t)
             return (
               <tr

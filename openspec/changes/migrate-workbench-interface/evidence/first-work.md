@@ -22,3 +22,9 @@
 - `pnpm test:resource-drafts` 构建社区版并通过 3 项。另从首页依次走到名册、发消息、按明确目标创建任务，连同草稿和交办用例共通过 6 项。
 - 首页、断网示例及消息交办组合通过 5 项。市场、工作空间主模型和员工模型的相邻用例通过 5 项。各组合有重叠用例，分别记录运行结果。
 - 工作台类型检查、`pnpm check:workbench-sources --row W02` 和 OpenSpec 全量严格校验通过。新生产包用两个桌面浏览器重测了首页首次可输入时间。[条件与样本](first-screen.md#首次引导接入后)
+
+## 首页和任务页显示同一位负责人
+
+2026-11-24，在 Firefox 给员工交办一项工作，首页和任务详情都显示员工姓名。本人接手后，「继续工作」和任务目录显示「本人」，首页的员工在办数减一。又从私人主聊提交一项需要批准的工具操作，首页显示「通用团队 · Teloa 助手」，任务列表和详情显示「Teloa 助手」。测试读回 PostgreSQL 中的任务，并实际点击三个入口。私人助手承办有验收标准的报告另行联验。[首页用例](../../../../tests/community/work-home.test.mjs)
+
+运行 `node --test tests/community/work-home.test.mjs tests/community/work-directory.test.mjs tests/community/conversation-environments.test.mjs`，7 项通过；另核对 W02、W04 的源码清单和工作台类型。

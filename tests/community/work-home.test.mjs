@@ -186,17 +186,45 @@ test(
       ],
     )
     const showHome = () =>
-      page.locator('aside nav').getByRole('button', { name: '工作台', exact: true }).click()
+      page
+        .locator('aside nav')
+        .getByRole('button', { name: /^工作台(?:\s|$)/ })
+        .click()
     await showHome()
     await briefing.getByRole('button', { name: '任务 1 项' }).waitFor()
     assert.equal(await briefing.getByRole('link', { name: '配置模型', exact: true }).count(), 0)
     const openTitle = (title) => briefing.getByRole('button', { name: new RegExp(title) })
+    const taskOwner = page
+      .locator('[data-task-directory-mode="tasks"] article dl')
+      .filter({
+        has: page.getByText('当前负责', { exact: true }),
+      })
+      .getByRole('definition')
+    assert.equal(summary.recent[1].ownerHandles, false)
+    await openTitle(summary.recent[1].title)
+      .getByText(team.name + ' · ' + worker.employee.name, { exact: true })
+      .waitFor()
     await openTitle(summary.recent[1].title).click()
     await page
       .locator('[data-task-directory-mode="tasks"] article')
       .getByRole('heading', { name: summary.recent[1].title, exact: true })
       .waitFor()
+    assert.equal(await taskOwner.innerText(), worker.employee.name)
+    await json(
+      'POST',
+      '/api/teams/' + team.id + '/assignments/' + task.taskId + '/delivery/commands',
+      {
+        requestId: randomUUID(),
+        action: 'take-over',
+      },
+    )
     await showHome()
+    await openTitle(summary.recent[1].title)
+      .getByText(team.name + ' · 本人', { exact: true })
+      .waitFor()
+    const afterTakeover = await home()
+    assert.equal(afterTakeover.recent.find((row) => row.id === task.taskId).ownerHandles, true)
+    assert.equal(afterTakeover.employeeTasks, 0)
     await briefing.getByRole('button', { name: '查看自动化' }).click()
     await page.locator('[data-task-directory-mode="plans"]').waitFor()
     await showHome()
@@ -220,6 +248,30 @@ test(
     assert.equal(await page.locator('[role=log]').count(), 0)
     assert.equal(await page.getByRole('heading', { name: '今天想完成什么？' }).count(), 1)
     assert.equal(calls.length, 2)
+    const grant = await json('POST', '/api/tool-grants', {
+      tool: 'synthetic-review',
+      action: 'register',
+      target: 'fixture',
+      account: 'owner',
+      environmentId: pairing.binding.environmentId,
+    })
+    const assistantTitle = '核对本人交办的合成样本'
+    const assistantTask = await json('POST', '/conversations/' + primary.id + '/work', {
+      requestId: randomUUID(),
+      title: assistantTitle,
+      parameters: { sample: 1 },
+      grantId: grant.id,
+    })
+    await page.reload()
+    await openTitle(assistantTitle).getByText('通用团队 · Teloa 助手', { exact: true }).waitFor()
+    await briefing.getByRole('button', { name: '任务 2 项' }).click()
+    const listOwner = (id, text) =>
+      page.locator('[data-teloa-entry="' + id + '"]').getByRole('cell', { name: text, exact: true })
+    await listOwner(task.taskId, '本人').waitFor()
+    await listOwner(assistantTask.taskId, 'Teloa 助手').waitFor()
+    await page.getByRole('button', { name: assistantTitle, exact: true }).click()
+    await taskOwner.getByText('Teloa 助手', { exact: true }).waitFor()
+    await showHome()
     await page.setViewportSize({ width: 390, height: 844 })
     await briefing.getByRole('button', { name: '一起处理' }).scrollIntoViewIfNeeded()
     assert.ok(

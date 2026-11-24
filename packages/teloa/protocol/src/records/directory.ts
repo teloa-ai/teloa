@@ -98,9 +98,17 @@ export interface WorkHomeSummary {
         teamId: string
         teamName: string
         employeeName: string | null
+        ownerHandles: boolean
         state: TaskDirectoryRow['state']
       }
-    | { kind: 'conversation'; teamId: null; teamName: null; employeeName: null; state: string }
+    | {
+        kind: 'conversation'
+        teamId: null
+        teamName: null
+        employeeName: null
+        ownerHandles: null
+        state: string
+      }
   ))[]
 }
 export interface TaskExecutionRow {

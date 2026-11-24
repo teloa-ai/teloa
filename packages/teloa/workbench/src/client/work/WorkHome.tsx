@@ -14,7 +14,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { directoryLink } from './directory-route.ts'
 import type { DirectoryOwner } from './directory-data.ts'
 import { useWorkChanges } from './directory-data.ts'
-import { taskStateLabel } from './TaskList.tsx'
+import { taskOwnerLabel, taskStateLabel } from './TaskList.tsx'
 import { attentionStatusText, planStatusText } from './work-home-status.ts'
 import css from './WorkHome.module.css'
 import type { TeloaTranslate } from '../i18n/index.ts'
@@ -129,7 +129,7 @@ export function WorkHome({
                 const selected = row.kind === 'conversation' && row.id === current
                 const context =
                   row.kind === 'task'
-                    ? [row.teamName, row.employeeName].filter(Boolean).join(' · ')
+                    ? row.teamName + ' · ' + taskOwnerLabel(row, t)
                     : t('home.recent.genericContext')
                 const label =
                   row.kind === 'task'

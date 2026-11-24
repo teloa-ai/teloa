@@ -18,9 +18,9 @@ export async function readWorkHome(db: Database, owner: TeamScope): Promise<Work
     ), open_tasks AS (
       SELECT * FROM my_tasks WHERE state NOT IN('completed','cancelled')
     ), recent_items AS (
-      (SELECT 'task' AS kind,id,title,"teamId","teamName","employeeName",state,"updatedAt" FROM open_tasks ORDER BY "updatedAt" DESC,id LIMIT 5)
+      (SELECT 'task' AS kind,id,title,"teamId","teamName","employeeName",owner_handles AS "ownerHandles",state,"updatedAt" FROM open_tasks ORDER BY "updatedAt" DESC,id LIMIT 5)
       UNION ALL
-      (SELECT 'conversation',c.id,first.title,NULL::uuid,NULL::text,NULL::text,COALESCE(run.state,'idle'),last.created_at
+      (SELECT 'conversation',c.id,first.title,NULL::uuid,NULL::text,NULL::text,NULL::boolean,COALESCE(run.state,'idle'),last.created_at
         FROM directory_conversations c
         JOIN LATERAL (SELECT left(m.body,80) title FROM conversation_messages m WHERE m.conversation_id=c.id AND m.role='user' ORDER BY m.sequence LIMIT 1) first ON true
         JOIN LATERAL (SELECT m.created_at FROM conversation_messages m WHERE m.conversation_id=c.id ORDER BY m.sequence DESC LIMIT 1) last ON true
