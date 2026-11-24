@@ -62,6 +62,18 @@ test(
     assert.equal(projection.sourceConversationId, chat.id)
     assert.equal(projection.sourceMessageId, source.id)
     assert.equal(projection.briefKind, 'conversation')
+    const cards = '/task-cards?from=' + source.cursor + '&through=' + source.cursor
+    const route = '/conversations/' + chat.id + cards
+    const summary = await f.json('GET', route)
+    assert.deepEqual(
+      summary.items.map((v) => [v.id, v.messageId, v.goal]),
+      [[first.taskId, source.id, input.goal]],
+    )
+    assert.equal(summary.next, null)
+    assert.equal((await f.api('GET', route, undefined, '')).status, 401)
+    assert.equal((await f.api('GET', route + '&asEmployee=' + a.employee.id)).status, 403)
+    assert.equal((await f.api('GET', route + '&after=unexpected')).status, 400)
+    assert.deepEqual((await f.json('GET', '/conversations/' + other.id + cards)).items, [])
     assert.equal(projection.employeeId, a.employee.id)
     assert.equal(projection.projectId, null)
     assert.deepEqual(projection.reviewer, { kind: 'owner' })
@@ -92,6 +104,7 @@ test(
         reason: 'Checked the agreed result',
       })
       assert.equal((await f.json('GET', root)).items[0].state, 'completed')
+      assert.equal((await f.json('GET', route)).items[0].state, 'completed')
       assert.equal(
         (await f.json('GET', '/conversations/' + chat.id + '/messages')).messages.length,
         4,
@@ -188,6 +201,14 @@ test(
       'focus on the assigned message',
     )
     await page.setViewportSize({ width: 390, height: 844 })
+    const card = page.locator('[data-object-id="' + task.id + '"]')
+    await card.getByRole('button', { name: /核对交办来源/ }).waitFor()
+    assert.equal(await card.count(), 1)
+    await card.getByRole('button').focus()
+    await card.getByRole('button').press('Enter')
+    await page.waitForURL((url) => url.hash.startsWith('#tasks?') && url.hash.includes(task.id))
+    await page.getByRole('link', { name: '来源消息', exact: true }).click()
+    await selected.waitFor()
     await button.click()
     await dialog.getByRole('link', { name: '核对交办来源' }).waitFor()
     await dialog.getByRole('button', { name: '取消', exact: true }).click()

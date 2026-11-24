@@ -5,7 +5,7 @@ import type {
   DialogueMaterialSourcePage,
   DialogueMaterialExcerptPage,
 } from '@teloa/protocol'
-import { requireConversation } from '../conversations/index.ts'
+import { requireConversation, messageRange, messageSequence } from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
 import {
   readMaterialExcerpts,
@@ -36,12 +36,6 @@ export async function recordDialoguePassages(
   )
 }
 
-function sequence(value: string | null) {
-  if (!value || !/^[1-9]\d{0,18}$/.test(value) || BigInt(value) > 9223372036854775807n)
-    throw new HttpError(400, 'invalid_message_cursor')
-  return value
-}
-
 const columns =
   'id,message_id AS "messageId",document_id AS "documentId",version,title,digest,passage_start AS start,passage_end AS "end"'
 
@@ -52,10 +46,10 @@ export function registerDialogueMaterialSources(ctx: Context) {
     '/conversations/:id/material-sources',
     async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
-      const from = sequence(url.searchParams.get('from')),
-        through = sequence(url.searchParams.get('through'))
-      const after = url.searchParams.has('after') ? sequence(url.searchParams.get('after')) : '0'
-      if (BigInt(from) > BigInt(through)) throw new HttpError(400, 'invalid_source_cursor')
+      const { from, through } = messageRange(url)
+      const after = url.searchParams.has('after')
+        ? messageSequence(url.searchParams.get('after'))
+        : '0'
       await requireConversation(ctx.database.pool, owner, params.id!)
       const { rows } = await ctx.database.pool.query<DialogueMaterialSource & { position: string }>(
         'SELECT ' +
@@ -90,7 +84,9 @@ export function registerDialogueMaterialSources(ctx: Context) {
     '/conversations/:id/messages/:message/material-sources/:source',
     async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
-      const after = url.searchParams.has('after') ? sequence(url.searchParams.get('after')) : '0'
+      const after = url.searchParams.has('after')
+        ? messageSequence(url.searchParams.get('after'))
+        : '0'
       return ctx.database.transaction(async (c) => {
         const row = (
           await c.query<

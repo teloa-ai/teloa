@@ -42,3 +42,20 @@ export interface DialogueTaskLink {
   title: string
   state: string
 }
+
+export interface DialogueTaskCard extends Pick<
+  import('../records/directory.ts').TaskDirectoryRow,
+  'id' | 'teamId' | 'teamName' | 'title' | 'state' | 'goal' | 'createdAt'
+> {
+  messageId: string
+}
+export interface DialogueTaskCardPage {
+  conversationId: string
+  items: DialogueTaskCard[]
+  next: string | null
+}
+const cardPosition = z.tuple([z.uuid(), z.uuid()])
+export function parseTaskCardCursor(cursor: string) {
+  const position = cardPosition.safeParse(cursor.split('.'))
+  return position.success ? position.data : null
+}

@@ -1,0 +1,61 @@
+import type { Context } from 'cordis'
+import {
+  parseTaskCardCursor,
+  type DialogueTaskCard,
+  type DialogueTaskCardPage,
+} from '@teloa/protocol'
+import { messageRange, requireConversation } from '../conversations/index.ts'
+import { HttpError } from '../http/index.ts'
+
+/** Only persisted assignment links and accepted operations can attach a task card to a message. */
+export function registerMessageTaskCards(ctx: Context) {
+  ctx.http.route(
+    ctx,
+    'GET',
+    '/conversations/:id/task-cards',
+    async ({ request, params, url }): Promise<DialogueTaskCardPage> => {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      const { from, through } = messageRange(url)
+      const token = url.searchParams.get('after'),
+        after = token === null ? null : parseTaskCardCursor(token)
+      if (token !== null && !after) throw new HttpError(400, 'invalid_conversation_task_cursor')
+      const id = params.id!
+      await requireConversation(ctx.database.pool, owner, id)
+      const { rows } = await ctx.database.pool.query<DialogueTaskCard>(
+        `WITH messages AS (
+          SELECT m.id FROM conversation_messages m JOIN conversations c ON c.id=m.conversation_id
+          WHERE c.id=$1 AND c.owner_id=$2 AND c.workspace_id=$3 AND m.sequence BETWEEN $4 AND $5
+        ), links AS (
+          SELECT m.id AS message_id,s.task_id FROM messages m JOIN conversation_task_sources s ON s.message_id=m.id AND s.workspace_id=$3
+          UNION
+          SELECT m.id,e.task_id FROM messages m JOIN executions e ON e.input_id=m.id AND e.conversation_id=$1
+          JOIN work_operations o ON o.execution_id=e.id WHERE e.task_id IS NOT NULL
+        )
+        SELECT t.id,l.message_id AS "messageId",t.team_id AS "teamId",d.name AS "teamName",t.title,t.state,
+          left(b.goal,320) AS goal,t.created_at AS "createdAt"
+        FROM links l JOIN work_tasks t ON t.id=l.task_id
+        JOIN visible_teams d ON d.id=t.team_id AND d.workspace_id=$3
+        LEFT JOIN work_assignments a ON a.task_id=t.id LEFT JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=d.id
+        WHERE ($6::uuid IS NULL OR (t.id,l.message_id)>($6::uuid,$7::uuid))
+        ORDER BY t.id,l.message_id LIMIT 65`,
+        [
+          id,
+          owner.userId,
+          owner.workspace.id,
+          from,
+          through,
+          after?.[0] ?? null,
+          after?.[1] ?? null,
+        ],
+      )
+      const items = rows.slice(0, 64),
+        last = items.at(-1)
+      return {
+        conversationId: id,
+        items,
+        next: rows.length > 64 && last ? last.id + '.' + last.messageId : null,
+      }
+    },
+  )
+}

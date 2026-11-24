@@ -1,3 +1,4 @@
+import { useDialogueTaskCards, DialogueTaskCardView } from './DialogueTaskCards.tsx'
 import { useDialogueMaterialSources } from './DialogueMaterialSources.tsx'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -118,6 +119,12 @@ export function ConversationPane({
   const messageMaterial = useMessageMaterial('conversation', chat.id ?? null, chat.owner.sessionId)
   const sources = useDialogueMaterialSources(
     !home && chat.place.data?.employee ? chat.id : undefined,
+    chat.messages,
+    chat.owner.sessionId,
+    chat.workRevision,
+  )
+  const taskCards = useDialogueTaskCards(
+    !home ? chat.id : undefined,
     chat.messages,
     chat.owner.sessionId,
     chat.workRevision,
@@ -329,6 +336,9 @@ export function ConversationPane({
                                 />
                               )}
                             </QuoteRegion>
+                            {taskCards.get(item.id)?.map((card) => (
+                              <DialogueTaskCardView key={card.id} card={card} />
+                            ))}
                             {item.role === 'assistant' && sources.links(item.id)}
                             {item.role === 'assistant' &&
                               chat.id &&

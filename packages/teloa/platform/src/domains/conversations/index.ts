@@ -8,6 +8,7 @@ import { registerDialogueFolders } from './folders.ts'
 import { registerConversationDirectory } from './directory.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 
+export { messageRange, messageSequence } from './message-range.ts'
 export { requireWritableConversation } from './management.ts'
 
 export async function requireConversation(

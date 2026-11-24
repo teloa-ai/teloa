@@ -1,0 +1,79 @@
+import { useMemo } from 'react'
+import { ChevronRight, Sparkles } from 'lucide-react'
+import {
+  parseTaskCardCursor,
+  type DialogueTaskCard,
+  type DialogueTaskCardPage,
+  type VisibleMessage,
+} from '@teloa/protocol'
+import { useI18n } from '../i18n/provider.tsx'
+import { directoryLink } from '../work/directory-route.ts'
+import { taskStateLabel } from '../work/TaskList.tsx'
+import { useConversationPages } from './use-conversation-pages.ts'
+import css from './ConversationObjectCard.module.css'
+
+function advances(next: string, after: string | null) {
+  return !!parseTaskCardCursor(next) && (!after || next > after)
+}
+export function useDialogueTaskCards(
+  conversation: string | undefined,
+  messages: VisibleMessage[],
+  session: string,
+  revision: number,
+) {
+  const from = messages[0]?.cursor,
+    through = messages.at(-1)?.cursor
+  const path =
+    conversation && from && through
+      ? '/conversations/' + conversation + '/task-cards?' + new URLSearchParams({ from, through })
+      : null
+  const read = useConversationPages<DialogueTaskCardPage>(
+    path,
+    session,
+    revision,
+    advances,
+    conversation ?? null,
+  )
+  return useMemo(() => {
+    const byMessage = new Map<string, DialogueTaskCard[]>()
+    for (const page of read.pages ?? []) {
+      if (page.conversationId !== conversation) return new Map<string, DialogueTaskCard[]>()
+      for (const card of page.items) {
+        const cards = byMessage.get(card.messageId) ?? []
+        cards.push(card)
+        byMessage.set(card.messageId, cards)
+      }
+    }
+    for (const cards of byMessage.values())
+      cards.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+    return byMessage
+  }, [read.pages, conversation])
+}
+export function DialogueTaskCardView({ card }: { card: DialogueTaskCard }) {
+  const { t } = useI18n()
+  return (
+    <section
+      className={css.card}
+      aria-label={t('navigation.tasks') + ' · ' + card.title}
+      data-object-id={card.id}
+    >
+      <button
+        type="button"
+        className={css.row}
+        onClick={() => {
+          location.hash = directoryLink('tasks', { team: card.teamId, item: card.id })
+        }}
+      >
+        <span className={css.icon}>
+          <Sparkles size={16} aria-hidden />
+        </span>
+        <span className={css.text}>
+          <strong>{card.title}</strong>
+          <small>{card.goal ?? card.teamName}</small>
+        </span>
+        <span className={css.state}>{taskStateLabel(card.state, t)}</span>
+        <ChevronRight size={14} aria-hidden />
+      </button>
+    </section>
+  )
+}

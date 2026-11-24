@@ -5,7 +5,7 @@ import type {
   DialogueMaterialExcerptPage,
   VisibleMessage,
 } from '@teloa/protocol'
-import { teamRequest } from '../teams-client.ts'
+import { useConversationPages } from './use-conversation-pages.ts'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { MaterialExcerptContent } from '../library/RetrievalExcerpt.tsx'
@@ -18,46 +18,6 @@ function address(conversation: string, message: string, source?: string) {
   if (source) route.set('materialSource', source)
   else route.delete('materialSource')
   return '#' + route
-}
-function useSourcePages<T extends { next: string | null }>(
-  path: string | null,
-  session: string,
-  revision: number,
-) {
-  const scope = useMemo(() => ({ path, session }), [path, session, revision])
-  const [read, setRead] = useState<{ scope: typeof scope; pages: T[]; failed: boolean }>()
-  useEffect(() => {
-    if (!scope.path) return
-    const controller = new AbortController()
-    async function load() {
-      const pages: T[] = []
-      let after: string | null = null
-      do {
-        const suffix = after
-          ? (scope.path!.includes('?') ? '&' : '?') + 'after=' + encodeURIComponent(after)
-          : ''
-        const page: T = await teamRequest(scope.path! + suffix, 'GET', undefined, controller.signal)
-        if (
-          page.next !== null &&
-          (!/^[1-9]\d{0,18}$/.test(page.next) || (after && BigInt(page.next) <= BigInt(after)))
-        )
-          throw Error('invalid_source_cursor')
-        pages.push(page)
-        after = page.next
-      } while (after && !controller.signal.aborted)
-      if (!controller.signal.aborted) setRead({ scope, pages, failed: false })
-    }
-    void load().catch(() => {
-      if (!controller.signal.aborted) setRead({ scope, pages: [], failed: true })
-    })
-    return () => controller.abort()
-  }, [scope])
-  return {
-    current: !!path && read?.scope === scope,
-    failed: read?.scope === scope && read.failed,
-    pages:
-      path && read?.scope.path === path && read.scope.session === session ? read.pages : undefined,
-  }
 }
 type SourceGroup = { first: DialogueMaterialSource; passages: DialogueMaterialSource[] }
 
@@ -87,7 +47,11 @@ export function useDialogueMaterialSources(
         '/material-sources?' +
         new URLSearchParams({ from, through })
       : null
-  const sources = useSourcePages<DialogueMaterialSourcePage>(path, session, revision + activation)
+  const sources = useConversationPages<DialogueMaterialSourcePage>(
+    path,
+    session,
+    revision + activation,
+  )
   const byMessage = useMemo(() => {
     const result = new Map<string, Map<string, SourceGroup>>()
     for (const page of sources.pages ?? []) {
@@ -111,7 +75,7 @@ export function useDialogueMaterialSources(
   const selected = sources.current
     ? groups.find((group) => group.passages.some((p) => p.id === source))
     : undefined
-  const details = useSourcePages<DialogueMaterialExcerptPage>(
+  const details = useConversationPages<DialogueMaterialExcerptPage>(
     selected
       ? '/conversations/' + conversation + '/messages/' + message + '/material-sources/' + source
       : null,
