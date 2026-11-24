@@ -95,6 +95,7 @@
   "M02": ["TeamMarket.tsx", "IndustryResourceBrowser.tsx"],
   "M03": ["IndustryResourceBrowser.tsx", "TeamDirectory.tsx"],
   "M04": [
+    "applications/McpConnectionView.tsx",
     "skills/AtomicSkillImport.tsx",
     "skills/LocalSkillDetails.tsx",
     "skills/LocalSkillAdoption.tsx"

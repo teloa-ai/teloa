@@ -13,6 +13,7 @@
     "lib"
   ],
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
     "@teloa/protocol": "workspace:*",
     "@teloa/source-http": "workspace:*",
     "@xterm/addon-serialize": "0.14.0",

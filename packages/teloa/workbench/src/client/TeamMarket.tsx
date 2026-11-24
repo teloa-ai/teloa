@@ -20,6 +20,8 @@ import { useI18n } from './i18n/provider.tsx'
 import { MarketModuleNavigation } from './MarketModuleNavigation.tsx'
 import { AtomicSkillImport } from './skills/AtomicSkillImport.tsx'
 import { LocalSkillDetails } from './skills/LocalSkillDetails.tsx'
+import { McpConnectionView, mcpLink } from './applications/McpConnectionView.tsx'
+import type { TeamMcpApplication } from '@teloa/protocol'
 import { useBusinessRead } from './business/read.tsx'
 import {
   directoryKind,
@@ -74,7 +76,15 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     action()
   }
   const [skillRevision, setSkillRevision] = useState(0)
+  const [refresh, setRefresh] = useState(0)
   const localSkill = route.get('localSkill')
+  const mcpTeam = route.get('mcpTeam'),
+    mcpApp = route.get('mcpApplication')
+  const installedMcp = useBusinessRead<{ items: TeamMcpApplication[] }>(
+    kind === 'apps' || kind === 'all' ? '/api/mcp-applications' : null,
+    refresh,
+    true,
+  )
   const savedSkills = useBusinessRead<{ items: LocalSkillSummary[] }>(
     kind === 'skill' || kind === 'all' ? '/api/skill-library' : null,
     skillRevision,
@@ -97,9 +107,21 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
             categories.data ?? initialCategories,
             locale,
             savedSkills.data?.items,
+            installedMcp.data?.items,
           )
         : null,
-    [catalog, market, kind, query, industry, fn, categories.data, locale, savedSkills.data],
+    [
+      catalog,
+      market,
+      kind,
+      query,
+      industry,
+      fn,
+      categories.data,
+      locale,
+      savedSkills.data,
+      installedMcp.data,
+    ],
   )
   function updateDirectory(values: Record<string, string | null>) {
     const params = directoryQuery(route)
@@ -117,8 +139,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     [another, setAnother] = useState(false)
   const [receipt, setReceipt] = useState<TeamPreparationReceipt | null>(null),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(false),
-    [refresh, setRefresh] = useState(0)
+    [busy, setBusy] = useState(false)
   const pending = useRef<{ key: string; id: string } | null>(null),
     fileInput = useRef<HTMLInputElement>(null),
     sequence = useRef(0)
@@ -690,6 +711,14 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                   choose={({ industry, fn }) => updateDirectory({ industry, fn })}
                 />
               )}
+              {installedMcp.error && (
+                <p role="alert">
+                  {installedMcp.error}{' '}
+                  <button type="button" onClick={() => setRefresh((n) => n + 1)}>
+                    {t('common.retry')}
+                  </button>
+                </p>
+              )}
               {(kind === 'teams' || kind === 'all') && (
                 <ul className={clsx(rows.grid, rows.cards)}>
                   {listing?.entries.map((row) => (
@@ -719,6 +748,19 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               )}
               {kind !== 'teams' && (
                 <ul className={rows.rows}>
+                  {listing?.mcpApplications.map((row) => (
+                    <li key={row.applicationId} className={rows.row}>
+                      <a
+                        className={rows.rowButton}
+                        href={mcpLink(row.teamId, row.applicationId, directoryQuery(route))}
+                      >
+                        <span className={rows.rowMain}>
+                          <strong className={rows.rowTitle}>{row.title}</strong>
+                          <span>{row.teamName} · MCP</span>
+                        </span>
+                      </a>
+                    </li>
+                  ))}
                   {listing?.localSkills.map((item) => (
                     <li key={item.id} className={rows.row}>
                       <a className={rows.rowButton} href={skillLink(item.id)}>
@@ -788,6 +830,15 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               back={marketLink(directoryQuery(route))}
               teams={teams.filter((team) => !team.isExample)}
               scope={owner.sessionId + ':' + owner.workspace.id}
+            />
+          )}
+          {mcpTeam && mcpApp && (
+            <McpConnectionView
+              key={mcpTeam + ':' + mcpApp}
+              team={mcpTeam}
+              app={mcpApp}
+              owner={owner}
+              back={marketLink(directoryQuery(route))}
             />
           )}
         </div>

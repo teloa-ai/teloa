@@ -1,5 +1,6 @@
 export * from './wire.ts'
 export * from './collection.ts'
+export * from './mcp.ts'
 export * from './scoped-input.ts'
 export * from './team-work.ts'
 export * from './files.ts'

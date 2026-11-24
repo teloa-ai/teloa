@@ -1,0 +1,394 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import {
+  canonicalJson,
+  requestProof,
+  sha256,
+} from '../../packages/teloa/protocol/lib/node/index.js'
+import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { until } from './compose-project.mjs'
+
+function tool(name, fields = {}, title = name) {
+  return {
+    name,
+    title,
+    description: 'Read a synthetic instrument',
+    inputSchema: { type: 'object', properties: fields },
+    annotations: { readOnlyHint: true },
+  }
+}
+async function instrumentService(t, secret) {
+  let edition = 'initial',
+    listPages = 0,
+    toolCalls = 0
+  let waiting, release
+  const server = createServer(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer ' + secret) {
+      res.writeHead(401).end()
+      return
+    }
+    if (req.method !== 'POST') {
+      res.writeHead(405, { allow: 'POST' }).end()
+      return
+    }
+    const chunks = []
+    for await (const part of req) chunks.push(part)
+    const rpc = JSON.parse(Buffer.concat(chunks))
+    const json = (result) =>
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result }))
+    if (rpc.method === 'initialize') {
+      json({
+        protocolVersion: rpc.params.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: 'instrument', version: '1' },
+      })
+      return
+    }
+    if (rpc.method === 'notifications/initialized') {
+      res.writeHead(202).end()
+      return
+    }
+    if (rpc.method === 'tools/call') {
+      toolCalls++
+      json({ content: [{ type: 'text', text: 'reading' }] })
+      return
+    }
+    if (rpc.method !== 'tools/list') {
+      res.writeHead(400).end()
+      return
+    }
+    listPages++
+    if (edition === 'oversize') {
+      const second = !!rpc.params?.cursor
+      json({
+        tools: [
+          { ...tool(second ? 'large.second' : 'large.first'), description: 'x'.repeat(2200000) },
+        ],
+        ...(second ? {} : { nextCursor: 'second' }),
+      })
+      return
+    }
+    if (!rpc.params?.cursor) {
+      json({
+        tools: [tool('meter.read', {}, edition === 'new' ? 'Current reading' : 'Reading')],
+        nextCursor: 'second',
+      })
+      return
+    }
+    if (edition === 'partial') {
+      res.writeHead(503).end()
+      return
+    }
+    if (edition === 'cycle') {
+      json({ tools: [], nextCursor: 'second' })
+      return
+    }
+    if (edition === 'hold') {
+      waiting.resolve()
+      await release.promise
+      json({ tools: [tool('outdated.method')] })
+      return
+    }
+    const notes =
+      edition === 'new' ? tool('Notes_Read', { channel: { type: 'string' } }) : tool('Notes_Read')
+    json({ tools: [notes, tool(edition === 'new' ? 'reading.extra' : 'reading.retired')] })
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(async () => {
+    release?.resolve()
+    server.closeAllConnections()
+    await new Promise((done) => server.close(done))
+  })
+  return {
+    url: 'http://127.0.0.1:' + server.address().port + '/mcp',
+    set(value) {
+      edition = value
+    },
+    pause() {
+      edition = 'hold'
+      waiting = Promise.withResolvers()
+      release = Promise.withResolvers()
+      return { waiting: waiting.promise, release: release.resolve }
+    },
+    counts: () => ({ listPages, toolCalls }),
+  }
+}
+
+test(
+  'the paired team Node discovers paginated MCP tools and preserves or revokes only the affected grants',
+  { timeout: 95000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false }),
+      secret = 'synthetic-instrument-' + randomUUID()
+    const instrument = await instrumentService(t, secret)
+    const manifest = JSON.parse(
+      await readFile('team-packages/teams/teloa/security-operations/1.0.0/team.json', 'utf8'),
+    )
+    const item = {
+      source: 'readings',
+      key: 'instrument',
+      version: '1.0.0',
+      kind: 'application',
+      title: '远程仪表',
+      description: '合成读数',
+      dependencies: [],
+      definition: {
+        transport: 'mcp',
+        mcpTransport: 'streamable-http',
+        authentication: 'bearer',
+        tools: [],
+      },
+    }
+    manifest.resources.push(item)
+    const source = { kind: 'file', document: JSON.stringify(manifest) }
+    const a = await recordTeam(f.json, '表计甲', source),
+      b = await recordTeam(f.json, '表计乙', source)
+    const app = a.resources.find((r) => r.resource.key === 'instrument').id,
+      appB = b.resources.find((r) => r.resource.key === 'instrument').id
+    const root = '/api/teams/' + a.id,
+      view = root + '/applications/' + app + '/mcp-tools',
+      checks = view + '/checks'
+    const read = () => f.json('GET', view)
+    const verify = async (state) => {
+      const { id } = await f.json('POST', checks, { requestId: randomUUID() })
+      return until(
+        read,
+        (r) => r.lastCheck?.id === id && r.lastCheck.state === state,
+        'MCP check ' + state,
+        16000,
+      )
+    }
+    assert.equal((await f.api('GET', view, undefined, '')).status, 401)
+    assert.equal(
+      (await f.api('GET', '/api/teams/' + b.id + '/applications/' + app + '/mcp-tools')).status,
+      404,
+    )
+    const journal = new NodeJournal(':memory:')
+    let node, connection, legacy, browser
+    f.closePeers(async () => {
+      try {
+        await browser?.close()
+        await legacy?.stop()
+        await node?.stop()
+        await connection
+      } finally {
+        journal.close()
+      }
+    })
+    const enabled = await activateTeamEmployee(f.json, a, f.endpoint, journal.key)
+    legacy = enabled.peer
+    const credential = await f.json('POST', '/api/credentials', {
+      name: '设备读取',
+      teamId: a.id,
+      value: secret,
+    })
+    const connect = async (title, source) =>
+      f.json('POST', '/api/accounts', {
+        teamId: a.id,
+        kind: 'connection',
+        name: title,
+        settings: { url: instrument.url, secret: source },
+      })
+    const conn = await connect('设备连接', { mode: 'platform', credentialId: credential.id })
+    const bind = (account) =>
+      f.json('PUT', root + '/resources/' + app + '/bindings', {
+        type: 'connection',
+        reference: account,
+      })
+    await bind(conn.id)
+    const older = await verify('failed')
+    assert.equal(older.lastCheck.reason, 'mcp_node_update_required')
+    assert.equal(instrument.counts().listPages, 0)
+    await legacy.stop()
+    legacy = undefined
+    node = new TeloaNode(journal, enabled.pairing, async () => {
+      throw Error('inventory must not start an agent')
+    })
+    const start = async () => {
+      const ready = Promise.withResolvers()
+      connection = node.connect(f.endpoint, ready.resolve)
+      void connection.catch(() => {})
+      await Promise.race([connection, ready.promise])
+    }
+    await start()
+    const employee = enabled.employee.id,
+      employeeRoot = root + '/employees/' + employee
+    const account = (await f.json('GET', root + '/accounts')).accounts.find(
+      (x) => x.kind === 'account',
+    )
+    const selected = (inventory, name) => ({
+      applicationId: app,
+      accountId: account.id,
+      tool: name,
+      mcp: {
+        connectionId: inventory.connectionId,
+        nodeId: inventory.nodeId,
+        digest: inventory.tools.find((x) => x.name === name).digest,
+      },
+    })
+    const check = (body) => f.api('POST', employeeRoot + '/tools/check', body)
+    const grant = (body) => f.api('POST', employeeRoot + '/grants', body)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    browser = await firefox.launch()
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    page.setDefaultTimeout(10000)
+    assert.equal(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).status(),
+      200,
+    )
+    await page.goto(f.base + '/#market?type=all&q=' + encodeURIComponent('表计甲'))
+    await page.getByRole('link', { name: /远程仪表.*表计甲/u }).click()
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('q'), '表计甲')
+    await page.getByRole('button', { name: '测试连接' }).click()
+    await page.locator('li').getByText('Notes_Read', { exact: true }).waitFor()
+    const first = await read()
+    assert.deepEqual(
+      first.tools.map((t) => t.name),
+      ['Notes_Read', 'meter.read', 'reading.retired'],
+    )
+    assert.equal(first.lastCheck.state, 'complete')
+    assert.ok(!JSON.stringify(first).includes(secret))
+    assert.equal(instrument.counts().listPages, 2)
+    assert.equal((await check(selected(first, 'meter.read'))).status, 403)
+    assert.equal(
+      (await grant({ applicationId: app, accountId: account.id, tool: 'meter.read' })).status,
+      409,
+    )
+    const at = '/api/teams/' + b.id + '/applications/' + appB + '/mcp-tools'
+    assert.equal((await f.json('GET', at)).verifiedAt, null)
+    const direct = await f.api('POST', '/node/mcp-checks/' + first.lastCheck.id + '/result', {
+      state: 'complete',
+      tools: [],
+    })
+    assert.equal(direct.status, 403)
+    const verifiedId = first.lastCheck.id
+    const resultPath = '/node/mcp-checks/' + verifiedId + '/result'
+    async function receipt(tools) {
+      const body = canonicalJson({ state: 'complete', tools })
+      const response = await fetch(f.base + resultPath, {
+        method: 'POST',
+        body,
+        headers: {
+          'content-type': 'application/json',
+          'x-teloa-proof': requestProof(journal.key, verifiedId, 'POST', resultPath, sha256(body)),
+        },
+      })
+      await response.body?.cancel()
+      return response.status
+    }
+    assert.equal(await receipt(first.tools), 200)
+    const altered = structuredClone(first.tools)
+    altered[0].definition.description = 'Another definition'
+    assert.equal(await receipt(altered), 422)
+    altered[0].digest = sha256(canonicalJson({ name: altered[0].name, ...altered[0].definition }))
+    assert.equal(await receipt(altered), 409)
+    await page.goto(f.base + '/#employees?' + new URLSearchParams({ team: a.id, employee }))
+    const uiApp = page.getByLabel('应用', { exact: true }),
+      uiTool = page.getByLabel('工具', { exact: true })
+    const approve = page.getByRole('button', { name: '授予工具权限' })
+    await uiApp.selectOption(app)
+    await uiTool.selectOption('meter.read')
+    await page.getByLabel('调用账号', { exact: true }).selectOption(account.id)
+    async function confirmSelected() {
+      const acknowledged = page.waitForResponse(
+        (r) => r.url().endsWith(employeeRoot + '/grants') && r.request().method() === 'POST',
+      )
+      await approve.click()
+      assert.equal((await acknowledged).status(), 200)
+    }
+    await confirmSelected()
+    for (const name of ['Notes_Read', 'reading.retired'])
+      assert.equal((await grant(selected(first, name))).status, 200)
+    for (const name of first.tools.map((t) => t.name))
+      assert.equal((await check(selected(first, name))).status, 200)
+    await uiTool.selectOption('Notes_Read')
+    instrument.set('partial')
+    const partial = await verify('failed')
+    assert.equal(partial.lastCheck.reason, 'mcp_inventory_incomplete')
+    assert.equal(partial.verifiedAt, first.verifiedAt)
+    assert.deepEqual(partial.tools, first.tools)
+    assert.equal((await check(selected(first, 'Notes_Read'))).status, 200)
+    instrument.set('cycle')
+    assert.equal((await verify('failed')).lastCheck.reason, 'mcp_inventory_incomplete')
+    instrument.set('oversize')
+    assert.deepEqual((await verify('failed')).tools, first.tools)
+    const previous = instrument.pause()
+    await f.json('POST', checks, { requestId: randomUUID() })
+    await previous.waiting
+    instrument.set('new')
+    const updated = await verify('complete')
+    previous.release()
+    assert.deepEqual(updated.changes, {
+      added: ['reading.extra'],
+      changed: ['Notes_Read'],
+      removed: ['reading.retired'],
+    })
+    assert.equal((await check(selected(first, 'meter.read'))).status, 200)
+    assert.equal((await check(selected(first, 'Notes_Read'))).status, 403)
+    assert.equal((await check(selected(first, 'reading.retired'))).status, 409)
+    assert.equal((await check(selected(updated, 'reading.extra'))).status, 403)
+    assert.equal((await grant(selected(first, 'Notes_Read'))).status, 409)
+    await page.getByText('工具定义或连接已变更，请重新选择工具。', { exact: true }).waitFor()
+    assert.equal(await uiTool.inputValue(), '')
+    assert.equal(await approve.isDisabled(), true)
+    await uiTool.selectOption('Notes_Read')
+    await page.getByText('查看工具定义', { exact: true }).click()
+    assert.match(await page.locator('details[open] pre').innerText(), /"channel"/u)
+    await confirmSelected()
+    assert.equal((await check(selected(updated, 'Notes_Read'))).status, 200)
+    assert.deepEqual((await read()).tools, updated.tools)
+    const repeat = { requestId: randomUUID() }
+    const responses = await Promise.all([
+      f.json('POST', checks, repeat),
+      f.json('POST', checks, repeat),
+    ])
+    assert.equal(responses[0].id, responses[1].id)
+    await until(
+      read,
+      (r) => r.lastCheck.id === responses[0].id && r.lastCheck.state === 'complete',
+      'one repeated check',
+    )
+    const variable = 'TELOA_TEST_MCP_' + randomUUID().replaceAll('-', '').toUpperCase()
+    t.after(() => {
+      delete process.env[variable]
+    })
+    const missing = await connect('本机环境凭据', { mode: 'environment', variable })
+    await bind(missing.id)
+    assert.equal((await read()).verifiedAt, null)
+    assert.equal((await verify('failed')).lastCheck.reason, 'runtime_credential_missing')
+    process.env[variable] = secret
+    const environment = await verify('complete')
+    assert.equal(environment.connectionId, missing.id)
+    assert.equal((await check(selected(environment, 'Notes_Read'))).status, 403)
+    const absent = await connect('未配置凭据', { mode: 'none' })
+    await bind(absent.id)
+    const count = instrument.counts().listPages
+    assert.equal((await verify('failed')).lastCheck.reason, 'runtime_credential_missing')
+    assert.equal(instrument.counts().listPages, count)
+    await bind(conn.id)
+    const restored = await verify('complete')
+    assert.equal((await check(selected(restored, 'meter.read'))).status, 403)
+    await node.stop()
+    await connection
+    const offline = await verify('failed')
+    assert.equal(offline.lastCheck.reason, 'node_offline')
+    assert.deepEqual(offline.tools, restored.tools)
+    assert.equal(instrument.counts().toolCalls, 0)
+  },
+)

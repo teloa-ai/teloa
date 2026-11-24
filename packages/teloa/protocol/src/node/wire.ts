@@ -10,6 +10,7 @@ import {
   terminalQuoteResult,
 } from './terminals.ts'
 import { collectionNotice } from './collection.ts'
+import { mcpDiscoveryNotice } from './mcp.ts'
 import { modelBackoff } from '../models/index.ts'
 import { modelAttempt } from './model-attempts.ts'
 import { workspaceOnline, directoryRequest, directoryResult, executionPlace } from './workspaces.ts'
@@ -222,6 +223,7 @@ const controlFrame = z.union([
   workingFileStatus,
   z.strictObject({ type: z.literal('stopAssignedWork'), executionId: id }),
   collectionNotice,
+  mcpDiscoveryNotice,
   fileOfferSchema,
   fileReadSchema,
   fileGrantSchema,

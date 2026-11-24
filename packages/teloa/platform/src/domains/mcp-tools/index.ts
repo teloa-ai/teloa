@@ -1,0 +1,136 @@
+import type { KeyObject } from 'node:crypto'
+import type { IncomingMessage } from 'node:http'
+import type { Context } from 'cordis'
+import { z } from 'zod'
+import {
+  canonicalJson,
+  checkRequestProof,
+  mcpDiscoveryInput,
+  mcpDiscoveryResult,
+  maxMcpInventoryBytes,
+  requestProof,
+  scopedPublicKey,
+  sealScopedInput,
+  sha256,
+} from '@teloa/protocol/node'
+import { HttpError, jsonBody } from '../http/index.ts'
+import {
+  checkIdentity,
+  connectionSecret,
+  currentCheck,
+  finishCheck,
+  startCheck,
+  viewInventory,
+} from './store.ts'
+export { observedMcpGrant } from './permissions.ts'
+
+async function fromNode(
+  ctx: Context,
+  signingKey: KeyObject | undefined,
+  request: IncomingMessage,
+  id: string,
+  step: 'input' | 'result',
+) {
+  const path = '/node/mcp-checks/' + id + '/' + step,
+    proof = request.headers['x-teloa-proof']
+  if (!signingKey || typeof proof !== 'string') throw new HttpError(403, 'mcp_proof_required')
+  const raw = await jsonBody(request, step === 'result' ? maxMcpInventoryBytes : 4096)
+  const digest = sha256(canonicalJson(raw))
+  return ctx.database.transaction(async (c) => {
+    const job = await checkIdentity(c, id)
+    if (!checkRequestProof(job.public_key, id, 'POST', path, digest, proof))
+      throw new HttpError(403, 'mcp_probe_rejected')
+    const { owner, target, latest } = await currentCheck(c, job)
+    const account = await ctx.teamAccess.requireAccount(
+      c,
+      owner,
+      job.team_id,
+      job.connection_id,
+      'connection',
+    )
+    if (!('url' in account.settings) || !account.settings.url)
+      throw new HttpError(409, 'mcp_connection_required')
+    if (step === 'result') {
+      const result = mcpDiscoveryResult.safeParse(raw)
+      if (!result.success) throw new HttpError(422, 'invalid_mcp_inventory')
+      if (
+        result.data.state === 'complete' &&
+        result.data.tools.some(
+          (tool) => tool.digest !== sha256(canonicalJson({ name: tool.name, ...tool.definition })),
+        )
+      )
+        throw new HttpError(422, 'invalid_mcp_inventory')
+      await finishCheck(c, latest, target, result.data, digest)
+      return { received: true }
+    }
+    if (latest.finished_at) throw new HttpError(409, 'mcp_check_closed')
+    const key = scopedPublicKey.safeParse(raw)
+    if (!key.success) throw new HttpError(422, 'invalid_mcp_probe_key')
+    const input = {
+      id,
+      nodeId: job.node_id,
+      teamId: job.team_id,
+      applicationId: job.application_id,
+      connectionId: job.connection_id,
+      endpoint: account.settings.url,
+      expiresAt: job.expires_at.toISOString(),
+    }
+    const seal = async (authentication: z.infer<typeof mcpDiscoveryInput>['authentication']) => {
+      const sealed = await sealScopedInput(key.data, mcpDiscoveryInput, {
+        ...input,
+        authentication,
+      })
+      return { sealed, proof: requestProof(signingKey, id, 'RESPONSE', path, sha256(sealed)) }
+    }
+    const secret = connectionSecret(target.definition, account.settings)
+    if (!secret) throw new HttpError(409, 'mcp_connection_credential_required')
+    if (secret.mode === 'none') return seal({ kind: 'none' })
+    if (secret.mode === 'environment')
+      return seal({ kind: 'environment', variable: secret.variable })
+    return ctx.credentials.use(c, owner, job.team_id, secret.credentialId, (value) =>
+      seal({ kind: 'bearer', value }),
+    )
+  })
+}
+export const mcpToolsPlugin = {
+  inject: {
+    database: { required: true },
+    http: { required: true },
+    identity: { required: true },
+    teamAccess: { required: true },
+    credentials: { required: true },
+    nodes: { required: false },
+  },
+  apply(ctx: Context, options: { key?: KeyObject }) {
+    const path = '/api/teams/:team/applications/:app/mcp-tools'
+    ctx.http.route(ctx, 'GET', '/api/mcp-applications', async ({ request }) => {
+      const owner = await ctx.identity.require(request)
+      const { rows } = await ctx.database.pool.query(
+        `SELECT t.id AS "teamId",t.name AS "teamName",r.id AS "applicationId",v.definition->>'title' AS title
+        FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id JOIN team_resources r ON r.team_id=t.id JOIN team_versions v ON r.version_id=v.id
+        WHERE w.owner_id=$1 AND w.id=$2 AND NOT t.is_example AND t.archived_at IS NULL AND r.kind='application'
+          AND v.definition#>>'{definition,transport}'='mcp' AND v.definition#>>'{definition,mcpTransport}' IS DISTINCT FROM 'stdio'
+        ORDER BY t.name,title,r.id`,
+        [owner.userId, owner.workspace.id],
+      )
+      return { items: rows }
+    })
+    ctx.http.route(ctx, 'GET', path, async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction((c) =>
+        viewInventory(ctx, c, owner, params.team!, params.app!),
+      )
+    })
+    ctx.http.route(ctx, 'POST', path + '/checks', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request),
+        input = z.strictObject({ requestId: z.uuid() }).safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_mcp_check')
+      if (!options.key) throw new HttpError(503, 'node_identity_unavailable')
+      return startCheck(ctx, owner, params.team!, params.app!, input.data.requestId)
+    })
+    for (const step of ['input', 'result'] as const)
+      ctx.http.route(ctx, 'POST', '/node/mcp-checks/:id/' + step, ({ request, params }) =>
+        fromNode(ctx, options.key, request, params.id!, step),
+      )
+  },
+}

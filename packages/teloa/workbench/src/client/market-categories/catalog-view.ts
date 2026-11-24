@@ -2,6 +2,7 @@ import {
   publicationText,
   type CatalogEntry,
   type LocalSkillSummary,
+  type TeamMcpApplication,
   type MarketDirectory,
   type MarketCategoryConfiguration,
   type MarketTaxonomy,
@@ -59,6 +60,7 @@ export function marketView(
   config: MarketCategoryConfiguration,
   locale: string,
   savedSkills: LocalSkillSummary[] = [],
+  teamApplications: TeamMcpApplication[] = [],
 ) {
   const classification = createClassification(config),
     filter = classification.filter(requested)
@@ -110,5 +112,9 @@ export function marketView(
           ),
         )
       : []
-  return { entries, resources, publications, localSkills, counts, filter }
+  const mcpApplications =
+    kind === 'apps' || kind === 'all'
+      ? teamApplications.filter((app) => include([app.title, app.teamName, 'MCP'].join(' ')))
+      : []
+  return { entries, resources, publications, localSkills, mcpApplications, counts, filter }
 }

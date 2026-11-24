@@ -16,6 +16,14 @@ import { teamApi, teamRequest } from './teams-client.ts'
 import { useI18n } from './i18n/provider.tsx'
 import { EmployeeAvatar } from './EmployeeAvatar.tsx'
 import { EmployeeRecordGrants } from './business/EmployeeRecordGrants.tsx'
+import { useBusinessRead } from './business/read.tsx'
+import {
+  mcpToolsPath,
+  mcpLink,
+  useMcpRevision,
+  McpToolDetails,
+} from './applications/McpConnectionView.tsx'
+import type { McpInventoryView, McpToolIdentity } from '@teloa/protocol'
 import { StatusLabel } from './StatusLabel.tsx'
 import rosterCss from './StaffRoster.module.css'
 import css from './IndustryReadinessPanel.module.css'
@@ -57,9 +65,11 @@ export default function TeamDirectory({
     [account, setAccount] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
-    [revision, setRevision] = useState(0)
+    [localRevision, setRevision] = useState(0)
+  const [mcpChoice, setMcpChoice] = useState<McpToolIdentity>()
   const route = useRouteQuery('employees'),
     selected = route.get('team') ?? teams[0]?.id ?? ''
+  const revision = localRevision + useMcpRevision(owner, selected)
   const employeeTarget = route.get('employee'),
     applicationTarget = route.get('application'),
     resourceTarget = route.get('resource')
@@ -111,10 +121,15 @@ export default function TeamDirectory({
     setData(null)
     setTeam(null)
     setAccounts([])
+    setError('')
+  }, [selected])
+  useEffect(() => {
     setAccount('')
     setTool('')
     setApp('')
-    setError('')
+    setMcpChoice(undefined)
+  }, [selected, employeeTarget])
+  useEffect(() => {
     if (!selected) return
     const controller = new AbortController()
     void Promise.all([
@@ -171,6 +186,23 @@ export default function TeamDirectory({
     }
   }
   const picked = team?.resources.find((r) => r.id === app)?.resource
+  const remoteMcp =
+    picked?.kind === 'application' &&
+    picked.definition.transport === 'mcp' &&
+    picked.definition.mcpTransport !== 'stdio' &&
+    (picked.definition.mcpTransport === 'streamable-http' ||
+      !!data?.resources.find((r) => r.id === app)?.bindings.connection)
+  const discovered = useBusinessRead<McpInventoryView>(
+    employee && remoteMcp ? mcpToolsPath(selected, app) : null,
+    revision,
+  )
+  const observed = discovered.data?.tools.find((item) => item.name === tool)
+  const currentChoice =
+    !!observed &&
+    !!mcpChoice &&
+    mcpChoice.digest === observed.digest &&
+    mcpChoice.nodeId === discovered.data?.nodeId &&
+    mcpChoice.connectionId === discovered.data?.connectionId
   const bindingNames = {
     account: c('员工账号', 'Employee account'),
     model: c('模型', 'Model'),
@@ -180,6 +212,7 @@ export default function TeamDirectory({
   }
   const missingLabel = (reason: string) => {
     if (reason === 'skill:directory') return t('task.skill.directoryRequired')
+    if (reason === 'mcp:catalog') return t('mcp.inventory.unverified')
     if (reason.startsWith('binding:'))
       return bindingNames[reason.slice(8) as keyof typeof bindingNames] ?? reason
     if (reason === 'environment:offline') return c('团队执行环境离线', 'Team environment offline')
@@ -383,11 +416,26 @@ export default function TeamDirectory({
                     ))}
                   </ul>
                 )}
+                {selectedResource?.id === r.id &&
+                  selectedResource.resource.kind === 'application' &&
+                  selectedResource.resource.definition.transport === 'mcp' &&
+                  selectedResource.resource.definition.mcpTransport !== 'stdio' && (
+                    <p>
+                      <a href={mcpLink(selected, r.id)}>
+                        {t('market.catalog.connector.testConnection')} · MCP
+                      </a>
+                    </p>
+                  )}
                 {(['account', 'model', 'connection', 'collector'] as const)
                   .filter(
                     (k) =>
                       r.missing.includes('binding:' + k) ||
                       k in r.bindings ||
+                      (k === 'connection' &&
+                        selectedResource?.id === r.id &&
+                        selectedResource.resource.kind === 'application' &&
+                        selectedResource.resource.definition.transport === 'mcp' &&
+                        selectedResource.resource.definition.mcpTransport !== 'stdio') ||
                       (k === 'model' && r.inheritedModelId),
                   )
                   .map((k) => (
@@ -466,6 +514,7 @@ export default function TeamDirectory({
                   onChange={(e) => {
                     setApp(e.target.value)
                     setTool('')
+                    setMcpChoice(undefined)
                   }}
                 >
                   <option value="" />
@@ -482,11 +531,31 @@ export default function TeamDirectory({
                 {c('工具', 'Tool')}{' '}
                 <select
                   aria-label={c('工具', 'Tool')}
-                  value={tool}
-                  onChange={(e) => setTool(e.target.value)}
+                  value={remoteMcp && !currentChoice ? '' : tool}
+                  onChange={(e) => {
+                    const name = e.target.value,
+                      item = discovered.data?.tools.find((row) => row.name === name)
+                    setTool(name)
+                    setMcpChoice(
+                      item && discovered.data?.nodeId && discovered.data.connectionId
+                        ? {
+                            digest: item.digest,
+                            nodeId: discovered.data.nodeId,
+                            connectionId: discovered.data.connectionId,
+                          }
+                        : undefined,
+                    )
+                  }}
                 >
                   <option value="" />
-                  {picked?.kind === 'application' &&
+                  {remoteMcp &&
+                    discovered.data?.tools.map((item) => (
+                      <option key={item.name} value={item.name}>
+                        {item.title === item.name ? item.name : item.title + ' · ' + item.name}
+                      </option>
+                    ))}
+                  {!remoteMcp &&
+                    picked?.kind === 'application' &&
                     picked.definition.tools.map((v) => (
                       <option key={v.key} value={v.key}>
                         {v.title}
@@ -494,6 +563,12 @@ export default function TeamDirectory({
                     ))}
                 </select>
               </label>
+              {remoteMcp && mcpChoice && discovered.data && !currentChoice && (
+                <p role="status">{t('mcp.inventory.reselect')}</p>
+              )}
+              {remoteMcp && currentChoice && observed && (
+                <McpToolDetails key={observed.digest} tool={observed} />
+              )}
               <label>
                 {c('调用账号', 'Calling account')}{' '}
                 <select
@@ -512,13 +587,14 @@ export default function TeamDirectory({
                 </select>
               </label>
               <button
-                disabled={busy || !app || !tool || !account}
+                disabled={busy || !app || !tool || !account || (remoteMcp && !currentChoice)}
                 type="button"
                 onClick={() =>
                   void mutate(prefix + '/employees/' + employee + '/grants', 'POST', {
                     applicationId: app,
                     tool,
                     accountId: account,
+                    ...(remoteMcp && currentChoice ? { mcp: mcpChoice } : {}),
                   })
                 }
               >

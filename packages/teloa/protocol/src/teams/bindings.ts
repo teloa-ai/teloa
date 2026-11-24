@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { modelPrice } from '../records/metering.ts'
+import { mcpToolIdentity, mcpToolName } from './mcp.ts'
 const named = { name: z.string().trim().min(1).max(240), teamId: z.uuid().nullable() }
 const token = z.string().regex(/^[a-zA-Z_][a-zA-Z_0-9]{0,95}$/)
 export const secretSource = z.discriminatedUnion('mode', [
@@ -56,7 +57,8 @@ export const accountDescriptor = z.discriminatedUnion('kind', [
 export type AccountDescriptor = z.infer<typeof accountDescriptor>
 export const employeeGrant = z.strictObject({
   applicationId: z.uuid(),
-  tool: z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/),
+  tool: mcpToolName,
+  mcp: mcpToolIdentity.optional(),
   accountId: z.uuid(),
 })
 const zone = z.string().trim().min(1).max(100)

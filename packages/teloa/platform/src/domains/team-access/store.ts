@@ -5,6 +5,7 @@ import {
   versionKey,
   type TeamResource,
   type AccountDescriptor,
+  type McpToolIdentity,
 } from '@teloa/protocol'
 import type { Database } from '../storage/index.ts'
 import { HttpError } from '../http/index.ts'
@@ -12,16 +13,22 @@ import { requireTeam, requireFormalTeam, type TeamScope } from '../teams/index.t
 import type { TeamResources, Adopted } from '../resources/index.ts'
 import type { WorkspaceModelSettings } from '../models/index.ts'
 import { configurePlanSchedule } from '../plan-schedules/index.ts'
+import { observedMcpGrant } from '../mcp-tools/index.ts'
 
 type Kind = AccountDescriptor['kind'] | 'program'
-function required(r: TeamResource): Kind[] {
+function required(r: TeamResource, connectedMcp = false): Kind[] {
   switch (r.kind) {
     case 'employee-template':
       return r.definition.needsModel ? ['account', 'model'] : ['account']
     case 'data-source':
       return ['collector']
     case 'application':
-      return r.definition.transport === 'http' ? ['connection'] : ['program']
+      return r.definition.transport === 'http' ||
+        (r.definition.transport === 'mcp' &&
+          (r.definition.mcpTransport === 'streamable-http' ||
+            (connectedMcp && r.definition.mcpTransport !== 'stdio')))
+        ? ['connection']
+        : ['program']
     case 'extension':
       return ['program']
     case 'skill':
@@ -176,7 +183,8 @@ export class TeamAccess {
     return this.db.transaction(async (client) => {
       await requireFormalTeam(client, owner, teamId)
       const r = await this.resource(client, owner, teamId, id)
-      if (!required(r).includes(kind)) throw new HttpError(409, 'incompatible_binding')
+      if (!required(r, kind === 'connection').includes(kind))
+        throw new HttpError(409, 'incompatible_binding')
       if (accountId === null) {
         if (kind !== 'model') throw new HttpError(409, 'incompatible_binding')
         await client.query(
@@ -187,6 +195,16 @@ export class TeamAccess {
       }
       const account = await this.activeAccount(client, owner, teamId, accountId)
       if (account.kind !== kind) throw new HttpError(409, 'incompatible_binding')
+      if (r.kind === 'application' && r.definition.transport === 'mcp' && kind === 'connection') {
+        await client.query(
+          'UPDATE employee_tool_grants SET revoked_at=clock_timestamp() WHERE application_id=$1 AND revoked_at IS NULL AND mcp_connection_id IS DISTINCT FROM $2::uuid',
+          [id, accountId],
+        )
+        await client.query(
+          'DELETE FROM team_mcp_catalogs WHERE application_id=$1 AND connection_id<>$2',
+          [id, accountId],
+        )
+      }
       await client.query(
         'INSERT INTO team_resource_bindings(resource_id,kind,account_id) VALUES($1,$2,$3) ON CONFLICT(resource_id,kind) DO UPDATE SET account_id=EXCLUDED.account_id',
         [id, kind, accountId],
@@ -234,6 +252,19 @@ export class TeamAccess {
       )
     ).rows[0]
     const online = !!env?.node_id && this.isOnline(env.node_id)
+    const configuredConnections = new Set(
+      results.rows.filter((row) => row.kind === 'connection').map((row) => row.resource_id),
+    )
+    const checkedMcp = new Set(
+      (
+        await client.query<{ application_id: string }>(
+          `SELECT m.application_id FROM team_mcp_catalogs m
+        JOIN team_resources r ON r.id=m.application_id JOIN team_resource_bindings b ON b.resource_id=r.id AND b.kind='connection' AND b.account_id=m.connection_id
+        WHERE r.team_id=$1 AND m.node_id=$2`,
+          [teamId, env?.node_id ?? null],
+        )
+      ).rows.map((r) => r.application_id),
+    )
     const directories = new Map(
       (
         await client.query<{ resource_id: string; edition_id: string }>(
@@ -248,11 +279,19 @@ export class TeamAccess {
       const previous = cache.get(row.id)
       if (previous) return previous
       const missing = new Set<string>(
-        required(row.resource)
+        required(row.resource, configuredConnections.has(row.id))
           .filter((k) => !bindings.get(row.id)?.has(k) && !(k === 'model' && inheritedModel(row)))
           .map((k) => 'binding:' + k),
       )
       if (row.resource.kind === 'employee-template' && !online) missing.add('environment:offline')
+      if (
+        row.resource.kind === 'application' &&
+        row.resource.definition.transport === 'mcp' &&
+        (row.resource.definition.mcpTransport === 'streamable-http' ||
+          configuredConnections.has(row.id)) &&
+        !checkedMcp.has(row.id)
+      )
+        missing.add('mcp:catalog')
       if (
         row.resource.kind === 'skill' &&
         row.resource.definition.directory &&
@@ -395,7 +434,9 @@ export class TeamAccess {
     tool: string,
   ) {
     const resource = await this.resource(client, owner, teamId, application)
-    if (resource.kind !== 'application' || !resource.definition.tools.some((t) => t.key === tool))
+    if (resource.kind !== 'application') throw new HttpError(409, 'unknown_application_tool')
+    const mcp = await observedMcpGrant(client, teamId, application, resource, tool)
+    if (!mcp && !resource.definition.tools.some((t) => t.key === tool))
       throw new HttpError(409, 'unknown_application_tool')
     const person = (
       await client.query<{ status: string; identity_id: string }>(
@@ -406,7 +447,7 @@ export class TeamAccess {
     if (!person) throw new HttpError(404, 'employee_not_found')
     const account = await this.activeAccount(client, owner, teamId, accountId)
     if (account.kind !== 'account') throw new HttpError(409, 'tool_account_required')
-    return person
+    return { ...person, mcp }
   }
   async grant(
     owner: TeamScope,
@@ -415,14 +456,44 @@ export class TeamAccess {
     application: string,
     accountId: string,
     tool: string,
+    expectedMcp?: McpToolIdentity,
   ) {
     return this.db.transaction(async (client) => {
-      await this.assigned(client, owner, teamId, employee, application, accountId, tool)
+      const { mcp } = await this.assigned(
+        client,
+        owner,
+        teamId,
+        employee,
+        application,
+        accountId,
+        tool,
+      )
+      if (
+        mcp?.digest !== expectedMcp?.digest ||
+        mcp?.connectionId !== expectedMcp?.connectionId ||
+        mcp?.nodeId !== expectedMcp?.nodeId
+      )
+        throw new HttpError(409, 'mcp_tool_changed')
+      if (mcp)
+        await client.query(
+          `UPDATE employee_tool_grants SET revoked_at=clock_timestamp() WHERE employee_id=$1 AND application_id=$2 AND account_id=$3 AND tool=$4 AND revoked_at IS NULL
+        AND (mcp_connection_id IS DISTINCT FROM $5::uuid OR mcp_node_id IS DISTINCT FROM $6::uuid OR mcp_tool_digest IS DISTINCT FROM $7)`,
+          [employee, application, accountId, tool, mcp.connectionId, mcp.nodeId, mcp.digest],
+        )
       return (
         await client.query<{ id: string }>(
-          `INSERT INTO employee_tool_grants(id,employee_id,application_id,account_id,tool) VALUES($1,$2,$3,$4,$5)
+          `INSERT INTO employee_tool_grants(id,employee_id,application_id,account_id,tool,mcp_connection_id,mcp_node_id,mcp_tool_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
     ON CONFLICT(employee_id,application_id,account_id,tool) WHERE revoked_at IS NULL DO UPDATE SET tool=EXCLUDED.tool RETURNING id`,
-          [randomUUID(), employee, application, accountId, tool],
+          [
+            randomUUID(),
+            employee,
+            application,
+            accountId,
+            tool,
+            mcp?.connectionId ?? null,
+            mcp?.nodeId ?? null,
+            mcp?.digest ?? null,
+          ],
         )
       ).rows[0]!
     })
@@ -482,8 +553,16 @@ export class TeamAccess {
     const p = await this.assigned(client, owner, teamId, employee, application, accountId, tool)
     const grant = (
       await client.query<{ id: string }>(
-        'SELECT id FROM employee_tool_grants WHERE employee_id=$1 AND application_id=$2 AND account_id=$3 AND tool=$4 AND revoked_at IS NULL FOR SHARE',
-        [employee, application, accountId, tool],
+        'SELECT id FROM employee_tool_grants WHERE employee_id=$1 AND application_id=$2 AND account_id=$3 AND tool=$4 AND revoked_at IS NULL AND mcp_connection_id IS NOT DISTINCT FROM $5::uuid AND mcp_node_id IS NOT DISTINCT FROM $6::uuid AND mcp_tool_digest IS NOT DISTINCT FROM $7 FOR SHARE',
+        [
+          employee,
+          application,
+          accountId,
+          tool,
+          p.mcp?.connectionId ?? null,
+          p.mcp?.nodeId ?? null,
+          p.mcp?.digest ?? null,
+        ],
       )
     ).rows[0]
     if (!grant || p.status !== 'active') throw new HttpError(403, 'employee_tool_not_authorized')

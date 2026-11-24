@@ -95,6 +95,7 @@ export const teamAccessPlugin = {
           input.data.applicationId,
           input.data.accountId,
           input.data.tool,
+          input.data.mcp,
         )
       },
     )

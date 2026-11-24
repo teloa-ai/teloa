@@ -129,11 +129,18 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
   z.strictObject({
     ...common,
     kind: z.literal('application'),
-    definition: z.strictObject({
-      transport: z.enum(['http', 'mcp', 'cli']),
-      authentication: binding,
-      tools: z.array(tool).min(1).max(100),
-    }),
+    definition: z
+      .strictObject({
+        transport: z.enum(['http', 'mcp', 'cli']),
+        mcpTransport: z.enum(['streamable-http', 'stdio']).optional(),
+        authentication: binding,
+        tools: z.array(tool).max(100),
+      })
+      .refine(
+        (d) =>
+          (d.transport === 'mcp' || d.mcpTransport === undefined) &&
+          (d.tools.length > 0 || (d.transport === 'mcp' && d.mcpTransport === 'streamable-http')),
+      ),
   }),
   z.strictObject({
     ...common,

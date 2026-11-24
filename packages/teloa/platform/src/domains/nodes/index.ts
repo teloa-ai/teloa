@@ -17,6 +17,7 @@ import {
   personalModelCapability,
   modelAttemptsCapability,
   collectionCapability,
+  mcpDiscoveryCapability,
   teamWorkCapability,
   evidenceWaitCapability,
   handoffFilesCapability,
@@ -77,6 +78,7 @@ export class NodeGateway {
   private readonly personalModels = new WeakSet<WebSocket>()
   private readonly modelAttempts = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
+  private readonly mcpDiscoverers = new WeakSet<WebSocket>()
   private readonly employeeDialogues = new WeakSet<WebSocket>()
   private readonly questions = new WeakSet<WebSocket>()
   private readonly questionModels = new WeakSet<WebSocket>()
@@ -213,6 +215,17 @@ export class NodeGateway {
   collect(nodeId: string, frame: CollectionNotice) {
     const socket = this.socketFor(nodeId)
     if (socket && this.collectors.has(socket)) socket.send(encodeControl(frame))
+  }
+  supportsMcpDiscovery(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.mcpDiscoverers.has(socket)
+  }
+  discoverMcp(nodeId: string, id: string) {
+    const socket = this.socketFor(nodeId)
+    if (!socket || socket.readyState !== WebSocket.OPEN || !this.mcpDiscoverers.has(socket))
+      return false
+    socket.send(encodeControl({ type: 'discoverMcp', id }))
+    return true
   }
   private async scanPrepared() {
     if (this.scanning || !this.connected.size) return
@@ -361,6 +374,9 @@ export class NodeGateway {
           ...(pairing.binding.teamId && hello.capabilities.includes(collectionCapability)
             ? [collectionCapability]
             : []),
+          ...(pairing.binding.teamId && hello.capabilities.includes(mcpDiscoveryCapability)
+            ? [mcpDiscoveryCapability]
+            : []),
         ],
       } as const
       const challenge = { ...negotiated, capabilities: [...negotiated.capabilities] }
@@ -415,6 +431,7 @@ export class NodeGateway {
         this.materialRequests.add(socket)
       if (negotiated.capabilities.includes(evidenceWaitCapability)) this.evidenceWait.add(socket)
       if (negotiated.capabilities.includes(collectionCapability)) this.collectors.add(socket)
+      if (negotiated.capabilities.includes(mcpDiscoveryCapability)) this.mcpDiscoverers.add(socket)
       this.connected.set(hello.nodeId, socket)
       previous?.close(1000, 'node_reconnected')
       clearTimeout(deadline)

@@ -24,6 +24,7 @@ export function useWorkbenchWrite(
     | 'terminal'
     | 'resource-draft'
     | 'skill-adoption'
+    | 'mcp-check'
     | 'publication-rule',
 ) {
   const lock = useRef(false),

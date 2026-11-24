@@ -897,6 +897,18 @@ const migrations = [
       JOIN teams t ON t.id=r.team_id JOIN team_versions v ON v.id=r.version_id
       JOIN local_skill_editions e ON e.id=b.edition_id AND e.workspace_id=t.workspace_id
         AND e.saved_at IS NOT NULL AND e.digest=v.definition#>>'{definition,directory,digest}';`,
+  `CREATE TABLE team_mcp_checks (
+     id uuid PRIMARY KEY,sequence bigint GENERATED ALWAYS AS IDENTITY UNIQUE,workspace_id uuid NOT NULL REFERENCES workspaces,
+     owner_id uuid NOT NULL,team_id uuid NOT NULL REFERENCES teams,application_id uuid NOT NULL REFERENCES team_resources,
+     connection_id uuid NOT NULL REFERENCES team_accounts,node_id uuid NOT NULL REFERENCES node_bindings,
+     request_id uuid NOT NULL,expires_at timestamptz NOT NULL,finished_at timestamptz,reason text,
+     result_digest text,UNIQUE(workspace_id,request_id));
+   CREATE INDEX team_mcp_latest ON team_mcp_checks(application_id,connection_id,node_id,sequence DESC);
+   CREATE TABLE team_mcp_catalogs(
+     application_id uuid PRIMARY KEY REFERENCES team_resources,connection_id uuid NOT NULL REFERENCES team_accounts,
+     node_id uuid NOT NULL REFERENCES node_bindings,verified_at timestamptz NOT NULL,tools jsonb NOT NULL,changes jsonb NOT NULL);
+   ALTER TABLE employee_tool_grants ADD COLUMN mcp_connection_id uuid REFERENCES team_accounts,
+     ADD COLUMN mcp_node_id uuid REFERENCES node_bindings,ADD COLUMN mcp_tool_digest text;`,
 ]
 
 export async function migrate(client: PoolClient) {

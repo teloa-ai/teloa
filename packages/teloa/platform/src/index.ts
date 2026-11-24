@@ -54,6 +54,7 @@ import { examplesPlugin } from './domains/team-examples/index.ts'
 import { credentialsPlugin } from './domains/credentials/index.ts'
 import { employeeApiPlugin } from './domains/employee-api/index.ts'
 import { teamAccessPlugin } from './domains/team-access/index.ts'
+import { mcpToolsPlugin } from './domains/mcp-tools/index.ts'
 import { sourcesPlugin } from './domains/sources/index.ts'
 import { recordsPlugin } from './domains/records/index.ts'
 import { plansPlugin } from './domains/plans/index.ts'
@@ -177,6 +178,11 @@ export async function createPlatform(options: {
     options.nativeStateDirectory ? { nativeStateDirectory: options.nativeStateDirectory } : {},
   )
   install('projects', projectsPlugin)
+  install(
+    'mcp-tools',
+    mcpToolsPlugin,
+    options.nodeSigningKey ? { key: options.nodeSigningKey } : {},
+  )
   install('sources', sourcesPlugin)
   install('visibility', visibilityPlugin)
   install('evidence', evidencePlugin)

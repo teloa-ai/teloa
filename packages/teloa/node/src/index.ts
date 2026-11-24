@@ -33,6 +33,7 @@ import {
 import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
 import { NodeCollector } from './collector.ts'
+import { NodeMcpDiscovery } from './mcp-discovery.ts'
 import { NodeSpeech } from './speech.ts'
 import { speechCapability, type LocalSpeech } from '@teloa/protocol/node'
 import { NodeWorkspace, type NodeWorkspaceOptions } from './workspace.ts'
@@ -68,7 +69,7 @@ import {
   privateMemoryCapability,
 } from '@teloa/protocol/node'
 import { teamApplicationDriver } from './work-action.ts'
-import { collectionCapability } from '@teloa/protocol/node'
+import { collectionCapability, mcpDiscoveryCapability } from '@teloa/protocol/node'
 import { backgroundRequest } from '@teloa/protocol'
 import type { OperationDriver, ToolPermit } from './operations.ts'
 export { loadOperationTargets } from './operations.ts'
@@ -83,6 +84,7 @@ export class TeloaNode {
   private readonly journal: NodeJournal
   private readonly transfers: NodeTransfers
   private readonly collector: NodeCollector
+  private readonly mcpDiscovery: NodeMcpDiscovery
   readonly pairing: Pairing
   private readonly runChat: ChatDriver
   private readonly operationDriver: OperationDriver | undefined
@@ -127,6 +129,7 @@ export class TeloaNode {
   ) {
     this.pairing = pairingSchema.parse(pairing)
     this.collector = new NodeCollector(journal.key, this.pairing)
+    this.mcpDiscovery = new NodeMcpDiscovery(journal.key, this.pairing)
     if (publicIdentity(journal.key) !== pairing.nodeKey)
       throw new ControlError('pairing_for_different_node')
     this.journal = journal
@@ -207,7 +210,9 @@ export class TeloaNode {
           : []),
         ...(this.operationDriver ? [operationCapability] : []),
         ...(fileOrigin && this.pairing.binding.teamId ? [teamActionCapability] : []),
-        ...(fileOrigin && this.pairing.binding.teamId ? [collectionCapability] : []),
+        ...(fileOrigin && this.pairing.binding.teamId
+          ? [collectionCapability, mcpDiscoveryCapability]
+          : []),
         ...(fileOrigin && this.pairing.binding.teamId
           ? [
               teamWorkCapability,
@@ -262,6 +267,9 @@ export class TeloaNode {
       if (challenge.capabilities.includes(speechCapability)) this.speech?.enable(socket, fileOrigin)
       this.transfers.attach(fileOrigin)
       this.collector.attach(fileOrigin)
+      this.mcpDiscovery.attach(
+        challenge.capabilities.includes(mcpDiscoveryCapability) ? fileOrigin : undefined,
+      )
       if (challenge.capabilities.includes(questionCapability)) this.questionSockets.add(socket)
       this.modelOrigin =
         challenge.capabilities.includes(personalModelCapability) ||
@@ -316,6 +324,7 @@ export class TeloaNode {
         delete this.active
         this.transfers.detach()
         this.collector.detach()
+        this.mcpDiscovery.detach()
         this.privateMemoryOrigin = undefined
         this.modelOrigin = undefined
         this.workOrigin = undefined
@@ -386,6 +395,7 @@ export class TeloaNode {
         .respond(socket, frame)
         .catch(() => socket.close(1011, 'directory_response_failed'))
     } else if (frame.type === 'collectSource') this.collector.receive(frame)
+    else if (frame.type === 'discoverMcp') this.mcpDiscovery.receive(frame.id)
     else if (frame.type === 'fileGrant') {
       this.transfers.receive(frame)
     } else if (frame.type === 'fileReceipt') {
@@ -642,12 +652,14 @@ export class TeloaNode {
     this.terminals?.close()
     this.transfers.detach()
     this.collector.detach()
+    this.mcpDiscovery.detach()
     this.active?.terminate()
     delete this.active
     for (const controller of this.jobs.values()) controller.abort()
     await Promise.allSettled(this.conversationTails.values())
     await Promise.allSettled(this.operationJobs)
     await this.collector.stop()
+    await this.mcpDiscovery.stop()
     await this.speech?.close()
   }
   private async performOperation(permit: ToolPermit, driver: OperationDriver) {
