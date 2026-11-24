@@ -973,6 +973,10 @@ const migrations = [
   localBusinessRecordsSchema,
   employeeRecordEntrySchema,
   businessChangesSchema,
+  `CREATE INDEX material_usage_dialogue ON dialogue_material_sources(document_id,version,execution_id);
+   CREATE INDEX material_usage_group ON discussion_attachments(document_id,version,message_id) WHERE active;
+   CREATE INDEX material_usage_task ON work_material_references(document_id,version,task_id) WHERE active;
+   CREATE INDEX material_usage_employee ON material_employee_grants(document_id,team_id,employee_id) WHERE access IN ('read','edit');`,
 ]
 
 export const businessSchemaVersion = migrations.length

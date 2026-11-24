@@ -63,6 +63,7 @@ export const groupHistoryQuery = z
     asEmployee: z.uuid().optional(),
     after: position.optional(),
     before: position.optional(),
+    throughMessage: z.uuid().optional(),
     q: z
       .string()
       .trim()
@@ -71,7 +72,11 @@ export const groupHistoryQuery = z
       .default(''),
     limit: z.coerce.number().int().min(1).max(100).default(40),
   })
-  .refine((v) => !(v.after && v.before))
+  .refine(
+    (v) =>
+      [v.after, v.before, v.throughMessage].filter(Boolean).length <= 1 &&
+      !(v.throughMessage && v.q),
+  )
 export const groupTaskReference = z.strictObject({
   requestId: z.uuid(),
   taskId: z.uuid(),

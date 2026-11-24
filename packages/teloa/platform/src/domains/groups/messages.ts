@@ -57,6 +57,16 @@ export async function groupHistory(
 ): Promise<GroupHistoryPage> {
   const actor = query.asEmployee ?? null
   await requireGroupView(client, owner, group, actor)
+  let before = query.before
+  if (query.throughMessage) {
+    const target = await client.query<{ position: string }>(
+      visibleGroups +
+        ' SELECT (position + 1)::text AS position FROM visible_messages WHERE group_id=$4 AND id=$5',
+      [owner.workspace.id, owner.userId, actor, group, query.throughMessage],
+    )
+    if (!target.rows[0]) throw new HttpError(404, 'group_message_not_found')
+    before = target.rows[0].position
+  }
   const increasing = query.after !== undefined,
     order = increasing ? 'ASC' : 'DESC',
     sign = increasing ? '>' : '<'
@@ -79,7 +89,7 @@ export async function groupHistory(
       owner.userId,
       actor,
       group,
-      query.after ?? query.before ?? null,
+      query.after ?? before ?? null,
       query.q,
       query.limit + 1,
     ],

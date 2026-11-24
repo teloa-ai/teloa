@@ -1,9 +1,11 @@
 import { ResourceMessageDrawer } from './ResourceMessageDrawer.tsx'
+import { ResourceUsage } from './ResourceUsage.tsx'
 import { useEffect, useRef, useState } from 'react'
-import { FileText, MoreHorizontal, Plus, Search, Star } from 'lucide-react'
+import { FileText, Info, MoreHorizontal, Plus, Search, Star, X } from 'lucide-react'
 import { MaterialEditTarget } from './MaterialEditTarget.tsx'
 import { ScopedMaterialLibrary } from './ScopedMaterialLibrary.tsx'
-import { scopedLibraryLink, useMaterialRoute } from './scoped-route.ts'
+import { scopedLibraryLink, showMaterialInfo, useMaterialRoute } from './scoped-route.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import { authoringLink } from '../resource-drafts/links.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { TrackedFileSetup } from './TrackedFileSetup.tsx'
@@ -200,6 +202,25 @@ function OwnerMaterialLibrary({
     true,
   )
   const body = version.data && checkedBody(version.data) ? version.data : null
+  const infoButton = useRef<HTMLButtonElement>(null)
+  const infoPress = useMousePress()
+  const showInfo = !!body && route.get('info') === '1'
+  useEffect(() => {
+    if (!showInfo) return
+    function escape(event: KeyboardEvent) {
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        document.querySelector('dialog:modal')
+      )
+        return
+      event.preventDefault()
+      showMaterialInfo(false)
+      infoButton.current?.focus()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [showInfo])
   const readId = body?.documentId,
     readVersion = body?.version
   useEffect(() => {
@@ -468,6 +489,20 @@ function OwnerMaterialLibrary({
                   navigation={<button onClick={back}>{t('library.back')}</button>}
                 >
                   <span ref={setEmployeeActionSlot} style={{ display: 'contents' }} />
+                  {body && (
+                    <button
+                      ref={infoButton}
+                      {...infoPress}
+                      type="button"
+                      aria-label={t('knowledge.ui.025')}
+                      title={t('knowledge.ui.025')}
+                      aria-expanded={showInfo}
+                      aria-controls={showInfo ? 'material-info-' + body.documentId : undefined}
+                      onClick={() => showMaterialInfo(!showInfo)}
+                    >
+                      <Info size={16} />
+                    </button>
+                  )}
                   {body && entry.data && (
                     <>
                       <button
@@ -568,7 +603,9 @@ function OwnerMaterialLibrary({
                   </button>
                 )}
                 {body ? (
-                  <div className={reader.body}>
+                  <div
+                    className={[reader.body, showInfo ? reader.bodyWithInspector : ''].join(' ')}
+                  >
                     <main className={reader.canvas}>
                       {body.format === 'markdown' ? (
                         <MarkdownPreview markdown={body.body} images={false} />
@@ -616,6 +653,47 @@ function OwnerMaterialLibrary({
                         onChange={() => setRevision((r) => r + 1)}
                       />
                     </main>
+                    {showInfo && (
+                      <aside
+                        id={'material-info-' + body.documentId}
+                        className={reader.history}
+                        aria-label={t('knowledge.ui.052')}
+                      >
+                        <header>
+                          <Info size={16} />
+                          <div>
+                            <strong>{t('knowledge.ui.025')}</strong>
+                            <small>{t('knowledge.ui.053')}</small>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={t('market.common.close')}
+                            onClick={() => {
+                              showMaterialInfo(false)
+                              infoButton.current?.focus()
+                            }}
+                          >
+                            <X size={16} />
+                          </button>
+                        </header>
+                        <dl className={reader.pageFacts}>
+                          <div>
+                            <dt>{t('material.version')}</dt>
+                            <dd>v{body.version}</dd>
+                          </div>
+                          <div>
+                            <dt>SHA-256</dt>
+                            <dd>{body.digest}</dd>
+                          </div>
+                        </dl>
+                        <ResourceUsage
+                          key={body.documentId}
+                          documentId={body.documentId}
+                          revision={revision}
+                          localFile={tracked || versions.data?.source.kind === 'file-import'}
+                        />
+                      </aside>
+                    )}
                   </div>
                 ) : (
                   <RequestStatus

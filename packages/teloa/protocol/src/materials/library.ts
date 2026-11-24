@@ -40,3 +40,14 @@ export interface LibraryItem extends MaterialDocument {
   favorite: boolean
   visitedAt: string | null
 }
+/** Direct uses of the original editions, visible to the signed-in library owner. */
+export type MaterialUsage = {
+  id: string
+  targetId: string
+  title: string
+  version: number
+} & (
+  | { kind: 'conversation'; messageId: string; sourceId: string }
+  | { kind: 'group'; messageId: string; count: number }
+  | { kind: 'task' | 'employee'; teamId: string }
+)

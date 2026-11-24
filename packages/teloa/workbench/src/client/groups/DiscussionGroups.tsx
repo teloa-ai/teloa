@@ -20,10 +20,12 @@ import css from './CollaborationPage.module.css'
 export default function DiscussionGroups({
   owner,
   selected,
+  message,
   onSessionRefresh,
 }: {
   owner: DirectoryOwner
   selected: string | null
+  message: string | null
   onSessionRefresh: () => void
 }) {
   const { t } = useI18n()
@@ -171,7 +173,8 @@ export default function DiscussionGroups({
           detail.data ? (
             <GroupDiscussion
               session={owner.sessionId}
-              key={selected}
+              key={selected + '/' + (message ?? '')}
+              message={message}
               group={detail.data}
               revision={revision}
               scope={scope}

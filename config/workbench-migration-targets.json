@@ -157,6 +157,7 @@
   ],
   "L02": [
     "library/MaterialEditor.tsx",
+    "library/ResourceUsage.tsx",
     "library/KnowledgeMarkdownEditor.tsx",
     "library/TrackedFileDetails.tsx"
   ],

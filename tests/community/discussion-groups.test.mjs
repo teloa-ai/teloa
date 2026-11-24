@@ -79,6 +79,10 @@ test(
     }
     await json('POST', root + '/changes', joinInput)
     assert.deepEqual(await getBodies(), [])
+    assert.equal(
+      (await api('GET', messages + '?' + reader + '&throughMessage=' + old.id)).status,
+      404,
+    )
     const afterJoin = {
       requestId: randomUUID(),
       body: '明确交给任务的合成片段',
@@ -89,6 +93,8 @@ test(
       json('POST', messages, afterJoin),
     ])
     assert.deepEqual(sent, same)
+    assert.deepEqual(await getBodies('throughMessage=' + sent.id), [afterJoin.body])
+    assert.equal((await api('GET', messages + '?before=4&throughMessage=' + sent.id)).status, 400)
     assert.equal((await api('POST', messages, { ...afterJoin, body: '替换正文' })).status, 409)
     await post('同群但没有交给任务的合成消息')
     assert.deepEqual(await getBodies('after=0'), [afterJoin.body, '同群但没有交给任务的合成消息'])

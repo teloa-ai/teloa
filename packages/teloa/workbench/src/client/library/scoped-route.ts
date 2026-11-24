@@ -1,5 +1,14 @@
 import { useSyncExternalStore } from 'react'
 import type { FixedMaterialRef } from '@teloa/protocol'
+import { setWorkbenchHash } from '../route-query.ts'
+
+export function showMaterialInfo(open: boolean) {
+  const query = new URLSearchParams(location.hash.split('?')[1])
+  if (!query.has('id')) return
+  if (open) query.set('info', '1')
+  else query.delete('info')
+  setWorkbenchHash('#materials?' + query, 'replace')
+}
 
 function subscribe(change: () => void) {
   window.addEventListener('hashchange', change)

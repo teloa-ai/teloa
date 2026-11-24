@@ -38,7 +38,7 @@ export function ResourceMessageDrawer({
     bodyDigest === origin.digest
   const href =
     origin.kind === 'group'
-      ? groupLink(origin.parentId)
+      ? groupLink(origin.parentId, origin.messageId)
       : '#conversation=' + origin.parentId + '&message=' + origin.messageId
   return (
     <>

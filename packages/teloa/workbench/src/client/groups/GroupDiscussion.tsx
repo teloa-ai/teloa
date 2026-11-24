@@ -18,6 +18,7 @@ import css from './CollaborationPage.module.css'
 
 export function GroupDiscussion({
   group,
+  message,
   revision,
   scope,
   draftScope,
@@ -28,6 +29,7 @@ export function GroupDiscussion({
   membersOpen,
 }: {
   group: GroupDetail
+  message: string | null
   revision: number
   scope: string
   session: string
@@ -40,6 +42,7 @@ export function GroupDiscussion({
   const { t, locale } = useI18n(),
     root = '/api/groups/' + group.id
   const [employee, setEmployee] = useState<string | null>(null),
+    [anchor, setAnchor] = useState(message),
     [search, setSearch] = useState(''),
     [query, setQuery] = useState(''),
     [pages, setPages] = useState<string[]>([])
@@ -50,6 +53,7 @@ export function GroupDiscussion({
   const historyPath = scopePath(root + '/messages', employee, {
     q: query,
     before: pages.at(-1) ?? null,
+    throughMessage: pages.length ? null : anchor,
   })
   const read = useBusinessRead<GroupHistoryPage>(historyPath, revision)
   const transcript = useRef<HTMLElement>(null)
@@ -89,7 +93,7 @@ export function GroupDiscussion({
   }
   const write = useWorkbenchWrite(scope, 'group')
   const [draftSource, setDraftSource] = useState<GroupMessage>(),
-    [focusedMessage, focusMessage] = useState<string>('')
+    [focusedMessage, focusMessage] = useState(message ?? '')
   useEffect(() => {
     if (focusedMessage && read.data?.messages.some((m) => m.id === focusedMessage)) {
       const node = document.querySelector<HTMLElement>(
@@ -103,6 +107,7 @@ export function GroupDiscussion({
     }
   }, [focusedMessage, read.data])
   function changeReader(id: string) {
+    setAnchor(null)
     filePress.current = undefined
     setDraftSource(undefined)
     focusMessage('')
@@ -171,6 +176,7 @@ export function GroupDiscussion({
               onSubmit={(e) => {
                 e.preventDefault()
                 setQuery(search.trim())
+                setAnchor(null)
                 setPages([])
               }}
             >
@@ -249,11 +255,14 @@ export function GroupDiscussion({
                   {t('group.messages.older')}
                 </button>
               )}
-              {pages.length > 0 && (
+              {(pages.length > 0 || anchor) && (
                 <button
                   type="button"
                   className={css.historyButton}
-                  onClick={() => setPages(pages.slice(0, -1))}
+                  onClick={() => {
+                    if (pages.length) setPages(pages.slice(0, -1))
+                    else location.hash = groupLink(group.id)
+                  }}
                 >
                   {t('group.messages.newer')}
                 </button>
@@ -381,6 +390,7 @@ export function GroupDiscussion({
                 setPages([])
                 setSearch('')
                 setQuery('')
+                setAnchor(null)
                 refresh()
               }}
             />
@@ -408,6 +418,7 @@ export function GroupDiscussion({
             view={(message, position) => {
               setDraftSource(undefined)
               setQuery('')
+              setAnchor(null)
               setPages([String(BigInt(position) + 1n)])
               focusMessage(message)
               refresh()

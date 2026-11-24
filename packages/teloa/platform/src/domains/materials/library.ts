@@ -17,6 +17,7 @@ import type { TeamScope } from '../teams/index.ts'
 import { listLibrary, requireLibraryFolder, materialPageCursor } from './library-directory.ts'
 import type { MaterialStore } from './store.ts'
 import { readOriginalMessage } from './message-sources.ts'
+import { materialUsage } from './usage.ts'
 
 export async function editDirectory(
   c: PoolClient,
@@ -164,6 +165,12 @@ export function registerMaterialLibrary(ctx: Context, store: MaterialStore) {
       throw new HttpError(403, 'owner_required')
     return owner
   }
+  ctx.http.route(ctx, 'GET', path + '/:doc/usage', async ({ request, url, params }) => {
+    const owner = await ownerOf(request, url)
+    return ctx.database.transaction((c) =>
+      materialUsage(c, store, owner, params.doc!, url.searchParams),
+    )
+  })
   ctx.http.route(
     ctx,
     'GET',
