@@ -390,3 +390,7 @@ Firefox 从原搜索框进入群、指定员工、市场固定版本、团队资
 ## C08、L03 员工对话的工具来源 · 2026-11-24
 
 从员工原回复核对同名资料、多个片段、断线读取和撤权。两种视口、分页及实际 DSH 工具调用均有回执。[来源按钮与右栏原文](evidence/dialogue-material-sources.md)
+
+## C07 群附件复核期间的点击 · 2026-11-24
+
+[鼠标松开、主动拖出、键盘打开及跨页撤回](evidence/workbench-interrupted-actions.md#打开群附件时重新核对历史)均已在 Firefox 验证。

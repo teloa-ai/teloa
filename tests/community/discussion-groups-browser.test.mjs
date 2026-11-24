@@ -135,7 +135,45 @@ test(
     }
     await assertHistoryIncludes('入群后的浏览器消息')
     assert.equal(await preview.getByRole('textbox', { name: '群讨论消息' }).count(), 0)
-    await preview.getByRole('button', { name: /共享合成资料/ }).click()
+    const attachment = preview.getByRole('button', { name: /共享合成资料/ })
+    async function pressDuringHistoryCheck(dragAway) {
+      await attachment.hover()
+      const bounds = await attachment.boundingBox()
+      assert.ok(bounds)
+      await preview.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+      await preview.mouse.down()
+      const held = Promise.withResolvers(),
+        release = Promise.withResolvers()
+      const history = (url) =>
+        url.pathname === '/api/groups/' + groupId + '/messages' &&
+        url.searchParams.get('asEmployee') === employee
+      await preview.route(history, async (route) => {
+        held.resolve()
+        await release.promise
+        await route.continue().catch(() => {})
+      })
+      try {
+        await preview.evaluate(() => globalThis.window.dispatchEvent(new Event('focus')))
+        await held.promise
+        await preview.waitForFunction(
+          () => !globalThis.document.querySelector('[data-group-message]'),
+        )
+        if (dragAway)
+          await preview.mouse.move(bounds.x + bounds.width + 25, bounds.y + bounds.height + 25)
+        await preview.mouse.up()
+      } finally {
+        release.resolve()
+        await preview.unroute(history)
+      }
+    }
+    await pressDuringHistoryCheck(true)
+    await assertHistoryIncludes('入群后的浏览器消息')
+    assert.equal(await preview.getByRole('dialog').count(), 0)
+    await attachment.focus()
+    await preview.keyboard.press('Enter')
+    await preview.getByRole('dialog').getByText('版本一的正文', { exact: true }).waitFor()
+    await preview.keyboard.press('Escape')
+    await pressDuringHistoryCheck(false)
     const document = preview.getByRole('dialog')
     await document.getByText('版本一的正文', { exact: true }).waitFor()
     await page.getByRole('button', { name: '撤回附件共享' }).click()
