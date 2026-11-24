@@ -65,6 +65,7 @@ export default function TeamDirectory({
     resourceTarget = route.get('resource')
   const currentTeam = team?.id === selected ? team : null
   const who = currentTeam?.employees.find((e) => e.id === employeeTarget)
+  const selectedResource = currentTeam?.resources.find((entry) => entry.id === resourceTarget)
   const employee = who?.id ?? ''
   const application = currentTeam?.resources.find(
     (entry) => entry.id === applicationTarget,
@@ -329,6 +330,22 @@ export default function TeamDirectory({
                 <h3 ref={targetHeading} tabIndex={-1}>
                   {r.title}
                 </h3>
+                {selectedResource?.id === r.id && selectedResource.resource.kind === 'skill' && (
+                  <>
+                    <p>
+                      {selectedResource.resource.source}/{selectedResource.resource.key} ·{' '}
+                      {selectedResource.resource.version}
+                    </p>
+                    <small>
+                      {t('market.skill.status.contentHash', { hash: selectedResource.digest })}
+                    </small>
+                    <ol>
+                      {selectedResource.resource.definition.steps.map((step, index) => (
+                        <li key={index}>{step}</li>
+                      ))}
+                    </ol>
+                  </>
+                )}
                 {r.missing.length > 0 && (
                   <ul>
                     {r.missing.map((m) => (

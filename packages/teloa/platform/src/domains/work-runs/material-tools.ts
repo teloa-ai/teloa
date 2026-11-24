@@ -4,7 +4,6 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
   canonicalJson,
-  checkRequestProof,
   materialToolResult,
   requestProof,
   sealScopedInput,
@@ -19,10 +18,8 @@ import {
   taskMaterials,
   teamMaterialVersion,
 } from '../materials/index.ts'
-import type { TurnState } from '../work-queue/index.ts'
-import { turnScope } from './inputs.ts'
+import { issuedToolTurn } from './tool-access.ts'
 
-type IssuedTurn = TurnState & { owner: string; token: string; public_key: string }
 export async function serveMaterialCall(
   ctx: Context,
   key: KeyObject | undefined,
@@ -37,23 +34,8 @@ export async function serveMaterialCall(
     path = '/node/turns/' + id + '/materials',
     digest = sha256(canonicalJson(input.data))
   async function authorize(c: PoolClient) {
-    const row = (
-      await c.query<IssuedTurn>(
-        `SELECT u.*,n.owner_id AS owner,n.public_key,cmd.id AS token FROM work_turns u
-      JOIN node_bindings n ON n.node_id=u.node_id AND n.team_id=u.team_id AND u.workspace_id=n.workspace_id AND n.revoked_at IS NULL
-      JOIN workspaces w ON w.id=u.workspace_id AND NOT w.background_paused JOIN execution_commands cmd ON cmd.execution_id=u.execution_id
-      WHERE u.id::text=$1 AND u.status='running' AND u.issued_at IS NOT NULL AND u.material_tools AND u.stop_requested_at IS NULL
-        AND NOT EXISTS(SELECT 1 FROM work_handoff_holds h WHERE h.source_task=u.task_id) FOR SHARE OF u,n,w`,
-        [id],
-      )
-    ).rows[0]
-    if (
-      !row ||
-      !checkRequestProof(row.public_key, row.token, 'POST', path, digest, proof as string)
-    )
-      throw new HttpError(403, 'turn_proof_rejected')
-    const owner = { userId: row.owner, workspace: { id: row.workspace_id } }
-    const { task } = await turnScope(ctx, c, owner, row)
+    const { row, owner, task } = await issuedToolTurn(ctx, c, id, path, digest, proof as string)
+    if (!row.material_tools) throw new HttpError(403, 'turn_proof_rejected')
     if (call.kind === 'revise') {
       if (row.purpose !== 'submit' || !row.material_edit)
         throw new HttpError(403, 'material_edit_not_allowed')

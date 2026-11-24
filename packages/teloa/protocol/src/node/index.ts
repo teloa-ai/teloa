@@ -10,6 +10,7 @@ export { canonicalJson, operationDigest } from './operation.ts'
 export { actionAccessRequest, scopedActionInput, type ScopedActionInput } from './action-input.ts'
 
 export * from './materials.ts'
+export * from './skills.ts'
 export * from './private-memory.ts'
 export * from './personal-model.ts'
 export * from './model-attempts.ts'

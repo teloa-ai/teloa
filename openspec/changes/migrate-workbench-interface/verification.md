@@ -256,3 +256,7 @@ Firefox 从原搜索框进入群、指定员工、市场固定版本、团队资
 ## S07 平台与执行环境的组件状态
 
 从原设置入口核对平台模块和所选环境的实际安装版本。已配对的真实 Node、旧协议 Node 与脚本化团队 Node 验证了当前报告、离线保留和无报告三种状态。[两种窗口和实测记录](evidence/component-status.md)
+
+## W03 任务详情的使用技能
+
+从桌面和窄屏任务详情打开本团队的技能版本、核对步骤并返回，参见[任务引用的技能](../integrate-community-backend/verification/task-skills.md)。

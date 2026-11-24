@@ -15,6 +15,10 @@ export interface ChatTurn {
       signal?: AbortSignal,
     ) => Promise<import('./materials.ts').MaterialToolResult>
   }
+  readSkill?: (
+    request: import('./skills.ts').SkillRead,
+    signal?: AbortSignal,
+  ) => Promise<import('./skills.ts').SkillPassage>
   sharedFiles?: readonly { id: string; path: string; title: string }[]
   conversationId: string
   executionId: string
@@ -26,7 +30,7 @@ export interface ChatTurn {
 }
 export type QuestionTurn = Omit<
   ChatTurn,
-  'workspace' | 'environmentTools' | 'nativeSessionId' | 'materials' | 'sharedFiles'
+  'workspace' | 'environmentTools' | 'nativeSessionId' | 'materials' | 'readSkill' | 'sharedFiles'
 >
 export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   components?: import('../workbench/components.ts').RuntimeComponents

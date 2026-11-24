@@ -11,6 +11,8 @@ import {
   teamMaterialVersion,
 } from '../materials/index.ts'
 import { serveMaterialCall } from './material-tools.ts'
+import { serveSkillRead } from './skill-tools.ts'
+import { templateSkills } from '../resources/index.ts'
 import { WorkControls } from './controls.ts'
 import { refreshWorkerAvailability } from '../work-queue/index.ts'
 export const workRunsPlugin = {
@@ -67,10 +69,39 @@ export const workRunsPlugin = {
     ctx.http.route(ctx, 'POST', '/node/turns/:id/materials', ({ request, params }) =>
       serveMaterialCall(ctx, options.key, params.id!, request),
     )
+    ctx.http.route(ctx, 'POST', '/node/turns/:id/skills', ({ request, params }) =>
+      serveSkillRead(ctx, options.key, params.id!, request),
+    )
     ctx.http.route(ctx, 'POST', '/node/turns/:id/input', ({ params, request }) =>
       runs.input(params.id!, request),
     )
     const route = '/api/teams/:team/assignments/:task'
+    ctx.http.route(ctx, 'GET', route + '/skills', async ({ request, params }) => {
+      const owner = await ctx.identity.require(request)
+      return ctx.database.transaction(async (client) => {
+        const task = await ctx.workDeliveries.task(client, owner, params.team!, params.task!, null)
+        if (!task.templateVersionId) return { items: [], unavailable: [], needsNodeUpdate: false }
+        const { items, unavailable } = await templateSkills(
+          client,
+          task.teamId,
+          task.templateVersionId,
+        )
+        const latest =
+          task.state === 'blocked'
+            ? (
+                await client.query<{ reason: string | null }>(
+                  'SELECT reason FROM work_turns WHERE task_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1',
+                  [task.taskId],
+                )
+              ).rows[0]
+            : undefined
+        return {
+          items,
+          unavailable,
+          needsNodeUpdate: latest?.reason === 'task_skill_reader_required',
+        }
+      })
+    })
     ctx.http.route(ctx, 'GET', '/api/work-capacity', async ({ request }) =>
       control.capacity(await ctx.identity.require(request)),
     )

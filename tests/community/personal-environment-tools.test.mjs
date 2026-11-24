@@ -10,34 +10,7 @@ import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
 
-function answer(res, model, next) {
-  const delta =
-    typeof next === 'string'
-      ? { role: 'assistant', content: next }
-      : {
-          role: 'assistant',
-          tool_calls: [
-            {
-              id: randomUUID(),
-              type: 'function',
-              index: 0,
-              function: { name: next.tool, arguments: JSON.stringify(next.args) },
-            },
-          ],
-        }
-  const chunk = { id: randomUUID(), object: 'chat.completion.chunk', created: 1, model }
-  res.writeHead(200, { 'content-type': 'text/event-stream' })
-  for (const [d, finish] of [
-    [delta, null],
-    [{}, typeof next === 'string' ? 'stop' : 'tool_calls'],
-  ])
-    res.write(
-      'data: ' +
-        JSON.stringify({ ...chunk, choices: [{ index: 0, delta: d, finish_reason: finish }] }) +
-        '\n\n',
-    )
-  res.end('data: [DONE]\n\n')
-}
+import { answer } from './model-response.mjs'
 
 test(
   'a private conversation edits disposable files in the selected environment; its side question has no tools',

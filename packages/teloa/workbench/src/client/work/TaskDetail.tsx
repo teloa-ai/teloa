@@ -5,6 +5,7 @@ import { businessLink } from '../business/route.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { TaskMaterialReferences } from './TaskMaterialReferences.tsx'
+import { TaskSkillFacts } from './TaskSkillFacts.tsx'
 import { TaskCompletion } from './TaskCompletion.tsx'
 import { EmployeeApiWorkPanel } from '../integrations/EmployeeApiWorkPanel.tsx'
 import { CrossTeamHandoffs } from './handoffs/CrossTeamHandoffs.tsx'
@@ -98,6 +99,9 @@ export function TaskDetail({
         </div>
       </header>
       {task.goal && <p>{task.goal}</p>}
+      {task.templateVersionId && (
+        <TaskSkillFacts team={task.teamId} task={task.id} revision={revision} />
+      )}
       {task.briefKind === 'external' && (
         <EmployeeApiWorkPanel
           key={task.id}

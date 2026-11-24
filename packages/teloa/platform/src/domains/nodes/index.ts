@@ -23,6 +23,7 @@ import {
   handoffMaterialCapability,
   employeeHandoffCapability,
   materialToolsCapability,
+  taskSkillCapability,
   stopTeamWorkCapability,
   teamActionCapability,
   operationCapability,
@@ -82,6 +83,7 @@ export class NodeGateway {
   private readonly workers = new WeakSet<WebSocket>()
   private readonly handoffFiles = new WeakSet<WebSocket>()
   private readonly materialTools = new WeakSet<WebSocket>()
+  private readonly taskSkills = new WeakSet<WebSocket>()
   private readonly employeeHandoffs = new WeakSet<WebSocket>()
   private readonly materialRequests = new WeakSet<WebSocket>()
   private readonly evidenceWait = new WeakSet<WebSocket>()
@@ -175,6 +177,10 @@ export class NodeGateway {
   supportsMaterialTools(id: string) {
     const socket = this.socketFor(id)
     return !!socket && this.materialTools.has(socket)
+  }
+  supportsTaskSkills(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.taskSkills.has(socket)
   }
   supportsEmployeeHandoffs(id: string) {
     const socket = this.socketFor(id)
@@ -339,7 +345,8 @@ export class NodeGateway {
                     c === handoffFilesCapability ||
                     c === handoffMaterialCapability ||
                     c === employeeHandoffCapability ||
-                    c === materialToolsCapability,
+                    c === materialToolsCapability ||
+                    c === taskSkillCapability,
                 ),
               ]
             : []),
@@ -391,6 +398,7 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(teamWorkCapability)) this.workers.add(socket)
       if (negotiated.capabilities.includes(handoffFilesCapability)) this.handoffFiles.add(socket)
       if (negotiated.capabilities.includes(materialToolsCapability)) this.materialTools.add(socket)
+      if (negotiated.capabilities.includes(taskSkillCapability)) this.taskSkills.add(socket)
       if (negotiated.capabilities.includes(employeeHandoffCapability))
         this.employeeHandoffs.add(socket)
       if (negotiated.capabilities.includes(handoffMaterialCapability))

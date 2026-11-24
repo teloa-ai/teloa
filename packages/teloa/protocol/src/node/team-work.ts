@@ -41,6 +41,7 @@ export const teamWorkInput = z.strictObject({
   materialRequestFor: id.optional(),
   handoffRequestFor: id.optional(),
   materialTools: z.strictObject({ canEdit: z.boolean() }).optional(),
+  readSkills: z.literal(true).optional(),
   evidenceWaitFor: z.array(id).min(1).optional(),
   expiresAt: z.iso.datetime(),
   model: runtimeModel,

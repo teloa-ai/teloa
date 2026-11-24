@@ -9,6 +9,7 @@ import { taskMaterials } from '../materials/index.ts'
 import { employeeChoices, priorDelegations } from '../handoffs/index.ts'
 import { readFollowUp } from '../deliveries/index.ts'
 import { requireExternalDispatch } from '../employee-api/index.ts'
+import { templateSkills } from '../resources/index.ts'
 
 export async function turnScope(
   ctx: Context,
@@ -66,9 +67,7 @@ export async function turnPrompt(
   owner: TeamScope,
   task: AssignmentSummary,
   turn: TurnState,
-  canWait: boolean,
-  canAskForMaterial: boolean,
-  canDelegate: boolean,
+  support: { wait: boolean; material: boolean; delegation: boolean; skills: boolean },
 ) {
   const fact = task.factId
     ? await ctx.businessRecords.fact(client, owner, turn.team_id, task.factId)
@@ -83,6 +82,17 @@ export async function turnPrompt(
     : undefined
   if (task.templateVersionId && template?.kind !== 'task-template')
     throw new HttpError(409, 'work_template_missing')
+  const skillCatalog =
+    task.templateVersionId &&
+    task.teamId === turn.team_id &&
+    (!turn.issued_at || turn.skill_resources !== null)
+      ? await templateSkills(client, turn.team_id, task.templateVersionId)
+      : { items: [], required: false, unavailable: [] }
+  const missingSkill = skillCatalog.unavailable.find((item) => item.required)
+  if (missingSkill) throw new HttpError(409, missingSkill.reason)
+  if (!support.skills && (skillCatalog.required || turn.skill_resources?.length))
+    throw new HttpError(409, 'task_skill_reader_required')
+  const skills = support.skills ? skillCatalog.items : []
   const goals = (
     await client.query<{ goal: string }>(
       'SELECT goal FROM work_assignment_requests WHERE task_id=$1 AND goal IS NOT NULL ORDER BY created_at DESC LIMIT 8',
@@ -131,7 +141,7 @@ export async function turnPrompt(
     : null
   const openGaps = followUp?.gaps.filter((g) => g.status === 'open') ?? []
   const waitFor =
-    canWait && turn.purpose === 'submit' && openGaps.length ? openGaps.map((g) => g.id) : null
+    support.wait && turn.purpose === 'submit' && openGaps.length ? openGaps.map((g) => g.id) : null
   const sharedMessages = await ctx.groups.forTask(client, owner, task.taskId, turn.employee_id)
   const returnedNotes = (
     await client.query<{ text: string }>(
@@ -146,10 +156,10 @@ export async function turnPrompt(
       ? await ctx.handoffAccess.context(client, owner, task.brief.id, turn.employee_id)
       : null
   const materialRequestFor =
-    canAskForMaterial && turn.purpose === 'submit' && handoff ? handoff.context.id : null
+    support.material && turn.purpose === 'submit' && handoff ? handoff.context.id : null
   const materialEdition = handoff?.context.editions.at(-1)?.number ?? 0
   const offers =
-    canDelegate && turn.purpose === 'submit'
+    support.delegation && turn.purpose === 'submit'
       ? await ctx.handoffDelegation.offers(client, task, turn.employee_id)
       : null
   const returned =
@@ -172,6 +182,7 @@ export async function turnPrompt(
         })
     : []
   const context = {
+    ...(skills.length ? { skills } : {}),
     ...(turn.owner_basics ? { ownerSettings: turn.owner_basics } : {}),
     ...(returnedNotes.length ? { ownerSharedMessages: returnedNotes } : {}),
     ...(employeeMemory.length ? { employeeMemory } : {}),
@@ -278,6 +289,7 @@ export async function turnPrompt(
     JSON.stringify(context)
   return {
     prompt,
+    skillResources: skills.map((item) => item.resourceId),
     waitFor,
     materialRequestFor,
     materialEdition,

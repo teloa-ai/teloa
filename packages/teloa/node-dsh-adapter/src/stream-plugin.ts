@@ -1,4 +1,5 @@
 import { registerMaterialTools } from './material-tools.ts'
+import { registerSkillTool } from './skill-tool.ts'
 import { observeModelAttempts } from './model-attempts.ts'
 import { createWriteStream } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
@@ -15,10 +16,12 @@ export function apply(
     modelAttempts?: boolean
     maxOutputTokens?: number
     materialTools?: { canEdit: boolean }
+    readSkills?: boolean
   },
 ) {
   if (config.questionOnly) {
-    if (config.materialTools || config.allowedTools.length) throw Error('invalid_question_tools')
+    if (config.materialTools || config.readSkills || config.allowedTools.length)
+      throw Error('invalid_question_tools')
     ctx.tools.guard(() => 'question_has_no_tools')
     ctx.on('system-prompt/assemble', async () => ({
       sections: [
@@ -36,7 +39,10 @@ export function apply(
       if (request.tools?.length) throw Error('question_tools_unavailable')
       yield* next()
     })
-  } else if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
+  } else {
+    if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
+    if (config.readSkills) registerSkillTool(ctx)
+  }
   const output = createWriteStream('', { fd: 3, autoClose: false })
   let writable = true
   if (config.modelAttempts)

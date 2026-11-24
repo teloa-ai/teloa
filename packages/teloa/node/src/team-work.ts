@@ -9,6 +9,8 @@ import {
   canonicalJson,
   materialToolCall,
   materialToolResult,
+  skillRead,
+  skillPassage,
   scopedKey,
   openScopedInput,
   teamWorkInput,
@@ -90,6 +92,24 @@ export async function performTeamTurn(
           '\n' +
           input.prompt
         : input.prompt,
+      ...(input.readSkills
+        ? {
+            readSkill: async (raw, requestSignal) => {
+              const call = skillRead.parse(raw)
+              const response = await requestNodeInput(
+                origin,
+                '/node/turns/' + input.executionId + '/skills',
+                identity,
+                pairing,
+                command.commandId,
+                canonicalJson({ key: keys.publicKey, call }),
+                requestSignal ? AbortSignal.any([activeSignal, requestSignal]) : activeSignal,
+              )
+              if (!response) throw new Error('Skill unavailable')
+              return openScopedInput(keys.privateKey, skillPassage, response)
+            },
+          }
+        : {}),
       ...(shared ? { sharedFiles: shared.paths } : {}),
       ...(input.materialTools
         ? {

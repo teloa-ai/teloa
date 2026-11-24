@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { connectMaterialTools, materialToolNames } from './material-tools.ts'
+import { connectSkillTool, skillToolName } from './skill-tool.ts'
 import { createInterface } from 'node:readline'
 import { createRequire } from 'node:module'
 import type { Readable } from 'node:stream'
@@ -47,6 +48,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   run.answerQuestion = async (turn) => {
     if (
       'materials' in turn ||
+      'readSkill' in turn ||
       'environmentTools' in turn ||
       'sharedFiles' in turn ||
       'nativeSessionId' in turn ||
@@ -157,9 +159,11 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
                   ...(options.allowedTools ?? []),
                   ...nativeTools,
                   ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
+                  ...(turn.readSkill ? [skillToolName] : []),
                 ],
                 ...(turn.onModelAttempt ? { modelAttempts: true } : {}),
                 ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
+                ...(turn.readSkill ? { readSkills: true } : {}),
                 ...(turn.maxOutputTokens ? { maxOutputTokens: turn.maxOutputTokens } : {}),
               },
             },
@@ -194,7 +198,13 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
           : { DEEPSEEK_API_KEY: key }),
         ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {}),
       },
-      stdio: ['pipe', 'pipe', 'pipe', 'pipe', ...(turn.materials ? ['ipc' as const] : [])],
+      stdio: [
+        'pipe',
+        'pipe',
+        'pipe',
+        'pipe',
+        ...(turn.materials || turn.readSkill ? ['ipc' as const] : []),
+      ],
     })
     const exited = once(child, 'close')
     let killTimer: NodeJS.Timeout | undefined
@@ -208,6 +218,7 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
     const closeMaterialTools = turn.materials
       ? connectMaterialTools(child, turn.materials)
       : undefined
+    const closeSkillTool = turn.readSkill ? connectSkillTool(child, turn.readSkill) : undefined
     turn.signal.addEventListener('abort', interrupt, { once: true })
     if (turn.signal.aborted) interrupt()
     let root: string | undefined,
@@ -286,6 +297,7 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
       return finalText
     } finally {
       closeMaterialTools?.()
+      closeSkillTool?.()
       turn.signal.removeEventListener('abort', interrupt)
       interrupt()
       await exited.catch(() => {})

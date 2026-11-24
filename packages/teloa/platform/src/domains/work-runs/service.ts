@@ -65,9 +65,12 @@ export class TeamWorkRuns {
           owner,
           scope.task,
           pick,
-          this.ctx.nodes?.supportsEvidenceWait(pick.nodeId) ?? false,
-          this.ctx.nodes?.supportsMaterialRequests(pick.nodeId) ?? false,
-          this.ctx.nodes?.supportsEmployeeHandoffs(pick.nodeId) ?? false,
+          {
+            wait: this.ctx.nodes?.supportsEvidenceWait(pick.nodeId) ?? false,
+            material: this.ctx.nodes?.supportsMaterialRequests(pick.nodeId) ?? false,
+            delegation: this.ctx.nodes?.supportsEmployeeHandoffs(pick.nodeId) ?? false,
+            skills: this.ctx.nodes?.supportsTaskSkills(pick.nodeId) ?? false,
+          },
         )
         if (handoffFiles.length && !this.ctx.nodes?.supportsHandoffFiles(pick.nodeId))
           throw new HttpError(409, 'handoff_files_node_required')
@@ -211,17 +214,22 @@ export class TeamWorkRuns {
           (row.material_handoff && !supportsMaterial))
       )
         throw new HttpError(409, 'turn_capability_changed')
-      const { prompt, waitFor, handoffFiles, materialRequestFor, materialEdition, offers } =
-        await turnPrompt(
-          this.ctx,
-          client,
-          owner,
-          task,
-          row,
-          row.issued_at ? !!row.wait_gaps : supportsWait,
-          row.issued_at ? !!row.material_handoff : supportsMaterial,
-          row.issued_at ? !!row.delegation_rules : supportsHandoffs,
-        )
+      const {
+        prompt,
+        skillResources,
+        waitFor,
+        handoffFiles,
+        materialRequestFor,
+        materialEdition,
+        offers,
+      } = await turnPrompt(this.ctx, client, owner, task, row, {
+        wait: row.issued_at ? !!row.wait_gaps : supportsWait,
+        material: row.issued_at ? !!row.material_handoff : supportsMaterial,
+        delegation: row.issued_at ? !!row.delegation_rules : supportsHandoffs,
+        skills:
+          (!row.issued_at || row.skill_resources !== null) &&
+          (this.ctx.nodes?.supportsTaskSkills(row.node_id!) ?? false),
+      })
       if (handoffFiles.length && !this.ctx.nodes?.supportsHandoffFiles(row.node_id!))
         throw new HttpError(409, 'handoff_files_node_required')
       const estimate = estimatedInputTokens(prompt)
@@ -255,6 +263,7 @@ export class TeamWorkRuns {
           ...(waitFor ? { evidenceWaitFor: waitFor } : {}),
           ...(offers ? { handoffRequestFor: task.taskId } : {}),
           ...(materialTools ? { materialTools: { canEdit: materialEdit } } : {}),
+          ...(skillResources.length ? { readSkills: true as const } : {}),
           ...(materialRequestFor ? { materialRequestFor } : {}),
           ...(handoffFiles.length ? { handoffFiles } : {}),
           model: runtime,
@@ -280,7 +289,7 @@ export class TeamWorkRuns {
         seal,
       )
       await client.query(
-        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7,material_tools=$8,material_edit=$9 WHERE id=$1",
+        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7,material_tools=$8,material_edit=$9,skill_resources=$10 WHERE id=$1",
         [
           id,
           digest,
@@ -291,6 +300,7 @@ export class TeamWorkRuns {
           offers ? JSON.stringify(offers) : null,
           materialTools,
           materialEdit,
+          skillResources.length ? skillResources : null,
         ],
       )
       if (!row.issued_at && handoffFiles.length)

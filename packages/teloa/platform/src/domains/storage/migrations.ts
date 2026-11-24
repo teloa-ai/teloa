@@ -876,6 +876,7 @@ const migrations = [
       signature text NOT NULL,revision integer NOT NULL,PRIMARY KEY(workspace_id,request_id));`,
   `CREATE TABLE node_component_reports(node_id uuid PRIMARY KEY REFERENCES node_bindings,
     observation_id uuid NOT NULL,received_at timestamptz NOT NULL,components jsonb NOT NULL);`,
+  `ALTER TABLE work_turns ADD COLUMN skill_resources uuid[];`,
 ]
 
 export async function migrate(client: PoolClient) {

@@ -1,0 +1,46 @@
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 16px;
+  margin: 0 0 16px;
+  padding: 4px 0 12px;
+  border-bottom: 1px solid var(--teloa-border);
+}
+.fact {
+  display: grid;
+  grid-template-columns: minmax(4.5em, 76px) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-height: 30px;
+  padding: 2px 0;
+  font-size: var(--teloa-font-control);
+  line-height: var(--teloa-leading-body);
+}
+.fact dt {
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-caption);
+  padding-top: 4px;
+}
+.fact dd {
+  margin: 0;
+  min-width: 0;
+  min-height: 26px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 480px) {
+  .facts,
+  .fact {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .facts {
+    gap: 4px;
+  }
+  .fact {
+    gap: 0;
+    padding: 6px 0;
+  }
+}

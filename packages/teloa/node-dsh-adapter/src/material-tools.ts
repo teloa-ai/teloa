@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { connectScopedTool, scopedToolCaller } from './scoped-tool-bridge.ts'
 import type { ChildProcess } from 'node:child_process'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, type ParameterSchemaSpec } from '@deepseek-ai/dsh-tools'
@@ -62,79 +62,22 @@ export const materialToolNames = (canEdit: boolean) =>
   declarations.filter((d) => canEdit || d.kind !== 'revise').map((d) => name(d.kind))
 
 type Available = NonNullable<ChatTurn['materials']>
-/** The adapter owns the IPC endpoint. Only the Node owns the pairing key and signs requests. */
 export function connectMaterialTools(child: ChildProcess, access: Available) {
-  const calls = new Map<string, AbortController>()
-  const reply = (id: string, result: object) => {
-    if (child.connected) child.send({ type: prefix + 'reply', id, ...result }, () => {})
-  }
-  const onMessage = (raw: unknown) => {
-    if (
-      !raw ||
-      typeof raw !== 'object' ||
-      !('id' in raw) ||
-      typeof raw.id !== 'string' ||
-      !('type' in raw)
-    )
-      return
-    const id = raw.id
-    if (raw.type === prefix + 'cancel') {
-      calls.get(id)?.abort()
-      return
-    }
-    if (raw.type !== prefix + 'call' || id.length > 128 || !('call' in raw) || calls.has(id)) return
-    const parsed = materialToolCall.safeParse(raw.call)
-    if (!parsed.success || calls.size >= 16 || (parsed.data.kind === 'revise' && !access.canEdit)) {
-      reply(id, { unavailable: true })
-      return
-    }
-    const controller = new AbortController()
-    calls.set(id, controller)
-    void access
-      .call(parsed.data, controller.signal)
-      .then(
-        (value) => reply(id, { value }),
-        () => reply(id, { unavailable: true }),
-      )
-      .finally(() => calls.delete(id))
-  }
-  child.on('message', onMessage)
-  return () => {
-    child.off('message', onMessage)
-    for (const pending of calls.values()) pending.abort()
-    calls.clear()
-  }
+  return connectScopedTool(
+    child,
+    prefix,
+    (raw) => {
+      const parsed = materialToolCall.safeParse(raw)
+      if (parsed.success && (parsed.data.kind !== 'revise' || access.canEdit)) return parsed.data
+    },
+    access.call,
+  )
 }
 
 export function registerMaterialTools(ctx: Context, canEdit: boolean) {
-  type Pending = { resolve: (s: string) => void; reject: () => void }
-  const pending = new Map<string, Pending>()
-  const onMessage = (raw: unknown) => {
-    if (
-      !raw ||
-      typeof raw !== 'object' ||
-      !('type' in raw) ||
-      raw.type !== prefix + 'reply' ||
-      !('id' in raw) ||
-      typeof raw.id !== 'string'
-    )
-      return
-    const handle = pending.get(raw.id)
-    if (!handle) return
-    const parsed = materialToolResult.safeParse('value' in raw ? raw.value : null)
-    if (parsed.success) handle.resolve(JSON.stringify(parsed.data))
-    else handle.reject()
-  }
-  const disconnect = () => {
-    for (const item of pending.values()) item.reject()
-  }
-  process.on('message', onMessage)
-  process.on('disconnect', disconnect)
-  process.channel?.unref()
-  ctx.effect(() => () => {
-    process.off('message', onMessage)
-    process.off('disconnect', disconnect)
-    disconnect()
+  const request = scopedToolCaller(ctx, prefix, 'Material unavailable', (value) => {
+    const parsed = materialToolResult.safeParse(value)
+    if (parsed.success) return JSON.stringify(parsed.data)
   })
   for (const declaration of declarations) {
     if (declaration.kind === 'revise' && !canEdit) continue
@@ -144,31 +87,8 @@ export function registerMaterialTools(ctx: Context, canEdit: boolean) {
         description: declaration.description,
         parameters: declaration.parameters,
         output: { schema: { type: 'string' }, render: (_args, v) => [{ type: 'text', text: v }] },
-        async execute(args, execution) {
-          const call = materialToolCall.parse({ ...args, kind: declaration.kind }),
-            id = randomUUID()
-          const signal = AbortSignal.any([execution.signal, AbortSignal.timeout(30000)])
-          signal.throwIfAborted()
-          if (!process.connected || !process.send) throw new Error('Material unavailable')
-          let cancel: () => void = () => {}
-          try {
-            return await new Promise<string>((resolve, reject) => {
-              const fail = () => reject(new Error('Material unavailable'))
-              cancel = () => {
-                if (process.connected) process.send?.({ type: prefix + 'cancel', id }, () => {})
-                fail()
-              }
-              pending.set(id, { resolve, reject: fail })
-              signal.addEventListener('abort', cancel, { once: true })
-              process.send!({ type: prefix + 'call', id, call }, (error: Error | null) => {
-                if (error) fail()
-              })
-            })
-          } finally {
-            signal.removeEventListener('abort', cancel)
-            pending.delete(id)
-          }
-        },
+        execute: (args, execution) =>
+          request(materialToolCall.parse({ ...args, kind: declaration.kind }), execution.signal),
       }),
     )
   }
