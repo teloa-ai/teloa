@@ -54,11 +54,29 @@ test(
       ).status(),
       200,
     )
-    await page.goto(f.base + '/#market?type=apps')
     const dialog = page.getByRole('dialog')
     const primary = await json('POST', '/conversations/assistant', {})
     const primaryUrl = f.base + '/#conversation=' + primary.id
-    await page.goto(primaryUrl)
+    // A second navigation arrives after the first render, before the shell subscribes to the URL.
+    await page.addInitScript((target) => {
+      const { location, history, HashChangeEvent, document, sessionStorage } = globalThis
+      if (location.hash !== '#market?type=apps' || sessionStorage.getItem('startup-link-tested'))
+        return
+      const subscribe = globalThis.addEventListener
+      globalThis.addEventListener = function (type, handler, options) {
+        if (type === 'hashchange' && document.querySelector('main')) {
+          globalThis.addEventListener = subscribe
+          sessionStorage.setItem('startup-link-tested', '1')
+          const oldURL = location.href
+          history.pushState(null, '', target)
+          globalThis.dispatchEvent(
+            new HashChangeEvent('hashchange', { oldURL, newURL: location.href }),
+          )
+        }
+        return subscribe.call(this, type, handler, options)
+      }
+    }, primaryUrl)
+    await page.goto(f.base + '/#market?type=apps')
     const composer = page.locator('[data-composer-input]')
     await composer.fill('先核对今天的读数。')
     await page.goto(f.base + '/#market?type=apps&createMcp=1')

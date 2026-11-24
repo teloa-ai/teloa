@@ -39,3 +39,5 @@
 在 `91b9de8d` 的 Git 归档复验本机 pnpm、Compose 两种安装和断网开箱，三项通过。两份清单的工作台资源 SHA-256 均为 `01127abea99d20ba81a0b361e8e665ac212e1f5ed7be08cefca308914c59078f`，业务库版本为 78。断网开箱仍为 3 条示例记录、0 条正式记录、0 个正式绑定和 0 次浏览器外部请求。同提交的常规测试结果另见[工作台回归](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md)。
 
 `87fa13af` 的本机 pnpm、Compose 安装各通过 1 项。两份运行清单的工作台资源摘要均以 `ec4e944659a6` 开头，业务迁移为 78。断网开箱实测仍为 3 条示例、0 条正式记录、0 个正式绑定和 0 次浏览器外部请求。相同提交的常规验收通过 181/183，两项浏览器失败详见[工作台复验](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#点开员工资料或第二页计划)。
+
+`d42a7166` 提升到业务迁移 79。全新本机 pnpm 与 Compose 安装均通过，工作台资源摘要均以 `d2708367867d` 开头。断网示例显示 3 条虚构记录，正式团队为 0 条记录、0 个绑定，浏览器外部请求数为 0。

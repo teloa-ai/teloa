@@ -185,6 +185,26 @@ function readGuestSettings(
 }
 
 /** 只复用工作台的呈现层；不装配本人资料、导航存储、RPC 或执行服务。 */
+function viewForHash(hash: string): WorkbenchView | undefined {
+  if (isSettingsRoute(hash)) return 'settings'
+  if (isProjectRoute(hash)) return 'projects'
+  const work = directoryKind(hash)
+  if (work) return work
+  if (hash === '#home') return 'home'
+  if (hash === '#attention') return 'attention'
+  if (/^#employees(?:\?|$)/.test(hash)) return 'team'
+  if (/^#materials(?:\?|$)/.test(hash)) return 'resources'
+  if (/^#teams(?:\?|$)/.test(hash) || hash.startsWith('#business?')) return 'spaces'
+  if (/^#market(?:\?|$)/.test(hash)) return 'market'
+  if (
+    /^#conversations(?:\?|$)/.test(hash) ||
+    hash.startsWith('#conversation=') ||
+    hash === '#assistant' ||
+    isGroupRoute(hash)
+  )
+    return 'messages'
+}
+
 function GuestWorkbench({
   options,
   controller,
@@ -204,27 +224,7 @@ function GuestWorkbench({
     settingsPageTitle.subscribe,
     settingsPageTitle.getSnapshot,
   )
-  const [view, setView] = useState<WorkbenchView>(
-      () =>
-        (isSettingsRoute(location.hash) ? 'settings' : null) ??
-        (isProjectRoute(location.hash) ? 'projects' : null) ??
-        directoryKind(location.hash) ??
-        (/^#employees(?:\?|$)/.test(location.hash) ? 'team' : null) ??
-        (/^#materials(?:\?|$)/.test(location.hash)
-          ? 'resources'
-          : location.hash === '#attention'
-            ? 'attention'
-            : teamHub || location.hash.startsWith('#business?')
-              ? 'spaces'
-              : /^#market(?:\?|$)/.test(location.hash)
-                ? 'market'
-                : location.hash.startsWith('#conversation=') ||
-                    /^#conversations(?:\?|$)/.test(location.hash) ||
-                    location.hash === '#assistant' ||
-                    isGroupRoute(location.hash)
-                  ? 'messages'
-                  : 'home'),
-    ),
+  const [view, setView] = useState<WorkbenchView>(() => viewForHash(location.hash) ?? 'home'),
     [prompt, setPrompt] = useState(options.initialPrompt ?? '')
   const [systemScheme, setColorScheme] = useState<'light' | 'dark'>(() =>
     globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
@@ -275,30 +275,16 @@ function GuestWorkbench({
   )
   useEffect(() => {
     const restore = () => {
-      const work = directoryKind(location.hash)
+      const hash = location.hash
       const origin = history.state?.teloaWorkspaceSearch
-      if (origin?.scope === searchScope && origin?.view) setView(origin.view)
-      else if (isSettingsRoute(location.hash)) setView('settings')
-      else if (isProjectRoute(location.hash)) setView('projects')
-      else if (work) setView(work)
-      else if (location.hash === '#home') setView('home')
-      else if (/^#conversations(?:\?|$)/.test(location.hash)) {
-        setView('messages')
+      const next = origin?.scope === searchScope && origin?.view ? origin.view : viewForHash(hash)
+      if (next) setView(next)
+      if (next !== 'messages') return
+      if (/^#conversations(?:\?|$)/.test(hash)) {
         setDirectoryOpen(true)
-        if (location.hash.startsWith('#conversations?')) setSearchDirectory(true)
-      } else if (/^#employees(?:\?|$)/.test(location.hash)) setView('team')
-      else if (/^#materials(?:\?|$)/.test(location.hash)) setView('resources')
-      else if (/^#teams(?:\?|$)/.test(location.hash) || location.hash.startsWith('#business?'))
-        setView('spaces')
-      else if (/^#market(?:\?|$)/.test(location.hash)) setView('market')
-      else if (location.hash === '#attention') setView('attention')
-      else if (
-        location.hash.startsWith('#conversation=') ||
-        location.hash === '#assistant' ||
-        isGroupRoute(location.hash)
-      ) {
-        setView('messages')
-        if (window.matchMedia('(max-width: 740px)').matches) setDirectoryOpen(false)
+        if (hash.startsWith('#conversations?')) setSearchDirectory(true)
+      } else if (window.matchMedia('(max-width: 740px)').matches) {
+        setDirectoryOpen(false)
       }
     }
     const narrow = window.matchMedia('(max-width: 740px)')
@@ -312,6 +298,8 @@ function GuestWorkbench({
     narrow.addEventListener('change', resize)
     window.addEventListener('hashchange', restore)
     window.addEventListener('popstate', restore)
+    // A deep link can change between the shell's first render and installing these listeners.
+    restore()
     return () => {
       narrow.removeEventListener('change', resize)
       window.removeEventListener('hashchange', restore)

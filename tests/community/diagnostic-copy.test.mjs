@@ -162,12 +162,33 @@ test(
       if (/^https?:/.test(r.url()) && new URL(r.url()).origin !== f.base)
         external.push(new URL(r.url()).origin)
     })
+    const historyPath = (url) => url.pathname === f.path + '/messages'
+    const historyGate = Promise.withResolvers()
+    await page.route(
+      historyPath,
+      async (route) => {
+        await historyGate.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    const loadingHistory = page.waitForRequest((r) => historyPath(new URL(r.url())))
     await page.goto(f.base + '/#conversation=' + f.conversation)
     const trigger = page.getByLabel('会话选项', { exact: true })
     const item = page.getByRole('menuitem', { name: '下载诊断副本', exact: true })
     await trigger.focus()
     await trigger.press('Enter')
     await item.waitFor()
+    try {
+      await loadingHistory
+      assert.equal(
+        await page.locator('[data-conversation-scroll] [data-composer-seat]').isVisible(),
+        false,
+        'a conversation with unread history must not show the empty-chat layout',
+      )
+    } finally {
+      historyGate.resolve()
+    }
     for (const [width, height, suffix] of [
       [1366, 900, ''],
       [390, 844, '-mobile'],

@@ -27,6 +27,7 @@ export function ScopedMaterialDirectory({
   const { t } = useI18n()
   const { data, error } = useBusinessRead<{ items: Hit[]; next: string | null }>(path, revision)
   const body = useRef<HTMLTableSectionElement>(null)
+  const pressed = useRef<string | null>(null)
   const [pendingRows, setPendingRows] = useState<PendingRow[]>([])
 
   // The parent remounts on a different scope or query. Keep only click targets and row geometry
@@ -51,8 +52,18 @@ export function ScopedMaterialDirectory({
   return (
     <>
       <h2>{t(employee ? 'material.employeeLibrary' : 'material.team')}</h2>
-      <div className={css.tableScroll}>
-        <table className={css.fileTable} aria-label={t('library.views')} aria-busy={!data}>
+      <div className={css.tableScroll} data-material-recheck={data ? undefined : 'pending'}>
+        {!data && (
+          <div className={css.scopedMaterialLoading}>
+            <RequestStatus />
+          </div>
+        )}
+        <table
+          key="editions"
+          className={css.fileTable}
+          aria-label={t('library.views')}
+          aria-hidden={!data || undefined}
+        >
           <thead>
             <tr>
               <th>{t('library.name')}</th>
@@ -60,21 +71,38 @@ export function ScopedMaterialDirectory({
             </tr>
           </thead>
           <tbody ref={body}>
-            {(data?.items ?? pendingRows).map((row) => (
-              <tr
-                key={row.documentId + '/' + row.version}
-                style={'height' in row ? { height: row.height } : undefined}
-              >
-                <td className={css.scopedMaterialCell}>
-                  <a href={scopedLibraryLink(team, employee, row)}>
-                    <FileText size={16} aria-hidden="true" />
-                    {'title' in row ? row.title : t('library.loading')}
-                  </a>
-                  {'excerpt' in row && row.excerpt && <p>{row.excerpt}</p>}
-                </td>
-                <td>{data && 'v' + row.version}</td>
-              </tr>
-            ))}
+            {(data?.items ?? pendingRows).map((row) => {
+              const key = row.documentId + '/' + row.version
+              return (
+                <tr key={key} style={'height' in row ? { height: row.height } : undefined}>
+                  <td className={css.scopedMaterialCell}>
+                    <a
+                      href={
+                        data || pressed.current === key
+                          ? scopedLibraryLink(team, employee, row)
+                          : undefined
+                      }
+                      tabIndex={data ? undefined : -1}
+                      onPointerDown={() => {
+                        pressed.current = data ? key : null
+                      }}
+                      onClick={(event) => {
+                        if (!data && pressed.current !== key) event.preventDefault()
+                        pressed.current = null
+                      }}
+                      onPointerCancel={() => {
+                        pressed.current = null
+                      }}
+                    >
+                      <FileText size={16} aria-hidden="true" />
+                      {'title' in row ? row.title : t('library.loading')}
+                    </a>
+                    {'excerpt' in row && row.excerpt && <p>{row.excerpt}</p>}
+                  </td>
+                  <td>{data && 'v' + row.version}</td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>

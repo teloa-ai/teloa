@@ -25,7 +25,7 @@ export function TaskMaterialReferences({
   const { t } = useI18n()
   const [refPages, setRefPages] = useState<(string | null)[]>([null]),
     [choicesPages, setChoicesPages] = useState<(string | null)[]>([null])
-  const [choice, setChoice] = useState(''),
+  const [choice, setChoice] = useState<Pick<Choice, 'documentId' | 'version' | 'following'>>(),
     [edition, setEdition] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
@@ -41,7 +41,13 @@ export function TaskMaterialReferences({
       : scopePath(root + '/materials', employee, { before: choicesPages.at(-1) ?? null }),
     revision,
   )
-  const selected = choices.data?.items.find((row) => row.documentId === choice)
+  // The user's selection survives a read in progress. The version and its employee grant are
+  // checked again on the server when attaching it, even if a new search result hasn't arrived.
+  const selected = choices.data
+    ? choices.data.items.find((row) => row.documentId === choice?.documentId)
+    : choices.error
+      ? undefined
+      : choice
   const n = Number(edition)
   async function update(active: boolean, item?: MaterialTaskReference) {
     if (busy || closed || (!item && !selected)) return
@@ -75,34 +81,6 @@ export function TaskMaterialReferences({
   return (
     <section className={css.block}>
       <h3>{t('material.taskReferences')}</h3>
-      {refs.data ? (
-        <>
-          <ul>
-            {refs.data.items.map((ref) => (
-              <li key={ref.documentId + ':' + ref.version}>
-                <a href={scopedLibraryLink(team, employee, ref, taskId)}>
-                  {ref.title} · v{ref.version}
-                </a>
-                {!closed && (
-                  <button disabled={busy} onClick={() => void update(false, ref)}>
-                    {t('material.unpin')}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-          {refPages.length > 1 && (
-            <button onClick={() => setRefPages((p) => p.slice(0, -1))}>{t('library.back')}</button>
-          )}
-          {refs.data.next && (
-            <button onClick={() => setRefPages((p) => [...p, refs.data!.next])}>
-              {t('plan.directory.more')}
-            </button>
-          )}
-        </>
-      ) : (
-        <RequestStatus error={refs.error} />
-      )}
       {!closed && (
         <form
           className={css.form}
@@ -120,7 +98,13 @@ export function TaskMaterialReferences({
               disabled={busy || !choices.data}
               onChange={(e) => {
                 const row = choices.data?.items.find((v) => v.documentId === e.target.value)
-                setChoice(row?.documentId ?? '')
+                setChoice(
+                  row && {
+                    documentId: row.documentId,
+                    version: row.version,
+                    following: row.following,
+                  },
+                )
                 setEdition(String(row?.version ?? ''))
               }}
             >
@@ -172,6 +156,34 @@ export function TaskMaterialReferences({
       )}
       {!closed && choices.error && <RequestStatus error={choices.error} />}
       {error && <p role="alert">{error}</p>}
+      {refs.data ? (
+        <>
+          <ul>
+            {refs.data.items.map((ref) => (
+              <li key={ref.documentId + ':' + ref.version}>
+                <a href={scopedLibraryLink(team, employee, ref, taskId)}>
+                  {ref.title} · v{ref.version}
+                </a>
+                {!closed && (
+                  <button disabled={busy} onClick={() => void update(false, ref)}>
+                    {t('material.unpin')}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {refPages.length > 1 && (
+            <button onClick={() => setRefPages((p) => p.slice(0, -1))}>{t('library.back')}</button>
+          )}
+          {refs.data.next && (
+            <button onClick={() => setRefPages((p) => [...p, refs.data!.next])}>
+              {t('plan.directory.more')}
+            </button>
+          )}
+        </>
+      ) : (
+        <RequestStatus error={refs.error} />
+      )}
     </section>
   )
 }

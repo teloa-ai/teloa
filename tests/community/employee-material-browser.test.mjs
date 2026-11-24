@@ -96,6 +96,11 @@ test(
         await requested
         await available.waitFor({ state: 'hidden' })
         assert.equal(await preview.getByText(/可见的原始片段|未共享的片段/).count(), 0)
+        assert.equal(
+          await preview.getByRole('table').count(),
+          0,
+          'an unverified search exposes no result count to a screen reader',
+        )
       } finally {
         recheck.resolve()
       }
@@ -115,6 +120,40 @@ test(
       !requests.includes('/api/materials') &&
         !requests.some((p) => p.startsWith('/api/materials/')),
     )
+    await change('read')
+    await search.fill('核对关键词')
+    await available.waitFor()
+    const hold = Promise.withResolvers()
+    const holdSearch = async (route) => {
+      await hold.promise
+      await route.continue()
+    }
+    await preview.route(scopedSearch, holdSearch)
+    try {
+      const checking = preview.waitForRequest((r) => scopedSearch(new URL(r.url())))
+      const denied = preview.waitForResponse((r) => {
+        const url = new URL(r.url())
+        return (
+          url.pathname === root + '/' + allowed.documentId + '/versions/1' &&
+          url.searchParams.get('asEmployee') === employee.id &&
+          r.status() === 404
+        )
+      })
+      await clickDuringUpdate(preview, available, async () => {
+        await preview.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await checking
+        await available.waitFor({ state: 'hidden' })
+        assert.equal(await preview.getByRole('row').count(), 0)
+        assert.equal(await preview.getByText(/可见的原始片段|未共享的片段/).count(), 0)
+        await change('none')
+      })
+      await denied
+      await preview.getByRole('alert').waitFor()
+      assert.equal(await excerpt.count(), 0)
+    } finally {
+      hold.resolve()
+      await preview.unrouteAll({ behavior: 'wait' })
+    }
     await change('read')
     await json('POST', '/api/materials/' + allowed.documentId + '/versions', {
       requestId: randomUUID(),
@@ -142,7 +181,32 @@ test(
       .last()
     await section.getByLabel('选择资料', { exact: true }).selectOption(allowed.documentId)
     await section.getByRole('spinbutton', { name: '资料版本' }).fill('1')
-    await section.getByRole('button', { name: '引用这个版本' }).click()
+    const lookup = (url) =>
+      url.pathname === root && url.searchParams.get('asEmployee') === employee.id
+    const options = Promise.withResolvers()
+    await owner.route(
+      lookup,
+      async (route) => {
+        await options.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    const readingOptions = owner.waitForRequest((r) => lookup(new URL(r.url())))
+    const pin = section.getByRole('button', { name: '引用这个版本' })
+    try {
+      await clickDuringUpdate(owner, pin, async () => {
+        await owner.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await readingOptions
+        assert.equal(
+          await pin.isEnabled(),
+          true,
+          'the selected edition can be rechecked at submission',
+        )
+      })
+    } finally {
+      options.resolve()
+    }
     const fixedLink = section.getByRole('link', { name: '同名材料 · v1' })
     await fixedLink.waitFor()
     await section.getByRole('button', { name: '移除引用' }).click()

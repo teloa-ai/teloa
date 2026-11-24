@@ -1554,3 +1554,16 @@
 .scopedMaterialCell > a {
   display: block;
 }
+
+.tableScroll[data-material-recheck] {
+  position: relative;
+}
+.tableScroll[data-material-recheck] > table {
+  opacity: 0;
+}
+.scopedMaterialLoading {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 12px;
+  pointer-events: none;
+}

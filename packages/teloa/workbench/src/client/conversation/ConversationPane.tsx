@@ -83,7 +83,13 @@ export function ConversationPane({
     message: VisibleMessage
     place: ConversationPlace
   }>()
-  const hero = home || (!chat.messages.length && !chat.preview.length)
+  const hasMessages = chat.messages.length > 0 || chat.preview.length > 0
+  const hero = home || (chat.historyReady && !hasMessages)
+  const phase = hero
+    ? 'hero'
+    : hasMessages || chat.historyReady || chat.error
+      ? 'active'
+      : 'settling'
   const homeVisit = useRef(0)
   useLayoutEffect(() => {
     return () => {
@@ -207,13 +213,13 @@ export function ConversationPane({
         className={hero && home ? shell.homeConversation : shell.body}
         data-teloa-home-input={(hero && home) || undefined}
       >
-        <div className={css.root} data-phase={hero ? 'hero' : 'active'}>
+        <div className={css.root} data-phase={phase}>
           <div
             className={css.body}
             data-conversation-content=""
             data-conversation-session={chat.id}
             data-conversation-region="chat"
-            data-content-phase={hero ? 'hero' : 'active'}
+            data-content-phase={phase}
           >
             <div
               className={css.scrollBody}

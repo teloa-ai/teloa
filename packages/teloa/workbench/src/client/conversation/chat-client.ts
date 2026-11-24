@@ -39,6 +39,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [id, setId] = useState<string>()
   const [directoryRevision, refreshDirectory] = useState(0)
   const [messages, setMessages] = useState<VisibleMessage[]>([])
+  const [historyReady, setHistoryReady] = useState(false)
   const [preview, setPreview] = useState<{ id: string; text: string }[]>([])
   const [suggestion, setSuggestion] = useState<{ anchor: string; text: string }>()
   const scope = owner.sessionId + ':' + owner.workspace.id
@@ -71,6 +72,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     primaryId.current = undefined
     pending.current = undefined
     setMessages([])
+    setHistoryReady(false)
     setSuggestion(undefined)
     setPreview([])
     setId(undefined)
@@ -110,6 +112,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           latestExecution: { state: string; reason: string | null } | null
         }>('/conversations/' + current.id + '/messages?after=' + current.cursor)
         if (row.current !== current) return
+        setHistoryReady(true)
         setArchived(Boolean(result.archived))
         setState(result.latestExecution?.state ?? '')
         setExecutionReason(result.latestExecution?.reason ?? null)
@@ -174,6 +177,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     row.current = current
     setId(next)
     setMessages([])
+    setHistoryReady(false)
     setSuggestion(undefined)
     setPreview([])
     setWork([])
@@ -427,6 +431,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     archived,
     workRevision: placeRevision,
     suggestion,
+    historyReady,
     messages,
     fileRevision,
     place,
