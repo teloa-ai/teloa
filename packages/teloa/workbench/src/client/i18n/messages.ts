@@ -296,7 +296,7 @@ export const catalogs: Readonly<Record<MainLocale, Readonly<Record<MessageKey, s
     ...libraryMessages.ja,
     ...templateShareMessages['en'],
     ...composerSuggestionMessages.en,
-    ...teamConfigurationMessages.en,
+    ...teamConfigurationMessages.ja,
   },
   ko: {
     ...businessImportMessages.en,
@@ -310,7 +310,7 @@ export const catalogs: Readonly<Record<MainLocale, Readonly<Record<MessageKey, s
     ...libraryMessages.ko,
     ...templateShareMessages['en'],
     ...composerSuggestionMessages.en,
-    ...teamConfigurationMessages.en,
+    ...teamConfigurationMessages.ko,
   },
   vi: {
     ...businessImportMessages.en,
@@ -324,7 +324,7 @@ export const catalogs: Readonly<Record<MainLocale, Readonly<Record<MessageKey, s
     ...libraryMessages.vi,
     ...templateShareMessages['en'],
     ...composerSuggestionMessages.en,
-    ...teamConfigurationMessages.en,
+    ...teamConfigurationMessages.vi,
   },
   es: {
     ...businessImportMessages.en,
@@ -338,7 +338,7 @@ export const catalogs: Readonly<Record<MainLocale, Readonly<Record<MessageKey, s
     ...libraryMessages.es,
     ...templateShareMessages['en'],
     ...composerSuggestionMessages.en,
-    ...teamConfigurationMessages.en,
+    ...teamConfigurationMessages.es,
   },
   fr: {
     ...businessImportMessages.en,
@@ -352,7 +352,7 @@ export const catalogs: Readonly<Record<MainLocale, Readonly<Record<MessageKey, s
     ...libraryMessages.fr,
     ...templateShareMessages['en'],
     ...composerSuggestionMessages.en,
-    ...teamConfigurationMessages.en,
+    ...teamConfigurationMessages.fr,
   },
   de: {
     ...businessImportMessages.en,
@@ -366,7 +366,7 @@ export const catalogs: Readonly<Record<MainLocale, Readonly<Record<MessageKey, s
     ...libraryMessages.de,
     ...templateShareMessages['en'],
     ...composerSuggestionMessages.en,
-    ...teamConfigurationMessages.en,
+    ...teamConfigurationMessages.de,
   },
   pt: {
     ...businessImportMessages.en,
@@ -380,7 +380,7 @@ export const catalogs: Readonly<Record<MainLocale, Readonly<Record<MessageKey, s
     ...libraryMessages.pt,
     ...templateShareMessages['en'],
     ...composerSuggestionMessages.en,
-    ...teamConfigurationMessages.en,
+    ...teamConfigurationMessages.pt,
   },
 }
 

@@ -109,7 +109,11 @@
     "DangerConfirm.tsx",
     "TeamDirectory.tsx"
   ],
-  "T07": ["business/TeamLifecycleActions.tsx", "work/handoffs/TeamRules.tsx"],
+  "T07": [
+    "business/TeamPurgeImpact.tsx",
+    "business/TeamLifecycleActions.tsx",
+    "work/handoffs/TeamRules.tsx"
+  ],
   "B01": ["business/BusinessLedger.tsx", "business/RecordEvidenceForm.tsx"],
   "B02": ["business/BusinessSources.tsx"],
   "B03": ["business/BusinessDashboard.tsx", "business/BusinessLedger.tsx"],

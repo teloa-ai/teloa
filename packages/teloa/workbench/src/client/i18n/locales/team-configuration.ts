@@ -1,4 +1,7 @@
+import { TEAM_PURGE_PREVIEW_ROWS } from './team-purge-preview.ts'
+
 const rows = [
+  ...TEAM_PURGE_PREVIEW_ROWS,
   ['market.create', '新建团队', '新建團隊', 'Create team'],
   [
     'market.createEffect',
@@ -25,14 +28,12 @@ const rows = [
     '團隊正在歸檔。歸檔結束後可準備資源。',
     'The team is archiving. You can prepare resources when it finishes.',
   ],
-  ['purge.title', '永久清除影响', '永久清除影響', 'Permanent deletion impact'],
   [
     'purge.note',
     '先核对团队记录、共享关系和恢复点。核对不会删除内容，也不会恢复团队接单。',
     '先核對團隊記錄、共用關係與還原點。核對不會刪除內容，也不會恢復團隊接單。',
     'Review team records, shared references, and recovery points. Inspection does not delete content or resume work.',
   ],
-  ['purge.inspect', '核对清除影响', '核對清除影響', 'Inspect deletion impact'],
   [
     'purge.confirmCheck',
     '我确认永久清除这个归档团队及所列恢复点。',
@@ -59,13 +60,6 @@ const rows = [
     '核对并继续原清除请求',
     '核對並繼續原清除請求',
     'Check and continue the original deletion request',
-  ],
-  ['purge.affected', '本团队记录与关联', '本團隊記錄與關聯', 'Team records and associations'],
-  [
-    'purge.retained',
-    '独立资源与共享身份',
-    '獨立資源與共用身分',
-    'Independent resources and shared identities',
   ],
   [
     'purge.retainedNote',
@@ -102,12 +96,6 @@ const rows = [
     '跨团队项目分享：{shares}；引用本团队资源的其他团队恢复点：{points}。这些关联需要逐项处理。',
     '跨團隊專案分享：{shares}；引用本團隊資源的其他團隊還原點：{points}。這些關聯需要逐項處理。',
     'Cross-team project shares: {shares}. Other teams’ recovery points referencing these resources: {points}. These references need individual review.',
-  ],
-  [
-    'purge.pending',
-    '仍需处理的准备与工作',
-    '仍須處理的準備與工作',
-    'Preparation and work still requiring attention',
   ],
   [
     'purge.external',
@@ -191,14 +179,12 @@ const rows = [
     '已知日誌大小：{bytes} 位元組，不含附件及備份。',
     'Known log size: {bytes} bytes, excluding attachments and backups.',
   ],
-  ['purge.kind.loads', '业务包采用记录', '業務包採用記錄', 'Package adoption records'],
   ['purge.kind.employees', '独占员工', '專屬員工', 'Exclusive employees'],
   ['purge.kind.tasks', '任务', '任務', 'Tasks'],
   ['purge.kind.task-runs', '任务执行记录', '任務執行記錄', 'Task runs'],
   ['purge.kind.plans', '自动化', '自動化', 'Automations'],
   ['purge.kind.projects', '项目', '專案', 'Projects'],
   ['purge.kind.groups', '群组', '群組', 'Groups'],
-  ['purge.kind.business-records', '业务记录', '業務記錄', 'Business records'],
   ['purge.kind.artifacts', '成果', '成果', 'Artifacts'],
   ['purge.kind.method-drafts', '方法草稿', '方法草稿', 'Method drafts'],
   [
@@ -213,7 +199,6 @@ const rows = [
     '團隊專屬的安全處置、審批和執行回條會清除。已發生的外部處置仍然有效。',
     'The team’s security actions, approvals, and execution receipts will be deleted. Effects already applied by external systems still stand.',
   ],
-  ['purge.kind.employee-memories', '员工记忆', '員工記憶', 'Employee memories'],
   ['purge.kind.employee-logs', '员工日志', '員工日誌', 'Employee logs'],
   ['purge.kind.project-context', '项目规则与记忆', '專案規則與記憶', 'Project rules and memories'],
   ['purge.kind.knowledge', '独占资料', '專屬資料', 'Exclusive materials'],
@@ -327,7 +312,6 @@ const rows = [
     '仍生效的資源採用',
     'Active resource adoptions',
   ],
-  ['purge.pending.openTasks', '未结束任务', '未結束任務', 'Open tasks'],
   ['purge.pending.openRuns', '未收口执行', '未結束執行', 'Unfinished runs'],
   [
     'purge.pending.nativeInputs',
@@ -1354,8 +1338,19 @@ export type TeamConfigurationMessageKey = `teamConfiguration.${(typeof rows)[num
 export const TEAM_CONFIGURATION_MESSAGE_KEYS = rows.map(
   (row) => `teamConfiguration.${row[0]}` as TeamConfigurationMessageKey,
 )
-const column = (index: 1 | 2 | 3) =>
-  Object.fromEntries(rows.map((row) => [`teamConfiguration.${row[0]}`, row[index]])) as Readonly<
-    Record<TeamConfigurationMessageKey, string>
-  >
-export const teamConfigurationMessages = { 'zh-CN': column(1), 'zh-Hant': column(2), en: column(3) }
+const column = (index: number) =>
+  Object.fromEntries(
+    rows.map((row) => [`teamConfiguration.${row[0]}`, row[index] ?? row[3]]),
+  ) as Readonly<Record<TeamConfigurationMessageKey, string>>
+export const teamConfigurationMessages = {
+  'zh-CN': column(1),
+  'zh-Hant': column(2),
+  en: column(3),
+  ja: column(4),
+  ko: column(5),
+  vi: column(6),
+  es: column(7),
+  fr: column(8),
+  de: column(9),
+  pt: column(10),
+}

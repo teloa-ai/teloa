@@ -13,6 +13,9 @@ import css from './BusinessWorkspace.module.css'
 import { ExampleTeamActions } from '../TeamExample.tsx'
 import { TeamLifecycleActions } from './TeamLifecycleActions.tsx'
 import { Button } from '../conversation/primitives/Button.tsx'
+const TeamPurgeImpactPanel = lazy(() =>
+  import('./TeamPurgeImpact.tsx').then((m) => ({ default: m.TeamPurgeImpactPanel })),
+)
 const TeamAuthoring = lazy(() => import('../resource-drafts/TeamAuthoring.tsx'))
 const TeamPresentation = lazy(() => import('../presentation/TeamPresentation.tsx'))
 
@@ -236,6 +239,18 @@ export default function BusinessPage({
                   }}
                 />
               )}
+              {!employee &&
+                team.data.archivedAt &&
+                !team.data.isGeneral &&
+                !team.data.isExample && (
+                  <Suspense fallback={null}>
+                    <TeamPurgeImpactPanel
+                      key={owner.sessionId + ':' + team.data.id + ':' + team.data.lifecycleRevision}
+                      team={team.data.id}
+                      revision={listRevision}
+                    />
+                  </Suspense>
+                )}
               {employee && team.data.archivedAt && (
                 <p role="status">{t('teamWork.archived.detail')}</p>
               )}

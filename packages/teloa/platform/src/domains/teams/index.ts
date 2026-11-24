@@ -16,6 +16,7 @@ import { bindSkillDirectory, reference, type TeamResources } from '../resources/
 import type { Database } from '../storage/index.ts'
 import type { TeamHandoffRules } from '../handoffs/index.ts'
 import { mountTeamLifecycle } from './lifecycle.ts'
+import { mountTeamPurgePreview } from './purge-preview.ts'
 export { requireEmployeeIntake, requireTeamIntake, teamAcceptsWork } from './lifecycle.ts'
 export type TeamScope = { userId: string; workspace: { id: string } }
 // JSON files are nested in a request string. Their unescaped 900 KB limit is checked by the manifest parser.
@@ -299,6 +300,7 @@ export const teamsPlugin = {
     )
     ctx.set('teams', teams)
     mountTeamLifecycle(ctx)
+    mountTeamPurgePreview(ctx)
     ctx.http.route(ctx, 'GET', '/api/teams', async ({ request, url }) => {
       const owner = await ctx.identity.require(request)
       const option = url.searchParams.get('archived')

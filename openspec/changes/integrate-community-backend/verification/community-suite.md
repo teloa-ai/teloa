@@ -90,3 +90,9 @@ Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和�
 136 个常规文件共 243 项，240 项通过，3 项失败，跳过和取消均为 0。上一轮的团队包接收用例在本轮通过。两项 Firefox 失败发生在西班牙语悬浮助手入口和检索「更多」菜单，针对鼠标松手前入口移动、重新核对权限时菜单收起做了复现和修正，两个文件 6/6 通过。[前后对比](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#助手入口移动检索菜单刷新)
 
 第三项是 Android Chrome 打开原对话时等待整页 load 超时，尚未开始录音。同一代码单独重跑后，Firefox 和 Android Chrome 均完成录音、核对草稿及取消。旧启动方式每次打开空白页，再另开测试页，专用模拟器积累了 46 个空白页。重复排查还遇到 Chrome 调试连接超时。现在打开并使用本用例自己的标签页，结束时关闭，等指定对话的环境选择器可用再开始录音。重启该模拟器的 Chrome 进程后，Android 冷启动 1/1 通过，随后 Firefox 和 Android 联跑 2/2 通过，联跑前后设备的页面数相同。[浏览器验收](../../../../tests/community/web-voice-browser.test.mjs)
+
+## `0af3ff4c` 的社区回归
+
+2026-11-24 运行 `pnpm test:community`，244 项中 243 项通过，1 项失败，跳过和取消均为 0。前次失败的助手小窗、检索菜单及 Android 语音用例均通过。
+
+唯一失败发生在 Node 采集用例初始化 PostgreSQL 测试容器时。Testcontainers 从 Docker 读取主机端口映射时报告 `No host port found for host IP`，当时尚未创建平台。相同提交单独重跑该用例，采集、重连、分块交付和防重复断言通过。整轮仍登记为有一项失败。[用例](../../../../tests/community/node-collection.test.mjs) · [夹具](../../../../tests/community/protocol-fixture.mjs)
