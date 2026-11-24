@@ -175,6 +175,7 @@ export function mountEmployeeRetirement(ctx: Context, access: TeamAccess) {
       )
   }
   const clock = setInterval(() => {
+    if (!ctx.database.ready) return
     checking ??= checkPending()
       .catch((error) =>
         ctx.logger.warn(

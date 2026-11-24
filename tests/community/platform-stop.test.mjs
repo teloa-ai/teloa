@@ -2,8 +2,44 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
+import { setTimeout as delay } from 'node:timers/promises'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
 import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
+import { Database } from '../../packages/teloa/platform/lib/domains/storage/index.js'
+
+test('retirement checks wait for the first schema migration', { timeout: 45000 }, async (t) => {
+  const postgres = await new PostgreSqlContainer('postgres:16.15-alpine').start()
+  t.after(() => postgres.stop())
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const initialize = Database.prototype.initialize
+  const logs = await postgres.logs()
+  const missing = []
+  logs.on('data', (line) => {
+    if (String(line).includes('relation "employee_retirements" does not exist'))
+      missing.push(String(line))
+  })
+  t.mock.method(Database.prototype, 'initialize', async function () {
+    entered.resolve()
+    await release.promise
+    return initialize.call(this)
+  })
+  const starting = createPlatform({ connectionString: postgres.getConnectionUri() })
+  try {
+    await Promise.race([entered.promise, starting])
+    // Keep the first migration waiting across the retirement worker's five-second check.
+    await delay(5500)
+  } finally {
+    release.resolve()
+    const ctx = await starting
+    try {
+      assert.equal(ctx.database.ready, true)
+      assert.deepEqual(missing, [])
+    } finally {
+      await ctx.stop()
+    }
+  }
+})
 
 test(
   'concurrent platform stops drain pending plugin work and an acquired PostgreSQL transaction',

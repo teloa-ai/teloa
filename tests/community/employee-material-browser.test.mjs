@@ -81,19 +81,20 @@ test(
     const scopedSearch = (url) =>
       url.pathname === root + '/search' && url.searchParams.get('asEmployee') === employee.id
     const recheck = Promise.withResolvers()
-    await preview.route(
-      scopedSearch,
-      async (route) => {
-        await recheck.promise
-        await route.continue()
-      },
-      { times: 1 },
-    )
+    // A focus notification or an SSE snapshot can supersede an earlier rights check.
+    const holdRead = async (route) => {
+      await recheck.promise
+      await route.continue()
+    }
+    await preview.route(scopedSearch, holdRead)
     const requested = preview.waitForRequest((r) => scopedSearch(new URL(r.url())))
     await clickDuringUpdate(preview, available, async () => {
       try {
         await preview.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
         await requested
+        const superseding = preview.waitForRequest((r) => scopedSearch(new URL(r.url())))
+        await preview.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await superseding
         await available.waitFor({ state: 'hidden' })
         assert.equal(await preview.getByText(/可见的原始片段|未共享的片段/).count(), 0)
         assert.equal(
@@ -106,6 +107,7 @@ test(
       }
       await available.waitFor()
     })
+    await preview.unroute(scopedSearch, holdRead)
     const excerpt = preview.locator('pre').getByText(/可见的原始片段/)
     await excerpt.waitFor()
     assert.match(preview.url(), new RegExp(allowed.documentId))

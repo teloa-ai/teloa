@@ -541,3 +541,9 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## 社区回归与两种启动方式 · 2026-11-24
 
 在干净检出的 `92c77c19` 上，116 个社区测试文件共 189 项通过，跳过 0 项。另从同一提交的 Git 归档构建平台、Worker 和 Node 镜像，pnpm 宿主启动及 Compose 宿主配对两项发行测试均通过。断开外网后，浏览器打开 3 条示例记录，正式团队有 0 条示例记录、0 个真实连接，浏览器对外请求为 0。此轮环境为本机、Docker 和 Android 模拟器，独立服务器及正式发布仍按 R09 核验。[验收范围](tasks.md) · [发行测试](../../../tests/community/native-installation.test.mjs) · [离线检查](../../../tests/community/example/release.mjs)
+
+在 `bb4557da` 上，本机 pnpm 和 Compose 的两项安装验收均通过，断网示例有 3 条记录，正式团队有 0 条业务记录和 0 个真实连接。常规回归通过 191/194，三项后续修复及复验记在[工作台验收](../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#六个标签页终端键盘与资料权限复核)。
+
+## R06 首次建库时的退役复核 · 2026-11-24
+
+在空数据库上持有迁移锁 12 秒，修复前出现两次缺少退役表的错误。后台复核改为等待数据库就绪，同一场景的缺表错误降为 0。建库后的退役仍会在已接工作完成后自动收尾，停止平台也会等待已开始的事务。[首次建库与关停](../../../tests/community/platform-stop.test.mjs) · [员工退役用例](../../../tests/community/employee-retirement.test.mjs)

@@ -119,8 +119,8 @@ test(
       await page.waitForSelector('[data-terminal-state=connected]')
       const command = async (text) => {
         await input.focus()
-        await page.keyboard.insertText(text)
-        await page.keyboard.press('Enter')
+        await input.pressSequentially(text, { delay: 20 })
+        await input.press('Enter')
       }
       await command("printf 'one\\n' >> ui-once; printf 'chosen-%s\\n' quote")
       await terminal
@@ -222,7 +222,7 @@ test(
         (s) => s === 'single\n',
         'input executed without its browser acknowledgement',
       )
-      assert.ok(await page.evaluate(() => globalThis.terminalMeter.lostAcks > 0))
+      await page.waitForFunction(() => globalThis.terminalMeter.lostAcks > 0)
       await page.evaluate(() => globalThis.terminalMeter.socket.close())
       await page.evaluate(() => {
         globalThis.terminalMeter.loseAcks = false
