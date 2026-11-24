@@ -252,7 +252,7 @@ export default function WorkDirectoryPage({
           >
             <button type="button" onClick={() => route.select(null, route.team, route.plan)}>
               <ArrowLeft size={16} />
-              {t('continuous.detail.back')}
+              {t(isTasks ? 'task.detail.back' : 'continuous.detail.back')}
             </button>
             {focused.data ? (
               taskRow(focused.data) ? (

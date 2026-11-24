@@ -12,7 +12,7 @@ const stateKeys = {
   running: 'status.running',
   waiting: 'status.waiting',
   'waiting-approval': 'attention.approval',
-  'awaiting-review': 'attention.review',
+  'awaiting-review': 'delivery.submitted',
   blocked: 'status.blocked',
   paused: 'status.paused',
   completed: 'status.completed',

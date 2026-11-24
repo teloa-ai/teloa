@@ -49,7 +49,7 @@ export async function employeeDialogueFixture(t) {
     ),
   )
   async function staff(name, options = {}) {
-    const team = await recordTeam(f.json, name),
+    const team = await recordTeam(f.json, name, options.source),
       journal = new NodeJournal(':memory:')
     journals.push(journal)
     const model = 'model-' + (seen.length + peers.length + 1)

@@ -162,9 +162,7 @@ export function StoredAssetPreview({
         />
       ) : kind === 'text' ? (
         <>
-          <pre className={css.source} aria-label={copy.text}>
-            {text}
-          </pre>
+          <pre className={css.source}>{text}</pre>
           {bytes === 0 && <p className={css.notice}>{copy.empty}</p>}
         </>
       ) : (

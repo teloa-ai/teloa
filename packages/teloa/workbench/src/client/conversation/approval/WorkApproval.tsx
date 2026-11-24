@@ -68,7 +68,7 @@ export function WorkApproval({
               <summary>{chinese ? '完整参数' : 'Full parameters'}</summary>
               <pre>{parameters}</pre>
             </details>
-            <small>SHA-256 {record.digest}</small>
+            <small>{'SHA-256 ' + record.digest}</small>
           </div>
         }
       />

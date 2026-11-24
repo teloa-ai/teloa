@@ -6,7 +6,6 @@ const en = {
   unsupported: 'This file type cannot be previewed here. Download the original to open it.',
   unavailable: 'The browser could not preview this media. You can still download the original.',
   empty: 'This file is empty.',
-  text: 'File source',
   image: (name: string) => `Preview of ${name}`,
   meta: (type: string, size: string) => `${type} · ${size}`,
 }
@@ -17,7 +16,6 @@ const zh: typeof en = {
   unsupported: '此类型暂不支持在线预览，可下载原件打开。',
   unavailable: '浏览器无法预览此媒体，仍可下载原件。',
   empty: '这是一个空文件。',
-  text: '文件源码',
   image: (name) => `${name} 预览`,
   meta: (type, size) => `${type} · ${size}`,
 }
@@ -28,7 +26,6 @@ const hant: typeof en = {
   unsupported: '此類型暫不支援線上預覽，可下載原檔開啟。',
   unavailable: '瀏覽器無法預覽此媒體，仍可下載原檔。',
   empty: '這是一個空檔案。',
-  text: '檔案原始碼',
   image: (name) => `${name} 預覽`,
   meta: (type, size) => `${type} · ${size}`,
 }

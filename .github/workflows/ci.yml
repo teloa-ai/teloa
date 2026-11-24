@@ -148,6 +148,9 @@ jobs:
       - name: Verify keyboard edits, cross-tab conflicts and real workbench commands
         if: matrix.suite == 'bindings' && matrix.shard == 1
         run: pnpm test:workbench-shortcuts
+      - name: Complete the five daily workflows with keyboard input
+        if: matrix.suite == 'bindings' && matrix.shard == 1
+        run: node --test tests/community/daily-work-keyboard.test.mjs
       - name: Sign in, stream replies and recover across community workbench tabs
         if: matrix.suite == 'bindings' && matrix.shard == 1
         run: node --test --test-concurrency=2 tests/community/workbench-login.test.mjs tests/community/workbench-chat.test.mjs tests/community/diagnostic-copy.test.mjs tests/community/component-status.test.mjs

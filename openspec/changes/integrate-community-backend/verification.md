@@ -491,3 +491,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 联验了平台受理前后的两种中断、乱序抵达的网页回执和两个标签页先后建队。用 2.0 另建时，1.0 团队的详情和在办任务逐项相同。Firefox 的操作、状态码和截图见[团队包版本与导入回执](../migrate-workbench-interface/evidence/team-package-editions.md)。
 
 同一工作树复跑团队归档、定稿另建复核、按定稿自动发布及群消息私人侧聊四项决议。六个场景均通过，包括恢复后重放定时回调，以及自动发布受阻后按原规则版本重试。命令为 `node --test --test-concurrency=2 tests/community/team-archive.test.mjs tests/community/final-report-review.test.mjs tests/community/project-publication-rules.test.mjs tests/community/group-side-chat.test.mjs`。
+
+## R08 五项工作回执与已登录首页
+
+两套独立测试数据均走正式网页、配对 Node 和业务库，验收到原任务、一次外部写入及第一版报告。R08.3 继续按逐页清单追踪其余操作与截图。[桌面和手机验收](../migrate-workbench-interface/evidence/daily-work-accessibility.md) · [已登录首页实测](../migrate-workbench-interface/evidence/first-screen.md)
