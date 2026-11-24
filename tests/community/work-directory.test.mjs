@@ -11,6 +11,7 @@ import {
   activateTeamEmployee,
 } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { schedulePackage } from './schedule-package-fixture.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 
 test(
@@ -84,7 +85,11 @@ test(
     assert.deepEqual((await json('GET', '/api/work/tasks?team=' + left.id)).items, [])
     assert.equal((await json('GET', '/api/work/tasks?query=Right')).items[0].teamId, right.id)
     browser = await firefox.launch()
-    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1360, height: 900 } })
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 1360, height: 900 },
+    })
+    const page = await context.newPage()
     page.setDefaultTimeout(13000)
     const pageErrors = []
     page.on('pageerror', (e) => pageErrors.push(e.message))
@@ -93,6 +98,53 @@ test(
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
     await page.locator('[data-composer-input]').waitFor()
+    await page.goto(base + '/#plans?team=' + left.id)
+    const directoryView = page.locator('[data-task-directory-mode="plans"]')
+    const search = directoryView.getByRole('searchbox')
+    const filters = directoryView.locator('button[aria-haspopup="dialog"]').first()
+    const targetRow = directoryView.locator('[data-teloa-entry="' + selected.id + '"]')
+    await targetRow.waitFor()
+    const previousHistoryLength = await page.evaluate(() => globalThis.history.length)
+    await search.pressSequentially(plan.title)
+    await filters.focus()
+    await filters.press('Enter')
+    const choices = directoryView.getByRole('dialog').getByRole('combobox')
+    await choices.nth(1).selectOption('paused')
+    await choices.nth(2).selectOption(plan.employeeId)
+    await choices.nth(2).press('Escape')
+    const scopedList = new URL(page.url())
+    const filterValues = new URLSearchParams(scopedList.hash.split('?')[1])
+    assert.deepEqual(
+      [filterValues.get('q'), filterValues.get('state'), filterValues.get('employee')],
+      [plan.title, 'paused', plan.employeeId],
+    )
+    assert.equal(await page.evaluate(() => globalThis.history.length), previousHistoryLength + 2)
+    await targetRow.focus()
+    await targetRow.press('Enter')
+    await page.waitForURL(
+      (url) => new URLSearchParams(url.hash.split('?')[1]).get('item') === selected.id,
+    )
+    const selectedUrl = page.url()
+    assert.equal(new URLSearchParams(new URL(selectedUrl).hash.split('?')[1]).get('q'), plan.title)
+    await page.goBack()
+    await targetRow.waitFor()
+    await page.waitForFunction(
+      (id) => globalThis.document.activeElement?.getAttribute('data-teloa-entry') === id,
+      selected.id,
+    )
+    assert.equal(page.url(), scopedList.href)
+    await page.goForward()
+    await page.reload()
+    const copied = await context.newPage()
+    await copied.setViewportSize({ width: 390, height: 844 })
+    await copied.goto(selectedUrl)
+    const copiedPane = copied.locator('article[data-teloa-pane="detail"]')
+    await copiedPane.getByRole('heading', { name: plan.title, exact: true }).waitFor()
+    await copiedPane.getByRole('button', { name: /返回/ }).first().click()
+    assert.equal(await copied.getByRole('searchbox').inputValue(), plan.title)
+    await copied.locator('[data-teloa-entry="' + selected.id + '"]').waitFor()
+    assert.equal(await copied.locator('[data-teloa-entry="' + getPlan(right).id + '"]').count(), 0)
+    await copied.close()
     await page.goto(base + '/#plans?team=' + left.id + '&item=' + selected.id)
     const detail = page.locator('article[data-teloa-pane="detail"]')
     await detail
@@ -193,6 +245,42 @@ test(
     )
     await page.reload()
     await detail.getByRole('button', { name: '继续任务', exact: true }).waitFor()
+    const taskFilters = new URLSearchParams({
+      team: left.id,
+      employee: one[0].employeeId,
+      state: 'paused',
+      plan: selected.id,
+      q: one[0].title,
+    })
+    await page.goto(base + '/#tasks?' + taskFilters)
+    const taskView = page.locator('[data-task-directory-mode="tasks"]')
+    const taskButton = taskView.locator(
+      '[data-teloa-entry="' + receipt.taskId + '"] [data-teloa-task-open]',
+    )
+    await taskButton.click()
+    await page.waitForURL(
+      (url) => new URLSearchParams(url.hash.split('?')[1]).get('item') === receipt.taskId,
+    )
+    const chosenTask = new URLSearchParams(new URL(page.url()).hash.split('?')[1])
+    for (const [key, value] of taskFilters) assert.equal(chosenTask.get(key), value)
+    assert.equal(chosenTask.get('item'), receipt.taskId)
+    await detail.getByRole('button', { name: /返回/ }).first().click()
+    await taskView.locator('[data-teloa-entry="' + receipt.taskId + '"]').waitFor()
+    await page.waitForFunction(
+      (id) =>
+        globalThis.document.activeElement
+          ?.closest('[data-teloa-entry]')
+          ?.getAttribute('data-teloa-entry') === id,
+      receipt.taskId,
+    )
+    const taskFilter = taskView.locator('button[aria-haspopup="dialog"]').first()
+    await taskFilter.press('Enter')
+    await taskView.getByRole('dialog').getByRole('combobox').first().selectOption(right.id)
+    const switched = new URLSearchParams(new URL(page.url()).hash.split('?')[1])
+    assert.equal(switched.get('team'), right.id)
+    for (const field of ['employee', 'plan', 'project', 'item'])
+      assert.equal(switched.get(field), null)
+    assert.equal(await taskView.locator('[data-teloa-entry="' + receipt.taskId + '"]').count(), 0)
     assert.equal((await json('GET', taskPath + '/' + receipt.taskId + '/runs')).issued, 0)
     assert.equal(
       (await api('GET', '/api/work/tasks/' + receipt.taskId + '/executions', undefined, '')).status,
@@ -216,5 +304,36 @@ test(
     const afterChange = await json('GET', list + '&cursor=' + pageBeforeChange.next)
     assert.deepEqual(afterChange.items, [])
     assert.equal(afterChange.total, 2)
+
+    const input = schedulePackage('0 8 * * *')
+    const doc = JSON.parse(input.document)
+    const daily = doc.resources.pop()
+    for (let index = 0; index < 51; index++)
+      doc.resources.push({ ...daily, key: 'daily-' + index, title: '刊期 ' + index })
+    const editions = await recordTeam(json, '分页计划团队', {
+      ...input,
+      document: JSON.stringify(doc),
+    })
+    const scoped = new URLSearchParams({ team: editions.id, state: 'paused' })
+    await page.goto(base + '/#plans?' + scoped)
+    const entries = directoryView.locator('[data-teloa-entry]')
+    await directoryView.getByRole('button', { name: '再显示 50 项' }).click()
+    await entries.nth(50).waitFor()
+    const lastId = await entries.nth(50).getAttribute('data-teloa-entry')
+    const lastPlan = directoryView.locator('[data-teloa-entry="' + lastId + '"]')
+    await lastPlan.click()
+    await page.waitForURL(
+      (url) => new URLSearchParams(url.hash.split('?')[1]).get('item') === lastId,
+    )
+    await page.reload()
+    await detail.getByRole('button', { name: /返回/ }).first().waitFor()
+    await page.goBack()
+    await lastPlan.waitFor()
+    await page.waitForFunction(
+      (id) => globalThis.document.activeElement?.getAttribute('data-teloa-entry') === id,
+      lastId,
+    )
+    assert.equal(await entries.count(), 51)
+    assert.deepEqual(pageErrors, [])
   },
 )

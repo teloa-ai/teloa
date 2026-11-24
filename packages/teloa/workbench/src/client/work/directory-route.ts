@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from 'react'
+import { setWorkbenchHash, useRouteQuery } from '../route-query.ts'
+
 export type DirectoryKind = 'tasks' | 'plans'
 export function directoryKind(hash: string): DirectoryKind | undefined {
   if (/^#tasks(?:\?|$)/.test(hash)) return 'tasks'
@@ -12,24 +13,56 @@ export function directoryLink(
   for (const [k, v] of Object.entries(values)) if (v) params.set(k, v)
   return '#' + kind + (params.size ? '?' + params : '')
 }
-function listen(fn: () => void) {
-  window.addEventListener('hashchange', fn)
-  return () => window.removeEventListener('hashchange', fn)
+interface DirectoryFilters {
+  team: string
+  employee: string
+  state: string
+  plan: string
+  project: string
+  q: string
 }
 export function useDirectorySelection(kind: DirectoryKind) {
-  const hash = useSyncExternalStore(listen, () => location.hash)
-  const params = new URLSearchParams(directoryKind(hash) === kind ? hash.split('?')[1] : '')
+  const params = useRouteQuery(kind)
+  const item = params.get('item')
+  const filters: DirectoryFilters = {
+    team: params.get('team') ?? '',
+    employee: params.get('employee') ?? '',
+    state: params.get('state') ?? '',
+    plan: kind === 'tasks' ? (params.get('plan') ?? '') : '',
+    project: kind === 'tasks' ? (params.get('project') ?? '') : '',
+    q: params.get('q')?.slice(0, 240) ?? '',
+  }
+  const list = directoryLink(kind, { ...filters })
   return {
-    item: params.get('item'),
+    ...filters,
+    item,
+    list,
+    returnRows:
+      history.state?.teloaWorkDirectory === list &&
+      Number.isSafeInteger(history.state.teloaDirectoryRows) &&
+      history.state.teloaDirectoryRows > 0
+        ? Number(history.state.teloaDirectoryRows)
+        : 0,
     handoff: params.get('handoff'),
     through: params.get('through'),
     reportVersion: /^[1-9][0-9]{0,8}$/.test(params.get('report') ?? '')
       ? Number(params.get('report'))
       : null,
-    team: params.get('team') ?? '',
-    plan: params.get('plan') ?? '',
-    select: (item: string | null, team: string | null, plan?: string | null) => {
-      location.hash = directoryLink(kind, { item, team, plan })
+    change: (patch: Partial<DirectoryFilters>, replace = false) =>
+      setWorkbenchHash(directoryLink(kind, { ...filters, ...patch }), replace ? 'replace' : 'push'),
+    reset: () => setWorkbenchHash(directoryLink(kind), 'push'),
+    open: (id: string, loadedRows: number) => {
+      const from = history.state?.teloaWorkDirectory
+      const fromList = !item || from === list
+      setWorkbenchHash(
+        directoryLink(kind, { ...filters, item: id }),
+        item && fromList ? 'replace' : 'push',
+        fromList ? { teloaWorkDirectory: list, teloaDirectoryRows: loadedRows } : null,
+      )
+    },
+    close: () => {
+      if (item && history.state?.teloaWorkDirectory === list) history.back()
+      else setWorkbenchHash(list, 'replace', null)
     },
   }
 }

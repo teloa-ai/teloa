@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowLeft, CalendarClock, CheckSquare, Search } from 'lucide-react'
 import {
@@ -37,9 +37,14 @@ export default function WorkDirectoryPage({
   const { t, locale } = useI18n(),
     route = useDirectorySelection(kind),
     isTasks = kind === 'tasks'
-  const [query, setQuery] = useState(''),
-    [state, setState] = useState(''),
-    [employee, setEmployee] = useState('')
+  const { q: query, state, employee } = route
+  const listPane = useRef<HTMLElement>(null)
+  const lastDetail = useRef<{
+    id: string
+    list: string
+    limit: number
+    cursor?: string
+  } | null>(null)
   const [conversation, setConversation] = useState<{ item: string; id: string } | null>(null)
   const { revision, refresh } = useWorkChanges(
     owner,
@@ -48,12 +53,13 @@ export default function WorkDirectoryPage({
   )
   const params = new URLSearchParams({ limit: '50' })
   if (route.team) params.set('team', route.team)
-  if (route.plan && isTasks) params.set('plan', route.plan)
+  if (route.plan) params.set('plan', route.plan)
+  if (route.project) params.set('project', route.project)
   if (query.trim()) params.set('query', query.trim())
   if (state) params.set('state', state)
   if (employee) params.set('employee', employee)
   const path = '/api/work/' + kind
-  const { page, error, more } = useDirectoryPages<Row>(path + '?' + params, revision)
+  const { page, error, more, loadingMore } = useDirectoryPages<Row>(path + '?' + params, revision)
   const focused = useBusinessRead<Row>(
     route.item ? path + '/' + encodeURIComponent(route.item) : null,
     revision,
@@ -68,16 +74,46 @@ export default function WorkDirectoryPage({
   const title = t(isTasks ? 'navigation.tasks' : 'continuous.title'),
     filter = isTasks ? t('task.scopeFilter') : directoryChoiceCopy(locale, 'planFilters')
   const rows = page?.items ?? []
-  function open(id: string) {
-    route.select(id, route.team, route.plan)
+  useLayoutEffect(() => {
+    if (route.item) {
+      lastDetail.current = { id: route.item, list: route.list, limit: route.returnRows }
+      return
+    }
+    const hint = lastDetail.current
+    if (!hint) return
+    if (hint.list !== route.list) {
+      lastDetail.current = null
+      return
+    }
+    if (!page) return
+    const entry = listPane.current?.querySelector<HTMLElement>(
+      '[data-teloa-entry="' + CSS.escape(hint.id) + '"]',
+    )
+    if (entry) {
+      lastDetail.current = null
+      const button = entry.matches('button')
+        ? entry
+        : entry.querySelector<HTMLElement>('[data-teloa-task-open]')
+      button?.focus({ preventScroll: true })
+      entry.scrollIntoView({ block: 'nearest' })
+    } else if (page.next && page.items.length < hint.limit && !error) {
+      // Re-read only the pages the user had opened, using the current directory permissions.
+      if (!loadingMore && hint.cursor !== page.next) {
+        hint.cursor = page.next
+        void more()
+      }
+    } else {
+      lastDetail.current = null
+    }
+  }, [route.item, route.list, route.returnRows, page, error, loadingMore, more])
+  function openRow(id: string) {
+    route.open(id, rows.length)
   }
-  function reset() {
-    setQuery('')
-    setState('')
-    setEmployee('')
-    route.select(null, null)
+  function changeFilters(...args: Parameters<typeof route.change>) {
+    lastDetail.current = null
+    route.change(...args)
   }
-  const hasFilters = !!(route.team || route.plan || query || state || employee)
+  const hasFilters = !!(route.team || route.plan || route.project || query || state || employee)
   return (
     <section
       data-task-directory-mode={kind}
@@ -107,7 +143,17 @@ export default function WorkDirectoryPage({
           !isTasks && own.workLayout,
         )}
       >
-        <aside className={clsx(css.directory, directory.pane)} data-teloa-pane="directory">
+        <aside
+          ref={listPane}
+          onPointerDownCapture={() => {
+            if (!route.item) lastDetail.current = null
+          }}
+          onKeyDownCapture={() => {
+            if (!route.item) lastDetail.current = null
+          }}
+          className={clsx(css.directory, directory.pane)}
+          data-teloa-pane="directory"
+        >
           <div className={own.directoryFilters}>
             <label className={css.search}>
               <Search size={15} aria-hidden="true" />
@@ -116,17 +162,17 @@ export default function WorkDirectoryPage({
                 value={query}
                 aria-label={t(isTasks ? 'task.search' : 'continuous.search')}
                 placeholder={t(isTasks ? 'task.search' : 'continuous.search')}
-                onChange={(e) => setQuery(e.target.value)}
+                maxLength={240}
+                onChange={(e) => changeFilters({ q: e.target.value }, true)}
               />
             </label>
             <DirectoryFilterPopover label={filter}>
               <select
                 aria-label={t('common.allBusiness')}
                 value={route.team}
-                onChange={(e) => {
-                  setEmployee('')
-                  route.select(null, e.target.value)
-                }}
+                onChange={(e) =>
+                  changeFilters({ team: e.target.value, employee: '', plan: '', project: '' })
+                }
               >
                 <option value="">{t('common.allBusiness')}</option>
                 {teams.data?.teams.map((v) => (
@@ -138,7 +184,7 @@ export default function WorkDirectoryPage({
               <select
                 aria-label={t('common.allStatus')}
                 value={state}
-                onChange={(e) => setState(e.target.value)}
+                onChange={(e) => changeFilters({ state: e.target.value })}
               >
                 <option value="">{t('common.allStatus')}</option>
                 {isTasks ? (
@@ -158,7 +204,7 @@ export default function WorkDirectoryPage({
                 <select
                   aria-label={t('task.table.owner')}
                   value={employee}
-                  onChange={(e) => setEmployee(e.target.value)}
+                  onChange={(e) => changeFilters({ employee: e.target.value })}
                 >
                   <option value="">{t('common.all')}</option>
                   {team.data.employees.map((e) => (
@@ -170,7 +216,14 @@ export default function WorkDirectoryPage({
               )}
             </DirectoryFilterPopover>
             {hasFilters && (
-              <button type="button" className={own.resetFilters} onClick={reset}>
+              <button
+                type="button"
+                className={own.resetFilters}
+                onClick={() => {
+                  lastDetail.current = null
+                  route.reset()
+                }}
+              >
                 {t('task.filter.reset')}
               </button>
             )}
@@ -199,7 +252,7 @@ export default function WorkDirectoryPage({
                 </h2>
               </div>
             ) : isTasks ? (
-              <TaskList rows={rows.filter(taskRow)} selected={route.item} select={open} />
+              <TaskList rows={rows.filter(taskRow)} selected={route.item} select={openRow} />
             ) : (
               <div className={css.rows}>
                 {rows.map(
@@ -210,7 +263,7 @@ export default function WorkDirectoryPage({
                         key={p.id}
                         data-teloa-entry={p.id}
                         className={clsx(css.row, own.planRow)}
-                        onClick={() => open(p.id)}
+                        onClick={() => openRow(p.id)}
                         aria-current={route.item === p.id ? 'page' : undefined}
                       >
                         <CalendarClock size={16} aria-hidden="true" />
@@ -246,11 +299,10 @@ export default function WorkDirectoryPage({
             tabIndex={-1}
             className={css.detail}
             onKeyDown={(e) => {
-              if (e.key === 'Escape' && e.target === e.currentTarget)
-                route.select(null, route.team, route.plan)
+              if (e.key === 'Escape' && e.target === e.currentTarget) route.close()
             }}
           >
-            <button type="button" onClick={() => route.select(null, route.team, route.plan)}>
+            <button type="button" onClick={() => route.close()}>
               <ArrowLeft size={16} />
               {t(isTasks ? 'task.detail.back' : 'continuous.detail.back')}
             </button>

@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { Globe2, Plus, Store, Users } from 'lucide-react'
 import type { DirectoryTeamCard, DirectoryEmployeeCard } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
-import { useRouteQuery } from '../route-query.ts'
+import { setWorkbenchHash, useRouteQuery } from '../route-query.ts'
 import { useDirectoryPages, useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
@@ -158,9 +158,7 @@ export default function TeamHub({
       location.hash = target
       return
     }
-    const oldURL = location.href
-    history.replaceState(history.state, '', target)
-    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }))
+    setWorkbenchHash(target, 'replace', history.state)
   }
   return (
     <section
