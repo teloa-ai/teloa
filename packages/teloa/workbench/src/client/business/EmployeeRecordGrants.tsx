@@ -2,10 +2,19 @@ import { useState } from 'react'
 import type { RecordAccessGrant, BusinessSourceStatus, TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
+import { EmployeeEntryGrant } from './EmployeeEntryGrant.tsx'
 import { RequestStatus, useBusinessRead } from './read.tsx'
 import css from '../IndustryReadinessPanel.module.css'
 
-export function EmployeeRecordGrants({ team, employee }: { team: TeamDetail; employee: string }) {
+export function EmployeeRecordGrants({
+  session,
+  team,
+  employee,
+}: {
+  session: string
+  team: TeamDetail
+  employee: string
+}) {
   const { locale } = useI18n(),
     zh = locale.startsWith('zh')
   const types = team.resources.filter((r) => r.resource.kind === 'record-type'),
@@ -91,6 +100,16 @@ export function EmployeeRecordGrants({ team, employee }: { team: TeamDetail; emp
               {zh ? '保存记录授权' : 'Save record grant'}
             </button>
           </form>
+          {type && (
+            <EmployeeEntryGrant
+              key={session + '/' + team.id + '/' + employee + '/' + type}
+              session={session}
+              team={team.id}
+              employee={employee}
+              type={type}
+              title={types.find((r) => r.id === type)?.resource.title ?? type}
+            />
+          )}
           <ul>
             {grants.data.grants.map((g) => (
               <li key={g.id}>

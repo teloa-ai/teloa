@@ -27,3 +27,5 @@ export * from './voice.ts'
 export * from './employee-dialogues.ts'
 
 export * from './local-models.ts'
+
+export * from './record-entry.ts'

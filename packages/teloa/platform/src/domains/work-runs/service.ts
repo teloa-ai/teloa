@@ -226,6 +226,18 @@ export class TeamWorkRuns {
           ).rowCount
       if (materialTools && !supportsMaterialTools)
         throw new HttpError(409, 'turn_capability_changed')
+      const supportsEntry =
+        row.purpose === 'submit' &&
+        !!row.employee_id &&
+        (this.ctx.nodes?.supportsRecordEntry(row.node_id!) ?? false)
+      const recordGrants = row.issued_at
+        ? (row.record_entry_grants ?? [])
+        : supportsEntry
+          ? (await this.ctx.recordVisibility.entryGrants(client, row.team_id, row.employee_id!))
+              .filter((grant) => grant.enabled)
+              .map((grant) => grant.id)
+          : []
+      if (recordGrants.length && !supportsEntry) throw new HttpError(409, 'turn_capability_changed')
       const supportsWait = this.ctx.nodes?.supportsEvidenceWait(row.node_id!) ?? false
       const supportsMaterial = this.ctx.nodes?.supportsMaterialRequests(row.node_id!) ?? false
       const supportsHandoffs = this.ctx.nodes?.supportsEmployeeHandoffs(row.node_id!) ?? false
@@ -310,6 +322,7 @@ export class TeamWorkRuns {
           model: runtime,
           ...(waitFor ? { evidenceWaitFor: waitFor } : {}),
           ...(offers ? { handoffRequestFor: task.taskId } : {}),
+          ...(recordGrants.length ? { recordEntry: true as const } : {}),
           ...(materialTools ? { materialTools: { canEdit: materialEdit } } : {}),
           ...(skillResources.length ? { readSkills: true as const } : {}),
           ...(materialRequestFor ? { materialRequestFor } : {}),
@@ -327,7 +340,7 @@ export class TeamWorkRuns {
           )
         : await seal()
       await client.query(
-        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7,material_tools=$8,material_edit=$9,skill_resources=$10 WHERE id=$1",
+        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7,material_tools=$8,material_edit=$9,skill_resources=$10,record_entry_grants=$11 WHERE id=$1",
         [
           id,
           digest,
@@ -339,6 +352,7 @@ export class TeamWorkRuns {
           materialTools,
           materialEdit,
           skillResources.length ? skillResources : null,
+          recordGrants.length ? recordGrants : null,
         ],
       )
       if (!row.issued_at && handoffFiles.length)

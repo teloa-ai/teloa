@@ -1,3 +1,4 @@
+import { registerRecordEntry } from './record-entry-tools.ts'
 import { registerMaterialTools } from './material-tools.ts'
 import { registerSkillTool } from './skill-tool.ts'
 import { observeModelAttempts } from './model-attempts.ts'
@@ -16,12 +17,14 @@ export function apply(
     modelAttempts?: boolean
     maxOutputTokens?: number
     materialTools?: { canEdit: boolean }
+    recordEntry?: boolean
     readSkills?: boolean
     sharedReadPaths?: string[]
   },
 ) {
   if (config.questionOnly) {
     if (
+      config.recordEntry ||
       config.materialTools ||
       config.readSkills ||
       config.sharedReadPaths ||
@@ -61,6 +64,7 @@ export function apply(
           return 'outside_shared_files'
       })
     }
+    if (config.recordEntry) registerRecordEntry(ctx)
     if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
     if (config.readSkills) registerSkillTool(ctx)
   }

@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import { recordAccessGrant, type RecordAccessGrant } from '@teloa/protocol'
+import { changeEntryGrant, recordAccessGrant, type RecordAccessGrant } from '@teloa/protocol'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
 import type { Database } from '../storage/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 
+import { allowedEntryGrants, decideEntryGrant, entryGrants } from './entry-grants.ts'
+
 export class RecordVisibility {
+  readonly entryGrants = entryGrants
+  readonly allowedEntryGrants = allowedEntryGrants
   private readonly db: Database
   constructor(db: Database) {
     this.db = db
@@ -117,6 +121,24 @@ export const visibilityPlugin = {
   apply(ctx: Context) {
     const access = new RecordVisibility(ctx.database)
     ctx.set('recordVisibility', access)
+    const entryPath = '/api/teams/:team/employees/:employee/record-entry-grants'
+    ctx.http.route(ctx, 'GET', entryPath, async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      return ctx.database.transaction(async (client) => {
+        await access.actor(client, owner, params.team!, params.employee!)
+        return { grants: await entryGrants(client, params.team!, params.employee!) }
+      })
+    })
+    ctx.http.route(ctx, 'PUT', entryPath + '/:type', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      const parsed = changeEntryGrant.safeParse(await jsonBody(request))
+      if (!parsed.success) throw new HttpError(422, 'invalid_entry_grant')
+      return ctx.database.transaction((client) =>
+        decideEntryGrant(client, owner, params.team!, params.employee!, params.type!, parsed.data),
+      )
+    })
     const path = '/api/teams/:team/employees/:employee/record-grants'
     ctx.http.route(ctx, 'GET', path, async ({ request, params }) => ({
       grants: await access.list(

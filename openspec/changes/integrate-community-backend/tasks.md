@@ -18,7 +18,7 @@
 - [x] 3.2 接通证据存取与受控文件交付。实际中断再续传、发送重复分块和错误摘要，验证越权读取被拒、已提交报告的版本引用可追溯。[R03 验收](../../../docs/architecture/foundation/a7-refactor-plan/business-data.md) · [报告与文件实测](verification.md#r03r04-正式报告与固定证据--2026-11-22)
 - [x] 3.3 提供包驱动的记录查询、视图和看板下钻，从业务页用两个可见范围及两套不同的字段定义核对聚合与明细。向 R05 交付同一事实版本及覆盖证据。[记录与看板规范](specs/business-record-tracking/spec.md) · [实测记录](verification.md#r03-看板来源范围和证据--2026-11-22)
 
-- [ ] 3.4 接通 [C8 本地录入及业务修改](../../../docs/architecture/modules/c8-business-data/record-storage.md)。在零外部来源的团队核对本人录入、固定版本、同请求重试、冲突草稿、看板与明细；分别验证员工直接录入权和待本人采用的业务修改。[本人写入、看板与冲突的实测](verification/local-business-records.md)
+- [ ] 3.4 接通 [C8 本地录入及业务修改](../../../docs/architecture/modules/c8-business-data/record-storage.md)。在零外部来源的团队核对本人录入、固定版本、同请求重试、冲突草稿、看板与明细；分别验证员工直接录入权和待本人采用的业务修改。[本人写入、看板与冲突的实测](verification/local-business-records.md) · [员工新增、归档收尾与撤权](verification/employee-record-entry.md)
 
 3.1 也覆盖了独立团队 Node 的手动同步、断线补读及[关闭浏览器后的周期采集](verification.md#r03-后台周期采集--2026-11-22)。5.3 继续验证团队包定义的补证与看板。
 

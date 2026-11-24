@@ -498,7 +498,14 @@ export default function TeamDirectory({
               readers={[{ id: who.id, name: who.name, teamId: team.id }]}
             />
           )}
-          {who && <EmployeeRecordGrants key={who.id} team={team} employee={who.id} />}
+          {who && (
+            <EmployeeRecordGrants
+              key={who.id}
+              session={owner.sessionId}
+              team={team}
+              employee={who.id}
+            />
+          )}
           {who && (
             <section className={css.panel}>
               <h3>

@@ -98,6 +98,7 @@
   "T05": [
     "TeamDirectory.tsx",
     "business/EmployeeRecordGrants.tsx",
+    "business/EmployeeEntryGrant.tsx",
     "integrations/EmployeeIntegrationSettings.tsx"
   ],
   "T06": [

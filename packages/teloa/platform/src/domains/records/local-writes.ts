@@ -7,6 +7,8 @@ import { requireFormalTeam, teamAcceptsWork, type TeamScope } from '../teams/ind
 import type { TeamResources } from '../resources/index.ts'
 import { validateRecordFields } from './apply-reading.ts'
 
+export type RecordEmployeeOrigin = { employeeId: string; taskId: string; turnId: string }
+
 type Current = LocalRecordReceipt & { digest: string; sourceId: string | null }
 
 export async function writeLocalRecord(
@@ -16,6 +18,7 @@ export async function writeLocalRecord(
   team: string,
   type: string,
   input: LocalRecordWrite,
+  employee?: RecordEmployeeOrigin,
 ): Promise<{ receipt: LocalRecordReceipt; changed: boolean }> {
   await requireFormalTeam(client, owner, team)
   const active = await teamAcceptsWork(client, team)
@@ -24,7 +27,13 @@ export async function writeLocalRecord(
     'INSERT INTO business_fact_positions(team_id) VALUES($1) ON CONFLICT(team_id) DO UPDATE SET team_id=EXCLUDED.team_id',
     [team],
   )
-  const signature = sha256(canonicalJson({ type, input }))
+  const signature = sha256(
+    canonicalJson({
+      type,
+      input,
+      ...(employee ? { employeeId: employee.employeeId, taskId: employee.taskId } : {}),
+    }),
+  )
   const previous = (
     await client.query<LocalRecordReceipt & { signature: string }>(
       `SELECT w.signature,f.id AS "factId",f.record_id AS "recordId",v.id AS "recordVersionId",v.version
@@ -38,7 +47,10 @@ export async function writeLocalRecord(
     if (signature !== saved) throw new HttpError(409, 'local_record_request_changed')
     return { receipt, changed: false }
   }
-  if (!active) throw new HttpError(409, 'team_archived')
+  // A verified running employee can finish the assigned task during archive.
+  if (!active && !employee) throw new HttpError(409, 'team_archived')
+  if (employee && input.target.kind !== 'create')
+    throw new HttpError(403, 'record_entry_create_only')
   const adopted = (await resources.adopted(client, team)).find((r) => r.id === type)
   if (!adopted || adopted.resource.kind !== 'record-type')
     throw new HttpError(404, 'record_type_missing')
@@ -95,9 +107,19 @@ export async function writeLocalRecord(
     await client.query(
       `WITH position AS (UPDATE business_fact_positions SET last_position=last_position+1 WHERE team_id=$2 RETURNING last_position),
            edit AS (SELECT clock_timestamp() AS at)
-       INSERT INTO business_source_facts(id,team_id,position,record_id,version_id,payload_digest,occurred_at,observed_at,disposition,author_user_id)
-       SELECT $1,$2,last_position,$3,$4,$5,edit.at,edit.at,'current-at-ingest',$6 FROM position,edit`,
-      [factId, team, recordId, recordVersionId, digest, owner.userId],
+       INSERT INTO business_source_facts(id,team_id,position,record_id,version_id,payload_digest,occurred_at,observed_at,disposition,author_user_id,author_employee_id,actor_task,actor_turn)
+       SELECT $1,$2,last_position,$3,$4,$5,edit.at,edit.at,'current-at-ingest',$6,$7,$8,$9 FROM position,edit`,
+      [
+        factId,
+        team,
+        recordId,
+        recordVersionId,
+        digest,
+        employee ? null : owner.userId,
+        employee?.employeeId ?? null,
+        employee?.taskId ?? null,
+        employee?.turnId ?? null,
+      ],
     )
     await client.query('UPDATE business_record_index SET current_fact_id=$2 WHERE id=$1', [
       recordId,

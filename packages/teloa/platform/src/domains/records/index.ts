@@ -16,7 +16,8 @@ import { requireTeam, type TeamScope } from '../teams/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamResources } from '../resources/index.ts'
-import { writeLocalRecord } from './local-writes.ts'
+import { writeLocalRecord, type RecordEmployeeOrigin } from './local-writes.ts'
+import { recordEntryTurn } from '../work-queue/index.ts'
 import { applyReading } from './apply-reading.ts'
 export { recordConditions } from './conditions.ts'
 export { recordTriggerHistory, type TriggerHistory } from './trigger-history.ts'
@@ -25,7 +26,8 @@ import type { RecordVisibility } from '../record-visibility/index.ts'
 const factColumns = `SELECT f.id,f.position,t.workspace_id AS "workspaceId",f.team_id AS "teamId",r.source_id AS "sourceId",f.rule_id AS "ruleId",
  r.record_type_id AS "recordTypeId",v.record_type_version AS "recordTypeVersionId",v.source_version AS "sourceVersionId",
  r.id AS "recordId",v.id AS "recordVersionId",r.external_key AS "externalId",f.source_revision AS "sourceRevision",v.version,
- CASE WHEN f.author_user_id IS NOT NULL THEN jsonb_build_object('kind','owner','id',f.author_user_id) END AS author,
+ CASE WHEN f.author_user_id IS NOT NULL THEN jsonb_build_object('kind','owner','id',f.author_user_id)
+  WHEN f.author_employee_id IS NOT NULL THEN jsonb_build_object('kind','employee','id',f.author_employee_id,'taskId',f.actor_task,'turnId',f.actor_turn) END AS author,
  f.occurred_at AS "occurredAt",f.observed_at AS "observedAt",v.withdrawn,f.disposition,v.fields`
 const factTables =
   ' FROM business_source_facts f JOIN business_record_versions v ON v.id=f.version_id JOIN business_record_index r ON r.id=f.record_id JOIN teams t ON t.id=f.team_id '
@@ -59,21 +61,67 @@ export class BusinessRecords {
     this.visibility = visibility
   }
   async writeLocal(owner: TeamScope, team: string, type: string, input: LocalRecordWrite) {
-    return this.db.transaction(async (client) => {
-      const { receipt, changed } = await writeLocalRecord(
-        client,
-        this.resources,
-        owner,
-        team,
-        type,
-        input,
+    return this.db.transaction((client) => this.persistLocal(client, owner, team, type, input))
+  }
+  async enterForTask(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    type: string,
+    turnId: string,
+    entry: { entryKey: string; definitionVersionId: string; fields: LocalRecordWrite['fields'] },
+  ) {
+    const { employeeId, taskId, grants } = await recordEntryTurn(
+      client,
+      owner.workspace.id,
+      team,
+      turnId,
+    )
+    const allowed = await this.visibility.allowedEntryGrants(client, team, employeeId, grants)
+    if (!allowed.some((grant) => grant.recordTypeId === type))
+      throw new HttpError(403, 'record_entry_not_granted')
+    const key = (
+      await client.query<{ request_id: string }>(
+        'INSERT INTO business_employee_entry_keys(task_id,entry_key,request_id) VALUES($1,$2,$3) ON CONFLICT(task_id,entry_key) DO UPDATE SET entry_key=EXCLUDED.entry_key RETURNING request_id',
+        [taskId, entry.entryKey, randomUUID()],
       )
-      if (changed) {
-        await this.published(client, owner, team, [receipt.factId])
-        await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
-      }
-      return receipt
-    })
+    ).rows[0]!
+    return this.persistLocal(
+      client,
+      owner,
+      team,
+      type,
+      {
+        requestId: key.request_id,
+        definitionVersionId: entry.definitionVersionId,
+        target: { kind: 'create' },
+        fields: entry.fields,
+      },
+      { employeeId, taskId, turnId },
+    )
+  }
+  private async persistLocal(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    type: string,
+    input: LocalRecordWrite,
+    employee?: RecordEmployeeOrigin,
+  ) {
+    const { receipt, changed } = await writeLocalRecord(
+      client,
+      this.resources,
+      owner,
+      team,
+      type,
+      input,
+      employee,
+    )
+    if (changed) {
+      await this.published(client, owner, team, [receipt.factId])
+      await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
+    }
+    return receipt
   }
   async fact(client: PoolClient, owner: TeamScope, team: string, id: string) {
     await requireTeam(client, owner, team)

@@ -33,7 +33,7 @@ export const versionKey = (r: ResourceRef) => resourceKey(r) + '@' + r.version
 const dependency = z.strictObject({ name: key, resource: resourceRef, required: z.boolean() })
 const identity = { source: key, key, version, title, description: text }
 const common = { ...identity, dependencies: z.array(dependency).max(100) }
-const fields = z
+export const recordFields = z
   .array(
     z.strictObject({
       key,
@@ -155,7 +155,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
   z.strictObject({
     ...common,
     kind: z.literal('record-type'),
-    definition: z.strictObject({ fields }),
+    definition: z.strictObject({ fields: recordFields }),
   }),
   z.strictObject({
     ...common,
@@ -182,7 +182,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       tool: mcpToolName.optional(),
       confirmation: z.enum(['per-call', 'inherited']),
       reviewer: z.enum(['owner', 'delegated-with-mandate']).optional(),
-      parameters: fields.optional(),
+      parameters: recordFields.optional(),
       conditions: z.array(predicate).max(32).optional(),
     }),
   }),
@@ -242,7 +242,10 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
   }),
 ])
 export type TeamResource = z.infer<typeof resourceDefinition>
-export function matchesResourceField(type: z.infer<typeof fields>[number]['type'], value: unknown) {
+export function matchesResourceField(
+  type: z.infer<typeof recordFields>[number]['type'],
+  value: unknown,
+) {
   switch (type) {
     case 'datetime':
       return (

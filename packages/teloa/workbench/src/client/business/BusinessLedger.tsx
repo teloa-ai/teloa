@@ -404,10 +404,24 @@ export function RecordDetail({
           <p>
             {selected.author && (
               <span data-record-origin="local">
-                {t('business.records.collection.local')} · {t('business.task.self')} ·{' '}
+                {t('business.records.collection.local')} ·{' '}
+                {selected.author.kind === 'owner'
+                  ? t('business.task.self')
+                  : (team.employees.find((e) => e.id === selected.author?.id)?.name ??
+                    selected.author.id)}{' '}
+                ·{' '}
               </span>
             )}
             {recordLabel} · v{selected.version}
+            {!employee && selected.author?.kind === 'employee' && (
+              <>
+                {' '}
+                ·{' '}
+                <a href={directoryLink('tasks', { team: team.id, item: selected.author.taskId })}>
+                  {t('business.tasks.openTask')}
+                </a>
+              </>
+            )}
             {selected.withdrawn && <> · {zh ? '来源已撤回' : 'Withdrawn at source'}</>}
           </p>
         </div>

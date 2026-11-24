@@ -41,6 +41,7 @@ export type TurnState = {
   input_digest: string | null
   wait_gaps: string[] | null
   material_edit: boolean
+  record_entry_grants: string[] | null
   material_tools: boolean
   skill_resources: string[] | null
   material_handoff: string | null
@@ -53,6 +54,23 @@ export type TurnState = {
 }
 export const terminalTurn = (status: TurnStatus) =>
   ['done', 'blocked', 'cancelled'].includes(status)
+/** Resolve the stored author of a new record; keep the turn active through the write. */
+export async function recordEntryTurn(
+  client: PoolClient,
+  workspace: string,
+  team: string,
+  turn: string,
+) {
+  const { rows } = await client.query<{ employeeId: string; taskId: string; grants: string[] }>(
+    `SELECT employee_id AS "employeeId", task_id AS "taskId", record_entry_grants AS grants FROM work_turns
+     WHERE id::text=$1 AND workspace_id=$2 AND team_id=$3 AND employee_id IS NOT NULL AND purpose='submit'
+       AND status='running' AND issued_at IS NOT NULL AND stop_requested_at IS NULL AND cardinality(record_entry_grants)>0 FOR SHARE`,
+    [turn, workspace, team],
+  )
+  if (!rows[0]) throw new HttpError(403, 'record_entry_not_offered')
+  return rows[0]
+}
+
 export async function queueTurn(
   client: PoolClient,
   input: {

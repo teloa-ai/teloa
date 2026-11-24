@@ -15,6 +15,10 @@ export interface ChatTurn {
       signal?: AbortSignal,
     ) => Promise<import('./materials.ts').MaterialToolResult>
   }
+  recordEntry?: (
+    call: import('./record-entry.ts').RecordEntryCall,
+    signal?: AbortSignal,
+  ) => Promise<import('./record-entry.ts').RecordEntryResult>
   readSkill?: (
     request: import('./skills.ts').SkillRead,
     signal?: AbortSignal,
@@ -33,7 +37,13 @@ export interface ChatTurn {
 }
 export type QuestionTurn = Omit<
   ChatTurn,
-  'workspace' | 'environmentTools' | 'nativeSessionId' | 'materials' | 'readSkill' | 'sharedFiles'
+  | 'workspace'
+  | 'environmentTools'
+  | 'nativeSessionId'
+  | 'materials'
+  | 'recordEntry'
+  | 'readSkill'
+  | 'sharedFiles'
 >
 export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   components?: import('../workbench/components.ts').RuntimeComponents

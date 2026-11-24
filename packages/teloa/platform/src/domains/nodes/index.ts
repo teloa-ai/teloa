@@ -30,6 +30,7 @@ import {
   handoffFilesCapability,
   handoffMaterialCapability,
   employeeHandoffCapability,
+  recordEntryCapability,
   materialToolsCapability,
   taskSkillCapability,
   taskSkillDirectoryCapability,
@@ -121,6 +122,7 @@ export class NodeGateway {
   private readonly workers = new WeakSet<WebSocket>()
   private readonly assistantReports = new WeakSet<WebSocket>()
   private readonly handoffFiles = new WeakSet<WebSocket>()
+  private readonly recordEntry = new WeakSet<WebSocket>()
   private readonly materialTools = new WeakSet<WebSocket>()
   private readonly taskSkills = new WeakSet<WebSocket>()
   private readonly taskSkillDirectories = new WeakSet<WebSocket>()
@@ -230,6 +232,10 @@ export class NodeGateway {
   supportsHandoffFiles(id: string) {
     const socket = this.socketFor(id)
     return !!socket && this.handoffFiles.has(socket)
+  }
+  supportsRecordEntry(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.recordEntry.has(socket)
   }
   supportsMaterialTools(id: string) {
     const socket = this.socketFor(id)
@@ -457,6 +463,7 @@ export class NodeGateway {
                     c === handoffMaterialCapability ||
                     c === employeeHandoffCapability ||
                     c === materialToolsCapability ||
+                    c === recordEntryCapability ||
                     c === taskSkillCapability ||
                     (c === taskSkillDirectoryCapability &&
                       hello.capabilities.includes(taskSkillCapability)),
@@ -543,6 +550,7 @@ export class NodeGateway {
       if (reverseFiles || negotiated.capabilities.includes(conversationAttachmentsCapability))
         this.conversationAttachments.add(socket)
       if (negotiated.capabilities.includes(handoffFilesCapability)) this.handoffFiles.add(socket)
+      if (negotiated.capabilities.includes(recordEntryCapability)) this.recordEntry.add(socket)
       if (negotiated.capabilities.includes(materialToolsCapability)) this.materialTools.add(socket)
       if (negotiated.capabilities.includes(taskSkillCapability)) this.taskSkills.add(socket)
       if (negotiated.capabilities.includes(taskSkillDirectoryCapability))

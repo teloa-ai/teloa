@@ -9,6 +9,8 @@ import {
   assistantReportInput,
   canonicalJson,
   isAssistantReport,
+  recordEntryCall,
+  recordEntryResult,
   materialToolCall,
   materialToolResult,
   skillRead,
@@ -101,6 +103,24 @@ export async function performAssignedTurn(
           '\n' +
           input.prompt
         : input.prompt,
+      ...(employee?.recordEntry
+        ? {
+            recordEntry: async (raw, requestSignal) => {
+              const call = recordEntryCall.parse(raw)
+              const response = await requestNodeInput(
+                origin,
+                '/node/turns/' + input.executionId + '/record-entries',
+                identity,
+                pairing,
+                command.commandId,
+                canonicalJson({ key: keys.publicKey, call }),
+                requestSignal ? AbortSignal.any([activeSignal, requestSignal]) : activeSignal,
+              )
+              if (!response) throw new Error('Record entry unavailable')
+              return openScopedInput(keys.privateKey, recordEntryResult, response)
+            },
+          }
+        : {}),
       ...(employee?.readSkills
         ? {
             readSkill: async (raw, requestSignal) => {
