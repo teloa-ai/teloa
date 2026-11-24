@@ -1,7 +1,7 @@
 import type { Context } from 'cordis'
 import { versionKey, recordAssignment, reviewMethod } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
-import { requireTeam, type TeamScope } from '../teams/index.ts'
+import { requireEmployeeIntake, requireTeam, type TeamScope } from '../teams/index.ts'
 import { mountPlanHandoffs } from './handoffs.ts'
 import { RecordPlans } from './record-plans.ts'
 import { dispatchScheduledWork } from './scheduled-dispatch.ts'
@@ -94,8 +94,10 @@ export const plansPlugin = {
       if (!input.success) throw new HttpError(422, 'invalid_plan_reviewer')
       return ctx.database.transaction(async (client) => {
         await requireTeam(client, owner, params.team!)
-        if (input.data.kind === 'employee')
+        if (input.data.kind === 'employee') {
           await ctx.recordVisibility.actor(client, owner, params.team!, input.data.employeeId)
+          await requireEmployeeIntake(client, owner, params.team!, input.data.employeeId)
+        }
         const result = await client.query(
           "UPDATE team_resources SET settings=jsonb_set(settings,'{reviewer}',$3::jsonb) WHERE team_id=$1 AND id::text=$2 AND kind='plan'",
           [params.team, params.plan, input.data],

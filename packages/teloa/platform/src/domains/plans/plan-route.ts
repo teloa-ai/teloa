@@ -14,6 +14,7 @@ export type Route = AssignmentRoute & {
   definition: Plan['definition']
   activeEmployee: boolean
   enabled: boolean
+  reviewerRetiring: boolean
 }
 export async function planRoute(
   ctx: Context,
@@ -58,9 +59,20 @@ export async function planRoute(
     employee?.resource.kind !== 'employee-template'
   )
     throw new HttpError(409, 'plan_dependency_missing')
+  const reviewer = reviewMethod.parse(planState.settings.reviewer ?? { kind: 'owner' })
+  const reviewerRetiring =
+    reviewer.kind === 'employee' &&
+    Boolean(
+      (
+        await client.query(
+          "SELECT retirement_request IS NOT NULL OR status='retired' AS retiring FROM team_employees WHERE id=$1 AND team_id=$2 FOR SHARE",
+          [reviewer.employeeId, teamId],
+        )
+      ).rows[0]?.retiring,
+    )
   const person = (
-    await client.query<{ id: string; status: string }>(
-      `SELECT p.id,p.status FROM team_plan_assignees a JOIN team_employees p ON p.id=a.employee_id AND p.team_id=a.team_id
+    await client.query<{ id: string; available: boolean }>(
+      `SELECT p.id,p.status='active' AND p.retirement_request IS NULL AS available FROM team_plan_assignees a JOIN team_employees p ON p.id=a.employee_id AND p.team_id=a.team_id
        WHERE a.team_id=$1 AND a.plan_id=$2 FOR SHARE OF p`,
       [teamId, planId],
     )
@@ -71,10 +83,11 @@ export async function planRoute(
     templateId: template.id,
     templateVersionId: template.versionId,
     employeeId: person.id,
-    activeEmployee: person.status === 'active',
+    activeEmployee: person.available,
     enabled: planState.enabled,
     title: template.resource.title,
     definition: plan.definition,
-    reviewer: reviewMethod.parse(planState.settings.reviewer ?? { kind: 'owner' }),
+    reviewer,
+    reviewerRetiring,
   }
 }

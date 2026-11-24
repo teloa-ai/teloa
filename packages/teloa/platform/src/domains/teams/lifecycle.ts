@@ -19,6 +19,26 @@ export async function requireTeamIntake(client: PoolClient, team: string) {
   if (!(await teamAcceptsWork(client, team))) throw new HttpError(409, 'team_archived')
 }
 
+// A task may be reviewed by the sending employee in another team. Lock both admissions
+// in employee order, so a retirement and a new assignment cannot pass each other.
+export async function requireEmployeeIntake(
+  client: PoolClient,
+  owner: TeamScope,
+  team: string,
+  employee: string | null,
+  reviewer?: string,
+) {
+  const ids = [...new Set([employee, reviewer].filter((id): id is string => !!id))]
+  if (!ids.length) return
+  const result = await client.query(
+    `SELECT e.id FROM team_employees e JOIN visible_teams t ON t.id=e.team_id
+     WHERE t.workspace_id=$1 AND e.id=ANY($2::uuid[]) AND (e.id IS DISTINCT FROM $3::uuid OR e.team_id=$4)
+       AND e.status<>'retired' AND e.retirement_request IS NULL ORDER BY e.id FOR SHARE OF e`,
+    [owner.workspace.id, ids, employee, team],
+  )
+  if (result.rowCount !== ids.length) throw new HttpError(409, 'employee_unavailable')
+}
+
 declare module 'cordis' {
   interface Events {
     'team-archived': (client: PoolClient, owner: TeamScope, team: string) => Promise<void>

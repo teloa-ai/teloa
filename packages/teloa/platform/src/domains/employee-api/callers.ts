@@ -20,7 +20,7 @@ export const roleVersionLabel =
 const grantedVersion =
   ' JOIN team_versions v ON v.id=g.version_id LEFT JOIN employee_profile_editions ed ON ed.id=g.role_version_id AND ed.employee_id=e.id '
 const offeredEmployees = `SELECT e.id,e.name,t.id AS "teamId",t.name AS "teamName",
-  coalesce(ed.id,v.id) AS "versionId",${roleVersionLabel} AS version,(e.status='active' AND r.enabled AND t.archived_at IS NULL AND t.removed_at IS NULL AND r.version_id=v.id AND e.role_version_id IS NOT DISTINCT FROM ed.id) AS active
+  coalesce(ed.id,v.id) AS "versionId",${roleVersionLabel} AS version,(e.status='active' AND e.retirement_request IS NULL AND r.enabled AND t.archived_at IS NULL AND t.removed_at IS NULL AND r.version_id=v.id AND e.role_version_id IS NOT DISTINCT FROM ed.id) AS active
   FROM team_employees e JOIN teams t ON t.id=e.team_id JOIN team_resources r ON r.id=e.resource_id`
 const newKey = () => 'teloa_api_' + randomBytes(32).toString('base64url')
 export interface CallerIdentity extends TeamScope {
@@ -121,7 +121,7 @@ export class EmployeeCallers {
         const row = await client.query(
           `INSERT INTO employee_api_grants(caller_id,employee_id,version_id,role_version_id)
           SELECT $1,e.id,r.version_id,e.role_version_id FROM team_employees e JOIN team_resources r ON r.id=e.resource_id JOIN visible_teams t ON t.id=e.team_id
-          WHERE e.id=$2 AND coalesce(e.role_version_id,r.version_id)=$3 AND t.workspace_id=$4 AND NOT t.is_example AND t.archived_at IS NULL AND e.status='active' AND r.enabled
+          WHERE e.id=$2 AND coalesce(e.role_version_id,r.version_id)=$3 AND t.workspace_id=$4 AND NOT t.is_example AND t.archived_at IS NULL AND e.status='active' AND e.retirement_request IS NULL AND r.enabled
           FOR SHARE OF e,r`,
           [id, grant.id, grant.versionId, scope.workspace.id],
         )

@@ -55,7 +55,7 @@ export async function authenticatedRun(
   if (!run || !checkRequestProof(run.public_key, run.token, 'POST', path, digest, proof))
     throw new HttpError(403, 'employee_dialogue_proof_rejected')
   const owner = { userId: run.owner, workspace: { id: run.workspace } }
-  const actor = await activeMember(c, owner, run.team, run.employee, run.project)
+  const actor = await activeMember(c, owner, run.team, run.employee, run.project, true)
   return { run, owner, ...actor }
 }
 export async function serveInput(

@@ -14,9 +14,10 @@ export async function member(c: PoolClient, owner: TeamScope, team: string, empl
       team: string
       teamName: string
       status: string
+      retiring: boolean
       archived: boolean
     }>(
-      `SELECT e.id,e.name,t.id AS team,t.name AS "teamName",e.status,t.archived_at IS NOT NULL AS archived
+      `SELECT e.id,e.name,t.id AS team,t.name AS "teamName",e.status,e.retirement_request IS NOT NULL AS retiring,t.archived_at IS NOT NULL AS archived
      FROM team_employees e JOIN visible_teams t ON t.id=e.team_id JOIN workspaces w ON w.id=t.workspace_id
      WHERE e.id::text=$1 AND t.id::text=$2 AND w.id=$3 AND w.owner_id=$4 AND NOT t.is_example FOR SHARE OF e,t`,
       [employee, team, owner.workspace.id, owner.userId],
@@ -51,9 +52,10 @@ export async function activeMember(
   team: string,
   employee: string,
   project: string | null,
+  existingExecution = false,
 ) {
   const person = await member(c, owner, team, employee)
-  if (person.archived || person.status !== 'active')
+  if (person.archived || person.status !== 'active' || (person.retiring && !existingExecution))
     throw new HttpError(409, 'employee_unavailable')
   const projectContext = project ? await projectMember(c, owner, project, employee) : null
   return { person, project: projectContext }

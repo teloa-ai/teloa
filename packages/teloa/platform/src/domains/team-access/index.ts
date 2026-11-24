@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { TeamScope } from '../teams/index.ts'
 import type { Context } from 'cordis'
+import { mountEmployeeRetirement } from './employee-retirement.ts'
 import { mountEmployeeLifecycle } from './employee-lifecycle.ts'
 import { accountDescriptor, enabledInput, employeeGrant, readinessBinding } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
@@ -33,6 +34,7 @@ export const teamAccessPlugin = {
     )
     ctx.set('teamAccess', access)
     mountEmployeeLifecycle(ctx, access)
+    mountEmployeeRetirement(ctx, access)
     ctx.http.route(ctx, 'GET', '/api/teams/:team/readiness', async ({ request, params }) => {
       const readiness = await access.readiness(await ctx.identity.require(request), params.team!)
       if (!options.nativeStateDirectory) return readiness

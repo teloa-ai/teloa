@@ -10,7 +10,12 @@ import type {
 } from '@teloa/protocol'
 import { pinTemplateMaterials } from '../materials/index.ts'
 import { HttpError } from '../http/index.ts'
-import { requireTeam, requireTeamIntake, type TeamScope } from '../teams/index.ts'
+import {
+  requireTeam,
+  requireEmployeeIntake,
+  requireTeamIntake,
+  type TeamScope,
+} from '../teams/index.ts'
 import type { Database } from '../storage/index.ts'
 import { queueTurn } from '../work-queue/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
@@ -158,6 +163,14 @@ export class Assignments {
   ) {
     // Follow-up evidence belongs to the work the team already accepted.
     if (!parent) await requireTeamIntake(client, origin.teamId)
+    const reviewer = manual ? ({ kind: 'owner' } as const) : route.reviewer
+    await requireEmployeeIntake(
+      client,
+      owner,
+      origin.teamId,
+      route.employeeId,
+      reviewer.kind === 'employee' ? reviewer.employeeId : undefined,
+    )
     const id = randomUUID(),
       conversation = randomUUID()
     await client.query('INSERT INTO conversations(id,owner_id,workspace_id) VALUES($1,$2,$3)', [
@@ -183,7 +196,7 @@ export class Assignments {
         'id' in origin ? origin.id : null,
         parent?.round ?? (prior?.round ?? 0) + 1,
         prior?.taskId ?? null,
-        manual ? { kind: 'owner' } : route.reviewer,
+        reviewer,
         manual,
         parent?.taskId ?? null,
         'occurrenceId' in origin ? origin.occurrenceId : null,

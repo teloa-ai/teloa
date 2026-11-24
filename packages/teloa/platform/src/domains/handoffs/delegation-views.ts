@@ -73,7 +73,7 @@ export async function inspectIntent(
   const recipients = (
     await c.query<{ id: string; name: string; teamName: string }>(
       `SELECT e.id,e.name,t.name AS "teamName" FROM team_employees e JOIN visible_teams t ON t.id=e.team_id
-    WHERE e.status='active' AND t.workspace_id=$1 AND t.id<>$2 AND NOT t.is_example AND t.archived_at IS NULL AND ($3::uuid IS NULL OR EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=$3 AND m.employee_id=e.id)) ORDER BY t.name,e.name,e.id`,
+    WHERE e.status='active' AND e.retirement_request IS NULL AND t.workspace_id=$1 AND t.id<>$2 AND NOT t.is_example AND t.archived_at IS NULL AND ($3::uuid IS NULL OR EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=$3 AND m.employee_id=e.id)) ORDER BY t.name,e.name,e.id`,
       [owner.workspace.id, i.team, project ?? null],
     )
   ).rows

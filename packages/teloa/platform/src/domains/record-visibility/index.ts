@@ -53,7 +53,7 @@ export class RecordVisibility {
     return (
       await client.query<{ resource_id: string; id: string; name: string; available: boolean }>(
         `SELECT e.resource_id,e.id,e.name,
-      e.status='active' AND EXISTS(SELECT 1 FROM business_record_grants g WHERE g.employee_id=e.id AND g.team_id=e.team_id AND g.record_type_id=$2 AND (g.source_id IS NULL OR g.source_id=$3) AND g.revoked_at IS NULL) AS available
+      e.status='active' AND e.retirement_request IS NULL AND EXISTS(SELECT 1 FROM business_record_grants g WHERE g.employee_id=e.id AND g.team_id=e.team_id AND g.record_type_id=$2 AND (g.source_id IS NULL OR g.source_id=$3) AND g.revoked_at IS NULL) AS available
       FROM team_employees e WHERE e.team_id=$1 ORDER BY e.name,e.id`,
         [team, type, source],
       )

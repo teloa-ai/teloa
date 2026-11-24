@@ -93,6 +93,8 @@
     "memory/MemoryPanel.tsx",
     "employees/EmployeeResponsibilities.tsx",
     "employees/EmployeeLifecyclePanel.tsx",
+    "employees/EmployeeRetirementPanel.tsx",
+    "DangerConfirm.tsx",
     "TeamDirectory.tsx"
   ],
   "T07": ["business/TeamLifecycleActions.tsx", "work/handoffs/TeamRules.tsx"],

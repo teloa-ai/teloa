@@ -44,7 +44,7 @@ export class TeamHandoffRules {
     const to = rule.target
     return (
       await c.query<HandoffRuleCandidate>(
-        `SELECT e.id,e.name,e.team_id AS "teamId",t.name AS "teamName",e.status='active' AS active
+        `SELECT e.id,e.name,e.team_id AS "teamId",t.name AS "teamName",(e.status='active' AND e.retirement_request IS NULL) AS active
       FROM team_employees e JOIN visible_teams t ON t.id=e.team_id AND NOT t.is_example
       JOIN team_resources r ON r.team_id=e.team_id AND r.id=e.resource_id JOIN team_versions v ON v.id=r.version_id
       WHERE t.workspace_id=$1 AND t.id<>$2 AND r.kind='employee-template' AND r.source=$3 AND r.resource_key=$4 AND v.version=$5

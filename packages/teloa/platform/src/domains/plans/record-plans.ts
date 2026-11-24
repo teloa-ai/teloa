@@ -177,6 +177,7 @@ export class RecordPlans {
     if (action === 'automatic') {
       const gate = await this.automaticGate(client, fact, route, history, owner.workspace.id)
       if (gate) return gate
+      if (route.reviewerRetiring) return optional('reviewer_unavailable')
     }
     if (action === 'backfill') {
       if (!route.enabled) throw new HttpError(409, 'plan_paused')

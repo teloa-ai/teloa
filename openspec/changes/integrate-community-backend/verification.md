@@ -529,3 +529,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R04 持续计划的承办员工 · 2026-11-24
 
 业务库版本 78 保存团队实例的计划交接。人工交办、条件触发和定时派活均从当前负责人读取，对原任务仍可核对原经办人。跨团队改派、过期版本和重复回执已分别实测。[操作、环境和结果](../migrate-workbench-interface/evidence/plan-handoffs.md)
+
+## R03、R06 员工退役 · 2026-11-24
+
+退役、计划负责人和复核职责、原对话与员工侧聊在真实平台与配对的 Node 上共同验收。[范围和结果](../migrate-workbench-interface/evidence/employee-retirement.md)

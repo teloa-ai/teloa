@@ -1,5 +1,5 @@
 import { planHandoffSchema } from './plan-handoffs.ts'
-import { employeeLifecycleSchema } from './employee-lifecycle.ts'
+import { employeeLifecycleSchema, employeeRetirementSchema } from './employee-lifecycle.ts'
 import { groupReplyDraftSchema } from './group-reply-drafts.ts'
 import type { PoolClient } from 'pg'
 import { externalWorkSchema } from './external-work.ts'
@@ -956,6 +956,7 @@ const migrations = [
   employeeProfileSchema,
   planHandoffSchema,
   employeeLifecycleSchema,
+  employeeRetirementSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

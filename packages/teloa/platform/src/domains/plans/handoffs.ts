@@ -53,7 +53,7 @@ async function saveHandoff(
   if (current.employee_id === input.employeeId) throw new HttpError(409, 'plan_assignee_unchanged')
   const next = (
     await c.query<{ status: string }>(
-      'SELECT status FROM team_employees WHERE id=$1 AND team_id=$2 FOR SHARE',
+      'SELECT status FROM team_employees WHERE id=$1 AND team_id=$2 AND retirement_request IS NULL FOR SHARE',
       [input.employeeId, team],
     )
   ).rows[0]

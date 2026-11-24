@@ -2,8 +2,10 @@ import {
   changeEmployeeStatus,
   type ChangeEmployeeStatus,
   type EmployeeLifecycle,
+  type EmployeeRetirementReview,
   type EmployeeStatusReceipt,
 } from '@teloa/protocol'
+import { EmployeeRetirementPanel } from './EmployeeRetirementPanel.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useLightDraft } from '../light-dialog-drafts.ts'
@@ -33,6 +35,8 @@ export function EmployeeLifecyclePanel({
   const path = '/api/teams/' + team + '/employees/' + employee + '/lifecycle'
   const scope = session + ':' + path
   const current = useBusinessRead<EmployeeLifecycle>(path, revision, true)
+  const retirementPath = '/api/teams/' + team + '/employees/' + employee + '/retirement'
+  const retirement = useBusinessRead<EmployeeRetirementReview>(retirementPath, revision, true)
   const write = useWorkbenchWrite(session, 'employee-lifecycle')
   const { pending, remember, storageError } = usePendingCommand(
     'teloa:pending-employee-lifecycle:' + scope,
@@ -86,9 +90,13 @@ export function EmployeeLifecyclePanel({
       ) : employeeState.status === 'retired' ? (
         <p>{t('roleLifecycle.retired')}</p>
       ) : (
-        <>
-          <p>{t('team.roster.status.' + employeeState.status)}</p>
-          <div className={css.buttons}>
+        <p>{t('team.roster.status.' + employeeState.status)}</p>
+      )}
+      <div className={css.buttons}>
+        {employeeState &&
+          employeeState.status !== 'retired' &&
+          (employeeState.status === 'active' ||
+            (retirement.data && !retirement.data.retirement)) && (
             <button
               type="button"
               disabled={write.busy || !!pending}
@@ -99,7 +107,18 @@ export function EmployeeLifecyclePanel({
             >
               {t(action === 'pause' ? 'roleLifecycle.pause' : 'roleLifecycle.resume')}
             </button>
-          </div>
+          )}
+        <EmployeeRetirementPanel
+          path={retirementPath}
+          session={session}
+          review={retirement.data}
+          error={retirement.error}
+          otherPending={write.busy || !!pending}
+          refresh={refresh}
+        />
+      </div>
+      {employeeState && employeeState.status !== 'retired' && (
+        <>
           {!pending && draft.action && (
             <form
               className={css.form}

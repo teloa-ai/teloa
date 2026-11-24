@@ -440,12 +440,14 @@ export class TeamAccess {
     }
     if (r.kind === 'employee-template') {
       const employee = (
-        await client.query<{ id: string; status: string }>(
-          'SELECT id,status FROM team_employees WHERE resource_id=$1 FOR UPDATE',
+        await client.query<{ id: string; status: string; retiring: boolean }>(
+          'SELECT id,status,retirement_request IS NOT NULL AS retiring FROM team_employees WHERE resource_id=$1 FOR UPDATE',
           [id],
         )
       ).rows[0]
       const status = enable ? 'active' : 'paused'
+      if (employee?.retiring && employee.status !== 'retired' && enable)
+        throw new HttpError(409, 'employee_retiring')
       if (employee?.status === 'retired' && enable) throw new HttpError(409, 'employee_retired')
       if (employee && employee.status !== 'retired' && employee.status !== status) {
         await client.query(

@@ -26,7 +26,7 @@ export async function candidates(
       'SELECT ' +
         memberColumns +
         ` FROM team_employees e JOIN visible_teams t ON t.id=e.team_id JOIN workspaces w ON w.id=t.workspace_id
-    WHERE w.id=$1 AND w.owner_id=$2 AND NOT t.is_example AND e.status<>'retired' AND ($3::uuid[] IS NULL OR e.id=ANY($3)) ORDER BY e.id` +
+    WHERE w.id=$1 AND w.owner_id=$2 AND NOT t.is_example AND e.status<>'retired' AND e.retirement_request IS NULL AND ($3::uuid[] IS NULL OR e.id=ANY($3)) ORDER BY e.id` +
         (ids ? ' FOR SHARE OF t,e' : ''),
       [owner.workspace.id, owner.userId, ids ?? null],
     )

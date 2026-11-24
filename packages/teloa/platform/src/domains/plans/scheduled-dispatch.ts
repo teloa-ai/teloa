@@ -47,7 +47,9 @@ export function dispatchScheduledWork(ctx: Context) {
             ? 'schedule_expired'
             : !route.activeEmployee
               ? 'assigned_employee_paused'
-              : null
+              : route.reviewerRetiring
+                ? 'reviewer_unavailable'
+                : null
     if (reason) {
       await client.query("UPDATE work_plan_occurrences SET state='skipped',reason=$2 WHERE id=$1", [
         row.id,

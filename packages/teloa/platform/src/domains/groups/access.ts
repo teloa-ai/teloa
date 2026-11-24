@@ -14,7 +14,7 @@ export const visibleGroups = `WITH visible_groups AS (
  FROM discussion_groups g LEFT JOIN LATERAL (
    SELECT m.joined_after FROM discussion_members m JOIN team_employees e ON e.id=m.employee_id
    JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=g.workspace_id AND NOT t.is_example
-   WHERE m.group_id=g.id AND m.employee_id=$3::uuid AND m.active
+   WHERE m.group_id=g.id AND m.employee_id=$3::uuid AND m.active AND e.status<>'retired'
  ) member ON true
  WHERE g.workspace_id=$1 AND g.owner_id=$2 AND ($3::uuid IS NULL OR member.joined_after IS NOT NULL)
 ), visible_messages AS (
@@ -39,7 +39,8 @@ export async function participants(client: PoolClient, owner: TeamScope, ids?: s
         participantColumns +
         ` FROM team_employees e JOIN visible_teams t ON t.id=e.team_id
     JOIN workspaces w ON w.id=t.workspace_id WHERE w.id=$1 AND w.owner_id=$2 AND NOT t.is_example
-    AND ($3::uuid[] IS NULL OR e.id=ANY($3::uuid[])) ORDER BY t.name,e.name,e.id`,
+    AND e.status<>'retired' AND e.retirement_request IS NULL AND ($3::uuid[] IS NULL OR e.id=ANY($3::uuid[])) ORDER BY t.name,e.name,e.id` +
+        (ids ? ' FOR SHARE OF e' : ''),
       [owner.workspace.id, owner.userId, ids ?? null],
     )
   ).rows

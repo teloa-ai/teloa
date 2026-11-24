@@ -27,7 +27,7 @@ export async function selection(
       environmentId: string | null
     }>(
       `SELECT EXISTS(SELECT 1 FROM directory_conversations listed WHERE listed.id=c.id) AS "canAssignFromMessage",
-       CASE WHEN d.conversation_id IS NOT NULL THEN jsonb_build_object('id',person.id,'name',person.name,'avatarKey',person.avatar_key,'available',EXISTS(SELECT 1 FROM active_employee_dialogues live WHERE live.conversation_id=d.conversation_id),'teamId',person.team_id,'projectId',d.project_id,'projectTitle',project.title) END AS employee, coalesce(p.revision,0) AS revision,employee.team_id IS NOT NULL AS fixed,coalesce(employee.team_id,p.team_id) AS "teamId",
+       CASE WHEN d.conversation_id IS NOT NULL THEN jsonb_build_object('id',person.id,'name',person.name,'avatarKey',person.avatar_key,'available',NOT EXISTS(SELECT 1 FROM employee_retirements retiring WHERE retiring.employee_id=person.id) AND EXISTS(SELECT 1 FROM active_employee_dialogues live WHERE live.conversation_id=d.conversation_id),'teamId',person.team_id,'projectId',d.project_id,'projectTitle',project.title) END AS employee, coalesce(p.revision,0) AS revision,employee.team_id IS NOT NULL AS fixed,coalesce(employee.team_id,p.team_id) AS "teamId",
      CASE WHEN employee.team_id IS NULL THEN p.environment_id ELSE employee.environment_id END AS "environmentId"
      FROM main_conversations c LEFT JOIN conversation_places p ON p.conversation_id=c.id
      LEFT JOIN employee_dialogues d ON d.conversation_id=c.id LEFT JOIN current_employee_profiles person ON person.id=d.employee_id LEFT JOIN projects project ON project.id=d.project_id

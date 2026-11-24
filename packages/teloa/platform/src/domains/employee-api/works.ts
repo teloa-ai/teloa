@@ -208,7 +208,7 @@ export class ExternalWorks {
   ) {
     const employee = (
       await client.query<{ teamId: string; versionId: string; active: boolean }>(
-        `SELECT e.team_id AS "teamId",g.version_id AS "versionId",(e.status='active' AND res.enabled AND res.version_id=g.version_id AND e.role_version_id IS NOT DISTINCT FROM g.role_version_id) AS active
+        `SELECT e.team_id AS "teamId",g.version_id AS "versionId",(e.status='active' AND e.retirement_request IS NULL AND res.enabled AND res.version_id=g.version_id AND e.role_version_id IS NOT DISTINCT FROM g.role_version_id) AS active
        FROM employee_api_grants g JOIN team_employees e ON e.id=g.employee_id JOIN team_resources res ON res.id=e.resource_id
        JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=$3 WHERE g.caller_id=$1 AND e.id=$2 FOR SHARE OF e,res`,
         [caller.id, input.employeeId, caller.workspace.id],

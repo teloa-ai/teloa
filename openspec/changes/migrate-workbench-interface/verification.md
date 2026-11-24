@@ -352,3 +352,7 @@ Firefox 从原搜索框进入群、指定员工、市场固定版本、团队资
 ## 对话首次进入与员工资料复核 · 2026-11-24
 
 从市场打开私人会话、等待原消息加载、复核期间开资料及固定任务引用均做了中断试验，13 个文件的 26 项通过。[对话入口](evidence/workbench-interrupted-actions.md#首次打开对话与历史加载) · [资料输入与撤权](evidence/workbench-interrupted-actions.md#资料复核时松开鼠标)
+
+## T06 从员工档案办理退役 · 2026-11-24
+
+按原界面核对员工的姓名、交接和在办执行，刷新后可继续核对同一退役请求。[Firefox 操作和 PostgreSQL 回执](evidence/employee-retirement.md)
