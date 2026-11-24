@@ -323,3 +323,51 @@ test(
     }
   },
 )
+
+test(
+  'loading the owner settings during a held click preserves the shortcuts action',
+  { timeout: 50000 },
+  async (t) => {
+    const f = await workbench(t)
+    const context = await f.device('Linux x86_64', 840, 'vi')
+    const gate = Promise.withResolvers()
+    await context.route('**/api/settings/display', async (route) => {
+      const response = await route.fetch()
+      await gate.promise
+      await route.fulfill({ response }).catch(() => {})
+    })
+    try {
+      const page = await f.visit(context)
+      const open = button(page, 'Chỉnh sửa phím tắt')
+      await open.scrollIntoViewIfNeeded()
+      const before = await open.boundingBox()
+      assert.ok(before)
+      await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+      await page.mouse.down()
+      gate.resolve()
+      await page.locator('#settings-content fieldset[aria-label]:not(:disabled)').waitFor()
+      await page.mouse.up()
+      await page
+        .getByRole('dialog', { name: 'Phím tắt', exact: true })
+        .getByRole('listitem')
+        .first()
+        .waitFor()
+      await page.keyboard.press('Escape')
+      const dialog = page.getByRole('dialog', { name: 'Phím tắt', exact: true })
+      await dialog.waitFor({ state: 'hidden' })
+      await open.scrollIntoViewIfNeeded()
+      const settled = await open.boundingBox()
+      await page.mouse.move(settled.x + settled.width / 2, settled.y + settled.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(2, 2, { steps: 4 })
+      await page.mouse.up()
+      assert.equal(await dialog.count(), 0)
+      await open.focus()
+      await page.keyboard.press('Enter')
+      await dialog.waitFor()
+    } finally {
+      gate.resolve()
+      await context.close()
+    }
+  },
+)

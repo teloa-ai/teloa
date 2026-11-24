@@ -55,6 +55,7 @@ export function ShortcutsRow({
   t,
   catalog,
 }: Pick<ReferenceProps, 't' | 'actions' | 'catalog'>) {
+  const pressedBounds = useRef<DOMRect | null>(null)
   const shortcut = catalog.find((row) => row.id === 'shortcuts.open')
   return (
     <div className={css.setting}>
@@ -72,6 +73,26 @@ export function ShortcutsRow({
           type="button"
           aria-label={t('view')}
           aria-keyshortcuts={shortcut?.aria}
+          onPointerDown={(event) => {
+            if (event.pointerType !== 'mouse' || !event.isPrimary || event.button !== 0) return
+            // Owner settings above this row can finish loading between mouse down and mouse up.
+            pressedBounds.current = event.currentTarget.getBoundingClientRect()
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }}
+          onPointerMove={(event) => {
+            const box = pressedBounds.current
+            if (!box || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+            if (
+              event.clientX < box.left ||
+              event.clientX >= box.right ||
+              event.clientY < box.top ||
+              event.clientY >= box.bottom
+            )
+              event.currentTarget.releasePointerCapture(event.pointerId)
+          }}
+          onLostPointerCapture={() => {
+            pressedBounds.current = null
+          }}
           onClick={() => {
             actions.open()
           }}

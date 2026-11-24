@@ -96,3 +96,7 @@ Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和�
 2026-11-24 运行 `pnpm test:community`，244 项中 243 项通过，1 项失败，跳过和取消均为 0。前次失败的助手小窗、检索菜单及 Android 语音用例均通过。
 
 唯一失败发生在 Node 采集用例初始化 PostgreSQL 测试容器时。Testcontainers 从 Docker 读取主机端口映射时报告 `No host port found for host IP`，当时尚未创建平台。相同提交单独重跑该用例，采集、重连、分块交付和防重复断言通过。整轮仍登记为有一项失败。[用例](../../../../tests/community/node-collection.test.mjs) · [夹具](../../../../tests/community/protocol-fixture.mjs)
+
+## `c12d28c1` 的社区回归
+
+2026-11-24 从该提交运行 `pnpm test:community`，246 项中 245 项通过，1 项失败，跳过和取消均为 0。前一轮失败的 PostgreSQL 采集用例在本轮通过。唯一失败出在十种语言的快捷键用例，越南语界面等待编辑面板超时。保持同一提交单独复跑，该用例通过。随后让设置在按住鼠标期间完成加载，在 Firefox 重现面板未打开的现象。修正后，快捷键文件的 5 项用例通过。[快捷键面板复验](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#在设置读取期间打开快捷键面板)
