@@ -20,7 +20,7 @@
 - 运行 `node --test tests/community/native-installation.test.mjs`。实际使用 pnpm 启动，私人助手运行固定 DSH，两支团队各用容器。私人助手与两支团队在重启后恢复各自身份和文件。另用不同的启动摘要、已经停止的安装分别核对，命令均拒绝给出当前版本。[原生入口](../../../../tests/community/native-installation.test.mjs) · [跨入口核对](../../../../tests/community/release-versions.mjs)
 - 第一次比较定位到一个已移除来源的 JavaScript 文件遗留在本机产物中。当前原生构建成功后按 TypeScript 的输出清单移除退役生成物。针对嵌套目录、符号链接及现用 Worker 包运行回归，两套安装随后重新生成上述清单。[编译产物回归](../../../../scripts/tests/community-build-output.test.mjs)
 
-这两套结果覆盖本机的默认服务版本、部分开箱操作和故障核对。服务器 Compose 的独立安装、正式开箱清单其余流程，以及 R09.4 的独立复验仍单独记录。Ubuntu CI 已接入相同的安装用例，本次没有远程运行回执。
+这两套结果覆盖本机的默认服务版本、部分开箱操作和故障核对。服务器 Compose 的独立安装与开箱操作有[单独验收记录](server-compose.md)。Ubuntu CI 已接入本机安装用例，此次本机核对没有远程 CI 回执。
 
 两套安装核对后，又用当前构建复跑了团队归档、独立复核、定稿自动发布及群聊侧聊的 6 个场景，均通过。[四项决定及正式依据](../design.md#团队交接发布和侧聊的四项补充)
 

@@ -575,3 +575,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R07 所选 Node 的本地模型 · 2026-11-24
 
 两个配对环境分别读取自己的 Ollama 清单。实测覆盖分页、改址冲突、迟到的回包、运行状态未知和离线读取保存地址。操作、原界面对照及仍需验收的模型管理动作见[S03 本地模型](../migrate-workbench-interface/evidence/local-model-environments.md)。
+
+## R09 服务器 Compose · 2026-11-24
+
+在有独立 Docker 服务的 Ubuntu arm64 安装上，从另一操作系统的浏览器完成首次设密、按同包建队、语音输入、私人助手对话、员工交办及第 1 版报告验收。[运行清单、测试条件与复验步骤](verification/server-compose.md)

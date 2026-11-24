@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { firefox } from 'playwright'
 import { isolatedCompose, until } from '../compose-project.mjs'
+import { firstTeamFromBundle } from './first-use.mjs'
 import { readRelease, verifyRelease } from '../release-versions.mjs'
 
 const { values } = parseArgs({
@@ -92,23 +93,17 @@ try {
     return route.abort()
   })
   const page = await context.newPage()
-  await page.goto(base)
-  await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
-  await page.getByLabel('部署初始化码', { exact: false }).fill(secret)
-  await page.getByLabel('密码', { exact: true }).fill('synthetic ' + randomUUID())
-  await page.getByRole('button', { name: '设置登录密码' }).click()
-  await page.getByRole('button', { name: '看看示例', exact: true }).click()
-  await page.locator('[data-dashboard]').waitFor()
-  const cards = await page.locator('[data-view-count]').allTextContents()
-  assert.deepEqual(cards, ['1', '1', '0'])
-  const get = async (path) => {
-    const response = await context.request.get(base + path)
-    assert.equal(response.status(), 200)
-    return response.json()
-  }
-  const info = await get(
-    '/api/team-examples/' + new URLSearchParams(new URL(page.url()).hash.slice(10)).get('team'),
-  )
+  const {
+    cards,
+    example: info,
+    get,
+  } = await firstTeamFromBundle({
+    page,
+    base,
+    setupCode: secret,
+    password: 'synthetic ' + randomUUID(),
+    teamName: '离线验收团队',
+  })
   await verifyRelease({
     args: ['--project', deploy.project],
     mode: 'compose',
@@ -120,11 +115,6 @@ try {
     readRelease(['--project', 'teloa-test-missing-' + randomUUID()]),
     /Expected one platform container/,
   )
-  await page.getByRole('link', { name: '从此包创建正式团队' }).click()
-  await page.getByRole('tab', { name: '准备团队' }).click()
-  await page.getByLabel('团队名称').fill('离线验收团队')
-  await page.getByRole('button', { name: '确认创建团队' }).click()
-  await page.getByRole('heading', { name: '离线验收团队' }).waitFor()
   const revisions = await pg(
     "SELECT count(*),count(DISTINCT version),count(DISTINCT digest),min(digest) FROM team_preparations WHERE mode='new-team'",
   )

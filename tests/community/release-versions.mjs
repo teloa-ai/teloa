@@ -19,8 +19,8 @@ const manifest = async (role) =>
     ),
   )
 
-export async function verifyRelease({ args, mode, base, get, evidence }) {
-  const report = await readRelease(args)
+export async function verifyRelease({ args, installed, mode, base, get, evidence }) {
+  const report = installed ?? (await readRelease(args))
   const { platform, node, worker } = report.components
   const { platform: live, targets } = await until(
     () => get('/api/deployment/components'),
