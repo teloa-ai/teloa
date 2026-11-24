@@ -185,6 +185,8 @@ test(
     await f.ctx.lifecycle.flush()
     const browser = await firefox.launch()
     t.after(() => browser.close())
+    const releasePrimary = Promise.withResolvers()
+    t.after(() => releasePrimary.resolve())
     async function login(width, hash) {
       const context = await browser.newContext({
         viewport: { width, height: 860 },
@@ -200,6 +202,12 @@ test(
       )
       const page = await context.newPage()
       page.setDefaultTimeout(13000)
+      if (hash === '#conversations') {
+        await page.route('**/conversations/assistant', async (route) => {
+          await releasePrimary.promise
+          await route.continue()
+        })
+      }
       await page.goto(f.base + '/' + hash)
       return page
     }
@@ -211,7 +219,17 @@ test(
       await panel.getByRole('button', { name: '添加对话', exact: true }).click()
       await panel.getByRole('button', { name: '新建分组', exact: true }).click()
     }
-    await create()
+    await panel.getByRole('button', { name: '添加对话', exact: true }).click()
+    const newFolder = panel.getByRole('button', { name: '新建分组', exact: true })
+    await newFolder.waitFor()
+    const pressedMenu = await newFolder.elementHandle()
+    releasePrimary.resolve()
+    await panel.getByRole('button', { name: '找回侧聊', exact: true }).waitFor()
+    assert.ok(
+      await pressedMenu.evaluate((button) => button.isConnected),
+      'opening the initial conversation removed the open folder menu',
+    )
+    await newFolder.click()
     await dialog.getByRole('textbox').fill('本周工作')
     await desktop.keyboard.press('Escape')
     await create()

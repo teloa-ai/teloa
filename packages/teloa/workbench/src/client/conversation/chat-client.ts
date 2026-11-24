@@ -36,7 +36,20 @@ function hashConversation() {
   return id && /^[0-9a-f-]{36}$/i.test(id) ? id : undefined
 }
 export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: boolean) {
-  const [id, setId] = useState<string>()
+  const [selection, setSelection] = useState<{ id?: string; generation: number }>({ generation: 0 })
+  const { id } = selection
+  function setId(next?: string) {
+    // Resolving the initial conversation must preserve an already open directory menu.
+    // Leaving an established conversation resets its side chats and other local controls.
+    setSelection((previous) =>
+      previous.id === next
+        ? previous
+        : {
+            ...(next && { id: next }),
+            generation: previous.generation + (previous.id ? 1 : 0),
+          },
+    )
+  }
   const [directoryRevision, refreshDirectory] = useState(0)
   const [messages, setMessages] = useState<VisibleMessage[]>([])
   const [historyReady, setHistoryReady] = useState(false)
@@ -427,6 +440,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   }
   return {
     id,
+    generation: selection.generation,
     directoryRevision,
     archived,
     workRevision: placeRevision,

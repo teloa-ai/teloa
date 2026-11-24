@@ -142,6 +142,8 @@ test(
       await screen.unroute(directoryRead)
     }
     assert.equal(new URL(screen.url()).search, '')
+    await screen.locator('header').getByRole('heading', { name: me.name, exact: true }).waitFor()
+    await screen.locator('[data-composer-input]').waitFor()
     assert.deepEqual(
       urls.filter(([m, u]) => m === 'POST' && u.endsWith('/dialogues')).map(([, u]) => u),
       ['/api/teams/' + a.id + '/employees/' + me.id + '/dialogues'],

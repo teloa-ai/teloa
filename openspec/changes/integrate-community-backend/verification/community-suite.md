@@ -48,3 +48,7 @@ Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和�
 2026-11-24 以该提交的 Git 归档重建平台、Node 和 Worker 镜像。本机 pnpm 和本机 Compose 安装 2/2 通过。断网、无目录缓存的浏览器首启读到随附示例的 3 条记录；正式团队的业务记录和来源绑定均为 0，浏览器对外请求为 0。
 
 安装结束后，以同一检出运行全部 123 个常规测试文件，205/205 通过，失败、取消及跳过均为 0。本轮包含新增的原硬件、语音和 IM 设置入口；员工档案中的独立电脑入口在后续提交中验收。[设置入口](../../migrate-workbench-interface/evidence/optional-messaging-settings.md) · [员工档案电脑](../../migrate-workbench-interface/evidence/employee-device-entries.md)
+
+## `969900d5` 的安装与两个浏览器失败
+
+两项正式安装通过。无缓存断网首启得到 3 条示例记录，正式团队记录、来源绑定及浏览器外部请求均为 0。随后同一检出的 125 个常规测试文件共 221 项，219 项通过，2 项失败，跳过 0。其一是打开「新建分组」时初始对话的响应使菜单卸载，已用延迟响应稳定复现。其二是员工电脑测试在对话地址改变后立即导航，Firefox 报一个侧栏组件未载入。分别修复目录状态和测试的实际页面验收后，六个相关文件的 9 项全部通过。[分组菜单](../../migrate-workbench-interface/evidence/dialogue-folders.md#初次打开对话时保留目录菜单) · [电脑进入原员工对话](../../migrate-workbench-interface/evidence/employee-device-entries.md#电脑页在点对话时重新获得焦点)

@@ -12,3 +12,7 @@
 平台从 `GET /api/work/dialogue-folders` 提供目录版本和分类计数。分组变更提交到 `POST /api/work/dialogue-folders/changes`，同号同意图重试返回已保存的回执。分组归属随对话目录及群列表返回。用例使用临时 PostgreSQL、正常平台 HTTP 入口和独立的 Firefox 登录会话。[目录与浏览器用例](../../../../tests/community/dialogue-folders.test.mjs)
 
 运行 `pnpm test:conversation-directory` 通过 4 项。相邻回归起初发现有浏览器仍保持订阅时，平台停止偶尔会在解绑监听器时报错。订阅现在保留注册时的事件源，并在停止期间关闭连接。员工交办、群侧聊、六标签页和平台停止回归共通过 9 项。[停机用例](../../../../tests/community/platform-stop.test.mjs) · [六标签页用例](../../../../tests/community/workbench-chat.test.mjs)
+
+## 初次打开对话时保留目录菜单
+
+Firefox 延迟返回助手主对话，先在目录展开「添加对话」，再让平台返回该对话。修复前「新建分组」随目录一起卸载，修复后同一个按钮能继续新建、保存和跨设备查看分组。已选对话之间切换仍会清空侧聊窗口的临时状态，各自的选段和历史按原对话重新取得。[浏览器操作](../../../../tests/community/dialogue-folders.test.mjs) · [原对话的侧聊](../../../../tests/community/side-chats-browser.test.mjs)

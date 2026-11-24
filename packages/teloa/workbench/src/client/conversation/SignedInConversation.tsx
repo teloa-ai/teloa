@@ -98,7 +98,7 @@ export default function SignedInConversation({
   }
   return (
     <SideConversations
-      key={owner.sessionId + ':' + (chat.id ?? '')}
+      key={owner.sessionId + ':' + chat.generation}
       session={owner.sessionId}
       parent={chat.id}
       access={
