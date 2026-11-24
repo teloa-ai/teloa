@@ -28,7 +28,18 @@ for (const mobile of [false, true]) {
       const { id } = await f.json('POST', '/conversations/assistant', {}),
         second = await f.json('POST', '/conversations', {})
       const pair = await f.ctx.nodes.registry.provisionDefault(publicIdentity(f.journal.key))
-      const live = Boolean(process.env.TELOA_TEST_SPEECH_DIR && process.env.TELOA_TEST_SPEECH_WAV)
+      const numberedWave = process.env.TELOA_TEST_SPEECH_NUMBER_WAV
+      const sample = numberedWave || process.env.TELOA_TEST_SPEECH_WAV
+      const live = Boolean(process.env.TELOA_TEST_SPEECH_DIR && sample)
+      const numbered = Boolean(numberedWave) || !live
+      const number742 =
+        /\b(?:742|7[\s-]+4[\s-]+2|seven[\s-]+four[\s-]+two|seven hundred(?: and)? forty[ -]two)\b/i
+      function checkDictation(draft, prefix) {
+        assert.ok(draft.startsWith(prefix), 'dictation retained the original typed words')
+        const words = draft.slice(prefix.length).trim()
+        assert.match(words, /before Friday/i)
+        assert.match(words, numbered ? number742 : /quarterly report/i)
+      }
       const real = live ? localSpeech(resolve(process.env.TELOA_TEST_SPEECH_DIR)) : undefined
       let prepared = true,
         transcribed = 0
@@ -51,7 +62,7 @@ for (const mobile of [false, true]) {
             assert.ok(bytes.length > 16000 && bytes.subarray(44).some(Boolean))
             return real
               ? real.transcribe(bytes, signal)
-              : 'Please review the quarterly report before Friday.'
+              : 'Please review ticket number 742 before Friday.'
           },
           async close() {
             await real?.close()
@@ -121,7 +132,7 @@ for (const mobile of [false, true]) {
         page.on('pageerror', (e) => errors.push(e.message))
         await page.addInitScript(
           syntheticMicrophone,
-          live ? (await readFile(process.env.TELOA_TEST_SPEECH_WAV)).toString('base64') : null,
+          live ? (await readFile(sample)).toString('base64') : null,
         )
         const login = await context.request.post(f.base + '/api/session/login', {
           data: { password: 'synthetic owner' },
@@ -228,20 +239,21 @@ for (const mobile of [false, true]) {
         await page.waitForFunction(() => globalThis.voiceTest.delivered())
         await button(stop).click()
         await page.getByText(saved, { exact: true }).waitFor()
-        assert.match(
-          await input.innerText(),
-          /Also typed while recording\s+Please review the quarterly report before Friday/i,
-        )
+        const draft = await input.innerText()
+        checkDictation(draft, 'Also typed while recording')
         assert.equal(transcribed, 1)
         assert.deepEqual((await f.json('GET', '/conversations/' + id + '/messages')).messages, [])
-        await input.fill('Reviewed text from the owner')
+        const corrected = numbered
+          ? draft.replace(number742, '743').replace(/\s+/gu, ' ').trim()
+          : 'Reviewed text from the owner'
+        await input.fill(corrected)
         await button(send).click()
         await page.getByText('Confirmed typed message', { exact: true }).waitFor()
         assert.deepEqual(
           (await f.json('GET', '/conversations/' + id + '/messages')).messages.map(
             (row) => row.body,
           ),
-          ['Reviewed text from the owner', 'Confirmed typed message'],
+          [corrected, 'Confirmed typed message'],
         )
         assert.equal(
           (await f.ctx.database.pool.query('SELECT count(*)::int AS count FROM execution_files'))
@@ -269,10 +281,7 @@ for (const mobile of [false, true]) {
           assert.equal(await input.innerText(), 'Separate conversation draft')
           await page.goto(f.base + '/#conversation=' + id)
           await page.locator('[data-conversation-session="' + id + '"]').waitFor()
-          assert.match(
-            await input.innerText(),
-            /Primary draft from before opening settings\s+Please review the quarterly report/i,
-          )
+          checkDictation(await input.innerText(), 'Primary draft from before opening settings')
           assert.equal(
             (await f.json('GET', '/conversations/' + id + '/messages')).messages.length,
             2,

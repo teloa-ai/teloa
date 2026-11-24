@@ -246,6 +246,25 @@ test(
           m.body.includes('chosen-quote'),
         ),
       )
+      await button(side.locator('[data-role=assistant]'), '带回主聊').press('Enter')
+      await side.getByLabel('选中要使用的原文').evaluate((field) => {
+        const selected = 'explanation.'
+        const offset = field.value.indexOf(selected)
+        if (offset < 0) throw Error('original side answer unavailable')
+        field.focus()
+        field.setSelectionRange(offset, offset + selected.length)
+        field.dispatchEvent(new Event('select', { bubbles: true }))
+      })
+      await button(side, '带回主聊').click()
+      await side.getByText('选段已带回主聊。', { exact: true }).waitFor()
+      const returned = (await f.json('GET', f.root + '/messages')).messages.map((row) => row.body)
+      assert.equal(returned.filter((text) => text === 'explanation.').length, 1)
+      assert.ok(
+        returned.every(
+          (text) => !text.includes('chosen-quote') && !text.includes('A private explanation.'),
+        ),
+      )
+      assert.equal(questions.length, 1)
       assert.deepEqual(errors, [])
       t.diagnostic(
         'Six Firefox tabs, one shared SSE. Platform test process RSS growth ' +
