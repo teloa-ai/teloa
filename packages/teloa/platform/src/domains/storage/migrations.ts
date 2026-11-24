@@ -1,3 +1,4 @@
+import { conversationPlansSchema } from './conversation-plans.ts'
 import { conversationAttachmentsSchema } from './conversation-attachments.ts'
 import { dialogueMaterialSourceSchema } from './dialogue-material-sources.ts'
 import { planHandoffSchema } from './plan-handoffs.ts'
@@ -965,6 +966,7 @@ const migrations = [
   `ALTER TABLE node_bindings ADD COLUMN local_model_origin text,
      ADD COLUMN local_model_revision integer NOT NULL DEFAULT 0 CHECK (local_model_revision >= 0);`,
   conversationAttachmentsSchema,
+  conversationPlansSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

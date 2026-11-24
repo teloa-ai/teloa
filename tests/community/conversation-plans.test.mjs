@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+import { teamTurnWorker } from './background/team-turn-worker.mjs'
+import { conversationPlansSchema } from '../../packages/teloa/platform/lib/domains/storage/conversation-plans.js'
+import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { until } from './compose-project.mjs'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { schedulePackage } from './schedule-package-fixture.mjs'
+
+test(
+  'the original conversation links only explicitly adopted plan instances and opens the same team and plan after a lost receipt or Node disconnect',
+  { timeout: 150000 },
+  async (t) => {
+    const f = await protocolFixture(t)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const source = schedulePackage('30 9 * * *')
+    const manifest = JSON.parse(source.document)
+    const ref = (kind) => {
+      const { source, key, version } = manifest.resources.find((r) => r.kind === kind)
+      return { source, key, version, kind }
+    }
+    const first = await recordTeam(f.json, '第一编辑组', source)
+    const second = await recordTeam(f.json, '第二编辑组', {
+      kind: 'file',
+      document: JSON.stringify({
+        ...manifest,
+        key: 'editors',
+        resources: manifest.resources.filter((r) => r.kind !== 'plan'),
+      }),
+    })
+    const firstId = first.resources.find((r) => r.resource.kind === 'plan').id
+    const peer = new TeloaNode(f.journal, f.pairing, async () => source.document)
+    const ready = Promise.withResolvers(),
+      connection = peer.connect(f.endpoint, ready.resolve)
+    f.closePeers(async () => {
+      await peer.stop()
+      await connection
+    })
+    await ready.promise
+    const { id } = await f.json('POST', '/conversations/assistant', {})
+    const other = await f.json('POST', '/conversations', {})
+    const job = await f.json('POST', '/conversations/' + id + '/messages', {
+      requestId: randomUUID(),
+      text: '起草一份定时简报定义',
+    })
+    const message = (
+      await until(
+        () => f.json('GET', '/conversations/' + id + '/messages'),
+        (v) => v.messages.some((m) => m.id === job.replyMessageId),
+        'the original confirmed reply',
+      )
+    ).messages.find((m) => m.id === job.replyMessageId)
+    const path = '/conversations/' + id + '/plan-cards'
+    assert.equal((await f.api('GET', path, undefined, '')).status, 401)
+    assert.equal((await f.api('GET', path + '?asEmployee=' + randomUUID())).status, 403)
+    assert.equal((await f.api('GET', '/conversations/' + randomUUID() + '/plan-cards')).status, 404)
+    assert.deepEqual((await f.json('GET', path)).items, [])
+    const create = async (target) => {
+      const d = await f.json('POST', '/api/resource-drafts', {
+        requestId: randomUUID(),
+        origin: 'home',
+        teamId: target,
+        title: '同一份简报',
+        source: {
+          kind: 'assistant-message',
+          conversationId: id,
+          messageId: message.id,
+          start: 0,
+          end: source.document.length,
+          digest: sha256(source.document),
+        },
+      })
+      return '/api/resource-drafts/' + d.id
+    }
+    const adopt = async (draft, refs) => {
+      const preview = await f.json('POST', draft + '/preview', {
+        expectedRevision: 1,
+        selected: refs,
+      })
+      const body = {
+        requestId: randomUUID(),
+        expectedRevision: 1,
+        previewDigest: preview.previewDigest,
+        selected: refs,
+        createAnother: false,
+      }
+      const [one, two] = await Promise.all([
+        f.json('POST', draft + '/adopt', body),
+        f.json('POST', draft + '/adopt', body),
+      ])
+      assert.deepEqual(one, two)
+    }
+    await adopt(await create(first.id), [ref('task-template')])
+    assert.deepEqual(
+      (await f.json('GET', path)).items,
+      [],
+      'another selection from the package does not link its existing plan',
+    )
+    const pending = await create(first.id)
+    assert.deepEqual((await f.json('GET', path)).items, [])
+    await adopt(pending, [ref('plan')])
+    await adopt(await create(first.id), [ref('plan')])
+    assert.deepEqual(
+      (await f.json('GET', path)).items.map((r) => [r.id, r.messageId, r.state]),
+      [[firstId, message.id, 'paused']],
+    )
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 1320, height: 860 },
+    })
+    await context.request.post(f.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    const page = await context.newPage()
+    const original = f.base + '/#conversation=' + id
+    await page.goto(original)
+    const clock = page.locator('[data-conversation-plan-clock]')
+    const originalCard = page.locator('[data-plan-id="' + firstId + '"]')
+    await originalCard.getByRole('button', { name: '打开持续计划「定时简报」' }).waitFor()
+    assert.equal(await originalCard.getByText('独立任务', { exact: true }).count(), 1)
+    await originalCard.getByText('每天 09:30 · 时区待设置', { exact: true }).waitFor()
+    await clock.click()
+    await page.waitForURL((url) => url.hash.includes('item=' + firstId))
+    await page.getByRole('heading', { name: '定时简报', exact: true }).waitFor()
+    await page.goBack()
+    await clock.waitFor()
+    await adopt(await create(second.id), [ref('plan')])
+    const rows = (await f.json('GET', path)).items
+    assert.equal(rows.length, 2)
+    const secondId = rows.find((r) => r.teamId === second.id).id
+    assert.notEqual(firstId, secondId)
+    assert.ok(
+      rows.every(
+        (r) => r.messageId === message.id && r.title === '定时简报' && r.state === 'paused',
+      ),
+    )
+    const a = await f.json('GET', path + '?limit=1')
+    const b = await f.json('GET', path + '?limit=1&after=' + a.next)
+    assert.deepEqual(
+      [a.items[0].id, b.items[0].id],
+      rows.map((r) => r.id),
+    )
+    assert.equal(b.next, null)
+    assert.equal(
+      (await f.api('GET', '/conversations/' + other.id + '/plan-cards?after=' + a.next)).status,
+      409,
+    )
+    assert.deepEqual((await f.json('GET', '/conversations/' + other.id + '/plan-cards')).items, [])
+    // Recreate the new relation in a rolled-back transaction representing a previous installation.
+    const client = await f.ctx.database.pool.connect()
+    try {
+      await client.query('BEGIN')
+      await client.query('DROP TABLE conversation_plan_sources')
+      await client.query(conversationPlansSchema)
+      const proven = await client.query(
+        'SELECT plan_id FROM conversation_plan_sources WHERE message_id=$1',
+        [message.id],
+      )
+      assert.deepEqual(
+        proven.rows.map((row) => row.plan_id),
+        [secondId],
+        'the old preparation proves only the newly created root',
+      )
+    } finally {
+      await client.query('ROLLBACK')
+      client.release()
+    }
+    await peer.stop()
+    await connection
+    await page.reload()
+    await page.getByRole('button', { name: '查看持续计划（2）' }).click()
+    const chooser = page.getByRole('dialog', { name: '查看持续计划（2）' })
+    await chooser.getByRole('button', { name: /第二编辑组/ }).waitFor()
+    if (process.env.TELOA_PLAN_CARD_SCREEN) {
+      await mkdir(process.env.TELOA_PLAN_CARD_SCREEN, { recursive: true })
+      await page.evaluate(() => globalThis.document.fonts.ready.then(() => undefined))
+      await originalCard.screenshot({
+        path: resolve(process.env.TELOA_PLAN_CARD_SCREEN, 'current-conversation-plan.png'),
+      })
+      await chooser.screenshot({
+        path: resolve(process.env.TELOA_PLAN_CARD_SCREEN, 'current-conversation-plan-menu.png'),
+      })
+    }
+    await page.keyboard.press('Escape')
+    assert.equal(await chooser.count(), 0)
+    assert.equal(await clock.evaluate((el) => el === el.ownerDocument.activeElement), true)
+    await clock.press('Enter')
+    await chooser.getByRole('button', { name: /第二编辑组/ }).click()
+    await page.waitForURL(
+      (url) => url.hash.includes('team=' + second.id) && url.hash.includes('item=' + secondId),
+    )
+    await page.goto(original)
+    await page.locator('[data-plan-id="' + secondId + '"] button').click()
+    await page.waitForURL((url) => url.hash.includes('item=' + secondId))
+    const employee = await activateTeamEmployee(f.json, first, f.endpoint)
+    f.closePeers(() => employee.peer.stop())
+    const worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
+    f.closePeers(() => worker.close())
+    const root = '/api/teams/' + first.id
+    await f.json('PUT', root + '/resources/' + firstId + '/enabled', {
+      enabled: true,
+      timezone: 'Asia/Tokyo',
+    })
+    const schedule = await until(
+      () => f.json('GET', root + '/plans/' + firstId + '/schedule'),
+      (s) => s.state === 'scheduled',
+      'the confirmed next occurrence',
+    )
+    await page.goto(original)
+    await originalCard.getByText('每天 09:30 · Asia/Tokyo', { exact: true }).waitFor()
+    await originalCard.locator('time[datetime="' + schedule.nextAt + '"]').waitFor()
+    await f.json('POST', root + '/lifecycle', {
+      requestId: randomUUID(),
+      action: 'archive',
+      expectedRevision: 0,
+    })
+    await originalCard.getByText(/团队已归档/).waitFor()
+    assert.equal(await originalCard.locator('time').count(), 0)
+    await clock.click()
+    await page.waitForURL((url) => url.hash.includes('item=' + secondId))
+    await page.goto(f.base + '/#conversation=' + other.id)
+    await page.locator('[data-conversation-session="' + other.id + '"]').waitFor()
+    assert.equal(await clock.count(), 0)
+    assert.equal(await page.locator('[data-plan-id]').count(), 0)
+  },
+)

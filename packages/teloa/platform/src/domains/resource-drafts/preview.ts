@@ -94,6 +94,24 @@ export async function adoptDraft(
       bundle,
       false,
     )
+    if (row.originConversationId) {
+      const selected =
+        target.mode === 'add-resources' ? target.selected : bundle.parsed.manifest.resources
+      const plans = selected.filter((resource) => resource.kind === 'plan').map(reference)
+      if (plans.length) {
+        await c.query(
+          `INSERT INTO conversation_plan_sources(message_id,plan_id)
+           SELECT m.id,r.id FROM team_resource_draft_editions e
+           JOIN conversation_messages m ON m.id=(e.source->>'messageId')::uuid AND m.conversation_id=$2 AND m.role='assistant'
+           CROSS JOIN jsonb_to_recordset($4::jsonb) selected(source text,key text,version text)
+           JOIN team_resources r ON r.team_id=$3 AND r.kind='plan' AND (r.source,r.resource_key)=(selected.source,selected.key)
+           JOIN team_versions v ON v.id=r.version_id AND v.version=selected.version
+           WHERE e.draft_id=$1 AND e.revision=1 AND e.source->>'kind'='assistant-message'
+           ON CONFLICT(message_id,plan_id) DO NOTHING`,
+          [id, row.originConversationId, prepared.teamId, JSON.stringify(plans)],
+        )
+      }
+    }
     await c.query(
       `UPDATE team_resource_drafts SET status='adopted',adopted_team=$2,preparation_id=$3,revision=revision+1,
       updated_at=clock_timestamp() WHERE id=$1`,

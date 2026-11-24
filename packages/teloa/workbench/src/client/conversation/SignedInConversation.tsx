@@ -1,3 +1,4 @@
+import { ConversationPlanClock, useConversationPlans } from './ConversationPlanCard.tsx'
 import { lazy, Suspense, useEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ConversationOptions } from '../diagnostics/ConversationOptions.tsx'
@@ -88,6 +89,11 @@ export default function SignedInConversation({
       document.querySelector<HTMLButtonElement>('[data-environment-panel-toggle]')?.focus()
     }
   }, [overviewActive, room, closeFiles])
+  const relatedPlans = useConversationPlans(
+    home ? undefined : chat.id,
+    owner.sessionId,
+    chat.workRevision,
+  )
   const actor = chat.place.data?.employee
   const [kind, setKind] = useState<'assistant' | 'employee'>('assistant')
   useEffect(() => {
@@ -139,6 +145,7 @@ export default function SignedInConversation({
           headerActions &&
           createPortal(
             <>
+              <ConversationPlanClock key={chat.id} plans={relatedPlans.plans} />
               <OverviewEntry room={room} active={overviewActive} open={openOverview} />
               <ConversationOptions
                 key={chat.id}
@@ -185,6 +192,7 @@ export default function SignedInConversation({
           <div className={css.nativeConversation}>
             <ConversationPane
               chat={chat}
+              planCards={relatedPlans.byMessage}
               locationRevision={locationRevision}
               home={home}
               openConversation={openConversation}

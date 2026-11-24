@@ -47,6 +47,7 @@
     "conversation/approval/ApprovalPanel.tsx",
     "conversation/DialogueAssignment.tsx",
     "conversation/DialogueTaskCards.tsx",
+    "conversation/ConversationPlanCard.tsx",
     "conversation/overview/OverviewEntry.tsx",
     "conversation/overview/ConversationOverview.tsx",
     "conversation/overview/WorkArtifactCard.tsx",

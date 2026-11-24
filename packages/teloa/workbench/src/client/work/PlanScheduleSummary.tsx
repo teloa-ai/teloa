@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
-import type { PlanDirectoryRow, PlanScheduleSummary as Schedule } from '@teloa/protocol'
-import { useBusinessRead } from '../business/read.tsx'
+import type { PlanDirectoryRow } from '@teloa/protocol'
+import { usePlanSchedule } from './use-plan-schedule.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { directoryLink } from './directory-route.ts'
 import { occurrenceStatusLabel } from './PlanScheduleHistory.tsx'
@@ -27,25 +26,11 @@ export function PlanScheduleSummary({
   plan: PlanDirectoryRow
   revision: number
 }) {
-  const { t, dateTime } = useI18n(),
-    [attempt, setAttempt] = useState(0)
-  const { data, error } = useBusinessRead<Schedule>(
+  const { t, dateTime } = useI18n()
+  const { data, error, retry } = usePlanSchedule(
     '/api/teams/' + plan.teamId + '/plans/' + plan.id + '/schedule',
-    revision + attempt,
+    revision,
   )
-  useEffect(() => {
-    if (!data || !['scheduled', 'pending', 'unverified', 'no-next'].includes(data.state)) return
-    const interval = data.nextAt
-      ? Date.parse(data.nextAt) - Date.parse(data.asOf) + 100
-      : data.state === 'pending'
-        ? 3000
-        : 30000
-    const timer = window.setTimeout(
-      () => setAttempt((n) => n + 1),
-      Math.max(1000, Math.min(300000, interval)),
-    )
-    return () => window.clearTimeout(timer)
-  }, [data])
   const stamp = (at: string, zone: string) =>
     dateTime(at, {
       year: 'numeric',
@@ -66,7 +51,7 @@ export function PlanScheduleSummary({
       {error && (
         <p role="alert" className={summary.error}>
           {error}
-          <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" onClick={retry}>
             {t('plan.schedule.retry')}
           </button>
         </p>

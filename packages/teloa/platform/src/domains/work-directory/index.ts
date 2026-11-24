@@ -13,6 +13,7 @@ import type { TeamScope } from '../teams/index.ts'
 import { plans, tasks } from './queries.ts'
 import { mountTeamDirectory } from './team-directory.ts'
 import { mountEmployeeActivity } from './employee-activity.ts'
+import { mountConversationPlans } from './conversation-plans.ts'
 import { mountConversationOverview } from './conversation-overview.ts'
 import { readWorkHome } from './home.ts'
 
@@ -113,6 +114,7 @@ export const workDirectoryPlugin = {
   apply(ctx: Context) {
     mountTeamDirectory(ctx)
     mountConversationOverview(ctx)
+    mountConversationPlans(ctx)
     mountEmployeeActivity(ctx)
     ctx.http.route(ctx, 'GET', '/api/work/home', async ({ request }) =>
       readWorkHome(ctx.database, await ctx.identity.require(request)),

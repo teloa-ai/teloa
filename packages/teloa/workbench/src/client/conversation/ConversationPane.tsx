@@ -1,9 +1,10 @@
+import { ConversationPlanCard } from './ConversationPlanCard.tsx'
 import { useDialogueTaskCards, DialogueTaskCardView } from './DialogueTaskCards.tsx'
 import { useDialogueMaterialSources } from './DialogueMaterialSources.tsx'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import type { ConversationPlace, VisibleMessage } from '@teloa/protocol'
+import type { ConversationPlace, DialoguePlanCard, VisibleMessage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { DialogueAssignment } from './DialogueAssignment.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
@@ -100,12 +101,14 @@ function Row({
 }
 export function ConversationPane({
   chat,
+  planCards,
   locationRevision,
   home,
   briefing,
   openConversation,
 }: {
   locationRevision: number
+  planCards: Map<string, DialoguePlanCard[]>
   chat: ReturnType<typeof useWorkbenchChat>
   home: boolean
   briefing: ReactNode
@@ -336,6 +339,13 @@ export function ConversationPane({
                                 />
                               )}
                             </QuoteRegion>
+                            {planCards.get(item.id)?.map((plan) => (
+                              <ConversationPlanCard
+                                key={plan.id}
+                                plan={plan}
+                                revision={chat.workRevision}
+                              />
+                            ))}
                             {taskCards.get(item.id)?.map((card) => (
                               <DialogueTaskCardView key={card.id} card={card} />
                             ))}
