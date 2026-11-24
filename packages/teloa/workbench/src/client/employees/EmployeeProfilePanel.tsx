@@ -1,8 +1,13 @@
-import { useState } from 'react'
-import { MoreHorizontal, Pencil } from 'lucide-react'
-import { EmployeeProfileHistoryPanel } from './EmployeeProfileHistoryPanel.tsx'
-import type { EmployeeProfile } from '@teloa/protocol'
+import { useId, useState } from 'react'
+import { Check, Info, Link2, MessageCircle, MoreHorizontal, Pencil, Phone } from 'lucide-react'
+import { EmployeeActivity } from './EmployeeActivity.tsx'
+import { EmployeeGroupInvite } from './EmployeeGroupInvite.tsx'
+import { EmployeeCapabilities, type EmployeeConfiguration } from './EmployeeCapabilities.tsx'
+import { useRouteQuery } from '../route-query.ts'
+import type { DirectoryEmployeeCard, EmployeeProfile, WorkDirectoryPage } from '@teloa/protocol'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
+import { StatusLabel } from '../StatusLabel.tsx'
+import { writeClipboard } from '../conversation/primitives/clipboard.ts'
 import { EmployeeChatButton } from '../conversation/EmployeeChatButton.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -11,18 +16,14 @@ import { EmployeeProfileEditor } from './EmployeeProfileEditor.tsx'
 import css from '../TeamPage.module.css'
 
 export function EmployeeProfilePanel({
-  employee,
-  team,
-  teamName,
+  context,
   session,
   revision,
   refresh,
   editable,
   example,
 }: {
-  employee: string
-  team: string
-  teamName: string
+  context: EmployeeConfiguration
   session: string
   revision: number
   refresh: () => void
@@ -30,22 +31,82 @@ export function EmployeeProfilePanel({
   example: boolean
 }) {
   const { t } = useI18n(),
-    [open, setOpen] = useState(false),
-    [editing, setEditing] = useState(false)
+    route = useRouteQuery('employees'),
+    prefix = useId()
+  const team = context.team.id,
+    teamName = context.team.name,
+    employee = context.person.id
+  const tabs = ['work', 'collaboration', 'capabilities'] as const
+  type Tab = (typeof tabs)[number]
+  const current = tabs.find((value) => value === route.get('profile'))
+  const open = !!current
+  const [editing, setEditing] = useState(false),
+    [inviting, setInviting] = useState(false)
+  function choose(tab: Tab | null, replace = false) {
+    const params = new URLSearchParams(route)
+    if (tab) params.set('profile', tab)
+    else params.delete('profile')
+    const next = '#employees?' + params
+    if (next === location.hash) return
+    if (!replace) {
+      location.hash = next
+      return
+    }
+    const oldURL = location.href
+    history.replaceState(history.state, '', next)
+    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }))
+  }
+  function close() {
+    setEditing(false)
+    setInviting(false)
+    choose(null, true)
+  }
+  const [linkState, setLinkState] = useState<{ href: string; copied: boolean }>()
+  const link = new URL(location.pathname, location.origin)
+  link.hash = 'employees?' + new URLSearchParams({ team, employee, profile: current ?? 'work' })
+  const activeLink = linkState?.href === link.href ? linkState : undefined
+  const status = context.person.status
+  const editableGroups = editable && !context.team.archivedAt
   const path = '/api/teams/' + team + '/employees/' + employee + '/profile'
   const { data, error } = useBusinessRead<EmployeeProfile>(open ? path : null, revision, true)
+  const directory =
+    '/api/work/team-directory?' +
+    new URLSearchParams({
+      view: 'employees',
+      team,
+      employee,
+      state: context.team.archivedAt ? 'archived' : 'active',
+    })
+  const card = useBusinessRead<WorkDirectoryPage<DirectoryEmployeeCard>>(
+    open ? directory : null,
+    revision,
+  )
+  const today = card.data?.items[0]
+
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)}>
+      <button type="button" onClick={() => choose('work')}>
         {t('group.grant.openProfile')}
       </button>
       {open && (
         <RoleProfileDrawer
           title={data?.name ?? t('team.profile.title')}
-          close={() => {
-            setEditing(false)
-            setOpen(false)
-          }}
+          close={close}
+          headerActions={
+            <button
+              type="button"
+              aria-label={t(
+                activeLink?.copied ? 'employeeProfile.copied' : 'employeeProfile.copyLink',
+              )}
+              title={t('employeeProfile.copyLink')}
+              onClick={async () => {
+                const href = link.href
+                setLinkState({ href, copied: await writeClipboard(href) })
+              }}
+            >
+              {activeLink?.copied ? <Check size={17} /> : <Link2 size={17} />}
+            </button>
+          }
         >
           {data ? (
             <div className={css.homepage}>
@@ -53,7 +114,38 @@ export function EmployeeProfilePanel({
                 <div className={css.identityHero}>
                   <EmployeeAvatar avatarKey={data.avatarKey ?? undefined} size="xl" />
                   <h2>{data.name}</h2>
-                  <p>{teamName}</p>
+                  <div className={css.identityChips}>
+                    <span className={css.scopeNames}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          location.hash = 'business?' + new URLSearchParams({ team })
+                        }}
+                      >
+                        {teamName}
+                      </button>
+                    </span>
+                    <span className={css.identityStatusRow} data-identity-status={status}>
+                      <StatusLabel
+                        label={t(
+                          status === 'active'
+                            ? 'team.roster.status.active'
+                            : status === 'paused'
+                              ? 'team.roster.status.paused'
+                              : 'team.roster.status.retired',
+                        )}
+                        mark={
+                          status === 'active'
+                            ? 'enabled'
+                            : status === 'paused'
+                              ? 'paused'
+                              : 'retired'
+                        }
+                        tone={status === 'active' ? 'good' : 'muted'}
+                      />
+                    </span>
+                  </div>
+                  <p>{data.duties.split(/[。.!?！？\n]/u)[0]}</p>
                 </div>
                 <div className={css.identityActions}>
                   {!example && (
@@ -62,8 +154,25 @@ export function EmployeeProfilePanel({
                       team={team}
                       employee={employee}
                       name={data.name}
-                    />
+                      className={css.primaryPill}
+                    >
+                      <MessageCircle size={14} aria-hidden />
+                      {t(
+                        status === 'retired'
+                          ? 'team.profile.action.history'
+                          : 'employeeProfile.message',
+                      )}
+                    </EmployeeChatButton>
                   )}
+                  <button
+                    type="button"
+                    className={css.outlinePill}
+                    disabled
+                    aria-describedby={prefix + '-phone'}
+                  >
+                    <Phone size={14} aria-hidden />
+                    {t('employeeProfile.call')}
+                  </button>
                   {editable && (
                     <details className={css.profileMenu}>
                       <summary
@@ -87,27 +196,139 @@ export function EmployeeProfilePanel({
                     </details>
                   )}
                 </div>
+                <p id={prefix + '-phone'} className={css.reasonNote}>
+                  <Info size={13} aria-hidden /> {t('employeeProfile.noCall')}
+                </p>
+                {activeLink && !activeLink.copied && (
+                  <input
+                    aria-label={t('employeeProfile.copyLink')}
+                    value={activeLink.href}
+                    readOnly
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                )}
+                {today && (
+                  <div className={css.identityToday}>
+                    <small>{t('team.profile.today')}</small>
+                    {today.task ? (
+                      <a href={'#tasks?' + new URLSearchParams({ item: today.task.id })}>
+                        {today.task.title}
+                      </a>
+                    ) : (
+                      <strong>{t('team.roster.idle')}</strong>
+                    )}
+                  </div>
+                )}
+                {card.error && <RequestStatus error={card.error} />}
               </aside>
-              <section className={css.profilePanelBody}>
-                <h3>{t('team.form.mission')}</h3>
-                <p>{data.duties}</p>
-                <h3>{t('employeeProfile.scope')}</h3>
-                <p>{data.scope}</p>
-                <dl className={css.facts}>
-                  <dt>{t('employeeProfile.template')}</dt>
-                  <dd>
-                    {data.template.title} · {data.template.version}
-                  </dd>
-                  <dt>{t('employeeProfile.edition')}</dt>
-                  <dd>{data.revision}</dd>
-                </dl>
-                <EmployeeProfileHistoryPanel path={path} revision={revision} />
+              <section className={css.homepageBody}>
+                <nav className={css.tabs} role="tablist" aria-label={t('employeeProfile.tabs')}>
+                  {tabs.map((tab, index) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      role="tab"
+                      id={prefix + '-tab-' + tab}
+                      aria-controls={prefix + '-panel-' + tab}
+                      aria-selected={current === tab}
+                      tabIndex={current === tab ? 0 : -1}
+                      onClick={() => choose(tab, true)}
+                      onKeyDown={(event) => {
+                        const keys: Record<string, number> = {
+                          ArrowRight: (index + 1) % tabs.length,
+                          ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                          Home: 0,
+                          End: tabs.length - 1,
+                        }
+                        const target = keys[event.key]
+                        if (target === undefined) return
+                        event.preventDefault()
+                        const next = tabs[target]!
+                        choose(next, true)
+                        document.getElementById(prefix + '-tab-' + next)?.focus()
+                      }}
+                    >
+                      {t(
+                        tab === 'work'
+                          ? 'employeeProfile.work'
+                          : tab === 'collaboration'
+                            ? 'employeeProfile.collaboration'
+                            : 'employeeProfile.capabilities',
+                      )}
+                    </button>
+                  ))}
+                </nav>
+                {tabs.map((tab) => (
+                  <div
+                    key={tab}
+                    id={prefix + '-panel-' + tab}
+                    role="tabpanel"
+                    aria-labelledby={prefix + '-tab-' + tab}
+                    hidden={current !== tab}
+                  >
+                    {current === tab &&
+                      (tab === 'capabilities' ? (
+                        <EmployeeCapabilities
+                          context={context}
+                          profile={data}
+                          path={path}
+                          revision={revision}
+                          {...(editable ? { edit: () => setEditing(true) } : {})}
+                        />
+                      ) : (
+                        <div className={css.profileSections}>
+                          {(tab === 'work'
+                            ? (['running', 'reports', 'tasks'] as const)
+                            : (['groups', 'coworkers'] as const)
+                          ).map((section) => (
+                            <EmployeeActivity
+                              key={section}
+                              section={section}
+                              action={
+                                section === 'groups' && editableGroups ? (
+                                  <button type="button" onClick={() => setInviting(true)}>
+                                    {t('employeeProfile.invite')}
+                                  </button>
+                                ) : undefined
+                              }
+                              path={path}
+                              revision={revision}
+                              refresh={refresh}
+                            />
+                          ))}
+                          {tab === 'collaboration' && (
+                            <section>
+                              <header>
+                                <h3>{t('team.detail.businessScope')}</h3>
+                              </header>
+                              <a
+                                className={css.profileRow}
+                                href={'#business?' + new URLSearchParams({ team })}
+                              >
+                                {teamName}
+                              </a>
+                            </section>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                ))}
               </section>
             </div>
           ) : (
             <RequestStatus error={error} />
           )}
         </RoleProfileDrawer>
+      )}
+      {open && current === 'collaboration' && inviting && editableGroups && (
+        <EmployeeGroupInvite
+          path={path}
+          employee={employee}
+          session={session}
+          revision={revision}
+          refresh={refresh}
+          close={() => setInviting(false)}
+        />
       )}
       {open && editing && data && editable && (
         <EmployeeProfileEditor

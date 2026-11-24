@@ -335,7 +335,11 @@ test(
     await editor.getByRole('button', { name: '重试原保存请求' }).click()
     assert.equal(lost, true)
     const renamed = page.getByRole('dialog', { name: '值班资料复核员', exact: true })
-    await renamed.getByText('核对甲队的每日读数', { exact: true }).waitFor()
+    await renamed.getByRole('tab', { name: '能力', exact: true }).click()
+    await renamed
+      .getByRole('tabpanel', { name: '能力' })
+      .getByText('核对甲队的每日读数', { exact: true })
+      .waitFor()
     await renamed.locator('[data-avatar="bot:star4:ink"]').waitFor()
     await renamed.getByText('修改记录', { exact: true }).click()
     await renamed

@@ -15,10 +15,11 @@ export const teamDirectoryQuery = z
       .refine((value) => !value.includes('\0'))
       .default(''),
     team: z.uuid().optional(),
+    employee: z.uuid().optional(),
     limit: z.coerce.number().int().min(1).max(100).default(40),
     cursor: z.string().max(2048).optional(),
   })
-  .refine((input) => input.view === 'employees' || input.status === 'all')
+  .refine((input) => input.view === 'employees' || (input.status === 'all' && !input.employee))
 export type TeamDirectoryQuery = z.infer<typeof teamDirectoryQuery>
 export interface DirectoryTeamCard {
   kind: 'team'

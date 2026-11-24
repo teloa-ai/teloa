@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
@@ -15,7 +17,7 @@ test(
   'owner budget, team Node and named reviewer deliver and revise one task across Worker restart',
   { timeout: 160000 },
   async (t) => {
-    const { ctx, json, api, dir, endpoint, closePeers } = await protocolFixture(t)
+    const { ctx, json, api, base, dir, endpoint, closePeers } = await protocolFixture(t)
     const clock = await teamTurnWorker(ctx.database.pool.options.connectionString)
     const journal = new NodeJournal(join(dir, 'team.sqlite'))
     let node, connection
@@ -281,6 +283,54 @@ test(
     )
     assert.deepEqual(v1.author, { kind: 'employee', id: author.id })
     assert.deepEqual(v2.decisions[0].actor, { kind: 'employee', id: reviewer.id })
+    const activity = (person, section) =>
+      json('GET', root + '/employees/' + person.id + '/profile/activity?section=' + section)
+    const authored = await activity(author, 'reports')
+    assert.deepEqual(
+      authored.items.map((row) => [row.id, row.taskId, row.version, row.status]),
+      [
+        [v2.id, taskId, 2, 'accepted'],
+        [v1.id, taskId, 1, 'returned'],
+      ],
+    )
+    assert.equal((await activity(reviewer, 'reports')).total, 0)
+    const seePartner = async (person, partner) => {
+      const page = await activity(person, 'coworkers')
+      assert.deepEqual(
+        page.items.map((row) => [row.id, row.sharedTasks]),
+        [[partner.id, 1]],
+      )
+      assert.ok((await activity(person, 'tasks')).items.some((r) => r.id === taskId))
+      assert.equal((await activity(person, 'running')).total, 0)
+    }
+    await seePartner(author, reviewer)
+    await seePartner(reviewer, author)
+    ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    try {
+      const page = await browser.newPage({ locale: 'zh-CN' })
+      await page.request.post(base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+      await page.goto(
+        base +
+          '/#employees?' +
+          new URLSearchParams({ team: team.id, employee: author.id, profile: 'work' }),
+      )
+      const drawer = page.getByRole('dialog', { name: author.name, exact: true })
+      const reports = drawer.getByRole('region', { name: '成果', exact: true })
+      const first = reports.locator('a[href*="report=1"]')
+      await first.click()
+      await page.waitForURL((url) => url.hash.includes(taskId) && url.hash.includes('report=1'))
+      await page.getByText('Initial observation.', { exact: true }).waitFor()
+      await page.goBack()
+      await reports.locator('a[href*="report=2"]').click()
+      await page.getByText('Revised observation.', { exact: true }).waitFor()
+    } finally {
+      await browser.close()
+    }
+
     assert.equal(v2.report.evidence.length, 1)
     const directoryRows = await json('GET', '/api/work/tasks?team=' + team.id + '&state=completed')
     assert.equal(

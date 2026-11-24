@@ -38,6 +38,7 @@ const employeeRows = `SELECT e.id,e.name,CASE WHEN d.is_example THEN 2 ELSE 1 EN
      WHERE work."teamId"=d.id AND work."employeeId"=e.id AND NOT work."ownerHandles"
      ORDER BY work."updatedAt" DESC,work.id LIMIT 1) current_task ON true
    WHERE strpos(lower(concat_ws(' ',e.name,d.name,e.definition->>'duties')),lower($5))>0
+     AND ($11::uuid IS NULL OR e.id=$11)
      AND ($10::text='all' OR ($10='busy' AND current_task.id IS NOT NULL) OR ($10='paused' AND e.status='paused'))`
 
 async function directory(
@@ -54,6 +55,7 @@ async function directory(
       input.team ?? null,
       input.q,
       ...(input.status === 'all' ? [] : [input.status]),
+      ...(input.employee ? [input.employee] : []),
     ]),
   )
   let after: z.infer<typeof cursorSchema> | undefined
@@ -91,7 +93,7 @@ async function directory(
       after?.[2] ?? null,
       after?.[3] ?? null,
       input.limit + 1,
-      ...(input.view === 'employees' ? [input.status] : []),
+      ...(input.view === 'employees' ? [input.status, input.employee ?? null] : []),
     ],
   )
   const { total, rows } = result.rows[0]!,

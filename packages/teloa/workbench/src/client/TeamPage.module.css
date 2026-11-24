@@ -2124,6 +2124,12 @@
   padding: 0;
   margin: 0;
 }
+a.profileRow {
+  text-decoration: none;
+}
+a.profileRow:hover {
+  text-decoration: underline;
+}
 .profileRow.profileRow {
   display: flex;
   align-items: center;

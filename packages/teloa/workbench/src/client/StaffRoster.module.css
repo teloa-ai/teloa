@@ -129,6 +129,10 @@
   font-size: var(--teloa-font-caption) !important;
   cursor: pointer;
 }
+a.workLink {
+  color: var(--teloa-text);
+  text-decoration: none;
+}
 .workLink:hover {
   text-decoration: underline;
 }

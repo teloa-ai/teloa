@@ -31,3 +31,43 @@ export interface EmployeeProfileHistory {
   items: (EmployeeProfileFields & { revision: number; changedAt: string | null })[]
   nextBefore: number | null
 }
+
+export const employeeActivityQuery = z.strictObject({
+  section: z.enum(['tasks', 'running', 'reports', 'groups', 'invitations', 'coworkers']),
+  q: z
+    .string()
+    .trim()
+    .max(240)
+    .refine((value) => !value.includes('\0'))
+    .default(''),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  cursor: z.string().max(4096).optional(),
+})
+export type EmployeeActivitySection = z.infer<typeof employeeActivityQuery>['section']
+export type EmployeeActivityItem =
+  | {
+      kind: 'task'
+      id: string
+      title: string
+      state: import('../records/directory.ts').TaskDirectoryRow['state']
+      ownerHandles: boolean
+      updatedAt: string
+    }
+  | {
+      kind: 'report'
+      id: string
+      title: string
+      taskId: string
+      version: number
+      status: 'submitted' | 'accepted' | 'returned'
+      createdAt: string
+    }
+  | { kind: 'group'; id: string; title: string; revision: number; coordinator: boolean }
+  | {
+      kind: 'employee'
+      id: string
+      title: string
+      teamId: string
+      teamName: string
+      sharedTasks: number
+    }

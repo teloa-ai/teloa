@@ -6,13 +6,21 @@ export function RoleProfileDrawer({
   title,
   close,
   children,
+  headerActions,
 }: {
   title: string
   close: () => void
+  headerActions?: ReactNode
   children: ReactNode
 }) {
   return (
-    <ContextDrawer titleHidden title={title} close={close} className={css.profileDrawer ?? ''}>
+    <ContextDrawer
+      titleHidden
+      headerActions={headerActions}
+      title={title}
+      close={close}
+      className={css.profileDrawer ?? ''}
+    >
       <div className={css.employeeDrawer}>{children}</div>
     </ContextDrawer>
   )

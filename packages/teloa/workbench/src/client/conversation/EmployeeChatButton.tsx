@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useI18n } from '../i18n/provider.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 
@@ -26,18 +27,27 @@ export function useOpenEmployeeDialogue(session: string) {
 export function EmployeeChatButton({
   session,
   name,
+  className,
+  children,
   ...target
-}: EmployeeTarget & { session: string; name: string }) {
+}: EmployeeTarget & {
+  session: string
+  name: string
+  className?: string | undefined
+  children?: ReactNode
+}) {
   const { t } = useI18n()
   const dialogue = useOpenEmployeeDialogue(session)
   return (
     <>
       <button
         type="button"
+        className={className}
+        aria-label={t('conversationDirectory.employeeTitle', { name })}
         disabled={dialogue.busy}
         onClick={() => void dialogue.open(target, 'recent')}
       >
-        {t('conversationDirectory.employeeTitle', { name })}
+        {children ?? t('conversationDirectory.employeeTitle', { name })}
       </button>
       {dialogue.error && <span role="alert">{t('employeeDialogue.unavailable')}</span>}
     </>

@@ -12,6 +12,7 @@ import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { plans, tasks } from './queries.ts'
 import { mountTeamDirectory } from './team-directory.ts'
+import { mountEmployeeActivity } from './employee-activity.ts'
 import { readWorkHome } from './home.ts'
 
 type Kind = 'tasks' | 'plans'
@@ -105,6 +106,7 @@ export const workDirectoryPlugin = {
   inject: ['database', 'identity', 'http'],
   apply(ctx: Context) {
     mountTeamDirectory(ctx)
+    mountEmployeeActivity(ctx)
     ctx.http.route(ctx, 'GET', '/api/work/home', async ({ request }) =>
       readWorkHome(ctx.database, await ctx.identity.require(request)),
     )

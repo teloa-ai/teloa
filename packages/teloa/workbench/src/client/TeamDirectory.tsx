@@ -322,9 +322,7 @@ export default function TeamDirectory({
                 {who?.resourceId === r.id && (
                   <EmployeeProfilePanel
                     key={who.id}
-                    employee={who.id}
-                    team={team.id}
-                    teamName={team.name}
+                    context={{ team, person: who, ready: data, accounts }}
                     session={owner.sessionId}
                     revision={revision}
                     refresh={() => setRevision((n) => n + 1)}
