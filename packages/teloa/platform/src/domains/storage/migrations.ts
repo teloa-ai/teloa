@@ -1,3 +1,4 @@
+import { dialogueMaterialSourceSchema } from './dialogue-material-sources.ts'
 import { planHandoffSchema } from './plan-handoffs.ts'
 import { taskResponsibilitySchema } from './task-responsibility.ts'
 import { employeeLifecycleSchema, employeeRetirementSchema } from './employee-lifecycle.ts'
@@ -959,6 +960,7 @@ const migrations = [
   employeeLifecycleSchema,
   employeeRetirementSchema,
   taskResponsibilitySchema,
+  dialogueMaterialSourceSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

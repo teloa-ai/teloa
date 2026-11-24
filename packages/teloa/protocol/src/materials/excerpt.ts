@@ -18,3 +18,24 @@ export function readMaterialExcerptRange(value: string | null): MaterialExcerptR
     end = Number(match[2])
   return end <= 512000 && end > start && end - start <= materialExcerptLimit ? { start, end } : null
 }
+
+export type DialogueMaterialSource = MaterialExcerptRange & {
+  id: string
+  messageId: string
+  documentId: string
+  version: number
+  title: string
+  digest: string
+}
+export interface DialogueMaterialSourcePage {
+  conversationId: string
+  items: DialogueMaterialSource[]
+  next: string | null
+}
+export interface DialogueMaterialExcerptPage {
+  conversationId: string
+  messageId: string
+  sourceId: string
+  items: MaterialExcerpt[]
+  next: string | null
+}

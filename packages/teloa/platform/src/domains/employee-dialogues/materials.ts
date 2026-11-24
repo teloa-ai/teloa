@@ -17,6 +17,7 @@ import {
   requireMaterialAccess,
   teamMaterialVersion,
 } from '../materials/index.ts'
+import { recordDialoguePassages } from './sources.ts'
 import { authenticatedRun } from './input.ts'
 
 export async function serveDialogueMaterials(
@@ -70,48 +71,48 @@ export async function serveDialogueMaterials(
     }
     return scope
   }
-  const first = await ctx.database.transaction(async (c) => {
-    const scope = await authorize(c)
-    const result =
-      call.kind === 'references'
-        ? { kind: 'references' as const, items: [], next: null }
-        : call.kind === 'revise'
-          ? undefined
+  const seal = async (token: string, result: MaterialToolResult) => {
+    const sealed = await sealScopedInput(input.data.key, materialToolResult, result)
+    return { sealed, proof: requestProof(key, token, 'RESPONSE', path, sha256(sealed)) }
+  }
+  if (call.kind !== 'revise') {
+    return ctx.database.transaction(async (c) => {
+      const { owner, run } = await authorize(c)
+      const result =
+        call.kind === 'references'
+          ? { kind: 'references' as const, items: [], next: null }
           : await readEmployeeMaterial(
               ctx.materials,
               c,
-              scope.owner,
-              scope.run.team,
-              scope.run.employee,
+              owner,
+              run.team,
+              run.employee,
               null,
               call,
+              (passages) => recordDialoguePassages(c, id, call.kind === 'read', passages),
             )
-    return { ...scope, result }
-  })
-  let result: MaterialToolResult | undefined = first.result
-  if (call.kind === 'revise') {
-    const saved = await ctx.materials.write(
-      first.owner,
-      call.documentId,
-      {
-        requestId: callId,
-        expectedVersion: call.version,
-        title: call.title,
-        format: call.format,
-        body: call.body,
-      },
-      {
-        team: first.run.team,
-        employee: first.run.employee,
-        turn: id,
-        authorize: async (c) => {
-          await authorize(c)
-        },
-      },
-    )
-    result = { kind: 'saved', ...saved }
+      return seal(run.token, result)
+    })
   }
-  if (!result) throw new HttpError(422, 'invalid_material_call')
-  const sealed = await sealScopedInput(input.data.key, materialToolResult, result)
-  return { sealed, proof: requestProof(key, first.run.token, 'RESPONSE', path, sha256(sealed)) }
+  const { owner, run } = await ctx.database.transaction(authorize)
+  const saved = await ctx.materials.write(
+    owner,
+    call.documentId,
+    {
+      requestId: callId,
+      expectedVersion: call.version,
+      title: call.title,
+      format: call.format,
+      body: call.body,
+    },
+    {
+      team: run.team,
+      employee: run.employee,
+      turn: id,
+      authorize: async (c) => {
+        await authorize(c)
+      },
+    },
+  )
+  return seal(run.token, { kind: 'saved', ...saved })
 }

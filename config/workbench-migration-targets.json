@@ -57,6 +57,7 @@
     "groups/GroupMembersPanel.tsx"
   ],
   "C08": [
+    "conversation/DialogueMaterialSources.tsx",
     "voice/AssistantVoiceMessage.tsx",
     "models/ExecutionDiagnostics.tsx",
     "diagnostics/DiagnosticDownloadButton.tsx"
@@ -129,6 +130,7 @@
     "library/TrackedFileDetails.tsx"
   ],
   "L03": [
+    "conversation/DialogueMaterialSources.tsx",
     "library/RetrievalExcerpt.tsx",
     "library/EmployeeMaterialAccess.tsx",
     "work/TaskMaterialReferences.tsx",

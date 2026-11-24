@@ -96,20 +96,31 @@ export async function readSearchExcerpt(
     searchable: true,
   })
   if (edition.digest !== digest) throw new HttpError(409, 'material_digest_changed')
+  return (await readMaterialExcerpts(store, edition, [range]))[0]!
+}
+
+export async function readMaterialExcerpts(
+  store: MaterialStore,
+  edition: Awaited<ReturnType<MaterialStore['version']>>,
+  ranges: MaterialExcerptRange[],
+): Promise<MaterialExcerpt[]> {
   const { body } = await store.content(edition)
   const chars = Array.from(body)
-  if (range.end > chars.length) throw new HttpError(422, 'invalid_material_excerpt')
-  const text = chars.slice(range.start, range.end).join('')
-  const firstLine = chars.slice(0, range.start).join('').split('\n').length
-  const lastLine = firstLine + text.replace(/\n$/, '').split('\n').length - 1
-  return {
-    documentId: document,
-    version,
-    digest,
-    title: edition.title,
-    ...range,
-    text,
-    firstLine,
-    lastLine,
-  }
+  return ranges.map((range) => {
+    if (range.end > chars.length) throw new HttpError(422, 'invalid_material_excerpt')
+    const text = chars.slice(range.start, range.end).join('')
+    const firstLine = chars.slice(0, range.start).join('').split('\n').length
+    const lastLine = firstLine + text.replace(/\n$/, '').split('\n').length - 1
+    return {
+      documentId: edition.documentId,
+      version: edition.version,
+      digest: edition.digest,
+      title: edition.title,
+      start: range.start,
+      end: range.end,
+      text,
+      firstLine,
+      lastLine,
+    }
+  })
 }

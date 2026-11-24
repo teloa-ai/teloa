@@ -423,6 +423,26 @@ test(
       assert.deepEqual(failures, [])
     }
     assert.equal(response.reply.body, 'The team copy is ready.')
+    const originalTurn = '/conversations/' + opened.id
+    const cited = await f.json(
+      'GET',
+      originalTurn +
+        '/material-sources?from=' +
+        response.reply.cursor +
+        '&through=' +
+        response.reply.cursor,
+    )
+    assert.equal(cited.items.length, 1)
+    const [source] = cited.items
+    assert.equal(source.documentId, doc.documentId)
+    assert.equal(source.version, 1)
+    const details = await f.json(
+      'GET',
+      originalTurn + '/messages/' + response.reply.id + '/material-sources/' + source.id,
+    )
+    assert.equal(details.items.length, 1)
+    assert.match(details.items[0].text, /Synthetic source text/)
+
     assert.deepEqual(calls, [0, 1, 2])
     assert.equal(receipts.length, 2)
     assert.equal(receipts[0], receipts[1])

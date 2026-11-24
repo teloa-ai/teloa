@@ -6,6 +6,7 @@ import { assistantMessageInput, openEmployeeDialogue } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { executionPlaceFor, selection } from '../environments/index.ts'
 import { activeMember, dialogue, openDialogue } from './store.ts'
+import { registerDialogueMaterialSources } from './sources.ts'
 import { serveInput } from './input.ts'
 import { serveDialogueMaterials } from './materials.ts'
 
@@ -23,6 +24,7 @@ export const employeeDialoguesPlugin = {
     'materials',
   ],
   apply(ctx: Context, options: { key?: KeyObject }) {
+    registerDialogueMaterialSources(ctx)
     ctx.http.route(
       ctx,
       'POST',

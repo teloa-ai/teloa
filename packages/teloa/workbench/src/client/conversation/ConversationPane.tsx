@@ -1,3 +1,4 @@
+import { useDialogueMaterialSources } from './DialogueMaterialSources.tsx'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
@@ -79,6 +80,12 @@ export function ConversationPane({
 }) {
   const { locale, t } = useI18n()
   const messageMaterial = useMessageMaterial('conversation', chat.id ?? null, chat.owner.sessionId)
+  const sources = useDialogueMaterialSources(
+    !home && chat.place.data?.employee ? chat.id : undefined,
+    chat.messages,
+    chat.owner.sessionId,
+    chat.workRevision,
+  )
   const [changingPlace, setChangingPlace] = useState(false)
   const [assigning, setAssigning] = useState<{
     conversation: string
@@ -272,6 +279,7 @@ export function ConversationPane({
                             >
                               <Row id={item.id} role={item.role} text={item.body} />
                             </QuoteRegion>
+                            {item.role === 'assistant' && sources.links(item.id)}
                             {item.role === 'assistant' &&
                               chat.id &&
                               !chat.place.data?.fixed &&
@@ -444,6 +452,7 @@ export function ConversationPane({
         </div>
       </div>
       {messageMaterial.drawer}
+      {sources.drawer}
       {assigning && assigning.conversation === chat.id && (
         <DialogueAssignment
           key={assigning.message.id}

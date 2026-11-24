@@ -43,6 +43,27 @@ export function RetrievalExcerpt({
       ? item
       : undefined
   return (
+    <MaterialExcerptContent
+      data={data}
+      error={read.error ?? (item ? t('library.sourceReadFailed') : undefined)}
+      href={scopedLibraryLink(team, employee, { documentId, version })}
+    />
+  )
+}
+
+export function MaterialExcerptContent({
+  data,
+  additional = [],
+  error,
+  href,
+}: {
+  data: MaterialExcerpt | undefined
+  additional?: MaterialExcerpt[]
+  error?: string | undefined
+  href?: string
+}) {
+  const { t } = useI18n()
+  return (
     <article
       className={css.source}
       aria-label={t('retrieval.citation.original')}
@@ -51,23 +72,23 @@ export function RetrievalExcerpt({
       {data ? (
         <>
           <header>
-            <h2>
-              <a href={scopedLibraryLink(team, employee, { documentId, version })}>{data.title}</a>
-            </h2>
-            <span>{t('retrieval.citation.version', { version })}</span>
+            <h2>{href ? <a href={href}>{data.title}</a> : data.title}</h2>
+            <span>{t('retrieval.citation.version', { version: data.version })}</span>
           </header>
           <p className={css.caption}>{t('retrieval.citation.snapshot')}</p>
-          <section>
-            <header>
-              <span>
-                {t('retrieval.citation.lines', { start: data.firstLine, end: data.lastLine })}
-              </span>
-            </header>
-            <pre>{data.text}</pre>
-          </section>
+          {[data, ...additional].map((part) => (
+            <section key={part.start + '-' + part.end}>
+              <header>
+                <span>
+                  {t('retrieval.citation.lines', { start: part.firstLine, end: part.lastLine })}
+                </span>
+              </header>
+              <pre>{part.text}</pre>
+            </section>
+          ))}
         </>
       ) : (
-        <RequestStatus error={read.error ?? (item ? t('library.sourceReadFailed') : undefined)} />
+        <RequestStatus error={error} />
       )}
     </article>
   )

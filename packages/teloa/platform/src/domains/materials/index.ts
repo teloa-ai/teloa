@@ -258,4 +258,5 @@ export const materialsPlugin = {
   },
 }
 
-export { readEmployeeMaterial } from './read-tool.ts'
+export { readEmployeeMaterial, type IssuedMaterialPassage } from './read-tool.ts'
+export { readMaterialExcerpts } from './retrieval.ts'
