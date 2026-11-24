@@ -234,6 +234,8 @@
     "employee-computer/EmployeeComputerRoute.tsx",
     "employee-computer/EmployeeDevices.tsx",
     "employee-computer/EmployeeComputerPage.tsx",
-    "employee-computer/EmployeeComputerPreview.tsx"
+    "employee-computer/EmployeeComputerPreview.tsx",
+    { "sourceOnly": "conversation/inspection/SessionBrowserStopNotice.tsx" },
+    { "sourceOnly": "conversation/inspection/SidebarRightTabBody.tsx" }
   ]
 }

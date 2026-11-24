@@ -1,0 +1,14 @@
+# 会话浏览器提示和右栏详情
+
+从当前基准 `61192a3b` 迁入了输入框上沿的浏览器停止提示、状态读取器和右栏的「报告／依据」切换。两处均可单独渲染，数据和对象由调用方按当前会话提供。当前发行仍从对话菜单下载已同步的执行摘要，完整观察面板的接入条件见 B7。[原提示](../../../../packages/client/ui-workbench/src/client/SessionBrowserStopNotice.tsx) · [原右栏](../../../../packages/client/ui-workbench/src/client/SidebarRightTabBody.tsx) · [迁入源码](../../../../packages/teloa/workbench/src/client/conversation/inspection/) · [B7 观察边界](../../../../docs/architecture/core/b7-observability/agent-observability.md)
+
+## 2026-11-24 验收
+
+用合成状态渲染独立组件。在 Firefox 中，尚无读取资格时调用数为零。授予读取后可看到「关闭结果未确认」，点「重新检查」能显示失败或暂停状态。收回资格后提示收起。连续通知只合并为一次后续读取，卸载或撤权前发出的旧结果被丢弃。浏览器用例和五项读取器用例均通过。[操作与状态](../../../../tests/community/inspection-views.test.mjs) · [迟到结果和读失败](../../../../tests/community/optional-settings/browser-stop-cases.ts)
+
+同一个右栏里，可用键盘切到当前对象的依据。换对象后先显示新对象报告，有权查看的依据消失时切回报告，目标不可用时显示原状态提示。两组组件与基准使用相同中文、浅色、状态和视口；逐像素对比相同。组件用例中的网络请求和 WebSocket 连接均为零。
+
+| 组件           | 桌面（1366 像素宽）                                                                                                    | 窄屏（390 像素宽）                                                                                                   |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 浏览器停止提示 | [基准](skeleton-screens/original-browser-stop-desktop.png) · [迁入](skeleton-screens/current-browser-stop-desktop.png) | [基准](skeleton-screens/original-browser-stop-narrow.png) · [迁入](skeleton-screens/current-browser-stop-narrow.png) |
+| 右栏详情       | [基准](skeleton-screens/original-detail-tab-desktop.png) · [迁入](skeleton-screens/current-detail-tab-desktop.png)     | [基准](skeleton-screens/original-detail-tab-narrow.png) · [迁入](skeleton-screens/current-detail-tab-narrow.png)     |
