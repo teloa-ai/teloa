@@ -69,6 +69,7 @@ test(
     await p.goto(linkFor(a.id, me.id))
     const profile = p.getByRole('dialog', { name: me.name, exact: true }),
       menu = profile.getByLabel('更多员工操作')
+    assert.ok(await profile.getByRole('button', { name: '通话', exact: true }).isDisabled())
     await menu.click()
     const mailButton = profile.getByRole('button', { name: '工作邮箱 · 未接入' })
     await mailButton.click()
@@ -110,8 +111,36 @@ test(
     assert.equal(new URL(screen.url()).search, '')
     assert.ok(new URL(screen.url()).hash.includes(a.id))
     await screen.goto(desktop(me.id))
-    await screen.getByRole('button', { name: '对话', exact: true }).click()
-    await screen.waitForURL(/#conversation=/)
+    const chat = screen.getByRole('button', { name: '对话', exact: true })
+    await chat.waitFor()
+    const bounds = await chat.boundingBox()
+    assert.ok(bounds)
+    const press = await chat.elementHandle()
+    const directoryRead = '**/api/work/team-directory?*'
+    const refreshStarted = Promise.withResolvers()
+    const releaseRefresh = Promise.withResolvers()
+    await screen.route(directoryRead, async (route) => {
+      refreshStarted.resolve()
+      await releaseRefresh.promise
+      await route.continue().catch(() => {})
+    })
+    // A tab can regain focus while the pointer is still down on the original employee.
+    await screen.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+    await screen.mouse.down()
+    try {
+      await screen.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await refreshStarted.promise
+      assert.equal(
+        await press.evaluate((button) => button.isConnected),
+        true,
+        'employee refresh detached the pressed chat button',
+      )
+      await screen.mouse.up()
+      await screen.waitForURL(/#conversation=/)
+    } finally {
+      releaseRefresh.resolve()
+      await screen.unroute(directoryRead)
+    }
     assert.equal(new URL(screen.url()).search, '')
     assert.deepEqual(
       urls.filter(([m, u]) => m === 'POST' && u.endsWith('/dialogues')).map(([, u]) => u),
@@ -156,7 +185,11 @@ test(
     await screenshot(mobileMail, 'employee-mail-narrow')
     await mobile.close()
     assert.deepEqual(
-      urls.filter(([, u]) => /\/api\/(?:desktop|mail|devices\/control|computers)/.test(u)),
+      urls.filter(([, u]) =>
+        /(?:\/api\/(?:desktop|mail|devices\/control|computers|voice-calls)|\/teloa-voice\/)/.test(
+          u,
+        ),
+      ),
       [],
     )
     assert.deepEqual(errors, [])

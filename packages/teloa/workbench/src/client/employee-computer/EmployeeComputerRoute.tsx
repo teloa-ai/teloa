@@ -32,14 +32,18 @@ export default function EmployeeComputerRoute({
   const query =
     '/api/work/team-directory?' +
     new URLSearchParams({ view: 'employees', employee: employeeId, limit: '1' })
+  // Refocusing can start a directory read between pointer-down and pointer-up.
+  // Keep the same employee on screen until the result replaces it; a failure clears it.
   const active = useBusinessRead<WorkDirectoryPage<DirectoryEmployeeCard>>(
     validId ? query : null,
     revision,
+    true,
   )
   const searchArchived = active.data?.items.length === 0
   const archived = useBusinessRead<WorkDirectoryPage<DirectoryEmployeeCard>>(
     searchArchived ? query + '&state=archived' : null,
     revision,
+    true,
   )
   const result = searchArchived ? archived : active
   const card = result.data?.items.find((row) => row.id === employeeId)
