@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { allowTeamPreparation } from './native-operator.mjs'
+import { componentDigest, installedNativeComponents } from './release/components.mjs'
 import {
   baseEnvironment,
   composeArgs,
@@ -212,9 +213,21 @@ async function start() {
     if (ready?.type !== 'teloa-platform-ready')
       throw new Error('Unexpected platform startup response')
     const endpoint = 'ws://' + network.target + ':' + nodePort + '/node/control'
+    let release
+    try {
+      const pnpm = /^pnpm\/([\w.+-]+)\b/.exec(process.env.npm_config_user_agent ?? '')
+      release = {
+        digest: componentDigest(installedNativeComponents(repository)),
+        launcher: pnpm
+          ? { name: 'pnpm', version: pnpm[1] }
+          : { name: 'node', version: process.versions.node },
+      }
+    } catch {
+      console.warn('本次启动缺少完整的发行组件信息，无法核对这次安装的版本。')
+    }
     await writePrivate(
       join(state, 'runtime.json'),
-      JSON.stringify({ project, teamImage, endpoint, pid: process.pid }),
+      JSON.stringify({ project, teamImage, endpoint, pid: process.pid, release }),
     )
     allowTeamPreparation(state, true)
     launch('worker', workerEntry, [], {

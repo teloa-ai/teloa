@@ -1,0 +1,105 @@
+{
+  "format": 1,
+  "edition": "community",
+  "version": "0.1.0",
+  "mode": "native",
+  "components": {
+    "platform": {
+      "name": "@teloa/platform",
+      "version": "0.1.0",
+      "codeSha256": "98fb574080c2ed43baef81fd998af33a96736fdf5a97af244078a896509cd392",
+      "runtime": {
+        "node": "24.22.1",
+        "os": "darwin",
+        "arch": "arm64"
+      },
+      "protocol": {
+        "name": "@teloa/protocol",
+        "version": "0.1.0",
+        "wire": 1
+      },
+      "framework": {
+        "name": "cordis",
+        "version": "3.18.1"
+      },
+      "businessSchema": 74,
+      "workbench": {
+        "name": "@teloa/workbench",
+        "version": "0.1.0",
+        "assetsSha256": "68afcbf9703434da82d69c7c7fbfd321bd36502354ea7aeece1129a06e9f6efb",
+        "indexSha256": "cbf3b4678bffc9a9b44da7c4767f113fd43d3844181539101a6713ae73ee0297"
+      }
+    },
+    "node": {
+      "name": "@teloa/node",
+      "version": "0.1.0",
+      "codeSha256": "f60e3e06210c166f89f8afe7524654434986e0259390d2f8850a5cb16b6f459f",
+      "runtime": {
+        "node": "24.22.1",
+        "os": "darwin",
+        "arch": "arm64"
+      },
+      "protocol": {
+        "name": "@teloa/protocol",
+        "version": "0.1.0",
+        "wire": 1
+      },
+      "adapter": {
+        "name": "@teloa/node-dsh-adapter",
+        "version": "0.1.0",
+        "codeSha256": "d7eb876d763a52a2cd41dbe8a802f96690243371dc02bd8ed281c39bc3ed07a1"
+      },
+      "engine": {
+        "name": "@deepseek-ai/dsh",
+        "version": "0.2.1-rc.2"
+      },
+      "framework": {
+        "name": "@deepseek-ai/cordis",
+        "version": "4.0.5"
+      }
+    },
+    "worker": {
+      "name": "@teloa/worker",
+      "version": "0.1.0",
+      "codeSha256": "984528ce84c82d538f7aaa312d20c434468b49f1755d98e06ad948ff49d19f91",
+      "runtime": {
+        "node": "24.22.1",
+        "os": "darwin",
+        "arch": "arm64"
+      },
+      "temporal": {
+        "client": "1.26.0",
+        "worker": "1.26.0",
+        "workflow": "1.26.0"
+      }
+    }
+  },
+  "launcher": {
+    "name": "pnpm",
+    "version": "11.7.0"
+  },
+  "compose": {
+    "name": "docker compose",
+    "version": "5.6.1"
+  },
+  "dockerEngine": "29.9.2",
+  "temporalServer": "1.32.2",
+  "databases": {
+    "postgres": "16.15",
+    "business": 74,
+    "temporal": {
+      "current": "1.19",
+      "minimumCompatible": "1.0"
+    },
+    "visibility": {
+      "current": "1.14",
+      "minimumCompatible": "0.1"
+    },
+    "nodeJournal": 3
+  },
+  "images": {
+    "database": "sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
+    "temporal": "sha256:7bf69188a6232fea14869b9cef3d94aa82a1601d99517f7e86c71f22da4e0670",
+    "schemaInstaller": "sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754"
+  }
+}

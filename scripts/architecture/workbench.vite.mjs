@@ -30,6 +30,12 @@ export default {
           fileName: '.teloa-inputs.json',
           source: JSON.stringify([...inputs].sort(), null, 2),
         })
+        const { name, version } = packages.find((pkg) => pkg.role === 'workbench').manifest
+        this.emitFile({
+          type: 'asset',
+          fileName: '.teloa-release.json',
+          source: JSON.stringify({ name, version }) + '\n',
+        })
       },
     },
   ],

@@ -15,6 +15,7 @@ import { configurePlatformModel } from './auxiliary-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { terminalClient } from './terminal-client.mjs'
+import { readRelease, verifyRelease } from './release-versions.mjs'
 
 const run = promisify(execFile)
 const docker = async (args) => (await run('docker', args)).stdout.trim()
@@ -157,6 +158,27 @@ test(
       allNodes,
       (rows) => rows.length === 1,
       'the native assistant online',
+    )
+    await verifyRelease({
+      args: ['--native', state],
+      mode: 'native',
+      base,
+      get: (path) => json('GET', path),
+      evidence: process.env.TELOA_TEST_RELEASE_EVIDENCE,
+    })
+    const wrongRelease = join(root, 'different build')
+    await mkdir(wrongRelease)
+    await writeFile(
+      join(wrongRelease, 'installation.json'),
+      await readFile(join(state, 'installation.json')),
+    )
+    await writeFile(
+      join(wrongRelease, 'runtime.json'),
+      JSON.stringify({ ...runtime, release: { ...runtime.release, digest: '0'.repeat(64) } }),
+    )
+    await assert.rejects(
+      readRelease(['--native', wrongRelease]),
+      /differ from the native startup receipt/,
     )
     const conversation = await json('POST', '/conversations/assistant', {}),
       parent = '/conversations/' + conversation.id
@@ -326,6 +348,10 @@ test(
       'only this host project',
     )
     assert.equal(await stop(), 0)
+    await assert.rejects(
+      readRelease(['--native', state]),
+      /runtime.json|Start the selected native installation/,
+    )
     await assert.rejects(teamEnv(teams[0]), /Start this native installation/)
     assert.equal(await docker(['ps', '-q', '--filter', 'label=ai.teloa.project=' + project]), '')
     const resumed = await launch()

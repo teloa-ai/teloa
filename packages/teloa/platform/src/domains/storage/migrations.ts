@@ -932,6 +932,8 @@ const migrations = [
   materialLibrarySchema,
 ]
 
+export const businessSchemaVersion = migrations.length
+
 export async function migrate(client: PoolClient) {
   // A second platform starting against the same empty database waits for the whole migration.
   await client.query('SELECT pg_advisory_xact_lock(1834771601, 1)')
@@ -941,9 +943,9 @@ export async function migrate(client: PoolClient) {
   const { rows } = await client.query<{ version: number }>(
     'SELECT version FROM teloa_migrations ORDER BY version',
   )
-  if (rows.some((row, index) => row.version !== index + 1) || rows.length > migrations.length)
+  if (rows.some((row, index) => row.version !== index + 1) || rows.length > businessSchemaVersion)
     throw new Error('Unsupported Teloa database schema')
-  for (let index = rows.length; index < migrations.length; index++) {
+  for (let index = rows.length; index < businessSchemaVersion; index++) {
     await client.query(migrations[index]!)
     await client.query('INSERT INTO teloa_migrations(version) VALUES ($1)', [index + 1])
   }

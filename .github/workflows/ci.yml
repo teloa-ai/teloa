@@ -88,7 +88,7 @@ jobs:
       - name: Match the pinned workbench sources to the independent browser build
         if: matrix.suite == 'checks'
         run: |
-          node --test scripts/tests/workbench-source-graph.test.mjs
+          node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/community-build-output.test.mjs
           pnpm check:workbench-sources
       - name: Verify independent platform sessions and module lifecycle
         if: matrix.suite == 'checks'
@@ -235,6 +235,7 @@ jobs:
           pnpm test:team-environments
           pnpm test:private-source
           node tests/community/example/release.mjs
+          node --test tests/community/native-installation.test.mjs
           pnpm test:community-recovery
       - name: Configure Docker socket for isolated tests
         if: matrix.suite != 'bindings'

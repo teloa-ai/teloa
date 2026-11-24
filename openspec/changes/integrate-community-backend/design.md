@@ -57,6 +57,10 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 
 2026-11-23。按 [B2-D03](../../../docs/architecture/core/b2-authorization/delegated-approval.md)，首个联验样本使用固定版本、固定目标的内部备注应用。平台的核验和用户对员工的具体委托各自留存。是否另外允许用户自行把本机安装的普通工具列入可委托范围，已交用户决定，当前仅实现平台已核验的路径。[联验范围](verification/delegated-tool-approvals.md)
 
+## R09 发行清单的核对方式
+
+2026-11-24，在 A7-D05 已确认范围内，维护命令读取指定安装的程序和数据库。原生启动记录构建摘要，Compose 按所选项目定位实际容器。验收另外用登录后的平台和已配对的助手核对，保留不同构建环境的原始清单。这是本批的实施选择。[操作入口](../../../docs/deployment/release-versions.md) · [验收记录](verification/release-versions.md)
+
 ## Migration Plan
 
 后续从 R01 已有任务开始。每批把可复测输入、实际接口、通过及失败分支、版本组合和结果写入对应验证记录。R05 通过后可交付安全运营闭环，R09 收正式版。各批详细验收在[总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)，待执行项在[任务清单](tasks.md)。升级和恢复演练适用于新架构产生的数据。

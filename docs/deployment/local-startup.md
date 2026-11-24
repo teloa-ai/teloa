@@ -7,6 +7,8 @@
 
 两种入口分别创建自己的安装和数据。业务团队都在各自的工作容器里运行。[启动方式与环境归属](../architecture/foundation/a2-deployment-topology.md#两种平台启动方式a2-d08)
 
+启动后可导出这套安装的[组件和数据库版本](release-versions.md)。
+
 ## 用 pnpm 启动
 
 准备项目所需的 Node.js、pnpm 和本机 Docker，从仓库根目录执行 `pnpm install --frozen-lockfile`。启动命令会构建平台、工作台、Worker 和固定版 DSH 的 Node 适配器。若已构建这一版本，可以加 `--no-build`。Docker 提供 PostgreSQL、Temporal 和团队容器。

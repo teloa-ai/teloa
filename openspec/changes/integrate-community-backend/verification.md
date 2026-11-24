@@ -503,3 +503,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R06 个人资料目录 · 2026-11-24
 
 平台按当前账号保存资料的收藏、最近阅读和文件夹位置，两次独立登录可以读回。团队采用与员工授权仍从其各自的资料接口读取。[L01 的平台与页面联验](../migrate-workbench-interface/evidence/material-library.md)
+
+## R09 默认组件版本 · 2026-11-24
+
+从空安装读取本机 pnpm 和 Compose 的实际程序、镜像与数据结构，再用服务交付的首页、平台和在线 Node 的独立报告交叉核对。两套安装及故障样本见[R09.1 版本实测](verification/release-versions.md)。

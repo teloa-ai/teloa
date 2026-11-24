@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { firefox } from 'playwright'
 import { isolatedCompose, until } from '../compose-project.mjs'
+import { readRelease, verifyRelease } from '../release-versions.mjs'
 
 const { values } = parseArgs({
   options: {
@@ -108,6 +109,17 @@ try {
   const info = await get(
     '/api/team-examples/' + new URLSearchParams(new URL(page.url()).hash.slice(10)).get('team'),
   )
+  await verifyRelease({
+    args: ['--project', deploy.project],
+    mode: 'compose',
+    base,
+    get,
+    evidence: values.evidence,
+  })
+  await assert.rejects(
+    readRelease(['--project', 'teloa-test-missing-' + randomUUID()]),
+    /Expected one platform container/,
+  )
   await page.getByRole('link', { name: '从此包创建正式团队' }).click()
   await page.getByRole('tab', { name: '准备团队' }).click()
   await page.getByLabel('团队名称').fill('离线验收团队')
@@ -123,6 +135,16 @@ try {
   assert.equal(counts, '3|0')
   assert.equal(await pg('SELECT count(*) FROM team_resource_bindings'), '0')
   assert.deepEqual(unexpected, [])
+  // This disposable installation is removed below. Check a real gap before discarding it.
+  await pg('UPDATE teloa_migrations SET version=0 WHERE version=2')
+  try {
+    await assert.rejects(
+      readRelease(['--project', deploy.project]),
+      /business migration history has a gap/,
+    )
+  } finally {
+    await pg('UPDATE teloa_migrations SET version=2 WHERE version=0')
+  }
   const evidence = {
     networks: { control: 'internal', data: 'internal' },
     initialCatalogCache: 0,

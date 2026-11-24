@@ -5,6 +5,7 @@
 - 在本机用 pnpm 或 Docker Compose 启动，获取首次登录码并准备团队容器，见[在本机启动社区版](deployment/local-startup.md)。
 - 让助手连接 Compose 宿主机或另一台电脑，见[从工作台配对一台电脑](deployment/pair-a-computer.md)。
 - 将社区版 Compose 安装恢复到独立环境，见[备份与恢复](deployment/backup-and-recovery.md)。
+- 核对当前运行的工作台、平台、Node、Temporal 及数据库结构，见[查看一次安装的版本组合](deployment/release-versions.md)。
 - 登录后的「工作台 → 总览」可续办任务、打开最近对话和查看自动化。直接在首页发送问题会进入个人助手主聊。「一起处理」打开当前待办。[首页与待办的操作样本](../openspec/changes/migrate-workbench-interface/evidence/skeleton-pages.md)
 - 从市场导入团队、绑定本团队的账号或授予员工工具权限，见[团队准备操作说明](teams/team-preparation.md)。
 - 从工作台或私人助手回复起草资源，核对记录字段、看板和依赖，再采用到指定团队，见[起草并采用团队资源](teams/resource-drafts.md)。
