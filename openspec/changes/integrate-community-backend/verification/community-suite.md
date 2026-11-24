@@ -70,3 +70,9 @@ Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和�
 133 个常规测试文件共 238 项，237 项通过、1 项失败。失败出在 Firefox 员工记忆用例，等待重新选择的第 2 版资料正文超时。随后单独运行该用例通过。随后通过延迟授权读取重现，修复见[固定来源复核](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#查看员工记忆的固定依据时刷新授权)。
 
 同一提交的本机 pnpm 和本机 Compose 两项全新安装均通过。断网安装验证了 3 条示例业务记录、0 条正式记录、0 项正式绑定和 0 次浏览器外网请求。服务器另使用修正取码提示后的签署提交验收。[服务器验收](server-compose.md)
+
+## `01983b1e` 的安装与社区回归
+
+从这一提交的 Git 归档构建镜像，本机 pnpm 与 Compose 的两项全新安装通过。断网打开随附包时，示例 3 条记录，正式团队 0 条记录、0 个已配账号，浏览器向外部发起 0 次请求。[首次办理](release-first-use.md)
+
+同一检出运行 133 个常规测试文件，238/238 通过，失败、取消和跳过均为 0。Firefox 员工记忆用例在授权刷新后找回原来选定的第 2 版，撤权后关闭资料正文。[固定版本复核](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#查看员工记忆的固定依据时刷新授权)
