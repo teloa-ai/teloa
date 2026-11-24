@@ -12,6 +12,7 @@ import {
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { BusinessTaskList } from './BusinessTaskList.tsx'
 import { TaskCompletion } from '../work/TaskCompletion.tsx'
 import { WorkBudgetFields } from '../work/WorkBudgetFields.tsx'
 import { WorkBudgetPanel } from '../work/WorkBudgetPanel.tsx'
@@ -37,10 +38,14 @@ function ActionForm({
   fact,
   actions,
   sessionId,
+  showTasks,
+  panelRevision,
 }: {
   fact: BusinessFact
   actions: AssignmentAction[]
   sessionId: string
+  showTasks: boolean
+  panelRevision: number
 }) {
   const { t, locale } = useI18n(),
     zh = locale.startsWith('zh')
@@ -61,11 +66,6 @@ function ActionForm({
   )
   const [chosenBudget, setChosenBudget] = useState<AssignmentBudget>()
   const budget = chosenBudget ?? defaults.data?.assignment
-  const assigned = useBusinessRead<{ tasks: AssignmentSummary[] }>(
-    path + '?record=' + encodeURIComponent(fact.recordId),
-    revision,
-    true,
-  )
   const detail = useBusinessRead<AssignmentSummary>(
     inspected ? path + '/' + encodeURIComponent(inspected) : null,
     revision,
@@ -106,7 +106,7 @@ function ActionForm({
       setBusy(false)
     }
   }
-  if (!actions.length && !assigned.data?.tasks.length && !pending && !inspected) return null
+  if (!actions.length && !showTasks && !pending && !inspected) return null
   return (
     <section aria-label={t('market.industry.resource.business-action')}>
       {error && (
@@ -237,20 +237,13 @@ function ActionForm({
           </section>
         )
       )}
-      <div className={base.buttons}>
-        {assigned.data?.tasks.map((task) => (
-          <button
-            key={task.taskId}
-            type="button"
-            aria-expanded={task.taskId === inspected}
-            onClick={() =>
-              navigate(route, { task: task.taskId === inspected ? null : task.taskId })
-            }
-          >
-            {task.title} · {zh ? '第 ' + task.round + ' 轮' : 'Round ' + task.round}
-          </button>
-        ))}
-      </div>
+      {showTasks && (
+        <BusinessTaskList
+          team={fact.teamId}
+          record={fact.recordId}
+          revision={panelRevision + revision}
+        />
+      )}
       {inspected &&
         (task ? (
           <section className={css.realDataDetail} data-assignment={task.taskId}>
@@ -292,7 +285,15 @@ function ActionForm({
     </section>
   )
 }
-export function BusinessRecordActions({ fact }: { fact: BusinessFact }) {
+export function BusinessRecordActions({
+  fact,
+  showTasks,
+  revision,
+}: {
+  fact: BusinessFact
+  showTasks: boolean
+  revision: number
+}) {
   const session = useBusinessRead<DeploymentSession>('/api/session')
   const options = useBusinessRead<{ actions: AssignmentAction[] }>(
     '/api/teams/' +
@@ -312,6 +313,8 @@ export function BusinessRecordActions({ fact }: { fact: BusinessFact }) {
       sessionId={session.data.sessionId}
       fact={fact}
       actions={options.data.actions}
+      showTasks={showTasks}
+      panelRevision={revision}
     />
   )
 }

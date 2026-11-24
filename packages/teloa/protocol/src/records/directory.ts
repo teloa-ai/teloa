@@ -19,6 +19,7 @@ export const workDirectoryQuery = z.strictObject({
   assignment: z.literal('outstanding').optional(),
   plan: z.uuid().optional(),
   project: z.uuid().optional(),
+  record: z.uuid().optional(),
   state: z.enum([...directoryStates, 'active']).optional(),
   query: z.string().trim().max(240).default(''),
   cursor: z.string().max(1024).optional(),
@@ -52,6 +53,10 @@ export interface TaskDirectoryRow extends WorkDirectoryRow {
   sourceMessageId: string | null
   planId: string | null
   createdAt: string
+  round: number | null
+  executionState: string | null
+  stopping: boolean
+  acceptedReport: { id: string; title: string; version: number } | null
   recordId: string | null
   recordVersionId: string | null
   factId: string | null

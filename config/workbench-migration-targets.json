@@ -128,7 +128,12 @@
   ],
   "B02": ["business/BusinessSources.tsx"],
   "B03": ["business/BusinessDashboard.tsx", "business/BusinessLedger.tsx"],
-  "B04": ["business/BusinessRecordActions.tsx", "work/ReportFollowUp.tsx"],
+  "B04": [
+    "business/BusinessRecordActions.tsx",
+    "business/BusinessTaskList.tsx",
+    "business/BusinessTaskList.module.css",
+    "work/ReportFollowUp.tsx"
+  ],
   "B05": ["resource-drafts/TeamAuthoring.tsx", "presentation/TeamPresentation.tsx"],
   "B06": [
     "IndustryExport.tsx",

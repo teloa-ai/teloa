@@ -538,7 +538,9 @@ export function RecordDetail({
           <dd>{dateTime(new Date(selected.observedAt))}</dd>
         </div>
       </dl>
-      {!employee && <BusinessRecordActions fact={selected} />}
+      {!employee && (
+        <BusinessRecordActions fact={selected} showTasks={!team.isExample} revision={revision} />
+      )}
       {!employee && !team.isExample && (
         <RecordChangeList key={selected.id} team={team.id} fact={selected.id} revision={revision} />
       )}

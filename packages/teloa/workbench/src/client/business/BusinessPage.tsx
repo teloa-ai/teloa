@@ -4,6 +4,7 @@ import { draftOrigin } from '../resource-drafts/links.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { presentedResource, type TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { BusinessTaskList } from './BusinessTaskList.tsx'
 import { BusinessDashboard } from './BusinessDashboard.tsx'
 import { BusinessLedger, RecordDetail } from './BusinessLedger.tsx'
 import { RecordChangeList, BusinessChangeSetPreview } from './BusinessChangeSetPreview.tsx'
@@ -364,6 +365,13 @@ export default function BusinessPage({
                   route={route}
                   revision={displayRevision}
                   refresh={refresh}
+                />
+              )}
+              {section === 'data' && !employee && !team.data.isExample && !route.has('record') && (
+                <BusinessTaskList
+                  key={team.data.id}
+                  team={team.data.id}
+                  revision={displayRevision + listRevision}
                 />
               )}
             </>
