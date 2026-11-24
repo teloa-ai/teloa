@@ -1,5 +1,6 @@
 import { once } from 'node:events'
 import { createServer } from 'node:http'
+import { answer } from './model-response.mjs'
 export async function textProvider(t, respond) {
   const requests = []
   const server = createServer(async (req, res) => {
@@ -16,6 +17,10 @@ export async function textProvider(t, respond) {
     const value = await respond(request, requests.length)
     if (value.disconnect) {
       res.destroy()
+      return
+    }
+    if (value.tool) {
+      answer(res, body.model, value)
       return
     }
     if (value.stream) {

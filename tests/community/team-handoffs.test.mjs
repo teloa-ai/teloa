@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
+import { stat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
+import { textProvider } from './auxiliary-fixture.mjs'
 import { sourceReport } from './handoff-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { recordTeam, activateTeamEmployee } from './business-fixture.mjs'
@@ -13,7 +16,7 @@ test(
   'a different team receives only selected fields, a fixed report and granted files; revisions return to the original task',
   { timeout: 120000 },
   async (t) => {
-    const { ctx, json, api, endpoint, closePeers } = await protocolFixture(t, {
+    const { ctx, dir, json, api, endpoint, closePeers } = await protocolFixture(t, {
       pairAssistant: false,
     })
     const a = await recordTeam(json, '派出团队'),
@@ -30,11 +33,49 @@ test(
       await worker?.close()
       journal.close()
     })
+    const unshared = join(dir, 'unselected.txt')
+    await writeFile(unshared, 'unselected-fixture-body')
+    const seen = [],
+      paths = []
+    let current
+    const service = await textProvider(t, ({ body }) => {
+      const replies = body.messages.filter((m) => m.role === 'tool')
+      if (!replies.length) {
+        current.tools = (body.tools ?? []).map((entry) => entry.function.name)
+        current.prompt = JSON.stringify(body.messages.filter((m) => m.role === 'user'))
+        return { tool: 'read', args: { file_path: unshared } }
+      }
+      const previous = JSON.stringify(replies.at(-1).content)
+      if (replies.length === 1) {
+        current.denied = previous
+        return { tool: 'read', args: { file_path: current.file } }
+      }
+      if (replies.length === 2) {
+        current.local = previous
+        return { tool: 'read_image', args: { file_path: unshared } }
+      }
+      current.deniedImage = previous
+      return {
+        stream: true,
+        text: JSON.stringify({
+          action: 'submit',
+          report: {
+            title: '接手方报告',
+            body: '已核对收到的文件。',
+            basis: current.c.source.basis,
+            evidence: current.c.handoff.editions
+              .flatMap((e) => e.files)
+              .map(({ id, recordVersionId, digest }) => ({ id, recordVersionId, digest })),
+            gaps: [],
+          },
+        }),
+      }
+    })
     first = await activateTeamEmployee(json, a, endpoint)
     second = await activateTeamEmployee(json, b, endpoint, journal.key, {
       provider: 'openai-compatible',
       model: 'synthetic',
-      url: 'http://127.0.0.1:9/v1',
+      url: service.url,
       secret: { mode: 'none' },
     })
     await second.peer.stop()
@@ -116,31 +157,18 @@ test(
       404,
     )
     assert.equal((await api('GET', sourceTask + '/delivery/versions/1' + audience)).status, 404)
-    const seen = [],
-      paths = []
+    const driver = createDshDriver({
+      home: join(dir, 'engine'),
+      workspace: dir,
+      modelKey: async () => '',
+    })
     node = new TeloaNode(journal, second.pairing, async (turn) => {
-      const c = JSON.parse(turn.text.split('\nWork context: ')[1]),
-        local = []
-      for (const f of turn.sharedFiles ?? []) {
-        local.push(await readFile(f.path, 'utf8'))
-        paths.push(f.path)
-      }
-      seen.push({ c, local })
-      const files = c.handoff.editions.flatMap((e) => e.files)
-      return JSON.stringify({
-        action: 'submit',
-        report: {
-          title: '接手方报告',
-          body: '已核对收到的文件。',
-          basis: c.source.basis,
-          evidence: files.map(({ id, recordVersionId, digest }) => ({
-            id,
-            recordVersionId,
-            digest,
-          })),
-          gaps: [],
-        },
-      })
+      const c = JSON.parse(turn.text.split('\nWork context: ')[1])
+      assert.equal(turn.sharedFiles.length, 1)
+      current = { c, file: turn.sharedFiles[0].path }
+      paths.push(current.file)
+      seen.push(current)
+      return driver(turn)
     })
     const ready = Promise.withResolvers()
     connected = node.connect(endpoint, ready.resolve, abort.signal)
@@ -158,7 +186,14 @@ test(
       'first returned report',
     )
     const r1 = await json('GET', target + '/delivery/versions/1' + audience)
-    assert.deepEqual(seen[0].local, ['准许交接的材料'])
+    assert.match(seen[0].local, /准许交接的材料/u)
+    for (const tool of ['read', 'read_image']) assert.ok(seen[0].tools.includes(tool))
+    for (const tool of ['write', 'edit', 'glob', 'grep', 'bash', 'pwsh'])
+      assert.ok(!seen[0].tools.includes(tool))
+    assert.ok(seen[0].prompt.includes(seen[0].file))
+    assert.match(seen[0].denied, /outside_shared_files/)
+    assert.match(seen[0].deniedImage, /outside_shared_files/)
+    assert.doesNotMatch(seen[0].denied, /unselected-fixture-body/)
     assert.equal(seen[0].c.employeeId, employee)
     assert.ok(!JSON.stringify(seen[0]).includes('private-external-key'))
     assert.ok(!JSON.stringify(seen[0]).includes(privateFile.id))
@@ -203,7 +238,9 @@ test(
       'revised report on the same child task',
     )
     const r2 = await json('GET', target + '/delivery/versions/2' + audience)
-    assert.deepEqual(seen[1].local, ['第二次补充的材料'])
+    assert.match(seen[1].local, /第二次补充的材料/u)
+    assert.doesNotMatch(seen[1].local, /准许交接的材料/u)
+    assert.ok(!seen[1].prompt.includes(seen[0].file))
     await send(childCommands, {
       action: 'review',
       decision: 'accept',

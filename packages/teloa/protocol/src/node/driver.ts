@@ -19,7 +19,8 @@ export interface ChatTurn {
     request: import('./skills.ts').SkillRead,
     signal?: AbortSignal,
   ) => Promise<import('./skills.ts').SkillPassage>
-  sharedFiles?: readonly { id: string; path: string; title: string }[]
+  /** Copies verified by the Node for this execution. A handoff alone grants access only to these paths. */
+  sharedFiles?: readonly { id: string; editionId: string; path: string; title: string }[]
   conversationId: string
   executionId: string
   text: string

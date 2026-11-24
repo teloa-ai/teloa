@@ -17,10 +17,16 @@ export function apply(
     maxOutputTokens?: number
     materialTools?: { canEdit: boolean }
     readSkills?: boolean
+    sharedReadPaths?: string[]
   },
 ) {
   if (config.questionOnly) {
-    if (config.materialTools || config.readSkills || config.allowedTools.length)
+    if (
+      config.materialTools ||
+      config.readSkills ||
+      config.sharedReadPaths ||
+      config.allowedTools.length
+    )
       throw Error('invalid_question_tools')
     ctx.tools.guard(() => 'question_has_no_tools')
     ctx.on('system-prompt/assemble', async () => ({
@@ -40,6 +46,21 @@ export function apply(
       yield* next()
     })
   } else {
+    if (config.sharedReadPaths) {
+      const shared = new Set(config.sharedReadPaths)
+      ctx.tools.guard((execution) => {
+        if (execution.name !== 'read' && execution.name !== 'read_image') return
+        const args = execution.arguments
+        if (
+          !args ||
+          typeof args !== 'object' ||
+          !('file_path' in args) ||
+          typeof args.file_path !== 'string' ||
+          !shared.has(args.file_path)
+        )
+          return 'outside_shared_files'
+      })
+    }
     if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
     if (config.readSkills) registerSkillTool(ctx)
   }

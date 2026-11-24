@@ -91,6 +91,9 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
         return [process.platform === 'win32' ? 'pwsh' : 'bash']
     }
   })
+  const sharedPaths = turn.sharedFiles?.map((file) => file.path)
+  const scopedFileReads =
+    sharedPaths?.length && !environmentTools.includes('read-files') ? sharedPaths : undefined
   const retryPolicy = {
     mode: 'normal',
     maxRetries: policy.maxRetries,
@@ -158,9 +161,11 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
                 allowedTools: [
                   ...(options.allowedTools ?? []),
                   ...nativeTools,
+                  ...(scopedFileReads ? ['read', 'read_image'] : []),
                   ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
                   ...(turn.readSkill ? [skillToolName] : []),
                 ],
+                ...(scopedFileReads ? { sharedReadPaths: scopedFileReads } : {}),
                 ...(turn.onModelAttempt ? { modelAttempts: true } : {}),
                 ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
                 ...(turn.readSkill ? { readSkills: true } : {}),

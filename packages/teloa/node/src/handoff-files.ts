@@ -17,7 +17,7 @@ export async function fetchHandoffFiles(
   signal: AbortSignal,
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'teloa-handoff-'))
-  const paths: { id: string; path: string; title: string }[] = []
+  const paths: { id: string; editionId: string; path: string; title: string }[] = []
   const close = () => rm(dir, { recursive: true, force: true })
   try {
     for (const [index, file] of files.entries()) {
@@ -58,7 +58,7 @@ export async function fetchHandoffFiles(
       )
       if (bytes !== file.bytes || hash.digest('hex') !== file.digest)
         throw Error('Shared file receipt changed')
-      paths.push({ id: file.id, path, title: file.title })
+      paths.push({ id: file.id, editionId: file.editionId, path, title: file.title })
     }
     return { paths, close }
   } catch (e) {

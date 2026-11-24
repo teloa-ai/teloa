@@ -579,3 +579,11 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R09 服务器 Compose · 2026-11-24
 
 在有独立 Docker 服务的 Ubuntu arm64 安装上，从另一操作系统的浏览器完成首次设密、按同包建队、语音输入、私人助手对话、员工交办及第 1 版报告验收。[运行清单、测试条件与复验步骤](verification/server-compose.md)
+
+## R06 接手员工读取交接附件 · 2026-11-24
+
+在两支独立团队间交接同一项调查，用实际的 Teloa Node、固定版 DSH、Temporal 和合成模型端点办理。替换原测试中的模拟文件读取后，修复前的 DSH 回报 `unknown tool "read"`。修复后，接手员工从工具结果读到第一版正文；派出方撤回附件并补交另一份材料后，同一任务的下一轮读到新正文。各次执行结束后，Node 均删除临时文件。
+
+Node 先按本次交办的授权下载选定文件并核对长度和摘要。适配器把这些临时文件交给 DSH 自带的 `read` 和 `read_image`，只为本次交接增加这些文件的读取能力。用真实存在的无关文件分别调用两个工具，均得到 `outside_shared_files`。本次实测的成功读取内容为 UTF-8 文本。
+
+`node --test --test-concurrency=1 tests/community/{team-handoffs,handoff-material,final-report-review,task-skills,side-question-driver,personal-environment-tools}.test.mjs` 的六项测试通过。另通过 Node 及其依赖的构建、类型和改动文件质量检查。[真实工具回合与两版材料](../../../tests/community/team-handoffs.test.mjs) · [交接操作](../../../docs/teams/cross-team-handoffs.md)
