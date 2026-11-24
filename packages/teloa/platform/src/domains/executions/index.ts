@@ -36,7 +36,11 @@ type ConversationPolicy = {
   model: (client: PoolClient) => Promise<string | null>
 } & (
   | { kind: 'question'; prompt: (client: PoolClient) => Promise<string> }
-  | { kind: 'employee'; employeeId: string }
+  | {
+      kind: 'employee'
+      employeeId: string
+      pinRole: (c: PoolClient, execution: string) => Promise<void>
+    }
 )
 interface PeerCapabilities {
   operations: boolean
@@ -233,6 +237,7 @@ export class Executions {
           place ?? null,
         ],
       )
+      if (policy?.kind === 'employee') await policy.pinRole(client, id)
       try {
         encodeControl(command)
       } catch (error) {

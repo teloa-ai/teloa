@@ -15,11 +15,9 @@ export async function member(c: PoolClient, owner: TeamScope, team: string, empl
       teamName: string
       status: string
       archived: boolean
-      definition: { duties: string; scope: string }
     }>(
-      `SELECT e.id,e.name,t.id AS team,t.name AS "teamName",e.status,t.archived_at IS NOT NULL AS archived,v.definition->'definition' AS definition
+      `SELECT e.id,e.name,t.id AS team,t.name AS "teamName",e.status,t.archived_at IS NOT NULL AS archived
      FROM team_employees e JOIN visible_teams t ON t.id=e.team_id JOIN workspaces w ON w.id=t.workspace_id
-     JOIN team_resources r ON r.id=e.resource_id AND r.team_id=t.id JOIN team_versions v ON v.id=r.version_id
      WHERE e.id::text=$1 AND t.id::text=$2 AND w.id=$3 AND w.owner_id=$4 AND NOT t.is_example FOR SHARE OF e,t`,
       [employee, team, owner.workspace.id, owner.userId],
     )

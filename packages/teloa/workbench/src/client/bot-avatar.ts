@@ -3,7 +3,7 @@ import {
   type RoleAvatarKey,
   type RoleAvatarShape,
   type RoleAvatarColor,
-} from './role-avatars.mjs'
+} from '@teloa/protocol'
 /**
  * 1.0 员工头像：形状 × 颜色的小机器人（viewBox 0 0 64 64，一个形状 + 两只眼睛 + 一处高光）。
  * 形状与色板逐字移植自 Claude Design「1.0-员工头像系统」的 avatar-kit.js；全部落在以 (32,32) 为圆心、半径 29 的圆内。
@@ -70,7 +70,7 @@ export const botShapes: Record<
     hl: [19, 20, -30],
   },
 }
-/** 员工色板（形状、颜色与 28 款预设的对照表在契约 role-avatars.mjs）；墨黑与最新在线稿一致，员工形象有浅色衬底，保持白色眼睛。 */
+/** 员工色板（形状、颜色与 28 款预设的对照表在员工头像契约）；墨黑与最新在线稿一致，员工形象有浅色衬底，保持白色眼睛。 */
 export const botColors: Record<RoleAvatarColor, string> = {
   terracotta: '#B5583B',
   orange: '#D9772E',

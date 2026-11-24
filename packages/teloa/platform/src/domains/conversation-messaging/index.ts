@@ -5,7 +5,7 @@ import { executionPlaceFor, selection } from '../environments/index.ts'
 import { startEmployeeDialogue } from '../employee-dialogues/index.ts'
 
 export const conversationMessagingPlugin = {
-  inject: ['identity', 'http', 'database', 'nodes', 'executions', 'teamAccess'],
+  inject: ['identity', 'http', 'database', 'nodes', 'executions', 'teamAccess', 'employeeProfiles'],
   apply(ctx: Context) {
     ctx.http.route(ctx, 'POST', '/conversations/:id/messages', async ({ request, params, url }) => {
       const scope = await ctx.identity.require(request)

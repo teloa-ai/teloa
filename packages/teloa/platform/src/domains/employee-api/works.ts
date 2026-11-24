@@ -14,12 +14,14 @@ import { HttpError } from '../http/index.ts'
 import { retireTurns } from '../work-queue/index.ts'
 import { closeAssignmentAttention } from '../assignments/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
-import type { CallerIdentity } from './callers.ts'
+import { roleVersionLabel, type CallerIdentity } from './callers.ts'
 import type { TeamScope } from '../teams/index.ts'
 
-const head = `SELECT w.id,w.employee_id AS "employeeId",w.employee_version AS "employeeVersionId",v.version AS "employeeVersion",
+const head = `SELECT w.id,w.employee_id AS "employeeId",coalesce(ed.id,w.employee_version) AS "employeeVersionId",${roleVersionLabel} AS "employeeVersion",
   w.title,w.current_task AS "taskId",w.created_at AS "createdAt",w.updated_at AS "updatedAt",w.revision AS version,w.round,w.state,w.result_version AS "resultVersion"
-  FROM employee_api_works w JOIN team_versions v ON v.id=w.employee_version`
+  FROM employee_api_works w JOIN team_versions v ON v.id=w.employee_version
+  JOIN employee_api_grants grant_info ON grant_info.employee_id=w.employee_id AND grant_info.caller_id=w.caller_id
+  LEFT JOIN employee_profile_editions ed ON ed.id=grant_info.role_version_id`
 type WorkRow = Omit<EmployeeWork, 'createdAt' | 'updatedAt' | 'links'> & {
   taskId: string
   createdAt: Date
@@ -206,7 +208,7 @@ export class ExternalWorks {
   ) {
     const employee = (
       await client.query<{ teamId: string; versionId: string; active: boolean }>(
-        `SELECT e.team_id AS "teamId",g.version_id AS "versionId",(e.status='active' AND res.enabled AND res.version_id=g.version_id) AS active
+        `SELECT e.team_id AS "teamId",g.version_id AS "versionId",(e.status='active' AND res.enabled AND res.version_id=g.version_id AND e.role_version_id IS NOT DISTINCT FROM g.role_version_id) AS active
        FROM employee_api_grants g JOIN team_employees e ON e.id=g.employee_id JOIN team_resources res ON res.id=e.resource_id
        JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=$3 WHERE g.caller_id=$1 AND e.id=$2 FOR SHARE OF e,res`,
         [caller.id, input.employeeId, caller.workspace.id],
@@ -338,7 +340,7 @@ export async function requireExternalDispatch(client: PoolClient, task: string) 
     `SELECT 1 FROM employee_api_rounds r JOIN employee_api_works w ON w.id=r.work_id AND w.current_task=r.task_id
     JOIN employee_api_callers c ON c.id=w.caller_id JOIN employee_api_grants g ON g.caller_id=c.id AND g.employee_id=w.employee_id
     JOIN team_employees e ON e.id=g.employee_id JOIN team_resources v ON v.id=e.resource_id AND v.version_id=g.version_id
-    WHERE r.task_id=$1 AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp() AND 'execute'=ANY(c.permissions) AND e.status='active' AND v.enabled`,
+    WHERE r.task_id=$1 AND e.role_version_id IS NOT DISTINCT FROM g.role_version_id AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp() AND 'execute'=ANY(c.permissions) AND e.status='active' AND v.enabled`,
     [task],
   )
   if (!valid.rowCount) throw new HttpError(403, 'caller_dispatch_revoked')

@@ -260,7 +260,7 @@ export class Teams {
     const team = await requireTeam(client, scope, id)
     const environmentId = await defaultTeamEnvironment(client, team.id)
     const employees = await client.query(
-      `SELECT id,resource_id AS "resourceId",identity_id AS "identityId",name,status FROM team_employees WHERE team_id=$1 ORDER BY name,id`,
+      `SELECT id,resource_id AS "resourceId",identity_id AS "identityId",name,status,avatar_key AS "avatarKey",definition->>'duties' AS duties FROM current_employee_profiles WHERE team_id=$1 ORDER BY name,id`,
       [team.id],
     )
     return {

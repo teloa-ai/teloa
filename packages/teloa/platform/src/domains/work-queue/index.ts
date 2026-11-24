@@ -21,6 +21,7 @@ export type TurnStatus =
 export type TurnState = {
   id: string
   owner_basics: OwnerBasics | null
+  employee_profile: import('../employee-profiles/index.ts').EmployeeWorkProfile | null
   workspace_id: string
   team_id: string
   task_id: string
@@ -96,9 +97,21 @@ export async function queueTurn(
     if (!target) throw new HttpError(409, 'work_reviewer_changed')
     environmentTeam = target.team
   }
+  // Further submissions and reviews by this employee keep the role first attached to this task.
+  const profile = input.employee
+    ? (
+        await client.query<{ role: NonNullable<TurnState['employee_profile']> }>(
+          `SELECT coalesce((SELECT employee_profile FROM work_turns WHERE task_id=$1 AND employee_id=p.id
+       AND employee_profile IS NOT NULL ORDER BY created_at,id LIMIT 1),p.role) AS role
+       FROM employee_work_roles p WHERE p.id=$2 AND p.team_id=$3 AND p.workspace_id=$4`,
+          [input.task, input.employee, environmentTeam, input.workspace],
+        )
+      ).rows[0]
+    : null
+  if (input.employee && !profile) throw new HttpError(409, 'employee_unavailable')
   await initializeWorkBudget(client, input.workspace, input.task, input.budget)
   await client.query(
-    'INSERT INTO work_turns(id,workspace_id,team_id,task_id,employee_id,purpose,base_version,report_id,origin,status,reason)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)ON CONFLICT(task_id,origin)DO NOTHING',
+    'INSERT INTO work_turns(id,workspace_id,team_id,task_id,employee_id,purpose,base_version,report_id,origin,status,reason,employee_profile)VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)ON CONFLICT(task_id,origin)DO NOTHING',
     [
       randomUUID(),
       input.workspace,
@@ -111,6 +124,7 @@ export async function queueTurn(
       input.origin,
       count >= limit ? 'blocked' : 'pending',
       count >= limit ? 'work_queue_full' : null,
+      profile?.role ?? null,
     ],
   )
 }

@@ -22,7 +22,11 @@ export interface DirectoryTeamCard {
   isExample: boolean
   archived: boolean
   employeeCount: number
-  employees: { id: string; name: string }[]
+  employees: {
+    id: string
+    name: string
+    avatarKey: import('../teams/employee-avatars.ts').RoleAvatarKey | null
+  }[]
   sources: number
   activeWork: number
   attention: number
@@ -36,6 +40,7 @@ export interface DirectoryEmployeeCard {
   teamName: string
   isExample: boolean
   status: string
+  avatarKey: import('../teams/employee-avatars.ts').RoleAvatarKey | null
   duties: string
   task: { id: string; title: string } | null
 }

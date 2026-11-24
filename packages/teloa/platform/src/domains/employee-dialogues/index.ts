@@ -105,6 +105,13 @@ export async function startEmployeeDialogue(
     {
       kind: 'employee',
       employeeId: member.employee,
+      pinRole: async (c, execution) => {
+        const role = await ctx.employeeProfiles.forWork(c, owner, member.team, member.employee)
+        await c.query('INSERT INTO employee_dialogue_roles(execution_id,role) VALUES($1,$2)', [
+          execution,
+          role,
+        ])
+      },
       authorize: async (c) => {
         await dialogue(c, owner, id)
       },

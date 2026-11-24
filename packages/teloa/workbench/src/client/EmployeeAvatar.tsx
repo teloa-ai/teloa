@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import type { RoleAvatarKey } from './role-avatars.mjs'
+import type { RoleAvatarKey } from '@teloa/protocol'
 import { botAvatarPaint, botShapes, teloaBotPaint } from './bot-avatar.js'
 import type { StaffAvatarSize } from './StaffAvatar.js'
 import css from './StaffAvatar.module.css'

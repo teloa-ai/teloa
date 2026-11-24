@@ -10,6 +10,7 @@ export function useWorkbenchWrite(
     | 'material-library'
     | 'conversation-task'
     | 'employee-dialogue'
+    | 'employee-profile'
     | 'conversation'
     | 'group-reply-draft'
     | 'group'

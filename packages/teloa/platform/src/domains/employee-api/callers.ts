@@ -15,8 +15,12 @@ import { HttpError } from '../http/index.ts'
 
 const callerFields = `c.id,c.revision,c.name,c.permissions,c.delivery,c.max_concurrent AS "maxConcurrent",
   c.webhook_url AS "webhookUrl",c.expires_at AS "expiresAt",c.revoked_at AS "revokedAt",c.created_at AS "createdAt"`
+export const roleVersionLabel =
+  "v.version || CASE WHEN ed.id IS NULL THEN '' WHEN strpos(v.version,'+')>0 THEN '.employee.'||ed.revision ELSE '+employee.'||ed.revision END"
+const grantedVersion =
+  ' JOIN team_versions v ON v.id=g.version_id LEFT JOIN employee_profile_editions ed ON ed.id=g.role_version_id AND ed.employee_id=e.id '
 const offeredEmployees = `SELECT e.id,e.name,t.id AS "teamId",t.name AS "teamName",
-  v.id AS "versionId",v.version,(e.status='active' AND r.enabled AND t.archived_at IS NULL AND t.removed_at IS NULL AND r.version_id=v.id) AS active
+  coalesce(ed.id,v.id) AS "versionId",${roleVersionLabel} AS version,(e.status='active' AND r.enabled AND t.archived_at IS NULL AND t.removed_at IS NULL AND r.version_id=v.id AND e.role_version_id IS NOT DISTINCT FROM ed.id) AS active
   FROM team_employees e JOIN teams t ON t.id=e.team_id JOIN team_resources r ON r.id=e.resource_id`
 const newKey = () => 'teloa_api_' + randomBytes(32).toString('base64url')
 export interface CallerIdentity extends TeamScope {
@@ -37,7 +41,8 @@ export class EmployeeCallers {
           ", COALESCE(grants.employees,'[]'::jsonb) AS employees FROM employee_api_callers c " +
           'LEFT JOIN LATERAL (SELECT jsonb_agg(to_jsonb(offered) ORDER BY offered."teamName",offered.name,offered.id) AS employees FROM (' +
           offeredEmployees +
-          ' JOIN employee_api_grants g ON g.employee_id=e.id AND g.caller_id=c.id JOIN team_versions v ON v.id=g.version_id ' +
+          ' JOIN employee_api_grants g ON g.employee_id=e.id AND g.caller_id=c.id ' +
+          grantedVersion +
           'WHERE t.workspace_id=c.workspace_id) offered) grants ON true WHERE c.workspace_id=$1 AND ($2::text IS NULL OR c.id::text=$2) ORDER BY c.created_at DESC,c.id',
         [workspace, id],
       )
@@ -50,8 +55,8 @@ export class EmployeeCallers {
   }
   async employees(client: PoolClient, workspace: string, callerId?: string) {
     const grants = callerId
-      ? ' JOIN employee_api_grants g ON g.employee_id=e.id AND g.caller_id=$2 JOIN team_versions v ON v.id=g.version_id '
-      : ' JOIN team_versions v ON v.id=r.version_id '
+      ? ' JOIN employee_api_grants g ON g.employee_id=e.id AND g.caller_id=$2 ' + grantedVersion
+      : ' JOIN team_versions v ON v.id=r.version_id LEFT JOIN employee_profile_editions ed ON ed.id=e.role_version_id AND ed.employee_id=e.id '
     return (
       await client.query<CallerEmployee>(
         offeredEmployees +
@@ -114,9 +119,9 @@ export class EmployeeCallers {
       )
       for (const grant of input.employees) {
         const row = await client.query(
-          `INSERT INTO employee_api_grants(caller_id,employee_id,version_id)
-          SELECT $1,e.id,r.version_id FROM team_employees e JOIN team_resources r ON r.id=e.resource_id JOIN visible_teams t ON t.id=e.team_id
-          WHERE e.id=$2 AND r.version_id=$3 AND t.workspace_id=$4 AND NOT t.is_example AND t.archived_at IS NULL AND e.status='active' AND r.enabled
+          `INSERT INTO employee_api_grants(caller_id,employee_id,version_id,role_version_id)
+          SELECT $1,e.id,r.version_id,e.role_version_id FROM team_employees e JOIN team_resources r ON r.id=e.resource_id JOIN visible_teams t ON t.id=e.team_id
+          WHERE e.id=$2 AND coalesce(e.role_version_id,r.version_id)=$3 AND t.workspace_id=$4 AND NOT t.is_example AND t.archived_at IS NULL AND e.status='active' AND r.enabled
           FOR SHARE OF e,r`,
           [id, grant.id, grant.versionId, scope.workspace.id],
         )

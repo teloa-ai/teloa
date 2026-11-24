@@ -5,6 +5,8 @@ import { approvalDelegationSchema } from './approval-delegations.ts'
 import { resourceDraftSchema } from './resource-drafts.ts'
 import { materialLibrarySchema } from './material-library.ts'
 
+import { employeeProfileSchema } from './employee-profiles.ts'
+
 const migrations = [
   `CREATE TABLE deployment_users (
      id uuid PRIMARY KEY, singleton boolean NOT NULL UNIQUE DEFAULT true CHECK (singleton),
@@ -949,6 +951,7 @@ const migrations = [
    CREATE INDEX work_plan_forecast_due ON work_plan_schedules(forecast_due_at,plan_id) WHERE enabled AND problem IS NULL;
    CREATE INDEX work_plan_latest_occurrence ON work_plan_occurrences(plan_id,scheduled_at DESC,id DESC);
    CREATE INDEX work_plan_latest_skip ON work_plan_occurrences(plan_id,scheduled_at DESC,id DESC) WHERE state='skipped';`,
+  employeeProfileSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

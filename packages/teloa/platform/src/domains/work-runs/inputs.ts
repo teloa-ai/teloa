@@ -259,6 +259,7 @@ export async function turnPrompt(
     : []
   const context = {
     ...(skills.length ? { skills } : {}),
+    ...(turn.employee_profile ? { employee: turn.employee_profile } : {}),
     ...(turn.owner_basics ? { ownerSettings: turn.owner_basics } : {}),
     ...(returnedNotes.length ? { ownerSharedMessages: returnedNotes } : {}),
     ...(employeeMemory.length ? { employeeMemory } : {}),

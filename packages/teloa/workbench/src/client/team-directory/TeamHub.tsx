@@ -69,7 +69,7 @@ function TeamCard({ card, tone }: { card: DirectoryTeamCard; tone: number }) {
           <span className={css.staffRow}>
             {card.employees.map((person) => (
               <span key={person.id} className={css.staffAvatar} title={person.name}>
-                <EmployeeAvatar size="sm" />
+                <EmployeeAvatar avatarKey={person.avatarKey ?? undefined} size="sm" />
               </span>
             ))}
             {card.employeeCount > card.employees.length && (
@@ -138,7 +138,7 @@ function EmployeeRows({ rows, session }: { rows: DirectoryEmployeeCard[]; sessio
                     className={roster.cardIdentity}
                     onClick={() => openRoster(row.teamId, row.id)}
                   >
-                    <EmployeeAvatar />
+                    <EmployeeAvatar avatarKey={row.avatarKey ?? undefined} />
                     <span className={roster.personMain}>
                       <strong>{row.name}</strong>
                       <small>{row.duties}</small>

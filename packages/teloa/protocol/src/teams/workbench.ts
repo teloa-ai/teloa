@@ -43,7 +43,15 @@ export interface TeamDetail extends TeamLifecycle {
   isGeneral: boolean
   isExample: boolean
   environmentId: string
-  employees: { id: string; resourceId: string; identityId: string; name: string; status: string }[]
+  employees: {
+    id: string
+    resourceId: string
+    identityId: string
+    name: string
+    status: string
+    duties: string
+    avatarKey: import('./employee-avatars.ts').RoleAvatarKey | null
+  }[]
   resources: {
     id: string
     versionId: string

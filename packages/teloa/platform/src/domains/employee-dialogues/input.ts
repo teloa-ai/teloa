@@ -37,12 +37,14 @@ export async function authenticatedRun(
       message: string
       model: string
       body: string
+      template_name: string
+      role: import('../employee-profiles/index.ts').EmployeeWorkProfile
       sequence: string
     }>(
-      `SELECT cmd.id AS token,n.public_key,v.owner_id AS owner,v.workspace_id AS workspace,n.node_id AS node,n.environment_id AS environment,e.team_id AS team,
+      `SELECT cmd.id AS token,n.public_key,v.owner_id AS owner,v.workspace_id AS workspace,n.node_id AS node,n.environment_id AS environment,e.team_id AS team,pinned.role,e.template->>'title' AS template_name,
      e.id AS employee,d.project_id AS project,v.id AS conversation,m.id AS message,m.body,m.sequence,x.model_account_id AS model
-     FROM executions x JOIN execution_commands cmd ON cmd.execution_id=x.id AND cmd.first_dispatch IS NOT NULL AND cmd.payload#>>'{action,kind}'='employeeDialogue'
-     JOIN conversations v ON v.id=x.conversation_id JOIN employee_dialogues d ON d.conversation_id=v.id JOIN team_employees e ON e.id=d.employee_id
+     FROM executions x JOIN employee_dialogue_roles pinned ON pinned.execution_id=x.id JOIN execution_commands cmd ON cmd.execution_id=x.id AND cmd.first_dispatch IS NOT NULL AND cmd.payload#>>'{action,kind}'='employeeDialogue'
+     JOIN conversations v ON v.id=x.conversation_id JOIN employee_dialogues d ON d.conversation_id=v.id JOIN current_employee_profiles e ON e.id=d.employee_id
      JOIN node_bindings n ON n.node_id=x.node_id AND n.workspace_id=v.workspace_id AND n.owner_id=v.owner_id AND n.team_id=e.team_id AND n.revoked_at IS NULL
      JOIN team_environments target ON target.team_id=e.team_id AND target.environment_id=n.environment_id
      JOIN conversation_messages m ON m.id=x.input_id AND m.conversation_id=v.id
@@ -68,7 +70,7 @@ export async function serveInput(
     throw new HttpError(403, 'employee_dialogue_proof_required')
   const path = '/node/employee-dialogues/' + id + '/input'
   return ctx.database.transaction(async (c) => {
-    const { run, owner, person, project } = await authenticatedRun(
+    const { run, owner, project } = await authenticatedRun(
       c,
       id,
       path,
@@ -96,7 +98,6 @@ export async function serveInput(
         [run.team, run.employee, owner.workspace.id, owner.userId],
       )
     ).rows[0]!
-    const role = { id: person.id, name: person.name, team: person.teamName, ...person.definition }
     const projectContext = project
       ? {
           id: project.id,
@@ -108,7 +109,7 @@ export async function serveInput(
         }
       : null
     const current = {
-      employee: role,
+      employee: run.role,
       project: projectContext,
       employeeMemory: memory,
       projectMemory: shared,
@@ -116,7 +117,8 @@ export async function serveInput(
     }
     const sourceKey = sha256(
       canonicalJson([
-        current,
+        // A display rename keeps the same audience. Duties, scope and live access still partition history.
+        { ...current, employee: { ...run.role, name: run.template_name } },
         project?.membership ?? null,
         accounts.accountId,
         run.model,

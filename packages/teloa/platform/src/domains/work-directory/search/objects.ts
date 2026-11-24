@@ -19,8 +19,8 @@ export const objects = `
     UNION ALL SELECT 'plan',id::text,title,"teamName","teamId"::text,NULL,NULL,state,
       concat_ws(' ',description,"employeeName") FROM (${plans}) plan WHERE workspace=$1 AND owner=$2
     UNION ALL SELECT 'role',e.id::text,e.name,t.name,t.id::text,NULL,NULL,e.status,
-      coalesce(v.definition->'definition'->>'duties','') FROM team_employees e
-      JOIN owner_teams t ON t.id=e.team_id JOIN team_resources r ON r.id=e.resource_id JOIN team_versions v ON v.id=r.version_id
+      concat_ws(' ',e.definition->>'duties',e.definition->>'scope') FROM current_employee_profiles e
+      JOIN owner_teams t ON t.id=e.team_id
     UNION ALL SELECT 'business',t.id::text,t.name,'',t.id::text,NULL,NULL,'team','' FROM owner_teams t
     UNION ALL SELECT 'knowledge',d.id::text,v.title,'',NULL,v.version::text,NULL,'original',''
       FROM material_documents d JOIN material_versions v ON v.document_id=d.id AND v.version=d.head

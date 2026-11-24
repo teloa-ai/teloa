@@ -38,6 +38,7 @@ import { WORKING_FILE_ROWS } from './working-files.ts'
 import { SIDE_CHAT_ROWS } from './side-chats.ts'
 import { APPROVAL_DELEGATION_ROWS } from './approval-delegations.ts'
 import { RESOURCE_DRAFT_ROWS } from './resource-drafts.ts'
+import { EMPLOYEE_PROFILE_ROWS } from './employee-profiles.ts'
 import { OWNER_PROFILE_ROWS } from './owner-profile.ts'
 import { TEAM_PRESENTATION_ROWS } from './team-presentation.ts'
 import { TERMINAL_ROWS } from './terminals.ts'
@@ -950,7 +951,19 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
     '{name}目前不在職，不能獲得本群組授權。',
     '{name} isn’t active, so they can’t get access in this group.',
   ],
-  ['group.grant.openProfile', '打开员工档案', '開啟員工檔案', 'Open employee profile'],
+  [
+    'group.grant.openProfile',
+    '打开员工档案',
+    '開啟員工檔案',
+    'Open employee profile',
+    '従業員プロフィールを開く',
+    '직원 프로필 열기',
+    'Mở hồ sơ nhân viên',
+    'Abrir perfil del empleado',
+    'Ouvrir le profil de l’employé',
+    'Mitarbeiterprofil öffnen',
+    'Abrir perfil do funcionário',
+  ],
   [
     'group.scope.crossBusiness',
     '跨业务协作（通用）',
@@ -2267,6 +2280,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...APPROVAL_DELEGATION_ROWS,
   ...RESOURCE_DRAFT_ROWS,
   ...OWNER_PROFILE_ROWS,
+  ...EMPLOYEE_PROFILE_ROWS,
   ...TEAM_PRESENTATION_ROWS,
   ...TERMINAL_ROWS,
   ...NODE_ENROLLMENT_ROWS,

@@ -679,7 +679,13 @@ function GuestWorkbench({
           {account?.principal && view === 'messages' && !groupRoute.open ? (
             <EmployeeConversationHeader
               name={activeEmployee?.name ?? 'Teloa'}
-              avatar={<EmployeeAvatar assistant={!activeEmployee} size="md" />}
+              avatar={
+                <EmployeeAvatar
+                  assistant={!activeEmployee}
+                  avatarKey={activeEmployee?.avatarKey ?? undefined}
+                  size="md"
+                />
+              }
               topic={
                 activeEmployee
                   ? (activeEmployee.projectTitle ??

@@ -1,6 +1,7 @@
 import { EmployeeChatButton } from './conversation/EmployeeChatButton.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
-import type { DirectoryOwner } from './work/directory-data.ts'
+import { useWorkChanges, type DirectoryOwner } from './work/directory-data.ts'
+import { EmployeeProfilePanel } from './employees/EmployeeProfilePanel.tsx'
 import { projectLink } from './projects/route.ts'
 import { TeamPinButton } from './team-directory/PinnedTeamPages.tsx'
 import { useRouteQuery } from './route-query.ts'
@@ -17,12 +18,7 @@ import { useI18n } from './i18n/provider.tsx'
 import { EmployeeAvatar } from './EmployeeAvatar.tsx'
 import { EmployeeRecordGrants } from './business/EmployeeRecordGrants.tsx'
 import { useBusinessRead } from './business/read.tsx'
-import {
-  mcpToolsPath,
-  mcpLink,
-  useMcpRevision,
-  McpToolDetails,
-} from './applications/McpConnectionView.tsx'
+import { mcpToolsPath, mcpLink, McpToolDetails } from './applications/McpConnectionView.tsx'
 import type { McpInventoryView, McpToolIdentity } from '@teloa/protocol'
 import { StatusLabel } from './StatusLabel.tsx'
 import rosterCss from './StaffRoster.module.css'
@@ -69,7 +65,8 @@ export default function TeamDirectory({
   const [mcpChoice, setMcpChoice] = useState<McpToolIdentity>()
   const route = useRouteQuery('employees'),
     selected = route.get('team') ?? teams[0]?.id ?? ''
-  const revision = localRevision + useMcpRevision(owner, selected)
+  const { revision: workRevision } = useWorkChanges(owner, null, onSessionRefresh)
+  const revision = localRevision + workRevision
   const employeeTarget = route.get('employee'),
     applicationTarget = route.get('application'),
     resourceTarget = route.get('resource')
@@ -298,7 +295,6 @@ export default function TeamDirectory({
               </thead>
               <tbody>
                 {team.employees.map((item) => {
-                  const e = team.resources.find((r) => r.id === item.resourceId)
                   return (
                     <tr key={item.id} data-roster-id={item.id}>
                       <td>
@@ -308,14 +304,10 @@ export default function TeamDirectory({
                           className={rosterCss.cardIdentity}
                           onClick={() => selectEntry(selected, 'employee', item.id)}
                         >
-                          <EmployeeAvatar />
+                          <EmployeeAvatar avatarKey={item.avatarKey ?? undefined} />
                           <span className={rosterCss.personMain}>
                             <strong>{item.name}</strong>
-                            <small>
-                              {e?.resource.kind === 'employee-template'
-                                ? e.resource.definition.duties
-                                : ''}
-                            </small>
+                            <small>{item.duties}</small>
                           </span>
                         </button>
                       </td>
@@ -362,8 +354,21 @@ export default function TeamDirectory({
             .map((r) => (
               <section key={r.id} className={css.panel}>
                 <h3 ref={targetHeading} tabIndex={-1}>
-                  {r.title}
+                  {who?.resourceId === r.id ? who.name : r.title}
                 </h3>
+                {who?.resourceId === r.id && (
+                  <EmployeeProfilePanel
+                    key={who.id}
+                    employee={who.id}
+                    team={team.id}
+                    teamName={team.name}
+                    session={owner.sessionId}
+                    revision={revision}
+                    refresh={() => setRevision((n) => n + 1)}
+                    editable={!team.isExample && who.status !== 'retired'}
+                    example={team.isExample}
+                  />
+                )}
                 {selectedResource?.id === r.id && selectedResource.resource.kind === 'skill' && (
                   <>
                     <p>

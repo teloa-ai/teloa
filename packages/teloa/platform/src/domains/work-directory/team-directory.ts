@@ -23,7 +23,7 @@ const scopeSql = `WITH teams AS MATERIALIZED (
 const teamRows = `SELECT d.id,d.name,CASE WHEN d.is_general THEN 0 WHEN d.is_example THEN 2 ELSE 1 END AS rank,
   jsonb_build_object('kind','team','id',d.id,'name',d.name,'isGeneral',d.is_general,'isExample',d.is_example,'archived',d.archived_at IS NOT NULL,
    'employeeCount',(SELECT count(*) FROM team_employees e WHERE e.team_id=d.id),
-   'employees',coalesce((SELECT jsonb_agg(to_jsonb(staff) ORDER BY name,id) FROM (SELECT e.id,e.name FROM team_employees e WHERE e.team_id=d.id ORDER BY e.name,e.id LIMIT 5) staff),'[]'::jsonb),
+   'employees',coalesce((SELECT jsonb_agg(to_jsonb(staff) ORDER BY name,id) FROM (SELECT e.id,e.name,e.avatar_key AS "avatarKey" FROM current_employee_profiles e WHERE e.team_id=d.id ORDER BY e.name,e.id LIMIT 5) staff),'[]'::jsonb),
    'sources',(SELECT count(*) FROM business_sources s WHERE s.team_id=d.id),
    'activeWork',(SELECT count(*) FROM work WHERE work."teamId"=d.id),
    'attention',(SELECT count(*) FROM work WHERE work."teamId"=d.id AND work.attention IS NOT NULL),
@@ -31,11 +31,11 @@ const teamRows = `SELECT d.id,d.name,CASE WHEN d.is_general THEN 0 WHEN d.is_exa
   FROM teams d WHERE strpos(lower(d.name),lower($5))>0`
 const employeeRows = `SELECT e.id,e.name,CASE WHEN d.is_example THEN 2 ELSE 1 END AS rank,
    jsonb_build_object('kind','employee','id',e.id,'name',e.name,'status',e.status,'teamId',d.id,'teamName',d.name,'isExample',d.is_example,
-     'duties',coalesce(v.definition->'definition'->>'duties',''),
+     'duties',e.definition->>'duties','avatarKey',e.avatar_key,
      'task',(SELECT jsonb_build_object('id',work.id,'title',work.title) FROM work WHERE work."teamId"=d.id AND work."employeeId"=e.id AND NOT work."ownerHandles"
        ORDER BY work."updatedAt" DESC,work.id LIMIT 1)) AS item
-   FROM teams d JOIN team_employees e ON e.team_id=d.id JOIN team_resources r ON r.id=e.resource_id JOIN team_versions v ON v.id=r.version_id
-   WHERE strpos(lower(concat_ws(' ',e.name,d.name,v.definition->'definition'->>'duties')),lower($5))>0`
+   FROM teams d JOIN current_employee_profiles e ON e.team_id=d.id
+   WHERE strpos(lower(concat_ws(' ',e.name,d.name,e.definition->>'duties')),lower($5))>0`
 
 async function directory(
   ctx: Context,

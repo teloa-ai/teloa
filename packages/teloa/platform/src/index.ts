@@ -5,6 +5,7 @@ import { deploymentPlugin, describePlatformModules } from './domains/deployment/
 import { extensionsPlugin } from './domains/extensions/index.ts'
 import { workbenchPlugin } from './domains/workbench/index.ts'
 import { diagnosticCopiesPlugin } from './domains/diagnostics/index.ts'
+import { employeeProfilesPlugin } from './domains/employee-profiles/index.ts'
 import { profilesPlugin } from './domains/profiles/index.ts'
 import { storagePlugin } from './domains/storage/index.ts'
 import { sideChatsPlugin } from './domains/side-chats/index.ts'
@@ -126,6 +127,7 @@ export async function createPlatform(options: {
   install('extensions', extensionsPlugin)
   install('diagnostic-copies', diagnosticCopiesPlugin)
   install('profiles', profilesPlugin)
+  install('employee-profiles', employeeProfilesPlugin)
   install('models', modelsPlugin)
   install('model-diagnostics', modelDiagnosticsPlugin)
   install('auxiliary', auxiliaryPlugin)

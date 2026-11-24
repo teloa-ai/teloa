@@ -62,7 +62,15 @@
     "conversation/EmployeeChatButton.tsx"
   ],
   "T03": ["team-directory/TeamHub.tsx", "business/BusinessPage.tsx", "TeamDirectory.tsx"],
-  "T04": ["TeamDirectory.tsx", "EmployeeAvatar.tsx", "conversation/EmployeeChatButton.tsx"],
+  "T04": [
+    "TeamDirectory.tsx",
+    "EmployeeAvatar.tsx",
+    "employees/EmployeeProfilePanel.tsx",
+    "employees/RoleProfileDrawer.tsx",
+    "employees/EmployeeProfileEditor.tsx",
+    "employees/EmployeeAvatarPicker.tsx",
+    "conversation/EmployeeChatButton.tsx"
+  ],
   "T05": [
     "TeamDirectory.tsx",
     "business/EmployeeRecordGrants.tsx",

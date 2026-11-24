@@ -11,6 +11,7 @@ export type OpenEmployeeDialogue = z.infer<typeof openEmployeeDialogue>
 export interface DialogueEmployee {
   id: string
   name: string
+  avatarKey: import('../teams/employee-avatars.ts').RoleAvatarKey | null
   available: boolean
   teamId: string
   projectId: string | null

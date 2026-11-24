@@ -197,7 +197,11 @@ export function ConversationDirectory({
           onClick={() => open(row.id, row.match?.messageId)}
         >
           <span className={css.mailRow}>
-            <EmployeeAvatar assistant={!row.employee} size="sm" />
+            <EmployeeAvatar
+              assistant={!row.employee}
+              avatarKey={row.employee?.avatarKey ?? undefined}
+              size="sm"
+            />
             <span className={clsx(css.mailBody, directory.rowBody)}>
               <span className={css.rowTop}>
                 <strong>{title}</strong>
