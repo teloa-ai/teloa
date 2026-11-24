@@ -124,3 +124,9 @@ Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和�
 2026-11-24，在固定的工作树运行 `pnpm test:community`，257 项全部通过，跳过 0 项，耗时 21 分 3 秒。此组包含打开跟进任务执行详情的 Firefox 回归。正式安装分组另行记录，本次运行覆盖常规分组。[任务详情修复](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#在跟进任务中打开待补证的执行)
 
 后续联跑时，有一次用例把另一个数据库连接等待来源行，当成了重复工单请求本身被阻塞。使用相同运行代码复现：一笔事务占住来源记录，另一个浏览请求取可用动作并等待这行，然后再请求同一已生效或待核对的动作。原断言提前失败。现在在来源仍锁定时等待该重复请求自己的 HTTP 回执，得到 409；解除来源锁后，旁观页面也正常返回。外部系统仍只有原本的一次写入和一次查询。固定两位请求方复跑 `tests/community/work-actions.test.mjs`，2/2 通过。[并发条件](../../../../tests/community/background/work-action-concurrency.mjs) · [真实工单流程](../../../../tests/community/work-actions.test.mjs)
+
+## `d033f6d7` 的回归、安装与断网开箱
+
+2026-11-24，固定提交运行 `pnpm test:community` 共 260 项，256 项通过、2 项失败、2 项跳过，耗时 28 分 1 秒。一次失败发生在群附件尚未接到鼠标按下时，另一次是采集进度返回已完成的任务及提交前的游标。两处分别复现并复验，群讨论与群历史 2/2 通过，采集与来源进度 2/2 通过。随后在同一固定提交接上 Android Chrome 与已准备的本机语音模型，原先跳过的两个场景随语音组 5/5 通过，跳过 0 项。[群附件按压](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#打开群附件时重新核对历史) · [采集完成时读取进度](../../migrate-workbench-interface/evidence/source-schedule-status.md#采集完成时读取进度)
+
+从这一提交的 Git 归档重新安装冻结依赖并构建三个发行镜像。pnpm 与本机 Compose 两套首次安装 2/2 通过。断网首次启动，工作台可读取随包的 3 条虚构记录，新建的正式团队有 0 条记录、0 个账号绑定，浏览器外部请求为 0。[开箱验收](release-first-use.md)
