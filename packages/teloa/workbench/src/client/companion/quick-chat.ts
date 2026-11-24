@@ -127,6 +127,7 @@ export class QuickChat implements AssistantMiniChatPort {
         'messageChanged',
         'executionChanged',
         'attentionChanged',
+        'workChanged',
         'conversationPlaceChanged',
         'nodeAvailabilityChanged',
       ].includes(change.kind)

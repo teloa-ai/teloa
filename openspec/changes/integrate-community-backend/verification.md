@@ -533,3 +533,11 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R03、R06 员工退役 · 2026-11-24
 
 退役、计划负责人和复核职责、原对话与员工侧聊在真实平台与配对的 Node 上共同验收。[范围和结果](../migrate-workbench-interface/evidence/employee-retirement.md)
+
+## R04、R06 已派任务的责任交接 · 2026-11-24
+
+普通任务按原编号记录接任人，提交时重新核对项目成员和来源授权。待办、任务详情和交接历史使用同一团队与任务。4 个专项用例均通过，另验证了交接前撤回数据源授权。已派任务和持续计划分别调整。[联测与源码](../migrate-workbench-interface/evidence/employee-task-handoffs.md)
+
+## 社区回归与两种启动方式 · 2026-11-24
+
+在干净检出的 `92c77c19` 上，116 个社区测试文件共 189 项通过，跳过 0 项。另从同一提交的 Git 归档构建平台、Worker 和 Node 镜像，pnpm 宿主启动及 Compose 宿主配对两项发行测试均通过。断开外网后，浏览器打开 3 条示例记录，正式团队有 0 条示例记录、0 个真实连接，浏览器对外请求为 0。此轮环境为本机、Docker 和 Android 模拟器，独立服务器及正式发布仍按 R09 核验。[验收范围](tasks.md) · [发行测试](../../../tests/community/native-installation.test.mjs) · [离线检查](../../../tests/community/example/release.mjs)

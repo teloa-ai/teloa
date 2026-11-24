@@ -18,8 +18,9 @@ export const tasks = `SELECT t.id,t.title,t.state,d.id AS "teamId",d.name AS "te
   LEFT JOIN work_plan_occurrences slot ON slot.id=a.occurrence_id
   LEFT JOIN LATERAL (SELECT q.goal FROM work_assignment_requests q WHERE q.task_id=t.id AND q.goal IS NOT NULL ORDER BY q.created_at DESC,q.request_id LIMIT 1) request ON true
   LEFT JOIN LATERAL (SELECT e.id FROM executions e JOIN conversation_messages m ON m.id=e.input_id WHERE e.task_id=t.id ORDER BY m.created_at DESC,e.id LIMIT 1) run ON true
-  LEFT JOIN LATERAL (SELECT n.id,n.category FROM attention_entries n JOIN (
-    SELECT 'work-report' AS kind,rv.id FROM work_report_versions rv WHERE rv.task_id=t.id
+  LEFT JOIN LATERAL (SELECT n.id,n.category FROM workbench_attention n JOIN (
+    SELECT 'task-assignee' AS kind,t.id
+    UNION ALL SELECT 'work-report',rv.id FROM work_report_versions rv WHERE rv.task_id=t.id
     UNION ALL SELECT 'work-quota',u.id FROM work_turns u WHERE u.task_id=t.id
     UNION ALL SELECT 'employee-handoff',i.turn_id FROM work_handoff_intents i WHERE i.source_task=t.id
     UNION ALL SELECT 'handoff-material',h.id FROM work_handoffs h WHERE h.source_task=t.id

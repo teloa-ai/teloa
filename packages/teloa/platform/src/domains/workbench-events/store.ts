@@ -36,7 +36,7 @@ export class SubscriptionStore {
   }
   async count(scope: Principal, reader: Pick<PoolClient, 'query'> = this.database.pool) {
     const result = await reader.query<{ count: number }>(
-      'SELECT count(*)::int AS count FROM attention_entries WHERE owner_id=$1 AND workspace_id=$2 AND resolved_at IS NULL',
+      'SELECT count(*)::int AS count FROM workbench_attention WHERE owner_id=$1 AND workspace_id=$2 AND resolved_at IS NULL',
       [scope.userId, scope.workspace.id],
     )
     return result.rows[0]!.count

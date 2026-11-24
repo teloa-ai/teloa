@@ -26,7 +26,11 @@ export function useAttentionCount(owner: Owner | undefined) {
         show(value.attention.pending)
       },
       notice: (n) => {
-        if (n.type === 'change' && n.change.kind === 'attentionChanged') refresh()
+        if (
+          n.type === 'change' &&
+          (n.change.kind === 'attentionChanged' || n.change.kind === 'workChanged')
+        )
+          refresh()
       },
       refresh,
       clear: () => {

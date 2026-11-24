@@ -5,6 +5,7 @@ import { businessLink } from '../business/route.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { TaskMaterialReferences } from './TaskMaterialReferences.tsx'
+import { TaskResponsibilityPanel } from './TaskResponsibility.tsx'
 import { TaskSkillFacts } from './TaskSkillFacts.tsx'
 import { TaskCompletion } from './TaskCompletion.tsx'
 import { EmployeeApiWorkPanel } from '../integrations/EmployeeApiWorkPanel.tsx'
@@ -111,10 +112,23 @@ export function TaskDetail({
           <p>{task.criteria}</p>
         </div>
       )}
-      <dl>
-        <dt>{t('task.detail.currentOwnerLabel')}</dt>
-        <dd>{taskOwnerLabel(task, t)}</dd>
-      </dl>
+      {task.employeeId &&
+      (task.planId || task.briefId) &&
+      task.briefKind !== 'handoff' &&
+      task.briefKind !== 'external' ? (
+        <TaskResponsibilityPanel
+          key={session + ':' + task.id}
+          task={task}
+          revision={revision}
+          session={session}
+          refresh={refresh}
+        />
+      ) : (
+        <dl>
+          <dt>{t('task.detail.currentOwnerLabel')}</dt>
+          <dd>{taskOwnerLabel(task, t)}</dd>
+        </dl>
+      )}
       <div className={css.buttons}>
         {task.sourceConversationId && (
           <a

@@ -55,6 +55,7 @@ import { teamPresentationsPlugin } from './domains/team-presentations/index.ts'
 import { examplesPlugin } from './domains/team-examples/index.ts'
 import { credentialsPlugin } from './domains/credentials/index.ts'
 import { employeeApiPlugin } from './domains/employee-api/index.ts'
+import { taskResponsibilityPlugin } from './domains/task-responsibility/index.ts'
 import { teamAccessPlugin } from './domains/team-access/index.ts'
 import { mcpToolsPlugin } from './domains/mcp-tools/index.ts'
 import { sourcesPlugin } from './domains/sources/index.ts'
@@ -198,6 +199,7 @@ export async function createPlatform(options: {
   install('employee-api', employeeApiPlugin)
   install('handoff-access', handoffAccessPlugin)
   install('deliveries', deliveriesPlugin)
+  install('task-responsibility', taskResponsibilityPlugin)
   install('publications', publicationsPlugin)
   install('memories', memoriesPlugin, options.nodeSigningKey ? { key: options.nodeSigningKey } : {})
   install('handoffs', handoffsPlugin)

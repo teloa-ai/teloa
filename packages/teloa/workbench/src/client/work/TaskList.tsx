@@ -89,7 +89,9 @@ export function TaskList({
                   ? t('planWork.budget.title')
                   : task.attention === 'review'
                     ? t('attention.review')
-                    : ''
+                    : task.attention === 'task-assignee'
+                      ? t('task.detail.handoffPending')
+                      : ''
             const owner = taskOwnerLabel(task, t)
             const status = taskStateLabel(task.state, t)
             return (

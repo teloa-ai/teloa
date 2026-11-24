@@ -17,6 +17,7 @@
   "W04": ["work/WorkDirectoryPage.tsx", "work/TaskList.tsx"],
   "W05": [
     "work/TaskDetail.tsx",
+    "work/TaskResponsibility.tsx",
     "work/TaskSkillFacts.tsx",
     "work/TaskExecutions.tsx",
     "work/handoffs/CrossTeamHandoffs.tsx",

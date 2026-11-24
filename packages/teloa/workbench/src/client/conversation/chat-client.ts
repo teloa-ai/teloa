@@ -265,7 +265,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         void refresh()
         refreshDirectory((n) => n + 1)
       }
-      if (entry.kind === 'attentionChanged')
+      if (entry.kind === 'attentionChanged' || entry.kind === 'workChanged')
         void api<{ pending: number }>('/workbench/attention')
           .then((x) => setAttention(x.pending))
           .catch(fail)

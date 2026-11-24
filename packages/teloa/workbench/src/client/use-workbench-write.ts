@@ -13,6 +13,7 @@ export function useWorkbenchWrite(
     | 'employee-profile'
     | 'employee-lifecycle'
     | 'plan-handoff'
+    | 'task-responsibility'
     | 'conversation'
     | 'group-reply-draft'
     | 'group'

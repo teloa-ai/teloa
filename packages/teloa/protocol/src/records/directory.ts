@@ -59,7 +59,7 @@ export interface TaskDirectoryRow extends WorkDirectoryRow {
   reviewer: ReviewMethod | null
   ownerHandles: boolean
   goal: string | null
-  attention: 'approval' | 'review' | 'quota' | null
+  attention: 'approval' | 'review' | 'quota' | 'task-assignee' | null
   attentionId: string | null
   executionId: string | null
 }

@@ -379,3 +379,64 @@ test(
     assert.equal(tasks.tasks[0].planId, plan.id)
   },
 )
+
+test(
+  'handing off an already assigned record task rechecks the successor grant for that source without changing the plan',
+  { timeout: 85000 },
+  async (t) => {
+    const f = await fixture(t)
+    const { team, original, next, root, json, api } = f
+    const plan = team.resources.find((r) => r.resource.key === 'hot-work')
+    const type = team.resources.find((r) => r.resource.kind === 'record-type')
+    const source = await recordSource(json, team, '值班来源', 'http://127.0.0.1:9/synthetic')
+    const other = await recordSource(json, team, '另一来源', 'http://127.0.0.1:9/unrelated')
+    const grant = (person, src) =>
+      json('POST', root + '/employees/' + person.id + '/record-grants', {
+        recordTypeId: type.id,
+        sourceId: src.id,
+        evidence: false,
+      })
+    await grant(original, source)
+    await grant(next, other)
+    const [fact] = await publishRecords(f.ctx, json, team, source, [
+      { externalId: 'shift', fields: { temperature: 30, code: 'handover' } },
+    ])
+    const task = await json('POST', root + '/assignments', {
+      requestId: randomUUID(),
+      factId: fact.id,
+      planId: plan.id,
+      action: 'assign',
+    })
+    const path = root + '/assignments/' + task.taskId + '/responsibility'
+    const view = () => json('GET', path)
+    assert.deepEqual((await view()).candidates, [])
+    const access = await grant(next, source)
+    const reviewed = await view(),
+      candidate = reviewed.candidates.find((row) => row.employeeId === next.id)
+    assert.ok(candidate)
+    const command = {
+      requestId: randomUUID(),
+      expected: reviewed.expected,
+      target: {
+        kind: 'employee',
+        employeeId: next.id,
+        profileRevision: candidate.profileRevision,
+        lifecycleRevision: candidate.lifecycleRevision,
+      },
+      note: '只转交本项设备复核',
+    }
+    await json('DELETE', root + '/employees/' + next.id + '/record-grants/' + access.id)
+    assert.equal((await api('POST', path, command)).status, 409)
+    await grant(next, source)
+    const moved = await json('POST', path, command)
+    assert.equal(moved.employeeId, next.id)
+    assert.equal((await json('GET', '/api/work/plans/' + plan.id)).employeeId, original.id)
+    assert.equal((await json('GET', root + '/assignments/' + task.taskId)).factId, fact.id)
+    assert.deepEqual(
+      (await json('GET', root + '/employees/' + next.id + '/record-grants')).grants.map(
+        (g) => g.evidence,
+      ),
+      [false, false],
+    )
+  },
+)
