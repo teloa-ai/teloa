@@ -22,6 +22,7 @@ export function McpAppDescription({
   const otherDrafts = useBusinessRead<{ total: number }>(
     template && !other ? '/api/resource-drafts?resource=other-template' : null,
     revision,
+    true,
   )
   const group = other ? 'other-template' : template ? 'application-template' : 'remote-mcp'
   return (
@@ -57,6 +58,7 @@ export function McpAppDescription({
         key={group + ':' + revision}
         group={group}
         template={template && !other}
+        ready={!template || other || !!otherDrafts.data || !!otherDrafts.error}
         refresh={() => setRevision((n) => n + 1)}
       />
     </section>

@@ -53,9 +53,26 @@ test(
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     const taskPage = base + '/#tasks?' + new URLSearchParams({ team: a.id, item: task.taskId })
+    const releaseChoices = Promise.withResolvers()
+    const choices = (url) =>
+      url.pathname === '/api/teams/' + a.id + '/materials' && url.searchParams.has('asEmployee')
+    await page.route(choices, async (route) => {
+      await releaseChoices.promise
+      await route.continue()
+    })
     async function sourcePanel() {
       await page.goto(taskPage)
-      await page.locator('[data-report-preview]').first().click()
+      const preview = page.locator('[data-report-preview]').first()
+      await preview.hover()
+      await page.mouse.down()
+      const available = page.waitForResponse((res) => choices(new URL(res.url())) && res.ok())
+      releaseChoices.resolve()
+      await available
+      await page.waitForFunction(
+        () =>
+          globalThis.document.querySelector('select[aria-label="选择资料"]')?.disabled === false,
+      )
+      await page.mouse.up()
       await page.locator('[data-artifact-reader] summary[aria-label="更多"]').click()
       await page.getByRole('menuitem', { name: '发布与发布记录' }).click()
       return page.getByRole('dialog', { name: '发布与发布记录', exact: true })
@@ -69,10 +86,10 @@ test(
     const posted = []
     await page.route('**/api/publications', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
-      posted.push(route.request().postDataJSON().requestId)
+      const attempt = posted.push(route.request().postDataJSON().requestId)
       const response = await route.fetch()
       assert.equal(response.status(), 200)
-      if (posted.length === 1)
+      if (attempt === 1)
         return route.fulfill({
           status: 503,
           contentType: 'application/json',
@@ -80,7 +97,15 @@ test(
         })
       return route.fulfill({ response })
     })
+    const missingReceipt = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'POST' &&
+        new URL(r.url()).pathname === '/api/publications' &&
+        r.status() === 503,
+    )
     await panel.getByRole('button', { name: '确认发布', exact: true }).click()
+    await missingReceipt
+    assert.equal((await json('GET', '/api/publications')).items.length, 1)
     await panel.getByRole('button', { name: '核对原发布请求' }).waitFor()
     await page.reload()
     await page.goto(base + '/#materials')

@@ -29,3 +29,9 @@
 2026-11-24 在 `1e2a06a5` 上运行社区版 108 个常规测试文件，175 项通过，包含 Android Chrome 实际录音、员工职责历史及既有授权复核。另从本次提交分别构建三种镜像，在全新本机 pnpm 和 Compose 安装上复验，通过 2 项安装测试。运行中的两套工作台资源摘要均以 `890a63837d12` 开头，PostgreSQL 16.15、业务库版本 77、Node 日志库版本 3、Temporal Server 1.32.2。Linux 与 macOS 的 Worker 保留各自的原始摘要，去掉内嵌调试映射后的工作流程序 SHA-256 均为 `0569fae2d59244ff00c254cbabbb1265c6accbb1f0cea6b58964f0b18a4f056c`。[安装版本核对](../../../../tests/community/release-versions.mjs) · [员工职责与对外授权专项](../../migrate-workbench-interface/evidence/employee-profiles.md)
 
 在无出口网络、空目录缓存和空团队的 Compose 安装中打开随附示例，读到 3 条虚构记录。随后从同一正式包添加团队，实际记录和账号绑定均为 0，浏览器外部请求数为 0。[断网开箱用例](../../../../tests/community/example/release.mjs)
+
+## 计划交接进入本机安装包
+
+2026-11-24 从 `3ac37c53` 的 Git 归档构建平台、Node、Worker 三个镜像。以空状态在本机 pnpm 和独立 Compose 项目运行两项安装用例，均通过。Compose 实际配对宿主机后，从工作台选择再解除配对。两个安装报告 PostgreSQL 16.15、业务迁移 78，工作台资源摘要均以 `15786abbd6f6` 开头。
+
+在独立的断网 Compose 项目执行 `tests/community/example/release.mjs`，随附示例有 3 条虚构记录。从同一份包新建的正式团队有 0 条记录、0 个账号绑定，浏览器访问外网 0 次。[两种安装的版本核对](../../../../tests/community/release-versions.mjs) · [断网验收](../../../../tests/community/example/release.mjs)

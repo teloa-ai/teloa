@@ -11,28 +11,30 @@ import css from '../applications/CreateEntry.module.css'
 type Group = 'remote-mcp' | 'application-template' | 'other-template' | 'employee-template'
 type Directory = { items: ResourceDraftSummary[]; next: string | null; total: number }
 
-function DraftList({
-  group,
-  team,
-  history,
-  template,
-}: {
-  group: Group
-  team?: string | undefined
-  history?: boolean
-  template: boolean
-}) {
-  const { t } = useI18n()
+function useDraftDirectory(group: Group, team: string | undefined, history = false) {
   const [cursors, setCursors] = useState<(string | null)[]>([null])
-  const [open, setOpen] = useState<string>()
   const before = cursors.at(-1)
   const read = useBusinessRead<Directory>(
     '/api/resource-drafts?resource=' +
       group +
       (team ? '&team=' + encodeURIComponent(team) : '') +
       (history ? '&phase=history' : '') +
-      (before ? '&before=' + before : ''),
+      (before ? '&before=' + encodeURIComponent(before) : ''),
   )
+  return { read, cursors, setCursors }
+}
+
+function DraftList({
+  directory: { read, cursors, setCursors },
+  history,
+  template,
+}: {
+  directory: ReturnType<typeof useDraftDirectory>
+  history?: boolean
+  template: boolean
+}) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState<string>()
   if (!read.data) return history && !read.error ? null : <RequestStatus error={read.error} />
   const { items, total, next } = read.data
   if (!items.length && cursors.length === 1)
@@ -107,21 +109,27 @@ export function EntryDrafts({
   team,
   template,
   refresh,
+  ready = true,
 }: {
   group: Group
   team?: string | undefined
   template: boolean
   refresh: () => void
+  ready?: boolean
 }) {
   const { t } = useI18n()
+  const active = useDraftDirectory(group, team)
+  const history = useDraftDirectory(group, team, true)
   return (
     <>
       <div className={css.draftsHeader}>
         <h3 className={css.draftsTitle}>{t('create.drafts.title')}</h3>
         <ToolbarIconButton label={t('create.retry')} icon={RefreshCw} onClick={refresh} />
       </div>
-      <DraftList team={team} group={group} template={template} />
-      <DraftList team={team} group={group} template={template} history />
+      {ready ? <DraftList directory={active} template={template} /> : <RequestStatus />}
+      {ready && (active.read.data || active.read.error) && (
+        <DraftList directory={history} template={template} history />
+      )}
     </>
   )
 }

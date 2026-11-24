@@ -103,9 +103,10 @@ export function TaskMaterialReferences({
       ) : (
         <RequestStatus error={refs.error} />
       )}
-      {!closed && choices.data && (
+      {!closed && (
         <form
           className={css.form}
+          aria-busy={!choices.data && !choices.error}
           onSubmit={(e) => {
             e.preventDefault()
             void update(true)
@@ -116,15 +117,15 @@ export function TaskMaterialReferences({
             <select
               aria-label={t('material.selectReference')}
               value={selected?.documentId ?? ''}
-              disabled={busy}
+              disabled={busy || !choices.data}
               onChange={(e) => {
-                const row = choices.data!.items.find((v) => v.documentId === e.target.value)
+                const row = choices.data?.items.find((v) => v.documentId === e.target.value)
                 setChoice(row?.documentId ?? '')
                 setEdition(String(row?.version ?? ''))
               }}
             >
               <option value="">—</option>
-              {choices.data.items.map((row) => (
+              {choices.data?.items.map((row) => (
                 <option key={row.documentId} value={row.documentId}>
                   {row.title} · v{row.version} · {row.digest.slice(0, 8)}
                 </option>
@@ -159,7 +160,7 @@ export function TaskMaterialReferences({
               {t('library.back')}
             </button>
           )}
-          {choices.data.next && (
+          {choices.data?.next && (
             <button
               type="button"
               onClick={() => setChoicesPages((p) => [...p, choices.data!.next])}

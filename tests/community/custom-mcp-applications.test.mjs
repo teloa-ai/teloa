@@ -356,8 +356,28 @@ test(
       requestId: randomUUID(),
       expectedRevision: 2,
     })
+    const currentDrafts = Promise.withResolvers()
+    // The archive may arrive before the active directory immediately above it.
+    await page.route(
+      (url) =>
+        url.pathname === drafts &&
+        url.searchParams.get('resource') === 'application-template' &&
+        !url.searchParams.has('phase'),
+      async (route) => {
+        await currentDrafts.promise
+        await route.continue()
+      },
+    )
+    const historyRead = page.waitForResponse((r) => {
+      const url = new URL(r.url())
+      return url.pathname === drafts && url.searchParams.get('phase') === 'history' && r.ok()
+    })
     await dialog.getByRole('button', { name: '重新读取', exact: true }).click()
-    await dialog.locator('summary').filter({ hasText: '历史记录（1）' }).click()
+    assert.equal((await (await historyRead).json()).items[0].id, pending.id)
+    const archived = dialog.locator('summary').filter({ hasText: '历史记录（1）' })
+    assert.equal(await archived.isVisible(), false)
+    currentDrafts.resolve()
+    await archived.click()
     await dialog.locator('summary').filter({ hasText: '设备备注第二稿' }).waitFor()
     assert.equal(target.toolCalls(), 0)
   },
