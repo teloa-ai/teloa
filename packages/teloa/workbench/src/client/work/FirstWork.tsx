@@ -1,3 +1,4 @@
+import { useMousePress } from '../use-mouse-press.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
 import css from './WorkHome.module.css'
@@ -19,6 +20,8 @@ const destinations = [
 
 export function FirstWork() {
   const { t } = useI18n()
+  const assignmentPress = useMousePress()
+  const intentsPress = useMousePress()
   return (
     <div className={css.firstWork}>
       <ol>
@@ -30,7 +33,7 @@ export function FirstWork() {
         </li>
         <li>
           <details>
-            <summary>{t('firstWork.firstAssignment')}</summary>
+            <summary {...assignmentPress}>{t('firstWork.firstAssignment')}</summary>
             <ul>
               <li>
                 <a href="#teams?view=employees">{t('business.responsibility.select')}</a>
@@ -43,7 +46,7 @@ export function FirstWork() {
         </li>
       </ol>
       <details>
-        <summary>{t('firstWork.intents')}</summary>
+        <summary {...intentsPress}>{t('firstWork.intents')}</summary>
         <ul>
           {destinations.map(([label, href]) => (
             <li key={label}>

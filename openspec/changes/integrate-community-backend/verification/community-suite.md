@@ -104,3 +104,11 @@ Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和�
 ## `d53f5fad` 的社区回归
 
 2026-11-24 在固定提交运行 `pnpm test:community`，248/248 通过，失败、取消和跳过均为 0。前轮超时的十种语言快捷键面板、本轮新增的设置延迟载入，以及两团队同名采集来源的深链复验均通过。用时 20 分 37 秒。[快捷键](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#在设置读取期间打开快捷键面板) · [采集状态与团队范围](../../migrate-workbench-interface/evidence/source-schedule-status.md)
+
+## `be3f51fb` 的社区回归和本机开箱
+
+2026-11-24 运行 `pnpm test:community` 共 252 项，248 项通过、4 项失败，取消和跳过均为 0，用时 28 分 8 秒。三处页面失败发生在打开发布副本、展开证据表单和展开空首页的 12 个去处。分别控制数据读取或布局变化后复现了松手时控件移动或被替换的情况。三个文件的专项复验分别覆盖发布与证据 3/3、首页 2/2。[发布与证据](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#保存证据和打开发布副本时收到后台更新) · [首页展开入口](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#首页首次工作的展开入口)
+
+第四项在等待定时计划产生员工报告时超时。同一提交单独运行定时计划文件，3/3 通过。随后将浏览器验收改为精确点击「恢复后续触发」，读到原团队、原计划的启用回执再关页。关页之后验证实际的 Temporal 触发、Node 执行、报告与 Worker 重启，三个用例均通过。旧失败日志未记录启用请求的结果，无法据此判定超时的原因。[定时计划](../../../../tests/community/scheduled-plans.test.mjs)
+
+另从同一提交的干净检出以冻结锁文件安装，构建平台、Worker、Node 三个镜像。本机 pnpm 和 Compose 的首次安装均通过。阻断外网后，从发行包打开虚构示例可见 3 条记录；从同一份包另建正式团队后，实测是 0 条记录、0 个已绑定账号。期间浏览器外部请求数为 0。本轮安装结果覆盖上述两种本机方式。[首次使用与验收范围](release-first-use.md)

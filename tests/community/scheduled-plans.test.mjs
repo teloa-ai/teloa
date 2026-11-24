@@ -100,7 +100,14 @@ test(
     await page.goto(base + '/#plans?team=' + team.id + '&item=' + plan.id)
     await page.getByLabel('时区', { exact: true }).waitFor()
     assert.equal(await page.getByLabel('时区', { exact: true }).inputValue(), 'America/New_York')
-    await page.getByRole('button', { name: '恢复', exact: false }).first().click()
+    const activation = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === setting,
+    )
+    await page.getByRole('button', { name: '恢复后续触发', exact: true }).click()
+    const accepted = await activation
+    assert.equal(accepted.status(), 200)
+    assert.deepEqual(await accepted.json(), { id: plan.id, enabled: true })
     await page.close()
     const list = () => json('GET', root + '/assignments')
     const first = (

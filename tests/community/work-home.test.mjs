@@ -53,9 +53,30 @@ test(
         assert.equal(await setup.getAttribute('href'), '#settings?section=models')
         assert.equal(await guide.locator(':scope > li').count(), 3)
         const alternatives = guide.locator('..').locator(':scope > details')
-        await alternatives.locator('summary').click()
+        const summary = alternatives.locator('summary')
+        if (locale === 'zh-CN') {
+          // Expanding the preceding guide with a keyboard moves the pressed summary.
+          const assignment = guide.locator('details summary')
+          await summary.hover()
+          await page.mouse.down()
+          await assignment.press('Enter')
+          assert.equal(await guide.locator('details').evaluate((item) => item.open), true)
+          await page.mouse.up()
+        } else await summary.click()
+        assert.equal(await alternatives.evaluate((item) => item.open), true, locale)
         const links = alternatives.getByRole('link')
-        assert.equal(await links.count(), 12)
+        assert.equal(await links.count(), 12, locale)
+        if (locale === 'zh-CN') {
+          await summary.press('Enter')
+          assert.equal(await alternatives.evaluate((item) => item.open), false)
+          await summary.hover()
+          await page.mouse.down()
+          await page.mouse.move(1, 1)
+          await page.mouse.up()
+          assert.equal(await alternatives.evaluate((item) => item.open), false)
+          await summary.press('Space')
+          assert.equal(await alternatives.evaluate((item) => item.open), true)
+        }
         for (const text of await links.allTextContents())
           assert.ok(text.trim() && !text.includes('firstWork.'))
         assert.ok(
