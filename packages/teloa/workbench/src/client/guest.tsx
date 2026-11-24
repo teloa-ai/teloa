@@ -24,6 +24,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import { employeeComputerTarget } from './employee-computer/employee-computer-navigation.ts'
 import { defaultDisplayPreferences, type DeploymentSession } from '@teloa/protocol'
 import { EmployeeConversationHeader } from './EmployeeConversationHeader.tsx'
 import { EmployeeAvatar } from './EmployeeAvatar.tsx'
@@ -54,7 +55,11 @@ import { I18nProvider, useI18n } from './i18n/provider.js'
 import type { TeloaI18n } from './i18n/index.js'
 import { resolveProductLocale, type ProductLocale } from './i18n/locale.js'
 import { translateMessage } from './i18n/messages.js'
-import { useWorkbenchDisplay, workbenchStyle } from './display/workbench-display.ts'
+import {
+  useWorkbenchDisplay,
+  useWorkbenchColorScheme,
+  workbenchStyle,
+} from './display/workbench-display.ts'
 import { guestCopy } from './guest-copy.js'
 import { personalAvatarInitials } from './personal-identity.js'
 import { installGuestStyles } from './guest-styles.js'
@@ -73,6 +78,7 @@ const WorkspaceSearch = lazy(() => import('./work-search/WorkspaceSearch.tsx'))
 const WorkbenchCompanion = lazy(() => import('./companion/WorkbenchCompanion.tsx'))
 const ProjectsPage = lazy(() => import('./projects/ProjectsPage.tsx'))
 const DiscussionGroups = lazy(() => import('./groups/DiscussionGroups.tsx'))
+const EmployeeComputerRoute = lazy(() => import('./employee-computer/EmployeeComputerRoute.tsx'))
 const SignedInConversation = lazy(() => import('./conversation/SignedInConversation.tsx'))
 const TeamMarket = lazy(() => import('./TeamMarket.tsx'))
 const MaterialLibrary = lazy(() => import('./library/MaterialLibrary.tsx'))
@@ -226,24 +232,12 @@ function GuestWorkbench({
   )
   const [view, setView] = useState<WorkbenchView>(() => viewForHash(location.hash) ?? 'home'),
     [prompt, setPrompt] = useState(options.initialPrompt ?? '')
-  const [systemScheme, setColorScheme] = useState<'light' | 'dark'>(() =>
-    globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
-  )
-  // 无本人设置的访客视图沿用系统外观；系统设置改变后同步令牌，不在左栏另设主题开关。
-  useEffect(() => {
-    const preference = globalThis.matchMedia?.('(prefers-color-scheme: dark)')
-    if (!preference) return
-    const sync = () => setColorScheme(preference.matches ? 'dark' : 'light')
-    sync()
-    preference.addEventListener('change', sync)
-    return () => preference.removeEventListener('change', sync)
-  }, [])
   const [navOpen, setNavOpen] = useState(false),
     [wideNavigationHidden, setWideNavigationHidden] = useState(false),
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState<string>()
   const preferences = display.data?.preferences ?? defaultDisplayPreferences
-  const colorScheme = preferences.theme === 'system' ? systemScheme : preferences.theme
+  const colorScheme = useWorkbenchColorScheme(preferences.theme)
   const [filesOpen, setFilesOpen] = useState(false)
   const [directoryOpen, setDirectoryOpen] = useState(
     () =>
@@ -989,14 +983,28 @@ function WorkbenchRoot({
     }
   }, [locale])
   useLayoutEffect(() => options.onLocaleChange?.(locale), [options, locale])
+  const employeeId = employeeComputerTarget(location.href)
+  const refreshSession = useCallback(() => options.onSessionRefresh?.(), [options])
   return (
     <I18nProvider runtime={runtime}>
-      <GuestWorkbench
-        options={options}
-        controller={controller}
-        account={account}
-        display={display}
-      />
+      {account?.principal && employeeId ? (
+        <Suspense fallback={null}>
+          <EmployeeComputerRoute
+            key={account.principal.sessionId + employeeId}
+            employeeId={employeeId}
+            owner={account.principal}
+            preferences={display.data?.preferences ?? defaultDisplayPreferences}
+            refreshSession={refreshSession}
+          />
+        </Suspense>
+      ) : (
+        <GuestWorkbench
+          options={options}
+          controller={controller}
+          account={account}
+          display={display}
+        />
+      )}
     </I18nProvider>
   )
 }

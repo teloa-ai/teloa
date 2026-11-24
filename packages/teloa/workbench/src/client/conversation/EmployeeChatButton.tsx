@@ -10,7 +10,13 @@ interface EmployeeTarget {
 
 export function useOpenEmployeeDialogue(session: string) {
   const write = useWorkbenchWrite(session, 'employee-dialogue')
-  async function open({ team, employee, project }: EmployeeTarget, mode: 'recent' | 'new') {
+  async function open(
+    { team, employee, project }: EmployeeTarget,
+    mode: 'recent' | 'new',
+    visit = (id: string) => {
+      location.hash = 'conversation=' + id
+    },
+  ) {
     const result = await write.send<{ id: string }>(
       '/api/teams/' +
         encodeURIComponent(team) +
@@ -19,7 +25,8 @@ export function useOpenEmployeeDialogue(session: string) {
         '/dialogues',
       { mode, ...(project ? { projectId: project } : {}) },
     )
-    if (result) location.hash = 'conversation=' + result.id
+    if (result) visit(result.id)
+    return !!result
   }
   return { open, busy: write.busy, error: write.error }
 }

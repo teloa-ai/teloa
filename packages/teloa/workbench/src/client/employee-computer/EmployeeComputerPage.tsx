@@ -24,6 +24,7 @@ type ComputerEmployee = {
 export function EmployeeComputerPage({
   role,
   computer,
+  canChat = true,
   loading,
   error,
   retry,
@@ -32,6 +33,7 @@ export function EmployeeComputerPage({
   openEmployee,
   scopes,
 }: {
+  canChat?: boolean
   role?: ComputerEmployee | undefined
   computer?: EmployeeComputerDisplay | undefined
   loading: boolean
@@ -64,7 +66,7 @@ export function EmployeeComputerPage({
     return () => document.removeEventListener('keydown', escape)
   }, [expanded])
   const chat = async () => {
-    if (!role || opening) return
+    if (!role || opening || !canChat) return
     setOpening(true)
     setFailed(false)
     try {
@@ -128,7 +130,7 @@ export function EmployeeComputerPage({
                 <ToolbarIconButton
                   label={copy('chat')}
                   icon={MessageSquare}
-                  disabled={opening || role.state === 'retired'}
+                  disabled={opening || role.state === 'retired' || !canChat}
                   onClick={() => void chat()}
                 />
                 <ToolbarIconButton

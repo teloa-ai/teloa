@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useState, useEffect, type CSSProperties } from 'react'
 import type { DisplayPreferences, WorkbenchDisplay } from '@teloa/protocol'
 import { prototypeThemes } from '../../brand/prototype-theme.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
@@ -9,6 +9,22 @@ import './gradient-shadow-text.css'
 export const displayPath = '/api/settings/display'
 export const useWorkbenchDisplay = (owner: DirectoryOwner | undefined) =>
   useOwnerSetting<WorkbenchDisplay>(owner, displayPath, 'displayChanged')
+
+export function useWorkbenchColorScheme(theme: DisplayPreferences['theme']) {
+  const [systemScheme, setColorScheme] = useState<'light' | 'dark'>(() =>
+    globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+  )
+  // 无本人设置的访客视图沿用系统外观；系统设置改变后同步令牌，不在左栏另设主题开关。
+  useEffect(() => {
+    const preference = globalThis.matchMedia?.('(prefers-color-scheme: dark)')
+    if (!preference) return
+    const sync = () => setColorScheme(preference.matches ? 'dark' : 'light')
+    sync()
+    preference.addEventListener('change', sync)
+    return () => preference.removeEventListener('change', sync)
+  }, [])
+  return theme === 'system' ? systemScheme : theme
+}
 
 export function workbenchStyle(
   scheme: 'light' | 'dark',

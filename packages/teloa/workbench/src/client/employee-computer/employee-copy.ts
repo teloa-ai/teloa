@@ -62,6 +62,17 @@ const copy = {
   ],
   businessMembership: ['业务范围', '業務範圍', 'Business scopes'],
   chat: ['对话', '對話', 'Chat'],
+  email: ['工作邮箱', '工作電郵', 'Work email'],
+  emailUnavailable: [
+    '工作邮箱服务尚未接入',
+    '工作電郵服務尚未接入',
+    'Work email is not integrated',
+  ],
+  mailPending: [
+    '接入邮箱服务后，可在这里查看该员工的工作邮箱。',
+    '接入電郵服務後，可在這裡查看此員工的工作電郵。',
+    'After the email service is connected, the employee’s work email will appear here.',
+  ],
 } as const
 export function employeeCopy(locale: string, key: keyof typeof copy) {
   const index = locale === 'zh-CN' ? 0 : locale.startsWith('zh') ? 1 : 2

@@ -1,5 +1,11 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Check, Info, Link2, MessageCircle, MoreHorizontal, Pencil, Phone } from 'lucide-react'
+import {
+  EmployeeDevices,
+  EmployeeMailDrawer,
+  EmployeeComputerLink,
+} from '../employee-computer/EmployeeDevices.tsx'
+import { employeeCopy } from '../employee-computer/employee-copy.ts'
 import { EmployeeActivity } from './EmployeeActivity.tsx'
 import { EmployeeGroupInvite } from './EmployeeGroupInvite.tsx'
 import { EmployeeCapabilities, type EmployeeConfiguration } from './EmployeeCapabilities.tsx'
@@ -30,7 +36,7 @@ export function EmployeeProfilePanel({
   editable: boolean
   example: boolean
 }) {
-  const { t } = useI18n(),
+  const { locale, t } = useI18n(),
     route = useRouteQuery('employees'),
     prefix = useId()
   const team = context.team.id,
@@ -40,7 +46,9 @@ export function EmployeeProfilePanel({
   type Tab = (typeof tabs)[number]
   const current = tabs.find((value) => value === route.get('profile'))
   const open = !!current
-  const [editing, setEditing] = useState(false),
+  const deviceMenu = useRef<HTMLDetailsElement>(null)
+  const [mail, setMail] = useState(false),
+    [editing, setEditing] = useState(false),
     [inviting, setInviting] = useState(false)
   function choose(tab: Tab | null, replace = false) {
     const params = new URLSearchParams(route)
@@ -58,6 +66,7 @@ export function EmployeeProfilePanel({
   }
   function close() {
     setEditing(false)
+    setMail(false)
     setInviting(false)
     choose(null, true)
   }
@@ -69,6 +78,9 @@ export function EmployeeProfilePanel({
   const editableGroups = editable && !context.team.archivedAt
   const path = '/api/teams/' + team + '/employees/' + employee + '/profile'
   const { data, error } = useBusinessRead<EmployeeProfile>(open ? path : null, revision, true)
+  const deviceIdentity = data
+    ? { id: employee, name: data.name, avatarKey: data.avatarKey ?? undefined }
+    : undefined
   const directory =
     '/api/work/team-directory?' +
     new URLSearchParams({
@@ -173,8 +185,8 @@ export function EmployeeProfilePanel({
                     <Phone size={14} aria-hidden />
                     {t('employeeProfile.call')}
                   </button>
-                  {editable && (
-                    <details className={css.profileMenu}>
+                  {deviceIdentity && (
+                    <details ref={deviceMenu} className={css.profileMenu}>
                       <summary
                         aria-label={t('employeeProfile.moreActions')}
                         title={t('employeeProfile.moreActions')}
@@ -182,16 +194,26 @@ export function EmployeeProfilePanel({
                         <MoreHorizontal size={16} />
                       </summary>
                       <div role="menu">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.currentTarget.closest('details')?.removeAttribute('open')
-                            setEditing(true)
+                        <EmployeeDevices
+                          role={deviceIdentity}
+                          variant="menu"
+                          openMail={() => {
+                            deviceMenu.current?.removeAttribute('open')
+                            setMail(true)
                           }}
-                        >
-                          <Pencil size={14} aria-hidden />
-                          {t('employeeProfile.editProfile')}
-                        </button>
+                        />
+                        {editable && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.currentTarget.closest('details')?.removeAttribute('open')
+                              setEditing(true)
+                            }}
+                          >
+                            <Pencil size={14} aria-hidden />
+                            {t('employeeProfile.editProfile')}
+                          </button>
+                        )}
                       </div>
                     </details>
                   )}
@@ -296,6 +318,14 @@ export function EmployeeProfilePanel({
                               refresh={refresh}
                             />
                           ))}
+                          {tab === 'work' && deviceIdentity && (
+                            <section>
+                              <header>
+                                <h3>{employeeCopy(locale, 'computer')}</h3>
+                              </header>
+                              <EmployeeComputerLink role={deviceIdentity} variant="preview" />
+                            </section>
+                          )}
                           {tab === 'collaboration' && (
                             <section>
                               <header>
@@ -319,6 +349,15 @@ export function EmployeeProfilePanel({
             <RequestStatus error={error} />
           )}
         </RoleProfileDrawer>
+      )}
+      {open && mail && deviceIdentity && (
+        <EmployeeMailDrawer
+          role={deviceIdentity}
+          close={() => {
+            setMail(false)
+            requestAnimationFrame(() => deviceMenu.current?.querySelector('summary')?.focus())
+          }}
+        />
       )}
       {open && current === 'collaboration' && inviting && editableGroups && (
         <EmployeeGroupInvite
