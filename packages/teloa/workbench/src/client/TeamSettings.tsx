@@ -40,6 +40,11 @@ import { employeeIntegrationApi } from './integrations/employee-integration-api.
 import { useI18n } from './i18n/provider.tsx'
 import { teamApi, teamRequest } from './teams-client.ts'
 import css from './AutoDreamSettingsPage.module.css'
+const LocalRetrievalSettings = lazy(() =>
+  import('./models/retrieval/LocalRetrievalSettings.tsx').then((m) => ({
+    default: m.LocalRetrievalSettings,
+  })),
+)
 const AboutSettings = lazy(() =>
   import('./about/AboutSettings.tsx').then((m) => ({ default: m.AboutSettings })),
 )
@@ -296,7 +301,12 @@ export default function TeamSettings({
       ) : tab === 'briefings' ? (
         <BriefingSettings owner={owner} onSessionRefresh={onSessionRefresh} />
       ) : tab === 'models' ? (
-        <WorkspaceModels owner={owner} onSessionRefresh={onSessionRefresh} />
+        <>
+          <WorkspaceModels owner={owner} onSessionRefresh={onSessionRefresh} />
+          <Suspense fallback={null}>
+            <LocalRetrievalSettings />
+          </Suspense>
+        </>
       ) : tab === 'private-memory' ? (
         <MemoryPanel
           owner={owner}

@@ -1,5 +1,18 @@
 export const LOCAL_RETRIEVAL_MESSAGE_ROWS = [
   [
+    'retrieval.keyword.noEmbedding',
+    '当前版本用关键词检索资料，无需下载嵌入模型。',
+    '目前版本使用關鍵字檢索資料，無需下載嵌入模型。',
+    'This release uses keyword search. No embedding model download is needed.',
+    'このバージョンはキーワード検索を使用します。埋め込みモデルのダウンロードは不要です。',
+    '이 버전은 키워드 검색을 사용합니다. 임베딩 모델을 다운로드할 필요가 없습니다.',
+    'Bản này dùng tìm kiếm từ khóa, không cần tải mô hình nhúng.',
+    'Esta versión busca por palabras clave. No necesitas descargar un modelo de embeddings.',
+    'Cette version recherche par mots-clés. Aucun modèle de plongement à télécharger.',
+    'Diese Version verwendet die Stichwortsuche. Dafür wird kein Embedding-Modell benötigt.',
+    'Esta versão usa a busca por palavras-chave. Não é necessário baixar um modelo de embeddings.',
+  ],
+  [
     'retrieval.keyword.trialScope',
     '在当前范围已加入的资料里查找关键词。点结果可打开对应的原文。',
     '在目前範圍已加入的資料中尋找關鍵字。點選結果可開啟對應原文。',

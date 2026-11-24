@@ -207,7 +207,9 @@
   "S06": [
     "memory/MemoryPanel.tsx",
     "models/Briefings.tsx",
-    "library/retrieval/RetrievalManagement.tsx"
+    "library/retrieval/RetrievalManagement.tsx",
+    "models/retrieval/LocalRetrievalSettings.tsx",
+    "models/retrieval/LocalRetrievalModelPanel.tsx"
   ],
   "S07": [
     "components/ComponentsPage.tsx",
