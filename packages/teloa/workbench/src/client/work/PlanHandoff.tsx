@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { handOffPlan, type HandOffPlan } from '@teloa/protocol'
 import type {
   PlanDirectoryRow,
   PlanHandoffHistory,
@@ -15,7 +16,6 @@ const emptyDraft = () => ({
   employeeId: '',
   note: '',
   expectedRevision: null as number | null,
-  requested: false,
 })
 export function PlanHandoff({
   plan,
@@ -39,6 +39,28 @@ export function PlanHandoff({
   const write = useWorkbenchWrite(session, 'plan-handoff')
   const teamPath = '/api/teams/' + plan.teamId
   const path = teamPath + '/plans/' + plan.id + '/handoffs'
+  const pendingKey = 'teloa:pending-plan-handoff:' + session + ':' + path
+  const [storageError, setStorageError] = useState('')
+  const [pending, setPending] = useState<HandOffPlan | 'damaged' | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(pendingKey)
+      return raw === null ? null : handOffPlan.parse(JSON.parse(raw))
+    } catch {
+      return 'damaged'
+    }
+  })
+  function remember(command: HandOffPlan | null) {
+    try {
+      if (command) sessionStorage.setItem(pendingKey, JSON.stringify(command))
+      else sessionStorage.removeItem(pendingKey)
+      setPending(command)
+      setStorageError('')
+      return true
+    } catch {
+      setStorageError(command ? 'error.browserRecoveryWrite' : 'error.browserRecoveryClear')
+      return false
+    }
+  }
   const team = useBusinessRead<TeamDetail>(open ? teamPath : null, revision, true)
   const cursor = before.at(-1)
   const history = useBusinessRead<PlanHandoffHistory>(
@@ -48,7 +70,9 @@ export function PlanHandoff({
   )
   const people = team.data?.employees ?? []
   const choices = people.filter((p) => p.status === 'active' && p.id !== plan.employeeId)
-  const stale = draft.expectedRevision !== null && draft.expectedRevision !== plan.assigneeRevision
+  const requested = pending === 'damaged' ? null : pending
+  const version = requested?.expectedRevision ?? draft.expectedRevision
+  const stale = version !== null && version !== plan.assigneeRevision
   const patch = (values: Partial<ReturnType<typeof emptyDraft>>) =>
     setDraft((current) => ({
       ...current,
@@ -56,13 +80,16 @@ export function PlanHandoff({
       ...values,
     }))
   async function save() {
-    patch({ requested: true })
-    const result = await write.send<PlanHandoffReceipt>(path, {
+    if (write.busy || pending === 'damaged') return
+    const command = requested ?? {
       employeeId: draft.employeeId,
       note: draft.note.trim(),
       expectedRevision: draft.expectedRevision ?? plan.assigneeRevision,
-    })
-    if (result) {
+      requestId: crypto.randomUUID(),
+    }
+    if (!requested && !remember(command)) return
+    const result = await write.send<PlanHandoffReceipt>(path, command, 'POST', command.requestId)
+    if (result && remember(null)) {
       setDraft(emptyDraft())
       clearDraft()
       setSaved(result)
@@ -82,32 +109,40 @@ export function PlanHandoff({
             !team.data.isExample && (
               <>
                 <p>{t('continuous.detail.handoff.explanation')}</p>
-                {draft.requested || stale ? (
+                {pending === 'damaged' ? (
+                  <div role="alert">
+                    <p>{t('recovery.nextStep')}</p>
+                    <button type="button" disabled={!history.data} onClick={() => remember(null)}>
+                      {t('recovery.discard')}
+                    </button>
+                  </div>
+                ) : requested || stale ? (
                   <div role="status">
                     <p>
-                      {name(draft.employeeId)} · {draft.note}
+                      {name(requested?.employeeId ?? draft.employeeId)} ·{' '}
+                      {requested?.note ?? draft.note}
                     </p>
+                    {requested && (
+                      <button type="button" disabled={write.busy} onClick={() => void save()}>
+                        {t('employeeProfile.retry')}
+                      </button>
+                    )}
                     {stale && (
                       <p>
                         {t('continuous.detail.handoff.changed')} · {plan.employeeName}
                       </p>
                     )}
-                    {draft.requested && (
-                      <button type="button" disabled={write.busy} onClick={() => void save()}>
-                        {t('employeeProfile.retry')}
-                      </button>
-                    )}
-                    {(!draft.requested || write.status !== undefined) && (
+                    {(!requested || (write.status !== undefined && write.status < 500)) && (
                       <button
                         type="button"
                         disabled={write.busy}
                         onClick={() => {
+                          if (!remember(null)) return
+                          const employeeId = requested?.employeeId ?? draft.employeeId
                           patch({
-                            requested: false,
+                            note: requested?.note ?? draft.note,
                             expectedRevision: plan.assigneeRevision,
-                            employeeId: choices.some((e) => e.id === draft.employeeId)
-                              ? draft.employeeId
-                              : '',
+                            employeeId: choices.some((e) => e.id === employeeId) ? employeeId : '',
                           })
                           write.clearError()
                         }}
@@ -175,6 +210,7 @@ export function PlanHandoff({
                     </a>
                   </>
                 )}
+                {storageError && <p role="alert">{t(storageError)}</p>}
                 {write.error && (
                   <p role="alert">
                     {write.error === 'plan_assignee_changed'

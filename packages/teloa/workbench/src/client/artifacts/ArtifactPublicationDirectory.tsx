@@ -132,6 +132,16 @@ export function ArtifactPublicationDirectory({
           </select>
         </label>
       </div>
+      {!employee && (
+        <ArtifactPublicationRules
+          key={owner.workspace.id + ':' + owner.sessionId}
+          owner={owner}
+          revision={revision}
+          refresh={refresh}
+          team={team}
+          targets={targeted.data?.items ?? []}
+        />
+      )}
       {Boolean(requests.corrupt) && (
         <details className={css.notice}>
           <summary>{t('artifact.publication.clearCorrupt')}</summary>
@@ -202,16 +212,6 @@ export function ArtifactPublicationDirectory({
         </>
       ) : (
         <RequestStatus error={list.error} />
-      )}
-      {!employee && (
-        <ArtifactPublicationRules
-          key={owner.workspace.id + ':' + owner.sessionId}
-          owner={owner}
-          revision={revision}
-          refresh={refresh}
-          team={team}
-          targets={targeted.data?.items ?? []}
-        />
       )}
       {selected && (
         <ContextDrawer

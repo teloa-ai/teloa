@@ -19,11 +19,13 @@ export function CollectionFooter({
   total,
   more,
   showMore,
+  busy = false,
 }: {
   shown: number
   total: number
   more: boolean
   showMore: () => void
+  busy?: boolean
 }) {
   const { locale, number } = useI18n()
   if (total <= 50) return null
@@ -35,7 +37,7 @@ export function CollectionFooter({
         {text[0].replace('{shown}', number(shown)).replace('{total}', number(total))}
       </span>
       {more && (
-        <button type="button" onClick={showMore}>
+        <button type="button" disabled={busy} onClick={showMore}>
           {text[1]}
         </button>
       )}

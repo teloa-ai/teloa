@@ -8,6 +8,7 @@ import { recordTeam, activateTeamEmployee } from './business-fixture.mjs'
 import { sourceReport } from './handoff-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { clickDuringUpdate } from './pointer-fixture.mjs'
 
 async function openTask(json, project, team, title) {
   const { taskId } = await json('POST', '/api/projects/' + project.id + '/tasks', {
@@ -134,9 +135,38 @@ test(
     const recover = page.getByRole('button', { name: '核对原规则请求' })
     await panel.getByRole('button', { name: '确认保存规则' }).click()
     await page.getByRole('alert').filter({ hasText: 'receipt_unavailable' }).waitFor()
+    const releaseList = Promise.withResolvers(),
+      releaseRules = Promise.withResolvers()
+    t.after(() => {
+      releaseList.resolve()
+      releaseRules.resolve()
+    })
+    await page.route(
+      (url) => url.pathname === '/api/publications',
+      async (route) => {
+        await releaseList.promise
+        await route.continue()
+      },
+    )
+    await page.route(
+      (url) => url.pathname === rules,
+      async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback()
+        await releaseRules.promise
+        await route.continue()
+      },
+    )
     await page.reload()
-    await open()
-    await recover.click()
+    const rulesEntry = page.getByRole('button', { name: '发布规则', exact: true })
+    await clickDuringUpdate(page, rulesEntry, async () => {
+      releaseList.resolve()
+      await page.getByText('没有符合当前筛选的发布记录。', { exact: true }).waitFor()
+    })
+    assert.equal(await rulesEntry.getAttribute('aria-expanded'), 'true')
+    await clickDuringUpdate(page, recover, async () => {
+      releaseRules.resolve()
+      await page.getByRole('heading', { name: '按验收发布', exact: true }).waitFor()
+    })
     assert.equal(await committed.promise, 200)
     // Leave just before the successful receipt arrives. The command must still be recoverable
     // when the generic write hook has consumed its receipt while the editor was unmounted.

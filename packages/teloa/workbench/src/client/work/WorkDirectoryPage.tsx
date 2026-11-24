@@ -43,8 +43,9 @@ export default function WorkDirectoryPage({
     id: string
     list: string
     limit: number
-    cursor?: string
   } | null>(null)
+  const [expanded, setExpanded] = useState<{ list: string; rows: number }>()
+  const lastPageRequest = useRef<string>()
   const [conversation, setConversation] = useState<{ item: string; id: string } | null>(null)
   const { revision, refresh } = useWorkChanges(
     owner,
@@ -59,7 +60,10 @@ export default function WorkDirectoryPage({
   if (state) params.set('state', state)
   if (employee) params.set('employee', employee)
   const path = '/api/work/' + kind
-  const { page, error, more, loadingMore } = useDirectoryPages<Row>(path + '?' + params, revision)
+  const { page, fresh, error, more, loadingMore } = useDirectoryPages<Row>(
+    path + '?' + params,
+    revision,
+  )
   const focused = useBusinessRead<Row>(
     route.item ? path + '/' + encodeURIComponent(route.item) : null,
     revision,
@@ -75,37 +79,64 @@ export default function WorkDirectoryPage({
     filter = isTasks ? t('task.scopeFilter') : directoryChoiceCopy(locale, 'planFilters')
   const rows = page?.items ?? []
   useLayoutEffect(() => {
+    if (expanded && expanded.list !== route.list) setExpanded(undefined)
     if (route.item) {
       lastDetail.current = { id: route.item, list: route.list, limit: route.returnRows }
+    } else if (lastDetail.current?.list !== route.list) {
+      lastDetail.current = null
+    }
+    if (!page || !fresh) return
+    const hint = route.item ? null : lastDetail.current
+    let requestedRows = expanded?.list === route.list ? expanded.rows : 0
+    if (hint) {
+      const entry = listPane.current?.querySelector<HTMLElement>(
+        '[data-teloa-entry="' + CSS.escape(hint.id) + '"]',
+      )
+      if (entry) {
+        const button = entry.matches('button')
+          ? entry
+          : entry.querySelector<HTMLElement>('[data-teloa-task-open]')
+        if (button && document.activeElement !== button) {
+          button.focus({ preventScroll: true })
+          entry.scrollIntoView({ block: 'nearest' })
+        }
+      } else if (page.next && page.items.length < hint.limit && !error) {
+        requestedRows = Math.max(requestedRows, hint.limit)
+      } else lastDetail.current = null
+    }
+    if (!page.next || page.items.length >= requestedRows) {
+      lastPageRequest.current = undefined
       return
     }
-    const hint = lastDetail.current
-    if (!hint) return
-    if (hint.list !== route.list) {
-      lastDetail.current = null
-      return
-    }
-    if (!page) return
-    const entry = listPane.current?.querySelector<HTMLElement>(
-      '[data-teloa-entry="' + CSS.escape(hint.id) + '"]',
-    )
-    if (entry) {
-      lastDetail.current = null
-      const button = entry.matches('button')
-        ? entry
-        : entry.querySelector<HTMLElement>('[data-teloa-task-open]')
-      button?.focus({ preventScroll: true })
-      entry.scrollIntoView({ block: 'nearest' })
-    } else if (page.next && page.items.length < hint.limit && !error) {
-      // Re-read only the pages the user had opened, using the current directory permissions.
-      if (!loadingMore && hint.cursor !== page.next) {
-        hint.cursor = page.next
-        void more()
-      }
-    } else {
+    if (error || loadingMore) return
+    const attempt = JSON.stringify([route.list, revision, page.next])
+    if (lastPageRequest.current === attempt) return
+    lastPageRequest.current = attempt
+    void more()
+  }, [
+    route.item,
+    route.list,
+    route.returnRows,
+    page,
+    fresh,
+    revision,
+    error,
+    loadingMore,
+    more,
+    expanded,
+  ])
+  useEffect(() => {
+    if (route.item) return
+    const stopRestoring = () => {
       lastDetail.current = null
     }
-  }, [route.item, route.list, route.returnRows, page, error, loadingMore, more])
+    window.addEventListener('pointerdown', stopRestoring, true)
+    window.addEventListener('keydown', stopRestoring, true)
+    return () => {
+      window.removeEventListener('pointerdown', stopRestoring, true)
+      window.removeEventListener('keydown', stopRestoring, true)
+    }
+  }, [route.item])
   function openRow(id: string) {
     route.open(id, rows.length)
   }
@@ -145,12 +176,6 @@ export default function WorkDirectoryPage({
       >
         <aside
           ref={listPane}
-          onPointerDownCapture={() => {
-            if (!route.item) lastDetail.current = null
-          }}
-          onKeyDownCapture={() => {
-            if (!route.item) lastDetail.current = null
-          }}
           className={clsx(css.directory, directory.pane)}
           data-teloa-pane="directory"
         >
@@ -289,7 +314,10 @@ export default function WorkDirectoryPage({
               shown={rows.length}
               total={page.total}
               more={!!page.next}
-              showMore={() => void more()}
+              busy={!fresh || loadingMore}
+              showMore={() =>
+                setExpanded({ list: route.list, rows: Math.min(rows.length + 50, page.total) })
+              }
             />
           )}
         </aside>

@@ -36,11 +36,12 @@ export function useWorkChanges(
 }
 /** Filters and cursor belong to the same request. A late page for another team cannot append here. */
 export function useDirectoryPages<T extends { id: string }>(path: string, revision: number) {
-  const [data, setData] = useState<{ path: string; page: WorkDirectoryPage<T>; error?: string }>()
+  const [data, setData] = useState<{ path: string; revision: number; page: WorkDirectoryPage<T> }>()
   const [failure, setFailure] = useState<{ path: string; reason: string }>()
   const [loadingMore, setLoadingMore] = useState(false)
   const controller = useRef<AbortController>()
   const live = data?.path === path ? data.page : undefined
+  const fresh = !!live && data?.revision === revision
   useEffect(() => {
     const current = new AbortController()
     controller.current = current
@@ -48,7 +49,7 @@ export function useDirectoryPages<T extends { id: string }>(path: string, revisi
     setLoadingMore(false)
     void teamRequest<WorkDirectoryPage<T>>(path, 'GET', undefined, current.signal).then(
       (page) => {
-        if (!current.signal.aborted) setData({ path, page })
+        if (!current.signal.aborted) setData({ path, revision, page })
       },
       (e) => {
         if (!current.signal.aborted) setFailure({ path, reason: (e as Error).message })
@@ -74,6 +75,7 @@ export function useDirectoryPages<T extends { id: string }>(path: string, revisi
           for (const row of next.items) unique.set(row.id, row)
           return {
             path,
+            revision: previous.revision,
             page: {
               items: [...unique.values()],
               next: next.next,
@@ -89,6 +91,7 @@ export function useDirectoryPages<T extends { id: string }>(path: string, revisi
   }
   return {
     page: live,
+    fresh,
     error: failure?.path === path ? failure.reason : undefined,
     more,
     loadingMore,

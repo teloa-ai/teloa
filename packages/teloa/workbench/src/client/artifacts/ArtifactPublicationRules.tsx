@@ -142,26 +142,6 @@ function Editor({ owner, revision, refresh, team, targets }: Props) {
   return (
     <div className={css.directory}>
       <p>{t('artifact.rules.description')}</p>
-      <section className={css.directory}>
-        <h3>{t('artifact.rules.configured')}</h3>
-        {rules.data?.items.map((r) => (
-          <article className={css.copy} key={r.id}>
-            <h4>{r.name}</h4>
-            <p>
-              {t(r.enabled ? 'artifact.rules.enabled' : 'artifact.rules.disabled')} ·{' '}
-              {t('artifact.rules.version', { version: r.revision })}
-            </p>
-            <button type="button" disabled={locked} onClick={() => edit(r)}>
-              {t('artifact.rules.edit')}
-            </button>
-          </article>
-        ))}
-        {rules.data?.items.length === 0 && <p>{t('artifact.rules.empty')}</p>}
-        {rules.error && <RequestStatus error={rules.error} />}
-        <button type="button" disabled={locked} onClick={() => edit()}>
-          {t('artifact.rules.create')}
-        </button>
-      </section>
       {pending === 'damaged' ? (
         <section className={css.notice} role="alert">
           <p>{t('artifact.rules.recoveryCorrupt')}</p>
@@ -196,6 +176,26 @@ function Editor({ owner, revision, refresh, team, targets }: Props) {
           </section>
         )
       )}
+      <section className={css.directory}>
+        <h3>{t('artifact.rules.configured')}</h3>
+        {rules.data?.items.map((r) => (
+          <article className={css.copy} key={r.id}>
+            <h4>{r.name}</h4>
+            <p>
+              {t(r.enabled ? 'artifact.rules.enabled' : 'artifact.rules.disabled')} ·{' '}
+              {t('artifact.rules.version', { version: r.revision })}
+            </p>
+            <button type="button" disabled={locked} onClick={() => edit(r)}>
+              {t('artifact.rules.edit')}
+            </button>
+          </article>
+        ))}
+        {rules.data?.items.length === 0 && <p>{t('artifact.rules.empty')}</p>}
+        {rules.error && <RequestStatus error={rules.error} />}
+        <button type="button" disabled={locked} onClick={() => edit()}>
+          {t('artifact.rules.create')}
+        </button>
+      </section>
       <section className={css.directory}>
         <fieldset className={css.fields} disabled={locked || review}>
           <label>

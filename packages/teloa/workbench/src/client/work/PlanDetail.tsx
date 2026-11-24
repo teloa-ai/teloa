@@ -74,18 +74,10 @@ export function PlanDetail({
             </dd>
           </>
         )}
-        {plan.enabledAt && (
-          <>
-            <dt>{t('status.enabled')}</dt>
-            <dd>{dateTime(plan.enabledAt)}</dd>
-          </>
-        )}
-        {plan.pausedAt && (
-          <>
-            <dt>{t('status.paused')}</dt>
-            <dd>{dateTime(plan.pausedAt)}</dd>
-          </>
-        )}
+        <dt>{t('status.enabled')}</dt>
+        <dd>{plan.enabledAt ? dateTime(plan.enabledAt) : '—'}</dd>
+        <dt>{t('status.paused')}</dt>
+        <dd>{plan.pausedAt ? dateTime(plan.pausedAt) : '—'}</dd>
       </dl>
       {plan.trigger === 'schedule' && (
         <form

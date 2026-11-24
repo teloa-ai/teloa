@@ -1,23 +1,29 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { teamRequest } from '../teams-client.ts'
 import { useI18n } from '../i18n/provider.tsx'
 export function useBusinessRead<T>(path: string | null, revision = 0, keepSamePath = false) {
-  const key = path === null ? null : JSON.stringify([path, revision])
-  const [last, setLast] = useState<{ key: string; path: string; data?: T; error?: string }>()
+  const selection = useMemo(() => ({ path }), [path])
+  const [last, setLast] = useState<{
+    selection: typeof selection
+    revision: number
+    data?: T
+    error?: string
+  }>()
   useEffect(() => {
-    if (path === null || key === null) return
+    if (selection.path === null) return
     const controller = new AbortController()
-    void teamRequest<T>(path, 'GET', undefined, controller.signal).then(
+    void teamRequest<T>(selection.path, 'GET', undefined, controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted) setLast({ key, path, data })
+        if (!controller.signal.aborted) setLast({ selection, revision, data })
       },
       (error: Error) => {
-        if (!controller.signal.aborted) setLast({ key, path, error: error.message })
+        if (!controller.signal.aborted) setLast({ selection, revision, error: error.message })
       },
     )
     return () => controller.abort()
-  }, [path, key])
-  return last && (last.key === key || (keepSamePath && path === last.path))
+  }, [selection, revision])
+  // Returning to a previously selected object requires a fresh read, even if the intervening read never finished.
+  return last?.selection === selection && (last.revision === revision || keepSamePath)
     ? last
     : { data: undefined, error: undefined }
 }

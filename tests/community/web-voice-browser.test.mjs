@@ -237,10 +237,18 @@ for (const mobile of [false, true]) {
         assert.equal(transcribed, 0)
         await button(start).click()
         await page.getByText(recording, { exact: true }).waitFor()
+        const secondContext = Promise.withResolvers(),
+          releaseSecond = Promise.withResolvers()
+        await page.route('**/conversations/' + second.id + '/context', async (route) => {
+          secondContext.resolve()
+          await releaseSecond.promise
+          await route.continue()
+        })
         await page.evaluate((next) => {
           globalThis.location.hash = 'conversation=' + next
         }, second.id)
         await page.locator('[data-conversation-session="' + second.id + '"]').waitFor()
+        await secondContext.promise
         await page.waitForFunction(() => globalThis.voiceTest.ended === 2)
         assert.equal(await input.innerText().then((v) => v.trim()), '')
         const contextRead = Promise.withResolvers(),
@@ -263,6 +271,7 @@ for (const mobile of [false, true]) {
           )
         } finally {
           releaseContext.resolve()
+          releaseSecond.resolve()
         }
         await button(voice).click()
         await button(start).click()

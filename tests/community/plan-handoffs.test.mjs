@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { clickDuringUpdate } from './pointer-fixture.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { PlanSchedules } from '../../packages/teloa/platform/lib/domains/plan-schedules/index.js'
 import {
@@ -190,20 +191,41 @@ test(
       }
       await page.setViewportSize({ width: 1366, height: 900 })
     }
-    const requests = []
+    const requests = [],
+      releasePlan = Promise.withResolvers()
+    t.after(releasePlan.resolve)
+    await page.route(
+      (url) => url.pathname === directory,
+      async (route) => {
+        const response = await route.fetch()
+        if ((await response.json()).assigneeRevision > 0) await releasePlan.promise
+        await route.fulfill({ response })
+      },
+    )
     await page.route('**' + history, async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
-      requests.push(route.request().postDataJSON())
+      const attempt = requests.push(route.request().postDataJSON())
       const reply = await route.fetch()
       assert.equal(reply.status(), 200)
-      if (requests.length === 1) return route.abort()
+      if (attempt === 1) return route.abort()
+      if (attempt === 2)
+        return route.fulfill({ json: { error: 'receipt_unavailable' }, status: 503 })
       return route.fulfill({ response: reply })
     })
     await form.getByRole('button', { name: '保存交接', exact: true }).click()
-    await form.getByRole('button', { name: '重试原保存请求' }).click()
+    await form.getByRole('alert').waitFor()
+    const retry = form.getByRole('button', { name: '重试原保存请求' })
+    await clickDuringUpdate(page, retry, async () => {
+      releasePlan.resolve()
+      await form.getByText(/计划负责人已变更/).waitFor()
+    })
+    await form.getByRole('alert').filter({ hasText: 'receipt_unavailable' }).waitFor()
+    await page.reload()
+    await form.locator('summary').click()
+    await retry.click()
     await form.getByText(/已保存交接/).waitFor()
-    assert.equal(requests.length, 2)
-    assert.equal(requests[0].requestId, requests[1].requestId)
+    assert.equal(requests.length, 3)
+    assert.deepEqual(requests, [requests[0], requests[0], requests[0]])
     const [saved] = (await json('GET', history)).items
     assert.deepEqual(
       [saved.previousEmployeeId, saved.employeeId, saved.revision],

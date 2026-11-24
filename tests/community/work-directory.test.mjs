@@ -317,8 +317,42 @@ test(
     const scoped = new URLSearchParams({ team: editions.id, state: 'paused' })
     await page.goto(base + '/#plans?' + scoped)
     const entries = directoryView.locator('[data-teloa-entry]')
-    await directoryView.getByRole('button', { name: '再显示 50 项' }).click()
+    const readPage = (url) =>
+      url.pathname === '/api/work/plans' && url.searchParams.get('team') === editions.id
+    const readMore = (url) => readPage(url) && url.searchParams.has('cursor')
+    let attempts = 0
+    page.on('request', (r) => {
+      if (readMore(new URL(r.url()))) attempts++
+    })
+    async function interruptNextPage(start) {
+      const interrupted = page.waitForRequest((r) => readMore(new URL(r.url())))
+      const release = Promise.withResolvers()
+      await page.route(
+        readMore,
+        async (route) => {
+          await release.promise
+          await route.continue()
+        },
+        { times: 1 },
+      )
+      try {
+        await start()
+        await interrupted
+        const refreshed = page.waitForResponse((r) => {
+          const url = new URL(r.url())
+          return readPage(url) && !url.searchParams.has('cursor') && r.ok()
+        })
+        await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await refreshed
+      } finally {
+        release.resolve()
+      }
+    }
+    await interruptNextPage(() =>
+      directoryView.getByRole('button', { name: '再显示 50 项' }).click(),
+    )
     await entries.nth(50).waitFor()
+    assert.ok(attempts >= 2)
     const lastId = await entries.nth(50).getAttribute('data-teloa-entry')
     const lastPlan = directoryView.locator('[data-teloa-entry="' + lastId + '"]')
     await lastPlan.click()
@@ -327,13 +361,15 @@ test(
     )
     await page.reload()
     await detail.getByRole('button', { name: /返回/ }).first().waitFor()
-    await page.goBack()
+    const beforeRestore = attempts
+    await interruptNextPage(() => page.goBack())
     await lastPlan.waitFor()
     await page.waitForFunction(
       (id) => globalThis.document.activeElement?.getAttribute('data-teloa-entry') === id,
       lastId,
     )
     assert.equal(await entries.count(), 51)
+    assert.ok(attempts >= beforeRestore + 2)
     assert.deepEqual(pageErrors, [])
   },
 )
