@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
@@ -263,32 +264,36 @@ test(
     }
     await emit({ kind: 'started' })
     const bytes = Buffer.from('登记后的固定文件正文。')
-    const file = { id: randomUUID(), bytes: bytes.length, digest: sha256(bytes) }
-    peer.send({
-      type: 'fileOffer',
-      executionId: run.executionId,
-      file,
-      purpose: { kind: 'attachment', name: '摘要.txt' },
-    })
-    const grant = await peer.receive('fileGrant')
-    for (const [method, suffix, body] of [
-      ['PUT', 'parts/0', bytes],
-      ['POST', 'complete', undefined],
-    ]) {
-      const path = '/node/files/' + file.id + '/' + suffix,
-        digest = sha256(body ?? '')
-      const response = await fetch(base + path, {
-        method,
-        headers: {
-          authorization: 'Bearer ' + grant.token,
-          'x-teloa-proof': requestProof(journal.key, grant.token, method, path, digest),
-          ...(body ? { 'content-digest': contentDigest(digest) } : {}),
-        },
-        ...(body ? { body } : {}),
+    async function upload(name, bytes) {
+      const file = { id: randomUUID(), bytes: bytes.length, digest: sha256(bytes) }
+      peer.send({
+        type: 'fileOffer',
+        executionId: run.executionId,
+        file,
+        purpose: { kind: 'attachment', name },
       })
-      assert.equal(response.status, 200)
+      const grant = await peer.receive('fileGrant')
+      for (const [method, suffix, body] of [
+        ['PUT', 'parts/0', bytes],
+        ['POST', 'complete', undefined],
+      ]) {
+        const path = '/node/files/' + file.id + '/' + suffix,
+          digest = sha256(body ?? '')
+        const response = await fetch(base + path, {
+          method,
+          headers: {
+            authorization: 'Bearer ' + grant.token,
+            'x-teloa-proof': requestProof(journal.key, grant.token, method, path, digest),
+            ...(body ? { 'content-digest': contentDigest(digest) } : {}),
+          },
+          ...(body ? { body } : {}),
+        })
+        assert.equal(response.status, 200)
+      }
+      assert.deepEqual((await peer.receive('fileReceipt')).file, file)
+      return file
     }
-    await peer.receive('fileReceipt')
+    const file = await upload('摘要.txt', bytes)
     browser = await firefox.launch()
     const page = await ownerPage(browser, base)
     const contextReady = Promise.withResolvers()
@@ -364,7 +369,28 @@ test(
     await page.getByRole('menuitem', { name: '新建工作会话' }).waitFor()
     await page.keyboard.press('Escape')
     assert.equal(new URL(page.url()).hash, '#conversation=' + conversation.id)
+    const data = Buffer.from([0, 255, 127, 8, 37])
+    const attachment = await upload('evidence.bin', data)
+    await emit({ kind: 'outputCommitted', file: attachment })
     await emit({ kind: 'completed' })
+    await peer.stop()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByRole('button', { name: '工作概览', exact: true }).click()
+    const card = page
+      .locator('[data-work-overview] [data-teloa-artifact-row]')
+      .filter({ hasText: 'evidence.bin' })
+    await card.getByRole('button').first().click()
+    await page.getByRole('dialog').getByRole('heading', { name: 'evidence.bin' }).waitFor()
+    await page
+      .getByRole('dialog')
+      .locator('[data-evidence-id="' + attachment.id + '"]')
+      .waitFor()
+    await page.locator('[data-artifact-close]').click()
+    const downloaded = page.waitForEvent('download')
+    await card.getByRole('button').last().click()
+    const result = await downloaded
+    assert.equal(result.suggestedFilename(), 'evidence.bin')
+    assert.deepEqual(await readFile(await result.path()), data)
     const [published] = (await json('GET', '/api/publications')).items
     const [detached] = (await json('GET', '/api/publications/' + published.id)).content.files
     // Make the original upload eligible for collection. The copy keeps the verified bytes.
