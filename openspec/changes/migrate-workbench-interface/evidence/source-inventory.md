@@ -4,6 +4,14 @@
 
 查询单行时，`targets` 给出实际进入工作台构建的文件，`retainedSources` 给出已按条件迁入、留作后续启用的源码。清册同时核对源码存在及其打包状态。[员工模板比较组件的独立验收](team-package-editions.md#员工模板比较界面)
 
+## 按页查实际验收
+
+- [工作与对话](page-acceptance/work-and-conversations.md)
+- [团队、项目与业务](page-acceptance/teams-and-business.md)
+- [资料、市场与设置](page-acceptance/library-market-settings.md)
+
+这 53 行分别链接正式验收要求、已覆盖的操作及其证据。保留源码、独立组件对照、真实工作台操作和跨服务回执各有自己的取样范围。逐行核对图片时，以该行原入口、相同数据及对应视口为准。
+
 ## 复查一页
 
 ```sh

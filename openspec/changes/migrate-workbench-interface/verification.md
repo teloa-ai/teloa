@@ -1,5 +1,7 @@
 # 规划核对记录
 
+[按页查实际验收](evidence/source-inventory.md#按页查实际验收)可按 53 个原页面编号找到对应的操作、界面对照和回执。
+
 ## 市场、员工和凭据设置接入 · 2026-11-22
 
 M01/M02 迁入当前工作区的市场卡片样式、四分类导航、`IndustryResourceBrowser`、准备面板以及详情页键盘切换。员工页沿用 `StaffRoster` 的名册、员工头像和状态标签。S04 沿用原 `SettingsLayout`，凭据输入、账号归属和授权清单改接平台。独立工作台直接构建。Firefox 操作了官方包、本地包、选技能、建立两支团队、绑定甲团队账号、授予和撤销工具，并核实乙团队没有该账号选项。[实际操作测试](../../../tests/community/team-market.test.mjs) · [后端回执与拒绝用例](../integrate-community-backend/verification.md)
