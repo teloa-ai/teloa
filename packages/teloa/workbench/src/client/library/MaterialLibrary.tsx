@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileText, Plus, Search } from 'lucide-react'
+import { FileText, MoreHorizontal, Plus, Search, Star } from 'lucide-react'
 import { MaterialEditTarget } from './MaterialEditTarget.tsx'
 import { ScopedMaterialLibrary } from './ScopedMaterialLibrary.tsx'
 import { scopedLibraryLink, useMaterialRoute } from './scoped-route.ts'
@@ -9,16 +9,27 @@ import { TrackedFileSetup } from './TrackedFileSetup.tsx'
 import { TrackedFileDetails } from './TrackedFileDetails.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { checkedBody } from './checked-body.ts'
-import type { MaterialDocument, MaterialVersion, TrackedMaterialState } from '@teloa/protocol'
+import {
+  libraryView,
+  type LibraryDirectory,
+  type LibraryItem,
+  type LibraryView,
+  type MaterialDocument,
+  type MaterialVersion,
+  type TrackedMaterialState,
+} from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { DetailsMenu } from '../artifacts/DetailsMenu.tsx'
 import { ArtifactPublicationDirectory } from '../artifacts/ArtifactPublicationDirectory.tsx'
-import { publicationLink } from '../artifacts/publication-requests.ts'
 import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
 import { MaterialAccess } from './MaterialAccess.tsx'
 import { LibraryReaderHeader } from './LibraryReaderHeader.tsx'
+import { LibraryViews, LibraryList } from './LibraryList.tsx'
+import { LibraryFileTree } from './LibraryFileTree.tsx'
+import { LibraryFolderEditor, type FolderEdit } from './LibraryFolderEditor.tsx'
+import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import css from './ResourceManager.module.css'
 import reader from './KnowledgeDocument.module.css'
 
@@ -100,7 +111,12 @@ function OwnerMaterialLibrary({
   owner: DirectoryOwner
   onSessionRefresh: () => void
 }) {
-  const { t, dateTime } = useI18n()
+  const { t } = useI18n()
+  const route = useMaterialRoute()
+  const view = libraryView.safeParse(route.get('view')).data ?? 'recent'
+  const folder = view === 'space' ? route.get('folder') : null
+  const write = useWorkbenchWrite(owner.sessionId, 'material-library')
+  const [editFolder, setEditFolder] = useState<FolderEdit | null>(null)
   const [selected, setSelected] = useState(locationRef),
     [draft, setDraft] = useState<DraftMaterial | null>(null)
   const events = useWorkChanges(owner, null, onSessionRefresh)
@@ -109,8 +125,18 @@ function OwnerMaterialLibrary({
   const sourceControls = useRef<HTMLDivElement>(null)
   const [localRevision, setRevision] = useState(0),
     [error, setError] = useState(''),
-    [query, setQuery] = useState(''),
-    [cursors, setCursors] = useState<(string | null)[]>([null])
+    [query, setQuery] = useState(() => route.get('q') ?? '')
+  const refresh = () => setRevision((r) => r + 1)
+  const addToggle = useRef<HTMLElement>(null)
+  const listKey = JSON.stringify([view, folder, query])
+  const [paging, setPaging] = useState<{ key: string; values: (string | null)[] }>({
+    key: listKey,
+    values: [null],
+  })
+  const cursors = paging.key === listKey ? paging.values : [null]
+  const [visitRetry, setVisitRetry] = useState(0),
+    [visitError, setVisitError] = useState('')
+  const lastVisit = useRef<{ key: string; requestId: string; sent: boolean } | null>(null)
   const revision = events.revision + localRevision
   const [historyPage, setHistoryPage] = useState<{ id: string; before: (number | null)[] }>({
     id: '',
@@ -123,7 +149,9 @@ function OwnerMaterialLibrary({
     const changed = () => {
       setSelected(locationRef())
       setDraft(null)
+      setQuery(new URLSearchParams(location.hash.split('?')[1]).get('q') ?? '')
       setTracking(isTracking())
+      setEditFolder(null)
     }
     window.addEventListener('hashchange', changed)
     return () => {
@@ -132,11 +160,18 @@ function OwnerMaterialLibrary({
     }
   }, [])
   const before = cursors.at(-1),
-    params = new URLSearchParams()
-  if (before) params.set('before', before)
+    params = new URLSearchParams({ view })
+  if (before) params.set('cursor', before)
+  if (folder) params.set('folder', folder)
   if (query.trim()) params.set('q', query.trim())
-  const list = useBusinessRead<{ items: MaterialDocument[]; next: string | null }>(
-    '/api/materials' + (params.size ? '?' + params : ''),
+  const list = useBusinessRead<{ items: LibraryItem[]; next: string | null }>(
+    '/api/material-library/items?' + params,
+    revision,
+    true,
+  )
+  const directory = useBusinessRead<LibraryDirectory>('/api/material-library', revision, true)
+  const entry = useBusinessRead<Pick<LibraryItem, 'folder' | 'favorite'>>(
+    selected.id ? '/api/material-library/items/' + encodeURIComponent(selected.id) : null,
     revision,
     true,
   )
@@ -158,6 +193,38 @@ function OwnerMaterialLibrary({
     true,
   )
   const body = version.data && checkedBody(version.data) ? version.data : null
+  const readId = body?.documentId,
+    readVersion = body?.version
+  useEffect(() => {
+    setVisitError('')
+    if (!readId || !readVersion) {
+      if (!selected.id) lastVisit.current = null
+      return
+    }
+    const key = [owner.sessionId, readId, readVersion].join('/')
+    const visit =
+      lastVisit.current?.key === key
+        ? lastVisit.current
+        : { key, requestId: crypto.randomUUID(), sent: false }
+    lastVisit.current = visit
+    if (visit.sent) return
+    let active = true
+    void teamRequest('/api/material-library/items/' + readId + '/visits', 'POST', {
+      requestId: visit.requestId,
+      version: readVersion,
+    }).then(
+      () => {
+        visit.sent = true
+        if (active) setRevision((r) => r + 1)
+      },
+      (e: Error) => {
+        if (active) setVisitError(e.message)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [owner.sessionId, selected.id, readId, readVersion, visitRetry])
   const tracked = versions.data?.source.kind === 'tracked-markdown'
   const fileState = useBusinessRead<TrackedMaterialState>(
     tracked ? '/api/materials/' + selected.id + '/file-source' : null,
@@ -180,9 +247,39 @@ function OwnerMaterialLibrary({
     setError('')
     setSelected({ id, version: n })
     readFileGeneration.current++
-    location.hash = id
-      ? 'materials?' + new URLSearchParams({ id, version: String(n) })
-      : 'materials'
+    const target = new URLSearchParams({ view })
+    if (folder) target.set('folder', folder)
+    if (query) target.set('q', query)
+    if (id) {
+      target.set('id', id)
+      target.set('version', String(n))
+    }
+    location.hash = 'materials?' + target
+  }
+  function chooseView(target: LibraryView, destination: string | null = null) {
+    const next = new URLSearchParams({ view: target })
+    if (destination) next.set('folder', destination)
+    if (query) next.set('q', query)
+    location.hash = 'materials?' + next
+  }
+  function changeQuery(value: string) {
+    setQuery(value)
+    const next = new URLSearchParams(location.hash.split('?')[1])
+    if (value) next.set('q', value)
+    else next.delete('q')
+    window.history.replaceState(
+      window.history.state,
+      '',
+      '#materials' + (next.size ? '?' + next : ''),
+    )
+  }
+  async function favorite(document: string, value: boolean) {
+    if (!directory.data) return
+    await write.send('/api/material-library/changes', {
+      expectedRevision: directory.data.revision,
+      change: { kind: 'favorite', document, favorite: value },
+    })
+    refresh()
   }
   const back = () => {
     open('', 0)
@@ -222,8 +319,6 @@ function OwnerMaterialLibrary({
       <div className={css.workspace}>
         <div className={css.directoryColumn}>
           <div className={css.libraryToolbar}>
-            <a href={authoringLink(null, 'library')}>{t('resourceDraft.create')}</a>
-            <a href={publicationLink()}>{t('library.publications')}</a>
             <label data-teloa-field-shell className={css.librarySearch}>
               <Search size={16} />
               <input
@@ -232,14 +327,12 @@ function OwnerMaterialLibrary({
                 aria-label={t('library.search')}
                 value={query}
                 placeholder={t('library.search')}
-                onChange={(e) => {
-                  setQuery(e.target.value)
-                  setCursors([null])
-                }}
+                maxLength={240}
+                onChange={(e) => changeQuery(e.target.value)}
               />
             </label>
             <DetailsMenu className={css.addMenu} resetKey={String(reading)} closeOnSelect>
-              <summary aria-label={t('library.add')}>
+              <summary ref={addToggle} aria-label={t('library.add')}>
                 <Plus size={16} />
               </summary>
               <div>
@@ -271,6 +364,14 @@ function OwnerMaterialLibrary({
                 </button>
               </div>
             </DetailsMenu>
+            <DetailsMenu className={css.addMenu} resetKey={String(reading)} closeOnSelect>
+              <summary aria-label={t('library.views')}>
+                <MoreHorizontal size={16} />
+              </summary>
+              <div>
+                <a href={authoringLink(null, 'library')}>{t('resourceDraft.create')}</a>
+              </div>
+            </DetailsMenu>
             <input
               type="file"
               accept=".md,.txt"
@@ -283,10 +384,40 @@ function OwnerMaterialLibrary({
               }}
             />
           </div>
+          <LibraryFileTree
+            directory={directory.data}
+            error={directory.error}
+            revision={revision}
+            current={view === 'space' ? folder : undefined}
+            selected={selected.id}
+            select={(id) => chooseView('space', id)}
+            open={open}
+            create={() => setEditFolder({ kind: 'createFolder', parent: folder })}
+            refresh={refresh}
+            draft={() => {
+              location.hash = authoringLink(null, 'library')
+            }}
+          />
         </div>
         <div className={css.mainColumn}>
+          {!reading && <LibraryViews view={view} choose={chooseView} />}
           <div className={css.resourceContent}>
             {error && <p role="alert">{error}</p>}
+            {write.error && <p role="alert">{write.error}</p>}
+            {editFolder && directory.data && (
+              <LibraryFolderEditor
+                edit={editFolder}
+                directory={directory.data}
+                session={owner.sessionId}
+                close={() => setEditFolder(null)}
+                refresh={refresh}
+                saved={(id) => {
+                  setEditFolder(null)
+                  refresh()
+                  if (editFolder.kind !== 'place') chooseView('space', id)
+                }}
+              />
+            )}
             {tracking ? (
               <TrackedFileSetup
                 session={owner.sessionId}
@@ -316,6 +447,35 @@ function OwnerMaterialLibrary({
                   title={body?.title ?? t('library.loading')}
                   navigation={<button onClick={back}>{t('library.back')}</button>}
                 >
+                  {body && entry.data && (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={entry.data.favorite}
+                        disabled={write.busy || !directory.data}
+                        aria-label={t(
+                          entry.data.favorite ? 'library.unfavorite' : 'library.favorite',
+                          { name: body.title },
+                        )}
+                        onClick={() => void favorite(body.documentId, !entry.data!.favorite)}
+                      >
+                        <Star size={16} fill={entry.data.favorite ? 'currentColor' : 'none'} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!directory.data}
+                        onClick={() =>
+                          setEditFolder({
+                            kind: 'place',
+                            id: body.documentId,
+                            folder: entry.data!.folder,
+                          })
+                        }
+                      >
+                        {t('knowledge.manager.move')}
+                      </button>
+                    </>
+                  )}
                   {body?.packageVersion && versions.data && versions.data.head !== body.version && (
                     <button
                       onClick={() =>
@@ -340,6 +500,14 @@ function OwnerMaterialLibrary({
                     />
                   )}
                 </LibraryReaderHeader>
+                {visitError && (
+                  <div role="alert">
+                    {t('library.storage')}{' '}
+                    <button type="button" onClick={() => setVisitRetry((r) => r + 1)}>
+                      {t('common.retry')}
+                    </button>
+                  </div>
+                )}
                 {versions.data && (
                   <label>
                     {t('material.version')}
@@ -431,47 +599,69 @@ function OwnerMaterialLibrary({
                 )}
               </section>
             ) : list.data ? (
-              <>
-                <h2>{t('library.mine')}</h2>
-                <div className={css.tableScroll}>
-                  <table className={css.fileTable} aria-label={t('library.views')}>
-                    <thead>
-                      <tr>
-                        <th scope="col">{t('library.name')}</th>
-                        <th scope="col">{t('material.version')}</th>
-                        <th scope="col">{t('material.updated')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {list.data.items.map((d) => (
-                        <tr key={d.id}>
-                          <td>
-                            <button onClick={() => open(d.id, d.latest.version)}>
-                              <FileText size={16} />
-                              {d.latest.title}
-                            </button>
-                          </td>
-                          <td>v{d.latest.version}</td>
-                          <td>{dateTime(d.latest.createdAt)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {!list.data.items.length && <p>{t('library.empty')}</p>}
+              <section
+                data-teloa-pane="detail"
+                tabIndex={-1}
+                className={css.detail}
+                aria-label={t('knowledge.manager.detailAria')}
+              >
+                <h2 className={css.listTitle}>
+                  {view === 'space'
+                    ? (directory.data?.folders.find((f) => f.id === folder)?.name ??
+                      t('navigation.resources'))
+                    : t(`library.${view}`)}
+                </h2>
+                {view === 'space' && folder && directory.data && (
+                  <div className={css.governance}>
+                    <button
+                      type="button"
+                      onClick={() => setEditFolder({ kind: 'renameFolder', id: folder })}
+                    >
+                      {t('knowledge.manager.rename')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditFolder({ kind: 'moveFolder', id: folder })}
+                    >
+                      {t('knowledge.manager.move')}
+                    </button>
+                  </div>
+                )}
+                <LibraryList
+                  items={list.data.items}
+                  view={view}
+                  query={query}
+                  open={open}
+                  favorite={(item) => void favorite(item.id, !item.favorite)}
+                  busy={write.busy || !directory.data}
+                  clear={() => changeQuery('')}
+                  browseAll={() => chooseView('mine')}
+                  add={() => addToggle.current?.click()}
+                />
                 {cursors.length > 1 && (
-                  <button onClick={() => setCursors((p) => p.slice(0, -1))}>
+                  <button onClick={() => setPaging({ key: listKey, values: cursors.slice(0, -1) })}>
                     {t('library.back')}
                   </button>
                 )}
                 {list.data.next && (
-                  <button onClick={() => setCursors((p) => [...p, list.data!.next])}>
+                  <button
+                    onClick={() =>
+                      setPaging({ key: listKey, values: [...cursors, list.data!.next] })
+                    }
+                  >
                     {t('plan.directory.more')}
                   </button>
                 )}
-              </>
+              </section>
             ) : (
-              <RequestStatus error={list.error} />
+              <div>
+                <RequestStatus error={list.error} />
+                {list.error && (
+                  <button type="button" className={css.button} onClick={refresh}>
+                    {t('common.retry')}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>

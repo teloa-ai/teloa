@@ -26,7 +26,7 @@ type VersionRow = MaterialVersion & {
   packageBody: string | null
   packageVersion: string | null
 }
-const columns = `v.document_id AS "documentId",v.version,v.title,v.format,v.digest,v.bytes,v.created_at AS "createdAt",
+export const materialVersionColumns = `v.document_id AS "documentId",v.version,v.title,v.format,v.digest,v.bytes,v.created_at AS "createdAt",
   v.distributable,v.distribution_revision AS "distributionRevision",v.author,v.team_id AS "teamId"`
 type Reserved = { document: string; file: string; version: number | null; hash: string }
 export class MaterialStore {
@@ -49,7 +49,7 @@ export class MaterialStore {
     const rows = await this.ctx.database.pool.query<
       MaterialVersion & { source: DocumentRow['source'] }
     >(
-      `SELECT ${columns},d.source FROM material_documents d JOIN material_versions v ON v.document_id=d.id AND v.version=d.head
+      `SELECT ${materialVersionColumns},d.source FROM material_documents d JOIN material_versions v ON v.document_id=d.id AND v.version=d.head
        WHERE d.workspace_id=$1 AND d.owner_id=$2 AND ($3::text IS NULL OR d.id::text>$3) AND strpos(lower(v.title),lower($4))>0 ORDER BY d.id LIMIT 101`,
       [owner.workspace.id, owner.userId, before, query],
     )
@@ -61,7 +61,7 @@ export class MaterialStore {
   async history(client: PoolClient, owner: TeamScope, id: string, before: number | null) {
     const doc = await this.document(client, owner, id)
     const result = await client.query<MaterialVersion>(
-      `SELECT ${columns} FROM material_versions v WHERE document_id=$1 AND team_id IS NULL AND ($2::int IS NULL OR version<$2) ORDER BY version DESC LIMIT 101`,
+      `SELECT ${materialVersionColumns} FROM material_versions v WHERE document_id=$1 AND team_id IS NULL AND ($2::int IS NULL OR version<$2) ORDER BY version DESC LIMIT 101`,
       [doc.id, before],
     )
     const versions = result.rows.slice(0, 100)
@@ -75,7 +75,7 @@ export class MaterialStore {
   async version(client: PoolClient, id: string, version: number) {
     const row = (
       await client.query<VersionRow>(
-        `SELECT ${columns},v.file_id AS "fileId",p.definition->'definition'->>'body' AS "packageBody",p.version AS "packageVersion" FROM material_versions v LEFT JOIN team_versions p ON p.id=v.package_version_id WHERE v.document_id=$1 AND v.version=$2`,
+        `SELECT ${materialVersionColumns},v.file_id AS "fileId",p.definition->'definition'->>'body' AS "packageBody",p.version AS "packageVersion" FROM material_versions v LEFT JOIN team_versions p ON p.id=v.package_version_id WHERE v.document_id=$1 AND v.version=$2`,
         [id, version],
       )
     ).rows[0]

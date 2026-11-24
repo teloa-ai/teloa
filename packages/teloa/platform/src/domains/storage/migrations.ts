@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg'
 import { externalWorkSchema } from './external-work.ts'
 import { approvalDelegationSchema } from './approval-delegations.ts'
 import { resourceDraftSchema } from './resource-drafts.ts'
+import { materialLibrarySchema } from './material-library.ts'
 
 const migrations = [
   `CREATE TABLE deployment_users (
@@ -928,6 +929,7 @@ const migrations = [
   `CREATE TABLE team_mcp_connection_requests (
       application_id uuid NOT NULL REFERENCES team_resources,request_id uuid NOT NULL,owner_id uuid NOT NULL REFERENCES deployment_users,
       input_digest text NOT NULL,connection_id uuid REFERENCES team_accounts,PRIMARY KEY(application_id,request_id));`,
+  materialLibrarySchema,
 ]
 
 export async function migrate(client: PoolClient) {

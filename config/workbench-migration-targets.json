@@ -81,7 +81,14 @@
     "artifacts/EvidenceList.tsx",
     "conversation/approval/WorkApproval.tsx"
   ],
-  "L01": ["library/MaterialLibrary.tsx", "library/ScopedMaterialLibrary.tsx"],
+  "L01": [
+    "library/MaterialLibrary.tsx",
+    "library/ScopedMaterialLibrary.tsx",
+    "library/LibraryList.tsx",
+    "library/LibraryFileTree.tsx",
+    "library/LibraryFolderEditor.tsx",
+    "EmptyState.tsx"
+  ],
   "L02": [
     "library/MaterialEditor.tsx",
     "library/KnowledgeMarkdownEditor.tsx",

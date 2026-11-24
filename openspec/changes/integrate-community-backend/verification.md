@@ -499,3 +499,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 ## R09 开箱的首页入口
 
 从空工作空间验证了模型设置、第一份团队草稿的采用和承办人选择。实际组合、测试数据与界面对照见[W02 首次使用](../migrate-workbench-interface/evidence/first-work.md)。各发行方式的干净安装仍在 R09.1 单独验收。
+
+## R06 个人资料目录 · 2026-11-24
+
+平台按当前账号保存资料的收藏、最近阅读和文件夹位置，两次独立登录可以读回。团队采用与员工授权仍从其各自的资料接口读取。[L01 的平台与页面联验](../migrate-workbench-interface/evidence/material-library.md)

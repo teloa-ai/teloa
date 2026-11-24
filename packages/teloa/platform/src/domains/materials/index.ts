@@ -27,6 +27,7 @@ import {
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { MaterialStore } from './store.ts'
+import { registerMaterialLibrary } from './library.ts'
 import { teamMaterials, teamMaterialVersion, teamUse } from './team-use.ts'
 import { materialGrants, changeMaterialGrant } from './employee-access.ts'
 import { searchTeamMaterials } from './retrieval.ts'
@@ -61,6 +62,7 @@ export const materialsPlugin = {
     ctx.on('team-materials-adopted', indexInstalledMaterials)
     const materials = new MaterialStore(ctx)
     ctx.set('materials', materials)
+    registerMaterialLibrary(ctx, materials)
     const path = '/api/materials',
       doc = path + '/:doc',
       version = doc + '/versions/:version',

@@ -7,6 +7,7 @@ export function useWorkbenchWrite(
   area:
     | 'conversation-management'
     | 'dialogue-folders'
+    | 'material-library'
     | 'conversation-task'
     | 'employee-dialogue'
     | 'conversation'

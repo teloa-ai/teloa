@@ -19,7 +19,7 @@
 - 从团队进入项目、调整负责人或直接交办任务，见[项目成员、负责人和交办任务](teams/projects.md)。
 - 交给另一团队复核并从原记录查看成果，见[跨团队交接](teams/cross-team-handoffs.md)。
 - 创建跨团队协作群、核对员工可见的历史和撤回附件，见[使用协作群](teams/group-discussions.md)。
-- 在资料库编写、导入、固定版本或调整团队检索范围，见[资料版本与团队使用](teams/material-editions.md)。员工、项目和私人助手的记忆入口见[查看和纠正记忆](teams/scoped-memory.md)。
+- 在「资料」找回最近阅读、整理收藏与文件夹、固定版本或调整团队检索范围，见[资料版本与团队使用](teams/material-editions.md)。员工、项目和私人助手的记忆入口见[查看和纠正记忆](teams/scoped-memory.md)。
 - 选择一版报告、业务记录或对话文件给特定团队或项目，见[成果发布与撤回](teams/artifact-publications.md)。
 
 - 看平台、Teloa Node 和数据分别在哪里，从[整体架构图](architecture/diagrams/index.md#整体架构)开始。对话、审批、交接等流程可按问题查[UML 时序图](architecture/diagrams/index.md#按问题找图)。

@@ -778,7 +778,7 @@
   overflow-x: auto;
   border-bottom: 1px solid var(--teloa-border);
 }
-.views button {
+.views :is(button, a) {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -793,16 +793,16 @@
   font-size: var(--teloa-font-control);
   cursor: pointer;
 }
-.views button:hover {
+.views :is(button, a):hover {
   background: var(--teloa-hover);
 }
-.views button[aria-current='page'] {
+.views :is(button, a)[aria-current='page'] {
   background: var(--teloa-active);
 }
-.views button[aria-current='page'] {
+.views :is(button, a)[aria-current='page'] {
   font-weight: var(--teloa-weight-medium);
 }
-.views button {
+.views :is(button, a) {
   flex: none;
   white-space: nowrap;
 }
@@ -1008,7 +1008,7 @@
   margin: 0;
   flex: 1;
 }
-.views button:focus-visible,
+.views :is(button, a):focus-visible,
 .fileName:focus-visible,
 .favorite:focus-visible {
   outline: 2px solid var(--teloa-focus);
@@ -1178,7 +1178,7 @@
 .views {
   padding-bottom: 16px;
 }
-.views button {
+.views :is(button, a) {
   min-height: 38px;
 }
 .treeHeader {
@@ -1280,7 +1280,7 @@
   .views {
     gap: 4px;
   }
-  .views button {
+  .views :is(button, a) {
     min-height: 44px;
   }
   .tableScroll {
@@ -1541,4 +1541,9 @@
 /* 仅规范本组件的界面标签；正文和代码中的强调保持原样。 */
 .toolCard > strong {
   font-weight: var(--teloa-weight-regular);
+}
+
+.views a {
+  box-sizing: border-box;
+  text-decoration: none;
 }
