@@ -126,6 +126,48 @@ test(
     assert.equal((await api('GET', path + '/versions/1' + scope)).status, 404)
     assert.equal((await api('GET', root + '/evidence/' + ref.id + '/content' + scope)).status, 404)
     assert.equal((await json('GET', '/workbench/attention')).pending, 1)
+    const owner = await json('GET', '/api/session')
+    const updated = await ctx.businessRecords.commitPage(
+      owner,
+      team.id,
+      source.id,
+      source.ruleId,
+      { kind: 'platform' },
+      {
+        batchKey: 'later-reading',
+        cursor: 'end',
+        nextCursor: 'revised',
+        coverage: null,
+        gaps: [],
+        readings: [
+          {
+            externalId: fact.externalId,
+            eventKey: 'updated',
+            revision: '2',
+            order: '2',
+            occurredAt: '2026-02-01T00:00:00Z',
+            withdrawn: false,
+            fields: { ...fact.fields, title: '更新后的合成告警' },
+          },
+        ],
+      },
+    )
+    const latest = await json(
+      'GET',
+      root + '/sources/' + source.id + '/facts/' + updated.factIds[0],
+    )
+    assert.equal(latest.recordId, fact.recordId)
+    assert.notEqual(latest.recordVersionId, fact.recordVersionId)
+    await json(
+      'POST',
+      root + '/records/' + latest.recordId + '/versions/' + latest.recordVersionId + '/evidence',
+      {
+        requestId: randomUUID(),
+        title: '新版独有证据',
+        digest: sha256('second'),
+        content: { kind: 'excerpt', text: 'second' },
+      },
+    )
     browser = await firefox.launch()
     const page = await browser.newPage({ locale: 'zh-CN' })
     await page.goto(base)
@@ -133,18 +175,20 @@ test(
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
     await page.locator('[data-composer-input]').waitFor()
-    await page.goto(
+    const recordLink = (row, focus) =>
       base +
-        '/#business?' +
-        new URLSearchParams({
-          team: team.id,
-          section: 'data',
-          type: type.id,
-          record: fact.recordId,
-          version: fact.recordVersionId,
-          fact: fact.id,
-        }),
-    )
+      '/#business?' +
+      new URLSearchParams({
+        team: team.id,
+        section: 'data',
+        type: type.id,
+        record: row.recordId,
+        version: row.recordVersionId,
+        fact: row.id,
+        ...(focus ? { task: task.taskId } : {}),
+      })
+    await page.goto(recordLink(latest))
+    await page.getByRole('heading', { name: '更新后的合成告警', exact: true }).waitFor()
     await page.getByRole('button', { name: /第 1 轮/ }).click()
     const panel = page.locator('[data-work-delivery]')
     await panel.locator('[data-report-version="1"]').waitFor()
@@ -156,6 +200,9 @@ test(
     await panel.getByRole('button', { name: '退回修改', exact: true }).click()
     await panel.getByLabel('报告标题').fill('Second assessment')
     await panel.getByLabel('报告正文').fill('Revised synthetic finding.')
+    const choices = panel.getByRole('group', { name: '本次引用的证据' })
+    await choices.waitFor()
+    assert.deepEqual(await choices.locator('label').allTextContents(), ['合成证据'])
     await panel.getByRole('checkbox', { name: '合成证据' }).check()
     await panel.getByLabel('仍待核实的事项，每行一项').fill('Missing evidence A')
     await panel.getByRole('button', { name: '提交报告', exact: true }).click()
@@ -204,6 +251,14 @@ test(
       ).status,
       409,
     )
+    const assignment = page.locator('[data-assignment="' + task.taskId + '"]')
+    const fixed = assignment.getByRole('link', { name: '查看派发时的记录' })
+    await fixed.click()
+    await page.getByRole('heading', { name: fact.fields.title, exact: true }).waitFor()
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('fact'), fact.id)
+    await page.goto(recordLink(unrelated, true))
+    await page.getByText('这项任务与当前记录无关。', { exact: true }).waitFor()
+    assert.equal(await page.locator('[data-work-delivery]').count(), 0)
     const amend = {
       action: 'request-revision',
       requestId: randomUUID(),

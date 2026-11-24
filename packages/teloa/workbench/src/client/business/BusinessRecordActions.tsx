@@ -15,6 +15,7 @@ import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { TaskCompletion } from '../work/TaskCompletion.tsx'
 import { WorkBudgetFields } from '../work/WorkBudgetFields.tsx'
 import { WorkBudgetPanel } from '../work/WorkBudgetPanel.tsx'
+import { businessLink, navigate, useBusinessLocation } from './route.ts'
 import { RequestStatus, useBusinessRead } from './read.tsx'
 import base from '../work/TaskPage.module.css'
 import css from './BusinessPage.module.css'
@@ -51,9 +52,8 @@ function ActionForm({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [revision, setRevision] = useState(0)
-  const [inspected, setInspected] = useState<string | null>(() =>
-    new URLSearchParams(location.hash.split('?')[1]).get('task'),
-  )
+  const route = useBusinessLocation()
+  const inspected = route.get('task')
   const path = '/api/teams/' + fact.teamId + '/assignments',
     action = actions.find((a) => a.id === selected)
   const defaults = useBusinessRead<PlanBudgetView>(
@@ -67,9 +67,16 @@ function ActionForm({
     true,
   )
   const detail = useBusinessRead<AssignmentSummary>(
-    inspected ? path + '/' + inspected : null,
+    inspected ? path + '/' + encodeURIComponent(inspected) : null,
     revision,
   )
+  const selectedTask = detail.data
+  const task =
+    selectedTask?.teamId === fact.teamId &&
+    selectedTask.recordId !== null &&
+    selectedTask.recordId === fact.recordId
+      ? selectedTask
+      : null
   function remember(request: RecordAssignment | undefined) {
     setPending(request)
     try {
@@ -86,7 +93,7 @@ function ActionForm({
     try {
       const task = await teamRequest<AssignmentSummary>(path, 'POST', input)
       remember(undefined)
-      setInspected(task.taskId)
+      navigate(route, { task: task.taskId })
       setSelected('')
       setPlan('')
       setChosenBudget(undefined)
@@ -99,7 +106,7 @@ function ActionForm({
       setBusy(false)
     }
   }
-  if (!actions.length && !assigned.data?.tasks.length && !pending) return null
+  if (!actions.length && !assigned.data?.tasks.length && !pending && !inspected) return null
   return (
     <section aria-label={t('market.industry.resource.business-action')}>
       {error && (
@@ -236,34 +243,49 @@ function ActionForm({
             key={task.taskId}
             type="button"
             aria-expanded={task.taskId === inspected}
-            onClick={() => setInspected(task.taskId === inspected ? null : task.taskId)}
+            onClick={() =>
+              navigate(route, { task: task.taskId === inspected ? null : task.taskId })
+            }
           >
             {task.title} · {zh ? '第 ' + task.round + ' 轮' : 'Round ' + task.round}
           </button>
         ))}
       </div>
       {inspected &&
-        (detail.data ? (
-          <section className={css.realDataDetail} data-assignment={detail.data.taskId}>
+        (task ? (
+          <section className={css.realDataDetail} data-assignment={task.taskId}>
             <header>
-              <h3>{detail.data.title}</h3>
+              <h3>{task.title}</h3>
             </header>
             <p>
-              {zh ? '任务编号' : 'Task ID'} · {detail.data.taskId}
+              {zh ? '任务编号' : 'Task ID'} · {task.taskId}
             </p>
+            {task.factId !== fact.id && (
+              <a
+                href={businessLink(route, {
+                  fact: task.factId,
+                  version: task.recordVersionId,
+                  task: task.taskId,
+                })}
+              >
+                {t('business.task.openDispatchRecord')}
+              </a>
+            )}
             <TaskCompletion
-              key={sessionId + ':' + detail.data.taskId}
+              key={sessionId + ':' + task.taskId}
               session={sessionId}
               team={fact.teamId}
-              taskId={detail.data.taskId}
-              basis={{ factId: fact.id, recordVersionId: fact.recordVersionId }}
+              taskId={task.taskId}
+              basis={{ factId: task.factId, recordVersionId: task.recordVersionId }}
             />
             <WorkBudgetPanel
-              key={detail.data.taskId + '-budget'}
+              key={task.taskId + '-budget'}
               team={fact.teamId}
-              taskId={detail.data.taskId}
+              taskId={task.taskId}
             />
           </section>
+        ) : selectedTask ? (
+          <p role="status">{t('business.task.unrelatedRecord')}</p>
         ) : (
           <RequestStatus error={detail.error} />
         ))}

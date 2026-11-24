@@ -363,7 +363,7 @@ export function RecordDetail({
   const [showReference, setShowReference] = useState(false)
   const [publishFact, setPublishFact] = useState('')
   const back = () =>
-    navigate(route, { record: null, version: null, fact: null, historyBefore: null })
+    navigate(route, { record: null, version: null, fact: null, task: null, historyBefore: null })
   if (!selected)
     return (
       <>
