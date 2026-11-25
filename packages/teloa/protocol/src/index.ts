@@ -249,6 +249,7 @@ export * from './teams/local-skills.ts'
 export * from './teams/mcp.ts'
 export * from './teams/mcp-settings.ts'
 export * from './workbench/group-files.ts'
+export * from './workbench/group-interactions.ts'
 export {
   newDiscussionGroup,
   groupSettingsChange,

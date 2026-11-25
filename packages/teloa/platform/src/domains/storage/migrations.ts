@@ -3,6 +3,7 @@ import { employeeRecordEntrySchema } from './employee-record-entry.ts'
 import { localBusinessRecordsSchema } from './local-business-records.ts'
 import { conversationPlansSchema } from './conversation-plans.ts'
 import { conversationAttachmentsSchema } from './conversation-attachments.ts'
+import { groupMessageInteractionsSchema } from './group-message-interactions.ts'
 import { groupFilesSchema } from './group-files.ts'
 import { dialogueMaterialSourceSchema } from './dialogue-material-sources.ts'
 import { planHandoffSchema } from './plan-handoffs.ts'
@@ -991,6 +992,7 @@ const migrations = [
    CREATE INDEX dialogue_stop_due ON executions(node_id,stop_next_check)
      WHERE stop_command_id IS NOT NULL AND state IN ('queued','accepted','running');`,
   groupFilesSchema,
+  groupMessageInteractionsSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

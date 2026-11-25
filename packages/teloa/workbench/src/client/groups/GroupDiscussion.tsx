@@ -2,10 +2,11 @@ import { groupFileIsImage } from '@teloa/protocol'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSurfacePress } from '../use-surface-press.ts'
+import { useLightDraft } from '../light-dialog-drafts.ts'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
 import clsx from 'clsx'
-import { ArrowLeft, FileText, Search, Settings2, UsersRound } from 'lucide-react'
+import { ArrowLeft, FileText, Reply, Search, Settings2, UsersRound } from 'lucide-react'
 import type {
   GroupAttachment,
   GroupDetail,
@@ -21,6 +22,8 @@ import { GroupReplyDraft } from './replies/GroupReplyDraft.tsx'
 import { GroupAttachmentPreview, GroupTaskPicker } from './GroupMessageTools.tsx'
 import { GroupFilesPanel } from './files/GroupFilesPanel.tsx'
 import { GroupFilePreview } from './files/GroupFilePreview.tsx'
+import { GroupReactionBar } from './GroupReactionBar.tsx'
+import { groupReplyExcerpt } from './group-reply-excerpt.ts'
 import { GroupComposer } from './GroupComposer.tsx'
 import { groupLink } from './route.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
@@ -56,6 +59,18 @@ export function GroupDiscussion({
     [search, setSearch] = useState(''),
     [query, setQuery] = useState(''),
     [pages, setPages] = useState<string[]>([])
+  const composerInput = useRef<HTMLTextAreaElement>(null)
+  const [replyId, selectReply, clearReply] = useLightDraft<string | null>(
+    'group-reply:' + draftScope + ':' + group.id,
+    () => null,
+  )
+  const reply = useBusinessRead<GroupHistoryPage>(
+    !employee && replyId
+      ? root + '/messages?throughMessage=' + encodeURIComponent(replyId) + '&limit=1'
+      : null,
+    revision,
+  )
+  const replyMessage = reply.data?.messages.find((item) => item.id === replyId)
   const messageMaterial = useMessageMaterial('group', employee ? null : group.id, session)
   const [openFile, setOpenFile] = useState<GroupAttachment | null>(null),
     [taskMessage, setTaskMessage] = useState(''),
@@ -296,6 +311,7 @@ export function GroupDiscussion({
                     key={m.id}
                     className={clsx(css.message, mine && css.ownMessage)}
                     data-group-message={m.id}
+                    data-teloa-message="true"
                     data-teloa-message-id={m.id}
                     aria-label={author}
                     tabIndex={-1}
@@ -314,6 +330,35 @@ export function GroupDiscussion({
                           {new Date(m.createdAt).toLocaleString(locale)}
                         </time>
                       </header>
+                      {m.replyTo && (
+                        <button
+                          type="button"
+                          className={css.messageReplyContext}
+                          onClick={() => {
+                            if (!m.replyTo) return
+                            setSearch('')
+                            setQuery('')
+                            setPages([])
+                            setAnchor(m.replyTo.id)
+                            focusMessage(m.replyTo.id)
+                          }}
+                        >
+                          <Reply size={12} aria-hidden />
+                          <span>
+                            {t('group.reply.preview', {
+                              name:
+                                m.replyTo.author.kind === 'owner'
+                                  ? t('collaboration.message.self')
+                                  : (m.replyTo.author.name ??
+                                    t('collaboration.message.historicalMember')),
+                            })}
+                          </span>
+                          <span>
+                            {groupReplyExcerpt(m.replyTo.excerpt) ||
+                              t('collaboration.reply.sharedReference')}
+                          </span>
+                        </button>
+                      )}
                       {m.body && (
                         <QuoteRegion
                           origin={{ kind: 'message', messageId: m.id }}
@@ -371,25 +416,55 @@ export function GroupDiscussion({
                           )}
                         </div>
                       ))}
-                      {!employee && (
+                      {(!employee || !!m.reactions?.length) && (
                         <div className={css.messageActions}>
-                          {!!m.body.trim() && (
-                            <button
-                              type="button"
-                              className={css.replyButton}
-                              onClick={() => setDraftSource(m)}
-                            >
-                              {t('reply.entry')}
-                            </button>
+                          <GroupReactionBar
+                            messageId={m.id}
+                            items={m.reactions ?? []}
+                            readOnly={!!employee}
+                            busy={write.busy}
+                            change={async (emoji, active) => {
+                              if (
+                                await write.send(root + '/messages/' + m.id + '/reactions', {
+                                  emoji,
+                                  active,
+                                })
+                              )
+                                refresh()
+                            }}
+                          />
+                          {!employee && (
+                            <>
+                              <button
+                                type="button"
+                                className={css.replyButton}
+                                onClick={() => {
+                                  selectReply(m.id)
+                                  composerInput.current?.focus()
+                                }}
+                              >
+                                <Reply size={12} />
+                                {t('group.reply.action')}
+                              </button>
+                              {!!m.body.trim() && (
+                                <button
+                                  type="button"
+                                  className={css.replyButton}
+                                  onClick={() => setDraftSource(m)}
+                                >
+                                  {t('reply.entry')}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className={css.replyButton}
+                                onPointerDown={(event) => press.begin(event, () => openTask(m.id))}
+                                onClick={() => openTask(m.id)}
+                              >
+                                {t('group.history.shareTask')}
+                              </button>
+                            </>
                           )}
-                          <button
-                            type="button"
-                            className={css.replyButton}
-                            onPointerDown={(event) => press.begin(event, () => openTask(m.id))}
-                            onClick={() => openTask(m.id)}
-                          >
-                            {t('group.history.shareTask')}
-                          </button>
                         </div>
                       )}
                     </div>
@@ -403,12 +478,22 @@ export function GroupDiscussion({
           </section>
           {!employee && (
             <GroupComposer
+              input={composerInput}
+              replyId={replyId}
+              reply={replyMessage}
+              replyError={reply.error}
+              cancelReply={() => {
+                selectReply(null)
+                clearReply()
+              }}
               key={draftScope + '/' + group.id}
               draftScope={draftScope}
               group={group}
               scope={scope}
               revision={revision}
               sent={() => {
+                selectReply(null)
+                clearReply()
                 setPages([])
                 setSearch('')
                 setQuery('')

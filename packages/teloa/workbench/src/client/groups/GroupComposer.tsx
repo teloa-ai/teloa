@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import {
   Bold,
   CaseSensitive,
@@ -19,12 +19,14 @@ import {
   groupFileLimit,
   type SharedGroupFile,
   type GroupDetail,
+  type GroupMessage,
   type MaterialDocument,
 } from '@teloa/protocol'
 import { useLightDraft } from '../light-dialog-drafts.ts'
 import clsx from 'clsx'
 import { useGroupFileDraft } from './files/drafts.ts'
 import { applyMarkdownCommand, type MarkdownCommand } from '../artifacts/knowledge-markdown-core.ts'
+import { groupReplyExcerpt } from './group-reply-excerpt.ts'
 import { GroupEmojiPicker } from './GroupEmojiPicker.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -44,12 +46,22 @@ const formatTools = [
 ] as const
 
 export function GroupComposer({
+  input,
+  reply,
+  replyId,
+  replyError,
+  cancelReply,
   group,
   scope,
   draftScope,
   revision,
   sent,
 }: {
+  input: RefObject<HTMLTextAreaElement>
+  reply: GroupMessage | undefined
+  replyId: string | null
+  replyError: string | undefined
+  cancelReply: () => void
   group: GroupDetail
   scope: string
   draftScope: string
@@ -71,8 +83,7 @@ export function GroupComposer({
   const caretRevision = useRef(0)
   const [term, setTerm] = useState(''),
     [pages, setPages] = useState<string[]>([])
-  const input = useRef<HTMLTextAreaElement>(null),
-    fileInput = useRef<HTMLInputElement>(null),
+  const fileInput = useRef<HTMLInputElement>(null),
     dragDepth = useRef(0)
   const [dragging, setDragging] = useState(false),
     [fileError, setFileError] = useState('')
@@ -81,7 +92,8 @@ export function GroupComposer({
     pick ? '/api/groups/' + group.id + '/files' : null,
     revision,
   )
-  const ready = draft.items.every((row) => row.state === 'ready')
+  const replyReady = !replyId || reply?.id === replyId
+  const ready = replyReady && draft.items.every((row) => row.state === 'ready')
   const limit = draft.items.length ? groupFileLimit : 12
   useEffect(() => {
     const node = input.current
@@ -166,6 +178,7 @@ export function GroupComposer({
       keys = new Set(draft.items.map((row) => row.key))
     const result = await write.send('/api/groups/' + group.id + '/messages', {
       body: text.trim(),
+      ...(replyId ? { replyToMessageId: replyId } : {}),
       ...(selected.length ? { files: selected } : {}),
       attachments: refs.map((a) => ({ documentId: a.documentId, version: a.version })),
     })
@@ -288,6 +301,39 @@ export function GroupComposer({
         )}
         {fileError && <p role="alert">{fileError}</p>}
         {dragging && <p role="status">{t('collaboration.attachment.dropHint')}</p>}
+        {replyId && (
+          <div className={css.replyPreview} role="group" aria-label={t('group.reply.action')}>
+            <div>
+              {reply ? (
+                <>
+                  <strong>
+                    {t('group.reply.preview', {
+                      name:
+                        reply.author.kind === 'owner'
+                          ? t('collaboration.message.self')
+                          : (reply.author.name ?? t('collaboration.message.historicalMember')),
+                    })}
+                  </strong>
+                  <span>
+                    {groupReplyExcerpt(reply.body) || t('collaboration.reply.sharedReference')}
+                  </span>
+                  <small>{t('group.reply.anchor')}</small>
+                </>
+              ) : (
+                <RequestStatus error={replyError} />
+              )}
+            </div>
+            <button
+              type="button"
+              className={css.iconButton}
+              disabled={write.busy}
+              aria-label={t('group.reply.cancel')}
+              onClick={cancelReply}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
         <textarea
           ref={input}
           onFocus={() => setFocused(true)}

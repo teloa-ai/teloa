@@ -79,6 +79,7 @@
     "groups/GroupMembersPanel.tsx",
     "groups/GroupComposer.tsx",
     "groups/GroupEmojiPicker.tsx",
+    "groups/GroupReactionBar.tsx",
     "groups/files/GroupFilePreview.tsx",
     "groups/files/GroupFilesPanel.tsx",
     "groups/files/MemberFileGrants.tsx",

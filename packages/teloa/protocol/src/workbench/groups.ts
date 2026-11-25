@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { GroupQuotedMessage, GroupReactionSummary } from './group-interactions.ts'
 import { groupFileLimit, type SharedGroupFile } from './group-files.ts'
 
 const name = z
@@ -49,6 +50,7 @@ export const groupPost = z
       .trim()
       .max(16000)
       .refine((value) => !value.includes('\0')),
+    replyToMessageId: z.uuid().optional(),
     attachments: z.array(materialRef).max(12).default([]),
     files: z
       .array(z.uuid())
@@ -127,6 +129,8 @@ export interface GroupMessage {
   attachments: GroupAttachment[]
   files?: SharedGroupFile[]
   hasWithdrawnFile?: boolean
+  replyTo?: GroupQuotedMessage | null
+  reactions?: GroupReactionSummary[]
 }
 export interface GroupHistoryPage {
   messages: GroupMessage[]

@@ -7,6 +7,7 @@ import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { attachGroupFiles, messageFiles, withdrawnFiles } from './group-files.ts'
+import { messageReactions } from './reactions.ts'
 import { groupRecord, requireGroupView, visibleGroups } from './access.ts'
 
 export async function postMessage(
@@ -18,11 +19,13 @@ export async function postMessage(
 ) {
   await groupRecord(client, owner, group, true)
   const digest = sha256(
-    canonicalJson(
-      input.files?.length
-        ? input
-        : { requestId: input.requestId, body: input.body, attachments: input.attachments },
-    ),
+    canonicalJson({
+      requestId: input.requestId,
+      body: input.body,
+      attachments: input.attachments,
+      ...(input.files?.length ? { files: input.files } : {}),
+      ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+    }),
   )
   const prior = (
     await client.query<{ id: string; position: string; input_digest: string }>(
@@ -33,6 +36,13 @@ export async function postMessage(
   if (prior) {
     if (prior.input_digest !== digest) throw new HttpError(409, 'group_request_changed')
     return { id: prior.id, position: prior.position }
+  }
+  if (input.replyToMessageId) {
+    const source = await client.query(
+      'SELECT id FROM discussion_messages WHERE group_id=$1 AND id=$2',
+      [group, input.replyToMessageId],
+    )
+    if (!source.rowCount) throw new HttpError(404, 'group_message_not_found')
   }
   for (const ref of input.attachments) {
     await ctx.materials.document(client, owner, ref.documentId)
@@ -45,8 +55,17 @@ export async function postMessage(
     )
   const position = rows[0]!.position
   await client.query(
-    'INSERT INTO discussion_messages(id,group_id,position,author_id,body,request_id,input_digest)VALUES($1,$2,$3,$4,$5,$6,$7)',
-    [id, group, position, owner.userId, input.body, input.requestId, digest],
+    'INSERT INTO discussion_messages(id,group_id,position,author_id,body,request_id,input_digest,reply_to_id)VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+    [
+      id,
+      group,
+      position,
+      owner.userId,
+      input.body,
+      input.requestId,
+      digest,
+      input.replyToMessageId ?? null,
+    ],
   )
   if (input.files?.length) await attachGroupFiles(client, group, id, input.files)
   for (const ref of input.attachments)
@@ -94,8 +113,14 @@ export async function groupHistory(
       messageFiles +
       ` AS files, ` +
       withdrawnFiles +
-      ` AS "hasWithdrawnFile"
-   FROM page m LEFT JOIN team_employees e ON e.id=m.employee_id ORDER BY m.position ` +
+      ` AS "hasWithdrawnFile", ` +
+      messageReactions +
+      ` AS reactions,
+   CASE WHEN source.id IS NOT NULL THEN jsonb_build_object('id',source.id,'excerpt',left(source.body,1000),
+     'author',jsonb_build_object('kind',CASE WHEN source.employee_id IS NULL THEN 'owner' ELSE 'employee' END,'name',source_employee.name)) END AS "replyTo"
+   FROM page m LEFT JOIN team_employees e ON e.id=m.employee_id
+   LEFT JOIN visible_messages source ON source.id=m.reply_to_id AND source.group_id=m.group_id
+   LEFT JOIN team_employees source_employee ON source_employee.id=source.employee_id ORDER BY m.position ` +
       order,
     [
       owner.workspace.id,

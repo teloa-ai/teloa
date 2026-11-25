@@ -17,7 +17,7 @@ export const visibleGroups = `WITH visible_groups AS (
    WHERE m.group_id=g.id AND m.employee_id=$3::uuid AND m.active AND e.status<>'retired'
  ) member ON true
  WHERE g.workspace_id=$1 AND g.owner_id=$2 AND ($3::uuid IS NULL OR member.joined_after IS NOT NULL)
-), visible_messages AS (
+), visible_messages AS NOT MATERIALIZED (
  SELECT m.* FROM discussion_messages m JOIN visible_groups g ON g.id=m.group_id AND m.position>g.floor
 )`
 

@@ -2,6 +2,7 @@ import type { Context } from 'cordis'
 import {
   newDiscussionGroup,
   groupSettingsChange,
+  groupReactionChange,
   groupPost,
   groupHistoryQuery,
   groupReaderQuery,
@@ -12,6 +13,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { groupColumns, participants } from './access.ts'
 import { createGroup, changeGroup, groupDetail } from './members.ts'
 import { groupHistory, postMessage, groupAttachment, withdrawAttachment } from './messages.ts'
+import { changeOwnerReaction } from './reactions.ts'
 import { registerGroupFiles } from './group-files.ts'
 import { readTaskMessages, shareWithTask, unshareTaskMessage } from './task-references.ts'
 
@@ -66,12 +68,26 @@ export const groupsPlugin = {
       if (!input.success) throw new HttpError(400, 'invalid_group_history_query')
       return ctx.database.transaction((c) => groupHistory(c, owner, params.group!, input.data))
     })
-    ctx.http.route(ctx, 'POST', messages, async ({ request, params }) => {
+    ctx.http.route(ctx, 'POST', messages, async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
+      if (url.search) throw new HttpError(422, 'invalid_group_actor')
       const input = groupPost.safeParse(await jsonBody(request, 192 * 1024))
       if (!input.success) throw new HttpError(422, 'invalid_group_message')
       return ctx.database.transaction((c) => postMessage(ctx, c, owner, params.group!, input.data))
     })
+    ctx.http.route(
+      ctx,
+      'POST',
+      messages + '/:message/reactions',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        const input = groupReactionChange.safeParse(await jsonBody(request))
+        if (url.search || !input.success) throw new HttpError(422, 'invalid_group_reaction')
+        return ctx.database.transaction((c) =>
+          changeOwnerReaction(c, owner, params.group!, params.message!, input.data),
+        )
+      },
+    )
     ctx.http.route(ctx, 'GET', file, async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
       const input = groupReaderQuery.safeParse(Object.fromEntries(url.searchParams))

@@ -1,22 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { groupReactionEmojis, type GroupReactionEmoji } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import css from './GroupEmojiPicker.module.css'
 
-export const groupReactionEmojis = [
-  '👍',
-  '👎',
-  '✅',
-  '❌',
-  '👀',
-  '🎉',
-  '❤️',
-  '🙏',
-  '🤔',
-  '🚀',
-  '⚠️',
-  '📌',
-] as const
-type GroupReactionEmoji = (typeof groupReactionEmojis)[number]
 const gridColumns = 6
 
 export function GroupEmojiPicker({
