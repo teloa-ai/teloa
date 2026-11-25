@@ -231,3 +231,7 @@ node tests/community/example/release.mjs \
 ## `bdc7a5df` 的社区回归
 
 独立干净工作树冻结安装依赖后执行 `pnpm test:community`。292 项中 291 项通过，1 项失败，取消和跳过均为 0，耗时 27 分 20 秒。之前失败的员工资料取消与员工档案跳转均已通过。失败的员工代批用例等待一笔员工申请超时，另一次从同一提交独立启动时通过。定向复现定位到员工领取输入和审批详情读取阶段，修正后七项相邻用例通过。[代批与输入复验](delegated-tool-approvals.md#员工领取输入时的事务与审批详情读取)
+
+## `37ad11cd` 的社区回归
+
+独立干净工作树执行 `pnpm install --frozen-lockfile` 和 `pnpm test:community`。295 项中 294 项通过，1 项失败，取消和跳过均为 0，耗时 23 分 30 秒。员工领取输入、委托审批查询和此前的群消息回归均已通过。唯一失败发生在 Firefox 从市场进入应用模板的步骤。单独重跑当时的提交通过。后续对同一按钮验证了实际草稿响应在按下、松开之间到达时的行为。[模板入口复现与修正](../../migrate-workbench-interface/evidence/custom-mcp-applications.md#草稿列表加载期间切换到模板)

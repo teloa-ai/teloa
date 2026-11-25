@@ -20,3 +20,9 @@
 以上操作使用真实平台、PostgreSQL、配对 Node、合成 MCP 服务和 Firefox。程序安装、独立扩展及其他 M04 操作继续在对应任务验收。[浏览器和接口回归](../../../../tests/community/custom-mcp-applications.test.mjs) · [已授权业务写入与只读回查](../../integrate-community-backend/verification/remote-mcp-actions.md)
 
 2026-11-23，`pnpm test:team-preparation` 通过 11 项。草稿、浏览器、普通业务动作和远程 MCP 业务动作的相邻回归通过 6 项。再次单独执行创建入口用例通过，目标服务记录的 `tools/call` 为零。平台、协议和工作台类型检查通过，源码清册定位到 M04 的 8 个入口文件和 M05 的 3 个入口文件。
+
+## 草稿列表加载期间切换到模板
+
+2026-11-25，Firefox 验证在「制作可分享的应用模板」上按下鼠标后，四份真实草稿的响应到达，按钮移出原来的点击位置。原实现松开鼠标后仍停在创建说明。工作台现按这一次按下的控件和位置完成切换，主动移出后松开可取消，也能用键盘打开手动定义。选择模板期间，草稿数量保持四份。
+
+独立全套回归曾在这一步等待「手动填写应用定义」超时。同一提交单独重跑通过。本次用例在实际响应到达前按下、到达后松开，能稳定重现相同现象。原全套日志未记录那一次点击的坐标。修正后，导航、团队采用与连接授权、资源草稿三项 Firefox 用例联跑通过，耗时 35 秒。[按住按钮的回归用例](../../../../tests/community/market-template-navigation.test.mjs) · [应用创建与采用](../../../../tests/community/custom-mcp-applications.test.mjs) · [资源草稿](../../../../tests/community/resource-drafts-browser.test.mjs)

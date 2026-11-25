@@ -13,6 +13,7 @@ import { McpAppDescription } from './McpAppDescription.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamApi } from '../teams-client.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useSurfacePress } from '../use-surface-press.ts'
 import { authoringLink } from '../resource-drafts/links.ts'
 import css from './CustomMcpAppEntry.module.css'
 import drawer from './MarketTemplateCreator.module.css'
@@ -47,23 +48,24 @@ export function CustomMcpAppEntry({
     write = useWorkbenchWrite(scope + ':' + team, 'mcp-application')
   useEffect(() => () => active.current?.abort(), [])
   const [mode, setMode] = useState<'description' | 'template' | 'manual' | 'share'>('description')
-  if (mode === 'description' || mode === 'template')
+  const press = useSurfacePress(scope + ':' + mode)
+  if (mode === 'description' || mode === 'template') {
+    const advance = () => setMode(mode === 'description' ? 'template' : 'share')
     return (
       <ContextDrawer title={t('market.apps.createApp')} close={close}>
-        <div className={drawer.body}>
+        <section className={drawer.body} {...press.surface}>
           <McpAppDescription key={mode} scope={scope} template={mode === 'template'} />
-          {mode === 'description' ? (
-            <button type="button" onClick={() => setMode('template')}>
-              {t('create.app.shareTemplate')}
-            </button>
-          ) : (
-            <button type="button" onClick={() => setMode('share')}>
-              {t('mcp.setup.fill')}
-            </button>
-          )}
-        </div>
+          <button
+            type="button"
+            onPointerDown={(event) => press.begin(event, advance)}
+            onClick={advance}
+          >
+            {t(mode === 'description' ? 'create.app.shareTemplate' : 'mcp.setup.fill')}
+          </button>
+        </section>
       </ContextDrawer>
     )
+  }
   async function preview() {
     const resource: TeamResource = {
       kind: 'application',
