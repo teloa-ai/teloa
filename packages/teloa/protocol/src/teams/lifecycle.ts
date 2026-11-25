@@ -16,3 +16,15 @@ export interface TeamLifecycleReview {
   receipt: (TeamLifecycle & { signature: string }) | null
   current: TeamLifecycle
 }
+
+export interface TeamResumePreview {
+  teamId: string
+  lifecycleRevision: number
+  checkedAt: string
+  backgroundPaused: boolean
+  environment: 'unpaired' | 'offline' | 'online'
+  employees: { active: number; paused: number }
+  plans: { enabled: number; paused: number }
+  schedules: { platform: number; node: number; waitingForNode: number; disabled: number }
+  needsPreparation: { resourceId: string; title: string }[]
+}

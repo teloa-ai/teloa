@@ -11,6 +11,7 @@ import { usePendingCommand } from '../use-pending-command.ts'
 import { Button } from '../conversation/primitives/Button.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { TeamWorkResume } from './TeamWorkResume.tsx'
 
 export function TeamLifecycleActions({
   team,
@@ -158,6 +159,9 @@ export function TeamLifecycleActions({
         </div>
       ) : review ? (
         <div>
+          {review.action === 'restore' && (
+            <TeamWorkResume team={team.id} revision={review.expectedRevision} />
+          )}
           <p>
             {team.name} ·{' '}
             {t(

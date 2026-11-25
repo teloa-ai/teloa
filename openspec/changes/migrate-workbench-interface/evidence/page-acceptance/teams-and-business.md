@@ -12,6 +12,8 @@
 - [T06 员工资料与生命周期](../../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t06)。核对当前员工的待交接工作，暂停、恢复和退役后按原身份读取历史。 [工作及交接](../employee-responsibilities.md) · [退役及原回执](../employee-retirement.md)
 - [T07 团队配置与恢复](../../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t07)。归档只让已有工作收尾，恢复后按原来源补数据，补派历史工作由本人选择。清理影响按当前团队核对，归档与恢复可找回原回执。永久清除仍待确认。 [清理预览及原画面对照](../archived-team-impact.md) · [归档和恢复时点](../../../../../tests/community/team-archive.test.mjs) · [团队本地配置](../../../../../tests/community/team-presentations.test.mjs) · [历史回执和团队当前状态](../../../integrate-community-backend/verification/team-lifecycle-receipts.md) · [配置历史、采用回执与逐项比较](../team-configuration-history.md) · [协调员工和原保存回执](../team-coordinator.md) · [通用团队的名册与台账](../general-team-context.md)
 
+T07 恢复确认中的[接单条件预览](../team-resume-preview.md)可在检查后打开原资源，或返回配置历史。
+
 ## 业务
 
 - [B01 业务台账](../../../../../docs/architecture/entrypoints/workbench-migration/business.md#b01)。来源和团队分别约束可读记录，按固定版本打开证据，明确撤回后仍可回查历史。 [手工录入、重试与两页并发更正](../../../integrate-community-backend/verification/local-business-records.md) · [台账和历史版本](../first-delivery-pages.md) · [另一团队的定义和范围](../../../../../tests/community/business-data.test.mjs) · [从员工录入的记录追到原任务](../../../integrate-community-backend/verification/employee-record-entry.md) · [审阅员工的本地台账更正](../record-change-review.md) · [单选、多选与团队选项](../record-choices.md) · [关联选择与固定版本](../record-references.md) · [从台账把原版记录带到草稿](../record-conversation-input.md)

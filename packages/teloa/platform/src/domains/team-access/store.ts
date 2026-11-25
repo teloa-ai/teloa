@@ -231,7 +231,7 @@ export class TeamAccess {
     )
     return { resourceId: id, kind, accountId }
   }
-  private async inspect(client: PoolClient, owner: TeamScope, teamId: string) {
+  async readinessIn(client: PoolClient, owner: TeamScope, teamId: string) {
     await requireTeam(client, owner, teamId)
     const list = await this.resources.adopted(client, teamId)
     const entries = new Map(list.map((r) => [versionKey(r.resource), r]))
@@ -372,7 +372,7 @@ export class TeamAccess {
     }
   }
   readiness(owner: TeamScope, teamId: string) {
-    return this.db.transaction((client) => this.inspect(client, owner, teamId))
+    return this.db.transaction((client) => this.readinessIn(client, owner, teamId))
   }
   async searchableApplications(owner: TeamScope, query: string) {
     return this.db.transaction(async (client) => {
@@ -395,7 +395,7 @@ export class TeamAccess {
       }
       const ready: { id: string; title: string; teamId: string; teamName: string }[] = []
       for (const [teamId, team] of teams) {
-        const current = await this.inspect(client, owner, teamId)
+        const current = await this.readinessIn(client, owner, teamId)
         for (const entry of current.resources) {
           if (team.resources.has(entry.id) && applicationReady(current, entry))
             ready.push({ id: entry.id, title: entry.title, teamId, teamName: team.name })
@@ -418,7 +418,9 @@ export class TeamAccess {
     if (!['employee-template', 'plan'].includes(r.kind))
       throw new HttpError(409, 'resource_has_no_lifecycle')
     if (enable) {
-      const item = (await this.inspect(client, owner, teamId)).resources.find((x) => x.id === id)
+      const item = (await this.readinessIn(client, owner, teamId)).resources.find(
+        (x) => x.id === id,
+      )
       if (r.kind === 'plan' && (item?.assigneeRevision ?? 0) !== (expectedAssigneeRevision ?? 0))
         throw new HttpError(409, 'plan_assignee_changed')
       if (item?.missing.length) throw new HttpError(409, 'resource_not_ready')
@@ -635,7 +637,7 @@ export class TeamAccess {
       )
     ).rows[0]
     if (!grant || p.status !== 'active') throw new HttpError(403, 'employee_tool_not_authorized')
-    const ready = await this.inspect(client, owner, teamId)
+    const ready = await this.readinessIn(client, owner, teamId)
     if (
       !applicationReady(
         ready,

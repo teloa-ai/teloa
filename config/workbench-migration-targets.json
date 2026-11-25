@@ -176,6 +176,7 @@
     "business/TeamConfigurationHistory.tsx",
     "business/TeamPurgeImpact.tsx",
     "business/TeamLifecycleActions.tsx",
+    "business/TeamWorkResume.tsx",
     "work/handoffs/TeamRules.tsx"
   ],
   "B01": [

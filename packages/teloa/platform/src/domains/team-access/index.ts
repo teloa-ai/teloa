@@ -4,6 +4,7 @@ import type { Context } from 'cordis'
 import { registerCredentialConnections } from './credential-connections.ts'
 import { mountEmployeeRetirement } from './employee-retirement.ts'
 import { mountEmployeeLifecycle } from './employee-lifecycle.ts'
+import { mountTeamResumePreview } from './resume-preview.ts'
 import { accountDescriptor, enabledInput, employeeGrant, readinessBinding } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { TeamAccess } from './store.ts'
@@ -37,6 +38,7 @@ export const teamAccessPlugin = {
     ctx.set('teamAccess', access)
     mountEmployeeLifecycle(ctx, access)
     mountEmployeeRetirement(ctx, access)
+    mountTeamResumePreview(ctx, access)
     ctx.http.route(ctx, 'GET', '/api/teams/:team/readiness', async ({ request, params }) => {
       const readiness = await access.readiness(await ctx.identity.require(request), params.team!)
       if (!options.nativeStateDirectory) return readiness
