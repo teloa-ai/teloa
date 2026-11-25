@@ -7,6 +7,7 @@ import type {
   PublicationFile,
   PublicationFilters,
   PublicationPage,
+  PublicationReceipt,
   PublicationRow,
   PublicationSource,
 } from '@teloa/protocol'
@@ -21,14 +22,49 @@ const columns = `p.id,p.title,p.version,p.source->>'kind' AS "sourceKind",
  p.target_name AS "targetName",p.digest,p.published_at AS "publishedAt",p.withdrawn_at AS "withdrawnAt"`
 const fileColumns = 'id,title,bytes::float8 AS bytes,digest'
 const signature = (value: unknown) => sha256(canonicalJson(value))
+type Operation = 'publish' | 'withdraw'
+async function lockPublicationRequest(
+  c: PoolClient,
+  owner: TeamScope,
+  requestId: string,
+  kind: Operation,
+) {
+  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,$2))', [
+    owner.workspace.id + requestId,
+    kind === 'publish' ? 914 : 915,
+  ])
+}
 export class ArtifactPublications {
   constructor(private readonly ctx: Context) {}
+  async receipt(
+    c: PoolClient,
+    owner: TeamScope,
+    kind: Operation,
+    requestId: string,
+    proof: string,
+  ): Promise<PublicationReceipt> {
+    // A lookup that races a committing command must read the result after the writer releases the same lock.
+    await lockPublicationRequest(c, owner, requestId, kind)
+    const query =
+      kind === 'publish'
+        ? 'SELECT id,digest,signature FROM artifact_publications WHERE workspace_id=$1 AND owner_id=$2 AND request_id=$3'
+        : `SELECT p.id,p.digest,w.signature FROM artifact_withdrawals w JOIN artifact_publications p ON p.id=w.id AND p.workspace_id=w.workspace_id
+           WHERE w.workspace_id=$1 AND p.owner_id=$2 AND w.request_id=$3`
+    const row = (
+      await c.query<{ id: string; digest: string; signature: string }>(query, [
+        owner.workspace.id,
+        owner.userId,
+        requestId,
+      ])
+    ).rows[0]
+    if (!row) return { state: 'missing' }
+    if (row.signature !== proof) throw new HttpError(409, 'publication_request_changed')
+    return { state: 'received', id: row.id, digest: row.digest }
+  }
   async publish(c: PoolClient, owner: TeamScope, input: PublicationCommand) {
     const { requestId, digest, ...selection } = input
     const proof = signature({ ...selection, digest })
-    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,914))', [
-      owner.workspace.id + requestId,
-    ])
+    await lockPublicationRequest(c, owner, requestId, 'publish')
     const existing = (
       await c.query<{ id: string; signature: string }>(
         'SELECT id,signature FROM artifact_publications WHERE workspace_id=$1 AND owner_id=$2 AND request_id=$3',
@@ -192,9 +228,7 @@ export class ArtifactPublications {
     digest: string,
     reason: string,
   ) {
-    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,915))', [
-      owner.workspace.id + request,
-    ])
+    await lockPublicationRequest(c, owner, request, 'withdraw')
     const row = await this.scope(c, owner, id, null, true)
     const proof = signature({ id, digest, reason })
     const prior = (

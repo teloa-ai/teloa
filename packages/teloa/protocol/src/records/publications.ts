@@ -19,6 +19,13 @@ export const previewPublication = z.strictObject({
   attachments: z.array(id).max(64).refine(distinct).default([]),
 })
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
+export const publicationReceiptLookup = z.strictObject({
+  kind: z.enum(['publish', 'withdraw']),
+  requestId: id,
+  proof: digest,
+})
+export type PublicationReceipt =
+  { state: 'received'; id: string; digest: string } | { state: 'missing' }
 export const confirmPublication = previewPublication.extend({ requestId: id, digest })
 export const withdrawPublication = z.strictObject({
   requestId: id,

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
+import { canonicalJson } from '@teloa/protocol'
 import type {
   DeploymentSession,
   PublicationFile,
@@ -16,6 +17,7 @@ import { teamRequest } from '../teams-client.ts'
 import { useMousePress } from '../use-mouse-press.ts'
 import { originId, publicationLink, usePublicationRequests } from './publication-requests.ts'
 import { MarkdownPreview } from './knowledge-markdown.tsx'
+import { PublicationRecovery } from './PublicationRecovery.tsx'
 import { PublishedCopy } from './PublishedCopy.tsx'
 import css from './ArtifactPublicationPanel.module.css'
 
@@ -84,13 +86,13 @@ export function ArtifactPublicationPanel({
     })
   const publish = () =>
     perform(async () => {
-      if (!pending && !review) return
-      const request = pending ?? {
+      if (pending || !review) return
+      const request = {
         kind: 'publish' as const,
         command: {
-          ...review!.input,
+          ...review.input,
           requestId: crypto.randomUUID(),
-          digest: review!.preview.digest,
+          digest: review.preview.digest,
         },
       }
       const result = await requests.run(request)
@@ -101,25 +103,38 @@ export function ArtifactPublicationPanel({
     return <RequestStatus error={session.error ?? targets.error} />
   return (
     <div className={css.panel}>
-      {error && <p role="alert">{error}</p>}
+      {error && !pending && <p role="alert">{error}</p>}
       {pending ? (
         <section className={css.notice}>
-          <p>{t('artifact.publication.pending')}</p>
           {pending.kind === 'publish' && (
-            <p>
-              {targets.data.items.find((target) => target.id === pending.command.target.id)?.name ??
-                pending.command.target.id}{' '}
-              ·{' '}
-              {pending.command.source.kind === 'report'
-                ? 'v' + pending.command.source.version
-                : pending.command.source.kind === 'record'
-                  ? pending.command.source.factId
-                  : pending.command.source.fileId}
-            </p>
+            <>
+              <h3>
+                {canonicalJson(pending.command.source) === canonicalJson(source)
+                  ? title + ' · v' + version
+                  : pending.command.source.kind === 'report'
+                    ? 'v' + pending.command.source.version
+                    : pending.command.source.kind === 'record'
+                      ? pending.command.source.factId
+                      : pending.command.source.fileId}
+              </h3>
+              <p>
+                {targets.data.items.find((target) => target.id === pending.command.target.id)
+                  ?.name ?? pending.command.target.id}
+              </p>
+            </>
           )}
-          <button type="button" disabled={working} onClick={() => void publish()}>
-            {t('artifact.publication.recover')}
-          </button>
+          <p>{t('artifact.publication.pending')}</p>
+          <PublicationRecovery
+            key={pending.command.requestId}
+            item={pending}
+            requests={requests}
+            disabled={working}
+            onResolved={(id) => {
+              setReceipt(id)
+              setReview(null)
+              setError('')
+            }}
+          />
         </section>
       ) : receipt ? (
         <section className={css.copy}>

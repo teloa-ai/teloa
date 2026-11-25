@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { mkdir, readFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -133,12 +133,30 @@ test(
     await page.reload()
     await page.goto(base + '/#materials')
     await page.getByRole('link', { name: '发布记录', exact: true }).click()
+    const lookup = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'GET' &&
+        new URL(r.url()).pathname === '/api/publications/receipts/publish/' + posted[0],
+    )
     await page.getByRole('button', { name: '核对原发布请求' }).click()
     await page.getByRole('button', { name: '核对原发布请求' }).waitFor({ state: 'hidden' })
-    assert.equal(posted.length, 2)
-    assert.equal(posted[0], posted[1])
+    assert.equal(posted.length, 1)
     const [first] = (await json('GET', '/api/publications')).items
     assert.ok(first)
+    const found = await lookup
+    assert.deepEqual(await found.json(), { state: 'received', id: first.id, digest: first.digest })
+    const readUrl = new URL(found.url())
+    assert.equal((await api('GET', readUrl.pathname + readUrl.search, undefined, '')).status, 401)
+    assert.equal(
+      (await api('GET', readUrl.pathname + readUrl.search + '&asEmployee=' + b.employees[0].id))
+        .status,
+      403,
+    )
+    assert.equal((await api('GET', readUrl.pathname + '?proof=' + '0'.repeat(64))).status, 409)
+    assert.equal(
+      (await api('POST', '/api/publications?asEmployee=' + b.employees[0].id, {})).status,
+      403,
+    )
     assert.equal((await json('GET', '/api/publications')).items.length, 1)
     await page.getByRole('link', { name: '打开发布副本' }).click()
     const reader = page.locator('[data-published-copy]')
@@ -179,8 +197,46 @@ test(
     await record.getByRole('checkbox', { name: '严重程度', exact: true }).check()
     await record.getByRole('button', { name: '核对发布内容' }).click()
     await record.getByText('high', { exact: true }).waitFor()
+    const recordWrites = []
+    await recordTab.route('**/api/publications', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      recordWrites.push(route.request().postDataJSON())
+      if (recordWrites.length === 1)
+        return route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: '{"error":"offline"}',
+        })
+      await route.continue()
+    })
     await record.getByRole('button', { name: '确认发布', exact: true }).click()
+    const checkRecord = record.getByRole('button', { name: '核对原发布请求', exact: true })
+    await checkRecord.click()
+    const retry = record.getByRole('button', { name: '按原内容重新发布', exact: true })
+    await retry.waitFor()
+    if (process.env.TELOA_UI_EVIDENCE) {
+      await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+      for (const [label, width, height] of [
+        ['desktop', 1280, 880],
+        ['narrow', 390, 844],
+      ]) {
+        await recordTab.setViewportSize({ width, height })
+        await record.screenshot({
+          path: join(
+            process.env.TELOA_UI_EVIDENCE,
+            'current-publication-recovery-' + label + '.png',
+          ),
+          animations: 'disabled',
+        })
+      }
+      await recordTab.setViewportSize({ width: 1280, height: 880 })
+    }
+    assert.equal(recordWrites.length, 1)
+    assert.equal((await json('GET', '/api/publications')).items.length, 1)
+    await retry.click()
     await record.getByText('已发布', { exact: true }).waitFor()
+    assert.equal(recordWrites.length, 2)
+    assert.deepEqual(recordWrites[0], recordWrites[1])
     await record.getByRole('button', { name: '打开发布副本' }).click()
     await recordTab.locator('[data-published-copy]').getByText('high', { exact: true }).waitFor()
     await recordTab
@@ -219,7 +275,47 @@ test(
     }
     await reader.getByText('以这个版本作复核。', { exact: true }).waitFor()
     await page.mouse.up()
+    const withdrawals = []
+    await page.route('**/api/publications/' + first.id + '/withdraw', async (route) => {
+      withdrawals.push(route.request().postDataJSON())
+      if (withdrawals.length === 2) {
+        const response = await route.fetch()
+        assert.equal(response.status(), 200)
+      }
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: '{"error":"receipt_unavailable"}',
+      })
+    })
     await reader.getByRole('button', { name: '确认撤回发布副本' }).click()
+    const checkWithdrawal = reader.getByRole('button', { name: '核对原撤回请求', exact: true })
+    await checkWithdrawal.click()
+    const resubmit = reader.getByRole('button', { name: '按原内容重新撤回', exact: true })
+    await resubmit.waitFor()
+    assert.equal(withdrawals.length, 1)
+    assert.equal(
+      (await api('GET', '/api/publications/' + first.id + '?asEmployee=' + b.employees[0].id))
+        .status,
+      200,
+    )
+    await resubmit.click()
+    await resubmit.waitFor({ state: 'hidden' })
+    const confirmedWithdrawal = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'GET' &&
+        new URL(r.url()).pathname ===
+          '/api/publications/receipts/withdraw/' + withdrawals[0].requestId,
+    )
+    await checkWithdrawal.click()
+    assert.deepEqual(await (await confirmedWithdrawal).json(), {
+      state: 'received',
+      id: first.id,
+      digest: first.digest,
+    })
+    await checkWithdrawal.waitFor({ state: 'hidden' })
+    assert.equal(withdrawals.length, 2)
+    assert.deepEqual(withdrawals[0], withdrawals[1])
     await reader.getByText(/已撤回/).waitFor()
     await employeeTab.locator('[data-published-copy]').waitFor({ state: 'hidden' })
     await employeeTab.getByRole('alert').filter({ hasText: 'publication_withdrawn' }).waitFor()

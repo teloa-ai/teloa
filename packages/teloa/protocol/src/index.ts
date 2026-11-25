@@ -1,3 +1,4 @@
+export { canonicalJson } from './canonical-json.ts'
 export { endGapRequest, type FollowUpGap, type WorkFollowUp } from './records/follow-ups.ts'
 export {
   moneyAmount,

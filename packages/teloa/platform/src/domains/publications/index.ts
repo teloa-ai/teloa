@@ -3,6 +3,7 @@ import {
   confirmPublication,
   previewPublication,
   publicationFilters,
+  publicationReceiptLookup,
   withdrawPublication,
   type PublicationTarget,
 } from '@teloa/protocol'
@@ -28,8 +29,31 @@ export const publicationsPlugin = {
     const publications = new ArtifactPublications(ctx)
     mountPublicationRules(ctx, publications)
     const root = '/api/publications'
-    ctx.http.route(ctx, 'GET', root + '/targets', async ({ request }) => {
+    async function ownerOf(request: Parameters<typeof ctx.identity.require>[0], url: URL) {
       const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_session_required')
+      return owner
+    }
+    ctx.http.route(
+      ctx,
+      'GET',
+      root + '/receipts/:kind/:requestId',
+      async ({ request, params, url }) => {
+        const owner = await ownerOf(request, url)
+        const lookup = publicationReceiptLookup.safeParse({
+          ...Object.fromEntries(url.searchParams),
+          kind: params.kind,
+          requestId: params.requestId,
+        })
+        if (!lookup.success) throw new HttpError(422, 'invalid_publication_receipt_query')
+        const { kind, requestId, proof } = lookup.data
+        return ctx.database.transaction((c) =>
+          publications.receipt(c, owner, kind, requestId, proof),
+        )
+      },
+    )
+    ctx.http.route(ctx, 'GET', root + '/targets', async ({ request, url }) => {
+      const owner = await ownerOf(request, url)
       const { rows } = await ctx.database.pool.query<PublicationTarget & { name: string }>(
         `SELECT 'team' AS kind,t.id,t.name FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id WHERE w.id=$1 AND w.owner_id=$2 AND NOT t.is_example AND t.archived_at IS NULL
         UNION ALL SELECT 'project',p.id,p.title FROM projects p WHERE p.workspace_id=$1 AND p.owner_id=$2 AND p.state<>'archived' ORDER BY name,id`,
@@ -37,16 +61,16 @@ export const publicationsPlugin = {
       )
       return { items: rows }
     })
-    ctx.http.route(ctx, 'POST', root + '/preview', async ({ request }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', root + '/preview', async ({ request, url }) => {
+      const owner = await ownerOf(request, url),
         input = previewPublication.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_publication')
       return ctx.database.transaction(
         async (c) => (await preparePublication(ctx, c, owner, input.data)).preview,
       )
     })
-    ctx.http.route(ctx, 'POST', root, async ({ request }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', root, async ({ request, url }) => {
+      const owner = await ownerOf(request, url),
         input = confirmPublication.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_publication')
       return ctx.database.transaction((c) => publications.publish(c, owner, input.data))
@@ -76,8 +100,8 @@ export const publicationsPlugin = {
         await sendEvidence(response, file)
       },
     )
-    ctx.http.route(ctx, 'POST', root + '/:id/withdraw', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', root + '/:id/withdraw', async ({ request, params, url }) => {
+      const owner = await ownerOf(request, url),
         input = withdrawPublication.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_publication_withdrawal')
       return ctx.database.transaction((c) =>

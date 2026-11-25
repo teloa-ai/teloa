@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { PublicationPage, PublicationTarget } from '@teloa/protocol'
 import { RequestStatus, scopePath, useBusinessRead } from '../business/read.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
@@ -6,6 +6,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { type DirectoryOwner, useWorkChanges } from '../work/directory-data.ts'
 import { originId, publicationLink, usePublicationRequests } from './publication-requests.ts'
 import { ArtifactPublicationRules } from './ArtifactPublicationRules.tsx'
+import { PublicationRecovery } from './PublicationRecovery.tsx'
 import { PublishedCopy } from './PublishedCopy.tsx'
 import css from './ArtifactPublicationPanel.module.css'
 
@@ -26,10 +27,7 @@ export function ArtifactPublicationDirectory({
   const { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
   const requests = usePublicationRequests(employee ? undefined : owner)
   const [filters, setFilters] = useState({ target: '', state: '', source: '', kind: '' })
-  const [pages, setPages] = useState<string[]>([]),
-    [error, setError] = useState(''),
-    [working, setWorking] = useState(false)
-  const busy = useRef(false)
+  const [pages, setPages] = useState<string[]>([])
   const base = '/api/publications'
   const targeted = useBusinessRead<{ items: (PublicationTarget & { name: string })[] }>(
     employee ? null : base + '/targets',
@@ -44,21 +42,6 @@ export function ArtifactPublicationDirectory({
     setFilters((prev) => ({ ...prev, [key]: value }))
     setPages([])
   }
-  async function recover(item: (typeof requests.pending)[number]) {
-    if (busy.current) return
-    busy.current = true
-    setWorking(true)
-    setError('')
-    try {
-      await requests.run(item)
-      refresh()
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      busy.current = false
-      setWorking(false)
-    }
-  }
   return (
     <section className={css.panel} aria-label={t('library.publications')}>
       <header className={css.directoryHeading}>
@@ -66,7 +49,7 @@ export function ArtifactPublicationDirectory({
           <h2>{t('library.publications')}</h2>
           <p>{t('artifact.directory.description')}</p>
         </div>
-        <button type="button" disabled={working} onClick={refresh}>
+        <button type="button" onClick={refresh}>
           {t('artifact.publication.refresh')}
         </button>
       </header>
@@ -146,7 +129,7 @@ export function ArtifactPublicationDirectory({
         <details className={css.notice}>
           <summary>{t('artifact.publication.clearCorrupt')}</summary>
           <p>{t('artifact.publication.clearCorruptHint')}</p>
-          <button type="button" disabled={!list.data || working} onClick={requests.clearCorrupt}>
+          <button type="button" disabled={!list.data} onClick={requests.clearCorrupt}>
             {t('artifact.publication.confirmClear')}
           </button>
         </details>
@@ -169,18 +152,11 @@ export function ArtifactPublicationDirectory({
               ) : (
                 <p>{t('artifact.directory.withdrawPending')}</p>
               )}
-              <button type="button" disabled={working} onClick={() => void recover(r)}>
-                {t(
-                  r.kind === 'publish'
-                    ? 'artifact.publication.recover'
-                    : 'artifact.directory.recoverWithdrawal',
-                )}
-              </button>
+              <PublicationRecovery item={r} requests={requests} onResolved={refresh} />
             </article>
           ))}
         </section>
       )}
-      {error && <p role="alert">{error}</p>}
       {targeted.error && <RequestStatus error={targeted.error} />}
       {list.data ? (
         <>

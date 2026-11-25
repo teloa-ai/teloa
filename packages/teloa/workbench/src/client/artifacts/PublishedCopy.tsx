@@ -6,6 +6,7 @@ import { usePublicationRequests } from './publication-requests.ts'
 import { useMousePress } from '../use-mouse-press.ts'
 import { StoredAssetPreview } from './ArtifactAssetPreview.tsx'
 import { artifactAssetCopy } from './artifact-asset-copy.ts'
+import { PublicationRecovery } from './PublicationRecovery.tsx'
 import { MarkdownPreview } from './knowledge-markdown.tsx'
 import css from './ArtifactPublicationPanel.module.css'
 
@@ -38,18 +39,16 @@ export function PublishedCopy({
   const { content, digest } = value
   const checking = detail.revision !== revision
   async function withdraw() {
-    if (employee || busy.current || (!confirm && !pending)) return
+    if (employee || busy.current || !confirm || pending) return
     busy.current = true
     setError('')
     setWorking(true)
     try {
-      await requests.run(
-        pending ?? {
-          kind: 'withdraw',
-          id,
-          command: { requestId: crypto.randomUUID(), digest, reason: '' },
-        },
-      )
+      await requests.run({
+        kind: 'withdraw',
+        id,
+        command: { requestId: crypto.randomUUID(), digest, reason: '' },
+      })
       setConfirm(false)
       refresh()
     } catch (e) {
@@ -125,13 +124,21 @@ export function PublishedCopy({
           )}
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && !pending && <p role="alert">{error}</p>}
       {pending ? (
         <section className={css.notice}>
           <p>{t('artifact.directory.withdrawPending')}</p>
-          <button type="button" disabled={working} onClick={() => void withdraw()}>
-            {t('artifact.directory.recoverWithdrawal')}
-          </button>
+          <PublicationRecovery
+            key={pending.command.requestId}
+            item={pending}
+            requests={requests}
+            disabled={working}
+            onResolved={() => {
+              setConfirm(false)
+              setError('')
+              refresh()
+            }}
+          />
         </section>
       ) : (
         !employee &&

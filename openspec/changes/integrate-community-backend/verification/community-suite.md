@@ -245,3 +245,7 @@ node tests/community/example/release.mjs \
 ## `2c394180` 的完整回归
 
 在独立干净检出冻结安装依赖后运行 `pnpm test:community`。303 项全部通过，取消、跳过和待办均为 0，耗时 29 分 49 秒。Firefox 的市场模板入口和 Android Chrome 的录音及端口收尾在同一轮通过。本次结果对应业务结构 98。[市场模板入口](../../migrate-workbench-interface/evidence/custom-mcp-applications.md#草稿列表加载期间切换到模板) · [团队程序的固定版本授权](../../migrate-workbench-interface/evidence/skill-program-permissions.md)
+
+## `a65b2f17` 的社区回归
+
+独立检出运行完整社区用例共 305 项，301 项通过，两项浏览器断言超时，两项达到整项时限，耗时 55 分 48 秒。当时本机同时在构建三个镜像并启动独立 Linux 安装。在原检出结束这些并行操作后，仅串行复跑员工资料读写、员工档案、员工侧聊和项目对话目录四个受影响文件，5/5 通过，耗时 57 秒。这些结果分别记录，全套首次运行仍有四项未通过。[社区套件](../../../../tests/community/run-suite.mjs)

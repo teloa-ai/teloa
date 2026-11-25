@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { ArtifactPublications } from '../../packages/teloa/platform/lib/domains/publications/store.js'
+import { confirmPublication } from '../../packages/teloa/protocol/lib/index.js'
+import { canonicalJson, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { sourceReport } from './handoff-fixture.mjs'
@@ -37,11 +41,35 @@ test(
     const request = { ...selection, requestId: randomUUID(), digest: checked.digest }
     assert.equal((await api('POST', service, { ...request, attachments: [] })).status, 409)
     assert.equal((await api('POST', service, request, '')).status, 401)
+    const who = await json('GET', '/api/session')
+    const normalized = confirmPublication.parse(request)
+    const { requestId, ...reviewed } = normalized
+    const proof = sha256(canonicalJson(reviewed))
+    const lookup = service + '/receipts/publish/' + requestId + '?proof=' + proof
+    assert.deepEqual(await json('GET', lookup), { state: 'missing' })
+    let racingRead
+    const committed = await ctx.database.transaction(async (c) => {
+      const copy = await new ArtifactPublications(ctx).publish(c, who, normalized)
+      const { pid } = (await c.query('SELECT pg_backend_pid() AS pid')).rows[0]
+      racingRead = api('GET', lookup)
+      await until(
+        () =>
+          ctx.database.pool.query(
+            'SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS waiting',
+            [pid],
+          ),
+        (r) => r.rows[0].waiting,
+        'receipt lookup awaiting original commit',
+      )
+      return copy
+    })
+    assert.deepEqual(await (await racingRead).json(), { state: 'received', ...committed })
     const [saved, replayed] = await Promise.all([
       json('POST', service, request),
       json('POST', service, request),
     ])
     assert.deepEqual(replayed, saved)
+    assert.deepEqual(saved, committed)
     assert.equal((await api('POST', service, { ...request, attachments: [] })).status, 409)
     const copy = service + '/' + saved.id
     const owner = await json('GET', copy),

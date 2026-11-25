@@ -1,17 +1,20 @@
 import { useEffect, useReducer } from 'react'
+import { hash } from 'fast-sha256'
 import {
+  canonicalJson,
   confirmPublication,
   withdrawPublication,
   type DeploymentSession,
   type PublicationCommand,
+  type PublicationReceipt,
   type PublicationSource,
 } from '@teloa/protocol'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 
-type Pending =
+export type PendingPublication =
   | { kind: 'publish'; command: PublicationCommand }
   | { kind: 'withdraw'; id: string; command: { requestId: string; digest: string; reason: string } }
-const memory = new Map<string, Pending>()
+const memory = new Map<string, PendingPublication>()
 const changed = 'teloa-publication-request'
 export function originId(source: PublicationSource) {
   return source.kind === 'report'
@@ -25,7 +28,7 @@ function prefix(session: DeploymentSession | undefined) {
     ? 'teloa:publication:' + session.workspace.id + ':' + session.userId + ':'
     : null
 }
-function parsePending(text: string | null): Pending | null {
+function parsePending(text: string | null): PendingPublication | null {
   if (!text) return null
   const value = JSON.parse(text)
   if (value?.kind === 'publish') {
@@ -49,7 +52,7 @@ function pendingFor(scope: string | null) {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i)
       if (!key?.startsWith(scope)) continue
-      let restored: Pending | null = null
+      let restored: PendingPublication | null = null
       try {
         restored = parsePending(localStorage.getItem(key))
       } catch {
@@ -63,7 +66,7 @@ function pendingFor(scope: string | null) {
   }
   return { pending: [...values.values()], corrupt }
 }
-function remember(key: string, value: Pending | null) {
+function remember(key: string, value: PendingPublication | null) {
   if (value) memory.set(key, value)
   else memory.delete(key)
   try {
@@ -86,7 +89,30 @@ export function usePublicationRequests(owner: DeploymentSession | undefined) {
       window.removeEventListener(changed, refresh)
     }
   }, [])
-  async function run(input: Pending) {
+  async function check(input: PendingPublication) {
+    if (!scope) throw new Error('owner_session_required')
+    const { requestId, ...fields } =
+      input.kind === 'publish'
+        ? confirmPublication.parse(input.command)
+        : withdrawPublication.parse(input.command)
+    const reviewed = input.kind === 'publish' ? fields : { id: input.id, ...fields }
+    const proof = Array.from(hash(new TextEncoder().encode(canonicalJson(reviewed))), (n) =>
+      n.toString(16).padStart(2, '0'),
+    ).join('')
+    const receipt = await teamRequest<PublicationReceipt>(
+      '/api/publications/receipts/' + input.kind + '/' + requestId + '?proof=' + proof,
+    )
+    if (receipt.state === 'missing') return null
+    if (
+      receipt.state !== 'received' ||
+      receipt.digest !== input.command.digest ||
+      (input.kind === 'withdraw' && receipt.id !== input.id)
+    )
+      throw new Error('publication_receipt_changed')
+    remember(scope + requestId, null)
+    return receipt.id
+  }
+  async function run(input: PendingPublication) {
     if (!scope) throw new Error('owner_session_required')
     const key = scope + input.command.requestId
     remember(key, input)
@@ -109,7 +135,7 @@ export function usePublicationRequests(owner: DeploymentSession | undefined) {
   function clearCorrupt() {
     for (const key of pendingFor(scope).corrupt) remember(key, null)
   }
-  return { ready: !!scope, pending, corrupt: corrupt.length, clearCorrupt, run }
+  return { ready: !!scope, pending, corrupt: corrupt.length, clearCorrupt, check, run }
 }
 export const publicationLink = (id?: string, employee?: string | null, team?: string | null) =>
   '#materials?' +

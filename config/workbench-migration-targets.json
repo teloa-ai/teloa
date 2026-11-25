@@ -206,7 +206,9 @@
   "L04": [
     "artifacts/ArtifactPanel.tsx",
     "artifacts/ArtifactReader.tsx",
-    "artifacts/ArtifactPublicationPanel.tsx"
+    "artifacts/ArtifactPublicationPanel.tsx",
+    "artifacts/ArtifactPublicationDirectory.tsx",
+    "artifacts/PublicationRecovery.tsx"
   ],
   "M01": [
     "TeamMarket.tsx",
