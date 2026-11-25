@@ -39,7 +39,11 @@
     "work/PlanScheduleSummary.tsx",
     "work/PlanHandoff.tsx"
   ],
-  "W07": ["work/PlanScheduleHistory.tsx", "work/PlanCatchupPanel.tsx"],
+  "W07": [
+    "work/PlanScheduleHistory.tsx",
+    "work/PlanCatchupPanel.tsx",
+    "work/PlanActivityRange.tsx"
+  ],
   "W08": ["integrations/EmployeeApiWorkPanel.tsx", "work/TaskDetail.tsx"],
   "W09": ["resource-drafts/TeamAuthoring.tsx", "resource-drafts/ReplyDraft.tsx"],
   "C01": [

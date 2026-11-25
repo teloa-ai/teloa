@@ -32,6 +32,18 @@ export const directoryCursor = z.strictObject({
   id: z.uuid(),
 })
 export type WorkDirectoryQuery = z.infer<typeof workDirectoryQuery>
+
+export const planActivityQuery = z
+  .object({
+    fromAt: z.iso.datetime({ offset: true }).optional(),
+    throughAt: z.iso.datetime({ offset: true }).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  })
+  .refine(
+    ({ fromAt, throughAt }) =>
+      (!fromAt && !throughAt) ||
+      (!!fromAt && !!throughAt && Date.parse(fromAt) <= Date.parse(throughAt)),
+  )
 interface WorkDirectoryRow {
   id: string
   teamId: string

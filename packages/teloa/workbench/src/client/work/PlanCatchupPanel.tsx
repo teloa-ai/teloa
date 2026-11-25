@@ -10,6 +10,7 @@ import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { businessLink } from '../business/route.ts'
 import { directoryLink } from './directory-route.ts'
+import { PlanActivityRange, readPlanActivityPeriod } from './PlanActivityRange.tsx'
 import css from './PlanCatchupPanel.module.css'
 const triggerLabels = {
   before_plan_activation: 'work.trigger.beforePlan',
@@ -32,7 +33,7 @@ const triggerLabels = {
 function savedBatch(key: string, plan: string): RecordAssignment[] {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? '[]')
-    if (Array.isArray(value) && value.length <= 50)
+    if (Array.isArray(value) && value.length <= 100)
       return value
         .map((item) => recordAssignment.parse(item))
         .filter((r) => r.planId === plan && r.action === 'backfill')
@@ -57,12 +58,19 @@ export function PlanCatchupPanel({
   const [onlyOptional, setOnlyOptional] = useState(false),
     [pages, setPages] = useState<(string | null)[]>([null]),
     [selected, setSelected] = useState<string[]>([])
+  const [period, setPeriod] = useState(() => readPlanActivityPeriod(key))
+  const [periodEdited, setPeriodEdited] = useState(false)
   const [pending, setPending] = useState(() => savedBatch(key, plan.id)),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const cursor = pages.at(-1),
     query = new URLSearchParams({ optional: String(onlyOptional) })
   if (cursor) query.set('before', cursor)
+  if (period) {
+    query.set('fromAt', period.fromAt)
+    query.set('throughAt', period.throughAt)
+    query.set('limit', String(period.limit))
+  }
   const root = '/api/teams/' + plan.teamId
   const read = useBusinessRead<PlanInputPage>(
     root + '/plans/' + plan.id + '/activity?' + query,
@@ -120,6 +128,24 @@ export function PlanCatchupPanel({
   return (
     <section className={css.panel} aria-label={t('work.planActivity')}>
       <h3>{t('work.planActivity')}</h3>
+      <PlanActivityRange
+        initial={period}
+        onEdit={() => {
+          setPeriodEdited(true)
+          setSelected([])
+        }}
+        onApply={(value) => {
+          history.replaceState(
+            { ...history.state, teloaPlanActivity: value ? { key, period: value } : null },
+            '',
+          )
+          setPeriod(value)
+          setPeriodEdited(false)
+          setPages([null])
+          setSelected([])
+        }}
+      />
+      {periodEdited && <p role="status">{t('work.periodChanged')}</p>}
       <label>
         <input
           type="checkbox"
@@ -141,7 +167,7 @@ export function PlanCatchupPanel({
                   {input.outcome === 'optional' && (
                     <input
                       type="checkbox"
-                      disabled={busy || !!pending.length || plan.state !== 'active'}
+                      disabled={busy || periodEdited || !!pending.length || plan.state !== 'active'}
                       checked={selected.includes(input.factId)}
                       onChange={(e) =>
                         setSelected((ids) =>
@@ -172,7 +198,7 @@ export function PlanCatchupPanel({
                     fact: input.factId,
                   })}
                 >
-                  {t('plan.catchup.openOriginal')}
+                  {t('work.sourceRecord')}
                 </a>
                 {input.taskId && (
                   <a href={directoryLink('tasks', { team: plan.teamId, item: input.taskId })}>

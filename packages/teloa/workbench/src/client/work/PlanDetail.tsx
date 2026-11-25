@@ -139,7 +139,13 @@ export function PlanDetail({
           <PlanScheduleHistory key={plan.id} plan={plan} revision={revision} />
         </>
       ) : (
-        <PlanCatchupPanel plan={plan} revision={revision} refresh={refresh} session={session} />
+        <PlanCatchupPanel
+          key={session + ':' + plan.id}
+          plan={plan}
+          revision={revision}
+          refresh={refresh}
+          session={session}
+        />
       )}
     </>
   )

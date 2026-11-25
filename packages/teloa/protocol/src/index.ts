@@ -227,6 +227,7 @@ export {
 export {
   directoryStates,
   directoryCursor,
+  planActivityQuery,
   workDirectoryQuery,
   type WorkDirectoryQuery,
   type TaskDirectoryRow,

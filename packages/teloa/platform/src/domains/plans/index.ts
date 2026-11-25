@@ -1,5 +1,5 @@
 import type { Context } from 'cordis'
-import { versionKey, recordAssignment, reviewMethod } from '@teloa/protocol'
+import { versionKey, recordAssignment, reviewMethod, planActivityQuery } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { requireEmployeeIntake, requireTeam, type TeamScope } from '../teams/index.ts'
 import { mountPlanHandoffs } from './handoffs.ts'
@@ -109,6 +109,10 @@ export const plansPlugin = {
     ctx.http.route(ctx, 'GET', path + '/activity', async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request),
         before = url.searchParams.get('before')
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      const parsed = planActivityQuery.safeParse(Object.fromEntries(url.searchParams))
+      if (!parsed.success) throw new HttpError(400, 'invalid_plan_activity_range')
+      const { fromAt, throughAt, limit } = parsed.data
       if (
         before !== null &&
         (!/^[1-9]\d{0,18}$/.test(before) || BigInt(before) > 9223372036854775807n)
@@ -127,12 +131,23 @@ export const plansPlugin = {
           await client.query(
             `SELECT i.fact_id AS "factId",f.record_id AS "recordId",f.version_id AS "recordVersionId",bi.external_key AS "externalId",f.position::text AS position,i.outcome,i.reason,i.task_id AS "taskId",f.occurred_at AS "occurredAt"
           FROM work_plan_inputs i JOIN business_source_facts f ON f.id=i.fact_id JOIN business_record_index bi ON bi.id=f.record_id AND bi.team_id=f.team_id WHERE i.plan_id=$1 AND f.team_id=$2 AND ($3::bigint IS NULL OR f.position<$3)
-          AND ($4::boolean=false OR i.outcome='optional') ORDER BY f.position DESC LIMIT 51`,
-            [params.plan, params.team, before, url.searchParams.get('optional') === 'true'],
+          AND ($4::boolean=false OR i.outcome='optional')
+          AND ($5::timestamptz IS NULL OR f.occurred_at >= $5)
+          AND ($6::timestamptz IS NULL OR f.occurred_at <= $6)
+          ORDER BY f.position DESC LIMIT $7`,
+            [
+              params.plan,
+              params.team,
+              before,
+              url.searchParams.get('optional') === 'true',
+              fromAt ?? null,
+              throughAt ?? null,
+              limit + 1,
+            ],
           )
         ).rows
-        const inputs = rows.slice(0, 50)
-        return { ...plan, inputs, next: rows.length > 50 ? inputs.at(-1)!.position : null }
+        const inputs = rows.slice(0, limit)
+        return { ...plan, inputs, next: rows.length > limit ? inputs.at(-1)!.position : null }
       })
     })
     async function inputFact(owner: TeamScope, team: string, planId: string, factId: string) {

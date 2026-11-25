@@ -150,12 +150,12 @@ export async function publishRecords(ctx, json, team, source, rows) {
       nextCursor: 'end',
       coverage: { from, to },
       gaps: [],
-      readings: rows.map(({ externalId, fields }) => ({
+      readings: rows.map(({ externalId, fields, occurredAt = from }) => ({
         externalId,
         eventKey: 'created',
         revision: '1',
         order: '1',
-        occurredAt: from,
+        occurredAt,
         withdrawn: false,
         fields,
       })),

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { resolve } from 'node:path'
+import { mkdir } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { clickDuringUpdate, pressMouseOn } from './pointer-fixture.mjs'
@@ -55,6 +56,7 @@ test(
         source,
         keys.map((externalId) => ({
           externalId,
+          occurredAt: externalId === 'second' ? '2026-01-05T09:00:00Z' : '2026-01-04T09:00:00Z',
           fields: { title: externalId, severity: 'high', status: 'open' },
         })),
       )
@@ -89,6 +91,7 @@ test(
     browser = await firefox.launch()
     const context = await browser.newContext({
       locale: 'zh-CN',
+      timezoneId: 'Asia/Shanghai',
       viewport: { width: 1360, height: 900 },
     })
     const page = await context.newPage()
@@ -175,7 +178,65 @@ test(
       'plan read model',
     )
     const candidate = firstActivity.inputs.find((x) => x.externalId === 'first')
+    const activity = detail.getByRole('region', { name: '计划触发记录' })
+    for (const query of [
+      'fromAt=2026-01-04T09:00:00Z',
+      'fromAt=2026-01-05T09:00:00Z&throughAt=2026-01-04T09:00:00Z',
+      'limit=101',
+    ])
+      assert.equal((await api('GET', planPath + '/activity?' + query)).status, 400)
+    assert.equal(
+      (await api('GET', planPath + '/activity?asEmployee=' + plan.employeeId)).status,
+      403,
+    )
+    const bounded = await json('GET', planPath + '/activity?limit=1')
+    assert.ok(bounded.next)
+    const older = await json('GET', planPath + '/activity?limit=1&before=' + bounded.next)
+    assert.equal(older.next, null)
+    assert.notEqual(bounded.inputs[0].factId, older.inputs[0].factId)
+    await activity.locator('summary').click()
+    await activity.getByText(/Asia\/Shanghai/).waitFor()
+    await activity.getByLabel('开始时间', { exact: true }).fill('2026-01-04T17:00')
+    await activity.getByLabel('截至时间（包含）', { exact: true }).fill('2026-01-04T17:00')
+    await activity.getByRole('spinbutton').fill('1')
+    assert.equal(await activity.locator('li').first().getByRole('checkbox').isDisabled(), true)
+    const preview = page.waitForResponse((response) => {
+      const u = new URL(response.url())
+      return (
+        u.pathname === planPath + '/activity' &&
+        u.searchParams.get('fromAt') === '2026-01-04T09:00:00.000Z' &&
+        response.ok()
+      )
+    })
+    await activity.getByRole('button', { name: '预览可补跑项' }).click()
+    assert.deepEqual(
+      (await (await preview).json()).inputs.map((row) => row.factId),
+      [candidate.factId],
+    )
+    await activity.locator('li').filter({ hasText: 'first' }).getByRole('checkbox').waitFor()
+    assert.equal(await activity.locator('li').filter({ hasText: 'second' }).count(), 0)
+    const recordLink = activity.getByRole('link', { name: '打开来源记录', exact: true })
+    const source = new URL(await recordLink.getAttribute('href'), base)
+    const recordQuery = new URLSearchParams(source.hash.split('?')[1])
+    assert.equal(recordQuery.get('record'), candidate.recordId)
+    assert.equal(recordQuery.get('version'), candidate.recordVersionId)
+    assert.equal(recordQuery.get('fact'), candidate.factId)
+    assert.deepEqual((await json('GET', '/api/work/tasks?team=' + left.id)).items, [])
     await detail.locator('li').filter({ hasText: 'first' }).getByRole('checkbox').check()
+    for (const [width, height, name] of [
+      [1360, 900, 'desktop'],
+      [390, 844, 'narrow'],
+    ]) {
+      await page.setViewportSize({ width, height })
+      assert.ok(await activity.evaluate((el) => el.scrollWidth <= el.clientWidth))
+      if (process.env.TELOA_TEST_CAPTURE_DIR) {
+        await mkdir(process.env.TELOA_TEST_CAPTURE_DIR, { recursive: true })
+        await activity.screenshot({
+          path: join(process.env.TELOA_TEST_CAPTURE_DIR, 'plan-history-' + name + '.png'),
+        })
+      }
+    }
+    await page.setViewportSize({ width: 1360, height: 900 })
     let request, receipt
     await page.route('**' + taskPath, async (route) => {
       if (!request && route.request().method() === 'POST') {
@@ -214,6 +275,19 @@ test(
     assert.equal(one[0].recordVersionId, candidate.recordVersionId)
     assert.equal(request.action, 'backfill')
     assert.equal((await json('GET', '/api/work/plans/' + selected.id)).optionalCount, 1)
+    await detail
+      .locator('li')
+      .filter({ hasText: 'first' })
+      .getByRole('link', { name: '打开来源记录' })
+      .click()
+    await page
+      .locator('[data-record-detail="' + candidate.recordId + '"]')
+      .getByRole('heading', { name: 'first', exact: true })
+      .waitFor()
+    await page.goBack()
+    await activity.locator('li').filter({ hasText: 'first' }).waitFor()
+    assert.equal(await activity.getByRole('spinbutton').inputValue(), '1')
+    assert.equal(await activity.locator('li').filter({ hasText: 'second' }).count(), 0)
     await detail
       .locator('li')
       .filter({ hasText: 'first' })
