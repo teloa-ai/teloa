@@ -547,6 +547,10 @@ const catalogEntry = z.strictObject({
 export const officialCatalogSchema = z.strictObject({
   format: z.literal('teloa.catalog/v1'),
   revision: z.int().positive(),
+  marketContentsDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   marketSnapshotDigest: z
     .string()
     .regex(/^[a-f0-9]{64}$/)

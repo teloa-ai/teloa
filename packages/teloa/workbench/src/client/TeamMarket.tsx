@@ -1014,6 +1014,8 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
           )}
           {publication && (
             <MarketPublicationDetail
+              key={publication.id + publication.version + publication.digest}
+              scope={owner.sessionId + ':' + owner.workspace.id}
               entry={publication}
               back={reset}
               add={() => {

@@ -241,6 +241,8 @@
     "TeamMarket.tsx",
     "MarketDirectoryLayout.tsx",
     "MarketPublication.tsx",
+    "market-preparation/PublicationContents.tsx",
+    "market-preparation/publication-composition.ts",
     "market-categories/MarketFilterBar.tsx",
     "market-categories/directory-navigation.ts"
   ],

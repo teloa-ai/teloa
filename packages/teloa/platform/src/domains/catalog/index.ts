@@ -1,3 +1,4 @@
+import { readReleaseMarketContents } from './package-contents.ts'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import { readFile } from 'node:fs/promises'
@@ -172,6 +173,15 @@ export class TeamCatalog {
       market: await this.market.list(bundled.marketSnapshotDigest, index.teams),
     }
   }
+  async publicationContents(id: string, version: string, digest: string) {
+    const bundled = await this.bundled()
+    const directory = await this.market.current(bundled.marketSnapshotDigest)
+    const entry = directory?.entries.find((e) => e.id === id && e.version === version)
+    if (!entry) throw new HttpError(404, 'catalog_entry_missing')
+    if (entry.digest !== digest) throw new HttpError(409, 'market_entry_changed')
+    const contents = await readReleaseMarketContents(this.root, bundled.marketContentsDigest, entry)
+    return { contents }
+  }
   async examples() {
     const catalog = await this.bundled()
     return catalog.teams
@@ -313,6 +323,19 @@ export const catalogPlugin = {
       await ctx.identity.require(request)
       return catalog.list()
     })
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/catalog/publications/:id/versions/:version/contents',
+      async ({ request, params, url }) => {
+        await ctx.identity.require(request)
+        return catalog.publicationContents(
+          params.id!,
+          params.version!,
+          url.searchParams.get('digest') ?? '',
+        )
+      },
+    )
     ctx.http.route(ctx, 'POST', '/api/catalog/refresh', async ({ request }) => {
       await ctx.identity.require(request)
       return catalog.refresh()

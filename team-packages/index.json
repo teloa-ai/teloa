@@ -1,7 +1,8 @@
 {
   "format": "teloa.catalog/v1",
-  "revision": 6,
+  "revision": 7,
   "marketSnapshotDigest": "b21ec9a32dfc8faa82c6641cc00cd2b63d18da17b8f7ef33b0f6a80fd9fc3e54",
+  "marketContentsDigest": "dab15eea4d50af2beb95588b170503f70b39e0c9176e848329e8d761bca7257f",
   "teams": [
     {
       "source": "teloa",

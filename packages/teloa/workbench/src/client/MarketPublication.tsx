@@ -1,9 +1,16 @@
-import { publicationText, type MarketListing } from '@teloa/protocol'
+import { publicationText, type MarketListing, type MarketPackageContents } from '@teloa/protocol'
 export { publicationText } from '@teloa/protocol'
 import { useI18n } from './i18n/provider.tsx'
 import clsx from 'clsx'
-import { ArrowLeft } from 'lucide-react'
-import { Fragment } from 'react'
+import { ArrowLeft, MessageSquare } from 'lucide-react'
+import { Fragment, useState } from 'react'
+import { useBusinessRead } from './business/read.tsx'
+import { usePrepareAssistantDraft } from './conversation/use-prepare-assistant-draft.ts'
+import {
+  composeFromManifest,
+  compositionCountText,
+} from './market-preparation/publication-composition.ts'
+import { PublicationContents } from './market-preparation/PublicationContents.tsx'
 import { MarketTeamCard } from './MarketDirectoryLayout.tsx'
 import { ContextDrawer } from './ContextDrawer.tsx'
 import { ToolbarIconButton } from './skills/ToolbarIconButton.tsx'
@@ -84,17 +91,49 @@ export function MarketPublicationRows({ entries: visible, target, select }: Publ
 }
 export function MarketPublicationDetail({
   entry,
+  scope,
   back,
   add,
   reviews,
 }: {
   entry: MarketListing
+  scope: string
   back: () => void
   add: () => void
   reviews?: MarketReviewAccess
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale, number } = useI18n()
   const title = publicationText(entry.title, locale)
+  const showContents = entry.kind === 'solution' || entry.kind === 'dashboard'
+  const [revision, reload] = useState(0)
+  const read = useBusinessRead<{ contents: MarketPackageContents | null }>(
+    showContents
+      ? '/api/catalog/publications/' +
+          encodeURIComponent(entry.id) +
+          '/versions/' +
+          encodeURIComponent(entry.version) +
+          '/contents?' +
+          new URLSearchParams({ digest: entry.digest })
+      : null,
+    revision,
+  )
+  const contents = read.data?.contents
+  const draft = usePrepareAssistantDraft(scope)
+  function ask() {
+    if (!contents) return
+    void draft.prepare(
+      [
+        t('market.solution.askFitDraft', { name: title }),
+        entry.id + '@' + entry.version + ' · SHA-256 ' + entry.digest,
+        publicationText(entry.summary, locale),
+        t('market.solution.youGet') +
+          '\n' +
+          composeFromManifest(contents)
+            .map((row) => compositionCountText(row, t, number))
+            .join(' · '),
+      ].join('\n\n'),
+    )
+  }
   const groups = [
     ['now', 'market.catalog.official.capabilitiesNow'],
     ['needs', 'market.catalog.official.capabilitiesNeeds'],
@@ -128,7 +167,39 @@ export function MarketPublicationDetail({
             >
               {t('market.primary.add')}
             </button>
+            {entry.kind === 'solution' && (
+              <button type="button" disabled={!contents || draft.busy} onClick={ask}>
+                <MessageSquare size={13} aria-hidden="true" />
+                {t('market.solution.askFit')}
+              </button>
+            )}
           </header>
+          {draft.problem && <p role="alert">{draft.problem}</p>}
+          {draft.conflict && (
+            <div role="status">
+              <p>{t('companion.quick.kept')}</p>
+              <button type="button" onClick={draft.append}>
+                {t('mcp.setup.append')}
+              </button>
+              <button type="button" onClick={draft.cancel}>
+                {t('market.common.cancel')}
+              </button>
+            </div>
+          )}
+          {showContents && !read.data && !read.error && (
+            <p role="status">{t('market.catalog.solution.loading')}</p>
+          )}
+          {showContents && (read.error || read.data?.contents === null) && (
+            <p role={read.error ? 'alert' : 'status'}>
+              {t('market.catalog.solution.unavailable')}
+              {read.error && (
+                <button type="button" onClick={() => reload((n) => n + 1)}>
+                  {t('market.catalog.official.retry')}
+                </button>
+              )}
+            </p>
+          )}
+          {contents && <PublicationContents contents={contents} />}
           <details className={css.provenance}>
             <summary>{t('market.catalog.official.sourceDetails')}</summary>
             <dl>

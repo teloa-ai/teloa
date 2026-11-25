@@ -40,6 +40,11 @@ export {
   type MarketDirectory,
 } from './teams/market-publications.ts'
 export {
+  marketPackageContents,
+  marketPackageContentsIndex,
+  type MarketPackageContents,
+} from './teams/market-package-contents.ts'
+export {
   bundledExample,
   openExampleRequest,
   type BundledExample,

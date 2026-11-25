@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { once } from 'node:events'
-import { readFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
@@ -88,9 +89,13 @@ test(
           server.close(done)
         }),
     )
+    const directory = await mkdtemp(resolve(tmpdir(), 'teloa-catalog-'))
+    t.after(() => rm(directory, { recursive: true, force: true }))
+    await cp('team-packages', directory, { recursive: true })
     const { ctx, api, json, base, closePeers } = await protocolFixture(t, {
       pairAssistant: false,
       catalog: {
+        directory,
         indexUrl: 'http://127.0.0.1:' + server.address().port + '/index.json',
         publicKey: keys.publicKey.export({ format: 'pem', type: 'spki' }).toString(),
       },
@@ -136,6 +141,58 @@ test(
       installed.market.entries.filter((e) => e.compatibility === 'browse-only').length,
       snapshot.entries.length,
     )
+    const contentsPath = (entry) =>
+      '/api/catalog/publications/' +
+      entry.id +
+      '/versions/' +
+      entry.version +
+      '/contents?digest=' +
+      entry.digest
+    const covered = installed.market.entries.filter(
+      (e) => e.kind === 'solution' || e.kind === 'dashboard',
+    )
+    assert.equal(covered.length, 6)
+    for (const edition of covered) {
+      const { contents } = await json('GET', contentsPath(edition))
+      assert.equal(contents.digest, edition.digest)
+      assert.ok(contents.resources.length)
+      assert.ok(
+        contents.resources.every((r) =>
+          Object.keys(r).every((k) =>
+            ['id', 'kind', 'title', 'translations', 'readOnly'].includes(k),
+          ),
+        ),
+      )
+    }
+    const originalSales = covered.find((e) => e.id === 'teloa.grok-sales-team')
+    const contentsFile = resolve(directory, 'market-package-contents.json')
+    const publicBytes = await readFile(contentsFile, 'utf8')
+    const modified = JSON.parse(publicBytes)
+    modified.packages[0].resources[0].title += ' modified after release'
+    for (const invalid of [JSON.stringify(modified), '{']) {
+      await writeFile(contentsFile, invalid)
+      await rejected(
+        await api('GET', contentsPath(originalSales)),
+        422,
+        'market_contents_digest_mismatch',
+      )
+    }
+    await rm(contentsFile)
+    await rejected(
+      await api('GET', contentsPath(originalSales)),
+      422,
+      'market_contents_digest_mismatch',
+    )
+    await writeFile(contentsFile, publicBytes)
+    assert.equal(
+      (await json('GET', contentsPath(originalSales))).contents.digest,
+      originalSales.digest,
+    )
+    assert.equal((await api('GET', contentsPath(originalSales), undefined, '')).status, 401)
+    assert.equal(
+      (await api('GET', contentsPath({ ...originalSales, digest: '0'.repeat(64) }))).status,
+      409,
+    )
     const initialTeams = (await json('GET', '/api/teams')).teams.length
     await page.goto(base)
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
@@ -167,6 +224,10 @@ test(
       'signed directory selected',
     )
     const listing = await catalog()
+    assert.equal((await api('GET', contentsPath(originalSales))).status, 404)
+    for (const entry of listing.market.entries) {
+      assert.deepEqual(await json('GET', contentsPath(entry)), { contents: null })
+    }
     assert.deepEqual(
       listing.market.entries.map((e) => e.compatibility),
       ['browse-only', 'browse-only'],

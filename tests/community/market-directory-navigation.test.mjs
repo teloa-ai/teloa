@@ -110,24 +110,66 @@ test(
           ' after returning on ' +
           width,
       )
+      await page.goto(f.base + '/#market')
+      const sample = page.locator('[data-catalog-row="teloa.grok-sales-team"]')
+      await sample.press('Enter')
+      const product = page.getByRole('dialog', { name: '销售协作团队' })
+      const packageRows = product.locator('[data-market-contents]')
+      await packageRows.getByText('Outbound (lead)', { exact: true }).waitFor()
+      assert.equal(await packageRows.locator('[data-market-composition=staff] strong').count(), 3)
+      assert.equal(await packageRows.locator('[data-market-composition=skill] li').count(), 7)
+      await packageRows
+        .locator('[data-market-composition=skill]')
+        .getByText('外联研究员工工作准则', { exact: true })
+        .waitFor()
+      assert.equal(
+        await product.getByRole('button', { name: '添加', exact: true }).isDisabled(),
+        true,
+      )
+      const suffix = (width === 390 ? 'narrow' : 'desktop') + '.png'
       if (process.env.TELOA_UI_EVIDENCE) {
         await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
-        await page.goto(f.base + '/#market')
-        const sample = page.locator('[data-catalog-row="teloa.grok-sales-team"]')
-        await sample.press('Enter')
-        await page.getByRole('dialog', { name: '销售协作团队' }).waitFor()
-        const suffix = (width === 390 ? 'narrow' : 'desktop') + '.png'
         await page.screenshot({
           path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-market-detail-' + suffix),
           animations: 'disabled',
         })
-        await page.keyboard.press('Escape')
-        await focused(sample)
+      }
+      await page.keyboard.press('Escape')
+      await focused(sample)
+      if (process.env.TELOA_UI_EVIDENCE) {
         await page.screenshot({
           path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-market-return-' + suffix),
           animations: 'disabled',
         })
       }
+      const personal = await f.json('POST', '/conversations/assistant', {})
+      await page.goto(f.base + '/#conversation=' + personal.id)
+      const composer = page.locator('[data-composer-input]')
+      await composer.fill('尚未发送的私人问题')
+      await page.goto(f.base + '/#market')
+      await sample.press('Enter')
+      const ask = product.getByRole('button', { name: '先问问它适不适合我' })
+      await ask.click()
+      const conflict = product.getByRole('status').filter({ hasText: /草稿/ })
+      await conflict.getByRole('button', { name: '取消' }).click()
+      assert.equal(
+        (await f.json('GET', '/conversations/' + personal.id + '/messages')).messages.length,
+        0,
+      )
+      await ask.click()
+      await conflict.getByRole('button', { name: /追加/ }).click()
+      await page.waitForURL((url) => url.hash === '#conversation=' + personal.id)
+      await page.waitForFunction(() =>
+        globalThis.document
+          .querySelector('[data-composer-input]')
+          ?.textContent.includes('teloa.grok-sales-team@1.0.1'),
+      )
+      assert.match(await composer.innerText(), /^尚未发送的私人问题/)
+      assert.match(await composer.innerText(), /3 位员工|3 位同事/)
+      assert.equal(
+        (await f.json('GET', '/conversations/' + personal.id + '/messages')).messages.length,
+        0,
+      )
       await context.close()
     }
     assert.equal((await f.json('GET', '/api/teams')).teams.length, before)

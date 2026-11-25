@@ -1,0 +1,513 @@
+{
+  "format": "teloa.market-package-contents/v1",
+  "sourceIndexDigest": "161983495dda9b3982b0579078a1fea5c5e079068ae20939c04a3d0d43fde166",
+  "packages": [
+    {
+      "id": "teloa.b2b-sales-followup-dashboard",
+      "version": "1.0.0",
+      "digest": "5e85b1074d3e7b29dff50feac9c852a32882a516dfe2bfc9047f527f83ee1c8d",
+      "packageId": "teloa-b2b-sales-followup-dashboard",
+      "manifestDigest": "97393f21a27585249129f83da0c33dd75b05810cc59640ac327703b1293a3099",
+      "treeDigest": "9ffdcd624127dfdfc1d5e03c6b77635b6aff1830e9cf2b8a8a0fefd75337e91a",
+      "resources": [
+        {
+          "id": "b2b-sales",
+          "kind": "business-configuration",
+          "title": "客户跟进总览"
+        }
+      ]
+    },
+    {
+      "id": "teloa.content-ops-dashboard",
+      "version": "1.0.0",
+      "digest": "6a112f412f67ef47ed4a598924f1317b2b1eb85a3c42f1e99a4de8a4617b9502",
+      "packageId": "teloa-content-ops-dashboard",
+      "manifestDigest": "ce5b9107fd8bff7a42784da5dbdbccd1b2086e317ff633a21b676130661750e5",
+      "treeDigest": "1283b7e4c9f57c380240f32720f2982178bb43aad9b5f140a7cd6f55b5614592",
+      "resources": [
+        {
+          "id": "content-ops",
+          "kind": "business-configuration",
+          "title": "内容运营总览"
+        }
+      ]
+    },
+    {
+      "id": "teloa.grok-marketing-team",
+      "version": "1.0.2",
+      "digest": "a8da9c7c040e7237557d48a61a12386196198e283b25b7d42c7074cf457a0076",
+      "packageId": "grok-bot-templates-team-marketing",
+      "manifestDigest": "a93a2245db339f2bcca20fa3f389e2ca67e77bee86fc1551626eaf36b2aea4b6",
+      "treeDigest": "ee6f6776fa51a802d498594f8c97b26c737050e10e5707bfb109d1af4eab72b5",
+      "resources": [
+        {
+          "id": "team-definition",
+          "kind": "knowledge",
+          "title": "Original team.yaml (Marketing)"
+        },
+        {
+          "id": "dashboard-guide",
+          "kind": "knowledge",
+          "title": "内容运营看板使用指引（独立资源，按需采用）",
+          "translations": {
+            "zh-CN": "内容运营看板使用指引（独立资源，按需采用）",
+            "zh-TW": "業務看板使用指引（獨立資源，按需採用）",
+            "en": "Business dashboard guide (separate resource, optional)"
+          }
+        },
+        {
+          "id": "competitor-watch",
+          "kind": "role",
+          "title": "Competitor Watch (lead)"
+        },
+        {
+          "id": "competitor-watch-profile",
+          "kind": "knowledge",
+          "title": "Original PROFILE.md of Competitor Watch"
+        },
+        {
+          "id": "competitor-watch-template",
+          "kind": "knowledge",
+          "title": "Original template.yaml of Competitor Watch"
+        },
+        {
+          "id": "competitor-watch-first-run",
+          "kind": "knowledge",
+          "title": "Original examples/first-run.md of Competitor Watch"
+        },
+        {
+          "id": "grok-marketing-1-0-2-competitor-watch-working-method",
+          "kind": "skill",
+          "title": "竞品监测员工工作准则",
+          "translations": {
+            "zh-CN": "竞品监测员工工作准则",
+            "zh-TW": "競品監測員工工作準則",
+            "en": "Competitor Watch working instructions"
+          }
+        },
+        {
+          "id": "grok-marketing-1-0-2-diff-competitors",
+          "kind": "skill",
+          "title": "Diff Competitors"
+        },
+        {
+          "id": "weekday-competitor-diff",
+          "kind": "work-template",
+          "title": "Weekday competitor changes",
+          "translations": {
+            "zh-CN": "工作日竞品变化（未排程）",
+            "zh-TW": "工作日競品變化（未排程）",
+            "en": "Weekday competitor changes (unscheduled)"
+          }
+        },
+        {
+          "id": "content-remix",
+          "kind": "role",
+          "title": "Content Remix"
+        },
+        {
+          "id": "content-remix-profile",
+          "kind": "knowledge",
+          "title": "Original PROFILE.md of Content Remix"
+        },
+        {
+          "id": "content-remix-template",
+          "kind": "knowledge",
+          "title": "Original template.yaml of Content Remix"
+        },
+        {
+          "id": "content-remix-first-run",
+          "kind": "knowledge",
+          "title": "Original examples/first-run.md of Content Remix"
+        },
+        {
+          "id": "grok-marketing-1-0-2-content-remix-working-method",
+          "kind": "skill",
+          "title": "内容改编员工工作准则",
+          "translations": {
+            "zh-CN": "内容改编员工工作准则",
+            "zh-TW": "內容改編員工工作準則",
+            "en": "Content Remix working instructions"
+          }
+        },
+        {
+          "id": "grok-marketing-1-0-2-remix-content",
+          "kind": "skill",
+          "title": "Remix Content"
+        },
+        {
+          "id": "connection-notion-remote",
+          "kind": "mcp",
+          "title": "Notion (read-only via Teloa connector teloa.mcp-notion-remote)",
+          "readOnly": true
+        },
+        {
+          "id": "newsletter-desk",
+          "kind": "role",
+          "title": "Newsletter Desk"
+        },
+        {
+          "id": "newsletter-desk-profile",
+          "kind": "knowledge",
+          "title": "Original PROFILE.md of Newsletter Desk"
+        },
+        {
+          "id": "newsletter-desk-template",
+          "kind": "knowledge",
+          "title": "Original template.yaml of Newsletter Desk"
+        },
+        {
+          "id": "newsletter-desk-first-run",
+          "kind": "knowledge",
+          "title": "Original examples/first-run.md of Newsletter Desk"
+        },
+        {
+          "id": "grok-marketing-1-0-2-newsletter-desk-working-method",
+          "kind": "skill",
+          "title": "简报编辑员工工作准则",
+          "translations": {
+            "zh-CN": "简报编辑员工工作准则",
+            "zh-TW": "電子報編輯員工工作準則",
+            "en": "Newsletter Desk working instructions"
+          }
+        },
+        {
+          "id": "grok-marketing-1-0-2-draft-newsletter",
+          "kind": "skill",
+          "title": "Draft Newsletter"
+        },
+        {
+          "id": "weekly-newsletter-draft",
+          "kind": "work-template",
+          "title": "Weekly newsletter draft",
+          "translations": {
+            "zh-CN": "每周简报草稿（未排程）",
+            "zh-TW": "每週電子報草稿（未排程）",
+            "en": "Weekly newsletter draft (unscheduled)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "teloa.grok-product-team",
+      "version": "1.0.1",
+      "digest": "010d22ca6f3d48a5ae91a89fadf17e876e8e477b0d46c012beb0bc175899fc24",
+      "packageId": "grok-bot-templates-team-product",
+      "manifestDigest": "26ca75ec9dc3a62a2a5e86f17be8e35d51685b837cf2922886654564d12b684f",
+      "treeDigest": "13bb7768386c5c78486cdfa9ebe36c1af9fd6a170a820c9f5d0d71edf88097c0",
+      "resources": [
+        {
+          "id": "team-definition",
+          "kind": "knowledge",
+          "title": "Original team.yaml (Product)"
+        },
+        {
+          "id": "dashboard-guide",
+          "kind": "knowledge",
+          "title": "软件交付看板使用指引（独立资源，按需采用）",
+          "translations": {
+            "zh-CN": "软件交付看板使用指引（独立资源，按需采用）",
+            "zh-TW": "業務看板使用指引（獨立資源，按需採用）",
+            "en": "Business dashboard guide (separate resource, optional)"
+          }
+        },
+        {
+          "id": "product-performance",
+          "kind": "role",
+          "title": "Product Performance (lead)"
+        },
+        {
+          "id": "product-performance-profile",
+          "kind": "knowledge",
+          "title": "Original PROFILE.md of Product Performance"
+        },
+        {
+          "id": "product-performance-template",
+          "kind": "knowledge",
+          "title": "Original template.yaml of Product Performance"
+        },
+        {
+          "id": "product-performance-first-run",
+          "kind": "knowledge",
+          "title": "Original examples/first-run.md of Product Performance"
+        },
+        {
+          "id": "grok-product-1-0-1-product-performance-working-method",
+          "kind": "skill",
+          "title": "产品性能调查员工工作准则",
+          "translations": {
+            "zh-CN": "产品性能调查员工工作准则",
+            "zh-TW": "產品效能調查員工工作準則",
+            "en": "Product Performance working instructions"
+          }
+        },
+        {
+          "id": "grok-product-1-0-1-investigate-perf",
+          "kind": "skill",
+          "title": "Investigate Perf"
+        },
+        {
+          "id": "weekday-perf-health",
+          "kind": "work-template",
+          "title": "Weekday performance check",
+          "translations": {
+            "zh-CN": "工作日性能检查（未排程）",
+            "zh-TW": "工作日效能檢查（未排程）",
+            "en": "Weekday performance check (unscheduled)"
+          }
+        },
+        {
+          "id": "connection-github",
+          "kind": "mcp",
+          "title": "GitHub (read-only via Teloa connector teloa.mcp-github)",
+          "readOnly": true
+        },
+        {
+          "id": "feature-ask-collator",
+          "kind": "role",
+          "title": "Feature Ask Collator"
+        },
+        {
+          "id": "feature-ask-collator-profile",
+          "kind": "knowledge",
+          "title": "Original PROFILE.md of Feature Ask Collator"
+        },
+        {
+          "id": "feature-ask-collator-template",
+          "kind": "knowledge",
+          "title": "Original template.yaml of Feature Ask Collator"
+        },
+        {
+          "id": "feature-ask-collator-first-run",
+          "kind": "knowledge",
+          "title": "Original examples/first-run.md of Feature Ask Collator"
+        },
+        {
+          "id": "grok-product-1-0-1-feature-ask-collator-working-method",
+          "kind": "skill",
+          "title": "需求归集员工工作准则",
+          "translations": {
+            "zh-CN": "需求归集员工工作准则",
+            "zh-TW": "需求彙整員工工作準則",
+            "en": "Feature Ask Collator working instructions"
+          }
+        },
+        {
+          "id": "grok-product-1-0-1-collate-feature-asks",
+          "kind": "skill",
+          "title": "Collate Feature Asks"
+        },
+        {
+          "id": "launch-coordinator",
+          "kind": "role",
+          "title": "Launch Coordinator"
+        },
+        {
+          "id": "launch-coordinator-profile",
+          "kind": "knowledge",
+          "title": "Original PROFILE.md of Launch Coordinator"
+        },
+        {
+          "id": "launch-coordinator-template",
+          "kind": "knowledge",
+          "title": "Original template.yaml of Launch Coordinator"
+        },
+        {
+          "id": "launch-coordinator-first-run",
+          "kind": "knowledge",
+          "title": "Original examples/first-run.md of Launch Coordinator"
+        },
+        {
+          "id": "grok-product-1-0-1-launch-coordinator-working-method",
+          "kind": "skill",
+          "title": "发布协调员工工作准则",
+          "translations": {
+            "zh-CN": "发布协调员工工作准则",
+            "zh-TW": "發布協調員工工作準則",
+            "en": "Launch Coordinator working instructions"
+          }
+        },
+        {
+          "id": "grok-product-1-0-1-coordinate-launch",
+          "kind": "skill",
+          "title": "Coordinate Launch"
+        }
+      ]
+    },
+    {
+      "id": "teloa.grok-sales-team",
+      "version": "1.0.1",
+      "digest": "3ecf1c7b89e65c4590aafd3ed6f86a3a2461383364e8d80966bd5da3bde0ad05",
+      "packageId": "grok-bot-templates-team-sales",
+      "manifestDigest": "8aa63a9810d38808db6dc85014c6fab0fd5c955f156279c402a4df2a09f15652",
+      "treeDigest": "a9e05b74b4242fa076df95a0c313ce9fa215ce0e4e2d36ddca8163d9364586c2",
+      "resources": [
+        {
+          "id": "team-definition",
+          "kind": "knowledge",
+          "title": "Original team.yaml (Sales)"
+        },
+        {
+          "id": "dashboard-guide",
+          "kind": "knowledge",
+          "title": "销售跟进看板使用指引（独立资源，按需采用）",
+          "translations": {
+            "zh-CN": "销售跟进看板使用指引（独立资源，按需采用）",
+            "zh-TW": "業務看板使用指引（獨立資源，按需採用）",
+            "en": "Business dashboard guide (separate resource, optional)"
+          }
+        },
+        {
+          "id": "sales-outbound",
+          "kind": "role",
+          "title": "Outbound (lead)"
+        },
+        {
+          "id": "sales-outbound-profile",
+          "kind": "knowledge",
+          "title": "Original PROFILE.md of Outbound"
+        },
+        {
+          "id": "sales-outbound-template",
+          "kind": "knowledge",
+          "title": "Original template.yaml of Outbound"
+        },
+        {
+          "id": "sales-outbound-first-run",
+          "kind": "knowledge",
+          "title": "Original examples/first-run.md of Outbound"
+        },
+        {
+          "id": "grok-sales-1-0-1-sales-outbound-working-method",
+          "kind": "skill",
+          "title": "外联研究员工工作准则",
+          "translations": {
+            "zh-CN": "外联研究员工工作准则",
+            "zh-TW": "開發客戶研究員工工作準則",
+            "en": "Outbound working instructions"
+          }
+        },
+        {
+          "id": "grok-sales-1-0-1-research-accounts",
+          "kind": "skill",
+          "title": "Research Accounts"
+        },
+        {
+          "id": "sales-outbound-routine-yaml",
+          "kind": "knowledge",
+          "title": "Original routine.yaml (nightly-outbound-research)"
+        },
+        {
+          "id": "nightly-outbound-research",
+          "kind": "work-template",
+          "title": "Evening account research",
+          "translations": {
+            "zh-CN": "晚间客户研究（未排程）",
+            "zh-TW": "晚間客戶研究（未排程）",
+            "en": "Evening account research (unscheduled)"
+          }
+        },
+        {
+          "id": "meeting-prep",
+          "kind": "role",
+          "title": "Meeting Prep"
+        },
+        {
+          "id": "meeting-prep-profile",
+          "kind": "knowledge",
+          "title": "Original PROFILE.md of Meeting Prep"
+        },
+        {
+          "id": "meeting-prep-template",
+          "kind": "knowledge",
+          "title": "Original template.yaml of Meeting Prep"
+        },
+        {
+          "id": "meeting-prep-first-run",
+          "kind": "knowledge",
+          "title": "Original examples/first-run.md of Meeting Prep"
+        },
+        {
+          "id": "grok-sales-1-0-1-meeting-prep-working-method",
+          "kind": "skill",
+          "title": "会前简报员工工作准则",
+          "translations": {
+            "zh-CN": "会前简报员工工作准则",
+            "zh-TW": "會前簡報員工工作準則",
+            "en": "Meeting Prep working instructions"
+          }
+        },
+        {
+          "id": "grok-sales-1-0-1-prep-meeting",
+          "kind": "skill",
+          "title": "Prep Meeting"
+        },
+        {
+          "id": "morning-meeting-prep",
+          "kind": "work-template",
+          "title": "Morning meeting preparation",
+          "translations": {
+            "zh-CN": "晨间会前准备（未排程）",
+            "zh-TW": "早晨會前準備（未排程）",
+            "en": "Morning meeting preparation (unscheduled)"
+          }
+        },
+        {
+          "id": "call-followup",
+          "kind": "role",
+          "title": "Call Follow-up"
+        },
+        {
+          "id": "call-followup-profile",
+          "kind": "knowledge",
+          "title": "Original PROFILE.md of Call Follow-up"
+        },
+        {
+          "id": "call-followup-template",
+          "kind": "knowledge",
+          "title": "Original template.yaml of Call Follow-up"
+        },
+        {
+          "id": "call-followup-first-run",
+          "kind": "knowledge",
+          "title": "Original examples/first-run.md of Call Follow-up"
+        },
+        {
+          "id": "grok-sales-1-0-1-call-followup-working-method",
+          "kind": "skill",
+          "title": "通话跟进员工工作准则",
+          "translations": {
+            "zh-CN": "通话跟进员工工作准则",
+            "zh-TW": "通話跟進員工工作準則",
+            "en": "Call Follow-up working instructions"
+          }
+        },
+        {
+          "id": "grok-sales-1-0-1-draft-call-followup",
+          "kind": "skill",
+          "title": "Draft Call Follow-up"
+        },
+        {
+          "id": "grok-sales-1-0-1-log-promises",
+          "kind": "skill",
+          "title": "Log Promises"
+        }
+      ]
+    },
+    {
+      "id": "teloa.saas-delivery-dashboard",
+      "version": "1.0.0",
+      "digest": "96eb02af988e835a8d5ed9e73c2ff788eb074c04270caf6c354656c5fd615285",
+      "packageId": "teloa-saas-delivery-dashboard",
+      "manifestDigest": "cf71b7acf5f290eb06a13151a0ef275318d9895cf5c07217ed81627e7262d258",
+      "treeDigest": "4d9571ac1e8de8d2130d3eda8321b191a9f23a302d0b56434384678607ca0a1b",
+      "resources": [
+        {
+          "id": "saas-delivery",
+          "kind": "business-configuration",
+          "title": "交付总览"
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { readDraft, saveDraft } from '../conversation/drafts.ts'
 import { useI18n } from '../i18n/provider.tsx'
-import { teamRequest } from '../teams-client.ts'
+import { usePrepareAssistantDraft } from '../conversation/use-prepare-assistant-draft.ts'
 import css from '../applications/CreateEntry.module.css'
 
 /** Preserve the original create entry: the user reviews the description in their personal composer before sending it. */
@@ -19,54 +19,18 @@ export function PrepareDescription({
   const { t } = useI18n()
   const [sentence, setSentence] = useState(() => readDraft(scope, key, 'resource'))
   const [prepared, setPrepared] = useState(() => !!readDraft(scope, key + '-prepared', 'resource'))
-  const [busy, setBusy] = useState(false),
-    [problem, setProblem] = useState('')
-  const [conflict, setConflict] = useState<{ id: string; text: string }>()
-  const pending = useRef<AbortController>()
-  useEffect(() => () => pending.current?.abort(), [])
+  const { busy, problem, conflict, prepare, append, cancel, clearProblem } =
+    usePrepareAssistantDraft(scope, () => {
+      saveDraft(scope, key + '-prepared', 'resource', '1')
+      setPrepared(true)
+    })
   function change(text: string) {
     setSentence(text)
     setPrepared(false)
-    setConflict(undefined)
-    setProblem('')
+    cancel()
+    clearProblem()
     saveDraft(scope, key, 'resource', text)
     saveDraft(scope, key + '-prepared', 'resource', '')
-  }
-  function open(id: string, text: string) {
-    saveDraft(scope, id, 'full', text)
-    saveDraft(scope, key + '-prepared', 'resource', '1')
-    setPrepared(true)
-    location.hash = 'conversation=' + id
-  }
-  async function prepare() {
-    if (!sentence.trim() || pending.current) return
-    const controller = new AbortController()
-    pending.current = controller
-    setBusy(true)
-    setProblem('')
-    try {
-      const { id } = await teamRequest<{ id: string }>(
-        '/conversations/assistant',
-        'POST',
-        {},
-        controller.signal,
-      )
-      if (controller.signal.aborted) return
-      const text = format(sentence.trim())
-      const prior = readDraft(scope, id, 'full')
-      if (prior && prior !== text) {
-        setConflict({ id, text })
-        return
-      }
-      open(id, text)
-    } catch (e) {
-      if (!controller.signal.aborted) setProblem((e as Error).message)
-    } finally {
-      if (!controller.signal.aborted) {
-        setBusy(false)
-        pending.current = undefined
-      }
-    }
   }
   return (
     <>
@@ -75,7 +39,7 @@ export function PrepareDescription({
           className={css.sentence}
           onSubmit={(e) => {
             e.preventDefault()
-            void prepare()
+            if (sentence.trim()) void prepare(format(sentence.trim()))
           }}
         >
           <label>
@@ -98,21 +62,10 @@ export function PrepareDescription({
       {conflict && (
         <div className={css.notice} role="status">
           <p>{t('companion.quick.kept')}</p>
-          <button
-            type="button"
-            onClick={() => {
-              const current = readDraft(scope, conflict.id, 'full')
-              open(
-                conflict.id,
-                current && current !== conflict.text
-                  ? current + '\n\n' + conflict.text
-                  : conflict.text,
-              )
-            }}
-          >
+          <button type="button" onClick={append}>
             {t('mcp.setup.append')}
           </button>
-          <button type="button" onClick={() => setConflict(undefined)}>
+          <button type="button" onClick={cancel}>
             {t('market.common.cancel')}
           </button>
         </div>
