@@ -506,3 +506,7 @@ Firefox 在桌面和窄屏分别核对设备配对、语音设置和员工电脑
 ### S04 团队应用登录
 
 从团队资源打开 OAuth 设置，核对授权范围、登记回调、登录、撤销并换用服务账号。[原组件、双视口截图与业务回执](../integrate-community-backend/verification/application-oauth.md)
+
+## W08 本人验收和续办外部工作
+
+在桌面与手机宽度分别从同一任务打开第一版已交付报告和原会话。续办回包丢失后刷新并核对成功，进入第二轮时原任务的版本记录仍可追溯。[原面板、双视口与验收回执](evidence/external-work-detail.md)

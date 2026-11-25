@@ -11,7 +11,7 @@
 - [W05 任务详情](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w05)。退回、修订和验收固定版本，已定稿后独立复核可从原任务找到两份决定。 [原员工交接界面和两个视口](../employee-task-handoffs.md) · [跨团队复核](../../../../../tests/community/final-report-review.test.mjs) · [刷新中的原报告](../workbench-interrupted-actions.md)
 - [W06 持续计划](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w06)。比较实际调度时间、暂停状态和负责员工交接，已派出的工作保留原承办人。 [下次触发](../plan-schedule-summary.md) · [交接与原任务](../plan-handoffs.md)
 - [W07 计划历史与补办](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w07)。从跳过列表选择要补的事项，区分补数据与再次派活，核对重复请求和归档期间回调。 [补办操作](../../../../../tests/community/work-directory.test.mjs) · [归档与恢复](../../../../../tests/community/team-archive.test.mjs)
-- [W08 API 交办](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w08)。本人核对可交付版本，调用方重取旧稿、补工作并重投回调。调用方可选模型仍待决定。 [外部回执](../../../integrate-community-backend/verification/external-employee-work.md) · [本人验收入口](../../../../../tests/community/external-employee-browser.test.mjs)
+- [W08 API 交办](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w08)。本人核对可交付版本，调用方重取旧稿、补工作并重投回调。派活和续办沿用员工的模型配置。 [外部回执与模型归属](../../../integrate-community-backend/verification/external-employee-work.md#外部派活使用员工的模型) · [桌面与手机的原工作和已交付版本](../external-work-detail.md)
 - [W09 从页面起草](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w09)。从首页助手打开资源草稿，编辑冲突保留输入，按原请求找回已采用的资源。 [草稿与接收端](../../../integrate-community-backend/verification/resource-authoring.md) · [页面与回执](../../../../../tests/community/resource-drafts-browser.test.mjs)
 
 ## 对话

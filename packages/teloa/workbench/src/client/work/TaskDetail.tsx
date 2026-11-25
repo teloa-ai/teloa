@@ -69,7 +69,12 @@ export function TaskDetail({
         <TaskSkillFacts team={task.teamId} task={task.id} revision={revision} />
       )}
       {task.briefKind === 'external' && (
-        <EmployeeApiWorkPanel taskId={task.id} revision={revision} session={session} />
+        <EmployeeApiWorkPanel
+          key={session + ':' + task.id}
+          taskId={task.id}
+          revision={revision}
+          session={session}
+        />
       )}
       {task.criteria && (
         <div>

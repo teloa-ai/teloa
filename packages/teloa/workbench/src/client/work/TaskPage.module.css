@@ -10,6 +10,7 @@
   background: var(--teloa-background);
 }
 .page button:where(:not([data-teloa-toolbar-icon])),
+.page .actionLink,
 .dialog button:where(:not([data-teloa-toolbar-icon])) {
   font: inherit;
   color: var(--teloa-text);
@@ -23,7 +24,11 @@
   align-items: center;
   justify-content: center;
 }
+.page .actionLink {
+  text-decoration: none;
+}
 .page button:hover,
+.page .actionLink:hover,
 .dialog button:hover {
   background: var(--teloa-hover);
 }

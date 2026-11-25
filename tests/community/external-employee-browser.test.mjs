@@ -126,6 +126,38 @@ test(
       await panel.screenshot({
         path: join(process.env.TELOA_TEST_CAPTURE_DIR, 'external-work-detail.png'),
       })
+    const phoneContext = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 390, height: 844 },
+      storageState: await page.context().storageState(),
+    })
+    const phone = await phoneContext.newPage()
+    phone.on('pageerror', (e) => errors.push(e.message))
+    await phone.goto(base + '/#tasks?item=' + task.id)
+    const phonePanel = phone.getByRole('region', { name: '原 API 工作' })
+    await phonePanel.getByText(work.id, { exact: true }).waitFor()
+    await phonePanel.getByText('合成系统 · 第1轮 · 已交付', { exact: true }).waitFor()
+    const version = phonePanel.getByRole('link', { name: '已交付版本 1' })
+    await version.waitFor()
+    assert.equal(
+      await phonePanel.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth &&
+          el.ownerDocument.documentElement.scrollWidth <= el.ownerDocument.defaultView.innerWidth,
+      ),
+      true,
+    )
+    if (process.env.TELOA_TEST_CAPTURE_DIR)
+      await phonePanel.screenshot({
+        path: join(process.env.TELOA_TEST_CAPTURE_DIR, 'external-work-detail-narrow.png'),
+      })
+    await version.click()
+    await phone.getByText(report.body, { exact: true }).first().waitFor()
+    await phone.goBack()
+    await phonePanel.getByRole('link', { name: '打开本轮原会话' }).click()
+    await phone.waitForURL((url) => url.hash === '#conversation=' + task.conversationId)
+    await phone.locator('[data-authenticated-conversation]').waitFor()
+    await phoneContext.close()
     await panel.getByRole('link', { name: '已交付版本 1' }).click()
     await page.waitForURL((url) => url.hash.includes('report=1'))
     await page.getByText(report.body, { exact: true }).first().waitFor()
@@ -150,8 +182,11 @@ test(
     await panel.getByRole('button', { name: '核对上次续办' }).waitFor()
     await page.reload()
     await panel.getByRole('button', { name: '核对上次续办' }).click()
+    await panel.getByText('当前查看第1轮的任务和成果。', { exact: true }).waitFor()
     await panel.getByRole('link', { name: '打开最新轮次任务' }).click()
     await page.waitForURL((url) => url.hash.includes('item=') && !url.hash.includes(task.id))
+    await panel.getByText(work.id, { exact: true }).waitFor()
+    assert.equal(await panel.getByRole('link', { name: '已交付版本 1' }).count(), 0)
     assert.equal(attempts, 2)
     assert.equal((await sdk.getWork(work.id)).round, 2)
     assert.equal(

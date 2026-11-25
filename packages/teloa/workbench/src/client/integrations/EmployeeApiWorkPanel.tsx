@@ -62,10 +62,16 @@ export function EmployeeApiWorkPanel({
     const controller = new AbortController()
     void teamRequest<ExternalTaskDetail>(path, 'GET', undefined, controller.signal)
       .then((row) => {
-        if (!controller.signal.aborted) setView(row)
+        if (!controller.signal.aborted) {
+          setView(row)
+          setError('')
+        }
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message)
+        if (!controller.signal.aborted) {
+          setView(undefined)
+          setError(e.message)
+        }
       })
     return () => controller.abort()
   }, [path, refresh, revision])
@@ -127,32 +133,43 @@ export function EmployeeApiWorkPanel({
           <p>
             {c('工作编号', 'Work ID')} <code>{view.workId}</code>
           </p>
+          {view.round !== view.currentRound && (
+            <p>
+              {c('当前查看第', 'Viewing round ')}
+              {view.round}
+              {c('轮的任务和成果。', ' of this work.')}
+            </p>
+          )}
           <p>
             {c(
-              '从这里继续同一个 API 工作，保留历轮任务和成果。每轮使用独立执行会话。',
-              'Continue the same API work and retain earlier tasks and results. Each round has its own execution conversation.',
+              '从这里继续同一个 API 工作，保留历轮任务和成果。每轮使用独立执行会话。你可以在原会话查看运行轨迹，在这里提交后续工作。',
+              'Continue the same API work and retain earlier tasks and results. Each round has its own execution conversation. Review its activity there and submit follow-up work here.',
             )}
           </p>
-          {view.versions.map((v) => (
-            <a
-              key={v.version}
-              href={directoryLink('tasks', { item: v.taskId, report: String(v.reportVersion) })}
-            >
-              {c('已交付版本', 'Delivered version')} {v.version}
-            </a>
-          ))}
           <div className={css.buttons}>
             <button type="button" disabled={busy} onClick={() => setRefresh((n) => n + 1)}>
               {c('刷新原工作', 'Refresh work')}
             </button>
-            <a href={'#conversation=' + view.conversationId}>
+            <a className={css.actionLink} href={'#conversation=' + view.conversationId}>
               {c('打开本轮原会话', 'Open this round’s conversation')}
             </a>
             {view.currentTaskId !== taskId && (
-              <a href={directoryLink('tasks', { item: view.currentTaskId })}>
+              <a
+                className={css.actionLink}
+                href={directoryLink('tasks', { item: view.currentTaskId })}
+              >
                 {c('打开最新轮次任务', 'Open latest round task')}
               </a>
             )}
+            {view.versions.map((v) => (
+              <a
+                className={css.actionLink}
+                key={v.version}
+                href={directoryLink('tasks', { item: v.taskId, report: String(v.reportVersion) })}
+              >
+                {c('已交付版本', 'Delivered version')} {v.version}
+              </a>
+            ))}
           </div>
           {view.canContinue && !pending && !fault && (
             <form
@@ -196,6 +213,14 @@ export function EmployeeApiWorkPanel({
       )}
       {pending?.taskId === taskId && (
         <>
+          <p role="status">
+            {busy
+              ? c('正在核对原工作请求。', 'Checking the original work request.')
+              : c(
+                  '上次续办的结果待核对，已保留原输入。',
+                  'The last follow-up needs reconciliation. Your input is preserved.',
+                )}
+          </p>
           <label>
             {c('上次续办输入', 'Previous follow-up input')}
             <textarea readOnly rows={3} value={pending.input} />
@@ -218,7 +243,10 @@ export function EmployeeApiWorkPanel({
           )}
         </p>
       )}
-      {!view && (
+      {!view && !error && (
+        <p role="status">{c('正在核对原 API 工作…', 'Checking original API work…')}</p>
+      )}
+      {!view && error && (
         <button type="button" disabled={busy} onClick={() => setRefresh((n) => n + 1)}>
           {c('重新读取', 'Reload work')}
         </button>
