@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg'
 import {
   sourceInstanceInput,
   versionKey,
+  type BusinessSourceSummary,
   type SourceInstanceInput,
   type TeamResource,
 } from '@teloa/protocol'
@@ -104,8 +105,22 @@ export class BusinessSources {
     return this.db.transaction(async (client) => {
       await requireTeam(client, owner, teamId)
       return (
-        await client.query<SourceRule>(
-          'SELECT ' + columns + join + ' WHERE s.team_id=$1 ORDER BY s.effective_at,s.id,r.id',
+        await client.query<
+          SourceRule &
+            Pick<BusinessSourceSummary, 'recordTypeTitle' | 'currentRecordCount'> & {
+              lastReceivedAt: Date | null
+            }
+        >(
+          `SELECT ${columns},type.definition->>'title' AS "recordTypeTitle",
+             (SELECT count(*)::float8 FROM business_record_index i
+                JOIN business_source_facts f ON f.id=i.current_fact_id AND f.rule_id=r.id
+                JOIN business_record_versions v ON v.id=f.version_id
+                WHERE i.team_id=s.team_id AND i.source_id=s.id AND i.record_type_id=r.record_type_id
+                  AND NOT v.withdrawn) AS "currentRecordCount",
+             (SELECT f.observed_at FROM business_source_facts f WHERE f.rule_id=r.id
+                ORDER BY f.position DESC LIMIT 1) AS "lastReceivedAt"
+           ${join} JOIN team_versions type ON type.id=r.record_type_version
+           WHERE s.team_id=$1 ORDER BY s.effective_at,s.id,r.id`,
           [teamId],
         )
       ).rows

@@ -4,6 +4,7 @@ import type {
   AccountDescriptor,
   BusinessSourceProgress,
   BusinessSourceStatus,
+  BusinessSourceSummary,
   TeamDetail,
   TeamReadiness,
 } from '@teloa/protocol'
@@ -121,11 +122,13 @@ function SourceSchedule({
 
 function SourceProgress({
   path,
+  definitionTitle,
   revision,
   refresh,
   archived,
 }: {
   path: string
+  definitionTitle: string | undefined
   revision: number
   refresh: () => void
   archived: boolean
@@ -215,8 +218,22 @@ function SourceProgress({
         </p>
       )}
       <dl className={css.facts}>
+        {definitionTitle && (
+          <>
+            <dt>{t('business.share.sources')}</dt>
+            <dd>{definitionTitle}</dd>
+          </>
+        )}
         <dt>{zh ? '接入生效' : 'Effective from'}</dt>
         <dd>{dateTime(rule.effectiveAt, timestamp)}</dd>
+        <dt>{t('business.source.lastSuccessfulSync')}</dt>
+        <dd>
+          {rule.lastSuccess ? (
+            <time dateTime={rule.lastSuccess}>{dateTime(rule.lastSuccess, timestamp)}</time>
+          ) : (
+            '—'
+          )}
+        </dd>
         <dt>{zh ? '已提交游标' : 'Committed cursor'}</dt>
         <dd>{rule.cursor ?? '—'}</dd>
       </dl>
@@ -263,7 +280,7 @@ export function BusinessSources({
   const { t, locale, number, dateTime } = useI18n(),
     zh = locale.startsWith('zh')
   const prefix = '/api/teams/' + team.id
-  const sources = useBusinessRead<{ sources: BusinessSourceStatus[] }>(
+  const sources = useBusinessRead<{ sources: BusinessSourceSummary[] }>(
     prefix + '/sources',
     revision,
   )
@@ -288,7 +305,10 @@ export function BusinessSources({
   }
   return (
     <div>
-      <section className={css.sourceSummary} aria-label={t('business.source.aria')}>
+      <section
+        className={[css.page, css.sourceSummary].join(' ')}
+        aria-label={t('business.source.aria')}
+      >
         <header>
           <div>
             <Database size={16} />
@@ -309,19 +329,28 @@ export function BusinessSources({
             >
               <span>
                 <strong>{r.name}</strong>
-                <small>{defs.find((d) => d.id === r.definitionId)?.resource.title}</small>
+                <small>
+                  {t('business.source.objects', {
+                    count: number(r.currentRecordCount),
+                    types: r.recordTypeTitle,
+                  })}
+                </small>
               </span>
               <span>
                 <small>{t('business.source.latest')}</small>
                 <strong>
-                  {r.lastSuccess
-                    ? dateTime(r.lastSuccess, {
+                  {r.lastReceivedAt ? (
+                    <time dateTime={r.lastReceivedAt}>
+                      {dateTime(r.lastReceivedAt, {
                         month: '2-digit',
                         day: '2-digit',
                         hour: '2-digit',
                         minute: '2-digit',
-                      })
-                    : t('business.dashboards.neverUpdated')}
+                      })}
+                    </time>
+                  ) : (
+                    t('business.source.noReceipts')
+                  )}
                 </strong>
               </span>
             </button>
@@ -335,6 +364,7 @@ export function BusinessSources({
       {selected && (
         <SourceProgress
           archived={!!team.archivedAt}
+          definitionTitle={defs.find((d) => d.id === selected.definitionId)?.resource.title}
           key={selected.ruleId}
           path={prefix + '/sources/' + selected.id + '/rules/' + selected.ruleId}
           revision={revision}

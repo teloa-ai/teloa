@@ -137,6 +137,11 @@ export interface BusinessSourceStatus {
   lastSuccess: string | null
   lastError: string | null
 }
+export interface BusinessSourceSummary extends BusinessSourceStatus {
+  recordTypeTitle: string
+  currentRecordCount: number
+  lastReceivedAt: string | null
+}
 export interface BusinessSourceProgress {
   workspacePaused: boolean
   rule: BusinessSourceStatus

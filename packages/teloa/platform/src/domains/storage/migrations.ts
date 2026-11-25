@@ -1048,6 +1048,8 @@ const migrations = [
      author_id uuid NOT NULL REFERENCES deployment_users, request_id uuid NOT NULL,
      created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(rule_id,version)
    );`,
+  `CREATE INDEX business_rule_latest_fact ON business_source_facts(rule_id,position DESC)
+     INCLUDE (observed_at) WHERE rule_id IS NOT NULL;`,
 ]
 
 export const businessSchemaVersion = migrations.length

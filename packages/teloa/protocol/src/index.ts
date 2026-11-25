@@ -209,6 +209,7 @@ export type {
   BusinessDashboardPage,
   BusinessEvidence,
   BusinessSourceStatus,
+  BusinessSourceSummary,
   BusinessSourceProgress,
 } from './records/workbench.ts'
 export type {
