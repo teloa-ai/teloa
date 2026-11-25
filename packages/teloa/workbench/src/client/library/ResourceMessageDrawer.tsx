@@ -4,7 +4,7 @@ import { ContextDrawer } from '../ContextDrawer.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { groupLink } from '../groups/route.ts'
-import { contentDigest } from './checked-body.ts'
+import { contentDigest } from '../content-digest.ts'
 import css from './ResourceMessageDrawer.module.css'
 
 export function ResourceMessageDrawer({

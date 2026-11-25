@@ -27,7 +27,6 @@ export function useWorkbenchWrite(
     | 'display'
     | 'presentation'
     | 'memory'
-    | 'place'
     | 'side'
     | 'terminal'
     | 'resource-draft'

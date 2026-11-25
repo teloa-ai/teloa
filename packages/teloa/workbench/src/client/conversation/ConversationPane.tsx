@@ -481,22 +481,32 @@ export function ConversationPane({
                         <>
                           <AttachmentPicker chat={chat} />
                           {home && chat.id && <SideLauncher />}
-                          {chat.id && chat.place.data && !chat.place.data.fixed && (
-                            <AssistantVoiceMessage
-                              key={chat.id + ':' + chat.place.data.revision}
-                              compact
-                              scope={chat.owner.sessionId + ':' + chat.owner.workspace.id}
-                              conversation={chat.id}
-                            />
+                          {chat.id &&
+                            chat.place.data &&
+                            !chat.place.data.fixed &&
+                            !chat.changingPlace && (
+                              <AssistantVoiceMessage
+                                key={chat.id + ':' + chat.place.data.revision}
+                                compact
+                                scope={chat.owner.sessionId + ':' + chat.owner.workspace.id}
+                                conversation={chat.id}
+                              />
+                            )}
+                          {chat.id && chat.place.error && (
+                            <div role="alert">
+                              {t('business.records.readError')}
+                              <button type="button" onClick={chat.refreshPlace}>
+                                {t('common.retry')}
+                              </button>
+                            </div>
                           )}
                           {chat.id && chat.place.data && (
                             <HomeComposerContext
                               key={chat.id}
                               conversation={chat.id}
-                              session={chat.owner.sessionId}
                               place={chat.place.data}
-                              beginChange={chat.beginPlaceChange}
-                              changing={chat.changingPlace}
+                              request={chat.placeRequest}
+                              changing={chat.updatingPlace}
                             />
                           )}
                           {grant && (

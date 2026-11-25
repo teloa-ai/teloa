@@ -72,9 +72,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     place,
     revision: placeRevision,
     refresh: refreshPlace,
-    beginChange: beginPlaceChange,
+    request: placeRequest,
+    updating: updatingPlace,
     changing: changingPlace,
-  } = useConversationPlace(id)
+  } = useConversationPlace(id, scope)
   const [executionReason, setExecutionReason] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [attention, setAttention] = useState(0)
@@ -626,7 +627,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     messages,
     fileRevision,
     place,
-    beginPlaceChange,
+    placeRequest,
+    updatingPlace,
+    refreshPlace,
     changingPlace,
     owner,
     preview,

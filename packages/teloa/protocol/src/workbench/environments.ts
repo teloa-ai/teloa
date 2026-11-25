@@ -41,6 +41,11 @@ export type EnvironmentProfile = z.infer<typeof environmentProfile>
 export type EnvironmentDirectory = z.infer<typeof environmentDirectory>
 export type DirectoryEntry = z.infer<typeof directoryEntry>
 export type ChangeConversationPlace = z.infer<typeof changeConversationPlace>
+export interface ConversationPlaceReceipt {
+  requestId: string
+  revision: number
+  proof: string
+}
 export interface EnvironmentChoice {
   id: string
   nodeId: string

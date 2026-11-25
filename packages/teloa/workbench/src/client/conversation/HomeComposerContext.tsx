@@ -9,38 +9,27 @@ import type {
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
-import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import type { PlaceRequest } from './use-place-request.ts'
 import css from './HomeComposerContext.module.css'
 
 export function HomeComposerContext({
   conversation,
-  session,
   place,
-  beginChange,
+  request,
   changing,
 }: {
   conversation: string
-  session: string
   place: ConversationPlace
-  beginChange: (conversation: string) => () => void
+  request: PlaceRequest
   changing: boolean
 }) {
   const { t } = useI18n()
-  const command = useWorkbenchWrite(session, 'place')
   const [picker, setPicker] = useState('')
   const current = place.environments.find((e) => e.id === place.environmentId)
   async function save(change: ChangeConversationPlace['change']) {
-    if (changing || command.busy) return
-    const finish = beginChange(conversation)
-    try {
-      const result = await command.send<{ revision: number }>(
-        '/conversations/' + conversation + '/context',
-        { expectedRevision: place.revision, change },
-      )
-      if (result) setPicker('')
-    } finally {
-      finish()
-    }
+    if (changing || request.pending) return
+    setPicker('')
+    await request.save(place.revision, change)
   }
   function name(e: EnvironmentChoice) {
     const label = e.profile?.name ?? e.id.slice(0, 8)
@@ -50,13 +39,29 @@ export function HomeComposerContext({
         : label + ' · ' + t('place.offline')
       : label + ' · ' + t('place.revoked')
   }
+  const wanted = request.change
+  const requestedEnvironment =
+    wanted && wanted.kind !== 'team'
+      ? place.environments.find((e) => e.id === wanted.environmentId)
+      : undefined
+  const requestedTarget = !wanted
+    ? ''
+    : wanted.kind === 'team'
+      ? (place.teams.find((team) => team.id === wanted.teamId)?.name ??
+        (wanted.teamId || t('business.scope.general')))
+      : [
+          requestedEnvironment ? name(requestedEnvironment) : wanted.environmentId,
+          wanted.kind === 'directory' ? (wanted.path ?? t('place.reset')) : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
   return (
-    <div className={css.context} data-conversation-place={conversation}>
+    <div className={css.context} data-conversation-place={conversation} aria-busy={changing}>
       <label>
         <span className={css.visuallyHidden}>{t('business.more.team')}</span>
         <select
           aria-label={t('business.more.team')}
-          disabled={changing || command.busy || place.fixed}
+          disabled={changing || request.pending || place.fixed}
           value={place.teamId ?? ''}
           onChange={(e) => void save({ kind: 'team', teamId: e.target.value || null })}
         >
@@ -73,7 +78,7 @@ export function HomeComposerContext({
           <span className={css.visuallyHidden}>{t('place.environment')}</span>
           <select
             aria-label={t('place.environment')}
-            disabled={changing || command.busy}
+            disabled={changing || request.pending}
             value={place.environmentId ?? ''}
             onChange={(e) => void save({ kind: 'environment', environmentId: e.target.value })}
           >
@@ -94,7 +99,7 @@ export function HomeComposerContext({
           type="button"
           aria-label={t('place.workspace')}
           title={place.directory ?? current.profile.directory}
-          disabled={changing || command.busy}
+          disabled={changing || request.pending}
           onClick={() => setPicker(current.id)}
         >
           <FolderOpen size={14} />
@@ -105,16 +110,52 @@ export function HomeComposerContext({
         (current.profile.platformHost || current.profile.kind !== 'container') && (
           <HostNotice key={current.id} environment={current} />
         )}
-      {command.error && (
+      {request.pending && !changing && (
+        <div className={css.notice} role="status">
+          <p>
+            {t(
+              request.damaged
+                ? 'recovery.nextStep'
+                : request.missing
+                  ? 'place.missingChange'
+                  : 'place.pendingChange',
+            )}
+          </p>
+          {requestedTarget && !request.damaged && (
+            <p>
+              <strong>{requestedTarget}</strong>
+            </p>
+          )}
+          {request.error && <p role="alert">{request.error}</p>}
+          {request.damaged ? (
+            <button type="button" disabled={changing} onClick={request.discardDamaged}>
+              {t('recovery.discard')}
+            </button>
+          ) : (
+            <>
+              <button type="button" disabled={changing} onClick={() => void request.inspect()}>
+                {t('collaboration.action.recover')}
+              </button>
+              {request.missing && (
+                <button type="button" disabled={changing} onClick={() => void request.retry()}>
+                  {t('place.retryChange')}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {request.storageError && <p role="alert">{t(request.storageError)}</p>}
+      {request.error && !request.pending && (
         <p role="alert" className={css.notice}>
-          {command.error === 'context_revision_changed'
+          {request.error === 'context_revision_changed'
             ? t('place.changed')
-            : command.error === 'directory_unavailable'
+            : request.error === 'directory_unavailable'
               ? t('place.unavailable')
-              : command.error}
+              : request.error}
         </p>
       )}
-      {picker && picker === current?.id && (
+      {picker && !request.pending && picker === current?.id && (
         <ContextDrawer
           title={t('place.workspace')}
           close={() => setPicker('')}
@@ -125,7 +166,7 @@ export function HomeComposerContext({
             key={picker}
             environment={current}
             initial={place.directory}
-            busy={changing || command.busy}
+            busy={changing || request.pending}
             select={(path) => save({ kind: 'directory', environmentId: current.id, path })}
           />
         </ContextDrawer>

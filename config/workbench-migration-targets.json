@@ -67,7 +67,11 @@
     "conversation/overview/ResourceCitationHistory.tsx",
     "artifacts/ArtifactPanel.tsx"
   ],
-  "C04": ["conversation/HomeComposerContext.tsx", "environments/DeviceLocations.tsx"],
+  "C04": [
+    "conversation/HomeComposerContext.tsx",
+    "conversation/use-place-request.ts",
+    "environments/DeviceLocations.tsx"
+  ],
   "C05": [
     "files/FilePanels.tsx",
     "files/WorkingFilePreview.tsx",

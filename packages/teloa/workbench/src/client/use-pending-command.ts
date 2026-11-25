@@ -1,30 +1,34 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
-/** The owning view is keyed by session and object. Store the exact command before dispatch. */
+/** Re-read the exact command when the view moves to another session or object. */
 export function usePendingCommand<T extends object>(
   key: string,
   schema: { parse(value: unknown): T },
 ) {
-  const [storageError, setStorageError] = useState('')
-  const [pending, setPending] = useState<T | 'damaged' | null>(() => {
+  const [failure, setFailure] = useState<{ key: string; message: string }>()
+  const [revision, refresh] = useState(0)
+  const pending = useMemo<T | 'damaged' | null>(() => {
     try {
       const raw = sessionStorage.getItem(key)
       return raw === null ? null : schema.parse(JSON.parse(raw))
     } catch {
       return 'damaged'
     }
-  })
+  }, [key, schema, revision])
   function remember(command: T | null) {
     try {
       if (command) sessionStorage.setItem(key, JSON.stringify(command))
       else sessionStorage.removeItem(key)
-      setPending(command)
-      setStorageError('')
+      refresh((value) => value + 1)
+      setFailure((current) => (current?.key === key ? undefined : current))
       return true
     } catch {
-      setStorageError(command ? 'error.browserRecoveryWrite' : 'error.browserRecoveryClear')
+      setFailure({
+        key,
+        message: command ? 'error.browserRecoveryWrite' : 'error.browserRecoveryClear',
+      })
       return false
     }
   }
-  return { pending, remember, storageError }
+  return { pending, remember, storageError: failure?.key === key ? failure.message : '' }
 }

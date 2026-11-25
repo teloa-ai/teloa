@@ -1,3 +1,8 @@
+import {
+  hasPlaceRecovery,
+  placeRecoveryChanged,
+  placeRecoveryKey,
+} from '../conversation/place-recovery.ts'
 import type {
   BackgroundRecord,
   ConversationPlace,
@@ -51,7 +56,7 @@ export class QuickChat implements AssistantMiniChatPort {
     private readonly owner: Owner,
     private readonly sessionLost: () => void,
     private readonly environmentText: (
-      reason: 'place.offline' | 'place.revoked' | 'place.noTarget',
+      reason: 'place.offline' | 'place.revoked' | 'place.noTarget' | 'place.pendingChange',
     ) => string,
   ) {
     this.scope = owner.sessionId + ':' + owner.workspace.id
@@ -68,8 +73,17 @@ export class QuickChat implements AssistantMiniChatPort {
     this.value = { ...this.value, ...fields }
     for (const listen of this.listeners) listen()
   }
+  private selectionChanged = (event: Event) => {
+    const id = this.value.sessionId
+    if (id && (event as CustomEvent<string>).detail === placeRecoveryKey(this.scope, id)) {
+      if (hasPlaceRecovery(this.scope, id))
+        this.update({ block: this.environmentText('place.pendingChange') })
+      this.refresh()
+    }
+  }
   start() {
     if (this.life) return
+    window.addEventListener(placeRecoveryChanged, this.selectionChanged)
     this.life = new AbortController()
     this.feed = observeWorkbench(this.owner, {
       snapshot: (snapshot) => {
@@ -241,6 +255,7 @@ export class QuickChat implements AssistantMiniChatPort {
     })
   }
   dispose() {
+    window.removeEventListener(placeRecoveryChanged, this.selectionChanged)
     this.life?.abort()
     delete this.life
     this.feed?.close()
@@ -282,13 +297,15 @@ export class QuickChat implements AssistantMiniChatPort {
         if (signal.aborted) return
         this.place = place
         const environment = place.environments.find((row) => row.id === place.environmentId)
-        const reason = !environment
-          ? 'place.noTarget'
-          : !environment.available
-            ? 'place.revoked'
-            : !environment.online
-              ? 'place.offline'
-              : null
+        const reason = hasPlaceRecovery(this.scope, id)
+          ? 'place.pendingChange'
+          : !environment
+            ? 'place.noTarget'
+            : !environment.available
+              ? 'place.revoked'
+              : !environment.online
+                ? 'place.offline'
+                : null
         this.setActivity(latest?.state ?? '', false)
         this.update({
           phase: 'ready',
@@ -343,6 +360,10 @@ export class QuickChat implements AssistantMiniChatPort {
   async send() {
     const { sessionId: id, draft, phase, block, sending } = this.value
     const text = draft.trim()
+    if (id && hasPlaceRecovery(this.scope, id)) {
+      this.update({ block: this.environmentText('place.pendingChange') })
+      return false
+    }
     if (
       !id ||
       !text ||

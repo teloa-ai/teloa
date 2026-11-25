@@ -6,6 +6,7 @@ import {
   environmentPath,
   type ChangeConversationPlace,
   type ConversationPlace,
+  type ConversationPlaceReceipt,
   type EnvironmentProfile,
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
@@ -84,6 +85,15 @@ export class ConversationPlaces {
     ).rows[0]
     if (row && row.proof !== proof) throw new HttpError(409, 'context_request_changed')
     return row
+  }
+  async receipt(client: PoolClient, owner: TeamScope, conversation: string, requestId: string) {
+    await selection(client, owner, conversation)
+    if (!z.uuid().safeParse(requestId).success) throw new HttpError(400, 'invalid_request_id')
+    const result = await client.query<ConversationPlaceReceipt>(
+      'SELECT request_id AS "requestId",revision,proof FROM conversation_place_requests WHERE conversation_id=$1 AND request_id=$2',
+      [conversation, requestId],
+    )
+    return { receipt: result.rows[0] ?? null }
   }
   async change(owner: TeamScope, conversation: string, input: ChangeConversationPlace) {
     const { change } = input,
@@ -183,6 +193,17 @@ export const environmentsPlugin = {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction((c) => places.read(c, owner, params.id!))
     })
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/conversations/:id/context/requests/:requestId',
+      async ({ request, params }) => {
+        const owner = await ctx.identity.require(request)
+        return ctx.database.transaction((c) =>
+          places.receipt(c, owner, params.id!, params.requestId!),
+        )
+      },
+    )
     ctx.http.route(ctx, 'POST', '/conversations/:id/context', async ({ request, params }) => {
       const owner = await ctx.identity.require(request),
         input = changeConversationPlace.safeParse(await jsonBody(request))

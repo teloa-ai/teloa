@@ -11,7 +11,7 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { usePendingCommand } from '../use-pending-command.ts'
 import type { BeginSurfacePress } from '../use-surface-press.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
-import { contentDigest } from './checked-body.ts'
+import { contentDigest } from '../content-digest.ts'
 import { libraryDestinations } from './library-destinations.ts'
 import css from './ResourceMessageDrawer.module.css'
 

@@ -1,8 +1,9 @@
 import { useCallback, useRef, useState } from 'react'
 import type { ConversationPlace } from '@teloa/protocol'
 import { useBusinessRead } from '../business/read.tsx'
+import { usePlaceRequest } from './use-place-request.ts'
 
-export function useConversationPlace(id: string | undefined) {
+export function useConversationPlace(id: string | undefined, session: string) {
   const sequence = useRef(0)
   const [revision, setRevision] = useState(0)
   const [change, setChange] = useState<{ conversation: string; readAfter?: number }>()
@@ -25,9 +26,13 @@ export function useConversationPlace(id: string | undefined) {
       setChange((current) => (current === attempt ? { conversation, readAfter } : current))
     }
   }
-  const changing =
+  const request = usePlaceRequest(session, id, beginChange)
+  const updating =
     change !== undefined &&
     change.conversation === id &&
-    (change.readAfter === undefined || !('revision' in place) || place.revision < change.readAfter)
-  return { place, revision, refresh, beginChange, changing }
+    (change.readAfter === undefined ||
+      !place.data ||
+      !('revision' in place) ||
+      place.revision < change.readAfter)
+  return { place, revision, refresh, request, updating, changing: updating || request.pending }
 }
