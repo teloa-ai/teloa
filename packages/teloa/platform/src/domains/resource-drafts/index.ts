@@ -4,11 +4,14 @@ import {
   adoptResourceDraft,
   askResourceDraft,
   createResourceDraft,
+  draftFileSelection,
+  draftFileDownload,
   discardResourceDraft,
   editResourceDraft,
   previewResourceDraft,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { buildDraftFile } from './distribution.ts'
 import { adoptDraft, previewDraft } from './preview.ts'
 import { createDraft, discardDraft, draft, editDraft, history, listDrafts } from './store.ts'
 import { askDraft, questionList, readAnswer } from './questions.ts'
@@ -81,6 +84,44 @@ export const resourceDraftsPlugin = {
         history(c, owner, params.id!, 0, revisionNumber(params.revision!)),
       )
     })
+    const exports = item + '/editions/:revision/exports'
+    ctx.http.route(ctx, 'POST', exports + '/preview', async ({ request, url, params }) => {
+      const owner = await ownerOf(request, url)
+      const input = draftFileSelection.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_draft_file_selection')
+      const result = await ctx.database.transaction((c) =>
+        buildDraftFile(c, owner, params.id!, revisionNumber(params.revision!), input.data.selected),
+      )
+      return result.preview
+    })
+    ctx.http.route(
+      ctx,
+      'POST',
+      exports + '/download',
+      async ({ request, response, url, params }) => {
+        const owner = await ownerOf(request, url)
+        const input = draftFileDownload.safeParse(await jsonBody(request))
+        if (!input.success) throw new HttpError(422, 'invalid_draft_file_selection')
+        const { document, preview } = await ctx.database.transaction((c) =>
+          buildDraftFile(
+            c,
+            owner,
+            params.id!,
+            revisionNumber(params.revision!),
+            input.data.selected,
+          ),
+        )
+        if (preview.digest !== input.data.digest) throw new HttpError(409, 'export_preview_changed')
+        response.writeHead(200, {
+          'cache-control': 'no-store',
+          'content-type': 'application/json; charset=utf-8',
+          'content-disposition': 'attachment; filename="' + preview.filename + '"',
+          'content-length': preview.bytes,
+          'x-content-type-options': 'nosniff',
+        })
+        response.end(document)
+      },
+    )
     ctx.http.route(ctx, 'POST', item + '/questions', async ({ request, url, params }) => {
       const owner = await ownerOf(request, url),
         input = askResourceDraft.safeParse(await jsonBody(request))

@@ -46,7 +46,13 @@
     "work/PlanActivityRange.tsx"
   ],
   "W08": ["integrations/EmployeeApiWorkPanel.tsx", "work/TaskDetail.tsx"],
-  "W09": ["resource-drafts/TeamAuthoring.tsx", "resource-drafts/ReplyDraft.tsx"],
+  "W09": [
+    "resource-drafts/TeamAuthoring.tsx",
+    "resource-drafts/ReplyDraft.tsx",
+    "resource-drafts/DraftFileShare.tsx",
+    "resource-drafts/TemplateShareCard.tsx",
+    "resource-drafts/TemplateShareDrawer.tsx"
+  ],
   "C01": [
     "conversation/directory/ConversationDirectory.tsx",
     "conversation/directory/ConversationManagement.tsx",
@@ -272,7 +278,10 @@
   "M05": [
     "IndustryExport.tsx",
     "resource-drafts/TeamAuthoring.tsx",
-    "applications/TemplateDraftPreview.tsx"
+    "applications/TemplateDraftPreview.tsx",
+    "resource-drafts/DraftFileShare.tsx",
+    "resource-drafts/TemplateShareCard.tsx",
+    "resource-drafts/TemplateShareDrawer.tsx"
   ],
   "M06": [
     "market-preparation/IndustryUpdatePreview.tsx",

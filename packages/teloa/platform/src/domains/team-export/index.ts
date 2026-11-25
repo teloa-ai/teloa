@@ -9,7 +9,7 @@ import {
   type TeamResource,
 } from '@teloa/protocol'
 import { canonicalJson } from '@teloa/protocol/node'
-import { parseTeamDocument } from '../catalog/index.ts'
+import { inspectPortableExport, parseTeamDocument } from '../catalog/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { exportOptions, readDistributable } from '../materials/index.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
@@ -79,6 +79,7 @@ async function buildExport(
     ...(handoffs.length ? { handoffs } : {}),
     ...(presentations.length ? { presentations } : {}),
   }
+  inspectPortableExport(manifest)
   const document = canonicalJson(manifest) + '\n',
     parsed = parseTeamDocument(document)
   const preview: TeamExportPreview = {

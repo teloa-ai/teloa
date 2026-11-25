@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { resourceRef } from './definitions.ts'
+import type { TeamExportPreview } from './export.ts'
+import { resourceRef, type ResourceRef } from './definitions.ts'
 import type { TeamPreview } from './workbench.ts'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
@@ -95,4 +96,16 @@ export type ResourceDraftPreview = TeamPreview & {
   targetTeamId: string | null
   targetName: string
   canAdopt: boolean
+}
+
+export const draftFileSelection = z.strictObject({
+  selected: z.array(resourceRef).min(1).max(512),
+})
+export const draftFileDownload = draftFileSelection.extend({ digest })
+export type DraftFilePreview = TeamExportPreview & {
+  description: string
+  revision: number
+  missing: TeamPreview['missing']
+  omittedHandoffs: string[]
+  omittedPresentations: ResourceRef[]
 }

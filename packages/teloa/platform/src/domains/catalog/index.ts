@@ -27,6 +27,7 @@ import {
   verifyCatalogBytes,
 } from './market-directory.ts'
 export { parseTeamDocument, validateHandoffRules } from './manifest.ts'
+export { inspectPortableExport } from './share-inspection.ts'
 export { verifyCatalogBytes } from './market-directory.ts'
 export type { ParsedPackage, ResourceVersion } from './manifest.ts'
 

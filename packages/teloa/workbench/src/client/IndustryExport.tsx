@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
-import { hash } from 'fast-sha256'
+import { downloadReviewedPackage, exportErrorText } from './download-reviewed-package.ts'
 import { versionKey, type ExportMaterialOption, type TeamExportPreview } from '@teloa/protocol'
 import { teamRequest } from './teams-client.ts'
 import { RequestStatus, useBusinessRead } from './business/read.tsx'
@@ -79,40 +79,15 @@ export function IndustryExport({ teamId }: { teamId: string }) {
         )
         if (alive.current) setPreview(result)
       } else if (preview) {
-        const response = await fetch(base + '/download', {
-          method: 'POST',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          signal: cancel.signal,
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ ...input, digest: preview.digest }),
-        })
-        if (!response.ok) throw new Error((await response.json()).error)
-        const bytes = new Uint8Array(await response.arrayBuffer())
-        if (
-          bytes.byteLength !== preview.bytes ||
-          Array.from(hash(bytes), (b) => b.toString(16).padStart(2, '0')).join('') !==
-            preview.digest
-        )
-          throw new Error('export_digest_mismatch')
+        await downloadReviewedPackage(base + '/download', input, preview, cancel.signal)
         if (!alive.current) return
-        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/json' })),
-          anchor = document.createElement('a')
-        anchor.href = url
-        anchor.download = preview.filename
-        document.body.append(anchor)
-        anchor.click()
-        anchor.remove()
-        setTimeout(() => URL.revokeObjectURL(url), 10000)
         setNotice(t('export.fileReady'))
       }
     } catch (cause) {
       if (alive.current) {
         setPreview(null)
         setRefresh((n) => n + 1)
-        setError(
-          t('market.industry.export.failed') + ' ' + (cause instanceof Error ? cause.message : ''),
-        )
+        setError(exportErrorText(cause as Error, t))
       }
     } finally {
       if (alive.current) {

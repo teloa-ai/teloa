@@ -76,6 +76,16 @@ test(
       422,
     )
     const p = await f.json('POST', root + '/preview', request)
+    const withPath = { ...request, description: '请查阅 /home/synthetic-reviewer/notes' }
+    for (const [endpoint, input] of [
+      ['/preview', withPath],
+      ['/download', { ...withPath, digest: p.digest }],
+    ]) {
+      const blocked = await f.api('POST', root + endpoint, input)
+      assert.equal(blocked.status, 422)
+      assert.deepEqual(await blocked.json(), { error: 'share_contains_local_path' })
+      assert.equal(blocked.headers.get('content-disposition'), null)
+    }
     assert.equal(
       (await f.api('POST', root + '/download', { ...request, digest: '0'.repeat(64) })).status,
       409,

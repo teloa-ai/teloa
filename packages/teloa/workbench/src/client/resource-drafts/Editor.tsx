@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ResourceDraft, ResourceDraftReceipt, TeamDetail } from '@teloa/protocol'
 import { readDraft, saveDraft } from '../conversation/drafts.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { useSurfacePress } from '../use-surface-press.ts'
+import { DraftFileShare } from './DraftFileShare.tsx'
 import { DefinitionEditor } from './DefinitionEditor.tsx'
 import { AssistantPanel } from './AssistantPanel.tsx'
 import { EmployeeAdoptionLinks } from '../employees/EmployeeAdoptionLinks.tsx'
@@ -92,6 +93,7 @@ export function Editor({
   const [local, setLocal] = useState<Editing | null>(() => recover(scope, draft.id)),
     [discard, setDiscard] = useState(false),
     [history, showHistory] = useState(false),
+    [share, setShare] = useState<number>(),
     [pane, setPane] = useState<'conversation' | 'preview'>('conversation')
   const adopted = useBusinessRead<TeamDetail>(
     draft.status === 'adopted' && draft.origin === 'employees' && draft.teamId
@@ -99,7 +101,7 @@ export function Editor({
       : null,
     draft.revision,
   )
-  const resources = adopted.data ? definitions(draft.document) : []
+  const resources = useMemo(() => definitions(draft.document), [draft.document])
   const edit = local ?? draft,
     dirty = !!local && (local.title !== draft.title || local.document !== draft.document)
   const conflict = dirty && local.revision !== draft.revision
@@ -141,6 +143,15 @@ export function Editor({
       <header className={layout.header}>
         <h2>{draft.title}</h2>
         <a href={originLink(draft)}>{t('resourceDraft.backToSource')}</a>
+        {draft.status === 'draft' && (
+          <button
+            type="button"
+            disabled={dirty || !resources.length}
+            onClick={() => setShare(draft.revision)}
+          >
+            {t('templateShare.previewShare')}
+          </button>
+        )}
         <span>
           v{draft.revision} ·{' '}
           {draft.status === 'adopted'
@@ -150,6 +161,14 @@ export function Editor({
               : t('business.manual.editTab')}
         </span>
       </header>
+      {share !== undefined && (
+        <DraftFileShare
+          key={draft.id + ':' + share}
+          id={draft.id}
+          revision={share}
+          close={() => setShare(undefined)}
+        />
+      )}
       {draft.status === 'adopted' && draft.teamId && (
         <p>
           <a href={'#business?team=' + draft.teamId}>{t('business.builder.open')}</a>
