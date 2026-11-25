@@ -147,9 +147,11 @@ export function ProjectTaskEntry({
           refresh()
         }
         setError(
-          e instanceof TeamRequestError && e.status === 409
-            ? t('error.conflict')
-            : (e as Error).message,
+          e instanceof TeamRequestError && e.message === 'project_required_context_too_large'
+            ? t('project.rules.tooLarge')
+            : e instanceof TeamRequestError && e.status === 409
+              ? t('error.conflict')
+              : (e as Error).message,
         )
       }
     } finally {

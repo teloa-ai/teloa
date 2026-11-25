@@ -329,6 +329,14 @@ export {
 } from './projects/index.ts'
 
 export {
+  changeProjectRule,
+  type ChangeProjectRule,
+  type ProjectRule,
+  type ProjectRuleDirectory,
+  type ProjectRuleReceipt,
+} from './projects/rules.ts'
+
+export {
   createHandoff,
   employeeHandoffRequest,
   decideEmployeeHandoff,

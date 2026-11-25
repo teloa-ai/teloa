@@ -3,6 +3,7 @@ import { BookOpen } from 'lucide-react'
 import { z } from 'zod'
 import type { ProjectBackground, ProjectDetail } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
+import { ProjectRules } from './ProjectRules.tsx'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -33,6 +34,7 @@ export function ProjectBackgroundPanel({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState<number>()
+  const [editingRule, setEditingRule] = useState(false)
   const mounted = useRef(false)
   const lock = useRef(false)
   useEffect(() => {
@@ -192,13 +194,13 @@ export function ProjectBackgroundPanel({
                     </form>
                   )
                 )}
-                <section className={css.contextSection}>
+                <section className={css.contextSection} aria-label={t('project.context.brief')}>
                   <header>
                     <h3>{t('project.context.brief')}</h3>
                     {!archived && (
                       <button
                         type="button"
-                        disabled={!!storage.pending || busy}
+                        disabled={!!storage.pending || busy || editingRule}
                         onClick={() => {
                           setSaved(undefined)
                           setError('')
@@ -211,6 +213,15 @@ export function ProjectBackgroundPanel({
                   </header>
                   <p className={css.body}>{current.body || t('project.context.empty')}</p>
                 </section>
+                <ProjectRules
+                  project={project.id}
+                  scope={scope}
+                  archived={archived}
+                  revision={revision}
+                  refresh={refresh}
+                  briefEditing={!!storage.pending}
+                  onEditing={setEditingRule}
+                />
               </>
             )}
           </div>

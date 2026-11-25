@@ -25,7 +25,7 @@ export const workRunsPlugin = {
     materials: { required: true },
     files: { required: true },
     memories: { required: true },
-    projectMemberBackground: { required: true },
+    projectMemberInstructions: { required: true },
     workDeliveries: { required: true },
     assignments: { required: true },
     workActions: { required: true },

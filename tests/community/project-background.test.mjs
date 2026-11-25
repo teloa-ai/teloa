@@ -150,7 +150,10 @@ test(
     await drawer.waitFor({ state: 'hidden' })
     await page.goto(f.base + '/#projects?project=' + other.id)
     await openDrawer()
-    await drawer.getByText('暂无内容', { exact: true }).waitFor()
+    await drawer
+      .getByRole('region', { name: '简报', exact: true })
+      .getByText('暂无内容', { exact: true })
+      .waitFor()
     assert.equal(await drawer.getByText('参加交付会前核对负责人。').count(), 0)
   },
 )

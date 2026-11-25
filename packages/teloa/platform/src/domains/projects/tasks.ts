@@ -1,4 +1,5 @@
 import type { Context } from 'cordis'
+import { memberInstructions } from './background.ts'
 import type { PoolClient } from 'pg'
 import type { AssignProjectTask, ProjectTaskReceipt } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
@@ -62,6 +63,7 @@ export class ProjectAssignments {
         if (project.state === 'archived' || project.state === 'completed')
           throw new HttpError(409, 'project_closed')
         const team = await this.requireMember(client, owner, id, work.employeeId)
+        await memberInstructions(client, owner, id, work.employeeId, 'task')
         await this.ctx.teamAccess.employeeAccounts(client, owner, team, work.employeeId)
         const task = await this.ctx.assignments.direct(
           client,

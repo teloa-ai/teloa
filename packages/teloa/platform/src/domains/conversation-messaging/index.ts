@@ -7,7 +7,16 @@ import { requireConversation } from '../conversations/index.ts'
 import { startEmployeeDialogue } from '../employee-dialogues/index.ts'
 
 export const conversationMessagingPlugin = {
-  inject: ['identity', 'http', 'database', 'nodes', 'executions', 'teamAccess', 'employeeProfiles'],
+  inject: [
+    'identity',
+    'http',
+    'database',
+    'nodes',
+    'executions',
+    'teamAccess',
+    'employeeProfiles',
+    'projectMemberInstructions',
+  ],
   apply(ctx: Context) {
     ctx.http.route(
       ctx,

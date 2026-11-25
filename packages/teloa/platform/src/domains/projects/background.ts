@@ -2,10 +2,12 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { editProjectBackground, type ProjectBackground } from '@teloa/protocol'
+import { employeeDialogueInput, teamWorkInput } from '@teloa/protocol/node'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { commitProjectRequest, projectRecord } from './store.ts'
+import { activeProjectRules } from './rules.ts'
 
 async function latest(c: PoolClient, projectId: string): Promise<ProjectBackground> {
   const { rows } = await c.query<ProjectBackground>(
@@ -16,11 +18,12 @@ async function latest(c: PoolClient, projectId: string): Promise<ProjectBackgrou
 }
 
 /** Membership is checked at delivery even when the task still refers to an earlier project. */
-export async function memberBackground(
+export async function memberInstructions(
   c: PoolClient,
   owner: TeamScope,
   project: string,
   employee: string,
+  purpose: 'dialogue' | 'task',
 ) {
   const { rowCount } = await c.query(
     `SELECT 1 FROM projects p JOIN project_members m ON m.project_id=p.id
@@ -30,7 +33,18 @@ export async function memberBackground(
   )
   if (!rowCount) return null
   const background = await latest(c, project)
-  return background.body ? background : null
+  const instructions = {
+    background: background.body ? background : null,
+    rules: await activeProjectRules(c, project),
+  }
+  // Mandatory rules cannot be shortened or dropped to fit an execution.
+  if (instructions.rules.length) {
+    const prompt =
+      purpose === 'dialogue' ? employeeDialogueInput.shape.prompt : teamWorkInput.shape.prompt
+    if (!prompt.safeParse(JSON.stringify(instructions)).success)
+      throw new HttpError(422, 'project_required_context_too_large')
+  }
+  return instructions
 }
 
 export function registerProjectBackground(ctx: Context) {

@@ -153,9 +153,12 @@ test(
     let refs, passage
     const { path } = await x.start(
       (basis) => async (turn) => {
+        entered.resolve()
         try {
           assert.ok(turn.text.includes('简报只交给本项目的承办员工。'))
-          entered.resolve()
+          const context = JSON.parse(turn.text.split('\nWork context: ')[1])
+          assert.equal(context.projectRules[0].body, '办理时附上文档版本。')
+          assert.equal(context.projectRules[0].version, 1)
           await proceed.promise
           refs = await turn.materials.call({ kind: 'references' })
           assert.deepEqual(refs.items.map(fixed), [fixed(doc)])
@@ -170,12 +173,19 @@ test(
         }
       },
       undefined,
-      (project) =>
-        f.json('POST', '/api/projects/' + project.id + '/background', {
+      async (project) => {
+        await f.json('POST', '/api/projects/' + project.id + '/background', {
           requestId: randomUUID(),
           expectedVersion: 0,
           body: '简报只交给本项目的承办员工。',
-        }),
+        })
+        await f.json('POST', '/api/projects/' + project.id + '/rules', {
+          requestId: randomUUID(),
+          action: 'create',
+          topic: '交付规范',
+          body: '办理时附上文档版本。',
+        })
+      },
     )
     try {
       await entered.promise

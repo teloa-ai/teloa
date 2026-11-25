@@ -241,6 +241,7 @@ export function ConversationPane({
   const modelProblems: Record<string, string> = {
     employee_unavailable: t('employeeDialogue.unavailable'),
     employee_not_project_member: t('employeeDialogue.unavailable'),
+    project_required_context_too_large: t('project.rules.tooLarge'),
     project_archived: t('employeeDialogue.unavailable'),
     node_employee_dialogue_capability_required: t('place.upgrade'),
     context_revision_changed: t('place.changed'),

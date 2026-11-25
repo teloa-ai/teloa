@@ -18,7 +18,7 @@ export const employeeDialoguesPlugin = {
     'nodes',
     'executions',
     'memories',
-    'projectMemberBackground',
+    'projectMemberInstructions',
     'profiles',
     'teamAccess',
     'credentials',
@@ -79,6 +79,8 @@ export async function startEmployeeDialogue(
     async (c) => {
       const target = await dialogue(c, owner, id),
         stored = await selection(c, owner, id)
+      if (target.project)
+        await ctx.projectMemberInstructions(c, owner, target.project, target.employee, 'dialogue')
       if (input.contextRevision !== undefined && input.contextRevision !== stored.revision)
         throw new HttpError(409, 'context_revision_changed')
       if (input.environmentId && input.environmentId !== target.environment)

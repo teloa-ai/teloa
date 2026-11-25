@@ -128,6 +128,7 @@
   "T02": [
     "projects/ProjectsPage.tsx",
     "projects/ProjectBackgroundPanel.tsx",
+    "projects/ProjectRules.tsx",
     "projects/ProjectConversations.tsx",
     "projects/ProjectMaterials.tsx",
     "projects/ProjectTasks.tsx",

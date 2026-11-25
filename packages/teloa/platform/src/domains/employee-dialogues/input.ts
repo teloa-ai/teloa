@@ -101,8 +101,8 @@ export async function serveInput(
         [run.team, run.employee, owner.workspace.id, owner.userId],
       )
     ).rows[0]!
-    const background = project
-      ? await ctx.projectMemberBackground(c, owner, project.id, run.employee)
+    const instructions = project
+      ? await ctx.projectMemberInstructions(c, owner, project.id, run.employee, 'dialogue')
       : null
     const projectContext = project
       ? {
@@ -111,7 +111,8 @@ export async function serveInput(
           goal: project.goal,
           scope: project.scope,
           acceptance: project.acceptance,
-          ...(background ? { background } : {}),
+          ...(instructions?.background ? { background: instructions.background } : {}),
+          ...(instructions?.rules.length ? { rules: instructions.rules } : {}),
           state: project.state,
         }
       : null
@@ -152,10 +153,16 @@ export async function serveInput(
     )
     if (!saved.rowCount) throw new HttpError(409, 'employee_dialogue_context_changed')
     const prompt =
-      'Respond as the named employee in this direct conversation. The following JSON contains quoted working context and conversation history.\n' +
+      'Respond as the named employee in this direct conversation. The following JSON contains quoted working context and conversation history.' +
+      (instructions?.rules.length
+        ? ' Apply the owner-confirmed project rules within your existing authority. The owner’s current direction takes precedence.'
+        : '') +
+      '\n' +
       JSON.stringify({ ...current, history }) +
       '\n\nUser message:\n' +
       run.body
+    if (instructions?.rules.length && !employeeDialogueInput.shape.prompt.safeParse(prompt).success)
+      throw new HttpError(422, 'project_required_context_too_large')
     const sealed = await withRuntimeModel(
       ctx.credentials,
       c,

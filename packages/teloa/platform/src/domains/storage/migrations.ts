@@ -1037,6 +1037,17 @@ const migrations = [
     body text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY(project_id,version), UNIQUE(project_id,request_id)
   );`,
+  `CREATE TABLE project_rules (
+     id uuid PRIMARY KEY, project_id uuid NOT NULL REFERENCES projects,
+     topic text NOT NULL, topic_key text NOT NULL, version integer NOT NULL CHECK(version>0), active boolean NOT NULL
+   );
+   CREATE UNIQUE INDEX project_rules_active_topic ON project_rules(project_id,topic_key) WHERE active;
+   CREATE INDEX project_rules_directory ON project_rules(project_id,topic_key,id);
+   CREATE TABLE project_rule_versions (
+     rule_id uuid NOT NULL REFERENCES project_rules, version integer NOT NULL CHECK(version>0), body text,
+     author_id uuid NOT NULL REFERENCES deployment_users, request_id uuid NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(rule_id,version)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length
