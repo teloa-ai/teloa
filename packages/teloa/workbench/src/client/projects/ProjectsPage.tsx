@@ -20,7 +20,7 @@ import { setWorkbenchHash } from '../route-query.ts'
 import { MemoryPanel } from '../memory/MemoryPanel.tsx'
 import { ProjectMaterials } from './ProjectMaterials.tsx'
 import { ProjectTasks } from './ProjectTasks.tsx'
-import { ProjectForm } from './ProjectForm.tsx'
+import { ProjectEditor } from './ProjectEditor.tsx'
 import { ProjectCard } from './ProjectCard.tsx'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import css from './ProjectWorkspace.module.css'
@@ -44,6 +44,8 @@ export default function ProjectsPage({
     revision,
     true,
   )
+  const formKey =
+    'teloa:project-editor:' + scope + ':' + (route.id ?? 'new:' + (route.team ?? 'overview'))
   const { filters } = route
   const search = new URLSearchParams({ q: filters.query })
   if (filters.state) search.set('state', filters.state)
@@ -137,6 +139,20 @@ export default function ProjectsPage({
     ) : null
   return (
     <section className={css.workspace} aria-label={t('project.overview.title')}>
+      <ProjectEditor
+        key={formKey}
+        storageKey={formKey}
+        projectId={route.id}
+        initial={form && form !== 'new' && form.id === route.id ? form : null}
+        visible={form === 'new' ? !route.id : !!form && form.id === route.id}
+        revision={revision}
+        refresh={refresh}
+        close={() => setForm(null)}
+        saved={(id) => {
+          open(id)
+          refresh()
+        }}
+      />
       {route.id ? (
         !project ? (
           <RequestStatus error={detail.error} />
@@ -352,19 +368,6 @@ export default function ProjectsPage({
         </>
       )}
       {write.error && !confirm && <p role="alert">{write.error}</p>}
-      {form && (form === 'new' ? !route.id : form.id === route.id) && (
-        <ProjectForm
-          initial={form === 'new' ? null : form}
-          scope={scope}
-          revision={revision}
-          refresh={refresh}
-          close={() => setForm(null)}
-          saved={(id) => {
-            open(id)
-            refresh()
-          }}
-        />
-      )}
       {confirm && confirm.id === route.id && (
         <ContextDrawer
           title={t('project.archive')}

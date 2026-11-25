@@ -45,7 +45,8 @@
     "react-dom": "18.3.1",
     "shiki": "4.4.3",
     "simple-icons": "16.31.0",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "4.5.4"
   },
   "devDependencies": {
     "@types/katex": "0.16.8",

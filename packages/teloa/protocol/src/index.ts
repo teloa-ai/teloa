@@ -285,6 +285,8 @@ export {
   type ProjectMaterialItem,
   type ProjectMaterialChange,
   projectDefinition,
+  savedProject,
+  projectCommandReceipt,
   createProject,
   changeProject,
   assignProjectTask,

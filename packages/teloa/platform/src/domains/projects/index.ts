@@ -7,7 +7,7 @@ import {
   projectDirectoryQuery,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
-import { candidates, directory, projectDetail } from './store.ts'
+import { candidates, directory, projectDetail, readProjectCommand } from './store.ts'
 import { editProject, releaseLeader, startProject } from './settings.ts'
 
 import { registerProjectMaterials } from './materials.ts'
@@ -42,6 +42,13 @@ export const projectsPlugin = {
     ctx.http.route(ctx, 'GET', path + '/participants', async ({ request }) => {
       const owner = await ctx.identity.require(request)
       return { employees: await ctx.database.transaction((c) => candidates(c, owner)) }
+    })
+    ctx.http.route(ctx, 'GET', path + '/requests/:id', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      if (!z.uuid().safeParse(params.id).success)
+        throw new HttpError(404, 'project_receipt_not_found')
+      return ctx.database.transaction((c) => readProjectCommand(c, owner, params.id!))
     })
     ctx.http.route(ctx, 'POST', path, async ({ request }) => {
       const owner = await ctx.identity.require(request),

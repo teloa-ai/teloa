@@ -6,7 +6,8 @@ import { openDialog } from '../dialog-focus.ts'
 import { useRequiredFieldFeedback } from '../use-required-field-feedback.ts'
 import { useDialogDismiss } from '../use-dialog-dismiss.ts'
 import { useBusinessRead } from '../business/read.tsx'
-import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { openProjectDraft, type ProjectEditorDraft } from './editor-draft.ts'
+import { ProjectEditReview } from './ProjectEditReview.tsx'
 import feedbackCss from '../form-feedback.module.css'
 import css from './ProjectWorkspace.module.css'
 
@@ -25,41 +26,39 @@ function descriptionTitle(value: string) {
     .slice(0, 120)
     .replace(/[\uD800-\uDBFF]$/, '')
 }
-function initialFields(p: ProjectDetail | null): ProjectFields {
-  return {
-    title: p?.title ?? '',
-    goal: p?.goal ?? '',
-    scope: p?.scope ?? '',
-    acceptance: p?.acceptance ?? '',
-    dueDate: p?.dueDate ?? null,
-    employeeIds: p?.members.map((m) => m.id).sort() ?? [],
-    leaderId: p?.leaderId ?? null,
-  }
-}
 export function ProjectForm({
   initial,
-  scope,
+  stored,
+  persist,
+  busy,
+  error,
   revision,
-  refresh,
   close,
-  saved,
+  save,
 }: {
   initial: ProjectDetail | null
-  scope: string
+  stored: ProjectEditorDraft | null
+  persist: (draft: ProjectEditorDraft) => boolean
+  busy: boolean
+  error: string
   revision: number
-  refresh: () => void
   close: () => void
-  saved: (id: string) => void
+  save: (draft: ProjectEditorDraft) => Promise<void>
 }) {
   const { t } = useI18n(),
     dialog = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLInputElement>(null),
     description = useRef<HTMLTextAreaElement>(null)
-  const [base, setBase] = useState(initial),
-    [fields, setFields] = useState(() => initialFields(initial)),
-    [titleEdited, editTitle] = useState(!!initial?.title)
-  const write = useWorkbenchWrite(scope, 'project'),
-    dismiss = useDialogDismiss(close, !write.busy)
+  const [draft, setDraft] = useState(() => stored ?? openProjectDraft(initial))
+  const { base, fields, titleEdited } = draft
+  const dismiss = useDialogDismiss(close, !busy)
+  function update(next: ProjectEditorDraft) {
+    setDraft(next)
+    persist(next)
+  }
+  function setFields(fields: ProjectFields, manualTitle = titleEdited) {
+    update({ ...draft, fields, titleEdited: manualTitle })
+  }
   useEffect(() => openDialog(dialog.current, initial ? input.current : description.current), [])
   const latest = useBusinessRead<ProjectDetail>(
     initial ? '/api/projects/' + initial.id : null,
@@ -79,40 +78,10 @@ export function ProjectForm({
       ref: description,
     },
   })
-  useEffect(() => {
-    if (write.status === 409) refresh()
-  }, [write.status, refresh])
   const conflict =
     base && latest.data && base.revision !== latest.data.revision ? latest.data : undefined
-  function rebase(next: ProjectDetail) {
-    const before = initialFields(base),
-      current = initialFields(next),
-      draft = { ...current }
-    for (const key of [
-      'title',
-      'goal',
-      'scope',
-      'acceptance',
-      'dueDate',
-      'leaderId',
-      'employeeIds',
-    ] as const) {
-      if (JSON.stringify(before[key]) !== JSON.stringify(fields[key]))
-        Object.assign(draft, { [key]: fields[key] })
-    }
-    if (draft.leaderId && !draft.employeeIds.includes(draft.leaderId)) draft.leaderId = null
-    setBase(next)
-    setFields(draft)
-  }
-  async function save(form: HTMLFormElement) {
-    if (write.busy || conflict || !feedback.validate(form)) return
-    const receipt = base
-      ? await write.send<{ id: string }>('/api/projects/' + base.id + '/changes', {
-          expectedRevision: base.revision,
-          change: { kind: 'settings', fields },
-        })
-      : await write.send<{ id: string }>('/api/projects', { fields })
-    if (receipt) saved(receipt.id)
+  function submit(form: HTMLFormElement) {
+    if (!busy && !conflict && feedback.validate(form)) void save(draft)
   }
   const title = t(initial ? 'project.edit' : 'project.create')
   const name = (
@@ -126,10 +95,9 @@ export function ProjectForm({
           required
           maxLength={160}
           value={fields.title}
-          disabled={write.busy}
+          disabled={busy}
           onChange={(e) => {
-            editTitle(true)
-            setFields({ ...fields, title: e.target.value })
+            setFields({ ...fields, title: e.target.value }, true)
             feedback.clear('title', e.target.value)
           }}
         />
@@ -148,7 +116,7 @@ export function ProjectForm({
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
-          void save(e.currentTarget)
+          submit(e.currentTarget)
         }}
       >
         <header>
@@ -156,7 +124,7 @@ export function ProjectForm({
           <button
             type="button"
             onClick={close}
-            disabled={write.busy}
+            disabled={busy}
             aria-label={t('project.dialog.close')}
           >
             <X size={16} />
@@ -177,7 +145,7 @@ export function ProjectForm({
                 maxLength={8000}
                 value={fields.goal}
                 placeholder={!initial ? t('project.create.example') : undefined}
-                disabled={write.busy}
+                disabled={busy}
                 onChange={(e) => {
                   const goal = e.target.value
                   setFields({
@@ -200,6 +168,7 @@ export function ProjectForm({
             {t('project.dueDate')}
             <input
               type="date"
+              disabled={busy}
               value={fields.dueDate ?? ''}
               onChange={(e) => setFields({ ...fields, dueDate: e.target.value || null })}
             />
@@ -212,6 +181,7 @@ export function ProjectForm({
               {t('project.staffing.scope')}
               <textarea
                 value={fields.scope}
+                disabled={busy}
                 maxLength={4000}
                 onChange={(e) => setFields({ ...fields, scope: e.target.value })}
               />
@@ -220,12 +190,13 @@ export function ProjectForm({
               {t('project.staffing.criteria')}
               <textarea
                 value={fields.acceptance}
+                disabled={busy}
                 maxLength={4000}
                 onChange={(e) => setFields({ ...fields, acceptance: e.target.value })}
               />
             </label>
           </details>
-          <fieldset>
+          <fieldset disabled={busy}>
             <legend>{t('collaboration.form.selectMembers')}</legend>
             {people.data?.employees.map((m) => (
               <label className={css.check} key={m.id}>
@@ -253,6 +224,7 @@ export function ProjectForm({
             {t('project.staffing.chooseLeader')}
             <select
               value={fields.leaderId ?? ''}
+              disabled={busy}
               onChange={(e) => setFields({ ...fields, leaderId: e.target.value || null })}
             >
               <option value="">{t('project.staffing.auto')}</option>
@@ -269,47 +241,26 @@ export function ProjectForm({
             </select>
           </label>
           {conflict && (
-            <section className={css.notice} role="alert">
-              <strong>
-                {t('project.staffing.saved')} · {conflict.revision}
-              </strong>
-              <p>{conflict.title}</p>
-              <p>{conflict.goal}</p>
-              <p>
-                {[
-                  conflict.scope,
-                  conflict.acceptance,
-                  conflict.dueDate,
-                  conflict.members
-                    .map(
-                      (m) =>
-                        m.teamName +
-                        ' · ' +
-                        m.name +
-                        (m.id === conflict.leaderId ? ' (' + t('project.owner') + ')' : ''),
-                    )
-                    .join(', '),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-              <button type="button" onClick={() => rebase(conflict)}>
-                {t('project.staffing.rebase')}
-              </button>
-            </section>
+            <ProjectEditReview
+              key={conflict.revision}
+              latest={conflict}
+              draft={draft}
+              people={people.data?.employees ?? []}
+              resume={update}
+            />
           )}
-          {write.error && !conflict && (
+          {error && !conflict && (
             <p role="alert" className={css.error}>
-              {write.error}
+              {error}
             </p>
           )}
         </div>
         <footer>
-          <button type="button" disabled={write.busy} onClick={close}>
+          <button type="button" disabled={busy} onClick={close}>
             {t('task.form.cancel')}
           </button>
-          <button type="submit" className={css.primary} disabled={write.busy || !!conflict}>
-            {t(write.busy ? 'task.form.saving' : initial ? 'project.save' : 'project.create')}
+          <button type="submit" className={css.primary} disabled={busy || !!conflict}>
+            {t(busy ? 'task.form.saving' : initial ? 'project.save' : 'project.create')}
           </button>
         </footer>
       </form>

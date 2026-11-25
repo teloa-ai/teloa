@@ -8,6 +8,7 @@ import type {
   ProjectDirectory,
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import { projectCommandReceipt } from '@teloa/protocol'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
@@ -139,6 +140,16 @@ export async function commitProjectRequest<T>(
     [owner.workspace.id, requestId, projectId, digest, JSON.stringify(receipt)],
   )
   return receipt
+}
+export async function readProjectCommand(client: PoolClient, owner: TeamScope, requestId: string) {
+  const { rows } = await client.query(
+    `SELECT r.request_id AS "requestId", r.digest, p.id, r.receipt->'revision' AS revision
+       FROM project_requests r JOIN projects p ON p.id=r.project_id AND p.workspace_id=r.workspace_id
+       WHERE r.workspace_id=$1 AND p.owner_id=$2 AND r.request_id=$3 AND r.receipt->>'id'=p.id::text`,
+    [owner.workspace.id, owner.userId, requestId],
+  )
+  if (!rows[0]) throw new HttpError(404, 'project_receipt_not_found')
+  return projectCommandReceipt.parse(rows[0])
 }
 export async function recordChange(
   client: PoolClient,

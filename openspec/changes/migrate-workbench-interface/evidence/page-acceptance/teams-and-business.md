@@ -4,7 +4,7 @@
 
 ## 团队与项目
 
-- [T01 项目目录与归档](../../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t01)。从不同入口回到同一项目，两个浏览器同时改项目时保留冲突草稿。 [项目目录及冲突](../../../../../tests/community/project-directory-browser.test.mjs) · [成员和负责人](../../../../../tests/community/project-members.test.mjs)
+- [T01 项目目录与归档](../../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t01)。从不同入口回到同一项目，两个浏览器同时改项目时保留冲突草稿。 [分入口草稿、逐项冲突和原项目回执](../project-directory.md#关闭刷新和找回原项目) · [项目目录及冲突](../../../../../tests/community/project-directory-browser.test.mjs) · [成员和负责人](../../../../../tests/community/project-members.test.mjs)
 - [T02 项目详情](../../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t02)。从项目交办并查看原任务，移除负责人后待办交回本人。已验收成果的自动发布只投递给已确认接收方。 [项目交办](../../../../../tests/community/project-tasks.test.mjs) · [定稿发布与重试](../../../../../tests/community/project-publication-rules.test.mjs) · [项目固定版资料与撤回](../project-materials.md) · [项目对话与未发送的说明](../project-conversations.md)
 - [T03 团队目录与总览](../../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t03)。两支团队有各自的员工和资源，按员工筛选并返回保留位置。同名员工仍能回到原团队。 [总览与名册](../team-directory.md) · [跨页筛选](../../../../../tests/community/team-roster.test.mjs)
 - [T04 员工档案与职责](../../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t04)。姓名、职责版本与当前经办人一致，调整一位员工的职责不影响模板或同名员工。 [档案与固定版本](../employee-profiles.md) · [招募和选择团队](../employee-hiring.md) · [原电脑与邮箱入口](../employee-device-entries.md) · [按员工授权新增台账记录](../../../integrate-community-backend/verification/employee-record-entry.md)

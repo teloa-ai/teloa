@@ -107,7 +107,13 @@
     "diagnostics/DiagnosticDownloadButton.tsx"
   ],
   "C09": ["groups/replies/GroupReplyDraft.tsx", "groups/replies/ReplyReview.tsx"],
-  "T01": ["projects/ProjectsPage.tsx", "projects/ProjectCard.tsx", "projects/ProjectForm.tsx"],
+  "T01": [
+    "projects/ProjectsPage.tsx",
+    "projects/ProjectCard.tsx",
+    "projects/ProjectForm.tsx",
+    "projects/ProjectEditor.tsx",
+    "projects/ProjectEditReview.tsx"
+  ],
   "T02": [
     "projects/ProjectsPage.tsx",
     "projects/ProjectConversations.tsx",

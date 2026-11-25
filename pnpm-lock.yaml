@@ -1382,6 +1382,9 @@ importers:
       xlsx:
         specifier: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
         version: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+      zod:
+        specifier: 4.5.4
+        version: 4.5.4
     devDependencies:
       '@types/katex':
         specifier: 0.16.8
