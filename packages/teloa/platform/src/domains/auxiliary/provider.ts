@@ -1,3 +1,4 @@
+import { limitedJson } from '../http/index.ts'
 import { z } from 'zod'
 import {
   moneyAmount,
@@ -45,27 +46,7 @@ const usageShape = z.object({
   prompt_tokens_details: z.object({ cached_tokens: count.optional() }).nullish(),
   billed: moneyAmount.optional(),
 })
-async function limitedJson(response: Response): Promise<unknown> {
-  const reader = response.body?.getReader()
-  if (!reader) throw Error('empty_response')
-  const parts: Uint8Array[] = []
-  let size = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      size += value.length
-      if (size > 256 * 1024) {
-        await reader.cancel()
-        throw Error('response_too_large')
-      }
-      parts.push(value)
-    }
-    return JSON.parse(Buffer.concat(parts, size).toString('utf8'))
-  } finally {
-    reader.releaseLock()
-  }
-}
+
 function receipt(model: string | null, raw: unknown): ProviderReceipt {
   const u = usageShape.safeParse(raw)
   if (!u.success) return { ...noReceipt, actualModel: model }

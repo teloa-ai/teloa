@@ -1,0 +1,20 @@
+# S09 从语音设置选用 MiniMax 网页识别
+
+原语音设置的「识别来源」、MiniMax 密钥框和单独保存识别设置的操作已接入平台。密钥保存后，页面显示仍在使用的来源。用户明确选用云端后，录音面板会标明本次使用 MiniMax；取消保留原稿，完成后将识别文字放回发起对话的草稿。[识别位置和授权](../../../../docs/architecture/entrypoints/d3-voice-and-devices.md#录音在哪里识别d3-d01) · [设置步骤](../../../../docs/deployment/local-startup.md#选用-minimax-网页语音识别)
+
+| Firefox 视口 | 原语音设置                                                      | 新工作台的网页识别设置                                                         |
+| ------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| 1280 × 880   | [原控件](skeleton-screens/original-voice-providers-desktop.png) | [凭据已保存并已选用](skeleton-screens/current-minimax-recognition-desktop.png) |
+| 390 × 844    | [原控件](skeleton-screens/original-voice-providers-narrow.png)  | [窄屏设置](skeleton-screens/current-minimax-recognition-narrow.png)            |
+
+原图的播报、音色和条件面板在[原界面对照](optional-voice-and-device-interfaces.md)有各自的验收范围。新图取自在正式平台登记合成凭据并完成选用后的 Firefox 页面，密码框为空。
+
+## 接口与浏览器验收
+
+- 在空数据库里检查默认本地识别。匿名和员工身份不能修改配置。保存密钥只登记专用加密凭据，普通应用凭据列表和轮换接口无法使用该密钥。密钥更换或移除后，当前选择回到本地。
+- 凭据未保存、识别刚开始、已取消、录音格式不正确、缺少选用修订或修订过期时，受控服务收到的音频数均为 0。有效提交只包含语音文件、固定模型、返回格式与流选项。平台向固定地址发请求并拒绝重定向。[MiniMax 官方接口](https://platform.minimax.io/docs/api-reference/speech-to-text.md)
+- 受控服务在实际 HTTP 上接收 multipart 波形，返回合成文字。两个 Firefox 标签页验证录音中途切换来源，原输入保留，云端没有收到这一段。有效录音仅追加到原草稿，平台仍有 0 条已发送消息。供应商返回错误时，客户端收到通用错误。发出请求后才切换来源时，该请求返回的文字不会进入草稿。[数据库、HTTP 和 Firefox 用例](../../../../tests/community/minimax-recognition.test.mjs)
+
+本轮构建后串行运行 MiniMax 识别、条件设置、网页语音 API 和浏览器录音四个测试文件，9/9 通过，耗时 2 分 5 秒。Firefox 和 Android Chrome 的本地录音回归、本机固定版 SenseVoice 的合成语音识别均在其中。[本地转写](../../../../tests/community/web-voice.test.mjs) · [桌面和 Android 浏览器](../../../../tests/community/web-voice-browser.test.mjs)
+
+截至上述联验，MiniMax 供应商响应由受控服务返回，尚未向真实账户发送样本。已就一次合成音频的在线核验单独询问项目负责人。

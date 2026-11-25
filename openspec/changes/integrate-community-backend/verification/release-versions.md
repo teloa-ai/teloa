@@ -75,3 +75,7 @@
 从干净检出冻结安装依赖，用 `deploy/community/compose.yaml` 构建平台、Node 和 Worker 的正式镜像。`pnpm test:community --installers` 在本机 pnpm 和本机 Compose 上通过 2/2，耗时 2 分 46 秒。两份运行清单中的平台代码 SHA-256 都是 `371814b2b8bc3d4270c1f22d927271f8bef45b400bc5fb84602d671e6beff788`，工作台资源 SHA-256 都是 `3b1210a11c1ea0c49d41834cdfc68da8cb4a667d0a01ae960bea3968370d7736`。PostgreSQL 16.15，业务库版本 97，Node 日志库版本 3，DSH `0.2.1-rc.2`，Temporal Server 1.32.2。
 
 离线用例从空目录缓存、零团队的内网安装启动。示例有 3 条虚构记录，用同一份 1.1.0 正式包另建的团队有 0 条记录、0 个绑定。浏览器对外请求为 0。[正式安装用例](../../../../tests/community/release-versions.mjs) · [离线开箱](../../../../tests/community/example/release.mjs)
+
+## `ed16a403` 的两种安装与离线开箱
+
+干净工作树冻结安装并构建三个发行镜像后，本机 pnpm 和本机 Compose 的正式安装 2/2 通过，耗时 2 分 22 秒。平台代码摘要均为 `33ff97f366eafff8d5f204bec1e9660bc487ebc64aa48a5d6bd507084b9c6b5f`，工作台资源摘要均为 `3e07e1817ed02c5b5db7458f65942438df33a1c02dacec214aba80e6bd496371`，业务库版本 98，Node 日志库版本 3，Temporal Server 1.32.2。离线开箱呈现 3 条示例记录，另建正式团队的记录和绑定均为 0，浏览器对外请求为 0。[安装验收](../../../../tests/community/release-versions.mjs) · [离线开箱](../../../../tests/community/example/release.mjs)

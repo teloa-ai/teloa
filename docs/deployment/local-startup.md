@@ -41,3 +41,9 @@ pnpm community:team-environment --native ~/.teloa/community --team <team-id>
 | Compose   | `docker compose -f deploy/community/compose.yaml exec -T assistant node /opt/teloa/node/lib/cli.js prepare-voice` |
 
 在对话输入框点「语音输入」，或在悬浮助手点「语音留言」，完成录音后可在原对话输入框修改文字。浏览器通过 HTTPS 或本机 localhost、回环地址访问时可以请求麦克风权限。跨设备使用普通 HTTP 的用户可继续打字。[网页语音规则](../architecture/entrypoints/d3-voice-and-devices.md)
+
+## 选用 MiniMax 网页语音识别
+
+打开「设置 → 语音服务」，在「识别来源」中选择「MiniMax 云端」，填写 MiniMax 识别 API Key，点「保存识别凭据」。此时当前来源仍为本地。确认希望将新录音发给 MiniMax 后，再点「保存识别设置」。看到「当前使用 MiniMax 云端」后，从对话框开始录音，完成后可在原输入框核对文字。
+
+切回「SenseVoice 本机」并保存即可恢复本地识别。更换或移除密钥也会恢复本地选择。两个标签页选用的来源发生变化时，需要重新录音，已有文字草稿会保留。[D3 识别位置](../architecture/entrypoints/d3-voice-and-devices.md#录音在哪里识别d3-d01)

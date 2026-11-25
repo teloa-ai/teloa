@@ -1,3 +1,34 @@
+import { z } from 'zod'
+
+export const recognitionProvider = z.enum(['sensevoice-local', 'minimax'])
+export type RecognitionProvider = z.infer<typeof recognitionProvider>
+export interface RecognitionSettings {
+  provider: RecognitionProvider
+  revision: number
+  credentialConfigured: boolean
+}
+const revision = z.int().nonnegative()
+export const changeRecognition = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('select'), revision, provider: recognitionProvider }),
+  z.strictObject({
+    action: z.literal('save-key'),
+    revision,
+    value: z
+      .string()
+      .trim()
+      .min(1)
+      .max(8192)
+      .regex(/^[!-~]+$/u),
+  }),
+  z.strictObject({ action: z.literal('clear-key'), revision }),
+])
+export type ChangeRecognition = z.infer<typeof changeRecognition>
+export const voiceSelectionHeader = 'x-teloa-recognition'
+export const voiceTranscriptText = z
+  .string()
+  .max(4096)
+  .refine((text) => !/\p{Cc}/u.test(text.replace(/[\t\r\n]/gu, '')))
+
 /** Browser recordings use a bounded, uncompressed WAV. Duration and format are identical at both ends. */
 export const voiceSeconds = 15
 export const voiceBytes = 44 + 32000 * voiceSeconds

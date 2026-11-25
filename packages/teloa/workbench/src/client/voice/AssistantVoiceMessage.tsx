@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Mic, Square, X } from 'lucide-react'
-import { voiceSeconds } from '@teloa/protocol'
+import { voiceSeconds, voiceSelectionHeader, type RecognitionProvider } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { readDraft, saveDraft } from '../conversation/drafts.ts'
 import { teamRequest } from '../teams-client.ts'
@@ -39,6 +39,16 @@ const labels = {
     '请先在本部署的助手 Node 准备本地语音模型。你可以继续打字。',
     '請先在此部署的助手 Node 準備本地語音模型。你可以繼續打字。',
     'Prepare the local speech model on this deployment’s assistant Node. You can keep typing.',
+  ],
+  changed: [
+    '识别来源或凭据已更改，原草稿已保留。请重新开始录音。',
+    '識別來源或憑據已變更，原草稿已保留。請重新開始錄音。',
+    'The recognition source or credential changed. Your draft was preserved. Start a new recording.',
+  ],
+  cloud: [
+    '本次录音使用 MiniMax 云端识别。',
+    '本次錄音使用 MiniMax 雲端識別。',
+    'This recording uses MiniMax cloud recognition.',
   ],
   failed: [
     '语音识别暂不可用，原草稿保留。请重试或继续打字。',
@@ -109,6 +119,7 @@ export function AssistantVoiceMessage({
     setError(undefined)
     setState('cancelled')
   }
+  const [cloud, setCloud] = useState(false)
   const start = async () => {
     if (active) {
       setError('busy')
@@ -122,6 +133,7 @@ export function AssistantVoiceMessage({
     active = current.current = r
     const signal = r.controller.signal,
       live = () => current.current === r && !signal.aborted
+    setCloud(false)
     setState('preparing')
     setError(undefined)
     const finish = (phase: Phase, problem?: keyof typeof labels) => {
@@ -136,12 +148,17 @@ export function AssistantVoiceMessage({
         conversation ??
         (await teamRequest<{ id: string }>('/conversations/assistant', 'POST', {}, signal)).id
       const path = '/conversations/' + encodeURIComponent(id) + '/voice'
-      const status = await teamRequest<{ ready: boolean }>(path, 'GET', undefined, signal)
+      const status = await teamRequest<{
+        ready: boolean
+        selection: string
+        provider: RecognitionProvider
+      }>(path + '?capture=1', 'GET', undefined, signal)
       if (!live()) return
       if (!status.ready) {
         finish('idle', 'missing')
         return
       }
+      setCloud(status.provider === 'minimax')
       let rate = 0,
         samples = 0
       const complete = async () => {
@@ -162,7 +179,7 @@ export function AssistantVoiceMessage({
           try {
             const response = await fetch(path, {
               method: 'POST',
-              headers: { 'content-type': 'audio/wav' },
+              headers: { 'content-type': 'audio/wav', [voiceSelectionHeader]: status.selection },
               credentials: 'same-origin',
               cache: 'no-store',
               signal,
@@ -171,7 +188,14 @@ export function AssistantVoiceMessage({
             const result = await response.json()
             if (!live()) return
             if (!response.ok || result.conversationId !== id || typeof result.text !== 'string') {
-              finish('idle', result.error === 'speech_unprepared' ? 'missing' : 'failed')
+              finish(
+                'idle',
+                result.error === 'speech_selection_changed'
+                  ? 'changed'
+                  : result.error === 'speech_unprepared'
+                    ? 'missing'
+                    : 'failed',
+              )
               return
             }
             if (!result.text.trim()) {
@@ -242,6 +266,7 @@ export function AssistantVoiceMessage({
       {open && (
         <div className={css.message} role="group" aria-label={label('voice')}>
           <p role="status">{label(state)}</p>
+          {cloud && (state === 'recording' || state === 'transcribing') && <p>{label('cloud')}</p>}
           {error && <p role="alert">{label(error)}</p>}
           <div>
             {state === 'recording' ? (

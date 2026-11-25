@@ -35,11 +35,30 @@ export class PlatformCredentials {
   async addWebhookKey(client: PoolClient, scope: TeamScope, id: string, value: string) {
     return (await this.store(client, scope, { name: id, value }, 'caller-webhook')).id as string
   }
+  async replaceSpeechKey(client: PoolClient, scope: TeamScope, old: string | null, value?: string) {
+    if (old)
+      await client.query(
+        "UPDATE platform_credentials SET revoked_at=clock_timestamp(),updated_at=now(),version=version+1 WHERE id=$1 AND workspace_id=$2 AND purpose='speech-recognition' AND revoked_at IS NULL",
+        [old, scope.workspace.id],
+      )
+    return value
+      ? ((await this.store(client, scope, { name: 'MiniMax ASR', value }, 'speech-recognition'))
+          .id as string)
+      : null
+  }
+  async useSpeechKey<T>(
+    client: PoolClient,
+    scope: TeamScope,
+    id: string,
+    perform: (value: string) => Promise<T>,
+  ) {
+    return this.openFor(client, scope, null, id, 'speech-recognition', perform)
+  }
   private async store(
     client: PoolClient,
     scope: TeamScope,
     input: { name: string; value: string; teamId?: string | null | undefined },
-    purpose: 'binding' | 'caller-webhook',
+    purpose: 'binding' | 'caller-webhook' | 'speech-recognition',
   ) {
     if (input.teamId) await requireFormalTeam(client, scope, input.teamId)
     const id = randomUUID(),

@@ -18,3 +18,5 @@
 2026-11-24，在 `bd2d60c3` 的同一套运行产物上，串起网页录音、两种 Node 连接方向、终端选段、群聊与员工侧聊，以及固定版 DSH 的空工具问答，七个测试文件共 10/10 通过，跳过 0。Firefox 和 Android Chrome 都实际录入、改写并取消。识别完成和用户取消后，Node 的录音缓冲区均已清空。六个标签页共享对话流，慢终端期间仍能办理批准。群消息的选段只送到本人的私人助手，员工一对一的选段回原团队环境。另跑助手小窗与群讨论的五项浏览器用例，5/5 通过，其中小窗在十种工作台语言下均可打开。[小窗实测](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#助手小窗与群附件的鼠标按下位置) · [群侧聊](../../../../tests/community/group-side-chat.test.mjs) · [员工侧聊](../../../../tests/community/employee-side-chat.test.mjs)
 
 以上覆盖本批默认的本地语音入口。外部识别供应商仍待选择。
+
+2026-11-25，项目负责人选定 MiniMax 后，已复验从设置选用到原对话草稿的交付路径。[可选 MiniMax 识别](../../migrate-workbench-interface/evidence/minimax-recognition.md)

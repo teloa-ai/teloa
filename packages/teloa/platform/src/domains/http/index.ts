@@ -42,6 +42,28 @@ export async function jsonBody(
   throw new HttpError(400, 'invalid_json')
 }
 
+export async function limitedJson(response: Response): Promise<unknown> {
+  const reader = response.body?.getReader()
+  if (!reader) throw Error('empty_response')
+  const parts: Uint8Array[] = []
+  let size = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.length
+      if (size > 256 * 1024) {
+        await reader.cancel()
+        throw Error('response_too_large')
+      }
+      parts.push(value)
+    }
+    return JSON.parse(Buffer.concat(parts, size).toString('utf8'))
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 export class Router {
   private readonly routes = new Map<string, { method: string; pattern: RegExp; handler: Handler }>()
   private readonly upgrades = new Map<

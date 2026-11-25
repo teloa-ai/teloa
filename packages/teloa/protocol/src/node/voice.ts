@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { canonicalJson } from './operation.ts'
 import { sha256 } from './files.ts'
 import type { Binding } from './wire.ts'
-import { voiceBytes } from '../workbench/voice.ts'
+import { voiceBytes, voiceTranscriptText } from '../workbench/voice.ts'
 
 export const speechCapability = 'local-speech-v1'
 export const speechLifetime = 90_000
@@ -33,10 +33,7 @@ const state = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('unavailable') }),
   z.strictObject({
     status: z.literal('transcribed'),
-    text: z
-      .string()
-      .max(4096)
-      .refine((text) => !/\p{Cc}/u.test(text.replace(/[\t\r\n]/gu, ''))),
+    text: voiceTranscriptText,
   }),
 ])
 export const speechReply = z.strictObject({

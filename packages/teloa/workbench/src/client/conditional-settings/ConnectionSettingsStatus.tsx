@@ -3,6 +3,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { optionalConnectionSections, type OptionalConnectionSection } from '../settings-route.ts'
 import page from '../AutoDreamSettingsPage.module.css'
 import channel from './ImChannelsSettingsPage.module.css'
+import { WebRecognitionSettings } from './WebRecognitionSettings.tsx'
 
 export function ConnectionSettingsStatus({ section }: { section: OptionalConnectionSection }) {
   const { t } = useI18n()
@@ -19,6 +20,7 @@ export function ConnectionSettingsStatus({ section }: { section: OptionalConnect
   return (
     <section className={page.page} aria-label={t(title)}>
       <h2>{t(title)}</h2>
+      {section === 'teloa-voice-service' && <WebRecognitionSettings />}
       {section === 'teloa-hardware-devices' ? (
         <div className={page.missing} role="status">
           <TriangleAlert size={14} aria-hidden="true" />

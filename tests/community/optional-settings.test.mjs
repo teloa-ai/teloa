@@ -129,7 +129,7 @@ test(
 )
 
 test(
-  'an ordinary platform session with no device or speech provider keeps their conditional settings closed',
+  'a fresh platform exposes local dictation settings and keeps unconfigured devices, calls and channels inactive',
   { timeout: 90000 },
   async (t) => {
     const f = await protocolFixture(t, { pairAssistant: false })
@@ -164,7 +164,14 @@ test(
       await page.reload()
       await page.locator('#settings-entry-' + id + '[aria-current="page"]').waitFor()
       await region.getByText(status, { exact: true }).waitFor()
-      assert.equal(await region.locator('input,select,button').count(), 0)
+      if (id === 'teloa-voice-service') {
+        await region.getByRole('combobox', { name: '识别来源' }).waitFor()
+        assert.equal(
+          await region.getByRole('combobox', { name: '识别来源' }).inputValue(),
+          'sensevoice-local',
+        )
+        assert.equal(await region.locator('input,button').count(), 0)
+      } else assert.equal(await region.locator('input,select,button').count(), 0)
     }
     await page.locator('#settings-entry-plugins').click()
     await page.getByRole('region', { name: '组件状态' }).waitFor()

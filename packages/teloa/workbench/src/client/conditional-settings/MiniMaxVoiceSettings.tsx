@@ -1,3 +1,4 @@
+import { RecognitionSourcePicker } from './RecognitionSourcePicker.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n/provider.tsx'
 import { subscribeSettingsPanelVisible } from './settings-visibility.ts'
@@ -340,20 +341,16 @@ export function MiniMaxVoiceSettings({
               </p>
             </div>
             <div className={css.rowControl}>
-              <select
-                aria-label={copy('asrProvider')}
-                value={asrProviderId ?? ''}
+              <RecognitionSourcePicker
+                value={asrProviderId}
                 disabled={saving || !status}
-                onChange={(event) => {
+                change={(provider) => {
                   stop()
-                  setAsrSelection(event.target.value as SpeechRecognitionProviderId)
+                  setAsrSelection(provider)
                   setSaved(undefined)
                   setError(false)
                 }}
-              >
-                <option value="minimax">{copy('asrCloud')}</option>
-                <option value="sensevoice-local">{copy('asrLocal')}</option>
-              </select>
+              />
               {asrDirty && (
                 <button type="submit" disabled={saving || !status}>
                   {copy('saveAsrSettings')}
