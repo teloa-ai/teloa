@@ -263,6 +263,11 @@ test(
     await sheet.getByRole('button', { name: '预览导出清单' }).click()
     const preview = await (await previewed).json()
     assert.equal(new Set(preview.resources.map((r) => r.kind)).size, 12)
+    await sheet.getByText('提交官方审核', { exact: true }).click()
+    assert.equal(
+      await sheet.getByRole('link', { name: '查看官方投稿指南' }).getAttribute('href'),
+      'https://github.com/teloa-ai/marketplace/blob/main/CONTRIBUTING.md',
+    )
     assert.equal(preview.resources.length, team.resources.length + 1)
     await sheet.getByRole('option', { name: /附带的操作说明/ }).click()
     await sheet.locator('summary').filter({ hasText: '查看定义和依赖' }).click()

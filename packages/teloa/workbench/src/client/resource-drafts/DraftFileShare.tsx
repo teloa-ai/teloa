@@ -1,31 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
-import { versionKey, type DraftFilePreview, type ResourceRef } from '@teloa/protocol'
+import {
+  versionKey,
+  type DraftFilePreview,
+  type ResourceDraft,
+  type ResourceRef,
+} from '@teloa/protocol'
 import { TemplateShareDrawer } from './TemplateShareDrawer.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { downloadReviewedPackage, exportErrorText } from '../download-reviewed-package.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
+import { OfficialSubmission } from '../market-preparation/OfficialSubmission.tsx'
 import { TemplateShareCard } from './TemplateShareCard.tsx'
 import { definitions } from './Preview.tsx'
 import css from './TemplateShareDrawer.module.css'
 
-export function DraftFileShare({
-  id,
-  revision,
-  close,
-}: {
-  id: string
-  revision: number
-  close: () => void
-}) {
+export function DraftFileShare({ id, close }: { id: string; close: () => void }) {
   const { t } = useI18n()
-  const root = '/api/resource-drafts/' + id + '/editions/' + revision
-  const { data, error: readError } = useBusinessRead<{
-    document: string
-    title: string
-    revision: number
-  }>(root)
+  const draft = '/api/resource-drafts/' + id
+  // Opening the drawer reads one current edition even if the editor missed a workbench event.
+  const { data, error: readError } = useBusinessRead<ResourceDraft>(draft)
   const document = data?.document
   const resources = useMemo(() => (document ? definitions(document) : []), [document])
   const [selected, choose] = useState<ResourceRef[]>([])
@@ -43,7 +38,8 @@ export function DraftFileShare({
     setSaved(false)
   }
   async function run(download: boolean) {
-    if (active.current || !selected.length || (download && !preview)) return
+    if (!data || active.current || !selected.length || (download && !preview)) return
+    const root = draft + '/editions/' + data.revision
     const cancel = new AbortController()
     active.current = cancel
     setBusy(true)
@@ -83,10 +79,12 @@ export function DraftFileShare({
     <TemplateShareDrawer open title={t('templateShare.previewShare')} close={close}>
       {!data ? (
         <RequestStatus error={readError} />
+      ) : data.status !== 'draft' ? (
+        <p role="alert">{t('templateShare.inspectionStale')}</p>
       ) : (
         <>
           <p className={css.note}>
-            {data.title} · {t('resourceDraft.reviewedVersion')} v{revision}
+            {data.title} · {t('resourceDraft.reviewedVersion')} v{data.revision}
           </p>
           {resources.length ? (
             <fieldset className={css.composition} disabled={busy}>
@@ -179,6 +177,7 @@ export function DraftFileShare({
                   ) : null}
                 </div>
               </details>
+              <OfficialSubmission />
               {!!preview.missing.length && (
                 <section>
                   <h3>{t('templateShare.requirements')}</h3>

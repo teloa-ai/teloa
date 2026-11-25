@@ -93,7 +93,7 @@ export function Editor({
   const [local, setLocal] = useState<Editing | null>(() => recover(scope, draft.id)),
     [discard, setDiscard] = useState(false),
     [history, showHistory] = useState(false),
-    [share, setShare] = useState<number>(),
+    [share, setShare] = useState(false),
     [pane, setPane] = useState<'conversation' | 'preview'>('conversation')
   const adopted = useBusinessRead<TeamDetail>(
     draft.status === 'adopted' && draft.origin === 'employees' && draft.teamId
@@ -147,7 +147,7 @@ export function Editor({
           <button
             type="button"
             disabled={dirty || !resources.length}
-            onClick={() => setShare(draft.revision)}
+            onClick={() => setShare(true)}
           >
             {t('templateShare.previewShare')}
           </button>
@@ -161,14 +161,7 @@ export function Editor({
               : t('business.manual.editTab')}
         </span>
       </header>
-      {share !== undefined && (
-        <DraftFileShare
-          key={draft.id + ':' + share}
-          id={draft.id}
-          revision={share}
-          close={() => setShare(undefined)}
-        />
-      )}
+      {share && <DraftFileShare key={draft.id} id={draft.id} close={() => setShare(false)} />}
       {draft.status === 'adopted' && draft.teamId && (
         <p>
           <a href={'#business?team=' + draft.teamId}>{t('business.builder.open')}</a>

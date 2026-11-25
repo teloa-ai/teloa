@@ -4,6 +4,7 @@ import { downloadReviewedPackage, exportErrorText } from './download-reviewed-pa
 import { versionKey, type ExportMaterialOption, type TeamExportPreview } from '@teloa/protocol'
 import { teamRequest } from './teams-client.ts'
 import { RequestStatus, useBusinessRead } from './business/read.tsx'
+import { OfficialSubmission } from './market-preparation/OfficialSubmission.tsx'
 import { IndustryResourceBrowser } from './IndustryResourceBrowser.tsx'
 import { PackageRulePreview } from './work/handoffs/RuleDetails.tsx'
 import { PackagePresentations } from './presentation/Summary.tsx'
@@ -189,6 +190,7 @@ export function IndustryExport({ teamId }: { teamId: string }) {
           </p>
           <PackageRulePreview rules={preview.handoffs} />
           <PackagePresentations items={preview.presentations} resources={preview.resources} />
+          <OfficialSubmission />
           <IndustryResourceBrowser
             resources={preview.resources.map((r) => ({ ...r, id: versionKey(r) }))}
             status={(r) => r.version}

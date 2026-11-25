@@ -242,6 +242,39 @@ test(
     await modal.getByText(/verify-shift → .*shift-notes/).waitFor()
     const card = modal.locator('[data-draft-file-card]')
     await card.getByRole('heading', { name: '设备交接' }).waitFor()
+    const external = []
+    await session.route('https://github.com/**', async (route) => {
+      const request = route.request()
+      external.push({
+        url: request.url(),
+        method: request.method(),
+        body: request.postData(),
+        referer: await request.headerValue('referer'),
+      })
+      await route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><meta charset="utf-8"><h1>投稿指南测试页</h1>',
+      })
+    })
+    await modal.getByText('提交官方审核', { exact: true }).click()
+    const guide = modal.getByRole('link', { name: '查看官方投稿指南' })
+    assert.deepEqual(external, [])
+    const openGuide = session.waitForEvent('page')
+    await guide.click()
+    const tab = await openGuide
+    await tab.getByRole('heading', { name: '投稿指南测试页' }).waitFor()
+    assert.deepEqual(external, [
+      {
+        url: 'https://github.com/teloa-ai/marketplace/blob/main/CONTRIBUTING.md',
+        method: 'GET',
+        body: null,
+        referer: null,
+      },
+    ])
+    assert.equal(await tab.evaluate(() => globalThis.opener === null), true)
+    await tab.close()
+    assert.equal(await modal.getByText('审核中', { exact: true }).count(), 0)
+    await modal.getByText('提交官方审核', { exact: true }).click()
     if (process.env.TELOA_UI_EVIDENCE) {
       for (const [width, height, label] of [
         [1280, 880, 'desktop'],

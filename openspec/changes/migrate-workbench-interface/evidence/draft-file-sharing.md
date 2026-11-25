@@ -17,3 +17,9 @@
 - 接收方预览时团队数量不变，确认后只收到选中的技能与手册。另按正式团队导出流程导入含 12 类资源的团队包，核对接收团队的独立绑定。
 
 [草稿分享实测](../../../../tests/community/draft-file-sharing.test.mjs) · [正式团队导出](../../../../tests/community/team-export.test.mjs) · [草稿版本和采用](../../../../tests/community/resource-drafts.test.mjs) · [原起草入口](../../../../tests/community/resource-drafts-browser.test.mjs)
+
+## 查阅官方投稿入口
+
+2026-11-25，在已核对的草稿和正式团队文件清单中，展开原分享界面的「提交官方审核」可查看投稿指南。实际官方仓库接受作者为一个条目或一个版本提交的 Pull Request，作者可在该请求跟进审核。[官方目录规则](../../../../docs/architecture/modules/c10-distribution/official-catalog.md#社区作者怎样投稿) · [官方仓库贡献指南](https://github.com/teloa-ai/marketplace/blob/main/CONTRIBUTING.md)
+
+Firefox 在展开时记录到零次对外访问。点击指南后，在测试拦截的外部页签收到一次只含固定指南地址的 GET，无请求正文和来源地址，打开的页签无法访问原窗口。返回草稿仍显示「未发布」。网页在每次重新打开分享窗口时查询当前草稿；已打开的窗口继续校验自己核对过的固定版。三个相关测试文件共 6 项通过，耗时 38 秒。[草稿与打开指南](../../../../tests/community/draft-file-sharing.test.mjs) · [正式团队入口](../../../../tests/community/team-export.test.mjs)

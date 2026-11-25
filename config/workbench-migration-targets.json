@@ -281,7 +281,8 @@
     "applications/TemplateDraftPreview.tsx",
     "resource-drafts/DraftFileShare.tsx",
     "resource-drafts/TemplateShareCard.tsx",
-    "resource-drafts/TemplateShareDrawer.tsx"
+    "resource-drafts/TemplateShareDrawer.tsx",
+    "market-preparation/OfficialSubmission.tsx"
   ],
   "M06": [
     "market-preparation/IndustryUpdatePreview.tsx",
