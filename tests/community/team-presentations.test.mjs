@@ -313,15 +313,9 @@ test(
       await page.screenshot({
         path: join(process.env.TELOA_UI_EVIDENCE, 'current-team-presentation.png'),
       })
-    await page.route(
-      '**' + board,
-      async (route) => {
-        assert.ok((await route.fetch()).ok())
-        await route.abort()
-      },
-      { times: 1 },
-    )
+    const lost = f.dropNextResponse('PUT', board)
     await sheet.getByRole('button', { name: '确认应用到本团队' }).click()
+    assert.equal(await lost, 200)
     await sheet.getByText('已保存。', { exact: true }).waitFor()
     assert.deepEqual(
       (await f.json('GET', board + '/history')).editions.map((e) => e.revision),

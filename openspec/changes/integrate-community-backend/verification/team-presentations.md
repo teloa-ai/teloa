@@ -12,3 +12,5 @@
 | 浏览器两页先后编辑，确认成功后回执中断         | 后编辑者先查看另一页已保存的卡片，保留自己的输入，再核对生效前后两种显示。读回同一版本，历史只增加一次。手机宽度可设置数值筛选并确认。     |
 
 运行 `pnpm test:team-presentations` 构建社区版并联验平台接口和 Firefox。相邻回归使用 `node --test --test-concurrency=2 tests/community/business-data.test.mjs tests/community/team-export.test.mjs tests/community/handoff-rules.test.mjs tests/community/resource-drafts.test.mjs tests/community/team-example.test.mjs`，涵盖两类业务包、固定数据位置、权限、规则、草稿与跨部署导出。[工作台迁移记录](../../migrate-workbench-interface/verification.md#b05-已有团队的显示设置)
+
+2026-11-24 的联验一度在 Playwright 转发保存请求时收到连接重置，无法证明这次写入到了平台。现由测试 HTTP 服务等实际 PUT 办理完毕，再丢弃成功响应。Firefox 读回目标修订，数据库历史正好有初始版与两次已确认的修改。连同团队包、卡片布局、时间范围和数值统计，七个测试文件共 11/11 通过。[正式保存与回执丢失场景](../../../../tests/community/team-presentations.test.mjs)

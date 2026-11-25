@@ -78,6 +78,23 @@ export async function protocolFixture(
     api,
     json,
     pairing,
+    /** Drop the actual HTTP response after the handler has finished the selected request. */
+    dropNextResponse(method, path) {
+      return new Promise((resolve) => {
+        const intercept = (request, response) => {
+          if (request.method !== method || request.url !== path) return
+          server.off('request', intercept)
+          const end = response.end
+          response.end = function (...args) {
+            resolve(response.statusCode)
+            if (response.statusCode !== 200) return end.apply(this, args)
+            response.destroy()
+            return this
+          }
+        }
+        server.prependListener('request', intercept)
+      })
+    },
     closePeers(cb) {
       cleanup = cb
     },
