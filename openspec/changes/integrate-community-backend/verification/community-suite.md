@@ -344,3 +344,7 @@ node tests/community/example/release.mjs \
 ## `fe85def8` 的完整回归
 
 2026-11-25，在独立干净检出上冻结安装并运行 `pnpm test:community`。333 项全部通过，失败、取消和跳过均为 0，运行时间 29 分 26 秒。上次全量运行中失败的两项均通过，另核对了按住任务确认按钮期间页面重排和主动拖离按钮的行为。[社区测试入口](../../../../tests/community/run-suite.mjs) · [任务目录](../../../../tests/community/work-directory.test.mjs) · [外部员工的交付与验收](../../../../tests/community/external-employee-browser.test.mjs)
+
+## `badd5ce7` 的完整回归
+
+2026-11-25，独立检出冻结安装后运行 `pnpm test:community`，333 项中通过 332 项、失败 1 项，跳过和取消均为 0，用时 33 分 16 秒。失败出现在团队 MCP 连接页，断开连接后重新打开连接设置超时。后来在 Firefox 按住同一按钮时让真实工具清单刷新，稳定重现按钮随页面重排移走的现象。修正提交 `8e499390` 的定向复验通过，重新连接后原员工的工具授权仍为空。[复现和修正](../../migrate-workbench-interface/evidence/custom-mcp-applications.md) · [浏览器与平台测试](../../../../tests/community/custom-mcp-applications.test.mjs)
