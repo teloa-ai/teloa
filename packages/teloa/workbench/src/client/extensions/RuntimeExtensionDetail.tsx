@@ -2,6 +2,7 @@ import { Package } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { extensionArtifactMaxBytes, type TeamExtensionDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { ExtensionPermissionPanel } from './ExtensionPermissionPanel.tsx'
 import css from './TeamCapabilitiesPage.module.css'
 import list from './RealSkillInstallations.module.css'
 
@@ -124,9 +125,11 @@ function ExtensionFile({
 export function RuntimeExtensionDetail({
   item,
   manage,
+  session,
   reload,
 }: {
   item: TeamExtensionDetail
+  session: string
   manage?: string | undefined
   reload: () => void
 }) {
@@ -167,6 +170,13 @@ export function RuntimeExtensionDetail({
       <ExtensionFile
         key={item.id + ':' + item.versionId}
         item={item}
+        edit={!manage}
+        reload={reload}
+      />
+      <ExtensionPermissionPanel
+        key={session + ':' + item.team.id + ':' + item.id}
+        item={item}
+        session={session}
         edit={!manage}
         reload={reload}
       />

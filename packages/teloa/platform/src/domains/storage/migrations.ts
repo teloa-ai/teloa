@@ -1,4 +1,5 @@
 import { businessChangesSchema } from './business-changes.ts'
+import { extensionPermissionsSchema } from './extension-permissions.ts'
 import { applicationOAuthSchema } from './application-oauth.ts'
 import { employeeRecordEntrySchema } from './employee-record-entry.ts'
 import { localBusinessRecordsSchema } from './local-business-records.ts'
@@ -1013,6 +1014,7 @@ const migrations = [
     request_id uuid NOT NULL, digest text NOT NULL,
     conversation_id uuid NOT NULL REFERENCES conversations(id), PRIMARY KEY(workspace_id,owner_id,request_id)
    );`,
+  extensionPermissionsSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

@@ -8,45 +8,16 @@ import {
   type TeamExtension,
   type TeamExtensionDetail,
 } from '@teloa/protocol'
-import { contentDigest, type FileRef } from '@teloa/protocol/node'
+import { contentDigest } from '@teloa/protocol/node'
 import { publishResourceArtifact, readBinaryUpload, resourceFileState } from '../files/index.ts'
 import { HttpError } from '../http/index.ts'
+import { installedExtension, selectExtensions, type ExtensionRow } from './installations.ts'
+import {
+  extensionPermission,
+  mountExtensionPermissions,
+  requireExtensionPermit,
+} from './permissions.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
-
-type ExtensionRow = {
-  id: string
-  team_id: string
-  team_name: string
-  source: string
-  resource_key: string
-  version: string
-  digest: string
-  title: string
-  description: string
-  artifact: string
-  artifact_version: string
-  artifact_digest: string
-  version_id: string
-  file: FileRef | null
-  environment_id: string | null
-  node_id: string | null
-  origin: 'file' | 'official'
-  package_source: string
-  package_key: string
-  package_version: string
-}
-const select = `SELECT r.id,t.id AS team_id,t.name AS team_name,v.source,v.resource_key,v.version,v.digest,
-  v.definition->>'title' AS title,v.definition->>'description' AS description,
-  v.definition->'definition'->>'artifact' AS artifact,v.definition->'definition'->>'artifactVersion' AS artifact_version,
-  v.definition->'definition'->>'digest' AS artifact_digest,p.origin,p.source AS package_source,p.package_key,p.version AS package_version,
-  e.environment_id,n.node_id,v.id AS version_id,
-  CASE WHEN a.verified_at IS NOT NULL THEN jsonb_build_object('id',a.id,'digest',a.digest,'bytes',a.bytes) END AS file
-  FROM team_resources r JOIN visible_teams t ON t.id=r.team_id JOIN workspaces w ON w.id=t.workspace_id
-  JOIN team_versions v ON v.id=r.version_id JOIN team_preparations p ON p.id=r.preparation_id
-  LEFT JOIN team_resource_artifacts a ON a.resource_id=r.id AND a.version_id=v.id
-  LEFT JOIN team_environments e ON e.team_id=t.id LEFT JOIN node_bindings n
-    ON n.environment_id=e.environment_id AND n.team_id=t.id AND n.workspace_id=w.id AND n.owner_id=w.owner_id AND n.revoked_at IS NULL
-  WHERE t.workspace_id=$1 AND w.owner_id=$2 AND NOT t.is_example AND r.kind='extension'`
 
 function view(row: ExtensionRow, ctx: Context): TeamExtension {
   return {
@@ -99,6 +70,7 @@ async function detail(
   return {
     ...view(row, ctx),
     versionId: row.version_id,
+    permission: await extensionPermission(c, owner, row),
     file: await resourceFileState(ctx, row.file),
     description: row.description,
     preparedFrom: {
@@ -111,22 +83,13 @@ async function detail(
   }
 }
 
-async function installedExtension(
-  c: PoolClient,
-  owner: TeamScope,
-  team: string,
-  id: string,
-  lock = false,
-) {
-  await requireFormalTeam(c, owner, team)
-  const row = (
-    await c.query<ExtensionRow>(
-      select + ' AND t.id::text=$3 AND r.id::text=$4' + (lock ? ' FOR NO KEY UPDATE OF r' : ''),
-      [owner.workspace.id, owner.userId, team, id],
-    )
-  ).rows[0]
-  if (!row) throw new HttpError(404, 'team_extension_missing')
-  return row
+function bindExtensionPermission(ctx: Context) {
+  return requireExtensionPermit.bind(null, ctx)
+}
+declare module 'cordis' {
+  interface Context {
+    assertExtensionPermission: ReturnType<typeof bindExtensionPermission>
+  }
 }
 
 export const extensionsPlugin = {
@@ -138,6 +101,9 @@ export const extensionsPlugin = {
     nodes: { required: false },
   },
   apply(ctx: Context) {
+    const assertPermission = bindExtensionPermission(ctx)
+    ctx.set('assertExtensionPermission', assertPermission)
+    mountExtensionPermissions(ctx, ownerOf, assertPermission)
     const artifact = '/api/teams/:team/extensions/:id/versions/:version/artifacts/:digest'
     async function fixed(
       c: PoolClient,
@@ -191,7 +157,7 @@ export const extensionsPlugin = {
       return ctx.database.transaction(async (c) => {
         if (team !== null) await requireFormalTeam(c, owner, team)
         const { rows } = await c.query<ExtensionRow>(
-          select +
+          selectExtensions +
             ' AND ($3::text IS NULL OR t.id::text=$3) AND ($4::uuid IS NULL OR r.id>$4) ORDER BY r.id LIMIT 51',
           [owner.workspace.id, owner.userId, team, after],
         )

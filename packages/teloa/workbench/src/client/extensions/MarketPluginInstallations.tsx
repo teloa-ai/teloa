@@ -43,13 +43,16 @@ export function MarketPluginInstallations({
       notice: (n) => {
         if (
           n.type === 'reset' ||
-          (n.type === 'change' && n.change.kind === 'nodeAvailabilityChanged')
+          (n.type === 'change' &&
+            (n.change.kind === 'nodeAvailabilityChanged' ||
+              (n.change.kind === 'teamExtensionChanged' &&
+                (!selected || (n.change.resourceId === selected && n.change.teamId === team)))))
         )
           changed()
       },
     })
     return () => feed.close()
-  }, [owner])
+  }, [owner, selected, team])
   function link(values: Record<string, string | null>) {
     const next = new URLSearchParams(route)
     for (const [key, value] of Object.entries(values))
@@ -110,6 +113,7 @@ export function MarketPluginInstallations({
         detail.data ? (
           <RuntimeExtensionDetail
             item={detail.data}
+            session={owner.sessionId + ':' + owner.workspace.id}
             reload={() => refresh((n) => n + 1)}
             manage={
               page === 'market' ? extensionSettings(detail.data.team.id, detail.data.id) : undefined

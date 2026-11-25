@@ -38,6 +38,20 @@ export const extensionHostStatus = z
   )
 export type ExtensionHostStatus = z.infer<typeof extensionHostStatus>
 
+const extensionPermissionLevel = z.enum(['none', 'prepare', 'run'])
+export const extensionPermissionRequest = z.strictObject({
+  requestId: z.uuid(),
+  versionId: z.uuid(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  environmentId: z.uuid(),
+  nodeId: z.uuid(),
+  previousRevision: z.number().int().nonnegative().max(2147483646),
+  level: extensionPermissionLevel,
+})
+export type ExtensionPermissionRequest = z.infer<typeof extensionPermissionRequest>
+export type ExtensionPermission = Omit<ExtensionPermissionRequest, 'previousRevision'> & {
+  revision: number
+}
 export interface TeamExtension {
   id: string
   team: { id: string; name: string }
@@ -53,6 +67,7 @@ export interface TeamExtension {
 
 export interface TeamExtensionDetail extends TeamExtension {
   versionId: string
+  permission: ExtensionPermission | null
   file: { state: 'required' | 'verified' | 'damaged'; bytes: number | null }
   description: string
   preparedFrom: { origin: 'file' | 'official'; source: string; key: string; version: string }
