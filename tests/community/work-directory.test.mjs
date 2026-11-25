@@ -19,7 +19,8 @@ test(
   'original task and plan directories preserve team filters, pinned sources and deliberate catch-up with the Worker offline',
   { timeout: 120000 },
   async (t) => {
-    const { ctx, base, endpoint, json, api, closePeers } = await protocolFixture(t)
+    const { ctx, base, endpoint, json, api, closePeers, dropNextResponse } =
+      await protocolFixture(t)
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     let browser,
@@ -238,14 +239,40 @@ test(
       .locator('form')
       .filter({ has: page.getByRole('textbox', { name: /原因/ }) })
     await control.getByRole('textbox').fill('原工作台暂停操作。')
+    const controlPath = taskPath + '/' + receipt.taskId + '/control'
+    const controls = []
+    page.on('request', (request) => {
+      if (request.url() === base + controlPath && request.method() === 'POST')
+        controls.push(request.postDataJSON())
+    })
+    const pauseReceiptLost = dropNextResponse('POST', controlPath)
     await control.getByRole('button', { name: '暂停任务', exact: true }).click()
+    assert.equal(await pauseReceiptLost, 200)
     await until(
       () => json('GET', '/api/work/tasks/' + receipt.taskId),
       (r) => r.state === 'paused',
       'persisted with Worker offline',
     )
     await page.reload()
-    await detail.getByRole('button', { name: '继续任务', exact: true }).waitFor()
+    const checkPause = detail.getByRole('button', { name: '核对未完成请求', exact: true })
+    await checkPause.waitFor()
+    assert.equal(controls.length, 1)
+    await checkPause.click()
+    const resume = detail.getByRole('button', { name: '继续任务', exact: true })
+    await resume.waitFor()
+    assert.equal(controls.length, 2)
+    assert.deepEqual(controls[0], controls[1])
+    assert.deepEqual(
+      (
+        await ctx.database.pool.query(
+          "SELECT request_id AS id, note FROM work_delivery_requests WHERE task_id=$1 AND command='pause'",
+          [receipt.taskId],
+        )
+      ).rows,
+      [{ id: controls[0].requestId, note: '原工作台暂停操作。' }],
+    )
+    await page.reload()
+    await resume.waitFor()
     const taskFilters = new URLSearchParams({
       team: left.id,
       employee: one[0].employeeId,

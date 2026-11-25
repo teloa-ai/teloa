@@ -12,3 +12,5 @@
 测试沿用实际团队包导入、计划、任务、数据库及分页接口。没有启动 Worker 的场景还核对补办回执丢失后的原任务号和暂停结果。[浏览器及接口测试](../../../../tests/community/work-directory.test.mjs)
 
 运行 `node --test --test-concurrency=2 tests/community/{plan-handoffs,plan-schedule-summary,team-directory,team-roster,work-directory,workspace-search}.test.mjs`，6 个文件的 14 项通过。相邻用例同时覆盖团队名册的筛选、全局搜索的返回和撤回访问后的重新读取。
+
+在后续回归中，数据库已暂停任务，但重新载入发生在浏览器收到完整回执之前。此时页面按设计显示「核对未完成请求」。用中途截断的 HTTP 响应复验，重新载入本身未提交请求，本人点击核对后仍用原编号和原原因，数据库只有一条暂停记录。本人收回完整回执后再次刷新，可以直接「继续任务」。同组 6 个文件再次联跑，15/15 通过。[任务目录回执](../../../../tests/community/work-directory.test.mjs)
