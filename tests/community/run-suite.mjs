@@ -1,11 +1,17 @@
 import { spawnSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 const { values } = parseArgs({
-  options: { installers: { type: 'boolean' }, shard: { type: 'string' } },
+  options: {
+    installers: { type: 'boolean' },
+    shard: { type: 'string' },
+    'release-dir': { type: 'string' },
+  },
 })
+if (values['release-dir'] && !values.installers) throw Error('--release-dir requires --installers')
 const here = new URL('./', import.meta.url)
 const all = readdirSync(here, { withFileTypes: true })
   .filter((entry) => entry.isFile() && entry.name.endsWith('.test.mjs'))
@@ -26,9 +32,14 @@ const result = spawnSync(
     '--test-reporter=tap',
     '--test-concurrency=' + (values.installers ? 1 : 2),
     ...(values.shard ? ['--test-shard=' + values.shard] : []),
-    ...files.map((name) => 'tests/community/' + name),
+    ...files.map((name) => fileURLToPath(new URL(name, here))),
   ],
-  { cwd: fileURLToPath(new URL('../../', here)), stdio: 'inherit' },
+  {
+    cwd: values['release-dir']
+      ? resolve(values['release-dir'])
+      : fileURLToPath(new URL('../../', here)),
+    stdio: 'inherit',
+  },
 )
 if (result.error) throw result.error
 if (result.signal) console.error('Community tests interrupted by ' + result.signal)

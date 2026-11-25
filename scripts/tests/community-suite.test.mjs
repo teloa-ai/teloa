@@ -40,6 +40,18 @@ test('the community suite discovers new files once across shards and keeps packa
   assert.ok(one.length && two.length)
   assert.deepEqual([...one, ...two].sort(), ['archive', 'memory', 'newly-added'])
   assert.deepEqual(release.sort(), ['native-installation', 'personal-node-compose'])
+  const unpacked = join(root, 'extracted source')
+  await mkdir(unpacked)
+  await writeFile(join(unpacked, 'release-manifest.json'), '{}')
+  await writeFile(
+    join(directory, 'native-installation.test.mjs'),
+    "import {test} from 'node:test'\nimport {readFileSync} from 'node:fs'\ntest('unpacked',()=>JSON.parse(readFileSync('release-manifest.json')))",
+  )
+  assert.deepEqual((await names('--installers', '--release-dir', unpacked)).sort(), [
+    'personal-node-compose',
+    'unpacked',
+  ])
+  await assert.rejects(names('--release-dir', unpacked), /requires --installers/)
   await writeFile(
     join(directory, 'newly-added.test.mjs'),
     "import {test} from 'node:test'\ntest('broken',()=>{throw Error('changed behavior')})",

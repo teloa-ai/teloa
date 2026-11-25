@@ -19,6 +19,8 @@ docker compose -f deploy/community/compose.yaml build platform node-identity wor
 pnpm test:community --installers
 ```
 
+验收源码包时，先在解压目录用冻结锁安装并构建，再从开发检出运行 `node tests/community/run-suite.mjs --installers --release-dir /path/to/unpacked`。两个用例从解压目录启动程序；浏览器、固定样例和检查清单由测试检出提供。CI 从同一份源码包构建三个镜像。[制作与安装](../../../../docs/deployment/release-versions.md)
+
 同一检出中，等上面两个正式安装用例结束，再运行常规回归。本机安装第一次从 `pnpm community:start` 进入正常构建，Vite 会重写当前工作台的 `dist/assets`。常规回归中的浏览器正在从该目录读页面。并行跑两组时，为每组使用独立的检出、依赖目录和构建产物。CI 的安装和常规分片已经分别检出。[安装用例的首次启动](../../../../tests/community/native-installation.test.mjs) · [本机启动时的构建](../../../../deploy/community/native.mjs)
 
 Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和模型账号后的 Node 协议检查、Temporal 历史重放各有独立入口。CI 保留这些检查。Android 真机及本地语音模型的专用用例按各自的设备和模型条件执行，TAP 结果会列出跳过数。读屏、真实模型调用和发布组合仍以对应专项的实际记录为准。[重放与恢复](../../../../docs/architecture/foundation/a7-refactor-plan/release.md) · [手机实测](../../migrate-workbench-interface/evidence/daily-work-accessibility.md)

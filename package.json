@@ -45,6 +45,7 @@
     "community:check-tool-isolation": "node deploy/community/check-tool-isolation.mjs",
     "community:recovery": "node deploy/community/recovery.mjs",
     "community:versions": "node deploy/community/release-versions.mjs",
+    "community:pack": "node scripts/release/community-package.mjs",
     "test:community": "pnpm build:community-native && node tests/community/run-suite.mjs",
     "test:community-extension-host": "pnpm --filter @teloa/tool-executor... --filter @teloa/platform... --filter @teloa/node... build && node --test tests/community/extensions/isolated-host.test.mjs",
     "test:community-recovery": "node tests/community/recovery/acceptance.mjs",

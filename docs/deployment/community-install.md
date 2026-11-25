@@ -1,0 +1,33 @@
+# 安装 Teloa 社区版
+
+解压源码包，进入含有 `release-manifest.json` 的目录。清单列出这份包的 Git 提交、组件版本、依赖锁和随附团队目录的 SHA-256。首次构建需要能取得锁定的依赖和 Docker 镜像；已备好依赖缓存与镜像时可以离线使用。包内自带正式安全运营团队和虚构示例数据。
+
+## 在个人电脑上启动
+
+准备 Node.js 24、pnpm 11.7.0 和本机 Docker。在解压目录执行以下命令，将最后一个路径换成希望助手使用的项目目录。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm community:start --workspace /path/to/project
+```
+
+个人助手使用当前系统账号。它能使用该账号可读写的文件、凭据和已有 Docker 权限。业务团队各自使用独立的工作容器。
+
+打开启动终端显示的工作台地址。在另一个终端进入同一解压目录，执行 `pnpm community:setup-code`，使用显示的一次性初始化码设置密码。以后用设置的密码登录。通过 `--state` 选择安装目录时，启动与取码使用同一目录。
+
+## 用 Compose 启动
+
+准备 Docker 和 Compose，在解压目录启动服务，再读取初始化码。
+
+```sh
+docker compose -f deploy/community/compose.yaml up -d --build
+docker compose -f deploy/community/compose.yaml exec -T platform node lib/server.js setup-code
+```
+
+默认在本机打开 `http://127.0.0.1:3000`。助手使用自己的工作容器。通过工作台选择随附示例，或从同一份包添加正式团队。正式团队初始没有业务记录和账号绑定。
+
+## 开始办理工作
+
+在工作台设置中配置模型。在团队详情复制新团队的编号。本机 pnpm 安装可从解压目录运行 `pnpm community:team-environment --native ~/.teloa/community --team <team-id>`。Compose 安装可在装有 Node.js 24 的宿主机运行 `node deploy/community/prepare-team-environment.mjs --team <team-id>`；使用自定义 Compose 项目名时追加 `--project <name>`。
+
+首次使用本地语音前，本机 pnpm 安装执行 `pnpm community:prepare-voice`。Compose 安装执行 `docker compose -f deploy/community/compose.yaml exec -T assistant node /opt/teloa/node/lib/cli.js prepare-voice`。准备命令会校验下载的模型，后续转写可以在本地完成。

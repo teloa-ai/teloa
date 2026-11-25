@@ -88,7 +88,7 @@ jobs:
       - name: Match the pinned workbench sources to the independent browser build
         if: matrix.suite == 'checks'
         run: |
-          node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/community-build-output.test.mjs scripts/tests/community-suite.test.mjs
+          node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/community-build-output.test.mjs scripts/tests/community-suite.test.mjs scripts/tests/community-source-package.test.mjs
           pnpm check:workbench-sources
       - name: Verify independent platform sessions and module lifecycle
         if: matrix.suite == 'checks'
@@ -158,12 +158,20 @@ jobs:
           docker compose -f deploy/community/compose.yaml pull initialize database temporal-schema temporal
           pnpm community:check-tool-isolation
           node --test packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs
-          docker compose -f deploy/community/compose.yaml build platform node-identity worker
+          pnpm community:pack --output "$RUNNER_TEMP/community-source.tar.gz"
+          mkdir "$RUNNER_TEMP/community-source"
+          tar -xzf "$RUNNER_TEMP/community-source.tar.gz" -C "$RUNNER_TEMP/community-source" --strip-components=1
+          (
+            cd "$RUNNER_TEMP/community-source"
+            pnpm install --frozen-lockfile
+            pnpm build:community-native
+            docker compose -f deploy/community/compose.yaml build platform node-identity worker
+          )
           pnpm test:background
           pnpm test:team-environments
           pnpm test:private-source
           node tests/community/example/release.mjs
-          node tests/community/run-suite.mjs --installers
+          node tests/community/run-suite.mjs --installers --release-dir "$RUNNER_TEMP/community-source"
           pnpm test:community-recovery
       - name: Configure Docker socket for isolated tests
         if: matrix.suite != 'bindings'
