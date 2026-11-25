@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
-import { clickDuringUpdate } from './pointer-fixture.mjs'
+import { clickDuringUpdate, pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
@@ -243,11 +243,62 @@ test(
       use: { mode: 'follow', searchable: false },
     })
     await owner.goto(base + '/#materials?id=' + allowed.documentId + '&version=2')
-    await owner.getByRole('button', { name: '编辑资料', exact: true }).click()
+    const edit = owner.getByRole('button', { name: '编辑资料', exact: true })
+    await owner.setViewportSize({ width: 390, height: 844 })
+    const heldEdit = await pressMouseOn(owner, edit)
+    try {
+      await owner.setViewportSize({ width: 1280, height: 800 })
+      await owner.waitForFunction(
+        ({ x, y }) =>
+          !globalThis.document
+            .elementFromPoint(x, y)
+            ?.closest('button')
+            ?.textContent?.includes('编辑资料'),
+        { x: heldEdit.x + heldEdit.width / 2, y: heldEdit.y + heldEdit.height / 2 },
+      )
+    } finally {
+      await owner.mouse.up()
+    }
+    const chooser = owner.getByRole('group', { name: '修改哪一份资料？' })
+    const pickTeam = chooser.getByRole('button', { name: ownerTeam.name, exact: true })
+    const currentTeamVersion = root + '/' + allowed.documentId + '/current'
+    const target = (url) => url.pathname === currentTeamVersion
+    async function leaveWhileReadingTarget(leave) {
+      const pending = Promise.withResolvers()
+      const holdTarget = async (route) => {
+        await pending.promise
+        await route.continue()
+      }
+      await owner.route(target, holdTarget)
+      try {
+        const reading = owner.waitForRequest((req) => target(new URL(req.url())))
+        await pickTeam.click()
+        const request = await reading
+        const aborted = owner.waitForEvent('requestfailed', (req) => req === request)
+        await leave()
+        pending.resolve()
+        await aborted
+        await chooser.waitFor({ state: 'hidden' })
+      } finally {
+        pending.resolve()
+        await owner.unroute(target, holdTarget)
+      }
+    }
+    await leaveWhileReadingTarget(() =>
+      chooser.getByRole('button', { name: '取消', exact: true }).click(),
+    )
+    assert.equal(new URL(owner.url()).hash, '#materials?id=' + allowed.documentId + '&version=2')
+    await edit.press('Enter')
+    await leaveWhileReadingTarget(() =>
+      owner.goto(base + '/#materials?id=' + hidden.documentId + '&version=1'),
+    )
     await owner
-      .getByRole('group', { name: '修改哪一份资料？' })
-      .getByRole('button', { name: ownerTeam.name, exact: true })
-      .click()
+      .locator('pre')
+      .getByText(/未共享的片段/)
+      .waitFor()
+    await owner.goBack()
+    await edit.press('Enter')
+    await pickTeam.click()
     await owner.getByRole('button', { name: '编辑团队版本' }).click()
     await owner.getByRole('tabpanel').locator('textarea').fill('团队独立稿。')
     await owner.getByRole('button', { name: '保存版本' }).click()

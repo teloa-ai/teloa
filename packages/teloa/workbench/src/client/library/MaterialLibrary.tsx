@@ -549,6 +549,7 @@ function OwnerMaterialLibrary({
                   )}
                   {body && versions.data?.head === body.version && (!tracked || fileState.data) && (
                     <MaterialEditTarget
+                      key={owner.sessionId + '/' + body.documentId + '/' + body.version}
                       edition={body}
                       editOriginal={() =>
                         fileState.data?.active ? sourceControls.current?.focus() : editBody()
