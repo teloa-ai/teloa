@@ -26,7 +26,8 @@ export function sampleProgramArchive({
   const files = {
     'SKILL.md': skillText,
     'teloa.skill-program.json': JSON.stringify(manifest),
-    'scripts/total.mjs': 'export default ({ first, second }) => ({ total: first + second })',
+    'scripts/total.mjs':
+      'const initial = await Promise.resolve(0); export default ({ first, second }) => ({ total: initial + first + second })',
     'scripts/stock.mjs':
       'export default (input, tools) => tools.callApplication("sample/inventory", "read", input)',
     'data/标签.txt': '合成样品',

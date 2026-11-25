@@ -19,3 +19,11 @@
 实际执行了 `pnpm install --frozen-lockfile --offline`、`pnpm build:community-native` 和 `pnpm community:check-tool-isolation`。并发隔离用例与社区构建输出回归联跑 2/2 通过。固定镜像已在本机就绪。本次 Docker 运行环境为 Linux arm64，CI 已加入相同入口。
 
 这次验收覆盖手动选择的 Docker 后端。工作台向员工派发具体受管程序、固定版本与授权的端到端核对，以及本地 MCP 的授权会话仍是 R07.3 的实施项。执行器的默认启动方式见[待确认事项](../design.md#团队技能采用的程序)。
+
+## 用团队固定版程序实际计算
+
+对[工作台核验所用的同一份 ZIP](../../migrate-workbench-interface/evidence/skill-program-permissions.md#在授权前查看真实程序声明)执行 `total`。Docker 内的 Node 加载了带顶层 `await` 的模块，输入 3 和 5 得到 8。数值溢出时返回“结果待核对”。改用其他摘要、把文件路径充作脚本名称时，请求被拒。执行器总是在回收容器之后交付结果。[固定版运行入口](../../../../packages/teloa/tool-executor/src/skill-program.ts)
+
+`stock` 通过应用调用接口读取合成库存，测试接收端收到一次带原调用号与序号的 `sample/inventory · read`。移除程序声明中的该项时，接收端没有收到请求。接收端处理期间撤权时，调用方没有收到过期结果，再次提交也没有第二次访问。[真实容器与应用接口夹具](../../../../tests/community/executor/skill-program.test.mjs)
+
+2026-11-25，构建和类型检查通过。执行 `node --test --test-concurrency=1 packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs tests/community/skill-program-permissions.test.mjs`，7/7 通过。此处的应用返回值来自测试接收端。员工派活和平台批准分别按各自入口验收。
