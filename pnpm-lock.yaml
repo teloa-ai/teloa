@@ -1190,6 +1190,9 @@ importers:
       pg:
         specifier: 8.23.0
         version: 8.23.0
+      sharp:
+        specifier: 0.35.5
+        version: 0.35.5(@types/node@24.0.0)
       ws:
         specifier: 8.21.3
         version: 8.21.3

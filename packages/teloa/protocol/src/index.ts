@@ -248,6 +248,7 @@ export type { TaskSkill, TaskSkillDirectory } from './teams/task-skills.ts'
 export * from './teams/local-skills.ts'
 export * from './teams/mcp.ts'
 export * from './teams/mcp-settings.ts'
+export * from './workbench/group-files.ts'
 export {
   newDiscussionGroup,
   groupSettingsChange,

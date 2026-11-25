@@ -20,6 +20,7 @@
     "@teloa/source-http": "workspace:*",
     "cordis": "3.18.1",
     "pg": "8.23.0",
+    "sharp": "0.35.5",
     "ws": "8.21.3",
     "zod": "4.5.4"
   },

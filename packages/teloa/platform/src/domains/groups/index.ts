@@ -12,6 +12,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { groupColumns, participants } from './access.ts'
 import { createGroup, changeGroup, groupDetail } from './members.ts'
 import { groupHistory, postMessage, groupAttachment, withdrawAttachment } from './messages.ts'
+import { registerGroupFiles } from './group-files.ts'
 import { readTaskMessages, shareWithTask, unshareTaskMessage } from './task-references.ts'
 
 declare module 'cordis' {
@@ -20,8 +21,9 @@ declare module 'cordis' {
   }
 }
 export const groupsPlugin = {
-  inject: ['database', 'http', 'identity', 'materials'],
+  inject: ['database', 'http', 'identity', 'materials', 'files'],
   apply(ctx: Context) {
+    registerGroupFiles(ctx)
     ctx.set('groups', { forTask: readTaskMessages, history: groupHistory })
     const list = '/api/groups',
       group = list + '/:group',

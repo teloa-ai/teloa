@@ -6,6 +6,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
+import { attachGroupFiles, messageFiles } from './group-files.ts'
 import { groupRecord, requireGroupView, visibleGroups } from './access.ts'
 
 export async function postMessage(
@@ -16,7 +17,13 @@ export async function postMessage(
   input: GroupPost,
 ) {
   await groupRecord(client, owner, group, true)
-  const digest = sha256(canonicalJson(input))
+  const digest = sha256(
+    canonicalJson(
+      input.files?.length
+        ? input
+        : { requestId: input.requestId, body: input.body, attachments: input.attachments },
+    ),
+  )
   const prior = (
     await client.query<{ id: string; position: string; input_digest: string }>(
       'SELECT id,position::text,input_digest FROM discussion_messages WHERE group_id=$1 AND request_id=$2',
@@ -41,6 +48,7 @@ export async function postMessage(
     'INSERT INTO discussion_messages(id,group_id,position,author_id,body,request_id,input_digest)VALUES($1,$2,$3,$4,$5,$6,$7)',
     [id, group, position, owner.userId, input.body, input.requestId, digest],
   )
+  if (input.files?.length) await attachGroupFiles(client, group, id, input.files)
   for (const ref of input.attachments)
     await client.query(
       'INSERT INTO discussion_attachments(id,message_id,document_id,version)VALUES($1,$2,$3,$4)',
@@ -81,7 +89,10 @@ export async function groupHistory(
       ` LIMIT $7
    ) SELECT m.id,m.position::text,m.body,m.created_at AS "createdAt",jsonb_build_object('kind',CASE WHEN m.employee_id IS NULL THEN 'owner' ELSE 'employee' END,'id',m.author_id,'name',e.name) AS author,
    COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'documentId',a.document_id,'version',a.version,'title',v.title,'digest',v.digest) ORDER BY a.id) FROM discussion_attachments a
-   JOIN material_versions v ON v.document_id=a.document_id AND v.version=a.version WHERE a.message_id=m.id AND a.active),'[]'::jsonb) AS attachments
+   JOIN material_versions v ON v.document_id=a.document_id AND v.version=a.version WHERE a.message_id=m.id AND a.active),'[]'::jsonb) AS attachments,
+   ` +
+      messageFiles +
+      ` AS files
    FROM page m LEFT JOIN team_employees e ON e.id=m.employee_id ORDER BY m.position ` +
       order,
     [

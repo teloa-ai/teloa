@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { groupFileLimit, type SharedGroupFile } from './group-files.ts'
 
 const name = z
   .string()
@@ -49,8 +50,14 @@ export const groupPost = z
       .max(16000)
       .refine((value) => !value.includes('\0')),
     attachments: z.array(materialRef).max(12).default([]),
+    files: z
+      .array(z.uuid())
+      .max(groupFileLimit)
+      .refine((ids) => new Set(ids).size === ids.length)
+      .optional(),
   })
-  .refine((v) => !!v.body || !!v.attachments.length)
+  .refine((v) => !!v.body || !!v.attachments.length || !!v.files?.length)
+  .refine((v) => !v.files?.length || v.attachments.length + v.files.length <= groupFileLimit)
   .refine(
     (v) =>
       new Set(v.attachments.map((x) => x.documentId + ':' + x.version)).size ===
@@ -118,6 +125,7 @@ export interface GroupMessage {
   author: { kind: 'owner' | 'employee'; id: string; name: string | null }
   createdAt: string
   attachments: GroupAttachment[]
+  files?: SharedGroupFile[]
 }
 export interface GroupHistoryPage {
   messages: GroupMessage[]

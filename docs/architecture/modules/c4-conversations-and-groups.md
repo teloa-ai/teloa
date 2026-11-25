@@ -20,6 +20,12 @@
 
 群历史、成员设置、资料附件和消息引用已通过平台、Firefox 和员工 Node 联调。[使用协作群](../../teams/group-discussions.md) · [R06 分项验收](../../../openspec/changes/integrate-community-backend/verification.md#r06-协作群历史与任务引用--2026-11-22)
 
+## 群内上传的文件
+
+本人在输入框选择、拖入或粘贴本地文件。平台按上传的字节校验完整性，保存群归属和固定版本。普通文件保留原字节，图片允许归一化，下载使用实际交付内容的摘要。文件名和版本跟随群消息，上传与发消息分别有重试回执。
+
+本人在群内逐件授权员工。员工从群里打开文件，需要仍是群成员、当前能看到引用它的消息，并持有这件文件的授权。退群结束该员工经由本群得到的文件授权。本人撤回文件后，本人和员工打开原链接均失去访问，平台保留已存字节。报告的版本和接收方沿用成果发布规则。[附件接口实测](../../../openspec/changes/integrate-community-backend/verification/group-files.md)
+
 ## 已定节点协作边界
 
 按 [NODE-D04](../foundation/a2-teloa-node/execution-and-data.md#员工协作node-d04)，个人对话与员工执行共用节点接入，保留独立身份和上下文。员工及跨团队业务协作由平台传递消息、任务和成果引用，并检查权限；不通过互读其他会话目录共享上下文。这是平台组织协作的方式；[NODE-D11](../foundation/a2-teloa-node/alignment-review.md#同团队共享环境node-d11)允许同团队共享环境中的会话文件在系统权限下可接触，不再将前述协作方式描述为环境内员工隔离保证。DSH 内部子代理与业务员工协作分别处理，平台可见历史、流式消息及统一权限入口已在[工作台设计](../entrypoints/d1-workbench-architecture.md)与[领域契约](../core/b0-domain-contract.md)定义。

@@ -154,6 +154,12 @@ export async function changeGroup(
       }
     }
   }
+  if (change.kind === 'member' || change.kind === 'settings')
+    await client.query(
+      `UPDATE discussion_file_grants g SET active=false, revision=g.revision+1 FROM discussion_members m
+       WHERE g.group_id=$1 AND g.active AND m.group_id=g.group_id AND m.employee_id=g.employee_id AND NOT m.active`,
+      [id],
+    )
   const revision = group.revision + 1
   await client.query('UPDATE discussion_groups SET revision=$2 WHERE id=$1', [id, revision])
   await client.query(
