@@ -4,10 +4,8 @@ import { RequestStatus, scopePath, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { usePublicationRequests } from './publication-requests.ts'
 import { useMousePress } from '../use-mouse-press.ts'
-import { StoredAssetPreview } from './ArtifactAssetPreview.tsx'
-import { artifactAssetCopy } from './artifact-asset-copy.ts'
+import { PublishedContent } from './PublishedContent.tsx'
 import { PublicationRecovery } from './PublicationRecovery.tsx'
-import { MarkdownPreview } from './knowledge-markdown.tsx'
 import css from './ArtifactPublicationPanel.module.css'
 
 export function PublishedCopy({
@@ -23,7 +21,7 @@ export function PublishedCopy({
   revision: number
   refresh: () => void
 }) {
-  const { t, dateTime, locale } = useI18n()
+  const { t, dateTime } = useI18n()
   const base = '/api/publications/' + encodeURIComponent(id)
   const detail = useBusinessRead<PublicationDetail>(scopePath(base, employee), revision, !employee)
   const requests = usePublicationRequests(employee ? undefined : owner)
@@ -58,7 +56,6 @@ export function PublishedCopy({
       setWorking(false)
     }
   }
-  const selected = content?.files.find((f) => f.id === file)
   const filePath = (key: string) => scopePath(base + '/files/' + encodeURIComponent(key), employee)
   return (
     <article className={css.panel} data-published-copy={id}>
@@ -74,47 +71,7 @@ export function PublishedCopy({
             </p>
           </header>
           {content ? (
-            <section className={css.content}>
-              {content.body && <MarkdownPreview markdown={content.body} images={false} />}
-              {!!Object.keys(content.fields).length && (
-                <dl>
-                  {Object.entries(content.fields).map(([key, v]) => (
-                    <div key={key}>
-                      <dt>{key}</dt>
-                      <dd>{typeof v === 'string' ? v : JSON.stringify(v)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-              {!!content.files.length && (
-                <ul aria-label={t('artifact.publication.files')}>
-                  {content.files.map((f) => (
-                    <li key={f.id}>
-                      <button
-                        type="button"
-                        aria-pressed={file === f.id}
-                        onClick={() => setFile(f.id)}
-                      >
-                        {f.title}
-                      </button>{' '}
-                      <a href={filePath(f.id)} download={f.title}>
-                        {artifactAssetCopy(locale).download}
-                      </a>
-                      <span>
-                        {f.bytes} B · SHA-256 {f.digest}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {selected && (
-                <StoredAssetPreview
-                  key={selected.id}
-                  file={selected}
-                  path={filePath(selected.id)}
-                />
-              )}
-            </section>
+            <PublishedContent content={content} file={file} setFile={setFile} filePath={filePath} />
           ) : (
             <p role="status">
               {t('artifact.publication.withdrawn')} ·{' '}

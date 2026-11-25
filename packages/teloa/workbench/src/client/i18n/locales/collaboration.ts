@@ -1,5 +1,18 @@
 export const COLLABORATION_MESSAGE_ROWS = [
   [
+    'group.published.audience',
+    '选择已发布的版本。群成员按原有权限查看。',
+    '選擇已發布的版本。群組成員依原有權限檢視。',
+    'Choose a published version. Group members need access to that copy.',
+    '既に公開された版を選択してください。グループのメンバーが閲覧するには、その版へのアクセス権が必要です。',
+    '게시된 버전을 선택하세요. 그룹 구성원이 보려면 해당 사본에 대한 권한이 필요합니다.',
+    'Chọn một phiên bản đã phát hành. Thành viên nhóm cần có quyền xem bản này.',
+    'Elige una versión publicada. Los miembros necesitan acceso a esa copia.',
+    'Choisissez une version publiée. Les membres doivent avoir accès à cette copie.',
+    'Wähle eine veröffentlichte Version. Gruppenmitglieder benötigen Zugriff auf diese Kopie.',
+    'Escolha uma versão publicada. Os membros precisam de acesso a essa cópia.',
+  ],
+  [
     'collaboration.results.sharedOnly',
     '仅查看本群已分享的版本。',
     '只檢視本群組已分享的版本。',

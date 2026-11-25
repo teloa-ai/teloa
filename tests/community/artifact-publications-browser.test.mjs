@@ -509,5 +509,31 @@ test(
       ),
       bytes,
     )
+    const group = await json('POST', '/api/groups', {
+      requestId: randomUUID(),
+      name: '摘要交接',
+      employeeIds: [target.employees[0].id],
+    })
+    const root = '/api/groups/' + group.id
+    await json('POST', root + '/messages', {
+      requestId: randomUUID(),
+      body: '',
+      publishedArtifacts: [{ id: published.id, digest: published.digest }],
+    })
+    await page.goto(base + '/#groups?group=' + group.id)
+    await page
+      .locator('[data-group-message]')
+      .getByRole('button', { name: /摘要\.txt/ })
+      .click()
+    const groupCopy = page.getByRole('dialog', { name: '摘要.txt', exact: true })
+    await groupCopy.getByRole('button', { name: '摘要.txt', exact: true }).click()
+    assert.equal(await groupCopy.locator('pre').innerText(), '登记后的固定文件正文。')
+    assert.equal(
+      (await json('GET', root + '/published-artifacts')).items[0].digest,
+      published.digest,
+    )
+    const exported = page.waitForEvent('download')
+    await groupCopy.locator('a[download]').click()
+    assert.deepEqual(await readFile(await (await exported).path()), bytes)
   },
 )

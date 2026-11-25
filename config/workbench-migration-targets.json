@@ -93,6 +93,7 @@
     "groups/GroupComposer.tsx",
     "groups/GroupEmojiPicker.tsx",
     "groups/GroupReactionBar.tsx",
+    "groups/GroupWorkResults.tsx",
     "groups/files/GroupFilePreview.tsx",
     "groups/files/GroupFilesPanel.tsx",
     "groups/files/MemberFileGrants.tsx",
@@ -224,6 +225,8 @@
     "artifacts/ArtifactReader.tsx",
     "artifacts/ArtifactPublicationPanel.tsx",
     "artifacts/ArtifactPublicationDirectory.tsx",
+    "groups/GroupPublishedArtifacts.tsx",
+    "artifacts/PublishedContent.tsx",
     "artifacts/PublicationRecovery.tsx"
   ],
   "M01": [

@@ -8,6 +8,7 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { attachGroupFiles, messageFiles, withdrawnFiles } from './group-files.ts'
 import { messageReactions } from './reactions.ts'
+import { attachPublishedArtifacts, messagePublishedArtifacts } from './published-artifacts.ts'
 import { groupRecord, requireGroupView, visibleGroups } from './access.ts'
 
 export async function postMessage(
@@ -23,6 +24,7 @@ export async function postMessage(
       requestId: input.requestId,
       body: input.body,
       attachments: input.attachments,
+      ...(input.publishedArtifacts?.length ? { publishedArtifacts: input.publishedArtifacts } : {}),
       ...(input.files?.length ? { files: input.files } : {}),
       ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
     }),
@@ -68,6 +70,8 @@ export async function postMessage(
     ],
   )
   if (input.files?.length) await attachGroupFiles(client, group, id, input.files)
+  if (input.publishedArtifacts?.length)
+    await attachPublishedArtifacts(client, owner, id, input.publishedArtifacts)
   for (const ref of input.attachments)
     await client.query(
       'INSERT INTO discussion_attachments(id,message_id,document_id,version)VALUES($1,$2,$3,$4)',
@@ -114,6 +118,8 @@ export async function groupHistory(
       ` AS files, ` +
       withdrawnFiles +
       ` AS "hasWithdrawnFile", ` +
+      messagePublishedArtifacts +
+      ` AS "publishedArtifacts", ` +
       messageReactions +
       ` AS reactions,
    CASE WHEN source.id IS NOT NULL THEN jsonb_build_object('id',source.id,'excerpt',left(source.body,1000),

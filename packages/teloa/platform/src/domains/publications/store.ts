@@ -16,6 +16,7 @@ import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { preparePublication } from './sources.ts'
+import { publicationAudience } from './visibility.ts'
 
 const columns = `p.id,p.title,p.version,p.source->>'kind' AS "sourceKind",
  jsonb_build_object('kind',CASE WHEN p.team_id IS NULL THEN 'project' ELSE 'team' END,'id',coalesce(p.team_id,p.project_id)) AS target,
@@ -120,11 +121,9 @@ export class ArtifactPublications {
     const result = await c.query<PublicationRow>(
       `SELECT ` +
         columns +
-        ` FROM artifact_publications p
-      WHERE p.workspace_id=$1 AND p.owner_id=$2 AND ($3::uuid IS NULL OR (p.withdrawn_at IS NULL AND EXISTS(
-        SELECT 1 FROM team_employees e JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=p.workspace_id WHERE e.id=$3 AND e.status='active'
-        AND (t.id=p.team_id OR EXISTS(SELECT 1 FROM project_members m WHERE m.project_id=p.project_id AND m.employee_id=e.id)))))
-      AND ($4::text IS NULL OR position(lower($4) in lower(p.title))>0)
+        ' FROM artifact_publications p WHERE ' +
+        publicationAudience +
+        ` AND ($4::text IS NULL OR position(lower($4) in lower(p.title))>0)
       AND ($5::text IS NULL OR (p.withdrawn_at IS NULL)=($5='available'))
       AND ($6::text IS NULL OR (p.team_id IS NOT NULL)=($6='team'))
       AND ($7::uuid IS NULL OR coalesce(p.team_id,p.project_id)=$7)

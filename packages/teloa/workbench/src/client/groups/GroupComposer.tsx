@@ -20,6 +20,7 @@ import {
   type SharedGroupFile,
   type GroupDetail,
   type GroupMessage,
+  type GroupPublishedArtifact,
   type MaterialDocument,
 } from '@teloa/protocol'
 import { useLightDraft } from '../light-dialog-drafts.ts'
@@ -28,6 +29,7 @@ import { useGroupFileDraft } from './files/drafts.ts'
 import { applyMarkdownCommand, type MarkdownCommand } from '../artifacts/knowledge-markdown-core.ts'
 import { groupReplyExcerpt } from './group-reply-excerpt.ts'
 import { GroupEmojiPicker } from './GroupEmojiPicker.tsx'
+import { GroupArtifactPicker } from './GroupPublishedArtifacts.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
@@ -69,11 +71,13 @@ export function GroupComposer({
   sent: () => void
 }) {
   const { t } = useI18n()
-  const [body, edit, clear] = useLightDraft<{ text: string; refs: Selection[] }>(
-    'group-compose:' + draftScope + ':' + group.id,
-    () => ({ text: '', refs: [] }),
-  )
-  const { text, refs } = body
+  const [body, edit, clear] = useLightDraft<{
+    text: string
+    refs: Selection[]
+    published?: GroupPublishedArtifact[]
+  }>('group-compose:' + draftScope + ':' + group.id, () => ({ text: '', refs: [] }))
+  const { text, refs, published = [] } = body
+  const referenceCount = refs.length + published.length
   const setText = (text: string) => edit((draft) => ({ ...draft, text }))
   const setRefs = (refs: Selection[]) => edit((draft) => ({ ...draft, refs }))
   const [pick, setPick] = useState(false)
@@ -161,7 +165,7 @@ export function GroupComposer({
   }
   function addFiles(files: FileList) {
     if (write.busy) return
-    const issue = draft.add(Array.from(files), refs.length)
+    const issue = draft.add(Array.from(files), referenceCount)
     setFileError(issue ? t('collaboration.attachment.' + issue) : '')
   }
   const query = new URLSearchParams({ q: term })
@@ -173,13 +177,16 @@ export function GroupComposer({
   )
   const write = useWorkbenchWrite(scope, 'group')
   async function send() {
-    if (!ready || (!text.trim() && !refs.length && !draft.items.length)) return
+    if (!ready || (!text.trim() && !referenceCount && !draft.items.length)) return
     const selected = draft.items.map((row) => row.fileId!),
       keys = new Set(draft.items.map((row) => row.key))
     const result = await write.send('/api/groups/' + group.id + '/messages', {
       body: text.trim(),
       ...(replyId ? { replyToMessageId: replyId } : {}),
       ...(selected.length ? { files: selected } : {}),
+      ...(published.length
+        ? { publishedArtifacts: published.map(({ id, digest }) => ({ id, digest })) }
+        : {}),
       attachments: refs.map((a) => ({ documentId: a.documentId, version: a.version })),
     })
     if (result) {
@@ -246,7 +253,7 @@ export function GroupComposer({
             ))}
           </div>
         )}
-        {refs.length > 0 && (
+        {referenceCount > 0 && (
           <div className={css.attachmentChips}>
             {refs.map((ref) => (
               <button
@@ -257,6 +264,23 @@ export function GroupComposer({
                 onClick={() => setRefs(refs.filter((a) => a !== ref))}
               >
                 {ref.title} · v{ref.version}
+                <X size={12} />
+              </button>
+            ))}
+            {published.map((copy) => (
+              <button
+                type="button"
+                className={css.attachmentChip}
+                key={copy.id}
+                disabled={write.busy}
+                onClick={() =>
+                  edit((current) => ({
+                    ...current,
+                    published: current.published?.filter((p) => p.id !== copy.id) ?? [],
+                  }))
+                }
+              >
+                {copy.title} · v{copy.version} · {copy.targetName}
                 <X size={12} />
               </button>
             ))}
@@ -426,7 +450,7 @@ export function GroupComposer({
             type="button"
             className={css.toolButton}
             aria-label={t('group.history.attachEdition')}
-            disabled={refs.length + draft.items.length >= limit || write.busy}
+            disabled={referenceCount + draft.items.length >= limit || write.busy}
             onClick={() => setPick(true)}
           >
             <Paperclip size={16} />
@@ -440,7 +464,9 @@ export function GroupComposer({
             type="submit"
             className={css.send}
             aria-label={t('collaboration.composer.send')}
-            disabled={write.busy || !ready || (!text.trim() && !refs.length && !draft.items.length)}
+            disabled={
+              write.busy || !ready || (!text.trim() && !referenceCount && !draft.items.length)
+            }
           >
             <SendHorizontal size={16} />
           </button>
@@ -461,6 +487,16 @@ export function GroupComposer({
               }}
             />
           </label>
+          <GroupArtifactPicker
+            term={term}
+            revision={revision}
+            selected={published}
+            full={referenceCount + draft.items.length >= limit || write.busy}
+            choose={(copy) => {
+              edit((current) => ({ ...current, published: [...(current.published ?? []), copy] }))
+              setPick(false)
+            }}
+          />
           {fileList.data?.files
             .filter((file) =>
               file.name.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()),
@@ -471,11 +507,11 @@ export function GroupComposer({
                 key={file.id}
                 className={css.fileRow}
                 disabled={
-                  refs.length + draft.items.length >= groupFileLimit ||
+                  referenceCount + draft.items.length >= groupFileLimit ||
                   draft.items.some((r) => r.fileId === file.id)
                 }
                 onClick={() => {
-                  draft.select(file, refs.length)
+                  draft.select(file, referenceCount)
                   setPick(false)
                 }}
               >
@@ -491,9 +527,10 @@ export function GroupComposer({
                 type="button"
                 key={doc.id}
                 className={css.fileRow}
-                disabled={refs.some(
-                  (a) => a.documentId === doc.id && a.version === doc.latest.version,
-                )}
+                disabled={
+                  referenceCount + draft.items.length >= limit ||
+                  refs.some((a) => a.documentId === doc.id && a.version === doc.latest.version)
+                }
                 onClick={() => {
                   setRefs([
                     ...refs,

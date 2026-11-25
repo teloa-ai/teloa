@@ -17,6 +17,7 @@ import { changeOwnerReaction } from './reactions.ts'
 import { registerGroupFiles } from './group-files.ts'
 import { readTaskMessages, shareWithTask, unshareTaskMessage } from './task-references.ts'
 import { registerGroupTasks } from './message-tasks.ts'
+import { registerGroupArtifacts } from './published-artifacts.ts'
 
 declare module 'cordis' {
   interface Context {
@@ -24,10 +25,20 @@ declare module 'cordis' {
   }
 }
 export const groupsPlugin = {
-  inject: ['database', 'http', 'identity', 'materials', 'files', 'assignments', 'teamAccess'],
+  inject: [
+    'database',
+    'http',
+    'identity',
+    'materials',
+    'files',
+    'assignments',
+    'teamAccess',
+    'publicationReads',
+  ],
   apply(ctx: Context) {
     registerGroupFiles(ctx)
     registerGroupTasks(ctx)
+    registerGroupArtifacts(ctx)
     ctx.set('groups', { forTask: readTaskMessages, history: groupHistory })
     const list = '/api/groups',
       group = list + '/:group',

@@ -6,12 +6,22 @@ import { useLightDraft } from '../light-dialog-drafts.ts'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
 import clsx from 'clsx'
-import { ArrowLeft, FileText, ListPlus, Reply, Search, Settings2, UsersRound } from 'lucide-react'
+import {
+  ArrowLeft,
+  FileStack,
+  FileText,
+  ListPlus,
+  Reply,
+  Search,
+  Settings2,
+  UsersRound,
+} from 'lucide-react'
 import type {
   GroupAttachment,
   GroupDetail,
   GroupHistoryPage,
   GroupMessage,
+  GroupPublishedArtifact,
   SharedGroupFile,
 } from '@teloa/protocol'
 import { RequestStatus, scopePath, useBusinessRead } from '../business/read.tsx'
@@ -26,6 +36,8 @@ import { GroupFilePreview } from './files/GroupFilePreview.tsx'
 import { GroupReactionBar } from './GroupReactionBar.tsx'
 import { groupReplyExcerpt } from './group-reply-excerpt.ts'
 import { GroupComposer } from './GroupComposer.tsx'
+import { GroupArtifactReader } from './GroupPublishedArtifacts.tsx'
+import { GroupWorkResults } from './GroupWorkResults.tsx'
 import { groupLink } from './route.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import css from './CollaborationPage.module.css'
@@ -79,6 +91,11 @@ export function GroupDiscussion({
     [notice, setNotice] = useState('')
   const [fileShelf, setFileShelf] = useState(false),
     [openUpload, setOpenUpload] = useState<SharedGroupFile | null>(null)
+  const [results, setResults] = useState(false),
+    [artifact, setArtifact] = useState<{
+      message: string
+      reference: GroupPublishedArtifact
+    } | null>(null)
   const historyPath = scopePath(root + '/messages', employee, {
     q: query,
     before: pages.at(-1) ?? null,
@@ -141,6 +158,8 @@ export function GroupDiscussion({
     setOpenFile(null)
     setFileShelf(false)
     setOpenUpload(null)
+    setResults(false)
+    setArtifact(null)
     setNotice('')
   }
   const absent = employee && !group.members.some((m) => m.id === employee)
@@ -186,6 +205,15 @@ export function GroupDiscussion({
           </div>
           <div className={css.actions}>
             {!employee && <SideLauncher />}
+            <button
+              type="button"
+              className={css.iconButton}
+              aria-label={t('collaboration.view.results')}
+              title={t('collaboration.view.results')}
+              onClick={() => setResults(true)}
+            >
+              <FileStack size={16} />
+            </button>
             {!employee && (
               <button
                 type="button"
@@ -282,7 +310,10 @@ export function GroupDiscussion({
                   className={css.historyButton}
                   onClick={() => {
                     if (pages.length) setPages(pages.slice(0, -1))
-                    else location.hash = groupLink(group.id)
+                    else {
+                      setAnchor(null)
+                      location.hash = groupLink(group.id)
+                    }
                   }}
                 >
                   {t('group.messages.newer')}
@@ -422,6 +453,20 @@ export function GroupDiscussion({
                           )}
                         </div>
                       ))}
+                      {m.publishedArtifacts?.map((reference) => (
+                        <div className={css.referenceCard} key={reference.id}>
+                          <button
+                            type="button"
+                            onPointerDown={(event) =>
+                              press.begin(event, () => setArtifact({ message: m.id, reference }))
+                            }
+                            onClick={() => setArtifact({ message: m.id, reference })}
+                          >
+                            <FileText size={14} />
+                            {reference.title} · v{reference.version} · {reference.targetName}
+                          </button>
+                        </div>
+                      ))}
                       {(!employee || !!m.reactions?.length) && (
                         <div className={css.messageActions}>
                           <GroupReactionBar
@@ -550,6 +595,34 @@ export function GroupDiscussion({
             employee={employee}
             revision={revision}
             close={() => setOpenFile(null)}
+          />
+        )}
+        {results && (
+          <GroupWorkResults
+            root={root}
+            employee={employee}
+            revision={revision}
+            preview={(reference) => setArtifact({ message: reference.messageId, reference })}
+            source={(id) => {
+              setResults(false)
+              setPages([])
+              setSearch('')
+              setQuery('')
+              setAnchor(id)
+              focusMessage(id)
+            }}
+            close={() => setResults(false)}
+          />
+        )}
+        {artifact && (
+          <GroupArtifactReader
+            key={artifact.message + '/' + artifact.reference.id}
+            root={root}
+            message={artifact.message}
+            reference={artifact.reference}
+            employee={employee}
+            revision={revision}
+            close={() => setArtifact(null)}
           />
         )}
         {messageMaterial.drawer}

@@ -639,3 +639,7 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 在实际 Docker 主机用发行固定镜像运行工具，核对系统身份、文件、网络和资源限制。相同代码的两次调用分别保留自己的数据，其中一次被撤权后单独回收。[容器和撤权实测](verification/managed-tool-isolation.md)
 
 员工页按固定版本中的具体脚本授予和撤销权限。甲乙两团队、同团队两名员工、并发申请与截断回执均有独立观察。[员工脚本授权](verification/employee-script-grants.md)
+
+## R06 群消息中的发布副本
+
+本人和员工预览使用同一套群历史和成果读取条件。已核对分页、固定版附件、并发重试、退群再入和撤回后的读取。[平台和 Firefox 验收](../migrate-workbench-interface/evidence/group-published-artifacts.md)

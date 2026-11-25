@@ -6,6 +6,7 @@ import { conversationPlansSchema } from './conversation-plans.ts'
 import { conversationAttachmentsSchema } from './conversation-attachments.ts'
 import { groupMessageInteractionsSchema } from './group-message-interactions.ts'
 import { groupTaskSourcesSchema } from './group-task-sources.ts'
+import { groupPublicationSchema } from './group-publications.ts'
 import {
   employeeScriptGrantsSchema,
   skillProgramArtifactsSchema,
@@ -1005,6 +1006,7 @@ const migrations = [
   speechRecognitionSchema,
   applicationOAuthSchema,
   employeeScriptGrantsSchema,
+  groupPublicationSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

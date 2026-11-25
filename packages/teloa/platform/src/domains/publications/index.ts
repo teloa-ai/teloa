@@ -12,6 +12,13 @@ import { sendEvidence } from '../evidence/index.ts'
 import { ArtifactPublications } from './store.ts'
 import { mountPublicationRules } from './rule-routes.ts'
 import { preparePublication } from './sources.ts'
+export { availablePublishedArtifacts } from './visibility.ts'
+
+declare module 'cordis' {
+  interface Context {
+    publicationReads: Pick<ArtifactPublications, 'detail' | 'file'>
+  }
+}
 
 export const publicationsPlugin = {
   inject: [
@@ -27,6 +34,7 @@ export const publicationsPlugin = {
   ],
   apply(ctx: Context) {
     const publications = new ArtifactPublications(ctx)
+    ctx.set('publicationReads', publications)
     mountPublicationRules(ctx, publications)
     const root = '/api/publications'
     async function ownerOf(request: Parameters<typeof ctx.identity.require>[0], url: URL) {

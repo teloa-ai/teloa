@@ -42,6 +42,7 @@ export const groupSettingsChange = z.strictObject({
   ]),
 })
 const materialRef = z.strictObject({ documentId: z.uuid(), version: z.int().positive() })
+const publishedArtifact = z.strictObject({ id: z.uuid(), digest: z.hex().length(64) })
 export const groupPost = z
   .strictObject({
     requestId: z.uuid(),
@@ -52,14 +53,26 @@ export const groupPost = z
       .refine((value) => !value.includes('\0')),
     replyToMessageId: z.uuid().optional(),
     attachments: z.array(materialRef).max(12).default([]),
+    publishedArtifacts: z
+      .array(publishedArtifact)
+      .max(12)
+      .refine((refs) => new Set(refs.map((ref) => ref.id)).size === refs.length)
+      .optional(),
     files: z
       .array(z.uuid())
       .max(groupFileLimit)
       .refine((ids) => new Set(ids).size === ids.length)
       .optional(),
   })
-  .refine((v) => !!v.body || !!v.attachments.length || !!v.files?.length)
-  .refine((v) => !v.files?.length || v.attachments.length + v.files.length <= groupFileLimit)
+  .refine(
+    (v) =>
+      !!v.body || !!v.attachments.length || !!v.files?.length || !!v.publishedArtifacts?.length,
+  )
+  .refine(
+    (v) =>
+      v.attachments.length + (v.files?.length ?? 0) + (v.publishedArtifacts?.length ?? 0) <=
+      (v.files?.length ? groupFileLimit : 12),
+  )
   .refine(
     (v) =>
       new Set(v.attachments.map((x) => x.documentId + ':' + x.version)).size ===
@@ -67,6 +80,16 @@ export const groupPost = z
   )
 const position = z.string().regex(/^(?:0|[1-9][0-9]{0,17})$/)
 export const groupReaderQuery = z.strictObject({ asEmployee: z.uuid().optional() })
+export const groupArtifactQuery = groupReaderQuery.extend({
+  history: z.enum(['current', 'earlier']).default('current'),
+  cursor: z
+    .string()
+    .max(56)
+    .transform((s) => s.split(':'))
+    .pipe(z.tuple([position, z.uuid()]))
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(40),
+})
 export const groupHistoryQuery = z
   .strictObject({
     asEmployee: z.uuid().optional(),
@@ -120,6 +143,19 @@ export interface GroupAttachment {
   title: string
   digest: string
 }
+export interface GroupPublishedArtifact {
+  id: string
+  title: string
+  version: number
+  targetName: string
+  digest: string
+}
+export interface GroupArtifactEntry extends GroupPublishedArtifact {
+  messageId: string
+  position: string
+  createdAt: string
+  author: { kind: 'owner' | 'employee'; name: string | null }
+}
 export interface GroupMessage {
   id: string
   position: string
@@ -127,6 +163,7 @@ export interface GroupMessage {
   author: { kind: 'owner' | 'employee'; id: string; name: string | null }
   createdAt: string
   attachments: GroupAttachment[]
+  publishedArtifacts?: GroupPublishedArtifact[]
   files?: SharedGroupFile[]
   hasWithdrawnFile?: boolean
   replyTo?: GroupQuotedMessage | null

@@ -265,6 +265,7 @@ export {
   groupPost,
   groupHistoryQuery,
   groupReaderQuery,
+  groupArtifactQuery,
   groupTaskReference,
   type NewDiscussionGroup,
   type GroupSettingsChange,
@@ -276,6 +277,8 @@ export {
   type GroupDetail,
   type GroupAttachment,
   type GroupMessage,
+  type GroupPublishedArtifact,
+  type GroupArtifactEntry,
   type GroupHistoryPage,
 } from './workbench/groups.ts'
 
