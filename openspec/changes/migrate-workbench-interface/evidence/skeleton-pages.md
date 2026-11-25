@@ -9,7 +9,7 @@
 | C01、C02 主聊与正文       | 从首页打开既有对话，使用迁入的 Lexical 编辑器、聊天行和 Markdown 正文。切换对话、刷新、Node 离线后均从平台读历史。        | [原对话目录](skeleton-screens/original-conversations.png) · [模拟 Node 的已确认正文](skeleton-screens/current-confirmed-chat.png) · [六标签页共享订阅](../../../../tests/community/workbench-chat.test.mjs)                                                                              |
 | W03、C03 需要你与工具批准 | 原来源抽屉与固定版 DSH 的批准面板接平台决定接口。查看目标、账号、参数和摘要，在两个标签页办理同一事项，按原操作查看回执。 | [原批准抽屉的独立组件样本](skeleton-screens/original-approval-component.png) · [现工作台的团队工具申请](skeleton-screens/current-tool-approval.png) · [跨页决定和原目标回查](../../../../tests/community/work-actions.test.mjs)                                                          |
 
-真实链路沿用已签署的工程骨架实测。Firefox 从正式工作台向固定 DSH 和已确认的 DeepSeek 官方模型发送合成对话，收到九个临时片段。另一次明确交办经本人批准，独立目标留下一个对象、一次写入和一次按原关联号核对。拒绝、过期或撤权的动作在目标端均为零次写入。公开回执列有任务、执行、批准和流程编号。[真实模型和独立目标](../../establish-execution-skeleton/evidence/file-transfer-background-result.json) · [骨架复验](../../integrate-community-backend/verification.md#r01-骨架交接--2026-11-22)
+真实链路沿用已签署的工程骨架实测。Firefox 从正式工作台向固定 DSH 和已确认的 DeepSeek 官方模型发送合成对话，收到九个临时片段。另一次明确交办经本人批准，独立目标留下一个对象、一次写入和一次按原关联号核对。拒绝、过期或撤权的动作在目标端均为零次写入。公开回执列有任务、执行、批准和流程编号。[真实模型和独立目标](../../archive/2026-11-25-establish-execution-skeleton/evidence/file-transfer-background-result.json) · [骨架复验](../../integrate-community-backend/verification.md#r01-骨架交接--2026-11-22)
 
 原完整工作台在本次测试中从首页切换「需要你」曾触发 React #310，堆栈指向原 `TaskPage`。原批准视图另用仓库已有的浏览器用例运行实际组件，核对关闭、重新打开及参数换版重新确认。新版在完整工作台完成同一入口的跳转和办理。[原抽屉测试](../../../../packages/client/ui-workbench/tests/attention-drawer.browser.test.ts)
 

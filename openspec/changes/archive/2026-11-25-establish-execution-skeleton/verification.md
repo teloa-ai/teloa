@@ -13,7 +13,7 @@
 
 ## 前端基准核对 · 2026-11-22
 
-确认时当前工作区干净，`git rev-parse --short HEAD` 为 `61192a3b`。在该快照核对了工作台和公共组件目录、DSH 包版本清单和界面补丁。页面取材和验收使用 [D1 前端迁移基准](../../../docs/architecture/entrypoints/d1-workbench-architecture.md#前端迁移基准)。
+确认时当前工作区干净，`git rev-parse --short HEAD` 为 `61192a3b`。在该快照核对了工作台和公共组件目录、DSH 包版本清单和界面补丁。页面取材和验收使用 [D1 前端迁移基准](../../../../docs/architecture/entrypoints/d1-workbench-architecture.md#前端迁移基准)。
 
 用 `git cat-file -e` 核实五处取材路径，检查五处文档链接均指向 D1 同一章节。已跟踪文本中原先误用的基准引用已清理。`openspec validate --all --strict` 三项通过，`pnpm check:quality --base 61192a3b` 与 `git diff --check` 通过。
 
@@ -34,11 +34,11 @@
 
 以九批计划提交 `0a13f393` 为起点，工作分支为 `codex/community-platform-refactor`。本批创建协议、上游 Cordis 平台和 React 工作台三个真实 workspace 包。平台和协议可各自编译成 JS，从临时目录安装平台生产依赖并通过真实 HTTP 访问。
 
-| 范围               | 命令及观察                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| SK-01 依赖边界     | `pnpm test:quality` 的八项通过。允许工作台使用协议、领域公开入口、Node 使用新适配器。拒绝旧包、相对路径、TS 别名、类型和动态导入、转导出、CommonJS、领域私有文件、倒置依赖及第三方依赖通过 npm 别名引入 DSH。实际工作台构建另外把解析到的模块记录在 `dist/.teloa-inputs.json`                                                                                                        |
-| SK-02 身份与持久化 | `pnpm test:platform` 使用全新的 PostgreSQL 16.15，两个并发设密请求分别返回 200 和 409。重启独立平台后账号、工作空间、通用团队和已确认消息保持同一编号。未登录、会话撤销及密码重置后读取历史返回 401。停用 Cordis 模块后路由返回 404，重装后单次访问只处理一次                                                                                                                        |
-| 原界面与生产包     | `pnpm build:platform`、`pnpm build:workbench` 后运行 `node --test tests/community/workbench-login.test.mjs`。Firefox 从原访客导航进入真实设密弹窗，刷新、退出、再次登录后仍为同一账号和通用团队。测试把生产平台打包到独立临时目录，检查其中不能解析 DSH、DSH Cordis 或 Node 适配器，再从该目录正常启动。原工作台迁移证据见[前端记录](../migrate-workbench-interface/verification.md) |
+| 范围               | 命令及观察                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SK-01 依赖边界     | `pnpm test:quality` 的八项通过。允许工作台使用协议、领域公开入口、Node 使用新适配器。拒绝旧包、相对路径、TS 别名、类型和动态导入、转导出、CommonJS、领域私有文件、倒置依赖及第三方依赖通过 npm 别名引入 DSH。实际工作台构建另外把解析到的模块记录在 `dist/.teloa-inputs.json`                                                                                                           |
+| SK-02 身份与持久化 | `pnpm test:platform` 使用全新的 PostgreSQL 16.15，两个并发设密请求分别返回 200 和 409。重启独立平台后账号、工作空间、通用团队和已确认消息保持同一编号。未登录、会话撤销及密码重置后读取历史返回 401。停用 Cordis 模块后路由返回 404，重装后单次访问只处理一次                                                                                                                           |
+| 原界面与生产包     | `pnpm build:platform`、`pnpm build:workbench` 后运行 `node --test tests/community/workbench-login.test.mjs`。Firefox 从原访客导航进入真实设密弹窗，刷新、退出、再次登录后仍为同一账号和通用团队。测试把生产平台打包到独立临时目录，检查其中不能解析 DSH、DSH Cordis 或 Node 适配器，再从该目录正常启动。原工作台迁移证据见[前端记录](../../migrate-workbench-interface/verification.md) |
 
 复现开发入口时，在部署者自己的测试环境配置 `TELOA_DATABASE_URL`。构建上述两个包，执行 `pnpm platform setup-code` 获取一次性初始化码，再用 `pnpm platform serve` 打开工作台。初始化码仅用于空库首次设密。平台将口令和登录会话分别以 scrypt 校验值和随机令牌摘要保存。部署机器通过标准输入传入新密码执行 `pnpm platform reset-password`，已有会话随之撤销。
 
@@ -50,7 +50,7 @@
 
 从 `cc3d83d6` 接续。平台在真实 PostgreSQL 登记配对归属、派发意图和已应用的连续序号。Teloa Node 在权限为 0600 的 SQLite 文件中保存本端身份、受理指令和待确认事件。双方以新随机挑战和各自的 Ed25519 身份验证对端。在部署中，平台签名私钥由服务账号读取，可用 `TELOA_PLATFORM_IDENTITY_FILE` 指定；管理员应将其纳入受控备份。业务库记录公钥及绑定关系。
 
-- `pnpm test:node-protocol` 使用本地 pnpm 缓存，把本批的三个编译包安装到独立临时目录，检查依赖树不含 DSH，并在没有模型凭据的子进程中运行固定脚本。[测试脚本](../../../tests/community/node-recovery.test.mjs)从真实 HTTP 登录并注册测试公钥，经 WS 握手。错误私钥、重放旧握手证明、版本不兼容、错误平台公钥和已撤销节点均被拒绝。团队节点无法上报助手的执行结果。
+- `pnpm test:node-protocol` 使用本地 pnpm 缓存，把本批的三个编译包安装到独立临时目录，检查依赖树不含 DSH，并在没有模型凭据的子进程中运行固定脚本。[测试脚本](../../../../tests/community/node-recovery.test.mjs)从真实 HTTP 登录并注册测试公钥，经 WS 握手。错误私钥、重放旧握手证明、版本不兼容、错误平台公钥和已撤销节点均被拒绝。团队节点无法上报助手的执行结果。
 - 脚本先在磁盘登记指令，丢掉受理回执，发出临时文字及持久事件 1、3，连续回执先后为 1、1。重开 SQLite 文件，再次握手后平台使用原指令号；同号改参被拒。补发 2 并重发 3，两次回执都是 3，历史只有一条确定的助手回复。另一笔已发出、节点却查不到的指令进入待核对。真实 Node 的接收循环接测试回复驱动时也通过开始、临时文字、已确认回复和结束四步。
 - UTF-8 序列化后正好 65,536 字节可以发送，再加一个汉字在发送前拒绝。完整引用传输、网页共享订阅及最终真实工作台验收继续依 SK-03、SK-04 跟踪。
 - 使用独立 Linux ARM64 临时容器、Node 24.22.3 及 DSH `0.2.1-rc.2` 的 headless 配置核对实际模型。未覆盖该配置的默认模型，使用官方端点和合成提示，返回预期文本 `TELOA-OK`，工具调用 0 次。此处只验证 DSH 到真实提供方，原页面、流式通道与后台批准仍须合验。
@@ -60,7 +60,7 @@
 从 `633f452c` 接续。用根锁文件构建独立的 Linux ARM64 Node 镜像，内含 Node.js 24.22.3、`@teloa/node-dsh-adapter` 与 DSH `0.2.1-rc.2`。平台独立发行包延续上一批的依赖边界。复验步骤如下。
 
 1. 执行 `docker build -f deploy/community/Node.Dockerfile -t teloa-node:verification .`。执行 `pnpm test:node-model` 时，验收程序从操作者已配置的 `DEEPSEEK_API_KEY` 读取凭据，经标准输入交给一次性容器。容器使用合成项目目录与临时 DSH 资料目录，模型及端点使用固定版 headless 的官方默认配置。
-2. [真实模型验收](../../../tests/community/run-dsh-live.mjs)在首轮给出随机标记，第二轮只要求复述上一轮的标记。独立进程使用同一原生会话号恢复。此次发行镜像实测两轮各收到 8 个非空临时文字片段，最终正文均带原标记。片段来自 DSH 的 `agent/assistant-stream`；确定正文取自成功结束的 headless 输出。Node 只转发根会话的公开文字。
+2. [真实模型验收](../../../../tests/community/run-dsh-live.mjs)在首轮给出随机标记，第二轮只要求复述上一轮的标记。独立进程使用同一原生会话号恢复。此次发行镜像实测两轮各收到 8 个非空临时文字片段，最终正文均带原标记。片段来自 DSH 的 `agent/assistant-stream`；确定正文取自成功结束的 headless 输出。Node 只转发根会话的公开文字。
 3. `pnpm test:node-protocol` 在不安装可选引擎的独立环境通过。额外覆盖同一对话的并发派发按顺序执行、采用上一轮的原生会话号、重开本地数据库后找回映射，以及其他归属无法读取映射。运行 Node 的 `identity` 命令只输出配对公钥；`connect` 使用平台签发的配对描述、显式 WS/WSS 地址和指定的模型凭据来源。
 
 这次真实验收到适配器为止。默认 Compose、工作台实际流式交互、审批与恢复分别在对应的 SK 项登记。
@@ -93,8 +93,8 @@
 在仓库根目录分别用 `deploy/community/Platform.Dockerfile`、`deploy/community/Node.Dockerfile` 和 `deploy/community/Worker.Dockerfile` 构建 `teloa-platform:verification`、`teloa-node:verification`、`teloa-worker:verification`。`pnpm test:background --model --evidence .runtime/background-evidence` 建立新的回环端口和卷，在 Firefox 从首次设密开始，走普通对话、交办、本人批准、读回原操作。`--model` 使用实际的 DeepSeek 官方端点、固定 DSH 的默认模型和合成文字。省略它可单独复验后台路径。
 
 - 普通对话收到 11 个临时片段，业务任务列表仍为空。在同一对话点击「新建任务」，原版 DSH 审批面板显示动作、账号、目标、执行环境及完整参数。用户点击「允许一次」前目标收到零次写请求。暂停 Worker 后点击批准并重投同一决定，业务库只有一次决定，重启 Worker 后继续同一逻辑 Workflow。[实际编号和回执](evidence/background-result.json)
-- 独立的测试目标已经提交登记、尚未返回写入结果时终止助手 Node。刷新原对话可见已批准以及等待核对的原因。恢复 Node 后，查回原操作，共 1 次写请求、1 条登记、1 次外部读回，聊天记录只有一份最终回执。另测拒绝、撤回批准、时限已过、撤回工具授权，外部写入均为零。同预览异摘要返回 409，伪装成助手的决定无法获准。目标拒绝提供回执时，任务保留待核对原因与原操作号。[故障及拒绝用例](../../../tests/community/background/refusals.mjs)
-- 关闭 Temporal 后仍从业务库查回审批、任务与已核实结果。另一次无模型的同路径测试记录了 35 个真实历史事件，其中包括等待、决定与继续办理。`pnpm test:workflow-replay` 用正式 Workflow 重放通过；同一命令已接进 CI。[重放样本](../../../tests/community/background/fixtures/approval-history.json)
+- 独立的测试目标已经提交登记、尚未返回写入结果时终止助手 Node。刷新原对话可见已批准以及等待核对的原因。恢复 Node 后，查回原操作，共 1 次写请求、1 条登记、1 次外部读回，聊天记录只有一份最终回执。另测拒绝、撤回批准、时限已过、撤回工具授权，外部写入均为零。同预览异摘要返回 409，伪装成助手的决定无法获准。目标拒绝提供回执时，任务保留待核对原因与原操作号。[故障及拒绝用例](../../../../tests/community/background/refusals.mjs)
+- 关闭 Temporal 后仍从业务库查回审批、任务与已核实结果。另一次无模型的同路径测试记录了 35 个真实历史事件，其中包括等待、决定与继续办理。`pnpm test:workflow-replay` 用正式 Workflow 重放通过；同一命令已接进 CI。[重放样本](../../../../tests/community/background/fixtures/approval-history.json)
 - 组件为 PostgreSQL 16.15、Temporal Server 1.32.2、TypeScript SDK 1.26.0、Node.js 24.22.3 和 DSH 0.2.1-rc.2。业务与流程各用独立数据库角色。首次建表和重复初始化均成功，两个角色对对方的数据库都没有连接权限。命名空间返回的关闭历史保留期为 2,592,000 秒。
 - 本次 Docker Linux arm64 环境分得 8 个 CPU、约 11.6 GiB 内存。就绪后的首个空闲样本为 366 MiB，观察到的整组峰值为 551 MiB，出现在助手模型对话期间。每次用一轮 `docker stats --no-stream` 同时读取容器，间隔再等待 300 毫秒。助手环境 1 个，就绪的团队环境为 0。模型在外部，独立测试目标单列，浏览器与验收脚本在容器组外。[逐组件原始采样](evidence/memory-samples.json)
 
@@ -107,8 +107,23 @@
 | SK-06               | 脚本 Node 在指令落盘后丢回执，重复受理返回原指令。写入之后再次断开，重连拿到的许可只允许按原号查询。分别验证查回和始终查不到两种情况。拒绝和撤销均为零次写请求。                                                                                      |
 | SK-04、SK-07、SK-08 | 本轮从新卷启动同版本平台和 Worker。Firefox 取得真实模型的 9 个临时片段，当次普通对话的业务任务为零。交办办结后关闭 Temporal 仍能读回原回执。采样在这一轮首次空闲时约 384 MiB，观察到的整组峰值约 439 MiB。                                            |
 
-执行 `pnpm test:node-protocol` 独立安装不含 DSH 的测试环境，四项通过。[分块与撤权测试](../../../tests/community/file-transfer.test.mjs) · [后台断点与独立计数器](../../../tests/community/scripted-background.test.mjs)
+执行 `pnpm test:node-protocol` 独立安装不含 DSH 的测试环境，四项通过。[分块与撤权测试](../../../../tests/community/file-transfer.test.mjs) · [后台断点与独立计数器](../../../../tests/community/scripted-background.test.mjs)
 
 执行 `pnpm test:background --model --evidence .runtime/background-evidence` 前，用同一检出构建平台、Node、Worker 三个镜像。若沿用旧版 Worker，数据库版本检查会阻止它启动。内存采样会报告具体缺少的服务。实际启动和参数见上节。[本次登记与独立计数](evidence/file-transfer-background-result.json) · [本次原始采样](evidence/file-transfer-memory-samples.json)
 
-工作台、平台及 Node 构建通过，`pnpm test:platform` 三项、`pnpm test:workflow-replay` 一项、`pnpm test:quality` 八项通过。骨架使用 Node 主动连接且可以访问平台的文件通道。平台主动连接仅可被动访问的 Node、终端与全量环境管理交由 [R07](../../../docs/architecture/foundation/a7-refactor-plan/environments-and-capabilities.md) 验收。
+工作台、平台及 Node 构建通过，`pnpm test:platform` 三项、`pnpm test:workflow-replay` 一项、`pnpm test:quality` 八项通过。骨架使用 Node 主动连接且可以访问平台的文件通道。平台主动连接仅可被动访问的 Node、终端与全量环境管理交由 [R07](../../../../docs/architecture/foundation/a7-refactor-plan/environments-and-capabilities.md) 验收。
+
+## 归档核验 · 2026-11-25
+
+从干净检出的 `ab454d16` 构建正式平台、Node 和 Worker 镜像。以全新数据库、私有助手容器和独立合成登记服务重跑[八项验收](acceptance.md)。本表对应三份增量规范中的 6 项要求、12 个场景。
+
+| 验收         | 本轮结果                                                                                                                                                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SK-01、SK-02 | 工程质量规则 8/8、平台包测试 8/8 通过。独立打包的平台在无 Node、无 DSH 时完成首次设密、登录和会话撤销。登录、文件传输、后台暂停和模拟后台核对四项串行联验通过。                                                                                              |
+| SK-03        | `pnpm test:node-protocol` 从独立的冻结依赖环境启动，5 项全过。真实 WebSocket 上的回执丢失、事件缺口和重复不会再次启动任务。按 UTF-8 字节检查控制消息上限。大文件通过获授权的分块通道交付，撤权后的传输被拒绝。                                               |
+| SK-04        | Firefox 在真实 DSH 回复确认前收到 10 个临时片段。普通助手对话没有创建业务任务。工作台刷新后，回复仍属于原对话和原执行。                                                                                                                                      |
+| SK-05、SK-06 | 用户在对话输入框点「新建任务」，核对参数并允许一次。独立登记服务收到 1 次写入，助手在回执返回前断开。重连后只发生 1 次查询，仍是 1 条记录。网页回执正文与业务库消息号对应。拒绝、过期、撤回批准和撤回工具授权分别产生 0 次写入，完整参数摘要有误时不能批准。 |
+| SK-07        | 流程历史含 35 个事件。关闭 Temporal 后平台仍读得出本次操作回执和执行状态。正式 Worker 的 4 项历史重放全部通过。                                                                                                                                              |
+| SK-08        | 同一时刻汇总平台、数据库、Temporal、Worker 和助手容器，首个空闲样本为 542.3 MiB，观察到的峰值为 698.8 MiB。9 个样本中业务团队容器数为 0，模型使用批准的外部端点。测试目标和浏览器另计。                                                                      |
+
+用 `pnpm test:background --model` 指定三个镜像和独立证据目录可复验。其中两处浏览器断言随工作台原界面修正，分别按输入栏定位交办按钮、按已确认消息编号核对正文。无模型的后台用例也从空卷独立跑通。[本次操作与外部计数](evidence/archive-background-result.json) · [各时刻的分项内存](evidence/archive-memory-samples.json)

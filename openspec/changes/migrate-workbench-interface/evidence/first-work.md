@@ -11,7 +11,7 @@
 
 ## 三步各自办理到哪里
 
-1. **配置模型。** 从首页进入模型设置；没有可用账号时，点「添加模型账号」。用工作空间共享范围保存一条合成的本地模型连接，回到「工作空间默认模型」选择并保存。平台读回的模型就是刚添加的一条。此处验证账号和默认配置的保存，模型回复另有真实 DSH 验收。[模型设置](../../../../docs/teams/auxiliary-models.md) · [真实模型验收](../../establish-execution-skeleton/verification.md)
+1. **配置模型。** 从首页进入模型设置；没有可用账号时，点「添加模型账号」。用工作空间共享范围保存一条合成的本地模型连接，回到「工作空间默认模型」选择并保存。平台读回的模型就是刚添加的一条。此处验证账号和默认配置的保存，模型回复另有真实 DSH 验收。[模型设置](../../../../docs/teams/auxiliary-models.md) · [真实模型验收](../../archive/2026-11-25-establish-execution-skeleton/verification.md)
 2. **搭建团队。** 私人助手先取得用户填写的工作目标和可选系统名称。测试填写「货架盘点」和「库房登记簿」，检查申请和配对 Node 收到的内容。凭据失效时没有模型调用，重试沿用同一申请。查看建议、存为草稿、预览三个阶段均可单独核对。只有本人确认采用后才创建正式团队，重复取回采用回执保持同一个团队号。[问题表单](skeleton-screens/current-first-team-questions.png) · [从配置到采用的 Firefox 用例](../../../../tests/community/resource-drafts-browser.test.mjs) · [起草与采用说明](../../../../docs/teams/resource-drafts.md)
 3. **交办第一件事。** 可打开本人的 Teloa 助手主聊，或按员工列出各团队的承办人。打开入口会定位原对话，派活要由用户发起。员工链路分别核对了原名册、发送消息、从消息创建任务、按任务要求提交以及本人验收。首页在产生正式工作后恢复最近工作列表。[员工对话](../../../../tests/community/employee-dialogues.test.mjs) · [消息派活与验收](../../../../tests/community/dialogue-assignments.test.mjs)
 

@@ -2,7 +2,7 @@
 
 骨架是安全运营之前的内部工程验收。用一个助手、一种已授权且设为「每次确认」的工具、一个能按操作编号查询结果的测试目标，验证从网页到 Agent 再回到网页的整条路径。团队包、告警源和看板在[首个可用里程碑](a7-first-delivery.md#首个可用里程碑)验收。
 
-骨架的工作顺序和留证要求见 OpenSpec [实施任务](../../../openspec/changes/establish-execution-skeleton/tasks.md)与[验收标准](../../../openspec/changes/establish-execution-skeleton/acceptance.md)。
+2026-11-25 已归档。八项验收的命令、回执和资源用量见[骨架核验](../../../openspec/changes/archive/2026-11-25-establish-execution-skeleton/verification.md#归档核验--2026-11-25)。三个现行规范分别约束[助手对话](../../../openspec/specs/assistant-conversation-execution/spec.md)、[后台执行与批准](../../../openspec/specs/approved-background-execution/spec.md)和[Node 断线恢复](../../../openspec/specs/node-execution-recovery/spec.md)。
 
 ## 一条走完的路径
 

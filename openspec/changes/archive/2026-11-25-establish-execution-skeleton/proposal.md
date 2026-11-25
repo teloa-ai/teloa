@@ -2,7 +2,7 @@
 
 ## Why
 
-安全运营是首个可用里程碑。在接入业务包和真实业务数据前，先证明一个人能在网页把工作交给助手、批准一次实际操作，并在 Node 掉线后查清结果。这条路径同时检验平台、Teloa Node、DSH 与 Temporal 之间的契约。[A7 骨架里程碑](../../../docs/architecture/foundation/a7-skeleton-milestone.md)
+安全运营是首个可用里程碑。在接入业务包和真实业务数据前，先证明一个人能在网页把工作交给助手、批准一次实际操作，并在 Node 掉线后查清结果。这条路径同时检验平台、Teloa Node、DSH 与 Temporal 之间的契约。[A7 骨架里程碑](../../../../docs/architecture/foundation/a7-skeleton-milestone.md)
 
 ## What Changes
 
@@ -25,6 +25,6 @@
 
 ## Impact
 
-后续实施涉及新工程包、平台和工作台入口、执行契约、Node 的 DSH 适配、PostgreSQL、Temporal/Worker、Compose 和 CI。测试使用合成数据和可独立查询的登记目标。安全运营团队包、正式工单和看板留给首个可用里程碑。其他部署方式与工作台功能按各自的交付批次验收。[四份开工设计](../../../docs/architecture-design.md#开工前的四份设计) · [实施条件](../../../docs/architecture/implementation-conditions.md)
+后续实施涉及新工程包、平台和工作台入口、执行契约、Node 的 DSH 适配、PostgreSQL、Temporal/Worker、Compose 和 CI。测试使用合成数据和可独立查询的登记目标。安全运营团队包、正式工单和看板留给首个可用里程碑。其他部署方式与工作台功能按各自的交付批次验收。[四份开工设计](../../../../docs/architecture-design.md#开工前的四份设计) · [实施条件](../../../../docs/architecture/implementation-conditions.md)
 
 本轮授权限于整理实施计划与验收标准。开工前的交叉核对没有发现需要用户再决定的产品行为或架构边界。[核对与决定来源](design.md)

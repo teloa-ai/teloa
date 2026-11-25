@@ -8,7 +8,7 @@
 
 - 建立[社区版重构总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)，列出每批的前置交付、后端模块、前端接点、通过条件及后继。骨架、首个可用闭环、正式社区版分别验收。
 - 为团队准备、业务记录、任务交付、协作上下文和执行环境五处跨模块行为编写增量规范。各领域通过平台的 Cordis 公开服务协作，DSH 通过 Node 适配，业务包提供场景定义。
-- 通过引用衔接[骨架任务](../establish-execution-skeleton/tasks.md)和[前端迁移任务](../migrate-workbench-interface/tasks.md)，分别保留原进度和证据。现有架构决定及[暂缓条件](../../../docs/architecture/implementation-conditions.md)继续适用。
+- 通过引用衔接[骨架任务](../archive/2026-11-25-establish-execution-skeleton/tasks.md)和[前端迁移任务](../migrate-workbench-interface/tasks.md)，分别保留原进度和证据。现有架构决定及[暂缓条件](../../../docs/architecture/implementation-conditions.md)继续适用。
 
 ## Capabilities
 

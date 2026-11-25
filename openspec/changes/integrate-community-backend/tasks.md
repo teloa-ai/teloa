@@ -4,7 +4,7 @@
 
 ## 1. R01 工程骨架交接
 
-- [x] 1.1 从[已有 13 项任务](../establish-execution-skeleton/tasks.md)和 [SK-01 至 SK-08](../establish-execution-skeleton/acceptance.md)接收可运行的骨架。独立复查干净安装中真实流式回复、本人批准前后零/一次写入、断线核对、Temporal 历史重放及整组内存采样。记录能供下一批复用的契约、版本和样本，以及前端已走到的操作。
+- [x] 1.1 从[已有 13 项任务](../archive/2026-11-25-establish-execution-skeleton/tasks.md)和 [SK-01 至 SK-08](../archive/2026-11-25-establish-execution-skeleton/acceptance.md)接收可运行的骨架。独立复查干净安装中真实流式回复、本人批准前后零/一次写入、断线核对、Temporal 历史重放及整组内存采样。记录能供下一批复用的契约、版本和样本，以及前端已走到的操作。
 
 ## 2. R02 团队与资源准备
 

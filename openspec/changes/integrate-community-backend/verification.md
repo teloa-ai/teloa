@@ -19,7 +19,7 @@
 
 ## R01 骨架交接 · 2026-11-22
 
-从全新 Compose 重新验证固定版 DSH、DeepSeek 官方默认模型、Firefox、PostgreSQL、Temporal 和可信 Worker。工作台能从原输入框交谈，并从同一对话明确交办、本人批准、在 Node 断线后核对原操作。离线脚本使用相同的 Node 协议和真实 PostgreSQL。R02 可复用工作空间、Node 归属、请求去重及批准接口。[八项验收与可复现证据](../establish-execution-skeleton/verification.md)
+从全新 Compose 重新验证固定版 DSH、DeepSeek 官方默认模型、Firefox、PostgreSQL、Temporal 和可信 Worker。工作台能从原输入框交谈，并从同一对话明确交办、本人批准、在 Node 断线后核对原操作。离线脚本使用相同的 Node 协议和真实 PostgreSQL。R02 可复用工作空间、Node 归属、请求去重及批准接口。[八项验收与可复现证据](../archive/2026-11-25-establish-execution-skeleton/verification.md)
 
 ## R02 原官方目录与版本适配 · 2026-11-22
 
@@ -106,7 +106,7 @@ Firefox 从固定记录版本打开原交办表单，输入目标、选择员工
 
 同一用例把总额度设为零，暂停工作、断开团队 Node、重启 Worker，随后恢复。Node 离线期间没有预占名额，重新接上后从原流程继续。暂定每项工作默认四次员工调用，允许用户设置上限和限定范围的自动提额。实测第四次完成后，第五次等待授权，同一 Node 的第二项工作排队。已经返回的确定结果在暂停时保留，恢复后使用原结果。验收数据库可独立查到每次执行、原流程号、已发放次数、可测用量以及缺失的用量。工作台的完整额度和全局暂停操作仍在 4.1 验收。
 
-独立的 DSH 用例将固定版引擎连向回环内的 OpenAI 兼容测试服务。服务核对了指定模型、合成凭据和实际请求次数，还验证了无凭据本地服务收到的请求没有授权头。关闭引擎自动起标题的插件后，一轮员工工作只产生一次请求，DSH 回报的输入和输出分别为 13 和 3 个 token。骨架对 DeepSeek 官方默认模型的真实调用另有[网页验收记录](../establish-execution-skeleton/verification.md)。`pnpm test:workflow-replay` 用三份实际历史重放了本人批准、计划采集和本次员工执行。[模型适配用例](../../../tests/community/team-model.test.mjs) · [员工流程历史](../../../tests/community/background/fixtures/team-turn-history.json)
+独立的 DSH 用例将固定版引擎连向回环内的 OpenAI 兼容测试服务。服务核对了指定模型、合成凭据和实际请求次数，还验证了无凭据本地服务收到的请求没有授权头。关闭引擎自动起标题的插件后，一轮员工工作只产生一次请求，DSH 回报的输入和输出分别为 13 和 3 个 token。骨架对 DeepSeek 官方默认模型的真实调用另有[网页验收记录](../archive/2026-11-25-establish-execution-skeleton/verification.md)。`pnpm test:workflow-replay` 用三份实际历史重放了本人批准、计划采集和本次员工执行。[模型适配用例](../../../tests/community/team-model.test.mjs) · [员工流程历史](../../../tests/community/background/fixtures/team-turn-history.json)
 
 ## R04 团队应用批准与回执核对 · 2026-11-22
 
@@ -319,7 +319,7 @@ Firefox 经员工目录添加有固定资料版本的记忆、处理另一窗口
 
 员工在同一轮内实际发出五次模型请求。第三次尚未返回时核对到一个在途额度预留和前两次已发生的消耗。完成后按五笔回执合计得到 55 个输入和 15 个输出 token，并能从原任务定位引擎会话。[员工执行用例](../../../tests/community/employee-material-execution.test.mjs)
 
-辅助模型、额度、团队执行、Node 恢复和平台关闭的十项回归通过。此次模型服务使用本地可控端点，以便稳定复现限流和回执丢失。固定版 DSH 的真实官方模型验收另见[骨架验证](../establish-execution-skeleton/verification.md#真实-dsh-流式回复与会话接续--2026-11-22)。
+辅助模型、额度、团队执行、Node 恢复和平台关闭的十项回归通过。此次模型服务使用本地可控端点，以便稳定复现限流和回执丢失。固定版 DSH 的真实官方模型验收另见[骨架验证](../archive/2026-11-25-establish-execution-skeleton/verification.md#真实-dsh-流式回复与会话接续--2026-11-22)。
 
 工作台 TypeScript、改动文件质量和五项 OpenSpec 严格校验通过。四份改动文档中的 213 处链接和锚点均可解析。
 

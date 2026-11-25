@@ -16,7 +16,7 @@
 
 A0–A8、B0–B8、C1–C11 已按所列范围定稿。D1 网页工作台、D3 网页语音输入和 D5 对外长任务交付已定。D2 的 IM 对接、D4 员工电脑，以及 D3 的通话与硬件配对暂缓。D6 跨部署互通按企业版预留。先通过[骨架工程验收](architecture/foundation/a7-skeleton-milestone.md)，首个可用里程碑为[安全运营闭环](architecture/foundation/a7-first-delivery.md)。[实施条件](architecture/implementation-conditions.md)与[决议索引](architecture/decisions.md)分别记录何时实施和决定来源。
 
-[社区版重构总计划](architecture/foundation/a7-refactor-plan/index.md)列出各批依赖。下表记录设计结论与启动条件。实际交付进度分别见[工程骨架](../openspec/changes/establish-execution-skeleton/tasks.md)、[后端与安全运营闭环](../openspec/changes/integrate-community-backend/tasks.md)和[工作台逐页验收](../openspec/changes/migrate-workbench-interface/tasks.md)。
+[社区版重构总计划](architecture/foundation/a7-refactor-plan/index.md)列出各批依赖。下表记录设计结论与启动条件。实际交付进度分别见[已归档的工程骨架验收](../openspec/changes/archive/2026-11-25-establish-execution-skeleton/verification.md)、[后端与安全运营闭环](../openspec/changes/integrate-community-backend/tasks.md)和[工作台逐页验收](../openspec/changes/migrate-workbench-interface/tasks.md)。
 
 <a id="讨论顺序"></a>
 

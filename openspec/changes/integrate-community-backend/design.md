@@ -4,7 +4,7 @@
 
 ### 依据与范围
 
-[重构总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)把已定的产品和架构设计排成可执行的次序。[工程骨架](../establish-execution-skeleton/acceptance.md)已经定义八个验收项，[工作台迁移](../migrate-workbench-interface/design.md)已有逐页来源、接入和验收清单。首次业务交付以 [A7 的五个安全运营场景](../../../docs/architecture/foundation/a7-first-delivery.md#首个可用里程碑)为准。
+[重构总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)把已定的产品和架构设计排成可执行的次序。[工程骨架](../archive/2026-11-25-establish-execution-skeleton/acceptance.md)已经定义八个验收项，[工作台迁移](../migrate-workbench-interface/design.md)已有逐页来源、接入和验收清单。首次业务交付以 [A7 的五个安全运营场景](../../../docs/architecture/foundation/a7-first-delivery.md#首个可用里程碑)为准。
 
 规划基线为当前分支 `47f474d2`。前端迁移沿用 [D1 的界面基准](../../../docs/architecture/entrypoints/d1-workbench-architecture.md#前端迁移基准)。现有 `packages/backend/src/` 的工作管理、市场、能力、安全与设备目录帮助定位待迁行为。后续实施依[模块归属与接口](../../../docs/architecture/foundation/a7-refactor-plan/module-ownership.md)安排新代码与验证。
 

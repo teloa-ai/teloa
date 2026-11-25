@@ -85,3 +85,11 @@
 本机 pnpm 和 Compose 从空状态分别完成安装与发行版本核对，2/2 通过，合计 6 分 8 秒。两份清单中的平台代码 SHA-256 均为 `ade3f45256dfb178cf594640c742017f28d5179d1d11033337ec4a69cc4cb20f`，工作台资源 SHA-256 均为 `11c4b350e3df90d97d3d01a760ccabbddb320cc5cf7b7799f97a3c6c3884eb90`。业务库版本 99，Node 日志库版本 3。首次准备镜像时只构建了列出的服务，遗漏了由 `node-identity` 构建的 Node 镜像，两种安装都在镜像检查处停止。改用完整的 Compose 构建后，从空状态重新验收通过。[版本检测](../../../../tests/community/release-versions.mjs)
 
 另一次开箱使用仅内部可达的两个 Docker 网络。示例有 3 条虚构记录，同包另建的正式团队有 0 条记录和 0 个绑定，浏览器对外请求为 0。[离线验收](../../../../tests/community/example/release.mjs)
+
+## `ab454d16` 的全新安装与断网开箱
+
+2026-11-25，从干净检出完整构建三个发行镜像，再分别启动本机 pnpm 和 Compose。两者的平台代码 SHA-256 均为 `b5a19537f33cc06385be354cb5c5d4b5530cf708cf0d9ec20dec1c68dc7c7bfc`，工作台资源 SHA-256 均为 `4df10f6be210c35a1219dbb6a49c391ca5f8ffb7a19cda5cac76762db1163571`。业务库版本 100，Node 日志库版本 3，DSH 0.2.1-rc.2，Temporal Server 1.32.2。
+
+首次安装联跑时，本机 pnpm 通过，Compose 已完成宿主机配对与文件浏览，在终端等待用户标识和文件正文时超时。配对用例单独重跑通过，随后用相同制品从空状态重跑正式安装 2/2 通过，耗时 3 分 10 秒。首次终端超时的原因尚未复现。[正式安装入口](../../../../tests/community/run-suite.mjs) · [配对和终端](../../../../tests/community/personal-node-compose.test.mjs)
+
+在另一次只开放容器内网的安装中，缓存和已有团队均为零。随发行的 1.1.0 安全运营包展示 3 条虚构记录。用同一包创建的正式团队有 0 条记录和 0 个已绑定数据源，浏览器对外请求为 0。[断网开箱用例](../../../../tests/community/example/release.mjs)

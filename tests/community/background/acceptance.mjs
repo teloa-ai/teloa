@@ -106,7 +106,8 @@ try {
   assert.ok(granted.ok())
   const grant = await granted.json()
   await page.reload()
-  const box = page.locator('[data-composer-input]')
+  const composer = page.locator('[data-conversation-region="composer"]')
+  const box = composer.locator('[data-composer-input]')
   await box.waitFor()
   measure = await watchMemory(deploy)
   await until(
@@ -119,7 +120,7 @@ try {
   if (modelKey) {
     const marker = 'TELOA-' + randomUUID().slice(0, 8)
     await box.fill('Reply with exactly the synthetic marker ' + marker + '. Use no tools.')
-    await page.getByRole('button', { name: '发送消息', exact: true }).click()
+    await composer.getByRole('button', { name: '发送消息', exact: true }).click()
     await page.waitForFunction(
       (m) =>
         [...globalThis.document.querySelectorAll('[data-chat-group-part=response]')].some(
@@ -140,7 +141,7 @@ try {
   measure.setStage('approval')
   const title = 'Synthetic registration ' + randomUUID().slice(0, 8)
   await box.fill(title)
-  await page.getByRole('button', { name: '新建任务', exact: true }).click()
+  await composer.getByRole('button', { name: '新建任务', exact: true }).click()
   const work = () => get('/conversations/' + conversation + '/work').then((res) => res.work)
   const item = () => work().then((rows) => rows.find((row) => row.title === title))
   const pending = await until(
@@ -199,15 +200,17 @@ try {
   assert.equal(complete.runId, pending.runId)
   assert.deepEqual(await counters(target, pending.operationId), oneWrite)
   await page.reload()
-  await page.waitForFunction(
-    (receipt) =>
-      [...globalThis.document.querySelectorAll('[data-chat-group-part=response]')].some(
-        (r) => r.textContent === receipt,
-      ),
-    complete.receipt,
-  )
   const storedMessages = await get('/conversations/' + conversation + '/messages')
-  assert.equal(storedMessages.messages.filter((m) => m.body === complete.receipt).length, 1)
+  const delivered = storedMessages.messages.filter((m) => m.body === complete.receipt)
+  assert.equal(delivered.length, 1)
+  const shown = page
+    .locator('[data-chat-group-part=response] [data-message-body]')
+    .getByText(complete.receipt, { exact: true })
+  await shown.waitFor()
+  assert.equal(
+    await shown.evaluate((el) => el.closest('[data-message-id]').dataset.messageId),
+    delivered[0].id,
+  )
   const memory = await measure.stop()
   measure = undefined
   await proofFile('memory-samples.json', memory)

@@ -2,14 +2,14 @@
 
 实施从第 1 组开始。每完成一项，用列出的检查核对后再勾选，并将可复现的证据写入[验证记录](verification.md)。需求由[三份能力规范](specs)描述，验收编号在[验收标准](acceptance.md)中可查。
 
-任务 1.2、2.2 和 3.3 使用[全量清单](../../../docs/architecture/entrypoints/workbench-migration/index.md)中实际走到的登录、助手输入/回复和待办操作。验收证据可被[后续逐页迁移](../migrate-workbench-interface/tasks.md)引用。骨架的八项验收范围沿用原计划。
+任务 1.2、2.2 和 3.3 使用[全量清单](../../../../docs/architecture/entrypoints/workbench-migration/index.md)中实际走到的登录、助手输入/回复和待办操作。验收证据可被[后续逐页迁移](../../migrate-workbench-interface/tasks.md)引用。骨架的八项验收范围沿用原计划。
 
 ## 1. 建立新包、独立平台和离线联调入口
 
-本变更对应[整体计划 R01](../../../docs/architecture/foundation/a7-refactor-plan/index.md)。后续团队准备复用本处的验收与运行证据。
+本变更对应[整体计划 R01](../../../../docs/architecture/foundation/a7-refactor-plan/index.md)。后续团队准备复用本处的验收与运行证据。
 
 - [x] 1.1 将实际用到的新职责包登记到 pnpm workspace，随首批包把新旧包、层间和领域间的导入限制接入 ESLint 及 CI。用允许和拒绝样例执行 `pnpm check:quality`，检查实际解析目标。[SK-01](acceptance.md#sk-01)
-- [x] 1.2 用上游 Cordis 装配平台功能模块，按 [D1 前端迁移基准](../../../docs/architecture/entrypoints/d1-workbench-architecture.md#前端迁移基准)将骨架所需的原工作台界面接到独立 React 入口。检查平台运行依赖和前端构建输入，在没有 DSH 和在线 Node 的平台环境从正常入口启动。停用再装配一个模块，验证其监听只触发一次。记下启动命令。[SK-01](acceptance.md#sk-01) · [SK-02](acceptance.md#sk-02)
+- [x] 1.2 用上游 Cordis 装配平台功能模块，按 [D1 前端迁移基准](../../../../docs/architecture/entrypoints/d1-workbench-architecture.md#前端迁移基准)将骨架所需的原工作台界面接到独立 React 入口。检查平台运行依赖和前端构建输入，在没有 DSH 和在线 Node 的平台环境从正常入口启动。停用再装配一个模块，验证其监听只触发一次。记下启动命令。[SK-01](acceptance.md#sk-01) · [SK-02](acceptance.md#sk-02)
 - [x] 1.3 做通首次设密、登录、工作空间与通用团队初始化，以及已确认对话的业务库存取。用空库重启、已知历史、未登录和已撤销会话验证登录与历史读取。[SK-02](acceptance.md#sk-02)
 - [x] 1.4 实现骨架所用的 Teloa 执行契约和 Node 协议，并在第一批交付使用同一协议的脚本模拟端。用独立测试身份验证配对、目标归属、持久登记及连续回执，覆盖临时回复、丢回执、乱序和重复。将离线命令及固定脚本接入 CI。[SK-03](acceptance.md#sk-03)
 
@@ -33,5 +33,4 @@
 
 ## Workflow follow-up
 
-- 实施与实测证据齐备后再同步对应现行规范、归档并更新 A7 的变更链接，核对归档内外引用。
-- 用 `git commit -s` 提交经验证的实现、文档和验收记录，核对提交编号与签署行。
+2026-11-25，三个现行规范已同步，六项要求和十二个场景逐段核对一致。八项骨架验收见[归档核验](verification.md#归档核验--2026-11-25)，后续业务批次分别在活动变更里办理。[A7 骨架里程碑](../../../../docs/architecture/foundation/a7-skeleton-milestone.md)
