@@ -37,3 +37,5 @@
 - 当前[固定适配清单](../../../../scripts/runtime/native-runtime.mjs)选入三份作用于 `lib/client.js` 的界面补丁，分别为`empty-header-utilities` 对应首条消息前的会话标题操作，`reserved-session-reuse` 对应普通草稿与已绑定会话的分流，`teloa-standard-builtin` 对应标准预设的内置分组。验收分别打开空会话、重连有员工会话的目录、查看预设分组。以[补丁清单和前后摘要](../../../../packages/harness-dsh/compat)核对实际差异。`any-host` 改的是连接包服务端入口，跨设备登录在新平台验证。
 - `dsh-client-connection`、`dsh-client-store`、`dsh-api-remotes`、`dsh-api-session-controller`、`dsh-api-job-controller`、`dsh-api-workspace-controller` 及旧 Cordis 宿主是要替换的连接/状态来源。迁入自有包之后，浏览器的请求、构建导入和运行环境均不得依赖旧包、DSH 宿主或 DSH 协议。Node 的 `@teloa/node-dsh-adapter` 消化引擎差异。[A6 依赖边界](../../foundation/a6-rewrite-package-boundaries.md)
 - 实施清单按页记录「原仓库/包/精确版本/文件与许可 → Teloa 目的文件 → 生效补丁/取舍 → 页面验收行」。同一公共组件可供多页引用。最后清点所有实际可达文件及条件入口。原有 UI 每项均定位到迁入文件（含共享组件）及验收行，服务后置的另标启用条件。被新接口替换的旧宿主代码记录替换位置，保留上游署名和分发声明。[第三方声明](../../../../THIRD_PARTY_NOTICES.md)
+
+独立工作台随包分发原 UI 的 [MIT 许可](../../../../packages/teloa/workbench/public/licenses/deepseek-harness.txt)。PDF 和表格阅读器的许可随各自的构建资产分发。[PDF 许可收集](../../../../scripts/architecture/workbench-pdf.mjs) · [表格许可收集](../../../../scripts/architecture/workbench-spreadsheet.mjs)

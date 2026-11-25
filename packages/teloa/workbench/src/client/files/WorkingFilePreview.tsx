@@ -12,14 +12,16 @@ import { fileUrl, readPreview } from './file-reader.ts'
 import { QuoteRegion } from '../side-chats/selection.tsx'
 import { CodeBody } from './CodeBody.tsx'
 import { languageForPath } from './code-language.ts'
+import { excelFormat } from './excel/format.ts'
 import { PathLabel } from './PathLabel.tsx'
 import css from './FilePanels.module.css'
 
 import type { ZoomPreference } from './zoom/types.ts'
 
 const PdfBody = lazy(async () => ({ default: (await import('./pdf/PdfBody.tsx')).PdfBody }))
+const ExcelBody = lazy(async () => ({ default: (await import('./excel/ExcelBody.tsx')).ExcelBody }))
 
-type FileViewer = 'markdown' | 'code' | 'text'
+type FileViewer = 'spreadsheet' | 'markdown' | 'code' | 'text'
 export interface FileDisplay {
   viewer: FileViewer | null
   wrap: boolean
@@ -78,18 +80,26 @@ export function WorkingFilePreview({
     (file.title.toLowerCase().endsWith('.pdf') ||
       String.fromCharCode(...loaded.bytes.subarray(0, 5)) === '%PDF-')
   const language = languageForPath(file.path)
-  const viewers: FileViewer[] =
+  const spreadsheet = excelFormat(file.title)
+  const textViewers: FileViewer[] =
     language === 'markdown' ? ['markdown', 'code', 'text'] : language ? ['code', 'text'] : ['text']
-  const viewer = file.display.viewer ?? viewers[0]!
+  const viewers: FileViewer[] = spreadsheet
+    ? ['spreadsheet', ...(result?.kind === 'text' ? textViewers : [])]
+    : textViewers
+  const viewer =
+    file.display.viewer && viewers.includes(file.display.viewer) ? file.display.viewer : viewers[0]!
   const label = (value: FileViewer) =>
-    value === 'markdown'
-      ? 'Markdown'
-      : t(value === 'code' ? 'workingFile.code' : 'workingFile.plainText')
+    value === 'spreadsheet'
+      ? t('workingExcel.title')
+      : value === 'markdown'
+        ? 'Markdown'
+        : t(value === 'code' ? 'workingFile.code' : 'workingFile.plainText')
   return (
     <section
       className={css.preview}
       data-file-preview={file.path}
       data-pdf-file={pdf || undefined}
+      data-spreadsheet-file={(!pdf && viewer === 'spreadsheet') || undefined}
       data-file-wrap={file.display.wrap}
     >
       <header className={css.fileHeader}>
@@ -126,7 +136,7 @@ export function WorkingFilePreview({
             dense
           />
         )}
-        {!pdf && result?.kind === 'text' && viewer !== 'markdown' && (
+        {!pdf && result?.kind === 'text' && (viewer === 'code' || viewer === 'text') && (
           <button
             type="button"
             data-textpreview-tool="wrap"
@@ -191,6 +201,16 @@ export function WorkingFilePreview({
               </div>
             ) : (
               <p>{t('workingPdf.unsupported')}</p>
+            )
+          ) : viewer === 'spreadsheet' && spreadsheet ? (
+            loaded.complete ? (
+              <div className={css.documentBody}>
+                <Suspense fallback={<p role="status">{t('workingExcel.loading')}</p>}>
+                  <ExcelBody data={loaded.bytes} format={spreadsheet} />
+                </Suspense>
+              </div>
+            ) : (
+              <p>{t('workingExcel.tooLarge')}</p>
             )
           ) : result?.kind === 'text' ? (
             <QuoteRegion

@@ -9,6 +9,7 @@ COPY packages/teloa/source-http/package.json packages/teloa/source-http/
 COPY packages/teloa/sdk/package.json packages/teloa/sdk/
 COPY packages/teloa/platform/package.json packages/teloa/platform/
 COPY packages/teloa/workbench/package.json packages/teloa/workbench/
+COPY packages/teloa/workbench/patches packages/teloa/workbench/patches/
 COPY deploy/community/isolate-build.cjs /opt/teloa-build/isolate-build.cjs
 RUN node /opt/teloa-build/isolate-build.cjs && pnpm install --frozen-lockfile
 COPY packages/teloa/sdk/ packages/teloa/sdk/
@@ -22,7 +23,7 @@ COPY packages/teloa/workbench/tsconfig*.json packages/teloa/workbench/
 COPY packages/teloa/workbench/src packages/teloa/workbench/src
 COPY packages/teloa/workbench/index.html packages/teloa/workbench/
 COPY packages/teloa/workbench/public packages/teloa/workbench/public
-COPY scripts/architecture/workbench.vite.mjs scripts/architecture/workspace.mjs scripts/architecture/
+COPY scripts/architecture/workbench.vite.mjs scripts/architecture/workbench-pdf.mjs scripts/architecture/workbench-spreadsheet.mjs scripts/architecture/workspace.mjs scripts/architecture/
 RUN pnpm --config.verify-deps-before-run=false --filter @teloa/platform... --filter @teloa/workbench build \
  && pnpm --filter @teloa/platform deploy --legacy --prod /opt/release \
  && node -e "const fs=require('node:fs');for(const base of ['node_modules/.pnpm','/opt/release/node_modules/.pnpm']){if(fs.readdirSync(base).some(p=>p.startsWith('@deepseek-ai+')||p.startsWith('dsh-context@')))throw Error('DSH reached the platform build')}"

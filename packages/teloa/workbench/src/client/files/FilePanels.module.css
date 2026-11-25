@@ -92,7 +92,8 @@
   min-height: 0;
   flex: 1;
 }
-.preview[data-pdf-file] {
+.preview[data-pdf-file],
+.preview[data-spreadsheet-file] {
   display: flex;
   flex-direction: column;
   overflow: hidden;

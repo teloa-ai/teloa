@@ -64,6 +64,8 @@
     "files/WorkingFilePreview.tsx",
     "files/CodeBody.tsx",
     "files/pdf/PdfBody.tsx",
+    "files/excel/ExcelBody.tsx",
+    "files/excel/worker.ts",
     "terminals/TerminalBody.tsx"
   ],
   "C06": ["companion/AssistantMiniChat.tsx", "side-chats/SideConversations.tsx"],

@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
+import { isolateWorkspace } from '../../deploy/community/isolate-build.cjs'
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
@@ -94,6 +95,7 @@ try {
     await cp(path, join(temporary, path))
   }
   // Use the populated pnpm store and the runtime files from the selected release packages.
+  isolateWorkspace(temporary, { emptyRoot: false })
   run('pnpm', [
     '--filter',
     'teloa-offline-verification',

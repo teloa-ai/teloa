@@ -1,6 +1,8 @@
 import { workingFileInfo, workingFilePartBytes, type WorkingFileInfo } from '@teloa/protocol'
 import { verifiedBytes } from '../artifacts/verified-bytes.ts'
 
+export const workingFilePreviewBytes = 8 * 1024 * 1024
+
 export const fileUrl = (environment: string, path: string, query: Record<string, string> = {}) =>
   '/api/environments/' + environment + '/file?' + new URLSearchParams({ path, ...query })
 export async function filePart(
@@ -47,7 +49,7 @@ export async function readPreview(
   const first = await filePart(environment, path, 0, null, signal)
   if (first.info.length === first.info.bytes) return { ...first, complete: true }
   // Large files retain a bounded first page; downloading streams the selected version from the Node.
-  if (first.info.bytes > 8 * 1024 * 1024) return { ...first, complete: false }
+  if (first.info.bytes > workingFilePreviewBytes) return { ...first, complete: false }
   const bytes = new Uint8Array(first.info.bytes)
   bytes.set(first.bytes)
   for (let offset = first.bytes.length; offset < bytes.length;) {

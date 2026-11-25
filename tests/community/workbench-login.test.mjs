@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
 import { firefox } from 'playwright'
+import { isolateWorkspace } from '../../deploy/community/isolate-build.cjs'
 
 const exec = promisify(execFile)
 test(
@@ -50,6 +51,7 @@ test(
       for (const file of ['package.json', ...manifest.files])
         await cp(join(folder, file), join(staging, folder, file), { recursive: true })
     }
+    isolateWorkspace(staging)
     await exec('pnpm', ['--filter', '@teloa/platform', 'deploy', '--legacy', '--prod', target], {
       cwd: staging,
     })

@@ -3,6 +3,9 @@ packages:
   - packages/*
   - packages/client/*
   - packages/teloa/*
+patchedDependencies:
+  "@fortune-sheet/core@1.0.4": packages/teloa/workbench/patches/fortune-sheet-core.patch
+  "@fortune-sheet/react@1.0.4": packages/teloa/workbench/patches/fortune-sheet-react.patch
 packageExtensions:
   "@deepseek-ai/dsh-client-store@0.2.1-rc.2":
     dependencies:
