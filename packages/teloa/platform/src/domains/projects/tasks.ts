@@ -1,12 +1,31 @@
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import type { AssignProjectTask } from '@teloa/protocol'
+import type { AssignProjectTask, ProjectTaskReceipt } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { candidates, commitProjectRequest, projectRecord } from './store.ts'
 
 export class ProjectAssignments {
   constructor(private readonly ctx: Context) {}
+
+  async receipt(client: PoolClient, owner: TeamScope, project: string, requestId: string) {
+    // A read that overlaps an accepted command must see its commit or rollback.
+    await client.query('SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))', [
+      owner.workspace.id + ':project:' + requestId,
+    ])
+    const { rows } = await client.query<ProjectTaskReceipt>(
+      `SELECT t.id AS "taskId", t.team_id AS "teamId", p.id AS "projectId"
+         FROM project_requests r JOIN projects p ON p.id=r.project_id AND p.workspace_id=r.workspace_id
+         JOIN visible_teams d ON d.workspace_id=p.workspace_id AND d.id=(r.receipt->>'teamId')::uuid
+         JOIN work_tasks t ON t.team_id=d.id AND t.id=(r.receipt->>'taskId')::uuid
+         JOIN work_assignments a ON a.task_id=t.id
+         JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=d.id AND b.project_id=p.id AND b.kind='project'
+        WHERE r.workspace_id=$1 AND p.owner_id=$2 AND p.id::text=$3 AND r.request_id=$4`,
+      [owner.workspace.id, owner.userId, project, requestId],
+    )
+    if (!rows[0]) throw new HttpError(404, 'project_task_receipt_not_found')
+    return rows[0]
+  }
 
   /** Keep membership stable throughout a read or a Node input claim. */
   async requireMember(

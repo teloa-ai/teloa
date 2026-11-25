@@ -241,3 +241,7 @@ node tests/community/example/release.mjs \
 独立干净工作树冻结安装依赖后执行 `pnpm test:community`，299 项中 298 项通过，取消和跳过均为 0，耗时 27 分。此前失败的市场模板导航已在本轮通过。Android Chrome 语音用例在测试清理阶段移除 ADB 反向端口时遇到 `protocol fault`。同一提交在同一模拟器上独立重跑 Android 用例，1/1 通过，耗时 24 秒。完整回归保留原失败记录。[Android Chrome 用例](../../../../tests/community/web-voice-browser.test.mjs) · [本次正式安装与离线开箱](release-versions.md#db4503b9-的两种安装与离线开箱)
 
 修正移动端验收的端口清理后，测试会重新读取所选设备的转发表，核对两端地址。ADB 回执丢失或设备暂时离线时先核对现状，剩余映射仍属于本次测试才移除。端口清理使用独立测试收尾钩子。两个端口故障用例、Firefox 录音和 Android Chrome 录音联跑 4/4 通过，耗时 52 秒。结束后复查模拟器的反向映射为空。[清理回归](../../../../tests/community/android-port-cleanup.test.mjs)
+
+## `2c394180` 的完整回归
+
+在独立干净检出冻结安装依赖后运行 `pnpm test:community`。303 项全部通过，取消、跳过和待办均为 0，耗时 29 分 49 秒。Firefox 的市场模板入口和 Android Chrome 的录音及端口收尾在同一轮通过。本次结果对应业务结构 98。[市场模板入口](../../migrate-workbench-interface/evidence/custom-mcp-applications.md#草稿列表加载期间切换到模板) · [团队程序的固定版本授权](../../migrate-workbench-interface/evidence/skill-program-permissions.md)

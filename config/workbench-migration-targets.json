@@ -18,7 +18,12 @@
     "conversation/approval/WorkApproval.tsx",
     "business/BusinessChangeSetPreview.tsx"
   ],
-  "W04": ["work/WorkDirectoryPage.tsx", "work/TaskList.tsx"],
+  "W04": [
+    "work/WorkDirectoryPage.tsx",
+    "work/TaskList.tsx",
+    "projects/ProjectTaskEntry.tsx",
+    "projects/ProjectAssignmentDialog.tsx"
+  ],
   "W05": [
     "work/TaskDetail.tsx",
     "work/TaskResponsibility.tsx",

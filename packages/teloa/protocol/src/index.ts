@@ -281,6 +281,7 @@ export {
   changeProject,
   assignProjectTask,
   type AssignProjectTask,
+  type ProjectTaskReceipt,
   projectDirectoryQuery,
   type ProjectFields,
   type CreateProject,

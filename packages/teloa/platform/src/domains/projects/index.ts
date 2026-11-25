@@ -1,4 +1,5 @@
 import type { Context } from 'cordis'
+import { z } from 'zod'
 import {
   assignProjectTask,
   createProject,
@@ -52,9 +53,24 @@ export const projectsPlugin = {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction((c) => projectDetail(c, owner, params.project!))
     })
-    ctx.http.route(ctx, 'POST', project + '/tasks', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
-        input = assignProjectTask.safeParse(await jsonBody(request, 96 * 1024))
+    ctx.http.route(
+      ctx,
+      'GET',
+      project + '/tasks/receipts/:id',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        if (!z.uuid().safeParse(params.id).success)
+          throw new HttpError(404, 'project_task_receipt_not_found')
+        return ctx.database.transaction((c) =>
+          assignments.receipt(c, owner, params.project!, params.id!),
+        )
+      },
+    )
+    ctx.http.route(ctx, 'POST', project + '/tasks', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      const input = assignProjectTask.safeParse(await jsonBody(request, 96 * 1024))
       if (!input.success) throw new HttpError(422, 'invalid_project_task')
       return ctx.database.transaction((c) =>
         assignments.create(c, owner, params.project!, input.data),

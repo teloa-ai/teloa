@@ -47,6 +47,11 @@ export const assignProjectTask = z.strictObject({
   budget: assignmentBudget.optional(),
 })
 export type AssignProjectTask = z.infer<typeof assignProjectTask>
+export interface ProjectTaskReceipt {
+  taskId: string
+  teamId: string
+  projectId: string
+}
 export const projectDirectoryQuery = z.strictObject({
   team: z.uuid().optional(),
   archived: z.enum(['yes', 'no', 'all']).default('no'),

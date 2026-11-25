@@ -71,7 +71,8 @@ test(
         employeeIds: [employee],
         scope: '项目内另存的内容不会自动进入任务输入',
       },
-      p = await json('POST', '/api/projects', { requestId: randomUUID(), fields }),
+      projectRequest = randomUUID(),
+      p = await json('POST', '/api/projects', { requestId: projectRequest, fields }),
       root = '/api/projects/' + p.id,
       input = {
         requestId: randomUUID(),
@@ -90,6 +91,25 @@ test(
     )
     const [task, again] = await Promise.all([create(input), create(input)])
     assert.deepEqual(again, task)
+    const receipts = root + '/tasks/receipts/'
+    assert.deepEqual(await json('GET', receipts + input.requestId), task)
+    assert.equal((await api('GET', receipts + randomUUID())).status, 404)
+    assert.equal((await api('GET', receipts + projectRequest)).status, 404)
+    assert.equal((await api('GET', receipts + input.requestId, undefined, '')).status, 401)
+    assert.equal(
+      (await api('GET', receipts + input.requestId + '?asEmployee=' + employee)).status,
+      403,
+    )
+    assert.equal((await api('POST', root + '/tasks?asEmployee=' + employee, input)).status, 403)
+    const another = await json('POST', '/api/projects', {
+      requestId: randomUUID(),
+      fields: { ...fields, title: '另一项目' },
+    })
+    assert.equal(
+      (await api('GET', '/api/projects/' + another.id + '/tasks/receipts/' + input.requestId))
+        .status,
+      404,
+    )
     assert.equal(
       (await api('POST', root + '/tasks', { ...input, title: '另一个请求内容' })).status,
       409,
@@ -168,6 +188,7 @@ test(
       (await api('GET', path + '/delivery/versions/1?asEmployee=' + employee)).status,
       404,
     )
+    assert.deepEqual(await json('GET', receipts + input.requestId), task)
     assert.equal((await json('GET', path + '/delivery/versions/1')).status, 'accepted')
     await runNode()
     await until(

@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { openTeamPage } from './team-directory-actions.mjs'
+
+test(
+  'a project-filtered task directory retains the reviewed recipient and reconciles a lost receipt without dispatching again',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const first = await f.staff('交付一组'),
+      other = await f.staff('交付二组')
+    const fields = {
+      title: '秋季交付',
+      goal: '交接项目资料',
+      employeeIds: [first.employee.id, other.employee.id],
+      leaderId: other.employee.id,
+    }
+    const add = (title) =>
+      f.json('POST', '/api/projects', { requestId: randomUUID(), fields: { ...fields, title } })
+    const project = await add(fields.title),
+      next = await add('另一份交付')
+    const root = '/api/projects/' + project.id,
+      tasks = root + '/tasks'
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
+    page.setDefaultTimeout(12000)
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await page.goto(f.base)
+    await openTeamPage(page, first.team.id, 'staff')
+    await page.getByRole('link', { name: '参与的项目' }).click()
+    await page.locator('[data-project-card="' + project.id + '"]').click()
+    await page.getByRole('link', { name: '查看项目任务' }).click()
+    const directory = page.url()
+    const dlg = page.getByRole('dialog'),
+      button = (target, name) => target.getByRole('button', { name, exact: true })
+    const create = () => button(page, '创建任务').click()
+    const goal = dlg.getByLabel('工作目标', { exact: true }),
+      criteria = dlg.getByLabel('验收标准', { exact: true })
+    const title = dlg.getByLabel('任务名称', { exact: true }),
+      member = dlg.getByLabel('负责人', { exact: true })
+    const options = () => dlg.getByText('更多选项', { exact: true }).click()
+    await create()
+    assert.ok(await goal.evaluate((e) => e === e.ownerDocument.activeElement))
+    await button(dlg, '创建任务').click()
+    assert.ok(await goal.evaluate((e) => e === e.ownerDocument.activeElement))
+    assert.equal(await goal.getAttribute('aria-invalid'), 'true')
+    assert.equal((await f.json('GET', '/api/work/tasks?project=' + project.id)).total, 0)
+    await goal.fill('核对交接单\n逐项检查归档版')
+    await criteria.fill('附上各项结论')
+    await options()
+    assert.equal(await title.inputValue(), '核对交接单')
+    assert.deepEqual(
+      await member.locator('option').evaluateAll((options) => options.map((o) => o.value)),
+      [first.employee.id],
+    )
+    await title.fill('交接核对')
+    await goal.fill('核对修订版交接单')
+    assert.equal(await title.inputValue(), '交接核对')
+    await button(dlg, '取消').click()
+    assert.equal((await f.json('GET', '/api/work/tasks?project=' + project.id)).total, 0)
+    await page.evaluate((id) => {
+      globalThis.location.hash = 'tasks?project=' + id
+    }, next.id)
+    await create()
+    assert.equal(await goal.inputValue(), '')
+    await button(dlg, '取消').click()
+    await page.goBack()
+    await create()
+    assert.equal(await goal.inputValue(), '核对修订版交接单')
+    await options()
+    assert.equal(await title.inputValue(), '交接核对')
+    await f.json('POST', root + '/changes', {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      change: { kind: 'settings', fields: { ...fields, goal: '项目范围已修订' } },
+    })
+    const rebase = button(dlg, '以最新版本继续编辑')
+    await rebase.waitFor()
+    assert.ok(await button(dlg, '创建任务').isDisabled())
+    await rebase.click()
+    assert.equal(await criteria.inputValue(), '附上各项结论')
+    if (process.env.TELOA_UI_EVIDENCE) {
+      await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+      await options()
+      for (const [name, width, height] of [
+        ['desktop', 1366, 900],
+        ['narrow', 390, 844],
+      ]) {
+        await page.setViewportSize({ width, height })
+        await dlg.screenshot({
+          path: join(process.env.TELOA_UI_EVIDENCE, 'current-project-task-' + name + '.png'),
+          animations: 'disabled',
+        })
+      }
+      await page.setViewportSize({ width: 1366, height: 900 })
+    }
+    const writes = [],
+      reads = []
+    page.on('request', (req) => {
+      const url = new URL(req.url())
+      if (url.pathname === tasks && req.method() === 'POST') writes.push(req.postDataJSON())
+      if (url.pathname.startsWith(tasks + '/receipts/')) reads.push(url.pathname)
+    })
+    const held = f.holdNextResponse('POST', tasks)
+    try {
+      await button(dlg, '创建任务').click()
+      assert.equal(await held.received, 200)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+    } finally {
+      held.release()
+    }
+    await button(page, '核对未完成交办').click()
+    assert.equal(await title.inputValue(), '交接核对')
+    assert.deepEqual([writes.length, reads.length], [1, 0])
+    await button(dlg, '核对未完成交办').click()
+    await page.getByRole('heading', { name: '交接核对', exact: true }).waitFor()
+    const list = await f.json('GET', '/api/work/tasks?project=' + project.id)
+    assert.equal(list.total, 1)
+    assert.deepEqual(
+      [list.items[0].teamId, list.items[0].employeeId],
+      [first.team.id, first.employee.id],
+    )
+    assert.deepEqual(reads, [tasks + '/receipts/' + writes[0].requestId])
+    assert.equal(writes.length, 1)
+    const query = () => new URLSearchParams(new URL(page.url()).hash.split('?')[1])
+    assert.deepEqual(
+      [query().get('item'), query().get('project'), query().get('team')],
+      [list.items[0].id, project.id, first.team.id],
+    )
+    await page.goBack()
+    assert.equal(page.url(), directory)
+    // A request lost before reaching the server has no receipt and needs an explicit resend.
+    await create()
+    assert.equal(await goal.inputValue(), '')
+    await goal.fill('第二份交接单')
+    await criteria.fill('逐项比较')
+    await page.route(f.base + tasks, (route) => route.abort(), { times: 1 })
+    await button(dlg, '创建任务').click()
+    await dlg.getByRole('alert').waitFor()
+    await button(dlg, '核对未完成交办').click()
+    await button(dlg, '重新发送原交办').waitFor()
+    assert.equal((await f.json('GET', '/api/work/tasks?project=' + project.id)).total, 1)
+    assert.deepEqual([writes.length, reads.length], [2, 2])
+    await button(dlg, '重新发送原交办').click()
+    await page.getByRole('heading', { name: '第二份交接单', exact: true }).waitFor()
+    assert.deepEqual(writes[1], writes[2])
+    assert.notEqual(writes[0].requestId, writes[2].requestId)
+    assert.equal((await f.json('GET', '/api/work/tasks?project=' + project.id)).total, 2)
+    assert.deepEqual(errors, [])
+  },
+)

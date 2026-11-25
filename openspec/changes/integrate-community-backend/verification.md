@@ -625,3 +625,7 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 ## R06 从群消息向员工交办 · 2026-11-25
 
 群里的本人交办通过正式工作队列进入承办员工的团队。PostgreSQL、Temporal、团队 Node 和 Firefox 已核对选定来源、接活状态、原请求重试及定稿回查。[验收与命令](../migrate-workbench-interface/evidence/group-task-assignments.md)
+
+## R06 项目交办的只读回执 · 2026-11-25
+
+本人可在原项目查询已提交的任务，承办员工移出项目后仍可查到此前的回执。数据库核对实际项目、团队与任务，复验同时包含另一个项目、非任务请求、员工视角、未登录和同一交办并发重试。[联验与浏览器断线](../migrate-workbench-interface/evidence/project-task-entry.md#2026-11-25-实测)

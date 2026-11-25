@@ -187,6 +187,7 @@ export default function ProjectsPage({
                 />
                 <ProjectTasks
                   key={project.id}
+                  team={route.team ?? ''}
                   project={project}
                   scope={scope}
                   revision={revision}

@@ -6,6 +6,7 @@ import {
   type TaskDirectoryRow,
   type PlanDirectoryRow,
   type TeamDetail,
+  type ProjectDetail,
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { directoryChoiceCopy } from '../directory-choice-copy.ts'
@@ -13,6 +14,7 @@ import { DirectoryFilterPopover } from '../DirectoryFilterPopover.tsx'
 import { CollectionFooter } from '../CollectionFooter.tsx'
 import { StatusLabel } from '../StatusLabel.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
+import { ProjectTaskEntry } from '../projects/ProjectTaskEntry.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useWorkChanges, useDirectoryPages, type DirectoryOwner } from './directory-data.ts'
 import { useDirectorySelection, type DirectoryKind } from './directory-route.ts'
@@ -76,6 +78,12 @@ export default function WorkDirectoryPage({
   }, [route.item, conversationId])
   const teams = useBusinessRead<{ teams: Pick<TeamDetail, 'id' | 'name'>[] }>('/api/teams')
   const team = useBusinessRead<TeamDetail>(route.team ? '/api/teams/' + route.team : null)
+  const project = useBusinessRead<ProjectDetail>(
+    isTasks && route.project ? '/api/projects/' + encodeURIComponent(route.project) : null,
+    revision,
+    true,
+  )
+  const scope = owner.workspace.id + ':' + owner.sessionId
   const title = t(isTasks ? 'navigation.tasks' : 'continuous.title'),
     filter = isTasks ? t('task.scopeFilter') : directoryChoiceCopy(locale, 'planFilters')
   const rows = page?.items ?? []
@@ -163,9 +171,21 @@ export default function WorkDirectoryPage({
             </p>
           )}
         </div>
-        <a href={authoringLink(route.team || null, isTasks ? 'work' : 'plans')}>
-          {t('resourceDraft.create')}
-        </a>
+        <div className={css.buttons}>
+          {project.data && (
+            <ProjectTaskEntry
+              key={scope + ':' + project.data.id + ':' + route.team}
+              project={project.data}
+              scope={scope}
+              team={route.team}
+              refresh={refresh}
+              completed={(receipt) => openRow(receipt.taskId)}
+            />
+          )}
+          <a href={authoringLink(route.team || null, isTasks ? 'work' : 'plans')}>
+            {t('resourceDraft.create')}
+          </a>
+        </div>
       </header>
       <div
         className={clsx(
