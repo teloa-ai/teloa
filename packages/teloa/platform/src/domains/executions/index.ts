@@ -597,7 +597,9 @@ export class Executions {
     })
   }
   async record(b: Binding, frame: PersistentEvent | ReferencedEvent) {
-    const result = await this.db.transaction(async (client) => {
+    // The Worker can hold this turn while its durable Node receipt is being applied.
+    // Retry a database-confirmed rollback before acknowledging the original event.
+    const result = await this.db.retryRolledBackTransaction(async (client) => {
       const run = await this.locked(client, b, frame.executionId)
       const unpack = async (item: PersistentEvent | ReferencedEvent) =>
         item.data.kind === 'fileRef'

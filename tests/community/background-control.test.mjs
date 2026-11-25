@@ -246,12 +246,42 @@ test(
     assert.equal((await json('POST', policy, command)).version, paused.version)
     assert.equal((await api('POST', policy, { ...command, action: 'resume' })).status, 409)
     assert.equal((await api('POST', policy, command, '')).status, 401)
-    boundary.resolve()
+    // Overlap the Worker's turn check and the Node's durable stop receipt at their real lock boundary.
+    await ctx.database.transaction(async (scheduler) => {
+      await scheduler.query("SET LOCAL deadlock_timeout='10s'")
+      const locked = await scheduler.query(
+        'SELECT u.id FROM work_tasks t JOIN work_turns u ON u.task_id=t.id WHERE t.id=$1 FOR NO KEY UPDATE OF t,u',
+        [first.taskId],
+      )
+      assert.equal(locked.rowCount, 1)
+      boundary.resolve()
+      await until(
+        async () =>
+          (
+            await ctx.database.pool.query(
+              "SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)) AND starts_with(query,'SELECT u.*,a.brief_id FROM work_turns')",
+              [scheduler.processID],
+            )
+          ).rowCount,
+        Boolean,
+        'original stop receipt waiting for the Worker turn check',
+        10000,
+      )
+      await scheduler.query('UPDATE executions SET workflow_run_id=workflow_run_id WHERE id=$1', [
+        locked.rows[0].id,
+      ])
+    })
     await until(read, (s) => s.modelCalls === 0, 'original model confirmed stopped')
     await page.getByText('后台工作已暂停', { exact: true }).waitFor()
     const interrupted = await json('GET', root + '/assignments/' + first.taskId + '/runs')
     assert.equal(interrupted.turns[0].reason, 'pause_acknowledged')
     assert.equal(interrupted.issued, 1)
+    const stored = await ctx.database.pool.query(
+      "SELECT v.seq FROM execution_events v JOIN work_turns u ON u.execution_id=v.execution_id WHERE u.task_id=$1 AND v.payload->'data'->>'kind'='cancelled'",
+      [first.taskId],
+    )
+    assert.equal(stored.rowCount, 1)
+    assert.equal(attempts.filter((key) => key === 'already-running').length, 1)
     const second = await assign(await publish('explicitly-queued'))
     const pausedFact = await publish('while-paused')
     const rule = sourcePath + '/rules/' + source.ruleId
