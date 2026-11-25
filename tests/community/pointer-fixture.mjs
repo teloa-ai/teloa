@@ -1,10 +1,28 @@
 import { until } from './compose-project.mjs'
 
 /** Move or resize only after the requested control received a native primary press. */
-export async function pressMouseOn(page, control) {
+export async function pressMouseOn(page, control, revealFrom) {
+  async function moveTo(target) {
+    const point = await target.evaluate((element) => {
+      element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const bounds = element.getBoundingClientRect()
+      return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
+    })
+    await page.mouse.move(point.x, point.y)
+    return point
+  }
   return until(
     async () => {
-      await control.hover()
+      if (revealFrom) {
+        // A re-read can replace the hovered row. Approach its visible content with the real pointer.
+        await moveTo(revealFrom)
+        const point = await moveTo(control)
+        const reachable = await control.evaluate(
+          (element, at) => element.contains(element.ownerDocument.elementFromPoint(at.x, at.y)),
+          point,
+        )
+        if (!reachable) return null
+      } else await control.hover()
       const hit = await control.evaluateHandle((element) => {
         const result = { bounds: null }
         element.ownerDocument.addEventListener(

@@ -3339,6 +3339,7 @@
   background: var(--teloa-surface);
   box-shadow: 0 4px 12px -4px rgb(28 27 25 / 0.18);
   opacity: 0;
+  pointer-events: none;
 }
 .page .message:is(:hover, :focus-within) .messageActions:not(:has([aria-pressed])) {
   opacity: 1;

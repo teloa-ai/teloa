@@ -292,9 +292,33 @@ test(
       (await list({ section: 'tasks' })).items.map((row) => row.id),
       [task.taskId],
     )
-    await page.reload()
-    await outstandingTasks.getByText(/未完成工作.*0/).waitFor()
-    assert.equal(await assignedPlans.getByRole('link').count(), 1)
+    const planRead = (url) =>
+      url.pathname === '/api/work/plans' && url.searchParams.get('employee') === person.id
+    const holding = Promise.withResolvers(),
+      release = Promise.withResolvers()
+    await page.route(planRead, async (route) => {
+      holding.resolve()
+      await release.promise
+      await route.continue().catch(() => {})
+    })
+    try {
+      await page.reload()
+      await holding.promise
+      await outstandingTasks.getByText(/未完成工作.*0/).waitFor()
+      assert.equal(await assignedPlans.count(), 0)
+    } finally {
+      release.resolve()
+      await page.unroute(planRead)
+    }
+    await planLink.waitFor()
+    assert.deepEqual(
+      await assignedPlans
+        .getByRole('link')
+        .evaluateAll((links) =>
+          links.map((link) => new URLSearchParams(link.hash.split('?')[1]).get('item')),
+        ),
+      [plan.id],
+    )
     assert.deepEqual(errors, [])
   },
 )

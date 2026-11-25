@@ -13,3 +13,5 @@
 在 1366 和 390 像素的 Firefox 视口，分别截取基准的退役表单和当前员工的交接清单。前者包含退役确认，后者的任务和计划可直接打开办理。这两组截图用于核对相同的工作和计划，完整退役操作另行验收。[原版桌面](skeleton-screens/original-employee-responsibilities-desktop.png) · [当前桌面](skeleton-screens/current-employee-responsibilities-desktop.png) · [原版窄屏](skeleton-screens/original-employee-responsibilities-narrow.png) · [当前窄屏](skeleton-screens/current-employee-responsibilities-narrow.png)
 
 本次两个专项测试文件共 3 项通过。扩大到员工档案、名册和工作目录后，8 项中 7 项通过；返回分页计划后恢复第 51 行的场景出现一次超时，另列入工作目录回归。
+
+固定 `6336d4f3` 的回归在员工交接清单刷新后读到 0 个计划链接。任务与计划从两个接口独立返回。Firefox 延迟计划响应，先读到本人已接手、员工剩余任务为 0；旧断言在计划仍在读取时要求画面已有一个链接，可以稳定复现。现在分别等待两个实际响应，核对返回的链接仍是原计划。与群讨论、简报及悬浮助手联跑 8/8 通过。

@@ -109,7 +109,11 @@ test(
     await panel.waitFor({ state: 'hidden' })
     const article = page.locator('[data-group-message]').filter({ hasText: '入群后的浏览器消息' })
     async function pressDuringHistoryCheck(tab, control, reader, dragAway = false) {
-      const bounds = await pressMouseOn(tab, control)
+      const bounds = await pressMouseOn(
+        tab,
+        control,
+        reader === null ? article.getByText('入群后的浏览器消息', { exact: true }) : undefined,
+      )
       const held = Promise.withResolvers(),
         release = Promise.withResolvers()
       const history = (url) =>
@@ -132,8 +136,20 @@ test(
         await tab.unroute(history)
       }
     }
-    await article.hover()
     const reference = article.getByRole('button', { name: '引用到任务' })
+    await page.getByRole('textbox', { name: '群讨论消息' }).focus()
+    await reference.evaluate((button) => button.scrollIntoView({ block: 'center' }))
+    await page.mouse.move(0, 0)
+    const hiddenToolbar = await reference.evaluate((button) => {
+      const bar = button.parentElement
+      const box = button.getBoundingClientRect()
+      const target = button.ownerDocument.elementFromPoint(
+        box.left + box.width / 2,
+        box.top + box.height / 2,
+      )
+      return { opacity: globalThis.getComputedStyle(bar).opacity, intercepts: bar.contains(target) }
+    })
+    assert.deepEqual(hiddenToolbar, { opacity: '0', intercepts: false })
     await pressDuringHistoryCheck(page, reference, null, true)
     assert.equal(await form.count(), 0)
     await article.hover()
