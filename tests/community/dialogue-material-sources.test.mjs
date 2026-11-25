@@ -183,9 +183,39 @@ test(
         .waitFor()
       await links.screenshot({ path: join(evidence, 'current-dialogue-sources-desktop.png') })
     }
+    const overviewReady = Promise.withResolvers(),
+      requested = Promise.withResolvers()
+    await page.route(
+      '**/overview/active',
+      async (route) => {
+        requested.resolve()
+        await overviewReady.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
     await page.getByRole('button', { name: '工作概览', exact: true }).click()
+    await requested.promise
     const overview = page.locator('[data-work-overview]')
-    await overview.locator('summary').filter({ hasText: '资料来源' }).click()
+    const heading = overview.locator('summary').filter({ hasText: '资料来源' })
+    const bounds = await heading.boundingBox()
+    assert.ok(bounds)
+    const x = bounds.x + bounds.width / 2,
+      y = bounds.y + bounds.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y + bounds.height + 8, { steps: 5 })
+    await page.mouse.up()
+    assert.equal(await heading.evaluate((el) => el.parentElement.open), false)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    overviewReady.resolve()
+    await page.waitForFunction(
+      ({ x, y }) =>
+        !globalThis.document.elementFromPoint(x, y)?.closest('[data-work-overview] summary'),
+      { x, y },
+    )
+    await page.mouse.up()
     const fromHistory = overview.locator('[data-citation-document="' + second.documentId + '"]')
     await fromHistory.getByRole('button').click()
     await page

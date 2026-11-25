@@ -348,3 +348,7 @@ node tests/community/example/release.mjs \
 ## `badd5ce7` 的完整回归
 
 2026-11-25，独立检出冻结安装后运行 `pnpm test:community`，333 项中通过 332 项、失败 1 项，跳过和取消均为 0，用时 33 分 16 秒。失败出现在团队 MCP 连接页，断开连接后重新打开连接设置超时。后来在 Firefox 按住同一按钮时让真实工具清单刷新，稳定重现按钮随页面重排移走的现象。修正提交 `8e499390` 的定向复验通过，重新连接后原员工的工具授权仍为空。[复现和修正](../../migrate-workbench-interface/evidence/custom-mcp-applications.md) · [浏览器与平台测试](../../../../tests/community/custom-mcp-applications.test.mjs)
+
+## `caf3f8c4` 的完整回归
+
+2026-11-25，独立检出冻结安装后运行 `pnpm test:community`，333 项中通过 332 项，失败 1 项，跳过和取消均为 0，耗时 33 分。失败出现在员工原回复的「工作概览」中，点击「资料来源」后等候同名手册的原文入口超时。同一提交单独运行这份测试时两项均通过。随后在 Firefox 暂缓一次概览响应，将数据到达时间固定在按下和松开鼠标之间，重现相同现象。修正后，原资料片段、分页、对话概览和资料被引用的去向共 4 项通过。[界面与复现](../../migrate-workbench-interface/evidence/dialogue-material-sources.md#概览加载时打开资料来源)

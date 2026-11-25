@@ -16,3 +16,7 @@
 - 关闭 Node 后，用鼠标打开两段原文，用键盘打开另一份同名手册，再刷新链接、撤回检索资格和员工读权。已打开的正文被收起。把来源号换到另一条回复、原输入消息或另一段对话，读取返回 404。
 - 同一项目回复明确读取 66 段，来源目录分两页，正文分五页。移出项目成员后列表为空，原地址不能再读取，原对话仍保留已确认消息。
 - 另用固定 DSH 引擎和合成模型服务跑真实的资料读取和修订。原回复的来源仍指向当时读取的第 1 版。12 个相关社区测试文件共 17 项通过。[浏览器和分页联验](../../../../tests/community/dialogue-material-sources.test.mjs) · [固定 DSH 实测](../../../../tests/community/employee-dialogues.test.mjs)
+
+## 概览加载时打开资料来源
+
+在 Firefox 按住「资料来源」，让正在加载的概览返回，并核对折叠栏已经离开按下时的坐标。修正前，在原处松开鼠标不会展开来源。修正后，同一操作能打开原栏，点进所选手册后仍按当次对话核对原文。主动拖出再松开会取消操作。资料来源、对话概览及资料使用记录三份测试共 4 项通过，用时 25 秒。[资料来源操作](../../../../tests/community/dialogue-material-sources.test.mjs) · [折叠栏](../../../../packages/teloa/workbench/src/client/conversation/overview/ResourceCitationHistory.tsx)

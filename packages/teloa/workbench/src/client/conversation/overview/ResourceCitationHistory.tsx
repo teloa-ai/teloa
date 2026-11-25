@@ -3,6 +3,7 @@ import { BookOpen, ChevronRight } from 'lucide-react'
 import type { DialogueCitation } from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
 import { useDirectoryPages } from '../../work/directory-data.ts'
+import { useMousePress } from '../../use-mouse-press.ts'
 import css from './ResourceCitationHistory.module.css'
 
 export function ResourceCitationHistory({
@@ -15,13 +16,14 @@ export function ResourceCitationHistory({
   const { t } = useI18n(),
     [open, setOpen] = useState(false),
     [count, setCount] = useState<{ revision: number; total: number }>()
+  const headingPress = useMousePress()
   return (
     <details
       className={css.root}
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>
+      <summary {...headingPress}>
         <ChevronRight size={14} />
         <BookOpen size={14} />
         {t('task.detail.materialSource')}
