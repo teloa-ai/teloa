@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
@@ -127,6 +128,40 @@ test(
       }
       assert.equal(f.turns.length, 1)
       assert.equal((await f.json('GET', '/conversations')).conversations.length, 1)
+      const desktop = page.viewportSize()
+      for (const [label, width, height] of [
+        ['desktop', 1366, 900],
+        ['narrow', 390, 844],
+      ]) {
+        await page.setViewportSize({ width, height })
+        await panel.getByRole('log').getByText('从设置收到的正式回复', { exact: true }).waitFor()
+        await until(
+          () =>
+            panel.evaluate((el) => {
+              const rect = el.getBoundingClientRect()
+              return (
+                rect.left >= 0 &&
+                rect.top >= 0 &&
+                rect.right <= globalThis.innerWidth &&
+                rect.bottom <= globalThis.innerHeight &&
+                el.scrollWidth <= el.clientWidth
+              )
+            }),
+          Boolean,
+          'whole quick chat within the ' + label + ' viewport',
+          5000,
+        )
+        if (process.env.TELOA_UI_EVIDENCE) {
+          await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+          await panel.screenshot({
+            path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-quick-chat-' + label + '.png'),
+            mask: [panel.locator('details > summary')],
+            maskColor: '#dedbd6',
+            animations: 'disabled',
+          })
+        }
+      }
+      await page.setViewportSize(desktop)
       await input.fill('保留小窗草稿')
       await button(panel, '关闭小窗').click()
       await button(pet, '继续对话').click()

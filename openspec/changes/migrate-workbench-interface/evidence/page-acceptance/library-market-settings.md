@@ -21,7 +21,7 @@
 
 ## 设置
 
-- [S01 首次登录与访客外壳](../../../../../docs/architecture/entrypoints/workbench-migration/settings.md#s01)。首次设密、登录、刷新和退出均由独立平台处理。关闭 Node 后可继续从原访客页登录。 [原访客界面](../skeleton-pages.md) · [登录及私有访问](../../../../../tests/community/workbench-login.test.mjs)
+- [S01 首次登录与访客外壳](../../../../../docs/architecture/entrypoints/workbench-migration/settings.md#s01)。首次设密、登录、刷新和退出均由独立平台处理。关闭 Node 后可继续从原访客页登录。 [原访客界面](../skeleton-pages.md) · [访客菜单和登录的两种视口](../companion-and-guest.md) · [登录及私有访问](../../../../../tests/community/workbench-login.test.mjs)
 - [S02 个人设置、外观和快捷键](../../../../../docs/architecture/entrypoints/workbench-migration/settings.md#s02)。称呼和偏好由本人保存，网页保留主题、字体、语言和关于；编辑快捷键后在浏览器实际触发。 [显示设置与关于](../display-settings.md) · [快捷键与冲突](../workbench-shortcuts.md)
 - [S03 模型、预设和用量](../../../../../docs/architecture/entrypoints/workbench-migration/settings.md#s03)。核对私人助手、员工和平台辅助请求的账号、模型和用量，修改配置后重试仍指向原执行。 [员工实际 DSH 路由](../../../../../tests/community/team-model.test.mjs) · [辅助模型和退避设置](../../../../../tests/community/auxiliary-browser.test.mjs) · [所选 Node 的本地模型清单](../local-model-environments.md)
 - [S04 凭据与员工接入](../../../../../docs/architecture/entrypoints/workbench-migration/settings.md#s04)。保存凭据后读取准备状态，向命名调用方签发及撤销访问，从对应员工和任务检查交付。 [密钥存储与引用清单](../credential-connections.md) · [账号隔离与读取](../../../../../tests/community/team-access.test.mjs) · [调用方入口](../../../../../tests/community/external-employee-browser.test.mjs) · [应用 OAuth 登录、范围与撤销](../../../integrate-community-backend/verification/application-oauth.md)

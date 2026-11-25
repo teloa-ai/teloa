@@ -50,6 +50,16 @@ const poses = [
   { id: 'lying-flat', image: lyingflat },
   { id: 'meme-melon', image: mememelon },
 ] as const
+function visibleViewport() {
+  const viewport = window.visualViewport
+  return {
+    left: viewport?.offsetLeft ?? 0,
+    top: viewport?.offsetTop ?? 0,
+    width: viewport?.width ?? window.innerWidth,
+    height: viewport?.height ?? window.innerHeight,
+  }
+}
+
 function readPresentation(storage?: PresentationStorage) {
   try {
     const value = JSON.parse(storage?.getItem(presentationKey) ?? 'null')
@@ -125,12 +135,18 @@ export function AssistantCompanion({
     panelRef = useRef<HTMLDivElement>(null),
     panelTrigger = useRef<HTMLButtonElement | null>(null)
   const preferredPosition = useRef<Point | null>(initial?.position ?? null)
-  const [panelHeight, setPanelHeight] = useState(320)
+  const [viewport, setViewport] = useState(visibleViewport)
+  const [panelSize, setPanelSize] = useState({ width: 0, height: 320 })
   useLayoutEffect(() => {
     if (!active || !panel || !panelRef.current) return
     const measure = () => {
-      const height = panelRef.current?.getBoundingClientRect().height
-      if (height) setPanelHeight(height)
+      const bounds = panelRef.current?.getBoundingClientRect()
+      if (bounds?.width && bounds.height) {
+        const { width, height } = bounds
+        setPanelSize((previous) =>
+          previous.width === width && previous.height === height ? previous : { width, height },
+        )
+      }
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -230,9 +246,17 @@ export function AssistantCompanion({
     const watched = new Set<HTMLElement>()
     const fit = () => {
       frame = 0
-      const box = root.current?.getBoundingClientRect(),
-        viewport = window.visualViewport
+      const box = root.current?.getBoundingClientRect()
       if (!box || !root.current) return
+      const area = visibleViewport()
+      setViewport((previous) =>
+        previous.left === area.left &&
+        previous.top === area.top &&
+        previous.width === area.width &&
+        previous.height === area.height
+          ? previous
+          : area,
+      )
       const regions = companionInputRegions(root.current),
         current = new Set(regions)
       for (const element of watched)
@@ -247,9 +271,8 @@ export function AssistantCompanion({
         }
       move(
         preferredPosition.current ?? {
-          x: (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - box.width - 28,
-          y:
-            (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - box.height - 28,
+          x: area.left + area.width - box.width - 28,
+          y: area.top + area.height - box.height - 28,
         },
         false,
       )
@@ -360,11 +383,8 @@ export function AssistantCompanion({
   )[activity.status]
   const selected =
     poses.find((item) => item.id === (mode === 'auto' ? activity.pose : pose)) ?? poses[0]
-  const viewport = window.visualViewport,
-    left = viewport?.offsetLeft ?? 0,
-    top = viewport?.offsetTop ?? 0,
-    width = viewport?.width ?? window.innerWidth,
-    height = viewport?.height ?? window.innerHeight
+  const { left, top, width, height } = viewport
+  const panelHeight = panelSize.height
   const panelStyle = {
     left: Math.max(
       left + 8,
@@ -386,7 +406,8 @@ export function AssistantCompanion({
       width: box?.width ?? 140,
       height: box?.height ?? 200,
     }
-  const chatWidth = Math.min(340, width - 16),
+  const maxChatWidth = Math.max(0, width - 24)
+  const chatWidth = Math.min(panelSize.width || maxChatWidth, maxChatWidth),
     chatHeight = Math.min(460, height - 16),
     minimum = Math.min(chatHeight, 300)
   const clampX = (x: number) => Math.max(left + 8, Math.min(x, left + width - chatWidth - 8)),
@@ -630,7 +651,7 @@ export function AssistantCompanion({
           chat={chat}
           name={name}
           status={text(statusKey)}
-          style={chatStyle}
+          style={{ ...chatStyle, maxWidth: maxChatWidth }}
           containerRef={panelRef}
           openConversation={continueConversation}
           opening={opening}
