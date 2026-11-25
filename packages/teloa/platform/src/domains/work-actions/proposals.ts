@@ -53,6 +53,10 @@ function applicationActions(resources: Adopted[]) {
   })
 }
 type Choice = ReturnType<typeof applicationActions>[number]
+type Origin = { kind: 'owner' | 'employee'; id: string }
+function requestDigest(task: AssignmentSummary, input: RequestWorkAction, origin: Origin) {
+  return sha256(canonicalJson({ team: task.teamId, task: task.taskId, input, origin }))
+}
 
 export class WorkActions {
   readonly ctx: Context
@@ -187,27 +191,12 @@ export class WorkActions {
     }
     return result
   }
-  async propose(
+  private async choiceFor(
     client: PoolClient,
-    owner: TeamScope,
     task: AssignmentSummary,
     input: RequestWorkAction,
-    origin: { kind: 'owner' | 'employee'; id: string },
+    origin: Origin,
   ) {
-    const digest = sha256(canonicalJson({ team: task.teamId, task: task.taskId, input, origin }))
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,105))', [
-      task.teamId + ':' + input.requestId,
-    ])
-    const old = (
-      await client.query<{ execution_id: string; input_digest: string }>(
-        'SELECT o.execution_id,b.input_digest FROM work_action_calls b JOIN work_operations o ON o.id=b.operation_id WHERE b.team_id=$1 AND b.request_id=$2',
-        [task.teamId, input.requestId],
-      )
-    ).rows[0]
-    if (old) {
-      if (old.input_digest !== digest) throw new HttpError(409, 'work_action_request_changed')
-      return this.ctx.approvals.byExecution(client, old.execution_id)
-    }
     const choice = applicationActions(
       await this.ctx.teamResources.adopted(client, task.teamId),
     ).find((row) => row.action.id === input.actionId)
@@ -215,15 +204,63 @@ export class WorkActions {
     checkParameters(choice.definition.parameters, input.parameters)
     if (origin.kind === 'employee' && origin.id !== task.employeeId)
       throw new HttpError(403, 'work_handler_required')
-    // A revised report must not raise another request for an already pending, uncertain or confirmed effect.
-    const earlier = (
-      await client.query<{ execution_id: string }>(
-        `SELECT o.execution_id FROM work_action_calls b JOIN work_operations o ON o.id=b.operation_id
-      WHERE b.task_id=$1 AND b.action_id=$2 AND o.state<>'cancelled' ORDER BY b.created_at LIMIT 1`,
-        [task.taskId, choice.action.id],
+    return choice
+  }
+  private async recorded(
+    client: PoolClient,
+    owner: TeamScope,
+    task: AssignmentSummary,
+    input: RequestWorkAction,
+    origin: Origin,
+  ) {
+    const row = (
+      await client.query<{ same_request: boolean; input_digest: string; approval_id: string }>(
+        `SELECT b.request_id=$2 AS same_request,b.input_digest,a.id AS approval_id
+       FROM work_action_calls b JOIN work_operations o ON o.id=b.operation_id
+       JOIN work_approvals a ON a.operation_id=o.id WHERE b.team_id=$1
+       AND (b.request_id=$2 OR (b.task_id=$3 AND b.action_id=$4 AND o.state<>'cancelled'))
+       ORDER BY (b.request_id=$2) DESC,b.created_at LIMIT 1`,
+        [task.teamId, input.requestId, task.taskId, input.actionId],
       )
     ).rows[0]
-    if (earlier) throw new HttpError(409, 'work_action_already_requested')
+    if (!row) return
+    if (row.same_request) {
+      if (row.input_digest !== requestDigest(task, input, origin))
+        throw new HttpError(409, 'work_action_request_changed')
+      return this.ctx.approvals.readForReplay(client, owner, row.approval_id)
+    }
+    await this.choiceFor(client, task, input, origin)
+    throw new HttpError(409, 'work_action_already_requested')
+  }
+  async requestByOwner(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    id: string,
+    input: RequestWorkAction,
+  ) {
+    const origin: Origin = { kind: 'owner', id: owner.userId }
+    const task = await this.ctx.workDeliveries.task(client, owner, team, id, null)
+    // A writer can hold this task while it waits on the source. A committed decision is already readable.
+    const prior = await this.recorded(client, owner, task, input, origin)
+    if (prior) return prior
+    const current = await this.ctx.workDeliveries.task(client, owner, team, id, null, true)
+    return this.propose(client, owner, current, input, origin)
+  }
+  async propose(
+    client: PoolClient,
+    owner: TeamScope,
+    task: AssignmentSummary,
+    input: RequestWorkAction,
+    origin: Origin,
+  ) {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,105))', [
+      task.teamId + ':' + input.requestId,
+    ])
+    // New work has acquired the task and request locks. Check again for a concurrent winner.
+    const prior = await this.recorded(client, owner, task, input, origin)
+    if (prior) return prior
+    const choice = await this.choiceFor(client, task, input, origin)
     const { binding, grantId, mcpLookupGrantId, connection, account, app } = await this.target(
       client,
       owner,
@@ -284,7 +321,7 @@ export class WorkActions {
         origin,
         source,
         requestId: input.requestId,
-        inputDigest: digest,
+        inputDigest: requestDigest(task, input, origin),
       },
     )
   }

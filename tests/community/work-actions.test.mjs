@@ -376,12 +376,13 @@ test(
     assert.deepEqual(target.calls(revoked.record.operationId), [])
     await addGrant('find-ticket')
     const unknownPath = await assign(unseen)
+    const unknownInput = { ...ticket, requestId: randomUUID() }
     const record = await proposeWhilePlanRevisits({
       ctx,
       owner: await json('GET', '/api/session'),
       team: team.id,
       task: unknownPath.split('/').at(-1),
-      input: { ...ticket, requestId: randomUUID() },
+      input: unknownInput,
       revisit: () => assign(unseen),
       expectedPath: unknownPath,
     })
@@ -397,12 +398,27 @@ test(
       target.calls(unknown.record.operationId).map((c) => c.method),
       ['POST', 'GET'],
     )
-    const duplicate = await repeatWhileSourceIsChanging(
+    const actionPath = unknown.path + '/actions'
+    const [duplicate, replay, changedRequest] = await repeatWhileSourceIsChanging(
       ctx,
       unknown.record,
-      () => api('POST', unknown.path + '/actions', { ...ticket, requestId: randomUUID() }),
-      () => json('GET', unknown.path + '/actions'),
+      () =>
+        Promise.all([
+          api('POST', actionPath, { ...ticket, requestId: randomUUID() }),
+          api('POST', actionPath, unknownInput),
+          api('POST', actionPath, {
+            ...unknownInput,
+            parameters: { ...ticket.parameters, subject: '改动的合成标题' },
+          }),
+        ]),
+      () => json('GET', actionPath),
     )
+    assert.equal(replay.status, 200)
+    const originalReceipt = await replay.json()
+    assert.equal(originalReceipt.operationId, unknown.record.operationId)
+    assert.equal(originalReceipt.state, 'needs-review')
+    assert.equal(changedRequest.status, 409)
+    assert.deepEqual(await changedRequest.json(), { error: 'work_action_request_changed' })
     assert.equal(duplicate.status, 409)
     assert.deepEqual(await duplicate.json(), { error: 'work_action_already_requested' })
     assert.deepEqual(

@@ -45,17 +45,9 @@ export const workActionsPlugin = {
       const owner = await ctx.identity.require(request),
         input = requestWorkAction.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_work_action')
-      return ctx.database.transaction(async (client) => {
-        const task = await ctx.workDeliveries.task(
-          client,
-          owner,
-          params.team!,
-          params.task!,
-          null,
-          true,
-        )
-        return service.propose(client, owner, task, input.data, { kind: 'owner', id: owner.userId })
-      })
+      return ctx.database.transaction((client) =>
+        service.requestByOwner(client, owner, params.team!, params.task!, input.data),
+      )
     })
   },
 }

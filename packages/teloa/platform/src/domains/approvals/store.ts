@@ -463,8 +463,8 @@ export class ApprovalStore {
       )
     return publicRecord(row)
   }
-  async byExecution(client: PoolClient, id: string) {
-    return publicRecord(await lockOperation(client, id))
+  async readForReplay(client: PoolClient, scope: OwnerScope, id: string) {
+    return publicRecord(await approvalForReviewDetails(client, scope, id))
   }
   async list(
     scope: OwnerScope,

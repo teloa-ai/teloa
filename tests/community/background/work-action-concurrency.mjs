@@ -51,6 +51,11 @@ export async function repeatWhileSourceIsChanging(ctx, original, request, listCh
         [original.source.recordId],
       )
       assert.equal(locked.rowCount, 1)
+      // An in-flight workflow can hold the task while it waits on this same source.
+      const task = await source.query('SELECT id FROM work_tasks WHERE id=$1 FOR NO KEY UPDATE', [
+        original.taskId,
+      ])
+      assert.equal(task.rowCount, 1)
       // Another viewer can check available actions while the source is changing.
       listing = listChoices()
       await until(

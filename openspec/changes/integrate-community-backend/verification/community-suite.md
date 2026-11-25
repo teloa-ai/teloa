@@ -282,3 +282,11 @@ node tests/community/example/release.mjs \
 
 - 在群消息「存成资料」中，测试重开面板后等待「核对未完成请求」超时。单独重跑选段用例 2/2 通过。随后在 Firefox 鼠标按下和松开之间挂起群历史复核，工作台重现了相同的缺失入口。修复后两个相关文件合计 3/3 通过。[触发条件和回执](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#在群消息复核期间找回已保存选段的回执)
 - 工具申请已经存在时，另一事务锁住来源记录，重复请求在 10 秒内未取得预期的 409。单独重跑工具申请文件 2/2 通过。原全套日志没有记录是哪一个数据库连接在等待。[并发场景](../../../../tests/community/background/work-action-concurrency.mjs)
+
+### 来源和任务正在更新时核对重复申请
+
+同一制品重复跑工具申请，第二次重现超时。PostgreSQL 显示申请连接等待任务行，持有任务行的连接又在等待来源行。业务连接池上限为 10，当时尚有 5 个空闲连接。将这两个行锁固定在测试事务中，修复前的重复申请稳定超时。
+
+平台先按本人、团队及任务读已提交的申请。相同请求和参数取得既有操作，修改同一编号的内容或换编号重复申请，分别得到对应的 409。全新的申请仍在获得任务锁与请求锁后重新核对。原批准所依赖的代批授权已经撤回时，沿用现有复核流程。[申请与核对](../../../../packages/teloa/platform/src/domains/work-actions/proposals.ts) · [批准状态](../../../../packages/teloa/platform/src/domains/approvals/store.ts)
+
+同一事务持有任务及来源行锁期间，以上三项 HTTP 请求均取得预期响应。原外部服务仍共收到一次写入和一次结果查询。工具批准、MCP 结果核对、代批撤权与团队应用 OAuth 四个测试文件合计 5/5 通过。[双锁并发条件](../../../../tests/community/background/work-action-concurrency.mjs) · [三项响应及外部调用次数](../../../../tests/community/work-actions.test.mjs)
