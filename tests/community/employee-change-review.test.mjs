@@ -195,8 +195,17 @@ test(
     await drawer.getByRole('button', { name: '采用这份修改', exact: true }).click()
     await drawer.getByText('receipt_unavailable', { exact: true }).waitFor()
     await page.reload()
-    await drawer.getByRole('button', { name: '重试原操作', exact: true }).click()
+    const retry = drawer.getByRole('button', { name: '重试原操作', exact: true })
+    const [replayed] = await Promise.all([
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === url + '/decisions' && r.request().method() === 'POST',
+      ),
+      retry.click(),
+    ])
+    assert.equal(replayed.status(), 200)
+    await retry.waitFor({ state: 'hidden' })
     await drawer.getByRole('status').filter({ hasText: '已采用' }).waitFor()
+    assert.equal(posted.length, 2)
     assert.deepEqual(posted[1], posted[0])
     await page.goto(f.base + '/#business?team=' + x.team.id + '&section=data')
     const list = page.locator('[data-record-change-list="' + x.team.id + '"]')

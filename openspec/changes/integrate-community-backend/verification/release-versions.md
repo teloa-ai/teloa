@@ -93,3 +93,7 @@
 首次安装联跑时，本机 pnpm 通过，Compose 已完成宿主机配对与文件浏览，在终端等待用户标识和文件正文时超时。配对用例单独重跑通过，随后用相同制品从空状态重跑正式安装 2/2 通过，耗时 3 分 10 秒。首次终端超时的原因尚未复现。[正式安装入口](../../../../tests/community/run-suite.mjs) · [配对和终端](../../../../tests/community/personal-node-compose.test.mjs)
 
 在另一次只开放容器内网的安装中，缓存和已有团队均为零。随发行的 1.1.0 安全运营包展示 3 条虚构记录。用同一包创建的正式团队有 0 条记录和 0 个已绑定数据源，浏览器对外请求为 0。[断网开箱用例](../../../../tests/community/example/release.mjs)
+
+## `15562a6a` 的全新安装与断网开箱
+
+从签署提交导出源码，重新构建平台、Node、Worker 三个镜像。本机 pnpm 和本机 Compose 的正式安装用例 2/2 通过，耗时 2 分 49 秒。两边读取到的平台代码摘要均为 `f8f88a82aa4348803fd087374ba2851040971571ae0c25ac72f6d4bf83dde2c4`，工作台资源摘要均为 `ed1bb7fe0772ed06bd2a87bfb2c505f5e0c72486afaeaa1bf00f0c23fcedb2ac`，业务库版本 102，Node 日志库版本 3，Temporal Server 1.32.2。独立的断网开箱使用空缓存和空团队，示例含 3 条记录，正式团队的记录和绑定均为 0，浏览器对外请求为 0。[安装验收入口](../../../../tests/community/run-suite.mjs) · [离线开箱](../../../../tests/community/example/release.mjs)
