@@ -1,4 +1,5 @@
 import type { BusinessFields, SourcePage } from './facts.ts'
+import type { DashboardCardLayout } from '../teams/definitions.ts'
 
 export interface BusinessViewRow {
   recordId: string
@@ -48,7 +49,12 @@ export interface BusinessDashboardPage {
   title: string
   versionId: string
   through: string
-  cards: { title: string; display: 'count' | 'list' | 'table'; view: BusinessViewPage }[]
+  cards: {
+    title: string
+    display: 'count' | 'list' | 'table'
+    layout?: DashboardCardLayout
+    view: BusinessViewPage
+  }[]
 }
 export interface BusinessEvidence {
   shared?: { handoffId: string; editionId: string }

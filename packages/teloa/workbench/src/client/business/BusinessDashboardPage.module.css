@@ -135,12 +135,25 @@
 }
 .widgetTitle > button {
   flex: none;
-  padding: 3px 9px;
-  border: 1px solid var(--teloa-border);
-  border-radius: 7px;
-  background: var(--teloa-surface);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: var(--teloa-text);
   font-size: var(--teloa-font-caption);
+  cursor: pointer;
+}
+.widgetTitle > button:hover {
+  color: var(--teloa-accent);
+  text-decoration: underline;
+}
+.widgetTitle > button > svg {
+  flex: none;
+  color: var(--teloa-muted);
 }
 .drill {
   padding: 0;
@@ -150,6 +163,7 @@
   font: inherit;
   line-height: inherit;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
@@ -542,4 +556,17 @@
   .rangeGroup button {
     min-height: 44px;
   }
+}
+
+.metricLink {
+  align-self: flex-start;
+  color: inherit;
+  text-decoration: none;
+}
+.metricLink:hover {
+  text-decoration: underline;
+}
+.metricLink:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
 }

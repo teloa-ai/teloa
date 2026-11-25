@@ -319,7 +319,12 @@ export class BusinessViews {
           { ...input, limit: card.display === 'count' ? 1 : input.limit },
           through,
         )
-        cards.push({ title: card.title, display: card.display, view })
+        cards.push({
+          title: card.title,
+          display: card.display,
+          ...(card.layout ? { layout: card.layout } : {}),
+          view,
+        })
       }
       return { id: item.id, versionId: item.versionId, title: item.resource.title, through, cards }
     })

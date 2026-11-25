@@ -38,6 +38,14 @@ export function PresentationSummary({
         {settings.cards.map((c, i) => (
           <li key={i}>
             {c.title} · {lookup(c.view)?.title ?? c.view} · {t('presentation.' + c.display)}
+            {c.layout &&
+              ' · ' +
+                t('presentation.cardPlacement', {
+                  x: c.layout.x + 1,
+                  y: c.layout.y + 1,
+                  w: c.layout.w,
+                  h: c.layout.h,
+                })}
           </li>
         ))}
       </ol>

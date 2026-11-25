@@ -24,15 +24,12 @@ import { RecordChangeList } from './BusinessChangeSetPreview.tsx'
 import { BusinessRecordActions } from './BusinessRecordActions.tsx'
 import ledgerCss from './BusinessLedger.module.css'
 import { businessLink, navigate } from './route.ts'
+import { valueText } from './record-value.ts'
 import { directoryLink } from '../work/directory-route.ts'
 import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
 import board from './BusinessDashboardPage.module.css'
 import css from './BusinessRecordPage.module.css'
 import base from './BusinessWorkspace.module.css'
-
-function valueText(value: unknown) {
-  return Array.isArray(value) ? value.join(', ') : String(value ?? '—')
-}
 
 function EmployeeRound({
   team,

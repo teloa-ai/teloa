@@ -52,10 +52,51 @@ const predicate = z.strictObject({
 })
 const columns = z.array(key).max(64)
 const distinctBy = z.enum(['record', 'version'])
+const cardLayout = z
+  .strictObject({
+    x: z.int().min(0).max(11),
+    y: z
+      .int()
+      .nonnegative()
+      .max(Number.MAX_SAFE_INTEGER - 12),
+    w: z.int().min(1).max(12),
+    h: z.int().min(1).max(12),
+  })
+  .refine((cell) => cell.x + cell.w <= 12, 'Card extends beyond the twelve-column grid')
+export type DashboardCardLayout = z.infer<typeof cardLayout>
 const cards = z
-  .array(z.strictObject({ title, view: key, display: z.enum(['count', 'list', 'table']) }))
+  .array(
+    z.strictObject({
+      title,
+      view: key,
+      display: z.enum(['count', 'list', 'table']),
+      layout: cardLayout.optional(),
+    }),
+  )
   .min(1)
   .max(64)
+  .superRefine((rows, ctx) => {
+    const placed: DashboardCardLayout[] = []
+    for (const [index, card] of rows.entries()) {
+      const cell = card.layout
+      if (!cell) continue
+      if (
+        placed.some(
+          (other) =>
+            cell.x < other.x + other.w &&
+            other.x < cell.x + cell.w &&
+            cell.y < other.y + other.h &&
+            other.y < cell.y + cell.h,
+        )
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'layout'],
+          message: 'Cards overlap in the dashboard grid',
+        })
+      placed.push(cell)
+    }
+  })
 export const presentationSettings = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('record-type'),

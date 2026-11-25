@@ -1,9 +1,10 @@
 import type { CSSProperties } from 'react'
-import { ArrowLeft, BarChart3, RefreshCw } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, BarChart3, RefreshCw } from 'lucide-react'
 import type { BusinessDashboardPage, BusinessViewPage, TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
-import { navigate } from './route.ts'
+import { businessLink, navigate } from './route.ts'
+import { valueText } from './record-value.ts'
 import base from './BusinessPage.module.css'
 import css from './BusinessDashboardPage.module.css'
 
@@ -76,7 +77,11 @@ export function BusinessDashboard({
                 {r.resource.kind === 'dashboard' && (
                   <small>
                     {t('business.dashboards.widgets', {
-                      count: number(r.resource.definition.cards.length),
+                      count: number(
+                        r.settings?.kind === 'dashboard'
+                          ? r.settings.cards.length
+                          : r.resource.definition.cards.length,
+                      ),
                     })}
                   </small>
                 )}
@@ -109,18 +114,26 @@ export function BusinessDashboard({
       </header>
       <div className={css.grid}>
         {page.cards.map((card, i) => {
-          const open = () =>
-            navigate(route, {
-              team: team.id,
-              view: card.view.viewId,
-              through: page.through,
-              viewRevision: String(card.view.viewRevision),
-              typeRevision: String(card.view.typeRevision),
-              before: null,
+          const snapshot = {
+            team: team.id,
+            view: card.view.viewId,
+            through: page.through,
+            viewRevision: String(card.view.viewRevision),
+            typeRevision: String(card.view.typeRevision),
+            before: null,
+          }
+          const open = () => navigate(route, snapshot)
+          const recordLink = (row: BusinessViewPage['rows'][number]) =>
+            businessLink(route, {
+              ...snapshot,
+              record: row.recordId,
+              version: row.recordVersionId,
+              fact: row.factId,
             })
+          const cell = card.layout
           const style = {
-            '--widget-column': String((i % 3) * 4 + 1) + ' / span 4',
-            '--widget-row': String(Math.floor(i / 3) + 1) + ' / span 1',
+            '--widget-column': cell ? cell.x + 1 + ' / span ' + cell.w : 'span 4',
+            '--widget-row': cell ? cell.y + 1 + ' / span ' + cell.h : 'span 1',
           } as CSSProperties
           return (
             <article className={css.widget} style={style} data-widget={card.view.viewId} key={i}>
@@ -128,32 +141,73 @@ export function BusinessDashboard({
                 <h3>{card.title}</h3>
                 <button type="button" onClick={open}>
                   {t('business.dashboards.drilldown.open')}
+                  <ArrowUpRight size={13} aria-hidden />
                 </button>
               </div>
               <div className={css.widgetBody}>
                 {card.display === 'count' ? (
                   <div className={css.metric}>
-                    <strong data-view-count>
-                      {card.view.count === null ? '—' : number(card.view.count)}
-                    </strong>
+                    {card.view.count === null ? (
+                      <strong data-view-count>—</strong>
+                    ) : (
+                      <a
+                        className={css.metricLink}
+                        href={businessLink(route, snapshot)}
+                        aria-label={card.title + ' · ' + number(card.view.count)}
+                      >
+                        <strong data-view-count>{number(card.view.count)}</strong>
+                      </a>
+                    )}
                   </div>
+                ) : !card.view.rows.length ? (
+                  card.view.count === 0 ? (
+                    <p className={css.note}>{t('business.ledger.empty.objects')}</p>
+                  ) : null
+                ) : card.display === 'list' ? (
+                  <ul className={css.list} aria-label={card.title}>
+                    {card.view.rows.map((row) => (
+                      <li key={row.factId}>
+                        <span>
+                          <a className={css.drill} href={recordLink(row)}>
+                            {card.view.columns.length
+                              ? valueText(row.fields[card.view.columns[0]!])
+                              : (row.externalId ?? row.recordId)}
+                          </a>
+                        </span>
+                        {card.view.columns.length > 1 && (
+                          <small>
+                            {card.view.columns
+                              .slice(1)
+                              .map((key) => valueText(row.fields[key]))
+                              .join(' · ')}
+                          </small>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 ) : (
                   <table className={css.table}>
                     <thead>
                       <tr>
                         {card.view.columns.map((key) => (
-                          <th key={key}>{card.view.columnTitles[key] ?? key}</th>
+                          <th key={key} scope="col">
+                            {card.view.columnTitles[key] ?? key}
+                          </th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
                       {card.view.rows.map((r) => (
                         <tr key={r.factId}>
-                          {card.view.columns.map((key) => (
+                          {card.view.columns.map((key, column) => (
                             <td key={key}>
-                              {Array.isArray(r.fields[key])
-                                ? r.fields[key].join(', ')
-                                : String(r.fields[key] ?? '—')}
+                              {column === 0 ? (
+                                <a className={css.drill} href={recordLink(r)}>
+                                  {valueText(r.fields[key])}
+                                </a>
+                              ) : (
+                                valueText(r.fields[key])
+                              )}
                             </td>
                           ))}
                         </tr>

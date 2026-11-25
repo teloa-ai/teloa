@@ -134,6 +134,7 @@ export {
 } from './teams/definitions.ts'
 export type {
   ResourceRef,
+  DashboardCardLayout,
   TeamPackage,
   TeamResource,
   PreparationInput,

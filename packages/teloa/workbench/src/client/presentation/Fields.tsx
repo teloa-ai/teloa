@@ -6,6 +6,7 @@ import {
   type RecordPredicate,
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { CardPlacement } from './CardPlacement.tsx'
 import fieldCss from '../resource-drafts/BusinessSetupManualEditor.module.css'
 
 type Field = Extract<TeamResource, { kind: 'record-type' }>['definition']['fields'][number]
@@ -180,6 +181,11 @@ export function PresentationFields({
                   ))}
                 </select>
               </label>
+              <CardPlacement
+                layout={card.layout}
+                index={i}
+                change={(layout) => update({ layout })}
+              />
               <div className={fieldCss.actions}>
                 <Order
                   index={i}

@@ -61,6 +61,14 @@ export function DefinitionPreview({
                         ? 'market.industry.business.viewKind.list'
                         : 'market.industry.business.chart.table',
                   )}
+                  {card.layout &&
+                    ' · ' +
+                      t('presentation.cardPlacement', {
+                        x: card.layout.x + 1,
+                        y: card.layout.y + 1,
+                        w: card.layout.w,
+                        h: card.layout.h,
+                      })}
                 </dd>
               </div>
             ))}
