@@ -318,7 +318,42 @@ test(
     await drawer.getByText('助手拟稿，只有本人能看到。', { exact: true }).waitFor()
     assert.equal(await reader.getByText('助手拟稿，只有本人能看到。', { exact: true }).count(), 0)
     await drawer.getByRole('button', { name: '放入编辑区', exact: true }).click()
-    await drawer.getByRole('button', { name: '保存为私人草稿', exact: true }).click()
+    const held = Promise.withResolvers(),
+      releaseRead = Promise.withResolvers()
+    const itemRead = (url) => url.pathname === item
+    await owner.route(itemRead, async (route) => {
+      held.resolve()
+      await releaseRead.promise
+      await route.continue().catch(() => {})
+    })
+    try {
+      const saved = owner.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === item + '/changes' &&
+          response.request().method() === 'POST',
+      )
+      await drawer.getByRole('button', { name: '保存为私人草稿', exact: true }).click()
+      const receipt = await (await saved).json()
+      await held.promise
+      await owner.evaluate(
+        () =>
+          new Promise((r) =>
+            globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(r)),
+          ),
+      )
+      assert.equal(receipt.revision, 2)
+      assert.equal(
+        await drawer.getByRole('button', { name: '退回修改', exact: true }).isDisabled(),
+        true,
+      )
+      assert.equal(
+        await drawer.getByRole('textbox', { name: '回复正文', exact: true }).inputValue(),
+        '助手拟稿，只有本人能看到。',
+      )
+    } finally {
+      releaseRead.resolve()
+      await owner.unroute(itemRead)
+    }
     await drawer.getByRole('button', { name: '退回修改', exact: true }).click()
     await drawer.getByRole('textbox', { name: '修改意见', exact: true }).fill('写清具体时刻。')
     await drawer.getByRole('button', { name: '确认退回', exact: true }).click()

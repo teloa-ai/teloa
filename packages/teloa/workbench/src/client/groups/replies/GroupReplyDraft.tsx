@@ -56,13 +56,16 @@ export function GroupReplyDraft({
   const current = useBusinessRead<GroupReplyWorkspace>(item, revision + refresh, true),
     draft = current.data?.draft,
     answer = current.data?.answer
+  const [saved, setSaved] = useState<Summary & { body: string }>()
+  const reloadingSaved =
+    saved && saved.id === id && !current.error && (draft?.revision ?? 0) < saved.revision
   const [instruction, setInstruction] = useState('')
   const write = useWorkbenchWrite(scope, 'group-reply-draft'),
     lock = useRef(false),
     [acting, setActing] = useState(false)
-  const busy = acting || write.busy
+  const busy = acting || write.busy || !!reloadingSaved
   const buffer = local?.id === id ? local : null,
-    text = buffer?.body ?? draft?.body ?? '',
+    text = buffer?.body ?? (reloadingSaved ? saved.body : draft?.body) ?? '',
     dirty = text.trim() !== (draft?.body ?? '')
   const base = buffer?.base ?? draft?.revision ?? 1,
     changed = !!draft && base !== draft.revision
@@ -100,6 +103,7 @@ export function GroupReplyDraft({
     if (!item) {
       const result = await write.send<Summary>(list, { body: text.trim() })
       if (result) {
+        setSaved({ ...result, body: text.trim() })
         discardBuffer()
         pick(result.id)
       }
@@ -109,7 +113,10 @@ export function GroupReplyDraft({
       expectedRevision: base,
       change: { kind: 'edit', body: text.trim() },
     })
-    if (result) discardBuffer()
+    if (result) {
+      setSaved({ ...result, body: text.trim() })
+      discardBuffer()
+    }
   }
   async function ask(previous?: GroupReplyAnswer) {
     const existing = draft ?? (await write.send<Summary>(list, {}))
@@ -128,20 +135,22 @@ export function GroupReplyDraft({
   }
   async function returnDraft(reason: string) {
     if (!draft || !item) return
-    await write.send(item + '/changes', {
+    const result = await write.send<Summary>(item + '/changes', {
       expectedRevision: draft.revision,
       change: { kind: 'return', reason },
     })
+    if (result) setSaved({ ...result, body: draft.body })
   }
   async function publish() {
     if (!draft || !item || changed || dirty) return
-    if (
-      await write.send(item + '/changes', {
-        expectedRevision: draft.revision,
-        change: { kind: 'send', bodyDigest: draft.bodyDigest },
-      })
-    )
+    const result = await write.send<Summary>(item + '/changes', {
+      expectedRevision: draft.revision,
+      change: { kind: 'send', bodyDigest: draft.bodyDigest },
+    })
+    if (result) {
+      setSaved({ ...result, body: draft.body })
       discardBuffer()
+    }
   }
   const unknown = !!write.error && (!write.status || write.status >= 500)
   const blocked = busy || (!!id && !draft)
