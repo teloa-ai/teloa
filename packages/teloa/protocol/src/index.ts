@@ -403,6 +403,8 @@ export {
 export * from './workbench/components.ts'
 export {
   extensionArtifactMaxBytes,
+  extensionHostSelection,
+  type ExtensionHostSelection,
   type TeamExtension,
   type TeamExtensionDetail,
 } from './teams/extensions.ts'

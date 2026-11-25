@@ -8,6 +8,10 @@ import { materialContent, materialFormat } from '../materials/index.ts'
 import { dashboardTimeRange } from '../records/time-range.ts'
 
 const key = z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/)
+export const extensionPackageName = z
+  .string()
+  .max(214)
+  .regex(/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/)
 const title = z.string().trim().min(1).max(240)
 const text = z.string().trim().min(1).max(32000)
 const version = z
@@ -329,7 +333,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
     kind: z.literal('extension'),
     definition: z.strictObject({
       runtime: z.literal('dsh'),
-      artifact: key,
+      artifact: extensionPackageName,
       artifactVersion: version,
       digest: z.string().regex(/^[a-f0-9]{64}$/),
     }),

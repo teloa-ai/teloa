@@ -12,7 +12,11 @@ import { recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 
-function declarations(count = 1, digest = sha256('synthetic notes reader bytes')) {
+function declarations(
+  count = 1,
+  digest = sha256('synthetic notes reader bytes'),
+  name = 'notes-reader',
+) {
   const source = 'fixture-library',
     version = '1.0.0'
   const extensions = Array.from({ length: count }, (_, i) => ({
@@ -25,7 +29,7 @@ function declarations(count = 1, digest = sha256('synthetic notes reader bytes')
     dependencies: [],
     definition: {
       runtime: 'dsh',
-      artifact: 'notes-reader',
+      artifact: name,
       artifactVersion: '2.1.0',
       digest,
     },
@@ -111,7 +115,12 @@ test(
     await mkdir(content)
     await writeFile(
       join(content, 'package.json'),
-      JSON.stringify({ name: 'notes-reader', version: '2.1.0', type: 'module', main: 'index.js' }),
+      JSON.stringify({
+        name: '@fixture/notes-reader',
+        version: '2.1.0',
+        type: 'module',
+        main: 'index.js',
+      }),
     )
     await writeFile(
       join(content, 'index.js'),
@@ -120,7 +129,7 @@ test(
     await promisify(execFile)('tar', ['-czf', archive, '-C', f.dir, 'package'])
     const bytes = await readFile(archive),
       digest = sha256(bytes),
-      input = declarations(1, digest)
+      input = declarations(1, digest, '@fixture/notes-reader')
     const a = await recordTeam(f.json, '扩展固定版甲', input),
       b = await recordTeam(f.json, '扩展固定版乙', input)
     const ext = (team) => team.resources.find((r) => r.resource.kind === 'extension').id
@@ -156,6 +165,10 @@ test(
     assert.equal(await link.getAttribute('href'), path)
     const saved = await page.request.get(f.base + path)
     assert.equal(saved.status(), 200)
+    assert.equal(
+      saved.headers()['content-disposition'],
+      "attachment; filename*=UTF-8''%40fixture-notes-reader-2.1.0.tgz",
+    )
     assert.deepEqual(await saved.body(), bytes)
     assert.deepEqual((await f.json('GET', detail(a))).file, {
       state: 'verified',

@@ -145,6 +145,9 @@ jobs:
       - name: Run community contracts and workbench flows from the test directory
         if: matrix.suite == 'bindings'
         run: pnpm test:community --shard=${{ matrix.shard }}/4
+      - name: Verify two isolated DSH extension hosts and a cold restart
+        if: matrix.suite == 'bindings' && matrix.shard == 2
+        run: pnpm test:community-extension-host
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.suite == 'bindings' && matrix.shard == 1
         env:

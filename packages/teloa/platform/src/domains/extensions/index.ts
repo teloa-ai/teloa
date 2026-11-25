@@ -178,7 +178,7 @@ export const extensionsPlugin = {
         'x-content-type-options': 'nosniff',
         'content-disposition':
           "attachment; filename*=UTF-8''" +
-          encodeURIComponent(row.artifact + '-' + row.artifact_version + '.tgz'),
+          encodeURIComponent(row.artifact.replace('/', '-') + '-' + row.artifact_version + '.tgz'),
       })
       await pipeline(stream, response)
     })

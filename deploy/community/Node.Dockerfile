@@ -24,9 +24,19 @@ COPY --chmod=0444 deploy/community/verify-node-image.cjs /opt/teloa-build/verify
 USER node
 RUN node /opt/teloa-build/verify-node-image.cjs /opt/release
 
-FROM ${NODE_IMAGE}
+FROM ${NODE_IMAGE} AS runtime-base
 WORKDIR /opt/teloa/node
 COPY --from=build /opt/release ./
+
+FROM runtime-base AS extension-host
+COPY --from=build /usr/local/lib/node_modules/pnpm /opt/teloa/pnpm
+COPY --chmod=0444 deploy/community/extension-host.mjs ./lib/extension-host.mjs
+RUN mkdir -p /var/lib/teloa/extension /run/teloa/extension && chown node:node /var/lib/teloa/extension
+ENV HOME=/var/lib/teloa/extension NARB_DISABLE_NATIVE_CACHE=1 DSH_TELEMETRY_DISABLED=1
+USER node
+ENTRYPOINT ["node", "/opt/teloa/node/lib/extension-host.mjs"]
+
+FROM runtime-base AS node
 RUN mkdir -p /var/lib/teloa/node /var/lib/teloa/enrollment /work && chown node:node /var/lib/teloa/node /var/lib/teloa/enrollment /work
 ENV TELOA_NODE_DATABASE=/var/lib/teloa/node/journal.sqlite TELOA_DSH_HOME=/var/lib/teloa/node/dsh TELOA_NODE_WORKSPACE=/work TELOA_NODE_KIND=container
 USER node

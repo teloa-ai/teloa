@@ -1,6 +1,18 @@
-import type { ResourceRef } from './definitions.ts'
+import { z } from 'zod'
+import { extensionPackageName, resourceRef, type ResourceRef } from './definitions.ts'
 
 export const extensionArtifactMaxBytes = 20 * 1024 * 1024
+
+/** The supervisor assigns one isolated installation to an exact team resource and environment. */
+export const extensionHostSelection = z.strictObject({
+  teamId: z.uuid(),
+  environmentId: z.uuid(),
+  resourceId: z.uuid(),
+  name: extensionPackageName,
+  version: resourceRef.shape.version,
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+})
+export type ExtensionHostSelection = z.infer<typeof extensionHostSelection>
 
 export interface TeamExtension {
   id: string
