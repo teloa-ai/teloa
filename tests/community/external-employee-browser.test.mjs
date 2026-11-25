@@ -38,7 +38,25 @@ test(
       ).status(),
       200,
     )
-    await page.goto(base)
+    const identityRequested = Promise.withResolvers()
+    const releaseIdentity = Promise.withResolvers()
+    await page.route(
+      '**/api/session',
+      async (route) => {
+        identityRequested.resolve()
+        await releaseIdentity.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    try {
+      await page.goto(base)
+      await identityRequested.promise
+      await page.getByRole('status').waitFor()
+      assert.equal(await page.getByRole('button', { name: '设置', exact: true }).count(), 0)
+    } finally {
+      releaseIdentity.resolve()
+    }
     const open = async () => {
       await page.getByRole('button', { name: '设置', exact: true }).click()
       await page.getByRole('button', { name: '员工对外调用', exact: true }).click()

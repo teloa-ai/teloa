@@ -991,10 +991,10 @@ function WorkbenchRoot({
   useLayoutEffect(() => options.onLocaleChange?.(locale), [options, locale])
   const employeeId = employeeComputerTarget(location.href)
   const refreshSession = useCallback(() => options.onSessionRefresh?.(), [options])
-  if (employeeId && account === undefined)
+  if (account === undefined)
     return (
       <main role="status" aria-busy="true" lang={locale}>
-        {runtime.t('team.loading')}
+        {runtime.t(employeeId ? 'team.loading' : 'navigation.reading')}
       </main>
     )
   return (
