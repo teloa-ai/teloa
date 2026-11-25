@@ -1007,6 +1007,7 @@ const migrations = [
   applicationOAuthSchema,
   employeeScriptGrantsSchema,
   groupPublicationSchema,
+  'ALTER TABLE team_skill_program_artifacts RENAME TO team_resource_artifacts',
 ]
 
 export const businessSchemaVersion = migrations.length

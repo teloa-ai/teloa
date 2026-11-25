@@ -73,7 +73,7 @@ export async function employeeScriptGrantReceipt(
       CASE WHEN t.removed_at IS NULL AND r.version_id=a.version_id THEN
         (SELECT ${decision('q')} FROM employee_skill_program_grants q WHERE q.artifact_id=a.id
          AND q.employee_id=g.employee_id AND q.script=g.script ORDER BY q.revision DESC LIMIT 1) END AS current
-     FROM employee_skill_program_grants g JOIN team_skill_program_artifacts a ON a.id=g.artifact_id
+     FROM employee_skill_program_grants g JOIN team_resource_artifacts a ON a.id=g.artifact_id
      JOIN team_resources r ON r.id=a.resource_id JOIN teams t ON t.id=r.team_id AND t.workspace_id=g.workspace_id
      WHERE g.workspace_id=$1 AND t.id::text=$2 AND r.id::text=$3 AND g.employee_id::text=$4 AND g.request_id::text=$5`,
     [scope.workspace, scope.team, scope.resource, id, requestId],

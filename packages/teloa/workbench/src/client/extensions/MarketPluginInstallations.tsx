@@ -110,6 +110,7 @@ export function MarketPluginInstallations({
         detail.data ? (
           <RuntimeExtensionDetail
             item={detail.data}
+            reload={() => refresh((n) => n + 1)}
             manage={
               page === 'market' ? extensionSettings(detail.data.team.id, detail.data.id) : undefined
             }

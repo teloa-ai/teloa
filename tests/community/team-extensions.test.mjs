@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
-import { mkdir } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { execFile } from 'node:child_process'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { publicIdentity, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
@@ -10,7 +12,7 @@ import { recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 
-function declarations(count = 1) {
+function declarations(count = 1, digest = sha256('synthetic notes reader bytes')) {
   const source = 'fixture-library',
     version = '1.0.0'
   const extensions = Array.from({ length: count }, (_, i) => ({
@@ -25,7 +27,7 @@ function declarations(count = 1) {
       runtime: 'dsh',
       artifact: 'notes-reader',
       artifactVersion: '2.1.0',
-      digest: sha256('synthetic notes reader bytes'),
+      digest,
     },
   }))
   const note = {
@@ -96,6 +98,97 @@ function declarations(count = 1) {
     }),
   }
 }
+
+test(
+  'owners prepare and repair the exact extension archive independently for each adopted team',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const content = join(f.dir, 'package'),
+      archive = join(f.dir, 'notes-reader-2.1.0.tgz')
+    await mkdir(content)
+    await writeFile(
+      join(content, 'package.json'),
+      JSON.stringify({ name: 'notes-reader', version: '2.1.0', type: 'module', main: 'index.js' }),
+    )
+    await writeFile(
+      join(content, 'index.js'),
+      "export default {apply(ctx){ctx.on('ready',()=>{})}}\n",
+    )
+    await promisify(execFile)('tar', ['-czf', archive, '-C', f.dir, 'package'])
+    const bytes = await readFile(archive),
+      digest = sha256(bytes),
+      input = declarations(1, digest)
+    const a = await recordTeam(f.json, '扩展固定版甲', input),
+      b = await recordTeam(f.json, '扩展固定版乙', input)
+    const ext = (team) => team.resources.find((r) => r.resource.kind === 'extension').id
+    const detail = (team) => '/api/teams/' + team.id + '/extensions/' + ext(team)
+    const row = await f.json('GET', detail(a))
+    assert.deepEqual(row.file, { state: 'required', bytes: null })
+    const artifact = (team, version) =>
+      detail(team) + '/versions/' + version + '/artifacts/' + digest
+    const path = artifact(a, row.versionId)
+    const browser = await firefox.launch()
+    f.closePeers(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    await page.request.post(f.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    const put = (path, body = bytes) =>
+      page.request.put(f.base + path, {
+        data: body,
+        headers: { 'content-type': 'application/octet-stream' },
+      })
+    assert.equal((await f.api('GET', path, undefined, '')).status, 401)
+    assert.equal((await put(path + '?asEmployee=' + randomUUID())).status(), 403)
+    assert.equal((await put(artifact(a, randomUUID()))).status(), 409)
+    assert.equal((await put(path, Buffer.from('different'))).status(), 422)
+    assert.equal((await f.api('GET', path)).status, 404)
+    const hash = '#settings?section=extensions&extensionOwner=' + a.id + '&extension=' + ext(a)
+    await page.goto(f.base + '/' + hash)
+    const panel = page.getByRole('region', { name: '程序文件', exact: true })
+    await panel.getByLabel('选择程序文件').setInputFiles(archive)
+    await panel.getByRole('button', { name: '核验并保存文件' }).click()
+    await panel.getByText('程序文件已核验', { exact: true }).waitFor()
+    const link = panel.getByRole('link', { name: '下载已核验的原件' })
+    assert.equal(await link.getAttribute('href'), path)
+    const saved = await page.request.get(f.base + path)
+    assert.equal(saved.status(), 200)
+    assert.deepEqual(await saved.body(), bytes)
+    assert.deepEqual((await f.json('GET', detail(a))).file, {
+      state: 'verified',
+      bytes: bytes.length,
+    })
+    assert.equal((await f.json('GET', detail(a))).runtime, 'unverified')
+    const other = await f.json('GET', detail(b))
+    assert.equal(other.file.state, 'required')
+    assert.equal((await f.api('GET', artifact(b, other.versionId))).status, 404)
+    const { rows } = await f.ctx.database.pool.query(
+      'SELECT id FROM team_resource_artifacts WHERE resource_id=$1',
+      [ext(a)],
+    )
+    assert.equal(rows.length, 1)
+    await writeFile(join(f.dir, 'sealed', rows[0].id, 'content'), Buffer.alloc(bytes.length))
+    await page.reload()
+    await panel.getByText('已登记的文件缺失或损坏，请重新提供原件。').waitFor()
+    assert.equal(await link.count(), 0)
+    assert.equal((await page.request.get(f.base + path)).status(), 409)
+    assert.deepEqual(
+      (await Promise.all([put(path), put(path)])).map((res) => res.status()),
+      [200, 200],
+    )
+    await page.reload()
+    await link.waitFor()
+    assert.deepEqual(await (await page.request.get(f.base + path)).body(), bytes)
+    const after = await f.ctx.database.pool.query(
+      'SELECT id FROM team_resource_artifacts WHERE resource_id=$1',
+      [ext(a)],
+    )
+    assert.deepEqual(after.rows, rows)
+  },
+)
 
 test(
   'adopted extensions retain team provenance, fixed digests, consumers and an independently reported target status',

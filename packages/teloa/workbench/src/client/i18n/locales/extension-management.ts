@@ -1,5 +1,18 @@
 export const EXTENSION_MANAGEMENT_MESSAGE_ROWS = [
   [
+    'extension.file.required',
+    '待提供固定版本的扩展包（.tgz）',
+    '待提供固定版本的擴充套件（.tgz）',
+    'Provide this version’s extension archive (.tgz)',
+    'このバージョンの拡張パッケージ（.tgz）が必要です',
+    '이 버전의 확장 패키지(.tgz)가 필요합니다',
+    'Cần gói tiện ích của phiên bản này (.tgz)',
+    'Se necesita el paquete de esta versión (.tgz)',
+    'Fournissez le paquet de cette version (.tgz)',
+    'Das Erweiterungspaket für diese Version wird benötigt (.tgz)',
+    'Forneça o pacote desta versão da extensão (.tgz)',
+  ],
+  [
     'extension.skill.contentReady',
     '固定版内容已就绪',
     '固定版內容已就緒',

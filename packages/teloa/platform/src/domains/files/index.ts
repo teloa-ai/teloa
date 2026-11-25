@@ -8,6 +8,11 @@ import { HttpError } from '../http/index.ts'
 import { FileStore } from './store.ts'
 import { registerConversationUploads } from './conversation-uploads.ts'
 export { FileStore } from './store.ts'
+export {
+  publishResourceArtifact,
+  readBinaryUpload,
+  resourceFileState,
+} from './resource-artifacts.ts'
 export { requestBytes as readRequestBytes } from './parts.ts'
 export { attachMessageFiles, readMessageUploadIds } from './confirmed-inputs.ts'
 declare module 'cordis' {

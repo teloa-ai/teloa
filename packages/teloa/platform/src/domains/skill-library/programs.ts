@@ -7,7 +7,8 @@ import type {
   TeamSkillProgram,
   TeamProgramManifest,
 } from '@teloa/protocol'
-import { readSkillArchive, sha256, type FileRef } from '@teloa/protocol/node'
+import { readSkillArchive, type FileRef } from '@teloa/protocol/node'
+import { publishResourceArtifact, resourceFileState } from '../files/index.ts'
 import { HttpError } from '../http/index.ts'
 
 type Reader = Pick<PoolClient, 'query'>
@@ -27,7 +28,7 @@ export async function programDeclaration(client: Reader, scope: ProgramScope, lo
       (SELECT jsonb_build_object('requestId',p.request_id,'granted',p.granted,'revision',p.revision)
         FROM team_skill_program_permissions p WHERE p.artifact_id=a.id ORDER BY p.revision DESC LIMIT 1) AS permission
       FROM team_resources r JOIN visible_teams t ON t.id=r.team_id JOIN team_versions v ON v.id=r.version_id
-      LEFT JOIN team_skill_program_artifacts a ON a.resource_id=r.id AND a.version_id=v.id
+      LEFT JOIN team_resource_artifacts a ON a.resource_id=r.id AND a.version_id=v.id
       WHERE t.workspace_id=$1 AND t.id::text=$2 AND r.id::text=$3 AND NOT t.is_example
         AND r.kind='skill' AND v.definition->'definition' ? 'program'` +
         (lock ? ' FOR NO KEY UPDATE OF r' : ''),
@@ -46,20 +47,8 @@ function reference(row: Declaration): FileRef | null {
     ? { id: row.storedId, digest: row.digest, bytes: row.bytes }
     : null
 }
-async function fileState(ctx: Context, row: Declaration): Promise<TeamSkillProgram['file']> {
-  const file = reference(row)
-  if (!file) return { state: 'required', bytes: null }
-  try {
-    await ctx.files.content.verify(file)
-    return { state: 'verified', bytes: file.bytes }
-  } catch (error) {
-    if (
-      error instanceof HttpError &&
-      ['stored_content_missing', 'stored_digest_mismatch'].includes(error.message)
-    )
-      return { state: 'damaged', bytes: file.bytes }
-    throw error
-  }
+function fileState(ctx: Context, row: Declaration) {
+  return resourceFileState(ctx, reference(row))
 }
 export async function programDetail(ctx: Context, scope: ProgramScope): Promise<TeamSkillProgram> {
   const row = await programDeclaration(ctx.database.pool, scope)
@@ -101,33 +90,14 @@ export async function storeProgram(
 ) {
   requireFixedProgram(await programDeclaration(ctx.database.pool, scope), version, digest)
   const bytes = await read()
-  if (!bytes.length || sha256(bytes) !== digest)
-    throw new HttpError(422, 'skill_program_digest_mismatch')
-  // Keep a stable content id before touching disk. A retry repairs an interrupted publish in place.
-  const file = await ctx.database.transaction(async (c) => {
-    const row = await programDeclaration(c, scope, true)
-    requireFixedProgram(row, version, digest)
-    const ticket = (
-      await c.query<FileRef>(
-        `INSERT INTO team_skill_program_artifacts(resource_id,version_id,digest,bytes) VALUES($1,$2,$3,$4)
-      ON CONFLICT(resource_id,version_id) DO UPDATE SET digest=team_skill_program_artifacts.digest
-      RETURNING id,digest,bytes`,
-        [row.resourceId, version, digest, bytes.length],
-      )
-    ).rows[0]!
-    if (ticket.digest !== digest || ticket.bytes !== bytes.length)
-      throw new HttpError(409, 'skill_program_version_changed')
-    return ticket
-  })
-  await ctx.files.content.publish(file, bytes)
-  await ctx.files.content.verify(file)
-  await ctx.database.transaction(async (c) => {
-    requireFixedProgram(await programDeclaration(c, scope, true), version, digest)
-    await c.query(
-      'UPDATE team_skill_program_artifacts SET verified_at=COALESCE(verified_at,clock_timestamp()) WHERE id=$1',
-      [file.id],
-    )
-  })
+  await publishResourceArtifact(
+    ctx,
+    { resourceId: scope.resource, versionId: version, digest },
+    bytes,
+    'skill_program_digest_mismatch',
+    async (client) =>
+      requireFixedProgram(await programDeclaration(client, scope, true), version, digest),
+  )
   return programDetail(ctx, scope)
 }
 export async function downloadProgram(
@@ -174,7 +144,7 @@ export async function programReceipt(client: Reader, scope: ProgramScope, reques
       CASE WHEN t.removed_at IS NULL AND r.version_id=a.version_id THEN
         (SELECT jsonb_build_object('requestId',q.request_id,'granted',q.granted,'revision',q.revision)
          FROM team_skill_program_permissions q WHERE q.artifact_id=a.id ORDER BY q.revision DESC LIMIT 1) END AS current
-      FROM team_skill_program_permissions p JOIN team_skill_program_artifacts a ON a.id=p.artifact_id
+      FROM team_skill_program_permissions p JOIN team_resource_artifacts a ON a.id=p.artifact_id
       JOIN team_resources r ON r.id=a.resource_id JOIN teams t ON t.id=r.team_id
       WHERE p.workspace_id=$1 AND t.workspace_id=p.workspace_id AND t.id::text=$2 AND r.id::text=$3 AND p.request_id::text=$4`,
       [scope.workspace, scope.team, scope.resource, requestId],

@@ -25,3 +25,9 @@
 - `node --test --test-concurrency=2 tests/community/component-status.test.mjs tests/community/team-export.test.mjs tests/community/resource-drafts.test.mjs tests/community/local-skill-adoption.test.mjs` 通过 8 项，覆盖组件状态、导出、草案与技能采用。
 - `pnpm --filter @teloa/workbench --filter @teloa/platform typecheck`、`pnpm --filter @teloa/protocol exec tsc --noEmit` 和 `pnpm check:workbench-sources --row M06` 通过。
 - `pnpm check:quality` 检查本批 38 个文件，`openspec validate --all --strict` 通过 5 项。变更文档的 250 处相对链接和锚点均可解析。
+
+## 固定版本的扩展原件
+
+Firefox 从「设置 → 平台扩展」在甲团队上传一份真实的合成 npm 格式 `.tgz`，再下载并按字节比对。乙采用同一版本仍显示待提供文件。读写错误的资源版本、内容摘要、未登录或员工预览都被拒绝。更改已存原件的字节后，设置页显示损坏并收起下载；并发提供两次正确原件，仍使用原文件号。所有这些状态均可在 Node 离线时核对。DSH 的加载状态须由执行环境另行报告。
+
+2026-11-25，扩展原件、技能程序文件、员工脚本许可及技能采用联跑 9/9 通过，用时 2 分钟。共享协议与平台构建、工作台构建、平台及工作台类型检查通过。[两个团队与实际文件](../../../../tests/community/team-extensions.test.mjs) · [设置页操作](../../../../docs/teams/extension-preparation.md#准备固定版本的扩展包)

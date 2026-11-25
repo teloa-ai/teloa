@@ -7,6 +7,7 @@ import {
   skillImportRequest,
   skillProgramPermissionRequest,
 } from '@teloa/protocol'
+import { readBinaryUpload } from '../files/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
 import {
   decideEmployeeScriptGrant,
@@ -26,28 +27,12 @@ import {
 export { confirmedEdition, readEditionFile } from './store.ts'
 export { directoryPackage, directoryReference } from './definition.ts'
 
-async function readUpload(request: IncomingMessage, length?: number) {
-  if (request.headers['content-type']?.split(';')[0] !== 'application/octet-stream')
-    throw new HttpError(415, 'binary_content_required')
-  const announced =
-    request.headers['content-length'] === undefined
-      ? undefined
-      : Number(request.headers['content-length'])
-  if (announced !== undefined && announced > skillDirectoryLimits.totalBytes)
-    throw new HttpError(413, 'body_too_large')
-  if (length !== undefined && announced !== undefined && announced !== length)
-    throw new HttpError(422, 'skill_upload_length_mismatch')
-  const chunks: Buffer[] = []
-  const limit = length ?? skillDirectoryLimits.totalBytes
-  let offset = 0
-  for await (const part of request) {
-    if (offset + part.length > limit) throw new HttpError(413, 'body_too_large')
-    chunks.push(part)
-    offset += part.length
-  }
-  if (length !== undefined && offset !== length)
-    throw new HttpError(422, 'skill_upload_length_mismatch')
-  return Buffer.concat(chunks, offset)
+function readUpload(request: IncomingMessage, length?: number) {
+  return readBinaryUpload(
+    request,
+    skillDirectoryLimits.totalBytes,
+    length === undefined ? undefined : { bytes: length, mismatch: 'skill_upload_length_mismatch' },
+  )
 }
 export const skillLibraryPlugin = {
   inject: ['http', 'identity', 'database', 'files'],

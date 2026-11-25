@@ -94,10 +94,9 @@ test('fixed program files and owner decisions are scoped to one adoption and rep
   assert.equal((await f.json('GET', b.path)).file.state, 'required')
   assert.deepEqual((await f.json('GET', '/api/skill-installations?status=installed')).items, [])
   const row = (
-    await f.ctx.database.pool.query(
-      'SELECT id FROM team_skill_program_artifacts WHERE resource_id=$1',
-      [a.resource],
-    )
+    await f.ctx.database.pool.query('SELECT id FROM team_resource_artifacts WHERE resource_id=$1', [
+      a.resource,
+    ])
   ).rows
   assert.equal(row.length, 1)
   const onDisk = join(f.dir, 'sealed', row[0].id, 'content')

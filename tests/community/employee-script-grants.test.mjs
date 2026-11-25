@@ -143,7 +143,7 @@ test(
     assert.equal((await f.json('GET', path)).grants.find((g) => g.script === 'total').revision, 2)
     const stored = (
       await f.ctx.database.pool.query(
-        'SELECT id FROM team_skill_program_artifacts WHERE resource_id=$1',
+        'SELECT id FROM team_resource_artifacts WHERE resource_id=$1',
         [a.resource],
       )
     ).rows[0]
