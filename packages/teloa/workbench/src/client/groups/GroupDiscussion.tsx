@@ -1,5 +1,5 @@
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSurfacePress } from '../use-surface-press.ts'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
@@ -61,16 +61,36 @@ export function GroupDiscussion({
   const write = useWorkbenchWrite(scope, 'group')
   const [draftSource, setDraftSource] = useState<GroupMessage>(),
     [focusedMessage, focusMessage] = useState(message ?? '')
+  const lastMessageFocus = useRef<string | null>(null)
   useEffect(() => {
-    if (focusedMessage && read.data?.messages.some((m) => m.id === focusedMessage)) {
-      const node = document.querySelector<HTMLElement>(
-        '[data-group-message="' + focusedMessage + '"]',
-      )
-      if (node) {
-        node.focus()
-        node.scrollIntoView({ block: 'nearest' })
-        focusMessage('')
-      }
+    function trackFocus(event: FocusEvent) {
+      if (event.target instanceof HTMLElement && event.target !== document.body)
+        lastMessageFocus.current = event.target.dataset.groupMessage ?? null
+    }
+    function releaseFocus(event: PointerEvent) {
+      if (event.target instanceof Element && !event.target.closest('[data-group-message]'))
+        lastMessageFocus.current = null
+    }
+    document.addEventListener('focusin', trackFocus)
+    document.addEventListener('pointerdown', releaseFocus, true)
+    return () => {
+      document.removeEventListener('focusin', trackFocus)
+      document.removeEventListener('pointerdown', releaseFocus, true)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    // History disappears while current access is checked again. Restore a focused row only
+    // when that row is visible again and the reader has not moved to another control.
+    const target =
+      focusedMessage || (document.activeElement === document.body && lastMessageFocus.current)
+    if (!target || !read.data?.messages.some((m) => m.id === target)) return
+    const node = document.querySelector<HTMLElement>('[data-group-message="' + target + '"]')
+    if (!node) return
+    node.focus({ preventScroll: true })
+    lastMessageFocus.current = target
+    if (focusedMessage) {
+      node.scrollIntoView({ block: 'nearest' })
+      focusMessage('')
     }
   }, [focusedMessage, read.data])
   function openTask(messageId: string) {
@@ -79,6 +99,7 @@ export function GroupDiscussion({
   }
   function changeReader(id: string) {
     setAnchor(null)
+    lastMessageFocus.current = null
     press.clear()
     setDraftSource(undefined)
     focusMessage('')

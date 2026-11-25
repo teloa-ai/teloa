@@ -186,6 +186,35 @@ test(
       (id) => globalThis.document.activeElement?.getAttribute('data-group-message') === id,
       latest.id,
     )
+    // A workbench notification refreshes the historical page while the original message has focus.
+    await anchor.focus()
+    const historicalRead = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname === groupRoot + '/messages' &&
+        url.searchParams.get('throughMessage') === latest.id
+      )
+    })
+    await post('新的普通群消息')
+    await historicalRead
+    await page.waitForFunction(
+      (id) => globalThis.document.activeElement?.getAttribute('data-group-message') === id,
+      latest.id,
+      { timeout: 5000 },
+    )
+    const scopePicker = page.getByRole('combobox', { name: '查看范围' })
+    await scopePicker.focus()
+    const nextHistoricalRead = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname === groupRoot + '/messages' &&
+        url.searchParams.get('throughMessage') === latest.id
+      )
+    })
+    await post('继续查看范围设置')
+    await nextHistoricalRead
+    await anchor.waitFor()
+    assert.ok(await scopePicker.evaluate((el) => el === globalThis.document.activeElement))
     await page.reload()
     await anchor.waitFor()
     await page.goBack()
