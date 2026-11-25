@@ -22,6 +22,7 @@ const TeamAuthoring = lazy(() => import('../resource-drafts/TeamAuthoring.tsx'))
 const TeamPresentation = lazy(() => import('../presentation/TeamPresentation.tsx'))
 const TeamConfigurationHistory = lazy(() => import('./TeamConfigurationHistory.tsx'))
 const BusinessResponsibility = lazy(() => import('./BusinessResponsibility.tsx'))
+const TeamNameDialog = lazy(() => import('./TeamNameForm.tsx'))
 
 export default function BusinessPage({
   owner,
@@ -261,6 +262,31 @@ export default function BusinessPage({
               )}
               {!employee && !team.data.isExample && (
                 <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      navigate(route, {
+                        team: team.data!.id,
+                        teamSetting: 'name',
+                        history: null,
+                        configurationEntry: null,
+                      })
+                    }
+                  >
+                    {t('teamConfiguration.name.rename')}
+                  </Button>
+                  {route.get('teamSetting') === 'name' && (
+                    <Suspense fallback={<RequestStatus />}>
+                      <TeamNameDialog
+                        key={owner.sessionId + team.data.id}
+                        team={team.data.id}
+                        scope={owner.sessionId + ':' + owner.workspace.id}
+                        revision={listRevision}
+                        close={() => navigate(route, { teamSetting: null })}
+                      />
+                    </Suspense>
+                  )}
                   <Button
                     size="sm"
                     variant="ghost"

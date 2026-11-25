@@ -132,7 +132,12 @@
     "projects/ProjectTasks.tsx",
     "conversation/EmployeeChatButton.tsx"
   ],
-  "T03": ["team-directory/TeamHub.tsx", "business/BusinessPage.tsx", "TeamDirectory.tsx"],
+  "T03": [
+    "team-directory/TeamHub.tsx",
+    "business/BusinessPage.tsx",
+    "business/TeamNameForm.tsx",
+    "TeamDirectory.tsx"
+  ],
   "T04": [
     "employees/EmployeeCreateEntry.tsx",
     "resource-drafts/PrepareDescription.tsx",

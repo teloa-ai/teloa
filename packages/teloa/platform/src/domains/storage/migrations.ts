@@ -1025,6 +1025,12 @@ const migrations = [
     CHECK (num_nonnulls(employee_id,employee_name,profile_revision,lifecycle_revision) IN (0,4)),
     PRIMARY KEY(team_id,revision), UNIQUE(team_id,request_id)
   );`,
+  `CREATE TABLE team_name_changes (
+     team_id uuid NOT NULL REFERENCES teams, revision integer NOT NULL CHECK(revision>0),
+     request_id uuid NOT NULL, name text NOT NULL, owner_id uuid NOT NULL REFERENCES deployment_users,
+     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+     PRIMARY KEY(team_id,revision), UNIQUE(team_id,request_id)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length
