@@ -8,6 +8,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { sourceReport } from './handoff-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 import {
   contentDigest,
@@ -206,8 +207,8 @@ test(
       },
     )
     const withdraw = reader.getByRole('button', { name: '撤回这份发布副本' })
-    await withdraw.hover()
-    await page.mouse.down()
+    await page.bringToFront()
+    await pressMouseOn(page, withdraw)
     holdReads = true
     await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
     await checking.promise
