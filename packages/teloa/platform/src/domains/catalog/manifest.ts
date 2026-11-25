@@ -158,6 +158,30 @@ export function parseTeamDocument(document: string): ParsedPackage {
     done.add(key)
   }
   for (const key of resources.keys()) visit(key)
+  for (const { resource } of resources.values()) {
+    const target = (name: string) => {
+      const ref = resource.dependencies.find((d) => d.name === name)?.resource
+      return ref && resources.get(versionKey(ref))?.resource
+    }
+    if (resource.kind === 'business-view' && typeof resource.definition.timeField === 'object') {
+      const type = target(resource.definition.recordType),
+        field = resource.definition.timeField.field
+      if (
+        type?.kind === 'record-type' &&
+        !type.definition.fields.some((f) => f.key === field && f.type === 'datetime')
+      )
+        invalid('invalid_view_time_field')
+    }
+    if (
+      resource.kind === 'dashboard' &&
+      resource.definition.timeRange &&
+      resource.definition.cards.every((c) => {
+        const view = target(c.view)
+        return view?.kind === 'business-view' && !view.definition.timeField
+      })
+    )
+      invalid('dashboard_time_field_missing')
+  }
   for (const { resource, settings } of manifest.presentations ?? []) {
     const entry = resources.get(versionKey(resource))
     if (

@@ -49,6 +49,22 @@ export function DefinitionPreview({
       case 'dashboard':
         return (
           <dl>
+            {resource.definition.timeRange && (
+              <div>
+                <dt>{t('business.dashboards.range.label')}</dt>
+                <dd>
+                  {list(
+                    resource.definition.timeRange.options.map((o) =>
+                      t('business.dashboards.range.' + o),
+                    ),
+                  )}
+                  {' · '}
+                  {t('business.dashboards.range.initial', {
+                    range: t('business.dashboards.range.' + resource.definition.timeRange.default),
+                  })}
+                </dd>
+              </div>
+            )}
             {resource.definition.cards.map((card, i) => (
               <div key={i}>
                 <dt>{card.title}</dt>
@@ -80,12 +96,21 @@ export function DefinitionPreview({
           record?.kind === 'record-type'
             ? (record.definition.fields.find((f) => f.key === k)?.title ?? k)
             : k
+        const clock = resource.definition.timeField
         return (
           <>
             <p>
               {title(resource.definition.recordType)} ·{' '}
               {list(resource.definition.columns.map(field))}
             </p>
+            {clock && (
+              <p>
+                {t('business.dashboards.range.clock')} ·{' '}
+                {typeof clock === 'string'
+                  ? t('business.dashboards.range.' + clock)
+                  : field(clock.field)}
+              </p>
+            )}
             {resource.definition.filters.length > 0 && (
               <ul>
                 {resource.definition.filters.map((f, i) => (

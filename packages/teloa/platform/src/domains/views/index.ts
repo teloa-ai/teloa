@@ -6,11 +6,13 @@ import {
   type PresentationSettings,
   type TeamResource,
   type BusinessViewPage,
+  type BusinessTimeWindow,
 } from '@teloa/protocol'
 import type { TeamScope } from '../teams/index.ts'
 import type { Adopted } from '../resources/index.ts'
 import { HttpError } from '../http/index.ts'
 import { recordConditions } from '../records/index.ts'
+import { timeRequest, timeWindow, viewTimeSql } from './time-range.ts'
 
 type Options = {
   viewRevision?: number | null
@@ -19,7 +21,7 @@ type Options = {
   through: string | null
   before: string | null
   limit: number
-}
+} & ReturnType<typeof timeRequest>
 type View = Extract<TeamResource, { kind: 'business-view' }>['definition']
 const scopePredicate = `($3::uuid IS NULL OR EXISTS (SELECT 1 FROM business_record_grants g WHERE g.employee_id=$3 AND g.team_id=$1 AND g.record_type_id=$2 AND (g.source_id IS NULL OR g.source_id=r.source_id) AND g.revoked_at IS NULL))`
 function options(url: URL): Options {
@@ -43,6 +45,7 @@ function options(url: URL): Options {
     return Number(value)
   }
   return {
+    ...timeRequest(url),
     employee: url.searchParams.get('asEmployee'),
     through,
     before,
@@ -113,13 +116,20 @@ async function coverage(
   type: string,
   employee: string | null,
   through: string,
+  window: BusinessTimeWindow | null,
 ) {
   const sql =
-    `SELECT r.source_id AS id,r.last_error AS "lastError",history.last_success AS "lastSuccess",history.periods IS NOT NULL AS covered,
+    `SELECT r.source_id AS id,r.last_error AS "lastError",history.last_success AS "lastSuccess",
+     CASE WHEN $5::timestamptz IS NULL THEN history.periods IS NOT NULL
+          ELSE COALESCE(history.periods @> tstzrange($5,$6,'[]'),false) END AS covered,
      COALESCE((SELECT jsonb_agg(jsonb_build_object('from',lower(p),'to',upper(p)) ORDER BY lower(p)) FROM unnest(history.periods) p),'[]'::jsonb) AS periods,
      EXISTS(SELECT 1 FROM business_sync_batches b CROSS JOIN LATERAL jsonb_array_elements(b.gaps) missing
-       WHERE b.rule_id=r.id AND b.closed_position<=$4 AND NOT COALESCE((SELECT range_agg(tstzrange((later.coverage->>'from')::timestamptz,(later.coverage->>'to')::timestamptz,'[]')) @>
-         tstzrange((missing->'period'->>'from')::timestamptz,(missing->'period'->>'to')::timestamptz,'[]')
+       WHERE b.rule_id=r.id AND b.closed_position<=$4
+         AND ($5::timestamptz IS NULL OR missing->>'period' IS NULL OR
+           tstzrange((missing->'period'->>'from')::timestamptz,(missing->'period'->>'to')::timestamptz,'[]')
+           && tstzrange($5,$6,'[]'))
+       AND NOT COALESCE((SELECT range_agg(tstzrange((later.coverage->>'from')::timestamptz,(later.coverage->>'to')::timestamptz,'[]')) @>
+         (tstzrange((missing->'period'->>'from')::timestamptz,(missing->'period'->>'to')::timestamptz,'[]') * tstzrange($5,$6,'[]'))
          FROM business_sync_batches later WHERE later.rule_id=r.id AND (later.closed_position,later.observed_at)>(b.closed_position,b.observed_at)
          AND later.closed_position<=$4 AND later.coverage IS NOT NULL AND missing->>'period' IS NOT NULL),false)) AS gap
      FROM business_sync_rules r JOIN business_sources s ON s.id=r.source_id
@@ -136,7 +146,7 @@ async function coverage(
       lastError: string | null
       covered: boolean
       gap: boolean
-    }>(sql, [team, type, employee, through])
+    }>(sql, [team, type, employee, through, window?.from ?? null, window?.to ?? null])
   ).rows
   const state = !sources.length
     ? 'unconfigured'
@@ -154,15 +164,17 @@ export class BusinessViews {
   }
   private async snapshot(client: PoolClient, owner: TeamScope, team: string, input: Options) {
     await this.ctx.recordVisibility.actor(client, owner, team, input.employee)
-    const current = (
-      await client.query<{ position: string }>(
-        'SELECT COALESCE((SELECT last_position FROM business_fact_positions WHERE team_id=$1),0)::text AS position',
+    const row = (
+      await client.query<{ position: string; at: Date }>(
+        'SELECT COALESCE((SELECT last_position FROM business_fact_positions WHERE team_id=$1),0)::text AS position, transaction_timestamp() AS at',
         [team],
       )
-    ).rows[0]!.position
-    return input.through !== null && BigInt(input.through) < BigInt(current)
-      ? input.through
-      : current
+    ).rows[0]!
+    const through =
+      input.through !== null && BigInt(input.through) < BigInt(row.position)
+        ? input.through
+        : row.position
+    return { through, at: input.at ?? row.at.toISOString() }
   }
   private async read(
     client: PoolClient,
@@ -171,6 +183,7 @@ export class BusinessViews {
     adopted: Adopted,
     input: Options,
     through: string,
+    window: BusinessTimeWindow | null,
   ) {
     if (
       adopted.resource.kind === 'record-type' &&
@@ -212,7 +225,15 @@ export class BusinessViews {
     const pendingInputs = view.filters
       .filter((f) => !Object.hasOwn(columnTitles, f.field))
       .map((f) => f.field)
-    const coverageAtSnapshot = await coverage(client, team, type.id, input.employee, through)
+    const applied = view.timeField ? window : null
+    const coverageAtSnapshot = await coverage(
+      client,
+      team,
+      type.id,
+      input.employee,
+      through,
+      view.timeField === 'source' ? applied : null,
+    )
     const expectsExternal = resources.some(
       ({ resource }) =>
         resource.kind === 'data-source' &&
@@ -248,17 +269,35 @@ export class BusinessViews {
     }
     if (pendingInputs.length) filters.push('FALSE')
     const current = view.distinctBy === 'record' ? " AND f.disposition='current-at-ingest'" : ''
+    const clockColumn =
+      applied && view.timeField
+        ? ', ' + viewTimeSql(view.timeField, type.resource, values) + ' AS range_time'
+        : ''
+    let rangeFilter = ''
+    if (applied) {
+      values.push(applied.from, applied.to)
+      rangeFilter =
+        'WHERE range_time BETWEEN $' +
+        (values.length - 1) +
+        '::timestamptz AND $' +
+        values.length +
+        '::timestamptz'
+    }
     const result = await client.query<{
       count: string
+      missing_times: string
       items: BusinessViewPage['rows']
     }>(
       `WITH chosen AS (
-     SELECT DISTINCT ON (${group}) r.id AS "recordId", v.id AS "recordVersionId",f.id AS "factId",r.source_id AS "sourceId",r.external_key AS "externalId",f.position,v.fields,v.withdrawn
+     SELECT DISTINCT ON (${group}) r.id AS "recordId", v.id AS "recordVersionId",f.id AS "factId",r.source_id AS "sourceId",r.external_key AS "externalId",f.position,v.fields,v.withdrawn${clockColumn}
      FROM business_record_index r JOIN business_source_facts f ON f.record_id=r.id JOIN business_record_versions v ON v.id=f.version_id
      WHERE r.team_id=$1 AND r.record_type_id=$2 AND ${scopePredicate} AND f.position<=$4 ${current}
-     ORDER BY ${group},f.position DESC), visible AS (SELECT chosen.*${workColumn} FROM chosen ${join} WHERE NOT withdrawn ${filters.map((f) => ' AND ' + f).join('')}),
+     ORDER BY ${group},f.position DESC), matching AS (SELECT chosen.*${workColumn} FROM chosen ${join} WHERE NOT withdrawn ${filters.map((f) => ' AND ' + f).join('')}),
+     visible AS (SELECT * FROM matching ${rangeFilter}),
      page AS (SELECT * FROM visible WHERE ($5::bigint IS NULL OR position<$5) ORDER BY position DESC LIMIT $6)
-     SELECT (SELECT count(*)::text FROM visible) AS count,COALESCE((SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('position',p.position::text) ORDER BY p.position DESC) FROM page p),'[]'::jsonb) AS items`,
+     SELECT (SELECT count(*)::text FROM visible) AS count,
+     ${applied ? '(SELECT count(*) FROM matching WHERE range_time IS NULL)' : '0'} AS missing_times,
+     COALESCE((SELECT jsonb_agg((to_jsonb(p)-'range_time')||jsonb_build_object('position',p.position::text) ORDER BY p.position DESC) FROM page p),'[]'::jsonb) AS items`,
       values,
     )
     const row = result.rows[0]!,
@@ -270,7 +309,9 @@ export class BusinessViews {
         ),
       }))
     const incomplete =
-      pendingInputs.length > 0 || !['covered', 'local'].includes(sourceCoverage.state)
+      pendingInputs.length > 0 ||
+      Number(row.missing_times) > 0 ||
+      !['covered', 'local'].includes(sourceCoverage.state)
     return {
       viewId: item.id,
       viewRevision: item.settingsRevision,
@@ -286,6 +327,7 @@ export class BusinessViews {
       pendingInputs,
       rows,
       nextBefore: row.items.length > input.limit ? rows.at(-1)!.position : null,
+      ...(applied ? { timeWindow: { ...applied, missingTimes: Number(row.missing_times) } } : {}),
     }
   }
   async query(
@@ -297,16 +339,21 @@ export class BusinessViews {
   ) {
     return this.ctx.database.transaction(async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
-      const through = await this.snapshot(client, owner, team, input)
+      const { through, at } = await this.snapshot(client, owner, team, input)
       const resources = await this.ctx.teamResources.adopted(client, team),
         item = resources.find((r) => r.id === id)
       if (!item || item.resource.kind !== kind) throw new HttpError(404, 'view_not_found')
       if (item.resource.kind !== 'dashboard')
-        return this.read(client, team, resources, item, input, through)
+        return this.read(client, team, resources, item, input, through, timeWindow(input.range, at))
       if (input.viewRevision != null || input.typeRevision != null)
         throw new HttpError(400, 'invalid_presentation_revision')
       const configuredCards =
         item.settings?.kind === 'dashboard' ? item.settings.cards : item.resource.definition.cards
+      const definition = item.resource.definition.timeRange
+      if (input.range !== null && !definition?.options.includes(input.range))
+        throw new HttpError(400, 'invalid_dashboard_time_range')
+      const selected = input.range ?? definition?.default ?? 'all'
+      const window = timeWindow(selected, at)
       const cards = []
       for (const card of configuredCards) {
         const target = resolved(resources, item.resource, card.view)
@@ -318,15 +365,30 @@ export class BusinessViews {
           target,
           { ...input, limit: card.display === 'count' ? 1 : input.limit },
           through,
+          window,
         )
         cards.push({
           title: card.title,
           display: card.display,
           ...(card.layout ? { layout: card.layout } : {}),
+          ...(definition
+            ? {
+                timeBound:
+                  target.resource.kind === 'business-view' &&
+                  !!target.resource.definition.timeField,
+              }
+            : {}),
           view,
         })
       }
-      return { id: item.id, versionId: item.versionId, title: item.resource.title, through, cards }
+      return {
+        id: item.id,
+        versionId: item.versionId,
+        title: item.resource.title,
+        through,
+        cards,
+        ...(definition ? { timeRange: { options: definition.options, selected, at } } : {}),
+      }
     })
   }
 }

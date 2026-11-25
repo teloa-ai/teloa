@@ -4,6 +4,7 @@ import { marketTaxonomy } from './market-categories.ts'
 import { fixedSkillDirectory } from './local-skills.ts'
 import { mcpToolName } from './mcp.ts'
 import { materialContent, materialFormat } from '../materials/index.ts'
+import { dashboardTimeRange } from '../records/time-range.ts'
 
 const key = z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/)
 const title = z.string().trim().min(1).max(240)
@@ -206,6 +207,9 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       filters: z.array(predicate).max(64),
       columns,
       distinctBy,
+      timeField: z
+        .union([z.literal('source'), z.literal('observed'), z.strictObject({ field: key })])
+        .optional(),
       work: z
         .strictObject({
           plan: key,
@@ -230,7 +234,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
   z.strictObject({
     ...common,
     kind: z.literal('dashboard'),
-    definition: z.strictObject({ cards }),
+    definition: z.strictObject({ cards, timeRange: dashboardTimeRange.optional() }),
   }),
   z.strictObject({
     ...common,

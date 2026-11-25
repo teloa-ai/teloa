@@ -1,6 +1,11 @@
-import type { CSSProperties } from 'react'
+import { useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { ArrowLeft, ArrowUpRight, BarChart3, RefreshCw } from 'lucide-react'
-import type { BusinessDashboardPage, BusinessViewPage, TeamDetail } from '@teloa/protocol'
+import type {
+  BusinessDashboardPage,
+  BusinessTimeRange,
+  BusinessViewPage,
+  TeamDetail,
+} from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
 import { businessLink, navigate } from './route.ts'
@@ -35,7 +40,81 @@ export function Coverage({ view }: { view: BusinessViewPage }) {
           · {zh ? '截至' : 'As of'} {dateTime(new Date(times[0]))}
         </>
       )}
+      {view.timeWindow && (
+        <>
+          {' · '}
+          {t('business.dashboards.range.period', {
+            from: dateTime(new Date(view.timeWindow.from), {
+              dateStyle: 'short',
+              timeStyle: 'short',
+            }),
+            to: dateTime(new Date(view.timeWindow.to), { dateStyle: 'short', timeStyle: 'short' }),
+          })}
+          {view.timeWindow.missingTimes > 0 && (
+            <span data-missing-times>
+              {' · '}
+              {t('business.dashboards.range.missing', { count: view.timeWindow.missingTimes })}
+            </span>
+          )}
+        </>
+      )}
     </small>
+  )
+}
+function RangeSelector({
+  value,
+  choose,
+}: {
+  value: NonNullable<BusinessDashboardPage['timeRange']>
+  choose: (next: BusinessTimeRange, focus?: 'radio' | 'select') => void
+}) {
+  const { t } = useI18n()
+  const label = t('business.dashboards.range.label')
+  return (
+    <div className={css.range}>
+      <span className={css.rangeGroup} role="radiogroup" aria-label={label}>
+        {value.options.map((option, index) => (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={option === value.selected}
+            tabIndex={option === value.selected ? 0 : -1}
+            key={option}
+            onClick={(event) => choose(option, event.detail === 0 ? 'radio' : undefined)}
+            onKeyDown={(event) => {
+              const step = ['ArrowLeft', 'ArrowUp'].includes(event.key)
+                ? -1
+                : ['ArrowRight', 'ArrowDown'].includes(event.key)
+                  ? 1
+                  : 0
+              if (!step) return
+              event.preventDefault()
+              choose(
+                value.options[(index + step + value.options.length) % value.options.length]!,
+                'radio',
+              )
+            }}
+          >
+            {t('business.dashboards.range.' + option)}
+          </button>
+        ))}
+      </span>
+      <select
+        className={css.rangeSelect}
+        aria-label={label}
+        value={value.selected}
+        onChange={(e) => {
+          const option = value.options.find((o) => o === e.target.value)
+          if (option) choose(option, 'select')
+        }}
+      >
+        {value.options.map((option) => (
+          <option key={option} value={option}>
+            {t('business.dashboards.range.' + option)}
+          </option>
+        ))}
+      </select>
+    </div>
   )
 }
 export function BusinessDashboard({
@@ -53,9 +132,33 @@ export function BusinessDashboard({
   const id = route.get('board'),
     items = team.resources.filter((r) => r.resource.kind === 'dashboard')
   const query = useBusinessRead<BusinessDashboardPage>(
-    id ? scopePath('/api/teams/' + team.id + '/dashboards/' + id, route.get('employee')) : null,
+    id
+      ? scopePath('/api/teams/' + team.id + '/dashboards/' + id, route.get('employee'), {
+          range: route.get('range'),
+          rangeAt: route.get('rangeAt'),
+          through: route.get('through'),
+        })
+      : null,
     revision,
   )
+  const boardElement = useRef<HTMLElement>(null)
+  const restore = useRef<{ board: string; range: BusinessTimeRange; control: 'radio' | 'select' }>()
+  useLayoutEffect(() => {
+    const focus = restore.current
+    if (!focus) return
+    if (focus.board !== id || query.error) {
+      restore.current = undefined
+      return
+    }
+    if (query.data?.timeRange?.selected !== focus.range) return
+    restore.current = undefined
+    if (document.activeElement === document.body)
+      boardElement.current
+        ?.querySelector<HTMLElement>(
+          focus.control === 'radio' ? '[role="radio"][aria-checked="true"]' : 'select',
+        )
+        ?.focus({ preventScroll: true })
+  }, [id, query.data, query.error])
   if (!id)
     return (
       <section className={css.surface} aria-label={t('business.section.dashboards')}>
@@ -70,7 +173,15 @@ export function BusinessDashboard({
                 className={css.card}
                 data-dashboard-card={r.id}
                 key={r.id}
-                onClick={() => navigate(route, { team: team.id, board: r.id })}
+                onClick={() =>
+                  navigate(route, {
+                    team: team.id,
+                    board: r.id,
+                    range: null,
+                    rangeAt: null,
+                    through: null,
+                  })
+                }
               >
                 <strong>{r.resource.title}</strong>
                 <small>{r.resource.description}</small>
@@ -99,15 +210,43 @@ export function BusinessDashboard({
   if (!query.data) return <RequestStatus error={query.error} />
   const page = query.data
   return (
-    <section className={css.surface} aria-label={page.title} data-dashboard={page.id}>
+    <section
+      ref={boardElement}
+      className={css.surface}
+      aria-label={page.title}
+      data-dashboard={page.id}
+    >
       <header className={css.header}>
         <h2>{page.title}</h2>
         <div className={css.actions}>
-          <button onClick={() => navigate(route, { board: null })} type="button">
+          {page.timeRange && (
+            <RangeSelector
+              value={page.timeRange}
+              choose={(range, control) => {
+                if (range === page.timeRange?.selected) return
+                restore.current = control ? { board: id, range, control } : undefined
+                navigate(route, { range, rangeAt: null, through: null })
+              }}
+            />
+          )}
+          <button
+            onClick={() =>
+              navigate(route, { board: null, range: null, rangeAt: null, through: null })
+            }
+            type="button"
+          >
             <ArrowLeft size={14} />
             {t('business.dashboards.back')}
           </button>
-          <button type="button" aria-label={t('business.dashboards.refresh')} onClick={refresh}>
+          <button
+            type="button"
+            aria-label={t('business.dashboards.refresh')}
+            onClick={() => {
+              if (route.has('rangeAt') || route.has('through'))
+                navigate(route, { rangeAt: null, through: null })
+              else refresh()
+            }}
+          >
             <RefreshCw size={14} />
           </button>
         </div>
@@ -121,6 +260,8 @@ export function BusinessDashboard({
             viewRevision: String(card.view.viewRevision),
             typeRevision: String(card.view.typeRevision),
             before: null,
+            range: page.timeRange?.selected ?? null,
+            rangeAt: page.timeRange?.at ?? null,
           }
           const open = () => navigate(route, snapshot)
           const recordLink = (row: BusinessViewPage['rows'][number]) =>
@@ -144,6 +285,11 @@ export function BusinessDashboard({
                   <ArrowUpRight size={13} aria-hidden />
                 </button>
               </div>
+              {card.timeBound === false && (
+                <p className={css.note} data-range-unbound>
+                  {t('business.dashboards.range.unbound')}
+                </p>
+              )}
               <div className={css.widgetBody}>
                 {card.display === 'count' ? (
                   <div className={css.metric}>

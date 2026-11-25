@@ -71,7 +71,7 @@ export function presentedResource(
     return { ...resource, definition: { ...resource.definition, columns, filters, distinctBy } }
   }
   if (settings?.kind === 'dashboard' && resource.kind === 'dashboard')
-    return { ...resource, definition: { cards: settings.cards } }
+    return { ...resource, definition: { ...resource.definition, cards: settings.cards } }
   return resource
 }
 
@@ -93,8 +93,14 @@ export function presentationFits(
     const ref = resource.dependencies.find((d) => d.name === alias)?.resource
     return ref && resolve(ref)
   }
-  if (settings.kind === 'dashboard' && resource.kind === 'dashboard')
-    return settings.cards.every((c) => dependency(c.view)?.kind === 'business-view')
+  if (settings.kind === 'dashboard' && resource.kind === 'dashboard') {
+    const views = settings.cards.map((c) => dependency(c.view))
+    return (
+      views.every((v) => v?.kind === 'business-view') &&
+      (!resource.definition.timeRange ||
+        views.some((v) => v?.kind === 'business-view' && v.definition.timeField))
+    )
+  }
   if (settings.kind !== 'business-view' || resource.kind !== 'business-view') return false
   const type = dependency(resource.definition.recordType)
   if (type?.kind !== 'record-type') return false

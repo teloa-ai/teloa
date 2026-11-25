@@ -1,5 +1,6 @@
 import type { BusinessFields, SourcePage } from './facts.ts'
 import type { DashboardCardLayout } from '../teams/definitions.ts'
+import type { BusinessTimeRange, BusinessTimeWindow } from './time-range.ts'
 
 export interface BusinessViewRow {
   recordId: string
@@ -43,16 +44,19 @@ export interface BusinessViewPage {
   pendingInputs: string[]
   rows: BusinessViewRow[]
   nextBefore: string | null
+  timeWindow?: BusinessTimeWindow & { missingTimes: number }
 }
 export interface BusinessDashboardPage {
   id: string
   title: string
   versionId: string
   through: string
+  timeRange?: { options: BusinessTimeRange[]; selected: BusinessTimeRange; at: string }
   cards: {
     title: string
     display: 'count' | 'list' | 'table'
     layout?: DashboardCardLayout
+    timeBound?: boolean
     view: BusinessViewPage
   }[]
 }

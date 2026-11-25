@@ -125,6 +125,8 @@ export function BusinessLedger({
           through: route.get('through'),
           viewRevision: route.get('viewRevision'),
           typeRevision: route.get('typeRevision'),
+          range: route.get('range'),
+          rangeAt: route.get('rangeAt'),
           before: route.get('before'),
         })
       : null,
@@ -175,7 +177,9 @@ export function BusinessLedger({
             navigate(route, {
               view: null,
               type: null,
-              through: null,
+              through: route.has('board') ? route.get('through') : null,
+              range: route.has('board') ? route.get('range') : null,
+              rangeAt: route.has('board') ? route.get('rangeAt') : null,
               before: null,
               viewRevision: null,
               typeRevision: null,
@@ -183,7 +187,11 @@ export function BusinessLedger({
           }
         >
           <ArrowLeft size={14} />
-          {view ? t('business.dashboards.back') : t('business.ledger.backDirectory')}
+          {route.has('board')
+            ? t('business.dashboards.backBoard')
+            : view
+              ? t('business.dashboards.back')
+              : t('business.ledger.backDirectory')}
         </button>
       </header>
       {!employee && directType && directDefinition && directDefinition.kind === 'record-type' && (
@@ -212,6 +220,9 @@ export function BusinessLedger({
         <strong data-view-count>{page.count === null ? '—' : number(page.count)}</strong>
       </p>
       <Coverage view={page} />
+      {route.has('range') && route.get('range') !== 'all' && !page.timeWindow && (
+        <p className={ledgerCss.note}>{t('business.dashboards.range.unbound')}</p>
+      )}
       <div className={base.tableWrap}>
         <table className={base.table}>
           <thead>
@@ -521,7 +532,7 @@ export function RecordDetail({
           </div>
         ))}
         <div>
-          <dt>{zh ? '来源发生时间' : 'Source time'}</dt>
+          <dt>{t('business.dashboards.range.source')}</dt>
           <dd>
             {selected.occurredAt
               ? dateTime(new Date(selected.occurredAt))
@@ -531,7 +542,7 @@ export function RecordDetail({
           </dd>
         </div>
         <div>
-          <dt>{zh ? '平台观察时间' : 'Observed at'}</dt>
+          <dt>{t('business.dashboards.range.observed')}</dt>
           <dd>{dateTime(new Date(selected.observedAt))}</dd>
         </div>
       </dl>

@@ -95,6 +95,11 @@ export * from './workbench/approval-delegations.ts'
 export * from './teams/resource-drafts.ts'
 export * from './teams/presentation.ts'
 export * from './records/plan-handoffs.ts'
+export {
+  businessTimeRange,
+  type BusinessTimeRange,
+  type BusinessTimeWindow,
+} from './records/time-range.ts'
 export * from './teams/market-categories.ts'
 export * from './workbench/diagnostic-copy.ts'
 export {
