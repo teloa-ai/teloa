@@ -16,3 +16,9 @@
 - 同修订的不同许可决定只有一个成功。重试已提交的许可请求返回原决定和此刻有效的决定。Firefox 分别在平台已提交但回执丢失、以及请求根本未到达两种情形下核对。后一种只查询原回执，许可修订保持原值。
 - 准备原件或授予固定版许可后，员工的工具授权与团队程序执行状态各自独立。当前测试没有运行上传的程序。[真实数据库和浏览器用例](../../../../tests/community/skill-program-permissions.test.mjs)
 - `pnpm build:community-native` 后串行运行 `skill-program-permissions.test.mjs`、`team-extensions.test.mjs` 和 `local-skill-adoption.test.mjs`，5/5 通过。已采用的纯内容技能仍通过签名的 Node 工具读取。[安装目录](../../../../tests/community/team-extensions.test.mjs) · [技能目录回归](../../../../tests/community/local-skill-adoption.test.mjs)
+
+## 在授权前查看真实程序声明
+
+2026-11-25，通过正式市场页面选择数量甲组、上传固定版样本并核验。Firefox 显示了 `total` 的入口和“未声明应用操作”，以及 `stock` 的入口和 `sample/inventory · read`。再次查询两个团队的许可，均为空。换成未准备文件的乙组、旧版本、员工或未登录的请求时，平台分别返回 409、409、403、401。另一个团队号搭配甲组资源号返回 404。[工作台与 PostgreSQL 验收](../../../../tests/community/skill-program-permissions.test.mjs)
+
+同一组测试还校验了根目录不压缩 ZIP、带一层目录的 Deflate ZIP 和中文文件的原字节。空技能说明、缺失入口、重复脚本或摘要不符均不可用。四项用例通过，其中两项使用真实 Firefox；此处只验收打开、核验和授权。[归档读取](../../../../packages/teloa/protocol/src/node/skill-archive.ts)

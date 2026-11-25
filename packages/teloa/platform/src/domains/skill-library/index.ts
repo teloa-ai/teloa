@@ -12,6 +12,7 @@ import { teamSkillInstallations } from './installations.ts'
 import {
   decideProgramPermission,
   downloadProgram,
+  programManifest,
   programDetail,
   programReceipt,
   storeProgram,
@@ -85,6 +86,9 @@ export const skillLibraryPlugin = {
       })
       await pipeline(stream, response)
     })
+    ctx.http.route(ctx, 'GET', artifact + '/manifest', async ({ request, url, params }) =>
+      programManifest(ctx, await scope(request, url, params), params.version!, params.digest!),
+    )
     ctx.http.route(ctx, 'POST', program + '/permissions', async ({ request, url, params }) => {
       const selected = await scope(request, url, params),
         change = skillProgramPermissionRequest.safeParse(await jsonBody(request))

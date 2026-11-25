@@ -4,14 +4,15 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { firefox } from 'playwright'
-import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+import { readSkillArchive, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { inventoryPackage, recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { sampleProgramArchive, sampleProgramManifest } from './skill-program-sample.mjs'
 
 const bytes = Buffer.from([0, 255, 0, 3, 176, 7])
 const digest = sha256(bytes)
-async function adopt(f, name) {
+async function adopt(f, name, artifactDigest = digest) {
   const pack = inventoryPackage(),
     doc = JSON.parse(pack.document)
   doc.resources.push({
@@ -22,7 +23,10 @@ async function adopt(f, name) {
     title: '文件核对',
     description: '团队固定版程序',
     dependencies: [],
-    definition: { steps: ['核对选定的文件。'], program: { artifact: 'inventory-reader', digest } },
+    definition: {
+      steps: ['核对选定的文件。'],
+      program: { artifact: 'inventory-reader', digest: artifactDigest },
+    },
   })
   const team = await recordTeam(f.json, name, { ...pack, document: JSON.stringify(doc) })
   const resource = (await f.json('GET', '/api/skill-installations?q=reader-skill')).items.find(
@@ -30,9 +34,35 @@ async function adopt(f, name) {
   ).id
   const path = '/api/teams/' + team.id + '/skills/' + resource + '/program'
   const initial = await f.json('GET', path),
-    artifact = path + '/versions/' + initial.versionId + '/artifacts/' + digest
+    artifact = path + '/versions/' + initial.versionId + '/artifacts/' + artifactDigest
   return { team: team.id, resource, path, initial, artifact }
 }
+test('the fixed archive preserves stored and compressed files and exposes only declared entries present in that edition', async () => {
+  for (const options of [{ level: 0 }, { root: 'inventory-1.0' }]) {
+    const archive = sampleProgramArchive(options)
+    const actual = await readSkillArchive(archive, sha256(archive))
+    assert.deepEqual(actual.manifest, sampleProgramManifest)
+    assert.equal(actual.files.get('data/标签.txt').toString('utf8'), '合成样品')
+    assert.equal(actual.files.size, 5)
+    await assert.rejects(readSkillArchive(archive, digest))
+  }
+  for (const archive of [
+    sampleProgramArchive({
+      manifest: {
+        ...sampleProgramManifest,
+        scripts: [{ id: 'missing', entry: 'scripts/new.mjs', applications: [] }],
+      },
+    }),
+    sampleProgramArchive({
+      manifest: {
+        ...sampleProgramManifest,
+        scripts: Array(2).fill(sampleProgramManifest.scripts[0]),
+      },
+    }),
+    sampleProgramArchive({ skillText: '' }),
+  ])
+    await assert.rejects(readSkillArchive(archive, sha256(archive)))
+})
 test('fixed program files and owner decisions are scoped to one adoption and repairable after damage or a lost receipt', async (t) => {
   const f = await protocolFixture(t, { pairAssistant: false }),
     a = await adopt(f, '盘点甲组'),
@@ -80,6 +110,11 @@ test('fixed program files and owner decisions are scoped to one adoption and rep
   assert.equal(original.headers.get('content-type'), 'application/octet-stream')
   assert.match(original.headers.get('content-disposition'), /^attachment;/)
   assert.deepEqual(Buffer.from(await original.arrayBuffer()), bytes)
+  assert.deepEqual(await f.json('GET', a.artifact + '/manifest'), {
+    versionId: a.initial.versionId,
+    digest,
+    manifest: null,
+  })
   assert.equal((await f.json('GET', b.path)).file.state, 'required')
   assert.deepEqual((await f.json('GET', '/api/skill-installations?status=installed')).items, [])
   const row = (
@@ -186,6 +221,7 @@ test(
     })
     await save.click()
     await panel.getByRole('link', { name: '下载已核验的原件' }).waitFor()
+    await panel.getByText('此原件没有可识别的程序入口。').waitFor()
     const lost = f.dropNextResponse('POST', a.path + '/permissions')
     await allow.click()
     assert.equal(await lost, 200)
@@ -226,3 +262,45 @@ test(
     assert.equal(await allow.isDisabled(), true)
   },
 )
+
+test('the owner can inspect actual declared scripts in Firefox before permitting a fixed program, within its adopted team', async (t) => {
+  const archive = sampleProgramArchive({ root: 'inventory' })
+  const expected = sha256(archive)
+  const f = await protocolFixture(t, { pairAssistant: false })
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const a = await adopt(f, '数量甲组', expected),
+    b = await adopt(f, '数量乙组', expected)
+  const browser = await firefox.launch()
+  f.closePeers(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  await page.request.post(f.base + '/api/session/login', { data: { password: 'synthetic owner' } })
+  await page.goto(f.base + '/#market?extensionDirectory=skills')
+  await page.getByRole('button', { name: /文件核对.*数量甲组/ }).click()
+  const panel = page.getByRole('dialog', { name: '文件核对' })
+  await panel
+    .getByLabel('选择程序文件')
+    .setInputFiles({ name: 'inventory.zip', mimeType: 'application/zip', buffer: archive })
+  await panel.getByRole('button', { name: '核验并保存文件' }).click()
+  const list = panel.getByRole('list', { name: '声明的脚本和应用操作' })
+  await list.getByText('scripts/total.mjs', { exact: true }).waitFor()
+  await list.getByText('未声明应用操作', { exact: true }).waitFor()
+  await list.getByText('scripts/stock.mjs', { exact: true }).waitFor()
+  await list.getByText('sample/inventory · read', { exact: true }).waitFor()
+  const manifestPath = a.artifact + '/manifest'
+  assert.deepEqual(await f.json('GET', manifestPath), {
+    versionId: a.initial.versionId,
+    digest: expected,
+    manifest: sampleProgramManifest,
+  })
+  assert.equal((await f.api('GET', manifestPath, undefined, '')).status, 401)
+  assert.equal((await f.api('GET', manifestPath + '?asEmployee=' + randomUUID())).status, 403)
+  assert.equal((await f.api('GET', manifestPath.replace(a.team, b.team))).status, 404)
+  assert.equal(
+    (await f.api('GET', manifestPath.replace(a.initial.versionId, randomUUID()))).status,
+    409,
+  )
+  assert.equal((await f.api('GET', b.artifact + '/manifest')).status, 409)
+  assert.equal((await f.json('GET', a.path)).permission, null)
+  assert.equal((await f.json('GET', b.path)).permission, null)
+})

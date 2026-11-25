@@ -1,4 +1,6 @@
-/** 执行器内部协议；不得直接作为浏览器或模型可自由填写的执行接口。 */
+import { validProgramFilePath } from '@teloa/protocol'
+
+/** Options assembled by the trusted host after checking the selected tool and its caller. */
 export type ProgramFile = { path: string; content: Uint8Array }
 export type ContainerProgram = {
   /** 由授权装配层从工作空间、主体和固定运行许可计算的摘要，不接收账号或密钥明文。 */
@@ -29,15 +31,7 @@ export const invalid = () => new ExecutorError('executor/invalid-input')
 export const unavailable = () => new ExecutorError()
 export const maxMessageBytes = 2 * 1024 * 1024
 export function programPath(value: string): string {
-  if (
-    typeof value !== 'string' ||
-    Buffer.byteLength(value) > 240 ||
-    !value ||
-    !/^[-A-Za-z0-9_@./]+$/.test(value) ||
-    value.split('/').some((part) => !part || part === '.' || part === '..') ||
-    value.startsWith('.teloa-')
-  )
-    throw invalid()
+  if (typeof value !== 'string' || !validProgramFilePath(value)) throw invalid()
   return value
 }
 export function hasControlCharacter(value: string) {

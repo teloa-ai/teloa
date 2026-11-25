@@ -1254,6 +1254,10 @@ importers:
         version: 5.9.3
 
   packages/teloa/tool-executor:
+    dependencies:
+      '@teloa/protocol':
+        specifier: workspace:*
+        version: link:../protocol
     devDependencies:
       '@types/node':
         specifier: 24.0.0

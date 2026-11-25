@@ -5,6 +5,7 @@ import {
   skillProgramPermissionRequest,
   type SkillProgramDecision,
   type TeamSkillProgram,
+  type TeamProgramManifest,
 } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -48,6 +49,10 @@ export function SkillProgramPermissionPanel({
     skillProgramPermissionRequest,
   )
   const artifact = data ? path + '/versions/' + data.versionId + '/artifacts/' + data.digest : null
+  const declaration = useBusinessRead<TeamProgramManifest>(
+    data?.file.state === 'verified' ? artifact + '/manifest' : null,
+    revision,
+  )
   function reload() {
     refresh((n) => n + 1)
     changed()
@@ -189,6 +194,30 @@ export function SkillProgramPermissionPanel({
                 <dt>SHA-256</dt>
                 <dd>{data.digest}</dd>
               </dl>
+              {declaration.data &&
+                (declaration.data.manifest ? (
+                  <ul aria-label={t('program.declaredScripts')}>
+                    {declaration.data.manifest.scripts.map((script) => (
+                      <li key={script.id}>
+                        <code>{script.id}</code> · <code>{script.entry}</code>
+                        <ul>
+                          {script.applications.length ? (
+                            script.applications.map((item) => (
+                              <li key={item.application + '/' + item.operation}>
+                                {item.application} · {item.operation}
+                              </li>
+                            ))
+                          ) : (
+                            <li>{t('program.noApplications')}</li>
+                          )}
+                        </ul>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>{t('program.unsupportedManifest')}</p>
+                ))}
+              {declaration.error && <RequestStatus error={declaration.error} />}
             </details>
             <div className={css.programFiles}>
               <p role="status">

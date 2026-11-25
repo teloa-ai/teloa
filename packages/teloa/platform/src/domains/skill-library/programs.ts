@@ -1,11 +1,13 @@
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
+import { buffer } from 'node:stream/consumers'
 import type {
   SkillProgramDecision,
   SkillProgramPermissionRequest,
   TeamSkillProgram,
+  TeamProgramManifest,
 } from '@teloa/protocol'
-import { sha256, type FileRef } from '@teloa/protocol/node'
+import { readSkillArchive, sha256, type FileRef } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 
 type Reader = Pick<PoolClient, 'query'>
@@ -139,6 +141,23 @@ export async function downloadProgram(
   const file = reference(row)
   if (!file) throw new HttpError(409, 'skill_program_file_required')
   return { file, name: row.artifact, stream: await ctx.files.content.verifiedStream(file) }
+}
+
+export async function programManifest(
+  ctx: Context,
+  scope: ProgramScope,
+  versionId: string,
+  digest: string,
+): Promise<TeamProgramManifest> {
+  const { stream } = await downloadProgram(ctx, scope, versionId, digest)
+  const bytes = await buffer(stream)
+  try {
+    const { manifest } = await readSkillArchive(bytes, digest)
+    return { versionId, digest, manifest }
+  } catch {
+    // A verified opaque artifact can still be downloaded even when it declares no supported runtime.
+    return { versionId, digest, manifest: null }
+  }
 }
 
 /** An owner can still check their original decision if the adopted resource has since disappeared. */
