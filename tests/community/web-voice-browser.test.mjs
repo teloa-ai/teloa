@@ -14,6 +14,7 @@ import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
 
 import { syntheticMicrophone } from './voice/synthetic-microphone.mjs'
+import { releaseAndroidPort } from './voice/android-ports.mjs'
 
 const android = process.env.TELOA_TEST_ANDROID_SERIAL
 for (const mobile of [false, true]) {
@@ -86,6 +87,14 @@ for (const mobile of [false, true]) {
       const landing = f.base + '/api/session?voice-test=' + id
       try {
         if (mobile) {
+          t.after(() =>
+            releaseAndroidPort(adb, {
+              serial: android,
+              direction: 'reverse',
+              port,
+              target: 'tcp:' + port,
+            }),
+          )
           await adb('reverse', 'tcp:' + port, 'tcp:' + port)
           await adb(
             'shell',
@@ -101,6 +110,14 @@ for (const mobile of [false, true]) {
           forward = (
             await adb('forward', 'tcp:0', 'localabstract:chrome_devtools_remote')
           ).stdout.trim()
+          t.after(() =>
+            releaseAndroidPort(adb, {
+              serial: android,
+              direction: 'forward',
+              port: forward,
+              target: 'localabstract:chrome_devtools_remote',
+            }),
+          )
           const address = 'http://127.0.0.1:' + forward
           await until(
             async () => {
@@ -292,27 +309,21 @@ for (const mobile of [false, true]) {
         await page?.close()
         if (!mobile) await context?.close()
         await browser?.close()
-        if (mobile) {
-          if (forward) {
-            // CDP may fail before Playwright can claim the tab started by this test.
-            if (!page) {
-              const devtools = 'http://127.0.0.1:' + forward
-              const targets = await fetch(devtools + '/json/list', {
-                signal: AbortSignal.timeout(3000),
-              })
-                .then((response) => response.json())
-                .catch(() => [])
-              for (const target of targets.filter(
-                (tab) => tab.type === 'page' && tab.url === landing,
-              )) {
-                await fetch(devtools + '/json/close/' + encodeURIComponent(target.id), {
-                  signal: AbortSignal.timeout(3000),
-                }).catch(() => {})
-              }
-            }
-            await adb('forward', '--remove', 'tcp:' + forward)
+        // CDP may fail before Playwright can claim the tab opened by this test.
+        if (mobile && forward && !page) {
+          const devtools = 'http://127.0.0.1:' + forward
+          const targets = await fetch(devtools + '/json/list', {
+            signal: AbortSignal.timeout(3000),
+          })
+            .then((response) => response.json())
+            .catch(() => [])
+          for (const target of targets.filter(
+            (tab) => tab.type === 'page' && tab.url === landing,
+          )) {
+            await fetch(devtools + '/json/close/' + encodeURIComponent(target.id), {
+              signal: AbortSignal.timeout(3000),
+            }).catch(() => {})
           }
-          await adb('reverse', '--remove', 'tcp:' + port)
         }
       }
     },
