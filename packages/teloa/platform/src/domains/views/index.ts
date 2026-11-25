@@ -13,6 +13,7 @@ import type { TeamScope } from '../teams/index.ts'
 import type { Adopted } from '../resources/index.ts'
 import { HttpError } from '../http/index.ts'
 import { recordConditions } from '../records/index.ts'
+import { recordScopePredicate as scopePredicate } from '../record-visibility/index.ts'
 import { timeRequest, timeWindow, viewTimeSql } from './time-range.ts'
 import { viewGroups, type GroupTotals } from './groups.ts'
 import { measureValuesSql } from './measures.ts'
@@ -27,7 +28,7 @@ type Options = {
   limit: number
 } & ReturnType<typeof timeRequest>
 type View = Extract<TeamResource, { kind: 'business-view' }>['definition']
-const scopePredicate = `($3::uuid IS NULL OR EXISTS (SELECT 1 FROM business_record_grants g WHERE g.employee_id=$3 AND g.team_id=$1 AND g.record_type_id=$2 AND (g.source_id IS NULL OR g.source_id=r.source_id) AND g.revoked_at IS NULL))`
+
 function options(url: URL): Options {
   const groupKey = url.searchParams.get('group'),
     through = url.searchParams.get('through'),
@@ -233,6 +234,15 @@ export class BusinessViews {
     const pendingInputs = view.filters
       .filter((f) => !Object.hasOwn(columnTitles, f.field))
       .map((f) => f.field)
+    const referenceColumns: Record<string, string | null> = {}
+    for (const field of type.resource.definition.fields) {
+      if ('referenceType' in field && view.columns.includes(field.key)) {
+        referenceColumns[field.key] =
+          field.referenceType === type.resource.key
+            ? type.id
+            : (resolved(resources, type.resource, field.referenceType)?.id ?? null)
+      }
+    }
     const applied = view.timeField ? window : null
     const coverageAtSnapshot = await coverage(
       client,
@@ -334,6 +344,7 @@ export class BusinessViews {
       title: resource.title,
       columns: view.columns,
       columnTitles,
+      ...(Object.keys(referenceColumns).length ? { referenceColumns } : {}),
       through,
       count: incomplete && knownCount === 0 ? null : knownCount,
       knownCount,

@@ -9,6 +9,9 @@ import { appendWorkbenchChange } from '../events/index.ts'
 
 import { allowedEntryGrants, decideEntryGrant, entryGrants } from './entry-grants.ts'
 
+/** Query bindings are team, record type and employee. The visible record is aliased as r. */
+export const recordScopePredicate = `($3::uuid IS NULL OR EXISTS (SELECT 1 FROM business_record_grants g WHERE g.employee_id=$3 AND g.team_id=$1 AND g.record_type_id=$2 AND (g.source_id IS NULL OR g.source_id=r.source_id) AND g.revoked_at IS NULL))`
+
 export class RecordVisibility {
   readonly entryGrants = entryGrants
   readonly allowedEntryGrants = allowedEntryGrants

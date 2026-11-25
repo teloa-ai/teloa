@@ -52,6 +52,15 @@ function checkAliases(r: TeamResource) {
       ref(r.definition.application, 'application')
       ref(r.definition.recordType, 'record-type')
       break
+    case 'record-type':
+      if (new Set(r.definition.fields.map((f) => f.key)).size !== r.definition.fields.length)
+        invalid('duplicate_record_field')
+      for (const field of r.definition.fields) {
+        if (!('referenceType' in field)) continue
+        if (field.referenceType !== r.key) ref(field.referenceType, 'record-type')
+        else if (aliases.has(r.key)) invalid('ambiguous_record_reference')
+      }
+      break
     case 'task-template':
       if (r.definition.followUpOnGaps) ref(r.definition.followUpOnGaps, 'task-template')
       break
@@ -86,10 +95,6 @@ function checkAliases(r: TeamResource) {
       ref(r.definition.template, 'task-template')
       if ((r.definition.trigger === 'schedule') !== !!r.definition.schedule)
         invalid('invalid_plan_trigger')
-      break
-    case 'record-type':
-      if (new Set(r.definition.fields.map((f) => f.key)).size !== r.definition.fields.length)
-        invalid('duplicate_record_field')
       break
     case 'application': {
       const tools = new Map(r.definition.tools.map((t) => [t.key, t]))

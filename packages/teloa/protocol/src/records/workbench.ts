@@ -32,6 +32,7 @@ export interface BusinessViewPage {
   title: string
   columns: string[]
   columnTitles: Record<string, string>
+  referenceColumns?: Record<string, string | null>
   through: string
   count: number | null
   knownCount: number

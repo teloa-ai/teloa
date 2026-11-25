@@ -267,6 +267,12 @@ export function BusinessDashboard({
             rangeAt: page.timeRange?.at ?? null,
           }
           const open = () => navigate(route, snapshot)
+          const cellText = (row: BusinessViewPage['rows'][number], column: string) => {
+            const value = row.fields[column]
+            if (!Object.hasOwn(card.view.referenceColumns ?? {}, column)) return valueText(value)
+            const count = Array.isArray(value) ? value.length : value ? 1 : 0
+            return count ? t('business.records.reference.selected') + ' · ' + number(count) : '—'
+          }
           const recordLink = (row: BusinessViewPage['rows'][number]) =>
             businessLink(route, {
               ...snapshot,
@@ -334,7 +340,7 @@ export function BusinessDashboard({
                         <span>
                           <a className={css.drill} href={recordLink(row)}>
                             {card.view.columns.length
-                              ? valueText(row.fields[card.view.columns[0]!])
+                              ? cellText(row, card.view.columns[0]!)
                               : (row.externalId ?? row.recordId)}
                           </a>
                         </span>
@@ -342,7 +348,7 @@ export function BusinessDashboard({
                           <small>
                             {card.view.columns
                               .slice(1)
-                              .map((key) => valueText(row.fields[key]))
+                              .map((key) => cellText(row, key))
                               .join(' · ')}
                           </small>
                         )}
@@ -367,10 +373,10 @@ export function BusinessDashboard({
                             <td key={key}>
                               {column === 0 ? (
                                 <a className={css.drill} href={recordLink(r)}>
-                                  {valueText(r.fields[key])}
+                                  {cellText(r, key)}
                                 </a>
                               ) : (
-                                valueText(r.fields[key])
+                                cellText(r, key)
                               )}
                             </td>
                           ))}

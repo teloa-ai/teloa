@@ -17,6 +17,7 @@ export {
   officialCatalogSchema,
   matchesRecordField,
   orderedRecordChoices,
+  recordReferenceType,
   matchesResourceField,
   type CatalogEntry,
 } from './teams/definitions.ts'
@@ -206,6 +207,7 @@ export type {
   SourceInstanceInput,
   SourceScheduleInput,
   BusinessFact,
+  BusinessRecordReference,
   BusinessVersionRead,
 } from './records/facts.ts'
 export {

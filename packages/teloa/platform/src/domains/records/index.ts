@@ -23,6 +23,7 @@ import type { TeamResources } from '../resources/index.ts'
 import { lockFactStream, writeLocalRecord, type RecordEmployeeOrigin } from './local-writes.ts'
 import { recordToolTurn } from '../work-queue/index.ts'
 import { applyReading, checkedRecordFields } from './apply-reading.ts'
+import { checkRecordReferences, readRecordReferences } from './references.ts'
 export { recordConditions } from './conditions.ts'
 export { recordTriggerHistory, type TriggerHistory } from './trigger-history.ts'
 import type { RecordVisibility } from '../record-visibility/index.ts'
@@ -117,6 +118,7 @@ export class BusinessRecords {
     const { receipt, changed } = await writeLocalRecord(
       client,
       this.resources,
+      this.visibility,
       owner,
       team,
       type,
@@ -135,6 +137,7 @@ export class BusinessRecords {
     team: string,
     allowed: Set<string>,
     edits: { factId: string; fields: BusinessFields }[],
+    employee: string,
   ) {
     const types = await this.resources.adopted(client, team)
     const seen = new Set<string>()
@@ -155,6 +158,11 @@ export class BusinessRecords {
         { fields: { ...fact.fields, ...edit.fields }, withdrawn: false },
         view.definition,
       )
+      await checkRecordReferences(client, team, view, edit.fields, {
+        owner,
+        employee,
+        visibility: this.visibility,
+      })
       if (canonicalJson(after) === canonicalJson(fact.fields))
         throw new HttpError(422, 'record_change_empty')
       const line: RecordChangeLine = {
@@ -192,6 +200,7 @@ export class BusinessRecords {
       const { receipt, changed } = await writeLocalRecord(
         client,
         this.resources,
+        this.visibility,
         owner,
         team,
         line.recordTypeId,
@@ -465,6 +474,28 @@ export const recordsPlugin = {
       },
     )
     ctx.set('businessRecords', records)
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/teams/:team/record-types/:type/references',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        const team = params.team!,
+          employee = url.searchParams.get('asEmployee')
+        return ctx.database.transaction(async (c) => {
+          await ctx.recordVisibility.actor(c, owner, team, employee)
+          return {
+            items: await readRecordReferences(
+              c,
+              team,
+              params.type!,
+              employee,
+              url.searchParams.getAll('fact'),
+            ),
+          }
+        })
+      },
+    )
     ctx.http.route(
       ctx,
       'POST',

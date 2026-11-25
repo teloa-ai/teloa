@@ -5,6 +5,7 @@ import { matchesRecordField, orderedRecordChoices } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { SourceRule } from '../sources/index.ts'
+import { checkRecordReferences } from './references.ts'
 
 type RecordDefinition = Extract<TeamResource, { kind: 'record-type' }>['definition']
 type Current = {
@@ -56,10 +57,11 @@ function disposition(
 export async function applyReading(
   client: PoolClient,
   rule: SourceRule,
-  definition: RecordDefinition,
+  type: Extract<TeamResource, { kind: 'record-type' }>,
   input: SourceReading,
 ) {
-  const reading = { ...input, fields: checkedRecordFields(input, definition) }
+  const reading = { ...input, fields: checkedRecordFields(input, type.definition) }
+  await checkRecordReferences(client, rule.teamId, type, reading.fields)
   const { eventKey, ...payload } = reading
   const digest = sha256(canonicalJson(payload))
   const seen = (

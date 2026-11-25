@@ -5,6 +5,7 @@ import {
   type BusinessFact,
   type LocalRecordWrite,
   type LocalRecordReceipt,
+  type TeamDetail,
 } from '@teloa/protocol'
 import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
@@ -20,7 +21,7 @@ import css from './BusinessRecordPage.module.css'
 
 type Props = {
   session: string
-  team: string
+  team: TeamDetail
   typeId: string
   definitionVersionId: string
   definition: RecordType
@@ -32,7 +33,7 @@ type Props = {
 
 export function LocalRecordEditor({
   session,
-  team,
+  team: detail,
   typeId,
   definitionVersionId,
   definition,
@@ -42,6 +43,7 @@ export function LocalRecordEditor({
   saved,
 }: Props) {
   const { t } = useI18n()
+  const team = detail.id
   const key =
     'teloa:pending-local-record:' +
     session +
@@ -187,6 +189,7 @@ export function LocalRecordEditor({
       <h3>{title}</h3>
       <fieldset disabled={busy || !!original || conflict || schemaChanged}>
         <LocalRecordFields
+          team={detail}
           definition={definition}
           draft={draft}
           change={(k, v) => setDraft({ ...draft, [k]: v })}

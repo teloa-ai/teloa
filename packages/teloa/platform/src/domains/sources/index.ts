@@ -216,7 +216,7 @@ export class BusinessSources {
       record = rows.find((v) => v.id === rule.recordTypeVersionId)?.definition
     if (source?.kind !== 'data-source' || record?.kind !== 'record-type')
       throw new HttpError(409, 'source_dependencies_unavailable')
-    return { source: source.definition, record: record.definition }
+    return { source: source.definition, record }
   }
 }
 declare module 'cordis' {

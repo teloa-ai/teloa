@@ -54,8 +54,13 @@ const choiceField = simpleField.extend({
     .max(32)
     .refine((options) => options.length === new Set(options).size),
 })
+const referenceField = simpleField.extend({
+  type: z.enum(['reference', 'multi-reference']),
+  referenceType: key,
+})
+const factId = z.uuid()
 export const recordFields = z
-  .array(z.discriminatedUnion('type', [simpleField, choiceField]))
+  .array(z.discriminatedUnion('type', [simpleField, choiceField, referenceField]))
   .min(1)
   .max(128)
 const fieldValue = z.union([z.string().max(1024), z.number(), z.boolean(), z.null()])
@@ -327,6 +332,14 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
   }),
 ])
 export type TeamResource = z.infer<typeof resourceDefinition>
+export function recordReferenceType(
+  type: Extract<TeamResource, { kind: 'record-type' }>,
+  name: string,
+) {
+  if (name === type.key) return type
+  const target = type.dependencies.find((d) => d.name === name)?.resource
+  return target?.kind === 'record-type' ? target : undefined
+}
 export function matchesResourceField(type: z.infer<typeof simpleField>['type'], value: unknown) {
   switch (type) {
     case 'datetime':
@@ -350,6 +363,16 @@ export function orderedRecordChoices(options: string[], value: unknown): string[
   return ordered.length === value.length ? ordered : undefined
 }
 export function matchesRecordField(field: z.infer<typeof recordFields>[number], value: unknown) {
+  if ('referenceType' in field) {
+    if (field.type === 'reference') return factId.safeParse(value).success
+    return (
+      Array.isArray(value) &&
+      value.length >= 1 &&
+      value.length <= 32 &&
+      new Set(value).size === value.length &&
+      value.every((id) => factId.safeParse(id).success)
+    )
+  }
   if (!('values' in field)) return matchesResourceField(field.type, value)
   if (field.type === 'enum') return typeof value === 'string' && field.values.includes(value)
   // Equality filters use the same ordering as stored record fields.

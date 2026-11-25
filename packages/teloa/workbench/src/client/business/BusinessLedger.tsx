@@ -13,6 +13,11 @@ import { useI18n } from '../i18n/provider.tsx'
 import { Coverage } from './BusinessDashboard.tsx'
 import { RecordEvidenceForm } from './RecordEvidenceForm.tsx'
 import { LocalRecordEditor } from './LocalRecordEditor.tsx'
+import {
+  LedgerReferenceCell,
+  RecordReferenceLinks,
+  targetRecordType,
+} from './RecordReferenceField.tsx'
 import { EvidencePreviewButton } from '../artifacts/ArtifactPanel.tsx'
 import { EvidenceList } from '../artifacts/EvidenceList.tsx'
 import { ReportPreviewButton } from '../artifacts/ArtifactReader.tsx'
@@ -203,7 +208,7 @@ export function BusinessLedger({
         <LocalRecordEditor
           key={session + '/' + team.id + '/' + directType.id}
           session={session}
-          team={team.id}
+          team={team}
           typeId={directType.id}
           definition={directDefinition}
           definitionVersionId={directType.versionId}
@@ -277,7 +282,19 @@ export function BusinessLedger({
                   </button>
                 </td>
                 {page.columns.map((k) => (
-                  <td key={k}>{valueText(r.fields[k])}</td>
+                  <td key={k}>
+                    {page.referenceColumns && Object.hasOwn(page.referenceColumns, k) ? (
+                      <LedgerReferenceCell
+                        team={team.id}
+                        type={page.referenceColumns[k] ?? undefined}
+                        value={r.fields[k]}
+                        employee={employee}
+                        revision={revision}
+                      />
+                    ) : (
+                      valueText(r.fields[k])
+                    )}
+                  </td>
                 ))}
                 {workColumn && (
                   <td>
@@ -491,7 +508,7 @@ export function RecordDetail({
         <LocalRecordEditor
           key={owner.sessionId + '/' + selected.recordId + '/' + (version ?? 'current')}
           session={owner.sessionId}
-          team={team.id}
+          team={team}
           typeId={recordType.id}
           definition={editDefinition}
           editionScope={version ?? 'current'}
@@ -545,12 +562,29 @@ export function RecordDetail({
         />
       )}
       <dl className={css.facts}>
-        {Object.entries(selected.fields).map(([k, v]) => (
-          <div key={k}>
-            <dt>{labels[k] ?? k}</dt>
-            <dd>{valueText(v)}</dd>
-          </div>
-        ))}
+        {Object.entries(selected.fields).map(([k, v]) => {
+          const field =
+            definition?.kind === 'record-type' &&
+            definition.definition.fields.find((f) => f.key === k)
+          return (
+            <div key={k}>
+              <dt>{labels[k] ?? k}</dt>
+              <dd>
+                {field && 'referenceType' in field && definition?.kind === 'record-type' ? (
+                  <RecordReferenceLinks
+                    team={team.id}
+                    type={targetRecordType(team, definition, field.referenceType)?.id}
+                    employee={employee}
+                    value={v}
+                    revision={revision}
+                  />
+                ) : (
+                  valueText(v)
+                )}
+              </dd>
+            </div>
+          )
+        })}
         <div>
           <dt>{t('business.dashboards.range.source')}</dt>
           <dd>

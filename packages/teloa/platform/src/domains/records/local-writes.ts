@@ -6,6 +6,8 @@ import { HttpError } from '../http/index.ts'
 import { requireFormalTeam, teamAcceptsWork, type TeamScope } from '../teams/index.ts'
 import type { TeamResources } from '../resources/index.ts'
 import { checkedRecordFields } from './apply-reading.ts'
+import { checkRecordReferences } from './references.ts'
+import type { RecordVisibility } from '../record-visibility/index.ts'
 
 export type RecordEmployeeOrigin = { employeeId: string; taskId: string; turnId: string }
 
@@ -21,6 +23,7 @@ export async function lockFactStream(client: PoolClient, team: string) {
 export async function writeLocalRecord(
   client: PoolClient,
   resources: TeamResources,
+  visibility: RecordVisibility,
   owner: TeamScope,
   team: string,
   type: string,
@@ -66,6 +69,13 @@ export async function writeLocalRecord(
   const fields = checkedRecordFields(
     { fields: input.fields, withdrawn: false },
     adopted.resource.definition,
+  )
+  await checkRecordReferences(
+    client,
+    team,
+    adopted.resource,
+    fields,
+    employee ? { owner, employee: employee.employeeId, visibility } : undefined,
   )
   const digest = sha256(
     canonicalJson({

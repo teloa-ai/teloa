@@ -38,12 +38,15 @@ export function DefinitionPreview({
               <div key={f.key}>
                 <dt>{f.title}</dt>
                 <dd>
-                  {'values' in f
+                  {'values' in f || 'referenceType' in f
                     ? t(`business.plan.type.${f.type}`)
                     : f.type === 'list'
                       ? t('market.industry.business.viewKind.list')
                       : t(`market.industry.business.fieldType.${f.type}`)}
                   {'values' in f && ' · ' + list(f.values)}
+                  {'referenceType' in f &&
+                    ' · ' +
+                      (f.referenceType === resource.key ? resource.title : title(f.referenceType))}
                   {f.required && ' · ' + t('business.plan.required')}
                 </dd>
               </div>

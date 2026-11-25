@@ -113,6 +113,7 @@ export class RecordChanges {
       team,
       types,
       call.edits,
+      actor.employeeId,
     )
     const digest = sha256(
       canonicalJson({

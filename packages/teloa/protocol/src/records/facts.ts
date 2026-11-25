@@ -109,3 +109,8 @@ export interface BusinessVersionRead {
   fact: BusinessFact
   isCurrent: boolean
 }
+
+export type BusinessRecordReference = Pick<
+  BusinessFact,
+  'id' | 'recordId' | 'recordVersionId' | 'version'
+> & { title: string }

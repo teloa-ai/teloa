@@ -1,7 +1,8 @@
 import { useId } from 'react'
-import type { BusinessFields, TeamResource } from '@teloa/protocol'
+import type { BusinessFields, TeamDetail, TeamResource } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RecordChoiceInput } from './RecordChoiceInput.tsx'
+import { RecordReferenceInput, targetRecordType } from './RecordReferenceField.tsx'
 import css from './BusinessRecordPage.module.css'
 
 export type RecordType = Extract<TeamResource, { kind: 'record-type' }>
@@ -62,10 +63,12 @@ export function enteredFields(
 
 /** Keep the original record editor's labels, order, keyboard controls and field grid. */
 export function LocalRecordFields({
+  team,
   definition,
   draft,
   change,
 }: {
+  team: TeamDetail
   definition: RecordType
   draft: RecordDraft
   change: (key: string, value: string | string[]) => void
@@ -86,7 +89,16 @@ export function LocalRecordFields({
               {field.title}
               {field.required && <span aria-hidden="true"> *</span>}
             </label>
-            {'values' in field ? (
+            {'referenceType' in field ? (
+              <RecordReferenceInput
+                {...props}
+                team={team.id}
+                target={targetRecordType(team, definition, field.referenceType)}
+                value={value}
+                multiple={field.type === 'multi-reference'}
+                change={(selection) => change(field.key, selection)}
+              />
+            ) : 'values' in field ? (
               <RecordChoiceInput
                 {...props}
                 label={field.title}
