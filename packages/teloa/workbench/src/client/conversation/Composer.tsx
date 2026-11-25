@@ -18,10 +18,12 @@ import clsx from 'clsx'
 import { ComposerSuggestionGhost } from './ComposerSuggestionGhost.tsx'
 import { DraftEditor } from './DraftEditor.tsx'
 import { zh, en } from './input-locales.ts'
+import type { ProductLocale } from '../i18n/locale.ts'
+import { shortcutLabels } from '../shortcuts/labels.ts'
 import css from './InputBar.module.css'
 
 interface Props {
-  locale: string
+  locale: ProductLocale
   text: string
   enabled: boolean
   hero: boolean
@@ -144,7 +146,9 @@ export function Composer(props: Props) {
               key={stop?.executionId ?? 'send'}
               type="button"
               className={css.primary}
-              aria-label={stop ? words['input.stop'] : words['input.send']}
+              aria-label={
+                stop ? shortcutLabels(props.locale)('stop-response') : words['input.send']
+              }
               disabled={stop ? stop.requested || stop.busy : !props.enabled || empty}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => (stop ? stop.invoke() : props.submit(props.text))}

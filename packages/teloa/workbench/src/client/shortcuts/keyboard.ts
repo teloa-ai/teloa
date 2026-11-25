@@ -16,7 +16,7 @@ import {
   type ShortcutRevision,
   type ShortcutSaveResult,
 } from './protocol.ts'
-import type { ShortcutCommand, ShortcutFixedCommand } from './types.ts'
+import type { ShortcutCommand, ShortcutFixedCommand, ShortcutFixedInput } from './types.ts'
 import type { ShortcutTranslate } from './labels.ts'
 
 const common = ['primary', 'alt'] as const
@@ -43,6 +43,7 @@ const fixed = [
   ['input.send', 'Enter', 'Enter', 'input'],
   ['input.newline', 'Enter', 'Shift+Enter', 'input'],
   ['input.suggestion', 'Tab', 'Tab', 'input'],
+  ['response.stop', 'Escape', 'Esc', 'input'],
   ['approval.allow', 'Enter', 'Enter', 'approval'],
   ['approval.reject', 'Escape', 'Esc', 'approval'],
 ] as const
@@ -50,6 +51,13 @@ type FixedInput = (typeof fixed)[number][0]
 type ReferenceState = { open: boolean; query: string; focusRequest: number }
 
 export class WorkbenchKeyboard {
+  private readonly fixedInput = new Set<(input: ShortcutFixedInput) => void>()
+  observeFixedInput(listener: (input: ShortcutFixedInput) => void) {
+    this.fixedInput.add(listener)
+    return () => {
+      this.fixedInput.delete(listener)
+    }
+  }
   readonly platform
   readonly registry
   readonly reference = createSnapshotStore<ReferenceState>({
@@ -135,7 +143,7 @@ export class WorkbenchKeyboard {
         id: id as ShortcutCommandId,
         group,
         label: () => this.labels.command(id),
-        keys: [label],
+        keys: id === 'response.stop' ? [label, label] : [label],
         bindings: [{ code, modifiers: id === 'input.newline' ? ['shift'] : [] }],
       }
       remove.push(this.registry.registerFixed(command))
@@ -157,7 +165,9 @@ export class WorkbenchKeyboard {
           error: 'read',
         })
     })
-    const stop = installKeyboard(window, this.registry)
+    const stop = installKeyboard(window, this.registry, (input) => {
+      for (const listener of this.fixedInput) listener(input)
+    })
     return () => {
       stop()
       storage.dispose()

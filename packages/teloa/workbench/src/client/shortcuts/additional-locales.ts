@@ -4,6 +4,15 @@ export const shortcutLanguages = ['ja', 'ko', 'vi', 'es', 'fr', 'de', 'pt'] as c
 type Messages = readonly [string, string, string, string, string, string, string]
 
 export const translations: Record<keyof typeof zh, Messages> = {
+  'stop-response': [
+    '生成を停止',
+    '생성 중지',
+    'Dừng tạo phản hồi',
+    'Detener la generación',
+    'Arrêter la génération',
+    'Generierung stoppen',
+    'Parar de gerar',
+  ],
   title: [
     'キーボードショートカット',
     '키보드 단축키',

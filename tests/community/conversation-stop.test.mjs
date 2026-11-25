@@ -198,6 +198,11 @@ test(
         await finish.promise
         turn.signal.throwIfAborted()
       }
+      if (inputs.length === 3) {
+        turn.onText('等待快捷键核对')
+        await new Promise((done) => turn.signal.addEventListener('abort', done, { once: true }))
+        turn.signal.throwIfAborted()
+      }
       return '下一次检查已完成'
     })
     const connected = local.connect(f.endpoint)
@@ -265,6 +270,35 @@ test(
       observed[0].commandId,
     )
     assert.equal(inputs.length, 2)
+    await editor.fill('第三次合成检查')
+    await page.getByRole('button', { name: '发送消息' }).click()
+    await page.getByText('等待快捷键核对', { exact: true }).waitFor()
+    const third = (await f.json('GET', messages(id))).stopTarget.executionId
+    const gestures = []
+    page.on('request', (req) => {
+      if (req.url().endsWith(stop(id, third))) gestures.push(req.method())
+    })
+    await editor.focus()
+    await page.keyboard.down('Escape')
+    await page.keyboard.down('Escape')
+    await page.keyboard.up('Escape')
+    await button.focus()
+    await page.keyboard.press('Escape')
+    await editor.focus()
+    await page.keyboard.press('Escape')
+    assert.equal((await executionState(f, third)).state, 'running')
+    assert.equal(gestures.length, 0)
+    // A focus change clears the partial sequence. Only two fresh physical presses may stop this turn.
+    await button.focus()
+    await editor.focus()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await until(
+      () => executionState(f, third),
+      (run) => run.state === 'cancelled',
+      'two independent Esc presses in the same input',
+    )
+    assert.deepEqual(gestures, ['POST'])
     assert.deepEqual(errors, [])
   },
 )

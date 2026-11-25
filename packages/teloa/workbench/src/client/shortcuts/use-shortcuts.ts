@@ -52,6 +52,8 @@ function useKeyboardLabels(): KeyboardLabels {
             return shortcut('new-line')
           case 'input.suggestion':
             return shortcut('accept-suggestion')
+          case 'response.stop':
+            return shortcut('stop-response')
           case 'approval.allow':
             return shortcut('allow-once')
           case 'approval.reject':

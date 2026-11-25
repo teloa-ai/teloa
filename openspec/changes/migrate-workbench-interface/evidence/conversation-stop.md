@@ -15,3 +15,9 @@
 本人从 `POST /conversations/{conversation}/executions/{execution}/stop` 取得稳定的指令号。工作台从原对话的消息接口读取目前可停止的执行。读取原执行可以核对 Node 的指令回执和实际终态。后台工作和已批准的业务动作继续走各自的办理入口。[平台状态处理](../../../../packages/teloa/platform/src/domains/executions/dialogue-stop.ts)
 
 停止、员工对话、工作台六标签页、Node 恢复和会话归档共 12 项通过。另用真实的两个 DSH 版本把模型响应保持在进行中，两个版本都在原停止请求后关闭了本机模型连接，并向平台确认取消。在同一轮联跑中，四项对话停止与一项双版本验收共 5 项通过。[浏览器和断线复验](../../../../tests/community/conversation-stop.test.mjs) · [双版本实测](../../integrate-community-backend/verification/dsh-engine-upgrade.md)
+
+## 连按两次 Esc
+
+沿用固定版 DSH 对话输入框的按键行为。键盘焦点在当前对话区或输入区时，500 毫秒内两次独立的 Esc 可停止同一执行。长按形成的重复键、输入法组字、审批与弹窗、终端以及焦点切换都会打断序列。速查面板按当前界面语言显示固定按键。停止仍提交到上面的同一平台入口。
+
+在 Firefox 中，按住 Esc、把焦点从停止按钮移回编辑器后各按一次，均没有提交请求。回到同一输入框连按两次，平台只收到一次停止请求，原执行确认取消。四项对话停止和五项快捷键联验共 9/9 通过。[焦点和实际执行](../../../../tests/community/conversation-stop.test.mjs) · [快捷键速查](workbench-shortcuts.md)

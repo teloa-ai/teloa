@@ -26,6 +26,7 @@ import {
 import { MessageIconActions } from './MessageIconActions.tsx'
 import { formatMessageClock } from './message-clock.ts'
 import { useCalendarDay } from './use-calendar-day.ts'
+import { useStopShortcut } from './use-stop-shortcut.ts'
 import { MarkdownText } from './primitives/markdown/MarkdownText.tsx'
 import { markdownLabels } from './markdown-labels.ts'
 import type { useWorkbenchChat } from './chat-client.ts'
@@ -168,6 +169,14 @@ export function ConversationPane({
   )
   const scroller = useRef<HTMLDivElement>(null)
   const homeRoot = useRef<HTMLElement>(null)
+  const shortcutTarget =
+    (home || !approval) &&
+    !chat.archived &&
+    !chat.stopTarget?.requested &&
+    chat.stopping !== chat.stopTarget?.executionId
+      ? chat.stopTarget?.executionId
+      : undefined
+  useStopShortcut(homeRoot, chat.id, shortcutTarget, (id) => void chat.stop(id))
   useLayoutEffect(() => {
     const root = homeRoot.current
     const region = root?.querySelector<HTMLElement>('[data-teloa-home-input]')
