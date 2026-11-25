@@ -143,11 +143,48 @@ test('group file uploads preserve fixed bytes and require a visible message and 
   assert.equal(attrs.height, 36)
   assert.notEqual(photo.digest, sha256(normalized))
   assert.equal(downloaded.headers.get('content-digest'), contentDigest(sha256(normalized)))
+  const memberFiles = a + '/members/' + alice + '/file-grants'
+  const edits = [
+    { fileId: reserved.id, expectedRevision: 3, active: false },
+    { fileId: image.id, expectedRevision: 0, active: true },
+  ]
+  assert.equal(
+    (await f.api('PUT', memberFiles, { changes: [edits[0], { ...edits[1], expectedRevision: 2 }] }))
+      .status,
+    409,
+  )
+  await checkBytes(alice, raw)
+  assert.deepEqual((await f.json('PUT', memberFiles, { changes: edits })).grants, [
+    { active: false, revision: 4 },
+    { active: true, revision: 1 },
+  ])
+  assert.deepEqual((await f.json('PUT', memberFiles, { changes: edits })).grants, [
+    { active: false, revision: 4 },
+    { active: true, revision: 1 },
+  ])
+  assert.deepEqual(
+    (await f.json('GET', memberFiles)).files.map(({ name, active }) => [name, active]),
+    [
+      [photo.name, true],
+      [csv.name, false],
+    ],
+  )
+  assert.equal((await read(alice)).status, 404)
   for (let attempt = 0; attempt < 2; attempt++)
     assert.deepEqual(await f.json('DELETE', file), { withdrawn: true })
   assert.equal((await read(null)).status, 404)
   assert.equal((await read(bob)).status, 404)
-  assert.deepEqual((await f.json('GET', a + '/messages')).messages[0].files, [])
+  const withdrawn = (await f.json('GET', a + '/messages')).messages[0]
+  assert.deepEqual(withdrawn.files, [])
+  assert.equal(withdrawn.hasWithdrawnFile, true)
+  assert.equal(
+    (await f.json('GET', a + '/messages?asEmployee=' + alice)).messages[0].hasWithdrawnFile,
+    false,
+  )
+  assert.equal(
+    (await f.json('GET', a + '/messages?asEmployee=' + bob)).messages[0].hasWithdrawnFile,
+    true,
+  )
   assert.equal(
     (await f.api('POST', a + '/messages', { ...post, requestId: randomUUID() })).status,
     404,

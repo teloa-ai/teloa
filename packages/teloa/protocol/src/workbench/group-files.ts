@@ -34,6 +34,19 @@ export const groupFileGrant = z.strictObject({
   active: z.boolean(),
   expectedRevision: z.int().nonnegative(),
 })
+const fileGrantChange = groupFileGrant.extend({ fileId: z.uuid() })
+export const groupMemberGrantChanges = z.strictObject({
+  changes: z
+    .array(fileGrantChange)
+    .min(1)
+    .max(200)
+    .refine((rows) => new Set(rows.map((row) => row.fileId)).size === rows.length),
+})
+export type GroupFileGrantChange = z.infer<typeof fileGrantChange>
+export interface MemberGroupFile extends SharedGroupFile {
+  revision: number
+  active: boolean
+}
 export interface SharedGroupFile {
   id: string
   name: string

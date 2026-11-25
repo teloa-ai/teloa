@@ -213,3 +213,7 @@ node tests/community/example/release.mjs \
 ## `b01e134d` 的社区回归
 
 干净工作树运行 `pnpm test:community`，286 项中 285 项通过，1 项失败，取消和跳过均为 0，耗时 25 分 1 秒。草稿原图用例通过。唯一失败发生在员工资料用例，编辑入口移动后没有显示团队选择框。`439a2d82` 修复了原点击与等待读取时的取消，用员工、两支团队和两个版本复验。[资料编辑复验](../../migrate-workbench-interface/evidence/material-library.md#编辑资料时选择团队版本) · [同一提交的两种正式安装](release-versions.md)
+
+## `da2303c5` 的社区回归
+
+独立工作树冻结安装后执行 `pnpm test:community`。288 项中 287 项通过，失败 1 项，取消和跳过均为 0，耗时 22 分 47 秒。上一轮修复的资料编辑用例通过。此次失败发生在从资料关联跳到群消息之后，消息仍存在，后台刷新却让键盘焦点离开原文。在 `180358b5` 用可控刷新复现并修复，包括读者已切换到「查看范围」时保留该控件焦点。[复现与两项 Firefox 复验](../../migrate-workbench-interface/evidence/material-usage.md#群历史刷新后保留消息焦点)

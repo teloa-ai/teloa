@@ -209,6 +209,8 @@ export default function DiscussionGroups({
         )}
         {showingMembers && detail.data && (
           <GroupMembersPanel
+            revision={revision}
+            refreshed={refresh}
             key={selected}
             group={detail.data}
             edit={() => edit(detail.data!, true)}

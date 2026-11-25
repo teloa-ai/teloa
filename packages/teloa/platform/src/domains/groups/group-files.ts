@@ -1,7 +1,9 @@
 import type { Context } from 'cordis'
+import { z } from 'zod'
 import type { PoolClient } from 'pg'
 import {
   groupFileGrant,
+  groupMemberGrantChanges,
   groupReaderQuery,
   newGroupFile,
   type SharedGroupFile,
@@ -11,7 +13,8 @@ import { pipeline } from 'node:stream/promises'
 import type { TeamScope } from '../teams/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
-import { groupRecord, participants, requireGroupView, visibleGroups } from './access.ts'
+import { groupRecord, requireGroupView, visibleGroups } from './access.ts'
+import { changeFileGrants, memberFileGrants } from './file-grants.ts'
 import { groupUploadQueue, receiveGroupFile, reserveGroupFile } from './file-uploads.ts'
 
 const fileColumns = 'f.id,f.name,f.media_type AS "mediaType",f.bytes,f.digest'
@@ -29,6 +32,12 @@ export const messageFiles =
   ' AND ($3::uuid IS NULL OR ' +
   grantForReader +
   ")), '[]'::jsonb)"
+
+export const withdrawnFiles =
+  `EXISTS(SELECT 1 FROM discussion_file_references r JOIN discussion_files f ON f.id=r.file_id
+  WHERE r.message_id=m.id AND f.withdrawn_at IS NOT NULL AND ($3::uuid IS NULL OR ` +
+  grantForReader +
+  '))'
 
 async function fileAvailable(
   client: PoolClient,
@@ -69,45 +78,6 @@ export async function attachGroupFiles(
     [group, message, files],
   )
   if (saved.rowCount !== files.length) throw new HttpError(404, 'group_file_not_found')
-}
-
-async function grantFile(
-  client: PoolClient,
-  owner: TeamScope,
-  group: string,
-  file: string,
-  employee: string,
-  active: boolean,
-  expectedRevision: number,
-) {
-  await groupRecord(client, owner, group, true)
-  const ready = await client.query(
-    'SELECT 1 FROM discussion_files f WHERE f.group_id=$1 AND f.id::text=$2 AND ' + live,
-    [group, file],
-  )
-  if (!ready.rowCount) throw new HttpError(404, 'group_file_not_found')
-  const membership = await client.query(
-    'SELECT 1 FROM discussion_members WHERE group_id=$1 AND employee_id::text=$2 AND active',
-    [group, employee],
-  )
-  if (!membership.rowCount || !(await participants(client, owner, [employee])).length)
-    throw new HttpError(404, 'group_member_not_found')
-  const previous = (
-    await client.query<{ active: boolean; revision: number }>(
-      'SELECT active,revision FROM discussion_file_grants WHERE file_id=$1 AND employee_id=$2',
-      [file, employee],
-    )
-  ).rows[0] ?? { active: false, revision: 0 }
-  if (previous.active === active) return previous
-  if (previous.revision !== expectedRevision) throw new HttpError(409, 'group_file_grant_changed')
-  const revision = previous.revision + 1
-  await client.query(
-    `INSERT INTO discussion_file_grants(group_id,file_id,employee_id,active,revision) VALUES($1,$2,$3,$4,$5)
-    ON CONFLICT(file_id,employee_id) DO UPDATE SET active=EXCLUDED.active,revision=EXCLUDED.revision`,
-    [group, file, employee, active, revision],
-  )
-  await appendWorkbenchChange(client, owner.workspace.id, { kind: 'groupChanged', groupId: group })
-  return { active, revision }
 }
 
 export function registerGroupFiles(ctx: Context) {
@@ -182,17 +152,30 @@ export function registerGroupFiles(ctx: Context) {
     const owner = await ctx.identity.require(request)
     const input = groupFileGrant.safeParse(await jsonBody(request))
     if (!input.success) throw new HttpError(422, 'invalid_group_file_grant')
-    return ctx.database.transaction((c) =>
-      grantFile(
-        c,
-        owner,
-        params.group!,
-        params.file!,
-        params.employee!,
-        input.data.active,
-        input.data.expectedRevision,
-      ),
+    const { file, group, employee } = params
+    if (!z.uuid().safeParse(file).success) throw new HttpError(404, 'group_file_not_found')
+    return ctx.database.transaction(
+      async (c) =>
+        (
+          await changeFileGrants(c, owner, group!, employee!, [{ ...input.data, fileId: file! }])
+        )[0],
     )
+  })
+  const employeeGrants = group + '/members/:employee/file-grants'
+  ctx.http.route(ctx, 'GET', employeeGrants, async ({ request, params, url }) => {
+    const owner = await ctx.identity.require(request)
+    if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+    return ctx.database.transaction((c) =>
+      memberFileGrants(c, owner, params.group!, params.employee!),
+    )
+  })
+  ctx.http.route(ctx, 'PUT', employeeGrants, async ({ request, params }) => {
+    const owner = await ctx.identity.require(request)
+    const input = groupMemberGrantChanges.safeParse(await jsonBody(request))
+    if (!input.success) throw new HttpError(422, 'invalid_group_file_grant')
+    return ctx.database.transaction(async (c) => ({
+      grants: await changeFileGrants(c, owner, params.group!, params.employee!, input.data.changes),
+    }))
   })
   ctx.http.route(ctx, 'DELETE', file, async ({ request, params }) => {
     const owner = await ctx.identity.require(request),

@@ -1,3 +1,4 @@
+import { groupFileIsImage } from '@teloa/protocol'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSurfacePress } from '../use-surface-press.ts'
@@ -5,13 +6,21 @@ import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
 import clsx from 'clsx'
 import { ArrowLeft, FileText, Search, Settings2, UsersRound } from 'lucide-react'
-import type { GroupAttachment, GroupDetail, GroupHistoryPage, GroupMessage } from '@teloa/protocol'
+import type {
+  GroupAttachment,
+  GroupDetail,
+  GroupHistoryPage,
+  GroupMessage,
+  SharedGroupFile,
+} from '@teloa/protocol'
 import { RequestStatus, scopePath, useBusinessRead } from '../business/read.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import { GroupReplyDraft } from './replies/GroupReplyDraft.tsx'
 import { GroupAttachmentPreview, GroupTaskPicker } from './GroupMessageTools.tsx'
+import { GroupFilesPanel } from './files/GroupFilesPanel.tsx'
+import { GroupFilePreview } from './files/GroupFilePreview.tsx'
 import { GroupComposer } from './GroupComposer.tsx'
 import { groupLink } from './route.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
@@ -51,6 +60,8 @@ export function GroupDiscussion({
   const [openFile, setOpenFile] = useState<GroupAttachment | null>(null),
     [taskMessage, setTaskMessage] = useState(''),
     [notice, setNotice] = useState('')
+  const [fileShelf, setFileShelf] = useState(false),
+    [openUpload, setOpenUpload] = useState<SharedGroupFile | null>(null)
   const historyPath = scopePath(root + '/messages', employee, {
     q: query,
     before: pages.at(-1) ?? null,
@@ -107,6 +118,8 @@ export function GroupDiscussion({
     setPages([])
     setTaskMessage('')
     setOpenFile(null)
+    setFileShelf(false)
+    setOpenUpload(null)
     setNotice('')
   }
   const absent = employee && !group.members.some((m) => m.id === employee)
@@ -152,6 +165,17 @@ export function GroupDiscussion({
           </div>
           <div className={css.actions}>
             {!employee && <SideLauncher />}
+            {!employee && (
+              <button
+                type="button"
+                className={css.iconButton}
+                aria-label={t('collaboration.view.materials')}
+                title={t('collaboration.view.materials')}
+                onClick={() => setFileShelf(true)}
+              >
+                <FileText size={16} />
+              </button>
+            )}
             <button
               type="button"
               className={css.labelButton}
@@ -301,6 +325,28 @@ export function GroupDiscussion({
                           </div>
                         </QuoteRegion>
                       )}
+                      {m.hasWithdrawnFile && (
+                        <span className={css.referenceUnavailable}>
+                          {t('collaboration.attachment.withdrawn')}
+                        </span>
+                      )}
+                      {m.files?.map((file) => (
+                        <div className={css.referenceCard} key={file.id}>
+                          <button
+                            type="button"
+                            aria-label={
+                              groupFileIsImage(file.mediaType)
+                                ? t('collaboration.attachment.open', { name: file.name })
+                                : file.name
+                            }
+                            onPointerDown={(event) => press.begin(event, () => setOpenUpload(file))}
+                            onClick={() => setOpenUpload(file)}
+                          >
+                            <FileText size={14} />
+                            {file.name}
+                          </button>
+                        </div>
+                      ))}
                       {m.attachments.map((a) => (
                         <div className={css.referenceCard} key={a.id}>
                           <button
@@ -357,6 +403,7 @@ export function GroupDiscussion({
           </section>
           {!employee && (
             <GroupComposer
+              draftScope={draftScope}
               group={group}
               scope={scope}
               revision={revision}
@@ -370,6 +417,30 @@ export function GroupDiscussion({
             />
           )}
         </div>
+        {fileShelf && !employee && !openUpload && (
+          <GroupFilesPanel
+            root={root}
+            scope={scope}
+            revision={revision}
+            refresh={refresh}
+            close={() => setFileShelf(false)}
+            preview={setOpenUpload}
+            members={() => {
+              setFileShelf(false)
+              if (!membersOpen) showMembers()
+            }}
+          />
+        )}
+        {openUpload && (
+          <GroupFilePreview
+            key={openUpload.id}
+            root={root}
+            file={openUpload}
+            employee={employee}
+            revision={revision}
+            close={() => setOpenUpload(null)}
+          />
+        )}
         {openFile && (
           <GroupAttachmentPreview
             root={root}

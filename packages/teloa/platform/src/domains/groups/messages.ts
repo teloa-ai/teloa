@@ -6,7 +6,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
-import { attachGroupFiles, messageFiles } from './group-files.ts'
+import { attachGroupFiles, messageFiles, withdrawnFiles } from './group-files.ts'
 import { groupRecord, requireGroupView, visibleGroups } from './access.ts'
 
 export async function postMessage(
@@ -92,7 +92,9 @@ export async function groupHistory(
    JOIN material_versions v ON v.document_id=a.document_id AND v.version=a.version WHERE a.message_id=m.id AND a.active),'[]'::jsonb) AS attachments,
    ` +
       messageFiles +
-      ` AS files
+      ` AS files, ` +
+      withdrawnFiles +
+      ` AS "hasWithdrawnFile"
    FROM page m LEFT JOIN team_employees e ON e.id=m.employee_id ORDER BY m.position ` +
       order,
     [

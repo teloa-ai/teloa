@@ -1,4 +1,3 @@
-import sharp from 'sharp'
 import { groupFileIsImage } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
 
@@ -8,6 +7,9 @@ const encodedBudget = 4 * 1024 * 1024
 /** Inspect images in the platform content store without giving a Node access to the group. */
 export async function prepareGroupFile(data: Buffer, mediaType: string) {
   if (!groupFileIsImage(mediaType)) return { data, mediaType }
+  const { default: sharp } = await import('sharp').catch(() => {
+    throw new HttpError(503, 'group_image_processor_unavailable')
+  })
   try {
     const raster = sharp(data, { limitInputPixels: 64_000_000, failOn: 'error' })
     const meta = await raster.metadata()

@@ -5,7 +5,7 @@ import type { DraftFile } from './draft-files.ts'
 
 const hex = (data: Uint8Array) => Array.from(data, (b) => b.toString(16).padStart(2, '0')).join('')
 const digests = new WeakMap<File, string>()
-async function fingerprint(file: File, signal: AbortSignal) {
+export async function fingerprint(file: File, signal: AbortSignal) {
   const saved = digests.get(file)
   if (saved) return saved
   const digest = new Hash()

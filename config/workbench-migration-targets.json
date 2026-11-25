@@ -74,7 +74,12 @@
   "C07": [
     "groups/DiscussionGroups.tsx",
     "groups/GroupDiscussion.tsx",
-    "groups/GroupMembersPanel.tsx"
+    "groups/GroupMembersPanel.tsx",
+    "groups/GroupComposer.tsx",
+    "groups/files/GroupFilePreview.tsx",
+    "groups/files/GroupFilesPanel.tsx",
+    "groups/files/MemberFileGrants.tsx",
+    "artifacts/DocumentPreview.tsx"
   ],
   "C08": [
     "conversation/DialogueMaterialSources.tsx",

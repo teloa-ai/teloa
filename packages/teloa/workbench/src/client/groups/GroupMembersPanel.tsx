@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Search, X } from 'lucide-react'
+import { Plus, Search, ShieldCheck, X } from 'lucide-react'
 import type { GroupDetail } from '@teloa/protocol'
+import { MemberFileGrants } from './files/MemberFileGrants.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import layout from './CollaborationPage.module.css'
@@ -9,9 +10,13 @@ import css from './GroupMembersPanel.module.css'
 export function GroupMembersPanel({
   group,
   edit,
+  revision,
+  refreshed,
   close,
 }: {
   group: GroupDetail
+  revision: number
+  refreshed: () => void
   edit: () => void
   close: () => void
 }) {
@@ -25,6 +30,8 @@ export function GroupMembersPanel({
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
     }
   }, [])
+  const [grantId, setGrantId] = useState('')
+  const employee = group.members.find((m) => m.id === grantId)
   const rows = [
     { id: 'self', name: t('collaboration.message.self'), teamName: '' },
     ...group.members,
@@ -86,11 +93,36 @@ export function GroupMembersPanel({
                   </small>
                 </span>
               </div>
+              {m.id !== 'self' && (
+                <div className={css.actions}>
+                  <button
+                    type="button"
+                    aria-label={t('group.members.grantAria', { name: m.name })}
+                    onClick={() => setGrantId(m.id)}
+                  >
+                    <ShieldCheck size={14} />
+                    {t('group.members.grant')}
+                  </button>
+                </div>
+              )}
             </div>
           ))}
           {!rows.length && <p>{t('collaboration.form.noMemberMatch')}</p>}
         </div>
       </section>
+      {employee && (
+        <MemberFileGrants
+          key={group.id + employee.id}
+          group={group.id}
+          employee={employee}
+          revision={revision}
+          close={() => setGrantId('')}
+          saved={() => {
+            setGrantId('')
+            refreshed()
+          }}
+        />
+      )}
     </aside>
   )
 }

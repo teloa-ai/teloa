@@ -126,6 +126,7 @@ export interface GroupMessage {
   createdAt: string
   attachments: GroupAttachment[]
   files?: SharedGroupFile[]
+  hasWithdrawnFile?: boolean
 }
 export interface GroupHistoryPage {
   messages: GroupMessage[]
