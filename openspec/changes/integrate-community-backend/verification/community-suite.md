@@ -366,3 +366,7 @@ node tests/community/example/release.mjs \
 2026-11-25，固定提交 `8cc1a240` 的社区回归中，团队 Node 收到停止请求后，平台等待原模型调用结束超时。单跑原用例通过。随后让 PostgreSQL 的调度事务持有同一轮员工工作的行锁，同时送达 Node 的停止事件，观察两边等待的实际数据库锁，在旧实现中再次得到相同的超时。原全量运行没有保存数据库的锁日志。
 
 平台现在只在 PostgreSQL 明确回滚事务后重试保存原事件。使用相同的锁交错，再联跑后台总开关、对话停止与平台关闭的 3 个测试文件，8 项通过，耗时 53 秒，跳过和取消均为 0。目标模型只启动一次，数据库只有一条停止事件，预算只登记一轮。随后重启 Temporal Worker，已暂停状态及待核对的外部操作仍可读取。[真实 Node 与 Worker 的并发验收](../../../../tests/community/background-control.test.mjs) · [持久事件入库](../../../../packages/teloa/platform/src/domains/executions/index.ts)
+
+## `47a4fc2e` 的完整回归
+
+2026-11-25，在固定提交的独立检出运行 `pnpm test:community`。共运行 194 个常规测试文件中的 347 项，全部通过，耗时 40 分 54 秒，失败、跳过和取消均为 0。上一轮失败的暂停后台工作用例在本次全量回归中通过，其中包括发出安全停止请求、保留待核对记录和重启 Worker。使用另一个固定提交进行的三套首次安装有各自的版本清单。[社区回归入口](../../../../tests/community/run-suite.mjs) · [三种安装的首次使用](release-first-use.md)
