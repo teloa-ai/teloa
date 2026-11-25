@@ -165,3 +165,15 @@ node tests/community/example/release.mjs \
 独立工作树运行 `pnpm test:community` 共 272 项，通过 269 项，失败 3 项，取消和跳过均为 0，耗时 26 分 7 秒。群消息回复草稿和首页简报在该提交已通过。失败的三项分别在群消息工具栏悬停、员工职责页等待计划和检索管理刷新后展开菜单。
 
 `ef3f0ab7` 修正了收起工具栏的鼠标命中范围，并让员工页验收等到计划本身读回。四份相关文件共 8/8 通过。检索菜单的鼠标操作另在权限重查时复现并修正，检索、简报与群消息三个文件联跑 5/5 通过。[群消息与检索菜单](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md) · [员工职责](../../../../tests/community/employee-activity.test.mjs)
+
+## `430f4fa1` 的社区回归
+
+在独立工作树执行 `pnpm test:community`，274 项中通过 273 项，失败 1 项，取消和跳过均为 0，耗时 25 分 48 秒。检索、首页和群聊用例均通过。剩余失败发生在 Firefox 同时打开多个标签页后，测试没有等到选中发布副本的撤回确认。
+
+`a58ce073` 让浏览器先激活原标签页，并核对实际接收鼠标按下事件的元素。测试仍在权限重查期间保持按下，松开后确认所选副本已撤回，其余副本仍可读取。相关的四个文件共 6/6 通过。[多标签页撤回核验](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md)
+
+## `126d50d6` 的社区回归
+
+在独立工作树运行 `pnpm test:community`，278 项全部通过，取消和跳过均为 0，耗时 29 分 24 秒。这轮包含真实工作台的多标签页撤回、指定对话停止、原快捷键，以及团队归档、定稿报告独立复核、定稿自动发布和群消息私人侧聊。[多标签页的操作与回执](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md) · [停止指定执行](../../migrate-workbench-interface/evidence/conversation-stop.md) · [四项决定](../design.md#团队交接发布和侧聊的四项补充)
+
+后续提交的原生和 Compose 发行镜像另行核对。[`619fa63e` 的两种安装与断网开箱](release-versions.md)
