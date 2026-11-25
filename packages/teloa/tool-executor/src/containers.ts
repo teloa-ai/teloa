@@ -3,6 +3,8 @@ import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import type { Duplex } from 'node:stream'
 import { DockerEngine } from './docker.ts'
+import { dockerJsonFrames } from './docker-frames.ts'
+import { stageVolumeFiles } from './volume-files.ts'
 import { programArchive } from './archive.ts'
 import {
   ExecutorError,
@@ -133,33 +135,14 @@ export function createContainerExecutor(options: ContainerExecutorOptions) {
     await engine.request('DELETE', '/volumes/' + volume)
   }
   async function stageInput(volume: string, stage: string, data: Buffer, digest: string) {
-    const volumeInfo = await engine.request<Labels>('POST', '/volumes/create', {
-      Name: volume,
-      Labels: { ...labels, [label + '.content']: digest },
-    })
-    if (volumeInfo.Labels?.[label] !== instance) throw unavailable()
-    // Docker copies a generated archive through a stopped container. Nothing from the bundle runs here.
-    await engine.request('POST', '/containers/create?name=' + stage, {
-      Image: image,
-      Cmd: ['true'],
-      NetworkDisabled: true,
-      Labels: labels,
-      HostConfig: {
-        NetworkMode: 'none',
-        LogConfig: { Type: 'none' },
-        CapDrop: ['ALL'],
-        SecurityOpt: ['no-new-privileges:true'],
-        Mounts: [
-          { Type: 'volume', Source: volume, Target: '/bundle', VolumeOptions: { NoCopy: true } },
-        ],
-      },
-    })
-    await engine.request(
-      'PUT',
-      '/containers/' + stage + '/archive?path=/bundle&noOverwriteDirNonDir=1&copyUIDGID=1',
+    await stageVolumeFiles(engine, {
+      image,
+      volume,
+      stage,
+      target: '/bundle',
       data,
-      AbortSignal.timeout(60000),
-    )
+      labels: { ...labels, [label + '.content']: digest },
+    })
     await remove(stage)
   }
   return {
@@ -216,8 +199,6 @@ export function createContainerExecutor(options: ContainerExecutorOptions) {
         staging: Promise<void> | undefined,
         creating: Promise<{ Id: string }> | undefined,
         creationFailed = false,
-        raw = Buffer.alloc(0),
-        lines = Buffer.alloc(0),
         idle: ReturnType<typeof setTimeout> | undefined,
         checkTimer: ReturnType<typeof setInterval> | undefined,
         notified = false
@@ -300,48 +281,31 @@ export function createContainerExecutor(options: ContainerExecutorOptions) {
         if (!socket.write(encode(value))) await once(socket, 'drain', { signal: cancel })
         cancel.throwIfAborted()
       }
-      const frame = (chunk: Buffer) => {
-        lines = Buffer.concat([lines, chunk])
-        let index: number
-        while ((index = lines.indexOf(10)) >= 0) {
-          if (closed) return
-          const line = lines.subarray(0, index)
-          lines = lines.subarray(index + 1)
-          if (line.length > maxMessageBytes) throw unavailable()
-          const data = JSON.parse(line.toString('utf8'))
-          if (data.kind === 'ready') {
-            if (ready) throw unavailable()
-            ready = true
-            readyResolve()
-          } else if (!ready) throw unavailable()
-          else if (data.kind === 'message') {
-            if (++queued > 32) throw unavailable()
-            delivery = delivery
-              .then(async () => {
-                await current()
-                ports.message(data.message)
-              })
-              .catch(onAbort)
-              .finally(() => {
-                queued--
-              })
-          } else throw unavailable()
-        }
-        if (lines.length > maxMessageBytes) throw unavailable()
-      }
+      const readFrames = dockerJsonFrames(maxMessageBytes, (value) => {
+        if (closed) return
+        if (!value || typeof value !== 'object' || !('kind' in value)) throw unavailable()
+        if (value.kind === 'ready') {
+          if (ready) throw unavailable()
+          ready = true
+          readyResolve()
+        } else if (ready && value.kind === 'message') {
+          const payload = 'message' in value ? value.message : undefined
+          if (++queued > 32) throw unavailable()
+          delivery = delivery
+            .then(async () => {
+              await current()
+              ports.message(payload)
+            })
+            .catch(onAbort)
+            .finally(() => {
+              queued--
+            })
+        } else throw unavailable()
+      })
       const consume = (chunk: Buffer) => {
         if (closed) return
         try {
-          raw = Buffer.concat([raw, chunk])
-          while (raw.length >= 8) {
-            const length = raw.readUInt32BE(4)
-            if (length > maxMessageBytes || ![1, 2].includes(raw[0]!) || raw[1] || raw[2] || raw[3])
-              throw unavailable()
-            if (raw.length < 8 + length) break
-            if (raw[0] === 1) frame(raw.subarray(8, 8 + length))
-            else if (length) throw unavailable()
-            raw = raw.subarray(8 + length)
-          }
+          readFrames(chunk)
         } catch {
           onAbort()
         }

@@ -14,6 +14,30 @@ export const extensionHostSelection = z.strictObject({
 })
 export type ExtensionHostSelection = z.infer<typeof extensionHostSelection>
 
+const count = z.number().int().nonnegative().max(65535)
+export const extensionHostStatus = z
+  .strictObject({
+    installed: z.boolean(),
+    selected: z.boolean(),
+    rows: count,
+    active: count,
+    runtime: z.enum([
+      'absent',
+      'unverified',
+      'failed',
+      'transitioning',
+      'running',
+      'partial',
+      'stopped',
+    ]),
+  })
+  .refine(
+    (s) =>
+      s.active <= s.rows &&
+      (s.runtime !== 'running' || (s.installed && s.active > 0 && s.active === s.rows)),
+  )
+export type ExtensionHostStatus = z.infer<typeof extensionHostStatus>
+
 export interface TeamExtension {
   id: string
   team: { id: string; name: string }

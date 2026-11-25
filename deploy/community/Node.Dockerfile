@@ -29,6 +29,7 @@ WORKDIR /opt/teloa/node
 COPY --from=build /opt/release ./
 
 FROM runtime-base AS extension-host
+LABEL ai.teloa.extension-host.protocol="1"
 COPY --from=build /usr/local/lib/node_modules/pnpm /opt/teloa/pnpm
 COPY --chmod=0444 deploy/community/extension-host.mjs ./lib/extension-host.mjs
 RUN mkdir -p /var/lib/teloa/extension /run/teloa/extension && chown node:node /var/lib/teloa/extension

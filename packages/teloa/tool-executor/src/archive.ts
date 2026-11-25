@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { invalid, programPath, type ProgramFile } from './protocol.ts'
 
 /** 只生成普通文件与目录；不接受 tar、符号链接、设备、宿主路径或调用者指定的属主／模式。 */
-export function programArchive(input: ProgramFile[], bootstrap: string) {
+export function programArchive(input: ProgramFile[], bootstrap?: string) {
   if (!Array.isArray(input) || !input.length || input.length > 20000) throw invalid()
   const files = new Map<string, Buffer>()
   let total = 0
@@ -28,7 +28,7 @@ export function programArchive(input: ProgramFile[], bootstrap: string) {
       parts.pop()
     }
   }
-  files.set('.teloa-bootstrap.cjs', Buffer.from(bootstrap))
+  if (bootstrap !== undefined) files.set('.teloa-bootstrap.cjs', Buffer.from(bootstrap))
   const chunks: Buffer[] = [],
     hash = createHash('sha256')
   const add = (path: string, body: Buffer, directory = false) => {

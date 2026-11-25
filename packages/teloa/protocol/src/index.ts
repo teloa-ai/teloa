@@ -404,6 +404,8 @@ export * from './workbench/components.ts'
 export {
   extensionArtifactMaxBytes,
   extensionHostSelection,
+  extensionHostStatus,
+  type ExtensionHostStatus,
   type ExtensionHostSelection,
   type TeamExtension,
   type TeamExtensionDetail,

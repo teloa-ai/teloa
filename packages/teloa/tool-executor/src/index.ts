@@ -1,5 +1,10 @@
 export { checkToolIsolation } from './check.ts'
 export {
+  openExtensionSandbox,
+  type ExtensionSandboxOptions,
+  type ExtensionPermit,
+} from './extension-sandbox.ts'
+export {
   runSkillProgram,
   type SkillInvocation,
   type SkillApplicationCall,

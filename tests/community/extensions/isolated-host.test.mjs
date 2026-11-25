@@ -9,9 +9,23 @@ import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 
+import { exerciseSupervisor } from './supervisor.mjs'
+
 const exec = promisify(execFile)
 const docker = async (...args) =>
   (await exec('docker', args, { timeout: 600000, maxBuffer: 4 * 1024 * 1024 })).stdout.trim()
+
+let builtImage
+const hostImage = () =>
+  (builtImage ??= docker(
+    'build',
+    '--quiet',
+    '--target',
+    'extension-host',
+    '-f',
+    'deploy/community/Node.Dockerfile',
+    '.',
+  ))
 
 // The loaded plugin records its actual start and disposal independently of the management response.
 async function packageFixture(dir) {
@@ -54,15 +68,7 @@ test(
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'teloa-extension-'))
     t.after(() => rm(root, { recursive: true, force: true }))
-    const image = await docker(
-      'build',
-      '--quiet',
-      '--target',
-      'extension-host',
-      '-f',
-      'deploy/community/Node.Dockerfile',
-      '.',
-    )
+    const image = await hostImage()
     assert.match(image, /^sha256:[0-9a-f]{64}$/)
     const { file, digest } = await packageFixture(root)
     const label = 'ai.teloa.extension.test=' + randomUUID()
@@ -248,5 +254,21 @@ test(
     assert.equal(stopped.ready.status.runtime, 'stopped')
     assert.equal(await stopped.log(), 'started\nstopped')
     await stopped.close()
+  },
+)
+
+test(
+  'the trusted supervisor enforces team scope, withdraws a running grant and retains only owned state',
+  { timeout: 750000 },
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'teloa-extension-supervisor-'))
+    t.after(() => rm(dir, { recursive: true, force: true }))
+    const { file, digest } = await packageFixture(dir)
+    await exerciseSupervisor(t, {
+      imageId: await hostImage(),
+      archive: await readFile(file),
+      digest,
+      docker,
+    })
   },
 )
