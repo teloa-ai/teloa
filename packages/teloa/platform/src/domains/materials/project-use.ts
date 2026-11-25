@@ -8,13 +8,8 @@ const position = (r: FixedMaterialRef) => r.documentId + ':' + String(r.version)
 
 // A share is scoped to one project and one edition. Rejoining a project or sharing an edition
 // again creates a different grant, independent of this employee's team library.
-const currentShare = ` FROM project_material_shares s JOIN projects p ON p.id=s.project_id
-  JOIN project_members m ON m.project_id=p.id JOIN team_employees e ON e.id=m.employee_id
-  JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=p.workspace_id AND NOT t.is_example
-  JOIN material_documents d ON d.id=s.document_id AND d.workspace_id=p.workspace_id AND d.owner_id=p.owner_id
-  JOIN material_versions v ON v.document_id=s.document_id AND v.version=s.version
-  WHERE p.workspace_id=$1 AND p.owner_id=$2 AND p.id=$3 AND e.team_id=$4 AND e.id=$5
-    AND e.status='active' AND p.state<>'archived' AND s.removed_at IS NULL`
+const currentShare = ` FROM project_member_material_editions s JOIN material_versions v ON v.document_id=s.document_id AND v.version=s.version
+  WHERE s.workspace_id=$1 AND s.owner_id=$2 AND s.project_id=$3 AND s.team_id=$4 AND s.employee_id=$5`
 
 export async function readableProjectShare(
   c: PoolClient,
@@ -25,13 +20,24 @@ export async function readableProjectShare(
   document: string,
   version: number,
   expectedShare: string | null = null,
+  searchable = false,
 ) {
   if (!project) return null
   const { rows } = await c.query<{ id: string; membership: string }>(
-    'SELECT s.id,m.membership_id AS membership' +
+    'SELECT s.id,s.membership_id AS membership' +
       currentShare +
-      ' AND s.document_id=$6 AND s.version=$7 AND ($8::uuid IS NULL OR s.id=$8) FOR SHARE OF p,m,e,s',
-    [owner.workspace.id, owner.userId, project, team, employee, document, version, expectedShare],
+      ' AND s.document_id=$6 AND s.version=$7 AND ($8::uuid IS NULL OR s.id=$8) AND (NOT $9 OR s.searchable) FOR SHARE OF s',
+    [
+      owner.workspace.id,
+      owner.userId,
+      project,
+      team,
+      employee,
+      document,
+      version,
+      expectedShare,
+      searchable,
+    ],
   )
   return rows[0] ?? null
 }
@@ -40,7 +46,7 @@ export async function projectShareDigest(c: PoolClient, project: string) {
   // The caller already holds the project row's read lock. Re-sharing the same edition changes its share ID.
   return (
     await c.query<{ digest: string }>(
-      `SELECT encode(sha256(convert_to(coalesce(string_agg(id::text,',' ORDER BY id),''),'UTF8')),'hex') AS digest
+      `SELECT encode(sha256(convert_to(coalesce(string_agg(id::text||':'||search_revision::text,',' ORDER BY id),''),'UTF8')),'hex') AS digest
     FROM project_material_shares WHERE project_id=$1 AND removed_at IS NULL`,
       [project],
     )
@@ -65,7 +71,7 @@ export async function executionMaterialReferences(
     'SELECT s.document_id AS "documentId",s.version,v.title,v.digest' +
       currentShare +
       ` AND ($6::text IS NULL OR s.document_id::text||':'||lpad(s.version::text,10,'0')>$6)
-      ORDER BY s.document_id,s.version LIMIT 33 FOR SHARE OF p,m,e,s`,
+      ORDER BY s.document_id,s.version LIMIT 33 FOR SHARE OF s`,
     [owner.workspace.id, owner.userId, project, team, employee, after],
   )
   const merged = new Map<string, Ref>()

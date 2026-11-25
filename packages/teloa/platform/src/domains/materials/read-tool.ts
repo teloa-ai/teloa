@@ -70,12 +70,28 @@ export async function readEmployeeMaterial(
   const page =
     call.kind === 'list'
       ? await teamMaterials(c, owner, team, call.after ?? null, employee)
-      : await searchTeamMaterials(c, owner, team, call.query, call.after ?? null, employee)
+      : await searchTeamMaterials(
+          c,
+          owner,
+          team,
+          call.query,
+          call.after ?? null,
+          employee,
+          project,
+          32,
+        )
   const returned = page.items.slice(0, 32)
   if (issued && call.kind === 'search') {
     const passages = returned.flatMap((row) =>
       'range' in row && row.range
-        ? [{ documentId: row.documentId, version: row.version, ...row.range }]
+        ? [
+            {
+              documentId: row.documentId,
+              version: row.version,
+              ...row.range,
+              ...(row.projectShareId ? { projectShareId: row.projectShareId } : {}),
+            },
+          ]
         : [],
     )
     await issued(passages)

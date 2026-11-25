@@ -52,8 +52,8 @@ async function page(
 ): Promise<WorkDirectoryPage<ProjectMaterialItem>> {
   // Pick original editions explicitly. A project task that happens to use a document is not a project share.
   const selection = candidates
-    ? `v.document_id::text||':'||lpad(v.version::text,10,'0') AS id`
-    : 's.id::text AS id'
+    ? `v.document_id::text||':'||lpad(v.version::text,10,'0') AS id,false AS searchable`
+    : 's.id::text AS id,s.searchable'
   const share = candidates
     ? `NOT EXISTS(SELECT 1 FROM project_material_shares s WHERE s.project_id=$3
                 AND s.document_id=v.document_id AND s.version=v.version AND s.removed_at IS NULL)`
@@ -112,6 +112,20 @@ async function edit(
           [change.shareId, project],
         )
         if (!removed.rowCount) throw new HttpError(404, 'project_material_unavailable')
+      } else if (change.kind === 'search') {
+        const current = (
+          await c.query<{ searchable: boolean }>(
+            'SELECT searchable FROM project_material_shares WHERE id=$1 AND project_id=$2 AND removed_at IS NULL FOR UPDATE',
+            [change.shareId, project],
+          )
+        ).rows[0]
+        if (!current) throw new HttpError(404, 'project_material_unavailable')
+        if (current.searchable === change.enabled)
+          return { projectId: project, receipt: { id: project, revision: row.revision } }
+        await c.query(
+          'UPDATE project_material_shares SET searchable=$2,search_revision=search_revision+1 WHERE id=$1',
+          [change.shareId, change.enabled],
+        )
       } else {
         for (const ref of change.editions) {
           await ctx.materials.document(c, owner, ref.documentId)

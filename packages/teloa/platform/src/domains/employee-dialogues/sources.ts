@@ -23,12 +23,13 @@ export async function recordDialoguePassages(
 ) {
   if (!items.length) return
   await c.query(
-    `INSERT INTO dialogue_material_sources(execution_id,document_id,version,passage_start,passage_end,direct_read,team_issued,project_share_id)
-     SELECT $1,document,edition,start_at,end_at,$6 AND share_id IS NULL,share_id IS NULL,share_id
+    `INSERT INTO dialogue_material_sources(execution_id,document_id,version,passage_start,passage_end,direct_read,team_issued,project_share_id,project_direct)
+     SELECT $1,document,edition,start_at,end_at,$6 AND share_id IS NULL,share_id IS NULL,share_id,$6 AND share_id IS NOT NULL
      FROM unnest($2::uuid[],$3::int[],$4::int[],$5::int[],$7::uuid[]) AS p(document,edition,start_at,end_at,share_id)
      ON CONFLICT(execution_id,document_id,version,passage_start,passage_end) DO UPDATE SET
        direct_read=dialogue_material_sources.direct_read OR excluded.direct_read,
        team_issued=dialogue_material_sources.team_issued OR excluded.team_issued,
+       project_direct=CASE WHEN excluded.project_share_id IS NOT NULL AND excluded.project_share_id IS DISTINCT FROM dialogue_material_sources.project_share_id THEN excluded.project_direct ELSE dialogue_material_sources.project_direct OR excluded.project_direct END,
        project_share_id=coalesce(excluded.project_share_id,dialogue_material_sources.project_share_id)`,
     [
       execution,
@@ -124,6 +125,7 @@ export function registerDialogueMaterialSources(ctx: Context) {
             row.documentId,
             row.version,
             row.share,
+            !row.direct,
           ))
         )
           throw new HttpError(404, 'dialogue_material_source_unavailable')

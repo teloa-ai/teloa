@@ -64,6 +64,8 @@ export async function searchTeamMaterials(
   q: string,
   before: string | null,
   employee: string | null = null,
+  project: string | null = null,
+  pageSize = 100,
 ) {
   await requireFormalTeam(client, owner, team)
   if (employee !== null) await requireMaterialEmployee(client, owner, team, employee)
@@ -76,21 +78,31 @@ export async function searchTeamMaterials(
     digest: string
     excerpt: string
     start: number | null
+    pageKey: string
+    projectShareId: string | null
   }>(
-    `WITH allowed AS MATERIALIZED (
-         SELECT v.document_id,v.version,v.title,v.digest FROM material_team_uses u JOIN material_documents d ON d.id=u.document_id
+    `WITH authorized AS MATERIALIZED (
+         SELECT v.document_id,v.version,v.title,v.digest,NULL::uuid AS share_id FROM material_team_uses u JOIN material_documents d ON d.id=u.document_id
          JOIN material_versions v ON v.document_id=d.id AND v.version=COALESCE(u.local_version,u.version,d.head)
-         WHERE u.team_id=$1 AND u.active AND u.searchable AND d.workspace_id=$2 AND d.owner_id=$3 AND ($5::text IS NULL OR d.id::text>$5) AND ($6::uuid IS NULL OR EXISTS(SELECT 1 FROM material_employee_grants g WHERE g.document_id=d.id AND g.team_id=u.team_id AND g.employee_id=$6 AND g.access IN ('read','edit')))
+         WHERE u.team_id=$1 AND u.active AND u.searchable AND d.workspace_id=$2 AND d.owner_id=$3 AND ($6::uuid IS NULL OR EXISTS(
+           SELECT 1 FROM material_employee_grants g WHERE g.document_id=d.id AND g.team_id=u.team_id AND g.employee_id=$6 AND g.access IN ('read','edit')))
+         UNION ALL
+         SELECT s.document_id,s.version,v.title,v.digest,s.id FROM project_member_material_editions s
+         JOIN material_versions v ON v.document_id=s.document_id AND v.version=s.version
+         WHERE s.team_id=$1 AND s.workspace_id=$2 AND s.owner_id=$3 AND s.employee_id=$6 AND s.project_id=$9 AND s.searchable
+       ), allowed AS (
+         SELECT DISTINCT ON (document_id,version) *,coalesce(share_id,document_id) AS page_key FROM authorized
+         ORDER BY document_id,version,share_id NULLS FIRST
        )
-       SELECT a.document_id AS "documentId",a.version,a.title,a.digest,
+       SELECT a.document_id AS "documentId",a.version,a.title,a.digest,a.share_id AS "projectShareId",a.page_key AS "pageKey",
          CASE WHEN hit.pos IS NULL THEN a.title ELSE substr(hit.passage,greatest(1,hit.pos-48),$8::int) END AS excerpt,
          (hit.ordinal-1)*$7::int+greatest(0,hit.pos-49) AS start
        FROM allowed a LEFT JOIN LATERAL (
          SELECT p.ordinal,p.passage,strpos(lower(p.passage),lower($4)) AS pos FROM material_search_passages p
          WHERE p.document_id=a.document_id AND p.version=a.version AND strpos(lower(p.passage),lower($4))>0
          ORDER BY p.ordinal LIMIT 1
-       ) hit ON true WHERE hit.pos IS NOT NULL OR strpos(lower(a.title),lower($4))>0
-       ORDER BY a.document_id LIMIT 101`,
+       ) hit ON true WHERE ($5::uuid IS NULL OR a.page_key>$5) AND (hit.pos IS NOT NULL OR strpos(lower(a.title),lower($4))>0)
+       ORDER BY a.page_key LIMIT $10`,
     [
       team,
       owner.workspace.id,
@@ -100,13 +112,23 @@ export async function searchTeamMaterials(
       employee,
       passageStep,
       materialExcerptLimit,
+      project,
+      pageSize + 1,
     ],
   )
-  const items = results.rows.slice(0, 100).map(({ start, ...row }) => ({
-    ...row,
-    range: start === null ? null : { start, end: start + Array.from(row.excerpt).length },
-  }))
-  return { items, next: results.rows.length > 100 ? items.at(-1)!.documentId : null }
+  const visible = results.rows.slice(0, pageSize)
+  const items = visible.map(
+    ({ start, projectShareId, documentId, version, title, digest, excerpt }) => ({
+      documentId,
+      version,
+      title,
+      digest,
+      excerpt,
+      ...(projectShareId ? { projectShareId } : {}),
+      range: start === null ? null : { start, end: start + Array.from(excerpt).length },
+    }),
+  )
+  return { items, next: results.rows.length > pageSize ? visible.at(-1)!.pageKey : null }
 }
 
 export async function readSearchExcerpt(

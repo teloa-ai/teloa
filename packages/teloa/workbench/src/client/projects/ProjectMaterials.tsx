@@ -182,10 +182,32 @@ export function ProjectMaterials(props: Props) {
       ) : list.page.items.length ? (
         <ul>
           {list.page.items.map((item) => (
-            <li key={item.id}>
-              <a className={css.itemOpen} href={projectLink(project.id, route.team, item.id)}>
+            <li key={item.id} data-project-material={item.id}>
+              <a
+                aria-describedby={'edition-' + item.id}
+                className={css.itemOpen}
+                href={projectLink(project.id, route.team, item.id)}
+              >
                 {item.title} · v{item.version}
               </a>
+              <small id={'edition-' + item.id}>{item.digest.slice(0, 8)}</small>
+              {!archived && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={item.searchable}
+                    disabled={write.busy}
+                    onChange={async (e) => {
+                      await write.send(path, {
+                        expectedRevision: project.revision,
+                        change: { kind: 'search', shareId: item.id, enabled: e.target.checked },
+                      })
+                      refresh()
+                    }}
+                  />
+                  {t('project.searchEdition')}
+                </label>
+              )}
               {!archived && (
                 <button
                   type="button"

@@ -1,5 +1,19 @@
 export const PROJECT_WORKSPACE_MESSAGE_ROWS = [
   [
+    'project.searchEdition',
+    '加入项目检索',
+    '加入專案檢索',
+    'Include in project search',
+    'プロジェクト検索に含める',
+    '프로젝트 검색에 포함',
+    'Đưa vào tìm kiếm dự án',
+    'Incluir en la búsqueda del proyecto',
+    'Inclure dans la recherche du projet',
+    'In die Projektsuche aufnehmen',
+    'Incluir na pesquisa do projeto',
+  ],
+
+  [
     'project.sharedEditions',
     '项目成员可以读取你选中的版本。',
     '專案成員可以讀取你選取的版本。',

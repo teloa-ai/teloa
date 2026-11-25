@@ -17,7 +17,12 @@ export const projectMaterialChange = z.strictObject({
         ),
     }),
     z.strictObject({ kind: z.literal('remove'), shareId: z.uuid() }),
+    z.strictObject({ kind: z.literal('search'), shareId: z.uuid(), enabled: z.boolean() }),
   ]),
 })
 export type ProjectMaterialChange = z.infer<typeof projectMaterialChange>
-export type ProjectMaterialItem = FixedMaterialRef & { id: string; title: string }
+export type ProjectMaterialItem = FixedMaterialRef & {
+  id: string
+  title: string
+  searchable: boolean
+}
