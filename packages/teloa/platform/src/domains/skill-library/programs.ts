@@ -18,7 +18,7 @@ type Declaration = Omit<TeamSkillProgram, 'file' | 'isolation'> & {
   verified: boolean
 }
 
-async function declaration(client: Reader, scope: ProgramScope, lock = false) {
+export async function programDeclaration(client: Reader, scope: ProgramScope, lock = false) {
   const row = (
     await client.query<Declaration>(
       `SELECT t.id AS "teamId",t.name AS "teamName",r.id AS "resourceId",v.definition->>'title' AS title,v.source,
@@ -37,7 +37,7 @@ async function declaration(client: Reader, scope: ProgramScope, lock = false) {
   if (!row) throw new HttpError(404, 'team_skill_program_missing')
   return row
 }
-function fixed(row: Declaration, version: string, digest: string) {
+export function requireFixedProgram(row: Declaration, version: string, digest: string) {
   if (row.versionId !== version || row.digest !== digest)
     throw new HttpError(409, 'skill_program_version_changed')
 }
@@ -62,7 +62,7 @@ async function fileState(ctx: Context, row: Declaration): Promise<TeamSkillProgr
   }
 }
 export async function programDetail(ctx: Context, scope: ProgramScope): Promise<TeamSkillProgram> {
-  const row = await declaration(ctx.database.pool, scope)
+  const row = await programDeclaration(ctx.database.pool, scope)
   const {
     teamId,
     teamName,
@@ -99,14 +99,14 @@ export async function storeProgram(
   digest: string,
   read: () => Promise<Buffer>,
 ) {
-  fixed(await declaration(ctx.database.pool, scope), version, digest)
+  requireFixedProgram(await programDeclaration(ctx.database.pool, scope), version, digest)
   const bytes = await read()
   if (!bytes.length || sha256(bytes) !== digest)
     throw new HttpError(422, 'skill_program_digest_mismatch')
   // Keep a stable content id before touching disk. A retry repairs an interrupted publish in place.
   const file = await ctx.database.transaction(async (c) => {
-    const row = await declaration(c, scope, true)
-    fixed(row, version, digest)
+    const row = await programDeclaration(c, scope, true)
+    requireFixedProgram(row, version, digest)
     const ticket = (
       await c.query<FileRef>(
         `INSERT INTO team_skill_program_artifacts(resource_id,version_id,digest,bytes) VALUES($1,$2,$3,$4)
@@ -122,7 +122,7 @@ export async function storeProgram(
   await ctx.files.content.publish(file, bytes)
   await ctx.files.content.verify(file)
   await ctx.database.transaction(async (c) => {
-    fixed(await declaration(c, scope, true), version, digest)
+    requireFixedProgram(await programDeclaration(c, scope, true), version, digest)
     await c.query(
       'UPDATE team_skill_program_artifacts SET verified_at=COALESCE(verified_at,clock_timestamp()) WHERE id=$1',
       [file.id],
@@ -136,8 +136,8 @@ export async function downloadProgram(
   version: string,
   digest: string,
 ) {
-  const row = await declaration(ctx.database.pool, scope)
-  fixed(row, version, digest)
+  const row = await programDeclaration(ctx.database.pool, scope)
+  requireFixedProgram(row, version, digest)
   const file = reference(row)
   if (!file) throw new HttpError(409, 'skill_program_file_required')
   return { file, name: row.artifact, stream: await ctx.files.content.verifiedStream(file) }
@@ -189,15 +189,15 @@ export async function decideProgramPermission(
   scope: ProgramScope,
   input: SkillProgramPermissionRequest,
 ) {
-  const row = await declaration(ctx.database.pool, scope)
-  fixed(row, input.versionId, input.digest)
+  const row = await programDeclaration(ctx.database.pool, scope)
+  requireFixedProgram(row, input.versionId, input.digest)
   // The same fixed file may be repaired. Check it outside the write transaction before a new grant.
   const available = input.granted && (await fileState(ctx, row)).state === 'verified'
   return ctx.database.transaction(async (c) => {
     // Separate statements ensure queued writers see the prior decision after acquiring the resource lock.
-    await declaration(c, scope, true)
-    const current = await declaration(c, scope)
-    fixed(current, input.versionId, input.digest)
+    await programDeclaration(c, scope, true)
+    const current = await programDeclaration(c, scope)
+    requireFixedProgram(current, input.versionId, input.digest)
     const prior = (
       await c.query<SkillProgramDecision & { artifactId: string }>(
         'SELECT artifact_id AS "artifactId",request_id AS "requestId",revision,granted FROM team_skill_program_permissions WHERE workspace_id=$1 AND request_id=$2',

@@ -4,6 +4,7 @@ import { useWorkChanges, type DirectoryOwner } from './work/directory-data.ts'
 import { EmployeeResponsibilities } from './employees/EmployeeResponsibilities.tsx'
 import { EmployeeLifecyclePanel } from './employees/EmployeeLifecyclePanel.tsx'
 import { EmployeeProfilePanel } from './employees/EmployeeProfilePanel.tsx'
+import { EmployeeProgramGrants } from './employees/EmployeeProgramGrants.tsx'
 import { projectLink } from './projects/route.ts'
 import { TeamPinButton } from './team-directory/PinnedTeamPages.tsx'
 import { useRouteQuery } from './route-query.ts'
@@ -640,6 +641,7 @@ export default function TeamDirectory({
                     </li>
                   ))}
               </ul>
+              <EmployeeProgramGrants team={team} employee={employee} session={owner.sessionId} />
             </section>
           )}
         </>

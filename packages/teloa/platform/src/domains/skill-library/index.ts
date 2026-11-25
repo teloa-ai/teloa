@@ -2,11 +2,17 @@ import type { IncomingMessage } from 'node:http'
 import { pipeline } from 'node:stream/promises'
 import type { Context } from 'cordis'
 import {
+  employeeScriptGrantRequest,
   skillDirectoryLimits,
   skillImportRequest,
   skillProgramPermissionRequest,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
+import {
+  decideEmployeeScriptGrant,
+  employeeScriptGrantReceipt,
+  employeeScriptGrants,
+} from './employee-programs.ts'
 import { detail, fileBytes, listEditions, prepareImport, uploadContent } from './store.ts'
 import { teamSkillInstallations } from './installations.ts'
 import {
@@ -97,6 +103,24 @@ export const skillLibraryPlugin = {
     })
     ctx.http.route(ctx, 'GET', program + '/permissions/:id', async ({ request, url, params }) =>
       programReceipt(ctx.database.pool, await scope(request, url, params), params.id!),
+    )
+    const employeeGrants = program + '/employees/:employee/grants'
+    ctx.http.route(ctx, 'GET', employeeGrants, async ({ request, url, params }) =>
+      employeeScriptGrants(ctx.database.pool, await scope(request, url, params), params.employee!),
+    )
+    ctx.http.route(ctx, 'POST', employeeGrants, async ({ request, url, params }) => {
+      const selected = await scope(request, url, params)
+      const input = employeeScriptGrantRequest.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_employee_script_grant')
+      return decideEmployeeScriptGrant(ctx, selected, params.employee!, input.data)
+    })
+    ctx.http.route(ctx, 'GET', employeeGrants + '/:id', async ({ request, url, params }) =>
+      employeeScriptGrantReceipt(
+        ctx.database.pool,
+        await scope(request, url, params),
+        params.employee!,
+        params.id!,
+      ),
     )
     ctx.http.route(ctx, 'POST', root + '/imports', async ({ request, url }) => {
       const workspace = await owner(request, url)

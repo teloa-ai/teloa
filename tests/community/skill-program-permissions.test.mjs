@@ -6,37 +6,13 @@ import test from 'node:test'
 import { firefox } from 'playwright'
 import { readSkillArchive, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
-import { inventoryPackage, recordTeam } from './business-fixture.mjs'
+import { adoptSkillProgram } from './skill-program-team.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { sampleProgramArchive, sampleProgramManifest } from './skill-program-sample.mjs'
 
 const bytes = Buffer.from([0, 255, 0, 3, 176, 7])
 const digest = sha256(bytes)
-async function adopt(f, name, artifactDigest = digest) {
-  const pack = inventoryPackage(),
-    doc = JSON.parse(pack.document)
-  doc.resources.push({
-    kind: 'skill',
-    source: doc.source,
-    key: 'reader-skill',
-    version: doc.version,
-    title: '文件核对',
-    description: '团队固定版程序',
-    dependencies: [],
-    definition: {
-      steps: ['核对选定的文件。'],
-      program: { artifact: 'inventory-reader', digest: artifactDigest },
-    },
-  })
-  const team = await recordTeam(f.json, name, { ...pack, document: JSON.stringify(doc) })
-  const resource = (await f.json('GET', '/api/skill-installations?q=reader-skill')).items.find(
-    (r) => r.teamId === team.id,
-  ).id
-  const path = '/api/teams/' + team.id + '/skills/' + resource + '/program'
-  const initial = await f.json('GET', path),
-    artifact = path + '/versions/' + initial.versionId + '/artifacts/' + artifactDigest
-  return { team: team.id, resource, path, initial, artifact }
-}
+const adopt = (f, name, artifactDigest = digest) => adoptSkillProgram(f, name, artifactDigest)
 test('the fixed archive preserves stored and compressed files and exposes only declared entries present in that edition', async () => {
   for (const options of [{ level: 0 }, { root: 'inventory-1.0' }]) {
     const archive = sampleProgramArchive(options)

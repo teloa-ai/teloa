@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { validSkillPath } from './local-skills.ts'
+import {
+  skillProgramPermissionRequest,
+  validSkillPath,
+  type SkillProgramDecision,
+} from './local-skills.ts'
 
 const identifier = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/)
 const operation = z.strictObject({
@@ -43,4 +47,19 @@ export interface TeamProgramManifest {
   versionId: string
   digest: string
   manifest: SkillProgramManifest | null
+}
+export const employeeScriptGrantRequest = skillProgramPermissionRequest.extend({
+  script: identifier,
+  installationRevision: z.int().nonnegative(),
+})
+export type EmployeeScriptGrantRequest = z.infer<typeof employeeScriptGrantRequest>
+export interface EmployeeScriptGrant extends SkillProgramDecision {
+  script: string
+  installationRevision: number
+}
+export interface EmployeeScriptGrantReceipt {
+  versionId: string
+  digest: string
+  receipt: EmployeeScriptGrant
+  current: EmployeeScriptGrant | null
 }

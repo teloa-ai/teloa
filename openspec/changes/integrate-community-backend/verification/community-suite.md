@@ -300,3 +300,7 @@ node tests/community/example/release.mjs \
 ## `662d92ec` 的完整回归
 
 2026-11-25 在独立干净检出执行 `pnpm install --frozen-lockfile` 和 `pnpm test:community`，318/318 通过，失败、取消及跳过均为 0，耗时 24 分 54 秒。群附件跨标签页撤回、群选段存成资料、并发工具请求，以及双客户端核对原环境选择均通过。正式安装和冷恢复有各自的验收入口。[运行入口](../../../../tests/community/run-suite.mjs)
+
+## `18168e8a` 的完整回归
+
+2026-11-25，在独立检出用冻结锁文件安装并运行 `pnpm test:community`。318/318 通过，失败、取消和跳过均为 0，耗时 24 分 55 秒。此次还覆盖了项目目录筛选与任务进度。受管执行器的容器和回收由[专门的 Docker 用例](managed-tool-isolation.md)验收。
