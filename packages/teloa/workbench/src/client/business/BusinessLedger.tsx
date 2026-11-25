@@ -25,6 +25,7 @@ import { BusinessRecordActions } from './BusinessRecordActions.tsx'
 import ledgerCss from './BusinessLedger.module.css'
 import { businessLink, navigate } from './route.ts'
 import { valueText } from './record-value.ts'
+import { groupLabel } from './dashboard-format.ts'
 import { directoryLink } from '../work/directory-route.ts'
 import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
 import board from './BusinessDashboardPage.module.css'
@@ -109,7 +110,8 @@ export function BusinessLedger({
   route: URLSearchParams
   revision: number
 }) {
-  const { t, locale, number } = useI18n()
+  const format = useI18n(),
+    { t, locale, number } = format
   const zh = locale.startsWith('zh'),
     types = team.resources.filter((r) => r.resource.kind === 'record-type')
   const view = route.get('view'),
@@ -127,6 +129,7 @@ export function BusinessLedger({
           typeRevision: route.get('typeRevision'),
           range: route.get('range'),
           rangeAt: route.get('rangeAt'),
+          group: route.get('group'),
           before: route.get('before'),
         })
       : null,
@@ -177,6 +180,7 @@ export function BusinessLedger({
             navigate(route, {
               view: null,
               type: null,
+              group: null,
               through: route.has('board') ? route.get('through') : null,
               range: route.has('board') ? route.get('range') : null,
               rangeAt: route.has('board') ? route.get('rangeAt') : null,
@@ -216,6 +220,18 @@ export function BusinessLedger({
         />
       )}
       <p className={ledgerCss.note}>
+        {page.selectedGroup && (
+          <span data-selected-group>
+            {page.selectedGroup.value === null
+              ? t('business.dashboards.groups.missing', {
+                  field: page.columnTitles[page.selectedGroup.field] ?? page.selectedGroup.field,
+                })
+              : (page.columnTitles[page.selectedGroup.field] ?? page.selectedGroup.field) +
+                ' · ' +
+                groupLabel(page.selectedGroup.value, page.selectedGroup.bucket, format)}
+            {' · '}
+          </span>
+        )}
         {zh ? '可见记录' : 'Visible records'} ·{' '}
         <strong data-view-count>{page.count === null ? '—' : number(page.count)}</strong>
       </p>

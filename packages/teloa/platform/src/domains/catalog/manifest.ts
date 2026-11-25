@@ -1,4 +1,5 @@
 import {
+  dashboardDisplayOptions,
   teamPackage,
   versionKey,
   resourceKey,
@@ -172,6 +173,23 @@ export function parseTeamDocument(document: string): ParsedPackage {
       )
         invalid('invalid_view_time_field')
     }
+    if (resource.kind === 'business-view' && resource.definition.dimension) {
+      const type = target(resource.definition.recordType)
+      const { field, bucket } = resource.definition.dimension
+      if (type?.kind === 'record-type') {
+        const declared = type.definition.fields.find((f) => f.key === field)
+        if (!declared || (declared.type === 'datetime') !== !!bucket)
+          invalid('invalid_view_dimension')
+      }
+    }
+    if (
+      resource.kind === 'dashboard' &&
+      resource.definition.cards.some((card) => {
+        const view = target(card.view)
+        return view && !dashboardDisplayOptions(view).includes(card.display)
+      })
+    )
+      invalid('invalid_dashboard_chart')
     if (
       resource.kind === 'dashboard' &&
       resource.definition.timeRange &&

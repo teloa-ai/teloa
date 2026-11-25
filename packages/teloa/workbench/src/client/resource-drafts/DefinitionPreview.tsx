@@ -1,5 +1,6 @@
 import { versionKey, type TeamResource } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { dashboardDisplayLabel } from '../business/dashboard-format.ts'
 import css from './BusinessBuilderPanel.module.css'
 
 export function DefinitionPreview({
@@ -75,7 +76,9 @@ export function DefinitionPreview({
                       ? 'market.industry.business.chart.number'
                       : card.display === 'list'
                         ? 'market.industry.business.viewKind.list'
-                        : 'market.industry.business.chart.table',
+                        : card.display === 'table'
+                          ? 'market.industry.business.chart.table'
+                          : dashboardDisplayLabel(card.display),
                   )}
                   {card.layout &&
                     ' · ' +
@@ -109,6 +112,18 @@ export function DefinitionPreview({
                 {typeof clock === 'string'
                   ? t('business.dashboards.range.' + clock)
                   : field(clock.field)}
+              </p>
+            )}
+            {resource.definition.dimension && (
+              <p>
+                {t(
+                  resource.definition.dimension.bucket
+                    ? 'market.industry.business.viewKind.trend'
+                    : 'market.industry.business.viewKind.distribution',
+                )}{' '}
+                · {field(resource.definition.dimension.field)}
+                {resource.definition.dimension.bucket &&
+                  ' · ' + t('business.dashboards.groups.' + resource.definition.dimension.bucket)}
               </p>
             )}
             {resource.definition.filters.length > 0 && (

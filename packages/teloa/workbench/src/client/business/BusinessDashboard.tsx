@@ -10,6 +10,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
 import { businessLink, navigate } from './route.ts'
 import { valueText } from './record-value.ts'
+import { BusinessTypedViewWidget } from './BusinessTypedViewWidget.tsx'
 import base from './BusinessPage.module.css'
 import css from './BusinessDashboardPage.module.css'
 
@@ -260,6 +261,7 @@ export function BusinessDashboard({
             viewRevision: String(card.view.viewRevision),
             typeRevision: String(card.view.typeRevision),
             before: null,
+            group: null,
             range: page.timeRange?.selected ?? null,
             rangeAt: page.timeRange?.at ?? null,
           }
@@ -291,7 +293,16 @@ export function BusinessDashboard({
                 </p>
               )}
               <div className={css.widgetBody}>
-                {card.display === 'count' ? (
+                {card.view.groups ? (
+                  <BusinessTypedViewWidget
+                    groups={card.view.groups}
+                    display={card.display}
+                    field={card.view.columnTitles[card.view.groups.field] ?? card.view.groups.field}
+                    title={card.title}
+                    link={(group) => businessLink(route, { ...snapshot, group })}
+                    empty={card.view.count === 0}
+                  />
+                ) : card.display === 'count' ? (
                   <div className={css.metric}>
                     {card.view.count === null ? (
                       <strong data-view-count>—</strong>

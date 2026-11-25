@@ -2,10 +2,17 @@ import { z } from 'zod'
 import {
   matchesResourceField,
   presentationSettings,
+  type DashboardDisplay,
   type PresentationSettings,
   type ResourceRef,
   type TeamResource,
 } from './definitions.ts'
+
+export function dashboardDisplayOptions(view?: TeamResource): DashboardDisplay[] {
+  const options: DashboardDisplay[] = ['count', 'list', 'table']
+  if (view?.kind !== 'business-view' || !view.definition.dimension) return options
+  return options.concat(view.definition.dimension.bucket ? ['line', 'bar'] : ['bar', 'pie'])
+}
 
 export {
   presentationSettings,
@@ -96,7 +103,11 @@ export function presentationFits(
   if (settings.kind === 'dashboard' && resource.kind === 'dashboard') {
     const views = settings.cards.map((c) => dependency(c.view))
     return (
-      views.every((v) => v?.kind === 'business-view') &&
+      views.every(
+        (v, i) =>
+          v?.kind === 'business-view' &&
+          dashboardDisplayOptions(v).includes(settings.cards[i]!.display),
+      ) &&
       (!resource.definition.timeRange ||
         views.some((v) => v?.kind === 'business-view' && v.definition.timeField))
     )

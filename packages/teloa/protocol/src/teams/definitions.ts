@@ -53,6 +53,10 @@ const predicate = z.strictObject({
 })
 const columns = z.array(key).max(64)
 const distinctBy = z.enum(['record', 'version'])
+const timeBucket = z.enum(['hour', 'day', 'week', 'month'])
+export type BusinessTimeBucket = z.infer<typeof timeBucket>
+const dashboardDisplay = z.enum(['count', 'list', 'table', 'bar', 'pie', 'line'])
+export type DashboardDisplay = z.infer<typeof dashboardDisplay>
 const cardLayout = z
   .strictObject({
     x: z.int().min(0).max(11),
@@ -70,7 +74,7 @@ const cards = z
     z.strictObject({
       title,
       view: key,
-      display: z.enum(['count', 'list', 'table']),
+      display: dashboardDisplay,
       layout: cardLayout.optional(),
     }),
   )
@@ -207,6 +211,13 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       filters: z.array(predicate).max(64),
       columns,
       distinctBy,
+      dimension: z
+        .strictObject({
+          field: key,
+          bucket: timeBucket.optional(),
+          limit: z.int().min(1).max(50).optional(),
+        })
+        .optional(),
       timeField: z
         .union([z.literal('source'), z.literal('observed'), z.strictObject({ field: key })])
         .optional(),

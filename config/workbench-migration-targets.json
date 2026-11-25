@@ -129,7 +129,11 @@
     "business/LocalRecordFields.tsx"
   ],
   "B02": ["business/BusinessSources.tsx"],
-  "B03": ["business/BusinessDashboard.tsx", "business/BusinessLedger.tsx"],
+  "B03": [
+    "business/BusinessDashboard.tsx",
+    "business/BusinessTypedViewWidget.tsx",
+    "business/BusinessLedger.tsx"
+  ],
   "B04": [
     "business/BusinessRecordActions.tsx",
     "business/BusinessTaskList.tsx",

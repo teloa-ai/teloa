@@ -6,6 +6,7 @@ import {
   versionKey,
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { dashboardDisplayLabel } from '../business/dashboard-format.ts'
 
 type Source = TeamResource | TeamPreviewResource
 export function PresentationSummary({
@@ -37,7 +38,7 @@ export function PresentationSummary({
       <ol>
         {settings.cards.map((c, i) => (
           <li key={i}>
-            {c.title} · {lookup(c.view)?.title ?? c.view} · {t('presentation.' + c.display)}
+            {c.title} · {lookup(c.view)?.title ?? c.view} · {t(dashboardDisplayLabel(c.display))}
             {c.layout &&
               ' · ' +
                 t('presentation.cardPlacement', {

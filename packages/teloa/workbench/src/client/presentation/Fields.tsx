@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  dashboardDisplayOptions,
   versionKey,
   type PresentationSettings,
   type TeamResource,
@@ -7,6 +8,7 @@ import {
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { CardPlacement } from './CardPlacement.tsx'
+import { dashboardDisplayLabel } from '../business/dashboard-format.ts'
 import fieldCss from '../resource-drafts/BusinessSetupManualEditor.module.css'
 
 type Field = Extract<TeamResource, { kind: 'record-type' }>['definition']['fields'][number]
@@ -147,6 +149,10 @@ export function PresentationFields({
       <fieldset>
         <legend>{t('presentation.card')}</legend>
         {value.cards.map((card, i) => {
+          const forView = (alias: string) => {
+            const target = views.find((d) => d.name === alias)
+            return dashboardDisplayOptions(target && byVersion.get(versionKey(target.resource)))
+          }
           const update = (patch: Partial<typeof card>) =>
             change({ ...value, cards: replace(value.cards, i, { ...card, ...patch }) })
           return (
@@ -160,7 +166,16 @@ export function PresentationFields({
               </label>
               <label>
                 {t('presentation.cardView')}
-                <select value={card.view} onChange={(e) => update({ view: e.target.value })}>
+                <select
+                  value={card.view}
+                  onChange={(e) => {
+                    const view = e.target.value
+                    update({
+                      view,
+                      display: forView(view).includes(card.display) ? card.display : 'table',
+                    })
+                  }}
+                >
                   {views.map((d) => (
                     <option key={d.name} value={d.name}>
                       {byVersion.get(versionKey(d.resource))!.title}
@@ -174,9 +189,9 @@ export function PresentationFields({
                   value={card.display}
                   onChange={(e) => update({ display: e.target.value as typeof card.display })}
                 >
-                  {(['count', 'list', 'table'] as const).map((k) => (
+                  {forView(card.view).map((k) => (
                     <option key={k} value={k}>
-                      {t('presentation.' + k)}
+                      {t(dashboardDisplayLabel(k))}
                     </option>
                   ))}
                 </select>

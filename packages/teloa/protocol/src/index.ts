@@ -140,6 +140,8 @@ export {
 export type {
   ResourceRef,
   DashboardCardLayout,
+  DashboardDisplay,
+  BusinessTimeBucket,
   TeamPackage,
   TeamResource,
   PreparationInput,
@@ -184,6 +186,7 @@ export {
 export type {
   BusinessViewRow,
   BusinessViewPage,
+  BusinessViewGroups,
   BusinessDashboardPage,
   BusinessEvidence,
   BusinessSourceStatus,

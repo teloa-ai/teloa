@@ -13,8 +13,10 @@ import type { Adopted } from '../resources/index.ts'
 import { HttpError } from '../http/index.ts'
 import { recordConditions } from '../records/index.ts'
 import { timeRequest, timeWindow, viewTimeSql } from './time-range.ts'
+import { viewGroups, type GroupTotals } from './groups.ts'
 
 type Options = {
+  groupKey: string | null
   viewRevision?: number | null
   typeRevision?: number | null
   employee: string | null
@@ -25,10 +27,12 @@ type Options = {
 type View = Extract<TeamResource, { kind: 'business-view' }>['definition']
 const scopePredicate = `($3::uuid IS NULL OR EXISTS (SELECT 1 FROM business_record_grants g WHERE g.employee_id=$3 AND g.team_id=$1 AND g.record_type_id=$2 AND (g.source_id IS NULL OR g.source_id=r.source_id) AND g.revoked_at IS NULL))`
 function options(url: URL): Options {
-  const through = url.searchParams.get('through'),
+  const groupKey = url.searchParams.get('group'),
+    through = url.searchParams.get('through'),
     before = url.searchParams.get('before'),
     limit = Number(url.searchParams.get('limit') ?? 50)
   if (
+    (groupKey !== null && groupKey !== 'missing' && !/^[a-f0-9]{64}$/.test(groupKey)) ||
     ![through, before].every(
       (p) => p === null || (/^(0|[1-9]\d{0,18})$/.test(p) && BigInt(p) <= 9223372036854775807n),
     ) ||
@@ -45,6 +49,7 @@ function options(url: URL): Options {
     return Number(value)
   }
   return {
+    groupKey,
     ...timeRequest(url),
     employee: url.searchParams.get('asEmployee'),
     through,
@@ -184,6 +189,7 @@ export class BusinessViews {
     input: Options,
     through: string,
     window: BusinessTimeWindow | null,
+    aggregate = false,
   ) {
     if (
       adopted.resource.kind === 'record-type' &&
@@ -283,20 +289,23 @@ export class BusinessViews {
         values.length +
         '::timestamptz'
     }
+    const groups = viewGroups(view, type.resource, input.groupKey, aggregate, values)
     const result = await client.query<{
       count: string
       missing_times: string
       items: BusinessViewPage['rows']
+      groups: GroupTotals | null
+      group_label: number | string | boolean | null
     }>(
       `WITH chosen AS (
      SELECT DISTINCT ON (${group}) r.id AS "recordId", v.id AS "recordVersionId",f.id AS "factId",r.source_id AS "sourceId",r.external_key AS "externalId",f.position,v.fields,v.withdrawn${clockColumn}
      FROM business_record_index r JOIN business_source_facts f ON f.record_id=r.id JOIN business_record_versions v ON v.id=f.version_id
      WHERE r.team_id=$1 AND r.record_type_id=$2 AND ${scopePredicate} AND f.position<=$4 ${current}
      ORDER BY ${group},f.position DESC), matching AS (SELECT chosen.*${workColumn} FROM chosen ${join} WHERE NOT withdrawn ${filters.map((f) => ' AND ' + f).join('')}),
-     visible AS (SELECT * FROM matching ${rangeFilter}),
-     page AS (SELECT * FROM visible WHERE ($5::bigint IS NULL OR position<$5) ORDER BY position DESC LIMIT $6)
-     SELECT (SELECT count(*)::text FROM visible) AS count,
-     ${applied ? '(SELECT count(*) FROM matching WHERE range_time IS NULL)' : '0'} AS missing_times,
+     visible AS (SELECT * FROM matching ${rangeFilter})${groups.ctes},
+     page AS (SELECT * FROM ${groups.relation} WHERE ($5::bigint IS NULL OR position<$5) ORDER BY position DESC LIMIT $6)
+     SELECT (SELECT count(*)::text FROM ${groups.relation}) AS count, ${groups.totals} AS groups, ${groups.label} AS group_label,
+     ${applied ? '(SELECT count(*) FROM matching v WHERE range_time IS NULL' + groups.filter + ')' : '0'} AS missing_times,
      COALESCE((SELECT jsonb_agg((to_jsonb(p)-'range_time')||jsonb_build_object('position',p.position::text) ORDER BY p.position DESC) FROM page p),'[]'::jsonb) AS items`,
       values,
     )
@@ -328,6 +337,28 @@ export class BusinessViews {
       rows,
       nextBefore: row.items.length > input.limit ? rows.at(-1)!.position : null,
       ...(applied ? { timeWindow: { ...applied, missingTimes: Number(row.missing_times) } } : {}),
+      ...(row.groups && view.dimension
+        ? {
+            groups: {
+              ...row.groups,
+              field: view.dimension.field,
+              bucket: view.dimension.bucket,
+              membership: type.resource.definition.fields.some(
+                (f) => f.key === view.dimension!.field && f.type === 'list',
+              ),
+            },
+          }
+        : {}),
+      ...(view.dimension &&
+      (row.group_label !== null || (input.groupKey === 'missing' && knownCount > 0))
+        ? {
+            selectedGroup: {
+              field: view.dimension.field,
+              bucket: view.dimension.bucket,
+              value: row.group_label,
+            },
+          }
+        : {}),
     }
   }
   async query(
@@ -345,6 +376,7 @@ export class BusinessViews {
       if (!item || item.resource.kind !== kind) throw new HttpError(404, 'view_not_found')
       if (item.resource.kind !== 'dashboard')
         return this.read(client, team, resources, item, input, through, timeWindow(input.range, at))
+      if (input.groupKey !== null) throw new HttpError(400, 'unexpected_dashboard_group')
       if (input.viewRevision != null || input.typeRevision != null)
         throw new HttpError(400, 'invalid_presentation_revision')
       const configuredCards =
@@ -363,9 +395,13 @@ export class BusinessViews {
           team,
           resources,
           target,
-          { ...input, limit: card.display === 'count' ? 1 : input.limit },
+          {
+            ...input,
+            limit: card.display === 'list' || card.display === 'table' ? input.limit : 1,
+          },
           through,
           window,
+          ['bar', 'line', 'pie', 'table'].includes(card.display),
         )
         cards.push({
           title: card.title,

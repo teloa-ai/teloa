@@ -1,5 +1,9 @@
 import type { BusinessFields, SourcePage } from './facts.ts'
-import type { DashboardCardLayout } from '../teams/definitions.ts'
+import type {
+  BusinessTimeBucket,
+  DashboardCardLayout,
+  DashboardDisplay,
+} from '../teams/definitions.ts'
 import type { BusinessTimeRange, BusinessTimeWindow } from './time-range.ts'
 
 export interface BusinessViewRow {
@@ -45,6 +49,20 @@ export interface BusinessViewPage {
   rows: BusinessViewRow[]
   nextBefore: string | null
   timeWindow?: BusinessTimeWindow & { missingTimes: number }
+  groups?: BusinessViewGroups
+  selectedGroup?: {
+    field: string
+    bucket?: BusinessTimeBucket
+    value: string | number | boolean | null
+  }
+}
+export interface BusinessViewGroups {
+  field: string
+  membership: boolean
+  bucket?: BusinessTimeBucket
+  total: number
+  missing: number
+  rows: { key: string; value: string | number | boolean; count: number }[]
 }
 export interface BusinessDashboardPage {
   id: string
@@ -54,7 +72,7 @@ export interface BusinessDashboardPage {
   timeRange?: { options: BusinessTimeRange[]; selected: BusinessTimeRange; at: string }
   cards: {
     title: string
-    display: 'count' | 'list' | 'table'
+    display: DashboardDisplay
     layout?: DashboardCardLayout
     timeBound?: boolean
     view: BusinessViewPage
