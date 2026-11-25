@@ -237,17 +237,40 @@ test(
       (r) => r.status === 'adopted',
       'committed preview',
     )
+    const answer = f.holdNextResponse('GET', root + '/questions/' + pending[0].id)
     await other.reload()
     await other.getByText(/v5 · 已采用/).waitFor()
     assert.equal((await f.json('GET', '/api/teams/' + applied.teamId)).name, '第二页的输入')
     assert.equal((await f.json('GET', '/api/teams')).teams.length, 2)
-    await other.getByRole('button', { name: '草稿版本' }).click()
+    const history = other.getByRole('button', { name: '草稿版本', exact: true })
+    try {
+      assert.equal(await answer.received, 200)
+      await history.scrollIntoViewIfNeeded()
+      const bounds = await history.boundingBox()
+      await other.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+      await other.mouse.down()
+      answer.release()
+      await other.getByText('助手的建议稿', { exact: true }).waitFor()
+      await other.mouse.up()
+      assert.equal(await history.getAttribute('aria-expanded'), 'true')
+    } finally {
+      answer.release()
+    }
     await other.getByRole('button', { name: '库房工作团队 · v2' }).click()
     const edition = other
       .getByRole('region', { name: '草稿版本' })
       .locator('[data-draft-edition="2"]')
     await edition.waitFor()
     assert.equal(await edition.textContent(), doc)
+    const handle = await history.boundingBox()
+    await other.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+    await other.mouse.down()
+    await other.mouse.move(handle.x + handle.width + 16, handle.y + handle.height / 2)
+    await other.mouse.up()
+    assert.equal(await history.getAttribute('aria-expanded'), 'true')
+    await history.focus()
+    await other.keyboard.press('Enter')
+    await edition.waitFor({ state: 'hidden' })
     const main = await f.json('POST', '/conversations/assistant')
     const run = await f.json('POST', '/conversations/' + main.id + '/messages', {
       requestId: randomUUID(),

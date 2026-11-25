@@ -4,6 +4,7 @@ import { readDraft, saveDraft } from '../conversation/drafts.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useSurfacePress } from '../use-surface-press.ts'
 import { DefinitionEditor } from './DefinitionEditor.tsx'
 import { AssistantPanel } from './AssistantPanel.tsx'
 import { EmployeeAdoptionLinks } from '../employees/EmployeeAdoptionLinks.tsx'
@@ -87,6 +88,7 @@ export function Editor({
   const { t } = useI18n(),
     root = '/api/resource-drafts/' + draft.id,
     write = useWorkbenchWrite(scope + draft.id, 'resource-draft')
+  const press = useSurfacePress(scope + ':' + draft.id)
   const [local, setLocal] = useState<Editing | null>(() => recover(scope, draft.id)),
     [discard, setDiscard] = useState(false),
     [history, showHistory] = useState(false),
@@ -134,7 +136,7 @@ export function Editor({
     } else refresh()
   }
   return (
-    <section className={css.editor} data-resource-draft={draft.id}>
+    <section className={css.editor} data-resource-draft={draft.id} {...press.surface}>
       {dirty && <LeaveDraft />}
       <header className={layout.header}>
         <h2>{draft.title}</h2>
@@ -251,6 +253,7 @@ export function Editor({
             className={layout.history}
             type="button"
             aria-expanded={history}
+            onPointerDown={(event) => press.begin(event, () => showHistory(!history))}
             onClick={() => showHistory(!history)}
           >
             {t('resourceDraft.history')}
