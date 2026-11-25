@@ -234,25 +234,27 @@ test(
     const current = (await f.json('GET', messages(id))).stopTarget
     assert.ok(current)
     // A newer input exists while the first job is running. The stop button must keep targeting the first.
+    const secondReceiptLost = f.dropNextResponse('POST', messages(id))
     await editor.fill('第二次合成检查')
     await page.getByRole('button', { name: '发送消息' }).click()
-    await page.getByText('第二次合成检查', { exact: true }).waitFor()
-    assert.deepEqual((await f.json('GET', messages(id))).stopTarget, current)
-    const route = '**' + stop(id, current.executionId)
-    const observed = []
-    await page.route(route, async (request) => {
-      const result = await request.fetch()
-      assert.equal(result.status(), 200)
-      observed.push(await result.json())
-      await request.abort('failed')
+    assert.equal(await secondReceiptLost, 200)
+    await page.locator('[data-message-id]').getByText('第二次合成检查', { exact: true }).waitFor()
+    await page.reload()
+    await page.waitForFunction(() => {
+      const input = globalThis.document.querySelector('[data-composer-card] [contenteditable=true]')
+      return input && input.textContent.trim() === ''
     })
+    assert.deepEqual((await f.json('GET', messages(id))).stopTarget, current)
+    const stopped = f.dropNextResponse('POST', stop(id, current.executionId))
     const button = page.getByRole('button', { name: '停止生成' })
     await button.focus()
     await page.keyboard.press('Enter')
+    assert.equal(await stopped, 200)
     await aborted.promise
     await page.getByRole('status').filter({ hasText: '已请求中断' }).waitFor()
-    assert.equal((await executionState(f, current.executionId)).state, 'running')
-    assert.equal(observed.length, 1)
+    const requested = await executionState(f, current.executionId)
+    assert.equal(requested.state, 'running')
+    assert.ok(requested.stopCommandId)
     await page.reload()
     await page.getByText('已请求中断', { exact: true }).waitFor()
     assert.equal(await button.isDisabled(), true)
@@ -267,7 +269,7 @@ test(
     )
     assert.equal(
       (await f.json('POST', stop(id, current.executionId), {})).commandId,
-      observed[0].commandId,
+      requested.stopCommandId,
     )
     assert.equal(inputs.length, 2)
     await editor.fill('第三次合成检查')

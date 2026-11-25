@@ -78,7 +78,7 @@ export async function protocolFixture(
     api,
     json,
     pairing,
-    /** Drop the actual HTTP response after the handler has finished the selected request. */
+    /** Close a committed JSON response after one byte so the browser cannot replay it as an unopened connection. */
     dropNextResponse(method, path) {
       return new Promise((resolve) => {
         const intercept = (request, response) => {
@@ -88,8 +88,10 @@ export async function protocolFixture(
           response.end = function (...args) {
             resolve(response.statusCode)
             if (response.statusCode !== 200) return end.apply(this, args)
-            response.destroy()
-            return this
+            const body = Buffer.from(args[0])
+            this.setHeader('content-length', body.length)
+            this.setHeader('connection', 'close')
+            return end.call(this, body.subarray(0, 1))
           }
         }
         server.prependListener('request', intercept)

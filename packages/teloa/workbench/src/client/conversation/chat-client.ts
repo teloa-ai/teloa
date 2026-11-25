@@ -335,7 +335,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     }
     pending.current = carry
     if (carry && !readDraft(scope, next, 'full')) saveDraft(scope, next, 'full', carry.text)
-    if (carry?.fileRequestIds?.length) {
+    if (carry && !carry.grantId) {
       const original = carry
       void api<{ text: string; fileRequestIds: string[] }>(
         '/conversations/' + next + '/message-requests/' + original.requestId,
@@ -344,7 +344,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           if (row.current !== current || pending.current?.requestId !== original.requestId) return
           if (
             receipt.text === original.text &&
-            JSON.stringify(receipt.fileRequestIds) === JSON.stringify(original.fileRequestIds)
+            JSON.stringify(receipt.fileRequestIds) === JSON.stringify(original.fileRequestIds ?? [])
           )
             await settle(next, original)
         })
