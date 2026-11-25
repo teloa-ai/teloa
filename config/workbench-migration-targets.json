@@ -268,7 +268,11 @@
   "S04": [
     "TeamSettings.tsx",
     "integrations/EmployeeIntegrationSettings.tsx",
-    "credentials/CredentialConnections.tsx"
+    "credentials/CredentialConnections.tsx",
+    "applications/ApplicationOAuthSettings.tsx",
+    "applications/ApplicationOAuthLoginFields.tsx",
+    "applications/ApplicationOAuthEditor.tsx",
+    "applications/ApplicationAccessPanel.module.css"
   ],
   "S05": [
     "environments/DeviceLocations.tsx",

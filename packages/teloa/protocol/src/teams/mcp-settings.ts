@@ -17,7 +17,7 @@ export const changeMcpConnection = z.strictObject({
 export type ChangeMcpConnection = z.infer<typeof changeMcpConnection>
 export interface McpConnectionReview {
   digest: string
-  authentication: 'none' | 'bearer' | 'environment' | 'local-account'
+  authentication: 'none' | 'bearer' | 'environment' | 'local-account' | 'oauth'
   current: { id: string; name: string; url: string } | null
   grants: { id: string; employee: string; account: string; tool: string }[]
   unsettled: number

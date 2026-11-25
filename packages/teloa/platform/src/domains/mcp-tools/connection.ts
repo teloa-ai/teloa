@@ -105,7 +105,10 @@ export function mountMcpConnection(ctx: Context) {
                 name: input.target.name,
                 settings: input.target.settings,
               })
-        if (!mcpCredentialSource(target.definition, account.settings))
+        if (
+          target.definition.definition.authentication !== 'oauth' &&
+          !mcpCredentialSource(target.definition, account.settings)
+        )
           throw new HttpError(409, 'mcp_connection_credential_required')
         connectionId = account.id
       }

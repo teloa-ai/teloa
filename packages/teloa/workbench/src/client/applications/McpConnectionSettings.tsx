@@ -60,6 +60,7 @@ export function McpConnectionSettings({
         a.kind === 'connection' &&
         a.active &&
         (view.authentication === 'none' ||
+          view.authentication === 'oauth' ||
           (view.authentication === 'environment'
             ? a.settings.secret.mode === 'environment'
             : a.settings.secret.mode !== 'none')),
@@ -85,7 +86,7 @@ export function McpConnectionSettings({
     } else {
       const mode = view.authentication === 'environment' ? 'environment' : source
       const secret =
-        view.authentication === 'none'
+        view.authentication === 'none' || view.authentication === 'oauth'
           ? ({ mode: 'none' } as const)
           : mode === 'environment'
             ? ({ mode, variable: variable.trim() } as const)
@@ -231,7 +232,7 @@ export function McpConnectionSettings({
               placeholder="https://example.org/mcp"
             />
           </label>
-          {view.authentication !== 'none' && (
+          {view.authentication !== 'none' && view.authentication !== 'oauth' && (
             <>
               {view.authentication !== 'environment' && (
                 <label>
@@ -282,6 +283,18 @@ export function McpConnectionSettings({
             </>
           )}
         </>
+      )}
+      {view.authentication === 'oauth' && view.current && (
+        <a
+          href={
+            '#settings?section=application-oauth&application=' +
+            encodeURIComponent(app) +
+            '&connection=' +
+            encodeURIComponent(view.current.id)
+          }
+        >
+          {t('market.application.auth.oauth2')}
+        </a>
       )}
       {accounts.error && which === 'existing' && <RequestStatus error={accounts.error} />}
       {vault.error &&

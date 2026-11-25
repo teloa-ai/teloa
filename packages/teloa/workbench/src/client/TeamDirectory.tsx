@@ -421,6 +421,20 @@ export default function TeamDirectory({
                       </a>
                     </p>
                   )}
+                {selectedResource?.id === r.id &&
+                  selectedResource.resource.kind === 'application' &&
+                  selectedResource.resource.definition.authentication === 'oauth' && (
+                    <p>
+                      <a
+                        href={
+                          '#settings?section=application-oauth&application=' +
+                          encodeURIComponent(r.id)
+                        }
+                      >
+                        {t('market.application.auth.oauth2')}
+                      </a>
+                    </p>
+                  )}
                 {(['account', 'model', 'connection', 'collector'] as const)
                   .filter(
                     (k) =>

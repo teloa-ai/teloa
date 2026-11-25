@@ -40,11 +40,12 @@ export async function actionAccess(
         node_key: string
         account_id: string
         connection_id: string
+        application_id: string
         app: TeamResource
         action: TeamResource
         mcp: McpActionPair | null
       }>(
-        `SELECT o.execution_id,c.id AS token,n.public_key AS node_key,b.account_id,b.connection_id,v.definition AS app,av.definition AS action,
+        `SELECT o.execution_id,c.id AS token,n.public_key AS node_key,b.account_id,b.connection_id,b.application_id,v.definition AS app,av.definition AS action,
         CASE WHEN pinned.id IS NOT NULL THEN jsonb_build_object(
           'write',jsonb_build_object('name',original.tool,'digest',original.mcp_tool_digest),
           'lookup',jsonb_build_object('name',pinned.tool,'digest',pinned.mcp_tool_digest)) END AS mcp
@@ -125,7 +126,19 @@ export async function actionAccess(
       })
     let sealed: string
     if (target.app.definition.authentication === 'none') sealed = await seal({ kind: 'none' })
-    else {
+    else if (target.app.definition.authentication === 'oauth') {
+      const value = await ctx.applicationOAuth.access(
+        owner,
+        {
+          team,
+          app: target.application_id,
+          connection: target.connection_id,
+          identity: target.account_id,
+        },
+        endpoint,
+      )
+      sealed = await seal({ kind: 'bearer', value })
+    } else {
       const secrets = [account.settings.secret, connection.settings.secret].filter(
         (s) => s.mode !== 'none',
       )

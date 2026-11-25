@@ -53,6 +53,10 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 
 2026-11-25，项目负责人确认「沿用员工模型，调用方只提交工作内容」，收口 11 月 23 日提出的请求级选模问题。模型账号和费用仍由部署者按员工配置管理。[对外派活契约](../../../docs/architecture/entrypoints/d5-api-and-sdk.md#长任务受理与补取d5-d01) · [联验记录](verification/external-employee-work.md)
 
+## R07 团队应用的 OAuth 登录
+
+2026-11-25，项目负责人确认「首版由平台完成登录和续期。平台可达的授权服务器可用，团队 Node 只收到本次调用的短期令牌」。该决定使长期凭据与工作容器的生命周期分开，并确定了只能从团队内网访问授权服务时的产品边界。[正式规则](../../../docs/architecture/foundation/a5-application-oauth.md)
+
 ## R06 外部工具的核验
 
 2026-11-23。按 [B2-D03](../../../docs/architecture/core/b2-authorization/delegated-approval.md)，首个联验样本使用固定版本、固定目标的内部备注应用。平台的核验和用户对员工的具体委托各自留存。是否另外允许用户自行把本机安装的普通工具列入可委托范围，已交用户决定，当前仅实现平台已核验的路径。[联验范围](verification/delegated-tool-approvals.md)

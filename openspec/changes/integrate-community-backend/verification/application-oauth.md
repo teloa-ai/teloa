@@ -1,0 +1,38 @@
+# 团队应用 OAuth 登录与调用
+
+2026-11-25，在独立 PostgreSQL、Temporal、Teloa Node 和 Firefox 上用合成授权服务、业务接口和账号验证。[正式设计与使用方法](../../../../docs/architecture/foundation/a5-application-oauth.md)
+
+| 从哪里操作                       | 核对了什么                                                                                                                                                                       |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 工作台的团队应用详情 → OAuth 2.0 | 浏览器选员工账号、发现授权服务器、查看回调地址、登录、刷新页面并撤销。另选服务账号后，平台用客户端凭据取令牌及续期。浏览器存储中查不到密钥和令牌。                               |
+| 平台授权回调与续期               | 按发起会话和发行者核对回调。已用回调不能再次交换令牌。并发请求共用一次续期，业务连接池占满时仍能取得本次访问令牌。续期中撤销或账号发生变化，等待者拿不到旧授权。                 |
+| 当前固定版本的权限声明           | 登录页显示业务包声明的 scope。申请或签发的权限过多、缺少或重复时均会拒绝。同一组权限只调整顺序可用。续期新增权限会使该身份显示需重新登录。过长或缺少真实有效期的访问令牌均被拒。 |
+| 团队 Node 读取远程 MCP 清单      | 只为员工登录时，目录读取不能借用员工授权。给这条连接单独授权后，配对 Node 取得短期令牌并读回工具。撤销后再查，业务服务没有收到请求。                                             |
+| 采集和经批准的业务写入           | 独立采集账号恰好读取一条历史事实。员工使用自己的账号提议创建一条业务记录，本人批准前写入为零，批准后配对 Node 发起一次写入。                                                     |
+| 团队内网的授权服务               | 使用本地 HTTPS 服务与临时证书。公网配置不会访问此内网目标；指定内网并附上匹配的 CA 后成功。另一调用身份未配置 CA 时仍拒绝连接。                                                  |
+
+## 重跑
+
+新授权用例 6/6 通过，远程 MCP、工单、采集与团队权限的相邻测试 6/6 通过，均无跳过或取消。初次浏览器验收发现表单组与调用身份选择器同名，已分别命名。窄屏和桌面使用独立 Firefox 上下文从正式入口读取同一份已保存身份。
+
+在冻结安装后运行以下命令。测试自建授权服务器，显示的账号和截图数据均为合成样本。
+
+```sh
+pnpm build:community-native
+node --test --test-concurrency=1 tests/community/application-oauth{,-tls,-work,-browser}.test.mjs
+node --test --test-concurrency=1 tests/community/{remote-mcp-inventory,remote-mcp-actions,work-actions,node-collection,team-access}.test.mjs
+pnpm check:workbench-sources --row S04
+```
+
+[平台身份与并发续期](../../../../tests/community/application-oauth.test.mjs) · [匹配的证书](../../../../tests/community/application-oauth-tls.test.mjs) · [采集及批准后的写入](../../../../tests/community/application-oauth-work.test.mjs) · [工作台操作](../../../../tests/community/application-oauth-browser.test.mjs)
+
+## S04 原界面与迁移页面
+
+基准来自 `61192a3b` 的 `ApplicationOAuthEditor`、`ApplicationOAuthLoginFields` 和 `ApplicationAccessPanel.module.css`。原图在独立 Firefox 中打开实际组件。迁移图从登录后的工作台进入，新增的团队、连接和调用身份选择器决定本次授权的归属。权限范围由当前应用提供，登录页只显示声明值。
+
+| Firefox 视口 | 原组件                                                                                                         | 当前工作台                                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 1366 × 900   | [原编辑器](../../migrate-workbench-interface/evidence/skeleton-screens/original-application-oauth-desktop.png) | [团队调用身份](../../migrate-workbench-interface/evidence/skeleton-screens/current-application-oauth-desktop.png) |
+| 390 × 844    | [原窄屏](../../migrate-workbench-interface/evidence/skeleton-screens/original-application-oauth-narrow.png)    | [窄屏登录状态](../../migrate-workbench-interface/evidence/skeleton-screens/current-application-oauth-narrow.png)  |
+
+团队应用 OAuth 的授权与业务调用使用本地合成服务验证。对特定外部发行者的兼容性以该服务实际支持的授权方式为准。

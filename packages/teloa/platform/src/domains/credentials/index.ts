@@ -55,11 +55,46 @@ export class PlatformCredentials {
   ) {
     return this.openFor(client, scope, null, id, 'speech-recognition', perform)
   }
+  async oauthMaterial(client: PoolClient, scope: TeamScope, team: string, id: string) {
+    return this.openFor(client, scope, team, id, 'application-oauth', async (value) => value)
+  }
+  async saveOAuthMaterial(
+    client: PoolClient,
+    scope: TeamScope,
+    team: string,
+    material: string,
+    id?: string,
+  ) {
+    if (!id)
+      return (
+        await this.store(
+          client,
+          scope,
+          { name: 'OAuth', teamId: team, value: material },
+          'application-oauth',
+        )
+      ).id as string
+    const envelope = Buffer.from(seal(await this.master(client), id, material))
+    const result = await client.query(
+      `UPDATE platform_credentials SET encrypted=$4,revoked_at=NULL,updated_at=now(),version=version+1
+       WHERE id=$1 AND workspace_id=$2 AND team_id=$3 AND purpose='application-oauth'`,
+      [id, scope.workspace.id, team, envelope],
+    )
+    if (!result.rowCount) throw new HttpError(409, 'oauth_identity_changed')
+    return id
+  }
+  async forgetOAuthMaterial(client: PoolClient, scope: TeamScope, team: string, id: string) {
+    await client.query(
+      `UPDATE platform_credentials SET encrypted=''::bytea,revoked_at=now(),updated_at=now(),version=version+1
+       WHERE id=$1 AND workspace_id=$2 AND team_id=$3 AND purpose='application-oauth' AND revoked_at IS NULL`,
+      [id, scope.workspace.id, team],
+    )
+  }
   private async store(
     client: PoolClient,
     scope: TeamScope,
     input: { name: string; value: string; teamId?: string | null | undefined },
-    purpose: 'binding' | 'caller-webhook' | 'speech-recognition',
+    purpose: 'binding' | 'caller-webhook' | 'speech-recognition' | 'application-oauth',
   ) {
     if (input.teamId) await requireFormalTeam(client, scope, input.teamId)
     const id = randomUUID(),

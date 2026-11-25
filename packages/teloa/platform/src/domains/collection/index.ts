@@ -167,6 +167,7 @@ export const collectionPlugin = {
     businessSources: { required: true },
     businessRecords: { required: true },
     credentials: { required: true },
+    applicationOAuth: { required: true },
     teamResources: { required: true },
     http: { required: true },
     identity: { required: true },

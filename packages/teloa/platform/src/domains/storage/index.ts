@@ -5,23 +5,39 @@ import { migrate } from './migrations.ts'
 
 export class Database {
   readonly pool: pg.Pool
+  private independent?: pg.Pool
   private migrated = false
   private closing?: Promise<void>
   get ready() {
     return this.migrated
   }
-  constructor(connectionString: string) {
-    this.pool = new pg.Pool({ connectionString })
-    this.pool.on('error', (error) => {
+  constructor(private readonly connectionString: string) {
+    this.pool = this.createPool()
+  }
+  private createPool(max?: number) {
+    const pool = new pg.Pool({ connectionString: this.connectionString, ...(max ? { max } : {}) })
+    pool.on('error', (error) => {
       // pg removes the disconnected idle client. Requests report their own failures.
       console.error(
         'Teloa database connection lost',
         (error as NodeJS.ErrnoException).code ?? 'unknown',
       )
     })
+    return pool
   }
   async transaction<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect()
+    return this.runTransaction(this.pool, run)
+  }
+  /** Commit a rotating external credential independently of the business transaction holding a client. */
+  independentTransaction<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
+    this.independent ??= this.createPool(2)
+    return this.runTransaction(this.independent, run)
+  }
+  private async runTransaction<T>(
+    pool: pg.Pool,
+    run: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const client = await pool.connect()
     let discard = false
     try {
       await client.query('BEGIN')
@@ -62,7 +78,7 @@ export class Database {
   }
   close() {
     this.migrated = false
-    return (this.closing ??= this.pool.end())
+    return (this.closing ??= Promise.all([this.pool.end(), this.independent?.end()]).then(() => {}))
   }
 }
 

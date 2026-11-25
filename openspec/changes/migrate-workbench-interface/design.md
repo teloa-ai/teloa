@@ -58,4 +58,4 @@
 
 2026-11-25，S09 的独立网页识别服务按项目负责人当日决定启用 MiniMax 选项。原识别厂商选择、显式保存和凭据入口接平台，网页录音仍由用户主动开始。[确认范围](../integrate-community-backend/design.md#网页录音可选-minimax)
 
-2026-11-25，S04 的应用 OAuth 登录仍需明确授权服务器仅在团队 Node 的内网可达时如何续期。已询问项目负责人，建议由平台保管长期令牌并仅在平台可达时启用授权服务，另一种选择是允许指定 Node 参与续期。此处等待确认。[S04 范围](../../../docs/architecture/entrypoints/workbench-migration/settings.md#s04)
+2026-11-25，项目负责人已确认 S04 的登录和续期由平台完成。页面沿用原授权方式、回调地址和调用身份控件，接入范围与确认原文见[后端决定](../integrate-community-backend/design.md#r07-团队应用的-oauth-登录)。[S04 页面范围](../../../docs/architecture/entrypoints/workbench-migration/settings.md#s04)

@@ -54,6 +54,7 @@ import { resourceDraftsPlugin } from './domains/resource-drafts/index.ts'
 import { teamPresentationsPlugin } from './domains/team-presentations/index.ts'
 import { examplesPlugin } from './domains/team-examples/index.ts'
 import { credentialsPlugin } from './domains/credentials/index.ts'
+import { applicationOAuthPlugin } from './domains/application-oauth/index.ts'
 import { employeeApiPlugin } from './domains/employee-api/index.ts'
 import { taskResponsibilityPlugin } from './domains/task-responsibility/index.ts'
 import { teamAccessPlugin } from './domains/team-access/index.ts'
@@ -182,6 +183,11 @@ export async function createPlatform(options: {
     'team-access',
     teamAccessPlugin,
     options.nativeStateDirectory ? { nativeStateDirectory: options.nativeStateDirectory } : {},
+  )
+  install(
+    'application-oauth',
+    applicationOAuthPlugin,
+    options.publicOrigin ? { publicOrigin: options.publicOrigin } : {},
   )
   install('projects', projectsPlugin)
   install(

@@ -21,6 +21,7 @@ export const workActionsPlugin = {
     approvals: { required: true },
     businessRecords: { required: true },
     credentials: { required: true },
+    applicationOAuth: { required: true },
   },
   apply(ctx: Context, options: { key?: KeyObject }) {
     const service = new WorkActions(ctx)

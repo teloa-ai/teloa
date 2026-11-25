@@ -19,6 +19,7 @@
     "@teloa/sdk": "workspace:*",
     "@teloa/source-http": "workspace:*",
     "cordis": "3.18.1",
+    "oauth4webapi": "3.8.9",
     "pg": "8.23.0",
     "sharp": "0.35.5",
     "ws": "8.21.3",

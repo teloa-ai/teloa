@@ -28,6 +28,7 @@ import { SettingsLayout } from './SettingsLayout.tsx'
 const ComponentsPage = lazy(() =>
   import('./components/ComponentsPage.tsx').then((m) => ({ default: m.ComponentsPage })),
 )
+const ApplicationOAuthSettings = lazy(() => import('./applications/ApplicationOAuthSettings.tsx'))
 const ExtensionDirectory = lazy(() =>
   import('./extensions/MarketPluginInstallations.tsx').then((m) => ({
     default: m.MarketPluginInstallations,
@@ -246,6 +247,7 @@ export default function TeamSettings({
         },
         { id: 'employee-integrations', label: employeeIntegrationSettingsTitle(locale) },
         { id: 'accounts', label: t('credentialStore.form.accounts') },
+        { id: 'application-oauth', label: t('market.application.auth.oauth2') },
         {
           id: 'briefings',
           label: t('workspaceModel.briefing'),
@@ -292,6 +294,10 @@ export default function TeamSettings({
         </Suspense>
       ) : isOptionalConnectionSection(tab) ? (
         <ConnectionSettingsStatus section={tab} />
+      ) : tab === 'application-oauth' ? (
+        <Suspense fallback={null}>
+          <ApplicationOAuthSettings />
+        </Suspense>
       ) : tab === 'approval-delegations' ? (
         <ApprovalDelegationSettings />
       ) : tab === 'employee-integrations' ? (

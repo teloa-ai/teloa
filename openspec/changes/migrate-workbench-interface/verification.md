@@ -502,3 +502,7 @@ Firefox 在桌面和窄屏分别核对设备配对、语音设置和员工电脑
 ## B01 台账的关联记录
 
 巡检单可以关联一条或多条设备记录。设备改名后，巡检单仍能打开当时所见的版本。团队导入、来源补采和员工撤权的核验见[关联记录的四张对照图与操作回执](evidence/record-references.md)。
+
+### S04 团队应用登录
+
+从团队资源打开 OAuth 设置，核对授权范围、登记回调、登录、撤销并换用服务账号。[原组件、双视口截图与业务回执](../integrate-community-backend/verification/application-oauth.md)

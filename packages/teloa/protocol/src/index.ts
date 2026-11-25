@@ -392,3 +392,11 @@ export * from './models/local-inventory.ts'
 
 export { changeEntryGrant, type ChangeEntryGrant, type EntryGrant } from './records/entry-grants.ts'
 export * from './records/record-changes.ts'
+export {
+  applicationOAuthConfig,
+  oauthEndpoint,
+  startApplicationLogin,
+  type ApplicationOAuthConfig,
+  type ApplicationOAuthView,
+  type ApplicationOAuthIdentity,
+} from './teams/application-oauth.ts'

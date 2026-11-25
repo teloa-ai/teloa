@@ -3,6 +3,7 @@ import { marketPublication } from './market-publications.ts'
 import { marketTaxonomy } from './market-categories.ts'
 import { fixedSkillDirectory } from './local-skills.ts'
 import { mcpToolName } from './mcp.ts'
+import { applicationScopes } from './application-oauth.ts'
 import { materialContent, materialFormat } from '../materials/index.ts'
 import { dashboardTimeRange } from '../records/time-range.ts'
 
@@ -157,7 +158,7 @@ const tool = z.strictObject({
   action: z.enum(['read', 'write']),
   lookup: mcpToolName.optional(),
 })
-const binding = z.enum(['none', 'bearer', 'environment', 'local-account'])
+const binding = z.enum(['none', 'bearer', 'environment', 'local-account', 'oauth'])
 export const dataSourceMapping = z.strictObject({
   application: key,
   recordType: key,
@@ -209,11 +210,14 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
         transport: z.enum(['http', 'mcp', 'cli']),
         mcpTransport: z.enum(['streamable-http', 'stdio']).optional(),
         authentication: binding,
+        oauthScopes: applicationScopes.optional(),
         tools: z.array(tool).max(100),
       })
       .refine(
         (d) =>
           (d.transport === 'mcp' || d.mcpTransport === undefined) &&
+          (d.oauthScopes === undefined || d.authentication === 'oauth') &&
+          (d.authentication !== 'oauth' || (d.transport !== 'cli' && d.mcpTransport !== 'stdio')) &&
           (d.tools.length > 0 || (d.transport === 'mcp' && d.mcpTransport === 'streamable-http')) &&
           (d.transport === 'mcp' ||
             d.tools.every(

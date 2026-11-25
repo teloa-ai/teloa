@@ -23,6 +23,7 @@ export function mcpCredentialSource(
 ) {
   const auth = app.definition.authentication
   if (auth === 'none') return { mode: 'none' } as const
+  if (auth === 'oauth') return null
   const secret = settings.secret
   if (
     secret.mode === 'none' ||
@@ -135,11 +136,26 @@ export async function startCheck(
       'connection',
     )
     if (!target.nodeId) throw new HttpError(409, 'mcp_node_required')
+    const usable =
+      target.definition.definition.authentication === 'oauth'
+        ? 'url' in account.settings &&
+          !!account.settings.url &&
+          (await ctx.applicationOAuth.ready(
+            c,
+            {
+              team,
+              app,
+              connection: target.connectionId,
+              identity: target.connectionId,
+            },
+            account.settings.url,
+          ))
+        : !!mcpCredentialSource(target.definition, account.settings)
     const reason = !ctx.nodes?.online(target.nodeId)
       ? 'node_offline'
       : !ctx.nodes.supportsMcpDiscovery(target.nodeId)
         ? 'mcp_node_update_required'
-        : !mcpCredentialSource(target.definition, account.settings)
+        : !usable
           ? 'runtime_credential_missing'
           : null
     const saved =

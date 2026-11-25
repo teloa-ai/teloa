@@ -1,4 +1,5 @@
 import { businessChangesSchema } from './business-changes.ts'
+import { applicationOAuthSchema } from './application-oauth.ts'
 import { employeeRecordEntrySchema } from './employee-record-entry.ts'
 import { localBusinessRecordsSchema } from './local-business-records.ts'
 import { conversationPlansSchema } from './conversation-plans.ts'
@@ -999,6 +1000,7 @@ const migrations = [
   groupTaskSourcesSchema,
   skillProgramArtifactsSchema,
   speechRecognitionSchema,
+  applicationOAuthSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

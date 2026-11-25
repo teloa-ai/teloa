@@ -32,7 +32,7 @@ function applicationActions(resources: Adopted[]) {
       app &&
       appDef?.kind === 'application' &&
       ((appDef.definition.transport === 'http' &&
-        ['none', 'bearer'].includes(appDef.definition.authentication)) ||
+        ['none', 'bearer', 'oauth'].includes(appDef.definition.authentication)) ||
         (appDef.definition.transport === 'mcp' &&
           appDef.definition.mcpTransport !== 'stdio' &&
           appDef.definition.authentication !== 'local-account')) &&
@@ -130,7 +130,23 @@ export class WorkActions {
       binding.account_id,
       'account',
     )
-    if (remoteMcp && !mcpCredentialSource(definition, account.settings))
+    if (definition.kind === 'application' && definition.definition.authentication === 'oauth') {
+      if (
+        !('url' in connection.settings) ||
+        !connection.settings.url ||
+        !(await this.ctx.applicationOAuth.ready(
+          client,
+          {
+            team: task.teamId,
+            app: choice.app.id,
+            connection: binding.connection_id,
+            identity: binding.account_id,
+          },
+          connection.settings.url,
+        ))
+      )
+        throw new HttpError(409, 'oauth_login_required')
+    } else if (remoteMcp && !mcpCredentialSource(definition, account.settings))
       throw new HttpError(409, 'mcp_employee_credential_required')
     return {
       binding,

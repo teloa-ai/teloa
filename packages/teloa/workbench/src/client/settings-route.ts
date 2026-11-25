@@ -29,6 +29,7 @@ const sections = new Set([
   'approval-delegations',
   'employee-integrations',
   'accounts',
+  'application-oauth',
   'teloa-about',
   'teloa-market-categories',
 ])

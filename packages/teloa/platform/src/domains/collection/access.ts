@@ -27,8 +27,9 @@ export async function withSourceRequest<T>(
   const adopted = await ctx.teamResources.adopted(client, rule.teamId)
   const source = adopted.find((r) => r.id === rule.definitionId)?.resource
   const reference = source?.dependencies.find((d) => d.name === mapping.application)?.resource
-  const app =
-    reference && adopted.find((r) => versionKey(r.resource) === versionKey(reference))?.resource
+  const adoptedApp =
+    reference && adopted.find((r) => versionKey(r.resource) === versionKey(reference))
+  const app = adoptedApp?.resource
   if (
     app?.kind !== 'application' ||
     app.definition.transport !== 'http' ||
@@ -39,6 +40,19 @@ export async function withSourceRequest<T>(
   const input = { endpoint: connection.settings.url, cursor: rule.cursor, mapping }
   if (app.definition.authentication === 'none')
     return perform({ ...input, authentication: { kind: 'none' } })
+  if (app.definition.authentication === 'oauth' && adoptedApp) {
+    const value = await ctx.applicationOAuth.access(
+      owner,
+      {
+        team: rule.teamId,
+        app: adoptedApp.id,
+        connection: connection.id,
+        identity: collector.id,
+      },
+      input.endpoint,
+    )
+    return perform({ ...input, authentication: { kind: 'bearer', value } })
+  }
   if (app.definition.authentication !== 'bearer')
     throw new HttpError(409, 'unsupported_source_authentication')
   const selected = [collector.settings.secret, connection.settings.secret].filter(

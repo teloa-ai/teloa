@@ -84,6 +84,19 @@ async function fromNode(
       })
       return { sealed, proof: requestProof(signingKey, id, 'RESPONSE', path, sha256(sealed)) }
     }
+    if (target.definition.definition.authentication === 'oauth') {
+      const value = await ctx.applicationOAuth.access(
+        owner,
+        {
+          team: job.team_id,
+          app: job.application_id,
+          connection: job.connection_id,
+          identity: job.connection_id,
+        },
+        account.settings.url,
+      )
+      return seal({ kind: 'bearer', value })
+    }
     const secret = mcpCredentialSource(target.definition, account.settings)
     if (!secret) throw new HttpError(409, 'mcp_connection_credential_required')
     if (secret.mode === 'none') return seal({ kind: 'none' })
@@ -101,6 +114,7 @@ export const mcpToolsPlugin = {
     identity: { required: true },
     teamAccess: { required: true },
     credentials: { required: true },
+    applicationOAuth: { required: true },
     nodes: { required: false },
   },
   apply(ctx: Context, options: { key?: KeyObject }) {

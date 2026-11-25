@@ -36,7 +36,8 @@ export function CustomMcpAppEntry({
     [title, setTitle] = useState(''),
     [version, setVersion] = useState('1.0.0'),
     [description, setDescription] = useState(''),
-    [authentication, setAuthentication] = useState<'none' | 'bearer'>('none')
+    [scopes, setScopes] = useState(''),
+    [authentication, setAuthentication] = useState<'none' | 'bearer' | 'oauth'>('none')
   const [review, setReview] = useState<{
       input: PreparationInput
       view: TeamPreview
@@ -75,7 +76,15 @@ export function CustomMcpAppEntry({
       title,
       description: description.trim() || title,
       dependencies: [],
-      definition: { transport: 'mcp', mcpTransport: 'streamable-http', authentication, tools: [] },
+      definition: {
+        transport: 'mcp',
+        mcpTransport: 'streamable-http',
+        authentication,
+        ...(authentication === 'oauth'
+          ? { oauthScopes: scopes.trim().split(/\s+/).filter(Boolean) }
+          : {}),
+        tools: [],
+      },
     }
     const ref = { kind: resource.kind, source: resource.source, key, version }
     const document = JSON.stringify({
@@ -138,7 +147,12 @@ export function CustomMcpAppEntry({
             {review.resource.title} · {review.resource.version}
           </p>
           <p>{review.resource.description}</p>
-          <p>MCP · Streamable HTTP · {t('market.application.auth.' + authentication)}</p>
+          <p>
+            MCP · Streamable HTTP ·{' '}
+            {t(
+              'market.application.auth.' + (authentication === 'oauth' ? 'oauth2' : authentication),
+            )}
+          </p>
           <code>{review.view.digest}</code>
           {review.view.conflicts.length > 0 && <p role="alert">{t('mcp.setup.conflict')}</p>}
           <div className={buttons.actions}>
@@ -226,12 +240,23 @@ export function CustomMcpAppEntry({
               <select
                 aria-label={t('market.application.authentication')}
                 value={authentication}
-                onChange={(e) => setAuthentication(e.target.value === 'bearer' ? 'bearer' : 'none')}
+                onChange={(e) => setAuthentication(e.target.value as typeof authentication)}
               >
                 <option value="none">{t('market.application.auth.none')}</option>
                 <option value="bearer">{t('market.application.auth.bearer')}</option>
+                <option value="oauth">{t('market.application.auth.oauth2')}</option>
               </select>
             </label>
+            {authentication === 'oauth' && (
+              <label>
+                {t('market.application.scopes')}
+                <input
+                  value={scopes}
+                  maxLength={1024}
+                  onChange={(e) => setScopes(e.target.value)}
+                />
+              </label>
+            )}
           </fieldset>
           <div className={buttons.actions}>
             <button
