@@ -14,3 +14,5 @@
 运行 `node --test --test-concurrency=2 tests/community/{plan-handoffs,plan-schedule-summary,team-directory,team-roster,work-directory,workspace-search}.test.mjs`，6 个文件的 14 项通过。相邻用例同时覆盖团队名册的筛选、全局搜索的返回和撤回访问后的重新读取。
 
 在后续回归中，数据库已暂停任务，但重新载入发生在浏览器收到完整回执之前。此时页面按设计显示「核对未完成请求」。用中途截断的 HTTP 响应复验，重新载入本身未提交请求，本人点击核对后仍用原编号和原原因，数据库只有一条暂停记录。本人收回完整回执后再次刷新，可以直接「继续任务」。同组 6 个文件再次联跑，15/15 通过。[任务目录回执](../../../../tests/community/work-directory.test.mjs)
+
+本人按住「加载更多」后，当前页可能因窗口重新获得焦点而刷新。Firefox 在真实按下和松开之间暂缓首页响应，复现了点击丢失。修正后，松开按钮会记住所需的行数，首页返回前没有请求第二页；收到首页后才用该页的游标取回第 51 项。切换筛选后的旧游标也经过核对。[分页与返回测试](../../../../tests/community/work-directory.test.mjs)

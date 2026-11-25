@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sha256 } from '../../../packages/teloa/protocol/lib/node/index.js'
 import { until } from '../compose-project.mjs'
+import { pressMouseOn } from '../pointer-fixture.mjs'
 
 const requestEvidence = '请补充本轮的合成值班记录。'
 export function followUpAnswer(context) {
@@ -53,21 +54,20 @@ export async function verifyEmployeeFollowUp({ json, team, parent, page, base, f
   const resume = detail.getByRole('button', { name: '继续任务', exact: true })
   const form = detail.locator('form').filter({ has: page.getByRole('textbox', { name: /原因/ }) })
   // Opening a form above the run while the mouse is stationary moves its button.
-  await execution.hover()
-  await page.mouse.down()
+  const pressed = await pressMouseOn(page, execution)
   await resume.press('Enter')
   await form.waitFor()
-  await page.mouse.up()
-  assert.equal(
-    await execution.getAttribute('aria-expanded'),
-    'true',
-    'the pressed execution opens after a layout change',
+  await until(
+    () => execution.boundingBox(),
+    (bounds) => bounds && Math.abs(bounds.y - pressed.top) > 1,
+    'execution entry moved when the resume form opened',
   )
+  await page.mouse.up()
   await detail.getByText(requestEvidence, { exact: true }).waitFor()
+  assert.equal(await execution.getAttribute('aria-expanded'), 'true')
   await execution.press('Enter')
   assert.equal(await execution.getAttribute('aria-expanded'), 'false')
-  await execution.hover()
-  await page.mouse.down()
+  await pressMouseOn(page, execution)
   await page.mouse.move(1, 1)
   await page.mouse.up()
   assert.equal(await execution.getAttribute('aria-expanded'), 'false')

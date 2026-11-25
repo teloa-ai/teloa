@@ -324,8 +324,15 @@ test(
     })
     const page = await context.newPage()
     const sockets = []
+    const writes = []
     page.on('websocket', (socket) => {
-      if (new URL(socket.url()).pathname.endsWith('/workbench/terminal')) sockets.push(socket)
+      if (!new URL(socket.url()).pathname.endsWith('/workbench/terminal')) return
+      sockets.push(socket)
+      socket.on('framesent', ({ payload }) => {
+        if (typeof payload !== 'string') return
+        const frame = JSON.parse(payload)
+        if (frame.type === 'write') writes.push(frame.text)
+      })
     })
     await page.goto(f.base + '/#conversation=' + f.conversation.id)
     await page.locator('[data-composer-input]').fill('Show the font sample')
@@ -372,10 +379,13 @@ test(
     assert.match((await value(block)).family, /^monospace/)
     assert.match((await value(paragraph)).family, /^serif/)
     const input = page.getByRole('textbox', { name: '终端输入' })
+    const command = "printf 'font-%s\\n' retained"
+    const start = writes.length
     await input.focus()
-    await page.keyboard.insertText("printf 'font-%s\\n' retained")
-    await page.keyboard.press('Enter')
+    await input.pressSequentially(command)
+    await input.press('Enter')
     await rows.getByText('font-retained', { exact: true }).first().waitFor()
+    assert.equal(writes.slice(start).join(''), command + '\r')
     assert.equal(await screen.getAttribute('data-sidebar-terminal'), terminalId)
     assert.equal(sockets.length, 1)
   },

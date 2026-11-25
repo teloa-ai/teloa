@@ -315,7 +315,7 @@ export default function WorkDirectoryPage({
               shown={rows.length}
               total={page.total}
               more={!!page.next}
-              busy={!fresh || loadingMore}
+              busy={loadingMore}
               showMore={() =>
                 setExpanded({ list: route.list, rows: Math.min(rows.length + 50, page.total) })
               }

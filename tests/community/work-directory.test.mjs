@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
-import { clickDuringUpdate } from './pointer-fixture.mjs'
+import { clickDuringUpdate, pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import {
   recordTeam,
@@ -376,9 +376,30 @@ test(
         release.resolve()
       }
     }
-    await interruptNextPage(() =>
-      directoryView.getByRole('button', { name: '再显示 50 项' }).click(),
-    )
+    await interruptNextPage(async () => {
+      const button = directoryView.getByRole('button', { name: '再显示 50 项' })
+      await pressMouseOn(page, button)
+      const reading = Promise.withResolvers(),
+        release = Promise.withResolvers()
+      await page.route(
+        (url) => readPage(url) && !url.searchParams.has('cursor'),
+        async (route) => {
+          reading.resolve()
+          await release.promise
+          await route.continue().catch(() => {})
+        },
+        { times: 1 },
+      )
+      try {
+        await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await reading.promise
+        assert.ok(await button.isEnabled())
+        await page.mouse.up()
+        assert.equal(attempts, 0)
+      } finally {
+        release.resolve()
+      }
+    })
     await entries.nth(50).waitFor()
     assert.ok(attempts >= 2)
     const lastId = await entries.nth(50).getAttribute('data-teloa-entry')

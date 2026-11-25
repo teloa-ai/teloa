@@ -193,3 +193,7 @@ node tests/community/example/release.mjs \
 在 `9036b202` 的独立回归中，Docker 已接受停止请求，紧接着删除同一测试容器时仍返回 409。该用例已记录失败，但其进程仍持有监听套接字；仅终止该用例进程后，原回归继续。测试夹具现在给 PostgreSQL 五秒正常退出，只对删除时仍在运行的冲突做有限重试。容器已移除可直接结束，其他冲突及连续三次失败按原错误报告。[夹具](../../../../tests/community/protocol-fixture.mjs) · [退出、已移除和失败分支](../../../../tests/community/fixture-cleanup.test.mjs)
 
 故障注入 1/1 通过。真实 PostgreSQL、Temporal、两个配对 Node 和浏览器的委托审批用例单独重跑 1/1 通过，原来的来源限制仍生效。排查时另有一次单项运行在等待第二来源的员工申请时超时；后续两次诊断运行通过。这个超时与 Docker 清理错误单独记录。[委托审批验收](../../../../tests/community/delegated-approvals.test.mjs)
+
+## `9036b202` 的社区回归
+
+在独立工作树运行 `pnpm test:community`，282 项中 276 项通过，6 项失败，取消和跳过均为 0，耗时 32 分 29 秒。六项分别核对了产品行为、浏览器输入和测试容器的退出。[各项结果与复验](community-run-9036b202.md)
