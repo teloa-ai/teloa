@@ -41,16 +41,28 @@ export function MemoryEditor({
       { kind: 'message' | 'material' }
     > | null>(null)
   const [pages, setPages] = useState<(string | null)[]>([null])
+  const [materialScope, setMaterialScope] = useState<'project' | 'team'>(
+    scope.kind === 'project' ? 'project' : 'team',
+  )
   const [base, setBase] = useState(draft.current?.base ?? entry?.version ?? 0)
   const reader = readers.find((r) => r.id === readerId)
+  const project = materialScope === 'project' && scope.kind === 'project' ? scope.id : null
+  const materialKey = (m: FixedMaterialRef) =>
+    project ? m.documentId + ':' + m.version + ':' + m.digest : m.documentId
   const choices = useBusinessRead<{
     items: (FixedMaterialRef & { title: string })[]
     next: string | null
   }>(
     kind === 'material' && reader
-      ? scopePath('/api/teams/' + reader.teamId + '/materials', reader.id, {
-          before: pages.at(-1) ?? null,
-        })
+      ? scopePath(
+          project
+            ? '/api/projects/' + project + '/materials'
+            : '/api/teams/' + reader.teamId + '/materials',
+          reader.id,
+          {
+            [project ? 'cursor' : 'before']: pages.at(-1) ?? null,
+          },
+        )
       : null,
     revision,
   )
@@ -247,14 +259,30 @@ export function MemoryEditor({
                     </select>
                   </label>
                 )}
+                {scope.kind === 'project' && (
+                  <label>
+                    {t('memory.materialScope')}
+                    <select
+                      value={materialScope}
+                      onChange={(event) => {
+                        setMaterialScope(event.target.value === 'team' ? 'team' : 'project')
+                        setSelectedSource(null)
+                        setPages([null])
+                      }}
+                    >
+                      <option value="project">{t('memory.projectMaterials')}</option>
+                      <option value="team">{t('memory.teamMaterials')}</option>
+                    </select>
+                  </label>
+                )}
                 <label>
                   {t('material.selectReference')}
                   <select
                     aria-label={t('material.selectReference')}
-                    value={source?.kind === 'material' ? source.documentId : ''}
+                    value={source?.kind === 'material' ? materialKey(source) : ''}
                     onChange={(e) => {
                       const material = choices.data?.items.find(
-                        (m) => m.documentId === e.target.value,
+                        (m) => materialKey(m) === e.target.value,
                       )
                       setSelectedSource(
                         material
@@ -270,12 +298,17 @@ export function MemoryEditor({
                   >
                     <option value="">—</option>
                     {choices.data?.items.map((m) => (
-                      <option key={m.documentId} value={m.documentId}>
+                      <option key={materialKey(m)} value={materialKey(m)}>
                         {m.title} · v{m.version} · {m.digest.slice(0, 8)}
                       </option>
                     ))}
                   </select>
                 </label>
+                {choices.error && (
+                  <p role="alert">
+                    {t('business.records.readError')} · {choices.error}
+                  </p>
+                )}
                 {pages.length > 1 && (
                   <button type="button" onClick={() => turnPage()}>
                     {t('library.back')}

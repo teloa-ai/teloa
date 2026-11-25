@@ -8,7 +8,8 @@ import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { useSurfacePress } from '../use-surface-press.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { MemoryEditor, type MemoryReader, type EditDraft } from './MemoryEditor.tsx'
-import css from '../TeamPage.module.css'
+import { MemoryEntry } from './MemoryEntry.tsx'
+import projectCss from '../projects/ProjectContextPanel.module.css'
 
 const extractionStatus = {
   queued: 'status.waiting',
@@ -26,11 +27,13 @@ export function MemoryPanel({
   onSessionRefresh,
   scope,
   readers = [],
+  archived = false,
 }: {
   owner: DirectoryOwner
   onSessionRefresh: () => void
   scope: MemoryScope
   readers?: MemoryReader[]
+  archived?: boolean
 }) {
   const { t } = useI18n(),
     { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
@@ -40,10 +43,21 @@ export function MemoryPanel({
       ? 'memory.private'
       : scope.kind === 'employee'
         ? 'memory.employee'
-        : 'memory.project',
+        : 'memory.saved',
   )
   const [q, setQ] = useState(''),
     [pages, setPages] = useState<(string | null)[]>([null])
+  // Keep only the open row IDs while the list rechecks the reader and its sources.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  function toggle(id: string, open: boolean) {
+    setExpanded((current) => {
+      if (current.has(id) === open) return current
+      const next = new Set(current)
+      if (open) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
   const [editor, setEditor] = useState<string | null>(null),
     [inspect, setInspect] = useState<SourceSelection | null>(null),
     [withdraw, setWithdraw] = useState<string | null>(null)
@@ -68,11 +82,11 @@ export function MemoryPanel({
   }
   // Keep an editor draft while an authorized correction is in progress. Hide it during every live access check.
   useEffect(() => {
-    if (editor && editor !== 'new' && list.data && !editRecord) {
+    if (editor && (archived || (editor !== 'new' && list.data && !editRecord))) {
       setEditor(null)
       draft.current = null
     }
-  }, [editor, list.data, editRecord])
+  }, [editor, list.data, editRecord, archived])
   useEffect(() => {
     if (list.data && inspect && !openRecord) setInspect(null)
   }, [inspect, list.data, openRecord])
@@ -80,16 +94,22 @@ export function MemoryPanel({
     if (list.data && withdraw && !withdrawRecord) setWithdraw(null)
   }, [withdraw, list.data, withdrawRecord])
   return (
-    <section {...press.surface} aria-label={title}>
+    <section
+      {...press.surface}
+      aria-label={title}
+      className={scope.kind === 'project' ? projectCss.contextSection : undefined}
+    >
       <header>
         <h3>{title}</h3>
-        <button
-          type="button"
-          onPointerDown={(event) => press.begin(event, addMemory)}
-          onClick={addMemory}
-        >
-          {t('memory.add')}
-        </button>
+        {!archived && (
+          <button
+            type="button"
+            onPointerDown={(event) => press.begin(event, addMemory)}
+            onClick={addMemory}
+          >
+            {t('memory.add')}
+          </button>
+        )}
       </header>
       {extraction && (
         <p role="status">
@@ -103,43 +123,51 @@ export function MemoryPanel({
             : job.error || '…'}
         </p>
       )}
-      <input
-        type="search"
-        aria-label={t('memory.search')}
-        placeholder={t('memory.search')}
-        value={q}
-        maxLength={240}
-        onChange={(e) => {
-          setQ(e.target.value)
-          setPages([null])
-        }}
-      />
+      {(scope.kind !== 'project' || !!q || !!list.data?.items.length || pages.length > 1) && (
+        <input
+          type="search"
+          aria-label={t('memory.search')}
+          placeholder={t('memory.search')}
+          value={q}
+          maxLength={240}
+          onChange={(e) => {
+            setQ(e.target.value)
+            setPages([null])
+          }}
+        />
+      )}
       {list.data ? (
         <>
           {list.data.items.map((entry) => (
-            <article key={entry.id} className={css.memory}>
-              <header>
-                <strong>{entry.title}</strong>
-                <span>v{entry.version}</span>
-              </header>
-              <p>{entry.body}</p>
+            <MemoryEntry
+              key={entry.id}
+              entry={entry}
+              expanded={expanded.has(entry.id)}
+              toggle={toggle}
+            >
               <button
                 onClick={() => setInspect({ id: entry.id, version: entry.version, source: null })}
               >
                 {t('memory.source')}
               </button>
-              <button
-                onClick={() => {
-                  draft.current = null
-                  setEditor(entry.id)
-                }}
-              >
-                {t('memory.correct')}
-              </button>
+              {!archived && (
+                <button
+                  onClick={() => {
+                    draft.current = null
+                    setEditor(entry.id)
+                  }}
+                >
+                  {t('memory.correct')}
+                </button>
+              )}
               <button onClick={() => setWithdraw(entry.id)}>{t('memory.withdraw')}</button>
-            </article>
+            </MemoryEntry>
           ))}
-          {!list.data.items.length && <p>{t('memory.empty')}</p>}
+          {!list.data.items.length && (
+            <p className={scope.kind === 'project' ? projectCss.hint : undefined}>
+              {t(scope.kind === 'project' && !q ? 'project.context.empty' : 'memory.empty')}
+            </p>
+          )}
           {pages.length > 1 && (
             <button onClick={() => setPages((p) => p.slice(0, -1))}>{t('library.back')}</button>
           )}
@@ -152,7 +180,7 @@ export function MemoryPanel({
       ) : (
         <RequestStatus error={list.error} />
       )}
-      {(editor === 'new' || editRecord) && (
+      {!archived && (editor === 'new' || editRecord) && (
         <MemoryEditor
           onExtraction={(id) => {
             setEditor(null)

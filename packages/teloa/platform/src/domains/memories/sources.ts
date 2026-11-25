@@ -10,6 +10,23 @@ export type Reader = { employee: string; team: string }
 export function subjectId(owner: TeamScope, scope: MemoryScope) {
   return scope.kind === 'private' ? owner.userId : scope.id
 }
+async function projectScope(c: PoolClient, owner: TeamScope, project: string, writing: boolean) {
+  const row = (
+    await c.query<{ state: string }>(
+      'SELECT state FROM projects WHERE id=$1 AND workspace_id=$2 AND owner_id=$3 FOR SHARE',
+      [project, owner.workspace.id, owner.userId],
+    )
+  ).rows[0]
+  if (!row) throw new HttpError(404, 'memory_scope_unavailable')
+  if (writing && row.state === 'archived') throw new HttpError(409, 'project_archived')
+}
+export async function requireWritableMemoryScope(
+  c: PoolClient,
+  owner: TeamScope,
+  scope: MemoryScope,
+) {
+  if (scope.kind === 'project') await projectScope(c, owner, scope.id, true)
+}
 export async function employeeReader(c: PoolClient, owner: TeamScope, id: string): Promise<Reader> {
   const { rows } = await c.query<Reader>(
     `SELECT e.id AS employee,e.team_id AS team FROM team_employees e JOIN visible_teams t ON e.team_id=t.id AND NOT t.is_example
@@ -38,10 +55,12 @@ export async function scopeReader(
       await ctx.projectAssignments.requireMember(c, owner, scope.id, employee)
     return employeeReader(c, owner, employee)
   }
+  if (scope.kind === 'project') {
+    await projectScope(c, owner, scope.id, false)
+    return null
+  }
   const query =
-    scope.kind === 'project'
-      ? 'SELECT p.id FROM projects p WHERE p.id=$1 AND p.workspace_id=$2 AND p.owner_id=$3 FOR SHARE'
-      : 'SELECT e.id FROM team_employees e JOIN visible_teams t ON t.id=e.team_id JOIN workspaces w ON w.id=t.workspace_id WHERE e.id=$1 AND w.id=$2 AND w.owner_id=$3 AND NOT t.is_example FOR SHARE OF e'
+    'SELECT e.id FROM team_employees e JOIN visible_teams t ON t.id=e.team_id JOIN workspaces w ON w.id=t.workspace_id WHERE e.id=$1 AND w.id=$2 AND w.owner_id=$3 AND NOT t.is_example FOR SHARE OF e'
   if (!(await c.query(query, [scope.id, owner.workspace.id, owner.userId])).rowCount)
     throw new HttpError(404, 'memory_scope_unavailable')
   return null

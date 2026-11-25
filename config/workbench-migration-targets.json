@@ -129,6 +129,8 @@
     "projects/ProjectsPage.tsx",
     "projects/ProjectBackgroundPanel.tsx",
     "projects/ProjectRules.tsx",
+    "memory/MemoryEntry.tsx",
+    "memory/MemoryPanel.tsx",
     "projects/ProjectConversations.tsx",
     "projects/ProjectMaterials.tsx",
     "projects/ProjectTasks.tsx",

@@ -1,6 +1,6 @@
 export const PROJECT_WORKSPACE_MESSAGE_ROWS = [
   [
-    'project.rules.active',
+    'project.context.active',
     '可用',
     '可用',
     'Active',

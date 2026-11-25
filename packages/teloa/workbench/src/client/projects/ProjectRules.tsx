@@ -281,7 +281,7 @@ export function ProjectRules({
                 <strong>{rule.topic}</strong>
                 <small>
                   v{rule.version} ·{' '}
-                  {t(rule.body === null ? 'common.withdrawn' : 'project.rules.active')}
+                  {t(rule.body === null ? 'common.withdrawn' : 'project.context.active')}
                 </small>
                 <ChevronDown size={14} aria-hidden />
               </summary>

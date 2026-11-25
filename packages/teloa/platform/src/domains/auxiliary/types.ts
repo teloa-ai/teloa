@@ -12,7 +12,12 @@ export interface Sources {
 export type Subject = Record<string, unknown>
 export interface AuxiliaryUse {
   /** Reopen the fixed sources under their current permissions before every send and publication. */
-  prepare(c: PoolClient, owner: TeamScope, subject: Subject): Promise<Sources>
+  prepare(
+    c: PoolClient,
+    owner: TeamScope,
+    subject: Subject,
+    mode: 'read' | 'write',
+  ): Promise<Sources>
   publish(
     c: PoolClient,
     owner: TeamScope,

@@ -109,7 +109,15 @@ export default function ProjectsPage({
               scope={scope}
               revision={revision}
               refresh={refresh}
-            />
+            >
+              <MemoryPanel
+                owner={owner}
+                onSessionRefresh={onSessionRefresh}
+                scope={{ kind: 'project', id: project.id }}
+                readers={project.members.filter((m) => m.status === 'active')}
+                archived={project.state === 'archived'}
+              />
+            </ProjectBackgroundPanel>
             {project.state === 'archived' ? (
               <button
                 type="button"
@@ -204,13 +212,6 @@ export default function ProjectsPage({
                     </li>
                   ))}
                 </ul>
-                <MemoryPanel
-                  key={'memory:' + project.id}
-                  owner={owner}
-                  onSessionRefresh={onSessionRefresh}
-                  scope={{ kind: 'project', id: project.id }}
-                  readers={project.members.filter((m) => m.status === 'active')}
-                />
                 <ProjectMaterials
                   key={'materials:' + project.id}
                   project={project}

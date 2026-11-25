@@ -12,7 +12,14 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
-import { subjectId, scopeReader, visibleEvidence, sourceText, type Reader } from './sources.ts'
+import {
+  subjectId,
+  scopeReader,
+  requireWritableMemoryScope,
+  visibleEvidence,
+  sourceText,
+  type Reader,
+} from './sources.ts'
 
 type Entry = { id: string; head: number; withdrawn: boolean; contributor: string | null }
 type Edition = Omit<MemoryVersion, 'scope'> & { contributor: string | null }
@@ -64,7 +71,9 @@ export class MemoryStore {
     scope: MemoryScope,
     contributor: string | null,
     sources: MemorySource[],
+    mode: 'read' | 'write',
   ) {
+    if (mode === 'write') await requireWritableMemoryScope(c, owner, scope)
     if (
       sources.some((s) => s.kind === 'owner') ||
       (scope.kind === 'private' && contributor !== null) ||
@@ -139,6 +148,7 @@ export class MemoryStore {
     )
       throw new HttpError(422, 'invalid_memory_source')
     return this.request(c, owner, input.requestId, { scope, input, origin }, async () => {
+      await requireWritableMemoryScope(c, owner, scope)
       await visibleEvidence(this.ctx, c, owner, scope, input.evidence, contributor, null, true)
       const id = randomUUID()
       await c.query(
@@ -158,6 +168,7 @@ export class MemoryStore {
   ) {
     await scopeReader(this.ctx, c, owner, scope, null)
     return this.request(c, owner, input.requestId, { scope, id, input }, async () => {
+      if (input.action === 'correct') await requireWritableMemoryScope(c, owner, scope)
       const e = (
         await c.query<Entry>(
           'SELECT id,head,withdrawn,contributor_id AS contributor FROM memory_entries WHERE id=$1 AND workspace_id=$2 AND owner_id=$3 AND kind=$4 AND subject_id=$5 FOR UPDATE',

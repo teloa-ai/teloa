@@ -25,9 +25,16 @@ const output = z
   .nullable()
 function memoryUse(ctx: Context): AuxiliaryUse {
   return {
-    async prepare(c, owner, subject) {
+    async prepare(c, owner, subject, mode) {
       const s = selection.parse(subject),
-        result = await ctx.memories.extractionSources(c, owner, s.scope, s.contributorId, s.sources)
+        result = await ctx.memories.extractionSources(
+          c,
+          owner,
+          s.scope,
+          s.contributorId,
+          s.sources,
+          mode,
+        )
       const ref = s.sources[0]!,
         detail: { taskId?: string; planId?: string; conversationId?: string } = {}
       if (s.trigger === 'accepted-report') {

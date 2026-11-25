@@ -63,7 +63,7 @@ export class AuxiliaryModels {
       )
     ).rows[0]
     if (old && old.signature !== signature) throw new HttpError(409, 'auxiliary_request_changed')
-    await this.use(purpose).prepare(c, owner, subject)
+    await this.use(purpose).prepare(c, owner, subject, old ? 'read' : 'write')
     if (old) {
       const { id, status, reason } = old
       return { id, purpose, status, reason }
@@ -103,7 +103,7 @@ export class AuxiliaryModels {
     ).rows[0]
     if (!row || (allowed && !allowed(row.subject)))
       throw new HttpError(404, 'auxiliary_job_unavailable')
-    await this.use(expectedPurpose).prepare(c, owner, row.subject)
+    await this.use(expectedPurpose).prepare(c, owner, row.subject, 'read')
     return { id: row.id, purpose: row.purpose, status: row.status, reason: row.reason }
   }
   private async claim(c: PoolClient): Promise<Dispatch | null> {
@@ -118,7 +118,7 @@ export class AuxiliaryModels {
     const owner = ownerOf(job)
     await c.query('SAVEPOINT prepare_auxiliary')
     try {
-      const sources = await this.use(job.purpose).prepare(c, owner, job.subject)
+      const sources = await this.use(job.purpose).prepare(c, owner, job.subject, 'write')
       const model = await this.ctx.workspaceModels.resolve(c, owner, job.model_id)
       if (model.secret.mode === 'environment')
         throw new HttpError(409, 'model_credential_only_on_node')
@@ -217,7 +217,7 @@ export class AuxiliaryModels {
       await c.query('SAVEPOINT publish_auxiliary')
       try {
         const use = this.use(job.purpose),
-          sources = await use.prepare(c, owner, job.subject)
+          sources = await use.prepare(c, owner, job.subject, 'write')
         if (sha256(canonicalJson(sources)) !== attempt.source_digest)
           throw new HttpError(409, 'model_sources_changed')
         await use.publish(c, owner, job.subject, job.id, answer.text)

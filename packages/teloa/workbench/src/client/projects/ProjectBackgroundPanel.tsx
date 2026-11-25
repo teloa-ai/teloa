@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BookOpen } from 'lucide-react'
 import { z } from 'zod'
 import type { ProjectBackground, ProjectDetail } from '@teloa/protocol'
@@ -23,11 +23,13 @@ export function ProjectBackgroundPanel({
   scope,
   revision,
   refresh,
+  children,
 }: {
   project: ProjectDetail
   scope: string
   revision: number
   refresh: () => void
+  children: ReactNode
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -222,6 +224,7 @@ export function ProjectBackgroundPanel({
                   briefEditing={!!storage.pending}
                   onEditing={setEditingRule}
                 />
+                {children}
               </>
             )}
           </div>
