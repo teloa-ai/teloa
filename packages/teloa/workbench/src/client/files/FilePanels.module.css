@@ -51,8 +51,7 @@
 }
 .strip button,
 .fileHeader button,
-.fileHeader a,
-.preview nav button {
+.fileHeader a {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -64,8 +63,7 @@
   cursor: pointer;
 }
 .strip button:hover,
-.strip button[aria-selected='true'],
-.preview nav button[aria-pressed='true'] {
+.strip button[aria-selected='true'] {
   background: var(--teloa-hover);
 }
 .panel :focus-visible {
@@ -107,15 +105,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.preview nav,
+.filePath {
+  display: flex;
+  align-items: baseline;
+}
+.filePath > span:first-child {
+  flex-shrink: 0;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .preview article,
-.preview pre {
+.preview pre[data-file-plain] {
   margin: 12px 16px;
 }
-.preview pre {
+.preview pre[data-file-plain] {
   font-family: var(--teloa-font-mono, monospace);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.preview[data-file-wrap='false'] pre[data-file-plain] {
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
 }
 .preview img,
 .preview audio,

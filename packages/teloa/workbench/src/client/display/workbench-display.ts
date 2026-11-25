@@ -5,6 +5,7 @@ import type { DirectoryOwner } from '../work/directory-data.ts'
 import { useOwnerSetting } from '../profile/use-owner-profile.ts'
 import './base.css'
 import './gradient-shadow-text.css'
+import './shiki.css'
 
 export const displayPath = '/api/settings/display'
 export const useWorkbenchDisplay = (owner: DirectoryOwner | undefined) =>

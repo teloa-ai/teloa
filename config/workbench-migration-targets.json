@@ -59,7 +59,12 @@
     "artifacts/ArtifactPanel.tsx"
   ],
   "C04": ["conversation/HomeComposerContext.tsx", "environments/DeviceLocations.tsx"],
-  "C05": ["files/FilePanels.tsx", "files/WorkingFilePreview.tsx", "terminals/TerminalBody.tsx"],
+  "C05": [
+    "files/FilePanels.tsx",
+    "files/WorkingFilePreview.tsx",
+    "files/CodeBody.tsx",
+    "terminals/TerminalBody.tsx"
+  ],
   "C06": ["companion/AssistantMiniChat.tsx", "side-chats/SideConversations.tsx"],
   "C07": [
     "groups/DiscussionGroups.tsx",

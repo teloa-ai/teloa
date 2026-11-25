@@ -16,6 +16,8 @@ import css from './CodeBlock.module.css'
 export interface CodeBlockProps {
   /** The source text, rendered verbatim (trailing newline trimmed for display). */
   code: string
+  /** A file preview can supply its original text, including the exact line endings. */
+  copyText?: string | undefined
   /** Grammar hint (markdown fence info string or a fixed caller id); unknown = plain. */
   lang?: string | undefined
   /**
@@ -77,6 +79,7 @@ function renderLine(line: readonly HighlightSpan[], index: number): ReactNode {
 
 export function CodeBlock({
   code,
+  copyText,
   lang,
   streaming,
   className,
@@ -193,7 +196,7 @@ export function CodeBlock({
     if (copied) return
     /* v8 ignore next -- both arms always mount a <pre>; trimmed is the
        typed fallback if the DOM shape ever diverges. */
-    const text = rootRef.current?.querySelector('pre')?.textContent ?? trimmed
+    const text = copyText ?? rootRef.current?.querySelector('pre')?.textContent ?? trimmed
     void writeClipboard(text).then((ok) => {
       if (!ok) return
       setCopied(true)
@@ -201,7 +204,7 @@ export function CodeBlock({
         setCopied(false)
       }, 1000)
     })
-  }, [copied, trimmed])
+  }, [copied, copyText, trimmed])
 
   // shiki's HTML output is a static span tree it generated from `code` (no
   // user HTML passes through), the sanctioned innerHTML consumption path per

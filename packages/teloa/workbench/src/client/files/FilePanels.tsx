@@ -94,6 +94,7 @@ export default function FilePanels({
       name: chosen.profile?.name ?? chosen.id,
       path: entry.path,
       title: entry.name,
+      display: { viewer: null, wrap: true },
     }
     setTabs((before) => [...before, tab])
     setActive(tab)
@@ -302,7 +303,15 @@ export default function FilePanels({
               />
             </Suspense>
           ) : active ? (
-            <WorkingFilePreview key={active.environment + ':' + active.path} file={active} />
+            <WorkingFilePreview
+              key={active.environment + ':' + active.path}
+              file={active}
+              changeDisplay={(display) => {
+                const next = { ...active, display }
+                setTabs((all) => all.map((tab) => (tab === active ? next : tab)))
+                setActive(next)
+              }}
+            />
           ) : !place.directory ? (
             <p role="status">{t('place.profilePending')}</p>
           ) : null}

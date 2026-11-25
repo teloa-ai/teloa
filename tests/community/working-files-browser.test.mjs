@@ -73,11 +73,9 @@ test(
       }
       await tree.getByRole('button', { name: 'report.md', exact: true }).click()
       await panel.getByRole('heading', { name: '原环境的研判' }).waitFor()
-      await panel
-        .getByRole('button', { name: '源码', exact: true })
-        .or(panel.getByRole('button', { name: /原文|源文本|源文件/ }))
-        .first()
-        .click()
+      const viewer = panel.getByRole('button', { name: '打开方式', exact: true })
+      await viewer.click()
+      await page.getByRole('menuitem', { name: '纯文本', exact: true }).click()
       await panel
         .locator('pre')
         .getByText(/# 原环境的研判/)
@@ -128,6 +126,12 @@ test(
       const containerTab = panel.getByRole('tab', { name: 'report.md', exact: true }).last()
       await containerTab.focus()
       await containerTab.press('ArrowLeft')
+      await panel
+        .locator('pre[data-file-plain]')
+        .getByText(/# 原环境的研判/)
+        .waitFor()
+      await viewer.click()
+      await page.getByRole('menuitem', { name: 'Markdown', exact: true }).click()
       await panel.getByRole('heading', { name: '原环境的研判' }).waitFor()
       await json('DELETE', '/api/nodes/' + personal.nodeId)
       await panel.getByText('已解除配对', { exact: true }).waitFor()

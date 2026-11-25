@@ -20,6 +20,18 @@ export const SideSelection = createContext<{
   openList: () => void
 } | null>(null)
 
+// A highlighted line can contain several DOM spans and a CRLF may be displayed as one LF.
+function afterDisplayedText(source: string, offset: number, displayed: string) {
+  for (let i = 0; i < displayed.length; i++) {
+    if (source[offset] === displayed[i]) {
+      offset++
+    } else if (displayed[i] === '\n' && source[offset] === '\r') {
+      offset += source[offset + 1] === '\n' ? 2 : 1
+    } else return -1
+  }
+  return offset
+}
+
 export function SideLauncher() {
   const context = useContext(SideSelection),
     { t } = useI18n()
@@ -57,7 +69,11 @@ export function QuoteRegion({
     )
   function selected() {
     const selection = window.getSelection(),
-      el = body.current?.querySelector('[data-message-body]') ?? body.current
+      code =
+        origin.kind === 'file'
+          ? body.current?.querySelector('[data-code-preview] [data-code-block-content] code')
+          : null,
+      el = code ?? body.current?.querySelector('[data-message-body]') ?? body.current
     if (!el || !selection?.rangeCount || selection.isCollapsed) return null
     const range = selection.getRangeAt(0)
     if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null
@@ -66,6 +82,11 @@ export function QuoteRegion({
     const prefix = range.cloneRange()
     prefix.selectNodeContents(el)
     prefix.setEnd(range.startContainer, range.startOffset)
+    if (code) {
+      const start = afterDisplayedText(text, 0, prefix.toString())
+      const end = start < 0 ? -1 : afterDisplayedText(text, start, quote)
+      return start >= 0 && end > start && end - start <= 8192 ? { start, end } : null
+    }
     const index = prefix.toString().length,
       first = text.indexOf(quote)
     const start = text.startsWith(quote, index)
