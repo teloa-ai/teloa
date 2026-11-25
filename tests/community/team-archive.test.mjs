@@ -86,7 +86,12 @@ test(
       { mode: 'platform', credentialId: credential.id },
     )
     const feed = root + '/sources/' + source.id + '/rules/' + source.ruleId
-    const addAlert = (id) =>
+    async function addAlert(id) {
+      // Model a source event on the same timeline as the archived/restored boundaries.
+      const {
+        rows: [sample],
+      } = await ctx.database.pool.query('SELECT clock_timestamp() AS instant')
+      const occurredAt = sample.instant.toISOString()
       readings.push({
         eventKey: id,
         revision: '1',
@@ -96,9 +101,11 @@ test(
           title: id,
           severity: 'high',
           status: 'open',
-          'changed-at': new Date().toISOString(),
+          'changed-at': occurredAt,
         },
       })
+      return occurredAt
+    }
     const tasks = () => json('GET', root + '/assignments')
     const project = await json('POST', '/api/projects', {
       requestId: randomUUID(),
@@ -117,7 +124,7 @@ test(
       everySeconds: 120,
       expectedRevision: 0,
     })
-    addAlert('归档前已交办')
+    await addAlert('归档前已交办')
     const first = await json('POST', feed + '/sync')
     const [original] = (
       await until(tasks, (v) => v.tasks.length === 1, 'first accepted assignment')
@@ -236,7 +243,7 @@ test(
     assert.equal(dormant.lastTick.reason, 'team_archived')
     assert.equal(dormant.rule.cursor, '1')
     assert.equal(dormant.schedule.enabled, true)
-    addAlert('归档期间漏掉的变化')
+    const missedAt = await addAlert('归档期间漏掉的变化')
     assert.deepEqual(calls, [null])
     assert.equal((await tasks()).tasks.length, 1)
     await page.getByRole('button', { name: '恢复团队', exact: true }).click()
@@ -244,6 +251,13 @@ test(
     await page.getByRole('button', { name: '归档团队', exact: true }).waitFor()
     assert.equal((await json('GET', root)).lifecycleRevision, 2)
     assert.equal((await json('GET', root)).id, team.id)
+    const {
+      rows: [interval],
+    } = await ctx.database.pool.query(
+      "SELECT tstzrange(started_at,ended_at,'[)') @> $2::timestamptz AS includes_event FROM team_archives WHERE team_id=$1 AND revision=1",
+      [team.id, missedAt],
+    )
+    assert.equal(interval.includes_event, true)
     // The delayed collection uses the previous cursor and writes facts before any actions are selected.
     await ctx.sourceCollection.schedules.fire(
       source.ruleId,
@@ -280,7 +294,7 @@ test(
       await json('POST', root + '/assignments', choose),
     )
     await delay(10)
-    addAlert('恢复后的正常告警')
+    await addAlert('恢复后的正常告警')
     await json('POST', feed + '/sync')
     assert.equal(
       (await until(tasks, (r) => r.tasks.length === 3, 'one new automatic assignment')).tasks
