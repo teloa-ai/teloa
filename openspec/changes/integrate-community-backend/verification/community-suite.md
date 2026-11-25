@@ -340,3 +340,7 @@ node tests/community/example/release.mjs \
 在同一份工作台构建中用 Firefox 按下任务详情的「暂停任务」或交付表单的「验收通过」，保持鼠标不动，让 390 像素的详情栏切换到桌面布局，确认原按钮已离开按下坐标再松开。旧实现两项均失败，前者没有打开原因表单，后者没有发出验收请求。两项在原全量运行中的现场没有记录指针坐标，此处记录的是可稳定重现的条件。
 
 修正后，暂停会打开原任务的原因表单。验收向原任务提交了一次请求，版本号、决定和填写的原因均与按下时一致。主动把鼠标拖离按钮再松开时，请求数为零，外部调用方仍不能读取该稿。任务目录、外部员工网页、定稿复核、跨团队交接，以及员工外部调用与业务报告交付共 6 项通过；增加拖离检查后，员工网页用例再次通过。[任务操作](../../../../packages/teloa/workbench/src/client/work/TaskControls.tsx) · [报告验收](../../../../packages/teloa/workbench/src/client/work/TaskCompletion.tsx)
+
+## `fe85def8` 的完整回归
+
+2026-11-25，在独立干净检出上冻结安装并运行 `pnpm test:community`。333 项全部通过，失败、取消和跳过均为 0，运行时间 29 分 26 秒。上次全量运行中失败的两项均通过，另核对了按住任务确认按钮期间页面重排和主动拖离按钮的行为。[社区测试入口](../../../../tests/community/run-suite.mjs) · [任务目录](../../../../tests/community/work-directory.test.mjs) · [外部员工的交付与验收](../../../../tests/community/external-employee-browser.test.mjs)
