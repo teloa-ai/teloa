@@ -249,7 +249,7 @@ Firefox 从原搜索框进入群、指定员工、市场固定版本、团队资
 
 ## S08 市场分类和 M01 行业用途筛选
 
-原版与新版分别在桌面和 390 像素宽的 Firefox 打开分类清单。真实 PostgreSQL 与两个标签页验证了分类保存、冲突草稿、丢回执重试和原筛选返回。发行快照中的 114 个版本逐条保留发布方声明和原摘要。[对照截图和用例](evidence/market-categories.md)
+原版与新版分别在桌面和 390 像素宽的 Firefox 打开分类清单。真实 PostgreSQL 与两个标签页验证了分类保存、冲突草稿、丢回执重试和原筛选返回。发行快照中的 114 个版本逐条保留发布方声明和原摘要。[对照截图和用例](evidence/market-categories.md) · [M01/M02 浏览固定版、刷新与返回](evidence/market-directory-navigation.md)
 
 ## C08、S07 会话诊断下载
 

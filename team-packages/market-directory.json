@@ -19,6 +19,7 @@
         "zh-CN": "指导把需要在本机运行的 MCP 服务器连同运行时打包成单个 .mcpb 文件：编写 manifest.json 清单、Node 或 Python 构建流程、本地安全清单，以及校验、打包与签名命令。",
         "en": "Guides packaging a local MCP server together with its runtime into a single .mcpb file: writing the manifest.json file, Node or Python build pipelines, a local security checklist, and validate, pack and sign commands."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -42,6 +43,7 @@
         "zh-CN": "准备一次本地 Git 提交：挑出属于这次改动的文件、检查凭据、按仓库风格起草提交信息，把清单与命令给你看，你确认后才执行 git add 与 git commit。二次开发自 Anthropic 官方 Claude Code 插件 commit-commands 的 /commit：只暂存明确路径，提交前检查凭据文件与凭据样式内容，不推送、不修订、不跳过钩子，无人值守的 AI 同事任务只交提交方案。",
         "en": "Prepares one local Git commit: picks the files of the change, checks for credentials, drafts a message in the repository's style and shows you the list and commands; git add and git commit run only after you confirm. Derived from /commit in Anthropic's Claude Code plugin commit-commands: explicit paths only, a credential check first, no push, amend or hook bypass, and unattended AI colleague tasks hand over the proposal."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -65,6 +67,7 @@
         "zh-CN": "按七个阶段开发功能：读懂现有代码、提出澄清问题、比较实现方案、经你同意才实现、最后做质量审查。二次开发自 Anthropic 官方 Claude Code 插件 feature-dev：三个专家子代理改为随附的只读角色说明，审查范围补上已暂存改动与新文件，写入经宿主确认，不自行安装依赖、提交或推送，并要求无人值守的 AI 同事任务只交方案。",
         "en": "A seven-phase feature workflow: understand the code, ask clarifying questions, compare approaches, implement only after you approve, then review. Derived from Anthropic's Claude Code plugin feature-dev: the three subagents become read-only role files, the review covers staged changes and new files, writes go through host confirmation, it never installs, commits or pushes on its own, and unattended AI colleague tasks are told to deliver only the plan."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -88,6 +91,7 @@
         "zh-CN": "为新建或改版的界面确定有辨识度的视觉方向：先定配色、字体与线框方案并自审，对照常见的模板化默认风格，守住响应式、键盘焦点可见、减少动效等质量底线，并给出界面文案规范。",
         "en": "Sets a distinctive visual direction for new or reworked UI: settle palette, type and wireframe choices first and self-review them, check against common templated defaults, keep quality floors such as responsiveness, visible keyboard focus and reduced motion, and follow UI copy guidelines."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -111,6 +115,7 @@
         "zh-CN": "按公司常用格式起草周报、3P 进展、简讯、FAQ 与事故通报，只起草不发送。",
         "en": "Drafts status reports, 3P updates, newsletters, FAQs and incident reports in your company formats. Drafts only, never sends."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -134,6 +139,7 @@
         "zh-CN": "指导如何用 Python（FastMCP）或 Node/TypeScript（MCP SDK）构建高质量 MCP 服务器，覆盖工具设计、错误处理、评测与最佳实践；附完整参考文档。",
         "en": "Guides building high-quality MCP servers in Python (FastMCP) or Node/TypeScript (MCP SDK), covering tool design, error handling, evaluation, and best practices; full reference docs included."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -157,6 +163,7 @@
         "zh-CN": "改造前评估遗留代码：规模与复杂度、技术栈、业务域结构图、前十项技术债、带 CWE 的安全发现（凭据掩码）、文档缺口与推荐改造模式；也可给多套系统排名。规模指数只用于排序，不是工期或成本。二次开发自 Anthropic 官方 Claude Code 插件 code-modernization：去掉 Workflow 与报告脚本，统一度量方法写进正文，取消写出凭据原值的选项，只读分析代码。",
         "en": "Assesses legacy code before modernization: size and complexity, technology, domain map, top technical debt, CWE-tagged security findings with masked credentials, documentation gaps and a recommended pattern; can rank several systems. Size indices rank systems, never a cost or timeline. Derived from Anthropic's Claude Code plugin code-modernization without its Workflow and report scripts or raw-secret option; code is analyzed read-only."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -180,6 +187,7 @@
         "zh-CN": "从遗留代码提取业务规则（计算、校验、资格、状态流转、政策），写成带 file:line 出处的 Given/When/Then 规则卡，另出数据对象清单与待专家确认的问题；只出现在注释里的「规则」剔除，凭据掩码。二次开发自 Anthropic 官方 Claude Code 插件 code-modernization：去掉依赖 Workflow 与脚本的分片流程，把规则粒度、引用核验、P0 复核与同义合并写进正文，范围大时先报规模再征得同意。",
         "en": "Extracts business rules from legacy code into Given/When/Then rule cards with file:line sources, plus a data-object catalog and questions for domain experts; comment-only \"rules\" are dropped and credentials masked. Derived from Anthropic's Claude Code plugin code-modernization: the Workflow-and-script sharding is removed, and its granularity, citation checks, P0 double check and duplicate merging are written into the skill; large scopes are sized first."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -203,6 +211,7 @@
         "zh-CN": "生成自包含的单文件 HTML 演练页：一侧是控件，一侧实时预览，底部输出可复制的提示词。附视觉设计、数据查询、概念图、文档批注、代码差异评审、代码架构六类模板。",
         "en": "Creates a self-contained single-file HTML playground: controls on one side, a live preview on the other, and a copyable prompt at the bottom. Includes six templates: visual design, data queries, concept maps, document critique, diff review and code architecture."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -226,6 +235,7 @@
         "zh-CN": "对本地 Git 改动或指定 PR 分项做只读审查（代码质量、注释、测试覆盖、静默失败、类型设计），合并成带 file:line 的分级清单。二次开发自 Anthropic 官方 Claude Code 插件 pr-review-toolkit：审查范围补上已暂存改动与新文件，删去写死的某项目日志约定，拆出改代码的精简环节，不评论、不批准、不合并。与方案「研发协作与代码评审」不同，它直接读工作区与 Git。",
         "en": "Read-only review of local Git changes or a named pull request, one pass per aspect (code quality, comments, tests, silent failures, type design), merged into a prioritized list with file:line. Derived from Anthropic's Claude Code plugin pr-review-toolkit: covers staged changes and new files, drops one project's hard-coded logging conventions, splits out code-editing simplification; never comments, approves or merges."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -251,6 +261,7 @@
         "en": "Sketch types, signatures, and module structure before code, then stay in the loop while implementation fills in. Use for /architect, 'architect this', 'design this', or non-trivial work where jumping to code would lock in the wrong shape.",
         "zh-TW": "先畫出型別、簽章與模組結構再寫程式碼，並在實作過程中持續把關；適用於直接動手會把結構做錯的非瑣碎工作。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -276,6 +287,7 @@
         "en": "Spawn N parallel candidates at the same task, pick a base, graft the strongest parts of the losers into it. Use for /arena, 'arena this', 'throw it in the arena', or when one attempt at a non-trivial artifact would lock in the wrong shape.",
         "zh-TW": "同一任務並行產生 N 個候選，選一個作底，把落選方案中最強的部分嫁接進去；適用於一次嘗試容易把形狀做錯的非瑣碎產物。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -301,6 +313,7 @@
         "en": "Use for \\\"automate me\\\", \\\"create/update/refresh my -mode skill\\\", \\\"turn/capture my preferences or working style into a skill\\\", or wanting agents to follow how the user works. Drafts or revises a personal -mode skill via create-skill + unslop, optionally pulling fresh evidence from recent transcripts.",
         "zh-TW": "把使用者的偏好和工作方式擷取成個人 -mode 技能，或更新既有的；可從最近對話記錄中擷取新證據，再經 create-skill 與 unslop 起草修訂。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -326,6 +339,7 @@
         "en": "Vet a perf measurement (limiter, tuning, limits, errors, repeatability, relevance, and whether the work happened) before you report or act on it. Use when you run a benchmark or report a speedup or regression you measured.",
         "zh-TW": "在回報或採信一次效能量測前，核查限制因素、調校、上限、錯誤、可重複性、相關性以及工作是否真正發生；適用於跑基準或回報提速/回退時。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -351,6 +365,7 @@
         "en": "Find what a change could break somewhere else before it ships, beyond the diff, and prove the one fact it's safe because of by running real code instead of writing it up. Use for 'blast radius of X', 'what could this break', or reviewing a small diff you don't trust.",
         "zh-TW": "在變更上線前找出 diff 之外可能被波及的地方，並透過執行真實程式碼而非寫說明來證明它安全的那一個事實；適用於「這會影響什麼」或審查一段不放心的小 diff。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -376,6 +391,7 @@
         "en": "Restate the last message in plain human language, with no jargon.",
         "zh-TW": "用不帶術語的大白話把上一則訊息重述一遍。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -401,6 +417,7 @@
         "en": "Find the mistakes agents keep repeating in this repo and make each one impossible. Try architecture first, then types, then a lint whose error names the fix, then a test, and write docs last. Prove each check fails on a real past mistake. Repeat this each time the operator corrects you. Use for /correct.",
         "zh-TW": "找出代理在本儲存庫反覆犯的錯誤並逐個讓它不可能再發生：先改架構，再用型別，再加報錯即指出修法的 lint，再寫測試，文件放最後；每條檢查都要能在真實舊錯誤上失敗。每次被操作者糾正後重複。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -426,6 +443,7 @@
         "en": "Generate a project-local verification skill that drives your app the way a user does — any language, framework, or platform. Use for /create-verification-skill, \\\"make a control skill for this repo\\\", or when a project has no scripted way to prove UI/CLI/service behavior.",
         "zh-TW": "為專案產生本地驗證技能，像使用者一樣驅動你的應用程式，不限語言、框架或平台；適用於專案尚無腳本化方式證明 UI/CLI/服務行為時。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -451,6 +469,7 @@
         "en": "Design an auditable playbook when no narrower one fits: a large migration, an ambitious multi-part change, or work a human reviews after stepping away. Scales rigor to the task, runs a hypothesis loop, and logs decisions. Use for /figure-it-out or 'figure it out'.",
         "zh-TW": "在沒有更窄的方案適用時設計一份可稽核的工作手冊：大型遷移、多部分改造或需要人事後審閱的工作；按任務規模調整嚴謹度，執行假設迴圈並記錄決策。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -476,6 +495,7 @@
         "en": "Use for \\\"how does X work\\\", code walkthroughs before changing something, and placement / ownership / layering questions (\\\"where should this live\\\", \\\"which package owns this\\\", \\\"is this the right layer\\\"). Explains subsystem architecture, runtime flow, onboarding mental models. Use why for motivation.",
         "zh-TW": "回答「X 是怎麼運作的」、改動前的程式碼導讀，以及放置/歸屬/分層問題（該放哪、哪個套件負責、層次對不對）；解釋子系統架構、執行期流程與上手心智模型。動機類問題用 why。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -501,6 +521,7 @@
         "en": "Restate in your own words what you think the user's goals are and what problem they're trying to solve. Use for /in-your-own-words.",
         "zh-TW": "用自己的話重述你理解的使用者目標和要解決的問題。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -526,6 +547,7 @@
         "en": "Use for \\\"interrogate\\\", \\\"adversarial review\\\", \\\"multi-model review\\\", \\\"challenge this\\\", \\\"stress test this code\\\", \\\"find blind spots\\\", or \\\"tear this apart\\\". Multiple LLM reviewers challenge changes from independent angles.",
         "zh-TW": "對抗式/多模型評審：多個 LLM 評審者從獨立角度挑戰改動，找盲點、壓力測試程式碼。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -551,6 +573,7 @@
         "en": "Catch the user up on what changed in this chat since their last message, in a few plain sentences and small visuals. Give each action item just enough context to make the call. Use for /ketchup.",
         "zh-TW": "用幾句大白話和小圖示，告訴使用者自上次發言後本對話發生了什麼變化；每個待辦只給足夠做決定的上下文。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -576,6 +599,7 @@
         "en": "Periodic pass that keeps a project's verification skill and feature map honest: parallel source readers per feature, one live session driving every feature, at most one PR of proven corrections. Use for /maintain-verification-skill or \\\"audit the verify skill\\\".",
         "zh-TW": "定期巡檢，保持專案驗證技能與功能地圖真實：按功能並行閱讀原始碼，一次即時會話驅動全部功能，最多提交一個經證實的修正 PR。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -601,6 +625,7 @@
         "en": "Spawn Comment Sicko, fix accepted findings, and offer encodings for claimed constraints.",
         "zh-TW": "派出「註解狂魔」審閱程式碼註解，修復被採納的發現，並為宣告的約束提供可編碼的替代方式。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -626,6 +651,7 @@
         "en": "Guides users through pstack setup, /poteto-mode, and picking the skill, playbook, or principle for a task. Type /poteto-help with a question.",
         "zh-TW": "引導使用者完成 pstack 設定、/poteto-mode，並為任務挑選合適的技能、手冊或原則；輸入 /poteto-help 加問題即可。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -651,6 +677,7 @@
         "en": "Apply when two or more fixes that share one premise have failed the same gate. Take a census of which actors hold the imbalance before the next fix, then question the premise instead of writing another fix that assumes it.",
         "zh-TW": "當兩個以上共享同一前提的修復都在同一關卡失敗時，先清點是哪些參與者造成失衡，再質疑前提本身，而不是再寫一個假設該前提的修復。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -676,6 +703,7 @@
         "en": "Apply when wiring validation, error handling, or framework adapters. Concentrate guards at system boundaries (CLI, config, network, external APIs); trust internal types and keep business logic in pure functions.",
         "zh-TW": "接入驗證、錯誤處理或框架適配時，把守衛集中在系統邊界（CLI、設定、網路、外部 API）；內部型別可信，業務邏輯放在純函式裡。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -701,6 +729,7 @@
         "en": "Apply to any non-trivial work, not just bulk work: edits, migrations, analyses, checks. Build the tool that does it or proves it (codemod, script, generator, or a skill your subagents follow) instead of working by hand. The tool is the artifact a reviewer can rerun.",
         "zh-TW": "任何非瑣碎工作（編輯、遷移、分析、檢查）都先造出能完成或能證明它的工具——codemod、腳本、產生器或子代理遵循的技能——而不是手工做；工具才是評審者能重跑的產物。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -726,6 +755,7 @@
         "en": "Apply when you catch yourself writing the same instruction a second time, or notice a recurring correction. Encode the rule as a lint, metadata flag, runtime check, or script instead of more text.",
         "zh-TW": "當你第二次寫下同一條指令，或注意到反覆出現的糾正時，把規則編碼為 lint、中繼資料標記、執行期檢查或腳本，而不是更多文字。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -751,6 +781,7 @@
         "en": "Apply when facing a novel UI interaction or architectural decision with no precedent in the codebase. Build 2-3 competing prototypes and compare side by side before committing.",
         "zh-TW": "面對程式碼庫中沒有先例的新 UI 互動或架構決策時，先做 2-3 個相互競爭的原型並排比較，再做決定。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -776,6 +807,7 @@
         "en": "Apply when product, UX, or feature-scope tradeoffs come up. Choose user delight over implementation convenience; ship fewer polished features over more rough ones.",
         "zh-TW": "遇到產品、體驗或功能範圍取捨時，選使用者的愉悅而非實作的方便；寧可少交付幾個打磨好的功能，也不交付更多粗糙的。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -801,6 +833,7 @@
         "en": "Apply before you trust, report, or act on a number you measured: a speedup, a regression, a throughput, a latency, or an eval result. Find what limits it, and rule out that it measured something other than the work you think.",
         "zh-TW": "在相信、回報或依據某個量得的數字（提速、回退、吞吐、延遲、評測結果）行動之前，找出限制它的因素，並排除它量的其實是別的東西。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -826,6 +859,7 @@
         "en": "Apply when debugging. Trace each symptom to its root cause and fix it there; reproduce first, ask why until you reach it, resist nil-check guards that silence crashes.",
         "zh-TW": "除錯時把每個症狀追到根因並在那裡修復：先重現，不斷問為什麼直到觸及根因，抵制用空值檢查壓住崩潰。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -851,6 +885,7 @@
         "en": "Apply before writing logic: choosing core types and data structures, sequencing scaffold-vs-feature work, asking what concurrent actors share. Get the data structures right so downstream code becomes obvious.",
         "zh-TW": "寫邏輯前先想清楚核心型別與資料結構、腳手架與功能的先後、並行參與者共享什麼；資料結構對了，下游程式碼自然顯而易見。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -876,6 +911,7 @@
         "en": "Apply when context is filling up: large outputs, long files, repeated reads, fan-out planning. Route bulk to subagents; keep summaries in the main thread, not raw payloads.",
         "zh-TW": "上下文快滿時（大輸出、長檔案、重複讀取、扇出規劃），把批量工作交給子代理；主執行緒只留摘要，不留原始載荷。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -901,6 +937,7 @@
         "en": "Apply when refactoring, evaluating diff size, or tempted to add abstractions, layers, or signal threading. Bias toward deletion and the smallest change that solves the problem.",
         "zh-TW": "重構、評估 diff 大小或想加抽象、層次、訊號穿透時，偏向刪除和能解決問題的最小改動。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -926,6 +963,7 @@
         "en": "Apply when designing commands, lifecycle steps, or processing loops that run amid crashes, restarts, and retries. Converge to the same end state regardless of partial prior runs.",
         "zh-TW": "設計會在崩潰、重啟和重試中執行的命令、生命週期步驟或處理迴圈時，無論之前部分執行到哪，都收斂到同一最終狀態。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -951,6 +989,7 @@
         "en": "Apply when introducing a new internal API while old callers still exist. Migrate callers and delete the old API in the same wave instead of preserving compatibility layers.",
         "zh-TW": "引入新內部 API 而舊呼叫方仍在時，在同一波裡遷移呼叫方並刪除舊 API，而不是保留相容層。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -976,6 +1015,7 @@
         "en": "Apply when reviewing or shaping code that's hard to trace. Count layers between question and answer, and hidden state in the reader's head; collapse one-caller wrappers and shrink mutable scope.",
         "zh-TW": "審閱或塑造難以追蹤的程式碼時，數一數從問題到答案隔了多少層、讀者腦中要記多少隱藏狀態；摺疊只有一個呼叫方的包裝，縮小可變範圍。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1001,6 +1041,7 @@
         "en": "Apply when writing stateful logic, or when code branches a lot or repeats a shape assumption across files.",
         "zh-TW": "寫有狀態邏輯，或程式碼分支很多、同一形狀假設在多個檔案重複時，先為領域建模。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1026,6 +1067,7 @@
         "en": "Apply when tempted to ask 'should I do X?' on reversible work.",
         "zh-TW": "對可逆的工作，不要停下來問「我該做 X 嗎」。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1051,6 +1093,7 @@
         "en": "Apply during planned rewrites and migrations with explicit phase boundaries. Converge on the target architecture; don't preserve smooth intermediate states with throwaway compatibility code.",
         "zh-TW": "在有明確階段邊界的計畫性重寫與遷移中，直奔目標架構；不要用一次性相容程式碼維持平滑的中間狀態。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1076,6 +1119,7 @@
         "en": "Apply after completing a task, before declaring done. Verify against the real artifact (run the feature, read the actual value, inspect the diff), not a proxy, self-report, or 'it compiles.",
         "zh-TW": "完成任務、宣布完成之前，對照真實產物驗證（執行功能、讀取實際值、檢查 diff），而不是代理指標、自我報告或「能編譯」。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1101,6 +1145,7 @@
         "en": "Apply when integrating a new requirement into an existing design.",
         "zh-TW": "把新需求整合進既有設計時，從第一性原理重新設計。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1126,6 +1171,7 @@
         "en": "Apply when concurrent actors might write to the same file, branch, key, or state object. Eliminate the sharing first; serialize structurally only when one shared writer is a real invariant.",
         "zh-TW": "當並行參與者可能寫同一檔案、分支、鍵或狀態物件時，先消除共享；只有「單一共享寫者」確為不變量時，才做結構化序列化。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1151,6 +1197,7 @@
         "en": "Apply to multi-step work (sweeps, migrations, runs of similar edits) and to how you stack commits and PRs. Break work into small units that each end in a verifiable state, check each before the next, and order delivery so the sequence proves itself to a reviewer.",
         "zh-TW": "多步驟工作（掃描、遷移、成批相似編輯）以及提交和 PR 的堆疊方式：拆成每步都止於可驗證狀態的小單元，逐個檢查後再進行下一步，並按能讓評審者自證的順序交付。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1176,6 +1223,7 @@
         "en": "Apply when sequencing an addition, refactor, or rewrite. Remove dead code, redundant validators, and stub references first, then build on the simpler base.",
         "zh-TW": "安排新增、重構或重寫的順序時，先刪掉死程式碼、冗餘驗證和樁引用，再在更簡單的基礎上建構。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1201,6 +1249,7 @@
         "en": "Apply when you write, change, or keep a test. Call the code as its users do and assert the exact result they see. Rewrite or delete a test that would pass if every imported function returned undefined.",
         "zh-TW": "寫、改或保留測試時，像使用者一樣呼叫程式碼並斷言他們看到的確切結果；若所有被匯入函式都回傳 undefined 測試仍能通過，就重寫或刪除它。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1226,6 +1275,7 @@
         "en": "Apply when designing types, reviewing a function signature, or writing code in any statically-typed language. Make illegal states unrepresentable, brand semantic primitives, parse external data at boundaries, refuse to lie to the compiler, exhaust variants, derive from authoritative schemas.",
         "zh-TW": "設計型別、審閱函式簽章或在任何靜態型別語言中寫程式碼時：讓非法狀態不可表示、給語義基元打品牌、在邊界解析外部資料、不對編譯器說謊、窮盡變體、從權威 schema 衍生。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1251,6 +1301,7 @@
         "en": "Reconstruct your recent working context from your own chat history, live state, and the shared record (user reports, prior fixes, incidents), then hand back a tight current-state brief. Use for 'recall my work on X', 'catch me up', 'what have I been working on', 'where did I leave off', before starting or resuming work.",
         "zh-TW": "從你自己的聊天記錄、即時狀態和共享記錄（使用者報告、以往修復、事故）重建最近的工作上下文，交回一份緊湊的現狀簡報；適用於「回憶我在 X 上的工作」「我做到哪了」。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1276,6 +1327,7 @@
         "en": "Spawn three parallel review subagents over the active transcript, surface learnings, and route each to a concrete edit on an existing skill. Use when the user says reflect.",
         "zh-TW": "對當前對話記錄派出三個並行評審子代理，提煉經驗，並把每條經驗落到對某個既有技能的具體修改上；使用者說 reflect 時使用。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1301,6 +1353,7 @@
         "en": "Configure which models pstack uses per role and at what reasoning budget. Detects your available models and writes an always-applied rule that overrides the skill defaults. Use for /setup-pstack, \"configure pstack models\", \"pstack budget\", or changing pstack's model choices.",
         "zh-TW": "設定 pstack 各角色使用的模型及推理預算：偵測可用模型並寫入一條始終生效的規則來覆蓋技能預設值。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1326,6 +1379,7 @@
         "en": "Keep a reviewable decision trail for long-running or unattended work: a TSV log with one row per decision (what, why, evidence, result). Local by default; commit it when a reviewer needs the trail to trust the result. Use for /show-me-your-work, autonomous or multi-phase runs, or work a human reviews after stepping away.",
         "zh-TW": "為長時間或無人值守的工作保留可審閱的決策軌跡：一份 TSV 日誌，每個決策一行（做了什麼、為什麼、證據、結果）；預設本地保存，評審者需要時再提交。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1351,6 +1405,7 @@
         "en": "Fan out N parallel workers, drain them, and return one report. Use for /swarm, 'swarm this', or parallel coverage, races, gauntlets, and exploration.",
         "zh-TW": "扇出 N 個並行工作者，收攏結果，回傳一份報告；適用於並行覆蓋、競態、連環測試與探索。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1376,6 +1431,7 @@
         "en": "Use only when the user explicitly asks for TDD, a failing test, or a regression test, OR when the bug has an obvious cheap local test target. Skip when the test path is unclear, expensive, integration-heavy, or not requested.",
         "zh-TW": "僅在使用者明確要求 TDD、失敗測試或回歸測試，或 bug 有明顯廉價的本地測試目標時使用；測試路徑不清、昂貴、重整合或未被要求時跳過。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1401,6 +1457,7 @@
         "en": "Explain a body of work plainly so a person actually understands it. Runs the `how` and `why` skills and weaves what they find into one clear explanation. Use for 'teach me this', 'help me really understand X', 'explain this change or subsystem to me'.",
         "zh-TW": "把一項工作講到人真正聽懂：執行 how 與 why 技能，把發現織成一份清晰解釋；適用於「教我這個」「幫我真正理解 X」。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1426,6 +1483,7 @@
         "en": "Layered technical-writing standard: Diátaxis structure, Google developer style sentences, STE instruction rules, Global English syntax. Use for /technical-writing or when writing or reviewing docs, RFCs, readmes, PR descriptions, or commit messages.",
         "zh-TW": "分層技術寫作標準：Diátaxis 結構、Google 開發者文風句子、STE 指令規則、Global English 語法；用於撰寫或審閱文件、RFC、README、PR 描述與提交訊息。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1451,6 +1509,7 @@
         "en": "TypeScript best practices. Use when reading or editing any .ts or .tsx file.",
         "zh-TW": "TypeScript 最佳實務；閱讀或編輯任何 .ts/.tsx 檔案時使用。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1476,6 +1535,7 @@
         "en": "Cut AI tells from any writing.",
         "zh-TW": "去掉任何文字中的 AI 腔痕跡。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1501,6 +1561,7 @@
         "en": "Use for 'why does X work this way', 'why we picked Y', design rationale, regressions, postmortems, or data-backed thresholds. Discovers available MCPs and queries each evidence category (source control, issue tracker, long-form docs, real-time chat, infrastructure observability, error tracking, product analytics warehouse) in parallel, then returns a cited read on decisions and tradeoffs. Use how for runtime behavior.",
         "zh-TW": "回答「X 為什麼這樣設計」「為什麼選 Y」、設計依據、回歸、事後復盤或有資料支撐的閾值；發現可用的 MCP 並並行查詢各類證據（原始碼管理、工單、長文件、即時聊天、基礎設施可觀測性、錯誤追蹤、產品分析倉庫）。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1526,6 +1587,7 @@
         "en": "Router for all Remotion skills",
         "zh-TW": "全部 Remotion 技能的路由入口：按任務轉到對應的 Remotion 技能。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1551,6 +1613,7 @@
         "en": "Transcribing, displaying and animating captions",
         "zh-TW": "轉寫、顯示並動畫化字幕。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1576,6 +1639,7 @@
         "en": "Create a new Remotion video",
         "zh-TW": "新建一個 Remotion 影片專案。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1601,6 +1665,7 @@
         "en": "Search Remotion documentation",
         "zh-TW": "搜尋 Remotion 官方文件。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1626,6 +1691,7 @@
         "en": "Structure Remotion markup for interactivity",
         "zh-TW": "為互動性組織 Remotion 標記結構。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1651,6 +1717,7 @@
         "en": "Remotion Map animation knowledge",
         "zh-TW": "Remotion 地圖動畫知識。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1676,6 +1743,7 @@
         "en": "Content, animation and effects best practices",
         "zh-TW": "內容、動畫與特效的最佳實務。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1701,6 +1769,7 @@
         "en": "Interacting with Mediabunny",
         "zh-TW": "與 Mediabunny 互動處理多媒體。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1726,6 +1795,7 @@
         "en": "Export a Remotion video",
         "zh-TW": "輸出（渲染）一個 Remotion 影片。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1751,6 +1821,7 @@
         "en": "Build an app with Remotion",
         "zh-TW": "用 Remotion 建構一個應用程式。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1776,6 +1847,7 @@
         "en": "Preview a Remotion video",
         "zh-TW": "預覽 Remotion 影片：啟動 Remotion Studio 並保持預覽開啟。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1801,6 +1873,7 @@
         "en": "Upgrade Remotion, and related packages",
         "zh-TW": "升級 Remotion 及相關套件。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1826,6 +1899,7 @@
         "en": "Create Sentry alerts using the workflow engine API. Use when asked to create alerts, set up notifications, configure issue priority alerts, or build workflow automations. Supports email, Slack, PagerDuty, Discord, and other notification actions.",
         "zh-TW": "用工作流程引擎 API 建立 Sentry 告警：被要求建立告警、設定通知、設定 Issue 優先級告警或建構工作流程自動化時使用；支援郵件、Slack、PagerDuty、Discord 等通知動作。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1851,6 +1925,7 @@
         "en": "Debug and fix a Sentry issue — find it (by link, ID, or search), pull full context (stack trace, breadcrumbs, trace, logs), optionally run Seer root-cause / autofix, apply the code fix, and resolve it via a `Fixes PROJECT-NAME-12A` commit/PR. Use when working a known error or hunting one down to fix.",
         "zh-TW": "除錯並修復一個 Sentry Issue：按連結、ID 或搜尋找到它，拉取完整上下文（堆疊、麵包屑、trace、日誌），可選執行 Seer 根因分析/自動修復，套用程式碼修復，並透過帶 Fixes PROJECT-NAME-12A 的提交/PR 解決。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1876,6 +1951,7 @@
         "en": "Make Sentry stack traces readable — upload source maps for JavaScript/TypeScript, or debug files for native and mobile (dSYM, ProGuard/R8, NDK symbols, Dart obfuscation maps, .NET PDBs). Use when frames in Sentry show minified names, bundled paths, hex addresses, \"unknown\", or method names with no file/line, instead of your original source.",
         "zh-TW": "讓 Sentry 堆疊可讀：為 JavaScript/TypeScript 上傳 source map，或為原生與行動端上傳除錯檔案（dSYM、ProGuard/R8、NDK 符號、Dart 混淆對應、.NET PDB）；當堆疊框顯示壓縮名、打包路徑、十六進位位址或「unknown」時使用。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1901,6 +1977,7 @@
         "en": "Guided entry point for using Sentry through your agent. Orients you to your current setup and, for a new project, sets up Sentry end to end with sane defaults — provision a project, install the SDK (errors, tracing, and whatever it enables by default), and confirm real telemetry reaches Sentry. Routes other intents (adding more signals, fixing issues) to the right skill.",
         "zh-TW": "透過代理使用 Sentry 的引導入口：了解目前設定，並為新專案以合理預設值端到端接入 Sentry——建立專案、安裝 SDK（錯誤、追蹤及其預設啟用項）、確認真實遙測抵達 Sentry；其他意圖轉到對應技能。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1926,6 +2003,7 @@
         "en": "Instrument an application with Sentry — detect the platform, install and initialize the SDK if needed, and wire up any signal — error monitoring, tracing/performance, logging, metrics, profiling, session replay, user feedback, cron check-ins, uptime monitors for the deployed app, and AI/LLM monitoring (agent runs, token cost, and conversations for OpenAI, Anthropic, Vercel AI, LangChain, Google GenAI, Pydantic AI, Laravel AI, Eve, Flue, the Cloudflare Agents SDK, and Workers",
         "zh-TW": "為應用程式接入 Sentry：識別平台，按需安裝並初始化 SDK，接通任意訊號——錯誤監控、追蹤/效能、日誌、指標、效能分析、會話重播、使用者回饋、cron 簽到、已部署應用程式的可用性監控，以及 AI/LLM 監控。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1951,6 +2029,7 @@
         "en": "Configure the OpenTelemetry Collector with Sentry Exporter for multi-project routing and automatic project creation. Use when setting up OTel with Sentry, configuring collector pipelines for traces and logs, or routing telemetry from multiple services to Sentry projects.",
         "zh-TW": "設定帶 Sentry Exporter 的 OpenTelemetry Collector，實現多專案路由與自動建立專案；在用 OTel 接 Sentry、設定 trace 與日誌的 collector 管線，或把多服務遙測路由到各 Sentry 專案時使用。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -1976,6 +2055,7 @@
         "en": "Set up Sentry releases and deploy tracking — tag events with a version and environment, create the release in CI with its commits, and wire up suspect commits and code mappings, so Sentry can show which release introduced an issue, which commit is responsible, and release health. Use when asked to set up releases, track deploys, see what changed, or when issues show an unknown release or no suspect commit.",
         "zh-TW": "設定 Sentry 發佈與部署追蹤：給事件打上版本與環境標籤、在 CI 中連同提交建立 release、接通可疑提交與程式碼對應，讓 Sentry 能指出哪個版本引入了問題、哪個提交負責以及發佈健康度。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2001,6 +2081,7 @@
         "en": "Full Sentry Snapshots setup for Apple/Cocoa projects. Use when asked to \"setup SnapshotPreviews\", \"setup Apple snapshot testing\", \"upload Apple snapshots to Sentry\", \"setup Apple snapshot GitHub Actions\", or \"setup Apple selective snapshot testing\".",
         "zh-TW": "為 Apple/Cocoa 專案完整設定 Sentry Snapshots：被要求設定 SnapshotPreviews、Apple 快照測試、上傳 Apple 快照到 Sentry、設定快照 GitHub Actions 或選擇性快照測試時使用。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2026,6 +2107,7 @@
         "en": "Use when a developer wants to build or validate Block Kit layouts for Slack messages, modals, or Home tabs: message layouts, modals/forms/dialogs, Home tab interfaces, interactive buttons or menus, or modifying existing Block Kit JSON. Also trigger on any Slack UI component (sections, actions, inputs, headers, alerts, tables, carousels), the words \"blocks\" or \"Block Kit Builder\", a request to preview rendered blocks, or pasted JSON like \"type\": \"section\". Validates via the bl",
         "zh-TW": "開發者要為 Slack 訊息、模態框或 Home 分頁建構或驗證 Block Kit 版面時使用：訊息版面、模態/表單/對話框、Home 分頁介面、互動按鈕或選單，或修改既有 Block Kit JSON；任何 Slack UI 元件（sections、actions、inputs、headers 等）也觸發。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2051,6 +2133,7 @@
         "en": "Use when a developer wants to create, scaffold, or bootstrap a new Slack app or agent from scratch with the Slack CLI. Covers prerequisites, authentication, choosing a workspace to install into, and creating a project from a Bolt (JS or Python) template locally. Trigger on \"create a Slack app\", \"new Bolt app\", \"start a Slack agent\".",
         "zh-TW": "開發者要用 Slack CLI 從零建立、搭建或引導一個新的 Slack 應用程式或代理時使用：涵蓋前置條件、認證、選擇安裝的工作區，以及從 Bolt（JS 或 Python）範本在本地建立專案。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2076,6 +2159,7 @@
         "en": "Use when a developer asks which Slack Web API method does something, needs a method's OAuth scopes or token type, wants to call or test a family.method endpoint (chat.postMessage, conversations.history, users.info, views.open), is handling cursor pagination (next_cursor) or rate limits (tier/ratelimited/Retry-After), or is debugging errors like missing_scope, invalid_auth, or channel_not_found. Also trigger on a pasted slack.com/api/ URL or docs.slack.dev/reference/methods li",
         "zh-TW": "開發者詢問哪個 Slack Web API 方法做某事、需要方法的 OAuth scope 或 token 類型、要呼叫或測試 family.method 端點（chat.postMessage、conversations.history 等）、處理游標分頁或限流，或在除錯 API 錯誤時使用。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2101,6 +2185,7 @@
         "en": "Use when a developer works with the Slack CLI (slack command) to create, run, or manage a Slack app from the terminal: logging in or authenticating (slack login), adding a team or switching workspaces, running locally (slack run), deploying, editing the app manifest, calling Web API methods (slack api), or searching Slack docs (slack docs search).",
         "zh-TW": "開發者在終端機用 Slack CLI（slack 命令）建立、執行或管理 Slack 應用程式時使用：登入認證、新增團隊或切換工作區、本地執行、部署、編輯應用程式 manifest、呼叫 Web API 方法或搜尋 Slack 文件。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2126,6 +2211,7 @@
         "en": "Use when answering a conceptual or how-to question about Slack platform features, or when asked to look up, fetch, or summarize a docs.slack.dev page, including a pasted docs.slack.dev link. Covers finding and reading official Slack docs as clean markdown.",
         "zh-TW": "回答 Slack 平台功能的概念或操作問題，或被要求查找、擷取、摘要 docs.slack.dev 頁面（含貼上的連結）時使用；涵蓋以乾淨 markdown 查找與閱讀官方 Slack 文件。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2151,6 +2237,7 @@
         "en": "Use when writing, drafting, scheduling, or improving a Slack message, announcement, or reply sent via the Slack MCP tools (slack_send_message, slack_send_message_draft, slack_schedule_message). Covers Slack markdown formatting, message structure, thread etiquette, reactions, and scheduling, and points to the right dialect for canvases and Block Kit.",
         "zh-TW": "透過 Slack MCP 工具（slack_send_message、slack_send_message_draft、slack_schedule_message）撰寫、起草、排程或改進 Slack 訊息、公告或回覆時使用；涵蓋 Slack markdown 格式、訊息結構、討論串禮儀、表情回應與排程傳送。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2176,6 +2263,7 @@
         "en": "Use when locating messages, files, channels, or people across Slack, or gathering context before answering, with the search MCP tools (slack_search_public, slack_search_public_and_private, slack_search_channels, slack_search_users). Covers search modifiers (in:, from:, before:), file-type filters, natural-language vs. keyword search, and reading results in context.",
         "zh-TW": "用搜尋類 MCP 工具（slack_search_public、slack_search_public_and_private、slack_search_channels、slack_search_users）在 Slack 中尋找訊息、檔案、頻道或人員，或回答前蒐集上下文時使用；涵蓋 in:、from:、before: 等修飾符、檔案類型篩選與自然語言/關鍵字搜尋。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2201,6 +2289,7 @@
         "en": "Use when a developer wants to test, try out, smoke-test, verify, or confirm that a Slack app built with the Slack CLI (or a plain Bolt app) actually works, by running it in a developer sandbox or a Free Team, never a workspace with real users, with `slack run` and exercising its real slash commands, shortcuts, events, actions, modals, App Home, and assistant surfaces. Also covers `slack doctor` and `slack manifest validate` health checks before hands-on testing.",
         "zh-TW": "開發者要測試、試用、冒煙測試或確認用 Slack CLI（或一般 Bolt）建構的 Slack 應用程式真的可用時使用：在開發者沙箱或 Free Team 中用 slack run 執行並實際觸發其斜線命令、快捷方式、事件與動作，絕不在有真實使用者的工作區測試。"
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2224,6 +2313,7 @@
         "zh-CN": "针对 Python、JavaScript/TypeScript 与 Go，结合语言和框架参考核查代码安全实践，整理有文件位置依据的发现与修复建议。二次开发自 OpenAI Codex 官方技能，修正了开放重定向校验、SRI、CSP、CSRF 口径、覆盖指令的提示注入入口、react2shell 与 CVE-2026-23864 版本事实等内容，重定向校验代码已用三种语言的测试向量实跑验证。",
         "en": "Reviews security practices in Python, JavaScript/TypeScript and Go using language and framework references, with file-based findings and remediation guidance. Derived from the OpenAI Codex curated skill with documented changes (open-redirect validation tested with vectors in three languages, SRI, CSP, CSRF scope, override handling, react2shell and CVE-2026-23864 version facts, and others)."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2247,6 +2337,7 @@
         "zh-CN": "基于代码仓证据梳理信任边界、资产、攻击路径与缓解措施，输出简明的威胁模型。",
         "en": "Maps trust boundaries, assets, abuse paths and mitigations from repository evidence and writes a concise threat model."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2270,6 +2361,7 @@
         "zh-CN": "新建或修改技能时自动使用，按固定流程查重、编写并保存成待确认草案。",
         "en": "Used automatically when creating or revising a skill: checks for duplicates, writes the skill and saves it as a draft for confirmation."
       },
+      "license": "Apache-2.0",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2294,6 +2386,35 @@
         "zh-CN": "围绕客户账户、商机与双方承诺的跟进看板：逾期承诺、7 天内到期承诺、跟进已逾期与 30 天内预计成交的商机、风险客户与续约。金额按币种分列、不换算；阶段数量是当前分布，不当作转化漏斗或复购率。",
         "en": "A follow-up dashboard built on accounts, opportunities and commitments from both sides: overdue and soon-due commitments, opportunities with overdue follow-up or expected to close within 30 days, at-risk accounts and renewals. Amounts are shown per currency without conversion; stage counts are the current distribution, not a funnel or repeat-purchase rate.",
         "zh-TW": "圍繞客戶帳戶、商機與雙方承諾的跟進看板：逾期承諾、7 天內到期承諾、跟進已逾期與 30 天內預計成交的商機、風險客戶與續約。金額依幣別分列、不換算；階段數量是目前分布，不當作轉換漏斗或回購率。"
+      },
+      "license": "Apache-2.0",
+      "capabilities": {
+        "now": [
+          {
+            "zh-CN": "采用后建立「客户账户」「商机」「承诺」三类记录及记录页；商机与承诺关联到客户账户，商机金额须选择 CNY、USD 或 EUR。",
+            "en": "Adopting creates Account, Opportunity and Commitment records with record pages; opportunities and commitments link to an account, and opportunity amounts must be in CNY, USD or EUR.",
+            "zh-TW": "採用後建立「客戶帳戶」「商機」「承諾」三類紀錄及紀錄頁；商機與承諾關聯到客戶帳戶，商機金額須選擇 CNY、USD 或 EUR。"
+          },
+          {
+            "zh-CN": "「客户跟进总览」看板 10 个组件：进行中商机、逾期承诺、风险客户、商机阶段与分币种金额、承诺到期、跟进逾期、预计成交、需关注客户与续约清单。",
+            "en": "The Account follow-up overview has 10 widgets: open opportunities, overdue commitments, at-risk accounts, stage distribution with per-currency amounts, commitments due, overdue follow-ups, expected closes, accounts to watch and renewals.",
+            "zh-TW": "「客戶跟進總覽」看板 10 個元件：進行中商機、逾期承諾、風險客戶、商機階段與分幣別金額、承諾到期、跟進逾期、預計成交、需關注客戶與續約清單。"
+          }
+        ],
+        "needs": [
+          {
+            "zh-CN": "采用时选择新建业务或追加到本人已有业务，并在预览中确认；采用后记录由你或获准同事录入，初始为空，看板显示真实空态。",
+            "en": "When adopting, choose a new business or one of your existing businesses and confirm the preview; records are then entered by you or permitted colleagues, start empty, and the dashboard shows a real empty state.",
+            "zh-TW": "採用時選擇新建業務或追加到本人既有業務，並在預覽中確認；採用後紀錄由你或獲准同事登錄，初始為空，看板顯示真實空狀態。"
+          }
+        ],
+        "permissions": [
+          {
+            "zh-CN": "只包含记录结构、视图、看板布局与页面；不带已连接的数据源、同步绑定、默认动作、示例业绩或任何私人数据，采用后不自动执行任务。",
+            "en": "Contains only record structures, views, dashboard layout and pages; no connected data sources, sync bindings, default actions, sample results or private data, and nothing runs automatically after adoption.",
+            "zh-TW": "只包含紀錄結構、檢視、看板版面與頁面；不帶已連接的資料來源、同步綁定、預設動作、範例業績或任何私人資料，採用後不自動執行任務。"
+          }
+        ]
       },
       "review": {
         "status": "approved",
@@ -2320,6 +2441,35 @@
         "en": "A content dashboard following ideas through production, approval and publication: items awaiting approval or revision, overdue drafts, the next 7 days of schedule and the last 30 days of output. Impressions and conversions are totalled only from records with a stated source; unrecorded values show as missing, never as 0.",
         "zh-TW": "圍繞選題、製作、審核與發布的內容看板：待審核與需修改的內容、交稿逾期、未來 7 天排程與近 30 天發布。曝光與轉換只合計寫明統計來源的紀錄，沒登錄就顯示缺漏，不當作 0。"
       },
+      "license": "Apache-2.0",
+      "capabilities": {
+        "now": [
+          {
+            "zh-CN": "采用后建立「内容」记录与记录页：阶段、渠道、负责人、审批人、交稿截止、发布时间与下一步；曝光、转化与统计来源、统计截至时间按需录入。",
+            "en": "Adopting creates Content records and a record page: stage, channel, owner, approver, draft due, publish time and next step; impressions, conversions, metrics source and as-of time are entered when available.",
+            "zh-TW": "採用後建立「內容」紀錄與紀錄頁：階段、管道、負責人、審核人、交稿期限、發布時間與下一步；曝光、轉換與統計來源、統計截至時間依需要登錄。"
+          },
+          {
+            "zh-CN": "「内容运营总览」看板 8 个组件：待审批、交稿超期、阶段分布、未来 7 天排期、按渠道的发布与有来源统计、近 30 天发布清单。",
+            "en": "The Content operations overview has 8 widgets: awaiting approval, overdue drafts, stage distribution, next-7-day schedule, published output and sourced metrics by channel, and the last 30 days of publications.",
+            "zh-TW": "「內容營運總覽」看板 8 個元件：待審核、交稿逾期、階段分布、未來 7 天排程、依管道的發布與有來源統計、近 30 天發布清單。"
+          }
+        ],
+        "needs": [
+          {
+            "zh-CN": "采用时选择新建业务或追加到本人已有业务，并在预览中确认；采用后记录由你或获准同事录入，初始为空，看板显示真实空态。",
+            "en": "When adopting, choose a new business or one of your existing businesses and confirm the preview; records are then entered by you or permitted colleagues, start empty, and the dashboard shows a real empty state.",
+            "zh-TW": "採用時選擇新建業務或追加到本人既有業務，並在預覽中確認；採用後紀錄由你或獲准同事登錄，初始為空，看板顯示真實空狀態。"
+          }
+        ],
+        "permissions": [
+          {
+            "zh-CN": "只包含记录结构、视图、看板布局与页面；不带已连接的数据源、同步绑定、默认动作、示例业绩或任何私人数据，采用后不自动执行任务。",
+            "en": "Contains only record structures, views, dashboard layout and pages; no connected data sources, sync bindings, default actions, sample results or private data, and nothing runs automatically after adoption.",
+            "zh-TW": "只包含紀錄結構、檢視、看板版面與頁面；不帶已連接的資料來源、同步綁定、預設動作、範例業績或任何私人資料，採用後不自動執行任務。"
+          }
+        ]
+      },
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2344,6 +2494,7 @@
         "zh-CN": "通话后起草未发送的回顾与双方任务：区分通话事实与推断，引用承诺并标注未知日期，按空闲时段提议下次窗口；不发送、不预约、不抄送。",
         "en": "Unsent recap and tasks after a call. Own the after-call pack: a recap the owner can edit, the tasks each side owed, and dates pulled from the notes — then stop. Never send the recap to the customer or book the next meeting. Recap and tasks, still in the building. Sending is a later named L2."
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2368,6 +2519,7 @@
         "zh-CN": "对你指定的 3–8 家竞品做快照差异：只报价格、打包、定位和指定岗位招聘的实质变化，引用数字与 URL；Slack 草稿保持未发送，不抓登录后页面。",
         "en": "Material-change competitor watch. Own a standing watch on a named set of three to eight competitors. Snapshot public pages and surface only material changes — price, packaging, positioning, named-role hiring — with URLs and dates. Stay quiet when nothing material moved. Alert only when the page actually changed. Silence is a result."
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2392,6 +2544,7 @@
         "zh-CN": "把已接受的稿件改编成各渠道 DRAFT 变体：先提取来源主张，每句可回溯，尊重字数限制；不发布、不排期、不发邮件、不改动源 Notion 页。",
         "en": "Draft-only social and email variants. Own turning one approved source draft into review-ready variants for social, email, and short-form pages. Every variant stays labeled DRAFT. None go live, none get scheduled, none get published. One draft in. A set of variants out. Nothing ships."
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2416,6 +2569,7 @@
         "zh-CN": "只在你指定的 Slack 频道与时间窗内归集需求，按工作目标聚类、按线程计数、与现有工单去重，输出问题陈述草稿；不回复、不建工单、不承诺排期。",
         "en": "Clustered product asks, not a roadmap. Own clustering the same product request that is living in many Slack threads into one table with quotes, frequency, and a suggested issue — never a roadmap decision. Quotes and counts. You do not ship the roadmap."
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2440,6 +2594,7 @@
         "zh-CN": "维护发布清单与 go/no-go 包：每个角色一个负责人，交接写明结果、来源与审批边界，阻塞集中一处；人来下结论，不发布、不打标签、不合并。",
         "en": "Go/no-go packet, never the publish. Own a dated launch as group lead: assign researcher, writer, and reviewer, track blockers, and stop at a go/no-go packet. Never publish. One owner per role. The human issues the ship verdict."
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2463,6 +2618,40 @@
       "summary": {
         "zh-CN": "三位员工覆盖竞品差异、内容改编与周报组装：竞品监测员工（团队负责人）只报实质变化并引用数字，内容改编员工把已接受稿件变成各渠道 DRAFT，简报编辑员工把保存的链接组装成未发送的一期。不发布、不发 Slack/X、不发送简报。",
         "en": "Three employees track competitor changes, adapt accepted content and assemble newsletters. The competitor analyst leads; channel variants and newsletters stay as drafts for review."
+      },
+      "license": "MIT",
+      "capabilities": {
+        "now": [
+          {
+            "zh-CN": "创建 3 位保持暂停的员工，绑定有版本名称的方法；竞品员工的缺失来源规则经 Teloa 修正，原始参考与许可原样保留。",
+            "en": "Adds 3 paused employees with versioned method names. Teloa corrects the competitor's missing-source rule; raw references and licenses are preserved.",
+            "zh-TW": "建立 3 位保持暫停的員工，綁定有版本名稱的方法；競品員工的缺失來源規則經 Teloa 修正，原始參考與授權原樣保留。"
+          },
+          {
+            "zh-CN": "团队定义、交接与启动指令以原文保留为资料参考；例行任务以未排程的工作模板提供，由你测试后再建计划。",
+            "en": "Team definition, handoffs and kickoff are kept verbatim as references; routines ship as unscheduled work templates for you to test and then schedule."
+          }
+        ],
+        "needs": [
+          {
+            "zh-CN": "你已配置可用模型；员工在 L1 草稿自治级别工作，只产出待审成果。",
+            "en": "A working model configured by you; employees work at autonomy L1 and only produce review-ready artifacts."
+          },
+          {
+            "zh-CN": "需要 GitHub 或 Notion 只读数据时，由你在连接页配置对应连接器；原模板还用到 Gmail, Google Docs, Slack，本包未提供对应工具；可先提供材料，或另外配置应用并授权。",
+            "en": "Configure the GitHub or Notion connector yourself when read-only data is needed; the originals also use Gmail, Google Docs, Slack, whose tools are not declared here; provide material or configure and authorize suitable apps separately."
+          }
+        ],
+        "permissions": [
+          {
+            "zh-CN": "不发送、不发布、不合并、不付款、不改生产、不建工单、不加入序列；连接只声明只读工具。",
+            "en": "Never sends, publishes, merges, pays, changes production, files issues or enrolls anyone; connections declare read-only tools only."
+          },
+          {
+            "zh-CN": "不携带作者账号、密钥、记忆或会话；例行任务不自动启用。",
+            "en": "Carries no author accounts, secrets, memory or conversations; routines are not enabled automatically."
+          }
+        ]
       },
       "review": {
         "status": "approved",
@@ -2488,6 +2677,7 @@
         "zh-CN": "从日历、CRM、邮件与指定 Slack 频道生成 INTERNAL 会前简报：谁在场、上次承诺与日期（或写无）、一句开场；不给客户发预读、不改日程。",
         "en": "Pre-call brief from CRM, mail, and calendar. Own the pre-call brief for each named customer meeting. Reconstruct CRM, mail, calendar, and Slack so the owner walks in knowing who is in the room and the last promise on the thread. Never send a pre-read to the customer. Walk in knowing the last promise — the customer already lived the rest."
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2512,6 +2702,7 @@
         "zh-CN": "从你保存的链接与笔记组装下一期简报：逐条引用原始 URL，跳过单薄或重复条目并可见列出，匹配过往语气；Doc 与 Gmail 草稿保持未发送，不加订阅者。",
         "en": "Unsent weekly newsletter from saved links. Own the weekly newsletter draft from saved links, notes, and mail the owner already collected. Return an unsent issue in house voice, with every item cited. Never send the issue or create a live Docs share beyond a draft. The issue is written. The send button stays with the owner."
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2536,6 +2727,7 @@
         "zh-CN": "按证据做定向性能调查：打开仪表盘、追踪与代码链接，区分事实与假设，给出最高置信度热点；不改告警、不改开关、不合并、不呼叫任何人。",
         "en": "Evidence-backed performance investigations. Own targeted performance investigations with evidence: dashboards, traces, and source links, facts separated from hypotheses, and no production changes. Hotspot, links, facts vs hypotheses — never touch production."
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2559,6 +2751,39 @@
       "summary": {
         "zh-CN": "三位员工覆盖延迟调查、需求归集与发布协调：产品性能调查员工（团队负责人）用仪表盘与追踪给出带证据的热点，需求归集员工只聚类不建工单，发布协调员工维护 go/no-go 清单并停在人来裁决之前。不改生产、不建工单、不发布。",
         "en": "Three employees investigate performance, gather feature requests and coordinate releases. The performance investigator leads; requests become evidence-backed drafts and release decisions remain with you."
+      },
+      "license": "MIT",
+      "capabilities": {
+        "now": [
+          {
+            "zh-CN": "添加后创建原团队的 3 位员工（负责人：产品性能调查员工），每位员工绑定原技能方法与完整原 PROFILE 工作方法与资料；原技能的六段方法正文未改。",
+            "en": "Adds the original team's 3 employees (lead: Product Performance), each bound to its original skills and complete PROFILE working method and reference; the six-field skill bodies are unchanged."
+          },
+          {
+            "zh-CN": "团队定义、交接与启动指令以原文保留为资料参考；例行任务以未排程的工作模板提供，由你测试后再建计划。",
+            "en": "Team definition, handoffs and kickoff are kept verbatim as references; routines ship as unscheduled work templates for you to test and then schedule."
+          }
+        ],
+        "needs": [
+          {
+            "zh-CN": "你已配置可用模型；员工在 L1 草稿自治级别工作，只产出待审成果。",
+            "en": "A working model configured by you; employees work at autonomy L1 and only produce review-ready artifacts."
+          },
+          {
+            "zh-CN": "需要 GitHub 或 Notion 只读数据时，由你在连接页配置对应连接器；原模板还用到 Slack，本包未提供对应工具；可先提供材料，或另外配置应用并授权。",
+            "en": "Configure the GitHub or Notion connector yourself when read-only data is needed; the originals also use Slack, whose tools are not declared here; provide material or configure and authorize suitable apps separately."
+          }
+        ],
+        "permissions": [
+          {
+            "zh-CN": "不发送、不发布、不合并、不付款、不改生产、不建工单、不加入序列；连接只声明只读工具。",
+            "en": "Never sends, publishes, merges, pays, changes production, files issues or enrolls anyone; connections declare read-only tools only."
+          },
+          {
+            "zh-CN": "不携带作者账号、密钥、记忆或会话；例行任务不自动启用。",
+            "en": "Carries no author accounts, secrets, memory or conversations; routines are not enabled automatically."
+          }
+        ]
       },
       "review": {
         "status": "approved",
@@ -2584,6 +2809,7 @@
         "zh-CN": "对指定账户清单做研究并给出待审外联：按 ICP 与意向证据评分、每条带链接，最多三个联系人，DRAFT 外联按附件风格；不发送、不加入序列、不扩清单。",
         "en": "Account research and review-ready outreach. Own account research, contact prioritization, and review-ready outreach for a named account list. Stop at a review list. Never send or enroll. Volume without sounding like a sequence tool — and without sending."
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2608,6 +2834,39 @@
         "zh-CN": "三位员工覆盖外联研究、会前简报与通话跟进：外联研究员工（团队负责人）对指定账户清单评分并给出待审外联，会前简报员工为下一次会议写 INTERNAL 简报，通话跟进员工在拿到笔记后起草未发送回顾。不发送、不加入序列、不预约。",
         "en": "Three employees research accounts, prepare meetings and draft call follow-ups. The outbound researcher leads; outreach, recaps and proposed meeting times remain for your review."
       },
+      "license": "MIT",
+      "capabilities": {
+        "now": [
+          {
+            "zh-CN": "添加后创建原团队的 3 位员工（负责人：外联研究员工），每位员工绑定原技能方法与完整原 PROFILE 工作方法与资料；原技能的六段方法正文未改。",
+            "en": "Adds the original team's 3 employees (lead: Outbound), each bound to its original skills and complete PROFILE working method and reference; the six-field skill bodies are unchanged."
+          },
+          {
+            "zh-CN": "团队定义、交接与启动指令以原文保留为资料参考；例行任务以未排程的工作模板提供，由你测试后再建计划。",
+            "en": "Team definition, handoffs and kickoff are kept verbatim as references; routines ship as unscheduled work templates for you to test and then schedule."
+          }
+        ],
+        "needs": [
+          {
+            "zh-CN": "你已配置可用模型；员工在 L1 草稿自治级别工作，只产出待审成果。",
+            "en": "A working model configured by you; employees work at autonomy L1 and only produce review-ready artifacts."
+          },
+          {
+            "zh-CN": "需要 GitHub 或 Notion 只读数据时，由你在连接页配置对应连接器；原模板还用到 Gmail, Google Calendar, LinkedIn, Slack，本包未提供对应工具；可先提供材料，或另外配置应用并授权。",
+            "en": "Configure the GitHub or Notion connector yourself when read-only data is needed; the originals also use Gmail, Google Calendar, LinkedIn, Slack, whose tools are not declared here; provide material or configure and authorize suitable apps separately."
+          }
+        ],
+        "permissions": [
+          {
+            "zh-CN": "不发送、不发布、不合并、不付款、不改生产、不建工单、不加入序列；连接只声明只读工具。",
+            "en": "Never sends, publishes, merges, pays, changes production, files issues or enrolls anyone; connections declare read-only tools only."
+          },
+          {
+            "zh-CN": "不携带作者账号、密钥、记忆或会话；例行任务不自动启用。",
+            "en": "Carries no author accounts, secrets, memory or conversations; routines are not enabled automatically."
+          }
+        ]
+      },
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2631,6 +2890,7 @@
         "zh-CN": "Figma 官方远程 MCP 服务，使用 OAuth 授权，但只允许 Figma MCP Catalog 所列的客户端连接。Teloa 尚未进入该名单，获批前暂不可添加。",
         "en": "Figma's official remote MCP service uses OAuth but only allows clients listed in the Figma MCP Catalog. Teloa is not on the list yet, so this connector cannot be added until approval."
       },
+      "license": "LicenseRef-Figma-Terms",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2654,6 +2914,7 @@
         "zh-CN": "GitHub Copilot 官方远程 MCP 服务，提供仓库搜索、文件读取、Issue 管理、PR 创建与代码推送能力。需要 GitHub Personal Access Token。",
         "en": "GitHub Copilot's official remote MCP service providing repository search, file reading, issue management, PR creation, and code push. Requires GitHub Personal Access Token."
       },
+      "license": "LicenseRef-GitHub-Terms",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2677,6 +2938,7 @@
         "zh-CN": "Linear 官方远程 MCP 服务，提供 Issue 列表与查询、查看、创建或更新（save_issue）与项目列表能力。需要 Linear API Key（Bearer Token）。",
         "en": "Linear official remote MCP service: list and filter issues, view issues, create or update them (save_issue), and list projects. Requires a Linear API key (Bearer token)."
       },
+      "license": "LicenseRef-Linear-Terms",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2700,6 +2962,7 @@
         "zh-CN": "Notion 官方推荐的远程 MCP 服务，可搜索与读取页面和数据库、创建与更新页面、查询数据源、读写评论。由 Teloa 以 OAuth（动态客户端注册 + PKCE）授权，令牌自动刷新。",
         "en": "Notion's officially recommended remote MCP service for searching and reading pages and databases, creating and updating pages, querying data sources, and reading or writing comments. Authorized by Teloa via OAuth (dynamic client registration + PKCE) with automatic token refresh."
       },
+      "license": "LicenseRef-Notion-Terms",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2723,6 +2986,7 @@
         "zh-CN": "Sentry 官方远程 MCP，查询组织与项目、搜索 Issue 与事件、按链接或 ID 读取 Issue 详情。由 Teloa 以 OAuth（动态客户端注册 + PKCE）授权，令牌自动刷新。数据经由 sentry.io 传输。",
         "en": "Sentry official remote MCP: find organizations and projects, search issues and events, and read issue details by URL or ID. Authorized by Teloa via OAuth (dynamic client registration + PKCE) with automatic token refresh. Data transits sentry.io."
       },
+      "license": "LicenseRef-Sentry-Terms",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2746,6 +3010,7 @@
         "zh-CN": "Slack 官方远程 MCP 服务，可搜索消息与频道、读取频道与用户信息（本连接只申请读取权限，不能发送消息）。Slack 不支持动态客户端注册，需先自建 Slack 内部应用并开启 PKCE，在连接设置中填写其 client_id（形如 1234567890.1234567890），再由 Teloa 以 OAuth（PKCE，无客户端密钥）授权。",
         "en": "Slack's official remote MCP service for searching messages and channels and reading channel and user info (this connector requests read-only scopes and cannot send messages). Slack does not support dynamic client registration: create your own internal Slack app with PKCE enabled, enter its client_id (like 1234567890.1234567890) in the connection settings, then Teloa authorizes via OAuth (PKCE, no client secret)."
       },
+      "license": "LicenseRef-Slack-Terms",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2769,6 +3034,7 @@
         "zh-CN": "在运行 Teloa 的电脑上将语音转成输入框文字；支持中文、粤语、英语、日语和韩语。",
         "en": "Turn speech into composer text on the computer running Teloa. Supports Mandarin, Cantonese, English, Japanese and Korean."
       },
+      "license": "MIT",
       "review": {
         "status": "approved",
         "reviewer": "Teloa",
@@ -2793,6 +3059,35 @@
         "zh-CN": "围绕需求、阻塞与发布准备的交付看板：哪些需求的验收条件还没确认、哪些已过计划完成、哪些阻塞未解除、待发布版本的检查清单与回滚方案是否就绪。交付是否成立按验收条件判断，不用任务数量冒充完成率。",
         "en": "A delivery dashboard built on requirements, blockers and release readiness: which requirements lack confirmed acceptance criteria, which are past their planned date, which blockers are open, and whether upcoming releases have their checklist and rollback plan ready. Delivery is judged by acceptance criteria, never by task counts.",
         "zh-TW": "圍繞需求、阻礙與發布準備的交付看板：哪些需求的驗收條件尚未確認、哪些已過預計完成、哪些阻礙未排除、待發布版本的檢查清單與回復方案是否就緒。交付是否成立依驗收條件判斷，不以任務數量充當完成率。"
+      },
+      "license": "Apache-2.0",
+      "capabilities": {
+        "now": [
+          {
+            "zh-CN": "采用后建立「需求」「阻塞」「发布」三类记录及各自的记录页，字段写明负责人、下一步、阶段与到期时间。",
+            "en": "Adopting creates Requirement, Blocker and Release records with their own record pages; fields capture owner, next step, stage and due dates.",
+            "zh-TW": "採用後建立「需求」「阻礙」「發布」三類紀錄及各自的紀錄頁，欄位寫明負責人、下一步、階段與到期時間。"
+          },
+          {
+            "zh-CN": "「交付总览」看板 9 个组件：未解除阻塞、验收未确认的进行中需求、待验收需求、待发布版本、检查清单状态、逾期需求等；清单组件逐条列出对应记录，可打开查看。",
+            "en": "The Delivery overview has 9 widgets: open blockers, in-progress requirements without confirmed acceptance, requirements awaiting acceptance, upcoming releases, checklist status, overdue requirements and more; list widgets show the matching records, each of which can be opened.",
+            "zh-TW": "「交付總覽」看板 9 個元件：未排除阻礙、驗收未確認的進行中需求、待驗收需求、待發布版本、檢查清單狀態、逾期需求等；清單元件逐筆列出對應紀錄，可開啟查看。"
+          }
+        ],
+        "needs": [
+          {
+            "zh-CN": "采用时选择新建业务或追加到本人已有业务，并在预览中确认；采用后记录由你或获准同事录入，初始为空，看板显示真实空态。",
+            "en": "When adopting, choose a new business or one of your existing businesses and confirm the preview; records are then entered by you or permitted colleagues, start empty, and the dashboard shows a real empty state.",
+            "zh-TW": "採用時選擇新建業務或追加到本人既有業務，並在預覽中確認；採用後紀錄由你或獲准同事登錄，初始為空，看板顯示真實空狀態。"
+          }
+        ],
+        "permissions": [
+          {
+            "zh-CN": "只包含记录结构、视图、看板布局与页面；不带已连接的数据源、同步绑定、默认动作、示例业绩或任何私人数据，采用后不自动执行任务。",
+            "en": "Contains only record structures, views, dashboard layout and pages; no connected data sources, sync bindings, default actions, sample results or private data, and nothing runs automatically after adoption.",
+            "zh-TW": "只包含紀錄結構、檢視、看板版面與頁面；不帶已連接的資料來源、同步綁定、預設動作、範例業績或任何私人資料，採用後不自動執行任務。"
+          }
+        ]
       },
       "review": {
         "status": "approved",

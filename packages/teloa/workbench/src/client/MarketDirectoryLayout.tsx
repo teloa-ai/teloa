@@ -6,6 +6,7 @@ import { staffAvatarSeed } from './staff-avatar-seed.ts'
 import css from './MarketUnifiedList.module.css'
 export function MarketTeamCard({
   id,
+  target,
   title,
   description,
   credit,
@@ -13,6 +14,7 @@ export function MarketTeamCard({
   open,
 }: {
   id: string
+  target: string
   title: string
   description: string
   credit: string
@@ -26,6 +28,7 @@ export function MarketTeamCard({
         type="button"
         className={css.gridCard}
         data-catalog-row={id}
+        data-market-target={target}
         aria-label={title}
         aria-describedby={label}
         onClick={open}

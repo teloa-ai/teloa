@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouteQuery } from './route-query.ts'
 import clsx from 'clsx'
+import { Search } from 'lucide-react'
 import { EmployeeAdoptionLinks } from './employees/EmployeeAdoptionLinks.tsx'
 import { authoringLink } from './resource-drafts/links.ts'
 import {
@@ -36,11 +37,13 @@ import {
 } from './market-categories/catalog-view.ts'
 import { MarketFilterBar } from './market-categories/MarketFilterBar.tsx'
 import { useMarketCategories } from './market-categories/settings-api.ts'
+import { useMarketNavigation } from './market-categories/directory-navigation.ts'
 import type { DirectoryOwner } from './work/directory-data.ts'
 import { IndustryExport } from './IndustryExport.tsx'
 import { MarketTeamCard, MarketTemplateDetails } from './MarketDirectoryLayout.tsx'
 import {
   MarketPublicationDetail,
+  MarketPublicationCards,
   MarketPublicationRows,
   publicationText,
 } from './MarketPublication.tsx'
@@ -110,6 +113,20 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
   function skillLink(id: string) {
     const params = directoryQuery(route)
     params.set('localSkill', id)
+    return marketLink(params)
+  }
+  function officialLink(entry: CatalogEntry, resource?: ResourceRef) {
+    const params = directoryQuery(route)
+    params.set('source', entry.source)
+    params.set('package', entry.key)
+    params.set('version', entry.version)
+    if (resource) params.set('resource', versionKey(resource))
+    return marketLink(params)
+  }
+  function publicationLink(entry: MarketListing) {
+    const params = directoryQuery(route)
+    params.set('publication', entry.id)
+    params.set('version', entry.version)
     return marketLink(params)
   }
   const listing = useMemo(
@@ -229,8 +246,14 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
   const example = route.get('example'),
     publicationId = route.get('publication'),
     packageKey = route.get('package'),
+    resourceKey = route.get('resource'),
     edition = route.get('version'),
     packageSource = route.get('source')
+  const directory = useMarketNavigation(
+    owner.sessionId,
+    marketLink(directoryQuery(route)),
+    !source && !publication,
+  )
   const openedCatalogTarget = useRef('')
   const clearPreview = useCallback(() => {
     sequence.current++
@@ -266,6 +289,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     example,
     publicationId,
     packageKey,
+    resourceKey,
     edition,
     packageSource,
     requestedTeam,
@@ -278,6 +302,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     const targetKey = JSON.stringify([
       publicationId,
       packageKey,
+      resourceKey,
       packageSource,
       edition,
       requestedTeam,
@@ -297,7 +322,8 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
       const match = catalog.find(
         (row) => row.key === packageKey && row.source === packageSource && row.version === edition,
       )
-      if (match) {
+      const resource = match?.resources.find((row) => versionKey(row) === resourceKey)
+      if (match && (resourceKey === null || resource)) {
         if (alreadyOpen) return
         openedCatalogTarget.current = targetKey
         void browse(
@@ -309,8 +335,8 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
             ...(match.review === 'bundled' ? { bundled: true } : {}),
           },
           match.title,
-          undefined,
-          hireTeam?.id,
+          resource,
+          hireTeam?.id ?? (resource ? teams.find((row) => !row.isExample)?.id : undefined),
         )
         return
       }
@@ -328,16 +354,18 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     example,
     publicationId,
     packageKey,
+    resourceKey,
     packageSource,
     edition,
     catalog,
     market,
+    teams,
     browse,
     clearPreview,
     locale,
   ])
   const reset = () => {
-    if (location.hash.startsWith('#market?')) location.hash = marketLink(directoryQuery(route))
+    directory.back()
     clearPreview()
   }
   const target: Target = teamId
@@ -446,9 +474,79 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
   if (['1', 'skills'].includes(route.get('extensionDirectory') ?? ''))
     return <MaintenancePage owner={owner} teams={teams} back={marketLink(directoryQuery(route))} />
   const installed = kind === 'apps' && route.get('applicationView') === 'installed'
+  const createMenu = (
+    <details ref={importMenu} className={css.toolMenu}>
+      <summary
+        aria-label={t('capabilityCenter.createOrImport')}
+        title={t('capabilityCenter.createOrImport')}
+      >
+        {t('market.create.action')}
+      </summary>
+      <div>
+        <button
+          type="button"
+          onClick={() =>
+            fromImportMenu(() => {
+              location.hash = authoringLink(null, 'market')
+            })
+          }
+        >
+          {t('market.create.team')}
+        </button>
+        <button type="button" onClick={() => fromImportMenu(() => fileInput.current?.click())}>
+          {t('market.import.industry')}
+        </button>
+        <button type="button" onClick={() => fromImportMenu(() => setImportingSkill('market'))}>
+          {t('market.import.skill')}
+        </button>
+        <button type="button" onClick={() => fromImportMenu(openMcpCreator)}>
+          {t('market.apps.createApp')}
+        </button>
+      </div>
+    </details>
+  )
   const navigation = (
     <>
-      <h1>{t('market.title')}</h1>
+      <header className={css.pageHeader}>
+        <div>
+          <h1>{t('market.title')}</h1>
+          <p className={css.subtitle}>{t('market.subtitle')}</p>
+        </div>
+        <div className={css.headerActions}>
+          <a
+            className={css.addedBadge}
+            href={
+              '#settings?' +
+              new URLSearchParams({
+                section: 'teloa-market-categories',
+                directory: directoryQuery(route).toString(),
+              })
+            }
+          >
+            {c('管理市场分类', 'Manage market categories')}
+          </a>
+          <button
+            type="button"
+            className={css.addedBadge}
+            aria-pressed={installed}
+            onClick={() =>
+              updateDirectory({
+                type: 'apps',
+                applicationView: 'installed',
+                applicationAfter: null,
+              })
+            }
+          >
+            {t('market.apps.mineTitle')}
+          </button>
+          {!installed && (
+            <button type="button" onClick={() => fileInput.current?.click()}>
+              {c('从本地文件导入', 'Import local file')}
+            </button>
+          )}
+          {!installed && createMenu}
+        </div>
+      </header>
       <MarketModuleNavigation
         kind={kind}
         select={(v) => updateDirectory({ type: v === 'teams' ? null : v })}
@@ -485,7 +583,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     location.hash = marketLink(params)
   }
   return (
-    <div className={css.page} aria-label={t('market.title')}>
+    <div ref={directory.page} className={css.page} aria-label={t('market.title')}>
       <div className={css.content}>
         <div className={css.container}>
           <PreparationRecovery
@@ -503,27 +601,9 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
             ) : (
               catalogReady && <p role="alert">{t('material.chooseTeam')}</p>
             ))}
-          {publication ? (
-            <MarketPublicationDetail
-              entry={publication}
-              back={reset}
-              add={() => {
-                if (requestedTeam && !hireTeam) {
-                  setError(t('material.chooseTeam'))
-                  return
-                }
-                const { id, version, digest } = publication
-                void browse(
-                  { kind: 'market', id, version, digest },
-                  publicationText(publication.title, locale),
-                  undefined,
-                  hireTeam?.id,
-                )
-              }}
-            />
-          ) : source ? (
+          {source ? (
             <>
-              <button type="button" onClick={reset}>
+              <button type="button" data-market-detail-back onClick={reset}>
                 {c('返回市场', 'Back to market')}
               </button>
               {busy && !full && (
@@ -721,53 +801,24 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
           ) : (
             <>
               {navigation}
-              <a href={authoringLink(null, 'market')}>{t('resourceDraft.team')}</a>
-              <label>
-                {c('搜索', 'Search')}{' '}
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => updateDirectory({ q: e.target.value })}
-                />
-              </label>
-              <button type="button" onClick={() => fileInput.current?.click()}>
-                {c('从本地文件导入', 'Import local file')}
-              </button>
-              <details ref={importMenu} className={css.toolMenu}>
-                <summary
-                  aria-label={t('capabilityCenter.createOrImport')}
-                  title={t('capabilityCenter.createOrImport')}
-                >
-                  {t('market.create.action')}
-                </summary>
-                <div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      fromImportMenu(() => {
-                        location.hash = authoringLink(null, 'market')
-                      })
-                    }
-                  >
-                    {t('market.create.team')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fromImportMenu(() => fileInput.current?.click())}
-                  >
-                    {t('market.import.industry')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fromImportMenu(() => setImportingSkill('market'))}
-                  >
-                    {t('market.import.skill')}
-                  </button>
-                  <button type="button" onClick={() => fromImportMenu(openMcpCreator)}>
-                    {t('market.apps.createApp')}
-                  </button>
-                </div>
-              </details>
+              <div className={css.toolRow}>
+                <label className={clsx(css.globalSearch, css.lightSearch)} data-teloa-field-shell>
+                  <Search size={16} aria-hidden />
+                  <input
+                    type="search"
+                    aria-label={t('market.search.aria')}
+                    placeholder={t('market.primary.directorySearch')}
+                    value={query}
+                    onChange={(e) => updateDirectory({ q: e.target.value })}
+                  />
+                  {query && (
+                    <button type="button" onClick={() => updateDirectory({ q: null })}>
+                      {t('market.search.clear')}
+                    </button>
+                  )}
+                </label>
+              </div>
+
               {kind === 'apps' && (
                 <>
                   <button type="button" onClick={openMcpCreator}>
@@ -850,17 +901,6 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                   }
                 }}
               />
-              <a
-                href={
-                  '#settings?' +
-                  new URLSearchParams({
-                    section: 'teloa-market-categories',
-                    directory: directoryQuery(route).toString(),
-                  })
-                }
-              >
-                {c('管理市场分类', 'Manage market categories')}
-              </a>
               {categories.error && (
                 <p role="alert">
                   {categories.error}{' '}
@@ -891,25 +931,23 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                     <MarketTeamCard
                       key={[row.source, row.key, row.version].join('/')}
                       id={row.key}
+                      target={officialLink(row)}
                       title={row.title}
                       description={row.description}
                       credit={
                         row.source + ' · ' + row.version + ' · ' + t('market.compatibility.adapted')
                       }
                       action={t('market.primary.add')}
-                      open={() =>
-                        void browse(
-                          {
-                            kind: 'official',
-                            source: row.source,
-                            key: row.key,
-                            version: row.version,
-                          },
-                          row.title,
-                        )
-                      }
+                      open={() => directory.open(officialLink(row))}
                     />
                   ))}
+                  {kind === 'teams' && listing && (
+                    <MarketPublicationCards
+                      entries={listing.publications}
+                      target={publicationLink}
+                      select={directory.open}
+                    />
+                  )}
                 </ul>
               )}
               {kind !== 'teams' && (
@@ -947,20 +985,9 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                       <button
                         type="button"
                         className={rows.rowButton}
+                        data-market-target={officialLink(entry, resource)}
                         disabled={!!requestedTeam && !hireTeam}
-                        onClick={() =>
-                          void browse(
-                            {
-                              kind: 'official',
-                              source: entry.source,
-                              key: entry.key,
-                              version: entry.version,
-                            },
-                            entry.title,
-                            resource,
-                            hireTeam?.id ?? teams.find((row) => !row.isExample)?.id,
-                          )
-                        }
+                        onClick={() => directory.open(officialLink(entry, resource))}
                       >
                         <span className={rows.rowMain}>
                           <span className={rows.rowTop}>
@@ -976,19 +1003,33 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                   ))}
                 </ul>
               )}
-              {listing && (
+              {kind !== 'teams' && listing && (
                 <MarketPublicationRows
                   entries={listing.publications}
-                  kind={kind}
-                  select={(entry) => {
-                    const params = directoryQuery(route)
-                    params.set('publication', entry.id)
-                    params.set('version', entry.version)
-                    location.hash = marketLink(params)
-                  }}
+                  target={publicationLink}
+                  select={directory.open}
                 />
               )}
             </>
+          )}
+          {publication && (
+            <MarketPublicationDetail
+              entry={publication}
+              back={reset}
+              add={() => {
+                if (requestedTeam && !hireTeam) {
+                  setError(t('material.chooseTeam'))
+                  return
+                }
+                const { id, version, digest } = publication
+                void browse(
+                  { kind: 'market', id, version, digest },
+                  publicationText(publication.title, locale),
+                  undefined,
+                  hireTeam?.id,
+                )
+              }}
+            />
           )}
           {localSkill && (
             <LocalSkillDetails

@@ -31,6 +31,14 @@ export const marketPublicationDetails = marketPublication.extend({
   kind: z.string().regex(/^[a-z][a-z0-9-]{0,47}$/),
   title: translations(240),
   summary: translations(4000),
+  license: z.string().trim().min(1).max(180).optional(),
+  capabilities: z
+    .strictObject({
+      now: z.array(translations(1400)).max(64),
+      needs: z.array(translations(1400)).max(64),
+      permissions: z.array(translations(1400)).max(64),
+    })
+    .optional(),
   review: z.strictObject({
     status: z.string().min(1).max(64),
     reviewer: z.string().max(240).optional(),

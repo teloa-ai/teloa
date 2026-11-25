@@ -241,9 +241,14 @@
     "TeamMarket.tsx",
     "MarketDirectoryLayout.tsx",
     "MarketPublication.tsx",
-    "market-categories/MarketFilterBar.tsx"
+    "market-categories/MarketFilterBar.tsx",
+    "market-categories/directory-navigation.ts"
   ],
-  "M02": ["TeamMarket.tsx", "IndustryResourceBrowser.tsx"],
+  "M02": [
+    "TeamMarket.tsx",
+    "IndustryResourceBrowser.tsx",
+    "market-categories/directory-navigation.ts"
+  ],
   "M03": ["IndustryResourceBrowser.tsx", "TeamDirectory.tsx"],
   "M04": [
     "extensions/InstalledApplications.tsx",

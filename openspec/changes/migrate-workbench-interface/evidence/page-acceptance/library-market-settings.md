@@ -11,8 +11,8 @@
 
 ## 市场
 
-- [M01 官方市场与分类](../../../../../docs/architecture/entrypoints/workbench-migration/market.md#m01)。旧目录可浏览且标明兼容状态，可添加版本由平台核验。断网用发行附包，分类变化保留资源身份。 [签名目录与兼容性](../../../../../tests/community/market-compatibility.test.mjs) · [目录筛选](../market-categories.md)
-- [M02 添加、本地导入与准备](../../../../../docs/architecture/entrypoints/workbench-migration/market.md#m02)。从原市场选择包和目标，核对依赖。重复导入可找回原团队，选新版另建才多出一个团队。 [两个来源的预览](../../../../../tests/community/team-market.test.mjs) · [整包另建回执](../team-package-editions.md)
+- [M01 官方市场与分类](../../../../../docs/architecture/entrypoints/workbench-migration/market.md#m01)。旧目录可浏览且标明兼容状态，可添加版本由平台核验。断网用发行附包，分类变化保留资源身份。 [签名目录与兼容性](../../../../../tests/community/market-compatibility.test.mjs) · [目录筛选](../market-categories.md) · [版本链接、详情抽屉和原条目返回](../market-directory-navigation.md)
+- [M02 添加、本地导入与准备](../../../../../docs/architecture/entrypoints/workbench-migration/market.md#m02)。从原市场选择包和目标，核对依赖。重复导入可找回原团队，选新版另建才多出一个团队。 [两个来源的预览](../../../../../tests/community/team-market.test.mjs) · [整包另建回执](../team-package-editions.md) · [单个包成员的固定版链接](../market-directory-navigation.md)
 - [M03 已添加的团队资源](../../../../../docs/architecture/entrypoints/workbench-migration/market.md#m03)。同名资源在两团队各有准备情况、账号、固定版本和使用位置。 [团队切换和详情](../team-extensions.md) · [各自的账号与授权](../../../../../tests/community/team-access.test.mjs)
 - [M04 应用、MCP 和技能](../../../../../docs/architecture/entrypoints/workbench-migration/market.md#m04)。从目录导入技能，创建或分享 MCP 应用，由接收团队配置连接并授权员工。隔离执行后端仍有待选事项。 [目录和固定版](../local-skill-import.md) · [应用准备与采用](../custom-mcp-applications.md)
 - [M05 制作与导出](../../../../../docs/architecture/entrypoints/workbench-migration/market.md#m05)。显式选择可分发的内容后导出，在另一安装接收，原凭据和实际授权留在原部署。外部投稿按原启用条件。 [起草及跨部署接收](../../../integrate-community-backend/verification/resource-authoring.md) · [导出预览及权限](../../../../../tests/community/team-export.test.mjs)

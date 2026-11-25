@@ -330,3 +330,7 @@ node tests/community/example/release.mjs \
 ## `1e49a060` 的发行组合
 
 从签署提交的干净源码构建平台、Worker 和 Node 镜像。全新数据目录的 pnpm 与 Compose 两种启动验收 2/2 通过，用时 2 分 38 秒。两个部署均使用 PostgreSQL 16.15、业务结构 103、Node 日志结构 3、Temporal Server 1.32.2 和 DSH 0.2.1-rc.2。断网首次使用在只允许内部通信的网络上读取到三条示例记录，另建正式团队后记录和真实连接均为零，浏览器访问外部地址零次。[发行组合验收](release-versions.md)
+
+## `e75c6d54` 的完整回归
+
+2026-11-25，在独立检出冻结安装后运行 `pnpm test:community`。332 项中通过 330 项，失败 2 项，取消和跳过均为 0，用时 34 分 57 秒。「员工对外调用」在网页验收后等候 SDK 收到交付结果超时。「任务与计划」在点击暂停后等候填写原因的表单超时。在同一提交单独联跑这两份浏览器测试，2/2 通过，用时 18 秒。这两项在全量运行中的失败保留在本次记录。[原 API 工作](../../../../tests/community/external-employee-browser.test.mjs) · [任务目录](../../../../tests/community/work-directory.test.mjs)

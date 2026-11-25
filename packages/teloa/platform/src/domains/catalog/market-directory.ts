@@ -53,6 +53,10 @@ export function projectMarketDirectory(value: unknown, digest: string) {
       throw new HttpError(422, 'invalid_market_entry')
     const info = e[e.kind]
     if (!object(info)) throw new HttpError(422, 'invalid_market_entry')
+    const capabilities =
+      (e.kind === 'solution' || e.kind === 'dashboard') && object(info.capabilities)
+        ? info.capabilities
+        : null
     return {
       id: e.id,
       version: e.version,
@@ -60,6 +64,18 @@ export function projectMarketDirectory(value: unknown, digest: string) {
       kind: e.kind,
       title: info.title,
       summary: info.summary,
+      ...(object(e.license) && typeof e.license.spdx === 'string'
+        ? { license: e.license.spdx }
+        : {}),
+      ...(capabilities
+        ? {
+            capabilities: {
+              now: capabilities.now ?? [],
+              needs: capabilities.needs ?? [],
+              permissions: capabilities.permissions ?? [],
+            },
+          }
+        : {}),
       ...(e.taxonomy === undefined ? {} : { taxonomy: e.taxonomy }),
       review: {
         status: e.review.status,
