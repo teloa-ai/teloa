@@ -366,7 +366,7 @@ export function GroupDiscussion({
                         <QuoteRegion
                           origin={{ kind: 'message', messageId: m.id }}
                           text={m.body}
-                          actions={messageMaterial.action(m.id, m.body)}
+                          actions={messageMaterial.action(m.id, m.body, press.begin)}
                         >
                           <div className={css.markdown}>
                             <MarkdownPreview markdown={m.body} images={false} />

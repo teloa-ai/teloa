@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
-import { pressMouseOn } from './pointer-fixture.mjs'
+import { pressDuringGroupHistoryCheck } from './pointer-fixture.mjs'
 import {
   recordTeam,
   recordSource,
@@ -108,33 +108,14 @@ test(
     await panel.press('Escape')
     await panel.waitFor({ state: 'hidden' })
     const article = page.locator('[data-group-message]').filter({ hasText: '入群后的浏览器消息' })
-    async function pressDuringHistoryCheck(tab, control, reader, dragAway = false) {
-      const bounds = await pressMouseOn(
-        tab,
-        control,
-        reader === null ? article.getByText('入群后的浏览器消息', { exact: true }) : undefined,
-      )
-      const held = Promise.withResolvers(),
-        release = Promise.withResolvers()
-      const history = (url) =>
-        url.pathname === '/api/groups/' + groupId + '/messages' &&
-        url.searchParams.get('asEmployee') === reader
-      await tab.route(history, async (route) => {
-        held.resolve()
-        await release.promise
-        await route.continue().catch(() => {})
+    function pressDuringHistoryCheck(tab, control, reader, dragAway = false) {
+      return pressDuringGroupHistoryCheck(tab, control, {
+        groupId,
+        reader,
+        revealFrom:
+          reader === null ? article.getByText('入群后的浏览器消息', { exact: true }) : undefined,
+        dragAway,
       })
-      try {
-        await tab.evaluate(() => globalThis.window.dispatchEvent(new Event('focus')))
-        await held.promise
-        await tab.waitForFunction(() => !globalThis.document.querySelector('[data-group-message]'))
-        if (dragAway)
-          await tab.mouse.move(bounds.x + bounds.width + 25, bounds.y + bounds.height + 25)
-        await tab.mouse.up()
-      } finally {
-        release.resolve()
-        await tab.unroute(history)
-      }
     }
     const reference = article.getByRole('button', { name: '引用到任务' })
     await page.getByRole('textbox', { name: '群讨论消息' }).focus()

@@ -275,3 +275,10 @@ node tests/community/example/release.mjs \
 独立干净检出执行冻结安装和 `pnpm test:community`。311 项中通过 310 项，失败 1 项，取消和跳过均为 0，耗时 31 分 39 秒。首次设密、旧身份响应释放和重新登录均走完，最后捕获到一次 Firefox 加载助手页面脚本失败。整套日志没有该次请求的 HTTP 状态。
 
 用独立平台制品对助手脚本持续返回 HTTP 503，对照制品无法提供重试入口。修订后从原页重试，网络恢复即可使用原登录继续进入助手。首次安装、员工电脑和外部派活三个 Firefox 用例串行 3/3 通过，耗时 70 秒。[工作台恢复](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#登录后页面资源暂时无法读取)
+
+## `f14bde91` 的完整回归
+
+2026-11-25 在独立工作树冻结安装并运行 `pnpm test:community`。共 317 项，315 项通过，2 项失败，跳过及取消均为 0，耗时 27 分 26 秒。
+
+- 在群消息「存成资料」中，测试重开面板后等待「核对未完成请求」超时。单独重跑选段用例 2/2 通过。随后在 Firefox 鼠标按下和松开之间挂起群历史复核，工作台重现了相同的缺失入口。修复后两个相关文件合计 3/3 通过。[触发条件和回执](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#在群消息复核期间找回已保存选段的回执)
+- 工具申请已经存在时，另一事务锁住来源记录，重复请求在 10 秒内未取得预期的 409。单独重跑工具申请文件 2/2 通过。原全套日志没有记录是哪一个数据库连接在等待。[并发场景](../../../../tests/community/background/work-action-concurrency.mjs)

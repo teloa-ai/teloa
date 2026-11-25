@@ -7,6 +7,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
+import { pressDuringGroupHistoryCheck } from './pointer-fixture.mjs'
 
 const library = '/api/material-library'
 const capture = library + '/from-message'
@@ -188,8 +189,12 @@ test(
     await panel.getByRole('button', { name: '保存版本', exact: true }).click()
     await panel.getByRole('alert').getByText('response_was_lost').waitFor()
     await page.reload()
-    await openSave()
-    await panel.getByRole('button', { name: '核对未完成请求' }).click()
+    const reopen = row.getByRole('button', { name: '存成资料', exact: true })
+    await pressDuringGroupHistoryCheck(page, reopen, {
+      groupId: f.group.id,
+      revealFrom: row.locator('[data-side-source]').first(),
+    })
+    await panel.getByRole('button', { name: '核对未完成请求' }).click({ timeout: 6000 })
     await panel.getByRole('link', { name: /打开已保存的资料/ }).click()
     assert.equal(attempts.length, 2)
     assert.deepEqual(attempts[0], attempts[1])

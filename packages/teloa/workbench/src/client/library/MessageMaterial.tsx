@@ -9,6 +9,7 @@ import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { usePendingCommand } from '../use-pending-command.ts'
+import type { BeginSurfacePress } from '../use-surface-press.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { contentDigest } from './checked-body.ts'
 import { libraryDestinations } from './library-destinations.ts'
@@ -26,10 +27,11 @@ export function useMessageMaterial(kind: Props['kind'], parentId: string | null,
   useEffect(() => {
     select(undefined)
   }, [kind, parentId, session])
-  function action(messageId: string, body: string) {
+  function action(messageId: string, body: string, begin?: BeginSurfacePress) {
     if (!parentId || !body.trim()) return null
+    const open = () => select({ kind, parentId, messageId, session, body })
     return (
-      <button type="button" onClick={() => select({ kind, parentId, messageId, session, body })}>
+      <button type="button" onPointerDown={(event) => begin?.(event, open)} onClick={open}>
         {t('material.message.save')}
       </button>
     )

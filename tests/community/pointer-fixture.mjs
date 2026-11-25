@@ -67,3 +67,31 @@ export async function clickDuringUpdate(page, target, update) {
     await page.mouse.up()
   }
 }
+
+/** Hold a genuine group message action across the list's permission refresh. */
+export async function pressDuringGroupHistoryCheck(
+  page,
+  control,
+  { groupId, reader = null, revealFrom, dragAway = false },
+) {
+  const bounds = await pressMouseOn(page, control, revealFrom)
+  const release = Promise.withResolvers()
+  const match = (url) =>
+    url.pathname === '/api/groups/' + groupId + '/messages' &&
+    url.searchParams.get('asEmployee') === reader
+  let held = false
+  await page.route(match, async (route) => {
+    held = true
+    await release.promise
+    await route.continue().catch(() => {})
+  })
+  try {
+    await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+    await until(() => held, Boolean, 'group history refresh while holding the action', 10000)
+    await page.waitForFunction(() => !globalThis.document.querySelector('[data-group-message]'))
+    if (dragAway) await page.mouse.move(bounds.x + bounds.width + 25, bounds.y + bounds.height + 25)
+  } finally {
+    await page.mouse.up().finally(() => release.resolve())
+    await page.unroute(match)
+  }
+}
