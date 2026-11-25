@@ -427,3 +427,12 @@ export {
   type ApplicationOAuthView,
   type ApplicationOAuthIdentity,
 } from './teams/application-oauth.ts'
+
+export {
+  conversationRecordReference,
+  prepareRecordConversation,
+  recordReferenceParts,
+  recordReferenceText,
+  type ConversationRecordReference,
+  type ConversationRecordCard,
+} from './workbench/record-reference.ts'

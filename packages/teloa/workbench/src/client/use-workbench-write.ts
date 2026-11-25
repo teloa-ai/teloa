@@ -5,6 +5,7 @@ import { teamRequest, TeamRequestError } from './teams-client.ts'
 export function useWorkbenchWrite(
   scope: string,
   area:
+    | 'record-conversation'
     | 'conversation-management'
     | 'dialogue-folders'
     | 'material-library'

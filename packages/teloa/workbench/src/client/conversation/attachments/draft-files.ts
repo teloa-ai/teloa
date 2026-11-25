@@ -159,6 +159,7 @@ export function useFileDraft(scope: string, id: string | undefined) {
   )
   return {
     ...state,
+    snapshot: () => entry?.value ?? empty,
     signal: entry?.controller.signal,
     add: async (files: readonly File[]) => {
       if (!entry || !files.length) return

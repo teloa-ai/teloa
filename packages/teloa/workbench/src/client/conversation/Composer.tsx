@@ -1,3 +1,5 @@
+import { recordReferenceParts } from '@teloa/protocol'
+import { $createReferenceChipNode, ReferenceChipNode } from './references/chip-node.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   readSuggestionEnabled,
@@ -41,6 +43,7 @@ export function Composer(props: Props) {
   const [editor] = useState(() =>
     createEditor({
       namespace: 'teloa-conversation-input',
+      nodes: [ReferenceChipNode],
       onError(error) {
         throw error
       },
@@ -100,7 +103,19 @@ export function Composer(props: Props) {
         const paragraph = $createParagraphNode()
         for (const [index, line] of props.text.split('\n').entries()) {
           if (index) paragraph.append($createLineBreakNode())
-          if (line) paragraph.append($createTextNode(line))
+          for (const part of recordReferenceParts(line)) {
+            paragraph.append(
+              part.reference
+                ? $createReferenceChipNode({
+                    source: 'teloa-records',
+                    ref: part.text,
+                    label: '',
+                    appearance: 'file',
+                    clipboardText: part.text,
+                  })
+                : $createTextNode(part.text),
+            )
+          }
         }
         $getRoot().clear().append(paragraph)
       },

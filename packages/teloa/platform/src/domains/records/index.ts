@@ -1,3 +1,5 @@
+import { registerRecordConversations } from './conversation-references.ts'
+export { checkConversationRecord } from './conversation-references.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
@@ -474,6 +476,7 @@ export const recordsPlugin = {
       },
     )
     ctx.set('businessRecords', records)
+    registerRecordConversations(ctx)
     ctx.http.route(
       ctx,
       'GET',

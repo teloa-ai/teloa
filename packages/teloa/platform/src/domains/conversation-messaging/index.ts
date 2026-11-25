@@ -1,5 +1,6 @@
+import { checkConversationRecord } from '../records/index.ts'
 import type { Context } from 'cordis'
-import { assistantMessageInput } from '@teloa/protocol'
+import { assistantMessageInput, recordReferenceParts } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { executionPlaceFor, selection } from '../environments/index.ts'
 import { requireConversation } from '../conversations/index.ts'
@@ -52,7 +53,14 @@ export const conversationMessagingPlugin = {
         'SELECT 1 FROM employee_dialogues d JOIN conversations v ON v.id=d.conversation_id WHERE v.id::text=$1 AND v.workspace_id=$2 AND v.owner_id=$3',
         [params.id!, scope.workspace.id, scope.userId],
       )
-      if (employee.rowCount) return startEmployeeDialogue(ctx, scope, params.id!, parsed.data)
+      const references = recordReferenceParts(parsed.data.text).flatMap((part) =>
+        part.reference ? [part.reference] : [],
+      )
+      if (references.length > 32) throw new HttpError(422, 'too_many_record_references')
+      if (employee.rowCount) {
+        if (references.length) throw new HttpError(409, 'record_conversation_team_changed')
+        return startEmployeeDialogue(ctx, scope, params.id!, parsed.data)
+      }
       const nodes = ctx.nodes
       const { requestId, text, environmentId, contextRevision, attachments } = parsed.data
       const run = await ctx.executions.start(
@@ -64,6 +72,8 @@ export const conversationMessagingPlugin = {
         contextRevision ?? null,
         async (client, modelId) => {
           const context = await selection(client, scope, params.id!)
+          for (const ref of references)
+            await checkConversationRecord(client, scope, context.teamId, ref)
           if (context.fixed) throw new HttpError(409, 'employee_environment_fixed')
           if (contextRevision !== undefined && contextRevision !== context.revision)
             throw new HttpError(409, 'context_revision_changed')

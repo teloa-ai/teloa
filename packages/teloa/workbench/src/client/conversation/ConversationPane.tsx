@@ -1,3 +1,6 @@
+import { recordReferenceParts } from '@teloa/protocol'
+import { RecordChip } from './references/RecordChip.tsx'
+import { RecordPreparation, selectedRecord } from './references/RecordPreparation.tsx'
 import { ConversationPlanCard } from './ConversationPlanCard.tsx'
 import { useDialogueTaskCards, DialogueTaskCardView } from './DialogueTaskCards.tsx'
 import { useDialogueMaterialSources } from './DialogueMaterialSources.tsx'
@@ -70,7 +73,13 @@ function Row({
           <div className={message.userStack}>
             {attachments?.length ? <MessageAttachments files={attachments} /> : null}
             <div className={message.bubble} data-message-body>
-              {text}
+              {recordReferenceParts(text).map((part, index) =>
+                part.reference ? (
+                  <RecordChip key={index} reference={part.reference} open />
+                ) : (
+                  part.text
+                ),
+              )}
             </div>
             {time !== undefined && (
               <MessageIconActions extraActions={actions} text={text} time={time} clock="start" />
@@ -116,6 +125,7 @@ export function ConversationPane({
   openConversation: (id: string) => void
 }) {
   const { locale, t } = useI18n()
+  const record = !home && chat.id ? selectedRecord(chat.id) : undefined
   const day = useCalendarDay()
   const latestUser = chat.messages.filter((item) => item.role === 'user').at(-1)?.id
   const latestMessage = chat.messages.at(-1)?.id
@@ -434,6 +444,13 @@ export function ConversationPane({
                           ? '请求未完成，可以重试。'
                           : 'Request did not complete. You can retry.')}
                     </div>
+                  )}
+                  {record && (
+                    <RecordPreparation
+                      key={chat.id + ':' + record.factId}
+                      chat={chat}
+                      reference={record}
+                    />
                   )}
                   {chat.archived ? (
                     <p className={shell.notice} role="status">

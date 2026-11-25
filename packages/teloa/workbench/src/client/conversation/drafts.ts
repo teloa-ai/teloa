@@ -2,6 +2,7 @@ import { forgetFileDrafts } from './attachments/draft-files.ts'
 import { useSyncExternalStore } from 'react'
 
 const cached = new Map<string, string>()
+const revisions = new Map<string, number>()
 const temporary = new Set<string>()
 const listeners = new Set<() => void>()
 const prefix = (scope: string) => 'teloa:draft:' + scope + ':'
@@ -9,6 +10,10 @@ type Surface = 'full' | 'quick' | 'resource' | 'group-reply' | 'workspace-search
 
 export function isDraftTemporary(scope: string, id: string, surface: Surface) {
   return temporary.has(prefix(scope) + surface + ':' + id)
+}
+
+export function draftRevision(scope: string, id: string, surface: Surface) {
+  return revisions.get(prefix(scope) + surface + ':' + id) ?? 0
 }
 
 export function readDraft(scope: string, id: string, surface: Surface) {
@@ -23,7 +28,9 @@ export function readDraft(scope: string, id: string, surface: Surface) {
 }
 export function saveDraft(scope: string, id: string, surface: Surface, value: string) {
   const key = prefix(scope) + surface + ':' + id
-  if (readDraft(scope, id, surface) === value && !temporary.has(key)) return true
+  const changed = readDraft(scope, id, surface) !== value
+  if (!changed && !temporary.has(key)) return true
+  if (changed) revisions.set(key, (revisions.get(key) ?? 0) + 1)
   cached.set(key, value)
   try {
     if (value) sessionStorage.setItem(key, value)
@@ -39,6 +46,7 @@ export function forgetDrafts(scope: string) {
   void forgetFileDrafts(scope)
   const selected = prefix(scope)
   for (const key of cached.keys()) if (key.startsWith(selected)) cached.delete(key)
+  for (const key of revisions.keys()) if (key.startsWith(selected)) revisions.delete(key)
   for (const key of temporary) if (key.startsWith(selected)) temporary.delete(key)
   try {
     for (const key of Object.keys(sessionStorage))

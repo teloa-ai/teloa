@@ -1008,6 +1008,11 @@ const migrations = [
   employeeScriptGrantsSchema,
   groupPublicationSchema,
   'ALTER TABLE team_skill_program_artifacts RENAME TO team_resource_artifacts',
+  `CREATE TABLE record_conversation_requests (
+    workspace_id uuid NOT NULL REFERENCES workspaces(id), owner_id uuid NOT NULL,
+    request_id uuid NOT NULL, digest text NOT NULL,
+    conversation_id uuid NOT NULL REFERENCES conversations(id), PRIMARY KEY(workspace_id,owner_id,request_id)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

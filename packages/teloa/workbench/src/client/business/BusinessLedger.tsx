@@ -27,6 +27,7 @@ import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { ReturnedReports } from '../work/handoffs/ReturnedReports.tsx'
 import { RecordChangeList } from './BusinessChangeSetPreview.tsx'
 import { BusinessRecordActions } from './BusinessRecordActions.tsx'
+import { RecordConversationButton } from '../conversation/references/RecordPreparation.tsx'
 import ledgerCss from './BusinessLedger.module.css'
 import { businessLink, navigate } from './route.ts'
 import { valueText } from './record-value.ts'
@@ -486,6 +487,18 @@ export function RecordDetail({
             <button type="button" onClick={() => setPublishFact(selected.id)}>
               {t('artifact.recordPublication.entry')}
             </button>
+          )}
+          {!employee && !team.isExample && !team.archivedAt && !team.isGeneral && (
+            <RecordConversationButton
+              session={owner.sessionId + ':' + owner.workspace.id}
+              reference={{
+                teamId: team.id,
+                typeId: selected.recordTypeId,
+                recordId: selected.recordId,
+                versionId: selected.recordVersionId,
+                factId: selected.id,
+              }}
+            />
           )}
           <button type="button" onClick={back}>
             <ArrowLeft size={14} />

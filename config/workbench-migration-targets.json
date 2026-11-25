@@ -54,6 +54,9 @@
   "C02": [
     "conversation/ConversationPane.tsx",
     "conversation/Composer.tsx",
+    "conversation/references/RecordPreparation.tsx",
+    "conversation/references/chip-node.tsx",
+    "conversation/references/ReferenceChip.tsx",
     "ConversationWelcome.tsx"
   ],
   "C03": [

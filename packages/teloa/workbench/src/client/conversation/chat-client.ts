@@ -624,6 +624,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     workRevision: placeRevision,
     suggestion,
     historyReady,
+    hasPendingMessage: () => Boolean(pending.current),
     messages,
     fileRevision,
     place,
