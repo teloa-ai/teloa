@@ -165,7 +165,10 @@ test(
     await page.reload()
     await page.getByRole('button', { name: '核对原团队请求' }).click()
     await page.getByRole('button', { name: '恢复团队', exact: true }).waitFor()
-    assert.deepEqual(posted[1], posted[0])
+    assert.equal(posted.length, 1)
+    const originalArchive = await json('GET', state + '/requests/' + posted[0].requestId)
+    assert.equal(originalArchive.receipt.lifecycleRevision, 1)
+    assert.equal(originalArchive.current.archivedAt, originalArchive.receipt.archivedAt)
     assert.equal(
       (await json('GET', '/api/teams')).teams.some((v) => v.id === team.id),
       false,
@@ -357,5 +360,119 @@ test(
     ).items
     assert.equal(items.length, 3)
     assert.equal((await json('GET', root + '/assignments')).tasks.length, 1)
+  },
+)
+
+test(
+  'the original team request is checked without resending: only a missing unchanged request can be explicitly retried, and later team decisions remain current',
+  { timeout: 110000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    const a = await recordTeam(f.json, '合成归档甲组'),
+      b = await recordTeam(f.json, '合成归档乙组')
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    page.setDefaultTimeout(12000)
+    assert.equal(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).status(),
+      200,
+    )
+    const posted = []
+    let loss = 'before'
+    await page.route('**/lifecycle', async (route) => {
+      posted.push(route.request().postDataJSON())
+      if (loss === 'none') return route.continue()
+      if (loss === 'after') assert.equal((await route.fetch()).status(), 200)
+      return route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'synthetic_receipt_unavailable' }),
+      })
+    })
+    const visit = async (team) => page.goto(f.base + '/#business?team=' + team.id)
+    const requestPath = (team, cmd) =>
+      '/api/teams/' + team.id + '/lifecycle/requests/' + cmd.requestId
+    const act = async (action, confirm) => {
+      await page.getByRole('button', { name: action, exact: true }).click()
+      await page.getByRole('button', { name: confirm, exact: true }).click()
+    }
+    const check = page.getByRole('button', { name: '核对原团队请求', exact: true })
+    const retry = page.getByRole('button', { name: '再次提交已确认的原请求', exact: true })
+    await visit(a)
+    await act('归档团队', '确认归档')
+    await page.getByText('synthetic_receipt_unavailable', { exact: true }).waitFor()
+    await page.reload()
+    await check.click()
+    await retry.waitFor()
+    assert.equal(posted.length, 1)
+    assert.equal((await f.json('GET', requestPath(a, posted[0]))).receipt, null)
+    assert.equal((await f.json('GET', '/api/teams/' + a.id)).lifecycleRevision, 0)
+    loss = 'none'
+    await retry.click()
+    await page.getByText(/原请求已办理.*归档团队.*v1/).waitFor()
+    assert.equal(posted.length, 2)
+    assert.deepEqual(posted[0], posted[1])
+
+    loss = 'after'
+    await act('恢复团队', '确认恢复')
+    await page.getByText('synthetic_receipt_unavailable', { exact: true }).waitFor()
+    const original = posted[2]
+    await f.json('POST', '/api/teams/' + a.id + '/lifecycle', {
+      requestId: randomUUID(),
+      action: 'archive',
+      expectedRevision: 2,
+    })
+    await page.reload()
+    await check.click()
+    await page.getByText(/原请求已办理.*恢复团队.*v2/).waitFor()
+    await page.getByText(/团队当前状态.*已归档.*v3/).waitFor()
+    await page.getByRole('button', { name: '恢复团队', exact: true }).waitFor()
+    assert.equal(posted.length, 3)
+    const path = requestPath(a, original)
+    const response = await f.api('GET', path)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    const proof = await response.json()
+    assert.equal(proof.receipt.archivedAt, null)
+    assert.equal(proof.current.lifecycleRevision, 3)
+    assert.ok(proof.current.archivedAt)
+    assert.equal((await f.api('GET', path, undefined, '')).status, 401)
+    assert.equal((await f.api('GET', path + '?asEmployee=' + a.employees[0].id)).status, 403)
+    assert.equal((await f.api('GET', requestPath({ id: randomUUID() }, original))).status, 404)
+    assert.equal((await f.api('GET', requestPath(a, { requestId: 'invalid' }))).status, 400)
+    assert.equal((await f.json('GET', requestPath(b, original))).receipt, null)
+
+    loss = 'before'
+    await visit(b)
+    await act('归档团队', '确认归档')
+    await page.getByText('synthetic_receipt_unavailable', { exact: true }).waitFor()
+    await f.json('POST', '/api/teams/' + b.id + '/lifecycle', {
+      requestId: randomUUID(),
+      action: 'archive',
+      expectedRevision: 0,
+    })
+    await check.click()
+    await page.getByText(/团队当前状态.*已归档.*v1/).waitFor()
+    assert.equal(await retry.count(), 0)
+    assert.equal(posted.length, 4)
+    assert.equal((await f.json('GET', requestPath(b, posted[3]))).receipt, null)
+    const held = f.holdNextResponse('GET', requestPath(b, posted[3]))
+    try {
+      await check.click()
+      assert.equal(await held.received, 200)
+      await visit(a)
+      await page.getByRole('heading', { name: a.name, exact: true }).waitFor()
+      await t.waitFor(() => assert.equal(held.wasCancelled(), true))
+    } finally {
+      held.release()
+    }
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('team'), a.id)
+    assert.equal(posted.length, 4)
   },
 )

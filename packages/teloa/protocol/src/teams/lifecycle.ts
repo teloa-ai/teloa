@@ -10,3 +10,9 @@ export interface TeamLifecycle {
   archivedAt: string | null
   lifecycleRevision: number
 }
+export interface TeamLifecycleReview {
+  teamId: string
+  requestId: string
+  receipt: (TeamLifecycle & { signature: string }) | null
+  current: TeamLifecycle
+}

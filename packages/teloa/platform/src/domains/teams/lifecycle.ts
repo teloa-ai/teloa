@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { Context } from 'cordis'
-import { changeTeamLifecycle, type TeamLifecycle } from '@teloa/protocol'
+import { changeTeamLifecycle, type TeamLifecycle, type TeamLifecycleReview } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
@@ -45,6 +45,45 @@ declare module 'cordis' {
   }
 }
 export function mountTeamLifecycle(ctx: Context) {
+  ctx.http.route(
+    ctx,
+    'GET',
+    '/api/teams/:id/lifecycle/requests/:requestId',
+    async ({ request, response, params, url }): Promise<TeamLifecycleReview> => {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'team_owner_required')
+      const id = changeTeamLifecycle.shape.requestId.safeParse(params.requestId)
+      if (!id.success) throw new HttpError(400, 'invalid_lifecycle_request_id')
+      response.setHeader('cache-control', 'no-store')
+      const { rows } = await ctx.database.pool.query<{
+        id: string
+        is_example: boolean
+        archived_at: Date | null
+        lifecycle_revision: number
+        signature: string | null
+        receipt: TeamLifecycle | null
+      }>(
+        `SELECT t.id,t.is_example,t.archived_at,t.lifecycle_revision,r.signature,r.receipt
+       FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id
+       LEFT JOIN team_lifecycle_requests r ON r.team_id=t.id AND r.request_id=$4 AND r.actor=w.owner_id
+       WHERE t.id::text=$1 AND w.id=$2 AND w.owner_id=$3`,
+        [params.id, owner.workspace.id, owner.userId, id.data],
+      )
+      const team = rows[0]
+      if (!team) throw new HttpError(404, 'team_not_found')
+      if (team.is_example) throw new HttpError(409, 'formal_team_required')
+      return {
+        teamId: team.id,
+        requestId: id.data,
+        receipt:
+          team.receipt && team.signature ? { ...team.receipt, signature: team.signature } : null,
+        current: {
+          archivedAt: team.archived_at?.toISOString() ?? null,
+          lifecycleRevision: team.lifecycle_revision,
+        },
+      }
+    },
+  )
   ctx.http.route(ctx, 'POST', '/api/teams/:id/lifecycle', async ({ request, params, url }) => {
     const owner = await ctx.identity.require(request)
     if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'team_owner_required')

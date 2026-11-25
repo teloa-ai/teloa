@@ -1,10 +1,13 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
+  canonicalJson,
   changeTeamLifecycle,
   type ChangeTeamLifecycle,
   type TeamDetail,
-  type TeamLifecycle,
+  type TeamLifecycleReview,
 } from '@teloa/protocol'
+import { contentDigest } from '../content-digest.ts'
+import { usePendingCommand } from '../use-pending-command.ts'
 import { Button } from '../conversation/primitives/Button.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
@@ -20,62 +23,139 @@ export function TeamLifecycleActions({
 }) {
   const { t } = useI18n()
   const key = 'teloa:team-lifecycle:' + scope + ':' + team.id
-  const [pending, setPending] = useState<ChangeTeamLifecycle | null>(() => {
-    try {
-      const raw = sessionStorage.getItem(key)
-      if (!raw) return null
-      const command = changeTeamLifecycle.safeParse(JSON.parse(raw))
-      return command.success ? command.data : null
-    } catch {
-      return null
-    }
-  })
+  const path = '/api/teams/' + team.id + '/lifecycle'
+  const { pending, remember, storageError } = usePendingCommand(key, changeTeamLifecycle)
   const [review, setReview] = useState<ChangeTeamLifecycle | null>(null)
+  const [checked, setChecked] = useState<TeamLifecycleReview>()
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
-  const sending = useRef(false)
-  function remember(value: ChangeTeamLifecycle | null) {
-    setPending(value)
-    try {
-      if (value) sessionStorage.setItem(key, JSON.stringify(value))
-      else sessionStorage.removeItem(key)
-    } catch {
-      /* The open page retains its request. */
-    }
-  }
-  async function send(command: ChangeTeamLifecycle) {
-    if (sending.current) return
-    sending.current = true
+  const active = useRef<AbortController>()
+  const latest = useRef({ team, changed })
+  latest.current = { team, changed }
+  useEffect(() => () => active.current?.abort(), [])
+  async function handle(command: ChangeTeamLifecycle, mode: 'save' | 'check' | 'retry') {
+    if (active.current) return
+    if (
+      mode === 'retry' &&
+      (checked?.requestId !== command.requestId ||
+        checked.receipt ||
+        checked.current.lifecycleRevision !== command.expectedRevision)
+    )
+      return
+    if (mode === 'save' && !remember(command)) return
+    const cancel = new AbortController()
+    active.current = cancel
     setBusy(true)
     setError('')
-    remember(command)
     setReview(null)
+    setChecked(undefined)
     try {
-      const receipt = await teamRequest<TeamLifecycle>(
-        '/api/teams/' + team.id + '/lifecycle',
-        'POST',
-        command,
+      if (mode !== 'check') await teamRequest(path, 'POST', command, cancel.signal)
+      const result = await teamRequest<TeamLifecycleReview>(
+        path + '/requests/' + command.requestId,
+        'GET',
+        undefined,
+        cancel.signal,
       )
-      remember(null)
-      changed(!!receipt.archivedAt)
-    } catch (e) {
-      if (e instanceof TeamRequestError && e.status < 500) {
+      if (cancel.signal.aborted) return
+      if (result.teamId !== team.id || result.requestId !== command.requestId)
+        throw Error(t('error.conflict'))
+      if (result.receipt) {
+        const signature = contentDigest(
+          new TextEncoder().encode(
+            canonicalJson({ action: command.action, expectedRevision: command.expectedRevision }),
+          ),
+        )
+        if (result.receipt.signature !== signature) throw Error(t('error.conflict'))
         remember(null)
       }
-      setError((e as Error).message)
+      setChecked(result)
+      const view = latest.current
+      if (result.receipt || result.current.lifecycleRevision !== view.team.lifecycleRevision) {
+        const current =
+          view.team.lifecycleRevision > result.current.lifecycleRevision
+            ? view.team
+            : result.current
+        view.changed(!!current.archivedAt)
+      }
+    } catch (e) {
+      if (cancel.signal.aborted) return
+      setError(
+        e instanceof TeamRequestError && e.status === 409
+          ? t('error.conflict')
+          : (e as Error).message,
+      )
     } finally {
-      sending.current = false
-      setBusy(false)
+      if (!cancel.signal.aborted) {
+        active.current = undefined
+        setBusy(false)
+      }
     }
   }
+  const current =
+    checked && (team.lifecycleRevision > checked.current.lifecycleRevision ? team : checked.current)
   const action = team.archivedAt ? 'restore' : 'archive'
   return (
     <section aria-label={t('business.team.lifecycle')}>
       {team.archivedAt && <p role="status">{t('teamWork.archived.detail')}</p>}
+      {checked?.receipt && (
+        <p role="status">
+          {t('business.team.originalResult', {
+            action: t(
+              checked.receipt.archivedAt ? 'business.team.archive' : 'business.team.restore',
+            ),
+            revision: checked.receipt.lifecycleRevision,
+          })}
+        </p>
+      )}
+      {current && (
+        <p>
+          {t('business.team.currentIntake', {
+            state: t(current.archivedAt ? 'teamWork.archived' : 'business.team.takingWork'),
+            revision: current.lifecycleRevision,
+          })}
+        </p>
+      )}
       {pending ? (
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void send(pending)}>
-          {t('business.team.recover')}
-        </Button>
+        <div>
+          {pending !== 'damaged' && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void handle(pending, 'check')}
+            >
+              {t('business.team.recover')}
+            </Button>
+          )}
+          {pending !== 'damaged' &&
+            checked?.requestId === pending.requestId &&
+            !checked.receipt && (
+              <>
+                <p role="status">{t('program.noReceipt')}</p>
+                {current?.lifecycleRevision === pending.expectedRevision && (
+                  <Button size="sm" disabled={busy} onClick={() => void handle(pending, 'retry')}>
+                    {t('business.team.retryRequest')}
+                  </Button>
+                )}
+              </>
+            )}
+          {(pending === 'damaged' || error || (checked && !checked.receipt)) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                if (remember(null)) {
+                  setChecked(undefined)
+                  setError('')
+                }
+              }}
+            >
+              {t('recovery.discard')}
+            </Button>
+          )}
+        </div>
       ) : review ? (
         <div>
           <p>
@@ -86,7 +166,7 @@ export function TeamLifecycleActions({
                 : 'business.team.restoreEffect',
             )}
           </p>
-          <Button size="sm" onClick={() => void send(review)}>
+          <Button size="sm" onClick={() => void handle(review, 'save')}>
             {t(
               review.action === 'archive'
                 ? 'business.team.confirmArchive'
@@ -112,7 +192,9 @@ export function TeamLifecycleActions({
           {t(action === 'archive' ? 'business.team.archive' : 'business.team.restore')}
         </Button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {(error || storageError || pending === 'damaged') && (
+        <p role="alert">{error || t(storageError || 'recovery.nextStep')}</p>
+      )}
     </section>
   )
 }
