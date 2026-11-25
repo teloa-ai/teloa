@@ -261,6 +261,7 @@ export * from './materials/library.ts'
 export * from './materials/message.ts'
 export * from './teams/export.ts'
 export * from './teams/lifecycle.ts'
+export * from './teams/responsibility.ts'
 export type {
   TeamConfigurationEntry,
   TeamConfigurationPage,

@@ -10,6 +10,7 @@ import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import { EmployeeCreateEntry } from '../employees/EmployeeCreateEntry.tsx'
 import { EmployeeRows, openRoster, readRosterStatus, RosterFilter } from './EmployeeRoster.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
+import { BusinessTeamOrganization } from './BusinessTeamOrganization.tsx'
 import css from './BusinessHome.module.css'
 import base from '../work/TaskPage.module.css'
 
@@ -141,12 +142,15 @@ export default function TeamHub({
   const { page, error, more, loadingMore } = useDirectoryPages<
     DirectoryTeamCard | DirectoryEmployeeCard
   >(path, revision)
-  const teams = useBusinessRead<{ teams: { id: string; name: string; isExample: boolean }[] }>(
+  const teams = useBusinessRead<{
+    teams: { id: string; name: string; isExample: boolean; isGeneral: boolean }[]
+  }>(
     view === 'employees' ? '/api/teams?archived=' + (state === 'archived' ? 'yes' : 'no') : null,
     revision,
     true,
   )
   const visible = applied === q.trim() ? page : undefined
+  const selectedTeam = teams.data?.teams.find((row) => row.id === team)
   function change(values: Record<string, string | null>, replace = false) {
     const next = new URLSearchParams(route)
     for (const [k, v] of Object.entries(values))
@@ -178,6 +182,19 @@ export default function TeamHub({
             </p>
           </div>
           <div className={css.entryActions}>
+            {view === 'employees' &&
+              selectedTeam &&
+              !selectedTeam.isGeneral &&
+              !selectedTeam.isExample && (
+                <BusinessTeamOrganization
+                  key={owner.sessionId + selectedTeam.id}
+                  team={selectedTeam.id}
+                  scope={owner.sessionId + ':' + owner.workspace.id}
+                  revision={revision}
+                  editing={route.get('coordinator') === selectedTeam.id}
+                  edit={(open) => change({ coordinator: open ? selectedTeam.id : null })}
+                />
+              )}
             <button
               type="button"
               onClick={() => {

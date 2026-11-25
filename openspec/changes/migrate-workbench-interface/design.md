@@ -31,6 +31,10 @@
 - 工具审批、原权限预设、Node 文件/终端、同对话小窗和独立无工具侧聊，各自按 D1、A5、B2 对应契约。在原控件位置使用新数据和状态，证据见[对话逐页验收](../../../docs/architecture/entrypoints/workbench-migration/conversations.md)。
 - 新版整包另建、原地更新及第三方订阅、IM/实时通话/员工电脑、第三方 DSH 前端跨端接入和完整观察面板按既有决定安排。保存其界面来源和触发条件，分开记录源码已迁、入口已启用和实际运行证据。[市场](../../../docs/architecture/entrypoints/workbench-migration/market.md) · [设置](../../../docs/architecture/entrypoints/workbench-migration/settings.md)
 
+### 团队协调员工与交办表单
+
+2026-11-25，T07 的业务负责人设置和团队名册继续沿用同一位协调员工。旧页面提示协调员工也是新工作的默认经办人。已请项目负责人确认，在已有来源、已指定团队、仍须本人选择员工的交办表单里是否预选在岗协调员工。计划或项目已经明确的经办人沿用原规则。[T07 来源和契约](../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t07)
+
 ### 首页和助手小窗共用主聊的归档去向
 
 2026-11-23，原目录的归档与恢复已能用于普通对话。若本人归档的是首页和小窗共用的主聊，两处下次提问可以另开主聊并保留原历史，或继续固定同一主聊、只允许归档其他对话。已向项目负责人提议前者，等待确认。此项仅影响固定主聊的归档入口。

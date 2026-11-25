@@ -21,6 +21,7 @@ const TeamPurgeImpactPanel = lazy(() =>
 const TeamAuthoring = lazy(() => import('../resource-drafts/TeamAuthoring.tsx'))
 const TeamPresentation = lazy(() => import('../presentation/TeamPresentation.tsx'))
 const TeamConfigurationHistory = lazy(() => import('./TeamConfigurationHistory.tsx'))
+const BusinessResponsibility = lazy(() => import('./BusinessResponsibility.tsx'))
 
 export default function BusinessPage({
   owner,
@@ -258,6 +259,35 @@ export default function BusinessPage({
               {employee && team.data.archivedAt && (
                 <p role="status">{t('teamWork.archived.detail')}</p>
               )}
+              {!employee && !team.data.isExample && !team.data.isGeneral && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      navigate(route, {
+                        team: team.data!.id,
+                        teamSetting: 'responsibility',
+                        history: null,
+                        configurationEntry: null,
+                      })
+                    }
+                  >
+                    {t('teamConfiguration.responsibility.configure')}
+                  </Button>
+                  {route.get('teamSetting') === 'responsibility' && (
+                    <Suspense fallback={<RequestStatus />}>
+                      <BusinessResponsibility
+                        key={owner.sessionId + team.data.id}
+                        team={team.data.id}
+                        scope={owner.sessionId + ':' + owner.workspace.id}
+                        revision={listRevision}
+                        close={() => navigate(route, { teamSetting: null })}
+                      />
+                    </Suspense>
+                  )}
+                </>
+              )}
               {!employee && !team.data.isExample && (
                 <Button
                   size="sm"
@@ -266,6 +296,7 @@ export default function BusinessPage({
                     navigate(route, {
                       team: team.data!.id,
                       history: 'configuration',
+                      teamSetting: null,
                       configurationEntry: null,
                     })
                   }
@@ -273,19 +304,22 @@ export default function BusinessPage({
                   {t('teamConfiguration.title')}
                 </Button>
               )}
-              {!employee && !team.data.isExample && route.get('history') === 'configuration' && (
-                <Suspense fallback={<RequestStatus />}>
-                  <TeamConfigurationHistory
-                    key={owner.sessionId + ':' + team.data.id}
-                    team={team.data.id}
-                    name={team.data.name}
-                    selected={route.get('configurationEntry')}
-                    revision={listRevision}
-                    select={(entry) => navigate(route, { configurationEntry: entry })}
-                    close={() => navigate(route, { history: null, configurationEntry: null })}
-                  />
-                </Suspense>
-              )}
+              {!employee &&
+                !team.data.isExample &&
+                route.get('teamSetting') !== 'responsibility' &&
+                route.get('history') === 'configuration' && (
+                  <Suspense fallback={<RequestStatus />}>
+                    <TeamConfigurationHistory
+                      key={owner.sessionId + ':' + team.data.id}
+                      team={team.data.id}
+                      name={team.data.name}
+                      selected={route.get('configurationEntry')}
+                      revision={listRevision}
+                      select={(entry) => navigate(route, { configurationEntry: entry })}
+                      close={() => navigate(route, { history: null, configurationEntry: null })}
+                    />
+                  </Suspense>
+                )}
               {!employee &&
                 !team.data.isExample &&
                 (kinds.has('record-type') ||

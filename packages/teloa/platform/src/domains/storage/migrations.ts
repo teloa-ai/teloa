@@ -1017,6 +1017,14 @@ const migrations = [
   extensionPermissionsSchema,
   `ALTER TABLE team_preparations ADD COLUMN resource_receipt jsonb CHECK (jsonb_typeof(resource_receipt)='array');
    CREATE INDEX team_preparation_history ON team_preparations(team_id,created_at DESC,id);`,
+  `CREATE TABLE team_responsibility_choices (
+    team_id uuid NOT NULL REFERENCES teams, revision integer NOT NULL CHECK(revision>0),
+    request_id uuid NOT NULL, owner_id uuid NOT NULL REFERENCES deployment_users, signature text NOT NULL,
+    employee_id uuid REFERENCES team_employees, employee_name text, profile_revision integer, lifecycle_revision integer,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CHECK (num_nonnulls(employee_id,employee_name,profile_revision,lifecycle_revision) IN (0,4)),
+    PRIMARY KEY(team_id,revision), UNIQUE(team_id,request_id)
+  );`,
 ]
 
 export const businessSchemaVersion = migrations.length

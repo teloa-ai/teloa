@@ -166,6 +166,8 @@
     "TeamDirectory.tsx"
   ],
   "T07": [
+    "team-directory/BusinessTeamOrganization.tsx",
+    "business/BusinessResponsibility.tsx",
     "business/TeamConfigurationHistory.tsx",
     "business/TeamPurgeImpact.tsx",
     "business/TeamLifecycleActions.tsx",
