@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { BusinessFact, SourceReading, TeamResource } from '@teloa/protocol'
-import { matchesResourceField } from '@teloa/protocol'
+import { matchesRecordField, orderedRecordChoices } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { SourceRule } from '../sources/index.ts'
@@ -13,7 +13,7 @@ type Current = {
   source_order: string | null
   occurred_at: Date | null
 }
-export function validateRecordFields(
+export function checkedRecordFields(
   reading: Pick<SourceReading, 'fields' | 'withdrawn'>,
   definition: RecordDefinition,
 ) {
@@ -23,11 +23,17 @@ export function validateRecordFields(
     definition.fields.some((f) => f.required && !Object.hasOwn(reading.fields, f.key))
   )
     throw new HttpError(422, 'required_record_field_missing')
+  const checked = { ...reading.fields }
   for (const [key, value] of Object.entries(reading.fields)) {
     const field = fields.get(key)
     if (!field) throw new HttpError(422, 'unknown_record_field')
-    if (!matchesResourceField(field.type, value)) throw new HttpError(422, 'invalid_record_field')
+    if (field.type === 'multi-enum') {
+      const choices = orderedRecordChoices(field.values, value)
+      if (!choices) throw new HttpError(422, 'invalid_record_field')
+      checked[key] = choices
+    } else if (!matchesRecordField(field, value)) throw new HttpError(422, 'invalid_record_field')
   }
+  return checked
 }
 function disposition(
   reading: SourceReading,
@@ -51,9 +57,9 @@ export async function applyReading(
   client: PoolClient,
   rule: SourceRule,
   definition: RecordDefinition,
-  reading: SourceReading,
+  input: SourceReading,
 ) {
-  validateRecordFields(reading, definition)
+  const reading = { ...input, fields: checkedRecordFields(input, definition) }
   const { eventKey, ...payload } = reading
   const digest = sha256(canonicalJson(payload))
   const seen = (

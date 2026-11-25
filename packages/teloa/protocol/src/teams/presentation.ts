@@ -1,12 +1,21 @@
 import { z } from 'zod'
 import {
-  matchesResourceField,
+  matchesRecordField,
   presentationSettings,
   type DashboardDisplay,
   type PresentationSettings,
+  type RecordPredicate,
   type ResourceRef,
   type TeamResource,
 } from './definitions.ts'
+
+type RecordField = Extract<TeamResource, { kind: 'record-type' }>['definition']['fields'][number]
+function filterFits(field: RecordField, { operator, value }: RecordPredicate) {
+  if (operator === 'exists') return typeof value === 'boolean'
+  const matches = (input: unknown) => input === null || matchesRecordField(field, input)
+  if (operator !== 'in') return matches(value)
+  return field.type !== 'multi-enum' && Array.isArray(value) && value.every(matches)
+}
 
 export function dashboardDisplayOptions(view?: TeamResource): DashboardDisplay[] {
   const options: DashboardDisplay[] = ['count', 'list', 'table']
@@ -34,16 +43,20 @@ export function viewReferenceIssue(
     const { recordType, timeField, dimension, measures } = resource.definition
     const type = target(recordType)
     if (type?.kind !== 'record-type') return
-    const fields = new Map(type.definition.fields.map((f) => [f.key, f.type]))
-    if (typeof timeField === 'object' && fields.get(timeField.field) !== 'datetime')
+    const fields = new Map(type.definition.fields.map((f) => [f.key, f]))
+    for (const filter of resource.definition.filters) {
+      const field = fields.get(filter.field)
+      if (field && 'values' in field && !filterFits(field, filter)) return 'invalid_view_filter'
+    }
+    if (typeof timeField === 'object' && fields.get(timeField.field)?.type !== 'datetime')
       return 'invalid_view_time_field'
     if (
       dimension &&
       (!fields.has(dimension.field) ||
-        (fields.get(dimension.field) === 'datetime') !== !!dimension.bucket)
+        (fields.get(dimension.field)?.type === 'datetime') !== !!dimension.bucket)
     )
       return 'invalid_view_dimension'
-    if (measures?.some((m) => m.aggregation !== 'count' && fields.get(m.field) !== 'number'))
+    if (measures?.some((m) => m.aggregation !== 'count' && fields.get(m.field)?.type !== 'number'))
       return 'invalid_view_measure'
   }
   if (resource.kind === 'dashboard') {
@@ -167,11 +180,8 @@ export function presentationFits(
     settings.columns.some((c) => !fields.has(c))
   )
     return false
-  return settings.filters.every(({ field, operator, value }) => {
-    const item = fields.get(field)
-    if (!item) return false
-    if (operator === 'exists') return typeof value === 'boolean'
-    const matches = (v: unknown) => v === null || matchesResourceField(item.type, v)
-    return operator === 'in' ? Array.isArray(value) && value.every(matches) : matches(value)
+  return settings.filters.every((filter) => {
+    const field = fields.get(filter.field)
+    return field !== undefined && filterFits(field, filter)
   })
 }

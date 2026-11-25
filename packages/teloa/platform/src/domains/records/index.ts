@@ -22,7 +22,7 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamResources } from '../resources/index.ts'
 import { lockFactStream, writeLocalRecord, type RecordEmployeeOrigin } from './local-writes.ts'
 import { recordToolTurn } from '../work-queue/index.ts'
-import { applyReading, validateRecordFields } from './apply-reading.ts'
+import { applyReading, checkedRecordFields } from './apply-reading.ts'
 export { recordConditions } from './conditions.ts'
 export { recordTriggerHistory, type TriggerHistory } from './trigger-history.ts'
 import type { RecordVisibility } from '../record-visibility/index.ts'
@@ -151,8 +151,10 @@ export class BusinessRecords {
         throw new HttpError(409, 'record_definition_changed')
       const view = presentedResource(type.resource, type.settings)
       if (view.kind !== 'record-type') throw new HttpError(409, 'record_definition_changed')
-      const after = { ...fact.fields, ...edit.fields }
-      validateRecordFields({ fields: after, withdrawn: false }, view.definition)
+      const after = checkedRecordFields(
+        { fields: { ...fact.fields, ...edit.fields }, withdrawn: false },
+        view.definition,
+      )
       if (canonicalJson(after) === canonicalJson(fact.fields))
         throw new HttpError(422, 'record_change_empty')
       const line: RecordChangeLine = {

@@ -150,7 +150,8 @@
     "business/RecordEvidenceForm.tsx",
     "business/BusinessChangeSetPreview.tsx",
     "business/LocalRecordEditor.tsx",
-    "business/LocalRecordFields.tsx"
+    "business/LocalRecordFields.tsx",
+    "business/RecordChoiceInput.tsx"
   ],
   "B02": ["business/BusinessSources.tsx"],
   "B03": [

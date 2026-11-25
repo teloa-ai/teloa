@@ -5,7 +5,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import { requireFormalTeam, teamAcceptsWork, type TeamScope } from '../teams/index.ts'
 import type { TeamResources } from '../resources/index.ts'
-import { validateRecordFields } from './apply-reading.ts'
+import { checkedRecordFields } from './apply-reading.ts'
 
 export type RecordEmployeeOrigin = { employeeId: string; taskId: string; turnId: string }
 
@@ -63,12 +63,15 @@ export async function writeLocalRecord(
     throw new HttpError(404, 'record_type_missing')
   if (adopted.versionId !== input.definitionVersionId)
     throw new HttpError(409, 'record_definition_changed')
-  validateRecordFields({ fields: input.fields, withdrawn: false }, adopted.resource.definition)
+  const fields = checkedRecordFields(
+    { fields: input.fields, withdrawn: false },
+    adopted.resource.definition,
+  )
   const digest = sha256(
     canonicalJson({
       recordTypeVersionId: adopted.versionId,
       withdrawn: false,
-      fields: input.fields,
+      fields,
     }),
   )
   const recordId = input.target.kind === 'create' ? randomUUID() : input.target.recordId
@@ -109,7 +112,7 @@ export async function writeLocalRecord(
     await client.query(
       `INSERT INTO business_record_versions(id,record_id,record_type_version,version,body_digest,withdrawn,fields)
        VALUES($1,$2,$3,$4,$5,false,$6)`,
-      [recordVersionId, recordId, adopted.versionId, version, digest, input.fields],
+      [recordVersionId, recordId, adopted.versionId, version, digest, fields],
     )
     await client.query(
       `WITH position AS (UPDATE business_fact_positions SET last_position=last_position+1 WHERE team_id=$2 RETURNING last_position),

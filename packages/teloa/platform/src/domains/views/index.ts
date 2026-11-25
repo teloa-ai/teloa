@@ -361,7 +361,8 @@ export class BusinessViews {
               field: view.dimension.field,
               bucket: view.dimension.bucket,
               membership: type.resource.definition.fields.some(
-                (f) => f.key === view.dimension!.field && f.type === 'list',
+                (f) =>
+                  f.key === view.dimension!.field && (f.type === 'list' || f.type === 'multi-enum'),
               ),
             },
           }

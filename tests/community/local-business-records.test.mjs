@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
 import { test } from 'node:test'
 import { resolve } from 'node:path'
 import { firefox } from 'playwright'
@@ -15,6 +16,16 @@ import {
 import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
+const choiceFields = [
+  { key: 'condition', title: '设备状态', type: 'enum', required: false, values: ['可用', '停用'] },
+  {
+    key: 'checks',
+    title: '已核项目',
+    type: 'multi-enum',
+    required: false,
+    values: ['电源', '连接', '外观'],
+  },
+]
 function localPackage() {
   const input = JSON.parse(inventoryPackage().document)
   input.key = 'manual-inventory'
@@ -31,9 +42,115 @@ function localPackage() {
     { key: 'read', title: '已读', type: 'boolean', required: false },
     { key: 'visits', title: '现场标记', type: 'list', required: false },
     { key: 'captured', title: '记录时间', type: 'datetime', required: false },
+    ...choiceFields,
   )
   return { kind: 'file', document: JSON.stringify(input) }
 }
+
+test('a team declares record choices used by direct entry, source facts and dashboard membership', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  const pkg = JSON.parse(inventoryPackage().document)
+  const type = pkg.resources.find((r) => r.kind === 'record-type')
+  const view = pkg.resources.find((r) => r.kind === 'business-view')
+  type.definition.fields.push(...structuredClone(choiceFields))
+  view.definition.filters = [{ field: 'condition', operator: 'eq', value: '可用' }]
+  view.definition.dimension = { field: 'checks' }
+  view.definition.columns.push('checks')
+  pkg.resources.find((r) => r.kind === 'dashboard').definition.cards[0].display = 'bar'
+  const preview = (input) =>
+    f.api('POST', '/api/team-preparations/preview', {
+      source: { kind: 'file', document: JSON.stringify(input) },
+      target: { mode: 'new-team', name: '选项预检' },
+    })
+  for (const values of [[], ['可用'], ['可用', '可用'], ['可用', ' '], ['可用', 'x'.repeat(81)]]) {
+    const invalid = structuredClone(pkg)
+    invalid.resources
+      .find((r) => r.kind === 'record-type')
+      .definition.fields.find((field) => field.key === 'condition').values = values
+    assert.equal((await preview(invalid)).status, 422)
+  }
+  const wrongFilter = structuredClone(pkg)
+  wrongFilter.resources.find((r) => r.kind === 'business-view').definition.filters[0].value =
+    '其他团队的状态'
+  assert.equal((await preview(wrongFilter)).status, 422)
+  const team = await recordTeam(f.json, '设备巡检', { kind: 'file', document: JSON.stringify(pkg) })
+  const adopted = (kind) => team.resources.find((r) => r.resource.kind === kind)
+  const rt = adopted('record-type')
+  const root = '/api/teams/' + team.id
+  const entry = root + '/record-types/' + rt.id + '/local-records'
+  const fields = { temperature: 25, code: '设备甲', condition: '可用', checks: ['电源', '外观'] }
+  const write = (data) => ({
+    requestId: randomUUID(),
+    definitionVersionId: rt.versionId,
+    target: { kind: 'create' },
+    fields: data,
+  })
+  for (const patch of [
+    { condition: '未声明' },
+    { checks: '外观' },
+    { checks: [] },
+    { checks: ['电源', '电源'] },
+    { checks: ['未声明'] },
+  ]) {
+    assert.equal((await f.api('POST', entry, write({ ...fields, ...patch }))).status, 422)
+  }
+  const local = await f.json('POST', entry, write({ ...fields, checks: ['外观', '电源'] }))
+  const current = (await f.json('GET', root + '/records/' + local.recordId)).current
+  assert.deepEqual(current.fields.checks, fields.checks)
+  const unchanged = await f.json('POST', entry, {
+    ...write(fields),
+    target: { kind: 'revise', recordId: local.recordId, expectedVersionId: local.recordVersionId },
+  })
+  assert.deepEqual(unchanged, local)
+  const otherPkg = JSON.parse(localPackage().document)
+  otherPkg.resources
+    .find((r) => r.kind === 'record-type')
+    .definition.fields.find((field) => field.key === 'condition').values = ['入库', '出库']
+  const other = await recordTeam(f.json, '仓库盘点', {
+    kind: 'file',
+    document: JSON.stringify(otherPkg),
+  })
+  const otherType = other.resources.find((r) => r.resource.kind === 'record-type')
+  const otherEntry = '/api/teams/' + other.id + '/record-types/' + otherType.id + '/local-records'
+  const otherInput = { ...write(fields), definitionVersionId: otherType.versionId }
+  assert.equal((await f.api('POST', otherEntry, otherInput)).status, 422)
+  assert.equal(
+    (await f.api('POST', otherEntry, { ...otherInput, fields: { ...fields, condition: '入库' } }))
+      .status,
+    200,
+  )
+  const source = await recordSource(f.json, team, '巡检清单')
+  await assert.rejects(
+    publishRecords(f.ctx, f.json, team, source, [
+      { externalId: '外部甲', fields: { ...fields, checks: ['未声明'] } },
+    ]),
+    /invalid_record_field/,
+  )
+  const [external] = await publishRecords(f.ctx, f.json, team, source, [
+    { externalId: '外部甲', fields: { ...fields, checks: ['外观', '连接'] } },
+    { externalId: '外部乙', fields: { ...fields, condition: '停用' } },
+  ])
+  const dashboard = await f.json('GET', root + '/dashboards/' + adopted('dashboard').id)
+  const summary = dashboard.cards[0].view
+  assert.equal(summary.count, 2)
+  assert.equal(summary.groups.membership, true)
+  const group = summary.groups.rows.find((g) => g.value === '外观')
+  assert.deepEqual(external.fields.checks, ['连接', '外观'])
+  assert.deepEqual(Object.fromEntries(summary.groups.rows.map((r) => [r.value, r.count])), {
+    外观: 2,
+    电源: 1,
+    连接: 1,
+  })
+  const drill = await f.json(
+    'GET',
+    root +
+      '/views/' +
+      summary.viewId +
+      '?' +
+      new URLSearchParams({ through: dashboard.through, group: group.key }),
+  )
+  assert.deepEqual(new Set(drill.rows.map((r) => r.factId)), new Set([local.factId, external.id]))
+})
 
 test('direct records retain the local author, one version per change and the same dashboard scope without a data source', async (t) => {
   const f = await protocolFixture(t, { pairAssistant: false })
@@ -215,6 +332,25 @@ test(
     await form.getByLabel('本团队设备号').fill('现场设备')
     await form.getByLabel('温度').fill('25')
     await form.getByLabel('已读').selectOption('false')
+    await form.getByLabel('设备状态').selectOption('可用')
+    const choices = form.getByRole('group', { name: '已核项目' })
+    await choices.getByRole('checkbox', { name: '外观' }).check()
+    await choices.getByRole('checkbox', { name: '电源' }).check()
+    if (process.env.TELOA_UI_EVIDENCE) {
+      await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+      for (const [name, width] of [
+        ['desktop', 1280],
+        ['narrow', 390],
+      ]) {
+        await page.setViewportSize({ width, height: 880 })
+        assert.equal(await choices.getByRole('checkbox', { name: '电源' }).isChecked(), true)
+        await form.screenshot({
+          path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-record-choices-' + name + '.png'),
+          animations: 'disabled',
+        })
+      }
+      await page.setViewportSize({ width: 1280, height: 880 })
+    }
     await form.getByLabel('记录时间').fill('2026-01-25T10:15:30.639')
     const tags = form.getByRole('group', { name: '现场标记' })
     const add = tags.getByRole('button').last()
@@ -255,6 +391,8 @@ test(
     await clicked(second, '编辑记录')
     const competing = second.getByRole('form', { name: '编辑记录' })
     assert.equal(await competing.getByLabel('本团队设备号').inputValue(), '现场设备')
+    assert.equal(await competing.getByLabel('设备状态').inputValue(), '可用')
+    assert.equal(await competing.getByRole('checkbox', { name: '外观' }).isChecked(), true)
     await competing.getByLabel('温度').fill('48')
     await clicked(page, '编辑记录')
     const earlier = page.getByRole('form', { name: '编辑记录' })
@@ -281,6 +419,8 @@ test(
     assert.equal(history.current.recordId, id)
     for (const fact of history.history) {
       assert.equal(fact.fields.read, false)
+      assert.equal(fact.fields.condition, '可用')
+      assert.deepEqual(fact.fields.checks, ['电源', '外观'])
       assert.equal(fact.fields.captured, '2026-01-25T15:15:30.639Z')
       assert.deepEqual(fact.fields.visits, ['甲,乙', '一行\n另一行'])
     }
@@ -288,6 +428,26 @@ test(
     await page.locator('[data-record-detail] dd').getByText('25', { exact: true }).waitFor()
     assert.equal(await page.getByRole('button', { name: '编辑记录', exact: true }).count(), 0)
     assert.equal((await f.json('GET', root + '/record-types/' + type.id)).rows.length, 1)
+    const board = team.resources.find((r) => r.resource.kind === 'dashboard')
+    const boardPath = root + '/dashboards/' + board.id
+    await page.goto(f.base + '/#business?team=' + team.id + '&section=dashboards&board=' + board.id)
+    await clicked(page, '团队显示设置')
+    const panel = page.getByRole('dialog', { name: '团队显示设置 · 人工资产小组' })
+    await clicked(panel, '选定温度的设备')
+    const firstFilter = panel.getByRole('group', { name: '筛选条件 1', exact: true })
+    await firstFilter.getByRole('combobox', { name: '字段', exact: true }).selectOption('condition')
+    await firstFilter.getByRole('checkbox', { name: '可用' }).check()
+    await clicked(panel, '添加筛选条件')
+    const secondFilter = panel.getByRole('group', { name: '筛选条件 2', exact: true })
+    await secondFilter.getByRole('combobox', { name: '字段', exact: true }).selectOption('checks')
+    await secondFilter.getByRole('checkbox', { name: '外观' }).check()
+    await secondFilter.getByRole('checkbox', { name: '电源' }).check()
+    await clicked(panel, '核对本次修改')
+    await panel.getByRole('button', { name: '确认应用到本团队' }).waitFor()
+    assert.equal((await f.json('GET', boardPath)).cards[0].view.count, 0)
+    await clicked(panel, '确认应用到本团队')
+    await panel.getByText('已保存。', { exact: true }).waitFor()
+    assert.equal((await f.json('GET', boardPath)).cards[0].view.count, 1)
     assert.deepEqual(failures, [])
   },
 )

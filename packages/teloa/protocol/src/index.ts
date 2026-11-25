@@ -15,6 +15,8 @@ export {
 } from './records/metering.ts'
 export {
   officialCatalogSchema,
+  matchesRecordField,
+  orderedRecordChoices,
   matchesResourceField,
   type CatalogEntry,
 } from './teams/definitions.ts'

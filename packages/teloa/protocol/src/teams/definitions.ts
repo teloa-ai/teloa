@@ -34,15 +34,28 @@ export const versionKey = (r: ResourceRef) => resourceKey(r) + '@' + r.version
 const dependency = z.strictObject({ name: key, resource: resourceRef, required: z.boolean() })
 const identity = { source: key, key, version, title, description: text }
 const common = { ...identity, dependencies: z.array(dependency).max(100) }
+const simpleField = z.strictObject({
+  key,
+  title,
+  type: z.enum(['text', 'number', 'boolean', 'datetime', 'list']),
+  required: z.boolean(),
+})
+const choiceField = simpleField.extend({
+  type: z.enum(['enum', 'multi-enum']),
+  values: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(80)
+        .refine((option) => option === option.trim()),
+    )
+    .min(2)
+    .max(32)
+    .refine((options) => options.length === new Set(options).size),
+})
 export const recordFields = z
-  .array(
-    z.strictObject({
-      key,
-      title,
-      type: z.enum(['text', 'number', 'boolean', 'datetime', 'list']),
-      required: z.boolean(),
-    }),
-  )
+  .array(z.discriminatedUnion('type', [simpleField, choiceField]))
   .min(1)
   .max(128)
 const fieldValue = z.union([z.string().max(1024), z.number(), z.boolean(), z.null()])
@@ -254,7 +267,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       tool: mcpToolName.optional(),
       confirmation: z.enum(['per-call', 'inherited']),
       reviewer: z.enum(['owner', 'delegated-with-mandate']).optional(),
-      parameters: recordFields.optional(),
+      parameters: z.array(simpleField).min(1).max(128).optional(),
       conditions: z.array(predicate).max(32).optional(),
     }),
   }),
@@ -314,10 +327,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
   }),
 ])
 export type TeamResource = z.infer<typeof resourceDefinition>
-export function matchesResourceField(
-  type: z.infer<typeof recordFields>[number]['type'],
-  value: unknown,
-) {
+export function matchesResourceField(type: z.infer<typeof simpleField>['type'], value: unknown) {
   switch (type) {
     case 'datetime':
       return (
@@ -332,6 +342,21 @@ export function matchesResourceField(
     default:
       return typeof value === type
   }
+}
+export function orderedRecordChoices(options: string[], value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || !value.length) return
+  const selected = new Set(value)
+  const ordered = options.filter((option) => selected.has(option))
+  return ordered.length === value.length ? ordered : undefined
+}
+export function matchesRecordField(field: z.infer<typeof recordFields>[number], value: unknown) {
+  if (!('values' in field)) return matchesResourceField(field.type, value)
+  if (field.type === 'enum') return typeof value === 'string' && field.values.includes(value)
+  // Equality filters use the same ordering as stored record fields.
+  return (
+    Array.isArray(value) &&
+    orderedRecordChoices(field.values, value)?.every((option, i) => option === value[i]) === true
+  )
 }
 const employeeTemplateRef = resourceRef.extend({ kind: z.literal('employee-template') })
 export const teamHandoffRule = z

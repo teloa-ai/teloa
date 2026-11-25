@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import type { BusinessFields, TeamResource } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { RecordChoiceInput } from './RecordChoiceInput.tsx'
 import css from './BusinessRecordPage.module.css'
 
 export type RecordType = Extract<TeamResource, { kind: 'record-type' }>
@@ -81,11 +82,20 @@ export function LocalRecordFields({
         const props = { id, required: field.required, name: field.key }
         return (
           <div key={field.key} className={css.field}>
-            <label htmlFor={id}>
+            <label htmlFor={field.type === 'multi-enum' ? undefined : id}>
               {field.title}
               {field.required && <span aria-hidden="true"> *</span>}
             </label>
-            {field.type === 'boolean' ? (
+            {'values' in field ? (
+              <RecordChoiceInput
+                {...props}
+                label={field.title}
+                options={field.values}
+                value={value}
+                multiple={field.type === 'multi-enum'}
+                change={(selection) => change(field.key, selection)}
+              />
+            ) : field.type === 'boolean' ? (
               <select {...props} value={text} onChange={(e) => change(field.key, e.target.value)}>
                 <option value="">{t('business.records.choose')}</option>
                 <option value="true">{t('business.records.yes')}</option>

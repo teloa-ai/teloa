@@ -43,7 +43,7 @@ export function viewGroups(
   } else {
     const value = `(v.fields->${parameter(field.key)}::text)`
     members =
-      field.type === 'list'
+      field.type === 'list' || field.type === 'multi-enum'
         ? `SELECT DISTINCT value FROM jsonb_array_elements(
            CASE WHEN jsonb_typeof(${value})='array' THEN ${value} ELSE '[]'::jsonb END)`
         : `SELECT ${value} AS value`

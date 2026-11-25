@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import {
   dashboardDisplayOptions,
   versionKey,
@@ -9,6 +9,7 @@ import {
 import { useI18n } from '../i18n/provider.tsx'
 import { CardPlacement } from './CardPlacement.tsx'
 import { dashboardDisplayLabel } from '../business/dashboard-format.ts'
+import { RecordChoiceInput } from '../business/RecordChoiceInput.tsx'
 import fieldCss from '../resource-drafts/BusinessSetupManualEditor.module.css'
 
 type Field = Extract<TeamResource, { kind: 'record-type' }>['definition']['fields'][number]
@@ -43,15 +44,17 @@ function Order({
 }
 function ValueField({
   filter,
-  variant,
+  field,
   change,
 }: {
   filter: RecordPredicate
-  variant: Field['type']
+  field: Field | undefined
   change: (v: RecordPredicate['value']) => void
 }) {
   const { t } = useI18n(),
-    [typing, setTyping] = useState<string>()
+    [typing, setTyping] = useState<string>(),
+    id = useId()
+  const variant = field?.type
   const bool = filter.operator === 'exists' || (variant === 'boolean' && filter.operator !== 'in')
   const structured = filter.operator === 'in' || variant === 'list'
   const format = typeof filter.value === 'string' ? filter.value : JSON.stringify(filter.value)
@@ -65,6 +68,26 @@ function ValueField({
         </select>
       </label>
     )
+  if (field && 'values' in field) {
+    const multiple = variant === 'multi-enum' || filter.operator === 'in'
+    return (
+      <div>
+        {multiple ? (
+          <span>{t('presentation.value')}</span>
+        ) : (
+          <label htmlFor={id}>{t('presentation.value')}</label>
+        )}
+        <RecordChoiceInput
+          id={id}
+          label={t('presentation.value')}
+          options={field.values}
+          multiple={multiple}
+          value={filter.value}
+          change={change}
+        />
+      </div>
+    )
+  }
   return (
     <label>
       {t(structured ? 'presentation.listValue' : 'presentation.value')}
@@ -94,7 +117,8 @@ function initial(
   operator: RecordPredicate['operator'],
 ): RecordPredicate['value'] {
   if (operator === 'exists') return true
-  if (operator === 'in' || field?.type === 'list') return []
+  if (operator === 'in' || field?.type === 'list' || field?.type === 'multi-enum') return []
+  if (field?.type === 'enum') return field.values[0]!
   if (field?.type === 'boolean') return true
   if (field?.type === 'number') return 0
   return ''
@@ -315,13 +339,12 @@ export function PresentationFields({
                 {t('presentation.column')}
                 <select
                   value={f.field}
-                  onChange={(e) =>
-                    update({
-                      ...f,
-                      field: e.target.value,
-                      value: initial(byKey.get(e.target.value), f.operator),
-                    })
-                  }
+                  onChange={(e) => {
+                    const field = byKey.get(e.target.value)
+                    const operator =
+                      field?.type === 'multi-enum' && f.operator === 'in' ? 'eq' : f.operator
+                    update({ field: e.target.value, operator, value: initial(field, operator) })
+                  }}
                 >
                   {fields.map((o) => (
                     <option key={o.key} value={o.key}>
@@ -340,7 +363,11 @@ export function PresentationFields({
                   }}
                 >
                   {(['eq', 'ne', 'in', 'exists'] as const).map((op) => (
-                    <option key={op} value={op}>
+                    <option
+                      key={op}
+                      value={op}
+                      disabled={op === 'in' && field?.type === 'multi-enum'}
+                    >
                       {t('presentation.' + op)}
                     </option>
                   ))}
@@ -349,7 +376,7 @@ export function PresentationFields({
               <ValueField
                 filter={f}
                 key={f.field + f.operator}
-                variant={field?.type ?? 'text'}
+                field={field}
                 change={(v) => update({ ...f, value: v })}
               />
               <button
