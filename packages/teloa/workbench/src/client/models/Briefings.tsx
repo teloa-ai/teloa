@@ -10,6 +10,7 @@ import { teamRequest } from '../teams-client.ts'
 import { directoryLink } from '../work/directory-route.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import type { BeginSurfacePress } from '../use-surface-press.ts'
 import css from '../work/TaskPage.module.css'
 
 export function BriefingSettings({
@@ -112,10 +113,12 @@ export function BriefingSettings({
   )
 }
 export function HomeBriefings({
+  begin,
   owner,
   revision,
   refresh,
 }: {
+  begin: BeginSurfacePress
   owner: DirectoryOwner
   revision: number
   refresh: () => void
@@ -127,6 +130,7 @@ export function HomeBriefings({
   useEffect(() => {
     if (opened && data.data && !data.data.items.some((b) => b.id === opened)) setOpened(null)
   }, [opened, data.data])
+  const toggle = (id: string) => setOpened((current) => (current === id ? null : id))
   if (!data.data?.items.length) return null
   return (
     <section aria-label={t('workspaceModel.briefing')}>
@@ -134,9 +138,10 @@ export function HomeBriefings({
       {data.data.items.slice(0, 7).map((b) => (
         <details key={b.id} open={opened === b.id}>
           <summary
+            onPointerDown={(e) => begin(e, () => toggle(b.id))}
             onClick={(e) => {
               e.preventDefault()
-              setOpened(opened === b.id ? null : b.id)
+              toggle(b.id)
             }}
           >
             {b.day}

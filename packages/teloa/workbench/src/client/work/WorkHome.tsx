@@ -7,6 +7,7 @@ import {
   MessageSquare,
 } from 'lucide-react'
 import type { WorkHomeSummary } from '@teloa/protocol'
+import { useSurfacePress } from '../use-surface-press.ts'
 import { HomeBriefings } from '../models/Briefings.tsx'
 import { FirstWork } from './FirstWork.tsx'
 import { useBusinessRead } from '../business/read.tsx'
@@ -59,9 +60,15 @@ export function WorkHome({
 }: Props) {
   const { t, dateTime } = useI18n()
   const { revision, refresh } = useWorkChanges(owner, current ?? null, onSessionRefresh, true)
+  const press = useSurfacePress(owner.sessionId)
   const { data, error } = useBusinessRead<WorkHomeSummary>('/api/work/home', revision, true)
   return (
-    <section className={css.page} data-teloa-home-briefing aria-label={t('navigation.home')}>
+    <section
+      {...press.surface}
+      className={css.page}
+      data-teloa-home-briefing
+      aria-label={t('navigation.home')}
+    >
       <div className={css.content}>
         <section className={css.attentionStrip} aria-label={t('home.overview.attention')}>
           <div className={css.attentionSummary}>
@@ -173,7 +180,7 @@ export function WorkHome({
             </ul>
           )}
         </section>
-        <HomeBriefings owner={owner} revision={revision} refresh={refresh} />
+        <HomeBriefings begin={press.begin} owner={owner} revision={revision} refresh={refresh} />
         <section className={css.backgroundNote} aria-label={t('continuous.v2.title')}>
           <CalendarClock size={16} aria-hidden="true" />
           <p>

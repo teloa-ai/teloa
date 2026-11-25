@@ -7,6 +7,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { recordTeam, activateTeamEmployee } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { textProvider, configurePlatformModel } from './auxiliary-fixture.mjs'
 import { schedulePackage } from './schedule-package-fixture.mjs'
 import { PlanSchedules } from '../../packages/teloa/platform/lib/domains/plan-schedules/index.js'
@@ -219,7 +220,34 @@ test(
     )
     await page.goto(base)
     const section = page.getByRole('region', { name: '每日简报', exact: true })
-    await section.locator('summary').click()
+    const entry = section.locator('summary')
+    async function releaseDuringRead(moveAway) {
+      const bounds = await pressMouseOn(page, entry)
+      const held = Promise.withResolvers(),
+        release = Promise.withResolvers()
+      const reading = (url) => url.pathname === '/api/briefings'
+      await page.route(reading, async (route) => {
+        held.resolve()
+        await release.promise
+        await route.continue().catch(() => {})
+      })
+      try {
+        await page.evaluate(() => globalThis.window.dispatchEvent(new Event('focus')))
+        await held.promise
+        await entry.waitFor({ state: 'detached' })
+        assert.equal(await page.getByText(brief.body, { exact: true }).count(), 0)
+        if (moveAway)
+          await page.mouse.move(bounds.x + bounds.width + 25, bounds.y + bounds.height + 15)
+        await page.mouse.up()
+      } finally {
+        release.resolve()
+        await page.unroute(reading)
+      }
+      await entry.waitFor()
+    }
+    await releaseDuringRead(true)
+    assert.equal(await section.locator('details').getAttribute('open'), null)
+    await releaseDuringRead(false)
     await section.getByText(brief.body, { exact: true }).waitFor()
     assert.ok(
       (await section.getByRole('link', { name: '查看本次任务' }).getAttribute('href')).includes(

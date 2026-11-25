@@ -1,5 +1,6 @@
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useState } from 'react'
+import { useSurfacePress } from '../use-surface-press.ts'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
 import clsx from 'clsx'
@@ -56,41 +57,7 @@ export function GroupDiscussion({
     throughMessage: pages.length ? null : anchor,
   })
   const read = useBusinessRead<GroupHistoryPage>(historyPath, revision)
-  const transcript = useRef<HTMLElement>(null)
-  const filePress = useRef<{
-    pointer: number
-    history: string
-    bounds: DOMRect
-    attachment: GroupAttachment
-  }>()
-  function withinPress(event: PointerEvent<HTMLElement>) {
-    const press = filePress.current
-    if (!press || press.pointer !== event.pointerId || press.history !== historyPath) return false
-    const { left, right, top, bottom } = press.bounds
-    return (
-      event.clientX >= left &&
-      event.clientX <= right &&
-      event.clientY >= top &&
-      event.clientY <= bottom
-    )
-  }
-  function beginFilePress(event: PointerEvent<HTMLButtonElement>, attachment: GroupAttachment) {
-    if (
-      event.pointerType !== 'mouse' ||
-      event.button !== 0 ||
-      !event.isPrimary ||
-      !transcript.current
-    )
-      return
-    // The transcript stays mounted while an access check removes all message text and buttons.
-    filePress.current = {
-      pointer: event.pointerId,
-      history: historyPath,
-      bounds: event.currentTarget.getBoundingClientRect(),
-      attachment,
-    }
-    transcript.current.setPointerCapture(event.pointerId)
-  }
+  const press = useSurfacePress(historyPath)
   const write = useWorkbenchWrite(scope, 'group')
   const [draftSource, setDraftSource] = useState<GroupMessage>(),
     [focusedMessage, focusMessage] = useState(message ?? '')
@@ -106,9 +73,13 @@ export function GroupDiscussion({
       }
     }
   }, [focusedMessage, read.data])
+  function openTask(messageId: string) {
+    setNotice('')
+    setTaskMessage(messageId)
+  }
   function changeReader(id: string) {
     setAnchor(null)
-    filePress.current = undefined
+    press.clear()
     setDraftSource(undefined)
     focusMessage('')
     setEmployee(id || null)
@@ -225,25 +196,9 @@ export function GroupDiscussion({
             </select>
           </label>
           <section
-            ref={transcript}
+            {...press.surface}
             className={css.transcript}
             aria-label={t('collaboration.composer.aria')}
-            onPointerMove={(event) => {
-              if (filePress.current?.pointer === event.pointerId && !withinPress(event))
-                filePress.current = undefined
-            }}
-            onPointerUp={(event) => {
-              const press = filePress.current
-              if (press?.pointer !== event.pointerId) return
-              if (withinPress(event)) setOpenFile(press.attachment)
-              filePress.current = undefined
-            }}
-            onPointerCancel={(event) => {
-              if (filePress.current?.pointer === event.pointerId) filePress.current = undefined
-            }}
-            onLostPointerCapture={(event) => {
-              if (filePress.current?.pointer === event.pointerId) filePress.current = undefined
-            }}
           >
             <div>
               {read.data?.hasMore && (
@@ -329,7 +284,7 @@ export function GroupDiscussion({
                         <div className={css.referenceCard} key={a.id}>
                           <button
                             type="button"
-                            onPointerDown={(event) => beginFilePress(event, a)}
+                            onPointerDown={(event) => press.begin(event, () => setOpenFile(a))}
                             onClick={() => setOpenFile(a)}
                           >
                             <FileText size={14} />
@@ -363,10 +318,8 @@ export function GroupDiscussion({
                           <button
                             type="button"
                             className={css.replyButton}
-                            onClick={() => {
-                              setNotice('')
-                              setTaskMessage(m.id)
-                            }}
+                            onPointerDown={(event) => press.begin(event, () => openTask(m.id))}
+                            onClick={() => openTask(m.id)}
                           >
                             {t('group.history.shareTask')}
                           </button>

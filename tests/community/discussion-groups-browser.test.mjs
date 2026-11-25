@@ -108,8 +108,36 @@ test(
     await panel.press('Escape')
     await panel.waitFor({ state: 'hidden' })
     const article = page.locator('[data-group-message]').filter({ hasText: '入群后的浏览器消息' })
+    async function pressDuringHistoryCheck(tab, control, reader, dragAway = false) {
+      const bounds = await pressMouseOn(tab, control)
+      const held = Promise.withResolvers(),
+        release = Promise.withResolvers()
+      const history = (url) =>
+        url.pathname === '/api/groups/' + groupId + '/messages' &&
+        url.searchParams.get('asEmployee') === reader
+      await tab.route(history, async (route) => {
+        held.resolve()
+        await release.promise
+        await route.continue().catch(() => {})
+      })
+      try {
+        await tab.evaluate(() => globalThis.window.dispatchEvent(new Event('focus')))
+        await held.promise
+        await tab.waitForFunction(() => !globalThis.document.querySelector('[data-group-message]'))
+        if (dragAway)
+          await tab.mouse.move(bounds.x + bounds.width + 25, bounds.y + bounds.height + 25)
+        await tab.mouse.up()
+      } finally {
+        release.resolve()
+        await tab.unroute(history)
+      }
+    }
     await article.hover()
-    await article.getByRole('button', { name: '引用到任务' }).click()
+    const reference = article.getByRole('button', { name: '引用到任务' })
+    await pressDuringHistoryCheck(page, reference, null, true)
+    assert.equal(await form.count(), 0)
+    await article.hover()
+    await pressDuringHistoryCheck(page, reference, null)
     await form.getByRole('radio').first().check()
     await form.getByRole('button', { name: '引用到任务' }).click()
     await page.getByText('已引用到任务', { exact: true }).waitFor()
@@ -137,40 +165,14 @@ test(
     await assertHistoryIncludes('入群后的浏览器消息')
     assert.equal(await preview.getByRole('textbox', { name: '群讨论消息' }).count(), 0)
     const attachment = preview.getByRole('button', { name: /共享合成资料/ })
-    async function pressDuringHistoryCheck(dragAway) {
-      const bounds = await pressMouseOn(preview, attachment)
-      const held = Promise.withResolvers(),
-        release = Promise.withResolvers()
-      const history = (url) =>
-        url.pathname === '/api/groups/' + groupId + '/messages' &&
-        url.searchParams.get('asEmployee') === employee
-      await preview.route(history, async (route) => {
-        held.resolve()
-        await release.promise
-        await route.continue().catch(() => {})
-      })
-      try {
-        await preview.evaluate(() => globalThis.window.dispatchEvent(new Event('focus')))
-        await held.promise
-        await preview.waitForFunction(
-          () => !globalThis.document.querySelector('[data-group-message]'),
-        )
-        if (dragAway)
-          await preview.mouse.move(bounds.x + bounds.width + 25, bounds.y + bounds.height + 25)
-        await preview.mouse.up()
-      } finally {
-        release.resolve()
-        await preview.unroute(history)
-      }
-    }
-    await pressDuringHistoryCheck(true)
+    await pressDuringHistoryCheck(preview, attachment, employee, true)
     await assertHistoryIncludes('入群后的浏览器消息')
     assert.equal(await preview.getByRole('dialog').count(), 0)
     await attachment.focus()
     await preview.keyboard.press('Enter')
     await preview.getByRole('dialog').getByText('版本一的正文', { exact: true }).waitFor()
     await preview.keyboard.press('Escape')
-    await pressDuringHistoryCheck(false)
+    await pressDuringHistoryCheck(preview, attachment, employee)
     const document = preview.getByRole('dialog')
     await document.getByText('版本一的正文', { exact: true }).waitFor()
     await page.getByRole('button', { name: '撤回附件共享' }).click()
