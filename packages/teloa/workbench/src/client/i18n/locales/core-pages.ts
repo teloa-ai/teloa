@@ -10,6 +10,7 @@ import { LOCAL_RETRIEVAL_MESSAGE_ROWS } from './local-retrieval.js'
 import { ROLE_MODELS_MESSAGE_ROWS } from './role-models.js'
 import { LOCAL_MODELS_MESSAGE_ROWS } from './local-models.js'
 import { EXTENSION_MANAGEMENT_MESSAGE_ROWS } from './extension-management.js'
+import { SKILL_PROGRAM_MESSAGES } from './skill-programs.js'
 import { TELOA_FEEDBACK_MESSAGE_ROWS } from './teloa-feedback.js'
 import { TEAM_DIRECTORY_MESSAGES } from './team-directory.ts'
 import { TEAM_DETAIL_MESSAGE_ROWS } from './team-details.js'
@@ -1130,6 +1131,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...LOCAL_MODELS_MESSAGE_ROWS,
   ...ROLE_MODELS_MESSAGE_ROWS,
   ...EXTENSION_MANAGEMENT_MESSAGE_ROWS,
+  ...SKILL_PROGRAM_MESSAGES,
   ...SYSTEM_COMPONENT_MESSAGE_ROWS,
   ...LOCAL_RETRIEVAL_MESSAGE_ROWS,
   [

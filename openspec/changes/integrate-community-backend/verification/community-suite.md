@@ -235,3 +235,7 @@ node tests/community/example/release.mjs \
 ## `37ad11cd` 的社区回归
 
 独立干净工作树执行 `pnpm install --frozen-lockfile` 和 `pnpm test:community`。295 项中 294 项通过，1 项失败，取消和跳过均为 0，耗时 23 分 30 秒。员工领取输入、委托审批查询和此前的群消息回归均已通过。唯一失败发生在 Firefox 从市场进入应用模板的步骤。单独重跑当时的提交通过。后续对同一按钮验证了实际草稿响应在按下、松开之间到达时的行为。[模板入口复现与修正](../../migrate-workbench-interface/evidence/custom-mcp-applications.md#草稿列表加载期间切换到模板)
+
+## `db4503b9` 的完整回归
+
+独立干净工作树冻结安装依赖后执行 `pnpm test:community`，299 项中 298 项通过，取消和跳过均为 0，耗时 27 分。此前失败的市场模板导航已在本轮通过。Android Chrome 语音用例在测试清理阶段移除 ADB 反向端口时遇到 `protocol fault`。同一提交在同一模拟器上独立重跑 Android 用例，1/1 通过，耗时 24 秒。完整回归保留原失败记录。[Android Chrome 用例](../../../../tests/community/web-voice-browser.test.mjs) · [本次正式安装与离线开箱](release-versions.md#db4503b9-的两种安装与离线开箱)

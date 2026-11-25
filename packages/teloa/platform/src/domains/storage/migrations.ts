@@ -5,6 +5,7 @@ import { conversationPlansSchema } from './conversation-plans.ts'
 import { conversationAttachmentsSchema } from './conversation-attachments.ts'
 import { groupMessageInteractionsSchema } from './group-message-interactions.ts'
 import { groupTaskSourcesSchema } from './group-task-sources.ts'
+import { skillProgramArtifactsSchema } from './skill-program-artifacts.ts'
 import { groupFilesSchema } from './group-files.ts'
 import { dialogueMaterialSourceSchema } from './dialogue-material-sources.ts'
 import { planHandoffSchema } from './plan-handoffs.ts'
@@ -995,6 +996,7 @@ const migrations = [
   groupFilesSchema,
   groupMessageInteractionsSchema,
   groupTaskSourcesSchema,
+  skillProgramArtifactsSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

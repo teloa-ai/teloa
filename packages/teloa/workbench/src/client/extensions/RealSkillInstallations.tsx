@@ -10,9 +10,11 @@ import css from './RealSkillInstallations.module.css'
 export function RealSkillInstallations({
   open,
   browse,
+  revision: externalRevision,
 }: {
   open: (row: TeamSkillInstallation) => void
   browse: string
+  revision: number
 }) {
   const { t } = useI18n(),
     route = useRouteQuery('market')
@@ -24,7 +26,7 @@ export function RealSkillInstallations({
   if (after) filters.set('after', after)
   const read = useBusinessRead<{ items: TeamSkillInstallation[]; next: string | null }>(
     '/api/skill-installations?' + filters,
-    revision,
+    revision + externalRevision,
     true,
   )
   function change(name: string, value: string | null, replace = false) {
@@ -90,7 +92,9 @@ export function RealSkillInstallations({
                         ? 'extension.skill.contentReady'
                         : row.state === 'directory-required'
                           ? 'extension.skill.needsDirectory'
-                          : 'extension.skill.needsProgram',
+                          : row.state === 'program-staged'
+                            ? 'program.fileRegistered'
+                            : 'extension.skill.needsProgram',
                     )}
                   </span>
                 </span>

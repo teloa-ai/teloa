@@ -1,4 +1,5 @@
 import { ArrowLeft } from 'lucide-react'
+import { useState } from 'react'
 import type { TeamDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { useRouteQuery } from '../route-query.ts'
@@ -7,6 +8,7 @@ import { LocalSkillDetails } from '../skills/LocalSkillDetails.tsx'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import { MarketPluginInstallations } from './MarketPluginInstallations.tsx'
 import { RealSkillInstallations } from './RealSkillInstallations.tsx'
+import { SkillProgramPermissionPanel } from './SkillProgramPermissionPanel.tsx'
 import css from '../MarketPage.module.css'
 
 export function MaintenancePage({
@@ -21,10 +23,15 @@ export function MaintenancePage({
   const { t } = useI18n(),
     route = useRouteQuery('market'),
     skills = route.get('extensionDirectory') === 'skills',
-    edition = route.get('skillEdition')
+    edition = route.get('skillEdition'),
+    program = route.get('skillProgram'),
+    programTeam = route.get('skillTeam')
+  const [revision, refresh] = useState(0)
   function link(kind: 'skills' | '1', id?: string) {
     const next = new URLSearchParams(route)
     next.set('extensionDirectory', kind)
+    next.delete('skillProgram')
+    next.delete('skillTeam')
     if (id) next.set('skillEdition', id)
     else next.delete('skillEdition')
     if (kind === 'skills') {
@@ -75,11 +82,18 @@ export function MaintenancePage({
         <div className={css.maintenanceBody}>
           {skills ? (
             <RealSkillInstallations
+              revision={revision}
               browse={back}
               open={(row) => {
-                location.hash = row.editionId
-                  ? link('skills', row.editionId)
-                  : '#employees?' + new URLSearchParams({ team: row.teamId, resource: row.id })
+                if (row.editionId) location.hash = link('skills', row.editionId)
+                else if (row.state === 'program-required' || row.state === 'program-staged') {
+                  location.hash =
+                    link('skills') +
+                    '&' +
+                    new URLSearchParams({ skillProgram: row.id, skillTeam: row.teamId })
+                } else
+                  location.hash =
+                    '#employees?' + new URLSearchParams({ team: row.teamId, resource: row.id })
               }}
             />
           ) : (
@@ -93,6 +107,16 @@ export function MaintenancePage({
             back={link('skills')}
             teams={teams.filter((team) => !team.isExample)}
             scope={owner.sessionId + ':' + owner.workspace.id}
+          />
+        )}
+        {skills && !edition && program && programTeam && (
+          <SkillProgramPermissionPanel
+            key={[owner.sessionId, owner.workspace.id, programTeam, program].join(':')}
+            session={owner.sessionId}
+            team={programTeam}
+            resource={program}
+            back={link('skills')}
+            changed={() => refresh((r) => r + 1)}
           />
         )}
       </div>

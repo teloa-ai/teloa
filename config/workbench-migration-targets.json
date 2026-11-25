@@ -214,6 +214,7 @@
   "M04": [
     "extensions/InstalledApplications.tsx",
     "extensions/RealSkillInstallations.tsx",
+    "extensions/SkillProgramPermissionPanel.tsx",
     "applications/CustomMcpAppEntry.tsx",
     "resource-drafts/EntryDrafts.tsx",
     "applications/McpAppDescription.tsx",

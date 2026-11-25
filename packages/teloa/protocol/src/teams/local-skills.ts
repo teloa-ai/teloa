@@ -81,7 +81,35 @@ export interface TeamSkillInstallation {
   title: string
   version: string
   editionId: string | null
-  state: 'ready' | 'directory-required' | 'program-required'
+  state: 'ready' | 'directory-required' | 'program-required' | 'program-staged'
+}
+export const skillProgramPermissionRequest = z.strictObject({
+  requestId: z.uuid(),
+  versionId: z.uuid(),
+  digest,
+  previousRevision: z.int().nonnegative(),
+  granted: z.boolean(),
+})
+export type SkillProgramPermissionRequest = z.infer<typeof skillProgramPermissionRequest>
+export interface SkillProgramDecision {
+  requestId: string
+  revision: number
+  granted: boolean
+}
+export interface TeamSkillProgram {
+  teamId: string
+  teamName: string
+  resourceId: string
+  title: string
+  source: string
+  key: string
+  version: string
+  versionId: string
+  artifact: string
+  digest: string
+  file: { state: 'required' | 'verified' | 'damaged'; bytes: number | null }
+  permission: SkillProgramDecision | null
+  isolation: 'unverified'
 }
 export interface LocalSkillDetail extends LocalSkillSummary {
   files: LocalSkillFile[]

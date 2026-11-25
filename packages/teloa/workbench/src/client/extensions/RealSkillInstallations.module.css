@@ -57,6 +57,23 @@
 .sheet label {
   font-size: var(--teloa-font-caption);
 }
+.programFiles {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px 0;
+  border-block: 1px solid var(--teloa-border);
+  overflow-wrap: anywhere;
+}
+.programFiles p {
+  margin: 0;
+}
+.programLink {
+  width: fit-content;
+  align-self: center;
+  color: var(--teloa-text);
+  text-underline-offset: 3px;
+}
 .migration {
   margin-top: 18px;
   padding-top: 2px;

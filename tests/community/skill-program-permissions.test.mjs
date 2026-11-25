@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import test from 'node:test'
+import { firefox } from 'playwright'
+import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { inventoryPackage, recordTeam } from './business-fixture.mjs'
+import { protocolFixture } from './protocol-fixture.mjs'
+
+const bytes = Buffer.from([0, 255, 0, 3, 176, 7])
+const digest = sha256(bytes)
+async function adopt(f, name) {
+  const pack = inventoryPackage(),
+    doc = JSON.parse(pack.document)
+  doc.resources.push({
+    kind: 'skill',
+    source: doc.source,
+    key: 'reader-skill',
+    version: doc.version,
+    title: '文件核对',
+    description: '团队固定版程序',
+    dependencies: [],
+    definition: { steps: ['核对选定的文件。'], program: { artifact: 'inventory-reader', digest } },
+  })
+  const team = await recordTeam(f.json, name, { ...pack, document: JSON.stringify(doc) })
+  const resource = (await f.json('GET', '/api/skill-installations?q=reader-skill')).items.find(
+    (r) => r.teamId === team.id,
+  ).id
+  const path = '/api/teams/' + team.id + '/skills/' + resource + '/program'
+  const initial = await f.json('GET', path),
+    artifact = path + '/versions/' + initial.versionId + '/artifacts/' + digest
+  return { team: team.id, resource, path, initial, artifact }
+}
+test('fixed program files and owner decisions are scoped to one adoption and repairable after damage or a lost receipt', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false }),
+    a = await adopt(f, '盘点甲组'),
+    b = await adopt(f, '盘点乙组')
+  const session = await f.api('POST', '/api/session/login', { password: 'synthetic owner' })
+  const cookie = session.headers.get('set-cookie').split(';')[0]
+  const put = (path, data, extra = {}) =>
+    fetch(f.base + path, {
+      method: 'PUT',
+      headers: { cookie, 'content-type': 'application/octet-stream', ...extra },
+      body: data,
+    })
+  const command = {
+    requestId: randomUUID(),
+    versionId: a.initial.versionId,
+    digest,
+    previousRevision: 0,
+    granted: true,
+  }
+  assert.equal(a.initial.versionId, b.initial.versionId)
+  assert.equal(a.initial.file.state, 'required')
+  assert.equal(a.initial.permission, null)
+  assert.equal(a.initial.isolation, 'unverified')
+  assert.notEqual(a.resource, b.resource)
+  assert.equal((await f.api('GET', a.path, undefined, '')).status, 401)
+  assert.equal((await f.api('GET', a.path + '?asEmployee=' + randomUUID())).status, 403)
+  assert.equal((await put(a.artifact + '?asEmployee=' + randomUUID(), bytes)).status, 403)
+  assert.equal((await put(a.artifact.replace(a.team, b.team), bytes)).status, 404)
+  assert.equal((await put(a.artifact.replace(digest, '0'.repeat(64)), bytes)).status, 409)
+  assert.equal(
+    (await put(a.artifact.replace(a.initial.versionId, randomUUID()), bytes)).status,
+    409,
+  )
+  assert.equal((await put(a.artifact, Buffer.from('wrong bytes'))).status, 422)
+  assert.equal((await put(a.artifact, bytes, { 'content-type': 'text/plain' })).status, 415)
+  assert.equal((await f.api('POST', a.path + '/permissions', command)).status, 409)
+  assert.equal((await f.api('GET', a.artifact)).status, 409)
+  const writes = await Promise.all([put(a.artifact, bytes), put(a.artifact, bytes)])
+  for (const response of writes) {
+    assert.equal(response.status, 200)
+    assert.deepEqual((await response.json()).file, { state: 'verified', bytes: bytes.length })
+  }
+  const original = await f.api('GET', a.artifact)
+  assert.equal(original.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(original.headers.get('content-type'), 'application/octet-stream')
+  assert.match(original.headers.get('content-disposition'), /^attachment;/)
+  assert.deepEqual(Buffer.from(await original.arrayBuffer()), bytes)
+  assert.equal((await f.json('GET', b.path)).file.state, 'required')
+  assert.deepEqual((await f.json('GET', '/api/skill-installations?status=installed')).items, [])
+  const row = (
+    await f.ctx.database.pool.query(
+      'SELECT id FROM team_skill_program_artifacts WHERE resource_id=$1',
+      [a.resource],
+    )
+  ).rows
+  assert.equal(row.length, 1)
+  const onDisk = join(f.dir, 'sealed', row[0].id, 'content')
+  const decisions = await Promise.all(
+    [command, { ...command, requestId: randomUUID() }].map((c) =>
+      f.api('POST', a.path + '/permissions', c),
+    ),
+  )
+  assert.deepEqual(decisions.map((r) => r.status).sort(), [200, 409])
+  const accepted = (await decisions.find((r) => r.ok).json()).receipt
+  assert.equal(accepted.revision, 1)
+  const retry = { ...command, requestId: accepted.requestId }
+  assert.deepEqual((await f.json('POST', a.path + '/permissions', retry)).receipt, accepted)
+  assert.equal(
+    (await f.api('POST', a.path + '/permissions', { ...retry, granted: false })).status,
+    409,
+  )
+  await writeFile(onDisk, Buffer.alloc(bytes.length, 0))
+  assert.equal((await f.json('GET', a.path)).file.state, 'damaged')
+  assert.equal((await f.api('GET', a.artifact)).status, 409)
+  const revoke = { ...command, granted: false, previousRevision: 1, requestId: randomUUID() }
+  const revoked = await f.json('POST', a.path + '/permissions', revoke)
+  const receiptPath = a.path + '/permissions/' + accepted.requestId
+  assert.deepEqual(await f.json('GET', receiptPath), {
+    versionId: a.initial.versionId,
+    digest,
+    receipt: accepted,
+    current: revoked.receipt,
+  })
+  assert.equal((await f.api('GET', a.path + '/permissions/' + randomUUID())).status, 404)
+  assert.equal(
+    (await f.api('GET', receiptPath.replace(a.team, b.team).replace(a.resource, b.resource)))
+      .status,
+    404,
+  )
+  assert.equal((await f.api('GET', receiptPath + '?asEmployee=' + randomUUID())).status, 403)
+  assert.deepEqual(await f.json('POST', a.path + '/permissions', retry), {
+    receipt: accepted,
+    current: revoked.receipt,
+  })
+  const regrant = { ...command, previousRevision: 2, requestId: randomUUID() }
+  assert.equal((await f.api('POST', a.path + '/permissions', regrant)).status, 409)
+  await rm(onDisk)
+  assert.equal((await f.json('GET', a.path)).file.state, 'damaged')
+  const restored = await (await put(a.artifact, bytes)).json()
+  assert.deepEqual(restored.file, { state: 'verified', bytes: bytes.length })
+  assert.deepEqual(restored.permission, revoked.receipt)
+  assert.equal((await put(b.artifact, bytes)).status, 200)
+  assert.equal((await f.json('GET', b.path)).permission, null)
+  assert.equal((await f.api('POST', b.path + '/permissions', retry)).status, 409)
+  assert.equal((await f.json('POST', a.path + '/permissions', regrant)).current.revision, 3)
+  assert.equal(
+    (
+      await f.ctx.database.pool.query('SELECT enabled FROM team_resources WHERE id=$1', [
+        a.resource,
+      ])
+    ).rows[0].enabled,
+    false,
+  )
+})
+
+test(
+  'Firefox restores the pending decision for one adopted program after reload and keeps the two teams independent',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const a = await adopt(f, '盘点甲组'),
+      b = await adopt(f, '盘点乙组'),
+      browser = await firefox.launch()
+    f.closePeers(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 880 } })
+    await page.request.post(f.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    await page.goto(f.base + '/#market?extensionDirectory=skills')
+    const own = page.getByRole('button', { name: /文件核对.*盘点甲组/ })
+    await own.click()
+    const panel = page.getByRole('dialog', { name: '文件核对' }),
+      allow = panel.getByRole('button', { name: '允许此版本的程序运行', exact: true })
+    const file = panel.getByLabel('选择程序文件'),
+      save = panel.getByRole('button', { name: '核验并保存文件' })
+    await panel.getByText(digest, { exact: true }).waitFor()
+    assert.equal(await allow.isDisabled(), true)
+    await file.setInputFiles({
+      name: 'reader.bin',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from('wrong'),
+    })
+    await save.click()
+    await panel.getByRole('alert').filter({ hasText: 'SHA-256 不符' }).waitFor()
+    await file.setInputFiles({
+      name: 'reader.bin',
+      mimeType: 'application/octet-stream',
+      buffer: bytes,
+    })
+    await save.click()
+    await panel.getByRole('link', { name: '下载已核验的原件' }).waitFor()
+    const lost = f.dropNextResponse('POST', a.path + '/permissions')
+    await allow.click()
+    assert.equal(await lost, 200)
+    await panel.getByRole('button', { name: '核对原程序许可请求' }).waitFor()
+    await page.reload()
+    await panel.getByRole('button', { name: '核对原程序许可请求' }).click()
+    await panel.getByText('已允许此版本的程序运行。', { exact: true }).waitFor()
+    assert.equal((await f.json('GET', a.path)).permission.revision, 1)
+    assert.equal((await f.json('GET', b.path)).permission, null)
+    const current = page.url()
+    for (const [name, width, height] of [
+      ['desktop', 1280, 880],
+      ['narrow', 390, 844],
+    ]) {
+      await page.setViewportSize({ width, height })
+      await panel.getByRole('button', { name: '撤销程序运行许可' }).scrollIntoViewIfNeeded()
+      const bounds = await panel.boundingBox()
+      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1)
+      if (process.env.TELOA_UI_EVIDENCE) {
+        await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+        await panel.screenshot({
+          path: join(process.env.TELOA_UI_EVIDENCE, 'skill-program-' + name + '.png'),
+        })
+      }
+    }
+    await panel.getByRole('button', { name: '撤销程序运行许可' }).click()
+    await panel.getByText('已撤销此版本的程序运行许可。', { exact: true }).waitFor()
+    // A dropped request may also never have reached the server. Looking up the original must not create a grant.
+    await page.route('**' + a.path + '/permissions', (route) => route.abort(), { times: 1 })
+    await allow.click()
+    await panel.getByRole('button', { name: '核对原程序许可请求' }).click()
+    await panel.getByRole('alert').filter({ hasText: '尚未查到原回执' }).waitFor()
+    assert.equal((await f.json('GET', a.path)).permission.revision, 2)
+    await panel.getByRole('button', { name: /丢弃.*恢复记录/ }).click()
+    await allow.waitFor()
+    await page.goto(current.replace(a.resource, b.resource).replace(a.team, b.team))
+    await panel.getByText('尚未允许此版本的程序运行。', { exact: true }).waitFor()
+    assert.equal(await allow.isDisabled(), true)
+  },
+)

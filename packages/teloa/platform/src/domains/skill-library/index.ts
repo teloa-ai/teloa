@@ -1,29 +1,46 @@
 import type { IncomingMessage } from 'node:http'
+import { pipeline } from 'node:stream/promises'
 import type { Context } from 'cordis'
-import { skillImportRequest } from '@teloa/protocol'
+import {
+  skillDirectoryLimits,
+  skillImportRequest,
+  skillProgramPermissionRequest,
+} from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { detail, fileBytes, listEditions, prepareImport, uploadContent } from './store.ts'
 import { teamSkillInstallations } from './installations.ts'
+import {
+  decideProgramPermission,
+  downloadProgram,
+  programDetail,
+  programReceipt,
+  storeProgram,
+} from './programs.ts'
 export { confirmedEdition, readEditionFile } from './store.ts'
 export { directoryPackage, directoryReference } from './definition.ts'
 
-async function readUpload(request: IncomingMessage, length: number) {
+async function readUpload(request: IncomingMessage, length?: number) {
   if (request.headers['content-type']?.split(';')[0] !== 'application/octet-stream')
     throw new HttpError(415, 'binary_content_required')
-  if (
-    request.headers['content-length'] !== undefined &&
-    Number(request.headers['content-length']) !== length
-  )
+  const announced =
+    request.headers['content-length'] === undefined
+      ? undefined
+      : Number(request.headers['content-length'])
+  if (announced !== undefined && announced > skillDirectoryLimits.totalBytes)
+    throw new HttpError(413, 'body_too_large')
+  if (length !== undefined && announced !== undefined && announced !== length)
     throw new HttpError(422, 'skill_upload_length_mismatch')
-  const bytes = Buffer.alloc(length)
+  const chunks: Buffer[] = []
+  const limit = length ?? skillDirectoryLimits.totalBytes
   let offset = 0
   for await (const part of request) {
-    if (offset + part.length > length) throw new HttpError(413, 'body_too_large')
-    bytes.set(part, offset)
+    if (offset + part.length > limit) throw new HttpError(413, 'body_too_large')
+    chunks.push(part)
     offset += part.length
   }
-  if (offset !== length) throw new HttpError(422, 'skill_upload_length_mismatch')
-  return bytes
+  if (length !== undefined && offset !== length)
+    throw new HttpError(422, 'skill_upload_length_mismatch')
+  return Buffer.concat(chunks, offset)
 }
 export const skillLibraryPlugin = {
   inject: ['http', 'identity', 'database', 'files'],
@@ -36,6 +53,46 @@ export const skillLibraryPlugin = {
     }
     ctx.http.route(ctx, 'GET', '/api/skill-installations', async ({ request, url }) =>
       teamSkillInstallations(ctx, await owner(request, url), url.searchParams),
+    )
+    const program = '/api/teams/:team/skills/:resource/program'
+    const artifact = program + '/versions/:version/artifacts/:digest'
+    const scope = async (request: IncomingMessage, url: URL, params: Record<string, string>) => ({
+      workspace: await owner(request, url),
+      team: params.team!,
+      resource: params.resource!,
+    })
+    ctx.http.route(ctx, 'GET', program, async ({ request, url, params }) =>
+      programDetail(ctx, await scope(request, url, params)),
+    )
+    ctx.http.route(ctx, 'PUT', artifact, async ({ request, url, params }) =>
+      storeProgram(ctx, await scope(request, url, params), params.version!, params.digest!, () =>
+        readUpload(request),
+      ),
+    )
+    ctx.http.route(ctx, 'GET', artifact, async ({ request, response, url, params }) => {
+      const { file, stream, name } = await downloadProgram(
+        ctx,
+        await scope(request, url, params),
+        params.version!,
+        params.digest!,
+      )
+      response.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'content-length': file.bytes,
+        'content-disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(name),
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      })
+      await pipeline(stream, response)
+    })
+    ctx.http.route(ctx, 'POST', program + '/permissions', async ({ request, url, params }) => {
+      const selected = await scope(request, url, params),
+        change = skillProgramPermissionRequest.safeParse(await jsonBody(request))
+      if (!change.success) throw new HttpError(422, 'invalid_skill_program_permission')
+      return decideProgramPermission(ctx, selected, change.data)
+    })
+    ctx.http.route(ctx, 'GET', program + '/permissions/:id', async ({ request, url, params }) =>
+      programReceipt(ctx.database.pool, await scope(request, url, params), params.id!),
     )
     ctx.http.route(ctx, 'POST', root + '/imports', async ({ request, url }) => {
       const workspace = await owner(request, url)

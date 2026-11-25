@@ -1,0 +1,18 @@
+# M04 团队固定版技能程序
+
+原工作台的 `SkillProgramPermissionPanel` 在技能安装详情里显示固定版本、程序运行许可和运行节点条件。新工作台沿用许可状态、授予、撤销、查看固定版本、刷新与原请求核对。用户从市场的技能安装记录打开实际采用该技能的团队，提供原件并核验后才能授予这版许可。执行目标未核实隔离时，详情显示原因。[操作说明](../../../../docs/teams/extension-preparation.md#为团队准备技能程序) · [工作台组件](../../../../packages/teloa/workbench/src/client/extensions/SkillProgramPermissionPanel.tsx)
+
+| Firefox 视口 | 基准组件                                                          | 新工作台的实际团队                                                 |
+| ------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 1280 × 880   | [原许可面板](skeleton-screens/original-skill-program-desktop.png) | [团队技能详情](skeleton-screens/current-skill-program-desktop.png) |
+| 390 × 844    | [原许可面板](skeleton-screens/original-skill-program-narrow.png)  | [团队技能详情](skeleton-screens/current-skill-program-narrow.png)  |
+
+基准使用 `61192a3b` 中的组件、主题和样式，在隔离的浏览器预览中注入合成程序声明和已授权状态。新图使用 PostgreSQL、正式 HTTP 接口和实际登录的 Firefox，显示本人恢复原回执后的状态。基准图用于对照呈现，执行器验证单列在 [R07.3](../../integrate-community-backend/tasks.md)。
+
+## 实际验证
+
+- 两个团队从同一份包采用同一程序。核验的文件、许可和回执绑定本团队的资源实例及版本。文件内容不符、媒体类型不符、旧版本、跨团队或员工身份的请求均被拒绝。两次同时提交相同原件只有一条登记。
+- 本人下载的字节与原件完全一致。替换或删除平台上的原件后，详情报告损坏。本人仍可撤销已有许可。重新提供正确文件可以修复，原有撤销决定继续有效。
+- 同修订的不同许可决定只有一个成功。重试已提交的许可请求返回原决定和此刻有效的决定。Firefox 分别在平台已提交但回执丢失、以及请求根本未到达两种情形下核对。后一种只查询原回执，许可修订保持原值。
+- 准备原件或授予固定版许可后，员工的工具授权与团队程序执行状态各自独立。当前测试没有运行上传的程序。[真实数据库和浏览器用例](../../../../tests/community/skill-program-permissions.test.mjs)
+- `pnpm build:community-native` 后串行运行 `skill-program-permissions.test.mjs`、`team-extensions.test.mjs` 和 `local-skill-adoption.test.mjs`，5/5 通过。已采用的纯内容技能仍通过签名的 Node 工具读取。[安装目录](../../../../tests/community/team-extensions.test.mjs) · [技能目录回归](../../../../tests/community/local-skill-adoption.test.mjs)
