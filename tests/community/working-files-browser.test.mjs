@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
@@ -45,6 +45,32 @@ test(
       const panel = page.getByRole('complementary', { name: '文件浏览器' })
       const tree = panel.locator('[data-files-state=tree]')
       await tree.getByRole('button', { name: 'project', exact: true }).click()
+      if (process.env.TELOA_UI_EVIDENCE) {
+        await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+        const folder = tree
+          .locator('li[data-files-entry="directory"]')
+          .filter({
+            has: page.getByRole('button', { name: 'project', exact: true }),
+          })
+          .first()
+        const original = page.viewportSize()
+        for (const [view, width, height] of [
+          ['desktop', 1366, 900],
+          ['narrow', 390, 844],
+        ]) {
+          await page.setViewportSize({ width, height })
+          await folder.getByRole('button', { name: 'report.md', exact: true }).waitFor()
+          await page.mouse.move(2, height - 2)
+          await folder.screenshot({
+            animations: 'disabled',
+            path: resolve(
+              process.env.TELOA_UI_EVIDENCE,
+              'current-environment-tree-' + view + '.png',
+            ),
+          })
+        }
+        await page.setViewportSize(original)
+      }
       await tree.getByRole('button', { name: 'report.md', exact: true }).click()
       await panel.getByRole('heading', { name: '原环境的研判' }).waitFor()
       await panel
@@ -81,6 +107,93 @@ test(
       assert.equal(turns.length, 0)
       assert.deepEqual(external, [])
       assert.deepEqual(errors, [])
+    } finally {
+      await browser.close()
+    }
+  },
+)
+
+test(
+  'the selected Node refreshes open directory pages, supports pause and manual reload, and stops listing beneath a preview',
+  { timeout: 110000 },
+  async (t) => {
+    const { ctx, base, personal, turns } = await pairedEnvironments(t)
+    ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await ctx.lifecycle.flush()
+    for (let i = 0; i < 40; i++)
+      await writeFile(
+        join(personal.project, 'row-' + String(i).padStart(2, '0') + '.txt'),
+        'equipment ' + i,
+      )
+    const browser = await firefox.launch()
+    try {
+      const c = await browser.newContext({
+        locale: 'zh-CN',
+        viewport: { width: 1080, height: 800 },
+      })
+      assert.equal(
+        (
+          await c.request.post(base + '/api/session/login', {
+            data: { password: 'synthetic owner' },
+          })
+        ).status(),
+        200,
+      )
+      const page = await c.newPage()
+      page.setDefaultTimeout(15000)
+      const directoryReads = [],
+        fileReads = []
+      page.on('request', (req) => {
+        const url = new URL(req.url())
+        if (url.pathname.endsWith('/directories') && url.searchParams.has('path'))
+          directoryReads.push(url.searchParams.get('path'))
+        if (url.pathname.endsWith('/file')) fileReads.push(url.searchParams.get('path'))
+      })
+      await page.goto(base)
+      await page.locator('[data-conversation-place]').waitFor()
+      await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
+      const tree = page.locator('[data-files-state=tree]')
+      const auto = tree.getByRole('button', { name: '自动刷新文件树' }),
+        reload = tree.locator('[data-files-reload]')
+      const project = tree.getByRole('button', { name: 'project', exact: true })
+      await project.waitFor()
+      assert.equal(await auto.getAttribute('aria-pressed'), 'true')
+      await auto.click()
+      assert.equal(await auto.getAttribute('aria-pressed'), 'false')
+      await project.click()
+      await tree.getByRole('button', { name: '显示更多' }).click()
+      await tree.getByRole('button', { name: 'row-39.txt', exact: true }).waitFor()
+      assert.equal(await tree.getByRole('button', { name: '显示更多' }).count(), 0)
+      const standby = directoryReads.length
+      await writeFile(join(personal.project, 'a-added.txt'), 'new data')
+      await rm(join(personal.project, 'row-35.txt'))
+      // Cover one complete polling interval even if no filesystem requests are made.
+      await new Promise((resolve) => setTimeout(resolve, 3700))
+      assert.equal(directoryReads.length, standby)
+      assert.equal(await tree.getByRole('button', { name: 'a-added.txt', exact: true }).count(), 0)
+      await reload.click()
+      await tree.getByRole('button', { name: 'a-added.txt', exact: true }).waitFor()
+      assert.equal(await tree.getByRole('button', { name: 'row-35.txt', exact: true }).count(), 0)
+      assert.equal(await tree.getByRole('button', { name: 'row-39.txt', exact: true }).count(), 1)
+      assert.equal(await project.getAttribute('aria-expanded'), 'true')
+      assert.equal(await auto.getAttribute('aria-pressed'), 'false')
+      assert.deepEqual(fileReads, [])
+      await auto.click()
+      await rename(join(personal.project, 'row-39.txt'), join(personal.project, 'z-renamed.txt'))
+      await tree.getByRole('button', { name: 'z-renamed.txt', exact: true }).waitFor()
+      assert.equal(await tree.getByRole('button', { name: 'row-39.txt', exact: true }).count(), 0)
+      assert.deepEqual(fileReads, [])
+      await tree.getByRole('button', { name: 'a-added.txt', exact: true }).click()
+      const panel = page.locator('[data-environment-files]')
+      await panel.getByText('new data', { exact: true }).first().waitFor()
+      const hidden = directoryReads.length
+      await writeFile(join(personal.project, 'b-hidden.txt'), 'while a preview is open')
+      await new Promise((resolve) => setTimeout(resolve, 3700))
+      assert.equal(directoryReads.length, hidden)
+      await panel.getByRole('tab', { name: '文件', exact: true }).click()
+      await tree.getByRole('button', { name: 'b-hidden.txt', exact: true }).waitFor()
+      assert.equal(await project.getAttribute('aria-expanded'), 'true')
+      assert.deepEqual(turns, [])
     } finally {
       await browser.close()
     }

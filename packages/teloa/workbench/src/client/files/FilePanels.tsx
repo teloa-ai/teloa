@@ -280,6 +280,7 @@ export default function FilePanels({
                 key={chosen.id + ':' + place.directory}
                 environment={chosen.id}
                 directory={place.directory}
+                visible={!overviewActive && !active && !terminal}
                 onOpen={open}
               />
             </div>

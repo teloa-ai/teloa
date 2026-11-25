@@ -1,0 +1,22 @@
+# C05 环境文件树的刷新与暂停
+
+固定版 DSH 的文件树默认启用自动刷新，工具栏有暂停、继续和手动刷新。独立工作台沿用这些控件、目录图标和显示路径末尾的样式。目录名与文件类型来自当前所选 Node，打开文件沿用原来的版本核对入口。[文件浏览说明](../../../../docs/teams/environment-files.md) · [文件树组件](../../../../packages/teloa/workbench/src/client/files/FilesBody.tsx)
+
+## 两台 Node 和一个真实文件目录
+
+Firefox 在有 40 个编号文件的目录展开第二页并暂停自动刷新。直接在该 Node 所在目录新增、删除文件，经过一个完整刷新周期，浏览器没有新增目录请求。手动刷新后，新文件出现、已删除项消失，第二页最后一项和展开状态均保留。重新启用后，在 Node 上改名的文件自动出现，旧名消失。整个过程中没有请求任何文件正文。
+
+打开文本预览后又在原目录新建文件，预览期间没有目录请求。切回文件树后能找到新文件。同一套浏览器测试也从两台 Node 打开同名 Markdown 文件，切换环境后旧标签能下载原版，撤销配对后其正文被收起。[Firefox、真实 Node 和平台目录接口](../../../../tests/community/working-files-browser.test.mjs)
+
+新工作台在可见文件树上串行核对已展开目录，只重读用户已经打开的页。一次核对结束后才安排下一轮，切到文件预览、终端、对话概览或隐藏的浏览器标签页会暂停后台核对。Node 的目录接口仍逐次核对归属与可读状态。此实现使用现有接口轮询，反映目录变化会有短暂延迟。[刷新调度](../../../../packages/teloa/workbench/src/client/files/use-directory-refresh.ts)
+
+## 原界面对照
+
+在固定版 `dsh-v0.2.1-rc.2` 的 `ui-sidebar-files/FilesBody.tsx` 中取原目录行和展开列表，用相同文件名、顺序和视口渲染。对照图只截已展开的项目目录，操作机器的绝对路径在取景区域以外。桌面取景 428 × 89，窄屏 379 × 89。完整工作台的环境选择、下载和撤销配对另用实际 Node 验证。[固定 DSH 界面来源](../../../../docs/architecture/entrypoints/workbench-migration/dsh-sources.md)
+
+| 视口            | 固定版原文件树                                                   | 工作台中的文件树                                                  |
+| --------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 桌面 1366 × 900 | [原目录](skeleton-screens/original-environment-tree-desktop.png) | [当前目录](skeleton-screens/current-environment-tree-desktop.png) |
+| 窄屏 390 × 844  | [原目录](skeleton-screens/original-environment-tree-narrow.png)  | [当前目录](skeleton-screens/current-environment-tree-narrow.png)  |
+
+工作台构建和类型检查通过。文件读取、双向配对、浏览器文件树及六标签页慢终端合计 8/8 通过。环境选择和双标签页对话的两个文件另行合计 5/5 通过。两组取消和跳过均为 0。

@@ -1,9 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DirectoryEntry, EnvironmentDirectory } from '@teloa/protocol'
-import { Folder, FolderOpen, RefreshCw } from 'lucide-react'
+import {
+  IconFolderCloseRegular,
+  IconFolderOpenRegular,
+  IconPauseOutlineRegular,
+  IconPlayOutlineRegular,
+  IconRefreshOutlineRegular,
+} from '../conversation/primitives/icons/index.tsx'
+import { PathLabel } from './PathLabel.tsx'
 import { FileTypeIcon } from '../conversation/primitives/FileTypeIcon.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
+import { useDirectoryRefresh, type DirectoryReader } from './use-directory-refresh.ts'
 import css from './FilesBody.module.css'
 
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -16,48 +24,83 @@ function sorted(entries: DirectoryEntry[]) {
 }
 interface TreeProps {
   environment: string
-  revision: number
+  observe: (reader: DirectoryReader) => () => void
   openFile: (entry: DirectoryEntry) => void
 }
 
 function Level({ path, tree }: { path: string; tree: TreeProps }) {
   const { t } = useI18n(),
-    [cursor, setCursor] = useState<string | null>(null),
     [page, setPage] = useState<EnvironmentDirectory>(),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
-  useEffect(() => setCursor(null), [tree.revision])
-  useEffect(() => {
-    let current = true
-    const params = new URLSearchParams({ path, ...(cursor ? { after: cursor } : {}) })
-    setError('')
-    setBusy(true)
-    void teamRequest<EnvironmentDirectory>(
-      '/api/environments/' + tree.environment + '/directories?' + params,
-    )
-      .then((result) => {
-        if (current)
-          setPage((old) => ({
-            ...result,
-            entries:
-              cursor && old
-                ? [...old.entries.filter((e) => e.name <= cursor), ...result.entries]
-                : result.entries,
-          }))
-      })
-      .catch((e) => {
-        if (current) {
-          setError(e.message)
-          setPage(undefined)
+  const pagesRead = useRef(1)
+  const request = useRef<AbortController>()
+  const listing = useRef<EnvironmentDirectory>()
+  const { environment, observe } = tree
+  const read = useCallback(
+    async (more: boolean, scope?: AbortSignal) => {
+      // A refresh can meet the initial read or a user opening the next page.
+      if (scope?.aborted || (more && !listing.current?.next)) return
+      if (request.current) {
+        if (!more) return
+        request.current.abort()
+      }
+      const abort = new AbortController()
+      const cancel = () => abort.abort()
+      scope?.addEventListener('abort', cancel, { once: true })
+      request.current = abort
+      setBusy(more || !listing.current)
+      let after = more ? listing.current!.next : null
+      const entries: DirectoryEntry[] = more ? [...listing.current!.entries] : []
+      let pages = more ? pagesRead.current : 0
+      try {
+        const count = more ? 1 : pagesRead.current
+        for (let i = 0; i < count; i++) {
+          const params = new URLSearchParams({ path, ...(after ? { after } : {}) })
+          const result = await teamRequest<EnvironmentDirectory>(
+            '/api/environments/' + environment + '/directories?' + params,
+            'GET',
+            undefined,
+            abort.signal,
+          )
+          if (abort.signal.aborted) return
+          entries.push(...result.entries)
+          pages++
+          after = result.next
+          if (!after || i === count - 1) {
+            const next = { ...result, entries }
+            listing.current = next
+            pagesRead.current = pages
+            setError('')
+            setPage(next)
+            break
+          }
         }
-      })
-      .finally(() => {
-        if (current) setBusy(false)
-      })
+      } catch (cause) {
+        if (abort.signal.aborted) return
+        listing.current = undefined
+        pagesRead.current = 1
+        setPage(undefined)
+        setError(cause instanceof Error ? cause.message : 'directory_unavailable')
+      } finally {
+        scope?.removeEventListener('abort', cancel)
+        if (request.current === abort) {
+          request.current = undefined
+          setBusy(false)
+        }
+      }
+    },
+    [environment, path],
+  )
+  useEffect(() => {
+    void read(false)
+    const remove = observe((signal) => read(false, signal))
     return () => {
-      current = false
+      remove()
+      request.current?.abort()
+      request.current = undefined
     }
-  }, [tree.environment, path, cursor, tree.revision])
+  }, [observe, read])
   if (error)
     return (
       <li className={css.note} role="status">
@@ -78,12 +121,7 @@ function Level({ path, tree }: { path: string; tree: TreeProps }) {
       ))}
       {page.next && (
         <li>
-          <button
-            type="button"
-            className={css.row}
-            disabled={busy}
-            onClick={() => setCursor(page.next)}
-          >
+          <button type="button" className={css.row} disabled={busy} onClick={() => void read(true)}>
             {t('artifact.publication.more')}
           </button>
         </li>
@@ -104,9 +142,9 @@ function Entry({ item, tree }: { item: DirectoryEntry; tree: TreeProps }) {
             onClick={() => setExpanded((v) => !v)}
           >
             {expanded ? (
-              <FolderOpen className={css.icon} size={16} />
+              <IconFolderOpenRegular className={css.icon} size={16} />
             ) : (
-              <Folder className={css.icon} size={16} />
+              <IconFolderCloseRegular className={css.icon} size={16} />
             )}
             <span className={css.name}>{item.name}</span>
           </button>
@@ -132,28 +170,39 @@ function Entry({ item, tree }: { item: DirectoryEntry; tree: TreeProps }) {
 export function FilesBody({
   environment,
   directory,
+  visible,
   onOpen,
 }: {
   environment: string
   directory: string
+  visible: boolean
   onOpen: (entry: DirectoryEntry) => void
 }) {
   const { t } = useI18n(),
-    [revision, setRevision] = useState(0)
+    { observe, automatic, setAutomatic, refresh } = useDirectoryRefresh(visible)
   return (
     <div className={css.root} data-files-body data-files-state="tree" data-files-root={directory}>
       <div className={css.header}>
-        <span className={css.path} title={directory} data-files-path>
-          {directory}
-        </span>
+        <PathLabel className={css.path} path={directory} data-files-path />
+        <button
+          type="button"
+          data-files-auto-refresh
+          className={css.tool}
+          aria-label={t('workingFile.autoRefresh')}
+          aria-pressed={automatic}
+          title={t(automatic ? 'workingFile.pauseRefresh' : 'workingFile.resumeRefresh')}
+          onClick={() => setAutomatic(!automatic)}
+        >
+          {automatic ? <IconPauseOutlineRegular size={16} /> : <IconPlayOutlineRegular size={16} />}
+        </button>
         <button
           type="button"
           data-files-reload
           className={css.tool}
           aria-label={t('workingFile.reload')}
-          onClick={() => setRevision((n) => n + 1)}
+          onClick={() => void refresh()}
         >
-          <RefreshCw size={16} />
+          <IconRefreshOutlineRegular size={16} />
         </button>
       </div>
       <div className={css.body}>
@@ -161,7 +210,7 @@ export function FilesBody({
           <Level
             key={[environment, directory].join(':')}
             path={directory}
-            tree={{ environment, revision, openFile: onOpen }}
+            tree={{ environment, observe, openFile: onOpen }}
           />
         </ul>
       </div>

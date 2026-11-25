@@ -6,6 +6,10 @@
 
 预览和下载从已配对的 Teloa Node 取回文件。平台只在传输时处理当前分块。要把内容保留在资料库中，从「资料」入口主动导入，并选择团队可用的版本。[资料版本与团队使用](material-editions.md)
 
+## 刷新文件树
+
+文件树默认自动刷新。你在当前 Node 新建、改名或删除文件，展开的目录会在下一轮核对后更新。点路径旁的暂停按钮可以留住当前列表；点刷新按钮可以随时手动核对，并保留已展开的目录和已加载的页。打开文件或终端期间暂停核对目录，回到文件树时再读取当前状态。[文件树的操作与对照](../../openspec/changes/migrate-workbench-interface/evidence/environment-file-tree.md)
+
 ## 配置连接方向
 
 Node 能连到平台时，用 `pnpm --filter @teloa/node serve connect --endpoint <平台控制地址> --pairing <配对文件>`。控制地址以 `/node/control` 结尾。
