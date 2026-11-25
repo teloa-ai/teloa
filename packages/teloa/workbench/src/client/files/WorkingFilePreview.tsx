@@ -13,6 +13,7 @@ import { QuoteRegion } from '../side-chats/selection.tsx'
 import { CodeBody } from './CodeBody.tsx'
 import { languageForPath } from './code-language.ts'
 import { excelFormat } from './excel/format.ts'
+import { imageMediaType } from './image/media-type.ts'
 import { PathLabel } from './PathLabel.tsx'
 import css from './FilePanels.module.css'
 
@@ -21,12 +22,14 @@ import type { ZoomPreference } from './zoom/types.ts'
 const PdfBody = lazy(async () => ({ default: (await import('./pdf/PdfBody.tsx')).PdfBody }))
 const ExcelBody = lazy(async () => ({ default: (await import('./excel/ExcelBody.tsx')).ExcelBody }))
 
-type FileViewer = 'spreadsheet' | 'markdown' | 'code' | 'text'
+const ImageBody = lazy(async () => ({ default: (await import('./image/ImageBody.tsx')).ImageBody }))
+
+type FileViewer = 'image' | 'spreadsheet' | 'markdown' | 'code' | 'text'
 export interface FileDisplay {
   viewer: FileViewer | null
   wrap: boolean
   pdfPage?: number
-  pdfZoom?: ZoomPreference
+  zoom?: ZoomPreference
 }
 export interface FileTab {
   environment: string
@@ -67,7 +70,7 @@ export function WorkingFilePreview({
   )
   const [media, setMedia] = useState('')
   useEffect(() => {
-    if (!loaded?.complete || !result || !['image', 'video', 'audio'].includes(result.kind)) {
+    if (!loaded?.complete || !result || !['video', 'audio'].includes(result.kind)) {
       setMedia('')
       return
     }
@@ -81,24 +84,37 @@ export function WorkingFilePreview({
       String.fromCharCode(...loaded.bytes.subarray(0, 5)) === '%PDF-')
   const language = languageForPath(file.path)
   const spreadsheet = excelFormat(file.title)
+  const imageType =
+    imageMediaType(file.title) ?? (result?.kind === 'image' ? result.mime : undefined)
+  const documentViewer = spreadsheet ? 'spreadsheet' : imageType ? 'image' : undefined
   const textViewers: FileViewer[] =
     language === 'markdown' ? ['markdown', 'code', 'text'] : language ? ['code', 'text'] : ['text']
-  const viewers: FileViewer[] = spreadsheet
-    ? ['spreadsheet', ...(result?.kind === 'text' ? textViewers : [])]
+  const offersText = result?.kind === 'text' && (!imageType || imageType === 'image/svg+xml')
+  const viewers: FileViewer[] = documentViewer
+    ? [documentViewer, ...(offersText ? textViewers : [])]
     : textViewers
   const viewer =
     file.display.viewer && viewers.includes(file.display.viewer) ? file.display.viewer : viewers[0]!
-  const label = (value: FileViewer) =>
-    value === 'spreadsheet'
-      ? t('workingExcel.title')
-      : value === 'markdown'
-        ? 'Markdown'
-        : t(value === 'code' ? 'workingFile.code' : 'workingFile.plainText')
+  const label = (value: FileViewer) => {
+    switch (value) {
+      case 'image':
+        return t('workingImage.title')
+      case 'spreadsheet':
+        return t('workingExcel.title')
+      case 'markdown':
+        return 'Markdown'
+      case 'code':
+        return t('workingFile.code')
+      case 'text':
+        return t('workingFile.plainText')
+    }
+  }
   return (
     <section
       className={css.preview}
       data-file-preview={file.path}
       data-pdf-file={pdf || undefined}
+      data-image-file={(!pdf && viewer === 'image') || undefined}
       data-spreadsheet-file={(!pdf && viewer === 'spreadsheet') || undefined}
       data-file-wrap={file.display.wrap}
     >
@@ -202,6 +218,23 @@ export function WorkingFilePreview({
             ) : (
               <p>{t('workingPdf.unsupported')}</p>
             )
+          ) : viewer === 'image' && imageType ? (
+            loaded.complete ? (
+              <div className={css.documentBody}>
+                <Suspense fallback={<p role="status">{t('workingImage.loading')}</p>}>
+                  <ImageBody
+                    data={loaded.bytes}
+                    mediaType={imageType}
+                    name={file.title}
+                    view={file.display}
+                    changeDisplay={changeDisplay}
+                    scroll={file.scroll}
+                  />
+                </Suspense>
+              </div>
+            ) : (
+              <p>{t('workingImage.unsupported')}</p>
+            )
           ) : viewer === 'spreadsheet' && spreadsheet ? (
             loaded.complete ? (
               <div className={css.documentBody}>
@@ -237,8 +270,6 @@ export function WorkingFilePreview({
                 <pre data-file-plain>{result.text}</pre>
               )}
             </QuoteRegion>
-          ) : media && result?.kind === 'image' ? (
-            <img src={media} alt={file.title} />
           ) : media && result?.kind === 'audio' ? (
             <audio controls src={media} />
           ) : media && result?.kind === 'video' ? (

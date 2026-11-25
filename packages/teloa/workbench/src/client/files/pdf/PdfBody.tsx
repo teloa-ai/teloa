@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -13,7 +12,7 @@ import { useI18n } from '../../i18n/provider.tsx'
 import type { MessageParams } from '../../i18n/messages.ts'
 import type { PdfLabel } from '../../i18n/locales/pdf-preview.ts'
 import { ZoomViewport } from '../zoom/ZoomViewport.tsx'
-import { FIT_WIDTH, type ZoomLabels, type ZoomPreference } from '../zoom/types.ts'
+import { useFileZoom } from '../zoom/use-file-zoom.ts'
 import zoomCss from '../zoom/ZoomViewport.module.css'
 import type { FileDisplay } from '../WorkingFilePreview.tsx'
 import { renderPdfPage, type PdfDocument } from './document.ts'
@@ -54,34 +53,11 @@ export function PdfBody({
   const [attempt, setAttempt] = useState(0)
   const [pageWidth, setPageWidth] = useState<number>()
   const [renderZoom, setRenderZoom] = useState(1)
-  const [scrollport, setScrollport] = useState<HTMLElement | null>(null)
-  useLayoutEffect(() => {
-    if (!scrollport) return
-    scrollport.scrollTop = scroll.current
-    const remember = () => {
-      scroll.current = scrollport.scrollTop
-    }
-    scrollport.addEventListener('scroll', remember, { passive: true })
-    return () => scrollport.removeEventListener('scroll', remember)
-  }, [scrollport, scroll])
-  const preference = view.pdfZoom ?? FIT_WIDTH
-  const labels: ZoomLabels = {
-    controls: t('zoomControls'),
-    menu: t('zoomMenu'),
-    out: t('zoomOut'),
-    into: t('zoomIn'),
-    fitWidth: t('zoomFitWidth'),
-    value: (percent) => t('zoomValue', { percent }),
-  }
+  const zoom = useFileZoom(view, changeDisplay, scroll, pageWidth !== undefined)
   const pageVisible = useCallback(
     (page: number) => changeDisplay({ pdfPage: page }),
     [changeDisplay],
   )
-  const setPreference = useCallback(
-    (pdfZoom: ZoomPreference) => changeDisplay({ pdfZoom }),
-    [changeDisplay],
-  )
-
   useEffect(() => {
     const lifetime = new AbortController()
     const reading = lifetime.signal
@@ -143,13 +119,10 @@ export function PdfBody({
   )
   return (
     <ZoomViewport
-      preference={preference}
+      {...zoom}
       intrinsicWidth={pageWidth}
       horizontalInset={24}
-      labels={labels}
       signal={load.signal}
-      scrollportRef={setScrollport}
-      onPreference={setPreference}
       onRenderZoom={setRenderZoom}
     >
       {pages}

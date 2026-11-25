@@ -53,3 +53,11 @@
 | Temporal      | Server 1.32.2，TS SDK 1.26.0。两边的 Worker 原始代码摘要不同，单独移除内嵌调试映射后，两份工作流程序 SHA-256 均为 `9be433065bbc640f1f6fa03def7f457eee1f26adfc20e4875746a35713bbb0ad`。 |
 
 在隔离的无出口 Compose 网络中再次执行 `tests/community/example/release.mjs`。空目录、空缓存开箱，示例有 3 条虚构告警，新建正式团队有 0 条记录和 0 个绑定账号，浏览器对外请求为 0。[安装与实际版本核对](../../../../tests/community/release-versions.mjs) · [断网开箱入口](../../../../tests/community/example/release.mjs)
+
+## `b01e134d` 的两种安装与离线开箱
+
+从该提交的干净检出锁定安装依赖，构建平台、Node 和 Worker 三个正式镜像。`pnpm test:community --installers` 两项通过，耗时 2 分 21 秒。本机 pnpm 和本机 Compose 均完成了个人 Node 的配对、选择和解除配对。
+
+两份运行清单中的工作台资源 SHA-256 都是 `7988438c8b8bd57fea0fe236f322685c83dc7e33b8f4536d65694aa3fa0b7aaa`，浏览器入口、平台编译代码和 Node 适配器摘要也各自一致。两种安装使用 DSH `0.2.1-rc.2`、PostgreSQL 16.15、业务库版本 94 和 Node 日志库版本 3。Temporal Server 为 1.32.2，TypeScript SDK 为 1.26.0。
+
+用这批镜像在无出口 Compose 网络开箱，初始目录缓存和团队数均为 0。示例显示 3 条虚构告警，用同一份包另建的正式团队有 0 条记录和 0 个绑定，浏览器对外请求数为 0。[正式安装用例](../../../../tests/community/release-versions.mjs) · [离线开箱用例](../../../../tests/community/example/release.mjs)
