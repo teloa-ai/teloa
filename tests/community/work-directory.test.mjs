@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
-import { clickDuringUpdate, pressMouseOn } from './pointer-fixture.mjs'
+import { clickAcrossTaskLayouts, clickDuringUpdate, pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import {
   recordTeam,
@@ -308,7 +308,10 @@ test(
     )
     const sourceLink = detail.getByRole('link', { name: '业务记录', exact: true })
     assert.ok((await sourceLink.getAttribute('href')).includes(candidate.recordVersionId))
-    await detail.getByRole('button', { name: '暂停任务', exact: true }).click()
+    await clickAcrossTaskLayouts(
+      page,
+      detail.getByRole('button', { name: '暂停任务', exact: true }),
+    )
     const control = detail
       .locator('form')
       .filter({ has: page.getByRole('textbox', { name: /原因/ }) })

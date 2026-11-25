@@ -68,6 +68,36 @@ export async function clickDuringUpdate(page, target, update) {
   }
 }
 
+/** Release a real task action after the detail pane expands from narrow to desktop. */
+export async function clickAcrossTaskLayouts(page, button) {
+  const desktop = page.viewportSize()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const before = await pressMouseOn(page, button)
+  try {
+    await page.setViewportSize(desktop)
+    await until(
+      () =>
+        button.evaluate(
+          (element, point) => {
+            const bounds = element.getBoundingClientRect()
+            return (
+              point.x < bounds.left ||
+              point.x > bounds.right ||
+              point.y < bounds.top ||
+              point.y > bounds.bottom
+            )
+          },
+          { x: before.x + before.width / 2, y: before.y + before.height / 2 },
+        ),
+      Boolean,
+      'task detail relayout moves the pressed control',
+      5000,
+    )
+  } finally {
+    await page.mouse.up()
+  }
+}
+
 /** Hold a genuine group message action across the list's permission refresh. */
 export async function pressDuringGroupHistoryCheck(
   page,

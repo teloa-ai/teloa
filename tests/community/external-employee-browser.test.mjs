@@ -9,6 +9,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { clickAcrossTaskLayouts, pressMouseOn } from './pointer-fixture.mjs'
 
 test(
   'Firefox issues a caller key, reviews its fixed report and recovers a lost follow-up receipt from the original task',
@@ -113,8 +114,30 @@ test(
     await panel.getByText(/待你验收/).waitFor()
     await assert.rejects(sdk.getResult(work.id), (e) => e.code === 'result_not_available')
     const completion = page.locator('[data-work-delivery="' + task.id + '"]')
-    await completion.locator('form textarea').last().fill('已经核对这份报告')
-    await completion.getByRole('button', { name: '验收通过', exact: true }).click()
+    await completion.getByRole('textbox', { name: '结项说明' }).fill('已经核对这份报告')
+    const accept = completion.getByRole('button', { name: '验收通过', exact: true })
+    const reviews = []
+    const commands = base + path + '/delivery/commands'
+    page.on('request', (r) => {
+      if (r.url() === commands && r.method() === 'POST') reviews.push(r.postDataJSON())
+    })
+    const pressed = await pressMouseOn(page, accept)
+    await page.mouse.move(pressed.x - 12, pressed.y - 8)
+    await page.mouse.up()
+    assert.equal((await sdk.getWork(work.id)).resultVersion, null)
+    assert.equal(reviews.length, 0)
+    const review = page.waitForResponse(
+      (r) => r.url() === commands && r.request().method() === 'POST',
+      { timeout: 10000 },
+    )
+    await Promise.all([
+      clickAcrossTaskLayouts(page, accept),
+      review.then((r) => assert.equal(r.status(), 200)),
+    ])
+    assert.deepEqual(
+      reviews.map(({ decision, version, reason }) => [decision, version, reason]),
+      [['accept', 1, '已经核对这份报告']],
+    )
     await until(
       () => sdk.getWork(work.id),
       (row) => row.resultVersion === 1,

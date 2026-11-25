@@ -10,6 +10,7 @@ import type {
   WorkReport,
 } from '@teloa/protocol'
 import { usePendingCommand } from '../use-pending-command.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -39,6 +40,7 @@ export function TaskCompletion({
   through?: string | null
 }) {
   const { t, dateTime } = useI18n()
+  const reviewPress = useMousePress()
   const path = '/api/teams/' + team + '/assignments/' + taskId + '/delivery'
   const [revision, setRevision] = useState(0),
     [version, setVersion] = useState<number | null>(initialVersion),
@@ -501,6 +503,7 @@ export function TaskCompletion({
               {(['accept', 'return'] as const).map((decision) => (
                 <button
                   key={decision}
+                  {...reviewPress}
                   type="button"
                   disabled={!reason.trim() || formDisabled}
                   onClick={() =>

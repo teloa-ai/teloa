@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { controlAssignment, type AssignmentControl, type TaskDirectoryRow } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { usePendingCommand } from '../use-pending-command.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import css from './TaskPage.module.css'
 
@@ -15,6 +16,7 @@ export function TaskControls({
   refresh: () => void
 }) {
   const { t } = useI18n()
+  const press = useMousePress()
   const [action, setAction] = useState<AssignmentControl['action'] | null>(null),
     [reason, setReason] = useState('')
   const path = '/api/teams/' + task.teamId + '/assignments/' + task.id + '/control'
@@ -85,6 +87,7 @@ export function TaskControls({
             <button
               type="button"
               key={value}
+              {...press}
               onClick={() => {
                 write.clearError()
                 setAction(value)
@@ -151,7 +154,7 @@ export function TaskControls({
               onChange={(e) => setReason(e.target.value)}
             />
           </label>
-          <button type="submit" disabled={write.busy || !reason.trim()}>
+          <button type="submit" {...press} disabled={write.busy || !reason.trim()}>
             {label(action)}
           </button>
           <button type="button" onClick={reset}>
