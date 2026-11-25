@@ -173,15 +173,15 @@ export class TeamWorkRuns {
       throw new HttpError(403, 'turn_proof_required')
     const path = '/node/turns/' + id + '/input',
       digest = sha256(canonicalJson(key.data))
-    const response = await this.ctx.database.transaction(async (client) => {
+    const response = await this.ctx.database.retryRolledBackTransaction(async (client) => {
       const row = (
         await client.query<
           TurnState & { node_key: string; token: string; owner: string; environment: string }
         >(
-          `SELECT u.*,n.public_key AS node_key,c.id AS token,n.owner_id AS owner,n.environment_id AS environment FROM work_turns u JOIN work_assignments a ON a.task_id=u.task_id
+          `SELECT u.*,n.public_key AS node_key,c.id AS token,n.owner_id AS owner,n.environment_id AS environment FROM work_tasks t JOIN work_turns u ON u.task_id=t.id JOIN work_assignments a ON a.task_id=t.id
         JOIN node_bindings n ON n.node_id=u.node_id AND n.workspace_id=u.workspace_id AND n.revoked_at IS NULL AND
           ((u.employee_id IS NOT NULL AND n.team_id=u.team_id) OR (u.employee_id IS NULL AND n.team_id IS NULL AND n.environment_id=a.assistant_environment))
-        JOIN execution_commands c ON c.execution_id=u.execution_id WHERE u.id::text=$1 FOR UPDATE OF u FOR SHARE OF n`,
+        JOIN execution_commands c ON c.execution_id=u.execution_id WHERE u.id::text=$1 FOR NO KEY UPDATE OF t FOR UPDATE OF u FOR SHARE OF n`,
           [id],
         )
       ).rows[0]

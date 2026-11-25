@@ -8,6 +8,7 @@ import type {
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import {
   freshDigest,
+  approvalForReviewDetails,
   lockOperation,
   queueDelegatedReview,
   workflowNotice,
@@ -60,7 +61,8 @@ export async function describe(
   owner: TeamScope,
   id: string,
 ): Promise<ApprovalDelegationDetail> {
-  const op = await operation(c, owner, id)
+  await c.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+  const op = await approvalForReviewDetails(c, owner, id)
   const assessed = (
     await c.query<{
       basis: string

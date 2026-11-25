@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import type { Context } from 'cordis'
 import pg, { type PoolClient } from 'pg'
 import { migrate } from './migrations.ts'
@@ -36,6 +37,23 @@ export class Database {
       throw error
     } finally {
       client.release(discard)
+    }
+  }
+  /** For database-only work. PostgreSQL has explicitly aborted the previous transaction;
+   * an interrupted connection or an unknown commit outcome must propagate to the caller. */
+  async retryRolledBackTransaction<T>(run: (client: PoolClient) => Promise<T>) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.transaction(run)
+      } catch (error) {
+        if (
+          !(error instanceof pg.DatabaseError) ||
+          (error.code !== '40P01' && error.code !== '40001') ||
+          attempt >= 2
+        )
+          throw error
+        await delay(25 * (attempt + 1))
+      }
     }
   }
   async initialize() {

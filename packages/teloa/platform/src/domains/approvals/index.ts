@@ -5,6 +5,7 @@ import { ApprovalStore } from './store.ts'
 export {
   ApprovalStore,
   freshDigest,
+  approvalForReviewDetails,
   lockOperation,
   separateParameters,
   workflowNotice,

@@ -18,7 +18,7 @@ export const delegatedApprovalsPlugin = {
     }
     ctx.http.route(ctx, 'GET', detail, async ({ request, params, url }) => {
       const owner = await ownerOf(request, url)
-      return ctx.database.transaction((c) => describe(c, owner, params.id!))
+      return ctx.database.retryRolledBackTransaction((c) => describe(c, owner, params.id!))
     })
     ctx.http.route(ctx, 'POST', detail, async ({ request, params, url }) => {
       const owner = await ownerOf(request, url),

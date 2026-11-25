@@ -151,6 +151,32 @@ export async function workflowNotice(
     kind,
   ])
 }
+function needsDelegationRecheck(row: HeldOperation) {
+  return (
+    !!row.delegatedRule &&
+    !row.delegationValid &&
+    row.approval === 'approved' &&
+    (row.operationState === 'waiting' || row.operationState === 'ready')
+  )
+}
+
+async function scopedApproval(client: Pick<PoolClient, 'query'>, scope: OwnerScope, id: string) {
+  const { rows } = await client.query<HeldOperation>(
+    operationRows +
+      ' WHERE a.id::text=$1 AND a.owner_id=$2 AND c.owner_id=$2 AND c.workspace_id=$3',
+    [id, scope.userId, scope.workspace.id],
+  )
+  if (!rows[0]) throw new HttpError(404, 'approval_not_found')
+  return rows[0]
+}
+
+// A detail page normally reads a snapshot. An expired or withdrawn delegation that has
+// not reached its target still needs the same locked reconciliation as write admission.
+export async function approvalForReviewDetails(client: PoolClient, scope: OwnerScope, id: string) {
+  const row = await scopedApproval(client, scope, id)
+  return needsDelegationRecheck(row) ? lockOperation(client, row.executionId) : row
+}
+
 export async function lockOperation(client: PoolClient, executionId: string) {
   // A concurrent withdrawal must finish before the decision or the final write admission reads its authority.
   await client.query(
@@ -177,12 +203,7 @@ export async function lockOperation(client: PoolClient, executionId: string) {
     )
   ).rows[0]
   if (!row) throw new HttpError(404, 'operation_not_found')
-  if (
-    row.delegatedRule &&
-    !row.delegationValid &&
-    row.approval === 'approved' &&
-    ['waiting', 'ready'].includes(row.operationState)
-  ) {
+  if (needsDelegationRecheck(row)) {
     // Nothing was sent to the target. Keep the same operation and command for a fresh owner decision.
     await client.query(
       "UPDATE work_approvals SET state='pending',delegated_rule=NULL,decided_at=NULL,decision_digest=NULL,note=NULL WHERE id=$1",
@@ -459,14 +480,7 @@ export class ApprovalStore {
     return result.rows.map(publicRecord)
   }
   async get(scope: OwnerScope, id: string) {
-    const row = (
-      await this.database.pool.query<HeldOperation>(
-        operationRows + ' WHERE a.id::text=$1 AND c.owner_id=$2 AND c.workspace_id=$3',
-        [id, scope.userId, scope.workspace.id],
-      )
-    ).rows[0]
-    if (!row) throw new HttpError(404, 'approval_not_found')
-    return publicRecord(row)
+    return publicRecord(await scopedApproval(this.database.pool, scope, id))
   }
   async decide(scope: OwnerScope, id: string, input: ApprovalDecision) {
     return this.database.transaction(async (client) => {

@@ -15,6 +15,10 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { protocolFixture } from './protocol-fixture.mjs'
 import { recordSource, recordTeam, publishRecords } from './business-fixture.mjs'
 import { localReviewModel, reviewedNotes } from './background/reviewed-notes.mjs'
+import {
+  readPendingApprovalWhileLocked,
+  rollBackFirstInput,
+} from './background/approval-concurrency.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
 
@@ -93,9 +97,14 @@ test(
       teamId: team.id,
       nodeKey: publicIdentity(teamJournal.key),
     })
+    const employeeCalls = new Map()
     const driver = async (turn) => {
       const data = JSON.parse(turn.text.split('\nWork context: ')[1]),
         action = data.availableActions?.[0]
+      employeeCalls.set(
+        data.source.externalId,
+        (employeeCalls.get(data.source.externalId) ?? 0) + 1,
+      )
       return JSON.stringify({
         action: 'submit',
         report: {
@@ -222,7 +231,15 @@ test(
         expiresAt: new Date(Date.now() + 3600000).toISOString(),
       }
     }
+    await rollBackFirstInput(ctx.database.pool)
     const first = await request('first')
+    assert.equal(employeeCalls.get('first'), 1)
+    assert.equal(
+      (await ctx.database.pool.query('SELECT last_value FROM input_admission_attempt')).rows[0]
+        .last_value,
+      '2',
+    )
+    await readPendingApprovalWhileLocked(ctx.database, first.approvalId, () => detail(first))
     const shared = await json('POST', '/api/accounts', {
       kind: 'model',
       teamId: null,
