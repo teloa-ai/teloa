@@ -217,7 +217,7 @@ export class TeamWorkRuns {
         return null
       }
       const owner = { userId: row.owner, workspace: { id: row.workspace_id } }
-      const { task, model } = await turnScope(this.ctx, client, owner, row)
+      const { task, model, projectMembership } = await turnScope(this.ctx, client, owner, row)
       const supportsMaterialTools =
         row.employee_id !== null && (this.ctx.nodes?.supportsMaterialTools(row.node_id!) ?? false)
       const materialTools = row.issued_at ? row.material_tools : supportsMaterialTools
@@ -365,7 +365,7 @@ export class TeamWorkRuns {
           )
         : await seal()
       await client.query(
-        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7,material_tools=$8,material_edit=$9,skill_resources=$10,record_entry_grants=$11,record_change_grants=$12 WHERE id=$1",
+        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7,material_tools=$8,material_edit=$9,skill_resources=$10,record_entry_grants=$11,record_change_grants=$12,project_membership_id=CASE WHEN issued_at IS NULL THEN $13 ELSE project_membership_id END WHERE id=$1",
         [
           id,
           digest,
@@ -379,6 +379,7 @@ export class TeamWorkRuns {
           skillResources.length ? skillResources : null,
           recordGrants.length ? recordGrants : null,
           changeGrants.length ? changeGrants : null,
+          projectMembership,
         ],
       )
       if (!row.issued_at && handoffFiles.length)

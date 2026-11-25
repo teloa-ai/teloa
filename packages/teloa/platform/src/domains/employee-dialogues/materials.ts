@@ -13,6 +13,7 @@ import {
 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import {
+  executionMaterialReferences,
   readEmployeeMaterial,
   requireMaterialAccess,
   teamMaterialVersion,
@@ -36,12 +37,13 @@ export async function serveDialogueMaterials(
   async function authorize(c: PoolClient) {
     const scope = await authenticatedRun(c, id, path, digest, proof as string)
     const issued = (
-      await c.query<{ material_edit: boolean }>(
-        'SELECT material_edit FROM employee_dialogue_inputs WHERE execution_id=$1',
+      await c.query<{ material_edit: boolean; project_membership_id: string | null }>(
+        'SELECT material_edit,project_membership_id FROM employee_dialogue_inputs WHERE execution_id=$1',
         [id],
       )
     ).rows[0]
-    if (!issued) throw new HttpError(403, 'employee_dialogue_input_required')
+    if (!issued || (scope.project?.membership ?? null) !== issued.project_membership_id)
+      throw new HttpError(403, 'employee_dialogue_input_required')
     if (call.kind === 'revise') {
       if (!issued.material_edit) throw new HttpError(403, 'material_edit_not_allowed')
       await requireMaterialAccess(
@@ -80,7 +82,18 @@ export async function serveDialogueMaterials(
       const { owner, run } = await authorize(c)
       const result =
         call.kind === 'references'
-          ? { kind: 'references' as const, items: [], next: null }
+          ? {
+              kind: 'references' as const,
+              ...(await executionMaterialReferences(
+                c,
+                owner,
+                run.project,
+                run.team,
+                run.employee,
+                null,
+                call.after ?? null,
+              )),
+            }
           : await readEmployeeMaterial(
               ctx.materials,
               c,
@@ -90,6 +103,7 @@ export async function serveDialogueMaterials(
               null,
               call,
               (passages) => recordDialoguePassages(c, id, call.kind === 'read', passages),
+              run.project,
             )
       return seal(run.token, result)
     })

@@ -5,7 +5,7 @@ import type { TurnState } from '../work-queue/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 
-import { taskMaterials } from '../materials/index.ts'
+import { executionMaterialReferences } from '../materials/index.ts'
 import { employeeChoices, priorDelegations } from '../handoffs/index.ts'
 import { readFollowUp } from '../deliveries/index.ts'
 import { requireExternalDispatch } from '../employee-api/index.ts'
@@ -62,7 +62,7 @@ export async function turnScope(
         ? ((await ctx.workspaceModels.primary(client, owner))?.id ?? null)
         : turn.model_id
     const model = modelId ? await ctx.workspaceModels.resolve(client, owner, modelId) : null
-    return { task, model, modelId, accountId: null }
+    return { task, model, modelId, accountId: null, projectMembership: null }
   }
   const accounts = await ctx.teamAccess.employeeAccounts(
     client,
@@ -73,7 +73,22 @@ export async function turnScope(
   )
   if (turn.account_id && accounts.accountId !== turn.account_id)
     throw new HttpError(409, 'employee_binding_changed')
-  return { task, ...accounts }
+  const projectMembership =
+    task.brief?.kind === 'project'
+      ? ((
+          await client.query<{ membership_id: string }>(
+            'SELECT membership_id FROM project_members WHERE project_id=$1 AND employee_id=$2 FOR SHARE',
+            [task.brief.projectId, turn.employee_id],
+          )
+        ).rows[0]?.membership_id ?? null)
+      : null
+  if (
+    turn.issued_at &&
+    turn.project_membership_id &&
+    turn.project_membership_id !== projectMembership
+  )
+    throw new HttpError(403, 'project_membership_changed')
+  return { task, ...accounts, projectMembership }
 }
 export async function turnPrompt(
   ctx: Context,
@@ -242,7 +257,18 @@ export async function turnPrompt(
     turn.purpose === 'submit'
       ? await priorDelegations(ctx, client, owner, task, turn.employee_id)
       : []
-  const pins = await taskMaterials(client, owner, task, turn.team_id, turn.employee_id)
+  const project =
+    task.brief?.kind === 'project' && (!turn.issued_at || turn.project_membership_id)
+      ? task.brief.projectId
+      : null
+  const pins = await executionMaterialReferences(
+    client,
+    owner,
+    project,
+    turn.team_id,
+    turn.employee_id,
+    task,
+  )
   const employeeMemory = await ctx.memories.context(
     client,
     owner,

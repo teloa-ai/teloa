@@ -3,12 +3,14 @@ import type { MaterialToolCall, MaterialToolResult } from '@teloa/protocol/node'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import type { MaterialStore } from './store.ts'
+import { readableProjectShare } from './project-use.ts'
 import { teamMaterials, teamMaterialVersion } from './team-use.ts'
 import { searchTeamMaterials } from './retrieval.ts'
 
 export interface IssuedMaterialPassage {
   documentId: string
   version: number
+  projectShareId?: string
   start: number
   end: number
 }
@@ -22,20 +24,37 @@ export async function readEmployeeMaterial(
   task: string | null,
   call: Extract<MaterialToolCall, { kind: 'list' | 'search' | 'read' }>,
   issued?: (passages: IssuedMaterialPassage[]) => Promise<void>,
+  project: string | null = null,
 ): Promise<MaterialToolResult> {
   if (call.kind === 'read') {
-    const version = await store.content(
-      await teamMaterialVersion(store, c, owner, team, call.documentId, call.version, employee, {
-        taskId: task,
-      }),
+    const share = await readableProjectShare(
+      c,
+      owner,
+      project,
+      team,
+      employee,
+      call.documentId,
+      call.version,
     )
+    const edition = share
+      ? await store.version(c, call.documentId, call.version)
+      : await teamMaterialVersion(store, c, owner, team, call.documentId, call.version, employee, {
+          taskId: task,
+        })
+    const version = await store.content(edition)
     if (version.digest !== call.digest) throw new HttpError(409, 'material_digest_changed')
     const chars = Array.from(version.body)
     if (call.offset > chars.length) throw new HttpError(422, 'material_offset_invalid')
     const end = Math.min(chars.length, call.offset + 4096)
     if (issued && end > call.offset)
       await issued([
-        { documentId: call.documentId, version: call.version, start: call.offset, end },
+        {
+          documentId: call.documentId,
+          version: call.version,
+          start: call.offset,
+          end,
+          ...(share ? { projectShareId: share.id } : {}),
+        },
       ])
     return {
       kind: 'passage',

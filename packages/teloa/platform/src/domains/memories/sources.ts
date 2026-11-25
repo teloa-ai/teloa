@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg'
 import type { MemoryScope, MemorySource } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
-import { teamMaterialVersion } from '../materials/index.ts'
+import { readableProjectShare, teamMaterialVersion } from '../materials/index.ts'
 import { readGroupMemorySource } from '../groups/index.ts'
 
 export type Reader = { employee: string; team: string }
@@ -82,15 +82,29 @@ export async function sourceText(
     case 'material': {
       let edition
       if (reader) {
-        edition = await teamMaterialVersion(
-          ctx.materials,
-          c,
-          owner,
-          reader.team,
-          source.documentId,
-          source.version,
-          reader.employee,
-        )
+        const share =
+          scope.kind === 'project'
+            ? await readableProjectShare(
+                c,
+                owner,
+                scope.id,
+                reader.team,
+                reader.employee,
+                source.documentId,
+                source.version,
+              )
+            : null
+        edition = share
+          ? await ctx.materials.version(c, source.documentId, source.version)
+          : await teamMaterialVersion(
+              ctx.materials,
+              c,
+              owner,
+              reader.team,
+              source.documentId,
+              source.version,
+              reader.employee,
+            )
       } else {
         if (scope.kind !== 'private') throw new HttpError(404, 'memory_source_unavailable')
         await ctx.materials.document(c, owner, source.documentId)

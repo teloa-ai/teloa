@@ -16,6 +16,7 @@ import { materialLibrarySchema } from './material-library.ts'
 
 import { employeeProfileSchema } from './employee-profiles.ts'
 
+import { projectMaterialAccessSchema } from './project-material-access.ts'
 import { projectMaterialSchema } from './project-materials.ts'
 
 const migrations = [
@@ -980,6 +981,7 @@ const migrations = [
    CREATE INDEX material_usage_task ON work_material_references(document_id,version,task_id) WHERE active;
    CREATE INDEX material_usage_employee ON material_employee_grants(document_id,team_id,employee_id) WHERE access IN ('read','edit');`,
   projectMaterialSchema,
+  projectMaterialAccessSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

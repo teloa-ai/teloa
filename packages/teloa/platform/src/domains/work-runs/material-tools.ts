@@ -15,7 +15,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import {
   requireMaterialAccess,
   readEmployeeMaterial,
-  taskMaterials,
+  executionMaterialReferences,
   teamMaterialVersion,
 } from '../materials/index.ts'
 import { issuedToolTurn } from './tool-access.ts'
@@ -40,18 +40,14 @@ export async function serveMaterialCall(
       if (row.purpose !== 'submit' || !row.material_edit)
         throw new HttpError(403, 'material_edit_not_allowed')
       await requireMaterialAccess(c, owner, row.team_id, row.employee_id, call.documentId, true)
-    }
-    if (call.kind === 'read' || call.kind === 'revise') {
       // A lost write receipt can be retried after the team head has advanced. Recheck the
       // employee's live edit grant above; MaterialStore binds the receipt to the full request.
-      const completed =
-        call.kind === 'revise' &&
-        !!(
-          await c.query(
-            'SELECT 1 FROM material_write_requests WHERE workspace_id=$1 AND request_id=$2 AND document_id=$3 AND version IS NOT NULL',
-            [row.workspace_id, callId, call.documentId],
-          )
-        ).rowCount
+      const completed = !!(
+        await c.query(
+          'SELECT 1 FROM material_write_requests WHERE workspace_id=$1 AND request_id=$2 AND document_id=$3 AND version IS NOT NULL',
+          [row.workspace_id, callId, call.documentId],
+        )
+      ).rowCount
       const version = completed
         ? await ctx.materials.version(c, call.documentId, call.version)
         : await teamMaterialVersion(
@@ -62,7 +58,6 @@ export async function serveMaterialCall(
             call.documentId,
             call.version,
             row.employee_id,
-            { taskId: call.kind === 'read' ? task.taskId : null },
           )
       if (version.teamId && version.teamId !== row.team_id)
         throw new HttpError(404, 'team_material_not_found')
@@ -72,14 +67,17 @@ export async function serveMaterialCall(
   }
   const admission = await ctx.database.transaction(async (c) => {
     const { row, owner, task } = await authorize(c)
+    const project =
+      row.project_membership_id && task.brief?.kind === 'project' ? task.brief.projectId : null
     let result: MaterialToolResult | undefined
     if (call.kind === 'references') {
-      const page = await taskMaterials(
+      const page = await executionMaterialReferences(
         c,
         owner,
-        task,
+        project,
         row.team_id,
         row.employee_id,
+        task,
         call.after ?? null,
       )
       result = {
@@ -102,6 +100,8 @@ export async function serveMaterialCall(
         row.employee_id,
         task.taskId,
         call,
+        undefined,
+        project,
       )
     if (call.kind === 'read') {
       await c.query(

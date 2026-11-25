@@ -20,7 +20,7 @@ const declarations = [
   {
     kind: 'references',
     description:
-      'List the fixed material versions referenced by this task which you can still access. Pass next as after to continue.',
+      'List fixed material editions shared with the current project or attached to this task that you can still read. Pass next as after to continue.',
     parameters: { after: { type: 'string' } },
   },
   {

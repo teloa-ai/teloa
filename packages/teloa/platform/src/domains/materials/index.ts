@@ -320,5 +320,10 @@ export const materialsPlugin = {
   },
 }
 
+export {
+  executionMaterialReferences,
+  projectShareDigest,
+  readableProjectShare,
+} from './project-use.ts'
 export { readEmployeeMaterial, type IssuedMaterialPassage } from './read-tool.ts'
 export { readMaterialExcerpts } from './retrieval.ts'

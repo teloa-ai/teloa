@@ -10,6 +10,7 @@ import { registerCitationHistory } from './citation-history.ts'
 import { HttpError } from '../http/index.ts'
 import {
   readMaterialExcerpts,
+  readableProjectShare,
   teamMaterialVersion,
   type IssuedMaterialPassage,
 } from '../materials/index.ts'
@@ -22,10 +23,13 @@ export async function recordDialoguePassages(
 ) {
   if (!items.length) return
   await c.query(
-    `INSERT INTO dialogue_material_sources(execution_id,document_id,version,passage_start,passage_end,direct_read)
-     SELECT $1,document,edition,start_at,end_at,$6 FROM unnest($2::uuid[],$3::int[],$4::int[],$5::int[]) AS p(document,edition,start_at,end_at)
-     ON CONFLICT(execution_id,document_id,version,passage_start,passage_end)
-     DO UPDATE SET direct_read=true WHERE excluded.direct_read AND NOT dialogue_material_sources.direct_read`,
+    `INSERT INTO dialogue_material_sources(execution_id,document_id,version,passage_start,passage_end,direct_read,team_issued,project_share_id)
+     SELECT $1,document,edition,start_at,end_at,$6 AND share_id IS NULL,share_id IS NULL,share_id
+     FROM unnest($2::uuid[],$3::int[],$4::int[],$5::int[],$7::uuid[]) AS p(document,edition,start_at,end_at,share_id)
+     ON CONFLICT(execution_id,document_id,version,passage_start,passage_end) DO UPDATE SET
+       direct_read=dialogue_material_sources.direct_read OR excluded.direct_read,
+       team_issued=dialogue_material_sources.team_issued OR excluded.team_issued,
+       project_share_id=coalesce(excluded.project_share_id,dialogue_material_sources.project_share_id)`,
     [
       execution,
       items.map((p) => p.documentId),
@@ -33,6 +37,7 @@ export async function recordDialoguePassages(
       items.map((p) => p.start),
       items.map((p) => p.end),
       direct,
+      items.map((p) => p.projectShareId ?? null),
     ],
   )
 }
@@ -92,26 +97,48 @@ export function registerDialogueMaterialSources(ctx: Context) {
       return ctx.database.transaction(async (c) => {
         const row = (
           await c.query<
-            DialogueMaterialSource & { team: string; employee: string; direct: boolean }
+            DialogueMaterialSource & {
+              team: string
+              employee: string
+              direct: boolean
+              project: string | null
+              share: string | null
+            }
           >(
             'SELECT ' +
               columns +
-              `,team_id AS team,employee_id AS employee,direct_read AS direct FROM visible_dialogue_material_sources
+              `,team_id AS team,employee_id AS employee,direct_read AS direct,project_id AS project,project_share AS share FROM visible_dialogue_material_sources
          WHERE id::text=$1 AND message_id::text=$2 AND conversation_id::text=$3 AND owner_id=$4 AND workspace_id=$5`,
             [params.source, params.message, params.id, owner.userId, owner.workspace.id],
           )
         ).rows[0]
         if (!row) throw new HttpError(404, 'dialogue_material_source_unavailable')
-        const edition = await teamMaterialVersion(
-          ctx.materials,
-          c,
-          owner,
-          row.team,
-          row.documentId,
-          row.version,
-          row.employee,
-          { searchable: !row.direct },
+        if (
+          row.share &&
+          !(await readableProjectShare(
+            c,
+            owner,
+            row.project,
+            row.team,
+            row.employee,
+            row.documentId,
+            row.version,
+            row.share,
+          ))
         )
+          throw new HttpError(404, 'dialogue_material_source_unavailable')
+        const edition = row.share
+          ? await ctx.materials.version(c, row.documentId, row.version)
+          : await teamMaterialVersion(
+              ctx.materials,
+              c,
+              owner,
+              row.team,
+              row.documentId,
+              row.version,
+              row.employee,
+              { searchable: !row.direct },
+            )
         const { rows } = await c.query<{ start: number; end: number; position: string }>(
           `SELECT passage_start AS start,passage_end AS "end",position::text AS position FROM visible_dialogue_material_sources
            WHERE message_id=$1 AND document_id=$2 AND version=$3 AND conversation_id=$4 AND owner_id=$5 AND workspace_id=$6

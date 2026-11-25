@@ -21,6 +21,7 @@ export type TurnStatus =
 export type TurnState = {
   id: string
   owner_basics: OwnerBasics | null
+  project_membership_id: string | null
   employee_profile: import('../employee-profiles/index.ts').EmployeeWorkProfile | null
   workspace_id: string
   team_id: string

@@ -12,6 +12,7 @@ import {
   sha256,
 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
+import { projectShareDigest } from '../materials/index.ts'
 import { withRuntimeModel } from '../models/index.ts'
 import { activeMember } from './store.ts'
 
@@ -123,6 +124,7 @@ export async function serveInput(
         accounts.accountId,
         run.model,
         materialAccess.digest,
+        ...(project ? [await projectShareDigest(c, project.id)] : []),
       ]),
     )
     // Only previous turns from this exact authority enter a fresh runtime session.
@@ -139,8 +141,8 @@ export async function serveInput(
       )
     ).rows.reverse()
     const saved = await c.query(
-      'INSERT INTO employee_dialogue_inputs(execution_id,context_digest,material_edit) VALUES($1,$2,$3) ON CONFLICT(execution_id) DO UPDATE SET context_digest=excluded.context_digest WHERE employee_dialogue_inputs.context_digest=excluded.context_digest RETURNING execution_id',
-      [id, sourceKey, materialAccess.canEdit],
+      'INSERT INTO employee_dialogue_inputs(execution_id,context_digest,material_edit,project_membership_id) VALUES($1,$2,$3,$4) ON CONFLICT(execution_id) DO UPDATE SET context_digest=excluded.context_digest WHERE employee_dialogue_inputs.context_digest=excluded.context_digest RETURNING execution_id',
+      [id, sourceKey, materialAccess.canEdit, project?.membership ?? null],
     )
     if (!saved.rowCount) throw new HttpError(409, 'employee_dialogue_context_changed')
     const prompt =
