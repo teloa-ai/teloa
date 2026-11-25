@@ -170,13 +170,12 @@ export default function TeamHub({
         <header className={css.pageHeader}>
           <div>
             <h1>{t('teamDirectory.title')}</h1>
-            {visible && (
-              <p className={css.pageCount}>
-                {t(view === 'teams' ? 'teamDirectory.teamCount' : 'teamDirectory.staffCount', {
+            <p className={css.pageCount} aria-hidden={visible ? undefined : true}>
+              {visible &&
+                t(view === 'teams' ? 'teamDirectory.teamCount' : 'teamDirectory.staffCount', {
                   count: visible.total,
                 })}
-              </p>
-            )}
+            </p>
           </div>
           <div className={css.entryActions}>
             <button

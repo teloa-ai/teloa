@@ -22,6 +22,7 @@
 }
 .pageCount {
   margin: 6px 0 0;
+  min-block-size: 1lh;
   color: var(--teloa-muted);
   font-size: var(--teloa-font-body);
 }

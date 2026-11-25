@@ -280,3 +280,67 @@ test(
     assert.equal(await pins(guest).count(), 0)
   },
 )
+
+test(
+  'returning from the roster keeps the employee-view button under a stationary mouse while the directory count arrives',
+  { timeout: 85000 },
+  async (t) => {
+    const f = await fixture(t)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 1366, height: 900 },
+      reducedMotion: 'reduce',
+    })
+    assert.ok(
+      (
+        await context.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const page = await context.newPage()
+    const query = new URLSearchParams({ q: '合成核对' })
+    await page.goto(f.base + '/#teams?' + query)
+    const hub = page.locator('[data-team-directory]')
+    const team = hub.locator('[data-directory-team="' + f.b.id + '"]')
+    await team.locator('[data-team-staff]').click()
+    await page.locator('[data-roster-id="' + f.b.employees[0].id + '"]').waitFor()
+    const ready = Promise.withResolvers(),
+      release = Promise.withResolvers()
+    await page.route('**/api/work/team-directory?**', async (route) => {
+      const url = new URL(route.request().url())
+      if (url.searchParams.get('view') === 'teams' && url.searchParams.get('q') === '合成核对') {
+        ready.resolve()
+        await release.promise
+      }
+      await route.continue()
+    })
+    try {
+      await page.goBack()
+      const toggle = hub.getByRole('button', { name: '按员工列', exact: true })
+      await toggle.waitFor()
+      await ready.promise
+      const initial = await toggle.boundingBox()
+      const x = initial.x + initial.width / 2,
+        y = initial.y + initial.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      release.resolve()
+      await team.waitFor()
+      const after = await toggle.boundingBox()
+      assert.ok(
+        Math.abs(after.y - initial.y) < 1,
+        'loading the result moved the employee filter from ' + initial.y + ' to ' + after.y,
+      )
+      await page.mouse.up()
+      await hub.locator('[data-directory-employee="' + f.b.employees[0].id + '"]').waitFor()
+      assert.equal(await hub.getByRole('searchbox').inputValue(), '合成核对')
+    } finally {
+      release.resolve()
+    }
+  },
+)
