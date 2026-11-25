@@ -18,8 +18,10 @@ COPY packages/teloa/node/tsconfig*.json packages/teloa/node/
 COPY packages/teloa/node/src packages/teloa/node/src
 COPY packages/teloa/node-dsh-adapter/tsconfig*.json packages/teloa/node-dsh-adapter/
 COPY packages/teloa/node-dsh-adapter/src packages/teloa/node-dsh-adapter/src
-RUN pnpm --filter @teloa/node... build && pnpm --filter @teloa/node deploy --legacy --prod /opt/release
-COPY deploy/community/verify-node-image.cjs /opt/teloa-build/verify-node-image.cjs
+RUN pnpm --filter @teloa/node... build && pnpm --filter @teloa/node deploy --legacy --prod /opt/release \
+ && chmod -R a+rX,go-w /opt/release
+COPY --chmod=0444 deploy/community/verify-node-image.cjs /opt/teloa-build/verify-node-image.cjs
+USER node
 RUN node /opt/teloa-build/verify-node-image.cjs /opt/release
 
 FROM ${NODE_IMAGE}

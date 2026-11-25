@@ -26,6 +26,7 @@ COPY packages/teloa/workbench/public packages/teloa/workbench/public
 COPY scripts/architecture/workbench.vite.mjs scripts/architecture/workbench-pdf.mjs scripts/architecture/workbench-spreadsheet.mjs scripts/architecture/workspace.mjs scripts/architecture/
 RUN pnpm --config.verify-deps-before-run=false --filter @teloa/platform... --filter @teloa/workbench build \
  && pnpm --filter @teloa/platform deploy --legacy --prod /opt/release \
+ && chmod -R a+rX,go-w /opt/release /src/packages/teloa/workbench/dist \
  && node -e "const fs=require('node:fs');for(const base of ['node_modules/.pnpm','/opt/release/node_modules/.pnpm']){if(fs.readdirSync(base).some(p=>p.startsWith('@deepseek-ai+')||p.startsWith('dsh-context@')))throw Error('DSH reached the platform build')}"
 
 FROM ${NODE_IMAGE}
@@ -33,8 +34,10 @@ WORKDIR /opt/teloa/platform
 COPY --from=build /opt/release ./
 COPY --from=build /src/packages/teloa/workbench/dist /opt/teloa/workbench
 COPY team-packages /opt/teloa/team-packages
-RUN mkdir -p /var/lib/teloa/platform /var/lib/teloa/pairings && chown node:node /var/lib/teloa/platform /var/lib/teloa/pairings
+RUN chmod -R a+rX,go-w /opt/teloa/team-packages \
+ && mkdir -p /var/lib/teloa/platform /var/lib/teloa/pairings && chown node:node /var/lib/teloa/platform /var/lib/teloa/pairings
 ENV TELOA_HOST=0.0.0.0 TELOA_WORKBENCH_DIR=/opt/teloa/workbench TELOA_PLATFORM_IDENTITY_FILE=/var/lib/teloa/platform/node-signing.key
 ENV TELOA_TEAM_CATALOG_DIR=/opt/teloa/team-packages
 USER node
+RUN node --input-type=module -e "import '@teloa/platform'; import {readFileSync} from 'node:fs'; JSON.parse(readFileSync('/opt/teloa/team-packages/index.json')); readFileSync('/opt/teloa/workbench/index.html')"
 ENTRYPOINT ["node", "/opt/teloa/platform/lib/server.js"]

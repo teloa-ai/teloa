@@ -20,10 +20,12 @@ COPY packages/teloa/platform/tsconfig*.json packages/teloa/platform/
 COPY packages/teloa/platform/src packages/teloa/platform/src
 COPY packages/teloa/worker/tsconfig*.json packages/teloa/worker/
 COPY packages/teloa/worker/src packages/teloa/worker/src
-RUN pnpm --filter @teloa/worker... build && pnpm --filter @teloa/worker deploy --legacy --prod /opt/release
+RUN pnpm --filter @teloa/worker... build && pnpm --filter @teloa/worker deploy --legacy --prod /opt/release \
+ && chmod -R a+rX,go-w /opt/release
 
 FROM ${NODE_IMAGE}
 WORKDIR /opt/teloa/worker
 COPY --from=build /opt/release ./
 USER node
+RUN node --input-type=module -e "import '@teloa/platform/orchestration'; import {readFileSync} from 'node:fs'; JSON.parse(readFileSync('./package.json'))"
 ENTRYPOINT ["node","/opt/teloa/worker/lib/server.js"]

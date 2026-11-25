@@ -79,3 +79,9 @@
 ## `ed16a403` 的两种安装与离线开箱
 
 干净工作树冻结安装并构建三个发行镜像后，本机 pnpm 和本机 Compose 的正式安装 2/2 通过，耗时 2 分 22 秒。平台代码摘要均为 `33ff97f366eafff8d5f204bec1e9660bc487ebc64aa48a5d6bd507084b9c6b5f`，工作台资源摘要均为 `3e07e1817ed02c5b5db7458f65942438df33a1c02dacec214aba80e6bd496371`，业务库版本 98，Node 日志库版本 3，Temporal Server 1.32.2。离线开箱呈现 3 条示例记录，另建正式团队的记录和绑定均为 0，浏览器对外请求为 0。[安装验收](../../../../tests/community/release-versions.mjs) · [离线开箱](../../../../tests/community/example/release.mjs)
+
+## `a65b2f17` 的两种安装与离线开箱
+
+本机 pnpm 和 Compose 从空状态分别完成安装与发行版本核对，2/2 通过，合计 6 分 8 秒。两份清单中的平台代码 SHA-256 均为 `ade3f45256dfb178cf594640c742017f28d5179d1d11033337ec4a69cc4cb20f`，工作台资源 SHA-256 均为 `11c4b350e3df90d97d3d01a760ccabbddb320cc5cf7b7799f97a3c6c3884eb90`。业务库版本 99，Node 日志库版本 3。首次准备镜像时只构建了列出的服务，遗漏了由 `node-identity` 构建的 Node 镜像，两种安装都在镜像检查处停止。改用完整的 Compose 构建后，从空状态重新验收通过。[版本检测](../../../../tests/community/release-versions.mjs)
+
+另一次开箱使用仅内部可达的两个 Docker 网络。示例有 3 条虚构记录，同包另建的正式团队有 0 条记录和 0 个绑定，浏览器对外请求为 0。[离线验收](../../../../tests/community/example/release.mjs)
