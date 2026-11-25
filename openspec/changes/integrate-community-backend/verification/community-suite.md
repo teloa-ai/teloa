@@ -312,3 +312,9 @@ node tests/community/example/release.mjs \
 ## `ad34a191` 的完整回归
 
 2026-11-25，冻结安装后运行社区回归。323 项中 322 项通过，1 项失败，取消与跳过均为 0，耗时 28 分 15 秒。团队制作页和项目编辑通过。失败的员工档案用例在真正按住链接前暂扣了权限响应，修正顺序的签署提交为 `cc0d8550`，该用例连续两轮通过。[员工档案权限复查](../../migrate-workbench-interface/evidence/employee-profile-activity.md#从员工能力页打开已获准的资料)
+
+## 测试数据库的端口映射
+
+冻结版 `15562a6a` 的员工交接和手机资料目录用例分别在 Testcontainers 首次查 Docker 端口时遇到 `No host port found for host IP`。两项当时均未进入平台业务操作。测试现在给每个数据库独立命名，只在该错误下清理本次容器及其临时卷，最多重新启动两次。其他启动错误按原样返回。实际启动一个临时 PostgreSQL 后注入同一错误，已确认原容器被移除，新数据库通过 `pg_isready`。
+
+2026-11-25，员工退役和交接、手机资料目录及容器清理等三份文件联跑 9/9 通过，用时 3 分 27 秒。[专用数据库夹具](../../../../tests/community/database-fixture.mjs) · [清理和重试范围](../../../../tests/community/fixture-cleanup.test.mjs)

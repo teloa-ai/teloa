@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { PostgreSqlContainer } from '@testcontainers/postgresql'
+import { startFixtureDatabase } from './database-fixture.mjs'
 import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
 import { NodeJournal } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity, controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
@@ -56,7 +56,7 @@ export async function protocolFixture(
       }
     }
   })
-  database = await new PostgreSqlContainer('postgres:16.15-alpine').start()
+  database = await startFixtureDatabase()
   ctx = await createPlatform({
     catalog,
     toolAssessmentFile,

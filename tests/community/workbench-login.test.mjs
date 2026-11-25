@@ -7,7 +7,7 @@ import { join, resolve, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { PostgreSqlContainer } from '@testcontainers/postgresql'
+import { startFixtureDatabase } from './database-fixture.mjs'
 import { firefox } from 'playwright'
 import { isolateWorkspace } from '../../deploy/community/isolate-build.cjs'
 
@@ -71,7 +71,7 @@ test(
       { cwd: target, env },
     )
     assert.match(stdout, /isolated/)
-    database = await new PostgreSqlContainer('postgres:16.15-alpine').start()
+    database = await startFixtureDatabase()
     const webenv = { ...env, TELOA_DATABASE_URL: database.getConnectionUri() }
     const { stdout: proof } = await exec(process.execPath, ['lib/server.js', 'setup-code'], {
       cwd: target,

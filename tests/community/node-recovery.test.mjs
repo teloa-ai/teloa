@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { PostgreSqlContainer } from '@testcontainers/postgresql'
+import { startFixtureDatabase } from './database-fixture.mjs'
 import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import {
@@ -40,7 +40,7 @@ test(
       if (pg) await pg.stop()
       await rm(folder, { recursive: true, force: true })
     })
-    pg = await new PostgreSqlContainer('postgres:16.15-alpine').start()
+    pg = await startFixtureDatabase()
     ctx = await createPlatform({
       connectionString: pg.getConnectionUri(),
       nodeSigningKey: generateKeyPairSync('ed25519').privateKey,

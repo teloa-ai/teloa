@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { PostgreSqlContainer } from '@testcontainers/postgresql'
+import { startFixtureDatabase } from './database-fixture.mjs'
 import { firefox } from 'playwright'
 import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -16,7 +16,7 @@ test(
   'six Firefox workbench tabs share SSE, show real provisional events and keep confirmed history after Node disconnects',
   { timeout: 150_000 },
   async (t) => {
-    const db = await new PostgreSqlContainer('postgres:16.15-alpine').start()
+    const db = await startFixtureDatabase()
     let ctx, server, browser, journal, node, connected
     const gate = Promise.withResolvers()
     const abort = new AbortController()

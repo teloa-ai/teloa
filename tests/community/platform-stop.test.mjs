@@ -3,12 +3,12 @@ import { test } from 'node:test'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
-import { PostgreSqlContainer } from '@testcontainers/postgresql'
+import { startFixtureDatabase } from './database-fixture.mjs'
 import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
 import { Database } from '../../packages/teloa/platform/lib/domains/storage/index.js'
 
 test('retirement checks wait for the first schema migration', { timeout: 45000 }, async (t) => {
-  const postgres = await new PostgreSqlContainer('postgres:16.15-alpine').start()
+  const postgres = await startFixtureDatabase()
   t.after(() => postgres.stop())
   const entered = Promise.withResolvers()
   const release = Promise.withResolvers()
@@ -45,7 +45,7 @@ test(
   'concurrent platform stops drain pending plugin work and an acquired PostgreSQL transaction',
   { timeout: 45000 },
   async (t) => {
-    const postgres = await new PostgreSqlContainer('postgres:16.15-alpine').start()
+    const postgres = await startFixtureDatabase()
     t.after(() => postgres.stop())
     const ctx = await createPlatform({ connectionString: postgres.getConnectionUri() })
     const db = ctx.database,
@@ -93,7 +93,7 @@ test(
   'stopping with a connected workbench closes SSE and removes the original execution listener',
   { timeout: 45000 },
   async (t) => {
-    const postgres = await new PostgreSqlContainer('postgres:16.15-alpine').start()
+    const postgres = await startFixtureDatabase()
     let ctx, server
     t.after(async () => {
       try {
