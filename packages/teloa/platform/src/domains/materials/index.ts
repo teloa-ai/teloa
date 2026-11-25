@@ -32,6 +32,7 @@ import {
 import { HttpError, jsonBody } from '../http/index.ts'
 import { MaterialStore } from './store.ts'
 import { registerMaterialLibrary } from './library.ts'
+import { registerCopyReceipt } from './edition-copy.ts'
 import { teamMaterials, teamMaterialIndex, teamMaterialVersion, teamUse } from './team-use.ts'
 import { materialGrants, changeMaterialGrant } from './employee-access.ts'
 import { enrollEmployeeMaterial, setMaterialSearch } from './search-enrollment.ts'
@@ -63,6 +64,7 @@ export const materialsPlugin = {
     const materials = new MaterialStore(ctx)
     ctx.set('materials', materials)
     registerMaterialLibrary(ctx, materials)
+    registerCopyReceipt(ctx)
     const path = '/api/materials',
       doc = path + '/:doc',
       version = doc + '/versions/:version',
@@ -73,10 +75,12 @@ export const materialsPlugin = {
       if (q.length > 240 || q.includes('\0')) throw new HttpError(422, 'invalid_material_query')
       return materials.list(owner, materialPageCursor(url), q)
     })
-    ctx.http.route(ctx, 'POST', path, async ({ request }) => {
+    ctx.http.route(ctx, 'POST', path, async ({ request, url }) => {
       const owner = await ctx.identity.require(request),
         input = createMaterial.safeParse(await jsonBody(request, materialRequestBytes))
       if (!input.success) throw new HttpError(422, 'invalid_material')
+      if (input.data.source.kind === 'edition-copy' && url.searchParams.has('asEmployee'))
+        throw new HttpError(403, 'owner_required')
       return materials.write(owner, null, input.data)
     })
     ctx.http.route(ctx, 'POST', doc + '/versions', async ({ request, params }) => {

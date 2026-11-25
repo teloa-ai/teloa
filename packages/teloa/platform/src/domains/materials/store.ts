@@ -16,6 +16,7 @@ import type { TeamScope } from '../teams/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { indexPassages } from './retrieval.ts'
 import { editDirectory } from './library.ts'
+import { originalEdition } from './edition-copy.ts'
 import { readOriginalMessage } from './message-sources.ts'
 import {
   guardMaterialFileWrite,
@@ -200,9 +201,13 @@ export class MaterialStore {
         if (!execution)
           await client.query('UPDATE material_documents SET head=$2 WHERE id=$1', [doc.id, next])
       } else {
+        const source =
+          input.source.kind === 'edition-copy'
+            ? await originalEdition(client, this, owner, input.source, input.format)
+            : input.source
         await client.query(
           'INSERT INTO material_documents(id,workspace_id,owner_id,public_key,source,head)VALUES($1,$2,$3,$4,$5,1)',
-          [receipt.document, owner.workspace.id, owner.userId, randomUUID(), input.source],
+          [receipt.document, owner.workspace.id, owner.userId, randomUUID(), source],
         )
       }
       const placedInFolder = 'destination' in input && input.destination.folder

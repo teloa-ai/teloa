@@ -23,10 +23,18 @@ const content = {
   format: materialFormat,
   body: materialContent,
 }
+const sha256Digest = z.string().regex(/^[0-9a-f]{64}$/)
+export const materialCopyOrigin = z.strictObject({
+  kind: z.literal('edition-copy'),
+  documentId: materialId,
+  version: z.int().positive(),
+  digest: sha256Digest,
+})
 export const createMaterial = z.strictObject({
   requestId: z.uuid(),
   ...content,
   source: z.discriminatedUnion('kind', [
+    materialCopyOrigin,
     z.strictObject({ kind: z.literal('authored') }),
     z.strictObject({
       kind: z.literal('file-import'),
@@ -39,6 +47,17 @@ export const createMaterial = z.strictObject({
     }),
   ]),
 })
+export const copyMaterial = createMaterial.extend({ source: materialCopyOrigin })
+export const materialCopyLookup = z.strictObject({ requestId: materialId, proof: sha256Digest })
+export const materialCopyReceipt = z.discriminatedUnion('state', [
+  z.strictObject({ state: z.literal('missing') }),
+  z.strictObject({
+    state: z.literal('received'),
+    documentId: materialId,
+    version: z.literal(1),
+    digest: sha256Digest,
+  }),
+])
 export const reviseMaterial = z.strictObject({
   requestId: z.uuid(),
   expectedVersion: z.int().positive(),
@@ -139,7 +158,8 @@ export interface MaterialUse {
 }
 
 export type MaterialSource =
-  | CreateMaterial['source']
+  | Exclude<CreateMaterial['source'], { kind: 'edition-copy' }>
+  | (z.infer<typeof materialCopyOrigin> & { title: string; bytes: number; location?: string })
   | { kind: 'authored'; message: MaterialMessageOrigin }
   | { kind: 'package'; source: string; key: string }
   | { kind: 'tracked-markdown' }

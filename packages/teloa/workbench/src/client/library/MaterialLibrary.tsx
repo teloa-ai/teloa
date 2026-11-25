@@ -3,6 +3,7 @@ import { ResourceUsage } from './ResourceUsage.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Info, MoreHorizontal, Plus, Search, Star, X } from 'lucide-react'
 import { MaterialEditTarget } from './MaterialEditTarget.tsx'
+import { LibraryCopyDocument, MaterialCopySource } from './LibraryCopyDocument.tsx'
 import { ScopedMaterialLibrary } from './ScopedMaterialLibrary.tsx'
 import { scopedLibraryLink, showMaterialInfo, useMaterialRoute } from './scoped-route.ts'
 import { useMousePress } from '../use-mouse-press.ts'
@@ -266,7 +267,23 @@ function OwnerMaterialLibrary({
       body: body.body,
       format: body.format,
       source: { kind: 'authored' },
-      ...(copy ? {} : { documentId: body.documentId, version: body.version }),
+      ...(copy
+        ? {
+            copyOrigin: {
+              kind: 'edition-copy' as const,
+              documentId: body.documentId,
+              version: body.version,
+              digest: body.digest,
+              bytes: body.bytes,
+              title: body.title,
+              ...(tracked && fileState.data
+                ? { location: fileState.data.path }
+                : versions.data?.source.kind === 'file-import'
+                  ? { location: versions.data.source.name }
+                  : {}),
+            },
+          }
+        : { documentId: body.documentId, version: body.version }),
     })
   }
   const open = (id: string, n: number) => {
@@ -469,6 +486,19 @@ function OwnerMaterialLibrary({
                   open(id, n)
                 }}
               />
+            ) : draft?.copyOrigin ? (
+              <LibraryCopyDocument
+                key={draft.copyOrigin.documentId + '/' + draft.copyOrigin.version}
+                scope={owner.sessionId + ':' + owner.workspace.id}
+                origin={draft.copyOrigin}
+                body={draft.body}
+                format={draft.format}
+                close={() => setDraft(null)}
+                finish={(id) => {
+                  setRevision((r) => r + 1)
+                  open(id, 1)
+                }}
+              />
             ) : draft ? (
               <MaterialEditor
                 key={draft.documentId ?? draft.source.kind}
@@ -547,6 +577,11 @@ function OwnerMaterialLibrary({
                       {t('material.adoptEdition', { version: body.packageVersion })}
                     </button>
                   )}
+                  {body && !tracked && (
+                    <button type="button" onClick={() => editBody(true)}>
+                      {t('tracked.copy')}
+                    </button>
+                  )}
                   {body && versions.data?.head === body.version && (!tracked || fileState.data) && (
                     <MaterialEditTarget
                       key={owner.sessionId + '/' + body.documentId + '/' + body.version}
@@ -620,7 +655,9 @@ function OwnerMaterialLibrary({
                             ? versions.data.source.source + '/' + versions.data.source.key
                             : tracked
                               ? t('knowledge.local.track')
-                              : t('material.write')}{' '}
+                              : versions.data?.source.kind === 'edition-copy'
+                                ? t('library.copy.independent')
+                                : t('material.write')}{' '}
                         · SHA-256 {body.digest}
                       </p>
                       {versions.data && 'message' in versions.data.source && (
@@ -630,6 +667,9 @@ function OwnerMaterialLibrary({
                           origin={versions.data.source.message}
                           revision={revision}
                         />
+                      )}
+                      {versions.data?.source.kind === 'edition-copy' && (
+                        <MaterialCopySource origin={versions.data.source} link />
                       )}
                       {tracked && (
                         <div tabIndex={-1} ref={sourceControls}>

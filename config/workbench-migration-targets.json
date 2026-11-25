@@ -204,6 +204,8 @@
   ],
   "L02": [
     "library/MaterialEditor.tsx",
+    "library/LibraryCopyDocument.tsx",
+    "library/LibrarySourceEditor.tsx",
     "library/ResourceUsage.tsx",
     "library/KnowledgeMarkdownEditor.tsx",
     "library/TrackedFileDetails.tsx"

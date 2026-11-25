@@ -643,3 +643,7 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 ## R06 群消息中的发布副本
 
 本人和员工预览使用同一套群历史和成果读取条件。已核对分页、固定版附件、并发重试、退群再入和撤回后的读取。[平台和 Firefox 验收](../migrate-workbench-interface/evidence/group-published-artifacts.md)
+
+## R06 个人资料独立副本
+
+已核对历史版本的来源、团队采用后的可见信息及丢失保存回执的两种结果。[原版界面对照和实际验收](../migrate-workbench-interface/evidence/material-copies.md)

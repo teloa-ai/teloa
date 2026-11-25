@@ -75,12 +75,45 @@ test(
       await versions.selectOption('2')
       await page.getByRole('heading', { name: 'Changed at source' }).waitFor()
       await details.getByRole('button', { name: '复制一份再改' }).click()
-      await page.getByRole('textbox', { name: '名称', exact: true }).fill('Independent copy')
+      await page.getByRole('textbox', { name: '副本名称', exact: true }).fill('Independent copy')
       await page.getByRole('tabpanel').locator('textarea').fill('Independent text')
-      await page.getByRole('button', { name: '保存版本', exact: true }).click()
+      const copyRequests = []
+      const captureCopy = (req) => {
+        if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/materials')
+          copyRequests.push(req.postDataJSON().requestId)
+      }
+      page.on('request', captureCopy)
+      let dropCopyResponse = true
+      await page.route(
+        (url) => url.pathname === '/api/materials',
+        async (route) => {
+          if (!dropCopyResponse || route.request().method() !== 'POST') return route.fallback()
+          dropCopyResponse = false
+          const reply = await route.fetch()
+          assert.equal(reply.status(), 200)
+          await route.abort()
+        },
+      )
+      await page.getByRole('button', { name: '保存副本', exact: true }).click()
+      await page.getByRole('alert').filter({ hasText: '尚未确认是否保存成功' }).waitFor()
+      await page.getByRole('button', { name: '核对原复制请求' }).waitFor()
+      await page.reload()
+      await details.getByRole('button', { name: '复制一份再改' }).click()
+      assert.equal(
+        await page.getByRole('textbox', { name: '副本名称', exact: true }).inputValue(),
+        'Independent copy',
+      )
+      await page.getByRole('button', { name: '核对原复制请求' }).click()
       await page.getByRole('heading', { name: 'Independent copy' }).waitFor()
-      assert.notEqual((await json('GET', '/api/materials?q=Independent')).items[0].id, id)
-      await page.goto(base + '/#materials?' + new URLSearchParams({ id, version: '2' }))
+      assert.equal(copyRequests.length, 1)
+      const rows = (await json('GET', '/api/materials?q=Independent')).items
+      assert.equal(rows.length, 1)
+      assert.notEqual(rows[0].id, id)
+      assert.equal(rows[0].source.location, path)
+      await page.locator('summary').filter({ hasText: '锁定的来源版本' }).click()
+      const from = page.getByRole('link', { name: /v2$/ })
+      assert.equal((await from.getAttribute('href')).includes('id=' + id + '&version=2'), true)
+      await from.click()
       await details.getByRole('button', { name: '停止跟踪，在 Teloa 维护' }).click()
       await details.getByRole('button', { name: '保存版本' }).click()
       await page.getByRole('tabpanel').locator('textarea').fill('Maintained in the library')

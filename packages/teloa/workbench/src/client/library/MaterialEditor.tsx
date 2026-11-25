@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import type { CreateMaterial, MaterialVersion } from '@teloa/protocol'
+import type { CreateMaterial, MaterialSource, MaterialVersion } from '@teloa/protocol'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { KnowledgeMarkdownEditor } from './KnowledgeMarkdownEditor.tsx'
@@ -11,6 +11,7 @@ export type DraftMaterial = {
   body: string
   format: 'markdown' | 'text'
   source: CreateMaterial['source']
+  copyOrigin?: Extract<MaterialSource, { kind: 'edition-copy' }>
   teamId?: string
   documentId?: string
   version?: number
