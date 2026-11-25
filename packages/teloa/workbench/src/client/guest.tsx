@@ -1,3 +1,4 @@
+import { loadWorkbenchPage } from './load-workbench-page.tsx'
 import type { DialogueEmployee } from '@teloa/protocol'
 import { useWorkbenchHash } from './route-query.ts'
 import { useSearchNavigation } from './work-search/navigation.ts'
@@ -14,7 +15,6 @@ import { ShortcutOverlay } from './shortcuts/ShortcutOverlay.tsx'
 import { useWorkbenchWrite } from './use-workbench-write.ts'
 import './browser-crypto-compat.js'
 import {
-  lazy,
   useCallback,
   Suspense,
   useEffect,
@@ -72,22 +72,26 @@ import css from './WorkbenchFrame.module.css'
 import guestCss from './GuestWorkbench.module.css'
 import settingsCss from './SettingsShell.module.css'
 import tokens from './theme-tokens.module.css'
-const PinnedTeamPages = lazy(() => import('./team-directory/PinnedTeamPages.tsx'))
-const TeamHub = lazy(() => import('./team-directory/TeamHub.tsx'))
-const WorkspaceSearch = lazy(() => import('./work-search/WorkspaceSearch.tsx'))
-const WorkbenchCompanion = lazy(() => import('./companion/WorkbenchCompanion.tsx'))
-const ProjectsPage = lazy(() => import('./projects/ProjectsPage.tsx'))
-const DiscussionGroups = lazy(() => import('./groups/DiscussionGroups.tsx'))
-const EmployeeComputerRoute = lazy(() => import('./employee-computer/EmployeeComputerRoute.tsx'))
-const SignedInConversation = lazy(() => import('./conversation/SignedInConversation.tsx'))
-const TeamMarket = lazy(() => import('./TeamMarket.tsx'))
-const MaterialLibrary = lazy(() => import('./library/MaterialLibrary.tsx'))
-const TeamDirectory = lazy(() => import('./TeamDirectory.tsx'))
-const TeamSettings = lazy(() => import('./TeamSettings.tsx'))
-const BackgroundControl = lazy(() => import('./work/BackgroundControl.tsx'))
-const WorkDirectoryPage = lazy(() => import('./work/WorkDirectoryPage.tsx'))
-const AttentionPage = lazy(() => import('./work/AttentionPage.tsx'))
-const BusinessPage = lazy(() => import('./business/BusinessPage.tsx'))
+const PinnedTeamPages = loadWorkbenchPage(() => import('./team-directory/PinnedTeamPages.tsx'))
+const TeamHub = loadWorkbenchPage(() => import('./team-directory/TeamHub.tsx'))
+const WorkspaceSearch = loadWorkbenchPage(() => import('./work-search/WorkspaceSearch.tsx'))
+const WorkbenchCompanion = loadWorkbenchPage(() => import('./companion/WorkbenchCompanion.tsx'))
+const ProjectsPage = loadWorkbenchPage(() => import('./projects/ProjectsPage.tsx'))
+const DiscussionGroups = loadWorkbenchPage(() => import('./groups/DiscussionGroups.tsx'))
+const EmployeeComputerRoute = loadWorkbenchPage(
+  () => import('./employee-computer/EmployeeComputerRoute.tsx'),
+)
+const SignedInConversation = loadWorkbenchPage(
+  () => import('./conversation/SignedInConversation.tsx'),
+)
+const TeamMarket = loadWorkbenchPage(() => import('./TeamMarket.tsx'))
+const MaterialLibrary = loadWorkbenchPage(() => import('./library/MaterialLibrary.tsx'))
+const TeamDirectory = loadWorkbenchPage(() => import('./TeamDirectory.tsx'))
+const TeamSettings = loadWorkbenchPage(() => import('./TeamSettings.tsx'))
+const BackgroundControl = loadWorkbenchPage(() => import('./work/BackgroundControl.tsx'))
+const WorkDirectoryPage = loadWorkbenchPage(() => import('./work/WorkDirectoryPage.tsx'))
+const AttentionPage = loadWorkbenchPage(() => import('./work/AttentionPage.tsx'))
+const BusinessPage = loadWorkbenchPage(() => import('./business/BusinessPage.tsx'))
 
 export type GuestWorkbenchSettings = Readonly<{
   entries: readonly Readonly<{ id: string; label: string; content: HTMLElement }>[]

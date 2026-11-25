@@ -269,3 +269,9 @@ node tests/community/example/release.mjs \
 独立干净检出冻结安装后执行 `pnpm test:community`。311 项中通过 310 项，失败 1 项，取消和跳过均为 0，耗时 25 分 14 秒。上一轮在外部派活页面遇到的入口和报告验收两步均通过。
 
 失败来自独立打包平台的首次安装。测试故意留住首次身份响应，让用户从页头登录并创建密码；此时工作台只显示读取状态，用户无法打开登录。修复后，页头的登录按钮可在身份读取时打开，设置和工作内容等身份确认后再显示。验证同时释放原有的延迟响应，核对初始化得到的会话仍然有效。独立安装、员工电脑和外部派活三个 Firefox 用例串行 3/3 通过，耗时 38 秒。[独立安装用例](../../../../tests/community/workbench-login.test.mjs) · [工作台入口](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#首次打开设置)
+
+## `ee0a8676` 的完整回归
+
+独立干净检出执行冻结安装和 `pnpm test:community`。311 项中通过 310 项，失败 1 项，取消和跳过均为 0，耗时 31 分 39 秒。首次设密、旧身份响应释放和重新登录均走完，最后捕获到一次 Firefox 加载助手页面脚本失败。整套日志没有该次请求的 HTTP 状态。
+
+用独立平台制品对助手脚本持续返回 HTTP 503，对照制品无法提供重试入口。修订后从原页重试，网络恢复即可使用原登录继续进入助手。首次安装、员工电脑和外部派活三个 Firefox 用例串行 3/3 通过，耗时 70 秒。[工作台恢复](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#登录后页面资源暂时无法读取)

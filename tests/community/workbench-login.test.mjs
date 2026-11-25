@@ -150,7 +150,36 @@ test(
       )
       const state = await page.evaluate(async () => (await fetch('/api/session')).json())
       assert.equal(state.status, 'signed-in')
+      await page.locator('[data-authenticated-conversation]').waitFor()
+      const fresh = await browser.newContext({
+        locale: 'zh-CN',
+        storageState: await page.context().storageState(),
+      })
+      const interrupted = await fresh.newPage()
+      interrupted.on('pageerror', (err) => errors.push(err.message))
+      const chunk = /\/assets\/SignedInConversation-[\w-]+\.js$/
+      await interrupted.route(chunk, (route) =>
+        route.fulfill({ status: 503, contentType: 'text/javascript', body: '' }),
+      )
+      const unavailableChunk = interrupted.waitForResponse(
+        (res) => chunk.test(res.url()) && res.status() === 503,
+      )
+      await interrupted.goto(base)
+      await unavailableChunk
+      const unavailable = interrupted
+        .getByRole('alert')
+        .filter({ hasText: '这部分工作台暂时无法加载' })
+      await unavailable.waitFor()
+      await interrupted.unroute(chunk)
+      await unavailable.getByRole('button', { name: '重试', exact: true }).click()
+      await interrupted.locator('[data-authenticated-conversation]').waitFor()
+      assert.equal(
+        (await interrupted.request.get(sessionUrl).then((res) => res.json())).sessionId,
+        state.sessionId,
+      )
+      await fresh.close()
       await page.reload()
+      await page.locator('[data-authenticated-conversation]').waitFor()
       await page.locator('header').getByRole('button', { name: '账号', exact: true }).click()
       await page.getByRole('button', { name: '退出登录', exact: true }).click()
       await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
@@ -160,6 +189,7 @@ test(
         .fill('browser test password')
       await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
       await page.locator('header').getByRole('button', { name: '账号', exact: true }).waitFor()
+      await page.locator('[data-authenticated-conversation]').waitFor()
       const again = await page.evaluate(async () => (await fetch('/api/session')).json())
       assert.equal(again.userId, state.userId)
       assert.equal(again.workspace.generalTeamId, state.workspace.generalTeamId)

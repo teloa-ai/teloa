@@ -132,6 +132,19 @@ type CorePageMessageRow =
 
 export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   [
+    'workbench.pageUnavailable',
+    '这部分工作台暂时无法加载。请检查与平台的连接后重试。',
+    '這部分工作台暫時無法載入。請檢查與平台的連線後重試。',
+    'This part of the workbench could not load. Check the connection to the platform and try again.',
+    'ワークベンチの一部を読み込めませんでした。プラットフォームへの接続を確認してから再試行してください。',
+    '작업 공간의 일부를 불러오지 못했습니다. 플랫폼 연결을 확인한 후 다시 시도하세요.',
+    'Không tải được phần này của bàn làm việc. Hãy kiểm tra kết nối đến nền tảng rồi thử lại.',
+    'No se pudo cargar esta parte del espacio de trabajo. Comprueba la conexión con la plataforma y vuelve a intentarlo.',
+    'Cette partie de l’espace de travail n’a pas pu être chargée. Vérifiez la connexion à la plateforme et réessayez.',
+    'Dieser Bereich konnte nicht geladen werden. Prüfen Sie die Verbindung zur Plattform und versuchen Sie es erneut.',
+    'Não foi possível carregar esta parte do espaço de trabalho. Verifique a conexão com a plataforma e tente novamente.',
+  ],
+  [
     'conversation.plans.zoneUnset',
     '时区待设置',
     '時區待設定',
