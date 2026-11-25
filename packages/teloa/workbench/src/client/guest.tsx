@@ -103,6 +103,8 @@ export type GuestWorkbenchOptions = Readonly<{
   onPromptChange: (prompt: string) => void
   onStart: () => void | Promise<void>
   onAccount: () => void | Promise<void>
+  /** The platform will supply the first session; a standalone guest host starts signed out. */
+  sessionPending?: boolean
   onSessionRefresh?: () => void
   onLocaleChange?: (language: ProductLocale) => void
   settings?: GuestWorkbenchSettings
@@ -972,7 +974,9 @@ function WorkbenchRoot({
   controller: GuestController
   initialLocale: ProductLocale
 }) {
-  const [account, setAccount] = useState<GuestWorkbenchAccount | null>(null)
+  const [account, setAccount] = useState<GuestWorkbenchAccount | null | undefined>(
+    options.sessionPending ? undefined : null,
+  )
   controller.setAccount = setAccount
   const display = useWorkbenchDisplay(account?.principal)
   const locale = display.data?.preferences.language ?? initialLocale
@@ -987,6 +991,12 @@ function WorkbenchRoot({
   useLayoutEffect(() => options.onLocaleChange?.(locale), [options, locale])
   const employeeId = employeeComputerTarget(location.href)
   const refreshSession = useCallback(() => options.onSessionRefresh?.(), [options])
+  if (employeeId && account === undefined)
+    return (
+      <main role="status" aria-busy="true" lang={locale}>
+        {runtime.t('team.loading')}
+      </main>
+    )
   return (
     <I18nProvider runtime={runtime}>
       {account?.principal && employeeId ? (
@@ -1003,7 +1013,7 @@ function WorkbenchRoot({
         <GuestWorkbench
           options={options}
           controller={controller}
-          account={account}
+          account={account ?? null}
           display={display}
         />
       )}

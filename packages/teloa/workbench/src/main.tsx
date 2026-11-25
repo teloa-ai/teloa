@@ -42,7 +42,9 @@ function refreshSession() {
     .then((state) => {
       if (sessionRead === read) update(state)
     })
-    .catch(() => {})
+    .catch(() => {
+      if (read === sessionRead && current === undefined) shell.update({ account: null })
+    })
 }
 async function openAccount() {
   const state = await readSession()
@@ -62,6 +64,7 @@ async function openAccount() {
 }
 const shell = mountGuestWorkbench(document.getElementById('workbench')!, {
   product: 'Free',
+  sessionPending: true,
   onLocaleChange: (locale) => {
     document.documentElement.lang = locale
   },

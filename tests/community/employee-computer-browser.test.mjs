@@ -36,6 +36,10 @@ test(
     await guest.locator('[data-guest-workbench]').waitFor()
     assert.deepEqual(privateReads, [])
     assert.equal(await guest.getByRole('heading', { name: me.name, exact: true }).count(), 0)
+    await guest.route('**/api/session', (route) => route.fulfill({ status: 503 }), { times: 1 })
+    await guest.reload()
+    await guest.locator('[data-guest-workbench]').waitFor()
+    assert.deepEqual(privateReads, [])
     await guest.close()
     const context = await browser.newContext({
       locale: 'zh-CN',
@@ -110,8 +114,30 @@ test(
     await screen.getByRole('dialog', { name: me.name, exact: true }).waitFor()
     assert.equal(new URL(screen.url()).search, '')
     assert.ok(new URL(screen.url()).hash.includes(a.id))
-    await screen.goto(desktop(me.id))
-    const chat = screen.getByRole('button', { name: '对话', exact: true })
+    const loginCheck = Promise.withResolvers()
+    const releaseLogin = Promise.withResolvers()
+    await screen.route(
+      '**/api/session',
+      async (route) => {
+        loginCheck.resolve()
+        await releaseLogin.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    try {
+      await screen.goto(desktop(me.id))
+      await loginCheck.promise
+      await screen.getByRole('status').filter({ hasText: '正在读取员工…' }).waitFor()
+      assert.equal(await screen.getByRole('button', { name: '对话', exact: true }).count(), 0)
+      assert.equal(await screen.locator('[data-guest-workbench]').count(), 0)
+    } finally {
+      releaseLogin.resolve()
+    }
+    const chat = screen
+      .getByRole('complementary')
+      .filter({ has: screen.getByRole('heading', { name: me.name, exact: true }) })
+      .getByRole('button', { name: '对话', exact: true })
     await chat.waitFor()
     const bounds = await chat.boundingBox()
     assert.ok(bounds)
@@ -161,6 +187,12 @@ test(
     await screen.goto(desktop(randomUUID()))
     await screen.getByText('该员工已不存在或无法访问。', { exact: true }).waitFor()
     assert.equal(await screen.getByRole('button', { name: '申请接管' }).count(), 0)
+    await screen.goto(desktop(me.id))
+    await screen.getByRole('heading', { name: me.name, exact: true }).waitFor()
+    assert.equal((await context.request.post(f.base + '/api/session/logout')).status(), 200)
+    await screen.reload()
+    await screen.locator('[data-guest-workbench]').waitFor()
+    assert.equal(await screen.getByRole('heading', { name: me.name, exact: true }).count(), 0)
     await context.close()
     const mobile = await browser.newContext({
       locale: 'zh-CN',
