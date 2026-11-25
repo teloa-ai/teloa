@@ -233,7 +233,7 @@ export default function BusinessPage({
               )}
               {!team.data.isExample && !employee && (
                 <TeamLifecycleActions
-                  key={owner.sessionId + team.data.id}
+                  key={'lifecycle:' + owner.sessionId + team.data.id}
                   team={team.data}
                   scope={owner.sessionId + ':' + owner.workspace.id}
                   changed={(nowArchived) => {
@@ -269,7 +269,7 @@ export default function BusinessPage({
               {editingTeam === team.data.id && !employee && !team.data.isExample && (
                 <Suspense fallback={<RequestStatus />}>
                   <TeamPresentation
-                    key={owner.sessionId + team.data.id}
+                    key={'presentation:' + owner.sessionId + team.data.id}
                     team={team.data}
                     scope={owner.sessionId + ':' + team.data.id}
                     changed={refreshTeams}
@@ -304,7 +304,7 @@ export default function BusinessPage({
               )}
               {section === 'data' && !employee && !team.data.isExample && !route.has('record') && (
                 <RecordChangeList
-                  key={team.data.id}
+                  key={'record-changes:' + team.data.id}
                   team={team.data.id}
                   revision={displayRevision}
                 />
@@ -353,7 +353,7 @@ export default function BusinessPage({
                 />
               ) : section === 'sources' && !employee ? (
                 <BusinessSources
-                  key={id}
+                  key={'sources:' + id}
                   route={route}
                   team={team.data}
                   revision={revision}
@@ -369,7 +369,7 @@ export default function BusinessPage({
               )}
               {section === 'data' && !employee && !team.data.isExample && !route.has('record') && (
                 <BusinessTaskList
-                  key={team.data.id}
+                  key={'business-tasks:' + team.data.id}
                   team={team.data.id}
                   revision={displayRevision + listRevision}
                 />

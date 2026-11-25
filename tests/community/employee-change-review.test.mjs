@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { firefox } from 'playwright'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { answer } from './model-response.mjs'
@@ -199,7 +200,37 @@ test(
     assert.deepEqual(posted[1], posted[0])
     await page.goto(f.base + '/#business?team=' + x.team.id + '&section=data')
     const list = page.locator('[data-record-change-list="' + x.team.id + '"]')
-    await list.getByRole('button', { name: '已处理历史' }).click()
+    await list.first().waitFor()
+    // Both teams have the same page sections. A previous team's controls must be removed.
+    await page.goto(f.base + '/#business?team=' + x.other.id + '&section=data')
+    const foreignList = page.locator('[data-record-change-list="' + x.other.id + '"]')
+    await foreignList.first().waitFor()
+    assert.equal(await list.count(), 0)
+    await page.goto(f.base + '/#business?team=' + x.team.id + '&section=data')
+    await list.first().waitFor()
+    assert.equal(await foreignList.count(), 0)
+    assert.equal(await list.count(), 1)
+    const history = list.getByRole('button', { name: '已处理历史' })
+    await page.setViewportSize({ width: 900, height: 850 })
+    const beforePress = await pressMouseOn(page, history)
+    try {
+      await page.setViewportSize({ width: 1180, height: 850 })
+      await page.waitForFunction(
+        ({ team, previous }) => {
+          const button = globalThis.document.querySelector(
+            '[data-record-change-list="' + team + '"] header button',
+          )
+          if (!button) return false
+          const now = button.getBoundingClientRect()
+          return Math.abs(now.left - previous.x) > 55 || Math.abs(now.top - previous.y) > 55
+        },
+        { team: x.team.id, previous: beforePress },
+        { timeout: 5000 },
+      )
+    } finally {
+      await page.mouse.up()
+    }
+    await list.getByRole('button', { name: '待处理修改' }).waitFor({ timeout: 6000 })
     await list.getByRole('button', { name: /两条巡检更正/ }).click()
     await drawer.getByRole('status').filter({ hasText: '已采用' }).waitFor()
     assert.deepEqual(

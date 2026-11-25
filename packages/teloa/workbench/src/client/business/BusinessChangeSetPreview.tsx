@@ -6,6 +6,7 @@ import {
   type RecordChangeReceipt,
   type RecordChangeItem,
 } from '@teloa/protocol'
+import { useMousePress } from '../use-mouse-press.ts'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { TeamRequestError, teamRequest } from '../teams-client.ts'
@@ -32,6 +33,7 @@ export function RecordChangeList({
   const { t } = useI18n(),
     [history, setHistory] = useState(false),
     [manual, refresh] = useState(0)
+  const historyPress = useMousePress()
   const contextual = !!task || !!fact
   const params = new URLSearchParams({ history: contextual ? 'all' : history ? 'yes' : 'pending' })
   if (task) params.set('task', task)
@@ -52,7 +54,12 @@ export function RecordChangeList({
         <h3>{t('business.changes.title')}</h3>
         <div className={css.actions}>
           {!contextual && (
-            <button type="button" onClick={() => setHistory((v) => !v)}>
+            <button
+              type="button"
+              {...historyPress}
+              aria-pressed={history}
+              onClick={() => setHistory((v) => !v)}
+            >
               {t(history ? 'business.changes.pendingList' : 'business.changes.history')}
             </button>
           )}
