@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { firefox } from 'playwright'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { recordTeam, activateTeamEmployee } from './business-fixture.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -201,15 +202,34 @@ test(
     await visible.waitFor()
     assert.ok((await visible.getAttribute('href')).includes(readable.documentId))
     assert.equal(await drawer.getByText('只在团队资料库中', { exact: true }).count(), 0)
-    await visible.click()
+    const held = f.holdNextResponse('GET', root + '?asEmployee=' + person.id)
+    await pressMouseOn(page, visible)
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      assert.equal(await held.received, 200)
+      await visible.waitFor({ state: 'hidden' })
+      assert.equal(await drawer.getByText('获准参考的资料', { exact: false }).count(), 0)
+      held.release()
+      await visible.waitFor()
+    } finally {
+      held.release()
+      await page.mouse.up()
+    }
     await page.waitForURL(
       (url) => url.hash.includes('version=1') && url.hash.includes('employee=' + person.id),
     )
     await page.goBack()
     await visible.waitFor()
-    await f.json('PUT', materialGrant, { expectedRevision: 1, access: 'none' })
+    await pressMouseOn(page, visible)
+    try {
+      await f.json('PUT', materialGrant, { expectedRevision: 1, access: 'none' })
+      await drawer.getByText('还没有可读资料', { exact: true }).waitFor()
+    } finally {
+      await page.mouse.up()
+    }
     await visible.waitFor({ state: 'detached' })
-    await drawer.getByText('还没有可读资料', { exact: true }).waitFor()
+    assert.ok(page.url().includes('#employees?'))
+    assert.equal(await drawer.locator('a[href*="' + readable.documentId + '"]').count(), 0)
     await f.json('POST', '/api/groups/' + target.id + '/changes', {
       requestId: randomUUID(),
       expectedRevision: joined.revision,

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { useMousePress } from '../use-mouse-press.ts'
 import type { EmployeeProfile, MaterialVersion, TeamDetail, TeamReadiness } from '@teloa/protocol'
 import { versionKey } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -33,23 +34,59 @@ function EmployeeReadings({
     [before, setBefore] = useState<string | null>(null)
   const params = new URLSearchParams({ asEmployee: employee })
   if (before) params.set('before', before)
-  const read = useBusinessRead<{ items: MaterialVersion[]; next: string | null }>(
-    '/api/teams/' + team + '/materials?' + params,
-    revision,
-  )
+  const path = '/api/teams/' + team + '/materials?' + params
+  const read = useBusinessRead<{ items: MaterialVersion[]; next: string | null }>(path, revision)
+  const press = useRef<{ path: string; documentId: string; version: number } | null>(null)
+  const mouse = useMousePress()
+  // During a rights check retain only the native link already pressed, without its title.
+  const held = !read.error && press.current?.path === path ? press.current : null
+  const items = read.data?.items ?? (held ? [held] : [])
+  useLayoutEffect(() => {
+    const active = press.current
+    if (
+      active &&
+      (active.path !== path ||
+        read.error ||
+        (read.data &&
+          !read.data.items.some(
+            (item) => item.documentId === active.documentId && item.version === active.version,
+          )))
+    )
+      press.current = null
+  }, [path, read.data, read.error])
   return (
     <>
+      {items.map((item) => (
+        <a
+          className={css.profileRow}
+          key={item.documentId + '/' + item.version}
+          href={scopedLibraryLink(team, employee, item)}
+          tabIndex={read.data ? undefined : -1}
+          aria-hidden={!read.data || undefined}
+          {...mouse}
+          onPointerDown={(event) => {
+            mouse.onPointerDown(event)
+            if (read.data && event.pointerType === 'mouse' && event.isPrimary && event.button === 0)
+              press.current = { path, documentId: item.documentId, version: item.version }
+          }}
+          onLostPointerCapture={() => {
+            mouse.onLostPointerCapture()
+            press.current = null
+          }}
+          onPointerCancel={() => {
+            press.current = null
+          }}
+          onClick={() => {
+            press.current = null
+          }}
+        >
+          {'title' in item
+            ? item.title + ' · ' + t('material.version') + ' ' + item.version
+            : t('library.loading')}
+        </a>
+      ))}
       {read.data ? (
         <>
-          {read.data.items.map((item) => (
-            <a
-              className={css.profileRow}
-              key={item.documentId}
-              href={scopedLibraryLink(team, employee, item)}
-            >
-              {item.title} · {t('material.version')} {item.version}
-            </a>
-          ))}
           {!read.data.items.length && <p>{t('employeeProfile.noMaterials')}</p>}
           {read.data.next && (
             <button type="button" onClick={() => setBefore(read.data!.next)}>
