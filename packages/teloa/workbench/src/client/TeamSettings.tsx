@@ -22,6 +22,7 @@ import { DeviceLocations } from './environments/DeviceLocations.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import { ApprovalDelegationSettings } from './conversation/approval/DelegatedApproval.tsx'
 import type { DirectoryOwner } from './work/directory-data.ts'
+import { CredentialConnections } from './credentials/CredentialConnections.tsx'
 import { ModelPriceFields } from './ModelPriceFields.tsx'
 import { SettingsLayout } from './SettingsLayout.tsx'
 const ComponentsPage = lazy(() =>
@@ -79,8 +80,7 @@ export default function TeamSettings({
   theme: 'light' | 'dark'
   onSessionRefresh: () => void
 }) {
-  const { t, locale } = useI18n(),
-    c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
+  const { t, locale } = useI18n()
   const keyboard = useKeyboard()
   const [tab, setTab] = useState(() => settingsSection(location.hash)),
     [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([])
@@ -147,7 +147,7 @@ export default function TeamSettings({
       setSecret('')
       setEdit(null)
       setName('')
-      setNotice(c('已保存', 'Saved'))
+      setNotice(t('market.skillSecrets.saved'))
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -207,7 +207,7 @@ export default function TeamSettings({
       actions={
         <div className={shellCss.documentAction}>
           <button type="button" onClick={close}>
-            {c('关闭设置', 'Close settings')}
+            {t('credentialStore.form.closeSettings')}
           </button>
         </div>
       }
@@ -218,7 +218,7 @@ export default function TeamSettings({
           label: t('settings.general'),
           group: directoryChoiceCopy(locale, 'preferences'),
         },
-        { id: 'teloa-market-categories', label: c('市场分类', 'Market categories') },
+        { id: 'teloa-market-categories', label: t('market.category.aria') },
         { id: 'profile', label: t('profile.title') },
         {
           id: 'models',
@@ -245,7 +245,7 @@ export default function TeamSettings({
           label: t(optionalConnectionSections['teloa-hardware-devices'].title),
         },
         { id: 'employee-integrations', label: employeeIntegrationSettingsTitle(locale) },
-        { id: 'accounts', label: c('账号、模型与连接', 'Accounts, models and connections') },
+        { id: 'accounts', label: t('credentialStore.form.accounts') },
         {
           id: 'briefings',
           label: t('workspaceModel.briefing'),
@@ -328,18 +328,13 @@ export default function TeamSettings({
             <h2>
               {tab === 'credentials'
                 ? t('credentialStore.title')
-                : c('账号、模型与连接', 'Accounts, models and connections')}
+                : t('credentialStore.form.accounts')}
             </h2>
           </header>
           {tab === 'credentials' && (
             <div className={css.info}>
               <HardDrive size={14} aria-hidden="true" />
-              <span>
-                {c(
-                  '平台加密保管凭据。主密钥保存在平台所在设备。',
-                  'The platform encrypts credentials. The master key stays on its host.',
-                )}
-              </span>
+              <span>{t('credentialStore.form.protection')}</span>
             </div>
           )}
           {error && <p role="alert">{error}</p>}
@@ -350,9 +345,10 @@ export default function TeamSettings({
             </p>
           )}
           <form onSubmit={save} className={css.card}>
-            <label>
-              {c('所属范围', 'Scope')}{' '}
+            <label className={css.row + ' ' + css.rowControl}>
+              {t('credentialStore.form.scope')}{' '}
               <select
+                aria-label={t('credentialStore.form.scope')}
                 disabled={!!edit}
                 value={team}
                 onChange={(e) => {
@@ -360,7 +356,7 @@ export default function TeamSettings({
                   setRef('')
                 }}
               >
-                <option value="">{c('工作空间共享', 'Shared in workspace')}</option>
+                <option value="">{t('credentialUsage.shared')}</option>
                 {teams.map((value) => (
                   <option key={value.id} value={value.id}>
                     {value.name}
@@ -368,8 +364,8 @@ export default function TeamSettings({
                 ))}
               </select>
             </label>
-            <label>
-              {c('名称', 'Name')}{' '}
+            <label className={css.row + ' ' + css.rowControl}>
+              {t('credentialStore.form.name')}{' '}
               <input
                 required
                 value={name}
@@ -378,8 +374,8 @@ export default function TeamSettings({
               />
             </label>
             {tab === 'credentials' ? (
-              <label>
-                {c('凭据值', 'Secret value')}{' '}
+              <label className={css.row + ' ' + css.rowControl}>
+                {t('credentialStore.form.value')}{' '}
                 <input
                   type="password"
                   required
@@ -390,17 +386,17 @@ export default function TeamSettings({
               </label>
             ) : (
               <>
-                <label>
-                  {c('类型', 'Type')}{' '}
+                <label className={css.row + ' ' + css.rowControl}>
+                  {t('credentialStore.form.kind')}{' '}
                   <select
                     value={accountKind}
                     onChange={(e) => setAccountKind(e.target.value as AccountDescriptor['kind'])}
                   >
                     {[
-                      ['account', c('账号', 'Account')],
-                      ['model', c('模型', 'Model')],
-                      ['connection', c('应用连接', 'Application connection')],
-                      ['collector', c('只读采集身份', 'Read-only collector')],
+                      ['account', t('credentialStore.form.account')],
+                      ['model', t('workspaceModel.title')],
+                      ['connection', t('credentialUsage.connection')],
+                      ['collector', t('credentialUsage.collector')],
                     ].map(([id, label]) => (
                       <option key={id} value={id}>
                         {label}
@@ -409,10 +405,10 @@ export default function TeamSettings({
                   </select>
                 </label>
                 {accountKind !== 'connection' && (
-                  <label>
+                  <label className={css.row + ' ' + css.rowControl}>
                     {accountKind === 'model'
-                      ? c('模型标识', 'Model ID')
-                      : c('主体标识', 'Principal ID')}{' '}
+                      ? t('credentialStore.form.modelId')
+                      : t('credentialStore.form.principal')}{' '}
                     <input
                       value={principal}
                       required
@@ -422,8 +418,8 @@ export default function TeamSettings({
                 )}
                 {accountKind === 'model' && <ModelPriceFields price={price} change={setPrice} />}
                 {['model', 'connection'].includes(accountKind) && (
-                  <label>
-                    {c('服务地址', 'Service URL')}{' '}
+                  <label className={css.row + ' ' + css.rowControl}>
+                    {t('credentialStore.form.url')}{' '}
                     <input
                       type="url"
                       required={accountKind === 'connection'}
@@ -432,17 +428,17 @@ export default function TeamSettings({
                     />
                   </label>
                 )}
-                <label>
-                  {c('凭据来源', 'Credential source')}{' '}
+                <label className={css.row + ' ' + css.rowControl}>
+                  {t('credentialStore.form.source')}{' '}
                   <select value={mode} onChange={(e) => setMode(e.target.value)}>
-                    <option value="none">{c('无', 'None')}</option>
-                    <option value="platform">{c('平台保管', 'Platform vault')}</option>
-                    <option value="environment">{c('运行环境变量', 'Environment variable')}</option>
+                    <option value="none">{t('market.catalog.none')}</option>
+                    <option value="platform">{t('credentialStore.form.vault')}</option>
+                    <option value="environment">{t('credentialStore.form.environment')}</option>
                   </select>
                 </label>
                 {mode === 'platform' && (
-                  <label>
-                    {c('选择凭据', 'Select credential')}{' '}
+                  <label className={css.row + ' ' + css.rowControl}>
+                    {t('credentialStore.form.select')}{' '}
                     <select value={ref} required onChange={(e) => setRef(e.target.value)}>
                       <option value="" />
                       {list
@@ -456,8 +452,8 @@ export default function TeamSettings({
                   </label>
                 )}
                 {mode === 'environment' && (
-                  <label>
-                    {c('变量名', 'Variable name')}{' '}
+                  <label className={css.row + ' ' + css.rowControl}>
+                    {t('credentialStore.form.variable')}{' '}
                     <input
                       required
                       value={variable}
@@ -467,55 +463,63 @@ export default function TeamSettings({
                 )}
               </>
             )}
-            <button type="submit" disabled={busy}>
-              {c('保存', 'Save')}
-            </button>
+            <div className={css.row}>
+              <button type="submit" disabled={busy}>
+                {t('localModels.save')}
+              </button>
+            </div>
           </form>
-          {tab === 'credentials' && (
-            <ul>
+          {tab === 'credentials' && list.length > 0 && (
+            <div className={css.card} role="list">
               {list.map((v) => (
-                <li key={v.id}>
-                  {v.name} · {v.revokedAt ? c('已撤销', 'Revoked') : c('已配置', 'Configured')}{' '}
-                  {!v.revokedAt && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEdit(v)
-                          setTeam(v.teamId ?? '')
-                          setName(v.name)
-                          setSecret('')
-                        }}
-                      >
-                        {c('更换', 'Rotate')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              c(
-                                '撤销这份凭据？使用方须重新绑定。',
-                                'Revoke this credential for its consumers?',
-                              ),
-                            )
-                          )
-                            void run(() =>
-                              teamRequest('/api/credentials/' + v.id + '/change', 'POST', {
-                                action: 'revoke',
-                                version: v.version,
-                              }),
-                            )
-                        }}
-                      >
-                        {c('撤销', 'Revoke')}
-                      </button>
-                    </>
-                  )}
-                </li>
+                <div key={v.id} data-credential-id={v.id} className={css.row} role="listitem">
+                  <div className={css.rowText}>
+                    <strong>
+                      {v.name}
+                      {' · '}
+                      <span className={css.status}>
+                        {v.revokedAt
+                          ? t('credentialStore.form.revoked')
+                          : t('credentialStore.form.configured')}
+                      </span>
+                    </strong>
+                  </div>
+                  <div className={css.rowControl}>
+                    <CredentialConnections credential={v} />
+                    {!v.revokedAt && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEdit(v)
+                            setTeam(v.teamId ?? '')
+                            setName(v.name)
+                            setSecret('')
+                          }}
+                        >
+                          {t('credentialStore.form.rotate')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (window.confirm(t('credentialStore.form.revokeConfirm')))
+                              void run(() =>
+                                teamRequest('/api/credentials/' + v.id + '/change', 'POST', {
+                                  action: 'revoke',
+                                  version: v.version,
+                                }),
+                              )
+                          }}
+                        >
+                          {t('collaboration.agentGrant.revoke')}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
               ))}
-            </ul>
+            </div>
           )}
         </section>
       )}

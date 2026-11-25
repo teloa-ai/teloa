@@ -56,6 +56,14 @@ export const accountDescriptor = z.discriminatedUnion('kind', [
   }),
 ])
 export type AccountDescriptor = z.infer<typeof accountDescriptor>
+
+export interface CredentialConnection {
+  id: string
+  name: string
+  kind: AccountDescriptor['kind']
+  team: { id: string; name: string } | null
+  resourceCount: number
+}
 export const employeeGrant = z.strictObject({
   applicationId: z.uuid(),
   tool: mcpToolName,

@@ -156,6 +156,7 @@ export {
   enabledInput,
   type ResourceEnabledInput,
   type AccountDescriptor,
+  type CredentialConnection,
 } from './teams/bindings.ts'
 export { applicationReady } from './teams/workbench.ts'
 export type {

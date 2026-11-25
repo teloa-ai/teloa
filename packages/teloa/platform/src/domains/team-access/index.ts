@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { TeamScope } from '../teams/index.ts'
 import type { Context } from 'cordis'
+import { registerCredentialConnections } from './credential-connections.ts'
 import { mountEmployeeRetirement } from './employee-retirement.ts'
 import { mountEmployeeLifecycle } from './employee-lifecycle.ts'
 import { accountDescriptor, enabledInput, employeeGrant, readinessBinding } from '@teloa/protocol'
@@ -25,6 +26,7 @@ export const teamAccessPlugin = {
     nodes: { required: false },
   },
   apply(ctx: Context, options: { nativeStateDirectory?: string } = {}) {
+    registerCredentialConnections(ctx)
     const access = new TeamAccess(
       ctx.database,
       ctx.teamResources,

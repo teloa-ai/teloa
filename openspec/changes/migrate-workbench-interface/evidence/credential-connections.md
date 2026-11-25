@@ -1,0 +1,14 @@
+# S04 密钥存储与连接引用
+
+在「设置 → 密钥存储」打开一份凭据的「使用位置」，可以看到哪条连接要随这次换钥一起检查。例如共享模型账号出现在清单一次，资源数按当前采用它的员工计算。一个团队直接绑定的应用连接保留自己的归属。撤销后，连接仍在清单内，便于找回和重新配置。[操作说明](../../../../docs/teams/team-preparation.md) · [团队资源契约](../../integrate-community-backend/specs/team-resource-provisioning/spec.md#requirement-本人能在更换凭据前核对现有连接)
+
+| Firefox 视口 | 原设置组件                                                           | 平台设置中的连接                                                            |
+| ------------ | -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| 1366 × 900   | [原密钥存储](skeleton-screens/original-credential-store-desktop.png) | [打开使用位置](skeleton-screens/current-credential-connections-desktop.png) |
+| 390 × 844    | [原密钥存储](skeleton-screens/original-credential-store-narrow.png)  | [窄屏详情](skeleton-screens/current-credential-connections-narrow.png)      |
+
+基准图来自 `61192a3b` 的 `CredentialStoreSettings.tsx`，以合成的文件密钥状态渲染原组件。新页面沿用设置外壳、保管方式提示和卡片样式。「使用位置」来自 S04 对新平台的要求。两侧截图各自保留实际可操作的界面。[迁移要求](../../../../docs/architecture/entrypoints/workbench-migration/settings.md#s04)
+
+Firefox 从正式设置入口查看共享模型、团队应用连接和备用凭据。取消撤销后凭据仍可用，确认撤销并刷新后仍可找到原连接。查询使用真实 PostgreSQL，并检查匿名、员工视角、借用其他凭据的游标及专用语音密钥。通用清单只查询连接名称、归属、类型和直接绑定数。十种产品语言的浏览器都能从设置打开详情。51 个真实账号分两页显示，合计 51 个不同的引用。[浏览器与接口用例](../../../../tests/community/credential-connections.test.mjs)
+
+最终候选上，连接引用、十种语言与分页、原市场至团队凭据设置三项 Firefox 场景 3/3 通过。另以独立数据库验证了团队凭据的范围、轮换和撤销，以及 MiniMax 专用凭据的选择与取消。[原市场入口回归](../../../../tests/community/team-market.test.mjs) · [团队凭据](../../../../tests/community/team-access.test.mjs) · [语音凭据](../../../../tests/community/minimax-recognition.test.mjs)

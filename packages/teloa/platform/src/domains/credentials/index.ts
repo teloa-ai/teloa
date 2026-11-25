@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
@@ -156,17 +157,22 @@ export const credentialsPlugin = {
   apply(ctx: Context, options: { masterFile?: string }) {
     const credentials = new PlatformCredentials(ctx.database, options.masterFile)
     ctx.set('credentials', credentials)
-    ctx.http.route(ctx, 'GET', '/api/credentials', async ({ request }) => ({
-      credentials: await credentials.list(await ctx.identity.require(request)),
+    async function ownerOf(request: IncomingMessage, url: URL) {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_session_required')
+      return owner
+    }
+    ctx.http.route(ctx, 'GET', '/api/credentials', async ({ request, url }) => ({
+      credentials: await credentials.list(await ownerOf(request, url)),
     }))
-    ctx.http.route(ctx, 'POST', '/api/credentials', async ({ request }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', '/api/credentials', async ({ request, url }) => {
+      const owner = await ownerOf(request, url),
         data = credentialInput.safeParse(await jsonBody(request))
       if (!data.success) throw new HttpError(400, 'invalid_credential')
       return credentials.add(owner, data.data)
     })
-    ctx.http.route(ctx, 'POST', '/api/credentials/:id/change', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', '/api/credentials/:id/change', async ({ request, params, url }) => {
+      const owner = await ownerOf(request, url),
         data = credentialRotation.safeParse(await jsonBody(request))
       if (!data.success) throw new HttpError(400, 'invalid_credential_change')
       return credentials.change(

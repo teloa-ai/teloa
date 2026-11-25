@@ -261,7 +261,11 @@
     "models/WorkspaceModels.tsx",
     "models/ConversationUsage.tsx"
   ],
-  "S04": ["TeamSettings.tsx", "integrations/EmployeeIntegrationSettings.tsx"],
+  "S04": [
+    "TeamSettings.tsx",
+    "integrations/EmployeeIntegrationSettings.tsx",
+    "credentials/CredentialConnections.tsx"
+  ],
   "S05": [
     "environments/DeviceLocations.tsx",
     "environments/PersonalPairing.tsx",
