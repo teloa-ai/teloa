@@ -6,6 +6,8 @@
 
 ## 长任务受理与补取（D5-D01）
 
+外部系统向已开放的员工提交工作内容，可以附工作标题。启动和续办都由平台按员工配置选择主模型，员工未单独指定时沿用工作空间默认模型。HTTP、SDK 和 MCP 的公开契约都拒绝调用方传入的模型或模型账号。执行开始后的版本见 [B6 主模型](../core/b6-models/primary-model.md)。
+
 Teloa 受理后先返回工作编号，调用方可以把编号记在自己的工单上。回调可选。未配置或漏收回调时，调用方可随时按原工作编号查本轮状态，再按已交付的结果版本领取正文。即使之后又交付了新版，指定旧版本仍可取回当时那份结果。
 
 SDK 的 `startWork` 返回 `work.id`。若受理回包丢失，同一调用方用已保存的 `requestId` 和相同请求内容重试，可取回原受理回执。已有编号时，用 `getWork(workId)` 查状态，用 `getResult(workId, {version: resultVersion})` 取对应正文。需要补齐期间的状态变化时，用 `listEvents` 从上次处理成功的游标接着读。[SDK 调用约定](../../../packages/teloa/sdk/README.md) · [HTTP/OpenAPI 契约](../../../packages/teloa/sdk/openapi.json)

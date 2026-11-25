@@ -27,7 +27,8 @@ test(
     })
     await enabled.peer.stop()
     const callbacks = [],
-      inputs = []
+      inputs = [],
+      models = []
     const sink = createServer(async (req, res) => {
       let body = ''
       for await (const chunk of req) body += chunk
@@ -41,6 +42,7 @@ test(
     const node = new TeloaNode(journal, enabled.pairing, async (input) => {
       const context = JSON.parse(input.text.split('\nWork context: ')[1])
       inputs.push(context)
+      models.push(input.model?.name)
       return JSON.stringify({
         action: 'submit',
         report: {
@@ -136,6 +138,26 @@ test(
       [employee.id],
     )
     const body = { employeeId: employee.id, title: 'Synthetic journal', input: 'Check first item.' }
+    const requestId = randomUUID()
+    const override = { ...body, model: 'caller-choice' }
+    await rejects(reviewed.startWork(override, { requestId }), 400, 'invalid_request')
+    const raw = (path, value) =>
+      fetch(base + path, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + issue.apiKey,
+          'content-type': 'application/json',
+          'idempotency-key': requestId,
+        },
+        body: JSON.stringify(value),
+      })
+    assert.equal((await raw('/api/v1/works', override)).status, 400)
+    const badTool = await mcp(issue.apiKey, 'tools/call', {
+      name: 'teloa_start_work',
+      arguments: { ...body, modelAccountId: randomUUID(), requestId },
+    })
+    assert.equal(badTool.isError, true)
+    assert.equal(JSON.parse(badTool.content[0].text).error.code, 'invalid_request')
     await rejects(
       readOnly.startWork(body, { requestId: randomUUID() }),
       403,
@@ -146,12 +168,26 @@ test(
       404,
       'employee_not_offered',
     )
-    const requestId = randomUUID()
     const [first, duplicate] = await Promise.all([
       reviewed.startWork(body, { requestId }),
       reviewed.startWork(body, { requestId }),
     ])
     assert.deepEqual(duplicate, first)
+    const invalidContinuation = {
+      expectedVersion: first.version,
+      input: 'More details',
+      modelAccountId: randomUUID(),
+    }
+    await rejects(
+      reviewed.continueWork(first.id, invalidContinuation, { requestId }),
+      400,
+      'invalid_request',
+    )
+    assert.equal(
+      (await raw('/api/v1/works/' + first.id + '/inputs', invalidContinuation)).status,
+      400,
+    )
+    assert.equal((await reviewed.getWork(first.id)).round, 1)
     await rejects(
       reviewed.startWork({ ...body, input: 'different' }, { requestId }),
       409,
@@ -337,6 +373,30 @@ test(
     assert.deepEqual(await make(rotated.apiKey).getResult(first.id, { version: 1 }), v1)
     await json('POST', route + '/' + issue.caller.id + '/revoke', { expectedRevision: 2 })
     await rejects(make(rotated.apiKey).getResult(first.id), 401, 'invalid_caller')
+    const fallback = await json('POST', '/api/accounts', {
+      teamId: null,
+      kind: 'model',
+      name: 'Workspace fallback',
+      settings: {
+        provider: 'openai-compatible',
+        model: 'workspace-fixture',
+        url: 'http://127.0.0.1:9/v1',
+        secret: { mode: 'none' },
+      },
+    })
+    const previous = await json('GET', '/api/settings/models')
+    await json('PUT', '/api/settings/models', {
+      expectedRevision: previous.revision,
+      preferences: { ...previous.preferences, primaryId: fallback.id },
+    })
+    await json(
+      'PUT',
+      '/api/teams/' + team.id + '/resources/' + enabled.employee.resourceId + '/bindings',
+      {
+        type: 'model',
+        reference: null,
+      },
+    )
     worker.startWorker()
     const guard = await direct.startWork(
       { ...body, title: 'Caller still authorized' },
@@ -344,6 +404,7 @@ test(
     )
     await waitState(direct, guard.id, 'succeeded')
     assert.equal(inputs.length, 5)
+    assert.deepEqual(models, ['fixture', 'fixture', 'fixture', 'fixture', 'workspace-fixture'])
     assert.equal(
       (await json('GET', '/api/teams/' + team.id + '/assignments/' + pendingTask + '/runs')).issued,
       0,

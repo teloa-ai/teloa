@@ -16,3 +16,9 @@
 复用审查涉及旧 SDK 的传输和原文验签、旧员工设置表单与样式、原任务的 API 续办面板以及 MCP 员工工具名。新实现从平台的公开接口办理，SDK 主入口只供调用系统使用。[新 SDK 源码](../../../../packages/teloa/sdk/index.mjs) · [平台入口](../../../../packages/teloa/platform/src/domains/employee-api/index.ts) · [工作台设置](../../../../packages/teloa/workbench/src/client/integrations/EmployeeIntegrationSettings.tsx)
 
 相邻回归覆盖项目任务、固定报告、员工交接、团队归档与凭据、平台关闭，共 7 项通过。平台和 Worker 的正式 Dockerfile 均构建成功。在禁网的平台镜像中可加载平台入口、MCP 服务和 7 个公开操作的契约。质量工具的 8 项检查包含平台导入 SDK 客户端和别名应受拒的样例；`pnpm check:quality`、OpenSpec 严格校验与局部文档链接检查均通过。
+
+## 外部派活使用员工的模型
+
+2026-11-25，执行 `pnpm test:external-work`，3 项 SDK 契约测试和 2 项平台集成测试全部通过。SDK、直接 HTTP 和 MCP 均拒绝请求中的模型或模型账号。用原请求号删去该字段后，正常派活只产生一个工作号。续办夹带模型账号也被拒绝，工作仍在第一轮。
+
+在测试引擎入口核对了五次真实队列派发。前四次收到员工绑定的模型。本人配置工作空间默认模型并清除员工的单独绑定后，第五次收到工作空间模型。已撤销调用方在等待中的任务发起了零次执行。[派发与取件用例](../../../../tests/community/external-employee-work.test.mjs)
