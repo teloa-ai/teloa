@@ -17,6 +17,7 @@ import type { Database } from '../storage/index.ts'
 import type { TeamHandoffRules } from '../handoffs/index.ts'
 import { mountTeamLifecycle } from './lifecycle.ts'
 import { mountTeamPurgePreview } from './purge-preview.ts'
+import { mountTeamConfigurationHistory } from './configuration-history.ts'
 export { requireEmployeeIntake, requireTeamIntake, teamAcceptsWork } from './lifecycle.ts'
 export type TeamScope = { userId: string; workspace: { id: string } }
 // JSON files are nested in a request string. Their unescaped 900 KB limit is checked by the manifest parser.
@@ -241,7 +242,13 @@ export class Teams {
         input.target.mode,
       ],
     )
-    for (const entry of resourcePlan.chosen) await this.resources.adopt(client, teamId, id, entry)
+    const selections = []
+    for (const entry of resourcePlan.chosen)
+      selections.push(await this.resources.adopt(client, teamId, id, entry))
+    await client.query('UPDATE team_preparations SET resource_receipt=$2::jsonb WHERE id=$1', [
+      id,
+      JSON.stringify(selections),
+    ])
     if (input.source.kind === 'local-skill')
       await bindSkillDirectory(
         client,
@@ -301,6 +308,7 @@ export const teamsPlugin = {
     ctx.set('teams', teams)
     mountTeamLifecycle(ctx)
     mountTeamPurgePreview(ctx)
+    mountTeamConfigurationHistory(ctx)
     ctx.http.route(ctx, 'GET', '/api/teams', async ({ request, url }) => {
       const owner = await ctx.identity.require(request)
       const option = url.searchParams.get('archived')

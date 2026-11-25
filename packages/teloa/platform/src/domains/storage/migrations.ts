@@ -1015,6 +1015,8 @@ const migrations = [
     conversation_id uuid NOT NULL REFERENCES conversations(id), PRIMARY KEY(workspace_id,owner_id,request_id)
    );`,
   extensionPermissionsSchema,
+  `ALTER TABLE team_preparations ADD COLUMN resource_receipt jsonb CHECK (jsonb_typeof(resource_receipt)='array');
+   CREATE INDEX team_preparation_history ON team_preparations(team_id,created_at DESC,id);`,
 ]
 
 export const businessSchemaVersion = migrations.length

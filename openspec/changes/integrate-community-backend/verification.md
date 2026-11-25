@@ -462,7 +462,7 @@ Firefox 从正式团队页面归档后丢失成功回执，刷新并核对原请
 
 ## R06 单个团队的配置
 
-[两个团队和独立接收端的实测](verification/team-presentations.md)覆盖正式团队配置、看板下钻、撤权、设置历史及跨部署导入。资源新增与采用、部署内个人设置另有各自的联验记录。
+[两个团队和独立接收端的实测](verification/team-presentations.md)覆盖正式团队配置、看板下钻、撤权、设置历史及跨部署导入。资源新增与采用、部署内个人设置另有各自的联验记录。 [按团队回查采用与显示设置修订](../migrate-workbench-interface/evidence/team-configuration-history.md)。
 
 ## R07 私人主聊的文件和 Shell 工具
 

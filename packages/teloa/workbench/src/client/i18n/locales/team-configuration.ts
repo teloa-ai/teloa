@@ -1,7 +1,9 @@
 import { TEAM_PURGE_PREVIEW_ROWS } from './team-purge-preview.ts'
+import { TEAM_HISTORY_ROWS } from './team-history.ts'
 
 const rows = [
   ...TEAM_PURGE_PREVIEW_ROWS,
+  ...TEAM_HISTORY_ROWS,
   ['market.create', '新建团队', '新建團隊', 'Create team'],
   [
     'market.createEffect',

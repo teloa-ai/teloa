@@ -261,6 +261,11 @@ export * from './materials/library.ts'
 export * from './materials/message.ts'
 export * from './teams/export.ts'
 export * from './teams/lifecycle.ts'
+export type {
+  TeamConfigurationEntry,
+  TeamConfigurationPage,
+  TeamConfigurationRecord,
+} from './teams/configuration-history.ts'
 export type { TeamPurgePreview } from './teams/purge-preview.ts'
 export type { TaskSkill, TaskSkillDirectory } from './teams/task-skills.ts'
 export * from './teams/local-skills.ts'

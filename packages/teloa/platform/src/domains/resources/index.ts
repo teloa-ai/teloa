@@ -175,6 +175,7 @@ export class TeamResources {
         'INSERT INTO team_employees(id,team_id,resource_id,identity_id,name) VALUES($1,$2,$3,$4,$5)',
         [randomUUID(), teamId, adopted.rows[0]!.id, randomUUID(), resource.title],
       )
+    return { version: version.rows[0]!.id, added: !!adopted.rowCount }
   }
 }
 declare module 'cordis' {

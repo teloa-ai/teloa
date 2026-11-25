@@ -20,6 +20,7 @@ const TeamPurgeImpactPanel = lazy(() =>
 )
 const TeamAuthoring = lazy(() => import('../resource-drafts/TeamAuthoring.tsx'))
 const TeamPresentation = lazy(() => import('../presentation/TeamPresentation.tsx'))
+const TeamConfigurationHistory = lazy(() => import('./TeamConfigurationHistory.tsx'))
 
 export default function BusinessPage({
   owner,
@@ -256,6 +257,34 @@ export default function BusinessPage({
                 )}
               {employee && team.data.archivedAt && (
                 <p role="status">{t('teamWork.archived.detail')}</p>
+              )}
+              {!employee && !team.data.isExample && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    navigate(route, {
+                      team: team.data!.id,
+                      history: 'configuration',
+                      configurationEntry: null,
+                    })
+                  }
+                >
+                  {t('teamConfiguration.title')}
+                </Button>
+              )}
+              {!employee && !team.data.isExample && route.get('history') === 'configuration' && (
+                <Suspense fallback={<RequestStatus />}>
+                  <TeamConfigurationHistory
+                    key={owner.sessionId + ':' + team.data.id}
+                    team={team.data.id}
+                    name={team.data.name}
+                    selected={route.get('configurationEntry')}
+                    revision={listRevision}
+                    select={(entry) => navigate(route, { configurationEntry: entry })}
+                    close={() => navigate(route, { history: null, configurationEntry: null })}
+                  />
+                </Suspense>
               )}
               {!employee &&
                 !team.data.isExample &&
