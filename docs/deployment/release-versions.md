@@ -20,3 +20,5 @@ pnpm --silent community:versions --project teloa-community
 | `launcher`、`compose`、`dockerEngine`、`images` | 原生启动所用的 pnpm 或 Node.js、检查时的 Compose 和 Docker Engine 版本，以及本安装所用容器的镜像标识。                                 |
 
 清单逐一读取本次安装中的服务。找不到指定安装、业务迁移中间缺号，或本机程序与启动时的摘要不同，命令会退出并说明原因。可在维护窗口用期望的构建重新启动，再生成清单。在网页中，登录后打开「设置 → 组件状态」可查看平台模块和已配对 Node 的报告。[核对组件状态](pair-a-computer.md#核对组件状态)
+
+社区版已从同一提交在 macOS 的本机 pnpm、本机 Compose 和 Ubuntu arm64 的服务器 Compose 核对版本并办理首次工作。各组合的引擎、数据库结构、代码摘要和浏览器操作见[三种安装的验收清单](../../openspec/changes/integrate-community-backend/verification/release-first-use.md#同一发行提交的三种安装)。

@@ -1,0 +1,146 @@
+{
+  "sourceCommit": "e75c6d547968de8e52e6cd238fb7ae079b8b15c9",
+  "testedOn": "2026-11-25",
+  "model": "scripted HTTP endpoint",
+  "speech": "SenseVoice",
+  "common": {
+    "edition": "community",
+    "version": "0.1.0",
+    "platform": {
+      "codeSha256": "44fbafb2057318ed8cf665f6193aa3b0578d96c89b23b214923fb212af1428fa",
+      "framework": {
+        "name": "cordis",
+        "version": "3.18.1"
+      },
+      "protocol": {
+        "name": "@teloa/protocol",
+        "version": "0.1.0",
+        "wire": 1
+      },
+      "workbench": {
+        "name": "@teloa/workbench",
+        "version": "0.1.0",
+        "assetsSha256": "78f5169083bf61e210e228d5a4a4e614f9dc0c0c24287a5158093158b90f3b27",
+        "indexSha256": "ab1aff5081f7c6272ba1e10599d7ef2fd2d27ad52615d3d79c3d4eed9f1eac19"
+      }
+    },
+    "node": {
+      "codeSha256": "ab3e032f3452aaa785fd2d7aee05e31779c34cd6ebcb2853e280d833f88f7469",
+      "adapter": {
+        "name": "@teloa/node-dsh-adapter",
+        "version": "0.1.0",
+        "codeSha256": "5a33d1f1a162b06c2077ea233eef94e7bae2ab99be1ddebc94398cd15af64bc5"
+      },
+      "framework": {
+        "name": "@deepseek-ai/cordis",
+        "version": "4.0.5"
+      },
+      "engine": {
+        "name": "@deepseek-ai/dsh",
+        "version": "0.2.1-rc.2"
+      }
+    },
+    "temporalServer": "1.32.2",
+    "temporalSdk": {
+      "client": "1.26.0",
+      "worker": "1.26.0",
+      "workflow": "1.26.0"
+    },
+    "databases": {
+      "postgres": "16.15",
+      "business": 103,
+      "temporal": {
+        "current": "1.19",
+        "minimumCompatible": "1.0"
+      },
+      "visibility": {
+        "current": "1.14",
+        "minimumCompatible": "0.1"
+      },
+      "nodeJournal": 3
+    },
+    "firstUse": {
+      "package": {
+        "key": "security-operations",
+        "digest": "86449a29f26db026caa0ffd1fd3bdbb9ad15d42aea5d873683cbf43bfb919225",
+        "source": "teloa",
+        "version": "1.1.0"
+      },
+      "exampleCards": ["1", "1", "0"],
+      "formalRecords": 0,
+      "formalSources": 0,
+      "formalAccounts": 0,
+      "secondLogin": true
+    }
+  },
+  "installations": [
+    {
+      "mode": "native",
+      "host": "macOS 27.2.1 arm64",
+      "launcher": {
+        "name": "pnpm",
+        "version": "11.7.0"
+      },
+      "dockerEngine": "29.9.2",
+      "nodeJs": "24.22.1",
+      "workerCodeSha256": "336eebc934f66983ae654ff8d4b16a6f99381e664fc8ba695af8b10f39af54e4",
+      "workflow": {
+        "personalEnvironment": "computer",
+        "teamEnvironment": "container",
+        "assistantAndTeamUseDifferentEnvironments": true,
+        "voiceEditedBeforeSend": true,
+        "assistantMessages": 2,
+        "employeeMessages": 2,
+        "linkedTasks": 1,
+        "acceptedReportVersion": 1
+      }
+    },
+    {
+      "mode": "compose-desktop",
+      "host": "macOS 27.2.1 arm64",
+      "launcher": {
+        "name": "docker compose",
+        "version": "5.6.1"
+      },
+      "dockerEngine": "29.9.2",
+      "nodeJs": "24.22.3",
+      "workerCodeSha256": "02993f68a33a2c9323b6d425a3fd2c502998013285ce0c6bb4b6eff27ce76f62",
+      "workflow": {
+        "personalEnvironment": "container",
+        "teamEnvironment": "container",
+        "assistantAndTeamUseDifferentEnvironments": true,
+        "voiceEditedBeforeSend": true,
+        "assistantMessages": 2,
+        "employeeMessages": 2,
+        "linkedTasks": 1,
+        "acceptedReportVersion": 1
+      }
+    },
+    {
+      "mode": "compose-server",
+      "host": "Ubuntu 26.04.1 LTS arm64",
+      "launcher": {
+        "name": "docker compose",
+        "version": "2.40.3+ds1-0ubuntu1"
+      },
+      "dockerEngine": "29.1.3",
+      "nodeJs": "24.22.3",
+      "workerCodeSha256": "02993f68a33a2c9323b6d425a3fd2c502998013285ce0c6bb4b6eff27ce76f62",
+      "workflow": {
+        "personalEnvironment": "container",
+        "teamEnvironment": "container",
+        "assistantAndTeamUseDifferentEnvironments": true,
+        "voiceEditedBeforeSend": true,
+        "assistantMessages": 2,
+        "employeeMessages": 2,
+        "linkedTasks": 1,
+        "acceptedReportVersion": 1
+      },
+      "afterRestart": {
+        "signedInAfterRestart": true,
+        "bothNodesOnline": true,
+        "stableDurableRecords": true
+      }
+    }
+  ]
+}

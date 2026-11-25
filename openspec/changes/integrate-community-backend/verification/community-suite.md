@@ -323,6 +323,10 @@ node tests/community/example/release.mjs \
 
 冻结安装后执行 `pnpm test:community`，325 项中通过 322 项，失败 3 项，取消和跳过均为 0，用时 35 分 32 秒。员工更正用例过早读取第二次请求，修订为等待原接口响应，见 `8fb66ed2`。员工退役和手机资料目录在测试数据库分配端口时停止，夹具修订为 `ab38e127`。[原决定回执](../../migrate-workbench-interface/evidence/record-change-review.md) · [数据库启动与清理](#测试数据库的端口映射)
 
+## `1e49a060` 的完整回归
+
+2026-11-25，在独立检出冻结安装后执行 `pnpm test:community`。330/330 通过，失败、取消和跳过均为 0，用时 31 分 4 秒。该版本覆盖团队隔离的扩展包原件、员工更正的请求回执和测试数据库启动时的端口核对。[社区回归入口](../../../../tests/community/run-suite.mjs)
+
 ## `1e49a060` 的发行组合
 
 从签署提交的干净源码构建平台、Worker 和 Node 镜像。全新数据目录的 pnpm 与 Compose 两种启动验收 2/2 通过，用时 2 分 38 秒。两个部署均使用 PostgreSQL 16.15、业务结构 103、Node 日志结构 3、Temporal Server 1.32.2 和 DSH 0.2.1-rc.2。断网首次使用在只允许内部通信的网络上读取到三条示例记录，另建正式团队后记录和真实连接均为零，浏览器访问外部地址零次。[发行组合验收](release-versions.md)
