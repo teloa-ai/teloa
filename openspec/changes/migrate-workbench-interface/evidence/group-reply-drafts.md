@@ -22,3 +22,7 @@
 固定 `dbe28d0b` 的全量回归等待退回理由显示时超时。复现时，Firefox 收到保存第 2 版的成功回执，先扣住读取该版正文的请求。旧界面已允许对第 1 版点「退回修改」，并可能短暂显示上次保存的正文。
 
 现在回执带回的版本号决定何时能继续审稿。等待读取时保留刚保存的文字，读到该版本或更新版本后再开放退回和确认。两台 Firefox 分别实测保存、退回、另一端修改、核对最新版以及发出后丢失回执。原群最后只新增一条已确认回复。相关回归 6/6 通过。[两端审稿与版本回执](../../../../tests/community/group-reply-drafts.test.mjs)
+
+## 手机宽度下编辑和确认发送
+
+2026-11-25，使用 390 × 844 的 Firefox 视口打开原群消息。分别从原版编辑抽屉和新版工作台展开来源，实际输入私稿。新版的正文编辑框在视口内，转动屏幕大小后仍能用键盘编辑，关闭并刷新后找回同一份草稿。最终在窄屏勾选接收群、确认发送，再故意丢弃成功回包，另一登录会话只读到一条最终回复。原组件用例 1/1 通过，工作台与固定版 DSH 两项联验 2/2 通过，用时 50 秒。[原版窄屏编辑](skeleton-screens/original-group-reply-composer-narrow.png) · [新版窄屏编辑](skeleton-screens/current-group-reply-composer-narrow.png) · [新版窄屏确认](skeleton-screens/current-group-reply-review-narrow.png) · [操作与消息数核对](../../../../tests/community/group-reply-drafts.test.mjs)

@@ -282,7 +282,20 @@ test(
         animations: 'disabled',
       })
     }
+    await owner.setViewportSize({ width: 390, height: 844 })
+    const replyBody = drawer.getByRole('textbox', { name: '回复正文', exact: true })
+    const bounds = await replyBody.boundingBox()
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390)
+    await replyBody.focus()
+    await owner.keyboard.press('End')
+    assert.equal(await replyBody.inputValue(), '关闭后保留的私人草稿')
+    if (process.env.TELOA_UI_EVIDENCE)
+      await drawer.screenshot({
+        path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-group-reply-composer-narrow.png'),
+        animations: 'disabled',
+      })
     await drawer.getByRole('button', { name: '关闭并保留输入', exact: true }).click()
+    await owner.setViewportSize({ width: 1366, height: 870 })
     assert.equal((await f.json('GET', f.list)).drafts.length, 0)
     await owner.reload()
     await enter()
@@ -387,6 +400,15 @@ test(
     if (process.env.TELOA_UI_EVIDENCE)
       await drawer.screenshot({
         path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-group-reply-review.png'),
+        animations: 'disabled',
+      })
+    await owner.setViewportSize({ width: 390, height: 844 })
+    await send.scrollIntoViewIfNeeded()
+    const target = await send.boundingBox()
+    assert.ok(target && target.x >= 0 && target.x + target.width <= 390)
+    if (process.env.TELOA_UI_EVIDENCE)
+      await drawer.screenshot({
+        path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-group-reply-review-narrow.png'),
         animations: 'disabled',
       })
     let lost = false
