@@ -633,3 +633,7 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 ## R07 团队应用 OAuth 登录与续期 · 2026-11-25
 
 [两种登录方式、配对 Node、固定权限与撤销验收](verification/application-oauth.md)涵盖目录、采集、员工办理和浏览器入口。
+
+## R07 受管工具的 Docker 隔离与回收
+
+在实际 Docker 主机用发行固定镜像运行工具，核对系统身份、文件、网络和资源限制。相同代码的两次调用分别保留自己的数据，其中一次被撤权后单独回收。[容器和撤权实测](verification/managed-tool-isolation.md)

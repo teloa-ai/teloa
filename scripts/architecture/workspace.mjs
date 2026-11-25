@@ -36,6 +36,7 @@ const allowed = {
   protocol: [],
   workbench: ['protocol'],
   'source-http': ['protocol'],
+  'tool-executor': [],
   platform: ['protocol', 'source-http', 'sdk'],
   sdk: [],
   worker: ['protocol', 'platform'],

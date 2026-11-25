@@ -15,6 +15,8 @@
 | Teloa Node        | 使用共享的 Node 协议和执行契约。引擎调用集中在上述 DSH 适配器，由它使用 DSH 的包与类型。 |
 | 跨端共享契约      | 只含通信需要的定义，不反向导入平台、工作台、Node 或 DSH 实现。                           |
 
+部署端的受管工具容器驱动位于 `@teloa/tool-executor`，由可信部署进程访问本机 Docker。工作台、平台、DSH 适配器与业务团队包通过各自的契约协作。[受管工具实测](../../../openspec/changes/integrate-community-backend/verification/managed-tool-isolation.md)
+
 同一领域内可以引用自己的实现。跨领域访问对方私有文件、新代码导入旧包、通过转导出借用旧实现，均违反边界。确需复用旧部件时，记录来源，按新契约审查依赖、权限及失败行为，把选中的部件迁入负责它的新包，用新契约测试后作为唯一实现。
 
 平台和团队 Node 均可执行标准 HTTP 历史读取，共用 `@teloa/source-http` 的公开入口。该包按声明的字段映射读取一页，依赖共享契约。归属校验、凭据解封、游标提交和来源记录留在各自的模块。[可回查来源的配置](../../teams/history-feed.md)

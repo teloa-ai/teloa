@@ -1253,6 +1253,15 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  packages/teloa/tool-executor:
+    devDependencies:
+      '@types/node':
+        specifier: 24.0.0
+        version: 24.0.0
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   packages/teloa/workbench:
     dependencies:
       '@fortune-sheet/core':

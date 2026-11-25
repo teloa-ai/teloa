@@ -153,6 +153,8 @@ jobs:
           TELOA_WORKER_IMAGE: teloa-worker:verification
         run: |
           docker compose -f deploy/community/compose.yaml pull initialize database temporal-schema temporal
+          pnpm community:check-tool-isolation
+          node --test packages/teloa/tool-executor/tests/isolation.test.mjs
           docker compose -f deploy/community/compose.yaml build platform node-identity worker
           pnpm test:background
           pnpm test:team-environments

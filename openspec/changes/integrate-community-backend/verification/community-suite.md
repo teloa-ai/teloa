@@ -296,3 +296,7 @@ node tests/community/example/release.mjs \
 2026-11-25 在独立工作树冻结安装后执行 `pnpm test:community`，共 317 项，316 项通过，1 项失败，取消和跳过均为 0，耗时 25 分 39 秒。上一轮的群资料恢复与重复工具申请均通过。
 
 失败发生在两个 Firefox 标签页撤回附件共享时。固定在鼠标按下与松开之间复核群历史，旧制品发出零次撤回。修订后，在原处松开发出一次请求，另一个已打开正文的标签页清除内容；移开鼠标再松手保留原共享。专项四项通过。[复现和修订后的实测](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#撤回群附件时恰好复核历史)
+
+## `662d92ec` 的完整回归
+
+2026-11-25 在独立干净检出执行 `pnpm install --frozen-lockfile` 和 `pnpm test:community`，318/318 通过，失败、取消及跳过均为 0，耗时 24 分 54 秒。群附件跨标签页撤回、群选段存成资料、并发工具请求，以及双客户端核对原环境选择均通过。正式安装和冷恢复有各自的验收入口。[运行入口](../../../../tests/community/run-suite.mjs)
