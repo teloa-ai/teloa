@@ -72,9 +72,9 @@ const predicate = z.strictObject({
 })
 const columns = z.array(key).max(64)
 const distinctBy = z.enum(['record', 'version'])
-const timeBucket = z.enum(['hour', 'day', 'week', 'month'])
+export const timeBucket = z.enum(['hour', 'day', 'week', 'month'])
 export type BusinessTimeBucket = z.infer<typeof timeBucket>
-const measure = z.discriminatedUnion('aggregation', [
+export const measure = z.discriminatedUnion('aggregation', [
   z.strictObject({ id: key, label: title, aggregation: z.literal('count') }),
   z.strictObject({
     id: key,
@@ -84,9 +84,9 @@ const measure = z.discriminatedUnion('aggregation', [
   }),
 ])
 export type BusinessViewMeasure = z.infer<typeof measure>
-const dashboardDisplay = z.enum(['count', 'number', 'list', 'table', 'bar', 'pie', 'line'])
+export const dashboardDisplay = z.enum(['count', 'number', 'list', 'table', 'bar', 'pie', 'line'])
 export type DashboardDisplay = z.infer<typeof dashboardDisplay>
-const cardLayout = z
+export const cardLayout = z
   .strictObject({
     x: z.int().min(0).max(11),
     y: z

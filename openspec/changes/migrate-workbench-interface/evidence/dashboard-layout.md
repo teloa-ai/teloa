@@ -25,3 +25,11 @@ node --test --test-concurrency=2 tests/community/{dashboard-layout,business-data
 ```
 
 [布局、键盘和版本回查测试](../../../../tests/community/dashboard-layout.test.mjs) · [两种业务包的访问范围](../../../../tests/community/business-data.test.mjs) · [安全运营的处置统计](../../../../tests/community/report-follow-up.test.mjs)
+
+## 看板暂时读不到时
+
+原版 `BusinessDashboardPage` 的失败面板提供「回到看板列表」和「重新读取」。新版同样保留当前位置。重试只读该团队、看板和时间范围。没有数据源时仍能打开看板，来源状态显示未配置。临时读取失败、内容格式损坏，以及无权访问的看板各有自己的提示。无权与不存在显示同一提示，失败时收起统计和下钻入口。[实际组件](../../../../packages/teloa/workbench/src/client/business/BusinessDashboard.tsx)
+
+2026-11-25，Firefox 先收到暂时不可读、禁止访问、无效 JSON、缺字段和错发另一看板的响应，随后重试读到真实平台的空看板。错误响应的内部内容没有出现在页面上。另一团队的真实请求返回不可读，点击返回后只看到当前团队的看板。五份看板测试联跑 9/9 通过，耗时 1 分 7 秒。另一次业务联验覆盖台账、两种看板、取证、采用更正、来源收集、团队制作、导出与外部动作等 21 份文件，33/33 通过，用时 6 分 32 秒。[真实平台及浏览器测试](../../../../tests/community/business-data.test.mjs) · [业务各页验收](page-acceptance/teams-and-business.md)
+
+B06 的模板版本比较和整包导出已分别验收。原工作台还允许将当前看板导出 PNG、CSV 或发到协作群，这个入口单独跟踪。

@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { ArrowLeft, ArrowUpRight, BarChart3, RefreshCw } from 'lucide-react'
-import type {
-  BusinessDashboardPage,
-  BusinessTimeRange,
-  BusinessViewPage,
-  TeamDetail,
+import {
+  businessDashboardPage,
+  type BusinessDashboardPage,
+  type BusinessTimeRange,
+  type BusinessViewPage,
+  type TeamDetail,
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
@@ -14,6 +15,7 @@ import { BusinessTypedViewWidget } from './BusinessTypedViewWidget.tsx'
 import { BusinessMeasure } from './BusinessMeasure.tsx'
 import base from './BusinessPage.module.css'
 import css from './BusinessDashboardPage.module.css'
+import taskCss from '../work/TaskPage.module.css'
 
 export function Coverage({ view }: { view: BusinessViewPage }) {
   const { locale, dateTime, t } = useI18n()
@@ -142,6 +144,8 @@ export function BusinessDashboard({
         })
       : null,
     revision,
+    false,
+    businessDashboardPage,
   )
   const boardElement = useRef<HTMLElement>(null)
   const restore = useRef<{ board: string; range: BusinessTimeRange; control: 'radio' | 'select' }>()
@@ -209,7 +213,39 @@ export function BusinessDashboard({
         )}
       </section>
     )
-  if (!query.data) return <RequestStatus error={query.error} />
+  const backButton = (
+    <button
+      type="button"
+      onClick={() => navigate(route, { board: null, range: null, rangeAt: null, through: null })}
+    >
+      <ArrowLeft size={14} />
+      {t('business.dashboards.back')}
+    </button>
+  )
+  const failure = query.data && query.data.id !== id ? 'unreadable' : query.failure
+  if (failure)
+    return (
+      <section className={css.surface}>
+        <div className={taskCss.error} role="alert">
+          <span>
+            {t(
+              failure === 'unavailable'
+                ? 'business.dashboards.error.forbidden'
+                : failure === 'unreadable'
+                  ? 'business.dashboards.error.corrupt'
+                  : 'business.dashboards.readFailed',
+            )}
+          </span>
+          <span className={css.actions}>
+            {backButton}
+            <button type="button" onClick={refresh}>
+              {t('business.ledger.retry')}
+            </button>
+          </span>
+        </div>
+      </section>
+    )
+  if (!query.data) return <RequestStatus />
   const page = query.data
   return (
     <section
@@ -231,15 +267,7 @@ export function BusinessDashboard({
               }}
             />
           )}
-          <button
-            onClick={() =>
-              navigate(route, { board: null, range: null, rangeAt: null, through: null })
-            }
-            type="button"
-          >
-            <ArrowLeft size={14} />
-            {t('business.dashboards.back')}
-          </button>
+          {backButton}
           <button
             type="button"
             aria-label={t('business.dashboards.refresh')}

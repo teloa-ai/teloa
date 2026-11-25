@@ -12,6 +12,87 @@ import { protocolFixture } from './protocol-fixture.mjs'
 import { inventoryPackage, recordTeam, recordSource, publishRecords } from './business-fixture.mjs'
 
 test(
+  'dashboard read failures retain the selected team and provide an explicit read-only retry',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const a = await recordTeam(f.json, '显示甲', inventoryPackage())
+    const b = await recordTeam(f.json, '显示乙', inventoryPackage())
+    const boardId = (team) => team.resources.find((r) => r.resource.kind === 'dashboard').id
+    const path = '/api/teams/' + a.id + '/dashboards/' + boardId(a)
+    const boardUrl = (team, id) =>
+      f.base +
+      '/#business?' +
+      new URLSearchParams({ team: team.id, section: 'dashboards', board: id })
+    const browser = await firefox.launch()
+    f.closePeers(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    await page.request.post(f.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    const failures = []
+    page.on('pageerror', (e) => failures.push(e.message))
+    const reads = []
+    const unreadable = '数据格式不正确，已停止显示'
+    const denied = '无权查看此看板'
+    const alert = page.getByRole('alert')
+    const button = alert.getByRole('button', { name: '重新读取', exact: true })
+    let response = { status: 503, body: '{"error":"internal_fixture_detail"}' }
+    await page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        reads.push(route.request().method())
+        if (response) return route.fulfill({ ...response, contentType: 'application/json' })
+        return route.continue()
+      },
+    )
+    const selected = boardUrl(a, boardId(a))
+    await page.goto(selected)
+    await alert.getByText('看板暂时无法加载，请重新读取。', { exact: true }).waitFor()
+    assert.equal(await alert.getByText('internal_fixture_detail').count(), 0)
+    for (const [reply, label] of [
+      [{ status: 403, body: '{"error":"private_fixture_object"}' }, denied],
+      [{ status: 200, body: '{' }, unreadable],
+      [{ status: 200, body: '{"cards":[{}]}' }, unreadable],
+      [
+        {
+          status: 200,
+          body: JSON.stringify(
+            await f.json('GET', '/api/teams/' + b.id + '/dashboards/' + boardId(b)),
+          ),
+        },
+        unreadable,
+      ],
+    ]) {
+      response = reply
+      const [result] = await Promise.all([
+        page.waitForResponse((r) => new URL(r.url()).pathname === path),
+        button.click(),
+      ])
+      assert.equal(result.status(), reply.status)
+      await alert.getByText(label, { exact: true }).waitFor()
+      assert.equal(await page.locator('[data-widget]').count(), 0)
+      assert.equal(page.url(), selected)
+    }
+    response = null
+    await button.click()
+    await page
+      .locator('[data-dashboard="' + boardId(a) + '"] [data-coverage="unconfigured"]')
+      .first()
+      .waitFor()
+    assert.ok(reads.length >= 6 && reads.every((method) => method === 'GET'))
+    await page.goto(boardUrl(b, boardId(a)))
+    await alert.getByText(denied, { exact: true }).waitFor()
+    await alert.getByRole('button', { name: '回到看板列表', exact: true }).click()
+    await page.locator('[data-dashboard-card="' + boardId(b) + '"]').waitFor()
+    assert.equal(await page.locator('[data-dashboard-card="' + boardId(a) + '"]').count(), 0)
+    assert.deepEqual(failures, [])
+  },
+)
+
+test(
   'two package-defined dashboards drill into the counted versions under the current grant in Firefox',
   { timeout: 120000 },
   async (t) => {

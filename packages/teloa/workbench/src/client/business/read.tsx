@@ -1,31 +1,59 @@
 import { useEffect, useMemo, useState } from 'react'
-import { teamRequest } from '../teams-client.ts'
+import type { ZodType } from 'zod'
+import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { useI18n } from '../i18n/provider.tsx'
-export function useBusinessRead<T>(path: string | null, revision = 0, keepSamePath = false) {
+export function useBusinessRead<T>(
+  path: string | null,
+  revision = 0,
+  keepSamePath = false,
+  schema?: ZodType<T>,
+) {
   const selection = useMemo(() => ({ path }), [path])
   const [last, setLast] = useState<{
     selection: typeof selection
     revision: number
     data?: T
     error?: string
+    failure?: 'unavailable' | 'unreadable' | 'temporary'
   }>()
   useEffect(() => {
     if (selection.path === null) return
     const controller = new AbortController()
     void teamRequest<T>(selection.path, 'GET', undefined, controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted) setLast({ selection, revision, data })
+        if (controller.signal.aborted) return
+        if (schema) {
+          const parsed = schema.safeParse(data)
+          if (!parsed.success) {
+            setLast({
+              selection,
+              revision,
+              error: 'invalid_business_response',
+              failure: 'unreadable',
+            })
+            return
+          }
+          data = parsed.data
+        }
+        setLast({ selection, revision, data })
       },
       (error: Error) => {
-        if (!controller.signal.aborted) setLast({ selection, revision, error: error.message })
+        if (controller.signal.aborted) return
+        const failure =
+          error instanceof TeamRequestError && [403, 404].includes(error.status)
+            ? 'unavailable'
+            : error instanceof SyntaxError
+              ? 'unreadable'
+              : 'temporary'
+        setLast({ selection, revision, error: error.message, failure })
       },
     )
     return () => controller.abort()
-  }, [selection, revision])
+  }, [selection, revision, schema])
   // Returning to a previously selected object requires a fresh read, even if the intervening read never finished.
   return last?.selection === selection && (last.revision === revision || keepSamePath)
     ? last
-    : { data: undefined, error: undefined }
+    : { data: undefined, error: undefined, failure: undefined }
 }
 export function RequestStatus({ error }: { error?: string | undefined }) {
   const { t, locale } = useI18n()

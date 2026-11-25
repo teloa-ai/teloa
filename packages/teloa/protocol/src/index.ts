@@ -190,6 +190,7 @@ export {
   type RecordAccessGrant,
   type EvidenceSubmission,
 } from './records/access.ts'
+export { businessDashboardPage } from './records/workbench.ts'
 export type {
   BusinessViewRow,
   BusinessViewPage,
