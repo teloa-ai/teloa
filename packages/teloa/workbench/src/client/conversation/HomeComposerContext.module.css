@@ -4,6 +4,8 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
   color: var(--teloa-muted);
   font-size: var(--teloa-font-control);
 }
@@ -26,6 +28,7 @@
 }
 .context select {
   cursor: pointer;
+  min-width: 0;
   text-overflow: ellipsis;
 }
 .context select:hover:not(:disabled) {
@@ -52,6 +55,31 @@
   border: 0;
   border-radius: 4px;
   padding: 2px 6px;
+}
+.workspace {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 28px;
+  max-width: min(24ch, 100%);
+}
+.workspace svg {
+  flex: none;
+}
+.workspace span,
+.context summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context details {
+  min-width: 0;
+  max-width: min(24ch, 100%);
+}
+.context summary {
+  cursor: pointer;
+  line-height: 28px;
 }
 .context button:focus-visible,
 .context select:focus-visible {
@@ -130,5 +158,13 @@
   .context select,
   .fixed {
     max-width: 150px;
+  }
+}
+@container (max-width: 560px) {
+  .context {
+    flex: 1 1 100%;
+  }
+  .context label {
+    max-width: 100%;
   }
 }

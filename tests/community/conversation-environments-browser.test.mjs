@@ -101,6 +101,39 @@ test(
       await folder(page, personal.project).waitFor()
       assert.equal(await env.inputValue(), personal.id)
       await page.getByRole('log').getByText('container project', { exact: true }).waitFor()
+      // A real local path can be longer than the phone toolbar. Each choice must remain actionable.
+      await page.setViewportSize({ width: 390, height: 844 })
+      const place = selectors(page)
+      const opened = place.locator('details[open] > summary')
+      if (await opened.isVisible()) await opened.click()
+      await place.scrollIntoViewIfNeeded()
+      const layout = await place.evaluate((el) =>
+        [...el.querySelectorAll('select, button[title], summary')].map((control) => {
+          const box = control.getBoundingClientRect()
+          const mid = globalThis.document.elementFromPoint(
+            box.x + box.width / 2,
+            box.y + box.height / 2,
+          )
+          return {
+            inView:
+              box.left >= 0 &&
+              box.right <= globalThis.innerWidth &&
+              box.width >= 24 &&
+              box.height >= 20,
+            reachable: control === mid || control.contains(mid),
+          }
+        }),
+      )
+      assert.equal(layout.length, 4)
+      assert.ok(
+        layout.every((c) => c.inView && c.reachable),
+        JSON.stringify(layout),
+      )
+      await folder(page, personal.project).click()
+      await page
+        .locator('[data-environment-directory]')
+        .getByText(personal.project, { exact: true })
+        .waitFor()
       assert.deepEqual(errors, [])
     } finally {
       await browser.close()

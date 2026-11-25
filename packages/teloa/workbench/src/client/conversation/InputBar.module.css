@@ -311,6 +311,10 @@
 
 /* Compact spacing preserves room for the fixed-width controls in narrow cards. */
 @container (max-width: 560px) {
+  .tools:has(> [data-conversation-place]) {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
   .tools,
   .modes,
   .trailing {

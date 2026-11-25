@@ -97,13 +97,14 @@ export function HomeComposerContext({
       {current?.profile && (
         <button
           type="button"
+          className={css.workspace}
           aria-label={t('place.workspace')}
           title={place.directory ?? current.profile.directory}
           disabled={changing || request.pending}
           onClick={() => setPicker(current.id)}
         >
           <FolderOpen size={14} />
-          {place.directory ?? current.profile.directory}
+          <span>{place.directory ?? current.profile.directory}</span>
         </button>
       )}
       {current?.profile &&
@@ -201,7 +202,7 @@ export function HostNotice({ environment }: { environment: EnvironmentChoice }) 
         }
       }}
     >
-      <summary>
+      <summary title={profile.account + ' · ' + profile.name}>
         {profile.account} · {profile.name}
       </summary>
       <p className={css.notice}>
