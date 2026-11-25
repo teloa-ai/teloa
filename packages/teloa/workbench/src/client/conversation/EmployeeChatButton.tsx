@@ -8,6 +8,13 @@ interface EmployeeTarget {
   project?: string | null
 }
 
+export const employeeDialoguePath = (team: string, employee: string) =>
+  '/api/teams/' +
+  encodeURIComponent(team) +
+  '/employees/' +
+  encodeURIComponent(employee) +
+  '/dialogues'
+
 export function useOpenEmployeeDialogue(session: string) {
   const write = useWorkbenchWrite(session, 'employee-dialogue')
   async function open(
@@ -17,14 +24,10 @@ export function useOpenEmployeeDialogue(session: string) {
       location.hash = 'conversation=' + id
     },
   ) {
-    const result = await write.send<{ id: string }>(
-      '/api/teams/' +
-        encodeURIComponent(team) +
-        '/employees/' +
-        encodeURIComponent(employee) +
-        '/dialogues',
-      { mode, ...(project ? { projectId: project } : {}) },
-    )
+    const result = await write.send<{ id: string }>(employeeDialoguePath(team, employee), {
+      mode,
+      ...(project ? { projectId: project } : {}),
+    })
     if (result) visit(result.id)
     return !!result
   }

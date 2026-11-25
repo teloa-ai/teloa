@@ -1,4 +1,5 @@
 import { EmployeeChatButton } from '../conversation/EmployeeChatButton.tsx'
+import { ProjectConversations } from './ProjectConversations.tsx'
 import { useState } from 'react'
 import clsx from 'clsx'
 import { ArrowLeft, CalendarDays, FolderKanban, Plus, RefreshCw } from 'lucide-react'
@@ -188,6 +189,13 @@ export default function ProjectsPage({
                   key={project.id}
                   project={project}
                   scope={scope}
+                  revision={revision}
+                  refresh={refresh}
+                />
+                <ProjectConversations
+                  key={'conversations:' + scope + ':' + project.id}
+                  project={project}
+                  owner={owner}
                   revision={revision}
                   refresh={refresh}
                 />

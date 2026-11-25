@@ -34,6 +34,7 @@ export async function authenticatedRun(
       team: string
       employee: string
       project: string | null
+      include_project_memory: boolean
       conversation: string
       message: string
       model: string
@@ -43,7 +44,7 @@ export async function authenticatedRun(
       sequence: string
     }>(
       `SELECT cmd.id AS token,n.public_key,v.owner_id AS owner,v.workspace_id AS workspace,n.node_id AS node,n.environment_id AS environment,e.team_id AS team,pinned.role,e.template->>'title' AS template_name,
-     e.id AS employee,d.project_id AS project,v.id AS conversation,m.id AS message,m.body,m.sequence,x.model_account_id AS model
+     e.id AS employee,d.project_id AS project,d.include_project_memory,v.id AS conversation,m.id AS message,m.body,m.sequence,x.model_account_id AS model
      FROM executions x JOIN employee_dialogue_roles pinned ON pinned.execution_id=x.id JOIN execution_commands cmd ON cmd.execution_id=x.id AND cmd.first_dispatch IS NOT NULL AND cmd.payload#>>'{action,kind}'='employeeDialogue'
      JOIN conversations v ON v.id=x.conversation_id JOIN employee_dialogues d ON d.conversation_id=v.id JOIN current_employee_profiles e ON e.id=d.employee_id
      JOIN node_bindings n ON n.node_id=x.node_id AND n.workspace_id=v.workspace_id AND n.owner_id=v.owner_id AND n.team_id=e.team_id AND n.revoked_at IS NULL
@@ -86,9 +87,10 @@ export async function serveInput(
       { kind: 'employee', id: run.employee },
       run.employee,
     )
-    const shared = project
-      ? await ctx.memories.context(c, owner, { kind: 'project', id: project.id }, run.employee)
-      : []
+    const shared =
+      project && run.include_project_memory
+        ? await ctx.memories.context(c, owner, { kind: 'project', id: project.id }, run.employee)
+        : []
     const basics = await ctx.profiles.forWork(c, owner)
     const materialAccess = (
       await c.query<{ digest: string; canEdit: boolean }>(

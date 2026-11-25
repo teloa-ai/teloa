@@ -1,9 +1,16 @@
 import { z } from 'zod'
 
 export const newConversationInput = z.strictObject({ requestId: z.uuid().optional() })
+export const ownerConversationTitle = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine((s) => !s.includes('\0'))
 export const conversationDirectoryQuery = z.strictObject({
   kind: z.enum(['all', 'assistant', 'employee']).default('all'),
   state: z.enum(['active', 'archived']).default('active'),
+  project: z.uuid().optional(),
   folder: z.union([z.uuid(), z.literal('unfiled')]).optional(),
   query: z
     .string()
@@ -31,6 +38,7 @@ export interface ConversationDirectoryItem {
   managementRevision: number
   archived: boolean
   isPrimary: boolean
+  includeProjectMemory?: boolean
   title: string | null
   updatedAt: string
   match: { messageId: string; snippet: string } | null
@@ -42,12 +50,7 @@ export const conversationManagementChange = z.strictObject({
   change: z.discriminatedUnion('kind', [
     z.strictObject({
       kind: z.literal('rename'),
-      title: z
-        .string()
-        .trim()
-        .min(1)
-        .max(200)
-        .refine((s) => !s.includes('\0')),
+      title: ownerConversationTitle,
     }),
     z.strictObject({ kind: z.literal('archive') }),
     z.strictObject({ kind: z.literal('restore') }),

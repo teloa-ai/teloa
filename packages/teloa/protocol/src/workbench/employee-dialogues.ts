@@ -1,12 +1,30 @@
 import { z } from 'zod'
 import { assignProjectTask } from '../projects/index.ts'
 import { environmentPath } from './environments.ts'
+import { ownerConversationTitle } from './conversation-directory.ts'
 
-export const openEmployeeDialogue = z.strictObject({
+// A lost create receipt is recovered in the originating browser tab. Only projectOptions goes to the platform.
+export const projectDialoguePreparation = z.strictObject({
   requestId: z.uuid(),
-  projectId: z.uuid().optional(),
-  mode: z.enum(['recent', 'new']).default('recent'),
+  employeeId: z.uuid(),
+  teamId: z.uuid(),
+  title: ownerConversationTitle,
+  description: z.string().min(1).max(8000),
+  includeMemory: z.boolean(),
+  memberLabel: z.string(),
 })
+export type ProjectDialoguePreparation = z.infer<typeof projectDialoguePreparation>
+
+export const openEmployeeDialogue = z
+  .strictObject({
+    requestId: z.uuid(),
+    projectId: z.uuid().optional(),
+    mode: z.enum(['recent', 'new']).default('recent'),
+    projectOptions: z
+      .strictObject({ title: ownerConversationTitle, includeMemory: z.boolean() })
+      .optional(),
+  })
+  .refine((input) => !input.projectOptions || (!!input.projectId && input.mode === 'new'))
 export type OpenEmployeeDialogue = z.infer<typeof openEmployeeDialogue>
 export interface DialogueEmployee {
   id: string

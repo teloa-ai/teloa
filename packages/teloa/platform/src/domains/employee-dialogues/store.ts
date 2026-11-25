@@ -85,7 +85,15 @@ export async function openDialogue(
   input: OpenEmployeeDialogue,
 ) {
   const project = input.projectId ?? null,
-    digest = sha256(canonicalJson([team, employee, project, input.mode]))
+    digest = sha256(
+      canonicalJson([
+        team,
+        employee,
+        project,
+        input.mode,
+        ...(input.projectOptions ? [input.projectOptions] : []),
+      ]),
+    )
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
     owner.workspace.id + ':employee-dialogue:' + input.requestId,
   ])
@@ -114,16 +122,16 @@ export async function openDialogue(
       )
     ).rows[0]?.id
   if (!id) {
-    await activeMember(c, owner, team, employee, project)
+    const current = await activeMember(c, owner, team, employee, project)
+    if (current.project?.state === 'completed') throw new HttpError(409, 'project_closed')
     id = randomUUID()
-    await c.query('INSERT INTO conversations(id,owner_id,workspace_id) VALUES($1,$2,$3)', [
-      id,
-      owner.userId,
-      owner.workspace.id,
-    ])
     await c.query(
-      'INSERT INTO employee_dialogues(conversation_id,employee_id,project_id)VALUES($1,$2,$3)',
-      [id, employee, project],
+      'INSERT INTO conversations(id,owner_id,workspace_id,owner_title) VALUES($1,$2,$3,$4)',
+      [id, owner.userId, owner.workspace.id, input.projectOptions?.title ?? null],
+    )
+    await c.query(
+      'INSERT INTO employee_dialogues(conversation_id,employee_id,project_id,include_project_memory)VALUES($1,$2,$3,$4)',
+      [id, employee, project, input.projectOptions?.includeMemory ?? true],
     )
     await appendWorkbenchChange(c, owner.workspace.id, { kind: 'conversationDirectoryChanged' })
   }

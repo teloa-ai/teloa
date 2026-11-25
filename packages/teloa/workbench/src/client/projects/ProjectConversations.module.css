@@ -1,0 +1,102 @@
+/* ProjectConversations styles from the original project runtime panel. */
+.conversations button {
+  font: inherit;
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 7px;
+  background: var(--teloa-surface);
+  color: var(--teloa-text);
+  cursor: pointer;
+}
+.conversations button:hover {
+  background: var(--teloa-subtle);
+}
+.conversations button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.conversations small {
+  color: var(--teloa-muted);
+}
+.conversations > header,
+.conversationRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.conversations {
+  margin: 20px 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--teloa-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.conversations h3,
+.conversations p {
+  margin: 0;
+}
+.conversationRow {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--teloa-border);
+}
+.conversationRow > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.conversationRow > div:first-child button {
+  text-align: left;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.conversations button:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}
+.workContext {
+  font-size: var(--teloa-font-caption);
+  color: var(--teloa-muted);
+  overflow-wrap: anywhere;
+}
+.workDescription {
+  min-height: 190px;
+  line-height: var(--teloa-leading-body);
+  max-height: 50vh;
+}
+.proposedTopic {
+  font-size: var(--teloa-font-caption);
+  color: var(--teloa-muted);
+}
+.conversations > header > h3 {
+  font-size: var(--teloa-font-section);
+  font-weight: var(--teloa-weight-heading);
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.conversations .conversationForm {
+  gap: 14px;
+}
+.conversationRow > div {
+  min-width: 0;
+}
+.conversationRow a {
+  color: var(--teloa-text);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.conversationRow a:hover {
+  text-decoration: underline;
+}
+.conversationRow a:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}

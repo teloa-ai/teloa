@@ -33,6 +33,7 @@ async function readDirectory(pool: Pool, owner: TeamScope, input: ConversationDi
       input.kind,
       input.folder ?? null,
       input.state,
+      ...(input.project ? [input.project] : []),
     ]),
   )
   const after = position(input.cursor, key)
@@ -46,12 +47,14 @@ async function readDirectory(pool: Pool, owner: TeamScope, input: ConversationDi
   const result = await pool.query<Match>(
     `WITH visible AS MATERIALIZED (
        SELECT c.id,filing.folder_id AS "folderId",c.is_primary_assistant AS "isPrimary",c.title,c.management_revision AS "managementRevision",(c.archived_at IS NOT NULL) AS archived,
+         d.include_project_memory AS "includeProjectMemory",
          CASE WHEN d.conversation_id IS NOT NULL THEN jsonb_build_object('id',person.id,'name',person.name,'avatarKey',person.avatar_key,'available',EXISTS(SELECT 1 FROM active_employee_dialogues live WHERE live.conversation_id=d.conversation_id),'teamId',person.team_id,'projectId',project.id,'projectTitle',project.title) END AS employee,
          date_trunc('milliseconds',coalesce(last.created_at,c.created_at)) AS "updatedAt"
        FROM conversation_directory_titles c LEFT JOIN dialogue_folder_entries filing ON filing.conversation_id=c.id
        LEFT JOIN employee_dialogues d ON d.conversation_id=c.id LEFT JOIN current_employee_profiles person ON person.id=d.employee_id LEFT JOIN projects project ON project.id=d.project_id
        LEFT JOIN LATERAL (SELECT created_at FROM conversation_messages WHERE conversation_id=c.id ORDER BY sequence DESC LIMIT 1) last ON true
-       WHERE c.owner_id=$1 AND c.workspace_id=$2 AND (c.archived_at IS NOT NULL)=$9 AND ($8::text IS NULL OR $8='unfiled' AND filing.folder_id IS NULL OR filing.folder_id::text=$8) AND ($7='all' OR ($7='employee')=(d.conversation_id IS NOT NULL))),
+       WHERE c.owner_id=$1 AND c.workspace_id=$2 AND (c.archived_at IS NOT NULL)=$9 AND ($8::text IS NULL OR $8='unfiled' AND filing.folder_id IS NULL OR filing.folder_id::text=$8) AND ($7='all' OR ($7='employee')=(d.conversation_id IS NOT NULL))
+         AND ($10::uuid IS NULL OR (project.id=$10 AND project.owner_id=c.owner_id AND project.workspace_id=c.workspace_id))),
      matched AS MATERIALIZED (
        SELECT v.*,CASE WHEN hit.id IS NOT NULL THEN jsonb_build_object('messageId',hit.id,'snippet',substring(hit.body FROM greatest(1,hit.pos-40) FOR 170)) END AS match
        FROM visible v LEFT JOIN LATERAL (
@@ -71,6 +74,7 @@ async function readDirectory(pool: Pool, owner: TeamScope, input: ConversationDi
       input.kind,
       input.folder ?? null,
       input.state === 'archived',
+      input.project ?? null,
     ],
   )
   const rows = result.rows.filter((row) => row.id)
@@ -82,6 +86,7 @@ async function readDirectory(pool: Pool, owner: TeamScope, input: ConversationDi
     archived: row.archived,
     isPrimary: row.isPrimary,
     title: row.title,
+    ...(input.project ? { includeProjectMemory: row.includeProjectMemory === true } : {}),
     updatedAt: row.updatedAt.toISOString(),
     match: row.match,
   }))

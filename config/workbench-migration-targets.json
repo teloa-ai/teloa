@@ -78,6 +78,8 @@
   "T01": ["projects/ProjectsPage.tsx", "projects/ProjectForm.tsx"],
   "T02": [
     "projects/ProjectsPage.tsx",
+    "projects/ProjectConversations.tsx",
+    "projects/ProjectMaterials.tsx",
     "projects/ProjectTasks.tsx",
     "conversation/EmployeeChatButton.tsx"
   ],

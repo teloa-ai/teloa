@@ -984,6 +984,7 @@ const migrations = [
   projectMaterialSchema,
   projectMaterialAccessSchema,
   projectMaterialSearchSchema,
+  `ALTER TABLE employee_dialogues ADD COLUMN include_project_memory boolean NOT NULL DEFAULT true;`,
 ]
 
 export const businessSchemaVersion = migrations.length
