@@ -252,8 +252,47 @@ test(
       ).status(),
       200,
     )
-    await page.goto(f.base + '/#market?type=all&q=' + encodeURIComponent('表计甲'))
-    await page.getByRole('link', { name: /远程仪表.*表计甲/u }).click()
+    const marketUrl = f.base + '/#market?type=all&q=' + encodeURIComponent('表计甲')
+    const publishedList = () =>
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/mcp-applications',
+      )
+    const [listResponse] = await Promise.all([publishedList(), page.goto(marketUrl)])
+    assert.equal(
+      listResponse.status(),
+      200,
+      'the workbench received its team application directory',
+    )
+    assert.ok(
+      (await listResponse.json()).items.some(
+        (item) => item.teamId === a.id && item.applicationId === app,
+      ),
+    )
+    const teamLink = page.getByRole('link', { name: /远程仪表.*表计甲/u })
+    await teamLink.waitFor()
+    assert.equal(
+      new URLSearchParams((await teamLink.getAttribute('href')).split('?')[1]).get(
+        'mcpApplication',
+      ),
+      app,
+    )
+    // A failed directory read must remain recoverable in the same filtered view.
+    await page.route(
+      '**/api/mcp-applications',
+      (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: 'synthetic_directory_unavailable' },
+        }),
+      { times: 1 },
+    )
+    await page.reload()
+    const error = page.getByRole('alert').filter({ hasText: 'synthetic_directory_unavailable' })
+    await error.waitFor()
+    assert.equal(await teamLink.count(), 0)
+    const [retried] = await Promise.all([publishedList(), error.getByRole('button').click()])
+    assert.equal(retried.status(), 200)
+    await teamLink.click()
     assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('q'), '表计甲')
     await page.getByRole('button', { name: '测试连接' }).click()
     await page.locator('li').getByText('Notes_Read', { exact: true }).waitFor()
