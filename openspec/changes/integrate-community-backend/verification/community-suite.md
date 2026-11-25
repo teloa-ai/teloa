@@ -134,3 +134,22 @@ Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和�
 ## `1832f055` 的完整回归
 
 固定该提交并接入 Android Chrome、本机 SenseVoice 模型与合成录音后，`pnpm test:community` 完成 263 项，262 项通过、1 项失败，跳过 0，耗时 26 分 25 秒。上次的群聊附件与采集进度均通过。此次失败发生在英文工作台，Firefox 等待已按下并移位的悬浮助手打开小窗时超时。同一版本单独复现后，测试已改用浏览器收到的原生按下事件核对实际控件，再改变布局并松开。修正后小窗与群聊浏览器用例 5/5 通过，十种语言的小窗用例再次独立运行通过。[悬浮助手按压与回执](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md)
+
+## `bd2d60c3` 的社区回归
+
+固定该提交运行社区回归，264 项中通过 263 项，失败 1 项，跳过 0 项，耗时 24 分 32 秒。此前失败的英文助手小窗通过。本轮 Firefox 在业务台账打开「已处理历史」时超时。随后在原工作台重现了切换团队留下重复控件，以及指针按下后页面改变宽度、点击未生效的情况。修订后在同样位置实际按下、移位和松开，能看到本团队的原修改记录。[业务台账历史](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#在业务台账切换团队并打开修改历史)
+
+## `3ffd06b2` 的完整回归和干净安装
+
+在独立工作树运行 `pnpm test:community`，267/267 通过，失败、取消和跳过均为 0，耗时 29 分 59.945 秒。实际接入了 Android Chrome 和本机语音模型。上一轮失败的台账历史操作通过，团队归档后收尾、定稿后的复核、定稿自动发布及跨团队群的私人侧聊也均通过。此数字对应本节固定的代码版本。
+
+从该提交的 Git 归档安装冻结依赖，构建平台、Worker、Node 三个发行镜像。本机 pnpm 和本机 Compose 两种正式安装均通过，跳过 0 项。另从空缓存、空团队、关闭外网的部署打开随附包，实际取得 3 条虚构示例记录；另建的正式团队有 0 条记录、0 个账号绑定，浏览器外部请求为 0。
+
+第一次启动断网用例时遗漏了镜像参数，Compose 查找默认标签时失败，尚未启动产品。该脚本从命令行接受三种镜像标签。在相同归档用下面的命令复跑，得到上述结果。[断网开箱入口](../../../../tests/community/example/release.mjs)
+
+```sh
+node tests/community/example/release.mjs \
+  --platform teloa-platform:accept-3ffd06b2 \
+  --node teloa-node:accept-3ffd06b2 \
+  --worker teloa-worker:accept-3ffd06b2
+```
