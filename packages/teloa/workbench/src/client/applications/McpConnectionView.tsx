@@ -4,6 +4,7 @@ import type { McpInventoryView, McpObservedTool, McpProbeFailure } from '@teloa/
 import { useI18n } from '../i18n/provider.tsx'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
@@ -93,6 +94,7 @@ export function McpConnectionView({
   const { t, locale } = useI18n(),
     [revision, setRevision] = useState(0)
   const [settings, setSettings] = useState(false)
+  const mouse = useMousePress()
   const live = useMcpRevision(owner, team, app)
   const path = mcpToolsPath(team, app),
     read = useBusinessRead<McpInventoryView>(path, revision + live, true)
@@ -183,6 +185,7 @@ export function McpConnectionView({
                 className={css.btn}
                 type="button"
                 aria-expanded={settings}
+                {...mouse}
                 onClick={() => setSettings(!settings)}
               >
                 {t('mcp.setup.configure')}
@@ -190,6 +193,7 @@ export function McpConnectionView({
               <button
                 className={css.btn + ' ' + css.btnPrimary}
                 type="button"
+                {...mouse}
                 disabled={
                   write.busy || waiting || !row.online || !row.supported || !row.connectionId
                 }

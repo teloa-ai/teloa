@@ -223,6 +223,16 @@ test(
     await dialog.getByRole('button', { name: '取消预览' }).click()
     await dialog.getByRole('button', { name: '断开连接' }).click()
     await dialog.getByText(new RegExp(target.names.lookup)).last().waitFor()
+    // Deliver the cleared inventory exactly between the press and release of the settings control.
+    const inventoryRequested = Promise.withResolvers(),
+      returnInventory = Promise.withResolvers()
+    const holdInventory = async (route) => {
+      inventoryRequested.resolve()
+      await returnInventory.promise
+      await route.continue().catch(() => {})
+    }
+    t.after(() => returnInventory.resolve())
+    await page.route(f.base + catalog, holdInventory)
     assert.match(await dialog.innerText(), /变更后将收回这些员工授权/)
     await dialog.getByRole('button', { name: '确认连接变更' }).click()
     const disconnected = await until(
@@ -248,7 +258,25 @@ test(
         .status,
       404,
     )
-    await configure()
+    await inventoryRequested.promise
+    const collapsed = dialog.locator('button[aria-expanded=false]').filter({ hasText: '设置连接' })
+    await collapsed.scrollIntoViewIfNeeded()
+    const box = await collapsed.boundingBox()
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await page.mouse.move(point.x, point.y)
+    await page.mouse.down()
+    returnInventory.resolve()
+    await dialog.getByText('Append.Note', { exact: true }).waitFor({ state: 'hidden' })
+    await page.waitForFunction(
+      ({ x, y }) =>
+        !globalThis.document
+          .elementFromPoint(x, y)
+          ?.closest('button')
+          ?.textContent.includes('设置连接'),
+      point,
+    )
+    await page.mouse.up()
+    await page.unroute(f.base + catalog, holdInventory)
     await dialog.getByLabel('配置团队连接', { exact: true }).selectOption('existing')
     await dialog.getByLabel('选择已有连接', { exact: true }).selectOption(saved.current.id)
     await dialog.getByRole('button', { name: '核对连接变更' }).click()
