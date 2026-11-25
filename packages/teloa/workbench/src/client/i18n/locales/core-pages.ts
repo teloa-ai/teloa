@@ -38,6 +38,7 @@ import { WORKSPACE_MODEL_ROWS } from './workspace-models.ts'
 import { WORKING_FILE_ROWS } from './working-files.ts'
 import { DOCUMENT_ZOOM_ROWS } from './document-zoom.ts'
 import { IMAGE_PREVIEW_ROWS } from './image-preview.ts'
+import { HTML_PREVIEW_ROWS } from './html-preview.ts'
 import { PDF_PREVIEW_ROWS } from './pdf-preview.ts'
 import { SPREADSHEET_PREVIEW_ROWS } from './spreadsheet-preview.ts'
 import { SIDE_CHAT_ROWS } from './side-chats.ts'
@@ -2364,6 +2365,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...WORKING_FILE_ROWS,
   ...DOCUMENT_ZOOM_ROWS,
   ...IMAGE_PREVIEW_ROWS,
+  ...HTML_PREVIEW_ROWS,
   ...PDF_PREVIEW_ROWS,
   ...SPREADSHEET_PREVIEW_ROWS,
   ...SIDE_CHAT_ROWS,

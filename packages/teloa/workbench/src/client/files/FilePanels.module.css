@@ -92,6 +92,7 @@
   min-height: 0;
   flex: 1;
 }
+.preview[data-html-file],
 .preview[data-image-file],
 .preview[data-pdf-file],
 .preview[data-spreadsheet-file] {

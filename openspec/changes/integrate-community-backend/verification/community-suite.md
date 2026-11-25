@@ -209,3 +209,7 @@ node tests/community/example/release.mjs \
 ## 四项团队与协作行为联验
 
 2026-11-25，在 `2ac03e8d` 的工作台和平台上串行运行下列四个文件，6/6 通过，耗时 1 分 18 秒。测试覆盖归档时停止接新工作并允许已接工作收尾、定稿后另建复核并保留第一次验收、只按已启用规则自动发布定稿，以及从群消息发起私人侧聊后只带回本人明确提交的片段。[团队归档](../../../../tests/community/team-archive.test.mjs) · [定稿后复核](../../../../tests/community/final-report-review.test.mjs) · [项目成果发布](../../../../tests/community/project-publication-rules.test.mjs) · [群消息侧聊](../../../../tests/community/group-side-chat.test.mjs)
+
+## `b01e134d` 的社区回归
+
+干净工作树运行 `pnpm test:community`，286 项中 285 项通过，1 项失败，取消和跳过均为 0，耗时 25 分 1 秒。草稿原图用例通过。唯一失败发生在员工资料用例，编辑入口移动后没有显示团队选择框。`439a2d82` 修复了原点击与等待读取时的取消，用员工、两支团队和两个版本复验。[资料编辑复验](../../migrate-workbench-interface/evidence/material-library.md#编辑资料时选择团队版本) · [同一提交的两种正式安装](release-versions.md)

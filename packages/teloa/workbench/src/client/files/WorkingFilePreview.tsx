@@ -23,8 +23,9 @@ const PdfBody = lazy(async () => ({ default: (await import('./pdf/PdfBody.tsx'))
 const ExcelBody = lazy(async () => ({ default: (await import('./excel/ExcelBody.tsx')).ExcelBody }))
 
 const ImageBody = lazy(async () => ({ default: (await import('./image/ImageBody.tsx')).ImageBody }))
+const HtmlBody = lazy(async () => ({ default: (await import('./html/HtmlBody.tsx')).HtmlBody }))
 
-type FileViewer = 'image' | 'spreadsheet' | 'markdown' | 'code' | 'text'
+type FileViewer = 'html' | 'image' | 'spreadsheet' | 'markdown' | 'code' | 'text'
 export interface FileDisplay {
   viewer: FileViewer | null
   wrap: boolean
@@ -86,7 +87,10 @@ export function WorkingFilePreview({
   const spreadsheet = excelFormat(file.title)
   const imageType =
     imageMediaType(file.title) ?? (result?.kind === 'image' ? result.mime : undefined)
-  const documentViewer = spreadsheet ? 'spreadsheet' : imageType ? 'image' : undefined
+  let documentViewer: FileViewer | undefined
+  if (spreadsheet) documentViewer = 'spreadsheet'
+  else if (imageType) documentViewer = 'image'
+  else if (/\.html?$/i.test(file.title)) documentViewer = 'html'
   const textViewers: FileViewer[] =
     language === 'markdown' ? ['markdown', 'code', 'text'] : language ? ['code', 'text'] : ['text']
   const offersText = result?.kind === 'text' && (!imageType || imageType === 'image/svg+xml')
@@ -97,6 +101,8 @@ export function WorkingFilePreview({
     file.display.viewer && viewers.includes(file.display.viewer) ? file.display.viewer : viewers[0]!
   const label = (value: FileViewer) => {
     switch (value) {
+      case 'html':
+        return 'HTML'
       case 'image':
         return t('workingImage.title')
       case 'spreadsheet':
@@ -115,6 +121,7 @@ export function WorkingFilePreview({
       data-file-preview={file.path}
       data-pdf-file={pdf || undefined}
       data-image-file={(!pdf && viewer === 'image') || undefined}
+      data-html-file={(!pdf && viewer === 'html') || undefined}
       data-spreadsheet-file={(!pdf && viewer === 'spreadsheet') || undefined}
       data-file-wrap={file.display.wrap}
     >
@@ -217,6 +224,16 @@ export function WorkingFilePreview({
               </div>
             ) : (
               <p>{t('workingPdf.unsupported')}</p>
+            )
+          ) : viewer === 'html' ? (
+            loaded.complete ? (
+              <div className={css.documentBody}>
+                <Suspense fallback={<p role="status">{t('workingFile.loading')}</p>}>
+                  <HtmlBody data={loaded.bytes} />
+                </Suspense>
+              </div>
+            ) : (
+              <p>{t('workingHtml.unsupported')}</p>
             )
           ) : viewer === 'image' && imageType ? (
             loaded.complete ? (

@@ -65,6 +65,7 @@
     "files/CodeBody.tsx",
     "files/pdf/PdfBody.tsx",
     "files/image/ImageBody.tsx",
+    "files/html/HtmlBody.tsx",
     "files/excel/ExcelBody.tsx",
     "files/excel/worker.ts",
     "terminals/TerminalBody.tsx"
