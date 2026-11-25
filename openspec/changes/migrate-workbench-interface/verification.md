@@ -1,6 +1,6 @@
 # 规划核对记录
 
-[按页查实际验收](evidence/source-inventory.md#按页查实际验收)可按 53 个原页面编号找到对应的操作、界面对照和回执。
+[按页查实际验收](evidence/source-inventory.md#按页查实际验收)可按 53 个原页面编号找到对应的操作、界面对照和回执。B06 的图片、CSV 和群消息见[看板分享](evidence/dashboard-sharing.md)。
 
 ## 市场、员工和凭据设置接入 · 2026-11-22
 

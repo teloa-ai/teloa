@@ -183,6 +183,12 @@
   ],
   "B05": ["resource-drafts/TeamAuthoring.tsx", "presentation/TeamPresentation.tsx"],
   "B06": [
+    "business/BusinessDashboardShare.tsx",
+    "business/BusinessDashboardShare.module.css",
+    "business/DashboardShareGroup.tsx",
+    "business/dashboard-share-api.ts",
+    "business/dashboard-share-files.ts",
+    "business/dashboard-share-image.ts",
     "IndustryExport.tsx",
     "TeamMarket.tsx",
     {

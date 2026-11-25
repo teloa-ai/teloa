@@ -9,7 +9,7 @@ import type { TeamScope } from '../teams/index.ts'
 import { attachGroupFiles, messageFiles, withdrawnFiles } from './group-files.ts'
 import { messageReactions } from './reactions.ts'
 import { attachPublishedArtifacts, messagePublishedArtifacts } from './published-artifacts.ts'
-import { groupRecord, requireGroupView, visibleGroups } from './access.ts'
+import { groupContainsTeam, groupRecord, requireGroupView, visibleGroups } from './access.ts'
 
 export async function postMessage(
   ctx: Context,
@@ -18,13 +18,14 @@ export async function postMessage(
   group: string,
   input: GroupPost,
 ) {
-  await groupRecord(client, owner, group, true)
+  const audience = await groupRecord(client, owner, group, true)
   const digest = sha256(
     canonicalJson({
       requestId: input.requestId,
       body: input.body,
       attachments: input.attachments,
       ...(input.publishedArtifacts?.length ? { publishedArtifacts: input.publishedArtifacts } : {}),
+      ...(input.reviewedAudience ? { reviewedAudience: input.reviewedAudience } : {}),
       ...(input.files?.length ? { files: input.files } : {}),
       ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
     }),
@@ -38,6 +39,16 @@ export async function postMessage(
   if (prior) {
     if (prior.input_digest !== digest) throw new HttpError(409, 'group_request_changed')
     return { id: prior.id, position: prior.position }
+  }
+  if (input.reviewedAudience) {
+    if (input.reviewedAudience.revision !== audience.revision)
+      throw new HttpError(409, 'group_changed')
+    const current = await client.query(
+      'SELECT 1 FROM discussion_groups g WHERE g.id=$1 AND g.workspace_id=$2 AND ' +
+        groupContainsTeam,
+      [group, owner.workspace.id, input.reviewedAudience.teamId],
+    )
+    if (!current.rowCount) throw new HttpError(409, 'group_changed')
   }
   if (input.replyToMessageId) {
     const source = await client.query(

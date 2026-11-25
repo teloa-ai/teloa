@@ -10,7 +10,8 @@ import {
   type GroupSummary,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
-import { groupColumns, participants } from './access.ts'
+import { requireFormalTeam } from '../teams/index.ts'
+import { groupColumns, groupContainsTeam, groupRecord, participants } from './access.ts'
 import { createGroup, changeGroup, groupDetail } from './members.ts'
 import { groupHistory, postMessage, groupAttachment, withdrawAttachment } from './messages.ts'
 import { changeOwnerReaction } from './reactions.ts'
@@ -45,15 +46,23 @@ export const groupsPlugin = {
       messages = group + '/messages',
       file = group + '/attachments/:attachment',
       refs = group + '/task-references'
-    ctx.http.route(ctx, 'GET', list, async ({ request }) => {
+    ctx.http.route(ctx, 'GET', list, async ({ request, url }) => {
       const owner = await ctx.identity.require(request)
-      const { rows } = await ctx.database.pool.query<GroupSummary>(
-        'SELECT ' +
-          groupColumns +
-          ',filing.folder_id AS "folderId" FROM discussion_groups g LEFT JOIN dialogue_folder_entries filing ON filing.group_id=g.id WHERE g.workspace_id=$1 AND g.owner_id=$2 ORDER BY g.name,g.id',
-        [owner.workspace.id, owner.userId],
-      )
-      return { groups: rows }
+      const team = url.searchParams.get('team')
+      return ctx.database.transaction(async (client) => {
+        if (team !== null) await requireFormalTeam(client, owner, team)
+        const { rows } = await client.query<GroupSummary>(
+          'SELECT ' +
+            groupColumns +
+            ',filing.folder_id AS "folderId" FROM discussion_groups g LEFT JOIN dialogue_folder_entries filing ON filing.group_id=g.id WHERE g.workspace_id=$1 AND g.owner_id=$2' +
+            (team === null ? '' : ' AND ' + groupContainsTeam) +
+            ' ORDER BY g.name,g.id',
+          team === null
+            ? [owner.workspace.id, owner.userId]
+            : [owner.workspace.id, owner.userId, team],
+        )
+        return { groups: rows }
+      })
     })
     ctx.http.route(ctx, 'GET', list + '/participants', async ({ request }) => {
       const owner = await ctx.identity.require(request)
@@ -81,6 +90,24 @@ export const groupsPlugin = {
       if (!input.success) throw new HttpError(400, 'invalid_group_history_query')
       return ctx.database.transaction((c) => groupHistory(c, owner, params.group!, input.data))
     })
+    ctx.http.route(
+      ctx,
+      'GET',
+      group + '/message-requests/:id',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.search) throw new HttpError(422, 'invalid_group_actor')
+        return ctx.database.transaction(async (client) => {
+          await groupRecord(client, owner, params.group!)
+          const { rows } = await client.query<{ id: string; position: string }>(
+            'SELECT id,position::text FROM discussion_messages WHERE group_id=$1 AND request_id::text=$2 AND author_id=$3 AND employee_id IS NULL',
+            [params.group, params.id, owner.userId],
+          )
+          if (!rows[0]) throw new HttpError(404, 'group_message_receipt_not_found')
+          return rows[0]
+        })
+      },
+    )
     ctx.http.route(ctx, 'POST', messages, async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
       if (url.search) throw new HttpError(422, 'invalid_group_actor')

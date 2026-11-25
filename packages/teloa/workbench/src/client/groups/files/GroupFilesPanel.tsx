@@ -27,7 +27,7 @@ export function GroupFilesPanel({
   members: () => void
 }) {
   const { t, number } = useI18n()
-  const read = useBusinessRead<{ files: SharedGroupFile[] }>(root + '/files', revision)
+  const read = useBusinessRead<{ files: SharedGroupFile[] }>(root + '/files', revision, true)
   const [query, setQuery] = useState(''),
     [target, setTarget] = useState<SharedGroupFile | null>(null)
   const write = useWorkbenchWrite(scope, 'group')

@@ -318,3 +318,11 @@ node tests/community/example/release.mjs \
 冻结版 `15562a6a` 的员工交接和手机资料目录用例分别在 Testcontainers 首次查 Docker 端口时遇到 `No host port found for host IP`。两项当时均未进入平台业务操作。测试现在给每个数据库独立命名，只在该错误下清理本次容器及其临时卷，最多重新启动两次。其他启动错误按原样返回。实际启动一个临时 PostgreSQL 后注入同一错误，已确认原容器被移除，新数据库通过 `pg_isready`。
 
 2026-11-25，员工退役和交接、手机资料目录及容器清理等三份文件联跑 9/9 通过，用时 3 分 27 秒。[专用数据库夹具](../../../../tests/community/database-fixture.mjs) · [清理和重试范围](../../../../tests/community/fixture-cleanup.test.mjs)
+
+## `15562a6a` 的完整回归
+
+冻结安装后执行 `pnpm test:community`，325 项中通过 322 项，失败 3 项，取消和跳过均为 0，用时 35 分 32 秒。员工更正用例过早读取第二次请求，修订为等待原接口响应，见 `8fb66ed2`。员工退役和手机资料目录在测试数据库分配端口时停止，夹具修订为 `ab38e127`。[原决定回执](../../migrate-workbench-interface/evidence/record-change-review.md) · [数据库启动与清理](#测试数据库的端口映射)
+
+## `1e49a060` 的发行组合
+
+从签署提交的干净源码构建平台、Worker 和 Node 镜像。全新数据目录的 pnpm 与 Compose 两种启动验收 2/2 通过，用时 2 分 38 秒。两个部署均使用 PostgreSQL 16.15、业务结构 103、Node 日志结构 3、Temporal Server 1.32.2 和 DSH 0.2.1-rc.2。断网首次使用在只允许内部通信的网络上读取到三条示例记录，另建正式团队后记录和真实连接均为零，浏览器访问外部地址零次。[发行组合验收](release-versions.md)

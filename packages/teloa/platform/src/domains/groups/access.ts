@@ -5,6 +5,12 @@ import type { TeamScope } from '../teams/index.ts'
 
 export const groupColumns =
   'g.id,g.name,g.history_visible AS "historyVisible",g.coordinator_id AS "coordinatorId",g.revision'
+// Both the target picker and the send transaction check the team's current participants.
+export const groupContainsTeam = `EXISTS (SELECT 1 FROM discussion_members member
+ JOIN team_employees employee ON employee.id=member.employee_id
+ JOIN visible_teams team ON team.id=employee.team_id AND team.workspace_id=g.workspace_id
+ WHERE member.group_id=g.id AND member.active AND employee.status<>'retired'
+ AND employee.retirement_request IS NULL AND NOT team.is_example AND team.id=$3::uuid)`
 export const participantColumns = 'e.id,e.name,t.id AS "teamId",t.name AS "teamName"'
 
 // A member's cursor is the last committed message position at their most recent admission.

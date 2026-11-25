@@ -10,20 +10,20 @@ import { teamRequest, TeamRequestError } from '../../teams-client.ts'
 
 import { groupDraft, replace, subscribe, type DraftItem, type Entry } from './state.ts'
 
-async function transfer(
+export async function transferGroupFile(
   group: string,
-  item: DraftItem,
+  file: File,
+  requestId: string | ((digest: string) => string),
   expectedRevision: number,
   signal: AbortSignal,
 ) {
-  const root = '/api/groups/' + group + '/file-uploads',
-    file = item.file!
+  const root = '/api/groups/' + group + '/file-uploads'
   const digest = await fingerprint(file, signal)
   const reserved = await teamRequest<GroupFileReceipt>(
     root,
     'POST',
     {
-      requestId: item.key,
+      requestId: typeof requestId === 'string' ? requestId : requestId(digest),
       name: file.name,
       mediaType: file.type,
       bytes: file.size,
@@ -55,7 +55,7 @@ async function upload(entry: Entry, group: string, item: DraftItem, revision: nu
   const controller = new AbortController()
   entry.uploads.set(item.key, controller)
   try {
-    const fileId = await transfer(group, item, revision, controller.signal)
+    const fileId = await transferGroupFile(group, item.file!, item.key, revision, controller.signal)
     if (!controller.signal.aborted)
       replace(
         entry,

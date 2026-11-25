@@ -6,6 +6,7 @@ import {
   type PresentationSettings,
   type TeamResource,
   type BusinessViewPage,
+  type BusinessDashboardPage,
   type BusinessMeasureValue,
   type BusinessTimeWindow,
 } from '@teloa/protocol'
@@ -17,6 +18,7 @@ import { recordScopePredicate as scopePredicate } from '../record-visibility/ind
 import { timeRequest, timeWindow, viewTimeSql } from './time-range.ts'
 import { viewGroups, type GroupTotals } from './groups.ts'
 import { measureValuesSql } from './measures.ts'
+import { captureDashboard } from './dashboard-share.ts'
 
 type Options = {
   groupKey: string | null
@@ -125,7 +127,7 @@ async function coverage(
   employee: string | null,
   through: string,
   window: BusinessTimeWindow | null,
-) {
+): Promise<BusinessViewPage['coverage']> {
   const sql =
     `SELECT r.source_id AS id,r.last_error AS "lastError",history.last_success AS "lastSuccess",
      CASE WHEN $5::timestamptz IS NULL THEN history.periods IS NOT NULL
@@ -154,6 +156,7 @@ async function coverage(
       lastError: string | null
       covered: boolean
       gap: boolean
+      periods: { from: string; to: string }[]
     }>(sql, [team, type, employee, through, window?.from ?? null, window?.to ?? null])
   ).rows
   const state = !sources.length
@@ -163,7 +166,10 @@ async function coverage(
       : sources.some((s) => !s.covered || !s.lastSuccess)
         ? 'unknown'
         : 'covered'
-  return { state, sources }
+  return {
+    state,
+    sources: sources.map((s) => ({ ...s, lastSuccess: s.lastSuccess?.toISOString() ?? null })),
+  }
 }
 export class BusinessViews {
   private readonly ctx: Context
@@ -327,9 +333,15 @@ export class BusinessViews {
     const row = result.rows[0]!,
       knownCount = Number(row.count),
       rows = row.items.slice(0, input.limit).map((r) => ({
-        ...r,
+        recordId: r.recordId,
+        recordVersionId: r.recordVersionId,
+        factId: r.factId,
+        sourceId: r.sourceId,
+        externalId: r.externalId,
+        position: r.position,
+        ...(r.work ? { work: r.work } : {}),
         fields: Object.fromEntries(
-          view.columns.filter((k) => Object.hasOwn(r.fields, k)).map((k) => [k, r.fields[k]]),
+          view.columns.filter((k) => Object.hasOwn(r.fields, k)).map((k) => [k, r.fields[k]!]),
         ),
       }))
     const incomplete =
@@ -396,6 +408,7 @@ export class BusinessViews {
     id: string,
     input: Options,
     kind: 'business-view' | 'record-type' | 'dashboard',
+    shareProof?: string,
   ) {
     return this.ctx.database.transaction(async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
@@ -415,7 +428,7 @@ export class BusinessViews {
         throw new HttpError(400, 'invalid_dashboard_time_range')
       const selected = input.range ?? definition?.default ?? 'all'
       const window = timeWindow(selected, at)
-      const cards = []
+      const cards: BusinessDashboardPage['cards'] = []
       for (const card of configuredCards) {
         const target = resolved(resources, item.resource, card.view)
         if (!target) throw new HttpError(409, 'dashboard_view_missing')
@@ -446,14 +459,46 @@ export class BusinessViews {
           view,
         })
       }
-      return {
+      const board: BusinessDashboardPage = {
         id: item.id,
+        version: item.resource.version,
+        presentationRevision: item.settingsRevision,
         versionId: item.versionId,
         title: item.resource.title,
         through,
         cards,
         ...(definition ? { timeRange: { options: definition.options, selected, at } } : {}),
       }
+      if (shareProof === undefined) return board
+      return captureDashboard(
+        team,
+        input.employee,
+        at,
+        board,
+        shareProof,
+        async (index, before) => {
+          const target = resources.find((r) => r.id === cards[index]!.view.viewId)
+          if (!target || target.resource.kind !== 'business-view')
+            throw new HttpError(409, 'dashboard_view_missing')
+          const recordType = resolved(
+            resources,
+            target.resource,
+            target.resource.definition.recordType,
+          )
+          if (recordType?.resource.kind !== 'record-type')
+            throw new HttpError(409, 'view_record_type_missing')
+          const page = await this.read(
+            client,
+            team,
+            resources,
+            target,
+            { ...input, limit: 32, before },
+            through,
+            window,
+          )
+          return { typeId: recordType.id, page }
+        },
+      )
     })
   }
 }
@@ -467,6 +512,25 @@ export const viewsPlugin = {
   apply(ctx: Context) {
     const views = new BusinessViews(ctx)
     ctx.set('businessViews', views)
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/teams/:team/dashboards/:id/share',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request),
+          input = options(url)
+        const proof = url.searchParams.get('boardDigest')
+        if (
+          !proof ||
+          !/^[a-f0-9]{64}$/.test(proof) ||
+          !input.through ||
+          !input.at ||
+          input.before !== null
+        )
+          throw new HttpError(422, 'invalid_dashboard_share')
+        return views.query(owner, params.team!, params.id!, input, 'dashboard', proof)
+      },
+    )
     for (const [path, kind] of [
       ['views', 'business-view'],
       ['record-types', 'record-type'],

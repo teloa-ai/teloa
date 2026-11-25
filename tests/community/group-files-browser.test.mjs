@@ -157,6 +157,12 @@ test(
     await second.locator('header').getByRole('button', { name: '资料', exact: true }).last().click()
     const shelf = second.getByRole('dialog', { name: '资料', exact: true })
     await shelf.getByRole('button', { name: '资料操作：' + local.name }).click()
+    const refreshed = second.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === root + '/files' && r.request().method() === 'GET' && r.ok(),
+    )
+    await f.json('POST', root + '/messages', { requestId: randomUUID(), body: '核对同一份群资料' })
+    await refreshed
     await shelf.getByRole('menuitem', { name: '撤回附件' }).click()
     const confirm = second.getByRole('dialog', { name: '撤回附件' })
     await confirm.getByRole('button', { name: '撤回附件', exact: true }).click()

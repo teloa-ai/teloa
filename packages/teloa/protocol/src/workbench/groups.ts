@@ -51,6 +51,9 @@ export const groupPost = z
       .trim()
       .max(16000)
       .refine((value) => !value.includes('\0')),
+    reviewedAudience: z
+      .strictObject({ teamId: z.uuid(), revision: z.int().nonnegative() })
+      .optional(),
     replyToMessageId: z.uuid().optional(),
     attachments: z.array(materialRef).max(12).default([]),
     publishedArtifacts: z

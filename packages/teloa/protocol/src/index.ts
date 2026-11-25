@@ -191,6 +191,11 @@ export {
   type EvidenceSubmission,
 } from './records/access.ts'
 export { businessDashboardPage } from './records/workbench.ts'
+export {
+  dashboardShareSnapshot,
+  dashboardShareLimits,
+  type DashboardShareSnapshot,
+} from './records/dashboard-share.ts'
 export type {
   BusinessViewRow,
   BusinessViewPage,

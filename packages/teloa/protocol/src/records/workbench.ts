@@ -94,6 +94,8 @@ export type BusinessViewPage = z.infer<typeof viewPage>
 
 export const businessDashboardPage = z.object({
   id: z.uuid(),
+  version: z.string().min(1),
+  presentationRevision: count,
   title: z.string(),
   versionId: z.uuid(),
   through: z.string(),

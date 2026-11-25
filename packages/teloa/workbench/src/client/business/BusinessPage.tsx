@@ -361,6 +361,7 @@ export default function BusinessPage({
                 />
               ) : (
                 <BusinessDashboard
+                  scope={owner.sessionId + ':' + owner.workspace.id}
                   team={displayedTeam!}
                   route={route}
                   revision={displayRevision}

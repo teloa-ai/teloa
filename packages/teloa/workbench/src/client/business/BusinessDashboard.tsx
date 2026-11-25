@@ -13,6 +13,7 @@ import { businessLink, navigate } from './route.ts'
 import { valueText } from './record-value.ts'
 import { BusinessTypedViewWidget } from './BusinessTypedViewWidget.tsx'
 import { BusinessMeasure } from './BusinessMeasure.tsx'
+import { BusinessDashboardShareButton } from './BusinessDashboardShare.tsx'
 import base from './BusinessPage.module.css'
 import css from './BusinessDashboardPage.module.css'
 import taskCss from '../work/TaskPage.module.css'
@@ -123,11 +124,13 @@ function RangeSelector({
 }
 export function BusinessDashboard({
   team,
+  scope,
   route,
   revision,
   refresh,
 }: {
   team: TeamDetail
+  scope: string
   route: URLSearchParams
   revision: number
   refresh: () => void
@@ -135,18 +138,14 @@ export function BusinessDashboard({
   const { t, number } = useI18n()
   const id = route.get('board'),
     items = team.resources.filter((r) => r.resource.kind === 'dashboard')
-  const query = useBusinessRead<BusinessDashboardPage>(
-    id
-      ? scopePath('/api/teams/' + team.id + '/dashboards/' + id, route.get('employee'), {
-          range: route.get('range'),
-          rangeAt: route.get('rangeAt'),
-          through: route.get('through'),
-        })
-      : null,
-    revision,
-    false,
-    businessDashboardPage,
-  )
+  const path = id
+    ? scopePath('/api/teams/' + team.id + '/dashboards/' + id, route.get('employee'), {
+        range: route.get('range'),
+        rangeAt: route.get('rangeAt'),
+        through: route.get('through'),
+      })
+    : null
+  const query = useBusinessRead<BusinessDashboardPage>(path, revision, false, businessDashboardPage)
   const boardElement = useRef<HTMLElement>(null)
   const restore = useRef<{ board: string; range: BusinessTimeRange; control: 'radio' | 'select' }>()
   useLayoutEffect(() => {
@@ -268,6 +267,16 @@ export function BusinessDashboard({
             />
           )}
           {backButton}
+          <BusinessDashboardShareButton
+            key={team.id + ':' + page.id + ':' + route.get('employee')}
+            page={page}
+            path={path!}
+            team={team.id}
+            name={team.name}
+            employee={route.get('employee')}
+            scope={scope}
+            renderPreview={(board) => <DashboardGrid page={board} team={team.id} route={route} />}
+          />
           <button
             type="button"
             aria-label={t('business.dashboards.refresh')}
@@ -281,144 +290,159 @@ export function BusinessDashboard({
           </button>
         </div>
       </header>
-      <div className={css.grid}>
-        {page.cards.map((card, i) => {
-          const snapshot = {
-            team: team.id,
-            view: card.view.viewId,
-            through: page.through,
-            viewRevision: String(card.view.viewRevision),
-            typeRevision: String(card.view.typeRevision),
-            before: null,
-            group: null,
-            range: page.timeRange?.selected ?? null,
-            rangeAt: page.timeRange?.at ?? null,
-          }
-          const open = () => navigate(route, snapshot)
-          const cellText = (row: BusinessViewPage['rows'][number], column: string) => {
-            const value = row.fields[column]
-            if (!Object.hasOwn(card.view.referenceColumns ?? {}, column)) return valueText(value)
-            const count = Array.isArray(value) ? value.length : value ? 1 : 0
-            return count ? t('business.records.reference.selected') + ' · ' + number(count) : '—'
-          }
-          const recordLink = (row: BusinessViewPage['rows'][number]) =>
-            businessLink(route, {
-              ...snapshot,
-              record: row.recordId,
-              version: row.recordVersionId,
-              fact: row.factId,
-            })
-          const cell = card.layout
-          const style = {
-            '--widget-column': cell ? cell.x + 1 + ' / span ' + cell.w : 'span 4',
-            '--widget-row': cell ? cell.y + 1 + ' / span ' + cell.h : 'span 1',
-          } as CSSProperties
-          return (
-            <article className={css.widget} style={style} data-widget={card.view.viewId} key={i}>
-              <div className={css.widgetTitle}>
-                <h3>{card.title}</h3>
-                <button type="button" onClick={open}>
-                  {t('business.dashboards.drilldown.open')}
-                  <ArrowUpRight size={13} aria-hidden />
-                </button>
-              </div>
-              {card.timeBound === false && (
-                <p className={css.note} data-range-unbound>
-                  {t('business.dashboards.range.unbound')}
-                </p>
-              )}
-              <div className={css.widgetBody}>
-                {card.view.groups ? (
-                  <BusinessTypedViewWidget
-                    groups={card.view.groups}
-                    measures={card.view.measures}
-                    display={card.display}
-                    field={card.view.columnTitles[card.view.groups.field] ?? card.view.groups.field}
-                    title={card.title}
-                    link={(group) => businessLink(route, { ...snapshot, group })}
-                    empty={card.view.count === 0}
-                  />
-                ) : card.display === 'number' && card.view.measures?.[0] ? (
-                  <BusinessMeasure
-                    measure={card.view.measures[0]}
-                    href={businessLink(route, snapshot)}
-                  />
-                ) : card.display === 'count' ? (
-                  <div className={css.metric}>
-                    {card.view.count === null ? (
-                      <strong data-view-count>—</strong>
-                    ) : (
-                      <a
-                        className={css.metricLink}
-                        href={businessLink(route, snapshot)}
-                        aria-label={card.title + ' · ' + number(card.view.count)}
-                      >
-                        <strong data-view-count>{number(card.view.count)}</strong>
-                      </a>
-                    )}
-                  </div>
-                ) : !card.view.rows.length ? (
-                  card.view.count === 0 ? (
-                    <p className={css.note}>{t('business.ledger.empty.objects')}</p>
-                  ) : null
-                ) : card.display === 'list' ? (
-                  <ul className={css.list} aria-label={card.title}>
-                    {card.view.rows.map((row) => (
-                      <li key={row.factId}>
-                        <span>
-                          <a className={css.drill} href={recordLink(row)}>
-                            {card.view.columns.length
-                              ? cellText(row, card.view.columns[0]!)
-                              : (row.externalId ?? row.recordId)}
-                          </a>
-                        </span>
-                        {card.view.columns.length > 1 && (
-                          <small>
-                            {card.view.columns
-                              .slice(1)
-                              .map((key) => cellText(row, key))
-                              .join(' · ')}
-                          </small>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <table className={css.table}>
-                    <thead>
-                      <tr>
-                        {card.view.columns.map((key) => (
-                          <th key={key} scope="col">
-                            {card.view.columnTitles[key] ?? key}
-                          </th>
+      <DashboardGrid page={page} route={route} team={team.id} />
+    </section>
+  )
+}
+
+function DashboardGrid({
+  page,
+  route,
+  team,
+}: {
+  page: BusinessDashboardPage
+  route: URLSearchParams
+  team: string
+}) {
+  const { t, number } = useI18n()
+  return (
+    <div className={css.grid}>
+      {page.cards.map((card, i) => {
+        const snapshot = {
+          team,
+          view: card.view.viewId,
+          through: page.through,
+          viewRevision: String(card.view.viewRevision),
+          typeRevision: String(card.view.typeRevision),
+          before: null,
+          group: null,
+          range: page.timeRange?.selected ?? null,
+          rangeAt: page.timeRange?.at ?? null,
+        }
+        const open = () => navigate(route, snapshot)
+        const cellText = (row: BusinessViewPage['rows'][number], column: string) => {
+          const value = row.fields[column]
+          if (!Object.hasOwn(card.view.referenceColumns ?? {}, column)) return valueText(value)
+          const count = Array.isArray(value) ? value.length : value ? 1 : 0
+          return count ? t('business.records.reference.selected') + ' · ' + number(count) : '—'
+        }
+        const recordLink = (row: BusinessViewPage['rows'][number]) =>
+          businessLink(route, {
+            ...snapshot,
+            record: row.recordId,
+            version: row.recordVersionId,
+            fact: row.factId,
+          })
+        const cell = card.layout
+        const style = {
+          '--widget-column': cell ? cell.x + 1 + ' / span ' + cell.w : 'span 4',
+          '--widget-row': cell ? cell.y + 1 + ' / span ' + cell.h : 'span 1',
+        } as CSSProperties
+        return (
+          <article className={css.widget} style={style} data-widget={card.view.viewId} key={i}>
+            <div className={css.widgetTitle}>
+              <h3>{card.title}</h3>
+              <button type="button" data-drilldown-open onClick={open}>
+                {t('business.dashboards.drilldown.open')}
+                <ArrowUpRight size={13} aria-hidden />
+              </button>
+            </div>
+            {card.timeBound === false && (
+              <p className={css.note} data-range-unbound>
+                {t('business.dashboards.range.unbound')}
+              </p>
+            )}
+            <div className={css.widgetBody}>
+              {card.view.groups ? (
+                <BusinessTypedViewWidget
+                  groups={card.view.groups}
+                  measures={card.view.measures}
+                  display={card.display}
+                  field={card.view.columnTitles[card.view.groups.field] ?? card.view.groups.field}
+                  title={card.title}
+                  link={(group) => businessLink(route, { ...snapshot, group })}
+                  empty={card.view.count === 0}
+                />
+              ) : card.display === 'number' && card.view.measures?.[0] ? (
+                <BusinessMeasure
+                  measure={card.view.measures[0]}
+                  href={businessLink(route, snapshot)}
+                />
+              ) : card.display === 'count' ? (
+                <div className={css.metric}>
+                  {card.view.count === null ? (
+                    <strong data-view-count>—</strong>
+                  ) : (
+                    <a
+                      className={css.metricLink}
+                      href={businessLink(route, snapshot)}
+                      aria-label={card.title + ' · ' + number(card.view.count)}
+                    >
+                      <strong data-view-count>{number(card.view.count)}</strong>
+                    </a>
+                  )}
+                </div>
+              ) : !card.view.rows.length ? (
+                card.view.count === 0 ? (
+                  <p className={css.note}>{t('business.ledger.empty.objects')}</p>
+                ) : null
+              ) : card.display === 'list' ? (
+                <ul className={css.list} aria-label={card.title}>
+                  {card.view.rows.map((row) => (
+                    <li key={row.factId}>
+                      <span>
+                        <a className={css.drill} href={recordLink(row)}>
+                          {card.view.columns.length
+                            ? cellText(row, card.view.columns[0]!)
+                            : (row.externalId ?? row.recordId)}
+                        </a>
+                      </span>
+                      {card.view.columns.length > 1 && (
+                        <small>
+                          {card.view.columns
+                            .slice(1)
+                            .map((key) => cellText(row, key))
+                            .join(' · ')}
+                        </small>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <table className={css.table}>
+                  <thead>
+                    <tr>
+                      {card.view.columns.map((key) => (
+                        <th key={key} scope="col">
+                          {card.view.columnTitles[key] ?? key}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {card.view.rows.map((r) => (
+                      <tr key={r.factId}>
+                        {card.view.columns.map((key, column) => (
+                          <td key={key}>
+                            {column === 0 ? (
+                              <a className={css.drill} href={recordLink(r)}>
+                                {cellText(r, key)}
+                              </a>
+                            ) : (
+                              cellText(r, key)
+                            )}
+                          </td>
                         ))}
                       </tr>
-                    </thead>
-                    <tbody>
-                      {card.view.rows.map((r) => (
-                        <tr key={r.factId}>
-                          {card.view.columns.map((key, column) => (
-                            <td key={key}>
-                              {column === 0 ? (
-                                <a className={css.drill} href={recordLink(r)}>
-                                  {cellText(r, key)}
-                                </a>
-                              ) : (
-                                cellText(r, key)
-                              )}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-              <Coverage view={card.view} />
-            </article>
-          )
-        })}
-      </div>
-    </section>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            <Coverage view={card.view} />
+          </article>
+        )
+      })}
+    </div>
   )
 }
