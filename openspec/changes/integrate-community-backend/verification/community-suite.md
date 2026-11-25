@@ -130,3 +130,7 @@ Docker 镜像完全断网时的首次开箱、全实例恢复、去掉 DSH 和�
 2026-11-24，固定提交运行 `pnpm test:community` 共 260 项，256 项通过、2 项失败、2 项跳过，耗时 28 分 1 秒。一次失败发生在群附件尚未接到鼠标按下时，另一次是采集进度返回已完成的任务及提交前的游标。两处分别复现并复验，群讨论与群历史 2/2 通过，采集与来源进度 2/2 通过。随后在同一固定提交接上 Android Chrome 与已准备的本机语音模型，原先跳过的两个场景随语音组 5/5 通过，跳过 0 项。[群附件按压](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#打开群附件时重新核对历史) · [采集完成时读取进度](../../migrate-workbench-interface/evidence/source-schedule-status.md#采集完成时读取进度)
 
 从这一提交的 Git 归档重新安装冻结依赖并构建三个发行镜像。pnpm 与本机 Compose 两套首次安装 2/2 通过。断网首次启动，工作台可读取随包的 3 条虚构记录，新建的正式团队有 0 条记录、0 个账号绑定，浏览器外部请求为 0。[开箱验收](release-first-use.md)
+
+## `1832f055` 的完整回归
+
+固定该提交并接入 Android Chrome、本机 SenseVoice 模型与合成录音后，`pnpm test:community` 完成 263 项，262 项通过、1 项失败，跳过 0，耗时 26 分 25 秒。上次的群聊附件与采集进度均通过。此次失败发生在英文工作台，Firefox 等待已按下并移位的悬浮助手打开小窗时超时。同一版本单独复现后，测试已改用浏览器收到的原生按下事件核对实际控件，再改变布局并松开。修正后小窗与群聊浏览器用例 5/5 通过，十种语言的小窗用例再次独立运行通过。[悬浮助手按压与回执](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md)

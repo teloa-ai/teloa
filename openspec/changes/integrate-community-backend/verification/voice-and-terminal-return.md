@@ -12,3 +12,9 @@
 含编号的合成 WAV 为 16 kHz 单声道。设置 `TELOA_TEST_SPEECH_NUMBER_WAV`、`TELOA_TEST_SPEECH_DIR` 和 `TELOA_TEST_ANDROID_SERIAL`，运行 `node --test tests/community/web-voice-browser.test.mjs`，Firefox 和 Android Chrome 2/2 通过。沿用原季度报告样本，联跑 `web-voice-browser.test.mjs`、`web-voice.test.mjs` 和 `side-question-driver.test.mjs`，6/6 通过，均无跳过。[网页录音用例](../../../../tests/community/web-voice-browser.test.mjs) · [Node 录音处置](../../../../tests/community/web-voice.test.mjs) · [固定 DSH 无工具用例](../../../../tests/community/side-question-driver.test.mjs)
 
 终端用例首次运行在等候终端输出时超时，尚未进入侧聊。相同实现独立复跑完整场景 1/1 通过，应用批准在终端暂停读取时仍可办理。第三方语音服务的选型及接入另行确认。[终端与回传用例](../../../../tests/community/interactive-terminal-browser.test.mjs)
+
+## R08.2 整体验收
+
+2026-11-24，在 `bd2d60c3` 的同一套运行产物上，串起网页录音、两种 Node 连接方向、终端选段、群聊与员工侧聊，以及固定版 DSH 的空工具问答，七个测试文件共 10/10 通过，跳过 0。Firefox 和 Android Chrome 都实际录入、改写并取消。识别完成和用户取消后，Node 的录音缓冲区均已清空。六个标签页共享对话流，慢终端期间仍能办理批准。群消息的选段只送到本人的私人助手，员工一对一的选段回原团队环境。另跑助手小窗与群讨论的五项浏览器用例，5/5 通过，其中小窗在十种工作台语言下均可打开。[小窗实测](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#助手小窗与群附件的鼠标按下位置) · [群侧聊](../../../../tests/community/group-side-chat.test.mjs) · [员工侧聊](../../../../tests/community/employee-side-chat.test.mjs)
+
+以上覆盖本批默认的本地语音入口。外部识别供应商仍待选择。
