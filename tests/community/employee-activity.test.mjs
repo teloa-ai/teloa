@@ -202,8 +202,10 @@ test(
     await visible.waitFor()
     assert.ok((await visible.getAttribute('href')).includes(readable.documentId))
     assert.equal(await drawer.getByText('只在团队资料库中', { exact: true }).count(), 0)
-    const held = f.holdNextResponse('GET', root + '?asEmployee=' + person.id)
     await pressMouseOn(page, visible)
+    // The paused read tests a refresh during an active press. A prior SSE refresh may
+    // otherwise hide the link and wait for the test to release it before the press starts.
+    const held = f.holdNextResponse('GET', root + '?asEmployee=' + person.id)
     try {
       await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
       assert.equal(await held.received, 200)
