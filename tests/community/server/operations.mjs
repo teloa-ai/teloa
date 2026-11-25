@@ -148,7 +148,10 @@ try {
   )
   const source = messages.messages.find((m) => m.role === 'assistant')
   const linked = '/conversations/' + dialogue.id + '/messages/' + source.id + '/tasks'
-  await button('新建任务').last().click()
+  await page
+    .locator('[data-message-id="' + source.id + '"]')
+    .getByRole('button', { name: '新建任务', exact: true })
+    .click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('textbox').first().fill('服务器验收任务')
   await dialog.locator('textarea').first().fill('核对本次合成工作。')

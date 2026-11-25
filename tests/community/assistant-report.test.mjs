@@ -75,7 +75,8 @@ test(
       (v) => v.messages.length === 2,
       'private reply',
     )
-    const source = f.root + '/messages/' + messages.messages.at(-1).id + '/tasks'
+    const replyId = messages.messages.find((m) => m.role === 'assistant').id
+    const source = f.root + '/messages/' + replyId + '/tasks'
     const browser = await firefox.launch()
     t.after(() => browser.close())
     const ctx = await browser.newContext({
@@ -92,7 +93,10 @@ test(
     const page = await ctx.newPage()
     page.setDefaultTimeout(12000)
     await page.goto(f.base + '/#conversation=' + f.conversation.id)
-    await page.getByRole('button', { name: '新建任务', exact: true }).last().click()
+    await page
+      .locator('[data-message-id="' + replyId + '"]')
+      .getByRole('button', { name: '新建任务', exact: true })
+      .click()
     const dialog = page.getByRole('dialog')
     assert.ok((await dialog.innerText()).includes('库存团队'))
     assert.ok((await dialog.innerText()).includes(f.personal.project))

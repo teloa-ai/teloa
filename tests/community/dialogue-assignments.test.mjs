@@ -148,7 +148,8 @@ test(
     const page = await context.newPage()
     page.setDefaultTimeout(12000)
     await page.goto(f.base + '/#conversation=' + chat.id)
-    const button = page.getByRole('button', { name: '新建任务', exact: true }).last()
+    const selected = page.locator('[data-message-id="' + message.id + '"]')
+    const button = selected.getByRole('button', { name: '新建任务', exact: true })
     await button.click()
     const dialog = page.getByRole('dialog'),
       fields = dialog.locator('textarea')
@@ -194,7 +195,6 @@ test(
     await page.waitForURL(
       (url) => url.hash === '#conversation=' + chat.id + '&message=' + message.id,
     )
-    const selected = page.locator('[data-message-id="' + message.id + '"]')
     await until(
       () => selected.evaluate((el) => el === el.ownerDocument.activeElement),
       Boolean,

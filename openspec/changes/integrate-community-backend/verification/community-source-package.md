@@ -13,3 +13,11 @@
 2026-11-25，用 `pnpm community:pack` 打包提交 `507365233148f76eeaceb83119a56b87f19ba82c`。归档 SHA-256 为 `b23e7639b7eb4abed573ed87181e29feed60481d67a51573afa14e8dbfe65ec4`。在仓库外解压，离线冻结安装取用 1152 个包、下载 0 个。原生构建、Compose 配置校验和平台、Worker、Node 三个镜像的构建均成功。三个镜像均标记为 `source-50736523`。
 
 从测试检出执行 `node tests/community/run-suite.mjs --installers --release-dir <解压目录>`。首次运行，本机 pnpm 的助手和团队重启用例通过。Compose 配对了真实宿主机，打开文件目录后，Firefox 在 15 秒内未找到预期的终端输出行，结果为 1/2。对同一归档单独复验 Compose 并观察终端帧，两个键盘写入都有回执，PTY 和页面均出现预期文字。随后用原命令和原断言再次从空状态运行，两项全部通过，耗时 190.1 秒。首次超时的原因尚未确定。[原生安装](../../../../tests/community/native-installation.test.mjs) · [Compose 配对与宿主终端](../../../../tests/community/personal-node-compose.test.mjs)
+
+## Ubuntu 从同一归档启动
+
+在一台 3 核、4 GiB 的 Ubuntu 26.04.1 LTS arm64 测试虚拟机内解压上述归档，导入从归档构建的三个应用镜像。用包内 Compose 和独立数据卷启动，再用 Firefox 从首次设置开始操作。语音由本地 SenseVoice 识别，固定版 DSH 连接仅在验收容器网络开放的合成模型。[镜像摘要、组件版本及结果](../evidence/source-package-ubuntu.json)
+
+首轮在等待指定员工回复所关联的任务时超时。数据库显示任务关联的是用户消息，员工报告在建单后 3.4 秒提交。脚本曾点击页面上最后一个“新建任务”。现按已确认回复的编号定位按钮，同时用任务详情核对来源消息、经办员工和报告版本。针对私人和员工对话的两个测试文件共 5 项通过。[服务器浏览器验收](../../../../tests/community/server/operations.mjs) · [私人助手交付](../../../../tests/community/assistant-report.test.mjs) · [从员工对话派活](../../../../tests/community/dialogue-assignments.test.mjs)
+
+在同一虚拟机上换用新的 Compose 项目和空卷，从首次设置完整重跑。随附示例看板显示 1、1、0，正式团队的业务记录、来源、账号均为零。助手和员工各在独立容器回复，用户在原员工消息上交办一项任务并验收第 1 版报告。重启平台、工作进程和助手后重新登录，两个 Node 均上线，任务编号和状态、报告及验收记录、Node 绑定和组件版本逐项一致。验收后已清理虚拟机及临时口令。这次安装验证对应提交 `50736523` 和业务库版本 108。

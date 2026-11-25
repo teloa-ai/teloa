@@ -1,0 +1,75 @@
+{
+  "testedOn": "2026-11-25",
+  "sourceCommit": "507365233148f76eeaceb83119a56b87f19ba82c",
+  "archiveSha256": "b23e7639b7eb4abed573ed87181e29feed60481d67a51573afa14e8dbfe65ec4",
+  "target": "Ubuntu 26.04.1 LTS arm64, 3 vCPU, 4 GiB",
+  "model": "scripted HTTP endpoint",
+  "speech": "SenseVoice",
+  "dockerEngine": "29.1.3",
+  "compose": "2.40.3+ds1-0ubuntu1",
+  "temporalServer": "1.32.2",
+  "databases": {
+    "postgres": "16.15",
+    "business": 108,
+    "temporal": {
+      "current": "1.19",
+      "minimumCompatible": "1.0"
+    },
+    "visibility": {
+      "current": "1.14",
+      "minimumCompatible": "0.1"
+    },
+    "nodeJournal": 3
+  },
+  "components": {
+    "platform": {
+      "codeSha256": "8ceca4a5406ff1524f611e46cc49153b21b8b65632fb1766675aab3327c2d61b",
+      "version": "0.1.0"
+    },
+    "node": {
+      "codeSha256": "ab3e032f3452aaa785fd2d7aee05e31779c34cd6ebcb2853e280d833f88f7469",
+      "version": "0.1.0"
+    },
+    "worker": {
+      "codeSha256": "02993f68a33a2c9323b6d425a3fd2c502998013285ce0c6bb4b6eff27ce76f62",
+      "version": "0.1.0"
+    }
+  },
+  "images": {
+    "platform": "sha256:d345076208e6f4e4c3e2eb08a3ec4e56375c57fd968fb2176bb6f3cee3c4044c",
+    "node": "sha256:7d97f3ed86cca3791d72e5663787b4f25e94286799199c39259d0e51c6d09b3e",
+    "worker": "sha256:6f804e53ee1855b55e5d1226d55fe4e374c5a9b230d7256a98856b19db3b48ce",
+    "database": "sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
+    "temporal": "sha256:7bf69188a6232fea14869b9cef3d94aa82a1601d99517f7e86c71f22da4e0670",
+    "schemaInstaller": "sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754"
+  },
+  "teamPackage": {
+    "key": "security-operations",
+    "digest": "86449a29f26db026caa0ffd1fd3bdbb9ad15d42aea5d873683cbf43bfb919225",
+    "source": "teloa",
+    "version": "1.1.0"
+  },
+  "exampleCards": [1, 1, 0],
+  "initialFormalTeam": {
+    "records": 0,
+    "sources": 0,
+    "accounts": 0
+  },
+  "secondLogin": true,
+  "operations": {
+    "personalEnvironment": "container",
+    "teamEnvironment": "container",
+    "assistantAndTeamUseDifferentEnvironments": true,
+    "voiceEditedBeforeSend": true,
+    "assistantMessages": 2,
+    "employeeMessages": 2,
+    "linkedTasks": 1,
+    "acceptedReportVersion": 1
+  },
+  "restart": {
+    "signedInAfterRestart": true,
+    "bothNodesOnline": true,
+    "stableDurableRecords": true
+  },
+  "unchangedVersionReport": true
+}
