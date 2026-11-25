@@ -23,6 +23,22 @@ export async function shareWithTask(
       throw new HttpError(409, 'group_request_changed')
     return { taskId: previous.task_id, messageId: previous.message_id }
   }
+  await linkTaskMessage(client, owner, group, input.taskId, input.messageId)
+  await client.query(
+    'INSERT INTO discussion_task_requests(group_id,request_id,task_id,message_id)VALUES($1,$2,$3,$4)',
+    [group, input.requestId, input.taskId, input.messageId],
+  )
+  return { taskId: input.taskId, messageId: input.messageId }
+}
+
+/** Both entry points lock the group first, keeping membership and its history floor stable. */
+export async function linkTaskMessage(
+  client: PoolClient,
+  owner: TeamScope,
+  group: string,
+  taskId: string,
+  messageId: string,
+) {
   const { rows } = await client.query<{
     employee_id: string | null
     state: string
@@ -30,7 +46,7 @@ export async function shareWithTask(
   }>(
     `SELECT a.employee_id,t.state,a.owner_handles FROM work_assignments a JOIN work_tasks t ON t.id=a.task_id JOIN visible_teams d ON d.id=a.team_id
     JOIN workspaces w ON w.id=d.workspace_id WHERE a.task_id=$1 AND w.id=$2 AND w.owner_id=$3 AND NOT d.is_example FOR UPDATE OF t`,
-    [input.taskId, owner.workspace.id, owner.userId],
+    [taskId, owner.workspace.id, owner.userId],
   )
   const task = rows[0]
   if (!task) throw new HttpError(404, 'task_not_found')
@@ -38,19 +54,14 @@ export async function shareWithTask(
     throw new HttpError(409, 'task_not_accepting_context')
   const visible = await client.query(
     visibleGroups + ' SELECT id FROM visible_messages WHERE group_id=$4 AND id=$5',
-    [owner.workspace.id, owner.userId, task.employee_id, group, input.messageId],
+    [owner.workspace.id, owner.userId, task.employee_id, group, messageId],
   )
   if (!visible.rowCount) throw new HttpError(404, 'group_message_not_visible')
   await client.query(
     'INSERT INTO discussion_task_references(task_id,group_id,message_id)VALUES($1,$2,$3) ON CONFLICT(task_id,message_id) DO UPDATE SET active=true',
-    [input.taskId, group, input.messageId],
-  )
-  await client.query(
-    'INSERT INTO discussion_task_requests(group_id,request_id,task_id,message_id)VALUES($1,$2,$3,$4)',
-    [group, input.requestId, input.taskId, input.messageId],
+    [taskId, group, messageId],
   )
   await appendWorkbenchChange(client, owner.workspace.id, { kind: 'workChanged' })
-  return { taskId: input.taskId, messageId: input.messageId }
 }
 export async function unshareTaskMessage(
   client: PoolClient,

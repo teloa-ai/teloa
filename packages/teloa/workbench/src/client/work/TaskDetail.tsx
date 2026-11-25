@@ -1,5 +1,6 @@
 import type { TaskDirectoryRow } from '@teloa/protocol'
 import { projectLink } from '../projects/route.ts'
+import { groupLink } from '../groups/route.ts'
 import { businessLink } from '../business/route.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { TaskControls } from './TaskControls.tsx'
@@ -93,6 +94,11 @@ export function TaskDetail({
         </dl>
       )}
       <div className={css.buttons}>
+        {task.sourceGroupId && task.sourceMessageId && (
+          <a href={groupLink(task.sourceGroupId, task.sourceMessageId)}>
+            {t('memory.messageSource')}
+          </a>
+        )}
         {task.sourceConversationId && (
           <a
             href={

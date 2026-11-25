@@ -1,6 +1,6 @@
 /** These read projections keep the original task directory useful while Workers or Nodes are offline. */
 export const tasks = `SELECT t.id,t.title,t.state,d.id AS "teamId",d.name AS "teamName",w.id AS workspace,w.owner_id AS owner,
-   t.conversation_id AS "conversationId",source.id AS "sourceConversationId",origin.id AS "sourceMessageId",t.created_at AS "createdAt",date_trunc('milliseconds',t.updated_at) AS "updatedAt",
+   t.conversation_id AS "conversationId",source.id AS "sourceConversationId",group_source.group_id AS "sourceGroupId",coalesce(origin.id,group_source.message_id) AS "sourceMessageId",t.created_at AS "createdAt",date_trunc('milliseconds',t.updated_at) AS "updatedAt",
    a.plan_id AS "planId",a.round,a.record_id AS "recordId",f.version_id AS "recordVersionId",a.first_fact AS "factId",a.template_version_id AS "templateVersionId",
    p.id AS "employeeId",p.name AS "employeeName",a.reviewer,COALESCE(a.owner_handles,false) AS "ownerHandles",COALESCE(request.goal,brief.goal) AS goal,
    brief.project_id AS "projectId",brief.id AS "briefId",brief.kind AS "briefKind",brief.criteria,
@@ -11,8 +11,9 @@ export const tasks = `SELECT t.id,t.title,t.state,d.id AS "teamId",d.name AS "te
   FROM work_tasks t JOIN visible_teams d ON d.id=t.team_id JOIN workspaces w ON w.id=d.workspace_id
   JOIN conversations c ON c.id=t.conversation_id AND c.workspace_id=w.id AND c.owner_id=w.owner_id
   LEFT JOIN conversation_task_sources linked ON linked.task_id=t.id AND linked.workspace_id=w.id
+  LEFT JOIN discussion_task_sources group_source ON group_source.task_id=t.id AND group_source.workspace_id=w.id
   LEFT JOIN conversation_messages origin ON origin.id=linked.message_id
-  LEFT JOIN directory_conversations source ON source.id=coalesce(origin.conversation_id,c.id) AND source.owner_id=w.owner_id AND source.workspace_id=w.id
+  LEFT JOIN directory_conversations source ON group_source.task_id IS NULL AND source.id=coalesce(origin.conversation_id,c.id) AND source.owner_id=w.owner_id AND source.workspace_id=w.id
   LEFT JOIN work_assignments a ON a.task_id=t.id LEFT JOIN team_employees p ON p.id=a.employee_id AND p.team_id=d.id
   LEFT JOIN work_briefs brief ON brief.id=a.brief_id AND brief.team_id=d.id
   LEFT JOIN business_source_facts f ON f.id=a.first_fact AND f.team_id=d.id

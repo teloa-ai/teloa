@@ -44,12 +44,13 @@ interface WorkDirectoryRow {
 export interface TaskDirectoryRow extends WorkDirectoryRow {
   projectId: string | null
   briefId: string | null
-  briefKind: 'project' | 'handoff' | 'external' | 'conversation' | null
+  briefKind: 'project' | 'handoff' | 'external' | 'conversation' | 'group' | null
   criteria: string | null
   occurrence: PlanOccurrence | null
   state: (typeof directoryStates)[number]
   conversationId: string
   sourceConversationId: string | null
+  sourceGroupId: string | null
   sourceMessageId: string | null
   planId: string | null
   createdAt: string

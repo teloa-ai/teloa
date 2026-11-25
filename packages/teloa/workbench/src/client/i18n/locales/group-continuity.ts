@@ -2,6 +2,21 @@
 // 4 列：[key, zh-CN, zh-Hant, en]；其余语言按核心词表统一回退英文，待成熟版本按用户指令补译。
 // 状态文案只描述可信依据对应的结果与下一步，不含内部 ID、异常串或调度术语。
 export const GROUP_CONTINUITY_MESSAGE_ROWS = [
+  ['group.task.allTeams', '所有成员团队', '所有成員團隊', 'All member teams'],
+  ['group.task.previous', '上一页', '上一頁', 'Previous page'],
+  [
+    'group.task.membersChanged',
+    '群设置已改变，请重新核对承办人。',
+    '群組設定已更改，請重新核對承辦人。',
+    'Group settings changed. Review the assignee again.',
+  ],
+  ['group.task.confirmDispatch', '确认交办', '確認交辦', 'Confirm assignment'],
+  [
+    'group.task.dispatchHint',
+    '确认后，承办员工将按这份目标和验收条件办理。',
+    '確認後，承辦員工將按這份目標和驗收條件辦理。',
+    'After confirmation, the employee receives this goal and its acceptance criteria.',
+  ],
   ['group.sources.open', '查看引用的群消息', '查看引用的群組訊息', 'View cited group messages'],
   ['group.sources.title', '引用的群消息', '引用的群組訊息', 'Cited group messages'],
   [

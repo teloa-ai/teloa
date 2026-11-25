@@ -621,3 +621,7 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 ## R07 监听环境领取任务和恢复原报告 · 2026-11-24
 
 在 Node 只有监听地址时交办员工与私人助手任务，分别核对输入的真实归属、固定模型、断线后的原执行和待验收报告。[真实配对、加密输入和报告回执](verification/listening-assigned-work.md)
+
+## R06 从群消息向员工交办 · 2026-11-25
+
+群里的本人交办通过正式工作队列进入承办员工的团队。PostgreSQL、Temporal、团队 Node 和 Firefox 已核对选定来源、接活状态、原请求重试及定稿回查。[验收与命令](../migrate-workbench-interface/evidence/group-task-assignments.md)

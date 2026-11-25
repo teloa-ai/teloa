@@ -9,8 +9,9 @@ export const participantColumns = 'e.id,e.name,t.id AS "teamId",t.name AS "teamN
 
 // A member's cursor is the last committed message position at their most recent admission.
 // One predicate serves list, search, catch-up, attachment reads and employee turn input.
+export const memberHistoryFloor = 'CASE WHEN g.history_visible THEN 0 ELSE member.joined_after END'
 export const visibleGroups = `WITH visible_groups AS (
- SELECT g.id,CASE WHEN $3::uuid IS NULL OR g.history_visible THEN 0 ELSE member.joined_after END AS floor
+ SELECT g.id,CASE WHEN $3::uuid IS NULL THEN 0 ELSE ${memberHistoryFloor} END AS floor
  FROM discussion_groups g LEFT JOIN LATERAL (
    SELECT m.joined_after FROM discussion_members m JOIN team_employees e ON e.id=m.employee_id
    JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=g.workspace_id AND NOT t.is_example

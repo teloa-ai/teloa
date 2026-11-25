@@ -4,6 +4,7 @@ import { localBusinessRecordsSchema } from './local-business-records.ts'
 import { conversationPlansSchema } from './conversation-plans.ts'
 import { conversationAttachmentsSchema } from './conversation-attachments.ts'
 import { groupMessageInteractionsSchema } from './group-message-interactions.ts'
+import { groupTaskSourcesSchema } from './group-task-sources.ts'
 import { groupFilesSchema } from './group-files.ts'
 import { dialogueMaterialSourceSchema } from './dialogue-material-sources.ts'
 import { planHandoffSchema } from './plan-handoffs.ts'
@@ -993,6 +994,7 @@ const migrations = [
      WHERE stop_command_id IS NOT NULL AND state IN ('queued','accepted','running');`,
   groupFilesSchema,
   groupMessageInteractionsSchema,
+  groupTaskSourcesSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

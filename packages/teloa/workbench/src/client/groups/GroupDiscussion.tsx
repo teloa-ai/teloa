@@ -6,7 +6,7 @@ import { useLightDraft } from '../light-dialog-drafts.ts'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
 import clsx from 'clsx'
-import { ArrowLeft, FileText, Reply, Search, Settings2, UsersRound } from 'lucide-react'
+import { ArrowLeft, FileText, ListPlus, Reply, Search, Settings2, UsersRound } from 'lucide-react'
 import type {
   GroupAttachment,
   GroupDetail,
@@ -20,6 +20,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import { GroupReplyDraft } from './replies/GroupReplyDraft.tsx'
 import { GroupAttachmentPreview, GroupTaskPicker } from './GroupMessageTools.tsx'
+import { GroupTaskForm } from './GroupTaskForm.tsx'
 import { GroupFilesPanel } from './files/GroupFilesPanel.tsx'
 import { GroupFilePreview } from './files/GroupFilePreview.tsx'
 import { GroupReactionBar } from './GroupReactionBar.tsx'
@@ -73,6 +74,7 @@ export function GroupDiscussion({
   const replyMessage = reply.data?.messages.find((item) => item.id === replyId)
   const messageMaterial = useMessageMaterial('group', employee ? null : group.id, session)
   const [openFile, setOpenFile] = useState<GroupAttachment | null>(null),
+    [assignmentSource, setAssignmentSource] = useState<GroupMessage>(),
     [taskMessage, setTaskMessage] = useState(''),
     [notice, setNotice] = useState('')
   const [fileShelf, setFileShelf] = useState(false),
@@ -132,6 +134,7 @@ export function GroupDiscussion({
     setEmployee(id || null)
     setPages([])
     setTaskMessage('')
+    setAssignmentSource(undefined)
     setOpenFile(null)
     setFileShelf(false)
     setOpenUpload(null)
@@ -463,6 +466,16 @@ export function GroupDiscussion({
                               >
                                 {t('group.history.shareTask')}
                               </button>
+                              <button
+                                type="button"
+                                className={css.replyButton}
+                                aria-label={t('collaboration.task.create')}
+                                title={t('collaboration.task.create')}
+                                onPointerDown={(e) => press.begin(e, () => setAssignmentSource(m))}
+                                onClick={() => setAssignmentSource(m)}
+                              >
+                                <ListPlus size={13} />
+                              </button>
                             </>
                           )}
                         </div>
@@ -569,6 +582,17 @@ export function GroupDiscussion({
               setNotice(t('group.history.sharedTask'))
               refresh()
             }}
+          />
+        )}
+        {assignmentSource && !employee && (
+          <GroupTaskForm
+            key={assignmentSource.id}
+            group={group}
+            message={assignmentSource}
+            scope={scope}
+            draftScope={draftScope}
+            revision={revision}
+            close={() => setAssignmentSource(undefined)}
           />
         )}
       </div>
