@@ -58,7 +58,7 @@ export async function changeFixture(t) {
     journal.close()
     for (const dispose of disposers) await dispose()
   })
-  async function start(driver, model) {
+  async function start(driver, model, prepareProject) {
     enabled = await activateTeamEmployee(
       f.json,
       team,
@@ -76,6 +76,7 @@ export async function changeFixture(t) {
       requestId: randomUUID(),
       fields: { title: '巡检查错', goal: '核对本次工作记录', employeeIds: [employee.id] },
     })
+    await prepareProject?.(project)
     const task = await f.json('POST', '/api/projects/' + project.id + '/tasks', {
       requestId: randomUUID(),
       expectedRevision: 0,

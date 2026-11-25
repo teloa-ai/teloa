@@ -19,6 +19,7 @@ import { projectLink, useProjectRoute } from './route.ts'
 import { setWorkbenchHash } from '../route-query.ts'
 import { MemoryPanel } from '../memory/MemoryPanel.tsx'
 import { ProjectMaterials } from './ProjectMaterials.tsx'
+import { ProjectBackgroundPanel } from './ProjectBackgroundPanel.tsx'
 import { ProjectTasks } from './ProjectTasks.tsx'
 import { ProjectEditor } from './ProjectEditor.tsx'
 import { ProjectCard } from './ProjectCard.tsx'
@@ -102,6 +103,13 @@ export default function ProjectsPage({
             </small>
           </div>
           <div className={css.overviewActions}>
+            <ProjectBackgroundPanel
+              key={scope + ':' + project.id}
+              project={project}
+              scope={scope}
+              revision={revision}
+              refresh={refresh}
+            />
             {project.state === 'archived' ? (
               <button
                 type="button"

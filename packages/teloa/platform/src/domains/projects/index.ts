@@ -12,9 +12,11 @@ import { editProject, releaseLeader, startProject } from './settings.ts'
 
 import { registerProjectMaterials } from './materials.ts'
 import { ProjectAssignments } from './tasks.ts'
+import { memberBackground, registerProjectBackground } from './background.ts'
 declare module 'cordis' {
   interface Context {
     projectAssignments: ProjectAssignments
+    projectMemberBackground: typeof memberBackground
   }
 }
 export const projectsPlugin = {
@@ -22,6 +24,8 @@ export const projectsPlugin = {
   apply(ctx: Context) {
     const assignments = new ProjectAssignments(ctx)
     ctx.set('projectAssignments', assignments)
+    ctx.set('projectMemberBackground', memberBackground)
+    registerProjectBackground(ctx)
     registerProjectMaterials(ctx, assignments)
     ctx.on('employee-paused', releaseLeader)
     ctx.on('team-archived', async (c, owner, team) => {

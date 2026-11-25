@@ -25,6 +25,16 @@ export const projectDefinition = z
   })
   .refine((p) => p.leaderId === null || p.employeeIds.includes(p.leaderId))
 export const createProject = z.strictObject({ requestId: z.uuid(), fields: projectDefinition })
+export const editProjectBackground = z.strictObject({
+  requestId: z.uuid(),
+  expectedVersion: z.int().nonnegative(),
+  body: text(16000),
+})
+export interface ProjectBackground {
+  projectId: string
+  version: number
+  body: string
+}
 export const savedProject = z.strictObject({ id: z.uuid(), revision: z.int().nonnegative() })
 export const projectCommandReceipt = savedProject.extend({
   requestId: z.uuid(),

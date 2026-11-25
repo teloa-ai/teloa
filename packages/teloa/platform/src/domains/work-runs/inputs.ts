@@ -283,7 +283,11 @@ export async function turnPrompt(
           throw e
         })
     : []
+  const background = task.brief?.projectId
+    ? await ctx.projectMemberBackground(client, owner, task.brief.projectId, turn.employee_id)
+    : null
   const context = {
+    ...(background ? { projectBackground: background } : {}),
     ...(skills.length ? { skills } : {}),
     ...(turn.employee_profile ? { employee: turn.employee_profile } : {}),
     ...(turn.owner_basics ? { ownerSettings: turn.owner_basics } : {}),

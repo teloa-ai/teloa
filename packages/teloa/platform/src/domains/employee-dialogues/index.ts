@@ -18,6 +18,7 @@ export const employeeDialoguesPlugin = {
     'nodes',
     'executions',
     'memories',
+    'projectMemberBackground',
     'profiles',
     'teamAccess',
     'credentials',

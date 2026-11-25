@@ -151,22 +151,32 @@ test(
       errors = []
     t.after(() => proceed.resolve())
     let refs, passage
-    const { path } = await x.start((basis) => async (turn) => {
-      try {
-        entered.resolve()
-        await proceed.promise
-        refs = await turn.materials.call({ kind: 'references' })
-        assert.deepEqual(refs.items.map(fixed), [fixed(doc)])
-        const teamList = await turn.materials.call({ kind: 'list' })
-        assert.deepEqual(teamList.items, [])
-        assert.equal(turn.materials.canEdit, false)
-        passage = await turn.materials.call({ kind: 'read', ...fixed(doc), offset: 0 })
-        return x.report(basis)
-      } catch (error) {
-        errors.push(error)
-        throw error
-      }
-    })
+    const { path } = await x.start(
+      (basis) => async (turn) => {
+        try {
+          assert.ok(turn.text.includes('简报只交给本项目的承办员工。'))
+          entered.resolve()
+          await proceed.promise
+          refs = await turn.materials.call({ kind: 'references' })
+          assert.deepEqual(refs.items.map(fixed), [fixed(doc)])
+          const teamList = await turn.materials.call({ kind: 'list' })
+          assert.deepEqual(teamList.items, [])
+          assert.equal(turn.materials.canEdit, false)
+          passage = await turn.materials.call({ kind: 'read', ...fixed(doc), offset: 0 })
+          return x.report(basis)
+        } catch (error) {
+          errors.push(error)
+          throw error
+        }
+      },
+      undefined,
+      (project) =>
+        f.json('POST', '/api/projects/' + project.id + '/background', {
+          requestId: randomUUID(),
+          expectedVersion: 0,
+          body: '简报只交给本项目的承办员工。',
+        }),
+    )
     try {
       await entered.promise
       const { brief } = await f.json('GET', path)

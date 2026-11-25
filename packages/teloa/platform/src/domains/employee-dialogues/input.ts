@@ -101,6 +101,9 @@ export async function serveInput(
         [run.team, run.employee, owner.workspace.id, owner.userId],
       )
     ).rows[0]!
+    const background = project
+      ? await ctx.projectMemberBackground(c, owner, project.id, run.employee)
+      : null
     const projectContext = project
       ? {
           id: project.id,
@@ -108,6 +111,7 @@ export async function serveInput(
           goal: project.goal,
           scope: project.scope,
           acceptance: project.acceptance,
+          ...(background ? { background } : {}),
           state: project.state,
         }
       : null

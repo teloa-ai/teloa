@@ -306,6 +306,8 @@ export {
   type ProjectMaterialItem,
   type ProjectMaterialChange,
   projectDefinition,
+  editProjectBackground,
+  type ProjectBackground,
   savedProject,
   projectCommandReceipt,
   createProject,

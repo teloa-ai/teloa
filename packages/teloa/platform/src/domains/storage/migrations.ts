@@ -1031,6 +1031,12 @@ const migrations = [
      created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
      PRIMARY KEY(team_id,revision), UNIQUE(team_id,request_id)
    );`,
+  `CREATE TABLE project_background_versions (
+    project_id uuid NOT NULL REFERENCES projects, version integer NOT NULL CHECK(version>0),
+    request_id uuid NOT NULL, author_id uuid NOT NULL REFERENCES deployment_users,
+    body text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY(project_id,version), UNIQUE(project_id,request_id)
+  );`,
 ]
 
 export const businessSchemaVersion = migrations.length
