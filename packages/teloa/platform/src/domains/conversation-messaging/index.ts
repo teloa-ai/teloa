@@ -10,6 +10,22 @@ export const conversationMessagingPlugin = {
   apply(ctx: Context) {
     ctx.http.route(
       ctx,
+      'POST',
+      '/conversations/:id/executions/:execution/stop',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        const { nodeId, ...receipt } = await ctx.executions.stopDialogue(
+          owner,
+          params.id!,
+          params.execution!,
+        )
+        if (receipt.commandId) await ctx.nodes.dispatch(nodeId, receipt.executionId)
+        return receipt
+      },
+    )
+    ctx.http.route(
+      ctx,
       'GET',
       '/conversations/:id/message-requests/:requestId',
       async ({ request, params, url }) => {

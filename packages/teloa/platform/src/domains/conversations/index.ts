@@ -137,6 +137,13 @@ export const conversationsPlugin = {
           WHERE e.conversation_id=$1 ORDER BY input.sequence DESC LIMIT 1`,
         [params.id],
       )
+      const stoppable = await ctx.database.pool.query(
+        `SELECT e.id AS "executionId",e.stop_command_id IS NOT NULL AS requested
+         FROM executions e JOIN conversation_messages m ON m.id=e.input_id WHERE e.conversation_id=$1
+         AND e.task_id IS NULL AND (e.state IN ('queued','accepted','running') OR (e.state='needs-review' AND e.stop_command_id IS NOT NULL))
+         ORDER BY CASE e.state WHEN 'running' THEN 0 WHEN 'accepted' THEN 1 WHEN 'queued' THEN 2 ELSE 3 END,m.sequence LIMIT 1`,
+        [params.id],
+      )
       const suggestion = (
         await ctx.database.pool.query<{ content: string[]; anchor: string }>(
           `SELECT a.content,a.anchor FROM conversation_assistance a JOIN main_conversations v ON v.id=a.conversation_id JOIN workspace_model_settings s ON s.workspace_id=v.workspace_id
@@ -147,6 +154,7 @@ export const conversationsPlugin = {
       ).rows[0]
       return {
         ...(current.archived ? { archived: true } : {}),
+        ...(stoppable.rows[0] ? { stopTarget: stoppable.rows[0] } : {}),
         ...(suggestion
           ? { suggestions: suggestion.content, suggestionAnchor: suggestion.anchor }
           : {}),

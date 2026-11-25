@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { until } from './compose-project.mjs'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { openPeer } from './scripted-node.mjs'
+import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+
+const messages = (id) => '/conversations/' + id + '/messages'
+const stop = (conversation, execution) =>
+  '/conversations/' + conversation + '/executions/' + execution + '/stop'
+const executionState = (f, id) => f.json('GET', '/executions/' + id)
+const submit = (f, id, text) => f.json('POST', messages(id), { requestId: randomUUID(), text })
+
+test(
+  'a recorded but undispatched reply is cancelled locally and a Node without the original journal leaves a delivered reply for review',
+  { timeout: 70000 },
+  async (t) => {
+    const f = await protocolFixture(t)
+    const peer = await openPeer(f.endpoint, f.pairing, f.journal.key)
+    const release = Promise.withResolvers()
+    const original = f.ctx.nodes.dispatch.bind(f.ctx.nodes)
+    f.closePeers(async () => {
+      release.resolve()
+      await peer.stop()
+    })
+    const conversation = (await f.json('POST', '/conversations/assistant')).id
+    const stored = Promise.withResolvers()
+    let first = true
+    f.ctx.nodes.dispatch = async (node, id) => {
+      if (first) {
+        first = false
+        stored.resolve(id)
+        await release.promise
+      }
+      return original(node, id)
+    }
+    const send = submit(f, conversation, '尚未送出的巡检')
+    const id = await stored.promise
+    const stopped = await f.json('POST', stop(conversation, id), {})
+    assert.equal(stopped.state, 'cancelled')
+    release.resolve()
+    assert.equal((await send).executionId, id)
+    const second = await submit(f, conversation, '已送到节点的巡检')
+    const command = await peer.receive('command')
+    assert.equal(command.executionId, second.executionId)
+    const received = await f.json('POST', stop(conversation, second.executionId), {})
+    assert.equal((await peer.receive('reconcile')).executionId, second.executionId)
+    peer.send({ type: 'snapshot', executionId: second.executionId, state: 'unknown', lastSeq: 0 })
+    const unresolved = await until(
+      () => executionState(f, second.executionId),
+      (v) => v.state === 'needs-review',
+      'original journal missing',
+    )
+    assert.equal(unresolved.reviewReason, 'node_history_unavailable')
+    const repeat = await f.json('POST', stop(conversation, second.executionId), {})
+    assert.equal(repeat.commandId, received.commandId)
+    assert.equal(repeat.state, 'needs-review')
+    assert.equal((await peer.receive('reconcile')).executionId, second.executionId)
+    assert.deepEqual(
+      (await f.json('GET', messages(conversation))).messages.map((m) => m.role),
+      ['user', 'user'],
+    )
+  },
+)
+
+test(
+  'stopping an employee dialogue reaches only its bound team Node and preserves the assistant conversation',
+  { timeout: 70000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const started = Promise.withResolvers()
+    const team = await f.staff('合成巡检组', {
+      driver: async (turn) => {
+        started.resolve()
+        await new Promise((done) => turn.signal.addEventListener('abort', done, { once: true }))
+        turn.signal.throwIfAborted()
+      },
+    })
+    const conversation = (await f.open(team)).id
+    const assistant = (await f.json('POST', '/conversations/assistant')).id
+    const run = await submit(f, conversation, '检查设备')
+    await started.promise
+    assert.equal(run.nodeId, team.node)
+    assert.equal((await f.api('POST', stop(assistant, run.executionId), {})).status, 404)
+    await f.json('POST', stop(conversation, run.executionId), {})
+    await until(
+      () => executionState(f, run.executionId),
+      (r) => r.state === 'cancelled',
+      'employee acknowledged stop',
+    )
+    assert.equal((await f.json('GET', messages(assistant))).messages.length, 0)
+    assert.equal(f.privateRuns.length, 0)
+  },
+)
+
+test(
+  'a stop requested while offline is scoped, reuses its command and keeps the original final event when completion wins',
+  { timeout: 75000 },
+  async (t) => {
+    const f = await protocolFixture(t)
+    const connect = () => openPeer(f.endpoint, f.pairing, f.journal.key)
+    let peer = await connect()
+    f.closePeers(async () => {
+      await peer?.stop()
+    })
+    const conversation = (await f.json('POST', '/conversations/assistant')).id
+    const other = (await f.json('POST', '/conversations', {})).id
+    const run = await submit(f, conversation, '合成设备检查')
+    const first = await peer.receive('command')
+    assert.equal(f.journal.admit(f.pairing.binding, first), 'accepted')
+    const event = (data) => f.journal.append(f.pairing.binding, run.executionId, data)
+    peer.send(event({ kind: 'started' }))
+    await peer.receive('received')
+    await peer.stop()
+    peer = undefined
+    const path = stop(conversation, run.executionId)
+    assert.equal((await f.api('POST', path, {}, '')).status, 401)
+    assert.equal((await f.api('POST', path + '?asEmployee=' + randomUUID(), {})).status, 403)
+    assert.equal((await f.api('POST', stop(other, run.executionId), {})).status, 404)
+    const pending = await Promise.all([f.json('POST', path, {}), f.json('POST', path, {})])
+    assert.deepEqual(pending[0], pending[1])
+    assert.equal(pending[0].state, 'running')
+    assert.ok(pending[0].commandId)
+    assert.deepEqual((await f.json('GET', messages(conversation))).stopTarget, {
+      executionId: run.executionId,
+      requested: true,
+    })
+    const snapshot = () => f.journal.snapshot(f.pairing.binding, run.executionId)
+    async function reconnect() {
+      peer = await connect()
+      assert.equal((await peer.receive('reconcile')).executionId, run.executionId)
+      peer.send(snapshot())
+      const cmd = await peer.receive('command')
+      assert.equal(cmd.action.kind, 'cancel')
+      assert.equal(cmd.commandId, pending[0].commandId)
+      return cmd
+    }
+    const cmd = await reconnect()
+    assert.equal(f.journal.admit(f.pairing.binding, cmd), 'accepted')
+    await peer.stop()
+    peer = undefined
+    const replay = await reconnect()
+    assert.deepEqual(replay, cmd)
+    assert.equal(f.journal.admit(f.pairing.binding, replay), 'duplicate')
+    peer.send({
+      type: 'ack',
+      commandId: replay.commandId,
+      executionId: run.executionId,
+      status: 'duplicate',
+    })
+    const acknowledged = await until(
+      () => executionState(f, run.executionId),
+      (v) => v.stopReceipt === 'duplicate',
+      'Node acknowledged the same stop command',
+    )
+    assert.equal(acknowledged.state, 'running')
+    const final = event({
+      kind: 'messageCommitted',
+      messageId: run.replyMessageId,
+      text: '已完成的合成检查',
+    })
+    const completed = event({ kind: 'completed' })
+    for (const frame of [final, completed, completed]) {
+      peer.send(frame)
+      await peer.receive('received')
+    }
+    assert.equal((await f.json('POST', path, {})).state, 'completed')
+    const after = await f.json('GET', messages(conversation))
+    assert.equal(after.stopTarget, undefined)
+    assert.deepEqual(
+      after.messages.map((m) => m.body),
+      ['合成设备检查', '已完成的合成检查'],
+    )
+  },
+)
+
+test(
+  'Firefox stops the identified active reply, recovers a lost receipt and keeps a queued draft for its own turn',
+  { timeout: 110000 },
+  async (t) => {
+    const f = await protocolFixture(t)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const aborted = Promise.withResolvers(),
+      finish = Promise.withResolvers()
+    const inputs = []
+    const local = new TeloaNode(f.journal, f.pairing, async (turn) => {
+      inputs.push(turn.text)
+      if (inputs.length === 1) {
+        turn.onText('测量进行中')
+        await new Promise((done) => turn.signal.addEventListener('abort', done, { once: true }))
+        aborted.resolve()
+        await finish.promise
+        turn.signal.throwIfAborted()
+      }
+      return '下一次检查已完成'
+    })
+    const connected = local.connect(f.endpoint)
+    let browser
+    f.closePeers(async () => {
+      finish.resolve()
+      await browser?.close()
+      await local.stop()
+      await connected
+    })
+    browser = await firefox.launch()
+    const context = await browser.newContext({ locale: 'zh-CN' })
+    assert.ok(
+      (
+        await context.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const page = await context.newPage()
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    const id = (await f.json('POST', '/conversations/assistant')).id
+    await page.goto(f.base + '/#conversation=' + id)
+    const editor = page.locator('[data-composer-card] [contenteditable=true]')
+    await editor.fill('第一次合成检查')
+    await page.getByRole('button', { name: '发送消息' }).click()
+    await page.getByText('测量进行中', { exact: true }).waitFor()
+    const current = (await f.json('GET', messages(id))).stopTarget
+    assert.ok(current)
+    // A newer input exists while the first job is running. The stop button must keep targeting the first.
+    await editor.fill('第二次合成检查')
+    await page.getByRole('button', { name: '发送消息' }).click()
+    await page.getByText('第二次合成检查', { exact: true }).waitFor()
+    assert.deepEqual((await f.json('GET', messages(id))).stopTarget, current)
+    const route = '**' + stop(id, current.executionId)
+    const observed = []
+    await page.route(route, async (request) => {
+      const result = await request.fetch()
+      assert.equal(result.status(), 200)
+      observed.push(await result.json())
+      await request.abort('failed')
+    })
+    const button = page.getByRole('button', { name: '停止生成' })
+    await button.focus()
+    await page.keyboard.press('Enter')
+    await aborted.promise
+    await page.getByRole('status').filter({ hasText: '已请求中断' }).waitFor()
+    assert.equal((await executionState(f, current.executionId)).state, 'running')
+    assert.equal(observed.length, 1)
+    await page.reload()
+    await page.getByText('已请求中断', { exact: true }).waitFor()
+    assert.equal(await button.isDisabled(), true)
+    finish.resolve()
+    await page.getByText('下一次检查已完成', { exact: true }).waitFor()
+    await page.getByText('测量进行中', { exact: true }).waitFor({ state: 'hidden' })
+    assert.equal((await executionState(f, current.executionId)).state, 'cancelled')
+    const final = await f.json('GET', messages(id))
+    assert.deepEqual(
+      final.messages.map((m) => m.body),
+      ['第一次合成检查', '第二次合成检查', '下一次检查已完成'],
+    )
+    assert.equal(
+      (await f.json('POST', stop(id, current.executionId), {})).commandId,
+      observed[0].commandId,
+    )
+    assert.equal(inputs.length, 2)
+    assert.deepEqual(errors, [])
+  },
+)

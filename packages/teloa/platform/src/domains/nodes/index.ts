@@ -304,6 +304,8 @@ export class NodeGateway {
     if (this.scanning || !this.connected.size) return
     this.scanning = true
     try {
+      for (const run of await this.executions.dueDialogueStops([...this.connected.keys()]))
+        await this.dispatch(run.node_id, run.id)
       const online = [...this.connected]
         .filter(([, ws]) => this.toolsEnabled.has(ws))
         .map(([id]) => id)

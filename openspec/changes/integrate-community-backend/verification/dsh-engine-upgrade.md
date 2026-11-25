@@ -24,4 +24,8 @@ candidate_adapter="$(node tests/community/engine-upgrade/prepare.mjs 0.2.1-rc.3)
 TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test tests/community/engine-upgrade/compare.mjs
 ```
 
-测试准备脚本把适配器的同一份编译产物和协议包复制到独立临时工作区，仅在该工作区安装候选依赖。本次对照覆盖批准前撤回，对已开始的对话点击「停止生成」另行验收。[准备候选包](../../../../tests/community/engine-upgrade/prepare.mjs) · [两版对照](../../../../tests/community/engine-upgrade/compare.mjs)
+测试准备脚本把适配器的同一份编译产物和协议包复制到独立临时工作区，仅在该工作区安装候选依赖。[准备候选包](../../../../tests/community/engine-upgrade/prepare.mjs) · [两版对照](../../../../tests/community/engine-upgrade/compare.mjs)
+
+## 已开始生成时停止
+
+补齐 C02 停止入口后，固定新平台重新对照两版 DSH。这次工作台 HTML 和 JavaScript 入口的组合摘要均为 `08b836054e178f0151adea3f4298cd9e693933bfaa10cd081bf3d524fc81399b`。每版各开一段独立对话，在模型仍保持响应连接时请求停止。原生驱动退出，模型连接关闭，平台收回临时输出并记录原执行已取消。此前的握手、已批准和已撤回工具调用、原生会话接续、平台历史、SSE 测项也同时重跑通过。[对话停止验收](../../migrate-workbench-interface/evidence/conversation-stop.md)

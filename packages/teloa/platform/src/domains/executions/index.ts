@@ -19,6 +19,7 @@ import type { WorkspaceModelSettings } from '../models/index.ts'
 import type { OwnerProfiles } from '../profiles/index.ts'
 import { recordModelAttempt } from '../models/index.ts'
 import { PersonalInputs } from './personal-input.ts'
+import { requestDialogueStop } from './dialogue-stop.ts'
 export type { PersonalInputs } from './personal-input.ts'
 import {
   requireWritableConversation,
@@ -61,6 +62,8 @@ type Ack = Extract<ControlFrame, { type: 'ack' }>
 type Delta = Extract<ControlFrame, { type: 'messageDelta' }>
 type Snapshot = Extract<ControlFrame, { type: 'snapshot' }>
 interface RunRow {
+  stop_command_id: string | null
+  stop_receipt: Ack['status'] | null
   model_account_id: string | null
   task_id: string | null
   id: string
@@ -92,6 +95,8 @@ function response(row: RunRow) {
     state: row.state,
     through: Number(row.through_seq),
     reviewReason: row.review_reason,
+    ...(row.stop_command_id ? { stopCommandId: row.stop_command_id } : {}),
+    ...(row.stop_receipt ? { stopReceipt: row.stop_receipt } : {}),
     modelAccountId: row.model_account_id,
     ...(row.place ? { place: row.place } : {}),
   }
@@ -309,6 +314,22 @@ export class Executions {
     )
     return rows.rows
   }
+  stopDialogue(owner: Scope, conversation: string, execution: string) {
+    return this.db.transaction((client) =>
+      requestDialogueStop(client, owner, conversation, execution),
+    )
+  }
+  async dueDialogueStops(online: string[]) {
+    const result = await this.db.pool.query<{ id: string; node_id: string }>(
+      `WITH due AS (SELECT id FROM executions WHERE stop_command_id IS NOT NULL AND node_id=ANY($1::uuid[])
+         AND state IN ('queued','accepted','running') AND stop_next_check<=clock_timestamp()
+         ORDER BY stop_next_check,id LIMIT 32 FOR UPDATE SKIP LOCKED)
+       UPDATE executions e SET stop_next_check=clock_timestamp()+interval '3 seconds'
+         FROM due WHERE e.id=due.id RETURNING e.id,e.node_id`,
+      [online],
+    )
+    return result.rows
+  }
   private async locked(client: PoolClient, b: Binding, id: string) {
     const row = (
       await client.query<RunRow>(runAccess + ' FOR UPDATE OF e FOR SHARE OF n', targetParams(b, id))
@@ -325,6 +346,17 @@ export class Executions {
     return this.db.transaction(async (client) => {
       const run = await this.locked(client, b, id)
       if (terminal.includes(run.state) || run.state === 'waiting') return
+      if (run.stop_command_id) {
+        if (!knownByNode)
+          return { type: 'reconcile', executionId: id, through: Number(run.through_seq) }
+        return {
+          type: 'command',
+          executionId: id,
+          binding: b,
+          commandId: run.stop_command_id,
+          action: { kind: 'cancel' },
+        }
+      }
       const row = (
         await client.query<{
           id: string
@@ -444,6 +476,13 @@ export class Executions {
   async ack(b: Binding, frame: Ack) {
     await this.db.transaction(async (client) => {
       const run = await this.locked(client, b, frame.executionId)
+      if (run.stop_command_id === frame.commandId) {
+        await client.query(
+          "UPDATE executions SET stop_receipt=$2 WHERE id=$1 AND (stop_receipt IS NULL OR stop_receipt='rejected')",
+          [run.id, frame.status],
+        )
+        return
+      }
       const result = await client.query(
         'UPDATE execution_commands SET receipt=COALESCE(receipt,$3) WHERE id=$1 AND execution_id=$2',
         [frame.commandId, run.id, frame.status],
@@ -487,6 +526,13 @@ export class Executions {
     return this.db.transaction(async (client) => {
       const row = await this.locked(client, b, frame.executionId)
       if (terminal.includes(row.state)) return false
+      // The Node replays its durable terminal events after the snapshot; a stop receipt cannot replace them.
+      if (
+        row.stop_command_id &&
+        frame.state === 'finished' &&
+        frame.lastSeq >= Number(row.through_seq)
+      )
+        return false
       // Re-sending this preparation only requests a fresh platform check. An issued operation can only be inspected.
       if (
         row.task_id &&

@@ -113,6 +113,7 @@ test(
     const signature = await workbenchSignature(f)
     const marker = randomUUID()
     const calls = []
+    let held
     const provider = createServer(async (req, res) => {
       const body = []
       for await (const part of req) body.push(part)
@@ -132,6 +133,13 @@ test(
       const prompts = input.messages
         .filter((m) => m.role === 'user')
         .map((m) => JSON.stringify(m.content))
+      if (held && prompts.some((text) => text.includes(held.prompt))) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.flushHeaders()
+        res.once('close', held.closed.resolve)
+        held.started.resolve()
+        return
+      }
       const original = prompts.findIndex((m) => m.includes('Record equipment receipt ' + marker))
       const recall = prompts.findIndex((m) => m.includes('Verify the previous equipment receipt.'))
       const isFirst = original >= 0 && recall === -1
@@ -259,6 +267,31 @@ test(
       saved = history
       nativeId = native
       await verifyApproval(f, '/conversations/' + work.id, grant, runtime, writes, expected)
+      const separate = await f.json('POST', '/conversations', {})
+      const separateRoot = '/conversations/' + separate.id
+      held = {
+        prompt: 'Hold this measurement ' + randomUUID(),
+        started: Promise.withResolvers(),
+        closed: Promise.withResolvers(),
+      }
+      const measuring = await f.json('POST', separateRoot + '/messages', {
+        requestId: randomUUID(),
+        text: held.prompt,
+      })
+      await held.started.promise
+      const stopped = await f.json(
+        'POST',
+        separateRoot + '/executions/' + measuring.executionId + '/stop',
+        {},
+      )
+      assert.ok(stopped.commandId)
+      assert.equal((await settled(f, measuring.executionId)).state, 'cancelled')
+      await held.closed.promise
+      assert.deepEqual(
+        (await f.json('GET', separateRoot + '/messages')).messages.map((m) => m.role),
+        ['user'],
+      )
+      held = undefined
       await stopNode()
       stopNode = undefined
       await until(

@@ -1,5 +1,14 @@
 import { maxMessageFiles } from './message-files.ts'
 import { z } from 'zod'
+export interface ConversationStopTarget {
+  executionId: string
+  requested: boolean
+}
+export interface ConversationStopReceipt {
+  executionId: string
+  commandId: string | null
+  state: string
+}
 export const assistantMessageInput = z
   .strictObject({
     requestId: z.uuid(),

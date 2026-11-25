@@ -27,6 +27,8 @@ interface Props {
   hero: boolean
   change: (value: string) => void
   submit: (text: string) => void
+  stopAction?:
+    { executionId: string; busy: boolean; requested: boolean; invoke: () => void } | undefined
   suggestion?: { anchor: string; text: string } | undefined
   attachments?: React.ReactNode
   onPasteFiles?: (files: File[]) => void
@@ -104,6 +106,8 @@ export function Composer(props: Props) {
     )
   }, [editor, props.text])
   const placeholder = words[props.hero ? 'placeholder.hero' : 'placeholder.default']
+  const empty = !props.text.trim() && !props.hasFiles
+  const stop = empty || !props.enabled ? props.stopAction : undefined
   return (
     <div className={clsx(css.root, props.hero && css.hero)}>
       <div
@@ -137,23 +141,31 @@ export function Composer(props: Props) {
           <div className={css.tools}>{props.tools}</div>
           <div className={css.trailing}>
             <button
+              key={stop?.executionId ?? 'send'}
               type="button"
               className={css.primary}
-              aria-label={words['input.send']}
-              disabled={!props.enabled || (!props.text.trim() && !props.hasFiles)}
+              aria-label={stop ? words['input.stop'] : words['input.send']}
+              disabled={stop ? stop.requested || stop.busy : !props.enabled || empty}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => props.submit(props.text)}
+              onClick={() => (stop ? stop.invoke() : props.submit(props.text))}
             >
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                <path
-                  d="M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z"
-                  fill="currentColor"
-                />
+                {stop ? (
+                  <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
+                ) : (
+                  <path
+                    d="M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z"
+                    fill="currentColor"
+                  />
+                )}
               </svg>
             </button>
           </div>
         </div>
       </div>
+      {props.stopAction?.requested && (
+        <span role="status">{words['detail.receipt.interrupt']}</span>
+      )}
       <ComposerSuggestionGhost
         text={suggestion?.text ?? null}
         target={target}

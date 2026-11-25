@@ -7,6 +7,8 @@ import type {
   BackgroundRecord,
   ToolIdentity,
   ConversationPlace,
+  ConversationStopTarget,
+  ConversationStopReceipt,
 } from '@teloa/protocol'
 import { teamRequest, TeamRequestError as ApiError } from '../teams-client.ts'
 import { submitAssistantText } from './submit-text.ts'
@@ -57,7 +59,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [directoryRevision, refreshDirectory] = useState(0)
   const [messages, setMessages] = useState<VisibleMessage[]>([])
   const [historyReady, setHistoryReady] = useState(false)
-  const [preview, setPreview] = useState<{ id: string; text: string }[]>([])
+  const [preview, setPreview] = useState<{ id: string; executionId: string; text: string }[]>([])
+  const [stopTarget, setStopTarget] = useState<ConversationStopTarget>()
+  const [stopping, setStopping] = useState<string>()
   const [suggestion, setSuggestion] = useState<{ anchor: string; text: string }>()
   const scope = owner.sessionId + ':' + owner.workspace.id
   const [draft, setDraft] = useFullDraft(scope, id)
@@ -93,6 +97,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     row.current = undefined
     primaryId.current = undefined
     pending.current = undefined
+    setStopTarget(undefined)
+    setStopping(undefined)
     setMessages([])
     setHistoryReady(false)
     setSuggestion(undefined)
@@ -193,13 +199,20 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           hasMore: boolean
           suggestions?: string[]
           suggestionAnchor?: string
-          latestExecution: { state: string; reason: string | null } | null
+          stopTarget?: ConversationStopTarget
+          latestExecution: { id: string; state: string; reason: string | null } | null
         }>('/conversations/' + current.id + '/messages?after=' + current.cursor)
         if (row.current !== current) return
         setHistoryReady(true)
         setArchived(Boolean(result.archived))
+        setStopTarget(result.stopTarget)
         setState(result.latestExecution?.state ?? '')
         setExecutionReason(result.latestExecution?.reason ?? null)
+        if (
+          result.latestExecution &&
+          ['failed', 'cancelled'].includes(result.latestExecution.state)
+        )
+          setPreview((prev) => prev.filter((p) => p.executionId !== result.latestExecution?.id))
         const next = result.suggestions?.[0]
         setSuggestion(
           next && result.suggestionAnchor
@@ -235,6 +248,46 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       setGrants(available.grants)
     }
   }
+  const stop = async (execution: string) => {
+    const current = row.current
+    if (
+      !current ||
+      stopTarget?.executionId !== execution ||
+      stopTarget.requested ||
+      stopping === execution
+    )
+      return
+    setStopping(execution)
+    setError('')
+    try {
+      const receipt = await api<ConversationStopReceipt>(
+        '/conversations/' + current.id + '/executions/' + execution + '/stop',
+        {},
+      )
+      if (receipt.executionId !== execution) throw new Error('Unconfirmed stop receipt')
+      if (row.current === current && receipt.commandId)
+        setStopTarget((target) =>
+          target?.executionId === execution ? { ...target, requested: true } : target,
+        )
+    } catch (error) {
+      const result = await api<{ conversationId: string; stopCommandId?: string; state: string }>(
+        '/executions/' + execution,
+      ).catch(() => undefined)
+      if (
+        row.current === current &&
+        !(
+          result?.conversationId === current.id &&
+          (result.stopCommandId || ['completed', 'failed', 'cancelled'].includes(result.state))
+        )
+      )
+        fail(error)
+    } finally {
+      if (row.current === current) {
+        await refresh()
+        setStopping((id) => (id === execution ? undefined : id))
+      }
+    }
+  }
   const decide = async (item: BackgroundRecord, decision: 'approved' | 'rejected') => {
     try {
       await api('/api/approvals/' + item.approvalId + '/decisions', {
@@ -260,6 +313,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     }
     row.current = current
     setId(next)
+    setStopTarget(undefined)
+    setStopping(undefined)
     setMessages([])
     setHistoryReady(false)
     setSuggestion(undefined)
@@ -326,6 +381,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         const prior = prev.find((item) => item.id === value.messageId)
         const updated = {
           id: value.messageId,
+          executionId: value.executionId,
           text: (value.reset ? '' : (prior?.text ?? '')) + value.text,
         }
         return [...prev.filter((item) => item.id !== updated.id), updated]
@@ -344,7 +400,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       if (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id) {
         setExecutionReason(null)
         setState(entry.state)
-        if (entry.state === 'failed' || entry.state === 'queued') void refresh()
+        if (entry.state === 'failed' || entry.state === 'cancelled')
+          setPreview((prev) => prev.filter((p) => p.executionId !== entry.executionId))
+        void refresh()
       }
       if (
         entry.kind === 'attentionChanged' ||
@@ -575,6 +633,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setDraft,
     sending,
     send,
+    stopTarget,
+    stopping,
+    stop,
     select,
     attention,
     work,

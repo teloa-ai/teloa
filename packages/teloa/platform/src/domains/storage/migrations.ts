@@ -985,6 +985,10 @@ const migrations = [
   projectMaterialAccessSchema,
   projectMaterialSearchSchema,
   `ALTER TABLE employee_dialogues ADD COLUMN include_project_memory boolean NOT NULL DEFAULT true;`,
+  `ALTER TABLE executions ADD COLUMN stop_command_id uuid UNIQUE, ADD COLUMN stop_requested_at timestamptz,
+     ADD COLUMN stop_receipt text, ADD COLUMN stop_next_check timestamptz;
+   CREATE INDEX dialogue_stop_due ON executions(node_id,stop_next_check)
+     WHERE stop_command_id IS NOT NULL AND state IN ('queued','accepted','running');`,
 ]
 
 export const businessSchemaVersion = migrations.length

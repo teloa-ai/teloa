@@ -451,6 +451,14 @@ export function ConversationPane({
                         (!chat.place.data.fixed || Boolean(chat.place.data.employee?.available))
                       }
                       hero={hero}
+                      stopAction={
+                        chat.stopTarget && {
+                          executionId: chat.stopTarget.executionId,
+                          requested: chat.stopTarget.requested,
+                          busy: chat.stopping === chat.stopTarget.executionId,
+                          invoke: () => void chat.stop(chat.stopTarget!.executionId),
+                        }
+                      }
                       hasFiles={!!chat.fileDraft.files.length}
                       onPasteFiles={(files) => {
                         void chat.addFiles(files)
