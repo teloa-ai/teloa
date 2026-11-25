@@ -217,3 +217,13 @@ node tests/community/example/release.mjs \
 ## `da2303c5` 的社区回归
 
 独立工作树冻结安装后执行 `pnpm test:community`。288 项中 287 项通过，失败 1 项，取消和跳过均为 0，耗时 22 分 47 秒。上一轮修复的资料编辑用例通过。此次失败发生在从资料关联跳到群消息之后，消息仍存在，后台刷新却让键盘焦点离开原文。在 `180358b5` 用可控刷新复现并修复，包括读者已切换到「查看范围」时保留该控件焦点。[复现与两项 Firefox 复验](../../migrate-workbench-interface/evidence/material-usage.md#群历史刷新后保留消息焦点)
+
+## `180358b5` 的社区回归
+
+独立工作树冻结安装后运行 `pnpm test:community`，289 项中 288 项通过，1 项失败，取消和跳过均为 0，耗时 23 分 46 秒。此前失败的群消息焦点用例通过。唯一失败发生在员工资料页离开团队版本选择时，Firefox 没有发出测试所等待的网络拦截事件。`f698b5b0` 在真实 HTTP 服务端观察取消与离页两种情况下的连接关闭，并核对后续编辑，三项定向联验通过。[两支团队的版本和复验](../../migrate-workbench-interface/evidence/material-library.md#编辑资料时选择团队版本)
+
+## `f698b5b0` 的社区回归
+
+干净工作树冻结安装后执行 `pnpm test:community`，290 项中 289 项通过，1 项失败，取消和跳过均为 0，耗时 29 分 22 秒。上轮失败的员工资料取消请求用例通过。本轮失败在员工档案的能力页，后台复查替换了鼠标正在按住的资料链接，松开后未进入资料页。`bdc7a5df` 修复后，同一按住流程分别核对了继续获准、期间撤权两种情况；另与资料编辑和两种方向的 Office 预览联跑 4/4 通过，耗时 1 分 7 秒。[员工档案复现](../../migrate-workbench-interface/evidence/employee-profile-activity.md#从员工能力页打开已获准的资料)
+
+修复提交也从全新环境分别安装了本机 pnpm 和 Compose，并使用同批镜像断网开箱。[两种安装与离线开箱](release-versions.md#bdc7a5df-的两种安装与离线开箱)

@@ -61,3 +61,11 @@
 两份运行清单中的工作台资源 SHA-256 都是 `7988438c8b8bd57fea0fe236f322685c83dc7e33b8f4536d65694aa3fa0b7aaa`，浏览器入口、平台编译代码和 Node 适配器摘要也各自一致。两种安装使用 DSH `0.2.1-rc.2`、PostgreSQL 16.15、业务库版本 94 和 Node 日志库版本 3。Temporal Server 为 1.32.2，TypeScript SDK 为 1.26.0。
 
 用这批镜像在无出口 Compose 网络开箱，初始目录缓存和团队数均为 0。示例显示 3 条虚构告警，用同一份包另建的正式团队有 0 条记录和 0 个绑定，浏览器对外请求数为 0。[正式安装用例](../../../../tests/community/release-versions.mjs) · [离线开箱用例](../../../../tests/community/example/release.mjs)
+
+## `bdc7a5df` 的两种安装与离线开箱
+
+从干净工作树冻结安装依赖，使用 `deploy/community/compose.yaml` 构建全部正式镜像，再执行 `pnpm test:community --installers`。本机 pnpm 和 Compose 两项均通过，耗时 2 分 43 秒。第一次只构建部分服务时漏掉了 Node 镜像，两次安装都在拉取镜像时停止。补齐镜像后从全新环境复验。
+
+两份运行清单的工作台资源 SHA-256 都是 `af56040511584a267e599639aa87749315084ad54e8344059ea5ec0655c98b14`，平台编译代码摘要也相同。两种安装实测 PostgreSQL 16.15、业务库版本 95、Node 日志库版本 3、DSH `0.2.1-rc.2`、Temporal Server 1.32.2。
+
+独立运行离线开箱用例，控制网与数据网均无出口，初始团队与目录缓存均为 0。随发行的 `security-operations` 1.1.0 显示 3 条虚构告警，另建正式团队后有 0 条记录和 0 个绑定，浏览器对外请求为 0。[正式安装用例](../../../../tests/community/release-versions.mjs) · [离线开箱用例](../../../../tests/community/example/release.mjs)
