@@ -11,6 +11,7 @@ import { useWorkChanges, useDirectoryPages, type DirectoryOwner } from '../work/
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { projectLink, useProjectRoute } from './route.ts'
 import { MemoryPanel } from '../memory/MemoryPanel.tsx'
+import { ProjectMaterials } from './ProjectMaterials.tsx'
 import { ProjectTasks } from './ProjectTasks.tsx'
 import { ProjectForm } from './ProjectForm.tsx'
 import css from './ProjectWorkspace.module.css'
@@ -175,6 +176,13 @@ export default function ProjectsPage({
                   onSessionRefresh={onSessionRefresh}
                   scope={{ kind: 'project', id: project.id }}
                   readers={project.members.filter((m) => m.status === 'active')}
+                />
+                <ProjectMaterials
+                  key={'materials:' + project.id}
+                  project={project}
+                  scope={scope}
+                  revision={revision}
+                  refresh={refresh}
                 />
                 <ProjectTasks
                   key={project.id}

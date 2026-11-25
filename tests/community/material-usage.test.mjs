@@ -138,9 +138,30 @@ test(
     const workQuery = (url) =>
       url.pathname === '/api/material-library/' + first.documentId + '/usage' &&
       url.searchParams.get('section') === 'work'
-    await page.route(workQuery, (route) =>
-      route.fulfill({ status: 503, json: { error: 'fixture_temporarily_unavailable' } }),
-    )
+    // Background changes can refresh the reader while the user is looking at the error.
+    // Recover the service on the actual retry click, so the button still has a failure to retry.
+    await page.evaluate(() => {
+      globalThis.document.addEventListener(
+        'click',
+        (event) => {
+          if (
+            event.isTrusted &&
+            event.target.closest?.('[data-material-usage] [role="alert"] button')
+          )
+            globalThis.document.documentElement.dataset.materialRetry = 'requested'
+        },
+        true,
+      )
+    })
+    await page.route(workQuery, async (route) => {
+      if (
+        await page.evaluate(
+          () => globalThis.document.documentElement.dataset.materialRetry === 'requested',
+        )
+      )
+        return route.continue()
+      await route.fulfill({ status: 503, json: { error: 'fixture_temporarily_unavailable' } })
+    })
     const show = () => panel.getByRole('heading', { name: '关联工作' }).waitFor()
     await info.focus()
     await info.press('Enter')
@@ -148,10 +169,10 @@ test(
     const retry = panel.getByRole('alert').getByRole('button')
     await retry.waitFor()
     assert.equal(await panel.getByText('尚无直接关联的工作。').count(), 0)
-    await page.unroute(workQuery)
     await retry.click()
     const taskButton = panel.getByRole('button', { name: '核对周一的手册' })
     await taskButton.waitFor()
+    await page.unroute(workQuery)
     await taskButton.focus()
     await taskButton.press('Enter')
     await page.waitForURL('**/#tasks?*item=' + task.taskId + '*')

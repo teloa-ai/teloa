@@ -31,6 +31,11 @@ const relatedWork = `
   JOIN material_team_uses u ON u.team_id=t.team_id AND u.document_id=r.document_id AND u.active
   WHERE r.document_id=$3 AND r.active
   UNION ALL
+  SELECT 'project',p.id,p.title,r.version,jsonb_build_object('shareId',r.id)
+  FROM project_material_shares r JOIN original v ON v.version=r.version
+  JOIN projects p ON p.id=r.project_id AND p.workspace_id=$1 AND p.owner_id=$2
+  WHERE r.document_id=$3 AND r.removed_at IS NULL
+  UNION ALL
   SELECT 'employee',p.id,p.name,v.version,jsonb_build_object('teamId',p.team_id)
   FROM material_employee_grants g JOIN team_employees p ON p.id=g.employee_id AND p.team_id=g.team_id AND p.status='active'
   JOIN visible_teams team ON team.id=p.team_id AND team.workspace_id=$1 AND NOT team.is_example
@@ -59,7 +64,7 @@ export async function materialUsage(
   if (
     cursor &&
     (!cursor.startsWith(prefix) ||
-      !/^(conversation|group|task|employee):[0-9a-f-]{36}:[0-9]{10}$/.test(
+      !/^(conversation|group|task|employee|project):[0-9a-f-]{36}:[0-9]{10}$/.test(
         cursor.slice(prefix.length),
       ))
   )

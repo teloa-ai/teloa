@@ -1,0 +1,219 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+
+const fixed = ({ documentId, version, digest }) => ({ documentId, version, digest })
+
+test(
+  'the owner shares exact editions with a project; a lost receipt, member removal and old links respect the original grant',
+  { timeout: 150000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const a = await f.staff('制作组'),
+      b = await f.staff('校核组')
+    const fields = {
+      title: '结项资料核对',
+      goal: '按共享时的版本校核',
+      employeeIds: [a.employee.id, b.employee.id],
+      leaderId: a.employee.id,
+    }
+    const createProject = (fields) =>
+      f.json('POST', '/api/projects', { requestId: randomUUID(), fields })
+    const p = await createProject(fields),
+      other = await createProject({
+        ...fields,
+        title: '另一个项目',
+        employeeIds: [b.employee.id],
+        leaderId: b.employee.id,
+      })
+    const root = '/api/projects/' + p.id,
+      shares = root + '/materials',
+      otherRoot = '/api/projects/' + other.id + '/materials'
+    const create = (body) =>
+      f.json('POST', '/api/materials', {
+        requestId: randomUUID(),
+        source: { kind: 'authored' },
+        format: 'text',
+        title: '交接说明',
+        body,
+      })
+    const doc = await create('第一版：周一交付。'),
+      twin = await create('另一份同名说明，仅供本人。')
+    const update = await f.json('POST', '/api/materials/' + doc.documentId + '/versions', {
+      requestId: randomUUID(),
+      expectedVersion: 1,
+      title: '交接说明',
+      format: 'text',
+      body: '第二版：周三另约。',
+    })
+    const forMember = '?asEmployee=' + b.employee.id
+    assert.equal((await f.api('GET', shares, undefined, '')).status, 401)
+    assert.equal((await f.api('GET', shares + '/candidates' + forMember)).status, 403)
+    assert.equal((await f.json('GET', shares)).total, 0)
+    const first = await f.json(
+      'GET',
+      shares + '/candidates?q=' + encodeURIComponent('交接说明') + '&limit=1',
+    )
+    assert.equal(first.total, 3)
+    const next = await f.json(
+      'GET',
+      shares +
+        '/candidates?q=' +
+        encodeURIComponent('交接说明') +
+        '&limit=2&cursor=' +
+        encodeURIComponent(first.next),
+    )
+    assert.equal(new Set([...first.items, ...next.items].map((i) => i.id)).size, 3)
+    const add = {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      change: { kind: 'add', editions: [fixed(doc)] },
+    }
+    const bad = {
+      ...add,
+      change: { kind: 'add', editions: [fixed(doc), { ...fixed(twin), digest: '0'.repeat(64) }] },
+    }
+    assert.equal((await f.api('POST', shares, bad)).status, 409)
+    assert.equal((await f.json('GET', shares)).total, 0)
+    assert.equal((await f.api('POST', shares + forMember, add)).status, 403)
+    const [one, two] = await Promise.all([f.json('POST', shares, add), f.json('POST', shares, add)])
+    assert.deepEqual(one, two)
+    assert.equal(one.revision, 1)
+    assert.equal(
+      (await f.api('POST', shares, { ...add, change: { kind: 'add', editions: [fixed(update)] } }))
+        .status,
+      409,
+    )
+    const list = await f.json('GET', shares + forMember)
+    assert.deepEqual(list.items.map(fixed), [fixed(doc)])
+    const share = list.items[0].id
+    assert.equal((await f.json('GET', shares + '/' + share + forMember)).body, '第一版：周一交付。')
+    assert.equal((await f.api('GET', otherRoot + '/' + share + forMember)).status, 404)
+    assert.equal(
+      (await f.api('GET', shares + '/' + share + '?asEmployee=' + randomUUID())).status,
+      404,
+    )
+    assert.deepEqual(
+      (await f.json('GET', '/api/teams/' + b.team.id + '/materials' + forMember)).items,
+      [],
+    )
+    const usage = '/api/material-library/' + doc.documentId + '/usage?section=work'
+    assert.deepEqual(
+      (await f.json('GET', usage)).items.map(({ kind, targetId, shareId, version }) => [
+        kind,
+        targetId,
+        shareId,
+        version,
+      ]),
+      [['project', p.id, share, 1]],
+    )
+    await f.json('POST', root + '/changes', {
+      requestId: randomUUID(),
+      expectedRevision: 1,
+      change: { kind: 'settings', fields: { ...fields, employeeIds: [a.employee.id] } },
+    })
+    assert.equal((await f.api('GET', shares + '/' + share + forMember)).status, 404)
+    await f.json('POST', root + '/changes', {
+      requestId: randomUUID(),
+      expectedRevision: 2,
+      change: { kind: 'settings', fields },
+    })
+    assert.equal((await f.json('GET', shares + '/' + share + forMember)).version, 1)
+
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 1280, height: 880 },
+    })
+    const page = await context.newPage()
+    page.setDefaultTimeout(12000)
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    assert.equal(
+      (
+        await context.request.post(f.base + '/api/session/login', {
+          headers: { Origin: f.base },
+          data: { password: 'synthetic owner' },
+        })
+      ).status(),
+      200,
+    )
+    await page.goto(f.base + '/#projects?project=' + p.id)
+    const panel = page.getByRole('region', { name: '工作资料' })
+    const picker = page.getByRole('dialog', { name: '关联工作' })
+    await panel.getByRole('button', { name: '关联工作' }).click()
+    await picker.getByRole('textbox').fill('交接说明')
+    const check = picker.getByRole('checkbox', {
+      name: new RegExp('v2.*' + update.digest.slice(0, 8)),
+    })
+    await check.check()
+    const out = resolve('.runtime/project-material-evidence')
+    await mkdir(out, { recursive: true })
+    await picker.screenshot({ path: out + '/desktop.png', animations: 'disabled' })
+    await picker.getByRole('button', { name: '取消', exact: true }).click()
+    assert.equal((await f.json('GET', shares)).total, 1)
+    await panel.getByRole('button', { name: '关联工作' }).click()
+    await check.check()
+    const identities = []
+    await page.route('**' + shares, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      identities.push(route.request().postDataJSON().requestId)
+      if (identities.length === 1) {
+        const response = await route.fetch()
+        assert.equal(response.status(), 200)
+        await route.abort('failed')
+      } else await route.continue()
+    })
+    await picker.getByRole('button', { name: /关联所选/ }).click()
+    await picker.getByRole('alert').waitFor()
+    await picker.getByRole('button', { name: /关联所选/ }).click()
+    await picker.waitFor({ state: 'hidden' })
+    assert.equal(identities.length, 2)
+    assert.equal(identities[0], identities[1])
+    const old = panel.getByRole('link', { name: '交接说明 · v1' })
+    await old.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('dialog').getByText('第一版：周一交付。', { exact: true }).waitFor()
+    const address = page.url()
+    await page.reload()
+    await page.getByRole('dialog').getByText('第一版：周一交付。', { exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await panel.getByRole('button', { name: '移除关联：交接说明 · v1' }).click()
+    await old.waitFor({ state: 'hidden' })
+    assert.equal((await f.api('GET', shares + '/' + share + forMember)).status, 404)
+    assert.deepEqual(
+      (await f.json('GET', usage)).items.map((i) => i.version),
+      [2],
+    )
+    await page.goto(address)
+    await page.getByRole('dialog').getByRole('alert').waitFor()
+    assert.equal(await page.getByText('第一版：周一交付。', { exact: true }).count(), 0)
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await panel.getByRole('button', { name: '关联工作' }).click()
+    await picker.getByRole('textbox').fill('交接说明')
+    await picker.getByRole('checkbox', { name: new RegExp(doc.digest.slice(0, 8)) }).check()
+    await picker.screenshot({ path: out + '/narrow.png', animations: 'disabled' })
+    await page.keyboard.press('Escape')
+    await f.json('POST', shares, { ...add, requestId: randomUUID(), expectedRevision: 5 })
+    const renewed = (await f.json('GET', shares)).items.find((i) => i.version === 1)
+    assert.notEqual(renewed.id, share)
+    assert.equal((await f.api('GET', shares + '/' + share)).status, 404)
+    await f.json('POST', root + '/changes', {
+      requestId: randomUUID(),
+      expectedRevision: 6,
+      change: { kind: 'state', action: 'archive', reason: '收尾' },
+    })
+    assert.equal((await f.api('GET', shares + '/' + renewed.id + forMember)).status, 404)
+    assert.equal((await f.json('GET', shares + '/' + renewed.id)).version, 1)
+    assert.deepEqual(errors, [])
+  },
+)

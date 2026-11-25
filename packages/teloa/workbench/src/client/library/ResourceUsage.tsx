@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { MaterialUsage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { projectLink } from '../projects/route.ts'
 import { groupLink } from '../groups/route.ts'
 import { directoryLink } from '../work/directory-route.ts'
 import { useDirectoryPages } from '../work/directory-data.ts'
@@ -18,6 +19,8 @@ function openUsage(item: MaterialUsage) {
           materialSource: item.sourceId,
         })
       )
+    case 'project':
+      return projectLink(item.targetId, null, item.shareId)
     case 'group':
       return groupLink(item.targetId, item.messageId)
     case 'task':
@@ -76,7 +79,13 @@ function UsageRows({
               ? t('library.groupCitation', { version: item.version, count: item.count })
               : item.kind === 'conversation'
                 ? 'v' + item.version
-                : t(item.kind === 'employee' ? 'library.assignedEmployee' : 'navigation.tasks') +
+                : t(
+                    item.kind === 'employee'
+                      ? 'library.assignedEmployee'
+                      : item.kind === 'project'
+                        ? 'navigation.projects'
+                        : 'navigation.tasks',
+                  ) +
                   ' · v' +
                   item.version}
           </span>

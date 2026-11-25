@@ -1,3 +1,4 @@
+export * from './materials.ts'
 import { z } from 'zod'
 import { assignmentBudget } from '../records/turns.ts'
 import type { GroupParticipant } from '../workbench/groups.ts'

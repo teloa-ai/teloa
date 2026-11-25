@@ -9,6 +9,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { candidates, directory, projectDetail } from './store.ts'
 import { editProject, releaseLeader, startProject } from './settings.ts'
 
+import { registerProjectMaterials } from './materials.ts'
 import { ProjectAssignments } from './tasks.ts'
 declare module 'cordis' {
   interface Context {
@@ -16,10 +17,11 @@ declare module 'cordis' {
   }
 }
 export const projectsPlugin = {
-  inject: ['database', 'http', 'identity', 'teams', 'teamAccess', 'assignments'],
+  inject: ['database', 'http', 'identity', 'teams', 'teamAccess', 'assignments', 'materials'],
   apply(ctx: Context) {
     const assignments = new ProjectAssignments(ctx)
     ctx.set('projectAssignments', assignments)
+    registerProjectMaterials(ctx, assignments)
     ctx.on('employee-paused', releaseLeader)
     ctx.on('team-archived', async (c, owner, team) => {
       const leaders = await c.query<{ id: string }>(

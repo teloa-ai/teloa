@@ -1,0 +1,23 @@
+import { z } from 'zod'
+import { fixedMaterialRef, type FixedMaterialRef } from '../materials/index.ts'
+
+export const projectMaterialChange = z.strictObject({
+  requestId: z.uuid(),
+  expectedRevision: z.int().nonnegative(),
+  change: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('add'),
+      editions: z
+        .array(fixedMaterialRef)
+        .min(1)
+        .max(100)
+        .refine(
+          (items) =>
+            new Set(items.map((i) => i.documentId + ':' + i.version)).size === items.length,
+        ),
+    }),
+    z.strictObject({ kind: z.literal('remove'), shareId: z.uuid() }),
+  ]),
+})
+export type ProjectMaterialChange = z.infer<typeof projectMaterialChange>
+export type ProjectMaterialItem = FixedMaterialRef & { id: string; title: string }

@@ -258,6 +258,9 @@ export {
 
 export {
   projectStates,
+  projectMaterialChange,
+  type ProjectMaterialItem,
+  type ProjectMaterialChange,
   projectDefinition,
   createProject,
   changeProject,

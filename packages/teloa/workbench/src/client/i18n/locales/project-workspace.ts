@@ -1,4 +1,17 @@
 export const PROJECT_WORKSPACE_MESSAGE_ROWS = [
+  [
+    'project.sharedEditions',
+    '项目成员可以读取你选中的版本。',
+    '專案成員可以讀取你選取的版本。',
+    'Project members can read the editions you select.',
+    'プロジェクトのメンバーは選択した版を読めます。',
+    '프로젝트 구성원은 선택한 버전을 읽을 수 있습니다.',
+    'Thành viên dự án có thể đọc các phiên bản bạn chọn.',
+    'Los miembros del proyecto pueden leer las versiones que selecciones.',
+    'Les membres du projet peuvent lire les versions sélectionnées.',
+    'Projektmitglieder können die ausgewählten Versionen lesen.',
+    'Os membros do projeto podem ler as versões selecionadas.',
+  ],
   ['project.dialog.close', '关闭项目窗口', '關閉專案視窗', 'Close project dialog'],
   [
     'project.create',

@@ -16,6 +16,8 @@ import { materialLibrarySchema } from './material-library.ts'
 
 import { employeeProfileSchema } from './employee-profiles.ts'
 
+import { projectMaterialSchema } from './project-materials.ts'
+
 const migrations = [
   `CREATE TABLE deployment_users (
      id uuid PRIMARY KEY, singleton boolean NOT NULL UNIQUE DEFAULT true CHECK (singleton),
@@ -977,6 +979,7 @@ const migrations = [
    CREATE INDEX material_usage_group ON discussion_attachments(document_id,version,message_id) WHERE active;
    CREATE INDEX material_usage_task ON work_material_references(document_id,version,task_id) WHERE active;
    CREATE INDEX material_usage_employee ON material_employee_grants(document_id,team_id,employee_id) WHERE access IN ('read','edit');`,
+  projectMaterialSchema,
 ]
 
 export const businessSchemaVersion = migrations.length

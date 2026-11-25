@@ -48,6 +48,7 @@ export type MaterialUsage = {
   version: number
 } & (
   | { kind: 'conversation'; messageId: string; sourceId: string }
+  | { kind: 'project'; shareId: string }
   | { kind: 'group'; messageId: string; count: number }
   | { kind: 'task' | 'employee'; teamId: string }
 )
