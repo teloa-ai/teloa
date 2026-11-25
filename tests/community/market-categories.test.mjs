@@ -282,6 +282,7 @@ test(
       .getByRole('group', { name: '功能筛选' })
       .getByRole('button', { name: /恢复的用途/, pressed: true })
       .waitFor()
+    await editor.locator('[data-catalog-row="' + target.id + '"]').waitFor()
     assert.equal(await editor.locator('[data-catalog-row]').count(), 1)
     assert.equal(
       (await f.json('GET', '/api/catalog/teams')).market.entries.find(
