@@ -1,28 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
-import {
-  ArrowUpRight,
-  CheckCheck,
-  CheckSquare,
-  Clock3,
-  Folder,
-  MessageSquare,
-  Waypoints,
-} from 'lucide-react'
-import type { AttentionEntry, BackgroundRecord, DeploymentSession } from '@teloa/protocol'
+import { ArrowUpRight, CheckCheck, CheckSquare, MessageSquare } from 'lucide-react'
+import type {
+  AttentionEntry,
+  BackgroundRecord,
+  DeploymentSession,
+  ReportDetail,
+} from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { StatusPill } from '../StatusPill.tsx'
 import { directoryChoiceCopy } from '../directory-choice-copy.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { projectLink } from '../projects/route.ts'
-import { useRouteQuery } from '../route-query.ts'
+import { setWorkbenchHash, useRouteQuery } from '../route-query.ts'
 import { BusinessChangeSetPreview } from '../business/BusinessChangeSetPreview.tsx'
 import { businessLink } from '../business/route.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { WorkApproval } from '../conversation/approval/WorkApproval.tsx'
 import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
 import { teamRequest } from '../teams-client.ts'
+import { AttentionDecisionCard } from './AttentionDecisionCard.tsx'
 import { TaskCompletion } from './TaskCompletion.tsx'
 import { directoryLink } from './directory-route.ts'
 import { HandoffDecision } from './handoffs/HandoffDecision.tsx'
@@ -33,6 +31,12 @@ import card from './AttentionDecisionCard.module.css'
 
 type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
 function objectLink(item: AttentionEntry) {
+  if (item.sourceKind === 'work-report' && item.teamId && item.taskId && item.reportVersion)
+    return directoryLink('tasks', {
+      team: item.teamId,
+      item: item.taskId,
+      report: String(item.reportVersion),
+    })
   if (item.sourceKind === 'record-change' && item.teamId)
     return businessLink(new URLSearchParams(), {
       team: item.teamId,
@@ -63,19 +67,18 @@ function objectLink(item: AttentionEntry) {
 }
 
 function ApprovalDetail({
-  id,
+  data,
   revision,
   refresh,
 }: {
-  id: string
+  data: BackgroundRecord
   revision: number
   refresh: () => void
 }) {
   const { locale } = useI18n(),
     zh = locale.startsWith('zh')
-  const { data, error } = useBusinessRead<BackgroundRecord>('/api/approvals/' + id, revision, true)
+  const id = data.approvalId
   const [failure, setFailure] = useState('')
-  if (!data) return <RequestStatus error={error} />
   async function decide(record: BackgroundRecord, decision: 'approved' | 'rejected') {
     setFailure('')
     try {
@@ -122,15 +125,29 @@ export default function AttentionPage({
   const { t, locale, dateTime } = useI18n()
   const [revision, setRevision] = useState(0),
     [filter, setFilter] = useState('all')
-  const [selected, setSelected] = useState<AttentionEntry | null>(null)
+  const [localItem, setSelected] = useState<AttentionEntry | null>(null)
   const route = useRouteQuery('attention'),
     change = route.get('change'),
-    changeTeam = route.get('team')
+    changeTeam = route.get('team'),
+    address = change ? null : route.get('item')
+  const itemRead = useBusinessRead<AttentionEntry>(
+    address ? '/workbench/attention/' + encodeURIComponent(address) : null,
+    revision,
+    true,
+  )
+  const selected = address ? itemRead.data : localItem
+  function closeItem() {
+    setSelected(null)
+    if (address) setWorkbenchHash('#attention', 'replace')
+  }
   function openItem(item: AttentionEntry) {
     if (item.sourceKind === 'record-change' && item.teamId) {
       setSelected(null)
       location.hash =
         '#attention?' + new URLSearchParams({ team: item.teamId, change: item.sourceId })
+    } else if (item.sourceKind === 'tool-approval' || item.sourceKind === 'work-report') {
+      setSelected(null)
+      location.hash = '#attention?' + new URLSearchParams({ item: item.id })
     } else setSelected(item)
   }
   const refresh = useCallback(() => setRevision((v) => v + 1), [])
@@ -204,6 +221,43 @@ export default function AttentionPage({
     item.sourceKind === 'project-leader'
       ? t('navigation.projects')
       : (item.teamName ?? t('attention.source.task'))
+  const approval = useBusinessRead<BackgroundRecord>(
+    selected?.sourceKind === 'tool-approval' ? '/api/approvals/' + selected.sourceId : null,
+    revision,
+    true,
+  )
+  const edition = useBusinessRead<ReportDetail>(
+    selected?.sourceKind === 'work-report' &&
+      selected.teamId &&
+      selected.taskId &&
+      selected.reportVersion
+      ? '/api/teams/' +
+          selected.teamId +
+          '/assignments/' +
+          selected.taskId +
+          '/delivery/versions/' +
+          selected.reportVersion
+      : null,
+    revision,
+    true,
+  )
+  const fixed = edition.data?.id === selected?.sourceId ? edition.data : undefined
+  const operation = approval.data
+  const request = operation
+    ? {
+        title: operation.title,
+        targets: [operation.tool.target],
+      }
+    : fixed
+      ? { title: fixed.title + ' · v' + fixed.version, targets: [] }
+      : undefined
+  const next = selected?.resolvedAt
+    ? undefined
+    : operation?.approval === 'pending'
+      ? t('attention.next.approval')
+      : fixed?.status === 'submitted'
+        ? t('attention.next.review')
+        : undefined
   const link = selected && objectLink(selected)
   return (
     <section
@@ -338,31 +392,29 @@ export default function AttentionPage({
           }}
         />
       )}
+      {address && !selected && (
+        <ContextDrawer title={t('attention.row.source')} close={closeItem}>
+          <RequestStatus error={itemRead.error} />
+        </ContextDrawer>
+      )}
       {!change && selected && (
-        <ContextDrawer title={selected.title} close={() => setSelected(null)}>
+        <ContextDrawer title={selected.title} close={closeItem}>
           <div className={css.attentionDrawerBody}>
-            <div id={'attention-card-' + selected.id} className={card.card}>
-              <dl className={card.rows}>
-                <div>
-                  <dt>{t('attention.row.source')}</dt>
-                  <dd>
-                    <span className={card.badges}>
-                      <span className={card.metadata}>
-                        <Waypoints size={13} />
-                        {label(selected.category)}
-                      </span>
-                      <span className={card.metadata}>
-                        <Folder size={13} />
-                        {source(selected)}
-                      </span>
-                      <span className={card.metadata}>
-                        <Clock3 size={13} />
-                        {stamp(selected)}
-                      </span>
-                    </span>
-                  </dd>
-                </div>
-              </dl>
+            <AttentionDecisionCard
+              id={'attention-card-' + selected.id}
+              sourceName={label(selected.category)}
+              scopeName={source(selected)}
+              occurred={stamp(selected)}
+              request={request}
+              basis={fixed?.report.body ?? operation?.decisionNote}
+              next={next}
+              evidence={fixed?.files.map((file) => ({
+                kind: 'text',
+                title: file.title,
+                body: 'SHA-256 ' + file.digest,
+                observedAt: file.createdAt,
+              }))}
+            >
               {selected.sourceKind === 'employee-handoff' && (
                 <HandoffDecision
                   key={selected.sourceId}
@@ -371,9 +423,17 @@ export default function AttentionPage({
                   refresh={refresh}
                 />
               )}
-              {selected.sourceKind === 'tool-approval' && (
-                <ApprovalDetail id={selected.sourceId} revision={revision} refresh={refresh} />
-              )}
+              {selected.sourceKind === 'tool-approval' &&
+                (operation ? (
+                  <ApprovalDetail
+                    key={operation.approvalId}
+                    data={operation}
+                    revision={revision}
+                    refresh={refresh}
+                  />
+                ) : (
+                  <RequestStatus error={approval.error} />
+                ))}
               {selected.sourceKind === 'work-quota' && selected.teamId && selected.taskId && (
                 <WorkBudgetPanel
                   key={selected.sourceId}
@@ -385,22 +445,24 @@ export default function AttentionPage({
               {selected.sourceKind === 'work-report' &&
                 selected.teamId &&
                 selected.taskId &&
-                selected.factId &&
-                selected.recordVersionId && (
+                (fixed ? (
                   <TaskCompletion
-                    key={owner.sessionId + ':' + selected.taskId}
+                    key={selected.sourceId}
                     session={owner.sessionId}
                     team={selected.teamId}
                     taskId={selected.taskId}
-                    basis={{ factId: selected.factId, recordVersionId: selected.recordVersionId }}
+                    basis={fixed.report.basis}
+                    notice={{ report: fixed, revision, resolved: !!selected.resolvedAt, refresh }}
                   />
-                )}
+                ) : (
+                  <RequestStatus error={edition.error} />
+                ))}
               {link && (
                 <div className={card.actions}>
                   <a href={link}>{t('attention.action.go')}</a>
                 </div>
               )}
-            </div>
+            </AttentionDecisionCard>
           </div>
         </ContextDrawer>
       )}

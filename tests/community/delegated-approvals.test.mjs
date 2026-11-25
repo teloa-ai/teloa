@@ -342,6 +342,11 @@ test(
     assert.equal(done.receipt, notes.receipt(done.operationId))
     assert.equal(notes.writes(done.operationId), 1)
     await panel.getByText('助手已代批', { exact: false }).first().waitFor()
+    assert.equal(new URL(page.url()).hash, '#attention?item=' + first.approvalId)
+    await page.reload()
+    await panel.getByText(done.receipt, { exact: false }).first().waitFor()
+    assert.ok((await json('GET', '/workbench/attention/' + first.approvalId)).resolvedAt)
+    assert.equal(notes.writes(done.operationId), 1)
     if (process.env.TELOA_UI_EVIDENCE)
       await page.screenshot({
         path: join(process.env.TELOA_UI_EVIDENCE, 'current-delegation-approved.png'),

@@ -31,6 +31,7 @@ export function TaskCompletion({
   basis,
   initialVersion = null,
   through = null,
+  notice,
 }: {
   team: string
   taskId: string
@@ -38,11 +39,12 @@ export function TaskCompletion({
   basis: WorkReport['basis']
   initialVersion?: number | null
   through?: string | null
+  notice?: { report: ReportDetail; revision: number; resolved: boolean; refresh: () => void }
 }) {
   const { t, dateTime } = useI18n()
   const reviewPress = useMousePress()
   const path = '/api/teams/' + team + '/assignments/' + taskId + '/delivery'
-  const [revision, setRevision] = useState(0),
+  const [localRevision, setRevision] = useState(0),
     [version, setVersion] = useState<number | null>(initialVersion),
     [before, setBefore] = useState<number | null>(null)
   const [reason, setReason] = useState(''),
@@ -57,7 +59,12 @@ export function TaskCompletion({
     'teloa:pending-work-delivery:' + session + ':' + path,
     deliveryCommand,
   )
-  const requested = pending === 'damaged' ? null : pending
+  const requested =
+    pending === 'damaged' ||
+    (notice && pending && !('reportId' in pending && pending.reportId === notice.report.id))
+      ? null
+      : pending
+  const revision = localRevision + (notice?.revision ?? 0)
   const rejected =
     write.status !== undefined &&
     write.status >= 400 &&
@@ -73,14 +80,20 @@ export function TaskCompletion({
   )
   const work = history.data
   const follow = useBusinessRead<WorkFollowUp>(
-    path + '/follow-up' + (through ? '?through=' + encodeURIComponent(through) : ''),
+    notice
+      ? null
+      : path + '/follow-up' + (through ? '?through=' + encodeURIComponent(through) : ''),
     revision,
     true,
   )
-  const shown = version ?? work?.versions[0]?.version
-  const detail = useBusinessRead<ReportDetail>(shown ? path + '/versions/' + shown : null, revision)
+  const shown = notice?.report.version ?? version ?? work?.versions[0]?.version
+  const selectedDetail = useBusinessRead<ReportDetail>(
+    shown && !notice ? path + '/versions/' + shown : null,
+    revision,
+  )
+  const detail = notice ? { data: notice.report, error: undefined } : selectedDetail
   const candidates = useBusinessRead<{ evidence: BusinessEvidence[] }>(
-    work?.task.ownerHandles && 'recordVersionId' in basis
+    !notice && work?.task.ownerHandles && 'recordVersionId' in basis
       ? '/api/teams/' +
           team +
           '/records/' +
@@ -128,6 +141,7 @@ export function TaskCompletion({
       setBefore(null)
       setVersion(receipt.version || null)
       setRevision((v) => v + 1)
+      notice?.refresh()
     } finally {
       sending.current = false
     }
@@ -186,10 +200,16 @@ export function TaskCompletion({
     atHead = before === null && detail.data?.version === work.latestVersion
   const open = !['cancelled', 'completed'].includes(task.state)
   const formDisabled = write.busy || !!pending
+  const canSubmit =
+    !notice && task.ownerHandles && open && !['paused', 'awaiting-review'].includes(task.state)
   const child = !!task.parentTaskId
   const canReview =
     atHead &&
     latest &&
+    (!notice ||
+      (!notice.resolved &&
+        latest.id === notice.report.id &&
+        notice.report.status === 'submitted')) &&
     ((latest.status === 'submitted' && task.reviewer.kind === 'owner') ||
       (latest.status === 'accepted' &&
         (task.state === 'completed' || (child && task.state === 'waiting'))))
@@ -224,6 +244,17 @@ export function TaskCompletion({
           </button>
         </div>
       )}
+      {notice && pending && pending !== 'damaged' && !requested && (
+        <a
+          href={directoryLink('tasks', {
+            team,
+            item: taskId,
+            report: 'version' in pending ? String(pending.version) : undefined,
+          })}
+        >
+          {t('delivery.retry')}
+        </a>
+      )}
       {requested && (
         <div className={css.pendingAction}>
           {requested.action === 'submit' ? (
@@ -245,7 +276,7 @@ export function TaskCompletion({
         </div>
       )}
       <div className={css.buttons}>
-        {open && !task.ownerHandles && (
+        {!notice && open && !task.ownerHandles && (
           <button
             type="button"
             disabled={formDisabled}
@@ -254,7 +285,7 @@ export function TaskCompletion({
             {t('delivery.take')}
           </button>
         )}
-        {open && task.reviewer.kind !== 'owner' && (
+        {!notice && open && task.reviewer.kind !== 'owner' && (
           <button
             type="button"
             disabled={formDisabled}
@@ -274,7 +305,7 @@ export function TaskCompletion({
         />
       )}
       {follow.error && <RequestStatus error={follow.error} />}
-      {task.ownerHandles && open && !['paused', 'awaiting-review'].includes(task.state) && (
+      {canSubmit && (
         <form
           className={css.form}
           onSubmit={(e) => {
@@ -384,7 +415,7 @@ export function TaskCompletion({
           </button>
         </form>
       )}
-      {work.versions.length > 0 && (
+      {!notice && work.versions.length > 0 && (
         <>
           <label>
             {t('delivery.versions')}
@@ -442,7 +473,7 @@ export function TaskCompletion({
                 ? { edit: () => requestAnimationFrame(() => reviewerNote.current?.focus()) }
                 : {})}
             />
-            <p style={{ whiteSpace: 'pre-wrap' }}>{detail.data.report.body}</p>
+            {!notice && <p style={{ whiteSpace: 'pre-wrap' }}>{detail.data.report.body}</p>}
             <time>{dateTime(new Date(detail.data.createdAt))}</time>
             <ul>
               {detail.data.files.map((ref) => (

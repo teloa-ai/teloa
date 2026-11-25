@@ -6,7 +6,7 @@
 
 - [W01 外壳与搜索](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w01)。从搜索打开可见对象、返回原筛选与滚动位置，撤权后重开原链接。 [搜索的两种视口](../workspace-search.md) · [六项导航](../team-directory.md)
 - [W02 首页与首次使用](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w02)。首页首问进入本人主聊，断网示例与另建空团队分别取数。 [引导与起草](../first-work.md) · [离线开箱](../../../../../tests/community/team-example.test.mjs)
-- [W03 需要你](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w03)。在两个标签页办理同一工具申请，按原参数核对决定，从人员交接待办回到任务。 [来源抽屉](../skeleton-pages.md) · [任务交接](../../../../../tests/community/task-succession.test.mjs) · [审阅员工的本地台账更正](../record-change-review.md)
+- [W03 需要你](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w03)。在两个标签页办理同一工具申请，按原参数核对决定，从人员交接待办回到任务。 [来源抽屉](../skeleton-pages.md) · [任务交接](../../../../../tests/community/task-succession.test.mjs) · [审阅员工的本地台账更正](../record-change-review.md) · [原待办决策卡与固定版本回执](../attention-source-drawer.md)
 - [W04 任务目录](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w04)。已选项目时可按团队筛选、交办、凭回执进入任务，再返回原筛选。仅选团队时的发起来源待确认。 [目录往返](../work-directory-navigation.md) · [项目交办](../project-task-entry.md) · [对话消息交办](../../../../../tests/community/dialogue-assignments.test.mjs)
 - [W05 任务详情](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w05)。退回、修订和验收固定版本，已定稿后独立复核可从原任务找到两份决定。 [原员工交接界面和两个视口](../employee-task-handoffs.md) · [跨团队复核](../../../../../tests/community/final-report-review.test.mjs) · [刷新中的原报告](../workbench-interrupted-actions.md)
 - [W06 持续计划](../../../../../docs/architecture/entrypoints/workbench-migration/work.md#w06)。比较实际调度时间、暂停状态和负责员工交接，已派出的工作保留原承办人。 [下次触发](../plan-schedule-summary.md) · [交接与原任务](../plan-handoffs.md)

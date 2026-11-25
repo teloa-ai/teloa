@@ -158,14 +158,25 @@ test(
     await json('PUT', setting, { enabled: false })
     await clock.stopWorker()
     clock.startWorker()
-    await json('POST', reportRoot + '/commands', {
-      action: 'review',
-      decision: 'accept',
-      reason: 'Verified the edition',
-      version: 1,
-      reportId: v1.id,
-      requestId: randomUUID(),
-    })
+    const reviewPage = await browser.newPage({ locale: 'zh-CN' })
+    assert.ok(
+      (
+        await reviewPage.request.post(base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await reviewPage.goto(base + '/#attention?item=' + v1.id)
+    const review = reviewPage.getByRole('dialog')
+    await review.locator('dd').getByText(v1.report.body, { exact: true }).waitFor()
+    await review.getByLabel('结项说明', { exact: true }).fill('Verified the edition')
+    await review.getByRole('button', { name: '验收通过', exact: true }).click()
+    await review
+      .locator('[data-report-version="1"]')
+      .getByText(/Verified the edition/)
+      .waitFor()
+    assert.equal((await json('GET', reportRoot + '/versions/1')).status, 'accepted')
+    await reviewPage.close()
     await until(
       () => json('GET', activity),
       (v) => v.applied,

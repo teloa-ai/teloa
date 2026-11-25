@@ -15,6 +15,7 @@
   ],
   "W03": [
     "work/AttentionPage.tsx",
+    "work/AttentionDecisionCard.tsx",
     "conversation/approval/WorkApproval.tsx",
     "business/BusinessChangeSetPreview.tsx"
   ],
