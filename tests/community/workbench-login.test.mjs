@@ -117,6 +117,8 @@ test(
       await page.route(sessionUrl, delayInitial, { times: 1 })
       await page.goto(base)
       await initialRead.promise
+      await page.getByRole('status').filter({ hasText: '正在读取' }).waitFor()
+      assert.equal(await page.getByRole('button', { name: '设置', exact: true }).count(), 0)
       await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
       const dialog = page.getByRole('dialog')
       const setupHelp = dialog.locator('details')

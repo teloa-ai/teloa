@@ -263,3 +263,9 @@ node tests/community/example/release.mjs \
 独立检出的日志停在第 105 项，整套没有结束统计。第 93 项在首页点「设置」后等不到「员工对外调用」入口。Firefox 单独控制登录响应和鼠标按下、松开顺序，复现了首页设置按钮被替换。[复现与两项入口复验](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#首次打开设置)
 
 修正入口后，第一次联跑另在报告验收步骤等待超时。原外部工作文件单独重跑 1/1 通过，随后与员工电脑入口串行重跑 2/2 通过。此次超时的原因尚未复现。
+
+## `853ba0d9` 的完整回归
+
+独立干净检出冻结安装后执行 `pnpm test:community`。311 项中通过 310 项，失败 1 项，取消和跳过均为 0，耗时 25 分 14 秒。上一轮在外部派活页面遇到的入口和报告验收两步均通过。
+
+失败来自独立打包平台的首次安装。测试故意留住首次身份响应，让用户从页头登录并创建密码；此时工作台只显示读取状态，用户无法打开登录。修复后，页头的登录按钮可在身份读取时打开，设置和工作内容等身份确认后再显示。验证同时释放原有的延迟响应，核对初始化得到的会话仍然有效。独立安装、员工电脑和外部派活三个 Firefox 用例串行 3/3 通过，耗时 38 秒。[独立安装用例](../../../../tests/community/workbench-login.test.mjs) · [工作台入口](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#首次打开设置)

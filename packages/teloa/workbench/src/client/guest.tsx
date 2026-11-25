@@ -218,10 +218,12 @@ function GuestWorkbench({
   controller,
   account,
   display,
+  awaitingIdentity,
 }: {
   options: GuestWorkbenchOptions
   controller: GuestController
   account: GuestWorkbenchAccount | null
+  awaitingIdentity: boolean
   display: ReturnType<typeof useWorkbenchDisplay>
 }) {
   const { locale, t } = useI18n(),
@@ -533,7 +535,12 @@ function GuestWorkbench({
       )}
       style={workbenchStyle(colorScheme, preferences)}
     >
-      <aside className={css.navigation} aria-label={t('navigation.main')}>
+      <aside
+        className={css.navigation}
+        aria-label={t('navigation.main')}
+        aria-hidden={awaitingIdentity || undefined}
+        style={awaitingIdentity ? { visibility: 'hidden' } : undefined}
+      >
         {account?.principal ? (
           <>
             <div className={css.navHeader}>
@@ -652,6 +659,7 @@ function GuestWorkbench({
             type="button"
             className={css.mobileNavigation}
             aria-label={t('shell.navigation.open')}
+            disabled={awaitingIdentity}
             onClick={() =>
               window.matchMedia('(max-width: 1080px)').matches
                 ? setNavOpen(true)
@@ -715,6 +723,7 @@ function GuestWorkbench({
             </Suspense>
           )}
           <button
+            key="account"
             type="button"
             className={clsx(css.button, guestCss.headerAccount)}
             aria-label={accountLabel}
@@ -727,7 +736,7 @@ function GuestWorkbench({
             <div ref={setConversationMenu} />
           )}
         </header>
-        <WorkbenchHubNavigation view={view} onSelect={select} />
+        {!awaitingIdentity && <WorkbenchHubNavigation view={view} onSelect={select} />}
         {account?.principal && !options.settings && (notice || creation.error) && (
           <p className={guestCss.notice} role="alert">
             {notice ?? copy.failed}
@@ -741,7 +750,11 @@ function GuestWorkbench({
               guestCss.settingsMain,
           )}
         >
-          {view === 'settings' && options.settings && settingsEntry ? (
+          {awaitingIdentity ? (
+            <p role="status" aria-busy="true">
+              {t('navigation.reading')}
+            </p>
+          ) : view === 'settings' && options.settings && settingsEntry ? (
             <SettingsLayout
               label={t('shell.settings')}
               heading={<span>{t('shell.settings')}</span>}
@@ -991,10 +1004,10 @@ function WorkbenchRoot({
   useLayoutEffect(() => options.onLocaleChange?.(locale), [options, locale])
   const employeeId = employeeComputerTarget(location.href)
   const refreshSession = useCallback(() => options.onSessionRefresh?.(), [options])
-  if (account === undefined)
+  if (employeeId && account === undefined)
     return (
       <main role="status" aria-busy="true" lang={locale}>
-        {runtime.t(employeeId ? 'team.loading' : 'navigation.reading')}
+        {runtime.t('team.loading')}
       </main>
     )
   return (
@@ -1014,6 +1027,7 @@ function WorkbenchRoot({
           options={options}
           controller={controller}
           account={account ?? null}
+          awaitingIdentity={account === undefined}
           display={display}
         />
       )}
