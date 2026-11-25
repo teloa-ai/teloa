@@ -92,6 +92,16 @@ test(
         'Legacy label',
       ])
       const painted = (globalThis.spreadsheetPainted = new Set())
+      const editableFrames = (globalThis.spreadsheetEditableFrames = new Set())
+      function inspectInitialFrame() {
+        for (const item of globalThis.document.querySelectorAll(
+          '[data-excel-preview] [contenteditable="true"]',
+        )) {
+          if (item.checkVisibility()) editableFrames.add(item.className)
+        }
+        if (!painted.has('17')) globalThis.requestAnimationFrame(inspectInitialFrame)
+      }
+      globalThis.requestAnimationFrame(inspectInitialFrame)
       const context = globalThis.CanvasRenderingContext2D.prototype
       const draw = context.fillText
       context.fillText = function (text, ...rest) {
@@ -125,8 +135,20 @@ test(
     await painted('Release review')
     await painted('17')
     await viewer.getByRole('button', { name: /此工作簿包含公式/ }).waitFor()
-    assert.equal(await viewer.locator('[contenteditable="true"]:visible').count(), 0)
+    assert.deepEqual(await page.evaluate(() => [...globalThis.spreadsheetEditableFrames]), [])
+    const writable = () =>
+      viewer
+        .locator('[contenteditable="true"]:visible')
+        .evaluateAll((items) => items.map((item) => item.className))
+    assert.deepEqual(await writable(), [])
     assert.equal(await viewer.locator('.fortune-fx-input').getAttribute('contenteditable'), 'false')
+    const summaryTab = viewer
+      .locator('.luckysheet-sheets-item-name')
+      .filter({ hasText: /^Summary$/ })
+    await summaryTab.dblclick()
+    assert.deepEqual(await writable(), [], 'double-clicking a read-only sheet must not rename it')
+    await page.keyboard.type('X')
+    assert.equal(await summaryTab.textContent(), 'Summary')
     const cells = viewer.locator('.fortune-cell-area')
     await cells.click({ position: { x: 215, y: 31 } })
     await viewer.locator('.fortune-name-box').filter({ hasText: /^B2$/ }).waitFor()

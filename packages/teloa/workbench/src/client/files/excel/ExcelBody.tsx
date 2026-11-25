@@ -1,5 +1,5 @@
 /** Read-only spreadsheet surface backed by browser-parsed workbook data. */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Workbook } from '@fortune-sheet/react'
 import { Button } from '../../conversation/primitives/Button.tsx'
 import { IconWarningTriangleOutlineRegular } from '../../conversation/primitives/icons/index.tsx'
@@ -57,6 +57,27 @@ export function ExcelBody({
       controller.abort()
     }
   }, [data, format, attempt])
+  useLayoutEffect(() => {
+    const root = workbookRef.current
+    if (!root) return
+    // FortuneSheet initializes its internal edit state after mounting its formula bar.
+    // Keep preview fields selectable for copying from the first paint, including after a sheet switch.
+    const lockEditors = () => {
+      for (const input of root.querySelectorAll<HTMLElement>(
+        '[contenteditable]:not([contenteditable="false"])',
+      ))
+        input.contentEditable = 'false'
+    }
+    lockEditors()
+    const observer = new MutationObserver(lockEditors)
+    observer.observe(root, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['contenteditable'],
+    })
+    return () => observer.disconnect()
+  }, [state])
   useEffect(() => {
     const element = workbookRef.current
     if (element === null || typeof ResizeObserver === 'undefined') return
@@ -114,6 +135,16 @@ export function ExcelBody({
       <div
         ref={workbookRef}
         className={`${css.workbook} ${hasFormulas ? css.withFormulaWarning : ''}`}
+        onDoubleClickCapture={(event) => {
+          // This sheet-tab gesture enters rename mode even when Workbook receives allowEdit=false.
+          if (
+            event.target instanceof Element &&
+            event.target.closest('.luckysheet-sheets-item-name')
+          ) {
+            event.preventDefault()
+            event.stopPropagation()
+          }
+        }}
       >
         {hasFormulas && (
           <Tooltip portal label={t('workingExcel.formulaWarning')} side="bottom" delayMs={500}>

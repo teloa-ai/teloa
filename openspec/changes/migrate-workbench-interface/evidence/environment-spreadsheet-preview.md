@@ -23,3 +23,11 @@
 2026-11-25 运行 `node --test --test-concurrency=1 --test-reporter=tap tests/community/{working-spreadsheet,working-pdf-preview,working-source-preview,working-files-browser}.test.mjs`，4 个文件共 5/5 通过，耗时 2 分 6 秒。单独打包的平台登录 1/1 通过；`pnpm test:node-protocol` 在没有模型凭据和 DSH 的环境通过 5/5。[平台发行包](../../../../tests/community/workbench-login.test.mjs) · [Node 协议的离线验收](../../../../tests/community/run-node-offline.mjs)
 
 用 `deploy/community/Platform.Dockerfile` 构建平台镜像。以 `--network none` 启动一次性检查容器，核对表格与 PDF 的分包、解析 Worker、工作台构建输入清单及双方的许可证。平台的运行包与构建输入均通过 DSH 依赖检查。
+
+## 首次绘制和工作表名称
+
+2026-11-25，`8e7034c9` 的整轮回归在打开工作簿后读到一个可见的可编辑元素，当次断言没有记录元素名称。另在真实 Firefox 中双击工作表「Summary」，稳定复现了标签名可进入编辑状态。原来的 `allowEdit={false}` 仍允许这项手势进入 FortuneSheet 的改名处理。
+
+新版预览在工作簿首次绘制及重建后保持编辑字段只读，并在表签接收双击前阻止改名。在原样本中切换工作表和查看公式均成功，CSV 页可重新打开原文。双击后输入字母，名称仍是「Summary」。从初始绘制到读到已保存的公式结果，未观察到可见的可编辑字段。浏览器用例还核对了零文件写入和零外部 HTTP 请求。[真实浏览器操作](../../../../tests/community/working-spreadsheet.test.mjs) · [独立工作台的只读预览](../../../../packages/teloa/workbench/src/client/files/excel/ExcelBody.tsx)
+
+工作表与源文件预览两项通过，耗时 23.0 秒。对最终的浏览器测试再次独立运行，1/1 通过，耗时 15.1 秒。[整轮回归的四项差异](../../integrate-community-backend/verification/community-suite.md#独立检出-8e7034c9)
