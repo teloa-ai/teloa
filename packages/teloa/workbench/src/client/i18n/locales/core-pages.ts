@@ -132,6 +132,32 @@ type CorePageMessageRow =
 
 export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   [
+    'common.loadMore',
+    '加载更多',
+    '載入更多',
+    'Load more',
+    'さらに読み込む',
+    '더 불러오기',
+    'Tải thêm',
+    'Cargar más',
+    'Charger la suite',
+    'Mehr laden',
+    'Carregar mais',
+  ],
+  [
+    'common.withdrawn',
+    '已撤回',
+    '已撤回',
+    'Withdrawn',
+    '撤回済み',
+    '철회됨',
+    'Đã rút lại',
+    'Retirada',
+    'Retirée',
+    'Zurückgezogen',
+    'Retirada',
+  ],
+  [
     'work.sourceRecord',
     '打开来源记录',
     '開啟來源記錄',

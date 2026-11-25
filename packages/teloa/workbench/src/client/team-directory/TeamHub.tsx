@@ -312,7 +312,7 @@ export default function TeamHub({
                 disabled={loadingMore}
                 onClick={() => void more()}
               >
-                {t('task.directory.more')}
+                {t('common.loadMore')}
               </button>
             )}
           </>

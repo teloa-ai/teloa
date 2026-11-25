@@ -21,3 +21,9 @@ DSH 源码取固定提交中的 `packages/client/ui-theme/src/client`、`locale/
 浏览器和数据库用例见[设置联验](../../../../tests/community/workbench-display.test.mjs)。快捷键和其他设置栏目的覆盖范围分别在[逐页清单](../../../../docs/architecture/entrypoints/workbench-migration/settings.md)登记。
 
 相邻五项回归覆盖本人资料、市场准备、助手建议、六标签页与手动终端、独立平台发行包登录。登录回归原先假设每个包都从 `lib/` 交付，遇到直接发行 `index.mjs` 的 SDK 时复制失败。改为读取各包的发行清单后，五项全部通过。[独立打包与登录用例](../../../../tests/community/workbench-login.test.mjs)
+
+## 检查页面实际使用的文案
+
+2026-11-25，从 Vite 构建输入逐个核对页面直接调用翻译服务的固定词条，包括按条件选择的两段文字。首次检查发现 10 处调用使用了词典中缺失的 5 个名称，涉及名册等列表的「加载更多」、自动化目录标题、空任务列表、计划详情中的任务模板和跨团队交接的撤回状态。修正后，构建实际使用的 2,023 个不同固定词条均能在词典中找到。[词条复核](../../../../tests/community/workbench-message-keys.test.mjs)
+
+在 Firefox 中从团队进入计划目录，一级标题显示「自动化」。目录操作、员工档案、跨团队交接和词条复核共 4/4 通过，耗时 56.3 秒。按运行数据拼接的词条继续由对应的页面用例覆盖。[任务与计划目录](../../../../tests/community/work-directory.test.mjs) · [员工档案](../../../../tests/community/employee-activity.test.mjs) · [跨团队交接](../../../../tests/community/team-handoffs-browser.test.mjs)

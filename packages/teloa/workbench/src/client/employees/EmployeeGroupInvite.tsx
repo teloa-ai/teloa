@@ -120,7 +120,7 @@ export function EmployeeGroupInvite({
                   disabled={result.loadingMore}
                   onClick={() => void result.more()}
                 >
-                  {t('task.directory.more')}
+                  {t('common.loadMore')}
                 </button>
               )}
             </fieldset>

@@ -44,7 +44,7 @@ export function SourceChanges({
             </a>
             {' · '}
             <time>{dateTime(new Date(n.createdAt))}</time>
-            {n.withdrawn && <> · {t('submission.withdrawn')}</>}
+            {n.withdrawn && <> · {t('common.withdrawn')}</>}
             {n.decision ? (
               <p>
                 {t('workHandoff.' + n.decision)} {n.reason}

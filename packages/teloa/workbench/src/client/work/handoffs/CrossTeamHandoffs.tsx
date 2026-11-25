@@ -191,7 +191,7 @@ function HandoffReader({
                       · {t('workHandoff.sourceVersion')} v{m.recordVersion}
                     </>
                   )}
-                  {m.withdrawn && <> · {t('submission.withdrawn')}</>}
+                  {m.withdrawn && <> · {t('common.withdrawn')}</>}
                 </h3>
                 <button
                   type="button"

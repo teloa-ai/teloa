@@ -105,6 +105,7 @@ test(
     await page.locator('[data-composer-input]').waitFor()
     await page.goto(base + '/#plans?team=' + left.id)
     const directoryView = page.locator('[data-task-directory-mode="plans"]')
+    await directoryView.getByRole('heading', { name: '自动化', level: 1, exact: true }).waitFor()
     const search = directoryView.getByRole('searchbox')
     const filters = directoryView.locator('button[aria-haspopup="dialog"]').first()
     const targetRow = directoryView.locator('[data-teloa-entry="' + selected.id + '"]')

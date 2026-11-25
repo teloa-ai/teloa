@@ -117,7 +117,7 @@ export function EmployeeActivity({
             })}
             {page.next && (
               <button type="button" disabled={loadingMore} onClick={() => void more()}>
-                {t('task.directory.more')}
+                {t('common.loadMore')}
               </button>
             )}
           </div>

@@ -84,7 +84,7 @@ export default function WorkDirectoryPage({
     true,
   )
   const scope = owner.workspace.id + ':' + owner.sessionId
-  const title = t(isTasks ? 'navigation.tasks' : 'continuous.title'),
+  const title = t(isTasks ? 'navigation.tasks' : 'continuous.directory'),
     filter = isTasks ? t('task.scopeFilter') : directoryChoiceCopy(locale, 'planFilters')
   const rows = page?.items ?? []
   useLayoutEffect(() => {
@@ -290,7 +290,7 @@ export default function WorkDirectoryPage({
                     isTasks
                       ? hasFilters
                         ? 'task.empty.noMatch'
-                        : 'task.empty.title'
+                        : 'task.empty.none'
                       : hasFilters
                         ? 'continuous.empty.noMatch'
                         : 'continuous.empty.automation',

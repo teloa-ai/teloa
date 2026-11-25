@@ -68,7 +68,7 @@ export function PlanDetail({
         <dd>{plan.schedule ?? t('planWork.businessObject')}</dd>
         {plan.templateTitle && (
           <>
-            <dt>{t('market.industry.resource.task-template')}</dt>
+            <dt>{t('market.industry.resource.work-template')}</dt>
             <dd>
               {plan.templateTitle} · {plan.templateVersionId}
             </dd>

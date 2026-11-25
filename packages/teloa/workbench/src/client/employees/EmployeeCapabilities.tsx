@@ -90,7 +90,7 @@ function EmployeeReadings({
           {!read.data.items.length && <p>{t('employeeProfile.noMaterials')}</p>}
           {read.data.next && (
             <button type="button" onClick={() => setBefore(read.data!.next)}>
-              {t('task.directory.more')}
+              {t('common.loadMore')}
             </button>
           )}
           {before && (

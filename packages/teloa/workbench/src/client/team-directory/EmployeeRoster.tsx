@@ -214,7 +214,7 @@ export function TeamEmployeeRoster({
         ))}
       {page?.next && (
         <button type="button" disabled={loadingMore} onClick={() => void more()}>
-          {t('task.directory.more')}
+          {t('common.loadMore')}
         </button>
       )}
     </section>
