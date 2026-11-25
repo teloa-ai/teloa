@@ -125,6 +125,9 @@ export function GroupDiscussion({
     setNotice('')
     setTaskMessage(messageId)
   }
+  async function withdrawAttachment(id: string) {
+    if (await write.send(root + '/attachments/' + id, {}, 'DELETE')) refresh()
+  }
   function changeReader(id: string) {
     setAnchor(null)
     lastMessageFocus.current = null
@@ -409,10 +412,10 @@ export function GroupDiscussion({
                             <button
                               type="button"
                               disabled={write.busy}
-                              onClick={async () => {
-                                if (await write.send(root + '/attachments/' + a.id, {}, 'DELETE'))
-                                  refresh()
-                              }}
+                              onPointerDown={(event) =>
+                                press.begin(event, () => void withdrawAttachment(a.id))
+                              }
+                              onClick={() => void withdrawAttachment(a.id)}
                             >
                               {t('group.history.withdraw')}
                             </button>

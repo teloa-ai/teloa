@@ -172,7 +172,25 @@ test(
     await pressDuringHistoryCheck(preview, attachment, employee)
     const document = preview.getByRole('dialog')
     await document.getByText('版本一的正文', { exact: true }).waitFor()
-    await page.getByRole('button', { name: '撤回附件共享' }).click()
+    const withdraw = page.getByRole('button', { name: '撤回附件共享' })
+    const withdrawals = []
+    page.on('request', (request) => {
+      if (
+        request.method() === 'DELETE' &&
+        new URL(request.url()).pathname.startsWith(root + '/attachments/')
+      )
+        withdrawals.push(request.url())
+    })
+    await pressDuringHistoryCheck(page, withdraw, null, true)
+    assert.deepEqual(withdrawals, [])
+    const confirmed = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'DELETE' &&
+        new URL(response.url()).pathname.startsWith(root + '/attachments/'),
+    )
+    await pressDuringHistoryCheck(page, withdraw, null)
+    assert.equal((await confirmed).status(), 200)
+    assert.equal(withdrawals.length, 1)
     await document.getByText('当前范围无法读取这项内容。', { exact: true }).waitFor()
     assert.equal(await document.getByText('版本一的正文', { exact: true }).count(), 0)
     await preview.keyboard.press('Escape')
