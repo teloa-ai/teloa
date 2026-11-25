@@ -93,7 +93,7 @@ function TeamCard({ card, tone }: { card: DirectoryTeamCard; tone: number }) {
         >
           <Users size={16} aria-hidden />
         </button>
-        {!card.isGeneral && !card.isExample && !card.archived && (
+        {card.hasSourceDefinition && !card.isExample && !card.archived && (
           <button
             type="button"
             className={css.staffLink}
@@ -182,19 +182,16 @@ export default function TeamHub({
             </p>
           </div>
           <div className={css.entryActions}>
-            {view === 'employees' &&
-              selectedTeam &&
-              !selectedTeam.isGeneral &&
-              !selectedTeam.isExample && (
-                <BusinessTeamOrganization
-                  key={owner.sessionId + selectedTeam.id}
-                  team={selectedTeam.id}
-                  scope={owner.sessionId + ':' + owner.workspace.id}
-                  revision={revision}
-                  editing={route.get('coordinator') === selectedTeam.id}
-                  edit={(open) => change({ coordinator: open ? selectedTeam.id : null })}
-                />
-              )}
+            {view === 'employees' && selectedTeam && !selectedTeam.isExample && (
+              <BusinessTeamOrganization
+                key={owner.sessionId + selectedTeam.id}
+                team={selectedTeam.id}
+                scope={owner.sessionId + ':' + owner.workspace.id}
+                revision={revision}
+                editing={route.get('coordinator') === selectedTeam.id}
+                edit={(open) => change({ coordinator: open ? selectedTeam.id : null })}
+              />
+            )}
             <button
               type="button"
               onClick={() => {

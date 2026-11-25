@@ -22,8 +22,7 @@ export async function checkConversationRecord(
 ): Promise<ConversationRecordCard> {
   if (!team || team !== reference.teamId)
     throw new HttpError(409, 'record_conversation_team_changed')
-  const selected = await requireFormalTeam(c, owner, team)
-  if (selected.isGeneral) throw new HttpError(409, 'record_conversation_team_changed')
+  await requireFormalTeam(c, owner, team)
   await requireTeamIntake(c, team)
   const [fact] = await readRecordReferences(c, team, reference.typeId, null, [reference.factId])
   if (!fact || fact.recordId !== reference.recordId || fact.recordVersionId !== reference.versionId)

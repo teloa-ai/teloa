@@ -62,5 +62,5 @@ export interface ConversationPlace {
   environmentId: string | null
   directory: string | null
   environments: EnvironmentChoice[]
-  teams: { id: string; name: string }[]
+  teams: { id: string; name: string; isGeneral: boolean }[]
 }

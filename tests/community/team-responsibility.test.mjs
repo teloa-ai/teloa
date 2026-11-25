@@ -71,7 +71,8 @@ test(
       package: pack,
       requestId: randomUUID(),
     })
-    assert.equal((await f.api('GET', route(general))).status, 409)
+    assert.deepEqual((await f.json('GET', route(general))).members, [])
+    assert.equal((await f.api('PUT', route(general), command(0, person))).status, 404)
     assert.equal((await f.api('GET', route({ id: example.teamId }))).status, 409)
     assert.equal((await f.api('GET', path, undefined, '')).status, 401)
     assert.equal(

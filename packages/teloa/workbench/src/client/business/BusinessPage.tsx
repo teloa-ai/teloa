@@ -259,7 +259,7 @@ export default function BusinessPage({
               {employee && team.data.archivedAt && (
                 <p role="status">{t('teamWork.archived.detail')}</p>
               )}
-              {!employee && !team.data.isExample && !team.data.isGeneral && (
+              {!employee && !team.data.isExample && (
                 <>
                   <Button
                     size="sm"

@@ -102,7 +102,6 @@ export function mountTeamResponsibility(ctx: Context) {
     return ctx.database.transaction(async (c) => {
       if (!writing) await c.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
       const team = await requireFormalTeam(c, owner, input.params.id!)
-      if (team.isGeneral) throw new HttpError(409, 'business_team_required')
       return run(c, owner, team.id)
     })
   }

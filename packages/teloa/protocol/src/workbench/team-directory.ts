@@ -35,6 +35,7 @@ export interface DirectoryTeamCard {
     avatarKey: import('../teams/employee-avatars.ts').RoleAvatarKey | null
   }[]
   sources: number
+  hasSourceDefinition: boolean
   activeWork: number
   attention: number
   plans: number

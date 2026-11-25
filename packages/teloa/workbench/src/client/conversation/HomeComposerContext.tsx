@@ -48,7 +48,7 @@ export function HomeComposerContext({
     ? ''
     : wanted.kind === 'team'
       ? (place.teams.find((team) => team.id === wanted.teamId)?.name ??
-        (wanted.teamId || t('business.scope.general')))
+        (wanted.teamId || t('place.noTeam')))
       : [
           requestedEnvironment ? name(requestedEnvironment) : wanted.environmentId,
           wanted.kind === 'directory' ? (wanted.path ?? t('place.reset')) : '',
@@ -65,7 +65,7 @@ export function HomeComposerContext({
           value={place.teamId ?? ''}
           onChange={(e) => void save({ kind: 'team', teamId: e.target.value || null })}
         >
-          <option value="">{t('business.scope.general')}</option>
+          {!place.fixed && <option value="">{t('place.noTeam')}</option>}
           {place.teams.map((team) => (
             <option key={team.id} value={team.id}>
               {team.name}

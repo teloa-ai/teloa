@@ -7,6 +7,7 @@ import { EmployeeProfilePanel } from './employees/EmployeeProfilePanel.tsx'
 import { EmployeeProgramGrants } from './employees/EmployeeProgramGrants.tsx'
 import { projectLink } from './projects/route.ts'
 import { TeamPinButton } from './team-directory/PinnedTeamPages.tsx'
+import { BusinessTeamOrganization } from './team-directory/BusinessTeamOrganization.tsx'
 import { useRouteQuery } from './route-query.ts'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -234,7 +235,25 @@ export default function TeamDirectory({
         <a href="#teams?view=employees">{t('teamDirectory.byEmployee')}</a>
         <h1>{t('navigation.v2.colleagues')}</h1>
         {currentTeam && !employeeTarget && !applicationTarget && !resourceTarget && (
-          <TeamPinButton owner={owner} target={{ team: currentTeam.id, section: 'employees' }} />
+          <>
+            <TeamPinButton owner={owner} target={{ team: currentTeam.id, section: 'employees' }} />
+            {!currentTeam.isExample && (
+              <BusinessTeamOrganization
+                key={owner.sessionId + currentTeam.id}
+                team={currentTeam.id}
+                scope={owner.sessionId + ':' + owner.workspace.id}
+                revision={revision}
+                editing={route.get('coordinator') === currentTeam.id}
+                edit={(open) => {
+                  const next = new URLSearchParams(route)
+                  next.set('team', currentTeam.id)
+                  if (open) next.set('coordinator', currentTeam.id)
+                  else next.delete('coordinator')
+                  location.hash = 'employees?' + next
+                }}
+              />
+            )}
+          </>
         )}
         <label>
           {c('业务团队', 'Business team')}{' '}

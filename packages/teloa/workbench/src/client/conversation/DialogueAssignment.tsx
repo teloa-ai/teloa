@@ -90,7 +90,8 @@ export function DialogueAssignment({
         </p>
         {!employee && (
           <p>
-            {place.teams.find((team) => team.id === place.teamId)?.name ?? t('place.generalTeam')}
+            {place.teams.find((team) => (place.teamId ? team.id === place.teamId : team.isGeneral))
+              ?.name ?? t('place.generalTeam')}
             {selected?.profile && ' · ' + selected.profile.name}
             {place.directory && (
               <>

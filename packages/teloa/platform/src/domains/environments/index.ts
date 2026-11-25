@@ -55,8 +55,8 @@ export class ConversationPlaces {
     }))
     const environmentId = stored.environmentId ?? nodes.rows[0]?.id ?? null
     const target = environments.find((e) => e.id === environmentId)
-    const teams = await client.query<{ id: string; name: string }>(
-      'SELECT id,name FROM visible_teams WHERE workspace_id=$1 AND NOT is_general AND NOT is_example AND (NOT $2::boolean OR id=$3) ORDER BY name,id',
+    const teams = await client.query<ConversationPlace['teams'][number]>(
+      'SELECT id,name,is_general AS "isGeneral" FROM visible_teams WHERE workspace_id=$1 AND NOT is_example AND (NOT $2::boolean OR id=$3) ORDER BY is_general DESC,name,id',
       [owner.workspace.id, stored.fixed, stored.teamId],
     )
     return {
@@ -136,7 +136,7 @@ export class ConversationPlaces {
       let { teamId, environmentId } = stored
       if (change.kind === 'team') {
         const team = change.teamId ? await requireFormalTeam(client, owner, change.teamId) : null
-        teamId = team && !team.isGeneral ? team.id : null
+        teamId = team?.id ?? null
       } else {
         const target = await workspaceTarget(client, owner, change.environmentId, !stored.fixed)
         if (change.kind === 'environment') environmentId = change.environmentId

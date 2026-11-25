@@ -488,7 +488,7 @@ export function RecordDetail({
               {t('artifact.recordPublication.entry')}
             </button>
           )}
-          {!employee && !team.isExample && !team.archivedAt && !team.isGeneral && (
+          {!employee && !team.isExample && !team.archivedAt && (
             <RecordConversationButton
               session={owner.sessionId + ':' + owner.workspace.id}
               reference={{

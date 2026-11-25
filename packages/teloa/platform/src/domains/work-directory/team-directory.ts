@@ -25,6 +25,7 @@ const teamRows = `SELECT d.id,d.name,CASE WHEN d.is_general THEN 0 WHEN d.is_exa
    'employeeCount',(SELECT count(*) FROM team_employees e WHERE e.team_id=d.id),
    'employees',coalesce((SELECT jsonb_agg(to_jsonb(staff) ORDER BY name,id) FROM (SELECT e.id,e.name,e.avatar_key AS "avatarKey" FROM current_employee_profiles e WHERE e.team_id=d.id ORDER BY e.name,e.id LIMIT 5) staff),'[]'::jsonb),
    'sources',(SELECT count(*) FROM business_sources s WHERE s.team_id=d.id),
+   'hasSourceDefinition',EXISTS(SELECT 1 FROM team_resources r WHERE r.team_id=d.id AND r.kind='data-source'),
    'activeWork',(SELECT count(*) FROM work WHERE work."teamId"=d.id),
    'attention',(SELECT count(*) FROM work WHERE work."teamId"=d.id AND work.attention IS NOT NULL),
    'plans',(SELECT count(*) FROM team_resources p WHERE p.team_id=d.id AND p.kind='plan' AND p.enabled)) AS item
