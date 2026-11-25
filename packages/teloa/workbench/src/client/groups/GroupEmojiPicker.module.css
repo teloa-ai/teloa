@@ -1,0 +1,30 @@
+.emojiOptions {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 0;
+  z-index: 9;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  width: 186px;
+  box-sizing: border-box;
+  border: 1px solid var(--teloa-border);
+  border-radius: 10px;
+  background: var(--teloa-surface);
+  box-shadow: var(--teloa-shadow);
+}
+.emojiOptions li {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+  font-size: var(--teloa-font-reading);
+  cursor: pointer;
+}
+.emojiOptions li[aria-selected='true'] {
+  background: var(--teloa-hover);
+}

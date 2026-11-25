@@ -403,6 +403,7 @@ export function GroupDiscussion({
           </section>
           {!employee && (
             <GroupComposer
+              key={draftScope + '/' + group.id}
               draftScope={draftScope}
               group={group}
               scope={scope}

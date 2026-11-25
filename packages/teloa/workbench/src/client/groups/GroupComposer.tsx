@@ -1,5 +1,19 @@
-import { useRef, useState } from 'react'
-import { Paperclip, Plus, SendHorizontal, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  Bold,
+  CaseSensitive,
+  Code,
+  Italic,
+  Link,
+  List,
+  ListOrdered,
+  Paperclip,
+  Plus,
+  Quote,
+  SendHorizontal,
+  Smile,
+  X,
+} from 'lucide-react'
 import {
   groupFileAccept,
   groupFileLimit,
@@ -10,12 +24,24 @@ import {
 import { useLightDraft } from '../light-dialog-drafts.ts'
 import clsx from 'clsx'
 import { useGroupFileDraft } from './files/drafts.ts'
+import { applyMarkdownCommand, type MarkdownCommand } from '../artifacts/knowledge-markdown-core.ts'
+import { GroupEmojiPicker } from './GroupEmojiPicker.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import css from './CollaborationPage.module.css'
 type Selection = { documentId: string; version: number; title: string }
+
+const formatTools = [
+  ['bold', 'knowledge.ui.060', Bold],
+  ['italic', 'knowledge.ui.061', Italic],
+  ['link', 'knowledge.ui.064', Link],
+  ['ordered-list', 'knowledge.ui.066', ListOrdered],
+  ['unordered-list', 'knowledge.ui.065', List],
+  ['quote', 'knowledge.ui.062', Quote],
+  ['code', 'knowledge.ui.063', Code],
+] as const
 
 export function GroupComposer({
   group,
@@ -39,6 +65,10 @@ export function GroupComposer({
   const setText = (text: string) => edit((draft) => ({ ...draft, text }))
   const setRefs = (refs: Selection[]) => edit((draft) => ({ ...draft, refs }))
   const [pick, setPick] = useState(false)
+  const [formatting, setFormatting] = useState(false),
+    [focused, setFocused] = useState(false)
+  const [emojiOpener, setEmojiOpener] = useState<HTMLButtonElement | null>(null)
+  const caretRevision = useRef(0)
   const [term, setTerm] = useState(''),
     [pages, setPages] = useState<string[]>([])
   const input = useRef<HTMLTextAreaElement>(null),
@@ -53,6 +83,70 @@ export function GroupComposer({
   )
   const ready = draft.items.every((row) => row.state === 'ready')
   const limit = draft.items.length ? groupFileLimit : 12
+  useEffect(() => {
+    const node = input.current
+    if (!node) return
+    function resize() {
+      if (!node) return
+      node.style.height = '0px'
+      node.style.height = Math.max(42, Math.min(160, node.scrollHeight)) + 'px'
+    }
+    resize()
+    let width = node.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (node.clientWidth !== width) {
+        width = node.clientWidth
+        resize()
+      }
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [text])
+  function format(command: MarkdownCommand) {
+    const node = input.current
+    if (!node || write.busy) return
+    const placeholder = t(
+      command === 'link'
+        ? 'knowledge.markdown.placeholder.link'
+        : command === 'unordered-list' || command === 'ordered-list'
+          ? 'knowledge.markdown.placeholder.listItem'
+          : 'knowledge.markdown.placeholder.text',
+    )
+    const next = applyMarkdownCommand(
+      text,
+      node.selectionStart,
+      node.selectionEnd,
+      command,
+      placeholder,
+    )
+    if (next.value.length > node.maxLength) return
+    const generation = ++caretRevision.current
+    setText(next.value)
+    requestAnimationFrame(() => {
+      if (
+        generation !== caretRevision.current ||
+        node !== input.current ||
+        !node.isConnected ||
+        node.value !== next.value
+      )
+        return
+      node.focus()
+      node.setSelectionRange(next.selectionStart, next.selectionEnd)
+    })
+  }
+  function closeEmoji() {
+    setEmojiOpener(null)
+    if (emojiOpener?.isConnected && !emojiOpener.disabled)
+      emojiOpener.focus({ preventScroll: true })
+  }
+  function insertEmoji(emoji: string) {
+    const node = input.current
+    if (node && !write.busy && text.length + emoji.length <= node.maxLength) {
+      const cursor = node.selectionStart
+      setText(text.slice(0, cursor) + emoji + text.slice(cursor))
+    }
+    closeEmoji()
+  }
   function addFiles(files: FileList) {
     if (write.busy) return
     const issue = draft.add(Array.from(files), refs.length)
@@ -122,6 +216,23 @@ export function GroupComposer({
           void send()
         }}
       >
+        {formatting && (
+          <div className={css.formatToolbar} role="toolbar" aria-label={t('knowledge.ui.073')}>
+            {formatTools.map(([command, key, Icon]) => (
+              <button
+                type="button"
+                key={command}
+                title={t(key)}
+                aria-label={t(key)}
+                disabled={write.busy}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => format(command)}
+              >
+                <Icon size={16} />
+              </button>
+            ))}
+          </div>
+        )}
         {refs.length > 0 && (
           <div className={css.attachmentChips}>
             {refs.map((ref) => (
@@ -179,6 +290,11 @@ export function GroupComposer({
         {dragging && <p role="status">{t('collaboration.attachment.dropHint')}</p>}
         <textarea
           ref={input}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onPointerDown={() => {
+            caretRevision.current++
+          }}
           aria-label={t('collaboration.composer.aria')}
           placeholder={t('collaboration.composer.placeholder', { name: group.name })}
           maxLength={16000}
@@ -186,14 +302,19 @@ export function GroupComposer({
           disabled={write.busy}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (
-              e.key === 'Enter' &&
-              !e.shiftKey &&
-              !e.ctrlKey &&
-              !e.metaKey &&
-              !e.altKey &&
-              !e.nativeEvent.isComposing
-            ) {
+            caretRevision.current++
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || emojiOpener) return
+            if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+              const key = e.key.toLowerCase()
+              const command =
+                key === 'b' ? 'bold' : key === 'i' ? 'italic' : key === 'e' ? 'code' : null
+              if (command) {
+                e.preventDefault()
+                format(command)
+                return
+              }
+            }
+            if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
               e.preventDefault()
               void send()
             }
@@ -226,12 +347,49 @@ export function GroupComposer({
           <button
             type="button"
             className={css.toolButton}
+            disabled={write.busy}
+            title={t('knowledge.ui.073')}
+            aria-label={t('knowledge.ui.073')}
+            aria-pressed={formatting}
+            onClick={() => setFormatting(!formatting)}
+          >
+            <CaseSensitive size={16} />
+          </button>
+          <div className={css.emojiAnchor}>
+            <button
+              type="button"
+              className={css.toolButton}
+              disabled={write.busy}
+              aria-label={t('collaboration.composer.emoji')}
+              title={t('collaboration.composer.emoji')}
+              aria-haspopup="listbox"
+              aria-expanded={!!emojiOpener}
+              onClick={(e) => setEmojiOpener(emojiOpener ? null : e.currentTarget)}
+            >
+              <Smile size={16} />
+            </button>
+            {emojiOpener && (
+              <GroupEmojiPicker
+                labelKey="collaboration.composer.emoji"
+                onPick={insertEmoji}
+                onClose={closeEmoji}
+              />
+            )}
+          </div>
+          <button
+            type="button"
+            className={css.toolButton}
             aria-label={t('group.history.attachEdition')}
             disabled={refs.length + draft.items.length >= limit || write.busy}
             onClick={() => setPick(true)}
           >
             <Paperclip size={16} />
           </button>
+          {focused && !!text.trim() && (
+            <span className={css.composerHint} role="status">
+              {t('collaboration.composer.enterHint')}
+            </span>
+          )}
           <button
             type="submit"
             className={css.send}
