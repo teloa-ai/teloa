@@ -1,4 +1,6 @@
 import { openTeamPage } from './team-directory-actions.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
+import { until } from './compose-project.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -52,9 +54,22 @@ test(
       .locator('[data-teloa-entry]')
       .click()
     const panel = page.getByRole('region', { name: '员工记忆', exact: true })
-    await panel.getByRole('button', { name: '添加记忆' }).click()
+    const add = panel.getByRole('button', { name: '添加记忆' })
+    const cancelled = await pressMouseOn(page, add)
+    await page.mouse.move(cancelled.right + 20, cancelled.top)
+    await page.mouse.up()
+    assert.equal(await page.getByRole('dialog', { name: '添加记忆' }).count(), 0)
+    const original = await pressMouseOn(page, add)
+    await page.setViewportSize({ width: 850, height: 900 })
+    await until(
+      () => add.boundingBox(),
+      (bounds) => bounds && bounds.x + bounds.width < original.left,
+      'employee memory entry moved after the workbench sidebar collapsed',
+    )
+    await page.mouse.up()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('记忆标题', { exact: true }).fill('可核查的经验')
+    await page.setViewportSize({ width: 1366, height: 900 })
     await dialog.getByLabel('记忆正文', { exact: true }).fill('上一轮记下的条件。')
     await dialog.getByRole('combobox').first().selectOption('material')
     const picker = dialog.getByRole('combobox', { name: '选择资料' })

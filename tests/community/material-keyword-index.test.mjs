@@ -204,17 +204,24 @@ test(
     await row.getByRole('button', { name: '移出', exact: true }).waitFor()
     async function expandDuringRefresh(label) {
       const summary = drawer.getByText(label, { exact: true })
+      const refresh = drawer.getByRole('button', { name: '刷新', exact: true })
       const statusRead = Promise.withResolvers(),
         releaseStatus = Promise.withResolvers()
       const statusRoute = '**/materials/search-status'
+      // A read already in flight must be free to restore the control before its next press.
+      const previous = page.waitForResponse(
+        (response) => response.url().endsWith('/materials/search-status') && response.ok(),
+      )
+      await refresh.click()
+      await previous
+      await pressMouseOn(page, summary)
       await page.route(statusRoute, async (route) => {
         statusRead.resolve()
         await releaseStatus.promise
         await route.continue()
       })
       try {
-        await pressMouseOn(page, summary)
-        await drawer.getByRole('button', { name: '刷新', exact: true }).focus()
+        await refresh.focus()
         await page.keyboard.press('Enter')
         await statusRead.promise
         await summary.waitFor({ state: 'hidden' })

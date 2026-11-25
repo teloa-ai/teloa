@@ -5,6 +5,7 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useSurfacePress } from '../use-surface-press.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { MemoryEditor, type MemoryReader, type EditDraft } from './MemoryEditor.tsx'
 import css from '../TeamPage.module.css'
@@ -60,6 +61,11 @@ export function MemoryPanel({
   )
   const write = useWorkbenchWrite(owner.sessionId, 'memory')
   const draft = useRef<EditDraft | null>(null)
+  const press = useSurfacePress(owner.sessionId + ':' + root)
+  function addMemory() {
+    draft.current = null
+    setEditor('new')
+  }
   // Keep an editor draft while an authorized correction is in progress. Hide it during every live access check.
   useEffect(() => {
     if (editor && editor !== 'new' && list.data && !editRecord) {
@@ -74,14 +80,13 @@ export function MemoryPanel({
     if (list.data && withdraw && !withdrawRecord) setWithdraw(null)
   }, [withdraw, list.data, withdrawRecord])
   return (
-    <section aria-label={title}>
+    <section {...press.surface} aria-label={title}>
       <header>
         <h3>{title}</h3>
         <button
-          onClick={() => {
-            draft.current = null
-            setEditor('new')
-          }}
+          type="button"
+          onPointerDown={(event) => press.begin(event, addMemory)}
+          onClick={addMemory}
         >
           {t('memory.add')}
         </button>

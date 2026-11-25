@@ -187,3 +187,9 @@ node tests/community/example/release.mjs \
 | 第二条消息已经排队，刷新后找不到第一轮的停止按钮 | 已接收的文字被恢复成草稿。`8c49f1bd` 改为按原请求号核对。与草稿、附件、多页对话、终端及看板联验 18/18 通过。[对话回执](../../migrate-workbench-interface/evidence/conversation-stop.md)          |
 | 任务暂停后立即刷新，找不到继续按钮               | 浏览器尚未收到完整回执，此时应先核对原暂停请求。`1cfb7825` 明确验证这两步，任务目录和相邻行为 15/15 通过。[任务办理](../../migrate-workbench-interface/evidence/work-directory-navigation.md)    |
 | 两个 Node 有同名目录，选择新环境后打开文件失败   | 延迟新环境读回时，旧目录仍可操作。修正后用同样的延迟核对了旧标签下载、新环境同名文件和撤销配对。[环境切换](../../migrate-workbench-interface/evidence/environment-file-tree.md#切换对话环境期间) |
+
+## PostgreSQL 测试容器退出
+
+在 `9036b202` 的独立回归中，Docker 已接受停止请求，紧接着删除同一测试容器时仍返回 409。该用例已记录失败，但其进程仍持有监听套接字；仅终止该用例进程后，原回归继续。测试夹具现在给 PostgreSQL 五秒正常退出，只对删除时仍在运行的冲突做有限重试。容器已移除可直接结束，其他冲突及连续三次失败按原错误报告。[夹具](../../../../tests/community/protocol-fixture.mjs) · [退出、已移除和失败分支](../../../../tests/community/fixture-cleanup.test.mjs)
+
+故障注入 1/1 通过。真实 PostgreSQL、Temporal、两个配对 Node 和浏览器的委托审批用例单独重跑 1/1 通过，原来的来源限制仍生效。排查时另有一次单项运行在等待第二来源的员工申请时超时；后续两次诊断运行通过。这个超时与 Docker 清理错误单独记录。[委托审批验收](../../../../tests/community/delegated-approvals.test.mjs)

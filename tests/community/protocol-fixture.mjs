@@ -5,10 +5,30 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
 import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
 import { NodeJournal } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity, controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
+
+export async function stopFixtureDatabase(database) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await database.stop({ timeout: 5 })
+      return
+    } catch (error) {
+      if (error.statusCode === 404) return
+      // Docker can acknowledge stop while the same container is still finishing its exit.
+      if (
+        attempt >= 3 ||
+        error.statusCode !== 409 ||
+        !error.message.includes('container is running')
+      )
+        throw error
+      await delay(250 * attempt)
+    }
+  }
+}
 
 export async function protocolFixture(
   t,
@@ -29,8 +49,11 @@ export async function protocolFixture(
       }
       if (ctx) await ctx.stop()
       journal.close()
-      if (database) await database.stop()
-      await rm(dir, { recursive: true, force: true })
+      try {
+        if (database) await stopFixtureDatabase(database)
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
     }
   })
   database = await new PostgreSqlContainer('postgres:16.15-alpine').start()
