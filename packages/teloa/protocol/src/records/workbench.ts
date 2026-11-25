@@ -1,6 +1,7 @@
 import type { BusinessFields, SourcePage } from './facts.ts'
 import type {
   BusinessTimeBucket,
+  BusinessViewMeasure,
   DashboardCardLayout,
   DashboardDisplay,
 } from '../teams/definitions.ts'
@@ -34,6 +35,7 @@ export interface BusinessViewPage {
   through: string
   count: number | null
   knownCount: number
+  measures?: (BusinessViewMeasure & BusinessMeasureValue)[]
   coverage: {
     state: 'unconfigured' | 'partial' | 'unknown' | 'covered' | 'local'
     sources: {
@@ -62,7 +64,18 @@ export interface BusinessViewGroups {
   bucket?: BusinessTimeBucket
   total: number
   missing: number
-  rows: { key: string; value: string | number | boolean; count: number }[]
+  missingValues?: BusinessMeasureValue[]
+  rows: {
+    key: string
+    value: string | number | boolean
+    count: number
+    values?: BusinessMeasureValue[]
+  }[]
+}
+export interface BusinessMeasureValue {
+  /** PostgreSQL numeric in decimal form, including sums outside the binary64 range. */
+  value: string | null
+  samples: number
 }
 export interface BusinessDashboardPage {
   id: string

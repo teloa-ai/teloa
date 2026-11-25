@@ -11,6 +11,7 @@ import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
 import { businessLink, navigate } from './route.ts'
 import { valueText } from './record-value.ts'
 import { BusinessTypedViewWidget } from './BusinessTypedViewWidget.tsx'
+import { BusinessMeasure } from './BusinessMeasure.tsx'
 import base from './BusinessPage.module.css'
 import css from './BusinessDashboardPage.module.css'
 
@@ -296,11 +297,17 @@ export function BusinessDashboard({
                 {card.view.groups ? (
                   <BusinessTypedViewWidget
                     groups={card.view.groups}
+                    measures={card.view.measures}
                     display={card.display}
                     field={card.view.columnTitles[card.view.groups.field] ?? card.view.groups.field}
                     title={card.title}
                     link={(group) => businessLink(route, { ...snapshot, group })}
                     empty={card.view.count === 0}
+                  />
+                ) : card.display === 'number' && card.view.measures?.[0] ? (
+                  <BusinessMeasure
+                    measure={card.view.measures[0]}
+                    href={businessLink(route, snapshot)}
                   />
                 ) : card.display === 'count' ? (
                   <div className={css.metric}>

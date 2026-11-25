@@ -55,7 +55,17 @@ const columns = z.array(key).max(64)
 const distinctBy = z.enum(['record', 'version'])
 const timeBucket = z.enum(['hour', 'day', 'week', 'month'])
 export type BusinessTimeBucket = z.infer<typeof timeBucket>
-const dashboardDisplay = z.enum(['count', 'list', 'table', 'bar', 'pie', 'line'])
+const measure = z.discriminatedUnion('aggregation', [
+  z.strictObject({ id: key, label: title, aggregation: z.literal('count') }),
+  z.strictObject({
+    id: key,
+    label: title,
+    aggregation: z.enum(['sum', 'avg', 'min', 'max']),
+    field: key,
+  }),
+])
+export type BusinessViewMeasure = z.infer<typeof measure>
+const dashboardDisplay = z.enum(['count', 'number', 'list', 'table', 'bar', 'pie', 'line'])
 export type DashboardDisplay = z.infer<typeof dashboardDisplay>
 const cardLayout = z
   .strictObject({
@@ -211,6 +221,12 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       filters: z.array(predicate).max(64),
       columns,
       distinctBy,
+      measures: z
+        .array(measure)
+        .min(1)
+        .max(4)
+        .refine((items) => new Set(items.map((item) => item.id)).size === items.length)
+        .optional(),
       dimension: z
         .strictObject({
           field: key,

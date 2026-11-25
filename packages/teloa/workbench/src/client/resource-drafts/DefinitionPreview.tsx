@@ -135,6 +135,23 @@ export function DefinitionPreview({
                 ))}
               </ul>
             )}
+            {resource.definition.measures && (
+              <dl>
+                {resource.definition.measures.map((m) => (
+                  <div key={m.id}>
+                    <dt>{m.label}</dt>
+                    <dd>
+                      {t(
+                        m.aggregation === 'count'
+                          ? 'presentation.count'
+                          : 'business.dashboards.measure.' + m.aggregation,
+                      )}
+                      {m.aggregation !== 'count' && ' · ' + field(m.field)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
           </>
         )
       }

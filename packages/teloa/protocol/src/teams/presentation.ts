@@ -10,8 +10,54 @@ import {
 
 export function dashboardDisplayOptions(view?: TeamResource): DashboardDisplay[] {
   const options: DashboardDisplay[] = ['count', 'list', 'table']
-  if (view?.kind !== 'business-view' || !view.definition.dimension) return options
-  return options.concat(view.definition.dimension.bucket ? ['line', 'bar'] : ['bar', 'pie'])
+  if (view?.kind !== 'business-view') return options
+  const { measures, dimension } = view.definition
+  if (measures?.length === 1) options.push('number')
+  if (dimension?.bucket) options.push('line', 'bar')
+  else if (dimension) {
+    options.push('bar')
+    if (!measures || measures.length === 1) options.push('pie')
+  }
+  return options
+}
+
+/** Check every available fixed dependency, whether carried in the package or already adopted by the team. */
+export function viewReferenceIssue(
+  resource: TeamResource,
+  resolve: (ref: ResourceRef) => TeamResource | undefined,
+) {
+  const target = (name: string) => {
+    const ref = resource.dependencies.find((d) => d.name === name)?.resource
+    return ref && resolve(ref)
+  }
+  if (resource.kind === 'business-view') {
+    const { recordType, timeField, dimension, measures } = resource.definition
+    const type = target(recordType)
+    if (type?.kind !== 'record-type') return
+    const fields = new Map(type.definition.fields.map((f) => [f.key, f.type]))
+    if (typeof timeField === 'object' && fields.get(timeField.field) !== 'datetime')
+      return 'invalid_view_time_field'
+    if (
+      dimension &&
+      (!fields.has(dimension.field) ||
+        (fields.get(dimension.field) === 'datetime') !== !!dimension.bucket)
+    )
+      return 'invalid_view_dimension'
+    if (measures?.some((m) => m.aggregation !== 'count' && fields.get(m.field) !== 'number'))
+      return 'invalid_view_measure'
+  }
+  if (resource.kind === 'dashboard') {
+    const cards = resource.definition.cards.map((card) => ({ card, view: target(card.view) }))
+    if (
+      cards.some(({ card, view }) => view && !dashboardDisplayOptions(view).includes(card.display))
+    )
+      return 'invalid_dashboard_chart'
+    if (
+      resource.definition.timeRange &&
+      cards.every(({ view }) => view?.kind === 'business-view' && !view.definition.timeField)
+    )
+      return 'dashboard_time_field_missing'
+  }
 }
 
 export {

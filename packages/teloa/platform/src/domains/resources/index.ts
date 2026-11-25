@@ -5,6 +5,7 @@ import {
   versionKey,
   resourceKey,
   defaultPresentation,
+  viewReferenceIssue,
   type PresentationSettings,
   type ResourceRef,
   type TeamResource,
@@ -122,6 +123,17 @@ export class TeamResources {
       if (chosen.get(resourceKey(row))?.digest !== row.digest)
         conflicts.set(versionKey(row), reference(row))
     plan.conflicts = [...conflicts.values()]
+    if (teamId && !plan.conflicts.length) {
+      const resolve = (ref: ResourceRef) => {
+        const match =
+          chosen.get(resourceKey(ref))?.resource ?? existing.get(resourceKey(ref))?.resource
+        return match && versionKey(match) === versionKey(ref) ? match : undefined
+      }
+      for (const { resource } of plan.chosen) {
+        const issue = viewReferenceIssue(resource, resolve)
+        if (issue) throw new HttpError(422, issue)
+      }
+    }
     return plan
   }
   async adopt(client: PoolClient, teamId: string, preparationId: string, entry: ResourceVersion) {

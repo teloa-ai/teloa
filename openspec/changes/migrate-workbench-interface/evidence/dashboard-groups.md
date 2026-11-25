@@ -18,4 +18,4 @@
 | 1366 × 900 | [原桌面](skeleton-screens/original-business-groups-desktop.png) | [当前桌面](skeleton-screens/current-business-groups-desktop.png) |
 | 390 × 844  | [原窄屏](skeleton-screens/original-business-groups-narrow.png)  | [当前窄屏](skeleton-screens/current-business-groups-narrow.png)  |
 
-2026-11-24，社区原生构建和工作台类型检查通过。分组、时间范围、卡片布局、两类业务包、报告处置、团队设置和团队包导出共 11/11 通过，跳过和取消均为 0。增加小时、周、月、数值维度和团队显示预览后，分组专项再次 2/2 通过。这里验证的度量是记录或版本的数量，金额、均值及其他度量仍需对应的迁移与样本。[测试与输入数据](../../../../tests/community/dashboard-groups.test.mjs)
+2026-11-24，社区原生构建和工作台类型检查通过。分组、时间范围、卡片布局、两类业务包、报告处置、团队设置和团队包导出共 11/11 通过，跳过和取消均为 0。增加小时、周、月、数值维度和团队显示预览后，分组专项再次 2/2 通过。本次实测覆盖记录或版本的数量。后续数值指标另有样本与结果。[测试与输入数据](../../../../tests/community/dashboard-groups.test.mjs) · [数值指标](dashboard-measures.md)

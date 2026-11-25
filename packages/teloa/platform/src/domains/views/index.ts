@@ -6,6 +6,7 @@ import {
   type PresentationSettings,
   type TeamResource,
   type BusinessViewPage,
+  type BusinessMeasureValue,
   type BusinessTimeWindow,
 } from '@teloa/protocol'
 import type { TeamScope } from '../teams/index.ts'
@@ -14,6 +15,7 @@ import { HttpError } from '../http/index.ts'
 import { recordConditions } from '../records/index.ts'
 import { timeRequest, timeWindow, viewTimeSql } from './time-range.ts'
 import { viewGroups, type GroupTotals } from './groups.ts'
+import { measureValuesSql } from './measures.ts'
 
 type Options = {
   groupKey: string | null
@@ -289,9 +291,11 @@ export class BusinessViews {
         values.length +
         '::timestamptz'
     }
-    const groups = viewGroups(view, type.resource, input.groupKey, aggregate, values)
+    const measures = measureValuesSql(view.measures, type.resource, values)
+    const groups = viewGroups(view, type.resource, input.groupKey, aggregate, values, measures)
     const result = await client.query<{
       count: string
+      measure_values: BusinessMeasureValue[] | null
       missing_times: string
       items: BusinessViewPage['rows']
       groups: GroupTotals | null
@@ -305,6 +309,7 @@ export class BusinessViews {
      visible AS (SELECT * FROM matching ${rangeFilter})${groups.ctes},
      page AS (SELECT * FROM ${groups.relation} WHERE ($5::bigint IS NULL OR position<$5) ORDER BY position DESC LIMIT $6)
      SELECT (SELECT count(*)::text FROM ${groups.relation}) AS count, ${groups.totals} AS groups, ${groups.label} AS group_label,
+     ${measures ? '(SELECT ' + measures + ' FROM ' + groups.relation + ' v)' : 'NULL::jsonb'} AS measure_values,
      ${applied ? '(SELECT count(*) FROM matching v WHERE range_time IS NULL' + groups.filter + ')' : '0'} AS missing_times,
      COALESCE((SELECT jsonb_agg((to_jsonb(p)-'range_time')||jsonb_build_object('position',p.position::text) ORDER BY p.position DESC) FROM page p),'[]'::jsonb) AS items`,
       values,
@@ -332,6 +337,18 @@ export class BusinessViews {
       through,
       count: incomplete && knownCount === 0 ? null : knownCount,
       knownCount,
+      ...(view.measures && row.measure_values
+        ? {
+            measures: view.measures.map((measure, index) => {
+              const result = row.measure_values![index]!
+              return {
+                ...measure,
+                ...result,
+                value: incomplete && knownCount === 0 ? null : result.value,
+              }
+            }),
+          }
+        : {}),
       coverage: sourceCoverage,
       pendingInputs,
       rows,

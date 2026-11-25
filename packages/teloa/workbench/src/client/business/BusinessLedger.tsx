@@ -26,6 +26,7 @@ import ledgerCss from './BusinessLedger.module.css'
 import { businessLink, navigate } from './route.ts'
 import { valueText } from './record-value.ts'
 import { groupLabel } from './dashboard-format.ts'
+import { BusinessMeasure } from './BusinessMeasure.tsx'
 import { directoryLink } from '../work/directory-route.ts'
 import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
 import board from './BusinessDashboardPage.module.css'
@@ -236,6 +237,9 @@ export function BusinessLedger({
         <strong data-view-count>{page.count === null ? '—' : number(page.count)}</strong>
       </p>
       <Coverage view={page} />
+      {page.measures?.map((m) => (
+        <BusinessMeasure key={m.id} measure={m} />
+      ))}
       {route.has('range') && route.get('range') !== 'all' && !page.timeWindow && (
         <p className={ledgerCss.note}>{t('business.dashboards.range.unbound')}</p>
       )}

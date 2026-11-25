@@ -1,5 +1,5 @@
 import {
-  dashboardDisplayOptions,
+  viewReferenceIssue,
   teamPackage,
   versionKey,
   resourceKey,
@@ -160,45 +160,8 @@ export function parseTeamDocument(document: string): ParsedPackage {
   }
   for (const key of resources.keys()) visit(key)
   for (const { resource } of resources.values()) {
-    const target = (name: string) => {
-      const ref = resource.dependencies.find((d) => d.name === name)?.resource
-      return ref && resources.get(versionKey(ref))?.resource
-    }
-    if (resource.kind === 'business-view' && typeof resource.definition.timeField === 'object') {
-      const type = target(resource.definition.recordType),
-        field = resource.definition.timeField.field
-      if (
-        type?.kind === 'record-type' &&
-        !type.definition.fields.some((f) => f.key === field && f.type === 'datetime')
-      )
-        invalid('invalid_view_time_field')
-    }
-    if (resource.kind === 'business-view' && resource.definition.dimension) {
-      const type = target(resource.definition.recordType)
-      const { field, bucket } = resource.definition.dimension
-      if (type?.kind === 'record-type') {
-        const declared = type.definition.fields.find((f) => f.key === field)
-        if (!declared || (declared.type === 'datetime') !== !!bucket)
-          invalid('invalid_view_dimension')
-      }
-    }
-    if (
-      resource.kind === 'dashboard' &&
-      resource.definition.cards.some((card) => {
-        const view = target(card.view)
-        return view && !dashboardDisplayOptions(view).includes(card.display)
-      })
-    )
-      invalid('invalid_dashboard_chart')
-    if (
-      resource.kind === 'dashboard' &&
-      resource.definition.timeRange &&
-      resource.definition.cards.every((c) => {
-        const view = target(c.view)
-        return view?.kind === 'business-view' && !view.definition.timeField
-      })
-    )
-      invalid('dashboard_time_field_missing')
+    const issue = viewReferenceIssue(resource, (ref) => resources.get(versionKey(ref))?.resource)
+    if (issue) invalid(issue)
   }
   for (const { resource, settings } of manifest.presentations ?? []) {
     const entry = resources.get(versionKey(resource))
