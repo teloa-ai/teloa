@@ -105,6 +105,12 @@ test(
       requestId: randomUUID(),
       fields: { ...fields, title: '另一项目' },
     })
+    async function expectCard(id, state, expected) {
+      const { items } = await json('GET', '/api/projects?state=' + state)
+      assert.deepEqual(items.find((row) => row.id === id)?.progress, expected)
+    }
+    await expectCard(p.id, 'planning', { completed: 0, total: 1, attention: 0 })
+    await expectCard(another.id, 'planning', { completed: 0, total: 0, attention: 0 })
     assert.equal(
       (await api('GET', '/api/projects/' + another.id + '/tasks/receipts/' + input.requestId))
         .status,
@@ -158,6 +164,7 @@ test(
     assert.equal(inputs[0].employeeId, employee)
     assert.ok(!JSON.stringify(inputs).includes(fields.scope))
     const report = await json('GET', path + '/delivery/versions/1')
+    await expectCard(p.id, 'archived', { completed: 0, total: 1, attention: 1 })
     assert.deepEqual(report.report.basis, { briefId: d.brief.id })
     assert.equal((await json('GET', path + '/runs')).issued, 1)
     const review = {
@@ -169,6 +176,7 @@ test(
       reason: '核对了约定的三项依据',
     }
     assert.equal((await json('POST', path + '/delivery/commands', review)).state, 'completed')
+    await expectCard(p.id, 'archived', { completed: 1, total: 1, attention: 0 })
     await stopNode()
     await state('restore', 1)
     const second = await create({

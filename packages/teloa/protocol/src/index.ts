@@ -289,6 +289,7 @@ export {
   assignProjectTask,
   type AssignProjectTask,
   type ProjectTaskReceipt,
+  type ProjectTaskProgress,
   projectDirectoryQuery,
   type ProjectFields,
   type CreateProject,

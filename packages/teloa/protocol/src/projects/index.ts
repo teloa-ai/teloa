@@ -54,7 +54,8 @@ export interface ProjectTaskReceipt {
 }
 export const projectDirectoryQuery = z.strictObject({
   team: z.uuid().optional(),
-  archived: z.enum(['yes', 'no', 'all']).default('no'),
+  archived: z.enum(['yes', 'no', 'all']).optional(),
+  state: z.enum(projectStates).optional(),
   q: text(240).default(''),
   cursor: z.uuid().optional(),
 })
@@ -84,8 +85,16 @@ export interface ProjectSummary {
 export interface ProjectDetail extends ProjectSummary {
   members: ProjectMember[]
 }
+export interface ProjectTaskProgress {
+  completed: number
+  total: number
+  attention: number
+}
 export interface ProjectDirectory {
-  items: (ProjectSummary & { teams: { id: string; name: string }[] })[]
+  items: (ProjectSummary & {
+    teams: { id: string; name: string }[]
+    progress: ProjectTaskProgress
+  })[]
   next: string | null
   total: number
 }

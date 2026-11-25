@@ -11,6 +11,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
+import { projectTaskProgress } from '../work-directory/index.ts'
 
 export const projectColumns = `p.id,p.title,p.goal,p.scope,p.acceptance,p.due_date::text AS "dueDate",p.state,p.leader_id AS "leaderId",p.needs_leader AS "needsLeader",p.revision,p.created_at AS "createdAt",p.updated_at AS "updatedAt"`
 const memberColumns =
@@ -69,7 +70,10 @@ export async function directory(
   owner: TeamScope,
   q: ProjectDirectoryQuery,
 ): Promise<ProjectDirectory> {
-  const { rows } = await client.query<{ items: ProjectDirectory['items']; total: number }>(
+  const { rows } = await client.query<{
+    items: Omit<ProjectDirectory['items'][number], 'progress'>[]
+    total: number
+  }>(
     'WITH matches AS (SELECT ' +
       projectColumns +
       `,COALESCE(teams.items,'[]'::jsonb) AS teams
@@ -79,14 +83,34 @@ export async function directory(
          SELECT 1 FROM project_members m JOIN team_employees e ON e.id=m.employee_id WHERE m.project_id=p.id AND e.team_id=t.id)
      ) teams ON true WHERE p.workspace_id=$1 AND p.owner_id=$2 AND ($3='all' OR (p.state='archived')=($3='yes'))
        AND ($4::uuid IS NULL OR teams.items @> jsonb_build_array(jsonb_build_object('id',$4::uuid)))
-       AND strpos(lower(p.title||' '||p.goal),lower($6))>0
+       AND strpos(lower(p.title||' '||p.goal),lower($6))>0 AND ($7::text IS NULL OR p.state=$7)
      ),page AS (SELECT * FROM matches WHERE $5::uuid IS NULL OR id<$5 ORDER BY id DESC LIMIT 51)
      SELECT (SELECT count(*)::int FROM matches) AS total, COALESCE(jsonb_agg(to_jsonb(page) ORDER BY id DESC),'[]'::jsonb) AS items FROM page`,
-    [owner.workspace.id, owner.userId, q.archived, q.team ?? null, q.cursor ?? null, q.q],
+    [
+      owner.workspace.id,
+      owner.userId,
+      q.archived ?? (q.state ? 'all' : 'no'),
+      q.team ?? null,
+      q.cursor ?? null,
+      q.q,
+      q.state ?? null,
+    ],
   )
   const { items, total } = rows[0]!,
     visible = items.slice(0, 50)
-  return { items: visible, total, next: items.length > 50 ? visible.at(-1)!.id : null }
+  const counts = await projectTaskProgress(
+    client,
+    owner,
+    visible.map((p) => p.id),
+  )
+  return {
+    items: visible.map((p) => ({
+      ...p,
+      progress: counts.get(p.id) ?? { completed: 0, total: 0, attention: 0 },
+    })),
+    total,
+    next: items.length > 50 ? visible.at(-1)!.id : null,
+  }
 }
 export async function commitProjectRequest<T>(
   client: PoolClient,

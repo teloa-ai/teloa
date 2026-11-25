@@ -290,3 +290,9 @@ node tests/community/example/release.mjs \
 平台先按本人、团队及任务读已提交的申请。相同请求和参数取得既有操作，修改同一编号的内容或换编号重复申请，分别得到对应的 409。全新的申请仍在获得任务锁与请求锁后重新核对。原批准所依赖的代批授权已经撤回时，沿用现有复核流程。[申请与核对](../../../../packages/teloa/platform/src/domains/work-actions/proposals.ts) · [批准状态](../../../../packages/teloa/platform/src/domains/approvals/store.ts)
 
 同一事务持有任务及来源行锁期间，以上三项 HTTP 请求均取得预期响应。原外部服务仍共收到一次写入和一次结果查询。工具批准、MCP 结果核对、代批撤权与团队应用 OAuth 四个测试文件合计 5/5 通过。[双锁并发条件](../../../../tests/community/background/work-action-concurrency.mjs) · [三项响应及外部调用次数](../../../../tests/community/work-actions.test.mjs)
+
+## `acbc9c13` 的完整回归
+
+2026-11-25 在独立工作树冻结安装后执行 `pnpm test:community`，共 317 项，316 项通过，1 项失败，取消和跳过均为 0，耗时 25 分 39 秒。上一轮的群资料恢复与重复工具申请均通过。
+
+失败发生在两个 Firefox 标签页撤回附件共享时。固定在鼠标按下与松开之间复核群历史，旧制品发出零次撤回。修订后，在原处松开发出一次请求，另一个已打开正文的标签页清除内容；移开鼠标再松手保留原共享。专项四项通过。[复现和修订后的实测](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#撤回群附件时恰好复核历史)

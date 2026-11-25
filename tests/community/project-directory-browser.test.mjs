@@ -1,6 +1,8 @@
 import { openTeamPage } from './team-directory-actions.mjs'
 import assert from 'node:assert/strict'
-import { resolve } from 'node:path'
+import { mkdir } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -114,6 +116,69 @@ test(
     await page.getByRole('button', { name: '归档项目', exact: true }).click()
     await modal.getByRole('button', { name: '取消', exact: true }).click()
     assert.equal((await json('GET', '/api/projects/' + id)).state, 'planning')
+    const duplicate = await json('POST', '/api/projects', {
+      requestId: randomUUID(),
+      fields: {
+        title: '最新版共同审阅',
+        goal: '乙组独立归档的交付',
+        employeeIds: [b.employees[0].id],
+      },
+    })
+    await page.getByRole('button', { name: '开始项目', exact: true }).click()
+    await page.getByRole('button', { name: '返回项目目录', exact: true }).click()
+    const directory = page.getByRole('region', { name: '项目', exact: true })
+    const state = directory.getByRole('combobox', { name: '按状态' })
+    const teamFilter = directory.getByRole('combobox', { name: '按业务' })
+    const term = directory.getByRole('searchbox', { name: '项目名称' })
+    await teamFilter.selectOption(b.id)
+    const first = directory.locator('[data-project-card="' + id + '"]')
+    const second = directory.locator('[data-project-card="' + duplicate.id + '"]')
+    await term.fill('共同审阅')
+    await first.getByText('已完成 0 / 1 项', { exact: true }).waitFor()
+    await second.getByText('已完成 0 / 0 项', { exact: true }).waitFor()
+    for (const [tag, width, height] of [
+      ['desktop', 1360, 900],
+      ['narrow', 390, 844],
+    ]) {
+      await page.setViewportSize({ width, height })
+      assert.ok(await directory.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+      if (process.env.TELOA_TEST_CAPTURE_DIR) {
+        await mkdir(process.env.TELOA_TEST_CAPTURE_DIR, { recursive: true })
+        await directory.screenshot({
+          path: join(process.env.TELOA_TEST_CAPTURE_DIR, 'project-directory-' + tag + '.png'),
+          animations: 'disabled',
+        })
+      }
+    }
+    await state.selectOption('running')
+    await second.waitFor({ state: 'hidden' })
+    await first.click()
+    await page.getByRole('heading', { name: '最新版共同审阅', exact: true }).waitFor()
+    assert.equal(new URLSearchParams(page.url().split('?')[1]).get('project'), id)
+    await page.getByRole('button', { name: '返回项目目录', exact: true }).click()
+    await page.reload()
+    await first.waitFor()
+    assert.equal(await teamFilter.inputValue(), b.id)
+    assert.equal(await term.inputValue(), '共同审阅')
+    assert.equal(await state.inputValue(), 'running')
+    await state.selectOption('planning')
+    await second.click()
+    await page.getByText('乙组独立归档的交付', { exact: true }).waitFor()
+    await page.getByRole('button', { name: '归档项目', exact: true }).click()
+    await modal.getByRole('button', { name: '归档项目', exact: true }).click()
+    await directory.getByRole('button', { name: '重置筛选' }).waitFor()
+    await state.selectOption('archived')
+    await second.click()
+    await page.getByRole('button', { name: '恢复项目', exact: true }).click()
+    await page.getByRole('button', { name: '开始项目', exact: true }).waitFor()
+    assert.equal((await json('GET', '/api/projects/' + duplicate.id)).state, 'planning')
+    assert.equal((await json('GET', '/api/projects/' + id)).state, 'running')
+    await page.getByRole('button', { name: '返回项目目录', exact: true }).click()
+    await directory.getByRole('button', { name: '重置筛选' }).click()
+    await first.waitFor()
+    await second.waitFor()
+    assert.equal(await teamFilter.inputValue(), '')
+    assert.equal(await term.inputValue(), '')
     assert.deepEqual(errors, [])
   },
 )

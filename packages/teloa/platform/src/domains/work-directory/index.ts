@@ -6,6 +6,7 @@ import {
   type WorkDirectoryQuery,
   type TaskDirectoryRow,
   type PlanDirectoryRow,
+  type ProjectTaskProgress,
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
@@ -182,3 +183,24 @@ export const workDirectoryPlugin = {
 }
 export { readBriefingFacts } from './briefing.ts'
 export { workspaceSearchPlugin } from './search/index.ts'
+
+/** Count the caller's visible tasks with the same attention projection as the task directory. */
+export async function projectTaskProgress(
+  client: PoolClient,
+  owner: TeamScope,
+  projects: string[],
+) {
+  const result = new Map<string, ProjectTaskProgress>()
+  if (!projects.length) return result
+  const { rows } = await client.query<ProjectTaskProgress & { projectId: string }>(
+    `SELECT "projectId",count(*) FILTER (WHERE state='completed')::int AS completed,
+       count(*) FILTER (WHERE state<>'cancelled')::int AS total,
+       count(*) FILTER (WHERE attention IS NOT NULL)::int AS attention
+       FROM (${tasks}) item
+      WHERE workspace=$1 AND owner=$2 AND "projectId"=ANY($3::uuid[]) GROUP BY "projectId"`,
+    [owner.workspace.id, owner.userId, projects],
+  )
+  for (const { projectId, completed, total, attention } of rows)
+    result.set(projectId, { completed, total, attention })
+  return result
+}

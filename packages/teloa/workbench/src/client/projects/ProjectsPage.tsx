@@ -3,7 +3,12 @@ import { ProjectConversations } from './ProjectConversations.tsx'
 import { useState } from 'react'
 import clsx from 'clsx'
 import { ArrowLeft, CalendarDays, FolderKanban, Plus, RefreshCw } from 'lucide-react'
-import type { ProjectDirectory, ProjectDetail, TeamDetail } from '@teloa/protocol'
+import {
+  projectStates,
+  type ProjectDirectory,
+  type ProjectDetail,
+  type TeamDetail,
+} from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
@@ -11,10 +16,13 @@ import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { useWorkChanges, useDirectoryPages, type DirectoryOwner } from '../work/directory-data.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { projectLink, useProjectRoute } from './route.ts'
+import { setWorkbenchHash } from '../route-query.ts'
 import { MemoryPanel } from '../memory/MemoryPanel.tsx'
 import { ProjectMaterials } from './ProjectMaterials.tsx'
 import { ProjectTasks } from './ProjectTasks.tsx'
 import { ProjectForm } from './ProjectForm.tsx'
+import { ProjectCard } from './ProjectCard.tsx'
+import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import css from './ProjectWorkspace.module.css'
 
 export default function ProjectsPage({
@@ -24,12 +32,10 @@ export default function ProjectsPage({
   owner: DirectoryOwner
   onSessionRefresh: () => void
 }) {
-  const { t, dateTime } = useI18n(),
+  const { t } = useI18n(),
     route = useProjectRoute(),
     { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
-  const [archive, setArchive] = useState('no'),
-    [query, setQuery] = useState(''),
-    [form, setForm] = useState<'new' | ProjectDetail | null>(null)
+  const [form, setForm] = useState<'new' | ProjectDetail | null>(null)
   const [confirm, setConfirm] = useState<ProjectDetail | null>(null)
   const scope = owner.workspace.id + ':' + owner.sessionId,
     write = useWorkbenchWrite(scope, 'project')
@@ -38,11 +44,14 @@ export default function ProjectsPage({
     revision,
     true,
   )
-  const search = new URLSearchParams({ archived: archive, q: query })
+  const { filters } = route
+  const search = new URLSearchParams({ q: filters.query })
+  if (filters.state) search.set('state', filters.state)
   if (route.team) search.set('team', route.team)
   const list = useDirectoryPages<ProjectDirectory['items'][number]>(
     '/api/projects?' + search,
     revision,
+    { preserveVisibleRange: true },
   )
   const detail = useBusinessRead<ProjectDetail>(
     route.id ? '/api/projects/' + encodeURIComponent(route.id) : null,
@@ -53,7 +62,7 @@ export default function ProjectsPage({
   function open(id: string | null) {
     setConfirm(null)
     setForm(null)
-    location.hash = projectLink(id, route.team)
+    location.hash = projectLink(id, route.team, null, false, filters)
   }
   async function state(p: ProjectDetail, action: 'start' | 'archive' | 'restore') {
     const reason = t(
@@ -80,7 +89,7 @@ export default function ProjectsPage({
         <div className={css.detailToolbar}>
           <button type="button" onClick={() => open(null)}>
             <ArrowLeft size={16} />
-            {t('project.back')}
+            {t('project.back', { type: t('project.overview.title') })}
           </button>
         </div>
         <header className={css.detailHeader}>
@@ -235,11 +244,10 @@ export default function ProjectsPage({
           <header className={css.overviewHeader}>
             <div>
               <h1>{t('project.overview.title')}</h1>
+              <p>{t('project.overview.lead')}</p>
             </div>
             <div className={css.overviewActions}>
-              <button type="button" aria-label={t('project.refresh')} onClick={refresh}>
-                <RefreshCw size={16} />
-              </button>
+              <ToolbarIconButton label={t('project.refresh')} icon={RefreshCw} onClick={refresh} />
               <button type="button" className={css.primary} onClick={() => setForm('new')}>
                 <Plus size={16} />
                 {t('project.create')}
@@ -250,17 +258,26 @@ export default function ProjectsPage({
             <div className={css.toolbar}>
               <input
                 type="search"
-                value={query}
+                value={filters.query}
                 aria-label={t('project.name')}
                 placeholder={t('project.name')}
                 maxLength={240}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) =>
+                  setWorkbenchHash(
+                    projectLink(null, route.team, null, false, {
+                      ...filters,
+                      query: e.target.value,
+                    }),
+                    'replace',
+                    history.state,
+                  )
+                }
               />
               <select
                 aria-label={t('project.overview.businessFilter')}
                 value={route.team ?? ''}
                 onChange={(e) => {
-                  location.hash = projectLink(null, e.target.value)
+                  location.hash = projectLink(null, e.target.value, null, false, filters)
                 }}
               >
                 <option value="">{t('project.overview.allBusinesses')}</option>
@@ -272,11 +289,18 @@ export default function ProjectsPage({
               </select>
               <select
                 aria-label={t('project.overview.stateFilter')}
-                value={archive}
-                onChange={(e) => setArchive(e.target.value)}
+                value={filters.state ?? ''}
+                onChange={(e) => {
+                  const state = projectStates.find((value) => value === e.target.value)
+                  location.hash = projectLink(null, route.team, null, false, { ...filters, state })
+                }}
               >
-                <option value="no">{t('project.current')}</option>
-                <option value="yes">{t('project.state.archived')}</option>
+                <option value="">{t('project.current')}</option>
+                {projectStates.map((state) => (
+                  <option key={state} value={state}>
+                    {t('project.state.' + state)}
+                  </option>
+                ))}
               </select>
             </div>
             {!list.page ? (
@@ -284,43 +308,29 @@ export default function ProjectsPage({
             ) : list.page.items.length ? (
               <div className={css.projectList}>
                 {list.page.items.map((p) => (
-                  <button
-                    type="button"
-                    key={p.id}
-                    className={css.projectCard}
-                    data-project-card={p.id}
-                    onClick={() => open(p.id)}
-                  >
-                    <span className={css.cardTitle}>
-                      <strong>{p.title}</strong>
-                      <small className={clsx(css.statePill, css['state_' + p.state])}>
-                        {t('project.state.' + p.state)}
-                      </small>
-                    </span>
-                    <span className={css.cardScope}>{p.teams.map((t) => t.name).join(' · ')}</span>
-                    <span className={css.cardGoal}>{p.goal}</span>
-                    <span className={css.cardFoot}>
-                      {p.dueDate ? (
-                        <span className={css.due}>
-                          <CalendarDays size={13} />
-                          {p.dueDate}
-                        </span>
-                      ) : (
-                        <span />
-                      )}
-                      <time dateTime={p.updatedAt}>
-                        {dateTime(p.updatedAt, { month: 'numeric', day: 'numeric' })}
-                      </time>
-                    </span>
-                  </button>
+                  <ProjectCard key={p.id} project={p} open={() => open(p.id)} />
                 ))}
               </div>
             ) : (
               <div className={css.directoryEmpty}>
                 <FolderKanban size={27} />
                 <h3>
-                  {t(route.team || query ? 'project.overview.noMatch' : 'project.overview.empty')}
+                  {t(
+                    route.team || filters.state || filters.query
+                      ? 'project.overview.noMatch'
+                      : 'project.overview.empty',
+                  )}
                 </h3>
+                {(route.team || filters.state || filters.query) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      location.hash = projectLink()
+                    }}
+                  >
+                    {t('task.filter.reset')}
+                  </button>
+                )}
                 <button type="button" onClick={() => setForm('new')}>
                   <Plus size={16} />
                   {t('project.create')}
@@ -329,7 +339,11 @@ export default function ProjectsPage({
             )}
             {list.page?.next && (
               <div className={css.loadMore}>
-                <button type="button" onClick={() => void list.more()}>
+                <button
+                  type="button"
+                  disabled={!list.fresh || list.loadingMore}
+                  onClick={() => void list.more()}
+                >
                   {t('project.overview.loadMore')}
                 </button>
               </div>

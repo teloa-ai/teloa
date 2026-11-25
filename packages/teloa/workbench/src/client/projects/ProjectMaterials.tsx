@@ -186,7 +186,13 @@ export function ProjectMaterials(props: Props) {
               <a
                 aria-describedby={'edition-' + item.id}
                 className={css.itemOpen}
-                href={projectLink(project.id, route.team, item.id)}
+                href={projectLink(
+                  project.id,
+                  route.team,
+                  item.id,
+                  route.archivedChats,
+                  route.filters,
+                )}
               >
                 {item.title} · v{item.version}
               </a>
@@ -243,7 +249,13 @@ export function ProjectMaterials(props: Props) {
           compact={false}
           title={read.data ? read.data.title + ' · v' + read.data.version : t('project.resources')}
           close={() => {
-            location.hash = projectLink(project.id, route.team)
+            location.hash = projectLink(
+              project.id,
+              route.team,
+              null,
+              route.archivedChats,
+              route.filters,
+            )
           }}
           padded
         >

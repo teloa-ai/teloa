@@ -133,6 +133,7 @@ export function ProjectConversations({
                 route.team,
                 route.material,
                 e.target.value === 'archived',
+                route.filters,
               )
             }}
           >

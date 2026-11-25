@@ -1,5 +1,18 @@
 export const PROJECT_STAFFING_ROWS = [
   [
+    'project.overview.lead',
+    '跨团队查看所有项目',
+    '跨團隊查看所有專案',
+    'View projects across teams',
+    'チーム横断でプロジェクトを表示',
+    '여러 팀의 프로젝트 보기',
+    'Xem các dự án của nhiều nhóm',
+    'Ver los proyectos de todos los equipos',
+    'Voir les projets de toutes les équipes',
+    'Projekte aller Teams anzeigen',
+    'Ver os projetos de todas as equipes',
+  ],
+  [
     'project.staffing.scope',
     '项目范围',
     '專案範圍',
