@@ -6,15 +6,19 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { clickDuringUpdate, pressMouseOn } from './pointer-fixture.mjs'
+import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
   'Firefox grants one employee access, searches permitted passages, pins an old edition, and clears an open source after revocation',
   { timeout: 120000 },
   async (t) => {
-    const { base, json, ctx, api, endpoint, closePeers } = await protocolFixture(t, {
-      pairAssistant: false,
-    })
+    const { base, json, ctx, api, endpoint, closePeers, holdNextResponse } = await protocolFixture(
+      t,
+      {
+        pairAssistant: false,
+      },
+    )
     const ownerTeam = await recordTeam(json, '资料责任团队'),
       other = await recordTeam(json, '资料对照团队'),
       root = '/api/teams/' + ownerTeam.id + '/materials'
@@ -262,26 +266,20 @@ test(
     const chooser = owner.getByRole('group', { name: '修改哪一份资料？' })
     const pickTeam = chooser.getByRole('button', { name: ownerTeam.name, exact: true })
     const currentTeamVersion = root + '/' + allowed.documentId + '/current'
-    const target = (url) => url.pathname === currentTeamVersion
     async function leaveWhileReadingTarget(leave) {
-      const pending = Promise.withResolvers()
-      const holdTarget = async (route) => {
-        await pending.promise
-        await route.continue()
-      }
-      await owner.route(target, holdTarget)
+      const held = holdNextResponse('GET', currentTeamVersion)
       try {
-        const reading = owner.waitForRequest((req) => target(new URL(req.url())))
         await pickTeam.click()
-        const request = await reading
-        const aborted = owner.waitForEvent('requestfailed', (req) => req === request)
+        assert.equal(await held.received, 200)
         await leave()
-        pending.resolve()
-        await aborted
         await chooser.waitFor({ state: 'hidden' })
+        await until(
+          held.wasCancelled,
+          Boolean,
+          'the browser aborted its actual pending team edition request',
+        )
       } finally {
-        pending.resolve()
-        await owner.unroute(target, holdTarget)
+        held.release()
       }
     }
     await leaveWhileReadingTarget(() =>

@@ -101,6 +101,36 @@ export async function protocolFixture(
     api,
     json,
     pairing,
+    /** Keep one real response pending so a test can observe the client closing its connection. */
+    holdNextResponse(method, path) {
+      const ready = Promise.withResolvers(),
+        gate = Promise.withResolvers()
+      let cancelled = false
+      const intercept = (request, response) => {
+        if (request.method !== method || request.url !== path) return
+        server.off('request', intercept)
+        response.once('close', () => {
+          cancelled = !response.writableFinished
+        })
+        const end = response.end
+        response.end = function (...args) {
+          ready.resolve(response.statusCode)
+          void gate.promise.then(() => {
+            if (!response.destroyed) end.apply(response, args)
+          })
+          return response
+        }
+      }
+      server.prependListener('request', intercept)
+      return {
+        received: ready.promise,
+        wasCancelled: () => cancelled,
+        release: () => {
+          server.off('request', intercept)
+          gate.resolve()
+        },
+      }
+    },
     /** Close a committed JSON response after one byte so the browser cannot replay it as an unopened connection. */
     dropNextResponse(method, path) {
       return new Promise((resolve) => {
