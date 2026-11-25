@@ -17,6 +17,7 @@ import {
   lightboxLabels,
 } from './labels.ts'
 import { installDocumentDropEvents } from './drop-events.ts'
+import { useSurfacePress } from '../../use-surface-press.ts'
 import css from './ComposerAttachments.module.css'
 
 /** Rail item retaining its browser-owned attachment for callbacks. */
@@ -26,6 +27,7 @@ interface ComposerRailItem extends AttachmentRailItem {
 
 /** Draft image previews, pending-file cards, drop target, and original-image preview. */
 export function ComposerAttachments({
+  conversation,
   attachments,
   canAcceptDrop,
   onAddFiles,
@@ -35,16 +37,19 @@ export function ComposerAttachments({
   dropLimits,
   t,
 }: ComposerAttachmentsProps) {
-  const [preview, setPreview] = useState<ComposerImageAttachment | null>(null)
+  const press = useSurfacePress(conversation)
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const preview = attachments.find(
+    (item): item is ComposerImageAttachment => item.kind === 'image' && item.id === previewId,
+  )
   const [dragActive, setDragActive] = useState(false)
   const dragDepth = useRef(0)
   const closePreview = useCallback(() => {
-    setPreview(null)
+    setPreviewId(null)
   }, [])
   useEffect(() => {
-    if (preview !== null && !attachments.some((attachment) => attachment.id === preview.id))
-      setPreview(null)
-  }, [attachments, preview])
+    if (previewId !== null && !attachments.some((item) => item.id === previewId)) setPreviewId(null)
+  }, [attachments, previewId])
 
   useEffect(() => {
     return installDocumentDropEvents(canAcceptDrop, onAddFiles, dragDepth, setDragActive)
@@ -68,7 +73,7 @@ export function ComposerAttachments({
         />
       )}
       {railItems.length > 0 && (
-        <div className={css.rail}>
+        <section {...press.surface} className={css.rail}>
           <AttachmentRail
             items={railItems}
             labels={attachmentRailLabels(t)}
@@ -108,8 +113,9 @@ export function ComposerAttachments({
                     type="button"
                     className={css.thumbnail}
                     title={t('image.openOriginal')}
+                    onPointerDown={(event) => press.begin(event, () => setPreviewId(attachment.id))}
                     onClick={() => {
-                      setPreview(attachment)
+                      setPreviewId(attachment.id)
                     }}
                   >
                     <img
@@ -131,9 +137,9 @@ export function ComposerAttachments({
               )
             }}
           />
-        </div>
+        </section>
       )}
-      {preview !== null && (
+      {preview && (
         <ImageLightbox
           src={preview.previewUrl}
           alt={preview.file.name || t('image.original')}

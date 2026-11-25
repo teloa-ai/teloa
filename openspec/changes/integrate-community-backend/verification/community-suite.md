@@ -197,3 +197,7 @@ node tests/community/example/release.mjs \
 ## `9036b202` 的社区回归
 
 在独立工作树运行 `pnpm test:community`，282 项中 276 项通过，6 项失败，取消和跳过均为 0，耗时 32 分 29 秒。六项分别核对了产品行为、浏览器输入和测试容器的退出。[各项结果与复验](community-run-9036b202.md)
+
+## `da94db08` 的社区回归
+
+独立工作树运行 `pnpm test:community`，284 项中 282 项通过，2 项失败，取消和跳过均为 0，耗时 24 分 16 秒。委托审批、员工记忆和关键词检索均通过。员工执行详情沿用 [`d72f6051` 的复验](community-run-9036b202.md)。另一项只等到平台保存所选环境就发出终端快捷键，等待连接超时。再次运行时专门扣住环境读回响应，确认在此期间没有新终端；读回后，同一快捷键打开了目标 Node 的终端。[终端快捷键](../../migrate-workbench-interface/evidence/workbench-shortcuts.md)

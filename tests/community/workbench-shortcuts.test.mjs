@@ -223,11 +223,30 @@ test(
     const f = await workbench(t, true),
       page = await f.visit(await f.device('Win32'), 'conversation=' + f.conversation.id)
     const target = page.getByRole('combobox', { name: '执行环境' })
-    await target.selectOption(f.container.id)
+    const releaseRead = Promise.withResolvers()
+    let changing = false
+    let waitingForRead = false
+    await page.route('**' + f.root + '/context', async (route) => {
+      if (route.request().method() === 'POST') changing = true
+      else if (changing) {
+        waitingForRead = true
+        await releaseRead.promise
+      }
+      await route.continue().catch(() => {})
+    })
+    try {
+      await target.selectOption(f.container.id)
+      await until(() => waitingForRead, Boolean, 'environment read-back held after the write')
+      assert.equal(await target.isDisabled(), true)
+      await page.keyboard.press('Control+Backquote')
+      assert.deepEqual((await f.json('GET', f.root + '/terminals')).terminals, [])
+    } finally {
+      releaseRead.resolve()
+    }
     await until(
-      () => f.json('GET', f.root + '/context'),
-      (r) => r.environmentId === f.container.id,
-      'selected Node committed',
+      async () => (await target.isEnabled()) && (await target.inputValue()) === f.container.id,
+      Boolean,
+      'the workbench has read the selected Node back',
     )
     const composer = page.locator('[data-composer-input]')
     await composer.focus()
@@ -252,8 +271,8 @@ test(
     assert.equal(await screen.getAttribute('data-sidebar-terminal'), terminal.id)
     const input = page.getByRole('textbox', { name: '终端输入' })
     await input.focus()
-    await page.keyboard.insertText('cat marker.txt')
-    await page.keyboard.press('Enter')
+    await input.pressSequentially('cat marker.txt')
+    await input.press('Enter')
     await screen
       .locator('.xterm-rows')
       .getByText('container default', { exact: true })

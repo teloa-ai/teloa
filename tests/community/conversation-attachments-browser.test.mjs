@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { pressMouseOn } from './pointer-fixture.mjs'
+import { until } from './compose-project.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 
@@ -96,9 +98,18 @@ test(
     const image = { name: '样图.png', mimeType: 'image/png', buffer: png }
     await page.locator('input[data-conversation-file-picker]').setInputFiles(image)
     await page.getByRole('button', { name: '移除图片 样图.png' }).waitFor()
-    await page.getByRole('img', { name: '样图.png', exact: true }).click()
+    const thumbnail = page.getByRole('button', { name: '样图.png', exact: true })
+    const down = await pressMouseOn(page, thumbnail)
+    await page.setViewportSize({ width: 1366, height: 844 })
+    await until(
+      () => thumbnail.boundingBox(),
+      (bounds) => bounds && Math.abs(bounds.x - down.left) > 10,
+      'thumbnail moved while its original mouse press was held',
+    )
+    await page.mouse.up()
     await page.getByRole('dialog', { name: '原图预览' }).waitFor()
     await page.keyboard.press('Escape')
+    await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: '发送消息', exact: true }).click()
     const delivered = page.locator('[data-message-attachments]')
     await delivered.getByRole('img', { name: '样图.png', exact: true }).waitFor()

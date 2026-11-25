@@ -78,6 +78,7 @@ export function DraftAttachments({ chat }: { chat: Chat }) {
     <>
       <DraftAttachmentReview chat={chat} />
       <ComposerAttachments
+        conversation={chat.id ?? ''}
         attachments={values}
         canAcceptDrop={!chat.sending && chat.fileDraft.ready}
         onAddFiles={(files, dirs) => {

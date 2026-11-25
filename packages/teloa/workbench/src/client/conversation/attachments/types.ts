@@ -7,6 +7,7 @@ export type Translate = (
 export type ComposerImageAttachment = { kind: 'image'; id: string; file: File; previewUrl: string }
 export type ComposerAttachment = ComposerImageAttachment | { kind: 'file'; id: string; file: File }
 export interface ComposerAttachmentsProps {
+  conversation: string
   attachments: readonly ComposerAttachment[]
   canAcceptDrop: boolean
   onAddFiles: (files: readonly File[], directories?: ReadonlySet<File>) => void
