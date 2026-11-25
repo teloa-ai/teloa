@@ -7,6 +7,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 const create = (json, title, body) =>
   json('POST', '/api/materials', {
@@ -201,26 +202,37 @@ test(
     await row.getByRole('button', { name: '移出', exact: true }).click()
     await row.getByRole('button', { name: '加入', exact: true }).click()
     await row.getByRole('button', { name: '移出', exact: true }).waitFor()
-    await drawer.getByText('技术详情', { exact: true }).click()
-    assert.ok((await drawer.getByText(/1 个索引块/).count()) >= 2)
-    await drawer.getByText('更多', { exact: true }).click()
-    const statusRead = Promise.withResolvers(),
-      releaseStatus = Promise.withResolvers()
-    const statusRoute = '**/materials/search-status'
-    await page.route(statusRoute, async (route) => {
-      statusRead.resolve()
-      await releaseStatus.promise
-      await route.continue()
-    })
-    try {
-      await drawer.getByRole('button', { name: '刷新', exact: true }).click()
-      await statusRead.promise
-      assert.equal(writes.length, 0)
-    } finally {
-      releaseStatus.resolve()
+    async function expandDuringRefresh(label) {
+      const summary = drawer.getByText(label, { exact: true })
+      const statusRead = Promise.withResolvers(),
+        releaseStatus = Promise.withResolvers()
+      const statusRoute = '**/materials/search-status'
+      await page.route(statusRoute, async (route) => {
+        statusRead.resolve()
+        await releaseStatus.promise
+        await route.continue()
+      })
+      try {
+        await pressMouseOn(page, summary)
+        await drawer.getByRole('button', { name: '刷新', exact: true }).focus()
+        await page.keyboard.press('Enter')
+        await statusRead.promise
+        await summary.waitFor({ state: 'hidden' })
+        await page.mouse.up()
+        assert.equal(writes.length, 0)
+      } finally {
+        releaseStatus.resolve()
+      }
+      await summary.waitFor()
+      assert.equal(await summary.evaluate((element) => element.closest('details').open), true)
+      await page.unroute(statusRoute)
     }
+    await expandDuringRefresh('技术详情')
+    const chunkRows = drawer.getByRole('listitem').filter({ hasText: /值班须知 · v1 · 1 个索引块/ })
+    await chunkRows.nth(1).waitFor()
+    assert.equal(await chunkRows.count(), 2)
+    await expandDuringRefresh('更多')
     await drawer.getByRole('button', { name: /重建/ }).click()
-    await page.unroute(statusRoute)
     await drawer.getByRole('status').filter({ hasText: '已完成' }).waitFor()
     assert.ok(writes.some((path) => path.includes(doc.documentId)))
     const baselineWrites = writes.length

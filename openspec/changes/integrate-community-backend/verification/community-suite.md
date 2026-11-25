@@ -153,3 +153,15 @@ node tests/community/example/release.mjs \
   --node teloa-node:accept-3ffd06b2 \
   --worker teloa-worker:accept-3ffd06b2
 ```
+
+## `dbe28d0b` 的社区回归
+
+在独立工作树固定该提交，运行 `pnpm test:community` 共 270 项，通过 267 项，失败 3 项，取消和跳过均为 0，耗时 25 分 27 秒。失败发生在首页展开简报、群消息引用到任务和群回复草稿保存后退回。三项均在 Firefox 中延迟真实平台响应复现。
+
+`bdd1d35f` 修正了前两处在按下与松开之间重查权限导致的漏点。`5946df66` 让群回复等待读回刚保存的版本再办理。四个相关文件联跑 6/6 通过，双浏览器草稿用例另行复跑通过。[简报和群消息](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md#首页简报与群消息重新核对权限) · [群回复草稿](../../migrate-workbench-interface/evidence/group-reply-drafts.md)
+
+## `6336d4f3` 的社区回归
+
+独立工作树运行 `pnpm test:community` 共 272 项，通过 269 项，失败 3 项，取消和跳过均为 0，耗时 26 分 7 秒。群消息回复草稿和首页简报在该提交已通过。失败的三项分别在群消息工具栏悬停、员工职责页等待计划和检索管理刷新后展开菜单。
+
+`ef3f0ab7` 修正了收起工具栏的鼠标命中范围，并让员工页验收等到计划本身读回。四份相关文件共 8/8 通过。检索菜单的鼠标操作另在权限重查时复现并修正，检索、简报与群消息三个文件联跑 5/5 通过。[群消息与检索菜单](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md) · [员工职责](../../../../tests/community/employee-activity.test.mjs)

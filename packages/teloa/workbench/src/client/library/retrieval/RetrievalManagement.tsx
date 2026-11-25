@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { MaterialIndexEntry, MaterialSearchReceipt, TeamDetail } from '@teloa/protocol'
 import { ContextDrawer } from '../../ContextDrawer.tsx'
 import { RequestStatus, scopePath, useBusinessRead } from '../../business/read.tsx'
 import { useI18n } from '../../i18n/provider.tsx'
 import { teamRequest } from '../../teams-client.ts'
+import { useSurfacePress } from '../../use-surface-press.ts'
 import { scopedLibraryLink } from '../scoped-route.ts'
 import { useMaterialPages } from './search-registration.ts'
 import { KeywordTrial } from './KeywordTrial.tsx'
@@ -100,6 +101,15 @@ function KeywordIndex({
   )
   const rows = permitted && index.fresh ? index.rows : undefined
   const enrolled = rows?.filter((row) => row.passages !== null)
+  const disclosure = useSurfacePress(root + '/' + (employee ?? 'owner'))
+  function pressSummary(event: PointerEvent<HTMLElement>) {
+    const menu = event.currentTarget.closest('details')
+    if (!menu) return
+    const open = !menu.open
+    disclosure.begin(event, () => {
+      if (menu.isConnected) menu.open = open
+    })
+  }
   const [limit, setLimit] = useState(40)
   const active = useRef<AbortController | null>(null)
   const [operation, setOperation] = useState<'index' | 'enrollment' | null>(null)
@@ -186,6 +196,7 @@ function KeywordIndex({
   return (
     <>
       <section
+        {...disclosure.surface}
         className={`${css.panel} ${css.compact} ${css.search}`}
         aria-label={t('retrieval.keyword.title')}
         data-retrieval-resources
@@ -210,7 +221,7 @@ function KeywordIndex({
             ) : (
               !employee && (
                 <details className={css.more} hidden={!enrolled?.length}>
-                  <summary>{t('retrieval.resources.more')}</summary>
+                  <summary onPointerDown={pressSummary}>{t('retrieval.resources.more')}</summary>
                   <div className={css.moreMenu}>
                     <button
                       type="button"
@@ -286,26 +297,28 @@ function KeywordIndex({
                   {t('plan.directory.more')}
                 </button>
               )}
-              {!!enrolled?.length && (
-                <details className={css.info}>
-                  <summary>{t('retrieval.resources.details')}</summary>
-                  <ul>
-                    {enrolled.slice(0, limit).map((row) => (
-                      <li key={row.documentId}>
-                        {row.title} · v{row.version} ·{' '}
-                        {t('retrieval.resources.chunks', { count: row.passages! })}
-                      </li>
-                    ))}
-                  </ul>
-                  <p>
-                    {t('retrieval.resources.totalChunks', {
-                      chunks: enrolled.reduce((count, row) => count + row.passages!, 0),
-                    })}
-                  </p>
-                </details>
-              )}
             </>
           )}
+          <details className={css.info} hidden={!enrolled?.length}>
+            <summary onPointerDown={pressSummary}>{t('retrieval.resources.details')}</summary>
+            {!!enrolled?.length && (
+              <>
+                <ul>
+                  {enrolled.slice(0, limit).map((row) => (
+                    <li key={row.documentId}>
+                      {row.title} · v{row.version} ·{' '}
+                      {t('retrieval.resources.chunks', { count: row.passages! })}
+                    </li>
+                  ))}
+                </ul>
+                <p>
+                  {t('retrieval.resources.totalChunks', {
+                    chunks: enrolled.reduce((count, row) => count + row.passages!, 0),
+                  })}
+                </p>
+              </>
+            )}
+          </details>
         </details>
       </section>
       <KeywordTrial
