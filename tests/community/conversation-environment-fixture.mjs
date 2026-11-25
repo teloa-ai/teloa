@@ -6,7 +6,7 @@ import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
 import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
-export async function pairedEnvironments(t, beforeRead, answerQuestion) {
+export async function pairedEnvironments(t, beforeRead, answerQuestion, officeFor) {
   const f = await protocolFixture(t, { pairAssistant: false })
   const peers = [],
     turns = []
@@ -38,12 +38,20 @@ export async function pairedEnvironments(t, beforeRead, answerQuestion) {
       return readFile(join(turn.workspace, 'marker.txt'), 'utf8')
     }
     if (answerQuestion) driver.answerQuestion = (turn) => answerQuestion(turn, name)
-    const node = new TeloaNode(journal, pairing, driver, undefined, {
-      directory,
-      kind,
-      name,
-      platformHost,
-    })
+    const node = new TeloaNode(
+      journal,
+      pairing,
+      driver,
+      undefined,
+      {
+        directory,
+        kind,
+        name,
+        platformHost,
+      },
+      undefined,
+      officeFor?.(name),
+    )
     const abort = new AbortController(),
       ready = Promise.withResolvers()
     const connected = node.connect(f.endpoint, ready.resolve, abort.signal)

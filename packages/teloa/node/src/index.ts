@@ -47,12 +47,14 @@ import { NodeSpeech } from './speech.ts'
 import { speechCapability, type LocalSpeech } from '@teloa/protocol/node'
 import { NodeWorkspace, type NodeWorkspaceOptions } from './workspace.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { OfficeConverter } from './office-previews.ts'
 import { NodeWorkingFiles } from './working-files.ts'
 import { NodeTerminals } from './terminals/index.ts'
 import { ContainerTerminalBridge } from './terminals/container-bridge.ts'
 import { terminalCapability } from '@teloa/protocol/node'
 import {
   exactFilePathCapability,
+  officePdfCapability,
   workingFileCapability,
   workspaceCapability,
 } from '@teloa/protocol/node'
@@ -108,7 +110,10 @@ export class TeloaNode {
   readonly terminals?: NodeTerminals | ContainerTerminalBridge
   readonly speech?: NodeSpeech
   private readonly attachmentSockets = new WeakSet<WebSocket>()
-  private readonly fileSockets = new WeakMap<WebSocket, { origin: URL | undefined }>()
+  private readonly fileSockets = new WeakMap<
+    WebSocket,
+    { origin: URL | undefined; officePdf: boolean }
+  >()
   private readonly workspace?: NodeWorkspace
   private readonly localModels = new LocalModelInventory()
   private readonly workspaceSockets = new WeakSet<WebSocket>()
@@ -146,6 +151,7 @@ export class TeloaNode {
     operationDriver?: OperationDriver,
     workspace?: NodeWorkspaceOptions,
     speech?: LocalSpeech,
+    office?: OfficeConverter,
   ) {
     this.pairing = pairingSchema.parse(pairing)
     this.collector = new NodeCollector(journal.key, this.pairing)
@@ -165,7 +171,7 @@ export class TeloaNode {
       this.speech = new NodeSpeech(speech, this.pairing, journal.key)
     if (workspace) {
       this.workspace = new NodeWorkspace(workspace)
-      this.localFiles = new NodeWorkingFiles(this.workspace, this.pairing, journal.key)
+      this.localFiles = new NodeWorkingFiles(this.workspace, this.pairing, journal.key, office)
       this.terminals =
         this.pairing.binding.teamId &&
         process.send &&
@@ -245,6 +251,7 @@ export class TeloaNode {
               localModelInventoryCapability,
               workingFileCapability,
               exactFilePathCapability,
+              ...(this.localFiles?.office ? [officePdfCapability] : []),
               terminalCapability,
             ]
           : []),
@@ -365,7 +372,10 @@ export class TeloaNode {
       if (challenge.capabilities.includes(terminalCapability))
         this.terminals?.enable(socket, fileOrigin)
       if (this.localFiles && challenge.capabilities.includes(workingFileCapability))
-        this.fileSockets.set(socket, { origin: fileOrigin })
+        this.fileSockets.set(socket, {
+          origin: fileOrigin,
+          officePdf: challenge.capabilities.includes(officePdfCapability),
+        })
       if (this.workspace && challenge.capabilities.includes(workspaceCapability)) {
         this.workspaceSockets.add(socket)
         socket.send(
@@ -455,7 +465,12 @@ export class TeloaNode {
     } else if (frame.type === 'readWorkingFile') {
       const socket = this.active,
         connection = socket && this.fileSockets.get(socket)
-      if (!socket || !connection || !this.localFiles)
+      if (
+        !socket ||
+        !connection ||
+        !this.localFiles ||
+        (frame.query.officePdfSource && !connection.officePdf)
+      )
         throw new ControlError('file_view_not_negotiated')
       void this.localFiles
         .serve(socket, connection.origin, frame)
@@ -768,6 +783,7 @@ export class TeloaNode {
     await this.collector.stop()
     await this.mcpDiscovery.stop()
     await this.speech?.close()
+    await this.localFiles?.office?.close()
   }
   private async performOperation(permit: ToolPermit, driver: OperationDriver) {
     const id = permit.executionId,

@@ -94,6 +94,7 @@
 }
 .preview[data-html-file],
 .preview[data-image-file],
+.preview[data-office-file],
 .preview[data-pdf-file],
 .preview[data-spreadsheet-file] {
   display: flex;

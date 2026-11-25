@@ -66,6 +66,8 @@
     "files/pdf/PdfBody.tsx",
     "files/image/ImageBody.tsx",
     "files/html/HtmlBody.tsx",
+    "files/office/OfficeBody.tsx",
+    "files/office/FontNotice.tsx",
     "files/excel/ExcelBody.tsx",
     "files/excel/worker.ts",
     "terminals/TerminalBody.tsx"

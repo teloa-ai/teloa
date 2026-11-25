@@ -12,6 +12,7 @@ import {
   parseFileInfo,
   workingFilePath,
   workingFileRequestDigest,
+  officeReadTimeoutMs,
   type Pairing,
   type WorkingFileRead,
   type WorkingFileStatus,
@@ -38,18 +39,29 @@ const reasonStatus = {
   working_file_changed: 409,
   file_range_invalid: 416,
   file_read_busy: 429,
+  office_preview_unavailable: 503,
+  office_preview_too_large: 413,
+  office_preview_invalid: 422,
+  office_preview_failed: 422,
+  office_preview_timeout: 504,
   file_transfer_unavailable: 503,
 }
 
 export class WorkingFileReads {
   private readonly enabled = new WeakMap<
     WebSocket,
-    { pairing: Pairing; origin: URL | undefined; exactPaths: boolean }
+    { pairing: Pairing; origin: URL | undefined; exactPaths: boolean; officePdf: boolean }
   >()
   private readonly requests = new Map<string, Request>()
   constructor(private readonly key: KeyObject) {}
-  enable(socket: WebSocket, pairing: Pairing, exactPaths: boolean, origin?: URL) {
-    this.enabled.set(socket, { pairing, origin, exactPaths })
+  enable(
+    socket: WebSocket,
+    pairing: Pairing,
+    exactPaths: boolean,
+    officePdf: boolean,
+    origin?: URL,
+  ) {
+    this.enabled.set(socket, { pairing, origin, exactPaths, officePdf })
     socket.once('close', () => {
       for (const r of this.requests.values())
         if (r.socket === socket) r.reject(new HttpError(503, 'node_offline'))
@@ -60,13 +72,16 @@ export class WorkingFileReads {
     const peer = this.enabled.get(socket)
     if (!peer || (query.exactPath && !peer.exactPaths))
       throw new HttpError(409, 'working_file_capability_required')
+    if (query.officePdfSource && !peer.officePdf)
+      throw new HttpError(409, 'office_preview_capability_required')
     if (
       this.requests.size >= 64 ||
       Array.from(this.requests.values()).filter((r) => r.socket === socket).length >= 8
     )
       throw new HttpError(429, 'file_read_busy')
     const id = randomUUID(),
-      expires = Date.now() + 12000
+      deadline = query.officePdfSource ? officeReadTimeoutMs : 12000,
+      expires = Date.now() + deadline
     const fields: Omit<WorkingFileRead, 'proof'> = {
       type: 'readWorkingFile',
       id,
@@ -93,7 +108,7 @@ export class WorkingFileReads {
         () => reject(new HttpError(504, 'file_read_timed_out')),
         { once: true },
       )
-      const timer = setTimeout(() => controller.abort(), 12000).unref()
+      const timer = setTimeout(() => controller.abort(), deadline).unref()
       controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
     }).finally(() => {
       this.requests.delete(id)
@@ -154,6 +169,8 @@ export class WorkingFileReads {
       throw new HttpError(422, 'file_view_invalid')
     }
     if (
+      info.officePdfSource !== r.query.officePdfSource ||
+      info.officeFontsFor !== r.query.officeFontsFor ||
       info.offset !== r.query.offset ||
       info.offset > info.bytes ||
       info.length !== Math.min(info.bytes - info.offset, r.query.limit) ||

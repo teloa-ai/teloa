@@ -8,7 +8,7 @@ import {
 import { useI18n } from '../i18n/provider.tsx'
 import { MarkdownPreview } from '../artifacts/knowledge-markdown.tsx'
 import { content } from '../artifacts/asset-format.ts'
-import { fileUrl, readPreview } from './file-reader.ts'
+import { filePart, fileUrl, readPreview } from './file-reader.ts'
 import { QuoteRegion } from '../side-chats/selection.tsx'
 import { CodeBody } from './CodeBody.tsx'
 import { languageForPath } from './code-language.ts'
@@ -23,6 +23,9 @@ const PdfBody = lazy(async () => ({ default: (await import('./pdf/PdfBody.tsx'))
 const ExcelBody = lazy(async () => ({ default: (await import('./excel/ExcelBody.tsx')).ExcelBody }))
 
 const ImageBody = lazy(async () => ({ default: (await import('./image/ImageBody.tsx')).ImageBody }))
+const OfficeBody = lazy(async () => ({
+  default: (await import('./office/OfficeBody.tsx')).OfficeBody,
+}))
 const HtmlBody = lazy(async () => ({ default: (await import('./html/HtmlBody.tsx')).HtmlBody }))
 
 type FileViewer = 'html' | 'image' | 'spreadsheet' | 'markdown' | 'code' | 'text'
@@ -50,13 +53,22 @@ export function WorkingFilePreview({
   const { t } = useI18n(),
     [revision, setRevision] = useState(0),
     [menuOpen, setMenuOpen] = useState(false)
+  const office = /\.(?:docx?|pptx?)$/i.test(file.title)
+  const [header, setHeader] = useState<HTMLElement | null>(null)
   const [loaded, setLoaded] = useState<Awaited<ReturnType<typeof readPreview>>>(),
     [error, setError] = useState('')
   useEffect(() => {
     const abort = new AbortController()
     setLoaded(undefined)
     setError('')
-    void readPreview(file.environment, file.path, abort.signal)
+    // A document conversion reads the selected version on its Node; the browser only needs the original revision for download.
+    const read = office
+      ? filePart(file.environment, file.path, 0, null, abort.signal, {}, 1).then((first) => ({
+          ...first,
+          complete: first.info.bytes === first.info.length,
+        }))
+      : readPreview(file.environment, file.path, abort.signal)
+    void read
       .then((v) => {
         if (!abort.signal.aborted) setLoaded(v)
       })
@@ -64,7 +76,7 @@ export function WorkingFilePreview({
         if (!abort.signal.aborted) setError(e.message)
       })
     return () => abort.abort()
-  }, [file.environment, file.path, revision])
+  }, [file.environment, file.path, revision, office])
   const result = useMemo(
     () => loaded && content({ title: file.title }, loaded.bytes, !loaded.complete),
     [loaded, file.title],
@@ -121,16 +133,17 @@ export function WorkingFilePreview({
       data-file-preview={file.path}
       data-pdf-file={pdf || undefined}
       data-image-file={(!pdf && viewer === 'image') || undefined}
+      data-office-file={office || undefined}
       data-html-file={(!pdf && viewer === 'html') || undefined}
       data-spreadsheet-file={(!pdf && viewer === 'spreadsheet') || undefined}
       data-file-wrap={file.display.wrap}
     >
-      <header className={css.fileHeader}>
+      <header className={css.fileHeader} ref={setHeader}>
         <p className={css.filePath}>
           <span>{file.name} · </span>
           <PathLabel path={file.path} data-textpreview-path />
         </p>
-        {!pdf && result?.kind === 'text' && viewers.length > 1 && (
+        {!office && !pdf && result?.kind === 'text' && viewers.length > 1 && (
           <Menu
             open={menuOpen}
             anchor={
@@ -159,7 +172,7 @@ export function WorkingFilePreview({
             dense
           />
         )}
-        {!pdf && result?.kind === 'text' && (viewer === 'code' || viewer === 'text') && (
+        {!office && !pdf && result?.kind === 'text' && (viewer === 'code' || viewer === 'text') && (
           <button
             type="button"
             data-textpreview-tool="wrap"
@@ -209,8 +222,23 @@ export function WorkingFilePreview({
         <p role="status">{t('workingFile.loading')}</p>
       ) : (
         <>
-          {!loaded.complete && <p>{t('workingFile.partial', { bytes: loaded.bytes.length })}</p>}
-          {pdf ? (
+          {!office && !loaded.complete && (
+            <p>{t('workingFile.partial', { bytes: loaded.bytes.length })}</p>
+          )}
+          {office ? (
+            <div className={css.documentBody}>
+              <Suspense fallback={<p role="status">{t('workingOffice.loading')}</p>}>
+                <OfficeBody
+                  key={loaded.info.version}
+                  file={file}
+                  sourceVersion={loaded.info.version}
+                  toolbar={header}
+                  changeDisplay={changeDisplay}
+                  reload={() => setRevision((n) => n + 1)}
+                />
+              </Suspense>
+            </div>
+          ) : pdf ? (
             loaded.complete ? (
               <div className={css.documentBody}>
                 <Suspense fallback={<p role="status">{t('workingPdf.loading')}</p>}>

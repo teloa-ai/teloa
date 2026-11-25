@@ -18,8 +18,17 @@ export function mountWorkingFiles(ctx: Context) {
         offset: Number(url.searchParams.get('offset') ?? 0),
         limit: Number(url.searchParams.get('limit') ?? workingFilePartBytes),
         version: url.searchParams.get('version'),
+        ...(url.searchParams.has('officePdfSource')
+          ? { officePdfSource: url.searchParams.get('officePdfSource') }
+          : {}),
+        ...(url.searchParams.has('officeFontsFor')
+          ? { officeFontsFor: url.searchParams.get('officeFontsFor') }
+          : {}),
       })
-      if (!query.success || (download && (!query.data.version || query.data.offset !== 0)))
+      if (
+        !query.success ||
+        (download && (!query.data.version || query.data.offset !== 0 || query.data.officePdfSource))
+      )
         throw new HttpError(422, 'invalid_file_window')
       const target = () =>
         ctx.database.transaction((c) => workspaceTarget(c, owner, params.id!, false))

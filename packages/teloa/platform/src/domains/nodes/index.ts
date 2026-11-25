@@ -17,6 +17,7 @@ import {
   workspaceCapability,
   workingFileCapability,
   exactFilePathCapability,
+  officePdfCapability,
   terminalCapability,
   privateMemoryCapability,
   conversationContextCapability,
@@ -439,6 +440,7 @@ export class NodeGateway {
           ...(hello.capabilities.includes(workingFileCapability)
             ? [
                 workingFileCapability,
+                ...(hello.capabilities.includes(officePdfCapability) ? [officePdfCapability] : []),
                 ...(hello.capabilities.includes(exactFilePathCapability)
                   ? [exactFilePathCapability]
                   : []),
@@ -558,6 +560,7 @@ export class NodeGateway {
           socket,
           pairing,
           negotiated.capabilities.includes(exactFilePathCapability),
+          negotiated.capabilities.includes(officePdfCapability),
           expected?.origin,
         )
       if (negotiated.capabilities.includes(localModelInventoryCapability))

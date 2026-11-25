@@ -1108,6 +1108,9 @@ importers:
       '@deepseek-ai/dsh-llm-deepseek':
         specifier: 0.2.1-rc.2
         version: 0.2.1-rc.2(71960c16ca9e9b41dd26f4662f40e3b4)
+      '@deepseek-ai/dsh-office-to-pdf':
+        specifier: 0.2.1-rc.2
+        version: 0.2.1-rc.2(@deepseek-ai/cordis@4.0.5)
       '@deepseek-ai/dsh-output-retention':
         specifier: 0.2.1-rc.2
         version: 0.2.1-rc.2(@deepseek-ai/cordis@4.0.5)

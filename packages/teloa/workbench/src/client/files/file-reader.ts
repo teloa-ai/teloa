@@ -3,6 +3,10 @@ import { verifiedBytes } from '../artifacts/verified-bytes.ts'
 
 export const workingFilePreviewBytes = 8 * 1024 * 1024
 
+interface Representation {
+  officePdfSource?: string
+  officeFontsFor?: string
+}
 export const fileUrl = (environment: string, path: string, query: Record<string, string> = {}) =>
   '/api/environments/' + environment + '/file?' + new URLSearchParams({ path, ...query })
 export async function filePart(
@@ -11,9 +15,16 @@ export async function filePart(
   offset: number,
   version: string | null,
   signal: AbortSignal,
+  representation: Representation = {},
+  limit = workingFilePartBytes,
 ) {
   const res = await fetch(
-    fileUrl(environment, path, { offset: String(offset), ...(version ? { version } : {}) }),
+    fileUrl(environment, path, {
+      offset: String(offset),
+      limit: String(limit),
+      ...(version ? { version } : {}),
+      ...representation,
+    }),
     { credentials: 'same-origin', cache: 'no-store', signal },
   )
   if (!res.ok)
@@ -26,7 +37,9 @@ export async function filePart(
   const info = workingFileInfo.parse(JSON.parse(metadata))
   if (
     info.offset !== offset ||
-    info.length !== Math.min(info.bytes - offset, workingFilePartBytes) ||
+    info.officePdfSource !== representation.officePdfSource ||
+    info.officeFontsFor !== representation.officeFontsFor ||
+    info.length !== Math.min(info.bytes - offset, limit) ||
     (version && version !== info.version) ||
     Number(res.headers.get('content-length')) !== info.length
   )
@@ -45,15 +58,23 @@ export async function readPreview(
   environment: string,
   path: string,
   signal: AbortSignal,
+  representation: Representation = {},
 ): Promise<{ info: WorkingFileInfo; bytes: Uint8Array<ArrayBuffer>; complete: boolean }> {
-  const first = await filePart(environment, path, 0, null, signal)
+  const first = await filePart(environment, path, 0, null, signal, representation)
   if (first.info.length === first.info.bytes) return { ...first, complete: true }
   // Large files retain a bounded first page; downloading streams the selected version from the Node.
   if (first.info.bytes > workingFilePreviewBytes) return { ...first, complete: false }
   const bytes = new Uint8Array(first.info.bytes)
   bytes.set(first.bytes)
   for (let offset = first.bytes.length; offset < bytes.length;) {
-    const part = await filePart(environment, path, offset, first.info.version, signal)
+    const part = await filePart(
+      environment,
+      path,
+      offset,
+      first.info.version,
+      signal,
+      representation,
+    )
     bytes.set(part.bytes, offset)
     offset += part.bytes.length
   }

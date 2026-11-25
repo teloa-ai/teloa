@@ -125,6 +125,7 @@ try {
       toolsFile ? await loadOperationTargets(toolsFile) : undefined,
       workspaceOptions(),
       speech,
+      (await import('@teloa/node-dsh-adapter/office')).localOffice(),
     )
     const shutdown = new AbortController()
     const stop = () => shutdown.abort()

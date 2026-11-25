@@ -8,6 +8,8 @@ import { canonicalJson } from './operation.ts'
 import { sha256 } from './files.ts'
 import type { Binding } from './wire.ts'
 
+export const officePdfCapability = 'working-file-office-pdf-v1'
+export const officeReadTimeoutMs = 75000
 export const exactFilePathCapability = 'working-file-exact-path-v1'
 export const workingFileCapability = 'working-file-reads-v1'
 export const workingFileRead = z.strictObject({
@@ -25,6 +27,11 @@ export const workingFileStatus = z.strictObject({
     'ready',
     'working_file_unavailable',
     'working_file_changed',
+    'office_preview_unavailable',
+    'office_preview_too_large',
+    'office_preview_invalid',
+    'office_preview_failed',
+    'office_preview_timeout',
     'file_range_invalid',
     'file_read_busy',
     'file_transfer_unavailable',
