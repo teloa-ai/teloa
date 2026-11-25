@@ -10,6 +10,12 @@ Firefox 在有 40 个编号文件的目录展开第二页并暂停自动刷新�
 
 新工作台在可见文件树上串行核对已展开目录，只重读用户已经打开的页。一次核对结束后才安排下一轮，切到文件预览、终端、对话概览或隐藏的浏览器标签页会暂停后台核对。Node 的目录接口仍逐次核对归属与可读状态。此实现使用现有接口轮询，反映目录变化会有短暂延迟。[刷新调度](../../../../packages/teloa/workbench/src/client/files/use-directory-refresh.ts)
 
+## 切换对话环境期间
+
+两个 Node 均有 `project/report.md`，内容不同。Firefox 保持环境变更已提交，但延迟平台返回新的对话环境。此前在这个时刻切回文件树还能展开旧目录。修正后，文件树等待平台重新读回；新消息和新终端也等待这次读取。已经打开的报告继续从原 Node 下载，与原文件逐字节一致。平台返回后打开同名报告，内容来自新环境。撤销原 Node 配对后，旧标签收起正文。这组操作在同一条件下先复现失败，再通过。[浏览器复现](../../../../tests/community/working-files-browser.test.mjs) · [对话环境读回](../../../../packages/teloa/workbench/src/client/conversation/use-conversation-place.ts)
+
+对话环境、文件、终端、草稿、停止回复和快捷对话合并运行 9 个文件，23/23 通过，取消和跳过均为 0。环境读回的单项复验也在 Firefox 通过。
+
 ## 原界面对照
 
 在固定版 `dsh-v0.2.1-rc.2` 的 `ui-sidebar-files/FilesBody.tsx` 中取原目录行和展开列表，用相同文件名、顺序和视口渲染。对照图只截已展开的项目目录，操作机器的绝对路径在取景区域以外。桌面取景 428 × 89，窄屏 379 × 89。完整工作台的环境选择、下载和撤销配对另用实际 Node 验证。[固定 DSH 界面来源](../../../../docs/architecture/entrypoints/workbench-migration/dsh-sources.md)

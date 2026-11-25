@@ -6,14 +6,13 @@ import type {
   WorkbenchSubscription,
   BackgroundRecord,
   ToolIdentity,
-  ConversationPlace,
   ConversationStopTarget,
   ConversationStopReceipt,
 } from '@teloa/protocol'
 import { teamRequest, TeamRequestError as ApiError } from '../teams-client.ts'
 import { submitAssistantText } from './submit-text.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
-import { useBusinessRead } from '../business/read.tsx'
+import { useConversationPlace } from './use-conversation-place.ts'
 import { forgetSentFiles } from './attachments/draft-files.ts'
 import { useMessageFiles } from './attachments/use-message-files.ts'
 import { readDraft, saveDraft, useFullDraft } from './drafts.ts'
@@ -69,13 +68,13 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [state, setState] = useState(''),
     [archived, setArchived] = useState(false)
   const [fileRevision, setFileRevision] = useState(0)
-  const [placeRevision, setPlaceRevision] = useState(0)
-  const refreshPlace = useCallback(() => setPlaceRevision((n) => n + 1), [])
-  const place = useBusinessRead<ConversationPlace>(
-    id ? '/conversations/' + id + '/context' : null,
-    placeRevision,
-    true,
-  )
+  const {
+    place,
+    revision: placeRevision,
+    refresh: refreshPlace,
+    beginChange: beginPlaceChange,
+    changing: changingPlace,
+  } = useConversationPlace(id)
   const [executionReason, setExecutionReason] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [attention, setAttention] = useState(0)
@@ -523,6 +522,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       !current ||
       (!text && !fileRequestIds.length) ||
       !messageFiles.fileDraft.ready ||
+      changingPlace ||
       sending ||
       archived
     )
@@ -626,7 +626,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     messages,
     fileRevision,
     place,
-    refreshPlace,
+    beginPlaceChange,
+    changingPlace,
     owner,
     preview,
     draft,

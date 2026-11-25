@@ -82,6 +82,13 @@ test(
         .locator('pre')
         .getByText(/# 原环境的研判/)
         .waitFor()
+      const readback = Promise.withResolvers()
+      let switching = false
+      await page.route('**' + root + '/context', async (route) => {
+        if (route.request().method() === 'POST') switching = true
+        else if (switching) await readback.promise
+        await route.continue().catch(() => {})
+      })
       const accepted = page.waitForResponse(
         (r) => r.url().endsWith(root + '/context') && r.request().method() === 'POST',
       )
@@ -93,6 +100,27 @@ test(
       assert.equal(saved.suggestedFilename(), 'report.md')
       assert.equal(await readFile(await saved.path(), 'utf8'), document)
       await panel.getByRole('tab', { name: '文件', exact: true }).click()
+      try {
+        assert.equal(
+          await tree.isVisible(),
+          false,
+          'the old root is unavailable while the new selection is being read',
+        )
+        assert.equal(await page.getByRole('combobox', { name: '执行环境' }).isDisabled(), true)
+        assert.equal(await panel.getByRole('button', { name: '新建终端' }).isDisabled(), true)
+        assert.equal(
+          await page.locator('[data-composer-input]').getAttribute('contenteditable'),
+          'false',
+        )
+      } finally {
+        readback.resolve()
+      }
+      await panel.locator('[data-files-environment="' + container.id + '"]').waitFor()
+      assert.equal(await panel.getByRole('button', { name: '新建终端' }).isEnabled(), true)
+      assert.equal(
+        await page.locator('[data-composer-input]').getAttribute('contenteditable'),
+        'true',
+      )
       await tree.getByRole('button', { name: 'project', exact: true }).click()
       await tree.getByRole('button', { name: 'report.md', exact: true }).click()
       await panel.getByRole('heading', { name: '容器中的研判' }).waitFor()

@@ -181,7 +181,13 @@ export function FilesBody({
   const { t } = useI18n(),
     { observe, automatic, setAutomatic, refresh } = useDirectoryRefresh(visible)
   return (
-    <div className={css.root} data-files-body data-files-state="tree" data-files-root={directory}>
+    <div
+      className={css.root}
+      data-files-body
+      data-files-state="tree"
+      data-files-root={directory}
+      data-files-environment={environment}
+    >
       <div className={css.header}>
         <PathLabel className={css.path} path={directory} data-files-path />
         <button

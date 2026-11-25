@@ -133,7 +133,6 @@ export function ConversationPane({
     chat.owner.sessionId,
     chat.workRevision,
   )
-  const [changingPlace, setChangingPlace] = useState(false)
   const [assigning, setAssigning] = useState<{
     conversation: string
     message: VisibleMessage
@@ -455,7 +454,7 @@ export function ConversationPane({
                         !!chat.id &&
                         chat.fileDraft.ready &&
                         !chat.sending &&
-                        !changingPlace &&
+                        !chat.changingPlace &&
                         !!chat.place.data &&
                         (!chat.place.data.fixed || Boolean(chat.place.data.employee?.available))
                       }
@@ -496,8 +495,8 @@ export function ConversationPane({
                               conversation={chat.id}
                               session={chat.owner.sessionId}
                               place={chat.place.data}
-                              refresh={chat.refreshPlace}
-                              onBusy={setChangingPlace}
+                              beginChange={chat.beginPlaceChange}
+                              changing={chat.changingPlace}
                             />
                           )}
                           {grant && (

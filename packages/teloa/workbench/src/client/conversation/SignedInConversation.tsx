@@ -103,7 +103,11 @@ export default function SignedInConversation({
     employeeChanged(actor)
     return () => employeeChanged(undefined)
   }, [actor?.id, actor?.name, actor?.projectTitle, employeeChanged])
-  const launcher = useTerminalLauncher(owner.sessionId, chat.id, chat.place.data)
+  const launcher = useTerminalLauncher(
+    owner.sessionId,
+    chat.id,
+    chat.changingPlace ? undefined : chat.place.data,
+  )
   useKeyboardTarget(useKeyboard(), 'terminal.new', () =>
     !home && launcher.available && !launcher.busy
       ? () => {
@@ -216,6 +220,7 @@ export default function SignedInConversation({
               key={chat.id}
               conversation={chat.id}
               place={chat.place.data}
+              changingPlace={chat.changingPlace}
               launcher={launcher}
               overviewTab={overviewTab && room}
               overviewActive={overviewActive}

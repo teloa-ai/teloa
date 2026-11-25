@@ -16,30 +16,30 @@ export function HomeComposerContext({
   conversation,
   session,
   place,
-  refresh,
-  onBusy,
+  beginChange,
+  changing,
 }: {
   conversation: string
   session: string
   place: ConversationPlace
-  refresh: () => void
-  onBusy: (busy: boolean) => void
+  beginChange: (conversation: string) => () => void
+  changing: boolean
 }) {
   const { t } = useI18n()
   const command = useWorkbenchWrite(session, 'place')
   const [picker, setPicker] = useState('')
   const current = place.environments.find((e) => e.id === place.environmentId)
   async function save(change: ChangeConversationPlace['change']) {
-    onBusy(true)
+    if (changing || command.busy) return
+    const finish = beginChange(conversation)
     try {
       const result = await command.send<{ revision: number }>(
         '/conversations/' + conversation + '/context',
         { expectedRevision: place.revision, change },
       )
-      refresh()
       if (result) setPicker('')
     } finally {
-      onBusy(false)
+      finish()
     }
   }
   function name(e: EnvironmentChoice) {
@@ -56,7 +56,7 @@ export function HomeComposerContext({
         <span className={css.visuallyHidden}>{t('business.more.team')}</span>
         <select
           aria-label={t('business.more.team')}
-          disabled={command.busy || place.fixed}
+          disabled={changing || command.busy || place.fixed}
           value={place.teamId ?? ''}
           onChange={(e) => void save({ kind: 'team', teamId: e.target.value || null })}
         >
@@ -73,7 +73,7 @@ export function HomeComposerContext({
           <span className={css.visuallyHidden}>{t('place.environment')}</span>
           <select
             aria-label={t('place.environment')}
-            disabled={command.busy}
+            disabled={changing || command.busy}
             value={place.environmentId ?? ''}
             onChange={(e) => void save({ kind: 'environment', environmentId: e.target.value })}
           >
@@ -94,7 +94,7 @@ export function HomeComposerContext({
           type="button"
           aria-label={t('place.workspace')}
           title={place.directory ?? current.profile.directory}
-          disabled={command.busy}
+          disabled={changing || command.busy}
           onClick={() => setPicker(current.id)}
         >
           <FolderOpen size={14} />
@@ -125,7 +125,7 @@ export function HomeComposerContext({
             key={picker}
             environment={current}
             initial={place.directory}
-            busy={command.busy}
+            busy={changing || command.busy}
             select={(path) => save({ kind: 'directory', environmentId: current.id, path })}
           />
         </ContextDrawer>

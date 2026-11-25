@@ -15,6 +15,7 @@ const TerminalBody = lazy(() => import('../terminals/TerminalBody.tsx'))
 
 export default function FilePanels({
   place,
+  changingPlace,
   conversation,
   close,
   launcher,
@@ -25,6 +26,7 @@ export default function FilePanels({
   workRevision,
 }: {
   place: ConversationPlace
+  changingPlace: boolean
   conversation: string
   overviewTab: boolean
   overviewActive: boolean
@@ -80,7 +82,7 @@ export default function FilePanels({
     setWidth(Math.min(Math.max(250, value), Math.max(250, window.innerWidth - 220)))
   }
   function open(entry: DirectoryEntry) {
-    if (!chosen) return
+    if (!chosen || changingPlace) return
     setTerminal(null)
     const existing = tabs.find((tab) => tab.environment === chosen.id && tab.path === entry.path)
     if (existing) {
@@ -275,17 +277,19 @@ export default function FilePanels({
             </p>
           )}
           {chosen?.available && chosen.online && place.directory && (
-            <div hidden={!!active || !!terminal} className={css.tree}>
+            <div hidden={!!active || !!terminal || changingPlace} className={css.tree}>
               <FilesBody
                 key={chosen.id + ':' + place.directory}
                 environment={chosen.id}
                 directory={place.directory}
-                visible={!overviewActive && !active && !terminal}
+                visible={!overviewActive && !active && !terminal && !changingPlace}
                 onOpen={open}
               />
             </div>
           )}
-          {!origin || !origin.available ? (
+          {!active && !terminal && changingPlace ? (
+            <p role="status">{t('workingFile.loading')}</p>
+          ) : !origin || !origin.available ? (
             <p role="status">{t(active || origin ? 'place.revoked' : 'place.noTarget')}</p>
           ) : !origin.online ? (
             <p role="status">{t('place.offline')}</p>

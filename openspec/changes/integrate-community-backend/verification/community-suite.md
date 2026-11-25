@@ -177,3 +177,13 @@ node tests/community/example/release.mjs \
 在独立工作树运行 `pnpm test:community`，278 项全部通过，取消和跳过均为 0，耗时 29 分 24 秒。这轮包含真实工作台的多标签页撤回、指定对话停止、原快捷键，以及团队归档、定稿报告独立复核、定稿自动发布和群消息私人侧聊。[多标签页的操作与回执](../../migrate-workbench-interface/evidence/workbench-interrupted-actions.md) · [停止指定执行](../../migrate-workbench-interface/evidence/conversation-stop.md) · [四项决定](../design.md#团队交接发布和侧聊的四项补充)
 
 后续提交的原生和 Compose 发行镜像另行核对。[`619fa63e` 的两种安装与断网开箱](release-versions.md)
+
+## `619fa63e` 的社区回归
+
+独立工作树运行 `pnpm test:community`，耗时 28 分 38 秒，280 项中 277 项通过，3 项失败，取消和跳过均为 0。
+
+| 未通过的场景                                     | 复现与处置                                                                                                                                                                                       |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 第二条消息已经排队，刷新后找不到第一轮的停止按钮 | 已接收的文字被恢复成草稿。`8c49f1bd` 改为按原请求号核对。与草稿、附件、多页对话、终端及看板联验 18/18 通过。[对话回执](../../migrate-workbench-interface/evidence/conversation-stop.md)          |
+| 任务暂停后立即刷新，找不到继续按钮               | 浏览器尚未收到完整回执，此时应先核对原暂停请求。`1cfb7825` 明确验证这两步，任务目录和相邻行为 15/15 通过。[任务办理](../../migrate-workbench-interface/evidence/work-directory-navigation.md)    |
+| 两个 Node 有同名目录，选择新环境后打开文件失败   | 延迟新环境读回时，旧目录仍可操作。修正后用同样的延迟核对了旧标签下载、新环境同名文件和撤销配对。[环境切换](../../migrate-workbench-interface/evidence/environment-file-tree.md#切换对话环境期间) |
