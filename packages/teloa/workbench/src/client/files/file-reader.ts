@@ -43,7 +43,7 @@ export async function readPreview(
   environment: string,
   path: string,
   signal: AbortSignal,
-): Promise<{ info: WorkingFileInfo; bytes: Uint8Array; complete: boolean }> {
+): Promise<{ info: WorkingFileInfo; bytes: Uint8Array<ArrayBuffer>; complete: boolean }> {
   const first = await filePart(environment, path, 0, null, signal)
   if (first.info.length === first.info.bytes) return { ...first, complete: true }
   // Large files retain a bounded first page; downloading streams the selected version from the Node.

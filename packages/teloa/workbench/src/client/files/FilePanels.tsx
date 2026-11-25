@@ -1,9 +1,9 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { Files, FileText, ListTree, X } from 'lucide-react'
 import type { ConversationPlace, DirectoryEntry, TerminalView } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { FilesBody } from './FilesBody.tsx'
-import { WorkingFilePreview, type FileTab } from './WorkingFilePreview.tsx'
+import { WorkingFilePreview, type FileDisplay, type FileTab } from './WorkingFilePreview.tsx'
 import css from './FilePanels.module.css'
 import { TerminalGuide } from '../terminals/TerminalGuide.tsx'
 import { TerminalTitle } from '../terminals/TerminalTitle.tsx'
@@ -12,6 +12,10 @@ import type { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
 import { teamRequest } from '../teams-client.ts'
 const ConversationOverview = lazy(() => import('../conversation/overview/ConversationOverview.tsx'))
 const TerminalBody = lazy(() => import('../terminals/TerminalBody.tsx'))
+
+function fileKey(tab: Pick<FileTab, 'environment' | 'path'>) {
+  return tab.environment + ':' + tab.path
+}
 
 export default function FilePanels({
   place,
@@ -38,7 +42,18 @@ export default function FilePanels({
 }) {
   const { t } = useI18n(),
     [tabs, setTabs] = useState<FileTab[]>([]),
-    [active, setActive] = useState<FileTab | null>(null)
+    [activeKey, setActiveKey] = useState<string | null>(null)
+  const active = tabs.find((tab) => fileKey(tab) === activeKey)
+  const changeDisplay = useCallback(
+    (patch: Partial<FileDisplay>) => {
+      setTabs((all) =>
+        all.map((tab) =>
+          fileKey(tab) === activeKey ? { ...tab, display: { ...tab.display, ...patch } } : tab,
+        ),
+      )
+    },
+    [activeKey],
+  )
   const [visitedFiles, setVisitedFiles] = useState(!overviewActive)
   useEffect(() => {
     if (!overviewActive) setVisitedFiles(true)
@@ -55,7 +70,7 @@ export default function FilePanels({
   const origin = oldEnvironment ? place.environments.find((e) => e.id === oldEnvironment) : chosen
   function selectTerminal(tab: TerminalView) {
     showFiles()
-    setActive(null)
+    setActiveKey(null)
     setTerminal(tab)
   }
   useEffect(() => {
@@ -86,7 +101,7 @@ export default function FilePanels({
     setTerminal(null)
     const existing = tabs.find((tab) => tab.environment === chosen.id && tab.path === entry.path)
     if (existing) {
-      setActive(existing)
+      setActiveKey(fileKey(existing))
       return
     }
     const tab = {
@@ -95,9 +110,10 @@ export default function FilePanels({
       path: entry.path,
       title: entry.name,
       display: { viewer: null, wrap: true },
+      scroll: { current: 0 },
     }
     setTabs((before) => [...before, tab])
-    setActive(tab)
+    setActiveKey(fileKey(tab))
   }
   return (
     <aside
@@ -171,7 +187,7 @@ export default function FilePanels({
             aria-selected={!overviewActive && !active && !terminal}
             onClick={() => {
               showFiles()
-              setActive(null)
+              setActiveKey(null)
               setTerminal(null)
             }}
           >
@@ -191,7 +207,7 @@ export default function FilePanels({
             </button>
           )}
           {tabs.map((tab) => (
-            <span key={tab.environment + ':' + tab.path} className={css.tab}>
+            <span key={fileKey(tab)} className={css.tab}>
               <button
                 type="button"
                 role="tab"
@@ -200,7 +216,7 @@ export default function FilePanels({
                 title={tab.name + ' · ' + tab.path}
                 onClick={() => {
                   showFiles()
-                  setActive(tab)
+                  setActiveKey(fileKey(tab))
                   setTerminal(null)
                 }}
               >
@@ -212,7 +228,7 @@ export default function FilePanels({
                 aria-label={t('workingFile.closeTab', { name: tab.title })}
                 onClick={() => {
                   setTabs((all) => all.filter((f) => f !== tab))
-                  if (active === tab) setActive(null)
+                  if (active === tab) setActiveKey(null)
                 }}
               >
                 <X size={12} />
@@ -303,15 +319,7 @@ export default function FilePanels({
               />
             </Suspense>
           ) : active ? (
-            <WorkingFilePreview
-              key={active.environment + ':' + active.path}
-              file={active}
-              changeDisplay={(display) => {
-                const next = { ...active, display }
-                setTabs((all) => all.map((tab) => (tab === active ? next : tab)))
-                setActive(next)
-              }}
-            />
+            <WorkingFilePreview key={fileKey(active)} file={active} changeDisplay={changeDisplay} />
           ) : !place.directory ? (
             <p role="status">{t('place.profilePending')}</p>
           ) : null}

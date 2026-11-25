@@ -92,6 +92,16 @@
   min-height: 0;
   flex: 1;
 }
+.preview[data-pdf-file] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.documentBody {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
 .fileHeader {
   min-height: 38px;
   border-bottom: 1px solid var(--teloa-border);

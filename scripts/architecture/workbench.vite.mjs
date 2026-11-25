@@ -2,11 +2,13 @@ import { realpathSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isInstalledEngineFile, within, workspacePackages } from './workspace.mjs'
+import { workbenchPdf } from './workbench-pdf.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const packages = workspacePackages(root)
 export default {
   plugins: [
+    workbenchPdf,
     {
       name: 'teloa-workbench-inputs',
       generateBundle() {

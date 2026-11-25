@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type MutableRefObject } from 'react'
 import { Download, RefreshCw } from 'lucide-react'
 import { Menu } from '../conversation/primitives/Menu.tsx'
 import {
@@ -15,10 +15,16 @@ import { languageForPath } from './code-language.ts'
 import { PathLabel } from './PathLabel.tsx'
 import css from './FilePanels.module.css'
 
+import type { ZoomPreference } from './zoom/types.ts'
+
+const PdfBody = lazy(async () => ({ default: (await import('./pdf/PdfBody.tsx')).PdfBody }))
+
 type FileViewer = 'markdown' | 'code' | 'text'
 export interface FileDisplay {
   viewer: FileViewer | null
   wrap: boolean
+  pdfPage?: number
+  pdfZoom?: ZoomPreference
 }
 export interface FileTab {
   environment: string
@@ -26,13 +32,14 @@ export interface FileTab {
   path: string
   title: string
   display: FileDisplay
+  scroll: MutableRefObject<number>
 }
 export function WorkingFilePreview({
   file,
   changeDisplay,
 }: {
   file: FileTab
-  changeDisplay: (display: FileDisplay) => void
+  changeDisplay: (display: Partial<FileDisplay>) => void
 }) {
   const { t } = useI18n(),
     [revision, setRevision] = useState(0),
@@ -66,6 +73,10 @@ export function WorkingFilePreview({
     setMedia(url)
     return () => URL.revokeObjectURL(url)
   }, [loaded, result?.kind, result?.mime])
+  const pdf =
+    loaded &&
+    (file.title.toLowerCase().endsWith('.pdf') ||
+      String.fromCharCode(...loaded.bytes.subarray(0, 5)) === '%PDF-')
   const language = languageForPath(file.path)
   const viewers: FileViewer[] =
     language === 'markdown' ? ['markdown', 'code', 'text'] : language ? ['code', 'text'] : ['text']
@@ -78,6 +89,7 @@ export function WorkingFilePreview({
     <section
       className={css.preview}
       data-file-preview={file.path}
+      data-pdf-file={pdf || undefined}
       data-file-wrap={file.display.wrap}
     >
       <header className={css.fileHeader}>
@@ -85,7 +97,7 @@ export function WorkingFilePreview({
           <span>{file.name} · </span>
           <PathLabel path={file.path} data-textpreview-path />
         </p>
-        {result?.kind === 'text' && viewers.length > 1 && (
+        {!pdf && result?.kind === 'text' && viewers.length > 1 && (
           <Menu
             open={menuOpen}
             anchor={
@@ -105,7 +117,7 @@ export function WorkingFilePreview({
             selectedId={viewer}
             onSelect={(id) => {
               const next = viewers.find((value) => value === id)
-              if (next) changeDisplay({ ...file.display, viewer: next })
+              if (next) changeDisplay({ viewer: next })
               setMenuOpen(false)
             }}
             onClose={() => setMenuOpen(false)}
@@ -114,14 +126,14 @@ export function WorkingFilePreview({
             dense
           />
         )}
-        {result?.kind === 'text' && viewer !== 'markdown' && (
+        {!pdf && result?.kind === 'text' && viewer !== 'markdown' && (
           <button
             type="button"
             data-textpreview-tool="wrap"
             aria-label={t('workingFile.wrap')}
             aria-pressed={file.display.wrap}
             title={t(file.display.wrap ? 'workingFile.unwrap' : 'workingFile.wrap')}
-            onClick={() => changeDisplay({ ...file.display, wrap: !file.display.wrap })}
+            onClick={() => changeDisplay({ wrap: !file.display.wrap })}
           >
             {file.display.wrap ? (
               <IconNowrapFillRegular size={16} />
@@ -165,7 +177,22 @@ export function WorkingFilePreview({
       ) : (
         <>
           {!loaded.complete && <p>{t('workingFile.partial', { bytes: loaded.bytes.length })}</p>}
-          {result?.kind === 'text' ? (
+          {pdf ? (
+            loaded.complete ? (
+              <div className={css.documentBody}>
+                <Suspense fallback={<p role="status">{t('workingPdf.loading')}</p>}>
+                  <PdfBody
+                    data={loaded.bytes}
+                    view={file.display}
+                    changeDisplay={changeDisplay}
+                    scroll={file.scroll}
+                  />
+                </Suspense>
+              </div>
+            ) : (
+              <p>{t('workingPdf.unsupported')}</p>
+            )
+          ) : result?.kind === 'text' ? (
             <QuoteRegion
               origin={{
                 kind: 'file',
