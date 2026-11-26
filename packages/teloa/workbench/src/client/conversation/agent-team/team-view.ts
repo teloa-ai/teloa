@@ -14,7 +14,7 @@ export interface TeamTask {
   subject: string
   description: string
   status: 'pending' | 'in_progress' | 'completed' | 'deleted'
-  ownerName?: string
+  ownerName?: string | undefined
   ready: boolean
   blockedBy: string[]
   writeScopes: string[]
