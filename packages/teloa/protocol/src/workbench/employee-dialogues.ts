@@ -63,7 +63,15 @@ export interface DialogueTaskLink {
 
 export interface DialogueTaskCard extends Pick<
   import('../records/directory.ts').TaskDirectoryRow,
-  'id' | 'teamId' | 'teamName' | 'title' | 'state' | 'goal' | 'createdAt'
+  | 'id'
+  | 'teamId'
+  | 'teamName'
+  | 'employeeName'
+  | 'ownerHandles'
+  | 'title'
+  | 'state'
+  | 'goal'
+  | 'createdAt'
 > {
   messageId: string
 }

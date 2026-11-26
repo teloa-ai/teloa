@@ -16,3 +16,20 @@
 - 对同一条消息创建 65 项独立任务。按分页读到 64 项和 1 项，逐项比对原任务号。另一对话以相同消息范围查询时得到空列表。未登录请求返回 401，冒用员工身份请求返回 403。[关联、分页和可见范围](../../../../tests/community/conversation-task-cards.test.mjs)
 
 消息任务卡、从对话交办、回复中的资料来源、六个标签页加慢终端及受托员工批准动作共五个测试文件，9/9 项通过。C03 固定源码清册、工作台类型检查与构建、质量检查和 OpenSpec 严格校验均通过。本次核对任务卡和工具批准，计划、成果及其他业务对象卡分别按其来源和实际打开的对象验收。
+
+## 输入框里的本会话交办
+
+基准 `61192a3b` 的 `HomeWorkRequestsDock` 默认收起，展开先显示两项，可以查看其余请求、刷新或打开原任务。新工作台保留输入框上方的列表。任务标题、经办人和状态来自平台的交办记录。用户展开已确认的任务即可查看进度，资料草稿和未提交的交办表单都不会产生列表项。[输入框控件](../../../../packages/teloa/workbench/src/client/conversation/HomeWorkRequestsDock.tsx) · [原注册及仍待核对的操作](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/work-cards.md)
+
+| Firefox 视口 | 原列表                                                                 | 已登录工作台                                                          |
+| ------------ | ---------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 1366 × 900   | [原桌面](skeleton-screens/original-conversation-work-dock-desktop.png) | [新桌面](skeleton-screens/current-conversation-work-dock-desktop.png) |
+| 390 × 844    | [原窄屏](skeleton-screens/original-conversation-work-dock-narrow.png)  | [新窄屏](skeleton-screens/current-conversation-work-dock-narrow.png)  |
+
+原控件挂载 65 项合成请求。工作台使用真实平台和 PostgreSQL，在两段私人对话中分别创建 65 项和 1 项。第一段的第二页读取返回 503 时，列表提示重试。重读后，页面上的 65 个任务号与写入回执逐项相符。用键盘打开最后一项进入原任务详情，切到另一段对话只显示其单独的任务。整个浏览和核对过程没有提交工作或审批决定。[Firefox 和公开接口用例](../../../../tests/community/conversation-task-cards.test.mjs)
+
+对照图中原请求正在等待，控件提供「停止剩余工作」。新版样本的真实状态为待本人审批，办理入口在原审批卡。两种视口下可以比较列表位置、标题、状态与展开操作。其余状态的停止与重试继续按原注册逐项验收。
+
+列表分页读取 `GET /conversations/{id}/task-cards?scope=conversation`，每页延续原游标。消息下的卡片也可沿用原来的 `from`、`through` 范围查询。两种请求都核对登录人、工作空间和对话。混用整段对话和消息范围返回 400，指定员工身份访问返回 403。[平台查询](../../../../packages/teloa/platform/src/domains/assignments/message-cards.ts)
+
+2026-11-26，交办列表、助手报告、员工交办和群消息交办四个测试文件共 11/11 通过。随后在最终构建中复验交办列表和员工交办，5/5 通过，用时 53 秒。点击刷新实际重读了第二页，切回原对话时列表重新收起，空对话没有发出列表请求。桌面原图与新版列表同宽 696 像素，窄屏均宽 340 像素。工作台类型检查、发行构建、C03 原注册核对和 OpenSpec 严格校验通过。

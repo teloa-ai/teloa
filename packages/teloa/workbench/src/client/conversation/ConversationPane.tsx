@@ -5,6 +5,7 @@ import { RecordChip } from './references/RecordChip.tsx'
 import { RecordPreparation, selectedRecord } from './references/RecordPreparation.tsx'
 import { ConversationPlanCard } from './ConversationPlanCard.tsx'
 import { useDialogueTaskCards, DialogueTaskCardView } from './DialogueTaskCards.tsx'
+import { HomeWorkRequestsDock } from './HomeWorkRequestsDock.tsx'
 import { useDialogueMaterialSources } from './DialogueMaterialSources.tsx'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -149,11 +150,13 @@ export function ConversationPane({
     chat.owner.sessionId,
     chat.workRevision,
   )
+  const assistantConversation = chat.place.data?.fixed === false
   const taskCards = useDialogueTaskCards(
-    !home ? chat.id : undefined,
+    !home || assistantConversation ? chat.id : undefined,
     chat.messages,
     chat.owner.sessionId,
     chat.workRevision,
+    assistantConversation,
   )
   const replyFiles = useReplyFiles(
     !home ? chat.id : undefined,
@@ -441,7 +444,7 @@ export function ConversationPane({
                                 revision={chat.workRevision}
                               />
                             ))}
-                            {taskCards.get(item.id)?.map((card) => (
+                            {taskCards.byMessage.get(item.id)?.map((card) => (
                               <DialogueTaskCardView key={card.id} card={card} />
                             ))}
                             {item.role === 'assistant' && sources.links(item.id)}
@@ -521,6 +524,12 @@ export function ConversationPane({
                   data-composer-stack=""
                 >
                   {hero && <ConversationWelcome />}
+                  {chat.id && assistantConversation && (
+                    <HomeWorkRequestsDock
+                      key={chat.owner.sessionId + ':' + chat.id}
+                      {...taskCards}
+                    />
+                  )}
                   <HomeSubmissionNotice chat={chat} />
                   {rejection && (
                     <PromptRejectionToast

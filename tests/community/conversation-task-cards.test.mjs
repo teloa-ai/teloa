@@ -7,6 +7,144 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 
 test(
+  'the assistant work dock reads all confirmed tasks, retries a missing page and follows the selected conversation',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const first = (await f.json('POST', '/conversations')).id
+    const other = (await f.json('POST', '/conversations')).id
+    const empty = (await f.json('POST', '/conversations')).id
+    const grant = await f.json('POST', '/api/tool-grants', {
+      environmentId: f.pairing.binding.environmentId,
+      tool: 'local-fixture',
+      action: 'review',
+      target: 'test-report',
+      account: 'owner',
+    })
+    const add = (id, title) =>
+      f.json('POST', '/conversations/' + id + '/work', {
+        grantId: grant.id,
+        requestId: randomUUID(),
+        title,
+        parameters: { summary: title },
+      })
+    const expected = new Set()
+    for (let i = 1; i <= 65; i++) expected.add((await add(first, '清点样品 ' + i)).taskId)
+    const separate = await add(other, '单独清点另一份样品')
+    const all = '/conversations/' + first + '/task-cards?scope=conversation'
+    assert.equal((await f.api('GET', all, undefined, '')).status, 401)
+    assert.equal((await f.api('GET', all + '&asEmployee=' + randomUUID())).status, 403)
+    assert.equal((await f.api('GET', all + '&from=1')).status, 400)
+    assert.equal((await f.api('GET', all + '&after=invalid')).status, 400)
+
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 1366, height: 900 },
+    })
+    assert.ok(
+      (
+        await context.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const page = await context.newPage()
+    page.setDefaultTimeout(12000)
+    let failSecondPage = true
+    let readsOfSecondPage = 0
+    let emptyReads = 0
+    const writes = []
+    page.on('request', (req) => {
+      if (new URL(req.url()).pathname === '/conversations/' + empty + '/task-cards') emptyReads++
+      if (req.method() === 'POST' && /\/(work|tasks|decisions)$/.test(new URL(req.url()).pathname))
+        writes.push(req.method())
+    })
+    await page.route('**/conversations/' + first + '/task-cards?*', async (route) => {
+      if (new URL(route.request().url()).searchParams.has('after')) {
+        readsOfSecondPage++
+        if (failSecondPage)
+          return route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
+      }
+      return route.continue()
+    })
+    const open = (id) =>
+      page.goto(f.base + '/#conversation=' + id, { waitUntil: 'domcontentloaded' })
+    await open(first)
+    const dock = page.getByRole('region', { name: '本会话交办', exact: true })
+    await dock.getByRole('alert').waitFor()
+    assert.ok(readsOfSecondPage > 0)
+    assert.equal(await dock.locator('[data-task-id]').count(), 0)
+    failSecondPage = false
+    await dock.getByRole('button', { name: '重试', exact: true }).click()
+    await dock.getByText('本会话交办了 65 项工作', { exact: true }).waitFor()
+    assert.equal(await dock.locator('[data-task-id]').count(), 0)
+    await dock.getByRole('button', { name: '展开', exact: true }).press('Enter')
+    assert.equal(await dock.locator('[data-task-id]').count(), 2)
+    const refreshed = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname === '/conversations/' + first + '/task-cards' &&
+        url.searchParams.has('after') &&
+        response.ok()
+      )
+    })
+    await dock.locator('button[data-teloa-toolbar-icon]').first().click()
+    await refreshed
+    if (process.env.TELOA_UI_EVIDENCE) {
+      for (const [view, width, height] of [
+        ['desktop', 1366, 900],
+        ['narrow', 390, 844],
+      ]) {
+        await page.setViewportSize({ width, height })
+        await dock.screenshot({
+          path: resolve(
+            process.env.TELOA_UI_EVIDENCE,
+            'current-conversation-work-dock-' + view + '.png',
+          ),
+          animations: 'disabled',
+        })
+      }
+    }
+    await dock.getByRole('button', { name: '还有 63 条' }).click()
+    const links = dock.locator('[data-task-id]')
+    assert.deepEqual(
+      new Set(await links.evaluateAll((nodes) => nodes.map((node) => node.dataset.taskId))),
+      expected,
+    )
+    const selected = await links.last().getAttribute('data-task-id')
+    await links.last().press('Enter')
+    await page.waitForURL((url) => url.hash.startsWith('#tasks?') && url.hash.includes(selected))
+    await page.getByRole('heading', { name: /^清点样品 / }).waitFor()
+
+    await open(other)
+    await dock.getByText('本会话交办了 1 项工作', { exact: true }).waitFor()
+    await dock.getByRole('button', { name: '展开', exact: true }).click()
+    assert.deepEqual(await links.evaluateAll((nodes) => nodes.map((node) => node.dataset.taskId)), [
+      separate.taskId,
+    ])
+    await open(first)
+    await dock.getByText('本会话交办了 65 项工作', { exact: true }).waitFor()
+    assert.equal(
+      await dock.getByRole('button', { name: '展开', exact: true }).getAttribute('aria-expanded'),
+      'false',
+    )
+    const emptyHistory = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/conversations/' + empty + '/messages',
+    )
+    await open(empty)
+    await emptyHistory
+    await page.locator('[data-composer-input]').waitFor()
+    await dock.waitFor({ state: 'detached' })
+    assert.equal(emptyReads, 0)
+    assert.deepEqual(writes, [])
+  },
+)
+
+test(
   'the original task card and the full long parameters stay bound to one confirmed approval across tabs',
   { timeout: 90000 },
   async (t) => {
@@ -37,6 +175,7 @@ test(
       'GET',
       root + '/task-cards?from=' + source.cursor + '&through=' + source.cursor,
     )
+    assert.equal(cards.items[0].employeeName, null)
     assert.deepEqual(
       cards.items.map((v) => [v.id, v.messageId, v.state]),
       [[item.taskId, source.id, 'waiting-approval']],
@@ -136,6 +275,11 @@ test(
     assert.equal(first.next, first.items.at(-1).id + '.' + source.id)
     assert.equal(second.items.length, 1)
     assert.equal(second.next, null)
+    assert.ok(
+      [...first.items, ...second.items].every(
+        (card) => card.employeeName === employee.employee.name,
+      ),
+    )
     assert.deepEqual(new Set([...first.items, ...second.items].map((card) => card.id)), expected)
     const other = (await f.json('POST', '/conversations')).id
     assert.deepEqual(

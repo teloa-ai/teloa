@@ -82,6 +82,7 @@
     "conversation/approval/ApprovalPanel.tsx",
     "conversation/DialogueAssignment.tsx",
     "conversation/DialogueTaskCards.tsx",
+    "conversation/HomeWorkRequestsDock.tsx",
     "artifacts/ReplyFiles.tsx",
     "conversation/ConversationPlanCard.tsx",
     "conversation/overview/OverviewEntry.tsx",

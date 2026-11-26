@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { ChevronRight, Sparkles } from 'lucide-react'
 import {
   parseTaskCardCursor,
@@ -20,21 +20,24 @@ export function useDialogueTaskCards(
   messages: VisibleMessage[],
   session: string,
   revision: number,
+  wholeConversation: boolean,
 ) {
+  const [attempt, setAttempt] = useState(0)
   const from = messages[0]?.cursor,
     through = messages.at(-1)?.cursor
+  const query = wholeConversation
+    ? 'scope=conversation'
+    : from && through && new URLSearchParams({ from, through }).toString()
   const path =
-    conversation && from && through
-      ? '/conversations/' + conversation + '/task-cards?' + new URLSearchParams({ from, through })
-      : null
+    conversation && from && query ? '/conversations/' + conversation + '/task-cards?' + query : null
   const read = useConversationPages<DialogueTaskCardPage>(
     path,
     session,
-    revision,
+    revision + attempt,
     advances,
-    conversation ?? null,
+    conversation ? conversation + (wholeConversation ? ':all' : ':range') : null,
   )
-  return useMemo(() => {
+  const byMessage = useMemo(() => {
     const byMessage = new Map<string, DialogueTaskCard[]>()
     for (const page of read.pages ?? []) {
       if (page.conversationId !== conversation) return new Map<string, DialogueTaskCard[]>()
@@ -48,6 +51,7 @@ export function useDialogueTaskCards(
       cards.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
     return byMessage
   }, [read.pages, conversation])
+  return { byMessage, failed: read.failed, refresh: () => setAttempt((n) => n + 1) }
 }
 export function DialogueTaskCardView({ card }: { card: DialogueTaskCard }) {
   const { t } = useI18n()

@@ -1,0 +1,102 @@
+.dock {
+  display: block;
+  max-height: min(28vh, 260px);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.dockHeader,
+.item header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dockHeader {
+  justify-content: space-between;
+}
+.dockHeader p {
+  margin: 0;
+  color: var(--teloa-secondary);
+}
+.dock button {
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--teloa-text);
+  font: inherit;
+  font-size: var(--teloa-font-caption);
+  cursor: pointer;
+}
+.dock button:focus-visible {
+  outline: 2px solid var(--teloa-focus);
+  outline-offset: 2px;
+}
+.item {
+  margin: 6px 0 0;
+  padding: 6px 0;
+  border-top: 1px solid var(--teloa-border);
+  font-size: var(--teloa-font-caption);
+}
+.item header {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.heading,
+.member {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.member {
+  margin-top: 4px;
+}
+.member strong {
+  font-weight: 500;
+}
+.item .taskLink {
+  padding: 0;
+  text-align: left;
+  font-size: var(--teloa-font-control);
+  overflow-wrap: anywhere;
+}
+.taskLink:hover {
+  text-decoration: underline;
+}
+.status {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--teloa-subtle);
+  color: var(--teloa-secondary);
+  line-height: 18px;
+}
+.status[data-state='running'] {
+  background: var(--teloa-info-bg);
+  color: var(--teloa-info);
+}
+.status:is([data-state='awaiting-review'], [data-state='waiting-approval']) {
+  background: var(--teloa-warn-bg);
+  color: var(--teloa-warn);
+}
+.status[data-state='completed'] {
+  background: var(--teloa-good-bg);
+  color: var(--teloa-good);
+}
+.status:is([data-state='failed'], [data-state='blocked']) {
+  background: var(--teloa-danger-bg);
+  color: var(--teloa-danger);
+}
+.item .refresh {
+  margin-inline-start: auto;
+  color: var(--teloa-muted);
+}
+.dock .dockMore {
+  margin-top: 6px;
+  color: var(--teloa-muted);
+}
+@media (max-width: 740px) {
+  .item button {
+    min-height: 32px;
+  }
+}
