@@ -307,13 +307,50 @@ test(
       await route.abort('failed')
     })
     await drawer.getByText('更多', { exact: true }).click()
-    await drawer.getByRole('button', { name: '重建索引', exact: true }).click()
-    await drawer.getByRole('alert').filter({ hasText: '刷新核对' }).waitFor()
+    const rebuild = drawer.getByRole('button', { name: '重建索引', exact: true })
+    const indexRead = Promise.withResolvers(),
+      releaseRead = Promise.withResolvers()
+    const statusRoute = '**/materials/search-status'
+    await page.route(statusRoute, async (route) => {
+      indexRead.resolve()
+      await releaseRead.promise
+      await route.continue().catch(() => {})
+    })
+    try {
+      await pressMouseOn(page, rebuild)
+      await drawer.getByRole('button', { name: '刷新', exact: true }).press('Enter')
+      await indexRead.promise
+      await rebuild.waitFor({ state: 'hidden' })
+      assert.equal(writes.length, baselineWrites)
+      await page.mouse.up()
+    } finally {
+      releaseRead.resolve()
+      await page.unroute(statusRoute)
+    }
+    await drawer.getByRole('alert').filter({ hasText: '刷新核对' }).waitFor({ timeout: 10000 })
     await drawer.getByRole('button', { name: '刷新', exact: true }).click()
     await drawer.getByRole('link', { name: '值班须知 · v1', exact: true }).first().waitFor()
     assert.equal(writes.length, baselineWrites + 1)
     assert.ok(applied.passages > 0)
     await page.unroute(target)
+
+    const later = await create(json, '补充手册', '本次按下按钮后才加入。')
+    const beforeChange = writes.length
+    await drawer.getByText('更多', { exact: true }).press('Enter')
+    await pressMouseOn(page, rebuild)
+    try {
+      await adopt(json, root, later.documentId, 0, true)
+      await drawer.getByRole('button', { name: '刷新', exact: true }).press('Enter')
+      await drawer.getByRole('link', { name: '补充手册 · v1', exact: true }).waitFor()
+      assert.equal(writes.length, beforeChange)
+    } finally {
+      await page.mouse.up()
+    }
+    await drawer.getByRole('status').filter({ hasText: '已完成' }).waitFor()
+    assert.deepEqual(
+      writes.slice(beforeChange).sort(),
+      [doc, other].map((source) => base + rebuildPath(root, source)).sort(),
+    )
 
     await drawer.getByRole('button', { name: '关闭', exact: true }).click()
     drawer = await openDrawer(

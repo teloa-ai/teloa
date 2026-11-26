@@ -140,8 +140,9 @@ function KeywordIndex({
       }
     }
   }
-  function rebuild() {
-    if (!enrolled?.length) return
+  function rebuild(menu: HTMLDetailsElement | null) {
+    if (!menu?.isConnected || !enrolled?.length) return
+    menu.open = false
     return write('index', async (signal) => {
       // Rebuild only the editions the owner reviewed. The server rechecks each before touching the index.
       for (const row of enrolled) {
@@ -227,10 +228,12 @@ function KeywordIndex({
                       type="button"
                       className={css.menuItem}
                       disabled={!!operation || !enrolled?.length}
-                      onClick={(event) => {
-                        event.currentTarget.closest('details')!.open = false
-                        void rebuild()
+                      onPointerDown={(event) => {
+                        // Keep the editions under the pointer if a refresh hides the menu.
+                        const menu = event.currentTarget.closest('details')
+                        disclosure.begin(event, () => void rebuild(menu))
                       }}
+                      onClick={(event) => void rebuild(event.currentTarget.closest('details'))}
                     >
                       {t('retrieval.resources.rebuild')}
                     </button>

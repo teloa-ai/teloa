@@ -29,3 +29,9 @@
 2026-11-26，在 Firefox 中用鼠标按住试搜标题，刷新资料权限，使上方的索引行收起。确认标题已移出原坐标后在原地松手，修复前面板仍关闭。修复后面板展开，员工能输入关键词并读到自己有权查看的段落。撤销资料授权后，已打开的面板收起命中片段和来源链接。
 
 运行 `node --test --test-concurrency=1 tests/community/material-keyword-index.test.mjs`，两项通过，耗时 31.2 秒。工作台类型检查及生产构建通过。[浏览器与索引测试](../../../../tests/community/material-keyword-index.test.mjs)
+
+## 点重建时清单发生变化
+
+2026-11-26，在 Firefox 按下「重建索引」后刷新团队的资料清单，让按钮在松手前收起。首次复验没有出现丢回执后的核对提示。修正后，原位置松手会按本人按下时看到的版本提交。平台保存结果后故意丢弃响应，工作台提示刷新核对，刷新时没有再次提交。另一组在按下与松手之间加入第三份资料，实际收到两次重建请求，分别对应原来的两份资料，新资料没有收到请求。平台在每次写入前核对团队采用、版本和摘要。[浏览器操作](../../../../tests/community/material-keyword-index.test.mjs) · [平台核对](../../../../packages/teloa/platform/src/domains/materials/retrieval.ts)
+
+工作台完成生产构建和类型检查。关键词索引、员工批量登记、命中片段和资料检索登记四个测试文件共 5/5 通过，耗时 55.9 秒。[此前独立检出的超时记录](../../integrate-community-backend/verification/community-suite.md#独立检出-6bd6b446)
