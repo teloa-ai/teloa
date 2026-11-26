@@ -1,6 +1,19 @@
 // 凭据存储加固一期（规格 2026-09-26-凭据存储加固 §0、§6）。11 列：[key, zh-CN, zh-Hant, en, ja, ko, vi, es, fr, de, pt]。
 export const CREDENTIAL_STORE_MESSAGE_ROWS = [
   [
+    'credentialStore.oauth.tokenLifetime',
+    '请调整授权服务器，签发有效期不超过一小时的访问令牌，并在响应中声明有效期。',
+    '請調整授權伺服器，簽發有效期不超過一小時的存取權杖，並在回應中聲明有效期。',
+    'Configure the authorization server to issue access tokens valid for at most one hour and include their lifetime in its response.',
+    '認可サーバーでアクセストークンの有効期間を1時間以内に設定し、応答に有効期間を含めてください。',
+    '인증 서버에서 액세스 토큰의 유효 기간을 1시간 이하로 설정하고 응답에 유효 기간을 포함하세요.',
+    'Hãy cấu hình máy chủ ủy quyền để cấp mã truy cập có hiệu lực tối đa một giờ và ghi rõ thời hạn trong phản hồi.',
+    'Configure el servidor de autorización para emitir tokens de acceso válidos como máximo una hora e indicar su duración en la respuesta.',
+    'Configurez le serveur d’autorisation pour émettre des jetons d’accès valables au plus une heure et indiquer leur durée de validité dans la réponse.',
+    'Stellen Sie den Autorisierungsserver so ein, dass Zugriffstoken höchstens eine Stunde gültig sind und die Antwort die Gültigkeitsdauer enthält.',
+    'Configure o servidor de autorização para emitir tokens de acesso válidos por no máximo uma hora e incluir o prazo de validade na resposta.',
+  ],
+  [
     'credentialStore.form.configured',
     '已配置',
     '已設定',

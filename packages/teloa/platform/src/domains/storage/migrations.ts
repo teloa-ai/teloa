@@ -1125,6 +1125,8 @@ const migrations = [
      AND NOT EXISTS(SELECT 1 FROM directory_conversations d WHERE d.id=m.conversation_id);`,
   `CREATE INDEX team_skill_receipts_by_installation
      ON team_skill_invocations(source_artifact_id,node_id,host_revision,confirmed_at DESC) WHERE confirmed_at IS NOT NULL;`,
+  `ALTER TABLE team_application_oauth ADD COLUMN login_hint text
+     CHECK (login_hint IS NULL OR (state='login-required' AND login_hint='oauth_short_token_required'));`,
 ]
 
 export const businessSchemaVersion = migrations.length

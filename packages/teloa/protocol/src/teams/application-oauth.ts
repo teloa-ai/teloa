@@ -85,6 +85,7 @@ export interface ApplicationOAuthIdentity {
   kind: 'account' | 'collector' | 'connection'
   revision: number
   state: 'unconfigured' | 'active' | 'refreshing' | 'login-required' | 'revoked'
+  loginHint?: 'oauth_short_token_required'
   subject: string | null
   config: ApplicationOAuthConfig | null
 }

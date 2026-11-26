@@ -261,10 +261,38 @@ test(
     assert.ok(
       !used.includes(auth.state.secret) && !used.some((token) => auth.refreshTokens.has(token)),
     )
+    const callsBeforeExpiry = used.length
+    await f.ctx.database.pool.query(
+      'UPDATE team_application_oauth SET expires_at=clock_timestamp() WHERE team_id=$1 AND identity_id=$2',
+      [app.team.id, app.connection],
+    )
+    auth.state.lifetime = 3601
+    assert.equal((await verify('failed')).lastCheck.reason, 'runtime_credential_missing')
+    assert.equal(used.length, callsBeforeExpiry)
+    const { identities } = await f.json('GET', app.path)
+    assert.equal(
+      identities.find((i) => i.identityId === app.connection).loginHint,
+      'oauth_short_token_required',
+    )
+    assert.equal(identities.find((i) => i.identityId === app.employee).loginHint, undefined)
+    const renewals = auth.state.refreshes
+    await verify('failed')
+    assert.equal(auth.state.refreshes, renewals)
+    assert.equal(used.length, callsBeforeExpiry)
+    auth.state.lifetime = 3600
+    const corrected = await consent(f, auth, app, app.connection, 1)
+    assert.equal((await f.api('GET', corrected.callback)).status, 200)
+    const restored = (await f.json('GET', app.path)).identities.find(
+      (i) => i.identityId === app.connection,
+    )
+    assert.equal(restored.state, 'active')
+    assert.equal(restored.loginHint, undefined)
+    await verify('complete')
+    assert.ok(used.length > callsBeforeExpiry)
     await f.json('POST', app.path + '/revoke', {
       connectionId: app.connection,
       identityId: app.connection,
-      expectedRevision: 1,
+      expectedRevision: 2,
     })
     const count = used.length
     assert.equal((await verify('failed')).lastCheck.reason, 'runtime_credential_missing')

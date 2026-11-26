@@ -35,7 +35,7 @@ export function ApplicationOAuthLoginFields({
   scopes,
   onSaved,
 }: Props) {
-  const { locale } = useI18n(),
+  const { locale, t } = useI18n(),
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
   const [config, setConfig] = useState<ApplicationOAuthConfig>(identity.config ?? blank),
     [secret, setSecret] = useState(''),
@@ -190,10 +190,7 @@ export function ApplicationOAuthLoginFields({
       '请先配置平台对外的 HTTPS 地址。',
       'Configure the platform’s public HTTPS origin first.',
     ),
-    oauth_short_token_required: c(
-      '请调整授权服务器，签发有效期不超过一小时的访问令牌，并在响应中声明有效期。',
-      'Configure the authorization server to issue access tokens valid for at most one hour and include their lifetime in its response.',
-    ),
+    oauth_short_token_required: t('credentialStore.oauth.tokenLifetime'),
     oauth_scope_changed: c(
       '授权范围与应用声明不符，请核对应用版本和授权服务。',
       'The granted scopes differ from the application declaration. Check the adopted version and authorization server.',
@@ -205,6 +202,7 @@ export function ApplicationOAuthLoginFields({
     ),
     oauth_login_declined: c('已取消授权。', 'Authorization was declined.'),
   }
+  const notice = error || identity.loginHint
   return (
     <form
       className={css.form}
@@ -259,7 +257,7 @@ export function ApplicationOAuthLoginFields({
         </p>
       )}
       {saved && <p role="status">{c('调用身份已保存。', 'The calling identity was saved.')}</p>}
-      {error && <p role="alert">{errors[error] ?? error}</p>}
+      {notice && <p role="alert">{errors[notice] ?? notice}</p>}
       {identity.revision > 0 && identity.state !== 'revoked' && (
         <div>
           <button

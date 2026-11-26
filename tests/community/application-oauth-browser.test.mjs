@@ -65,9 +65,10 @@ test(
       panel.getByRole('button', { name: '登录并保存调用身份' }).click(),
     ])
     await longLived.waitForURL((url) => url.href.startsWith(callback + '?'))
-    await panel
-      .getByText('请调整授权服务器，签发有效期不超过一小时的访问令牌，并在响应中声明有效期。')
-      .waitFor()
+    const lifetimeHint = panel.getByText(
+      '请调整授权服务器，签发有效期不超过一小时的访问令牌，并在响应中声明有效期。',
+    )
+    await lifetimeHint.waitFor()
     await longLived.close()
     auth.state.lifetime = 3600
     await panel.getByLabel('客户端密钥').fill(auth.state.secret)
@@ -121,9 +122,36 @@ test(
     await page.reload()
     await panel.getByLabel('调用身份', { exact: true }).selectOption(app.employee)
     await panel.getByText('已连接 · person-72', { exact: true }).waitFor()
+    const owner = await f.json('GET', '/api/session')
+    const checkout = () =>
+      f.ctx.applicationOAuth.access(
+        owner,
+        { team: app.team.id, app: app.app, identity: app.employee, connection: app.connection },
+        'https://instrument.example.invalid/mcp',
+      )
+    await f.ctx.database.pool.query(
+      'UPDATE team_application_oauth SET expires_at=clock_timestamp() WHERE team_id=$1 AND identity_id=$2',
+      [app.team.id, app.employee],
+    )
+    auth.state.lifetime = undefined
+    await assert.rejects(checkout(), /oauth_short_token_required/)
+    const attempts = auth.state.refreshes
+    await page.reload()
+    await panel.getByLabel('调用身份', { exact: true }).selectOption(app.employee)
+    await panel.getByText('需要重新登录 · person-72', { exact: true }).waitFor()
+    await lifetimeHint.waitFor()
+    await panel.getByLabel('调用身份', { exact: true }).selectOption(app.connection)
+    await panel.getByText('待登录', { exact: true }).waitFor()
+    assert.equal(await lifetimeHint.count(), 0)
+    await panel.getByLabel('调用身份', { exact: true }).selectOption(app.employee)
+    await lifetimeHint.waitFor()
+    await assert.rejects(checkout(), /oauth_short_token_required/)
+    assert.equal(auth.state.refreshes, attempts)
+    auth.state.lifetime = 3600
     await panel.getByRole('button', { name: '撤销此身份' }).click()
     await panel.getByRole('button', { name: '确认撤销' }).click()
     await panel.getByText('已撤销 · person-72', { exact: true }).waitFor()
+    assert.equal(await lifetimeHint.count(), 0)
     await panel.getByLabel('OAuth 授权方式', { exact: true }).selectOption('client_credentials')
     await panel.getByLabel('客户端认证方式').selectOption('client_secret_post')
     await panel.getByLabel('客户端密钥').fill(auth.state.secret)
@@ -143,7 +171,7 @@ test(
     )
     assert.ok(auth.issued.has(renewed))
     assert.equal(auth.state.service, 2)
-    assert.equal(auth.state.refreshes, 0)
+    assert.equal(auth.state.refreshes, attempts)
     assert.equal(auth.state.exchanges, 2)
     assert.deepEqual(errors, [])
   },

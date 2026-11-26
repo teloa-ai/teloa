@@ -14,6 +14,7 @@ import { sameScopes, refreshToken, type Server, type Material } from './provider
 export type Selection = { team: string; app: string; connection: string; identity: string }
 type Grant = {
   state: Exclude<ApplicationOAuthIdentity['state'], 'unconfigured'>
+  login_hint: NonNullable<ApplicationOAuthIdentity['loginHint']> | null
   revision: number
   subject: string
   endpoint: string
@@ -90,9 +91,10 @@ export class ApplicationGrants {
       await c.query<
         Pick<ApplicationOAuthIdentity, 'state' | 'subject' | 'revision' | 'config'> & {
           identity_id: string
+          login_hint: Grant['login_hint']
         }
       >(
-        'SELECT identity_id,state,subject,revision,config FROM team_application_oauth WHERE team_id=$1 AND application_id=$2 AND connection_id=$3',
+        'SELECT identity_id,state,subject,revision,config,login_hint FROM team_application_oauth WHERE team_id=$1 AND application_id=$2 AND connection_id=$3',
         [team, app, selected.id],
       )
     ).rows
@@ -114,6 +116,7 @@ export class ApplicationGrants {
               ? 'login-required'
               : (g?.state ?? 'unconfigured'),
           subject: g?.subject ?? null,
+          ...(g?.login_hint && { loginHint: g.login_hint }),
           config: g?.config ?? null,
         } as ApplicationOAuthIdentity
       })
@@ -166,7 +169,7 @@ export class ApplicationGrants {
       await c.query(
         `INSERT INTO team_application_oauth(team_id,application_id,connection_id,identity_id,revision,state,endpoint,subject,config,server,credential_id,expires_at)
         VALUES($1,$2,$3,$4,$5,'active',$6,$7,$8,$9,$10,$11)
-        ON CONFLICT(team_id,application_id,connection_id,identity_id) DO UPDATE SET revision=EXCLUDED.revision,state='active',refresh_claim=NULL,
+        ON CONFLICT(team_id,application_id,connection_id,identity_id) DO UPDATE SET revision=EXCLUDED.revision,state='active',refresh_claim=NULL,login_hint=NULL,
         endpoint=EXCLUDED.endpoint,subject=EXCLUDED.subject,config=EXCLUDED.config,server=EXCLUDED.server,credential_id=EXCLUDED.credential_id,
         expires_at=EXCLUDED.expires_at,updated_at=clock_timestamp()`,
         [
@@ -191,7 +194,7 @@ export class ApplicationGrants {
       if (g.revision !== revision || g.state === 'revoked') throw changed()
       await this.ctx.credentials.forgetOAuthMaterial(c, owner, s.team, g.credential_id)
       await c.query(
-        "UPDATE team_application_oauth SET state='revoked',refresh_claim=NULL,revision=revision+1,updated_at=clock_timestamp() WHERE " +
+        "UPDATE team_application_oauth SET state='revoked',refresh_claim=NULL,login_hint=NULL,revision=revision+1,updated_at=clock_timestamp() WHERE " +
           keyWhere,
         key(s),
       )
@@ -202,8 +205,10 @@ export class ApplicationGrants {
     return this.ctx.database.independentTransaction(async (c) => {
       await requireFormalTeam(c, owner, s.team)
       const g = await readGrant(c, s, true)
-      if (!g || g.endpoint !== endpoint || g.state === 'login-required' || g.state === 'revoked')
+      if (!g || g.endpoint !== endpoint || g.state === 'revoked')
         throw new HttpError(409, 'oauth_login_required')
+      if (g.state === 'login-required')
+        throw new HttpError(409, g.login_hint ?? 'oauth_login_required')
       if (!g.current_scopes || !sameScopes(g.config.scopes, g.current_scopes))
         throw new HttpError(409, 'oauth_scope_changed')
       if (g.state === 'refreshing') {
@@ -277,10 +282,16 @@ export class ApplicationGrants {
     } catch (error) {
       await db.independentTransaction((c) =>
         c.query(
-          "UPDATE team_application_oauth SET state='login-required',refresh_claim=NULL,updated_at=clock_timestamp() WHERE " +
+          "UPDATE team_application_oauth SET state='login-required',refresh_claim=NULL,login_hint=$6,updated_at=clock_timestamp() WHERE " +
             keyWhere +
             ' AND refresh_claim=$5',
-          [...key(s), claim],
+          [
+            ...key(s),
+            claim,
+            error instanceof HttpError && error.message === 'oauth_short_token_required'
+              ? error.message
+              : null,
+          ],
         ),
       )
       throw error

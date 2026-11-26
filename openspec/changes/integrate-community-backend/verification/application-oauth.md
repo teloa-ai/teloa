@@ -40,3 +40,11 @@ pnpm check:workbench-sources --row S04
 ## 一小时边界与工作台提示
 
 2026-11-26，使用本地授权服务和团队 Node 运行 OAuth 平台、TLS 和 Firefox 三个测试文件，共 5/5 通过。签发 3600 秒且范围符合时可登录，3601 秒和未声明有效期均被拒。工作台收到两小时令牌时显示调整授权服务及声明有效期的提示。本人更正服务再登录后，平台显示实际连接的账号。[令牌边界](../../../../tests/community/application-oauth.test.mjs) · [设置页重试](../../../../tests/community/application-oauth-browser.test.mjs)
+
+### 续期之后找回原因
+
+用团队应用的两个身份分别做了续期。员工的令牌缺少有效期时，平台拒绝交付。原工作台重新打开该身份只显示「需要重新登录」。本次修正后，Firefox 刷新页面仍显示调整授权服务器的具体原因。切到同应用的另一身份时提示消失，回到员工身份时可以找回。重复取用没有再次向授权服务器续期。撤销后提示清除。
+
+在连接身份原本可读工具目录的情况下，授权服务改为签发 3601 秒的令牌。配对 Node 的目录检查结束并报告缺少可用凭据，外部应用收到的调用数没有增加。重新签发 3600 秒令牌并登录后，同一连接重新从实际目标取得目录，原提示清除。平台只给对应身份保存固定原因码。该字段由业务库第 127 次迁移加入。[团队身份和配对 Node](../../../../tests/community/application-oauth.test.mjs) · [设置页](../../../../tests/community/application-oauth-browser.test.mjs)
+
+运行 `node --test --test-concurrency=1 tests/community/application-oauth*.test.mjs tests/community/remote-mcp-inventory.test.mjs`，7/7 通过，用时 43 秒，包含 HTTPS 信任、采集及获批业务调用。平台和工作台构建、工作台类型检查通过。

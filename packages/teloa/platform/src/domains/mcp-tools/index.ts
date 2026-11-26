@@ -38,7 +38,7 @@ async function fromNode(
   if (!signingKey || typeof proof !== 'string') throw new HttpError(403, 'mcp_proof_required')
   const raw = await jsonBody(request, step === 'result' ? maxMcpInventoryBytes : 4096)
   const digest = sha256(canonicalJson(raw))
-  return ctx.database.transaction(async (c) => {
+  const response = await ctx.database.transaction(async (c) => {
     const job = await checkIdentity(c, id)
     if (!checkRequestProof(job.public_key, id, 'POST', path, digest, proof))
       throw new HttpError(403, 'mcp_probe_rejected')
@@ -85,17 +85,25 @@ async function fromNode(
       return { sealed, proof: requestProof(signingKey, id, 'RESPONSE', path, sha256(sealed)) }
     }
     if (target.definition.definition.authentication === 'oauth') {
-      const value = await ctx.applicationOAuth.access(
-        owner,
-        {
-          team: job.team_id,
-          app: job.application_id,
-          connection: job.connection_id,
-          identity: job.connection_id,
-        },
-        account.settings.url,
-      )
-      return seal({ kind: 'bearer', value })
+      try {
+        const value = await ctx.applicationOAuth.access(
+          owner,
+          {
+            team: job.team_id,
+            app: job.application_id,
+            connection: job.connection_id,
+            identity: job.connection_id,
+          },
+          account.settings.url,
+        )
+        return seal({ kind: 'bearer', value })
+      } catch (error) {
+        if (!(error instanceof HttpError) || error.message !== 'oauth_short_token_required')
+          throw error
+        const failure = { state: 'failed', reason: 'runtime_credential_missing' } as const
+        await finishCheck(c, latest, target, failure, sha256(canonicalJson(failure)))
+        return error
+      }
     }
     const secret = mcpCredentialSource(target.definition, account.settings)
     if (!secret) throw new HttpError(409, 'mcp_connection_credential_required')
@@ -106,6 +114,9 @@ async function fromNode(
       seal({ kind: 'bearer', value }),
     )
   })
+  // Commit the failed check before declining to hand credentials to the Node.
+  if (response instanceof HttpError) throw response
+  return response
 }
 export const mcpToolsPlugin = {
   inject: {
