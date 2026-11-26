@@ -163,12 +163,12 @@ test(
     assert.equal((await f.api('GET', '/api/work/tasks/' + randomUUID() + suffix)).status, 404)
     assert.equal((await f.json('GET', root + suffix)).view.tasks[0].subject, '核对两份公开样本')
     const modelCalls = requests
-    await readInProductLanguages(browser, await page.context().storageState(), page.url())
+    await readInProductLanguages(browser, await page.context().storageState(), page.url(), root, id)
     assert.equal(requests, modelCalls)
   },
 )
 
-async function readInProductLanguages(browser, storageState, url) {
+async function readInProductLanguages(browser, storageState, url, conversationPath, executionId) {
   const labels = [
     ['zh-CN', '查看本次分工', '分工清单', '回到主聊继续交办'],
     ['zh-TW', '查看本次分工', '分工清單', '回到主對話繼續交辦'],
@@ -211,8 +211,31 @@ async function readInProductLanguages(browser, storageState, url) {
     try {
       const page = await context.newPage()
       page.setDefaultTimeout(10000)
-      await page.goto(url)
-      await page.getByRole('button', { name: title, exact: true }).click()
+      const [history] = await Promise.all([
+        page.waitForResponse((r) => {
+          const address = new URL(r.url())
+          return (
+            address.pathname === conversationPath + '/messages' &&
+            address.searchParams.get('after') === '0'
+          )
+        }),
+        page.goto(url),
+      ])
+      assert.equal(history.status(), 200, locale)
+      const reply = (await history.json()).messages.find(
+        (message) => message.executionId === executionId && message.role === 'assistant',
+      )
+      assert.ok(reply?.hasExecutionTeam, locale)
+      await page.locator('[data-message-id="' + reply.id + '"]').waitFor({ timeout: 30000 })
+      const [receipt] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === conversationPath + '/executions/' + executionId + '/team',
+        ),
+        page.getByRole('button', { name: title, exact: true }).click(),
+      ])
+      assert.equal(receipt.status(), 200, locale)
+      assert.equal((await receipt.json()).executionId, executionId, locale)
       const panel = page.getByRole('dialog', { name: title, exact: true })
       await panel.getByRole('heading', { name: tasks }).waitFor()
       await panel.getByText('核对两份公开样本', { exact: true }).waitFor()
@@ -225,6 +248,10 @@ async function readInProductLanguages(browser, storageState, url) {
           .evaluate((input) => input === input.ownerDocument.activeElement),
         locale,
       )
+    } catch (error) {
+      throw new Error('Historical execution team in ' + locale + ': ' + error.message, {
+        cause: error,
+      })
     } finally {
       await context.close()
     }
