@@ -37,3 +37,5 @@ Firefox 从「设置 → 平台扩展」在甲团队上传一份真实的合成 
 2026-11-25，桌面 Firefox 给甲组的固定版扩展授予运行许可，平台保存后截断 HTTP 回应。另一台 390 像素宽的 Firefox 通过工作台事件看到这份授权并撤销。桌面刷新后按原请求找回第 1 次决定，当前许可仍为撤销。另一次请求在到达平台前中断，查询原请求得到空回执，用户点击重试后按原编号生成一条决定。乙组采用同一制品时，仍须在自己的 Node 单独获准。[两端及权限接口](../../../../tests/community/extension-permissions.test.mjs) · [宿主撤销](../../integrate-community-backend/verification/isolated-dsh-extensions.md#平台许可与宿主撤销)
 
 扩展许可、团队扩展准备及技能程序许可三份测试共 8 项通过，耗时 1 分 45 秒。增加投递前中断、按原编号重试以及匿名和员工身份读取检查后，许可专项 2/2 通过，用时 25 秒。[设置页操作](../../../../docs/teams/extension-preparation.md#在配对环境中确认扩展许可)
+
+市场和设置的「实际运行」均从团队固定版安装读取。配对状态、许可决定和实际加载状态分别显示。读到宿主的结果或失去可信读口时，两处使用同一份状态映射。[受监督宿主的验收](../../integrate-community-backend/verification/isolated-dsh-extensions.md#工作台读取受监督宿主)

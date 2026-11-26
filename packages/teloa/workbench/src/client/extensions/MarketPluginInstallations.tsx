@@ -7,7 +7,7 @@ import { useRouteQuery } from '../route-query.ts'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
-import { RuntimeExtensionDetail } from './RuntimeExtensionDetail.tsx'
+import { extensionRuntimeLabel, RuntimeExtensionDetail } from './RuntimeExtensionDetail.tsx'
 import css from './RealSkillInstallations.module.css'
 
 export function extensionSettings(team?: string, id?: string) {
@@ -174,7 +174,9 @@ export function MarketPluginInstallations({
                       </small>
                     </span>
                   </span>
-                  <span className={css.installationStatus}>{t('extension.unverified')}</span>
+                  <span className={css.installationStatus}>
+                    {t(extensionRuntimeLabel[item.runtime])}
+                  </span>
                   <ChevronRight size={16} aria-hidden />
                 </button>
               ))}

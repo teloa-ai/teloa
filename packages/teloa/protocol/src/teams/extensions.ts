@@ -38,6 +38,14 @@ export const extensionHostStatus = z
   )
 export type ExtensionHostStatus = z.infer<typeof extensionHostStatus>
 
+/** Read-only access to one supervised installation. Only its controller holds the command handle. */
+export interface ExtensionHostObservation {
+  readonly selection: Readonly<ExtensionHostSelection>
+  readonly closed: AbortSignal
+  readStatus(): Promise<ExtensionHostStatus>
+  onChange(listener: () => void, until: AbortSignal): void
+}
+
 const extensionPermissionLevel = z.enum(['none', 'prepare', 'run'])
 export const extensionPermissionRequest = z.strictObject({
   requestId: z.uuid(),
@@ -62,7 +70,7 @@ export interface TeamExtension {
     nodeId: string | null
     status: 'unpaired' | 'online' | 'offline'
   }
-  runtime: 'unverified'
+  runtime: ExtensionHostStatus['runtime']
 }
 
 export interface TeamExtensionDetail extends TeamExtension {

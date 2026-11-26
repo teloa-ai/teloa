@@ -27,3 +27,13 @@
 2026-11-25，可信控制器通过平台的 Cordis 服务复核本次准许的团队、环境、Node、制品及许可号。团队仍未授权时，打开宿主后查询 Docker，容器和卷均为零。给予运行许可后，固定版 DSH 真实加载测试扩展，扩展在自己的数据卷写下启动记录。本人撤销并立即改授「仅允许准备」，控制器在下次定期核对时移除旧容器及临时卷。重新打开该团队的持久卷能看到原安装，旧许可和新的准备许可都无法恢复运行。[平台核验](../../../../packages/teloa/platform/src/domains/extensions/permissions.ts) · [从真实许可运行隔离宿主](../../../../tests/community/extensions/platform-supervisor.mjs)
 
 用 `pnpm test:community-extension-host` 合验三个 Docker 场景，3/3 通过，耗时 4 分 43 秒。可信控制器在本次验收中从同一进程调用平台核验，隔离宿主只收到原件和本团队数据卷。控制器的发行启动方式及远程接线另见[实施设计](../design.md#团队技能采用的程序)。获取实际运行回执前，工作台继续显示「待核对」。
+
+## 工作台读取受监督宿主
+
+可信控制器打开固定的安装后，可通过平台 Cordis 服务 `observeExtensionHost(owner, receipt, host.observation)` 登记只读状态来源。平台在请求前核验团队、Node、环境、固定版本和本次许可，再按实际读回的状态重新核验。浏览器只能读取自己的团队。启停和关闭会通知已打开的工作台重新读取，业务库只保存刷新通知。状态读取不占用业务事务，列表和详情可共用同一次在途读取。[平台读取](../../../../packages/teloa/platform/src/domains/extensions/observations.ts) · [宿主状态来源](../../../../packages/teloa/tool-executor/src/extension-sandbox.ts)
+
+同一进程内的受信任控制器用于验证这项接入。发行时如何启用执行器和远程团队如何传递许可仍见[实施设计](../design.md#团队技能采用的程序)。
+
+2026-11-26，`pnpm test:community-extension-host` 的三个 Docker 场景全部通过，耗时 6 分 1 秒。Firefox 从设置页看到「尚未安装 → 未运行 → 运行中」，切到原市场列表后仍能分别读到甲团队运行、乙团队待核对。甲组的 Agent Node 当时离线，Docker 从已启动的独立扩展容器读到了启动记录。撤销许可后列表回到待核对，重新给予准备许可只能看到原安装已停止。[真实容器与 Firefox](../../../../tests/community/extensions/platform-supervisor.mjs)
+
+状态来源、现行许可及安装页三份专项共 6/6 通过，耗时 82 秒。覆盖撤权后迟到的运行回执、替换读口、关闭、跨团队及错版、无运行许可、损坏回执和不响应的宿主。列表与详情同时访问一个无回应的宿主时，只发起一次上游查询，页面得到「待核对」。前两次联跑各通过 5/6，分别在进入双设备许可用例的页面加载和初始面板等待时超时。逐设备等到实际面板可见再开始两端操作后，双设备场景及整组通过。[状态和失联](../../../../tests/community/extension-observations.test.mjs) · [双设备许可](../../../../tests/community/extension-permissions.test.mjs)

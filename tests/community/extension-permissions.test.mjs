@@ -120,21 +120,23 @@ test(
       a.team.id +
       '&extension=' +
       a.selection.resourceId
-    const pages = await Promise.all(
-      contexts.map(async (ctx) => {
-        assert.ok(
-          (
-            await ctx.request.post(f.base + '/api/session/login', {
-              data: { password: 'synthetic owner' },
-            })
-          ).ok(),
-        )
-        const page = await ctx.newPage()
-        page.setDefaultTimeout(10000)
-        await page.goto(f.base + '/' + hash)
-        return page
-      }),
-    )
+    const pages = []
+    for (const ctx of contexts) {
+      assert.ok(
+        (
+          await ctx.request.post(f.base + '/api/session/login', {
+            data: { password: 'synthetic owner' },
+          })
+        ).ok(),
+      )
+      const page = await ctx.newPage()
+      page.setDefaultTimeout(10000)
+      await page.goto(f.base + '/' + hash, { waitUntil: 'domcontentloaded', timeout: 30000 })
+      await page
+        .getByRole('region', { name: '扩展运行许可', exact: true })
+        .waitFor({ timeout: 30000 })
+      pages.push(page)
+    }
     const panels = pages.map((p) => p.getByRole('region', { name: '扩展运行许可', exact: true }))
     const [desktop, narrow] = panels
     await narrow
@@ -156,7 +158,7 @@ test(
       .getByRole('status')
       .filter({ hasText: /^未允许准备或运行$/ })
       .waitFor()
-    await pages[0].reload()
+    await pages[0].reload({ waitUntil: 'domcontentloaded', timeout: 30000 })
     await desktop.getByRole('button', { name: '核对原程序许可请求' }).click()
     await desktop
       .getByRole('status')

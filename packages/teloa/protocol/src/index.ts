@@ -427,6 +427,7 @@ export {
   extensionPermissionRequest,
   type ExtensionPermission,
   type ExtensionPermissionRequest,
+  type ExtensionHostObservation,
   type ExtensionHostStatus,
   type ExtensionHostSelection,
   type TeamExtension,

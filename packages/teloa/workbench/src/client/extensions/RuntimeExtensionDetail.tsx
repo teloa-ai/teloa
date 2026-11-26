@@ -6,6 +6,16 @@ import { ExtensionPermissionPanel } from './ExtensionPermissionPanel.tsx'
 import css from './TeamCapabilitiesPage.module.css'
 import list from './RealSkillInstallations.module.css'
 
+export const extensionRuntimeLabel: Record<TeamExtensionDetail['runtime'], string> = {
+  absent: 'market.presentation.status.notInstalled',
+  stopped: 'extension.inactive',
+  running: 'extension.running',
+  partial: 'extension.partial',
+  failed: 'extension.failed',
+  transitioning: 'extension.loading',
+  unverified: 'extension.unverified',
+}
+
 function ExtensionFile({
   item,
   edit,
@@ -164,7 +174,7 @@ export function RuntimeExtensionDetail({
           )}
         </dd>
         <dt>{t('extension.field.runtime')}</dt>
-        <dd>{t('extension.unverified')}</dd>
+        <dd>{t(extensionRuntimeLabel[item.runtime])}</dd>
       </dl>
       {manage && <a href={manage}>{t('extension.team.manage')}</a>}
       <ExtensionFile
@@ -180,7 +190,9 @@ export function RuntimeExtensionDetail({
         edit={!manage}
         reload={reload}
       />
-      <p className={css.registeredNotice}>{t('extension.team.requireObservation')}</p>
+      {item.runtime === 'unverified' && (
+        <p className={css.registeredNotice}>{t('extension.team.requireObservation')}</p>
+      )}
       <details className={css.technical}>
         <summary>{t('extension.team.versions')}</summary>
         <p>

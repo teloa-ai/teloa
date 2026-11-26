@@ -12,6 +12,7 @@ import { contentDigest } from '@teloa/protocol/node'
 import { publishResourceArtifact, readBinaryUpload, resourceFileState } from '../files/index.ts'
 import { HttpError } from '../http/index.ts'
 import { installedExtension, selectExtensions, type ExtensionRow } from './installations.ts'
+import { extensionObservations } from './observations.ts'
 import {
   extensionPermission,
   mountExtensionPermissions,
@@ -19,7 +20,7 @@ import {
 } from './permissions.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 
-function view(row: ExtensionRow, ctx: Context): TeamExtension {
+function view(row: ExtensionRow, ctx: Context, runtime: TeamExtension['runtime']): TeamExtension {
   return {
     id: row.id,
     team: { id: row.team_id, name: row.team_name },
@@ -37,8 +38,7 @@ function view(row: ExtensionRow, ctx: Context): TeamExtension {
       nodeId: row.node_id,
       status: !row.node_id ? 'unpaired' : ctx.nodes?.online(row.node_id) ? 'online' : 'offline',
     },
-    // Neither team adoption nor an authenticated live socket proves that DSH loaded this artifact.
-    runtime: 'unverified',
+    runtime,
   }
 }
 
@@ -47,13 +47,7 @@ async function ownerOf(ctx: Context, request: IncomingMessage, url: URL) {
   if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_session_required')
   return owner
 }
-async function detail(
-  c: PoolClient,
-  ctx: Context,
-  owner: TeamScope,
-  team: string,
-  id: string,
-): Promise<TeamExtensionDetail> {
+async function detail(c: PoolClient, ctx: Context, owner: TeamScope, team: string, id: string) {
   const row = await installedExtension(c, owner, team, id)
   const ref = { source: row.source, kind: 'extension', key: row.resource_key, version: row.version }
   const usedBy = (
@@ -68,7 +62,7 @@ async function detail(
     )
   ).rows
   return {
-    ...view(row, ctx),
+    row,
     versionId: row.version_id,
     permission: await extensionPermission(c, owner, row),
     file: await resourceFileState(ctx, row.file),
@@ -89,6 +83,7 @@ function bindExtensionPermission(ctx: Context) {
 declare module 'cordis' {
   interface Context {
     assertExtensionPermission: ReturnType<typeof bindExtensionPermission>
+    observeExtensionHost: ReturnType<typeof extensionObservations>['register']
   }
 }
 
@@ -103,6 +98,21 @@ export const extensionsPlugin = {
   apply(ctx: Context) {
     const assertPermission = bindExtensionPermission(ctx)
     ctx.set('assertExtensionPermission', assertPermission)
+    const observations = extensionObservations(ctx, assertPermission)
+    ctx.set('observeExtensionHost', observations.register)
+    async function present(owner: TeamScope, row: ExtensionRow) {
+      return view(row, ctx, await observations.read(owner, row))
+    }
+    async function readDetail(
+      owner: TeamScope,
+      team: string,
+      id: string,
+    ): Promise<TeamExtensionDetail> {
+      const { row, ...fields } = await ctx.database.transaction((c) =>
+        detail(c, ctx, owner, team, id),
+      )
+      return { ...(await present(owner, row)), ...fields }
+    }
     mountExtensionPermissions(ctx, ownerOf, assertPermission)
     const artifact = '/api/teams/:team/extensions/:id/versions/:version/artifacts/:digest'
     async function fixed(
@@ -129,7 +139,7 @@ export const extensionsPlugin = {
           await fixed(c, owner, params, true)
         },
       )
-      return ctx.database.transaction((c) => detail(c, ctx, owner, params.team!, params.id!))
+      return readDetail(owner, params.team!, params.id!)
     })
     ctx.http.route(ctx, 'GET', artifact, async ({ request, response, params, url }) => {
       const owner = await ownerOf(ctx, request, url)
@@ -154,16 +164,17 @@ export const extensionsPlugin = {
         after = url.searchParams.get('after')
       if (after !== null && !z.uuid().safeParse(after).success)
         throw new HttpError(400, 'invalid_cursor')
-      return ctx.database.transaction(async (c) => {
+      const rows = await ctx.database.transaction(async (c) => {
         if (team !== null) await requireFormalTeam(c, owner, team)
         const { rows } = await c.query<ExtensionRow>(
           selectExtensions +
             ' AND ($3::text IS NULL OR t.id::text=$3) AND ($4::uuid IS NULL OR r.id>$4) ORDER BY r.id LIMIT 51',
           [owner.workspace.id, owner.userId, team, after],
         )
-        const items = rows.slice(0, 50).map((row) => view(row, ctx))
-        return { items, next: rows.length > 50 ? items[49]!.id : null }
+        return rows
       })
+      const items = await Promise.all(rows.slice(0, 50).map((row) => present(owner, row)))
+      return { items, next: rows.length > 50 ? items[49]!.id : null }
     })
     ctx.http.route(
       ctx,
@@ -171,7 +182,7 @@ export const extensionsPlugin = {
       '/api/teams/:team/extensions/:id',
       async ({ request, params, url }) => {
         const owner = await ownerOf(ctx, request, url)
-        return ctx.database.transaction((c) => detail(c, ctx, owner, params.team!, params.id!))
+        return readDetail(owner, params.team!, params.id!)
       },
     )
   },

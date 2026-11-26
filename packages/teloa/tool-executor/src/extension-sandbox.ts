@@ -5,6 +5,7 @@ import {
   extensionArtifactMaxBytes,
   extensionHostSelection,
   extensionHostStatus,
+  type ExtensionHostObservation,
   type ExtensionHostSelection,
   type ExtensionHostStatus,
 } from '@teloa/protocol'
@@ -219,49 +220,63 @@ export async function openExtensionSandbox(
     timer.unref()
     let tail = Promise.resolve(),
       closing: Promise<void> | undefined
+    const changes = new EventTarget()
+    const closingObservation = new AbortController()
+    function request(op: Command): Promise<HostReply> {
+      if (
+        signal.aborted ||
+        closing ||
+        cleanup ||
+        !['install', 'enable', 'disable', 'status'].includes(op)
+      )
+        return Promise.reject(unavailable())
+      const result = tail
+        .then(async () => {
+          if (op === 'enable') needsRunGrant = true
+          await authorize()
+          const raw = await send(op)
+          if (raw.error && !raw.status) throw unavailable()
+          const fresh = extensionHostStatus.parse(raw.status)
+          const outcome: HostReply = { status: fresh }
+          if (typeof raw.application === 'string' && applications.includes(raw.application))
+            outcome.application = raw.application
+          if (typeof raw.restartReason === 'string' && restartReasons.includes(raw.restartReason))
+            outcome.restartReason = raw.restartReason
+          if (raw.error)
+            outcome.error =
+              typeof raw.error === 'string' && managementErrors.includes(raw.error)
+                ? raw.error
+                : 'operation-error'
+          if (!needsRunGrant && (fresh.selected || fresh.active)) throw unavailable()
+          await authorize()
+          if (op !== 'status') changes.dispatchEvent(new Event('change'))
+          return outcome
+        })
+        .catch(async (error) => {
+          await hardClose()
+          throw error
+        })
+      tail = result.then(
+        () => {},
+        () => {},
+      )
+      return result
+    }
+    const observation: ExtensionHostObservation = {
+      selection: target,
+      closed: AbortSignal.any([signal, closingObservation.signal]),
+      readStatus: async () => (await request('status')).status,
+      onChange(listener, until) {
+        changes.addEventListener('change', listener, { signal: until })
+      },
+    }
     return {
       containerId: id,
       initial: status,
-      request(op: Command): Promise<HostReply> {
-        if (
-          signal.aborted ||
-          closing ||
-          cleanup ||
-          !['install', 'enable', 'disable', 'status'].includes(op)
-        )
-          return Promise.reject(unavailable())
-        const result = tail
-          .then(async () => {
-            if (op === 'enable') needsRunGrant = true
-            await authorize()
-            const raw = await send(op)
-            if (raw.error && !raw.status) throw unavailable()
-            const fresh = extensionHostStatus.parse(raw.status)
-            const outcome: HostReply = { status: fresh }
-            if (typeof raw.application === 'string' && applications.includes(raw.application))
-              outcome.application = raw.application
-            if (typeof raw.restartReason === 'string' && restartReasons.includes(raw.restartReason))
-              outcome.restartReason = raw.restartReason
-            if (raw.error)
-              outcome.error =
-                typeof raw.error === 'string' && managementErrors.includes(raw.error)
-                  ? raw.error
-                  : 'operation-error'
-            if (!needsRunGrant && (fresh.selected || fresh.active)) throw unavailable()
-            await authorize()
-            return outcome
-          })
-          .catch(async (error) => {
-            await hardClose()
-            throw error
-          })
-        tail = result.then(
-          () => {},
-          () => {},
-        )
-        return result
-      },
+      observation,
+      request,
       close() {
+        closingObservation.abort()
         return (closing ??= (async () => {
           await tail
           if (!signal.aborted && !cleanup) {
