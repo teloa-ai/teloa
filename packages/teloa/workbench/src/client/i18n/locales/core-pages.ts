@@ -54,6 +54,7 @@ import { MESSAGE_FILE_ROWS } from './message-files.ts'
 import { COMPANION_ROWS } from './companion.ts'
 import { NODE_ENROLLMENT_ROWS } from './node-enrollment.ts'
 import { EXECUTION_ENVIRONMENT_ROWS } from './execution-environments.ts'
+import { EXECUTION_TEAM_ROWS } from './execution-team.ts'
 import { MEMORY_ROWS } from './memory.js'
 import { MATERIAL_EDITION_ROWS } from './material-editions.js'
 import { TEAM_EXPORT_ROWS } from './team-export.js'
@@ -2443,6 +2444,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
   ...MEMORY_ROWS,
   ...WORKSPACE_MODEL_ROWS,
   ...EXECUTION_ENVIRONMENT_ROWS,
+  ...EXECUTION_TEAM_ROWS,
   ...WORKING_FILE_ROWS,
   ...DOCUMENT_ZOOM_ROWS,
   ...IMAGE_PREVIEW_ROWS,

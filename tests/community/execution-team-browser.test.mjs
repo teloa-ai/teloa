@@ -14,7 +14,7 @@ import { answer } from './model-response.mjs'
 
 test(
   'the original employee title bar follows the live DSH checklist and keeps a finished checklist on its original reply',
-  { timeout: 100000 },
+  { timeout: 180000 },
   async (t) => {
     const f = await employeeDialogueFixture(t)
     const checked = Promise.withResolvers(),
@@ -162,5 +162,71 @@ test(
     assert.equal((await f.api('GET', '/conversations/' + other.id + suffix)).status, 404)
     assert.equal((await f.api('GET', '/api/work/tasks/' + randomUUID() + suffix)).status, 404)
     assert.equal((await f.json('GET', root + suffix)).view.tasks[0].subject, '核对两份公开样本')
+    const modelCalls = requests
+    await readInProductLanguages(browser, await page.context().storageState(), page.url())
+    assert.equal(requests, modelCalls)
   },
 )
+
+async function readInProductLanguages(browser, storageState, url) {
+  const labels = [
+    ['zh-CN', '查看本次分工', '分工清单', '回到主聊继续交办'],
+    ['zh-TW', '查看本次分工', '分工清單', '回到主對話繼續交辦'],
+    ['en', 'View this checklist', 'Task checklist', 'Continue in the main chat'],
+    ['ja', '今回の分担を見る', '分担一覧', 'メインの会話に戻って依頼する'],
+    ['ko', '이번 작업 분담 보기', '작업 분담 목록', '기본 대화로 돌아가 업무 맡기기'],
+    [
+      'vi',
+      'Xem phân công lần này',
+      'Danh sách phân công',
+      'Quay lại cuộc trò chuyện chính để giao việc',
+    ],
+    [
+      'es',
+      'Ver este reparto de tareas',
+      'Lista de tareas',
+      'Volver al chat principal para encargar trabajo',
+    ],
+    [
+      'fr',
+      'Voir cette répartition',
+      'Liste des tâches',
+      'Revenir à la conversation principale pour confier une tâche',
+    ],
+    [
+      'de',
+      'Diese Aufgabenverteilung ansehen',
+      'Aufgabenliste',
+      'Im Hauptchat weitere Aufgaben vergeben',
+    ],
+    [
+      'pt',
+      'Ver esta distribuição de tarefas',
+      'Lista de tarefas',
+      'Voltar à conversa principal para atribuir trabalho',
+    ],
+  ]
+  for (const [locale, title, tasks, back] of labels) {
+    const context = await browser.newContext({ locale, storageState })
+    try {
+      const page = await context.newPage()
+      page.setDefaultTimeout(10000)
+      await page.goto(url)
+      await page.getByRole('button', { name: title, exact: true }).click()
+      const panel = page.getByRole('dialog', { name: title, exact: true })
+      await panel.getByRole('heading', { name: tasks }).waitFor()
+      await panel.getByText('核对两份公开样本', { exact: true }).waitFor()
+      assert.ok(await panel.getByRole('button', { name: /样本校对员/ }).isDisabled(), locale)
+      await panel.getByRole('button', { name: back, exact: true }).press('Enter')
+      await panel.waitFor({ state: 'hidden' })
+      assert.ok(
+        await page
+          .locator('[data-composer-input]')
+          .evaluate((input) => input === input.ownerDocument.activeElement),
+        locale,
+      )
+    } finally {
+      await context.close()
+    }
+  }
+}
