@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-export function answer(res, model, next) {
+export function answer(res, model, next, usage) {
   const delta =
     typeof next === 'string'
       ? { role: 'assistant', content: next }
@@ -23,7 +23,11 @@ export function answer(res, model, next) {
   ])
     res.write(
       'data: ' +
-        JSON.stringify({ ...chunk, choices: [{ index: 0, delta: d, finish_reason: finish }] }) +
+        JSON.stringify({
+          ...chunk,
+          choices: [{ index: 0, delta: d, finish_reason: finish }],
+          ...(finish && usage && { usage }),
+        }) +
         '\n\n',
     )
   res.end('data: [DONE]\n\n')

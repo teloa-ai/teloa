@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import { newConversationInput } from '@teloa/protocol'
+import { newConversationInput, type AssistantMode } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { registerConversationManagement } from './management.ts'
 import { registerDialogueFolders } from './folders.ts'
 import { registerConversationDirectory } from './directory.ts'
+import { registerAssistantModes } from './assistant-modes.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 
 export { messageRange, messageSequence } from './message-range.ts'
 export { requireWritableConversation } from './management.ts'
+export { readAssistantMode } from './assistant-modes.ts'
 
 export async function requireConversation(
   client: Pick<PoolClient, 'query'>,
@@ -53,6 +55,7 @@ export const conversationsPlugin = {
     registerConversationDirectory(ctx)
     registerConversationManagement(ctx)
     registerDialogueFolders(ctx)
+    registerAssistantModes(ctx)
     ctx.http.route(ctx, 'GET', '/conversations/assistant', async ({ request }) => {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query<{ id: string }>(
@@ -82,17 +85,25 @@ export const conversationsPlugin = {
       return ctx.database.transaction(async (client) => {
         const {
           rows: [conversation],
-        } = await client.query<{ id: string }>(
-          `INSERT INTO conversations(id,owner_id,workspace_id,creation_request) VALUES($1,$2,$3,$4)
+        } = await client.query<{ id: string; initialMode: AssistantMode }>(
+          `INSERT INTO conversations(id,owner_id,workspace_id,creation_request,assistant_mode,initial_assistant_mode) VALUES($1,$2,$3,$4,$5,$5)
            ON CONFLICT(owner_id,workspace_id,creation_request) WHERE creation_request IS NOT NULL DO UPDATE SET creation_request=excluded.creation_request
-           RETURNING id`,
-          [proposed, scope.userId, scope.workspace.id, input.data.requestId ?? null],
+           RETURNING id,initial_assistant_mode AS "initialMode"`,
+          [
+            proposed,
+            scope.userId,
+            scope.workspace.id,
+            input.data.requestId ?? null,
+            input.data.assistantMode ?? 'standard',
+          ],
         )
+        if (conversation!.initialMode !== (input.data.assistantMode ?? 'standard'))
+          throw new HttpError(409, 'request_conflict')
         if (conversation!.id === proposed)
           await appendWorkbenchChange(client, scope.workspace.id, {
             kind: 'conversationDirectoryChanged',
           })
-        return conversation
+        return { id: conversation!.id }
       })
     })
     ctx.http.route(ctx, 'GET', '/conversations', async ({ request }) => {

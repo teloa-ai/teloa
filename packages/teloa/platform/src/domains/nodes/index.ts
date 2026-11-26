@@ -22,6 +22,7 @@ import {
   privateMemoryCapability,
   conversationContextCapability,
   personalModelCapability,
+  assistantCreatorCapability,
   modelAttemptsCapability,
   collectionCapability,
   mcpDiscoveryCapability,
@@ -113,6 +114,7 @@ export class NodeGateway {
   private readonly toolsEnabled = new WeakSet<WebSocket>()
   private readonly componentReports = new WeakMap<WebSocket, string | null>()
   private readonly personalModels = new WeakSet<WebSocket>()
+  private readonly creatorSockets = new WeakSet<WebSocket>()
   private readonly modelAttempts = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
   private readonly mcpDiscoverers = new WeakSet<WebSocket>()
@@ -223,6 +225,10 @@ export class NodeGateway {
   supportsPersonalModel(id: string) {
     const socket = this.socketFor(id)
     return !!socket && this.personalModels.has(socket)
+  }
+  supportsAssistantCreator(id: string) {
+    const socket = this.socketFor(id)
+    return !!socket && this.creatorSockets.has(socket)
   }
   supportsModelAttempts(id: string) {
     const socket = this.socketFor(id)
@@ -458,6 +464,11 @@ export class NodeGateway {
             ? [personalModelCapability]
             : []),
           ...(!pairing.binding.teamId &&
+          hello.capabilities.includes(assistantCreatorCapability) &&
+          hello.capabilities.includes(workspaceCapability)
+            ? [assistantCreatorCapability]
+            : []),
+          ...(!pairing.binding.teamId &&
           hello.capabilities.includes(workspaceCapability) &&
           hello.capabilities.includes(assistantReportCapability)
             ? [
@@ -574,6 +585,8 @@ export class NodeGateway {
         (listenerModel && !pairing.binding.teamId)
       )
         this.personalModels.add(socket)
+      if (negotiated.capabilities.includes(assistantCreatorCapability))
+        this.creatorSockets.add(socket)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
       if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
       if (negotiated.capabilities.includes(stopTeamWorkCapability)) this.acceptsStops.add(socket)
@@ -671,6 +684,7 @@ export class NodeGateway {
       teamActions: this.teamActions.has(socket),
       mcpActions: this.mcpActions.has(socket),
       personalModels: this.personalModels.has(socket),
+      assistantCreator: this.creatorSockets.has(socket),
       modelAttempts: this.modelAttempts.has(socket),
       workspace: this.directories.supported(socket),
       questions: this.questions.has(socket),

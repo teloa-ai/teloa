@@ -1,3 +1,5 @@
+import { PrivateConversationMode } from '../models/presets/PrivateConversationMode.tsx'
+import { presetCopy } from '../models/presets/private-presets.ts'
 import { recordReferenceParts } from '@teloa/protocol'
 import { RecordChip } from './references/RecordChip.tsx'
 import { RecordPreparation, selectedRecord } from './references/RecordPreparation.tsx'
@@ -238,7 +240,11 @@ export function ConversationPane({
     chat.error ||
     (unavailableEmployee ? 'employee_unavailable' : '') ||
     (['failed', 'cancelled', 'needs-review'].includes(chat.state) ? chat.state : '')
+  const presetText = presetCopy(locale)
   const modelProblems: Record<string, string> = {
+    assistant_mode_changed: presetText('modeChanged'),
+    assistant_mode_locked: presetText('modeLocked'),
+    node_creator_capability_required: t('place.upgrade'),
     employee_unavailable: t('employeeDialogue.unavailable'),
     employee_not_project_member: t('employeeDialogue.unavailable'),
     project_required_context_too_large: t('project.rules.tooLarge'),
@@ -472,6 +478,7 @@ export function ConversationPane({
                         !!chat.id &&
                         chat.fileDraft.ready &&
                         !chat.sending &&
+                        !chat.choosingMode &&
                         !chat.changingPlace &&
                         !!chat.place.data &&
                         (!chat.place.data.fixed || Boolean(chat.place.data.employee?.available))
@@ -525,6 +532,18 @@ export function ConversationPane({
                               place={chat.place.data}
                               request={chat.placeRequest}
                               changing={chat.updatingPlace}
+                            />
+                          )}
+                          {chat.id && !hasMessages && chat.modeState && chat.place.data && (
+                            <PrivateConversationMode
+                              key={chat.id}
+                              state={chat.modeState}
+                              available={chat.place.data.environments.some(
+                                (env) =>
+                                  env.id === chat.place.data?.environmentId && env.supportsCreator,
+                              )}
+                              busy={chat.choosingMode || chat.sending || chat.changingPlace}
+                              select={chat.chooseMode}
                             />
                           )}
                           {grant && (

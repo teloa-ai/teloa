@@ -9,7 +9,7 @@
 | 选新会话的模式 | 在组件联验中更改新会话选项，已开始的会话标记保持原值。私人侧聊不会请求预设列表或显示选择器。失效预设保留原因，原选择继续显示。                                                                                                                                                                                                                                                                                                |
 | 新建插件或预设 | 已就绪的内置创造模式加上页面提供的起草操作时可进入新草稿。自定义同名项、损坏项、运行环境不可用或缺少起草权限时，入口不能启用。该操作没有向模型发消息。                                                                                                                                                                                                                                                                        |
 
-以上交互使用注入的预设清单，两个屏宽均通过同一项[Firefox 回归](../../../../tests/community/preset-section.test.mjs)。源码清单把这些组件登记为待接入项。正式设置入口、Node 报告自身可用的预设以及真实会话的选择和恢复仍须联验。[S03 页面验收](page-acceptance/library-market-settings.md) · [A1 创造模式](../../../../docs/architecture/foundation/a1-extension-compatibility.md)
+以上组件交互使用注入的预设清单，两个屏宽均通过同一项[Firefox 回归](../../../../tests/community/preset-section.test.mjs)。私人主聊的选择器和标题标记随后已接入正式构建，实测覆盖通过真实 Node 发消息、离线阅读和重连续聊。[工作台到 Node 的实测](../../integrate-community-backend/verification/private-creator-mode.md) · [S03 页面验收](page-acceptance/library-market-settings.md)
 
 ## 固定引擎的原生会话
 

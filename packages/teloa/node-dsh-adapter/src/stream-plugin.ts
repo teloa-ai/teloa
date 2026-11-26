@@ -14,6 +14,7 @@ export function apply(
   ctx: Context,
   config: {
     allowedTools: string[]
+    creatorMode?: boolean
     questionOnly?: boolean
     modelAttempts?: boolean
     maxOutputTokens?: number
@@ -91,6 +92,17 @@ export function apply(
   }
   ctx.on('agent/created', ({ agent }) => {
     agent.ctx.tools.restrict({ allow: config.allowedTools })
+    if (config.creatorMode) {
+      // The preset registers scoped tools as well as ordinary host tools. Apply the Node grant at both interfaces.
+      const allowed = new Set(config.allowedTools)
+      agent.ctx.tools.guard((execution) =>
+        allowed.has(execution.name) ? undefined : 'tool_not_enabled',
+      )
+      agent.ctx.on('system-prompt/assemble', async (_input, _context, next) => {
+        const prompt = await next()
+        return { ...prompt, tools: prompt.tools.filter((tool) => allowed.has(tool.name)) }
+      })
+    }
     return undefined
   })
   // DSH keeps provisional text off its durable JSONL. Project that native feed on a private pipe.

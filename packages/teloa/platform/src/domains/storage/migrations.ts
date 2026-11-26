@@ -1050,6 +1050,9 @@ const migrations = [
    );`,
   `CREATE INDEX business_rule_latest_fact ON business_source_facts(rule_id,position DESC)
      INCLUDE (observed_at) WHERE rule_id IS NOT NULL;`,
+  `ALTER TABLE conversations ADD COLUMN assistant_mode text NOT NULL DEFAULT 'standard' CHECK (assistant_mode IN ('standard','creator')),
+     ADD COLUMN initial_assistant_mode text NOT NULL DEFAULT 'standard' CHECK (initial_assistant_mode IN ('standard','creator')),
+     ADD COLUMN assistant_mode_revision integer NOT NULL DEFAULT 0 CHECK (assistant_mode_revision>=0);`,
 ]
 
 export const businessSchemaVersion = migrations.length

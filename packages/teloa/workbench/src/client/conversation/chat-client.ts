@@ -8,6 +8,8 @@ import type {
   ToolIdentity,
   ConversationStopTarget,
   ConversationStopReceipt,
+  AssistantMode,
+  AssistantModeState,
 } from '@teloa/protocol'
 import { teamRequest, TeamRequestError as ApiError } from '../teams-client.ts'
 import { submitAssistantText } from './submit-text.ts'
@@ -25,6 +27,7 @@ interface DraftRequest {
   fileRequestIds?: string[]
   fileNames?: { id: string; name: string }[]
   contextRevision?: number
+  expectedAssistantMode?: AssistantMode
 }
 interface Selection {
   id: string
@@ -76,6 +79,63 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     updating: updatingPlace,
     changing: changingPlace,
   } = useConversationPlace(id, scope)
+  const [modeReceipt, setModeReceipt] = useState<{
+    id: string
+    scope: string
+    state: AssistantModeState
+  }>()
+  const [modeWrite, setModeWrite] = useState<string>()
+  const modeWriteRef = useRef<string | undefined>(undefined)
+  const publishedMode = place.data?.assistantMode
+  const modeState =
+    publishedMode &&
+    modeReceipt &&
+    modeReceipt.id === id &&
+    modeReceipt.scope === scope &&
+    modeReceipt.state.revision > publishedMode.revision
+      ? { ...modeReceipt.state, locked: publishedMode.locked || modeReceipt.state.locked }
+      : publishedMode
+  async function chooseMode(mode: AssistantMode) {
+    const current = row.current
+    if (!current || !modeState || modeState.locked || modeWriteRef.current === current.id)
+      return 'assistant_mode_locked'
+    modeWriteRef.current = current.id
+    setModeWrite(current.id)
+    try {
+      const state = await teamRequest<AssistantModeState>(
+        '/conversations/' + current.id + '/assistant-mode',
+        'PUT',
+        { mode, expectedRevision: modeState.revision },
+      )
+      if (row.current === current) {
+        // An unlocked receipt proves this conversation has accepted no message yet.
+        if (
+          !state.locked &&
+          state.mode !== modeState.mode &&
+          pending.current?.expectedAssistantMode &&
+          pending.current.expectedAssistantMode !== state.mode
+        ) {
+          pending.current = undefined
+          try {
+            sessionStorage.removeItem(key(current.id))
+          } catch {
+            /* The draft stays available in this tab. */
+          }
+        }
+        setModeReceipt({ id: current.id, scope, state })
+        refreshPlace()
+      }
+      return undefined
+    } catch (err) {
+      if (row.current === current) refreshPlace()
+      return err instanceof ApiError ? err.message : 'request_status_unknown'
+    } finally {
+      if (modeWriteRef.current === current.id) {
+        modeWriteRef.current = undefined
+        setModeWrite(undefined)
+      }
+    }
+  }
   const [executionReason, setExecutionReason] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [attention, setAttention] = useState(0)
@@ -411,8 +471,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         void refreshWork().catch(fail)
       if (entry.kind === 'conversationDirectoryChanged') {
         refreshDirectory((n) => n + 1)
-        if (entry.editedConversationId === row.current?.id && entry.editedConversationId)
+        if (entry.editedConversationId === row.current?.id && entry.editedConversationId) {
           void refresh()
+          refreshPlace()
+        }
       }
       if (entry.kind === 'modelSettingsChanged') {
         setSuggestion(undefined)
@@ -523,6 +585,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       !current ||
       (!text && !fileRequestIds.length) ||
       !messageFiles.fileDraft.ready ||
+      modeWriteRef.current === current.id ||
       changingPlace ||
       sending ||
       archived
@@ -558,6 +621,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
                 }
               : {}),
             ...(grantId ? { grantId } : {}),
+            ...(!grantId && modeState && { expectedAssistantMode: modeState.mode }),
             ...(place.data ? { contextRevision: place.data.revision } : {}),
           }
     pending.current = input
@@ -584,6 +648,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         await submitAssistantText(current.id, {
           ...(tickets.length ? { attachments: tickets } : {}),
           requestId: input.requestId,
+          ...(input.expectedAssistantMode && {
+            expectedAssistantMode: input.expectedAssistantMode,
+          }),
           text,
           ...(input.contextRevision !== undefined
             ? { contextRevision: input.contextRevision }
@@ -596,7 +663,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       return true
     } catch (reason) {
       if (row.current === current) {
-        if (reason instanceof ApiError && reason.message === 'context_revision_changed') {
+        if (
+          reason instanceof ApiError &&
+          ['context_revision_changed', 'assistant_mode_changed'].includes(reason.message)
+        ) {
           pending.current = undefined
           try {
             sessionStorage.removeItem(key(current.id))
@@ -629,6 +699,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     fileRevision,
     place,
     placeRequest,
+    modeState,
+    choosingMode: Boolean(id && modeWrite === id),
+    chooseMode,
     updatingPlace,
     refreshPlace,
     changingPlace,

@@ -2,6 +2,7 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
   conversationManagementChange,
+  type AssistantMode,
   type ConversationManagementChange,
   type ConversationPresentation,
 } from '@teloa/protocol'
@@ -15,12 +16,13 @@ const fields =
 
 /** Hold the conversation row through admission so archiving and a new turn have one order. */
 export async function requireWritableConversation(c: PoolClient, id: string) {
-  const row = await c.query<{ archived: boolean }>(
-    'SELECT archived_at IS NOT NULL AS archived FROM conversations WHERE id=$1 FOR SHARE',
+  const row = await c.query<{ archived: boolean; mode: AssistantMode }>(
+    'SELECT archived_at IS NOT NULL AS archived, assistant_mode AS mode FROM conversations WHERE id=$1 FOR SHARE',
     [id],
   )
   if (!row.rowCount) throw new HttpError(404, 'conversation_not_found')
   if (row.rows[0]!.archived) throw new HttpError(409, 'conversation_archived')
+  return row.rows[0]!.mode
 }
 
 async function manage(

@@ -81,8 +81,8 @@
     "conversation/HomeComposerContext.tsx",
     "conversation/use-place-request.ts",
     "environments/DeviceLocations.tsx",
-    { "sourceOnly": "models/presets/AgentPresetSeat.tsx" },
-    { "sourceOnly": "models/presets/AgentPresetLabel.tsx" }
+    "models/presets/AgentPresetSeat.tsx",
+    "models/presets/AgentPresetLabel.tsx"
   ],
   "C05": [
     "files/FilePanels.tsx",

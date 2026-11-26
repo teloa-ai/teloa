@@ -1,6 +1,8 @@
 /** The runtime adapter receives only the previously bound conversation and the current turn. */
 export interface ChatTurn {
   workspace?: string
+  /** Product mode established for a private assistant conversation when it opens. */
+  assistantMode?: 'creator'
   environmentTools?: readonly ('read-files' | 'edit-files' | 'shell')[]
   backoff?: import('../models/index.ts').ModelBackoff
   onModelAttempt?: (attempt: import('./model-attempts.ts').ModelAttempt) => void
@@ -42,6 +44,7 @@ export interface ChatTurn {
 export type QuestionTurn = Omit<
   ChatTurn,
   | 'workspace'
+  | 'assistantMode'
   | 'environmentTools'
   | 'nativeSessionId'
   | 'materials'
@@ -52,5 +55,6 @@ export type QuestionTurn = Omit<
 >
 export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   components?: import('../workbench/components.ts').RuntimeComponents
+  creatorMode?: true
   answerQuestion?: (turn: QuestionTurn) => Promise<string>
 }

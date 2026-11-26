@@ -50,10 +50,12 @@ export interface EnvironmentChoice {
   id: string
   nodeId: string
   online: boolean
+  supportsCreator?: true
   available: boolean
   profile: EnvironmentProfile | null
 }
 export interface ConversationPlace {
+  assistantMode?: import('./conversation-directory.ts').AssistantModeState
   canAssignFromMessage?: boolean
   employee?: import('./employee-dialogues.ts').DialogueEmployee
   revision: number

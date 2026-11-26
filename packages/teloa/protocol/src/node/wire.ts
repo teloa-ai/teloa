@@ -36,6 +36,7 @@ export const conversationAttachmentsCapability = 'conversation-attachments-v1'
 export const chatCapability = 'assistant-chat'
 export const questionCapability = 'private-question-v1'
 export const questionModelCapability = 'private-question-model-v1'
+export const assistantCreatorCapability = 'assistant-creator-v1'
 export const modelAttemptsCapability = 'model-attempts-v1'
 export const componentReportCapability = 'component-report-v1'
 export const engineSessionId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/u)
@@ -103,6 +104,7 @@ const command = z.strictObject({
   action: z.discriminatedUnion('kind', [
     z.strictObject({
       kind: z.literal('start'),
+      assistantMode: z.literal('creator').optional(),
       conversationId: id,
       inputMessageId: id,
       replyMessageId: id,
@@ -130,6 +132,7 @@ const command = z.strictObject({
     }),
     z.strictObject({
       kind: z.literal('startWithFile'),
+      assistantMode: z.literal('creator').optional(),
       conversationId: id,
       inputMessageId: id,
       replyMessageId: id,

@@ -67,6 +67,7 @@ export const conversationMessagingPlugin = {
       )
       if (references.length > 32) throw new HttpError(422, 'too_many_record_references')
       if (employee.rowCount) {
+        if (parsed.data.expectedAssistantMode) throw new HttpError(422, 'employee_mode_fixed')
         if (references.length) throw new HttpError(409, 'record_conversation_team_changed')
         return startEmployeeDialogue(ctx, scope, params.id!, parsed.data)
       }
@@ -79,7 +80,7 @@ export const conversationMessagingPlugin = {
         text,
         environmentId ?? null,
         contextRevision ?? null,
-        async (client, modelId) => {
+        async (client, modelId, mode) => {
           const context = await selection(client, scope, params.id!)
           for (const ref of references)
             await checkConversationRecord(client, scope, context.teamId, ref)
@@ -92,6 +93,8 @@ export const conversationMessagingPlugin = {
             environmentId ?? context.environmentId,
           )
           if (!nodes.online(target.nodeId)) throw new HttpError(503, 'node_offline')
+          if (mode === 'creator' && !nodes.supportsAssistantCreator(target.nodeId))
+            throw new HttpError(409, 'node_creator_capability_required')
           if (attachments?.length && !nodes.supportsConversationAttachments(target.nodeId))
             throw new HttpError(409, 'node_attachment_capability_required')
           if (modelId && !nodes.supportsPersonalModel(target.nodeId))
@@ -111,6 +114,7 @@ export const conversationMessagingPlugin = {
         (id) => nodes.supportsModelAttempts(id),
         undefined,
         attachments,
+        parsed.data.expectedAssistantMode,
       )
       await nodes.dispatch(run.nodeId, run.executionId)
       return run

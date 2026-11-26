@@ -80,6 +80,7 @@ import { observeRunModel, readPersonalModel } from './model.ts'
 import {
   conversationContextCapability,
   personalModelCapability,
+  assistantCreatorCapability,
   privateMemoryCapability,
 } from '@teloa/protocol/node'
 import { teamApplicationDriver } from './work-action.ts'
@@ -134,6 +135,7 @@ export class TeloaNode {
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
   private readonly questionSockets = new WeakSet<WebSocket>()
+  private readonly creatorSockets = new WeakSet<WebSocket>()
   private withConversationHistory = false
   private readonly privateInputs: NodePrivateInputs
   private privateMemoryChannel: PrivateInputChannel | undefined
@@ -257,6 +259,9 @@ export class TeloaNode {
           : []),
         modelAttemptsCapability,
         componentReportCapability,
+        ...(this.runChat.creatorMode && this.workspace && !this.pairing.binding.teamId
+          ? [assistantCreatorCapability]
+          : []),
         ...(fileOrigin && !this.pairing.binding.teamId
           ? [
               privateMemoryCapability,
@@ -336,6 +341,8 @@ export class TeloaNode {
         challenge.capabilities.includes(mcpDiscoveryCapability) ? fileOrigin : undefined,
       )
       if (challenge.capabilities.includes(questionCapability)) this.questionSockets.add(socket)
+      if (challenge.capabilities.includes(assistantCreatorCapability))
+        this.creatorSockets.add(socket)
       this.privateInputs.attach(challenge.capabilities.includes(listenerAssignedWorkCapability))
       const listenerContext = challenge.capabilities.includes(listenerContextCapability)
       this.modelChannel = challenge.capabilities.includes(listenerModelCapability)
@@ -589,6 +596,16 @@ export class TeloaNode {
       this.replay(frame.executionId, frame.through)
     } else if (frame.type === 'command') {
       if (
+        'assistantMode' in frame.action &&
+        frame.action.assistantMode &&
+        (binding.teamId ||
+          frame.questionOnly ||
+          !frame.place ||
+          !this.active ||
+          !this.creatorSockets.has(this.active))
+      )
+        throw new ControlError('assistant_mode_not_negotiated')
+      if (
         frame.attachments &&
         (!this.active ||
           !this.attachmentSockets.has(this.active) ||
@@ -739,6 +756,7 @@ export class TeloaNode {
         ) {
           await this.start(command, {
             kind: 'start',
+            ...(input.assistantMode && { assistantMode: input.assistantMode }),
             conversationId: input.conversationId,
             inputMessageId: input.inputMessageId,
             replyMessageId: input.replyMessageId,
@@ -826,7 +844,10 @@ export class TeloaNode {
     input: Extract<ExecutionCommand['action'], { kind: 'start' | 'employeeDialogue' }>,
     signal: AbortSignal,
   ): Promise<
-    Pick<ChatTurn, 'text' | 'model' | 'materials' | 'environmentTools' | 'nativeSessionId'> & {
+    Pick<
+      ChatTurn,
+      'text' | 'model' | 'materials' | 'environmentTools' | 'nativeSessionId' | 'assistantMode'
+    > & {
       sources?: string[]
     }
   > {
@@ -852,6 +873,7 @@ export class TeloaNode {
           )
         : null
     const sources = [
+      ...(input.assistantMode ? ['assistant-mode:' + input.assistantMode] : []),
       ...(memory?.sourceKeys ?? []),
       ...(memory?.history
         ? [
@@ -885,6 +907,7 @@ export class TeloaNode {
             nativeSessionId ? undefined : memory?.history?.messages,
           ),
       ...(nativeSessionId ? { nativeSessionId } : {}),
+      ...(input.assistantMode ? { assistantMode: input.assistantMode } : {}),
       ...(model ? { model } : {}),
       ...(!command.questionOnly ? { sources } : {}),
       ...(!command.questionOnly && !this.pairing.binding.teamId && command.place

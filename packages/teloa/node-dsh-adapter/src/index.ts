@@ -35,17 +35,21 @@ async function lines(stream: Readable, handle: (value: Record<string, unknown>) 
 
 /** One headless process owns one native turn. The Node persists its emitted session id. */
 export function createDshDriver(options: DshOptions): ChatDriver {
-  const run: ChatDriver = (turn) => runDshTurn(options, turn, false)
   const require = createRequire(import.meta.url)
   const component = ({ name, version }: { name: string; version: string }) =>
     installedComponent.parse({ name, version })
   const adapter = component(require('../package.json'))
   let engine = null
+  let creatorPatch: string | undefined
   try {
     engine = component(require('@deepseek-ai/dsh/package.json'))
+    const engineRequire = createRequire(require.resolve('@deepseek-ai/dsh/package.json'))
+    creatorPatch = engineRequire.resolve('@deepseek-ai/dsh-web-app/presets/cordis.patch.yml')
   } catch {
-    // The Node can still report the adapter when it cannot identify the installed engine.
+    // Ordinary sessions and component reports are independent of the optional shipped composition.
   }
+  const run: ChatDriver = (turn) => runDshTurn(options, turn, false, creatorPatch)
+  if (creatorPatch) run.creatorMode = true
   run.components = { adapter, engine }
   run.answerQuestion = async (turn) => {
     if (
@@ -55,6 +59,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       'readSkill' in turn ||
       'environmentTools' in turn ||
       'sharedFiles' in turn ||
+      'assistantMode' in turn ||
       'nativeSessionId' in turn ||
       'workspace' in turn
     )
@@ -74,8 +79,15 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   }
   return run
 }
-async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean) {
+async function runDshTurn(
+  options: DshOptions,
+  turn: ChatTurn,
+  question: boolean,
+  creatorPatch?: string,
+) {
   turn.signal.throwIfAborted()
+  const creator = turn.assistantMode === 'creator'
+  if (creator && (!creatorPatch || question)) throw Error('creator_mode_unavailable')
   const workspace = await realpath(turn.workspace ?? options.workspace).catch(() => null)
   if (!workspace || (turn.workspace && workspace !== turn.workspace))
     throw new Error('directory_unavailable')
@@ -123,6 +135,31 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
       JSON.stringify([
         // The platform owns auxiliary title generation and its accounting (B6-D06).
         { id: 'session-title-llm', disabled: true },
+        ...(creator
+          ? [
+              { id: 'headless-runner', disabled: true },
+              {
+                insert: [
+                  {
+                    id: 'agent-preset-registry',
+                    name: '@deepseek-ai/dsh-agent-preset-registry',
+                    config: { default: 'cordis' },
+                  },
+                  {
+                    id: 'subagent-model-selection-settings',
+                    name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings',
+                  },
+                  { id: 'cordis-host-runner', name: '@deepseek-ai/dsh-cordis-host-runner' },
+                  { id: 'cordis-inspect-providers', name: '@deepseek-ai/dsh-tool-cordis/host' },
+                  {
+                    id: 'teloa-creator-runner',
+                    name: fileURLToPath(new URL('./creator-runner.js', import.meta.url)),
+                    config: { resumeSessionId: turn.nativeSessionId },
+                  },
+                ],
+              },
+            ]
+          : []),
         ...(question ? [{ id: 'working-directory', disabled: true }] : []),
         ...(!custom ? [{ id: 'llm-deepseek', config: { retryPolicy } }] : []),
         ...(custom
@@ -162,9 +199,11 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
               name: fileURLToPath(new URL('./stream-plugin.js', import.meta.url)),
               config: {
                 ...(question ? { questionOnly: true } : {}),
+                ...(creator ? { creatorMode: true } : {}),
                 allowedTools: [
                   ...(options.allowedTools ?? []),
                   ...nativeTools,
+                  ...(creator ? ['cordis_inspect_list', 'cordis_inspect_query', 'skill'] : []),
                   ...(scopedFileReads ? ['read', 'read_image'] : []),
                   ...(turn.recordChanges ? recordChangeToolNames : []),
                   ...(turn.recordEntry ? recordEntryToolNames : []),
@@ -172,7 +211,9 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
                   ...(turn.readSkill ? [skillToolName] : []),
                 ],
                 ...(scopedFileReads ? { sharedReadPaths: scopedFileReads } : {}),
-                ...(turn.onModelAttempt ? { modelAttempts: true } : {}),
+                ...(turn.onModelAttempt || (creator && turn.onUsage)
+                  ? { modelAttempts: true }
+                  : {}),
                 ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
                 ...(turn.recordChanges ? { recordChanges: true } : {}),
                 ...(turn.recordEntry ? { recordEntry: true } : {}),
@@ -186,7 +227,9 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
       { mode: 0o600 },
     )
     const bin = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh/lib/bin.js'))
-    const args = [bin, '--profile', 'headless', '--patch', patch, '--json']
+    const args = [bin, '--profile', 'headless', '--patch', patch]
+    if (creator && creatorPatch) args.push('--patch', creatorPatch)
+    args.push('--json')
     if (turn.nativeSessionId) args.push('--session-id', turn.nativeSessionId)
     args.push('-')
     const child = spawn(process.execPath, args, {
@@ -246,6 +289,17 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
     let sawStep = false,
       completeUsage = true
     const used: TurnUsage = { input: 0, output: 0 }
+    function addUsage(measurement: TurnUsage | null) {
+      sawStep = true
+      if (!measurement) {
+        completeUsage = false
+        return
+      }
+      used.input += measurement.input
+      used.output += measurement.output
+      if (measurement.cacheRead) used.cacheRead = (used.cacheRead ?? 0) + measurement.cacheRead
+      if (measurement.cacheWrite) used.cacheWrite = (used.cacheWrite ?? 0) + measurement.cacheWrite
+    }
     const waiting: Fragment[] = []
     let waitingSize = 0
     let sawStderr = false
@@ -273,23 +327,16 @@ async function runDshTurn(options: DshOptions, turn: ChatTurn, question: boolean
               if (part.sessionId === root) turn.onText(part.text, part.reset)
             waiting.length = 0
           } else if (value.type === 'status' && value.phase === 'step_end') {
-            sawStep = true
-            const measurement = measuredUsage(value.usage)
-            if (measurement) {
-              used.input += measurement.input
-              used.output += measurement.output
-              if (measurement.cacheRead)
-                used.cacheRead = (used.cacheRead ?? 0) + measurement.cacheRead
-              if (measurement.cacheWrite)
-                used.cacheWrite = (used.cacheWrite ?? 0) + measurement.cacheWrite
-            } else completeUsage = false
+            addUsage(measuredUsage(value.usage))
           } else if (value.type === 'final' && typeof value.text === 'string')
             finalText = value.text
           else if (value.type === 'error') reportedError = true
         }),
         lines(child.stdio[3] as Readable, (value) => {
           if ('attempt' in value) {
-            turn.onModelAttempt?.(modelAttempt.parse(value.attempt))
+            const attempt = modelAttempt.parse(value.attempt)
+            if (creator && attempt.phase === 'finished') addUsage(attempt.usage)
+            turn.onModelAttempt?.(attempt)
             return
           }
           if (

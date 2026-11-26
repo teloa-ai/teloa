@@ -2,7 +2,7 @@
 
 [A1 执行引擎](a1-execution-engine.md) · [接入现状与依据](a1-dsh-integration-baseline.md) · [决议索引](../decisions.md)
 
-状态：方向已确认（A1-D02，2026-11-16），尚未实施本轮重构。扩展隔离见 [A5 专题](a5-extension-isolation.md)。扩展的管理和打开位置已在 [D1](../entrypoints/d1-web-workbench.md#扩展入口d1-d02) 确定，具体界面布局和兼容清单随功能设计。
+方向已于 2026-11-16 确认（A1-D02）。私人助手创造模式已有[真实会话与执行验证](../../../openspec/changes/integrate-community-backend/verification/private-creator-mode.md)。扩展隔离见 [A5 专题](a5-extension-isolation.md)，管理和打开位置见 [D1](../entrypoints/d1-web-workbench.md#扩展入口d1-d02)。
 
 ## 本轮节点架构的讨论范围
 

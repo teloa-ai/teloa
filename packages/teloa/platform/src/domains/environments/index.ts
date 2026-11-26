@@ -1,4 +1,5 @@
 import type { Context } from 'cordis'
+import { readAssistantMode } from '../conversations/index.ts'
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import {
@@ -51,6 +52,9 @@ export class ConversationPlaces {
       nodeId: n.nodeId,
       available: !n.revoked,
       online: !n.revoked && this.ctx.nodes.online(n.nodeId),
+      ...(!stored.fixed &&
+        !n.revoked &&
+        this.ctx.nodes.supportsAssistantCreator(n.nodeId) && { supportsCreator: true as const }),
       profile: n.profile,
     }))
     const environmentId = stored.environmentId ?? nodes.rows[0]?.id ?? null
@@ -61,6 +65,10 @@ export class ConversationPlaces {
     )
     return {
       ...stored,
+      ...(!stored.fixed &&
+        stored.canAssignFromMessage && {
+          assistantMode: await readAssistantMode(client, owner, conversation),
+        }),
       environmentId,
       directory: environmentId
         ? ((await directoryFor(client, conversation, environmentId)) ??

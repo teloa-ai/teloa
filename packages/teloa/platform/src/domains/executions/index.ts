@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
+import type { AssistantMode } from '@teloa/protocol'
 import {
   ControlError,
   encodeControl,
@@ -45,6 +46,7 @@ type ConversationPolicy = {
     }
 )
 interface PeerCapabilities {
+  assistantCreator: boolean
   operations: boolean
   teamWork: boolean
   assistantReports: boolean
@@ -135,10 +137,12 @@ export class Executions {
     resolve: (
       client: PoolClient,
       modelId: string | null,
+      mode: AssistantMode,
     ) => Promise<{ target: Binding; place: ExecutionPlace | undefined }>,
     acceptsPolicy: (nodeId: string) => boolean,
     policy?: ConversationPolicy,
     attachments: string[] = [],
+    expectedMode?: AssistantMode,
   ) {
     return this.db.transaction(async (client) => {
       if (policy) await policy.authorize(client)
@@ -147,14 +151,16 @@ export class Executions {
         conversationId + ':' + requestId,
       ])
       const prior = (
-        await client.query<RunRow & { body: string }>(
-          `SELECT e.*,m.body FROM executions e JOIN conversation_messages m ON m.id=e.input_id WHERE e.conversation_id=$1 AND e.request_id=$2`,
+        await client.query<RunRow & { body: string; mode: AssistantMode }>(
+          `SELECT e.*,m.body,c.assistant_mode AS mode FROM executions e JOIN conversation_messages m ON m.id=e.input_id
+           JOIN conversations c ON c.id=e.conversation_id WHERE e.conversation_id=$1 AND e.request_id=$2`,
           [conversationId, requestId],
         )
       ).rows[0]
       if (prior) {
         if (
           prior.task_id ||
+          (expectedMode !== undefined && expectedMode !== prior.mode) ||
           prior.body !== text ||
           prior.requested_environment !== requested ||
           prior.requested_context_revision !== requestedRevision ||
@@ -164,7 +170,10 @@ export class Executions {
           throw new HttpError(409, 'request_conflict')
         return response(prior)
       }
-      await requireWritableConversation(client, conversationId)
+      const recordedMode = await requireWritableConversation(client, conversationId)
+      const mode = policy ? 'standard' : recordedMode
+      if (expectedMode !== undefined && mode !== expectedMode)
+        throw new HttpError(409, 'assistant_mode_changed')
       const primary = policy ? null : await this.models.primary(client, scope)
       if (primary && !primary.available) throw new HttpError(409, 'execution_model_unavailable')
       const modelId = policy ? await policy.model(client) : (primary?.id ?? null)
@@ -180,7 +189,9 @@ export class Executions {
               '\n\nUser message:\n' +
               text
             : text
-      const { target, place } = await resolve(client, modelId)
+      const { target, place } = await resolve(client, modelId, mode)
+      if (mode === 'creator' && (!place || target.teamId))
+        throw new HttpError(409, 'creator_environment_required')
       const backoff = await this.models.policyForNode(client, scope, acceptsPolicy(target.nodeId))
       // Lock the real binding through admission so revocation cannot race ownership validation.
       const bound = await client.query(
@@ -218,6 +229,7 @@ export class Executions {
               }
             : {
                 kind: 'start',
+                ...(mode === 'creator' && { assistantMode: mode }),
                 conversationId,
                 inputMessageId: inputId,
                 replyMessageId: replyId,
@@ -282,6 +294,7 @@ export class Executions {
         )
         command.action = {
           kind: 'startWithFile',
+          ...(mode === 'creator' && { assistantMode: mode }),
           conversationId,
           inputMessageId: inputId,
           replyMessageId: replyId,
@@ -408,29 +421,33 @@ export class Executions {
         }
       }
       const capabilityProblem =
-        row.payload.attachments && !peer.conversationAttachments
-          ? 'node_attachment_capability_required'
-          : row.payload.action.kind === 'prepareOperation' &&
-              row.payload.action.route === 'team-mcp' &&
-              (!peer.mcpActions || !peer.teamActions)
-            ? 'team_mcp_action_node_required'
-            : row.payload.action.kind === 'employeeDialogue' && !peer.employeeDialogues
-              ? 'node_employee_dialogue_capability_required'
-              : row.payload.action.kind === 'assistantReport' && !peer.assistantReports
-                ? 'node_assistant_report_capability_required'
-                : row.payload.questionOnly && !peer.questions
-                  ? 'node_question_capability_required'
-                  : row.payload.place && !peer.workspace
-                    ? 'node_workspace_capability_required'
-                    : (run.model_account_id &&
-                          !(row.payload.action.kind === 'employeeDialogue'
-                            ? peer.employeeDialogues
-                            : row.payload.questionOnly
-                              ? peer.questionModels
-                              : peer.personalModels)) ||
-                        (row.payload.modelBackoff && !peer.modelAttempts)
-                      ? 'node_model_capability_required'
-                      : null
+        'assistantMode' in row.payload.action &&
+        row.payload.action.assistantMode &&
+        !peer.assistantCreator
+          ? 'node_creator_capability_required'
+          : row.payload.attachments && !peer.conversationAttachments
+            ? 'node_attachment_capability_required'
+            : row.payload.action.kind === 'prepareOperation' &&
+                row.payload.action.route === 'team-mcp' &&
+                (!peer.mcpActions || !peer.teamActions)
+              ? 'team_mcp_action_node_required'
+              : row.payload.action.kind === 'employeeDialogue' && !peer.employeeDialogues
+                ? 'node_employee_dialogue_capability_required'
+                : row.payload.action.kind === 'assistantReport' && !peer.assistantReports
+                  ? 'node_assistant_report_capability_required'
+                  : row.payload.questionOnly && !peer.questions
+                    ? 'node_question_capability_required'
+                    : row.payload.place && !peer.workspace
+                      ? 'node_workspace_capability_required'
+                      : (run.model_account_id &&
+                            !(row.payload.action.kind === 'employeeDialogue'
+                              ? peer.employeeDialogues
+                              : row.payload.questionOnly
+                                ? peer.questionModels
+                                : peer.personalModels)) ||
+                          (row.payload.modelBackoff && !peer.modelAttempts)
+                        ? 'node_model_capability_required'
+                        : null
       if (capabilityProblem) {
         // Keep the chosen model, directory and application transport when an older peer connects.
         if (!row.first_dispatch && run.review_reason !== capabilityProblem) {

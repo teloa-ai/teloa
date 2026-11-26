@@ -1,6 +1,20 @@
 import { z } from 'zod'
 
-export const newConversationInput = z.strictObject({ requestId: z.uuid().optional() })
+export const assistantMode = z.enum(['standard', 'creator'])
+export type AssistantMode = z.infer<typeof assistantMode>
+export const newConversationInput = z.strictObject({
+  requestId: z.uuid().optional(),
+  assistantMode: assistantMode.optional(),
+})
+export const changeAssistantMode = z.strictObject({
+  mode: assistantMode,
+  expectedRevision: z.int().nonnegative(),
+})
+export interface AssistantModeState {
+  mode: AssistantMode
+  revision: number
+  locked: boolean
+}
 export const ownerConversationTitle = z
   .string()
   .trim()

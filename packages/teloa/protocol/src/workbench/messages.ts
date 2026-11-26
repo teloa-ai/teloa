@@ -1,4 +1,5 @@
 import { maxMessageFiles } from './message-files.ts'
+import { assistantMode } from './conversation-directory.ts'
 import { z } from 'zod'
 export interface ConversationStopTarget {
   executionId: string
@@ -21,5 +22,6 @@ export const assistantMessageInput = z
       .optional(),
     environmentId: z.uuid().optional(),
     contextRevision: z.int().nonnegative().optional(),
+    expectedAssistantMode: assistantMode.optional(),
   })
   .refine((input) => input.text.length > 0 || Boolean(input.attachments?.length))

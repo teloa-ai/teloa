@@ -1,3 +1,4 @@
+import { PrivateConversationModeLabel } from '../models/presets/PrivateConversationMode.tsx'
 import { ConversationPlanClock, useConversationPlans } from './ConversationPlanCard.tsx'
 import { lazy, Suspense, useEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -149,6 +150,12 @@ export default function SignedInConversation({
           headerActions &&
           createPortal(
             <>
+              {chat.modeState &&
+                (chat.modeState.locked || chat.messages.length > 0) &&
+                (chat.modeState.mode === 'creator' ||
+                  chat.place.data?.environments.some(
+                    (env) => env.id === chat.place.data?.environmentId && env.supportsCreator,
+                  )) && <PrivateConversationModeLabel mode={chat.modeState.mode} />}
               <ConversationPlanClock key={chat.id} plans={relatedPlans.plans} />
               <OverviewEntry room={room} active={overviewActive} open={openOverview} />
               <ConversationOptions
