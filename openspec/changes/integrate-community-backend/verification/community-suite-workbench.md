@@ -51,6 +51,16 @@ Worker 成功重放 5 份 Temporal 历史。源码包、构建产物及工作台
 
 从源码包构建本机安装与容器镜像。第一次运行两个安装测试时，测试检出尚未构建，原生用例加载辅助文件时缺少协议包，Compose 用例通过。构建测试检出后，使用相同发行包重跑，2/2 通过，耗时 1 分 48 秒。断网开箱另验两个内部网络、3 条示例记录、0 条正式记录、0 个正式绑定和 0 次浏览器外部请求。[可从干净检出运行的入口](community-suite.md) · [断网开箱](../../../../tests/community/example/release.mjs)
 
+## 冻结提交 `41b1792a`
+
+在干净检出离线安装冻结依赖后执行 `pnpm test:community`，410/410 通过，用时 38 分 1 秒，跳过、取消与待办均为零。上次失败的第 139 项在这次整套运行中完成了群附件选取、粘贴、拖放、重试与分享。[附件用例](../../../../tests/community/group-files-browser.test.mjs)
+
+2026-11-26，从独立检出制作含 9 个组件的源码包，SHA-256 为 `89803daecb08139f1f863fbc97faff22baefd868882caff406777817ad633658`。对照上一份 `efde5dcd` 归档，两份均有 1,848 项。类型、权限、符号链接和文件内容逐项比较，差异限于发行清单、对话进度提示及翻译、群消息与附件的两处控件，共 5 个文件。将归档解到空目录，执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build:community-native` 均成功。[进度读取失败时的提示](../../migrate-workbench-interface/evidence/conversation-stop.md#读取进度失败时保留待核对状态) · [下载期间的群消息和撤回](../../migrate-workbench-interface/evidence/group-local-files.md#下载期间收到新消息或撤回)
+
+从这份解压目录构建平台、Node 和 Worker 镜像。以 `node tests/community/run-suite.mjs --installers --release-dir <release>` 验证本机 pnpm 和本机 Compose，2/2 通过，用时 1 分 51 秒。断网开箱另测到三个示例看板数字为 1、1、0，正式团队为 0 条记录和 0 个绑定，浏览器外部请求数为 0。[安装测试](../../../../tests/community/run-suite.mjs) · [断网首次使用](../../../../tests/community/example/release.mjs)
+
+两份运行清单的平台、Node 和工作台资源摘要分别一致。业务库版本为 126，Node 本地数据库版本为 3，Temporal Server 为 1.32.2。Worker 的 9 个 JavaScript 文件中，只有 `workflow-bundle.cjs` 的内嵌调试映射有差异。去掉各自的一条映射后，两份工作流程序的 SHA-256 均为 `37e3f1fbaa85a4c902b5b77813e17d78b13dee6b4f53379edaafea135f54abf8`。该提交的 Worker 通过 5/5 份历史重放。[版本清单](release-versions.md) · [历史重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
+
 ## 九项已确认决定的联跑
 
 使用 `282cd369` 的工作台构建，把九项决定对应的 15 个测试文件串行运行。28/28 通过，耗时 5 分 53 秒，零跳过、零取消。覆盖团队应用令牌时限、补办额度、宿主回执与员工许可、协调员工预选、记忆分享读权、目录收藏、创造模式、每日整理与本次执行的队友面板。各项的实际入口与待验范围见[交接清单](pre-release-review.md#2026-11-26-已确认事项的交接)。
