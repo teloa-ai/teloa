@@ -160,16 +160,17 @@ test(
     await revoke(1)
     assert.equal((await consentState()).state, 'revoked')
     const long = await consent(f, auth, app, app.employee, 2)
-    auth.state.lifetime = 86400
+    auth.state.lifetime = 3601
     assert.equal((await f.api('GET', long.callback)).status, 400)
     assert.equal((await long.ack()).reason, 'oauth_short_token_required')
     auth.state.lifetime = undefined
     const undated = await consent(f, auth, app, app.employee, 2)
     assert.equal((await f.api('GET', undated.callback)).status, 400)
     assert.equal((await undated.ack()).reason, 'oauth_short_token_required')
-    auth.state.lifetime = 300
+    auth.state.lifetime = 3600
     const retry = await consent(f, auth, app, app.employee, 2)
     assert.equal((await f.api('GET', retry.callback)).status, 200)
+    auth.state.lifetime = 300
     assert.equal((await consentState()).subject, 'other-account')
     await expire()
     auth.state.gate = { started: Promise.withResolvers(), release: Promise.withResolvers() }

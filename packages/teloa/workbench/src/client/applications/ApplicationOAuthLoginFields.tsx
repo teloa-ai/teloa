@@ -191,8 +191,8 @@ export function ApplicationOAuthLoginFields({
       'Configure the platform’s public HTTPS origin first.',
     ),
     oauth_short_token_required: c(
-      '授权服务需要签发短期访问令牌。',
-      'The authorization server must issue a short-lived access token.',
+      '请调整授权服务器，签发有效期不超过一小时的访问令牌，并在响应中声明有效期。',
+      'Configure the authorization server to issue access tokens valid for at most one hour and include their lifetime in its response.',
     ),
     oauth_scope_changed: c(
       '授权范围与应用声明不符，请核对应用版本和授权服务。',

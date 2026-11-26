@@ -59,6 +59,18 @@ test(
     await panel.getByText('应用要求的 scope：records.read', { exact: true }).waitFor()
     assert.equal(await panel.getByLabel('OAuth 登录地址').inputValue(), auth.issuer + '/authorize')
     assert.equal(await panel.getByLabel('OAuth 账号查询地址').inputValue(), auth.issuer + '/who')
+    auth.state.lifetime = 7200
+    const [longLived] = await Promise.all([
+      page.waitForEvent('popup'),
+      panel.getByRole('button', { name: '登录并保存调用身份' }).click(),
+    ])
+    await longLived.waitForURL((url) => url.href.startsWith(callback + '?'))
+    await panel
+      .getByText('请调整授权服务器，签发有效期不超过一小时的访问令牌，并在响应中声明有效期。')
+      .waitFor()
+    await longLived.close()
+    auth.state.lifetime = 3600
+    await panel.getByLabel('客户端密钥').fill(auth.state.secret)
     const [consent] = await Promise.all([
       page.waitForEvent('popup'),
       panel.getByRole('button', { name: '登录并保存调用身份' }).click(),
@@ -66,7 +78,7 @@ test(
     await consent.waitForURL((url) => url.href.startsWith(callback + '?'))
     await consent.getByText('应用账号已连接。', { exact: false }).waitFor()
     await panel.getByText('已连接 · person-72', { exact: true }).waitFor()
-    assert.equal(auth.state.exchanges, 1)
+    assert.equal(auth.state.exchanges, 2)
     assert.equal(await panel.getByLabel('客户端密钥').inputValue(), '')
     const browserStorage = await page.evaluate(() =>
       JSON.stringify([Object.values(localStorage), Object.values(sessionStorage)]),
@@ -132,7 +144,7 @@ test(
     assert.ok(auth.issued.has(renewed))
     assert.equal(auth.state.service, 2)
     assert.equal(auth.state.refreshes, 0)
-    assert.equal(auth.state.exchanges, 1)
+    assert.equal(auth.state.exchanges, 2)
     assert.deepEqual(errors, [])
   },
 )

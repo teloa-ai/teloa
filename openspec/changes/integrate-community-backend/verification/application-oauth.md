@@ -36,3 +36,7 @@ pnpm check:workbench-sources --row S04
 | 390 × 844    | [原窄屏](../../migrate-workbench-interface/evidence/skeleton-screens/original-application-oauth-narrow.png)    | [窄屏登录状态](../../migrate-workbench-interface/evidence/skeleton-screens/current-application-oauth-narrow.png)  |
 
 团队应用 OAuth 的授权与业务调用使用本地合成服务验证。对特定外部发行者的兼容性以该服务实际支持的授权方式为准。
+
+## 一小时边界与工作台提示
+
+2026-11-26，使用本地授权服务和团队 Node 运行 OAuth 平台、TLS 和 Firefox 三个测试文件，共 5/5 通过。签发 3600 秒且范围符合时可登录，3601 秒和未声明有效期均被拒。工作台收到两小时令牌时显示调整授权服务及声明有效期的提示。本人更正服务再登录后，平台显示实际连接的账号。[令牌边界](../../../../tests/community/application-oauth.test.mjs) · [设置页重试](../../../../tests/community/application-oauth-browser.test.mjs)
