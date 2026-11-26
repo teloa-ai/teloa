@@ -15,6 +15,7 @@ test(
     const f = await employeeDialogueFixture(t)
     const first = await f.staff('交付一组'),
       other = await f.staff('交付二组')
+    await f.setCoordinator(first)
     const fields = {
       title: '秋季交付',
       goal: '交接项目资料',
@@ -70,6 +71,7 @@ test(
       await member.locator('option').evaluateAll((options) => options.map((o) => o.value)),
       [first.employee.id],
     )
+    assert.equal(await member.inputValue(), first.employee.id)
     await title.fill('交接核对')
     await goal.fill('核对修订版交接单')
     assert.equal(await title.inputValue(), '交接核对')
@@ -162,6 +164,20 @@ test(
     await page.getByRole('heading', { name: '第二份交接单', exact: true }).waitFor()
     assert.deepEqual(writes[1], writes[2])
     assert.notEqual(writes[0].requestId, writes[2].requestId)
+    assert.equal((await f.json('GET', '/api/work/tasks?project=' + project.id)).total, 2)
+    await f.setCoordinator(first, null)
+    assert.ok(!(await f.json('GET', root)).members.some((m) => m.isTeamCoordinator))
+    await page.goto(directory)
+    await create()
+    assert.equal(await member.inputValue(), '')
+    assert.ok(await button(dlg, '创建任务').isDisabled())
+    await member.selectOption(first.employee.id)
+    await button(dlg, '取消').click()
+    await page.goto(f.base + '/#tasks?project=' + project.id)
+    await create()
+    await options()
+    assert.equal(await member.inputValue(), other.employee.id)
+    await button(dlg, '取消').click()
     assert.equal((await f.json('GET', '/api/work/tasks?project=' + project.id)).total, 2)
     assert.deepEqual(errors, [])
   },

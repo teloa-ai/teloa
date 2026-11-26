@@ -114,6 +114,23 @@ export async function employeeDialogueFixture(t) {
   }
   const open = (who, projectId, mode = 'recent', requestId = randomUUID()) =>
     f.json('POST', who.root, { requestId, mode, ...(projectId ? { projectId } : {}) })
+  async function setCoordinator(who, employeeId = who.employee.id) {
+    const path = '/api/teams/' + who.team.id + '/responsibility'
+    const { current, members } = await f.json('GET', path)
+    const person = members.find((m) => m.id === employeeId)
+    if (employeeId) assert.ok(person)
+    return f.json('PUT', path, {
+      requestId: randomUUID(),
+      expectedRevision: current.revision,
+      employee: person
+        ? {
+            id: person.id,
+            profileRevision: person.profileRevision,
+            lifecycleRevision: person.lifecycleRevision,
+          }
+        : null,
+    })
+  }
   const send = async (id, text, requestId = randomUUID()) => {
     const root = '/conversations/' + id + '/messages',
       r = await f.json('POST', root, { requestId, text })
@@ -136,5 +153,5 @@ export async function employeeDialogueFixture(t) {
       ),
     }
   }
-  return { ...f, staff, open, send, seen, privateRuns }
+  return { ...f, staff, open, send, seen, privateRuns, setCoordinator }
 }

@@ -9,7 +9,7 @@ import {
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { HttpError, jsonBody } from '../http/index.ts'
-import type { TeamScope } from '../teams/index.ts'
+import { markTeamCoordinators, type TeamScope } from '../teams/index.ts'
 import { groupRecord, memberHistoryFloor, participantColumns } from './access.ts'
 import { linkTaskMessage } from './task-references.ts'
 
@@ -112,7 +112,7 @@ async function list(
     [group, message, cursor],
   )
   const tasks = rows.slice(0, 40)
-  const candidates = await recipients(c, group, position)
+  const candidates = await markTeamCoordinators(c, await recipients(c, group, position))
   return { revision, candidates, tasks, next: rows.length > 40 ? tasks.at(-1)!.id : null }
 }
 export function registerGroupTasks(ctx: Context) {

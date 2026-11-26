@@ -20,3 +20,11 @@
 2026-11-25 使用 PostgreSQL 和 Firefox 联验团队负责人、员工目录、员工状态及项目成员。四个测试文件共 8 项通过，耗时 36.5 秒，无跳过或取消。
 
 通用团队的适用范围依据[产品 2.2](../../../../docs/product/concepts/teams-and-work.md#22-通用团队)修正。本人从它的名册选择已经上岗的本团队员工，可以在同一团队的业务页读取这次选择。[通用团队专项](general-team-context.md)
+
+## 有来源的手动交办
+
+2026-11-26，Firefox 在两支团队的群消息表单中分别选队。选中配有协调员工的团队时显示该员工，改选没有协调员工的团队时留空。先手动选员工，再选其所属团队，仍保留本人选定的人。准备、取消、核对阶段的任务数均为零，确认时丢失回执也只产生一项任务。入群前不可读取的那条消息没有把协调员工列为候选。[群消息联验](../../../../tests/community/group-message-tasks.test.mjs)
+
+同一项目分属两支团队。从甲的团队筛选交办时，乙的项目负责人不在候选中。甲的协调员工可预选。另一设备清空该选择后，首次复验发现新草稿仍可能使用本页先前读取的名单。修正后，打开新表单会重新读取项目，甲的新草稿等待本人选人。从全部团队进入时仍预选项目负责人。打开已经保存的草稿或核对已提交的请求，保留原经办人。[项目交办联验](../../../../tests/community/project-task-entry.test.mjs)
+
+执行 `node --test --test-concurrency=1 tests/community/group-message-tasks.test.mjs tests/community/project-task-entry.test.mjs tests/community/team-responsibility.test.mjs`，六项全部通过，用时 39.8 秒。

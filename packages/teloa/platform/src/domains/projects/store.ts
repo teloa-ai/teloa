@@ -9,7 +9,7 @@ import type {
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { projectCommandReceipt } from '@teloa/protocol'
-import type { TeamScope } from '../teams/index.ts'
+import { markTeamCoordinators, type TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { projectTaskProgress } from '../work-directory/index.ts'
@@ -64,7 +64,7 @@ export async function projectDetail(
       ` FROM project_members m JOIN team_employees e ON e.id=m.employee_id JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=$2 WHERE m.project_id=$1 ORDER BY t.name,e.name,e.id`,
     [id, owner.workspace.id],
   )
-  return { ...project, members: rows }
+  return { ...project, members: await markTeamCoordinators(client, rows) }
 }
 export async function directory(
   client: PoolClient,

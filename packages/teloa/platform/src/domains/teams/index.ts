@@ -21,6 +21,7 @@ import { mountTeamConfigurationHistory } from './configuration-history.ts'
 import { mountTeamResponsibility } from './responsibility.ts'
 import { mountTeamName } from './name.ts'
 export { requireEmployeeIntake, requireTeamIntake, teamAcceptsWork } from './lifecycle.ts'
+export { markTeamCoordinators } from './responsibility.ts'
 export type TeamScope = { userId: string; workspace: { id: string } }
 // JSON files are nested in a request string. Their unescaped 900 KB limit is checked by the manifest parser.
 const preparationRequestBytes = 3 * 1024 * 1024

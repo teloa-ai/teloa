@@ -8,7 +8,7 @@ export type AssignGroupTask = import('zod').infer<typeof assignGroupTask>
 
 export interface GroupMessageTasks {
   revision: number
-  candidates: GroupParticipant[]
+  candidates: (GroupParticipant & { isTeamCoordinator?: true })[]
   tasks: DialogueTaskLink[]
   next: string | null
 }

@@ -28,6 +28,20 @@ const emptyDraft = (): Draft => ({
   expectedRevision: null,
 })
 
+function eligibleMembers(project: ProjectDetail, team: string) {
+  return project.members.filter(
+    (m) => m.status === 'active' && !m.teamArchived && (!team || m.teamId === team),
+  )
+}
+
+function preferredRecipient(project: ProjectDetail, team: string) {
+  const members = eligibleMembers(project, team)
+  const recipient =
+    members.find((m) => m.id === project.leaderId) ??
+    (team ? members.find((m) => m.isTeamCoordinator) : undefined)
+  return recipient?.id ?? ''
+}
+
 export function ProjectTaskEntry({
   project,
   scope,
@@ -57,9 +71,7 @@ export function ProjectTaskEntry({
       mounted.current = false
     }
   }, [])
-  const members = project.members.filter(
-    (m) => m.status === 'active' && !m.teamArchived && (!team || m.teamId === team),
-  )
+  const members = eligibleMembers(project, team)
   const available =
     project.state !== 'completed' && project.state !== 'archived' && members.length > 0
   const prior = pending && pending !== 'damaged' ? pending : null
@@ -85,15 +97,35 @@ export function ProjectTaskEntry({
   const chosen = members.some((m) => m.id === draft.employeeId)
   const current = draft.expectedRevision === project.revision && chosen && available
   const path = '/api/projects/' + encodeURIComponent(project.id) + '/tasks'
-  function start() {
-    if (!pending && draft.expectedRevision === null)
+  async function start() {
+    setError('')
+    if (pending || draft.expectedRevision !== null) {
+      setOpen(true)
+      return
+    }
+    if (locked.current) return
+    locked.current = true
+    setBusy(true)
+    try {
+      // A fresh draft may open before the team's settings change reaches this tab.
+      const latest = await teamRequest<ProjectDetail>(
+        '/api/projects/' + encodeURIComponent(project.id),
+        'GET',
+      )
+      if (!mounted.current) return
       edit({
         ...draft,
-        expectedRevision: project.revision,
-        employeeId: members.find((m) => m.id === project.leaderId)?.id ?? members[0]?.id ?? '',
+        expectedRevision: latest.revision,
+        employeeId: preferredRecipient(latest, team),
       })
-    setError('')
-    setOpen(true)
+      if (latest.revision !== project.revision) refresh()
+      setOpen(true)
+    } catch (error) {
+      if (mounted.current) setError((error as Error).message)
+    } finally {
+      locked.current = false
+      if (mounted.current) setBusy(false)
+    }
   }
   function success(receipt: ProjectTaskReceipt) {
     if (receipt.projectId !== project.id || (team && receipt.teamId !== team))
@@ -162,7 +194,9 @@ export function ProjectTaskEntry({
   if (!available && !pending && !open) return null
   const blocked = busy || !!prior
   const recipient = project.members.find((m) => m.id === fields.employeeId)
-  const identity = recipient ? recipient.teamName + ' · ' + recipient.name : fields.employeeId
+  const identity = recipient
+    ? recipient.teamName + ' · ' + recipient.name
+    : fields.employeeId || t('group.task.chooseAssignee')
   const options = (
     <>
       <label>
@@ -210,10 +244,11 @@ export function ProjectTaskEntry({
   )
   return (
     <>
-      <button type="button" onClick={start}>
+      <button type="button" disabled={busy} onClick={() => void start()}>
         <Plus size={16} aria-hidden="true" />
         {t(pending ? 'team.recoverAssignment' : 'task.form.createTask')}
       </button>
+      {!open && error && <p role="alert">{error}</p>}
       {open && (
         <ProjectAssignmentDialog
           title={t(prior ? 'team.recoverAssignment' : 'task.form.headingCreate')}
@@ -298,28 +333,31 @@ export function ProjectTaskEntry({
                 {feedbackMessage('criteria')}
               </label>
               {completed && !prior ? (
-                <details className={css.createOptions}>
+                <details className={css.createOptions} open={!fields.employeeId || undefined}>
                   <summary>{t('task.form.options')}</summary>
                   <div>{options}</div>
                 </details>
               ) : (
                 options
               )}
-              {!prior && !current && available && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    edit({
-                      ...draft,
-                      expectedRevision: project.revision,
-                      employeeId: chosen ? draft.employeeId : members[0]!.id,
-                    })
-                  }
-                >
-                  {t('project.staffing.rebase')}
-                </button>
-              )}
+              {!prior &&
+                available &&
+                (draft.expectedRevision !== project.revision ||
+                  (!!draft.employeeId && !chosen)) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      edit({
+                        ...draft,
+                        expectedRevision: project.revision,
+                        employeeId: chosen ? draft.employeeId : preferredRecipient(project, team),
+                      })
+                    }
+                  >
+                    {t('project.staffing.rebase')}
+                  </button>
+                )}
               {error && <p role="alert">{error}</p>}
               <footer className={css.buttons}>
                 <button type="button" disabled={busy} onClick={() => setOpen(false)}>

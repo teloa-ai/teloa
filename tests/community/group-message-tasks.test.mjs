@@ -64,6 +64,7 @@ test(
     const old = await group.message('入群前的私密说明')
     await group.member(receiver.employee.id, true)
     const source = await group.message('只交给承办人的选定读数 23')
+    await f.setCoordinator(receiver)
     await group.message('同群另一个未选中的读数 98')
     const other = await groupFor(f, '其他讨论', [receiver.employee.id])
     const input = brief(receiver.employee.id, 1),
@@ -75,7 +76,8 @@ test(
     )
     assert.ok(
       (await f.json('GET', path)).candidates.some(
-        (p) => p.id === receiver.employee.id && p.teamId === receiver.team.id,
+        (p) =>
+          p.id === receiver.employee.id && p.teamId === receiver.team.id && p.isTeamCoordinator,
       ),
     )
     assert.ok(!(await f.json('GET', path)).candidates.some((p) => p.id === sender.employees[0].id))
@@ -192,9 +194,11 @@ test(
   { timeout: 90000 },
   async (t) => {
     const f = await employeeDialogueFixture(t),
-      staff = await f.staff('仪表团队')
+      staff = await f.staff('仪表团队'),
+      other = await f.staff('另一仪表团队')
+    await f.setCoordinator(staff)
     const employee = staff.employee.id,
-      group = await groupFor(f, '联合研讨', [employee])
+      group = await groupFor(f, '联合研讨', [employee, other.employee.id])
     const message = await group.message('核对现场记录的读数。'),
       path = group.tasks(message.id)
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
@@ -226,7 +230,20 @@ test(
     )
     assert.equal(await dlg.getByLabel('任务名称').count(), 0)
     await dlg.getByText('选择员工', { exact: true }).click()
-    await dlg.getByLabel('交给员工').selectOption(employee)
+    const teamChoice = dlg.getByLabel('目标业务')
+    const assignee = dlg.getByLabel('交给员工')
+    await teamChoice.selectOption(other.team.id)
+    assert.equal(await assignee.inputValue(), '')
+    await teamChoice.selectOption(staff.team.id)
+    assert.equal(await assignee.inputValue(), employee)
+    await assignee.selectOption('')
+    assert.ok(await button(dlg, '创建任务').isDisabled())
+    await teamChoice.selectOption('')
+    await assignee.selectOption(other.employee.id)
+    await teamChoice.selectOption(other.team.id)
+    assert.equal(await assignee.inputValue(), other.employee.id)
+    await teamChoice.selectOption(staff.team.id)
+    assert.equal(await assignee.inputValue(), employee)
     await button(dlg, '取消').click()
     assert.deepEqual((await f.json('GET', path)).tasks, [])
     await open()

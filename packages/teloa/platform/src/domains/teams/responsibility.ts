@@ -27,6 +27,26 @@ async function current(c: PoolClient, team: string): Promise<TeamResponsibilityC
   )
   return rows[0] ?? { revision: 0, employee: null }
 }
+
+/** Only annotate people already visible to this form, using the team's latest choice. */
+export async function markTeamCoordinators<T extends { id: string; teamId: string }>(
+  c: PoolClient,
+  people: T[],
+): Promise<(T & { isTeamCoordinator?: true })[]> {
+  if (!people.length) return people
+  const { rows } = await c.query<{ id: string }>(
+    `WITH latest AS (
+       SELECT DISTINCT ON (team_id) team_id,employee_id FROM team_responsibility_choices
+       WHERE team_id=ANY($1::uuid[]) ORDER BY team_id,revision DESC
+     )
+     SELECT e.id FROM latest JOIN team_employees e ON e.id=latest.employee_id AND e.team_id=latest.team_id
+     JOIN visible_teams t ON t.id=e.team_id
+     WHERE e.status='active' AND e.retirement_request IS NULL AND t.archived_at IS NULL AND NOT t.is_example`,
+    [[...new Set(people.map((p) => p.teamId))]],
+  )
+  const ids = new Set(rows.map((r) => r.id))
+  return people.map((p) => (ids.has(p.id) ? { ...p, isTeamCoordinator: true } : p))
+}
 async function prior(c: PoolClient, team: string, owner: string, id: string) {
   const { rows } = await c.query<TeamResponsibilityChoice & { signature: string }>(
     `SELECT ${choiceFields},signature FROM team_responsibility_choices WHERE team_id=$1 AND owner_id=$2 AND request_id=$3`,

@@ -73,6 +73,13 @@ export function GroupTaskForm({
   function change(fields: Partial<Draft>) {
     edit((prev) => ({ ...prev, ...fields, reviewedRevision: null }))
   }
+  function selectTeam(team: string) {
+    const selected =
+      person && (!team || person.teamId === team)
+        ? person
+        : candidates.find((p) => p.teamId === team && p.isTeamCoordinator)
+    change({ team, employee: selected?.id ?? '' })
+  }
   async function submit() {
     if (!read.data || !available || changed || write.busy) return
     if (!prepared) {
@@ -160,18 +167,7 @@ export function GroupTaskForm({
             <summary>{t(person ? 'group.task.adjust' : 'group.task.chooseAssignee')}</summary>
             <label>
               {t('group.task.business')}
-              <select
-                value={draft.team}
-                onChange={(e) =>
-                  change({
-                    team: e.target.value,
-                    employee:
-                      person && (!e.target.value || person.teamId === e.target.value)
-                        ? person.id
-                        : '',
-                  })
-                }
-              >
+              <select value={draft.team} onChange={(e) => selectTeam(e.target.value)}>
                 <option value="">{t('group.task.allTeams')}</option>
                 {Array.from(teams, ([id, name]) => (
                   <option value={id} key={id}>
