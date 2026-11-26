@@ -11,4 +11,4 @@
 
 运行 `node --test --test-concurrency=1 tests/community/{assistant-creator-driver,private-conversation-mode,personal-environment-tools,side-question-driver,conversation-environments,model-backoff}.test.mjs`，10/10 通过，耗时 88 秒。平台和工作台完成构建，Node、引擎适配器、工作台和平台完成类型检查。源码清单核对了 53 项页面、59 个上游包，并在正式构建输入中找到两处会话控件。[浏览器和协议用例](../../../../tests/community/private-conversation-mode.test.mjs) · [引擎工具及用量用例](../../../../tests/community/assistant-creator-driver.test.mjs)
 
-测试使用一次性 PostgreSQL、回环合成模型与固定版 DSH `0.2.1-rc.2`。本次覆盖私人主聊。设置页默认预设、用户安装的预设以及员工创造模式仍按 S03 分别跟踪。
+测试使用一次性 PostgreSQL、回环合成模型与固定版 DSH `0.2.1-rc.2`。设置页默认值的保存、跨页同步和未发送草稿的后续联验见[正式设置入口](../../migrate-workbench-interface/evidence/preset-settings.md#正式设置入口)。

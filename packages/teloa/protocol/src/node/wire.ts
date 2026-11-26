@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { maxMessageFiles } from '../workbench/message-files.ts'
 import { nodeComponents } from '../workbench/components.ts'
 import { localModelQuery, localModelResponse } from './local-models.ts'
+import { presetDocumentQuery, presetDocumentResponse } from './assistant-presets.ts'
 import { workingFileRead, workingFileStatus } from './working-files.ts'
 import { speechOffer, speechReply, cancelSpeech } from './voice.ts'
 import {
@@ -236,6 +237,8 @@ const controlFrame = z.union([
   directoryRequest,
   localModelQuery,
   localModelResponse,
+  presetDocumentQuery,
+  presetDocumentResponse,
   directoryResult,
   workingFileRead,
   workingFileStatus,

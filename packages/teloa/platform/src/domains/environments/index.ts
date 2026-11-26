@@ -16,6 +16,7 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import { mountWorkingFiles } from './files.ts'
 import { mountLocalModels } from './local-models.ts'
+import { mountAssistantPresets } from './assistant-presets.ts'
 import { selection, workspaceTarget, directoryFor } from './selection.ts'
 export {
   selection,
@@ -220,6 +221,7 @@ export const environmentsPlugin = {
     })
     mountWorkingFiles(ctx)
     mountLocalModels(ctx)
+    mountAssistantPresets(ctx)
     ctx.http.route(
       ctx,
       'GET',

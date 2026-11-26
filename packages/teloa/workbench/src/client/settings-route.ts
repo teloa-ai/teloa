@@ -21,6 +21,7 @@ const sections = new Set([
   'general',
   'profile',
   'models',
+  'agent-presets',
   'teloa-local-models',
   'locations',
   'teloa-native-panels',

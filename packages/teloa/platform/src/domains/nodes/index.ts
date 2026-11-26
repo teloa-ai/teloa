@@ -23,6 +23,7 @@ import {
   conversationContextCapability,
   personalModelCapability,
   assistantCreatorCapability,
+  assistantPresetDocumentCapability,
   modelAttemptsCapability,
   collectionCapability,
   mcpDiscoveryCapability,
@@ -69,7 +70,12 @@ import { PrivateInputDeliveries, type AssignedInput } from './private-inputs.ts'
 import { WorkingFileReads } from './working-files.ts'
 import { TerminalChannels } from './terminal-channels.ts'
 import { NodeReadRequests } from './read-requests.ts'
-import type { EnvironmentDirectory, LocalModelPage } from '@teloa/protocol'
+import type {
+  AssistantMode,
+  EnvironmentDirectory,
+  LocalModelPage,
+  PresetDocument,
+} from '@teloa/protocol'
 import { localModelInventoryCapability, type LocalModelQuery } from '@teloa/protocol/node'
 import { authorizeOperation, markDisconnectedOperations } from '../orchestration/index.ts'
 import type { Database } from '../storage/index.ts'
@@ -115,6 +121,14 @@ export class NodeGateway {
   private readonly componentReports = new WeakMap<WebSocket, string | null>()
   private readonly personalModels = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
+  private readonly presetReads = new NodeReadRequests<AssistantMode, PresetDocument>(
+    (id, mode) => ({ type: 'presetDocumentQuery', id, mode }),
+    {
+      busy: 'preset_document_busy',
+      unsupported: 'preset_document_unsupported',
+      timeout: 'preset_document_timeout',
+    },
+  )
   private readonly modelAttempts = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
   private readonly mcpDiscoverers = new WeakSet<WebSocket>()
@@ -229,6 +243,14 @@ export class NodeGateway {
   supportsAssistantCreator(id: string) {
     const socket = this.socketFor(id)
     return !!socket && this.creatorSockets.has(socket)
+  }
+  supportsPresetDocuments(id: string) {
+    return this.presetReads.supported(this.socketFor(id))
+  }
+  async readPresetDocument(id: string, mode: AssistantMode) {
+    const document = await this.presetReads.request(this.socketFor(id), mode)
+    if (document.mode !== mode) throw new HttpError(409, 'preset_document_changed')
+    return document
   }
   supportsModelAttempts(id: string) {
     const socket = this.socketFor(id)
@@ -470,6 +492,11 @@ export class NodeGateway {
             : []),
           ...(!pairing.binding.teamId &&
           hello.capabilities.includes(workspaceCapability) &&
+          hello.capabilities.includes(assistantPresetDocumentCapability)
+            ? [assistantPresetDocumentCapability]
+            : []),
+          ...(!pairing.binding.teamId &&
+          hello.capabilities.includes(workspaceCapability) &&
           hello.capabilities.includes(assistantReportCapability)
             ? [
                 assistantReportCapability,
@@ -587,6 +614,8 @@ export class NodeGateway {
         this.personalModels.add(socket)
       if (negotiated.capabilities.includes(assistantCreatorCapability))
         this.creatorSockets.add(socket)
+      if (negotiated.capabilities.includes(assistantPresetDocumentCapability))
+        this.presetReads.enable(socket)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
       if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
       if (negotiated.capabilities.includes(stopTeamWorkCapability)) this.acceptsStops.add(socket)
@@ -707,6 +736,12 @@ export class NodeGateway {
       void this.reverseParts
         .receive(socket, frame)
         .catch(() => socket.close(1008, 'file_parts_not_negotiated'))
+      return
+    }
+    if (frame.type === 'presetDocumentResponse') {
+      if (!this.presetReads.supported(socket))
+        throw new ControlError('preset_document_not_negotiated')
+      this.presetReads.receive(socket, frame)
       return
     }
     if (frame.type === 'localModelResponse') {

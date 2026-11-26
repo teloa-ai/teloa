@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { connectMaterialTools, materialToolNames } from './material-tools.ts'
@@ -40,16 +40,30 @@ export function createDshDriver(options: DshOptions): ChatDriver {
     installedComponent.parse({ name, version })
   const adapter = component(require('../package.json'))
   let engine = null
+  let standardSources: string[] | undefined
   let creatorPatch: string | undefined
   try {
     engine = component(require('@deepseek-ai/dsh/package.json'))
     const engineRequire = createRequire(require.resolve('@deepseek-ai/dsh/package.json'))
+    standardSources = [
+      '@deepseek-ai/dsh-base/cordis.patch.yml',
+      '@deepseek-ai/dsh-headless/cordis.patch.yml',
+    ].map((id) => engineRequire.resolve(id))
     creatorPatch = engineRequire.resolve('@deepseek-ai/dsh-web-app/presets/cordis.patch.yml')
   } catch {
     // Ordinary sessions and component reports are independent of the optional shipped composition.
   }
   const run: ChatDriver = (turn) => runDshTurn(options, turn, false, creatorPatch)
   if (creatorPatch) run.creatorMode = true
+  const standard = standardSources,
+    creator = creatorPatch
+  if (standard)
+    run.readPresetDocument = async (mode) => {
+      // Only fixed package exports. Reading a per-turn patch would disclose accounts and paths.
+      const sources = mode === 'standard' ? standard : creator ? [creator] : []
+      if (!sources.length) throw Error('preset_document_unavailable')
+      return (await Promise.all(sources.map((file) => readFile(file, 'utf8')))).join('\n---\n')
+    }
   run.components = { adapter, engine }
   run.answerQuestion = async (turn) => {
     if (

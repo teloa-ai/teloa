@@ -3,6 +3,7 @@ import { HardDrive } from 'lucide-react'
 import type { AccountDescriptor, ModelPrice, TeamDetail } from '@teloa/protocol'
 import { BriefingSettings } from './models/Briefings.tsx'
 import { WorkspaceModels } from './models/WorkspaceModels.tsx'
+import { presetCopy } from './models/presets/private-presets.ts'
 import { PersonalProfileSettings } from './profile/PersonalProfileSettings.tsx'
 import { DisplaySettings } from './display/DisplaySettings.tsx'
 import { useKeyboard } from './shortcuts/use-shortcuts.ts'
@@ -43,6 +44,9 @@ import { employeeIntegrationApi } from './integrations/employee-integration-api.
 import { useI18n } from './i18n/provider.tsx'
 import { teamApi, teamRequest } from './teams-client.ts'
 import css from './AutoDreamSettingsPage.module.css'
+const PrivatePresetSettingsPage = lazy(
+  () => import('./models/presets/PrivatePresetSettingsPage.tsx'),
+)
 const NodeLocalModels = lazy(() =>
   import('./models/NodeLocalModels.tsx').then((m) => ({ default: m.NodeLocalModels })),
 )
@@ -74,6 +78,8 @@ export default function TeamSettings({
   display,
   theme,
   onSessionRefresh,
+  createPrivateDraft,
+  creatingPrivateDraft,
 }: {
   close: () => void
   owner: DirectoryOwner
@@ -81,6 +87,8 @@ export default function TeamSettings({
   display: ReturnType<typeof useWorkbenchDisplay>
   theme: 'light' | 'dark'
   onSessionRefresh: () => void
+  createPrivateDraft: () => void
+  creatingPrivateDraft: boolean
 }) {
   const { t, locale } = useI18n()
   const keyboard = useKeyboard()
@@ -228,6 +236,7 @@ export default function TeamSettings({
           group: directoryChoiceCopy(locale, 'models'),
         },
         { id: 'teloa-local-models', label: t('localModels.title') },
+        { id: 'agent-presets', label: presetCopy(locale)('nav') },
         { id: 'credentials', label: t('credentialStore.title') },
         {
           id: 'teloa-voice-service',
@@ -322,6 +331,14 @@ export default function TeamSettings({
         <Suspense fallback={null}>
           <NodeLocalModels owner={owner} />
           <LocalRetrievalSettings />
+        </Suspense>
+      ) : tab === 'agent-presets' ? (
+        <Suspense fallback={null}>
+          <PrivatePresetSettingsPage
+            owner={owner}
+            createDraft={createPrivateDraft}
+            creating={creatingPrivateDraft}
+          />
         </Suspense>
       ) : tab === 'models' ? (
         <>

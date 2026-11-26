@@ -1053,6 +1053,8 @@ const migrations = [
   `ALTER TABLE conversations ADD COLUMN assistant_mode text NOT NULL DEFAULT 'standard' CHECK (assistant_mode IN ('standard','creator')),
      ADD COLUMN initial_assistant_mode text NOT NULL DEFAULT 'standard' CHECK (initial_assistant_mode IN ('standard','creator')),
      ADD COLUMN assistant_mode_revision integer NOT NULL DEFAULT 0 CHECK (assistant_mode_revision>=0);`,
+  `ALTER TABLE workspaces ADD COLUMN private_assistant_default_mode text NOT NULL DEFAULT 'standard' CHECK(private_assistant_default_mode IN ('standard','creator')),
+     ADD COLUMN private_assistant_default_revision integer NOT NULL DEFAULT 0 CHECK(private_assistant_default_revision>=0);`,
 ]
 
 export const businessSchemaVersion = migrations.length

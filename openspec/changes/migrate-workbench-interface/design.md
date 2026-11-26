@@ -49,6 +49,10 @@
 
 2026-11-24，按已定 [L03](../../../docs/architecture/entrypoints/workbench-migration/library.md#l03) 接入从消息保存资料。本人确认标题、选段和资料目录，平台核对原消息后创建独立版本；团队采用沿用原有的资料授权。[逐页实测](evidence/message-materials.md)
 
+### 私人助手的默认预设
+
+2026-11-25，按 [S03](../../../docs/architecture/entrypoints/workbench-migration/settings.md#s03) 迁入原设置卡片。AI 在已确认的私人助手范围内采用以下实现。平台在创建私人对话时写入本人保存的默认值。读取配置时，平台将请求交给该私人环境已配对的 Node，Node 只返回安装包发布的声明。用户目录、会话运行时的覆盖配置和密钥均不进入该响应。默认修改及草稿的真实回执见[设置入口验收](evidence/preset-settings.md#正式设置入口)。
+
 ## Risks / Trade-offs
 
 | 实施时容易漏掉什么                                               | 以什么证据核对                                                                                                 |

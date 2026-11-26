@@ -11,6 +11,18 @@
 
 以上组件交互使用注入的预设清单，两个屏宽均通过同一项[Firefox 回归](../../../../tests/community/preset-section.test.mjs)。私人主聊的选择器和标题标记随后已接入正式构建，实测覆盖通过真实 Node 发消息、离线阅读和重连续聊。[工作台到 Node 的实测](../../integrate-community-backend/verification/private-creator-mode.md) · [S03 页面验收](page-acceptance/library-market-settings.md)
 
+## 正式设置入口
+
+2026-11-25，在一份新建的工作空间配对私人 Node。Firefox 同时打开桌面和窄屏「设置 → Agent 预设」，两处显示同一个目标及当前默认模式。图中两张内置卡片与该 Node 报告的能力一致。[正式桌面](skeleton-screens/current-connected-presets-desktop.png) · [正式窄屏](skeleton-screens/current-connected-presets-narrow.png)
+
+- 从两张卡片打开配置阅读器。标准模式的正文逐字匹配该 Node 已安装的固定版声明，创造模式能读到对应声明并打开模式说明。「让 Agent 帮我创建预设模式」创建了可以继续编辑的私人草稿，消息数和模型密钥读取次数都为零。
+- 在桌面修改默认值，窄屏收到更新。原有两段私人对话保留原模式，新建对话采用新值。恢复标准模式后，重试先前的创建请求仍回到原对话。过期修改返回 409。
+- 断开 Node 后，保存的默认值仍可读，实时读取声明返回 503，起草入口随能力关闭。[Firefox 与真实配对 Node](../../../../tests/community/private-preset-settings.test.mjs)
+
+原有的长篇模式说明沿用上游中英文。两种实际模式在私人主聊和设置中均使用工作台语言显示。用户安装的预设、员工能否使用创造模式另行跟踪。
+
+正式构建后，设置、双屏宽原组件、私人主聊及旧协议 Node 的合计 4 项回归通过，耗时 52 秒。平台、Node、引擎适配器和工作台通过类型检查，源码清单复核覆盖 53 项页面和 59 个上游包。
+
 ## 固定引擎的原生会话
 
 以本机临时目录、回环模型服务和固定版 `0.2.1-rc.2` 启动两个独立的 DSH 进程。普通会话能通过 `headless --session-id` 续接。将同一合成会话标为 `cordis` 后，原入口在模型请求前拒绝续接。另用原版创造模式声明、预设注册服务及 `agents.create/resume` 进行两轮真实执行，第二轮保留相同原生会话编号和第一轮的助手回复。两次模型请求均只提供试验授权的两项只读检查工具。这项适配试验使用合成数据。工作台到正式 Node 的验收另行登记。[上游无界面入口](https://github.com/deepseek-ai/deepseek-harness/blob/687f282e8625c6b8d11ff58211a90524be2e4317/packages/bundle/headless/src/index.ts) · [上游创造模式声明](https://github.com/deepseek-ai/deepseek-harness/blob/687f282e8625c6b8d11ff58211a90524be2e4317/packages/bundle/web-app/presets/cordis.patch.yml)

@@ -28,6 +28,7 @@ export * from './voice.ts'
 export * from './employee-dialogues.ts'
 
 export * from './local-models.ts'
+export * from './assistant-presets.ts'
 
 export * from './record-entry.ts'
 export * from './record-changes.ts'

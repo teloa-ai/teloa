@@ -406,11 +406,14 @@ function GuestWorkbench({
     select(previousView.current)
     if (!options.settings && route !== undefined && location.hash !== route) location.hash = route
   }
-  async function newConversation() {
+  async function newConversation(assistantMode?: 'creator') {
     const owner = currentSession.current
     if (!owner || creation.busy) return
     setNotice(undefined)
-    const result = await creation.send<{ id: string }>('/conversations', {})
+    const result = await creation.send<{ id: string }>(
+      '/conversations',
+      assistantMode ? { assistantMode } : {},
+    )
     if (currentSession.current !== owner) return
     if (!result) return
     select('messages')
@@ -796,6 +799,8 @@ function GuestWorkbench({
                 owner={account.principal}
                 onSessionRefresh={refreshIdentity}
                 close={returnFromSettings}
+                createPrivateDraft={() => void newConversation('creator')}
+                creatingPrivateDraft={creation.busy}
               />
             </Suspense>
           ) : account?.principal && view === 'projects' ? (

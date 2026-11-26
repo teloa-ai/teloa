@@ -46,6 +46,7 @@ export type WorkbenchChange =
     }
   | { kind: 'executionChanged'; conversationId: string; executionId: string; state: string }
   | { kind: 'modelSettingsChanged' }
+  | { kind: 'assistantPresetSettingsChanged' }
   | { kind: 'nodeAvailabilityChanged' }
   | { kind: 'teamExtensionChanged'; teamId: string; resourceId: string }
   | { kind: 'modelAttemptChanged'; conversationId: string; executionId: string }

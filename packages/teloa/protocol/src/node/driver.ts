@@ -56,5 +56,9 @@ export type QuestionTurn = Omit<
 export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   components?: import('../workbench/components.ts').RuntimeComponents
   creatorMode?: true
+  /** Read only the packaged declaration for the named mode. Runtime settings can contain secrets. */
+  readPresetDocument?: (
+    mode: import('../workbench/conversation-directory.ts').AssistantMode,
+  ) => Promise<string>
   answerQuestion?: (turn: QuestionTurn) => Promise<string>
 }

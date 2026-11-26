@@ -67,7 +67,8 @@ export const conversationsPlugin = {
     ctx.http.route(ctx, 'POST', '/conversations/assistant', async ({ request }) => {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query<{ id: string }>(
-        `INSERT INTO conversations(id,owner_id,workspace_id,is_primary_assistant) VALUES($1,$2,$3,true)
+        `INSERT INTO conversations(id,owner_id,workspace_id,is_primary_assistant,assistant_mode,initial_assistant_mode)
+         SELECT $1,owner_id,id,true,private_assistant_default_mode,private_assistant_default_mode FROM workspaces WHERE id=$3 AND owner_id=$2
          ON CONFLICT(owner_id,workspace_id) WHERE is_primary_assistant DO UPDATE SET is_primary_assistant=true
          RETURNING id`,
         [randomUUID(), scope.userId, scope.workspace.id],
@@ -86,7 +87,8 @@ export const conversationsPlugin = {
         const {
           rows: [conversation],
         } = await client.query<{ id: string; initialMode: AssistantMode }>(
-          `INSERT INTO conversations(id,owner_id,workspace_id,creation_request,assistant_mode,initial_assistant_mode) VALUES($1,$2,$3,$4,$5,$5)
+          `INSERT INTO conversations(id,owner_id,workspace_id,creation_request,assistant_mode,initial_assistant_mode)
+           SELECT $1,owner_id,id,$4,coalesce($5,private_assistant_default_mode),coalesce($5,private_assistant_default_mode) FROM workspaces WHERE id=$3 AND owner_id=$2
            ON CONFLICT(owner_id,workspace_id,creation_request) WHERE creation_request IS NOT NULL DO UPDATE SET creation_request=excluded.creation_request
            RETURNING id,initial_assistant_mode AS "initialMode"`,
           [
@@ -94,10 +96,13 @@ export const conversationsPlugin = {
             scope.userId,
             scope.workspace.id,
             input.data.requestId ?? null,
-            input.data.assistantMode ?? 'standard',
+            input.data.assistantMode ?? null,
           ],
         )
-        if (conversation!.initialMode !== (input.data.assistantMode ?? 'standard'))
+        if (
+          input.data.assistantMode !== undefined &&
+          conversation!.initialMode !== input.data.assistantMode
+        )
           throw new HttpError(409, 'request_conflict')
         if (conversation!.id === proposed)
           await appendWorkbenchChange(client, scope.workspace.id, {

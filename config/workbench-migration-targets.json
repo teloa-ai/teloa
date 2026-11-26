@@ -330,8 +330,8 @@
     "models/LocalModelsView.tsx",
     "models/WorkspaceModels.tsx",
     "models/ConversationUsage.tsx",
-    { "sourceOnly": "models/presets/AgentPresetSection.tsx" },
-    { "sourceOnly": "models/presets/PresetGuideDialog.tsx" }
+    "models/presets/AgentPresetSection.tsx",
+    "models/presets/PresetGuideDialog.tsx"
   ],
   "S04": [
     "TeamSettings.tsx",

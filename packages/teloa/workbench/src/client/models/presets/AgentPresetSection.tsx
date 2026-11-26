@@ -43,7 +43,7 @@ export interface AgentPresetSectionProps {
   closeView(): void
   makeDefault(id: string): Promise<void>
   startCreatorDraft?: () => void
-  close(): void
+  close?(): void
 }
 function CardDescription({ text }: { text: string }): ReactNode {
   const ref = useRef<HTMLSpanElement | null>(null)
@@ -136,7 +136,7 @@ export function AgentPresetSection({
         disabled={state.saving}
         onClick={() => {
           creator()
-          closeSettings()
+          closeSettings?.()
         }}
       >
         <IconPlusOutlineRegular size={14} />

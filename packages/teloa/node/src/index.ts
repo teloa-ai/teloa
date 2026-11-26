@@ -36,6 +36,7 @@ import {
   type ChatTurn,
 } from '@teloa/protocol/node'
 import { LocalModelInventory } from './local-models/inventory.ts'
+import { presetDocument } from '@teloa/protocol'
 import { localModelInventoryCapability } from '@teloa/protocol/node'
 import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
@@ -81,6 +82,7 @@ import {
   conversationContextCapability,
   personalModelCapability,
   assistantCreatorCapability,
+  assistantPresetDocumentCapability,
   privateMemoryCapability,
 } from '@teloa/protocol/node'
 import { teamApplicationDriver } from './work-action.ts'
@@ -136,6 +138,7 @@ export class TeloaNode {
   private active?: WebSocket
   private readonly questionSockets = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
+  private readonly presetReads = new WeakMap<WebSocket, number>()
   private withConversationHistory = false
   private readonly privateInputs: NodePrivateInputs
   private privateMemoryChannel: PrivateInputChannel | undefined
@@ -259,6 +262,9 @@ export class TeloaNode {
           : []),
         modelAttemptsCapability,
         componentReportCapability,
+        ...(this.runChat.readPresetDocument && this.workspace && !this.pairing.binding.teamId
+          ? [assistantPresetDocumentCapability]
+          : []),
         ...(this.runChat.creatorMode && this.workspace && !this.pairing.binding.teamId
           ? [assistantCreatorCapability]
           : []),
@@ -343,6 +349,8 @@ export class TeloaNode {
       if (challenge.capabilities.includes(questionCapability)) this.questionSockets.add(socket)
       if (challenge.capabilities.includes(assistantCreatorCapability))
         this.creatorSockets.add(socket)
+      if (challenge.capabilities.includes(assistantPresetDocumentCapability))
+        this.presetReads.set(socket, 0)
       this.privateInputs.attach(challenge.capabilities.includes(listenerAssignedWorkCapability))
       const listenerContext = challenge.capabilities.includes(listenerContextCapability)
       this.modelChannel = challenge.capabilities.includes(listenerModelCapability)
@@ -482,6 +490,13 @@ export class TeloaNode {
       void this.localFiles
         .serve(socket, connection.origin, frame)
         .catch(() => socket.close(1008, 'invalid_file_read'))
+    } else if (frame.type === 'presetDocumentQuery') {
+      const socket = this.active
+      if (!socket || !this.presetReads.has(socket))
+        throw new ControlError('preset_document_not_negotiated')
+      void this.servePresetDocument(socket, frame).catch(() =>
+        socket.close(1011, 'preset_document_response_failed'),
+      )
     } else if (frame.type === 'localModelQuery') {
       const socket = this.active
       if (!socket) throw new ControlError('model_inventory_not_negotiated')
@@ -802,6 +817,32 @@ export class TeloaNode {
     await this.mcpDiscovery.stop()
     await this.speech?.close()
     await this.localFiles?.office?.close()
+  }
+  private async servePresetDocument(
+    socket: WebSocket,
+    frame: Extract<ControlFrame, { type: 'presetDocumentQuery' }>,
+  ) {
+    const active = this.presetReads.get(socket)!
+    let result: Extract<ControlFrame, { type: 'presetDocumentResponse' }>['result']
+    if (active >= 2 || socket.bufferedAmount > controlLimit * 8)
+      result = { error: 'preset_document_busy' }
+    else {
+      this.presetReads.set(socket, active + 1)
+      try {
+        if (frame.mode === 'creator' && !this.creatorSockets.has(socket))
+          throw Error('preset_document_unavailable')
+        result = presetDocument.parse({
+          mode: frame.mode,
+          content: await this.runChat.readPresetDocument!(frame.mode),
+        })
+      } catch {
+        result = { error: 'preset_document_unavailable' }
+      } finally {
+        this.presetReads.set(socket, this.presetReads.get(socket)! - 1)
+      }
+    }
+    if (socket.readyState === WebSocket.OPEN)
+      socket.send(encodeControl({ type: 'presetDocumentResponse', id: frame.id, result }))
   }
   private async performOperation(permit: ToolPermit, driver: OperationDriver) {
     const id = permit.executionId,

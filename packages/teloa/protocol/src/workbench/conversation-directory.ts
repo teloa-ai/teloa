@@ -15,6 +15,26 @@ export interface AssistantModeState {
   revision: number
   locked: boolean
 }
+export interface PrivatePresetSettings {
+  mode: AssistantMode
+  revision: number
+  target: {
+    id: string
+    name: string | null
+    online: boolean
+    canRead: boolean
+    creator: boolean
+  } | null
+}
+export const presetDocument = z.strictObject({
+  mode: assistantMode,
+  content: z
+    .string()
+    .min(1)
+    .max(40000)
+    .refine((value) => new TextEncoder().encode(JSON.stringify(value)).byteLength <= 40 * 1024),
+})
+export type PresetDocument = z.infer<typeof presetDocument>
 export const ownerConversationTitle = z
   .string()
   .trim()
