@@ -146,11 +146,22 @@ test(
     const input = panel.getByLabel('工作区目录绝对路径')
     const add = panel.getByRole('button', { name: '添加工作区', exact: true })
     const rows = panel.getByRole('listitem')
-    await input.fill(f.personal.project)
-    await add.click()
-    await rows.filter({ hasText: f.personal.project }).waitFor()
     const backend = folders(f.personal.id)
     const edit = backend + '/changes'
+    const isChange = (request) => request.url() === f.base + edit && request.method() === 'POST'
+    const writes = []
+    page.on('request', (request) => {
+      if (isChange(request)) writes.push(request.postDataJSON())
+    })
+    const delayed = f.holdNextResponse('POST', edit)
+    t.after(() => delayed.release())
+    await input.fill(f.personal.project)
+    await add.click()
+    assert.equal(await delayed.received, 200)
+    await target.selectOption(f.container.id)
+    await page.locator('[data-project-folders="' + f.container.id + '"]').waitFor()
+    await target.selectOption(f.personal.id)
+    await rows.filter({ hasText: f.personal.project }).waitFor()
     const registered = (await f.json('GET', backend)).folders[0]
     await input.fill(next)
     await target.selectOption(f.container.id)
@@ -163,7 +174,43 @@ test(
     )
     await target.selectOption(f.personal.id)
     assert.equal(await input.inputValue(), next)
+    const delayedRetry = f.holdNextResponse('POST', edit)
+    t.after(() => delayedRetry.release())
     await add.click()
+    assert.equal(await delayedRetry.received, 200)
+    await target.selectOption(f.container.id)
+    await page.locator('[data-project-folders="' + f.container.id + '"]').waitFor()
+    await target.selectOption(f.personal.id)
+    assert.equal(await input.inputValue(), next)
+    const lost = f.dropNextResponse('POST', edit)
+    await add.click()
+    assert.equal(await lost, 200)
+    await panel.getByRole('alert').waitFor()
+    for (const [held, path] of [
+      [delayed, f.personal.project],
+      [delayedRetry, next],
+    ]) {
+      const finished = page.waitForEvent('requestfinished', {
+        predicate: (r) => isChange(r) && r.postDataJSON().change.path === path,
+      })
+      held.release()
+      await finished
+    }
+    await target.selectOption(f.container.id)
+    await page.locator('[data-project-folders="' + f.container.id + '"]').waitFor()
+    await target.selectOption(f.personal.id)
+    assert.equal(await input.inputValue(), next)
+    await add.click()
+    await panel.getByRole('status').filter({ hasText: 'reports' }).waitFor()
+    assert.equal(writes.length, 4)
+    assert.notEqual(writes[0].requestId, writes[1].requestId)
+    assert.equal(
+      writes[2].requestId,
+      writes[1].requestId,
+      'retry the second registration by its original request id',
+    )
+    assert.equal(writes[3].requestId, writes[1].requestId)
+    assert.equal((await f.json('GET', backend)).revision, 2)
     await rows.filter({ hasText: next }).waitFor()
     await panel.getByRole('button', { name: /上移工作区.*reports/ }).click()
     await until(

@@ -20,3 +20,9 @@
 打开收藏预览时，对话仍在原目录。点「使用这个目录」后，桌面端看到关联会话数从零变为一。移除甲的收藏后，甲员工仍在所选目录处理下一条消息，原文件内容可读。乙的收藏仍在。用员工身份读取或修改本人的收藏均返回 403，将甲员工的对话改到乙环境返回 409。
 
 执行 `pnpm build:community-native`、`pnpm --filter @teloa/workbench typecheck` 和 `node --test --test-concurrency=1 tests/community/registered-project-folders.test.mjs tests/community/personal-node-enrollment.test.mjs`。构建与类型检查通过，四项测试全部通过，用时 47.9 秒。[测试入口](../../../../tests/community/registered-project-folders.test.mjs)
+
+## 切换环境期间收到较早的回执
+
+Firefox 先在电脑上收藏一个目录，平台已受理，回执暂扣。切到容器再切回来，收藏第二个目录。在首次响应仍未返回时重试第二项，再让重试的成功响应丢失。两份较早的回执随后到达。再次切换环境并重试，四次提交只用了两个请求号，第二个目录的三次提交共用原号。平台的收藏修订号为 2。[浏览器和数据库用例](../../../../tests/community/registered-project-folders.test.mjs)
+
+修正前，仅暂扣第一个目录的回执就能复现第二项重试换号。现在每次发送都标识自己的尝试，较早的响应只能清除它自己留下的重试信息。工作台构建、类型检查通过。与成果发布规则、资料目录、计划交接和群回复草稿串行复验，13/13 通过，用时 4 分 36 秒。[共用的写入逻辑](../../../../packages/teloa/workbench/src/client/use-workbench-write.ts)

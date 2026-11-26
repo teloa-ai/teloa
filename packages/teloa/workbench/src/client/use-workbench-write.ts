@@ -67,7 +67,8 @@ export function useWorkbenchWrite(
       hash(new TextEncoder().encode(JSON.stringify(retryIdentity))),
       (b) => b.toString(16).padStart(2, '0'),
     ).join('')
-    let id: string = existingRequestId ?? crypto.randomUUID()
+    const attempt = crypto.randomUUID()
+    let id = existingRequestId ?? attempt
     try {
       let stored = fallback.current?.key === key ? fallback.current.value : ''
       try {
@@ -88,7 +89,7 @@ export function useWorkbenchWrite(
           /* Ignore incomplete browser data. */
         }
       }
-      const value = JSON.stringify({ id, signature })
+      const value = JSON.stringify({ id, signature, attempt })
       fallback.current = { key, value }
       try {
         sessionStorage.setItem(key, value)
@@ -102,7 +103,8 @@ export function useWorkbenchWrite(
       )
       fallback.current = undefined
       try {
-        sessionStorage.removeItem(key)
+        // Another view may already be sending a different change or retrying this same command.
+        if (sessionStorage.getItem(key) === value) sessionStorage.removeItem(key)
       } catch {
         /* The committed request remains idempotent. */
       }
