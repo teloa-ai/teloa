@@ -61,16 +61,17 @@ test(
       await send.click()
       await lost
       delivery = 'accepted'
+      // The browser reports the failed HTTP request before React presents the unknown receipt.
+      await check.waitFor()
     }
     await lose('整理本周的读书笔记', 'received-no-reply')
     await editor.fill('这段新文字尚未发送')
     const receiptUrl = f.base + f.root + '/message-requests/' + submissions[0].requestId
-    await Promise.all([
-      send.click(),
-      page.waitForResponse(
-        (response) => response.url() === receiptUrl && response.status() === 200,
-      ),
-    ])
+    const originalReceipt = page.waitForResponse(
+      (response) => response.url() === receiptUrl && response.status() === 200,
+    )
+    await send.click()
+    await originalReceipt
     await review.waitFor({ state: 'hidden' })
     assert.equal(await editor.innerText(), '这段新文字尚未发送')
     assert.equal(submissions.length, 1)
