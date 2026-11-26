@@ -88,7 +88,31 @@ test(
     await basis.locator('pre').getByText('核对接收日期。', { exact: true }).waitFor()
     const previous = await f.json('GET', root + '/' + edition.id + '/versions/1')
     assert.equal(previous.body, '按交付日核对进度。')
-    await page.keyboard.press('Escape')
+    const checking = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    await page.route(
+      (url) => url.pathname === root,
+      async (route) => {
+        checking.resolve()
+        await release.promise
+        await route.continue().catch(() => {})
+      },
+      { times: 1 },
+    )
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await checking.promise
+      await basis.locator('pre').waitFor({ state: 'hidden' })
+      assert.ok(
+        await basis.isVisible(),
+        'the top drawer stays open while its contents are reauthorized',
+      )
+      await page.keyboard.press('Escape')
+      await basis.waitFor({ state: 'hidden' })
+      assert.ok(await context.isVisible(), 'Escape dismisses only the evidence drawer')
+    } finally {
+      release.resolve()
+    }
     await basis.waitFor({ state: 'hidden' })
     await button(row, '纠正记忆').click()
     await correct.waitFor()

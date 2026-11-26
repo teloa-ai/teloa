@@ -88,8 +88,8 @@ export function MemoryPanel({
     }
   }, [editor, list.data, editRecord, archived])
   useEffect(() => {
-    if (list.data && inspect && !openRecord) setInspect(null)
-  }, [inspect, list.data, openRecord])
+    if (inspect && ((list.data && !openRecord) || list.failure === 'unavailable')) setInspect(null)
+  }, [inspect, list.data, list.failure, openRecord])
   useEffect(() => {
     if (list.data && withdraw && !withdrawRecord) setWithdraw(null)
   }, [withdraw, list.data, withdrawRecord])
@@ -202,16 +202,21 @@ export function MemoryPanel({
           }}
         />
       )}
-      {inspect && openRecord && (
-        <MemorySources
-          key={openRecord.id}
-          selection={inspect}
-          select={(version, source) => setInspect({ id: openRecord.id, version, source })}
-          root={root}
-          entry={openRecord}
-          revision={revision}
-          close={() => setInspect(null)}
-        />
+      {inspect && (
+        <ContextDrawer title={t('memory.source')} close={() => setInspect(null)} padded>
+          {openRecord ? (
+            <MemorySources
+              key={openRecord.id}
+              selection={inspect}
+              select={(version, source) => setInspect({ id: openRecord.id, version, source })}
+              root={root}
+              entry={openRecord}
+              revision={revision}
+            />
+          ) : (
+            <RequestStatus error={list.error} />
+          )}
+        </ContextDrawer>
       )}
       {withdrawRecord && (
         <ContextDrawer title={t('memory.withdraw')} close={() => setWithdraw(null)} padded>
@@ -251,14 +256,12 @@ function MemorySources({
   selection,
   select,
   revision,
-  close,
 }: {
   root: string
   entry: MemoryVersion
   selection: SourceSelection
   select: (version: number, source: MemorySource | null) => void
   revision: number
-  close: () => void
 }) {
   const { t } = useI18n()
   const { version: n, source: pick } = selection
@@ -286,52 +289,46 @@ function MemorySources({
     )
     return () => controller.abort()
   }, [key, checked, n, root, entry.id])
-  return (
-    <ContextDrawer title={t('memory.source')} close={close} padded>
-      {version.data ? (
-        <>
-          <h3>
-            {version.data.title} · v{n}
-          </h3>
-          <p>{version.data.body}</p>
-          {n > 1 && (
-            <button onClick={() => select(n - 1, null)}>{t('roleMemory.edit.previous')}</button>
-          )}
-          {n < entry.version && (
-            <button onClick={() => select(entry.version, null)}>
-              {t('roleMemory.edit.current')}
-            </button>
-          )}
-          {version.data.evidence.map((set, i) => (
-            <ul key={i}>
-              {set.map((s, j) => (
-                <li key={j}>
-                  <button onClick={() => select(n, s)}>
-                    {t(
-                      s.kind === 'owner'
-                        ? 'memory.ownerSource'
-                        : s.kind === 'material'
-                          ? 'material.version'
-                          : s.kind === 'report'
-                            ? 'memory.reportSource'
-                            : 'memory.messageSource',
-                    )}
-                    {'version' in s ? ' · v' + s.version : ''}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ))}
-          {key &&
-            (result?.key === key && result.body !== undefined ? (
-              <pre>{result.body}</pre>
-            ) : (
-              <RequestStatus error={result?.key === key ? result.error : undefined} />
-            ))}
-        </>
-      ) : (
-        <RequestStatus error={version.error} />
+  return version.data ? (
+    <>
+      <h3>
+        {version.data.title} · v{n}
+      </h3>
+      <p>{version.data.body}</p>
+      {n > 1 && (
+        <button onClick={() => select(n - 1, null)}>{t('roleMemory.edit.previous')}</button>
       )}
-    </ContextDrawer>
+      {n < entry.version && (
+        <button onClick={() => select(entry.version, null)}>{t('roleMemory.edit.current')}</button>
+      )}
+      {version.data.evidence.map((set, i) => (
+        <ul key={i}>
+          {set.map((s, j) => (
+            <li key={j}>
+              <button onClick={() => select(n, s)}>
+                {t(
+                  s.kind === 'owner'
+                    ? 'memory.ownerSource'
+                    : s.kind === 'material'
+                      ? 'material.version'
+                      : s.kind === 'report'
+                        ? 'memory.reportSource'
+                        : 'memory.messageSource',
+                )}
+                {'version' in s ? ' · v' + s.version : ''}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ))}
+      {key &&
+        (result?.key === key && result.body !== undefined ? (
+          <pre>{result.body}</pre>
+        ) : (
+          <RequestStatus error={result?.key === key ? result.error : undefined} />
+        ))}
+    </>
+  ) : (
+    <RequestStatus error={version.error} />
   )
 }
