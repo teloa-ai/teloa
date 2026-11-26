@@ -277,8 +277,12 @@ test(
     assert.deepEqual(ledger.rows, [
       { purpose: 'briefing', task_id: task.taskId, plan_id: plan.id },
       { purpose: 'memory', task_id: task.taskId, plan_id: plan.id },
-      { purpose: 'title', task_id: task.taskId, plan_id: plan.id },
     ])
+    assert.equal(provider.requests.length, 2)
+    assert.equal(
+      provider.requests.filter((r) => r.body.messages[0].content.startsWith('Extract')).length,
+      1,
+    )
     await page.getByRole('button', { name: '设置', exact: true }).click()
     await page.getByRole('button', { name: '每日简报', exact: true }).click()
     await page.getByRole('checkbox', { name: team.name, exact: true }).uncheck()

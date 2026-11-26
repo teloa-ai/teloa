@@ -18,3 +18,9 @@
 - `pnpm test:team-environments` 在重新构建的 Compose 镜像上通过。助手和两个团队终端的系统用户编号分别为 1000、0、0，团队内文件可共享，跨团队可见文件为零。撤销配对后，旧登记被拒绝。[容器验收](../../../../tests/community/team-containers.mjs)
 
 任务进行中是否提供单次改目录、把侧聊原文直接补充给正在办理的任务，仍待本人确认。
+
+## 对话页头与辅助模型用量
+
+基线 `61192a3b` 的 `TaskRunConversationTitle` 在普通对话显示当前话题，任务会话使用实际任务标题。独立工作台使用原「本次话题」位置，和目录共用当前对话的标题。项目员工对话保留项目名，原 API 工作继续从任务详情定位本轮执行。[原组件登记](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/conversations.md) · [目录读取](../../../../packages/teloa/workbench/src/client/conversation/directory/ConversationDirectory.tsx)
+
+2026-11-26，四个测试文件联验通过 8 项。两个独立登录的 Firefox 窗口分别从桌面改名、从窄屏核对同一对话。页头先显示首条消息生成的标题，改名、重新加载后显示本人确认的名称。切换到新对话时，即使平台延迟返回，原话题也会先从页头清除。每日简报的测试模型接收端只收到一次汇总和一次已验收报告的记忆提炼，账本对应同一任务和计划。[标题与归档](../../../../tests/community/conversation-management.test.mjs) · [模型接收端与账本](../../../../tests/community/auxiliary-evidence.test.mjs)

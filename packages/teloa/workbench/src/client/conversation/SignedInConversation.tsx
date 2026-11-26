@@ -32,6 +32,7 @@ export default function SignedInConversation({
   headerActions,
   feedbackDrafts,
   employeeChanged,
+  topicChanged,
   filesOpen,
   focusDirectory,
   directoryFocused,
@@ -49,6 +50,7 @@ export default function SignedInConversation({
   headerActions: HTMLElement | null
   feedbackDrafts: Map<string, TeloaFeedbackModel>
   employeeChanged: (employee: DialogueEmployee | undefined) => void
+  topicChanged: (topic: string | undefined) => void
   filesOpen: boolean
   focusDirectory: boolean
   directoryFocused: () => void
@@ -220,6 +222,7 @@ export default function SignedInConversation({
               kind={kind}
               setKind={setKind}
               actor={actor}
+              topicChanged={topicChanged}
               session={owner.sessionId}
               query={query}
               search={setQuery}

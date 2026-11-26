@@ -196,6 +196,8 @@ test(
       pane = page.locator('[data-teloa-pane="directory"]')
     const row = pane.locator('[data-session-id="' + chat.id + '"]'),
       dialog = page.getByRole('dialog')
+    const topic = other.locator('header').getByLabel('本次话题')
+    await topic.filter({ hasText: /^待归档的工作记录$/u }).waitFor()
     async function action(title, action) {
       await row.getByRole('button', { name: '管理「' + title + '」', exact: true }).click()
       await pane.getByRole('button', { name: action, exact: true }).click()
@@ -209,6 +211,9 @@ test(
     await dialog.getByRole('button', { name: '使用最新版本', exact: true }).click()
     await dialog.getByRole('button', { name: '保存名称', exact: true }).click()
     await row.getByText('本人确认的标题', { exact: true }).waitFor()
+    await topic.filter({ hasText: /^本人确认的标题$/u }).waitFor()
+    await other.reload()
+    await topic.filter({ hasText: /^本人确认的标题$/u }).waitFor()
     const requests = []
     await page.route('**' + path(chat.id), async (route) => {
       const req = route.request()
@@ -237,6 +242,29 @@ test(
     await other.getByText('private assistant response', { exact: true }).waitFor()
     await pane.getByRole('button', { name: '撤销', exact: true }).click()
     await row.getByText('本人确认的标题', { exact: true }).waitFor()
+
+    const empty = await f.json('POST', '/conversations', { requestId: randomUUID() })
+    const entered = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    await other.route(
+      '**' + path(empty.id),
+      async (route) => {
+        entered.resolve()
+        await release.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    try {
+      await other.evaluate((id) => {
+        globalThis.location.hash = 'conversation=' + id
+      }, empty.id)
+      await entered.promise
+      await topic.filter({ hasText: '本人确认的标题' }).waitFor({ state: 'hidden' })
+    } finally {
+      release.resolve()
+    }
+    await topic.filter({ hasText: /^新建工作会话$/u }).waitFor()
     await action('本人确认的标题', '归档会话')
     await row.waitFor({ state: 'hidden' })
     await pane.getByRole('button', { name: '筛选与管理对话', exact: true }).click()

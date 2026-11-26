@@ -33,6 +33,7 @@ export function ConversationDirectory({
   kind,
   setKind,
   actor,
+  topicChanged,
   session,
   search,
   selected,
@@ -45,6 +46,7 @@ export function ConversationDirectory({
   children,
 }: {
   actor: DialogueEmployee | undefined
+  topicChanged: (topic: string | undefined) => void
   session: string
   kind: 'assistant' | 'employee'
   setKind: (kind: 'assistant' | 'employee') => void
@@ -75,6 +77,16 @@ export function ConversationDirectory({
     true,
   )
   const current = presentation.data
+  function titleFor(row: Pick<ConversationPresentation, 'title' | 'isPrimary'>, employee?: string) {
+    if (row.title?.trim()) return row.title
+    if (employee) return t('conversationDirectory.employeeTitle', { name: employee })
+    return row.isPrimary ? conversationHeaderCopy(locale, 'main') : t('navigation.newConversation')
+  }
+  const currentTitle = current && titleFor(current, actor?.name)
+  useLayoutEffect(() => {
+    topicChanged(currentTitle)
+    return () => topicChanged(undefined)
+  }, [currentTitle, topicChanged])
   type Shortcut = 'rename' | 'archive'
   const pendingShortcut = useRef<{ id: string; action: Shortcut }>()
   function applyShortcut() {
@@ -89,11 +101,7 @@ export function ConversationDirectory({
     if (current.archived || (request.action === 'archive' && current.isPrimary)) return
     const target = {
       id: current.id,
-      title:
-        current.title ??
-        (current.isPrimary
-          ? conversationHeaderCopy(locale, 'main')
-          : t('navigation.newConversation')),
+      title: titleFor(current, actor?.name),
       revision: current.revision,
     }
     if (request.action === 'rename') manage.begin(target)
@@ -153,12 +161,7 @@ export function ConversationDirectory({
   )
   const ready = query.trim() === applied
   function renderRow(row: ConversationDirectoryItem) {
-    const title =
-      row.title ??
-      (row.employee
-        ? t('conversationDirectory.employeeTitle', { name: row.employee.name })
-        : null) ??
-      (row.isPrimary ? conversationHeaderCopy(locale, 'main') : t('navigation.newConversation'))
+    const title = titleFor(row, row.employee?.name)
     if (row.archived)
       return (
         <div key={row.id} className={clsx(css.row, directory.row)} data-session-id={row.id}>

@@ -29,7 +29,6 @@ import { employeeComputerTarget } from './employee-computer/employee-computer-na
 import { defaultDisplayPreferences, type DeploymentSession } from '@teloa/protocol'
 import { EmployeeConversationHeader } from './EmployeeConversationHeader.tsx'
 import { EmployeeAvatar } from './EmployeeAvatar.tsx'
-import { conversationHeaderCopy } from './conversation-header-copy.ts'
 import { createToastStore, ToastHost, ToastProvider } from './Toast.tsx'
 import { createRoot } from 'react-dom/client'
 import type { TeloaFeedbackModel } from './about/TeloaFeedbackClient.ts'
@@ -273,6 +272,7 @@ function GuestWorkbench({
   currentSession.current = account?.principal?.sessionId
   const creation = useWorkbenchWrite(currentSession.current ?? '', 'conversation')
   const [activeEmployee, setActiveEmployee] = useState<DialogueEmployee>()
+  const [conversationTopic, setConversationTopic] = useState<string>()
   const [conversationMenu, setConversationMenu] = useState<HTMLDivElement | null>(null)
   const toastStore = useMemo(() => createToastStore(), [account?.principal?.sessionId])
   const feedbackDrafts = useMemo(() => new Map<string, TeloaFeedbackModel>(), [searchScope])
@@ -690,10 +690,11 @@ function GuestWorkbench({
                 />
               }
               topic={
-                activeEmployee
-                  ? (activeEmployee.projectTitle ??
-                    t('conversationDirectory.employeeTitle', { name: activeEmployee.name }))
-                  : conversationHeaderCopy(locale, 'main')
+                activeEmployee?.projectTitle ??
+                conversationTopic ??
+                (activeEmployee
+                  ? t('conversationDirectory.employeeTitle', { name: activeEmployee.name })
+                  : undefined)
               }
             />
           ) : view === 'settings' && settingsTitle ? (
@@ -887,6 +888,7 @@ function GuestWorkbench({
                   )
                 }}
                 employeeChanged={setActiveEmployee}
+                topicChanged={setConversationTopic}
                 focusDirectory={searchDirectory}
                 directoryFocused={() => setSearchDirectory(false)}
                 newConversation={() => void newConversation()}
