@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 test(
   'only an issued, currently readable passage appears under the original confirmed employee reply',
@@ -198,24 +199,24 @@ test(
     await requested.promise
     const overview = page.locator('[data-work-overview]')
     const heading = overview.locator('summary').filter({ hasText: '资料来源' })
-    const bounds = await heading.boundingBox()
-    assert.ok(bounds)
-    const x = bounds.x + bounds.width / 2,
-      y = bounds.y + bounds.height / 2
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    await page.mouse.move(x, y + bounds.height + 8, { steps: 5 })
+    const cancelled = await pressMouseOn(page, heading)
+    await page.mouse.move(cancelled.x + cancelled.width / 2, cancelled.y + cancelled.height + 8, {
+      steps: 5,
+    })
     await page.mouse.up()
     assert.equal(await heading.evaluate((el) => el.parentElement.open), false)
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    overviewReady.resolve()
-    await page.waitForFunction(
-      ({ x, y }) =>
-        !globalThis.document.elementFromPoint(x, y)?.closest('[data-work-overview] summary'),
-      { x, y },
-    )
-    await page.mouse.up()
+    await page.setViewportSize({ width: 1920, height: 900 })
+    const pressed = await pressMouseOn(page, heading)
+    try {
+      overviewReady.resolve()
+      await page.waitForFunction(
+        ({ x, y }) =>
+          !globalThis.document.elementFromPoint(x, y)?.closest('[data-work-overview] summary'),
+        { x: pressed.x + pressed.width / 2, y: pressed.y + pressed.height / 2 },
+      )
+    } finally {
+      await page.mouse.up()
+    }
     const fromHistory = overview.locator('[data-citation-document="' + second.documentId + '"]')
     await fromHistory.getByRole('button').click()
     await page
