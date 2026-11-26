@@ -22,11 +22,16 @@ const { values } = parseArgs({
     dsh: { type: 'string' },
     package: { type: 'string' },
     samples: { type: 'string' },
+    'require-current-screens': { type: 'boolean' },
     json: { type: 'boolean' },
   },
 })
 const targetRows = json('config/workbench-migration-targets.json')
-const samples = values.samples ? readPageSamples(resolve(values.samples), root) : undefined
+const requireCurrent = values['require-current-screens']
+if (requireCurrent) assert.ok(values.samples, '--require-current-screens requires --samples')
+const samples = values.samples
+  ? readPageSamples(resolve(values.samples), root, { requireCurrent })
+  : undefined
 if (samples) assert.deepEqual([...samples.keys()].sort(), Object.keys(targetRows).sort())
 const pinned = json('config/dsh-baseline.json')
 const lock = json('config/dsh-package-versions.json')

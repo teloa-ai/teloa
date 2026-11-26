@@ -25,13 +25,15 @@ pnpm --filter @teloa/workbench... build
 pnpm check:workbench-sources
 pnpm check:workbench-sources --row C05
 pnpm check:workbench-sources --slots
-pnpm check:workbench-sources --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance
+pnpm check:workbench-sources --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens
 pnpm check:workbench-sources --dsh .runtime/upstream/dsh --package @deepseek-ai/dsh-experimental-client-ui-agent-team
 ```
 
 按行可看到原组件、依赖文件、宿主插槽、运行时包和已进入新版构建的组件。`--slots` 列出每处注册的文件、行号、注册名和在源码中可见的条件。内联函数或按运行数据装配的入口保留原注册位置。需要固定版 DSH 代码时，把本机的上游检出传给 `--dsh <目录>`。检查器从固定的 Git 对象读取，即使工作目录已切到其他版本也能复核。全量逐文件结果用 `--json` 输出，文件名与组件的对应关系可直接检索。
 
-`--samples` 按行核对 PNG 的版别、文件和实际裁图尺寸，报告原版和新版各覆盖多少行。与 `--row C01` 或 `--json` 合用可以取得 `originalScreens` 和 `currentScreens` 的桌面、窄屏路径及尺寸。只留存原图的历史索引仍可读取。原工作台有 11 个视图键、183 个主要文件和 1254 个宿主可达文件。
+`--samples` 按行核对 PNG 的版别、文件和实际裁图尺寸。加上 `--require-current-screens`，缺任一张迁后图会报出对应行号。查询只留原图的历史索引时可省略这个选项。与 `--row C01` 或 `--json` 合用可以取得两套图的路径和尺寸。原工作台有 11 个视图键、183 个主要文件和 1254 个宿主可达文件。
+
+2026-11-26，在本机运行 CI 的来源核对步骤，从官方仓库只取固定的 DSH 提交，核对 74 个上游包、66 处宿主注册及 53 行的两套截图。构建、清册与发行脚本测试通过 7/7。在临时索引中移除 W08 的两张新图，同一检查准确报出 W08；历史读取报告 53 行有原图、52 行有新图。远程 CI 的正式候选回执仍由 R09 跟踪。[CI 步骤](../../../../.github/workflows/ci.yml) · [截图索引测试](../../../../scripts/tests/workbench-source-graph.test.mjs)
 
 2026-11-25 重新核对原插件。早先的 65 处显式注册之外，`NativeProcessOutcomeFlow.tsx` 还接收了作为函数参数传入的插槽服务，登记一个空渲染器以通知宿主刷新过程标题。当前检查器从两个原入口找到全部 66 处注册声明。同一声明可按多个键启用。按逐项证据登记时，30 处已接入，23 处部分接入，5 处仅迁源码，7 处待迁入，1 处为原宿主内部标记。`--slots` 和按页查询可看到各自的证据与差异。漏行、重复、目标文件与发行构建不符都会导致检查失败。[原注册对照](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)
 

@@ -26,7 +26,7 @@ function checkBothViews(screens, id) {
   assert.notEqual(screens.desktop.file, screens.narrow.file, 'Same file for both views of ' + id)
 }
 
-export function readPageSamples(directory, root) {
+export function readPageSamples(directory, root, { requireCurrent = false } = {}) {
   const result = new Map()
   for (const name of readdirSync(directory).filter((file) => file.endsWith('.md'))) {
     for (const line of readFileSync(resolve(directory, name), 'utf8').split('\n')) {
@@ -47,7 +47,7 @@ export function readPageSamples(directory, root) {
       checkBothViews(originalScreens, id)
       // Earlier acceptance records only indexed the original UI.
       const row = { originalScreens }
-      if (Object.keys(currentScreens).length) {
+      if (requireCurrent || Object.keys(currentScreens).length) {
         checkBothViews(currentScreens, id)
         row.currentScreens = currentScreens
       }

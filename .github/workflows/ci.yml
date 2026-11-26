@@ -88,8 +88,12 @@ jobs:
       - name: Match the pinned workbench sources to the independent browser build
         if: matrix.suite == 'checks'
         run: |
-          node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/community-build-output.test.mjs scripts/tests/community-suite.test.mjs scripts/tests/community-source-package.test.mjs
-          pnpm check:workbench-sources
+          node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/workbench-host-registrations.test.mjs scripts/tests/community-build-output.test.mjs scripts/tests/community-suite.test.mjs scripts/tests/community-source-package.test.mjs
+          dsh_source=$(mktemp -d "$RUNNER_TEMP/teloa-dsh.XXXXXXXX")
+          git init --bare --quiet "$dsh_source"
+          dsh_commit=$(node -p "require('./config/dsh-baseline.json').commit")
+          git -C "$dsh_source" fetch --quiet --no-tags --depth=1 https://github.com/deepseek-ai/deepseek-harness.git "$dsh_commit"
+          pnpm check:workbench-sources --dsh "$dsh_source" --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens
       - name: Verify independent platform sessions and module lifecycle
         if: matrix.suite == 'checks'
         run: pnpm test:platform

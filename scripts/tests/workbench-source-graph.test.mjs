@@ -28,11 +28,12 @@ test('the screenshot index reads both editions, preserves original-only records 
   const record = join(index, 'work.md')
   writeFileSync(record, row)
   assert.equal(readPageSamples(index, folder).get('W01').currentScreens, undefined)
+  assert.throws(() => readPageSamples(index, folder, { requireCurrent: true }), /W01/)
   const currentDesktop = row + ' ' + picture('新桌面', 'wide')
   writeFileSync(record, currentDesktop)
   assert.throws(() => readPageSamples(index, folder), /Missing a desktop or narrow/)
   writeFileSync(record, currentDesktop + ' ' + picture('新窄屏', 'phone'))
-  const page = readPageSamples(index, folder).get('W01')
+  const page = readPageSamples(index, folder, { requireCurrent: true }).get('W01')
   assert.equal(page.originalScreens.desktop.file, 'skeleton-screens/original-wide.png')
   assert.deepEqual(page.currentScreens.narrow, {
     file: 'skeleton-screens/phone.png',
