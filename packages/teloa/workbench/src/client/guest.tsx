@@ -14,6 +14,7 @@ import {
 } from './shortcuts/use-shortcuts.ts'
 import { ShortcutOverlay } from './shortcuts/ShortcutOverlay.tsx'
 import { useWorkbenchWrite } from './use-workbench-write.ts'
+import { useMousePress } from './use-mouse-press.ts'
 import './browser-crypto-compat.js'
 import {
   useCallback,
@@ -248,6 +249,7 @@ function GuestWorkbench({
   const preferences = display.data?.preferences ?? defaultDisplayPreferences
   const colorScheme = useWorkbenchColorScheme(preferences.theme)
   const [filesOpen, setFilesOpen] = useState(false)
+  const fileTogglePress = useMousePress()
   const [directoryOpen, setDirectoryOpen] = useState(
     () =>
       /^#conversations(?:\?|$)/.test(location.hash) ||
@@ -724,6 +726,7 @@ function GuestWorkbench({
               className={css.iconButton}
               aria-label={t('workingFile.panel')}
               data-environment-panel-toggle
+              {...fileTogglePress}
               aria-expanded={filesOpen}
               onClick={() => setFilesOpen((v) => !v)}
             >

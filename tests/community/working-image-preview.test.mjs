@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { mkdir, truncate, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
@@ -6,6 +7,7 @@ import test from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 function colorSample() {
   const width = 960,
@@ -102,8 +104,39 @@ test(
       ).ok(),
     )
     await page.goto(base + '/#conversation=' + conversation.id)
-    await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
+    const toggle = page.getByRole('button', { name: '文件浏览器', exact: true })
+    const policy = '/api/background-control'
+    const changeBackground = async (action) => {
+      const { version } = await json('GET', policy)
+      await json('POST', policy, {
+        action,
+        requestId: randomUUID(),
+        expectedVersion: version,
+        reason: '',
+      })
+    }
+    await page.getByRole('button', { name: '暂停后台工作', exact: true }).waitFor()
+    const pressed = await pressMouseOn(page, toggle)
+    try {
+      await changeBackground('pause')
+      await page.getByText('后台工作已暂停', { exact: true }).waitFor()
+      const moved = await toggle.boundingBox()
+      assert.ok(moved && moved.x + moved.width < pressed.left + pressed.width / 2)
+    } finally {
+      await page.mouse.up()
+    }
     const panel = page.getByRole('complementary', { name: '文件浏览器' })
+    await panel.waitFor()
+    await changeBackground('resume')
+    await page.getByRole('button', { name: '暂停后台工作', exact: true }).waitFor()
+    await pressMouseOn(page, toggle)
+    await page.mouse.move(1, 1)
+    await page.mouse.up()
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+    await toggle.press('Enter')
+    await panel.waitFor({ state: 'hidden' })
+    await toggle.press('Space')
+    await panel.waitFor()
     async function open(name) {
       await panel.getByRole('tab', { name: '文件', exact: true }).click()
       await panel.getByRole('button', { name, exact: true }).click()
