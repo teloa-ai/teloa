@@ -26,6 +26,7 @@
     "projects/ProjectAssignmentDialog.tsx"
   ],
   "W05": [
+    { "sourceOnly": "conversation/inspection/ReviewedDeliveryCard.tsx" },
     "work/TaskDetail.tsx",
     "work/TaskResponsibility.tsx",
     "work/TaskControls.tsx",
@@ -81,6 +82,8 @@
   "C03": [
     { "sourceOnly": "conversation/references/EmployeeMentionReplyLabel.tsx" },
     { "sourceOnly": "conversation/inspection/CapabilitiesToolCard.tsx" },
+    { "sourceOnly": "conversation/inspection/ReviewedDeliveryCard.tsx" },
+    "conversation/TurnOutcome.tsx",
     "conversation/approval/ApprovalPanel.tsx",
     "conversation/DialogueAssignment.tsx",
     "conversation/DialogueTaskCards.tsx",
