@@ -24,3 +24,9 @@
 基线 `61192a3b` 的 `TaskRunConversationTitle` 在普通对话显示当前话题，任务会话使用实际任务标题。独立工作台使用原「本次话题」位置，和目录共用当前对话的标题。项目员工对话保留项目名，原 API 工作继续从任务详情定位本轮执行。[原组件登记](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/conversations.md) · [目录读取](../../../../packages/teloa/workbench/src/client/conversation/directory/ConversationDirectory.tsx)
 
 2026-11-26，四个测试文件联验通过 8 项。两个独立登录的 Firefox 窗口分别从桌面改名、从窄屏核对同一对话。页头先显示首条消息生成的标题，改名、重新加载后显示本人确认的名称。切换到新对话时，即使平台延迟返回，原话题也会先从页头清除。每日简报的测试模型接收端只收到一次汇总和一次已验收报告的记忆提炼，账本对应同一任务和计划。[标题与归档](../../../../tests/community/conversation-management.test.mjs) · [模型接收端与账本](../../../../tests/community/auxiliary-evidence.test.mjs)
+
+## 任务执行、批准和外部效果
+
+W05 的执行列表和详情使用原工作台的状态标签。批准详情的 `approval` 表示当前的批准决定，`operationState` 来自对应操作的记录。平台尚未发放执行许可时，页面可以同时显示「已批准」和「尚未发出执行许可」。许可发出后显示「执行许可已发出」，收到原目标的有效回执才显示「已核验」。回执摘要不符时，该次执行显示「待核对」，外部效果显示「效果未知」。[公开回执字段](../../../../packages/teloa/protocol/src/workbench/background.ts) · [任务详情](../../../../packages/teloa/workbench/src/client/work/TaskExecutions.tsx)
+
+2026-11-26，Firefox 在窄屏打开合成备注应用的各次操作，分别核对了排队、许可已发出、有效回执和摘要不符四种情形。重新打开待核对的执行后，原应用在该次操作上仍只有一次写入和一次回查。工作目录、助手报告、工具代批和应用操作共 6/6 通过，用时 116.4 秒。补上许可发出前后的断言后，应用操作再次通过，用时 21.4 秒。协议包和平台构建、平台与工作台类型检查、工作台正式构建均通过。[应用回执的浏览器验收](../../../../tests/community/remote-mcp-actions.test.mjs)

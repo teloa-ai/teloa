@@ -8,11 +8,48 @@ import type {
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useMousePress } from '../use-mouse-press.ts'
 import { useI18n } from '../i18n/provider.tsx'
+import type { MessageKey } from '../i18n/messages.ts'
+import { StatusPill, type StatusPillTone } from '../StatusPill.tsx'
 import { ExecutionDiagnostics } from '../models/ExecutionDiagnostics.tsx'
 import { ModelUsage } from '../models/ConversationUsage.tsx'
 import { ExecutionTeamEntry } from '../conversation/agent-team/ExecutionTeamEntry.tsx'
 import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
 import css from './TaskPage.module.css'
+
+const executionStates = new Map<string, readonly [MessageKey, StatusPillTone]>([
+  ['queued', ['taskExecution.state.queued', 'neutral']],
+  ['accepted', ['taskExecution.phase.accepted', 'info']],
+  ['running', ['status.running', 'info']],
+  ['waiting', ['status.waiting', 'warn']],
+  ['waiting-approval', ['approvalCard.status.pending', 'warn']],
+  ['completed', ['status.completed', 'good']],
+  ['cancelled', ['status.cancelled', 'muted']],
+  ['failed', ['status.failed', 'danger']],
+  ['needs-review', ['attention.review', 'warn']],
+])
+
+const approvalLabels = new Map<string, MessageKey>([
+  ['pending', 'approvalCard.status.pending'],
+  ['approved', 'approvalCard.status.approved'],
+  ['rejected', 'approvalCard.status.rejected'],
+  ['revoked', 'common.withdrawn'],
+  ['expired', 'approvalCard.status.expired'],
+])
+
+const operationLabels = {
+  waiting: 'taskExecution.operation.notIssued',
+  ready: 'taskExecution.operation.notIssued',
+  issued: 'taskExecution.operation.issued',
+  confirmed: 'task.detail.operation.verified',
+  unverified: 'task.detail.operation.unknown',
+  cancelled: 'status.cancelled',
+} as const satisfies Record<BackgroundRecord['operationState'], MessageKey>
+
+function ExecutionStatus({ state }: { state: string }) {
+  const { t } = useI18n()
+  const [label, tone] = executionStates.get(state) ?? ['status.unknown', 'neutral']
+  return <StatusPill tone={tone}>{t(label)}</StatusPill>
+}
 
 function ExecutionDetail({
   task,
@@ -42,7 +79,7 @@ function ExecutionDetail({
   return (
     <div className={css.block} data-execution-detail={run.id}>
       <p>
-        {t('task.detail.executionOutcome')} · {run.state}
+        {t('task.detail.executionOutcome')} · <ExecutionStatus state={run.state} />
         {run.reason &&
           ' · ' +
             (run.reason === 'team_mcp_action_node_required'
@@ -95,7 +132,14 @@ function ExecutionDetail({
           <section>
             <h3>{operation.data.title}</h3>
             <p>
-              {operation.data.approval} · {operation.data.state}
+              <span>{t(approvalLabels.get(operation.data.approval) ?? 'status.unknown')}</span> ·{' '}
+              <span>
+                {t(
+                  Object.hasOwn(operationLabels, operation.data.operationState)
+                    ? operationLabels[operation.data.operationState]
+                    : 'status.unknown',
+                )}
+              </span>
             </p>
             <p>
               {operation.data.tool.target} · {operation.data.receipt ?? operation.data.reason}
@@ -139,7 +183,7 @@ export function TaskExecutions({ task, revision }: { task: TaskDirectoryRow; rev
                   aria-expanded={run.id === selected}
                   onClick={() => setSelected((id) => (id === run.id ? null : run.id))}
                 >
-                  {dateTime(run.createdAt)} · {run.state}
+                  {dateTime(run.createdAt)} · <ExecutionStatus state={run.state} />
                 </button>
               </li>
             ))}

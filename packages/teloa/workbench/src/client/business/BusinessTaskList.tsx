@@ -13,7 +13,7 @@ import css from './BusinessTaskList.module.css'
 function progressKey(task: TaskDirectoryRow) {
   if (task.acceptedReport) return 'business.tasks.progress.accepted'
   if (task.state === 'awaiting-review') return 'business.tasks.progress.review'
-  if (task.executionState === 'needs-review') return 'taskExecution.phase.submissionUnknown'
+  if (task.executionState === 'needs-review') return 'attention.review'
   if (task.executionState === 'cancelled') return 'business.tasks.progress.stopped'
   if (task.executionState === 'failed') return 'business.tasks.progress.failed'
   if (task.stopping && task.executionState !== 'completed')

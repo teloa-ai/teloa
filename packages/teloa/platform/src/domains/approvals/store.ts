@@ -56,7 +56,6 @@ export const operationRows = `SELECT t.id AS "taskId", e.id AS "executionId", e.
 export type HeldOperation = BackgroundRecord & {
   remoteMcp: boolean
   requestedContextRevision: number | null
-  operationState: string
   grantId: string
   userId: string
   workspaceId: string
@@ -81,6 +80,7 @@ function publicRecord(row: HeldOperation): BackgroundRecord {
     approvalId,
     title,
     state,
+    operationState,
     reason,
     approval,
     digest,
@@ -107,6 +107,7 @@ function publicRecord(row: HeldOperation): BackgroundRecord {
     approvalId,
     title,
     state,
+    operationState,
     reason,
     approval,
     digest,

@@ -246,8 +246,11 @@ test(
     await page.goto(
       f.base + '/#tasks?' + new URLSearchParams({ team: team.id, item: upgrade.taskId }),
     )
-    await page.locator('[data-execution-id="' + upgrade.executionId + '"]').click()
+    const queued = page.locator('[data-execution-id="' + upgrade.executionId + '"]')
+    await queued.getByText('已排队', { exact: true }).waitFor()
+    await queued.click()
     await page.getByText('更新团队 Node 后，这项已批准的操作会继续。', { exact: false }).waitFor()
+    await page.getByText('尚未发出执行许可', { exact: true }).waitFor()
     await peer.stop()
     peer = undefined
     await connect()
@@ -298,12 +301,30 @@ test(
     assert.deepEqual(target.calls(done.operationId)[0].args.parameters, done.parameters)
     await page.goto(f.base + '/#tasks?' + new URLSearchParams({ team: team.id, item: done.taskId }))
     await page.locator('[data-execution-id="' + done.executionId + '"]').click()
+    const verified = page.locator('[data-execution-detail="' + done.executionId + '"]')
+    await verified.getByText('已完成', { exact: true }).waitFor()
+    await verified.getByText('已核验', { exact: true }).waitFor()
     await page.getByText(received.receipt, { exact: false }).waitFor()
     const wrongPath = await assign(facts[2]),
       wrong = await send(wrongPath)
     target.fault(wrong.operationId, 'wrong-receipt')
     await approve(wrong)
     await wait(wrongPath, wrong.operationId, (r) => r?.state === 'needs-review')
+    const outcome = await json('GET', '/api/approvals/' + wrong.approvalId)
+    assert.equal(outcome.approval, 'approved')
+    assert.equal(outcome.operationState, 'unverified')
+    assert.equal(outcome.receipt, null)
+    await page.goto(
+      f.base + '/#tasks?' + new URLSearchParams({ team: team.id, item: wrong.taskId }),
+    )
+    await page.reload()
+    const check = page.locator('[data-execution-id="' + wrong.executionId + '"]')
+    await check.getByText('待核对', { exact: true }).waitFor()
+    await check.press('Enter')
+    const detail = page.locator('[data-execution-detail="' + wrong.executionId + '"]')
+    await detail.getByText('已批准', { exact: true }).waitFor()
+    await detail.getByText('效果未知', { exact: true }).waitFor()
+    assert.equal(await detail.getByText('已核验', { exact: true }).count(), 0)
     assert.deepEqual(
       target.calls(wrong.operationId).map((c) => c.name),
       [write, lookup],
@@ -344,6 +365,14 @@ test(
       Boolean,
       'note committed at original service',
     )
+    const issued = await json('GET', '/api/approvals/' + held.approvalId)
+    assert.equal(issued.operationState, 'issued')
+    assert.equal(issued.receipt, null)
+    await page.goto(f.base + '/#tasks?' + new URLSearchParams({ team: team.id, item: held.taskId }))
+    await page.locator('[data-execution-id="' + held.executionId + '"]').click()
+    const issuedDetail = page.locator('[data-execution-detail="' + held.executionId + '"]')
+    await issuedDetail.getByText('执行许可已发出', { exact: true }).waitFor()
+    assert.equal(await issuedDetail.getByText('已核验', { exact: true }).count(), 0)
     await node.stop()
     await connection
     await wait(heldPath, held.operationId, (r) => r?.state === 'needs-review')

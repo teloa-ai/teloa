@@ -45,6 +45,7 @@ export interface BackgroundRecord {
   approvalId: string
   title: string
   state: string
+  operationState: 'waiting' | 'ready' | 'issued' | 'confirmed' | 'unverified' | 'cancelled'
   reason: string | null
   approval: string
   digest: string
