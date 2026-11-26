@@ -83,6 +83,7 @@
     "conversation/DialogueAssignment.tsx",
     "conversation/DialogueTaskCards.tsx",
     "conversation/HomeWorkRequestsDock.tsx",
+    "library/KnowledgeSaveReceiptCard.tsx",
     "artifacts/ReplyFiles.tsx",
     "conversation/ConversationPlanCard.tsx",
     "conversation/overview/OverviewEntry.tsx",
@@ -273,6 +274,7 @@
     "library/EmployeeMaterialAccess.tsx",
     "work/TaskMaterialReferences.tsx",
     "library/MessageMaterial.tsx",
+    "library/KnowledgeSaveReceiptCard.tsx",
     "library/ResourceMessageDrawer.tsx"
   ],
   "L04": [

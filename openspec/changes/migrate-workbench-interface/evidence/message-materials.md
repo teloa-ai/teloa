@@ -13,3 +13,16 @@ L03 的原消息抽屉取自 `61192a3b` 的 `packages/client/ui-workbench/src/cl
 - 资料页重新读取原消息并验证完整正文的摘要。两个视口均能看到高亮选段和原文，点返回后可打开同一群。私人对话中另开保存面板再取消，目录中的资料数保持不变。
 
 复验命令为 `node --test tests/community/message-materials.test.mjs`，接口和浏览器两项通过。连同员工资料、私聊、群侧聊、任务回执与资料版本等 10 个测试文件，17 项通过。设置 `TELOA_UI_EVIDENCE` 为截图目录可重取迁后的两个画面。批量准备检索资料、渲染消息里其他引用仍按 L03 单独核对。[逐页清单](../../../../docs/architecture/entrypoints/workbench-migration/library.md#l03) · [接口和浏览器用例](../../../../tests/community/message-materials.test.mjs)
+
+## 保存结果与原请求核对
+
+本人从消息里点「存成资料」后，抽屉沿用原工作台保存卡的图标、标题、版本信息和打开按钮。卡片显示本人提交的标题、平台确认的资料版本及正文 SHA-256 的前 12 位，链接直接打开这一版。原卡中的知识与资源双版本、类别、主题和运行记录来自旧工具。本人的手动保存只创建一份资料，旧工具在原聊天消息里的回执另行接入。[原保存卡](../../../../packages/client/ui-workbench/src/client/KnowledgeSaveReceiptCard.tsx) · [工作台保存卡](../../../../packages/teloa/workbench/src/client/library/KnowledgeSaveReceiptCard.tsx)
+
+| Firefox 视口 | 固定基准的工具回执                                            | 本人手动保存的实际回执                                           |
+| ------------ | ------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 1366 像素    | [原桌面](skeleton-screens/original-material-save-desktop.png) | [工作台桌面](skeleton-screens/current-material-save-desktop.png) |
+| 390 像素     | [原窄屏](skeleton-screens/original-material-save-narrow.png)  | [工作台窄屏](skeleton-screens/current-material-save-narrow.png)  |
+
+2026-11-26，用群消息中的「保留的选段🙂」实际创建资料。旧构建收到整条消息的摘要时仍给出了成功链接。修正后依次模拟首次回执丢失、返回全文摘要、返回第 2 版、缺少字段，页面保留同一选段和请求。第 5 次读到真实回执后才出现打开按钮。五次请求内容相同，目录只有一份资料。用键盘从回执打开第 1 版，仍可找回原群消息及高亮选段。
+
+工作台类型检查与发行构建通过。与资料目录、员工引用来源、跨项目记忆依据的四个测试文件联跑，9/9 通过，用时 2 分 20 秒。[真实平台与 Firefox 用例](../../../../tests/community/message-materials.test.mjs)

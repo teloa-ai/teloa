@@ -139,7 +139,7 @@ test(
 )
 
 test(
-  'Firefox saves a selection in its folder, recovers the lost response and reopens the exact original message',
+  'Firefox confirms the saved selection and fixed edition after lost and incomplete receipts',
   { timeout: 90000 },
   async (t) => {
     const f = await scenario(t)
@@ -165,9 +165,14 @@ test(
       attempts.push(route.request().postDataJSON())
       const response = await route.fetch()
       assert.equal(response.status(), 200)
-      return attempts.length === 1
-        ? route.fulfill({ status: 503, json: { error: 'response_was_lost' } })
-        : route.fulfill({ response })
+      if (attempts.length === 1)
+        return route.fulfill({ status: 503, json: { error: 'response_was_lost' } })
+      const receipt = await response.json()
+      if (attempts.length === 2)
+        return route.fulfill({ json: { ...receipt, digest: f.command.origin.digest } })
+      if (attempts.length === 3) return route.fulfill({ json: { ...receipt, version: 2 } })
+      if (attempts.length === 4) return route.fulfill({ json: { documentId: receipt.documentId } })
+      return route.fulfill({ response })
     })
     await page.goto(groupUrl)
     await openSave()
@@ -194,10 +199,49 @@ test(
       groupId: f.group.id,
       revealFrom: row.locator('[data-side-source]').first(),
     })
-    await panel.getByRole('button', { name: '核对未完成请求' }).click({ timeout: 6000 })
-    await panel.getByRole('link', { name: /打开已保存的资料/ }).click()
-    assert.equal(attempts.length, 2)
-    assert.deepEqual(attempts[0], attempts[1])
+    const recover = panel.getByRole('button', { name: '核对未完成请求' })
+    const openSaved = panel.getByRole('link', { name: /打开已保存的资料/ })
+    const invalid = panel.getByRole('alert').filter({ hasText: '尚不能确认' })
+    for (let i = 0; i < 3; i++) {
+      const completed = page.waitForResponse((r) => new URL(r.url()).pathname === capture)
+      await recover.click({ timeout: 6000 })
+      await completed
+      await invalid.or(openSaved).first().waitFor({ timeout: 6000 })
+      assert.equal(await openSaved.count(), 0)
+      await invalid.waitFor()
+      assert.equal(await panel.getByLabel('原消息（可选取一段）').inputValue(), f.command.body)
+    }
+    await recover.click()
+    const receipt = panel.getByRole('region', { name: '资料保存结果' })
+    await receipt.getByRole('heading', { name: f.command.title }).waitFor()
+    const digest = createHash('sha256').update(f.command.body).digest('hex')
+    await receipt.getByText(digest.slice(0, 12), { exact: true }).waitFor()
+    assert.equal(await receipt.getByTitle(digest, { exact: true }).count(), 1)
+    assert.equal(await receipt.getByText('v1', { exact: true }).count(), 1)
+    const items = (await f.json('GET', library + '/items?view=space&folder=' + f.command.folder))
+      .items
+    assert.equal(items.length, 1)
+    const target = new URL(await openSaved.getAttribute('href'), f.base)
+    assert.equal(target.hash, '#materials?id=' + items[0].id + '&version=1')
+    for (const [width, height, label] of [
+      [1366, 900, 'desktop'],
+      [390, 844, 'narrow'],
+    ]) {
+      await page.setViewportSize({ width, height })
+      const box = await receipt.boundingBox()
+      assert.ok(box && box.x >= 0 && box.x + box.width <= width)
+      assert.equal((await openSaved.boundingBox()).height, 32)
+      if (process.env.TELOA_UI_EVIDENCE) {
+        await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+        await receipt.screenshot({
+          path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-material-save-' + label + '.png'),
+          animations: 'disabled',
+        })
+      }
+    }
+    await openSaved.press('Enter')
+    assert.equal(attempts.length, 5)
+    for (const attempt of attempts.slice(1)) assert.deepEqual(attempt, attempts[0])
     const original = page.getByRole('button', { name: '查看原消息', exact: true })
     await original.click()
     const reader = page.getByRole('dialog', { name: '原消息', exact: true })

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   captureMessageMaterial,
+  fixedMaterialRef,
   type CaptureMessageMaterial,
+  type FixedMaterialRef,
   type LibraryDirectory,
   type MaterialMessageOrigin,
 } from '@teloa/protocol'
@@ -13,13 +15,13 @@ import type { BeginSurfacePress } from '../use-surface-press.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { contentDigest } from '../content-digest.ts'
 import { libraryDestinations } from './library-destinations.ts'
+import { KnowledgeSaveReceiptCard } from './KnowledgeSaveReceiptCard.tsx'
 import css from './ResourceMessageDrawer.module.css'
 
 type Props = Pick<MaterialMessageOrigin, 'kind' | 'parentId' | 'messageId'> & {
   session: string
   body: string
 }
-type Receipt = { documentId: string; version: number }
 
 export function useMessageMaterial(kind: Props['kind'], parentId: string | null, session: string) {
   const { t } = useI18n()
@@ -55,8 +57,8 @@ function CaptureDrawer({
   const [span, select] = useState({ start: 0, end: body.length })
   const [folder, place] = useState('')
   const [revision, refresh] = useState(0)
-  const [invalid, setInvalid] = useState(false)
-  const [receipt, setReceipt] = useState<Receipt>()
+  const [invalid, setInvalid] = useState<'input' | 'receipt'>()
+  const [receipt, setReceipt] = useState<FixedMaterialRef & { title: string }>()
   const sending = useRef(false)
   const read = useBusinessRead<LibraryDirectory>('/api/material-library', revision)
   const { pending, remember, storageError } = usePendingCommand(
@@ -88,6 +90,7 @@ function CaptureDrawer({
         place(read.data?.folders.some((f) => f.id === request.folder) ? request.folder! : '')
       }
       write.clearError()
+      setInvalid(undefined)
       refresh((n) => n + 1)
     }
   }
@@ -109,20 +112,30 @@ function CaptureDrawer({
     }
     const checked = captureMessageMaterial.safeParse(input)
     if (!checked.success) {
-      setInvalid(true)
+      setInvalid('input')
       return
     }
     if (!request && !remember(checked.data)) return
     sending.current = true
-    setInvalid(false)
+    setInvalid(undefined)
     try {
-      const saved = await write.send<Receipt>(
+      const saved = await write.send<unknown>(
         '/api/material-library/from-message',
         checked.data,
         'POST',
         input.requestId,
       )
-      if (saved && remember(null)) setReceipt(saved)
+      if (saved === undefined) return
+      const edition = fixedMaterialRef.safeParse(saved)
+      if (
+        !edition.success ||
+        edition.data.version !== 1 ||
+        edition.data.digest !== contentDigest(new TextEncoder().encode(checked.data.body))
+      ) {
+        setInvalid('receipt')
+        return
+      }
+      if (remember(null)) setReceipt({ ...edition.data, title: checked.data.title })
     } finally {
       sending.current = false
     }
@@ -131,14 +144,7 @@ function CaptureDrawer({
     <ContextDrawer title={t('material.message.save')} close={close} padded canClose={!write.busy}>
       <div className={css.capture}>
         {receipt ? (
-          <a
-            href={
-              '#materials?' +
-              new URLSearchParams({ id: receipt.documentId, version: String(receipt.version) })
-            }
-          >
-            {t('material.message.openMaterial')} · v{receipt.version}
-          </a>
+          <KnowledgeSaveReceiptCard edition={receipt} />
         ) : damaged ? (
           <div role="alert">
             <p>{t('recovery.nextStep')}</p>
@@ -195,7 +201,11 @@ function CaptureDrawer({
                   ))}
               </select>
             </label>
-            {invalid && <p role="alert">{t('material.message.changed')}</p>}
+            {invalid && (
+              <p role="alert">
+                {t(invalid === 'receipt' ? 'knowledgeReceipt.invalid' : 'material.message.changed')}
+              </p>
+            )}
             {write.error && <p role="alert">{write.error}</p>}
             {rejected ? (
               <button type="button" onClick={recheck}>
