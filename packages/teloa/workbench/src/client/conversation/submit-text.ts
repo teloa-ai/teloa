@@ -8,14 +8,18 @@ export interface AssistantText {
   contextRevision?: number
   expectedAssistantMode?: AssistantMode
 }
-// These failures occur before the platform commits the user message and its execution.
-const admissionErrors = new Set([
+// Reusing this payload would keep an obsolete context or selection even after the user reviews it.
+const stalePayload = new Set([
   'invalid_assistant_message',
   'too_many_record_references',
   'record_conversation_team_changed',
   'record_version_missing',
   'context_revision_changed',
   'assistant_mode_changed',
+])
+// All these errors precede admission. An unavailable environment can accept the same request later.
+const admissionErrors = new Set([
+  ...stalePayload,
   'employee_unavailable',
   'node_creator_capability_required',
   'node_attachment_capability_required',
@@ -26,7 +30,11 @@ const admissionErrors = new Set([
   'environment_unavailable',
   'execution_model_unavailable',
 ])
-export class PromptRejection extends TeamRequestError {}
+export class PromptRejection extends TeamRequestError {
+  get requiresNewRequest() {
+    return stalePayload.has(this.message)
+  }
+}
 
 export async function submitAssistantText(conversationId: string, input: AssistantText) {
   try {

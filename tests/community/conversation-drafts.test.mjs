@@ -137,11 +137,14 @@ test('a missing text receipt keeps the retryable draft and a later receipt prese
       response.url() === f.base + path + '/messages' && response.request().method() === 'POST',
   )
   await send.click()
-  assert.equal((await offline).status(), 503)
+  const refused = await offline
+  assert.equal(refused.status(), 503)
+  assert.equal((await refused.json()).error, 'node_offline')
+  await page.getByRole('alert').getByText('执行环境离线。', { exact: true }).waitFor()
   assert.equal(sent.length, 1)
   const receiptUrl = f.base + path + '/message-requests/' + sent[0]
   const absent = page.waitForResponse(receiptUrl)
-  await page.reload()
+  await page.reload({ waitUntil: 'domcontentloaded' })
   assert.equal((await absent).status(), 404)
   assert.equal(await editor.innerText(), '等设备上线后发送')
   assert.deepEqual((await f.json('GET', path + '/messages')).messages, [])

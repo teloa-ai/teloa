@@ -666,9 +666,12 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     } catch (reason) {
       if (row.current === current) {
         const changedContext =
-          reason instanceof ApiError &&
+          (reason instanceof ApiError || reason instanceof PromptRejection) &&
           ['context_revision_changed', 'assistant_mode_changed'].includes(reason.message)
-        if ((changedContext || reason instanceof PromptRejection) && pending.current === input) {
+        if (
+          (changedContext || (reason instanceof PromptRejection && reason.requiresNewRequest)) &&
+          pending.current === input
+        ) {
           pending.current = undefined
           try {
             const stored = JSON.parse(sessionStorage.getItem(key(current.id)) ?? 'null')

@@ -115,7 +115,11 @@ test(
       const missing = await f.api('GET', f.root + '/message-requests/' + attempted.requestId)
       assert.equal(missing.status, 404)
       await notice.waitFor({ state: 'hidden' })
+      const renewed = page.waitForRequest((r) => r.url() === endpoint && r.method() === 'POST')
       await send.click()
+      const reviewed = (await renewed).postDataJSON()
+      assert.notEqual(reviewed.requestId, attempted.requestId)
+      assert.ok(reviewed.contextRevision > attempted.contextRevision)
       await until(
         () => history(draft),
         (rows) => rows.length === 1,
