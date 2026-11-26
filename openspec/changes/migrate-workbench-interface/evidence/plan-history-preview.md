@@ -24,3 +24,9 @@
 同一计划下的两条历史事项各建一项任务。计划给新任务的默认轮次为零，两项都等待，实际发出的模型请求为零。另行提交批次额度参数得到 422。重试已受理的请求返回原任务，计划和本人额度的配置版本均未改变。
 
 运行 `node --test --test-concurrency=1 tests/community/record-assignments.test.mjs tests/community/work-directory.test.mjs tests/community/work-quotas.test.mjs`，3 项通过。三项分别覆盖业务记录派活、工作台预览与丢失回执后的核对，以及任务、计划和本人额度在模型调用前的检查。[业务记录](../../../../tests/community/record-assignments.test.mjs) · [工作台](../../../../tests/community/work-directory.test.mjs) · [额度检查](../../../../tests/community/work-quotas.test.mjs)
+
+## 从任务查到实际限制
+
+打开「需要你」的额度事项会显示该轮受哪一级额度限制。直接从任务详情或原业务记录打开「工作额度」，可以看到最近一轮仍在等待的原因。下拉框选择要查看或修改的额度范围，提示始终指向平台记录的限制来源。
+
+2026-11-26，在 Firefox 先让一项工作等待自身的轮次额度，再切到本人总额度查看，提示仍指向原任务。另一项任务等计划额度时，直接打开任务详情能看到计划限制。计划恢复后，已打开的页面收起提示。同一组用例还从「需要你」查到本人总额度，逐步比对实际模型调用数。运行 `work-quotas`、`work-resources`、`record-assignments` 和 `work-directory` 四个社区测试文件，4/4 通过，耗时 1 分 47 秒。[Firefox 操作和额度检查](../../../../tests/community/work-quotas.test.mjs) · [按用量预留和结算](../../../../tests/community/work-resources.test.mjs)

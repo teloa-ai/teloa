@@ -17,6 +17,12 @@ import { WorkBudgetFields } from './WorkBudgetFields.tsx'
 import css from './TaskPage.module.css'
 import panel from './WorkBudgetPanel.module.css'
 
+const scopeLabel = {
+  work: 'planWork.budget.account',
+  plan: 'quota.plan',
+  workspace: 'planWork.budget.owner',
+} as const
+
 type Settings = {
   scope: QuotaScope
   path: string
@@ -36,13 +42,7 @@ function BudgetForm({ settings, refresh }: { settings: Settings; refresh: () => 
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false)
   const { scope, policy, assignment, capacity } = settings
-  const label = t(
-    scope === 'plan'
-      ? 'quota.plan'
-      : scope === 'workspace'
-        ? 'planWork.budget.owner'
-        : 'planWork.budget.account',
-  )
+  const label = t(scopeLabel[scope])
   const value = draft ?? {
     rounds: policy.rounds,
     autoCeiling: policy.autoCeiling,
@@ -137,10 +137,18 @@ function BudgetForm({ settings, refresh }: { settings: Settings; refresh: () => 
     </form>
   )
 }
-export function PlanQuotaSettings({ team, plan }: { team: string; plan: string }) {
+export function PlanQuotaSettings({
+  team,
+  plan,
+  revision,
+}: {
+  team: string
+  plan: string
+  revision: number
+}) {
   const path = '/api/teams/' + team + '/plans/' + plan + '/budget'
-  const [revision, setRevision] = useState(0),
-    { data, error } = useBusinessRead<PlanBudgetView>(path, revision, true)
+  const [saved, setSaved] = useState(0),
+    { data, error } = useBusinessRead<PlanBudgetView>(path, revision + saved, true)
   return data ? (
     <BudgetForm
       key={path}
@@ -153,7 +161,7 @@ export function PlanQuotaSettings({ team, plan }: { team: string; plan: string }
         issued: data.issued,
         reserved: data.reserved,
       }}
-      refresh={() => setRevision((v) => v + 1)}
+      refresh={() => setSaved((v) => v + 1)}
     />
   ) : (
     <RequestStatus error={error} />
@@ -176,7 +184,15 @@ function QuotaDetails({
 }) {
   const { t } = useI18n()
   const [selected, setSelected] = useState<QuotaScope>()
-  const held = runs.turns.find((u) => u.id === turnId)
+  // Runs are newest first. A notice opened from an attention entry stays on its original turn.
+  const held = runs.turns.find(
+    (turn) =>
+      (!turnId || turn.id === turnId) &&
+      turn.status === 'queued' &&
+      (turn.reason === 'work_quota' || turn.reason === 'resource_busy') &&
+      turn.quotaScope &&
+      turn.quotaMeasure,
+  )
   const scope = selected ?? held?.quotaScope ?? 'work'
   const capacity = useBusinessRead<WorkCapacityView>(
     scope === 'workspace' ? '/api/work-capacity' : null,
@@ -220,8 +236,10 @@ function QuotaDetails({
           <option value="workspace">{t('planWork.budget.owner')}</option>
         </select>
       </label>
-      {held?.quotaMeasure && (
-        <p role="status">
+      {held?.quotaMeasure && held.quotaScope && (
+        <p role="status" data-quota-turn={held.id}>
+          <strong>{t(scopeLabel[held.quotaScope])}</strong>
+          {' · '}
           {t(
             held.quotaMeasure === 'price_unknown'
               ? 'quota.priceMissing'
@@ -247,7 +265,7 @@ function QuotaDetails({
         </p>
       )}
       {scope === 'plan' && runs.task.planId ? (
-        <PlanQuotaSettings team={team} plan={runs.task.planId} />
+        <PlanQuotaSettings team={team} plan={runs.task.planId} revision={revision} />
       ) : settings ? (
         <BudgetForm key={scope} settings={settings} refresh={refresh} />
       ) : (
@@ -260,16 +278,18 @@ export function WorkBudgetPanel({
   team,
   taskId,
   turnId,
+  revision,
 }: {
   team: string
   taskId: string
   turnId?: string | undefined
+  revision: number
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(!!turnId),
-    [revision, setRevision] = useState(0)
+    [saved, setSaved] = useState(0)
   const path = '/api/teams/' + team + '/assignments/' + taskId + '/runs',
-    read = useBusinessRead<WorkRunsView>(open ? path : null, revision, true)
+    read = useBusinessRead<WorkRunsView>(open ? path : null, revision + saved, true)
   return (
     <details className={panel.panel} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>{t('planWork.budget.title')}</summary>
@@ -279,9 +299,9 @@ export function WorkBudgetPanel({
             key={taskId}
             team={team}
             taskId={taskId}
-            revision={revision}
+            revision={revision + saved}
             runs={read.data}
-            refresh={() => setRevision((v) => v + 1)}
+            refresh={() => setSaved((v) => v + 1)}
             turnId={turnId}
           />
         ) : (

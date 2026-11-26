@@ -131,7 +131,7 @@ export function PlanDetail({
       )}
       <details>
         <summary>{t('quota.plan')}</summary>
-        <PlanQuotaSettings team={plan.teamId} plan={plan.id} />
+        <PlanQuotaSettings team={plan.teamId} plan={plan.id} revision={revision} />
       </details>
       {plan.trigger === 'schedule' ? (
         <>

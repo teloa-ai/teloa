@@ -440,6 +440,7 @@ export default function AttentionPage({
                   team={selected.teamId}
                   taskId={selected.taskId}
                   turnId={selected.sourceId}
+                  revision={revision}
                 />
               )}
               {selected.sourceKind === 'work-report' &&

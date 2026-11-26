@@ -275,6 +275,7 @@ function ActionForm({
               key={task.taskId + '-budget'}
               team={fact.teamId}
               taskId={task.taskId}
+              revision={panelRevision + revision}
             />
           </section>
         ) : selectedTask ? (

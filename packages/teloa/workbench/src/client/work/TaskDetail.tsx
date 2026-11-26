@@ -194,7 +194,9 @@ export function TaskDetail({
           basis={basis}
         />
       )}
-      {(task.planId || task.briefId) && <WorkBudgetPanel team={task.teamId} taskId={task.id} />}
+      {(task.planId || task.briefId) && (
+        <WorkBudgetPanel team={task.teamId} taskId={task.id} revision={revision} />
+      )}
     </>
   )
 }
