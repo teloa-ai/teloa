@@ -1,5 +1,9 @@
 # R06 团队资源起草与采用
 
+## 2026-11-25 在原页面核对另一位编辑者的新版
+
+两页分别保留不同名称。第二页刷新后按下「已核对新版，继续编辑」，此时故意交付上方迟到的助手答复，再松开鼠标。修正前这次点击没有生效，保存按钮一直不可用。修正后，编辑器确认按下时看到的版本，保留第二页的输入；保存产生第 4 版，采用仍需本人另行确认。键盘继续使用同一个按钮的点击操作。[Firefox 场景](../../../../tests/community/resource-drafts-browser.test.mjs)
+
 2026-11-23。在两个分别初始化的 PostgreSQL 16 安装中核对作者与接收方，通过工作台、平台 HTTP 接口和已配对的 Teloa Node 执行。Node 用脚本回复合成的团队定义，实际消息、草稿、采用、员工及接收端的导入均经过正式平台入口。[操作说明](../../../../docs/teams/resource-drafts.md) · [接口用例](../../../../tests/community/resource-drafts.test.mjs) · [Firefox 用例](../../../../tests/community/resource-drafts-browser.test.mjs)
 
 | 操作                                         | 观察到的结果                                                                                                                             |

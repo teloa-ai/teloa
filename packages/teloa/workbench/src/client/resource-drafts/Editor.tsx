@@ -105,6 +105,9 @@ export function Editor({
   const edit = local ?? draft,
     dirty = !!local && (local.title !== draft.title || local.document !== draft.document)
   const conflict = dirty && local.revision !== draft.revision
+  function acknowledgeRevision() {
+    change({ ...edit, revision: draft.revision })
+  }
   function change(next: Editing | null) {
     const saved = next
       ? { revision: next.revision, title: next.title, document: next.document }
@@ -223,7 +226,8 @@ export function Editor({
                     </details>
                     <button
                       type="button"
-                      onClick={() => change({ ...edit, revision: draft.revision })}
+                      onPointerDown={(event) => press.begin(event, acknowledgeRevision)}
+                      onClick={acknowledgeRevision}
                     >
                       {t('resourceDraft.rebase')}
                     </button>
