@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { sourceGraph, sourceSnapshot } from './workbench-source-graph.mjs'
 import { readOriginalSamples } from './workbench-original-samples.mjs'
+import { readHostRegistrations } from './workbench-host-registrations.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const baseline = '61192a3bacf85a16b2bf02055cde01425e3b23a5'
@@ -44,6 +45,15 @@ const snapshot = sourceSnapshot(root, baseline, [
 const graph = sourceGraph(snapshot)
 const host = graph.follow([oldClient + 'index.ts', oldClient + 'guest.tsx'])
 const hostSources = new Set(host.files)
+const registrations = readHostRegistrations({
+  directory: resolve(root, decisions, 'host-registrations'),
+  root,
+  slots: host.slots,
+  oldClient,
+  newClient,
+  inputs,
+  pages: new Set(Object.keys(targetRows)),
+})
 const injected = JSON.parse(snapshot.text('packages/client/ui-workbench/package.json')).dsh.client
   .inject
 assert.deepEqual(
@@ -226,7 +236,9 @@ for (const chapter of chapters) {
       ...(samples && { originalScreens: samples.get(id) }),
       families: familyNames,
       outsideHostClosure: primaries.filter((p) => !hostSources.has(p)),
-      hostRegistrations: host.slots.filter((slot) => sourceSet.has(slot.componentSource)),
+      hostRegistrations: registrations.filter(
+        (slot) => slot.migration.pages.includes(id) || sourceSet.has(slot.componentSource),
+      ),
       ...sources,
     })
   }
@@ -250,7 +262,13 @@ const overview = {
   ],
   hostServices: injected.map((name) => ({ name, version: lock.versions[name] })),
   hostFiles: host.files.length,
-  registrations: host.slots.length,
+  registrations: registrations.length,
+  registrationStates: Object.fromEntries(
+    ['active', 'partial', 'source-only', 'pending', 'host-only'].map((state) => [
+      state,
+      registrations.filter((slot) => slot.migration.status === state).length,
+    ]),
+  ),
   pages: rows.length,
   ...(samples && { pagesWithOriginalScreens: samples.size }),
   primaryFiles: new Set(rows.flatMap((r) => r.primaries)).size,
@@ -260,7 +278,7 @@ const overview = {
 if (selectedPackage) {
   console.log(JSON.stringify({ dsh: pinned.commit, upstream: selectedPackage }, null, 2))
 } else if (values.slots) {
-  console.log(JSON.stringify({ baseline, slots: host.slots }, null, 2))
+  console.log(JSON.stringify({ baseline, slots: registrations }, null, 2))
 } else if (selected) {
   const dirs = [...new Set(selected.families.flatMap((name) => families.get(name)))]
   console.log(

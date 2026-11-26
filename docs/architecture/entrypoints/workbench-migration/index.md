@@ -2,6 +2,8 @@
 
 [前端迁移基准](../d1-workbench-architecture.md#前端迁移基准) · [OpenSpec 实施任务](../../../../openspec/changes/migrate-workbench-interface/tasks.md)
 
+从原 DSH 插槽定位新版入口，可查[外壳与设置、对话和业务卡的逐项记录](host-registrations/index.md)。
+
 从当前工作区已确认的 `61192a3b` 快照取原页面。旧导航有七个一级入口，产品已决定将「员工」与「业务」合为「团队」。名册、员工详情和业务页都迁移。新工作台仍从原有页面组件、CSS、图标、字体、文案及其实际使用的 DSH 组件起步。[六个一级入口](../../../product/user-workflows.md#33-导航)
 
 ## 从原入口找到验收行

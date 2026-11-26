@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { readHostRegistrations } from '../architecture/workbench-host-registrations.mjs'
+
+test('every original host registration needs a distinct migration status backed by its page, sources and evidence', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'workbench-slots-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const directory = join(root, 'inventory')
+  mkdirSync(directory)
+  mkdirSync(join(root, 'client'))
+  for (const name of ['Active.tsx', 'Retained.tsx']) writeFileSync(join(root, 'client', name), '')
+  writeFileSync(join(root, 'example.md'), '# Example')
+  const slots = [5, 7, 9].map((line) => ({ path: 'old/index.ts', line }))
+  const rows = [
+    '| `index.ts:5` | C01 | 已接入 | `Active.tsx` | [验收](../example.md#example) |',
+    '| `index.ts:7` | S10 | 仅迁源码 | `Retained.tsx` | [验收](../example.md) |',
+    '| `index.ts:9` | S10, C01 | 宿主内部 | — | [说明](../example.md) |',
+  ]
+  const read = (text, inputs = ['client/Active.tsx']) => {
+    writeFileSync(join(directory, 'slots.md'), text)
+    return readHostRegistrations({
+      directory,
+      root,
+      oldClient: 'old/',
+      newClient: 'client/',
+      slots,
+      inputs: new Set(inputs),
+      pages: new Set(['C01', 'S10']),
+    })
+  }
+  const text = rows.join('\n')
+  assert.deepEqual(
+    read(text).map((slot) => slot.migration.status),
+    ['active', 'source-only', 'host-only'],
+  )
+  assert.deepEqual(read(text)[0].migration.evidence, ['example.md#example'])
+  assert.throws(() => read(rows.slice(1).join('\n')), /coverage/)
+  assert.throws(() => read(text + '\n' + rows[0]), /Duplicate original/)
+  assert.throws(() => read(text.replace('index.ts:5', 'index.ts:22')), /Unknown original/)
+  assert.throws(() => read(text.replace('C01', 'X99')), /Unknown page/)
+  assert.throws(
+    () => read(text, ['client/Active.tsx', 'client/Retained.tsx']),
+    /Wrong bundle state/,
+  )
+  assert.throws(() => read(text.replace('Retained.tsx', '../example.md')), /external target/)
+  assert.throws(
+    () => read(text.replace('../example.md', '../missing.md')),
+    /Missing registration evidence/,
+  )
+})

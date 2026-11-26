@@ -124,7 +124,11 @@ function sourceEdges(path, body) {
         edges.push({ kind: 'asset', name: arg.text })
     } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const access = node.expression
-      if (access.name.text === 'register' && access.expression.getText().endsWith('.slots')) {
+      const receiver = access.expression
+      const slotRegistry =
+        (ts.isIdentifier(receiver) && receiver.text === 'slots') ||
+        (ts.isPropertyAccessExpression(receiver) && receiver.name.text === 'slots')
+      if (access.name.text === 'register' && slotRegistry) {
         const options = node.arguments[0]
         const name = objectField(options, 'name') ?? options?.getText() ?? '(dynamic)'
         const renderer = node.arguments[1]

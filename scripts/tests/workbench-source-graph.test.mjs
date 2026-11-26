@@ -11,6 +11,11 @@ test('the UI inventory distinguishes executable sources, types, conditional slot
       import { Card } from './Card.js'
       import './shell.css'
       if (privateTarget) {} else ctx.slots.inject('team', () => ctx.slots.register({name:'team.list', id:'page'}, Card))
+      function addNotice(slots: FlowSlots) {
+        slots.register({ name: 'conversation.chat.flow' }, () => null)
+        otherRegistry.register({ name: 'unrelated' }, Card)
+      }
+      addNotice(ctx.slots)
       const editor = () => import('./Editor.mjs')
       const unknown = (name: string) => import(name)
     `,
@@ -28,9 +33,11 @@ test('the UI inventory distinguishes executable sources, types, conditional slot
   assert.deepEqual(result.typeImports, ['original-host', 'slot-types'])
   assert.deepEqual(result.packages, ['editor-runtime'])
   assert.deepEqual(result.unresolved, ['ui/index.tsx → import(name)'])
-  assert.equal(result.slots.length, 1)
-  const [slot] = result.slots
+  assert.equal(result.slots.length, 2)
+  const [slot, notice] = result.slots
   assert.equal(slot.name, 'team.list')
   assert.equal(slot.componentSource, 'ui/Card.tsx')
   assert.deepEqual(slot.conditions, ['else privateTarget', "ctx.slots.inject('team')"])
+  assert.equal(notice.name, 'conversation.chat.flow')
+  assert.equal(notice.component, '(inline)')
 })
