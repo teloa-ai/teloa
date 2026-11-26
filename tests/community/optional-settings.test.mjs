@@ -175,11 +175,22 @@ test(
     }
     await page.locator('#settings-entry-plugins').click()
     await page.getByRole('region', { name: '组件状态' }).waitFor()
+    await page.locator('#settings-entry-teloa-native-panels').click()
+    const connections = page.getByRole('region', { name: '连接与运行环境', exact: true })
+    for (const action of ['menu', 'reload']) {
+      if (action === 'reload') await page.reload()
+      await page.locator('#settings-entry-teloa-native-panels[aria-current="page"]').waitFor()
+      await connections.locator('summary').filter({ hasText: '网页搜索与读取策略' }).press('Enter')
+      const policy = connections.locator('details[open]')
+      await policy.getByText('当前部署未启用网页搜索与读取策略。').waitFor()
+      assert.equal(await policy.locator('input,select,button').count(), 0)
+      await connections.getByRole('heading', { name: '还没有团队采用的平台扩展' }).waitFor()
+    }
     const foreign = requests.filter((address) => new URL(address).origin !== new URL(f.base).origin)
     const serviceRequests = requests
       .map((address) => new URL(address).pathname)
       .filter((path) =>
-        /(?:hardware|devices\/|im\/(?:channels|pairing|bindings|groups)|employee-computer|voice-service|usb-pairing)/.test(
+        /(?:hardware|devices\/|im\/(?:channels|pairing|bindings|groups)|employee-computer|voice-service|usb-pairing|web-access|network-policy)/.test(
           path,
         ),
       )

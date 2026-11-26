@@ -23,6 +23,7 @@ const sections = new Set([
   'models',
   'teloa-local-models',
   'locations',
+  'teloa-native-panels',
   'briefings',
   'private-memory',
   'credentials',

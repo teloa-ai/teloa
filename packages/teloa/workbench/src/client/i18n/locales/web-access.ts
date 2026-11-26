@@ -12,6 +12,19 @@
 // 11 列：[key, zh-CN, zh-Hant, en, ja, ko, vi, es, fr, de, pt]。
 export const WEB_ACCESS_MESSAGE_ROWS = [
   [
+    'webAccess.settings.unavailable',
+    '当前部署未启用网页搜索与读取策略。',
+    '目前部署未啟用網頁搜尋與讀取策略。',
+    'Web search and reading policies are not enabled for this deployment.',
+    'この環境ではウェブ検索と読み取りのポリシーは有効になっていません。',
+    '이 배포에서는 웹 검색 및 읽기 정책을 사용하지 않습니다.',
+    'Chính sách tìm kiếm và đọc web chưa được bật trên hệ thống này.',
+    'Las políticas de búsqueda y lectura web no están habilitadas en esta instalación.',
+    'Les règles de recherche et de lecture web ne sont pas activées sur cette installation.',
+    'Die Richtlinien für Websuche und Seitenabruf sind in dieser Installation nicht aktiviert.',
+    'As políticas de pesquisa e leitura na web não estão ativas nesta instalação.',
+  ],
+  [
     'roleGrant.web.title',
     '网页搜索与读取',
     '網頁搜尋與讀取',

@@ -340,7 +340,11 @@
   "S05": [
     "environments/DeviceLocations.tsx",
     "environments/PersonalPairing.tsx",
-    "conversation/HomeComposerContext.tsx"
+    "conversation/HomeComposerContext.tsx",
+    "conditional-settings/RuntimeConnectionSettings.tsx",
+    { "sourceOnly": "conditional-settings/WebAccessSettings.tsx" },
+    { "sourceOnly": "conditional-settings/WebAccessSettings.module.css" },
+    { "sourceOnly": "conditional-settings/web-access-drafts.ts" }
   ],
   "S06": [
     "memory/MemoryPanel.tsx",

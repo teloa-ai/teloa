@@ -9,6 +9,7 @@ import { useKeyboard } from './shortcuts/use-shortcuts.ts'
 import { KeyboardSettings } from './shortcuts/ShortcutControls.tsx'
 import type { useWorkbenchDisplay } from './display/workbench-display.ts'
 import { ConnectionSettingsStatus } from './conditional-settings/ConnectionSettingsStatus.tsx'
+import { RuntimeConnectionSettings } from './conditional-settings/RuntimeConnectionSettings.tsx'
 import {
   isSettingsRoute,
   settingsSection,
@@ -237,6 +238,7 @@ export default function TeamSettings({
           label: t('workspaceSettings.title'),
           group: directoryChoiceCopy(locale, 'connections'),
         },
+        { id: 'teloa-native-panels', label: t('teamCapability.runtime.manage') },
         {
           id: 'teloa-im-channels',
           label: t(optionalConnectionSections['teloa-im-channels'].title),
@@ -280,6 +282,12 @@ export default function TeamSettings({
           )}
           {tab === 'general' && keyboard && <KeyboardSettings keyboard={keyboard} />}
         </section>
+      ) : tab === 'teloa-native-panels' ? (
+        <RuntimeConnectionSettings>
+          <Suspense fallback={null}>
+            <ExtensionDirectory page="settings" owner={owner} />
+          </Suspense>
+        </RuntimeConnectionSettings>
       ) : tab === 'extensions' ? (
         <Suspense fallback={null}>
           <ExtensionDirectory page="settings" owner={owner} />
