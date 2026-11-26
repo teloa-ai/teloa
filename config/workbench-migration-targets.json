@@ -75,7 +75,8 @@
     "conversation/overview/ConversationOverview.tsx",
     "conversation/overview/WorkArtifactCard.tsx",
     "conversation/overview/ResourceCitationHistory.tsx",
-    "artifacts/ArtifactPanel.tsx"
+    "artifacts/ArtifactPanel.tsx",
+    { "sourceOnly": "conversation/agent-team/TeamAction.tsx" }
   ],
   "C04": [
     "conversation/HomeComposerContext.tsx",
