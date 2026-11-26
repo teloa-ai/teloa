@@ -19,3 +19,11 @@
 联跑 `memory-extraction-history.test.mjs`、`auxiliary-browser.test.mjs` 和 `auxiliary-evidence.test.mjs`，4/4 通过，耗时 68 秒。原版生成时刻控制的是每日小结计划。现有页面展示本人指定来源和已验收员工报告的提炼；是否再按日读取未选中的私聊，等待用户决定。[日历与撤权验收](../../../../tests/community/memory-extraction-history.test.mjs) · [从私人消息提炼](../../../../tests/community/auxiliary-browser.test.mjs)
 
 2026-11-26，本人确认可显式开启每日整理并选择私人对话，范围控制和定时调用需要独立验收。[正式规则](../../../../docs/architecture/core/b4-context/memory-sources.md#按日整理本人的私人对话)
+
+### 本人选择每日整理的范围
+
+2026-11-26，在同一部署的两个 Firefox 登录会话中，从桌面勾选一段私人对话。点击保存前，平台仍显示关闭。平台已保存但浏览器丢失响应时，页面按原请求号读回回执，实际只发出一次保存请求。窄屏设备重新登录后读到了同一选择。桌面随后修改设置，窄屏上还在编辑的旧选择得到冲突提示，刷新后可见最新结果。[两种视口与真实接口](../../../../tests/community/daily-memory-settings.test.mjs)
+
+实际接口拒绝员工会话、侧聊、未知编号、重复编号、无效时区及用员工身份修改。单纯修改时间保留原对话授权，关闭后再启用得到新的授权号。显式留空、刷新设置和读取日历均未创建提炼业务记录。设置与七天日历联跑共 3/3 通过，耗时 36.6 秒。到点触发、发出模型调用和写回前撤权另行核验。
+
+两种视口均复验保存和读取最新设置，Firefox 用例耗时 21.7 秒。[桌面](skeleton-screens/daily-private-memory-desktop.png) · [窄屏](skeleton-screens/daily-private-memory-narrow.png)

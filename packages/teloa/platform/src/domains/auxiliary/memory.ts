@@ -6,6 +6,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { readGenerated } from './conversation.ts'
 import type { AuxiliaryUse } from './types.ts'
 import { registerMemoryHistory } from './memory-history.ts'
+import { registerDailyMemorySettings } from './daily-memory-settings.ts'
 
 const selection = z.strictObject({
   scope: memoryScope,
@@ -91,6 +92,7 @@ export const memoryAuxiliaryPlugin = {
   inject: ['auxiliaryModels', 'memories', 'http', 'identity', 'database', 'profiles'],
   apply(ctx: Context) {
     registerMemoryHistory(ctx)
+    registerDailyMemorySettings(ctx)
     ctx.on('dispose', ctx.auxiliaryModels.register('memory', memoryUse(ctx)))
     ctx.http.route(
       ctx,

@@ -7,6 +7,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { projectLink } from '../projects/route.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import css from '../AutoDreamSettingsPage.module.css'
+import { DailyMemorySettings } from './DailyMemorySettings.tsx'
 
 type Row = MemoryExtractionHistory['rows'][number]
 const outcomes = {
@@ -66,6 +67,7 @@ export default function AutoDreamSettingsPage({
   return (
     <section className={css.page} aria-label={t('autoDream.name')}>
       <h2>{t('autoDream.name')}</h2>
+      <DailyMemorySettings revision={revision} refresh={refresh} />
       <div className={css.card}>
         <div className={css.row}>
           <div className={css.rowText}>

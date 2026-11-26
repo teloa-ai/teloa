@@ -45,6 +45,31 @@
 .card:empty {
   display: none;
 }
+.consentToggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 18px;
+}
+.consentChoices {
+  min-width: 0;
+  padding: 12px 18px;
+}
+.consentChoices summary {
+  cursor: pointer;
+}
+.consentChoices input[type='search'] {
+  width: 100%;
+  margin: 10px 0;
+}
+.consentChoices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
 .row {
   display: flex;
   justify-content: space-between;
@@ -76,6 +101,7 @@
   align-items: center;
 }
 .rowControl input,
+.consentChoices input[type='search'],
 .rowControl select,
 .missing button,
 .recentHeader button,

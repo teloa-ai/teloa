@@ -368,6 +368,7 @@ export {
   type ReturnedReport,
 } from './records/handoffs.ts'
 export * from './memories/index.ts'
+export * from './memories/daily.ts'
 export {
   modelBackoff,
   modelPreferences,

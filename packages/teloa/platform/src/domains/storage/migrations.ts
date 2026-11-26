@@ -6,6 +6,7 @@ import { localBusinessRecordsSchema } from './local-business-records.ts'
 import { conversationPlansSchema } from './conversation-plans.ts'
 import { conversationAttachmentsSchema } from './conversation-attachments.ts'
 import { groupMessageInteractionsSchema } from './group-message-interactions.ts'
+import { dailyPrivateMemorySchema } from './daily-private-memory.ts'
 import { groupTaskSourcesSchema } from './group-task-sources.ts'
 import { groupPublicationSchema } from './group-publications.ts'
 import {
@@ -1080,6 +1081,7 @@ const migrations = [
    CREATE INDEX project_memory_incoming ON project_memory_shares(target_id,position DESC);
    CREATE INDEX project_memory_outgoing ON project_memory_shares(entry_id,position DESC);`,
   `ALTER TABLE executions ADD COLUMN team_snapshot jsonb;`,
+  dailyPrivateMemorySchema,
 ]
 
 export const businessSchemaVersion = migrations.length

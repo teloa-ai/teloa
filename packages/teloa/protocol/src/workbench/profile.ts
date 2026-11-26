@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { localClockTime, timeZoneName } from '../local-time.ts'
 
 export function normalizedDisplayName(value: string) {
   const name = value.normalize('NFC').trim().replace(/\s+/gu, ' ')
@@ -8,19 +9,6 @@ const name = z
   .string()
   .transform(normalizedDisplayName)
   .refine((s) => !!s && [...s].length <= 40)
-const zone = z
-  .string()
-  .trim()
-  .min(1)
-  .max(96)
-  .refine((value) => {
-    try {
-      new Intl.DateTimeFormat('en', { timeZone: value })
-      return true
-    } catch {
-      return false
-    }
-  })
 const language = z
   .string()
   .trim()
@@ -34,7 +22,6 @@ const language = z
     }
   })
   .transform((value) => Intl.getCanonicalLocales(value)[0]!)
-const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
 const workingWindow = z
   .strictObject({
     days: z
@@ -43,8 +30,8 @@ const workingWindow = z
       .max(7)
       .refine((days) => new Set(days).size === days.length)
       .transform((days) => [...days].sort((a, b) => a - b)),
-    start: clock,
-    end: z.union([clock, z.literal('24:00')]),
+    start: localClockTime,
+    end: z.union([localClockTime, z.literal('24:00')]),
   })
   .refine((v) => v.start !== v.end)
 
@@ -52,7 +39,7 @@ const workingWindow = z
 export const ownerBasics = z
   .strictObject({
     displayName: name.nullable(),
-    timeZone: zone.nullable(),
+    timeZone: timeZoneName.nullable(),
     language: language.nullable(),
     workingHours: z.array(workingWindow).max(32),
   })
