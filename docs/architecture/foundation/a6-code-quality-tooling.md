@@ -9,7 +9,7 @@
 - Prettier 统一缩进、换行、引号等格式；配置见根目录 `.prettierrc.json`。单引号、无分号、两空格、LF；100 列是换行参考值，不是所有行的硬上限。
 - ESLint 使用 flat config，采用 JavaScript 与 TypeScript 的推荐规则，按 Node 和浏览器设置环境；`eslint-config-prettier` 关闭与格式化冲突的规则。
 - 初期采用不依赖类型信息的 Lint；TypeScript 继续通过现有 `pnpm typecheck` 检查。遗漏 Promise 等类型感知规则尚未启用，不能声称已经覆盖。
-- 骨架第一批沿用 ESLint，新增新包到旧包、各层与领域之间的导入限制，并用允许和拒绝样例验证。该规则尚待接入，设计见 [A6-D06](a6-rewrite-package-boundaries.md)。本项沿用现有工具栈。
+- ESLint 检查新旧包、各层和业务领域之间的依赖方向。修改相关规则时运行 `pnpm test:quality` 核对允许与拒绝的样例。[A6-D06 导入边界检查](a6-rewrite-package-boundaries.md#导入边界检查)
 - 依赖、产物、第三方兼容补丁、生成的 Skills 和测试夹具不参与通用格式整理；README 按现有决定暂缓。排除清单分别在 `.prettierignore` 和 `eslint.config.mjs`，不通过随意扩大排除范围隐藏新问题。
 
 ## 日常使用

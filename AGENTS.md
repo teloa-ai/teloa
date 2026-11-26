@@ -30,7 +30,7 @@
 ## 实施、验证与交付
 
 - 工程结构遵循 [A6 工程规范](docs/architecture/foundation/a6-project-structure-and-ai-development.md)。在已定职责和边界内自主设计目录、函数、接口字段及检查工具，必要细节与验证留在对应变更；影响产品、权限、数据归属或重要架构选择时按决策规则处理。
-- 重写期间，新包建在 `packages/teloa/` 下。旧包只作参考，新代码不得导入旧包。要复用旧部件，先按新契约审查，再迁入对应新包并通过测试。跨层和跨领域只用公开入口，骨架阶段把导入限制接入 ESLint 和 CI。[新旧包与依赖方向](docs/architecture/foundation/a6-rewrite-package-boundaries.md)
+- 重写期间，新包建在 `packages/teloa/` 下。旧包只作参考，新代码不得导入旧包。要复用旧部件，先按新契约审查，再迁入对应新包并通过测试。跨层和跨领域只用公开入口，提交前通过 ESLint 导入边界检查。[新旧包与依赖方向](docs/architecture/foundation/a6-rewrite-package-boundaries.md)
 - 按当前代码确认实现事实，命令以 `package.json`、README 和各包说明为准；保持 `config/` 中固定的 DSH 基线，遵守 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - 跨模块开发先读[四份开工设计](docs/architecture-design.md#开工前的四份设计)及[实施条件](docs/architecture/implementation-conditions.md)。编写或变更 Temporal Workflow 须保持历史可重放，第一批实现即在 CI 使用代表性历史验证，详见 [B3](docs/architecture/core/b3-execution/temporal-orchestration.md)。
 - 接口变更同步契约、客户端和后端测试。按影响范围选择有意义的验证；文档修改检查内容、链接和工具配置，不必运行无关的完整产品测试。

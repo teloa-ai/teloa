@@ -1,6 +1,6 @@
 # A6 重写期间的新旧包与依赖（A6-D06）
 
-新架构的职责包统一放在 `packages/teloa/` 下，包内按业务领域组织。骨架第一批才创建实际用到的子包、登记 pnpm workspace 路径及唯一包名。现有的 `packages/backend/`、`packages/client/`、`packages/harness-dsh/` 等旧包在重写期间只作参考。新入口仅装配新包。最终清理包括旧入口、构建、部署、测试和专属依赖。[A6 工程结构](a6-project-structure-and-ai-development.md) · [A7 复用与清理](a7-reconstruction-boundary.md)
+新架构的职责包统一放在 `packages/teloa/` 下，包内按业务领域组织。创建子包时登记 pnpm workspace 路径及唯一包名。现有的 `packages/backend/`、`packages/client/`、`packages/harness-dsh/` 等旧包在重写期间只作参考。新入口仅装配新包。最终清理包括旧入口、构建、部署、测试和专属依赖。[A6 工程结构](a6-project-structure-and-ai-development.md) · [A7 复用与清理](a7-reconstruction-boundary.md)
 
 ## DSH 适配器的包名
 
@@ -23,8 +23,8 @@
 
 对外员工 SDK 位于 `packages/teloa/sdk/`，公开包名为 `@teloa/sdk`。平台读取该包的 `/contract` 和 `/openapi.json`，外部系统从包的主入口使用客户端。旧 SDK 暂用私有包名 `@teloa/legacy-employee-sdk`，随 R09 清理。[D5 对外接口](../entrypoints/d5-api-and-sdk.md)
 
-## 骨架开始时把规则交给 ESLint
+## 导入边界检查
 
-随首批新包给现有 ESLint 配置加导入限制，接入本地和 CI 的 `pnpm check:quality`。按导入解析后的实际目标检查包名、相对路径、别名、类型导入和再导出。项目使用的动态导入和 CommonJS 加载也要覆盖，不能只按包名前缀匹配。规则或包路径改变时检查全部新包。
+本地和 CI 的 `pnpm check:quality` 对新包启用 ESLint 规则 `teloa/import-boundaries`。规则按实际目标检查包名、相对路径、别名、类型导入和再导出，也覆盖项目使用的动态导入和 CommonJS 加载形式。规则或包路径改变时检查全部新包。[ESLint 配置](../../../eslint.config.mjs) · [编码质量工具](a6-code-quality-tooling.md)
 
-验收同时覆盖合法与违规的导入。工作台导入共享契约、领域通过公开服务协作应通过。按包名或相对路径引用旧包、跨领域深层导入、平台引用 DSH 或共享契约反向依赖实现都应使 CI 失败。现有 ESLint 已接入，这些边界检查和样例在骨架阶段落地。[编码质量工具](a6-code-quality-tooling.md)
+`pnpm test:quality` 验证工作台导入共享契约、领域通过公开服务协作、Node 使用 DSH 适配器等合法用法。拒绝样例包括按包名或相对路径引用旧包、跨领域访问私有实现、平台引用 DSH，以及共享契约反向依赖实现。[样例](../../../scripts/tests/check-quality.test.mjs) · [骨架验证记录](../../../openspec/changes/archive/2026-11-25-establish-execution-skeleton/verification.md#独立平台与原访客工作台--2026-11-22)
