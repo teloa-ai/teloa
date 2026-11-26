@@ -67,6 +67,14 @@ Worker 成功重放 5 份 Temporal 历史。源码包、构建产物及工作台
 
 失败的是第 140 项群附件撤回。按 HTTP 请求和浏览器下载事件复现后，在 `4c5bf986` 把普通群刷新和撤权分成可控制的请求顺序，独立复跑该浏览器用例三次均通过。该冻结版本的整轮结果保留为 410/411。[撤回顺序与实测](../../migrate-workbench-interface/evidence/group-local-files.md#下载期间收到新消息或撤回)
 
+## 冻结提交 `a5c45f64`
+
+2026-11-26，在干净检出离线安装锁定依赖，运行 `pnpm test:community`。411/411 通过，耗时 39 分 14 秒，零跳过、零取消、零待办。第 140 项完整走过群附件下载及撤权。这份代码已包含团队 OAuth 续期被拒后保留原因的修复。[群附件](../../../../tests/community/group-files-browser.test.mjs) · [团队授权续期](application-oauth.md)
+
+从同一提交打出 9 个组件的源码包，SHA-256 为 `dac3efd6dca4a6ab2803960d155cea68e0b5344d9c6af6fcf51eb77b1e2f96fc`。从解压目录进行本机 pnpm 和 Compose 空安装，2/2 通过，耗时 3 分 6 秒。另在断网的 Compose 安装打开示例，读到 3 条记录，看板数字是 1、1、0。从同一份包另建正式团队，记录与绑定均为 0，浏览器站外请求为 0。[安装用例](../../../../tests/community/run-suite.mjs) · [断网用例](../../../../tests/community/example/release.mjs)
+
+运行 `compare-release-modes.mjs` 比对两种安装的实际清单及 Worker 程序，通过。两边均为 PostgreSQL 16.15、业务库版本 127、Node 本地库版本 3、Temporal Server 1.32.2，工作台资源 SHA-256 均为 `91192986559df13183df2259d1ff70c831e492ac5e1e7c454057a7c5c335e323`。本次在同一台 Mac 验证两种启动方式，服务器 Compose 的最近一次开箱另有对应提交。[比对命令和清单来源](release-versions.md#ci-如何比对两种安装) · [三种部署的开箱记录](release-first-use.md#同一发行提交的三种安装)
+
 ## 九项已确认决定的联跑
 
 使用 `282cd369` 的工作台构建，把九项决定对应的 15 个测试文件串行运行。28/28 通过，耗时 5 分 53 秒，零跳过、零取消。覆盖团队应用令牌时限、补办额度、宿主回执与员工许可、协调员工预选、记忆分享读权、目录收藏、创造模式、每日整理与本次执行的队友面板。各项的实际入口与待验范围见[交接清单](pre-release-review.md#2026-11-26-已确认事项的交接)。

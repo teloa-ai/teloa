@@ -110,6 +110,6 @@
 
 ## CI 如何比对两种安装
 
-正式安装用例各自导出 `release-native.json` 和 `release-compose.json`。在两种启动方式共用的 Docker 主机上运行 `node tests/community/compare-release-modes.mjs --evidence <reports> --release-dir <release>`。它按两份清单核对发行版本、数据结构、平台、Node、工作台和 Temporal，再用清单中的精确镜像 ID 取出 Worker 文件。读取结束会删除此次创建的未启动容器。两种部署的原始摘要都保留，跨环境另比对工作流程序的可执行内容。处理调试映射只适用于工作流包的最后一行。[安装比对脚本](../../../../tests/community/compare-release-modes.mjs) · [CI 的正式入口](../../../../.github/workflows/ci.yml)
+先运行 `node tests/community/example/release.mjs --evidence <reports>`，断网开箱用例从实际 Compose 安装写出 `release-compose.json`。使用自定义镜像标签时，在这条命令传入 `--platform`、`--node` 和 `--worker`，与安装用例的三个镜像环境变量取值一致。再将 `TELOA_TEST_RELEASE_EVIDENCE` 指向同一目录，运行 `node tests/community/run-suite.mjs --installers --release-dir <release>`。其中 pnpm 安装写出 `release-native.json`，另一项用例核对 Compose 的宿主机配对。在同一 Docker 主机上运行 `node tests/community/compare-release-modes.mjs --evidence <reports> --release-dir <release>`。它按两份清单核对发行版本、数据结构、平台、Node、工作台和 Temporal，再用清单中的精确镜像 ID 取出 Worker 文件。读取结束会删除此次创建的未启动容器。两种部署的原始摘要都保留，跨环境另比对工作流程序的可执行内容。处理调试映射只适用于工作流包的最后一行。[安装比对脚本](../../../../tests/community/compare-release-modes.mjs) · [CI 的正式入口](../../../../.github/workflows/ci.yml)
 
 2026-11-26，两份来自 `41b1792a` 的真实运行清单通过比对。另用清单副本改动工作台资源摘要，比对按预期失败，临时容器得到清理。测试还覆盖 Worker 文件与清单不符、工作流正文改变、在调试映射后追加代码及其他运行文件改变。发行比对、打包、构建输出和测试入口四个文件的 5 项检查全部通过。以上命令在本机运行，正式候选仍按 R09.4 等待独立复验。[版本和重放结果](community-suite-workbench.md#冻结提交-41b1792a) · [差异用例](../../../../scripts/tests/community-release-parity.test.mjs)
