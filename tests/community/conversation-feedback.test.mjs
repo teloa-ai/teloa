@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
@@ -209,6 +209,11 @@ test('a deployment with manual feedback disabled keeps conversations and local d
   assert.equal(JSON.parse(diagnostic.split('\n')[0]).conversationId, id)
   assert.equal(diagnostic.includes('已保存的离线回复'), false)
   const editor = page.locator('[data-composer-input][contenteditable="true"]')
+  await page.getByRole('button', { name: '添加文件或调用指令', exact: true }).click()
+  const commands = page.getByRole('listbox', { name: '触发候选建议' })
+  await commands.getByRole('option', { name: /文件/ }).waitFor()
+  assert.equal(await commands.getByRole('option', { name: /反馈/ }).count(), 0)
+  await editor.press('Escape')
   await editor.fill('/feedback')
   await editor.press('Enter')
   await page.getByRole('status').getByText('当前部署暂未提供手动反馈。').waitFor()
@@ -219,3 +224,112 @@ test('a deployment with manual feedback disabled keeps conversations and local d
   assert.equal(await page.getByRole('button', { name: '提交反馈', exact: true }).count(), 0)
   assert.deepEqual(external, [])
 })
+
+test(
+  'the original composer command menu selects local actions and keeps the draft in its own conversation',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    const { id } = await f.json('POST', '/conversations/assistant')
+    const browser = await serveWorkbench(t, f)
+    for (const width of [1366, 390]) {
+      const page = await ownerPage(browser, f.base, width)
+      await page.goto(f.base + '/#conversation=' + id, { waitUntil: 'domcontentloaded' })
+      const editor = page.locator('[data-composer-input][contenteditable="true"]')
+      const launcher = page.getByRole('button', { name: '添加文件或调用指令', exact: true })
+      const list = page.getByRole('listbox', { name: '触发候选建议' })
+      const form = page
+        .getByRole('dialog')
+        .filter({ has: page.getByRole('textbox', { name: '内容' }) })
+      await editor.fill('还没发送的草稿')
+      await launcher.click()
+      await list.getByRole('option', { name: /文件/ }).waitFor()
+      assert.equal(await list.getByRole('option').count(), 2)
+      const geometry = await page.waitForFunction(() => {
+        const menu = globalThis.document.querySelector('[data-trigger-menu]')
+        if (!menu || !menu.style.getPropertyValue('--native-menu-left')) return false
+        const b = menu.getBoundingClientRect()
+        return (
+          b.width > 0 &&
+          b.left >= 0 &&
+          b.right <= globalThis.innerWidth + 1 &&
+          b.top >= 0 &&
+          b.bottom <= globalThis.innerHeight + 1
+        )
+      })
+      await geometry.dispose()
+      if (process.env.TELOA_UI_EVIDENCE) {
+        await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+        await page.locator('[data-trigger-menu]').screenshot({
+          path: resolve(
+            process.env.TELOA_UI_EVIDENCE,
+            'current-composer-commands-' + (width === 390 ? 'narrow' : 'desktop') + '.png',
+          ),
+          animations: 'disabled',
+        })
+        await writeFile(
+          resolve(process.env.TELOA_UI_EVIDENCE, 'composer-commands-' + width + '.json'),
+          JSON.stringify({
+            card: await editor.locator('xpath=ancestor::*[@data-composer-card][1]').boundingBox(),
+            options: await list.getByRole('option').allTextContents(),
+            menu: await page.locator('[data-trigger-menu]').boundingBox(),
+          }),
+        )
+      }
+      await launcher.click()
+      await list.waitFor({ state: 'hidden' })
+      assert.equal(await editor.innerText(), '还没发送的草稿')
+      await launcher.focus()
+      await launcher.press('Enter')
+      await editor.press('ArrowDown')
+      await list.getByRole('option', { name: /反馈/, selected: true }).waitFor()
+      assert.equal(
+        await editor.evaluate(
+          (e) =>
+            e.ownerDocument.activeElement === e &&
+            !!e.ownerDocument.getElementById(e.getAttribute('aria-activedescendant')),
+        ),
+        true,
+      )
+      await editor.press('Enter')
+      await form.waitFor()
+      await form.getByRole('button', { name: '关闭' }).click()
+      assert.equal(await editor.innerText(), '还没发送的草稿')
+      await editor.fill('/feed')
+      await list.getByRole('option', { name: /反馈/ }).waitFor()
+      await editor.evaluate((e) =>
+        e.dispatchEvent(
+          new globalThis.KeyboardEvent('keydown', {
+            key: 'Enter',
+            isComposing: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
+      )
+      assert.equal(await form.count(), 0)
+      assert.equal(await editor.innerText(), '/feed')
+      await editor.press('Escape')
+      await list.waitFor({ state: 'hidden' })
+      assert.equal(await editor.innerText(), '/feed')
+      await editor.fill('/fee')
+      await list.getByRole('option', { name: /反馈/ }).click()
+      await form.waitFor()
+      await form.getByRole('button', { name: '关闭' }).click()
+      await page.locator('[data-composer-placeholder]').waitFor()
+      assert.equal(await editor.textContent(), '')
+      await editor.fill('/fil')
+      await list.getByRole('option', { name: /文件/ }).waitFor()
+      const picking = page.waitForEvent('filechooser')
+      await editor.press('Tab')
+      const chooser = await picking
+      assert.equal(await chooser.element().getAttribute('data-conversation-file-picker'), 'true')
+      await chooser.setFiles([])
+      await list.waitFor({ state: 'hidden' })
+      await page.locator('[data-composer-placeholder]').waitFor()
+      assert.equal(await editor.textContent(), '')
+      assert.equal((await f.json('GET', '/conversations/' + id + '/messages')).messages.length, 0)
+      await page.close()
+    }
+  },
+)

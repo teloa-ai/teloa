@@ -60,6 +60,8 @@
   ],
   "C02": [
     "about/TeloaFeedback.tsx",
+    "conversation/commands/use-composer-commands.tsx",
+    "conversation/commands/native-menu-viewport.ts",
     "conversation/MessageFeedbackActions.tsx",
     "conversation/use-conversation-feedback.tsx",
     "conversation/ConversationPane.tsx",

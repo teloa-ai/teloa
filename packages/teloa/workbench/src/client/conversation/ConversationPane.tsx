@@ -168,6 +168,13 @@ export function ConversationPane({
   }, [home])
   async function submit(text: string, grantId?: string) {
     const id = chat.id
+    if (!grantId && text.trim() === '/file') {
+      if (filePicker.current && chat.fileDraft.ready && !chat.sending) {
+        chat.setDraft('')
+        filePicker.current.click()
+      }
+      return
+    }
     if (!grantId && text.trim() === '/feedback') {
       const editor = homeRoot.current?.querySelector<HTMLElement>('[data-composer-input]')
       if (openFeedback && editor) {
@@ -191,6 +198,7 @@ export function ConversationPane({
   )
   const scroller = useRef<HTMLDivElement>(null)
   const homeRoot = useRef<HTMLElement>(null)
+  const filePicker = useRef<HTMLInputElement>(null)
   const shortcutTarget =
     (home || !approval) &&
     !chat.archived &&
@@ -507,6 +515,8 @@ export function ConversationPane({
                         (!chat.place.data.fixed || Boolean(chat.place.data.employee?.available))
                       }
                       hero={hero}
+                      openFile={() => filePicker.current?.click()}
+                      openFeedback={openFeedback}
                       stopAction={
                         chat.stopTarget && {
                           executionId: chat.stopTarget.executionId,
@@ -527,7 +537,7 @@ export function ConversationPane({
                       change={chat.setDraft}
                       tools={
                         <>
-                          <AttachmentPicker chat={chat} />
+                          <AttachmentPicker chat={chat} input={filePicker} />
                           {home && chat.id && <SideLauncher />}
                           {chat.id &&
                             chat.place.data &&

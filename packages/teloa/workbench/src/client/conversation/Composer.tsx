@@ -18,6 +18,7 @@ import { registerPlainText } from '@lexical/plain-text'
 import { createEmptyHistoryState, registerHistory } from '@lexical/history'
 import clsx from 'clsx'
 import { ComposerSuggestionGhost } from './ComposerSuggestionGhost.tsx'
+import { useComposerCommands } from './commands/use-composer-commands.tsx'
 import { DraftEditor } from './DraftEditor.tsx'
 import { zh, en } from './input-locales.ts'
 import type { ProductLocale } from '../i18n/locale.ts'
@@ -38,6 +39,8 @@ interface Props {
   onPasteFiles?: (files: File[]) => void
   hasFiles?: boolean
   tools?: React.ReactNode
+  openFile: () => void
+  openFeedback?: ((trigger: HTMLElement) => void) | undefined
 }
 export function Composer(props: Props) {
   const [editor] = useState(() =>
@@ -52,6 +55,14 @@ export function Composer(props: Props) {
   const [target, setTarget] = useState<HTMLElement | null>(null),
     [dismissed, setDismissed] = useState('')
   useEffect(() => editor.registerRootListener((root) => setTarget(root)), [editor])
+  const commands = useComposerCommands({
+    editor: target,
+    enabled: props.enabled,
+    text: props.text,
+    change: props.change,
+    openFile: props.openFile,
+    openFeedback: props.openFeedback,
+  })
   const showSuggestion = useSyncExternalStore(
     subscribeSuggestionEnabled,
     readSuggestionEnabled,
@@ -80,7 +91,10 @@ export function Composer(props: Props) {
     const enter = editor.registerCommand(
       KEY_ENTER_COMMAND,
       (event) => {
-        if (!event || event.isComposing || event.shiftKey || !latest.current.enabled) return false
+        if (!event) return false
+        // The input method owns this Enter. Keep Lexical's plain-text fallback from adding a newline.
+        if (event.isComposing || event.keyCode === 229) return true
+        if (event.shiftKey || !latest.current.enabled) return false
         event.preventDefault()
         const value = $getRoot().getTextContent()
         if (value.trim() || latest.current.hasFiles) latest.current.submit(value)
@@ -139,6 +153,7 @@ export function Composer(props: Props) {
         }}
       >
         {props.attachments}
+        {commands.overlay}
         <DraftEditor
           classNames={css}
           editor={editor}
@@ -150,12 +165,16 @@ export function Composer(props: Props) {
           ariaLabel={placeholder}
           workspaceTrigger={false}
           workspacePickerOpen={false}
+          commandList={commands.list}
           onWorkspaceKeyDown={() => {}}
           hint={null}
           showPlaceholder={!props.text && !props.hasFiles}
         />
         <div className={css.row}>
-          <div className={css.tools}>{props.tools}</div>
+          <div className={css.tools}>
+            {commands.launcher}
+            {props.tools}
+          </div>
           <div className={css.trailing}>
             <button
               key={stop?.executionId ?? 'send'}

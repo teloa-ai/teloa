@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react'
 import type { VisibleMessage } from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
 import { verifiedBytes } from '../../artifacts/verified-bytes.ts'
@@ -28,9 +28,14 @@ function useWords(): Translate {
   )
 }
 type Chat = ReturnType<typeof useWorkbenchChat>
-export function AttachmentPicker({ chat }: { chat: Chat }) {
+export function AttachmentPicker({
+  chat,
+  input,
+}: {
+  chat: Chat
+  input: RefObject<HTMLInputElement>
+}) {
   const { t } = useI18n()
-  const input = useRef<HTMLInputElement>(null)
   return (
     <>
       <input

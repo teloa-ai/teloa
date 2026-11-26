@@ -17,6 +17,7 @@ export interface DraftEditorProps {
   readonly ariaLabel: string
   readonly workspaceTrigger: boolean
   readonly workspacePickerOpen: boolean
+  readonly commandList?: { id: string; active: string } | undefined
   readonly onWorkspaceKeyDown: KeyboardEventHandler<HTMLDivElement>
   readonly hint: string | null
   readonly showPlaceholder: boolean
@@ -38,6 +39,7 @@ export function DraftEditor({
   ariaLabel,
   workspaceTrigger,
   workspacePickerOpen,
+  commandList,
   onWorkspaceKeyDown,
   hint,
   showPlaceholder,
@@ -55,8 +57,10 @@ export function DraftEditor({
           // The placeholder was the textarea's accessible name; a div's
           // data attribute is not, so the label restores it.
           aria-label={ariaLabel}
-          aria-haspopup={workspaceTrigger ? 'menu' : undefined}
-          aria-expanded={workspaceTrigger ? workspacePickerOpen : undefined}
+          aria-haspopup={workspaceTrigger ? 'menu' : commandList ? 'listbox' : undefined}
+          aria-expanded={workspaceTrigger ? workspacePickerOpen : commandList ? true : undefined}
+          aria-controls={commandList?.id}
+          aria-activedescendant={commandList?.active}
           tabIndex={workspaceTrigger ? 0 : undefined}
           onKeyDown={workspaceTrigger ? onWorkspaceKeyDown : undefined}
           style={
