@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
+import { receiptRequest, startReceiptReader } from './receipt-process.mjs'
 import {
   NodeJournal,
   TeloaNode,
@@ -10,6 +12,7 @@ import {
 import {
   canonicalJson,
   filePartBytes,
+  localSkillReceipt,
   sha256,
   verifySkillPermit,
   verifySkillReceipt,
@@ -56,23 +59,34 @@ for (const dialer of ['platform', 'node']) {
       )
       await employee.peer.stop()
       const binding = employee.pairing.binding
+      const receiptDirectory = await mkdtemp('/tmp/teloa-receipts-')
+      t.after(() => rm(receiptDirectory, { recursive: true, force: true }))
       const finish = Promise.withResolvers()
       const turns = []
-      const node = new TeloaNode(journal, employee.pairing, async (turn) => {
-        turns.push(turn.executionId)
-        const context = JSON.parse(turn.text.split('\nWork context: ')[1])
-        await finish.promise
-        return JSON.stringify({
-          action: 'submit',
-          report: {
-            title: '盘点完成',
-            body: '已核对数量',
-            basis: context.source.basis,
-            evidence: [],
-            gaps: [],
-          },
-        })
-      })
+      const node = new TeloaNode(
+        journal,
+        employee.pairing,
+        async (turn) => {
+          turns.push(turn.executionId)
+          const context = JSON.parse(turn.text.split('\nWork context: ')[1])
+          await finish.promise
+          return JSON.stringify({
+            action: 'submit',
+            report: {
+              title: '盘点完成',
+              body: '已核对数量',
+              basis: context.source.basis,
+              evidence: [],
+              gaps: [],
+            },
+          })
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        receiptDirectory,
+      )
       const docker = createContainerExecutor({
         installationId: randomUUID(),
         image: toolRuntimeImage,
@@ -83,7 +97,8 @@ for (const dialer of ['platform', 'node']) {
         listener,
         connected,
         worker,
-        originalCommand
+        originalCommand,
+        closeReader
       const admitted = journal.admit.bind(journal)
       journal.admit = (scope, command) => {
         if (command.action.kind === 'teamWork') originalCommand = command
@@ -107,15 +122,19 @@ for (const dialer of ['platform', 'node']) {
         await node.stop()
         await connected
         await worker?.close()
+        await closeReader?.()
         await docker.dispose()
         host.close()
         journal.close()
       })
-      await registerTeamSkillHost(f.ctx.database, adopted.team, {
+      const pin = await registerTeamSkillHost(f.ctx.database, adopted.team, {
         nodeId: binding.nodeId,
         executorKey: host.publicKey,
         previousRevision: 0,
       })
+      const openReader = () =>
+        startReceiptReader(join(f.dir, 'trusted-executor'), receiptDirectory, pin)
+      closeReader = await openReader()
       const login = await f.api('POST', '/api/session/login', { password: 'synthetic owner' })
       const upload = await fetch(f.base + adopted.artifact, {
         method: 'PUT',
@@ -269,12 +288,25 @@ for (const dialer of ['platform', 'node']) {
       const request = permit.claim.receiptId
       const before = await host.inspect(permit, request, signal)
       assert.equal(before.body.state, 'absent')
+      assert.deepEqual(await node.skillAuthority.recoverReceipt(permit, signal), before)
       const result = await host.run(permit, request, received, input, signal)
       assert.deepEqual(JSON.parse(result.result), { total: 8 })
       const permitDigest = verifySkillPermit(employee.pairing.platformKey, permit)
       assert.ok(
         verifySkillReceipt(host.publicKey, permitDigest, request, result.body, result.proof),
       )
+      await closeReader()
+      closeReader = await openReader()
+      assert.deepEqual(await node.skillAuthority.recoverReceipt(permit, signal), result)
+      const question = await receiptRequest(receiptDirectory, localSkillReceipt.challenge, permit)
+      assert.equal(question.status, 200)
+      const confirmation = {
+        nonce: question.value.nonce,
+        proof: await node.skillAuthority.recheck(question.value, signal),
+      }
+      const lookup = () => receiptRequest(receiptDirectory, localSkillReceipt.confirm, confirmation)
+      assert.deepEqual(await lookup(), { status: 200, value: result })
+      assert.deepEqual(await lookup(), { status: 403, value: null })
       assert.equal((await host.inspect(permit, randomUUID(), signal)).result, result.result)
       await assert.rejects(
         node.skillAuthority.recordReceipt(
@@ -303,6 +335,7 @@ for (const dialer of ['platform', 'node']) {
       await assert.rejects(node.skillAuthority.readArchive(permit, signal))
       assert.deepEqual(parts, [0, 1, 0, 1])
       await assert.rejects(host.inspect(permit, randomUUID(), signal))
+      await assert.rejects(node.skillAuthority.recoverReceipt(permit, signal))
       await grant(true, 2)
       await assert.rejects(node.skillAuthority.readArchive(permit, signal))
       assert.deepEqual(parts, [0, 1, 0, 1])

@@ -23,6 +23,7 @@ import {
   type SkillRunRequest,
 } from '@teloa/protocol/node'
 import type { NodeTransfers } from './transfers.ts'
+import { readHostSkillReceipt } from './host-skill-receipt.ts'
 
 const unavailable = () => Error('Team skill authorization unavailable')
 export class NodeSkillAuthority {
@@ -32,7 +33,27 @@ export class NodeSkillAuthority {
     private readonly identity: KeyObject,
     private readonly pairing: Pairing,
     private readonly transfers: NodeTransfers,
+    private readonly receiptDirectory?: string,
   ) {}
+  async recoverReceipt(permit: SkillRunPermit, signal: AbortSignal) {
+    const signed = skillRunPermit.parse(permit)
+    const digest = verifySkillPermit(this.pairing.platformKey, signed)
+    if (
+      !this.receiptDirectory ||
+      this.socket?.readyState !== WebSocket.OPEN ||
+      !sameBinding(signed.claim.binding, this.pairing.binding)
+    )
+      throw unavailable()
+    const result = await readHostSkillReceipt(
+      this.receiptDirectory,
+      signed,
+      digest,
+      (check, scope) => this.recheck(check, scope),
+      signal,
+    )
+    await this.recordReceipt(signed, result.body, result.proof, signal)
+    return result
+  }
   attach(socket?: WebSocket) {
     for (const settle of this.pending.values()) settle()
     this.socket = socket

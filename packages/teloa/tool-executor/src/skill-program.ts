@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { readSkillArchive } from '@teloa/protocol/node'
+import { readSkillArchive, skillResultByteLimit } from '@teloa/protocol/node'
 import type { createContainerExecutor, RunningProgram } from './containers.ts'
 import { invalid, ExecutorError } from './protocol.ts'
 
@@ -27,7 +27,6 @@ export type SkillExecutionPorts = {
 const runner = readFileSync(new URL('./container/skill.mjs', import.meta.url))
 const incomplete = () => new ExecutorError('executor/skill-result-unconfirmed')
 const inputBytes = 64 * 1024
-const resultBytes = 256 * 1024
 function object(value: unknown): value is Record<string, unknown> {
   return (
     !!value &&
@@ -118,7 +117,7 @@ export async function runSkillProgram(
       Object.keys(frame).length === 2 &&
       Object.hasOwn(frame, 'value')
     ) {
-      const json = boundedJson(frame.value, resultBytes)
+      const json = boundedJson(frame.value, skillResultByteLimit)
       await current()
       ended = true
       resolve(json)
@@ -150,7 +149,8 @@ export async function runSkillProgram(
     await current()
     const value = await ports.application(call, cancel)
     await current()
-    if (typeof value !== 'string' || Buffer.byteLength(value) > resultBytes) throw incomplete()
+    if (typeof value !== 'string' || Buffer.byteLength(value) > skillResultByteLimit)
+      throw incomplete()
     active = false
     await running!.send({ kind: 'application-result', id, value })
   }

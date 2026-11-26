@@ -126,6 +126,7 @@ try {
       workspaceOptions(),
       speech,
       (await import('@teloa/node-dsh-adapter/office')).localOffice(),
+      process.env.TELOA_TEAM_SKILL_RECEIPT_DIRECTORY,
     )
     const shutdown = new AbortController()
     const stop = () => shutdown.abort()

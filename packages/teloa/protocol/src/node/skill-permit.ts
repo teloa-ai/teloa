@@ -57,6 +57,29 @@ export const skillReceiptBody = z.discriminatedUnion('state', [
   z.strictObject({ state: z.enum(['absent', 'unconfirmed']) }),
 ])
 export type SkillReceiptBody = z.infer<typeof skillReceiptBody>
+export const teamSkillHostPin = z.strictObject({
+  binding: bindingSchema.extend({ teamId: id }),
+  platformKey: publicKeyText,
+  executorKey: publicKeyText,
+  revision: z.int().positive(),
+})
+export const localSkillReceipt = {
+  challenge: '/v1/receipts/challenge',
+  confirm: '/v1/receipts/confirm',
+  socket: 'receipts.sock',
+  requestBytes: 8192,
+  // The bounded result is JSON text which is escaped a second time in its response envelope.
+  responseBytes: 2 * 1024 * 1024,
+  lifetimeMs: 15_000,
+} as const
+export const skillReceiptConfirmation = z.strictObject({ nonce: publicKeyText, proof })
+export const skillResultByteLimit = 256 * 1024
+export const skillHostReceipt = z.strictObject({
+  body: skillReceiptBody,
+  proof,
+  result: z.string().max(skillResultByteLimit).optional(),
+})
+export type SkillHostReceipt = z.infer<typeof skillHostReceipt>
 
 export const skillAuthorityCapability = 'team-skill-permit-v1'
 export const skillRunRequest = z.strictObject({

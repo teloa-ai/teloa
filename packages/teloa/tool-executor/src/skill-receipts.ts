@@ -5,8 +5,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { ExecutorError, invalid } from './protocol.ts'
 
 /** Owned by the host executor. Team containers have no mount of this directory. */
-function openPrivateFile(directory: string) {
-  mkdirSync(directory, { recursive: true, mode: 0o700 })
+function openPrivateFile(directory: string, readOnly: boolean) {
+  if (!readOnly) mkdirSync(directory, { recursive: true, mode: 0o700 })
   const parent = lstatSync(directory)
   const uid = process.getuid?.()
   if (
@@ -17,7 +17,8 @@ function openPrivateFile(directory: string) {
   const path = join(directory, 'skill-receipts.sqlite')
   const fd = openSync(
     path,
-    constants.O_CREAT | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
+    (readOnly ? constants.O_RDONLY : constants.O_CREAT | constants.O_RDWR) |
+      (constants.O_NOFOLLOW ?? 0),
     0o600,
   )
   try {
@@ -31,20 +32,23 @@ function openPrivateFile(directory: string) {
   } finally {
     closeSync(fd)
   }
-  return new DatabaseSync(path)
+  return new DatabaseSync(path, { readOnly })
 }
 
 export class SkillReceiptStore {
   private readonly db: DatabaseSync
   readonly key: KeyObject
-  constructor(directory: string) {
-    this.db = openPrivateFile(directory)
+  constructor(directory: string, mode: 'read-only' | 'writable' = 'writable') {
+    const readOnly = mode === 'read-only'
+    this.db = openPrivateFile(directory, readOnly)
     try {
       this.db.exec(
-        'PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; BEGIN IMMEDIATE',
+        readOnly
+          ? 'PRAGMA busy_timeout=5000; BEGIN'
+          : 'PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; BEGIN IMMEDIATE',
       )
       const version = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (version === 0) {
+      if (!readOnly && version === 0) {
         this.db
           .exec(`CREATE TABLE executor_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1), pem TEXT NOT NULL);
           CREATE TABLE skill_receipts(id TEXT PRIMARY KEY, permit_digest TEXT NOT NULL, result TEXT);

@@ -485,3 +485,7 @@ node tests/community/example/release.mjs \
 ## 独立检出 `bc270048`
 
 2026-11-26，离线冻结安装后执行 `pnpm test:community`。401 项中通过 400 项，失败 1 项，跳过、取消和待办均为零，耗时 33 分 30 秒。上轮文件预览和员工工具的六项已通过。唯一失败发生在 Firefox 停止生成测试，它在订阅对话前等待了一段临时预览。后续提交 `410f6c86` 将有预览和无实时连接两种情形分别验收，四项专项通过。[停止生成与断线核对](../../migrate-workbench-interface/evidence/conversation-stop.md)
+
+## 独立检出 `b312c5f3`
+
+2026-11-26，在独立工作树离线安装冻结依赖，运行 `pnpm test:community`，402/402 通过，跳过、取消和待办均为零，耗时 31 分 25 秒。停止对话、员工脚本授权、每日记忆和六个标签页共用事件连接均通过。之后新增的程序分块传输和独立宿主回执单列验收。[员工脚本授权](../../migrate-workbench-interface/evidence/skill-program-permissions.md#刷新期间撤销员工的脚本许可) · [团队程序传输](team-program-transfer.md) · [宿主回执](team-executor-receipts.md)

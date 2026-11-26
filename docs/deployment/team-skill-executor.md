@@ -32,3 +32,17 @@ docker compose -f deploy/community/compose.yaml exec -T platform \
 回执列出平台公钥、团队、Node、环境、执行器公钥和本次修订号。用 `team-environment-info --team <team-id>` 可读回当前登记。重复提交可找回相同结果。如果已有新修改，先核对最新修订。撤销时把 `executorKey` 设为 `null`，更换时填写新公钥。两种操作都填写读到的 `previousRevision`。
 
 这一步登记谁能签署执行回执。团队是否已允许这版程序、员工能否运行其中的脚本、主机的实际隔离能力各有自己的核对入口。[团队程序许可](../../openspec/changes/migrate-workbench-interface/evidence/skill-program-permissions.md) · [主机隔离和回执验收](../../openspec/changes/integrate-community-backend/verification/managed-tool-isolation.md)
+
+## 让团队 Node 核对已有回执
+
+在 Unix 宿主上把平台返回的登记回执保存为 `registration-receipt.json`。用生成执行器身份的同一系统账号启动查询进程。以下两个目录使用各自的绝对路径。
+
+```sh
+pnpm community:skill-executor serve-receipts \
+  --state /srv/teloa/skill-state --socket-dir /srv/teloa/skill-ipc \
+  < registration-receipt.json
+```
+
+进程输出 `{"ready":true}` 后，将套接字目录以只读方式挂载到团队容器，并把 `TELOA_TEAM_SKILL_RECEIPT_DIRECTORY` 设为容器内的挂载路径。目录归部署者所有，团队 Node 的系统账号需能访问其中的 `receipts.sock`。执行器私有状态目录保存在宿主上。两个目录各自独立。
+
+查询进程以只读方式打开已有回执库。每次查询都向原平台核对本次员工授权。它只返回已记录的状态和结果，Node 校验签名后经原配对连接交回摘要。工作台中的脚本可用状态还需要实际隔离能力验证。[跨进程回执实测](../../openspec/changes/integrate-community-backend/verification/team-executor-receipts.md)

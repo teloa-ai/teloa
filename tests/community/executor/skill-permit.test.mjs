@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
-import { chmod, mkdtemp, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -19,6 +19,8 @@ import {
   toolRuntimeImage,
 } from '../../../packages/teloa/tool-executor/lib/index.js'
 import { sampleProgramArchive } from '../skill-program-sample.mjs'
+import { listenForSkillReceipts } from '../../../packages/teloa/tool-executor/lib/receipt-listener.js'
+import { SkillReceiptStore } from '../../../packages/teloa/tool-executor/lib/skill-receipts.js'
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'teloa-skill-permit-'))
@@ -85,6 +87,35 @@ async function fixture(t) {
     permit,
   }
 }
+
+test('a receipt listener uses an existing read-only ledger and an independent socket directory', async (t) => {
+  const f = await fixture(t)
+  const host = f.open()
+  const ipc = await mkdtemp('/tmp/teloa-receipts-')
+  t.after(() => rm(ipc, { recursive: true, force: true }))
+  const pin = {
+    binding: f.binding,
+    platformKey: f.platformKey,
+    executorKey: host.publicKey,
+    revision: 1,
+  }
+  await assert.rejects(listenForSkillReceipts(f.directory, f.directory, pin))
+  await assert.rejects(
+    listenForSkillReceipts(f.directory, ipc, { ...pin, executorKey: f.platformKey }),
+  )
+  const missing = join(ipc, 'missing')
+  await assert.rejects(listenForSkillReceipts(missing, ipc, pin))
+  await assert.rejects(stat(missing), { code: 'ENOENT' })
+  const reader = new SkillReceiptStore(f.directory, 'read-only')
+  try {
+    const call = randomUUID(),
+      digest = sha256('sample')
+    assert.throws(() => reader.claim(call, digest), /readonly/iu)
+    assert.deepEqual(reader.read(call, digest), { state: 'absent' })
+  } finally {
+    reader.close()
+  }
+})
 
 test('only the pinned platform, host, team, fixed file and exact input can reserve an invocation', async (t) => {
   const f = await fixture(t)
