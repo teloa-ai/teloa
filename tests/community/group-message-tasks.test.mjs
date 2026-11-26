@@ -10,8 +10,13 @@ import { recordTeam } from './business-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
 
-async function groupFor(f, name, employeeIds) {
-  const { id } = await f.json('POST', '/api/groups', { requestId: randomUUID(), name, employeeIds })
+async function groupFor(f, name, employeeIds, coordinatorId = null) {
+  const { id } = await f.json('POST', '/api/groups', {
+    requestId: randomUUID(),
+    name,
+    employeeIds,
+    coordinatorId,
+  })
   const root = '/api/groups/' + id
   return {
     id,
@@ -198,7 +203,8 @@ test(
       other = await f.staff('另一仪表团队')
     await f.setCoordinator(staff)
     const employee = staff.employee.id,
-      group = await groupFor(f, '联合研讨', [employee, other.employee.id])
+      group = await groupFor(f, '联合研讨', [employee, other.employee.id], other.employee.id)
+    assert.equal((await f.json('GET', group.root)).coordinatorId, other.employee.id)
     const message = await group.message('核对现场记录的读数。'),
       path = group.tasks(message.id)
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })

@@ -28,3 +28,5 @@
 同一项目分属两支团队。从甲的团队筛选交办时，乙的项目负责人不在候选中。甲的协调员工可预选。另一设备清空该选择后，首次复验发现新草稿仍可能使用本页先前读取的名单。修正后，打开新表单会重新读取项目，甲的新草稿等待本人选人。从全部团队进入时仍预选项目负责人。打开已经保存的草稿或核对已提交的请求，保留原经办人。[项目交办联验](../../../../tests/community/project-task-entry.test.mjs)
 
 执行 `node --test --test-concurrency=1 tests/community/group-message-tasks.test.mjs tests/community/project-task-entry.test.mjs tests/community/team-responsibility.test.mjs`，六项全部通过，用时 39.8 秒。
+
+另一次 Firefox 联验让乙团队的员工担任群主持，甲团队另设一名协调员工。平台读回的群主持确为乙员工。从同一条群消息向甲团队交办时，表单预选甲员工；选乙团队时，因乙团队未设团队协调员工，表单留空。改选、取消与回执丢失仍分别保留本人的选择、零项任务与唯一一次交办。群消息交办、群成员权限与项目交办三个测试文件共 5 项通过，用时 63.5 秒。[团队与群的选择规则](../../../../docs/architecture/modules/c1-workspaces-and-teams.md#手动交办时的协调员工) · [群消息测试](../../../../tests/community/group-message-tasks.test.mjs)
