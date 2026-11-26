@@ -3,8 +3,8 @@ import { useRef, type PointerEvent } from 'react'
 export type BeginSurfacePress = (event: PointerEvent<HTMLElement>, open: () => void) => void
 
 /** Route only the original mouse press while a permissions refresh can remove its control. */
-export function useSurfacePress(scope: string) {
-  const ref = useRef<HTMLElement>(null)
+export function useSurfacePress<T extends HTMLElement = HTMLElement>(scope: string) {
+  const ref = useRef<T>(null)
   const held = useRef<{ pointer: number; scope: string; bounds: DOMRect; open: () => void }>()
   function clear() {
     held.current = undefined

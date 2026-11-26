@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { MaterialExcerptRange, MaterialIndexEntry } from '@teloa/protocol'
 import { RequestStatus, scopePath, useBusinessRead } from '../../business/read.tsx'
 import { useI18n } from '../../i18n/provider.tsx'
+import { useSurfacePress } from '../../use-surface-press.ts'
 import { scopedLibraryLink } from '../scoped-route.ts'
 import css from './LocalRetrieval.module.css'
 
@@ -23,6 +24,7 @@ export function KeywordTrial({
   close: () => void
 }) {
   const { t } = useI18n()
+  const disclosure = useSurfacePress<HTMLDetailsElement>(team + '/' + (employee ?? 'owner'))
   const [query, setQuery] = useState('')
   const [submitted, setSubmitted] = useState<{
     term: string
@@ -46,8 +48,19 @@ export function KeywordTrial({
     if (active) setSubmitted({ ...active, cursors })
   }
   return (
-    <details className={css.panel}>
-      <summary>{t('retrieval.keyword.trial')}</summary>
+    <details className={css.panel} {...disclosure.surface}>
+      <summary
+        onPointerDown={(event) => {
+          const details = disclosure.surface.ref.current
+          if (!details) return
+          const open = !details.open
+          disclosure.begin(event, () => {
+            if (details.isConnected) details.open = open
+          })
+        }}
+      >
+        {t('retrieval.keyword.trial')}
+      </summary>
       <p>{t('retrieval.keyword.trialScope')}</p>
       <form
         className={css.trialForm}

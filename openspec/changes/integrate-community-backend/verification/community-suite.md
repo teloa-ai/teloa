@@ -469,3 +469,7 @@ node tests/community/example/release.mjs \
 2026-11-26，冻结安装后运行 `pnpm test:community`，共 383 项，381 项通过，2 项失败，零跳过、零取消，耗时 30 分 2 秒。上轮草稿重试、群工具栏、侧聊回执和并发核对均通过。
 
 两项语音用例在连接测试用 Firefox 时收到 `EINVAL`。启动命令把一整条环境变量赋值语句传给了 Playwright。在同一检出改为读取实际回环 WebSocket 地址，确认地址格式后，串行运行两个原语音测试文件，四项全部通过，耗时 91.9 秒。录音为合成样本，识别服务为测试装置。[可选识别](../../../../tests/community/minimax-recognition.test.mjs) · [浏览器录音](../../../../tests/community/web-voice-browser.test.mjs)
+
+## 独立检出 `4780fc46`
+
+2026-11-26，独立工作树离线安装冻结依赖，核对语音测试浏览器的回环地址后运行 `pnpm test:community`。387 项中通过 386 项，1 项失败，零跳过、零取消，耗时 31 分 9 秒。两项语音用例均通过。唯一失败是员工资料页展开「关键词试搜与命中片段」后等待输入框超时。同一检出单独重跑原浏览器用例通过，耗时 28.3 秒。随后用真实指针和一次可控的权限刷新复现了这次点击丢失。[复现及修复验收](../../migrate-workbench-interface/evidence/keyword-index.md#展开试搜时刷新员工资料范围)

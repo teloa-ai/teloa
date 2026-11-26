@@ -185,8 +185,50 @@ test(
       await drawer.waitFor()
       return drawer
     }
-    async function openTrial(drawer) {
-      await drawer.getByText('关键词试搜与命中片段', { exact: true }).click()
+    async function openTrial(drawer, scoped = false) {
+      const summary = drawer.getByText('关键词试搜与命中片段', { exact: true })
+      if (scoped) {
+        // Rechecking a scoped index can move the trial disclosure while the user's mouse is down.
+        await drawer.getByText('资料索引状态', { exact: true }).press('Enter')
+        const current = drawer.getByRole('link', { name: '值班须知 · v1', exact: true })
+        await current.waitFor()
+        const match = (url) =>
+          url.pathname.endsWith('/materials/search-status') &&
+          url.searchParams.get('asEmployee') === employee.id
+        const started = Promise.withResolvers(),
+          release = Promise.withResolvers()
+        const before = await pressMouseOn(page, summary)
+        await page.route(match, async (route) => {
+          started.resolve()
+          await release.promise
+          await route.continue().catch(() => {})
+        })
+        try {
+          const refresh = drawer.getByRole('button', { name: '刷新', exact: true })
+          await refresh.focus()
+          await page.keyboard.press('Enter')
+          await started.promise
+          await current.waitFor({ state: 'detached' })
+          await until(
+            () =>
+              summary.evaluate(
+                (el, y) => {
+                  const b = el.getBoundingClientRect()
+                  return y < b.top || y > b.bottom
+                },
+                before.y + before.height / 2,
+              ),
+            Boolean,
+            'the scoped index refresh moved the disclosure',
+            5000,
+          )
+          await page.mouse.up()
+          assert.equal(await summary.evaluate((el) => el.closest('details').open), true)
+        } finally {
+          release.resolve()
+          await page.unroute(match)
+        }
+      } else await summary.click()
       await drawer.getByRole('textbox', { name: '试搜内容' }).fill('封面日期')
       await drawer.getByRole('button', { name: '开始试搜' }).click()
       await drawer.getByRole('region').filter({ hasText: '交接前核对封面日期。' }).last().waitFor()
@@ -316,7 +358,7 @@ test(
     drawer = await openDrawer(
       '#materials?' + new URLSearchParams({ team: team.id, employee: employee.id }),
     )
-    await openTrial(drawer)
+    await openTrial(drawer, true)
     await grant(json, root, doc.documentId, employee.id, 1, 'none')
     await drawer.locator('a[href*="passage="]').waitFor({ state: 'detached' })
     await drawer.getByText('已加入 0 份资料', { exact: true }).waitFor()
