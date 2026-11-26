@@ -9,6 +9,11 @@ const states = {
   待迁入: 'pending',
   宿主内部: 'host-only',
 }
+const followUpKinds = {
+  待接入或复验: 'implementation',
+  按已定条件开放: 'conditional',
+  待产品确认: 'decision',
+}
 
 export function readHostRegistrations({
   directory,
@@ -32,7 +37,7 @@ export function readHostRegistrations({
     .sort()) {
     for (const line of readFileSync(resolve(directory, file), 'utf8').split('\n')) {
       if (!/^\|\s*`/.test(line)) continue
-      const [, declaration, rows, label, destination, note] = line
+      const [, declaration, rows, label, destination, arrangement, note] = line
         .split('|')
         .map((part) => part.trim())
       const key = /^`([^`]+:\d+)`$/.exec(declaration)?.[1]
@@ -42,6 +47,19 @@ export function readHostRegistrations({
       assert.ok(pageIds.length && pageIds.every((id) => pages.has(id)), 'Unknown page for ' + key)
       assert.ok(Object.hasOwn(states, label), 'Unknown registration status for ' + key)
       const status = states[label]
+      const followUp =
+        arrangement === '—'
+          ? []
+          : arrangement.split('、').map((kind) => {
+              assert.ok(Object.hasOwn(followUpKinds, kind), 'Unknown follow-up for ' + key)
+              return followUpKinds[kind]
+            })
+      assert.equal(new Set(followUp).size, followUp.length, 'Duplicate follow-up for ' + key)
+      assert.equal(
+        followUp.length > 0,
+        status !== 'active' && status !== 'host-only',
+        'Wrong follow-up for ' + key,
+      )
       const target = /^`([^`]+)`$/.exec(destination)?.[1]
       if (status === 'pending' || status === 'host-only') {
         assert.equal(destination, '—', 'Unexpected migration target for ' + key)
@@ -76,6 +94,7 @@ export function readHostRegistrations({
       byKey.set(key, {
         pages: pageIds,
         status,
+        followUp,
         ...(target && { target: newClient + target }),
         evidence,
       })

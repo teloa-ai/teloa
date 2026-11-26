@@ -31,5 +31,5 @@
 [按页查实际验收](evidence/source-inventory.md#按页查实际验收)可定位全部 53 行对应的操作和回执。
 
 - [ ] 4.1 对每行留存来源/版本、主题语言、数据与入口、迁前迁后截图、关键动作与真实回执、失败/恢复、差异及依据。覆盖刷新和深链、键盘焦点及窄屏返回。按 [D1](../../../docs/architecture/entrypoints/d1-web-workbench.md)用桌面纯键盘和手机读屏办完五项日常工作，实测首屏。[五项操作与回执](evidence/daily-work-accessibility.md) · [首屏计时与传输量](evidence/first-screen.md)
-- [ ] 4.2 清点全部行、间接依赖和条件面板。已启用、仅迁入源码、待功能启动、有差异待确认分别登记，首批骨架证据只用于其已验步骤。对照 [A6](../../../docs/architecture/foundation/a6-rewrite-package-boundaries.md)验证无旧包/DSH 浏览器运行依赖。旧前端清理随整体重写收尾另验。[原宿主的每处声明和迁移状态](../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)
+- [x] 4.2 清点全部行、间接依赖和条件面板。已启用、仅迁入源码、待功能启动、有差异待确认分别登记，首批骨架证据只用于其已验步骤。对照 [A6](../../../docs/architecture/foundation/a6-rewrite-package-boundaries.md)验证无旧包/DSH 浏览器运行依赖。旧前端清理随整体重写收尾另验。[原宿主的每处声明和迁移状态](../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md) · [来源、后续操作与独立构建实测](evidence/source-inventory.md#逐页清点与待接入操作)
 - [ ] 4.3 由另一位开发者或独立 CI 从正式入口复验对应契约、浏览器操作、可访问性、构建与质量检查。更新[验证记录](verification.md)、对应架构及使用说明，实际符合的增量规范再同步、归档。用签署的 Git 提交交付，记录命令、版本、未验证项和提交编号。
