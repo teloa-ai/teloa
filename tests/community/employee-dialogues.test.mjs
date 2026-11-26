@@ -295,10 +295,13 @@ test(
         const input = JSON.parse(Buffer.concat(parts))
         const replies = input.messages.filter((m) => m.role === 'tool')
         const allowed = input.tools.map((v) => v.function.name).sort()
-        assert.deepEqual(
-          allowed,
-          ['list', 'read', 'references', 'revise', 'search'].map((s) => 'teloa_material_' + s),
-        )
+        assert.deepEqual(allowed, [
+          'spawn_teammate',
+          'team_task_create',
+          'team_task_list',
+          'team_task_update',
+          ...['list', 'read', 'references', 'revise', 'search'].map((s) => 'teloa_material_' + s),
+        ])
         assert.equal(input.model, staff.model)
         calls.push(replies.length)
         let next
