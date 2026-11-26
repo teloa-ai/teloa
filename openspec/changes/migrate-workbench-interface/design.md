@@ -85,3 +85,7 @@
 - S03「创造模式仅限本人助手」。该决定取代产品 5.4 旧举例。[使用者与授权](../../../docs/architecture/foundation/a1-extension-compatibility.md#保留什么)
 - C03「保留原面板，查看本次执行中可见的队友、状态和任务，继续交办回到主聊」。[队友面板](../../../docs/architecture/entrypoints/workbench-migration/conversations.md#本次执行的临时队友)
 - S06 和项目记忆的读取边界见[同期后端决定](../integrate-community-backend/design.md#2026-11-26-令牌与记忆的范围)。
+
+### 私人主聊中的员工提及
+
+2026-11-26，复核基准 `61192a3b`。原 `EmployeeMentionReference` 将名字交给 `ReferenceChip`，没有传入激活动作。原引擎另会按本人在当轮选中的员工加载岗位信息，对话仍在同一原生会话中。新版已按[对话与执行环境](../../../docs/architecture/entrypoints/d1-conversation-environment.md)区分私人助手与团队员工。已请项目负责人决定：在私人主聊发送一条提及员工的消息时，是否只供助手参考，或由本人确认后将本条及选定附件交给员工，并把回复显示在原处。这一选择影响消息接收人、执行环境与回执。
