@@ -4,6 +4,12 @@
 
 九项决定的联合回归与同版安装见[工作台与发行复验](community-suite-workbench.md)。原工作台全部 66 处注册的当前去向见[前端来源清册](../../migrate-workbench-interface/evidence/source-inventory.md#按页查实际验收)。
 
+## R06 协作与工具代批
+
+2026-11-26，在冻结提交 `efde5dcd` 的社区版回归中，R06.1 对应的 9 个测试文件共 11 项通过。成员退群再入后按新的入群范围读取历史。项目负责人离岗或被移出时由本人接手。跨团队交接只交付选定字段、固定报告及已授权文件，来源变化先通知发送方，收件人与待办可从原任务核对。[成员与群历史](../../../../tests/community/discussion-groups.test.mjs) · [项目负责人](../../../../tests/community/project-members.test.mjs) · [跨团队交接](../../../../tests/community/team-handoffs.test.mjs) · [变更通知](../../../../tests/community/handoff-source-updates.test.mjs)
+
+同轮验到助手只在有效委托内审核平台已核验的工具，撤销后尚未发出的操作交还本人。这满足已定的代批场景，R06.1 已勾选。是否另外接受本人对本机工具出具的核验仍由项目负责人决定。[批准场景](../specs/collaboration-context/spec.md#requirement-私人助手只能依据本人的有效委托审核员工工具申请) · [代批与撤销](delegated-tool-approvals.md) · [额外核验来源](../design.md#r06-外部工具的核验)
+
 ## 清理旧代码前的实查
 
 2026-11-26，在 `c6ac2a62` 按 pnpm 工作区的三个目录模式检查 Git 中的包清单。`packages/teloa/` 有 9 个包，旧目录有 18 个。逐项检查新包声明的运行、开发、可选和对等依赖，指向这 18 个旧包的声明为零。发行包已独立构建。仓库根目录和 CI 还有以下接线要在 R09.3 处理。[发行包的依赖检查](community-source-package.md#构建输入核对)
