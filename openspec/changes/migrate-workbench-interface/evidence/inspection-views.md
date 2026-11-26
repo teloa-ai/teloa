@@ -12,3 +12,9 @@
 | -------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | 浏览器停止提示 | [基准](skeleton-screens/original-browser-stop-desktop.png) · [迁入](skeleton-screens/current-browser-stop-desktop.png) | [基准](skeleton-screens/original-browser-stop-narrow.png) · [迁入](skeleton-screens/current-browser-stop-narrow.png) |
 | 右栏详情       | [基准](skeleton-screens/original-detail-tab-desktop.png) · [迁入](skeleton-screens/current-detail-tab-desktop.png)     | [基准](skeleton-screens/original-detail-tab-narrow.png) · [迁入](skeleton-screens/current-detail-tab-narrow.png)     |
+
+## 右栏页签标题
+
+任务、员工和业务空间在原右栏分别注册正文与标题。标题优先显示该页签当前可读的对象名。当对象名称失去可读性时，页签立即回到开页时的通用标题。新版沿用原来的单个 `span`，由调用方提供当前对象的名称和订阅。[原组件](../../../../packages/client/ui-workbench/src/client/SidebarRightTabTitle.tsx) · [迁入组件](../../../../packages/teloa/workbench/src/client/conversation/inspection/SidebarRightTabTitle.tsx)
+
+2026-11-25，在 1366 和 390 像素宽的 Firefox 中并排运行基准与迁入组件。每个视口核对十个连续状态，包含切换三类对象、改名、更新其他页签及失去名称。两边每一步的标题 DOM 均相同。独立工作台的正式会话仍可打开[已接入的工作概览](conversation-work-overview.md)，原通用页签的标题和正文保存在条件组件中。[浏览器回归](../../../../tests/community/inspection-views.test.mjs)

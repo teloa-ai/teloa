@@ -76,7 +76,9 @@
     "conversation/overview/WorkArtifactCard.tsx",
     "conversation/overview/ResourceCitationHistory.tsx",
     "artifacts/ArtifactPanel.tsx",
-    { "sourceOnly": "conversation/agent-team/TeamAction.tsx" }
+    { "sourceOnly": "conversation/agent-team/TeamAction.tsx" },
+    { "sourceOnly": "conversation/inspection/SidebarRightTabBody.tsx" },
+    { "sourceOnly": "conversation/inspection/SidebarRightTabTitle.tsx" }
   ],
   "C04": [
     "conversation/HomeComposerContext.tsx",
@@ -396,6 +398,7 @@
     "employee-computer/EmployeeComputerPreview.tsx",
     { "sourceOnly": "conversation/inspection/SessionBrowserStopNotice.tsx" },
     { "sourceOnly": "conversation/inspection/SidebarRightTabBody.tsx" },
+    { "sourceOnly": "conversation/inspection/SidebarRightTabTitle.tsx" },
     { "sourceOnly": "conversation/trajectory/TrajectoryView.tsx" },
     { "sourceOnly": "conversation/trajectory/TrajectoryTimeline.tsx" }
   ]

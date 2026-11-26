@@ -2,6 +2,7 @@ import { renderReview } from '../team-editions/review-renderer.tsx'
 import { createSessionBrowserStopReader } from '../../../packages/teloa/workbench/src/client/conversation/inspection/session-browser-stop.ts'
 import { SessionBrowserStopNotice } from '../../../packages/teloa/workbench/src/client/conversation/inspection/SessionBrowserStopNotice.tsx'
 import { SidebarRightTabBody } from '../../../packages/teloa/workbench/src/client/conversation/inspection/SidebarRightTabBody.tsx'
+import { SidebarRightTabTitle } from '../../../packages/teloa/workbench/src/client/conversation/inspection/SidebarRightTabTitle.tsx'
 
 let allowed = false,
   state = 'unconfirmed',
@@ -21,7 +22,16 @@ const reader = createSessionBrowserStopReader(
   () => allowed,
 )
 
-function render(target = '甲', evidence = true, missing = false) {
+const titles = new Map<string, string>()
+const subscribers = new Set<() => void>()
+const subscribe = (listener: () => void) => {
+  subscribers.add(listener)
+  return () => {
+    subscribers.delete(listener)
+  }
+}
+
+function render(target = '甲', evidence = true, missing = false, initialTitle = '任务详情') {
   renderReview(
     <>
       <div id="notice">
@@ -41,6 +51,13 @@ function render(target = '甲', evidence = true, missing = false) {
           }
         />
       </div>
+      <div id="tab-title">
+        <SidebarRightTabTitle
+          initialTitle={initialTitle}
+          readTitle={() => titles.get(target)}
+          subscribe={subscribe}
+        />
+      </div>
     </>,
   )
 }
@@ -52,6 +69,11 @@ Object.assign(globalThis, {
       if (notify) changed()
     },
     reads: () => reads,
+    rename(target: string, title?: string) {
+      if (title === undefined) titles.delete(target)
+      else titles.set(target, title)
+      subscribers.forEach((notify) => notify())
+    },
     render,
   },
 })
