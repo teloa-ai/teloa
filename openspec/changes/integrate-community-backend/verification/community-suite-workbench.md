@@ -61,6 +61,12 @@ Worker 成功重放 5 份 Temporal 历史。源码包、构建产物及工作台
 
 两份运行清单的平台、Node 和工作台资源摘要分别一致。业务库版本为 126，Node 本地数据库版本为 3，Temporal Server 为 1.32.2。Worker 的 9 个 JavaScript 文件中，只有 `workflow-bundle.cjs` 的内嵌调试映射有差异。去掉各自的一条映射后，两份工作流程序的 SHA-256 均为 `37e3f1fbaa85a4c902b5b77813e17d78b13dee6b4f53379edaafea135f54abf8`。该提交的 Worker 通过 5/5 份历史重放。[版本清单](release-versions.md) · [历史重放用例](../../../../packages/teloa/worker/tests/history-replay.test.mjs)
 
+## 冻结提交 `d27c6c34`
+
+在独立干净检出运行 `pnpm install --offline --frozen-lockfile` 和 `pnpm test:community`。411 项中 410 项通过，1 项失败，用时 33 分 53 秒，零跳过、零取消。新增的助手交办列表通过了读取 65 项任务、第二页失败后重读和切换对话的检查。[交办列表](../../migrate-workbench-interface/evidence/conversation-task-cards.md#输入框里的本会话交办)
+
+失败的是第 140 项群附件撤回。按 HTTP 请求和浏览器下载事件复现后，在 `4c5bf986` 把普通群刷新和撤权分成可控制的请求顺序，独立复跑该浏览器用例三次均通过。该冻结版本的整轮结果保留为 410/411。[撤回顺序与实测](../../migrate-workbench-interface/evidence/group-local-files.md#下载期间收到新消息或撤回)
+
 ## 九项已确认决定的联跑
 
 使用 `282cd369` 的工作台构建，把九项决定对应的 15 个测试文件串行运行。28/28 通过，耗时 5 分 53 秒，零跳过、零取消。覆盖团队应用令牌时限、补办额度、宿主回执与员工许可、协调员工预选、记忆分享读权、目录收藏、创造模式、每日整理与本次执行的队友面板。各项的实际入口与待验范围见[交接清单](pre-release-review.md#2026-11-26-已确认事项的交接)。
