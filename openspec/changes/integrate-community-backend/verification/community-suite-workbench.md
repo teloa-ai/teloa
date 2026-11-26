@@ -115,3 +115,9 @@ Worker 成功重放 5 份 Temporal 历史。源码包、构建产物及工作台
 | Firefox 登录后打开文件浏览器时，12 秒内没有找到预期的 `project` 目录按钮。[文件树测试](../../../../tests/community/working-files-browser.test.mjs) | 在两个配对环境中浏览、预览和下载，解除配对后收起对应文件，全部通过。 |
 
 两项单独复验沿用原脚本、断言和超时，共 2/2 通过，耗时 40.9 秒。全量运行当时没有保留页面加载资源和首次目录查询的回执，两次超时的根因仍待核实。该检出早于交付卡、逐轮任务输入和来源对话额度三项后续改动。
+
+## 独立检出 `ac32f86c`
+
+2026-11-26，在独立检出 `ac32f86c55e45e0a8c2cf9949264ca926737a5eb` 中，`packages/` 仅有社区版的 9 个新包。执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm test:community`。421/421 通过，测试耗时 37 分 44 秒，失败、跳过、取消和待办均为零。结束后 Git 工作树干净。上一轮超时的十种语言快捷键和环境文件浏览用例均在这次整套运行中通过。[测试入口](../../../../tests/community/run-suite.mjs) · [快捷键](../../migrate-workbench-interface/evidence/workbench-shortcuts.md) · [文件浏览](../../migrate-workbench-interface/evidence/environment-file-tree.md)
+
+在同一独立检出切换到 `1a9ccd77`，离线安装并重建 9 个新包后，串行复验其后三项改动涉及的 4 份测试文件。7/7 通过，用时 66 秒，工作树干净。[原对话交办的暂停与恢复](../../migrate-workbench-interface/evidence/conversation-task-cards.md#从交办卡停止继续和核对原执行) · [系统应用菜单](../../migrate-workbench-interface/evidence/desktop-open-actions.md) · [市场版本撤下后保留私人草稿](../../migrate-workbench-interface/evidence/market-directory-navigation.md#草稿确认期间撤下市场版本)

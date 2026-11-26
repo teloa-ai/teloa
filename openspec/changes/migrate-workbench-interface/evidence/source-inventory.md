@@ -6,7 +6,7 @@
 
 ## 按页查实际验收
 
-2026-11-26，已为基线的 66 处宿主注册逐项登记去向。生产构建已接入 36 处、部分接入 18 处，11 处仅迁入源码，另有 1 处只属于旧宿主内部。11 处源码取样与正式页面验收分开计数。最近核对了[消息内的员工姓名](employee-mention-reference.md)、[能力查询卡](capability-tool-card.md)和[两个条件设置控件](local-settings-controls.md)。53 行页面清单继续按实际用户操作分别验收。
+在 `1a9ccd77` 的发行构建上使用 `--slots` 核对了全部 66 处原宿主注册。39 处已接入、13 处部分接入、12 处仅迁入源码，另有 1 处属于宿主内部，1 处属于其他版本。最新逐项状态见[原注册清单](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)。以下 53 行按用户实际操作登记，包含原版与新版截图、启用条件和回执。
 
 - [工作与对话](page-acceptance/work-and-conversations.md)
 - [团队、项目与业务](page-acceptance/teams-and-business.md)
