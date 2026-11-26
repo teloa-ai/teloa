@@ -15,14 +15,26 @@ test(
   'Firefox issues a caller key, reviews its fixed report and recovers a lost follow-up receipt from the original task',
   { timeout: 110000 },
   async (t) => {
-    const { ctx, base, json, endpoint, closePeers } = await protocolFixture(t, {
+    const {
+      ctx,
+      base: server,
+      json,
+      endpoint,
+      closePeers,
+    } = await protocolFixture(t, {
       pairAssistant: false,
     })
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     const team = await recordTeam(json, '页面交付团队'),
       { employee, peer } = await activateTeamEmployee(json, team, endpoint)
-    const browser = await firefox.launch(),
+    const base = server.replace('127.0.0.1', 'teloa-workbench.test')
+    const browser = await firefox.launch({
+        firefoxUserPrefs: {
+          'network.dns.localDomains': 'teloa-workbench.test',
+          'network.proxy.type': 0,
+        },
+      }),
       page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
     closePeers(async () => {
       await browser.close()
@@ -31,12 +43,19 @@ test(
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     page.setDefaultTimeout(12000)
+    await page.goto(base + '/api/session')
+    assert.equal(await page.evaluate(() => globalThis.isSecureContext), false)
     assert.equal(
-      (
-        await page.request.post(base + '/api/session/login', {
-          data: { password: 'synthetic owner' },
-        })
-      ).status(),
+      await page.evaluate(
+        async () =>
+          (
+            await fetch('/api/session/login', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ password: 'synthetic owner' }),
+            })
+          ).status,
+      ),
       200,
     )
     const identityRequested = Promise.withResolvers()
@@ -69,8 +88,49 @@ test(
     await settings.getByLabel('成果交付', { exact: true }).selectOption('owner')
     await settings.getByRole('button', { name: '创建凭据', exact: true }).click()
     const drawer = page.getByRole('dialog', { name: '保存集成密钥' })
-    const token = await drawer.getByLabel('API Key', { exact: true }).inputValue()
-    const sdk = new TeloaClient({ baseUrl: base, apiKey: token })
+    assert.equal(await page.evaluate(() => typeof navigator.clipboard), 'undefined')
+    await drawer.evaluate((element) => {
+      const doc = element.ownerDocument
+      doc.execCommand = (command) => {
+        // Check the selected text inside the browser without writing a key to the host clipboard.
+        const selected = doc.querySelector('textarea[readonly]')
+        const matches =
+          command === 'copy' &&
+          selected &&
+          selected.value === element.querySelector('input[type=password]').value &&
+          selected.selectionStart === 0 &&
+          selected.selectionEnd === selected.value.length
+        element.dataset.copyCalls = String(Number(element.dataset.copyCalls || '0') + 1)
+        return matches && element.dataset.refuseCopy !== 'true'
+      }
+    })
+    const copyKey = drawer.getByRole('button', { name: '复制 API Key', exact: true })
+    await copyKey.click()
+    await drawer.getByRole('status').filter({ hasText: '已复制' }).waitFor()
+    await drawer.evaluate((el) => {
+      el.dataset.refuseCopy = 'true'
+    })
+    await copyKey.click()
+    await drawer.getByRole('alert').filter({ hasText: '复制失败，请手动选择并保存。' }).waitFor()
+    assert.equal(await drawer.getByText('已复制', { exact: true }).count(), 0)
+    assert.equal(await drawer.getAttribute('data-copy-calls'), '2')
+    assert.equal(await page.locator('textarea[readonly]').count(), 0)
+    const keyField = drawer.getByLabel('API Key', { exact: true })
+    assert.equal(await keyField.getAttribute('type'), 'password')
+    await drawer.getByRole('button', { name: '显示 API Key' }).click()
+    assert.equal(await keyField.getAttribute('type'), 'text')
+    await keyField.focus()
+    assert.equal(
+      await keyField.evaluate(
+        (el) =>
+          el.value.length > 0 && el.selectionStart === 0 && el.selectionEnd === el.value.length,
+      ),
+      true,
+    )
+    await drawer.getByRole('button', { name: '隐藏 API Key' }).click()
+    assert.equal(await keyField.getAttribute('type'), 'password')
+    const token = await keyField.inputValue()
+    const sdk = new TeloaClient({ baseUrl: server, apiKey: token })
     await drawer.getByRole('button', { name: '关闭', exact: true }).click()
     await settings.getByRole('heading', { name: '合成系统' }).waitFor()
     if (process.env.TELOA_TEST_CAPTURE_DIR) {
@@ -201,8 +261,16 @@ test(
     await page.route('**/external/inputs', async (route) => {
       attempts.push(route.request().postDataJSON())
       if (attempts.length === 1) {
-        const accepted = await route.fetch()
-        assert.ok(accepted.ok())
+        // The browser resolves the named HTTP origin. Playwright replays this one request from Node.
+        const request = route.request()
+        const accepted = await route.fetch({
+          url: request.url().replace(base, server),
+          headers: await request.allHeaders(),
+        })
+        assert.ok(
+          accepted.ok(),
+          'The platform must accept the original follow-up before losing its receipt',
+        )
         return route.abort('failed')
       }
       await route.continue()

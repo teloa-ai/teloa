@@ -26,3 +26,9 @@
 ## 原员工调用设置书签
 
 2026-11-25，Firefox 从 `#settings?section=teloa-employee-integrations` 打开工作台，等登录身份核实后直接进入「员工对外调用」。用原表单签发一次调用密钥，SDK 得到原任务和交付回执，再从普通设置导航回到该页撤销密钥。修复之前，相同书签会打开通用设置。[浏览器用例](../../../../tests/community/external-employee-browser.test.mjs)
+
+## 用 HTTP 打开一次性密钥窗口
+
+2026-11-26，通过一个指向测试机的 HTTP 主机名登录实际工作台。Firefox 确认该页面处于非安全上下文，浏览器没有提供 `navigator.clipboard`。修复前，点击「复制 API Key」后等不到回执。修复后，页面使用工作台已有的复制函数。测试在浏览器内核对选中的整段合成密钥，分别返回接受与拒绝，未写入系统剪贴板。
+
+接受后窗口显示「已复制」。拒绝后，窗口内出现手动保存提示，密钥仍遮盖。本人可以显示这一项、用键盘选中完整内容，再隐藏或关闭。复制使用的临时文本框已移除，关闭窗口后从该页面的 `sessionStorage` 和 `localStorage` 查不到密钥。随后 SDK 用签发的密钥发起工作、取得指定版本，撤销后原调用被拒。员工集成、通用凭据和对话四份测试合跑 5/5 通过，耗时 70 秒。工作台构建和类型检查均通过。[Firefox 与 SDK 验收](../../../../tests/community/external-employee-browser.test.mjs) · [工作台复制函数](../../../../packages/teloa/workbench/src/client/conversation/primitives/clipboard.ts)

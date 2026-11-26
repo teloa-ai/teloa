@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { writeClipboard } from '../conversation/primitives/clipboard.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import type { EmployeeIntegrationApi, IntegrationIssue } from './employee-integration-api.ts'
 import { ContextDrawer } from '../ContextDrawer.tsx'
@@ -27,12 +28,16 @@ export function EmployeeIntegrationSettings({ api }: { api: EmployeeIntegrationA
     [confirm, setConfirm] = useState<{ id: string; kind: 'rotate' | 'revoke' }>(),
     [deliveryId, setDeliveryId] = useState<string>(),
     [deliveries, setDeliveries] = useState<Awaited<ReturnType<typeof api.deliveries>>>(),
-    [copied, setCopied] = useState(false)
+    [copyStatus, setCopyStatus] = useState<{
+      label: string
+      state: 'copied' | 'failed' | 'visible'
+    }>()
   const [deliveryRevision, setDeliveryRevision] = useState(0),
     [deliveryError, setDeliveryError] = useState(false)
   const alive = useRef(true),
     pending = useRef(false),
-    generation = useRef(0)
+    generation = useRef(0),
+    copyAttempt = useRef(0)
   useEffect(() => {
     alive.current = true
     return () => {
@@ -111,7 +116,8 @@ export function EmployeeIntegrationSettings({ api }: { api: EmployeeIntegrationA
   }
   const receive = (value: IntegrationIssue) => {
     if (alive.current) {
-      setCopied(false)
+      copyAttempt.current++
+      setCopyStatus(undefined)
       if (value.apiKey) setIssue(value)
       else
         setError(
@@ -122,6 +128,13 @@ export function EmployeeIntegrationSettings({ api }: { api: EmployeeIntegrationA
           ),
         )
     }
+  }
+  const copyCredential = async (label: string, value: string) => {
+    const attempt = ++copyAttempt.current
+    setCopyStatus(undefined)
+    const accepted = await writeClipboard(value)
+    if (alive.current && attempt === copyAttempt.current)
+      setCopyStatus({ label, state: accepted ? 'copied' : 'failed' })
   }
   return (
     <section className={css.page} aria-label={employeeIntegrationSettingsTitle(locale)}>
@@ -449,8 +462,9 @@ export function EmployeeIntegrationSettings({ api }: { api: EmployeeIntegrationA
           open
           title={c('保存集成密钥', '儲存集成密鑰', 'Save integration key')}
           close={() => {
+            copyAttempt.current++
             setIssue(undefined)
-            setCopied(false)
+            setCopyStatus(undefined)
           }}
         >
           <div className={css.secret}>
@@ -462,42 +476,66 @@ export function EmployeeIntegrationSettings({ api }: { api: EmployeeIntegrationA
               )}
             </p>
             {[
-              ['API Key', issue.apiKey],
-              ...(issue.signingSecret
-                ? [
-                    [
-                      c('回调签名密钥', '回呼簽名密鑰', 'Webhook signing secret'),
-                      issue.signingSecret,
-                    ],
-                  ]
-                : []),
-            ].map(([label, value]) => (
-              <div key={label}>
-                <label>
-                  {label}
-                  <input type="password" readOnly autoComplete="off" value={value} />
-                </label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void navigator.clipboard.writeText(value!).then(
-                      () => setCopied(true),
-                      () =>
-                        setError(
-                          c(
+              { label: 'API Key', value: issue.apiKey },
+              {
+                label: c('回调签名密钥', '回呼簽名密鑰', 'Webhook signing secret'),
+                value: issue.signingSecret,
+              },
+            ].map(
+              ({ label, value }) =>
+                value && (
+                  <div key={label}>
+                    <label>
+                      {label}
+                      <input
+                        type={
+                          copyStatus?.label === label && copyStatus.state === 'visible'
+                            ? 'text'
+                            : 'password'
+                        }
+                        readOnly
+                        autoComplete="off"
+                        value={value}
+                        onFocus={(event) => {
+                          if (event.currentTarget.type === 'text') event.currentTarget.select()
+                        }}
+                      />
+                    </label>
+                    <button type="button" onClick={() => void copyCredential(label, value)}>
+                      {c('复制', '複製', 'Copy')} {label}
+                    </button>
+                    {copyStatus?.label === label && copyStatus.state !== 'copied' && (
+                      <>
+                        <p role="alert">
+                          {c(
                             '复制失败，请手动选择并保存。',
                             '複製失敗，請手動選取並儲存。',
                             'Copy failed. Select and save the value manually.',
-                          ),
-                        ),
-                    )
-                  }
-                >
-                  {c('复制', '複製', 'Copy')} {label}
-                </button>
-              </div>
-            ))}
-            {copied && <p role="status">{c('已复制', '已複製', 'Copied')}</p>}
+                          )}
+                        </p>
+                        <button
+                          type="button"
+                          aria-pressed={copyStatus.state === 'visible'}
+                          onClick={() =>
+                            setCopyStatus({
+                              label,
+                              state: copyStatus.state === 'visible' ? 'failed' : 'visible',
+                            })
+                          }
+                        >
+                          {copyStatus.state === 'visible'
+                            ? c('隐藏', '隱藏', 'Hide')
+                            : c('显示', '顯示', 'Show')}{' '}
+                          {label}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ),
+            )}
+            {copyStatus?.state === 'copied' && (
+              <p role="status">{c('已复制', '已複製', 'Copied')}</p>
+            )}
           </div>
         </ContextDrawer>
       )}
