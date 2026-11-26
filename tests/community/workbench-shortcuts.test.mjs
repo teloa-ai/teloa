@@ -51,7 +51,8 @@ async function workbench(t, paired = false) {
   async function visit(context, hash = 'settings?section=general') {
     const page = await context.newPage()
     page.setDefaultTimeout(13000)
-    await page.goto(f.base + '/#' + hash)
+    const response = await page.goto(f.base + '/#' + hash, { waitUntil: 'domcontentloaded' })
+    assert.ok(response?.ok(), 'the workbench document was served')
     if (hash.startsWith('settings'))
       await page.locator('[data-teloa-settings-page=general]').waitFor()
     else await page.locator('[data-composer-input]').waitFor()
@@ -330,15 +331,44 @@ test(
     ]
     for (const [locale, open, title, record] of cases) {
       const context = await f.device('Linux x86_64', 840, locale)
-      const page = await f.visit(context)
-      await button(page, open).click()
-      const dialog = page.getByRole('dialog', { name: title, exact: true })
-      await dialog.getByRole('listitem').first().getByRole('button').click()
-      assert.ok(await button(dialog, record).isVisible(), locale)
-      await page.keyboard.press('Escape')
-      await page.keyboard.press('Escape')
-      await dialog.waitFor({ state: 'hidden' })
-      await context.close()
+      const pendingAsset = Promise.withResolvers()
+      if (locale === 'fr') {
+        await context.route('**/fixture-optional-image.png', async (route) => {
+          await pendingAsset.promise
+          await route.fulfill({ status: 204 }).catch(() => {})
+        })
+        await context.addInitScript(() => {
+          const { document, Image } = globalThis
+          document.addEventListener(
+            'DOMContentLoaded',
+            () => {
+              const image = new Image()
+              image.hidden = true
+              image.src = '/fixture-optional-image.png'
+              document.body.append(image)
+            },
+            { once: true },
+          )
+        })
+      }
+      try {
+        const page = await f.visit(context)
+        await button(page, open).click()
+        const dialog = page.getByRole('dialog', { name: title, exact: true })
+        await dialog.getByRole('listitem').first().getByRole('button').click()
+        await button(dialog, record).waitFor()
+        if (locale === 'fr')
+          assert.equal(await page.evaluate(() => globalThis.document.readyState), 'interactive')
+        pendingAsset.resolve()
+        await page.keyboard.press('Escape')
+        await page.keyboard.press('Escape')
+        await dialog.waitFor({ state: 'hidden' })
+      } catch (cause) {
+        throw new Error('Shortcut reference and recorder in ' + locale, { cause })
+      } finally {
+        pendingAsset.resolve()
+        await context.close()
+      }
     }
   },
 )

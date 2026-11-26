@@ -10,7 +10,8 @@ test(
   'Firefox expands the migrated file tree, keeps an open Markdown preview on its original Node, downloads that version and removes unpaired content',
   { timeout: 90000 },
   async (t) => {
-    const { ctx, base, root, json, personal, container, turns } = await pairedEnvironments(t)
+    const { ctx, base, root, json, personal, container, turns, holdSuccessfulResponses } =
+      await pairedEnvironments(t)
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     const document =
@@ -41,9 +42,31 @@ test(
       await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
       await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
       await page.locator('[data-conversation-place]').waitFor()
-      await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
+      const toggle = page.getByRole('button', { name: '文件浏览器', exact: true })
       const panel = page.getByRole('complementary', { name: '文件浏览器' })
       const tree = panel.locator('[data-files-state=tree]')
+      const firstListing = holdSuccessfulResponses(
+        'GET',
+        '/api/environments/' +
+          personal.id +
+          '/directories?' +
+          new URLSearchParams({ path: personal.directory }),
+      )
+      try {
+        await toggle.click()
+        await panel.waitFor()
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+        await tree.getByRole('status').filter({ hasText: '正在读取…' }).waitFor()
+        assert.equal(await tree.getAttribute('data-files-environment'), personal.id)
+        assert.equal(await tree.getAttribute('data-files-root'), personal.directory)
+        await t.waitFor(
+          () => assert.ok(firstListing.count() > 0, 'the selected Node served its root'),
+          { timeout: 12000 },
+        )
+        assert.equal(await tree.getByRole('button', { name: 'project', exact: true }).count(), 0)
+      } finally {
+        firstListing.release()
+      }
       await tree.getByRole('button', { name: 'project', exact: true }).click()
       if (process.env.TELOA_UI_EVIDENCE) {
         await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })

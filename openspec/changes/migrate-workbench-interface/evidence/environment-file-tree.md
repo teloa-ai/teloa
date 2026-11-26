@@ -26,3 +26,7 @@ Firefox 在有 40 个编号文件的目录展开第二页并暂停自动刷新�
 | 窄屏 390 × 844  | [原目录](skeleton-screens/original-environment-tree-narrow.png)  | [当前目录](skeleton-screens/current-environment-tree-narrow.png)  |
 
 工作台构建和类型检查通过。文件读取、双向配对、浏览器文件树及六标签页慢终端合计 8/8 通过。环境选择和双标签页对话的两个文件另行合计 5/5 通过。两组取消和跳过均为 0。
+
+## 首次打开文件浏览器
+
+2026-11-26，Firefox 从登录页进入助手，第一次点开文件浏览器。短暂扣住已选 Node 的根目录查询响应后，面板保持展开，显示「正在读取…」，环境编号与根目录都指向用户选中的电脑。释放真实的响应后，可展开 `project`，查看 Markdown、下载原件、切换环境并核对撤权。与十种语言的快捷键测试串行联跑 7/7 通过，耗时 82.9 秒。[文件树用例](../../../../tests/community/working-files-browser.test.mjs) · [快捷键用例](workbench-shortcuts.md#设置页仍在加载其他资源时)
