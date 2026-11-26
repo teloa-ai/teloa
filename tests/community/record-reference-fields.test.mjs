@@ -312,21 +312,22 @@ test(
       const lookup = (url) =>
         url.pathname.endsWith('/record-types/' + assets.id + '/references') &&
         url.searchParams.getAll('fact').includes(original.factId)
+      // An ordinary read can replace the link while Firefox moves into position.
+      // Hold only the permission refresh initiated after pointerdown.
+      const pressed = await pressMouseOn(page, linked)
       const gate = Promise.withResolvers()
       await page.route(lookup, async (route) => {
         await gate.promise
         await route.continue().catch(() => {})
       })
       try {
-        const pressed = await pressMouseOn(page, linked)
         const request = page.waitForRequest((req) => lookup(new URL(req.url())))
         await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
         await request
         await linked.waitFor({ state: 'detached' })
         if (dragAway) await page.mouse.move(pressed.right + 30, pressed.bottom + 30)
-        await page.mouse.up()
       } finally {
-        gate.resolve()
+        await page.mouse.up().finally(() => gate.resolve())
         await page.unroute(lookup)
       }
     }

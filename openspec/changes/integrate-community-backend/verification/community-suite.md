@@ -442,3 +442,9 @@ node tests/community/example/release.mjs \
 
 - 关键词索引详情连续两次取数，第二次读到零行。控制一次刷新可复现相同的断言失败。用例改为分别检查重新查权时隐藏、授权读回后逐项匹配。[相同标题的索引行](../../migrate-workbench-interface/evidence/keyword-index.md#刷新时核对同名资料)
 - 从巡检单点开一份固定版本的关联，目标标题未出现。同一检出原样重跑这两份失败用例，各自 2/2 通过。另在按住链接时暂缓一次实际查权，可重现原位置松开却没有导航的行为。[固定版本链接的操作与修复](../../migrate-workbench-interface/evidence/record-references.md#按下链接时重新核对读权)
+
+## 独立检出 `7df07775`
+
+2026-11-25，在签署提交的独立检出执行 `pnpm install --offline --frozen-lockfile` 后运行 `pnpm test:community`。共 374 项，372 项通过，2 项失败，零跳过、零取消，耗时 33 分 25 秒。此前失败的关键词索引用例本轮通过。
+
+员工取消批量检索时的行数断言，在相同检出原样复跑通过。关联记录的读权回归在相同检出原样复跑时再次在按下前超时。分别控制真实权限查询的到达时间，两处均可复现。修正用例的读取和拦截时机后，两组交叉回归分别为 5/5 和 8/8。原全量结果保留，本次定向通过只覆盖上述操作。[批量登记](../../migrate-workbench-interface/evidence/employee-search-batch.md#撤销剩余登记后的权限刷新) · [关联记录](../../migrate-workbench-interface/evidence/record-references.md#按下链接时重新核对读权)

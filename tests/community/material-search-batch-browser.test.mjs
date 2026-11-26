@@ -149,6 +149,7 @@ test(
     await result.locator('[data-batch-state="present"]').first().waitFor()
     await result.getByRole('button', { name: '核对原操作结果' }).waitFor({ state: 'hidden' })
     assert.equal(writes.length, 1)
+    const before = new Set((await allowed(a)).filter((r) => r.searchable).map((r) => r.documentId))
     const began = Promise.withResolvers(),
       release = Promise.withResolvers()
     await p.route(
@@ -170,9 +171,46 @@ test(
       release.resolve()
     }
     await result.getByText('本次处理结果', { exact: true }).waitFor()
-    await result.locator('[data-batch-state="added"]').waitFor()
+    // Rights are rechecked after a focus event. During that read the list is
+    // intentionally empty. Verify every state from one authorized render.
+    const readStarted = Promise.withResolvers(),
+      allowRead = Promise.withResolvers()
+    const rosterCheck = (url) => url.pathname.endsWith('/retrieval-employees')
+    await p.route(rosterCheck, async (route) => {
+      readStarted.resolve()
+      await allowRead.promise
+      await route.continue().catch(() => {})
+    })
+    try {
+      await p.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await readStarted.promise
+      await result.locator('[data-batch-state]').first().waitFor({ state: 'detached' })
+    } finally {
+      allowRead.resolve()
+      await p.unroute(rosterCheck)
+    }
+    const visible = await p.waitForFunction(() => {
+      const states = Array.from(
+        globalThis.document.querySelectorAll('[data-retrieval-batch] [data-batch-state]'),
+        (row) => row.dataset.batchState,
+      )
+      return states.includes('added') && states
+    })
+    const states = await visible.jsonValue()
+    await visible.dispose()
     assert.equal(writes.length, 2)
-    assert.ok((await result.locator('[data-batch-state="cancelled"]').count()) >= 2)
+    assert.equal(states.length, rows.length)
+    assert.equal(states.filter((state) => state === 'added').length, 1)
+    assert.equal(states.filter((state) => state === 'present').length, before.size)
+    assert.equal(
+      states.filter((state) => state === 'cancelled').length,
+      rows.length - before.size - 1,
+    )
+    const changed = (await allowed(a)).filter((r) => r.searchable && !before.has(r.documentId))
+    assert.deepEqual(
+      changed.map((r) => r.documentId),
+      [new URL(writes[1]).pathname.split('/').at(-2)],
+    )
     if (process.env.TELOA_UI_EVIDENCE) {
       await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
       await result.screenshot({
