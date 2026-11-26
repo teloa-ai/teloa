@@ -489,3 +489,7 @@ node tests/community/example/release.mjs \
 ## 独立检出 `b312c5f3`
 
 2026-11-26，在独立工作树离线安装冻结依赖，运行 `pnpm test:community`，402/402 通过，跳过、取消和待办均为零，耗时 31 分 25 秒。停止对话、员工脚本授权、每日记忆和六个标签页共用事件连接均通过。之后新增的程序分块传输和独立宿主回执单列验收。[员工脚本授权](../../migrate-workbench-interface/evidence/skill-program-permissions.md#刷新期间撤销员工的脚本许可) · [团队程序传输](team-program-transfer.md) · [宿主回执](team-executor-receipts.md)
+
+## 独立检出 `56db7b1f`
+
+2026-11-26，从冻结依赖运行 `pnpm test:community`，402 项中通过 400 项，失败 2 项，跳过、取消和待办均为零，耗时 39 分 8 秒。Firefox 打开员工名册和打开一条记忆的固定版依据分别超时。在同一提交上串行重跑这两个测试文件，3/3 通过，耗时 27.8 秒。[员工名册与招聘](../../../../tests/community/employee-hiring.test.mjs) · [员工记忆与依据](../../../../tests/community/memory-browser.test.mjs)

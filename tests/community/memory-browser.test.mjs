@@ -119,7 +119,29 @@ test(
     await rebase.click()
     await dialog.getByRole('button', { name: '保存修改' }).click()
     await panel.getByText('经核实的修正。', { exact: true }).waitFor()
-    await panel.getByRole('button', { name: '查看记忆依据' }).click()
+    const sourceButton = panel.getByRole('button', { name: '查看记忆依据' })
+    await pressMouseOn(page, sourceButton)
+    const checkingList = Promise.withResolvers()
+    const releaseList = Promise.withResolvers()
+    await page.route(
+      (url) => url.pathname === root,
+      async (route) => {
+        checkingList.resolve()
+        await releaseList.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event('focus')))
+      await checkingList.promise
+      await sourceButton.waitFor({ state: 'detached' })
+      await page.mouse.up()
+      await page.getByRole('dialog', { name: '查看记忆依据' }).waitFor()
+      assert.equal(await dialog.getByText('经核实的修正。', { exact: true }).count(), 0)
+    } finally {
+      releaseList.resolve()
+    }
     await dialog.getByRole('button', { name: /资料版本/ }).click()
     await dialog.locator('pre').getByText('本人重新选取的第二版。').waitFor()
     const checkingAccess = Promise.withResolvers()

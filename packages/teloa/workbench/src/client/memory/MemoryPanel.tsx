@@ -82,6 +82,9 @@ export function MemoryPanel({
     draft.current = null
     setEditor('new')
   }
+  function inspectVersion(id: string, version: number) {
+    setInspect({ id, version, source: null })
+  }
   // Keep an editor draft while an authorized correction is in progress. Hide it during every live access check.
   useEffect(() => {
     if (editor && (archived || (editor !== 'new' && list.data && !editRecord))) {
@@ -162,7 +165,11 @@ export function MemoryPanel({
               toggle={toggle}
             >
               <button
-                onClick={() => setInspect({ id: entry.id, version: entry.version, source: null })}
+                onPointerDown={(event) => {
+                  const { id, version } = entry
+                  press.begin(event, () => inspectVersion(id, version))
+                }}
+                onClick={() => inspectVersion(entry.id, entry.version)}
               >
                 {t('memory.source')}
               </button>
