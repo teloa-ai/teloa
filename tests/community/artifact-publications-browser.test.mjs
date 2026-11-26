@@ -354,8 +354,8 @@ test(
       text: '整理一份合成摘要',
     })
     journal.admit(pairing.binding, await peer.receive('command'))
-    async function emit(data) {
-      const event = journal.append(pairing.binding, run.executionId, data)
+    async function emit(data, execution = run.executionId) {
+      const event = journal.append(pairing.binding, execution, data)
       peer.send(event)
       assert.equal((await peer.receive('received')).through, event.seq)
     }
@@ -466,11 +466,96 @@ test(
     await page.getByRole('menuitem', { name: '新建工作会话' }).waitFor()
     await page.keyboard.press('Escape')
     assert.equal(new URL(page.url()).hash, '#conversation=' + conversation.id)
+    await page
+      .locator('[data-conversation-files]')
+      .getByRole('button', { name: '摘要.txt' })
+      .click()
+    const earlyReader = page.getByRole('dialog', { name: '工作成果' })
+    await earlyReader.locator('pre').filter({ hasText: bytes.toString() }).waitFor()
+    const reclassified = page.waitForResponse(
+      (r) => new URL(r.url()).searchParams.get('view') === 'withoutReply' && r.ok(),
+    )
+    await emit({
+      kind: 'messageCommitted',
+      messageId: run.replyMessageId,
+      text: '摘要已整理。正文另提到的 guessed.txt 仍是普通文字。',
+    })
+    assert.deepEqual((await (await reclassified).json()).items, [])
+    assert.equal(await earlyReader.locator('pre').innerText(), bytes.toString())
+    await earlyReader.getByRole('button', { name: '关闭产物面板' }).click()
+    const replyFiles = page.locator('[data-reply-files="' + run.replyMessageId + '"]')
+    await replyFiles.getByRole('button', { name: '摘要.txt', exact: true }).waitFor()
+    await page.locator('[data-conversation-files]').waitFor({ state: 'hidden' })
+    assert.equal(await replyFiles.getByRole('button', { name: 'guessed.txt' }).count(), 0)
     const data = Buffer.from([0, 255, 127, 8, 37])
     const attachment = await upload('evidence.bin', data)
+    assert.equal(await replyFiles.getByRole('button', { name: 'evidence.bin' }).count(), 0)
     await emit({ kind: 'outputCommitted', file: attachment })
+    await replyFiles.getByText('本轮文件 · 2').waitFor()
     await emit({ kind: 'completed' })
+    const second = await json('POST', '/conversations/' + conversation.id + '/messages', {
+      requestId: randomUUID(),
+      text: '单独核对第二轮',
+    })
+    journal.admit(pairing.binding, await peer.receive('command'))
+    await emit({ kind: 'started' }, second.executionId)
+    await emit(
+      {
+        kind: 'messageCommitted',
+        messageId: second.replyMessageId,
+        text: '这里只提到 摘要.txt，没有交付文件。',
+      },
+      second.executionId,
+    )
+    await emit({ kind: 'completed' }, second.executionId)
     await peer.stop()
+    await page.addInitScript(() => {
+      globalThis.document.addEventListener(
+        'click',
+        (event) => {
+          if (event.target.closest?.('[data-reply-files-error] button'))
+            globalThis.document.documentElement.dataset.fixtureFilesRetry = '1'
+        },
+        true,
+      )
+    })
+    await page.route('**/reply-files?*', async (route) =>
+      !(await route
+        .request()
+        .frame()
+        .evaluate(() => globalThis.document.documentElement.dataset.fixtureFilesRetry === '1'))
+        ? route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: '{"error":"file_list_unavailable"}',
+          })
+        : route.continue(),
+    )
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.locator('[data-message-id="' + second.replyMessageId + '"]').waitFor()
+    const retryFiles = page.locator('[data-reply-files-error]').getByRole('button')
+    await retryFiles.waitFor()
+    await retryFiles.click()
+    await replyFiles.getByRole('button', { name: 'evidence.bin' }).waitFor()
+    assert.equal(await page.locator('[data-reply-files]').count(), 1)
+    for (const width of [1366, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+      const title = replyFiles.getByRole('button', { name: '摘要.txt', exact: true })
+      await title.scrollIntoViewIfNeeded()
+      if (process.env.TELOA_UI_EVIDENCE) {
+        await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+        await replyFiles.screenshot({
+          path: join(process.env.TELOA_UI_EVIDENCE, 'current-reply-files-' + width + '.png'),
+        })
+      }
+      await title.click()
+      const reader = page.getByRole('dialog', { name: '工作成果', exact: true })
+      await reader.locator('pre').filter({ hasText: bytes.toString() }).waitFor()
+      await reader.getByRole('button', { name: '关闭产物面板' }).click()
+    }
+    const offlineDownload = page.waitForEvent('download')
+    await replyFiles.getByRole('link', { name: /evidence\.bin/ }).click()
+    assert.deepEqual(await readFile(await (await offlineDownload).path()), data)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: '工作概览', exact: true }).click()
     const card = page

@@ -7,6 +7,7 @@ import { requireConversation } from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
 import { FileStore } from './store.ts'
 import { registerConversationUploads } from './conversation-uploads.ts'
+import { registerReplyFiles } from './reply-files.ts'
 export { FileStore } from './store.ts'
 export {
   publishResourceArtifact,
@@ -30,6 +31,7 @@ export const filesPlugin = {
     const files = new FileStore(ctx.database, config.root)
     ctx.set('files', files)
     registerConversationUploads(ctx, files.content)
+    registerReplyFiles(ctx)
     if (config.root) {
       const collector = setInterval(
         () => void files.collect().catch(() => {}),
@@ -48,6 +50,8 @@ export const filesPlugin = {
         const owner = await ctx.identity.require(request),
           conversation = params.id!,
           before = url.searchParams.get('before')
+        const view = url.searchParams.get('view')
+        if (view !== null && view !== 'withoutReply') throw new HttpError(422, 'invalid_file_view')
         if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
         if (before !== null && !z.uuid().safeParse(before).success)
           throw new HttpError(422, 'invalid_cursor')
@@ -58,11 +62,12 @@ export const filesPlugin = {
              SELECT f.id,f.linked_at,f.purpose->>'name' AS title,f.execution_id AS "executionId",f.bytes::float8 AS bytes,f.digest
              FROM execution_files f JOIN executions e ON e.id=f.execution_id
              WHERE e.conversation_id=$1 AND f.complete AND f.linked_at IS NOT NULL AND f.purpose->>'kind'='attachment'
+               AND ($3::boolean IS FALSE OR NOT EXISTS (SELECT 1 FROM conversation_messages m WHERE m.id=e.reply_id AND m.execution_id=e.id AND m.conversation_id=e.conversation_id AND m.role='assistant'))
            ), page AS (SELECT * FROM visible WHERE $2::uuid IS NULL OR (linked_at,id)<(SELECT p.linked_at,p.id FROM visible p WHERE p.id=$2)
              ORDER BY linked_at DESC,id DESC LIMIT 51)
            SELECT (SELECT count(*)::int FROM visible) AS total,COALESCE((SELECT jsonb_agg(to_jsonb(page)-'linked_at' ORDER BY linked_at DESC,id DESC)
              FROM page),'[]'::jsonb) AS page`,
-            [conversation, before],
+            [conversation, before, view === 'withoutReply'],
           )
           const result = rows[0]!,
             items = result.page.slice(0, 50)

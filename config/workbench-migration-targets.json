@@ -76,6 +76,7 @@
     "conversation/approval/ApprovalPanel.tsx",
     "conversation/DialogueAssignment.tsx",
     "conversation/DialogueTaskCards.tsx",
+    "artifacts/ReplyFiles.tsx",
     "conversation/ConversationPlanCard.tsx",
     "conversation/overview/OverviewEntry.tsx",
     "conversation/overview/ConversationOverview.tsx",
@@ -267,6 +268,7 @@
     "library/ResourceMessageDrawer.tsx"
   ],
   "L04": [
+    "artifacts/ReplyFiles.tsx",
     "artifacts/ArtifactPanel.tsx",
     "artifacts/ArtifactReader.tsx",
     "artifacts/ArtifactPublicationPanel.tsx",

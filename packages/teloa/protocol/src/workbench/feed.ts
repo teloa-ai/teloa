@@ -31,6 +31,15 @@ export interface ConversationFilePage {
   items: ConversationFile[]
   next: string | null
 }
+export interface ReplyFile extends ConversationFile {
+  messageId: string
+  linkedAt: string
+}
+export interface ReplyFilePage {
+  conversationId: string
+  items: ReplyFile[]
+  next: string | null
+}
 export interface WorkbenchSubscription {
   subscriptionId: string
   cursor: string

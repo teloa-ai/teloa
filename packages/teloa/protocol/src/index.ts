@@ -131,6 +131,8 @@ export type {
   VisibleMessage,
   ConversationFile,
   ConversationFilePage,
+  ReplyFile,
+  ReplyFilePage,
   ConversationSnapshot,
   WorkbenchChange,
   WorkbenchNotice,

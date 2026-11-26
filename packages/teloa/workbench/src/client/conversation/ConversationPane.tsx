@@ -20,6 +20,7 @@ import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { WorkApproval } from './approval/WorkApproval.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
+import { ReplyFiles, useReplyFiles } from '../artifacts/ReplyFiles.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
 import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
 import { HomeComposerContext } from './HomeComposerContext.tsx'
@@ -148,6 +149,12 @@ export function ConversationPane({
     chat.messages,
     chat.owner.sessionId,
     chat.workRevision,
+  )
+  const replyFiles = useReplyFiles(
+    !home ? chat.id : undefined,
+    chat.messages,
+    chat.owner.sessionId,
+    chat.fileRevision,
   )
   const [assigning, setAssigning] = useState<{
     conversation: string
@@ -398,6 +405,12 @@ export function ConversationPane({
                                 />
                               )}
                             </QuoteRegion>
+                            {replyFiles.byMessage.has(item.id) && (
+                              <ReplyFiles
+                                message={item}
+                                files={replyFiles.byMessage.get(item.id)!}
+                              />
+                            )}
                             {planCards.get(item.id)?.map((plan) => (
                               <ConversationPlanCard
                                 key={plan.id}
@@ -460,8 +473,16 @@ export function ConversationPane({
                         <ConversationFiles
                           key={chat.id}
                           conversation={chat.id}
-                          revision={chat.fileRevision}
+                          revision={chat.fileRevision + chat.messages.length}
                         />
+                      )}
+                      {replyFiles.failed && (
+                        <p role="alert" data-reply-files-error>
+                          {t('producedFiles.aria')} · {t('business.records.readError')}{' '}
+                          <button type="button" onClick={replyFiles.retry}>
+                            {t('common.retry')}
+                          </button>
+                        </p>
                       )}
                     </div>
                   </div>

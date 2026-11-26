@@ -19,15 +19,19 @@ export function ConversationFiles({
 }) {
   const { t } = useI18n()
   const [pages, setPages] = useState<string[]>([]),
-    [fileId, setFileId] = useState('')
-  const path = '/conversations/' + encodeURIComponent(conversation) + '/files',
-    before = pages.at(-1)
+    [selection, select] = useState<{ conversation: string; file: ConversationFile } | null>(null)
+  const query = new URLSearchParams()
+  if (!close) query.set('view', 'withoutReply')
+  const before = pages.at(-1)
+  if (before) query.set('before', before)
+  const path = '/conversations/' + encodeURIComponent(conversation) + '/files'
   const list = useBusinessRead<ConversationFilePage>(
-    before ? path + '?before=' + before : path,
+    path + (query.size ? '?' + query : ''),
     revision,
+    true,
   )
   const items = list.data?.items ?? []
-  const selected = items.find((file) => file.id === fileId)
+  const selected = selection?.conversation === conversation && !list.error ? selection.file : null
   const listing =
     !list.data || list.error ? (
       <RequestStatus error={list.error} />
@@ -40,7 +44,7 @@ export function ConversationFiles({
             key={f.id}
             type="button"
             onClick={() => {
-              setFileId(f.id)
+              select({ conversation, file: f })
             }}
           >
             {f.title}
@@ -67,7 +71,7 @@ export function ConversationFiles({
             <button
               type="button"
               onClick={() => {
-                setFileId('')
+                select(null)
               }}
             >
               {t('library.back')}
@@ -80,12 +84,12 @@ export function ConversationFiles({
       </ArtifactPanel>
     )
   if (list.error) return <RequestStatus error={list.error} />
-  if (!list.data || (!pages.length && !items.length)) return null
+  if (!list.data || (!pages.length && !items.length && !selected)) return null
   return (
     <section aria-label={t('artifact.panel.text.006')} data-conversation-files>
-      {listing}
+      {(items.length > 0 || pages.length > 0) && listing}
       {detail && (
-        <ArtifactPanel count={items.length} close={() => setFileId('')}>
+        <ArtifactPanel count={Math.max(1, items.length)} close={() => select(null)}>
           {detail}
         </ArtifactPanel>
       )}
