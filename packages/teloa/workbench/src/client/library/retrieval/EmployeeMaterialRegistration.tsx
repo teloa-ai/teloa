@@ -6,6 +6,9 @@ import { EmployeeMaterialActions } from './EmployeeMaterialActions.tsx'
 import { EmployeeRetrievalBatch } from './EmployeeRetrievalBatch.tsx'
 import { createScopedRegistration, editionKey, useMaterialPages } from './search-registration.ts'
 
+const noSubscription = () => () => {}
+const noBatch = () => null
+
 interface RegistrationLocation {
   slot: HTMLElement | null
   scope: string
@@ -19,6 +22,7 @@ export function EmployeeMaterialRegistration({
   revision,
   onRetry,
 }: RegistrationLocation & { documentId: string }) {
+  const { t } = useI18n()
   const selectionKey = 'teloa.material-enrollment-selection/' + scope + '/' + documentId
   const initial = useMemo(() => {
     try {
@@ -48,80 +52,46 @@ export function EmployeeMaterialRegistration({
     if (!employee && first) setChosen({ key: selectionKey, id: first.id })
   }, [employee, selectionKey, first])
   const group = employee ? groups.rows?.find((row) => row.id === employee) : first
-  if (!group && (groups.rows?.length || groups.error) && slot) {
-    return createPortal(
-      <EmployeeMaterialActions
-        groups={groups.rows ?? []}
-        selected={null}
-        choose={choose}
-        ready={false}
-        busy={false}
-        {...(groups.error && { onRetry })}
-      />,
-      slot,
-    )
-  }
-  return group && groups.rows ? (
-    <SelectedEmployee
-      scope={scope}
-      slot={slot}
-      revision={revision}
-      groups={groups.rows}
-      group={group}
-      choose={choose}
-      current={groups.fresh}
-      onRetry={onRetry}
-    />
-  ) : null
-}
-function SelectedEmployee({
-  scope,
-  slot,
-  revision,
-  groups,
-  group,
-  choose,
-  current,
-  onRetry,
-}: RegistrationLocation & {
-  groups: MaterialRetrievalGroup[]
-  group: MaterialRetrievalGroup
-  choose: (id: string) => void
-  current: boolean
-}) {
-  const { t } = useI18n()
+  const employeeId = group?.id,
+    teamId = group?.teamId
   const registration = useMemo(
-    () => createScopedRegistration(scope, group.teamId, group.id),
-    [scope, group.teamId, group.id],
+    () => (teamId && employeeId ? createScopedRegistration(scope, teamId, employeeId) : null),
+    [scope, teamId, employeeId],
   )
   const snapshot = useSyncExternalStore(
-    registration.batch.subscribe,
-    registration.batch.getSnapshot,
+    registration?.batch.subscribe ?? noSubscription,
+    registration?.batch.getSnapshot ?? noBatch,
   )
-  const documents = useMaterialPages<TeamLibraryMaterial>(registration.path, revision)
+  const documents = useMaterialPages<TeamLibraryMaterial>(registration?.path ?? null, revision)
+  useEffect(() => () => registration?.batch.cancel(), [registration])
   const items = documents.rows
-  useEffect(() => () => registration.batch.cancel(), [registration])
   const titles = useMemo(
     () => new Map((items ?? []).map((row) => [editionKey(row), row.title])),
     [items],
   )
-  const fresh = current && documents.fresh && !!items
-  const visible = fresh ? snapshot.items.filter((item) => titles.has(item.sourceId)) : []
-  const canReview = snapshot.items.some((item) => item.state === 'unknown')
-  const display = snapshot.storageBlocked || !!snapshot.batchId
+  const fresh = groups.fresh && documents.fresh && !!items
+  const ready =
+    !!registration &&
+    !!group &&
+    fresh &&
+    items.length === group.documents &&
+    !registration.batch.blocked()
+  const display =
+    registration && group && snapshot && (snapshot.storageBlocked || !!snapshot.batchId)
   return (
     <>
       {slot &&
+        (!!groups.rows?.length || groups.error) &&
         createPortal(
           <EmployeeMaterialActions
-            groups={groups}
-            selected={group}
+            groups={groups.rows ?? []}
+            selected={group ?? null}
             choose={choose}
-            ready={fresh && items.length === group.documents && !registration.batch.blocked()}
-            busy={snapshot.running || snapshot.reviewing}
-            {...(documents.error && { onRetry })}
+            ready={ready}
+            busy={!!snapshot && (snapshot.running || snapshot.reviewing)}
+            {...((groups.error || (registration && documents.error)) && { onRetry })}
             enroll={() => {
-              if (fresh && items.length === group.documents) {
+              if (ready && group && registration && items) {
                 choose(group.id)
                 void registration.start(items)
               }
@@ -131,10 +101,13 @@ function SelectedEmployee({
         )}
       {display && (
         <EmployeeRetrievalBatch
-          snapshot={{ ...snapshot, items: visible }}
+          snapshot={{
+            ...snapshot,
+            items: fresh ? snapshot.items.filter((item) => titles.has(item.sourceId)) : [],
+          }}
           roleName={group.name}
           titles={titles}
-          canReview={canReview}
+          canReview={snapshot.items.some((item) => item.state === 'unknown')}
           checking={!fresh}
           cancel={() => registration.batch.cancel()}
           review={() => void registration.batch.review()}

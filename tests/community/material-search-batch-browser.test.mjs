@@ -84,11 +84,17 @@ test(
     })
     const groupRule = '**/retrieval-employees'
     let groupsOffline = true
-    await p.route(groupRule, (route) =>
-      groupsOffline
-        ? route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })
-        : route.continue(),
-    )
+    const rosterStarted = Promise.withResolvers()
+    const releaseRoster = Promise.withResolvers()
+    t.after(() => releaseRoster.resolve())
+    await p.route(groupRule, async (route) => {
+      if (groupsOffline)
+        return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })
+      const response = await route.fetch()
+      rosterStarted.resolve()
+      await releaseRoster.promise
+      return route.fulfill({ response })
+    })
     await p.goto(reader)
     const toolbar = p.getByRole('button', { name: '员工资料操作', exact: true })
     await toolbar.click()
@@ -96,14 +102,12 @@ test(
     await readError.waitFor()
     assert.match(await readError.innerText(), /读取失败/)
     groupsOffline = false
-    await Promise.all([
-      p.waitForResponse(
-        (response) => response.url().endsWith('/retrieval-employees') && response.ok(),
-      ),
-      readError.getByRole('button', { name: '重试' }).click(),
-    ])
+    await readError.getByRole('button', { name: '重试' }).click()
+    await rosterStarted.promise
     assert.equal(writes.length, 0)
     await toolbar.click()
+    await p.getByRole('dialog', { name: '员工资料操作' }).waitFor()
+    releaseRoster.resolve()
     const employee = p.getByRole('combobox', { name: '员工', exact: true })
     await employee.selectOption(other.id)
     await p.getByText('登记在检索乙组的检索范围内，员工按各自已有的阅读授权搜索。').waitFor()

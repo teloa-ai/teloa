@@ -7,3 +7,9 @@
 - 两个正式团队各有一名同名员工。本人在甲组登记一份资料后，可用关键词查到对应版本。乙组的登记、员工阅读授权及原资料版本保持原值。同一项并发提交两次只增加一次登记修订。撤回登记、撤去阅读权或团队已改用新版后，旧请求不能重新启用原登记。[平台用例](../../../../tests/community/material-search-enrollment.test.mjs)
 - 浏览器遇到员工清单读取失败时能重试。平台已保存而回执丢失时，刷新后找回原批次，点「核对原操作结果」读回当前状态。实测只提交一次登记。另起一批后点取消，在途的一项取得回执，剩余项显示「已取消，未发送」。撤去阅读权后收起相应资料标题；选中员工失去资格时，由本人重新选择。浏览器恢复记录只保存标识、版本和进度。[Firefox 用例](../../../../tests/community/material-search-batch-browser.test.mjs) · [实际操作结果](skeleton-screens/current-employee-search-batch.png)
 - 以 `61192a3b` 的三条合成资料渲染相同结果，桌面和 390 像素宽窗口均保留原标题、摘要、逐项顺序及状态样式。组件宽 340 像素。取消提示改为说明关键词登记和现有阅读授权，换行使高度由 316 增至 335 像素。[桌面原版](skeleton-screens/original-employee-retrieval-desktop.png) · [桌面迁入](skeleton-screens/current-employee-retrieval-desktop.png) · [窄屏原版](skeleton-screens/original-employee-retrieval-narrow.png) · [窄屏迁入](skeleton-screens/current-employee-retrieval-narrow.png)
+
+## 2026-11-25 名单重试期间重新打开菜单
+
+独立检出 `743f665e` 的社区回归中，员工下拉框未出现。单独重跑原用例通过。把成功的名单响应暂时扣住，在点「重试」后重新打开菜单，再交付响应，修正前稳定复现菜单消失。修正后菜单保留，用户可选另一团队的同名员工。选择前实际登记请求数为零，之后仍可按原回执恢复或取消批次。[浏览器操作顺序](../../../../tests/community/material-search-batch-browser.test.mjs)
+
+同次运行 `node --test --test-concurrency=1 tests/community/material-search-{batch-browser,enrollment,excerpts}.test.mjs`，三项全部通过，耗时 32 秒，覆盖浏览器重试、员工阅读授权和原文定位。
