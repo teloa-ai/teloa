@@ -8,6 +8,7 @@ import {
   type TerminalView,
 } from '@teloa/protocol'
 import { teamRequest } from '../teams-client.ts'
+import { terminalInputQueue } from './terminal-input.ts'
 
 export type TerminalState =
   | 'connecting'
@@ -27,57 +28,30 @@ export function connectScreen(
   fit: () => void,
   omitted: () => void,
 ) {
-  const controller = new AbortController(),
-    encoder = new TextEncoder()
+  const controller = new AbortController()
   let socket: WebSocket | undefined,
-    sequence = 0,
-    acked = 0,
     writable = false,
     stopped = false,
-    lastBytes = 0,
     knownIssue = false
-  const pending = new Map<number, number>()
   function send(input: TerminalInput) {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(input))
   }
+  const queue = terminalInputQueue(send)
   const flow = (text: string) => {
     if (!writable || socket?.readyState !== WebSocket.OPEN) return
-    const bytes = encoder.encode(text).byteLength
-    if (
-      lastBytes + bytes > terminalWindow ||
-      pending.size + Math.ceil(bytes / terminalPart) + 1 >= 48
-    ) {
-      fail('busy')
-      return
-    }
-    // A paste may contain multibyte characters. Each accepted frame ends at a character boundary.
-    let piece = '',
-      length = 0
-    function flush() {
-      if (!length) return
-      pending.set(++sequence, length)
-      lastBytes += length
-      send({ type: 'write', text: piece, sequence })
-      piece = ''
-      length = 0
-    }
-    for (const ch of text) {
-      const size = encoder.encode(ch).byteLength
-      if (length + size > terminalPart) flush()
-      piece += ch
-      length += size
-    }
-    flush()
+    if (!queue.write(text)) fail('busy')
   }
   function fail(state: TerminalState) {
     knownIssue = true
     writable = false
+    queue.discardQueued()
     screen.options.disableStdin = true
     changed(state)
     socket?.close()
   }
   function writeable(next: boolean) {
     writable = next
+    if (!next) queue.discardQueued()
     screen.options.disableStdin = !next
     changed(next ? 'connected' : 'readonly')
     if (next) fit()
@@ -127,13 +101,7 @@ export function connectScreen(
             screen.resize(frame.cols, frame.rows)
             break
           case 'ack':
-            if (frame.sequence !== acked + 1 || !pending.has(frame.sequence)) {
-              fail('disconnected')
-              break
-            }
-            acked = frame.sequence
-            lastBytes -= pending.get(acked)!
-            pending.delete(acked)
+            if (!queue.acknowledge(frame.sequence)) fail('disconnected')
             break
           case 'exit':
             fail('exited')
@@ -157,6 +125,7 @@ export function connectScreen(
       }
     }
     live.onclose = () => {
+      queue.discardQueued()
       if (!stopped && !knownIssue) {
         writable = false
         screen.options.disableStdin = true
@@ -183,16 +152,15 @@ export function connectScreen(
         (cols === screen.cols && rows === screen.rows)
       )
         return
-      if (pending.size >= 48) {
+      if (!queue.resize(cols, rows)) {
         fail('busy')
         return
       }
       screen.resize(cols, rows)
-      pending.set(++sequence, 0)
-      send({ type: 'resize', sequence, cols, rows })
     },
     dispose() {
       stopped = true
+      queue.discardQueued()
       controller.abort()
       input.dispose()
       socket?.close()

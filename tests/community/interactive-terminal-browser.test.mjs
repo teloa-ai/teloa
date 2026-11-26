@@ -7,6 +7,39 @@ import { firefox } from 'playwright'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { terminalInputQueue } from '../../packages/teloa/workbench/src/client/terminals/terminal-input.ts'
+import { terminalPart, terminalWindow } from '../../packages/teloa/protocol/lib/index.js'
+
+test('PTY input keeps multibyte pastes and resizes ordered inside one acknowledged attachment', () => {
+  const sent = []
+  const queue = terminalInputQueue((frame) => sent.push(frame))
+  assert.ok(queue.write('a'))
+  assert.ok(queue.resize(90, 24))
+  assert.ok(queue.resize(92, 24))
+  const pasted = '甲'.repeat(Math.floor(terminalPart / 3)) + '🎨尾'
+  assert.ok(queue.write(pasted))
+  assert.ok(queue.write('。'))
+  assert.deepEqual(sent, [{ type: 'write', text: 'a', sequence: 1 }])
+  assert.equal(queue.acknowledge(2), false)
+  assert.ok(queue.acknowledge(1))
+  assert.deepEqual(sent[1], { type: 'resize', cols: 92, rows: 24, sequence: 2 })
+  assert.ok(queue.acknowledge(2))
+  assert.ok(queue.acknowledge(3))
+  assert.equal(
+    sent
+      .slice(2)
+      .map((frame) => frame.text)
+      .join(''),
+    pasted + '。',
+  )
+  assert.ok(sent.slice(2).every((frame) => Buffer.byteLength(frame.text) <= terminalPart))
+  assert.ok(sent.slice(2).every((frame) => frame.text.isWellFormed()))
+  assert.ok(queue.write('pending'))
+  assert.equal(queue.write('x'.repeat(terminalWindow)), false)
+  queue.discardQueued()
+  assert.ok(queue.acknowledge(4))
+  assert.equal(sent.length, 4)
+})
 
 test(
   'six Firefox tabs keep one chat stream and approve work during a stalled manual terminal',
@@ -47,8 +80,19 @@ test(
         const meter = {
           hold: false,
           debt: 0,
-          loseAcks: false,
+          loseEnterAck: false,
+          unconfirmedSequence: 0,
+          writesAfterEnter: 0,
           lostAcks: 0,
+          holdInputAcks: false,
+          heldInputAcks: [],
+          releaseInputAcks() {
+            this.holdInputAcks = false
+            for (const [socket, data] of this.heldInputAcks.splice(0)) {
+              if (socket.readyState === Socket.OPEN)
+                socket.dispatchEvent(new globalThis.MessageEvent('message', { data }))
+            }
+          },
           bytes: 0,
           socket: null,
           flush: () => {
@@ -69,21 +113,27 @@ test(
               meter.socket = this
               this.addEventListener('message', (e) => {
                 if (typeof e.data !== 'string') meter.bytes += e.data.byteLength ?? e.data.size
-                else if (meter.loseAcks && JSON.parse(e.data).type === 'ack') {
-                  meter.lostAcks++
+                else if (meter.holdInputAcks && JSON.parse(e.data).type === 'ack') {
+                  meter.heldInputAcks.push([this, e.data])
                   e.stopImmediatePropagation()
+                } else if (meter.loseEnterAck) {
+                  const frame = JSON.parse(e.data)
+                  if (frame.type === 'ack' && frame.sequence === meter.unconfirmedSequence) {
+                    meter.lostAcks++
+                    e.stopImmediatePropagation()
+                  }
                 }
               })
             }
           }
           send(value) {
-            if (
-              this.url.endsWith('/workbench/terminal') &&
-              meter.hold &&
-              typeof value === 'string'
-            ) {
+            if (this.url.endsWith('/workbench/terminal') && typeof value === 'string') {
               const frame = JSON.parse(value)
-              if (frame.type === 'credit') {
+              if (meter.loseEnterAck && frame.type === 'write') {
+                if (meter.unconfirmedSequence) meter.writesAfterEnter++
+                else if (frame.text.includes('\r')) meter.unconfirmedSequence = frame.sequence
+              }
+              if (meter.hold && frame.type === 'credit') {
                 meter.debt += frame.bytes
                 return
               }
@@ -156,9 +206,17 @@ test(
       assert.ok((await files.boundingBox()).width > before)
       await page.evaluate(() => {
         globalThis.terminalMeter.hold = true
+        globalThis.terminalMeter.holdInputAcks = true
       })
       const baseline = process.memoryUsage().rss
       await command("head -c 33554432 /dev/zero | tr '\\000' 'x'; touch terminal-output-finished")
+      await page.waitForFunction(() => globalThis.terminalMeter.heldInputAcks.length > 0)
+      assert.equal(
+        await terminal.getAttribute('data-terminal-state'),
+        'connected',
+        'ordinary typing must survive delayed acknowledgements on the same terminal',
+      )
+      await page.evaluate(() => globalThis.terminalMeter.releaseInputAcks())
       await page.waitForFunction(() => globalThis.terminalMeter.debt >= 60000)
       const bytes = await page.evaluate(() => globalThis.terminalMeter.bytes)
       await chat.locator('[data-composer-input]').fill('保持连接的合成对话')
@@ -214,7 +272,7 @@ test(
         .waitFor()
       const id = await terminal.getAttribute('data-sidebar-terminal')
       await page.evaluate(() => {
-        globalThis.terminalMeter.loseAcks = true
+        globalThis.terminalMeter.loseEnterAck = true
       })
       await command("printf 'single\\n' >> uncertain-input")
       await until(
@@ -223,9 +281,11 @@ test(
         'input executed without its browser acknowledgement',
       )
       await page.waitForFunction(() => globalThis.terminalMeter.lostAcks > 0)
+      await command('touch discarded-input')
+      assert.equal(await page.evaluate(() => globalThis.terminalMeter.writesAfterEnter), 0)
       await page.evaluate(() => globalThis.terminalMeter.socket.close())
       await page.evaluate(() => {
-        globalThis.terminalMeter.loseAcks = false
+        globalThis.terminalMeter.loseEnterAck = false
       })
       await button(terminal, '重新连接').waitFor()
       await page.getByRole('combobox', { name: '执行环境' }).selectOption(f.container.id)
@@ -233,6 +293,15 @@ test(
       await page.waitForSelector('[data-terminal-state=connected]')
       assert.equal(await terminal.getAttribute('data-sidebar-terminal'), id)
       assert.ok((await terminal.innerText()).includes(f.personal.directory))
+      await command('echo reconnect-ready > terminal-reconnected')
+      await until(
+        () => readFile(join(f.personal.directory, 'terminal-reconnected'), 'utf8').catch(() => ''),
+        (s) => s === 'reconnect-ready\n',
+        'new user input reached the original PTY after reconnect',
+      )
+      await assert.rejects(access(join(f.personal.directory, 'discarded-input')), {
+        code: 'ENOENT',
+      })
       assert.equal(await readFile(join(f.personal.directory, 'ui-once'), 'utf8'), 'one\n')
       assert.equal(
         await readFile(join(f.personal.directory, 'uncertain-input'), 'utf8'),
