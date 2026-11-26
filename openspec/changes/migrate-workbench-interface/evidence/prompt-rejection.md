@@ -34,7 +34,18 @@
 
 原注册 `index.ts:1158` 的 `ResourceRecovery` 属于主聊输入框。DSH 结束一轮并报资料引用错误时，旧平台按会话查询尚未进入消息历史的用户输入。本人可以翻到更早的一页、复制失败请求，或在输入框空闲时还原文字并重新选附件。搭建目录的恢复卡用来查找首次创建的业务资源草稿，另见[创建回执](builder-draft-creation.md)。
 
-当前平台在消息受理前核对固定记录的团队和版本，拒收时保留当前对话的草稿。输入框已覆盖这条路径。多条既往资料引用失败请求的分页与原文复制仍列为待迁移。[固定版本的核对](record-conversation-input.md) · [原注册清单](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/work-cards.md)
+当前平台在消息受理前核对固定记录的团队和版本，拒收时保留当前对话的草稿。[固定版本的核对](record-conversation-input.md) · [原注册清单](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/work-cards.md)
+
+2026-11-26，从基准迁回输入栏里的折叠面板、失败轮次、附件计数、刷新、更早记录、复制和恢复文字。Firefox 用同一份合成记录对照原控件与迁入控件。两种宽度都逐像素相同。[迁入的控件](../../../../packages/teloa/workbench/src/client/conversation/recovery/ResourceRecovery.tsx)
+
+| 视口宽度  | 原版                                                         | 迁入版                                                      | 面板尺寸  |
+| --------- | ------------------------------------------------------------ | ----------------------------------------------------------- | --------- |
+| 1366 像素 | [桌面](skeleton-screens/original-resource-recovery-1366.png) | [桌面](skeleton-screens/current-resource-recovery-1366.png) | 672 × 378 |
+| 390 像素  | [窄屏](skeleton-screens/original-resource-recovery-390.png)  | [窄屏](skeleton-screens/current-resource-recovery-390.png)  | 326 × 378 |
+
+在两种视口分别用键盘打开面板，核对更早一轮、刷新和复制结果。已有草稿或附件时，输入框保留原内容。恢复到空白输入框只带回文字，附件由本人重新添加。剪贴板拒绝写入时仍可选择原文。切换对话后，前一段对话迟到的复制结果不会显示。与继续会话和条件设置联跑 6/6 通过，工作台构建与类型检查通过。[浏览器操作](../../../../tests/community/resource-recovery.test.mjs)
+
+本次登记为仅迁入面板源码。正式输入栏沿用已有拒收草稿，历史列表的读取和翻页还需接入。换设备后可否找回受理前被拒收的正文尚待决定。[数据归属](../design.md#资料引用被拒时的草稿)
 
 ### 丢失回执后编辑草稿的浏览器时序
 
