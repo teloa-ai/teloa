@@ -4,18 +4,23 @@ import { until } from '../compose-project.mjs'
 export async function exerciseDailyWork(page, f, input) {
   const { activate, replaceText, observe, dismiss } = input
   const title = 'Confirm the shift handover'
-  await page.goto(f.base + '/#conversation=' + f.chat.id + '&message=' + f.reply.id)
+  await page.goto(f.base + '/#conversation=' + f.chat.id + '&message=' + f.reply.id, {
+    waitUntil: 'domcontentloaded',
+    timeout: 30000,
+  })
   const source = page
     .locator('[data-side-source]')
     .filter({ has: page.locator('[data-message-id="' + f.reply.id + '"]') })
-  await activate(source.getByRole('button', { name: /^(新建任务|New task|Create task)$/i }))
+  const createTask = source.getByRole('button', { name: /^(新建任务|New task|Create task)$/i })
+  await createTask.waitFor({ state: 'visible', timeout: 30000 })
+  await activate(createTask)
   const create = page.getByRole('dialog')
   const fields = create.getByRole('textbox')
   await replaceText(fields.nth(0), title)
   await replaceText(fields.nth(1), 'Check the current shift record')
   await replaceText(fields.nth(2), 'One signed report')
   await activate(create.getByRole('button', { name: /^(创建任务|Create task)$/i }))
-  await page.waitForURL((url) => url.hash.startsWith('#tasks?'))
+  await page.waitForURL((url) => url.hash.startsWith('#tasks?'), { waitUntil: 'domcontentloaded' })
   const created = await f.json('GET', f.messageTasks)
   assert.equal(created.total, 1)
   const task = created.items[0]

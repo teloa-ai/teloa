@@ -448,3 +448,10 @@ node tests/community/example/release.mjs \
 2026-11-25，在签署提交的独立检出执行 `pnpm install --offline --frozen-lockfile` 后运行 `pnpm test:community`。共 374 项，372 项通过，2 项失败，零跳过、零取消，耗时 33 分 25 秒。此前失败的关键词索引用例本轮通过。
 
 员工取消批量检索时的行数断言，在相同检出原样复跑通过。关联记录的读权回归在相同检出原样复跑时再次在按下前超时。分别控制真实权限查询的到达时间，两处均可复现。修正用例的读取和拦截时机后，两组交叉回归分别为 5/5 和 8/8。原全量结果保留，本次定向通过只覆盖上述操作。[批量登记](../../migrate-workbench-interface/evidence/employee-search-batch.md#撤销剩余登记后的权限刷新) · [关联记录](../../migrate-workbench-interface/evidence/record-references.md#按下链接时重新核对读权)
+
+## 独立检出 `90b78d59`
+
+2026-11-26，安装冻结依赖后运行 `pnpm test:community`，共 376 项，通过 372 项、失败 4 项，跳过、取消均为 0，耗时 38 分 7 秒。上轮的员工取消登记及固定版本关联记录已通过。此次全量有四项 Firefox 失败。
+
+- 纯键盘办理在进入原消息时等待整页加载超时。六标签页终端在等 32 MiB 输出开始时超时。同一检出原样串行重跑这两项，2/2 通过，耗时 68 秒。分别控制被动资源加载和按键回执到达时间，核对了界面就绪及终端断线的处理。[键盘操作](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#桌面纯键盘) · [终端输入](terminal-input-flow.md)
+- 网页本地转写和可选 MiniMax 两项均在等「正在录音」时超时。同轮 Android Chrome 完成录音、编辑和取消，MiniMax 平台请求测试也通过。在原独立检出单跑 MiniMax 两项，平台通过、Firefox 仍卡在录音启动。测试使用合成音频和本地模拟的第三方接口。
