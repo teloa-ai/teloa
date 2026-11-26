@@ -17,7 +17,8 @@ export async function groupDetail(
   owner: TeamScope,
   id: string,
 ): Promise<GroupDetail> {
-  const { name, historyVisible, coordinatorId, revision } = await groupRecord(client, owner, id)
+  const { name, purpose, announcement, historyVisible, coordinatorId, revision } =
+    await groupRecord(client, owner, id)
   const members = await client.query<GroupParticipant>(
     'SELECT ' +
       participantColumns +
@@ -25,7 +26,16 @@ export async function groupDetail(
     JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=$2 AND NOT t.is_example WHERE m.group_id=$1 AND m.active ORDER BY t.name,e.name,e.id`,
     [id, owner.workspace.id],
   )
-  return { id, name, historyVisible, coordinatorId, revision, members: members.rows }
+  return {
+    id,
+    name,
+    purpose,
+    announcement,
+    historyVisible,
+    coordinatorId,
+    revision,
+    members: members.rows,
+  }
 }
 export async function createGroup(client: PoolClient, owner: TeamScope, input: NewDiscussionGroup) {
   const ids = input.employeeIds.slice().sort()
@@ -48,7 +58,7 @@ export async function createGroup(client: PoolClient, owner: TeamScope, input: N
     throw new HttpError(404, 'employee_not_found')
   const id = randomUUID()
   await client.query(
-    'INSERT INTO discussion_groups(id,workspace_id,owner_id,name,coordinator_id,request_id,input_digest)VALUES($1,$2,$3,$4,$5,$6,$7)',
+    'INSERT INTO discussion_groups(id,workspace_id,owner_id,name,coordinator_id,request_id,input_digest,purpose)VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
     [
       id,
       owner.workspace.id,
@@ -57,6 +67,7 @@ export async function createGroup(client: PoolClient, owner: TeamScope, input: N
       input.coordinatorId,
       input.requestId,
       digest,
+      input.purpose ?? '',
     ],
   )
   await client.query(
@@ -104,8 +115,16 @@ export async function changeGroup(
         [id, ids, group.lastPosition],
       )
       await client.query(
-        'UPDATE discussion_groups SET name=$2,history_visible=$3,coordinator_id=$4 WHERE id=$1',
-        [id, change.name, change.historyVisible, change.coordinatorId],
+        `UPDATE discussion_groups SET name=$2,history_visible=$3,coordinator_id=$4,
+          purpose=COALESCE($5,purpose),announcement=COALESCE($6,announcement) WHERE id=$1`,
+        [
+          id,
+          change.name,
+          change.historyVisible,
+          change.coordinatorId,
+          change.purpose ?? null,
+          change.announcement ?? null,
+        ],
       )
       break
     }

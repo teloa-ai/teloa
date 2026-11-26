@@ -11,6 +11,7 @@ import {
   FileStack,
   FileText,
   ListPlus,
+  Megaphone,
   Reply,
   Search,
   Settings2,
@@ -270,6 +271,22 @@ export function GroupDiscussion({
             </button>
           </div>
         </header>
+        <details
+          className={css.announcement}
+          key={group.id + '/' + (employee ?? 'owner')}
+          hidden={!read.data?.announcement}
+        >
+          {read.data?.announcement && (
+            <>
+              <summary>
+                <Megaphone size={14} aria-hidden />
+                <strong>{t('collaboration.form.announcement')}</strong>
+                <span>{read.data.announcement}</span>
+              </summary>
+              <p>{read.data.announcement}</p>
+            </>
+          )}
+        </details>
         <div className={css.discussionBody}>
           <label className={css.scope}>
             {t('group.history.reader')}

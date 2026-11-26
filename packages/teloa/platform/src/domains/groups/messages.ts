@@ -98,7 +98,7 @@ export async function groupHistory(
   query: GroupHistoryQuery,
 ): Promise<GroupHistoryPage> {
   const actor = query.asEmployee ?? null
-  await requireGroupView(client, owner, group, actor)
+  const { announcement } = await requireGroupView(client, owner, group, actor)
   let before = query.before
   if (query.throughMessage) {
     const target = await client.query<{ position: string }>(
@@ -151,7 +151,7 @@ export async function groupHistory(
   )
   const messages = rows.slice(0, query.limit)
   if (!increasing) messages.reverse()
-  return { messages, hasMore: rows.length > query.limit }
+  return { messages, hasMore: rows.length > query.limit, announcement }
 }
 export async function groupAttachment(
   ctx: Context,

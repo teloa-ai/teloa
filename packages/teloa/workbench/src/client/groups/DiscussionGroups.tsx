@@ -55,8 +55,9 @@ export default function DiscussionGroups({
   }
   const showingMembers = !!selected && selected === memberPanel
   const scope = owner.workspace.id + ':' + owner.sessionId
+  const needle = search.trim().toLocaleLowerCase()
   const groups = directory.data?.groups.filter((g) =>
-    g.name.toLowerCase().includes(search.trim().toLowerCase()),
+    [g.name, g.id, g.announcement].some((value) => value.toLocaleLowerCase().includes(needle)),
   )
   function renderGroup(g: GroupSummary) {
     return (
@@ -68,6 +69,8 @@ export default function DiscussionGroups({
         <button
           type="button"
           className={clsx(css.groupRow, css.mailRow)}
+          aria-label={g.name}
+          aria-description={g.purpose || g.announcement || undefined}
           aria-current={selected === g.id ? 'page' : undefined}
           onClick={() => {
             location.hash = groupLink(g.id)
@@ -80,6 +83,7 @@ export default function DiscussionGroups({
             <span className={css.rowTop}>
               <strong>{g.name}</strong>
             </span>
+            {(g.purpose || g.announcement) && <small>{g.purpose || g.announcement}</small>}
           </span>
         </button>
 
@@ -115,7 +119,7 @@ export default function DiscussionGroups({
             <Search size={15} />
             <input
               aria-label={t('collaboration.search.aria')}
-              placeholder={t('collaboration.search.aria')}
+              placeholder={t('collaboration.search.placeholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />

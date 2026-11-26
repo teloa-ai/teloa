@@ -12,10 +12,19 @@ const memberIds = z
   .array(z.uuid())
   .max(200)
   .refine((ids) => new Set(ids).size === ids.length)
+const groupText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .refine((value) => !value.includes('\0'))
+const purpose = groupText(240).optional()
+const announcement = groupText(4000).optional()
 export const newDiscussionGroup = z
   .strictObject({
     requestId: z.uuid(),
     name,
+    purpose,
     employeeIds: memberIds,
     coordinatorId: z.uuid().nullable().default(null),
   })
@@ -32,6 +41,8 @@ export const groupSettingsChange = z.strictObject({
     z.strictObject({
       kind: z.literal('settings'),
       name,
+      purpose,
+      announcement,
       historyVisible: z.boolean(),
       employeeIds: memberIds,
       coordinatorId: z.uuid().nullable(),
@@ -132,6 +143,8 @@ export interface GroupSummary {
   folderId?: string | null
   id: string
   name: string
+  purpose: string
+  announcement: string
   historyVisible: boolean
   coordinatorId: string | null
   revision: number
@@ -173,6 +186,7 @@ export interface GroupMessage {
   reactions?: GroupReactionSummary[]
 }
 export interface GroupHistoryPage {
+  announcement: string
   messages: GroupMessage[]
   hasMore: boolean
 }

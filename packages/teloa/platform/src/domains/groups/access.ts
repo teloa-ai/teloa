@@ -4,7 +4,7 @@ import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 
 export const groupColumns =
-  'g.id,g.name,g.history_visible AS "historyVisible",g.coordinator_id AS "coordinatorId",g.revision'
+  'g.id,g.name,g.purpose,g.announcement,g.history_visible AS "historyVisible",g.coordinator_id AS "coordinatorId",g.revision'
 // Both the target picker and the send transaction check the team's current participants.
 export const groupContainsTeam = `EXISTS (SELECT 1 FROM discussion_members member
  JOIN team_employees employee ON employee.id=member.employee_id
@@ -58,7 +58,7 @@ export async function requireGroupView(
   group: string,
   employee: string | null,
 ) {
-  await groupRecord(client, owner, group)
+  const record = await groupRecord(client, owner, group)
   const result = await client.query(visibleGroups + ' SELECT id FROM visible_groups WHERE id=$4', [
     owner.workspace.id,
     owner.userId,
@@ -66,4 +66,5 @@ export async function requireGroupView(
     group,
   ])
   if (!result.rowCount) throw new HttpError(404, 'group_not_found')
+  return record
 }

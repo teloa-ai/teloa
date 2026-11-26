@@ -28,6 +28,8 @@ export function GroupSettings({
     nameField = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(group?.name ?? ''),
     [selection, setSelection] = useState(group?.members.map((m) => m.id) ?? [])
+  const [purpose, setPurpose] = useState(group?.purpose ?? '')
+  const [announcement, setAnnouncement] = useState(group?.announcement ?? '')
   const [coordinator, setCoordinator] = useState(group?.coordinatorId ?? ''),
     [showHistory, setShowHistory] = useState(group?.historyVisible ?? false)
   const [query, setQuery] = useState(''),
@@ -52,11 +54,14 @@ export function GroupSettings({
     if (group) {
       const change = await send<{ revision: number }>('/api/groups/' + group.id + '/changes', {
         expectedRevision: group.revision,
-        change: { kind: 'settings', ...fields, historyVisible: showHistory },
+        change: { kind: 'settings', ...fields, purpose, announcement, historyVisible: showHistory },
       })
       if (change) saved(group.id)
     } else {
-      const created = await send<{ id: string }>('/api/groups', fields)
+      const created = await send<{ id: string }>('/api/groups', {
+        ...fields,
+        ...(purpose.trim() ? { purpose } : {}),
+      })
       if (created) saved(created.id)
     }
   }
@@ -106,6 +111,21 @@ export function GroupSettings({
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
+            <label>
+              {t('group.settings.purpose')}
+              <input maxLength={240} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+            </label>
+            {group && (
+              <label>
+                {t('collaboration.form.announcement')}
+                <textarea
+                  maxLength={4000}
+                  value={announcement}
+                  onChange={(e) => setAnnouncement(e.target.value)}
+                  placeholder={t('collaboration.form.announcementPlaceholder')}
+                />
+              </label>
+            )}
           </section>
           <section hidden={tab !== 'members'}>
             <label className={css.memberSearch}>

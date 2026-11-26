@@ -48,6 +48,7 @@ export const groupsPlugin = {
       refs = group + '/task-references'
     ctx.http.route(ctx, 'GET', list, async ({ request, url }) => {
       const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
       const team = url.searchParams.get('team')
       return ctx.database.transaction(async (client) => {
         if (team !== null) await requireFormalTeam(client, owner, team)
@@ -68,18 +69,21 @@ export const groupsPlugin = {
       const owner = await ctx.identity.require(request)
       return { employees: await ctx.database.transaction((c) => participants(c, owner)) }
     })
-    ctx.http.route(ctx, 'POST', list, async ({ request }) => {
+    ctx.http.route(ctx, 'POST', list, async ({ request, url }) => {
       const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
       const input = newDiscussionGroup.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_group')
       return ctx.database.transaction((c) => createGroup(c, owner, input.data))
     })
-    ctx.http.route(ctx, 'GET', group, async ({ request, params }) => {
+    ctx.http.route(ctx, 'GET', group, async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
       return ctx.database.transaction((c) => groupDetail(c, owner, params.group!))
     })
-    ctx.http.route(ctx, 'POST', group + '/changes', async ({ request, params }) => {
+    ctx.http.route(ctx, 'POST', group + '/changes', async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
       const input = groupSettingsChange.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_group_change')
       return ctx.database.transaction((c) => changeGroup(c, owner, params.group!, input.data))

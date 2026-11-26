@@ -1065,6 +1065,9 @@ const migrations = [
    CREATE TABLE project_folder_requests(environment_id uuid NOT NULL REFERENCES node_bindings(environment_id),
      request_id uuid NOT NULL, digest text NOT NULL, receipt jsonb NOT NULL, PRIMARY KEY(environment_id,request_id));`,
   `CREATE INDEX memory_extraction_history ON auxiliary_jobs(workspace_id,owner_id,created_at,id) WHERE purpose='memory';`,
+  `ALTER TABLE discussion_groups
+     ADD COLUMN purpose text NOT NULL DEFAULT '' CHECK (char_length(purpose) <= 240),
+     ADD COLUMN announcement text NOT NULL DEFAULT '' CHECK (char_length(announcement) <= 4000);`,
 ]
 
 export const businessSchemaVersion = migrations.length
