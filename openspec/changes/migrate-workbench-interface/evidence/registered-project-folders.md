@@ -1,4 +1,4 @@
-# S05 私人环境的项目目录
+# S05 按执行环境收藏项目目录
 
 2026-11-25，从基准 `61192a3b` 迁入执行位置设置中的原目录表单、调整顺序、名称冲突处理及移除确认。Firefox 通过原深链 `#settings?section=teloa-workspaces` 打开正式工作台，平台和两台配对 Node 使用一次性数据。使用者操作见[保存常用的项目目录](../../../../docs/teams/conversation-environments.md#保存常用的项目目录)。
 
@@ -13,4 +13,10 @@
 
 执行 `node --test --test-concurrency=1 tests/community/registered-project-folders.test.mjs`，平台与 Firefox 两项通过，耗时 50.5 秒。团队可共享的目录登记仍待决定。[测试入口](../../../../tests/community/registered-project-folders.test.mjs)
 
-2026-11-26，本人确认收藏按执行环境归本人所有。上表验证的是私人环境，团队容器另需联验。[目录收藏范围](../../../../docs/architecture/entrypoints/d1-conversation-environment.md#按环境收藏工作目录)
+## 团队容器与跨设备选用
+
+2026-11-26，在两个独立登录的 Firefox 会话中，桌面设置页给甲团队的「工作容器」添加收藏，窄屏员工对话从甲的收藏中选用。乙有同名容器，也可独立收藏相同路径。设置页按团队名称区分环境。两个团队使用真实的配对 Node 进程和临时目录，进程在本次测试中以容器环境类型登记。[目录收藏范围](../../../../docs/architecture/entrypoints/d1-conversation-environment.md#按环境收藏工作目录)
+
+打开收藏预览时，对话仍在原目录。点「使用这个目录」后，桌面端看到关联会话数从零变为一。移除甲的收藏后，甲员工仍在所选目录处理下一条消息，原文件内容可读。乙的收藏仍在。用员工身份读取或修改本人的收藏均返回 403，将甲员工的对话改到乙环境返回 409。
+
+执行 `pnpm build:community-native`、`pnpm --filter @teloa/workbench typecheck` 和 `node --test --test-concurrency=1 tests/community/registered-project-folders.test.mjs tests/community/personal-node-enrollment.test.mjs`。构建与类型检查通过，四项测试全部通过，用时 47.9 秒。[测试入口](../../../../tests/community/registered-project-folders.test.mjs)

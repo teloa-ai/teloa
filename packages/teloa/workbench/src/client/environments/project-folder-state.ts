@@ -12,13 +12,12 @@ type Form = {
   editing?: string | undefined
   drafts: Record<string, { baseTitle: string; value: string }>
 }
-export function useRegisteredProjectFolders(owner: DirectoryOwner, environment: string | null) {
-  const path = environment && '/api/environments/' + environment + '/project-folders'
+export function useRegisteredProjectFolders(owner: DirectoryOwner, environment: string) {
+  const path = '/api/environments/' + environment + '/project-folders'
   const [version, setVersion] = useState(0)
   const refresh = useCallback(() => setVersion((n) => n + 1), [])
   const read = useBusinessRead<ProjectFolders>(path, version, true)
   useEffect(() => {
-    if (!environment) return
     const feed = observeWorkbench(owner, {
       snapshot: refresh,
       refresh,

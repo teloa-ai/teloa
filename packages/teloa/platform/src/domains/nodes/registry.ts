@@ -243,6 +243,7 @@ export class NodeRegistry {
   async list(scope: Scope) {
     const rows = await this.db.pool.query<
       Pick<Binding, 'nodeId' | 'environmentId' | 'teamId'> & {
+        teamName: string | null
         revokedAt: Date | null
         endpoint: string | null
         name: string | null
@@ -251,6 +252,7 @@ export class NodeRegistry {
       }
     >(
       `SELECT node_id AS "nodeId",environment_id AS "environmentId",team_id AS "teamId",revoked_at AS "revokedAt",control_endpoint AS endpoint,profile->>'name' AS name,profile,
+         (SELECT t.name FROM visible_teams t WHERE t.id=b.team_id AND t.workspace_id=b.workspace_id AND NOT t.is_example) AS "teamName",
          (SELECT machine FROM personal_node_enrollments WHERE node_id=b.node_id ORDER BY reviewed_at DESC LIMIT 1) AS machine
        FROM node_bindings b WHERE owner_id=$1 AND workspace_id=$2 ORDER BY created_at,node_id`,
       [scope.userId, scope.workspace.id],

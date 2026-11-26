@@ -30,13 +30,12 @@ async function inspect(
   owner: TeamScope,
   environment: string,
 ): Promise<ProjectFolders> {
-  await workspaceTarget(c, owner, environment, true)
+  await workspaceTarget(c, owner, environment, false)
   const folders = await c.query<ProjectFolder>(
     `SELECT f.id,f.title,f.path,coalesce(links.count,0) AS "linkedConversations"
      FROM environment_project_folders f LEFT JOIN (
        SELECT d.path,count(*)::int AS count FROM conversation_directories d JOIN directory_conversations c ON c.id=d.conversation_id
-       WHERE d.environment_id=$1 AND c.owner_id=$2 AND c.workspace_id=$3
-       AND NOT EXISTS(SELECT 1 FROM employee_dialogues e WHERE e.conversation_id=c.id) GROUP BY d.path
+       WHERE d.environment_id=$1 AND c.owner_id=$2 AND c.workspace_id=$3 GROUP BY d.path
      ) links ON links.path=f.path WHERE f.environment_id=$1 ORDER BY f.position,f.id`,
     [environment, owner.userId, owner.workspace.id],
   )
@@ -143,7 +142,7 @@ async function changeFolders(
   let verified: EnvironmentDirectory | undefined
   if (input.change.kind === 'add') {
     const before = await ctx.database.transaction(async (c) => {
-      const target = await workspaceTarget(c, owner, environment, true)
+      const target = await workspaceTarget(c, owner, environment, false)
       const receipt = await previous(c, environment, input.requestId, digest)
       return { ...target, receipt }
     })
@@ -157,7 +156,7 @@ async function changeFolders(
     if (!before.profile) requireAbsolutePath(input.change.path, verified.path)
   }
   return ctx.database.transaction(async (c) => {
-    await workspaceTarget(c, owner, environment, true, 'update')
+    await workspaceTarget(c, owner, environment, false, 'update')
     const prior = await previous(c, environment, input.requestId, digest)
     if (prior) return prior
     const current = await revision(c, environment)

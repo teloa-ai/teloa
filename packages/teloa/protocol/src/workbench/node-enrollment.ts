@@ -24,6 +24,7 @@ export interface PersonalNodeRegistration {
   nodeId: string
   environmentId: string
   teamId: string | null
+  teamName?: string | null
   name: string | null
   machine: string | null
   online: boolean

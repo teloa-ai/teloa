@@ -170,7 +170,6 @@ export function HomeComposerContext({
           <DirectoryPicker
             key={picker}
             owner={owner}
-            personal={!place.fixed}
             environment={current}
             initial={place.directory}
             busy={changing || request.pending}
@@ -220,21 +219,19 @@ export function HostNotice({ environment }: { environment: EnvironmentChoice }) 
 
 function DirectoryPicker({
   owner,
-  personal,
   environment,
   initial,
   busy,
   select,
 }: {
   owner: DirectoryOwner
-  personal: boolean
   environment: EnvironmentChoice
   initial: string | null
   busy: boolean
   select: (path: string | null) => Promise<void>
 }) {
   const { t } = useI18n()
-  const { read: registered } = useRegisteredProjectFolders(owner, personal ? environment.id : null)
+  const { read: registered } = useRegisteredProjectFolders(owner, environment.id)
   const [path, setPath] = useState(initial ?? ''),
     [input, setInput] = useState(initial ?? ''),
     [pages, setPages] = useState<string[]>([]),

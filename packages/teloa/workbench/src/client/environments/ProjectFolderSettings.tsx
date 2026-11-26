@@ -15,7 +15,7 @@ export function ProjectFolderSettings({
   environments: readonly PersonalNodeRegistration[]
 }) {
   const { t } = useI18n()
-  const active = environments.filter((n) => !n.revokedAt)
+  const active = environments.filter((n) => !n.revokedAt && (n.teamId === null || n.teamName))
   const first = active[0]?.environmentId
   const [chosen, setChosen] = useLightDraft<string>(
     'settings-folder-target:' + owner.workspace.id + ':' + owner.sessionId,
@@ -36,12 +36,16 @@ export function ProjectFolderSettings({
           onChange={(event) => setChosen(event.target.value)}
         >
           {!selected && <option value="">{t('place.unavailable')}</option>}
-          {active.map((n) => (
-            <option key={n.environmentId} value={n.environmentId}>
-              {n.profile?.name ?? n.name ?? n.environmentId}
-              {n.online ? '' : ' · ' + t('place.offline')}
-            </option>
-          ))}
+          {active.map((n) => {
+            const name = n.profile?.name ?? n.name
+            return (
+              <option key={n.environmentId} value={n.environmentId}>
+                {n.teamName && name && n.teamName !== name && n.teamName + ' · '}
+                {name ?? n.teamName ?? n.environmentId}
+                {n.online ? '' : ' · ' + t('place.offline')}
+              </option>
+            )
+          })}
         </select>
       </label>
       {selected && (

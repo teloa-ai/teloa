@@ -98,7 +98,7 @@ export async function employeeDialogueFixture(t) {
     const stop = await connect(
       new TeloaNode(journal, active.pairing, options.driver ?? run, undefined, {
         directory: await realpath(f.dir),
-        name,
+        name: options.nodeName ?? name,
         kind: 'container',
       }),
     )

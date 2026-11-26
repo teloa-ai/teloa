@@ -189,7 +189,6 @@ export class ConversationPlaces {
       })
       if (
         change.kind === 'directory' &&
-        !stored.fixed &&
         (
           await client.query(
             'SELECT 1 FROM environment_project_folders WHERE environment_id=$1 LIMIT 1',

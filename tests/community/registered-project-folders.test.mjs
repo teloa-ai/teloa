@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, symlink } from 'node:fs/promises'
+import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
+import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
 import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
 import { until } from './compose-project.mjs'
@@ -29,7 +30,7 @@ test('a registered folder belongs to its paired private environment and retries 
     nodeKey: publicIdentity(f.journal.key),
   })
   const teamPath = folders(pairing.binding.environmentId)
-  assert.equal((await f.api('GET', teamPath)).status, 404)
+  assert.deepEqual(await f.json('GET', teamPath), { revision: 0, folders: [] })
   assert.equal(
     (
       await f.api(
@@ -38,7 +39,7 @@ test('a registered folder belongs to its paired private environment and retries 
         command(0, { kind: 'add', path: f.personal.project }),
       )
     ).status,
-    404,
+    503,
   )
   const create = command(0, { kind: 'add', path: f.personal.project })
   const [a, b] = await Promise.all([f.json('POST', edit, create), f.json('POST', edit, create)])
@@ -242,5 +243,103 @@ test(
     )
     assert.equal(await rows.filter({ hasText: next }).count(), 1)
     assert.deepEqual(errors, [])
+  },
+)
+
+test(
+  'the owner keeps separate team-container favorites across devices and explicitly selects one in the employee dialogue',
+  { timeout: 100000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const first = await f.staff('合成团队甲', { nodeName: '工作容器' })
+    const second = await f.staff('合成团队乙', { nodeName: '工作容器' })
+    const conversation = await f.open(first)
+    const root = '/conversations/' + conversation.id
+    const initial = await f.json('GET', root + '/context')
+    assert.equal(initial.environmentId, first.environment)
+    const project = join(await realpath(f.dir), '共同目录名')
+    await mkdir(project)
+    const marker = join(project, 'marker.txt')
+    await writeFile(marker, 'owner folder')
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    async function openDevice(width) {
+      const session = await browser.newContext({
+        locale: 'zh-CN',
+        viewport: { width, height: 900 },
+      })
+      const login = await session.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+      assert.equal(login.status(), 200)
+      const page = await session.newPage()
+      page.setDefaultTimeout(15000)
+      return page
+    }
+    const settings = await openDevice(1366)
+    const chat = await openDevice(390)
+    await settings.goto(f.base + '/#settings?section=teloa-workspaces')
+    const target = settings.getByRole('combobox', { name: '执行环境', exact: true })
+    await target.selectOption({ label: '合成团队甲 · 工作容器' })
+    assert.equal(await target.inputValue(), first.environment)
+    const panel = settings.locator('[data-project-folders="' + first.environment + '"]')
+    await panel.getByLabel('工作区目录绝对路径').fill(project)
+    await panel.getByRole('button', { name: '添加工作区', exact: true }).click()
+    const row = panel.getByRole('listitem').filter({ hasText: project })
+    await row.waitFor()
+    const list = folders(first.environment)
+    const favorite = (await f.json('GET', list)).folders[0]
+    assert.equal(favorite.linkedConversations, 0)
+    assert.deepEqual(await f.json('GET', folders(second.environment)), { folders: [], revision: 0 })
+    assert.deepEqual(await f.json('GET', root + '/context'), initial)
+    await target.selectOption({ label: '合成团队乙 · 工作容器' })
+    const other = await f.json(
+      'POST',
+      folders(second.environment) + '/changes',
+      command(0, { kind: 'add', path: project }),
+    )
+    assert.notEqual(other.id, favorite.id)
+    await target.selectOption(first.environment)
+    const asEmployee = '?asEmployee=' + first.employee.id
+    assert.equal((await f.api('GET', list + asEmployee)).status, 403)
+    assert.equal(
+      (
+        await f.api(
+          'POST',
+          list + '/changes' + asEmployee,
+          command(1, { kind: 'rename', id: favorite.id, title: 'private' }),
+        )
+      ).status,
+      403,
+    )
+    const wrongTarget = command(initial.revision, {
+      kind: 'directory',
+      environmentId: second.environment,
+      path: project,
+    })
+    assert.equal((await f.api('POST', root + '/context', wrongTarget)).status, 409)
+    await chat.goto(f.base + '/#conversation=' + conversation.id)
+    const place = chat.locator('[data-conversation-place="' + conversation.id + '"]')
+    await place.getByRole('button', { name: '项目工作区', exact: true }).click()
+    const picker = chat.locator('[data-environment-directory="' + first.environment + '"]')
+    await picker.getByLabel('工作区目录', { exact: true }).selectOption(favorite.id)
+    await picker.getByText(project, { exact: true }).waitFor()
+    assert.equal((await f.json('GET', root + '/context')).directory, initial.directory)
+    await picker.getByRole('button', { name: '使用这个目录' }).click()
+    await row.getByText('关联 1 个会话', { exact: true }).waitFor()
+    await row.getByRole('button', { name: /移除/ }).click()
+    await row.getByRole('checkbox').check()
+    await row.getByRole('button', { name: '确认移除' }).click()
+    await row.waitFor({ state: 'detached' })
+    await f.send(conversation.id, 'Continue in the selected project')
+    assert.equal(f.seen.at(-1).workspace, project)
+    assert.equal(await readFile(marker, 'utf8'), 'owner folder')
+    assert.deepEqual(
+      (await f.json('GET', folders(second.environment))).folders.map((r) => r.id),
+      [other.id],
+    )
+    assert.deepEqual((await f.json('GET', folders(f.pairing.binding.environmentId))).folders, [])
   },
 )

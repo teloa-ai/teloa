@@ -134,7 +134,7 @@ export function DeviceLocations({ owner }: { owner: DirectoryOwner }) {
           })}
         </ul>
       )}
-      {personal && <ProjectFolderSettings owner={owner} environments={personal} />}
+      {data && <ProjectFolderSettings owner={owner} environments={data.nodes} />}
     </section>
   )
 }
