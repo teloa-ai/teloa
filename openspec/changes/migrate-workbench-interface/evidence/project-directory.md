@@ -24,3 +24,5 @@ Firefox 在三处分别输入，再关闭和刷新。从甲团队重新打开时
 两页修改了同一名称和目标时，逐项选定采用的值才能继续编辑。只由对方修改的范围随新版带入，刷新后保留选定内容。编辑成功但回包丢失，再由另一标签页修改时，查询仍返回原编辑的第 2 版回执，页面打开当前第 3 版，未发出第二次编辑请求。[Firefox 与回执核对](../../../../tests/community/project-editor-recovery.test.mjs) · [公开读取入口](../../../../packages/teloa/platform/src/domains/projects/index.ts)
 
 2026-11-25，工作台构建及类型检查通过。在实际 PostgreSQL 和 Firefox 联跑目录、创建与编辑恢复的三个用例，3/3 通过。
+
+重新打开带团队筛选的目录时，项目结果可能先于团队名称到达。Firefox 在团队目录请求未返回时就核对了所选团队编号和项目卡片，再放行请求，核对显示名称和编号仍指向同一团队。[整轮结果与修正复验](../../integrate-community-backend/verification/community-suite.md#独立检出-00fe1c3c)

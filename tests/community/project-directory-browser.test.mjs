@@ -156,8 +156,24 @@ test(
     await page.getByRole('heading', { name: '最新版共同审阅', exact: true }).waitFor()
     assert.equal(new URLSearchParams(page.url().split('?')[1]).get('project'), id)
     await page.getByRole('button', { name: '返回项目目录', exact: true }).click()
-    await page.reload()
-    await first.waitFor()
+    const teamDirectory = Promise.withResolvers()
+    const holdTeams = async (route) => {
+      await teamDirectory.promise
+      await route.continue()
+    }
+    await page.route('**/api/teams', holdTeams)
+    try {
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await first.waitFor()
+      assert.equal(await teamFilter.inputValue(), b.id)
+    } finally {
+      teamDirectory.resolve()
+      await page.unrouteAll({ behavior: 'wait' })
+    }
+    await teamFilter
+      .locator('option[value="' + b.id + '"]')
+      .filter({ hasText: b.name })
+      .waitFor({ state: 'attached' })
     assert.equal(await teamFilter.inputValue(), b.id)
     assert.equal(await term.inputValue(), '共同审阅')
     assert.equal(await state.inputValue(), 'running')

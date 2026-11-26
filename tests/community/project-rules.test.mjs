@@ -173,7 +173,37 @@ test(
       await rules.getByLabel('正文', { exact: true }).inputValue(),
       '交付前请两位负责人核对。',
     )
-    await button(rules, '保存').click()
+    const save = button(rules, '保存')
+    await save.click({ trial: true })
+    const reading = Promise.withResolvers(),
+      release = Promise.withResolvers()
+    const holdRefresh = async (route) => {
+      if (route.request().method() === 'GET') {
+        reading.resolve()
+        await release.promise
+      }
+      await route.continue()
+    }
+    await page.route('**' + root, holdRefresh)
+    try {
+      await save.hover()
+      await page.mouse.down()
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await reading.promise
+      assert.equal(
+        await save.isEnabled(),
+        true,
+        'refreshing the directory keeps a new rule draft submittable',
+      )
+      const reply = page.waitForResponse(
+        (r) => new URL(r.url()).pathname === root && r.request().method() === 'POST',
+      )
+      await page.mouse.up()
+      assert.ok((await reply).ok())
+    } finally {
+      release.resolve()
+      await page.unrouteAll({ behavior: 'wait' })
+    }
     await rules.getByText('已保存 · v1', { exact: true }).waitFor()
     const [{ id }] = (await f.json('GET', root)).items
     const row = rules.locator('details').filter({ hasText: '交付标准' })

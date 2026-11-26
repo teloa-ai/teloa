@@ -300,12 +300,18 @@ export default function ProjectsPage({
               />
               <select
                 aria-label={t('project.overview.businessFilter')}
+                aria-busy={!teams.data && !teams.error}
                 value={route.team ?? ''}
                 onChange={(e) => {
                   location.hash = projectLink(null, e.target.value, null, false, filters)
                 }}
               >
                 <option value="">{t('project.overview.allBusinesses')}</option>
+                {route.team && !teams.data?.teams.some((team) => team.id === route.team) && (
+                  <option value={route.team} disabled>
+                    {t('project.overview.selectedBusiness')}
+                  </option>
+                )}
                 {teams.data?.teams.map((team) => (
                   <option key={team.id} value={team.id}>
                     {team.name}

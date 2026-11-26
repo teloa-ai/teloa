@@ -82,6 +82,7 @@ export function ProjectRules({
     }
   }, [])
   const editing = !!storage.pending
+  const canCreate = !!page && !readError && !archived
   useEffect(() => {
     onEditing(editing)
     return () => onEditing(false)
@@ -149,7 +150,7 @@ export function ProjectRules({
         {!archived && (
           <button
             type="button"
-            disabled={editing || briefEditing || !fresh}
+            disabled={editing || briefEditing || !canCreate}
             onClick={() => start({ action: 'create', topic: '', body: '' })}
           >
             {t('project.rules.add')}
@@ -254,7 +255,7 @@ export function ProjectRules({
                 type="submit"
                 disabled={
                   !editable ||
-                  !fresh ||
+                  (draft.action === 'create' ? !canCreate : !fresh) ||
                   stale ||
                   (draft.action !== 'create' && previous?.body == null) ||
                   (draft.action !== 'withdraw' &&
