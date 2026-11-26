@@ -1,5 +1,7 @@
 # 社区版回归和正式安装
 
+`7e1af449` 起的冻结提交、专项复验和发行包记录见[工作台消息与记忆分享回归](community-suite-workbench.md)。
+
 在完成 `pnpm install --frozen-lockfile`、准备好测试所需的 Docker 和 Playwright 浏览器后，从仓库根目录执行。常规命令构建独立平台、工作台、Node 和 Worker，然后发现 `tests/community/` 直属的全部 `*.test.mjs`。两个正式安装用例在发行镜像准备好后单独运行。
 
 ```sh

@@ -97,3 +97,11 @@
 ## `15562a6a` 的全新安装与断网开箱
 
 从签署提交导出源码，重新构建平台、Node、Worker 三个镜像。本机 pnpm 和本机 Compose 的正式安装用例 2/2 通过，耗时 2 分 49 秒。两边读取到的平台代码摘要均为 `f8f88a82aa4348803fd087374ba2851040971571ae0c25ac72f6d4bf83dde2c4`，工作台资源摘要均为 `ed1bb7fe0772ed06bd2a87bfb2c505f5e0c72486afaeaa1bf00f0c23fcedb2ac`，业务库版本 102，Node 日志库版本 3，Temporal Server 1.32.2。独立的断网开箱使用空缓存和空团队，示例含 3 条记录，正式团队的记录和绑定均为 0，浏览器对外请求为 0。[安装验收入口](../../../../tests/community/run-suite.mjs) · [离线开箱](../../../../tests/community/example/release.mjs)
+
+## `42973060` 的两种安装与断网开箱
+
+2026-11-26，从同一源码包分别准备本机 pnpm 安装和三个 Compose 镜像。包内 9 个组件均位于 `packages/teloa/`，锁文件和团队目录的 SHA-256 与发行清单一致。源码包 SHA-256 为 `f71ad1d0e4b4ca43ca71622dd7863a52c3de87131268bc0e51141e1c49771065`。[打包入口](../../../../scripts/release/community-package.mjs)
+
+首轮本机安装在版本核对时失败。平台已返回部署的手动反馈开关，验收脚本仍只认识版本号和发行类型。更新脚本后，使用原包和原镜像重新从空状态验收，2/2 通过，耗时 2 分 46 秒，零跳过、零取消。pnpm 重启保留原数据库和 Node 身份。Compose 安装允许本人配对、选用并解除配对自己的宿主电脑。两种安装的平台代码摘要与工作台静态资源摘要分别一致，业务库版本 126，Node 日志库版本 3。[版本核对](../../../../tests/community/release-versions.mjs) · [手动反馈开关](../../migrate-workbench-interface/evidence/conversation-feedback.md)
+
+使用相同镜像在隔离网络从空库首次打开安全运营示例。示例显示 3 条虚构业务记录。同一包新建的正式团队有 0 条业务记录、0 个连接绑定，浏览器向站外发出 0 个请求。[断网开箱验收](../../../../tests/community/example/release.mjs)

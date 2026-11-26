@@ -30,7 +30,9 @@ export async function verifyRelease({ args, installed, mode, base, get, evidence
   )
   const peer = targets.find((entry) => !entry.teamId && entry.online && entry.observation?.current)
     .observation.components
-  assert.deepEqual(await get('/api/deployment/release'), {
+  const { manualFeedback, ...release } = await get('/api/deployment/release')
+  assert.equal(typeof manualFeedback, 'boolean')
+  assert.deepEqual(release, {
     version: report.version,
     edition: report.edition,
   })
