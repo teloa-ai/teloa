@@ -11,6 +11,8 @@ import {
   EntryFolderMenu,
 } from '../conversation/directory/FolderControls.tsx'
 import { useDialogueFolders, draggableEntry } from '../conversation/directory/folder-state.ts'
+import { DirectoryTypeButtons } from '../conversation/directory/DirectoryTypeButtons.tsx'
+import { directoryVisit, visitDirectoryType } from '../conversation/directory/type-navigation.ts'
 import { groupLink } from './route.ts'
 import { GroupMembersPanel } from './GroupMembersPanel.tsx'
 import { GroupSettings } from './GroupSettings.tsx'
@@ -30,6 +32,7 @@ export default function DiscussionGroups({
 }) {
   const { t } = useI18n()
   const { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
+  const visit = directoryVisit(owner.sessionId)
   const draftScope = owner.sessionId + ':' + owner.workspace.id
   const org = useDialogueFolders(draftScope, revision)
   const directory = useBusinessRead<{ groups: GroupSummary[] }>(
@@ -117,6 +120,15 @@ export default function DiscussionGroups({
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
+          {visit?.type === 'group' && (
+            <DirectoryTypeButtons
+              active="group"
+              focusOnMount={visit.keyboard}
+              choose={(type, keyboard) => {
+                if (type !== 'group') visitDirectoryType({ ...visit, type, keyboard })
+              }}
+            />
+          )}
           <div className={css.groupList}>
             {!groups ? (
               <RequestStatus error={directory.error} />

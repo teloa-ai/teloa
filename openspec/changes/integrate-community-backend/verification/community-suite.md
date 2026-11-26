@@ -422,3 +422,9 @@ node tests/community/example/release.mjs \
 2026-11-25，在冻结依赖的独立检出运行 `pnpm test:community`，367 项中通过 353 项，失败 14 项，耗时 31 分 37 秒，跳过和取消均为 0。11 项在对话刷新后找到了多个相同控件，另 3 项分别在附件、团队改名和六标签页对话中等待点击或刷新超时。
 
 同一对话的环境选择与预设选择使用了相同的 React key。修正提交 `abb01d63` 后，分别复跑了涉及附件、环境、计划、员工资料、团队、终端、语音、快捷键和文件浏览的失败场景，均通过。原全量保留 14 项失败，后续固定提交另行统计。[会话控件与环境回执](../../migrate-workbench-interface/evidence/conversation-place-recovery.md) · [语音录音草稿](voice-and-terminal-return.md)
+
+## 独立检出 `c1f3125b`
+
+2026-11-25，在独立工作树安装冻结依赖后执行 `pnpm test:community`，370 项通过 369 项，失败 1 项，耗时 30 分 47 秒，跳过和取消均为 0。上轮 14 项失败在本轮全部通过。唯一失败发生在 Firefox 的项目记忆窗口，关闭依据后等不到原记忆的纠正按钮。同一检出原样串行重跑该文件，3/3 通过，耗时 50 秒。
+
+另行暂停权限查询，在 Firefox 重现了来源窗口消失的情况。修复提交 `90884c27` 重新核对时隐藏正文并保留顶层窗口。项目记忆、员工来源撤权、七天提炼日历 5/5 通过。[复现步骤与修复验收](../../migrate-workbench-interface/evidence/project-context-memory.md#核对来源时用-escape-返回)

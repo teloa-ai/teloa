@@ -12,3 +12,16 @@
 检索只使用平台已同步的内容。参见[员工单聊及项目成员入口](../../integrate-community-backend/verification/employee-dialogues.md)、[对话与群的目录分组](dialogue-folders.md)和[普通对话归档恢复](conversation-management.md)。其余业务对象入口见 [C01 逐页清单](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md#c01)。
 
 运行 `pnpm test:conversation-directory` 和 `pnpm test:work-directory`，本轮两组命令各通过 2 项，覆盖目录、平台消息及任务来源。六标签页、外部员工回执和相邻操作的 7 项回归通过。用例通过真实平台 HTTP、临时 PostgreSQL 和 Firefox 执行。[目录用例](../../../../tests/community/conversation-directory.test.mjs) · [任务用例](../../../../tests/community/work-directory.test.mjs)
+
+## 正文命中和目录切换
+
+2026-11-25，在 1366 × 900 和 390 × 844 的 Firefox 中搜索「目录验收」，命中「六月工作安排」的一条回复。原图用基准 `61192a3b` 的 `WorkDirectory`、原样式和目录读取组件加载合成对话。新图取自已登录工作台，两个 Node 都已断线。同一行的两张图截取相同尺寸的目录，时间和头像取自各自的会话。[原目录组件](../../../../packages/client/ui-workbench/src/client/WorkDirectory.tsx) · [原读取夹具](../../../../packages/client/ui-workbench/tests/work-directory-loading.browser.test.ts)
+
+| 视口 | 原目录                                                                 | 新工作台                                                              |
+| ---- | ---------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 桌面 | [原版正文命中](skeleton-screens/original-directory-search-desktop.png) | [离线搜索结果](skeleton-screens/current-directory-search-desktop.png) |
+| 窄屏 | [原版正文命中](skeleton-screens/original-directory-search-narrow.png)  | [离线搜索结果](skeleton-screens/current-directory-search-narrow.png)  |
+
+在修复前的工作台按右方向键，「员工」仍未选中。修复后，用键盘从「对话」进入「员工」，再按 End 进入「群」，按 Home 回到原对话。反方向也能从首项绕回群，再进入员工目录。逐步核对按钮文字、选中状态、键盘焦点和原对话编号。搜索和添加入口的排列也与原组件相同。[完整操作](../../../../tests/community/conversation-directory.test.mjs)
+
+顺序运行目录、分组、跨团队群、员工对话和快捷键五份测试，13/13 通过，耗时 3 分 39 秒，跳过和取消均为 0。

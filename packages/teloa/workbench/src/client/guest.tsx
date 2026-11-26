@@ -1,3 +1,4 @@
+import { directoryVisit } from './conversation/directory/type-navigation.ts'
 import { loadWorkbenchPage } from './load-workbench-page.tsx'
 import type { DialogueEmployee } from '@teloa/protocol'
 import { useWorkbenchHash } from './route-query.ts'
@@ -282,7 +283,7 @@ function GuestWorkbench({
       const next = origin?.scope === searchScope && origin?.view ? origin.view : viewForHash(hash)
       if (next) setView(next)
       if (next !== 'messages') return
-      if (/^#conversations(?:\?|$)/.test(hash)) {
+      if (directoryVisit(currentSession.current) || /^#conversations(?:\?|$)/.test(hash)) {
         setDirectoryOpen(true)
         if (hash.startsWith('#conversations?')) setSearchDirectory(true)
       } else if (window.matchMedia('(max-width: 740px)').matches) {

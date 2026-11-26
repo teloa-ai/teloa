@@ -203,8 +203,51 @@ test(
       'mobile directory focus',
     )
     await search.fill('目录验收')
+    await result.getByText(/保存后的目录验收片段/).waitFor()
+    if (process.env.TELOA_UI_EVIDENCE)
+      await directory.screenshot({
+        path: join(process.env.TELOA_UI_EVIDENCE, 'current-conversation-directory-narrow.png'),
+        animations: 'disabled',
+      })
     await result.locator(':scope > button').click()
     await hit.waitFor()
     assert.equal(await directory.isVisible(), false)
+    await page.keyboard.press('Control+Alt+KeyK')
+    const types = directory.getByRole('group', { name: '会话目录' })
+    const tabs = types.getByRole('button')
+    await tabs.nth(0).focus()
+    assert.deepEqual(await tabs.allTextContents(), ['对话', '员工', '群'])
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await tabs.nth(1).getAttribute('aria-pressed'), 'true')
+    assert.ok(await tabs.nth(1).evaluate((button) => button === button.ownerDocument.activeElement))
+    await page.keyboard.press('End')
+    const groupTypes = page.locator('[data-directory-types="group"]')
+    await groupTypes.getByRole('button').nth(2).waitFor()
+    assert.deepEqual(await groupTypes.getByRole('button').allTextContents(), ['对话', '员工', '群'])
+    assert.ok(
+      await groupTypes
+        .getByRole('button')
+        .nth(2)
+        .evaluate((button) => button === button.ownerDocument.activeElement),
+    )
+    await page.keyboard.press('Home')
+    await tabs.nth(0).waitFor()
+    assert.equal(await tabs.nth(0).getAttribute('aria-pressed'), 'true')
+    assert.ok(await tabs.nth(0).evaluate((button) => button === button.ownerDocument.activeElement))
+    assert.equal(
+      new URLSearchParams(new URL(page.url()).hash.slice(1)).get('conversation'),
+      item.id,
+    )
+    await page.keyboard.press('ArrowLeft')
+    await groupTypes.getByRole('button', { name: '群', exact: true }).waitFor()
+    await page.keyboard.press('ArrowLeft')
+    const employees = types.getByRole('button', { name: '员工', exact: true })
+    await until(
+      () => employees.evaluate((button) => button === button.ownerDocument.activeElement),
+      Boolean,
+      'return from groups to the employee directory on the original conversation',
+    )
+    assert.equal(await employees.getAttribute('aria-pressed'), 'true')
+    assert.equal(new URL(page.url()).hash, '#conversation=' + item.id)
   },
 )

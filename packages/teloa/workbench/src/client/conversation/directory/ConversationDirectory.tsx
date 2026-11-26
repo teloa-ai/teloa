@@ -21,7 +21,8 @@ import { useKeyboard, useKeyboardTarget } from '../../shortcuts/use-shortcuts.ts
 import { RequestStatus, useBusinessRead } from '../../business/read.tsx'
 import { conversationHeaderCopy } from '../../conversation-header-copy.ts'
 import { EmployeeAvatar } from '../../EmployeeAvatar.tsx'
-import { groupLink } from '../../groups/route.ts'
+import { DirectoryTypeButtons } from './DirectoryTypeButtons.tsx'
+import { directoryVisit, rememberDirectoryType, visitDirectoryType } from './type-navigation.ts'
 import css from './WorkDirectory.module.css'
 import folder from './DialogueDirectory.module.css'
 import directory from '../../DirectoryPane.module.css'
@@ -273,19 +274,6 @@ export function ConversationDirectory({
           )}
         </label>
         <DirectoryFilterPopover
-          label={t('workDirectory.management.title')}
-          icon={<ListFilter size={16} />}
-          closeOnSelect
-          panelClassName={css.createPanel}
-        >
-          <button type="button" aria-pressed={!archived} onClick={() => showArchived(false)}>
-            {t('workDirectory.tab.active')}
-          </button>
-          <button type="button" aria-pressed={archived} onClick={() => showArchived(true)}>
-            {t('workDirectory.tab.archived')}
-          </button>
-        </DirectoryFilterPopover>
-        <DirectoryFilterPopover
           label={t('conversationDirectory.new')}
           icon={<Plus size={18} />}
           closeOnSelect
@@ -326,33 +314,35 @@ export function ConversationDirectory({
             {t('folders.create')}
           </button>
         </DirectoryFilterPopover>
+        <DirectoryFilterPopover
+          label={t('workDirectory.management.title')}
+          icon={<ListFilter size={16} />}
+          closeOnSelect
+          panelClassName={css.createPanel}
+        >
+          <button type="button" aria-pressed={!archived} onClick={() => showArchived(false)}>
+            {t('workDirectory.tab.active')}
+          </button>
+          <button type="button" aria-pressed={archived} onClick={() => showArchived(true)}>
+            {t('workDirectory.tab.archived')}
+          </button>
+        </DirectoryFilterPopover>
       </div>
       {employeeChat.error && <p role="alert">{t('employeeDialogue.unavailable')}</p>}
-      <div className={folder.types} role="group" aria-label={t('shell.conversationDirectory')}>
-        <button
-          type="button"
-          aria-pressed={kind === 'assistant'}
-          onClick={() => setKind('assistant')}
-        >
-          {t('conversationDirectory.chats')}
-        </button>
-        <button
-          type="button"
-          aria-pressed={kind === 'employee'}
-          onClick={() => setKind('employee')}
-        >
-          {t('business.scope.stat.staff')}
-        </button>
-        <button
-          type="button"
-          aria-pressed={false}
-          onClick={() => {
-            location.hash = groupLink()
-          }}
-        >
-          {t('conversationDirectory.groups')}
-        </button>
-      </div>
+      <DirectoryTypeButtons
+        active={kind}
+        focusOnMount={directoryVisit(session)?.keyboard === true}
+        choose={(type, keyboard) => {
+          const visit = { session, conversation: selected ?? null, keyboard, type }
+          if (type === 'group') {
+            rememberDirectoryType({ ...visit, type: kind })
+            visitDirectoryType(visit)
+          } else {
+            rememberDirectoryType(visit)
+            setKind(type)
+          }
+        }}
+      />
       <div className={css.directoryScroll}>
         {!ready || (!page && !error) ? (
           <p role="status">{t('workDirectory.syncing')}</p>

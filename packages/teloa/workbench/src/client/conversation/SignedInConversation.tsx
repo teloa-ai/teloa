@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ConversationOptions } from '../diagnostics/ConversationOptions.tsx'
 import type { DeploymentSession, DialogueEmployee } from '@teloa/protocol'
+import { directoryVisit } from './directory/type-navigation.ts'
 import { ConversationDirectory } from './directory/ConversationDirectory.tsx'
 import { OverviewEntry, useOverviewRoom } from './overview/OverviewEntry.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -96,10 +97,20 @@ export default function SignedInConversation({
     chat.workRevision,
   )
   const actor = chat.place.data?.employee
-  const [kind, setKind] = useState<'assistant' | 'employee'>('assistant')
+  const [kind, setKind] = useState<'assistant' | 'employee'>(() =>
+    directoryVisit(owner.sessionId)?.type === 'employee' ? 'employee' : 'assistant',
+  )
   useEffect(() => {
-    if (chat.place.data) setKind(actor ? 'employee' : 'assistant')
-  }, [chat.id, actor?.id, Boolean(chat.place.data)])
+    if (!chat.place.data) return
+    const visit = directoryVisit(owner.sessionId)
+    setKind(
+      visit && visit.conversation === chat.id && visit.type !== 'group'
+        ? visit.type
+        : actor
+          ? 'employee'
+          : 'assistant',
+    )
+  }, [chat.id, owner.sessionId, actor?.id, Boolean(chat.place.data)])
   useEffect(() => {
     employeeChanged(actor)
     return () => employeeChanged(undefined)
