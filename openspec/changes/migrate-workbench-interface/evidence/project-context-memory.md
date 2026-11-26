@@ -1,5 +1,7 @@
 # T02 在项目上下文中查阅已保存记忆
 
+跨项目分享、接收方核对新版和逐人查据的后续验收见[分享一版项目记忆](project-memory-sharing.md)。
+
 原入口取自 `61192a3b` 的 `ProjectWorkspace.tsx` 和 `ProjectContextPanel.tsx`。独立工作台从同一书本入口进入，正文与版号取自平台的项目记忆接口。以下采用相同的中文、浅色、项目名和虚构内容，截图范围是展开的一条记忆。[T02 迁移要求](../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t02) · [记忆条目](../../../../packages/teloa/workbench/src/client/memory/MemoryEntry.tsx)
 
 | 视口            | 原工作台                                                         | 独立工作台                                                            |

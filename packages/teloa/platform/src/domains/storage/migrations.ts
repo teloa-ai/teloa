@@ -1070,6 +1070,15 @@ const migrations = [
      ADD COLUMN announcement text NOT NULL DEFAULT '' CHECK (char_length(announcement) <= 4000);`,
   `ALTER TABLE conversation_messages ADD COLUMN working_files text[]
      CHECK (working_files IS NULL OR (role='assistant' AND execution_id IS NOT NULL AND cardinality(working_files)>0));`,
+  `CREATE TABLE project_memory_shares (
+     id uuid PRIMARY KEY, position bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
+     entry_id uuid NOT NULL, version integer NOT NULL, target_id uuid NOT NULL REFERENCES projects,
+     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(), revoked_at timestamptz,
+     FOREIGN KEY (entry_id,version) REFERENCES memory_versions(entry_id,version)
+   );
+   CREATE UNIQUE INDEX project_memory_active_target ON project_memory_shares(entry_id,target_id) WHERE revoked_at IS NULL;
+   CREATE INDEX project_memory_incoming ON project_memory_shares(target_id,position DESC);
+   CREATE INDEX project_memory_outgoing ON project_memory_shares(entry_id,position DESC);`,
 ]
 
 export const businessSchemaVersion = migrations.length

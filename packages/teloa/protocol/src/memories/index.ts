@@ -90,3 +90,33 @@ export type MemoryVersion = {
   origin: 'owner' | 'extracted'
   updatedAt: string
 }
+
+export const shareProjectMemory = z.strictObject({
+  requestId: z.uuid(),
+  targetProjectId: z.uuid(),
+  version: z.int().positive(),
+})
+export const changeProjectMemoryShare = z.discriminatedUnion('action', [
+  z.strictObject({
+    requestId: z.uuid(),
+    action: z.literal('adopt'),
+    expectedVersion: z.int().positive(),
+    version: z.int().positive(),
+  }),
+  z.strictObject({
+    requestId: z.uuid(),
+    action: z.literal('withdraw'),
+    expectedVersion: z.int().positive(),
+  }),
+])
+export type ShareProjectMemory = z.infer<typeof shareProjectMemory>
+export type ChangeProjectMemoryShare = z.infer<typeof changeProjectMemoryShare>
+export type ProjectMemoryShare = {
+  id: string
+  direction: 'outgoing' | 'incoming'
+  relatedProject: { id: string; title: string } | null
+  status: 'active' | 'withdrawn' | 'unavailable'
+  version: number
+  latestVersion: number | null
+  entry: MemoryVersion | null
+}

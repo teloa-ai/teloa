@@ -1,6 +1,14 @@
 import type { Context } from 'cordis'
 import type { KeyObject } from 'node:crypto'
-import { changeMemory, createMemory, memoryScope, memorySource, memoryId } from '@teloa/protocol'
+import {
+  changeMemory,
+  changeProjectMemoryShare,
+  createMemory,
+  memoryScope,
+  memorySource,
+  memoryId,
+  shareProjectMemory,
+} from '@teloa/protocol'
 import {
   canonicalJson,
   conversationContextInput,
@@ -52,6 +60,55 @@ export const memoriesPlugin = {
     const root = '/api/memories/:kind/:subject',
       item = root + '/:entry',
       version = item + '/versions/:version'
+    const shares = '/api/projects/:project/memory-shares'
+    ctx.http.route(ctx, 'GET', shares, async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      const after = url.searchParams.get('after')
+      return ctx.database.transaction((c) =>
+        store.projectShares.list(
+          c,
+          owner,
+          idOf(params.project!),
+          viewerOf(url),
+          after === null ? null : idOf(after),
+        ),
+      )
+    })
+    ctx.http.route(
+      ctx,
+      'POST',
+      '/api/memories/project/:project/:entry/shares',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        if (viewerOf(url) !== null) throw new HttpError(403, 'memory_owner_required')
+        const input = shareProjectMemory.safeParse(await jsonBody(request))
+        if (!input.success) throw new HttpError(422, 'invalid_memory_share')
+        return ctx.database.transaction((c) =>
+          store.projectShares.create(
+            c,
+            owner,
+            idOf(params.project!),
+            idOf(params.entry!),
+            input.data,
+          ),
+        )
+      },
+    )
+    ctx.http.route(ctx, 'POST', shares + '/:share/changes', async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      if (viewerOf(url) !== null) throw new HttpError(403, 'memory_owner_required')
+      const input = changeProjectMemoryShare.safeParse(await jsonBody(request))
+      if (!input.success) throw new HttpError(422, 'invalid_memory_share')
+      return ctx.database.transaction((c) =>
+        store.projectShares.change(
+          c,
+          owner,
+          idOf(params.project!),
+          idOf(params.share!),
+          input.data,
+        ),
+      )
+    })
     ctx.http.route(
       ctx,
       'GET',

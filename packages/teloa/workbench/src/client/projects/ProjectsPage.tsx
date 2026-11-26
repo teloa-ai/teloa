@@ -111,6 +111,7 @@ export default function ProjectsPage({
               refresh={refresh}
             >
               <MemoryPanel
+                key={project.id}
                 owner={owner}
                 onSessionRefresh={onSessionRefresh}
                 scope={{ kind: 'project', id: project.id }}

@@ -12,6 +12,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import type { TeamScope } from '../teams/index.ts'
+import { ProjectMemoryShares } from './project-shares.ts'
 import {
   subjectId,
   scopeReader,
@@ -28,7 +29,10 @@ const projection =
   'e.id,e.contributor_id AS contributor,v.version,v.title,v.body,v.evidence,v.origin,v.created_at AS "updatedAt"'
 const from = 'memory_entries e JOIN memory_versions v ON v.entry_id=e.id'
 export class MemoryStore {
-  constructor(private readonly ctx: Context) {}
+  readonly projectShares: ProjectMemoryShares
+  constructor(private readonly ctx: Context) {
+    this.projectShares = new ProjectMemoryShares(ctx, this)
+  }
   async canReadEvidence(
     c: PoolClient,
     owner: TeamScope,
@@ -304,7 +308,7 @@ export class MemoryStore {
           projection +
           ' FROM ' +
           from +
-          ' WHERE e.id=$1 AND v.version=$2 AND e.workspace_id=$3 AND e.owner_id=$4 AND e.kind=$5 AND e.subject_id=$6 AND NOT e.withdrawn',
+          ' WHERE e.id=$1 AND v.version=$2 AND e.workspace_id=$3 AND e.owner_id=$4 AND e.kind=$5 AND e.subject_id=$6 AND NOT e.withdrawn FOR SHARE OF e',
         [id, version, owner.workspace.id, owner.userId, scope.kind, subjectId(owner, scope)],
       )
     ).rows[0]
@@ -342,7 +346,18 @@ export class MemoryStore {
   }
   async context(c: PoolClient, owner: TeamScope, scope: MemoryScope, actor: string | null) {
     const { items } = await this.list(c, owner, scope, actor, '', null, 8)
-    return items.map(({ id, version, title, body, evidence }) => ({
+    const incoming =
+      scope.kind === 'project' ? await this.projectShares.context(c, owner, scope.id, actor) : []
+    const selected = incoming.length
+      ? [...items, ...incoming]
+          .sort(
+            (a, b) =>
+              new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime() ||
+              a.id.localeCompare(b.id),
+          )
+          .slice(0, 8)
+      : items
+    return selected.map(({ id, version, title, body, evidence }) => ({
       id,
       version,
       title,

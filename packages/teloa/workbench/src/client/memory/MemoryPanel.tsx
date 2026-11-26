@@ -9,6 +9,7 @@ import { useSurfacePress } from '../use-surface-press.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { MemoryEditor, type MemoryReader, type EditDraft } from './MemoryEditor.tsx'
 import { MemoryEntry } from './MemoryEntry.tsx'
+import { ShareMemoryForm } from './ProjectMemoryShares.tsx'
 import projectCss from '../projects/ProjectContextPanel.module.css'
 
 const extractionStatus = {
@@ -60,7 +61,8 @@ export function MemoryPanel({
   }
   const [editor, setEditor] = useState<string | null>(null),
     [inspect, setInspect] = useState<SourceSelection | null>(null),
-    [withdraw, setWithdraw] = useState<string | null>(null)
+    [withdraw, setWithdraw] = useState<string | null>(null),
+    [share, setShare] = useState<{ id: string; version: number } | null>(null)
   const list = useBusinessRead<{ items: MemoryVersion[]; next: string | null }>(
     root + '?' + new URLSearchParams({ q, ...(pages.at(-1) ? { after: pages.at(-1)! } : {}) }),
     revision,
@@ -93,6 +95,9 @@ export function MemoryPanel({
   useEffect(() => {
     if (list.data && withdraw && !withdrawRecord) setWithdraw(null)
   }, [withdraw, list.data, withdrawRecord])
+  useEffect(() => {
+    if (archived) setShare(null)
+  }, [archived])
   return (
     <section
       {...press.surface}
@@ -111,6 +116,17 @@ export function MemoryPanel({
           </button>
         )}
       </header>
+      {share && scope.kind === 'project' && !archived && (
+        <ShareMemoryForm
+          key={share.id + ':' + share.version}
+          entry={share}
+          project={scope.id}
+          session={owner.sessionId}
+          revision={revision}
+          refresh={refresh}
+          close={() => setShare(null)}
+        />
+      )}
       {extraction && (
         <p role="status">
           {t('workspaceModel.extract')} ·{' '}
@@ -158,6 +174,11 @@ export function MemoryPanel({
                   }}
                 >
                   {t('memory.correct')}
+                </button>
+              )}
+              {scope.kind === 'project' && !archived && (
+                <button onClick={() => setShare({ id: entry.id, version: entry.version })}>
+                  {t('project.memory.share')}
                 </button>
               )}
               <button onClick={() => setWithdraw(entry.id)}>{t('memory.withdraw')}</button>
@@ -212,6 +233,14 @@ export function MemoryPanel({
               root={root}
               entry={openRecord}
               revision={revision}
+              share={
+                scope.kind === 'project' && !archived
+                  ? (version) => {
+                      setInspect(null)
+                      setShare({ id: openRecord.id, version })
+                    }
+                  : undefined
+              }
             />
           ) : (
             <RequestStatus error={list.error} />
@@ -256,12 +285,14 @@ function MemorySources({
   selection,
   select,
   revision,
+  share,
 }: {
   root: string
   entry: MemoryVersion
   selection: SourceSelection
   select: (version: number, source: MemorySource | null) => void
   revision: number
+  share?: ((version: number) => void) | undefined
 }) {
   const { t } = useI18n()
   const { version: n, source: pick } = selection
@@ -295,6 +326,7 @@ function MemorySources({
         {version.data.title} · v{n}
       </h3>
       <p>{version.data.body}</p>
+      {share && <button onClick={() => share(n)}>{t('project.memory.share')}</button>}
       {n > 1 && (
         <button onClick={() => select(n - 1, null)}>{t('roleMemory.edit.previous')}</button>
       )}

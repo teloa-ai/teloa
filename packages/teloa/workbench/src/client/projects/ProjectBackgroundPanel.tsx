@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { ProjectBackground, ProjectDetail } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { ProjectRules } from './ProjectRules.tsx'
+import { ProjectMemoryShares } from '../memory/ProjectMemoryShares.tsx'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -135,7 +136,13 @@ export function ProjectBackgroundPanel({
             {!current ? (
               <RequestStatus error={read.error} />
             ) : (
-              <>
+              <ProjectMemoryShares
+                project={project.id}
+                session={scope}
+                revision={revision}
+                refresh={refresh}
+                archived={archived}
+              >
                 {saved !== undefined && (
                   <p role="status">
                     {t('project.context.saved')} · v{saved}
@@ -225,7 +232,7 @@ export function ProjectBackgroundPanel({
                   onEditing={setEditingRule}
                 />
                 {children}
-              </>
+              </ProjectMemoryShares>
             )}
           </div>
         </ContextDrawer>

@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import test from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { until } from './compose-project.mjs'
+import { protocolFixture } from './protocol-fixture.mjs'
+
+test(
+  'Firefox shares an explicitly selected old project memory and adopts only the edition compared in the receiving project',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    const project = (title) =>
+      f.json('POST', '/api/projects', {
+        requestId: randomUUID(),
+        fields: { title, goal: '核对交付安排', employeeIds: [] },
+      })
+    const origin = await project('来源项目'),
+      target = await project('接收项目')
+    const root = '/api/memories/project/' + origin.id,
+      title = '交付日期'
+    const added = await f.json('POST', root, {
+      requestId: randomUUID(),
+      title,
+      body: '第一版约定周五交付。',
+      evidence: [[{ kind: 'owner' }]],
+    })
+    const revise = (expectedVersion, body) =>
+      f.json('POST', root + '/' + added.id + '/changes', {
+        requestId: randomUUID(),
+        action: 'correct',
+        title,
+        expectedVersion,
+        body,
+      })
+    await revise(1, '第二版约定周四交付。')
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 860 } })
+    page.setDefaultTimeout(15000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const button = (section, name) => section.getByRole('button', { name, exact: true })
+    const open = async (p) => {
+      const drawer = page.getByRole('dialog', { name: '项目上下文', exact: true })
+      if (await drawer.isVisible()) {
+        await page.keyboard.press('Escape')
+        await drawer.waitFor({ state: 'hidden' })
+      }
+      await page.goto(f.base + '/#projects?project=' + p.id)
+      await button(page, '项目上下文').click()
+    }
+    await open(origin)
+    const local = page
+      .getByRole('region', { name: '已保存记忆' })
+      .locator('details')
+      .filter({ hasText: title })
+    await local.locator('summary').press('Enter')
+    await button(local, '查看记忆依据').click()
+    const basis = page.getByRole('dialog', { name: '查看记忆依据' })
+    await button(basis, '查看上一正文版本').click()
+    await basis.getByText('第一版约定周五交付。', { exact: true }).waitFor()
+    await button(basis, '分享').click()
+    const form = page.getByRole('form', { name: '分享' })
+    await form.getByRole('heading', { name: '分享 · 交付日期 · v1' }).waitFor()
+    assert.equal(await button(form, '分享').isDisabled(), true)
+    await form.getByLabel('目标项目').selectOption(target.id)
+    const sharePath = root + '/' + added.id + '/shares'
+    let lost
+    await page.route(
+      (url) => url.pathname === sharePath,
+      async (route) => {
+        const response = await route.fetch()
+        assert.equal(response.status(), 200)
+        lost = await response.json()
+        await route.abort('failed')
+      },
+      { times: 1 },
+    )
+    await button(form, '分享').click()
+    await form.getByRole('alert').waitFor()
+    await button(form, '分享').click()
+    await form.waitFor({ state: 'hidden' })
+    const received = '/api/projects/' + target.id + '/memory-shares'
+    const saved = (await f.json('GET', received)).items
+    assert.deepEqual(
+      saved.map((s) => [s.id, s.version]),
+      [[lost.id, 1]],
+    )
+    await open(target)
+    const shares = page.getByRole('region', { name: '共享记忆' }),
+      details = shares.locator('details').filter({ hasText: title })
+    await details.locator('summary').press('Enter')
+    await details.getByText('第一版约定周五交付。', { exact: true }).waitFor()
+    assert.equal(await details.getByText('第二版约定周四交付。').count(), 0)
+    await button(details, '核对差异').click()
+    const compare = shares.getByRole('region', { name: '核对差异' })
+    await compare.getByText('第二版约定周四交付。', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('region', { name: '已保存记忆' }).count(), 0)
+    if (process.env.TELOA_UI_EVIDENCE) {
+      await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+      for (const [name, width, height] of [
+        ['desktop', 1366, 860],
+        ['narrow', 390, 844],
+      ]) {
+        await page.setViewportSize({ width, height })
+        await compare.screenshot({
+          path: resolve(
+            process.env.TELOA_UI_EVIDENCE,
+            'current-project-memory-share-' + name + '.png',
+          ),
+          animations: 'disabled',
+        })
+        assert.ok(await compare.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+      }
+    }
+    await revise(2, '第三版约定周三交付。')
+    await button(compare, '采用此版本').waitFor({ state: 'hidden' })
+    await until(
+      () => compare.textContent(),
+      (s) => !s.includes('第二版约定周四交付。') && !s.includes('第三版约定周三交付。'),
+      'the superseded comparison is hidden',
+    )
+    await button(compare, '返回').click()
+    await until(
+      () => button(details, '核对差异').evaluate((b) => b === b.ownerDocument.activeElement),
+      Boolean,
+      'keyboard focus returns to the selected share',
+    )
+    await button(details, '核对差异').click()
+    await compare.getByText('第三版约定周三交付。', { exact: true }).waitFor()
+    await button(compare, '采用此版本').click()
+    await details.getByText('第三版约定周三交付。', { exact: true }).waitFor()
+    assert.equal((await f.json('GET', received)).items[0].version, 3)
+    await button(details, '撤销分享').click()
+    await shares.getByText('已撤销分享', { exact: true }).waitFor()
+    assert.equal((await shares.textContent()).includes('第三版约定周三交付。'), false)
+  },
+)

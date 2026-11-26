@@ -159,6 +159,40 @@ export async function sourceText(
 export function unavailable(error: unknown) {
   return error instanceof HttpError && [403, 404, 409].includes(error.status)
 }
+
+async function completeEvidence(
+  evidence: MemorySource[][],
+  check: (source: MemorySource) => Promise<unknown>,
+  requireAll = false,
+) {
+  const visible: MemorySource[][] = []
+  for (const set of evidence) {
+    try {
+      for (const source of set) await check(source)
+      visible.push(set)
+    } catch (e) {
+      if (requireAll || !unavailable(e)) throw e
+    }
+  }
+  return visible
+}
+
+/** Receiving a conclusion never grants the recipient permission to its original evidence. */
+export async function receivedEvidence(
+  ctx: Context,
+  c: PoolClient,
+  owner: TeamScope,
+  origin: string,
+  target: string,
+  recipient: Reader,
+  evidence: MemorySource[][],
+) {
+  return completeEvidence(evidence, (source) => {
+    // A report stays with its original task. Documents can also be shared into the receiving project.
+    const scope = { kind: 'project' as const, id: source.kind === 'report' ? origin : target }
+    return sourceText(ctx, c, owner, scope, recipient, source)
+  })
+}
 /** Omit the whole dependent statement unless one independently sufficient set is still available. */
 export async function visibleEvidence(
   ctx: Context,
@@ -179,18 +213,13 @@ export async function visibleEvidence(
       throw e
     }
   }
-  const visible: MemorySource[][] = []
-  for (const set of evidence) {
-    try {
-      for (const source of set) {
-        await sourceText(ctx, c, owner, scope, author, source)
-        if (viewer && viewer.employee !== author?.employee)
-          await sourceText(ctx, c, owner, scope, viewer, source)
-      }
-      visible.push(set)
-    } catch (e) {
-      if (requireAll || !unavailable(e)) throw e
-    }
-  }
-  return visible
+  return completeEvidence(
+    evidence,
+    async (source) => {
+      await sourceText(ctx, c, owner, scope, author, source)
+      if (viewer && viewer.employee !== author?.employee)
+        await sourceText(ctx, c, owner, scope, viewer, source)
+    },
+    requireAll,
+  )
 }
