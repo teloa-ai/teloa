@@ -528,6 +528,7 @@ export function ConversationPane({
                           {chat.id && chat.place.data && (
                             <HomeComposerContext
                               key={chat.id}
+                              owner={chat.owner}
                               conversation={chat.id}
                               place={chat.place.data}
                               request={chat.placeRequest}

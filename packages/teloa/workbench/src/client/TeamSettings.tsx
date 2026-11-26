@@ -324,7 +324,7 @@ export default function TeamSettings({
           <MarketCategorySettings owner={owner} />
         </Suspense>
       ) : tab === 'locations' ? (
-        <DeviceLocations />
+        <DeviceLocations owner={owner} />
       ) : tab === 'briefings' ? (
         <BriefingSettings owner={owner} onSessionRefresh={onSessionRefresh} />
       ) : tab === 'teloa-local-models' ? (

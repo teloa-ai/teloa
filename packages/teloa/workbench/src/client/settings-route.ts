@@ -37,5 +37,6 @@ const sections = new Set([
 ])
 export function settingsSection(hash: string) {
   const section = new URLSearchParams(hash.split('?')[1]).get('section')
+  if (section === 'teloa-workspaces') return 'locations'
   return section && sections.has(section) ? section : 'general'
 }

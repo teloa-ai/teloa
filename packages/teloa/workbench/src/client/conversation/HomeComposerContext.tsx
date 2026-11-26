@@ -11,13 +11,17 @@ import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import type { PlaceRequest } from './use-place-request.ts'
 import css from './HomeComposerContext.module.css'
+import type { DirectoryOwner } from '../work/directory-data.ts'
+import { useRegisteredProjectFolders } from '../environments/project-folder-state.ts'
 
 export function HomeComposerContext({
+  owner,
   conversation,
   place,
   request,
   changing,
 }: {
+  owner: DirectoryOwner
   conversation: string
   place: ConversationPlace
   request: PlaceRequest
@@ -165,6 +169,8 @@ export function HomeComposerContext({
         >
           <DirectoryPicker
             key={picker}
+            owner={owner}
+            personal={!place.fixed}
             environment={current}
             initial={place.directory}
             busy={changing || request.pending}
@@ -213,17 +219,22 @@ export function HostNotice({ environment }: { environment: EnvironmentChoice }) 
 }
 
 function DirectoryPicker({
+  owner,
+  personal,
   environment,
   initial,
   busy,
   select,
 }: {
+  owner: DirectoryOwner
+  personal: boolean
   environment: EnvironmentChoice
   initial: string | null
   busy: boolean
   select: (path: string | null) => Promise<void>
 }) {
   const { t } = useI18n()
+  const { read: registered } = useRegisteredProjectFolders(owner, personal ? environment.id : null)
   const [path, setPath] = useState(initial ?? ''),
     [input, setInput] = useState(initial ?? ''),
     [pages, setPages] = useState<string[]>([]),
@@ -246,6 +257,27 @@ function DirectoryPicker({
       <p>
         {environment.profile?.name} · {environment.profile?.account}
       </p>
+      {!!registered.data?.folders.length && (
+        <label>
+          {t('workspaceSettings.directoryAria')}
+          <select
+            aria-label={t('workspaceSettings.directoryAria')}
+            disabled={!environment.online}
+            value={registered.data.folders.find((row) => row.path === path)?.id ?? ''}
+            onChange={(e) => {
+              const folder = registered.data?.folders.find((row) => row.id === e.target.value)
+              if (folder) open(folder.path)
+            }}
+          >
+            <option value="">{t('place.workspace')}</option>
+            {registered.data.folders.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.title} · {row.path}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault()

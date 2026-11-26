@@ -1,13 +1,16 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Monitor } from 'lucide-react'
 import type { PersonalNodeRegistration } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { PersonalPairing } from './PersonalPairing.tsx'
+import { ProjectFolderSettings } from './ProjectFolderSettings.tsx'
+import type { DirectoryOwner } from '../work/directory-data.ts'
+import { observeWorkbench } from '../feeds/shared-events.ts'
 import css from './WorkspaceSettings.module.css'
 
-export function DeviceLocations() {
+export function DeviceLocations({ owner }: { owner: DirectoryOwner }) {
   const { t } = useI18n()
   const [revision, setRevision] = useState(0)
   const [pairing, setPairing] = useState(false)
@@ -17,9 +20,26 @@ export function DeviceLocations() {
   const { data, error: loadError } = useBusinessRead<{ nodes: PersonalNodeRegistration[] }>(
     '/api/nodes',
     revision,
+    true,
   )
   const personal = data?.nodes.filter((node) => node.teamId === null)
-  const refresh = () => setRevision((value) => value + 1)
+  const refresh = useCallback(() => setRevision((value) => value + 1), [])
+  useEffect(() => {
+    const feed = observeWorkbench(owner, {
+      snapshot: refresh,
+      refresh,
+      clear: refresh,
+      notice(n) {
+        if (
+          n.type === 'reset' ||
+          (n.type === 'change' && n.change.kind === 'nodeAvailabilityChanged')
+        )
+          refresh()
+      },
+    })
+    feed.watch([])
+    return () => feed.close()
+  }, [owner, refresh])
   async function revoke(id: string) {
     setBusy(true)
     setError('')
@@ -114,6 +134,7 @@ export function DeviceLocations() {
           })}
         </ul>
       )}
+      {personal && <ProjectFolderSettings owner={owner} environments={personal} />}
     </section>
   )
 }

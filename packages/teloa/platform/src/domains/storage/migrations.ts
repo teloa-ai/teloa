@@ -1055,6 +1055,15 @@ const migrations = [
      ADD COLUMN assistant_mode_revision integer NOT NULL DEFAULT 0 CHECK (assistant_mode_revision>=0);`,
   `ALTER TABLE workspaces ADD COLUMN private_assistant_default_mode text NOT NULL DEFAULT 'standard' CHECK(private_assistant_default_mode IN ('standard','creator')),
      ADD COLUMN private_assistant_default_revision integer NOT NULL DEFAULT 0 CHECK(private_assistant_default_revision>=0);`,
+  `ALTER TABLE node_bindings ADD COLUMN project_folder_revision integer NOT NULL DEFAULT 0 CHECK(project_folder_revision>=0);
+   CREATE TABLE environment_project_folders(
+     id uuid PRIMARY KEY, environment_id uuid NOT NULL REFERENCES node_bindings(environment_id),
+     path text NOT NULL, path_digest text NOT NULL, title text NOT NULL, position bigint NOT NULL,
+     UNIQUE(environment_id,path_digest));
+   CREATE INDEX environment_project_folder_order ON environment_project_folders(environment_id,position,id);
+   CREATE INDEX conversation_directory_environment ON conversation_directories(environment_id);
+   CREATE TABLE project_folder_requests(environment_id uuid NOT NULL REFERENCES node_bindings(environment_id),
+     request_id uuid NOT NULL, digest text NOT NULL, receipt jsonb NOT NULL, PRIMARY KEY(environment_id,request_id));`,
 ]
 
 export const businessSchemaVersion = migrations.length

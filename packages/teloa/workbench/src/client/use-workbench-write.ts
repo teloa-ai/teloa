@@ -8,6 +8,7 @@ export function useWorkbenchWrite(
     | 'record-conversation'
     | 'conversation-management'
     | 'dialogue-folders'
+    | 'project-folders'
     | 'material-library'
     | 'message-material'
     | 'conversation-task'

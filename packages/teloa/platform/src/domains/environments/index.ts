@@ -17,6 +17,7 @@ import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import { mountWorkingFiles } from './files.ts'
 import { mountLocalModels } from './local-models.ts'
 import { mountAssistantPresets } from './assistant-presets.ts'
+import { mountProjectFolders } from './project-folders.ts'
 import { selection, workspaceTarget, directoryFor } from './selection.ts'
 export {
   selection,
@@ -186,6 +187,21 @@ export class ConversationPlaces {
         kind: 'conversationPlaceChanged',
         conversationId: conversation,
       })
+      if (
+        change.kind === 'directory' &&
+        !stored.fixed &&
+        (
+          await client.query(
+            'SELECT 1 FROM environment_project_folders WHERE environment_id=$1 LIMIT 1',
+            [change.environmentId],
+          )
+        ).rowCount
+      ) {
+        await appendWorkbenchChange(client, owner.workspace.id, {
+          kind: 'projectFoldersChanged',
+          environmentId: change.environmentId,
+        })
+      }
       return { revision }
     })
   }
@@ -222,6 +238,7 @@ export const environmentsPlugin = {
     mountWorkingFiles(ctx)
     mountLocalModels(ctx)
     mountAssistantPresets(ctx)
+    mountProjectFolders(ctx)
     ctx.http.route(
       ctx,
       'GET',

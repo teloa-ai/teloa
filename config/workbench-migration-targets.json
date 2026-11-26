@@ -344,6 +344,7 @@
   ],
   "S05": [
     "environments/DeviceLocations.tsx",
+    "environments/ProjectFolderSettings.tsx",
     "environments/PersonalPairing.tsx",
     "conversation/HomeComposerContext.tsx",
     "conditional-settings/RuntimeConnectionSettings.tsx",

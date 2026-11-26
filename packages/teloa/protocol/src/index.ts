@@ -126,6 +126,7 @@ export type {
 } from './workbench/background.ts'
 export { workbenchSubscriptionId, workbenchSubscriptionInput } from './workbench/feed.ts'
 export * from './workbench/environments.ts'
+export * from './workbench/project-folders.ts'
 export type {
   VisibleMessage,
   ConversationFile,
