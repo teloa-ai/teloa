@@ -21,6 +21,7 @@ import {
 import { modelAttempt } from '@teloa/protocol/node'
 import { measuredUsage } from './model-attempts.ts'
 import { checklistTools } from './execution-team.ts'
+import { helperTool } from './execution-helpers.ts'
 
 export interface DshOptions {
   home: string
@@ -111,6 +112,7 @@ async function runDshTurn(
 ) {
   turn.signal.throwIfAborted()
   const creator = turn.assistantMode === 'creator'
+  const sumAttempts = Boolean(turn.onUsage && (creator || turn.onExecutionTeam))
   if (creator && (!creatorPatch || question)) throw Error('creator_mode_unavailable')
   const workspace = await realpath(turn.workspace ?? options.workspace).catch(() => null)
   if (!workspace || (turn.workspace && workspace !== turn.workspace))
@@ -225,7 +227,8 @@ async function runDshTurn(
                     name: '@deepseek-ai/dsh-experimental-agent-team',
                     config: {
                       maxMembers: 8,
-                      maxTasks: 256,
+                      // DSH counts the entire native session. The adapter admits up to 256 items per Teloa execution.
+                      maxTasks: Number.MAX_SAFE_INTEGER,
                       maxMessageBytes: 65536,
                       disposalTimeoutMs: 5000,
                     },
@@ -240,7 +243,9 @@ async function runDshTurn(
                 ...(creator ? { creatorMode: true } : {}),
                 allowedTools: [
                   ...(options.allowedTools ?? []),
-                  ...(turn.onExecutionTeam && !question && !creator ? checklistTools : []),
+                  ...(turn.onExecutionTeam && !question && !creator
+                    ? [...checklistTools, helperTool]
+                    : []),
                   ...nativeTools,
                   ...(creator ? ['cordis_inspect_list', 'cordis_inspect_query', 'skill'] : []),
                   ...(scopedFileReads ? ['read', 'read_image'] : []),
@@ -252,9 +257,7 @@ async function runDshTurn(
                 ...(scopedFileReads ? { sharedReadPaths: scopedFileReads } : {}),
                 ...(turn.onProducedFile && !question ? { reportWorkingFiles: true } : {}),
                 ...(turn.onExecutionTeam && !question ? { reportExecutionTeam: true } : {}),
-                ...(turn.onModelAttempt || (creator && turn.onUsage)
-                  ? { modelAttempts: true }
-                  : {}),
+                ...(turn.onModelAttempt || sumAttempts ? { modelAttempts: true } : {}),
                 ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
                 ...(turn.recordChanges ? { recordChanges: true } : {}),
                 ...(turn.recordEntry ? { recordEntry: true } : {}),
@@ -329,6 +332,7 @@ async function runDshTurn(
       reportedError = false
     let sawStep = false,
       completeUsage = true
+    let outputExhausted = false
     const used: TurnUsage = { input: 0, output: 0 }
     function addUsage(measurement: TurnUsage | null) {
       sawStep = true
@@ -372,12 +376,16 @@ async function runDshTurn(
               if (part.sessionId === root) turn.onText(part.text, part.reset)
             waiting.length = 0
           } else if (value.type === 'status' && value.phase === 'step_end') {
-            addUsage(measuredUsage(value.usage))
+            if (!sumAttempts) addUsage(measuredUsage(value.usage))
           } else if (value.type === 'final' && typeof value.text === 'string')
             finalText = value.text
           else if (value.type === 'error') reportedError = true
         }),
         lines(child.stdio[3] as Readable, (value) => {
+          if (value.modelLimit === 'output' && turn.maxOutputTokens) {
+            outputExhausted = true
+            return
+          }
           if ('executionTeam' in value) {
             if (!turn.onExecutionTeam || typeof value.sessionId !== 'string')
               throw Error('Invalid DSH execution team observation')
@@ -403,7 +411,7 @@ async function runDshTurn(
           }
           if ('attempt' in value) {
             const attempt = modelAttempt.parse(value.attempt)
-            if (creator && attempt.phase === 'finished') addUsage(attempt.usage)
+            if (sumAttempts && attempt.phase === 'finished') addUsage(attempt.usage)
             turn.onModelAttempt?.(attempt)
             return
           }
@@ -422,6 +430,7 @@ async function runDshTurn(
       ])
       if (sawStep && completeUsage) turn.onUsage?.(used)
       turn.signal.throwIfAborted()
+      if (outputExhausted) throw Error('model_output_limit')
       if (status[0] !== 0 || reportedError || !root || finalText === undefined)
         throw new Error(
           sawStderr

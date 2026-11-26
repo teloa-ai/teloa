@@ -24,3 +24,11 @@
 从助手回复交办的报告在实际 Temporal Worker 上办理，任务的「执行过程」可以展开该次报告的分工。对话入口拒绝读取这次后台执行。六个测试文件共 9/9 通过，耗时 59.5 秒，取消和跳过均为零。本轮真实 DSH 覆盖清单创建、认领和完成，临时执行助手的实际启动、用量归集与收尾单独验收。[后台报告](../../../../tests/community/assistant-report.test.mjs) · [正式范围](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md#本次执行的临时队友)
 
 截图复核发现弹层会透出背后的对话文字。弹层现在沿用工作台菜单的挂载位置和主题表面，桌面与窄屏重新截图，正式员工对话的 Firefox 用例复验通过，耗时 13.9 秒。
+
+## 运行中的临时队友
+
+2026-11-26，员工创建清单后将核对任务交给「样本校对员」。在临时队友等待模型回答期间，Firefox 桌面和窄屏均显示两名成员及实际承担人。队友返回后，状态更新为「空闲」，核对结果交回发起者。同一条回复在团队 Node 离线后仍可查看。[桌面](skeleton-screens/live-execution-team-desktop.png) · [窄屏](skeleton-screens/live-execution-team-narrow.png) · [工作台操作](../../../../tests/community/execution-team-browser.test.mjs)
+
+另一次使用固定版 DSH 和本地合成模型的验收给发起者读取样本的权限。临时队友只收到分工说明，读回了工作目录中的样本编号。队友的工具清单中没有写文件、Shell、继续招募或修改清单的入口。负责人读回结果并核对完成。两者使用同一模型，六次请求合计 30 个输入 Token 和 12 个输出 Token。用尽另一笔输出额度后，模型端点只收到第一条请求。另行在队友等待时停止主执行，模型连接关闭，没有收到后续请求。[固定版 DSH 的模型、用量与停止验收](../../../../tests/community/execution-helper-model.test.mjs)
+
+十个测试文件覆盖执行小组、参数和事件传输、请求退避、任务额度、私人侧聊、创造模式与报告，18/18 通过，耗时 108.3 秒，取消和跳过均为零。

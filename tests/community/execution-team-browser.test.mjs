@@ -24,22 +24,33 @@ test(
       const body = []
       for await (const chunk of req) body.push(chunk)
       const input = JSON.parse(Buffer.concat(body))
-      requests += 1
-      if (requests === 2) {
+      const ordinal = ++requests
+      if (ordinal === 3) {
         checked.resolve()
         await finish.promise
       }
       answer(
         res,
         input.model,
-        requests === 1
+        ordinal === 1
           ? {
               tool: 'team_task_create',
               args: { subject: '核对两份公开样本', description: '比较样本编号与登记日期。' },
             }
-          : requests === 2
-            ? '样本核对已记录。'
-            : '新消息已收到。',
+          : ordinal === 2
+            ? {
+                tool: 'spawn_teammate',
+                args: {
+                  name: '样本校对员',
+                  task_id: 'task-1',
+                  prompt: '对照本次交代的两个公开编号。',
+                },
+              }
+            : ordinal === 3
+              ? '两个编号已核对。'
+              : ordinal === 4
+                ? '样本核对已记录。'
+                : '新消息已收到。',
       )
     })
     model.listen(0, '127.0.0.1')
@@ -91,6 +102,9 @@ test(
     await page.keyboard.press('Enter')
     await panel.getByText('核对两份公开样本', { exact: true }).waitFor()
     await panel.getByRole('heading', { name: /分工清单/ }).waitFor()
+    const member = panel.getByRole('button', { name: /样本校对员/ })
+    await member.getByText('运行中').waitFor()
+    assert.ok(await member.isDisabled())
     assert.ok(
       await panel.evaluate(
         (element) =>
@@ -123,10 +137,11 @@ test(
     await page.setViewportSize({ width: 1366, height: 900 })
     finish.resolve()
     await page.getByText('样本核对已记录。', { exact: true }).waitFor()
+    await member.getByText('空闲').waitFor()
     await panel.getByRole('button', { name: '回到主聊继续交办' }).click()
     await panel.waitFor({ state: 'hidden' })
     assert.ok(await editor.evaluate((element) => element === element.ownerDocument.activeElement))
-    assert.equal(requests, 2)
+    assert.equal(requests, 4)
     await editor.fill('再问一件独立的事。')
     await page.getByRole('button', { name: '发送消息' }).click()
     await page.getByText('新消息已收到。', { exact: true }).waitFor()

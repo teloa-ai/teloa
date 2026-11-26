@@ -3,6 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-experimental-agent-team'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ExecutionTeamSnapshot } from '@teloa/protocol'
+import { mountExecutionHelpers } from './execution-helpers.ts'
 
 export const checklistTools = ['team_task_create', 'team_task_list', 'team_task_update']
 const textOutput = {
@@ -17,28 +18,31 @@ export function observeExecutionTeam(
 ) {
   const members = new Map<string, string>()
   const tasks = new Map<string, string>()
+  const assistants = new Map<string, ExecutionTeamSnapshot['members'][number]>()
+  const assigned = new Map<string, string>()
+  let creating = 0
   let root: Agent | undefined
   let last: string | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
-  function publish() {
-    clearTimeout(timer)
-    timer = undefined
-    if (!root) return
+  function currentView(root: Agent): ExecutionTeamSnapshot {
     const roster = ctx.agentTeams.listMembers(root).flatMap((member) => {
       const id = member.role === 'lead' ? 'lead' : members.get(member.id)
       return id ? [{ id, name: member.name, status: member.status }] : []
     })
+    roster.push(...assistants.values())
     const names = new Set(roster.map((member) => member.name))
     const board = ctx.agentTeams.listTasks(root).flatMap((task) => {
       const id = tasks.get(task.id)
       if (!id || task.status === 'deleted') return []
+      const owner =
+        task.ownerName === 'lead' ? (assigned.get(task.id) ?? task.ownerName) : task.ownerName
       return [
         {
           id,
           subject: task.subject,
           description: task.description,
           status: task.status,
-          ...(task.ownerName && names.has(task.ownerName) ? { ownerName: task.ownerName } : {}),
+          ...(owner && names.has(owner) ? { ownerName: owner } : {}),
           ready: task.ready,
           blockedBy: task.blockedBy.flatMap((blocker) => tasks.get(blocker) ?? []),
           writeScopes: task.writeScopes.slice(0, 32).map((scope) => scope.slice(0, 512)),
@@ -52,7 +56,19 @@ export function observeExecutionTeam(
         },
       ]
     })
-    const view = { members: roster, tasks: board }
+    return { members: roster, tasks: board }
+  }
+  function publish() {
+    clearTimeout(timer)
+    timer = undefined
+    if (!root) return
+    let view: ExecutionTeamSnapshot
+    try {
+      view = currentView(root)
+    } catch {
+      // A damaged or disposed native projection cannot invalidate an ordinary conversation reply.
+      return
+    }
     const encoded = JSON.stringify(view)
     if (encoded !== last) {
       last = encoded
@@ -83,6 +99,9 @@ export function observeExecutionTeam(
     }
   })
   ctx.on('agent/status', ({ agent }) => {
+    const helper = assistants.get(agent.id)
+    if (helper && helper.status !== 'failed' && agent.status === 'running')
+      helper.status = 'running'
     if (agent === root && agent.status !== 'running') publish()
     else if (agent === root || members.has(agent.id)) schedule()
   })
@@ -92,6 +111,28 @@ export function observeExecutionTeam(
     if (!root || root !== agent) throw Error('execution_team_unavailable')
     return root
   }
+  mountExecutionHelpers(ctx, {
+    lead,
+    publish,
+    admit(native, name) {
+      if (members.size >= 8 || [...assistants.values()].some((member) => member.name === name))
+        throw Error('execution_helper_unavailable')
+      const member = { id: 'member-' + (members.size + 1), name, status: 'provisioning' as const }
+      members.set(native, member.id)
+      assistants.set(native, member)
+      return member
+    },
+    async assign(parent, id, member) {
+      const task = ctx.agentTeams.listTasks(parent).find((task) => tasks.get(task.id) === id)
+      if (!task || task.status !== 'pending') throw Error('execution_task_unavailable')
+      await ctx.agentTeams.updateTask(parent, {
+        taskId: task.id,
+        expectedRevision: task.revision,
+        action: 'claim',
+      })
+      assigned.set(task.id, member.name)
+    },
+  })
   function workItem(task: ReturnType<typeof ctx.agentTeams.getTask>) {
     return {
       id: tasks.get(task.id),
@@ -111,8 +152,16 @@ export function observeExecutionTeam(
         description: { type: 'string', required: true },
       },
       output: textOutput,
-      execute: async (args, execution) =>
-        JSON.stringify(workItem(await ctx.agentTeams.createTask(lead(execution.agent), args))),
+      async execute(args, execution) {
+        const parent = lead(execution.agent)
+        if (tasks.size + creating >= 256) throw Error('execution_checklist_full')
+        creating++
+        try {
+          return JSON.stringify(workItem(await ctx.agentTeams.createTask(parent, args)))
+        } finally {
+          creating--
+        }
+      },
     }),
   )
   ctx.tools.register(
@@ -152,6 +201,7 @@ export function observeExecutionTeam(
           expectedRevision: args.expected_revision,
           action: args.action,
         })
+        if (args.action === 'release') assigned.delete(item.id)
         return JSON.stringify(workItem(updated))
       },
     }),

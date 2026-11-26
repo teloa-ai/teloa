@@ -39,10 +39,32 @@ function failureStatus(code: string): Finished['status'] {
   }
 }
 /** Observe the provider stream once per actual request, including DSH's own retries and tool follow-ups. */
-export function observeModelAttempts(ctx: Context, emit: (fact: ModelAttempt) => void) {
+export function observeModelAttempts(
+  ctx: Context,
+  emit: (fact: ModelAttempt) => void,
+  outputBudget?: { remaining: number; exhausted: () => void },
+) {
   let ordinal = 0
-  const failedByProvider = new Map<string, string>()
+  const failures = new Map<string, string>()
+  function exhausted(): never {
+    outputBudget?.exhausted()
+    throw Error('model_output_limit')
+  }
+  if (outputBudget)
+    ctx.on('agent/request', async (_request, next) => {
+      const route = await next()
+      if (outputBudget.remaining < 1) exhausted()
+      return {
+        ...route,
+        maxTokens: Math.min(outputBudget.remaining, route.maxTokens ?? outputBudget.remaining),
+      }
+    })
   ctx.on('llm/stream', async function* (options, next) {
+    const reservation = options.maxTokens ?? 0
+    if (outputBudget) {
+      if (reservation < 1 || reservation > outputBudget.remaining) exhausted()
+      outputBudget.remaining -= reservation
+    }
     const attemptId = randomUUID(),
       provider = options.provider,
       now = () => new Date().toISOString()
@@ -82,17 +104,23 @@ export function observeModelAttempts(ctx: Context, emit: (fact: ModelAttempt) =>
         yield chunk
       }
     } finally {
+      if (outputBudget) {
+        if (usage) outputBudget.remaining += reservation - usage.output
+        else if (status === 'rate-limited' || status === 'configuration-error')
+          outputBudget.remaining += reservation
+      }
       if (status === 'rate-limited' || status === 'service-unavailable')
-        failedByProvider.set(provider, attemptId)
+        failures.set(JSON.stringify([options.sessionId, provider]), attemptId)
       emit({ phase: 'finished', attemptId, at: now(), status, actualModel, usage })
     }
   })
-  ctx.on('session/event', (_session, event) => {
+  ctx.on('session/event', (session, event) => {
     if (String(event.type) !== 'llm/retry') return
     const data = event.data as unknown as { provider: string; delayMs: number }
-    const attemptId = failedByProvider.get(data.provider)
+    const key = JSON.stringify([session.id, data.provider])
+    const attemptId = failures.get(key)
     if (attemptId) {
-      failedByProvider.delete(data.provider)
+      failures.delete(key)
       emit({
         phase: 'retry-scheduled',
         attemptId,

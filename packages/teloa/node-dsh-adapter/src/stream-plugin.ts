@@ -4,6 +4,7 @@ import { registerMaterialTools } from './material-tools.ts'
 import { registerSkillTool } from './skill-tool.ts'
 import { observeModelAttempts } from './model-attempts.ts'
 import { observeExecutionTeam } from './execution-team.ts'
+import { helperTool } from './execution-helpers.ts'
 import { createWriteStream } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -78,7 +79,7 @@ export function apply(
   }
   const output = createWriteStream('', { fd: 3, autoClose: false })
   if (config.reportExecutionTeam && !config.questionOnly)
-    ctx.inject(['agents', 'agentTeams'], (scope) =>
+    ctx.inject(['agents', 'agentTeams', 'subagents'], (scope) =>
       observeExecutionTeam(scope, (sessionId, view) =>
         output.write(JSON.stringify({ sessionId, executionTeam: view }) + '\n'),
       ),
@@ -100,26 +101,33 @@ export function apply(
     })
   }
   let writable = true
-  if (config.modelAttempts)
-    observeModelAttempts(ctx, (attempt) => output.write(JSON.stringify({ attempt }) + '\n'))
+  if (config.modelAttempts || config.maxOutputTokens)
+    observeModelAttempts(
+      ctx,
+      (attempt) => {
+        if (config.modelAttempts) output.write(JSON.stringify({ attempt }) + '\n')
+      },
+      config.maxOutputTokens
+        ? {
+            remaining: config.maxOutputTokens,
+            exhausted: () => output.write(JSON.stringify({ modelLimit: 'output' }) + '\n'),
+          }
+        : undefined,
+    )
   output.on('error', () => {
     writable = false
   })
   ctx.effect(() => () => {
     output.end()
   })
-  const cap = config.maxOutputTokens
-  if (cap) {
-    ctx.on('agent/request', async (_request, next) => {
-      const route = await next()
-      return { ...route, maxTokens: Math.min(cap, route.maxTokens ?? cap) }
-    })
-  }
   ctx.on('agent/created', ({ agent }) => {
-    agent.ctx.tools.restrict({ allow: config.allowedTools })
-    if (config.creatorMode) {
-      // The preset registers scoped tools as well as ordinary host tools. Apply the Node grant at both interfaces.
-      const allowed = new Set(config.allowedTools)
+    const granted = agent.session.header.parentSession
+      ? config.allowedTools.filter((name) => name !== helperTool && !name.startsWith('team_task_'))
+      : config.allowedTools
+    agent.ctx.tools.restrict({ allow: granted })
+    if (config.creatorMode || config.reportExecutionTeam) {
+      // Native presets can register agent-scoped tools. Check both execution and the model's tool list.
+      const allowed = new Set(granted)
       agent.ctx.tools.guard((execution) =>
         allowed.has(execution.name) ? undefined : 'tool_not_enabled',
       )
