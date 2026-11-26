@@ -6,11 +6,35 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { startFixtureDatabase } from './database-fixture.mjs'
+import { until } from './compose-project.mjs'
 import { firefox } from 'playwright'
 import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity, controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
+
+function findSharedStream(tabs, active, previous) {
+  return until(
+    async () => {
+      const open = await Promise.all(
+        tabs.map((tab) => tab.evaluate(() => globalThis.workbenchStreams())),
+      )
+      const ids = open.flat()
+      const [id] = ids
+      if (
+        ids.length !== 1 ||
+        id === previous ||
+        active.size !== 1 ||
+        active.values().next().value !== id
+      )
+        return null
+      return { id, tab: tabs[open.findIndex((ids) => ids.includes(id))] }
+    },
+    Boolean,
+    'one browser and server stream for the current subscription',
+    15_000,
+  )
+}
 
 test(
   'six Firefox workbench tabs share SSE, show real provisional events and keep confirmed history after Node disconnects',
@@ -43,11 +67,11 @@ test(
     })
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
-    const active = new Set(),
+    const active = new Map(),
       streams = []
     server = createServer((req, res) => {
       if (req.url?.startsWith('/workbench/events?')) {
-        active.add(res)
+        active.set(res, new URL(req.url, 'http://localhost').searchParams.get('subscription'))
         streams.push(req.url)
         res.on('close', () => active.delete(res))
       }
@@ -74,8 +98,20 @@ test(
           super.close()
         }
       }
-      globalThis.ownsWorkbenchStream = () =>
-        [...sources].some((source) => source.readyState === NativeSource.OPEN)
+      globalThis.workbenchStreams = () =>
+        [...sources]
+          .filter((source) => source.readyState === NativeSource.OPEN)
+          .map((source) => new URL(source.url).searchParams.get('subscription'))
+      globalThis.workbenchPresence = 0
+      const post = globalThis.BroadcastChannel.prototype.postMessage
+      globalThis.BroadcastChannel.prototype.postMessage = function (message) {
+        if (this.name.startsWith('teloa-workbench:')) {
+          if (message.kind === 'hello' || message.kind === 'presence')
+            globalThis.workbenchPresence++
+          if (message.kind === 'leaving' && globalThis.dropWorkbenchDeparture) return
+        }
+        return post.call(this, message)
+      }
     })
     const errors = []
     context.on('page', (page) => page.on('pageerror', (err) => errors.push(err.message)))
@@ -89,6 +125,23 @@ test(
     await page.getByRole('button', { name: '设置登录密码' }).click()
     const input = page.locator('[data-composer-input]')
     await input.waitFor()
+    const first = await findSharedStream([page], active)
+    const announcedWhileAway = await page.evaluate(() => {
+      globalThis.dispatchEvent(new globalThis.PageTransitionEvent('pagehide', { persisted: true }))
+      const prior = globalThis.workbenchPresence
+      globalThis.document.dispatchEvent(new globalThis.Event('visibilitychange'))
+      return globalThis.workbenchPresence - prior
+    })
+    assert.equal(announcedWhileAway, 0, 'a suspended page must not announce itself for election')
+    await until(
+      () => active.size,
+      (count) => count === 0,
+      'release of the suspended page stream',
+    )
+    await page.evaluate(() =>
+      globalThis.dispatchEvent(new globalThis.PageTransitionEvent('pageshow', { persisted: true })),
+    )
+    await findSharedStream([page], active, first.id)
     journal = new NodeJournal(':memory:')
     const result = await context.request.post(base + '/api/nodes', {
       data: { nodeKey: publicIdentity(journal.key) },
@@ -233,22 +286,16 @@ test(
     await page.reload()
     await page.locator('[role=log] strong').getByText('已确认的合成回复').waitFor()
     const tabs = [page, ...peers]
-    let holder
-    for (let i = 0; i < 30 && !holder; i++) {
-      const owners = await Promise.all(
-        tabs.map((tab) => tab.evaluate(() => globalThis.ownsWorkbenchStream())),
-      )
-      if (owners.filter(Boolean).length === 1) holder = tabs[owners.indexOf(true)]
-      else await delay(150)
-    }
-    assert.ok(holder, 'one browser tab must own the shared stream')
-    const beforeTransfer = streams.length
+    const { tab: holder, id: departing } = await findSharedStream(tabs, active)
+    // A browser process can disappear before delivering its last channel message.
+    await holder.evaluate(() => {
+      globalThis.dropWorkbenchDeparture = true
+    })
     await holder.close()
-    for (let i = 0; i < 35 && (streams.length === beforeTransfer || active.size !== 1); i++)
-      await delay(200)
-    assert.ok(
-      streams.length > beforeTransfer && active.size === 1,
-      'a remaining tab must take over the stream',
+    await findSharedStream(
+      tabs.filter((tab) => tab !== holder),
+      active,
+      departing,
     )
     const survivor = [page, ...peers.slice(0, 3)].find((tab) => tab !== holder)
     const former = await context.cookies()

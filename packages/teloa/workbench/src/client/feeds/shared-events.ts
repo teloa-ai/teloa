@@ -35,6 +35,7 @@ export class SharedWorkbenchEvents {
   private timer: ReturnType<typeof setInterval>
   private settle: ReturnType<typeof setTimeout> | undefined
   private closed = false
+  private suspended = false
   private readonly fallback: boolean
   private lastRefresh = 0
   private failures = 0
@@ -53,7 +54,7 @@ export class SharedWorkbenchEvents {
     this.timer = setInterval(() => this.tick(), 1200)
     document.addEventListener('visibilitychange', this.visibility)
     window.addEventListener('pagehide', this.away)
-    window.addEventListener('pageshow', this.visibility)
+    window.addEventListener('pageshow', this.resume)
     this.announce('hello')
     this.plan()
   }
@@ -63,7 +64,8 @@ export class SharedWorkbenchEvents {
     this.plan()
   }
   private broadcast(message: Dispatch) {
-    if (!this.closed) this.channel?.postMessage({ ...message, sender: this.me })
+    if (!this.closed && (!this.suspended || message.kind === 'signed-out'))
+      this.channel?.postMessage({ ...message, sender: this.me })
   }
   private announce(kind: 'hello' | 'presence') {
     this.broadcast({
@@ -74,14 +76,24 @@ export class SharedWorkbenchEvents {
     })
   }
   private visibility = () => {
+    if (this.suspended) return
     this.announce('hello')
     this.plan()
     if (!document.hidden) this.observers.refresh()
   }
   private away = () => {
+    if (this.suspended) return
     this.broadcast({ kind: 'leaving' })
+    this.suspended = true
+    clearTimeout(this.settle)
+    this.settle = undefined
+    this.peers.clear()
     this.abandon()
     this.leader = ''
+  }
+  private resume = () => {
+    this.suspended = false
+    this.visibility()
   }
   private receive(data: Envelope) {
     if (!data || data.sender === this.me || typeof data.sender !== 'string' || this.closed) return
@@ -90,6 +102,7 @@ export class SharedWorkbenchEvents {
       this.close()
       return
     }
+    if (this.suspended) return
     if (data.kind === 'hello' || data.kind === 'presence') {
       if (!Array.isArray(data.topics) || data.topics.length > 64) return
       this.peers.set(data.sender, {
@@ -152,6 +165,7 @@ export class SharedWorkbenchEvents {
     this.observers.notice(notice)
   }
   private tick() {
+    if (this.suspended) return
     const now = Date.now()
     if (this.fallback || this.failures >= 3) {
       if (!document.hidden && now - this.lastRefresh > 3800) {
@@ -165,7 +179,7 @@ export class SharedWorkbenchEvents {
     this.plan()
   }
   private plan() {
-    if (this.closed || this.fallback || this.settle) return
+    if (this.closed || this.suspended || this.fallback || this.settle) return
     this.settle = setTimeout(() => {
       this.settle = undefined
       this.elect()
@@ -202,6 +216,7 @@ export class SharedWorkbenchEvents {
         body: JSON.stringify({ conversations: topics }),
       })
       if (!result.ok) {
+        if (generation !== this.generation || this.closed) return
         if (result.status === 401 || result.status === 403 || result.status === 404)
           this.observers.clear()
         throw new Error('subscription_unavailable')
@@ -274,7 +289,7 @@ export class SharedWorkbenchEvents {
     clearTimeout(this.settle)
     document.removeEventListener('visibilitychange', this.visibility)
     window.removeEventListener('pagehide', this.away)
-    window.removeEventListener('pageshow', this.visibility)
+    window.removeEventListener('pageshow', this.resume)
     this.abandon()
     this.channel?.close()
     this.peers.clear()
