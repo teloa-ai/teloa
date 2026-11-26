@@ -27,3 +27,5 @@ DSH 源码取固定提交中的 `packages/client/ui-theme/src/client`、`locale/
 2026-11-25，从 Vite 构建输入逐个核对页面直接调用翻译服务的固定词条，包括按条件选择的两段文字。首次检查发现 10 处调用使用了词典中缺失的 5 个名称，涉及名册等列表的「加载更多」、自动化目录标题、空任务列表、计划详情中的任务模板和跨团队交接的撤回状态。修正后，构建实际使用的 2,023 个不同固定词条均能在词典中找到。[词条复核](../../../../tests/community/workbench-message-keys.test.mjs)
 
 在 Firefox 中从团队进入计划目录，一级标题显示「自动化」。目录操作、员工档案、跨团队交接和词条复核共 4/4 通过，耗时 56.3 秒。按运行数据拼接的词条继续由对应的页面用例覆盖。[任务与计划目录](../../../../tests/community/work-directory.test.mjs) · [员工档案](../../../../tests/community/employee-activity.test.mjs) · [跨团队交接](../../../../tests/community/team-handoffs-browser.test.mjs)
+
+2026-11-26，`250bbbc9` 的整套回归发现任务详情缺少通用的「状态未知」。移到对话、需要你和任务详情共用的回执组件后，同一个缺失词条藏在空值合并表达式中。扩展检查到这类后备值后，当前构建再次报出了具体位置。补上十种界面的通用文案后，2,184 个不同的固定词条检查通过，简体中文和法语的实际翻译分别为「状态未知」与「État inconnu」。[实际构建与词典核对](../../../../tests/community/workbench-message-keys.test.mjs)

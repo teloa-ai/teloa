@@ -39,6 +39,13 @@ function isWorkbenchTranslator(expression, checker) {
 function literalKeys(argument) {
   if (ts.isStringLiteralLike(argument)) return [argument.text]
   if (ts.isParenthesizedExpression(argument)) return literalKeys(argument.expression)
+  if (
+    ts.isBinaryExpression(argument) &&
+    [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken].includes(
+      argument.operatorToken.kind,
+    )
+  )
+    return [...literalKeys(argument.left), ...literalKeys(argument.right)]
   if (ts.isConditionalExpression(argument))
     return [...literalKeys(argument.whenTrue), ...literalKeys(argument.whenFalse)]
   return []
@@ -63,7 +70,9 @@ test('literal message keys in the shipped workbench resolve in the product catal
     appType: 'custom',
   })
   t.after(() => vite.close())
-  const { MESSAGE_KEYS } = await vite.ssrLoadModule('/' + root + 'i18n/messages.ts')
+  const { MESSAGE_KEYS, translateMessage } = await vite.ssrLoadModule(
+    '/' + root + 'i18n/messages.ts',
+  )
   const known = new Set(MESSAGE_KEYS),
     checked = new Set(),
     missing = []
@@ -92,5 +101,7 @@ test('literal message keys in the shipped workbench resolve in the product catal
     'Expected to inspect the workbench translation binding',
   )
   assert.deepEqual(missing, [])
+  assert.equal(translateMessage('zh-CN', 'status.unknown'), '状态未知')
+  assert.equal(translateMessage('fr', 'status.unknown'), 'État inconnu')
   t.diagnostic(checked.size + ' distinct literal keys checked in the built client')
 })
