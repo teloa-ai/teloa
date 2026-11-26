@@ -40,7 +40,7 @@ test('group file uploads preserve fixed bytes and require a visible message and 
     requestId: randomUUID(),
     expectedRevision,
   })
-  const raw = Buffer.from('时间,现象\n09:00,合成记录\n'),
+  const raw = Buffer.from('时间,现象\n' + '09:00,合成记录\n'.repeat(16000)),
     csv = input('当班记录.csv', 'text/csv', raw)
   assert.equal((await f.api('POST', root, csv, '')).status, 401)
   assert.equal((await f.api('POST', root, { ...csv, mediaType: 'application/pdf' })).status, 422)
@@ -83,13 +83,28 @@ test('group file uploads preserve fixed bytes and require a visible message and 
   assert.deepEqual(sent, again)
   assert.deepEqual((await f.json('GET', a + '/messages')).messages[0].files, [meta])
   const read = (who) => f.api('GET', file + '/content' + (who ? '?asEmployee=' + who : ''))
-  async function checkBytes(who, data) {
-    const r = await read(who)
+  async function checkBytes(download, data) {
+    const r = await download
     assert.equal(r.status, 200)
     assert.equal(r.headers.get('content-digest'), contentDigest(sha256(data)))
     assert.deepEqual(Buffer.from(await r.arrayBuffer()), data)
   }
-  await checkBytes(null, raw)
+  const paused = f.holdNextResponse('GET', file + '/content')
+  try {
+    const download = fetch(f.base + file + '/content', {
+      headers: { cookie: owner },
+      signal: AbortSignal.timeout(12000),
+    })
+    await Promise.all([
+      checkBytes(download, raw),
+      paused.received.then((status) => {
+        assert.equal(status, 200)
+        paused.release()
+      }),
+    ])
+  } finally {
+    paused.release()
+  }
   assert.equal((await read(alice)).status, 404)
   assert.deepEqual((await f.json('GET', a + '/messages?asEmployee=' + alice)).messages[0].files, [])
   const grant = (who, active, expectedRevision) =>
@@ -98,7 +113,7 @@ test('group file uploads preserve fixed bytes and require a visible message and 
   assert.equal((await grant(alice, true, 0)).status, 200)
   assert.deepEqual(await (await grant(alice, true, 0)).json(), { active: true, revision: 1 })
   assert.equal((await grant(alice, false, 0)).status, 409)
-  await checkBytes(alice, raw)
+  await checkBytes(read(alice), raw)
   const change = async (change) =>
     f.json('POST', a + '/changes', {
       change,
@@ -109,7 +124,7 @@ test('group file uploads preserve fixed bytes and require a visible message and 
   assert.equal((await grant(bob, true, 0)).status, 200)
   assert.equal((await read(bob)).status, 404)
   await change({ kind: 'history', enabled: true })
-  await checkBytes(bob, raw)
+  await checkBytes(read(bob), raw)
   await change({ kind: 'member', employeeId: alice, active: false })
   assert.equal((await read(alice)).status, 404)
   await change({ kind: 'member', employeeId: alice, active: true })
@@ -120,7 +135,7 @@ test('group file uploads preserve fixed bytes and require a visible message and 
   )
   assert.equal((await grant(alice, true, 1)).status, 409)
   assert.equal((await grant(alice, true, 2)).status, 200)
-  await checkBytes(alice, raw)
+  await checkBytes(read(alice), raw)
   assert.equal((await f.api('GET', other + '/files/' + reserved.id + '/content')).status, 404)
   assert.equal((await f.api('GET', '/api/files/' + reserved.id)).status, 404)
   const sharp = createRequire(
@@ -153,7 +168,7 @@ test('group file uploads preserve fixed bytes and require a visible message and 
       .status,
     409,
   )
-  await checkBytes(alice, raw)
+  await checkBytes(read(alice), raw)
   assert.deepEqual((await f.json('PUT', memberFiles, { changes: edits })).grants, [
     { active: false, revision: 4 },
     { active: true, revision: 1 },

@@ -12,3 +12,5 @@
 | 本人撤回 CSV，重试撤回及已成功的原发言                 | 双方当前打开都返回 404，消息不再列文件名。原请求仍返回原消息回执，不能引用已撤回文件发新消息。内容目录保留原有字节 |
 
 在同一次联跑中执行 `node --test tests/community/{group-files,discussion-groups,group-reply-drafts}.test.mjs`，4 项通过。已有的资料版本引用、员工任务群消息选段、私人代拟和确认发送也在这次运行内。[附件用例](../../../../tests/community/group-files.test.mjs) · [群历史与任务](../../../../tests/community/discussion-groups.test.mjs) · [私人代拟](../../../../tests/community/group-reply-drafts.test.mjs)
+
+2026-11-26，群附件用例上传 304,014 字节的合成 CSV，暂扣平台的 HTTP 响应，再放行并核对完整文件与 SHA-256。原测试夹具在大文件填满发送缓冲后等不到结束，现可从已确认的响应头放行，保留传输中的流量控制。用 512 KiB 的本机流单独复现并复验，随后把真实附件、权限撤回、项目交办和团队配置历史联跑，5/5 通过，耗时 1 分 16 秒。[大文件用例](../../../../tests/community/group-files.test.mjs) · [两标签页的撤回顺序](../../migrate-workbench-interface/evidence/group-local-files.md#下载期间收到新消息或撤回)

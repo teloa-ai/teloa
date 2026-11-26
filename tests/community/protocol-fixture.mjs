@@ -112,6 +112,16 @@ export async function protocolFixture(
         server.off('request', intercept)
         // A streamed Content-Length response can finish in the browser before end() is called.
         response.cork()
+        void gate.promise.then(() => {
+          if (!response.destroyed) response.uncork()
+        })
+        const writeHead = response.writeHead
+        response.writeHead = function (...args) {
+          const result = writeHead.apply(this, args)
+          // The stream may be waiting for drain before it can reach end().
+          ready.resolve(this.statusCode)
+          return result
+        }
         response.once('close', () => {
           cancelled = !response.writableFinished
         })
@@ -119,10 +129,7 @@ export async function protocolFixture(
         response.end = function (...args) {
           ready.resolve(response.statusCode)
           void gate.promise.then(() => {
-            if (!response.destroyed) {
-              response.uncork()
-              end.apply(response, args)
-            }
+            if (!response.destroyed) end.apply(response, args)
           })
           return response
         }
