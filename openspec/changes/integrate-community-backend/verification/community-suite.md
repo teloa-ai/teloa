@@ -399,3 +399,7 @@ node tests/community/example/release.mjs \
 两项失败都发生在 Firefox 的项目页面。刷新后，有团队筛选的项目目录一度显示「全部团队」。在规则表单点保存，也曾等不到第 1 版回执。同一检出原样串行重试两项均通过，耗时 41.3 秒；首次规则保存的请求时序未留存。
 
 在改动前的工作台延迟团队目录读取；另在新规则保存按钮按下与松开之间触发窗口焦点刷新。这两个用例均复现失败，耗时 31.7 秒。修正后与项目记忆联跑 7/7 通过，耗时 118.5 秒。用例核对列表读取期间的所选编号，以及保存后实际返回的第 1 版。[项目筛选](../../migrate-workbench-interface/evidence/project-directory.md) · [规则保存](../../migrate-workbench-interface/evidence/project-rules.md)
+
+## 独立检出 `de78bbc7`
+
+2026-11-25，从空目录检出该提交，使用 `pnpm install --offline --frozen-lockfile` 安装锁定依赖，运行 `pnpm test:community`。202 个常规文件共 **361/361 通过**，失败、跳过、取消均为 0，耗时 27 分 46 秒。工作台的团队筛选、规则保存以及按原版本重取证据在这一轮均通过。两个正式安装用例另行运行，最近的三种组合记录在[首次使用](release-first-use.md)。本次常规回归的代码基线早于团队首次建草稿的回执恢复及网页访问设置迁移。
