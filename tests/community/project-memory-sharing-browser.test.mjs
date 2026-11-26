@@ -7,7 +7,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
-import { pressMouseOn } from './pointer-fixture.mjs'
+import { activateDuringFocusRefresh, pressMouseOn } from './pointer-fixture.mjs'
 
 test(
   'Firefox shares an explicitly selected old project memory and adopts only the edition compared in the receiving project',
@@ -146,8 +146,12 @@ test(
     await open(target)
     const shares = page.getByRole('region', { name: '共享记忆' }),
       details = shares.locator('details').filter({ hasText: title })
-    await details.locator('summary').press('Enter')
+    const summary = details.locator('summary')
+    await activateDuringFocusRefresh(page, summary, 'Space', received)
     await details.getByText('第一版约定周五交付。', { exact: true }).waitFor()
+    await summary.press('Enter')
+    await details.getByText('第一版约定周五交付。', { exact: true }).waitFor({ state: 'hidden' })
+    await summary.click()
     assert.equal(await details.getByText('第二版约定周四交付。').count(), 0)
     await button(details, '核对差异').click()
     const compare = shares.getByRole('region', { name: '核对差异' })

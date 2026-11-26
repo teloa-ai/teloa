@@ -1,5 +1,20 @@
 import { until } from './compose-project.mjs'
 
+/** Start a real access check in the same click event that the keyboard sends to the control. */
+export async function activateDuringFocusRefresh(page, control, key, readPath) {
+  await control.waitFor()
+  await page.evaluate(() => {
+    globalThis.addEventListener('click', () => globalThis.dispatchEvent(new Event('focus')), {
+      once: true,
+    })
+  })
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => new URL(r.url()).pathname === readPath && r.ok()),
+    control.press(key),
+  ])
+  await response.finished()
+}
+
 /** Move or resize only after the requested control received a native primary press. */
 export async function pressMouseOn(page, control, revealFrom) {
   async function moveTo(target) {

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ChevronDown } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import type { MemoryVersion, ProjectDirectory, ProjectMemoryShare } from '@teloa/protocol'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { useSurfacePress } from '../use-surface-press.ts'
 import { useDirectoryPages } from '../work/directory-data.ts'
+import { ProjectMemorySummary } from './MemoryEntry.tsx'
 import css from '../projects/ProjectContextPanel.module.css'
 
 type Pinned = { id: string; version: number }
@@ -256,19 +257,16 @@ export function ProjectMemoryShares({
                 data-share-id={share.id}
                 className={css.entry}
                 open={expanded.includes(share.id)}
-                onToggle={(e) => {
-                  if (!e.currentTarget.isConnected) return
-                  const open = e.currentTarget.open
-                  setExpanded((ids) =>
-                    ids.includes(share.id) === open
-                      ? ids
-                      : open
-                        ? [...ids, share.id]
-                        : ids.filter((id) => id !== share.id),
-                  )
-                }}
               >
-                <summary>
+                <ProjectMemorySummary
+                  onActivate={() =>
+                    setExpanded((ids) =>
+                      ids.includes(share.id)
+                        ? ids.filter((id) => id !== share.id)
+                        : [...ids, share.id],
+                    )
+                  }
+                >
                   <strong>
                     {share.entry?.title ??
                       t(
@@ -289,8 +287,7 @@ export function ProjectMemoryShares({
                             : 'project.memory.unavailable',
                     )}
                   </small>
-                  <ChevronDown size={14} aria-hidden />
-                </summary>
+                </ProjectMemorySummary>
                 {share.relatedProject && (
                   <p>
                     {t(

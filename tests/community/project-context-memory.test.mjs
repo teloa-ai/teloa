@@ -8,6 +8,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { configurePlatformModel, textProvider } from './auxiliary-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { activateDuringFocusRefresh } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 const createProject = (f, title, employeeIds = []) =>
@@ -205,12 +206,13 @@ test(
     await picker.selectOption(await first.getAttribute('value'))
     await editor.getByRole('button', { name: '保存修改' }).click()
     const row = panel.locator('details').filter({ hasText: '周五交付' })
-    await row.locator('summary').press('Enter')
+    const root = '/api/memories/project/' + p.id
+    await editor.waitFor({ state: 'hidden' })
+    await activateDuringFocusRefresh(page, row.locator('summary'), 'Enter', root)
     await row.getByRole('button', { name: '查看记忆依据' }).click()
     const basis = page.getByRole('dialog', { name: '查看记忆依据' })
     await basis.getByRole('button', { name: /v1/ }).click()
     await basis.locator('pre').getByText('第一版约定周五。', { exact: true }).waitFor()
-    const root = '/api/memories/project/' + p.id
     const [note] = (await f.json('GET', root)).items
     assert.deepEqual(note.evidence, [[{ kind: 'material', ...editions[0] }]])
     const share = (await f.json('GET', materials)).items.find((m) => m.version === 1)

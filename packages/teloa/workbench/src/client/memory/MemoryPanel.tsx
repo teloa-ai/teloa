@@ -50,12 +50,11 @@ export function MemoryPanel({
     [pages, setPages] = useState<(string | null)[]>([null])
   // Keep only the open row IDs while the list rechecks the reader and its sources.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
-  function toggle(id: string, open: boolean) {
+  function toggle(id: string) {
     setExpanded((current) => {
-      if (current.has(id) === open) return current
       const next = new Set(current)
-      if (open) next.add(id)
-      else next.delete(id)
+      if (current.has(id)) next.delete(id)
+      else next.add(id)
       return next
     })
   }
