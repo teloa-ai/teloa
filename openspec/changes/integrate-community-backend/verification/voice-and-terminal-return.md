@@ -24,3 +24,13 @@
 ## 录音草稿中的编号
 
 2026-11-25，固定版回归中本地模型曾将合成编号 `742` 写作 `7,42`。浏览器用例逐字核对 Node 实际返回的转写和原输入框新增的文字，再将编号人工改为 `743` 并发送。平台历史只出现改正后的消息及对应回复，原始录音没有成为附件。真实本地模型和带有编号错误的合成回执分别覆盖 Firefox 与 Android Chrome。[D3 语音范围](../../../../docs/architecture/entrypoints/d3-voice-and-devices.md#转写和发送d3-d02) · [可复跑用例](../../../../tests/community/web-voice-browser.test.mjs)
+
+## 已取得麦克风但音频时钟没有启动
+
+2026-11-26，独立检出 `90b78d59` 的两条 Firefox 录音回归停在开始录音。本机 Firefox 155 在独立的可见测试页面里也出现音频时钟持续为零。原测试用的合成声源等待自身时钟启动，浏览器还没把已生成的输入轨交给工作台。在已取得输入轨的另一项对照中，工作台等待音频处理器或时钟启动时也会一直占用麦克风。
+
+现在合成声源先交付已取得的轨道，播放时才等扬声器。工作台在浏览器授予麦克风后开始计时。处理器加载、音频时钟启动及首块采样共用原有的 8 秒时限，超时释放输入轨。系统授权框可以继续等待，也可以由用户取消。Firefox 故意暂停录音时钟后，页面提示保留草稿、能再点「开始录音」，第三方请求为零。[采集和释放](../../../../packages/teloa/workbench/src/client/voice/microphone.ts) · [15 项媒体回归](../../../../tests/community/optional-settings/voice-media-cases.ts)
+
+本轮成功录音使用同机 Linux 容器中的 Firefox 155、PulseAudio 虚拟输出和 Android Chrome。在测试环境将 `TELOA_TEST_VOICE_FIREFOX_WS` 指向同版本的 Playwright `run-server` 即可让两项 Firefox 语音测试使用该设备。浏览器只为当前用例转发其本地平台端口。正常本机运行可直接启动 Firefox。[测试浏览器入口](../../../../tests/community/voice/firefox.mjs)
+
+`node --test --test-concurrency=1 tests/community/minimax-recognition.test.mjs tests/community/web-voice-browser.test.mjs` 共 4/4 通过，零跳过，耗时 74 秒。一次本地 SenseVoice 回文把编号分成 `7,4,2`，用例保留这段原文并验证手动改成 `743` 后的消息。MiniMax 使用本地模拟服务，核对了显式选用、录音中更换配置、取消及回到原草稿。本机 macOS Firefox 当轮的正常录音仍未通过。[MiniMax 浏览器用例](../../../../tests/community/minimax-recognition.test.mjs) · [本地识别用例](../../../../tests/community/web-voice-browser.test.mjs)

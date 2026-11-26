@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { firefox } from 'playwright'
+import { openVoiceFirefox } from './voice/firefox.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { syntheticMicrophone } from './voice/synthetic-microphone.mjs'
 import { silentWave } from './voice/synthetic-wave.mjs'
@@ -218,7 +218,7 @@ test(
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     const { id } = await f.json('POST', '/conversations/assistant', {}),
-      browser = await firefox.launch()
+      browser = await openVoiceFirefox(f.base)
     f.closePeers(() => browser.close())
     const context = await browser.newContext({
       locale: 'zh-CN',
@@ -270,6 +270,22 @@ test(
       button = (name) => page.getByRole('button', { name, exact: true })
     await composer.fill('保留这段原文。')
     await button('语音输入').click()
+    await page.evaluate(() => {
+      const resume = globalThis.AudioContext.prototype.resume
+      globalThis.AudioContext.prototype.resume = () => new Promise(() => {})
+      globalThis.voiceTest.restoreClock = () => {
+        globalThis.AudioContext.prototype.resume = resume
+      }
+    })
+    try {
+      await button('开始录音').click()
+      await page.getByRole('alert').filter({ hasText: '原草稿保留' }).waitFor()
+      assert.equal(await page.evaluate(() => globalThis.voiceTest.ended), 1)
+      assert.equal(await composer.innerText(), '保留这段原文。')
+      assert.equal(mock.requests.length, 0)
+    } finally {
+      await page.evaluate(() => globalThis.voiceTest.restoreClock())
+    }
     async function start() {
       await button('开始录音').click()
       await page.getByText('正在录音，最多 15 秒', { exact: true }).waitFor()

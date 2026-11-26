@@ -153,13 +153,19 @@ export async function openVoiceMicrophone(
     void close().catch(() => {})
   }
   signal?.addEventListener('abort', abort, { once: true })
+  // The permission dialog is the user's to finish. Once a track is open, even resume() can stall.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(Error('麦克风未提供音频。')), 8000)
+  })
+  const waitForAudio = (step: Promise<void>) => abortable(Promise.race([step, deadline]), signal)
   try {
     if (signal?.aborted) throw voiceAbortError()
     for (const track of stream.getAudioTracks()) track.addEventListener('ended', ended)
     context = new root.AudioContext()
     const url = root.URL.createObjectURL(new root.Blob([worklet], { type: 'text/javascript' }))
     try {
-      await abortable(context.audioWorklet.addModule(url), signal)
+      await waitForAudio(context.audioWorklet.addModule(url))
     } finally {
       root.URL.revokeObjectURL(url)
     }
@@ -177,7 +183,7 @@ export async function openVoiceMicrophone(
     silence = context.createGain()
     silence.gain.value = 0
     source.connect(node).connect(silence).connect(context.destination)
-    await abortable(context.resume(), signal)
+    await waitForAudio(context.resume())
     if (closed || signal?.aborted) throw voiceAbortError()
     const isLive = () =>
       !closed &&
@@ -185,15 +191,7 @@ export async function openVoiceMicrophone(
       stream.getAudioTracks().length === 1 &&
       stream.getAudioTracks().every((track) => track.readyState === 'live')
     if (!isLive()) throw Error('麦克风不可用。')
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-      const deadline = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(Error('麦克风未提供音频。')), 8000)
-      })
-      await abortable(Promise.race([firstBlock, deadline]), signal)
-    } finally {
-      clearTimeout(timer)
-    }
+    await waitForAudio(firstBlock)
     return {
       setMuted(muted) {
         if (closed) throw Error('麦克风已关闭。')
@@ -207,5 +205,7 @@ export async function openVoiceMicrophone(
   } catch (error) {
     await close().catch(() => {})
     throw error
+  } finally {
+    clearTimeout(timer)
   }
 }

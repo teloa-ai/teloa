@@ -6,7 +6,10 @@ import {
   type DuplexVoiceEvent,
 } from '../../../packages/teloa/workbench/src/client/voice/call/duplex-voice.ts'
 import { createPCM16Encoder } from '../../../packages/teloa/workbench/src/client/voice/call/pcm16.ts'
-import { encodeVoiceWav } from '../../../packages/teloa/workbench/src/client/voice/microphone.ts'
+import {
+  encodeVoiceWav,
+  openVoiceMicrophone,
+} from '../../../packages/teloa/workbench/src/client/voice/microphone.ts'
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 function fixture(
@@ -14,6 +17,7 @@ function fixture(
     delayedMedia?: boolean
     blockedPlayback?: boolean
     pendingPlayerResume?: boolean
+    pendingCaptureResume?: boolean
     delayedWorklet?: boolean
     silentInput?: boolean
     failCloseRate?: number
@@ -87,6 +91,8 @@ function fixture(
       return Object.assign(new Node(), { gain: { value: 0 } })
     }
     async resume() {
+      if (options.pendingCaptureResume && this.sampleRate === 48000)
+        return new Promise<void>(() => {})
       if (options.pendingPlayerResume && this.sampleRate === 24000)
         return new Promise<void>(() => {})
       if (options.blockedPlayback && this.sampleRate === 24000)
@@ -492,4 +498,35 @@ test('已打开的采集轨尚未产出样本时不发起连接，取消后回�
   await assert.rejects(pending)
   assert.equal(f.track.stops, 1)
   assert.ok(f.contexts.every((context) => context.closed))
+})
+
+test('用户授权后音频处理器或录音时钟停住会停止麦克风，等待授权时保留取消权', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const blocked of [{ pendingCaptureResume: true }, { delayedWorklet: true }]) {
+    const f = fixture({ ...blocked, delayedMedia: true })
+    const controller = new AbortController()
+    let failure: unknown
+    const opened = openVoiceMicrophone(() => {}, { root: f.root, signal: controller.signal }).catch(
+      (error) => {
+        failure = error
+      },
+    )
+    try {
+      t.mock.timers.tick(16000)
+      await tick()
+      assert.equal(failure, undefined)
+      assert.equal(f.contexts.length, 0)
+      f.release()
+      await tick()
+      assert.equal(f.contexts.length, 1)
+      t.mock.timers.tick(8000)
+      await tick()
+      assert.match(String(failure), /麦克风未提供音频/)
+      assert.equal(f.track.stops, 1)
+      assert.ok(f.contexts.every((context) => context.closed))
+    } finally {
+      controller.abort()
+      await opened
+    }
+  }
 })

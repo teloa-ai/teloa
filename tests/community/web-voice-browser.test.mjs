@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { test } from 'node:test'
-import { firefox, chromium } from 'playwright'
+import { chromium } from 'playwright'
+import { openVoiceFirefox } from './voice/firefox.mjs'
 import { localSpeech } from '../../packages/teloa/node-dsh-adapter/lib/speech.js'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
@@ -34,7 +35,7 @@ for (const mobile of [false, true]) {
       const live = Boolean(process.env.TELOA_TEST_SPEECH_DIR && sample)
       const numbered = Boolean(numberedWave) || !live
       const editableTicketNumber =
-        /\b(?:742|7,42|7[\s-]+4[\s-]+2|seven[\s-]+four[\s-]+two|seven hundred(?: and)? forty[ -]two)\b/i
+        /\b(?:7[\s,-]*4[\s,-]*2|seven[\s-]+four[\s-]+two|seven hundred(?: and)? forty[ -]two)\b/i
       let lastRecognition
       function checkDictation(draft, prefix) {
         assert.ok(draft.startsWith(prefix), 'dictation retained the original typed words')
@@ -146,7 +147,7 @@ for (const mobile of [false, true]) {
             15000,
           )
         } else {
-          browser = await firefox.launch({ firefoxUserPrefs: { 'media.autoplay.default': 0 } })
+          browser = await openVoiceFirefox(f.base)
           context = await browser.newContext({
             locale: 'zh-CN',
             viewport: { width: 1280, height: 850 },

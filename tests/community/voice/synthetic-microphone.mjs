@@ -43,8 +43,13 @@ export function syntheticMicrophone(wav) {
       source.buffer = tone
     }
     source.connect(output)
-    await context.resume()
-    observed.speak = () => source.start()
+    // A granted input track exists before the test speaker starts. Let the recorder attach to it.
+    const playing = context.resume()
+    void playing.catch(() => {})
+    observed.speak = async () => {
+      await playing
+      source.start()
+    }
     source.onended = () => {
       observed.finishedInputs.push(inputId)
     }
