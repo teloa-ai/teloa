@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import type { AssistantMode } from '@teloa/protocol'
+import { conversationFailureReasons, workFailureReasons, type AssistantMode } from '@teloa/protocol'
 import {
   ControlError,
   isCanonicalWorkingFile,
@@ -92,6 +92,9 @@ function targetParams(b: Binding, id: string) {
   return [id, b.nodeId, b.platformId, b.userId, b.workspaceId, b.environmentId, b.teamId]
 }
 function response(row: RunRow) {
+  const visibleReasons: readonly string[] = row.task_id
+    ? workFailureReasons
+    : conversationFailureReasons
   return {
     executionId: row.id,
     conversationId: row.conversation_id,
@@ -100,7 +103,12 @@ function response(row: RunRow) {
     nodeId: row.node_id,
     state: row.state,
     through: Number(row.through_seq),
-    reviewReason: row.review_reason,
+    reviewReason:
+      row.state === 'failed' &&
+      row.review_reason !== null &&
+      !visibleReasons.includes(row.review_reason)
+        ? null
+        : row.review_reason,
     ...(row.stop_command_id ? { stopCommandId: row.stop_command_id } : {}),
     ...(row.stop_receipt ? { stopReceipt: row.stop_receipt } : {}),
     modelAccountId: row.model_account_id,

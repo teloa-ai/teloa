@@ -1,6 +1,11 @@
 import { closeAssignmentAttention } from '../assignments/index.ts'
 import type { Context } from 'cordis'
-import type { AssignmentControl, WorkCapacity, WorkBudget } from '@teloa/protocol'
+import {
+  workFailureReasons,
+  type AssignmentControl,
+  type WorkCapacity,
+  type WorkBudget,
+} from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
@@ -93,9 +98,11 @@ export class WorkControls {
       const turns = (
         await client.query(
           `SELECT u.id,u.employee_id AS "employeeId",u.node_id AS "nodeId",u.model_id AS "modelId",u.purpose,u.base_version AS "baseVersion",
-        u.report_id AS "reportId",u.status,u.reason,u.quota_scope AS "quotaScope",u.quota_measure AS "quotaMeasure",u.usage,u.issued_at AS "issuedAt",u.finished_at AS "finishedAt",u.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId"
+        u.report_id AS "reportId",u.status,
+        CASE WHEN e.state IS DISTINCT FROM 'failed' OR u.status<>'blocked' OR u.reason=ANY($2::text[]) THEN u.reason END AS reason,
+        u.quota_scope AS "quotaScope",u.quota_measure AS "quotaMeasure",u.usage,u.issued_at AS "issuedAt",u.finished_at AS "finishedAt",u.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId"
         FROM work_turns u LEFT JOIN executions e ON e.id=u.execution_id WHERE u.task_id=$1 ORDER BY u.created_at DESC,u.id DESC LIMIT 100`,
-          [task],
+          [task, workFailureReasons],
         )
       ).rows
       const accounting = (

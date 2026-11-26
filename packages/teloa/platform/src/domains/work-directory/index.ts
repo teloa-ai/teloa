@@ -1,6 +1,7 @@
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
+  workFailureReasons,
   workDirectoryQuery,
   directoryCursor,
   type WorkDirectoryQuery,
@@ -162,7 +163,8 @@ export const workDirectoryPlugin = {
         )
         if (!visible.rowCount) throw new HttpError(404, 'work_item_not_found')
         const result = await ctx.database.pool.query(
-          `SELECT e.id,e.state,e.review_reason AS reason,e.node_id AS "nodeId",u.purpose,m.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId",
+          `SELECT e.id,e.state,CASE WHEN e.state<>'failed' OR e.review_reason=ANY($3::text[]) THEN e.review_reason END AS reason,
+       e.node_id AS "nodeId",u.purpose,m.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId",
        qwait.notice AS "quotaWait",e.team_snapshot IS NOT NULL AS "hasExecutionTeam", rv.version AS "reportVersion",rv.id AS "reportId",p.id AS "approvalId",
        CASE WHEN u.status='done' AND u.reason='waiting_for_evidence' THEN jsonb_build_object(
          'reason',u.answer->>'reason','gaps',(SELECT jsonb_agg(jsonb_build_object('id',g.id,'title',g.title) ORDER BY a.ordinal)
@@ -175,7 +177,7 @@ export const workDirectoryPlugin = {
        LEFT JOIN work_operations o ON o.execution_id=e.id LEFT JOIN work_approvals p ON p.operation_id=o.id
        WHERE e.task_id=$1 AND ($2::text IS NULL OR (m.created_at,e.id)<(SELECT cm.created_at,re.id FROM executions re JOIN conversation_messages cm ON cm.id=re.input_id WHERE re.task_id=$1 AND re.id::text=$2))
        ORDER BY m.created_at DESC,e.id DESC LIMIT 51`,
-          [id, before],
+          [id, before, workFailureReasons],
         )
         const items = result.rows.slice(0, 50).map(({ quotaWait, hasExecutionTeam, ...row }) => ({
           ...row,

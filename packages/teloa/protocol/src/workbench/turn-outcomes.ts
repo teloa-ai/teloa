@@ -11,6 +11,13 @@ export const conversationFailureReasons = [
   'node_model_capability_required',
 ] as const
 
+/** Employee runs also report these fixed codes when a submission is incomplete or its time is exhausted. */
+export const workFailureReasons = [
+  ...conversationFailureReasons,
+  'assigned_work_incomplete',
+  'model_duration_limit',
+] as const
+
 export interface ConversationTurnOutcome {
   messageId: string
   executionId: string

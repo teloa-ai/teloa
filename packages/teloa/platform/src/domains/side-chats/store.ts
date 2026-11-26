@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import type {
-  OpenSideChat,
-  ReturnSideText,
-  SideChatSummary,
-  SideMessage,
-  SideSource,
+import {
+  conversationFailureReasons,
+  type OpenSideChat,
+  type ReturnSideText,
+  type SideChatSummary,
+  type SideMessage,
+  type SideSource,
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { requireWritableConversation, saveExecutionMessage } from '../conversations/index.ts'
@@ -221,9 +222,9 @@ export async function sideHistory(
   const latest =
     (
       await c.query<{ id: string; state: string; reason: string | null }>(
-        `SELECT e.id,e.state,e.review_reason AS reason FROM executions e
+        `SELECT e.id,e.state,CASE WHEN e.state<>'failed' OR e.review_reason=ANY($2::text[]) THEN e.review_reason END AS reason FROM executions e
     JOIN conversation_messages m ON m.id=e.input_id WHERE e.conversation_id=$1 ORDER BY m.sequence DESC LIMIT 1`,
-        [id],
+        [id, conversationFailureReasons],
       )
     ).rows[0] ?? null
   const messages = rows.slice(0, 100).reverse()
