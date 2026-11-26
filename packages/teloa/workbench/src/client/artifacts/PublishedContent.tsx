@@ -1,7 +1,6 @@
 import type { PublicationContent } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { StoredAssetPreview } from './ArtifactAssetPreview.tsx'
-import { artifactAssetCopy } from './artifact-asset-copy.ts'
 import { MarkdownPreview } from './knowledge-markdown.tsx'
 import css from './ArtifactPublicationPanel.module.css'
 
@@ -16,7 +15,7 @@ export function PublishedContent({
   setFile: (id: string) => void
   filePath: (id: string) => string
 }) {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   const selected = content.files.find((entry) => entry.id === file)
   return (
     <section className={css.content}>
@@ -39,7 +38,7 @@ export function PublishedContent({
                 {f.title}
               </button>{' '}
               <a href={filePath(f.id)} download={f.title}>
-                {artifactAssetCopy(locale).download}
+                {t('artifact.asset.original')}
               </a>
               <span>
                 {f.bytes} B · SHA-256 {f.digest}

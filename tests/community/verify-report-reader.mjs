@@ -65,7 +65,22 @@ export async function verifyReportReader({
     await ledger.goto(url.href)
     const launch = ledger.getByRole('button', { name: '成果预览 · 合成值班记录' })
     const viewer = ledger.getByRole('dialog', { name: '工作成果' })
-    await launch.click()
+    const card = ledger.getByRole('region', { name: '合成值班记录', exact: true })
+    await card.getByText(fact.externalId + ' · v' + fact.version, { exact: true }).waitFor()
+    for (const [size, width, height] of [
+      ['desktop', 1366, 860],
+      ['narrow', 390, 844],
+    ]) {
+      await ledger.setViewportSize({ width, height })
+      assert.ok(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+      if (directory)
+        await card.screenshot({
+          path: join(directory, 'current-record-evidence-' + size + '.png'),
+          animations: 'disabled',
+        })
+    }
+    await launch.focus()
+    await launch.press('Enter')
     assert.equal(
       await viewer.locator('[data-evidence-id="' + file.id + '"] pre').textContent(),
       '合成值班记录',
@@ -83,13 +98,33 @@ export async function verifyReportReader({
     await allow(true)
     await launch.waitFor()
     assert.equal(await viewer.count(), 0)
-    await ledger.route('**/evidence/' + file.id + '/content?*', (route) =>
-      route.fulfill({ status: 200, body: 'different bytes' }),
-    )
+    const reads = []
+    await ledger.route('**/evidence/' + file.id + '/content?*', (route) => {
+      reads.push(route.request().url())
+      if (reads.length === 1)
+        return route.fulfill({
+          status: 200,
+          body: Buffer.alloc(Buffer.byteLength('合成值班记录'), 65),
+        })
+      if (reads.length === 2) return route.fulfill({ status: 503 })
+      return route.continue()
+    })
     await launch.click()
     await viewer.locator('[data-asset-state="integrity-error"]').waitFor()
     assert.equal(await viewer.locator('pre').count(), 0)
-    await viewer.getByRole('button', { name: '关闭产物面板' }).click()
+    const reread = viewer.getByRole('button', { name: '重新读取', exact: true })
+    await reread.click()
+    await viewer.locator('[data-asset-state="unavailable"]').waitFor()
+    assert.equal(await viewer.locator('pre').count(), 0)
+    await reread.click()
+    assert.equal(
+      await viewer.locator('[data-evidence-id="' + file.id + '"] pre').textContent(),
+      '合成值班记录',
+    )
+    assert.deepEqual(reads, Array(3).fill(new URL(employeeLink, base).href))
+    await ledger.keyboard.press('Escape')
+    await viewer.waitFor({ state: 'hidden' })
+    assert.equal(await launch.evaluate((el) => el.ownerDocument.activeElement === el), true)
     await ledger.unrouteAll()
     url.hash = 'business?' + new URLSearchParams({ team, employee, section: 'data', view })
     await ledger.goto(url.href)

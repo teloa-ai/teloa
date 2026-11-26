@@ -1,7 +1,9 @@
 import { ARTIFACT_PUBLICATION_MESSAGE_ROWS } from './artifact-publication.ts'
+import { ARTIFACT_ASSET_MESSAGE_ROWS } from './artifact-assets.ts'
 type T = readonly [string, string, string, string, string, string, string, string, string, string]
 const r = <K extends string>(key: K, ...x: T) => [key, ...x] as const
 export const ARTIFACT_PANEL_MESSAGE_ROWS = [
+  ...ARTIFACT_ASSET_MESSAGE_ROWS,
   ...ARTIFACT_PUBLICATION_MESSAGE_ROWS,
   r(
     'artifact.publication.fixed',

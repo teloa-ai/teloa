@@ -5,7 +5,6 @@ import type { BusinessEvidence } from '@teloa/protocol'
 import { scopePath } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { artifactAssetName, content } from './asset-format.ts'
-import { artifactAssetCopy } from './artifact-asset-copy.ts'
 import css from './ArtifactAssetPreview.module.css'
 
 type Props = { file: BusinessEvidence; employee: string | null }
@@ -29,7 +28,7 @@ async function readPreview(path: string, bytes: number, digest: string, signal: 
 }
 
 export function ArtifactAssetDownload(props: Props) {
-  const { locale } = useI18n()
+  const { t } = useI18n()
   return (
     <a
       className={css.download}
@@ -37,7 +36,7 @@ export function ArtifactAssetDownload(props: Props) {
       href={evidenceDownloadPath(props)}
     >
       <Download size={16} aria-hidden="true" />
-      {artifactAssetCopy(locale).download}
+      {t('artifact.asset.original')}
     </a>
   )
 }
@@ -54,8 +53,8 @@ export function StoredAssetPreview({
   path: string
 }) {
   const { locale, t } = useI18n()
-  const copy = artifactAssetCopy(locale)
   const { bytes, digest, title } = file
+  const [attempt, setAttempt] = useState(0)
   const identity = JSON.stringify([path, digest, bytes, title])
   const [loaded, setLoaded] = useState<{
     identity: string
@@ -89,7 +88,7 @@ export function StoredAssetPreview({
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [path, digest, bytes, title, identity])
+  }, [path, digest, bytes, title, identity, attempt])
   const current = loaded?.identity === identity ? loaded : undefined
   useEffect(() => {
     const player = media.current
@@ -99,19 +98,34 @@ export function StoredAssetPreview({
   if (bytes > previewLimit)
     return (
       <p className={css.notice} role="status">
-        {copy.unavailable}
+        {t('artifact.asset.tooLarge', { limit: previewLimit / 1024 ** 2 })}
       </p>
     )
   if (current?.error)
     return (
-      <p className={css.notice} role="status" data-asset-state={current.error}>
-        {current.error === 'integrity-error' ? copy.invalid : t('artifact.panel.text.002')}
-      </p>
+      <div className={css.fallback} data-asset-state={current.error}>
+        <p role="status">
+          {t(
+            current.error === 'integrity-error'
+              ? 'artifact.asset.integrity'
+              : 'artifact.panel.text.002',
+          )}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setLoaded(undefined)
+            setAttempt((n) => n + 1)
+          }}
+        >
+          {t('artifactFiles.reread')}
+        </button>
+      </div>
     )
   if (!current?.preview || !current.url)
     return (
       <p className={css.notice} role="status" data-asset-state="loading">
-        {copy.loading}
+        {t('artifact.asset.loading')}
       </p>
     )
   const { kind, text } = current.preview
@@ -127,14 +141,16 @@ export function StoredAssetPreview({
     <div className={css.preview} data-asset-kind={kind} data-evidence-id={file.id}>
       {failed === url ? (
         <div className={css.fallback} role="status">
-          <p>{copy.unavailable}</p>
-          <p>{copy.meta(type, size)}</p>
+          <p>{t('artifact.asset.mediaUnavailable')}</p>
+          <p>
+            {type} · {size}
+          </p>
         </div>
       ) : kind === 'image' ? (
         <img
           className={css.image}
           src={url}
-          alt={copy.image(name)}
+          alt={t('artifactFiles.imageAlt', { path: name })}
           decoding="async"
           onError={() => setFailed(url)}
         />
@@ -163,12 +179,14 @@ export function StoredAssetPreview({
       ) : kind === 'text' ? (
         <>
           <pre className={css.source}>{text}</pre>
-          {bytes === 0 && <p className={css.notice}>{copy.empty}</p>}
+          {bytes === 0 && <p className={css.notice}>{t('artifact.asset.empty')}</p>}
         </>
       ) : (
         <div className={css.fallback} role="status">
-          <p>{copy.meta(type, size)}</p>
-          <p>{copy.unsupported}</p>
+          <p>
+            {type} · {size}
+          </p>
+          <p>{t('artifact.asset.unsupported')}</p>
         </div>
       )}
     </div>
