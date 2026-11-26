@@ -14,6 +14,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { DialogueAssignment } from './DialogueAssignment.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
 import { PromptRejectionToast } from './PromptRejectionToast.tsx'
+import { HomeSubmissionNotice } from './HomeSubmissionNotice.tsx'
 import { OpenExample } from '../TeamExample.tsx'
 import { Composer } from './Composer.tsx'
 import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
@@ -527,6 +528,7 @@ export function ConversationPane({
                   data-composer-stack=""
                 >
                   {hero && <ConversationWelcome />}
+                  <HomeSubmissionNotice chat={chat} />
                   {rejection && (
                     <PromptRejectionToast
                       key={rejection.serial}

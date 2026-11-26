@@ -31,6 +31,7 @@
     "work/TaskControls.tsx",
     "work/TaskSkillFacts.tsx",
     "work/TaskExecutions.tsx",
+    "conversation/agent-team/ExecutionTeamEntry.tsx",
     "work/handoffs/CrossTeamHandoffs.tsx",
     "work/TaskCompletion.tsx"
   ],
@@ -63,6 +64,7 @@
     "conversation/commands/use-composer-commands.tsx",
     "conversation/commands/native-menu-viewport.ts",
     "conversation/PromptRejectionToast.tsx",
+    "conversation/HomeSubmissionNotice.tsx",
     "conversation/MessageFeedbackActions.tsx",
     "conversation/use-conversation-feedback.tsx",
     "conversation/ConversationPane.tsx",
@@ -83,7 +85,8 @@
     "conversation/overview/WorkArtifactCard.tsx",
     "conversation/overview/ResourceCitationHistory.tsx",
     "artifacts/ArtifactPanel.tsx",
-    { "sourceOnly": "conversation/agent-team/TeamAction.tsx" },
+    "conversation/agent-team/ExecutionTeamEntry.tsx",
+    "conversation/agent-team/TeamAction.tsx",
     { "sourceOnly": "conversation/inspection/SidebarRightTabBody.tsx" },
     { "sourceOnly": "conversation/inspection/SidebarRightTabTitle.tsx" }
   ],

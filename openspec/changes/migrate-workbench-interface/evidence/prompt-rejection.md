@@ -14,3 +14,24 @@
 另一次让平台成功处理原请求，再中断返回浏览器的响应。工作台提示刷新原对话核对，草稿仍在。刷新时按原请求号读回成功记录，草稿清空，历史里只有一条消息。与助手小窗、附件和私人预设一起运行，7/7 通过。[浏览器与平台回执](../../../../tests/community/prompt-rejection.test.mjs)
 
 在干净检出的整套回归中，设备离线后刷新没有查到原请求，单独复验也能重现。修复后第一次发送返回 `503 node_offline`，输入框显示离线原因。刷新按原号查到 404，设备上线后本人点击重试使用同一编号。丢失成功回执后再刷新，仍能读回原消息，新写的草稿保留。与两种宽度的过期环境、附件上传和丢回执测试合跑，6 项通过。[原号重试与不同草稿](../../../../tests/community/conversation-drafts.test.mjs)
+
+## 在输入框核对原发送
+
+基线 `61192a3b` 的 `HomeSubmissionNotice` 在浏览器断网或发送结果未知时显示输入栏，核对按钮只读已接收消息。独立工作台沿用同一位置和样式，使用当前对话与原请求号读取平台回执。收到的正文和附件编号必须与原请求一致。平台明确返回 `message_receipt_not_found` 时才允许保留当前草稿另行发送。[已接入的控件](../../../../packages/teloa/workbench/src/client/conversation/HomeSubmissionNotice.tsx) · [操作说明](../../../../docs/teams/conversation-environments.md)
+
+2026-11-26，在 Firefox 窄屏中让平台收下第一条消息，再中断返回浏览器的响应。输入另一段文字并点发送，修复前没有查询原回执，修复后只发出一次查询，编辑中的新文字仍在。另一条消息在发送途中断网，查询对话失败时继续保留原请求。平台明确查不到该请求后，用户可以选用当前草稿，再自行决定发送。浏览器断网、恢复时，工作台随连接状态更新提示。[逐次请求及实际历史](../../../../tests/community/conversation-receipt-review.test.mjs)
+
+原图以基准控件、固定版 DSH 的输入栏样式和结果未知状态取样。新版图取自发送途中断开后的实际工作台。两次取样使用相同宽度的输入区。
+
+| Firefox 视口 | 基准控件                                                        | 独立工作台                                                     | 提示栏尺寸 |
+| ------------ | --------------------------------------------------------------- | -------------------------------------------------------------- | ---------- |
+| 1366 × 900   | [原桌面](skeleton-screens/original-submission-receipt-1366.png) | [现桌面](skeleton-screens/current-submission-receipt-1366.png) | 696 × 54   |
+| 390 × 844    | [原窄屏](skeleton-screens/original-submission-receipt-390.png)  | [现窄屏](skeleton-screens/current-submission-receipt-390.png)  | 340 × 80   |
+
+第一次联跑六个相关测试文件，11 项中有一项在刷新对话后等候已确认消息时超时。同一用例单独运行通过。随后用同一份工作台构建重新联跑六个文件，11/11 通过，跳过和取消均为零。
+
+## 资料引用失败后的原草稿
+
+原注册 `index.ts:1158` 的 `ResourceRecovery` 属于主聊输入框。DSH 结束一轮并报资料引用错误时，旧平台按会话查询尚未进入消息历史的用户输入。本人可以翻到更早的一页、复制失败请求，或在输入框空闲时还原文字并重新选附件。搭建目录的恢复卡用来查找首次创建的业务资源草稿，另见[创建回执](builder-draft-creation.md)。
+
+当前平台在消息受理前核对固定记录的团队和版本，拒收时保留当前对话的草稿。输入框已覆盖这条路径。多条既往资料引用失败请求的分页与原文复制仍列为待迁移。[固定版本的核对](record-conversation-input.md) · [原注册清单](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/work-cards.md)

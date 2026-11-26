@@ -36,6 +36,32 @@ export class PromptRejection extends TeamRequestError {
   }
 }
 
+export async function checkSubmittedMessage(
+  conversation: string,
+  original: { requestId: string; text: string; fileRequestIds?: string[] },
+): Promise<'accepted' | 'missing'> {
+  let receipt: { text: string; fileRequestIds: string[] }
+  try {
+    receipt = await teamRequest(
+      '/conversations/' + conversation + '/message-requests/' + original.requestId,
+    )
+  } catch (error) {
+    if (
+      error instanceof TeamRequestError &&
+      error.status === 404 &&
+      error.message === 'message_receipt_not_found'
+    )
+      return 'missing'
+    throw error
+  }
+  if (
+    receipt.text !== original.text ||
+    JSON.stringify(receipt.fileRequestIds) !== JSON.stringify(original.fileRequestIds ?? [])
+  )
+    throw new Error('message_receipt_unconfirmed')
+  return 'accepted'
+}
+
 export async function submitAssistantText(conversationId: string, input: AssistantText) {
   try {
     return await teamRequest(

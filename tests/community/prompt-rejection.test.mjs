@@ -133,7 +133,7 @@ test(
     mode = 'lose-receipt'
     await composer.fill(unconfirmed)
     await send.click()
-    await page.getByRole('status').filter({ hasText: '请刷新原对话核对回执' }).waitFor()
+    await page.getByRole('alert').filter({ hasText: '上次发送结果尚未确认' }).waitFor()
     assert.equal(await notice.count(), 0)
     assert.equal(await composer.innerText(), unconfirmed)
     assert.equal((await history(unconfirmed)).length, 1)
