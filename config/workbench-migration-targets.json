@@ -77,6 +77,7 @@
     "ConversationWelcome.tsx"
   ],
   "C03": [
+    { "sourceOnly": "conversation/references/EmployeeMentionReplyLabel.tsx" },
     { "sourceOnly": "conversation/inspection/CapabilitiesToolCard.tsx" },
     "conversation/approval/ApprovalPanel.tsx",
     "conversation/DialogueAssignment.tsx",

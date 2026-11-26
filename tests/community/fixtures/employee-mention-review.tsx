@@ -1,4 +1,6 @@
+import type { ComponentProps } from 'react'
 import { EmployeeMentionReference } from '../../../packages/teloa/workbench/src/client/conversation/references/EmployeeMentionReference.tsx'
+import { EmployeeMentionReplyLabel } from '../../../packages/teloa/workbench/src/client/conversation/references/EmployeeMentionReplyLabel.tsx'
 import { UserTextRun } from '../../../packages/teloa/workbench/src/client/conversation/primitives/user-text.tsx'
 import { renderReview } from '../team-editions/review-renderer.tsx'
 
@@ -29,4 +31,12 @@ function review(state: keyof typeof cases) {
 }
 
 review('current')
-Object.assign(globalThis, { reviewMention: review })
+function reviewReply(props: ComponentProps<typeof EmployeeMentionReplyLabel>) {
+  renderReview(
+    <section id="reply-sample">
+      <p>已核对交接记录。</p>
+      <EmployeeMentionReplyLabel {...props} />
+    </section>,
+  )
+}
+Object.assign(globalThis, { reviewMention: review, reviewReply })

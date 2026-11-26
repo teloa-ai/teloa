@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { buildBrowserFixture } from './browser-fixture-bundle.mjs'
 
-test('the original inline employee label uses only the visible name of the referenced version', async (t) => {
+test('the inline employee reference and signed reply each use the visible name of their own source', async (t) => {
   const fixture = await buildBrowserFixture(
     'tests/community/fixtures/employee-mention-review.tsx',
     'EmployeeMentionReview',
@@ -19,7 +19,8 @@ test('the original inline employee label uses only the visible name of the refer
     page.on('websocket', (socket) => requests.push(socket.url()))
     await page.setContent('<html lang="zh-CN"><body><div id="root"></div></body></html>')
     await page.addStyleTag({
-      content: fixture.css + '\n#sample{box-sizing:border-box;width:320px;padding:8px}',
+      content:
+        fixture.css + '\n#sample,#reply-sample{box-sizing:border-box;width:320px;padding:8px}',
     })
     await page.addScriptTag({ content: fixture.code })
     const sample = page.locator('#sample')
@@ -48,6 +49,39 @@ test('the original inline employee label uses only the visible name of the refer
     }
     assert.equal(await sample.textContent(), '请 @AI 员工 核对交接记录。@同事')
     assert.ok(!(await sample.innerHTML()).includes('employee-private-id'))
+    const conversationId = 'conversation-one'
+    const reply = { id: 'answer-one', executionId: 'run-one', role: 'assistant' }
+    const author = {
+      conversationId,
+      messageId: reply.id,
+      executionId: reply.executionId,
+      name: '值班分析员',
+    }
+    const signed = { conversationId, reply, author }
+    const show = (props) => page.evaluate((data) => globalThis.reviewReply(data), props)
+    const answer = page.locator('#reply-sample')
+    const signature = answer.getByText(author.name, { exact: true })
+    await show(signed)
+    await signature.waitFor()
+    if (process.env.TELOA_UI_EVIDENCE)
+      await answer.screenshot({
+        path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-employee-reply-' + width + '.png'),
+      })
+    for (const changed of [
+      { conversationId: 'conversation-two' },
+      { reply: { ...reply, id: 'answer-two' } },
+      { reply: { ...reply, executionId: 'run-two' } },
+      { reply: { ...reply, role: 'user' } },
+      { reply: undefined },
+      { author: undefined },
+      { author: { ...author, name: ' ' } },
+    ]) {
+      await show({ ...signed, ...changed })
+      await signature.waitFor({ state: 'hidden' })
+      assert.equal(await answer.textContent(), '已核对交接记录。')
+      await show(signed)
+      await signature.waitFor()
+    }
     assert.deepEqual(requests, [])
     await page.close()
   }

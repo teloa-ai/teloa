@@ -13,3 +13,5 @@
 - 本人手动修订成 v3 后，原回复显示「这段建议已保存为草稿 v2」。另一问题迟到的建议没有保存回执。未登录请求读取该次建议得到 401。
 
 发行工作台构建、TypeScript 和三个社区测试文件通过，6/6，耗时 1 分 14 秒。测试覆盖从首页起草、查询原回复、保存摘录、多标签页编辑、另行采用和文件导出。[Firefox 验收](../../../../tests/community/resource-drafts-browser.test.mjs) · [问题与固定草稿版本的对应](../../../../tests/community/resource-drafts.test.mjs) · [资源导出](../../../../tests/community/draft-file-sharing.test.mjs)
+
+同一原注册还负责在员工答复下署名，其独立控件与两种视口的对照见[已确认回复下的员工署名](employee-mention-reference.md#已确认回复下的员工署名)。
