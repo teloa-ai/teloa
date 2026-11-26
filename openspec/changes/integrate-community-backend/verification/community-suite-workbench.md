@@ -96,3 +96,11 @@ Worker 成功重放 5 份 Temporal 历史。源码包、构建产物及工作台
 | 从项目内对话交办任务 | Firefox 首次导航等待 `DOMContentLoaded` 超过 12 秒，当时表单尚未操作 | 同一用例 1/1 通过，用时 20.4 秒。未复现首次导航超时。[原消息与交办回执](../../../../tests/community/dialogue-assignments.test.mjs)                                                                                            |
 | 打开项目记忆的依据   | 按回车后无法打开「查看记忆依据」                                     | 原用例单跑 1/1，用时 13.5 秒。把授权刷新放在同一次激活中后复现了本项目及接收项目的条目收起，修复为 `ec227901`。[受控复现与撤权](../../migrate-workbench-interface/evidence/project-context-memory.md#展开条目时重新核对读权)  |
 | 从文件栏查看图片     | 点击页头按钮后未出现「文件」页签                                     | 原用例单跑 1/1，用时 10.2 秒。让后台状态在鼠标按下和松开之间移开按钮后复现了点击丢失，修复为 `250bbbc9`。[页头变化时打开文件栏](../../migrate-workbench-interface/evidence/environment-image-preview.md#页头变化时打开文件栏) |
+
+## 独立检出 `250bbbc9`
+
+2026-11-26，只检出九个新包，离线安装冻结依赖后运行 `pnpm test:community`。414 项中通过 411 项，失败 3 项，用时 40 分 43 秒。取消、跳过和待办均为零。测试结束后 Git 工作树干净。上一轮有失败的项目交办、记忆展开和文件栏图片在本轮均通过。
+
+- 已完成回复的分工面板在简体中文等待按钮超时。相同提交单独运行又在日语等待面板标题超时，两次超时的共同原因尚未证实。`8f881013` 按实际响应核实已载入原消息、对应分工和目标语言，十种语言均已通过。[逐种语言登录](../../migrate-workbench-interface/evidence/execution-team-panel.md#十种界面语言)
+- 群文件预览在重新核对授权时移除了下载按钮。`cd64fd76` 补上了激活下载前发来普通群消息和期间撤权两种时序，另验证图片在读权复查前后收起及重新解码。[源文本与图片](../../migrate-workbench-interface/evidence/group-local-files.md#已选源文本或图片期间重新核对读权)
+- 任务执行详情引用了词典里缺失的 `status.unknown`。`6d48418d` 修正通用词条，并将空值合并和逻辑或表达式中的后备文案纳入检查。[构建输入中的固定词条](../../migrate-workbench-interface/evidence/display-settings.md#检查页面实际使用的文案)
