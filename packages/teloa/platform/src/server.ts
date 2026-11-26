@@ -4,7 +4,11 @@ import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { createPlatform } from './index.ts'
 import { workbenchPlugin } from './domains/workbench/index.ts'
-import { platformIdentity, publishDefaultPairing } from './domains/nodes/index.ts'
+import {
+  platformIdentity,
+  publishDefaultPairing,
+  registerTeamSkillHost,
+} from './domains/nodes/index.ts'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -66,7 +70,7 @@ try {
   else if (command === 'team-environment-info') {
     if (!values.team) throw new Error('Pass a team UUID with --team')
     console.log(JSON.stringify(await ctx.nodes.registry.deploymentEnvironment(values.team)))
-  } else if (command === 'pair-team-environment') {
+  } else if (command === 'pair-team-environment' || command === 'register-team-skill-host') {
     if (!values.team || process.stdin.isTTY)
       throw new Error('Pass the team ID with --team and its public identity on stdin')
     const chunks: Buffer[] = []
@@ -76,8 +80,12 @@ try {
       if (size > 4096) throw new Error('Invalid public identity')
       chunks.push(chunk)
     }
-    const { nodeKey } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-    console.log(JSON.stringify(await ctx.nodes.registry.provisionTeam(values.team, nodeKey)))
+    const input = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    const result =
+      command === 'register-team-skill-host'
+        ? await registerTeamSkillHost(ctx.database, values.team, input)
+        : await ctx.nodes.registry.provisionTeam(values.team, input.nodeKey)
+    console.log(JSON.stringify(result))
   } else if (command === 'reset-password') {
     if (process.stdin.isTTY) throw new Error('Pass the new password on standard input')
     const chunks: Buffer[] = []

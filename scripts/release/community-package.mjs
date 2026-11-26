@@ -59,6 +59,7 @@ const commands = [
   'community:setup-code',
   'community:team-environment',
   'community:check-tool-isolation',
+  'community:skill-executor',
   'community:recovery',
   'community:versions',
 ]

@@ -35,3 +35,5 @@
 测试平台用独立签名身份绑定了团队、执行环境、经办员工、任务、程序版本、两份授权的修订号及输入摘要。验收分别更换签发者、执行器、团队、环境、制品、输入和已用过的查验答复，均未启动容器。查验答复绑定执行器本次提问生成的随机数，结果回执绑定本次查询号。远端 Node 转交许可及真实业务授权的联验另记。[许可与回执契约](../../../../packages/teloa/protocol/src/node/skill-permit.ts) · [并发、重启与查询](../../../../tests/community/executor/skill-permit.test.mjs)
 
 执行 `pnpm --filter @teloa/tool-executor... build` 及上节测试命令，10/10 通过，其中包括两项 Firefox 团队许可操作。
+
+部署端另用实际命令从私有目录取得公钥，登记到正在运行的平台，再读回同一团队、环境和修订号。两个同时更换公钥的请求只有一个生效。撤销登记、再次启用、撤销 Node 配对分别核对，原请求无法恢复旧权限。以另一个团队、私人助手或非默认团队环境代入均被拒绝。这个检查使用 PostgreSQL 与单独的平台进程。[部署操作](../../../../docs/deployment/team-skill-executor.md) · [登记与撤销实测](../../../../tests/community/skill-host-registration.test.mjs)

@@ -84,6 +84,7 @@ import type { Database } from '../storage/index.ts'
 import type { FileStore } from '../files/index.ts'
 
 export { platformIdentity } from './identity-file.ts'
+export { registerTeamSkillHost } from './skill-host-registration.ts'
 
 export class NodeGateway {
   readonly registry: NodeRegistry

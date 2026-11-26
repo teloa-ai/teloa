@@ -1090,6 +1090,10 @@ const migrations = [
       scheduled_at timestamptz NOT NULL,workflow_id text NOT NULL UNIQUE,run_id uuid NOT NULL,PRIMARY KEY(workspace_id,local_day));
     CREATE TABLE daily_memory_job_messages(grant_id uuid NOT NULL,message_id uuid NOT NULL REFERENCES conversation_messages,
       job_id uuid NOT NULL REFERENCES auxiliary_jobs,PRIMARY KEY(grant_id,message_id));`,
+  `CREATE TABLE skill_host_identities(public_key text PRIMARY KEY);
+   CREATE TABLE team_skill_hosts(
+    node_id uuid PRIMARY KEY REFERENCES node_bindings, executor_key text REFERENCES skill_host_identities, revision integer NOT NULL CHECK(revision>0),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp());`,
 ]
 
 export const businessSchemaVersion = migrations.length

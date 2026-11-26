@@ -6,6 +6,7 @@ import { HttpError } from '../http/index.ts'
 import type { PoolClient } from 'pg'
 import { requireFormalTeam, defaultTeamEnvironment } from '../teams/index.ts'
 import { defaultAssistantEnvironment } from '../environments/index.ts'
+import { lockPublicIdentity } from './skill-host-registration.ts'
 
 interface Scope {
   userId: string
@@ -78,6 +79,13 @@ export class NodeRegistry {
     })
   }
   private async registerIn(client: PoolClient, scope: Scope, nodeKey: string, team: string | null) {
+    await lockPublicIdentity(client, nodeKey)
+    if (
+      nodeKey === this.platformKey ||
+      (await client.query('SELECT 1 FROM skill_host_identities WHERE public_key=$1', [nodeKey]))
+        .rowCount
+    )
+      throw new HttpError(409, 'dedicated_node_identity_required')
     let environmentId: string = randomUUID()
     let replaceRevokedDefault = false
     if (team !== null) {
@@ -134,7 +142,16 @@ export class NodeRegistry {
   async deploymentEnvironment(teamId: string) {
     return this.db.transaction(async (client) => {
       await this.deploymentTeam(client, teamId)
-      return { teamId, environmentId: await defaultTeamEnvironment(client, teamId) }
+      const environmentId = await defaultTeamEnvironment(client, teamId)
+      const host = (
+        await client.query<{ nodeId: string; executorKey: string | null; revision: number }>(
+          `SELECT n.node_id AS "nodeId",h.executor_key AS "executorKey",h.revision
+         FROM node_bindings n JOIN team_skill_hosts h ON h.node_id=n.node_id
+         WHERE n.environment_id=$1 AND n.team_id=$2 AND n.revoked_at IS NULL`,
+          [environmentId, teamId],
+        )
+      ).rows[0]
+      return { teamId, environmentId, ...(host ? { skillHost: host } : {}) }
     })
   }
   /** Local operator entry point. A generic Node pairing must never replace an active team default. */

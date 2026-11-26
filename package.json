@@ -43,6 +43,7 @@
     "community:setup-code": "node deploy/community/native.mjs setup-code",
     "community:team-environment": "node deploy/community/prepare-team-environment.mjs",
     "community:check-tool-isolation": "node deploy/community/check-tool-isolation.mjs",
+    "community:skill-executor": "node packages/teloa/tool-executor/lib/server.js",
     "community:recovery": "node deploy/community/recovery.mjs",
     "community:versions": "node deploy/community/release-versions.mjs",
     "community:pack": "node scripts/release/community-package.mjs",

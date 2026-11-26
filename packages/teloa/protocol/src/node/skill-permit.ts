@@ -9,6 +9,11 @@ import { bindingSchema, publicKeyText } from './wire.ts'
 const hash = fileRefSchema.shape.digest
 const id = z.uuid()
 const proof = z.string().regex(/^[A-Za-z0-9_-]{86}$/u)
+export const skillHostRegistration = z.strictObject({
+  nodeId: id,
+  executorKey: publicKeyText.nullable(),
+  previousRevision: z.int().nonnegative(),
+})
 export const skillPermitLifetimeMs = 5 * 60_000
 export const skillRunClaim = z
   .strictObject({

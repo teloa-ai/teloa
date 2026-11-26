@@ -31,6 +31,8 @@ pnpm community:team-environment --native ~/.teloa/community --team <team-id>
 
 首次获取初始化码用 `docker compose -f deploy/community/compose.yaml exec -T platform node lib/server.js setup-code`。准备团队时执行 `pnpm community:team-environment --team <team-id>`；如果使用了自定义 Compose 项目名，追加 `--project <name>`。助手默认在独立容器里工作。要在助手对话使用宿主电脑，需要[另行配对那台电脑](pair-a-computer.md)。[为对话选择环境](../teams/conversation-environments.md)
 
+团队需要使用隔离容器运行技能脚本时，由部署者[为团队环境登记可信执行器](team-skill-executor.md)。
+
 ## 准备网页语音模型
 
 首次使用本地语音识别时，在该安装的助手 Node 上准备固定版 SenseVoice 模型。准备命令会下载并核验模型文件。已有文件通过校验后可离线转写。模型存放在助手 Node 的持久数据目录。
