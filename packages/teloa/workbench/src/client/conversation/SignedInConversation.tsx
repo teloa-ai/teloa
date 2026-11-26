@@ -30,6 +30,7 @@ export default function SignedInConversation({
   filesOpen,
   focusDirectory,
   directoryFocused,
+  closeDirectory,
   openFiles,
   closeFiles,
   newConversation,
@@ -45,6 +46,7 @@ export default function SignedInConversation({
   filesOpen: boolean
   focusDirectory: boolean
   directoryFocused: () => void
+  closeDirectory: () => void
   openFiles: () => void
   closeFiles: () => void
   newConversation: () => void
@@ -185,6 +187,7 @@ export default function SignedInConversation({
             aria-label={t('frame.directoryAria')}
           >
             <ConversationDirectory
+              close={closeDirectory}
               kind={kind}
               setKind={setKind}
               actor={actor}

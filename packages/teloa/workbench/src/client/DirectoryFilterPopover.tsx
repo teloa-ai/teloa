@@ -26,7 +26,7 @@ export function DirectoryFilterPopover({
   panelClassName,
 }: {
   label: string
-  children: ReactNode
+  children: ReactNode | ((close: () => void) => ReactNode)
   icon?: ReactNode
   showLabel?: boolean
   closeOnSelect?: boolean
@@ -136,7 +136,7 @@ export function DirectoryFilterPopover({
               closeAndRestore()
           }}
         >
-          {children}
+          {typeof children === 'function' ? children(closeAndRestore) : children}
         </div>
       )}
     </div>

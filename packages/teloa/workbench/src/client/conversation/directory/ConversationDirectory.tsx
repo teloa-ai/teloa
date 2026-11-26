@@ -6,9 +6,9 @@ import {
   ConversationManagementStatus,
 } from './ConversationManagement.tsx'
 import { useOpenEmployeeDialogue } from '../EmployeeChatButton.tsx'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArchiveRestore, ListFilter, Plus, Search, X } from 'lucide-react'
+import { ArchiveRestore, Plus, RefreshCw, Search, X } from 'lucide-react'
 import type {
   ConversationDirectoryItem,
   ConversationPresentation,
@@ -16,6 +16,7 @@ import type {
 } from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
 import { useDirectoryPages } from '../../work/directory-data.ts'
+import { conversationIdFromHash } from '../../route-query.ts'
 import { DirectoryFilterPopover } from '../../DirectoryFilterPopover.tsx'
 import { useKeyboard, useKeyboardTarget } from '../../shortcuts/use-shortcuts.ts'
 import { RequestStatus, useBusinessRead } from '../../business/read.tsx'
@@ -40,6 +41,7 @@ export function ConversationDirectory({
   revision,
   focus,
   onFocus,
+  close,
   children,
 }: {
   actor: DialogueEmployee | undefined
@@ -54,15 +56,17 @@ export function ConversationDirectory({
   revision: number
   focus: boolean
   onFocus: () => void
+  close: () => void
   children: ReactNode
 }) {
-  const org = useDialogueFolders(session, revision)
   const employeeChat = useOpenEmployeeDialogue(session)
   const { t, locale, dateTime } = useI18n(),
     input = useRef<HTMLInputElement>(null)
   const [applied, setApplied] = useState(query.trim()),
     [retry, setRetry] = useState(0),
     [archived, showArchived] = useState(false)
+  const org = useDialogueFolders(session, revision + retry)
+  const stateName = useId()
   const manage = useConversationManagement(session, () => setRetry((n) => n + 1))
   const keyboard = useKeyboard()
   const presentation = useBusinessRead<ConversationPresentation>(
@@ -143,7 +147,7 @@ export function ConversationDirectory({
   const hasFolders = !!org.state?.folders.length
   const groupResults = !!applied || archived
   const unfiledPath = hasFolders && !groupResults ? path + '&folder=unfiled' : path
-  const { page, error, more } = useDirectoryPages<ConversationDirectoryItem>(
+  const { page, fresh, error, more } = useDirectoryPages<ConversationDirectoryItem>(
     unfiledPath,
     revision + retry + (org.state?.revision ?? 0),
   )
@@ -314,18 +318,45 @@ export function ConversationDirectory({
             {t('folders.create')}
           </button>
         </DirectoryFilterPopover>
-        <DirectoryFilterPopover
-          label={t('workDirectory.management.title')}
-          icon={<ListFilter size={16} />}
-          closeOnSelect
-          panelClassName={css.createPanel}
-        >
-          <button type="button" aria-pressed={!archived} onClick={() => showArchived(false)}>
-            {t('workDirectory.tab.active')}
-          </button>
-          <button type="button" aria-pressed={archived} onClick={() => showArchived(true)}>
-            {t('workDirectory.tab.archived')}
-          </button>
+        <DirectoryFilterPopover label={t('conversationDirectory.filters')}>
+          {(closeFilter) => (
+            <>
+              <fieldset>
+                <legend>{t('conversationDirectory.state')}</legend>
+                {[false, true].map((value) => (
+                  <label key={String(value)}>
+                    <input
+                      type="radio"
+                      name={stateName}
+                      checked={archived === value}
+                      onChange={() => showArchived(value)}
+                    />
+                    {t(value ? 'workDirectory.tab.archived' : 'workDirectory.tab.active')}
+                  </label>
+                ))}
+              </fieldset>
+              <div className={css.panelActions}>
+                <button
+                  type="button"
+                  disabled={!ready || (!fresh && !error)}
+                  onClick={() => setRetry((n) => n + 1)}
+                >
+                  <RefreshCw size={16} />
+                  {t('workDirectory.refresh')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeFilter()
+                    close()
+                  }}
+                >
+                  <X size={16} />
+                  {t('workDirectory.close')}
+                </button>
+              </div>
+            </>
+          )}
         </DirectoryFilterPopover>
       </div>
       {employeeChat.error && <p role="alert">{t('employeeDialogue.unavailable')}</p>}
@@ -333,7 +364,9 @@ export function ConversationDirectory({
         active={kind}
         focusOnMount={directoryVisit(session)?.keyboard === true}
         choose={(type, keyboard) => {
-          const visit = { session, conversation: selected ?? null, keyboard, type }
+          // The route already names the conversation while its first response is still in flight.
+          const conversation = conversationIdFromHash() ?? selected ?? null
+          const visit = { session, conversation, keyboard, type }
           if (type === 'group') {
             rememberDirectoryType({ ...visit, type: kind })
             visitDirectoryType(visit)

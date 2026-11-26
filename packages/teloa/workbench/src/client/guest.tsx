@@ -253,6 +253,7 @@ function GuestWorkbench({
       /^#conversations(?:\?|$)/.test(location.hash) ||
       !window.matchMedia('(max-width: 740px)').matches,
   )
+  const directoryToggle = useRef<HTMLButtonElement>(null)
   const [selectedSettings, setSelectedSettings] = useState(options.settings?.entries[0]?.id)
   const active = useRef(false),
     closing = useRef(false),
@@ -704,6 +705,7 @@ function GuestWorkbench({
           )}
           {account?.principal && view === 'messages' && !groupRoute.open && (
             <button
+              ref={directoryToggle}
               type="button"
               className={css.iconButton}
               onClick={() => setDirectoryOpen((v) => !v)}
@@ -875,6 +877,12 @@ function GuestWorkbench({
             <Suspense fallback={null}>
               <SignedInConversation
                 headerActions={conversationMenu}
+                closeDirectory={() => {
+                  setDirectoryOpen(false)
+                  requestAnimationFrame(() =>
+                    directoryToggle.current?.focus({ preventScroll: true }),
+                  )
+                }}
                 employeeChanged={setActiveEmployee}
                 focusDirectory={searchDirectory}
                 directoryFocused={() => setSearchDirectory(false)}

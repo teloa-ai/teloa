@@ -230,24 +230,67 @@ test(
         .nth(2)
         .evaluate((button) => button === button.ownerDocument.activeElement),
     )
-    await page.keyboard.press('Home')
-    await tabs.nth(0).waitFor()
-    assert.equal(await tabs.nth(0).getAttribute('aria-pressed'), 'true')
-    assert.ok(await tabs.nth(0).evaluate((button) => button === button.ownerDocument.activeElement))
-    assert.equal(
-      new URLSearchParams(new URL(page.url()).hash.slice(1)).get('conversation'),
-      item.id,
-    )
-    await page.keyboard.press('ArrowLeft')
-    await groupTypes.getByRole('button', { name: '群', exact: true }).waitFor()
-    await page.keyboard.press('ArrowLeft')
-    const employees = types.getByRole('button', { name: '员工', exact: true })
+    const primaryReply = Promise.withResolvers()
+    await page.route('**/conversations/assistant', async (route) => {
+      await primaryReply.promise
+      await route.continue()
+    })
+    try {
+      await Promise.all([
+        page.waitForRequest('**/conversations/assistant'),
+        page.keyboard.press('Home'),
+      ])
+      await tabs.nth(0).waitFor()
+      assert.equal(await tabs.nth(0).getAttribute('aria-pressed'), 'true')
+      assert.ok(
+        await tabs.nth(0).evaluate((button) => button === button.ownerDocument.activeElement),
+      )
+      assert.equal(new URL(page.url()).hash, '#conversation=' + item.id)
+      await page.keyboard.press('ArrowLeft')
+      await groupTypes.getByRole('button', { name: '群', exact: true }).waitFor()
+      await page.keyboard.press('ArrowLeft')
+      const employees = types.getByRole('button', { name: '员工', exact: true })
+      await until(
+        () => employees.evaluate((button) => button === button.ownerDocument.activeElement),
+        Boolean,
+        'return from groups to the employee directory on the original conversation',
+      )
+      assert.equal(await employees.getAttribute('aria-pressed'), 'true')
+      assert.equal(new URL(page.url()).hash, '#conversation=' + item.id)
+    } finally {
+      primaryReply.resolve()
+    }
+
+    const filters = directory.getByRole('button', { name: '筛选与管理对话', exact: true })
+    await filters.click()
+    const settings = directory.getByRole('dialog', { name: '筛选与管理对话' })
+    const archived = settings.getByRole('radio', { name: '已归档' })
+    const readArchive = (response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname === path &&
+        url.searchParams.get('kind') === 'employee' &&
+        url.searchParams.get('state') === 'archived' &&
+        response.ok()
+      )
+    }
+    await Promise.all([page.waitForResponse(readArchive), archived.check()])
+    await Promise.all([
+      page.waitForResponse(readArchive),
+      settings.getByRole('button', { name: '刷新工作会话' }).click(),
+    ])
+    assert.ok(await archived.isChecked())
+    await settings.getByRole('button', { name: '关闭会话目录' }).click()
+    await directory.waitFor({ state: 'hidden' })
+    const reopen = page.getByRole('button', { name: '会话目录', exact: true })
     await until(
-      () => employees.evaluate((button) => button === button.ownerDocument.activeElement),
+      () => reopen.evaluate((button) => button === button.ownerDocument.activeElement),
       Boolean,
-      'return from groups to the employee directory on the original conversation',
+      'closing the directory returns focus to its visible toggle',
     )
-    assert.equal(await employees.getAttribute('aria-pressed'), 'true')
+    await page.keyboard.press('Enter')
+    await filters.click()
+    assert.ok(await archived.isChecked())
     assert.equal(new URL(page.url()).hash, '#conversation=' + item.id)
   },
 )

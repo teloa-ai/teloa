@@ -12,6 +12,11 @@ export function useRouteQuery(page: string) {
   return new URLSearchParams(hash.startsWith('#' + page + '?') ? hash.slice(page.length + 2) : '')
 }
 
+export function conversationIdFromHash() {
+  const id = new URLSearchParams(location.hash.slice(1)).get('conversation')
+  return id && /^[0-9a-f-]{36}$/i.test(id) ? id : undefined
+}
+
 export function setWorkbenchHash(target: string, mode: 'push' | 'replace', state: unknown = null) {
   if (target === location.hash) return
   const oldURL = location.href

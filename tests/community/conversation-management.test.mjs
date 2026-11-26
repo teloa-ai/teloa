@@ -239,8 +239,9 @@ test(
     await row.getByText('本人确认的标题', { exact: true }).waitFor()
     await action('本人确认的标题', '归档会话')
     await row.waitFor({ state: 'hidden' })
-    await pane.getByRole('button', { name: '会话管理', exact: true }).click()
-    await pane.getByRole('button', { name: '已归档', exact: true }).click()
+    await pane.getByRole('button', { name: '筛选与管理对话', exact: true }).click()
+    await pane.getByRole('radio', { name: '已归档', exact: true }).check()
+    await page.keyboard.press('Escape')
     const restore = row.getByRole('button', { name: '恢复对话 · 本人确认的标题', exact: true })
     await restore.waitFor()
     if (process.env.TELOA_UI_EVIDENCE)
@@ -250,8 +251,9 @@ test(
       })
     await restore.click()
     await row.waitFor({ state: 'hidden' })
-    await pane.getByRole('button', { name: '会话管理', exact: true }).click()
-    await pane.getByRole('button', { name: '工作会话', exact: true }).click()
+    await pane.getByRole('button', { name: '筛选与管理对话', exact: true }).click()
+    await pane.getByRole('radio', { name: '工作会话', exact: true }).check()
+    await page.keyboard.press('Escape')
     const selectedPresentation = Promise.withResolvers()
     await page.route('**' + path(chat.id), async (route) => {
       if (route.request().method() === 'GET') await selectedPresentation.promise

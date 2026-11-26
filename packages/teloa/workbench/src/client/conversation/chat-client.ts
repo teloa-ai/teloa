@@ -12,6 +12,7 @@ import type {
   AssistantModeState,
 } from '@teloa/protocol'
 import { teamRequest, TeamRequestError as ApiError } from '../teams-client.ts'
+import { conversationIdFromHash } from '../route-query.ts'
 import { submitAssistantText } from './submit-text.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 import { useConversationPlace } from './use-conversation-place.ts'
@@ -38,10 +39,6 @@ interface Selection {
 }
 function api<T>(path: string, body?: object) {
   return teamRequest<T>(path, body ? 'POST' : 'GET', body)
-}
-function hashConversation() {
-  const id = new URLSearchParams(location.hash.slice(1)).get('conversation')
-  return id && /^[0-9a-f-]{36}$/i.test(id) ? id : undefined
 }
 export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: boolean) {
   const [selection, setSelection] = useState<{ id?: string; generation: number }>({ generation: 0 })
@@ -361,7 +358,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     }
   }
   const select = (next: string, remember = true) => {
-    if (remember && hashConversation() !== next)
+    if (remember && conversationIdFromHash() !== next)
       history.replaceState(null, '', '#conversation=' + next)
     if (row.current?.id === next) return
     const current = {
@@ -509,7 +506,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           if (mounted) {
             primaryId.current = primary.id
             select(
-              atHome.current ? primary.id : (hashConversation() ?? primary.id),
+              atHome.current ? primary.id : (conversationIdFromHash() ?? primary.id),
               !atHome.current,
             )
             refreshDirectory((n) => n + 1)
@@ -547,7 +544,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       const fallback = await api<{ id: string }>('/conversations/assistant', {})
       if (!mounted) return
       primaryId.current = fallback.id
-      const linked = hashConversation()
+      const linked = conversationIdFromHash()
       // The user may already have opened a record while the primary conversation was loading.
       select(
         atHome.current ? fallback.id : (linked ?? fallback.id),
@@ -559,7 +556,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       if (mounted) fail(reason)
     })
     const onHash = () => {
-      const next = hashConversation()
+      const next = conversationIdFromHash()
       if (next) {
         select(next, false)
         refreshDirectory((n) => n + 1)
