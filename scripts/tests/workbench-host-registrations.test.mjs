@@ -13,11 +13,12 @@ test('every original host registration needs a distinct migration status backed 
   mkdirSync(join(root, 'client'))
   for (const name of ['Active.tsx', 'Retained.tsx']) writeFileSync(join(root, 'client', name), '')
   writeFileSync(join(root, 'example.md'), '# Example')
-  const slots = [5, 7, 9].map((line) => ({ path: 'old/index.ts', line }))
+  const slots = [5, 7, 9, 11].map((line) => ({ path: 'old/index.ts', line }))
   const rows = [
     '| `index.ts:5` | C01 | 已接入 | `Active.tsx` | — | [验收](../example.md#example) |',
     '| `index.ts:7` | S10 | 仅迁源码 | `Retained.tsx` | 待接入或复验、待产品确认 | [验收](../example.md) |',
     '| `index.ts:9` | S10, C01 | 宿主内部 | — | — | [说明](../example.md) |',
+    '| `index.ts:11` | C01 | 其他版本 | — | — | [原发行行为](../example.md) |',
   ]
   const read = (text, inputs = ['client/Active.tsx']) => {
     writeFileSync(join(directory, 'slots.md'), text)
@@ -34,12 +35,16 @@ test('every original host registration needs a distinct migration status backed 
   const text = rows.join('\n')
   assert.deepEqual(
     read(text).map((slot) => slot.migration.status),
-    ['active', 'source-only', 'host-only'],
+    ['active', 'source-only', 'host-only', 'other-edition'],
   )
   assert.deepEqual(read(text)[0].migration.evidence, ['example.md#example'])
   assert.deepEqual(
     read(text).map((slot) => slot.migration.followUp),
-    [[], ['implementation', 'decision'], []],
+    [[], ['implementation', 'decision'], [], []],
+  )
+  assert.throws(
+    () => read(text.replace('其他版本 | —', '其他版本 | `Active.tsx`')),
+    /Unexpected migration target/,
   )
   const open = '待接入或复验、待产品确认'
   assert.deepEqual(read(text.replace(open, '按已定条件开放'))[1].migration.followUp, [

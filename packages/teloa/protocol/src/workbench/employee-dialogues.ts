@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { assignProjectTask } from '../projects/index.ts'
+import { saveEmployeeProfile } from '../teams/employee-profiles.ts'
 import { environmentPath } from './environments.ts'
 import { ownerConversationTitle } from './conversation-directory.ts'
 
@@ -26,15 +27,16 @@ export const openEmployeeDialogue = z
   })
   .refine((input) => !input.projectOptions || (!!input.projectId && input.mode === 'new'))
 export type OpenEmployeeDialogue = z.infer<typeof openEmployeeDialogue>
-export interface DialogueEmployee {
-  id: string
-  name: string
-  avatarKey: import('../teams/employee-avatars.ts').RoleAvatarKey | null
-  available: boolean
-  teamId: string
-  projectId: string | null
-  projectTitle: string | null
-}
+export const dialogueEmployee = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  avatarKey: saveEmployeeProfile.shape.avatarKey,
+  available: z.boolean(),
+  teamId: z.uuid(),
+  projectId: z.uuid().nullable(),
+  projectTitle: z.string().nullable(),
+})
+export type DialogueEmployee = z.infer<typeof dialogueEmployee>
 
 export const assignDialogueTask = assignProjectTask
   .pick({

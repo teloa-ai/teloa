@@ -1,3 +1,6 @@
+.binding {
+  justify-content: space-between;
+}
 .trigger {
   display: inline-flex;
   align-items: center;

@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { pairedEnvironments } from './conversation-environment-fixture.mjs'
+
+test(
+  'the original composer binding strip retries only the selected conversation and preserves history and draft',
+  { timeout: 90000 },
+  async (t) => {
+    const { ctx, base, json, conversation, root, turns } = await pairedEnvironments(t)
+    ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await ctx.lifecycle.flush()
+    const other = await json('POST', '/conversations', { requestId: randomUUID() })
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    page.setDefaultTimeout(10000)
+    const errors = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    assert.equal(
+      (
+        await page.request.post(base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).status(),
+      200,
+    )
+    await page.goto(base + '/#conversation=' + conversation.id)
+    const input = page.locator('[data-composer-input]')
+    const picker = (id) => page.locator('[data-conversation-place="' + id + '"]')
+    const strip = page.locator('[data-conversation-binding]')
+    await picker(conversation.id).waitFor()
+    await input.fill('合成历史消息')
+    await input.press('Enter')
+    await page.getByRole('log').getByText('合成历史消息', { exact: true }).waitFor()
+    await page
+      .getByRole('log')
+      .getByText(/^(personal|container) default$/)
+      .waitFor()
+    await input.fill('保留的工作草稿')
+    const mutations = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.startsWith(root + '/') && request.method() !== 'GET')
+        mutations.push(request.method() + ' ' + new URL(request.url()).pathname)
+    })
+    let answer = Promise.withResolvers()
+    t.after(() => answer?.resolve({ status: 503 }))
+    await page.route(
+      (url) => url.pathname === root + '/context',
+      async (route) => {
+        assert.equal(route.request().method(), 'GET')
+        if (!answer) return route.continue()
+        await route.fulfill(await answer.promise)
+      },
+    )
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await strip.getByText('正在确认工作会话绑定…').waitFor()
+    assert.equal(await strip.getAttribute('role'), 'status')
+    await page.getByRole('log').getByText('合成历史消息', { exact: true }).waitFor()
+    assert.equal(await input.getAttribute('contenteditable'), 'false')
+    assert.equal(await input.innerText(), '保留的工作草稿')
+
+    answer.resolve({ status: 503, json: { error: 'synthetic_outage' } })
+    const retry = strip.getByRole('button', { name: '重试绑定' })
+    await retry.waitFor()
+    await strip.getByText('暂时无法读取团队和执行环境。').waitFor()
+    assert.equal(await strip.getAttribute('role'), 'alert')
+    assert.ok(!(await strip.innerText()).includes('synthetic_outage'))
+    for (const [width, height] of [
+      [1360, 900],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height })
+      await retry.scrollIntoViewIfNeeded()
+      assert.ok(
+        await retry.evaluate((el) => {
+          const box = el.getBoundingClientRect()
+          const hit = el.ownerDocument.elementFromPoint(
+            box.x + box.width / 2,
+            box.y + box.height / 2,
+          )
+          return (
+            box.left >= 0 && box.right <= globalThis.innerWidth && (hit === el || el.contains(hit))
+          )
+        }),
+        'The retry control is reachable at ' + width + ' px',
+      )
+      if (process.env.TELOA_TEST_CAPTURE_DIR) {
+        await mkdir(process.env.TELOA_TEST_CAPTURE_DIR, { recursive: true })
+        await strip.screenshot({
+          path: resolve(process.env.TELOA_TEST_CAPTURE_DIR, 'binding-' + width + '.png'),
+        })
+      }
+    }
+    answer = Promise.withResolvers()
+    await retry.focus()
+    await retry.press('Enter')
+    await strip.getByText('正在确认工作会话绑定…').waitFor()
+    answer.resolve({ status: 200, json: { revision: 'incomplete' } })
+    await retry.waitFor()
+    assert.equal(await input.getAttribute('contenteditable'), 'false')
+
+    // A reply for the abandoned conversation must never change the new conversation.
+    answer = Promise.withResolvers()
+    await retry.click()
+    await strip.getByText('正在确认工作会话绑定…').waitFor()
+    await page.evaluate((id) => {
+      globalThis.location.hash = 'conversation=' + id
+    }, other.id)
+    await picker(other.id).waitFor()
+    answer.resolve({ status: 404, json: { error: 'conversation_not_found' } })
+    assert.equal(await strip.count(), 0)
+    await page.evaluate((id) => {
+      globalThis.location.hash = 'conversation=' + id
+    }, conversation.id)
+    await strip.getByText('会话暂不可用').waitFor()
+    answer = undefined
+    await retry.click()
+    await picker(conversation.id).waitFor()
+    assert.equal(await strip.count(), 0)
+    assert.equal(await input.getAttribute('contenteditable'), 'true')
+    assert.equal(await input.innerText(), '保留的工作草稿')
+    assert.deepEqual(mutations, [])
+    assert.equal(turns.length, 1)
+    assert.deepEqual(errors, [])
+  },
+)

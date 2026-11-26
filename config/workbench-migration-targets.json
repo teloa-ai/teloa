@@ -60,6 +60,7 @@
     "conversation/directory/FolderControls.tsx"
   ],
   "C02": [
+    "conversation/BindingStatus.tsx",
     "about/TeloaFeedback.tsx",
     "conversation/commands/use-composer-commands.tsx",
     "conversation/commands/native-menu-viewport.ts",
@@ -98,6 +99,7 @@
     { "sourceOnly": "conversation/inspection/SidebarRightTabTitle.tsx" }
   ],
   "C04": [
+    "conversation/BindingStatus.tsx",
     "conversation/HomeComposerContext.tsx",
     "conversation/use-place-request.ts",
     "environments/DeviceLocations.tsx",

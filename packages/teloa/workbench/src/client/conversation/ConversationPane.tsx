@@ -16,6 +16,7 @@ import { DialogueAssignment } from './DialogueAssignment.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
 import { PromptRejectionToast } from './PromptRejectionToast.tsx'
 import { HomeSubmissionNotice } from './HomeSubmissionNotice.tsx'
+import { BindingStatus } from './BindingStatus.tsx'
 import { OpenExample } from '../TeamExample.tsx'
 import { Composer } from './Composer.tsx'
 import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
@@ -558,6 +559,16 @@ export function ConversationPane({
                       {t('feedback.notEnabled')}
                     </p>
                   )}
+                  {chat.id && !chat.place.data && !chat.archived && (home || !approval) && (
+                    <BindingStatus
+                      failure={
+                        'revision' in chat.place && chat.place.revision === chat.workRevision
+                          ? chat.place.failure
+                          : undefined
+                      }
+                      retry={chat.refreshPlace}
+                    />
+                  )}
                   {chat.archived ? (
                     <p className={shell.notice} role="status">
                       {t('workDirectory.management.archived')}{' '}
@@ -618,14 +629,6 @@ export function ConversationPane({
                                 conversation={chat.id}
                               />
                             )}
-                          {chat.id && chat.place.error && (
-                            <div role="alert">
-                              {t('business.records.readError')}
-                              <button type="button" onClick={chat.refreshPlace}>
-                                {t('common.retry')}
-                              </button>
-                            </div>
-                          )}
                           {chat.id && chat.place.data && (
                             <HomeComposerContext
                               key={chat.id}

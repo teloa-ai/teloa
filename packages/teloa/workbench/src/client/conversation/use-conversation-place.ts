@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import type { ConversationPlace } from '@teloa/protocol'
+import { conversationPlace } from '@teloa/protocol'
 import { useBusinessRead } from '../business/read.tsx'
 import { usePlaceRequest } from './use-place-request.ts'
 
@@ -12,10 +12,11 @@ export function useConversationPlace(id: string | undefined, session: string) {
     setRevision(next)
     return next
   }, [])
-  const place = useBusinessRead<ConversationPlace>(
+  const place = useBusinessRead(
     id ? '/conversations/' + id + '/context' : null,
     revision,
     true,
+    conversationPlace,
   )
   function beginChange(conversation: string) {
     const attempt = { conversation }

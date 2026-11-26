@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { sourceGraph, sourceSnapshot } from './workbench-source-graph.mjs'
 import { readPageSamples } from './workbench-page-samples.mjs'
-import { readHostRegistrations } from './workbench-host-registrations.mjs'
+import { hostRegistrationStates, readHostRegistrations } from './workbench-host-registrations.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const baseline = '61192a3bacf85a16b2bf02055cde01425e3b23a5'
@@ -269,7 +269,7 @@ const overview = {
   hostFiles: host.files.length,
   registrations: registrations.length,
   registrationStates: Object.fromEntries(
-    ['active', 'partial', 'source-only', 'pending', 'host-only'].map((state) => [
+    hostRegistrationStates.map((state) => [
       state,
       registrations.filter((slot) => slot.migration.status === state).length,
     ]),

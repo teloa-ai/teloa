@@ -8,7 +8,9 @@ const states = {
   仅迁源码: 'source-only',
   待迁入: 'pending',
   宿主内部: 'host-only',
+  其他版本: 'other-edition',
 }
+export const hostRegistrationStates = Object.values(states)
 const followUpKinds = {
   待接入或复验: 'implementation',
   按已定条件开放: 'conditional',
@@ -57,11 +59,11 @@ export function readHostRegistrations({
       assert.equal(new Set(followUp).size, followUp.length, 'Duplicate follow-up for ' + key)
       assert.equal(
         followUp.length > 0,
-        status !== 'active' && status !== 'host-only',
+        !['active', 'host-only', 'other-edition'].includes(status),
         'Wrong follow-up for ' + key,
       )
       const target = /^`([^`]+)`$/.exec(destination)?.[1]
-      if (status === 'pending' || status === 'host-only') {
+      if (['pending', 'host-only', 'other-edition'].includes(status)) {
         assert.equal(destination, '—', 'Unexpected migration target for ' + key)
       } else {
         assert.ok(target, 'Missing migration target for ' + key)

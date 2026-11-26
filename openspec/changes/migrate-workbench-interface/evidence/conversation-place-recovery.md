@@ -18,3 +18,18 @@
 2026-11-25，两个环境验收文件、助手小窗和消息资料四个文件共 12 项通过。最终构建再联跑对话选址与群消息浏览器文件，3 项通过，涵盖原回执与另一个客户端的后续修改、两个标签页选目录，以及双标签页群历史复核。工作台类型检查、C04 构建来源和 OpenSpec 严格校验均通过。
 
 在 390 × 844 的 Firefox 视口，使用本机的多层项目目录再次核对，发现路径按钮覆盖了团队和环境下拉框。修正后，完整路径仍可从目录选择器读取，较窄的工具栏会换行。浏览器逐一命中团队、环境、目录和宿主权限说明四个入口，点开目录确认仍是原先选定的目录。两个环境测试文件共 6 项通过，耗时 1 分 30 秒。[窄屏操作与双标签页回读](../../../../tests/community/conversation-environments-browser.test.mjs)
+
+## 对话输入框的读取和重试
+
+基准 `61192a3b` 的 `Capabilities.tsx` 在 `BindingStatus` 中只观察当前对话。工作绑定读取中显示进度，失败时在输入框上沿提供「重试绑定」，就绪后收起。新版通过 `GET /conversations/{id}/context` 读取已登录本人可见的团队、执行环境和目录。读取历史消息使用单独的接口。[输入栏](../../../../packages/teloa/workbench/src/client/conversation/BindingStatus.tsx) · [响应结构](../../../../packages/teloa/protocol/src/workbench/conversation-place.ts)
+
+| Firefox 视口 | 原控件失败时                                            | 新平台读取失败时                                       |
+| ------------ | ------------------------------------------------------- | ------------------------------------------------------ |
+| 1360 × 900   | [原桌面](skeleton-screens/original-binding-desktop.png) | [新桌面](skeleton-screens/current-binding-desktop.png) |
+| 390 × 844    | [原窄屏](skeleton-screens/original-binding-narrow.png)  | [新窄屏](skeleton-screens/current-binding-narrow.png)  |
+
+原图来自基准组件的合成失败状态。新图取自已登录的工作台，提示明确写出暂时无法读取的内容。Firefox 中先发送一条合成消息，再留下未发送的草稿。延迟环境读取时，历史和草稿仍可见。503 和格式错误的 200 响应都显示重试，404 显示会话不可用。切去另一段对话后，迟到的结果不会替换当前输入栏。回到原对话，通过键盘或按钮重试后可以继续编辑。重试期间对原对话的写请求为零，Node 只执行了最初那条消息。[浏览器用例](../../../../tests/community/conversation-binding-browser.test.mjs)
+
+## 原商业宿主的订阅提示
+
+基准 `61192a3b:packages/client/ui-workbench/src/client/session-capability-presentation.ts` 在社区版（原宿主值 `Free`）直接给出就绪状态，所需商业能力为空，查询次数为零。相邻的 `SessionCapabilityNotice.tsx` 在这个状态返回空视图。用同一基准的 `tests/session-capability-presentation.test.ts` 重跑四项测试，覆盖社区身份、到期与恢复、读失败及切换身份。新工作台的环境离线、工具权限和凭据提示各自依据平台的实际状态。商业许可沿用 A8 的范围。[版本与能力](../../../../docs/architecture/foundation/a8-edition-and-capabilities.md#三种判断各司其职)

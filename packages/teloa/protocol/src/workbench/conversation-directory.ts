@@ -10,11 +10,12 @@ export const changeAssistantMode = z.strictObject({
   mode: assistantMode,
   expectedRevision: z.int().nonnegative(),
 })
-export interface AssistantModeState {
-  mode: AssistantMode
-  revision: number
-  locked: boolean
-}
+export const assistantModeState = z.object({
+  mode: assistantMode,
+  revision: z.int().nonnegative(),
+  locked: z.boolean(),
+})
+export type AssistantModeState = z.infer<typeof assistantModeState>
 export interface PrivatePresetSettings {
   mode: AssistantMode
   revision: number

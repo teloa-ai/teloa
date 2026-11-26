@@ -619,6 +619,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     const fileRequestIds = messageFiles.fileDraft.files.map((f) => f.id)
     if (
       !current ||
+      current.id !== id ||
+      !place.data ||
       (!text && !fileRequestIds.length) ||
       !messageFiles.fileDraft.ready ||
       modeWriteRef.current === current.id ||

@@ -1,5 +1,18 @@
 export const EXECUTION_ENVIRONMENT_ROWS = [
   [
+    'place.readFailed',
+    '暂时无法读取团队和执行环境。',
+    '暫時無法讀取團隊與執行環境。',
+    'The team and execution environment for this conversation could not be loaded.',
+    'この会話のチームと実行環境を確認できません。',
+    '이 대화의 팀과 실행 환경을 확인할 수 없습니다.',
+    'Chưa thể xác nhận nhóm và môi trường thực thi của cuộc trò chuyện này.',
+    'No se pudieron cargar el equipo y el entorno de ejecución de esta conversación.',
+    'Impossible de charger l’équipe et l’environnement d’exécution de cette conversation.',
+    'Das Team und die Ausführungsumgebung dieser Unterhaltung konnten nicht geladen werden.',
+    'Não foi possível carregar a equipa e o ambiente de execução desta conversa.',
+  ],
+  [
     'place.messageUnconfirmed',
     '上次发送结果尚未确认。请先核对会话记录。',
     '上次傳送的結果尚未確認。請先核對對話紀錄。',
