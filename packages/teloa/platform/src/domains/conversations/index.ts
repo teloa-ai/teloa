@@ -35,11 +35,12 @@ export async function saveExecutionMessage(
     executionId: string | null
     role: 'user' | 'assistant'
     text: string
+    workingFiles?: string[]
   },
 ) {
   await client.query(
-    'INSERT INTO conversation_messages(id,conversation_id,role,body,execution_id) VALUES($1,$2,$3,$4,$5)',
-    [msg.id, msg.conversationId, msg.role, msg.text, msg.executionId],
+    'INSERT INTO conversation_messages(id,conversation_id,role,body,execution_id,working_files) VALUES($1,$2,$3,$4,$5,$6)',
+    [msg.id, msg.conversationId, msg.role, msg.text, msg.executionId, msg.workingFiles ?? null],
   )
   await appendWorkbenchChange(client, msg.workspaceId, {
     kind: 'messageChanged',
@@ -122,6 +123,7 @@ export const conversationsPlugin = {
     })
     ctx.http.route(ctx, 'GET', '/conversations/:id/messages', async ({ request, params, url }) => {
       const scope = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
       const before = url.searchParams.get('before')
       const cursor = before ?? url.searchParams.get('after') ?? '0'
       const tail = before === 'latest'
@@ -139,14 +141,21 @@ export const conversationsPlugin = {
         `SELECT id,role,body,execution_id AS "executionId",sequence::text AS cursor,created_at AS "createdAt",
          (SELECT jsonb_agg(jsonb_build_object('id',u.file_id,'name',u.name,'mediaType',u.media_type,'bytes',u.bytes,'digest',u.digest) ORDER BY u.position)
           FROM conversation_attachment_uploads u WHERE u.message_id=m.id AND u.conversation_id=m.conversation_id) AS attachments
+         ,CASE WHEN m.working_files IS NOT NULL THEN (
+            SELECT jsonb_build_object('environmentId',n.environment_id,'directory',e.place->>'directory','paths',m.working_files)
+            FROM executions e JOIN node_bindings n ON n.node_id=e.node_id
+            WHERE e.id=m.execution_id AND e.reply_id=m.id AND e.conversation_id=m.conversation_id
+          ) END AS "workingFiles"
          FROM conversation_messages m WHERE conversation_id=$1 AND ` +
           direction +
           ' LIMIT 101',
         [params.id, tail ? null : cursor],
       )
-      const messages = rows
-        .slice(0, 100)
-        .map(({ attachments, ...row }) => (attachments ? { ...row, attachments } : row))
+      const messages = rows.slice(0, 100).map(({ attachments, workingFiles, ...row }) => ({
+        ...row,
+        ...(attachments && { attachments }),
+        ...(workingFiles && { workingFiles }),
+      }))
       if (before !== null) messages.reverse()
       const latest = await ctx.database.pool.query(
         `SELECT e.id,e.state,e.review_reason AS reason FROM executions e JOIN conversation_messages input ON input.id=e.input_id

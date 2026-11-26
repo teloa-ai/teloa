@@ -55,6 +55,8 @@ import { ContainerTerminalBridge } from './terminals/container-bridge.ts'
 import { terminalCapability } from '@teloa/protocol/node'
 import {
   exactFilePathCapability,
+  isCanonicalWorkingFile,
+  replyWorkingFilesCapability,
   officePdfCapability,
   workingFileCapability,
   workspaceCapability,
@@ -137,6 +139,7 @@ export class TeloaNode {
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
   private readonly questionSockets = new WeakSet<WebSocket>()
+  private readonly replyWorkingFileSockets = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
   private readonly presetReads = new WeakMap<WebSocket, number>()
   private withConversationHistory = false
@@ -256,6 +259,7 @@ export class TeloaNode {
               localModelInventoryCapability,
               workingFileCapability,
               exactFilePathCapability,
+              ...(this.runChat.reportsWorkingFiles ? [replyWorkingFilesCapability] : []),
               ...(this.localFiles?.office ? [officePdfCapability] : []),
               terminalCapability,
             ]
@@ -347,6 +351,11 @@ export class TeloaNode {
         challenge.capabilities.includes(mcpDiscoveryCapability) ? fileOrigin : undefined,
       )
       if (challenge.capabilities.includes(questionCapability)) this.questionSockets.add(socket)
+      if (
+        this.runChat.reportsWorkingFiles &&
+        challenge.capabilities.includes(replyWorkingFilesCapability)
+      )
+        this.replyWorkingFileSockets.add(socket)
       if (challenge.capabilities.includes(assistantCreatorCapability))
         this.creatorSockets.add(socket)
       if (challenge.capabilities.includes(assistantPresetDocumentCapability))
@@ -648,6 +657,15 @@ export class TeloaNode {
           frame.place)
       )
         throw new ControlError('question_not_negotiated')
+      if (
+        frame.reportWorkingFiles &&
+        (!frame.place ||
+          frame.questionOnly ||
+          !['start', 'startWithFile', 'employeeDialogue'].includes(frame.action.kind) ||
+          !this.active ||
+          !this.replyWorkingFileSockets.has(this.active))
+      )
+        throw new ControlError('working_files_not_negotiated')
       if (frame.place && (!this.active || !this.workspaceSockets.has(this.active)))
         throw new ControlError('workspace_not_negotiated')
       const status = this.journal.admit(binding, frame)
@@ -971,6 +989,8 @@ export class TeloaNode {
       const run = command.questionOnly ? this.runChat.answerQuestion : this.runChat
       if (!run) throw new Error('question_unavailable')
       const { sources, ...prepared } = await this.chatInput(command, input, controller.signal)
+      const produced = new Set<string>()
+      const directory = command.place?.directory
       if (command.attachments)
         shared = await receiveMessageFiles(
           this.transfers,
@@ -996,6 +1016,13 @@ export class TeloaNode {
           : {}),
         signal: controller.signal,
         ...observation.driverOptions,
+        ...(command.reportWorkingFiles && directory && !command.questionOnly
+          ? {
+              onProducedFile: (path: string) => {
+                if (isCanonicalWorkingFile(directory, path)) produced.add(path)
+              },
+            }
+          : {}),
         onSession: (nativeId) => {
           if (sources)
             this.journal.bindSession(
@@ -1030,7 +1057,12 @@ export class TeloaNode {
       })
       if (controller.signal.aborted) this.record(id, { kind: 'cancelled' })
       else {
-        this.record(id, { kind: 'messageCommitted', messageId: input.replyMessageId, text })
+        this.record(id, {
+          kind: 'messageCommitted',
+          messageId: input.replyMessageId,
+          text,
+          ...(produced.size ? { workingFiles: [...produced] } : {}),
+        })
         this.record(id, { kind: 'completed' })
       }
     } catch (error) {

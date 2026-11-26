@@ -11,6 +11,7 @@ import { ConversationDirectory } from './directory/ConversationDirectory.tsx'
 import { OverviewEntry, useOverviewRoom } from './overview/OverviewEntry.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { ConversationPane } from './ConversationPane.tsx'
+import type { WorkingFileLocation } from '../artifacts/ReplyWorkingFiles.tsx'
 import { useWorkbenchChat } from './chat-client.ts'
 import css from '../WorkbenchFrame.module.css'
 import { ConversationUsage } from '../models/ConversationUsage.tsx'
@@ -78,6 +79,10 @@ export default function SignedInConversation({
   const columns = useRef<HTMLDivElement>(null)
   const room = useOverviewRoom(columns, filesOpen, chat.id)
   const [overview, setOverview] = useState<{ conversation: string; selected: boolean } | null>(null)
+  const [requestedFile, setRequestedFile] = useState<
+    (WorkingFileLocation & { conversation: string }) | null
+  >(null)
+  useEffect(() => setRequestedFile(null), [chat.id])
   const overviewTab = !home && !!overview && overview.conversation === chat.id
   const overviewActive = filesOpen && overviewTab && overview.selected
   function chooseFiles() {
@@ -223,6 +228,12 @@ export default function SignedInConversation({
           <div className={css.nativeConversation}>
             <ConversationPane
               chat={chat}
+              openWorkingFile={(file) => {
+                if (!chat.id) return
+                setRequestedFile({ ...file, conversation: chat.id })
+                chooseFiles()
+                openFiles()
+              }}
               planCards={relatedPlans.byMessage}
               openFeedback={feedback.open}
               locationRevision={locationRevision}
@@ -250,6 +261,8 @@ export default function SignedInConversation({
               place={chat.place.data}
               changingPlace={chat.changingPlace}
               launcher={launcher}
+              requestedFile={requestedFile?.conversation === chat.id ? requestedFile : null}
+              fileOpened={() => setRequestedFile(null)}
               overviewTab={overviewTab && room}
               overviewActive={overviewActive}
               showOverview={openOverview}

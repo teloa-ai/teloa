@@ -101,6 +101,7 @@ export const conversationMessagingPlugin = {
             throw new HttpError(409, 'node_model_capability_required')
           return {
             target,
+            reportWorkingFiles: nodes.supportsReplyWorkingFiles(target.nodeId),
             place: await executionPlaceFor(
               client,
               scope,

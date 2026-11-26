@@ -12,3 +12,11 @@
 2026-11-26，在真实平台与配对的脚本 Node 之间上传文本、二进制文件。上传完尚未登记时查询为空。先登记文件再确认回复时，已打开的阅读器保留，关闭后文件归到原回复。回复后登记的第二份文件也出现在同一张卡。另一轮回复即使提到同一文件名，也没有生成文件卡。停止 Node 后用同一账号刷新页面，在桌面和窄屏从原消息预览，下载的二进制与原字节一致。文件列表查询临时失败时可以在原处重试。[浏览器与文件交付](../../../../tests/community/artifact-publications-browser.test.mjs)
 
 另以同名、同摘要的文件元数据检验分页。某轮的 65 份按 64 加 1 取回，另一轮同名文件只出现在自己的回复。其他对话无法借用这组消息范围，未登录、代员工读取和无效游标分别返回 401、403 和 400。与双向文件传输和发布回执合跑，6 项通过。[分页与归属](../../../../tests/community/reply-files.test.mjs)
+
+## 读取原环境中的工作文件
+
+2026-11-26，固定版 DSH 在一次性项目中读取标记、写入报告、再编辑同一报告。平台只收到该报告的一个规范路径。失败的编辑、只读工具和 Shell 输出都没有增加文件卡。文件内容仍在原 Node，平台交付文件列表为空。协议另测未协商的上报、无效路径和超过 64 KiB 的已确认回复，后者经执行文件通道保留原位置。[真实工具调用](../../../../tests/community/personal-environment-tools.test.mjs) · [事件契约](../../../../tests/community/reply-files.test.mjs)
+
+Firefox 从原回复打开修改过的 Markdown，读到最新内容。切到另一环境后仍能打开原文件；目录以外的文件可从卡片的「打开」进入原环境。文件位置被符号链接替换时停止读取。原 Node 离线后刷新，文件卡保留，右栏提示离线。[浏览器联验](../../../../tests/community/reply-working-files-browser.test.mjs) · [工作台组件](../../../../packages/teloa/workbench/src/client/artifacts/ReplyWorkingFiles.tsx)
+
+用相同的合成绝对路径、主题和可用宽度单独渲染两个组件，方便复核卡片布局。两栏右侧动作在新工作台显示「打开」，目标是生成文件的原环境。[原桌面](skeleton-screens/original-working-files-1366.png) · [现桌面](skeleton-screens/current-working-files-1366.png) · [原窄屏](skeleton-screens/original-working-files-390.png) · [现窄屏](skeleton-screens/current-working-files-390.png)

@@ -40,6 +40,7 @@ export interface FileTab {
   name: string
   path: string
   title: string
+  exactPath?: true
   display: FileDisplay
   scroll: MutableRefObject<number>
 }
@@ -59,15 +60,18 @@ export function WorkingFilePreview({
     [error, setError] = useState('')
   useEffect(() => {
     const abort = new AbortController()
+    const representation = file.exactPath ? { exactPath: '1' as const } : {}
     setLoaded(undefined)
     setError('')
     // A document conversion reads the selected version on its Node; the browser only needs the original revision for download.
     const read = office
-      ? filePart(file.environment, file.path, 0, null, abort.signal, {}, 1).then((first) => ({
-          ...first,
-          complete: first.info.bytes === first.info.length,
-        }))
-      : readPreview(file.environment, file.path, abort.signal)
+      ? filePart(file.environment, file.path, 0, null, abort.signal, representation, 1).then(
+          (first) => ({
+            ...first,
+            complete: first.info.bytes === first.info.length,
+          }),
+        )
+      : readPreview(file.environment, file.path, abort.signal, representation)
     void read
       .then((v) => {
         if (!abort.signal.aborted) setLoaded(v)
@@ -76,7 +80,7 @@ export function WorkingFilePreview({
         if (!abort.signal.aborted) setError(e.message)
       })
     return () => abort.abort()
-  }, [file.environment, file.path, revision, office])
+  }, [file.environment, file.path, file.exactPath, revision, office])
   const result = useMemo(
     () => loaded && content({ title: file.title }, loaded.bytes, !loaded.complete),
     [loaded, file.title],
@@ -200,6 +204,7 @@ export function WorkingFilePreview({
             href={fileUrl(file.environment, file.path, {
               version: loaded.info.version,
               download: '1',
+              ...(file.exactPath ? { exactPath: '1' } : {}),
             })}
             download={file.title}
             aria-label={t('artifactFiles.download')}

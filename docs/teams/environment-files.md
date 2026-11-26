@@ -27,3 +27,7 @@ Node 能连到平台时，用 `pnpm --filter @teloa/node serve connect --endpoin
 只能由平台发起连接时，在 Node 所在机器运行 `pnpm --filter @teloa/node serve listen --endpoint <监听地址> --pairing <配对文件>`，再通过已登录的平台会话向 `PUT /api/nodes/{nodeId}/connection` 提交 `{"endpoint":"ws://node.example:7411/node/control"}`。其中主机与端口须能从平台访问。传 `{"endpoint":null}` 可移除此地址。平台按配对身份核对监听方。
 
 选择 `wss://` 监听时，用 `--tls-cert` 和 `--tls-key` 指定该地址的证书与私钥，并让平台信任签发证书的 CA。控制连接使用 WS 时文件通道使用 HTTP，使用 WSS 时文件通道使用 HTTPS。双方分别用配对密钥校验每次传输。[连接与信任边界](../architecture/foundation/a2-teloa-node/node-protocol.md)
+
+## 从回复打开文件
+
+点回复中的工作文件名，在右栏读取原环境里的当前内容。文件在这轮的项目目录之外时，用同一行的「打开」。即使对话后来切换到另一台设备，工作台仍读取生成该文件的设备。原设备离线时文件名仍可见，设备上线后才能预览。已明确交付到平台的文件可从对应回复下载保存的版本。

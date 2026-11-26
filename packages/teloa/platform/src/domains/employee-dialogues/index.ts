@@ -98,6 +98,7 @@ export async function startEmployeeDialogue(
         throw new HttpError(409, 'node_employee_dialogue_capability_required')
       return {
         target: binding,
+        reportWorkingFiles: ctx.nodes.supportsReplyWorkingFiles(binding.nodeId),
         place: await executionPlaceFor(
           c,
           owner,

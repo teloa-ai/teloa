@@ -1068,6 +1068,8 @@ const migrations = [
   `ALTER TABLE discussion_groups
      ADD COLUMN purpose text NOT NULL DEFAULT '' CHECK (char_length(purpose) <= 240),
      ADD COLUMN announcement text NOT NULL DEFAULT '' CHECK (char_length(announcement) <= 4000);`,
+  `ALTER TABLE conversation_messages ADD COLUMN working_files text[]
+     CHECK (working_files IS NULL OR (role='assistant' AND execution_id IS NOT NULL AND cardinality(working_files)>0));`,
 ]
 
 export const businessSchemaVersion = migrations.length

@@ -4,6 +4,7 @@ import { verifiedBytes } from '../artifacts/verified-bytes.ts'
 export const workingFilePreviewBytes = 8 * 1024 * 1024
 
 interface Representation {
+  exactPath?: '1'
   officePdfSource?: string
   officeFontsFor?: string
 }
@@ -37,6 +38,7 @@ export async function filePart(
   const info = workingFileInfo.parse(JSON.parse(metadata))
   if (
     info.offset !== offset ||
+    (representation.exactPath && info.path !== path) ||
     info.officePdfSource !== representation.officePdfSource ||
     info.officeFontsFor !== representation.officeFontsFor ||
     info.length !== Math.min(info.bytes - offset, limit) ||

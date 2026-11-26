@@ -23,6 +23,8 @@ export default function FilePanels({
   conversation,
   close,
   launcher,
+  requestedFile,
+  fileOpened,
   overviewTab,
   overviewActive,
   showOverview,
@@ -39,6 +41,8 @@ export default function FilePanels({
   workRevision: number
   close: () => void
   launcher: ReturnType<typeof useTerminalLauncher>
+  requestedFile: Pick<FileTab, 'environment' | 'path' | 'title'> | null
+  fileOpened: () => void
 }) {
   const { t } = useI18n(),
     [tabs, setTabs] = useState<FileTab[]>([]),
@@ -96,25 +100,41 @@ export default function FilePanels({
   function size(value: number) {
     setWidth(Math.min(Math.max(250, value), Math.max(250, window.innerWidth - 220)))
   }
-  function open(entry: DirectoryEntry) {
-    if (!chosen || changingPlace) return
+  function selectFile(
+    location: Pick<FileTab, 'environment' | 'path' | 'title'>,
+    name: string,
+    exact = false,
+  ) {
     setTerminal(null)
-    const existing = tabs.find((tab) => tab.environment === chosen.id && tab.path === entry.path)
-    if (existing) {
-      setActiveKey(fileKey(existing))
-      return
-    }
-    const tab = {
-      environment: chosen.id,
-      name: chosen.profile?.name ?? chosen.id,
-      path: entry.path,
-      title: entry.name,
+    const tab: FileTab = {
+      ...location,
+      name,
+      ...(exact ? { exactPath: true } : {}),
       display: { viewer: null, wrap: true },
       scroll: { current: 0 },
     }
-    setTabs((before) => [...before, tab])
-    setActiveKey(fileKey(tab))
+    const key = fileKey(tab)
+    setTabs((before) => {
+      const prior = before.find((t) => fileKey(t) === key)
+      if (!prior) return [...before, tab]
+      if (prior.exactPath === tab.exactPath) return before
+      return before.map((t) => (t === prior ? tab : t))
+    })
+    setActiveKey(key)
   }
+  function open(entry: DirectoryEntry) {
+    if (chosen && !changingPlace)
+      selectFile(
+        { environment: chosen.id, path: entry.path, title: entry.name },
+        chosen.profile?.name ?? chosen.id,
+      )
+  }
+  useEffect(() => {
+    if (!requestedFile) return
+    const origin = place.environments.find((e) => e.id === requestedFile.environment)
+    selectFile(requestedFile, origin?.profile?.name ?? requestedFile.environment, true)
+    fileOpened()
+  }, [requestedFile])
   return (
     <aside
       className={css.panel}
@@ -319,7 +339,11 @@ export default function FilePanels({
               />
             </Suspense>
           ) : active ? (
-            <WorkingFilePreview key={fileKey(active)} file={active} changeDisplay={changeDisplay} />
+            <WorkingFilePreview
+              key={fileKey(active) + (active.exactPath ? ':exact' : ':tree')}
+              file={active}
+              changeDisplay={changeDisplay}
+            />
           ) : !place.directory ? (
             <p role="status">{t('place.profilePending')}</p>
           ) : null}

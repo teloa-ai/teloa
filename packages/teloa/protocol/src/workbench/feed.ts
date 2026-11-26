@@ -8,6 +8,7 @@ export interface VisibleMessage {
   id: string
   role: 'user' | 'assistant'
   attachments?: { id: string; name: string; mediaType: string; bytes: number; digest: string }[]
+  workingFiles?: { environmentId: string; directory: string; paths: string[] }
   body: string
   executionId: string | null
   cursor: string

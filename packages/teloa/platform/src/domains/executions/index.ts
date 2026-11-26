@@ -7,6 +7,7 @@ import type { PoolClient } from 'pg'
 import type { AssistantMode } from '@teloa/protocol'
 import {
   ControlError,
+  isCanonicalWorkingFile,
   encodeControl,
   type Binding,
   type ControlFrame,
@@ -46,6 +47,7 @@ type ConversationPolicy = {
     }
 )
 interface PeerCapabilities {
+  replyWorkingFiles: boolean
   assistantCreator: boolean
   operations: boolean
   teamWork: boolean
@@ -138,7 +140,11 @@ export class Executions {
       client: PoolClient,
       modelId: string | null,
       mode: AssistantMode,
-    ) => Promise<{ target: Binding; place: ExecutionPlace | undefined }>,
+    ) => Promise<{
+      target: Binding
+      place: ExecutionPlace | undefined
+      reportWorkingFiles?: boolean
+    }>,
     acceptsPolicy: (nodeId: string) => boolean,
     policy?: ConversationPolicy,
     attachments: string[] = [],
@@ -189,7 +195,7 @@ export class Executions {
               '\n\nUser message:\n' +
               text
             : text
-      const { target, place } = await resolve(client, modelId, mode)
+      const { target, place, reportWorkingFiles } = await resolve(client, modelId, mode)
       if (mode === 'creator' && (!place || target.teamId))
         throw new HttpError(409, 'creator_environment_required')
       const backoff = await this.models.policyForNode(client, scope, acceptsPolicy(target.nodeId))
@@ -216,6 +222,9 @@ export class Executions {
         binding: target,
         ...(policy?.kind === 'question' ? { questionOnly: true as const } : {}),
         ...(place ? { place } : {}),
+        ...(place && reportWorkingFiles && policy?.kind !== 'question'
+          ? { reportWorkingFiles: true }
+          : {}),
         ...(backoff ? { modelBackoff: backoff } : {}),
         action:
           policy?.kind === 'employee' && modelId
@@ -437,7 +446,8 @@ export class Executions {
                   ? 'node_assistant_report_capability_required'
                   : row.payload.questionOnly && !peer.questions
                     ? 'node_question_capability_required'
-                    : row.payload.place && !peer.workspace
+                    : (row.payload.place && !peer.workspace) ||
+                        (row.payload.reportWorkingFiles && !peer.replyWorkingFiles)
                       ? 'node_workspace_capability_required'
                       : (run.model_account_id &&
                             !(row.payload.action.kind === 'employeeDialogue'
@@ -630,12 +640,28 @@ export class Executions {
       ).rows
       if (prior.length && (prior.length !== 1 || !isDeepStrictEqual(prior[0]!.payload, frame)))
         throw new ControlError('conflicting_event')
-      if (!prior.length && frame.data.kind === 'fileRef') await unpack(frame)
-      if (!prior.length)
+      if (!prior.length) {
+        const data = await unpack(frame)
+        if (data.kind === 'messageCommitted' && data.workingFiles) {
+          const place = run.place
+          if (
+            run.task_id ||
+            !place ||
+            data.messageId !== run.reply_id ||
+            !data.workingFiles.every((path) => isCanonicalWorkingFile(place.directory, path))
+          )
+            throw new ControlError('working_file_scope_rejected')
+          const permitted = await client.query(
+            'SELECT 1 FROM execution_commands WHERE execution_id=$1 AND first_dispatch IS NOT NULL AND payload @> \'{"reportWorkingFiles":true}\'::jsonb',
+            [run.id],
+          )
+          if (!permitted.rowCount) throw new ControlError('working_files_not_negotiated')
+        }
         await client.query(
           'INSERT INTO execution_events(execution_id,seq,id,payload) VALUES($1,$2,$3,$4)',
           [run.id, frame.seq, frame.eventId, frame],
         )
+      }
       let through = Number(run.through_seq)
       const applied: PersistentEvent['data'][] = []
       // Each query reads only the immediately following sequence. A gap stays durable and unacknowledged.
@@ -691,6 +717,7 @@ export class Executions {
             executionId: run.id,
             role: 'assistant',
             text: data.text,
+            ...(data.workingFiles ? { workingFiles: [...new Set(data.workingFiles)] } : {}),
           })
         } else {
           const teamStopped =

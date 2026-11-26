@@ -6,7 +6,13 @@ import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
 import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
-export async function pairedEnvironments(t, beforeRead, answerQuestion, officeFor) {
+export async function pairedEnvironments(
+  t,
+  beforeRead,
+  answerQuestion,
+  officeFor,
+  { reportsWorkingFiles = false } = {},
+) {
   const f = await protocolFixture(t, { pairAssistant: false })
   const peers = [],
     turns = []
@@ -38,6 +44,7 @@ export async function pairedEnvironments(t, beforeRead, answerQuestion, officeFo
       return readFile(join(turn.workspace, 'marker.txt'), 'utf8')
     }
     if (answerQuestion) driver.answerQuestion = (turn) => answerQuestion(turn, name)
+    if (reportsWorkingFiles) driver.reportsWorkingFiles = true
     const node = new TeloaNode(
       journal,
       pairing,

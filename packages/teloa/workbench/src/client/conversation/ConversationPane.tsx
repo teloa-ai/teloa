@@ -21,6 +21,7 @@ import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { WorkApproval } from './approval/WorkApproval.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { ReplyFiles, useReplyFiles } from '../artifacts/ReplyFiles.tsx'
+import { ReplyWorkingFiles, type WorkingFileLocation } from '../artifacts/ReplyWorkingFiles.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
 import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
 import { HomeComposerContext } from './HomeComposerContext.tsx'
@@ -122,6 +123,7 @@ export function ConversationPane({
   briefing,
   openConversation,
   openFeedback,
+  openWorkingFile,
 }: {
   locationRevision: number
   planCards: Map<string, DialoguePlanCard[]>
@@ -130,6 +132,7 @@ export function ConversationPane({
   briefing: ReactNode
   openConversation: (id: string) => void
   openFeedback?: ((trigger: HTMLElement) => void) | undefined
+  openWorkingFile: (file: WorkingFileLocation) => void
 }) {
   const { locale, t } = useI18n()
   const record = !home && chat.id ? selectedRecord(chat.id) : undefined
@@ -405,6 +408,9 @@ export function ConversationPane({
                                 />
                               )}
                             </QuoteRegion>
+                            {item.workingFiles && (
+                              <ReplyWorkingFiles message={item} open={openWorkingFile} />
+                            )}
                             {replyFiles.byMessage.has(item.id) && (
                               <ReplyFiles
                                 message={item}

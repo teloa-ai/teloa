@@ -54,6 +54,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
     // Ordinary sessions and component reports are independent of the optional shipped composition.
   }
   const run: ChatDriver = (turn) => runDshTurn(options, turn, false, creatorPatch)
+  run.reportsWorkingFiles = true
   if (creatorPatch) run.creatorMode = true
   const standard = standardSources,
     creator = creatorPatch
@@ -72,6 +73,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       'materials' in turn ||
       'readSkill' in turn ||
       'environmentTools' in turn ||
+      'onProducedFile' in turn ||
       'sharedFiles' in turn ||
       'assistantMode' in turn ||
       'nativeSessionId' in turn ||
@@ -225,6 +227,7 @@ async function runDshTurn(
                   ...(turn.readSkill ? [skillToolName] : []),
                 ],
                 ...(scopedFileReads ? { sharedReadPaths: scopedFileReads } : {}),
+                ...(turn.onProducedFile && !question ? { reportWorkingFiles: true } : {}),
                 ...(turn.onModelAttempt || (creator && turn.onUsage)
                   ? { modelAttempts: true }
                   : {}),
@@ -315,6 +318,7 @@ async function runDshTurn(
       if (measurement.cacheWrite) used.cacheWrite = (used.cacheWrite ?? 0) + measurement.cacheWrite
     }
     const waiting: Fragment[] = []
+    const produced = new Map<string, Set<string>>()
     let waitingSize = 0
     let sawStderr = false
     child.stderr!.on('data', () => {
@@ -347,6 +351,20 @@ async function runDshTurn(
           else if (value.type === 'error') reportedError = true
         }),
         lines(child.stdio[3] as Readable, (value) => {
+          if ('producedPath' in value) {
+            if (
+              !turn.onProducedFile ||
+              typeof value.sessionId !== 'string' ||
+              typeof value.producedPath !== 'string'
+            )
+              throw Error('Invalid DSH working file observation')
+            if (!root || value.sessionId === root) {
+              const files = produced.get(value.sessionId) ?? new Set<string>()
+              files.add(value.producedPath)
+              produced.set(value.sessionId, files)
+            }
+            return
+          }
           if ('attempt' in value) {
             const attempt = modelAttempt.parse(value.attempt)
             if (creator && attempt.phase === 'finished') addUsage(attempt.usage)
@@ -374,6 +392,7 @@ async function runDshTurn(
             ? 'DSH turn failed with runtime diagnostics'
             : 'DSH turn did not commit a reply',
         )
+      for (const path of produced.get(root) ?? []) turn.onProducedFile?.(path)
       return finalText
     } finally {
       closeChanges?.()

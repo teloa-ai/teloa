@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { posix, win32 } from 'node:path'
+import { environmentPath } from '../workbench/environments.ts'
 import {
   workingFileInfo,
   workingFileQuery,
@@ -11,7 +13,21 @@ import type { Binding } from './wire.ts'
 export const officePdfCapability = 'working-file-office-pdf-v1'
 export const officeReadTimeoutMs = 75000
 export const exactFilePathCapability = 'working-file-exact-path-v1'
+export const replyWorkingFilesCapability = 'conversation-working-files-v1'
 export const workingFileCapability = 'working-file-reads-v1'
+
+/** Validate the spelling returned by the original Node, independent of the platform OS. */
+export function isCanonicalWorkingFile(directory: string, path: string) {
+  const api = directory.startsWith('/') ? posix : win32
+  const root = api.parse(path).root
+  return (
+    environmentPath.safeParse(path).success &&
+    api.isAbsolute(path) &&
+    (api === posix || root.length > 1) &&
+    api.normalize(path) === path &&
+    !path.endsWith(api.sep)
+  )
+}
 export const workingFileRead = z.strictObject({
   type: z.literal('readWorkingFile'),
   id: z.uuid(),

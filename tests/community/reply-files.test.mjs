@@ -1,9 +1,105 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+import { isCanonicalWorkingFile, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+import { pairedEnvironments } from './conversation-environment-fixture.mjs'
+import { until } from './compose-project.mjs'
+import { join } from 'node:path'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
+
+test('working file reports require the original place and its negotiated start command', async (t) => {
+  const ready = Promise.withResolvers(),
+    release = Promise.withResolvers()
+  const f = await pairedEnvironments(t, async (turn) => {
+    assert.equal(turn.onProducedFile, undefined)
+    ready.resolve()
+    await release.promise
+    return 'Ordinary response'
+  })
+  const run = await f.json('POST', f.root + '/messages', {
+    requestId: randomUUID(),
+    text: 'check the directory',
+  })
+  const [pair] = (
+    await f.ctx.database.pool.query(
+      'SELECT platform_id AS "platformId",owner_id AS "userId",workspace_id AS "workspaceId",node_id AS "nodeId",environment_id AS "environmentId",team_id AS "teamId" FROM node_bindings WHERE node_id=$1',
+      [f.personal.nodeId],
+    )
+  ).rows
+  try {
+    await ready.promise
+    const report = (path) =>
+      f.ctx.executions.record(pair, {
+        type: 'event',
+        executionId: run.executionId,
+        eventId: randomUUID(),
+        seq: 40,
+        data: {
+          kind: 'messageCommitted',
+          messageId: run.replyMessageId,
+          text: 'example',
+          workingFiles: [path],
+        },
+      })
+    await assert.rejects(
+      report(join(f.personal.directory, 'example.txt')),
+      /working_files_not_negotiated/,
+    )
+    await assert.rejects(report('../other'), /working_file_scope_rejected/)
+  } finally {
+    release.resolve()
+  }
+  const final = await until(
+    () => f.json('GET', f.root + '/messages'),
+    (r) => r.messages.some((m) => m.id === run.replyMessageId),
+    'ordinary reply',
+  )
+  assert.equal((await f.api('GET', f.root + '/messages?asEmployee=' + randomUUID())).status, 403)
+  assert.equal(
+    (await f.api('GET', '/api/environments/' + f.personal.id + '/file?asEmployee=' + randomUUID()))
+      .status,
+    403,
+  )
+  assert.equal(final.messages.at(-1).workingFiles, undefined)
+  assert.equal(isCanonicalWorkingFile('C:\\Project', 'C:\\Project\\output.txt'), true)
+  assert.equal(isCanonicalWorkingFile('C:\\Project', '\\relative.txt'), false)
+  assert.equal(isCanonicalWorkingFile('/project', '/project/../outside'), false)
+})
+
+test('an oversized closing reply retains its working locations through the execution file transfer', async (t) => {
+  const f = await pairedEnvironments(
+    t,
+    async (turn) => {
+      turn.onProducedFile(join(turn.workspace, 'output.txt'))
+      return 'x'.repeat(80000)
+    },
+    undefined,
+    undefined,
+    { reportsWorkingFiles: true },
+  )
+  const run = await f.json('POST', f.root + '/messages', {
+    requestId: randomUUID(),
+    text: 'large reply',
+  })
+  const result = await until(
+    () => f.json('GET', f.root + '/messages'),
+    (r) => r.messages.some((m) => m.id === run.replyMessageId),
+    'file-backed working locations',
+  )
+  assert.equal(result.messages.at(-1).body.length, 80000)
+  assert.deepEqual(result.messages.at(-1).workingFiles, {
+    environmentId: f.personal.id,
+    directory: f.personal.directory,
+    paths: [join(f.personal.directory, 'output.txt')],
+  })
+  const ref = await f.ctx.database.pool.query(
+    "SELECT 1 FROM execution_events WHERE execution_id=$1 AND payload->'data'->>'kind'='fileRef'",
+    [run.executionId],
+  )
+  assert.equal(ref.rowCount, 1)
+  assert.deepEqual((await f.json('GET', f.root + '/files')).items, [])
+})
 
 test('reply file pages isolate each closing message and page equal names and digests by stable file id', async (t) => {
   const { ctx, api, json, endpoint, journal, pairing, closePeers } = await protocolFixture(t)

@@ -10,14 +10,24 @@ import type { FileDisplay, FileTab } from '../WorkingFilePreview.tsx'
 import { FontNotice } from './FontNotice.tsx'
 import css from './OfficeBody.module.css'
 
-async function readOffice(environment: string, path: string, source: string, signal: AbortSignal) {
-  const pdf = await readPreview(environment, path, signal, { officePdfSource: source })
+async function readOffice(
+  environment: string,
+  path: string,
+  source: string,
+  signal: AbortSignal,
+  exactPath?: true,
+) {
+  const representation = {
+    officePdfSource: source,
+    ...(exactPath ? { exactPath: '1' as const } : {}),
+  }
+  const pdf = await readPreview(environment, path, signal, representation)
   if (!pdf.complete) throw Error('office_preview_too_large')
   const count = pdf.info.missingFontCount ?? 0
   let fonts: string[] = []
   if (count > 0) {
     const list = await readPreview(environment, path, signal, {
-      officePdfSource: source,
+      ...representation,
       officeFontsFor: pdf.info.version,
     })
     if (!list.complete) throw Error('office_preview_too_large')
@@ -76,7 +86,7 @@ export function OfficeBody({
     const controller = new AbortController()
     setResult(undefined)
     setError('')
-    void readOffice(file.environment, file.path, sourceVersion, controller.signal)
+    void readOffice(file.environment, file.path, sourceVersion, controller.signal, file.exactPath)
       .then((next) => {
         if (!controller.signal.aborted) setResult(next)
       })
@@ -84,7 +94,7 @@ export function OfficeBody({
         if (!controller.signal.aborted) setError(cause.message)
       })
     return () => controller.abort()
-  }, [file.environment, file.path, sourceVersion])
+  }, [file.environment, file.path, file.exactPath, sourceVersion])
   if (error)
     return (
       <div className={css.empty} data-textpreview-failed={error}>

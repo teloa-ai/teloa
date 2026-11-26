@@ -2,6 +2,7 @@ import { privateInputRequest, privateInputUnavailable } from './private-input-wi
 import { reversePartRequest, reversePartResult } from './file-parts.ts'
 import { z } from 'zod'
 import { maxMessageFiles } from '../workbench/message-files.ts'
+import { environmentPath } from '../workbench/environments.ts'
 import { nodeComponents } from '../workbench/components.ts'
 import { localModelQuery, localModelResponse } from './local-models.ts'
 import { presetDocumentQuery, presetDocumentResponse } from './assistant-presets.ts'
@@ -100,6 +101,7 @@ const command = z.strictObject({
   attachments: z.array(commandAttachment).min(1).max(maxMessageFiles).optional(),
   modelBackoff: modelBackoff.optional(),
   questionOnly: z.literal(true).optional(),
+  reportWorkingFiles: z.literal(true).optional(),
   place: executionPlace.optional(),
   binding: bindingSchema,
   action: z.discriminatedUnion('kind', [
@@ -166,7 +168,12 @@ const event = z.strictObject({
       meter: turnMeter.optional(),
     }),
     z.strictObject({ kind: z.literal('progress'), summary: z.string().max(2048) }),
-    z.strictObject({ kind: z.literal('messageCommitted'), messageId: id, text: z.string() }),
+    z.strictObject({
+      kind: z.literal('messageCommitted'),
+      messageId: id,
+      text: z.string(),
+      workingFiles: z.array(environmentPath).nonempty().optional(),
+    }),
     z.strictObject({ kind: z.literal('completed') }),
     z.strictObject({ kind: z.literal('outputCommitted'), file: fileRefSchema }),
     z.strictObject({

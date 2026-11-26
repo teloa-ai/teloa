@@ -13,11 +13,15 @@ export function mountWorkingFiles(ctx: Context) {
     async ({ request, response, params, url }) => {
       const owner = await ctx.identity.require(request),
         download = url.searchParams.get('download') === '1'
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
       const query = workingFileQuery.safeParse({
         path: url.searchParams.get('path'),
         offset: Number(url.searchParams.get('offset') ?? 0),
         limit: Number(url.searchParams.get('limit') ?? workingFilePartBytes),
         version: url.searchParams.get('version'),
+        ...(url.searchParams.has('exactPath')
+          ? { exactPath: url.searchParams.get('exactPath') === '1' }
+          : {}),
         ...(url.searchParams.has('officePdfSource')
           ? { officePdfSource: url.searchParams.get('officePdfSource') }
           : {}),

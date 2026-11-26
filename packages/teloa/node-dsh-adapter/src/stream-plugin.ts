@@ -17,6 +17,7 @@ export function apply(
     creatorMode?: boolean
     questionOnly?: boolean
     modelAttempts?: boolean
+    reportWorkingFiles?: boolean
     maxOutputTokens?: number
     materialTools?: { canEdit: boolean }
     recordEntry?: boolean
@@ -74,6 +75,22 @@ export function apply(
     if (config.readSkills) registerSkillTool(ctx)
   }
   const output = createWriteStream('', { fd: 3, autoClose: false })
+  if (config.reportWorkingFiles && !config.questionOnly) {
+    ctx.on('tools/result', (exec, result) => {
+      if (
+        !exec.agent ||
+        exec.parent ||
+        result.isError ||
+        (exec.name !== 'write' && exec.name !== 'edit')
+      )
+        return
+      const meta = result.meta
+      if (meta && typeof meta === 'object' && !Array.isArray(meta) && typeof meta.path === 'string')
+        output.write(
+          JSON.stringify({ sessionId: String(exec.agent.id), producedPath: meta.path }) + '\n',
+        )
+    })
+  }
   let writable = true
   if (config.modelAttempts)
     observeModelAttempts(ctx, (attempt) => output.write(JSON.stringify({ attempt }) + '\n'))

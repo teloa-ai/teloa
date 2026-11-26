@@ -43,6 +43,10 @@ test(
         },
       },
       {
+        tool: 'edit',
+        args: { file_path: 'missing-file.txt', old_string: 'absent', new_string: 'replacement' },
+      },
+      {
         tool: shell,
         args: {
           description: 'Check selected directory and child environment',
@@ -150,10 +154,18 @@ test(
       (data) => data.messages.some((m) => m.id === run.replyMessageId),
       'assistant finishes its actual tools',
     )
+    const reply = completed.messages.find((m) => m.id === run.replyMessageId)
+    assert.equal(reply.body, 'Environment check completed.')
+    assert.deepEqual(reply.workingFiles, {
+      environmentId: env,
+      directory: project,
+      paths: [join(scratch, 'report.txt')],
+    })
     assert.equal(
-      completed.messages.find((m) => m.id === run.replyMessageId).body,
-      'Environment check completed.',
+      completed.messages.find((m) => m.id === run.inputMessageId).workingFiles,
+      undefined,
     )
+    assert.equal((await json('GET', path + '/files')).items.length, 0)
     assert.deepEqual(errors, [])
     assert.equal(offered.length, script.length + 1)
     for (const names of offered) {
@@ -163,6 +175,7 @@ test(
     }
     assert.match(observed[0], /temporary-project-marker/)
     assert.match(observed[2], /temporary report/)
+    assert.match(observed[4], /missing-file\.txt|not found|ENOENT|does not exist/i)
     assert.ok(
       observed.at(-1).includes('scoped-shell') && observed.at(-1).includes(project),
       observed.at(-1),
