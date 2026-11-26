@@ -12,3 +12,5 @@
 Firefox 从正式设置入口查看共享模型、团队应用连接和备用凭据。取消撤销后凭据仍可用，确认撤销并刷新后仍可找到原连接。查询使用真实 PostgreSQL，并检查匿名、员工视角、借用其他凭据的游标及专用语音密钥。通用清单只查询连接名称、归属、类型和直接绑定数。十种产品语言的浏览器都能从设置打开详情。51 个真实账号分两页显示，合计 51 个不同的引用。[浏览器与接口用例](../../../../tests/community/credential-connections.test.mjs)
 
 最终候选上，连接引用、十种语言与分页、原市场至团队凭据设置三项 Firefox 场景 3/3 通过。另以独立数据库验证了团队凭据的范围、轮换和撤销，以及 MiniMax 专用凭据的选择与取消。[原市场入口回归](../../../../tests/community/team-market.test.mjs) · [团队凭据](../../../../tests/community/team-access.test.mjs) · [语音凭据](../../../../tests/community/minimax-recognition.test.mjs)
+
+2026-11-25，Firefox 直接打开原书签 `#settings?section=teloa-credential-store`，再从凭据行核对使用位置。修复前书签打开通用设置；修复后可从书签打开相应凭据，十种语言也均能从现有短链接打开。原员工调用书签一并实测，两份测试文件共 3 项通过，耗时 77 秒。[员工调用书签及签发回执](../../integrate-community-backend/verification/external-employee-work.md#原员工调用设置书签)

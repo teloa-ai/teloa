@@ -14,6 +14,11 @@ export function isOptionalConnectionSection(id: string): id is OptionalConnectio
   return Object.hasOwn(optionalConnectionSections, id)
 }
 export const isSettingsRoute = (hash: string) => /^#settings(?:\?|$)/u.test(hash)
+const originalSections = new Map([
+  ['teloa-workspaces', 'locations'],
+  ['teloa-credential-store', 'credentials'],
+  ['teloa-employee-integrations', 'employee-integrations'],
+])
 const sections = new Set([
   ...Object.keys(optionalConnectionSections),
   'plugins',
@@ -36,7 +41,7 @@ const sections = new Set([
   'teloa-market-categories',
 ])
 export function settingsSection(hash: string) {
-  const section = new URLSearchParams(hash.split('?')[1]).get('section')
-  if (section === 'teloa-workspaces') return 'locations'
-  return section && sections.has(section) ? section : 'general'
+  const requested = new URLSearchParams(hash.split('?')[1]).get('section') ?? ''
+  const section = originalSections.get(requested) ?? requested
+  return sections.has(section) ? section : 'general'
 }

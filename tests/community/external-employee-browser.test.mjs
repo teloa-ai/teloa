@@ -51,7 +51,7 @@ test(
       { times: 1 },
     )
     try {
-      await page.goto(base)
+      await page.goto(base + '/#settings?section=teloa-employee-integrations')
       await identityRequested.promise
       await page.getByRole('status').waitFor()
       assert.equal(await page.getByRole('button', { name: '设置', exact: true }).count(), 0)
@@ -62,8 +62,8 @@ test(
       await page.getByRole('button', { name: '设置', exact: true }).click()
       await page.getByRole('button', { name: '员工对外调用', exact: true }).click()
     }
-    await open()
     const settings = page.getByRole('region', { name: '员工对外调用' })
+    await settings.waitFor()
     await settings.getByLabel('名称（可选）').fill('合成系统')
     await settings.getByLabel('允许发起和继续员工工作', { exact: false }).check()
     await settings.getByLabel('成果交付', { exact: true }).selectOption('owner')

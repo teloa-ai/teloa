@@ -22,3 +22,7 @@
 2026-11-25，执行 `pnpm test:external-work`，3 项 SDK 契约测试和 2 项平台集成测试全部通过。SDK、直接 HTTP 和 MCP 均拒绝请求中的模型或模型账号。用原请求号删去该字段后，正常派活只产生一个工作号。续办夹带模型账号也被拒绝，工作仍在第一轮。
 
 在测试引擎入口核对了五次真实队列派发。前四次收到员工绑定的模型。本人配置工作空间默认模型并清除员工的单独绑定后，第五次收到工作空间模型。已撤销调用方在等待中的任务发起了零次执行。[派发与取件用例](../../../../tests/community/external-employee-work.test.mjs)
+
+## 原员工调用设置书签
+
+2026-11-25，Firefox 从 `#settings?section=teloa-employee-integrations` 打开工作台，等登录身份核实后直接进入「员工对外调用」。用原表单签发一次调用密钥，SDK 得到原任务和交付回执，再从普通设置导航回到该页撤销密钥。修复之前，相同书签会打开通用设置。[浏览器用例](../../../../tests/community/external-employee-browser.test.mjs)

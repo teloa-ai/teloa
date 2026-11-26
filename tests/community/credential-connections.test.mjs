@@ -138,7 +138,8 @@ test(
         })
       ).ok(),
     )
-    await page.goto(f.base + '/#settings?section=credentials')
+    await page.goto(f.base + '/#settings?section=teloa-credential-store')
+    await page.locator('[data-teloa-settings-page="credentials"]').waitFor()
     const row = page.locator('[data-credential-id="' + shared.id + '"]'),
       usage = row.getByRole('button', { name: '使用位置', exact: true })
     const drawer = page.getByRole('dialog', { name: '使用位置', exact: true })
