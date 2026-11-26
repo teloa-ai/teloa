@@ -14,3 +14,11 @@
 - 并发分享同一版只建立一个有效关系。原请求在撤销后重试返回原回执。本人重新分享会得到新的分享编号。撤回来源正文后保留分享状态供本人核对。
 
 运行 `node --test --test-concurrency=1 tests/community/project-memory-sharing-browser.test.mjs tests/community/project-context-memory.test.mjs tests/community/project-memory-shares.test.mjs tests/community/memory-boundaries.test.mjs`，9 项通过，零跳过、零取消，耗时 47.3 秒。工作台类型检查、生产构建及原生组件构建通过。
+
+## 分享表单刷新时保留所选版本和项目
+
+2026-11-26，独立检出 `7e1af449` 在分享成功但网页丢失回执后，再点击分享时表单没有关闭。同一提交的原用例单跑通过。随后在 Firefox 按住分享按钮，让另一个客户端在同一项目保存一条记忆，等平台重新核对版本、表单按钮禁用后再松手，重现了超时。
+
+修正后，第一次用键盘分享，实际请求成功但响应中断。重试期间刷新清单，两次提交的请求号、接收项目和版本完全相同。接收项目只出现一份第 1 版记忆。若在按下与松手之间改选接收项目，此次操作的请求数为零。接收员工的依据权限继续在读取与派发时核对。[固定目标的浏览器用例](../../../../tests/community/project-memory-sharing-browser.test.mjs) · [依据授权测试](../../../../tests/community/project-memory-shares.test.mjs)
+
+工作台完成生产构建及类型检查，上述四个测试文件 9/9 通过，耗时 82.1 秒。

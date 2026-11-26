@@ -7,6 +7,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 test(
   'Firefox shares an explicitly selected old project memory and adopts only the edition compared in the receiving project',
@@ -19,7 +20,8 @@ test(
         fields: { title, goal: '核对交付安排', employeeIds: [] },
       })
     const origin = await project('来源项目'),
-      target = await project('接收项目')
+      target = await project('接收项目'),
+      alternative = await project('另一个项目')
     const root = '/api/memories/project/' + origin.id,
       title = '交付日期'
     const added = await f.json('POST', root, {
@@ -76,6 +78,20 @@ test(
     assert.equal(await button(form, '分享').isDisabled(), true)
     await form.getByLabel('目标项目').selectOption(target.id)
     const sharePath = root + '/' + added.id + '/shares'
+    const requests = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === sharePath)
+        requests.push(request.postDataJSON())
+    })
+    await pressMouseOn(page, button(form, '分享'))
+    await form.getByLabel('目标项目').selectOption(alternative.id)
+    await page.mouse.up()
+    assert.deepEqual(
+      (await f.json('GET', '/api/projects/' + alternative.id + '/memory-shares')).items,
+      [],
+    )
+    assert.equal(requests.length, 0)
+    await form.getByLabel('目标项目').selectOption(target.id)
     let lost
     await page.route(
       (url) => url.pathname === sharePath,
@@ -87,10 +103,40 @@ test(
       },
       { times: 1 },
     )
-    await button(form, '分享').click()
+    await button(form, '分享').press('Enter')
     await form.getByRole('alert').waitFor()
-    await button(form, '分享').click()
-    await form.waitFor({ state: 'hidden' })
+    const pinnedPath = root + '/' + added.id + '/versions/1'
+    const readStarted = Promise.withResolvers(),
+      releaseRead = Promise.withResolvers()
+    const pauseVersion = async (route) => {
+      readStarted.resolve()
+      await releaseRead.promise
+      await route.continue().catch(() => {})
+    }
+    const versionRoute = (url) => url.pathname === pinnedPath
+    await pressMouseOn(page, button(form, '分享'))
+    await page.route(versionRoute, pauseVersion)
+    try {
+      // Another client changes this project's memory while the owner holds the retry button.
+      await f.json('POST', root, {
+        requestId: randomUUID(),
+        title: '另一项安排',
+        body: '检查清单。',
+        evidence: [[{ kind: 'owner' }]],
+      })
+      await readStarted.promise
+      await form.getByRole('heading').waitFor({ state: 'hidden' })
+      assert.equal(requests.length, 1)
+      await page.mouse.up()
+    } finally {
+      releaseRead.resolve()
+      await page.unroute(versionRoute, pauseVersion)
+    }
+    await form.waitFor({ state: 'hidden', timeout: 10000 })
+    assert.equal(requests.length, 2)
+    assert.deepEqual(requests[1], requests[0])
+    assert.equal(requests[1].targetProjectId, target.id)
+    assert.equal(requests[1].version, 1)
     const received = '/api/projects/' + target.id + '/memory-shares'
     const saved = (await f.json('GET', received)).items
     assert.deepEqual(

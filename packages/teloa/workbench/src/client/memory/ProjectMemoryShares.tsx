@@ -4,6 +4,7 @@ import type { MemoryVersion, ProjectDirectory, ProjectMemoryShare } from '@teloa
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useSurfacePress } from '../use-surface-press.ts'
 import { useDirectoryPages } from '../work/directory-data.ts'
 import css from '../projects/ProjectContextPanel.module.css'
 
@@ -34,21 +35,28 @@ export function ShareMemoryForm({
   const current = useBusinessRead<MemoryVersion>(editionPath(project, entry), revision)
   const write = useWorkbenchWrite(session, 'memory')
   const allowed = !!current.data && choices?.some((p) => p.id === target)
+  const press = useSurfacePress<HTMLFormElement>(
+    [session, project, entry.id, entry.version, target].join('/'),
+  )
+  async function share() {
+    if (!allowed) return
+    const saved = await write.send(
+      '/api/memories/project/' + project + '/' + entry.id + '/shares',
+      { targetProjectId: target, version: entry.version },
+    )
+    if (saved) {
+      close()
+      refresh()
+    }
+  }
   return (
     <form
+      {...press.surface}
       className={css.form}
       aria-label={t('project.memory.share')}
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault()
-        if (!allowed) return
-        const saved = await write.send(
-          '/api/memories/project/' + project + '/' + entry.id + '/shares',
-          { targetProjectId: target, version: entry.version },
-        )
-        if (saved) {
-          close()
-          refresh()
-        }
+        void share()
       }}
     >
       {current.data ? (
@@ -93,7 +101,13 @@ export function ShareMemoryForm({
         <button type="button" disabled={write.busy} onClick={close}>
           {t('readState.back')}
         </button>
-        <button type="submit" disabled={!allowed || write.busy}>
+        <button
+          type="submit"
+          disabled={!allowed || write.busy}
+          onPointerDown={(event) => {
+            if (allowed && !write.busy) press.begin(event, () => void share())
+          }}
+        >
           {t('project.memory.share')}
         </button>
       </footer>
