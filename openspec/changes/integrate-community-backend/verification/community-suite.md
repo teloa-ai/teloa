@@ -463,3 +463,9 @@ node tests/community/example/release.mjs \
 - Node 离线拒收草稿后，网页清掉了原请求号，刷新时无法核对。提交 `9a4ec805` 保留可重试的原编号。离线再发、上下文改变、成功回执丢失、附件与草稿交叉回归 6/6 通过。[回执测试](../../../../tests/community/conversation-drafts.test.mjs)
 - 群的权限复查会卸载历史行。全量在卸载的工具栏读到空样式。复验改为从仍挂载且能命中屏幕的行提取一次样式、另行断言透明度和指针命中；发群消息时核对真实 POST 回执。侧聊模拟丢回执时遇到连接重置，复验逐字节转发浏览器请求并等待平台已提交，再丢弃回包，核对重试参数完全相同且主聊只出现一条。两项 Firefox 用例通过，耗时 68 秒。[群与附件](../../../../tests/community/discussion-groups-browser.test.mjs) · [侧聊带回](../../../../tests/community/side-chats-browser.test.mjs)
 - 已有任务的并发用例先锁来源再锁任务，与在途流程取锁顺序相反，PostgreSQL 中止了造场景的事务。复验先锁任务再锁来源，保留对另一读取方确实被阻塞、重复请求能立即核对、变更参数仍被拒和外部调用次数的断言。外部操作文件的两项测试通过。[并发装置](../../../../tests/community/background/work-action-concurrency.mjs) · [原目标核对](../../../../tests/community/work-actions.test.mjs)
+
+## 独立检出 `b58e43b0`
+
+2026-11-26，冻结安装后运行 `pnpm test:community`，共 383 项，381 项通过，2 项失败，零跳过、零取消，耗时 30 分 2 秒。上轮草稿重试、群工具栏、侧聊回执和并发核对均通过。
+
+两项语音用例在连接测试用 Firefox 时收到 `EINVAL`。启动命令把一整条环境变量赋值语句传给了 Playwright。在同一检出改为读取实际回环 WebSocket 地址，确认地址格式后，串行运行两个原语音测试文件，四项全部通过，耗时 91.9 秒。录音为合成样本，识别服务为测试装置。[可选识别](../../../../tests/community/minimax-recognition.test.mjs) · [浏览器录音](../../../../tests/community/web-voice-browser.test.mjs)
