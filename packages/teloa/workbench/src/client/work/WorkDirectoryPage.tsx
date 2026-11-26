@@ -366,9 +366,11 @@ export default function WorkDirectoryPage({
                     route.reportVersion,
                     route.through,
                     route.handoff,
+                    route.executionId,
                   ].join(':')}
                   handoff={route.handoff}
                   showExecutions={route.showExecutions}
+                  executionId={route.executionId}
                   task={focused.data}
                   through={route.through}
                   reportVersion={route.reportVersion}

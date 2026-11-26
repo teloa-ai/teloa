@@ -9,7 +9,13 @@ import {
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
-import { queueTurn, releaseUnissued, retireTurns, signalTurn } from '../work-queue/index.ts'
+import {
+  queueTurn,
+  releaseUnissued,
+  retireTurns,
+  signalTurn,
+  unsettledIssuedTurns,
+} from '../work-queue/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { readMeter, wakeBudgetWaiters } from '../work-quotas/index.ts'
 
@@ -192,7 +198,7 @@ export class WorkControls {
           const purpose = last?.status === 'submitted' ? 'review' : 'submit'
           const uncertain = (
             await client.query(
-              "SELECT 1 FROM work_turns WHERE task_id=$1 AND purpose=$2 AND base_version=$3 AND status='blocked' AND issued_at IS NOT NULL LIMIT 1",
+              `SELECT 1 FROM (${unsettledIssuedTurns}) u WHERE u.task_id=$1 AND u.purpose=$2 AND u.base_version=$3 LIMIT 1`,
               [taskId, purpose, last?.version ?? 0],
             )
           ).rowCount

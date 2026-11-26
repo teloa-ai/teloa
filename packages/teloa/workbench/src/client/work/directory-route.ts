@@ -45,6 +45,7 @@ export function useDirectorySelection(kind: DirectoryKind) {
         : 0,
     handoff: params.get('handoff'),
     showExecutions: kind === 'tasks' && params.get('section') === 'executions',
+    executionId: params.get('execution'),
     through: params.get('through'),
     reportVersion: /^[1-9][0-9]{0,8}$/.test(params.get('report') ?? '')
       ? Number(params.get('report'))

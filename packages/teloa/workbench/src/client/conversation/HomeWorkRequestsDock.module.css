@@ -91,6 +91,12 @@
   margin-inline-start: auto;
   color: var(--teloa-muted);
 }
+.controls:not(:empty) {
+  margin-top: 4px;
+}
+.controls a {
+  color: var(--teloa-accent);
+}
 .dock .dockMore {
   margin-top: 6px;
   color: var(--teloa-muted);

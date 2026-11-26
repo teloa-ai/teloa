@@ -67,6 +67,7 @@ export async function pairedEnvironments(
     let stopped = false
     const peer = {
       name,
+      pairing,
       id: pairing.binding.environmentId,
       nodeId: pairing.binding.nodeId,
       directory,

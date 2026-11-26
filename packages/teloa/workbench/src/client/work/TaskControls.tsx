@@ -1,5 +1,10 @@
 import { useRef, useState } from 'react'
-import { controlAssignment, type AssignmentControl, type TaskDirectoryRow } from '@teloa/protocol'
+import {
+  controlAssignment,
+  type AssignmentControl,
+  type DialogueTaskCard,
+  type TaskDirectoryRow,
+} from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { usePendingCommand } from '../use-pending-command.ts'
 import { useMousePress } from '../use-mouse-press.ts'
@@ -10,10 +15,12 @@ export function TaskControls({
   task,
   session,
   refresh,
+  sourceAction,
 }: {
-  task: TaskDirectoryRow
+  task: Pick<TaskDirectoryRow, 'id' | 'teamId' | 'state'>
   session: string
   refresh: () => void
+  sourceAction?: NonNullable<DialogueTaskCard['assignmentAction']>['kind']
 }) {
   const { t } = useI18n()
   const press = useMousePress()
@@ -34,8 +41,18 @@ export function TaskControls({
     write.status < 500 &&
     write.status !== 408 &&
     write.status !== 429
-  const label = (value: AssignmentControl['action']) =>
-    t(
+  const offered: AssignmentControl['action'][] = []
+  if (sourceAction === undefined) {
+    const canResume = ['paused', 'blocked', 'waiting'].includes(task.state)
+    offered.push(canResume ? 'resume' : 'pause', 'cancel')
+  } else if (sourceAction === 'pause' || sourceAction === 'resume') {
+    offered.push(sourceAction)
+  }
+  const label = (value: AssignmentControl['action']) => {
+    if (sourceAction && value === 'pause') return t('conversationStatus.stopRemaining')
+    if (sourceAction && value === 'resume' && task.state === 'blocked')
+      return t('conversationStatus.retryIncomplete')
+    return t(
       value === 'pause'
         ? 'task.detail.action.pause'
         : value === 'resume'
@@ -43,6 +60,7 @@ export function TaskControls({
           : 'task.detail.action.cancel',
       { demo: '' },
     )
+  }
   function reset() {
     setAction(null)
     setReason('')
@@ -52,7 +70,7 @@ export function TaskControls({
     if (
       sending.current ||
       pending === 'damaged' ||
-      (!requested && (!action || !reason.trim() || closed))
+      (!requested && (!action || !offered.includes(action) || !reason.trim() || closed))
     )
       return
     const command = requested ?? {
@@ -75,15 +93,12 @@ export function TaskControls({
       refresh()
     }
   }
-  if (closed && !pending && !storageError) return null
+  if ((closed || !offered.length) && !pending && !storageError) return null
   return (
     <section className={css.block}>
       {!closed && !pending && (
         <div className={css.buttons}>
-          {(task.state === 'paused' || task.state === 'blocked' || task.state === 'waiting'
-            ? (['resume', 'cancel'] as const)
-            : (['pause', 'cancel'] as const)
-          ).map((value) => (
+          {offered.map((value) => (
             <button
               type="button"
               key={value}
@@ -137,7 +152,7 @@ export function TaskControls({
           </button>
         </div>
       )}
-      {!closed && !pending && action && (
+      {!closed && !pending && action && offered.includes(action) && (
         <form
           className={css.form}
           onSubmit={(e) => {

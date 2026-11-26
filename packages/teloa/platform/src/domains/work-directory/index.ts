@@ -156,7 +156,11 @@ export const workDirectoryPlugin = {
       async ({ request, params, url }) => {
         const owner = await ctx.identity.require(request),
           id = params.id!,
-          before = url.searchParams.get('before')
+          before = url.searchParams.get('before'),
+          execution = url.searchParams.get('execution')
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        if (execution !== null && before !== null)
+          throw new HttpError(400, 'invalid_work_directory_query')
         const visible = await ctx.database.pool.query(
           'SELECT 1 FROM work_tasks t JOIN visible_teams d ON d.id=t.team_id JOIN conversations c ON c.id=t.conversation_id WHERE t.id::text=$1 AND d.workspace_id=$2 AND c.workspace_id=$2 AND c.owner_id=$3',
           [id, owner.workspace.id, owner.userId],
@@ -176,9 +180,12 @@ export const workDirectoryPlugin = {
        LEFT JOIN work_report_versions rv ON rv.task_id=e.task_id AND (rv.id=u.report_id OR (u.purpose='submit' AND rv.id::text=q.receipt->>'reportId'))
        LEFT JOIN work_operations o ON o.execution_id=e.id LEFT JOIN work_approvals p ON p.operation_id=o.id
        WHERE e.task_id=$1 AND ($2::text IS NULL OR (m.created_at,e.id)<(SELECT cm.created_at,re.id FROM executions re JOIN conversation_messages cm ON cm.id=re.input_id WHERE re.task_id=$1 AND re.id::text=$2))
+       AND ($4::text IS NULL OR e.id::text=$4)
        ORDER BY m.created_at DESC,e.id DESC LIMIT 51`,
-          [id, before, workFailureReasons],
+          [id, before, workFailureReasons, execution],
         )
+        if (execution !== null && !result.rows.length)
+          throw new HttpError(404, 'execution_not_found')
         const items = result.rows.slice(0, 50).map(({ quotaWait, hasExecutionTeam, ...row }) => ({
           ...row,
           ...(quotaWait && { quotaWait }),

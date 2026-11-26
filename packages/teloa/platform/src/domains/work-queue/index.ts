@@ -180,6 +180,10 @@ export async function signalTurn(client: PoolClient, id: string) {
     [id],
   )
 }
+/** An issued turn without a settled result prevents a new turn for that same purpose and report edition. */
+export const unsettledIssuedTurns =
+  "SELECT id,task_id,purpose,base_version,issued_at FROM work_turns WHERE status='blocked' AND issued_at IS NOT NULL"
+
 export async function blockTurn(client: PoolClient, turn: TurnState, reason: string) {
   await client.query(
     "UPDATE work_turns SET status='blocked',reason=$2,decided_at=clock_timestamp() WHERE id=$1",
@@ -193,6 +197,7 @@ export async function blockTurn(client: PoolClient, turn: TurnState, reason: str
     turn.id,
     reason,
   ])
+  await appendWorkbenchChange(client, turn.workspace_id, { kind: 'workChanged' })
   await signalTurn(client, turn.id)
 }
 /** Give back an unused slot. An already-issued input still belongs to its original turn. */

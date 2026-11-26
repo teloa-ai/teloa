@@ -7,7 +7,18 @@ import {
 } from '@teloa/protocol'
 import { messageRange, requireConversation } from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
+import { unsettledIssuedTurns } from '../work-queue/index.ts'
 import { waitingWorkQuotas } from '../work-quotas/index.ts'
+
+function assignmentAction(
+  state: string,
+  unresolved: string | null,
+): NonNullable<DialogueTaskCard['assignmentAction']> {
+  if (unresolved) return { kind: 'reconcile', executionId: unresolved }
+  if (state === 'paused' || state === 'blocked') return { kind: 'resume' }
+  if (['pending', 'queued', 'running'].includes(state)) return { kind: 'pause' }
+  return { kind: 'none' }
+}
 
 /** Only persisted assignment links and accepted operations can attach a task card to a message. */
 export function registerMessageTaskCards(ctx: Context) {
@@ -33,7 +44,11 @@ export function registerMessageTaskCards(ctx: Context) {
       const id = params.id!
       await requireConversation(ctx.database.pool, owner, id)
       const { rows } = await ctx.database.pool.query<
-        Omit<DialogueTaskCard, 'quotaWait'> & { quotaWait: WorkQuotaWait | null }
+        Omit<DialogueTaskCard, 'quotaWait' | 'assignmentAction'> & {
+          quotaWait: WorkQuotaWait | null
+          isAssignment: boolean
+          unresolved: string | null
+        }
       >(
         `WITH messages AS (
           SELECT m.id FROM conversation_messages m JOIN conversations c ON c.id=m.conversation_id
@@ -47,11 +62,19 @@ export function registerMessageTaskCards(ctx: Context) {
         )
         SELECT t.id,l.message_id AS "messageId",t.team_id AS "teamId",d.name AS "teamName",t.title,t.state,
           p.name AS "employeeName",COALESCE(a.owner_handles,false) AS "ownerHandles",left(b.goal,320) AS goal,t.created_at AS "createdAt",
+          a.task_id IS NOT NULL AS "isAssignment",
+          (SELECT u.id FROM (${unsettledIssuedTurns}) u WHERE u.task_id=t.id
+            AND t.state IN ('paused','blocked') AND NOT a.owner_handles
+            AND u.purpose=CASE WHEN edition.status='submitted' THEN 'review' ELSE 'submit' END
+            AND u.base_version=COALESCE(edition.version,0)
+            ORDER BY u.issued_at DESC,u.id DESC LIMIT 1) AS unresolved,
           (SELECT q.notice FROM (${waitingWorkQuotas}) q WHERE q.task_id=t.id AND q.workspace_id=d.workspace_id
            ORDER BY q.created_at DESC,q.id DESC LIMIT 1) AS "quotaWait"
         FROM links l JOIN work_tasks t ON t.id=l.task_id
         JOIN visible_teams d ON d.id=t.team_id AND d.workspace_id=$3
         LEFT JOIN work_assignments a ON a.task_id=t.id LEFT JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=d.id
+        LEFT JOIN LATERAL (SELECT r.status,r.version FROM work_report_versions r
+          WHERE r.task_id=t.id AND t.state IN ('paused','blocked') ORDER BY r.version DESC LIMIT 1) edition ON true
         LEFT JOIN team_employees p ON p.id=a.employee_id AND p.team_id=d.id
         WHERE ($6::uuid IS NULL OR (t.id,l.message_id)>($6::uuid,$7::uuid))
         ORDER BY t.id,l.message_id LIMIT 65`,
@@ -65,10 +88,12 @@ export function registerMessageTaskCards(ctx: Context) {
           after?.[1] ?? null,
         ],
       )
-      const items = rows
-          .slice(0, 64)
-          .map(({ quotaWait, ...card }) => (quotaWait ? { ...card, quotaWait } : card)),
-        last = items.at(-1)
+      const items = rows.slice(0, 64).map(({ quotaWait, isAssignment, unresolved, ...card }) => ({
+        ...card,
+        ...(quotaWait && { quotaWait }),
+        ...(isAssignment && { assignmentAction: assignmentAction(card.state, unresolved) }),
+      }))
+      const last = items.at(-1)
       return {
         conversationId: id,
         items,

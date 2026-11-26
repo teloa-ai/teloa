@@ -5,14 +5,17 @@ import { useI18n } from '../i18n/provider.tsx'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import { directoryLink } from '../work/directory-route.ts'
 import { taskOwnerLabel, taskStateLabel } from '../work/TaskList.tsx'
+import { TaskControls } from '../work/TaskControls.tsx'
 import dock from './inspection/ComposerDock.module.css'
 import css from './HomeWorkRequestsDock.module.css'
 
 export function HomeWorkRequestsDock({
+  session,
   byMessage,
   failed,
   refresh,
 }: {
+  session: string
   byMessage: Map<string, DialogueTaskCard[]>
   failed: boolean
   refresh: () => void
@@ -45,7 +48,7 @@ export function HomeWorkRequestsDock({
         (showAll ? tasks : tasks.slice(0, 2)).map((card) => {
           const state = taskStateLabel(card.state, t)
           return (
-            <div className={css.item} key={card.id}>
+            <div className={css.item} key={card.id} data-dock-task={card.id}>
               <header>
                 <div className={css.heading}>
                   <button
@@ -74,6 +77,28 @@ export function HomeWorkRequestsDock({
                   {state}
                 </span>
               </div>
+              {card.assignmentAction && (
+                <footer className={css.controls}>
+                  {card.assignmentAction.kind === 'reconcile' && (
+                    <a
+                      href={directoryLink('tasks', {
+                        team: card.teamId,
+                        item: card.id,
+                        section: 'executions',
+                        execution: card.assignmentAction.executionId,
+                      })}
+                    >
+                      {t('conversationStatus.checkIssuedWork')}
+                    </a>
+                  )}
+                  <TaskControls
+                    task={card}
+                    session={session}
+                    refresh={refresh}
+                    sourceAction={card.assignmentAction.kind}
+                  />
+                </footer>
+              )}
             </div>
           )
         })}

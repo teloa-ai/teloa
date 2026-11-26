@@ -134,17 +134,28 @@ function ExecutionDetail({
     </div>
   )
 }
-export function TaskExecutions({ task, revision }: { task: TaskDirectoryRow; revision: number }) {
+export function TaskExecutions({
+  task,
+  revision,
+  executionId = null,
+}: {
+  task: TaskDirectoryRow
+  revision: number
+  executionId?: string | null
+}) {
   const { t, dateTime } = useI18n(),
-    [selected, setSelected] = useState<string | null>(null),
+    [selected, setSelected] = useState<string | null>(executionId),
     [pages, setPages] = useState<(string | null)[]>([null])
   const mouse = useMousePress()
-  const cursor = pages.at(-1),
-    read = useBusinessRead<{ items: TaskExecutionRow[]; next: string | null }>(
-      '/api/work/tasks/' + task.id + '/executions' + (cursor ? '?before=' + cursor : ''),
-      revision,
-      true,
-    )
+  const cursor = pages.at(-1)
+  const query = new URLSearchParams()
+  if (executionId !== null) query.set('execution', executionId)
+  else if (cursor) query.set('before', cursor)
+  const read = useBusinessRead<{ items: TaskExecutionRow[]; next: string | null }>(
+    '/api/work/tasks/' + task.id + '/executions' + (query.size ? '?' + query : ''),
+    revision,
+    true,
+  )
   const chosen = read.data?.items.find((r) => r.id === selected)
   return (
     <section className={css.block} aria-label={t('taskExecution.flow.open')}>

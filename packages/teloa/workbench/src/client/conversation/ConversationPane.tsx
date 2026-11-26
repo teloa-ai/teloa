@@ -540,6 +540,7 @@ export function ConversationPane({
                   {chat.id && assistantConversation && (
                     <HomeWorkRequestsDock
                       key={chat.owner.sessionId + ':' + chat.id}
+                      session={chat.owner.sessionId}
                       {...taskCards}
                     />
                   )}

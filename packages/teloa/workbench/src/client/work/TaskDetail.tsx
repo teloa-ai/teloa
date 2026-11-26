@@ -21,6 +21,7 @@ export function TaskDetail({
   handoff,
   reportVersion,
   showExecutions,
+  executionId,
   through,
   revision,
   session,
@@ -30,6 +31,7 @@ export function TaskDetail({
   handoff: string | null
   reportVersion: number | null
   showExecutions: boolean
+  executionId: string | null
   through: string | null
   revision: number
   session: string
@@ -50,7 +52,7 @@ export function TaskDetail({
       <>
         <h2>{task.title}</h2>
         <a href={directoryLink('tasks', { item: task.id })}>{t('p6.preparedPrompt.backTask')}</a>
-        <TaskExecutions task={task} revision={revision} />
+        <TaskExecutions task={task} revision={revision} executionId={executionId} />
       </>
     )
   if (through && basis)

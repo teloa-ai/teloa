@@ -84,6 +84,7 @@ test(
     assert.equal(await dock.locator('[data-task-id]').count(), 0)
     await dock.getByRole('button', { name: '展开', exact: true }).press('Enter')
     assert.equal(await dock.locator('[data-task-id]').count(), 2)
+    assert.equal(await dock.getByRole('button', { name: '停止剩余工作' }).count(), 0)
     const refreshed = page.waitForResponse((response) => {
       const url = new URL(response.url())
       return (
