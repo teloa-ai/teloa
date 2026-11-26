@@ -26,6 +26,12 @@
 
 随后执行 `pnpm check:workbench-sources --dsh <固定版 DSH 检出目录> --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens`。核对工具从 Git 读取 `61192a3b` 的原工作台、从固定版 DSH 读取 74 个前端包。53 行都有桌面和窄屏的迁前、迁后样本。66 处原注册中，36 处已接入、18 处部分接入、11 处仅迁源码、1 处为宿主内部。再执行 `node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/workbench-host-registrations.test.mjs`，3/3 通过。R09.3 仍需处理上表所列的根命令、CI 和文档链接。[原注册逐项去向](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)
 
+### CI 如何在没有旧包时验收
+
+四个社区版分片各用独立检出，先限定 `packages/` 下只保留 `teloa/`，再安装依赖。常规套件仍由测试目录发现。第一个分片承担发行包、空安装与恢复，第二个分片另验扩展宿主。四个旧工作台分片继续运行原有测试。[CI 工作流](../../../../.github/workflows/ci.yml)
+
+2026-11-26，本机从深度为 1 的 `619374d3` 检出执行相同的 Git 筛选，实际只有 9 个新包。`pnpm install --offline --frozen-lockfile` 复用 1,271 项依赖，`pnpm build:community-native` 成功。在该目录打出的源码包 SHA-256 为 `82833f26cd8cbb23e4e5032d559814496ea75641a8b5edba6f0ebe02f05ae2b3`。打包、构建输出、测试分片和版本比对四份测试合计 5/5 通过。工作流的 14 个任务组合及 28 段 Shell 通过本机结构与语法检查。托管 runner 的回执仍由 R09.4 验收。[分片测试](../../../../scripts/tests/community-suite.test.mjs) · [源码包测试](../../../../scripts/tests/community-source-package.test.mjs)
+
 ### 在原提交核对地基的历史依据
 
 A1 至 A5 的五份静态复核按各自原来登记的提交标注了 40 处源码与配置。把其中 37 个不同的 `提交:路径` 交给 `git cat-file -e`，在上述只检出新包的克隆中均可找到。现行平台 Cordis、Node 适配器和两端 WebSocket 的依赖链接指向新包清单。旧工作台取材范围按 `61192a3b` 查回原件。复查 `docs/` 的 Markdown 相对链接，指向旧包工作目录的目标已从 58 处降为零。工作台和后端两个活动变更中另有 59 处原件引用，按同一 UI 基准核对了其中 54 个不同的文件和目录。相对链接继续指向各自的截图、新版实现和测试。[历史源码的查看方法](../../../../docs/architecture/foundation/a6-rewrite-package-boundaries.md#按提交查看源码)
