@@ -6,6 +6,7 @@ import { ArrowLeft, MessageSquare } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { useBusinessRead } from './business/read.tsx'
 import { usePrepareAssistantDraft } from './conversation/use-prepare-assistant-draft.ts'
+import { teamRequest } from './teams-client.ts'
 import {
   composeFromManifest,
   compositionCountText,
@@ -106,21 +107,40 @@ export function MarketPublicationDetail({
   const title = publicationText(entry.title, locale)
   const showContents = entry.kind === 'solution' || entry.kind === 'dashboard'
   const [revision, reload] = useState(0)
-  const read = useBusinessRead<{ contents: MarketPackageContents | null }>(
-    showContents
-      ? '/api/catalog/publications/' +
-          encodeURIComponent(entry.id) +
-          '/versions/' +
-          encodeURIComponent(entry.version) +
-          '/contents?' +
-          new URLSearchParams({ digest: entry.digest })
-      : null,
-    revision,
-  )
+  const contentsPath = showContents
+    ? '/api/catalog/publications/' +
+      encodeURIComponent(entry.id) +
+      '/versions/' +
+      encodeURIComponent(entry.version) +
+      '/contents?' +
+      new URLSearchParams({ digest: entry.digest })
+    : null
+  const read = useBusinessRead<{ contents: MarketPackageContents | null }>(contentsPath, revision)
   const contents = read.data?.contents
   const draft = usePrepareAssistantDraft(scope)
   function ask() {
-    if (!contents) return
+    if (!contents || !contentsPath) return
+    const verify = async (signal: AbortSignal) => {
+      const live = await teamRequest<{ contents: MarketPackageContents | null }>(
+        contentsPath,
+        'GET',
+        undefined,
+        signal,
+      ).then(
+        (result) => result.contents,
+        () => null,
+      )
+      if (
+        !live ||
+        live.id !== entry.id ||
+        live.version !== entry.version ||
+        live.digest !== entry.digest ||
+        live.manifestDigest !== contents.manifestDigest ||
+        live.treeDigest !== contents.treeDigest
+      ) {
+        throw new Error(t('market.catalog.solution.unavailable'))
+      }
+    }
     void draft.prepare(
       [
         t('market.solution.askFitDraft', { name: title }),
@@ -132,6 +152,7 @@ export function MarketPublicationDetail({
             .map((row) => compositionCountText(row, t, number))
             .join(' · '),
       ].join('\n\n'),
+      verify,
     )
   }
   const groups = [
@@ -178,7 +199,7 @@ export function MarketPublicationDetail({
           {draft.conflict && (
             <div role="status">
               <p>{t('companion.quick.kept')}</p>
-              <button type="button" onClick={draft.append}>
+              <button type="button" disabled={draft.busy} onClick={draft.append}>
                 {t('mcp.setup.append')}
               </button>
               <button type="button" onClick={draft.cancel}>
