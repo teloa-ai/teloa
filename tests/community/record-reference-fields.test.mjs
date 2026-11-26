@@ -7,6 +7,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { inventoryPackage, publishRecords, recordSource, recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 function packageWithReferences() {
   const spec = JSON.parse(inventoryPackage().document)
@@ -307,7 +308,33 @@ test(
     const linked = detail.getByRole('link', { name: /原设备名称.*第 1 版/ })
     await linked.waitFor()
     await detail.getByRole('link', { name: /备用设备.*第 1 版/ }).waitFor()
-    await linked.click()
+    async function releaseDuringLookup(dragAway) {
+      const lookup = (url) =>
+        url.pathname.endsWith('/record-types/' + assets.id + '/references') &&
+        url.searchParams.getAll('fact').includes(original.factId)
+      const gate = Promise.withResolvers()
+      await page.route(lookup, async (route) => {
+        await gate.promise
+        await route.continue().catch(() => {})
+      })
+      try {
+        const pressed = await pressMouseOn(page, linked)
+        const request = page.waitForRequest((req) => lookup(new URL(req.url())))
+        await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await request
+        await linked.waitFor({ state: 'detached' })
+        if (dragAway) await page.mouse.move(pressed.right + 30, pressed.bottom + 30)
+        await page.mouse.up()
+      } finally {
+        gate.resolve()
+        await page.unroute(lookup)
+      }
+    }
+    await releaseDuringLookup(true)
+    await linked.waitFor()
+    assert.equal(page.url(), notePage)
+    await releaseDuringLookup(false)
+    await page.waitForURL((url) => url.hash.includes(original.factId), { timeout: 5000 })
     await detail.getByRole('heading', { name: '原设备名称' }).waitFor()
     assert.ok(page.url().includes(original.factId))
     await page.goBack()

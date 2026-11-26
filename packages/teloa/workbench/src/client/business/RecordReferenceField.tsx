@@ -10,6 +10,7 @@ import {
   type TeamResource,
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { useSurfacePress } from '../use-surface-press.ts'
 import { scopePath, useBusinessRead } from './read.tsx'
 import { businessLink } from './route.ts'
 import css from './BusinessRecordPage.module.css'
@@ -58,44 +59,53 @@ export function RecordReferenceLinks({
   const { t } = useI18n()
   const ids = selectedIds(value),
     [retry, refresh] = useState(0)
+  const press = useSurfacePress(JSON.stringify([location.hash, team, employee, type, ids]))
   const { data, error } = useReferences(team, type, ids, employee, revision + retry)
   if (!type) return <span>{t('business.records.reference.noPage')}</span>
   if (!ids.length) return null
-  if (error)
-    return (
-      <span role="alert">
-        {t('business.records.reference.failed')}{' '}
-        <button type="button" onClick={() => refresh((n) => n + 1)}>
-          {t('business.records.retry')}
-        </button>
-      </span>
-    )
-  if (!data) return <span role="status">{t('business.records.reference.loading')}</span>
-  const byId = new Map(data.items.map((r) => [r.id, r]))
+  const byId = new Map(data?.items.map((r) => [r.id, r]))
   return (
-    <span className={css.referenceValues}>
-      {ids.map((id) => {
-        const record = byId.get(id)
-        return record ? (
-          <a
-            key={id}
-            className={css.referenceLink}
-            href={businessLink(new URLSearchParams(), {
-              section: 'data',
-              team,
-              employee,
-              type,
-              record: record.recordId,
-              version: record.recordVersionId,
-              fact: record.id,
-            })}
-          >
-            {record.title} · {t('business.records.version', { version: record.version })}
-          </a>
-        ) : (
-          <span key={id}>{t('business.records.reference.unavailable')}</span>
-        )
-      })}
+    <span {...press.surface} className={css.referenceValues}>
+      {error ? (
+        <span role="alert">
+          {t('business.records.reference.failed')}{' '}
+          <button type="button" onClick={() => refresh((n) => n + 1)}>
+            {t('business.records.retry')}
+          </button>
+        </span>
+      ) : !data ? (
+        <span role="status">{t('business.records.reference.loading')}</span>
+      ) : (
+        ids.map((id) => {
+          const record = byId.get(id)
+          return record ? (
+            <a
+              key={id}
+              className={css.referenceLink}
+              onPointerDown={(event) => {
+                if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+                const hash = event.currentTarget.hash
+                press.begin(event, () => {
+                  location.hash = hash
+                })
+              }}
+              href={businessLink(new URLSearchParams(), {
+                section: 'data',
+                team,
+                employee,
+                type,
+                record: record.recordId,
+                version: record.recordVersionId,
+                fact: record.id,
+              })}
+            >
+              {record.title} · {t('business.records.version', { version: record.version })}
+            </a>
+          ) : (
+            <span key={id}>{t('business.records.reference.unavailable')}</span>
+          )
+        })
+      )}
     </span>
   )
 }

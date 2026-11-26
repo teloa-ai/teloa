@@ -435,3 +435,10 @@ node tests/community/example/release.mjs \
 
 - 员工回复的来源用例在点击资料摘要时超时。同一检出原样重跑该文件 2/2 通过。另用视口变化复现了两次按下之间旧坐标失效的情况，提交 `93989573` 在发出每次真实按下时核对目标。[来源控件的两次按下](../../migrate-workbench-interface/evidence/dialogue-material-sources.md#两次按下分别核对目标)
 - 报告跟进和资源草稿创建均在首次打开页面时等待 10 秒超时。发生时同机还有发行镜像在构建，两次均未进入业务断言。构建结束后在原检出串行重跑，2/2 通过，耗时 43.9 秒。该次日志不足以确定初次打开超时的原因。[报告跟进](../../../../tests/community/report-follow-up.test.mjs) · [草稿创建](../../../../tests/community/resource-draft-creation.test.mjs)
+
+## 独立检出 `1d2dde25`
+
+2026-11-25，在冻结依赖的独立检出运行 `pnpm test:community`，371 项中通过 369 项，失败 2 项，耗时 31 分 33 秒，跳过和取消均为 0。上轮的员工来源、报告跟进和资源草稿三项均在本轮通过。
+
+- 关键词索引详情连续两次取数，第二次读到零行。控制一次刷新可复现相同的断言失败。用例改为分别检查重新查权时隐藏、授权读回后逐项匹配。[相同标题的索引行](../../migrate-workbench-interface/evidence/keyword-index.md#刷新时核对同名资料)
+- 从巡检单点开一份固定版本的关联，目标标题未出现。同一检出原样重跑这两份失败用例，各自 2/2 通过。另在按住链接时暂缓一次实际查权，可重现原位置松开却没有导航的行为。[固定版本链接的操作与修复](../../migrate-workbench-interface/evidence/record-references.md#按下链接时重新核对读权)
