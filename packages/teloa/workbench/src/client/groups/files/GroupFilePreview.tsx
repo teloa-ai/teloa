@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { groupFileIsImage, type SharedGroupFile } from '@teloa/protocol'
 import { ContextDrawer } from '../../ContextDrawer.tsx'
 import { DocumentPreview } from '../../artifacts/DocumentPreview.tsx'
@@ -37,12 +37,14 @@ export function GroupFilePreview({
   const { t } = useI18n(),
     path = scopePath(root + '/files/' + file.id + '/content', employee)
   const [value, setValue] = useState<{ key: string; snapshot?: Snapshot; error?: boolean }>()
-  const request = useRef<AbortController | null>(null)
+  const request = useRef<{ signal: AbortSignal; content: ReturnType<typeof readFile> } | null>(null)
+  const downloading = useRef(false)
   const key = JSON.stringify([path, file.digest, file.bytes, file.mediaType, revision])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const current = new AbortController()
-    request.current = current
-    void readFile(path, file, current.signal)
+    const content = readFile(path, file, current.signal)
+    request.current = { signal: current.signal, content }
+    void content
       .then((bytes) => {
         const text = ['text/plain', 'text/markdown', 'application/json'].includes(file.mediaType)
           ? new TextDecoder('utf-8', { fatal: true }).decode(bytes)
@@ -68,17 +70,41 @@ export function GroupFilePreview({
       request.current = null
     }
   }, [key, path, file.id, file.digest, file.bytes, file.mediaType])
-  async function download() {
-    const current = request.current
+  async function downloadBytes() {
+    let current = request.current
     if (!current) throw Error('group_file_unavailable')
-    const data = await readFile(path, file, current.signal)
-    current.signal.throwIfAborted()
-    const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }))
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = file.name
-    anchor.click()
-    setTimeout(() => URL.revokeObjectURL(url), 0)
+    let content = readFile(path, file, current.signal)
+    for (;;) {
+      try {
+        const data = await content
+        current.signal.throwIfAborted()
+        return { data, signal: current.signal }
+      } catch (error) {
+        const refreshed = request.current
+        if (!current.signal.aborted || !refreshed || refreshed === current) throw error
+        // A group update already started a fresh permission and digest check for this open file.
+        current = refreshed
+        content = refreshed.content
+      }
+    }
+  }
+  async function download() {
+    if (downloading.current) return
+    downloading.current = true
+    try {
+      const { data, signal } = await downloadBytes()
+      signal.throwIfAborted()
+      const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }))
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = file.name
+      document.body.append(anchor)
+      anchor.click()
+      anchor.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10000)
+    } finally {
+      downloading.current = false
+    }
   }
   const loaded = value?.key === key ? value : undefined,
     snapshot = loaded?.snapshot

@@ -146,30 +146,58 @@ test(
     }
     await preview.getByRole('button', { name: '源文本' }).click()
     assert.equal(await preview.locator('pre').innerText(), body)
-    const download = page.waitForEvent('download')
-    await preview.getByRole('button', { name: '下载', exact: true }).click()
-    const saved = await download
-    assert.equal(saved.suggestedFilename(), local.name)
-    assert.deepEqual(await readFile(await saved.path()), local.buffer)
+    const filePath = root + '/files/' + meta.id + '/content'
+    const employeePath = filePath + '?asEmployee=' + employee.id
     const second = await context.newPage()
     await second.goto(f.base + '/#groups?group=' + id)
     await second.getByRole('heading', { name: '资料交接' }).waitFor()
     await second.locator('header').getByRole('button', { name: '资料', exact: true }).last().click()
     const shelf = second.getByRole('dialog', { name: '资料', exact: true })
     await shelf.getByRole('button', { name: '资料操作：' + local.name }).click()
-    const refreshed = second.waitForResponse(
-      (r) =>
-        new URL(r.url()).pathname === root + '/files' && r.request().method() === 'GET' && r.ok(),
-    )
-    await f.json('POST', root + '/messages', { requestId: randomUUID(), body: '核对同一份群资料' })
-    await refreshed
-    await shelf.getByRole('menuitem', { name: '撤回附件' }).click()
-    const confirm = second.getByRole('dialog', { name: '撤回附件' })
-    await confirm.getByRole('button', { name: '撤回附件', exact: true }).click()
-    await confirm.waitFor({ state: 'hidden' })
-    await preview.getByRole('alert').waitFor()
+    const duringRefresh = f.holdNextResponse('GET', employeePath)
+    const [saved] = await Promise.all([
+      page.waitForEvent('download'),
+      (async () => {
+        try {
+          await preview.getByRole('button', { name: '下载', exact: true }).click()
+          assert.equal(await duringRefresh.received, 200)
+          const rechecked = page.waitForResponse((r) => r.url() === f.base + employeePath && r.ok())
+          const refreshed = second.waitForResponse(
+            (r) =>
+              new URL(r.url()).pathname === root + '/files' &&
+              r.request().method() === 'GET' &&
+              r.ok(),
+          )
+          await f.json('POST', root + '/messages', {
+            requestId: randomUUID(),
+            body: '另一条群消息',
+          })
+          await Promise.all([rechecked, refreshed])
+        } finally {
+          duringRefresh.release()
+        }
+      })(),
+    ])
+    assert.equal(saved.suggestedFilename(), local.name)
+    assert.deepEqual(await readFile(await saved.path()), local.buffer)
+    const beforeWithdrawal = f.holdNextResponse('GET', employeePath)
+    const laterDownloads = []
+    page.on('download', (file) => laterDownloads.push(file.suggestedFilename()))
+    try {
+      await preview.getByRole('button', { name: '下载', exact: true }).click()
+      assert.equal(await beforeWithdrawal.received, 200)
+      await shelf.getByRole('menuitem', { name: '撤回附件' }).click()
+      const confirm = second.getByRole('dialog', { name: '撤回附件' })
+      await confirm.getByRole('button', { name: '撤回附件', exact: true }).click()
+      await confirm.waitFor({ state: 'hidden' })
+      await preview.getByRole('alert').waitFor()
+    } finally {
+      beforeWithdrawal.release()
+    }
     assert.equal(await preview.getByRole('button', { name: '下载' }).count(), 0)
     assert.equal((await f.api('GET', root + '/files/' + meta.id + '/content')).status, 404)
+    assert.equal((await f.api('GET', employeePath)).status, 404)
+    assert.deepEqual(laterDownloads, [])
     assert.deepEqual(errors, [])
   },
 )

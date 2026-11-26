@@ -597,7 +597,7 @@ export function GroupDiscussion({
         )}
         {openUpload && (
           <GroupFilePreview
-            key={openUpload.id}
+            key={JSON.stringify([root, employee, openUpload.id, openUpload.digest])}
             root={root}
             file={openUpload}
             employee={employee}

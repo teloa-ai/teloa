@@ -110,6 +110,8 @@ export async function protocolFixture(
       const intercept = (request, response) => {
         if (request.method !== method || request.url !== path) return
         server.off('request', intercept)
+        // A streamed Content-Length response can finish in the browser before end() is called.
+        response.cork()
         response.once('close', () => {
           cancelled = !response.writableFinished
         })
@@ -117,7 +119,10 @@ export async function protocolFixture(
         response.end = function (...args) {
           ready.resolve(response.statusCode)
           void gate.promise.then(() => {
-            if (!response.destroyed) end.apply(response, args)
+            if (!response.destroyed) {
+              response.uncork()
+              end.apply(response, args)
+            }
           })
           return response
         }
