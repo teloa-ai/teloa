@@ -142,16 +142,19 @@ export function EmployeeApiWorkPanel({
           )}
           <p>
             {c(
-              '从这里继续同一个 API 工作，保留历轮任务和成果。每轮使用独立执行会话。你可以在原会话查看运行轨迹，在这里提交后续工作。',
-              'Continue the same API work and retain earlier tasks and results. Each round has its own execution conversation. Review its activity there and submit follow-up work here.',
+              '每轮都有独立的任务和成果。打开本轮执行过程可以查看运行记录，在这里给同一项 API 工作提交后续要求。',
+              'Each round has its own task and results. Open this round’s execution history to review its activity. Submit follow-up work here.',
             )}
           </p>
           <div className={css.buttons}>
             <button type="button" disabled={busy} onClick={() => setRefresh((n) => n + 1)}>
               {c('刷新原工作', 'Refresh work')}
             </button>
-            <a className={css.actionLink} href={'#conversation=' + view.conversationId}>
-              {c('打开本轮原会话', 'Open this round’s conversation')}
+            <a
+              className={css.actionLink}
+              href={directoryLink('tasks', { item: taskId, section: 'executions' })}
+            >
+              {c('查看本轮执行过程', 'View this round’s execution history')}
             </a>
             {view.currentTaskId !== taskId && (
               <a

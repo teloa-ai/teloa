@@ -1105,6 +1105,24 @@ const migrations = [
   `ALTER TABLE team_skill_invocations ADD COLUMN source_artifact_id uuid;
    UPDATE team_skill_invocations SET source_artifact_id=(claim->'artifact'->>'id')::uuid;
    ALTER TABLE team_skill_invocations ALTER COLUMN source_artifact_id SET NOT NULL;`,
+  `CREATE VIEW assigned_task_processes AS
+     SELECT t.id AS task_id,t.conversation_id FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id;
+   CREATE OR REPLACE VIEW directory_conversations AS SELECT c.* FROM main_conversations c
+     WHERE NOT EXISTS(SELECT 1 FROM assigned_task_processes p WHERE p.conversation_id=c.id);
+   CREATE OR REPLACE VIEW daily_memory_candidates AS
+     SELECT c.id,c.workspace_id,c.owner_id,c.title,c.is_primary_assistant AS primary_chat,c.archived_at IS NOT NULL AS archived
+     FROM conversation_directory_titles c WHERE NOT EXISTS(SELECT 1 FROM employee_dialogues e WHERE e.conversation_id=c.id);
+   CREATE OR REPLACE FUNCTION enqueue_conversation_model() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+     IF EXISTS(SELECT 1 FROM directory_conversations c JOIN workspace_model_settings s ON s.workspace_id=c.workspace_id
+       WHERE c.id=NEW.conversation_id AND coalesce(s.preferences->>'auxiliaryId',s.preferences->>'primaryId') IS NOT NULL
+       AND (NEW.role='user' OR coalesce((s.preferences->>'suggestions')::boolean,false))) THEN
+       INSERT INTO conversation_model_triggers(message_id) VALUES(NEW.id) ON CONFLICT DO NOTHING;
+     END IF;
+     RETURN NEW;
+   END $$;
+   DELETE FROM conversation_model_triggers q USING conversation_messages m WHERE q.message_id=m.id
+     AND NOT EXISTS(SELECT 1 FROM directory_conversations d WHERE d.id=m.conversation_id);`,
 ]
 
 export const businessSchemaVersion = migrations.length

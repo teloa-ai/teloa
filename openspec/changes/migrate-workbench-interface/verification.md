@@ -215,6 +215,8 @@ W03、C03 的原待办抽屉和参数预览接入了本人委托。Firefox 实�
 
 本人可在 Node 离线后从原目录查到平台已经保存的对话。任务产生的内部运行从任务详情查看。目录创建重试、双端操作及尚待迁移的入口见[目录验收](evidence/conversation-directory.md)。
 
+从员工对话交办和从外部 API 派活均可追到原任务及本轮执行；浏览器、平台事件和私人记忆的实际核对见[对话与任务执行联验](evidence/task-process-visibility.md)。
+
 ## C01、T02、T04 员工与项目成员对话
 
 2026-11-23。沿用当前基准的员工名册、项目成员表、员工头像与对话页头。Firefox 从员工和项目分别打开同一个人，发送消息后从原入口续聊，并在项目对话目录中单独新建。对照了员工目录选中状态、项目名称、刷新和窄屏返回。[员工目录截图](evidence/skeleton-screens/current-employee-dialogues.png) · [执行回执与可见范围](../integrate-community-backend/verification/employee-dialogues.md)

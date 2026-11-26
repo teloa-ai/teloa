@@ -72,7 +72,8 @@ export default function WorkDirectoryPage({
     revision,
     true,
   )
-  const conversationId = focused.data && taskRow(focused.data) ? focused.data.conversationId : null
+  const conversationId =
+    focused.data && taskRow(focused.data) ? focused.data.sourceConversationId : null
   useEffect(() => {
     setConversation(route.item && conversationId ? { item: route.item, id: conversationId } : null)
   }, [route.item, conversationId])
@@ -367,6 +368,7 @@ export default function WorkDirectoryPage({
                     route.handoff,
                   ].join(':')}
                   handoff={route.handoff}
+                  showExecutions={route.showExecutions}
                   task={focused.data}
                   through={route.through}
                   reportVersion={route.reportVersion}

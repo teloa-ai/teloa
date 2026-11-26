@@ -91,14 +91,13 @@ test(
       ['reports', two.reportId, 'accepted'],
       ['history', one.reportId, 'returned'],
     ]) {
-      for (const parent of [chat.id, task.conversationId]) {
-        const { items, total } = await f.json('GET', overview(parent, section))
-        assert.equal(total, 1)
-        assert.equal(items[0].id, id)
-        assert.equal(items[0].status, status)
-        assert.equal(items[0].taskId, first.taskId)
-        assert.ok(!('body' in items[0]))
-      }
+      const { items, total } = await f.json('GET', overview(chat.id, section))
+      assert.equal(total, 1)
+      assert.equal(items[0].id, id)
+      assert.equal(items[0].status, status)
+      assert.equal(items[0].taskId, first.taskId)
+      assert.ok(!('body' in items[0]))
+      assert.equal((await f.api('GET', overview(task.conversationId, section))).status, 404)
       assert.equal((await f.json('GET', overview(outsider.id, section))).total, 0)
     }
     await staff.stop()

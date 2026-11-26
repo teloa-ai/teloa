@@ -67,29 +67,42 @@ export const modelDiagnosticsPlugin = {
     nodes: { required: false },
   },
   apply(ctx: Context) {
-    ctx.http.route(
-      ctx,
-      'GET',
-      '/conversations/:id/model-usage',
-      async ({ request, params, url }) => {
-        const owner = await ctx.identity.require(request),
-          before = url.searchParams.get('before')
-        if (before && !z.uuid().safeParse(before).success)
-          throw new HttpError(422, 'invalid_model_usage_cursor')
-        return ctx.database.transaction(async (c) => {
-          await requireConversation(c, owner, params.id!)
-          const { rows } = await c.query<ModelAttemptView>(
-            columns +
-              ` WHERE a.workspace_id=$1 AND a.owner_id=$2 AND a.conversation_id=$3
-          AND ($4::uuid IS NULL OR (a.issued_at,a.id)<(SELECT b.issued_at,b.id FROM conversation_model_attempts b WHERE b.id=$4 AND b.workspace_id=$1 AND b.owner_id=$2 AND b.conversation_id=$3))
+    for (const [resource, column] of [
+      ['conversations', 'conversation_id'],
+      ['executions', 'execution_id'],
+    ] as const)
+      ctx.http.route(
+        ctx,
+        'GET',
+        '/' + resource + '/:id/model-usage',
+        async ({ request, params, url }) => {
+          const owner = await ctx.identity.require(request),
+            before = url.searchParams.get('before')
+          if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+          if (before && !z.uuid().safeParse(before).success)
+            throw new HttpError(422, 'invalid_model_usage_cursor')
+          return ctx.database.transaction(async (c) => {
+            if (resource === 'conversations') await requireConversation(c, owner, params.id!)
+            else {
+              const run = await c.query(
+                `SELECT 1 FROM executions e JOIN main_conversations v ON v.id=e.conversation_id
+               WHERE e.id::text=$1 AND v.workspace_id=$2 AND v.owner_id=$3`,
+                [params.id, owner.workspace.id, owner.userId],
+              )
+              if (!run.rowCount) throw new HttpError(404, 'execution_not_found')
+            }
+            const { rows } = await c.query<ModelAttemptView>(
+              columns +
+                ` WHERE a.workspace_id=$1 AND a.owner_id=$2 AND a.${column}=$3
+          AND ($4::uuid IS NULL OR (a.issued_at,a.id)<(SELECT b.issued_at,b.id FROM conversation_model_attempts b WHERE b.id=$4 AND b.workspace_id=$1 AND b.owner_id=$2 AND b.${column}=$3))
           ORDER BY a.issued_at DESC,a.id DESC LIMIT 51`,
-            [owner.workspace.id, owner.userId, params.id, before],
-          )
-          const attempts = rows.slice(0, 50)
-          return { attempts, next: rows.length > 50 ? attempts.at(-1)!.id : null }
-        })
-      },
-    )
+              [owner.workspace.id, owner.userId, params.id, before],
+            )
+            const attempts = rows.slice(0, 50)
+            return { attempts, next: rows.length > 50 ? attempts.at(-1)!.id : null }
+          })
+        },
+      )
     ctx.http.route(ctx, 'GET', '/executions/:id/model-diagnostics', async ({ request, params }) => {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction((c) =>

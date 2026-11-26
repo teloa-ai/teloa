@@ -15,8 +15,13 @@ export async function appendWorkbenchChange(
     [workspaceId],
   )
   const revision = result.rows[0]!.revision
+  // A task page refreshes its own projection. Its internal transcript is never a topic for a browser.
   await client.query(
-    'INSERT INTO workbench_changes(workspace_id,revision,conversation_id,change) VALUES($1,$2,$3,$4)',
+    `WITH notice AS MATERIALIZED (SELECT CASE
+       WHEN $3::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM assigned_task_processes p WHERE p.conversation_id=$3)
+       THEN '{"kind":"workChanged"}'::jsonb ELSE $4::jsonb END AS value)
+     INSERT INTO workbench_changes(workspace_id,revision,conversation_id,change)
+       SELECT $1,$2,(value->>'conversationId')::uuid,value FROM notice`,
     [workspaceId, revision, 'conversationId' in change ? change.conversationId : null, change],
   )
   await client.query(

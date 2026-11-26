@@ -177,9 +177,14 @@ test(
     await version.click()
     await phone.getByText(report.body, { exact: true }).first().waitFor()
     await phone.goBack()
-    await phonePanel.getByRole('link', { name: '打开本轮原会话' }).click()
-    await phone.waitForURL((url) => url.hash === '#conversation=' + task.conversationId)
-    await phone.locator('[data-authenticated-conversation]').waitFor()
+    const processLink = '#tasks?item=' + task.id + '&section=executions'
+    await phonePanel.getByRole('link', { name: '查看本轮执行过程' }).click()
+    await phone.waitForURL((url) => url.hash === processLink)
+    await phone.reload()
+    await phone.getByRole('region', { name: '执行过程' }).getByText('还没有执行记录。').waitFor()
+    assert.equal(await phone.locator('[data-composer-input]').count(), 0)
+    await phone.getByRole('link', { name: '返回任务' }).click()
+    await phonePanel.getByText(work.id, { exact: true }).waitFor()
     await phoneContext.close()
     await panel.getByRole('link', { name: '已交付版本 1' }).click()
     await page.waitForURL((url) => url.hash.includes('report=1'))
@@ -187,30 +192,43 @@ test(
     await page.goBack()
     await panel.getByText(work.id, { exact: true }).waitFor()
     assert.equal(await panel.count(), 1)
-    await panel.getByRole('link', { name: '打开本轮原会话' }).click()
-    await page.waitForURL((url) => url.hash === '#conversation=' + task.conversationId)
-    await page.locator('[data-authenticated-conversation]').waitFor()
+    await panel.getByRole('link', { name: '查看本轮执行过程' }).click()
+    await page.waitForURL((url) => url.hash === processLink)
+    await page.getByRole('region', { name: '执行过程' }).getByText('还没有执行记录。').waitFor()
+    assert.equal(await page.locator('[data-composer-input]').count(), 0)
     await page.goBack()
-    let attempts = 0
+    const attempts = []
     await page.route('**/external/inputs', async (route) => {
-      attempts++
-      if (attempts === 1) {
-        await route.fetch()
+      attempts.push(route.request().postDataJSON())
+      if (attempts.length === 1) {
+        const accepted = await route.fetch()
+        assert.ok(accepted.ok())
         return route.abort('failed')
       }
       await route.continue()
     })
+    const isFollowUp = (request) =>
+      request.method() === 'POST' && request.url().endsWith('/' + task.id + '/external/inputs')
     await panel.getByLabel('继续原工作', { exact: true }).fill('再次核对第二项')
-    await panel.getByRole('button', { name: '提交后续轮次' }).click()
-    await panel.getByRole('button', { name: '核对上次续办' }).waitFor()
+    await Promise.all([
+      page.waitForEvent('requestfailed', isFollowUp),
+      panel.getByRole('button', { name: '提交后续轮次' }).click(),
+    ])
     await page.reload()
-    await panel.getByRole('button', { name: '核对上次续办' }).click()
+    const recovery = panel.getByRole('button', { name: '核对上次续办' })
+    const [recovered] = await Promise.all([
+      page.waitForResponse((response) => isFollowUp(response.request())),
+      recovery.click(),
+    ])
+    assert.ok(recovered.ok())
+    await recovery.waitFor({ state: 'detached' })
     await panel.getByText('当前查看第1轮的任务和成果。', { exact: true }).waitFor()
     await panel.getByRole('link', { name: '打开最新轮次任务' }).click()
     await page.waitForURL((url) => url.hash.includes('item=') && !url.hash.includes(task.id))
     await panel.getByText(work.id, { exact: true }).waitFor()
     assert.equal(await panel.getByRole('link', { name: '已交付版本 1' }).count(), 0)
-    assert.equal(attempts, 2)
+    assert.equal(attempts.length, 2)
+    assert.deepEqual(attempts[1], attempts[0])
     assert.equal((await sdk.getWork(work.id)).round, 2)
     assert.equal(
       (await json('GET', '/api/work/tasks?team=' + team.id)).items.filter(

@@ -24,15 +24,17 @@ export function ConversationUsage({
   id: string
   onSessionRefresh: () => void
 }) {
+  const { revision } = useWorkChanges(owner, id, onSessionRefresh, true)
+  return <ModelUsage path={'/conversations/' + id + '/model-usage'} revision={revision} />
+}
+
+export function ModelUsage({ path, revision }: { path: string; revision: number }) {
   const { t, locale, number } = useI18n(),
     [open, setOpen] = useState(false),
     [diagnosticId, setDiagnosticId] = useState<string | null>(null),
     [pages, setPages] = useState<(string | null)[]>([null])
-  const { revision } = useWorkChanges(owner, id, onSessionRefresh, true)
   const result = useBusinessRead<{ attempts: ModelAttemptView[]; next: string | null }>(
-    open
-      ? '/conversations/' + id + '/model-usage' + (pages.at(-1) ? '?before=' + pages.at(-1) : '')
-      : null,
+    open ? path + (pages.at(-1) ? '?before=' + pages.at(-1) : '') : null,
     revision,
     true,
   )

@@ -295,14 +295,22 @@ test(
     assert.equal(runs.meter.unknownTokens, 0)
     assert.equal(runs.meter.active, 0)
     const details = await json('GET', '/api/work/tasks/' + task.taskId)
-    const { attempts } = await json(
-      'GET',
-      '/conversations/' + details.conversationId + '/model-usage',
+    assert.equal(
+      (await api('GET', '/conversations/' + details.conversationId + '/model-usage')).status,
+      404,
     )
+    const byExecution = '/executions/' + runs.turns[0].id + '/model-usage'
+    const { attempts } = await json('GET', byExecution)
     assert.deepEqual(
       attempts.map((a) => [a.purpose, a.ordinal, a.executionId, a.status]),
       [5, 4, 3, 2, 1].map((ordinal) => ['employee', ordinal, runs.turns[0].id, 'completed']),
     )
+    assert.deepEqual(
+      (await json('GET', byExecution + '?before=' + attempts[2].id)).attempts.map((a) => a.id),
+      attempts.slice(3).map((a) => a.id),
+    )
+    assert.equal((await api('GET', byExecution, undefined, '')).status, 401)
+    assert.equal((await api('GET', byExecution + '?asEmployee=' + employee)).status, 403)
     const trace = await json('GET', '/executions/' + runs.turns[0].id + '/model-diagnostics')
     assert.ok(trace.engineSessionId)
     assert.equal(trace.latest.id, attempts[0].id)

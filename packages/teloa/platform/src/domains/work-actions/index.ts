@@ -34,10 +34,9 @@ export const workActionsPlugin = {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction(async (client) => {
         const task = await ctx.workDeliveries.task(client, owner, params.team!, params.task!, null)
-        const calls = await ctx.approvals.list(owner, task.conversationId, client)
         return {
           actions: await service.choices(client, owner, task),
-          calls: calls.filter((c) => c.source && c.taskId === task.taskId),
+          calls: await ctx.approvals.list(owner, { taskId: task.taskId }, client),
         }
       })
     })

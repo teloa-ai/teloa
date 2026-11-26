@@ -38,27 +38,16 @@ function conversationUse(ctx: Context, purpose: 'title' | 'suggestions'): Auxili
           sequence: string
           role: string
           body: string
-          task: string | null
-          plan: string | null
-          team: string | null
         }>(
-          `SELECT m.sequence::text,m.role,m.body,a.task_id AS task,a.plan_id AS plan,a.team_id AS team
-        FROM conversation_messages m LEFT JOIN work_tasks t ON t.conversation_id=m.conversation_id LEFT JOIN work_assignments a ON a.task_id=t.id
-        WHERE m.conversation_id=$1 AND m.id=$2 FOR SHARE OF m`,
+          'SELECT sequence::text,role,body FROM conversation_messages WHERE conversation_id=$1 AND id=$2 FOR SHARE',
           [conversationId, anchor],
         )
       ).rows[0]
       if (!item || item.role !== (purpose === 'title' ? 'user' : 'assistant'))
         throw new HttpError(404, 'conversation_source_unavailable')
-      const fields = {
-        conversationId,
-        ...(item.task ? { taskId: item.task } : {}),
-        ...(item.team ? { teamId: item.team } : {}),
-        ...(item.plan ? { planId: item.plan } : {}),
-      }
       if (purpose === 'title')
         return {
-          ...fields,
+          conversationId,
           text: JSON.stringify([
             { role: 'user', body: Array.from(item.body).slice(0, 2500).join('') },
           ]),
@@ -74,7 +63,7 @@ function conversationUse(ctx: Context, purpose: 'title' | 'suggestions'): Auxili
         'SELECT role,left(body,3000) AS body FROM conversation_messages WHERE conversation_id=$1 AND sequence<=$2 ORDER BY sequence DESC LIMIT 2 FOR SHARE',
         [conversationId, item.sequence],
       )
-      return { ...fields, text: JSON.stringify(rows.rows.reverse()) }
+      return { conversationId, text: JSON.stringify(rows.rows.reverse()) }
     },
     async publish(c, owner, subject, job, output) {
       const { conversationId, anchor } = sourceOf(subject)
@@ -144,7 +133,7 @@ export async function nextConversationAuxiliary(ctx: Context, c: PoolClient) {
       workspace: string
       role: string
     }>(`SELECT q.message_id AS id,v.id AS "conversationId",v.owner_id AS owner,v.workspace_id AS workspace,m.role
-    FROM conversation_model_triggers q JOIN conversation_messages m ON m.id=q.message_id JOIN main_conversations v ON v.id=m.conversation_id
+    FROM conversation_model_triggers q JOIN conversation_messages m ON m.id=q.message_id JOIN directory_conversations v ON v.id=m.conversation_id
     ORDER BY q.position LIMIT 1 FOR UPDATE OF q SKIP LOCKED`)
   ).rows[0]
   if (!item) return

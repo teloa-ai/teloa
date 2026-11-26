@@ -19,7 +19,8 @@ export async function requireConversation(
   id: string,
 ) {
   const row = await client.query<{ archived: boolean }>(
-    'SELECT archived_at IS NOT NULL AS archived FROM conversations WHERE id::text=$1 AND owner_id=$2 AND workspace_id=$3 AND NOT is_side',
+    `SELECT c.archived_at IS NOT NULL AS archived FROM conversations c JOIN directory_conversations d ON d.id=c.id
+     WHERE d.id::text=$1 AND d.owner_id=$2 AND d.workspace_id=$3`,
     [id, scope.userId, scope.workspace.id],
   )
   if (!row.rowCount) throw new HttpError(404, 'conversation_not_found')

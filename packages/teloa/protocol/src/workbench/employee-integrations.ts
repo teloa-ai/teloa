@@ -74,7 +74,6 @@ export interface ExternalTaskDetail {
   round: number
   currentRound: number
   currentTaskId: string
-  conversationId: string
   state:
     | 'queued'
     | 'running'

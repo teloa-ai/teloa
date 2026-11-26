@@ -26,7 +26,7 @@ type SideRow = SideChatSummary & {
 const columns = `s.id,s.origin AS source,s.quote,s.created_at AS "createdAt",s.environment_id AS "environmentId",
   s.team_id AS "teamId",s.employee_id AS "employeeId",s.position::text AS position`
 // Reopening a saved answer needs no live Node. A file quotation still requires the pairing that supplied it.
-const conversationVisible = ` FROM side_chats s JOIN main_conversations p ON p.id=s.parent_id JOIN conversations v ON v.id=s.id AND v.is_side
+const conversationVisible = ` FROM side_chats s JOIN directory_conversations p ON p.id=s.parent_id JOIN conversations v ON v.id=s.id AND v.is_side
   WHERE p.id::text=$1 AND p.owner_id=$2 AND p.workspace_id=$3 AND v.owner_id=p.owner_id AND v.workspace_id=p.workspace_id
   AND (s.team_id IS NULL OR EXISTS(SELECT 1 FROM visible_teams t WHERE t.id=s.team_id AND t.workspace_id=p.workspace_id))
   AND (s.origin->>'kind' = 'message' OR EXISTS(SELECT 1 FROM node_bindings n WHERE n.environment_id=s.environment_id
@@ -109,20 +109,11 @@ async function openingTarget(
     }
   if (!place.teamId || !environment || environment !== place.environmentId)
     throw new HttpError(409, 'employee_environment_fixed')
-  if (place.employee) await requireActiveParent(c, owner, parent.id)
-  const employee =
-    place.employee ??
-    (
-      await c.query<{ id: string }>(
-        `SELECT a.employee_id AS id FROM work_tasks t JOIN work_assignments a ON a.task_id=t.id
-    JOIN visible_teams d ON d.id=t.team_id AND d.workspace_id=$3 WHERE t.conversation_id=$1 AND t.team_id=$2`,
-        [parent.id, place.teamId, owner.workspace.id],
-      )
-    ).rows[0]
-  if (!employee) throw new HttpError(404, 'side_source_unavailable')
+  if (!place.employee) throw new HttpError(404, 'side_source_unavailable')
+  await requireActiveParent(c, owner, parent.id)
   return {
     target: await ctx.nodes.registry.boundTarget(c, owner, environment, place.teamId),
-    employeeId: employee.id,
+    employeeId: place.employee.id,
   }
 }
 export async function openSide(

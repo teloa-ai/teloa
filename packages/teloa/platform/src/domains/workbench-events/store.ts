@@ -50,7 +50,7 @@ export class SubscriptionStore {
         (SELECT jsonb_build_object('id',e.id,'state',e.state,'reason',e.review_reason)
          FROM executions e JOIN conversation_messages input ON input.id=e.input_id
          WHERE e.conversation_id=c.id ORDER BY input.sequence DESC LIMIT 1) AS "latestExecution"
-        FROM main_conversations c LEFT JOIN LATERAL (
+        FROM directory_conversations c LEFT JOIN LATERAL (
          SELECT id,sequence FROM conversation_messages WHERE conversation_id=c.id ORDER BY sequence DESC LIMIT 1
         ) m ON true WHERE c.owner_id=$1 AND c.workspace_id=$2 AND c.id=ANY($3::uuid[]) ORDER BY c.id`,
         [scope.userId, scope.workspace.id, requested],
@@ -88,7 +88,7 @@ export class SubscriptionStore {
       const row = (
         await client.query<{ topics: string[]; visible: boolean }>(
           `SELECT sub.topics, NOT EXISTS(SELECT 1 FROM unnest(sub.topics) AS t(id) WHERE NOT EXISTS(
-           SELECT 1 FROM main_conversations c WHERE c.id=t.id AND c.owner_id=s.owner_id AND c.workspace_id=sub.workspace_id
+           SELECT 1 FROM directory_conversations c WHERE c.id=t.id AND c.owner_id=s.owner_id AND c.workspace_id=sub.workspace_id
         )) AS visible FROM workbench_subscriptions sub JOIN web_sessions s ON s.id=sub.session_id
         WHERE sub.id=$1 AND s.id=$2 AND s.owner_id=$3 AND sub.workspace_id=$4 AND s.expires_at>now() AND sub.expires_at>now()`,
           [id, scope.sessionId, scope.userId, scope.workspace.id],

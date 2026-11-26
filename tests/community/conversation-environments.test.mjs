@@ -168,7 +168,16 @@ test(
       } = await ctx.database.pool.query('SELECT conversation_id FROM work_tasks WHERE id=$1', [
         task.taskId,
       ])
-      const employee = '/conversations/' + stored.conversation_id
+      assert.equal(
+        (await api('GET', '/conversations/' + stored.conversation_id + '/context')).status,
+        404,
+      )
+      const dialogue = await json(
+        'POST',
+        '/api/teams/' + team.id + '/employees/' + team.employees[0].id + '/dialogues',
+        { requestId: randomUUID(), mode: 'recent' },
+      )
+      const employee = '/conversations/' + dialogue.id
       const fixed = await json('GET', employee + '/context')
       assert.equal(fixed.fixed, true)
       assert.equal(fixed.teamId, team.id)
@@ -192,6 +201,7 @@ test(
           await api('POST', employee + '/messages', {
             requestId: randomUUID(),
             text: 'must stay with employee',
+            environmentId: personal.id,
           })
         ).status,
         409,
@@ -254,6 +264,16 @@ test(
       grantId: grant.id,
     }
     const before = await json('POST', root + '/work', submit)
+    assert.ok(
+      (await json('GET', root + '/work')).work.some(
+        (entry) => entry.approvalId === before.approvalId,
+      ),
+    )
+    assert.ok(
+      (await json('GET', root + '/messages')).messages.some(
+        (message) => message.executionId === before.executionId,
+      ),
+    )
     await json('POST', path, update(2, { kind: 'environment', environmentId: container.id }))
     await json('POST', path, update(3, { kind: 'team', teamId: null }))
     const retried = await json('POST', root + '/work', submit)

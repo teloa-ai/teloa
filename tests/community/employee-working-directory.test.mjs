@@ -10,7 +10,7 @@ import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
 
 test(
-  'an employee opens a folder in the assigned team environment; Temporal delivers that folder to the original team Node',
+  'an employee conversation uses the selected team folder and a separate project task uses its own team environment',
   { timeout: 90000 },
   async (t) => {
     const { ctx, json, api, dir, endpoint, closePeers } = await protocolFixture(t, {
@@ -19,6 +19,7 @@ test(
     const folder = join(await realpath(dir), 'team-project')
     await mkdir(folder)
     await writeFile(join(folder, 'marker.txt'), 'team-workspace-proof')
+    await writeFile(join(dir, 'marker.txt'), 'team-default-proof')
     const journal = new NodeJournal(join(dir, 'team.sqlite'))
     const team = await recordTeam(json, 'Folder team')
     const activated = await activateTeamEmployee(json, team, endpoint, journal.key, {
@@ -71,6 +72,7 @@ test(
       async (turn) => {
         const mark = await readFile(join(turn.workspace, 'marker.txt'), 'utf8')
         seen.push({ folder: turn.workspace, mark })
+        if (!turn.text.includes('\nWork context: ')) return mark
         return JSON.stringify({
           action: 'submit',
           report: { title: 'Observed marker', body: mark, basis, gaps: [], evidence: [] },
@@ -82,7 +84,16 @@ test(
     connected = node.connect(endpoint, ready.resolve, abort.signal)
     void connected.catch(() => {})
     await Promise.race([ready.promise, connected])
-    const route = '/conversations/' + details.conversationId + '/context'
+    const chat = await json(
+      'POST',
+      '/api/teams/' + team.id + '/employees/' + employee + '/dialogues',
+      {
+        requestId: randomUUID(),
+        mode: 'recent',
+        projectId: project.id,
+      },
+    )
+    const route = '/conversations/' + chat.id + '/context'
     const initial = await until(
       () => json('GET', route),
       (v) => v.environments.some((e) => e.profile?.name === 'Team Node'),
@@ -107,15 +118,24 @@ test(
       ).status,
       409,
     )
+    const messages = '/conversations/' + chat.id + '/messages'
+    const sent = await json('POST', messages, {
+      requestId: randomUUID(),
+      text: 'Read the selected folder marker.',
+    })
+    await until(
+      () => json('GET', messages),
+      (p) =>
+        p.messages.some(
+          (m) =>
+            m.executionId === sent.executionId &&
+            m.role === 'assistant' &&
+            m.body === 'team-workspace-proof',
+        ),
+      'employee used the selected folder',
+    )
     worker = await teamTurnWorker(ctx.database.pool.options.connectionString)
     await action('resume')
-    const result = await until(
-      () => json('GET', taskPath + '/delivery'),
-      (v) => v.versions?.length || v.reports?.length || seen.length,
-      'worker to choose the saved team directory',
-    )
-    assert.ok(result)
-    assert.deepEqual(seen, [{ folder, mark: 'team-workspace-proof' }])
     const report = await until(
       async () => {
         const r = await api('GET', taskPath + '/delivery/versions/1')
@@ -124,6 +144,10 @@ test(
       Boolean,
       'employee delivered the actual marker',
     )
-    assert.equal(report.report.body, 'team-workspace-proof')
+    assert.equal(report.report.body, 'team-default-proof')
+    assert.deepEqual(seen, [
+      { folder, mark: 'team-workspace-proof' },
+      { folder: await realpath(dir), mark: 'team-default-proof' },
+    ])
   },
 )

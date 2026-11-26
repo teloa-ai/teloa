@@ -67,10 +67,7 @@ export class ConversationPlaces {
     )
     return {
       ...stored,
-      ...(!stored.fixed &&
-        stored.canAssignFromMessage && {
-          assistantMode: await readAssistantMode(client, owner, conversation),
-        }),
+      ...(!stored.fixed && { assistantMode: await readAssistantMode(client, owner, conversation) }),
       environmentId,
       directory: environmentId
         ? ((await directoryFor(client, conversation, environmentId)) ??

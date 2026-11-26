@@ -271,14 +271,13 @@ export class ExternalWorks {
           workId: string
           round: number
           currentTaskId: string
-          conversationId: string
           active: boolean
         } & Pick<CallerIdentity, 'delivery' | 'permissions' | 'maxConcurrent'>
       >(
         `SELECT c.id,c.name,c.delivery,c.permissions,c.max_concurrent AS "maxConcurrent",r.work_id AS "workId",r.round,w.current_task AS "currentTaskId",
-       t.conversation_id AS "conversationId",(c.revoked_at IS NULL AND c.expires_at>clock_timestamp() AND 'execute'=ANY(c.permissions)) AS active
+       (c.revoked_at IS NULL AND c.expires_at>clock_timestamp() AND 'execute'=ANY(c.permissions)) AS active
        FROM employee_api_rounds r JOIN employee_api_works w ON w.id=r.work_id JOIN employee_api_callers c ON c.id=w.caller_id
-       JOIN workspaces s ON s.id=c.workspace_id JOIN work_tasks t ON t.id=r.task_id WHERE r.task_id::text=$1 AND s.id=$2 AND s.owner_id=$3` +
+       JOIN workspaces s ON s.id=c.workspace_id WHERE r.task_id::text=$1 AND s.id=$2 AND s.owner_id=$3` +
           (lock ? ' FOR UPDATE OF c' : ''),
         [task, scope.workspace.id, scope.userId],
       )
@@ -306,7 +305,6 @@ export class ExternalWorks {
       round: row.round,
       currentRound: work.round,
       currentTaskId: row.currentTaskId,
-      conversationId: row.conversationId,
       state: work.state,
       delivery: row.delivery,
       resultVersion: work.resultVersion,

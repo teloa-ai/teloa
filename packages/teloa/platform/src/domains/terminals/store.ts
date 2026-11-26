@@ -15,7 +15,7 @@ import type { TeamScope } from '../teams/index.ts'
 
 const columns = `t.id,t.node_id AS "nodeId",t.conversation_id AS "conversationId",t.environment_id AS "environmentId",t.directory,t.shell,t.title,t.cols,t.rows,t.state,t.created_at AS "createdAt"`
 // The original environment stays attached after the composer moves. Revoking its pairing or team removes access.
-const visible = ` FROM workbench_terminals t JOIN main_conversations c ON c.id=t.conversation_id
+const visible = ` FROM workbench_terminals t JOIN directory_conversations c ON c.id=t.conversation_id
   JOIN node_bindings b ON b.node_id=t.node_id AND b.environment_id=t.environment_id AND b.owner_id=c.owner_id
   AND b.workspace_id=c.workspace_id AND b.revoked_at IS NULL
   WHERE c.owner_id=$1 AND c.workspace_id=$2 AND c.id::text=$3 AND (b.team_id IS NULL OR EXISTS(

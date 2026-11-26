@@ -11,7 +11,7 @@ import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
 
 test(
-  'an employee side question uses the original team Node and employee model; only a returned passage enters the assigned turn',
+  'an employee side question uses the original team Node and employee model; the chosen passage returns only to the employee dialogue',
   { timeout: 100000 },
   async (t) => {
     const { ctx, json, api, dir, endpoint, closePeers, pairing } = await protocolFixture(t)
@@ -56,11 +56,21 @@ test(
     })
     const taskPath = '/api/teams/' + team.id + '/assignments/' + task.taskId,
       details = await json('GET', taskPath),
-      parent = '/conversations/' + details.conversationId
+      dialogue = await json(
+        'POST',
+        '/api/teams/' + team.id + '/employees/' + employee + '/dialogues',
+        {
+          requestId: randomUUID(),
+          projectId: project.id,
+          mode: 'recent',
+        },
+      ),
+      parent = '/conversations/' + dialogue.id
     const teamInputs = [],
       privateInputs = [],
       basis = { briefId: details.brief.id }
     const driver = async (turn) => {
+      if (!turn.text.includes('\nWork context: ')) return 'Employee read the main chat.'
       teamInputs.push(turn.text)
       return JSON.stringify({
         action: 'submit',
@@ -132,6 +142,11 @@ test(
       messageId: answer.messages[1].id,
       text: 'Shared by owner.',
     })
+    const main = await json('GET', parent + '/messages')
+    assert.deepEqual(
+      main.messages.map((m) => m.body),
+      ['Shared by owner.'],
+    )
     worker = await teamTurnWorker(ctx.database.pool.options.connectionString)
     await controls('resume')
     await until(
@@ -140,13 +155,12 @@ test(
         return r.ok
       },
       Boolean,
-      'employee reports after owner shares a passage',
+      'the existing project task completes independently of the employee conversation',
     )
     assert.equal(teamInputs.length, 1)
-    assert.match(teamInputs[0], /Shared by owner\./)
     assert.doesNotMatch(
       teamInputs[0],
-      /Private employee question|Question for employee model|content outside the selection/,
+      /Shared by owner|Private employee question|Question for employee model|content outside the selection/,
     )
   },
 )

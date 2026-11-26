@@ -9,6 +9,7 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useMousePress } from '../use-mouse-press.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { ExecutionDiagnostics } from '../models/ExecutionDiagnostics.tsx'
+import { ModelUsage } from '../models/ConversationUsage.tsx'
 import { ExecutionTeamEntry } from '../conversation/agent-team/ExecutionTeamEntry.tsx'
 import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
 import css from './TaskPage.module.css'
@@ -51,6 +52,9 @@ function ExecutionDetail({
       <p>{run.id}</p>
       {run.workflowId && <p>Temporal · {run.workflowId}</p>}
       {run.nodeId && <ExecutionDiagnostics id={run.id} revision={revision} />}
+      {run.nodeId && (
+        <ModelUsage path={'/executions/' + run.id + '/model-usage'} revision={revision} />
+      )}
       {run.hasExecutionTeam && (
         <ExecutionTeamEntry task={task.id} execution={run.id} revision={revision} />
       )}
@@ -120,10 +124,11 @@ export function TaskExecutions({ task, revision }: { task: TaskDirectoryRow; rev
     )
   const chosen = read.data?.items.find((r) => r.id === selected)
   return (
-    <section className={css.block}>
-      <h3>{t('task.detail.executionOutcome')}</h3>
+    <section className={css.block} aria-label={t('taskExecution.flow.open')}>
+      <h3>{t('taskExecution.flow.open')}</h3>
       {read.data ? (
         <>
+          {!read.data.items.length && <p>{t('taskExecution.empty')}</p>}
           <ul>
             {read.data.items.map((run) => (
               <li key={run.id}>

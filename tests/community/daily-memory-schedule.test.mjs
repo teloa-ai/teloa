@@ -56,6 +56,20 @@ test(
         })
       await choose(0, [keep, remove])
       const { r: kept } = await f.send(keep, 'KEEP-EXAMPLE，公开测试编号。')
+      const permission = await f.json('POST', '/api/tool-grants', {
+        tool: 'synthetic-review',
+        action: 'register',
+        target: 'fixture',
+        account: 'owner',
+        environmentId: f.pairing.binding.environmentId,
+      })
+      await f.json('POST', '/conversations/' + keep + '/work', {
+        requestId: randomUUID(),
+        title: 'OPERATION-ONLY-EXAMPLE',
+        parameters: { value: 1 },
+        grantId: permission.id,
+      })
+      assert.ok((await f.json('GET', path)).conversations.some((item) => item.id === keep))
       await f.send(remove, 'REMOVE-EXAMPLE，等候取消的选择。')
       await f.send(outside, 'OUTSIDE-EXAMPLE，未选择。')
       await configurePlatformModel(f.json, provider.url)
@@ -89,6 +103,7 @@ test(
         'completed',
       )
       const written = (await f.json('GET', notes)).items
+      assert.doesNotMatch(JSON.stringify(observed), /OPERATION-ONLY-EXAMPLE/)
       assert.equal(written.length, 1)
       assert.ok(
         written[0].evidence.flat().every((s) => s.kind === 'message' && s.conversationId === keep),

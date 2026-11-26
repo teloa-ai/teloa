@@ -24,7 +24,7 @@ import { blockTurn, releaseUnissued, signalTurn, type TurnState } from '../work-
 import { appendWorkbenchChange } from '../events/index.ts'
 import { reservationCurrent, estimatedInputTokens } from '../work-quotas/index.ts'
 import { turnPrompt, turnScope } from './inputs.ts'
-import { executionPlaceFor, selection } from '../environments/index.ts'
+import { executionPlaceFor } from '../environments/index.ts'
 import { withRuntimeModel } from '../models/index.ts'
 
 export class TeamWorkRuns {
@@ -47,8 +47,10 @@ export class TeamWorkRuns {
         JOIN node_bindings n ON n.workspace_id=u.workspace_id AND n.owner_id=w.owner_id AND
           ((u.employee_id IS NOT NULL AND n.environment_id=env.environment_id AND n.team_id=u.team_id) OR
            (u.employee_id IS NULL AND n.environment_id=a.assistant_environment AND n.team_id IS NULL))
-        JOIN work_tasks t ON t.id=u.task_id WHERE u.status='pending' AND NOT EXISTS(SELECT 1 FROM work_handoff_holds h WHERE h.source_task=t.id) AND NOT EXISTS(SELECT 1 FROM workspaces w WHERE w.id=u.workspace_id AND w.background_paused) AND t.state NOT IN('paused','completed','cancelled') AND n.revoked_at IS NULL AND n.node_id=ANY($1::uuid[])
-        ORDER BY u.created_at,u.id LIMIT 1 FOR NO KEY UPDATE OF t,u SKIP LOCKED`,
+        JOIN work_tasks t ON t.id=u.task_id JOIN conversations history ON history.id=t.conversation_id
+          AND history.owner_id=w.owner_id AND history.workspace_id=u.workspace_id AND NOT history.is_side
+        WHERE u.status='pending' AND NOT EXISTS(SELECT 1 FROM work_handoff_holds h WHERE h.source_task=t.id) AND NOT EXISTS(SELECT 1 FROM workspaces w WHERE w.id=u.workspace_id AND w.background_paused) AND t.state NOT IN('paused','completed','cancelled') AND n.revoked_at IS NULL AND n.node_id=ANY($1::uuid[])
+        ORDER BY u.created_at,u.id LIMIT 1 FOR NO KEY UPDATE OF t,u SKIP LOCKED FOR SHARE OF history SKIP LOCKED`,
           [nodes],
         )
       ).rows[0]
@@ -87,7 +89,6 @@ export class TeamWorkRuns {
           owner,
           this.ctx.nodes?.supportsModelAttempts(pick.nodeId) ?? false,
         )
-        await selection(client, owner, scope.task.conversationId)
         const place = pick.assistant_directory
           ? {
               directory: pick.assistant_directory,

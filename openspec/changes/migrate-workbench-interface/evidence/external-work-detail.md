@@ -1,5 +1,7 @@
 # W08 外部派活的任务详情
 
+2026-11-26 已将轮次链接接入[任务详情的执行过程](task-process-visibility.md)。以下保留 11 月 25 日的界面与测试记录。
+
 2026-11-25。在 Firefox 里，由本人验收第一轮报告，再从桌面和手机宽度的任务详情打开已交付版本及本轮原会话。原界面取自本仓库 `61192a3b` 的 `EmployeeApiWorkPanel.tsx`，使用原主题、样式和中文翻译渲染一项合成工作。下表均截取「原 API 工作」面板，迁移后截图来自实际平台。[原页面要求](../../../../docs/architecture/entrypoints/workbench-migration/work.md#w08)
 
 | 浏览器视口 | 原界面                                                            | 迁移后                                                             |

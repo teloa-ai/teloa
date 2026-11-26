@@ -42,7 +42,7 @@ export const approvalsPlugin = {
       return store.submit(scope, params.id!, input.data)
     })
     ctx.http.route(ctx, 'GET', '/conversations/:id/work', async ({ request, params }) => ({
-      work: await store.list(await ctx.identity.require(request), params.id!),
+      work: await store.list(await ctx.identity.require(request), { conversationId: params.id! }),
     }))
     ctx.http.route(ctx, 'GET', '/api/approvals', async ({ request }) => ({
       items: await store.list(await ctx.identity.require(request)),

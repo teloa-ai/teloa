@@ -198,6 +198,17 @@ test(
         .click()
       await page.getByRole('dialog', { name: '执行小组' }).getByText('核对三件库存样品').waitFor()
       await page.keyboard.press('Escape')
+      const modelHistory = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === '/executions/' + turn.id + '/model-usage',
+      )
+      await page
+        .locator('[data-execution-detail="' + turn.id + '"]')
+        .getByRole('button', { name: '模型调用记录' })
+        .click()
+      assert.ok((await modelHistory).ok())
+      await page.getByRole('dialog', { name: '模型调用记录' }).waitFor()
+      await page.keyboard.press('Escape')
       const completion = page.locator('[data-work-delivery="' + receipt.taskId + '"]')
       await completion.locator('form textarea').last().fill('已核对三件')
       await completion.getByRole('button', { name: '验收通过', exact: true }).click()

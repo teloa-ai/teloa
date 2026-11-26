@@ -126,7 +126,7 @@ export const memoriesPlugin = {
           preview: string
         }>(
           `SELECT m.id AS "messageId",v.id AS "conversationId",m.sequence::text AS sequence,left(m.body,120) AS preview
-         FROM conversation_messages m JOIN main_conversations v ON v.id=m.conversation_id AND v.owner_id=$1 AND v.workspace_id=$2
+         FROM conversation_messages m JOIN directory_conversations v ON v.id=m.conversation_id AND v.owner_id=$1 AND v.workspace_id=$2
          WHERE NOT EXISTS(SELECT 1 FROM employee_conversation_targets t WHERE t.conversation_id=v.id) AND NOT EXISTS(SELECT 1 FROM executions x WHERE x.id=m.execution_id AND x.task_id IS NOT NULL) AND ($3::bigint IS NULL OR m.sequence<$3) ORDER BY m.sequence DESC LIMIT 26`,
           [owner.userId, owner.workspace.id, before],
         )

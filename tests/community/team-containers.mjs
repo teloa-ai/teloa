@@ -218,17 +218,16 @@ try {
         employeeIds: [employee.id],
       },
     })
-    const task = await request('/api/projects/' + project.id + '/tasks', 'POST', {
-      requestId: randomUUID(),
-      expectedRevision: 0,
-      employeeId: employee.id,
-      title: 'Read team marker',
-      goal: 'Review only this environment',
-      criteria: 'Confirm its marker',
-    })
-    conversations.push(
-      (await request('/api/teams/' + team.id + '/assignments/' + task.taskId)).conversationId,
+    const dialogue = await request(
+      '/api/teams/' + team.id + '/employees/' + employee.id + '/dialogues',
+      'POST',
+      {
+        requestId: randomUUID(),
+        mode: 'recent',
+        projectId: project.id,
+      },
     )
+    conversations.push(dialogue.id)
   }
   const service = {
     base,

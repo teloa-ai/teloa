@@ -7,6 +7,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
+import { configurePlatformModel, textProvider } from './auxiliary-fixture.mjs'
 
 const pathFor = (conversation, message) =>
   '/conversations/' + conversation + '/messages/' + message + '/tasks'
@@ -62,6 +63,52 @@ test(
     assert.equal(projection.sourceConversationId, chat.id)
     assert.equal(projection.sourceMessageId, source.id)
     assert.equal(projection.briefKind, 'conversation')
+    const internal = '/conversations/' + projection.conversationId
+    for (const suffix of [
+      '/messages',
+      '/context',
+      '/files',
+      '/work',
+      '/terminals',
+      '/side-chats',
+      '/model-usage',
+    ]) {
+      const response = await f.api('GET', internal + suffix)
+      assert.equal(response.status, 404, suffix)
+      assert.equal((await response.json()).error, 'conversation_not_found', suffix)
+    }
+    assert.equal(
+      (
+        await f.api('POST', internal + '/messages', {
+          requestId: randomUUID(),
+          text: 'Owner follow-up',
+        })
+      ).status,
+      404,
+    )
+    const subscribe = (conversations) =>
+      f.api('POST', '/workbench/subscriptions', { conversations })
+    assert.equal((await subscribe([projection.conversationId])).status, 404)
+    const subscription = await (await subscribe([chat.id, projection.conversationId])).json()
+    assert.deepEqual(
+      subscription.conversations.map((v) => v.conversationId),
+      [chat.id],
+    )
+    // Persist a subscription in the format an earlier release could have accepted.
+    await f.ctx.database.pool.query(
+      'UPDATE workbench_subscriptions SET topics=array_append(topics,$1::uuid) WHERE id=$2',
+      [projection.conversationId, subscription.subscriptionId],
+    )
+    const stream = await f.api(
+      'GET',
+      '/workbench/events?' +
+        new URLSearchParams({
+          subscription: subscription.subscriptionId,
+          cursor: subscription.cursor,
+        }),
+    )
+    assert.equal(stream.status, 403)
+    assert.equal((await stream.json()).error, 'access_changed')
     const cards = '/task-cards?from=' + source.cursor + '&through=' + source.cursor
     const route = '/conversations/' + chat.id + cards
     const summary = await f.json('GET', route)
@@ -95,6 +142,25 @@ test(
       assert.equal(seen[0].source.acceptance, input.criteria)
       assert.doesNotMatch(JSON.stringify(seen), /unshared|Private reply/)
       const report = await f.json('GET', task + '/delivery/versions/1')
+      const events = await f.ctx.database.pool.query(
+        `SELECT conversation_id, change FROM workbench_changes
+         WHERE conversation_id=$1 OR change->>'kind'='workChanged'`,
+        [projection.conversationId],
+      )
+      assert.ok(events.rows.length)
+      assert.ok(
+        events.rows.every(
+          (event) => event.conversation_id === null && event.change.kind === 'workChanged',
+        ),
+      )
+      const processes = await f.json('GET', '/api/work/tasks/' + first.taskId + '/executions')
+      assert.equal(processes.items.length, 1)
+      assert.equal(processes.items[0].reportId, report.id)
+      assert.equal(
+        (await f.json('GET', '/executions/' + processes.items[0].id + '/model-diagnostics'))
+          .executionId,
+        processes.items[0].id,
+      )
       await f.json('POST', task + '/delivery/commands', {
         requestId: randomUUID(),
         action: 'review',
@@ -108,6 +174,40 @@ test(
       assert.equal(
         (await f.json('GET', '/conversations/' + chat.id + '/messages')).messages.length,
         4,
+      )
+      const provider = await textProvider(t, () => ({ text: 'Synthetic title' }))
+      await configurePlatformModel(f.json, provider.url, { suggestions: true })
+      const messages = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
+      await f.ctx.database.transaction(async (c) => {
+        await c.query('SAVEPOINT message_samples')
+        await c.query(
+          `INSERT INTO conversation_messages(id,conversation_id,role,body)
+           SELECT id,parent,role,'Synthetic sample' FROM unnest($1::uuid[],$2::uuid[],$3::text[]) AS samples(id,parent,role)`,
+          [
+            messages,
+            [chat.id, chat.id, projection.conversationId, projection.conversationId],
+            ['user', 'assistant', 'user', 'assistant'],
+          ],
+        )
+        const queue = await c.query(
+          'SELECT message_id FROM conversation_model_triggers WHERE message_id=ANY($1::uuid[])',
+          [messages],
+        )
+        assert.deepEqual(
+          new Set(queue.rows.map((row) => row.message_id)),
+          new Set(messages.slice(0, 2)),
+        )
+        await c.query('ROLLBACK TO message_samples')
+      })
+      assert.equal(
+        (
+          await f.api('POST', internal + '/assistance', {
+            requestId: randomUUID(),
+            purpose: 'title',
+            anchor: source.id,
+          })
+        ).status,
+        404,
       )
     } finally {
       await worker.close()

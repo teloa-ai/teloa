@@ -468,14 +468,25 @@ export class ApprovalStore {
   }
   async list(
     scope: OwnerScope,
-    conversationId?: string,
+    source?: { conversationId: string } | { taskId: string },
     reader: Pick<PoolClient, 'query'> = this.database.pool,
   ) {
-    if (conversationId) await requireConversation(reader, scope, conversationId)
+    const params = [scope.userId, scope.workspace.id]
+    let filter = ''
+    if (source && 'conversationId' in source) {
+      await requireConversation(reader, scope, source.conversationId)
+      filter = ' AND e.conversation_id=$3'
+      params.push(source.conversationId)
+    } else if (source) {
+      filter = ' AND t.id=$3 AND b.operation_id IS NOT NULL'
+      params.push(source.taskId)
+    }
     const result = await reader.query<HeldOperation>(
       operationRows +
-        ' WHERE c.owner_id=$1 AND c.workspace_id=$2 AND ($3::text IS NULL OR e.conversation_id::text=$3) ORDER BY t.created_at,a.id',
-      [scope.userId, scope.workspace.id, conversationId ?? null],
+        ' WHERE c.owner_id=$1 AND c.workspace_id=$2' +
+        filter +
+        ' ORDER BY t.created_at,a.id',
+      params,
     )
     return result.rows.map(publicRecord)
   }
