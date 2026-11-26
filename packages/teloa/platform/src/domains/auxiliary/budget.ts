@@ -17,7 +17,7 @@ export async function reserveAuxiliary(
 ) {
   const input = estimatedInputTokens(sources.text)
   // User-initiated private chat has a usage record but no unattended-work quota.
-  if (!sources.taskId && !sources.planId) return null
+  if (!sources.taskId && !sources.planId && !sources.scheduledPrivateMemory) return null
   if (await backgroundPaused(c, workspace)) throw new HttpError(409, 'background_paused')
   await c.query('INSERT INTO work_capacity(workspace_id)VALUES($1) ON CONFLICT DO NOTHING', [
     workspace,

@@ -52,11 +52,12 @@ async function settings(
 async function choose(ctx: Context, c: PoolClient, owner: TeamScope, input: Selection) {
   const { requestId, expectedRevision, ...desired } = input
   const scope = owner.workspace.id
-  const lock = await c.query(
-    'SELECT id FROM workspaces WHERE id=$1 AND owner_id=$2 FOR NO KEY UPDATE',
+  // Serialize the first opt-in as well as later edits without blocking unrelated quota or pause decisions.
+  const guarded = await c.query(
+    'SELECT pg_advisory_xact_lock(hashtextextended(id::text,723541)) FROM workspaces WHERE id=$1 AND owner_id=$2',
     [scope, owner.userId],
   )
-  if (!lock.rowCount) throw new HttpError(404, 'workspace_missing')
+  if (!guarded.rowCount) throw new HttpError(404, 'workspace_missing')
   const signature = sha256(canonicalJson({ expectedRevision, ...desired }))
   const prior = (
     await c.query<{ signature: string; revision: number }>(
@@ -88,7 +89,7 @@ async function choose(ctx: Context, c: PoolClient, owner: TeamScope, input: Sele
     revision++
     await c.query(
       `INSERT INTO daily_memory_settings(workspace_id,revision,enabled,local_time,timezone) VALUES($1,$2,$3,$4,$5)
-       ON CONFLICT(workspace_id) DO UPDATE SET revision=excluded.revision,enabled=excluded.enabled,local_time=excluded.local_time,timezone=excluded.timezone`,
+       ON CONFLICT(workspace_id) DO UPDATE SET revision=excluded.revision,enabled=excluded.enabled,local_time=excluded.local_time,timezone=excluded.timezone,effective_at=clock_timestamp()`,
       [scope, revision, desired.enabled, desired.localTime, desired.timezone],
     )
     // Enabling after a pause creates a new grant, even for a conversation selected both times.

@@ -7,12 +7,14 @@ import { readGenerated } from './conversation.ts'
 import type { AuxiliaryUse } from './types.ts'
 import { registerMemoryHistory } from './memory-history.ts'
 import { registerDailyMemorySettings } from './daily-memory-settings.ts'
+import { nextDailyMemory, requireDailyConsent } from './daily-memory-extraction.ts'
 
 const selection = z.strictObject({
   scope: memoryScope,
   contributorId: z.uuid().nullable(),
   sources: z.array(memorySource).min(1).max(4),
-  trigger: z.enum(['owner', 'accepted-report']),
+  trigger: z.enum(['owner', 'accepted-report', 'daily']),
+  grantId: z.uuid().optional(),
 })
 const extraction = z.strictObject({
   requestId: z.uuid(),
@@ -28,15 +30,20 @@ const output = z
 function memoryUse(ctx: Context): AuxiliaryUse {
   return {
     async prepare(c, owner, subject, mode) {
-      const s = selection.parse(subject),
-        result = await ctx.memories.extractionSources(
-          c,
-          owner,
-          s.scope,
-          s.contributorId,
-          s.sources,
-          mode,
-        )
+      const s = selection.parse(subject)
+      if (s.trigger === 'daily' && mode === 'write') {
+        if (!s.grantId || s.scope.kind !== 'private' || s.contributorId !== null)
+          throw new HttpError(409, 'daily_memory_consent_changed')
+        await requireDailyConsent(c, owner, s.grantId, s.sources)
+      }
+      const result = await ctx.memories.extractionSources(
+        c,
+        owner,
+        s.scope,
+        s.contributorId,
+        s.sources,
+        mode,
+      )
       const ref = s.sources[0]!,
         detail: { taskId?: string; planId?: string; conversationId?: string } = {}
       if (s.trigger === 'accepted-report') {
@@ -65,6 +72,7 @@ function memoryUse(ctx: Context): AuxiliaryUse {
         detail.conversationId = ref.conversationId
       return {
         ...detail,
+        ...(s.trigger === 'daily' ? { scheduledPrivateMemory: true as const } : {}),
         ...(result.teamId ? { teamId: result.teamId } : {}),
         text: JSON.stringify(result.fragments),
       }
@@ -149,9 +157,10 @@ export const memoryAuxiliaryPlugin = {
       if (!ctx.database.ready || pending) return
       pending = ctx.database
         .transaction((c) => nextReportMemory(ctx, c))
+        .then(() => ctx.database.transaction((c) => nextDailyMemory(ctx, c)))
         .catch((e: unknown) =>
           console.error(
-            'Report memory scheduling failed',
+            'Memory extraction scheduling failed',
             (e as { code?: string }).code ?? 'internal_error',
           ),
         )

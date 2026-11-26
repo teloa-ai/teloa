@@ -1082,6 +1082,14 @@ const migrations = [
    CREATE INDEX project_memory_outgoing ON project_memory_shares(entry_id,position DESC);`,
   `ALTER TABLE executions ADD COLUMN team_snapshot jsonb;`,
   dailyPrivateMemorySchema,
+  `ALTER TABLE daily_memory_settings ADD COLUMN applied_revision integer NOT NULL DEFAULT 0,
+      ADD COLUMN effective_at timestamptz NOT NULL DEFAULT clock_timestamp();
+    ALTER TABLE daily_memory_choices ADD COLUMN pending_before timestamptz;
+    CREATE INDEX daily_memory_pending ON daily_memory_choices(pending_before,conversation_id) WHERE pending_before IS NOT NULL;
+    CREATE TABLE daily_memory_ticks(workspace_id uuid NOT NULL REFERENCES workspaces,local_day date NOT NULL,
+      scheduled_at timestamptz NOT NULL,workflow_id text NOT NULL UNIQUE,run_id uuid NOT NULL,PRIMARY KEY(workspace_id,local_day));
+    CREATE TABLE daily_memory_job_messages(grant_id uuid NOT NULL,message_id uuid NOT NULL REFERENCES conversation_messages,
+      job_id uuid NOT NULL REFERENCES auxiliary_jobs,PRIMARY KEY(grant_id,message_id));`,
 ]
 
 export const businessSchemaVersion = migrations.length

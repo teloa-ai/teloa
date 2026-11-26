@@ -27,3 +27,5 @@
 实际接口拒绝员工会话、侧聊、未知编号、重复编号、无效时区及用员工身份修改。单纯修改时间保留原对话授权，关闭后再启用得到新的授权号。显式留空、刷新设置和读取日历均未创建提炼业务记录。设置与七天日历联跑共 3/3 通过，耗时 36.6 秒。到点触发、发出模型调用和写回前撤权另行核验。
 
 两种视口均复验保存和读取最新设置，Firefox 用例耗时 21.7 秒。[桌面](skeleton-screens/daily-private-memory-desktop.png) · [窄屏](skeleton-screens/daily-private-memory-narrow.png)
+
+实际 Worker 到点后，仍获授权的消息从原对话进入「关于你」。模型请求、撤权和额度恢复另有[每日整理的运行回执](../../integrate-community-backend/verification/daily-private-memory.md)。

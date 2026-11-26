@@ -50,3 +50,4 @@ export const conversationAuxiliaryPlugin = {
 }
 
 export { memoryAuxiliaryPlugin } from './memory.ts'
+export { DailyMemorySchedules, type DailyMemoryCadence } from './daily-memory-schedules.ts'

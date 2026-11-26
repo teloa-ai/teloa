@@ -18,6 +18,8 @@ const outcomes = {
   review: 'background.review',
 } as const
 const causes = {
+  daily_memory_consent_changed: 'autoDream.dailyRevoked',
+  background_paused: 'background.paused',
   model_credentials_rejected: 'autoDream.rejected',
   model_credential_only_on_node: 'workspaceModel.needPlatformKey',
   model_platform_credential_required: 'workspaceModel.needPlatformKey',
@@ -156,9 +158,11 @@ export default function AutoDreamSettingsPage({
                 <p>{result(chosen)}</p>
                 {chosen.reasons.map((reason) => (
                   <p key={reason}>
-                    {Object.hasOwn(causes, reason)
-                      ? t(causes[reason as keyof typeof causes])
-                      : reason}
+                    {reason.startsWith('model_quota_workspace_')
+                      ? t('autoDream.waitBudget')
+                      : Object.hasOwn(causes, reason)
+                        ? t(causes[reason as keyof typeof causes])
+                        : reason}
                   </p>
                 ))}
               </section>

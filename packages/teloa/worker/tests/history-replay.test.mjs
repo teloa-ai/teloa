@@ -23,23 +23,40 @@ test('approved background work replays the recorded approval, worker restart and
     assert.ok(events.some((e) => e.eventType === 'EVENT_TYPE_TIMER_STARTED'))
     assert.ok(events.some((e) => e.eventType === 'EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED'))
   }))
-test('a scheduled team edition replays the nominal time recorded by Temporal', () =>
-  replay('plan-schedule-history.json', (events) => {
-    const started = events[0].workflowExecutionStartedEventAttributes
-    assert.equal(started.workflowType.name, 'scheduledTeamWork')
-    const decode = (payload) => JSON.parse(Buffer.from(payload.data, 'base64').toString('utf8'))
-    const nominal = decode(started.searchAttributes.indexedFields.TemporalScheduledStartTime)
-    const activities = events.flatMap((e) => e.activityTaskScheduledEventAttributes ?? [])
-    assert.equal(activities.length, 1)
-    const [accept] = activities
-    assert.equal(accept.activityType.name, 'acceptPlanTick')
-    const [plan, rev, workflow, run, when] = accept.input.payloads.map(decode)
-    assert.match(plan, /^[a-f0-9-]{36}$/)
-    assert.equal(rev, 1)
-    assert.ok(workflow.startsWith('plan-' + plan + '-workflow-'))
-    assert.match(run, /^[a-f0-9-]{36}$/)
-    assert.equal(Date.parse(when), Date.parse(nominal))
-  }))
+for (const [label, file, workflowType, activity, prefix] of [
+  [
+    'a scheduled team edition',
+    'plan-schedule-history.json',
+    'scheduledTeamWork',
+    'acceptPlanTick',
+    'plan',
+  ],
+  [
+    'a daily private memory review',
+    'private-memory-schedule-history.json',
+    'dailyPrivateMemory',
+    'acceptPrivateMemoryTick',
+    'memory',
+  ],
+])
+  test(label + ' replays the nominal time recorded by Temporal', () =>
+    replay(file, (events) => {
+      const started = events[0].workflowExecutionStartedEventAttributes
+      assert.equal(started.workflowType.name, workflowType)
+      const decode = (payload) => JSON.parse(Buffer.from(payload.data, 'base64').toString('utf8'))
+      const nominal = decode(started.searchAttributes.indexedFields.TemporalScheduledStartTime)
+      const activities = events.flatMap((e) => e.activityTaskScheduledEventAttributes ?? [])
+      assert.equal(activities.length, 1)
+      const [accept] = activities
+      assert.equal(accept.activityType.name, activity)
+      const [subject, rev, workflow, run, when] = accept.input.payloads.map(decode)
+      assert.match(subject, /^[a-f0-9-]{36}$/)
+      assert.equal(rev, 1)
+      assert.ok(workflow.startsWith(prefix + '-' + subject + '-workflow-'))
+      assert.match(run, /^[a-f0-9-]{36}$/)
+      assert.equal(Date.parse(when), Date.parse(nominal))
+    }),
+  )
 test('one recurring collection replays its short workflow with only the source identifiers', () =>
   replay('source-schedule-history.json', (events) => {
     const activity = events

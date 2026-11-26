@@ -4,6 +4,7 @@ import type { TeamScope } from '../teams/index.ts'
 
 export interface Sources {
   text: string
+  scheduledPrivateMemory?: true
   conversationId?: string
   teamId?: string
   taskId?: string
@@ -35,4 +36,5 @@ export type Job = {
   model_id: string
   attempts: number
   status: string
+  reason: string | null
 }

@@ -6,6 +6,7 @@ import { openBackgroundRuntime } from '@teloa/platform/orchestration'
 import { pumpNotifications, taskQueue } from './outbox.ts'
 import { publishSourceSchedules } from './source-schedules.ts'
 import { acceptPlanTick, observePlanSchedules, publishPlanSchedules } from './plan-schedules.ts'
+import { publishDailyMemorySchedules } from './daily-memory-schedule.ts'
 
 const address = process.env.TELOA_TEMPORAL_ADDRESS ?? '127.0.0.1:7233'
 const namespace = process.env.TELOA_TEMPORAL_NAMESPACE ?? 'teloa'
@@ -29,6 +30,13 @@ try {
     taskQueue,
     workflowBundle: { codePath: fileURLToPath(new URL('./workflow-bundle.cjs', import.meta.url)) },
     activities: {
+      acceptPrivateMemoryTick: (
+        workspace: string,
+        revision: number,
+        workflow: string,
+        run: string,
+        at: string,
+      ) => business.dailyMemory.fire(workspace, revision, workflow, run, at),
       advanceExecution: (executionId: string, runId: string) =>
         business.runtime.advance(executionId, runId),
       advanceTeamTurn: (executionId: string, runId: string) =>
@@ -51,6 +59,7 @@ try {
   pumps = Promise.all([
     pumpNotifications(client.workflow, business.runtime, stop.signal),
     publishSourceSchedules(client, business.sourceSchedules, stop.signal),
+    publishDailyMemorySchedules(client, business.dailyMemory, stop.signal),
     publishPlanSchedules(client, business.planSchedules, stop.signal),
     observePlanSchedules(client, business.planSchedules, stop.signal),
   ])

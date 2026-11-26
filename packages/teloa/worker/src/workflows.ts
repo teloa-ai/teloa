@@ -18,6 +18,13 @@ const activities = proxyActivities<{
     runId: string,
     scheduledAt: string,
   ): Promise<void>
+  acceptPrivateMemoryTick(
+    workspace: string,
+    revision: number,
+    workflowId: string,
+    runId: string,
+    scheduledAt: string,
+  ): Promise<void>
   acceptSourceCollectionTick(
     ruleId: string,
     revision: number,
@@ -50,14 +57,27 @@ export async function sourceCollectionDue(ruleId: string, revision: number): Pro
   await activities.acceptSourceCollectionTick(ruleId, revision, workflowId, runId)
 }
 
-export async function scheduledTeamWork(planId: string, revision: number): Promise<void> {
-  const info = workflowInfo()
+function nominalStart(info: ReturnType<typeof workflowInfo>) {
   const time = info.searchAttributes.TemporalScheduledStartTime?.[0]
   // Use the scheduled instant from server history. A delayed Worker can start at a different wall time.
   const scheduledAt =
     time instanceof Date ? time.toISOString() : typeof time === 'string' ? time : null
   if (!scheduledAt) throw new Error('Missing scheduled start time')
-  await activities.acceptPlanTick(planId, revision, info.workflowId, info.runId, scheduledAt)
+  return scheduledAt
+}
+export async function scheduledTeamWork(planId: string, revision: number): Promise<void> {
+  const info = workflowInfo()
+  await activities.acceptPlanTick(planId, revision, info.workflowId, info.runId, nominalStart(info))
+}
+export async function dailyPrivateMemory(workspace: string, revision: number): Promise<void> {
+  const info = workflowInfo()
+  await activities.acceptPrivateMemoryTick(
+    workspace,
+    revision,
+    info.workflowId,
+    info.runId,
+    nominalStart(info),
+  )
 }
 
 export async function assignedTeamExecution(executionId: string): Promise<void> {

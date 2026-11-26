@@ -20,6 +20,12 @@ export async function wakeBudgetWaiters(
   plan?: string,
 ) {
   await client.query(
+    `UPDATE auxiliary_jobs SET due_at=clock_timestamp() WHERE id IN(
+     SELECT id FROM auxiliary_jobs WHERE workspace_id=$1 AND purpose='memory' AND subject->>'trigger'='daily' AND status='waiting'
+       AND starts_with(reason,'model_quota_workspace_') AND due_at>clock_timestamp() FOR UPDATE SKIP LOCKED)`,
+    [workspace],
+  )
+  await client.query(
     `INSERT INTO workflow_notifications(execution_id,kind)
      SELECT u.execution_id,'refresh' FROM work_turns u JOIN work_assignments a ON a.task_id=u.task_id
      WHERE u.workspace_id=$1 AND ($2::uuid IS NULL OR u.task_id=$2) AND ($3::uuid IS NULL OR a.plan_id=$3)

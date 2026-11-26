@@ -8,6 +8,8 @@ import type { FileStore } from '../files/index.ts'
 import { Database } from '../storage/index.ts'
 import { CollectionSchedules } from '../collection/index.ts'
 import { PlanSchedules } from '../plan-schedules/index.ts'
+import { DailyMemorySchedules } from '../auxiliary/index.ts'
+export type { DailyMemoryCadence } from '../auxiliary/index.ts'
 export type { PlanCadence, ClockWindow } from '../plan-schedules/index.ts'
 import { TurnAdmission, blockTurn, type TurnState } from '../work-queue/index.ts'
 export type { SourceCadence } from '../collection/index.ts'
@@ -419,6 +421,7 @@ export async function openBackgroundRuntime(connectionString: string) {
       runtime: new BackgroundRuntime(db),
       sourceSchedules: new CollectionSchedules(db),
       planSchedules: new PlanSchedules(db),
+      dailyMemory: new DailyMemorySchedules(db),
       turns: new TurnAdmission(db),
       close: () => db.pool.end(),
     }

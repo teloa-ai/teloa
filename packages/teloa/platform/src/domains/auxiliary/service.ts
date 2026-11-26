@@ -175,11 +175,18 @@ export class AuxiliaryModels {
     } catch (e) {
       if (!(e instanceof HttpError)) throw e
       await c.query('ROLLBACK TO SAVEPOINT prepare_auxiliary')
-      await c.query("UPDATE auxiliary_jobs SET status='failed',reason=$2 WHERE id=$1", [
-        job.id,
-        e.message,
-      ])
-      await appendWorkbenchChange(c, job.workspace_id, { kind: 'workChanged' })
+      const daily = job.purpose === 'memory' && job.subject.trigger === 'daily'
+      const waiting =
+        daily &&
+        (e.message.startsWith('model_quota_workspace_') || e.message === 'background_paused')
+      const status = waiting ? 'waiting' : 'failed'
+      await c.query(
+        `UPDATE auxiliary_jobs SET status=$3,reason=$2,
+        due_at=CASE WHEN $3='waiting' THEN clock_timestamp()+interval '1 minute' ELSE due_at END WHERE id=$1`,
+        [job.id, e.message, status],
+      )
+      if (job.status !== status || job.reason !== e.message)
+        await appendWorkbenchChange(c, job.workspace_id, { kind: 'workChanged' })
       return null
     }
   }

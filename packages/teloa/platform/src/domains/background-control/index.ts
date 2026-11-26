@@ -67,6 +67,13 @@ async function change(client: PoolClient, owner: TeamScope, input: BackgroundCom
         [workspace, when],
       )
     await appendWorkbenchChange(client, workspace, { kind: 'backgroundChanged' })
+    if (!paused)
+      await client.query(
+        `UPDATE auxiliary_jobs SET due_at=clock_timestamp() WHERE id IN(
+      SELECT id FROM auxiliary_jobs WHERE workspace_id=$1 AND purpose='memory' AND subject->>'trigger'='daily' AND status='waiting'
+        AND reason='background_paused' FOR UPDATE SKIP LOCKED)`,
+        [workspace],
+      )
     await client.query(
       `INSERT INTO workflow_notifications(execution_id,kind)
       SELECT u.execution_id,'refresh' FROM work_turns u WHERE u.workspace_id=$1 AND u.execution_id IS NOT NULL AND u.status IN('queued','ready','running')
