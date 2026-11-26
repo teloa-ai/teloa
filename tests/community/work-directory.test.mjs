@@ -166,7 +166,15 @@ test(
           ].join('\n'),
         )
       })
-    await detail.getByRole('button', { name: /恢复|启动|启用/ }).click()
+    const enablePlan = detail.getByRole('button', { name: /恢复|启动|启用/ })
+    const enablePath = root + '/resources/' + selected.id + '/enabled'
+    const [enabled] = await Promise.all([
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === enablePath && r.request().method() === 'PUT',
+      ),
+      enablePlan.click(),
+    ])
+    assert.equal(enabled.status(), 200)
     const firstActivity = await until(
       () => json('GET', planPath + '/activity?optional=true'),
       (r) => r.inputs.length === 2,
@@ -199,7 +207,18 @@ test(
     await activity.getByText(/Asia\/Shanghai/).waitFor()
     await activity.getByLabel('开始时间', { exact: true }).fill('2026-01-04T17:00')
     await activity.getByLabel('截至时间（包含）', { exact: true }).fill('2026-01-04T17:00')
-    await activity.getByRole('spinbutton').fill('1')
+    const previewLimit = activity.getByRole('spinbutton', { name: /最多预览/ })
+    for (const name of [
+      '批次 Token 上限',
+      '批次推进轮次上限',
+      '累计模型耗时上限（分钟）',
+      '批次并发上限',
+    ]) {
+      const limit = activity.getByRole('spinbutton', { name, exact: true })
+      assert.ok(await limit.isDisabled())
+      assert.equal(await limit.inputValue(), '')
+    }
+    await previewLimit.fill('1')
     assert.equal(await activity.locator('li').first().getByRole('checkbox').isDisabled(), true)
     const preview = page.waitForResponse((response) => {
       const u = new URL(response.url())
@@ -232,9 +251,10 @@ test(
       assert.ok(await activity.evaluate((el) => el.scrollWidth <= el.clientWidth))
       if (process.env.TELOA_TEST_CAPTURE_DIR) {
         await mkdir(process.env.TELOA_TEST_CAPTURE_DIR, { recursive: true })
-        await activity.screenshot({
-          path: join(process.env.TELOA_TEST_CAPTURE_DIR, 'plan-history-' + name + '.png'),
-        })
+        const path = join(process.env.TELOA_TEST_CAPTURE_DIR, 'plan-history-' + name + '.png')
+        const capture =
+          name === 'desktop' ? activity : activity.getByRole('group', { name: /勾选要补办/ })
+        await capture.screenshot({ path })
       }
     }
     await page.setViewportSize({ width: 1360, height: 900 })
@@ -275,6 +295,7 @@ test(
     assert.equal(one[0].factId, candidate.factId)
     assert.equal(one[0].recordVersionId, candidate.recordVersionId)
     assert.equal(request.action, 'backfill')
+    assert.deepEqual(Object.keys(request).sort(), ['action', 'factId', 'planId', 'requestId'])
     assert.equal((await json('GET', '/api/work/plans/' + selected.id)).optionalCount, 1)
     await detail
       .locator('li')
@@ -287,7 +308,7 @@ test(
       .waitFor()
     await page.goBack()
     await activity.locator('li').filter({ hasText: 'first' }).waitFor()
-    assert.equal(await activity.getByRole('spinbutton').inputValue(), '1')
+    assert.equal(await previewLimit.inputValue(), '1')
     assert.equal(await activity.locator('li').filter({ hasText: 'second' }).count(), 0)
     await detail
       .locator('li')

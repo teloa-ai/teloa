@@ -33,6 +33,14 @@
   gap: 4px;
   min-width: 0;
 }
+.fields > fieldset {
+  grid-column: 1 / -1;
+}
+.fields legend {
+  margin-bottom: 8px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .fields input,
 .fields select {
   box-sizing: border-box;

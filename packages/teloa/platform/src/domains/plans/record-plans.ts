@@ -224,6 +224,8 @@ export class RecordPlans {
         if (previous.input_digest !== digest) throw new HttpError(409, 'assignment_request_changed')
         return this.ctx.assignments.get(client, owner, team, previous.task_id)
       }
+      if (input.action === 'backfill' && input.budget)
+        throw new HttpError(422, 'backfill_uses_existing_budget')
       await requireTeamIntake(client, team)
       const fact = await this.ctx.businessRecords.fact(client, owner, team, input.factId),
         route = await planRoute(this.ctx, client, fact.teamId, input.planId, fact)

@@ -16,3 +16,11 @@
 | 在上海时区把起止都设为 1 月 4 日 17:00，最多预览 1 条 | 服务端收到 UTC 09:00，包含恰好落在两端的事件，排除了次日事件。预览后团队任务为零。分页读取两条历史得到不同的来源事实。 |
 | 提交颠倒的时间范围、超出上限的数量、员工视角的查询    | 平台分别返回 400、400、403。改条件后要再次预览才能选择。                                                               |
 | 勾选一项并确认，平台受理后中断网页响应                | 刷新后核对原确认，数据库只有一项对应任务。打开来源记录能读回固定版本，返回原计划能看到相同的预览条件。                 |
+
+## 多条历史事项沿用已有额度
+
+2026-11-26 用 PostgreSQL 和 Firefox 复验。桌面和窄屏都保留原界面的四个批次上限控件，四项均留空且不可编辑。可编辑的预览条数只控制显示多少项。确认补办只提交计划、来源事实、动作和请求编号。[桌面](skeleton-screens/current-plan-history-budgets-desktop.png) · [窄屏](skeleton-screens/current-plan-history-budgets-narrow.png)
+
+同一计划下的两条历史事项各建一项任务。计划给新任务的默认轮次为零，两项都等待，实际发出的模型请求为零。另行提交批次额度参数得到 422。重试已受理的请求返回原任务，计划和本人额度的配置版本均未改变。
+
+运行 `node --test --test-concurrency=1 tests/community/record-assignments.test.mjs tests/community/work-directory.test.mjs tests/community/work-quotas.test.mjs`，3 项通过。三项分别覆盖业务记录派活、工作台预览与丢失回执后的核对，以及任务、计划和本人额度在模型调用前的检查。[业务记录](../../../../tests/community/record-assignments.test.mjs) · [工作台](../../../../tests/community/work-directory.test.mjs) · [额度检查](../../../../tests/community/work-quotas.test.mjs)

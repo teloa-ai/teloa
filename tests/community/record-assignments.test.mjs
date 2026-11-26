@@ -154,10 +154,11 @@ test(
     const b = await recordSource(json, team, 'B')
     await delay(12)
     const when = new Date().toISOString()
-    const [oldB, unknown, newB] = await publish(b, [
+    const [oldB, unknown, newB, anotherOld] = await publish(b, [
       sample('B older', 1, old),
       sample('undated', 1, null),
       sample('new B', 1, when),
+      sample('another historical record', 1, old),
     ])
     assert.equal((await outcome(oldB)).reason, 'before_source_activation')
     assert.equal((await outcome(unknown)).reason, 'source_time_unknown')
@@ -176,10 +177,37 @@ test(
     assert.equal(taken.ownerHandles, true)
     assert.deepEqual(taken.reviewer, { kind: 'owner' })
     const selection = send(oldB, 'backfill')
-    assert.equal(
-      (await json('POST', tasks, selection)).taskId,
-      (await json('POST', tasks, selection)).taskId,
+    assert.equal((await outcome(anotherOld)).reason, 'before_source_activation')
+    const budgetPath = planUrl + '/budget'
+    const original = await json('GET', budgetPath)
+    const planBudget = (base, assignment) =>
+      json('PUT', budgetPath, {
+        expectedVersion: base.version,
+        rounds: base.rounds,
+        autoCeiling: base.autoCeiling,
+        assignment,
+      })
+    const restricted = await planBudget(original, { rounds: 0, autoCeiling: null })
+    const capacity = await json('GET', '/api/work-capacity')
+    const attempted = await api('POST', tasks, {
+      ...selection,
+      budget: { rounds: 100, autoCeiling: null },
+    })
+    assert.equal(attempted.status, 422)
+    assert.equal((await attempted.json()).error, 'backfill_uses_existing_budget')
+    const selected = await Promise.all(
+      [selection, send(anotherOld, 'backfill')].map((entry) => json('POST', tasks, entry)),
     )
+    assert.notEqual(selected[0].taskId, selected[1].taskId)
+    for (const one of selected) {
+      const run = await json('GET', tasks + '/' + one.taskId + '/runs')
+      assert.equal(run.budget.rounds, 0)
+      assert.equal(run.issued, 0)
+    }
+    assert.equal((await json('POST', tasks, selection)).taskId, selected[0].taskId)
+    assert.equal((await json('GET', budgetPath)).version, restricted.version)
+    assert.equal((await json('GET', '/api/work-capacity')).version, capacity.version)
+    await planBudget(restricted, original.assignment)
     await enable(false)
     await delay(12)
     const [paused] = await publish(b, [sample('during pause', 1, new Date().toISOString())])

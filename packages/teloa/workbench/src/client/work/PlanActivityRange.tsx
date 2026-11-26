@@ -93,6 +93,15 @@ export function PlanActivityRange({
               required
             />
           </label>
+          <fieldset className={css.fields} disabled>
+            <legend>{t('plan.catchup.explanation')}</legend>
+            {(['tokens', 'rounds', 'minutes', 'concurrent'] as const).map((key) => (
+              <label key={key}>
+                {t('plan.catchup.' + key)}
+                <input type="number" />
+              </label>
+            ))}
+          </fieldset>
           <button type="submit">{t('plan.catchup.preview')}</button>
           <button type="reset">{t('team.empty.reset')}</button>
         </fieldset>
