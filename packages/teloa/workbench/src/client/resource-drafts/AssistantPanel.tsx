@@ -47,7 +47,7 @@ export function AssistantPanel({
   const current = question ?? questions.data?.items[0]?.id
   const answer = useBusinessRead<ResourceDraftAnswer>(
     current ? root + '/questions/' + current : null,
-    tick,
+    tick + draft.revision,
     true,
   )
   const state = answer.data?.state,
@@ -58,9 +58,34 @@ export function AssistantPanel({
     return () => clearInterval(timer)
   }, [waiting])
   const excerpts = useMemo(() => definitionExcerpts(answer.data?.body ?? ''), [answer.data?.body])
+  const receipt = answer.data?.savedExcerpt
+  const saved =
+    receipt &&
+    answer.data &&
+    answer.data.id === current &&
+    receipt.revision === answer.data.revision + 1 &&
+    receipt.revision <= draft.revision
+      ? excerpts.find(
+          (part) =>
+            part.start === receipt.start &&
+            part.end === receipt.end &&
+            part.digest === receipt.digest,
+        )
+      : undefined
   const excerpt =
     excerpts.find((f) => selectedExcerpt?.id === current && f.start === selectedExcerpt?.start) ??
+    saved ??
     excerpts[0]
+  let previewStatus: string | undefined
+  if (receipt && saved && excerpt === saved) {
+    previewStatus =
+      draft.status === 'draft' && receipt.revision === draft.revision
+        ? t('business.builder.preview.saved')
+        : t('resourceDraft.savedExcerpt', { version: receipt.revision })
+  } else if (waiting) previewStatus = t('business.builder.preview.generating')
+  else if (state === 'failed') previewStatus = t('business.builder.preview.failed')
+  else if (state === 'cancelled') previewStatus = t('business.builder.preview.cancelled')
+  else if (state === 'needs-review') previewStatus = t('business.plan.ready.pending')
   async function ask(retry?: ResourceDraftAnswer) {
     const result = await write.send<ResourceDraftAnswer>(
       root + '/questions',
@@ -198,7 +223,17 @@ export function AssistantPanel({
             </>
           ) : (
             <>
-              <p role="status">{waiting ? t('business.builder.creating') : answer.data.state}</p>
+              {!previewStatus && (
+                <p role="status">
+                  {t(
+                    state === 'not-started'
+                      ? 'workDirectory.status.blank'
+                      : state === 'completed'
+                        ? 'resourceDraft.emptyAnswer'
+                        : 'business.plan.ready.pending',
+                  )}
+                </p>
+              )}
               {state === 'not-started' &&
                 draft.status === 'draft' &&
                 answer.data.revision === draft.revision && (
@@ -211,6 +246,14 @@ export function AssistantPanel({
                   </button>
                 )}
             </>
+          )}
+          {previewStatus && (
+            <section
+              className={css.previewMessage}
+              aria-label={t('business.builder.previewStatus')}
+            >
+              <p role="status">{previewStatus}</p>
+            </section>
           )}
         </div>
       )}

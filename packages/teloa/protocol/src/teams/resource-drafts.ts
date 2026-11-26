@@ -56,6 +56,7 @@ export type ResourceDraftAnswer = {
   state: string
   executionId: string | null
   body: string | null
+  savedExcerpt: { revision: number; start: number; end: number; digest: string } | null
 }
 export const previewResourceDraft = z.strictObject({
   expectedRevision: z.int().positive(),

@@ -35,7 +35,7 @@ test(
       assert.ok(turn.text.includes('货架盘点'))
       assert.ok(turn.text.includes('库房登记簿'))
       questions++
-      return '```json\n' + doc + '\n```'
+      return quote
     }
     const peer = new TeloaNode(f.journal, f.pairing, driver),
       ready = Promise.withResolvers(),
@@ -174,8 +174,29 @@ test(
     })
     await page.reload()
     await page.getByRole('button', { name: '重试', exact: true }).click()
+    const builder = page.getByRole('region', { name: '请助手起草' })
+    const excerpt = builder.getByRole('combobox', { name: '定义内容', exact: true })
+    const previewState = builder.getByRole('region', { name: '草案预览状态' })
+    await excerpt.selectOption({ label: JSON.parse(doc).title })
+    assert.equal(await previewState.count(), 0)
     await page.getByRole('button', { name: '将这份建议存为草稿' }).click()
     await page.getByText(/v2 · 编辑草案/).waitFor()
+    await previewState.getByText(/草案预览已更新/).waitFor()
+    if (process.env.TELOA_UI_EVIDENCE) {
+      for (const width of [1360, 390]) {
+        await page.setViewportSize({ width, height: 900 })
+        await previewState.screenshot({
+          path: join(process.env.TELOA_UI_EVIDENCE, 'current-builder-receipt-' + width + '.png'),
+          animations: 'disabled',
+        })
+      }
+      await page.setViewportSize({ width: 1360, height: 900 })
+    }
+    await excerpt.selectOption({ label: '备选定义' })
+    assert.equal(await previewState.count(), 0)
+    await page.reload()
+    await previewState.getByText(/草案预览已更新/).waitFor()
+    assert.equal(await excerpt.locator('option:checked').textContent(), JSON.parse(doc).title)
     assert.deepEqual(
       (await f.json('GET', root + '/questions')).items.map((q) => q.requestId),
       [pending[0].requestId],
@@ -201,6 +222,7 @@ test(
     await page.getByLabel('草稿名称', { exact: true }).fill('第一位编辑者')
     await page.getByRole('button', { name: '保存草稿', exact: true }).click()
     await page.getByText(/v3 · 编辑草案/).waitFor()
+    await previewState.getByText('这段建议已保存为草稿 v2。').waitFor()
     await other.getByText(/其他页面已经保存了新版本/).waitFor()
     const delayedReview = f.holdNextResponse('GET', root + '/questions/' + pending[0].id)
     await other.reload()

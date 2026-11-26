@@ -100,10 +100,14 @@ export async function askDraft(
 export async function readAnswer(c: PoolClient, owner: TeamScope, id: string, question: string) {
   const result = (
     await c.query<ResourceDraftAnswer>(
-      `SELECT q.id,q.request_id AS "requestId",q.basis AS revision,q.instruction,coalesce(e.state,'not-started') AS state,e.id AS "executionId",m.body
+      `SELECT q.id,q.request_id AS "requestId",q.basis AS revision,q.instruction,coalesce(e.state,'not-started') AS state,e.id AS "executionId",m.body,
+      CASE WHEN saved.revision IS NOT NULL THEN jsonb_build_object('revision',saved.revision,
+        'start',saved.source->'start','end',saved.source->'end','digest',saved.source->'digest') END AS "savedExcerpt"
     FROM team_draft_questions q JOIN team_resource_drafts d ON d.id=q.draft_id
     LEFT JOIN executions e ON e.conversation_id=q.conversation_id AND e.request_id=q.id
     LEFT JOIN conversation_messages m ON e.state='completed' AND m.id=e.reply_id AND m.execution_id=e.id AND m.role='assistant'
+    LEFT JOIN team_resource_draft_editions saved ON m.id IS NOT NULL AND saved.draft_id=q.draft_id
+      AND saved.revision=q.basis+1 AND saved.source->>'kind'='draft-answer' AND saved.source->>'questionId'=q.id::text
     WHERE d.id::text=$1 AND q.id::text=$2 AND d.owner_id=$3 AND d.workspace_id=$4`,
       [id, question, owner.userId, owner.workspace.id],
     )

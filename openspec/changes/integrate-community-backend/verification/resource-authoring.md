@@ -27,3 +27,5 @@
 构建发行工作台后，资源草稿浏览器、版本采用、私人对话起草三项联跑 3/3 通过。[浏览器回归](../../../../tests/community/resource-drafts-browser.test.mjs)
 
 首次创建的回包丢失后，目录可以按请求号和内容摘要找回同一草稿。没有受理记录时重试会沿用原编号；两种情况均已从实际平台与 Firefox 核对。[恢复卡、两种视口和数据库结果](../../migrate-workbench-interface/evidence/builder-draft-creation.md)
+
+搭建助手的回复可按问题号查询本人保存的那段建议及草稿版本。平台从不可变的版本记录读取回执。[选段、手动修订和历史回执](../../migrate-workbench-interface/evidence/builder-answer-preview.md)

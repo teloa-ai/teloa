@@ -270,11 +270,12 @@ test(
       }
     const question = await f.json('POST', path + '/questions', instruction)
     const read = (id) => f.json('GET', path + '/questions/' + id)
-    await until(
+    const proposed = await until(
       () => read(question.id),
       (x) => x.state === 'completed',
       'assistant proposal',
     )
+    assert.equal(proposed.savedExcerpt, null)
     assert.equal((await f.json('POST', path + '/questions', instruction)).id, question.id)
     assert.equal(count, 1)
     assert.equal((await f.json('GET', path)).document, '')
@@ -292,6 +293,8 @@ test(
       title: '设备档案',
       source: capture(question),
     })
+    const savedExcerpt = { revision: 2, start: 0, end: pkg.length, digest: sha256(pkg) }
+    assert.deepEqual((await read(question.id)).savedExcerpt, savedExcerpt)
     const second = await f.json('POST', path + '/questions', {
       ...instruction,
       expectedRevision: 2,
@@ -322,6 +325,12 @@ test(
       404,
     )
     assert.equal((await f.json('GET', path)).title, '人工修订')
+    assert.equal((await read(second.id)).savedExcerpt, null)
+    assert.deepEqual((await read(question.id)).savedExcerpt, savedExcerpt)
+    assert.equal(
+      (await f.api('GET', path + '/questions/' + question.id, undefined, '')).status,
+      401,
+    )
     const history = await f.json('GET', path + '/questions')
     assert.deepEqual(
       history.items.map((q) => q.id),

@@ -304,6 +304,9 @@
 .previewMessage p {
   margin: 0 0 8px;
 }
+.panel .previewMessage p {
+  color: var(--teloa-text);
+}
 .previewMessage summary {
   cursor: pointer;
   color: var(--teloa-muted);
