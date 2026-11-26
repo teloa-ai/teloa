@@ -28,3 +28,11 @@
 已配对的版本 1 对端继续沿用原来的许可、回执和能力清单。双方协商到版本 2 后才发送员工清单查询。完整配置的团队 Node 在版本 1 握手中可保留原有 32 项能力。[配对版本兼容检查](../../../../tests/community/node-protocol-versions.test.mjs)
 
 Node.js 24.22.1 下，员工直聊、项目任务、两种连接方向、隔离回执、版本握手、断线恢复和模板技能的七份测试共 15/15 通过，耗时 144.0 秒。复用同一份程序清单解析后，重新构建平台并复跑员工任务、员工脚本授权和工作台程序许可，6/6 通过，耗时 65.8 秒。两组记录包含同一项员工任务，均无跳过或取消。协议、平台、Node 和 DSH 适配器均已通过类型检查及构建。
+
+## 从工作台核对当前执行器
+
+2026-11-26，两套团队分别由平台和 Node 建立连接。本人从已登记的技能页发起查询，真实宿主先报告「只提供回执查询」。换成 `serve-scripts`，通过 Docker 隔离自检后，查询返回可运行、隔离实测时间和本次核对时间。Firefox 在同一详情中核对了这两次切换以及换回只读进程后的状态。该版程序的历史回执时间只随实际计算结果登记。[双向配对与真实工作台](../../../../tests/community/executor/paired-skill-authority.test.mjs)
+
+Node 离线、宿主进程停掉、员工代查或尚未登记时均未取得运行证明。平台收到宿主响应前撤销登记时，待处理的查询返回 404。重新登记相同公钥后，持旧登记的宿主仍无法作答。版本 2 的连接明确返回不支持核对。另一项本机套接字测试用故障回调模拟隔离条件未通过，验证了其签名结果和拒绝无关平台、过期登记的顺序。[本机签名与隔离测试](../../../../tests/community/executor/skill-permit.test.mjs) · [协议兼容](../../../../tests/community/node-protocol-versions.test.mjs)
+
+构建协议、平台、Node、执行器和工作台，四个使用协议的包均通过类型检查。用 Node.js 24.22.1 串行运行 `employee-scripts`、`paired-skill-authority`、`skill-permit`、`node-protocol-versions` 和 `skill-program-permissions`，15/15 通过，耗时 112.4 秒，零失败、跳过或取消。[部署者操作](../../../../docs/deployment/team-skill-executor.md#从工作台核对执行器)

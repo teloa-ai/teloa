@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { receiptRequest, startSkillHost } from './receipt-process.mjs'
 import {
   NodeJournal,
@@ -11,6 +13,8 @@ import {
 } from '../../../packages/teloa/node/lib/index.js'
 import {
   canonicalJson,
+  chatCapability,
+  skillAuthorityCapability,
   filePartBytes,
   localSkillReceipt,
   publicIdentity,
@@ -28,6 +32,7 @@ import { teamTurnWorker } from '../background/team-turn-worker.mjs'
 import { activateTeamEmployee } from '../business-fixture.mjs'
 import { until } from '../compose-project.mjs'
 import { protocolFixture } from '../protocol-fixture.mjs'
+import { openPeer } from '../scripted-node.mjs'
 import { sampleProgramArchive, sampleProgramManifest } from '../skill-program-sample.mjs'
 import { adoptSkillProgram } from '../skill-program-team.mjs'
 
@@ -69,6 +74,14 @@ for (const dialer of ['platform', 'node']) {
       await employee.peer.stop()
       const binding = employee.pairing.binding
       const hostStatus = async () => (await f.json('GET', adopted.path)).executionHost
+      const statusPath = '/api/teams/' + adopted.team + '/skill-host/status'
+      const observation = () => f.json('GET', statusPath)
+      assert.equal((await fetch(f.base + statusPath)).status, 401)
+      assert.equal(
+        (await f.api('GET', statusPath + '?asEmployee=' + employee.employee.id)).status,
+        403,
+      )
+      assert.equal((await f.api('GET', statusPath)).status, 404)
       assert.deepEqual(await hostStatus(), {
         registration: 'unregistered',
         lastVerifiedReceiptAt: null,
@@ -148,6 +161,20 @@ for (const dialer of ['platform', 'node']) {
       })
       const noReceipt = { registration: 'registered', lastVerifiedReceiptAt: null }
       assert.deepEqual(await hostStatus(), noReceipt)
+      if (dialer === 'node') {
+        const older = await openPeer(f.endpoint, employee.pairing, journal.key, {
+          versions: [2],
+          capabilities: [chatCapability, skillAuthorityCapability],
+        })
+        try {
+          assert.equal(older.version, 2)
+          const status = await f.api('GET', statusPath)
+          assert.equal(status.status, 409)
+          assert.equal((await status.json()).error, 'skill_host_status_not_negotiated')
+        } finally {
+          await older.stop()
+        }
+      }
       const openReader = (options) =>
         startSkillHost(join(f.dir, 'trusted-executor'), receiptDirectory, pin, options)
       closeReader = await openReader()
@@ -200,6 +227,25 @@ for (const dialer of ['platform', 'node']) {
         })
       } else connect()
       await until(() => connections, Boolean, 'first authenticated socket')
+      assert.deepEqual((await observation()).observation, { mode: 'receipts-only' })
+      let panel
+      if (dialer === 'platform') {
+        f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+        await f.ctx.lifecycle.flush()
+        const browser = await firefox.launch()
+        t.after(() => browser.close())
+        const page = await browser.newPage({ locale: 'zh-CN' })
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+        await page.goto(f.base + '/#market?extensionDirectory=skills', {
+          waitUntil: 'domcontentloaded',
+        })
+        await page.getByRole('button', { name: /文件核对.*盘点执行权限/ }).click()
+        panel = page.getByRole('dialog', { name: '文件核对' })
+        await panel.getByRole('button', { name: '核对执行器' }).click()
+        await panel.getByText('执行器当前只提供回执查询。', { exact: true }).waitFor()
+      }
       const project = await f.json('POST', '/api/projects', {
         requestId: randomUUID(),
         fields: {
@@ -424,6 +470,19 @@ for (const dialer of ['platform', 'node']) {
       assert.deepEqual(await node.skillAuthority.readArchive(separate, signal), archive)
       await closeReader()
       closeReader = await openReader({ scripts: true })
+      const live = await observation()
+      assert.equal(live.observation.mode, 'scripts')
+      assert.ok(Date.parse(live.observation.isolationCheckedAt) <= Date.parse(live.observedAt))
+      if (panel) {
+        await panel.getByRole('button', { name: '核对执行器' }).click()
+        await panel.getByText('执行器可以运行隔离脚本。', { exact: true }).waitFor()
+        assert.equal(
+          await panel
+            .locator('time[datetime="' + live.observation.isolationCheckedAt + '"]')
+            .count(),
+          1,
+        )
+      }
       await assert.rejects(
         node.skillAuthority.runProgram(separate, { first: 1, second: 2 }, signal),
       )
@@ -448,7 +507,13 @@ for (const dialer of ['platform', 'node']) {
       assert.deepEqual(await hostStatus(), verified)
       // Recover with a new read-only process. It cannot start Docker or repeat the calculation.
       await closeReader()
+      assert.equal((await f.api('GET', statusPath)).status, 409)
       closeReader = await openReader()
+      assert.deepEqual((await observation()).observation, { mode: 'receipts-only' })
+      if (panel) {
+        await panel.getByRole('button', { name: '核对执行器' }).click()
+        await panel.getByText('执行器当前只提供回执查询。', { exact: true }).waitFor()
+      }
       const recovered = await node.skillAuthority.runProgram(separate, input, signal)
       assert.deepEqual(JSON.parse(recovered.result), { total: 8 })
       assert.ok(
@@ -493,21 +558,40 @@ for (const dialer of ['platform', 'node']) {
       )
       await f.ctx.files.content.verify({ ...transfer, id: stored.source_artifact_id })
       // Re-registering the same public key still creates a new registration. Its history starts empty.
-      await registerTeamSkillHost(f.ctx.database, adopted.team, {
-        nodeId: binding.nodeId,
-        executorKey: null,
-        previousRevision: pin.revision,
-      })
+      const waiting = Promise.withResolvers(),
+        release = Promise.withResolvers()
+      const observe = node.skillAuthority.observeHost.bind(node.skillAuthority)
+      node.skillAuthority.observeHost = async (frame) => {
+        waiting.resolve()
+        await release.promise
+        return observe(frame)
+      }
+      const lateStatus = f.api('GET', statusPath)
+      try {
+        await waiting.promise
+        await registerTeamSkillHost(f.ctx.database, adopted.team, {
+          nodeId: binding.nodeId,
+          executorKey: null,
+          previousRevision: pin.revision,
+        })
+      } finally {
+        release.resolve()
+        node.skillAuthority.observeHost = observe
+      }
+      assert.equal((await lateStatus).status, 404)
       assert.deepEqual(await hostStatus(), {
         registration: 'unregistered',
         lastVerifiedReceiptAt: null,
       })
+      assert.equal((await f.api('GET', statusPath)).status, 404)
       await registerTeamSkillHost(f.ctx.database, adopted.team, {
         nodeId: binding.nodeId,
         executorKey: host.publicKey,
         previousRevision: pin.revision + 1,
       })
       assert.deepEqual(await hostStatus(), noReceipt)
+      // The process still holds its original pin. A re-registration requires the new receipt.
+      assert.equal((await f.api('GET', statusPath)).status, 409)
     },
   )
 }

@@ -1,7 +1,32 @@
-import { skillHostRegistration, type Binding } from '@teloa/protocol/node'
+import {
+  skillHostRegistration,
+  teamSkillHostPin,
+  type Binding,
+  type SkillHostPin,
+} from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { Database } from '../storage/index.ts'
 import type { PoolClient } from 'pg'
+
+export async function ownedSkillHostPin(
+  db: Database,
+  scope: { userId: string; workspace: { id: string } },
+  team: string,
+): Promise<SkillHostPin> {
+  const { rows } = await db.pool.query<SkillHostPin>(
+    `SELECT jsonb_build_object('platformId',n.platform_id,'workspaceId',n.workspace_id,'userId',n.owner_id,
+       'environmentId',n.environment_id,'teamId',n.team_id,'nodeId',n.node_id) AS binding,
+       p.public_key AS "platformKey",h.executor_key AS "executorKey",h.revision
+     FROM visible_teams t JOIN team_environments e ON e.team_id=t.id
+     JOIN node_bindings n ON n.team_id=t.id AND n.environment_id=e.environment_id AND n.workspace_id=t.workspace_id
+     JOIN platform_node_identity p ON p.platform_id=n.platform_id JOIN team_skill_hosts h ON h.node_id=n.node_id
+     WHERE n.owner_id=$1 AND t.workspace_id=$2 AND t.id::text=$3 AND NOT t.is_example
+       AND n.revoked_at IS NULL AND h.executor_key IS NOT NULL`,
+    [scope.userId, scope.workspace.id, team],
+  )
+  if (!rows[0]) throw new HttpError(404, 'team_skill_host_unavailable')
+  return teamSkillHostPin.parse(rows[0])
+}
 
 export async function lockPublicIdentity(client: PoolClient, key: string) {
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [

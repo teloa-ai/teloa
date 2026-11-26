@@ -34,3 +34,4 @@ export * from './assistant-presets.ts'
 
 export * from './record-entry.ts'
 export * from './record-changes.ts'
+export * from './skill-host-status.ts'

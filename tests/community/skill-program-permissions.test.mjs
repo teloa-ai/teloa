@@ -275,6 +275,8 @@ test('the owner can inspect actual declared scripts in Firefox before permitting
   })
   await refresh.click()
   await panel.getByText('团队 Node 的执行器已登记。', { exact: true }).waitFor()
+  await panel.getByRole('button', { name: '核对执行器' }).click()
+  await panel.getByText('未能核实当前执行器，可重新核对。', { exact: true }).waitFor()
   await panel.getByText('尚无已核验的回执', { exact: true }).waitFor()
   assert.deepEqual((await f.json('GET', b.path)).executionHost, b.initial.executionHost)
   await panel

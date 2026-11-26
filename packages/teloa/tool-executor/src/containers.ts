@@ -80,34 +80,35 @@ export function createContainerExecutor(options: ContainerExecutorOptions) {
   const labels = { [label]: instance, [label + '.installation']: installationId }
   let disposed = false,
     engineCheck: Promise<ContainerRuntime> | undefined
+  async function inspectRuntime(signal?: AbortSignal): Promise<ContainerRuntime> {
+    const info = await engine.request<{
+      OSType: string
+      MemoryLimit: boolean
+      CpuCfsQuota: boolean
+      PidsLimit: boolean
+    }>('GET', '/info', undefined, signal)
+    if (info.OSType !== 'linux' || !info.MemoryLimit || !info.CpuCfsQuota || !info.PidsLimit)
+      throw unavailable()
+    const infoImage = await engine.request<{
+      Os: string
+      Architecture: string
+      Config?: { Volumes?: object }
+    }>('GET', '/images/' + encodeURIComponent(image) + '/json', undefined, signal)
+    if (
+      infoImage.Os !== 'linux' ||
+      !['amd64', 'arm64'].includes(infoImage.Architecture) ||
+      Object.keys(infoImage.Config?.Volumes ?? {}).length
+    )
+      throw unavailable()
+    return {
+      kind: 'node',
+      platform: 'linux',
+      architecture: infoImage.Architecture === 'amd64' ? 'x64' : 'arm64',
+      image,
+    }
+  }
   const checkEngine = () =>
-    (engineCheck ??= (async (): Promise<ContainerRuntime> => {
-      const info = await engine.request<{
-        OSType: string
-        MemoryLimit: boolean
-        CpuCfsQuota: boolean
-        PidsLimit: boolean
-      }>('GET', '/info')
-      if (info.OSType !== 'linux' || !info.MemoryLimit || !info.CpuCfsQuota || !info.PidsLimit)
-        throw unavailable()
-      const infoImage = await engine.request<{
-        Os: string
-        Architecture: string
-        Config?: { Volumes?: object }
-      }>('GET', '/images/' + encodeURIComponent(image) + '/json')
-      if (
-        infoImage.Os !== 'linux' ||
-        !['amd64', 'arm64'].includes(infoImage.Architecture) ||
-        Object.keys(infoImage.Config?.Volumes ?? {}).length
-      )
-        throw unavailable()
-      return {
-        kind: 'node',
-        platform: 'linux',
-        architecture: infoImage.Architecture === 'amd64' ? 'x64' : 'arm64',
-        image,
-      }
-    })().catch((error) => {
+    (engineCheck ??= inspectRuntime().catch((error) => {
       engineCheck = undefined
       throw error
     }))
@@ -150,6 +151,7 @@ export function createContainerExecutor(options: ContainerExecutorOptions) {
   return {
     instanceId: instance,
     runtime: checkEngine,
+    inspectRuntime,
     async open(
       value: ContainerProgram,
       ports: ExecutionPorts,

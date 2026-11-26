@@ -34,3 +34,5 @@
 在 Node 主连、平台主连两组验收中，平台对同一份版本的实际结果核验签名后，详情返回的时间与数据库首次确认时间相同。重复交回原回执不会刷新时间。另一团队采用相同版本、核验相同原件并登记同一执行器公钥，详情仍为空。撤销后再登记相同公钥，原团队的新登记也从空记录开始。[配对与回执用例](../../../../tests/community/executor/paired-skill-authority.test.mjs)
 
 执行 `pnpm build:community-native` 和工作台 TypeScript 检查。串行运行 `paired-skill-authority`、`employee-script-grants`、`skill-host-registration` 和 `skill-program-permissions` 四个测试文件，8/8 通过，耗时 101.6 秒。此处验证本人查看登记与历史结果，普通员工发起受管脚本的交付仍在 [R07.3](../../integrate-community-backend/tasks.md)。
+
+后续已从同一详情在 Firefox 核对当前执行器，分别看到只读、可执行及离线反馈。[工作台、宿主及协议验收](../../integrate-community-backend/verification/team-executor-receipts.md#从工作台核对当前执行器)

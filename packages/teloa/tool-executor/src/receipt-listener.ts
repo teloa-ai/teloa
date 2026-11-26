@@ -6,6 +6,11 @@ import {
   skillRunPermit,
   teamSkillHostPin,
   type SkillHostReceipt,
+  skillHostStatusPath,
+  signedHostQuery,
+  matchesHostQuery,
+  signHostStatus,
+  type SkillHostStatus,
 } from '@teloa/protocol/node'
 import { scopedSkillReceipt } from './scoped-skill-receipts.ts'
 import { SkillReceiptStore } from './skill-receipts.ts'
@@ -28,6 +33,9 @@ export async function listenForSkillReceipts(
   directory: string,
   socketDirectory: string,
   pin: unknown,
+  readStatus: (signal: AbortSignal) => Promise<SkillHostStatus> = async () => ({
+    mode: 'receipts-only',
+  }),
 ) {
   const registration = teamSkillHostPin.parse(pin)
   const path = await skillSocketPath(directory, socketDirectory, localSkillReceipt.socket)
@@ -55,12 +63,20 @@ export async function listenForSkillReceipts(
       }
       if (
         request.method !== 'POST' ||
-        (request.url !== localSkillReceipt.challenge && request.url !== localSkillReceipt.confirm)
+        (request.url !== localSkillReceipt.challenge &&
+          request.url !== localSkillReceipt.confirm &&
+          request.url !== skillHostStatusPath)
       )
         return send(404, null)
       try {
         const data = await readRequest(request)
         const now = Date.now()
+        if (request.url === skillHostStatusPath) {
+          const query = signedHostQuery.parse(data)
+          if (!matchesHostQuery(registration, query, now)) return send(403, null)
+          const status = await readStatus(AbortSignal.timeout(Math.max(1, query.expiresAt - now)))
+          return send(200, signHostStatus(store.key, query, status))
+        }
         for (const [nonce, item] of pending) if (item.expires <= now) pending.delete(nonce)
         if (request.url === localSkillReceipt.challenge) {
           if (pending.size >= 8) return send(429, null)

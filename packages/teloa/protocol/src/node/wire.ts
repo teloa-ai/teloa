@@ -8,6 +8,11 @@ export {
   type Pairing,
 } from './binding.ts'
 import { skillAuthorityQuery, skillAuthorityResponse } from './skill-permit.ts'
+import {
+  skillHostQueryFrame,
+  skillHostStatusFrame,
+  skillHostStatusProtocolVersion,
+} from './skill-host-status.ts'
 import { reversePartRequest, reversePartResult } from './file-parts.ts'
 import { z } from 'zod'
 import { maxMessageFiles } from '../workbench/message-files.ts'
@@ -43,8 +48,8 @@ import {
 
 export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
-export const protocolVersion = 2
-export const supportedProtocolVersions = [protocolVersion, 1] as const
+export const protocolVersion = skillHostStatusProtocolVersion
+export const supportedProtocolVersions = [protocolVersion, 2, 1] as const
 export function negotiateProtocolVersion(offered: readonly number[]) {
   return supportedProtocolVersions.find((version) => offered.includes(version))
 }
@@ -269,6 +274,8 @@ const controlFrame = z.union([
   privateInputUnavailable,
   skillAuthorityQuery,
   skillAuthorityResponse,
+  skillHostQueryFrame,
+  skillHostStatusFrame,
   referencedEventSchema,
   z.strictObject({
     type: z.literal('fileProblem'),

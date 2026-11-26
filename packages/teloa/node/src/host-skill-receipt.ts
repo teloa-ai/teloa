@@ -1,6 +1,12 @@
 import { request } from 'node:http'
 import { isAbsolute, join } from 'node:path'
 import {
+  matchesHostQuery,
+  signedHostStatus,
+  skillHostStatusPath,
+  verifyHostStatus,
+  type Pairing,
+  type SignedHostQuery,
   localSkillReceipt,
   sha256,
   skillGrantCheck,
@@ -53,6 +59,27 @@ function post(socketPath: string, path: string, data: unknown, signal: AbortSign
   const bytes = Buffer.from(JSON.stringify(data))
   if (bytes.length > localSkillReceipt.requestBytes) throw invalid()
   return postToSkillHost(socketPath, path, bytes, 'application/json', signal)
+}
+
+export async function readHostStatus(directory: string, pairing: Pairing, query: SignedHostQuery) {
+  if (
+    !process.getuid ||
+    !isAbsolute(directory) ||
+    directory.includes('\0') ||
+    !pairing.binding.teamId ||
+    query.pin.platformKey !== pairing.platformKey ||
+    !matchesHostQuery(
+      { ...query.pin, binding: { ...pairing.binding, teamId: pairing.binding.teamId } },
+      query,
+    )
+  )
+    throw invalid()
+  const signal = AbortSignal.timeout(Math.max(1, query.expiresAt - Date.now()))
+  const status = signedHostStatus.parse(
+    await post(join(directory, localSkillReceipt.socket), skillHostStatusPath, query, signal),
+  )
+  if (!verifyHostStatus(query, status)) throw invalid()
+  return status
 }
 
 export function verifiedHostReceipt(permit: SkillRunPermit, digest: string, value: unknown) {

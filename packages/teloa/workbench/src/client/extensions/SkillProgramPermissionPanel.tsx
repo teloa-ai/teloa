@@ -13,6 +13,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
+import { TeamSkillHostStatus } from './TeamSkillHostStatus.tsx'
 import css from './RealSkillInstallations.module.css'
 
 /** Migrated from the original installation permission sheet. Team adoption identifies the exact program. */
@@ -185,7 +186,11 @@ export function SkillProgramPermissionPanel({
                     : 'program.noPermission',
               )}
             </p>
-            <p>{t('program.isolation')}</p>
+            {data.executionHost.registration === 'registered' ? (
+              <TeamSkillHostStatus team={team} />
+            ) : (
+              <p>{t('program.isolation')}</p>
+            )}
             <p>{t('program.host.' + data.executionHost.registration)}</p>
             {data.executionHost.registration === 'registered' && (
               <dl>

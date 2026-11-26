@@ -24,7 +24,6 @@ import {
   encodeControl,
   pairingSchema,
   supportedProtocolVersions,
-  employeeScriptProtocolVersion,
   publicIdentity,
   readControlFrames,
   sameBinding,
@@ -354,7 +353,7 @@ export class TeloaNode {
       this.active = socket
       this.skillAuthority.attach(
         challenge.capabilities.includes(skillAuthorityCapability) ? socket : undefined,
-        challenge.version >= employeeScriptProtocolVersion,
+        challenge.version,
       )
       if (challenge.capabilities.includes(componentReportCapability)) {
         socket.send(
@@ -509,6 +508,13 @@ export class TeloaNode {
     const binding = this.pairing.binding
     if (frame.type === 'skillAuthorityResponse')
       return this.skillAuthority.receive(frame.ticket, frame.reply)
+    if (frame.type === 'skillHostQuery') {
+      const socket = this.active
+      void this.skillAuthority
+        .observeHost(frame)
+        .catch(() => socket?.close(1008, 'invalid_skill_host_query'))
+      return
+    }
     if (frame.type === 'speechOffer' || frame.type === 'cancelSpeech') {
       if (!this.active || !this.speech) throw new ControlError('speech_not_negotiated')
       return this.speech.handle(this.active, frame)

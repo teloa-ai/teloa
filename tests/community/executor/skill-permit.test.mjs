@@ -6,10 +6,13 @@ import { join } from 'node:path'
 import test from 'node:test'
 import {
   canonicalJson,
+  makeHostQuery,
   publicIdentity,
   sha256,
   signSkillPermit,
   signSkillRecheck,
+  skillHostStatusPath,
+  verifyHostStatus,
   verifySkillPermit,
   verifySkillReceipt,
 } from '../../../packages/teloa/protocol/lib/node/index.js'
@@ -23,6 +26,7 @@ import { listenForSkillReceipts } from '../../../packages/teloa/tool-executor/li
 import { listenForSkillRuns } from '../../../packages/teloa/tool-executor/lib/run-listener.js'
 import { runOnSkillHost } from '../../../packages/teloa/node/lib/host-skill-run.js'
 import { SkillReceiptStore } from '../../../packages/teloa/tool-executor/lib/skill-receipts.js'
+import { receiptRequest } from './receipt-process.mjs'
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'teloa-skill-permit-'))
@@ -116,6 +120,39 @@ test('a receipt listener uses an existing read-only ledger and an independent so
     assert.deepEqual(reader.read(call, digest), { state: 'absent' })
   } finally {
     reader.close()
+  }
+})
+
+test('a registered executor can report unavailable isolation without a run, only to its paired platform', async (t) => {
+  const f = await fixture(t)
+  const ipc = await mkdtemp('/tmp/teloa-status-')
+  t.after(() => rm(ipc, { recursive: true, force: true }))
+  const pin = {
+    binding: f.binding,
+    platformKey: f.platformKey,
+    executorKey: f.open().publicKey,
+    revision: 1,
+  }
+  let checks = 0
+  const listener = await listenForSkillReceipts(f.directory, ipc, pin, async () => {
+    checks++
+    return { mode: 'isolation-unavailable' }
+  })
+  try {
+    const query = makeHostQuery(f.platform, randomUUID(), pin)
+    const stale = makeHostQuery(f.platform, randomUUID(), { ...pin, revision: 2 })
+    const foreign = makeHostQuery(generateKeyPairSync('ed25519').privateKey, randomUUID(), pin)
+    for (const invalid of [stale, foreign]) {
+      assert.equal((await receiptRequest(ipc, skillHostStatusPath, invalid)).status, 403)
+    }
+    assert.equal(checks, 0)
+    const response = await receiptRequest(ipc, skillHostStatusPath, query)
+    assert.equal(response.status, 200)
+    assert.deepEqual(response.value.observation, { mode: 'isolation-unavailable' })
+    assert.ok(verifyHostStatus(query, response.value))
+    assert.equal(checks, 1)
+  } finally {
+    await listener.close()
   }
 })
 

@@ -12,6 +12,10 @@ import {
   controlPath,
   encodeControl,
   negotiateProtocolVersion,
+  makeHostQuery,
+  matchesHostQuery,
+  signHostStatus,
+  verifyHostStatus,
   publicIdentity,
   readControlFrames,
   signHandshake,
@@ -19,11 +23,44 @@ import {
   verifyHandshake,
 } from '../../packages/teloa/protocol/lib/node/index.js'
 
+test('a team host observation belongs to one platform challenge and one registration', () => {
+  const platform = generateKeyPairSync('ed25519').privateKey,
+    host = generateKeyPairSync('ed25519').privateKey
+  const pin = {
+    binding: {
+      platformId: randomUUID(),
+      workspaceId: randomUUID(),
+      userId: randomUUID(),
+      nodeId: randomUUID(),
+      environmentId: randomUUID(),
+      teamId: randomUUID(),
+    },
+    platformKey: publicIdentity(platform),
+    executorKey: publicIdentity(host),
+    revision: 1,
+  }
+  const query = makeHostQuery(platform, randomUUID(), pin)
+  const reply = signHostStatus(host, query, { mode: 'receipts-only' })
+  assert.ok(matchesHostQuery(pin, query))
+  assert.ok(verifyHostStatus(query, reply))
+  assert.equal(matchesHostQuery({ ...pin, revision: 2 }, query), false)
+  assert.equal(matchesHostQuery(pin, query, query.expiresAt + 1), false)
+  assert.equal(verifyHostStatus(makeHostQuery(platform, randomUUID(), pin), reply), false)
+  assert.equal(
+    verifyHostStatus(query, {
+      ...reply,
+      observation: { mode: 'scripts', isolationCheckedAt: new Date().toISOString() },
+    }),
+    false,
+  )
+})
+
 test(
   'a fully featured new team Node can keep all its capabilities when an authenticated platform selects version one',
   { timeout: 15000 },
   async (t) => {
-    assert.equal(negotiateProtocolVersion([1, 2, 3]), 2)
+    assert.equal(negotiateProtocolVersion([1, 2, 3]), 3)
+    assert.equal(negotiateProtocolVersion([2, 1]), 2)
     assert.equal(negotiateProtocolVersion([1]), 1)
     assert.equal(negotiateProtocolVersion([999]), undefined)
     const { WebSocketServer } = createRequire(

@@ -3,6 +3,7 @@ import { randomUUID, type KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import { personalEnrollmentRoutes } from './personal-enrollment.ts'
 import { SkillAuthorityChannel } from './skill-authority-channel.ts'
+import { ownedSkillHostPin } from './skill-host-registration.ts'
 import {
   chatCapability,
   conversationAttachmentsCapability,
@@ -53,6 +54,12 @@ import {
   encodeControl,
   negotiateProtocolVersion,
   employeeScriptProtocolVersion,
+  skillHostStatusProtocolVersion,
+  makeHostQuery,
+  verifyHostStatus,
+  matchesHostQuery,
+  type SignedHostQuery,
+  type SignedHostStatus,
   readControlFrames,
   signHandshake,
   verifyHandshake,
@@ -91,6 +98,25 @@ export { registerTeamSkillHost } from './skill-host-registration.ts'
 
 export class NodeGateway {
   readonly skillAuthority = new SkillAuthorityChannel()
+  private readonly skillHostReads = new NodeReadRequests<SignedHostQuery, SignedHostStatus>(
+    (id, query) => ({ type: 'skillHostQuery', id, query }),
+    {
+      unsupported: 'skill_host_status_not_negotiated',
+      busy: 'skill_host_status_busy',
+      timeout: 'skill_host_status_timed_out',
+    },
+  )
+  async inspectSkillHost(owner: { userId: string; workspace: { id: string } }, team: string) {
+    const pin = await ownedSkillHostPin(this.db, owner, team)
+    const socket = this.socketFor(pin.binding.nodeId)
+    const query = makeHostQuery(this.key, randomUUID(), pin)
+    const result = await this.skillHostReads.request(socket, query, query.id)
+    if (!verifyHostStatus(query, result)) throw new HttpError(502, 'invalid_skill_host_status')
+    const current = await ownedSkillHostPin(this.db, owner, team)
+    if (!matchesHostQuery(current, query) || this.socketFor(pin.binding.nodeId) !== socket)
+      throw new HttpError(409, 'skill_host_status_changed')
+    return { observedAt: new Date().toISOString(), observation: result.observation }
+  }
   readonly registry: NodeRegistry
   readonly outgoing: OutgoingNodes
   readonly workingFiles: WorkingFileReads
@@ -600,8 +626,10 @@ export class NodeGateway {
         throw new ControlError('node_pairing_revoked')
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
-      if (negotiated.capabilities.includes(skillAuthorityCapability))
+      if (negotiated.capabilities.includes(skillAuthorityCapability)) {
         this.skillAuthority.enable(socket, version >= employeeScriptProtocolVersion)
+        if (version >= skillHostStatusProtocolVersion) this.skillHostReads.enable(socket)
+      }
       if (negotiated.capabilities.includes(componentReportCapability))
         this.componentReports.set(socket, null)
       if (negotiated.capabilities.includes(speechCapability))
@@ -791,6 +819,12 @@ export class NodeGateway {
       this.localModelQueries.receive(socket, frame)
       return
     }
+    if (frame.type === 'skillHostStatus') {
+      if (!this.skillHostReads.supported(socket))
+        throw new ControlError('skill_host_status_not_negotiated')
+      this.skillHostReads.receive(socket, frame)
+      return
+    }
     if (frame.type === 'componentReport') {
       if (!this.componentReports.has(socket)) throw new ControlError('components_not_negotiated')
       if (this.componentReports.get(socket)) throw new ControlError('components_already_reported')
@@ -902,6 +936,17 @@ export const nodesPlugin = {
     const nodes = new NodeGateway(ctx, options.key)
     ctx.set('nodes', nodes)
     personalEnrollmentRoutes(ctx, nodes.registry)
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/teams/:team/skill-host/status',
+      async ({ request, params, url, response }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'workspace_owner_required')
+        response.setHeader('cache-control', 'no-store')
+        return nodes.inspectSkillHost(owner, params.team!)
+      },
+    )
     ctx.http.route(ctx, 'GET', '/node/voice/:id', ({ request, response, params }) =>
       nodes.speech.download(params.id!, request, response),
     )

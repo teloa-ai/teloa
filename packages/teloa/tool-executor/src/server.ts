@@ -1,6 +1,11 @@
 import { parseArgs } from 'node:util'
 import { isAbsolute } from 'node:path'
-import { localSkillReceipt, publicIdentity, teamSkillHostPin } from '@teloa/protocol/node'
+import {
+  localSkillReceipt,
+  publicIdentity,
+  teamSkillHostPin,
+  type SkillHostStatus,
+} from '@teloa/protocol/node'
 import { SkillReceiptStore } from './skill-receipts.ts'
 import { listenForSkillReceipts } from './receipt-listener.ts'
 import { listenForSkillRuns } from './run-listener.ts'
@@ -36,13 +41,24 @@ if (positionals[0] === 'identity' && !values['socket-dir']) {
     contents.push(chunk)
   }
   const pin = teamSkillHostPin.parse(JSON.parse(Buffer.concat(contents).toString('utf8')))
-  const listener = await listenForSkillReceipts(values.state, values['socket-dir'], pin)
   const stop = new AbortController()
   const interrupt = () => stop.abort()
   process.once('SIGINT', interrupt)
   process.once('SIGTERM', interrupt)
   let scripts: Awaited<ReturnType<typeof listenForSkillRuns>> | undefined
   let driver: ReturnType<typeof createContainerExecutor> | undefined
+  let isolationCheckedAt: string | undefined
+  const readStatus = async (signal: AbortSignal): Promise<SkillHostStatus> => {
+    if (!runs) return { mode: 'receipts-only' }
+    if (!scripts || !driver || !isolationCheckedAt) return { mode: 'isolation-unavailable' }
+    try {
+      await driver.inspectRuntime(AbortSignal.any([signal, stop.signal]))
+      return { mode: 'scripts', isolationCheckedAt }
+    } catch {
+      return { mode: 'isolation-unavailable' }
+    }
+  }
+  const listener = await listenForSkillReceipts(values.state, values['socket-dir'], pin, readStatus)
   try {
     if (runs) {
       const socketPath = values['docker-socket'] ?? '/var/run/docker.sock'
@@ -53,6 +69,7 @@ if (positionals[0] === 'identity' && !values['socket-dir']) {
         installationId: pin.binding.platformId,
       }
       await checkToolIsolation(options, stop.signal)
+      isolationCheckedAt = new Date().toISOString()
       driver = createContainerExecutor(options)
       scripts = await listenForSkillRuns(values.state, values['socket-dir'], pin, driver)
     }

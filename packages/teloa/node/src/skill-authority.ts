@@ -7,6 +7,10 @@ import {
   canonicalJson,
   checkRequestProof,
   employeeScriptListPath,
+  employeeScriptProtocolVersion,
+  skillHostStatusProtocolVersion,
+  ControlError,
+  type ControlFrame,
   employeeScriptToolCall,
   localSkillRun,
   encodeControl,
@@ -29,7 +33,7 @@ import {
   type SkillRunRequest,
 } from '@teloa/protocol/node'
 import type { NodeTransfers } from './transfers.ts'
-import { readHostSkillReceipt } from './host-skill-receipt.ts'
+import { readHostSkillReceipt, readHostStatus } from './host-skill-receipt.ts'
 import { runOnSkillHost } from './host-skill-run.ts'
 
 const unavailable = () => Error('Team skill authorization unavailable')
@@ -53,6 +57,7 @@ function invocationId(executionId: string, key: string) {
 export class NodeSkillAuthority {
   private socket: WebSocket | undefined
   private directoryEnabled = false
+  private canInspectHost = false
   private readonly pending = new Map<string, (reply?: SkillAuthorityReply) => void>()
   constructor(
     private readonly identity: KeyObject,
@@ -98,10 +103,24 @@ export class NodeSkillAuthority {
     await this.recordReceipt(signed, result.body, result.proof, signal)
     return result
   }
-  attach(socket?: WebSocket, directory = false) {
+  attach(socket?: WebSocket, version = 1) {
     for (const settle of this.pending.values()) settle()
     this.socket = socket
-    this.directoryEnabled = !!socket && directory
+    this.directoryEnabled = !!socket && version >= employeeScriptProtocolVersion
+    this.canInspectHost = !!socket && version >= skillHostStatusProtocolVersion
+  }
+  async observeHost(frame: Extract<ControlFrame, { type: 'skillHostQuery' }>) {
+    const socket = this.socket
+    if (!socket || !this.canInspectHost) throw new ControlError('skill_host_status_not_negotiated')
+    const unavailable = { error: 'team_skill_host_unavailable' as const }
+    const result =
+      this.receiptDirectory && frame.query.id === frame.id
+        ? await readHostStatus(this.receiptDirectory, this.pairing, frame.query).catch(
+            () => unavailable,
+          )
+        : unavailable
+    if (this.socket === socket && socket.readyState === WebSocket.OPEN)
+      socket.send(encodeControl({ type: 'skillHostStatus', id: frame.id, result }))
   }
   async list(command: ExecutionCommand, after: EmployeeScriptQuery['after'], signal: AbortSignal) {
     if (

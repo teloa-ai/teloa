@@ -34,14 +34,13 @@ export class NodeReadRequests<Query, Result extends object> {
   supported(socket: WebSocket | undefined) {
     return !!socket && this.connections.has(socket)
   }
-  request(socket: WebSocket | undefined, query: Query) {
+  request(socket: WebSocket | undefined, query: Query, id: string = randomUUID()) {
     if (!socket || socket.readyState !== WebSocket.OPEN) throw new HttpError(503, 'node_offline')
     const pending = this.connections.get(socket)
     if (!pending) throw new HttpError(409, this.errors.unsupported)
     if (pending.size >= 8 || socket.bufferedAmount > 8 * controlLimit)
       throw new HttpError(429, this.errors.busy)
-    const id = randomUUID(),
-      frame = encodeControl(this.frame(id, query))
+    const frame = encodeControl(this.frame(id, query))
     return new Promise<Result>((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id)

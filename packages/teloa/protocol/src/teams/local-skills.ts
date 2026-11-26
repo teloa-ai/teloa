@@ -96,6 +96,16 @@ export interface SkillProgramDecision {
   revision: number
   granted: boolean
 }
+export const teamSkillHostObservation = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('scripts'), isolationCheckedAt: z.iso.datetime() }),
+  z.strictObject({ mode: z.literal('receipts-only') }),
+  z.strictObject({ mode: z.literal('isolation-unavailable') }),
+])
+export const teamSkillHostStatus = z.strictObject({
+  observedAt: z.iso.datetime(),
+  observation: teamSkillHostObservation,
+})
+export type TeamSkillHostStatus = z.infer<typeof teamSkillHostStatus>
 export interface TeamSkillProgram {
   teamId: string
   teamName: string

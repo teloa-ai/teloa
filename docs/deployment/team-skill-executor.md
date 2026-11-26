@@ -45,7 +45,7 @@ pnpm community:skill-executor serve-receipts \
 
 进程输出 `{"ready":true}` 后，将套接字目录以只读方式挂载到团队容器，并把 `TELOA_TEAM_SKILL_RECEIPT_DIRECTORY` 设为容器内的挂载路径。目录归部署者所有，团队 Node 的系统账号需能访问其中的 `receipts.sock`。执行器私有状态目录保存在宿主上。两个目录各自独立。
 
-查询进程以只读方式打开已有回执库。每次查询都向原平台核对本次员工授权。它只返回已记录的状态和结果，Node 校验签名后经原配对连接交回摘要。工作台中的脚本可用状态还需要实际隔离能力验证。[跨进程回执实测](../../openspec/changes/integrate-community-backend/verification/team-executor-receipts.md)
+查询进程以只读方式打开已有回执库。每次领取脚本回执都向原平台核对本次员工授权。Node 校验签名后经原配对连接交回摘要。[跨进程回执实测](../../openspec/changes/integrate-community-backend/verification/team-executor-receipts.md)
 
 ## 在已登记主机上运行团队脚本
 
@@ -62,5 +62,11 @@ pnpm community:skill-executor serve-scripts \
 一次调用绑定一份程序、脚本和输入摘要。Node 转交宿主生成的查验请求，在原配对连接取得平台签名，再向宿主提交固定版 ZIP。主机目前可以执行独立计算。声明了应用操作的脚本还需对应的应用调用接口。已有结果可在 `serve-receipts` 下找回。[独立进程运行与回执恢复](../../openspec/changes/integrate-community-backend/verification/team-executor-receipts.md#通过同机执行器运行已授权的计算)
 
 ## 在员工任务中使用
+
+### 从工作台核对执行器
+
+本人在团队技能页展开固定版本，点「核对执行器」。平台沿团队 Node 当前的配对连接向已登记的执行器查询。只启动 `serve-receipts` 时显示「只提供回执查询」。使用 `serve-scripts` 时，执行器重新读取 Docker 的资源限制能力和固定镜像状态，成功后返回启动时隔离实测的时间。页面分别列出本次核对和隔离实测的时间。Docker 或镜像检查失败时会说明执行器已响应、隔离条件尚待核实。Node 离线或执行器未响应时可在恢复后重新核对。[协议版本](../architecture/foundation/a2-teloa-node/node-protocol.md#身份与消息)
+
+### 给员工授权
 
 本人在团队技能页核验原件、允许该版本运行，再到员工工具设置中勾选要交给该员工的脚本。交办一项任务后，员工可从当前授权清单选择独立计算。假如这时撤销权限，员工已经打开的任务也会在下次调用时收到拒绝。重新授权后，需要从清单重新取得当前版本和授权。只启动回执查询进程时，新交办的普通任务仍可提交报告。[员工任务实测](../../openspec/changes/integrate-community-backend/verification/team-executor-receipts.md#从员工的项目任务运行脚本)
