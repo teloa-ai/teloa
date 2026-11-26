@@ -1,0 +1,38 @@
+import { useState } from 'react'
+import { ContextDrawer } from '../ContextDrawer.tsx'
+import { useI18n } from '../i18n/provider.tsx'
+import { MemoryPanel } from '../memory/MemoryPanel.tsx'
+import type { DirectoryOwner } from '../work/directory-data.ts'
+import css from './ProjectPersonalPreferences.module.css'
+
+/** The project opens the owner's preferences on request. This drawer belongs to the owner across projects. */
+export function ProjectPersonalPreferences({
+  owner,
+  onSessionRefresh,
+}: {
+  owner: DirectoryOwner
+  onSessionRefresh: () => void
+}) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        {t('project.preferences.manage')}
+      </button>
+      {open && (
+        <ContextDrawer title={t('memory.private')} close={() => setOpen(false)}>
+          <div className={css.panel}>
+            <p className={css.hint}>{t('ownerProfile.private')}</p>
+            <MemoryPanel
+              owner={owner}
+              onSessionRefresh={onSessionRefresh}
+              scope={{ kind: 'private' }}
+              inPreferencesDrawer
+            />
+          </div>
+        </ContextDrawer>
+      )}
+    </>
+  )
+}

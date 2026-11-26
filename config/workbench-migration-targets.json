@@ -161,6 +161,7 @@
   "T02": [
     "projects/ProjectsPage.tsx",
     "projects/ProjectBackgroundPanel.tsx",
+    "projects/ProjectPersonalPreferences.tsx",
     "projects/ProjectRules.tsx",
     "memory/MemoryEntry.tsx",
     "memory/MemoryPanel.tsx",

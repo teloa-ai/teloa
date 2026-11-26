@@ -12,7 +12,7 @@
 - [T06 员工资料与生命周期](../../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t06)。核对当前员工的待交接工作，暂停、恢复和退役后按原身份读取历史。 [工作及交接](../employee-responsibilities.md) · [退役及原回执](../employee-retirement.md) · [原桌面](../skeleton-screens/original-employee-responsibilities-desktop.png) · [新桌面](../skeleton-screens/current-employee-responsibilities-desktop.png) · [原窄屏](../skeleton-screens/original-employee-responsibilities-narrow.png) · [新窄屏](../skeleton-screens/current-employee-responsibilities-narrow.png)
 - [T07 团队配置与恢复](../../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t07)。归档只让已有工作收尾，恢复后按原来源补数据，补派历史工作由本人选择。清理影响按当前团队核对，归档与恢复可找回原回执。永久清除仍待确认。 [清理预览及原画面对照](../archived-team-impact.md) · [归档和恢复时点](../../../../../tests/community/team-archive.test.mjs) · [团队本地配置](../../../../../tests/community/team-presentations.test.mjs) · [历史回执和团队当前状态](../../../integrate-community-backend/verification/team-lifecycle-receipts.md) · [配置历史、采用回执与逐项比较](../team-configuration-history.md) · [协调员工和原保存回执](../team-coordinator.md) · [通用团队的名册与台账](../general-team-context.md) · [原桌面](../skeleton-screens/original-team-configuration-desktop.png) · [新桌面](../skeleton-screens/current-team-configuration-desktop.png) · [原窄屏](../skeleton-screens/original-team-configuration-narrow.png) · [新窄屏](../skeleton-screens/current-team-configuration-narrow.png)
 
-T07 恢复确认中的[接单条件预览](../team-resume-preview.md)可在检查后打开原资源，或返回配置历史。
+T02 从项目详情打开[本人偏好](../project-context-memory.md#从项目里管理本人的偏好)后可返回原项目。T07 恢复确认中的[接单条件预览](../team-resume-preview.md)可在检查后打开原资源，或返回配置历史。
 
 ## 业务
 

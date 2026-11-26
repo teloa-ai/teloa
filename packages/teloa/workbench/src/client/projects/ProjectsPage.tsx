@@ -20,6 +20,7 @@ import { setWorkbenchHash } from '../route-query.ts'
 import { MemoryPanel } from '../memory/MemoryPanel.tsx'
 import { ProjectMaterials } from './ProjectMaterials.tsx'
 import { ProjectBackgroundPanel } from './ProjectBackgroundPanel.tsx'
+import { ProjectPersonalPreferences } from './ProjectPersonalPreferences.tsx'
 import { ProjectTasks } from './ProjectTasks.tsx'
 import { ProjectEditor } from './ProjectEditor.tsx'
 import { ProjectCard } from './ProjectCard.tsx'
@@ -118,6 +119,7 @@ export default function ProjectsPage({
                 readers={project.members.filter((m) => m.status === 'active')}
                 archived={project.state === 'archived'}
               />
+              <ProjectPersonalPreferences owner={owner} onSessionRefresh={onSessionRefresh} />
             </ProjectBackgroundPanel>
             {project.state === 'archived' ? (
               <button

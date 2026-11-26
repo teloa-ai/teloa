@@ -1,5 +1,18 @@
 export const PROJECT_WORKSPACE_MESSAGE_ROWS = [
   [
+    'project.preferences.manage',
+    '管理个人偏好',
+    '管理個人偏好',
+    'Manage personal preferences',
+    '個人設定を管理',
+    '개인 선호 설정 관리',
+    'Quản lý tùy chọn cá nhân',
+    'Gestionar preferencias personales',
+    'Gérer les préférences personnelles',
+    'Persönliche Präferenzen verwalten',
+    'Gerenciar preferências pessoais',
+  ],
+  [
     'project.memory.share',
     '分享',
     '分享',

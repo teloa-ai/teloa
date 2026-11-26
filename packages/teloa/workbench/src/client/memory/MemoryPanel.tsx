@@ -29,12 +29,14 @@ export function MemoryPanel({
   scope,
   readers = [],
   archived = false,
+  inPreferencesDrawer = false,
 }: {
   owner: DirectoryOwner
   onSessionRefresh: () => void
   scope: MemoryScope
   readers?: MemoryReader[]
   archived?: boolean
+  inPreferencesDrawer?: boolean
 }) {
   const { t } = useI18n(),
     { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
@@ -107,7 +109,7 @@ export function MemoryPanel({
       className={scope.kind === 'project' ? projectCss.contextSection : undefined}
     >
       <header>
-        <h3>{title}</h3>
+        {!inPreferencesDrawer && <h3>{title}</h3>}
         {!archived && (
           <button
             type="button"
@@ -115,6 +117,11 @@ export function MemoryPanel({
             onClick={addMemory}
           >
             {t('memory.add')}
+          </button>
+        )}
+        {inPreferencesDrawer && (
+          <button type="button" onClick={refresh}>
+            {t('project.refresh')}
           </button>
         )}
       </header>
@@ -141,7 +148,11 @@ export function MemoryPanel({
             : job.error || '…'}
         </p>
       )}
-      {(scope.kind !== 'project' || !!q || !!list.data?.items.length || pages.length > 1) && (
+      {(!!q ||
+        pages.length > 1 ||
+        (inPreferencesDrawer
+          ? !!list.data?.next
+          : scope.kind !== 'project' || !!list.data?.items.length)) && (
         <input
           type="search"
           aria-label={t('memory.search')}

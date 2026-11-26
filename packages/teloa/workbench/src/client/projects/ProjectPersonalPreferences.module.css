@@ -1,0 +1,65 @@
+/* From the project runtime preferences drawer in the original workbench. */
+.panel {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 24px;
+  color: var(--teloa-text);
+  font-size: var(--teloa-font-control);
+  line-height: var(--teloa-leading-body);
+}
+.panel,
+.panel > section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.hint {
+  margin: 0;
+  color: var(--teloa-muted);
+  font-size: var(--teloa-font-caption);
+}
+.panel > section > header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.panel > section > article {
+  margin: 0;
+  padding: 14px 0;
+  border: 0;
+  border-bottom: 1px solid var(--teloa-border);
+  border-radius: 0;
+  background: var(--teloa-surface);
+  overflow-wrap: anywhere;
+}
+.panel > section > article > header > strong {
+  font-weight: var(--teloa-weight-medium);
+}
+.panel > section > article > p {
+  margin: 8px 0;
+  white-space: pre-wrap;
+}
+.panel > section > header > button,
+.panel > section > article > button {
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid var(--teloa-border);
+  border-radius: 7px;
+  background: var(--teloa-surface);
+  color: var(--teloa-text);
+  font: inherit;
+  cursor: pointer;
+}
+.panel > section > article > button {
+  margin: 0 8px 4px 0;
+}
+.panel > section > header > button:hover,
+.panel > section > article > button:hover {
+  background: var(--teloa-subtle);
+}
+@media (max-width: 600px) {
+  .panel > section > header > button,
+  .panel > section > article > button {
+    min-height: 44px;
+  }
+}
