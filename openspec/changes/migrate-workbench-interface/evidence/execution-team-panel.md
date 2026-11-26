@@ -14,3 +14,5 @@
 独立组件测试还在打开后撤回成员详情入口，清除当前执行可见资料，再切到另一次执行。被撤回的入口立即禁用，旧任务清除，打开新面板只显示新执行的成员。测试核对了点击所用的公开详情引用，浏览器网络和 WebSocket 请求数均为零。[Firefox 操作](../../../../tests/community/agent-team-panel.test.mjs) · [合成输入](../../../../tests/community/optional-settings/agent-team-fixture.tsx)
 
 联合运行智能体团队、轨迹和右侧面板三份用例，9/9 通过，耗时 37.1 秒，跳过和取消均为 0。工作台类型检查和正式构建通过。
+
+2026-11-26，本人确认继续交办回到原主聊。正式页面还需用实际执行中的队友验证。[已定范围](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md#本次执行的临时队友)

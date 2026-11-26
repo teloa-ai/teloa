@@ -33,7 +33,7 @@
 
 ### 团队协调员工与交办表单
 
-2026-11-25，T07 的业务负责人设置和团队名册继续沿用同一位协调员工。旧页面提示协调员工也是新工作的默认经办人。已请项目负责人确认，在已有来源、已指定团队、仍须本人选择员工的交办表单里是否预选在岗协调员工。计划或项目已经明确的经办人沿用原规则。[T07 来源和契约](../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t07)
+2026-11-25，T07 的业务负责人设置和团队名册继续沿用同一位协调员工。旧页面提示协调员工也是新工作的默认经办人。2026-11-26，项目负责人确认「预选协调员工，本人确认后才交办」。详见[交办表单](../../../docs/architecture/modules/c1-workspaces-and-teams.md#手动交办时的协调员工)。计划或项目已经明确的经办人沿用原规则。[T07 来源和契约](../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t07)
 
 ### 团队名称表单
 
@@ -75,3 +75,13 @@
 2026-11-25，S09 的独立网页识别服务按项目负责人当日决定启用 MiniMax 选项。原识别厂商选择、显式保存和凭据入口接平台，网页录音仍由用户主动开始。[确认范围](../integrate-community-backend/design.md#网页录音可选-minimax)
 
 2026-11-25，项目负责人已确认 S04 的登录和续期由平台完成。页面沿用原授权方式、回调地址和调用身份控件，接入范围与确认原文见[后端决定](../integrate-community-backend/design.md#r07-团队应用的-oauth-登录)。[S04 页面范围](../../../docs/architecture/entrypoints/workbench-migration/settings.md#s04)
+
+## 2026-11-26 交互和数据归属确认
+
+项目负责人在本轮逐项选择了以下范围。
+
+- W07「首版只用已有额度，批次上限控件暂不启用」。[补办额度](../../../docs/architecture/core/b5-events/data-backfill.md#选中多条历史事项时的额度)
+- S05「按环境保存为本人收藏」。[目录归属](../../../docs/architecture/entrypoints/d1-conversation-environment.md#按环境收藏工作目录)
+- S03「创造模式仅限本人助手」。该决定取代产品 5.4 旧举例。[使用者与授权](../../../docs/architecture/foundation/a1-extension-compatibility.md#保留什么)
+- C03「保留原面板，查看本次执行中可见的队友、状态和任务，继续交办回到主聊」。[队友面板](../../../docs/architecture/entrypoints/workbench-migration/conversations.md#本次执行的临时队友)
+- S06 和项目记忆的读取边界见[同期后端决定](../integrate-community-backend/design.md#2026-11-26-令牌与记忆的范围)。

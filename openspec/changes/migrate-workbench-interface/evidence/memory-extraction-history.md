@@ -17,3 +17,5 @@
 | 个人时区设为加德满都，查询当地首日零时过 15 分的回执；另查八天前的回执 | 当地首日的记录可见，八天前的记录移出窗口。13 个同名项目翻页后各有独立的主体编号。匿名和员工视角分别得到 401 和 403。 |
 
 联跑 `memory-extraction-history.test.mjs`、`auxiliary-browser.test.mjs` 和 `auxiliary-evidence.test.mjs`，4/4 通过，耗时 68 秒。原版生成时刻控制的是每日小结计划。现有页面展示本人指定来源和已验收员工报告的提炼；是否再按日读取未选中的私聊，等待用户决定。[日历与撤权验收](../../../../tests/community/memory-extraction-history.test.mjs) · [从私人消息提炼](../../../../tests/community/auxiliary-browser.test.mjs)
+
+2026-11-26，本人确认可显式开启每日整理并选择私人对话，范围控制和定时调用需要独立验收。[正式规则](../../../../docs/architecture/core/b4-context/memory-sources.md#按日整理本人的私人对话)

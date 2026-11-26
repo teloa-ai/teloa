@@ -17,3 +17,7 @@
 原权限预设、浏览器/电脑操作和完整插件面板在[条件入口](settings.md)登记。DSH 的 Agent 对话、工具卡和工作台聊天可见记录使用平台的执行关联。原生会话文件只在 Node 上供执行接续。
 
 C01 的目录、逐条定位、任务来源及员工对话已接入平台。[员工与项目入口联验](../../../../openspec/changes/integrate-community-backend/verification/employee-dialogues.md) · [目录验收与待迁入口](../../../../openspec/changes/migrate-workbench-interface/evidence/conversation-directory.md)
+
+## 本次执行的临时队友
+
+C03 的「智能体团队」面板沿用原标题栏入口。面板按本次执行展示获准查看的临时队友、状态和任务。继续交办时回到原主聊，由同一次对话接收办理要求。业务团队名册、员工私聊和其他执行分别按各自对象读取。

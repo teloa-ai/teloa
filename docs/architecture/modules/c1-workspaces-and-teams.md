@@ -31,3 +31,7 @@
 任务开始时按团队归属绑定实际目标。平台按主体检查业务权限，同团队员工在获准的共享环境内可访问该环境系统权限允许的文件、会话和凭据。[默认分配](../foundation/a2-teloa-node/default-environments.md) · [任务绑定](../foundation/a2-teloa-node/execution-and-data.md#团队员工与任务node-d04) · [同团队共享](../foundation/a2-teloa-node/alignment-review.md#同团队共享环境node-d11)
 
 新实现统一使用 `team`。工作空间和团队的表结构随模块实施设计，按 A6、A7 清理旧 `scope`、`space`、`industry` 命名和接线，旧数据不迁入新模型。[A6 工程规范](../foundation/a6-project-structure-and-ai-development.md) · [A7 重构边界](../foundation/a7-reconstruction-boundary.md)
+
+## 手动交办时的协调员工
+
+已有工作来源并选定接收团队时，交办表单可预选该团队在岗、能接此项工作的协调员工。本人可以改选，确认后才产生交办。已指名的员工或计划、项目已确定的经办人优先。协调员工缺席或不符合条件时，表单留给本人选人。
