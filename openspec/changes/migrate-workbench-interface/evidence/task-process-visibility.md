@@ -30,3 +30,13 @@
 W05 的执行列表和详情使用原工作台的状态标签。批准详情的 `approval` 表示当前的批准决定，`operationState` 来自对应操作的记录。平台尚未发放执行许可时，页面可以同时显示「已批准」和「尚未发出执行许可」。许可发出后显示「执行许可已发出」，收到原目标的有效回执才显示「已核验」。回执摘要不符时，该次执行显示「待核对」，外部效果显示「效果未知」。[公开回执字段](../../../../packages/teloa/protocol/src/workbench/background.ts) · [任务详情](../../../../packages/teloa/workbench/src/client/work/TaskExecutions.tsx)
 
 2026-11-26，Firefox 在窄屏打开合成备注应用的各次操作，分别核对了排队、许可已发出、有效回执和摘要不符四种情形。重新打开待核对的执行后，原应用在该次操作上仍只有一次写入和一次回查。工作目录、助手报告、工具代批和应用操作共 6/6 通过，用时 116.4 秒。补上许可发出前后的断言后，应用操作再次通过，用时 21.4 秒。协议包和平台构建、平台与工作台类型检查、工作台正式构建均通过。[应用回执的浏览器验收](../../../../tests/community/remote-mcp-actions.test.mjs)
+
+## 本次运行配置和收到的附件
+
+基准 `61192a3b` 的 `TaskRunUserMessage` 按原请求编号关联一条任务输入，显示可读目标，保留非文本附件，点「查看本次运行配置」才能展开。新版从任务详情的「执行过程」选择一轮，按任务、执行和原输入消息的编号取数。公开字段来自该轮首次向 Node 发放输入时保存的目标、验收标准和模型名，工作目录和标题来自对应的执行与消息。早期记录缺少的字段留空。[逐轮只读接口](../../../../packages/teloa/platform/src/domains/work-directory/run-configuration.ts) · [工作台折叠控件](../../../../packages/teloa/workbench/src/client/work/TaskRunConfiguration.tsx)
+
+接收团队曾收到的附件还须通过当前读权核对。列表与下载均检查原执行、接收员工和固定交接版本。大段交接正文按同一版内容的字节数和 SHA-256 核对后交付。来源对话里单独保存的私人消息可以从来源入口查看。[共享版本和读权](../../../../packages/teloa/platform/src/domains/handoffs/access.ts) · [交接附件验收](../../../../tests/community/handoff-material.test.mjs)
+
+2026-11-26，在 Firefox 的 390 像素视口内，退回报告并再次执行后，分别展开两轮，标题、目标、模型和原消息编号都对应到当时的记录。团队 Node 下线后，工作台从一次 503 中重读取回原记录，模型仍只收到原有两次工作。另一个团队连续三轮分别收到零、一、三个文件，包含超过 96 KiB 的交接正文。用键盘下载第一份证据，文件名和内容正确，发送方撤回后原链接消失，直接访问也返回 404。早一轮始终查不到后来增补的文件。这两项串行复验 2/2 通过，耗时 44.7 秒。[固定输入与读失败](../../../../tests/community/task-run-configuration.test.mjs) · [交接、下载与撤回](../../../../tests/community/handoff-material.test.mjs)
+
+将这两份测试与助手交付、从对话交办及团队交接一起从空测试库运行，8/8 通过，耗时 124.5 秒。工作台类型检查和正式构建通过。更新后的 66 处原宿主注册中，38 处已接入、14 处部分接入、12 处仅迁源码，另两处属于宿主内部和其他版本。[注册清单](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)

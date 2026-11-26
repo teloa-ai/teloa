@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { recordSource, publishRecords } from './business-fixture.mjs'
 
-export async function sourceReport(ctx, json, a) {
+export async function sourceReport(ctx, json, a, body = '以这个版本作复核。') {
   const root = '/api/teams/' + a.id,
     source = await recordSource(json, a, '合成读数')
   const [fact] = await publishRecords(ctx, json, a, source, [
@@ -40,7 +40,7 @@ export async function sourceReport(ctx, json, a) {
     expectedVersion: 0,
     report: {
       title: '原报告',
-      body: '以这个版本作复核。',
+      body,
       basis: { factId: fact.id, recordVersionId: fact.recordVersionId },
       gaps: [],
       evidence: [main, privateFile],

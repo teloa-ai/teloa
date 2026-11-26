@@ -275,6 +275,7 @@ export class TeamWorkRuns {
         throw new HttpError(409, 'turn_capability_changed')
       const {
         prompt,
+        publicBrief,
         skillResources,
         waitFor,
         handoffFiles,
@@ -366,7 +367,11 @@ export class TeamWorkRuns {
           )
         : await seal()
       await client.query(
-        "UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7,material_tools=$8,material_edit=$9,skill_resources=$10,record_entry_grants=$11,record_change_grants=$12,project_membership_id=CASE WHEN issued_at IS NULL THEN $13 ELSE project_membership_id END WHERE id=$1",
+        `UPDATE work_turns SET status='running',issued_at=COALESCE(issued_at,clock_timestamp()),claim_digest=$2,input_digest=$3,
+          wait_gaps=$4,material_handoff=$5,material_edition=$6,delegation_rules=$7,material_tools=$8,material_edit=$9,
+          skill_resources=$10,record_entry_grants=$11,record_change_grants=$12,
+          project_membership_id=CASE WHEN issued_at IS NULL THEN $13 ELSE project_membership_id END,
+          public_settings=CASE WHEN issued_at IS NULL THEN $14 ELSE public_settings END WHERE id=$1`,
         [
           id,
           digest,
@@ -381,6 +386,7 @@ export class TeamWorkRuns {
           recordGrants.length ? recordGrants : null,
           changeGrants.length ? changeGrants : null,
           projectMembership,
+          { ...publicBrief, model: model?.model ?? null },
         ],
       )
       if (!row.issued_at && handoffFiles.length)

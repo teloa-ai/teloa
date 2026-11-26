@@ -32,6 +32,7 @@
     "work/TaskControls.tsx",
     "work/TaskSkillFacts.tsx",
     "work/TaskExecutions.tsx",
+    "work/TaskRunConfiguration.tsx",
     "conversation/agent-team/ExecutionTeamEntry.tsx",
     "work/handoffs/CrossTeamHandoffs.tsx",
     "work/TaskCompletion.tsx"
@@ -61,6 +62,7 @@
     "conversation/directory/FolderControls.tsx"
   ],
   "C02": [
+    "work/TaskRunConfiguration.tsx",
     "conversation/BindingStatus.tsx",
     "about/TeloaFeedback.tsx",
     "conversation/commands/use-composer-commands.tsx",
@@ -80,6 +82,7 @@
     "ConversationWelcome.tsx"
   ],
   "C03": [
+    "work/TaskRunConfiguration.tsx",
     { "sourceOnly": "conversation/references/EmployeeMentionReplyLabel.tsx" },
     { "sourceOnly": "conversation/inspection/CapabilitiesToolCard.tsx" },
     { "sourceOnly": "conversation/inspection/ReviewedDeliveryCard.tsx" },

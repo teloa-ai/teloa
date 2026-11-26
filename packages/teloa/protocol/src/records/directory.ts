@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { PlanOccurrence, ReviewMethod } from './assignments.ts'
+import { handoffFileReference } from './handoffs.ts'
 
 export const directoryStates = [
   'pending',
@@ -146,6 +147,23 @@ export interface TaskExecutionRow {
   approvalId: string | null
   waitingForEvidence: { reason: string; gaps: { id: string; title: string }[] } | null
 }
+/** Owner-visible fields from one task turn, kept apart from the full input sent to its Node. */
+export const taskRunConfiguration = z.strictObject({
+  executionId: z.uuid(),
+  messageId: z.uuid(),
+  title: z.string(),
+  directory: z.string().nullable(),
+  issuedAt: z.iso.datetime().nullable(),
+  files: z.array(handoffFileReference),
+  settings: z
+    .strictObject({
+      goal: z.string().nullable(),
+      criteria: z.string().nullable(),
+      model: z.string().nullable(),
+    })
+    .nullable(),
+})
+export type TaskRunConfiguration = z.infer<typeof taskRunConfiguration>
 export interface PlanInputRow {
   factId: string
   recordId: string

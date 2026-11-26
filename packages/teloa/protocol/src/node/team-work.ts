@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { moneyAmount } from '../records/metering.ts'
-import { employeeHandoffRequest } from '../records/handoffs.ts'
+import { employeeHandoffRequest, handoffFileReference } from '../records/handoffs.ts'
 import { workReport } from '../records/delivery.ts'
 import { proposedAction } from '../records/actions.ts'
 import { secretSource } from '../teams/bindings.ts'
@@ -11,14 +11,7 @@ export const employeeHandoffCapability = 'employee-handoff-v1'
 export const handoffFilesCapability = 'handoff-files-v1'
 export const handoffMaterialCapability = 'handoff-material-request-v1'
 const id = z.uuid()
-export const handoffFile = z.strictObject({
-  id,
-  editionId: id,
-  kind: z.enum(['evidence', 'material']),
-  title: z.string().max(512),
-  digest: z.string().regex(/^[a-f0-9]{64}$/),
-  bytes: z.int().nonnegative(),
-})
+export const handoffFile = handoffFileReference
 export type HandoffDownload = z.infer<typeof handoffFile>
 export const runtimeModel = z.strictObject({
   provider: z.enum(['dsh-default', 'openai-compatible']),

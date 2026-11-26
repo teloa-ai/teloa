@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { realpath } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { teamTurnWorker } from './background/team-turn-worker.mjs'
+import { until } from './compose-project.mjs'
+import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+
+test(
+  'the original task input and issued settings stay with each run after a revision and an offline read retry',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const issued = []
+    const staff = await f.staff('交付小组', {
+      driver: async (turn) => {
+        const raw = turn.text.split('\nWork context: ')[1]
+        if (!raw) return '私人消息'
+        const input = JSON.parse(raw)
+        issued.push({ input, model: turn.model.name })
+        return JSON.stringify({
+          action: 'submit',
+          report: {
+            title: '核对记录',
+            body: '两个编号均已核对。',
+            basis: input.source.basis,
+            evidence: [],
+            gaps: [],
+          },
+        })
+      },
+    })
+    const chat = await f.open(staff)
+    const source = (await f.send(chat.id, '仅限对话的私人内容')).reply
+    const route = '/conversations/' + chat.id + '/messages/' + source.id + '/tasks'
+    const first = { title: '第一次编号核对', goal: '查对两个编号', criteria: '列出核对结果' }
+    const { taskId } = await f.json('POST', route, { requestId: randomUUID(), ...first })
+    const taskPath = '/api/work/tasks/' + taskId
+    const delivery = '/api/teams/' + staff.team.id + '/assignments/' + taskId + '/delivery'
+    const worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
+    t.after(() => worker.close())
+    const awaitReport = (version) =>
+      until(
+        () => f.api('GET', delivery + '/versions/' + version).then((r) => (r.ok ? r.json() : null)),
+        Boolean,
+        'employee report v' + version,
+      )
+    const initial = await awaitReport(1)
+    const [{ id: one }] = (await f.json('GET', taskPath + '/executions')).items
+    const url = (id) => taskPath + '/executions/' + id + '/configuration'
+    const original = await f.json('GET', url(one))
+    assert.equal(original.title, first.title)
+    assert.deepEqual(original.settings, {
+      goal: first.goal,
+      criteria: first.criteria,
+      model: staff.model,
+    })
+    assert.equal(issued[0].input.source.goal, original.settings.goal)
+    assert.equal(issued[0].model, original.settings.model)
+    assert.equal(original.directory, await realpath(f.dir))
+    assert.ok(Number.isFinite(Date.parse(original.issuedAt)))
+    assert.deepEqual(Object.keys(original).sort(), [
+      'directory',
+      'executionId',
+      'files',
+      'issuedAt',
+      'messageId',
+      'settings',
+      'title',
+    ])
+    assert.deepEqual(original.files, [])
+    assert.doesNotMatch(
+      JSON.stringify(original),
+      /私人消息|仅限对话|127\.0\.0\.1|ownerInstructions|secret|Work context/,
+    )
+    for (const [path, code] of [
+      [url(one) + '?asEmployee=' + staff.employee.id, 403],
+      [url(randomUUID()), 404],
+      [url(one).replace(taskId, randomUUID()), 404],
+      [url(source.executionId), 404],
+    ])
+      assert.equal((await f.api('GET', path)).status, code)
+    assert.equal((await f.api('GET', url(one), undefined, '')).status, 401)
+    // Simulate a later task title independently of the recorded input message.
+    const nextTitle = '补交两个编号'
+    await f.ctx.database.pool.query('UPDATE work_tasks SET title=$2 WHERE id=$1', [
+      taskId,
+      nextTitle,
+    ])
+    await f.json('POST', delivery + '/commands', {
+      requestId: randomUUID(),
+      action: 'review',
+      decision: 'return',
+      version: 1,
+      reportId: initial.id,
+      reason: '请补上两个编号',
+    })
+    await awaitReport(2)
+    const two = (await f.json('GET', taskPath + '/executions')).items.find((r) => r.id !== one).id
+    const second = await f.json('GET', url(two))
+    assert.equal(second.title, nextTitle)
+    assert.notEqual(second.messageId, original.messageId)
+    assert.deepEqual(await f.json('GET', url(one)), original)
+    await staff.stop()
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    page.setDefaultTimeout(15000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    let checks = 0
+    let offline = true
+    await page.route(f.base + url(one), async (r) => {
+      checks++
+      assert.equal(r.request().method(), 'GET')
+      if (offline)
+        return r.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'temporarily_unavailable' }),
+        })
+      return r.continue()
+    })
+    await page.goto(f.base + '/#tasks?item=' + taskId + '&section=executions', {
+      waitUntil: 'domcontentloaded',
+    })
+    const toggle = (id) => page.locator('[data-execution-id="' + id + '"]')
+    const detail = (id) => page.locator('[data-execution-detail="' + id + '"]')
+    const settings = (id) => detail(id).locator('summary').filter({ hasText: '查看本次运行配置' })
+    assert.equal(checks, 0)
+    await toggle(one).click()
+    const retry = detail(one).getByRole('button', { name: '重试', exact: true })
+    await retry.waitFor()
+    const failedChecks = checks
+    offline = false
+    await retry.click()
+    const old = detail(one).locator('[data-run-input="' + original.messageId + '"]')
+    await old.getByText(first.goal, { exact: true }).waitFor()
+    assert.equal(await old.getByText(first.criteria, { exact: true }).isVisible(), false)
+    await settings(one).press('Enter')
+    await old.getByText(first.title, { exact: true }).waitFor()
+    assert.match(await old.innerText(), /查对两个编号/)
+    assert.ok(checks > failedChecks)
+    await toggle(two).click()
+    assert.equal(await old.count(), 0)
+    assert.equal(await settings(two).evaluate((s) => s.parentElement.open), false)
+    await settings(two).press('Space')
+    const current = detail(two).locator('[data-run-input="' + second.messageId + '"]')
+    await current.getByText(nextTitle, { exact: true }).waitFor()
+    assert.doesNotMatch(await current.innerText(), /第一次编号核对|私人消息/)
+    // Previously issued turns do not gain settings from today's task or model.
+    await f.ctx.database.pool.query(
+      'UPDATE work_turns SET public_settings=NULL WHERE execution_id=$1',
+      [one],
+    )
+    await toggle(one).click()
+    await old.getByText(first.title, { exact: true }).waitFor()
+    await settings(one).press('Enter')
+    assert.equal(await old.getByText(first.criteria, { exact: true }).count(), 0)
+    assert.equal(issued.length, 2)
+  },
+)

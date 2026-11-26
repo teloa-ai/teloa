@@ -16,6 +16,7 @@ import { mountTeamDirectory } from './team-directory.ts'
 import { mountEmployeeActivity } from './employee-activity.ts'
 import { mountConversationPlans } from './conversation-plans.ts'
 import { mountConversationOverview } from './conversation-overview.ts'
+import { taskRunConfigurationPlugin } from './run-configuration.ts'
 import { readWorkHome } from './home.ts'
 
 type Kind = 'tasks' | 'plans'
@@ -122,6 +123,7 @@ export const workDirectoryPlugin = {
     mountConversationOverview(ctx)
     mountConversationPlans(ctx)
     mountEmployeeActivity(ctx)
+    ctx.plugin(taskRunConfigurationPlugin)
     ctx.http.route(
       ctx,
       'GET',

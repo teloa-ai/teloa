@@ -15,6 +15,7 @@ import { ModelUsage } from '../models/ConversationUsage.tsx'
 import { ExecutionTeamEntry } from '../conversation/agent-team/ExecutionTeamEntry.tsx'
 import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
 import { OperationOutcome } from '../conversation/approval/OperationOutcome.tsx'
+import { TaskRunConfiguration } from './TaskRunConfiguration.tsx'
 import css from './TaskPage.module.css'
 
 const executionStates = new Map<string, readonly [MessageKey, StatusPillTone]>([
@@ -71,6 +72,9 @@ function ExecutionDetail({
               : run.reason)}
       </p>
       <p>{run.id}</p>
+      {run.purpose && (
+        <TaskRunConfiguration task={task.id} execution={run.id} revision={revision} />
+      )}
       {run.workflowId && <p>Temporal · {run.workflowId}</p>}
       {run.nodeId && <ExecutionDiagnostics id={run.id} revision={revision} />}
       {run.nodeId && (

@@ -2,6 +2,14 @@ import { z } from 'zod'
 import { evidenceReference } from './delivery.ts'
 import type { BusinessFields } from './facts.ts'
 const id = z.uuid()
+export const handoffFileReference = z.strictObject({
+  id,
+  editionId: id,
+  kind: z.enum(['evidence', 'material']),
+  title: z.string().max(512),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  bytes: z.int().nonnegative(),
+})
 const text = (max: number) =>
   z
     .string()

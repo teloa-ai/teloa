@@ -47,7 +47,13 @@ test(
       secret: { mode: 'none' },
     })
     await binding.peer.stop()
-    const { fact, sourceTask, send, main, privateFile } = await sourceReport(ctx, json, a)
+    const reportBody = '合成材料正文'.repeat(8000)
+    const { fact, sourceTask, send, main, privateFile, submitted } = await sourceReport(
+      ctx,
+      json,
+      a,
+      reportBody,
+    )
     const handoff = await send(sourceTask + '/handoffs', {
       employeeId: b.employees[0].id,
       title: '同一项补证',
@@ -156,7 +162,11 @@ test(
       requestId: randomUUID(),
       expectedRevision: 2,
       reason: '补充核验期间收到第二份',
-      share: { factId: fact.id, evidence: [privateFile] },
+      share: {
+        factId: fact.id,
+        evidence: [privateFile],
+        report: { id: submitted.reportId, version: 1, includeBody: true },
+      },
     }
     const [one, two] = await Promise.all([
       json('POST', path + '/supplements', more),
@@ -169,7 +179,10 @@ test(
       (task) => task.state === 'awaiting-review',
       'report after both files',
     )
-    assert.deepEqual(seen[2], ['准许交接的材料', '原团队的其他材料'])
+    assert.equal(seen[2].length, 3)
+    assert.ok(seen[2].includes('准许交接的材料'))
+    assert.ok(seen[2].includes('原团队的其他材料'))
+    assert.equal(JSON.parse(seen[2].find((text) => text.startsWith('{'))).report.body, reportBody)
     assert.equal(seen.length, 3)
     assert.deepEqual(
       (await json('GET', path)).materials.flatMap((m) => m.files.map((f) => f.id)),
@@ -181,5 +194,52 @@ test(
       remaining.items.map((i) => i.sourceKind),
       ['work-report'],
     )
+    const runs = '/api/work/tasks/' + handoff.childTask + '/executions'
+    const [latest, earlier, first] = (await json('GET', runs)).items
+    const config = (r) => runs + '/' + r.id + '/configuration'
+    const fileRoute = (r, file) =>
+      [config(r), 'files', file.editionId, file.kind, file.id].join('/')
+    assert.deepEqual((await json('GET', config(first))).files, [])
+    assert.deepEqual(
+      (await json('GET', config(earlier))).files.map((r) => r.id),
+      [main.id],
+    )
+    const files = (await json('GET', config(latest))).files
+    assert.equal(files.length, 3)
+    const shared = files.find((r) => r.id === main.id)
+    const archive = files.find((r) => r.kind === 'material')
+    assert.ok(archive.bytes > 96 * 1024)
+    assert.equal((await json('GET', fileRoute(latest, archive))).report.body, reportBody)
+    assert.equal((await api('GET', fileRoute(earlier, archive))).status, 404)
+    await page.goto(base + '/#tasks?item=' + handoff.childTask + '&section=executions')
+    await page.locator('[data-execution-id="' + latest.id + '"]').click()
+    const input = page.locator('[data-run-input]')
+    const attachment = input.getByRole('link', { name: shared.title, exact: true })
+    await attachment.waitFor()
+    assert.equal(await input.locator('details').evaluate((el) => el.open), false)
+    const downloading = page.waitForEvent('download')
+    await attachment.focus()
+    await attachment.press('Enter')
+    const file = await downloading
+    assert.equal(file.suggestedFilename(), shared.title)
+    assert.equal(await readFile(await file.path(), 'utf8'), '准许交接的材料')
+    await send(path + '/changes', {
+      expectedRevision: one.revision,
+      reason: '收回第一份材料',
+      action: { kind: 'withdraw-file', editionId: shared.editionId, evidenceId: shared.id },
+    })
+    await attachment.waitFor({ state: 'detached' })
+    assert.equal((await api('GET', fileRoute(latest, shared))).status, 404)
+    assert.deepEqual((await json('GET', config(earlier))).files, [])
+    assert.ok((await json('GET', config(latest))).files.some((f) => f.id === privateFile.id))
+    const withdrawn = await json('GET', path)
+    await send(path + '/changes', {
+      expectedRevision: withdrawn.handoff.revision,
+      reason: '收回第二次补交',
+      action: { kind: 'withdraw-edition', editionId: archive.editionId },
+    })
+    assert.equal((await api('GET', fileRoute(latest, archive))).status, 404)
+    assert.deepEqual((await json('GET', config(latest))).files, [])
+    assert.equal(seen.length, 3)
   },
 )

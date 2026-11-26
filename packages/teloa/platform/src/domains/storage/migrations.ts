@@ -1127,6 +1127,7 @@ const migrations = [
      ON team_skill_invocations(source_artifact_id,node_id,host_revision,confirmed_at DESC) WHERE confirmed_at IS NOT NULL;`,
   `ALTER TABLE team_application_oauth ADD COLUMN login_hint text
      CHECK (login_hint IS NULL OR (state='login-required' AND login_hint='oauth_short_token_required'));`,
+  `ALTER TABLE work_turns ADD COLUMN public_settings jsonb;`,
 ]
 
 export const businessSchemaVersion = migrations.length

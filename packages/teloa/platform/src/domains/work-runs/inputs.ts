@@ -140,6 +140,7 @@ export async function turnPrompt(
       JSON.stringify(brief)
     return {
       prompt,
+      publicBrief: { goal: brief.goal, criteria: brief.criteria },
       skillResources: [],
       waitFor: null,
       materialRequestFor: null,
@@ -403,6 +404,10 @@ export async function turnPrompt(
     throw new HttpError(422, 'project_required_context_too_large')
   return {
     prompt,
+    publicBrief: {
+      goal: goals[0] ?? task.brief?.goal ?? null,
+      criteria: task.brief?.criteria ?? null,
+    },
     skillResources: skills.map((item) => item.resourceId),
     waitFor,
     materialRequestFor,

@@ -251,6 +251,8 @@ export {
   directoryCursor,
   planActivityQuery,
   workDirectoryQuery,
+  taskRunConfiguration,
+  type TaskRunConfiguration,
   type WorkDirectoryQuery,
   type TaskDirectoryRow,
   type PlanDirectoryRow,

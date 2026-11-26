@@ -21,6 +21,10 @@ const tables = ` FROM work_handoffs h JOIN work_assignments s ON s.task_id=h.sou
   JOIN work_assignments a ON a.task_id=h.child_task JOIN work_tasks t ON t.id=a.task_id JOIN work_briefs b ON b.id=h.id
   JOIN workspaces w ON w.id=h.workspace_id `
 
+function materialBytes({ fields, report }: Pick<HandoffMaterial, 'fields' | 'report'>) {
+  return Buffer.from(canonicalJson({ fields, report }))
+}
+
 export async function event(
   client: PoolClient,
   handoff: string,
@@ -235,7 +239,7 @@ export class HandoffAccess {
     let inlineBytes = 96 * 1024
     const editions = material.map((item) => {
       const contents = { fields: item.fields, report: item.report }
-      const bytes = Buffer.from(canonicalJson(contents))
+      const bytes = materialBytes(contents)
       const inline = bytes.length <= inlineBytes
       if (inline) inlineBytes -= bytes.length
       else
@@ -278,17 +282,54 @@ export class HandoffAccess {
     file: HandoffDownload,
   ) {
     const h = await this.record(client, owner, id)
-    if (file.kind === 'evidence')
-      return this.file(client, owner, h, employee, file.editionId, file.id)
+    if (h.employeeId !== employee) throw new HttpError(404, 'handoff_file_not_visible')
+    if (file.kind === 'evidence') {
+      const current = await this.file(client, owner, h, employee, file.editionId, file.id)
+      if (current.digest !== file.digest || current.bytes !== file.bytes) {
+        current.stream.destroy()
+        throw new HttpError(409, 'handoff_material_changed')
+      }
+      return current
+    }
     const edition = (await this.materials(client, owner, h, employee)).find(
       (e) => e.id === file.editionId && e.id === file.id,
     )
     if (!edition) throw new HttpError(404, 'handoff_edition_not_visible')
-    const bytes = Buffer.from(canonicalJson({ fields: edition.fields, report: edition.report })),
+    const bytes = materialBytes(edition),
       digest = sha256(bytes)
     if (digest !== file.digest || bytes.length !== file.bytes)
       throw new HttpError(409, 'handoff_material_changed')
     return { title: file.title, digest, bytes: bytes.length, stream: Readable.from([bytes]) }
+  }
+  /** Show the files issued on this turn that its recipient could still open today. */
+  async visibleRunFiles(
+    client: PoolClient,
+    owner: TeamScope,
+    id: string,
+    employee: string,
+    issued: HandoffDownload[],
+  ) {
+    let materials: HandoffMaterial[]
+    try {
+      const h = await this.record(client, owner, id)
+      if (h.employeeId !== employee) return []
+      materials = await this.materials(client, owner, h, employee)
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return []
+      throw error
+    }
+    const editions = new Map(materials.map((m) => [m.id, m]))
+    return issued.filter((file) => {
+      const edition = editions.get(file.editionId)
+      if (!edition) return false
+      if (file.kind === 'evidence')
+        return edition.files.some(
+          (f) => f.id === file.id && f.digest === file.digest && f.bytes === file.bytes,
+        )
+      if (file.id !== edition.id) return false
+      const bytes = materialBytes(edition)
+      return file.bytes === bytes.length && file.digest === sha256(bytes)
+    })
   }
   async missing(
     client: PoolClient,
