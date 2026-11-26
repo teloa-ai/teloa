@@ -1,6 +1,47 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
+import { readPageSamples } from '../architecture/workbench-page-samples.mjs'
 import { sourceGraph } from '../architecture/workbench-source-graph.mjs'
+
+test('the screenshot index reads both editions, preserves original-only records and rejects mislabeled pairs', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'teloa-workbench-screens-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const index = join(folder, 'page-acceptance')
+  const screens = join(folder, 'skeleton-screens')
+  mkdirSync(index)
+  mkdirSync(screens)
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kNQAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  for (const name of ['original-wide', 'original-phone', 'wide', 'phone'])
+    writeFileSync(join(screens, name + '.png'), png)
+  const picture = (label, name) => '[' + label + '](../skeleton-screens/' + name + '.png)'
+  const row =
+    '- [W01 sample](index.md) ' +
+    picture('原桌面', 'original-wide') +
+    ' ' +
+    picture('原窄屏', 'original-phone')
+  const record = join(index, 'work.md')
+  writeFileSync(record, row)
+  assert.equal(readPageSamples(index, folder).get('W01').currentScreens, undefined)
+  const currentDesktop = row + ' ' + picture('新桌面', 'wide')
+  writeFileSync(record, currentDesktop)
+  assert.throws(() => readPageSamples(index, folder), /Missing a desktop or narrow/)
+  writeFileSync(record, currentDesktop + ' ' + picture('新窄屏', 'phone'))
+  const page = readPageSamples(index, folder).get('W01')
+  assert.equal(page.originalScreens.desktop.file, 'skeleton-screens/original-wide.png')
+  assert.deepEqual(page.currentScreens.narrow, {
+    file: 'skeleton-screens/phone.png',
+    width: 1,
+    height: 1,
+  })
+  writeFileSync(record, row + ' ' + picture('新桌面', 'original-wide'))
+  assert.throws(() => readPageSamples(index, folder), /Wrong screenshot edition/)
+})
 
 test('the UI inventory distinguishes executable sources, types, conditional slots and unresolved runtime imports', () => {
   const files = new Map(

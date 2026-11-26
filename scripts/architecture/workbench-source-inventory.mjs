@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { sourceGraph, sourceSnapshot } from './workbench-source-graph.mjs'
-import { readOriginalSamples } from './workbench-original-samples.mjs'
+import { readPageSamples } from './workbench-page-samples.mjs'
 import { readHostRegistrations } from './workbench-host-registrations.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -26,7 +26,7 @@ const { values } = parseArgs({
   },
 })
 const targetRows = json('config/workbench-migration-targets.json')
-const samples = values.samples && readOriginalSamples(resolve(values.samples), root)
+const samples = values.samples ? readPageSamples(resolve(values.samples), root) : undefined
 if (samples) assert.deepEqual([...samples.keys()].sort(), Object.keys(targetRows).sort())
 const pinned = json('config/dsh-baseline.json')
 const lock = json('config/dsh-package-versions.json')
@@ -233,7 +233,7 @@ for (const chapter of chapters) {
       primaries,
       targets,
       retainedSources,
-      ...(samples && { originalScreens: samples.get(id) }),
+      ...samples?.get(id),
       families: familyNames,
       outsideHostClosure: primaries.filter((p) => !hostSources.has(p)),
       hostRegistrations: registrations.filter(
@@ -270,7 +270,10 @@ const overview = {
     ]),
   ),
   pages: rows.length,
-  ...(samples && { pagesWithOriginalScreens: samples.size }),
+  ...(samples && {
+    pagesWithOriginalScreens: samples.size,
+    pagesWithCurrentScreens: rows.filter((row) => row.currentScreens).length,
+  }),
   primaryFiles: new Set(rows.flatMap((r) => r.primaries)).size,
   rowsWithTargets: rows.filter((r) => r.targets.length).length,
   rowsWithoutTargets: rows.filter((r) => !r.targets.length).map((r) => r.id),
