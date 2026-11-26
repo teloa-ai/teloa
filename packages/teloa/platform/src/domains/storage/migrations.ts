@@ -1123,6 +1123,8 @@ const migrations = [
    END $$;
    DELETE FROM conversation_model_triggers q USING conversation_messages m WHERE q.message_id=m.id
      AND NOT EXISTS(SELECT 1 FROM directory_conversations d WHERE d.id=m.conversation_id);`,
+  `CREATE INDEX team_skill_receipts_by_installation
+     ON team_skill_invocations(source_artifact_id,node_id,host_revision,confirmed_at DESC) WHERE confirmed_at IS NOT NULL;`,
 ]
 
 export const businessSchemaVersion = migrations.length

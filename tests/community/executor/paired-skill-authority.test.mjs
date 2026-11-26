@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -13,6 +13,7 @@ import {
   canonicalJson,
   filePartBytes,
   localSkillReceipt,
+  publicIdentity,
   sha256,
   verifySkillPermit,
   verifySkillReceipt,
@@ -59,6 +60,11 @@ for (const dialer of ['platform', 'node']) {
       )
       await employee.peer.stop()
       const binding = employee.pairing.binding
+      const hostStatus = async () => (await f.json('GET', adopted.path)).executionHost
+      assert.deepEqual(await hostStatus(), {
+        registration: 'unregistered',
+        lastVerifiedReceiptAt: null,
+      })
       const receiptDirectory = await mkdtemp('/tmp/teloa-receipts-')
       t.after(() => rm(receiptDirectory, { recursive: true, force: true }))
       const finish = Promise.withResolvers()
@@ -132,17 +138,20 @@ for (const dialer of ['platform', 'node']) {
         executorKey: host.publicKey,
         previousRevision: 0,
       })
+      const noReceipt = { registration: 'registered', lastVerifiedReceiptAt: null }
+      assert.deepEqual(await hostStatus(), noReceipt)
       const openReader = () =>
         startReceiptReader(join(f.dir, 'trusted-executor'), receiptDirectory, pin)
       closeReader = await openReader()
       const login = await f.api('POST', '/api/session/login', { password: 'synthetic owner' })
+      const fileHeaders = {
+        'content-type': 'application/octet-stream',
+        cookie: login.headers.get('set-cookie').split(';')[0],
+      }
       const upload = await fetch(f.base + adopted.artifact, {
         method: 'PUT',
         body: archive,
-        headers: {
-          'content-type': 'application/octet-stream',
-          cookie: login.headers.get('set-cookie').split(';')[0],
-        },
+        headers: fileHeaders,
       })
       assert.equal(upload.status, 200)
       await upload.body.cancel()
@@ -328,6 +337,30 @@ for (const dialer of ['platform', 'node']) {
       const original = await fact()
       assert.equal(original.result_digest, sha256(result.result))
       assert.equal(original.receipt_signature, result.proof)
+      const verified = {
+        registration: 'registered',
+        lastVerifiedReceiptAt: original.confirmed_at.toISOString(),
+      }
+      assert.deepEqual(await hostStatus(), verified)
+      if (dialer === 'platform') {
+        const other = await adoptSkillProgram(f, '独立盘点组', digest)
+        const { binding: otherBinding } = await f.json('POST', '/api/nodes', {
+          teamId: other.team,
+          nodeKey: publicIdentity(generateKeyPairSync('ed25519').privateKey),
+        })
+        await registerTeamSkillHost(f.ctx.database, other.team, {
+          nodeId: otherBinding.nodeId,
+          executorKey: host.publicKey,
+          previousRevision: 0,
+        })
+        const prepared = await fetch(f.base + other.artifact, {
+          method: 'PUT',
+          body: archive,
+          headers: fileHeaders,
+        })
+        assert.equal(prepared.status, 200)
+        assert.deepEqual((await prepared.json()).executionHost, noReceipt)
+      }
       await assert.rejects(
         node.skillAuthority.permit(originalCommand, { ...call, inputDigest: sha256('{}') }, signal),
       )
@@ -365,6 +398,7 @@ for (const dialer of ['platform', 'node']) {
       assert.deepEqual(turns, [call.executionId])
       await node.skillAuthority.recordReceipt(permit, result.body, result.proof, signal)
       assert.deepEqual(await fact(), original)
+      assert.deepEqual(await hostStatus(), verified)
       await f.ctx.database.pool.query(
         "UPDATE execution_file_grants SET expires_at=now()-interval '1 hour' WHERE file_id=$1",
         [transfer.id],
@@ -383,6 +417,22 @@ for (const dialer of ['platform', 'node']) {
         false,
       )
       await f.ctx.files.content.verify({ ...transfer, id: stored.source_artifact_id })
+      // Re-registering the same public key still creates a new registration. Its history starts empty.
+      await registerTeamSkillHost(f.ctx.database, adopted.team, {
+        nodeId: binding.nodeId,
+        executorKey: null,
+        previousRevision: pin.revision,
+      })
+      assert.deepEqual(await hostStatus(), {
+        registration: 'unregistered',
+        lastVerifiedReceiptAt: null,
+      })
+      await registerTeamSkillHost(f.ctx.database, adopted.team, {
+        nodeId: binding.nodeId,
+        executorKey: host.publicKey,
+        previousRevision: pin.revision + 1,
+      })
+      assert.deepEqual(await hostStatus(), noReceipt)
     },
   )
 }

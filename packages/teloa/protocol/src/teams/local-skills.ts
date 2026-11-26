@@ -110,6 +110,10 @@ export interface TeamSkillProgram {
   file: { state: 'required' | 'verified' | 'damaged'; bytes: number | null }
   permission: SkillProgramDecision | null
   isolation: 'unverified'
+  executionHost: {
+    registration: 'unpaired' | 'unregistered' | 'registered'
+    lastVerifiedReceiptAt: string | null
+  }
 }
 export interface LocalSkillDetail extends LocalSkillSummary {
   files: LocalSkillFile[]

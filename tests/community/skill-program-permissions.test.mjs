@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { firefox } from 'playwright'
-import { readSkillArchive, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+import {
+  publicIdentity,
+  readSkillArchive,
+  sha256,
+} from '../../packages/teloa/protocol/lib/node/index.js'
+import { registerTeamSkillHost } from '../../packages/teloa/platform/lib/domains/nodes/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { adoptSkillProgram } from './skill-program-team.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -62,6 +67,10 @@ test('fixed program files and owner decisions are scoped to one adoption and rep
   assert.equal(a.initial.file.state, 'required')
   assert.equal(a.initial.permission, null)
   assert.equal(a.initial.isolation, 'unverified')
+  assert.deepEqual(a.initial.executionHost, {
+    registration: 'unpaired',
+    lastVerifiedReceiptAt: null,
+  })
   assert.notEqual(a.resource, b.resource)
   assert.equal((await f.api('GET', a.path, undefined, '')).status, 401)
   assert.equal((await f.api('GET', a.path + '?asEmployee=' + randomUUID())).status, 403)
@@ -253,6 +262,21 @@ test('the owner can inspect actual declared scripts in Firefox before permitting
   await page.goto(f.base + '/#market?extensionDirectory=skills')
   await page.getByRole('button', { name: /文件核对.*数量甲组/ }).click()
   const panel = page.getByRole('dialog', { name: '文件核对' })
+  await panel.getByText('团队环境尚未配对 Node。', { exact: true }).waitFor()
+  const key = () => publicIdentity(generateKeyPairSync('ed25519').privateKey)
+  const { binding } = await f.json('POST', '/api/nodes', { teamId: a.team, nodeKey: key() })
+  const refresh = panel.getByRole('button', { name: '刷新列表', exact: true })
+  await refresh.click()
+  await panel.getByText('团队 Node 已配对，尚未登记执行器。', { exact: true }).waitFor()
+  await registerTeamSkillHost(f.ctx.database, a.team, {
+    nodeId: binding.nodeId,
+    executorKey: key(),
+    previousRevision: 0,
+  })
+  await refresh.click()
+  await panel.getByText('团队 Node 的执行器已登记。', { exact: true }).waitFor()
+  await panel.getByText('尚无已核验的回执', { exact: true }).waitFor()
+  assert.deepEqual((await f.json('GET', b.path)).executionHost, b.initial.executionHost)
   await panel
     .getByLabel('选择程序文件')
     .setInputFiles({ name: 'inventory.zip', mimeType: 'application/zip', buffer: archive })

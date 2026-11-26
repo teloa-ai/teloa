@@ -26,3 +26,11 @@
 ## 刷新期间撤销员工的脚本许可
 
 2026-11-26，用 Firefox 暂停读取程序声明，在已经授权的 `total` 复选框上按下鼠标，等声明返回再松开。修正前，原控件在按下与松开之间换位，导致撤销操作没有发出。修正后，页面先列出已授权脚本，声明返回时补上其他可选项。原控件始终留在指针下，一次松手收到一次成功回执，原授权记录仍可核对。员工授权与固定版程序的五项回归全部通过，耗时 25.7 秒。[Firefox 与真实授权接口](../../../../tests/community/employee-script-grants.test.mjs)
+
+## 公开详情里的团队执行器与历史回执
+
+2026-11-26，Firefox 从真实安装详情先读到团队环境尚未配对。配对并点「刷新列表」，先看到尚未登记执行器；登记后，页面显示尚无已核验的回执。整个过程没有启动技能。许可、员工可用性与实时在线状态均不能从登记推断。[浏览器用例](../../../../tests/community/skill-program-permissions.test.mjs)
+
+在 Node 主连、平台主连两组验收中，平台对同一份版本的实际结果核验签名后，详情返回的时间与数据库首次确认时间相同。重复交回原回执不会刷新时间。另一团队采用相同版本、核验相同原件并登记同一执行器公钥，详情仍为空。撤销后再登记相同公钥，原团队的新登记也从空记录开始。[配对与回执用例](../../../../tests/community/executor/paired-skill-authority.test.mjs)
+
+执行 `pnpm build:community-native` 和工作台 TypeScript 检查。串行运行 `paired-skill-authority`、`employee-script-grants`、`skill-host-registration` 和 `skill-program-permissions` 四个测试文件，8/8 通过，耗时 101.6 秒。此处验证本人查看登记与历史结果，普通员工发起受管脚本的交付仍在 [R07.3](../../integrate-community-backend/tasks.md)。

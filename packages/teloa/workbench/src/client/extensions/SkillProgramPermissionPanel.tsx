@@ -29,7 +29,7 @@ export function SkillProgramPermissionPanel({
   back: string
   changed: () => void
 }) {
-  const { t } = useI18n(),
+  const { t, dateTime } = useI18n(),
     path =
       '/api/teams/' +
       encodeURIComponent(team) +
@@ -186,6 +186,21 @@ export function SkillProgramPermissionPanel({
               )}
             </p>
             <p>{t('program.isolation')}</p>
+            <p>{t('program.host.' + data.executionHost.registration)}</p>
+            {data.executionHost.registration === 'registered' && (
+              <dl>
+                <dt>{t('program.hostReceipt')}</dt>
+                <dd>
+                  {data.executionHost.lastVerifiedReceiptAt ? (
+                    <time dateTime={data.executionHost.lastVerifiedReceiptAt}>
+                      {dateTime(data.executionHost.lastVerifiedReceiptAt)}
+                    </time>
+                  ) : (
+                    t('program.hostNoReceipt')
+                  )}
+                </dd>
+              </dl>
+            )}
             <details open>
               <summary>{t('program.fixedVersion')}</summary>
               <dl>
