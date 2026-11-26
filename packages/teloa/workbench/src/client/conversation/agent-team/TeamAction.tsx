@@ -273,8 +273,7 @@ function ExecutionTeamAction({
   }
 
   const scheduleHoverOpen = (): void => {
-    cancelHoverChange()
-    if (open) return
+    if (open || hoverTimer.current !== undefined) return
     const label = triggerLabelRef.current
     /* v8 ignore next -- the label mounts with the trigger that received the hover. */
     if (label === null) return
@@ -289,7 +288,7 @@ function ExecutionTeamAction({
 
   const scheduleHoverClose = (): void => {
     cancelHoverChange()
-    if (pinnedRef.current) return
+    if (!open || pinnedRef.current) return
     hoverTimer.current = setTimeout(() => {
       hoverTimer.current = undefined
       changeOpen(false)
@@ -321,7 +320,13 @@ function ExecutionTeamAction({
       <button
         type="button"
         ref={triggerRef}
-        onMouseEnter={scheduleHoverOpen}
+        onMouseEnter={() => {
+          if (open) cancelHoverChange()
+        }}
+        onPointerMove={(event) => {
+          // Opening the file rail can move this button under a stationary pointer.
+          if (event.pointerType === 'mouse') scheduleHoverOpen()
+        }}
         className={css.trigger}
         aria-label={t('trigger')}
         aria-haspopup="dialog"

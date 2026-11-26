@@ -477,3 +477,7 @@ node tests/community/example/release.mjs \
 ## 独立检出 `c1159125`
 
 2026-11-26，新的独立工作树执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm test:community`，390/390 通过，失败、取消、跳过和待办均为零，耗时 30 分 13 秒。员工资料页的关键词试搜、跨项目记忆的读权核对和两项语音回归均通过。本次语音用了回环测试浏览器及合成音频。[关键词试搜](../../migrate-workbench-interface/evidence/keyword-index.md) · [项目记忆](../../migrate-workbench-interface/evidence/project-memory-sharing.md)
+
+## 独立检出 `6d06cd16`
+
+2026-11-26，离线冻结安装后执行 `pnpm test:community`。397 项中通过 391 项，失败 6 项，跳过、取消和待办均为零，耗时 30 分 29 秒。员工单聊仍按旧版工具清单断言。其余五项在打开文件栏后被执行小组浮层挡住，分别影响 HTML、图片、Office、PDF 和工作簿。两处修正后的专项结果单独记录。[员工工具与文件栏回归](../../migrate-workbench-interface/evidence/execution-team-panel.md#打开文件浏览器时的悬停)

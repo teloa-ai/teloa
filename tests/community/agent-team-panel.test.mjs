@@ -38,6 +38,17 @@ test(
       const dialog = page.getByRole('dialog', { name: '智能体团队' })
       assert.equal(await trigger.locator('span').last().isVisible(), label === 'desktop')
       if (label === 'desktop') {
+        // A neighbouring panel can move the header under a stationary mouse, producing an enter without a move.
+        await trigger.evaluate((el) =>
+          el.dispatchEvent(
+            new el.ownerDocument.defaultView.MouseEvent('mouseover', {
+              bubbles: true,
+              relatedTarget: el.ownerDocument.body,
+            }),
+          ),
+        )
+        await page.waitForTimeout(220)
+        assert.equal(await dialog.count(), 0)
         await trigger.hover()
         await dialog.waitFor()
         await page.mouse.move(width - 1, height - 1)
