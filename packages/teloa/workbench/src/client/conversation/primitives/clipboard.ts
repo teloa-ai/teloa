@@ -28,19 +28,28 @@ export async function writeClipboard(text: string): Promise<boolean> {
   const exec =
     typeof document.execCommand === 'function' ? document.execCommand.bind(document) : undefined
   if (exec === undefined) return false
+  const previous = document.activeElement
+  // A modal makes the rest of the document inert, including a textarea appended to body.
+  const container = previous?.closest('dialog[open]') ?? document.body
   const el = document.createElement('textarea')
   el.value = text
   el.setAttribute('readonly', '')
+  el.tabIndex = -1
   el.style.position = 'fixed'
   el.style.left = '-9999px'
-  document.body.appendChild(el)
-  el.select()
+  container.appendChild(el)
   try {
+    el.focus({ preventScroll: true })
+    if (document.activeElement !== el) return false
+    el.select()
     return exec('copy')
   } catch {
     return false
   } finally {
+    const restoreFocus = document.activeElement === el
     el.remove()
+    if (restoreFocus && previous instanceof HTMLElement && previous.isConnected)
+      previous.focus({ preventScroll: true })
   }
   /* oxlint-enable typescript/no-deprecated */
 }

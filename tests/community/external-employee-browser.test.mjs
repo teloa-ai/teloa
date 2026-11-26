@@ -94,9 +94,12 @@ test(
       doc.execCommand = (command) => {
         // Check the selected text inside the browser without writing a key to the host clipboard.
         const selected = doc.querySelector('textarea[readonly]')
+        const activeInDialog =
+          selected !== null && doc.activeElement === selected && element.contains(selected)
+        element.dataset.copyTargetActive = String(activeInDialog)
         const matches =
           command === 'copy' &&
-          selected &&
+          activeInDialog &&
           selected.value === element.querySelector('input[type=password]').value &&
           selected.selectionStart === 0 &&
           selected.selectionEnd === selected.value.length
@@ -105,13 +108,21 @@ test(
       }
     })
     const copyKey = drawer.getByRole('button', { name: '复制 API Key', exact: true })
-    await copyKey.click()
+    const copyHasFocus = () => copyKey.evaluate((el) => el.ownerDocument.activeElement === el)
+    await copyKey.press('Enter')
+    assert.equal(
+      await drawer.getAttribute('data-copy-target-active'),
+      'true',
+      'the selected value must be inside the active modal',
+    )
     await drawer.getByRole('status').filter({ hasText: '已复制' }).waitFor()
+    assert.equal(await copyHasFocus(), true, 'keep keyboard focus after an HTTP clipboard write')
     await drawer.evaluate((el) => {
       el.dataset.refuseCopy = 'true'
     })
-    await copyKey.click()
+    await page.keyboard.press('Space')
     await drawer.getByRole('alert').filter({ hasText: '复制失败，请手动选择并保存。' }).waitFor()
+    assert.equal(await copyHasFocus(), true)
     assert.equal(await drawer.getByText('已复制', { exact: true }).count(), 0)
     assert.equal(await drawer.getAttribute('data-copy-calls'), '2')
     assert.equal(await page.locator('textarea[readonly]').count(), 0)

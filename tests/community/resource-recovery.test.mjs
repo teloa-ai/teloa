@@ -114,6 +114,20 @@ test('the original recovery dock restores only text into an empty composer and r
     await summary.press('Enter')
     assert.equal(await page.getByRole('status').count(), 0)
     assert.equal(await draft.inputValue(), original)
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined })
+      globalThis.document.execCommand = (command) => {
+        const input = globalThis.document.activeElement
+        if (command !== 'copy' || !input.matches('textarea[readonly]')) return false
+        globalThis.recoveryWrites.push(input.value.slice(input.selectionStart, input.selectionEnd))
+        return true
+      }
+    })
+    await copy.first().press('Space')
+    await page.getByRole('status').getByText('原请求文字已复制', { exact: false }).waitFor()
+    assert.equal(await copy.first().evaluate((el) => el.ownerDocument.activeElement === el), true)
+    assert.equal(await page.evaluate(() => globalThis.recoveryWrites.at(-1)), original)
+    assert.equal(await page.locator('textarea[readonly]').count(), 0)
     assert.deepEqual(await page.evaluate(() => globalThis.recoveryReview.calls), [
       'older',
       'refresh',
