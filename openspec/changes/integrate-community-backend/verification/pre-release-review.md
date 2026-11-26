@@ -20,6 +20,12 @@
 | CI             | 浏览器分片仍直接运行旧 `packages/client/ui-workbench/tests/`，另有旧客户端检查和原生测试。保留能覆盖同一操作的新用例。迁移来源检查已从固定 Git 对象读取原文件，独立检出仍须能取得该提交。[CI](../../../../.github/workflows/ci.yml) · [原源码的读取方式](../../../../scripts/architecture/workbench-source-graph.mjs) |
 | 文档与迁移证据 | 逐一解析 Markdown 相对链接，`docs/` 下 16 份文件有 58 处目标落在旧包。后端活动变更 1 处，工作台活动变更 37 份文件有 56 处。引用旧图或旧代码作证的地方应保留当时的提交和路径，指引当前使用的地方改连新入口。清理后再对这三个目录做全量链接检查。                                                                       |
 
+### 只检出新包时构建和核对原工作台
+
+2026-11-26，在独立克隆中稀疏检出签署提交 `a5c45f64`。保留仓库根配置、文档和测试，`packages/` 只检出 `teloa/` 下的九个包。Git 中的 18 个旧包清单在工作目录均不存在。使用 Node.js 24.22.1 和 pnpm 11.7.0 执行 `pnpm install --offline --frozen-lockfile`，从本机缓存安装 1271 个依赖，下载为零。`pnpm build:community-native` 成功。
+
+随后执行 `pnpm check:workbench-sources --dsh <固定版 DSH 检出目录> --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens`。核对工具从 Git 读取 `61192a3b` 的原工作台、从固定版 DSH 读取 74 个前端包。53 行都有桌面和窄屏的迁前、迁后样本。66 处原注册中，36 处已接入、18 处部分接入、11 处仅迁源码、1 处为宿主内部。再执行 `node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/workbench-host-registrations.test.mjs`，3/3 通过。R09.3 仍需处理上表所列的根命令、CI 和文档链接。[原注册逐项去向](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)
+
 ## 2026-11-26 已确认事项的交接
 
 以 `7e1af449` 核对当前任务清单，后端已勾选 24/30，工作台已勾选 6/16。九项决定的原文分列于[后端设计](../design.md)和[工作台设计](../../migrate-workbench-interface/design.md)。实际覆盖的操作如下。
