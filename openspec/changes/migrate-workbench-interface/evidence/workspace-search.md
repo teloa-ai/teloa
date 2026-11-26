@@ -14,3 +14,9 @@
 原组件和独立工作台在 Firefox 中搜索同一个虚构协作群。桌面显示全部分类，窄屏选择群。新版通过真实平台和 PostgreSQL 读取群、消息与团队，另用两支独立团队验证归属。原组件的焦点回环测试另行通过。独立工作台的数据库、HTTP 接口和浏览器检查见 [全局搜索用例](../../../../tests/community/workspace-search.test.mjs)。本页覆盖 W01 的搜索操作。六项主导航的归并见[团队目录与侧栏固定项](team-directory.md)。
 
 本轮运行 `pnpm test:workspace-search` 通过 4 项。团队绑定、市场、资料、对话目录和工作台快捷键回归通过 11 项。`pnpm --filter @teloa/workbench typecheck`、`pnpm check:quality` 及 `openspec validate --all --strict` 通过。构建仍报告已有的大分块提醒。
+
+## 核对市场搜索的第二页
+
+冻结提交 `7e1af449` 的整套回归曾在点击市场条目后等不到对应标题；同一提交独立重跑该文件 4/4 通过。原用例只观察列表结束加载和第 18 行的文字，无法从失败日志判断当时打开了哪个版本。[原始运行](../../integrate-community-backend/verification/community-suite-workbench.md#冻结提交-7e1af449)
+
+本轮先等平台返回带有第二页游标的查询，按响应中的条目名称找到选项，并核对实际打开的条目编号、版本和标题。刷新仍打开该版本，后退回到原第 18 行并恢复滚动位置。搜索与可见性四项测试全部通过，耗时 46 秒。[测试](../../../../tests/community/workspace-search.test.mjs)

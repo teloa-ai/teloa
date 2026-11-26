@@ -256,20 +256,35 @@ test(
     const next = dialog.getByRole('button', { name: '下一页' }),
       previous = dialog.getByRole('button', { name: '上一页' })
     await next.waitFor()
+    const secondPage = page.waitForResponse((response) => {
+      const { pathname, searchParams } = new URL(response.url())
+      return (
+        pathname === '/api/work/search' &&
+        searchParams.get('category') === 'resource' &&
+        searchParams.get('q') === '' &&
+        searchParams.has('cursor') &&
+        response.ok()
+      )
+    })
     await next.click()
-    await page.waitForFunction(
-      () =>
-        globalThis.document.querySelector('[role=listbox]')?.getAttribute('aria-busy') === 'false',
-    )
+    const selected = (await (await secondPage).json()).items[17]
+    assert.equal(selected.kind, 'market')
+    const label = selected.title
+    const option = list.getByRole('option').filter({ has: page.getByText(label, { exact: true }) })
+    await option.waitFor()
     assert.equal(await previous.isEnabled(), true)
-    const option = list.getByRole('option').nth(17)
     await option.scrollIntoViewIfNeeded()
-    const label = await option.locator('strong').textContent()
     await option.hover()
     const top = await list.evaluate((el) => el.scrollTop)
     assert.ok(top > 0)
     await option.click()
     await page.waitForURL(/#market\?/)
+    const destination = new URLSearchParams(new URL(page.url()).hash.split('?')[1])
+    assert.equal(
+      destination.get(selected.variant === 'package' ? 'package' : 'publication'),
+      selected.id,
+    )
+    assert.equal(destination.get('version'), selected.version)
     await page.getByRole('heading', { name: label, exact: true }).waitFor()
     const marketURL = page.url()
     await page.reload()
@@ -277,7 +292,7 @@ test(
     await page.mouse.move(0, 0)
     await page.goBack()
     await option.waitFor()
-    assert.equal(await option.locator('strong').textContent(), label)
+    assert.equal(await list.getByRole('option').nth(17).locator('strong').textContent(), label)
     assert.equal(await option.getAttribute('aria-selected'), 'true')
     assert.equal(await list.evaluate((el) => el.scrollTop), top)
     assert.equal(await previous.isEnabled(), true)
