@@ -1294,10 +1294,16 @@ importers:
       '@teloa/protocol':
         specifier: workspace:*
         version: link:../protocol
+      ws:
+        specifier: 8.21.3
+        version: 8.21.3
     devDependencies:
       '@types/node':
         specifier: 24.0.0
         version: 24.0.0
+      '@types/ws':
+        specifier: 8.18.1
+        version: 8.18.1
       typescript:
         specifier: 5.9.3
         version: 5.9.3

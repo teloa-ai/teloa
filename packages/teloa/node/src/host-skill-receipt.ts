@@ -13,9 +13,13 @@ import {
 
 const invalid = () => Error('Team executor receipt unavailable')
 
-async function post(socketPath: string, path: string, data: unknown, signal: AbortSignal) {
-  const bytes = Buffer.from(JSON.stringify(data))
-  if (bytes.length > localSkillReceipt.requestBytes) throw invalid()
+export async function postToSkillHost(
+  socketPath: string,
+  path: string,
+  bytes: Buffer,
+  contentType: string,
+  signal: AbortSignal,
+) {
   const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
     const call = request(
       {
@@ -24,7 +28,7 @@ async function post(socketPath: string, path: string, data: unknown, signal: Abo
         method: 'POST',
         agent: false,
         signal,
-        headers: { 'content-type': 'application/json', 'content-length': bytes.length },
+        headers: { 'content-type': contentType, 'content-length': bytes.length },
       },
       resolve,
     )
@@ -43,6 +47,29 @@ async function post(socketPath: string, path: string, data: unknown, signal: Abo
     parts.push(part)
   }
   return JSON.parse(Buffer.concat(parts, size).toString('utf8')) as unknown
+}
+
+function post(socketPath: string, path: string, data: unknown, signal: AbortSignal) {
+  const bytes = Buffer.from(JSON.stringify(data))
+  if (bytes.length > localSkillReceipt.requestBytes) throw invalid()
+  return postToSkillHost(socketPath, path, bytes, 'application/json', signal)
+}
+
+export function verifiedHostReceipt(permit: SkillRunPermit, digest: string, value: unknown) {
+  const receipt = skillHostReceipt.parse(value)
+  const { claim } = permit
+  if (!verifySkillReceipt(claim.executorKey, digest, claim.receiptId, receipt.body, receipt.proof))
+    throw invalid()
+  if (receipt.body.state === 'confirmed') {
+    const result = receipt.result
+    if (
+      typeof result !== 'string' ||
+      Buffer.byteLength(result) > skillResultByteLimit ||
+      sha256(result) !== receipt.body.resultDigest
+    )
+      throw invalid()
+  } else if (receipt.result !== undefined) throw invalid()
+  return receipt
 }
 
 /** The local endpoint comes only from the deployment. It can ask for a receipt check, never a run. */
@@ -65,7 +92,9 @@ export async function readHostSkillReceipt(
   )
     throw invalid()
   const proof = await recheck(check, signal)
-  const receipt = skillHostReceipt.parse(
+  return verifiedHostReceipt(
+    permit,
+    digest,
     await post(
       path,
       localSkillReceipt.confirm,
@@ -76,16 +105,4 @@ export async function readHostSkillReceipt(
       signal,
     ),
   )
-  if (!verifySkillReceipt(claim.executorKey, digest, claim.receiptId, receipt.body, receipt.proof))
-    throw invalid()
-  if (receipt.body.state === 'confirmed') {
-    const result = receipt.result
-    if (
-      typeof result !== 'string' ||
-      Buffer.byteLength(result) > skillResultByteLimit ||
-      sha256(result) !== receipt.body.resultDigest
-    )
-      throw invalid()
-  } else if (receipt.result !== undefined) throw invalid()
-  return receipt
 }

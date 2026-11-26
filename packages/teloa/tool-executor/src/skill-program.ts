@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { readSkillArchive, skillResultByteLimit } from '@teloa/protocol/node'
+import { localSkillRun, readSkillArchive, skillResultByteLimit } from '@teloa/protocol/node'
 import type { createContainerExecutor, RunningProgram } from './containers.ts'
 import { invalid, ExecutorError } from './protocol.ts'
 
@@ -22,11 +22,11 @@ export type SkillExecutionPorts = {
   /** Revalidate the exact execution, target, employee, fixed edition and permission revision. */
   assertCurrent: (signal: AbortSignal) => Promise<void>
   /** The platform must check the specific application grant and required approval before any action. */
-  application: (call: SkillApplicationCall, signal: AbortSignal) => Promise<string>
+  application?: (call: SkillApplicationCall, signal: AbortSignal) => Promise<string>
 }
 const runner = readFileSync(new URL('./container/skill.mjs', import.meta.url))
 const incomplete = () => new ExecutorError('executor/skill-result-unconfirmed')
-const inputBytes = 64 * 1024
+const inputBytes = localSkillRun.inputBytes
 function object(value: unknown): value is Record<string, unknown> {
   return (
     !!value &&
@@ -61,9 +61,8 @@ export function copySkillInput(value: unknown): Record<string, unknown> {
   return JSON.parse(boundedJson(value, inputBytes))
 }
 
-/** Only a verified entry in the exact archive can run. The managed script cannot select its environment or credentials. */
-export async function runSkillProgram(
-  driver: Executor,
+/** Resolve the fixed entry before reserving a run. A failed preflight has no execution receipt. */
+export async function prepareSkillProgram(
   invocation: SkillInvocation,
   ports: SkillExecutionPorts,
   signal: AbortSignal,
@@ -71,6 +70,42 @@ export async function runSkillProgram(
   const { digest, scriptId, invocationId } = invocation
   if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(invocationId)) throw invalid()
   const input = copySkillInput(invocation.input)
+  // Copy bytes before the first await so a caller cannot exchange the approved archive while it is being checked.
+  const bytes = Buffer.from(invocation.archive)
+  signal.throwIfAborted()
+  await ports.assertCurrent(signal)
+  signal.throwIfAborted()
+  const { files, manifest } = await readSkillArchive(bytes, digest)
+  const script = manifest.scripts.find((item) => item.id === scriptId)
+  const entry = 'skill-runner-' + randomUUID() + '.mjs'
+  if (!script || files.has(entry)) throw invalid()
+  const allowedOperations = script.applications
+  if (allowedOperations.length && !ports.application)
+    throw new ExecutorError('executor/undeclared-application')
+  const isolationKey = createHash('sha256')
+    .update(JSON.stringify([invocationId, digest, scriptId]))
+    .digest('hex')
+  return { entry, files, script, isolationKey, invocationId, input }
+}
+
+export async function runSkillProgram(
+  driver: Executor,
+  invocation: SkillInvocation,
+  ports: SkillExecutionPorts,
+  signal: AbortSignal,
+) {
+  const prepared = await prepareSkillProgram(invocation, ports, signal)
+  return runPreparedSkillProgram(driver, prepared, ports, signal)
+}
+
+export async function runPreparedSkillProgram(
+  driver: Executor,
+  prepared: Awaited<ReturnType<typeof prepareSkillProgram>>,
+  ports: SkillExecutionPorts,
+  signal: AbortSignal,
+) {
+  const { entry, files, script, isolationKey, invocationId, input } = prepared
+  const allowedOperations = script.applications
   const stop = new AbortController()
   const cancel = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(5 * 60 * 1000)])
   async function current() {
@@ -78,17 +113,7 @@ export async function runSkillProgram(
     await ports.assertCurrent(cancel)
     cancel.throwIfAborted()
   }
-  // Copy bytes before the first await so a caller cannot exchange the approved archive while it is being checked.
-  const bytes = Buffer.from(invocation.archive)
   await current()
-  const { files, manifest } = await readSkillArchive(bytes, digest)
-  const script = manifest.scripts.find((item) => item.id === scriptId)
-  const entry = 'skill-runner-' + randomUUID() + '.mjs'
-  if (!script || files.has(entry)) throw invalid()
-  const allowedOperations = script.applications
-  const isolationKey = createHash('sha256')
-    .update(JSON.stringify([invocationId, digest, scriptId]))
-    .digest('hex')
   let resolve!: (value: string) => void, reject!: (error: Error) => void
   const result = new Promise<string>((yes, no) => {
     resolve = yes
@@ -134,6 +159,7 @@ export async function runSkillProgram(
     )
       throw incomplete()
     if (
+      !ports.application ||
       !allowedOperations.some(
         (item) => item.application === frame.application && item.operation === frame.operation,
       )

@@ -3,7 +3,7 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
-import { receiptRequest, startReceiptReader } from './receipt-process.mjs'
+import { receiptRequest, startSkillHost } from './receipt-process.mjs'
 import {
   NodeJournal,
   TeloaNode,
@@ -140,8 +140,8 @@ for (const dialer of ['platform', 'node']) {
       })
       const noReceipt = { registration: 'registered', lastVerifiedReceiptAt: null }
       assert.deepEqual(await hostStatus(), noReceipt)
-      const openReader = () =>
-        startReceiptReader(join(f.dir, 'trusted-executor'), receiptDirectory, pin)
+      const openReader = (options) =>
+        startSkillHost(join(f.dir, 'trusted-executor'), receiptDirectory, pin, options)
       closeReader = await openReader()
       const login = await f.api('POST', '/api/session/login', { password: 'synthetic owner' })
       const fileHeaders = {
@@ -298,6 +298,8 @@ for (const dialer of ['platform', 'node']) {
       const before = await host.inspect(permit, request, signal)
       assert.equal(before.body.state, 'absent')
       assert.deepEqual(await node.skillAuthority.recoverReceipt(permit, signal), before)
+      await assert.rejects(node.skillAuthority.runProgram(permit, input, signal))
+      assert.deepEqual(await host.inspect(permit, request, signal), before)
       const result = await host.run(permit, request, received, input, signal)
       assert.deepEqual(JSON.parse(result.result), { total: 8 })
       const permitDigest = verifySkillPermit(employee.pairing.platformKey, permit)
@@ -369,6 +371,7 @@ for (const dialer of ['platform', 'node']) {
       assert.deepEqual(parts, [0, 1, 0, 1])
       await assert.rejects(host.inspect(permit, randomUUID(), signal))
       await assert.rejects(node.skillAuthority.recoverReceipt(permit, signal))
+      await assert.rejects(node.skillAuthority.runProgram(permit, input, signal))
       await grant(true, 2)
       await assert.rejects(node.skillAuthority.readArchive(permit, signal))
       assert.deepEqual(parts, [0, 1, 0, 1])
@@ -389,6 +392,48 @@ for (const dialer of ['platform', 'node']) {
       )
       assert.notEqual(separate.claim.artifact.id, transfer.id)
       assert.deepEqual(await node.skillAuthority.readArchive(separate, signal), archive)
+      await closeReader()
+      closeReader = await openReader({ scripts: true })
+      await assert.rejects(
+        node.skillAuthority.runProgram(separate, { first: 1, second: 2 }, signal),
+      )
+      const originalRecord = node.skillAuthority.recordReceipt.bind(node.skillAuthority)
+      let lostConfirmation = false
+      node.skillAuthority.recordReceipt = async (p, body, proof, caller) => {
+        if (
+          !lostConfirmation &&
+          p.claim.invocationId === separate.claim.invocationId &&
+          body.state === 'confirmed'
+        ) {
+          lostConfirmation = true
+          throw Error('Confirmation lost after the host saved its result')
+        }
+        return originalRecord(p, body, proof, caller)
+      }
+      await assert.rejects(
+        node.skillAuthority.runProgram(separate, input, signal),
+        /Confirmation lost/,
+      )
+      assert.equal(lostConfirmation, true)
+      assert.deepEqual(await hostStatus(), verified)
+      // Recover with a new read-only process. It cannot start Docker or repeat the calculation.
+      await closeReader()
+      closeReader = await openReader()
+      const recovered = await node.skillAuthority.runProgram(separate, input, signal)
+      assert.deepEqual(JSON.parse(recovered.result), { total: 8 })
+      assert.ok(
+        verifySkillReceipt(
+          host.publicKey,
+          verifySkillPermit(pin.platformKey, separate),
+          separate.claim.receiptId,
+          recovered.body,
+          recovered.proof,
+        ),
+      )
+      const latest = await hostStatus()
+      assert.ok(
+        Date.parse(latest.lastVerifiedReceiptAt) > Date.parse(verified.lastVerifiedReceiptAt),
+      )
       finish.resolve()
       await until(
         () => f.json('GET', '/api/teams/' + adopted.team + '/assignments/' + task.taskId),
@@ -398,7 +443,7 @@ for (const dialer of ['platform', 'node']) {
       assert.deepEqual(turns, [call.executionId])
       await node.skillAuthority.recordReceipt(permit, result.body, result.proof, signal)
       assert.deepEqual(await fact(), original)
-      assert.deepEqual(await hostStatus(), verified)
+      assert.deepEqual(await hostStatus(), latest)
       await f.ctx.database.pool.query(
         "UPDATE execution_file_grants SET expires_at=now()-interval '1 hour' WHERE file_id=$1",
         [transfer.id],

@@ -8,8 +8,14 @@ import {
   type SkillRunClaim,
   type SkillRunPermit,
 } from '@teloa/protocol/node'
-import { ExecutorError, invalid } from './protocol.ts'
-import { copySkillInput, runSkillProgram, type SkillApplicationCall } from './skill-program.ts'
+import { invalid } from './protocol.ts'
+import {
+  copySkillInput,
+  prepareSkillProgram,
+  runPreparedSkillProgram,
+  type SkillApplicationCall,
+  type SkillExecutionPorts,
+} from './skill-program.ts'
 import { SkillReceiptStore } from './skill-receipts.ts'
 import { scopedSkillReceipt } from './scoped-skill-receipts.ts'
 
@@ -18,7 +24,7 @@ export type SkillHostOptions = {
   /** Installed by the trusted operator. Never accepted from the team Node's request. */
   binding: SkillRunClaim['binding']
   platformKey: string
-  driver: Parameters<typeof runSkillProgram>[0]
+  driver: Parameters<typeof runPreparedSkillProgram>[0]
   recheck: (check: SkillGrantCheck, signal: AbortSignal) => Promise<string>
   application?: (
     permit: SkillRunPermit,
@@ -56,6 +62,12 @@ export function openTeamSkillHost(options: SkillHostOptions) {
   return {
     publicKey,
     close: () => receipts.close(),
+    async authorizeUpload(permit: SkillRunPermit, parameters: unknown, signal: AbortSignal) {
+      const job = open(permit, permit.claim.receiptId)
+      if (sha256(canonicalJson(copySkillInput(parameters))) !== job.claim.inputDigest)
+        throw invalid()
+      await job.check('continue', signal)
+    },
     async inspect(permit: SkillRunPermit, requestId: string, signal: AbortSignal) {
       const job = open(permit, requestId)
       // A new read authorization can resolve an old receipt even after execution permission expired.
@@ -81,10 +93,15 @@ export function openTeamSkillHost(options: SkillHostOptions) {
         throw invalid()
       const current = (signal: AbortSignal) => job.check('continue', signal)
       await current(signal)
-      // SQLite commits this reservation before any container is created, including across processes.
-      if (receipts.claim(claim.invocationId, job.digest)) {
-        const result = await runSkillProgram(
-          options.driver,
+      if (receipts.read(claim.invocationId, job.digest).state === 'absent') {
+        const application = options.application
+        const ports: SkillExecutionPorts = {
+          assertCurrent: current,
+          ...(application
+            ? { application: (call, signal) => application(job.parsed, call, signal) }
+            : {}),
+        }
+        const prepared = await prepareSkillProgram(
           {
             invocationId: claim.invocationId,
             digest: claim.artifact.digest,
@@ -92,17 +109,15 @@ export function openTeamSkillHost(options: SkillHostOptions) {
             archive: bytes,
             input,
           },
-          {
-            assertCurrent: current,
-            application: async (call, signal) => {
-              if (!options.application) throw new ExecutorError('executor/undeclared-application')
-              return options.application(job.parsed, call, signal)
-            },
-          },
+          ports,
           signal,
         )
-        await current(signal)
-        receipts.confirm(claim.invocationId, job.digest, result)
+        // Competing processes can prepare the same file. Only the durable reservation can start it.
+        if (receipts.claim(claim.invocationId, job.digest)) {
+          const result = await runPreparedSkillProgram(options.driver, prepared, ports, signal)
+          await current(signal)
+          receipts.confirm(claim.invocationId, job.digest, result)
+        }
       }
       await job.check('receipt', signal)
       return job.receipt()

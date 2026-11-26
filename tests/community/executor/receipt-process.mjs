@@ -26,22 +26,25 @@ export async function receiptRequest(directory, path, input) {
   return { status: response.statusCode, value: JSON.parse(Buffer.concat(parts).toString('utf8')) }
 }
 
-export async function startReceiptReader(state, directory, pin) {
+export async function startSkillHost(state, directory, pin, { scripts = false } = {}) {
   const child = spawn(
     process.execPath,
     [
       'packages/teloa/tool-executor/lib/server.js',
-      'serve-receipts',
+      scripts ? 'serve-scripts' : 'serve-receipts',
       '--state',
       state,
       '--socket-dir',
       directory,
+      ...(scripts
+        ? ['--docker-socket', process.env.TELOA_TEST_EXECUTOR_SOCKET ?? '/var/run/docker.sock']
+        : []),
     ],
     { env: {}, stdio: ['pipe', 'pipe', 'pipe'] },
   )
   const ended = once(child, 'close')
   const lines = createInterface({ input: child.stdout })
-  const started = once(lines, 'line', { signal: AbortSignal.timeout(10000) })
+  const started = once(lines, 'line', { signal: AbortSignal.timeout(scripts ? 70000 : 10000) })
   let errors = ''
   child.stderr.on('data', (chunk) => {
     errors = (errors + chunk).slice(-1500)

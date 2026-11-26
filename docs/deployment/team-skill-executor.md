@@ -46,3 +46,17 @@ pnpm community:skill-executor serve-receipts \
 进程输出 `{"ready":true}` 后，将套接字目录以只读方式挂载到团队容器，并把 `TELOA_TEAM_SKILL_RECEIPT_DIRECTORY` 设为容器内的挂载路径。目录归部署者所有，团队 Node 的系统账号需能访问其中的 `receipts.sock`。执行器私有状态目录保存在宿主上。两个目录各自独立。
 
 查询进程以只读方式打开已有回执库。每次查询都向原平台核对本次员工授权。它只返回已记录的状态和结果，Node 校验签名后经原配对连接交回摘要。工作台中的脚本可用状态还需要实际隔离能力验证。[跨进程回执实测](../../openspec/changes/integrate-community-backend/verification/team-executor-receipts.md)
+
+## 在已登记主机上运行团队脚本
+
+部署者可以用 `serve-scripts` 启动隔离执行和回执查询。使用上面的登记回执、私有目录与套接字目录。如果已有 `serve-receipts` 占用同一目录，先停止该进程。
+
+```sh
+pnpm community:skill-executor serve-scripts \
+  --state /srv/teloa/skill-state --socket-dir /srv/teloa/skill-ipc \
+  < registration-receipt.json
+```
+
+主机先用固定镜像验证实际的 Docker 隔离和资源回收，成功后输出 `{"ready":true}`。自定义 Docker 套接字可通过 `--docker-socket` 指定，路径仅交给执行器。团队容器沿用上面的只读套接字目录挂载和环境变量。
+
+一次调用绑定一份程序、脚本和输入摘要。Node 转交宿主生成的查验请求，在原配对连接取得平台签名，再向宿主提交固定版 ZIP。主机目前可以执行独立计算。声明了应用操作的脚本还需对应的应用调用接口。已有结果可在 `serve-receipts` 下找回。[独立进程运行与回执恢复](../../openspec/changes/integrate-community-backend/verification/team-executor-receipts.md#通过同机执行器运行已授权的计算)

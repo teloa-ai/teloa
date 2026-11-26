@@ -1,6 +1,4 @@
-import { chmod, lstat, mkdir, realpath } from 'node:fs/promises'
 import { createServer, type IncomingMessage } from 'node:http'
-import { isAbsolute, join, relative, sep } from 'node:path'
 import {
   localSkillReceipt,
   publicIdentity,
@@ -11,6 +9,7 @@ import {
 } from '@teloa/protocol/node'
 import { scopedSkillReceipt } from './scoped-skill-receipts.ts'
 import { SkillReceiptStore } from './skill-receipts.ts'
+import { skillSocketPath, listenOnSkillSocket } from './local-socket.ts'
 
 async function readRequest(request: IncomingMessage) {
   if (request.headers['content-type'] !== 'application/json') throw Error('invalid request')
@@ -24,11 +23,6 @@ async function readRequest(request: IncomingMessage) {
   return JSON.parse(Buffer.concat(chunks, size).toString('utf8')) as unknown
 }
 
-function separate(a: string, b: string) {
-  const path = relative(a, b)
-  return path === '..' || path.startsWith('..' + sep)
-}
-
 /** Only the socket directory is shared with the team. The receipt database stays on the host. */
 export async function listenForSkillReceipts(
   directory: string,
@@ -36,23 +30,7 @@ export async function listenForSkillReceipts(
   pin: unknown,
 ) {
   const registration = teamSkillHostPin.parse(pin)
-  if (!isAbsolute(directory) || !isAbsolute(socketDirectory) || !process.getuid)
-    throw Error('Specify absolute private state and socket directories on a Unix host')
-  await mkdir(socketDirectory, { recursive: true, mode: 0o750 })
-  const storage = await realpath(directory),
-    ipc = await realpath(socketDirectory)
-  const parent = await lstat(socketDirectory)
-  if (
-    !separate(storage, ipc) ||
-    !separate(ipc, storage) ||
-    !parent.isDirectory() ||
-    parent.uid !== process.getuid() ||
-    (parent.mode & 0o022) !== 0
-  )
-    throw Error('The socket needs a separate operator-owned directory')
-  const path = join(ipc, localSkillReceipt.socket)
-  if (Buffer.byteLength(path) > (process.platform === 'darwin' ? 103 : 107))
-    throw Error('Use a shorter local socket directory')
+  const path = await skillSocketPath(directory, socketDirectory, localSkillReceipt.socket)
   const store = new SkillReceiptStore(directory, 'read-only')
   if (publicIdentity(store.key) !== registration.executorKey) {
     store.close()
@@ -117,14 +95,7 @@ export async function listenForSkillReceipts(
   server.maxConnections = 16
   server.setTimeout(10_000, (socket) => socket.destroy())
   try {
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject)
-      server.listen(path, () => {
-        server.off('error', reject)
-        resolve()
-      })
-    })
-    await chmod(path, 0o660)
+    await listenOnSkillSocket(server, path)
   } catch (error) {
     if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()))
     store.close()

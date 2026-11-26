@@ -20,6 +20,8 @@ import {
 } from '../../../packages/teloa/tool-executor/lib/index.js'
 import { sampleProgramArchive } from '../skill-program-sample.mjs'
 import { listenForSkillReceipts } from '../../../packages/teloa/tool-executor/lib/receipt-listener.js'
+import { listenForSkillRuns } from '../../../packages/teloa/tool-executor/lib/run-listener.js'
+import { runOnSkillHost } from '../../../packages/teloa/node/lib/host-skill-run.js'
 import { SkillReceiptStore } from '../../../packages/teloa/tool-executor/lib/skill-receipts.js'
 
 async function fixture(t) {
@@ -114,6 +116,71 @@ test('a receipt listener uses an existing read-only ledger and an independent so
     assert.deepEqual(reader.read(call, digest), { state: 'absent' })
   } finally {
     reader.close()
+  }
+})
+
+test('the host refuses an unrelated grant proof, mismatched archive and unbound application before reserving a run', async (t) => {
+  const f = await fixture(t)
+  const host = f.open()
+  const ipc = await mkdtemp('/tmp/teloa-scripts-')
+  t.after(() => rm(ipc, { recursive: true, force: true }))
+  const pin = {
+    binding: f.binding,
+    platformKey: f.platformKey,
+    executorKey: host.publicKey,
+    revision: 1,
+  }
+  let starts = 0,
+    downloads = 0
+  const server = await listenForSkillRuns(f.directory, ipc, pin, {
+    async open() {
+      starts++
+      throw Error('unexpected container')
+    },
+  })
+  try {
+    const job = f.permit(host)
+    const stock = f.permit(host, { script: 'stock' })
+    function attempt(permit, contents, sign) {
+      return runOnSkillHost(
+        ipc,
+        permit,
+        verifySkillPermit(f.platformKey, permit),
+        f.input,
+        async () => {
+          downloads++
+          return contents
+        },
+        sign,
+        f.signal,
+      )
+    }
+    const sign = (check) => signSkillRecheck(f.platform, check)
+    await assert.rejects(
+      attempt(job, f.archive, () =>
+        signSkillRecheck(f.platform, {
+          invocationId: randomUUID(),
+          nonce: f.platformKey,
+          purpose: 'continue',
+          permitDigest: sha256('other'),
+        }),
+      ),
+    )
+    assert.equal(downloads, 0)
+    const changed = Buffer.from(f.archive)
+    changed[0] ^= 1
+    await assert.rejects(attempt(job, changed, sign))
+    await assert.rejects(attempt(stock, f.archive, sign))
+    assert.equal(downloads, 2)
+    assert.equal(starts, 0)
+    for (const permit of [job, stock]) {
+      assert.equal(
+        (await host.inspect(permit, permit.claim.receiptId, f.signal)).body.state,
+        'absent',
+      )
+    }
+  } finally {
+    await server.close()
   }
 })
 

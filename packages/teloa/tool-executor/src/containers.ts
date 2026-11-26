@@ -24,6 +24,8 @@ const containerBootstrap = readFileSync(
 )
 
 export type ContainerExecutorOptions = { socketPath: string; image: string; installationId: string }
+export const toolRuntimeImage =
+  'node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496'
 export type ContainerRuntime = {
   kind: 'node'
   platform: 'linux'

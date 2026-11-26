@@ -73,6 +73,19 @@ export const localSkillReceipt = {
   lifetimeMs: 15_000,
 } as const
 export const skillReceiptConfirmation = z.strictObject({ nonce: publicKeyText, proof })
+// These paths are available only on the operator's Unix socket. The ZIP is a separate HTTP body.
+export const localSkillRun = {
+  socket: 'scripts.sock',
+  control: '/v1/runs',
+  upload: '/v1/archives/',
+  inputBytes: 64 * 1024,
+  controlBytes: 80 * 1024,
+} as const
+export const localSkillRunStart = z.strictObject({
+  permit: skillRunPermit,
+  input: z.record(z.string(), z.unknown()),
+})
+export const localSkillArchiveTicket = z.strictObject({ ticket: id })
 export const skillResultByteLimit = 256 * 1024
 export const skillHostReceipt = z.strictObject({
   body: skillReceiptBody,
