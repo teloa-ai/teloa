@@ -19,6 +19,7 @@ const { values } = parseArgs({
     row: { type: 'string' },
     slots: { type: 'boolean' },
     dsh: { type: 'string' },
+    package: { type: 'string' },
     samples: { type: 'string' },
     json: { type: 'boolean' },
   },
@@ -95,7 +96,33 @@ families
     'packages/client/store',
     'packages/util/brand',
   )
-const upstreamRoots = [...new Set([...families.values()].flat())].sort()
+// The page families cover visible controls. The fixed distribution also contains the host,
+// test support and panels that other plugins register without importing them into a page.
+const dshPrefix = '@deepseek-ai/dsh-'
+const packageDirectories = new Map([
+  ['packages/util/brand', dshPrefix + 'brand'],
+  ['packages/extensions/cordis-client-runner', dshPrefix + 'cordis-client-runner'],
+])
+const exceptionalDirectories = {
+  'client-test-runtime': 'packages/test-support/client-runtime',
+  'client-ui-cordis': 'packages/extensions/ui-cordis',
+}
+for (const name of Object.keys(lock.versions)) {
+  if (!name.startsWith(dshPrefix)) continue
+  const suffix = name.slice(dshPrefix.length)
+  if (!/^(?:experimental-)?client-/.test(suffix)) continue
+  const directory =
+    exceptionalDirectories[suffix] ??
+    (suffix.startsWith('experimental-')
+      ? 'packages/experimental/' + suffix.slice('experimental-'.length)
+      : 'packages/client/' + suffix.slice('client-'.length))
+  assert.ok(!packageDirectories.has(directory), 'Duplicate DSH source directory ' + directory)
+  packageDirectories.set(directory, name)
+}
+const pageSources = new Set([...families.values()].flat())
+for (const directory of pageSources)
+  assert.ok(packageDirectories.has(directory), 'Unlisted DSH page source ' + directory)
+const upstreamRoots = [...packageDirectories.keys()].sort()
 const upstream =
   values.dsh && sourceSnapshot(resolve(values.dsh), pinned.commit, ['LICENSE', ...upstreamRoots])
 const engineGraph = upstream && sourceGraph(upstream)
@@ -117,28 +144,38 @@ for (const file of snapshot.files.keys()) {
   )
   patchIndex.set(item.package, [
     ...(patchIndex.get(item.package) ?? []),
-    { file: patch, sha256: item.patchSha256 },
+    { file: patch, sha256: item.patchSha256, targets: item.files.map((file) => file.path) },
   ])
 }
 function inspectUpstream(directory) {
-  const name =
-    directory === 'packages/util/brand'
-      ? '@deepseek-ai/dsh-brand'
-      : '@deepseek-ai/dsh-' + directory.slice('packages/'.length).replaceAll('/', '-')
+  const name = packageDirectories.get(directory)
   const version = lock.versions[name]
   assert.ok(version, 'Missing DSH version for ' + name)
-  const ref = { directory, name, version, patches: patchIndex.get(name) ?? [] }
+  const ref = {
+    directory,
+    name,
+    version,
+    inPageFamilies: pageSources.has(directory),
+    patches: patchIndex.get(name) ?? [],
+  }
   if (!upstream) return ref
   const manifest = JSON.parse(upstream.text(directory + '/package.json'))
   assert.equal(manifest.name, name)
   assert.equal(manifest.version, version)
+  assert.equal(manifest.repository.directory, directory)
   const entry = ['src/client/index.tsx', 'src/client/index.ts', 'src/index.tsx', 'src/index.ts']
     .map((p) => directory + '/' + p)
     .find((p) => upstream.files.has(p))
   assert.ok(entry, 'Missing browser source entry for ' + name)
   const closure = engineGraph.follow([entry])
   assert.deepEqual(closure.unresolved, [], 'Inspect unresolved upstream imports for ' + name)
-  return { ...ref, entry, license: manifest.license, ...closure }
+  return {
+    ...ref,
+    entry,
+    license: manifest.license,
+    injectedServices: manifest.dsh?.client?.inject ?? [],
+    ...closure,
+  }
 }
 if (upstream)
   assert.equal(
@@ -198,10 +235,15 @@ assert.deepEqual(rows.map((r) => r.id).sort(), Object.keys(targetRows).sort())
 assert.equal(rows.length, 53)
 const selected = values.row && rows.find((r) => r.id === values.row.toUpperCase())
 if (values.row && !selected) throw Error('Unknown migration row ' + values.row)
+const selectedPackage =
+  values.package && [...components.values()].find((p) => p.name === values.package)
+if (values.package && !selectedPackage) throw Error('Unknown DSH browser package ' + values.package)
 const overview = {
   baseline,
   dsh: pinned.commit,
   upstreamSourceChecked: Boolean(upstream),
+  upstreamPackages: components.size,
+  pageFamilyPackages: pageSources.size,
   views: viewNames,
   contextExtension: JSON.parse(snapshot.text('packages/bundle/package.json')).dependencies[
     'dsh-context'
@@ -215,7 +257,9 @@ const overview = {
   rowsWithTargets: rows.filter((r) => r.targets.length).length,
   rowsWithoutTargets: rows.filter((r) => !r.targets.length).map((r) => r.id),
 }
-if (values.slots) {
+if (selectedPackage) {
+  console.log(JSON.stringify({ dsh: pinned.commit, upstream: selectedPackage }, null, 2))
+} else if (values.slots) {
   console.log(JSON.stringify({ baseline, slots: host.slots }, null, 2))
 } else if (selected) {
   const dirs = [...new Set(selected.families.flatMap((name) => families.get(name)))]

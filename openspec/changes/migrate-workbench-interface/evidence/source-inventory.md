@@ -24,11 +24,14 @@ pnpm check:workbench-sources
 pnpm check:workbench-sources --row C05
 pnpm check:workbench-sources --slots
 pnpm check:workbench-sources --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance
+pnpm check:workbench-sources --dsh .runtime/upstream/dsh --package @deepseek-ai/dsh-experimental-client-ui-agent-team
 ```
 
 按行可看到原组件、依赖文件、宿主插槽、运行时包和已进入新版构建的组件。`--slots` 列出每处注册的文件、行号、注册名和在源码中可见的条件。内联函数或按运行数据装配的入口保留原注册位置。需要固定版 DSH 代码时，把本机的上游检出传给 `--dsh <目录>`。检查器从固定的 Git 对象读取，即使工作目录已切到其他版本也能复核。全量逐文件结果用 `--json` 输出，文件名与组件的对应关系可直接检索。
 
-`--samples` 读取所给目录的逐行索引，核对页号、两种视口各自的 PNG 文件和实际裁图尺寸。与 `--row C01` 或 `--json` 合用时，输出原图路径和尺寸。本轮与固定 DSH 源合验得到 11 个视图键、65 处动态注册、183 个主要文件、1254 个宿主可达文件和 59 个上游包。
+`--samples` 读取所给目录的逐行索引，核对页号、两种视口各自的 PNG 文件和实际裁图尺寸。与 `--row C01` 或 `--json` 合用时，输出原图路径和尺寸。原工作台有 11 个视图键、65 处动态注册、183 个主要文件和 1254 个宿主可达文件。
+
+`--package` 可按包名核对固定版入口、包内依赖、宿主注入服务及补丁作用的文件。逐页清单引用了 59 个上游包。按发行版本清单再查，另有 15 个面板、宿主和测试包，共核对 74 个包、1184 个包内可达文件。按页查阅仍只列该页使用的源码系列。[其余 15 个包及各自用途](dsh-browser-packages.md)
 
 ## 2026-11-23 的源码核对
 
