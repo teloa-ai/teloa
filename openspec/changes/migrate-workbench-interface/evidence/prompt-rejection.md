@@ -1,6 +1,6 @@
 # 输入框的拒收提示
 
-原工作台将发送前拒收交给 `conversation.input.rejection`，用警示图标和短时浮层显示原因，位置跟随输入框。独立工作台读取平台消息接口的拒收原因，用迁入的 Toast、原图标及样式呈现。请求携带已过期的设置时，重新核对后使用新编号。设备临时离线时沿用原请求号。已保存的草稿和附件仍可使用。[基准组件](../../../../packages/client/ui-workbench/src/client/PromptRejectionToast.tsx) · [平台消息提交](../../../../packages/teloa/workbench/src/client/conversation/submit-text.ts) · [现行组件](../../../../packages/teloa/workbench/src/client/conversation/PromptRejectionToast.tsx)
+原工作台将发送前拒收交给 `conversation.input.rejection`，用警示图标和短时浮层显示原因，位置跟随输入框。独立工作台读取平台消息接口的拒收原因，用迁入的 Toast、原图标及样式呈现。请求携带已过期的设置时，重新核对后使用新编号。设备临时离线时沿用原请求号。已保存的草稿和附件仍可使用。基准组件 `61192a3b:packages/client/ui-workbench/src/client/PromptRejectionToast.tsx` · [平台消息提交](../../../../packages/teloa/workbench/src/client/conversation/submit-text.ts) · [现行组件](../../../../packages/teloa/workbench/src/client/conversation/PromptRejectionToast.tsx)
 
 | Firefox 视口 | 固定源码取样                                         | 实际工作台                                          |
 | ------------ | ---------------------------------------------------- | --------------------------------------------------- |

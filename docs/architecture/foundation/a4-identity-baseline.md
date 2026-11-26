@@ -1,6 +1,6 @@
 # A4 身份与登录现状依据
 
-[A4 原则](a4-identity-and-tenancy.md) · [登录与会话](a4-login-and-sessions.md)
+[A4 原则](a4-identity-and-tenancy.md) · [登录与会话](a4-login-and-sessions.md) · [按提交查看源码](a6-rewrite-package-boundaries.md#按提交查看源码)
 
 本轮静态核对日期：2026-11-16；代码基线：`11738773`。只读取源码与配置，没有运行登录、权限、数据库迁移或安全测试；以下证据不能替代 A4 目标验收。
 
@@ -8,10 +8,10 @@
 
 | 范围         | 静态证据与限制                                                                                                                                                                                                                             |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 个人空间     | [空间契约](../../../packages/contract/src/business-spaces.ts)区分 personal/team，[业务服务](../../../packages/backend/src/work/business-spaces.ts)按 owner_id 引导个人空间并约束唯一性；这是现有数据组织，不要求新架构沿用全部旧字段和界面 |
-| 网页入口     | [runtime-webserver.ts](../../../packages/cli/src/runtime-webserver.ts)包装 DSH webserver 并接入运行准入；这个入口本身不能证明部署账号、密码登录与会话管理已实现                                                                            |
-| 运行准入     | [work-access.ts](../../../packages/backend/src/work/work-access.ts)定义由服务端持久身份构造的请求与准入策略；该机制负责运行能力准入，不能当作完整的用户、团队和资源授权                                                                    |
-| 执行会话分类 | [execution-session-identity.ts](../../../packages/contract/src/execution-session-identity.ts)识别保留的执行会话编号，明确不替代归属和执行权限核验；会话编号不是授权凭证                                                                    |
+| 个人空间     | 空间契约 `11738773:packages/contract/src/business-spaces.ts` 区分 personal/team，业务服务 `11738773:packages/backend/src/work/business-spaces.ts` 按 owner_id 引导个人空间并约束唯一性；这是现有数据组织，不要求新架构沿用全部旧字段和界面 |
+| 网页入口     | `11738773:packages/cli/src/runtime-webserver.ts` 包装 DSH webserver 并接入运行准入；这个入口本身不能证明部署账号、密码登录与会话管理已实现                                                                                                 |
+| 运行准入     | `11738773:packages/backend/src/work/work-access.ts` 定义由服务端持久身份构造的请求与准入策略；该机制负责运行能力准入，不能当作完整的用户、团队和资源授权                                                                                   |
+| 执行会话分类 | `11738773:packages/contract/src/execution-session-identity.ts` 识别保留的执行会话编号，明确不替代归属和执行权限核验；会话编号不是授权凭证                                                                                                  |
 
 ## 历史记录与已定目标
 

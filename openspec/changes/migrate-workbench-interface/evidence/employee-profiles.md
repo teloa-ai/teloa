@@ -4,7 +4,7 @@
 
 ## 页面与版本
 
-员工抽屉、头像选择器和编辑表单迁自当前仓库的原组件。基线为 `61192a3b`。原版截图在 Firefox 中渲染原编辑器与原样式，新版截图来自登录后的真实团队。两边使用同一个虚构姓名、职责、形状和颜色。新版多显示团队内的负责范围。已核对 1366 和 390 像素视口，另在德语浏览器验证编辑器、头像和负责范围。[原编辑器](../../../../packages/client/ui-workbench/src/client/EmployeeProfileEditor.tsx) · [迁入后](../../../../packages/teloa/workbench/src/client/employees/EmployeeProfileEditor.tsx)
+员工抽屉、头像选择器和编辑表单迁自当前仓库的原组件。基线为 `61192a3b`。原版截图在 Firefox 中渲染原编辑器与原样式，新版截图来自登录后的真实团队。两边使用同一个虚构姓名、职责、形状和颜色。新版多显示团队内的负责范围。已核对 1366 和 390 像素视口，另在德语浏览器验证编辑器、头像和负责范围。原编辑器 `61192a3b:packages/client/ui-workbench/src/client/EmployeeProfileEditor.tsx` · [迁入后](../../../../packages/teloa/workbench/src/client/employees/EmployeeProfileEditor.tsx)
 
 | 视口 | 原版                                                                 | 新版                                                                  |
 | ---- | -------------------------------------------------------------------- | --------------------------------------------------------------------- |

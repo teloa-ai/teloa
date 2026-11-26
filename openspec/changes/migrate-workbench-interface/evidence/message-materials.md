@@ -16,7 +16,7 @@ L03 的原消息抽屉取自 `61192a3b` 的 `packages/client/ui-workbench/src/cl
 
 ## 保存结果与原请求核对
 
-本人从消息里点「存成资料」后，抽屉沿用原工作台保存卡的图标、标题、版本信息和打开按钮。卡片显示本人提交的标题、平台确认的资料版本及正文 SHA-256 的前 12 位，链接直接打开这一版。原卡中的知识与资源双版本、类别、主题和运行记录来自旧工具。本人的手动保存只创建一份资料，旧工具在原聊天消息里的回执另行接入。[原保存卡](../../../../packages/client/ui-workbench/src/client/KnowledgeSaveReceiptCard.tsx) · [工作台保存卡](../../../../packages/teloa/workbench/src/client/library/KnowledgeSaveReceiptCard.tsx)
+本人从消息里点「存成资料」后，抽屉沿用原工作台保存卡的图标、标题、版本信息和打开按钮。卡片显示本人提交的标题、平台确认的资料版本及正文 SHA-256 的前 12 位，链接直接打开这一版。原卡中的知识与资源双版本、类别、主题和运行记录来自旧工具。本人的手动保存只创建一份资料，旧工具在原聊天消息里的回执另行接入。原保存卡 `61192a3b:packages/client/ui-workbench/src/client/KnowledgeSaveReceiptCard.tsx` · [工作台保存卡](../../../../packages/teloa/workbench/src/client/library/KnowledgeSaveReceiptCard.tsx)
 
 | Firefox 视口 | 固定基准的工具回执                                            | 本人手动保存的实际回执                                           |
 | ------------ | ------------------------------------------------------------- | ---------------------------------------------------------------- |

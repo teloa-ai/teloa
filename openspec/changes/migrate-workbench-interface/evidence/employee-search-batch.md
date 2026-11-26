@@ -1,6 +1,6 @@
 # 从资料阅读器批量加入员工检索
 
-本人在资料阅读器右侧打开「员工资料操作」，按团队和员工选择一组已有阅读授权的资料，点击「全部加入检索」。平台逐项核对员工、团队实际采用的版本和当前登记。加入后，团队内其他有权阅读同一份资料的员工也能搜到它。员工自己的预览页只提供读取入口。[基准组件](../../../../packages/client/ui-workbench/src/client/EmployeeMaterialActions.tsx) · [迁入组件](../../../../packages/teloa/workbench/src/client/library/retrieval/) · [B4 关键词检索](../../../../docs/architecture/core/b4-context/knowledge-retrieval.md)
+本人在资料阅读器右侧打开「员工资料操作」，按团队和员工选择一组已有阅读授权的资料，点击「全部加入检索」。平台逐项核对员工、团队实际采用的版本和当前登记。加入后，团队内其他有权阅读同一份资料的员工也能搜到它。员工自己的预览页只提供读取入口。基准组件 `61192a3b:packages/client/ui-workbench/src/client/EmployeeMaterialActions.tsx` · [迁入组件](../../../../packages/teloa/workbench/src/client/library/retrieval/) · [B4 关键词检索](../../../../docs/architecture/core/b4-context/knowledge-retrieval.md)
 
 ## 2026-11-24 验收
 

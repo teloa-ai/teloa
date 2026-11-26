@@ -15,7 +15,7 @@
 
 ## 正文命中和目录切换
 
-2026-11-25，在 1366 × 900 和 390 × 844 的 Firefox 中搜索「目录验收」，命中「六月工作安排」的一条回复。原图用基准 `61192a3b` 的 `WorkDirectory`、原样式和目录读取组件加载合成对话。新图取自已登录工作台，两个 Node 都已断线。同一行的两张图截取相同尺寸的目录，时间和头像取自各自的会话。[原目录组件](../../../../packages/client/ui-workbench/src/client/WorkDirectory.tsx) · [原读取夹具](../../../../packages/client/ui-workbench/tests/work-directory-loading.browser.test.ts)
+2026-11-25，在 1366 × 900 和 390 × 844 的 Firefox 中搜索「目录验收」，命中「六月工作安排」的一条回复。原图用基准 `61192a3b` 的 `WorkDirectory`、原样式和目录读取组件加载合成对话。新图取自已登录工作台，两个 Node 都已断线。同一行的两张图截取相同尺寸的目录，时间和头像取自各自的会话。原目录组件 `61192a3b:packages/client/ui-workbench/src/client/WorkDirectory.tsx` · 原读取夹具 `61192a3b:packages/client/ui-workbench/tests/work-directory-loading.browser.test.ts`
 
 | 视口 | 原目录                                                                 | 新工作台                                                              |
 | ---- | ---------------------------------------------------------------------- | --------------------------------------------------------------------- |

@@ -1,6 +1,6 @@
 # C03 能力查询的历史结果
 
-基线 `61192a3b` 的 `teloa_capabilities` 会在本人工作会话里显示当次查询结果。消息卡可读到技能、连接工具和观察时间，并能回到该会话或查看该次工具轨迹。组件状态页另行显示环境当前报告的能力。[原消息卡](../../../../packages/client/ui-workbench/src/client/Capabilities.tsx) · [迁入的卡片](../../../../packages/teloa/workbench/src/client/conversation/inspection/CapabilitiesToolCard.tsx) · [组件状态页](component-status.md)
+基线 `61192a3b` 的 `teloa_capabilities` 会在本人工作会话里显示当次查询结果。消息卡可读到技能、连接工具和观察时间，并能回到该会话或查看该次工具轨迹。组件状态页另行显示环境当前报告的能力。原消息卡 `61192a3b:packages/client/ui-workbench/src/client/Capabilities.tsx` · [迁入的卡片](../../../../packages/teloa/workbench/src/client/conversation/inspection/CapabilitiesToolCard.tsx) · [组件状态页](component-status.md)
 
 2026-11-26，使用一条合成观察记录在 Firefox 对照原卡和迁入卡。两种视口内的标题字重、列表、查询时刻、按钮和行距逐像素相同。
 

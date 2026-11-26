@@ -6,4 +6,4 @@
 
 平台将执行编号关联到 Teloa Node、执行环境与 DSH 原生会话号。工作台按任务或对话的可见范围展示进度、工具与审批摘要。查询引擎轨迹和上下文详情时，仍按对应执行的授权范围核对。Node 离线时可读平台已同步的内容，节点上尚未回传的细节待重连后核实。[B0 领域契约](../b0-domain-contract.md)
 
-基线固定 DSH `0.2.1-rc.2`，Teloa 默认装配 `dsh-context@0.65.0`，旧前端通过会话页签、右栏或 `/context` 展示上下文。重构后保留观察能力，完整插件面板怎样接入独立工作台留待后续讨论。[DSH 版本基线](../../../../config/dsh-baseline.json) · [插件依赖](../../../../packages/bundle/package.json) · [默认装配](../../../../packages/bundle/cordis.patch.yml) · [第三方组件说明](../../../../THIRD_PARTY_NOTICES.md#bundled-context-inspection-plugin)
+旧工作台在以下基线固定 DSH `0.2.1-rc.2` 并默认装配 `dsh-context@0.65.0`，当时的前端通过会话页签、右栏或 `/context` 展示上下文。重构后保留观察能力，完整插件面板怎样接入独立工作台留待后续讨论。[DSH 版本基线](../../../../config/dsh-baseline.json) · 插件依赖 `37f13123:packages/bundle/package.json` · 默认装配 `37f13123:packages/bundle/cordis.patch.yml` · [第三方组件说明](../../../../THIRD_PARTY_NOTICES.md#bundled-context-inspection-plugin)

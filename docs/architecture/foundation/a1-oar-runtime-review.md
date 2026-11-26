@@ -11,7 +11,7 @@
 ## 当前适配条件
 
 - **版本。** OAR 的 DSH 适配器启动前检查版本，最低为 `0.2.1-rc.5`。Teloa 固定在 `0.2.1-rc.2`，按此规则会被拒绝。OAR 包本身要求 Node.js 24 或更新版本，Teloa 根包目前也支持 Node.js 22.19 起的 22 系列。[版本检查源码](https://github.com/botiverse/oar/blob/v0.118.0/packages/oar/src/runtimes/dsh/version.ts) · [OAR 包声明](https://github.com/botiverse/oar/blob/v0.118.0/packages/oar/package.json) · [Teloa 引擎基线](../../../config/dsh-baseline.json) · [Teloa 包声明](../../../package.json)
-- **装配和审批。** OAR 每个会话启动一个 DSH 进程，用 `acp` 配置关闭 ACP 协议插件并注入自己的桥接插件。适配器拒绝传入任意启动参数。宿主未指定时使用 `danger-full-access` 权限模式，原生需要批准的动作会被拒绝。Teloa 有自己的 Cordis 装配、平台工具和执行前审批。即使版本对齐，也需要验证一次需批准的调用能在产生外部效果前等待，并按平台决定继续或拒绝。[启动源码](https://github.com/botiverse/oar/blob/v0.118.0/packages/oar/src/runtimes/dsh/launch.ts) · [会话选项](https://github.com/botiverse/oar/blob/v0.118.0/docs/runtimes/dsh.md#session-options) · [Teloa 装配](../../../packages/bundle/cordis.patch.yml) · [B2 工具审批](../core/b2-authorization/tool-approval.md)
+- **装配和审批。** OAR 每个会话启动一个 DSH 进程，用 `acp` 配置关闭 ACP 协议插件并注入自己的桥接插件。适配器拒绝传入任意启动参数。宿主未指定时使用 `danger-full-access` 权限模式，原生需要批准的动作会被拒绝。Teloa 有自己的 Cordis 装配、平台工具和执行前审批。即使版本对齐，也需要验证一次需批准的调用能在产生外部效果前等待，并按平台决定继续或拒绝。[启动源码](https://github.com/botiverse/oar/blob/v0.118.0/packages/oar/src/runtimes/dsh/launch.ts) · [会话选项](https://github.com/botiverse/oar/blob/v0.118.0/docs/runtimes/dsh.md#session-options) · 调研时的 Teloa 装配 `96e861bf:packages/bundle/cordis.patch.yml` · [B2 工具审批](../core/b2-authorization/tool-approval.md)
 
 ## 哪些值得用
 

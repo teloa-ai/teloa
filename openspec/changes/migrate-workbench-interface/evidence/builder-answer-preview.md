@@ -1,6 +1,6 @@
 # C03、W09 搭建助手的草稿保存回执
 
-原工作台在搭建助手回复下显示「草案预览状态」。基线 `61192a3b` 从同一轮回复对应的宿主事件读取保存结果。独立工作台从平台读回本人保存的草稿版本，在原建议下显示结果。[原组件](../../../../packages/client/ui-workbench/src/client/BusinessBuilderPreviewMessage.tsx) · [搭建助手](../../../../packages/teloa/workbench/src/client/resource-drafts/AssistantPanel.tsx)
+原工作台在搭建助手回复下显示「草案预览状态」。基线 `61192a3b` 从同一轮回复对应的宿主事件读取保存结果。独立工作台从平台读回本人保存的草稿版本，在原建议下显示结果。原组件 `61192a3b:packages/client/ui-workbench/src/client/BusinessBuilderPreviewMessage.tsx` · [搭建助手](../../../../packages/teloa/workbench/src/client/resource-drafts/AssistantPanel.tsx)
 
 | 浏览器宽度 | 原组件                                                       | 发行工作台                                                  | 取样大小 |
 | ---------- | ------------------------------------------------------------ | ----------------------------------------------------------- | -------- |

@@ -1,6 +1,6 @@
 # 员工与助手的通话条
 
-S09 保留了 `61192a3b` 的非模态通话条、拖动和键盘定位、静音、打断、挂断、回到原会话，以及浏览器端的音频采集和播放代码。员工显示自己的头像，助手使用产品统一头像。源码清单把通话条和媒体客户端标为条件组件。正式工作台的员工档案显示禁用的「通话」，语音设置说明当前可用的网页录音入口。[原组件](../../../../packages/client/ui-workbench/src/client/EmployeeVoiceCall.tsx) · [迁入组件与媒体许可证](../../../../packages/teloa/workbench/src/client/voice/call/) · [S09 实施条件](../../../../docs/architecture/entrypoints/d3-voice-and-devices.md)
+S09 保留了 `61192a3b` 的非模态通话条、拖动和键盘定位、静音、打断、挂断、回到原会话，以及浏览器端的音频采集和播放代码。员工显示自己的头像，助手使用产品统一头像。源码清单把通话条和媒体客户端标为条件组件。正式工作台的员工档案显示禁用的「通话」，语音设置说明当前可用的网页录音入口。原组件 `61192a3b:packages/client/ui-workbench/src/client/EmployeeVoiceCall.tsx` · [迁入组件与媒体许可证](../../../../packages/teloa/workbench/src/client/voice/call/) · [S09 实施条件](../../../../docs/architecture/entrypoints/d3-voice-and-devices.md)
 
 ## 2026-11-24 验收
 

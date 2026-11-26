@@ -1,6 +1,6 @@
 # 通用设置中的开发者工具与本机文件入口
 
-基线 `61192a3b` 在通用设置显示「开发者工具」开关。已保存的开关值决定调试信息和文件改动审阅是否显示。另一个「打开配置文件」按钮出现在设置操作区，原宿主须同时确认连接来自本机且有对应文档。[原设置控件](../../../../packages/client/ui-workbench/src/client/SettingsShell.tsx) · [原注册条件](../../../../packages/client/ui-workbench/src/client/settings-integration.ts)
+基线 `61192a3b` 在通用设置显示「开发者工具」开关。已保存的开关值决定调试信息和文件改动审阅是否显示。另一个「打开配置文件」按钮出现在设置操作区，原宿主须同时确认连接来自本机且有对应文档。原设置控件 `61192a3b:packages/client/ui-workbench/src/client/SettingsShell.tsx` · 原注册条件 `61192a3b:packages/client/ui-workbench/src/client/settings-integration.ts`
 
 2026-11-26，从原文件取出两个控件，使用固定版 DSH 的开关、原样式和文案与迁入控件分别在 Firefox 取样。每个视口中的两份截图逐像素相同。为方便比较，截图将这两个独立控件放在一起。
 

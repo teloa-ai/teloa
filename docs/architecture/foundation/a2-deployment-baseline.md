@@ -1,6 +1,6 @@
 # A2 部署现状与设计依据
 
-[A2 部署原则与拓扑](a2-deployment-topology.md)
+[A2 部署原则与拓扑](a2-deployment-topology.md) · [按提交查看源码](a6-rewrite-package-boundaries.md#按提交查看源码)
 
 本文件区分历史盘点、当前配置和已定目标。本轮只读复核，不执行安装、Docker 启动、网络访问或跨平台验收。
 
@@ -12,13 +12,13 @@
 
 ## 当前静态证据
 
-| 检查点       | 可确认的事实                                                                                      | 依据                                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 默认组合     | 已有 app、db、executor 和一次性 init 服务；主应用不挂载 Docker socket，通过内部控制通道连接执行器 | [compose.yaml](../../../compose.yaml)                                                      |
-| 网络入口     | app 的宿主端口绑定 `127.0.0.1`；这不能证明外网登录或 HTTPS 已可用                                 | [compose.yaml](../../../compose.yaml)                                                      |
-| 可选记忆     | 通过叠加配置增加 memory 与独立 memory-db，具有各自数据卷和密钥配置                                | [compose.memory.yaml](../../../compose.memory.yaml)                                        |
-| CLI 平台检查 | 环境检查只处理 Linux、Darwin 范围，对其他平台提示尚未验收；相关提示属于代码记录，不是本轮运行结果 | [environment.ts](../../../packages/cli/src/environment.ts)                                 |
-| 维护辅助程序 | 构建脚本仅对 Darwin 25 arm64 标记支持；需按目标支持矩阵补齐或替换相关维护路径                     | [build-maintenance-helper.mjs](../../../packages/cli/scripts/build-maintenance-helper.mjs) |
+| 检查点       | 可确认的事实                                                                                      | 依据                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| 默认组合     | 已有 app、db、executor 和一次性 init 服务；主应用不挂载 Docker socket，通过内部控制通道连接执行器 | `0540ee69:compose.yaml`                                      |
+| 网络入口     | app 的宿主端口绑定 `127.0.0.1`；这不能证明外网登录或 HTTPS 已可用                                 | `0540ee69:compose.yaml`                                      |
+| 可选记忆     | 通过叠加配置增加 memory 与独立 memory-db，具有各自数据卷和密钥配置                                | `0540ee69:compose.memory.yaml`                               |
+| CLI 平台检查 | 环境检查只处理 Linux、Darwin 范围，对其他平台提示尚未验收；相关提示属于代码记录，不是本轮运行结果 | `0540ee69:packages/cli/src/environment.ts`                   |
+| 维护辅助程序 | 构建脚本仅对 Darwin 25 arm64 标记支持；需按目标支持矩阵补齐或替换相关维护路径                     | `0540ee69:packages/cli/scripts/build-maintenance-helper.mjs` |
 
 ## 上游公开依据
 

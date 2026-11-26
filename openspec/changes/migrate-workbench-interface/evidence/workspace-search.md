@@ -1,6 +1,6 @@
 # W01 全局搜索、对象链接与后退
 
-2026-11-23。原搜索弹窗、结果行、页签、键盘回环和窄屏样式取自当前工作区基准 `61192a3b`。独立工作台使用平台的登录身份和 `GET /api/work/search`，订阅原有工作台事件流。分类计数与分页来自同一次查询。[页面清单](../../../../docs/architecture/entrypoints/workbench-migration/work.md#w01) · [原组件](../../../../packages/client/ui-workbench/src/client/WorkspaceSearch.tsx) · [迁入的组件](../../../../packages/teloa/workbench/src/client/work-search/WorkspaceSearch.tsx)
+2026-11-23。原搜索弹窗、结果行、页签、键盘回环和窄屏样式取自当前工作区基准 `61192a3b`。独立工作台使用平台的登录身份和 `GET /api/work/search`，订阅原有工作台事件流。分类计数与分页来自同一次查询。[页面清单](../../../../docs/architecture/entrypoints/workbench-migration/work.md#w01) · 原组件 `61192a3b:packages/client/ui-workbench/src/client/WorkspaceSearch.tsx` · [迁入的组件](../../../../packages/teloa/workbench/src/client/work-search/WorkspaceSearch.tsx)
 
 | 操作           | 核对结果                                                                                                                                                           |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -4,7 +4,7 @@
 
 ## WebSocket 传输（NODE-D13）
 
-平台与 Teloa Node 的控制通道默认使用 WSS + JSON，优先复用仓库已有的 Node.js `ws` 库。每条控制消息编码为一条 WebSocket 文本消息。同机回环、单机 Compose 私网和跨机器的配对都可以显式使用明文 WS（`ws://`）。跨机选择 WS 时，在配对或更改端点处提示控制消息及同样采用 WS 的终端输入输出可能被沿途读取或篡改。配对身份检查照常执行，无法代替传输保护。WSS 校验受信证书，也可在可信配对渠道预先核对对端证书指纹以使用自签名证书。证书或预期指纹不符时报告错误，不自动降级为 WS。两种模式使用同一套消息和恢复规则。[WebSocket 标准](https://www.rfc-editor.org/rfc/rfc6455) · [仓库中的 ws 依赖](../../../../packages/device-gateway/package.json)
+平台与 Teloa Node 的控制通道默认使用 WSS + JSON，优先复用仓库已有的 Node.js `ws` 库。每条控制消息编码为一条 WebSocket 文本消息。同机回环、单机 Compose 私网和跨机器的配对都可以显式使用明文 WS（`ws://`）。跨机选择 WS 时，在配对或更改端点处提示控制消息及同样采用 WS 的终端输入输出可能被沿途读取或篡改。配对身份检查照常执行，无法代替传输保护。WSS 校验受信证书，也可在可信配对渠道预先核对对端证书指纹以使用自签名证书。证书或预期指纹不符时报告错误，不自动降级为 WS。两种模式使用同一套消息和恢复规则。[WebSocket 标准](https://www.rfc-editor.org/rfc/rfc6455) · [平台的 ws 依赖](../../../../packages/teloa/platform/package.json) · [Node 的 ws 依赖](../../../../packages/teloa/node/package.json)
 
 按部署环境的实际可达性选择谁主动连接。例如个人电脑位于路由器后面时可由 Node 连平台，平台能访问云端 Node 时也可由平台连 Node。连接建立后双方都能收发消息。无论谁监听，平台都负责派发和授权，Node 都要核对绑定的平台、目标环境和本次执行授权。浏览器从平台 HTTP/SSE 取得对话与待办，交互终端另用[专属连接](../../entrypoints/d1-interactive-terminals.md)。[工作台契约](../../entrypoints/d1-workbench-architecture.md)
 

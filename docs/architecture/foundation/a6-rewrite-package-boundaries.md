@@ -4,7 +4,11 @@
 
 ## DSH 适配器的包名
 
-新包定名 `@teloa/node-dsh-adapter`，在工程骨架阶段建于 `packages/teloa/node-dsh-adapter/`。名称标明使用方是 Teloa Node，职责是适配 DSH。Node 从新包的公开入口使用引擎，平台、工作台和共享契约不依赖它。旧 `@teloa/harness-dsh` 保留原名供历史参考，禁止新包按包名、子路径或相对路径导入它，也不设兼容别名。验收依赖规则时分别覆盖新包合法导入和旧包拒绝样例。[旧包清单](../../../packages/harness-dsh/package.json)
+新包定名 `@teloa/node-dsh-adapter`，在工程骨架阶段建于 `packages/teloa/node-dsh-adapter/`。名称标明使用方是 Teloa Node，职责是适配 DSH。Node 从新包的公开入口使用引擎，平台、工作台和共享契约不依赖它。旧 `@teloa/harness-dsh` 保留原名供历史参考，禁止新包按包名、子路径或相对路径导入它，也不设兼容别名。验收依赖规则时分别覆盖新包合法导入和旧包拒绝样例。[新适配器清单](../../../packages/teloa/node-dsh-adapter/package.json)
+
+## 按提交查看源码
+
+历史静态核对使用 `提交:仓库内路径` 标出当时读取的文件。例如，在含有项目历史的检出中运行 `git show ddf2866e:packages/backend/src/capabilities/database.ts`，即可查看 A3 核对的数据库代码。查看目录可以用 `git ls-tree 61192a3b:packages/client/ui-kit`。两条命令在工作目录只保留新包时都可使用。前端 UI 对照采用[单独确认的迁移基准](../entrypoints/d1-workbench-architecture.md#前端迁移基准)。
 
 ## 新代码可以依赖哪里
 

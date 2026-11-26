@@ -1,6 +1,6 @@
 # T04 从名册添加 AI 员工
 
-2026-11-24。原工作台的「添加 AI 员工」打开招募抽屉，可写一句说明、送到助手会话准备，并查看待确认草稿及处理历史。新版在团队名册直接显示目标团队，从总名册进入时由本人选择团队。本人也能手动起草或从市场挑选固定版本。[原入口](../../../../packages/client/ui-workbench/src/client/EmployeeCreateEntry.tsx) · [迁入的入口](../../../../packages/teloa/workbench/src/client/employees/EmployeeCreateEntry.tsx)
+2026-11-24。原工作台的「添加 AI 员工」打开招募抽屉，可写一句说明、送到助手会话准备，并查看待确认草稿及处理历史。新版在团队名册直接显示目标团队，从总名册进入时由本人选择团队。本人也能手动起草或从市场挑选固定版本。原入口 `61192a3b:packages/client/ui-workbench/src/client/EmployeeCreateEntry.tsx` · [迁入的入口](../../../../packages/teloa/workbench/src/client/employees/EmployeeCreateEntry.tsx)
 
 | 操作               | 验收                                                                                                                                                       |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -14,6 +14,6 @@
 | 桌面 1366 像素 | [原招募抽屉](skeleton-screens/original-employee-hire-desktop.png) | [新招募抽屉](skeleton-screens/current-employee-hire-desktop.png) |
 | 窄屏 390 像素  | [原招募抽屉](skeleton-screens/original-employee-hire-narrow.png)  | [新招募抽屉](skeleton-screens/current-employee-hire-narrow.png)  |
 
-原图以基线 `61192a3b` 的组件和样式渲染，新图取自新平台上的 Firefox。两边使用相同的合成招聘说明，均无待确认草稿。[原版回执用例](../../../../packages/client/ui-workbench/tests/employee-create-settle-recovery.browser.test.ts) · [新版浏览器及数据库用例](../../../../tests/community/employee-hiring.test.mjs)
+原图以基线 `61192a3b` 的组件和样式渲染，新图取自新平台上的 Firefox。两边使用相同的合成招聘说明，均无待确认草稿。原版回执用例 `61192a3b:packages/client/ui-workbench/tests/employee-create-settle-recovery.browser.test.ts` · [新版浏览器及数据库用例](../../../../tests/community/employee-hiring.test.mjs)
 
 运行 `pnpm build:community-native`、工作台类型检查及八份社区版测试文件。员工招募、资源草稿、MCP 应用创建、版本另建、市场目录、名册、档案及团队目录共 14 项通过。另用同一 Firefox 固定运行旧版组件，两种视口均成功截图。

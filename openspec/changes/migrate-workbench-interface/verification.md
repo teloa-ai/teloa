@@ -15,9 +15,9 @@ M01/M02 迁入当前工作区的市场卡片样式、四分类导航、`Industry
 ## 基准与原始证据
 
 - `git rev-parse --short HEAD` 在开工时返回 `c7d88108`。`git diff --exit-code 61192a3b HEAD -- packages config scripts pnpm-lock.yaml` 用于核对当前源文件与 D1 选定的界面基准。
-- 路由取[导航状态](../../../packages/client/ui-workbench/src/client/workbench-navigation-state.ts)、[实际页面挂载](../../../packages/client/ui-workbench/src/client/WorkbenchFrame.tsx)、[设置装配](../../../packages/client/ui-workbench/src/client/settings-integration.ts)和[独立入口声明](../../../packages/client/ui-workbench/package.json)。文件存在、视图可注册、服务实际可用分别核对。
-- DSH 取[固定包版本](../../../config/dsh-package-versions.json)、本机安装包的 `package.json#repository.directory`、`lib/types`、组件/`lib/client.js`、[组合与停用项](../../../packages/bundle/cordis.patch.yml)和[补丁装配](../../../scripts/runtime/native-runtime.mjs)。固定源包中的组件可用来定位实现，不等于已经迁入前端或在该部署启用。
-- 历史浏览器样本可从[工作台测试目录](../../../packages/client/ui-workbench/tests)定位，如 `attention-drawer.browser.test.ts`、`business-dashboard-live.browser.test.ts`、`employee-first-chrome.browser.test.ts`、`artifact-reading.browser.test.ts`、`market-share-import.browser.test.ts` 和 `guest-workbench.browser.test.ts`。它们描述原有操作，当前规划不引用其以往运行结果作为新实现的证据。
+- 路由取导航状态 `61192a3b:packages/client/ui-workbench/src/client/workbench-navigation-state.ts`、实际页面挂载 `61192a3b:packages/client/ui-workbench/src/client/WorkbenchFrame.tsx`、设置装配 `61192a3b:packages/client/ui-workbench/src/client/settings-integration.ts` 和独立入口声明 `61192a3b:packages/client/ui-workbench/package.json`。文件存在、视图可注册、服务实际可用分别核对。
+- DSH 取[固定包版本](../../../config/dsh-package-versions.json)、本机安装包的 `package.json#repository.directory`、`lib/types`、组件/`lib/client.js`、组合与停用项 `61192a3b:packages/bundle/cordis.patch.yml` 和[补丁装配](../../../scripts/runtime/native-runtime.mjs)。固定源包中的组件可用来定位实现，不等于已经迁入前端或在该部署启用。
+- 历史浏览器样本可从工作台测试目录 `61192a3b:packages/client/ui-workbench/tests` 定位，如 `attention-drawer.browser.test.ts`、`business-dashboard-live.browser.test.ts`、`employee-first-chrome.browser.test.ts`、`artifact-reading.browser.test.ts`、`market-share-import.browser.test.ts` 和 `guest-workbench.browser.test.ts`。它们描述原有操作，当前规划不引用其以往运行结果作为新实现的证据。
 
 ## 本轮检查结果
 
@@ -173,11 +173,11 @@ Firefox 在原输入框位置从个人电脑切到助手容器，从两个实际
 
 ## S05 执行位置与宿主机配对 · 2026-11-23
 
-「设置 → 执行位置」沿用原设置导航及执行位置列表的行、按钮、路径和删除确认样式。Firefox 在确认前核对了真实机器名、账号和同机权限，取消后查到的配对数量不变。确认后可下载配对文件、检查 WS 提示、显式选择电脑，在原文件侧栏打开本机终端，最后回到原设置撤销。[样式来源](../../../packages/client/ui-workbench/src/client/WorkspaceSettings.module.css) · [配对用例与结果](../integrate-community-backend/verification.md#2026-11-23--r07-从工作台配对-compose-宿主)
+「设置 → 执行位置」沿用原设置导航及执行位置列表的行、按钮、路径和删除确认样式。Firefox 在确认前核对了真实机器名、账号和同机权限，取消后查到的配对数量不变。确认后可下载配对文件、检查 WS 提示、显式选择电脑，在原文件侧栏打开本机终端，最后回到原设置撤销。样式来源 `61192a3b:packages/client/ui-workbench/src/client/WorkspaceSettings.module.css` · [配对用例与结果](../integrate-community-backend/verification.md#2026-11-23--r07-从工作台配对-compose-宿主)
 
 ## C06 跨页助手小窗 · 2026-11-23
 
-从当前基线迁入松鼠入口、十张原始 WebP、拖动与避让、键盘位置调整、表情选择和小窗组件。保留原来默认隐藏、由左栏显式打开的交互。新工作台从平台读取主聊身份、可见历史和执行进度。Firefox 检查了相同消息号、回执丢失、分页、草稿交接、退出清理及十种语言的入口。逐页前后截图与手机读屏仍由整体验收负责。[原素材出处](../../../packages/client/ui-workbench/src/brand/companion/README.md) · [运行证据](../integrate-community-backend/verification.md#2026-11-23--r08-助手小窗续写主聊)
+从当前基线迁入松鼠入口、十张原始 WebP、拖动与避让、键盘位置调整、表情选择和小窗组件。保留原来默认隐藏、由左栏显式打开的交互。新工作台从平台读取主聊身份、可见历史和执行进度。Firefox 检查了相同消息号、回执丢失、分页、草稿交接、退出清理及十种语言的入口。逐页前后截图与手机读屏仍由整体验收负责。原素材出处 `61192a3b:packages/client/ui-workbench/src/brand/companion/README.md` · [运行证据](../integrate-community-backend/verification.md#2026-11-23--r08-助手小窗续写主聊)
 
 ## 2026-11-23 · C08 与悬浮助手的网页录音
 

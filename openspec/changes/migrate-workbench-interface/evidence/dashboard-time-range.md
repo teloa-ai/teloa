@@ -1,6 +1,6 @@
 # B03 看板时间范围
 
-在 Firefox 的桌面和窄屏上对照了 `61192a3b` 的 [BusinessDashboardPage](../../../../packages/client/ui-workbench/src/client/BusinessDashboardPage.tsx)。原页面使用的时间选项、默认项、按钮组、窄屏下拉和未参与筛选的卡片提示，都由团队的看板及视图驱动。新版读取实际 PostgreSQL，保留数据位置、时间终点和显示版本。[日常使用](../../../../docs/teams/record-views-and-evidence.md#按时间读看板)
+在 Firefox 的桌面和窄屏上对照了 `61192a3b` 的 `61192a3b:packages/client/ui-workbench/src/client/BusinessDashboardPage.tsx`。原页面使用的时间选项、默认项、按钮组、窄屏下拉和未参与筛选的卡片提示，都由团队的看板及视图驱动。新版读取实际 PostgreSQL，保留数据位置、时间终点和显示版本。[日常使用](../../../../docs/teams/record-views-and-evidence.md#按时间读看板)
 
 | 视口       | 原时间选择器                                                   | 新时间选择器                                                  |
 | ---------- | -------------------------------------------------------------- | ------------------------------------------------------------- |

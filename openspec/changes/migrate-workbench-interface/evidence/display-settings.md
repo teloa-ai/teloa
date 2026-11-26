@@ -7,7 +7,7 @@
 | 通用设置，1320 × 900，简体中文、深色 | [原界面](skeleton-screens/original-display-settings.png) | [新界面](skeleton-screens/current-display-settings.png) |
 | 关于，390 × 844，简体中文、深色      | [原界面](skeleton-screens/original-about-mobile.png)     | [新界面](skeleton-screens/current-about-mobile.png)     |
 
-原工作台提供了通用设置的标题、分组导航、称呼、建议开关，以及关于页的标志、版本表、二维码与反馈表单。新界面保留原来的组件与样式，称呼接入部署内的个人资料，其余工作偏好在「个人资料」编辑。关于页显示独立平台的版本。两张桌面图片所示字号来自各自的设置。本机权限提示遵循现行执行环境设计。[原设置装配](../../../../packages/client/ui-workbench/src/client/SettingsShell.tsx) · [原关于页](../../../../packages/client/ui-workbench/src/client/AboutSettings.tsx) · [新设置入口](../../../../packages/teloa/workbench/src/client/TeamSettings.tsx)
+原工作台提供了通用设置的标题、分组导航、称呼、建议开关，以及关于页的标志、版本表、二维码与反馈表单。新界面保留原来的组件与样式，称呼接入部署内的个人资料，其余工作偏好在「个人资料」编辑。关于页显示独立平台的版本。两张桌面图片所示字号来自各自的设置。本机权限提示遵循现行执行环境设计。原设置装配 `61192a3b:packages/client/ui-workbench/src/client/SettingsShell.tsx` · 原关于页 `61192a3b:packages/client/ui-workbench/src/client/AboutSettings.tsx` · [新设置入口](../../../../packages/teloa/workbench/src/client/TeamSettings.tsx)
 
 DSH 源码取固定提交中的 `packages/client/ui-theme/src/client`、`locale/src/client/LanguageRow.tsx` 和 `ui-primitives/src`。外观选择、字号、字体名、菜单和键盘焦点处理已迁入工作台。平台通过本人会话读取和保存偏好，浏览器可以在 Node 离线时打开两个页面。[固定版本](../../../../config/dsh-baseline.json) · [迁入的显示组件](../../../../packages/teloa/workbench/src/client/display) · [平台设置接口](../../../../packages/teloa/platform/src/domains/profiles/display.ts)
 

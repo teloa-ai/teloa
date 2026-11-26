@@ -1,6 +1,6 @@
 # C02 消息中的员工姓名
 
-基线 `61192a3b` 在已发送的消息里，将确认过的员工引用显示为带对话图标的姓名标签。原控件使用固定版 DSH 的 `ui-primitives/src/user-text.tsx` 和配套样式，姓名可以随正文一起选择和复制。独立工作台保留了同一呈现和 MIT 许可。[原控件](../../../../packages/client/ui-workbench/src/client/EmployeeMentionReference.tsx) · [独立控件](../../../../packages/teloa/workbench/src/client/conversation/references/EmployeeMentionReference.tsx) · [迁入的 DSH 源码](../../../../packages/teloa/workbench/src/client/conversation/primitives/user-text.tsx) · [许可](../../../../packages/teloa/workbench/src/client/conversation/LICENSE)
+基线 `61192a3b` 在已发送的消息里，将确认过的员工引用显示为带对话图标的姓名标签。原控件使用固定版 DSH 的 `ui-primitives/src/user-text.tsx` 和配套样式，姓名可以随正文一起选择和复制。独立工作台保留了同一呈现和 MIT 许可。原控件 `61192a3b:packages/client/ui-workbench/src/client/EmployeeMentionReference.tsx` · [独立控件](../../../../packages/teloa/workbench/src/client/conversation/references/EmployeeMentionReference.tsx) · [迁入的 DSH 源码](../../../../packages/teloa/workbench/src/client/conversation/primitives/user-text.tsx) · [许可](../../../../packages/teloa/workbench/src/client/conversation/LICENSE)
 
 2026-11-26，使用合成员工在 Firefox 对照原版和迁入控件。下表每对截图的标签、正文和基线位置逐像素相同，取样区域均为 320 × 39 像素。
 
@@ -15,7 +15,7 @@
 
 ## 已确认回复下的员工署名
 
-原工作台在已保存的答复下显示当轮实际参与员工的名字。流式文字尚无正式消息号时，署名留空。迁入控件只接收当前读者可见的署名，核对对话号、执行号和答复号；换到其他答复、本人消息，或收回署名后，名字随即消失。此处登记为「仅迁源码」。私人主聊里提及员工后由谁答复，仍按上方的待确认事项处理。[原控件](../../../../packages/client/ui-workbench/src/client/EmployeeMentionReplyLabel.tsx) · [迁入控件](../../../../packages/teloa/workbench/src/client/conversation/references/EmployeeMentionReplyLabel.tsx)
+原工作台在已保存的答复下显示当轮实际参与员工的名字。流式文字尚无正式消息号时，署名留空。迁入控件只接收当前读者可见的署名，核对对话号、执行号和答复号；换到其他答复、本人消息，或收回署名后，名字随即消失。此处登记为「仅迁源码」。私人主聊里提及员工后由谁答复，仍按上方的待确认事项处理。原控件 `61192a3b:packages/client/ui-workbench/src/client/EmployeeMentionReplyLabel.tsx` · [迁入控件](../../../../packages/teloa/workbench/src/client/conversation/references/EmployeeMentionReplyLabel.tsx)
 
 2026-11-26，Firefox 使用同一段合成答复和员工姓名，在两种视口对照原控件与迁入控件，320 × 88 像素的样本逐像素相同。分别切换三个编号、消息作者、流式状态、可见姓名和空姓名，七种情形均收起署名；恢复原回执后再次显示。浏览器对外请求数为零。[浏览器用例](../../../../tests/community/employee-mention-reference.test.mjs)
 

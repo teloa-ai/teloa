@@ -4,7 +4,7 @@
 
 ## 原界面对照
 
-Firefox 用相同的浅色主题、简体中文和两条虚构设备记录渲染 `61192a3b` 的 [BusinessDashboardGrid](../../../../packages/client/ui-workbench/src/client/BusinessDashboardGrid.tsx) 和 [BusinessWidgets](../../../../packages/client/ui-workbench/src/client/BusinessWidgets.tsx)。新版从已登录工作台读取团队的实际看板。下图只截卡片区，两个版本的可用宽度分别对齐到 1062 和 350 像素。表格列名和列表第一列都沿用团队定义。新版在每张卡上补充来源覆盖与截至时间。
+Firefox 用相同的浅色主题、简体中文和两条虚构设备记录渲染 `61192a3b` 的 `61192a3b:packages/client/ui-workbench/src/client/BusinessDashboardGrid.tsx` 和 `61192a3b:packages/client/ui-workbench/src/client/BusinessWidgets.tsx`。新版从已登录工作台读取团队的实际看板。下图只截卡片区，两个版本的可用宽度分别对齐到 1062 和 350 像素。表格列名和列表第一列都沿用团队定义。新版在每张卡上补充来源覆盖与截至时间。
 
 | Firefox 视口 | 原卡片区                                                      | 新卡片区                                                     |
 | ------------ | ------------------------------------------------------------- | ------------------------------------------------------------ |

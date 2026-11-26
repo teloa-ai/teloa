@@ -1,6 +1,6 @@
 # C09 从原群消息起草和核对回复
 
-2026-11-23。对照 `61192a3b` 的 [原群回复编辑器](../../../../packages/client/ui-workbench/src/client/GroupTwinDraftComposer.tsx)和[原稿件审阅面板](../../../../packages/client/ui-workbench/src/client/TwinDraftWorkspace.tsx)。使用原抽屉、来源预览、正文编辑器、保存和退回布局。同一位私人助手承担代拟，保存后的版本从原消息继续打开。[C09 迁移依据](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md#c09) · [使用方法](../../../../docs/teams/group-discussions.md#私下起草群回复)
+2026-11-23。对照 `61192a3b` 的 原群回复编辑器 `61192a3b:packages/client/ui-workbench/src/client/GroupTwinDraftComposer.tsx` 和原稿件审阅面板 `61192a3b:packages/client/ui-workbench/src/client/TwinDraftWorkspace.tsx`。使用原抽屉、来源预览、正文编辑器、保存和退回布局。同一位私人助手承担代拟，保存后的版本从原消息继续打开。[C09 迁移依据](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md#c09) · [使用方法](../../../../docs/teams/group-discussions.md#私下起草群回复)
 
 | 操作           | 实测结果                                                                                                                                                                                    |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

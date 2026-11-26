@@ -1,6 +1,6 @@
 # 从市场目录打开一版，再回到原条目
 
-在基准 `61192a3b` 的工作台和独立平台工作台分别打开官方「销售协作团队」1.0.1。两个视口中，关闭详情抽屉后焦点都回到销售团队卡片。新版沿用原目录、团队卡片、详情抽屉和返回按钮，采用状态由平台按固定版核验。[原团队产品页](../../../../packages/client/ui-workbench/src/client/MarketCatalogSection.tsx) · [目录](../../../../packages/teloa/workbench/src/client/MarketDirectoryLayout.tsx) · [版本详情](../../../../packages/teloa/workbench/src/client/MarketPublication.tsx)
+在基准 `61192a3b` 的工作台和独立平台工作台分别打开官方「销售协作团队」1.0.1。两个视口中，关闭详情抽屉后焦点都回到销售团队卡片。新版沿用原目录、团队卡片、详情抽屉和返回按钮，采用状态由平台按固定版核验。原团队产品页 `61192a3b:packages/client/ui-workbench/src/client/MarketCatalogSection.tsx` · [目录](../../../../packages/teloa/workbench/src/client/MarketDirectoryLayout.tsx) · [版本详情](../../../../packages/teloa/workbench/src/client/MarketPublication.tsx)
 
 | Firefox 视口    | 打开同一版详情                                                                                                           | 关闭抽屉并返回                                                                                                           |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |

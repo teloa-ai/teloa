@@ -1,6 +1,6 @@
 # B05 找回首次创建的草稿
 
-原版 `61192a3b` 的搭建目录在创建结果未知时保留一张带草稿名的恢复卡。新版沿用原卡片的图标、标题和排列，点「查找原草稿」核对平台记录。两组图均取同名的虚构草稿。原版渲染待恢复的样例，新版从实际平台已提交、浏览器未收到回复的那次请求进入。[原恢复卡](../../../../packages/client/ui-workbench/src/client/BusinessBuilderDirectory.tsx) · [新版表单](../../../../packages/teloa/workbench/src/client/resource-drafts/CreateDraftForm.tsx)
+原版 `61192a3b` 的搭建目录在创建结果未知时保留一张带草稿名的恢复卡。新版沿用原卡片的图标、标题和排列，点「查找原草稿」核对平台记录。两组图均取同名的虚构草稿。原版渲染待恢复的样例，新版从实际平台已提交、浏览器未收到回复的那次请求进入。原恢复卡 `61192a3b:packages/client/ui-workbench/src/client/BusinessBuilderDirectory.tsx` · [新版表单](../../../../packages/teloa/workbench/src/client/resource-drafts/CreateDraftForm.tsx)
 
 | Firefox 视口 | 原版                                                                 | 独立工作台                                                            |
 | ------------ | -------------------------------------------------------------------- | --------------------------------------------------------------------- |

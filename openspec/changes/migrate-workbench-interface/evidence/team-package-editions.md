@@ -18,7 +18,7 @@
 
 ## 本地包加载前的原界面
 
-2026-11-25，在 1366 × 900 和 390 × 844 的 Firefox 中用基准 `61192a3b` 的 `IndustryLoadForm` 打开「调研助理」合成包。原界面列出加载位置、一个员工和一个技能。点「加载」后，原宿主夹具只收到一次请求，内容号、摘要和选定位置均与预览一致。固定内容、提交与请求参数由原浏览器用例核对。新版的重试、另建和原团队回读见上节。[原用例](../../../../packages/client/ui-workbench/tests/market-share-import.browser.test.ts) · [原桌面](skeleton-screens/original-market-load-desktop.png) · [原窄屏](skeleton-screens/original-market-load-narrow.png)
+2026-11-25，在 1366 × 900 和 390 × 844 的 Firefox 中用基准 `61192a3b` 的 `IndustryLoadForm` 打开「调研助理」合成包。原界面列出加载位置、一个员工和一个技能。点「加载」后，原宿主夹具只收到一次请求，内容号、摘要和选定位置均与预览一致。固定内容、提交与请求参数由原浏览器用例核对。新版的重试、另建和原团队回读见上节。原用例 `61192a3b:packages/client/ui-workbench/tests/market-share-import.browser.test.ts` · [原桌面](skeleton-screens/original-market-load-desktop.png) · [原窄屏](skeleton-screens/original-market-load-narrow.png)
 
 ## 员工模板比较界面
 

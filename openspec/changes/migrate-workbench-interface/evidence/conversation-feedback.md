@@ -1,6 +1,6 @@
 # 会话里的手动反馈
 
-基准工作台在 DSH 公开的反馈位置打开 Teloa 自己的表单。按下回复的赞或踩只打开表单，发送的是其中手写的内容。独立工作台沿用了该表单、固定版回复操作条的两个图标与样式。是否展示入口和产品版本从已登录部署读取。[原注册](../../../../packages/client/ui-workbench/src/client/TeloaFeedbackIntegration.ts) · [固定版消息操作](https://github.com/deepseek-ai/deepseek-harness/tree/687f282e8625c6b8d11ff58211a90524be2e4317/packages/client/ui-message-feedback/src/client) · [迁入的操作](../../../../packages/teloa/workbench/src/client/conversation/MessageFeedbackActions.tsx) · [部署设置](../../../../docs/deployment/community-install.md#开始办理工作)
+基准工作台在 DSH 公开的反馈位置打开 Teloa 自己的表单。按下回复的赞或踩只打开表单，发送的是其中手写的内容。独立工作台沿用了该表单、固定版回复操作条的两个图标与样式。是否展示入口和产品版本从已登录部署读取。原注册 `61192a3b:packages/client/ui-workbench/src/client/TeloaFeedbackIntegration.ts` · [固定版消息操作](https://github.com/deepseek-ai/deepseek-harness/tree/687f282e8625c6b8d11ff58211a90524be2e4317/packages/client/ui-message-feedback/src/client) · [迁入的操作](../../../../packages/teloa/workbench/src/client/conversation/MessageFeedbackActions.tsx) · [部署设置](../../../../docs/deployment/community-install.md#开始办理工作)
 
 | Firefox 视口 | 原表单                                                              | 同一段合成输入在真实社区工作台的表单                               |
 | ------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------ |

@@ -4,7 +4,7 @@
 
 ## 原界面与新版
 
-`61192a3b` 的 [MarketReviews](../../../../packages/client/ui-workbench/src/client/MarketReviews.tsx) 和样式迁入[独立工作台](../../../../packages/teloa/workbench/src/client/market-reviews/MarketReviews.tsx)。[装配条件](../../../../packages/teloa/workbench/src/client/market-reviews/PublicationReviews.tsx)在没有服务、汇总读取失败或服务关闭时均隐藏该面板。原宿主 RPC 由界面所需的类型接口替代。
+`61192a3b` 的 `61192a3b:packages/client/ui-workbench/src/client/MarketReviews.tsx` 和样式迁入[独立工作台](../../../../packages/teloa/workbench/src/client/market-reviews/MarketReviews.tsx)。[装配条件](../../../../packages/teloa/workbench/src/client/market-reviews/PublicationReviews.tsx)在没有服务、汇总读取失败或服务关闭时均隐藏该面板。原宿主 RPC 由界面所需的类型接口替代。
 
 两次 Firefox 渲染使用相同的虚构条目、两条评分和同一署名。桌面对照评分分布与账号区，390 像素宽度对照提交前的署名、星级、全文和确认按钮。两组分别用 `cmp` 核对，组件截图逐字节一致。[原版桌面](skeleton-screens/original-market-reviews.png) · [新版桌面](skeleton-screens/current-market-reviews.png) · [原版窄屏](skeleton-screens/original-market-reviews-mobile.png) · [新版窄屏](skeleton-screens/current-market-reviews-mobile.png)
 

@@ -2,7 +2,7 @@
 
 [A1 执行引擎](a1-execution-engine.md) · [A6 工程规范](a6-project-structure-and-ai-development.md#六项工程规范) · [A7 版本组合](a7-version-combinations.md#节点接入兼容补充node-d09) · [整体架构图](../diagrams/index.md#整体架构)
 
-**设计已定（A1-D08，2026-11-20）。** 平台后端独立运行上游 `cordis`。DSH Agent 只在 Teloa Node 一侧运行，DSH 适配器处理引擎接口及其配套的 `@deepseek-ai/cordis`。两端各自锁定依赖，通过 Teloa 协议协作。[确认记录](../../../openspec/changes/archive/2026-11-20-clarify-platform-cordis-host/design.md#决策记录) · [Cordis 上游](https://github.com/cordiverse/cordis) · [旧适配包的依赖快照](../../../packages/harness-dsh/package.json)
+**设计已定（A1-D08，2026-11-20）。** 平台后端独立运行上游 `cordis`。DSH Agent 只在 Teloa Node 一侧运行，DSH 适配器处理引擎接口及其配套的 `@deepseek-ai/cordis`。两端各自锁定依赖，通过 Teloa 协议协作。[确认记录](../../../openspec/changes/archive/2026-11-20-clarify-platform-cordis-host/design.md#决策记录) · [Cordis 上游](https://github.com/cordiverse/cordis) · [平台依赖](../../../packages/teloa/platform/package.json) · [Node 的 DSH 适配器依赖](../../../packages/teloa/node-dsh-adapter/package.json)
 
 ## 平台模块怎样协作
 

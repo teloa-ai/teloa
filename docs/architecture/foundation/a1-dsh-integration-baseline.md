@@ -1,10 +1,10 @@
 # A1 DSH 接入现状与依据
 
-[A1 执行引擎](a1-execution-engine.md) · [创造模式与扩展兼容](a1-extension-compatibility.md)
+[A1 执行引擎](a1-execution-engine.md) · [创造模式与扩展兼容](a1-extension-compatibility.md) · [按提交查看源码](a6-rewrite-package-boundaries.md#按提交查看源码)
 
 本文件区分历史快照、本轮静态复核和上游公开能力。源代码与配置可证明接线方式，不能代替安装、加载或升级的运行验证。
 
-2026-11-20 在 `db337389` 核对，[Web 启动入口](../../../packages/cli/src/runtime-webserver.ts)仍加载 DSH Web 宿主，[工作台入口](../../../packages/client/ui-workbench/src/index.ts)仍引用 DSH 设置插件和配套 Cordis。重构将按[平台宿主与升级边界](a1-platform-host.md)替换这两处接线。
+2026-11-20 在 `db337389` 核对，Web 启动入口 `db337389:packages/cli/src/runtime-webserver.ts` 仍加载 DSH Web 宿主，工作台入口 `db337389:packages/client/ui-workbench/src/index.ts` 仍引用 DSH 设置插件和配套 Cordis。重构将按[平台宿主与升级边界](a1-platform-host.md)替换这两处接线。
 
 ## 历史口径
 
@@ -18,13 +18,13 @@
 
 Teloa 基线：`765996db`。以下是本轮读取配置和源码得到的事实，本轮未运行插件或升级引擎。
 
-| 检查点         | 当前事实                                                                                                                                             | 代码依据                                                                                                                                                             |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 引擎版本       | 固定 `0.2.1-rc.2`；版本清单的上游源码基线为 `687f282e8625c6b8d11ff58211a90524be2e4317`                                                               | [根依赖](../../../package.json)、[DSH 版本清单](../../../config/dsh-package-versions.json)                                                                           |
-| 创造模式       | `preset-cordis` 仍启用，默认预设为 `teloa-standard`；配置存在不等于全部能力已验收                                                                    | [装配补丁](../../../packages/bundle/cordis.patch.yml)                                                                                                                |
-| 热加载         | `client-hmr` 与 `hmr` 均为禁用；装配校验检查宿主 HMR 服务实际缺席。不能通过只改一个配置开关宣称已支持热加载                                          | [装配补丁](../../../packages/bundle/cordis.patch.yml)、[composition-safety.ts](../../../packages/harness-dsh/src/composition-safety.ts)                              |
-| 扩展安装       | 已有继承 DSH Plugin Manager 的适配，处理受保护插件与保留命名空间，并调用上游安装能力                                                                 | [native-plugin-manager.ts](../../../packages/harness-dsh/src/native-plugin-manager.ts)                                                                               |
-| 前端页面与菜单 | 工作台提供 `main` 面板和 `layout`，声明了 `sidebar.panellist`；但 `WorkbenchSidebar` 仅渲染 `sidebar.settings`，因此不能据此保证社区菜单扩展入口可见 | [插槽与服务注册](../../../packages/client/ui-workbench/src/client/index.ts)、[WorkbenchSidebar](../../../packages/client/ui-workbench/src/client/WorkbenchFrame.tsx) |
+| 检查点         | 当前事实                                                                                                                                             | 代码依据                                                                                                                                                           |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 引擎版本       | 固定 `0.2.1-rc.2`；版本清单的上游源码基线为 `687f282e8625c6b8d11ff58211a90524be2e4317`                                                               | 根依赖 `765996db:package.json`、DSH 版本清单 `765996db:config/dsh-package-versions.json`                                                                           |
+| 创造模式       | `preset-cordis` 仍启用，默认预设为 `teloa-standard`；配置存在不等于全部能力已验收                                                                    | 装配补丁 `765996db:packages/bundle/cordis.patch.yml`                                                                                                               |
+| 热加载         | `client-hmr` 与 `hmr` 均为禁用；装配校验检查宿主 HMR 服务实际缺席。不能通过只改一个配置开关宣称已支持热加载                                          | 装配补丁 `765996db:packages/bundle/cordis.patch.yml`、`765996db:packages/harness-dsh/src/composition-safety.ts`                                                    |
+| 扩展安装       | 已有继承 DSH Plugin Manager 的适配，处理受保护插件与保留命名空间，并调用上游安装能力                                                                 | `765996db:packages/harness-dsh/src/native-plugin-manager.ts`                                                                                                       |
+| 前端页面与菜单 | 工作台提供 `main` 面板和 `layout`，声明了 `sidebar.panellist`；但 `WorkbenchSidebar` 仅渲染 `sidebar.settings`，因此不能据此保证社区菜单扩展入口可见 | 插槽与服务注册 `765996db:packages/client/ui-workbench/src/client/index.ts`、WorkbenchSidebar `765996db:packages/client/ui-workbench/src/client/WorkbenchFrame.tsx` |
 
 HMR 配置注释记载了历史根布局卸载导致白屏等原因。这说明现有关闭策略的背景，不证明相同问题在上游当前版本仍存在。恢复前应在目标组合重新验证宿主装配、前端替换与安全检查。
 

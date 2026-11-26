@@ -1,6 +1,6 @@
 # 对话输入框中的命令菜单
 
-基准工作台用 DSH 的加号、候选行和图标展示输入命令，用 Teloa 的浮层定位处理窄屏和重复点击。新版把可用命令交给本次对话已有的文件选择器和手动反馈表单。本人关闭部署的手动反馈后，菜单只剩文件。原始文本、已有附件和用户的输入法仍属于这份对话草稿。[原定位](../../../../packages/client/ui-workbench/src/client/native-composer-menu-viewport.ts) · [固定 DSH 的命令候选](https://github.com/deepseek-ai/deepseek-harness/blob/687f282e8625c6b8d11ff58211a90524be2e4317/packages/client/ui-input-trigger/src/client/MenuView.tsx) · [独立工作台](../../../../packages/teloa/workbench/src/client/conversation/commands/use-composer-commands.tsx)
+基准工作台用 DSH 的加号、候选行和图标展示输入命令，用 Teloa 的浮层定位处理窄屏和重复点击。新版把可用命令交给本次对话已有的文件选择器和手动反馈表单。本人关闭部署的手动反馈后，菜单只剩文件。原始文本、已有附件和用户的输入法仍属于这份对话草稿。原定位 `61192a3b:packages/client/ui-workbench/src/client/native-composer-menu-viewport.ts` · [固定 DSH 的命令候选](https://github.com/deepseek-ai/deepseek-harness/blob/687f282e8625c6b8d11ff58211a90524be2e4317/packages/client/ui-input-trigger/src/client/MenuView.tsx) · [独立工作台](../../../../packages/teloa/workbench/src/client/conversation/commands/use-composer-commands.tsx)
 
 | Firefox 视口 | 基准组件                                                        | 真实工作台                                                     |
 | ------------ | --------------------------------------------------------------- | -------------------------------------------------------------- |

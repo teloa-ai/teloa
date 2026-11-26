@@ -1,6 +1,6 @@
 # 从员工档案打开电脑和工作邮箱
 
-在「员工 → 工作」打开电脑，独立页面显示该员工的姓名、职责和所属团队。从这里可以放大预览、弹出窗口、回到该员工的档案，或打开与该员工的一对一对话。「更多员工操作 → 工作邮箱」保留原抽屉和未接入说明，关闭后焦点回到原菜单。[原档案组件](../../../../packages/client/ui-workbench/src/client/EmployeeDevices.tsx) · [迁入组件](../../../../packages/teloa/workbench/src/client/employee-computer/EmployeeDevices.tsx) · [电脑页面取数](../../../../packages/teloa/workbench/src/client/employee-computer/EmployeeComputerRoute.tsx)
+在「员工 → 工作」打开电脑，独立页面显示该员工的姓名、职责和所属团队。从这里可以放大预览、弹出窗口、回到该员工的档案，或打开与该员工的一对一对话。「更多员工操作 → 工作邮箱」保留原抽屉和未接入说明，关闭后焦点回到原菜单。原档案组件 `61192a3b:packages/client/ui-workbench/src/client/EmployeeDevices.tsx` · [迁入组件](../../../../packages/teloa/workbench/src/client/employee-computer/EmployeeDevices.tsx) · [电脑页面取数](../../../../packages/teloa/workbench/src/client/employee-computer/EmployeeComputerRoute.tsx)
 
 ## 2026-11-24 浏览器验收
 

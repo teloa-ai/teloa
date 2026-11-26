@@ -26,7 +26,7 @@ Node 在 DSH 适配器内映射到完全权限预设。平台和工作台使用 
 
 ## 原 DSH 网页的三个预设（对照）
 
-固定版 `0.2.1-rc.2` 的标准 Web 菜单有以下三档。它们组合的是 Agent 的沙箱写入策略与 DSH 的询问策略。切换档位不会改变操作系统账号，也不会签发 Teloa 的业务批准。[DSH 固定版网页说明](https://github.com/deepseek-ai/deepseek-harness/blob/687f282e8625c6b8d11ff58211a90524be2e4317/packages/client/ui-permission-presets/README.md) · [本仓库固定装配](../../../packages/bundle/cordis.patch.yml)
+固定版 `0.2.1-rc.2` 的标准 Web 菜单有以下三档。它们组合的是 Agent 的沙箱写入策略与 DSH 的询问策略。切换档位不会改变操作系统账号，也不会签发 Teloa 的业务批准。[DSH 固定版网页说明](https://github.com/deepseek-ai/deepseek-harness/blob/687f282e8625c6b8d11ff58211a90524be2e4317/packages/client/ui-permission-presets/README.md) · 当时的 Teloa 装配 `5d8527e4:packages/bundle/cordis.patch.yml`
 
 | 原网页名称   | 固定装配                       | 对 Agent 的含义                                                                                            |
 | ------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------- |

@@ -11,7 +11,7 @@
 
 真实链路沿用已签署的工程骨架实测。Firefox 从正式工作台向固定 DSH 和已确认的 DeepSeek 官方模型发送合成对话，收到九个临时片段。另一次明确交办经本人批准，独立目标留下一个对象、一次写入和一次按原关联号核对。拒绝、过期或撤权的动作在目标端均为零次写入。公开回执列有任务、执行、批准和流程编号。[真实模型和独立目标](../../archive/2026-11-25-establish-execution-skeleton/evidence/file-transfer-background-result.json) · [骨架复验](../../integrate-community-backend/verification.md#r01-骨架交接--2026-11-22)
 
-原完整工作台在本次测试中从首页切换「需要你」曾触发 React #310，堆栈指向原 `TaskPage`。原批准视图另用仓库已有的浏览器用例运行实际组件，核对关闭、重新打开及参数换版重新确认。新版在完整工作台完成同一入口的跳转和办理。[原抽屉测试](../../../../packages/client/ui-workbench/tests/attention-drawer.browser.test.ts)
+原完整工作台在本次测试中从首页切换「需要你」曾触发 React #310，堆栈指向原 `TaskPage`。原批准视图另用仓库已有的浏览器用例运行实际组件，核对关闭、重新打开及参数换版重新确认。新版在完整工作台完成同一入口的跳转和办理。原抽屉测试 `61192a3b:packages/client/ui-workbench/tests/attention-drawer.browser.test.ts`
 
 两组首页截图保留了当前差异。新版增加了「看看示例」和后台工作开关。全局搜索、对话目录整理、执行环境、模型选择和语音等控件按各自批次迁入，继续在[逐页任务](../tasks.md)验收。
 

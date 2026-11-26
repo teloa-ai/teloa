@@ -1,6 +1,6 @@
 # B03 数值指标与明细核对
 
-用团队包定义设备的净读数。平台在 PostgreSQL 内用与明细相同的授权、筛选、去重和数据位置计算指标，Firefox 读取正式工作台。单值卡、柱状图、饼图、趋势图和明细表均读平台接口。[使用说明](../../../../docs/teams/record-views-and-evidence.md#核对数值指标) · [固定版原组件](../../../../packages/client/ui-workbench/src/client/BusinessTypedViewWidget.tsx) · [复现用例](../../../../tests/community/dashboard-measures.test.mjs)
+用团队包定义设备的净读数。平台在 PostgreSQL 内用与明细相同的授权、筛选、去重和数据位置计算指标，Firefox 读取正式工作台。单值卡、柱状图、饼图、趋势图和明细表均读平台接口。[使用说明](../../../../docs/teams/record-views-and-evidence.md#核对数值指标) · 固定版原组件 `61192a3b:packages/client/ui-workbench/src/client/BusinessTypedViewWidget.tsx` · [复现用例](../../../../tests/community/dashboard-measures.test.mjs)
 
 | 核对场景         | 实际读回                                                                                                                                                         |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -4,7 +4,7 @@
 
 ## 当前记录和最近接收时间
 
-原版 `61192a3b` 的 `BusinessDataSourceSummary.tsx` 按已加载的对象显示来源名、数量、类型和接收时间。它有独立组件源码，原工作台的两个入口都未直接导入。本次用该组件和原样式生成对照图，在新版用 Firefox 从正式团队的来源页读取同一类数据。两组都使用简体中文、浅色主题并截取来源卡片。[基准清点](source-inventory.md) · [原组件](../../../../packages/client/ui-workbench/src/client/BusinessDataSourceSummary.tsx)
+原版 `61192a3b` 的 `BusinessDataSourceSummary.tsx` 按已加载的对象显示来源名、数量、类型和接收时间。它有独立组件源码，原工作台的两个入口都未直接导入。本次用该组件和原样式生成对照图，在新版用 Firefox 从正式团队的来源页读取同一类数据。两组都使用简体中文、浅色主题并截取来源卡片。[基准清点](source-inventory.md) · 原组件 `61192a3b:packages/client/ui-workbench/src/client/BusinessDataSourceSummary.tsx`
 
 | 视口       | 原组件                                                                        | 新工作台                                                                 |
 | ---------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------ |

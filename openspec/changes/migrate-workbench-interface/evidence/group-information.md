@@ -1,6 +1,6 @@
 # C07 协作群说明与公告
 
-从原 `SavedGroupForm` 取群名称、群说明和群公告三个字段，与当前工作台使用相同中文和数据取样。建群时可填写说明，公告在群建好后维护。原目录匹配群名、公告或群编号，详情在讨论区上方展示可展开的公告。[原表单](../../../../packages/client/ui-workbench/src/client/SavedCollaborationPage.tsx) · [原目录匹配](../../../../packages/client/ui-workbench/src/client/saved-collaboration-state.ts) · [工作台入口](../../../../packages/teloa/workbench/src/client/groups/DiscussionGroups.tsx)
+从原 `SavedGroupForm` 取群名称、群说明和群公告三个字段，与当前工作台使用相同中文和数据取样。建群时可填写说明，公告在群建好后维护。原目录匹配群名、公告或群编号，详情在讨论区上方展示可展开的公告。原表单 `61192a3b:packages/client/ui-workbench/src/client/SavedCollaborationPage.tsx` · 原目录匹配 `61192a3b:packages/client/ui-workbench/src/client/saved-collaboration-state.ts` · [工作台入口](../../../../packages/teloa/workbench/src/client/groups/DiscussionGroups.tsx)
 
 | Firefox 视口 | 原表单字段                                                          | 新表单字段                                                           |
 | ------------ | ------------------------------------------------------------------- | -------------------------------------------------------------------- |

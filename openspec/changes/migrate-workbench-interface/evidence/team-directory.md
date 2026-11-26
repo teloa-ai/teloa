@@ -1,6 +1,6 @@
 # 从六项主导航打开团队业务页、名册和固定页
 
-2026-11-23。原版工作台基准为 `61192a3b`。团队卡片沿用 [BusinessHome](../../../../packages/client/ui-workbench/src/client/BusinessHome.tsx) 的状态、成员头像和快捷入口；按员工列用 [StaffRoster](../../../../packages/client/ui-workbench/src/client/StaffRoster.tsx) 的头像、工作状态、联系动作和窄屏布局。新版通过 [TeamHub](../../../../packages/teloa/workbench/src/client/team-directory/TeamHub.tsx) 读取当前登录人的团队和员工目录。[W01](../../../../docs/architecture/entrypoints/workbench-migration/work.md#w01) · [T03](../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t03)
+2026-11-23。原版工作台基准为 `61192a3b`。团队卡片沿用 `61192a3b:packages/client/ui-workbench/src/client/BusinessHome.tsx` 的状态、成员头像和快捷入口；按员工列用 `61192a3b:packages/client/ui-workbench/src/client/StaffRoster.tsx` 的头像、工作状态、联系动作和窄屏布局。新版通过 [TeamHub](../../../../packages/teloa/workbench/src/client/team-directory/TeamHub.tsx) 读取当前登录人的团队和员工目录。[W01](../../../../docs/architecture/entrypoints/workbench-migration/work.md#w01) · [T03](../../../../docs/architecture/entrypoints/workbench-migration/teams-and-projects.md#t03)
 
 | 操作                   | 验收时核对的对象                                                                                                                                                                                                                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -17,7 +17,7 @@
 
 ## 按员工状态筛选
 
-2026-11-24。团队目录的「按员工列」和选定团队的名册共用原版的「全部」「有待办」「暂停」三项。名册先按团队归属、搜索词和状态筛选，再统计人数和分页。员工名下最近一项未结束的工作可以直接打开。[原版状态选择](../../../../packages/client/ui-workbench/src/client/TeamPage.tsx) · [原版待办口径](../../../../packages/client/ui-workbench/src/client/team-roster-counts.ts) · [新版桌面](skeleton-screens/current-roster-filter-desktop.png) · [新版窄屏](skeleton-screens/current-roster-filter-narrow.png)
+2026-11-24。团队目录的「按员工列」和选定团队的名册共用原版的「全部」「有待办」「暂停」三项。名册先按团队归属、搜索词和状态筛选，再统计人数和分页。员工名下最近一项未结束的工作可以直接打开。原版状态选择 `61192a3b:packages/client/ui-workbench/src/client/TeamPage.tsx` · 原版待办口径 `61192a3b:packages/client/ui-workbench/src/client/team-roster-counts.ts` · [新版桌面](skeleton-screens/current-roster-filter-desktop.png) · [新版窄屏](skeleton-screens/current-roster-filter-narrow.png)
 
 两个来自不同团队的同名员工参加同一项目。甲有两项待办，乙有一项，接口返回两人。暂停甲后，两种筛选都能找到这位员工。本人依次接手两项，名册先显示剩下的一项，再移出甲。归档乙的团队后，仍可从已归档团队查看乙名下的既有工作。切换团队、状态或视图时，旧翻页游标会被拒绝。
 

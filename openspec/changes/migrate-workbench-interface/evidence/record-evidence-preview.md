@@ -1,6 +1,6 @@
 # B07 从原记录打开证据
 
-原版用本仓库 `61192a3b` 的 `EvidenceList` 展示标题、来源和证据说明。新版从员工可以查看的记录进入，卡片显示来源记录号、版本、文件大小和 SHA-256，可以预览或下载该版原件。两组图都使用同一份 18 字节的虚构值班记录。原版使用界面样例，新版通过平台读实际记录和附件。[原卡片](../../../../packages/client/ui-workbench/src/client/EvidenceList.tsx) · [文件阅读器](../../../../packages/teloa/workbench/src/client/artifacts/ArtifactAssetPreview.tsx)
+原版用本仓库 `61192a3b` 的 `EvidenceList` 展示标题、来源和证据说明。新版从员工可以查看的记录进入，卡片显示来源记录号、版本、文件大小和 SHA-256，可以预览或下载该版原件。两组图都使用同一份 18 字节的虚构值班记录。原版使用界面样例，新版通过平台读实际记录和附件。原卡片 `61192a3b:packages/client/ui-workbench/src/client/EvidenceList.tsx` · [文件阅读器](../../../../packages/teloa/workbench/src/client/artifacts/ArtifactAssetPreview.tsx)
 
 | Firefox 视口 | 原版                                                                | 独立工作台                                                                |
 | ------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |

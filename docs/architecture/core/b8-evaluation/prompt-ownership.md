@@ -8,4 +8,4 @@
 | 业务团队或业务包维护者 | 员工职责、技能说明和任务要求。例如安全运营员工需要引用告警证据。 | 按员工、技能或任务模板实际使用的资源版本追溯。                 |
 | DSH 上游               | 引擎自带的提示和执行行为。                                       | 按 Teloa 发布组合固定的 DSH 版本追溯，升级时验证受影响的行为。 |
 
-定位回复变化时，先确定改动来自平台提示、业务资源还是引擎，再复测对应路径。可从旧提示模块选取对照样例。[用户语言](../../../product/feature-scope.md#53-要加的已定8-项都做) · [B1 资源版本](../b1-resource-versioning.md) · [A1 引擎版本](../../foundation/a1-execution-engine.md) · [现有工作提示](../../../../packages/harness-dsh/src/work-prompts)
+定位回复变化时，先确定改动来自平台提示、业务资源还是引擎，再复测对应路径。可从旧提示模块选取对照样例。[用户语言](../../../product/feature-scope.md#53-要加的已定8-项都做) · [B1 资源版本](../b1-resource-versioning.md) · [A1 引擎版本](../../foundation/a1-execution-engine.md) · 旧工作提示 `96e861bf:packages/harness-dsh/src/work-prompts`

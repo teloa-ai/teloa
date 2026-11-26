@@ -1,6 +1,6 @@
 # C02 继续未完成的工作
 
-基线 `61192a3b` 的输入框右侧有一个播放形按钮。DSH 确认原会话保留了可接续的历史前缀时，本人可以点它继续。打开页面、加载历史和重新连接只会查询状态。按钮沿用原图标、尺寸、键盘焦点及恢复提示。[原控件](../../../../packages/client/ui-workbench/src/client/SessionContinuationButton.tsx) · [迁入控件](../../../../packages/teloa/workbench/src/client/conversation/continuation/SessionContinuationButton.tsx)
+基线 `61192a3b` 的输入框右侧有一个播放形按钮。DSH 确认原会话保留了可接续的历史前缀时，本人可以点它继续。打开页面、加载历史和重新连接只会查询状态。按钮沿用原图标、尺寸、键盘焦点及恢复提示。原控件 `61192a3b:packages/client/ui-workbench/src/client/SessionContinuationButton.tsx` · [迁入控件](../../../../packages/teloa/workbench/src/client/conversation/continuation/SessionContinuationButton.tsx)
 
 2026-11-26，用固定的会话编号、历史摘要和一个未发送的草稿，在两种 Firefox 视口独立渲染原组件和迁入组件。按 Enter 后待回执期间按钮禁用。回执未确认时保留错误提示，第二次由本人点击后沿用原摘要，草稿原文保留。两组各自宽 320、高 104 像素的控件取样逐像素相同。
 
