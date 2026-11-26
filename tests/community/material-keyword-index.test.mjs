@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { pressMouseOn } from './pointer-fixture.mjs'
 
@@ -193,8 +194,16 @@ test(
     let drawer = await openDrawer('#materials')
     await drawer.getByRole('combobox').selectOption(team.id)
     await drawer.getByText('资料索引状态', { exact: true }).click()
-    await drawer.getByRole('link', { name: '值班须知 · v1' }).first().waitFor()
-    assert.equal(await drawer.getByRole('link', { name: '值班须知 · v1', exact: true }).count(), 2)
+    const editionLinks = drawer.getByRole('link', { name: '值班须知 · v1', exact: true })
+    const expectedDocuments = [doc.documentId, other.documentId].sort()
+    await until(
+      () =>
+        editionLinks.evaluateAll((links) =>
+          links.map((link) => new URLSearchParams(link.hash.split('?')[1]).get('id')).sort(),
+        ),
+      (ids) => ids.length === 2 && ids.every((id, i) => id === expectedDocuments[i]),
+      'both authorized editions in the same directory read',
+    )
     const row = drawer
       .getByRole('listitem')
       .filter({ has: page.locator('a[href*="' + doc.documentId + '"]') })
@@ -202,6 +211,7 @@ test(
     await row.getByRole('button', { name: '移出', exact: true }).click()
     await row.getByRole('button', { name: '加入', exact: true }).click()
     await row.getByRole('button', { name: '移出', exact: true }).waitFor()
+    const chunkRows = drawer.getByRole('listitem').filter({ hasText: /值班须知 · v1 · 1 个索引块/ })
     async function expandDuringRefresh(label) {
       const summary = drawer.getByText(label, { exact: true })
       const refresh = drawer.getByRole('button', { name: '刷新', exact: true })
@@ -225,6 +235,7 @@ test(
         await page.keyboard.press('Enter')
         await statusRead.promise
         await summary.waitFor({ state: 'hidden' })
+        assert.equal(await chunkRows.count(), 0)
         await page.mouse.up()
         assert.equal(writes.length, 0)
       } finally {
@@ -235,9 +246,11 @@ test(
       await page.unroute(statusRoute)
     }
     await expandDuringRefresh('技术详情')
-    const chunkRows = drawer.getByRole('listitem').filter({ hasText: /值班须知 · v1 · 1 个索引块/ })
-    await chunkRows.nth(1).waitFor()
-    assert.equal(await chunkRows.count(), 2)
+    await until(
+      () => chunkRows.count(),
+      (count) => count === 2,
+      'two authorized index entries',
+    )
     await expandDuringRefresh('更多')
     await drawer.getByRole('button', { name: /重建/ }).click()
     await drawer.getByRole('status').filter({ hasText: '已完成' }).waitFor()
