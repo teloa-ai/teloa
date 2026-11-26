@@ -82,16 +82,18 @@ test(
     }
     const left = await open(1280),
       right = await open(390)
-    await left.goto(f.base + '/#attention')
+    const navigation = { waitUntil: 'domcontentloaded' }
+    const card = (p) => p.locator('[id="attention-card-' + item.id + '"]')
+    await left.goto(f.base + '/#attention', navigation)
     await left
       .locator('[data-attention-id="' + item.id + '"]')
       .getByRole('button')
       .click()
     const address = '#attention?item=' + item.id
-    await left.waitForURL(f.base + '/' + address)
-    await right.goto(f.base + '/' + address)
-    await right.reload()
-    const card = (p) => p.locator('[id="attention-card-' + item.id + '"]')
+    await left.waitForURL(f.base + '/' + address, navigation)
+    await right.goto(f.base + '/' + address, navigation)
+    await card(right).getByRole('button', { name: '验收通过', exact: true }).waitFor()
+    await right.reload(navigation)
     for (const [p, size] of [
       [left, 'desktop'],
       [right, 'narrow'],
@@ -124,7 +126,7 @@ test(
       .waitFor()
     assert.equal((await f.json('GET', inbox)).pending, 0)
     const next = await command({ action: 'submit', expectedVersion: 1, report: report(2) })
-    await left.reload()
+    await left.reload(navigation)
     const originalCard = card(left)
     await originalCard.locator('[data-report-version="1"]').waitFor()
     assert.equal(
@@ -135,7 +137,7 @@ test(
     assert.equal((await f.json('GET', original)).reportVersion, 1)
     assert.ok((await f.json('GET', original)).resolvedAt)
     assert.equal((await f.json('GET', delivery + '/versions/1')).status, 'returned')
-    await right.goto(f.base + '/#attention?item=' + next.reportId)
+    await right.goto(f.base + '/#attention?item=' + next.reportId, navigation)
     const second = right.locator('[id="attention-card-' + next.reportId + '"]')
     await second.getByLabel('结项说明', { exact: true }).fill('已核对修订版')
     await second.getByRole('button', { name: '验收通过', exact: true }).click()

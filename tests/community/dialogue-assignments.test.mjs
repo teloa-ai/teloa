@@ -247,7 +247,8 @@ test(
     )
     const page = await context.newPage()
     page.setDefaultTimeout(12000)
-    await page.goto(f.base + '/#conversation=' + chat.id)
+    const navigation = { waitUntil: 'domcontentloaded' }
+    await page.goto(f.base + '/#conversation=' + chat.id, navigation)
     const selected = page.locator('[data-message-id="' + message.id + '"]')
     const button = selected.getByRole('button', { name: '新建任务', exact: true })
     await button.click()
@@ -281,7 +282,7 @@ test(
     await submit.click()
     await dialog.getByRole('alert').waitFor()
     await submit.click()
-    await page.waitForURL((url) => url.hash.startsWith('#tasks?'))
+    await page.waitForURL((url) => url.hash.startsWith('#tasks?'), navigation)
     const entries = await f.json('GET', root),
       task = entries.items[0]
     assert.equal(entries.total, 1)
@@ -294,6 +295,7 @@ test(
     await page.getByRole('link', { name: '来源消息', exact: true }).click()
     await page.waitForURL(
       (url) => url.hash === '#conversation=' + chat.id + '&message=' + message.id,
+      navigation,
     )
     await until(
       () => selected.evaluate((el) => el === el.ownerDocument.activeElement),

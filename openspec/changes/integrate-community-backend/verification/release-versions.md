@@ -1,5 +1,7 @@
 # R09.1 本机两种安装的实际版本
 
+`c6ac2a62` 的本机 pnpm、Compose 安装、断网开箱和备份还原均能追溯到同一源码包。[发行包摘要与验收结果](community-suite-workbench.md#冻结提交-c6ac2a62)
+
 2026-11-24 在 macOS 27.2.1 arm64 上分别从独立的空状态目录和空 Compose 项目启动。两套安装以相同的平台、Node 和工作台源码构建，各有自己的账号、数据库和助手。原生安装的助手使用宿主机，Compose 的助手运行在 Linux arm64 容器内。维护命令、输入和输出字段见[版本核对说明](../../../../docs/deployment/release-versions.md)。
 
 | 核对对象                                     | 本机 pnpm                   | 本机 Compose                   |

@@ -75,7 +75,10 @@ test(
       }
       const button = (scope, name) => scope.getByRole('button', { name, exact: true })
       const openMain = f.base + '/#conversation=' + f.conversation.id
-      await Promise.all([page.goto(openMain), full.goto(openMain)])
+      await Promise.all([
+        page.goto(openMain, { waitUntil: 'domcontentloaded' }),
+        full.goto(openMain, { waitUntil: 'domcontentloaded' }),
+      ])
       const composer = page.locator('[data-composer-input]')
       await page.locator('[data-conversation-place]').waitFor()
       await composer.fill('完整会话原有的草稿')
@@ -182,7 +185,7 @@ test(
         (x) => x === '保留小窗草稿',
         'quick draft handed to original composer',
       )
-      await page.reload()
+      await page.reload({ waitUntil: 'domcontentloaded' })
       await page.locator('[data-conversation-place]').waitFor()
       assert.equal(await composer.innerText(), '保留小窗草稿')
       await button(page, '隐藏 Teloa 助手悬浮入口').click()
@@ -222,7 +225,7 @@ test(
       })
       const page = await context.newPage()
       page.setDefaultTimeout(12000)
-      await page.goto(f.base + '/#conversation=' + other.id)
+      await page.goto(f.base + '/#conversation=' + other.id, { waitUntil: 'domcontentloaded' })
       const full = page.locator('[data-authenticated-conversation]')
       await full
         .getByRole('log')
@@ -314,7 +317,7 @@ test(
           assert.equal(login.status(), 200, locale)
           const page = await context.newPage()
           page.setDefaultTimeout(10000)
-          await page.goto(f.base + '/#attention')
+          await page.goto(f.base + '/#attention', { waitUntil: 'domcontentloaded' })
           await page.getByRole('button', { name: show, exact: true }).click()
           const entry = page
             .locator('[data-assistant-companion]')

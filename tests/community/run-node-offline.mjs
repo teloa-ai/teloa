@@ -86,6 +86,7 @@ try {
     'node-collection.test.mjs',
     'file-transfer.test.mjs',
     'business-fixture.mjs',
+    'database-fixture.mjs',
     'scripted-background.test.mjs',
     'protocol-fixture.mjs',
     'scripted-node.mjs',
