@@ -80,3 +80,9 @@ Worker 成功重放 5 份 Temporal 历史。源码包、构建产物及工作台
 使用 `282cd369` 的工作台构建，把九项决定对应的 15 个测试文件串行运行。28/28 通过，耗时 5 分 53 秒，零跳过、零取消。覆盖团队应用令牌时限、补办额度、宿主回执与员工许可、协调员工预选、记忆分享读权、目录收藏、创造模式、每日整理与本次执行的队友面板。各项的实际入口与待验范围见[交接清单](pre-release-review.md#2026-11-26-已确认事项的交接)。
 
 `42973060` 发行包的两种本地安装和断网首次使用见[发行版本核对](release-versions.md#42973060-的两种安装与断网开箱)。
+
+## 冻结提交 `619374d3`
+
+2026-11-26，在独立的稀疏检出中，`packages/` 仅包含 `teloa/` 下的 9 个新包。执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm test:community`。411/411 通过，用时 36 分 53 秒，失败、取消、跳过和待办均为零。验完后 Git 工作树干净。[检出范围与 CI 命令](pre-release-review.md#ci-如何在没有旧包时验收) · [测试入口](../../../../tests/community/run-suite.mjs)
+
+这轮包含同名团队容器的目录收藏、切换后迟到的保存回执、HTTP 密钥窗口和六标签页读取同一条确认消息。其后加强的弹窗键盘焦点测试另有记录。上述次数取自本机该提交的常规社区回归，发行安装与独立 CI 各自登记。[收藏回执](../../migrate-workbench-interface/evidence/registered-project-folders.md#切换环境期间收到较早的回执) · [HTTP 密钥窗口](external-employee-work.md#用-http-打开一次性密钥窗口)
