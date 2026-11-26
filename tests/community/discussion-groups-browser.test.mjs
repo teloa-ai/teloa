@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { until } from './compose-project.mjs'
 import { pressDuringGroupHistoryCheck } from './pointer-fixture.mjs'
 import {
   recordTeam,
@@ -87,8 +88,16 @@ test(
       [first.employees[0].id],
     )
     async function post(body) {
+      await page.bringToFront()
       await page.getByRole('textbox', { name: '群讨论消息' }).fill(body)
-      await page.getByRole('button', { name: '发送群消息' }).click()
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === 'POST' && new URL(r.url()).pathname === root + '/messages',
+        ),
+        page.getByRole('button', { name: '发送群消息' }).click(),
+      ])
+      assert.equal(response.status(), 200)
       await page.locator('[data-group-message]').getByText(body, { exact: true }).waitFor()
     }
     await post('入群前的浏览器消息')
@@ -121,15 +130,29 @@ test(
     await page.getByRole('textbox', { name: '群讨论消息' }).focus()
     await reference.evaluate((button) => button.scrollIntoView({ block: 'center' }))
     await page.mouse.move(0, 0)
-    const hiddenToolbar = await reference.evaluate((button) => {
-      const bar = button.parentElement
-      const box = button.getBoundingClientRect()
-      const target = button.ownerDocument.elementFromPoint(
-        box.left + box.width / 2,
-        box.top + box.height / 2,
-      )
-      return { opacity: globalThis.getComputedStyle(bar).opacity, intercepts: bar.contains(target) }
-    })
+    const hiddenToolbar = await until(
+      () =>
+        reference.evaluate((button) => {
+          const bar = button.parentElement
+          // Group history is temporarily removed while membership is checked again.
+          if (!button.isConnected || !bar) return null
+          button.scrollIntoView({ block: 'center' })
+          const box = button.getBoundingClientRect()
+          if (!box.width || !box.height) return null
+          const target = button.ownerDocument.elementFromPoint(
+            box.left + box.width / 2,
+            box.top + box.height / 2,
+          )
+          if (!target) return null
+          return {
+            opacity: globalThis.getComputedStyle(bar).opacity,
+            intercepts: bar.contains(target),
+          }
+        }),
+      (sample) => sample !== null,
+      'mounted group message toolbar',
+      10000,
+    )
     assert.deepEqual(hiddenToolbar, { opacity: '0', intercepts: false })
     await pressDuringHistoryCheck(page, reference, null, true)
     assert.equal(await form.count(), 0)

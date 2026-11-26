@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
+import { request as httpRequest } from 'node:http'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
@@ -80,18 +81,41 @@ test(
       await select('Only this conclusion.')
       await button(dialog, '带回主聊').click()
     }
-    let intercepted = 0
+    const submissions = []
+    const durable = Promise.withResolvers()
     await page.route('**/side-chats/*/return', async (route) => {
-      if (intercepted++) return route.continue()
-      const saved = await route.fetch()
-      assert.equal(saved.status(), 200)
-      await route.abort()
+      const request = route.request()
+      submissions.push(request.postDataJSON())
+      if (submissions.length > 1) return route.continue()
+      try {
+        // Forward this browser request once on a fresh connection, then lose only the reply.
+        const headers = await request.allHeaders()
+        const result = await new Promise((resolve, reject) => {
+          const forwarded = httpRequest(
+            request.url(),
+            { method: 'POST', headers, agent: false },
+            (response) => {
+              response.on('error', reject)
+              response.on('end', () => resolve(response.statusCode))
+              response.resume()
+            },
+          )
+          forwarded.on('error', reject)
+          forwarded.end(request.postDataBuffer())
+        })
+        await route.abort('failed')
+        durable.resolve(result)
+      } catch (error) {
+        durable.reject(error)
+      }
     })
-    await share()
+    const [, status] = await Promise.all([share(), durable.promise])
+    assert.equal(status, 200)
     await dialog.getByRole('alert').waitFor()
     await button(dialog, '带回主聊').click()
     await dialog.getByText('选段已带回主聊。').waitFor()
-    assert.equal(intercepted, 2)
+    assert.equal(submissions.length, 2)
+    assert.deepEqual(submissions[1], submissions[0])
     const messages = (await json('GET', root + '/messages')).messages
     assert.equal(messages.filter((m) => m.body === 'Only this conclusion.').length, 1)
     assert.ok(!messages.some((m) => m.body.includes('remaining answer')))

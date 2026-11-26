@@ -455,3 +455,11 @@ node tests/community/example/release.mjs \
 
 - 纯键盘办理在进入原消息时等待整页加载超时。六标签页终端在等 32 MiB 输出开始时超时。同一检出原样串行重跑这两项，2/2 通过，耗时 68 秒。分别控制被动资源加载和按键回执到达时间，核对了界面就绪及终端断线的处理。[键盘操作](../../migrate-workbench-interface/evidence/daily-work-accessibility.md#桌面纯键盘) · [终端输入](terminal-input-flow.md)
 - 网页本地转写和可选 MiniMax 两项均在等「正在录音」时超时。同轮 Android Chrome 完成录音、编辑和取消，MiniMax 平台请求测试也通过。在原独立检出单跑 MiniMax 两项，平台通过、Firefox 仍卡在录音启动。测试使用合成音频和本地模拟的第三方接口。后续单独核对了时钟停住时的恢复及两种浏览器的正常录音。[麦克风复验](voice-and-terminal-return.md#已取得麦克风但音频时钟没有启动)
+
+## 独立检出 `82924fd5`
+
+2026-11-26，独立工作树离线安装冻结依赖后执行 `pnpm test:community`。382 项通过 378 项，失败 4 项，零跳过、零取消，耗时 39 分 16 秒。上轮的键盘、六标签终端和两条语音浏览器用例均通过。语音使用能提供合成音频的 Firefox 和本地模型服务。
+
+- Node 离线拒收草稿后，网页清掉了原请求号，刷新时无法核对。提交 `9a4ec805` 保留可重试的原编号。离线再发、上下文改变、成功回执丢失、附件与草稿交叉回归 6/6 通过。[回执测试](../../../../tests/community/conversation-drafts.test.mjs)
+- 群的权限复查会卸载历史行。全量在卸载的工具栏读到空样式。复验改为从仍挂载且能命中屏幕的行提取一次样式、另行断言透明度和指针命中；发群消息时核对真实 POST 回执。侧聊模拟丢回执时遇到连接重置，复验逐字节转发浏览器请求并等待平台已提交，再丢弃回包，核对重试参数完全相同且主聊只出现一条。两项 Firefox 用例通过，耗时 68 秒。[群与附件](../../../../tests/community/discussion-groups-browser.test.mjs) · [侧聊带回](../../../../tests/community/side-chats-browser.test.mjs)
+- 已有任务的并发用例先锁来源再锁任务，与在途流程取锁顺序相反，PostgreSQL 中止了造场景的事务。复验先锁任务再锁来源，保留对另一读取方确实被阻塞、重复请求能立即核对、变更参数仍被拒和外部调用次数的断言。外部操作文件的两项测试通过。[并发装置](../../../../tests/community/background/work-action-concurrency.mjs) · [原目标核对](../../../../tests/community/work-actions.test.mjs)
