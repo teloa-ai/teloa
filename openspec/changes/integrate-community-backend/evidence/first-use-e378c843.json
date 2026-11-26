@@ -1,0 +1,159 @@
+{
+  "sourceCommit": "e378c8433efbb2e72a96c89ff1346fdc75a23ae2",
+  "sourceArchiveSha256": "629ea6429a74a07805a09b10320217e376278629e259ae4c96a3ccbf35aa67af",
+  "testedOn": "2026-11-26",
+  "model": "scripted HTTP endpoint",
+  "speech": "SenseVoice",
+  "common": {
+    "edition": "community",
+    "version": "0.1.0",
+    "platform": {
+      "codeSha256": "ce59c470024b90e0b6b163979e8c4f02224380b1ac5debbc4ebaaa2e6117daf8",
+      "framework": {
+        "name": "cordis",
+        "version": "3.18.1"
+      },
+      "protocol": {
+        "name": "@teloa/protocol",
+        "version": "0.1.0",
+        "wire": 1
+      },
+      "workbench": {
+        "name": "@teloa/workbench",
+        "version": "0.1.0",
+        "assetsSha256": "123cc9cea7382e5dc9aa8c31f28580f7b52a61ca6da626f6bf3c0ef3e96d4b14",
+        "indexSha256": "e6510d6e37da3d98e74fe812644997a4463c8d6c332f9cbd18cd362845e2ed9d"
+      }
+    },
+    "node": {
+      "codeSha256": "e414d00b606b8fa83a15d2a1dc5f2e30fc9ce2d4230d1430680cd59e817e8430",
+      "adapter": {
+        "name": "@teloa/node-dsh-adapter",
+        "version": "0.1.0",
+        "codeSha256": "822d18f37433e9417ceeaf9549a57c1b870b01392fe8057b514b32afef262758"
+      },
+      "framework": {
+        "name": "@deepseek-ai/cordis",
+        "version": "4.0.5"
+      },
+      "engine": {
+        "name": "@deepseek-ai/dsh",
+        "version": "0.2.1-rc.2"
+      }
+    },
+    "temporalServer": "1.32.2",
+    "temporalSdk": {
+      "client": "1.26.0",
+      "worker": "1.26.0",
+      "workflow": "1.26.0"
+    },
+    "databases": {
+      "postgres": "16.15",
+      "business": 128,
+      "temporal": {
+        "current": "1.19",
+        "minimumCompatible": "1.0"
+      },
+      "visibility": {
+        "current": "1.14",
+        "minimumCompatible": "0.1"
+      },
+      "nodeJournal": 3
+    },
+    "firstUse": {
+      "package": {
+        "key": "security-operations",
+        "digest": "86449a29f26db026caa0ffd1fd3bdbb9ad15d42aea5d873683cbf43bfb919225",
+        "source": "teloa",
+        "version": "1.1.0"
+      },
+      "exampleCards": ["1", "1", "0"],
+      "formalRecords": 0,
+      "formalSources": 0,
+      "formalAccounts": 0,
+      "secondLogin": true
+    }
+  },
+  "installations": [
+    {
+      "mode": "native",
+      "host": "macOS 27.2.1 arm64",
+      "launcher": {
+        "name": "pnpm",
+        "version": "11.7.0"
+      },
+      "dockerEngine": "29.9.2",
+      "nodeJs": {
+        "platform": "24.22.1",
+        "node": "24.22.1",
+        "worker": "24.22.1"
+      },
+      "workerCodeSha256": "b6a83bfe66c0fac3037b6323b0d3157a151804447e07ef8f9c63453ce66641ba",
+      "workflow": {
+        "personalEnvironment": "computer",
+        "teamEnvironment": "container",
+        "assistantAndTeamUseDifferentEnvironments": true,
+        "voiceEditedBeforeSend": true,
+        "assistantMessages": 2,
+        "employeeMessages": 2,
+        "linkedTasks": 1,
+        "acceptedReportVersion": 1
+      }
+    },
+    {
+      "mode": "compose-desktop",
+      "host": "macOS 27.2.1 arm64",
+      "launcher": {
+        "name": "docker compose",
+        "version": "5.6.1"
+      },
+      "dockerEngine": "29.9.2",
+      "nodeJs": {
+        "platform": "24.22.3",
+        "node": "24.22.3",
+        "worker": "24.22.3"
+      },
+      "workerCodeSha256": "bbf5a08267f2c1c3c4b7fcf27faffe22fb2b0d89d1838f5347d026552fd798bf",
+      "workflow": {
+        "personalEnvironment": "container",
+        "teamEnvironment": "container",
+        "assistantAndTeamUseDifferentEnvironments": true,
+        "voiceEditedBeforeSend": true,
+        "assistantMessages": 2,
+        "employeeMessages": 2,
+        "linkedTasks": 1,
+        "acceptedReportVersion": 1
+      }
+    },
+    {
+      "mode": "compose-server",
+      "host": "Ubuntu 26.04.1 LTS arm64",
+      "launcher": {
+        "name": "docker compose",
+        "version": "2.40.3+ds1-0ubuntu1"
+      },
+      "dockerEngine": "29.1.3",
+      "nodeJs": {
+        "platform": "24.22.3",
+        "node": "24.22.3",
+        "worker": "24.22.3"
+      },
+      "workerCodeSha256": "bbf5a08267f2c1c3c4b7fcf27faffe22fb2b0d89d1838f5347d026552fd798bf",
+      "workflow": {
+        "personalEnvironment": "container",
+        "teamEnvironment": "container",
+        "assistantAndTeamUseDifferentEnvironments": true,
+        "voiceEditedBeforeSend": true,
+        "assistantMessages": 2,
+        "employeeMessages": 2,
+        "linkedTasks": 1,
+        "acceptedReportVersion": 1
+      },
+      "afterRestart": {
+        "signedInAfterRestart": true,
+        "bothNodesOnline": true,
+        "stableDurableRecords": true
+      }
+    }
+  ]
+}

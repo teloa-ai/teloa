@@ -2,6 +2,10 @@
 
 ## 同一发行提交的三种安装
 
+2026-11-26，用签署提交 `e378c843` 的同一源码包，从零启动 macOS arm64 本机 pnpm、本机 Compose 和 Ubuntu 26.04.1 LTS arm64 Compose。三处均在桌面设密、窄屏独立登录，看见随附示例看板的 1、1、0 三个数字。从包中新建正式团队后，记录、来源和账号各为零。编辑本地 SenseVoice 转写后，私人助手和团队员工分别经 DSH 回复。由原员工消息生成一项任务，本人验收报告第 1 版。模型回复来自合成服务。[源码包摘要及三套实际版本](../evidence/first-use-e378c843.json)
+
+Ubuntu 重启平台、Worker 和助手后，任务、报告、验收和配对记录逐项一致，重新登录时两台 Node 均上线。平台、工作台、Node、DSH 适配器及业务库结构 128 在三套安装一致。本机两种安装还经过正式安装测试 2/2，耗时 187.4 秒。断网开箱通过，两种构建中的 Worker 可执行程序逐一相同。三套临时安装均已清理。[版本比对](../../../../tests/community/compare-release-modes.mjs) · [断网开箱](../../../../tests/community/example/release.mjs)
+
 2026-11-26，从签署提交 `efde5dcd` 的同一份源码包，在 macOS arm64 上用 pnpm、Compose 各完成一次空安装，再在新建的 Ubuntu 26.04.1 LTS arm64 测试虚拟机内从包内 Compose 启动。三处的平台代码、工作台静态资源、Node、DSH 适配器和数据库版本逐项一致。业务库版本为 126，Node 日志库为 3。[发行包摘要与三套版本清单](../evidence/first-use-efde5dcd.json)
 
 三个正式工作台分别完成登录、打开随附示例和新建正式团队。示例三张卡片显示 1、1、0，正式团队的业务记录、已配置来源和账号均为零。使用合成录音，先编辑 SenseVoice 的转写再发送。固定版 DSH 连接验收用的模型服务。私人助手和员工各在自己的环境回复，来源消息只生成一条任务，用户验收报告第 1 版。Ubuntu 重启后可以重新登录，两台 Node 均重新上线，原有业务记录逐项相同。三个临时安装均已清理。[首次使用](../../../../tests/community/server/first-use.mjs) · [对话与交办](../../../../tests/community/server/operations.mjs)
