@@ -122,6 +122,26 @@ export const workDirectoryPlugin = {
     mountConversationOverview(ctx)
     mountConversationPlans(ctx)
     mountEmployeeActivity(ctx)
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/work/tasks/:id/executions/:execution/team',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        const row = (
+          await ctx.database.pool.query(
+            `SELECT e.id AS "executionId", e.team_snapshot AS view FROM executions e
+         JOIN work_tasks t ON t.id=e.task_id JOIN visible_teams d ON d.id=t.team_id
+         JOIN conversations c ON c.id=t.conversation_id AND c.id=e.conversation_id
+         WHERE t.id::text=$1 AND e.id::text=$2 AND d.workspace_id=$3 AND c.workspace_id=$3 AND c.owner_id=$4`,
+            [params.id, params.execution, owner.workspace.id, owner.userId],
+          )
+        ).rows[0]
+        if (!row) throw new HttpError(404, 'execution_not_found')
+        return row
+      },
+    )
     ctx.http.route(ctx, 'GET', '/api/work/home', async ({ request }) =>
       readWorkHome(ctx.database, await ctx.identity.require(request)),
     )
@@ -140,7 +160,7 @@ export const workDirectoryPlugin = {
         if (!visible.rowCount) throw new HttpError(404, 'work_item_not_found')
         const result = await ctx.database.pool.query(
           `SELECT e.id,e.state,e.review_reason AS reason,e.node_id AS "nodeId",u.purpose,m.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId",
-       rv.version AS "reportVersion",rv.id AS "reportId",p.id AS "approvalId",
+       e.team_snapshot IS NOT NULL AS "hasExecutionTeam", rv.version AS "reportVersion",rv.id AS "reportId",p.id AS "approvalId",
        CASE WHEN u.status='done' AND u.reason='waiting_for_evidence' THEN jsonb_build_object(
          'reason',u.answer->>'reason','gaps',(SELECT jsonb_agg(jsonb_build_object('id',g.id,'title',g.title) ORDER BY a.ordinal)
            FROM jsonb_array_elements_text(u.answer->'gaps') WITH ORDINALITY a(id,ordinal)
@@ -153,7 +173,11 @@ export const workDirectoryPlugin = {
        ORDER BY m.created_at DESC,e.id DESC LIMIT 51`,
           [id, before],
         )
-        const items = result.rows.slice(0, 50)
+        const items = result.rows
+          .slice(0, 50)
+          .map(({ hasExecutionTeam, ...row }) =>
+            hasExecutionTeam ? { ...row, hasExecutionTeam: true } : row,
+          )
         return { items, next: result.rows.length > 50 ? items.at(-1)!.id : null }
       },
     )

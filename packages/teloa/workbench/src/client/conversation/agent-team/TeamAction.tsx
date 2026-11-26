@@ -19,6 +19,8 @@ export interface TeamActionProps {
   currentMemberId?: string | undefined
   team?: ExecutionTeamView | undefined
   loading: boolean
+  onInspect?: ((open: boolean) => void) | undefined
+  returnToMain?: { label: string; focus: () => void } | undefined
   onOpenMember?: ((detailId: string) => void) | undefined
   t: TeamTranslate
 }
@@ -224,8 +226,19 @@ function TaskCard({ task, t }: { task: TeamTask; t: TeamTranslate }) {
 export function TeamAction(props: TeamActionProps) {
   return <ExecutionTeamAction key={props.executionId} {...props} />
 }
-function ExecutionTeamAction({ currentMemberId, team, loading, onOpenMember, t }: TeamActionProps) {
+function ExecutionTeamAction({
+  currentMemberId,
+  team,
+  loading,
+  onInspect,
+  returnToMain,
+  onOpenMember,
+  t,
+}: TeamActionProps) {
   const [open, setOpen] = useState(false)
+  useEffect(() => {
+    onInspect?.(open)
+  }, [open, onInspect])
   const [failedDetail, setFailedDetail] = useState<string>()
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -401,9 +414,21 @@ function ExecutionTeamAction({ currentMemberId, team, loading, onOpenMember, t }
                   </section>
                 </>
               )}
+              {returnToMain && (
+                <button
+                  type="button"
+                  className={css.returnToMain}
+                  onClick={() => {
+                    changeOpen(false)
+                    returnToMain.focus()
+                  }}
+                >
+                  {returnToMain.label}
+                </button>
+              )}
             </div>
           </div>,
-          document.body,
+          rootRef.current?.closest('[data-guest-workbench]') ?? document.body,
         )}
     </div>
   )

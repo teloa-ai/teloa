@@ -473,3 +473,7 @@ node tests/community/example/release.mjs \
 ## 独立检出 `4780fc46`
 
 2026-11-26，独立工作树离线安装冻结依赖，核对语音测试浏览器的回环地址后运行 `pnpm test:community`。387 项中通过 386 项，1 项失败，零跳过、零取消，耗时 31 分 9 秒。两项语音用例均通过。唯一失败是员工资料页展开「关键词试搜与命中片段」后等待输入框超时。同一检出单独重跑原浏览器用例通过，耗时 28.3 秒。随后用真实指针和一次可控的权限刷新复现了这次点击丢失。[复现及修复验收](../../migrate-workbench-interface/evidence/keyword-index.md#展开试搜时刷新员工资料范围)
+
+## 独立检出 `c1159125`
+
+2026-11-26，新的独立工作树执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm test:community`，390/390 通过，失败、取消、跳过和待办均为零，耗时 30 分 13 秒。员工资料页的关键词试搜、跨项目记忆的读权核对和两项语音回归均通过。本次语音用了回环测试浏览器及合成音频。[关键词试搜](../../migrate-workbench-interface/evidence/keyword-index.md) · [项目记忆](../../migrate-workbench-interface/evidence/project-memory-sharing.md)

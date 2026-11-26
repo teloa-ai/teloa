@@ -70,3 +70,21 @@ export function teamTranslation(locale: string): TeamTranslate {
   return (key, values) =>
     messages[key].replace(/\{(\w+)\}/g, (match, name) => values?.[name] ?? match)
 }
+
+/** Teloa's original conversation labels, with the product's current checklist terminology. */
+const product: Partial<Record<TeamKey, [string, string]>> = {
+  trigger: ['执行小组', 'Task team'],
+  loading: ['正在加载执行小组…', 'Loading task team…'],
+  unavailable: ['执行小组暂不可用', 'Task team is unavailable'],
+  roster: ['负责人和执行助手', 'Lead and task assistants'],
+  tasks: ['分工清单', 'Task checklist'],
+  empty: ['尚未建立分工清单。', 'No task checklist yet.'],
+  owner: ['由谁承担', 'Assignee'],
+  current: ['负责人', 'Lead'],
+  'memberStatus.inactive': ['空闲', 'Idle'],
+}
+export function productTeamTranslation(locale: string): TeamTranslate {
+  const base = teamTranslation(locale)
+  const index = locale.toLowerCase().startsWith('zh') ? 0 : 1
+  return (key, values) => product[key]?.[index] ?? base(key, values)
+}

@@ -2,6 +2,16 @@
   position: relative;
 }
 
+.returnToMain {
+  margin: 8px 0;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
 .trigger {
   display: inline-flex;
   align-items: center;
@@ -59,6 +69,7 @@
   border-radius: 12px;
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   box-shadow: var(--dsw-elevation-prominent);
+  background-color: var(--teloa-surface, transparent);
 }
 
 /* The menu skin lives on a pseudo-element: backdrop-filter on the panel

@@ -12,9 +12,15 @@ import { createRequire } from 'node:module'
 import type { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import type { ChatDriver, ChatTurn, TurnUsage } from '@teloa/protocol/node'
-import { defaultModelBackoff, installedComponent } from '@teloa/protocol'
+import {
+  defaultModelBackoff,
+  executionTeamSnapshot,
+  installedComponent,
+  type ExecutionTeamSnapshot,
+} from '@teloa/protocol'
 import { modelAttempt } from '@teloa/protocol/node'
 import { measuredUsage } from './model-attempts.ts'
+import { checklistTools } from './execution-team.ts'
 
 export interface DshOptions {
   home: string
@@ -55,6 +61,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   }
   const run: ChatDriver = (turn) => runDshTurn(options, turn, false, creatorPatch)
   run.reportsWorkingFiles = true
+  run.reportsExecutionTeam = true
   if (creatorPatch) run.creatorMode = true
   const standard = standardSources,
     creator = creatorPatch
@@ -74,6 +81,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       'readSkill' in turn ||
       'environmentTools' in turn ||
       'onProducedFile' in turn ||
+      'onExecutionTeam' in turn ||
       'sharedFiles' in turn ||
       'assistantMode' in turn ||
       'nativeSessionId' in turn ||
@@ -210,6 +218,20 @@ async function runDshTurn(
             : []),
         {
           insert: [
+            ...(turn.onExecutionTeam && !question
+              ? [
+                  {
+                    id: 'agent-team',
+                    name: '@deepseek-ai/dsh-experimental-agent-team',
+                    config: {
+                      maxMembers: 8,
+                      maxTasks: 256,
+                      maxMessageBytes: 65536,
+                      disposalTimeoutMs: 5000,
+                    },
+                  },
+                ]
+              : []),
             {
               id: 'teloa-execution-stream',
               name: fileURLToPath(new URL('./stream-plugin.js', import.meta.url)),
@@ -218,6 +240,7 @@ async function runDshTurn(
                 ...(creator ? { creatorMode: true } : {}),
                 allowedTools: [
                   ...(options.allowedTools ?? []),
+                  ...(turn.onExecutionTeam && !question && !creator ? checklistTools : []),
                   ...nativeTools,
                   ...(creator ? ['cordis_inspect_list', 'cordis_inspect_query', 'skill'] : []),
                   ...(scopedFileReads ? ['read', 'read_image'] : []),
@@ -228,6 +251,7 @@ async function runDshTurn(
                 ],
                 ...(scopedFileReads ? { sharedReadPaths: scopedFileReads } : {}),
                 ...(turn.onProducedFile && !question ? { reportWorkingFiles: true } : {}),
+                ...(turn.onExecutionTeam && !question ? { reportExecutionTeam: true } : {}),
                 ...(turn.onModelAttempt || (creator && turn.onUsage)
                   ? { modelAttempts: true }
                   : {}),
@@ -319,6 +343,7 @@ async function runDshTurn(
     }
     const waiting: Fragment[] = []
     const produced = new Map<string, Set<string>>()
+    let waitingTeam: { session: string; view: ExecutionTeamSnapshot } | undefined
     let waitingSize = 0
     let sawStderr = false
     child.stderr!.on('data', () => {
@@ -341,6 +366,8 @@ async function runDshTurn(
               throw new Error('DSH native session mismatch')
             root = value.sessionId
             turn.onSession(root)
+            if (waitingTeam?.session === root) turn.onExecutionTeam?.(waitingTeam.view)
+            waitingTeam = undefined
             for (const part of waiting)
               if (part.sessionId === root) turn.onText(part.text, part.reset)
             waiting.length = 0
@@ -351,6 +378,15 @@ async function runDshTurn(
           else if (value.type === 'error') reportedError = true
         }),
         lines(child.stdio[3] as Readable, (value) => {
+          if ('executionTeam' in value) {
+            if (!turn.onExecutionTeam || typeof value.sessionId !== 'string')
+              throw Error('Invalid DSH execution team observation')
+            if (root && value.sessionId !== root) return
+            const view = executionTeamSnapshot.parse(value.executionTeam)
+            if (root) turn.onExecutionTeam(view)
+            else waitingTeam = { session: value.sessionId, view }
+            return
+          }
           if ('producedPath' in value) {
             if (
               !turn.onProducedFile ||

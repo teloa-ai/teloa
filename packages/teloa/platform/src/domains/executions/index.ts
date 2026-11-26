@@ -8,6 +8,7 @@ import type { AssistantMode } from '@teloa/protocol'
 import {
   ControlError,
   isCanonicalWorkingFile,
+  canReportExecutionTeam,
   encodeControl,
   type Binding,
   type ControlFrame,
@@ -47,6 +48,7 @@ type ConversationPolicy = {
     }
 )
 interface PeerCapabilities {
+  executionTeam: boolean
   replyWorkingFiles: boolean
   assistantCreator: boolean
   operations: boolean
@@ -491,12 +493,20 @@ export class Executions {
           run.review_reason === 'node_assistant_report_capability_required'
         )
           await client.query('UPDATE executions SET review_reason=NULL WHERE id=$1', [id])
-        await client.query('UPDATE execution_commands SET first_dispatch=now() WHERE id=$1', [
-          row.id,
-        ])
+        if (peer.executionTeam && canReportExecutionTeam(row.payload))
+          row.payload.reportExecutionTeam = true
+        await client.query(
+          'UPDATE execution_commands SET first_dispatch=now(),payload=$2 WHERE id=$1',
+          [row.id, row.payload],
+        )
         return row.payload
       }
-      if (knownByNode && row.receipt !== 'rejected') return row.payload
+      if (
+        knownByNode &&
+        row.receipt !== 'rejected' &&
+        (!row.payload.reportExecutionTeam || peer.executionTeam)
+      )
+        return row.payload
       return { type: 'reconcile', executionId: id, through: Number(run.through_seq) }
     })
   }
@@ -642,6 +652,13 @@ export class Executions {
         throw new ControlError('conflicting_event')
       if (!prior.length) {
         const data = await unpack(frame)
+        if (data.kind === 'executionTeam') {
+          const admitted = await client.query(
+            `SELECT 1 FROM execution_commands WHERE execution_id=$1 AND first_dispatch IS NOT NULL AND payload @> '{"reportExecutionTeam":true}'::jsonb`,
+            [run.id],
+          )
+          if (!admitted.rowCount) throw new ControlError('execution_team_not_negotiated')
+        }
         if (data.kind === 'messageCommitted' && data.workingFiles) {
           const place = run.place
           if (
@@ -682,6 +699,22 @@ export class Executions {
               conversationId: run.conversation_id,
               executionId: run.id,
             })
+        } else if (data.kind === 'executionTeam') {
+          await client.query('UPDATE executions SET team_snapshot=$2 WHERE id=$1', [
+            run.id,
+            data.view,
+          ])
+          await appendWorkbenchChange(
+            client,
+            b.workspaceId,
+            run.task_id
+              ? { kind: 'workChanged' }
+              : {
+                  kind: 'executionTeamChanged',
+                  conversationId: run.conversation_id,
+                  executionId: run.id,
+                },
+          )
         } else if (data.kind === 'engineSession') {
           const associated = await client.query(
             `UPDATE executions e SET engine_session_id=$2 WHERE e.id=$1 AND (e.engine_session_id IS NULL OR e.engine_session_id=$2)
@@ -750,7 +783,12 @@ export class Executions {
   }
   private notify(b: Binding, run: RunRow, update: ExecutionUpdate['update']) {
     // Call receipts have a separate, scoped view. Conversation subscribers receive conversational events.
-    if ('kind' in update && (update.kind === 'engineSession' || update.kind === 'modelAttempt'))
+    if (
+      'kind' in update &&
+      (update.kind === 'engineSession' ||
+        update.kind === 'modelAttempt' ||
+        update.kind === 'executionTeam')
+    )
       return
     this.updates.emit('update', {
       userId: b.userId,

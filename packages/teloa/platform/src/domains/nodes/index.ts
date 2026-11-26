@@ -26,6 +26,7 @@ import {
   assistantCreatorCapability,
   assistantPresetDocumentCapability,
   modelAttemptsCapability,
+  executionTeamCapability,
   collectionCapability,
   mcpDiscoveryCapability,
   mcpActionCapability,
@@ -132,6 +133,7 @@ export class NodeGateway {
   )
   private readonly modelAttempts = new WeakSet<WebSocket>()
   private readonly replyWorkingFiles = new WeakSet<WebSocket>()
+  private readonly executionTeams = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
   private readonly mcpDiscoverers = new WeakSet<WebSocket>()
   private readonly mcpActions = new WeakSet<WebSocket>()
@@ -486,6 +488,9 @@ export class NodeGateway {
               ]
             : []),
           ...(hello.capabilities.includes(workspaceCapability) ? [workspaceCapability] : []),
+          ...(hello.capabilities.includes(executionTeamCapability)
+            ? [executionTeamCapability]
+            : []),
           ...(hello.capabilities.includes(terminalCapability) &&
           hello.capabilities.includes(workspaceCapability)
             ? [terminalCapability]
@@ -618,6 +623,7 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(terminalCapability))
         this.terminals.enable(socket, pairing, expected?.origin)
       if (negotiated.capabilities.includes(modelAttemptsCapability)) this.modelAttempts.add(socket)
+      if (negotiated.capabilities.includes(executionTeamCapability)) this.executionTeams.add(socket)
       if (negotiated.capabilities.includes(replyWorkingFilesCapability))
         this.replyWorkingFiles.add(socket)
       if (
@@ -728,6 +734,7 @@ export class NodeGateway {
       personalModels: this.personalModels.has(socket),
       assistantCreator: this.creatorSockets.has(socket),
       modelAttempts: this.modelAttempts.has(socket),
+      executionTeam: this.executionTeams.has(socket),
       replyWorkingFiles: this.replyWorkingFiles.has(socket),
       workspace: this.directories.supported(socket),
       questions: this.questions.has(socket),

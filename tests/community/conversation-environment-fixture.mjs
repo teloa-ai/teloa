@@ -11,7 +11,7 @@ export async function pairedEnvironments(
   beforeRead,
   answerQuestion,
   officeFor,
-  { reportsWorkingFiles = false } = {},
+  { reportsWorkingFiles = false, reportsExecutionTeam = false } = {},
 ) {
   const f = await protocolFixture(t, { pairAssistant: false })
   const peers = [],
@@ -45,6 +45,7 @@ export async function pairedEnvironments(
     }
     if (answerQuestion) driver.answerQuestion = (turn) => answerQuestion(turn, name)
     if (reportsWorkingFiles) driver.reportsWorkingFiles = true
+    if (reportsExecutionTeam) driver.reportsExecutionTeam = true
     const node = new TeloaNode(
       journal,
       pairing,

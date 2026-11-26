@@ -40,6 +40,7 @@
     "@deepseek-ai/dsh-cmdline": "0.2.1-rc.2",
     "@deepseek-ai/dsh-compaction": "0.2.1-rc.2",
     "@deepseek-ai/dsh-deepseek-account": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-experimental-agent-team": "0.2.1-rc.2",
     "@deepseek-ai/dsh-experimental-speech-to-text": "0.2.1-rc.2",
     "@deepseek-ai/dsh-experimental-speech-to-text-sensevoice": "0.2.1-rc.2",
     "@deepseek-ai/dsh-experimental-worktree": "0.2.1-rc.2",

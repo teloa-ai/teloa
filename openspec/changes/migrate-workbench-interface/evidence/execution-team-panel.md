@@ -1,8 +1,8 @@
-# C03 对话标题栏的智能体团队
+# C03 对话标题栏的执行小组
 
 原工作台的默认配置装配了 DSH Agent Teams。对话标题栏里的「智能体团队」可查看这一次执行的临时成员、状态、共享任务与依赖，点击成员会交给原宿主打开其会话。这些数据来自 DSH 执行。业务团队和员工名册由平台独立维护。[原装配位置](../../../../scripts/runtime/profile.mjs) · [固定源码清册](dsh-browser-packages.md)
 
-迁入 `TeamAction`、原样式及中英文文案，复用已迁入工作台的图标、状态点、提示及浮层定位。组件接收单次执行可见的成员和任务。缺少公开详情引用、成员正在准备或加载失败时，成员按钮不可用。原生会话的读取、是否允许直接和临时队友续聊仍待对齐。当前发行入口未装配此面板。[目的源码](../../../../packages/teloa/workbench/src/client/conversation/agent-team/TeamAction.tsx) · [上游许可](../../../../packages/teloa/workbench/public/licenses/deepseek-harness.txt)
+2026-11-25 的独立组件验收覆盖了 `TeamAction`、原样式、中英文文案、状态点和浮层定位。当时的装置提供可撤回的成员详情入口，线上工作台的交办方式在次日确定。[目的源码](../../../../packages/teloa/workbench/src/client/conversation/agent-team/TeamAction.tsx) · [上游许可](../../../../packages/teloa/workbench/public/licenses/deepseek-harness.txt)
 
 | Firefox 视口 | 原标题栏面板                                               | 独立工作台组件                                                |
 | ------------ | ---------------------------------------------------------- | ------------------------------------------------------------- |
@@ -15,4 +15,12 @@
 
 联合运行智能体团队、轨迹和右侧面板三份用例，9/9 通过，耗时 37.1 秒，跳过和取消均为 0。工作台类型检查和正式构建通过。
 
-2026-11-26，本人确认继续交办回到原主聊。正式页面还需用实际执行中的队友验证。[已定范围](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md#本次执行的临时队友)
+## 登录后的工作台
+
+2026-11-26，在真实配对的团队 Node 上运行固定版 DSH 和本地合成模型。员工用 DSH 清单工具创建「核对两份公开样本」时，Firefox 从原标题栏打开执行小组，看到了正在运行的员工和同一项分工。面板内的「回到主聊继续交办」把焦点放回原输入框，模型调用次数保持原值。新一轮有自己的清单，团队 Node 下线、网页刷新后，旧回复仍能打开原分工。[桌面](skeleton-screens/live-execution-team-desktop.png) · [窄屏](skeleton-screens/live-execution-team-narrow.png) · [实测步骤](../../../../tests/community/execution-team-browser.test.mjs)
+
+恢复同一原生会话后，清单工具看不到上一轮的事项，传入上一轮的编号也无法更新。侧聊模型请求的工具列表为空。另一组协议验收用合成成员和超过 64 KiB 的分工测试了文件传输、乱序、重复投递，以及来自其他环境或尚未协商能力的事件。空缺序号补齐前，网页读到的视图保持原值。[固定版 DSH](../../../../tests/community/execution-team-driver.test.mjs) · [配对与传输](../../../../tests/community/execution-team-protocol.test.mjs)
+
+从助手回复交办的报告在实际 Temporal Worker 上办理，任务的「执行过程」可以展开该次报告的分工。对话入口拒绝读取这次后台执行。六个测试文件共 9/9 通过，耗时 59.5 秒，取消和跳过均为零。本轮真实 DSH 覆盖清单创建、认领和完成，临时执行助手的实际启动、用量归集与收尾单独验收。[后台报告](../../../../tests/community/assistant-report.test.mjs) · [正式范围](../../../../docs/architecture/entrypoints/workbench-migration/conversations.md#本次执行的临时队友)
+
+截图复核发现弹层会透出背后的对话文字。弹层现在沿用工作台菜单的挂载位置和主题表面，桌面与窄屏重新截图，正式员工对话的 Firefox 用例复验通过，耗时 13.9 秒。

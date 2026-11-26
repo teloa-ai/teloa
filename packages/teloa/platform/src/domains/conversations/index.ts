@@ -57,6 +57,26 @@ export const conversationsPlugin = {
     registerConversationManagement(ctx)
     registerDialogueFolders(ctx)
     registerAssistantModes(ctx)
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/conversations/:id/executions/:execution/team',
+      async ({ request, params, url }) => {
+        const scope = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        await requireConversation(ctx.database.pool, scope, params.id!)
+        const row = (
+          await ctx.database.pool.query(
+            `SELECT e.id AS "executionId", e.team_snapshot AS view FROM executions e
+         JOIN conversation_messages m ON m.id=e.input_id AND m.conversation_id=e.conversation_id
+         WHERE e.id::text=$1 AND e.conversation_id=$2 AND e.task_id IS NULL`,
+            [params.execution, params.id],
+          )
+        ).rows[0]
+        if (!row) throw new HttpError(404, 'execution_not_found')
+        return row
+      },
+    )
     ctx.http.route(ctx, 'GET', '/conversations/assistant', async ({ request }) => {
       const scope = await ctx.identity.require(request)
       const result = await ctx.database.pool.query<{ id: string }>(
@@ -146,16 +166,21 @@ export const conversationsPlugin = {
             FROM executions e JOIN node_bindings n ON n.node_id=e.node_id
             WHERE e.id=m.execution_id AND e.reply_id=m.id AND e.conversation_id=m.conversation_id
           ) END AS "workingFiles"
+         ,EXISTS(SELECT 1 FROM executions e WHERE e.id=m.execution_id AND e.reply_id=m.id
+           AND (jsonb_array_length(e.team_snapshot->'members')>1 OR jsonb_array_length(e.team_snapshot->'tasks')>0)) AS "hasExecutionTeam"
          FROM conversation_messages m WHERE conversation_id=$1 AND ` +
           direction +
           ' LIMIT 101',
         [params.id, tail ? null : cursor],
       )
-      const messages = rows.slice(0, 100).map(({ attachments, workingFiles, ...row }) => ({
-        ...row,
-        ...(attachments && { attachments }),
-        ...(workingFiles && { workingFiles }),
-      }))
+      const messages = rows
+        .slice(0, 100)
+        .map(({ attachments, workingFiles, hasExecutionTeam, ...row }) => ({
+          ...row,
+          ...(attachments && { attachments }),
+          ...(workingFiles && { workingFiles }),
+          ...(hasExecutionTeam && { hasExecutionTeam: true }),
+        }))
       if (before !== null) messages.reverse()
       const latest = await ctx.database.pool.query(
         `SELECT e.id,e.state,e.review_reason AS reason FROM executions e JOIN conversation_messages input ON input.id=e.input_id

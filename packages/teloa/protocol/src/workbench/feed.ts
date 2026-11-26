@@ -6,6 +6,7 @@ export const workbenchSubscriptionInput = z.strictObject({
 
 export interface VisibleMessage {
   id: string
+  hasExecutionTeam?: true
   role: 'user' | 'assistant'
   attachments?: { id: string; name: string; mediaType: string; bytes: number; digest: string }[]
   workingFiles?: { environmentId: string; directory: string; paths: string[] }
@@ -55,6 +56,7 @@ export type WorkbenchChange =
       executionId: string | null
     }
   | { kind: 'executionChanged'; conversationId: string; executionId: string; state: string }
+  | { kind: 'executionTeamChanged'; conversationId: string; executionId: string }
   | { kind: 'modelSettingsChanged' }
   | { kind: 'assistantPresetSettingsChanged' }
   | { kind: 'projectFoldersChanged'; environmentId: string }

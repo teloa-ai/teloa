@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdir, realpath } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { join, resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { until } from './compose-project.mjs'
+import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { answer } from './model-response.mjs'
+
+test(
+  'the original employee title bar follows the live DSH checklist and keeps a finished checklist on its original reply',
+  { timeout: 100000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const checked = Promise.withResolvers(),
+      finish = Promise.withResolvers()
+    let requests = 0
+    const model = createServer(async (req, res) => {
+      const body = []
+      for await (const chunk of req) body.push(chunk)
+      const input = JSON.parse(Buffer.concat(body))
+      requests += 1
+      if (requests === 2) {
+        checked.resolve()
+        await finish.promise
+      }
+      answer(
+        res,
+        input.model,
+        requests === 1
+          ? {
+              tool: 'team_task_create',
+              args: { subject: '核对两份公开样本', description: '比较样本编号与登记日期。' },
+            }
+          : requests === 2
+            ? '样本核对已记录。'
+            : '新消息已收到。',
+      )
+    })
+    model.listen(0, '127.0.0.1')
+    await once(model, 'listening')
+    t.after(async () => {
+      finish.resolve()
+      model.closeAllConnections()
+      await new Promise((done) => model.close(done))
+    })
+    const directory = await realpath(f.dir)
+    const employee = await f.staff('样本审核', {
+      modelUrl: 'http://127.0.0.1:' + model.address().port + '/v1',
+      driver: createDshDriver({
+        workspace: directory,
+        home: join(directory, 'private-runtime'),
+        modelKey: async () => '',
+      }),
+    })
+    const dialogue = await f.open(employee)
+    const other = await f.open(employee, undefined, 'new')
+    const root = '/conversations/' + dialogue.id
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
+    page.setDefaultTimeout(17000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await page.goto(f.base + '/#conversation=' + dialogue.id)
+    const editor = page.locator('[data-composer-input]')
+    await editor.fill('请核对两个公开的样本。')
+    await page.getByRole('button', { name: '发送消息' }).click()
+    await checked.promise
+    const first = await until(
+      () => f.json('GET', root + '/messages'),
+      (v) => v.latestExecution?.id,
+      'current execution',
+    )
+    const id = first.latestExecution.id
+    const entry = page.getByRole('button', { name: '执行小组', exact: true })
+    const panel = page.getByRole('dialog', { name: '执行小组' })
+    await entry.focus()
+    await page.keyboard.press('Enter')
+    await panel.getByText('核对两份公开样本', { exact: true }).waitFor()
+    await panel.getByRole('heading', { name: /分工清单/ }).waitFor()
+    assert.ok(
+      await panel.evaluate(
+        (element) =>
+          Boolean(element.closest('[data-guest-workbench]')) &&
+          element.ownerDocument.defaultView.getComputedStyle(element, '::before').backdropFilter !==
+            'none',
+      ),
+    )
+    assert.ok(
+      await panel.getByRole('button', { name: new RegExp(employee.employee.name) }).isDisabled(),
+    )
+    for (const [size, width, height] of [
+      ['desktop', 1366, 900],
+      ['narrow', 390, 844],
+    ]) {
+      await page.setViewportSize({ width, height })
+      await until(
+        async () => panel.boundingBox(),
+        (b) => b && b.x >= 0 && b.x + b.width <= width,
+        'visible execution team',
+      )
+      if (process.env.TELOA_UI_EVIDENCE) {
+        await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+        await panel.screenshot({
+          path: join(process.env.TELOA_UI_EVIDENCE, 'live-execution-team-' + size + '.png'),
+          animations: 'disabled',
+        })
+      }
+    }
+    await page.setViewportSize({ width: 1366, height: 900 })
+    finish.resolve()
+    await page.getByText('样本核对已记录。', { exact: true }).waitFor()
+    await panel.getByRole('button', { name: '回到主聊继续交办' }).click()
+    await panel.waitFor({ state: 'hidden' })
+    assert.ok(await editor.evaluate((element) => element === element.ownerDocument.activeElement))
+    assert.equal(requests, 2)
+    await editor.fill('再问一件独立的事。')
+    await page.getByRole('button', { name: '发送消息' }).click()
+    await page.getByText('新消息已收到。', { exact: true }).waitFor()
+    await entry.click()
+    await panel.getByText('尚未建立分工清单。').waitFor()
+    assert.equal(await panel.getByText('核对两份公开样本').count(), 0)
+    await page.keyboard.press('Escape')
+    await employee.stop()
+    await page.reload()
+    await page.getByRole('button', { name: '查看本次分工' }).click()
+    await page.getByRole('dialog', { name: '查看本次分工' }).getByText('核对两份公开样本').waitFor()
+    const suffix = '/executions/' + id + '/team'
+    assert.equal((await f.api('GET', root + suffix, undefined, '')).status, 401)
+    assert.equal(
+      (await f.api('GET', root + suffix + '?asEmployee=' + employee.employee.id)).status,
+      403,
+    )
+    assert.equal((await f.api('GET', '/conversations/' + other.id + suffix)).status, 404)
+    assert.equal((await f.api('GET', '/api/work/tasks/' + randomUUID() + suffix)).status, 404)
+    assert.equal((await f.json('GET', root + suffix)).view.tasks[0].subject, '核对两份公开样本')
+  },
+)

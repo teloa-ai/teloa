@@ -1079,6 +1079,7 @@ const migrations = [
    CREATE UNIQUE INDEX project_memory_active_target ON project_memory_shares(entry_id,target_id) WHERE revoked_at IS NULL;
    CREATE INDEX project_memory_incoming ON project_memory_shares(target_id,position DESC);
    CREATE INDEX project_memory_outgoing ON project_memory_shares(entry_id,position DESC);`,
+  `ALTER TABLE executions ADD COLUMN team_snapshot jsonb;`,
 ]
 
 export const businessSchemaVersion = migrations.length

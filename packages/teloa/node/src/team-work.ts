@@ -172,6 +172,13 @@ export async function performAssignedTurn(
         : {}),
       ...(model ? { model } : {}),
       ...observation.driverOptions,
+      ...(command.reportExecutionTeam
+        ? {
+            onExecutionTeam: (view: import('@teloa/protocol').ExecutionTeamSnapshot) => {
+              if (!activeSignal.aborted) record({ kind: 'executionTeam', view })
+            },
+          }
+        : {}),
       signal: activeSignal,
       ...(input.limits?.outputTokens ? { maxOutputTokens: input.limits.outputTokens } : {}),
       onSession: observation.onSession,

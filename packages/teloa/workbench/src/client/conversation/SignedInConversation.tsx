@@ -1,5 +1,6 @@
 import { PrivateConversationModeLabel } from '../models/presets/PrivateConversationMode.tsx'
 import { ConversationPlanClock, useConversationPlans } from './ConversationPlanCard.tsx'
+import { ExecutionTeamEntry } from './agent-team/ExecutionTeamEntry.tsx'
 import { lazy, Suspense, useEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ConversationOptions } from '../diagnostics/ConversationOptions.tsx'
@@ -180,6 +181,23 @@ export default function SignedInConversation({
                     (env) => env.id === chat.place.data?.environmentId && env.supportsCreator,
                   )) && <PrivateConversationModeLabel mode={chat.modeState.mode} />}
               <ConversationPlanClock key={'plans:' + chat.id} plans={relatedPlans.plans} />
+              <ExecutionTeamEntry
+                key={'team:' + chat.id}
+                conversation={chat.id}
+                execution={chat.latestExecution}
+                leadName={actor?.name ?? t('workspaceModel.assistant')}
+                revision={chat.teamRevision}
+                focusMain={
+                  chat.archived
+                    ? undefined
+                    : () =>
+                        columns.current
+                          ?.querySelector<HTMLElement>(
+                            '[data-conversation-region="composer"] [data-composer-input]',
+                          )
+                          ?.focus()
+                }
+              />
               <OverviewEntry room={room} active={overviewActive} open={openOverview} />
               <ConversationOptions
                 key={chat.id}

@@ -3,6 +3,7 @@ import { registerRecordEntry } from './record-entry-tools.ts'
 import { registerMaterialTools } from './material-tools.ts'
 import { registerSkillTool } from './skill-tool.ts'
 import { observeModelAttempts } from './model-attempts.ts'
+import { observeExecutionTeam } from './execution-team.ts'
 import { createWriteStream } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -18,6 +19,7 @@ export function apply(
     questionOnly?: boolean
     modelAttempts?: boolean
     reportWorkingFiles?: boolean
+    reportExecutionTeam?: boolean
     maxOutputTokens?: number
     materialTools?: { canEdit: boolean }
     recordEntry?: boolean
@@ -75,6 +77,12 @@ export function apply(
     if (config.readSkills) registerSkillTool(ctx)
   }
   const output = createWriteStream('', { fd: 3, autoClose: false })
+  if (config.reportExecutionTeam && !config.questionOnly)
+    ctx.inject(['agents', 'agentTeams'], (scope) =>
+      observeExecutionTeam(scope, (sessionId, view) =>
+        output.write(JSON.stringify({ sessionId, executionTeam: view }) + '\n'),
+      ),
+    )
   if (config.reportWorkingFiles && !config.questionOnly) {
     ctx.on('tools/result', (exec, result) => {
       if (

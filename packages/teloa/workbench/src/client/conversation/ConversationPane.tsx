@@ -22,6 +22,7 @@ import { WorkApproval } from './approval/WorkApproval.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { ReplyFiles, useReplyFiles } from '../artifacts/ReplyFiles.tsx'
 import { ReplyWorkingFiles, type WorkingFileLocation } from '../artifacts/ReplyWorkingFiles.tsx'
+import { ExecutionTeamEntry } from './agent-team/ExecutionTeamEntry.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
 import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
 import { HomeComposerContext } from './HomeComposerContext.tsx'
@@ -408,6 +409,28 @@ export function ConversationPane({
                                 />
                               )}
                             </QuoteRegion>
+                            {item.hasExecutionTeam &&
+                              chat.id &&
+                              item.executionId &&
+                              item.executionId !== chat.latestExecution && (
+                                <ExecutionTeamEntry
+                                  historical
+                                  conversation={chat.id}
+                                  execution={item.executionId}
+                                  revision={chat.teamRevision}
+                                  leadName={
+                                    chat.place.data?.employee?.name ?? t('workspaceModel.assistant')
+                                  }
+                                  focusMain={
+                                    chat.archived
+                                      ? undefined
+                                      : () =>
+                                          homeRoot.current
+                                            ?.querySelector<HTMLElement>('[data-composer-input]')
+                                            ?.focus()
+                                  }
+                                />
+                              )}
                             {item.workingFiles && (
                               <ReplyWorkingFiles message={item} open={openWorkingFile} />
                             )}

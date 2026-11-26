@@ -132,6 +132,7 @@ export interface WorkHomeSummary {
   ))[]
 }
 export interface TaskExecutionRow {
+  hasExecutionTeam?: true
   id: string
   state: string
   reason: string | null

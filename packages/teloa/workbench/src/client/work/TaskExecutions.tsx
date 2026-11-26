@@ -9,6 +9,7 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useMousePress } from '../use-mouse-press.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { ExecutionDiagnostics } from '../models/ExecutionDiagnostics.tsx'
+import { ExecutionTeamEntry } from '../conversation/agent-team/ExecutionTeamEntry.tsx'
 import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
 import css from './TaskPage.module.css'
 
@@ -50,6 +51,9 @@ function ExecutionDetail({
       <p>{run.id}</p>
       {run.workflowId && <p>Temporal · {run.workflowId}</p>}
       {run.nodeId && <ExecutionDiagnostics id={run.id} revision={revision} />}
+      {run.hasExecutionTeam && (
+        <ExecutionTeamEntry task={task.id} execution={run.id} revision={revision} />
+      )}
       {run.waitingForEvidence && (
         <section>
           <h3>{t('delivery.gap.open')}</h3>

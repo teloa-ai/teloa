@@ -22,27 +22,49 @@ test(
   { timeout: 120000 },
   async (t) => {
     const visits = []
-    const f = await pairedEnvironments(t, async (turn) => {
-      const context = turn.text.split('\nWork context: ')[1]
-      if (!context) return '这是尚未交办的私人内容'
-      const brief = JSON.parse(context)
-      visits.push({
-        brief,
-        directory: turn.workspace,
-        model: turn.model?.name,
-        materials: !!turn.materials,
-      })
-      return JSON.stringify({
-        action: 'submit',
-        report: {
-          title: '库存简报',
-          body: '已核对三件样品。',
-          basis: brief.basis,
-          gaps: [],
-          evidence: [],
-        },
-      })
-    })
+    const f = await pairedEnvironments(
+      t,
+      async (turn) => {
+        const context = turn.text.split('\nWork context: ')[1]
+        if (!context) return '这是尚未交办的私人内容'
+        const brief = JSON.parse(context)
+        turn.onExecutionTeam({
+          members: [{ id: 'lead', name: 'lead', status: 'inactive' }],
+          tasks: [
+            {
+              id: 'task-1',
+              subject: '核对三件库存样品',
+              description: '用本次交办的资料核对编号。',
+              status: 'completed',
+              ownerName: 'lead',
+              ready: false,
+              blockedBy: [],
+              writeScopes: [],
+              writeScopeWarnings: [],
+            },
+          ],
+        })
+        visits.push({
+          brief,
+          directory: turn.workspace,
+          model: turn.model?.name,
+          materials: !!turn.materials,
+        })
+        return JSON.stringify({
+          action: 'submit',
+          report: {
+            title: '库存简报',
+            body: '已核对三件样品。',
+            basis: brief.basis,
+            gaps: [],
+            evidence: [],
+          },
+        })
+      },
+      undefined,
+      undefined,
+      { reportsExecutionTeam: true },
+    )
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     const team = await recordTeam(f.json, '库存团队')
@@ -161,6 +183,21 @@ test(
         404,
       )
       await page.reload()
+      const process = '/api/work/tasks/' + receipt.taskId + '/executions'
+      const turn = (await f.json('GET', process)).items.find((r) => r.hasExecutionTeam)
+      assert.ok(turn)
+      assert.equal(
+        (await f.json('GET', process + '/' + turn.id + '/team')).view.tasks[0].status,
+        'completed',
+      )
+      assert.equal((await f.api('GET', f.root + '/executions/' + turn.id + '/team')).status, 404)
+      await page.locator('[data-execution-id="' + turn.id + '"]').click()
+      await page
+        .locator('[data-execution-detail="' + turn.id + '"]')
+        .getByRole('button', { name: '执行小组' })
+        .click()
+      await page.getByRole('dialog', { name: '执行小组' }).getByText('核对三件库存样品').waitFor()
+      await page.keyboard.press('Escape')
       const completion = page.locator('[data-work-delivery="' + receipt.taskId + '"]')
       await completion.locator('form textarea').last().fill('已核对三件')
       await completion.getByRole('button', { name: '验收通过', exact: true }).click()

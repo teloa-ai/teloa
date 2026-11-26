@@ -12,6 +12,8 @@ import {
   questionCapability,
   questionModelCapability,
   modelAttemptsCapability,
+  executionTeamCapability,
+  canReportExecutionTeam,
   stopTeamWorkCapability,
   operationCapability,
   operationDigest,
@@ -36,7 +38,7 @@ import {
   type ChatTurn,
 } from '@teloa/protocol/node'
 import { LocalModelInventory } from './local-models/inventory.ts'
-import { presetDocument } from '@teloa/protocol'
+import { executionTeamSnapshot, presetDocument } from '@teloa/protocol'
 import { localModelInventoryCapability } from '@teloa/protocol/node'
 import { NodeJournal } from './journal.ts'
 import { NodeTransfers } from './transfers.ts'
@@ -140,6 +142,7 @@ export class TeloaNode {
   private active?: WebSocket
   private readonly questionSockets = new WeakSet<WebSocket>()
   private readonly replyWorkingFileSockets = new WeakSet<WebSocket>()
+  private readonly executionTeamSockets = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
   private readonly presetReads = new WeakMap<WebSocket, number>()
   private withConversationHistory = false
@@ -265,6 +268,9 @@ export class TeloaNode {
             ]
           : []),
         modelAttemptsCapability,
+        ...(this.runChat.reportsExecutionTeam && (fileOrigin || acceptsHttp)
+          ? [executionTeamCapability]
+          : []),
         componentReportCapability,
         ...(this.runChat.readPresetDocument && this.workspace && !this.pairing.binding.teamId
           ? [assistantPresetDocumentCapability]
@@ -351,6 +357,11 @@ export class TeloaNode {
         challenge.capabilities.includes(mcpDiscoveryCapability) ? fileOrigin : undefined,
       )
       if (challenge.capabilities.includes(questionCapability)) this.questionSockets.add(socket)
+      if (
+        this.runChat.reportsExecutionTeam &&
+        challenge.capabilities.includes(executionTeamCapability)
+      )
+        this.executionTeamSockets.add(socket)
       if (
         this.runChat.reportsWorkingFiles &&
         challenge.capabilities.includes(replyWorkingFilesCapability)
@@ -465,6 +476,7 @@ export class TeloaNode {
     }
   }
   private record(id: string, data: PersistentEvent['data']) {
+    if (data.kind === 'executionTeam') executionTeamSnapshot.parse(data.view)
     this.send(this.journal.append(this.pairing.binding, id, data))
   }
   private replay(id: string, through: number) {
@@ -668,6 +680,13 @@ export class TeloaNode {
         throw new ControlError('working_files_not_negotiated')
       if (frame.place && (!this.active || !this.workspaceSockets.has(this.active)))
         throw new ControlError('workspace_not_negotiated')
+      if (
+        frame.reportExecutionTeam &&
+        (!this.active ||
+          !this.executionTeamSockets.has(this.active) ||
+          !canReportExecutionTeam(frame))
+      )
+        throw new ControlError('execution_team_not_negotiated')
       const status = this.journal.admit(binding, frame)
       this.send({ type: 'ack', executionId: frame.executionId, commandId: frame.commandId, status })
       if (status === 'rejected') return
@@ -1016,6 +1035,13 @@ export class TeloaNode {
           : {}),
         signal: controller.signal,
         ...observation.driverOptions,
+        ...(command.reportExecutionTeam
+          ? {
+              onExecutionTeam: (view: import('@teloa/protocol').ExecutionTeamSnapshot) => {
+                if (!controller.signal.aborted) this.record(id, { kind: 'executionTeam', view })
+              },
+            }
+          : {}),
         ...(command.reportWorkingFiles && directory && !command.questionOnly
           ? {
               onProducedFile: (path: string) => {

@@ -2,6 +2,7 @@ import { privateInputRequest, privateInputUnavailable } from './private-input-wi
 import { reversePartRequest, reversePartResult } from './file-parts.ts'
 import { z } from 'zod'
 import { maxMessageFiles } from '../workbench/message-files.ts'
+import { executionTeamSnapshot } from '../workbench/execution-team.ts'
 import { environmentPath } from '../workbench/environments.ts'
 import { nodeComponents } from '../workbench/components.ts'
 import { localModelQuery, localModelResponse } from './local-models.ts'
@@ -40,6 +41,7 @@ export const questionCapability = 'private-question-v1'
 export const questionModelCapability = 'private-question-model-v1'
 export const assistantCreatorCapability = 'assistant-creator-v1'
 export const modelAttemptsCapability = 'model-attempts-v1'
+export const executionTeamCapability = 'execution-team-v1'
 export const componentReportCapability = 'component-report-v1'
 export const engineSessionId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/u)
 export const operationCapability = 'approved-tool'
@@ -102,6 +104,7 @@ const command = z.strictObject({
   modelBackoff: modelBackoff.optional(),
   questionOnly: z.literal(true).optional(),
   reportWorkingFiles: z.literal(true).optional(),
+  reportExecutionTeam: z.literal(true).optional(),
   place: executionPlace.optional(),
   binding: bindingSchema,
   action: z.discriminatedUnion('kind', [
@@ -152,6 +155,14 @@ const command = z.strictObject({
 })
 export type ExecutionCommand = z.infer<typeof command>
 
+export function canReportExecutionTeam(command: ExecutionCommand) {
+  return (
+    !command.questionOnly &&
+    command.action.kind !== 'prepareOperation' &&
+    command.action.kind !== 'cancel'
+  )
+}
+
 const event = z.strictObject({
   type: z.literal('event'),
   executionId: id,
@@ -160,6 +171,7 @@ const event = z.strictObject({
   data: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('started') }),
     z.strictObject({ kind: z.literal('modelAttempt'), attempt: modelAttempt }),
+    z.strictObject({ kind: z.literal('executionTeam'), view: executionTeamSnapshot }),
     z.strictObject({ kind: z.literal('engineSession'), sessionId: engineSessionId }),
     z.strictObject({
       kind: z.literal('workAnswer'),

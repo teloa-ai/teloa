@@ -42,6 +42,7 @@ export interface ChatTurn {
   onText: (delta: string, reset?: boolean) => void
   /** Canonical location from a successful file mutation in the replying session. */
   onProducedFile?: (path: string) => void
+  onExecutionTeam?: (view: import('../workbench/execution-team.ts').ExecutionTeamSnapshot) => void
 }
 export type QuestionTurn = Omit<
   ChatTurn,
@@ -55,11 +56,13 @@ export type QuestionTurn = Omit<
   | 'readSkill'
   | 'sharedFiles'
   | 'onProducedFile'
+  | 'onExecutionTeam'
 >
 export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   components?: import('../workbench/components.ts').RuntimeComponents
   creatorMode?: true
   reportsWorkingFiles?: true
+  reportsExecutionTeam?: true
   /** Read only the packaged declaration for the named mode. Runtime settings can contain secrets. */
   readPresetDocument?: (
     mode: import('../workbench/conversation-directory.ts').AssistantMode,

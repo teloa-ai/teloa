@@ -37,6 +37,10 @@
 
 例如平台发送 `command(start, C1, E1)`，Node 回 `ack(C1, accepted)`，随后发 `event(E1, seq=1, started)`。平台保存后回 `received(E1, through=1)`。收到该回执后 Node 才可释放对应持久事件的重传副本。
 
+### 单次执行的分工
+
+支持 `execution-team-v1` 的双方在首次派发时为主聊或任务固定 `reportExecutionTeam`。侧聊只问答。Node 在 `executionTeam` 持久事件中交付当次可见的成员、状态和分工清单，成员与事项的编号只在该执行有效。平台按已配对的环境、原命令和连续事件序号保存最新视图。超出控制消息上限的事件沿用[文件通道](event-content.md)，工作台收到变更通知后凭原对话或任务读取。[界面入口](../../entrypoints/workbench-migration/conversations.md#本次执行的临时队友)
+
 ### 监听 Node 领取已派任务
 
 当只有平台能连接 Node 时，双方可协商 `listener-assigned-work-v1`。团队 Node 可领取签给本团队员工的任务，配有项目目录的私人 Node 可领取交给助手的报告任务。Node 通过已认证的控制连接提交执行号、临时接收公钥及签名。平台用同一套任务签发检查核对用户、工作空间、Node、环境与团队，把简报和本轮可用的模型配置加密交付到该 Node 的一次性 HTTP 地址。
