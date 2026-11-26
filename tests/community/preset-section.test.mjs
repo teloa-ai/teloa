@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { buildBrowserFixture } from './browser-fixture-bundle.mjs'
+
+test(
+  'the original preset cards distinguish the environment roster, manuals, draft entry and broken modes',
+  { timeout: 90000 },
+  async (t) => {
+    const bundle = await buildBrowserFixture(
+      'tests/community/optional-settings/preset-fixture.tsx',
+      'PresetSettings',
+    )
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    for (const [screen, width] of [
+      ['desktop', 1366],
+      ['narrow', 390],
+    ]) {
+      const p = await browser.newPage({
+        viewport: { width, height: 880 },
+        reducedMotion: 'reduce',
+        locale: 'zh-CN',
+      })
+      const errors = [],
+        requests = []
+      p.on('pageerror', (e) => errors.push(e.message))
+      await p.route(/^https?:/, (route) => {
+        requests.push(route.request().url())
+        return route.abort()
+      })
+      await p.setContent(
+        '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>body{margin:0;font:14px system-ui}</style><body><div id="root"></div></body></html>',
+      )
+      await p.addStyleTag({ content: bundle.css })
+      await p.addScriptTag({ content: bundle.code })
+      const show = (v) => p.evaluate((variant) => globalThis.presetFixture.show(variant), v)
+      const calls = () => p.evaluate(() => [...globalThis.presetFixture.calls])
+      const card = (id) => p.locator('[data-agent-preset-id="' + id + '"]')
+      const creator = p.getByRole('button', { name: '让 Agent 帮我创建预设模式' })
+      await show('ready')
+      await creator.waitFor()
+      const built = p
+        .locator('section')
+        .filter({ has: p.getByRole('heading', { level: 3, name: '内置', exact: true }) })
+        .last()
+      assert.equal(await built.locator('[data-agent-preset-id="teloa-standard"]').count(), 1)
+      assert.equal(await built.locator('[data-agent-preset-id="review"]').count(), 0)
+      assert.equal(await card('ptc').count(), 0)
+      if (process.env.TELOA_UI_EVIDENCE) {
+        const dir = resolve(process.env.TELOA_UI_EVIDENCE)
+        await mkdir(dir, { recursive: true })
+        await p
+          .locator('#root > section')
+          .screenshot({ path: resolve(dir, 'current-preset-' + screen + '.png') })
+      }
+      const manual = card('standard').getByRole('button', { name: /模式说明/ })
+      await manual.click()
+      const dialog = p.getByRole('dialog')
+      await dialog.getByRole('tab', { name: '模式说明' }).waitFor()
+      await dialog.getByRole('tab', { name: '模式说明' }).press('ArrowRight')
+      await dialog.getByRole('tab', { name: '如何使用', selected: true }).waitFor()
+      await dialog.getByRole('tab', { name: '如何使用' }).press('Escape')
+      await dialog.waitFor({ state: 'detached' })
+      const inspect = card('review').getByRole('button', { name: /查看配置/ })
+      await inspect.click()
+      await dialog.getByText('- id: review', { exact: true }).waitFor()
+      await dialog.getByRole('button', { name: '关闭' }).last().press('Escape')
+      await p.waitForFunction(() =>
+        globalThis.document.activeElement?.getAttribute('aria-label')?.includes('复核草稿'),
+      )
+      await card('review')
+        .getByRole('button', { name: '设为新任务默认: 复核草稿', pressed: false })
+        .click()
+      await card('review')
+        .getByRole('button', { name: '新任务默认: 复核草稿', pressed: true })
+        .waitFor()
+      await creator.click()
+      assert.deepEqual(await calls(), ['view:review', 'default:review', 'creator', 'close'])
+      for (const mode of ['custom', 'broken', 'no-creator']) {
+        await show(mode)
+        await creator.waitFor({ state: 'hidden' })
+        if (mode === 'broken') {
+          await card('cordis').getByRole('alert').waitFor()
+          assert.equal(
+            await card('cordis')
+              .getByRole('button', { name: /设为新任务默认|加载失败/, pressed: false })
+              .getAttribute('aria-disabled'),
+            'true',
+          )
+        }
+        if (mode === 'custom')
+          assert.equal(
+            await card('cordis')
+              .getByRole('button', { name: /模式说明/ })
+              .count(),
+            0,
+          )
+      }
+      await show('developer')
+      await card('ptc').waitFor()
+      assert.deepEqual(await calls(), ['view:review', 'default:review', 'creator', 'close'])
+      await show('reference')
+      const originalGroup = card('cordis').locator('xpath=ancestor::section[1]')
+      await originalGroup
+        .getByRole('button', { name: '新任务默认: 标准模式', pressed: true })
+        .waitFor()
+      assert.deepEqual(
+        await originalGroup
+          .locator('li')
+          .evaluateAll((cards) => cards.map((c) => c.getAttribute('data-agent-preset-id'))),
+        ['teloa-standard', 'ptc', 'minimal', 'cordis'],
+      )
+      assert.equal(Math.round((await originalGroup.boundingBox()).width), width === 390 ? 350 : 720)
+      if (process.env.TELOA_UI_EVIDENCE) {
+        await p.evaluate(async () => {
+          await globalThis.document.fonts.ready
+        })
+        await originalGroup.screenshot({
+          path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-preset-builtin-' + screen + '.png'),
+          animations: 'disabled',
+        })
+      }
+      const conversation = (variant) =>
+        p.evaluate((v) => globalThis.presetFixture.conversation(v), variant)
+      const beforeConversation = (await calls()).length
+      await conversation('side')
+      await p.locator('header').waitFor({ state: 'attached' })
+      assert.equal(await p.locator('button').count(), 0)
+      assert.deepEqual((await calls()).slice(beforeConversation), [])
+      await conversation('main')
+      const seat = p.getByRole('button', { name: '标准模式', exact: true })
+      await seat.click()
+      await p.getByRole('menuitem', { name: /^创造模式/ }).press('Enter')
+      await p.getByRole('button', { name: '创造模式', exact: true }).waitFor()
+      assert.equal(await p.locator('header').innerText(), '业务标准')
+      assert.equal(await p.locator('header button').count(), 0)
+      const add = p.getByRole('menuitem', { name: /让 Agent 创建插件/ })
+      await add.click()
+      assert.deepEqual((await calls()).slice(beforeConversation), [
+        'load:offer',
+        'load:header',
+        'load:add-menu',
+        'select:cordis',
+        'dismiss',
+        'creator',
+      ])
+      for (const variant of ['custom', 'unavailable', 'no-creator', 'broken']) {
+        await conversation(variant)
+        await p.waitForFunction(
+          () => globalThis.document.querySelector('[aria-label="插件"] button')?.disabled,
+        )
+        assert.equal(await add.isDisabled(), true)
+      }
+      await seat.click()
+      await p.getByRole('menuitem', { name: /^创造模式/ }).click()
+      await p
+        .getByRole('alert')
+        .getByText(/无法切换到「创造模式」：依赖尚未就绪/)
+        .waitFor()
+      assert.equal(await seat.isVisible(), true)
+      assert.deepEqual(errors, [])
+      assert.deepEqual(requests, [])
+      await p.close()
+    }
+  },
+)

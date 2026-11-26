@@ -80,7 +80,9 @@
   "C04": [
     "conversation/HomeComposerContext.tsx",
     "conversation/use-place-request.ts",
-    "environments/DeviceLocations.tsx"
+    "environments/DeviceLocations.tsx",
+    { "sourceOnly": "models/presets/AgentPresetSeat.tsx" },
+    { "sourceOnly": "models/presets/AgentPresetLabel.tsx" }
   ],
   "C05": [
     "files/FilePanels.tsx",
@@ -312,6 +314,7 @@
     "extensions/MaintenancePage.tsx",
     "extensions/MarketPluginInstallations.tsx",
     "extensions/RuntimeExtensionDetail.tsx",
+    { "sourceOnly": "models/presets/CreatePluginMenuItem.tsx" },
     "extensions/RealSkillInstallations.tsx"
   ],
   "M07": ["market-reviews/PublicationReviews.tsx", "market-reviews/MarketReviews.tsx"],
@@ -326,7 +329,9 @@
     "models/NodeLocalModels.tsx",
     "models/LocalModelsView.tsx",
     "models/WorkspaceModels.tsx",
-    "models/ConversationUsage.tsx"
+    "models/ConversationUsage.tsx",
+    { "sourceOnly": "models/presets/AgentPresetSection.tsx" },
+    { "sourceOnly": "models/presets/PresetGuideDialog.tsx" }
   ],
   "S04": [
     "TeamSettings.tsx",
