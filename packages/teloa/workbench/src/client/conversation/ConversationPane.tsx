@@ -268,13 +268,9 @@ export function ConversationPane({
     if (nearEnd.current) el.scrollTop = el.scrollHeight
   }, [home, chat.id, chat.messages, chat.preview, locationRevision])
   const unavailableEmployee = chat.place.data?.employee?.available === false
-  const status =
-    chat.error ||
-    (unavailableEmployee ? 'employee_unavailable' : '') ||
-    (['failed', 'cancelled', 'needs-review'].includes(chat.state) ? chat.state : '')
   const presetText = presetCopy(locale)
   const rejection = chat.promptRejection
-  const modelProblems: Record<string, string> = {
+  const problems: Record<string, string> = {
     assistant_mode_changed: presetText('modeChanged'),
     assistant_mode_locked: presetText('modeLocked'),
     node_creator_capability_required: t('place.upgrade'),
@@ -301,27 +297,24 @@ export function ConversationPane({
     model_service_unavailable: t('workspaceModel.retryable'),
     model_result_unconfirmed: t('workspaceModel.unconfirmed'),
     execution_model_unavailable: t('workspaceModel.checkPrimary'),
+    environment_unavailable: t('conversationStatus.environmentUnavailable'),
+    node_offline: t('conversationStatus.environmentOffline'),
+    failed: t('conversationStatus.executionFailed'),
+    cancelled: t('conversationStatus.executionCancelled'),
+    'needs-review': t('conversationStatus.executionNeedsReview'),
   }
-  const modelProblem =
-    modelProblems[
-      chat.error || chat.executionReason || (unavailableEmployee ? 'employee_unavailable' : '')
-    ]
   const zh = locale.startsWith('zh')
-  const problems: Record<string, string> = zh
-    ? {
-        environment_unavailable: '所选执行环境不可用。',
-        node_offline: '执行环境离线。',
-        failed: '本次执行失败。',
-        cancelled: '本次执行已取消。',
-        'needs-review': '执行结果待核对。',
-      }
-    : {
-        environment_unavailable: 'The selected environment is unavailable.',
-        node_offline: 'Execution environment offline.',
-        failed: 'Execution failed.',
-        cancelled: 'Execution cancelled.',
-        'needs-review': 'Execution needs review.',
-      }
+  const requestError = chat.error || (unavailableEmployee ? 'employee_unavailable' : '')
+  const requestNotice = requestError
+    ? (problems[requestError] ?? t('conversationStatus.checkRequest'))
+    : undefined
+  const executionNotice =
+    chat.state === 'needs-review'
+      ? problems['needs-review']
+      : (problems[chat.executionReason ?? ''] ?? problems[chat.state])
+  const notices = [
+    ...new Set([executionNotice, requestNotice].filter((notice) => notice !== undefined)),
+  ]
   return (
     <section
       ref={homeRoot}
@@ -532,22 +525,16 @@ export function ConversationPane({
                   {rejection && (
                     <PromptRejectionToast
                       key={rejection.serial}
-                      text={
-                        modelProblems[rejection.reason] ??
-                        problems[rejection.reason] ??
-                        t('place.messageRejected')
-                      }
+                      text={problems[rejection.reason] ?? t('place.messageRejected')}
                       anchor={homeRoot.current?.querySelector('[data-composer-card]') ?? null}
                       onDone={() => chat.dismissPromptRejection(rejection.serial)}
                     />
                   )}
-                  {(status || modelProblem) && (
+                  {notices.length > 0 && (
                     <div role="status" className={shell.notice}>
-                      {modelProblem ??
-                        problems[status] ??
-                        (zh
-                          ? '请求未完成，可以重试。'
-                          : 'Request did not complete. You can retry.')}
+                      {notices.map((notice) => (
+                        <div key={notice}>{notice}</div>
+                      ))}
                     </div>
                   )}
                   {record && (

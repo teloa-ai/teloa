@@ -89,6 +89,42 @@ test(
       (await f.json('GET', messages(conversation))).messages.map((m) => m.role),
       ['user', 'user'],
     )
+
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const context = await browser.newContext({ locale: 'fr' })
+    assert.ok(
+      (
+        await context.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const page = await context.newPage()
+    const progress = f.base + '/conversations/' + conversation + '/work'
+    await page.route(progress, (route) =>
+      route.fulfill({ status: 503, json: { error: 'progress_temporarily_unavailable' } }),
+    )
+    await page.goto(f.base + '/#conversation=' + conversation, { waitUntil: 'domcontentloaded' })
+    const notice = page.getByRole('status')
+    await notice
+      .getByText('Impossible de confirmer le résultat de la requête. Consultez la conversation.', {
+        exact: true,
+      })
+      .waitFor()
+    const review = notice.getByText('Le résultat de cette exécution reste à vérifier.', {
+      exact: true,
+    })
+    await review.waitFor()
+    await page.unroute(progress)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await review.waitFor()
+    const saved = await f.json('GET', messages(conversation))
+    assert.equal(saved.latestExecution.id, second.executionId)
+    assert.equal(saved.latestExecution.state, 'needs-review')
+    assert.equal(saved.messages.length, 2)
   },
 )
 
