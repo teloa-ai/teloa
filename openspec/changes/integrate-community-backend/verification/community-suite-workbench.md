@@ -121,3 +121,9 @@ Worker 成功重放 5 份 Temporal 历史。源码包、构建产物及工作台
 2026-11-26，在独立检出 `ac32f86c55e45e0a8c2cf9949264ca926737a5eb` 中，`packages/` 仅有社区版的 9 个新包。执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm test:community`。421/421 通过，测试耗时 37 分 44 秒，失败、跳过、取消和待办均为零。结束后 Git 工作树干净。上一轮超时的十种语言快捷键和环境文件浏览用例均在这次整套运行中通过。[测试入口](../../../../tests/community/run-suite.mjs) · [快捷键](../../migrate-workbench-interface/evidence/workbench-shortcuts.md) · [文件浏览](../../migrate-workbench-interface/evidence/environment-file-tree.md)
 
 在同一独立检出切换到 `1a9ccd77`，离线安装并重建 9 个新包后，串行复验其后三项改动涉及的 4 份测试文件。7/7 通过，用时 66 秒，工作树干净。[原对话交办的暂停与恢复](../../migrate-workbench-interface/evidence/conversation-task-cards.md#从交办卡停止继续和核对原执行) · [系统应用菜单](../../migrate-workbench-interface/evidence/desktop-open-actions.md) · [市场版本撤下后保留私人草稿](../../migrate-workbench-interface/evidence/market-directory-navigation.md#草稿确认期间撤下市场版本)
+
+## 独立检出 `80c1fbcb`
+
+2026-11-26，在签署提交 `80c1fbcb3c2faee1f3e2df65b1c23339e2833b5a` 的独立检出中，只保留 `packages/teloa/` 下的 9 个新包。离线冻结安装后执行 `pnpm test:community`，426/426 通过，耗时 37 分 5 秒，失败、跳过、取消和待办均为零。结束时再次核对了检出提交及工作树，两者与开跑时一致。[社区回归入口](../../../../tests/community/run-suite.mjs)
+
+随后在同一检出切换到 `855bcd18`，离线安装并执行 `pnpm build:community-native`。通过普通员工任务、平台或 Node 发起连接、原件核验以及工作台许可的 7 项复验，用时 67.2 秒。另验员工授权与撤销 1/1 通过，用时 13.0 秒。两组无跳过、取消或待办，结束时工作树干净。[员工任务](../../../../tests/community/executor/employee-scripts.test.mjs) · [配对连接](../../../../tests/community/executor/paired-skill-authority.test.mjs) · [程序许可](../../../../tests/community/skill-program-permissions.test.mjs) · [员工授权](../../../../tests/community/employee-script-grants.test.mjs)
