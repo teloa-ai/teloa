@@ -39,7 +39,10 @@ export function GroupFilePreview({
   const [value, setValue] = useState<{ key: string; snapshot?: Snapshot; error?: boolean }>()
   const request = useRef<{ signal: AbortSignal; content: ReturnType<typeof readFile> } | null>(null)
   const downloading = useRef(false)
-  const key = JSON.stringify([path, file.digest, file.bytes, file.mediaType, revision])
+  const identity = JSON.stringify([path, file.digest, file.bytes, file.mediaType])
+  const key = identity + ':' + revision
+  const loaded = value?.key === key ? value : undefined
+  const snapshot = loaded?.snapshot
   useLayoutEffect(() => {
     const current = new AbortController()
     const content = readFile(path, file, current.signal)
@@ -73,7 +76,7 @@ export function GroupFilePreview({
   async function downloadBytes() {
     let current = request.current
     if (!current) throw Error('group_file_unavailable')
-    let content = readFile(path, file, current.signal)
+    let content = snapshot ? readFile(path, file, current.signal) : current.content
     for (;;) {
       try {
         const data = await content
@@ -106,21 +109,20 @@ export function GroupFilePreview({
       downloading.current = false
     }
   }
-  const loaded = value?.key === key ? value : undefined,
-    snapshot = loaded?.snapshot
   return (
     <ContextDrawer title={t('collaboration.view.materials')} close={close}>
       <div className={css.root}>
         {loaded?.error ? (
           <p role="alert">{t('group.history.unavailable')}</p>
-        ) : snapshot ? (
+        ) : value?.snapshot ? (
           <DocumentPreview
-            identity={key}
-            label={file.name}
+            identity={identity}
+            checking={!snapshot}
+            label={snapshot ? file.name : t('collaboration.view.materials')}
             metadata={t('collaboration.attachment.section')}
-            text={snapshot.text}
-            previewKind={snapshot.kind}
-            imageBlob={snapshot.kind === 'image' ? snapshot.blob : null}
+            text={snapshot?.text ?? null}
+            previewKind={snapshot?.kind ?? 'download-only'}
+            imageBlob={snapshot?.kind === 'image' ? snapshot.blob : null}
             backLabel={t('group.materials.back')}
             onBack={close}
             onDownload={download}

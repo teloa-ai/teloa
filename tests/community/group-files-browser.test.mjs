@@ -180,12 +180,23 @@ test(
     ])
     assert.equal(saved.suggestedFilename(), local.name)
     assert.deepEqual(await readFile(await saved.path()), local.buffer)
+    const restoredMode = await preview
+      .getByRole('button', { name: '源文本' })
+      .getAttribute('aria-current')
     const beforeWithdrawal = f.holdSuccessfulResponses('GET', employeePath)
     const laterDownloads = []
     page.on('download', (file) => laterDownloads.push(file.suggestedFilename()))
     try {
-      await preview.getByRole('button', { name: '下载', exact: true }).click()
+      await f.json('POST', root + '/messages', {
+        requestId: randomUUID(),
+        body: '下载前另一位群成员发了消息',
+      })
       assert.equal(await beforeWithdrawal.received, 200)
+      assert.equal(await preview.locator('pre').count(), 0)
+      assert.equal(await preview.getByRole('heading', { name: local.name }).count(), 0)
+      const download = preview.getByRole('button', { name: '下载', exact: true })
+      await download.press('Enter')
+      await t.waitFor(async () => assert.ok(await download.isDisabled()), { timeout: 12000 })
       await f.json('POST', root + '/messages', {
         requestId: randomUUID(),
         body: '撤回前再核对一次群资料',
@@ -211,6 +222,42 @@ test(
     assert.equal((await f.api('GET', root + '/files/' + meta.id + '/content')).status, 404)
     assert.equal((await f.api('GET', employeePath)).status, 404)
     assert.deepEqual(laterDownloads, [])
+    assert.equal(restoredMode, 'page')
+    await preview.press('Escape')
+    await reader.selectOption('')
+    const picture = {
+      name: '一个像素.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQCewDAAGgAQTRHOYoAAAAAElFTkSuQmCC',
+        'base64',
+      ),
+    }
+    await composer.locator('input[type="file"]').setInputFiles(picture)
+    await composer.getByRole('button', { name: '发送群消息', exact: true }).click()
+    await page.locator('[data-group-message]').getByRole('button', { name: picture.name }).click()
+    const shownImage = preview.getByRole('img')
+    const dimensions = () =>
+      shownImage.evaluate(async (image) => {
+        await image.decode()
+        return [image.naturalWidth, image.naturalHeight]
+      })
+    assert.deepEqual(await dimensions(), [1, 1])
+    const savedImage = (await f.json('GET', root + '/files')).files.find(
+      (v) => v.name === picture.name,
+    )
+    const checking = f.holdNextResponse('GET', root + '/files/' + savedImage.id + '/content')
+    try {
+      await f.json('POST', root + '/messages', {
+        requestId: randomUUID(),
+        body: '重新核对图片读权',
+      })
+      assert.equal(await checking.received, 200)
+      await shownImage.waitFor({ state: 'hidden' })
+    } finally {
+      checking.release()
+    }
+    assert.deepEqual(await dimensions(), [1, 1])
     assert.deepEqual(errors, [])
   },
 )

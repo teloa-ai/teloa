@@ -11,6 +11,7 @@ export type DocumentPreviewProps = Readonly<{
   text: string | null
   previewKind: 'markdown' | 'text' | 'image' | 'download-only'
   imageBlob?: Blob | null
+  checking?: boolean
   backLabel?: string | undefined
   onBack: () => void
   onDownload: () => void | Promise<void>
@@ -24,6 +25,7 @@ export function DocumentPreview({
   text,
   previewKind,
   imageBlob,
+  checking = false,
   backLabel,
   onBack,
   onDownload,
@@ -31,7 +33,7 @@ export function DocumentPreview({
 }: DocumentPreviewProps) {
   const { t } = useI18n(),
     [view, setView] = useState<'preview' | 'source'>('preview'),
-    [imageUrl, setImageUrl] = useState(''),
+    [image, setImage] = useState<{ blob: Blob; url: string }>(),
     [imageError, setImageError] = useState(false),
     [error, setError] = useState(''),
     [downloading, setDownloading] = useState(false)
@@ -53,19 +55,20 @@ export function DocumentPreview({
     setSaved(false)
     savingRef.current = false
     scrolls.current = { preview: 0, source: 0 }
-    if (!imageBlob) {
-      setImageUrl('')
-      return () => {
-        generation.current++
-      }
-    }
-    const url = URL.createObjectURL(imageBlob)
-    setImageUrl(url)
     return () => {
       generation.current++
-      URL.revokeObjectURL(url)
     }
-  }, [identity, imageBlob])
+  }, [identity])
+  useEffect(() => {
+    setImageError(false)
+    if (!imageBlob) {
+      setImage(undefined)
+      return
+    }
+    const url = URL.createObjectURL(imageBlob)
+    setImage({ blob: imageBlob, url })
+    return () => URL.revokeObjectURL(url)
+  }, [imageBlob])
   useEffect(() => {
     if (content.current) content.current.scrollTop = scrolls.current[view]
   }, [view])
@@ -180,8 +183,12 @@ export function DocumentPreview({
           {t('artifact.panel.text.003')}
         </p>
       )}
-      <div ref={content} className={css.content}>
-        {view === 'source' ? (
+      <div ref={content} className={css.content} aria-busy={checking || undefined}>
+        {checking ? (
+          <p className={css.notice} role="status">
+            {t('collaboration.state.loading')}
+          </p>
+        ) : view === 'source' ? (
           <pre className={css.source}>{text}</pre>
         ) : previewKind === 'markdown' ? (
           <article className={css.document}>
@@ -189,11 +196,11 @@ export function DocumentPreview({
           </article>
         ) : previewKind === 'text' ? (
           <pre className={css.source}>{text}</pre>
-        ) : previewKind === 'image' && imageUrl ? (
+        ) : previewKind === 'image' && image && image.blob === imageBlob ? (
           !imageError ? (
             <img
               className={css.image}
-              src={imageUrl}
+              src={image.url}
               alt={t('artifactFiles.imageAlt', { path: label })}
               decoding="async"
               onError={() => setImageError(true)}
