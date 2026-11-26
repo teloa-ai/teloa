@@ -6,6 +6,8 @@
 
 ## 按页查实际验收
 
+2026-11-26，已为基线的 66 处宿主注册逐项登记去向。生产构建已接入 36 处、部分接入 18 处，11 处仅迁入源码，另有 1 处只属于旧宿主内部。11 处源码取样与正式页面验收分开计数。最近核对了[消息内的员工姓名](employee-mention-reference.md)、[能力查询卡](capability-tool-card.md)和[两个条件设置控件](local-settings-controls.md)。53 行页面清单继续按实际用户操作分别验收。
+
 - [工作与对话](page-acceptance/work-and-conversations.md)
 - [团队、项目与业务](page-acceptance/teams-and-business.md)
 - [资料、市场与设置](page-acceptance/library-market-settings.md)

@@ -343,6 +343,7 @@
     "about/AboutSettings.tsx"
   ],
   "S03": [
+    { "sourceOnly": "conditional-settings/DeveloperToolsSettings.tsx" },
     "models/NodeLocalModels.tsx",
     "models/LocalModelsView.tsx",
     "models/WorkspaceModels.tsx",
@@ -360,6 +361,7 @@
     "applications/ApplicationAccessPanel.module.css"
   ],
   "S05": [
+    { "sourceOnly": "conditional-settings/SettingsDocumentAction.tsx" },
     "environments/DeviceLocations.tsx",
     "environments/ProjectFolderSettings.tsx",
     "environments/PersonalPairing.tsx",
