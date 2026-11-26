@@ -89,3 +89,5 @@
 ### 私人主聊中的员工提及
 
 2026-11-26，复核基准 `61192a3b`。原 `EmployeeMentionReference` 将名字交给 `ReferenceChip`，没有传入激活动作。原引擎另会按本人在当轮选中的员工加载岗位信息，对话仍在同一原生会话中。新版已按[对话与执行环境](../../../docs/architecture/entrypoints/d1-conversation-environment.md)区分私人助手与团队员工。已请项目负责人决定：在私人主聊发送一条提及员工的消息时，是否只供助手参考，或由本人确认后将本条及选定附件交给员工，并把回复显示在原处。这一选择影响消息接收人、执行环境与回执。
+
+原消息姓名标签的独立迁移见[显示与验收](evidence/employee-mention-reference.md)。

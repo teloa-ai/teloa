@@ -65,6 +65,7 @@
     "conversation/commands/native-menu-viewport.ts",
     "conversation/PromptRejectionToast.tsx",
     "conversation/HomeSubmissionNotice.tsx",
+    { "sourceOnly": "conversation/references/EmployeeMentionReference.tsx" },
     { "sourceOnly": "conversation/continuation/SessionContinuationButton.tsx" },
     "conversation/MessageFeedbackActions.tsx",
     "conversation/use-conversation-feedback.tsx",

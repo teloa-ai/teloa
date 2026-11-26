@@ -1,0 +1,14 @@
+# C02 消息中的员工姓名
+
+基线 `61192a3b` 在已发送的消息里，将确认过的员工引用显示为带对话图标的姓名标签。原控件使用固定版 DSH 的 `ui-primitives/src/user-text.tsx` 和配套样式，姓名可以随正文一起选择和复制。独立工作台保留了同一呈现和 MIT 许可。[原控件](../../../../packages/client/ui-workbench/src/client/EmployeeMentionReference.tsx) · [独立控件](../../../../packages/teloa/workbench/src/client/conversation/references/EmployeeMentionReference.tsx) · [迁入的 DSH 源码](../../../../packages/teloa/workbench/src/client/conversation/primitives/user-text.tsx) · [许可](../../../../packages/teloa/workbench/src/client/conversation/LICENSE)
+
+2026-11-26，使用合成员工在 Firefox 对照原版和迁入控件。下表每对截图的标签、正文和基线位置逐像素相同，取样区域均为 320 × 39 像素。
+
+| 视口宽度  | 原控件                                                      | 迁入控件                                                   |
+| --------- | ----------------------------------------------------------- | ---------------------------------------------------------- |
+| 1366 像素 | [桌面](skeleton-screens/original-employee-mention-1366.png) | [桌面](skeleton-screens/current-employee-mention-1366.png) |
+| 390 像素  | [窄屏](skeleton-screens/original-employee-mention-390.png)  | [窄屏](skeleton-screens/current-employee-mention-390.png)  |
+
+同一团队、同一员工、同一版本的可见目录姓名优先。目录已换版时可显示当前读者仍有权查看的原消息姓名。换到其他团队、员工或消息，或撤回可见姓名后，标签及悬停提示都只显示「@AI 员工」。手写的「@同事」保留原文。点击标签后浏览器没有发起网络请求。[Firefox 用例](../../../../tests/community/employee-mention-reference.test.mjs)
+
+与手动接续控件联跑两个测试文件，5/5 通过。工作台生产构建、类型检查和注册清单都已核对。此处登记为「仅迁源码」。正式对话中的引用数据和发送对象仍待确认。[待确认的接收人](../design.md#私人主聊中的员工提及)
