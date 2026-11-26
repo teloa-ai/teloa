@@ -1,5 +1,6 @@
 import { registerRecordChanges } from './record-change-tools.ts'
 import { registerRecordEntry } from './record-entry-tools.ts'
+import { registerEmployeeScripts } from './employee-script-tools.ts'
 import { registerMaterialTools } from './material-tools.ts'
 import { registerSkillTool } from './skill-tool.ts'
 import { observeModelAttempts } from './model-attempts.ts'
@@ -24,6 +25,7 @@ export function apply(
     maxOutputTokens?: number
     materialTools?: { canEdit: boolean }
     recordEntry?: boolean
+    employeeScripts?: boolean
     recordChanges?: boolean
     readSkills?: boolean
     sharedReadPaths?: string[]
@@ -32,6 +34,7 @@ export function apply(
   if (config.questionOnly) {
     if (
       config.recordEntry ||
+      config.employeeScripts ||
       config.recordChanges ||
       config.materialTools ||
       config.readSkills ||
@@ -74,6 +77,7 @@ export function apply(
     }
     if (config.recordChanges) registerRecordChanges(ctx)
     if (config.recordEntry) registerRecordEntry(ctx)
+    if (config.employeeScripts) registerEmployeeScripts(ctx)
     if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
     if (config.readSkills) registerSkillTool(ctx)
   }

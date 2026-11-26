@@ -23,7 +23,8 @@ import {
   controlPath,
   encodeControl,
   pairingSchema,
-  protocolVersion,
+  supportedProtocolVersions,
+  employeeScriptProtocolVersion,
   publicIdentity,
   readControlFrames,
   sameBinding,
@@ -241,7 +242,7 @@ export class TeloaNode {
       type: 'hello',
       nodeId: this.pairing.binding.nodeId,
       nonce: connectionNonce(),
-      versions: [protocolVersion],
+      versions: [...supportedProtocolVersions],
       capabilities: [
         chatCapability,
         ...(fileOrigin
@@ -333,6 +334,7 @@ export class TeloaNode {
       const challenge = first.value
       if (
         !sameBinding(challenge.binding, this.pairing.binding) ||
+        !hello.versions.includes(challenge.version) ||
         !challenge.capabilities.includes(chatCapability) ||
         challenge.capabilities.some((cap) => !hello.capabilities.includes(cap))
       )
@@ -352,6 +354,7 @@ export class TeloaNode {
       this.active = socket
       this.skillAuthority.attach(
         challenge.capabilities.includes(skillAuthorityCapability) ? socket : undefined,
+        challenge.version >= employeeScriptProtocolVersion,
       )
       if (challenge.capabilities.includes(componentReportCapability)) {
         socket.send(
@@ -730,6 +733,7 @@ export class TeloaNode {
           signal,
           (data) => this.record(id, data),
           this.workspace,
+          this.skillAuthority,
         )
           .catch(() =>
             this.record(

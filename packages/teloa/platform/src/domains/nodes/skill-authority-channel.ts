@@ -14,6 +14,7 @@ type Answer = (binding: Binding, request: SkillAuthorityRequest) => Promise<Skil
 export class SkillAuthorityChannel {
   private answer: Answer | undefined
   private readonly sockets = new WeakMap<WebSocket, Set<string>>()
+  private readonly directories = new WeakSet<WebSocket>()
   register(ctx: Context, answer: Answer) {
     this.answer = answer
     ctx.on('dispose', () => {
@@ -23,8 +24,9 @@ export class SkillAuthorityChannel {
   get available() {
     return !!this.answer
   }
-  enable(socket: WebSocket) {
+  enable(socket: WebSocket, directory: boolean) {
     this.sockets.set(socket, new Set())
+    if (directory) this.directories.add(socket)
   }
   async receive(
     socket: WebSocket,
@@ -39,7 +41,14 @@ export class SkillAuthorityChannel {
       if (current() && socket.readyState === WebSocket.OPEN)
         socket.send(encodeControl({ type: 'skillAuthorityResponse', ticket: frame.ticket, reply }))
     }
-    if (!this.answer || pending.size >= 8) return send({ kind: 'unavailable' })
+    if (
+      !this.answer ||
+      pending.size >= 8 ||
+      (!this.directories.has(socket) &&
+        (frame.request.kind === 'list' ||
+          (frame.request.kind === 'permit' && frame.request.call.grants)))
+    )
+      return send({ kind: 'unavailable' })
     pending.add(frame.ticket)
     try {
       send(await this.answer(binding, frame.request))

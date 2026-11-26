@@ -155,6 +155,16 @@ export async function downloadProgram(
   return { file, name: row.artifact, stream: await ctx.files.content.verifiedStream(file) }
 }
 
+export async function readProgramManifest(bytes: Buffer, digest: string) {
+  try {
+    const { manifest } = await readSkillArchive(bytes, digest)
+    return manifest
+  } catch {
+    // A verified opaque artifact can still be downloaded even when it declares no supported runtime.
+    return null
+  }
+}
+
 export async function programManifest(
   ctx: Context,
   scope: ProgramScope,
@@ -162,14 +172,7 @@ export async function programManifest(
   digest: string,
 ): Promise<TeamProgramManifest> {
   const { stream } = await downloadProgram(ctx, scope, versionId, digest)
-  const bytes = await buffer(stream)
-  try {
-    const { manifest } = await readSkillArchive(bytes, digest)
-    return { versionId, digest, manifest }
-  } catch {
-    // A verified opaque artifact can still be downloaded even when it declares no supported runtime.
-    return { versionId, digest, manifest: null }
-  }
+  return { versionId, digest, manifest: await readProgramManifest(await buffer(stream), digest) }
 }
 
 /** An owner can still check their original decision if the adopted resource has since disappeared. */

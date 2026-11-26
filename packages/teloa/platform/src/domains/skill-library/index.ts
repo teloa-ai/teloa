@@ -27,6 +27,7 @@ import {
 export { confirmedEdition, readEditionFile } from './store.ts'
 export { directoryPackage, directoryReference } from './definition.ts'
 export { permittedEmployeeScript } from './employee-programs.ts'
+export { employeeScriptDirectory, standaloneScripts } from './employee-script-directory.ts'
 
 function readUpload(request: IncomingMessage, length?: number) {
   return readBinaryUpload(

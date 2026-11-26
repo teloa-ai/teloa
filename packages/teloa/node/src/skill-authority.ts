@@ -1,10 +1,14 @@
 import { randomUUID, type KeyObject } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { lstat, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WebSocket } from 'ws'
 import {
   canonicalJson,
+  checkRequestProof,
+  employeeScriptListPath,
+  employeeScriptToolCall,
+  localSkillRun,
   encodeControl,
   requestProof,
   sameBinding,
@@ -14,6 +18,8 @@ import {
   verifySkillPermit,
   verifySkillRecheck,
   type ExecutionCommand,
+  type EmployeeScriptQuery,
+  type ChatTurn,
   type Pairing,
   type SkillAuthorityReply,
   type SkillAuthorityRequest,
@@ -27,8 +33,26 @@ import { readHostSkillReceipt } from './host-skill-receipt.ts'
 import { runOnSkillHost } from './host-skill-run.ts'
 
 const unavailable = () => Error('Team skill authorization unavailable')
+function invocationId(executionId: string, key: string) {
+  // UUIDv8 derived from the task execution and the caller's stable key, independently of its input.
+  const bytes = Buffer.from(
+    sha256(canonicalJson(['teloa-skill-run', executionId, key])).slice(0, 32),
+    'hex',
+  )
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  const hex = bytes.toString('hex')
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join('-')
+}
 export class NodeSkillAuthority {
   private socket: WebSocket | undefined
+  private directoryEnabled = false
   private readonly pending = new Map<string, (reply?: SkillAuthorityReply) => void>()
   constructor(
     private readonly identity: KeyObject,
@@ -74,9 +98,92 @@ export class NodeSkillAuthority {
     await this.recordReceipt(signed, result.body, result.proof, signal)
     return result
   }
-  attach(socket?: WebSocket) {
+  attach(socket?: WebSocket, directory = false) {
     for (const settle of this.pending.values()) settle()
     this.socket = socket
+    this.directoryEnabled = !!socket && directory
+  }
+  async list(command: ExecutionCommand, after: EmployeeScriptQuery['after'], signal: AbortSignal) {
+    if (
+      !this.directoryEnabled ||
+      command.action.kind !== 'teamWork' ||
+      !sameBinding(command.binding, this.pairing.binding)
+    )
+      throw unavailable()
+    const query = { executionId: command.executionId, after }
+    const path = employeeScriptListPath(command.executionId)
+    const nodeProof = requestProof(
+      this.identity,
+      command.commandId,
+      'POST',
+      path,
+      sha256(canonicalJson(query)),
+    )
+    const reply = await this.request({ kind: 'list', query, nodeProof }, signal)
+    if (
+      reply.kind !== 'list' ||
+      !checkRequestProof(
+        this.pairing.platformKey,
+        command.commandId,
+        'RESPONSE',
+        path,
+        sha256(canonicalJson([query, reply.page])),
+        reply.proof,
+      )
+    )
+      throw unavailable()
+    return reply.page
+  }
+  async employeeTool(
+    command: ExecutionCommand,
+    signal: AbortSignal,
+  ): Promise<ChatTurn['employeeScripts']> {
+    if (!this.directoryEnabled || !this.receiptDirectory || command.action.kind !== 'teamWork')
+      return
+    try {
+      if (!(await lstat(join(this.receiptDirectory, localSkillRun.socket))).isSocket()) return
+      const discovery = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+      let page = await this.list(command, null, discovery)
+      while (!page.items.length && page.next) page = await this.list(command, page.next, discovery)
+      if (!page.items.length) return
+    } catch {
+      // An unavailable optional tool must not stop the employee from delivering ordinary work.
+      signal.throwIfAborted()
+      return
+    }
+    return async (raw, caller) => {
+      const call = employeeScriptToolCall.parse(raw)
+      const scope = caller ? AbortSignal.any([signal, caller]) : signal
+      if (call.kind === 'list') return this.list(command, call.after, scope)
+      if (
+        !this.directoryEnabled ||
+        Buffer.byteLength(JSON.stringify(call.input)) > localSkillRun.inputBytes
+      )
+        throw unavailable()
+      const { resourceId, versionId, script, artifactDigest, grants } = call
+      const permit = await this.permit(
+        command,
+        {
+          executionId: command.executionId,
+          invocationId: invocationId(command.executionId, call.key),
+          resourceId,
+          versionId,
+          script,
+          artifactDigest,
+          grants,
+          inputDigest: sha256(canonicalJson(call.input)),
+        },
+        scope,
+      )
+      try {
+        const receipt = await this.runProgram(permit, call.input, scope)
+        if (receipt.body.state === 'confirmed' && typeof receipt.result === 'string')
+          return { state: 'confirmed', key: call.key, result: receipt.result }
+      } catch {
+        scope.throwIfAborted()
+      }
+      return { state: 'unconfirmed', key: call.key }
+    }
   }
   async readArchive(permit: SkillRunPermit, caller: AbortSignal) {
     const signed = skillRunPermit.parse(permit)
@@ -155,6 +262,9 @@ export class NodeSkillAuthority {
       claim.versionId !== call.versionId ||
       claim.script !== call.script ||
       claim.inputDigest !== call.inputDigest ||
+      (call.grants &&
+        (claim.installationRevision !== call.grants.installationRevision ||
+          claim.employeeRevision !== call.grants.employeeRevision)) ||
       claim.artifact.digest !== call.artifactDigest
     )
       throw unavailable()

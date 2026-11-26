@@ -94,6 +94,7 @@ test(
       1008,
     )
     peer = await openPeer(endpoint, pairing, journal.key)
+    assert.equal(peer.version, 1)
     assert.equal(
       (await openPeer(endpoint, pairing, journal.key, { proofFrom: peer.proof })).code,
       1008,

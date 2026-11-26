@@ -52,6 +52,7 @@ export function scopedToolCaller(
   prefix: string,
   description: string,
   decode: (value: unknown) => string | undefined,
+  timeoutMs = 30_000,
 ) {
   const pending = new Map<string, { resolve: (value: string) => void; reject: () => void }>()
   const receive = (raw: unknown) => {
@@ -83,7 +84,7 @@ export function scopedToolCaller(
   })
   return async (request: object, caller: AbortSignal) => {
     const id = randomUUID(),
-      signal = AbortSignal.any([caller, AbortSignal.timeout(30000)])
+      signal = AbortSignal.any([caller, AbortSignal.timeout(timeoutMs)])
     signal.throwIfAborted()
     if (!process.connected || !process.send) throw Error(description)
     let abort = () => {}

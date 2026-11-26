@@ -4,6 +4,8 @@ import type { PoolClient } from 'pg'
 import {
   canonicalJson,
   checkRequestProof,
+  employeeScriptListPath,
+  requestProof,
   sha256,
   signSkillPermit,
   signSkillRecheck,
@@ -19,7 +21,11 @@ import {
 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { ProgramFileReader } from '../files/index.ts'
-import { permittedEmployeeScript } from '../skill-library/index.ts'
+import {
+  employeeScriptDirectory,
+  permittedEmployeeScript,
+  standaloneScripts,
+} from '../skill-library/index.ts'
 import { pairedToolTurn } from './tool-access.ts'
 
 const unavailable = () => new HttpError(403, 'team_skill_permit_unavailable')
@@ -115,6 +121,36 @@ export async function answerSkillAuthority(
   if (!binding.teamId) throw unavailable()
   const team = binding.teamId
   return ctx.database.retryRolledBackTransaction(async (client) => {
+    if (request.kind === 'list') {
+      const { query } = request
+      const { row } = await pairedToolTurn(ctx, client, query.executionId, binding)
+      const path = employeeScriptListPath(query.executionId)
+      if (
+        !checkRequestProof(
+          row.public_key,
+          row.token,
+          'POST',
+          path,
+          sha256(canonicalJson(query)),
+          request.nodeProof,
+        )
+      )
+        throw unavailable()
+      await pinnedHost(client, binding.nodeId)
+      const page = await employeeScriptDirectory(
+        ctx,
+        client,
+        binding.workspaceId,
+        team,
+        row.employee_id,
+        query.after,
+      )
+      return {
+        kind: 'list',
+        page,
+        proof: requestProof(key, row.token, 'RESPONSE', path, sha256(canonicalJson([query, page]))),
+      }
+    }
     if (request.kind === 'receipt') {
       const saved = await savedPermit(client, request.invocationId, binding.nodeId)
       if (
@@ -179,6 +215,12 @@ export async function answerSkillAuthority(
         call.versionId,
         call.artifactDigest,
       )
+      if (
+        call.grants &&
+        (call.grants.employeeRevision !== grants.employeeRevision ||
+          call.grants.installationRevision !== grants.installationRevision)
+      )
+        throw unavailable()
       // One original claim also survives a lost commit acknowledgement. A retry cannot renew its lifetime.
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
         'skill-invocation:' + call.invocationId,
@@ -198,6 +240,8 @@ export async function answerSkillAuthority(
           throw unavailable()
         return { kind: 'permit', permit: signSkillPermit(key, saved.claim) }
       }
+      if (call.grants && !(await standaloneScripts(ctx, grants.artifact)).has(call.script))
+        throw unavailable()
       const now = Date.now()
       const permit = signSkillPermit(key, {
         binding: { ...binding, teamId: team },

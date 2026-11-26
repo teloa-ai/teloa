@@ -648,6 +648,8 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 
 员工页按固定版本中的具体脚本授予和撤销权限。甲乙两团队、同团队两名员工、并发申请与截断回执均有独立观察。[员工脚本授权](verification/employee-script-grants.md)
 
+已配对的团队 Node 可在员工项目任务中运行获准的独立计算，执行回执丢失后也能找回原结果。[DSH 员工任务与回执恢复](verification/team-executor-receipts.md#从员工的项目任务运行脚本)
+
 ## R06 群消息中的发布副本
 
 本人和员工预览使用同一套群历史和成果读取条件。已核对分页、固定版附件、并发重试、退群再入和撤回后的读取。[平台和 Firefox 验收](../migrate-workbench-interface/evidence/group-published-artifacts.md)

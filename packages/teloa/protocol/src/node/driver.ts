@@ -25,6 +25,10 @@ export interface ChatTurn {
     call: import('./record-entry.ts').RecordEntryCall,
     signal?: AbortSignal,
   ) => Promise<import('./record-entry.ts').RecordEntryResult>
+  employeeScripts?: (
+    call: import('./employee-scripts.ts').EmployeeScriptToolCall,
+    signal?: AbortSignal,
+  ) => Promise<import('./employee-scripts.ts').EmployeeScriptResult>
   readSkill?: (
     request: import('./skills.ts').SkillRead,
     signal?: AbortSignal,
@@ -53,6 +57,7 @@ export type QuestionTurn = Omit<
   | 'materials'
   | 'recordChanges'
   | 'recordEntry'
+  | 'employeeScripts'
   | 'readSkill'
   | 'sharedFiles'
   | 'onProducedFile'

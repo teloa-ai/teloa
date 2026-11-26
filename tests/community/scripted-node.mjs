@@ -62,6 +62,7 @@ export async function openPeer(
   assert.equal(ready.value.step, 'accepted')
   return {
     socket,
+    version: challenge.version,
     receive,
     send,
     proof,

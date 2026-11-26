@@ -51,7 +51,8 @@ import {
   controlPath,
   ControlError,
   encodeControl,
-  protocolVersion,
+  negotiateProtocolVersion,
+  employeeScriptProtocolVersion,
   readControlFrames,
   signHandshake,
   verifyHandshake,
@@ -411,7 +412,8 @@ export class NodeGateway {
         throw new ControlError('unexpected_node_identity')
       pairing = await this.registry.active(hello.nodeId)
       if (!pairing) throw new ControlError('unknown_node_pairing')
-      if (!hello.versions.includes(protocolVersion) || !hello.capabilities.includes(chatCapability))
+      const version = negotiateProtocolVersion(hello.versions)
+      if (!version || !hello.capabilities.includes(chatCapability))
         throw new ControlError('incompatible_node')
       const listenerWork = Boolean(
         expected &&
@@ -424,7 +426,7 @@ export class NodeGateway {
       const negotiated = {
         binding: pairing.binding,
         nonce: connectionNonce(),
-        version: protocolVersion,
+        version,
         capabilities: [
           chatCapability,
           ...(listenerWork
@@ -599,7 +601,7 @@ export class NodeGateway {
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
       if (negotiated.capabilities.includes(skillAuthorityCapability))
-        this.skillAuthority.enable(socket)
+        this.skillAuthority.enable(socket, version >= employeeScriptProtocolVersion)
       if (negotiated.capabilities.includes(componentReportCapability))
         this.componentReports.set(socket, null)
       if (negotiated.capabilities.includes(speechCapability))

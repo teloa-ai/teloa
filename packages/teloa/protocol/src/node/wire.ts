@@ -43,7 +43,11 @@ import {
 
 export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
-export const protocolVersion = 1
+export const protocolVersion = 2
+export const supportedProtocolVersions = [protocolVersion, 1] as const
+export function negotiateProtocolVersion(offered: readonly number[]) {
+  return supportedProtocolVersions.find((version) => offered.includes(version))
+}
 export const conversationAttachmentsCapability = 'conversation-attachments-v1'
 export const chatCapability = 'assistant-chat'
 export const questionCapability = 'private-question-v1'
@@ -75,7 +79,7 @@ const challenge = z.strictObject({
   step: z.literal('challenge'),
   binding: bindingSchema,
   nonce,
-  version: z.literal(protocolVersion),
+  version: z.literal(supportedProtocolVersions),
   capabilities,
   signature,
 })

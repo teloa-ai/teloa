@@ -5,6 +5,12 @@ import { skillDirectoryLimits } from '../teams/local-skills.ts'
 import { employeeScriptGrantRequest } from '../teams/skill-program.ts'
 import { checkRequestProof, fileRefSchema, requestProof, sha256 } from './files.ts'
 import { bindingSchema, publicKeyText } from './binding.ts'
+import {
+  employeeScriptGrants,
+  employeeScriptPage,
+  employeeScriptQuery,
+  skillResultByteLimit,
+} from './employee-scripts.ts'
 
 const hash = fileRefSchema.shape.digest
 const id = z.uuid()
@@ -86,7 +92,6 @@ export const localSkillRunStart = z.strictObject({
   input: z.record(z.string(), z.unknown()),
 })
 export const localSkillArchiveTicket = z.strictObject({ ticket: id })
-export const skillResultByteLimit = 256 * 1024
 export const skillHostReceipt = z.strictObject({
   body: skillReceiptBody,
   proof,
@@ -103,12 +108,14 @@ export const skillRunRequest = z.strictObject({
   script: employeeScriptGrantRequest.shape.script,
   artifactDigest: hash,
   inputDigest: hash,
+  grants: employeeScriptGrants.optional(),
 })
 export type SkillRunRequest = z.infer<typeof skillRunRequest>
 export const skillAuthorityQuery = z.strictObject({
   type: z.literal('skillAuthorityQuery'),
   ticket: id,
   request: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('list'), query: employeeScriptQuery, nodeProof: proof }),
     z.strictObject({ kind: z.literal('permit'), call: skillRunRequest, nodeProof: proof }),
     z.strictObject({ kind: z.literal('recheck'), check: skillGrantCheck }),
     z.strictObject({
@@ -124,6 +131,7 @@ export const skillAuthorityResponse = z.strictObject({
   type: z.literal('skillAuthorityResponse'),
   ticket: id,
   reply: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('list'), page: employeeScriptPage, proof }),
     z.strictObject({ kind: z.literal('permit'), permit: skillRunPermit }),
     z.strictObject({ kind: z.literal('recheck'), proof }),
     z.strictObject({ kind: z.literal('recorded') }),

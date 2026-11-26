@@ -42,7 +42,7 @@ A1 至 A5 的五份静态复核按各自原来登记的提交标注了 40 处源
 
 以 `7e1af449` 核对当前任务清单，后端已勾选 24/30，工作台已勾选 6/16。九项决定的原文分列于[后端设计](../design.md)和[工作台设计](../../migrate-workbench-interface/design.md)。实际覆盖的操作如下。
 
-- 团队 OAuth 已验 3600 秒、3601 秒和未声明有效期三种签发结果。远程团队的两种配对方向均能查询同一宿主已签署的回执，工作台按团队显示登记状态。员工从日常入口发起完整运行和执行器默认启动方式仍在 R07.3。[OAuth 提示与重试](application-oauth.md#一小时边界与工作台提示) · [宿主回执](team-executor-receipts.md) · [工作台登记状态](../../migrate-workbench-interface/evidence/skill-program-permissions.md#公开详情里的团队执行器与历史回执)
+- 团队 OAuth 已验 3600 秒、3601 秒和未声明有效期三种签发结果。两种配对方向均已核对宿主签署的回执，固定版 DSH 已从员工项目任务运行独立计算。应用依赖脚本、本地 MCP 的授权会话及执行器默认启动方式继续由 R07.3 跟踪。[OAuth 提示与重试](application-oauth.md#一小时边界与工作台提示) · [员工项目任务](team-executor-receipts.md#从员工的项目任务运行脚本) · [工作台登记状态](../../migrate-workbench-interface/evidence/skill-program-permissions.md#公开详情里的团队执行器与历史回执)
 - 选择多项历史工作补办时，测试核对了实际等待的任务数和零次模型调用。群消息与项目交办分别验证了预选协调员工、换人和取消表单。两个浏览器会话也验证了同名团队环境的目录收藏可以分开，并须手动选用。[补办](../../migrate-workbench-interface/evidence/plan-history-preview.md#多条历史事项沿用已有额度) · [交办表单](../../migrate-workbench-interface/evidence/team-coordinator.md#有来源的手动交办) · [目录收藏](../../migrate-workbench-interface/evidence/registered-project-folders.md#团队容器与跨设备选用)
 - 跨项目分享验证了接收人的依据权限，撤权后下一次检索和交付都会收起结论。每日整理覆盖显式启用后所选对话的新消息、撤回授权、等待额度和重复调度。首次选入前的历史仍待决定。[分享与撤权](../../migrate-workbench-interface/evidence/project-memory-sharing.md) · [每日整理与真实排期](daily-private-memory.md)
 - 本人助手以创造模式完成第二轮，员工和侧聊在模型调用前被拒。临时队友面板已在对话与任务的执行详情显示本轮队友、状态和任务，继续交办回到主聊。[创造模式](private-creator-mode.md) · [执行小组](../../migrate-workbench-interface/evidence/execution-team-panel.md#运行中的临时队友)

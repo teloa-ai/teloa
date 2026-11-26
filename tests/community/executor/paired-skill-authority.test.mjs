@@ -28,7 +28,7 @@ import { teamTurnWorker } from '../background/team-turn-worker.mjs'
 import { activateTeamEmployee } from '../business-fixture.mjs'
 import { until } from '../compose-project.mjs'
 import { protocolFixture } from '../protocol-fixture.mjs'
-import { sampleProgramArchive } from '../skill-program-sample.mjs'
+import { sampleProgramArchive, sampleProgramManifest } from '../skill-program-sample.mjs'
 import { adoptSkillProgram } from '../skill-program-team.mjs'
 
 for (const dialer of ['platform', 'node']) {
@@ -39,8 +39,16 @@ for (const dialer of ['platform', 'node']) {
     { timeout: 125000 },
     async (t) => {
       const f = await protocolFixture(t, { pairAssistant: false })
+      const appScripts = Array.from({ length: dialer === 'node' ? 8 : 0 }, (_, i) => ({
+        ...sampleProgramManifest.scripts.find((script) => script.id === 'stock'),
+        id: 'app-' + i,
+      }))
       const archive = sampleProgramArchive({
           level: 0,
+          manifest: {
+            ...sampleProgramManifest,
+            scripts: [...appScripts, ...sampleProgramManifest.scripts],
+          },
           skillText: '# 合成盘点\n' + 'x'.repeat(filePartBytes),
         }),
         digest = sha256(archive)
@@ -163,16 +171,17 @@ for (const dialer of ['platform', 'node']) {
         ...edition,
       })
       const path = adopted.path + '/employees/' + employee.employee.id + '/grants'
-      const grant = (granted, previousRevision) =>
+      const grant = (granted, previousRevision, script = 'total') =>
         f.json('POST', path, {
           requestId: randomUUID(),
           ...edition,
-          script: 'total',
+          script,
           installationRevision: 1,
           previousRevision,
           granted,
         })
       await grant(true, 0)
+      for (const script of appScripts) await grant(true, 0, script.id)
       const connect = () => {
         connected = node
           .connect(f.endpoint, () => {
@@ -210,6 +219,27 @@ for (const dialer of ['platform', 'node']) {
       worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
       await until(() => turns[0], Boolean, 'issued project task', 35000)
       const signal = AbortSignal.timeout(45000)
+      await assert.rejects(
+        node.skillAuthority.list({ ...originalCommand, commandId: randomUUID() }, null, signal),
+      )
+      let directoryPage = await node.skillAuthority.list(originalCommand, null, signal)
+      if (appScripts.length) {
+        assert.deepEqual(directoryPage.items, [])
+        assert.deepEqual(directoryPage.next, {
+          resourceId: adopted.resource,
+          script: appScripts.at(-1).id,
+        })
+        directoryPage = await node.skillAuthority.list(originalCommand, directoryPage.next, signal)
+      }
+      assert.deepEqual(
+        directoryPage.items.map((item) => [
+          item.resourceId,
+          item.script,
+          item.grants.employeeRevision,
+        ]),
+        [[adopted.resource, 'total', 1]],
+      )
+      assert.equal(directoryPage.next, null)
       const input = { first: 3, second: 5 }
       const call = {
         executionId: turns[0],
