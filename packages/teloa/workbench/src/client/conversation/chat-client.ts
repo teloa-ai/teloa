@@ -13,7 +13,7 @@ import type {
 } from '@teloa/protocol'
 import { teamRequest, TeamRequestError as ApiError } from '../teams-client.ts'
 import { conversationIdFromHash } from '../route-query.ts'
-import { submitAssistantText } from './submit-text.ts'
+import { PromptRejection, submitAssistantText } from './submit-text.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 import { useConversationPlace } from './use-conversation-place.ts'
 import { forgetSentFiles } from './attachments/draft-files.ts'
@@ -65,6 +65,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const scope = owner.sessionId + ':' + owner.workspace.id
   const [draft, setDraft] = useFullDraft(scope, id)
   const [error, setError] = useState('')
+  const [promptRejection, setPromptRejection] = useState<{ reason: string; serial: number }>()
+  const rejectionSequence = useRef(0)
   const [state, setState] = useState(''),
     [archived, setArchived] = useState(false)
   const [fileRevision, setFileRevision] = useState(0)
@@ -154,6 +156,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     row.current = undefined
     primaryId.current = undefined
     pending.current = undefined
+    setPromptRejection(undefined)
     setStopTarget(undefined)
     setStopping(undefined)
     setMessages([])
@@ -370,6 +373,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     }
     row.current = current
     setId(next)
+    setPromptRejection(undefined)
     setStopTarget(undefined)
     setStopping(undefined)
     setMessages([])
@@ -600,6 +604,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     }
     setError('')
     setSending(true)
+    setPromptRejection(undefined)
     const input =
       pending.current?.text === text &&
       pending.current.grantId === grantId &&
@@ -660,19 +665,22 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       return true
     } catch (reason) {
       if (row.current === current) {
-        if (
+        const changedContext =
           reason instanceof ApiError &&
           ['context_revision_changed', 'assistant_mode_changed'].includes(reason.message)
-        ) {
+        if ((changedContext || reason instanceof PromptRejection) && pending.current === input) {
           pending.current = undefined
           try {
-            sessionStorage.removeItem(key(current.id))
+            const stored = JSON.parse(sessionStorage.getItem(key(current.id)) ?? 'null')
+            if (stored?.requestId === input.requestId) sessionStorage.removeItem(key(current.id))
           } catch {
             /* The draft remains in this tab. */
           }
-          refreshPlace()
         }
-        fail(reason)
+        if (changedContext) refreshPlace()
+        if (reason instanceof PromptRejection)
+          setPromptRejection({ reason: reason.message, serial: ++rejectionSequence.current })
+        else fail(reason)
       }
       return false
     } finally {
@@ -719,5 +727,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     state,
     executionReason,
     error,
+    promptRejection,
+    dismissPromptRejection(serial: number) {
+      setPromptRejection((current) => (current?.serial === serial ? undefined : current))
+    },
   }
 }

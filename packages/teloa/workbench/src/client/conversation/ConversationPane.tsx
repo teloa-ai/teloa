@@ -13,6 +13,7 @@ import type { ConversationPlace, DialoguePlanCard, VisibleMessage } from '@teloa
 import { useI18n } from '../i18n/provider.tsx'
 import { DialogueAssignment } from './DialogueAssignment.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
+import { PromptRejectionToast } from './PromptRejectionToast.tsx'
 import { OpenExample } from '../TeamExample.tsx'
 import { Composer } from './Composer.tsx'
 import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
@@ -260,10 +261,17 @@ export function ConversationPane({
     (unavailableEmployee ? 'employee_unavailable' : '') ||
     (['failed', 'cancelled', 'needs-review'].includes(chat.state) ? chat.state : '')
   const presetText = presetCopy(locale)
+  const rejection = chat.promptRejection
   const modelProblems: Record<string, string> = {
     assistant_mode_changed: presetText('modeChanged'),
     assistant_mode_locked: presetText('modeLocked'),
     node_creator_capability_required: t('place.upgrade'),
+    node_attachment_capability_required: t('place.upgrade'),
+    record_conversation_team_changed: t('place.changed'),
+    record_version_missing: t('business.records.reference.unavailable'),
+    too_many_record_references: t('business.records.reference.limit'),
+    invalid_assistant_message: t('place.messageRejected'),
+    message_receipt_unconfirmed: t('place.messageUnconfirmed'),
     employee_unavailable: t('employeeDialogue.unavailable'),
     employee_not_project_member: t('employeeDialogue.unavailable'),
     project_required_context_too_large: t('project.rules.tooLarge'),
@@ -469,6 +477,18 @@ export function ConversationPane({
                   data-composer-stack=""
                 >
                   {hero && <ConversationWelcome />}
+                  {rejection && (
+                    <PromptRejectionToast
+                      key={rejection.serial}
+                      text={
+                        modelProblems[rejection.reason] ??
+                        problems[rejection.reason] ??
+                        t('place.messageRejected')
+                      }
+                      anchor={homeRoot.current?.querySelector('[data-composer-card]') ?? null}
+                      onDone={() => chat.dismissPromptRejection(rejection.serial)}
+                    />
+                  )}
                   {(status || modelProblem) && (
                     <div role="status" className={shell.notice}>
                       {modelProblem ??

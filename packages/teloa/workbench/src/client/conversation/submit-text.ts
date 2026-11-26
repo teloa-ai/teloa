@@ -1,4 +1,4 @@
-import { teamRequest } from '../teams-client.ts'
+import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import type { AssistantMode } from '@teloa/protocol'
 
 export interface AssistantText {
@@ -8,10 +8,46 @@ export interface AssistantText {
   contextRevision?: number
   expectedAssistantMode?: AssistantMode
 }
-export function submitAssistantText(conversationId: string, input: AssistantText) {
-  return teamRequest(
-    '/conversations/' + encodeURIComponent(conversationId) + '/messages',
-    'POST',
-    input,
-  )
+// These failures occur before the platform commits the user message and its execution.
+const admissionErrors = new Set([
+  'invalid_assistant_message',
+  'too_many_record_references',
+  'record_conversation_team_changed',
+  'record_version_missing',
+  'context_revision_changed',
+  'assistant_mode_changed',
+  'employee_unavailable',
+  'node_creator_capability_required',
+  'node_attachment_capability_required',
+  'node_employee_dialogue_capability_required',
+  'node_workspace_capability_required',
+  'node_model_capability_required',
+  'environment_profile_pending',
+  'environment_unavailable',
+  'execution_model_unavailable',
+])
+export class PromptRejection extends TeamRequestError {}
+
+export async function submitAssistantText(conversationId: string, input: AssistantText) {
+  try {
+    return await teamRequest(
+      '/conversations/' + encodeURIComponent(conversationId) + '/messages',
+      'POST',
+      input,
+    )
+  } catch (error) {
+    if (
+      error instanceof TeamRequestError &&
+      ((error.status >= 400 && error.status < 500 && admissionErrors.has(error.message)) ||
+        (error.status === 503 && error.message === 'node_offline'))
+    )
+      throw new PromptRejection(error.status, error.message)
+    if (
+      !(error instanceof TeamRequestError) ||
+      error.status >= 500 ||
+      error.message === 'request_conflict'
+    )
+      throw new Error('message_receipt_unconfirmed', { cause: error })
+    throw error
+  }
 }
