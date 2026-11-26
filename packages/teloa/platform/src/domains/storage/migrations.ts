@@ -1102,6 +1102,9 @@ const migrations = [
      CHECK((result_digest IS NULL)=(receipt_signature IS NULL) AND (result_digest IS NULL)=(confirmed_at IS NULL)),
      created_at timestamptz NOT NULL DEFAULT clock_timestamp());
    CREATE INDEX team_skill_invocation_turn ON team_skill_invocations(execution_id,node_id);`,
+  `ALTER TABLE team_skill_invocations ADD COLUMN source_artifact_id uuid;
+   UPDATE team_skill_invocations SET source_artifact_id=(claim->'artifact'->>'id')::uuid;
+   ALTER TABLE team_skill_invocations ALTER COLUMN source_artifact_id SET NOT NULL;`,
 ]
 
 export const businessSchemaVersion = migrations.length

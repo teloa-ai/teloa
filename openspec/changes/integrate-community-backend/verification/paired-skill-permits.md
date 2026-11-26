@@ -11,6 +11,6 @@
 
 控制连接仅传许可、查验和回执。执行器的签名身份独立于 Node；负责人可以变更或撤销登记。[登记方式](../../../../docs/deployment/team-skill-executor.md) · [平台签发与核对](../../../../packages/teloa/platform/src/domains/work-runs/skill-permits.ts)
 
-用例在可信执行器预置了相同的固定版 ZIP，由任务测试装置调用 Node 的许可接口。远端原件传输、宿主进程间交接和从员工工具入口发起调用仍计入 R07.3。
+本轮用例在可信执行器预置了相同的固定版 ZIP，由任务测试装置调用 Node 的许可接口。[后续分块领取实测](team-program-transfer.md)覆盖远端原件传输。宿主进程间交接和从员工工具入口发起调用仍计入 R07.3。
 
 平台、Node 及执行器通过 TypeScript 构建。串行运行两种连接方向、三项许可测试和仅监听 Node 的报告流程，6/6 通过，耗时 27.1 秒。

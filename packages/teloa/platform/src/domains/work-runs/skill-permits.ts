@@ -18,6 +18,7 @@ import {
   type SkillRunClaim,
 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
+import type { ProgramFileReader } from '../files/index.ts'
 import { permittedEmployeeScript } from '../skill-library/index.ts'
 import { pairedToolTurn } from './tool-access.ts'
 
@@ -32,18 +33,77 @@ async function pinnedHost(client: PoolClient, node: string) {
   if (!host) throw unavailable()
   return host
 }
+type StoredPermit = {
+  host_revision: number
+  permit_digest: string
+  request_digest: string
+  source_artifact_id: string
+  claim: SkillRunClaim
+}
 async function savedPermit(client: PoolClient, id: string, nodeId: string) {
   return (
-    await client.query<{
-      host_revision: number
-      permit_digest: string
-      request_digest: string
-      claim: SkillRunClaim
-    }>(
-      'SELECT host_revision,permit_digest,request_digest,claim FROM team_skill_invocations WHERE id=$1 AND node_id=$2',
+    await client.query<StoredPermit>(
+      'SELECT host_revision,permit_digest,request_digest,source_artifact_id,claim FROM team_skill_invocations WHERE id=$1 AND node_id=$2',
       [id, nodeId],
     )
   ).rows[0]
+}
+
+async function currentProgram(
+  ctx: Context,
+  client: PoolClient,
+  saved: StoredPermit,
+  binding: Binding,
+  purpose: 'continue' | 'receipt',
+) {
+  const claim = skillRunClaim.parse(saved.claim)
+  if (!binding.teamId || !sameBinding(binding, claim.binding)) throw unavailable()
+  const { row } = await pairedToolTurn(ctx, client, claim.executionId, binding)
+  const host = await pinnedHost(client, binding.nodeId)
+  if (
+    host.revision !== saved.host_revision ||
+    host.executor_key !== claim.executorKey ||
+    row.employee_id !== claim.employeeId ||
+    row.task_id !== claim.taskId
+  )
+    throw unavailable()
+  const grants = await permittedEmployeeScript(
+    client,
+    {
+      workspace: binding.workspaceId,
+      team: binding.teamId,
+      resource: claim.resourceId,
+    },
+    claim.employeeId,
+    claim.script,
+    claim.versionId,
+    claim.artifact.digest,
+  )
+  const now = Date.now()
+  if (
+    grants.employeeRevision !== claim.employeeRevision ||
+    grants.installationRevision !== claim.installationRevision ||
+    grants.artifact.id !== saved.source_artifact_id ||
+    (purpose === 'continue' && (now < claim.issuedAt || now >= claim.expiresAt))
+  )
+    throw unavailable()
+  return grants.artifact
+}
+
+export function skillProgramFileReader(ctx: Context): ProgramFileReader {
+  return async (client, invocationId, executionId, nodeId, file) => {
+    const saved = await savedPermit(client, invocationId, nodeId)
+    if (
+      !saved ||
+      saved.claim.executionId !== executionId ||
+      saved.claim.artifact.id !== file.id ||
+      saved.claim.artifact.digest !== file.digest ||
+      saved.claim.artifact.bytes !== file.bytes ||
+      saved.source_artifact_id === file.id
+    )
+      throw unavailable()
+    return currentProgram(ctx, client, saved, saved.claim.binding, 'continue')
+  }
 }
 
 export async function answerSkillAuthority(
@@ -131,7 +191,7 @@ export async function answerSkillAuthority(
           saved.claim.employeeId !== row.employee_id ||
           saved.claim.taskId !== row.task_id ||
           saved.claim.executorKey !== host.executor_key ||
-          saved.claim.artifact.id !== grants.artifact.id ||
+          saved.source_artifact_id !== grants.artifact.id ||
           saved.claim.installationRevision !== grants.installationRevision ||
           saved.claim.employeeRevision !== grants.employeeRevision
         )
@@ -154,10 +214,11 @@ export async function answerSkillAuthority(
         issuedAt: now,
         expiresAt: now + skillPermitLifetimeMs,
         ...grants,
+        artifact: { ...grants.artifact, id: randomUUID() },
       })
       const inserted = await client.query(
-        `INSERT INTO team_skill_invocations(id,execution_id,node_id,host_revision,request_digest,permit_digest,claim)
-        VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO NOTHING`,
+        `INSERT INTO team_skill_invocations(id,execution_id,node_id,host_revision,request_digest,permit_digest,claim,source_artifact_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(id) DO NOTHING`,
         [
           call.invocationId,
           row.execution_id,
@@ -166,44 +227,23 @@ export async function answerSkillAuthority(
           fingerprint,
           sha256(canonicalJson(permit.claim)),
           permit.claim,
+          grants.artifact.id,
         ],
       )
       if (!inserted.rowCount) throw unavailable()
+      await ctx.files.attachProgramInput(
+        client,
+        binding,
+        row.execution_id,
+        call.invocationId,
+        permit.claim.artifact,
+      )
       return { kind: 'permit', permit }
     }
     const { check } = request
     const saved = await savedPermit(client, check.invocationId, binding.nodeId)
     if (!saved || check.permitDigest !== saved.permit_digest) throw unavailable()
-    const claim = skillRunClaim.parse(saved.claim)
-    const { row } = await pairedToolTurn(ctx, client, claim.executionId, binding)
-    const host = await pinnedHost(client, binding.nodeId)
-    if (
-      host.revision !== saved.host_revision ||
-      host.executor_key !== claim.executorKey ||
-      row.employee_id !== claim.employeeId ||
-      row.task_id !== claim.taskId ||
-      (check.purpose === 'continue' &&
-        (Date.now() < claim.issuedAt || Date.now() >= claim.expiresAt))
-    )
-      throw unavailable()
-    const grants = await permittedEmployeeScript(
-      client,
-      {
-        workspace: binding.workspaceId,
-        team,
-        resource: claim.resourceId,
-      },
-      claim.employeeId,
-      claim.script,
-      claim.versionId,
-      claim.artifact.digest,
-    )
-    if (
-      grants.employeeRevision !== claim.employeeRevision ||
-      grants.installationRevision !== claim.installationRevision ||
-      grants.artifact.id !== claim.artifact.id
-    )
-      throw unavailable()
+    await currentProgram(ctx, client, saved, binding, check.purpose)
     return { kind: 'recheck', proof: signSkillRecheck(key, check) }
   })
 }

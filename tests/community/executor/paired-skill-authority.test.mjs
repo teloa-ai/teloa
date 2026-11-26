@@ -9,6 +9,7 @@ import {
 } from '../../../packages/teloa/node/lib/index.js'
 import {
   canonicalJson,
+  filePartBytes,
   sha256,
   verifySkillPermit,
   verifySkillReceipt,
@@ -34,7 +35,10 @@ for (const dialer of ['platform', 'node']) {
     { timeout: 125000 },
     async (t) => {
       const f = await protocolFixture(t, { pairAssistant: false })
-      const archive = sampleProgramArchive(),
+      const archive = sampleProgramArchive({
+          level: 0,
+          skillText: '# 合成盘点\n' + 'x'.repeat(filePartBytes),
+        }),
         digest = sha256(archive)
       const adopted = await adoptSkillProgram(f, '盘点执行权限', digest)
       const journal = new NodeJournal(':memory:')
@@ -237,10 +241,35 @@ for (const dialer of ['platform', 'node']) {
       assert.deepEqual(permit, first.permit)
       assert.equal(permit.claim.employeeId, employee.employee.id)
       assert.equal(permit.claim.taskId, task.taskId)
+      const transfer = permit.claim.artifact
+      const stored = (
+        await f.ctx.database.pool.query(
+          'SELECT source_artifact_id FROM team_skill_invocations WHERE id=$1',
+          [call.invocationId],
+        )
+      ).rows[0]
+      assert.notEqual(transfer.id, stored.source_artifact_id)
+      assert.equal((await f.api('GET', '/api/files/' + transfer.id)).status, 404)
+      const parts = []
+      const download = f.ctx.files.download.bind(f.ctx.files)
+      let revokeOnSecondPart = false
+      f.ctx.files.download = async (request, id, number, ...scope) => {
+        if (id === transfer.id) {
+          parts.push(number)
+          if (revokeOnSecondPart && number === 1) {
+            revokeOnSecondPart = false
+            await grant(false, 1)
+          }
+        }
+        return download(request, id, number, ...scope)
+      }
+      const received = await node.skillAuthority.readArchive(permit, signal)
+      assert.deepEqual(parts, [0, 1])
+      assert.deepEqual(received, archive)
       const request = permit.claim.receiptId
       const before = await host.inspect(permit, request, signal)
       assert.equal(before.body.state, 'absent')
-      const result = await host.run(permit, request, archive, input, signal)
+      const result = await host.run(permit, request, received, input, signal)
       assert.deepEqual(JSON.parse(result.result), { total: 8 })
       const permitDigest = verifySkillPermit(employee.pairing.platformKey, permit)
       assert.ok(
@@ -270,9 +299,13 @@ for (const dialer of ['platform', 'node']) {
       await assert.rejects(
         node.skillAuthority.permit(originalCommand, { ...call, inputDigest: sha256('{}') }, signal),
       )
-      await grant(false, 1)
+      revokeOnSecondPart = true
+      await assert.rejects(node.skillAuthority.readArchive(permit, signal))
+      assert.deepEqual(parts, [0, 1, 0, 1])
       await assert.rejects(host.inspect(permit, randomUUID(), signal))
       await grant(true, 2)
+      await assert.rejects(node.skillAuthority.readArchive(permit, signal))
+      assert.deepEqual(parts, [0, 1, 0, 1])
       await assert.rejects(host.run(permit, randomUUID(), archive, input, signal))
       assert.equal(starts, 1)
       assert.equal(
@@ -280,6 +313,16 @@ for (const dialer of ['platform', 'node']) {
           .rows[0].n,
         1,
       )
+      const separate = await node.skillAuthority.permit(
+        originalCommand,
+        {
+          ...call,
+          invocationId: randomUUID(),
+        },
+        signal,
+      )
+      assert.notEqual(separate.claim.artifact.id, transfer.id)
+      assert.deepEqual(await node.skillAuthority.readArchive(separate, signal), archive)
       finish.resolve()
       await until(
         () => f.json('GET', '/api/teams/' + adopted.team + '/assignments/' + task.taskId),
@@ -289,6 +332,24 @@ for (const dialer of ['platform', 'node']) {
       assert.deepEqual(turns, [call.executionId])
       await node.skillAuthority.recordReceipt(permit, result.body, result.proof, signal)
       assert.deepEqual(await fact(), original)
+      await f.ctx.database.pool.query(
+        "UPDATE execution_file_grants SET expires_at=now()-interval '1 hour' WHERE file_id=$1",
+        [transfer.id],
+      )
+      await f.ctx.database.pool.query(
+        "UPDATE execution_files SET touched_at=now()-interval '2 days' WHERE id=$1",
+        [transfer.id],
+      )
+      await f.ctx.files.collect()
+      assert.equal(
+        (
+          await f.ctx.database.pool.query('SELECT staged FROM execution_files WHERE id=$1', [
+            transfer.id,
+          ])
+        ).rows[0].staged,
+        false,
+      )
+      await f.ctx.files.content.verify({ ...transfer, id: stored.source_artifact_id })
     },
   )
 }

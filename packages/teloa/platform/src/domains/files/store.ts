@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto'
+import type { Context } from 'cordis'
 import { EventEmitter } from 'node:events'
 import type { IncomingMessage } from 'node:http'
 import type { PoolClient } from 'pg'
+import { skillDirectoryLimits } from '@teloa/protocol'
 import {
   canonicalJson,
   checkRequestProof,
@@ -25,12 +27,13 @@ import { discardExpiredConversationUploads } from './conversation-uploads.ts'
 import { ContentFiles } from './content.ts'
 import { chunkDigest, requestBytes, sizeOf } from './parts.ts'
 
+type StoredPurpose = FilePurpose | { kind: 'skill-program'; invocationId: string }
 type FileRow = {
   id: string
   execution_id: string
   node_id: string
   workspace_id: string
-  purpose: FilePurpose
+  purpose: StoredPurpose
   bytes: string
   digest: string
   complete: boolean
@@ -38,6 +41,13 @@ type FileRow = {
 }
 type FileScope = Pick<Binding, 'nodeId' | 'workspaceId' | 'environmentId' | 'userId'>
 type ExecutionFileScope = FileScope & { executionId: string }
+export type ProgramFileReader = (
+  client: PoolClient,
+  invocationId: string,
+  executionId: string,
+  nodeId: string,
+  file: FileRef,
+) => Promise<FileRef>
 type FileProof = Pick<IncomingMessage, 'method' | 'headers'>
 const ref = (row: FileRow): FileRef => ({
   id: row.id,
@@ -60,6 +70,7 @@ function matches(row: FileRow, file: FileRef) {
 }
 export class FileStore {
   private readonly db: Database
+  private programFileReader: ProgramFileReader | undefined
   readonly content: ContentFiles
   readonly receipts = new EventEmitter<{
     verified: [string, { type: 'fileReceipt'; executionId: string; file: FileRef }]
@@ -68,15 +79,53 @@ export class FileStore {
     this.db = db
     this.content = new ContentFiles(root)
   }
+  registerProgramFileReader(ctx: Context, reader: ProgramFileReader) {
+    this.programFileReader = reader
+    ctx.on('dispose', () => {
+      if (this.programFileReader === reader) this.programFileReader = undefined
+    })
+  }
+  private async downloadSource(client: PoolClient, row: FileRow) {
+    const file = ref(row)
+    if (row.purpose.kind !== 'skill-program') return file
+    if (!this.programFileReader) throw new HttpError(403, 'read_not_authorized')
+    return this.programFileReader(
+      client,
+      row.purpose.invocationId,
+      row.execution_id,
+      row.node_id,
+      file,
+    )
+  }
+  async attachProgramInput(
+    client: PoolClient,
+    binding: Binding,
+    executionId: string,
+    invocationId: string,
+    file: FileRef,
+  ) {
+    // This scoped reference borrows the fixed resource bytes. Each part checks the live grant.
+    await this.register(client, binding, executionId, file, { kind: 'skill-program', invocationId })
+    await client.query('UPDATE execution_files SET complete=true WHERE id=$1', [file.id])
+  }
+  async isProgramInput(client: PoolClient, binding: Binding, executionId: string, fileId: string) {
+    const result = await client.query(
+      "SELECT 1 FROM execution_files WHERE id=$1 AND execution_id=$2 AND node_id=$3 AND workspace_id=$4 AND purpose->>'kind'='skill-program'",
+      [fileId, executionId, binding.nodeId, binding.workspaceId],
+    )
+    return !!result.rowCount
+  }
   async register(
     client: PoolClient,
     binding: FileScope,
     executionId: string,
     file: FileRef,
-    purpose: FilePurpose,
+    purpose: StoredPurpose,
   ) {
     if (!this.content.root) throw new HttpError(503, 'content_storage_unavailable')
-    if (purpose.kind !== 'attachment' && file.bytes > eventSizeLimit)
+    const limit =
+      purpose.kind === 'skill-program' ? skillDirectoryLimits.totalBytes : eventSizeLimit
+    if (purpose.kind !== 'attachment' && file.bytes > limit)
       throw new HttpError(413, 'event_content_too_large')
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
       'files:' + binding.workspaceId,
@@ -235,16 +284,16 @@ export class FileStore {
     return ref(row)
   }
   async readGrant(binding: Binding, executionId: string, file: FileRef) {
-    return this.db.transaction(async (client) => {
+    return this.db.retryRolledBackTransaction(async (client) => {
       const row = (
         await client.query<FileRow>(
           `SELECT f.* FROM execution_files f JOIN executions e ON e.id=f.execution_id JOIN node_bindings n ON n.node_id=f.node_id
         WHERE f.id=$1 AND e.id=$2 AND n.node_id=$3 AND n.owner_id=$4 AND n.workspace_id=$5 AND n.environment_id=$6 AND n.revoked_at IS NULL
         AND e.state NOT IN ('cancelled','failed') AND f.complete
-        AND (f.purpose->>'kind' IN ('input','parameters') OR (e.state<>'completed' AND f.purpose->>'kind'='attachment' AND EXISTS(
+        AND (f.purpose->>'kind' IN ('input','parameters','skill-program') OR (e.state<>'completed' AND f.purpose->>'kind'='attachment' AND EXISTS(
           SELECT 1 FROM conversation_attachment_uploads u WHERE u.file_id=f.id AND u.message_id=e.input_id AND u.complete)))` +
             parameterAccess +
-            ' FOR SHARE OF n,e',
+            ' FOR UPDATE OF f FOR SHARE OF n,e',
           [
             file.id,
             executionId,
@@ -256,6 +305,7 @@ export class FileStore {
         )
       ).rows[0]
       if (!row || !matches(row, file)) throw new HttpError(403, 'read_not_authorized')
+      await this.downloadSource(client, row)
       return this.grant(client, row, 'download')
     })
   }
@@ -288,7 +338,7 @@ export class FileStore {
       const stale = await client.query<{
         id: string
       }>(`SELECT f.id FROM execution_files f WHERE staged AND linked_at IS NULL
-        AND touched_at<now()-interval '1 day' AND purpose->>'kind' IN ('attachment','event')
+        AND touched_at<now()-interval '1 day' AND purpose->>'kind' IN ('attachment','event','skill-program')
         AND NOT EXISTS(SELECT 1 FROM execution_file_grants g WHERE g.file_id=f.id AND g.expires_at>now())
         AND NOT EXISTS(SELECT 1 FROM execution_events e WHERE e.id=f.id)
         AND NOT EXISTS(SELECT 1 FROM artifact_publication_files p WHERE p.stored_id=f.id)
@@ -437,10 +487,10 @@ export class FileStore {
     path: string,
     scope?: ExecutionFileScope,
   ) {
-    return this.db.transaction(async (client) => {
+    return this.db.retryRolledBackTransaction(async (client) => {
       const row = await this.authorize(client, request, id, path, 'download', sha256(''), scope)
       if (!row.complete) throw bad('file_incomplete')
-      const bytes = await this.content.part(ref(row), number)
+      const bytes = await this.content.part(await this.downloadSource(client, row), number)
       return { bytes, digest: contentDigest(sha256(bytes)) }
     })
   }

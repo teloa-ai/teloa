@@ -168,7 +168,6 @@ export class TeloaNode {
     office?: OfficeConverter,
   ) {
     this.pairing = pairingSchema.parse(pairing)
-    this.skillAuthority = new NodeSkillAuthority(journal.key, this.pairing)
     this.collector = new NodeCollector(journal.key, this.pairing)
     this.mcpDiscovery = new NodeMcpDiscovery(journal.key, this.pairing)
     if (publicIdentity(journal.key) !== pairing.nodeKey)
@@ -180,6 +179,7 @@ export class TeloaNode {
     this.transfers = new NodeTransfers(journal.key, this.pairing.platformKey, (frame) =>
       this.send(frame),
     )
+    this.skillAuthority = new NodeSkillAuthority(journal.key, this.pairing, this.transfers)
     this.runChat = runChat
     this.operationDriver = operationDriver
     if (speech && !this.pairing.binding.teamId)

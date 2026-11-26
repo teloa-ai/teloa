@@ -1,4 +1,7 @@
 import { randomUUID, type KeyObject } from 'node:crypto'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { WebSocket } from 'ws'
 import {
   canonicalJson,
@@ -7,6 +10,7 @@ import {
   sameBinding,
   sha256,
   skillInvocationPath,
+  skillRunPermit,
   verifySkillPermit,
   verifySkillRecheck,
   type ExecutionCommand,
@@ -18,6 +22,7 @@ import {
   type SkillReceiptBody,
   type SkillRunRequest,
 } from '@teloa/protocol/node'
+import type { NodeTransfers } from './transfers.ts'
 
 const unavailable = () => Error('Team skill authorization unavailable')
 export class NodeSkillAuthority {
@@ -26,10 +31,34 @@ export class NodeSkillAuthority {
   constructor(
     private readonly identity: KeyObject,
     private readonly pairing: Pairing,
+    private readonly transfers: NodeTransfers,
   ) {}
   attach(socket?: WebSocket) {
     for (const settle of this.pending.values()) settle()
     this.socket = socket
+  }
+  async readArchive(permit: SkillRunPermit, caller: AbortSignal) {
+    const signed = skillRunPermit.parse(permit)
+    verifySkillPermit(this.pairing.platformKey, signed)
+    const { claim } = signed
+    const now = Date.now()
+    if (
+      this.socket?.readyState !== WebSocket.OPEN ||
+      !sameBinding(claim.binding, this.pairing.binding) ||
+      now < claim.issuedAt ||
+      now >= claim.expiresAt
+    )
+      throw unavailable()
+    const signal = AbortSignal.any([caller, AbortSignal.timeout(claim.expiresAt - now)])
+    signal.throwIfAborted()
+    const directory = await mkdtemp(join(tmpdir(), 'teloa-team-program-'))
+    const path = join(directory, 'program.zip')
+    try {
+      await this.transfers.requestToFile(claim.executionId, claim.artifact, path, signal)
+      return await readFile(path, { signal })
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
   }
   receive(ticket: string, reply: SkillAuthorityReply) {
     this.pending.get(ticket)?.(reply)

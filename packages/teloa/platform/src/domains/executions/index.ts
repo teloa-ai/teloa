@@ -619,6 +619,8 @@ export class Executions {
   }
   async transferProblem(b: Binding, frame: Extract<ControlFrame, { type: 'fileProblem' }>) {
     await this.db.transaction(async (client) => {
+      // An unavailable optional tool input does not invalidate delivery of the employee's report.
+      if (await this.files.isProgramInput(client, b, frame.executionId, frame.fileId)) return
       const row = await this.locked(client, b, frame.executionId)
       if (terminal.includes(row.state) || row.review_reason === frame.reason) return
       await client.query(
