@@ -16,6 +16,30 @@ const stop = (conversation, execution) =>
 const executionState = (f, id) => f.json('GET', '/executions/' + id)
 const submit = (f, id, text) => f.json('POST', messages(id), { requestId: randomUUID(), text })
 
+// The sidebar sometimes opens an attention-only stream before the conversation has loaded.
+function conversationStream(page, origin, conversationId) {
+  const subscription = page
+    .waitForResponse((response) => {
+      const request = response.request()
+      return (
+        response.url() === origin + '/workbench/subscriptions' &&
+        response.ok() &&
+        request.method() === 'POST' &&
+        request.postDataJSON().conversations.includes(conversationId)
+      )
+    })
+    .then((response) => response.json())
+  return page.waitForResponse(async (response) => {
+    const url = new URL(response.url())
+    return (
+      url.origin === origin &&
+      url.pathname === '/workbench/events' &&
+      response.ok() &&
+      url.searchParams.get('subscription') === (await subscription).subscriptionId
+    )
+  })
+}
+
 test(
   'a recorded but undispatched reply is cancelled locally and a Node without the original journal leaves a delivered reply for review',
   { timeout: 70000 },
@@ -189,6 +213,7 @@ test(
     const aborted = Promise.withResolvers(),
       finish = Promise.withResolvers()
     const inputs = []
+    const offlineStarted = Promise.withResolvers()
     const local = new TeloaNode(f.journal, f.pairing, async (turn) => {
       inputs.push(turn.text)
       if (inputs.length === 1) {
@@ -200,6 +225,12 @@ test(
       }
       if (inputs.length === 3) {
         turn.onText('等待快捷键核对')
+        await new Promise((done) => turn.signal.addEventListener('abort', done, { once: true }))
+        turn.signal.throwIfAborted()
+      }
+      if (inputs.length === 4) {
+        turn.onText('仅在连接中投递的预览')
+        offlineStarted.resolve()
         await new Promise((done) => turn.signal.addEventListener('abort', done, { once: true }))
         turn.signal.throwIfAborted()
       }
@@ -226,9 +257,11 @@ test(
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     const id = (await f.json('POST', '/conversations/assistant')).id
+    const firstStream = conversationStream(page, f.base, id)
     await page.goto(f.base + '/#conversation=' + id)
     const editor = page.locator('[data-composer-card] [contenteditable=true]')
     await editor.fill('第一次合成检查')
+    await firstStream
     await page.getByRole('button', { name: '发送消息' }).click()
     await page.getByText('测量进行中', { exact: true }).waitFor()
     const current = (await f.json('GET', messages(id))).stopTarget
@@ -255,6 +288,7 @@ test(
     const requested = await executionState(f, current.executionId)
     assert.equal(requested.state, 'running')
     assert.ok(requested.stopCommandId)
+    const reconnected = conversationStream(page, f.base, id)
     await page.reload()
     await page.getByText('已请求中断', { exact: true }).waitFor()
     assert.equal(await button.isDisabled(), true)
@@ -272,6 +306,7 @@ test(
       requested.stopCommandId,
     )
     assert.equal(inputs.length, 2)
+    await reconnected
     await editor.fill('第三次合成检查')
     await page.getByRole('button', { name: '发送消息' }).click()
     await page.getByText('等待快捷键核对', { exact: true }).waitFor()
@@ -301,6 +336,21 @@ test(
       'two independent Esc presses in the same input',
     )
     assert.deepEqual(gestures, ['POST'])
+    // Ordinary HTTP can still resolve the running execution when the preview stream is unavailable.
+    await page.route('**/workbench/events?*', (route) => route.abort())
+    await page.reload()
+    await editor.fill('事件流断开时停止')
+    await page.getByRole('button', { name: '发送消息' }).click()
+    await offlineStarted.promise
+    const fourth = (await f.json('GET', messages(id))).stopTarget.executionId
+    await button.click()
+    await until(
+      () => executionState(f, fourth),
+      (run) => run.state === 'cancelled',
+      'ordinary HTTP stop',
+    )
+    assert.equal(await page.getByText('仅在连接中投递的预览', { exact: true }).count(), 0)
+    assert.equal(inputs.length, 4)
     assert.deepEqual(errors, [])
   },
 )
