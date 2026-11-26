@@ -20,6 +20,11 @@ export const planBudget = workBudget.safeExtend({ assignment: assignmentBudget }
 export type AssignmentBudget = z.infer<typeof assignmentBudget>
 export type PlanBudget = z.infer<typeof planBudget>
 export type QuotaScope = 'work' | 'plan' | 'workspace'
+export interface WorkQuotaWait {
+  turnId: string
+  scope: QuotaScope
+  measure: MeterReason
+}
 export type StoredBudget = AssignmentBudget & { version: number }
 export type PlanBudgetView = StoredBudget & {
   assignment: AssignmentBudget

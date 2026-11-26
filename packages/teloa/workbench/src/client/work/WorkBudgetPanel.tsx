@@ -12,16 +12,11 @@ import {
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
+import { QuotaWaitNotice, quotaScopeLabel } from './QuotaWaitNotice.tsx'
 import { WorkMeterSummary } from './WorkMeterSummary.tsx'
 import { WorkBudgetFields } from './WorkBudgetFields.tsx'
 import css from './TaskPage.module.css'
 import panel from './WorkBudgetPanel.module.css'
-
-const scopeLabel = {
-  work: 'planWork.budget.account',
-  plan: 'quota.plan',
-  workspace: 'planWork.budget.owner',
-} as const
 
 type Settings = {
   scope: QuotaScope
@@ -42,7 +37,7 @@ function BudgetForm({ settings, refresh }: { settings: Settings; refresh: () => 
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false)
   const { scope, policy, assignment, capacity } = settings
-  const label = t(scopeLabel[scope])
+  const label = t(quotaScopeLabel[scope])
   const value = draft ?? {
     rounds: policy.rounds,
     autoCeiling: policy.autoCeiling,
@@ -237,32 +232,7 @@ function QuotaDetails({
         </select>
       </label>
       {held?.quotaMeasure && held.quotaScope && (
-        <p role="status" data-quota-turn={held.id}>
-          <strong>{t(scopeLabel[held.quotaScope])}</strong>
-          {' · '}
-          {t(
-            held.quotaMeasure === 'price_unknown'
-              ? 'quota.priceMissing'
-              : held.quotaMeasure === 'usage_unknown'
-                ? 'quota.measureMissing'
-                : 'quota.limited',
-            {
-              resource: t(
-                (
-                  {
-                    rounds: 'planWork.rounds',
-                    tokens: 'planWork.tokens',
-                    duration: 'planWork.elapsed',
-                    concurrency: 'planWork.concurrent',
-                    cost: 'quota.money',
-                    price_unknown: 'quota.money',
-                    usage_unknown: 'planWork.tokens',
-                  } as const
-                )[held.quotaMeasure],
-              ),
-            },
-          )}
-        </p>
+        <QuotaWaitNotice turnId={held.id} scope={held.quotaScope} measure={held.quotaMeasure} />
       )}
       {scope === 'plan' && runs.task.planId ? (
         <PlanQuotaSettings team={team} plan={runs.task.planId} revision={revision} />

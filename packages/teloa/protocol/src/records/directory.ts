@@ -133,6 +133,7 @@ export interface WorkHomeSummary {
   ))[]
 }
 export interface TaskExecutionRow {
+  quotaWait?: import('./turns.ts').WorkQuotaWait
   hasExecutionTeam?: true
   id: string
   state: string

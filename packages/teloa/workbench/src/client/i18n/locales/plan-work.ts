@@ -99,9 +99,6 @@ const rows = [
     '自動核驗只確認來源的指定版本和已儲存的小結，不能判斷任意報告品質。',
     'Automatic verification checks the selected source versions and saved summaries. It cannot judge the quality of arbitrary reports.',
   ],
-  ['rounds', '累计轮次上限', '累計輪次上限', 'Total round limit'],
-  ['tokens', '累计 token 上限', '累計 token 上限', 'Total token limit'],
-  ['concurrent', '最大并发工作', '最多同時執行工作', 'Concurrent work limit'],
   [
     'confirm',
     '本人确认以上触发、完成策略和累计额度；不扩大负责角色的现有委托。',
@@ -223,12 +220,6 @@ const rows = [
     '流程结果尚需核对，将恢复原请求。',
     '流程結果仍待核對，將恢復原請求。',
     'Check the uncertain result using the original request.',
-  ],
-  [
-    'elapsed',
-    '每 24 小时模型耗时上限（分钟）',
-    '每 24 小時模型耗時上限（分鐘）',
-    'Model time limit per 24 hours (minutes)',
   ],
   ['retries', '每次操作重试上限', '每次操作重試上限', 'Retry limit per operation'],
   [
@@ -368,8 +359,6 @@ const rows = [
     '職責及本人額度同時生效。token 及輪次在每個週期、子任務及恢復操作中持續累計；模型耗時只計最近 24 小時，較早的耗時會自動釋放。結果尚未確認時仍佔用預留額度，不顯示為零。',
     'Work and owner limits both apply. Tokens and rounds accumulate across cycles, subtasks and recovery attempts; model time counts only the last 24 hours, and older time is released automatically. Reserved capacity remains counted while the result is unconfirmed.',
   ],
-  ['budget.account', '当前职责累计额度', '目前職責累計額度', 'Current work account'],
-  ['budget.owner', '本人全部工作累计额度', '本人所有工作累計額度', 'All my work'],
   [
     'budget.used',
     'token {tokens}/{tokenLimit}；轮次 {rounds}/{roundLimit}；并发 {concurrent}/{concurrentLimit}；最近 24 小时模型耗时 {elapsed}/{elapsedLimit} 分钟',

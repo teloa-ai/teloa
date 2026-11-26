@@ -16,6 +16,7 @@ import { ExecutionTeamEntry } from '../conversation/agent-team/ExecutionTeamEntr
 import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
 import { OperationOutcome } from '../conversation/approval/OperationOutcome.tsx'
 import { TaskRunConfiguration } from './TaskRunConfiguration.tsx'
+import { QuotaWaitNotice } from './QuotaWaitNotice.tsx'
 import css from './TaskPage.module.css'
 
 const executionStates = new Map<string, readonly [MessageKey, StatusPillTone]>([
@@ -72,6 +73,7 @@ function ExecutionDetail({
               : run.reason)}
       </p>
       <p>{run.id}</p>
+      {run.quotaWait && <QuotaWaitNotice {...run.quotaWait} />}
       {run.purpose && (
         <TaskRunConfiguration task={task.id} execution={run.id} revision={revision} />
       )}

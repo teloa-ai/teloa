@@ -13,6 +13,12 @@ import { readMeter } from './metering.ts'
 export { readMeter, type ResourceReservation } from './metering.ts'
 export { assessResources, applyAutomaticResources, estimatedInputTokens } from './reservations.ts'
 
+/** Only a currently held turn can attach a quota notice to its task or source message. */
+export const waitingWorkQuotas = `SELECT id,workspace_id,task_id,created_at,
+   jsonb_build_object('turnId',id,'scope',quota_scope,'measure',quota_measure) AS notice
+   FROM work_turns WHERE status='queued' AND reason IN ('work_quota','resource_busy')
+     AND quota_scope IS NOT NULL AND quota_measure IS NOT NULL`
+
 export async function wakeBudgetWaiters(
   client: PoolClient,
   workspace: string,

@@ -1,0 +1,23 @@
+.row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: var(--teloa-font-caption);
+  line-height: var(--teloa-leading-body);
+}
+.dot {
+  margin-top: 5px;
+}
+.copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.title {
+  margin-right: 6px;
+  font-weight: var(--teloa-weight-heading);
+}
+.message {
+  color: var(--teloa-muted);
+}

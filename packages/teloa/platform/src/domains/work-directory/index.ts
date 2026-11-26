@@ -11,6 +11,7 @@ import {
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
+import { waitingWorkQuotas } from '../work-quotas/index.ts'
 import { plans, tasks } from './queries.ts'
 import { mountTeamDirectory } from './team-directory.ts'
 import { mountEmployeeActivity } from './employee-activity.ts'
@@ -162,12 +163,13 @@ export const workDirectoryPlugin = {
         if (!visible.rowCount) throw new HttpError(404, 'work_item_not_found')
         const result = await ctx.database.pool.query(
           `SELECT e.id,e.state,e.review_reason AS reason,e.node_id AS "nodeId",u.purpose,m.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId",
-       e.team_snapshot IS NOT NULL AS "hasExecutionTeam", rv.version AS "reportVersion",rv.id AS "reportId",p.id AS "approvalId",
+       qwait.notice AS "quotaWait",e.team_snapshot IS NOT NULL AS "hasExecutionTeam", rv.version AS "reportVersion",rv.id AS "reportId",p.id AS "approvalId",
        CASE WHEN u.status='done' AND u.reason='waiting_for_evidence' THEN jsonb_build_object(
          'reason',u.answer->>'reason','gaps',(SELECT jsonb_agg(jsonb_build_object('id',g.id,'title',g.title) ORDER BY a.ordinal)
            FROM jsonb_array_elements_text(u.answer->'gaps') WITH ORDINALITY a(id,ordinal)
            JOIN work_report_gaps g ON g.id=a.id::uuid AND g.child_task=u.task_id)) END AS "waitingForEvidence"
        FROM executions e JOIN conversation_messages m ON m.id=e.input_id LEFT JOIN work_turns u ON u.execution_id=e.id
+       LEFT JOIN (${waitingWorkQuotas}) qwait ON qwait.id=u.id AND qwait.task_id=e.task_id
        LEFT JOIN work_delivery_requests q ON q.task_id=e.task_id AND q.request_id=u.id
        LEFT JOIN work_report_versions rv ON rv.task_id=e.task_id AND (rv.id=u.report_id OR (u.purpose='submit' AND rv.id::text=q.receipt->>'reportId'))
        LEFT JOIN work_operations o ON o.execution_id=e.id LEFT JOIN work_approvals p ON p.operation_id=o.id
@@ -175,11 +177,11 @@ export const workDirectoryPlugin = {
        ORDER BY m.created_at DESC,e.id DESC LIMIT 51`,
           [id, before],
         )
-        const items = result.rows
-          .slice(0, 50)
-          .map(({ hasExecutionTeam, ...row }) =>
-            hasExecutionTeam ? { ...row, hasExecutionTeam: true } : row,
-          )
+        const items = result.rows.slice(0, 50).map(({ quotaWait, hasExecutionTeam, ...row }) => ({
+          ...row,
+          ...(quotaWait && { quotaWait }),
+          ...(hasExecutionTeam && { hasExecutionTeam: true }),
+        }))
         return { items, next: result.rows.length > 50 ? items.at(-1)!.id : null }
       },
     )

@@ -32,6 +32,7 @@
     "work/TaskControls.tsx",
     "work/TaskSkillFacts.tsx",
     "work/TaskExecutions.tsx",
+    "work/QuotaWaitNotice.tsx",
     "work/TaskRunConfiguration.tsx",
     "conversation/agent-team/ExecutionTeamEntry.tsx",
     "work/handoffs/CrossTeamHandoffs.tsx",
@@ -83,6 +84,7 @@
   ],
   "C03": [
     "work/TaskRunConfiguration.tsx",
+    "work/QuotaWaitNotice.tsx",
     { "sourceOnly": "conversation/references/EmployeeMentionReplyLabel.tsx" },
     { "sourceOnly": "conversation/inspection/CapabilitiesToolCard.tsx" },
     { "sourceOnly": "conversation/inspection/ReviewedDeliveryCard.tsx" },

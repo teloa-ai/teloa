@@ -403,10 +403,21 @@ export class TurnAdmission {
         )
         if ('reason' in assessment) {
           if (assessment.temporary) {
-            await client.query(
-              "UPDATE work_turns SET reason='resource_busy',quota_measure='concurrency',quota_scope=$2 WHERE id=$1",
+            const changed = await client.query(
+              `UPDATE work_turns SET reason='resource_busy',quota_measure='concurrency',quota_scope=$2 WHERE id=$1
+                AND (reason,quota_measure,quota_scope) IS DISTINCT FROM ('resource_busy','concurrency',$2::text)`,
               [id, assessment.scope],
             )
+            if (changed.rowCount) {
+              if (turn.reason === 'work_quota') {
+                await client.query(
+                  'UPDATE attention_entries SET resolved_at=now() WHERE id=$1 AND resolved_at IS NULL',
+                  [id],
+                )
+                await appendWorkbenchChange(client, turn.workspace_id, { kind: 'attentionChanged' })
+              }
+              await appendWorkbenchChange(client, turn.workspace_id, { kind: 'workChanged' })
+            }
             return waiting
           }
           quotaScope = assessment.scope
@@ -455,8 +466,10 @@ export class TurnAdmission {
             [id, turn.workspace_id, turn.task_id],
           )
         }
-        if (changed.rowCount || turn.reason !== 'work_quota')
+        if (changed.rowCount || turn.reason !== 'work_quota') {
           await appendWorkbenchChange(client, turn.workspace_id, { kind: 'attentionChanged' })
+          await appendWorkbenchChange(client, turn.workspace_id, { kind: 'workChanged' })
+        }
         return measure === 'duration'
           ? { state: 'waiting' as const, wakeAt: Date.now() + 60_000 }
           : { state: 'waiting' as const }
@@ -465,11 +478,13 @@ export class TurnAdmission {
         "UPDATE work_turns SET status='ready',reason=NULL,quota_scope=NULL,quota_measure=NULL,admitted_versions=$2,reservation=$3 WHERE id=$1",
         [id, [config.version, work.plan_version, work.version], reservation],
       )
-      if (turn.reason === 'work_quota')
+      if (turn.reason === 'work_quota' || turn.reason === 'resource_busy') {
         await client.query("UPDATE work_tasks SET state=$2 WHERE id=$1 AND state='waiting'", [
           turn.task_id,
           turn.purpose === 'review' ? 'awaiting-review' : 'pending',
         ])
+        await appendWorkbenchChange(client, turn.workspace_id, { kind: 'workChanged' })
+      }
       await client.query("UPDATE executions SET state='queued' WHERE id=$1", [id])
       const resolved = await client.query(
         'UPDATE attention_entries SET resolved_at=now() WHERE id=$1 AND resolved_at IS NULL',

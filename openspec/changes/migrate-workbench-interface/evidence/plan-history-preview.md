@@ -30,3 +30,11 @@
 打开「需要你」的额度事项会显示该轮受哪一级额度限制。直接从任务详情或原业务记录打开「工作额度」，可以看到最近一轮仍在等待的原因。下拉框选择要查看或修改的额度范围，提示始终指向平台记录的限制来源。
 
 2026-11-26，在 Firefox 先让一项工作等待自身的轮次额度，再切到本人总额度查看，提示仍指向原任务。另一项任务等计划额度时，直接打开任务详情能看到计划限制。计划恢复后，已打开的页面收起提示。同一组用例还从「需要你」查到本人总额度，逐步比对实际模型调用数。运行 `work-quotas`、`work-resources`、`record-assignments` 和 `work-directory` 四个社区测试文件，4/4 通过，耗时 1 分 47 秒。[Firefox 操作和额度检查](../../../../tests/community/work-quotas.test.mjs) · [按用量预留和结算](../../../../tests/community/work-resources.test.mjs)
+
+## 从来源消息核对额度等待
+
+沿用原 `BudgetTurnErrorView` 的状态点、限制来源和原因。在员工消息上交办后，来源消息的任务卡和任务详情都显示该轮当前受哪项额度限制。队列放行后，两处收起提示。用户可在任务的「工作额度」中查看或调整，原任务会在额度放开后继续。[状态提示](../../../../packages/teloa/workbench/src/client/work/QuotaWaitNotice.tsx) · [任务来源](../../../../packages/teloa/platform/src/domains/assignments/message-cards.ts)
+
+2026-11-26，在 390 像素宽的中文对话和 1366 像素宽的法语任务页分别登录。先把任务的轮次设为零，两个页面都看到任务额度。再把本人总轮次设为零，已打开的两页都转为显示本人总额度。只提高任务额度时，配对 Node 收到的模型请求为零。本人额度放开后，原轮次执行一次、生成一份报告，两处提示同时消失。以员工身份读取本人消息的任务卡返回 403。[来源对话与任务详情联验](../../../../tests/community/dialogue-task-quota.test.mjs)
+
+串行运行 `dialogue-task-quota`、`work-quotas`、`work-resources` 三个社区测试文件，3/3 通过，耗时 109.1 秒。另两项覆盖计划额度和多级用量预留、结算。

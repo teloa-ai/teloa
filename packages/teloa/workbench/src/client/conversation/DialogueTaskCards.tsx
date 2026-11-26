@@ -9,6 +9,7 @@ import {
 import { useI18n } from '../i18n/provider.tsx'
 import { directoryLink } from '../work/directory-route.ts'
 import { taskStateLabel } from '../work/TaskList.tsx'
+import { QuotaWaitNotice } from '../work/QuotaWaitNotice.tsx'
 import { useConversationPages } from './use-conversation-pages.ts'
 import css from './ConversationObjectCard.module.css'
 
@@ -78,6 +79,7 @@ export function DialogueTaskCardView({ card }: { card: DialogueTaskCard }) {
         <span className={css.state}>{taskStateLabel(card.state, t)}</span>
         <ChevronRight size={14} aria-hidden />
       </button>
+      {card.quotaWait && <QuotaWaitNotice {...card.quotaWait} />}
     </section>
   )
 }

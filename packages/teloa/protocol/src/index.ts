@@ -64,6 +64,7 @@ export {
   type AssignmentBudget,
   type PlanBudget,
   type QuotaScope,
+  type WorkQuotaWait,
   type StoredBudget,
   type PlanBudgetView,
   type WorkCapacityView,

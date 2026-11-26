@@ -76,6 +76,7 @@ export interface DialogueTaskCard extends Pick<
   | 'createdAt'
 > {
   messageId: string
+  quotaWait?: import('../records/turns.ts').WorkQuotaWait
 }
 export interface DialogueTaskCardPage {
   conversationId: string

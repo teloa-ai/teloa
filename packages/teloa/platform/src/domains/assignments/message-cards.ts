@@ -3,9 +3,11 @@ import {
   parseTaskCardCursor,
   type DialogueTaskCard,
   type DialogueTaskCardPage,
+  type WorkQuotaWait,
 } from '@teloa/protocol'
 import { messageRange, requireConversation } from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
+import { waitingWorkQuotas } from '../work-quotas/index.ts'
 
 /** Only persisted assignment links and accepted operations can attach a task card to a message. */
 export function registerMessageTaskCards(ctx: Context) {
@@ -30,7 +32,9 @@ export function registerMessageTaskCards(ctx: Context) {
       if (token !== null && !after) throw new HttpError(400, 'invalid_conversation_task_cursor')
       const id = params.id!
       await requireConversation(ctx.database.pool, owner, id)
-      const { rows } = await ctx.database.pool.query<DialogueTaskCard>(
+      const { rows } = await ctx.database.pool.query<
+        Omit<DialogueTaskCard, 'quotaWait'> & { quotaWait: WorkQuotaWait | null }
+      >(
         `WITH messages AS (
           SELECT m.id FROM conversation_messages m JOIN conversations c ON c.id=m.conversation_id
           WHERE c.id=$1 AND c.owner_id=$2 AND c.workspace_id=$3
@@ -42,7 +46,9 @@ export function registerMessageTaskCards(ctx: Context) {
           JOIN work_operations o ON o.execution_id=e.id WHERE e.task_id IS NOT NULL
         )
         SELECT t.id,l.message_id AS "messageId",t.team_id AS "teamId",d.name AS "teamName",t.title,t.state,
-          p.name AS "employeeName",COALESCE(a.owner_handles,false) AS "ownerHandles",left(b.goal,320) AS goal,t.created_at AS "createdAt"
+          p.name AS "employeeName",COALESCE(a.owner_handles,false) AS "ownerHandles",left(b.goal,320) AS goal,t.created_at AS "createdAt",
+          (SELECT q.notice FROM (${waitingWorkQuotas}) q WHERE q.task_id=t.id AND q.workspace_id=d.workspace_id
+           ORDER BY q.created_at DESC,q.id DESC LIMIT 1) AS "quotaWait"
         FROM links l JOIN work_tasks t ON t.id=l.task_id
         JOIN visible_teams d ON d.id=t.team_id AND d.workspace_id=$3
         LEFT JOIN work_assignments a ON a.task_id=t.id LEFT JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=d.id
@@ -59,7 +65,9 @@ export function registerMessageTaskCards(ctx: Context) {
           after?.[1] ?? null,
         ],
       )
-      const items = rows.slice(0, 64),
+      const items = rows
+          .slice(0, 64)
+          .map(({ quotaWait, ...card }) => (quotaWait ? { ...card, quotaWait } : card)),
         last = items.at(-1)
       return {
         conversationId: id,
