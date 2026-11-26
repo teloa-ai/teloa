@@ -45,6 +45,37 @@ async function latest(reader: Reader, artifact: string, id: string, script: stri
   )
   return rows[0]
 }
+
+/** Resolve both current grants after taking the same resource lock as an owner changing either. */
+export async function permittedEmployeeScript(
+  client: PoolClient,
+  scope: ProgramScope,
+  employeeId: string,
+  script: string,
+  version: string,
+  digest: string,
+) {
+  await programDeclaration(client, scope, true)
+  const definition = await programDeclaration(client, scope)
+  requireFixedProgram(definition, version, digest)
+  const person = await employee(client, scope, employeeId, true)
+  if (
+    person.retired ||
+    !definition.verified ||
+    !definition.storedId ||
+    !definition.bytes ||
+    !definition.permission?.granted
+  )
+    throw new HttpError(403, 'skill_program_permission_required')
+  const grant = await latest(client, definition.storedId, employeeId, script)
+  if (!grant?.granted || grant.installationRevision !== definition.permission.revision)
+    throw new HttpError(403, 'employee_script_permission_required')
+  return {
+    artifact: { id: definition.storedId, digest, bytes: definition.bytes },
+    installationRevision: definition.permission.revision,
+    employeeRevision: grant.revision,
+  }
+}
 async function saved(reader: Reader, workspace: string, request: string) {
   return (
     await reader.query<EmployeeScriptGrant & { artifact: string; employee: string }>(

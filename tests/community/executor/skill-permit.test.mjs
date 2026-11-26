@@ -56,6 +56,7 @@ async function fixture(t) {
       binding,
       executorKey: host.publicKey,
       invocationId: randomUUID(),
+      receiptId: randomUUID(),
       executionId: randomUUID(),
       taskId: randomUUID(),
       employeeId: randomUUID(),

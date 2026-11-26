@@ -14,6 +14,7 @@ import { serveMaterialCall } from './material-tools.ts'
 import { serveRecordChanges } from './record-changes.ts'
 import { serveRecordEntry } from './record-entry-tool.ts'
 import { serveSkillRead } from './skill-tools.ts'
+import { answerSkillAuthority } from './skill-permits.ts'
 import { templateSkills } from '../resources/index.ts'
 import { WorkControls } from './controls.ts'
 import { refreshWorkerAvailability } from '../work-queue/index.ts'
@@ -88,10 +89,15 @@ export const workRunsPlugin = {
     ctx.http.route(ctx, 'POST', '/node/turns/:id/input', async ({ params, request }) =>
       runs.input(params.id!, await jsonBody(request), request.headers['x-teloa-proof']),
     )
-    if (options.key)
+    if (options.key) {
+      const key = options.key
+      ctx.nodes?.skillAuthority.register(ctx, (binding, request) =>
+        answerSkillAuthority(ctx, key, binding, request),
+      )
       ctx.nodes?.registerAssignedInput(ctx, (id, recipient, proof, binding) =>
         runs.input(id, recipient, proof, binding),
       )
+    }
     const route = '/api/teams/:team/assignments/:task'
     ctx.http.route(ctx, 'GET', route + '/skills', async ({ request, params }) => {
       const owner = await ctx.identity.require(request)

@@ -4,7 +4,7 @@ import { canonicalJson } from '../canonical-json.ts'
 import { skillDirectoryLimits } from '../teams/local-skills.ts'
 import { employeeScriptGrantRequest } from '../teams/skill-program.ts'
 import { checkRequestProof, fileRefSchema, requestProof, sha256 } from './files.ts'
-import { bindingSchema, publicKeyText } from './wire.ts'
+import { bindingSchema, publicKeyText } from './binding.ts'
 
 const hash = fileRefSchema.shape.digest
 const id = z.uuid()
@@ -20,6 +20,7 @@ export const skillRunClaim = z
     binding: bindingSchema.extend({ teamId: id }),
     executorKey: publicKeyText,
     invocationId: id,
+    receiptId: id,
     executionId: id,
     taskId: id,
     employeeId: id,
@@ -56,6 +57,46 @@ export const skillReceiptBody = z.discriminatedUnion('state', [
   z.strictObject({ state: z.enum(['absent', 'unconfirmed']) }),
 ])
 export type SkillReceiptBody = z.infer<typeof skillReceiptBody>
+
+export const skillAuthorityCapability = 'team-skill-permit-v1'
+export const skillRunRequest = z.strictObject({
+  executionId: id,
+  invocationId: id,
+  resourceId: id,
+  versionId: id,
+  script: employeeScriptGrantRequest.shape.script,
+  artifactDigest: hash,
+  inputDigest: hash,
+})
+export type SkillRunRequest = z.infer<typeof skillRunRequest>
+export const skillAuthorityQuery = z.strictObject({
+  type: z.literal('skillAuthorityQuery'),
+  ticket: id,
+  request: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('permit'), call: skillRunRequest, nodeProof: proof }),
+    z.strictObject({ kind: z.literal('recheck'), check: skillGrantCheck }),
+    z.strictObject({
+      kind: z.literal('receipt'),
+      invocationId: id,
+      receiptId: id,
+      body: skillReceiptBody,
+      proof,
+    }),
+  ]),
+})
+export const skillAuthorityResponse = z.strictObject({
+  type: z.literal('skillAuthorityResponse'),
+  ticket: id,
+  reply: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('permit'), permit: skillRunPermit }),
+    z.strictObject({ kind: z.literal('recheck'), proof }),
+    z.strictObject({ kind: z.literal('recorded') }),
+    z.strictObject({ kind: z.literal('unavailable') }),
+  ]),
+})
+export type SkillAuthorityRequest = z.infer<typeof skillAuthorityQuery>['request']
+export type SkillAuthorityReply = z.infer<typeof skillAuthorityResponse>['reply']
+export const skillInvocationPath = (id: string) => '/node/turns/' + id + '/skill-permits'
 
 const permitPath = '/teloa/skill-permit/v1'
 const recheckPath = '/teloa/skill-recheck/v1'

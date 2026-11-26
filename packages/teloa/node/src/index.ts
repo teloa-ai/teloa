@@ -41,6 +41,7 @@ import { LocalModelInventory } from './local-models/inventory.ts'
 import { executionTeamSnapshot, presetDocument } from '@teloa/protocol'
 import { localModelInventoryCapability } from '@teloa/protocol/node'
 import { NodeJournal } from './journal.ts'
+import { NodeSkillAuthority } from './skill-authority.ts'
 import { NodeTransfers } from './transfers.ts'
 import { NodePrivateInputs, type PrivateInputChannel } from './private-input-channel.ts'
 import { receiveMessageFiles } from './message-files.ts'
@@ -75,6 +76,7 @@ import {
   recordChangesCapability,
   materialToolsCapability,
   taskSkillCapability,
+  skillAuthorityCapability,
   taskSkillDirectoryCapability,
   teamWorkCapability,
   assistantReportCapability,
@@ -106,6 +108,7 @@ export type { ChatTurn, ChatDriver } from '@teloa/protocol/node'
 const nodeVersion: string = createRequire(import.meta.url)('../package.json').version
 
 export class TeloaNode {
+  readonly skillAuthority: NodeSkillAuthority
   private readonly journal: NodeJournal
   private readonly transfers: NodeTransfers
   private readonly collector: NodeCollector
@@ -165,6 +168,7 @@ export class TeloaNode {
     office?: OfficeConverter,
   ) {
     this.pairing = pairingSchema.parse(pairing)
+    this.skillAuthority = new NodeSkillAuthority(journal.key, this.pairing)
     this.collector = new NodeCollector(journal.key, this.pairing)
     this.mcpDiscovery = new NodeMcpDiscovery(journal.key, this.pairing)
     if (publicIdentity(journal.key) !== pairing.nodeKey)
@@ -252,7 +256,10 @@ export class TeloaNode {
                 ...(!this.pairing.binding.teamId ? [listenerContextCapability] : []),
               ]
             : []),
-        ...(this.speech ? [speechCapability] : []),
+        ...(!this.pairing.binding.teamId && this.speech ? [speechCapability] : []),
+        ...(this.pairing.binding.teamId && (fileOrigin || acceptsHttp)
+          ? [skillAuthorityCapability]
+          : []),
         ...(this.runChat.answerQuestion
           ? [questionCapability, ...(fileOrigin ? [questionModelCapability] : [])]
           : []),
@@ -337,6 +344,9 @@ export class TeloaNode {
         throw new ControlError('node_not_accepted')
       const old = this.active
       this.active = socket
+      this.skillAuthority.attach(
+        challenge.capabilities.includes(skillAuthorityCapability) ? socket : undefined,
+      )
       if (challenge.capabilities.includes(componentReportCapability)) {
         socket.send(
           encodeControl({
@@ -438,6 +448,7 @@ export class TeloaNode {
       clearTimeout(deadline)
       if (this.active === socket) {
         delete this.active
+        this.skillAuthority.attach()
         this.transfers.detach()
         this.privateInputs.detach()
         this.collector.detach()
@@ -487,6 +498,8 @@ export class TeloaNode {
   }
   private handle(frame: ControlFrame) {
     const binding = this.pairing.binding
+    if (frame.type === 'skillAuthorityResponse')
+      return this.skillAuthority.receive(frame.ticket, frame.reply)
     if (frame.type === 'speechOffer' || frame.type === 'cancelSpeech') {
       if (!this.active || !this.speech) throw new ControlError('speech_not_negotiated')
       return this.speech.handle(this.active, frame)

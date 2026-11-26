@@ -481,3 +481,7 @@ node tests/community/example/release.mjs \
 ## 独立检出 `6d06cd16`
 
 2026-11-26，离线冻结安装后执行 `pnpm test:community`。397 项中通过 391 项，失败 6 项，跳过、取消和待办均为零，耗时 30 分 29 秒。员工单聊仍按旧版工具清单断言。其余五项在打开文件栏后被执行小组浮层挡住，分别影响 HTML、图片、Office、PDF 和工作簿。两处修正后的专项结果单独记录。[员工工具与文件栏回归](../../migrate-workbench-interface/evidence/execution-team-panel.md#打开文件浏览器时的悬停)
+
+## 独立检出 `bc270048`
+
+2026-11-26，离线冻结安装后执行 `pnpm test:community`。401 项中通过 400 项，失败 1 项，跳过、取消和待办均为零，耗时 33 分 30 秒。上轮文件预览和员工工具的六项已通过。唯一失败发生在 Firefox 停止生成测试，它在订阅对话前等待了一段临时预览。后续提交 `410f6c86` 将有预览和无实时连接两种情形分别验收，四项专项通过。[停止生成与断线核对](../../migrate-workbench-interface/evidence/conversation-stop.md)

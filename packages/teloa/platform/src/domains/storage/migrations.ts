@@ -1094,6 +1094,14 @@ const migrations = [
    CREATE TABLE team_skill_hosts(
     node_id uuid PRIMARY KEY REFERENCES node_bindings, executor_key text REFERENCES skill_host_identities, revision integer NOT NULL CHECK(revision>0),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp());`,
+  `CREATE TABLE team_skill_invocations(
+     id uuid PRIMARY KEY, execution_id uuid NOT NULL REFERENCES executions,
+     node_id uuid NOT NULL REFERENCES node_bindings, host_revision integer NOT NULL CHECK(host_revision>0),
+     request_digest text NOT NULL, permit_digest text NOT NULL, claim jsonb NOT NULL,
+     result_digest text, receipt_signature text, confirmed_at timestamptz,
+     CHECK((result_digest IS NULL)=(receipt_signature IS NULL) AND (result_digest IS NULL)=(confirmed_at IS NULL)),
+     created_at timestamptz NOT NULL DEFAULT clock_timestamp());
+   CREATE INDEX team_skill_invocation_turn ON team_skill_invocations(execution_id,node_id);`,
 ]
 
 export const businessSchemaVersion = migrations.length

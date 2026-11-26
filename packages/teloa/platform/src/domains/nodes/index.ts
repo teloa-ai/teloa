@@ -2,6 +2,7 @@ import type { Context } from 'cordis'
 import { randomUUID, type KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import { personalEnrollmentRoutes } from './personal-enrollment.ts'
+import { SkillAuthorityChannel } from './skill-authority-channel.ts'
 import {
   chatCapability,
   conversationAttachmentsCapability,
@@ -40,6 +41,7 @@ import {
   recordChangesCapability,
   materialToolsCapability,
   taskSkillCapability,
+  skillAuthorityCapability,
   taskSkillDirectoryCapability,
   stopTeamWorkCapability,
   teamActionCapability,
@@ -87,6 +89,7 @@ export { platformIdentity } from './identity-file.ts'
 export { registerTeamSkillHost } from './skill-host-registration.ts'
 
 export class NodeGateway {
+  readonly skillAuthority = new SkillAuthorityChannel()
   readonly registry: NodeRegistry
   readonly outgoing: OutgoingNodes
   readonly workingFiles: WorkingFileReads
@@ -533,6 +536,12 @@ export class NodeGateway {
             ? [conversationContextCapability]
             : []),
           ...(hello.capabilities.includes(operationCapability) ? [operationCapability] : []),
+          ...(this.skillAuthority.available &&
+          pairing.binding.teamId &&
+          (listenerWork || hello.capabilities.includes(teamWorkCapability)) &&
+          hello.capabilities.includes(skillAuthorityCapability)
+            ? [skillAuthorityCapability]
+            : []),
           ...(pairing.binding.teamId && hello.capabilities.includes(teamActionCapability)
             ? [teamActionCapability]
             : []),
@@ -589,6 +598,8 @@ export class NodeGateway {
         throw new ControlError('node_pairing_revoked')
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
+      if (negotiated.capabilities.includes(skillAuthorityCapability))
+        this.skillAuthority.enable(socket)
       if (negotiated.capabilities.includes(componentReportCapability))
         this.componentReports.set(socket, null)
       if (negotiated.capabilities.includes(speechCapability))
@@ -748,6 +759,12 @@ export class NodeGateway {
   }
   private async incoming(pairing: Pairing, frame: ControlFrame, socket: WebSocket) {
     const b = pairing.binding
+    if (frame.type === 'skillAuthorityQuery') {
+      void this.skillAuthority
+        .receive(socket, b, frame, () => socket === this.socketFor(b.nodeId))
+        .catch(() => socket.close(1008, 'skill_authority_unavailable'))
+      return
+    }
     if (frame.type === 'privateInputRequest') {
       void this.privateInputs
         .receive(socket, frame)

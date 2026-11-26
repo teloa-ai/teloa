@@ -1,0 +1,294 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import test from 'node:test'
+import {
+  NodeJournal,
+  TeloaNode,
+  listenForPlatform,
+} from '../../../packages/teloa/node/lib/index.js'
+import {
+  canonicalJson,
+  sha256,
+  verifySkillPermit,
+  verifySkillReceipt,
+} from '../../../packages/teloa/protocol/lib/node/index.js'
+import { registerTeamSkillHost } from '../../../packages/teloa/platform/lib/domains/nodes/index.js'
+import {
+  createContainerExecutor,
+  openTeamSkillHost,
+  toolRuntimeImage,
+} from '../../../packages/teloa/tool-executor/lib/index.js'
+import { teamTurnWorker } from '../background/team-turn-worker.mjs'
+import { activateTeamEmployee } from '../business-fixture.mjs'
+import { until } from '../compose-project.mjs'
+import { protocolFixture } from '../protocol-fixture.mjs'
+import { sampleProgramArchive } from '../skill-program-sample.mjs'
+import { adoptSkillProgram } from '../skill-program-team.mjs'
+
+for (const dialer of ['platform', 'node']) {
+  test(
+    'a live team receives a fixed skill permit and rechecks the same invocation with ' +
+      dialer +
+      ' dialing',
+    { timeout: 125000 },
+    async (t) => {
+      const f = await protocolFixture(t, { pairAssistant: false })
+      const archive = sampleProgramArchive(),
+        digest = sha256(archive)
+      const adopted = await adoptSkillProgram(f, '盘点执行权限', digest)
+      const journal = new NodeJournal(':memory:')
+      const employee = await activateTeamEmployee(
+        f.json,
+        { id: adopted.team, employees: adopted.employees },
+        f.endpoint,
+        journal.key,
+        {
+          provider: 'openai-compatible',
+          model: 'offline-counter',
+          url: 'http://127.0.0.1:1/v1',
+          secret: { mode: 'none' },
+        },
+      )
+      await employee.peer.stop()
+      const binding = employee.pairing.binding
+      const finish = Promise.withResolvers()
+      const turns = []
+      const node = new TeloaNode(journal, employee.pairing, async (turn) => {
+        turns.push(turn.executionId)
+        const context = JSON.parse(turn.text.split('\nWork context: ')[1])
+        await finish.promise
+        return JSON.stringify({
+          action: 'submit',
+          report: {
+            title: '盘点完成',
+            body: '已核对数量',
+            basis: context.source.basis,
+            evidence: [],
+            gaps: [],
+          },
+        })
+      })
+      const docker = createContainerExecutor({
+        installationId: randomUUID(),
+        image: toolRuntimeImage,
+        socketPath: process.env.TELOA_TEST_EXECUTOR_SOCKET ?? '/var/run/docker.sock',
+      })
+      let starts = 0,
+        connections = 0,
+        listener,
+        connected,
+        worker,
+        originalCommand
+      const admitted = journal.admit.bind(journal)
+      journal.admit = (scope, command) => {
+        if (command.action.kind === 'teamWork') originalCommand = command
+        return admitted(scope, command)
+      }
+      const host = openTeamSkillHost({
+        directory: join(f.dir, 'trusted-executor'),
+        binding,
+        platformKey: employee.pairing.platformKey,
+        driver: {
+          open(...args) {
+            starts++
+            return docker.open(...args)
+          },
+        },
+        recheck: (check, signal) => node.skillAuthority.recheck(check, signal),
+      })
+      f.closePeers(async () => {
+        finish.resolve()
+        await listener?.close()
+        await node.stop()
+        await connected
+        await worker?.close()
+        await docker.dispose()
+        host.close()
+        journal.close()
+      })
+      await registerTeamSkillHost(f.ctx.database, adopted.team, {
+        nodeId: binding.nodeId,
+        executorKey: host.publicKey,
+        previousRevision: 0,
+      })
+      const login = await f.api('POST', '/api/session/login', { password: 'synthetic owner' })
+      const upload = await fetch(f.base + adopted.artifact, {
+        method: 'PUT',
+        body: archive,
+        headers: {
+          'content-type': 'application/octet-stream',
+          cookie: login.headers.get('set-cookie').split(';')[0],
+        },
+      })
+      assert.equal(upload.status, 200)
+      await upload.body.cancel()
+      const edition = { versionId: adopted.initial.versionId, digest }
+      await f.json('POST', adopted.path + '/permissions', {
+        requestId: randomUUID(),
+        previousRevision: 0,
+        granted: true,
+        ...edition,
+      })
+      const path = adopted.path + '/employees/' + employee.employee.id + '/grants'
+      const grant = (granted, previousRevision) =>
+        f.json('POST', path, {
+          requestId: randomUUID(),
+          ...edition,
+          script: 'total',
+          installationRevision: 1,
+          previousRevision,
+          granted,
+        })
+      await grant(true, 0)
+      const connect = () => {
+        connected = node
+          .connect(f.endpoint, () => {
+            connections++
+          })
+          .catch(() => {})
+      }
+      if (dialer === 'platform') {
+        listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
+          onReady: () => {
+            connections++
+          },
+        })
+        await f.json('PUT', '/api/nodes/' + binding.nodeId + '/connection', {
+          endpoint: listener.endpoint.href,
+        })
+      } else connect()
+      await until(() => connections, Boolean, 'first authenticated socket')
+      const project = await f.json('POST', '/api/projects', {
+        requestId: randomUUID(),
+        fields: {
+          title: '盘点',
+          goal: '核对两项合成数量',
+          employeeIds: [employee.employee.id],
+        },
+      })
+      const task = await f.json('POST', '/api/projects/' + project.id + '/tasks', {
+        requestId: randomUUID(),
+        expectedRevision: 0,
+        employeeId: employee.employee.id,
+        title: '样品总数',
+        goal: '核对两项合成数量',
+        criteria: '写明数量',
+      })
+      worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
+      await until(() => turns[0], Boolean, 'issued project task', 35000)
+      const signal = AbortSignal.timeout(45000)
+      const input = { first: 3, second: 5 }
+      const call = {
+        executionId: turns[0],
+        invocationId: randomUUID(),
+        resourceId: adopted.resource,
+        versionId: edition.versionId,
+        script: 'total',
+        artifactDigest: digest,
+        inputDigest: sha256(canonicalJson(input)),
+      }
+      await assert.rejects(
+        node.skillAuthority.permit(originalCommand, { ...call, script: 'stock' }, signal),
+      )
+      await assert.rejects(
+        node.skillAuthority.permit({ ...originalCommand, commandId: randomUUID() }, call, signal),
+      )
+      assert.equal(starts, 0)
+
+      // Lose the real response after the platform transaction has committed its immutable permit.
+      const channel = f.ctx.nodes.skillAuthority,
+        receive = channel.receive.bind(channel)
+      const cut = Promise.withResolvers()
+      channel.receive = (socket, b, frame, current) => {
+        if (
+          frame.request.kind === 'permit' &&
+          frame.request.call.invocationId === call.invocationId
+        ) {
+          channel.receive = receive
+          const send = socket.send
+          socket.send = function (data, ...args) {
+            const reply = JSON.parse(data)
+            if (reply.type === 'skillAuthorityResponse' && reply.ticket === frame.ticket) {
+              socket.send = send
+              cut.resolve(reply.reply)
+              socket.terminate()
+              return
+            }
+            return send.call(this, data, ...args)
+          }
+        }
+        return receive(socket, b, frame, current)
+      }
+      const missing = assert.rejects(node.skillAuthority.permit(originalCommand, call, signal))
+      const first = await cut.promise
+      assert.equal(first.kind, 'permit')
+      await missing
+      if (dialer === 'node') {
+        await connected
+        connect()
+      }
+      await until(
+        () => connections,
+        (n) => n >= 2,
+        'original team reconnects',
+      )
+      const permit = await node.skillAuthority.permit(originalCommand, call, signal)
+      assert.deepEqual(permit, first.permit)
+      assert.equal(permit.claim.employeeId, employee.employee.id)
+      assert.equal(permit.claim.taskId, task.taskId)
+      const request = permit.claim.receiptId
+      const before = await host.inspect(permit, request, signal)
+      assert.equal(before.body.state, 'absent')
+      const result = await host.run(permit, request, archive, input, signal)
+      assert.deepEqual(JSON.parse(result.result), { total: 8 })
+      const permitDigest = verifySkillPermit(employee.pairing.platformKey, permit)
+      assert.ok(
+        verifySkillReceipt(host.publicKey, permitDigest, request, result.body, result.proof),
+      )
+      assert.equal((await host.inspect(permit, randomUUID(), signal)).result, result.result)
+      await assert.rejects(
+        node.skillAuthority.recordReceipt(
+          permit,
+          { state: 'confirmed', resultDigest: sha256('different result') },
+          result.proof,
+          signal,
+        ),
+      )
+      await node.skillAuthority.recordReceipt(permit, result.body, result.proof, signal)
+      await node.skillAuthority.recordReceipt(permit, before.body, before.proof, signal)
+      const fact = async () =>
+        (
+          await f.ctx.database.pool.query(
+            'SELECT result_digest,receipt_signature,confirmed_at FROM team_skill_invocations WHERE id=$1',
+            [call.invocationId],
+          )
+        ).rows[0]
+      const original = await fact()
+      assert.equal(original.result_digest, sha256(result.result))
+      assert.equal(original.receipt_signature, result.proof)
+      await assert.rejects(
+        node.skillAuthority.permit(originalCommand, { ...call, inputDigest: sha256('{}') }, signal),
+      )
+      await grant(false, 1)
+      await assert.rejects(host.inspect(permit, randomUUID(), signal))
+      await grant(true, 2)
+      await assert.rejects(host.run(permit, randomUUID(), archive, input, signal))
+      assert.equal(starts, 1)
+      assert.equal(
+        (await f.ctx.database.pool.query('SELECT count(*)::int AS n FROM team_skill_invocations'))
+          .rows[0].n,
+        1,
+      )
+      finish.resolve()
+      await until(
+        () => f.json('GET', '/api/teams/' + adopted.team + '/assignments/' + task.taskId),
+        (r) => r.state === 'awaiting-review',
+        'original task delivered',
+      )
+      assert.deepEqual(turns, [call.executionId])
+      await node.skillAuthority.recordReceipt(permit, result.body, result.proof, signal)
+      assert.deepEqual(await fact(), original)
+    },
+  )
+}

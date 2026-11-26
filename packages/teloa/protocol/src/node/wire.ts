@@ -1,4 +1,13 @@
 import { privateInputRequest, privateInputUnavailable } from './private-input-wire.ts'
+import { bindingSchema, publicKeyText, type Binding } from './binding.ts'
+export {
+  bindingSchema,
+  publicKeyText,
+  pairingSchema,
+  type Binding,
+  type Pairing,
+} from './binding.ts'
+import { skillAuthorityQuery, skillAuthorityResponse } from './skill-permit.ts'
 import { reversePartRequest, reversePartResult } from './file-parts.ts'
 import { z } from 'zod'
 import { maxMessageFiles } from '../workbench/message-files.ts'
@@ -48,30 +57,12 @@ export const operationCapability = 'approved-tool'
 export const teamActionCapability = 'team-application'
 export const stopTeamWorkCapability = 'stop-assigned-work'
 const id = z.uuid()
-const nonce = z.string().regex(/^[A-Za-z0-9_-]{43}$/u)
+const nonce = publicKeyText
 const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/u)
 const capabilities = z
   .array(z.string().regex(/^[a-z0-9-]{1,64}$/u))
   .max(32)
   .refine((list) => new Set(list).size === list.length)
-export const publicKeyText = nonce
-
-export const bindingSchema = z.strictObject({
-  platformId: id,
-  userId: id,
-  workspaceId: id,
-  nodeId: id,
-  environmentId: id,
-  teamId: id.nullable(),
-})
-export const pairingSchema = z.strictObject({
-  binding: bindingSchema,
-  platformKey: publicKeyText,
-  nodeKey: publicKeyText,
-})
-export type Binding = z.infer<typeof bindingSchema>
-export type Pairing = z.infer<typeof pairingSchema>
-
 const hello = z.strictObject({
   type: z.literal('hello'),
   nodeId: id,
@@ -272,6 +263,8 @@ const controlFrame = z.union([
   reversePartResult,
   privateInputRequest,
   privateInputUnavailable,
+  skillAuthorityQuery,
+  skillAuthorityResponse,
   referencedEventSchema,
   z.strictObject({
     type: z.literal('fileProblem'),
