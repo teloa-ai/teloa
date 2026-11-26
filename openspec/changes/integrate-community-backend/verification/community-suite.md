@@ -493,3 +493,10 @@ node tests/community/example/release.mjs \
 ## 独立检出 `56db7b1f`
 
 2026-11-26，从冻结依赖运行 `pnpm test:community`，402 项中通过 400 项，失败 2 项，跳过、取消和待办均为零，耗时 39 分 8 秒。Firefox 打开员工名册和打开一条记忆的固定版依据分别超时。在同一提交上串行重跑这两个测试文件，3/3 通过，耗时 27.8 秒。[员工名册与招聘](../../../../tests/community/employee-hiring.test.mjs) · [员工记忆与依据](../../../../tests/community/memory-browser.test.mjs)
+
+## 独立检出 `6bd6b446`
+
+2026-11-26，离线冻结安装后运行 `pnpm test:community`，402 项中通过 400 项，失败 2 项，跳过、取消和待办均为零，耗时 36 分 24 秒。
+
+- 每日简报用例期待额外一笔标题费用，实际只有记忆和简报两笔。任务执行记录不列入普通对话目录，也不会生成对话标题。`09dcf2bd` 的专项核对了实际模型请求与用量。[页头与辅助模型用量](../../migrate-workbench-interface/evidence/task-process-visibility.md#对话页头与辅助模型用量)
+- Firefox 在第二次重建关键词索引后等待「刷新核对」超时。用同一冻结提交重跑该测试文件，2/2 通过，耗时 47.7 秒。该轮日志没有记录鼠标或索引刷新事件的顺序。[检索管理用例](../../../../tests/community/material-keyword-index.test.mjs)

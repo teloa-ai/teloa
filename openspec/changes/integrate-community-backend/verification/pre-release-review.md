@@ -1,6 +1,21 @@
 # 正式交付前的跨变更核对
 
-2026-11-25，以 `743f665e` 为工作树基线，核对两份活动变更、六份增量规范、现行工作台构建输入和已登记的实测。工程骨架、首个安全运营闭环和正式社区版有各自的验收范围。[整体计划](../../../../docs/architecture/foundation/a7-refactor-plan/index.md)
+工程骨架、首个安全运营闭环和正式社区版各有验收范围。[整体计划](../../../../docs/architecture/foundation/a7-refactor-plan/index.md)
+
+## 2026-11-26 已确认事项的交接
+
+以 `7e1af449` 核对当前任务清单，后端已勾选 24/30，工作台已勾选 6/16。九项决定的原文分列于[后端设计](../design.md)和[工作台设计](../../migrate-workbench-interface/design.md)。实际覆盖的操作如下。
+
+- 团队 OAuth 已验 3600 秒、3601 秒和未声明有效期三种签发结果。远程团队的两种配对方向均能查询同一宿主已签署的回执，工作台按团队显示登记状态。员工从日常入口发起完整运行和执行器默认启动方式仍在 R07.3。[OAuth 提示与重试](application-oauth.md#一小时边界与工作台提示) · [宿主回执](team-executor-receipts.md) · [工作台登记状态](../../migrate-workbench-interface/evidence/skill-program-permissions.md#公开详情里的团队执行器与历史回执)
+- 选择多项历史工作补办时，测试核对了实际等待的任务数和零次模型调用。群消息与项目交办分别验证了预选协调员工、换人和取消表单。两个浏览器会话也验证了同名团队环境的目录收藏可以分开，并须手动选用。[补办](../../migrate-workbench-interface/evidence/plan-history-preview.md#多条历史事项沿用已有额度) · [交办表单](../../migrate-workbench-interface/evidence/team-coordinator.md#有来源的手动交办) · [目录收藏](../../migrate-workbench-interface/evidence/registered-project-folders.md#团队容器与跨设备选用)
+- 跨项目分享验证了接收人的依据权限，撤权后下一次检索和交付都会收起结论。每日整理覆盖显式启用后所选对话的新消息、撤回授权、等待额度和重复调度。首次选入前的历史仍待决定。[分享与撤权](../../migrate-workbench-interface/evidence/project-memory-sharing.md) · [每日整理与真实排期](daily-private-memory.md)
+- 本人助手以创造模式完成第二轮，员工和侧聊在模型调用前被拒。临时队友面板已在对话与任务的执行详情显示本轮队友、状态和任务，继续交办回到主聊。[创造模式](private-creator-mode.md) · [执行小组](../../migrate-workbench-interface/evidence/execution-team-panel.md#运行中的临时队友)
+
+本轮工作台核对了 66 处原宿主声明，其中 36 处已接入、18 处部分接入、6 处仅迁源码、5 处待迁入、1 处为宿主内部。计数单位是原注册声明，逐页交接另有 53 行。正式候选的三种安装和独立 CI 回执继续由 R09 跟踪。[来源清册](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md) · [社区回归](community-suite.md)
+
+## 2026-11-25 工作树核对
+
+以下记录以 `743f665e` 为基线，覆盖两份活动变更、六份增量规范和当时的构建输入。
 
 | 变更                                                     | 规范和场景                      | OpenSpec 实施进度 | 还要关闭的任务                     |
 | -------------------------------------------------------- | ------------------------------- | ----------------- | ---------------------------------- |
