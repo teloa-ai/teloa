@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { sourceGraph, sourceSnapshot } from './workbench-source-graph.mjs'
+import { readOriginalSamples } from './workbench-original-samples.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const baseline = '61192a3bacf85a16b2bf02055cde01425e3b23a5'
@@ -18,10 +19,13 @@ const { values } = parseArgs({
     row: { type: 'string' },
     slots: { type: 'boolean' },
     dsh: { type: 'string' },
+    samples: { type: 'string' },
     json: { type: 'boolean' },
   },
 })
 const targetRows = json('config/workbench-migration-targets.json')
+const samples = values.samples && readOriginalSamples(resolve(values.samples), root)
+if (samples) assert.deepEqual([...samples.keys()].sort(), Object.keys(targetRows).sort())
 const pinned = json('config/dsh-baseline.json')
 const lock = json('config/dsh-package-versions.json')
 assert.equal(lock.sourceCommit, pinned.commit)
@@ -182,6 +186,7 @@ for (const chapter of chapters) {
       primaries,
       targets,
       retainedSources,
+      ...(samples && { originalScreens: samples.get(id) }),
       families: familyNames,
       outsideHostClosure: primaries.filter((p) => !hostSources.has(p)),
       hostRegistrations: host.slots.filter((slot) => sourceSet.has(slot.componentSource)),
@@ -205,6 +210,7 @@ const overview = {
   hostFiles: host.files.length,
   registrations: host.slots.length,
   pages: rows.length,
+  ...(samples && { pagesWithOriginalScreens: samples.size }),
   primaryFiles: new Set(rows.flatMap((r) => r.primaries)).size,
   rowsWithTargets: rows.filter((r) => r.targets.length).length,
   rowsWithoutTargets: rows.filter((r) => !r.targets.length).map((r) => r.id),

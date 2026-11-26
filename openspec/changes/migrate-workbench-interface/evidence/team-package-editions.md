@@ -16,6 +16,10 @@
 
 读取回执时，平台按当前工作空间、本人和原请求号查询。未登录返回 401，以员工身份访问返回 403，格式错误和未知请求号分别返回 400、404。[浏览器与接口测试](../../../../tests/community/team-package-editions.test.mjs)
 
+## 本地包加载前的原界面
+
+2026-11-25，在 1366 × 900 和 390 × 844 的 Firefox 中用基准 `61192a3b` 的 `IndustryLoadForm` 打开「调研助理」合成包。原界面列出加载位置、一个员工和一个技能。点「加载」后，原宿主夹具只收到一次请求，内容号、摘要和选定位置均与预览一致。固定内容、提交与请求参数由原浏览器用例核对。新版的重试、另建和原团队回读见上节。[原用例](../../../../packages/client/ui-workbench/tests/market-share-import.browser.test.ts) · [原桌面](skeleton-screens/original-market-load-desktop.png) · [原窄屏](skeleton-screens/original-market-load-narrow.png)
+
 ## 员工模板比较界面
 
 从基线 `61192a3b` 迁入员工模板比较及字段差异组件，给原、新组件送入同一份本地员工改动和候选模板。可分别选择保留本地值、采用模板值或取消。更换预览后需重新选择。测试记录组件回调并拦截所有网络请求，操作期间发出的服务请求为零。员工原地更新按 [C2](../../../../docs/architecture/modules/c2-employees-and-templates.md#模板更新) 暂缓，正式工作台只开放上表的另建入口。[迁入组件](../../../../packages/teloa/workbench/src/client/market-preparation/IndustryEmployeeUpgradeReview.tsx)
