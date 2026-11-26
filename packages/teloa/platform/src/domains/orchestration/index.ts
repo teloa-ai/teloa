@@ -188,6 +188,7 @@ export async function authorizeOperation(
       ])
       if (!row.source)
         await client.query("UPDATE work_tasks SET state='running' WHERE id=$1", [row.taskId])
+      await appendWorkbenchChange(client, row.workspaceId, { kind: 'attentionChanged' })
     }
     return response
   })
@@ -235,6 +236,7 @@ export interface WorkflowNotice {
 }
 export async function markDisconnectedOperations(db: Database, nodeId: string) {
   await db.transaction(async (client) => {
+    const workspaces = new Set<string>()
     const rows = await client.query<{ execution_id: string }>(
       `SELECT o.execution_id FROM work_operations o JOIN executions e ON e.id=o.execution_id
       WHERE e.node_id=$1 AND o.state='issued' AND e.state<>'needs-review' ORDER BY o.execution_id`,
@@ -259,7 +261,10 @@ export async function markDisconnectedOperations(db: Database, nodeId: string) {
         executionId: execution_id,
         state: 'needs-review',
       })
+      workspaces.add(row.workspaceId)
     }
+    for (const id of workspaces)
+      await appendWorkbenchChange(client, id, { kind: 'attentionChanged' })
   })
 }
 export class BackgroundRuntime {

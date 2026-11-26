@@ -141,6 +141,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [sending, setSending] = useState(false)
   const [attention, setAttention] = useState(0)
   const [work, setWork] = useState<BackgroundRecord[]>([])
+  const latestWorkRead = useRef(0)
   const [grants, setGrants] = useState<(ToolIdentity & { id: string; environmentId: string })[]>([])
   const feed = useRef<ReturnType<typeof observeWorkbench>>()
   const row = useRef<Selection>()
@@ -333,13 +334,21 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const refreshWork = async () => {
     const selection = row.current
     if (!selection) return
-    const [records, available] = await Promise.all([
-      api<{ work: BackgroundRecord[] }>('/conversations/' + selection.id + '/work'),
-      api<{ grants: (ToolIdentity & { id: string; environmentId: string })[] }>('/api/tool-grants'),
-    ])
-    if (row.current === selection) {
-      setWork(records.work)
-      setGrants(available.grants)
+    const revision = ++latestWorkRead.current
+    const current = () => row.current === selection && latestWorkRead.current === revision
+    try {
+      const [records, available] = await Promise.all([
+        api<{ work: BackgroundRecord[] }>('/conversations/' + selection.id + '/work'),
+        api<{ grants: (ToolIdentity & { id: string; environmentId: string })[] }>(
+          '/api/tool-grants',
+        ),
+      ])
+      if (current()) {
+        setWork(records.work)
+        setGrants(available.grants)
+      }
+    } catch (error) {
+      if (current()) throw error
     }
   }
   const stop = async (execution: string) => {

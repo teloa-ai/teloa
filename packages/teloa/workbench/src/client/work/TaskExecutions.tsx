@@ -14,6 +14,7 @@ import { ExecutionDiagnostics } from '../models/ExecutionDiagnostics.tsx'
 import { ModelUsage } from '../models/ConversationUsage.tsx'
 import { ExecutionTeamEntry } from '../conversation/agent-team/ExecutionTeamEntry.tsx'
 import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
+import { OperationOutcome } from '../conversation/approval/OperationOutcome.tsx'
 import css from './TaskPage.module.css'
 
 const executionStates = new Map<string, readonly [MessageKey, StatusPillTone]>([
@@ -27,23 +28,6 @@ const executionStates = new Map<string, readonly [MessageKey, StatusPillTone]>([
   ['failed', ['status.failed', 'danger']],
   ['needs-review', ['attention.review', 'warn']],
 ])
-
-const approvalLabels = new Map<string, MessageKey>([
-  ['pending', 'approvalCard.status.pending'],
-  ['approved', 'approvalCard.status.approved'],
-  ['rejected', 'approvalCard.status.rejected'],
-  ['revoked', 'common.withdrawn'],
-  ['expired', 'approvalCard.status.expired'],
-])
-
-const operationLabels = {
-  waiting: 'taskExecution.operation.notIssued',
-  ready: 'taskExecution.operation.notIssued',
-  issued: 'taskExecution.operation.issued',
-  confirmed: 'task.detail.operation.verified',
-  unverified: 'task.detail.operation.unknown',
-  cancelled: 'status.cancelled',
-} as const satisfies Record<BackgroundRecord['operationState'], MessageKey>
 
 function ExecutionStatus({ state }: { state: string }) {
   const { t } = useI18n()
@@ -131,19 +115,8 @@ function ExecutionDetail({
         (operation.data ? (
           <section>
             <h3>{operation.data.title}</h3>
-            <p>
-              <span>{t(approvalLabels.get(operation.data.approval) ?? 'status.unknown')}</span> ·{' '}
-              <span>
-                {t(
-                  Object.hasOwn(operationLabels, operation.data.operationState)
-                    ? operationLabels[operation.data.operationState]
-                    : 'status.unknown',
-                )}
-              </span>
-            </p>
-            <p>
-              {operation.data.tool.target} · {operation.data.receipt ?? operation.data.reason}
-            </p>
+            <OperationOutcome record={operation.data} />
+            <p>{operation.data.tool.target}</p>
             <code>{operation.data.digest}</code>
             {operation.data.source?.requestedBy.kind === 'employee' && (
               <DelegatedApproval record={operation.data} revision={revision} />

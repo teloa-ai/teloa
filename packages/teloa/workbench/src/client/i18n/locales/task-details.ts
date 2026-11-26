@@ -1,5 +1,18 @@
 export const TASK_DETAIL_MESSAGE_ROWS = [
   [
+    'taskExecution.operation.disconnected',
+    '连接已断开，等待核对原操作。',
+    '連線已中斷，等待核對原操作。',
+    'Connection lost. Waiting to verify the original operation.',
+    '接続が切れました。元の操作の結果を確認しています。',
+    '연결이 끊겼습니다. 원래 작업의 결과를 확인할 때까지 기다립니다.',
+    'Đã mất kết nối. Đang chờ xác minh thao tác ban đầu.',
+    'Se perdió la conexión. La operación original está pendiente de verificación.',
+    'Connexion perdue. L’opération initiale est en attente de vérification.',
+    'Verbindung unterbrochen. Die ursprüngliche Aktion muss noch überprüft werden.',
+    'A conexão foi perdida. A operação original aguarda verificação.',
+  ],
+  [
     'taskExecution.state.queued',
     '已排队',
     '已排隊',

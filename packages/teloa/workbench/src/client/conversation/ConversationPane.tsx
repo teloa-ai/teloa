@@ -22,6 +22,7 @@ import { Composer } from './Composer.tsx'
 import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { WorkApproval } from './approval/WorkApproval.tsx'
+import { OperationOutcome } from './approval/OperationOutcome.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { ReplyFiles, useReplyFiles } from '../artifacts/ReplyFiles.tsx'
 import { ReplyWorkingFiles, type WorkingFileLocation } from '../artifacts/ReplyWorkingFiles.tsx'
@@ -464,24 +465,12 @@ export function ConversationPane({
                             {work && (
                               <details data-work-operation={work.operationId}>
                                 <summary>
-                                  {zh ? '审批记录' : 'Approval record'} · {work.title}
+                                  {t('delegate.history')} · {work.title}
                                 </summary>
                                 <p>
                                   {work.tool.action} · {work.tool.target} · {work.tool.account}
                                 </p>
-                                <p>
-                                  {work.approval} · {work.state}
-                                </p>
-                                {work.reason && (
-                                  <p>
-                                    {work.reason === 'connection_lost_after_permit'
-                                      ? zh
-                                        ? '连接已断开，等待核对原操作。'
-                                        : 'Connection lost; waiting to verify the original operation.'
-                                      : work.reason}
-                                  </p>
-                                )}
-                                {work.receipt && <p>{work.receipt}</p>}
+                                <OperationOutcome record={work} />
                               </details>
                             )}
                           </Fragment>

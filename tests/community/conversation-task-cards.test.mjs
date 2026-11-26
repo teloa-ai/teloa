@@ -207,19 +207,60 @@ test(
     await pane.getByText('完整参数', { exact: true }).click()
     assert.deepEqual(JSON.parse(await pane.locator('details pre').innerText()), parameters)
     await pane.getByText('SHA-256 ' + item.digest, { exact: true }).waitFor()
+    const remote = second.locator('[data-work-operation="' + item.operationId + '"]')
+    await remote.locator('summary').click()
+    await remote.getByText('待审批', { exact: true }).waitFor()
+    await remote.getByText('尚未发出执行许可', { exact: true }).waitFor()
     const path = '/api/approvals/' + item.approvalId + '/decisions'
     const rejected = await f.api('POST', path, { decision: 'approved', digest: '0'.repeat(64) })
     assert.equal(rejected.status, 409)
     assert.equal((await f.json('GET', '/api/approvals/' + item.approvalId)).approval, 'pending')
+    const held = Promise.withResolvers(),
+      release = Promise.withResolvers()
+    t.after(() => release.resolve())
+    await second.route(
+      f.base + root + '/work',
+      async (route) => {
+        const response = await route.fetch()
+        assert.equal((await response.json()).work[0].approval, 'pending')
+        held.resolve()
+        await release.promise
+        await route.fulfill({
+          response,
+          headers: { ...response.headers(), 'x-test-revision': 'earlier' },
+        })
+      },
+      { times: 1 },
+    )
+    const otherChat = await f.json('POST', '/conversations')
+    await f.json('POST', '/conversations/' + otherChat.id + '/work', {
+      ...input,
+      requestId: randomUUID(),
+      title: '核对另一项工作',
+      parameters: {},
+    })
+    await held.promise
     const decided = first.waitForRequest(
       (req) => req.method() === 'POST' && req.url() === f.base + path,
     )
     await pane.getByRole('button', { name: '允许一次', exact: true }).click()
     const decision = (await decided).postDataJSON()
     assert.deepEqual(decision, { decision: 'approved', digest: item.digest })
-    const remote = second.locator('[data-work-operation="' + item.operationId + '"]')
-    await remote.locator('summary').click()
-    await remote.getByText(/approved/).waitFor()
+    await remote.getByText('已批准', { exact: true }).waitFor()
+    await remote.getByText('尚未发出执行许可', { exact: true }).waitFor()
+    assert.equal(await remote.getByText('已核验', { exact: true }).count(), 0)
+    const earlier = second.waitForResponse(
+      (r) => r.url() === f.base + root + '/work' && r.headers()['x-test-revision'] === 'earlier',
+    )
+    release.resolve()
+    await (await earlier).finished()
+    await second.evaluate(
+      () =>
+        new Promise((done) =>
+          globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(done)),
+        ),
+    )
+    assert.equal(await remote.getByText('已批准', { exact: true }).count(), 1)
     await second.reload()
     const card = second.locator('[data-object-id="' + item.taskId + '"]')
     await card.getByRole('button').waitFor()

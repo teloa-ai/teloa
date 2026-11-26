@@ -18,6 +18,7 @@ import { BusinessChangeSetPreview } from '../business/BusinessChangeSetPreview.t
 import { businessLink } from '../business/route.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { WorkApproval } from '../conversation/approval/WorkApproval.tsx'
+import { OperationOutcome } from '../conversation/approval/OperationOutcome.tsx'
 import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
 import { teamRequest } from '../teams-client.ts'
 import { AttentionDecisionCard } from './AttentionDecisionCard.tsx'
@@ -75,8 +76,6 @@ function ApprovalDetail({
   revision: number
   refresh: () => void
 }) {
-  const { locale } = useI18n(),
-    zh = locale.startsWith('zh')
   const id = data.approvalId
   const [failure, setFailure] = useState('')
   async function decide(record: BackgroundRecord, decision: 'approved' | 'rejected') {
@@ -93,19 +92,13 @@ function ApprovalDetail({
       refresh()
     }
   }
-  const outcomes: Record<string, string> = zh
-    ? { approved: '已批准', rejected: '已拒绝', expired: '已过期', revoked: '已撤回' }
-    : { approved: 'Approved', rejected: 'Rejected', expired: 'Expired', revoked: 'Revoked' }
   return (
     <>
       {failure && <p role="alert">{failure}</p>}
       {data.approval === 'pending' ? (
         <WorkApproval record={data} decide={decide} revision={revision} />
       ) : (
-        <p role="status">
-          {outcomes[data.approval] ?? data.approval}
-          {data.receipt ? ' · ' + data.receipt : ''}
-        </p>
+        <OperationOutcome record={data} />
       )}
       {data.approval !== 'pending' && data.source?.requestedBy.kind === 'employee' && (
         <DelegatedApproval record={data} revision={revision} />

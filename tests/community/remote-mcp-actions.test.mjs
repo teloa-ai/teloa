@@ -234,7 +234,11 @@ test(
     )
     assert.deepEqual(target.calls(upgrade.operationId), [])
     browser = await firefox.launch()
-    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 390, height: 844 },
+    })
+    const page = await context.newPage()
     assert.equal(
       (
         await page.request.post(f.base + '/api/session/login', {
@@ -359,6 +363,11 @@ test(
     const [held, retry] = await Promise.all([send(heldPath, request), send(heldPath, request)])
     assert.equal(held.operationId, retry.operationId)
     target.fault(held.operationId, 'hold')
+    const observer = await context.newPage()
+    observer.setDefaultTimeout(12000)
+    await observer.goto(f.base + '/#attention?item=' + held.approvalId)
+    const observing = observer.getByRole('dialog')
+    await observing.getByRole('button', { name: '允许一次' }).waitFor()
     await approve(held)
     await until(
       () => target.receipt(held.operationId),
@@ -368,6 +377,8 @@ test(
     const issued = await json('GET', '/api/approvals/' + held.approvalId)
     assert.equal(issued.operationState, 'issued')
     assert.equal(issued.receipt, null)
+    await observing.getByText('执行许可已发出', { exact: true }).waitFor()
+    assert.equal(await observing.getByText('已核验', { exact: true }).count(), 0)
     await page.goto(f.base + '/#tasks?' + new URLSearchParams({ team: team.id, item: held.taskId }))
     await page.locator('[data-execution-id="' + held.executionId + '"]').click()
     const issuedDetail = page.locator('[data-execution-detail="' + held.executionId + '"]')
@@ -376,12 +387,16 @@ test(
     await node.stop()
     await connection
     await wait(heldPath, held.operationId, (r) => r?.state === 'needs-review')
+    await observing.getByText('连接已断开，等待核对原操作。', { exact: true }).waitFor()
     await json('DELETE', grants + '/' + writeGrant.id)
     await connect()
     assert.equal(
       (await wait(heldPath, held.operationId, (r) => !!r?.receipt)).receipt,
       target.receipt(held.operationId).receipt,
     )
+    await observing.getByText('已核验', { exact: true }).waitFor()
+    await observing.getByText(target.receipt(held.operationId).receipt, { exact: true }).waitFor()
+    await observer.close()
     assert.deepEqual(
       target.calls(held.operationId).map((c) => [c.path, c.name]),
       [
