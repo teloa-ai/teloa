@@ -35,6 +35,7 @@ const identityFile =
   join(homedir(), '.teloa', 'platform', 'node-signing.key')
 const ctx = await createPlatform({
   connectionString,
+  manualFeedback: (process.env.TELOA_MANUAL_FEEDBACK ?? 'true') === 'true',
   ...(command === 'serve' && process.env.TELOA_REVIEWED_TOOLS_FILE
     ? { toolAssessmentFile: process.env.TELOA_REVIEWED_TOOLS_FILE }
     : {}),

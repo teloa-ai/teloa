@@ -1,5 +1,5 @@
 import { MoreHorizontal } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { DetailsMenu } from '../artifacts/DetailsMenu.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { conversationHeaderCopy } from '../conversation-header-copy.ts'
@@ -12,12 +12,15 @@ export function ConversationOptions({
   id,
   revision,
   create,
+  openFeedback,
 }: {
   id: string
   revision: number
   create?: () => void
+  openFeedback?: ((trigger: HTMLElement) => void) | undefined
 }) {
   const [files, setFiles] = useState(false)
+  const opener = useRef<HTMLElement>(null)
   // Keep the actions under the pointer in place while conversation metadata is arriving.
   const [offerNewConversation, setOfferNewConversation] = useState(false)
   const { locale, t } = useI18n(),
@@ -26,6 +29,7 @@ export function ConversationOptions({
     <>
       <DetailsMenu className={css.messageContext} resetKey={id} closeOnSelect>
         <summary
+          ref={opener}
           onClick={() => setOfferNewConversation(Boolean(create))}
           data-teloa-conversation-options
           data-conversation-id={id}
@@ -44,6 +48,18 @@ export function ConversationOptions({
             {t('shell.artifacts')}
           </button>
           <DiagnosticDownloadButton id={id} download={downloadConversation} menu />
+          {openFeedback && (
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="dialog"
+              onClick={() => {
+                if (opener.current) openFeedback(opener.current)
+              }}
+            >
+              {t('feedback.menu')}
+            </button>
+          )}
         </div>
       </DetailsMenu>
       {files && (

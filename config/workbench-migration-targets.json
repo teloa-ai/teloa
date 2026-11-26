@@ -59,6 +59,9 @@
     "conversation/directory/FolderControls.tsx"
   ],
   "C02": [
+    "about/TeloaFeedback.tsx",
+    "conversation/MessageFeedbackActions.tsx",
+    "conversation/use-conversation-feedback.tsx",
     "conversation/ConversationPane.tsx",
     "conversation/Composer.tsx",
     "conversation/references/RecordPreparation.tsx",

@@ -29,6 +29,7 @@ import {
   MessageAttachments,
 } from './attachments/AttachmentViews.tsx'
 import { MessageIconActions } from './MessageIconActions.tsx'
+import { MessageFeedbackActions } from './MessageFeedbackActions.tsx'
 import { formatMessageClock } from './message-clock.ts'
 import { useCalendarDay } from './use-calendar-day.ts'
 import { useStopShortcut } from './use-stop-shortcut.ts'
@@ -118,6 +119,7 @@ export function ConversationPane({
   home,
   briefing,
   openConversation,
+  openFeedback,
 }: {
   locationRevision: number
   planCards: Map<string, DialoguePlanCard[]>
@@ -125,6 +127,7 @@ export function ConversationPane({
   home: boolean
   briefing: ReactNode
   openConversation: (id: string) => void
+  openFeedback?: ((trigger: HTMLElement) => void) | undefined
 }) {
   const { locale, t } = useI18n()
   const record = !home && chat.id ? selectedRecord(chat.id) : undefined
@@ -165,6 +168,14 @@ export function ConversationPane({
   }, [home])
   async function submit(text: string, grantId?: string) {
     const id = chat.id
+    if (!grantId && text.trim() === '/feedback') {
+      const editor = homeRoot.current?.querySelector<HTMLElement>('[data-composer-input]')
+      if (openFeedback && editor) {
+        openFeedback(editor)
+        chat.setDraft('')
+      }
+      return
+    }
     const visit = homeVisit.current
     if ((await chat.send(text, grantId)) && id && home && visit === homeVisit.current)
       openConversation(id)
@@ -350,7 +361,14 @@ export function ConversationPane({
                             >
                               {(actions) => (
                                 <Row
-                                  actions={actions}
+                                  actions={
+                                    <>
+                                      {item.role === 'assistant' && openFeedback && (
+                                        <MessageFeedbackActions open={openFeedback} />
+                                      )}
+                                      {actions}
+                                    </>
+                                  }
                                   attachments={item.attachments}
                                   id={item.id}
                                   role={item.role}
@@ -458,6 +476,11 @@ export function ConversationPane({
                       chat={chat}
                       reference={record}
                     />
+                  )}
+                  {!openFeedback && chat.draft.trim() === '/feedback' && (
+                    <p className={shell.notice} role="status">
+                      {t('feedback.notEnabled')}
+                    </p>
                   )}
                   {chat.archived ? (
                     <p className={shell.notice} role="status">

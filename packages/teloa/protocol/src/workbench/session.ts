@@ -19,4 +19,6 @@ export const sessionRoutes = {
 export interface DeploymentRelease {
   edition: 'community'
   version: string
+  /** Whether this deployment offers the owner's manually submitted product feedback form. */
+  manualFeedback: boolean
 }

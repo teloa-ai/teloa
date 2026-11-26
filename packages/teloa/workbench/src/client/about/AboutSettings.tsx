@@ -89,7 +89,7 @@ export function AboutSettings({ theme }: { theme: 'light' | 'dark' }) {
           </a>
         </p>
       </section>
-      <AboutContacts version={version} />
+      <AboutContacts version={version} manualFeedback={release.data.manualFeedback} />
     </section>
   )
 }

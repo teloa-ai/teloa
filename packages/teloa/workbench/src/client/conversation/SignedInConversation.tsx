@@ -3,6 +3,8 @@ import { ConversationPlanClock, useConversationPlans } from './ConversationPlanC
 import { lazy, Suspense, useEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ConversationOptions } from '../diagnostics/ConversationOptions.tsx'
+import type { TeloaFeedbackModel } from '../about/TeloaFeedbackClient.ts'
+import { useConversationFeedback } from './use-conversation-feedback.tsx'
 import type { DeploymentSession, DialogueEmployee } from '@teloa/protocol'
 import { directoryVisit } from './directory/type-navigation.ts'
 import { ConversationDirectory } from './directory/ConversationDirectory.tsx'
@@ -26,6 +28,7 @@ function messageSearchTerm() {
 const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
 export default function SignedInConversation({
   headerActions,
+  feedbackDrafts,
   employeeChanged,
   filesOpen,
   focusDirectory,
@@ -42,6 +45,7 @@ export default function SignedInConversation({
   attentionCount,
 }: {
   headerActions: HTMLElement | null
+  feedbackDrafts: Map<string, TeloaFeedbackModel>
   employeeChanged: (employee: DialogueEmployee | undefined) => void
   filesOpen: boolean
   focusDirectory: boolean
@@ -70,6 +74,7 @@ export default function SignedInConversation({
     return () => window.removeEventListener('hashchange', restore)
   }, [])
   const chat = useWorkbenchChat(owner, onSessionLost, home)
+  const feedback = useConversationFeedback(feedbackDrafts, chat.id)
   const columns = useRef<HTMLDivElement>(null)
   const room = useOverviewRoom(columns, filesOpen, chat.id)
   const [overview, setOverview] = useState<{ conversation: string; selected: boolean } | null>(null)
@@ -175,6 +180,7 @@ export default function SignedInConversation({
                 key={chat.id}
                 id={chat.id}
                 revision={chat.fileRevision}
+                openFeedback={feedback.open}
                 {...(chat.place.data && !actor ? { create: newConversation } : {})}
               />
             </>,
@@ -218,6 +224,7 @@ export default function SignedInConversation({
             <ConversationPane
               chat={chat}
               planCards={relatedPlans.byMessage}
+              openFeedback={feedback.open}
               locationRevision={locationRevision}
               home={home}
               openConversation={openConversation}
@@ -253,6 +260,7 @@ export default function SignedInConversation({
           </Suspense>
         )}
       </div>
+      {feedback.dialog}
     </SideConversations>
   )
 }

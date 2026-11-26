@@ -67,6 +67,7 @@ export function platformEnvironment(state) {
     TELOA_DATABASE_URL_FILE: join(state, 'platform', 'business-url'),
     TELOA_PLATFORM_IDENTITY_FILE: join(state, 'platform', 'node-signing.key'),
     TELOA_TEAM_CATALOG_DIR: process.env.TELOA_TEAM_CATALOG_DIR || join(repository, 'team-packages'),
+    TELOA_MANUAL_FEEDBACK: process.env.TELOA_MANUAL_FEEDBACK ?? 'true',
     ...(process.env.TELOA_TEAM_CATALOG_INDEX
       ? { TELOA_TEAM_CATALOG_INDEX: process.env.TELOA_TEAM_CATALOG_INDEX }
       : {}),

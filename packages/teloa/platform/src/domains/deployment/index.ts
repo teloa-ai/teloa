@@ -31,10 +31,10 @@ export function describePlatformModules(
     state: loaded.get(plugin) ?? 'unregistered',
   }))
 }
-export const deploymentRelease: DeploymentRelease = {
+export const deploymentRelease = {
   edition: 'community',
   version: manifest.version,
-}
+} as const
 export const deploymentPlugin = {
   inject: {
     http: { required: true },
@@ -42,11 +42,16 @@ export const deploymentPlugin = {
     database: { required: true },
     nodes: { required: false },
   },
-  apply(ctx: Context, options: { modules: () => PlatformModule[] }) {
-    ctx.http.route(ctx, 'GET', '/api/deployment/release', async ({ request }) => {
-      await ctx.identity.require(request)
-      return deploymentRelease
-    })
+  apply(ctx: Context, options: { modules: () => PlatformModule[]; manualFeedback: boolean }) {
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/deployment/release',
+      async ({ request }): Promise<DeploymentRelease> => {
+        await ctx.identity.require(request)
+        return { ...deploymentRelease, manualFeedback: options.manualFeedback }
+      },
+    )
     ctx.http.route(
       ctx,
       'GET',

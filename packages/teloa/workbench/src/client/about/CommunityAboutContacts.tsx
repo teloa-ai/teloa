@@ -18,7 +18,13 @@ import { OfficialAboutContacts } from './OfficialAboutContacts.js'
 type QrKind = 'author' | 'community' | 'support'
 
 // 仅社区构建导入本模块；商业构建的依赖图不包含个人资料或二维码。
-export function AboutContacts({ version }: { version: string }) {
+export function AboutContacts({
+  version,
+  manualFeedback,
+}: {
+  version: string
+  manualFeedback: boolean
+}) {
   const { locale, t } = useI18n()
   const showWechat = supportQrKind(locale) === 'wechat'
   const [activeQr, setActiveQr] = useState<QrKind>()
@@ -34,6 +40,7 @@ export function AboutContacts({ version }: { version: string }) {
   return (
     <OfficialAboutContacts
       version={version}
+      manualFeedback={manualFeedback}
       identity={
         <div className={css.contactIdentity}>
           <span className={css.contactLabel}>{t('about.developer')}</span>

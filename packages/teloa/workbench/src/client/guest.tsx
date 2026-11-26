@@ -32,6 +32,7 @@ import { EmployeeAvatar } from './EmployeeAvatar.tsx'
 import { conversationHeaderCopy } from './conversation-header-copy.ts'
 import { createToastStore, ToastHost, ToastProvider } from './Toast.tsx'
 import { createRoot } from 'react-dom/client'
+import type { TeloaFeedbackModel } from './about/TeloaFeedbackClient.ts'
 import { flushSync } from 'react-dom'
 import clsx from 'clsx'
 import {
@@ -274,6 +275,7 @@ function GuestWorkbench({
   const [activeEmployee, setActiveEmployee] = useState<DialogueEmployee>()
   const [conversationMenu, setConversationMenu] = useState<HTMLDivElement | null>(null)
   const toastStore = useMemo(() => createToastStore(), [account?.principal?.sessionId])
+  const feedbackDrafts = useMemo(() => new Map<string, TeloaFeedbackModel>(), [searchScope])
   const [searchDirectory, setSearchDirectory] = useState(() =>
     location.hash.startsWith('#conversations?'),
   )
@@ -876,6 +878,7 @@ function GuestWorkbench({
           ) : account?.principal && (view === 'home' || view === 'messages') ? (
             <Suspense fallback={null}>
               <SignedInConversation
+                feedbackDrafts={feedbackDrafts}
                 headerActions={conversationMenu}
                 closeDirectory={() => {
                   setDirectoryOpen(false)

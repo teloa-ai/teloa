@@ -28,6 +28,8 @@ docker compose -f deploy/community/compose.yaml exec -T platform node lib/server
 
 ## 开始办理工作
 
+社区版默认提供本人主动填写的反馈表单。在启动 pnpm 或 Compose 前设置 `TELOA_MANUAL_FEEDBACK=false`，可以关闭本部署的表单入口。工作台仍可下载本地诊断和查看联系方式。[反馈入口与交付内容](../teams/workbench-display.md)
+
 在工作台设置中配置模型。在团队详情复制新团队的编号。本机 pnpm 安装可从解压目录运行 `pnpm community:team-environment --native ~/.teloa/community --team <team-id>`。Compose 安装可在装有 Node.js 24 的宿主机运行 `node deploy/community/prepare-team-environment.mjs --team <team-id>`；使用自定义 Compose 项目名时追加 `--project <name>`。
 
 首次使用本地语音前，本机 pnpm 安装执行 `pnpm community:prepare-voice`。Compose 安装执行 `docker compose -f deploy/community/compose.yaml exec -T assistant node /opt/teloa/node/lib/cli.js prepare-voice`。准备命令会校验下载的模型，后续转写可以在本地完成。

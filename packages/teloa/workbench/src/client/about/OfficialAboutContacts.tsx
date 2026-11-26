@@ -8,12 +8,14 @@ import { TeloaFeedbackModel } from './TeloaFeedbackClient.js'
 // 商业版只使用官方联系；社区构建可以在同一布局中追加社区入口。
 export function OfficialAboutContacts({
   version,
+  manualFeedback,
   identity,
   links,
   actions,
   children,
 }: {
   version: string
+  manualFeedback: boolean
   identity?: ReactNode
   links?: ReactNode
   actions?: ReactNode
@@ -43,14 +45,16 @@ export function OfficialAboutContacts({
           </h3>
           <div className={css.contactCardActions}>
             <a href="mailto:support@teloa.ai">support@teloa.ai</a>
-            <button
-              type="button"
-              className={css.feedbackButton}
-              onClick={() => setFeedbackOpen(true)}
-              aria-haspopup="dialog"
-            >
-              {t('feedback.open')}
-            </button>
+            {manualFeedback && (
+              <button
+                type="button"
+                className={css.feedbackButton}
+                onClick={() => setFeedbackOpen(true)}
+                aria-haspopup="dialog"
+              >
+                {t('feedback.open')}
+              </button>
+            )}
           </div>
         </div>
         <div className={css.contactCard}>
@@ -65,7 +69,7 @@ export function OfficialAboutContacts({
       </div>
       <p className={css.foundationLine}>{t('about.foundationDescription')}</p>
       {children}
-      {feedbackOpen && (
+      {manualFeedback && feedbackOpen && (
         <TeloaFeedbackForm model={feedbackModel} onClose={() => setFeedbackOpen(false)} />
       )}
     </section>

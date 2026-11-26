@@ -107,6 +107,7 @@ async function stopPlatform(context: Context) {
 export async function createPlatform(options: {
   connectionString: string
   secureCookies?: boolean
+  manualFeedback?: boolean
   publicOrigin?: string
   nodeSigningKey?: KeyObject
   contentDirectory?: string
@@ -126,7 +127,10 @@ export async function createPlatform(options: {
   install('http', httpPlugin)
   install('storage', storagePlugin, { connectionString: options.connectionString })
   install('identity', identityPlugin, { secureCookies: options.secureCookies ?? false })
-  install('deployment', deploymentPlugin, { modules: () => describePlatformModules(ctx, modules) })
+  install('deployment', deploymentPlugin, {
+    modules: () => describePlatformModules(ctx, modules),
+    manualFeedback: options.manualFeedback ?? true,
+  })
   install('extensions', extensionsPlugin)
   install('diagnostic-copies', diagnosticCopiesPlugin)
   install('profiles', profilesPlugin)
