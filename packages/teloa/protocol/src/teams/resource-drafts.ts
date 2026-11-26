@@ -71,13 +71,19 @@ export type CreateResourceDraft = z.infer<typeof createResourceDraft>
 export type EditResourceDraft = z.infer<typeof editResourceDraft>
 export type PreviewResourceDraft = z.infer<typeof previewResourceDraft>
 export type AdoptResourceDraft = z.infer<typeof adoptResourceDraft>
-export type ResourceDraftReceipt = {
-  id: string
-  revision: number
-  status: 'draft' | 'adopted' | 'discarded'
-  teamId: string | null
-  preparationId: string | null
-}
+export const resourceDraftReceipt = z.strictObject({
+  id: z.uuid(),
+  revision: z.int().positive(),
+  status: z.enum(['draft', 'adopted', 'discarded']),
+  teamId: z.uuid().nullable(),
+  preparationId: z.uuid().nullable(),
+})
+export const resourceDraftRequestReceipt = z.strictObject({
+  requestId: z.uuid(),
+  digest,
+  receipt: resourceDraftReceipt,
+})
+export type ResourceDraftReceipt = z.infer<typeof resourceDraftReceipt>
 export type ResourceDraftSummary = ResourceDraftReceipt & {
   title: string
   origin: CreateResourceDraft['origin']

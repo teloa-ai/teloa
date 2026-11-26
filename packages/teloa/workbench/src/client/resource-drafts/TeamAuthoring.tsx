@@ -1,18 +1,12 @@
 import { useState } from 'react'
 import { ArrowUpRight, FilePenLine, RefreshCw } from 'lucide-react'
-import type {
-  CreateResourceDraft,
-  ResourceDraftReceipt,
-  ResourceDraftSummary,
-  TeamDetail,
-} from '@teloa/protocol'
+import type { CreateResourceDraft, ResourceDraftSummary } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
-import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { CreateDraftForm } from './CreateDraftForm.tsx'
 import { authoringLink } from './links.ts'
 import { DraftReader } from './Editor.tsx'
 import css from './BusinessBuilderDirectory.module.css'
-import fields from './BusinessSetupManualEditor.module.css'
 
 export default function TeamAuthoring({
   scope,
@@ -29,36 +23,14 @@ export default function TeamAuthoring({
 }) {
   const { t, dateTime } = useI18n(),
     [local, tick] = useState(0),
-    [before, setBefore] = useState<string>(),
-    [title, setTitle] = useState('')
-  const write = useWorkbenchWrite(scope + ':' + (team ?? 'new'), 'resource-draft'),
-    root = '/api/resource-drafts'
-  const teams = useBusinessRead<{ teams: Pick<TeamDetail, 'id' | 'name' | 'isExample'>[] }>(
-    !team && !id ? '/api/teams' : null,
-    revision,
-    true,
-  )
-  const [destination, chooseDestination] = useState('')
+    [before, setBefore] = useState<string>()
+  const root = '/api/resource-drafts'
   const { data, error } = useBusinessRead<{ items: ResourceDraftSummary[]; next: string | null }>(
     root + '?team=' + (team ?? 'new') + (before ? '&before=' + before : ''),
     revision + local,
     true,
   )
   const refresh = () => tick((n) => n + 1)
-  async function create() {
-    const target = team ?? (destination || null)
-    const result = await write.send<ResourceDraftReceipt>(root, {
-      teamId: target,
-      origin,
-      title: title.trim(),
-      source: { kind: 'manual', document: '' },
-    })
-    if (result) {
-      setTitle('')
-      refresh()
-      location.hash = authoringLink(target, origin, result.id)
-    }
-  }
   if (id)
     return (
       <>
@@ -74,7 +46,7 @@ export default function TeamAuthoring({
       </>
     )
   return (
-    <section className={css.directory}>
+    <section className={css.directory} aria-label={t('business.builder.directory')}>
       <header>
         <h2>{team ? t('business.builder.title') : t('resourceDraft.team')}</h2>
         <button
@@ -88,47 +60,22 @@ export default function TeamAuthoring({
           <RefreshCw size={16} />
         </button>
       </header>
-      <form
-        className={fields.editor}
-        onSubmit={(e) => {
-          e.preventDefault()
-          void create()
-        }}
-      >
-        <label>
-          {t('resourceDraft.name')}
-          <input value={title} maxLength={240} onChange={(e) => setTitle(e.target.value)} />
-        </label>
-        {!team && (
-          <label>
-            {t('resourceDraft.target')}
-            <select
-              value={destination}
-              disabled={write.busy}
-              onChange={(e) => chooseDestination(e.target.value)}
-            >
-              <option value="">{t('resourceDraft.newTeam')}</option>
-              {teams.data?.teams
-                .filter((row) => !row.isExample)
-                .map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-        )}
-        {teams.error && <RequestStatus error={teams.error} />}
-        <button type="submit" disabled={write.busy || !title.trim()}>
-          {t('resourceDraft.create')}
-        </button>
-      </form>
-      {write.error && <p role="alert">{write.error}</p>}
-      {!data ? (
-        <RequestStatus error={error} />
-      ) : (
-        <div className={css.cards}>
-          {data.items.map((row) => (
+      <div className={css.cards}>
+        <CreateDraftForm
+          key={(team ?? 'new') + ':' + origin}
+          scope={scope}
+          team={team}
+          origin={origin}
+          revision={revision + local}
+          open={(target, draftId) => {
+            refresh()
+            location.hash = authoringLink(target, origin, draftId)
+          }}
+        />
+        {!data ? (
+          <RequestStatus error={error} />
+        ) : (
+          data.items.map((row) => (
             <article className={css.draftCard} key={row.id}>
               <a className={css.item} href={authoringLink(team, origin, row.id)}>
                 <span className={css.tile}>
@@ -151,13 +98,13 @@ export default function TeamAuthoring({
                 <time>{dateTime(row.updatedAt)}</time>
               </footer>
             </article>
-          ))}
-          {data.next && (
-            <button type="button" onClick={() => setBefore(data.next!)}>
-              {t('resourceDraft.next')}
-            </button>
-          )}
-        </div>
+          ))
+        )}
+      </div>
+      {data?.next && (
+        <button type="button" onClick={() => setBefore(data.next!)}>
+          {t('resourceDraft.next')}
+        </button>
       )}
     </section>
   )

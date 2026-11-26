@@ -29,6 +29,9 @@
   align-items: stretch;
   gap: 16px;
 }
+.newDraft {
+  grid-column: 1 / -1;
+}
 .draftCard {
   display: flex;
   flex-direction: column;

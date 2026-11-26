@@ -90,6 +90,19 @@ export function requireDraftRevision(row: ResourceDraft, expected: number) {
   if (row.revision !== expected) throw new HttpError(409, 'resource_draft_changed')
   if (row.status !== 'draft') throw new HttpError(409, 'resource_draft_closed')
 }
+export async function readDraftRequest(c: PoolClient, owner: TeamScope, requestId: string) {
+  const result = await c.query<{
+    requestId: string
+    digest: string
+    receipt: ResourceDraftReceipt
+  }>(
+    `SELECT req.request_id AS "requestId", req.signature AS digest, req.receipt
+     FROM team_draft_requests req JOIN team_resource_drafts d ON d.id=req.draft_id
+     WHERE req.workspace_id=$1 AND req.request_id=$2 AND d.owner_id=$3`,
+    [owner.workspace.id, requestId, owner.userId],
+  )
+  return result.rows[0]
+}
 export async function draftMutation(
   c: PoolClient,
   owner: TeamScope,
@@ -101,15 +114,9 @@ export async function draftMutation(
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,161))', [
     owner.workspace.id + ':' + request,
   ])
-  const prior = (
-    await c.query<{ signature: string; receipt: ResourceDraftReceipt }>(
-      `SELECT req.signature,req.receipt FROM team_draft_requests req
-    JOIN team_resource_drafts d ON d.id=req.draft_id WHERE req.workspace_id=$1 AND req.request_id=$2 AND d.owner_id=$3`,
-      [owner.workspace.id, request, owner.userId],
-    )
-  ).rows[0]
+  const prior = await readDraftRequest(c, owner, request)
   if (prior) {
-    if (prior.signature !== signature) throw new HttpError(409, 'resource_draft_request_changed')
+    if (prior.digest !== signature) throw new HttpError(409, 'resource_draft_request_changed')
     return prior.receipt
   }
   const receipt = await apply()

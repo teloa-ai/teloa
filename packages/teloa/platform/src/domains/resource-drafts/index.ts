@@ -13,7 +13,15 @@ import {
 import { HttpError, jsonBody } from '../http/index.ts'
 import { buildDraftFile } from './distribution.ts'
 import { adoptDraft, previewDraft } from './preview.ts'
-import { createDraft, discardDraft, draft, editDraft, history, listDrafts } from './store.ts'
+import {
+  createDraft,
+  discardDraft,
+  draft,
+  editDraft,
+  history,
+  listDrafts,
+  readDraftRequest,
+} from './store.ts'
 import { askDraft, questionList, readAnswer } from './questions.ts'
 
 function revisionNumber(value: string | null) {
@@ -67,6 +75,14 @@ export const resourceDraftsPlugin = {
         input = createResourceDraft.safeParse(await jsonBody(request, 3 * 1024 * 1024))
       if (!input.success) throw new HttpError(422, 'invalid_resource_draft')
       return ctx.database.transaction((c) => createDraft(c, owner, input.data))
+    })
+    ctx.http.route(ctx, 'GET', root + '/requests/:requestId', async ({ request, url, params }) => {
+      const owner = await ownerOf(request, url),
+        id = createResourceDraft.shape.requestId.safeParse(params.requestId)
+      if (!id.success) throw new HttpError(400, 'invalid_request_id')
+      const result = await ctx.database.transaction((c) => readDraftRequest(c, owner, id.data))
+      if (!result) throw new HttpError(404, 'resource_draft_request_missing')
+      return result
     })
     ctx.http.route(ctx, 'GET', item, async ({ request, url, params }) => {
       const owner = await ownerOf(request, url)

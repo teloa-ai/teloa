@@ -204,7 +204,11 @@
     "business/BusinessTaskList.module.css",
     "work/ReportFollowUp.tsx"
   ],
-  "B05": ["resource-drafts/TeamAuthoring.tsx", "presentation/TeamPresentation.tsx"],
+  "B05": [
+    "resource-drafts/TeamAuthoring.tsx",
+    "resource-drafts/CreateDraftForm.tsx",
+    "presentation/TeamPresentation.tsx"
+  ],
   "B06": [
     "business/BusinessDashboardShare.tsx",
     "business/BusinessDashboardShare.module.css",
