@@ -7,14 +7,22 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
-import { sampleProgramArchive } from './skill-program-sample.mjs'
+import { sampleProgramArchive, sampleProgramManifest } from './skill-program-sample.mjs'
 import { adoptSkillProgram } from './skill-program-team.mjs'
 
 test(
   'employee script grants bind the adopted edition, exact script and person; a lost receipt and later withdrawal can be read without granting again',
   { timeout: 100000 },
   async (t) => {
-    const archive = sampleProgramArchive(),
+    const archive = sampleProgramArchive({
+        manifest: {
+          ...sampleProgramManifest,
+          scripts: [
+            ...sampleProgramManifest.scripts,
+            { id: 'unassigned', entry: 'scripts/total.mjs', applications: [] },
+          ],
+        },
+      }),
       digest = sha256(archive)
     const f = await protocolFixture(t, { pairAssistant: false })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
@@ -116,13 +124,41 @@ test(
       previousRevision: 1,
       requestId: randomUUID(),
     })
-    await page.reload()
-    await area.getByText('已撤销此版本的程序运行许可。').waitFor()
-    const [revoked] = await Promise.all([
-      page.waitForResponse((r) => r.url() === f.base + path && r.request().method() === 'POST'),
-      box.click(),
-    ])
-    assert.equal(revoked.status(), 200)
+    const manifestRequested = Promise.withResolvers(),
+      releaseManifest = Promise.withResolvers()
+    await page.route(f.base + a.artifact + '/manifest', async (route) => {
+      manifestRequested.resolve()
+      await releaseManifest.promise
+      await route.continue()
+    })
+    try {
+      await page.reload()
+      await manifestRequested.promise
+      await area.getByText('已撤销此版本的程序运行许可。').waitFor()
+      await box.scrollIntoViewIfNeeded()
+      const position = await box.boundingBox()
+      assert.ok(position)
+      const point = { x: position.x + position.width / 2, y: position.y + position.height / 2 }
+      await page.mouse.move(point.x, point.y)
+      await page.mouse.down()
+      releaseManifest.resolve()
+      await area.getByRole('checkbox', { name: 'unassigned', exact: true }).waitFor()
+      assert.ok(
+        await box.evaluate(
+          (input, at) =>
+            input.ownerDocument.elementFromPoint(at.x, at.y)?.closest('label')?.contains(input),
+          point,
+        ),
+        'an existing grant stays under the pointer',
+      )
+      const [revoked] = await Promise.all([
+        page.waitForResponse((r) => r.url() === f.base + path && r.request().method() === 'POST'),
+        page.mouse.up(),
+      ])
+      assert.equal(revoked.status(), 200)
+    } finally {
+      releaseManifest.resolve()
+    }
     await area
       .getByRole('checkbox', { name: 'total', exact: true, checked: false })
       .and(page.locator(':disabled'))

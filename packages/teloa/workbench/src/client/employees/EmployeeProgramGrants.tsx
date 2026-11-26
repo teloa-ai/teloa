@@ -101,9 +101,9 @@ function ScriptGrants({
   )
   const declared = manifest.data?.manifest?.scripts.map((s) => s.id) ?? []
   const active = read.data?.grants ?? []
-  const scripts = [
-    ...new Set([...declared, ...active.filter((g) => g.granted).map((g) => g.script)]),
-  ]
+  // Keep the available revoke controls in place as the separate manifest request finishes.
+  const grantedScripts = active.filter((grant) => grant.granted).map((grant) => grant.script)
+  const scripts = [...new Set([...grantedScripts, ...declared])]
   async function decide(command: EmployeeScriptGrantRequest, review: boolean) {
     if (lock.current || (!review && !remember(command))) return
     lock.current = true
