@@ -57,6 +57,11 @@ function boundedJson(value: unknown, bytes: number) {
   return json
 }
 
+export function copySkillInput(value: unknown): Record<string, unknown> {
+  if (!object(value)) throw invalid()
+  return JSON.parse(boundedJson(value, inputBytes))
+}
+
 /** Only a verified entry in the exact archive can run. The managed script cannot select its environment or credentials. */
 export async function runSkillProgram(
   driver: Executor,
@@ -65,9 +70,8 @@ export async function runSkillProgram(
   signal: AbortSignal,
 ) {
   const { digest, scriptId, invocationId } = invocation
-  if (!object(invocation.input) || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(invocationId))
-    throw invalid()
-  const input = JSON.parse(boundedJson(invocation.input, inputBytes))
+  if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(invocationId)) throw invalid()
+  const input = copySkillInput(invocation.input)
   const stop = new AbortController()
   const cancel = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(5 * 60 * 1000)])
   async function current() {

@@ -27,3 +27,11 @@
 `stock` 通过应用调用接口读取合成库存，测试接收端收到一次带原调用号与序号的 `sample/inventory · read`。移除程序声明中的该项时，接收端没有收到请求。接收端处理期间撤权时，调用方没有收到过期结果，再次提交也没有第二次访问。[真实容器与应用接口夹具](../../../../tests/community/executor/skill-program.test.mjs)
 
 2026-11-25，构建和类型检查通过。执行 `node --test --test-concurrency=1 packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs tests/community/skill-program-permissions.test.mjs`，7/7 通过。此处的应用返回值来自测试接收端。员工派活和平台批准分别按各自入口验收。
+
+## 可信执行器核验单次许可与丢失的回执
+
+2026-11-26，在同一台 Docker 主机上打开两个执行器实例。两者独立打开同一份私有回执库，同时收到相同许可。第一个在容器中将 3 和 5 相加，第二个在处理中读到「待核对」。再次打开回执库后，沿原调用号取回 8，核对执行器签名与结果摘要。整个过程只创建过一次计算。另在启动后模拟中断，关闭并重开执行器，原调用仍为「待核对」。许可到期后，经平台重新授权仍可查询原回执。[主机入口](../../../../packages/teloa/tool-executor/src/skill-host.ts) · [持久回执](../../../../packages/teloa/tool-executor/src/skill-receipts.ts)
+
+测试平台用独立签名身份绑定了团队、执行环境、经办员工、任务、程序版本、两份授权的修订号及输入摘要。验收分别更换签发者、执行器、团队、环境、制品、输入和已用过的查验答复，均未启动容器。查验答复绑定执行器本次提问生成的随机数，结果回执绑定本次查询号。远端 Node 转交许可及真实业务授权的联验另记。[许可与回执契约](../../../../packages/teloa/protocol/src/node/skill-permit.ts) · [并发、重启与查询](../../../../tests/community/executor/skill-permit.test.mjs)
+
+执行 `pnpm --filter @teloa/tool-executor... build` 及上节测试命令，10/10 通过，其中包括两项 Firefox 团队许可操作。

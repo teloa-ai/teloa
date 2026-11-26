@@ -1,4 +1,5 @@
 export { checkToolIsolation } from './check.ts'
+export { openTeamSkillHost, type SkillHostOptions } from './skill-host.ts'
 export {
   openExtensionSandbox,
   type ExtensionSandboxOptions,

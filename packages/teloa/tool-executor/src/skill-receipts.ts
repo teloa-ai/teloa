@@ -1,0 +1,99 @@
+import { createPrivateKey, generateKeyPairSync, type KeyObject } from 'node:crypto'
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { ExecutorError, invalid } from './protocol.ts'
+
+/** Owned by the host executor. Team containers have no mount of this directory. */
+function openPrivateFile(directory: string) {
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  const parent = lstatSync(directory)
+  const uid = process.getuid?.()
+  if (
+    !parent.isDirectory() ||
+    (uid !== undefined && (parent.uid !== uid || (parent.mode & 0o077) !== 0))
+  )
+    throw new Error('The executor needs its own private state directory')
+  const path = join(directory, 'skill-receipts.sqlite')
+  const fd = openSync(
+    path,
+    constants.O_CREAT | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
+    0o600,
+  )
+  try {
+    const file = fstatSync(fd)
+    if (
+      !file.isFile() ||
+      file.nlink !== 1 ||
+      (uid !== undefined && (file.uid !== uid || (file.mode & 0o077) !== 0))
+    )
+      throw new Error('The executor receipt database must be private')
+  } finally {
+    closeSync(fd)
+  }
+  return new DatabaseSync(path)
+}
+
+export class SkillReceiptStore {
+  private readonly db: DatabaseSync
+  readonly key: KeyObject
+  constructor(directory: string) {
+    this.db = openPrivateFile(directory)
+    try {
+      this.db.exec(
+        'PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; BEGIN IMMEDIATE',
+      )
+      const version = this.db.prepare('PRAGMA user_version').get()?.user_version
+      if (version === 0) {
+        this.db
+          .exec(`CREATE TABLE executor_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1), pem TEXT NOT NULL);
+          CREATE TABLE skill_receipts(id TEXT PRIMARY KEY, permit_digest TEXT NOT NULL, result TEXT);
+          PRAGMA user_version=1`)
+        const pem = generateKeyPairSync('ed25519').privateKey.export({
+          type: 'pkcs8',
+          format: 'pem',
+        })
+        this.db.prepare('INSERT INTO executor_identity VALUES(1,?)').run(pem)
+      } else if (version !== 1) {
+        throw new Error('Unsupported executor receipt database')
+      }
+      const pem = this.db.prepare('SELECT pem FROM executor_identity WHERE singleton=1').get()?.pem
+      if (typeof pem !== 'string') throw new Error('Missing executor identity')
+      this.key = createPrivateKey(pem)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.close()
+      throw error
+    }
+  }
+  close() {
+    this.db.close()
+  }
+  claim(id: string, digest: string) {
+    return (
+      this.db
+        .prepare(
+          'INSERT INTO skill_receipts(id,permit_digest) VALUES(?,?) ON CONFLICT(id) DO NOTHING',
+        )
+        .run(id, digest).changes === 1
+    )
+  }
+  read(id: string, digest: string) {
+    const row = this.db
+      .prepare('SELECT permit_digest,result FROM skill_receipts WHERE id=?')
+      .get(id)
+    if (!row) return { state: 'absent' } as const
+    if (row.permit_digest !== digest) throw invalid()
+    return typeof row.result === 'string'
+      ? ({ state: 'confirmed', result: row.result } as const)
+      : ({ state: 'unconfirmed' } as const)
+  }
+  confirm(id: string, digest: string, result: string) {
+    const saved = this.db
+      .prepare(
+        'UPDATE skill_receipts SET result=? WHERE id=? AND permit_digest=? AND result IS NULL',
+      )
+      .run(result, id, digest)
+    if (saved.changes !== 1) throw new ExecutorError('executor/skill-result-unconfirmed')
+  }
+}
