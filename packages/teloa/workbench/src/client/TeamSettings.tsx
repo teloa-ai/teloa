@@ -47,6 +47,7 @@ import css from './AutoDreamSettingsPage.module.css'
 const PrivatePresetSettingsPage = lazy(
   () => import('./models/presets/PrivatePresetSettingsPage.tsx'),
 )
+const AutoDreamSettingsPage = lazy(() => import('./memory/AutoDreamSettingsPage.tsx'))
 const NodeLocalModels = lazy(() =>
   import('./models/NodeLocalModels.tsx').then((m) => ({ default: m.NodeLocalModels })),
 )
@@ -265,6 +266,7 @@ export default function TeamSettings({
           group: directoryChoiceCopy(locale, 'work'),
         },
         { id: 'private-memory', label: t('memory.private') },
+        { id: 'teloa-auto-dream', label: t('autoDream.name') },
         { id: 'approval-delegations', label: t('delegate.title') },
         { id: 'extensions', label: t('extension.team.title') },
         {
@@ -347,6 +349,10 @@ export default function TeamSettings({
             <LocalRetrievalSettings />
           </Suspense>
         </>
+      ) : tab === 'teloa-auto-dream' ? (
+        <Suspense fallback={null}>
+          <AutoDreamSettingsPage owner={owner} onSessionRefresh={onSessionRefresh} />
+        </Suspense>
       ) : tab === 'private-memory' ? (
         <MemoryPanel
           owner={owner}

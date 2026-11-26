@@ -1064,6 +1064,7 @@ const migrations = [
    CREATE INDEX conversation_directory_environment ON conversation_directories(environment_id);
    CREATE TABLE project_folder_requests(environment_id uuid NOT NULL REFERENCES node_bindings(environment_id),
      request_id uuid NOT NULL, digest text NOT NULL, receipt jsonb NOT NULL, PRIMARY KEY(environment_id,request_id));`,
+  `CREATE INDEX memory_extraction_history ON auxiliary_jobs(workspace_id,owner_id,created_at,id) WHERE purpose='memory';`,
 ]
 
 export const businessSchemaVersion = migrations.length

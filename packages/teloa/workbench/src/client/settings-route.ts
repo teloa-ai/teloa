@@ -32,6 +32,7 @@ const sections = new Set([
   'teloa-native-panels',
   'briefings',
   'private-memory',
+  'teloa-auto-dream',
   'credentials',
   'approval-delegations',
   'employee-integrations',

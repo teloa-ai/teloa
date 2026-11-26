@@ -5,6 +5,7 @@ import { memoryScope, memorySource } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { readGenerated } from './conversation.ts'
 import type { AuxiliaryUse } from './types.ts'
+import { registerMemoryHistory } from './memory-history.ts'
 
 const selection = z.strictObject({
   scope: memoryScope,
@@ -87,8 +88,9 @@ function memoryUse(ctx: Context): AuxiliaryUse {
   }
 }
 export const memoryAuxiliaryPlugin = {
-  inject: ['auxiliaryModels', 'memories', 'http', 'identity', 'database'],
+  inject: ['auxiliaryModels', 'memories', 'http', 'identity', 'database', 'profiles'],
   apply(ctx: Context) {
+    registerMemoryHistory(ctx)
     ctx.on('dispose', ctx.auxiliaryModels.register('memory', memoryUse(ctx)))
     ctx.http.route(
       ctx,

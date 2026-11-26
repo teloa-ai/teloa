@@ -29,6 +29,16 @@ const projection =
 const from = 'memory_entries e JOIN memory_versions v ON v.entry_id=e.id'
 export class MemoryStore {
   constructor(private readonly ctx: Context) {}
+  async canReadEvidence(
+    c: PoolClient,
+    owner: TeamScope,
+    scope: MemoryScope,
+    contributor: string | null,
+    evidence: MemorySource[][],
+  ) {
+    const visible = await visibleEvidence(this.ctx, c, owner, scope, evidence, contributor, null)
+    return visible.length > 0
+  }
   async extractedCount(c: PoolClient, owner: TeamScope, teams: string[], until: Date) {
     let after = '0',
       visible = 0

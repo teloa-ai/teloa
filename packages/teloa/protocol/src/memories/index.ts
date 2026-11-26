@@ -58,6 +58,25 @@ export const changeMemory = z.discriminatedUnion('action', [
   }),
 ])
 export type MemoryScope = z.infer<typeof memoryScope>
+export type MemoryExtractionDay = {
+  day: string
+  saved: number
+  withoutMemory: number
+  pending: number
+  failed: number
+  review: number
+  reasons: string[]
+}
+export type MemoryExtractionHistory = {
+  timezone: string
+  rows: {
+    scope: MemoryScope
+    name: string | null
+    team: { id: string; name: string } | null
+    days: MemoryExtractionDay[]
+  }[]
+  next: string | null
+}
 export type MemorySource = z.infer<typeof memorySource>
 export type CreateMemory = z.infer<typeof createMemory>
 export type ChangeMemory = z.infer<typeof changeMemory>

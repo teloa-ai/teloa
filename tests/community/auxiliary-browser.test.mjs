@@ -136,6 +136,20 @@ test(
       [{ kind: 'message', messageId: messages[0].id, conversationId: conversation.id }],
     ])
     assert.equal(notes[0].origin, 'extracted')
+    const charged = provider.requests.filter((r) =>
+      r.body.messages[0].content.startsWith('Extract'),
+    ).length
+    await page.goto(base + '/#settings?section=teloa-auto-dream')
+    const personal = page.locator(
+      '[data-memory-history-subject="#settings?section=private-memory"]',
+    )
+    await personal.getByRole('button', { name: /已保存记忆 × 1/ }).waitFor()
+    await personal.getByRole('link', { name: '关于你' }).click()
+    await page.getByText('合成偏好', { exact: true }).waitFor()
+    assert.equal(
+      provider.requests.filter((r) => r.body.messages[0].content.startsWith('Extract')).length,
+      charged,
+    )
     assert.deepEqual(errors, [])
   },
 )

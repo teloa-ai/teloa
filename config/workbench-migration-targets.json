@@ -353,8 +353,8 @@
     { "sourceOnly": "conditional-settings/web-access-drafts.ts" }
   ],
   "S06": [
+    "memory/AutoDreamSettingsPage.tsx",
     "memory/MemoryPanel.tsx",
-    "models/Briefings.tsx",
     "library/retrieval/RetrievalManagement.tsx",
     "models/retrieval/LocalRetrievalSettings.tsx",
     "models/retrieval/LocalRetrievalModelPanel.tsx"

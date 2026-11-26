@@ -277,3 +277,23 @@
   height: 10px;
   border-radius: 3px;
 }
+.days button.day {
+  padding: 0;
+  cursor: pointer;
+}
+.recentRow a.name {
+  color: inherit;
+  text-decoration-color: var(--teloa-border-strong);
+  text-underline-offset: 3px;
+}
+.days button.day[aria-pressed='true'] {
+  outline: 2px solid var(--teloa-focus);
+}
+.dayDetail {
+  margin-top: 12px;
+  padding: 10px;
+  background: var(--teloa-panel);
+}
+.dayDetail p {
+  margin: 4px 0 0;
+}
