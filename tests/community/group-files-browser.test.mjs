@@ -180,17 +180,30 @@ test(
     ])
     assert.equal(saved.suggestedFilename(), local.name)
     assert.deepEqual(await readFile(await saved.path()), local.buffer)
-    const beforeWithdrawal = f.holdNextResponse('GET', employeePath)
+    const beforeWithdrawal = f.holdSuccessfulResponses('GET', employeePath)
     const laterDownloads = []
     page.on('download', (file) => laterDownloads.push(file.suggestedFilename()))
     try {
       await preview.getByRole('button', { name: '下载', exact: true }).click()
       assert.equal(await beforeWithdrawal.received, 200)
+      await f.json('POST', root + '/messages', {
+        requestId: randomUUID(),
+        body: '撤回前再核对一次群资料',
+      })
+      await t.waitFor(() => assert.ok(beforeWithdrawal.count() >= 2), { timeout: 12000 })
+      assert.deepEqual(laterDownloads, [])
       await shelf.getByRole('menuitem', { name: '撤回附件' }).click()
       const confirm = second.getByRole('dialog', { name: '撤回附件' })
+      const denied = page.waitForResponse(
+        (r) => r.url() === f.base + employeePath && r.status() === 404,
+      )
       await confirm.getByRole('button', { name: '撤回附件', exact: true }).click()
+      await denied
       await confirm.waitFor({ state: 'hidden' })
       await preview.getByRole('alert').waitFor()
+      await t.waitFor(() => assert.equal(beforeWithdrawal.wasCancelled(), true), {
+        timeout: 12000,
+      })
     } finally {
       beforeWithdrawal.release()
     }

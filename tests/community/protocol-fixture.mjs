@@ -11,6 +11,59 @@ import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
 import { NodeJournal } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity, controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
 
+/** Pause real HTTP responses while allowing the platform to finish its permission checks. */
+function holdResponses(server, method, path, allSuccessful) {
+  const ready = Promise.withResolvers(),
+    gate = Promise.withResolvers()
+  let cancelled = 0
+  let held = 0
+  const intercept = (request, response) => {
+    if (request.method !== method || request.url !== path) return
+    if (!allSuccessful) server.off('request', intercept)
+    let pending = false
+    function hold(status) {
+      if (allSuccessful && (status < 200 || status >= 300)) return false
+      if (!pending) {
+        pending = true
+        held++
+        // The stream may wait for drain before it reaches end(). Hold the bytes before headers are sent.
+        response.cork()
+        void gate.promise.then(() => {
+          if (!response.destroyed) response.uncork()
+        })
+        response.once('close', () => {
+          if (!response.writableFinished) cancelled++
+        })
+        ready.resolve(status)
+      }
+      return true
+    }
+    const writeHead = response.writeHead
+    response.writeHead = function (...args) {
+      hold(args[0])
+      return writeHead.apply(this, args)
+    }
+    const end = response.end
+    response.end = function (...args) {
+      if (!hold(response.statusCode)) return end.apply(this, args)
+      void gate.promise.then(() => {
+        if (!response.destroyed) end.apply(response, args)
+      })
+      return response
+    }
+  }
+  server.prependListener('request', intercept)
+  return {
+    received: ready.promise,
+    count: () => held,
+    wasCancelled: () => held > 0 && cancelled === held,
+    release: () => {
+      server.off('request', intercept)
+      gate.resolve()
+    },
+  }
+}
+
 export async function stopFixtureDatabase(database) {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -102,48 +155,8 @@ export async function protocolFixture(
     api,
     json,
     pairing,
-    /** Keep one real response pending so a test can observe the client closing its connection. */
-    holdNextResponse(method, path) {
-      const ready = Promise.withResolvers(),
-        gate = Promise.withResolvers()
-      let cancelled = false
-      const intercept = (request, response) => {
-        if (request.method !== method || request.url !== path) return
-        server.off('request', intercept)
-        // A streamed Content-Length response can finish in the browser before end() is called.
-        response.cork()
-        void gate.promise.then(() => {
-          if (!response.destroyed) response.uncork()
-        })
-        const writeHead = response.writeHead
-        response.writeHead = function (...args) {
-          const result = writeHead.apply(this, args)
-          // The stream may be waiting for drain before it can reach end().
-          ready.resolve(this.statusCode)
-          return result
-        }
-        response.once('close', () => {
-          cancelled = !response.writableFinished
-        })
-        const end = response.end
-        response.end = function (...args) {
-          ready.resolve(response.statusCode)
-          void gate.promise.then(() => {
-            if (!response.destroyed) end.apply(response, args)
-          })
-          return response
-        }
-      }
-      server.prependListener('request', intercept)
-      return {
-        received: ready.promise,
-        wasCancelled: () => cancelled,
-        release: () => {
-          server.off('request', intercept)
-          gate.resolve()
-        },
-      }
-    },
+    holdNextResponse: (method, path) => holdResponses(server, method, path, false),
+    holdSuccessfulResponses: (method, path) => holdResponses(server, method, path, true),
     /** Close a committed JSON response after one byte so the browser cannot replay it as an unopened connection. */
     dropNextResponse(method, path) {
       return new Promise((resolve) => {
