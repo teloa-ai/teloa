@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import type { ConversationSnapshot, WorkbenchChange, WorkbenchSubscription } from '@teloa/protocol'
+import {
+  conversationFailureReasons,
+  type ConversationSnapshot,
+  type WorkbenchChange,
+  type WorkbenchSubscription,
+} from '@teloa/protocol'
 import type { Database } from '../storage/index.ts'
 import { retainedPositions } from '../events/index.ts'
 import { HttpError } from '../http/index.ts'
@@ -47,13 +52,14 @@ export class SubscriptionStore {
       await client.query('DELETE FROM workbench_subscriptions WHERE expires_at<=now()')
       const { rows } = await client.query<ConversationSnapshot>(
         `SELECT c.id AS "conversationId",m.id AS "lastMessageId",COALESCE(m.sequence::text,'0') AS "messageCursor",
-        (SELECT jsonb_build_object('id',e.id,'state',e.state,'reason',e.review_reason)
+        (SELECT jsonb_build_object('id',e.id,'state',e.state,'reason',
+                  CASE WHEN e.state<>'failed' OR e.review_reason=ANY($4::text[]) THEN e.review_reason END)
          FROM executions e JOIN conversation_messages input ON input.id=e.input_id
          WHERE e.conversation_id=c.id ORDER BY input.sequence DESC LIMIT 1) AS "latestExecution"
         FROM directory_conversations c LEFT JOIN LATERAL (
          SELECT id,sequence FROM conversation_messages WHERE conversation_id=c.id ORDER BY sequence DESC LIMIT 1
         ) m ON true WHERE c.owner_id=$1 AND c.workspace_id=$2 AND c.id=ANY($3::uuid[]) ORDER BY c.id`,
-        [scope.userId, scope.workspace.id, requested],
+        [scope.userId, scope.workspace.id, requested, conversationFailureReasons],
       )
       if (requested.length && !rows.length) throw new HttpError(404, 'conversations_unavailable')
       const pending = await this.count(scope, client)

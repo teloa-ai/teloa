@@ -21,3 +21,9 @@ C01 的目录、逐条定位、任务来源及员工对话已接入平台。[员
 ## 本次执行的临时队友
 
 C03 沿用原标题栏里的「执行小组」。打开面板可以查看本次执行的负责人、临时执行助手、状态和分工清单。点「回到主聊继续交办」会把焦点放回原输入框，由本人填写并发送。收到下一轮回复后，有分工的旧回复保留「查看本次分工」入口。任务发起的执行从对应任务的「执行过程」查看。[产品词汇](../../../product/concepts/people-and-identity.md#执行小组执行助手) · [Node 如何交付分工](../../foundation/a2-teloa-node/node-protocol.md#单次执行的分工) · [工作台验收](../../../../openspec/changes/migrate-workbench-interface/evidence/execution-team-panel.md)
+
+## 逐轮查看执行结果
+
+主聊的当前执行在输入框上方显示状态。后续提问有了自己的执行后，先前失败、已取消或仍待核对的执行在原提问下显示。平台根据本人当前可见的对话、消息和执行编号读取结果。Node 离线时可以查历史，原 Node 后来补交结果时更新对应的那一轮。
+
+工作台按已加载消息的序号范围分页读取 `GET /conversations/{id}/turn-outcomes`。每项含原提问编号、执行编号、当前状态和可公开的原因。未识别的故障显示通用提示。页面读取失败时可以重读记录，重新执行须经原工作的入口。[公开契约](../../../../packages/teloa/protocol/src/workbench/turn-outcomes.ts) · [浏览器及接口验收](../../../../openspec/changes/migrate-workbench-interface/evidence/conversation-diagnostics.md#逐轮执行结果)

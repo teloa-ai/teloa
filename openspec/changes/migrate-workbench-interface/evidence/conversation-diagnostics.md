@@ -16,3 +16,13 @@
 复测成果附件时发现服务在取消读取后偶发遗留文件句柄。现在仅校验文件时会在校验结束关闭句柄，下载从刚校验过的同一文件读取。对空文件、跨多个读取块、损坏摘要、中途取消，以及读取期间替换文件做了回归。平台用例从与正常启动相同的编译入口运行。[文件读取回归](../../../../packages/teloa/platform/tests/record-facts.test.ts)
 
 诊断与文件发布、传输、项目发布规则共 8 项集成测试通过。模型回执、六标签页共用事件流和独立登录工作台另做了回归。S07 的系统组件清单与完整引擎面板各自按对应验收行记录。[诊断专项](../../../../tests/community/diagnostic-copy.test.mjs) · [工作成果浏览器用例](../../../../tests/community/artifact-publications-browser.test.mjs) · [S07 页面清单](../../../../docs/architecture/entrypoints/workbench-migration/settings.md#s07)
+
+## 逐轮执行结果
+
+2026-11-26，让配对的测试 Node 先后返回限流和一段未识别的合成故障文字。先前版本的 Firefox 工作台在后一次执行后找不到第一轮的原位提示。迁入原对话失败行的状态点和样式后，两轮分别显示「已限流」和「本次执行失败」。当前执行快照和历史结果均未返回合成故障原文。[原注册](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/conversations.md) · [新接口](../../../../packages/teloa/platform/src/domains/conversations/turn-outcomes.ts)
+
+另一次执行失去回执后先显示「待核对」。后续问题已获答复时，补交早先执行的结果，原提问下的待核对提示收起，最近一次执行仍指向后续问题。断开 Node，使历史结果查询返回 503，已确认的对话正文仍可见。点击「重试」只重新读取历史，消息编号与数量一致。法语界面也在原提问下显示已取消，同时保留当前待核对的执行。[执行回执与读失败恢复](../../../../tests/community/conversation-turn-outcomes.test.mjs) · [取消和待核对](../../../../tests/community/conversation-stop.test.mjs)
+
+使用 PostgreSQL 登记 65 条失败和 1 条成功执行，按游标读回 64 条和 1 条，缩小消息范围后只返回范围内的提问。未登录、代员工读取、反向范围或错误游标、隐藏对话分别得到相应拒绝。执行结果、停止、环境和诊断四份测试串行通过 12/12，耗时 118.3 秒。加入迟到结果与历史读取失败的两项检查后，原浏览器和分页用例再通过 2/2，耗时 20.5 秒。
+
+最后用同一构建串行复验上述四份测试及工作台固定词条，共 13/13 通过，耗时 69.9 秒，取消和跳过均为零。协议、平台和工作台均通过类型构建，原注册清册也从 C03 的实际构建输入找到了新的失败行。

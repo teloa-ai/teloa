@@ -1,12 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import { newConversationInput, type AssistantMode } from '@teloa/protocol'
+import {
+  conversationFailureReasons,
+  newConversationInput,
+  type AssistantMode,
+} from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { registerConversationManagement } from './management.ts'
 import { registerDialogueFolders } from './folders.ts'
 import { registerConversationDirectory } from './directory.ts'
 import { registerAssistantModes } from './assistant-modes.ts'
+import { registerTurnOutcomes } from './turn-outcomes.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 
 export { messageRange, messageSequence } from './message-range.ts'
@@ -58,6 +63,7 @@ export const conversationsPlugin = {
     registerConversationManagement(ctx)
     registerDialogueFolders(ctx)
     registerAssistantModes(ctx)
+    registerTurnOutcomes(ctx)
     ctx.http.route(
       ctx,
       'GET',
@@ -184,9 +190,10 @@ export const conversationsPlugin = {
         }))
       if (before !== null) messages.reverse()
       const latest = await ctx.database.pool.query(
-        `SELECT e.id,e.state,e.review_reason AS reason FROM executions e JOIN conversation_messages input ON input.id=e.input_id
+        `SELECT e.id,e.state,CASE WHEN e.state<>'failed' OR e.review_reason=ANY($2::text[]) THEN e.review_reason END AS reason
+          FROM executions e JOIN conversation_messages input ON input.id=e.input_id
           WHERE e.conversation_id=$1 ORDER BY input.sequence DESC LIMIT 1`,
-        [params.id],
+        [params.id, conversationFailureReasons],
       )
       const stoppable = await ctx.database.pool.query(
         `SELECT e.id AS "executionId",e.stop_command_id IS NOT NULL AS requested

@@ -32,6 +32,7 @@ interface DraftRequest {
 }
 interface Selection {
   id: string
+  latestExecutionId?: string | undefined
   cursor: string
   messages: Map<string, VisibleMessage>
   fetching: boolean
@@ -70,6 +71,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [state, setState] = useState(''),
     [archived, setArchived] = useState(false)
   const [fileRevision, setFileRevision] = useState(0)
+  const [turnOutcomeRevision, setTurnOutcomeRevision] = useState(0)
   const [teamRevision, setTeamRevision] = useState(0)
   const [latestExecution, setLatestExecution] = useState<string>()
   const {
@@ -298,6 +300,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         }>('/conversations/' + current.id + '/messages?after=' + current.cursor)
         if (row.current !== current) return
         setHistoryReady(true)
+        current.latestExecutionId = result.latestExecution?.id
         setLatestExecution(result.latestExecution?.id)
         setArchived(Boolean(result.archived))
         setStopTarget(result.stopTarget)
@@ -459,6 +462,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     void refreshWork().catch(fail)
   }
   const snapshot = (value: WorkbenchSubscription) => {
+    setTurnOutcomeRevision((n) => n + 1)
     setFileRevision((n) => n + 1)
     setTeamRevision((n) => n + 1)
     refreshPlace()
@@ -468,6 +472,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       void refreshWork().catch(fail)
       const topic = value.conversations.find((item) => item.conversationId === current.id)
       if (topic) {
+        current.latestExecutionId = topic.latestExecution?.id
+        setLatestExecution(topic.latestExecution?.id)
         setState(topic.latestExecution?.state ?? '')
         setExecutionReason(topic.latestExecution?.reason ?? null)
         void refresh()
@@ -503,8 +509,12 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       if (entry.kind === 'executionTeamChanged' && entry.conversationId === row.current?.id)
         setTeamRevision((n) => n + 1)
       if (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id) {
-        setExecutionReason(null)
-        setState(entry.state)
+        if (entry.executionId === row.current?.latestExecutionId) {
+          setState(entry.state)
+          setExecutionReason(null)
+        } else {
+          setTurnOutcomeRevision((n) => n + 1)
+        }
         if (entry.state === 'failed' || entry.state === 'cancelled')
           setPreview((prev) => prev.filter((p) => p.executionId !== entry.executionId))
         void refresh()
@@ -573,6 +583,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       },
       refresh: () => {
         if (mounted) {
+          setTurnOutcomeRevision((n) => n + 1)
           refreshPlace()
           setFileRevision((n) => n + 1)
           void refresh()
@@ -771,6 +782,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     hasPendingMessage: () => Boolean(pending.current),
     messages,
     fileRevision,
+    turnOutcomeRevision,
     latestExecution,
     teamRevision,
     place,

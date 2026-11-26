@@ -5,6 +5,7 @@ import { RecordChip } from './references/RecordChip.tsx'
 import { RecordPreparation, selectedRecord } from './references/RecordPreparation.tsx'
 import { ConversationPlanCard } from './ConversationPlanCard.tsx'
 import { useDialogueTaskCards, DialogueTaskCardView } from './DialogueTaskCards.tsx'
+import { TurnOutcome, useTurnOutcomes } from './TurnOutcome.tsx'
 import { HomeWorkRequestsDock } from './HomeWorkRequestsDock.tsx'
 import { useDialogueMaterialSources } from './DialogueMaterialSources.tsx'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
@@ -153,6 +154,13 @@ export function ConversationPane({
     chat.workRevision,
   )
   const assistantConversation = chat.place.data?.fixed === false
+  const turnOutcomes = useTurnOutcomes(
+    home ? undefined : chat.id,
+    chat.messages,
+    chat.latestExecution,
+    chat.owner.sessionId,
+    chat.turnOutcomeRevision,
+  )
   const taskCards = useDialogueTaskCards(
     !home || assistantConversation ? chat.id : undefined,
     chat.messages,
@@ -299,6 +307,7 @@ export function ConversationPane({
     model_credential_unavailable: t('workspaceModel.checkDeviceKey'),
     model_configuration_error: t('workspaceModel.configurationError'),
     model_rate_limited: t('workspaceModel.rateLimited'),
+    model_output_limit: t('conversationStatus.outputLimit'),
     model_service_unavailable: t('workspaceModel.retryable'),
     model_result_unconfirmed: t('workspaceModel.unconfirmed'),
     execution_model_unavailable: t('workspaceModel.checkPrimary'),
@@ -352,6 +361,7 @@ export function ConversationPane({
                   <div className={flow.root}>
                     <div className={flow.column} role="log" aria-live="off">
                       {chat.messages.map((item) => {
+                        const outcome = turnOutcomes.byMessage.get(item.id)
                         const work =
                           item.role === 'user'
                             ? chat.work.find((w) => w.executionId === item.executionId)
@@ -408,6 +418,11 @@ export function ConversationPane({
                                 />
                               )}
                             </QuoteRegion>
+                            {outcome &&
+                              outcome.executionId === item.executionId &&
+                              outcome.executionId !== chat.latestExecution && (
+                                <TurnOutcome outcome={outcome} labels={problems} />
+                              )}
                             {item.hasExecutionTeam &&
                               chat.id &&
                               item.executionId &&
@@ -491,6 +506,14 @@ export function ConversationPane({
                           conversation={chat.id}
                           revision={chat.fileRevision + chat.messages.length}
                         />
+                      )}
+                      {turnOutcomes.failed && (
+                        <p role="alert" data-turn-outcomes-error>
+                          {t('business.section.execution')} · {t('business.records.readError')}{' '}
+                          <button type="button" onClick={turnOutcomes.retry}>
+                            {t('common.retry')}
+                          </button>
+                        </p>
                       )}
                       {replyFiles.failed && (
                         <p role="alert" data-reply-files-error>

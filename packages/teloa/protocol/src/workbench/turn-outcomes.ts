@@ -1,0 +1,25 @@
+/** Stable reasons a conversation can display without exposing a Node diagnostic. */
+export const conversationFailureReasons = [
+  'directory_unavailable',
+  'execution_model_unavailable',
+  'model_configuration_error',
+  'model_credential_unavailable',
+  'model_output_limit',
+  'model_rate_limited',
+  'model_result_unconfirmed',
+  'model_service_unavailable',
+  'node_model_capability_required',
+] as const
+
+export interface ConversationTurnOutcome {
+  messageId: string
+  executionId: string
+  state: 'failed' | 'cancelled' | 'needs-review'
+  reason: (typeof conversationFailureReasons)[number] | null
+}
+
+export interface ConversationTurnOutcomePage {
+  conversationId: string
+  items: ConversationTurnOutcome[]
+  next: string | null
+}

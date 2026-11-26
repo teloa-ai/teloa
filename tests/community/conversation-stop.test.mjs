@@ -121,10 +121,30 @@ test(
     await page.unroute(progress)
     await page.reload({ waitUntil: 'domcontentloaded' })
     await review.waitFor()
+    await page
+      .locator('[data-turn-outcome="' + id + '"]')
+      .getByText('L’exécution a été annulée.', { exact: true })
+      .waitFor()
     const saved = await f.json('GET', messages(conversation))
     assert.equal(saved.latestExecution.id, second.executionId)
     assert.equal(saved.latestExecution.state, 'needs-review')
     assert.equal(saved.messages.length, 2)
+    const outcomes = await f.json(
+      'GET',
+      '/conversations/' +
+        conversation +
+        '/turn-outcomes?from=' +
+        saved.messages[0].cursor +
+        '&through=' +
+        saved.cursor,
+    )
+    assert.deepEqual(
+      outcomes.items.map((item) => [item.messageId, item.executionId, item.state, item.reason]),
+      [
+        [saved.messages[0].id, id, 'cancelled', null],
+        [saved.messages[1].id, second.executionId, 'needs-review', null],
+      ],
+    )
   },
 )
 
