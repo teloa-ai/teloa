@@ -18,7 +18,7 @@ const extractionStatus = {
   waiting: 'status.waiting',
   completed: 'status.completed',
   failed: 'status.failed',
-  'needs-review': 'background.review',
+  'needs-review': 'attention.review',
 } as const
 
 type SourceSelection = { id: string; version: number; source: MemorySource | null }

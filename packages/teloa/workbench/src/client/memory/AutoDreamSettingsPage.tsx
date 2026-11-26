@@ -15,7 +15,7 @@ const outcomes = {
   withoutMemory: 'autoDream.noResult',
   pending: 'status.waiting',
   failed: 'status.failed',
-  review: 'background.review',
+  review: 'attention.review',
 } as const
 const causes = {
   daily_memory_consent_changed: 'autoDream.dailyRevoked',

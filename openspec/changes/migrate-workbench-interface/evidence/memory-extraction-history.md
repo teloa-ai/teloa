@@ -29,3 +29,9 @@
 两种视口均复验保存和读取最新设置，Firefox 用例耗时 21.7 秒。[桌面](skeleton-screens/daily-private-memory-desktop.png) · [窄屏](skeleton-screens/daily-private-memory-narrow.png)
 
 实际 Worker 到点后，仍获授权的消息从原对话进入「关于你」。模型请求、撤权和额度恢复另有[每日整理的运行回执](../../integrate-community-backend/verification/daily-private-memory.md)。
+
+### 提炼请求发出后失去回执
+
+2026-11-26，Firefox 从同一段私人对话中依次选择两条消息提炼。「关于你」保存了第一条。第二次请求到达本地模型服务后，服务断开连接。修复前，单条回执显示了未替换的 `{count}`，七天日历也在数量前重复了这个占位符。
+
+修复后，单条回执显示「从依据提炼记忆 · 待核对」。日历对应日期显示「已保存记忆 × 1 · 待核对 × 1」，点开可见「结果待核对」。返回「关于你」仍只有第一条记忆，服务一共收到两次提炼请求。私人提炼、失去回执、每日计划、跨设备设置和七天日历五个测试文件共 8/8 通过，耗时 132.7 秒。[浏览器与模型回执](../../../../tests/community/auxiliary-browser.test.mjs)

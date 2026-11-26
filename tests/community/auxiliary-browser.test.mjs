@@ -17,6 +17,8 @@ test(
     await ctx.lifecycle.flush()
     const provider = await textProvider(t, (r) => {
       const s = r.body.messages[0].content
+      if (s.startsWith('Extract') && r.body.messages[1].content.includes('本周计划已准备。'))
+        return { disconnect: true }
       return {
         text: s.startsWith('Suggest')
           ? '["请核对下一项。"]'
@@ -136,19 +138,48 @@ test(
       [{ kind: 'message', messageId: messages[0].id, conversationId: conversation.id }],
     ])
     assert.equal(notes[0].origin, 'extracted')
-    const charged = provider.requests.filter((r) =>
-      r.body.messages[0].content.startsWith('Extract'),
-    ).length
+    await page.getByRole('button', { name: '添加记忆' }).click()
+    await dialog.getByRole('combobox', { name: '记忆依据' }).selectOption('message')
+    await dialog.getByRole('combobox', { name: '来源消息' }).selectOption(messages[1].id)
+    const jobCreated = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        response.url().endsWith('/api/memories/private/self/extractions'),
+    )
+    await extract.click()
+    const job = await (await jobCreated).json()
+    const receipt = await until(
+      () => json('GET', '/api/memories/private/self/extractions/' + job.id),
+      (entry) => entry.status === 'needs-review',
+      'private extraction with a lost model response',
+    )
+    assert.equal(receipt.reason, 'model_response_unknown')
+    const jobStatus = await until(
+      () => page.getByRole('status').filter({ hasText: '从依据提炼记忆' }).textContent(),
+      (text) => text.includes('待核对'),
+      'receipt shown to the owner',
+    )
     await page.goto(base + '/#settings?section=teloa-auto-dream')
     const personal = page.locator(
       '[data-memory-history-subject="#settings?section=private-memory"]',
     )
-    await personal.getByRole('button', { name: /已保存记忆 × 1/ }).waitFor()
+    const day = personal.getByRole('button', { name: /待核对/ })
+    await day.click()
+    await page.getByText('结果待核对', { exact: true }).waitFor()
+    const dayStatus = (await day.getAttribute('aria-label')).split(' · ').slice(2).join(' · ')
+    assert.deepEqual(
+      { jobStatus, dayStatus },
+      { jobStatus: '从依据提炼记忆 · 待核对', dayStatus: '已保存记忆 × 1 · 待核对 × 1' },
+    )
     await personal.getByRole('link', { name: '关于你' }).click()
     await page.getByText('合成偏好', { exact: true }).waitFor()
+    assert.deepEqual(
+      (await json('GET', '/api/memories/private/self')).items.map((item) => item.id),
+      [notes[0].id],
+    )
     assert.equal(
       provider.requests.filter((r) => r.body.messages[0].content.startsWith('Extract')).length,
-      charged,
+      2,
     )
     assert.deepEqual(errors, [])
   },
