@@ -1,5 +1,7 @@
 # 分批计划的验证记录
 
+[正式交付前的跨变更核对](verification/pre-release-review.md)链接平台、工作台、常规回归和开箱验收的实际基线及未结项。
+
 ## 本轮范围
 
 2026-11-22，以当前工作区 `47f474d2` 为起点，核对已有工程骨架、前端逐页清单与新编制的[后端总计划](../../../docs/architecture/foundation/a7-refactor-plan/index.md)。验证对象是规划文档、依赖关系、来源引用和 OpenSpec 结构。产品运行证据由对应实施批次补入。
