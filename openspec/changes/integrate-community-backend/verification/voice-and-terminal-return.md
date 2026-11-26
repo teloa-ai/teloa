@@ -20,3 +20,7 @@
 以上覆盖本批默认的本地语音入口。外部识别供应商仍待选择。
 
 2026-11-25，项目负责人选定 MiniMax 后，已复验从设置选用到原对话草稿的交付路径。[可选 MiniMax 识别](../../migrate-workbench-interface/evidence/minimax-recognition.md)
+
+## 录音草稿中的编号
+
+2026-11-25，固定版回归中本地模型曾将合成编号 `742` 写作 `7,42`。浏览器用例逐字核对 Node 实际返回的转写和原输入框新增的文字，再将编号人工改为 `743` 并发送。平台历史只出现改正后的消息及对应回复，原始录音没有成为附件。真实本地模型和带有编号错误的合成回执分别覆盖 Firefox 与 Android Chrome。[D3 语音范围](../../../../docs/architecture/entrypoints/d3-voice-and-devices.md#转写和发送d3-d02) · [可复跑用例](../../../../tests/community/web-voice-browser.test.mjs)

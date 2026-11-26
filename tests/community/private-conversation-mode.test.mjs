@@ -114,6 +114,8 @@ test(
     await page.getByRole('button', { name: '标准模式', exact: true }).click()
     await page.getByRole('menuitem', { name: /^创造模式/ }).click()
     await page.getByRole('button', { name: '创造模式', exact: true }).waitFor()
+    const environmentPicker = page.locator('[data-conversation-place="' + id + '"]')
+    assert.equal(await environmentPicker.count(), 1)
     assert.deepEqual(await f.json('GET', mode), { mode: 'creator', revision: 1, locked: false })
     assert.equal(
       (await f.api('POST', '/conversations', { requestId, assistantMode: 'creator' })).status,
@@ -159,6 +161,7 @@ test(
       return response.request().postDataJSON()
     }
     const first = await send('Prepare a first draft.', 'First creator reply.')
+    assert.equal(await environmentPicker.count(), 1)
     assert.equal(
       (await f.api('POST', path + '/messages', { ...first, expectedAssistantMode: 'standard' }))
         .status,

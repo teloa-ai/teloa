@@ -156,7 +156,7 @@ export default function SignedInConversation({
                   chat.place.data?.environments.some(
                     (env) => env.id === chat.place.data?.environmentId && env.supportsCreator,
                   )) && <PrivateConversationModeLabel mode={chat.modeState.mode} />}
-              <ConversationPlanClock key={chat.id} plans={relatedPlans.plans} />
+              <ConversationPlanClock key={'plans:' + chat.id} plans={relatedPlans.plans} />
               <OverviewEntry room={room} active={overviewActive} open={openOverview} />
               <ConversationOptions
                 key={chat.id}

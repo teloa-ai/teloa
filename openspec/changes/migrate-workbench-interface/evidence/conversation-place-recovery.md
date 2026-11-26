@@ -1,5 +1,7 @@
 # C04 恢复对话的团队、执行环境与目录选择
 
+加入创造模式后，Firefox 回归发现首条消息前后同一输入框有时会出现多份环境选择器，标题上也会多出计划按钮。两个相邻组件使用了相同的 React key。分开组件身份后，从首页建立或恢复对话、从另一个标签页变更原目标、恢复附件回执和打开计划的四项浏览器用例全部通过。私人主聊还逐次核对同一段对话只有一处环境选择器。[私人主聊](../../../../tests/community/private-conversation-mode.test.mjs) · [附件回执](../../../../tests/community/conversation-attachments-browser.test.mjs)
+
 原输入栏的业务设置有未完成请求时，会保留草稿并给出核对入口。原图用本仓库基准 `61192a3b` 的 `HomeComposerContext`、样式和翻译渲染，数据为同一私人对话的合成待核对请求。新版从登录的 Firefox 和两台已配对的测试 Node 取图。在原输入栏位置显示选中的目标，分别提供核对和重新提交。[对话输入栏](../../../../packages/teloa/workbench/src/client/conversation/HomeComposerContext.tsx) · [回执读取](../../../../packages/teloa/platform/src/domains/environments/index.ts)
 
 | 视口       | 原提示                                                         | 新提示                                                        |

@@ -536,7 +536,7 @@ export function ConversationPane({
                           )}
                           {chat.id && !hasMessages && chat.modeState && chat.place.data && (
                             <PrivateConversationMode
-                              key={chat.id}
+                              key={'mode:' + chat.id}
                               state={chat.modeState}
                               available={chat.place.data.environments.some(
                                 (env) =>

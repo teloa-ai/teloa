@@ -33,13 +33,19 @@ for (const mobile of [false, true]) {
       const sample = numberedWave || process.env.TELOA_TEST_SPEECH_WAV
       const live = Boolean(process.env.TELOA_TEST_SPEECH_DIR && sample)
       const numbered = Boolean(numberedWave) || !live
-      const number742 =
-        /\b(?:742|7[\s-]+4[\s-]+2|seven[\s-]+four[\s-]+two|seven hundred(?: and)? forty[ -]two)\b/i
+      const editableTicketNumber =
+        /\b(?:742|7,42|7[\s-]+4[\s-]+2|seven[\s-]+four[\s-]+two|seven hundred(?: and)? forty[ -]two)\b/i
+      let lastRecognition
       function checkDictation(draft, prefix) {
         assert.ok(draft.startsWith(prefix), 'dictation retained the original typed words')
         const words = draft.slice(prefix.length).trim()
+        assert.equal(
+          words,
+          lastRecognition.trim(),
+          'the draft contains the Node’s actual transcription, including any recognition error',
+        )
         assert.match(words, /before Friday/i)
-        assert.match(words, numbered ? number742 : /quarterly report/i)
+        assert.match(words, numbered ? editableTicketNumber : /quarterly report/i)
       }
       const real = live ? localSpeech(resolve(process.env.TELOA_TEST_SPEECH_DIR)) : undefined
       let prepared = true,
@@ -61,9 +67,12 @@ for (const mobile of [false, true]) {
           async transcribe(bytes, signal) {
             transcribed++
             assert.ok(bytes.length > 16000 && bytes.subarray(44).some(Boolean))
-            return real
-              ? real.transcribe(bytes, signal)
-              : 'Please review ticket number 742 before Friday.'
+            lastRecognition = real
+              ? await real.transcribe(bytes, signal)
+              : 'Please review ticket number ' +
+                (transcribed === 1 ? '7,42' : '742') +
+                ' before Friday.'
+            return lastRecognition
           },
           async close() {
             await real?.close()
@@ -261,8 +270,12 @@ for (const mobile of [false, true]) {
         assert.equal(transcribed, 1)
         assert.deepEqual((await f.json('GET', '/conversations/' + id + '/messages')).messages, [])
         const corrected = numbered
-          ? draft.replace(number742, '743').replace(/\s+/gu, ' ').trim()
+          ? draft.replace(editableTicketNumber, '743').replace(/\s+/gu, ' ').trim()
           : 'Reviewed text from the owner'
+        if (numbered) {
+          assert.match(corrected, /\b743\b/)
+          assert.doesNotMatch(corrected, editableTicketNumber)
+        }
         await input.fill(corrected)
         await button(send).click()
         await page.getByText('Confirmed typed message', { exact: true }).waitFor()
