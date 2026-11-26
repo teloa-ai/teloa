@@ -3,6 +3,7 @@ import { mountGuestWorkbench } from './client/guest.tsx'
 import { readSession } from './client/session-client.ts'
 import { forgetGroupFileDrafts } from './client/groups/files/state.ts'
 import { forgetDrafts } from './client/conversation/drafts.ts'
+import { forgetPreferenceJournal } from './client/memory/preference-storage.ts'
 import { AccountDialog } from './client/AccountDialog.tsx'
 import type { DeploymentSession } from '@teloa/protocol'
 
@@ -20,6 +21,7 @@ function update(state: DeploymentSession) {
     const draftScope = current.sessionId + ':' + current.workspace.id
     forgetDrafts(draftScope)
     forgetGroupFileDrafts(draftScope)
+    forgetPreferenceJournal(draftScope)
     const prefix = 'teloa:pending:' + current.sessionId + ':' + current.workspace.id + ':'
     try {
       for (const key of Object.keys(sessionStorage)) {

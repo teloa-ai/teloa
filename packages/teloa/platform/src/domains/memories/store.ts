@@ -5,6 +5,7 @@ import type {
   MemoryScope,
   MemorySource,
   MemoryVersion,
+  MemoryWriteReceipt,
   CreateMemory,
   ChangeMemory,
 } from '@teloa/protocol'
@@ -24,7 +25,6 @@ import {
 
 type Entry = { id: string; head: number; withdrawn: boolean; contributor: string | null }
 type Edition = Omit<MemoryVersion, 'scope'> & { contributor: string | null }
-type Receipt = { id: string; version: number; withdrawn: boolean }
 const projection =
   'e.id,e.contributor_id AS contributor,v.version,v.title,v.body,v.evidence,v.origin,v.created_at AS "updatedAt"'
 const from = 'memory_entries e JOIN memory_versions v ON v.entry_id=e.id'
@@ -107,14 +107,14 @@ export class MemoryStore {
     owner: TeamScope,
     id: string,
     operation: object,
-    work: () => Promise<Receipt>,
+    work: () => Promise<MemoryWriteReceipt>,
   ) {
     const hash = sha256(canonicalJson(operation))
     await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,907))', [
       owner.workspace.id + ':' + id,
     ])
     const prior = (
-      await c.query<{ digest: string; receipt: Receipt }>(
+      await c.query<{ digest: string; receipt: MemoryWriteReceipt }>(
         'SELECT digest,receipt FROM memory_requests WHERE workspace_id=$1 AND id=$2',
         [owner.workspace.id, id],
       )
@@ -130,6 +130,16 @@ export class MemoryStore {
     )
     await appendWorkbenchChange(c, owner.workspace.id, { kind: 'workChanged' })
     return result
+  }
+  async privateReceipt(c: PoolClient, owner: TeamScope, requestId: string) {
+    const { rows } = await c.query<{ receipt: MemoryWriteReceipt }>(
+      `SELECT r.receipt FROM memory_requests r
+       JOIN memory_entries e ON e.id=(r.receipt->>'id')::uuid AND e.workspace_id=r.workspace_id
+       WHERE r.workspace_id=$1 AND r.id=$2 AND e.owner_id=$3 AND e.kind='private' AND e.subject_id=$3`,
+      [owner.workspace.id, requestId, owner.userId],
+    )
+    if (!rows[0]) throw new HttpError(404, 'memory_receipt_missing')
+    return rows[0].receipt
   }
   private async save(
     c: PoolClient,
@@ -298,7 +308,7 @@ export class MemoryStore {
     owner: TeamScope,
     scope: MemoryScope,
     id: string,
-    version: number,
+    version: number | null,
     actor: string | null,
   ) {
     const reader = await scopeReader(this.ctx, c, owner, scope, actor)
@@ -308,7 +318,7 @@ export class MemoryStore {
           projection +
           ' FROM ' +
           from +
-          ' WHERE e.id=$1 AND v.version=$2 AND e.workspace_id=$3 AND e.owner_id=$4 AND e.kind=$5 AND e.subject_id=$6 AND NOT e.withdrawn FOR SHARE OF e',
+          ' WHERE e.id=$1 AND v.version=COALESCE($2::int,e.head) AND e.workspace_id=$3 AND e.owner_id=$4 AND e.kind=$5 AND e.subject_id=$6 AND NOT e.withdrawn FOR SHARE OF e',
         [id, version, owner.workspace.id, owner.userId, scope.kind, subjectId(owner, scope)],
       )
     ).rows[0]

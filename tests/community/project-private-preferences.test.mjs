@@ -7,15 +7,17 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { openPeer } from './scripted-node.mjs'
 
 test(
   'the project preferences drawer opens only on request and edits the same private entry from two projects',
   { timeout: 90000 },
   async (t) => {
-    const f = await protocolFixture(t, { pairAssistant: false })
+    const f = await protocolFixture(t)
     const team = await recordTeam(f.json, '示例运营团队')
     const member = await activateTeamEmployee(f.json, team, f.endpoint)
-    f.closePeers(() => member.peer.stop())
+    const assistant = await openPeer(f.endpoint, f.pairing, f.journal.key)
+    f.closePeers(() => Promise.all([member.peer.stop(), assistant.stop()]))
     const employee = member.employee.id
     async function project(title) {
       return f.json('POST', '/api/projects', {
@@ -29,7 +31,11 @@ test(
     await f.ctx.lifecycle.flush()
     const browser = await firefox.launch()
     t.after(() => browser.close())
-    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    const browserContext = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 390, height: 844 },
+    })
+    const page = await browserContext.newPage()
     page.setDefaultTimeout(12000)
     assert.ok(
       (
@@ -40,11 +46,15 @@ test(
     )
     const privateRoot = '/api/memories/private/self'
     const privateReads = [],
-      writes = []
+      writes = [],
+      writeIds = []
     page.on('request', (req) => {
       const path = new URL(req.url()).pathname
       if (req.method() === 'GET' && path === privateRoot) privateReads.push(path)
-      if (req.method() === 'POST' && path.startsWith('/api/memories/')) writes.push(path)
+      if (req.method() === 'POST' && path.startsWith('/api/memories/')) {
+        writes.push(path)
+        writeIds.push(req.postDataJSON().requestId)
+      }
     })
     const button = (parent, name) => parent.getByRole('button', { name, exact: true })
     const dialog = (name) => page.getByRole('dialog', { name, exact: true })
@@ -139,5 +149,169 @@ test(
       privateRoot + '/' + saved.id + '/changes',
       privateRoot + '/' + saved.id + '/changes',
     ])
+    const receiptPath = (id) => privateRoot + '/requests/' + id
+    for (const [index, version, withdrawn] of [
+      [0, 1, false],
+      [1, 2, false],
+      [2, 2, true],
+    ]) {
+      const path = receiptPath(writeIds[index])
+      assert.deepEqual(await f.json('GET', path), { id: saved.id, version, withdrawn })
+      assert.equal((await f.api('GET', path + '?asEmployee=' + employee)).status, 404)
+      assert.equal((await fetch(f.base + path)).status, 401)
+    }
+    const projectRequest = randomUUID()
+    await f.json('POST', '/api/memories/project/' + first.id, {
+      requestId: projectRequest,
+      title: '项目备忘',
+      body: '样品',
+      evidence: [[{ kind: 'owner' }]],
+    })
+    assert.equal((await f.api('GET', receiptPath(projectRequest))).status, 404)
+    assert.equal((await f.api('GET', privateRoot + '/entries/' + saved.id)).status, 404)
+
+    // Lose the browser response on either side of commit. A page reload must start with a read.
+    for (const committed of [true, false]) {
+      const tag = committed ? '保存后断线' : '送达前断线'
+      await button(preferences, '添加记忆').click()
+      await add.getByLabel('记忆标题', { exact: true }).fill(tag)
+      await add.getByLabel('记忆正文', { exact: true }).fill('只保存一次')
+      const before = writes.length
+      const dropped = Promise.withResolvers()
+      await page.route(f.base + privateRoot, async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        if (committed) assert.equal((await route.fetch()).status(), 200)
+        await route.abort('connectionfailed')
+        dropped.resolve()
+      })
+      await button(add, '保存修改').click()
+      await dropped.promise
+      await add.waitFor({ state: 'hidden' })
+      const check = button(preferences, '核对上次结果')
+      await check.waitFor()
+      const id = writeIds.at(-1)
+      await page.unroute(f.base + privateRoot)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await openContext(committed ? first.id : second.id)
+      await manage.click()
+      const checked = page.waitForResponse(
+        (res) => res.url() === f.base + receiptPath(id) && res.request().method() === 'GET',
+      )
+      await check.click()
+      assert.equal((await checked).status(), committed ? 200 : 404)
+      assert.equal(writes.length, before + 1)
+      if (!committed) {
+        await button(preferences, '重试原保存请求').click()
+        await check.waitFor({ state: 'hidden' })
+        assert.equal(writes.length, before + 2)
+        assert.equal(writeIds.at(-1), id)
+      }
+      await preferences.getByRole('article').getByText(tag, { exact: true }).waitFor()
+      assert.equal(
+        (await f.json('GET', privateRoot)).items.filter((row) => row.title === tag).length,
+        1,
+      )
+    }
+
+    const conversation = await f.json('POST', '/conversations/assistant')
+    const messages = '/conversations/' + conversation.id + '/messages'
+    await f.json('POST', messages, { requestId: randomUUID(), text: '合成阅读偏好的依据。' })
+    const source = (await f.json('GET', messages)).messages.find((m) => m.role === 'user')
+    const title = add.getByLabel('记忆标题', { exact: true }),
+      content = add.getByLabel('记忆正文', { exact: true })
+    await button(preferences, '添加记忆').click()
+    await title.fill('尚未保存的习惯')
+    await content.fill('先读摘要，再看计划。')
+    await add.getByRole('combobox', { name: '记忆依据' }).selectOption('message')
+    await add.getByRole('combobox', { name: '来源消息' }).selectOption(source.id)
+    await content.fill('先读摘要，再看计划和来源。')
+    const writesBefore = writes.length
+    await page.keyboard.press('Escape')
+    await button(preferences, '继续编辑草稿').waitFor()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await openContext(first.id)
+    await manage.click()
+    await add.waitFor()
+    assert.equal(await title.inputValue(), '尚未保存的习惯')
+    assert.equal(await content.inputValue(), '先读摘要，再看计划和来源。')
+    await page.waitForFunction(
+      (id) => globalThis.document.querySelector('select[aria-label="来源消息"]')?.value === id,
+      source.id,
+    )
+    assert.equal(writes.length, writesBefore)
+    await button(add, '取消').click()
+    await button(preferences, '添加记忆').click()
+    assert.equal(await title.inputValue(), '')
+    assert.equal(await content.inputValue(), '')
+    assert.equal(await add.getByRole('combobox', { name: '记忆依据' }).inputValue(), 'owner')
+    await button(add, '取消').click()
+    const savedEntry = (await f.json('GET', privateRoot)).items[0]
+    const savedArticle = preferences.getByRole('article').filter({ hasText: savedEntry.title })
+    await button(savedArticle, '纠正记忆').click()
+    const editBody = edit.getByLabel('记忆正文', { exact: true })
+    await editBody.fill('重开时核对新版后保留此句。')
+    await page.keyboard.press('Escape')
+    const editPath = privateRoot + '/' + savedEntry.id + '/changes'
+    await f.json('POST', editPath, {
+      requestId: randomUUID(),
+      action: 'correct',
+      expectedVersion: 1,
+      title: savedEntry.title,
+      body: '另一处已保存新版。',
+    })
+    for (let i = 0; i < 26; i++)
+      await f.json('POST', privateRoot, {
+        requestId: randomUUID(),
+        title: '分页样品 ' + i,
+        body: '样品',
+        evidence: [[{ kind: 'owner' }]],
+      })
+    assert.ok(!(await f.json('GET', privateRoot)).items.some((row) => row.id === savedEntry.id))
+    const entryPath = privateRoot + '/entries/' + savedEntry.id
+    assert.equal((await f.api('GET', entryPath + '?asEmployee=' + employee)).status, 404)
+    assert.equal((await fetch(f.base + entryPath)).status, 401)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await openContext(second.id)
+    await manage.click()
+    await edit.getByText('另一处已保存新版。', { exact: true }).waitFor()
+    assert.equal(await editBody.inputValue(), '重开时核对新版后保留此句。')
+    assert.ok(await button(edit, '保存修改').isDisabled())
+    await button(edit, '保留草稿，基于这版继续编辑').click()
+    await commitFrom(edit, '保存修改', editPath)
+    assert.equal((await f.json('GET', entryPath)).version, 3)
+
+    await button(preferences, '添加记忆').click()
+    await title.fill('只留在这个登录里的输入')
+    await content.fill('第一个标签页的草稿')
+    const secondTab = await browserContext.newPage()
+    await secondTab.goto(f.base + '/#projects?project=' + first.id, {
+      waitUntil: 'domcontentloaded',
+    })
+    await button(secondTab, '项目上下文').click()
+    await button(secondTab, '管理个人偏好').click()
+    const otherEditor = secondTab.getByRole('dialog', { name: '添加记忆', exact: true })
+    const otherText = otherEditor.getByLabel('记忆正文', { exact: true })
+    assert.equal(await otherText.inputValue(), '第一个标签页的草稿')
+    await content.fill('第一处较新的草稿')
+    await otherText.fill('第二处旧编辑')
+    await otherEditor.getByText('内容已发生变化，请刷新后重试。', { exact: true }).waitFor()
+    await button(otherEditor, '保存修改').click()
+    assert.ok(!(await f.json('GET', privateRoot)).items.some((row) => row.body === '第二处旧编辑'))
+    await secondTab.keyboard.press('Escape')
+    await button(secondTab, '继续编辑草稿').click()
+    assert.equal(await otherText.inputValue(), '第一处较新的草稿')
+    await secondTab.close()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.locator('header').getByRole('button', { name: '账号', exact: true }).click()
+    await button(page.getByRole('dialog'), '退出登录').click()
+    await page.locator('header').getByRole('button', { name: '登录', exact: true }).waitFor()
+    assert.deepEqual(
+      await page.evaluate(() =>
+        Object.keys(localStorage).filter((key) => key.startsWith('teloa:private-preferences:')),
+      ),
+      [],
+    )
   },
 )

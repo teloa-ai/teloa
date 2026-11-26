@@ -134,6 +134,18 @@ export const memoriesPlugin = {
         return { items, next: rows.length > 25 ? items.at(-1)!.sequence : null }
       },
     )
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/memories/private/self/requests/:requestId',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(404, 'memory_scope_unavailable')
+        return ctx.database.transaction((c) =>
+          store.privateReceipt(c, owner, idOf(params.requestId!)),
+        )
+      },
+    )
     ctx.http.route(ctx, 'GET', root, async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request),
         scope = scopeOf(params.kind!, params.subject!),
@@ -144,6 +156,17 @@ export const memoriesPlugin = {
         store.list(c, owner, scope, viewerOf(url), q, after === null ? null : idOf(after)),
       )
     })
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/memories/private/self/entries/:entry',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.require(request)
+        return ctx.database.transaction((c) =>
+          store.version(c, owner, { kind: 'private' }, idOf(params.entry!), null, viewerOf(url)),
+        )
+      },
+    )
     ctx.http.route(ctx, 'GET', version, async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction((c) =>

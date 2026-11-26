@@ -8,6 +8,7 @@ import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { useSurfacePress } from '../use-surface-press.ts'
 import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { MemoryEditor, type MemoryReader, type EditDraft } from './MemoryEditor.tsx'
+import type { PrivatePreferenceChanges } from './PrivatePreferenceChanges.tsx'
 import { MemoryEntry } from './MemoryEntry.tsx'
 import { ShareMemoryForm } from './ProjectMemoryShares.tsx'
 import projectCss from '../projects/ProjectContextPanel.module.css'
@@ -30,6 +31,8 @@ export function MemoryPanel({
   readers = [],
   archived = false,
   inPreferencesDrawer = false,
+  privateChanges,
+  privateRevision = 0,
 }: {
   owner: DirectoryOwner
   onSessionRefresh: () => void
@@ -37,6 +40,8 @@ export function MemoryPanel({
   readers?: MemoryReader[]
   archived?: boolean
   inPreferencesDrawer?: boolean
+  privateChanges?: PrivatePreferenceChanges
+  privateRevision?: number
 }) {
   const { t } = useI18n(),
     { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
@@ -60,7 +65,9 @@ export function MemoryPanel({
       return next
     })
   }
-  const [editor, setEditor] = useState<string | null>(null),
+  const [editor, setEditor] = useState<string | null>(
+      privateChanges?.blocked ? null : (privateChanges?.draft?.target ?? null),
+    ),
     [inspect, setInspect] = useState<SourceSelection | null>(null),
     [withdraw, setWithdraw] = useState<string | null>(null),
     [share, setShare] = useState<{ id: string; version: number } | null>(null)
@@ -68,7 +75,14 @@ export function MemoryPanel({
     root + '?' + new URLSearchParams({ q, ...(pages.at(-1) ? { after: pages.at(-1)! } : {}) }),
     revision,
   )
-  const editRecord = list.data?.items.find((row) => row.id === editor),
+  // A saved private edit may refer to an entry on a later page. Recheck its current visibility by ID.
+  const currentEntry = useBusinessRead<MemoryVersion>(
+    privateChanges && editor && editor !== 'new' ? root + '/entries/' + editor : null,
+    revision,
+  )
+  const editRecord = privateChanges
+      ? currentEntry.data
+      : list.data?.items.find((row) => row.id === editor),
     openRecord = list.data?.items.find((row) => row.id === inspect?.id),
     withdrawRecord = list.data?.items.find((row) => row.id === withdraw)
   const [extraction, setExtraction] = useState<string | null>(null)
@@ -77,6 +91,15 @@ export function MemoryPanel({
     revision,
   )
   const write = useWorkbenchWrite(owner.sessionId, 'memory')
+  useEffect(() => {
+    if (privateRevision) refresh()
+  }, [privateRevision, refresh])
+  useEffect(() => {
+    if (privateChanges?.blocked && !privateChanges.busy) {
+      setEditor(null)
+      setWithdraw(null)
+    }
+  }, [privateChanges?.blocked, privateChanges?.busy])
   const draft = useRef<EditDraft | null>(null)
   const press = useSurfacePress(owner.sessionId + ':' + root)
   function addMemory() {
@@ -88,11 +111,16 @@ export function MemoryPanel({
   }
   // Keep an editor draft while an authorized correction is in progress. Hide it during every live access check.
   useEffect(() => {
-    if (editor && (archived || (editor !== 'new' && list.data && !editRecord))) {
+    if (
+      editor &&
+      (archived ||
+        (editor !== 'new' &&
+          (privateChanges ? currentEntry.failure === 'unavailable' : list.data && !editRecord)))
+    ) {
       setEditor(null)
       draft.current = null
     }
-  }, [editor, list.data, editRecord, archived])
+  }, [editor, list.data, editRecord, archived, !!privateChanges, currentEntry.failure])
   useEffect(() => {
     if (inspect && ((list.data && !openRecord) || list.failure === 'unavailable')) setInspect(null)
   }, [inspect, list.data, list.failure, openRecord])
@@ -113,6 +141,7 @@ export function MemoryPanel({
         {!archived && (
           <button
             type="button"
+            disabled={privateChanges?.blocked || !!privateChanges?.draft}
             onPointerDown={(event) => press.begin(event, addMemory)}
             onClick={addMemory}
           >
@@ -125,6 +154,29 @@ export function MemoryPanel({
           </button>
         )}
       </header>
+      {privateChanges?.feedback}
+      {privateChanges?.draft && !privateChanges.blocked && !editor && (
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              draft.current = null
+              setEditor(privateChanges.draft!.target)
+            }}
+          >
+            {t('memory.resumeDraft')}
+          </button>
+          <button
+            type="button"
+            onClick={() => privateChanges.rememberDraft(null, privateChanges.draft)}
+          >
+            {t('roleMemory.edit.discard')}
+          </button>
+        </div>
+      )}
+      {privateChanges && editor && editor !== 'new' && currentEntry.error && (
+        <RequestStatus error={currentEntry.error} />
+      )}
       {share && scope.kind === 'project' && !archived && (
         <ShareMemoryForm
           key={share.id + ':' + share.version}
@@ -185,6 +237,7 @@ export function MemoryPanel({
               </button>
               {!archived && (
                 <button
+                  disabled={privateChanges?.blocked || !!privateChanges?.draft}
                   onClick={() => {
                     draft.current = null
                     setEditor(entry.id)
@@ -198,7 +251,12 @@ export function MemoryPanel({
                   {t('project.memory.share')}
                 </button>
               )}
-              <button onClick={() => setWithdraw(entry.id)}>{t('memory.withdraw')}</button>
+              <button
+                disabled={privateChanges?.blocked || !!privateChanges?.draft}
+                onClick={() => setWithdraw(entry.id)}
+              >
+                {t('memory.withdraw')}
+              </button>
             </MemoryEntry>
           ))}
           {!list.data.items.length && (
@@ -218,7 +276,7 @@ export function MemoryPanel({
       ) : (
         <RequestStatus error={list.error} />
       )}
-      {!archived && (editor === 'new' || editRecord) && (
+      {!archived && ((editor === 'new' && (!privateChanges || !!list.data)) || editRecord) && (
         <MemoryEditor
           onExtraction={(id) => {
             setEditor(null)
@@ -226,6 +284,7 @@ export function MemoryPanel({
             refresh()
           }}
           draft={draft}
+          {...(privateChanges ? { privateChanges } : {})}
           key={editor}
           root={root}
           write={write}
@@ -269,24 +328,26 @@ export function MemoryPanel({
           <p>
             {withdrawRecord.title} · v{withdrawRecord.version}
           </p>
-          <button disabled={write.busy} onClick={() => setWithdraw(null)}>
+          <button disabled={write.busy || privateChanges?.busy} onClick={() => setWithdraw(null)}>
             {t('market.common.cancel')}
           </button>
           <button
-            disabled={write.busy}
-            onClick={() =>
-              void write
-                .send(root + '/' + withdrawRecord.id + '/changes', {
-                  action: 'withdraw',
-                  expectedVersion: withdrawRecord.version,
-                })
-                .then((saved) => {
-                  if (saved) {
-                    setWithdraw(null)
-                    refresh()
-                  }
-                })
-            }
+            disabled={write.busy || privateChanges?.blocked}
+            onClick={() => {
+              const payload = {
+                action: 'withdraw',
+                expectedVersion: withdrawRecord.version,
+              }
+              const request = privateChanges
+                ? privateChanges.submit(withdrawRecord.id, payload)
+                : write.send(root + '/' + withdrawRecord.id + '/changes', payload)
+              void request.then((saved) => {
+                if (saved) {
+                  setWithdraw(null)
+                  refresh()
+                }
+              })
+            }}
           >
             {t('memory.withdraw')}
           </button>

@@ -2,6 +2,12 @@ import { z } from 'zod'
 import { fixedMaterialRef } from '../materials/index.ts'
 
 export const memoryId = z.uuid()
+export const memoryWriteReceipt = z.strictObject({
+  id: memoryId,
+  version: z.int().positive(),
+  withdrawn: z.boolean(),
+})
+export type MemoryWriteReceipt = z.infer<typeof memoryWriteReceipt>
 export const memoryScope = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('private') }),
   z.strictObject({ kind: z.literal('employee'), id: z.uuid() }),

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { MemoryPanel } from '../memory/MemoryPanel.tsx'
+import { usePrivatePreferenceChanges } from '../memory/PrivatePreferenceChanges.tsx'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import css from './ProjectPersonalPreferences.module.css'
 
@@ -24,15 +25,33 @@ export function ProjectPersonalPreferences({
         <ContextDrawer title={t('memory.private')} close={() => setOpen(false)}>
           <div className={css.panel}>
             <p className={css.hint}>{t('ownerProfile.private')}</p>
-            <MemoryPanel
-              owner={owner}
-              onSessionRefresh={onSessionRefresh}
-              scope={{ kind: 'private' }}
-              inPreferencesDrawer
-            />
+            <PersonalPreferences owner={owner} onSessionRefresh={onSessionRefresh} />
           </div>
         </ContextDrawer>
       )}
     </>
+  )
+}
+
+function PersonalPreferences({
+  owner,
+  onSessionRefresh,
+}: {
+  owner: DirectoryOwner
+  onSessionRefresh: () => void
+}) {
+  const [revision, refresh] = useState(0)
+  const changes = usePrivatePreferenceChanges(owner.sessionId + ':' + owner.workspace.id, () =>
+    refresh((n) => n + 1),
+  )
+  return (
+    <MemoryPanel
+      owner={owner}
+      onSessionRefresh={onSessionRefresh}
+      scope={{ kind: 'private' }}
+      inPreferencesDrawer
+      privateChanges={changes}
+      privateRevision={revision}
+    />
   )
 }

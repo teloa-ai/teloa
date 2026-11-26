@@ -1,4 +1,5 @@
 export const TEAM_DETAIL_MESSAGE_ROWS = [
+  ['memory.resumeDraft', '继续编辑草稿', '繼續編輯草稿', 'Resume editing draft'],
   ['roleMemory.edit.action', '编辑记忆', '編輯記憶', 'Edit memory'],
   ['roleMemory.edit.review', '核对记忆版本', '核對記憶版本', 'Review memory versions'],
   ['roleMemory.edit.title', '记忆标题', '記憶標題', 'Memory title'],
