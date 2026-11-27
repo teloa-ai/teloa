@@ -202,3 +202,9 @@
 | 71 任务审批卡              | 刷新后应仍显示的卡片数量为零。后续在工作检出暂扣对话归属响应，复现并修正了卡片短暂消失。[两标签页核对](../../migrate-workbench-interface/evidence/conversation-task-cards.md#刷新时保留原消息上的任务卡)                                                         |
 | 123 团队招募               | 从助手对话进入团队，未等到「添加 AI 员工」。随后在工作检出控制准备信息的返回顺序，独立复现了同一症状，原整轮没有记录当时哪一个请求较慢。[名册读回顺序](../../migrate-workbench-interface/evidence/employee-hiring.md#容器准备信息尚在读取时打开招募)             |
 | 125 员工启停、126 资料授权 | 分别在页面刷新、首次导航等待整页 `load` 超时。工作检出现另验实际员工状态回执、网页本人的登录状态及员工可见正文。[员工启停](../../../../tests/community/employee-lifecycle.test.mjs) · [资料授权](../../../../tests/community/employee-material-browser.test.mjs) |
+
+## 冻结版本 6b11351f
+
+2026-11-27，仅检出新包并从锁文件离线安装，运行 `pnpm test:community`。460 项中通过 459 项、失败 1 项，耗时 50 分 20 秒，取消、跳过和待办均为零。失败发生在 Firefox 重开旧对话的用例。页面曾读到两条失败提示，之后再次计数时得到零。
+
+在同一干净提交串行重跑这项用例，1/1 通过，耗时 15 秒。工作检出另用受控的读取顺序重现了这个症状并修正。两次结果分别记录。[受控复现与复验](../../migrate-workbench-interface/evidence/conversation-diagnostics.md#逐轮执行结果)
