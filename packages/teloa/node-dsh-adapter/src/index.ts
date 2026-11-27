@@ -9,13 +9,13 @@ import { connectRecordEntry, recordEntryToolNames } from './record-entry-tools.t
 import { connectEmployeeScripts, employeeScriptToolNames } from './employee-script-tools.ts'
 import { connectEmployeeCli, employeeCliToolNames } from './employee-cli-tools.ts'
 import { connectSkillTool, skillToolName } from './skill-tool.ts'
-import { capabilityToolName } from './capability-tool.ts'
 import { createInterface } from 'node:readline'
 import { createRequire } from 'node:module'
 import type { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import type { ChatDriver, ChatTurn, TurnUsage } from '@teloa/protocol/node'
 import {
+  capabilityToolName,
   defaultModelBackoff,
   executionTeamSnapshot,
   installedComponent,

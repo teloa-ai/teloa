@@ -4,7 +4,7 @@ import { filePartBytes, fileSizeLimit } from '../file-limits.ts'
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const number = z.int().nonnegative()
 export { filePartBytes, fileSizeLimit }
-export const eventSizeLimit = 16 * 1024 * 1024
+export { eventSizeLimit } from '../file-limits.ts'
 export const fileRefSchema = z.strictObject({
   id: z.uuid(),
   digest: hash,

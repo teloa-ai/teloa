@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import {
   conversationToolCall,
   type ConversationToolPage,
-  type ToolActivity,
+  type ConversationToolCall,
   type VisibleMessage,
 } from '@teloa/protocol'
 import { useConversationPages } from '../use-conversation-pages.ts'
@@ -13,7 +13,7 @@ function readGroups(messages: VisibleMessage[], pages: ConversationToolPage[]) {
       .filter((message) => message.role === 'user')
       .map((message) => [message.id, message.executionId]),
   )
-  const byMessage = new Map<string, Map<number, ToolActivity[]>>()
+  const byMessage = new Map<string, Map<number, ConversationToolCall['call'][]>>()
   const positions = new Map<string, Map<number, number>>()
   for (const page of pages)
     for (const raw of page.items) {
@@ -30,7 +30,7 @@ function readGroups(messages: VisibleMessage[], pages: ConversationToolPage[]) {
         return null
       positions.set(executionId, seen)
       seen.set(call.id, call.group)
-      const groups = byMessage.get(messageId) ?? new Map<number, ToolActivity[]>()
+      const groups = byMessage.get(messageId) ?? new Map<number, ConversationToolCall['call'][]>()
       byMessage.set(messageId, groups)
       const calls = groups.get(call.group) ?? []
       groups.set(call.group, calls)

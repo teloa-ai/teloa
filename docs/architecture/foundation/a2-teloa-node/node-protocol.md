@@ -59,6 +59,8 @@
 
 平台按原命令和连续事件序号持久化回执。网页收到对应对话的变更通知后，按原提问和执行读取。版本 1 至 4 仍可办理原有对话。Node 有尚未确认的版本 5 工具事件时，低版本连接上将原执行列为待核对。再次协商版本 5 后，Node 从最后确认的位置续传。[工作台过程标题与操作证据](../../../../openspec/changes/migrate-workbench-interface/evidence/tool-process-outcomes.md)
 
+协商版本 7 后，平台可在本人主聊首次派发到私人环境时一并固定 `reportCapabilityObservation`。本人查询能力时，Node 将本次实际读到的技能与 MCP 工具名称、说明和时刻交给平台。只有原调用成功且结果一致时，原消息才可展开这份清单。超出控制消息上限时沿用事件文件通道。已产生的清单遇到低版本连接，保留至支持它的连接恢复；尚未产生清单的旧会话仍可读取原来的工具状态。[查询回执与版本核对](../../../../openspec/changes/migrate-workbench-interface/evidence/capability-tool-card.md#从原消息重看)
+
 ### 监听 Node 领取已派任务
 
 当只有平台能连接 Node 时，双方可协商 `listener-assigned-work-v1`。团队 Node 可领取签给本团队员工的任务，配有项目目录的私人 Node 可领取交给助手的报告任务。Node 通过已认证的控制连接提交执行号、临时接收公钥及签名。平台用同一套任务签发检查核对用户、工作空间、Node、环境与团队，把简报和本轮可用的模型配置加密交付到该 Node 的一次性 HTTP 地址。

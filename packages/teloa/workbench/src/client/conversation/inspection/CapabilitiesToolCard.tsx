@@ -14,7 +14,7 @@ type CapabilityObservation =
       observedAt: string
       skills: readonly CapabilityLabel[]
       /** Omitted when this observation contains no connection directory. */
-      connections?: readonly CapabilityLabel[]
+      connections?: readonly CapabilityLabel[] | undefined
     }
 
 interface CardProps {

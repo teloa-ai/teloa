@@ -1,5 +1,7 @@
 export { canonicalJson } from './canonical-json.ts'
 export {
+  capabilityToolName,
+  conversationCapabilityObservation,
   capabilityObservation,
   type CapabilityObservation,
 } from './workbench/capability-observation.ts'

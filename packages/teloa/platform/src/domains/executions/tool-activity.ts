@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
-import type { ToolActivity } from '@teloa/protocol'
+import { isDeepStrictEqual } from 'node:util'
+import type { CapabilityObservation, ToolActivity } from '@teloa/protocol'
 import { ControlError } from '@teloa/protocol/node'
 
 /** Caller holds the execution lock and has verified the Node binding and contiguous event sequence. */
@@ -11,8 +12,9 @@ export async function recordToolActivity(db: PoolClient, execution: string, call
       tool_name: string
       category: ToolActivity['category']
       state: ToolActivity['state']
+      capability_observation: CapabilityObservation | null
     }>(
-      'SELECT group_start,parent_position,tool_name,category,state FROM conversation_tool_calls WHERE execution_id=$1 AND position=$2',
+      'SELECT group_start,parent_position,tool_name,category,state,capability_observation FROM conversation_tool_calls WHERE execution_id=$1 AND position=$2',
       [execution, call.id],
     )
   ).rows[0]
@@ -24,12 +26,18 @@ export async function recordToolActivity(db: PoolClient, execution: string, call
       prior.category !== call.category
     )
       throw new ControlError('tool_activity_identity_changed')
+    if (
+      call.state === 'succeeded' &&
+      prior.state === call.state &&
+      !isDeepStrictEqual(prior.capability_observation, call.capabilities ?? null)
+    )
+      throw new ControlError('conflicting_capability_observation')
     if (call.state === 'started' || call.state === prior.state || prior.state === 'unconfirmed')
       return false
     const state = prior.state === 'started' ? call.state : 'unconfirmed'
     await db.query(
-      'UPDATE conversation_tool_calls SET state=$3 WHERE execution_id=$1 AND position=$2',
-      [execution, call.id, state],
+      'UPDATE conversation_tool_calls SET state=$3,capability_observation=$4 WHERE execution_id=$1 AND position=$2',
+      [execution, call.id, state, state === 'succeeded' ? (call.capabilities ?? null) : null],
     )
     return true
   }

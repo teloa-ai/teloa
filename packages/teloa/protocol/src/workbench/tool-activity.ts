@@ -1,8 +1,9 @@
 import { z } from 'zod'
+import { capabilityObservation, capabilityToolName } from './capability-observation.ts'
 
 /** Ordinals belong to one execution. Native session IDs, inputs and tool output stay on the Node. */
 const ordinal = z.int().positive().max(2147483647)
-export const toolActivity = z
+const metadata = z
   .strictObject({
     id: ordinal,
     group: ordinal,
@@ -31,12 +32,32 @@ export const toolActivity = z
       (call.parent === undefined || (call.parent >= call.group && call.parent < call.id)),
     'invalid_tool_call_order',
   )
+function isCapabilityQuery(call: z.infer<typeof metadata>) {
+  return call.name === capabilityToolName && call.category === 'tools' && call.parent === undefined
+}
+
+export const toolActivity = metadata
+  .safeExtend({
+    capabilities: capabilityObservation.optional(),
+  })
+  .refine(
+    (call) => !call.capabilities || (isCapabilityQuery(call) && call.state === 'succeeded'),
+    'invalid_capability_observation',
+  )
 export type ToolActivity = z.infer<typeof toolActivity>
 
 export const conversationToolCall = z.strictObject({
   messageId: z.uuid(),
   executionId: z.uuid(),
-  call: toolActivity,
+  call: metadata
+    .safeExtend({
+      hasCapabilityObservation: z.boolean().optional(),
+    })
+    .refine(
+      (call) =>
+        call.hasCapabilityObservation === undefined ||
+        (isCapabilityQuery(call) && (!call.hasCapabilityObservation || call.state === 'succeeded')),
+    ),
 })
 export type ConversationToolCall = z.infer<typeof conversationToolCall>
 export interface ConversationToolPage {

@@ -4,7 +4,8 @@ import { registerEmployeeScripts } from './employee-script-tools.ts'
 import { registerEmployeeCli } from './employee-cli-tools.ts'
 import { registerMaterialTools } from './material-tools.ts'
 import { registerSkillTool } from './skill-tool.ts'
-import { capabilityToolName, registerPrivateCapabilities } from './capability-tool.ts'
+import { registerPrivateCapabilities } from './capability-tool.ts'
+import { capabilityToolName, type CapabilityObservation } from '@teloa/protocol'
 import { observeModelAttempts } from './model-attempts.ts'
 import { observeExecutionTeam } from './execution-team.ts'
 import { observeToolActivity } from './tool-activity.ts'
@@ -37,6 +38,7 @@ export function apply(
     sharedReadPaths?: string[]
   },
 ) {
+  const observations = new Map<string, { session: string; value: CapabilityObservation }>()
   if (config.questionOnly) {
     if (
       config.recordEntry ||
@@ -89,12 +91,25 @@ export function apply(
     if (config.employeeCli) registerEmployeeCli(ctx)
     if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
     if (config.readSkills) registerSkillTool(ctx)
-    if (config.inspectPrivateCapabilities) registerPrivateCapabilities(ctx)
+    if (config.inspectPrivateCapabilities)
+      registerPrivateCapabilities(
+        ctx,
+        config.reportToolActivity
+          ? (session, call, value) => observations.set(call, { session, value })
+          : undefined,
+      )
   }
   const output = createWriteStream('', { fd: 3, autoClose: false })
   if (config.reportToolActivity && !config.questionOnly)
-    observeToolActivity(ctx, (sessionId, toolCall) =>
-      output.write(JSON.stringify({ sessionId, toolCall }) + '\n'),
+    observeToolActivity(
+      ctx,
+      (sessionId, toolCall) => output.write(JSON.stringify({ sessionId, toolCall }) + '\n'),
+      (session, call) => {
+        const item = observations.get(call)
+        if (item?.session !== session) return
+        observations.delete(call)
+        return item.value
+      },
     )
   if (config.reportExecutionTeam && !config.questionOnly)
     ctx.inject(['agents', 'agentTeams', 'subagents'], (scope) =>

@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
-import type { ToolActivity } from '@teloa/protocol'
+import { capabilityToolName, type CapabilityObservation, type ToolActivity } from '@teloa/protocol'
 
 // Categories displayed by the fixed DSH chat process header. Engine names are interpreted here.
 function category(name: string): ToolActivity['category'] {
@@ -45,7 +45,10 @@ function outcome(
 }
 
 /** Project live events of one engine turn without copying user arguments, filenames, output or diagnostics. */
-export function projectToolActivity(publish: (call: ToolActivity) => void) {
+export function projectToolActivity(
+  publish: (call: ToolActivity) => void,
+  takeObservation?: (call: string) => CapabilityObservation | undefined,
+) {
   const calls = new Map<string, Observed>()
   let position = 0
   let group = 0
@@ -76,7 +79,14 @@ export function projectToolActivity(publish: (call: ToolActivity) => void) {
     // A contradictory second receipt cannot establish that the action succeeded.
     const next = entry.call.state === 'started' ? state : 'unconfirmed'
     if (entry.call.state === next) return
-    entry.call = { ...entry.call, state: next }
+    const call = { ...entry.call, state: next }
+    const observation =
+      call.parent === undefined && call.name === capabilityToolName
+        ? takeObservation?.(entry.root)
+        : undefined
+    if (next === 'succeeded' && observation) call.capabilities = observation
+    else delete call.capabilities
+    entry.call = call
     publish(entry.call)
   }
   return (event: SessionEvent) => {
@@ -134,15 +144,19 @@ export function projectToolActivity(publish: (call: ToolActivity) => void) {
 export function observeToolActivity(
   ctx: Context,
   emit: (session: string, call: ToolActivity) => void,
+  takeObservation?: (session: string, call: string) => CapabilityObservation | undefined,
 ) {
   let root: Agent | undefined
   ctx.on('agent/created', ({ agent }) => {
     if (!root && !agent.session.header.parentSession) root = agent
     return undefined
   })
-  const project = projectToolActivity((call) => {
-    if (root) emit(String(root.id), call)
-  })
+  const project = projectToolActivity(
+    (call) => {
+      if (root) emit(String(root.id), call)
+    },
+    (call) => root && takeObservation?.(String(root.id), call),
+  )
   ctx.on('session/event', (session, event) => {
     if (root && root.session === session) project(event)
   })

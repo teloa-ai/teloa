@@ -15,6 +15,8 @@ import {
   executionTeamCapability,
   canReportChatTools,
   toolActivityProtocolVersion,
+  privateCapabilitiesProtocolVersion,
+  canReportPrivateCapabilities,
   canReportExecutionTeam,
   stopTeamWorkCapability,
   operationCapability,
@@ -153,7 +155,7 @@ export class TeloaNode {
   private readonly questionSockets = new WeakSet<WebSocket>()
   private readonly replyWorkingFileSockets = new WeakSet<WebSocket>()
   private readonly executionTeamSockets = new WeakSet<WebSocket>()
-  private readonly toolActivitySockets = new WeakSet<WebSocket>()
+  private readonly protocolVersions = new WeakMap<WebSocket, number>()
   private deferredToolRuns = new Set<string>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
   private readonly presetReads = new WeakMap<WebSocket, number>()
@@ -348,7 +350,7 @@ export class TeloaNode {
       )
         throw new ControlError('platform_scope_rejected')
       verifyHandshake(this.pairing.platformKey, 'platform', hello, challenge, challenge.signature)
-      if (challenge.version >= toolActivityProtocolVersion) this.toolActivitySockets.add(socket)
+      this.protocolVersions.set(socket, challenge.version)
       socket.send(
         encodeControl({
           type: 'ready',
@@ -361,9 +363,7 @@ export class TeloaNode {
         throw new ControlError('node_not_accepted')
       const old = this.active
       this.active = socket
-      this.deferredToolRuns = this.toolActivitySockets.has(socket)
-        ? new Set()
-        : this.journal.pendingToolRuns(this.pairing.binding)
+      this.deferredToolRuns = this.journal.pendingToolRuns(this.pairing.binding, challenge.version)
       this.skillAuthority.attach(
         challenge.capabilities.includes(skillAuthorityCapability) ? socket : undefined,
         challenge.version,
@@ -490,11 +490,14 @@ export class TeloaNode {
     const socket = this.active
     if (socket?.readyState !== WebSocket.OPEN) return
     // An older peer cannot acknowledge an event after a tool receipt it could not read.
-    if (
-      !this.toolActivitySockets.has(socket) &&
-      (frame.type === 'event' || frame.type === 'messageDelta')
-    ) {
-      if (frame.type === 'event' && frame.data.kind === 'toolActivity')
+    if (frame.type === 'event' || frame.type === 'messageDelta') {
+      const version = this.protocolVersions.get(socket) ?? 0
+      if (
+        frame.type === 'event' &&
+        frame.data.kind === 'toolActivity' &&
+        (version < toolActivityProtocolVersion ||
+          (frame.data.call.capabilities && version < privateCapabilitiesProtocolVersion))
+      )
         this.deferredToolRuns.add(frame.executionId)
       if (this.deferredToolRuns.has(frame.executionId)) return
     }
@@ -738,9 +741,18 @@ export class TeloaNode {
         throw new ControlError('workspace_not_negotiated')
       if (
         frame.reportToolActivity &&
-        (!this.active || !this.toolActivitySockets.has(this.active) || !canReportChatTools(frame))
+        (!this.active ||
+          (this.protocolVersions.get(this.active) ?? 0) < toolActivityProtocolVersion ||
+          !canReportChatTools(frame))
       )
         throw new ControlError('tool_activity_not_negotiated')
+      if (
+        frame.reportCapabilityObservation &&
+        (!this.active ||
+          (this.protocolVersions.get(this.active) ?? 0) < privateCapabilitiesProtocolVersion ||
+          !canReportPrivateCapabilities(frame))
+      )
+        throw new ControlError('capability_observation_not_negotiated')
       if (
         frame.reportExecutionTeam &&
         (!this.active ||
@@ -1110,7 +1122,12 @@ export class TeloaNode {
         ...(command.reportToolActivity
           ? {
               onToolActivity: (call: ToolActivity) => {
-                if (!controller.signal.aborted) this.record(id, { kind: 'toolActivity', call })
+                if (controller.signal.aborted) return
+                const { capabilities, ...metadata } = call
+                this.record(id, {
+                  kind: 'toolActivity',
+                  call: command.reportCapabilityObservation && capabilities ? call : metadata,
+                })
               },
             }
           : {}),

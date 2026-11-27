@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import clsx from 'clsx'
-import type { ToolActivity } from '@teloa/protocol'
+import type { ConversationToolCall, ToolActivity } from '@teloa/protocol'
+import { CapabilityReceiptCard } from './CapabilityReceiptCard.tsx'
 import { useI18n } from '../../i18n/provider.tsx'
 import { StateDot } from '../primitives/StateDot.tsx'
 import { TextShimmer } from '../primitives/TextShimmer.tsx'
@@ -64,11 +65,15 @@ export function ChatToolGroup({
   active,
   current,
   execution,
+  message,
+  conversation,
 }: {
-  calls: readonly ToolActivity[]
+  calls: readonly ConversationToolCall['call'][]
   active: boolean
   current: boolean
   execution: string
+  message: string
+  conversation: string
 }) {
   const { t, locale, list } = useI18n()
   const labels = activityLabels(locale)
@@ -152,6 +157,7 @@ export function ChatToolGroup({
               <div
                 className={css.receipt}
                 data-tool-call={call.id}
+                tabIndex={-1}
                 data-tool-parent={call.parent}
                 key={call.id}
               >
@@ -163,6 +169,30 @@ export function ChatToolGroup({
           })}
         </div>
       </div>
+      {calls
+        .filter((call) => call.hasCapabilityObservation !== undefined)
+        .map((call) => (
+          <CapabilityReceiptCard
+            key={call.id}
+            conversation={conversation}
+            message={message}
+            execution={execution}
+            call={call}
+            current={current}
+            active={active}
+            inspect={() => {
+              if (!open) initialize('top')
+              setOpen(true)
+              requestAnimationFrame(() => {
+                const row = contentRef.current?.querySelector<HTMLElement>(
+                  `[data-tool-call="${call.id}"]`,
+                )
+                row?.focus()
+                row?.scrollIntoView({ block: 'nearest' })
+              })
+            }}
+          />
+        ))}
     </div>
   )
 }

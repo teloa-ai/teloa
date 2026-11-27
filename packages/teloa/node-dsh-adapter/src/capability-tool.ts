@@ -2,11 +2,16 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-skill'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { capabilityObservation } from '@teloa/protocol'
+import {
+  capabilityObservation,
+  capabilityToolName,
+  type CapabilityObservation,
+} from '@teloa/protocol'
 
-export const capabilityToolName = 'teloa_capabilities'
-
-export function registerPrivateCapabilities(ctx: Context) {
+export function registerPrivateCapabilities(
+  ctx: Context,
+  observed?: (session: string, call: string, observation: CapabilityObservation) => void,
+) {
   ctx.tools.register(
     defineTool({
       name: capabilityToolName,
@@ -42,6 +47,7 @@ export function registerPrivateCapabilities(ctx: Context) {
             .map(({ name, description }) => ({ name, description })),
         })
         if (!snapshot.success) throw Error('private_capabilities_unreadable')
+        if (execution.callId) observed?.(String(agent.id), execution.callId, snapshot.data)
         return JSON.stringify(snapshot.data)
       },
     }),

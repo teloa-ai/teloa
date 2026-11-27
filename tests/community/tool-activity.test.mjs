@@ -6,6 +6,8 @@ import { toolActivity } from '../../packages/teloa/protocol/lib/index.js'
 import { toolActivityProtocolVersion } from '../../packages/teloa/protocol/lib/node/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
+import { pairedEnvironments } from './conversation-environment-fixture.mjs'
+import { until } from './compose-project.mjs'
 
 test('the adapter pairs nested calls, ignores a different step and withholds contradictory or unpaired success', () => {
   const rows = []
@@ -156,4 +158,81 @@ test('only negotiated chat calls become visible after a contiguous receipt and k
   assert.equal((await f.api('GET', path, undefined, '')).status, 401)
   await apply(frame(id, 68, { kind: 'completed' }))
   await assert.rejects(apply(frame(id, 69, data({ ...write, id: 66 }))), /event_after_completion/)
+})
+
+test('a large private catalog is delivered once as an event file and its detail is withdrawn if the result is contradicted', async (t) => {
+  const release = Promise.withResolvers()
+  const start = { id: 1, group: 1, name: 'teloa_capabilities', category: 'tools', state: 'started' }
+  const snapshot = {
+    observedAt: new Date().toISOString(),
+    skills: Array.from({ length: 120 }, (_, i) => ({
+      name: 'stock-' + i,
+      description: '货架公开说明'.repeat(80),
+    })),
+    connections: [],
+  }
+  const success = { ...start, state: 'succeeded', capabilities: snapshot }
+  assert.ok(Buffer.byteLength(JSON.stringify(success)) > 65536)
+  const f = await pairedEnvironments(t, async (turn) => {
+    turn.onToolActivity(start)
+    turn.onToolActivity(success)
+    await release.promise
+    turn.onToolActivity({ ...start, state: 'failed' })
+    return 'Catalog reconciliation complete.'
+  })
+  const run = await f.json('POST', f.root + '/messages', {
+    requestId: randomUUID(),
+    text: 'Inspect the synthetic catalog.',
+  })
+  const path = `${f.root}/messages/${run.inputMessageId}/executions/${run.executionId}/tool-calls/1/capabilities`
+  try {
+    await until(
+      () => f.api('GET', path),
+      (r) => r.status === 200,
+      'stored the referenced catalog',
+    )
+    assert.deepEqual((await f.json('GET', path)).observation, snapshot)
+    const { rows } = await f.ctx.database.pool.query(
+      "SELECT seq FROM execution_events WHERE execution_id=$1 AND payload->'data'->>'kind'='fileRef'",
+      [run.executionId],
+    )
+    assert.equal(rows.length, 1)
+    const frame = {
+      type: 'event',
+      executionId: run.executionId,
+      seq: Number(rows[0].seq) + 1,
+      eventId: randomUUID(),
+      data: {
+        kind: 'toolActivity',
+        call: { ...success, capabilities: { ...snapshot, skills: [] } },
+      },
+    }
+    await assert.rejects(
+      f.ctx.executions.record(f.personal.pairing.binding, frame, 6),
+      /capability_observation_not_negotiated/,
+    )
+    await assert.rejects(
+      f.ctx.executions.record(f.personal.pairing.binding, frame),
+      /conflicting_capability_observation/,
+    )
+    assert.deepEqual((await f.json('GET', path)).observation, snapshot)
+    assert.deepEqual((await f.json('GET', f.root + '/files')).items, [])
+  } finally {
+    release.resolve()
+  }
+  const finished = await until(
+    () => f.json('GET', f.root + '/messages'),
+    (v) => v.messages.some((m) => m.id === run.replyMessageId),
+    'closing reply',
+  )
+  const cursor = finished.messages.find((m) => m.id === run.inputMessageId).cursor
+  const list = await f.json(
+    'GET',
+    f.root + '/tool-activity?' + new URLSearchParams({ from: cursor, through: cursor }),
+  )
+  assert.deepEqual(
+    list.items.map((row) => row.call),
+    [{ ...start, state: 'unconfirmed', hasCapabilityObservation: false }],
+  )
+  assert.equal((await f.api('GET', path)).status, 404)
 })

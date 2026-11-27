@@ -87,7 +87,7 @@
     "work/TaskRunConfiguration.tsx",
     "work/QuotaWaitNotice.tsx",
     { "sourceOnly": "conversation/references/EmployeeMentionReplyLabel.tsx" },
-    { "sourceOnly": "conversation/inspection/CapabilitiesToolCard.tsx" },
+    "conversation/inspection/CapabilitiesToolCard.tsx",
     { "sourceOnly": "conversation/inspection/ReviewedDeliveryCard.tsx" },
     "conversation/TurnOutcome.tsx",
     "conversation/approval/ApprovalPanel.tsx",
@@ -404,7 +404,7 @@
     "models/retrieval/LocalRetrievalModelPanel.tsx"
   ],
   "S07": [
-    { "sourceOnly": "conversation/inspection/CapabilitiesToolCard.tsx" },
+    "conversation/inspection/CapabilitiesToolCard.tsx",
     "components/ComponentsPage.tsx",
     "components/ComponentCard.tsx",
     "diagnostics/DiagnosticDownloadButton.tsx"

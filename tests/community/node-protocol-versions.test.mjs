@@ -21,6 +21,7 @@ import {
   signHandshake,
   skillAuthorityCapability,
   toolActivityProtocolVersion,
+  privateCapabilitiesProtocolVersion,
   verifyHandshake,
 } from '../../packages/teloa/protocol/lib/node/index.js'
 
@@ -179,105 +180,132 @@ for (const version of [1, 3])
     },
   )
 
-test(
-  'a Node retains an unacknowledged tool receipt across a protocol downgrade and replays it once the platform can read it',
-  { timeout: 15000 },
-  async (t) => {
-    const { WebSocketServer } = createRequire(
-      new URL('../../packages/teloa/node/package.json', import.meta.url),
-    )('ws')
-    const server = new WebSocketServer({
-      host: '127.0.0.1',
-      port: 0,
-      path: controlPath,
-      maxPayload: controlLimit,
-    })
-    const platform = generateKeyPairSync('ed25519').privateKey
-    const journal = new NodeJournal(':memory:')
-    const binding = {
-      platformId: randomUUID(),
-      workspaceId: randomUUID(),
-      userId: randomUUID(),
-      nodeId: randomUUID(),
-      environmentId: randomUUID(),
-      teamId: null,
-    }
-    const pairing = {
-      binding,
-      nodeKey: publicIdentity(journal.key),
-      platformKey: publicIdentity(platform),
-    }
-    const node = new TeloaNode(journal, pairing, async () =>
-      assert.fail('Reconciliation must not launch another run'),
-    )
-    t.after(async () => {
-      for (const socket of server.clients) socket.terminate()
-      await node.stop()
-      await new Promise((done) => server.close(done))
-      journal.close()
-    })
-    await once(server, 'listening')
-    const executionId = randomUUID()
-    const admission = {
-      type: 'command',
-      binding,
-      executionId,
-      commandId: randomUUID(),
-      reportToolActivity: true,
-      action: {
-        kind: 'start',
-        conversationId: randomUUID(),
-        inputMessageId: randomUUID(),
-        replyMessageId: randomUUID(),
-        text: 'Check the sample.',
-      },
-    }
-    assert.equal(journal.admit(binding, admission), 'accepted')
-    journal.append(binding, executionId, { kind: 'started' })
-    journal.acknowledge(binding, executionId, 1)
-    const observation = journal.append(binding, executionId, {
-      kind: 'toolActivity',
-      call: { id: 1, group: 1, name: 'read', category: 'read', state: 'started' },
-    })
-    const finish = journal.append(binding, executionId, { kind: 'completed' })
-    const reconcile = { type: 'reconcile', executionId, through: 1 }
-    const other = randomUUID()
-    const old = await acceptNode(server, node, platform, pairing, 4, [chatCapability])
-    old.socket.send(encodeControl(reconcile))
-    assert.deepEqual((await old.frames.next()).value, {
-      type: 'snapshot',
-      executionId,
-      state: 'needs-review',
-      lastSeq: 3,
-    })
-    old.socket.send(encodeControl({ type: 'received', executionId, through: 3 }))
-    old.socket.send(encodeControl({ ...reconcile, executionId: other, through: 0 }))
-    assert.deepEqual((await old.frames.next()).value, {
-      type: 'snapshot',
-      executionId: other,
-      state: 'unknown',
-      lastSeq: 0,
-    })
-    old.socket.close()
-    await old.connected
-    assert.deepEqual(journal.pending(binding, executionId, 1), [observation, finish])
-    const current = await acceptNode(server, node, platform, pairing, toolActivityProtocolVersion, [
-      chatCapability,
-    ])
-    current.socket.send(encodeControl(reconcile))
-    assert.deepEqual((await current.frames.next()).value, {
-      type: 'snapshot',
-      executionId,
-      state: 'finished',
-      lastSeq: 3,
-    })
-    assert.deepEqual((await current.frames.next()).value, observation)
-    assert.deepEqual((await current.frames.next()).value, finish)
-    current.socket.send(encodeControl({ type: 'received', executionId, through: 3 }))
-    current.socket.send(encodeControl({ ...reconcile, executionId: other, through: 0 }))
-    assert.equal((await current.frames.next()).value.executionId, other)
-    assert.deepEqual(journal.pending(binding, executionId, 1), [])
-    current.socket.close()
-    await current.connected
-  },
-)
+for (const oldVersion of [4, 5, 6])
+  test(
+    'a Node retains unacknowledged tool receipts across a downgrade to protocol ' + oldVersion,
+    { timeout: 15000 },
+    async (t) => {
+      const { WebSocketServer } = createRequire(
+        new URL('../../packages/teloa/node/package.json', import.meta.url),
+      )('ws')
+      const server = new WebSocketServer({
+        host: '127.0.0.1',
+        port: 0,
+        path: controlPath,
+        maxPayload: controlLimit,
+      })
+      const platform = generateKeyPairSync('ed25519').privateKey
+      const journal = new NodeJournal(':memory:')
+      const binding = {
+        platformId: randomUUID(),
+        workspaceId: randomUUID(),
+        userId: randomUUID(),
+        nodeId: randomUUID(),
+        environmentId: randomUUID(),
+        teamId: null,
+      }
+      const pairing = {
+        binding,
+        nodeKey: publicIdentity(journal.key),
+        platformKey: publicIdentity(platform),
+      }
+      const node = new TeloaNode(journal, pairing, async () =>
+        assert.fail('Reconciliation must not launch another run'),
+      )
+      t.after(async () => {
+        for (const socket of server.clients) socket.terminate()
+        await node.stop()
+        await new Promise((done) => server.close(done))
+        journal.close()
+      })
+      await once(server, 'listening')
+      const executionId = randomUUID()
+      const typed = oldVersion >= toolActivityProtocolVersion
+      const compatible = typed ? privateCapabilitiesProtocolVersion : toolActivityProtocolVersion
+      const admission = {
+        type: 'command',
+        binding,
+        executionId,
+        commandId: randomUUID(),
+        reportToolActivity: true,
+        ...(typed && {
+          reportCapabilityObservation: true,
+          place: { directory: tmpdir(), team: null },
+        }),
+        action: {
+          kind: 'start',
+          conversationId: randomUUID(),
+          inputMessageId: randomUUID(),
+          replyMessageId: randomUUID(),
+          text: 'Check the sample.',
+        },
+      }
+      assert.equal(journal.admit(binding, admission), 'accepted')
+      journal.append(binding, executionId, { kind: 'started' })
+      const call = {
+        id: 1,
+        group: 1,
+        name: typed ? 'teloa_capabilities' : 'read',
+        category: typed ? 'tools' : 'read',
+      }
+      journal.append(binding, executionId, {
+        kind: 'toolActivity',
+        call: { ...call, state: 'started' },
+      })
+      journal.acknowledge(binding, executionId, 2)
+      const observation = journal.append(binding, executionId, {
+        kind: 'toolActivity',
+        call: {
+          ...call,
+          state: 'succeeded',
+          ...(typed && {
+            capabilities: {
+              observedAt: new Date().toISOString(),
+              skills: [{ name: 'stock', description: 'Check the stock card.' }],
+              connections: [],
+            },
+          }),
+        },
+      })
+      const finish = journal.append(binding, executionId, { kind: 'completed' })
+      const reconcile = { type: 'reconcile', executionId, through: 2 }
+      const other = randomUUID()
+      const old = await acceptNode(server, node, platform, pairing, oldVersion, [chatCapability])
+      old.socket.send(encodeControl(reconcile))
+      assert.deepEqual((await old.frames.next()).value, {
+        type: 'snapshot',
+        executionId,
+        state: 'needs-review',
+        lastSeq: 4,
+      })
+      old.socket.send(encodeControl({ type: 'received', executionId, through: 4 }))
+      old.socket.send(encodeControl({ ...reconcile, executionId: other, through: 0 }))
+      assert.deepEqual((await old.frames.next()).value, {
+        type: 'snapshot',
+        executionId: other,
+        state: 'unknown',
+        lastSeq: 0,
+      })
+      old.socket.close()
+      await old.connected
+      assert.deepEqual(journal.pending(binding, executionId, 2), [observation, finish])
+      const current = await acceptNode(server, node, platform, pairing, compatible, [
+        chatCapability,
+      ])
+      current.socket.send(encodeControl(reconcile))
+      assert.deepEqual((await current.frames.next()).value, {
+        type: 'snapshot',
+        executionId,
+        state: 'finished',
+        lastSeq: 4,
+      })
+      assert.deepEqual((await current.frames.next()).value, observation)
+      assert.deepEqual((await current.frames.next()).value, finish)
+      current.socket.send(encodeControl({ type: 'received', executionId, through: 4 }))
+      current.socket.send(encodeControl({ ...reconcile, executionId: other, through: 0 }))
+      assert.equal((await current.frames.next()).value.executionId, other)
+      assert.deepEqual(journal.pending(binding, executionId, 2), [])
+      current.socket.close()
+      await current.connected
+    },
+  )

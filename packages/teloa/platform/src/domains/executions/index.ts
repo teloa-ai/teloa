@@ -7,6 +7,10 @@ import type { PoolClient } from 'pg'
 import { conversationFailureReasons, workFailureReasons, type AssistantMode } from '@teloa/protocol'
 import {
   ControlError,
+  canReportPrivateCapabilities,
+  protocolVersion,
+  privateCapabilitiesProtocolVersion,
+  toolActivityProtocolVersion,
   isCanonicalWorkingFile,
   canReportExecutionTeam,
   canReportChatTools,
@@ -51,6 +55,7 @@ type ConversationPolicy = {
 )
 interface PeerCapabilities {
   toolActivity: boolean
+  privateCapabilities: boolean
   executionTeam: boolean
   replyWorkingFiles: boolean
   assistantCreator: boolean
@@ -508,6 +513,8 @@ export class Executions {
           row.payload.reportExecutionTeam = true
         if (peer.toolActivity && canReportChatTools(row.payload))
           row.payload.reportToolActivity = true
+        if (peer.privateCapabilities && canReportPrivateCapabilities(row.payload))
+          row.payload.reportCapabilityObservation = true
         await client.query(
           'UPDATE execution_commands SET first_dispatch=now(),payload=$2 WHERE id=$1',
           [row.id, row.payload],
@@ -518,7 +525,8 @@ export class Executions {
         knownByNode &&
         row.receipt !== 'rejected' &&
         (!row.payload.reportExecutionTeam || peer.executionTeam) &&
-        (!row.payload.reportToolActivity || peer.toolActivity)
+        (!row.payload.reportToolActivity || peer.toolActivity) &&
+        (!row.payload.reportCapabilityObservation || peer.privateCapabilities)
       )
         return row.payload
       return { type: 'reconcile', executionId: id, through: Number(run.through_seq) }
@@ -649,9 +657,21 @@ export class Executions {
       })
     })
   }
-  async record(b: Binding, frame: PersistentEvent | ReferencedEvent, allowToolActivity = true) {
-    if (!allowToolActivity && frame.data.kind === 'toolActivity')
-      throw new ControlError('tool_activity_not_negotiated')
+  async record(
+    b: Binding,
+    frame: PersistentEvent | ReferencedEvent,
+    version: number = protocolVersion,
+  ) {
+    const checkToolReceipt = (data: Extract<PersistentEvent['data'], { kind: 'toolActivity' }>) => {
+      if (version < toolActivityProtocolVersion)
+        throw new ControlError('tool_activity_not_negotiated')
+      if (
+        data.call.capabilities &&
+        (version < privateCapabilitiesProtocolVersion || b.teamId !== null)
+      )
+        throw new ControlError('capability_observation_not_negotiated')
+    }
+    if (frame.data.kind === 'toolActivity') checkToolReceipt(frame.data)
     // The Worker can hold this turn while its durable Node receipt is being applied.
     // Retry a database-confirmed rollback before acknowledging the original event.
     const result = await this.db.retryRolledBackTransaction(async (client) => {
@@ -671,10 +691,15 @@ export class Executions {
       if (!prior.length) {
         const data = await unpack(frame)
         if (data.kind === 'toolActivity') {
-          if (!allowToolActivity) throw new ControlError('tool_activity_not_negotiated')
+          checkToolReceipt(data)
           const admitted = await client.query(
-            `SELECT 1 FROM execution_commands WHERE execution_id=$1 AND first_dispatch IS NOT NULL AND payload @> '{"reportToolActivity":true}'::jsonb`,
-            [run.id],
+            `SELECT 1 FROM execution_commands WHERE execution_id=$1 AND first_dispatch IS NOT NULL AND payload @> $2::jsonb`,
+            [
+              run.id,
+              data.call.capabilities
+                ? { reportToolActivity: true, reportCapabilityObservation: true }
+                : { reportToolActivity: true },
+            ],
           )
           if (!admitted.rowCount) throw new ControlError('tool_activity_not_negotiated')
         }

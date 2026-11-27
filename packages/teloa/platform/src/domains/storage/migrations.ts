@@ -1141,6 +1141,9 @@ const migrations = [
      UNIQUE (execution_id,position),
      FOREIGN KEY (execution_id,parent_position) REFERENCES conversation_tool_calls(execution_id,position)
    );`,
+  `ALTER TABLE conversation_tool_calls ADD COLUMN capability_observation jsonb,
+    ADD CHECK (capability_observation IS NULL OR
+      (state='succeeded' AND parent_position IS NULL AND category='tools' AND tool_name='teloa_capabilities'));`,
 ]
 
 export const businessSchemaVersion = migrations.length

@@ -430,12 +430,15 @@ export function ConversationPane({
                                 />
                               )}
                             </QuoteRegion>
-                            {item.executionId &&
+                            {chat.id &&
+                              item.executionId &&
                               [...(toolRange.groups?.get(item.id)?.values() ?? [])].map(
                                 (calls, index, groups) => (
                                   <ChatToolGroup
                                     key={calls[0]!.group}
                                     calls={calls}
+                                    conversation={chat.id!}
+                                    message={item.id}
                                     execution={item.executionId!}
                                     current={toolRange.current}
                                     active={

@@ -3,8 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { firefox } from 'playwright'
+import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -232,6 +235,26 @@ test(
     assert.ok(Number.isFinite(Date.parse(catalog.observedAt)))
     assert.ok(!JSON.stringify(catalog).includes(project))
     assert.ok(!JSON.stringify(catalog).includes('Private fixture instruction body.'))
+    const call = receipts.items.at(-1).call
+    assert.equal(call.hasCapabilityObservation, true)
+    assert.ok(!metadata.includes('sample-inspection'))
+    const observationPath = `${path}/messages/${source.id}/executions/${run.executionId}/tool-calls/${call.id}/capabilities`
+    const receipt = await json('GET', observationPath)
+    assert.deepEqual(receipt, {
+      conversationId: conversation.id,
+      messageId: source.id,
+      executionId: run.executionId,
+      callId: call.id,
+      observation: catalog,
+    })
+    for (const wrong of [
+      observationPath.replace(source.id, reply.id),
+      observationPath.replace(run.executionId, randomUUID()),
+      observationPath.replace('/tool-calls/' + call.id, '/tool-calls/1'),
+    ])
+      assert.equal((await f.api('GET', wrong)).status, 404)
+    assert.equal((await f.api('GET', observationPath + '?asEmployee=' + randomUUID())).status, 403)
+    assert.equal((await f.api('GET', observationPath, undefined, '')).status, 401)
     assert.equal(await readFile(join(scratch, 'report.txt'), 'utf8'), 'checked report')
     const repeat = await json('POST', path + '/messages', input)
     assert.equal(repeat.executionId, run.executionId)
@@ -255,5 +278,70 @@ test(
     assert.equal(offered.length, script.length + 1)
     assert.deepEqual(errors, [])
     assert.equal(await readFile(join(scratch, 'report.txt'), 'utf8'), 'checked report')
+    await peer.stop()
+    await connected
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
+    page.setDefaultTimeout(20000)
+    assert.equal(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).status(),
+      200,
+    )
+    const pageUrl = f.base + '/#conversation=' + conversation.id
+    let misdirected = true
+    await page.route(f.base + observationPath, async (route) => {
+      const original = await route.fetch()
+      if (misdirected)
+        return route.fulfill({
+          response: original,
+          json: { ...(await original.json()), callId: 1 },
+        })
+      return route.fulfill({ response: original })
+    })
+    await openWorkbenchPage(page, pageUrl, 'signed-in')
+    const card = page.getByRole('region', { name: '结果中的 Teloa 能力' })
+    const skill = card.getByText('sample-inspection · Read the synthetic stock card.', {
+      exact: true,
+    })
+    const retry = page
+      .locator('[data-chat-group-key]')
+      .filter({ has: card })
+      .getByRole('button', { name: '重试', exact: true })
+    await retry.waitFor()
+    assert.equal(await skill.count(), 0)
+    misdirected = false
+    await retry.press('Enter')
+    await skill.waitFor()
+    await card.getByRole('button', { name: '查看原生工具轨迹' }).press('Enter')
+    await page
+      .locator(
+        `[data-chat-group-key="${run.executionId}:${call.group}"] [data-tool-call="${call.id}"]:focus`,
+      )
+      .waitFor()
+    await card.getByRole('button', { name: '打开对应工作会话' }).press('Enter')
+    assert.equal(
+      await page.locator('[data-message-id]:focus').getAttribute('data-message-id'),
+      source.id,
+    )
+    await page.setViewportSize({ width: 390, height: 844 })
+    const [narrowReceipt] = await Promise.all([
+      page.waitForResponse(
+        (response) => response.url() === f.base + observationPath && response.ok(),
+      ),
+      page.reload({ waitUntil: 'domcontentloaded' }),
+    ])
+    assert.deepEqual(await narrowReceipt.json(), receipt)
+    await skill.waitFor()
+    const box = await card.boundingBox()
+    assert.ok(box.width > 0 && box.x >= 0 && box.x + box.width <= 391)
+    assert.equal(offered.length, script.length + 1)
+    assert.equal(sideCalls, 1)
   },
 )

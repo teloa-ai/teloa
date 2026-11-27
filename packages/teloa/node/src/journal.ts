@@ -10,6 +10,8 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
   ControlError,
+  privateCapabilitiesProtocolVersion,
+  toolActivityProtocolVersion,
   encodeControl,
   sameBinding,
   type Binding,
@@ -231,12 +233,14 @@ export class NodeJournal {
       .all(nodeScope(binding), executionId, after, NodeJournal.pageSize)
       .map((row) => JSON.parse(String(row.payload)) as PersistentEvent)
   }
-  pendingToolRuns(binding: Binding) {
+  pendingToolRuns(binding: Binding, version: number) {
+    if (version >= privateCapabilitiesProtocolVersion) return new Set<string>()
     const rows = this.db
       .prepare(
-        "SELECT DISTINCT execution_id FROM events WHERE scope=? AND json_extract(payload,'$.data.kind')='toolActivity'",
+        `SELECT DISTINCT execution_id FROM events WHERE scope=? AND json_extract(payload,'$.data.kind')='toolActivity'
+         AND (? < ? OR json_type(payload,'$.data.call.capabilities') IS NOT NULL)`,
       )
-      .all(nodeScope(binding))
+      .all(nodeScope(binding), version, toolActivityProtocolVersion)
     return new Set(rows.map((row) => String(row.execution_id)))
   }
   acknowledge(binding: Binding, executionId: string, through: number) {

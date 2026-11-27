@@ -51,9 +51,11 @@ import {
 export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const toolActivityProtocolVersion = 5
-export const protocolVersion = cliEnvironmentProtocolVersion
+export const privateCapabilitiesProtocolVersion = 7
+export const protocolVersion = privateCapabilitiesProtocolVersion
 export const supportedProtocolVersions = [
   protocolVersion,
+  cliEnvironmentProtocolVersion,
   toolActivityProtocolVersion,
   applicationCliProtocolVersion,
   skillHostStatusProtocolVersion,
@@ -116,6 +118,7 @@ const command = z.strictObject({
   reportWorkingFiles: z.literal(true).optional(),
   reportExecutionTeam: z.literal(true).optional(),
   reportToolActivity: z.literal(true).optional(),
+  reportCapabilityObservation: z.literal(true).optional(),
   place: executionPlace.optional(),
   binding: bindingSchema,
   action: z.discriminatedUnion('kind', [
@@ -165,6 +168,16 @@ const command = z.strictObject({
   ]),
 })
 export type ExecutionCommand = z.infer<typeof command>
+
+export function canReportPrivateCapabilities(command: ExecutionCommand) {
+  return (
+    !!command.reportToolActivity &&
+    !!command.place &&
+    command.binding.teamId === null &&
+    !command.questionOnly &&
+    (command.action.kind === 'start' || command.action.kind === 'startWithFile')
+  )
+}
 
 export function canReportChatTools(command: ExecutionCommand) {
   return (
