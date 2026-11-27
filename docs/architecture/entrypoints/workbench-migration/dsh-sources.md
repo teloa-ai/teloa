@@ -30,6 +30,8 @@
 | 配置     | `ui-settings` 配置表单，`ui-settings-general` 的设置外观，`ui-settings-models/ModelsSection`、`ui-agent-preset/AgentPresetSection`、`ui-theme/AppearanceRow`、`ui-permission-presets/PermissionSelect`、`ui-secret-mask/SecretText`                                                                                                      | 设置导航实际由 Teloa 装配。保留可见表单样式及反馈。模型由平台管理，旧三档权限按 A5 已确认的完全访问呈现。个人登录、模型供应商账号和公开市场账号各有自己的用途                 |
 | 扩展     | `ui-plugin-manager/PluginManagerPage`、`PluginRefreshToast`、`ui-settings-plugin-inventory/PluginInventorySettingsTab`、`ui-plugin-market/DiscoverSection`。`ui-trajectory/TrajectoryView`、`TrajectoryTimeline`。`dsh-context` 为独立第三方来源                                                                                         | 原生组件管理/轨迹使用范围按 S07、S10 查。可见执行摘要由平台提供，DSH 轨迹和上下文观察留在 Node 能力边界。完整插件页和第三方页面跨端兼容按既有条件后续接入                     |
 
+固定版 `ui-deliverables` 的文件卡、逐行对照和审阅右栏已迁入独立组件，桌面和窄屏分别留有同数据的原版与新版取样。[文件改动审阅](../../../../openspec/changes/migrate-workbench-interface/evidence/turn-file-review.md)
+
 ### 实际装配、条件组件与补丁
 
 - 逐页从 Teloa 的 `src/client/index.ts`、`WorkbenchFrame.tsx`、`settings-integration.ts` 和独立 `guest.tsx` 沿 import、动态注册、条件分支跟踪。核对组合配置 `61192a3b:packages/bundle/cordis.patch.yml`、[可选插件配置](../../../../scripts/runtime/profile.mjs)及实际包图。固定包中还含供应商账号、Agent Loop、Shell、子代理、网页搜索、会话日志、开发者设置、品牌/模型标签（`ui-brand-official`、`ui-deepseek-model-label-1017`）等设置和呈现组件。按 `ui-settings-{account,agent-loop,shell,subagent,web-search,session-log}` 等对应包追溯 S02/S03/S05/S07，只有基准启用的入口才列为默认可见。

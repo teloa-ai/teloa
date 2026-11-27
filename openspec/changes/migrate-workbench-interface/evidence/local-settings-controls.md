@@ -20,7 +20,7 @@
 
 Firefox 在桌面打开一轮实际记录的执行。另一浏览器会话以 390 像素视口登录，在设置中用空格切换开关。模拟响应声称已保存了一个不存在的版本时，页面读回当前设置并保留原值。第二次操作收到真实回执后，已打开的桌面诊断收起技术字段，仍能读到执行结果。窄屏刷新后重新开启，桌面随即显示原编号，两次模型尝试的账本记录均保留。[跨设备验收](../../../../tests/community/model-receipts.test.mjs) · [默认值、旧数据及旧客户端](../../../../tests/community/workbench-display.test.mjs)
 
-文件改动审阅仍由 S03 跟踪。文件预览能否执行脚本见[工作台设计](../design.md#开发者工具和-html-文件预览)。
+文件改动审阅已迁入原文件卡、逐行对照与右栏选择器。正式对话的差异读取仍由 S03 跟踪。[文件审阅取样](turn-file-review.md) · [HTML 预览的启动条件](../design.md#开发者工具和-html-文件预览)
 
 三个测试文件 `model-receipts.test.mjs`、`workbench-display.test.mjs`、`local-settings-controls.test.mjs` 串行运行，5/5 通过，用时 1 分 43 秒。协议包、平台和工作台构建通过，工作台类型检查及固定 DSH 源码的 S03 清册核对通过。
 

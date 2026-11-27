@@ -129,3 +129,9 @@
 ### 对话中手动接续的记录
 
 2026-11-27，对照原接续按钮和固定 DSH 的输入记录，原引擎会为本次接续写入一条新的用户指令。平台可以在原提问下记录本人请求接续和对应的执行结果，也可以在时间线上增加一条普通可见消息。两种方式会影响重开历史和定位这次回复；已请项目负责人决定。本人所选原对话、Node 和历史摘要的核对见 [Node 协议](../../../docs/architecture/foundation/a2-teloa-node/node-protocol.md#查询原会话能否接续)，实际联验见[接续回执](evidence/manual-continuation.md#本人核对后接续原执行)。
+
+### 一轮执行结束后的文件差异
+
+2026-11-27，核对固定版 DSH 的 `workspace-changes` 和 `ui-deliverables`。原引擎把一轮开始与结束时的文件差异留在活跃的原生会话。Teloa 的 DSH 驱动每轮启动独立进程，一轮结束后这份内存记录随之释放。文件后来可能被其他程序修改，重读同一路径无法还原原轮的编辑。
+
+已请项目负责人确认原 Node 默认短期暂存差异，还是本人先在对话开启记录。该决定影响是否保留修改前的内容。已获准迁入的[审阅界面](evidence/turn-file-review.md)可单独验收。工作文件和正式成果的归属沿用 [NODE-D08](../../../docs/architecture/foundation/a2-teloa-node/execution-and-data.md)。
