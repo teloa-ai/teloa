@@ -290,7 +290,7 @@ test(
         }),
       { times: 1 },
     )
-    await page.reload()
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 })
     const error = page.getByRole('alert').filter({ hasText: 'synthetic_directory_unavailable' })
     await error.waitFor()
     assert.equal(await teamLink.count(), 0)

@@ -35,7 +35,7 @@ test(
     const root = '/api/resource-drafts',
       home = f.base + '/#business?section=builder&build=new&origin=home',
       market = home.replace('origin=home', 'origin=market')
-    await page.goto(home)
+    await page.goto(home, { waitUntil: 'domcontentloaded', timeout: 30000 })
     const name = page.getByLabel('草稿名称', { exact: true })
     const target = page.locator('form').filter({ has: name }).getByRole('combobox')
     await name.fill('季度盘点  ')

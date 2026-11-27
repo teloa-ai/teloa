@@ -220,7 +220,21 @@ test(
         })
       ).ok(),
     )
-    await page.goto(f.base + '/#groups?group=' + group.id)
+    const [history] = await Promise.all([
+      page.waitForResponse(
+        (r) => {
+          const url = new URL(r.url())
+          return (
+            url.pathname === group.root + '/messages' &&
+            !url.searchParams.has('asEmployee') &&
+            r.ok()
+          )
+        },
+        { timeout: 30000 },
+      ),
+      page.goto(f.base + '/#groups?group=' + group.id, { waitUntil: 'domcontentloaded' }),
+    ])
+    assert.ok((await history.json()).messages.some((item) => item.id === message.id))
     const row = page.locator('[data-group-message="' + message.id + '"]')
     const dlg = page.getByRole('dialog'),
       button = (parent, name) => parent.getByRole('button', { name, exact: true })

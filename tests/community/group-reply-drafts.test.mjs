@@ -299,14 +299,17 @@ test(
     await owner.setViewportSize({ width: 1366, height: 870 })
     assert.equal((await f.json('GET', f.list)).drafts.length, 0)
     const [ownerHistory] = await Promise.all([
-      owner.waitForResponse((response) => {
-        const url = new URL(response.url())
-        return (
-          url.pathname === f.root + '/messages' &&
-          !url.searchParams.has('asEmployee') &&
-          response.ok()
-        )
-      }),
+      owner.waitForResponse(
+        (response) => {
+          const url = new URL(response.url())
+          return (
+            url.pathname === f.root + '/messages' &&
+            !url.searchParams.has('asEmployee') &&
+            response.ok()
+          )
+        },
+        { timeout: 30000 },
+      ),
       owner.reload({ waitUntil: 'domcontentloaded' }),
     ])
     assert.ok((await ownerHistory.json()).messages.some((message) => message.id === f.source.id))

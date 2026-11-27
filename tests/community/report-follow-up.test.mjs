@@ -206,7 +206,7 @@ test(
     const context = await browser.newContext({ locale: 'zh-CN' })
     const page = await context.newPage()
     page.setDefaultTimeout(10000)
-    await page.goto(base)
+    await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 30000 })
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()

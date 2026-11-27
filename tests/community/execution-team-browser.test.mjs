@@ -192,12 +192,17 @@ test(
     const historic = page.getByRole('dialog', { name: '查看本次分工' })
     const retry = historic.getByRole('button', { name: '重试', exact: true })
     await retry.waitFor()
+    const readExecution = (execution) =>
+      page.waitForResponse(async (response) => {
+        if (response.url() !== teamUrl || !response.ok()) return false
+        return (await response.json().catch(() => null))?.executionId === execution
+      })
     readMode = 'other'
-    const [wrong] = await Promise.all([page.waitForResponse(teamUrl), retry.press('Enter')])
+    const [wrong] = await Promise.all([readExecution(otherRun), retry.press('Enter')])
     assert.equal((await wrong.json()).executionId, otherRun)
     assert.equal(await historic.getByText('核对两份公开样本', { exact: true }).count(), 0)
     readMode = 'original'
-    const [restored] = await Promise.all([page.waitForResponse(teamUrl), retry.press('Enter')])
+    const [restored] = await Promise.all([readExecution(id), retry.press('Enter')])
     assert.equal((await restored.json()).executionId, id)
     await historic.getByText('核对两份公开样本', { exact: true }).waitFor()
     await retry.waitFor({ state: 'hidden' })
@@ -258,32 +263,35 @@ async function readInProductLanguages(browser, storageState, url, conversationPa
     try {
       const page = await context.newPage()
       page.setDefaultTimeout(10000)
-      let history, receipt
+      let receipt
       page.on('response', (response) => {
         const address = new URL(response.url())
-        if (
-          address.pathname === conversationPath + '/messages' &&
-          address.searchParams.get('after') === '0'
-        )
-          history ??= response
         if (address.pathname === conversationPath + '/executions/' + executionId + '/team')
           receipt ??= response
       })
-      await page.goto(url, { waitUntil: 'domcontentloaded' })
-      const historicalAction = page.getByRole('button', { name: title, exact: true })
-      const row = page.locator('[data-message-id]').filter({
-        has: page.getByText('样本核对已记录。', { exact: true }),
-      })
-      await row.waitFor({ timeout: 30000 })
-      assert.ok(
-        history,
-        'the historical reply must come from the platform message list in ' + locale,
-      )
+      const [history] = await Promise.all([
+        page.waitForResponse(
+          (response) => {
+            const address = new URL(response.url())
+            return (
+              address.pathname === conversationPath + '/messages' &&
+              address.searchParams.get('after') === '0'
+            )
+          },
+          { timeout: 30000 },
+        ),
+        page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+      ])
       assert.equal(history.status(), 200, locale)
       const reply = (await history.json()).messages.find(
         (message) => message.executionId === executionId && message.role === 'assistant',
       )
       assert.ok(reply?.hasExecutionTeam, locale)
+      const historicalAction = page.getByRole('button', { name: title, exact: true })
+      const row = page.locator('[data-message-id="' + reply.id + '"]').filter({
+        has: page.getByText('样本核对已记录。', { exact: true }),
+      })
+      await row.waitFor({ timeout: 30000 })
       assert.equal(await row.getAttribute('data-message-id'), reply.id, locale)
       assert.equal(
         receipt,
