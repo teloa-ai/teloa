@@ -32,9 +32,11 @@ export function useTurnOutcomes(
   )
   const byMessage = useMemo(() => {
     const byMessage = new Map<string, ConversationTurnOutcome>()
-    if (read.current) {
-      for (const page of read.pages ?? []) {
-        for (const outcome of page.items) byMessage.set(outcome.messageId, outcome)
+    for (const page of read.pages ?? []) {
+      for (const outcome of page.items) {
+        // A pending reconciliation can change on refresh. A confirmed failure or cancellation is final.
+        if (read.current || outcome.state !== 'needs-review')
+          byMessage.set(outcome.messageId, outcome)
       }
     }
     return byMessage

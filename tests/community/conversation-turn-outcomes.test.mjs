@@ -106,8 +106,16 @@ test(
     const other = await f.json('POST', '/conversations')
     let source = 'unavailable'
     const clicked = Promise.withResolvers()
+    const refreshing = Promise.withResolvers()
+    const denyRead = Promise.withResolvers()
+    t.after(denyRead.resolve)
     await page.route(outcomesUrl, async (route) => {
       if (source === 'unavailable') return route.fulfill({ status: 503, json: {} })
+      if (source === 'check-again') {
+        refreshing.resolve()
+        await denyRead.promise
+        return route.fulfill({ status: 403, json: {} })
+      }
       if (source === 'other') {
         const query = new URL(route.request().url()).search
         const foreign = await f.json('GET', '/conversations/' + other.id + '/turn-outcomes' + query)
@@ -149,9 +157,18 @@ test(
     )
     await firstRow.getByText('已限流', { exact: true }).waitFor()
     await secondRow.getByText('本次执行失败。', { exact: true }).waitFor()
-    assert.equal(await page.getByText(privateDetail, { exact: true }).count(), 0)
-    assert.equal(await page.locator('[data-turn-outcome]').count(), 2)
-    assert.equal(await firstRow.getByRole('button').count(), 0)
+    source = 'check-again'
+    await page.evaluate(() => globalThis.document.dispatchEvent(new Event('visibilitychange')))
+    await refreshing.promise
+    try {
+      assert.equal(await page.getByText(privateDetail, { exact: true }).count(), 0)
+      assert.equal(await page.locator('[data-turn-outcome]').count(), 2)
+      assert.equal(await firstRow.getByRole('button').count(), 0)
+    } finally {
+      denyRead.resolve()
+    }
+    await unavailable.waitFor()
+    assert.equal(await page.locator('[data-turn-outcome]').count(), 0)
     assert.deepEqual(writes, [])
 
     const history = await f.json('GET', path + '/messages')
