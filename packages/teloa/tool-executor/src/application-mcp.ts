@@ -9,6 +9,7 @@ import {
   collectMcpTools,
   sha256,
   type ApplicationMcpScope,
+  type LocalMcpCatalogClaim,
 } from '@teloa/protocol/node'
 import {
   prepareApplicationPackages,
@@ -33,16 +34,21 @@ export interface ApplicationMcpPorts {
   archive?: ApplicationArchiveReader
 }
 
-/** Keep one isolated stdio process for this employee, account and edition until the grant or session ends. */
-export async function openApplicationMcp(
+type ProcessScope = Pick<ApplicationMcpScope, 'definitionDigest' | 'expiresAt'>
+type CurrentScope<S> = (scope: S, signal: AbortSignal) => Promise<void>
+/** One isolated stdio connection. An inspection has no authority to dispatch a business call. */
+async function connectApplication<S extends ProcessScope>(
   driver: Driver,
-  identity: ApplicationMcpScope,
+  scope: S,
   application: Application,
   lock: Uint8Array,
-  ports: ApplicationMcpPorts,
+  ports: {
+    assertCurrent: CurrentScope<S>
+    authorize?: (scope: S, operation: Operation, signal: AbortSignal) => Promise<void>
+    archive?: ApplicationArchiveReader
+  },
   lifetime: AbortSignal,
 ) {
-  const scope = applicationMcpScope.parse(identity)
   const resource = resourceDefinition.parse(application)
   if (resource.kind !== 'application' || sha256(canonicalJson(resource)) !== scope.definitionDigest)
     throw invalid()
@@ -69,6 +75,7 @@ export async function openApplicationMcp(
     check.throwIfAborted()
   }
   async function authorize(operation: Operation, check: AbortSignal) {
+    if (!ports.authorize) throw unavailable()
     try {
       await ports.authorize(scope, operation, check)
     } catch (error) {
@@ -183,5 +190,40 @@ export async function openApplicationMcp(
       await client.close()
       await peer.close()
     },
+  }
+}
+
+/** Keep one isolated process for this employee, account and edition until the grant or session ends. */
+export function openApplicationMcp(
+  driver: Driver,
+  identity: ApplicationMcpScope,
+  application: Application,
+  lock: Uint8Array,
+  ports: ApplicationMcpPorts,
+  lifetime: AbortSignal,
+) {
+  return connectApplication(
+    driver,
+    applicationMcpScope.parse(identity),
+    application,
+    lock,
+    ports,
+    lifetime,
+  )
+}
+
+export async function inspectApplicationMcp(
+  driver: Driver,
+  claim: LocalMcpCatalogClaim,
+  application: Application,
+  lock: Uint8Array,
+  ports: { assertCurrent: CurrentScope<LocalMcpCatalogClaim>; archive?: ApplicationArchiveReader },
+  signal: AbortSignal,
+) {
+  const session = await connectApplication(driver, claim, application, lock, ports, signal)
+  try {
+    return await session.inventory(signal)
+  } finally {
+    await session.close()
   }
 }

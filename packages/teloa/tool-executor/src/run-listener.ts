@@ -5,6 +5,10 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import {
   localSkillRun,
   localSkillRunStart,
+  localMcpCatalogPath,
+  localMcpCatalogPermit,
+  type LocalMcpCatalogResult,
+  type SkillGrantCheck,
   localSkillReceipt,
   publicIdentity,
   skillPermitLifetimeMs,
@@ -20,12 +24,13 @@ import {
 import { listenOnSkillSocket, skillSocketPath } from './local-socket.ts'
 import { openTeamSkillHost, type SkillHostOptions } from './skill-host.ts'
 import { SkillReceiptStore } from './skill-receipts.ts'
+import { prepareMcpCatalogInspection } from './mcp-catalog-inspection.ts'
 
 type Upload = {
   bytes: number
   signal: AbortSignal
   cancel: () => void
-  run: (archive: Buffer) => Promise<SkillHostReceipt>
+  run: (archive: Buffer) => Promise<SkillHostReceipt | LocalMcpCatalogResult>
 }
 
 async function receiveArchive(request: IncomingMessage, upload: Upload) {
@@ -98,17 +103,18 @@ export async function listenForSkillRuns(
     maxPayload: localSkillRun.controlBytes,
   })
   server.on('upgrade', (request, socket, head) => {
-    if (request.url !== localSkillRun.control || connections.size >= 4) {
+    const catalog = request.url === localMcpCatalogPath
+    if ((!catalog && request.url !== localSkillRun.control) || connections.size >= 4) {
       socket.destroy()
       return
     }
     sockets.handleUpgrade(request, socket, head, (ws) => {
-      const done = session(ws).catch(() => ws.terminate())
+      const done = session(ws, catalog).catch(() => ws.terminate())
       connections.add(done)
       void done.then(() => connections.delete(done))
     })
   })
-  async function session(ws: WebSocket) {
+  async function session(ws: WebSocket, catalog: boolean) {
     const stop = new AbortController()
     const closed = new Promise<void>((resolve) =>
       ws.once('close', () => {
@@ -121,8 +127,11 @@ export async function listenForSkillRuns(
       signal: AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)]),
     })
     if (start[1]) throw Error('Expected control message')
-    const { permit, input } = localSkillRunStart.parse(JSON.parse(start[0].toString()))
-    const remaining = Math.min(skillPermitLifetimeMs, permit.claim.expiresAt - Date.now())
+    const value: unknown = JSON.parse(start[0].toString())
+    const selected = catalog
+      ? { kind: 'catalog' as const, permit: localMcpCatalogPermit.parse(value) }
+      : { kind: 'program' as const, ...localSkillRunStart.parse(value) }
+    const remaining = Math.min(skillPermitLifetimeMs, selected.permit.claim.expiresAt - Date.now())
     if (remaining <= 0) throw Error('Expired permit')
     const deadline = setTimeout(() => ws.terminate(), remaining)
     const confirmations = new EventEmitter()
@@ -144,8 +153,41 @@ export async function listenForSkillRuns(
     const ticket = randomUUID()
     const uploadPath = localSkillRun.upload + ticket
     let host: ReturnType<typeof openTeamSkillHost> | undefined
-    let running: Promise<SkillHostReceipt> | undefined
+    let running: Promise<SkillHostReceipt | LocalMcpCatalogResult> | undefined
+    async function recheck(check: SkillGrantCheck, caller: AbortSignal) {
+      const signal = AbortSignal.any([
+        stop.signal,
+        caller,
+        AbortSignal.timeout(localSkillReceipt.lifetimeMs),
+      ])
+      signal.throwIfAborted()
+      const reply = once(confirmations, check.nonce, { signal })
+      ws.send(JSON.stringify(check))
+      return (await reply)[0] as string
+    }
     try {
+      if (selected.kind === 'catalog') {
+        const probe = await prepareMcpCatalogInspection(
+          registration,
+          selected.permit,
+          signingKey,
+          directory,
+          driver,
+          archive,
+          recheck,
+          stop.signal,
+        )
+        uploads.set(uploadPath, {
+          bytes: probe.bytes,
+          signal: stop.signal,
+          cancel: () => ws.terminate(),
+          run: (bytes) => (running = probe.run(bytes)),
+        })
+        ws.send(JSON.stringify({ ticket }))
+        await closed
+        return
+      }
+      const { permit, input } = selected
       host = openTeamSkillHost({
         directory,
         binding: registration.binding,
@@ -180,17 +222,7 @@ export async function listenForSkillRuns(
           signal.throwIfAborted()
           return payload.value
         },
-        async recheck(check, caller) {
-          const signal = AbortSignal.any([
-            stop.signal,
-            caller,
-            AbortSignal.timeout(localSkillReceipt.lifetimeMs),
-          ])
-          signal.throwIfAborted()
-          const reply = once(confirmations, check.nonce, { signal })
-          ws.send(JSON.stringify(check))
-          return (await reply)[0] as string
-        },
+        recheck,
       })
       await host.authorizeUpload(permit, input, stop.signal)
       uploads.set(uploadPath, {

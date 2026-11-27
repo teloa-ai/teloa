@@ -25,6 +25,7 @@ export async function postToSkillHost(
   bytes: Buffer,
   contentType: string,
   signal: AbortSignal,
+  responseBytes: number = localSkillReceipt.responseBytes,
 ) {
   const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
     const call = request(
@@ -49,7 +50,7 @@ export async function postToSkillHost(
   let size = 0
   for await (const part of response) {
     size += part.length
-    if (size > localSkillReceipt.responseBytes) throw invalid()
+    if (size > responseBytes) throw invalid()
     parts.push(part)
   }
   return JSON.parse(Buffer.concat(parts, size).toString('utf8')) as unknown

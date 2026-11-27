@@ -1,6 +1,7 @@
 export * from './wire.ts'
 export * from './collection.ts'
 export * from './mcp.ts'
+export * from './local-mcp-catalog.ts'
 export * from './scoped-input.ts'
 export { readSkillArchive } from './skill-archive.ts'
 export { inspectApplicationLock, readApplicationLock } from './application-lock.ts'

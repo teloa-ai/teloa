@@ -5,15 +5,25 @@ import {
   canonicalJson,
   localSkillArchiveTicket,
   localSkillRun,
+  localMcpCatalogPath,
+  localMcpCatalogResult,
+  maxMcpInventoryBytes,
+  sameBinding,
+  verifyLocalMcpCatalogPermit,
+  verifyLocalMcpCatalogResult,
+  type LocalMcpCatalogPermit,
+  type Pairing,
   sha256,
   skillGrantCheck,
   type SkillGrantCheck,
-  type SkillHostReceipt,
   type TeamProgramPermit,
 } from '@teloa/protocol/node'
 import { postToSkillHost, verifiedHostReceipt } from './host-skill-receipt.ts'
 import { answerCliCredential } from './local-cli-credential.ts'
 
+const unavailable = () => Error('Team skill execution unavailable')
+type LiveCheck = (check: SkillGrantCheck, signal: AbortSignal) => Promise<string>
+type Archive = (signal: AbortSignal) => Promise<Buffer>
 /** The operator supplies the socket. A script cannot choose a destination or a host path. */
 export async function runOnSkillHost(
   directory: string,
@@ -24,10 +34,6 @@ export async function runOnSkillHost(
   recheck: (check: SkillGrantCheck, signal: AbortSignal) => Promise<string>,
   caller: AbortSignal,
 ) {
-  const unavailable = () => Error('Team skill execution unavailable')
-  const remaining = permit.claim.expiresAt - Date.now()
-  if (!process.getuid || !isAbsolute(directory) || directory.includes('\0') || remaining <= 0)
-    throw unavailable()
   const body = JSON.stringify({ permit, input })
   if (
     Buffer.byteLength(body) > localSkillRun.controlBytes ||
@@ -35,19 +41,88 @@ export async function runOnSkillHost(
     sha256(canonicalJson(input)) !== permit.claim.inputDigest
   )
     throw unavailable()
+  return exchange(
+    directory,
+    {
+      control: localSkillRun.control,
+      body,
+      expiresAt: permit.claim.expiresAt,
+      id: permit.claim.invocationId,
+      digest,
+      verify: (response) => verifiedHostReceipt(permit, digest, response),
+      credential: (value, signal) => answerCliCredential(value, permit, digest, recheck, signal),
+    },
+    readArchive,
+    recheck,
+    caller,
+  )
+}
+
+export function inspectMcpOnSkillHost(
+  directory: string,
+  pairing: Pairing,
+  permit: LocalMcpCatalogPermit,
+  readArchive: Archive,
+  recheck: LiveCheck,
+  caller: AbortSignal,
+) {
+  const { pin } = permit.claim
+  if (pin.platformKey !== pairing.platformKey || !sameBinding(pin.binding, pairing.binding))
+    throw unavailable()
+  const digest = verifyLocalMcpCatalogPermit(pin, permit)
+  return exchange(
+    directory,
+    {
+      control: localMcpCatalogPath,
+      body: JSON.stringify(permit),
+      expiresAt: permit.claim.expiresAt,
+      id: permit.claim.id,
+      digest,
+      responseBytes: maxMcpInventoryBytes + 1024,
+      verify: (response) => {
+        const result = localMcpCatalogResult.parse(response)
+        verifyLocalMcpCatalogResult(permit, result)
+        return result
+      },
+    },
+    readArchive,
+    recheck,
+    caller,
+  )
+}
+
+async function exchange<T>(
+  directory: string,
+  job: {
+    control: string
+    body: string
+    expiresAt: number
+    id: string
+    digest: string
+    responseBytes?: number
+    verify: (value: unknown) => T
+    credential?: (value: unknown, signal: AbortSignal) => Promise<unknown>
+  },
+  readArchive: Archive,
+  recheck: LiveCheck,
+  caller: AbortSignal,
+) {
+  const remaining = job.expiresAt - Date.now()
+  if (!process.getuid || !isAbsolute(directory) || directory.includes('\0') || remaining <= 0)
+    throw unavailable()
   const stop = new AbortController()
   const signal = AbortSignal.any([caller, stop.signal, AbortSignal.timeout(remaining)])
   signal.throwIfAborted()
   const path = join(directory, localSkillRun.socket)
-  const socket = new WebSocket('ws://localhost' + localSkillRun.control, {
+  const socket = new WebSocket('ws://localhost' + job.control, {
     createConnection: () => connect(path),
     perMessageDeflate: false,
     maxPayload: localSkillRun.controlBytes,
     handshakeTimeout: 10_000,
   })
-  let complete!: (receipt: SkillHostReceipt) => void
+  let complete!: (receipt: T) => void
   let fail!: (error: Error) => void
-  const reply = new Promise<SkillHostReceipt>((resolve, reject) => {
+  const reply = new Promise<T>((resolve, reject) => {
     complete = resolve
     fail = reject
   })
@@ -58,15 +133,15 @@ export async function runOnSkillHost(
     socket.terminate()
   }
   signal.addEventListener('abort', abort, { once: true })
-  socket.once('open', () => socket.send(body))
+  socket.once('open', () => socket.send(job.body))
   socket.on('error', abort)
   socket.once('close', () => fail(unavailable()))
   async function answer(raw: string) {
     const value: unknown = JSON.parse(raw)
     if (value && typeof value === 'object' && 'kind' in value && value.kind === 'cliCredential') {
-      if (!uploading || credentialRequested) throw unavailable()
+      if (!uploading || credentialRequested || !job.credential) throw unavailable()
       credentialRequested = true
-      const reply = await answerCliCredential(value, permit, digest, recheck, signal)
+      const reply = await job.credential(value, signal)
       signal.throwIfAborted()
       socket.send(JSON.stringify(reply))
       return
@@ -82,13 +157,13 @@ export async function runOnSkillHost(
         archive,
         'application/octet-stream',
         signal,
+        job.responseBytes,
       )
-      complete(verifiedHostReceipt(permit, digest, response))
+      complete(job.verify(response))
       return
     }
     const check = skillGrantCheck.parse(value)
-    if (check.invocationId !== permit.claim.invocationId || check.permitDigest !== digest)
-      throw unavailable()
+    if (check.invocationId !== job.id || check.permitDigest !== job.digest) throw unavailable()
     const proof = await recheck(check, signal)
     signal.throwIfAborted()
     socket.send(JSON.stringify({ nonce: check.nonce, proof }))
