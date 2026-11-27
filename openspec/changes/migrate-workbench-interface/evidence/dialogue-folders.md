@@ -16,3 +16,9 @@
 ## 初次打开对话时保留目录菜单
 
 Firefox 延迟返回助手主对话，先在目录展开「添加对话」，再让平台返回该对话。修复前「新建分组」随目录一起卸载，修复后同一个按钮能继续新建、保存和跨设备查看分组。已选对话之间切换仍会清空侧聊窗口的临时状态，各自的选段和历史按原对话重新取得。[浏览器操作](../../../../tests/community/dialogue-folders.test.mjs) · [原对话的侧聊](../../../../tests/community/side-chats-browser.test.mjs)
+
+## 创建首个分组时继续使用对话行菜单
+
+在两个 Firefox 会话中创建第一个分组，暂扣桌面的分组列表，让手机先读到新分组。在桌面打开一条对话的管理菜单，再放行列表。修复前，列表抵达时菜单消失。修复后，同一个菜单出现「移到分组」，可以直接把对话移入新分组。普通目录从第一次读取起就查询未分组的对话。搜索和归档仍查询所有匹配的分组。[目录查询](../../../../packages/teloa/workbench/src/client/conversation/directory/ConversationDirectory.tsx) · [可重复的浏览器时序](../../../../tests/community/dialogue-folders.test.mjs)
+
+工作台生产构建、类型检查通过。对话目录、分组和跨团队协作群三个文件串行运行，5/5 通过，用时 1 分 30 秒。同一轮还验证了丢失创建回执后的重试、拖入和拖出分组、另一个登录会话读回结果，以及群附件撤权。[协作群用例](../../../../tests/community/discussion-groups-browser.test.mjs)

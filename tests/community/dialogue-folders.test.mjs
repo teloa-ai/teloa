@@ -236,6 +236,12 @@ test(
     assert.equal(await dialog.getByRole('textbox').inputValue(), '本周工作')
     let lost = false
     const requests = []
+    const releaseDesktopFolders = Promise.withResolvers()
+    t.after(() => releaseDesktopFolders.resolve())
+    await desktop.route(f.base + folders, async (route) => {
+      await releaseDesktopFolders.promise
+      await route.continue()
+    })
     await desktop.route(f.base + change, async (route) => {
       const input = route.request().postDataJSON()
       if (input.change.kind === 'create') {
@@ -261,7 +267,15 @@ test(
     await phoneFolder.waitFor()
     const row = panel.locator('[data-session-id="' + chat.id + '"]')
     await row.getByRole('button', { name: '管理「核对排班安排」', exact: true }).click()
-    await panel.getByRole('button', { name: '移到分组', exact: true }).click()
+    const rowMenu = row.getByRole('dialog', { name: '管理「核对排班安排」', exact: true })
+    const openMenu = await rowMenu.elementHandle()
+    releaseDesktopFolders.resolve()
+    await folder.waitFor()
+    assert.ok(
+      await openMenu.evaluate((menu) => menu.isConnected),
+      'the first folder refresh removed the open conversation menu',
+    )
+    await rowMenu.getByRole('button', { name: '移到分组', exact: true }).click()
     await dialog.getByRole('combobox').selectOption({ label: '本周工作' })
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await folder.getByText('核对排班安排', { exact: true }).waitFor()

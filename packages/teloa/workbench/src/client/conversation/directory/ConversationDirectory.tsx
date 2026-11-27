@@ -154,7 +154,7 @@ export function ConversationDirectory({
     })
   const hasFolders = !!org.state?.folders.length
   const groupResults = !!applied || archived
-  const unfiledPath = hasFolders && !groupResults ? path + '&folder=unfiled' : path
+  const unfiledPath = groupResults ? path : path + '&folder=unfiled'
   const { page, fresh, error, more } = useDirectoryPages<ConversationDirectoryItem>(
     unfiledPath,
     revision + retry + (org.state?.revision ?? 0),
