@@ -11,9 +11,10 @@ import { until } from './compose-project.mjs'
 
 const path = '/api/settings/display'
 test('display preferences belong to the deployment owner and reject lost updates across browsers', async (t) => {
-  const { api, json } = await protocolFixture(t, { pairAssistant: false })
+  const { api, json, ctx } = await protocolFixture(t, { pairAssistant: false })
   const defaults = await json('GET', path)
   assert.equal(defaults.revision, 0)
+  assert.equal(defaults.preferences.developerTools, true)
   assert.deepEqual(defaults.preferences.text, { size: 14, family: '' })
   assert.equal((await api('GET', path, undefined, '')).status, 401)
   assert.equal((await api('GET', path + '?asEmployee=1')).status, 403)
@@ -48,6 +49,27 @@ test('display preferences belong to the deployment owner and reject lost updates
   const saved = await json('GET', path)
   assert.equal(saved.revision, 2)
   assert.deepEqual(saved.preferences.text, { size: 18, family: '"Arial Narrow", monospace' })
+  assert.equal(
+    (await api('PUT', path, update(2, { ...saved.preferences, developerTools: 'true' }))).status,
+    422,
+  )
+  const hide = update(2, { ...saved.preferences, developerTools: false })
+  assert.deepEqual(await json('PUT', path, hide), { revision: 3 })
+  const olderPage = { ...saved.preferences, theme: 'light' }
+  delete olderPage.developerTools
+  const oldEdit = update(3, olderPage)
+  assert.deepEqual(await json('PUT', path, oldEdit), { revision: 4 })
+  assert.deepEqual(await json('PUT', path, oldEdit), { revision: 4 })
+  assert.equal((await json('GET', path)).preferences.developerTools, false)
+  // A display document written before the coding-tools field keeps its fonts and revision.
+  const prior = await ctx.database.pool.query(
+    "UPDATE workspace_display_preferences SET preferences = preferences - 'developerTools' WHERE revision = 4",
+  )
+  assert.equal(prior.rowCount, 1)
+  assert.deepEqual(await json('GET', path), {
+    revision: 4,
+    preferences: { ...olderPage, developerTools: true },
+  })
   assert.equal((await json('GET', '/api/settings/profile')).basics.language, null)
 })
 

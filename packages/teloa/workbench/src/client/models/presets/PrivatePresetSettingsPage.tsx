@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { AssistantMode, PresetDocument, PrivatePresetSettings } from '@teloa/protocol'
 import type { DirectoryOwner } from '../../work/directory-data.ts'
 import { RequestStatus, useBusinessRead } from '../../business/read.tsx'
 import { observeWorkbench } from '../../feeds/shared-events.ts'
+import { DeveloperToolsContext } from '../../display/developer-tools.ts'
 import { useI18n } from '../../i18n/provider.tsx'
 import { teamRequest } from '../../teams-client.ts'
 import { AgentPresetSection } from './AgentPresetSection.tsx'
@@ -71,6 +72,7 @@ function PresetControls({
   const { locale, t } = useI18n(),
     copy = presetCopy(locale),
     target = settings.target
+  const developerTools = useContext(DeveloperToolsContext)
   const [viewed, setViewed] = useState<PresetDocument | null>(null),
     [problem, setProblem] = useState(''),
     [saving, setSaving] = useState(false)
@@ -141,7 +143,7 @@ function PresetControls({
     <>
       <AgentPresetSection
         t={copy}
-        developerTools={false}
+        developerTools={developerTools}
         load={loaded}
         makeDefault={makeDefault}
         view={view}

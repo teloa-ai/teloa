@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import type { AssistantMode, AssistantModeState } from '@teloa/protocol'
 import { useI18n } from '../../i18n/provider.tsx'
+import { DeveloperToolsContext } from '../../display/developer-tools.ts'
 import { AgentPresetSeat } from './AgentPresetSeat.tsx'
 import { AgentPresetLabel } from './AgentPresetLabel.tsx'
 import { presetCopy, presetId, privatePresetRows } from './private-presets.ts'
@@ -20,6 +21,7 @@ export function PrivateConversationMode({
   select(mode: AssistantMode): Promise<string | undefined>
 }) {
   const { locale, t } = useI18n()
+  const developerTools = useContext(DeveloperToolsContext)
   const copy = presetCopy(locale)
   const [refusal, setRefusal] = useState<{
     preset: ReturnType<typeof privatePresetRows>[number]
@@ -30,7 +32,7 @@ export function PrivateConversationMode({
   return (
     <AgentPresetSeat
       main
-      developerTools={false}
+      developerTools={developerTools}
       t={copy}
       state={{ options, current: presetId(state.mode), busy, error: refusal, introduce: false }}
       load={loaded}

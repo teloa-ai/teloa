@@ -16,8 +16,17 @@ test(
   'a retried model request remains one receipt across disconnect, replay and a live workbench',
   { timeout: 90000 },
   async (t) => {
-    const { ctx, api, json, base, endpoint, journal, pairing, closePeers } =
-      await protocolFixture(t)
+    const {
+      ctx,
+      api,
+      json,
+      base,
+      endpoint,
+      journal,
+      pairing,
+      closePeers,
+      holdSuccessfulResponses,
+    } = await protocolFixture(t)
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     const { preferences } = await json('GET', '/api/settings/models')
@@ -123,13 +132,23 @@ test(
       ).status(),
       200,
     )
-    await page.goto(base + '/#conversation=' + conversation.id)
-    await page.getByRole('button', { name: '模型调用记录' }).click()
+    const displayPath = '/api/settings/display'
+    const displayRead = holdSuccessfulResponses('GET', displayPath)
     const drawer = page.getByRole('dialog')
-    await drawer.getByRole('heading', { name: 'Teloa 助手' }).waitFor()
-    await drawer.getByText(/等待重试.*150 ms/).waitFor()
-    await drawer.getByRole('button', { name: '查看执行诊断' }).click()
-    await drawer.getByText('synthetic-native-session', { exact: true }).waitFor()
+    const nativeSession = drawer.getByText('synthetic-native-session', { exact: true })
+    try {
+      await page.goto(base + '/#conversation=' + conversation.id, { waitUntil: 'domcontentloaded' })
+      await page.getByRole('button', { name: '模型调用记录' }).click()
+      await drawer.getByRole('heading', { name: 'Teloa 助手' }).waitFor()
+      await drawer.getByText(/等待重试.*150 ms/).waitFor()
+      await drawer.getByRole('button', { name: '查看执行诊断' }).click()
+      await drawer.getByText(new RegExp(pairing.binding.nodeId)).waitFor()
+      assert.equal(await displayRead.received, 200)
+      assert.equal(await nativeSession.count(), 0)
+    } finally {
+      displayRead.release()
+    }
+    await nativeSession.waitFor()
     await peer.stop()
     await until(
       () => json('GET', diagnostic),
@@ -180,6 +199,48 @@ test(
     await drawer.getByText(/服务回报的模型.*served-model/).waitFor()
     await drawer.getByText(/缓存读取的输入 token.*3/).waitFor()
     await drawer.getByText(new RegExp(run.executionId + ' · 已完成')).waitFor()
+    const device = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    assert.ok(
+      (
+        await device.request.post(base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await device.goto(base + '/#settings?section=general', { waitUntil: 'domcontentloaded' })
+    const toggle = device.getByRole('switch', { name: '开发者工具', exact: true })
+    await toggle.waitFor()
+    assert.ok(await toggle.isChecked())
+    let wrongRevision = true
+    await device.route('**' + displayPath, (route) => {
+      if (wrongRevision && route.request().method() === 'PUT') {
+        wrongRevision = false
+        return route.fulfill({ json: { revision: 2000 } })
+      }
+      return route.continue()
+    })
+    await toggle.press('Space')
+    await device.locator('fieldset').getByRole('alert').waitFor()
+    assert.ok(await toggle.isChecked())
+    assert.equal((await json('GET', displayPath)).revision, 0)
+    assert.ok(await nativeSession.isVisible())
+    const [saved] = await Promise.all([
+      device.waitForResponse(
+        (res) => res.url() === base + displayPath && res.request().method() === 'PUT',
+      ),
+      toggle.press('Space'),
+    ])
+    assert.deepEqual(await saved.json(), { revision: 1 })
+    await nativeSession.waitFor({ state: 'hidden' })
+    assert.equal(await drawer.getByText('已确认事件序号', { exact: true }).count(), 0)
+    assert.ok(await drawer.getByText(new RegExp(run.executionId + ' · 已完成')).isVisible())
+    await device.reload({ waitUntil: 'domcontentloaded' })
+    await toggle.waitFor()
+    assert.equal(await toggle.isChecked(), false)
+    await toggle.press('Space')
+    await nativeSession.waitFor()
+    assert.equal((await json('GET', displayPath)).revision, 2)
+    assert.equal((await json('GET', path + '/model-usage')).attempts.length, attempts.length)
     assert.deepEqual(errors, [])
   },
 )

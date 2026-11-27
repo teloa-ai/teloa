@@ -62,6 +62,7 @@ const font = (role: DisplayFontRole) =>
 export const displayPreferences = z.strictObject({
   theme: z.enum(['system', 'light', 'dark']),
   language: z.enum(displayLanguages).nullable(),
+  developerTools: z.boolean(),
   text: font('text'),
   code: font('code'),
   terminal: font('terminal'),
@@ -70,6 +71,7 @@ export type DisplayPreferences = z.infer<typeof displayPreferences>
 export const defaultDisplayPreferences: DisplayPreferences = {
   theme: 'system',
   language: null,
+  developerTools: true,
   text: { size: displayFontSizes.text.default, family: '' },
   code: { size: displayFontSizes.code.default, family: '' },
   terminal: { size: displayFontSizes.terminal.default, family: '' },
@@ -81,5 +83,5 @@ export interface WorkbenchDisplay {
 export const editWorkbenchDisplay = z.strictObject({
   requestId: z.uuid(),
   expectedRevision: z.int().nonnegative(),
-  preferences: displayPreferences,
+  preferences: displayPreferences.extend({ developerTools: z.boolean().optional() }),
 })

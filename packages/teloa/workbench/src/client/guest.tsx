@@ -70,6 +70,7 @@ import { Eye, EyeOff } from 'lucide-react'
 import { useCompanionVisibility } from './companion/visibility.ts'
 import { useAttentionCount } from './feeds/attention-count.ts'
 import { useOwnerProfile } from './profile/use-owner-profile.ts'
+import { DeveloperToolsContext } from './display/developer-tools.ts'
 import css from './WorkbenchFrame.module.css'
 import guestCss from './GuestWorkbench.module.css'
 import settingsCss from './SettingsShell.module.css'
@@ -1038,25 +1039,27 @@ function WorkbenchRoot({
     )
   return (
     <I18nProvider runtime={runtime}>
-      {account?.principal && employeeId ? (
-        <Suspense fallback={null}>
-          <EmployeeComputerRoute
-            key={account.principal.sessionId + employeeId}
-            employeeId={employeeId}
-            owner={account.principal}
-            preferences={display.data?.preferences ?? defaultDisplayPreferences}
-            refreshSession={refreshSession}
+      <DeveloperToolsContext.Provider value={display.data?.preferences.developerTools === true}>
+        {account?.principal && employeeId ? (
+          <Suspense fallback={null}>
+            <EmployeeComputerRoute
+              key={account.principal.sessionId + employeeId}
+              employeeId={employeeId}
+              owner={account.principal}
+              preferences={display.data?.preferences ?? defaultDisplayPreferences}
+              refreshSession={refreshSession}
+            />
+          </Suspense>
+        ) : (
+          <GuestWorkbench
+            options={options}
+            controller={controller}
+            account={account ?? null}
+            awaitingIdentity={account === undefined}
+            display={display}
           />
-        </Suspense>
-      ) : (
-        <GuestWorkbench
-          options={options}
-          controller={controller}
-          account={account ?? null}
-          awaitingIdentity={account === undefined}
-          display={display}
-        />
-      )}
+        )}
+      </DeveloperToolsContext.Provider>
     </I18nProvider>
   )
 }

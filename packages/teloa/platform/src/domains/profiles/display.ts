@@ -16,7 +16,15 @@ async function readDisplay(client: PoolClient, owner: TeamScope): Promise<Workbe
        WHERE w.id=$1 AND w.owner_id=$2`,
     [owner.workspace.id, owner.userId],
   )
-  return rows[0] ?? { revision: 0, preferences: defaultDisplayPreferences }
+  const stored = rows[0]
+  if (!stored) return { revision: 0, preferences: defaultDisplayPreferences }
+  return {
+    revision: stored.revision,
+    preferences: {
+      ...stored.preferences,
+      developerTools: stored.preferences.developerTools ?? defaultDisplayPreferences.developerTools,
+    },
+  }
 }
 
 export function registerDisplaySettings(ctx: Context) {
@@ -53,13 +61,18 @@ export function registerDisplaySettings(ctx: Context) {
       const current = await readDisplay(client, owner)
       if (current.revision !== expectedRevision)
         throw new HttpError(409, 'display_preferences_changed')
+      // An older workbench can still edit appearance without changing this choice.
+      const next = {
+        ...preferences,
+        developerTools: preferences.developerTools ?? current.preferences.developerTools,
+      }
       let revision = current.revision
-      if (canonicalJson(preferences) !== canonicalJson(current.preferences)) {
+      if (canonicalJson(next) !== canonicalJson(current.preferences)) {
         revision++
         await client.query(
           `INSERT INTO workspace_display_preferences(workspace_id,revision,preferences) VALUES($1,$2,$3)
           ON CONFLICT(workspace_id) DO UPDATE SET revision=EXCLUDED.revision,preferences=EXCLUDED.preferences`,
-          [scope, revision, preferences],
+          [scope, revision, next],
         )
         await appendWorkbenchChange(client, scope, { kind: 'displayChanged' })
       }

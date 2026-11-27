@@ -9,18 +9,22 @@ interface DeveloperPreference {
   setEnabled: (value: boolean) => Promise<void>
 }
 
-export function DeveloperToolsSettings({ preference }: { preference?: DeveloperPreference }) {
-  return preference ? <DeveloperToolsRow key={preference.id} preference={preference} /> : null
+type RowProps = { preference: DeveloperPreference; description?: string | undefined }
+
+export function DeveloperToolsSettings({ preference, description }: Partial<RowProps>) {
+  return preference ? (
+    <DeveloperToolsRow key={preference.id} preference={preference} description={description} />
+  ) : null
 }
 
-function DeveloperToolsRow({ preference }: { preference: DeveloperPreference }) {
+function DeveloperToolsRow({ preference, description }: RowProps) {
   const { t } = useI18n()
   const action = useSettingsAction()
   return (
     <div className={css.developerTools}>
       <div>
         <strong>{t('settings.developerTools.title')}</strong>
-        <p>{t('settings.developerTools.description')}</p>
+        <p>{description ?? t('settings.developerTools.description')}</p>
         {action.state === 'failed' && <p role="alert">{t('error.unknown')}</p>}
       </div>
       <Switch

@@ -4,6 +4,7 @@ import { AppearanceRow } from './AppearanceRow.tsx'
 import { FontSettingsGroup } from './FontSettingsGroup.tsx'
 import { LanguageRow } from './LanguageRow.tsx'
 import { ComposerSuggestionSetting } from './ComposerSuggestionSetting.tsx'
+import { DeveloperToolsSettings } from '../conditional-settings/DeveloperToolsSettings.tsx'
 import { displayLabel } from './display-labels.ts'
 import type { ThemeKey } from './theme-locales.ts'
 import { displayPath, type useWorkbenchDisplay } from './workbench-display.ts'
@@ -69,7 +70,7 @@ export function DisplaySettings({
       { expectedRevision: current.revision, preferences: next },
       'PUT',
     )
-    if (response) {
+    if (response?.revision === current.revision + 1) {
       display.accept({ revision: response.revision, preferences: next })
       return
     }
@@ -98,6 +99,14 @@ export function DisplaySettings({
           preferences={preferences}
           setFontSize={(role, size) => void save(role, { ...preferences[role], size })}
           setFontFamily={(role, family) => void save(role, { ...preferences[role], family })}
+        />
+        <DeveloperToolsSettings
+          description={t('settings.developerTools.diagnosticDescription')}
+          preference={{
+            id: scope,
+            enabled: preferences.developerTools,
+            setEnabled: (enabled) => save('developerTools', enabled),
+          }}
         />
         {write.busy && <p role="status">{displayLabel(locale, 'save.pending')}</p>}
         {unconfirmed && (

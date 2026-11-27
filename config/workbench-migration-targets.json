@@ -362,7 +362,7 @@
     "about/AboutSettings.tsx"
   ],
   "S03": [
-    { "sourceOnly": "conditional-settings/DeveloperToolsSettings.tsx" },
+    "conditional-settings/DeveloperToolsSettings.tsx",
     "models/NodeLocalModels.tsx",
     "models/LocalModelsView.tsx",
     "models/WorkspaceModels.tsx",

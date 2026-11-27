@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import type { ExecutionModelDiagnostics } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { DiagnosticDownloadButton } from '../diagnostics/DiagnosticDownloadButton.tsx'
 import { downloadExecution } from '../diagnostics/download.ts'
+import { DeveloperToolsContext } from '../display/developer-tools.ts'
 
 const labels: Readonly<Record<string, string>> = {
   running: 'status.running',
@@ -40,6 +41,7 @@ export function ExecutionDiagnostics({
   const { t, dateTime } = useI18n(),
     [localOpen, setLocalOpen] = useState(false)
   const open = expanded ?? localOpen
+  const developerTools = useContext(DeveloperToolsContext)
   const result = useBusinessRead<ExecutionModelDiagnostics>(
     open ? '/executions/' + id + '/model-diagnostics' : null,
     revision,
@@ -66,7 +68,7 @@ export function ExecutionDiagnostics({
               </dd>
               <dt>{t('settings.workspace')}</dt>
               <dd>{info.environmentId}</dd>
-              {info.engineSessionId && (
+              {developerTools && info.engineSessionId && (
                 <>
                   <dt>{t('workspaceModel.engineSession')}</dt>
                   <dd>{info.engineSessionId}</dd>
@@ -78,8 +80,12 @@ export function ExecutionDiagnostics({
                   <dd>{dateTime(info.dispatchedAt)}</dd>
                 </>
               )}
-              <dt>{t('workspaceModel.confirmedThrough')}</dt>
-              <dd>{info.confirmedThrough}</dd>
+              {developerTools && (
+                <>
+                  <dt>{t('workspaceModel.confirmedThrough')}</dt>
+                  <dd>{info.confirmedThrough}</dd>
+                </>
+              )}
               {info.latest && (
                 <>
                   <dt>
