@@ -149,18 +149,44 @@ test(
         .click()
       await page.locator('[data-record-preparation]').waitFor()
     }
+    const firstLookup = '**/conversations/' + previous.id + '/record-reference?*'
+    const releaseLookup = Promise.withResolvers()
+    t.after(() => releaseLookup.resolve())
+    await page.route(firstLookup, async (route) => {
+      await releaseLookup.promise
+      await route.continue()
+    })
     await fromRecord()
     const prep = page.locator('[data-record-preparation]')
     const insert = prep.getByRole('button', { name: '带入记录引用', exact: true })
+    const newConversation = prep.getByRole('button', { name: '在新会话处理', exact: true })
     assert.equal(new URLSearchParams(await current()).get('conversation'), previous.id)
     assert.equal(await editor.innerText(), '保留先前的工作')
+    await prep.getByText('正在读取记录…', { exact: true }).waitFor()
+    assert.ok(await newConversation.isDisabled())
+    releaseLookup.resolve()
+    await prep.getByText('原设备名称', { exact: true }).waitFor()
+    await page.unroute(firstLookup)
     assert.ok(await insert.isDisabled())
-    await prep.getByRole('button', { name: '在新会话处理', exact: true }).click()
-    await page.waitForFunction(
-      (id) => new URLSearchParams(globalThis.location.hash.slice(1)).get('conversation') !== id,
-      previous.id,
+    const [created] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url() === f.base + start &&
+          response.request().method() === 'POST' &&
+          response.request().postDataJSON().mode === 'new',
+        { timeout: 30000 },
+      ),
+      newConversation.click(),
+    ])
+    assert.ok(created.ok(), 'the platform accepted the new conversation')
+    assert.deepEqual(created.request().postDataJSON().reference, f.reference)
+    const { id } = await created.json()
+    assert.ok(id && id !== previous.id)
+    await page.waitForURL(
+      (url) => new URLSearchParams(url.hash.slice(1)).get('conversation') === id,
     )
-    const id = new URLSearchParams(await current()).get('conversation')
+    const selection = new URLSearchParams(await current())
+    for (const [key, value] of Object.entries(f.reference)) assert.equal(selection.get(key), value)
     await prep.getByText('原设备名称', { exact: true }).waitFor()
     await page.locator('input[data-conversation-file-picker]').setInputFiles({
       name: '原稿.txt',

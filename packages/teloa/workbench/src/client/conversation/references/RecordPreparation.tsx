@@ -20,10 +20,12 @@ export function RecordConversationButton({
   session,
   reference,
   mode = 'recent',
+  disabled = false,
 }: {
   session: string
   reference: ConversationRecordReference
   mode?: 'recent' | 'new'
+  disabled?: boolean
 }) {
   const { t } = useI18n()
   const write = useWorkbenchWrite(session, 'record-conversation')
@@ -37,7 +39,7 @@ export function RecordConversationButton({
   }
   return (
     <>
-      <button type="button" disabled={write.busy} onClick={() => void open()}>
+      <button type="button" disabled={disabled || write.busy} onClick={() => void open()}>
         {t(
           mode === 'new' ? 'business.records.newForReference' : 'business.records.insertReference',
         )}
@@ -140,10 +142,12 @@ export function RecordPreparation({
     }
   }
   const blocked = !canInsert() || !!initial.error
+  const loading = !initial.data && !initial.error
   return (
     <section
       className={css.objectContext}
       data-record-preparation={reference.factId}
+      aria-busy={loading}
       aria-label={t('business.records.preparedTitle')}
     >
       {initial.data && (
@@ -152,7 +156,11 @@ export function RecordPreparation({
           <p>{t('business.records.preparedNote', { version: initial.data.version })}</p>
         </>
       )}
-      {(blocked || issue) && <p role="status">{t('business.records.prepareBlocked')}</p>}
+      {loading ? (
+        <p role="status">{t('business.records.loading')}</p>
+      ) : (
+        (blocked || issue) && <p role="status">{t('business.records.prepareBlocked')}</p>
+      )}
       <div className={css.objectActions}>
         <button
           type="button"
@@ -161,7 +169,12 @@ export function RecordPreparation({
         >
           {t('business.records.insertReference')}
         </button>
-        <RecordConversationButton session={scope} reference={reference} mode="new" />
+        <RecordConversationButton
+          session={scope}
+          reference={reference}
+          mode="new"
+          disabled={loading}
+        />
         <button type="button" disabled={busy} onClick={clear}>
           {t('business.records.cancel')}
         </button>

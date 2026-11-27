@@ -14,3 +14,9 @@
 - Firefox 核对已有文字、已有附件和等待核验时编辑草稿三种情况。清空后再次编辑、再删空也需要重新确认。刷新可恢复引用。手动发送后故意丢弃响应，重新打开对话只读到一条本人消息和一次执行。Node 的这次输入只含固定引用，点击消息标签能回查原版。[接口与浏览器用例](../../../../tests/community/record-conversations.test.mjs) · [准备与发送前的核对](../../../../packages/teloa/platform/src/domains/records/conversation-references.ts)
 
 2026-11-25，从平台、协议和工作台重新构建后运行记录对话、记录关联、草稿、附件浏览器四个测试文件。7 项全部通过，跳过和取消均为 0，用时 2 分 2 秒。工作台 TypeScript 检查通过。标签对照使用同一条合成记录及固定版 DSH 的浅色主题。
+
+## 原稿已占用时另开对话
+
+Firefox 在平台返回记录标题前按下「在新会话处理」，收到标题后再松开。在 1366 像素宽的页面上，按钮向下移动约 28 像素，松开时指针落在面板上，平台没有收到新建请求。现在，读取期间显示「正在读取记录…」，读取结束后才能选择另开对话。取消仍可立即使用。平台在新建时再次核对记录的读权。[工作台准备面板](../../../../packages/teloa/workbench/src/client/conversation/references/RecordPreparation.tsx)
+
+验收时暂扣首次读取，核对原草稿和读取提示，再放行真实记录。点击后，浏览器按平台新建回执中的对话编号打开，并保留团队、类型、记录、版本及来源事实。工作台生产构建、类型检查通过。记录对话用例 2/2 通过，耗时 20 秒。记录关联和本地记录的相邻回归 6/6 通过，耗时 49 秒。[新建回执与原稿](../../../../tests/community/record-conversations.test.mjs) · [固定版本的关联](../../../../tests/community/record-reference-fields.test.mjs) · [本地记录](../../../../tests/community/local-business-records.test.mjs)
