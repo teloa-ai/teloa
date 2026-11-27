@@ -83,11 +83,12 @@ export function scopedToolCaller(
     disconnect()
   })
   return async (request: object, caller: AbortSignal) => {
-    const id = randomUUID(),
-      signal = AbortSignal.any([caller, AbortSignal.timeout(timeoutMs)])
-    signal.throwIfAborted()
+    caller.throwIfAborted()
     if (!process.connected || !process.send) throw Error(description)
+    const id = randomUUID()
     let abort = () => {}
+    // An idle plugin can exit. Each outstanding call keeps the child alive until it settles.
+    const deadline = setTimeout(() => abort(), timeoutMs)
     try {
       return await new Promise<string>((resolve, reject) => {
         const fail = () => reject(new Error(description))
@@ -96,13 +97,14 @@ export function scopedToolCaller(
           fail()
         }
         pending.set(id, { resolve, reject: fail })
-        signal.addEventListener('abort', abort, { once: true })
+        caller.addEventListener('abort', abort, { once: true })
         process.send!({ type: prefix + 'call', id, call: request }, (error: Error | null) => {
           if (error) fail()
         })
       })
     } finally {
-      signal.removeEventListener('abort', abort)
+      clearTimeout(deadline)
+      caller.removeEventListener('abort', abort)
       pending.delete(id)
     }
   }
