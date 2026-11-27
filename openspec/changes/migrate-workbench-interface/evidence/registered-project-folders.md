@@ -21,6 +21,12 @@
 
 执行 `pnpm build:community-native`、`pnpm --filter @teloa/workbench typecheck` 和 `node --test --test-concurrency=1 tests/community/registered-project-folders.test.mjs tests/community/personal-node-enrollment.test.mjs`。构建与类型检查通过，四项测试全部通过，用时 47.9 秒。[测试入口](../../../../tests/community/registered-project-folders.test.mjs)
 
+## 两个团队容器里的同名目录
+
+从 `50256ed0` 的发行归档启动本机平台。分别在甲、乙团队容器的独立数据卷里创建 `/work/sample-project`，各写入一份标记不同的 `marker.txt`。本人收藏这两个同名目录后得到两个编号。向乙环境提交甲的编号要求移除，平台返回 404。重启平台和 Node 后，两条收藏都能按原环境和原编号读回。
+
+本人移除甲的收藏后，乙的收藏仍可见。从工作台使用的文件接口分别读取两个环境的 `marker.txt`，各自返回原先写入的标记。执行 `node tests/community/run-suite.mjs --installers --release-dir <解压目录>`，本机和 Compose 两项安装验收通过，用时 3 分 49 秒。同名目录及卷内文件的断言位于本机安装用例。[双团队目录测试](../../../../tests/community/native-installation.test.mjs) · [发行归档与组件组合](../../integrate-community-backend/verification/community-source-package.md#50256ed0-的本机安装与受管程序)
+
 ## 切换环境期间收到较早的回执
 
 Firefox 先在电脑上收藏一个目录，平台已受理，回执暂扣。切到容器再切回来，收藏第二个目录。在首次响应仍未返回时重试第二项，再让重试的成功响应丢失。两份较早的回执随后到达。再次切换环境并重试，四次提交只用了两个请求号，第二个目录的三次提交共用原号。平台的收藏修订号为 2。[浏览器和数据库用例](../../../../tests/community/registered-project-folders.test.mjs)

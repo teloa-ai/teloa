@@ -330,6 +330,11 @@ test(
       (n) => n.length === 3,
       'two container Nodes and host assistant',
     )
+    const folderPath = '/work/sample-project'
+    const folderLists = environments.map(
+      (e) => '/api/environments/' + e.environmentId + '/project-folders',
+    )
+    const favorites = []
     for (const [i, e] of environments.entries()) {
       const [info] = JSON.parse(await docker(['inspect', e.container]))
       assert.equal(info.Config.User, '0:0')
@@ -343,10 +348,32 @@ test(
         e.container,
         'node',
         '-e',
-        "require('node:fs').writeFileSync('/work/native-marker.txt', process.argv[1])",
+        [
+          "const fs = require('node:fs')",
+          'const [marker, directory] = process.argv.slice(1)',
+          'fs.mkdirSync(directory)',
+          "fs.writeFileSync(directory + '/marker.txt', marker)",
+          "fs.writeFileSync('/work/native-marker.txt', marker)",
+        ].join('\n'),
         'team ' + i,
+        folderPath,
       ])
+      assert.deepEqual(await json('GET', folderLists[i]), { revision: 0, folders: [] })
+      favorites.push(
+        await json('POST', folderLists[i] + '/changes', {
+          requestId: randomUUID(),
+          expectedRevision: 0,
+          change: { kind: 'add', path: folderPath },
+        }),
+      )
     }
+    assert.notEqual(favorites[0].id, favorites[1].id)
+    const remove = (favorite) => ({
+      requestId: randomUUID(),
+      expectedRevision: favorite.revision,
+      change: { kind: 'remove', id: favorite.id, confirmed: true },
+    })
+    assert.equal((await api('POST', folderLists[1] + '/changes', remove(favorites[0]))).status, 404)
     assert.equal(
       await readFile(join(workspace, 'native-marker.txt'), 'utf8'),
       'only this host project',
@@ -374,10 +401,28 @@ test(
         (m) => m.body === 'Native assistant received the selected project.',
       ),
     )
-    for (const [i, e] of environments.entries())
+    for (const [i, e] of environments.entries()) {
+      const { folders } = await json('GET', folderLists[i])
+      assert.deepEqual(
+        folders.map(({ id, path }) => ({ id, path })),
+        [{ id: favorites[i].id, path: folderPath }],
+      )
       assert.equal(
         await docker(['exec', '--user', 'node', e.container, 'cat', '/work/native-marker.txt']),
         'team ' + i,
       )
+    }
+    await json('POST', folderLists[0] + '/changes', remove(favorites[0]))
+    assert.deepEqual((await json('GET', folderLists[0])).folders, [])
+    assert.deepEqual(
+      (await json('GET', folderLists[1])).folders.map((f) => f.id),
+      [favorites[1].id],
+    )
+    for (const [i, e] of environments.entries()) {
+      const query = new URLSearchParams({ path: folderPath + '/marker.txt', exactPath: '1' })
+      const file = await api('GET', '/api/environments/' + e.environmentId + '/file?' + query)
+      assert.equal(file.status, 200)
+      assert.equal(await file.text(), 'team ' + i)
+    }
   },
 )
