@@ -515,6 +515,14 @@ export function ConversationPane({
                           </button>
                         </p>
                       )}
+                      {chat.place.data?.fixed === true && taskCards.failed && (
+                        <p role="alert" data-employee-task-cards-error>
+                          {t('conversationStatus.workReadError')}{' '}
+                          <button type="button" onClick={taskCards.refresh}>
+                            {t('common.retry')}
+                          </button>
+                        </p>
+                      )}
                       {turnOutcomes.failed && (
                         <p role="alert" data-turn-outcomes-error>
                           {t('business.section.execution')} · {t('business.records.readError')}{' '}

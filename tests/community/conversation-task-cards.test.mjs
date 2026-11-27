@@ -78,8 +78,20 @@ test(
     await dock.getByRole('alert').waitFor()
     assert.ok(readsOfSecondPage > 0)
     assert.equal(await dock.locator('[data-task-id]').count(), 0)
+    const firstPage = await f.json('GET', all)
+    const checking = f.holdSuccessfulResponses('GET', all + '&after=' + firstPage.next)
     failSecondPage = false
-    await dock.getByRole('button', { name: '重试', exact: true }).click()
+    try {
+      await page.evaluate(() => globalThis.document.dispatchEvent(new Event('visibilitychange')))
+      await t.waitFor(() => assert.ok(checking.count() > 0, 'the same card page is being read'), {
+        timeout: 12000,
+      })
+      const retry = dock.getByRole('button', { name: '重试', exact: true })
+      assert.ok(await retry.isVisible(), 'the last read failed and recovery is still pending')
+      await retry.click()
+    } finally {
+      checking.release()
+    }
     await dock.getByText('本会话交办了 65 项工作', { exact: true }).waitFor()
     assert.equal(await dock.locator('[data-task-id]').count(), 0)
     await dock.getByRole('button', { name: '展开', exact: true }).press('Enter')
@@ -340,7 +352,7 @@ test(
     assert.equal(second.next, null)
     assert.ok(
       [...first.items, ...second.items].every(
-        (card) => card.employeeName === employee.employee.name,
+        (card) => card.employeeName === employee.employee.name && card.messageId === source.id,
       ),
     )
     assert.deepEqual(new Set([...first.items, ...second.items].map((card) => card.id)), expected)
@@ -354,5 +366,63 @@ test(
       ).items,
       [],
     )
+
+    await employee.stop()
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const list = route + '/task-cards'
+    let failNextPage = true
+    await page.route('**' + list + '?*', (request) =>
+      failNextPage && new URL(request.request().url()).searchParams.has('after')
+        ? request.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
+        : request.continue(),
+    )
+    const denied = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === list && res.status() === 503,
+    )
+    await page.goto(f.base + '/#conversation=' + id, { waitUntil: 'domcontentloaded' })
+    await denied
+    const row = page.locator('[data-message-id="' + source.id + '"]')
+    await row.waitFor()
+    const cards = page.getByRole('log').locator('[data-object-id]')
+    const readError = page.locator('[data-employee-task-cards-error]')
+    await readError.waitFor()
+    assert.equal(await cards.count(), 0)
+    const writes = []
+    page.on('request', (request) => {
+      if (
+        request.method() === 'POST' &&
+        /\/(tasks|work|messages)$/.test(new URL(request.url()).pathname)
+      )
+        writes.push(request.url())
+    })
+    failNextPage = false
+    const lastPage = page.waitForResponse((res) => {
+      const url = new URL(res.url())
+      return res.ok() && url.pathname === list && url.searchParams.has('after')
+    })
+    await readError.getByRole('button').press('Enter')
+    const lastRead = await lastPage
+    assert.deepEqual(
+      (await lastRead.json()).items.map((card) => card.messageId),
+      [source.id],
+    )
+    await cards.nth(64).waitFor({ state: 'attached' })
+    assert.deepEqual(
+      new Set(await cards.evaluateAll((items) => items.map((item) => item.dataset.objectId))),
+      expected,
+    )
+    await readError.waitFor({ state: 'hidden' })
+    assert.deepEqual(writes, [])
   },
 )
