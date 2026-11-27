@@ -75,20 +75,33 @@ test(
       [390, 844],
     ]) {
       await page.setViewportSize({ width, height })
-      await retry.scrollIntoViewIfNeeded()
-      assert.ok(
-        await retry.evaluate((el) => {
-          const box = el.getBoundingClientRect()
-          const hit = el.ownerDocument.elementFromPoint(
+      // A layout change can replace the alert. Scroll and hit-test the same live button in one frame.
+      await page.waitForFunction(
+        (width) => {
+          if (globalThis.innerWidth !== width) return false
+          const buttons = globalThis.document.querySelectorAll(
+            '[data-conversation-binding][role="alert"] button',
+          )
+          if (buttons.length !== 1) return false
+          const button = buttons[0]
+          button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+          const box = button.getBoundingClientRect()
+          const hit = button.ownerDocument.elementFromPoint(
             box.x + box.width / 2,
             box.y + box.height / 2,
           )
           return (
-            box.left >= 0 && box.right <= globalThis.innerWidth && (hit === el || el.contains(hit))
+            box.width > 0 &&
+            box.height > 0 &&
+            box.left >= 0 &&
+            box.right <= width &&
+            button.contains(hit)
           )
-        }),
-        'The retry control is reachable at ' + width + ' px',
+        },
+        width,
+        { timeout: 10000 },
       )
+      await retry.waitFor()
       if (process.env.TELOA_TEST_CAPTURE_DIR) {
         await mkdir(process.env.TELOA_TEST_CAPTURE_DIR, { recursive: true })
         await strip.screenshot({

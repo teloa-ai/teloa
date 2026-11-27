@@ -30,6 +30,10 @@
 
 原图来自基准组件的合成失败状态。新图取自已登录的工作台，提示明确写出暂时无法读取的内容。Firefox 中先发送一条合成消息，再留下未发送的草稿。延迟环境读取时，历史和草稿仍可见。503 和格式错误的 200 响应都显示重试，404 显示会话不可用。切去另一段对话后，迟到的结果不会替换当前输入栏。回到原对话，通过键盘或按钮重试后可以继续编辑。重试期间对原对话的写请求为零，Node 只执行了最初那条消息。[浏览器用例](../../../../tests/community/conversation-binding-browser.test.mjs)
 
+### 两种宽度都能操作重试按钮
+
+独立检出 `7964e4ea` 的第 41 项和随后的单独复验，在切换窗口宽度后对已移出 DOM 的旧按钮调用了滚动操作。此时尚未点击重试。验收改在同一帧找到当前警示条中的唯一按钮，滚动到可见处并实际核对中心点命中。桌面和手机宽度都保留了后续的键盘重试、点击、草稿、历史及零写入断言。Firefox 连续三次通过原流程。[对话绑定验收](../../../../tests/community/conversation-binding-browser.test.mjs)
+
 ## 原商业宿主的订阅提示
 
 基准 `61192a3b:packages/client/ui-workbench/src/client/session-capability-presentation.ts` 在社区版（原宿主值 `Free`）直接给出就绪状态，所需商业能力为空，查询次数为零。相邻的 `SessionCapabilityNotice.tsx` 在这个状态返回空视图。用同一基准的 `tests/session-capability-presentation.test.ts` 重跑四项测试，覆盖社区身份、到期与恢复、读失败及切换身份。新工作台的环境离线、工具权限和凭据提示各自依据平台的实际状态。商业许可沿用 A8 的范围。[版本与能力](../../../../docs/architecture/foundation/a8-edition-and-capabilities.md#三种判断各司其职)
