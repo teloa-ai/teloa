@@ -18,3 +18,13 @@
 任务、员工和业务空间在原右栏分别注册正文与标题。标题优先显示该页签当前可读的对象名。当对象名称失去可读性时，页签立即回到开页时的通用标题。新版沿用原来的单个 `span`，由调用方提供当前对象的名称和订阅。原组件 `61192a3b:packages/client/ui-workbench/src/client/SidebarRightTabTitle.tsx` · [迁入组件](../../../../packages/teloa/workbench/src/client/conversation/inspection/SidebarRightTabTitle.tsx)
 
 2026-11-25，在 1366 和 390 像素宽的 Firefox 中并排运行基准与迁入组件。每个视口核对十个连续状态，包含切换三类对象、改名、更新其他页签及失去名称。两边每一步的标题 DOM 均相同。独立工作台的正式会话仍可打开[已接入的工作概览](conversation-work-overview.md)，原通用页签的标题和正文保存在条件组件中。[浏览器回归](../../../../tests/community/inspection-views.test.mjs)
+
+## 在原对话核对任务
+
+基准 `61192a3b` 的 `WorkbenchFrame.tsx` 把选定任务交给原右栏的详情页。2026-11-27，在新版工作概览中打开「记录」仍会离开对话，直接读取该对话的任务详情也返回 404。接回原页签后，工作概览保留展开位置，任务详情复用任务目录已有的表单与权限检查。[概览入口](../../../../packages/teloa/workbench/src/client/conversation/overview/ConversationOverview.tsx) · [任务页签](../../../../packages/teloa/workbench/src/client/conversation/inspection/TaskInspection.tsx)
+
+平台先核对当前对话与该任务的来源，再一起读取任务和最近一版报告的编号。用两支团队、两段对话和两版报告验证，换一段本人也能打开的对话读取原任务返回 404，改用员工身份返回 403。团队 Node 下线后，Firefox 仍能在 1440 像素宽的工作台查看任务并读到第二版引用的依据。该业务记录还有另一份摘录，原报告没有引用，页签只列出引用的一份。[平台读取](../../../../packages/teloa/platform/src/domains/work-directory/conversation-overview.ts) · [浏览器与接口用例](../../../../tests/community/conversation-overview.test.mjs)
+
+键盘打开、关闭后焦点回到原「记录」按钮。切到另一项工作时复用任务页签，再打开另一段对话时收起原任务。即使收到另一段对话的有效响应，页面也会显示重试，直到取得本对话的数据。390 像素宽时按原布局收起概览。员工、业务空间和第三方扩展详情各自跟随[迁移清单](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/conversations.md)。
+
+任务页签内点「下载原件」取得的字节与提交的摘录相同，SHA-256 与第二版报告引用一致。概览、检查视图、任务卡、交互终端和工作文件五份测试串行运行，14 项全部通过，用时 3 分 6 秒。构建、三个包的类型检查和原注册清单均通过。

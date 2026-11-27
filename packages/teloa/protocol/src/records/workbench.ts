@@ -114,17 +114,18 @@ export const businessDashboardPage = z.object({
 })
 export type BusinessDashboardPage = z.infer<typeof businessDashboardPage>
 
-export interface BusinessEvidence {
-  shared?: { handoffId: string; editionId: string }
-  id: string
-  title: string
-  teamId: string
-  recordId: string
-  recordVersionId: string
-  createdAt: string
-  bytes: number
-  digest: string
-}
+export const businessEvidence = z.object({
+  shared: z.object({ handoffId: z.uuid(), editionId: z.uuid() }).optional(),
+  id: z.uuid(),
+  title: z.string(),
+  teamId: z.uuid(),
+  recordId: z.uuid(),
+  recordVersionId: z.uuid(),
+  createdAt: z.string(),
+  bytes: z.int().nonnegative(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+})
+export type BusinessEvidence = z.infer<typeof businessEvidence>
 export interface BusinessSourceStatus {
   id: string
   isExample: boolean

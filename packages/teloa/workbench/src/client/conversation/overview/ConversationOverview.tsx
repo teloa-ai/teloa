@@ -52,7 +52,13 @@ function MoreRows({
     </button>
   ) : null
 }
-function TaskCard({ task }: { task: ConversationOverviewTask }) {
+function TaskCard({
+  task,
+  open,
+}: {
+  task: ConversationOverviewTask
+  open: (task: ConversationOverviewTask, trigger: HTMLButtonElement) => void
+}) {
   const { t } = useI18n()
   return (
     <article className={css.workCard} data-work-task={task.id}>
@@ -68,9 +74,7 @@ function TaskCard({ task }: { task: ConversationOverviewTask }) {
         <button
           type="button"
           className={css.textButton}
-          onClick={() => {
-            location.hash = directoryLink('tasks', { team: task.teamId, item: task.id })
-          }}
+          onClick={(event) => open(task, event.currentTarget)}
         >
           {t('overview.record')}
         </button>
@@ -93,9 +97,11 @@ function TaskCard({ task }: { task: ConversationOverviewTask }) {
 export default function ConversationOverview({
   conversation,
   revision,
+  openTask,
 }: {
   conversation: string
   revision: number
+  openTask: (task: ConversationOverviewTask, trigger: HTMLButtonElement) => void
 }) {
   const { t } = useI18n()
   const [retry, refresh] = useReducer((n: number) => n + 1, 0)
@@ -225,7 +231,7 @@ export default function ConversationOverview({
               {active.page.items.length ? (
                 <div className={css.workList}>
                   {active.page.items.map((task) => (
-                    <TaskCard key={task.id} task={task} />
+                    <TaskCard key={task.id} task={task} open={openTask} />
                   ))}
                 </div>
               ) : (
@@ -240,7 +246,7 @@ export default function ConversationOverview({
                   </summary>
                   <div className={css.workList}>
                     {ended.page.items.map((task) => (
-                      <TaskCard key={task.id} task={task} />
+                      <TaskCard key={task.id} task={task} open={openTask} />
                     ))}
                   </div>
                   <MoreRows read={ended} />

@@ -222,7 +222,7 @@ export {
   type RecordAccessGrant,
   type EvidenceSubmission,
 } from './records/access.ts'
-export { businessDashboardPage } from './records/workbench.ts'
+export { businessDashboardPage, businessEvidence } from './records/workbench.ts'
 export {
   dashboardShareSnapshot,
   dashboardShareLimits,
@@ -284,6 +284,7 @@ export type {
 export type {
   ConversationOverviewReport,
   ConversationOverviewTask,
+  ConversationTaskInspection,
 } from './records/conversation-overview.ts'
 export * from './materials/index.ts'
 export * from './materials/excerpt.ts'

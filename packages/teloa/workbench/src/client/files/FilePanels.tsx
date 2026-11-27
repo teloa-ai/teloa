@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Files, FileText, ListTree, X } from 'lucide-react'
 import type { ConversationPlace, DirectoryEntry, TerminalView } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -10,7 +10,13 @@ import { TerminalTitle } from '../terminals/TerminalTitle.tsx'
 import { useBusinessRead } from '../business/read.tsx'
 import type { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
 import { teamRequest } from '../teams-client.ts'
+import { SidebarRightTabTitle } from '../conversation/inspection/SidebarRightTabTitle.tsx'
+import {
+  useTaskInspection,
+  type TaskTabTarget,
+} from '../conversation/inspection/use-task-inspection.ts'
 const ConversationOverview = lazy(() => import('../conversation/overview/ConversationOverview.tsx'))
+const TaskInspection = lazy(() => import('../conversation/inspection/TaskInspection.tsx'))
 const TerminalBody = lazy(() => import('../terminals/TerminalBody.tsx'))
 
 function fileKey(tab: Pick<FileTab, 'environment' | 'path'>) {
@@ -27,6 +33,11 @@ export default function FilePanels({
   fileOpened,
   overviewTab,
   overviewActive,
+  taskTab,
+  taskActive,
+  showTask,
+  closeTask,
+  session,
   showOverview,
   showFiles,
   workRevision,
@@ -36,6 +47,11 @@ export default function FilePanels({
   conversation: string
   overviewTab: boolean
   overviewActive: boolean
+  taskTab: TaskTabTarget | undefined
+  taskActive: boolean
+  showTask: (task: TaskTabTarget) => void
+  closeTask: () => void
+  session: string
   showOverview: () => void
   showFiles: () => void
   workRevision: number
@@ -58,11 +74,32 @@ export default function FilePanels({
     },
     [activeKey],
   )
-  const [visitedFiles, setVisitedFiles] = useState(!overviewActive)
+  const readingWork = overviewActive || taskActive
+  const task = useTaskInspection(conversation, taskTab, workRevision)
+  const tabList = useRef<HTMLDivElement>(null)
+  const taskTrigger = useRef<HTMLButtonElement | null>(null)
+  const focusAfterChange = useRef<'tab' | 'return' | null>(null)
+  useLayoutEffect(() => {
+    const request = focusAfterChange.current
+    if (!request) return
+    focusAfterChange.current = null
+    const trigger = taskTrigger.current
+    if (
+      request === 'return' &&
+      overviewActive &&
+      trigger?.isConnected &&
+      trigger.getClientRects().length
+    ) {
+      trigger.focus()
+    } else {
+      tabList.current?.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.focus()
+    }
+  }, [taskTab?.id, taskActive, overviewActive])
+  const [visitedFiles, setVisitedFiles] = useState(!readingWork)
   useEffect(() => {
-    if (!overviewActive) setVisitedFiles(true)
-  }, [overviewActive])
-  const renderFiles = !overviewActive || visitedFiles
+    if (!readingWork) setVisitedFiles(true)
+  }, [readingWork])
+  const renderFiles = !readingWork || visitedFiles
   const path = '/conversations/' + conversation + '/terminals'
   const [revision, refresh] = useState(0),
     [terminal, setTerminal] = useState<TerminalView | null>(null),
@@ -179,6 +216,7 @@ export default function FilePanels({
       <div className={css.strip}>
         <div
           className={css.tabs}
+          ref={tabList}
           role="tablist"
           aria-label={t('workingFile.panel')}
           onKeyDown={(event) => {
@@ -203,8 +241,8 @@ export default function FilePanels({
           <button
             type="button"
             role="tab"
-            tabIndex={overviewActive || active || terminal ? -1 : 0}
-            aria-selected={!overviewActive && !active && !terminal}
+            tabIndex={readingWork || active || terminal ? -1 : 0}
+            aria-selected={!readingWork && !active && !terminal}
             onClick={() => {
               showFiles()
               setActiveKey(null)
@@ -226,13 +264,41 @@ export default function FilePanels({
               {t('overview.title')}
             </button>
           )}
+          {taskTab && (
+            <span className={css.tab}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={taskActive}
+                tabIndex={taskActive ? 0 : -1}
+                onClick={() => showTask(taskTab)}
+              >
+                <SidebarRightTabTitle
+                  initialTitle={t('sidebarRight.tab.task')}
+                  title={task.view?.task.title}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  focusAfterChange.current = 'return'
+                  closeTask()
+                }}
+                aria-label={t('workingFile.closeTab', {
+                  name: task.view?.task.title ?? t('sidebarRight.tab.task'),
+                })}
+              >
+                <X size={12} />
+              </button>
+            </span>
+          )}
           {tabs.map((tab) => (
             <span key={fileKey(tab)} className={css.tab}>
               <button
                 type="button"
                 role="tab"
-                tabIndex={!overviewActive && active === tab ? 0 : -1}
-                aria-selected={!overviewActive && active === tab}
+                tabIndex={!readingWork && active === tab ? 0 : -1}
+                aria-selected={!readingWork && active === tab}
                 title={tab.name + ' · ' + tab.path}
                 onClick={() => {
                   showFiles()
@@ -261,7 +327,7 @@ export default function FilePanels({
               <span key={tab.id} className={css.tab}>
                 <TerminalTitle
                   title={title}
-                  active={!overviewActive && terminal?.id === tab.id}
+                  active={!readingWork && terminal?.id === tab.id}
                   open={() => selectTerminal(tab)}
                   rename={(next) => void editTerminal(tab, next)}
                 />
@@ -286,19 +352,41 @@ export default function FilePanels({
           <X size={16} />
         </button>
       </div>
-      {overviewActive && (
-        <div role="tabpanel" aria-label={t('overview.title')} className={css.body}>
+      {overviewTab && (
+        <div
+          role="tabpanel"
+          aria-label={t('overview.title')}
+          className={css.body}
+          hidden={!overviewActive}
+        >
           <Suspense fallback={null}>
             <ConversationOverview
               key={conversation}
               conversation={conversation}
               revision={workRevision}
+              openTask={(item, trigger) => {
+                taskTrigger.current = trigger
+                focusAfterChange.current = 'tab'
+                showTask(item)
+              }}
             />
           </Suspense>
         </div>
       )}
+      {taskActive && taskTab && (
+        <div
+          role="tabpanel"
+          aria-label={task.view?.task.title ?? t('sidebarRight.tab.task')}
+          className={css.body}
+          data-conversation-task-tab={taskTab.id}
+        >
+          <Suspense fallback={null}>
+            <TaskInspection key={taskTab.id} read={task} session={session} />
+          </Suspense>
+        </div>
+      )}
       {renderFiles && (
-        <div role="tabpanel" className={css.body} hidden={overviewActive}>
+        <div role="tabpanel" className={css.body} hidden={readingWork}>
           {(error || launcher.error || list.error) && (
             <p role="alert">
               {t('pty.unavailable')}{' '}
@@ -319,7 +407,7 @@ export default function FilePanels({
                 key={chosen.id + ':' + place.directory}
                 environment={chosen.id}
                 directory={place.directory}
-                visible={!overviewActive && !active && !terminal && !changingPlace}
+                visible={!readingWork && !active && !terminal && !changingPlace}
                 onOpen={open}
               />
             </div>

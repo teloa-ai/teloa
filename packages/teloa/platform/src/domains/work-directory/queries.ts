@@ -1,3 +1,6 @@
+export const exposedDirectoryItem = (alias: string) =>
+  'to_jsonb(' + alias + ")-ARRAY['rank','workspace','owner','total'] AS item"
+
 /** These read projections keep the original task directory useful while Workers or Nodes are offline. */
 export const tasks = `SELECT t.id,t.title,t.state,d.id AS "teamId",d.name AS "teamName",w.id AS workspace,w.owner_id AS owner,
    t.conversation_id AS "conversationId",source.id AS "sourceConversationId",group_source.group_id AS "sourceGroupId",coalesce(origin.id,group_source.message_id) AS "sourceMessageId",t.created_at AS "createdAt",date_trunc('milliseconds',t.updated_at) AS "updatedAt",

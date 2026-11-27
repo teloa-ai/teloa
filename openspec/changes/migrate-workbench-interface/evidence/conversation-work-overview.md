@@ -9,7 +9,7 @@
 | Node 交付的文件 | 文件分块收齐且通过摘要核对后，平台等执行确认交付才把它列入工作成果。断开 Node 后，从右栏打开同一份二进制文件并下载，逐字节比对。作为内部事件载体的文件在这一入口不可见。[协议断线核对](../../../../tests/community/file-transfer.test.mjs) · [右栏下载](../../../../tests/community/artifact-publications-browser.test.mjs)                                       |
 | 资料来源        | 展开「资料来源」可查看原回复实际使用的版本。两份同名资料按资料号区分，一份资料的多个片段归入同一版本。点击后回到原回复，并按当前授权读取当时的片段。取消检索授权及撤销读取权限后复查目录和原引用。[分页、原文和撤权](../../../../tests/community/dialogue-material-sources.test.mjs)                                                                              |
 
-平台按对话归属和已经保存的任务、执行与消息关系取数。工作台按报告号、任务号与版本读取所选报告，文件按交付号读取。持续计划和任务分别跳转到各自的详情。此次成果对照覆盖右栏，原消息上的持续计划卡和引擎后台工作的展示仍需按各自来源核对。 [平台查询](../../../../packages/teloa/platform/src/domains/work-directory/conversation-overview.ts) · [右栏](../../../../packages/teloa/workbench/src/client/conversation/overview/ConversationOverview.tsx)
+平台按对话归属和已经保存的任务、执行与消息关系取数。工作台按报告号、任务号与版本读取所选报告，文件按交付号读取。计划可跳转到计划详情；桌面概览中的任务在原对话旁打开。原消息上的持续计划卡和引擎后台工作按各自来源核对。[平台查询](../../../../packages/teloa/platform/src/domains/work-directory/conversation-overview.ts) · [任务右栏实测](inspection-views.md#在原对话核对任务)
 
 2026-11-24，运行 `node --test --test-concurrency=1` 核验两组场景。第一组覆盖 `conversation-overview`、`dialogue-material-sources`、`file-transfer` 和 `record-delivery`，5 项全部通过。第二组覆盖 `dialogue-assignments`、`interactive-terminal-browser`、`side-chats-browser` 和 `working-files-browser`，5 项全部通过。最后一次调整引用分页后，重新核验了两项资料引用测试。
 

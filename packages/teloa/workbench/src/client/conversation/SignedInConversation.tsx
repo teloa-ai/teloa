@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom'
 import { ConversationOptions } from '../diagnostics/ConversationOptions.tsx'
 import type { TeloaFeedbackModel } from '../about/TeloaFeedbackClient.ts'
 import { useConversationFeedback } from './use-conversation-feedback.tsx'
-import type { DeploymentSession, DialogueEmployee } from '@teloa/protocol'
+import type { ConversationOverviewTask, DeploymentSession, DialogueEmployee } from '@teloa/protocol'
 import { directoryVisit } from './directory/type-navigation.ts'
 import { ConversationDirectory } from './directory/ConversationDirectory.tsx'
 import { OverviewEntry, useOverviewRoom } from './overview/OverviewEntry.tsx'
@@ -81,31 +81,56 @@ export default function SignedInConversation({
   const feedback = useConversationFeedback(feedbackDrafts, chat.id)
   const columns = useRef<HTMLDivElement>(null)
   const room = useOverviewRoom(columns, filesOpen, chat.id)
-  const [overview, setOverview] = useState<{ conversation: string; selected: boolean } | null>(null)
+  const [overview, setOverview] = useState<{
+    conversation: string
+    selected: 'overview' | 'task' | 'files'
+    task?: Pick<ConversationOverviewTask, 'id' | 'teamId'>
+  } | null>(null)
   const [requestedFile, setRequestedFile] = useState<
     (WorkingFileLocation & { conversation: string }) | null
   >(null)
   useEffect(() => setRequestedFile(null), [chat.id])
   const overviewTab = !home && !!overview && overview.conversation === chat.id
-  const overviewActive = filesOpen && overviewTab && overview.selected
+  const workPanel = filesOpen && overviewTab ? overview : null
+  const overviewActive = workPanel?.selected === 'overview'
   function chooseFiles() {
-    setOverview((current) => (current?.selected ? { ...current, selected: false } : current))
+    setOverview((current) =>
+      current && current.selected !== 'files' ? { ...current, selected: 'files' } : current,
+    )
   }
   function openOverview() {
     if (!chat.id || !room) return
-    setOverview({ conversation: chat.id, selected: true })
+    const conversation = chat.id
+    setOverview((current) => ({
+      ...(current?.conversation === conversation ? current : {}),
+      conversation,
+      selected: 'overview',
+    }))
     openFiles()
+  }
+  function openTaskTab({ id, teamId }: Pick<ConversationOverviewTask, 'id' | 'teamId'>) {
+    if (chat.id && room)
+      setOverview({ conversation: chat.id, selected: 'task', task: { id, teamId } })
+  }
+  function closeTaskTab() {
+    setOverview(
+      (current) =>
+        current && {
+          conversation: current.conversation,
+          selected: current.selected === 'task' ? 'overview' : current.selected,
+        },
+    )
   }
   useEffect(() => {
     if (!filesOpen || home || (overview && overview.conversation !== chat.id)) setOverview(null)
   }, [filesOpen, home, chat.id, overview])
   useEffect(() => {
-    if (overviewActive && !room) {
+    if ((overviewActive || workPanel?.selected === 'task') && !room) {
       setOverview(null)
       closeFiles()
       document.querySelector<HTMLButtonElement>('[data-environment-panel-toggle]')?.focus()
     }
-  }, [overviewActive, room, closeFiles])
+  }, [overviewActive, workPanel?.selected, room, closeFiles])
   const relatedPlans = useConversationPlans(
     home ? undefined : chat.id,
     owner.sessionId,
@@ -287,6 +312,11 @@ export default function SignedInConversation({
               overviewTab={overviewTab && room}
               overviewActive={overviewActive}
               showOverview={openOverview}
+              taskTab={room ? workPanel?.task : undefined}
+              taskActive={room && workPanel?.selected === 'task'}
+              showTask={openTaskTab}
+              closeTask={closeTaskTab}
+              session={owner.sessionId}
               showFiles={chooseFiles}
               workRevision={chat.workRevision + chat.fileRevision}
               close={closeFiles}

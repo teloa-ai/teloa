@@ -104,8 +104,9 @@
     "artifacts/ArtifactPanel.tsx",
     "conversation/agent-team/ExecutionTeamEntry.tsx",
     "conversation/agent-team/TeamAction.tsx",
-    { "sourceOnly": "conversation/inspection/SidebarRightTabBody.tsx" },
-    { "sourceOnly": "conversation/inspection/SidebarRightTabTitle.tsx" }
+    "conversation/inspection/SidebarRightTabBody.tsx",
+    "conversation/inspection/SidebarRightTabTitle.tsx",
+    "conversation/inspection/TaskInspection.tsx"
   ],
   "C04": [
     "conversation/BindingStatus.tsx",
@@ -435,8 +436,8 @@
     "employee-computer/EmployeeComputerPage.tsx",
     "employee-computer/EmployeeComputerPreview.tsx",
     { "sourceOnly": "conversation/inspection/SessionBrowserStopNotice.tsx" },
-    { "sourceOnly": "conversation/inspection/SidebarRightTabBody.tsx" },
-    { "sourceOnly": "conversation/inspection/SidebarRightTabTitle.tsx" },
+    "conversation/inspection/SidebarRightTabBody.tsx",
+    "conversation/inspection/SidebarRightTabTitle.tsx",
     { "sourceOnly": "conversation/trajectory/TrajectoryView.tsx" },
     { "sourceOnly": "conversation/trajectory/TrajectoryTimeline.tsx" }
   ]

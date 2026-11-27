@@ -14,3 +14,9 @@ export interface ConversationOverviewReport extends Pick<
   taskId: string
   direct: boolean
 }
+
+export interface ConversationTaskInspection {
+  conversationId: string
+  task: TaskDirectoryRow
+  edition: Pick<ReportHeader, 'id' | 'version'> | null
+}

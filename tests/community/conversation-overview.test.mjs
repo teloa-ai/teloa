@@ -5,6 +5,8 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+import { recordSource, publishRecords } from './business-fixture.mjs'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 
 const overview = (conversation, section) =>
@@ -29,6 +31,48 @@ test(
       })
     const first = await assign('检查正式交付'),
       second = await assign('等待后续交办')
+    const taskPanePath = overview(chat.id, 'tasks/' + first.taskId)
+    const selection = await f.json('GET', taskPanePath)
+    assert.equal(selection.conversationId, chat.id)
+    assert.deepEqual(
+      [selection.task.id, selection.task.teamId, selection.task.title],
+      [first.taskId, staff.team.id, '检查正式交付'],
+    )
+    assert.equal((await f.api('GET', overview(outsider.id, 'tasks/' + first.taskId))).status, 404)
+    assert.equal(
+      (await f.api('GET', taskPanePath + '?asEmployee=' + staff.employee.id)).status,
+      403,
+    )
+    assert.equal(selection.edition, null)
+    const feed = await recordSource(f.json, staff.team, '合成工作来源')
+    const [fact] = await publishRecords(f.ctx, f.json, staff.team, feed, [
+      {
+        externalId: 'sample-42',
+        fields: { title: '合成样品', severity: 'low', status: 'open' },
+      },
+    ])
+    async function pin(title) {
+      const content = title + '的合成摘录'
+      const saved = await f.json(
+        'POST',
+        '/api/teams/' +
+          staff.team.id +
+          '/records/' +
+          fact.recordId +
+          '/versions/' +
+          fact.recordVersionId +
+          '/evidence',
+        {
+          requestId: randomUUID(),
+          title,
+          digest: sha256(content),
+          content: { kind: 'excerpt', text: content },
+        },
+      )
+      return { id: saved.id, recordVersionId: fact.recordVersionId, digest: saved.digest }
+    }
+    const cited = await pin('报告引用的依据')
+    await pin('记录中另存的依据')
     const task = await f.json('GET', '/api/work/tasks/' + first.taskId)
     const deliveries = '/api/teams/' + staff.team.id + '/assignments/' + first.taskId + '/delivery'
     const command = (v) =>
@@ -93,7 +137,7 @@ test(
         basis: { briefId: task.briefId },
         title: '核对报告',
         body: '第二版验收的正文',
-        evidence: [],
+        evidence: [cited],
         gaps: [],
       },
     })
@@ -167,6 +211,68 @@ test(
     await pane.locator('[data-work-task="' + second.taskId + '"]').waitFor()
     await pane.locator('summary').filter({ hasText: '已结束' }).click()
     await pane.locator('[data-work-task="' + first.taskId + '"]').waitFor()
+    const opener = pane
+      .locator('[data-work-task="' + first.taskId + '"]')
+      .getByRole('button')
+      .first()
+    const taskTab = page.getByRole('tab', { name: '检查正式交付', exact: true })
+    const taskPanel = page.locator('[data-conversation-task-tab="' + first.taskId + '"]')
+    await opener.focus()
+    await opener.press('Enter')
+    await taskPanel.getByRole('heading', { name: '检查正式交付', exact: true }).waitFor()
+    assert.equal(
+      await taskTab.evaluate((element) => element === element.ownerDocument.activeElement),
+      true,
+    )
+    assert.equal(new URL(page.url()).hash, '#conversation=' + chat.id)
+    await taskPanel
+      .getByRole('navigation')
+      .getByRole('button', { name: '依据', exact: true })
+      .click()
+    await taskPanel.getByRole('heading', { name: '报告引用的依据' }).waitFor()
+    assert.match(await taskPanel.innerText(), new RegExp(cited.digest))
+    assert.doesNotMatch(await taskPanel.innerText(), /记录中另存的依据/)
+    const downloadEvidence = page.waitForEvent('download')
+    await taskPanel.getByRole('link').click()
+    const evidenceBytes = await readFile(await (await downloadEvidence).path())
+    assert.equal(evidenceBytes.toString('utf8'), '报告引用的依据的合成摘录')
+    assert.equal(sha256(evidenceBytes), cited.digest)
+    assert.deepEqual((await f.json('GET', taskPanePath)).edition, { id: two.reportId, version: 2 })
+    const closeTask = taskTab.locator('..').getByRole('button')
+    await closeTask.focus()
+    await closeTask.press('Enter')
+    await taskPanel.waitFor({ state: 'detached' })
+    assert.equal(
+      await opener.evaluate((element) => element === element.ownerDocument.activeElement),
+      true,
+    )
+    // A valid page from another conversation cannot supply the selected tab's title or actions.
+    await page.route(
+      (url) => url.pathname === taskPanePath,
+      async (route) => {
+        const real = await route.fetch()
+        const value = await real.json()
+        await route.fulfill({ response: real, json: { ...value, conversationId: outsider.id } })
+      },
+      { times: 1 },
+    )
+    await opener.click()
+    await taskPanel.getByRole('alert').waitFor()
+    assert.equal(await taskTab.count(), 0)
+    assert.equal(await taskPanel.getByRole('heading').count(), 0)
+    await taskPanel.getByRole('button', { name: '重试' }).click()
+    await taskTab.waitFor()
+    await page.getByRole('tab', { name: '工作概览', exact: true }).click()
+    await pane
+      .locator('[data-work-task="' + second.taskId + '"]')
+      .getByRole('button')
+      .first()
+      .click()
+    const secondPanel = page.locator('[data-conversation-task-tab="' + second.taskId + '"]')
+    await secondPanel.getByRole('heading', { name: '等待后续交办', exact: true }).waitFor()
+    assert.equal(await secondPanel.getByRole('button', { name: '依据', exact: true }).count(), 0)
+    assert.equal(await taskTab.count(), 0)
+    await page.getByRole('tab', { name: '工作概览', exact: true }).click()
     const current = pane.locator('[data-teloa-artifact-row]').filter({ hasText: 'v2' })
     await current.getByRole('button').first().click()
     const reader = page.locator('[data-artifact-reader]')

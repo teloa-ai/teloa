@@ -3,10 +3,13 @@ import { z } from 'zod'
 import type {
   ConversationOverviewReport,
   ConversationOverviewTask,
+  ConversationTaskInspection,
+  TaskDirectoryRow,
   WorkDirectoryPage,
 } from '@teloa/protocol'
 import { requireConversation } from '../conversations/index.ts'
 import { HttpError } from '../http/index.ts'
+import { exposedDirectoryItem, tasks } from './queries.ts'
 
 const pageQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(40),
@@ -41,6 +44,40 @@ const sections = {
 }
 
 export function mountConversationOverview(ctx: Context) {
+  ctx.http.route(
+    ctx,
+    'GET',
+    '/conversations/:id/overview/tasks/:task',
+    async ({ request, params, url }) => {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      const conversationId = params.id!
+      return ctx.database.transaction(async (client) => {
+        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+        await requireConversation(client, owner, conversationId)
+        const { rows } = await client.query<{
+          item: TaskDirectoryRow
+          edition: ConversationTaskInspection['edition']
+        }>(
+          visibleTasks +
+            ' SELECT ' +
+            exposedDirectoryItem('item') +
+            ", (SELECT jsonb_build_object('id',r.id,'version',r.version) FROM work_report_versions r WHERE r.task_id=t.id ORDER BY r.version DESC LIMIT 1) AS edition" +
+            ' FROM (' +
+            tasks +
+            ') item JOIN visible_tasks t ON t.id=item.id' +
+            ' WHERE item.id::text=$4 AND item.workspace=$2 AND item.owner=$3',
+          [conversationId, owner.workspace.id, owner.userId, params.task],
+        )
+        if (!rows[0]) throw new HttpError(404, 'work_item_not_found')
+        return {
+          conversationId,
+          task: rows[0].item,
+          edition: rows[0].edition,
+        } satisfies ConversationTaskInspection
+      })
+    },
+  )
   for (const [section, selection] of Object.entries(sections)) {
     ctx.http.route(
       ctx,

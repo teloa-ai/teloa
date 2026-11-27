@@ -13,7 +13,7 @@ import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { waitingWorkQuotas } from '../work-quotas/index.ts'
-import { plans, tasks } from './queries.ts'
+import { exposedDirectoryItem, plans, tasks } from './queries.ts'
 import { mountTeamDirectory } from './team-directory.ts'
 import { mountEmployeeActivity } from './employee-activity.ts'
 import { mountConversationPlans } from './conversation-plans.ts'
@@ -42,8 +42,6 @@ function decode(cursor: string | undefined, key: string) {
   }
   throw new HttpError(400, 'invalid_work_directory_cursor')
 }
-const exposed = (alias: string) =>
-  'to_jsonb(' + alias + ")-ARRAY['rank','workspace','owner','total'] AS item"
 const relation = (kind: Kind) => '(' + (kind === 'tasks' ? tasks : plans) + ') AS item'
 async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: WorkDirectoryQuery) {
   const { cursor, limit, ...filters } = input
@@ -79,7 +77,7 @@ async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: Wor
        SELECT * FROM visible WHERE $8::int IS NULL OR rank>$8 OR (rank=$8 AND ("updatedAt"<$9 OR ("updatedAt"=$9 AND id>$10)))
        ORDER BY rank,"updatedAt" DESC,id LIMIT $11)
      SELECT ` +
-      exposed('page') +
+      exposedDirectoryItem('page') +
       `,page.id,page.rank,page."updatedAt",counts.total
        FROM (SELECT count(*)::int AS total FROM visible) counts LEFT JOIN page ON true
        ORDER BY page.rank,page."updatedAt" DESC,page.id`,
@@ -206,7 +204,7 @@ export const workDirectoryPlugin = {
         const owner = await ctx.identity.require(request)
         const result = await ctx.database.pool.query<Row>(
           'SELECT ' +
-            exposed('item') +
+            exposedDirectoryItem('item') +
             ' FROM ' +
             relation(kind) +
             ' WHERE workspace=$1 AND owner=$2 AND id::text=$3',
