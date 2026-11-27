@@ -72,7 +72,8 @@ export async function openApplicationMcp(
     try {
       await ports.authorize(scope, operation, check)
     } catch (error) {
-      if (!check.aborted) stop.abort()
+      // An individual grant can expire while this employee's session and other tools remain usable.
+      await current(check)
       throw error
     }
     check.throwIfAborted()
@@ -98,8 +99,10 @@ export async function openApplicationMcp(
         !message.params ||
         message.params.name !== active.operation.name ||
         sha256(canonicalJson(message.params.arguments)) !== active.operation.inputDigest
-      )
+      ) {
+        stop.abort()
         throw unavailable()
+      }
       await authorize(active.operation, active.signal)
     },
   )

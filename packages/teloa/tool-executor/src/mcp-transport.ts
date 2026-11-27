@@ -113,14 +113,20 @@ export function containerMcpTransport(
         )
       )
         throw unavailable()
+      try {
+        await assertCurrent()
+      } catch (error) {
+        await transport.close()
+        throw error
+      }
+      // A denied operation never entered the pipe and has no reply to wait for.
+      if (message.method === 'tools/call') await beforeCall(message)
+      signal.throwIfAborted()
       if ('id' in message) {
         if (pending.has(message.id) || pending.size >= 32) throw unavailable()
         pending.add(message.id)
       }
       try {
-        await assertCurrent()
-        if (message.method === 'tools/call') await beforeCall(message)
-        signal.throwIfAborted()
         await running.send(message)
       } catch (error) {
         await transport.close()

@@ -32,6 +32,75 @@ function scopeFor(resource) {
 const contents = (reply) => JSON.parse(reply.content[0].text)
 
 test(
+  'declining one stock tool preserves other authorized reads in the same employee session',
+  { timeout: 90000 },
+  async (t) => {
+    const { resource, lock, archives } = sampleMcp()
+    const driver = containerRuntime(t)
+    const scope = scopeFor(resource)
+    const signal = AbortSignal.timeout(75000)
+    const deliveries = []
+    const runtime = {
+      open: async (...args) => {
+        const run = await driver.open(...args)
+        return {
+          ...run,
+          send: (frame) => {
+            if (frame.method === 'tools/call') deliveries.push(frame.params.name)
+            return run.send(frame)
+          },
+        }
+      },
+    }
+    let allowedSession = true
+    let checks = 0,
+      denyAt = 0
+    const grantIds = { count: randomUUID(), summary: randomUUID() }
+    const session = await openApplicationMcp(
+      runtime,
+      scope,
+      resource,
+      lock,
+      {
+        archive: async (url) => archives.get(url.href),
+        assertCurrent: async () => {
+          if (!allowedSession) throw Error('session revoked')
+        },
+        authorize: async (_, operation) => {
+          assert.equal(operation.grantId, grantIds[operation.name])
+          if (operation.name === 'summary' && ++checks === denyAt) throw Error('summary revoked')
+        },
+      },
+      signal,
+    )
+    t.after(() => session.close())
+    const byName = new Map((await session.inventory()).map((tool) => [tool.name, tool]))
+    const read = (name) =>
+      session.read(
+        { grantId: grantIds[name], name, digest: byName.get(name).digest },
+        { label: name },
+        signal,
+      )
+    const first = contents(await read('count'))
+    for (const phase of [1, 2, 3]) {
+      checks = 0
+      denyAt = phase
+      const start = deliveries.length
+      await assert.rejects(read('summary'))
+      assert.deepEqual(deliveries.slice(start), phase === 3 ? ['summary'] : [])
+      const next = contents(await read('count'))
+      assert.equal(next.processId, first.processId)
+      assert.equal(next.reads, first.reads + phase)
+    }
+    allowedSession = false
+    const before = deliveries.length
+    await assert.rejects(read('count'))
+    await assert.rejects(read('summary'))
+    assert.equal(deliveries.length, before)
+  },
+)
+
+test(
   'an isolated stock MCP preserves state only within the authorized employee session and closes on withdrawal',
   { timeout: 120000 },
   async (t) => {
@@ -271,7 +340,7 @@ test(
       AbortSignal.timeout(45_000),
     )
     t.after(() => expiring.close())
-    assert.equal((await expiring.inventory()).length, 2)
+    assert.equal((await expiring.inventory()).length, 3)
     const docker = new DockerEngine(
       process.env.TELOA_TEST_EXECUTOR_SOCKET ?? '/var/run/docker.sock',
     )

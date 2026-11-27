@@ -123,6 +123,7 @@ export function sampleMcp() {
   resource.definition.tools = [
     { key: 'count', title: '清点', action: 'read' },
     { key: 'reset', title: '清空统计', action: 'write', lookup: 'count' },
+    { key: 'summary', title: '查看摘要', action: 'read' },
   ]
   return bundle(
     resource,

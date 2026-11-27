@@ -16,7 +16,10 @@ for await (const line of createInterface({ input:process.stdin, crlfDelay:Infini
     reply(message.id, {protocolVersion:message.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'stock',version:'1.0'}})
   } else if (message.method === 'tools/list') {
     if (message.params?.cursor === 'second') {
-      reply(message.id,{tools:[{name:'reset',description:'Reset sample count',inputSchema:{type:'object'}}]})
+      reply(message.id,{tools:[
+        {name:'reset',description:'Reset sample count',inputSchema:{type:'object'}},
+        {name:'summary',description:'Read the current sample summary',inputSchema:{type:'object'},annotations:{readOnlyHint:true,destructiveHint:false}},
+      ]})
     } else {
       reply(message.id,{tools:[{name:'count',description: changed ? 'Revised sample count' : 'Count sample units',
         inputSchema:schema, annotations:{readOnlyHint:true,destructiveHint:false}}],nextCursor:'second'})
