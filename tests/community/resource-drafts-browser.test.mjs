@@ -281,14 +281,12 @@ test(
     const history = other.getByRole('button', { name: '草稿版本', exact: true })
     try {
       assert.equal(await answer.received, 200)
-      await history.scrollIntoViewIfNeeded()
-      const bounds = await history.boundingBox()
-      await other.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+      await history.hover()
       await other.mouse.down()
       answer.release()
       await other.getByText('助手的建议稿', { exact: true }).waitFor()
       await other.mouse.up()
-      assert.equal(await history.getAttribute('aria-expanded'), 'true')
+      await other.getByRole('button', { name: '草稿版本', exact: true, expanded: true }).waitFor()
     } finally {
       answer.release()
     }
