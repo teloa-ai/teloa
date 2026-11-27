@@ -211,34 +211,45 @@ async function readInProductLanguages(browser, storageState, url, conversationPa
     try {
       const page = await context.newPage()
       page.setDefaultTimeout(10000)
-      const [history] = await Promise.all([
-        page.waitForResponse((r) => {
-          const address = new URL(r.url())
-          return (
-            address.pathname === conversationPath + '/messages' &&
-            address.searchParams.get('after') === '0'
-          )
-        }),
-        page.goto(url),
-      ])
+      let history, receipt
+      page.on('response', (response) => {
+        const address = new URL(response.url())
+        if (
+          address.pathname === conversationPath + '/messages' &&
+          address.searchParams.get('after') === '0'
+        )
+          history ??= response
+        if (address.pathname === conversationPath + '/executions/' + executionId + '/team')
+          receipt ??= response
+      })
+      await page.goto(url, { waitUntil: 'domcontentloaded' })
+      const historicalAction = page.getByRole('button', { name: title, exact: true })
+      const row = page.locator('[data-message-id]').filter({
+        has: page.getByText('样本核对已记录。', { exact: true }),
+      })
+      await row.waitFor({ timeout: 30000 })
+      assert.ok(
+        history,
+        'the historical reply must come from the platform message list in ' + locale,
+      )
       assert.equal(history.status(), 200, locale)
       const reply = (await history.json()).messages.find(
         (message) => message.executionId === executionId && message.role === 'assistant',
       )
       assert.ok(reply?.hasExecutionTeam, locale)
-      await page.locator('[data-message-id="' + reply.id + '"]').waitFor({ timeout: 30000 })
-      const [receipt] = await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            new URL(r.url()).pathname === conversationPath + '/executions/' + executionId + '/team',
-        ),
-        page.getByRole('button', { name: title, exact: true }).click(),
-      ])
-      assert.equal(receipt.status(), 200, locale)
-      assert.equal((await receipt.json()).executionId, executionId, locale)
+      assert.equal(await row.getAttribute('data-message-id'), reply.id, locale)
+      assert.equal(
+        receipt,
+        undefined,
+        'opening a conversation must not request the historical checklist',
+      )
+      await historicalAction.click()
       const panel = page.getByRole('dialog', { name: title, exact: true })
       await panel.getByRole('heading', { name: tasks }).waitFor()
       await panel.getByText('核对两份公开样本', { exact: true }).waitFor()
+      assert.ok(receipt, 'the opened checklist must have a platform receipt in ' + locale)
+      assert.equal(receipt.status(), 200, locale)
+      assert.equal((await receipt.json()).executionId, executionId, locale)
       assert.ok(await panel.getByRole('button', { name: /样本校对员/ }).isDisabled(), locale)
       await panel.getByRole('button', { name: back, exact: true }).press('Enter')
       await panel.waitFor({ state: 'hidden' })
