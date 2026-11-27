@@ -41,7 +41,10 @@ function leadership(fields: ProjectFields, members: ProjectMember[], previous?: 
 }
 async function setMembers(client: PoolClient, id: string, ids: string[]) {
   await client.query(
-    'DELETE FROM project_members WHERE project_id=$1 AND NOT(employee_id=ANY($2::uuid[]))',
+    `WITH removed AS (
+      DELETE FROM project_members WHERE project_id=$1 AND NOT(employee_id=ANY($2::uuid[]))
+      RETURNING project_id,employee_id
+    ) INSERT INTO project_removed_members SELECT project_id,employee_id FROM removed ON CONFLICT DO NOTHING`,
     [id, ids],
   )
   await client.query(

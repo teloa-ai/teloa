@@ -166,6 +166,7 @@
   ],
   "T02": [
     "projects/ProjectsPage.tsx",
+    "projects/ProjectEmployees.tsx",
     "projects/ProjectBackgroundPanel.tsx",
     "projects/ProjectPersonalPreferences.tsx",
     "projects/ProjectRules.tsx",

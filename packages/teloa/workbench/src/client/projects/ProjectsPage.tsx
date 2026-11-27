@@ -1,4 +1,4 @@
-import { EmployeeChatButton } from '../conversation/EmployeeChatButton.tsx'
+import { ProjectEmployees } from './ProjectEmployees.tsx'
 import { ProjectConversations } from './ProjectConversations.tsx'
 import { useState } from 'react'
 import clsx from 'clsx'
@@ -200,21 +200,14 @@ export default function ProjectsPage({
                     {project.dueDate}
                   </p>
                 )}
-                <h2>{t('collaboration.form.tab.members')}</h2>
-                <ul>
-                  {project.members.map((m) => (
-                    <li key={m.id}>
-                      {m.teamName} · {m.name}{' '}
-                      <EmployeeChatButton
-                        session={owner.sessionId}
-                        team={m.teamId}
-                        employee={m.id}
-                        name={m.name}
-                        project={project.id}
-                      />
-                    </li>
-                  ))}
-                </ul>
+                <ProjectEmployees
+                  key={scope + ':' + project.id}
+                  project={project}
+                  scope={scope}
+                  session={owner.sessionId}
+                  revision={revision}
+                  refresh={refresh}
+                />
                 <ProjectMaterials
                   key={'materials:' + project.id}
                   project={project}

@@ -15,7 +15,7 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import { projectTaskProgress } from '../work-directory/index.ts'
 
 export const projectColumns = `p.id,p.title,p.goal,p.scope,p.acceptance,p.due_date::text AS "dueDate",p.state,p.leader_id AS "leaderId",p.needs_leader AS "needsLeader",p.revision,p.created_at AS "createdAt",p.updated_at AS "updatedAt"`
-const memberColumns = `e.id,e.name,e.status,t.id AS "teamId",t.name AS "teamName",(t.archived_at IS NOT NULL) AS "teamArchived",
+export const memberColumns = `e.id,e.name,e.status,t.id AS "teamId",t.name AS "teamName",(t.archived_at IS NOT NULL) AS "teamArchived",
   (e.status='active' AND e.retirement_request IS NULL AND t.archived_at IS NULL) AS "canReceiveWork"`
 export async function candidates(
   client: PoolClient,

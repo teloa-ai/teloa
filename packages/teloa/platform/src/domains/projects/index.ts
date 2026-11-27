@@ -14,6 +14,7 @@ import { registerProjectMaterials } from './materials.ts'
 import { ProjectAssignments } from './tasks.ts'
 import { memberInstructions, registerProjectBackground } from './background.ts'
 import { registerProjectRules } from './rules.ts'
+import { mountProjectRoster } from './roster.ts'
 declare module 'cordis' {
   interface Context {
     projectAssignments: ProjectAssignments
@@ -23,6 +24,7 @@ declare module 'cordis' {
 export const projectsPlugin = {
   inject: ['database', 'http', 'identity', 'teams', 'teamAccess', 'assignments', 'materials'],
   apply(ctx: Context) {
+    mountProjectRoster(ctx)
     const assignments = new ProjectAssignments(ctx)
     ctx.set('projectAssignments', assignments)
     ctx.set('projectMemberInstructions', memberInstructions)

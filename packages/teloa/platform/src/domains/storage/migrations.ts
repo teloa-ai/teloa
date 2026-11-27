@@ -1193,6 +1193,10 @@ const migrations = [
       WHERE obs.item->>'name'=g.tool AND obs.item->>'digest'=g.mcp_tool_digest
         AND EXISTS(SELECT 1 FROM jsonb_array_elements(edition.definition#>'{definition,tools}') d(item)
           WHERE d.item->>'key'=g.tool AND d.item->>'action'='read');`,
+  `CREATE TABLE project_removed_members (
+    project_id uuid NOT NULL REFERENCES projects, employee_id uuid NOT NULL REFERENCES team_employees,
+    PRIMARY KEY(project_id,employee_id)
+  );`,
 ]
 
 export const businessSchemaVersion = migrations.length

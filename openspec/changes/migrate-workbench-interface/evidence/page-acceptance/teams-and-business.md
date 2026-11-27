@@ -14,6 +14,8 @@
 
 T02 从项目详情打开[本人偏好](../project-context-memory.md#从项目里管理本人的偏好)后可返回原项目。T07 恢复确认中的[接单条件预览](../team-resume-preview.md)可在检查后打开原资源，或返回配置历史。
 
+T02 的[项目成员面板](../project-member-roster.md)覆盖搜索、多选、移出、重新加入和修改回执。
+
 ## 业务
 
 - [B01 业务台账](../../../../../docs/architecture/entrypoints/workbench-migration/business.md#b01)。来源和团队分别约束可读记录，按固定版本打开证据，明确撤回后仍可回查历史。 [手工录入、重试与两页并发更正](../../../integrate-community-backend/verification/local-business-records.md) · [台账和历史版本](../first-delivery-pages.md) · [另一团队的定义和范围](../../../../../tests/community/business-data.test.mjs) · [从员工录入的记录追到原任务](../../../integrate-community-backend/verification/employee-record-entry.md) · [审阅员工的本地台账更正](../record-change-review.md) · [单选、多选与团队选项](../record-choices.md) · [关联选择与固定版本](../record-references.md) · [从台账把原版记录带到草稿](../record-conversation-input.md) · [原桌面](../skeleton-screens/original-record-choices-desktop.png) · [新桌面](../skeleton-screens/current-record-choices-desktop.png) · [原窄屏](../skeleton-screens/original-record-choices-narrow.png) · [新窄屏](../skeleton-screens/current-record-choices-narrow.png)

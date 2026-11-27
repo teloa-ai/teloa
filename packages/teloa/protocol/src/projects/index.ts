@@ -85,6 +85,10 @@ export interface ProjectMember extends GroupParticipant {
   teamArchived: boolean
   canReceiveWork: boolean
 }
+export interface ProjectRosterMember extends ProjectMember {
+  membership: 'current' | 'removed'
+  canRejoin: boolean
+}
 export interface ProjectSummary {
   id: string
   title: string

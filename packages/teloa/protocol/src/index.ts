@@ -369,6 +369,7 @@ export {
   type ProjectDirectoryQuery,
   type ProjectState,
   type ProjectMember,
+  type ProjectRosterMember,
   type ProjectSummary,
   type ProjectDetail,
   type ProjectDirectory,
