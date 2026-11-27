@@ -60,7 +60,7 @@ function useToolRange(
   return {
     groups,
     current: read.current,
-    failed: read.failed || (read.current && groups === null),
+    failed: read.failed || groups === null,
     retry: () => retry((value) => value + 1),
   }
 }

@@ -142,8 +142,20 @@ test(
     const retry = detail(one).getByRole('button', { name: '重试', exact: true })
     await retry.waitFor()
     const failedChecks = checks
+    const checking = f.holdSuccessfulResponses('GET', url(one))
     offline = false
-    await retry.click()
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await t.waitFor(() => assert.ok(checking.count() > 0), { timeout: 15000 })
+      assert.ok(
+        await retry.isVisible(),
+        'the failed read stays actionable while refreshing this run',
+      )
+      await retry.click()
+      await t.waitFor(() => assert.ok(checking.count() >= 2), { timeout: 15000 })
+    } finally {
+      checking.release()
+    }
     const old = detail(one).locator('[data-run-input="' + original.messageId + '"]')
     await old.getByText(first.goal, { exact: true }).waitFor()
     assert.equal(await old.getByText(first.criteria, { exact: true }).isVisible(), false)
@@ -151,8 +163,14 @@ test(
     await old.getByText(first.title, { exact: true }).waitFor()
     assert.match(await old.innerText(), /查对两个编号/)
     assert.ok(checks > failedChecks)
+    await page.route(f.base + url(two), (route) => route.fulfill({ json: original }))
     await toggle(two).click()
     assert.equal(await old.count(), 0)
+    const retryCurrent = detail(two).getByRole('button', { name: '重试', exact: true })
+    await retryCurrent.waitFor()
+    assert.equal(await detail(two).locator('[data-run-input]').count(), 0)
+    await page.unroute(f.base + url(two))
+    await retryCurrent.click()
     assert.equal(await settings(two).evaluate((s) => s.parentElement.open), false)
     await settings(two).press('Space')
     const current = detail(two).locator('[data-run-input="' + second.messageId + '"]')

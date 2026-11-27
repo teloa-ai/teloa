@@ -5,7 +5,7 @@ import { useI18n } from '../i18n/provider.tsx'
 export function useBusinessRead<T>(
   path: string | null,
   revision = 0,
-  keepSamePath = false,
+  keepSamePath: boolean | 'error' = false,
   schema?: ZodType<T>,
 ) {
   const selection = useMemo(() => ({ path }), [path])
@@ -51,7 +51,10 @@ export function useBusinessRead<T>(
     return () => controller.abort()
   }, [selection, revision, schema])
   // Returning to a previously selected object requires a fresh read, even if the intervening read never finished.
-  return last?.selection === selection && (last.revision === revision || keepSamePath)
+  return last?.selection === selection &&
+    (last.revision === revision ||
+      keepSamePath === true ||
+      (keepSamePath === 'error' && last.error))
     ? last
     : { data: undefined, error: undefined, failure: undefined }
 }

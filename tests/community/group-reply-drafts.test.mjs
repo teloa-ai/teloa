@@ -271,6 +271,7 @@ test(
     await reader.getByRole('combobox', { name: '查看范围' }).selectOption(f.team.employees[0].id)
     await reader.locator('[data-group-message="' + f.source.id + '"]').waitFor()
     assert.equal(await reader.getByRole('button', { name: '起草回复', exact: true }).count(), 0)
+    await owner.bringToFront()
     await enter()
     await drawer
       .getByRole('textbox', { name: '回复正文', exact: true })
@@ -297,7 +298,18 @@ test(
     await drawer.getByRole('button', { name: '关闭并保留输入', exact: true }).click()
     await owner.setViewportSize({ width: 1366, height: 870 })
     assert.equal((await f.json('GET', f.list)).drafts.length, 0)
-    await owner.reload()
+    const [ownerHistory] = await Promise.all([
+      owner.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          url.pathname === f.root + '/messages' &&
+          !url.searchParams.has('asEmployee') &&
+          response.ok()
+        )
+      }),
+      owner.reload({ waitUntil: 'domcontentloaded' }),
+    ])
+    assert.ok((await ownerHistory.json()).messages.some((message) => message.id === f.source.id))
     await enter()
     assert.equal(
       await drawer.getByRole('textbox', { name: '回复正文', exact: true }).inputValue(),

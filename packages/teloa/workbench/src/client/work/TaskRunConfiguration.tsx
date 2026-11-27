@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { taskRunConfiguration } from '@teloa/protocol'
 import { useBusinessRead } from '../business/read.tsx'
 import { FileTypeIcon } from '../conversation/primitives/FileTypeIcon.tsx'
@@ -18,10 +18,14 @@ export function TaskRunConfiguration({
   const [expanded, setExpanded] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const path = '/api/work/tasks/' + task + '/executions/' + execution + '/configuration'
-  const read = useBusinessRead(path, revision + attempt, false, taskRunConfiguration)
-  const record = read.data?.executionId === execution ? read.data : undefined
+  const schema = useMemo(
+    () => taskRunConfiguration.refine((record) => record.executionId === execution),
+    [execution],
+  )
+  const read = useBusinessRead(path, revision + attempt, 'error', schema)
+  const record = read.data
   if (!record) {
-    if (!read.error && !read.data) return <p role="status">{t('taskExecution.flow.loading')}</p>
+    if (!read.error) return <p role="status">{t('taskExecution.flow.loading')}</p>
     return (
       <div role="alert">
         {t('business.records.readError')}{' '}

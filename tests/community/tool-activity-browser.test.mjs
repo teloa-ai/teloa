@@ -139,8 +139,22 @@ test(
     const error = page.locator('[data-tool-activity-error]')
     await error.waitFor()
     assert.equal(await page.locator('[data-chat-group-key]').count(), 0)
+    const receiptUrl = new URL(wrongResponse.url())
+    const checking = f.holdSuccessfulResponses('GET', receiptUrl.pathname + receiptUrl.search)
     wrong = false
-    await error.getByRole('button', { name: '重试' }).click()
+    try {
+      await page.evaluate(() => globalThis.document.dispatchEvent(new Event('visibilitychange')))
+      await t.waitFor(() => assert.ok(checking.count() > 0), { timeout: 16000 })
+      const retry = error.getByRole('button', { name: '重试' })
+      assert.ok(
+        await retry.isVisible(),
+        'unverified calls remain hidden with a retry while the next read is pending',
+      )
+      await retry.click()
+      await t.waitFor(() => assert.ok(checking.count() >= 2), { timeout: 16000 })
+    } finally {
+      checking.release()
+    }
     await group(1).getByRole('button', { name: '已写入文件', exact: true }).waitFor()
     await group(2).getByRole('button', { name: '已调用工具', exact: true }).click()
     await group(2).locator('[data-tool-call="3"]').getByText('失败', { exact: true }).waitFor()
