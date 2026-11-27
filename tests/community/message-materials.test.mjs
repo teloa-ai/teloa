@@ -223,13 +223,29 @@ test(
     assert.equal(items.length, 1)
     const target = new URL(await openSaved.getAttribute('href'), f.base)
     assert.equal(target.hash, '#materials?id=' + items[0].id + '&version=1')
+    async function checkFitsViewport(locator, width, height) {
+      await page.setViewportSize({ width, height })
+      await page.waitForFunction(
+        (size) => globalThis.innerWidth === size.width && globalThis.innerHeight === size.height,
+        { width, height },
+      )
+      const bounds = await locator.evaluate((element) => {
+        const { left, right } = element.getBoundingClientRect()
+        return { left, right, viewport: element.ownerDocument.defaultView.innerWidth }
+      })
+      assert.ok(
+        bounds.viewport === width &&
+          bounds.left >= 0 &&
+          bounds.right > bounds.left &&
+          bounds.right <= width,
+        `Expected selection or receipt inside ${width} × ${height}, measured ${JSON.stringify(bounds)}`,
+      )
+    }
     for (const [width, height, label] of [
       [1366, 900, 'desktop'],
       [390, 844, 'narrow'],
     ]) {
-      await page.setViewportSize({ width, height })
-      const box = await receipt.boundingBox()
-      assert.ok(box && box.x >= 0 && box.x + box.width <= width)
+      await checkFitsViewport(receipt, width, height)
       assert.equal((await openSaved.boundingBox()).height, 32)
       if (process.env.TELOA_UI_EVIDENCE) {
         await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
@@ -251,9 +267,7 @@ test(
       [1366, 900, 'desktop'],
       [390, 844, 'narrow'],
     ]) {
-      await page.setViewportSize({ width, height })
-      const rect = await reader.locator('mark').boundingBox()
-      assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= width)
+      await checkFitsViewport(reader.locator('mark'), width, height)
       assert.ok(
         await page.evaluate(
           () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
