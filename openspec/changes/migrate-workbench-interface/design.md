@@ -111,3 +111,7 @@
 ### 提交前的自动审稿
 
 2026-11-26，复核原代码时确认，「复核后交付」来自员工交报告前的一次额外模型调用，由宿主按编辑计划生成正文。已请项目负责人决定首版是否支持团队显式开启这一步。建议保留原卡，沿用员工提交、本人按版本验收的已定流程。定稿后另建关联复核任务仍按 C5 办理。[原卡及浏览器验收](evidence/reviewed-delivery-card.md) · [定稿后的复核](../../../docs/architecture/modules/c5-tasks-and-handoffs.md)
+
+### 从任务详情准备对话草稿
+
+2026-11-26，核对基准 `61192a3b` 的 `ObjectConversations.tsx` 和 `WorkbenchFrame.tsx`。本人可以从任务详情选一段可写的普通对话，按任务版本准备草稿，再决定是否发送。新版将员工单聊、私人助手和任务内部执行分开。已请项目负责人决定草稿是否也可交给有读权的同团队员工。建议保留本人助手与这些员工两个去向，发送时重新核对所选内容的读权。原任务继续按自己的状态办理。[原注册位置](../../../docs/architecture/entrypoints/workbench-migration/host-registrations/work-cards.md) · [对话与任务归属](../../../docs/architecture/core/b0-domain-contract.md)
