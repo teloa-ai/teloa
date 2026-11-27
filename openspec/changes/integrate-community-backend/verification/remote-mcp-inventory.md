@@ -1,5 +1,13 @@
 # R07 远程 MCP 工具清单与员工授权
 
+## 仅平台能连接团队 Node 时首次核对
+
+2026-11-27，在没有已存清单的正式团队，把合成仪表的地址和发现凭据绑定到团队应用，仅登记 Node 自身的监听地址。此前同一用例在「支持核对」处得到 `false`。改动后，平台从原 Node 取得工具 `manual.read` 的定义，逐字核对了 1,260,000 字节的说明。以相同请求号再提交，仍返回原检查号，仪表只收到一次清单读取。第二次核对让仪表在第二页中断，平台保留了首次核对的工具摘要和时间，两次检查中的业务工具调用均为零。此用例首次通过用时 9.5 秒。[监听环境用例](../../../../tests/community/remote-mcp-inventory.test.mjs)
+
+进一步记录了平台实际读取的五个分块。在传输过程中，无签名的读取收到 403 且正文为空。平台确认收到后原路径返回 404。远程动作、本地受管 MCP 的两种连接方向、两种 OAuth 应用连接及远程清单四份测试串行共 7/7 通过，用时 3 分 53 秒。[原应用核对与连接变更](../../../../tests/community/remote-mcp-actions.test.mjs) · [受管 MCP](../../../../tests/community/executor/paired-local-mcp-catalog.test.mjs) · [团队应用 OAuth](../../../../tests/community/application-oauth-work.test.mjs)
+
+## 两个团队的清单与员工授权
+
 2026-11-23，以两个正式团队、独立 PostgreSQL、配对的 Teloa Node、一个本机合成仪表服务和 390 像素宽的 Firefox 核对。使用实际的 MCP 初始化和分页请求。工作台沿用原连接详情的工具列表、状态、按钮和样式。可从市场分类、搜索和团队资源找到具体团队的连接。[使用步骤](../../../../docs/teams/team-preparation.md#核对远程-mcp-应用的工具) · [M04 原页面清单](../../../../docs/architecture/entrypoints/workbench-migration/market.md#m04)
 
 | 操作                                                       | 实际结果                                                                                                                             |

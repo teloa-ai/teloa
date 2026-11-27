@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   actionAccessPath,
+  mcpCheckPath,
   canonicalJson,
   checkRequestProof,
   contentDigest,
@@ -16,6 +17,7 @@ import {
   type ControlFrame,
   type ActionAccessRequest,
   type OperationInputRequest,
+  type McpCheckInputRequest,
   type PrivateInputRequest,
   type PrivateInputResource,
   type Pairing,
@@ -26,7 +28,9 @@ import { requestNodeInput } from './scoped-request.ts'
 class InputConnectionClosed extends Error {}
 type Recipient = PrivateInputRequest['recipient']
 type RequestFields =
-  Omit<PrivateInputRequest, 'ticket' | 'proof'> | Omit<OperationInputRequest, 'ticket' | 'proof'>
+  | Omit<PrivateInputRequest, 'ticket' | 'proof'>
+  | Omit<OperationInputRequest, 'ticket' | 'proof'>
+  | Omit<McpCheckInputRequest, 'ticket' | 'proof'>
 type Claim = {
   assignedWork: boolean
   command: string
@@ -134,6 +138,15 @@ export class NodePrivateInputs {
         recipient: input.publicKey,
       },
       caller,
+    )
+  }
+  readMcpCheck(id: string, recipient: Recipient, signal: AbortSignal) {
+    return this.exchange(
+      id,
+      mcpCheckPath(id, 'input'),
+      canonicalJson(recipient),
+      { type: 'mcpCheckInputRequest', checkId: id, recipient },
+      signal,
     )
   }
   private exchange(

@@ -83,6 +83,10 @@
 
 已核对过清单的远程 MCP 应用还须协商 `remote-mcp-action-v1`。改变连接方向后，员工按原账号和授权使用固定的写入、查询工具。回执未确认时只向原连接查询，查询权与后续写入权分别核对。[原工具与回执实测](../../../../openspec/changes/integrate-community-backend/verification/remote-mcp-actions.md#换成监听连接后核对原操作)
 
+### 监听团队 Node 核对远程工具清单
+
+平台主动连入时，双方可协商 `listener-mcp-inventory-v1`。本人在团队应用里点「测试连接」，平台把检查号发给配对的 Node。Node 通过该连接领取加密的应用地址及发现账号配置，只向团队绑定的服务读取工具清单。它在控制连接上提交检查号、大小、摘要和签名。平台从原 Node 分块读取清单，再核对本次检查、当前团队绑定、完整摘要和工具定义。平台确认收妥、原连接断开或检查到期时，Node 释放临时文件。未取全的清单保留上次完整结果。[两种连接方向的清单验收](../../../../openspec/changes/integrate-community-backend/verification/remote-mcp-inventory.md#仅平台能连接团队-node-时首次核对)
+
 ## 控制消息大小与文件交付（NODE-D15）
 
 首版每条 Teloa JSON 控制消息上限为 **64 KiB（65,536 字节）**，包括消息头字段和载荷。平台和 Node 无论作客户端还是服务端，从第一条消息起都显式设置 `ws` 的 `maxPayload`，发送前按序列化后的 UTF-8 字节数检查。接收端限制整条消息，涵盖分帧重组和启用压缩时的解压结果。超限用关闭码 `1009` 拒绝，保留上次已确认的执行序号。重新连接后按原执行核对。[ws 8.21.3 文档](https://raw.githubusercontent.com/websockets/ws/8.21.3/doc/ws.md) · [WebSocket 关闭码](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4.1)

@@ -12,11 +12,26 @@ import { collectionInput } from './collection.ts'
 import { bindingSchema } from './binding.ts'
 
 export const mcpDiscoveryCapability = 'remote-mcp-inventory-v1'
+export const listenerMcpInventoryCapability = 'listener-mcp-inventory-v1'
 export const mcpActionCapability = 'remote-mcp-action-v1'
 const fixedTool = mcpObservedTool.pick({ name: true, digest: true })
 export const mcpActionPair = z.strictObject({ write: fixedTool, lookup: fixedTool })
 export type McpActionPair = z.infer<typeof mcpActionPair>
 export const maxMcpInventoryBytes = 4 * 1024 * 1024
+export const mcpCheckPath = (id: string, step: 'input' | 'result') =>
+  '/node/mcp-checks/' + id + '/' + step
+export const mcpInventoryReady = z.strictObject({
+  type: z.literal('mcpInventoryReady'),
+  id: z.uuid(),
+  bytes: z.int().positive().max(maxMcpInventoryBytes),
+  digest: z.string().regex(/^[a-f0-9]{64}$/u),
+  proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/u),
+})
+export type McpInventoryReady = z.infer<typeof mcpInventoryReady>
+export const mcpInventoryReceived = z.strictObject({
+  type: z.literal('mcpInventoryReceived'),
+  id: z.uuid(),
+})
 export const mcpDiscoveryNotice = z.strictObject({ type: z.literal('discoverMcp'), id: z.uuid() })
 export type McpDiscoveryNotice = z.infer<typeof mcpDiscoveryNotice>
 export const mcpDiscoveryInput = collectionInput

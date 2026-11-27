@@ -111,6 +111,7 @@ import { teamApplicationDriver } from './work-action.ts'
 import {
   collectionCapability,
   mcpDiscoveryCapability,
+  listenerMcpInventoryCapability,
   mcpActionCapability,
 } from '@teloa/protocol/node'
 import { backgroundRequest } from '@teloa/protocol'
@@ -190,7 +191,7 @@ export class TeloaNode {
   ) {
     this.pairing = pairingSchema.parse(pairing)
     this.collector = new NodeCollector(journal.key, this.pairing)
-    this.mcpDiscovery = new NodeMcpDiscovery(journal.key, this.pairing)
+    this.mcpDiscovery = new NodeMcpDiscovery(journal.key, this.pairing, (frame) => this.send(frame))
     if (publicIdentity(journal.key) !== pairing.nodeKey)
       throw new ControlError('pairing_for_different_node')
     this.journal = journal
@@ -333,13 +334,15 @@ export class TeloaNode {
           : []),
         ...(this.operationDriver ? [operationCapability] : []),
         ...((fileOrigin || acceptsHttp) && this.pairing.binding.teamId
-          ? [fileOrigin ? teamActionCapability : listenerApplicationCapability, mcpActionCapability]
-          : []),
-        ...(fileOrigin && this.pairing.binding.teamId
-          ? [collectionCapability, mcpDiscoveryCapability]
+          ? [
+              fileOrigin ? teamActionCapability : listenerApplicationCapability,
+              mcpActionCapability,
+              fileOrigin ? mcpDiscoveryCapability : listenerMcpInventoryCapability,
+            ]
           : []),
         ...(fileOrigin && this.pairing.binding.teamId
           ? [
+              collectionCapability,
               teamWorkCapability,
               employeeDialogueCapability,
               stopTeamWorkCapability,
@@ -410,7 +413,11 @@ export class TeloaNode {
       this.transfers.attach(fileOrigin, reverseFiles)
       this.collector.attach(fileOrigin)
       this.mcpDiscovery.attach(
-        challenge.capabilities.includes(mcpDiscoveryCapability) ? fileOrigin : undefined,
+        challenge.capabilities.includes(listenerMcpInventoryCapability)
+          ? this.privateInputs
+          : challenge.capabilities.includes(mcpDiscoveryCapability)
+            ? fileOrigin
+            : undefined,
       )
       if (challenge.capabilities.includes(questionCapability)) this.questionSockets.add(socket)
       if (
@@ -629,6 +636,7 @@ export class TeloaNode {
         .catch(() => socket.close(1011, 'directory_response_failed'))
     } else if (frame.type === 'collectSource') this.collector.receive(frame)
     else if (frame.type === 'discoverMcp') this.mcpDiscovery.receive(frame.id)
+    else if (frame.type === 'mcpInventoryReceived') this.mcpDiscovery.received(frame.id)
     else if (frame.type === 'fileGrant') {
       this.transfers.receive(frame)
     } else if (frame.type === 'privateInputUnavailable') {
@@ -953,6 +961,9 @@ export class TeloaNode {
       })
     this.conversationTails.set(input.conversationId, next)
     void next.catch(() => this.active?.close(1011, 'node_journal_unavailable'))
+  }
+  serveInventoryPart(id: string, part: number, req: IncomingMessage, res: ServerResponse) {
+    return this.mcpDiscovery.serve(id, part, req, res)
   }
   receivePrivateInput(ticket: string, req: IncomingMessage, res: ServerResponse) {
     return this.privateInputs.receive(ticket, req, res)

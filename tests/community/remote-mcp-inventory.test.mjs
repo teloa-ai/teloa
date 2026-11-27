@@ -11,7 +11,7 @@ import {
   requestProof,
   sha256,
 } from '../../packages/teloa/protocol/lib/node/index.js'
-import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { NodeJournal, TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
@@ -70,6 +70,10 @@ async function instrumentService(t, secret) {
       return
     }
     listPages++
+    if (edition === 'large') {
+      json({ tools: [{ ...tool('manual.read'), description: 'index '.repeat(210000) }] })
+      return
+    }
     if (edition === 'oversize') {
       const second = !!rpc.params?.cursor
       json({
@@ -126,6 +130,150 @@ async function instrumentService(t, secret) {
   }
 }
 
+async function instrumentPackage() {
+  const manifest = JSON.parse(
+    await readFile('team-packages/teams/teloa/security-operations/1.0.0/team.json', 'utf8'),
+  )
+  const item = {
+    source: 'readings',
+    key: 'instrument',
+    version: '1.0.0',
+    kind: 'application',
+    title: '远程仪表',
+    description: '合成读数',
+    dependencies: [],
+    definition: {
+      transport: 'mcp',
+      mcpTransport: 'streamable-http',
+      authentication: 'bearer',
+      tools: [],
+    },
+  }
+  manifest.resources.push(item)
+  return { kind: 'file', document: JSON.stringify(manifest) }
+}
+
+test(
+  'a listening team can verify a new remote MCP inventory through its existing pairing',
+  { timeout: 65000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    const secret = 'synthetic-instrument-' + randomUUID()
+    const instrument = await instrumentService(t, secret)
+    const team = await recordTeam(f.json, '只监听的表计', await instrumentPackage())
+    const application = team.resources.find((r) => r.resource.key === 'instrument').id
+    const root = '/api/teams/' + team.id
+    const view = root + '/applications/' + application + '/mcp-tools'
+    const journal = new NodeJournal(':memory:')
+    const owner = await activateTeamEmployee(f.json, team, f.endpoint, journal.key)
+    await owner.peer.stop()
+    const node = new TeloaNode(journal, owner.pairing, async () => {
+      throw Error('inventory discovery must not start an agent')
+    })
+    const parts = []
+    const firstRead = Promise.withResolvers(),
+      release = Promise.withResolvers()
+    const serve = node.serveInventoryPart.bind(node)
+    node.serveInventoryPart = async (id, part, request, response) => {
+      if (request.headers['x-teloa-proof']) {
+        parts.push({ id, part })
+        if (parts.length === 1) {
+          firstRead.resolve(request.url)
+          await release.promise
+        }
+      }
+      return serve(id, part, request, response)
+    }
+    const ready = Promise.withResolvers()
+    const listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
+      onReady: ready.resolve,
+    })
+    f.closePeers(async () => {
+      release.resolve()
+      await node.stop()
+      await listener.close()
+      journal.close()
+    })
+    await f.json('PUT', '/api/nodes/' + owner.pairing.binding.nodeId + '/connection', {
+      endpoint: listener.endpoint.href,
+    })
+    await ready.promise
+    assert.equal((await f.json('GET', view)).supported, true)
+    const credential = await f.json('POST', '/api/credentials', {
+      name: '仪表清单',
+      teamId: team.id,
+      value: secret,
+    })
+    const connection = await f.json('POST', '/api/accounts', {
+      kind: 'connection',
+      teamId: team.id,
+      name: '仪表',
+      settings: { url: instrument.url, secret: { mode: 'platform', credentialId: credential.id } },
+    })
+    await f.json('PUT', root + '/resources/' + application + '/bindings', {
+      type: 'connection',
+      reference: connection.id,
+    })
+    async function verify(state) {
+      const request = { requestId: randomUUID() }
+      const { id } = await f.json('POST', view + '/checks', request)
+      const result = await until(
+        () => f.json('GET', view),
+        (r) => r.lastCheck?.id === id && r.lastCheck.state === state,
+        'paired instrument inventory',
+      )
+      assert.equal((await f.json('POST', view + '/checks', request)).id, id)
+      return result
+    }
+    instrument.set('large')
+    const verifying = verify('complete')
+    const origin = new URL(listener.endpoint)
+    origin.protocol = 'http:'
+    let partUrl
+    try {
+      const path = await Promise.race([
+        firstRead.promise,
+        verifying.then(() => {
+          throw Error('missing catalog transfer')
+        }),
+      ])
+      partUrl = new URL(path, origin)
+      const unsigned = await fetch(partUrl)
+      assert.equal(unsigned.status, 403)
+      assert.equal(await unsigned.text(), '')
+    } finally {
+      release.resolve()
+    }
+    const received = await verifying
+    await until(
+      async () => {
+        const response = await fetch(partUrl)
+        await response.body?.cancel()
+        return response.status
+      },
+      (status) => status === 404,
+      'the acknowledged inventory is no longer served',
+    )
+    assert.equal(received.tools.length, 1)
+    assert.equal(received.tools[0].name, 'manual.read')
+    assert.equal(received.tools[0].definition.description, 'index '.repeat(210000))
+    assert.deepEqual(
+      parts.filter((p) => p.id === received.lastCheck.id).map((p) => p.part),
+      [0, 1, 2, 3, 4],
+    )
+    assert.equal(instrument.counts().listPages, 1)
+    instrument.set('partial')
+    const partial = await verify('failed')
+    assert.ok(partial.lastCheck.reason)
+    assert.equal(partial.verifiedAt, received.verifiedAt)
+    assert.deepEqual(
+      partial.tools.map((item) => item.digest),
+      received.tools.map((item) => item.digest),
+    )
+    assert.equal(instrument.counts().toolCalls, 0)
+  },
+)
+
 test(
   'the paired team Node discovers paginated MCP tools and preserves or revokes only the affected grants',
   { timeout: 95000 },
@@ -133,26 +281,7 @@ test(
     const f = await protocolFixture(t, { pairAssistant: false }),
       secret = 'synthetic-instrument-' + randomUUID()
     const instrument = await instrumentService(t, secret)
-    const manifest = JSON.parse(
-      await readFile('team-packages/teams/teloa/security-operations/1.0.0/team.json', 'utf8'),
-    )
-    const item = {
-      source: 'readings',
-      key: 'instrument',
-      version: '1.0.0',
-      kind: 'application',
-      title: '远程仪表',
-      description: '合成读数',
-      dependencies: [],
-      definition: {
-        transport: 'mcp',
-        mcpTransport: 'streamable-http',
-        authentication: 'bearer',
-        tools: [],
-      },
-    }
-    manifest.resources.push(item)
-    const source = { kind: 'file', document: JSON.stringify(manifest) }
+    const source = await instrumentPackage()
     const a = await recordTeam(f.json, '表计甲', source),
       b = await recordTeam(f.json, '表计乙', source)
     const app = a.resources.find((r) => r.resource.key === 'instrument').id,

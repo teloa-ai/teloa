@@ -37,7 +37,9 @@ export async function listenForPlatform(
     const catalog = catalogPartsPattern.exec(req.url ?? '')
     if (catalog) {
       void Promise.resolve(
-        node.localMcpCatalogs.serve(catalog[1]!, catalog[2]!, Number(catalog[3]), req, res),
+        catalog[2] === 'inventory'
+          ? node.serveInventoryPart(catalog[1]!, Number(catalog[3]), req, res)
+          : node.localMcpCatalogs.serve(catalog[1]!, catalog[2]!, Number(catalog[3]), req, res),
       ).catch(() => res.destroy())
       return
     }

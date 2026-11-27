@@ -435,11 +435,6 @@ test(
         ['/original', lookup],
       ],
     )
-    await json('PUT', edge, { endpoint: null })
-    await node.stop()
-    await listener.close()
-    listener = undefined
-    await connect()
     await bind(app, 'connection', other.id)
     await grant(await verify(), lookup)
     assert.equal(

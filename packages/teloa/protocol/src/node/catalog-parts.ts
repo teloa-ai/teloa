@@ -3,15 +3,21 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { filePartBytes } from '../file-limits.ts'
 import { applicationBundleMaxBytes } from './application-bundle.ts'
 import { catalogResultLimit } from './local-mcp-catalog.ts'
+import { maxMcpInventoryBytes } from './mcp.ts'
 import { checkRequestProof, contentDigest, requestProof, sha256 } from './files.ts'
 import { readPartBytes } from './file-parts.ts'
 
-type Kind = 'input' | 'result'
+type Kind = 'input' | 'result' | 'inventory'
 type Descriptor = { bytes: number; digest: string }
+const byteLimits = {
+  input: applicationBundleMaxBytes,
+  result: catalogResultLimit,
+  inventory: maxMcpInventoryBytes,
+}
 const invalid = () => Error('invalid_catalog_file_part')
 export const catalogPartsRoute = '/node/catalog-parts/:id/:kind/:part'
 export const catalogPartsPattern =
-  /^\/node\/catalog-parts\/([a-f0-9-]{36})\/(input|result)\/(0|[1-9][0-9]?)$/
+  /^\/node\/catalog-parts\/([a-f0-9-]{36})\/(input|result|inventory)\/(0|[1-9][0-9]?)$/
 const digestHeader = /^sha-256=:([A-Za-z0-9+/]{43}=):$/
 
 /** A temporary file belongs to one signed check and has one sender. Only the paired dialer makes HTTP requests. */
@@ -42,7 +48,7 @@ export class CatalogParts {
     if (
       !Number.isInteger(bytes) ||
       bytes <= 0 ||
-      bytes > (kind === 'input' ? applicationBundleMaxBytes : catalogResultLimit) ||
+      bytes > byteLimits[kind] ||
       !/^[a-f0-9]{64}$/.test(digest)
     )
       throw invalid()

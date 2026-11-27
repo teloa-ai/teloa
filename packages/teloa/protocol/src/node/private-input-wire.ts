@@ -35,6 +35,13 @@ export const operationInputRequest = privateInputRequest.omit({ resource: true }
   mode: actionAccessRequest.shape.mode,
 })
 export type OperationInputRequest = z.infer<typeof operationInputRequest>
+export const mcpCheckInputRequest = privateInputRequest
+  .omit({ resource: true, executionId: true })
+  .extend({
+    type: z.literal('mcpCheckInputRequest'),
+    checkId: z.uuid(),
+  })
+export type McpCheckInputRequest = z.infer<typeof mcpCheckInputRequest>
 export const privateInputUnavailable = z.strictObject({
   type: z.literal('privateInputUnavailable'),
   ticket: z.uuid(),

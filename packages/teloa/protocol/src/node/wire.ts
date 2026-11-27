@@ -1,5 +1,6 @@
 import { employeeLocalMcpProtocolVersion } from './local-mcp-employee.ts'
 import {
+  mcpCheckInputRequest,
   operationInputRequest,
   privateInputRequest,
   privateInputUnavailable,
@@ -46,7 +47,7 @@ import {
   terminalQuoteResult,
 } from './terminals.ts'
 import { collectionNotice } from './collection.ts'
-import { mcpDiscoveryNotice } from './mcp.ts'
+import { mcpDiscoveryNotice, mcpInventoryReady, mcpInventoryReceived } from './mcp.ts'
 import {
   catalogStart,
   catalogProgress,
@@ -336,6 +337,8 @@ const controlFrame = z.union([
   z.strictObject({ type: z.literal('stopAssignedWork'), executionId: id }),
   collectionNotice,
   mcpDiscoveryNotice,
+  mcpInventoryReady,
+  mcpInventoryReceived,
   catalogStart,
   catalogProgress,
   catalogTransfer,
@@ -347,6 +350,7 @@ const controlFrame = z.union([
   reversePartResult,
   privateInputRequest,
   operationInputRequest,
+  mcpCheckInputRequest,
   privateInputUnavailable,
   skillAuthorityQuery,
   skillAuthorityResponse,

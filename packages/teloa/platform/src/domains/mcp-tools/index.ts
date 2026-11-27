@@ -1,5 +1,4 @@
 import type { KeyObject } from 'node:crypto'
-import type { IncomingMessage } from 'node:http'
 import type { Context } from 'cordis'
 import { z } from 'zod'
 import {
@@ -8,10 +7,12 @@ import {
   mcpDiscoveryInput,
   mcpDiscoveryResult,
   maxMcpInventoryBytes,
+  mcpCheckPath,
   requestProof,
   scopedPublicKey,
   sealScopedInput,
   sha256,
+  type Binding,
 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import {
@@ -33,18 +34,27 @@ export { mcpCredentialSource } from './store.ts'
 
 async function fromNode(
   ctx: Context,
-  signingKey: KeyObject | undefined,
-  request: IncomingMessage,
+  signingKey: KeyObject,
   id: string,
   step: 'input' | 'result',
+  raw: unknown,
+  proof: string,
+  binding?: Binding,
 ) {
-  const path = '/node/mcp-checks/' + id + '/' + step,
-    proof = request.headers['x-teloa-proof']
-  if (!signingKey || typeof proof !== 'string') throw new HttpError(403, 'mcp_proof_required')
-  const raw = await jsonBody(request, step === 'result' ? maxMcpInventoryBytes : 4096)
+  const path = mcpCheckPath(id, step)
   const digest = sha256(canonicalJson(raw))
   const response = await ctx.database.transaction(async (c) => {
     const job = await checkIdentity(c, id)
+    if (
+      binding &&
+      (binding.platformId !== job.platform_id ||
+        binding.nodeId !== job.node_id ||
+        binding.teamId !== job.team_id ||
+        binding.userId !== job.owner_id ||
+        binding.workspaceId !== job.workspace_id ||
+        binding.environmentId !== job.environment_id)
+    )
+      throw new HttpError(403, 'mcp_probe_rejected')
     if (!checkRequestProof(job.public_key, id, 'POST', path, digest, proof))
       throw new HttpError(403, 'mcp_probe_rejected')
     const { owner, target, latest } = await currentCheck(c, job)
@@ -136,6 +146,19 @@ export const mcpToolsPlugin = {
   },
   apply(ctx: Context, options: { key?: KeyObject }) {
     mountMcpConnection(ctx)
+    const key = options.key
+    if (key)
+      ctx.nodes?.registerInventoryCheck(
+        ctx,
+        async (id, recipient, proof, binding) => {
+          const envelope = await fromNode(ctx, key, id, 'input', recipient, proof, binding)
+          if (!('sealed' in envelope)) throw new HttpError(409, 'mcp_probe_rejected')
+          return envelope
+        },
+        async (id, result, proof, binding) => {
+          await fromNode(ctx, key, id, 'result', result, proof, binding)
+        },
+      )
     const path = '/api/teams/:team/applications/:app/mcp-tools'
     ctx.http.route(ctx, 'GET', '/api/mcp-applications', async ({ request, url }) => {
       const owner = await requireMcpOwner(ctx, request, url)
@@ -170,8 +193,11 @@ export const mcpToolsPlugin = {
       return startCheck(ctx, owner, params.team!, params.app!, input.data.requestId)
     })
     for (const step of ['input', 'result'] as const)
-      ctx.http.route(ctx, 'POST', '/node/mcp-checks/:id/' + step, ({ request, params }) =>
-        fromNode(ctx, options.key, request, params.id!, step),
-      )
+      ctx.http.route(ctx, 'POST', mcpCheckPath(':id', step), async ({ request, params }) => {
+        const proof = request.headers['x-teloa-proof']
+        if (!key || typeof proof !== 'string') throw new HttpError(403, 'mcp_proof_required')
+        const raw = await jsonBody(request, step === 'result' ? maxMcpInventoryBytes : 4096)
+        return fromNode(ctx, key, params.id!, step, raw, proof)
+      })
   },
 }

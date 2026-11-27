@@ -198,8 +198,8 @@ export async function startCheck(
 }
 export async function checkIdentity(c: PoolClient, id: string) {
   const job = (
-    await c.query<Check & { public_key: string }>(
-      `SELECT j.*,n.public_key FROM team_mcp_checks j JOIN node_bindings n ON n.node_id=j.node_id AND n.team_id=j.team_id
+    await c.query<Check & { public_key: string; environment_id: string; platform_id: string }>(
+      `SELECT j.*,n.public_key,n.environment_id,n.platform_id FROM team_mcp_checks j JOIN node_bindings n ON n.node_id=j.node_id AND n.team_id=j.team_id
     AND n.workspace_id=j.workspace_id AND n.owner_id=j.owner_id AND n.revoked_at IS NULL WHERE j.id::text=$1 FOR SHARE OF n`,
       [id],
     )

@@ -11,6 +11,7 @@ import {
   requestProof,
   sha256,
   type Binding,
+  type McpCheckInputRequest,
   type OperationInputRequest,
   type PrivateInputRequest,
   type PrivateInputResource,
@@ -18,7 +19,7 @@ import {
 import type { PersonalInputs } from '../executions/index.ts'
 import { HttpError } from '../http/index.ts'
 
-export type AssignedInput = (
+export type SignedInputReader = (
   id: string,
   recipient: PrivateInputRequest['recipient'],
   proof: string,
@@ -28,7 +29,12 @@ export type OperationInput = (
   request: OperationInputRequest,
   binding: Binding,
 ) => Promise<{ sealed: string; proof: string }>
-export type InputResource = PrivateInputResource | 'application-operation'
+type InputRequest = PrivateInputRequest | OperationInputRequest | McpCheckInputRequest
+export type InputResource = PrivateInputResource | 'application-operation' | 'mcp-inventory'
+function resourceFor(req: InputRequest): InputResource {
+  if (req.type === 'mcpCheckInputRequest') return 'mcp-inventory'
+  return req.type === 'operationInputRequest' ? 'application-operation' : req.resource
+}
 
 type Target = {
   binding: Binding
@@ -40,14 +46,15 @@ type Target = {
 
 /** Deliver only a resource for which this authenticated command may obtain an encrypted response. */
 export class PrivateInputDeliveries {
-  private work: AssignedInput | undefined
+  private work: SignedInputReader | undefined
+  private inventory: SignedInputReader | undefined
   private operation: OperationInput | undefined
   private readonly targets = new WeakMap<WebSocket, Target>()
   constructor(
     private readonly inputs: PersonalInputs,
     private readonly key: KeyObject,
   ) {}
-  registerWork(ctx: Context, read: AssignedInput) {
+  registerWork(ctx: Context, read: SignedInputReader) {
     this.work = read
     ctx.on('dispose', () => {
       if (this.work === read) this.work = undefined
@@ -55,6 +62,15 @@ export class PrivateInputDeliveries {
   }
   get offersWork() {
     return Boolean(this.work)
+  }
+  registerInventory(ctx: Context, read: SignedInputReader) {
+    this.inventory = read
+    ctx.on('dispose', () => {
+      if (this.inventory === read) this.inventory = undefined
+    })
+  }
+  get offersInventory() {
+    return Boolean(this.inventory)
   }
   registerOperation(ctx: Context, read: OperationInput) {
     this.operation = read
@@ -79,16 +95,18 @@ export class PrivateInputDeliveries {
     this.targets.get(socket)?.closed.abort()
     this.targets.delete(socket)
   }
-  private issue(req: PrivateInputRequest | OperationInputRequest, binding: Binding) {
+  private issue(req: InputRequest, binding: Binding) {
+    if (req.type === 'mcpCheckInputRequest')
+      return this.inventory?.(req.checkId, req.recipient, req.proof, binding)
     if (req.type === 'operationInputRequest') return this.operation?.(req, binding)
     if (req.resource === 'assigned-work') {
       return this.work?.(req.executionId, req.recipient, req.proof, binding)
     }
     return this.inputs.read(req.executionId, req.resource, req.recipient, req.proof, binding)
   }
-  async receive(socket: WebSocket, req: PrivateInputRequest | OperationInputRequest) {
+  async receive(socket: WebSocket, req: InputRequest) {
     const target = this.targets.get(socket)
-    const resource = req.type === 'operationInputRequest' ? 'application-operation' : req.resource
+    const resource = resourceFor(req)
     if (!target || !target.allowed.has(resource))
       throw new ControlError('private_input_not_negotiated')
     const unavailable = (deferred = false) => {
