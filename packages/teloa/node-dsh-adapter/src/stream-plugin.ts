@@ -4,6 +4,7 @@ import { registerEmployeeScripts } from './employee-script-tools.ts'
 import { registerEmployeeCli } from './employee-cli-tools.ts'
 import { registerMaterialTools } from './material-tools.ts'
 import { registerSkillTool } from './skill-tool.ts'
+import { capabilityToolName, registerPrivateCapabilities } from './capability-tool.ts'
 import { observeModelAttempts } from './model-attempts.ts'
 import { observeExecutionTeam } from './execution-team.ts'
 import { observeToolActivity } from './tool-activity.ts'
@@ -20,6 +21,7 @@ export function apply(
   config: {
     allowedTools: string[]
     creatorMode?: boolean
+    inspectPrivateCapabilities?: boolean
     questionOnly?: boolean
     modelAttempts?: boolean
     reportWorkingFiles?: boolean
@@ -38,6 +40,7 @@ export function apply(
   if (config.questionOnly) {
     if (
       config.recordEntry ||
+      config.inspectPrivateCapabilities ||
       config.employeeScripts ||
       config.employeeCli ||
       config.recordChanges ||
@@ -86,6 +89,7 @@ export function apply(
     if (config.employeeCli) registerEmployeeCli(ctx)
     if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
     if (config.readSkills) registerSkillTool(ctx)
+    if (config.inspectPrivateCapabilities) registerPrivateCapabilities(ctx)
   }
   const output = createWriteStream('', { fd: 3, autoClose: false })
   if (config.reportToolActivity && !config.questionOnly)
@@ -136,7 +140,10 @@ export function apply(
   })
   ctx.on('agent/created', ({ agent }) => {
     const granted = agent.session.header.parentSession
-      ? config.allowedTools.filter((name) => name !== helperTool && !name.startsWith('team_task_'))
+      ? config.allowedTools.filter(
+          (name) =>
+            name !== helperTool && name !== capabilityToolName && !name.startsWith('team_task_'),
+        )
       : config.allowedTools
     agent.ctx.tools.restrict({ allow: granted })
     if (config.creatorMode || config.reportExecutionTeam) {

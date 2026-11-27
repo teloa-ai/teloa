@@ -1051,7 +1051,10 @@ export class TeloaNode {
       ...(model ? { model } : {}),
       ...(!command.questionOnly ? { sources } : {}),
       ...(!command.questionOnly && !this.pairing.binding.teamId && command.place
-        ? { environmentTools: ['read-files', 'edit-files', 'shell'] as const }
+        ? {
+            environmentTools: ['read-files', 'edit-files', 'shell'] as const,
+            inspectPrivateCapabilities: true as const,
+          }
         : {}),
     }
   }

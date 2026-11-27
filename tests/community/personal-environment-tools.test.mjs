@@ -23,6 +23,12 @@ test(
       project = join(directory, 'project'),
       scratch = join(directory, 'scratch')
     await mkdir(project, { recursive: true })
+    const projectSkill = join(project, '.agents', 'skills', 'sample-inspection')
+    await mkdir(projectSkill, { recursive: true })
+    await writeFile(
+      join(projectSkill, 'SKILL.md'),
+      '---\nname: sample-inspection\ndescription: Read the synthetic stock card.\n---\nPrivate fixture instruction body.\n',
+    )
     await mkdir(scratch)
     await writeFile(join(project, 'marker.txt'), 'temporary-project-marker')
     const ticket = randomUUID(),
@@ -53,6 +59,7 @@ test(
           command: `node -e "if (process.env.TELOA_TEAM_MODEL_KEY || process.env.DEEPSEEK_API_KEY) process.exit(7); console.log('scoped-shell',process.cwd())"`,
         },
       },
+      { tool: 'teloa_capabilities', args: {} },
     ]
     let sideCalls = 0
     const provider = createServer(async (req, res) => {
@@ -179,6 +186,7 @@ test(
         ['edit', 'succeeded'],
         ['edit', 'failed'],
         [shell, 'succeeded'],
+        ['teloa_capabilities', 'succeeded'],
       ],
     )
     const metadata = JSON.stringify(receipts)
@@ -211,10 +219,19 @@ test(
     assert.match(observed[0], /temporary-project-marker/)
     assert.match(observed[2], /temporary report/)
     assert.match(observed[4], /missing-file\.txt|not found|ENOENT|does not exist/i)
-    assert.ok(
-      observed.at(-1).includes('scoped-shell') && observed.at(-1).includes(project),
-      observed.at(-1),
+    assert.ok(observed[5].includes('scoped-shell') && observed[5].includes(project), observed[5])
+    const catalog = JSON.parse(JSON.parse(observed[6]))
+    assert.deepEqual(
+      catalog.skills.find((skill) => skill.name === 'sample-inspection'),
+      {
+        name: 'sample-inspection',
+        description: 'Read the synthetic stock card.',
+      },
     )
+    assert.ok(Array.isArray(catalog.connections))
+    assert.ok(Number.isFinite(Date.parse(catalog.observedAt)))
+    assert.ok(!JSON.stringify(catalog).includes(project))
+    assert.ok(!JSON.stringify(catalog).includes('Private fixture instruction body.'))
     assert.equal(await readFile(join(scratch, 'report.txt'), 'utf8'), 'checked report')
     const repeat = await json('POST', path + '/messages', input)
     assert.equal(repeat.executionId, run.executionId)

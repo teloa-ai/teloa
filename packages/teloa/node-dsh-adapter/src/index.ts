@@ -9,6 +9,7 @@ import { connectRecordEntry, recordEntryToolNames } from './record-entry-tools.t
 import { connectEmployeeScripts, employeeScriptToolNames } from './employee-script-tools.ts'
 import { connectEmployeeCli, employeeCliToolNames } from './employee-cli-tools.ts'
 import { connectSkillTool, skillToolName } from './skill-tool.ts'
+import { capabilityToolName } from './capability-tool.ts'
 import { createInterface } from 'node:readline'
 import { createRequire } from 'node:module'
 import type { Readable } from 'node:stream'
@@ -87,6 +88,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       'materials' in turn ||
       'readSkill' in turn ||
       'environmentTools' in turn ||
+      'inspectPrivateCapabilities' in turn ||
       'onProducedFile' in turn ||
       'onExecutionTeam' in turn ||
       'onToolActivity' in turn ||
@@ -248,12 +250,16 @@ async function runDshTurn(
               config: {
                 ...(question ? { questionOnly: true } : {}),
                 ...(creator ? { creatorMode: true } : {}),
+                ...(turn.inspectPrivateCapabilities && !question
+                  ? { inspectPrivateCapabilities: true }
+                  : {}),
                 allowedTools: [
                   ...(options.allowedTools ?? []),
                   ...(turn.onExecutionTeam && !question && !creator
                     ? [...checklistTools, helperTool]
                     : []),
                   ...nativeTools,
+                  ...(turn.inspectPrivateCapabilities && !question ? [capabilityToolName] : []),
                   ...(creator ? ['cordis_inspect_list', 'cordis_inspect_query', 'skill'] : []),
                   ...(scopedFileReads ? ['read', 'read_image'] : []),
                   ...(turn.recordChanges ? recordChangeToolNames : []),

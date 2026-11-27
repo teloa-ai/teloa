@@ -3,6 +3,7 @@ export interface ChatTurn {
   workspace?: string
   /** Product mode established for a private assistant conversation when it opens. */
   assistantMode?: 'creator'
+  inspectPrivateCapabilities?: true
   environmentTools?: readonly ('read-files' | 'edit-files' | 'shell')[]
   backoff?: import('../models/index.ts').ModelBackoff
   onModelAttempt?: (attempt: import('./model-attempts.ts').ModelAttempt) => void
@@ -57,6 +58,7 @@ export type QuestionTurn = Omit<
   ChatTurn,
   | 'workspace'
   | 'assistantMode'
+  | 'inspectPrivateCapabilities'
   | 'environmentTools'
   | 'nativeSessionId'
   | 'materials'
