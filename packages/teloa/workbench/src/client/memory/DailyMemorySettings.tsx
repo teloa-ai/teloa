@@ -11,6 +11,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import css from '../AutoDreamSettingsPage.module.css'
 
 const path = '/api/memory-extractions/daily'
+const receiptSchema = dailyMemorySettings.pick({ revision: true })
 type Draft = Settings & { requestId: string }
 
 export function DailyMemorySettings({
@@ -62,8 +63,22 @@ export function DailyMemorySettings({
   async function save() {
     if (!draft || busy || (conflict && feedback !== 'failed')) return
     const { requestId, ...selection } = draft
-    function accept(receipt: Pick<Settings, 'revision'>) {
-      setConfirmed({ ...selection, revision: receipt.revision })
+    function accept(receipt: unknown) {
+      const { revision } = receiptSchema.parse(receipt)
+      const changedFromBase =
+        current?.revision === selection.revision &&
+        (current.enabled !== selection.enabled ||
+          current.localTime !== selection.localTime ||
+          current.timezone !== selection.timezone ||
+          current.conversations.length !== chosen.size ||
+          current.conversations.some((row) => !chosen.has(row.id)))
+      // The platform keeps the same revision when the owner saves unchanged settings.
+      if (
+        revision !== selection.revision + 1 &&
+        (revision !== selection.revision || changedFromBase)
+      )
+        throw new Error('invalid_daily_memory_receipt')
+      setConfirmed({ ...selection, revision })
       setDraft(undefined)
       setFeedback('saved')
     }

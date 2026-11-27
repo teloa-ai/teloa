@@ -236,5 +236,37 @@ test(
       'newer consent from the other device',
     )
     assert.equal(await selected.isChecked(), true)
+
+    const submissions = [],
+      lookups = []
+    const settingsUrl = origin + path
+    await second.page.route(settingsUrl, (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      submissions.push(route.request().postDataJSON())
+      return submissions.length === 1
+        ? route.fulfill({ json: { revision: 4000 } })
+        : route.continue()
+    })
+    await second.page.route(settingsUrl + '/changes/*', (route) => {
+      lookups.push(new URL(route.request().url()).pathname.split('/').at(-1))
+      return route.fulfill({ json: { revision: 4 } })
+    })
+    const save = second.pane.getByRole('button', { name: /保存/ })
+    await secondEnabled.check()
+    await save.click()
+    const result = second.pane.getByText(/已保存|保存结果待核对/)
+    await result.waitFor()
+    assert.match(await result.textContent(), /保存结果待核对/)
+    assert.deepEqual(lookups, [submissions[0].requestId])
+    assert.equal((await f.json('GET', path)).enabled, false)
+    await save.click()
+    await second.pane.getByRole('status').filter({ hasText: /保存/ }).waitFor()
+    assert.deepEqual(submissions[1], submissions[0])
+    assert.equal((await f.json('GET', path)).revision, 5)
+    await secondEnabled.uncheck()
+    await secondEnabled.check()
+    await save.click()
+    await second.pane.getByRole('status').filter({ hasText: /保存/ }).waitFor()
+    assert.equal((await f.json('GET', path)).revision, 5, 'saving the same selection is a no-op')
   },
 )
