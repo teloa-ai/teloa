@@ -11,7 +11,8 @@ test(
   'the original composer binding strip retries only the selected conversation and preserves history and draft',
   { timeout: 90000 },
   async (t) => {
-    const { ctx, base, json, conversation, root, turns } = await pairedEnvironments(t)
+    const { ctx, base, json, conversation, root, turns, personal, container } =
+      await pairedEnvironments(t)
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     const other = await json('POST', '/conversations', { requestId: randomUUID() })
@@ -47,21 +48,32 @@ test(
       if (new URL(request.url()).pathname.startsWith(root + '/') && request.method() !== 'GET')
         mutations.push(request.method() + ' ' + new URL(request.url()).pathname)
     })
-    let answer = Promise.withResolvers()
-    let restoreOnClick = false
-    t.after(() => answer.resolve({ status: 503 }))
+    const replies = Array.from({ length: 3 }, () => Promise.withResolvers())
+    t.after(() => replies.forEach((reply) => reply.resolve({ status: 503 })))
+    // Background reads can occur while Firefox is locating the button. Only the user's
+    // activation advances the simulated service to its next response, including a keyboard click.
+    await page.addInitScript(() => {
+      const doc = globalThis.document
+      let attempts = 0
+      doc.addEventListener(
+        'click',
+        (event) => {
+          if (event.isTrusted && event.target.closest?.('[data-conversation-binding] button'))
+            doc.documentElement.dataset.bindingRetry = String(++attempts)
+        },
+        true,
+      )
+    })
     await page.route(
       (url) => url.pathname === root + '/context',
       async (route) => {
         assert.equal(route.request().method(), 'GET')
-        if (
-          restoreOnClick &&
-          (await page.evaluate(
-            () => globalThis.document.documentElement.dataset.bindingRetry === 'requested',
-          ))
+        const attempt = await page.evaluate(() =>
+          Number(globalThis.document.documentElement.dataset.bindingRetry ?? 0),
         )
-          return route.continue()
-        await route.fulfill(await answer.promise)
+        if (attempt === replies.length) return route.continue()
+        assert.ok(replies[attempt], 'unexpected retry activation')
+        await route.fulfill(await replies[attempt].promise)
       },
     )
     await page.reload({ waitUntil: 'domcontentloaded' })
@@ -71,7 +83,7 @@ test(
     assert.equal(await input.getAttribute('contenteditable'), 'false')
     assert.equal(await input.innerText(), '保留的工作草稿')
 
-    answer.resolve({ status: 503, json: { error: 'synthetic_outage' } })
+    replies[0].resolve({ status: 503, json: { error: 'synthetic_outage' } })
     const retry = strip.getByRole('button', { name: '重试绑定' })
     await retry.waitFor()
     await strip.getByText('暂时无法读取团队和执行环境。').waitFor()
@@ -116,40 +128,34 @@ test(
         })
       }
     }
-    answer = Promise.withResolvers()
-    await retry.focus()
+    const selected = await json('GET', root + '/context')
+    const unusedNode = selected.environmentId === personal.id ? container : personal
+    const background = page.waitForResponse(
+      (response) => response.url() === base + root + '/context' && response.status() === 503,
+    )
+    await unusedNode.stop()
+    await background
+    assert.equal(await page.locator('html').getAttribute('data-binding-retry'), null)
     await retry.press('Enter')
     await strip.getByText('正在确认工作会话绑定…').waitFor()
-    answer.resolve({ status: 200, json: { revision: 'incomplete' } })
+    replies[1].resolve({ status: 200, json: { revision: 'incomplete' } })
     await retry.waitFor()
     assert.equal(await input.getAttribute('contenteditable'), 'false')
 
     // A reply for the abandoned conversation must never change the new conversation.
-    answer = Promise.withResolvers()
     await retry.click()
     await strip.getByText('正在确认工作会话绑定…').waitFor()
     await page.evaluate((id) => {
       globalThis.location.hash = 'conversation=' + id
     }, other.id)
     await picker(other.id).waitFor()
-    answer.resolve({ status: 404, json: { error: 'conversation_not_found' } })
+    replies[2].resolve({ status: 404, json: { error: 'conversation_not_found' } })
     assert.equal(await strip.count(), 0)
     await page.evaluate((id) => {
       globalThis.location.hash = 'conversation=' + id
     }, conversation.id)
     await strip.getByText('会话暂不可用').waitFor()
     const expected = await json('GET', root + '/context')
-    await page.evaluate(() => {
-      const doc = globalThis.document
-      function requested(event) {
-        if (event.isTrusted && event.target.closest?.('[data-conversation-binding] button')) {
-          doc.documentElement.dataset.bindingRetry = 'requested'
-          doc.removeEventListener('click', requested, true)
-        }
-      }
-      doc.addEventListener('click', requested, true)
-    })
-    restoreOnClick = true
     const [reopened] = await Promise.all([
       page.waitForResponse(
         (response) => response.url() === base + root + '/context' && response.ok(),
@@ -157,6 +163,7 @@ test(
       retry.click(),
     ])
     const actual = await reopened.json()
+    assert.equal(await page.locator('html').getAttribute('data-binding-retry'), '3')
     assert.equal(actual.environmentId, expected.environmentId)
     assert.equal(actual.teamId, expected.teamId)
     assert.deepEqual(actual.directory, expected.directory)

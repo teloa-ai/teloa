@@ -36,6 +36,8 @@
 
 2026-11-27，`80528c72` 的全量回归在回到原对话后找到重试按钮，但点击时按钮已移出页面。验收先前在点击前就恢复了正常响应。现在保持原请求返回 404，直到 Firefox 捕获本人点击，再让该对话读取真实平台。回包的环境、团队、目录和修订号均与平台记录相同，未发送的草稿、原消息及零写入断言均通过。[全量结果与单独复验](../../integrate-community-backend/verification/community-suite-and-workbench-receipts.md#独立检出-80528c72)
 
+同日，`d80bf237` 的全量回归在第一次按键前遇到同样的竞态。现在三个阶段分别等待 Firefox 捕获实际的键盘或鼠标操作再切换响应。用例在第一次按键前主动断开另一台配对 Node，核实后台刷新仍返回 503，直到按 Enter 才进入下一阶段。包括草稿、历史和零写入断言的完整用例单独连续通过两次，分别为 27.1 秒和 16.6 秒。[浏览器验收](../../../../tests/community/conversation-binding-browser.test.mjs)
+
 ## 原商业宿主的订阅提示
 
 基准 `61192a3b:packages/client/ui-workbench/src/client/session-capability-presentation.ts` 在社区版（原宿主值 `Free`）直接给出就绪状态，所需商业能力为空，查询次数为零。相邻的 `SessionCapabilityNotice.tsx` 在这个状态返回空视图。用同一基准的 `tests/session-capability-presentation.test.ts` 重跑四项测试，覆盖社区身份、到期与恢复、读失败及切换身份。新工作台的环境离线、工具权限和凭据提示各自依据平台的实际状态。商业许可沿用 A8 的范围。[版本与能力](../../../../docs/architecture/foundation/a8-edition-and-capabilities.md#三种判断各司其职)
