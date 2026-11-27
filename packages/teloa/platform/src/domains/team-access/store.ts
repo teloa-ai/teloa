@@ -612,7 +612,7 @@ export class TeamAccess {
       this.authorize(client, owner, teamId, employee, application, accountId, tool),
     )
   }
-  async authorize(
+  async authorizedGrant(
     client: PoolClient,
     owner: TeamScope,
     teamId: string,
@@ -637,6 +637,33 @@ export class TeamAccess {
       )
     ).rows[0]
     if (!grant || p.status !== 'active') throw new HttpError(403, 'employee_tool_not_authorized')
+    return {
+      grantId: grant.id,
+      employeeId: employee,
+      identityId: p.identity_id,
+      teamId,
+      accountId,
+      tool,
+    }
+  }
+  async authorize(
+    client: PoolClient,
+    owner: TeamScope,
+    teamId: string,
+    employee: string,
+    application: string,
+    accountId: string,
+    tool: string,
+  ) {
+    const grant = await this.authorizedGrant(
+      client,
+      owner,
+      teamId,
+      employee,
+      application,
+      accountId,
+      tool,
+    )
     const ready = await this.readinessIn(client, owner, teamId)
     if (
       !applicationReady(
@@ -645,14 +672,6 @@ export class TeamAccess {
       )
     )
       throw new HttpError(409, 'tool_not_ready')
-    return {
-      grantId: grant.id,
-      employeeId: employee,
-      identityId: p.identity_id,
-      teamId,
-      environmentId: ready.environmentId,
-      accountId,
-      tool,
-    }
+    return { ...grant, environmentId: ready.environmentId }
   }
 }

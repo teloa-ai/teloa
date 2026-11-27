@@ -3,6 +3,12 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
   canonicalJson,
+  applicationInputPrefix,
+  cliGrantListPath,
+  cliGrantPermitPath,
+  cliRunClaim,
+  packApplicationInput,
+  signCliRunPermit,
   checkRequestProof,
   employeeScriptListPath,
   requestProof,
@@ -18,6 +24,8 @@ import {
   type SkillAuthorityRequest,
   type SkillAuthorityReply,
   type SkillRunClaim,
+  type CliRunClaim,
+  type TeamProgramPermit,
 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { ProgramFileReader } from '../files/index.ts'
@@ -27,8 +35,24 @@ import {
   standaloneScripts,
 } from '../skill-library/index.ts'
 import { pairedToolTurn } from './tool-access.ts'
+import { employeeCliGrants, permittedCliOperation } from '../application-programs/index.ts'
 
 const unavailable = () => new HttpError(403, 'team_skill_permit_unavailable')
+async function signedTurn(
+  ctx: Context,
+  client: PoolClient,
+  binding: Binding,
+  executionId: string,
+  path: string,
+  digest: string,
+  nodeProof: string,
+) {
+  const { row } = await pairedToolTurn(ctx, client, executionId, binding)
+  if (!checkRequestProof(row.public_key, row.token, 'POST', path, digest, nodeProof))
+    throw unavailable()
+  return row
+}
+
 async function pinnedHost(client: PoolClient, node: string) {
   const host = (
     await client.query<{ executor_key: string; revision: number }>(
@@ -44,7 +68,7 @@ type StoredPermit = {
   permit_digest: string
   request_digest: string
   source_artifact_id: string
-  claim: SkillRunClaim
+  claim: SkillRunClaim | CliRunClaim
 }
 async function savedPermit(client: PoolClient, id: string, nodeId: string) {
   return (
@@ -62,7 +86,8 @@ async function currentProgram(
   binding: Binding,
   purpose: 'continue' | 'receipt',
 ) {
-  const claim = skillRunClaim.parse(saved.claim)
+  const claim =
+    'kind' in saved.claim ? cliRunClaim.parse(saved.claim) : skillRunClaim.parse(saved.claim)
   if (!binding.teamId || !sameBinding(binding, claim.binding)) throw unavailable()
   const { row } = await pairedToolTurn(ctx, client, claim.executionId, binding)
   const host = await pinnedHost(client, binding.nodeId)
@@ -73,6 +98,22 @@ async function currentProgram(
     row.task_id !== claim.taskId
   )
     throw unavailable()
+  const now = Date.now()
+  if (purpose === 'continue' && (now < claim.issuedAt || now >= claim.expiresAt))
+    throw unavailable()
+  if ('kind' in claim) {
+    const grants = await permittedCliOperation(ctx, client, binding, claim.employeeId, claim)
+    if (
+      grants.file.id !== saved.source_artifact_id ||
+      grants.versionId !== claim.versionId ||
+      grants.definitionDigest !== claim.definitionDigest ||
+      grants.installationRevision !== claim.installationRevision
+    )
+      throw unavailable()
+    const prefix = applicationInputPrefix(grants.resource)
+    if (prefix.length + grants.file.bytes !== claim.artifact.bytes) throw unavailable()
+    return { ...grants.file, prefix }
+  }
   const grants = await permittedEmployeeScript(
     client,
     {
@@ -85,15 +126,47 @@ async function currentProgram(
     claim.versionId,
     claim.artifact.digest,
   )
-  const now = Date.now()
   if (
     grants.employeeRevision !== claim.employeeRevision ||
     grants.installationRevision !== claim.installationRevision ||
-    grants.artifact.id !== saved.source_artifact_id ||
-    (purpose === 'continue' && (now < claim.issuedAt || now >= claim.expiresAt))
+    grants.artifact.id !== saved.source_artifact_id
   )
     throw unavailable()
   return grants.artifact
+}
+
+async function storeInvocation(
+  ctx: Context,
+  client: PoolClient,
+  binding: Binding,
+  hostRevision: number,
+  fingerprint: string,
+  source: string,
+  permit: TeamProgramPermit,
+) {
+  const { claim } = permit
+  const inserted = await client.query(
+    `INSERT INTO team_skill_invocations(id,execution_id,node_id,host_revision,request_digest,permit_digest,claim,source_artifact_id)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(id) DO NOTHING`,
+    [
+      claim.invocationId,
+      claim.executionId,
+      binding.nodeId,
+      hostRevision,
+      fingerprint,
+      sha256(canonicalJson(claim)),
+      claim,
+      source,
+    ],
+  )
+  if (!inserted.rowCount) throw unavailable()
+  await ctx.files.attachProgramInput(
+    client,
+    binding,
+    claim.executionId,
+    claim.invocationId,
+    claim.artifact,
+  )
 }
 
 export function skillProgramFileReader(ctx: Context): ProgramFileReader {
@@ -121,35 +194,106 @@ export async function answerSkillAuthority(
   if (!binding.teamId) throw unavailable()
   const team = binding.teamId
   return ctx.database.retryRolledBackTransaction(async (client) => {
-    if (request.kind === 'list') {
-      const { query } = request
-      const { row } = await pairedToolTurn(ctx, client, query.executionId, binding)
-      const path = employeeScriptListPath(query.executionId)
+    if (request.kind === 'cliPermit') {
+      const { call } = request,
+        fingerprint = sha256(canonicalJson(call))
+      const row = await signedTurn(
+        ctx,
+        client,
+        binding,
+        call.executionId,
+        cliGrantPermitPath(call.executionId),
+        fingerprint,
+        request.nodeProof,
+      )
+      const host = await pinnedHost(client, binding.nodeId)
+      const grants = await permittedCliOperation(ctx, client, binding, row.employee_id, call)
       if (
-        !checkRequestProof(
-          row.public_key,
-          row.token,
-          'POST',
-          path,
-          sha256(canonicalJson(query)),
-          request.nodeProof,
-        )
+        grants.versionId !== call.versionId ||
+        grants.definitionDigest !== call.definitionDigest ||
+        grants.installationRevision !== call.installationRevision
       )
         throw unavailable()
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+        'skill-invocation:' + call.invocationId,
+      ])
+      const saved = await savedPermit(client, call.invocationId, binding.nodeId)
+      if (saved) {
+        if (
+          !('kind' in saved.claim) ||
+          saved.request_digest !== fingerprint ||
+          saved.host_revision !== host.revision ||
+          saved.claim.executorKey !== host.executor_key ||
+          saved.claim.employeeId !== row.employee_id ||
+          saved.claim.taskId !== row.task_id ||
+          saved.source_artifact_id !== grants.file.id
+        )
+          throw unavailable()
+        return { kind: 'cliPermit', permit: signCliRunPermit(key, saved.claim) }
+      }
+      const bytes = packApplicationInput(grants.resource, await ctx.files.content.read(grants.file))
+      const now = Date.now()
+      const permit = signCliRunPermit(key, {
+        ...call,
+        executionId: row.execution_id,
+        kind: 'application-cli',
+        binding: { ...binding, teamId: team },
+        executorKey: host.executor_key,
+        receiptId: randomUUID(),
+        taskId: row.task_id,
+        employeeId: row.employee_id,
+        artifact: { id: randomUUID(), bytes: bytes.length, digest: sha256(bytes) },
+        issuedAt: now,
+        expiresAt: now + skillPermitLifetimeMs,
+      })
+      await storeInvocation(
+        ctx,
+        client,
+        binding,
+        host.revision,
+        fingerprint,
+        grants.file.id,
+        permit,
+      )
+      return { kind: 'cliPermit', permit }
+    }
+    if (request.kind === 'list' || request.kind === 'cliList') {
+      const { query } = request
+      const path =
+        request.kind === 'cliList'
+          ? cliGrantListPath(query.executionId)
+          : employeeScriptListPath(query.executionId)
+      const row = await signedTurn(
+        ctx,
+        client,
+        binding,
+        query.executionId,
+        path,
+        sha256(canonicalJson(query)),
+        request.nodeProof,
+      )
       await pinnedHost(client, binding.nodeId)
+      const pageProof = (page: unknown) =>
+        requestProof(key, row.token, 'RESPONSE', path, sha256(canonicalJson([query, page])))
+      if (request.kind === 'cliList') {
+        const page = await employeeCliGrants(
+          ctx,
+          client,
+          binding,
+          row.employee_id,
+          request.query.after,
+        )
+        return { kind: 'cliList', page, proof: pageProof(page) }
+      }
       const page = await employeeScriptDirectory(
         ctx,
         client,
         binding.workspaceId,
         team,
         row.employee_id,
-        query.after,
+        request.query.after,
       )
-      return {
-        kind: 'list',
-        page,
-        proof: requestProof(key, row.token, 'RESPONSE', path, sha256(canonicalJson([query, page]))),
-      }
+      return { kind: 'list', page, proof: pageProof(page) }
     }
     if (request.kind === 'receipt') {
       const saved = await savedPermit(client, request.invocationId, binding.nodeId)
@@ -190,18 +334,15 @@ export async function answerSkillAuthority(
     if (request.kind === 'permit') {
       const { call } = request
       const fingerprint = sha256(canonicalJson(call))
-      const { row } = await pairedToolTurn(ctx, client, call.executionId, binding)
-      if (
-        !checkRequestProof(
-          row.public_key,
-          row.token,
-          'POST',
-          skillInvocationPath(call.executionId),
-          fingerprint,
-          request.nodeProof,
-        )
+      const row = await signedTurn(
+        ctx,
+        client,
+        binding,
+        call.executionId,
+        skillInvocationPath(call.executionId),
+        fingerprint,
+        request.nodeProof,
       )
-        throw unavailable()
       const host = await pinnedHost(client, binding.nodeId)
       const grants = await permittedEmployeeScript(
         client,
@@ -228,6 +369,7 @@ export async function answerSkillAuthority(
       const saved = await savedPermit(client, call.invocationId, binding.nodeId)
       if (saved) {
         if (
+          'kind' in saved.claim ||
           saved.request_digest !== fingerprint ||
           saved.host_revision !== host.revision ||
           saved.claim.employeeId !== row.employee_id ||
@@ -260,27 +402,14 @@ export async function answerSkillAuthority(
         ...grants,
         artifact: { ...grants.artifact, id: randomUUID() },
       })
-      const inserted = await client.query(
-        `INSERT INTO team_skill_invocations(id,execution_id,node_id,host_revision,request_digest,permit_digest,claim,source_artifact_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(id) DO NOTHING`,
-        [
-          call.invocationId,
-          row.execution_id,
-          binding.nodeId,
-          host.revision,
-          fingerprint,
-          sha256(canonicalJson(permit.claim)),
-          permit.claim,
-          grants.artifact.id,
-        ],
-      )
-      if (!inserted.rowCount) throw unavailable()
-      await ctx.files.attachProgramInput(
+      await storeInvocation(
+        ctx,
         client,
         binding,
-        row.execution_id,
-        call.invocationId,
-        permit.claim.artifact,
+        host.revision,
+        fingerprint,
+        grants.artifact.id,
+        permit,
       )
       return { kind: 'permit', permit }
     }

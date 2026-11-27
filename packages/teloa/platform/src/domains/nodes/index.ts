@@ -43,6 +43,7 @@ import {
   materialToolsCapability,
   taskSkillCapability,
   skillAuthorityCapability,
+  applicationCliProtocolVersion,
   taskSkillDirectoryCapability,
   stopTeamWorkCapability,
   teamActionCapability,
@@ -627,7 +628,11 @@ export class NodeGateway {
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
       if (negotiated.capabilities.includes(skillAuthorityCapability)) {
-        this.skillAuthority.enable(socket, version >= employeeScriptProtocolVersion)
+        this.skillAuthority.enable(
+          socket,
+          version >= employeeScriptProtocolVersion,
+          version >= applicationCliProtocolVersion,
+        )
         if (version >= skillHostStatusProtocolVersion) this.skillHostReads.enable(socket)
       }
       if (negotiated.capabilities.includes(componentReportCapability))

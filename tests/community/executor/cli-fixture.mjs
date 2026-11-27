@@ -21,7 +21,7 @@ function tarball(name, version, manifest, files) {
 }
 const sri = (bytes) => 'sha512-' + createHash('sha512').update(bytes).digest('base64')
 
-export function sampleCli({ programName } = {}) {
+export function sampleCli({ programName, lockPadding = 0 } = {}) {
   const resource = application('cli')
   const { tools, program } = resource.definition
   tools[0].cli = countOperation()
@@ -59,7 +59,7 @@ export function sampleCli({ programName } = {}) {
   const appPin = document.packages['node_modules/' + program.package]
   unitPin.integrity = sri(unit)
   appPin.integrity = program.integrity = sri(programArchiveBytes)
-  const lock = Buffer.from(JSON.stringify(document))
+  const lock = Buffer.from(JSON.stringify(document) + ' '.repeat(lockPadding))
   program.dependencyLock.sha256 = sha256(lock)
   const archives = new Map([
     [unitPin.resolved, unit],

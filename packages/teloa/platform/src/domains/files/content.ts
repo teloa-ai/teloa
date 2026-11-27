@@ -92,18 +92,22 @@ export class ContentFiles {
       await rm(tmp, { force: true })
     }
   }
-  async part(file: FileRef, number: number) {
-    const filename = join(await this.directory(file.id), 'content'),
-      offset = number * filePartBytes
-    const size = Math.min(filePartBytes, file.bytes - offset)
+  async part(file: FileRef & { prefix?: Buffer }, number: number) {
+    const offset = number * filePartBytes
+    const prefixBytes = file.prefix?.length ?? 0
+    const size = Math.min(filePartBytes, prefixBytes + file.bytes - offset)
     if (!Number.isSafeInteger(number) || number < 0 || size <= 0)
       throw new HttpError(416, 'chunk_out_of_range')
-    const out = Buffer.alloc(size),
-      fd = await open(filename, 'r')
+    const out = Buffer.alloc(size)
+    let n =
+      offset < prefixBytes
+        ? file.prefix!.copy(out, 0, offset, Math.min(prefixBytes, offset + size))
+        : 0
+    if (n === size) return out
+    const fd = await open(join(await this.directory(file.id), 'content'), 'r')
     try {
-      let n = 0
       while (n < size) {
-        const part = await fd.read(out, n, size - n, offset + n)
+        const part = await fd.read(out, n, size - n, offset + n - prefixBytes)
         if (!part.bytesRead) throw new HttpError(409, 'content_missing')
         n += part.bytesRead
       }

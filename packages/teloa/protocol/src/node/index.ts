@@ -4,7 +4,12 @@ export * from './mcp.ts'
 export * from './scoped-input.ts'
 export { readSkillArchive } from './skill-archive.ts'
 export { inspectApplicationLock, readApplicationLock } from './application-lock.ts'
-export { packApplicationInput, readApplicationInput } from './application-bundle.ts'
+export {
+  applicationInputPrefix,
+  packApplicationInput,
+  readApplicationInput,
+} from './application-bundle.ts'
+export * from './cli-authority.ts'
 export * from './team-work.ts'
 export * from './files.ts'
 export * from './file-parts.ts'

@@ -1,14 +1,14 @@
 import type { ChildProcess } from 'node:child_process'
 import type { Context } from '@deepseek-ai/cordis'
-import { defineTool, type ParameterSchemaSpec } from '@deepseek-ai/dsh-tools'
+import type { ParameterSchemaSpec } from '@deepseek-ai/dsh-tools'
 import {
   employeeScriptResult,
   employeeScriptToolCall,
-  skillPermitLifetimeMs,
   type ChatTurn,
   type EmployeeScriptToolCall,
 } from '@teloa/protocol/node'
-import { connectScopedTool, scopedToolCaller } from './scoped-tool-bridge.ts'
+import { connectScopedTool } from './scoped-tool-bridge.ts'
+import { registerProgramTools } from './employee-program-tools.ts'
 
 const prefix = 'teloa-employee-script-'
 const text = { type: 'string', required: true } as const
@@ -62,25 +62,12 @@ export function connectEmployeeScripts(
   return connectScopedTool(child, prefix, (raw) => employeeScriptToolCall.safeParse(raw).data, call)
 }
 export function registerEmployeeScripts(ctx: Context) {
-  const request = scopedToolCaller(
+  registerProgramTools(
     ctx,
     prefix,
     'Employee skill unavailable',
-    (raw) => {
-      const parsed = employeeScriptResult.safeParse(raw)
-      if (parsed.success) return JSON.stringify(parsed.data)
-    },
-    skillPermitLifetimeMs,
+    tools,
+    employeeScriptToolCall,
+    employeeScriptResult,
   )
-  for (const tool of tools)
-    ctx.tools.register(
-      defineTool({
-        name: tool.name,
-        description: tool.description,
-        parameters: tool.parameters,
-        output: { schema: { type: 'string' }, render: (_args, v) => [{ type: 'text', text: v }] },
-        execute: (args, execution) =>
-          request(employeeScriptToolCall.parse({ ...args, kind: tool.kind }), execution.signal),
-      }),
-    )
 }

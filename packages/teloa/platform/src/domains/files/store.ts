@@ -47,7 +47,7 @@ export type ProgramFileReader = (
   executionId: string,
   nodeId: string,
   file: FileRef,
-) => Promise<FileRef>
+) => Promise<FileRef & { prefix?: Buffer }>
 type FileProof = Pick<IncomingMessage, 'method' | 'headers'>
 const ref = (row: FileRow): FileRef => ({
   id: row.id,

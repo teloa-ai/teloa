@@ -5,6 +5,10 @@ import { join } from 'node:path'
 import { WebSocket } from 'ws'
 import {
   canonicalJson,
+  applicationCliProtocolVersion,
+  cliGrantListPath,
+  cliGrantPermitPath,
+  employeeCliCall,
   checkRequestProof,
   employeeScriptListPath,
   employeeScriptProtocolVersion,
@@ -25,6 +29,8 @@ import {
   type ExecutionCommand,
   type EmployeeScriptQuery,
   type ChatTurn,
+  type CliGrantPage,
+  type CliPermitRequest,
   type Pairing,
   type SkillAuthorityReply,
   type SkillAuthorityRequest,
@@ -38,12 +44,9 @@ import { readHostSkillReceipt, readHostStatus } from './host-skill-receipt.ts'
 import { runOnSkillHost } from './host-skill-run.ts'
 
 const unavailable = () => Error('Team skill authorization unavailable')
-function invocationId(executionId: string, key: string) {
+function invocationId(executionId: string, key: string, domain = 'teloa-skill-run') {
   // UUIDv8 derived from the task execution and the caller's stable key, independently of its input.
-  const bytes = Buffer.from(
-    sha256(canonicalJson(['teloa-skill-run', executionId, key])).slice(0, 32),
-    'hex',
-  )
+  const bytes = Buffer.from(sha256(canonicalJson([domain, executionId, key])).slice(0, 32), 'hex')
   bytes[6] = (bytes[6]! & 0x0f) | 0x80
   bytes[8] = (bytes[8]! & 0x3f) | 0x80
   const hex = bytes.toString('hex')
@@ -58,6 +61,7 @@ function invocationId(executionId: string, key: string) {
 export class NodeSkillAuthority {
   private socket: WebSocket | undefined
   private directoryEnabled = false
+  private cliEnabled = false
   private canInspectHost = false
   private readonly pending = new Map<string, (reply?: SkillAuthorityReply) => void>()
   constructor(
@@ -108,6 +112,7 @@ export class NodeSkillAuthority {
     for (const settle of this.pending.values()) settle()
     this.socket = socket
     this.directoryEnabled = !!socket && version >= employeeScriptProtocolVersion
+    this.cliEnabled = !!socket && version >= applicationCliProtocolVersion
     this.canInspectHost = !!socket && version >= skillHostStatusProtocolVersion
   }
   async observeHost(frame: Extract<ControlFrame, { type: 'skillHostQuery' }>) {
@@ -158,19 +163,15 @@ export class NodeSkillAuthority {
     command: ExecutionCommand,
     signal: AbortSignal,
   ): Promise<ChatTurn['employeeScripts']> {
-    if (!this.directoryEnabled || !this.receiptDirectory || command.action.kind !== 'teamWork')
+    if (
+      !this.directoryEnabled ||
+      command.action.kind !== 'teamWork' ||
+      !(await this.hasOperations<NonNullable<EmployeeScriptQuery['after']>>(
+        (after, scope) => this.list(command, after, scope),
+        signal,
+      ))
+    )
       return
-    try {
-      if (!(await lstat(join(this.receiptDirectory, localSkillRun.socket))).isSocket()) return
-      const discovery = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
-      let page = await this.list(command, null, discovery)
-      while (!page.items.length && page.next) page = await this.list(command, page.next, discovery)
-      if (!page.items.length) return
-    } catch {
-      // An unavailable optional tool must not stop the employee from delivering ordinary work.
-      signal.throwIfAborted()
-      return
-    }
     return async (raw, caller) => {
       const call = employeeScriptToolCall.parse(raw)
       const scope = caller ? AbortSignal.any([signal, caller]) : signal
@@ -195,14 +196,155 @@ export class NodeSkillAuthority {
         },
         scope,
       )
-      try {
-        const receipt = await this.runProgram(permit, call.input, scope)
-        if (receipt.body.state === 'confirmed' && typeof receipt.result === 'string')
-          return { state: 'confirmed', key: call.key, result: receipt.result }
-      } catch {
-        scope.throwIfAborted()
-      }
-      return { state: 'unconfirmed', key: call.key }
+      return this.employeeOutcome(permit, call.input, call.key, scope)
+    }
+  }
+  private async employeeOutcome(
+    permit: TeamProgramPermit,
+    input: Record<string, unknown>,
+    key: string,
+    scope: AbortSignal,
+  ) {
+    try {
+      const receipt = await this.runProgram(permit, input, scope)
+      if (receipt.body.state === 'confirmed' && typeof receipt.result === 'string')
+        return { state: 'confirmed' as const, key, result: receipt.result }
+    } catch {
+      scope.throwIfAborted()
+    }
+    return { state: 'unconfirmed' as const, key }
+  }
+
+  private async hasOperations<Cursor>(
+    list: (
+      after: Cursor | null,
+      signal: AbortSignal,
+    ) => Promise<{ items: unknown[]; next: Cursor | null }>,
+    signal: AbortSignal,
+  ) {
+    try {
+      if (
+        !this.receiptDirectory ||
+        !(await lstat(join(this.receiptDirectory, localSkillRun.socket))).isSocket()
+      )
+        return false
+      const discovery = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+      let page = await list(null, discovery)
+      while (!page.items.length && page.next) page = await list(page.next, discovery)
+      return !!page.items.length
+    } catch {
+      signal.throwIfAborted()
+      return false
+    }
+  }
+  async listCli(
+    command: ExecutionCommand,
+    after: string | null,
+    signal: AbortSignal,
+  ): Promise<CliGrantPage> {
+    if (
+      !this.cliEnabled ||
+      command.action.kind !== 'teamWork' ||
+      !sameBinding(command.binding, this.pairing.binding)
+    )
+      throw unavailable()
+    const query = { executionId: command.executionId, after },
+      path = cliGrantListPath(command.executionId)
+    const nodeProof = requestProof(
+      this.identity,
+      command.commandId,
+      'POST',
+      path,
+      sha256(canonicalJson(query)),
+    )
+    const reply = await this.request({ kind: 'cliList', query, nodeProof }, signal)
+    if (
+      reply.kind !== 'cliList' ||
+      !checkRequestProof(
+        this.pairing.platformKey,
+        command.commandId,
+        'RESPONSE',
+        path,
+        sha256(canonicalJson([query, reply.page])),
+        reply.proof,
+      )
+    )
+      throw unavailable()
+    return reply.page
+  }
+  async cliPermit(command: ExecutionCommand, call: CliPermitRequest, signal: AbortSignal) {
+    if (
+      !this.cliEnabled ||
+      command.action.kind !== 'teamWork' ||
+      call.executionId !== command.executionId ||
+      !sameBinding(command.binding, this.pairing.binding)
+    )
+      throw unavailable()
+    const nodeProof = requestProof(
+      this.identity,
+      command.commandId,
+      'POST',
+      cliGrantPermitPath(call.executionId),
+      sha256(canonicalJson(call)),
+    )
+    const reply = await this.request({ kind: 'cliPermit', call, nodeProof }, signal)
+    if (reply.kind !== 'cliPermit') throw unavailable()
+    verifyTeamProgramPermit(this.pairing.platformKey, reply.permit)
+    const claim = reply.permit.claim
+    if (
+      !sameBinding(claim.binding, this.pairing.binding) ||
+      claim.taskId !== command.action.taskId ||
+      Object.entries(call).some(([name, value]) => claim[name as keyof CliPermitRequest] !== value)
+    )
+      throw unavailable()
+    return reply.permit
+  }
+  async employeeCliTool(
+    command: ExecutionCommand,
+    signal: AbortSignal,
+  ): Promise<ChatTurn['employeeCli']> {
+    if (
+      !this.cliEnabled ||
+      command.action.kind !== 'teamWork' ||
+      !(await this.hasOperations<string>(
+        (after, scope) => this.listCli(command, after, scope),
+        signal,
+      ))
+    )
+      return
+    return async (raw, caller) => {
+      const call = employeeCliCall.parse(raw)
+      const scope = caller ? AbortSignal.any([signal, caller]) : signal
+      if (call.kind === 'list') return this.listCli(command, call.after, scope)
+      const {
+        resourceId,
+        versionId,
+        operation,
+        accountId,
+        grantId,
+        definitionDigest,
+        installationRevision,
+        key,
+        input,
+      } = call
+      if (Buffer.byteLength(JSON.stringify(input)) > localSkillRun.inputBytes) throw unavailable()
+      const permit = await this.cliPermit(
+        command,
+        {
+          resourceId,
+          versionId,
+          operation,
+          accountId,
+          grantId,
+          definitionDigest,
+          installationRevision,
+          executionId: command.executionId,
+          invocationId: invocationId(command.executionId, key, 'teloa-application-cli'),
+          inputDigest: sha256(canonicalJson(input)),
+        },
+        scope,
+      )
+      return this.employeeOutcome(permit, input, key, scope)
     }
   }
   async readArchive(permit: TeamProgramPermit, caller: AbortSignal) {

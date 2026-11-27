@@ -15,6 +15,7 @@ export class SkillAuthorityChannel {
   private answer: Answer | undefined
   private readonly sockets = new WeakMap<WebSocket, Set<string>>()
   private readonly directories = new WeakSet<WebSocket>()
+  private readonly cli = new WeakSet<WebSocket>()
   register(ctx: Context, answer: Answer) {
     this.answer = answer
     ctx.on('dispose', () => {
@@ -24,9 +25,10 @@ export class SkillAuthorityChannel {
   get available() {
     return !!this.answer
   }
-  enable(socket: WebSocket, directory: boolean) {
+  enable(socket: WebSocket, directory: boolean, cli = false) {
     this.sockets.set(socket, new Set())
     if (directory) this.directories.add(socket)
+    if (cli) this.cli.add(socket)
   }
   async receive(
     socket: WebSocket,
@@ -44,6 +46,8 @@ export class SkillAuthorityChannel {
     if (
       !this.answer ||
       pending.size >= 8 ||
+      (!this.cli.has(socket) &&
+        (frame.request.kind === 'cliList' || frame.request.kind === 'cliPermit')) ||
       (!this.directories.has(socket) &&
         (frame.request.kind === 'list' ||
           (frame.request.kind === 'permit' && frame.request.call.grants)))

@@ -9,18 +9,21 @@ const maxDefinitionBytes = 900000
 const invalid = () => new Error('invalid_application_program_input')
 
 /** Carry the public edition and the exact original lock in the execution's chunked file channel. */
-export function packApplicationInput(resource: Application, lock: Uint8Array) {
+export function applicationInputPrefix(resource: Application) {
   const definition = Buffer.from(canonicalJson(resource))
+  if (definition.length > maxDefinitionBytes) throw invalid()
+  const size = Buffer.alloc(4)
+  size.writeUInt32BE(definition.length)
+  return Buffer.concat([header, size, definition])
+}
+export function packApplicationInput(resource: Application, lock: Uint8Array) {
   if (
     !lock.length ||
     lock.length > applicationLockMaxBytes ||
-    definition.length > maxDefinitionBytes ||
     sha256(lock) !== resource.definition.program?.dependencyLock.sha256
   )
     throw invalid()
-  const size = Buffer.alloc(4)
-  size.writeUInt32BE(definition.length)
-  return Buffer.concat([header, size, definition, lock])
+  return Buffer.concat([applicationInputPrefix(resource), lock])
 }
 
 export function readApplicationInput(bytes: Buffer, definitionDigest: string) {

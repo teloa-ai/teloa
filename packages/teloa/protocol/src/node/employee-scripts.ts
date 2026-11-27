@@ -6,7 +6,7 @@ import { fileRefSchema } from './files.ts'
 export const employeeScriptProtocolVersion = 2
 const id = z.uuid()
 const script = employeeScriptGrantRequest.shape.script
-const invocationKey = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+export const invocationKey = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
 export const skillResultByteLimit = 256 * 1024
 export const employeeScriptCursor = z.strictObject({ resourceId: id, script })
 export const employeeScriptGrants = z.strictObject({
@@ -45,8 +45,7 @@ export const employeeScriptToolCall = z.discriminatedUnion('kind', [
 export type EmployeeScriptQuery = z.infer<typeof employeeScriptQuery>
 export type EmployeeScriptPage = z.infer<typeof employeeScriptPage>
 export type EmployeeScriptToolCall = z.infer<typeof employeeScriptToolCall>
-export const employeeScriptResult = z.union([
-  employeeScriptPage,
+export const employeeProgramOutcome = z.discriminatedUnion('state', [
   z.strictObject({
     state: z.literal('confirmed'),
     key: invocationKey,
@@ -54,6 +53,7 @@ export const employeeScriptResult = z.union([
   }),
   z.strictObject({ state: z.literal('unconfirmed'), key: invocationKey }),
 ])
+export const employeeScriptResult = z.union([employeeScriptPage, employeeProgramOutcome])
 export type EmployeeScriptResult = z.infer<typeof employeeScriptResult>
 export const employeeScriptListPath = (executionId: string) =>
   '/node/turns/' + executionId + '/employee-scripts'

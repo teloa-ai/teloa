@@ -2,6 +2,7 @@ import type { KeyObject } from 'node:crypto'
 import { z } from 'zod'
 import { canonicalJson } from '../canonical-json.ts'
 import { skillDirectoryLimits } from '../teams/local-skills.ts'
+import { cliGrantQuery, cliGrantPage, cliPermitRequest } from './cli-authority.ts'
 import { employeeScriptGrantRequest } from '../teams/skill-program.ts'
 import { checkRequestProof, fileRefSchema, requestProof, sha256 } from './files.ts'
 import { bindingSchema, publicKeyText } from './binding.ts'
@@ -131,6 +132,8 @@ export const skillAuthorityQuery = z.strictObject({
   type: z.literal('skillAuthorityQuery'),
   ticket: id,
   request: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('cliList'), query: cliGrantQuery, nodeProof: proof }),
+    z.strictObject({ kind: z.literal('cliPermit'), call: cliPermitRequest, nodeProof: proof }),
     z.strictObject({ kind: z.literal('list'), query: employeeScriptQuery, nodeProof: proof }),
     z.strictObject({ kind: z.literal('permit'), call: skillRunRequest, nodeProof: proof }),
     z.strictObject({ kind: z.literal('recheck'), check: skillGrantCheck }),
@@ -147,6 +150,8 @@ export const skillAuthorityResponse = z.strictObject({
   type: z.literal('skillAuthorityResponse'),
   ticket: id,
   reply: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('cliList'), page: cliGrantPage, proof }),
+    z.strictObject({ kind: z.literal('cliPermit'), permit: cliRunPermit }),
     z.strictObject({ kind: z.literal('list'), page: employeeScriptPage, proof }),
     z.strictObject({ kind: z.literal('permit'), permit: skillRunPermit }),
     z.strictObject({ kind: z.literal('recheck'), proof }),

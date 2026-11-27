@@ -15,6 +15,7 @@ import {
 } from './skill-host-status.ts'
 import { reversePartRequest, reversePartResult } from './file-parts.ts'
 import { z } from 'zod'
+import { applicationCliProtocolVersion } from './cli-authority.ts'
 import { maxMessageFiles } from '../workbench/message-files.ts'
 import { executionTeamSnapshot } from '../workbench/execution-team.ts'
 import { environmentPath } from '../workbench/environments.ts'
@@ -48,8 +49,13 @@ import {
 
 export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
-export const protocolVersion = skillHostStatusProtocolVersion
-export const supportedProtocolVersions = [protocolVersion, 2, 1] as const
+export const protocolVersion = applicationCliProtocolVersion
+export const supportedProtocolVersions = [
+  protocolVersion,
+  skillHostStatusProtocolVersion,
+  2,
+  1,
+] as const
 export function negotiateProtocolVersion(offered: readonly number[]) {
   return supportedProtocolVersions.find((version) => offered.includes(version))
 }
