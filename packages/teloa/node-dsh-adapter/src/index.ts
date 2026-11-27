@@ -24,7 +24,12 @@ import {
   type ToolActivity,
   type ExecutionTeamSnapshot,
 } from '@teloa/protocol'
-import { modelAttempt } from '@teloa/protocol/node'
+import {
+  nativeInputCheckpoint,
+  modelAttempt,
+  type NativeInputCheckpoint,
+} from '@teloa/protocol/node'
+import { readContinuation } from './read-continuation.ts'
 import { measuredUsage } from './model-attempts.ts'
 import { checklistTools } from './execution-team.ts'
 import { helperTool } from './execution-helpers.ts'
@@ -69,6 +74,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   const run: ChatDriver = (turn) => runDshTurn(options, turn, false, creatorPatch)
   run.reportsWorkingFiles = true
   run.reportsExecutionTeam = true
+  run.inspectContinuation = (request) => readContinuation(options.home, request)
   if (creatorPatch) run.creatorMode = true
   const standard = standardSources,
     creator = creatorPatch
@@ -92,6 +98,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       'environmentTools' in turn ||
       'inspectPrivateCapabilities' in turn ||
       'onProducedFile' in turn ||
+      'onInputCheckpoint' in turn ||
       'onExecutionTeam' in turn ||
       'onToolActivity' in turn ||
       'sharedFiles' in turn ||
@@ -276,6 +283,9 @@ async function runDshTurn(
                 ...(turn.onProducedFile && !question ? { reportWorkingFiles: true } : {}),
                 ...(turn.onExecutionTeam && !question ? { reportExecutionTeam: true } : {}),
                 ...(turn.onToolActivity && !question ? { reportToolActivity: true } : {}),
+                ...(turn.onInputCheckpoint && !question && !creator
+                  ? { reportInputCheckpoint: true }
+                  : {}),
                 ...(turn.onModelAttempt || sumAttempts ? { modelAttempts: true } : {}),
                 ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
                 ...(turn.recordChanges ? { recordChanges: true } : {}),
@@ -383,6 +393,7 @@ async function runDshTurn(
     const waiting: Fragment[] = []
     const produced = new Map<string, Set<string>>()
     let waitingTeam: { session: string; view: ExecutionTeamSnapshot } | undefined
+    let waitingInput: NativeInputCheckpoint | undefined
     const waitingCalls: { session: string; call: ToolActivity }[] = []
     let waitingSize = 0
     let sawStderr = false
@@ -406,6 +417,8 @@ async function runDshTurn(
               throw new Error('DSH native session mismatch')
             root = value.sessionId
             turn.onSession(root)
+            if (waitingInput?.sessionId === root) turn.onInputCheckpoint?.(waitingInput)
+            waitingInput = undefined
             if (waitingTeam?.session === root) turn.onExecutionTeam?.(waitingTeam.view)
             waitingTeam = undefined
             for (const item of waitingCalls)
@@ -421,6 +434,13 @@ async function runDshTurn(
           else if (value.type === 'error') reportedError = true
         }),
         lines(child.stdio[3] as Readable, (value) => {
+          if ('inputCheckpoint' in value) {
+            if (!turn.onInputCheckpoint) throw Error('Unexpected native input checkpoint')
+            const receipt = nativeInputCheckpoint.parse(value.inputCheckpoint)
+            if (!root) waitingInput = receipt
+            else if (root === receipt.sessionId) turn.onInputCheckpoint(receipt)
+            return
+          }
           if (value.modelLimit === 'output' && turn.maxOutputTokens) {
             outputExhausted = true
             return

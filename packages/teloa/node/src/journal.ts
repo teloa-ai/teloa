@@ -13,11 +13,13 @@ import {
   privateCapabilitiesProtocolVersion,
   toolActivityProtocolVersion,
   encodeControl,
+  nativeInputCheckpoint,
   sameBinding,
   type Binding,
   type ControlFrame,
   type ExecutionCommand,
   type PersistentEvent,
+  type NativeInputCheckpoint,
 } from '@teloa/protocol/node'
 
 function nodeScope(binding: Binding) {
@@ -64,7 +66,7 @@ export class NodeJournal {
       )
       this.key = this.transaction(() => {
         const version = this.db.prepare('PRAGMA user_version').get()?.user_version
-        if (version !== 0 && version !== 1 && version !== 2 && version !== 3)
+        if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4)
           throw new Error('Unsupported Node journal version')
         if (version === 0) {
           this.db.exec(`CREATE TABLE identity(key TEXT NOT NULL);
@@ -85,10 +87,12 @@ export class NodeJournal {
           this.db
             .exec(`CREATE TABLE sessions(scope TEXT NOT NULL,conversation_id TEXT NOT NULL,native_id TEXT NOT NULL,
           PRIMARY KEY(scope,conversation_id),UNIQUE(scope,native_id)); PRAGMA user_version=2`)
-        if (version !== 3)
+        if (version <= 2)
           this.db.exec(
             "ALTER TABLE sessions ADD COLUMN context_key TEXT NOT NULL DEFAULT ''; PRAGMA user_version=3",
           )
+        if (version <= 3)
+          this.db.exec('ALTER TABLE sessions ADD COLUMN checkpoint TEXT; PRAGMA user_version=4')
         const row = this.db.prepare('SELECT key FROM identity').get()
         if (typeof row?.key !== 'string') throw new Error('Node identity missing')
         return createPrivateKey(row.key)
@@ -140,6 +144,42 @@ export class NodeJournal {
       if (this.nativeSession(binding, conversationId) !== nativeId)
         throw new Error('Existing native session differs')
     })
+  }
+  captureInput(
+    binding: Binding,
+    conversation: string,
+    execution: string,
+    directory: string,
+    anchor: NativeInputCheckpoint,
+  ) {
+    const scope = nodeScope(binding)
+    const receipt = nativeInputCheckpoint.parse(anchor)
+    this.db
+      .prepare(
+        `UPDATE sessions SET checkpoint=? WHERE scope=? AND conversation_id=? AND native_id=?
+       AND (checkpoint IS NULL OR json_extract(checkpoint,'$.anchor.messageSeq') < ?)
+       AND EXISTS(SELECT 1 FROM executions WHERE scope=? AND id=? AND state='running')`,
+      )
+      .run(
+        JSON.stringify({ execution, directory, anchor: receipt }),
+        scope,
+        conversation,
+        receipt.sessionId,
+        receipt.messageSeq,
+        scope,
+        execution,
+      )
+  }
+  continuationInput(binding: Binding, conversation: string, execution: string) {
+    const row = this.db
+      .prepare(
+        `SELECT checkpoint FROM sessions WHERE scope=? AND conversation_id=?
+       AND json_extract(checkpoint,'$.execution')=?`,
+      )
+      .get(nodeScope(binding), conversation, execution)
+    if (typeof row?.checkpoint !== 'string') return null
+    const value = JSON.parse(row.checkpoint) as { directory: string; anchor: NativeInputCheckpoint }
+    return { workspace: value.directory, anchor: nativeInputCheckpoint.parse(value.anchor) }
   }
   private transaction<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')

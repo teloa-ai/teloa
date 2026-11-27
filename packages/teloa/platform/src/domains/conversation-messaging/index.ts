@@ -5,6 +5,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { executionPlaceFor, selection } from '../environments/index.ts'
 import { requireConversation } from '../conversations/index.ts'
 import { startEmployeeDialogue } from '../employee-dialogues/index.ts'
+import { registerContinuationRead } from './continuation.ts'
 
 export const conversationMessagingPlugin = {
   inject: [
@@ -18,6 +19,7 @@ export const conversationMessagingPlugin = {
     'projectMemberInstructions',
   ],
   apply(ctx: Context) {
+    registerContinuationRead(ctx)
     ctx.http.route(
       ctx,
       'POST',

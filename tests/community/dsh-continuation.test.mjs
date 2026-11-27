@@ -1,0 +1,309 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
+import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { until } from './compose-project.mjs'
+import { answer } from './model-response.mjs'
+
+test(
+  'inspecting an interrupted native reply verifies its original input without contacting the model',
+  { timeout: 60000 },
+  async (t) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'teloa-native-checkpoint-')))
+    const workspace = join(root, 'inventory')
+    await mkdir(workspace)
+    let requests = 0
+    const server = createServer((req, res) => {
+      requests++
+      req.resume()
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          error: { type: 'invalid_request_error', message: 'Synthetic unavailable model' },
+        }),
+      )
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(async () => {
+      server.closeAllConnections()
+      await new Promise((done) => server.close(done))
+      await rm(root, { recursive: true, force: true })
+    })
+    const driver = createDshDriver({
+      home: join(root, 'dsh'),
+      workspace,
+      allowedTools: [],
+      modelKey: async () => '',
+    })
+    let anchor, sessionId
+    await assert.rejects(
+      driver({
+        conversationId: randomUUID(),
+        executionId: randomUUID(),
+        workspace,
+        text: 'Summarize the sample inventory.',
+        model: {
+          provider: 'openai-compatible',
+          name: 'sample',
+          url: 'http://127.0.0.1:' + server.address().port + '/v1',
+          secret: { mode: 'none' },
+        },
+        onSession: (id) => {
+          sessionId = id
+        },
+        onText() {},
+        onInputCheckpoint: (receipt) => {
+          anchor = receipt
+        },
+        signal: AbortSignal.timeout(15000),
+      }),
+    )
+    assert.ok(sessionId)
+    assert.equal(anchor?.sessionId, sessionId)
+    assert.deepEqual(Object.keys(anchor).sort(), ['messageSeq', 'prefixSha256', 'sessionId'])
+    const attempts = requests
+    assert.ok(attempts > 0)
+    const inspect = (input, directory = workspace) =>
+      driver.inspectContinuation({
+        anchor: input,
+        workspace: directory,
+        signal: AbortSignal.timeout(10000),
+      })
+    const ready = await inspect(anchor)
+    assert.match(ready, /^[a-f0-9]{64}$/)
+    assert.equal(await inspect(anchor), ready)
+    assert.equal(await inspect({ ...anchor, prefixSha256: '0'.repeat(64) }), null)
+    assert.equal(await inspect(anchor, root), null)
+    assert.equal(requests, attempts)
+  },
+)
+
+test(
+  'a paired personal Node verifies only the failed input in the selected directory, including after reconnect',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await protocolFixture(t)
+    const root = await realpath(f.dir)
+    const directory = join(root, 'personal')
+    const project = join(directory, 'demo')
+    await mkdir(project, { recursive: true })
+    let calls = 0
+    let succeed = false
+    const server = createServer(async (req, res) => {
+      let body = ''
+      for await (const part of req) body += part
+      calls++
+      if (succeed) return answer(res, JSON.parse(body).model, 'The example has three entries.')
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          error: { type: 'invalid_request_error', message: 'Sample response unavailable' },
+        }),
+      )
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(async () => {
+      server.closeAllConnections()
+      await new Promise((done) => server.close(done))
+    })
+    const account = await f.json('POST', '/api/accounts', {
+      teamId: null,
+      kind: 'model',
+      name: '清单示例',
+      settings: {
+        provider: 'openai-compatible',
+        model: 'inventory',
+        url: 'http://127.0.0.1:' + server.address().port + '/v1',
+        secret: { mode: 'none' },
+      },
+    })
+    const settings = await f.json('GET', '/api/settings/models')
+    await f.json('PUT', '/api/settings/models', {
+      expectedRevision: settings.revision,
+      preferences: { ...settings.preferences, primaryId: account.id, suggestions: false },
+    })
+    const driver = createDshDriver({
+      home: join(root, 'native'),
+      workspace: directory,
+      allowedTools: [],
+      modelKey: async () => '',
+    })
+    const connect = async () => {
+      const node = new TeloaNode(f.journal, f.pairing, driver, undefined, {
+        directory,
+        kind: 'computer',
+        name: '个人示例',
+        platformHost: false,
+      })
+      const online = Promise.withResolvers()
+      const connected = node.connect(f.endpoint, online.resolve)
+      const close = async () => {
+        await node.stop()
+        await connected.catch(() => {})
+      }
+      f.closePeers(close)
+      await online.promise
+      return close
+    }
+    const close = await connect()
+    const conversation = await f.json('POST', '/conversations/assistant')
+    const path = '/conversations/' + conversation.id
+    const target = f.pairing.binding.environmentId
+    const context = () => f.json('GET', path + '/context')
+    const setDirectory = async (value) =>
+      f.json('POST', path + '/context', {
+        requestId: randomUUID(),
+        expectedRevision: (await context()).revision,
+        change: { kind: 'directory', environmentId: target, path: value },
+      })
+    await until(
+      context,
+      (value) => value.environments.some((e) => e.id === target && e.profile),
+      'original workspace',
+    )
+    await setDirectory(project)
+    const hidden = { sessionId: conversation.id, available: false }
+    const inspect = () => f.json('GET', path + '/continuation')
+    assert.deepEqual(await inspect(), hidden)
+    const failed = await f.json('POST', path + '/messages', {
+      requestId: randomUUID(),
+      text: 'Summarize the sample inventory.',
+    })
+    await until(
+      () => f.json('GET', '/executions/' + failed.executionId),
+      (item) => item.state === 'failed',
+      'failed native turn',
+    )
+    const initial = await until(inspect, (item) => item.available, 'verified native prefix')
+    assert.deepEqual(Object.keys(initial).sort(), ['available', 'prefixSha256', 'sessionId'])
+    assert.equal(initial.sessionId, conversation.id)
+    assert.match(initial.prefixSha256, /^[a-f0-9]{64}$/)
+    const attempts = calls
+    assert.ok(attempts > 0)
+    assert.equal((await f.api('GET', path + '/continuation?asEmployee=x')).status, 403)
+    assert.equal(
+      (await f.api('GET', '/conversations/' + randomUUID() + '/continuation')).status,
+      404,
+    )
+    await setDirectory(directory)
+    assert.deepEqual(await inspect(), hidden)
+    await setDirectory(project)
+    assert.deepEqual(await inspect(), initial)
+    await close()
+    assert.deepEqual(await inspect(), hidden)
+    await connect()
+    assert.deepEqual(await inspect(), initial)
+    assert.equal(calls, attempts)
+    succeed = true
+    const next = await f.json('POST', path + '/messages', {
+      requestId: randomUUID(),
+      text: 'What was the final count?',
+    })
+    await until(
+      () => f.json('GET', '/executions/' + next.executionId),
+      (item) => item.state === 'completed',
+      'new turn committed',
+    )
+    assert.deepEqual(await inspect(), hidden)
+    assert.equal(
+      await f.ctx.nodes.inspectContinuation(
+        f.pairing.binding.nodeId,
+        conversation.id,
+        failed.executionId,
+      ),
+      null,
+    )
+  },
+)
+
+test(
+  'the native history distinguishes a confirmed file read from an earlier file change when the model fails',
+  { timeout: 60000 },
+  async (t) => {
+    const workspace = await realpath(await mkdtemp(join(tmpdir(), 'teloa-prefix-tools-')))
+    await writeFile(join(workspace, 'inventory.txt'), 'three synthetic items')
+    let operation,
+      attempts = 0,
+      calls = 0
+    const server = createServer(async (req, res) => {
+      let raw = ''
+      for await (const part of req) raw += part
+      attempts++
+      const body = JSON.parse(raw)
+      if (body.messages.some((m) => m.role === 'tool')) {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        return res.end(
+          JSON.stringify({
+            error: { type: 'invalid_request_error', message: 'Synthetic interruption after tool' },
+          }),
+        )
+      }
+      calls++
+      answer(res, body.model, operation)
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(async () => {
+      server.closeAllConnections()
+      await new Promise((done) => server.close(done))
+      await rm(workspace, { recursive: true, force: true })
+    })
+    const driver = createDshDriver({
+      home: join(workspace, 'native'),
+      workspace,
+      allowedTools: ['read', 'write'],
+      modelKey: async () => '',
+    })
+    for (const tool of ['read', 'write']) {
+      let anchor
+      operation =
+        tool === 'read'
+          ? { tool, args: { file_path: 'inventory.txt' } }
+          : { tool, args: { file_path: 'draft.txt', content: 'reviewed example' } }
+      await assert.rejects(
+        driver({
+          conversationId: randomUUID(),
+          executionId: randomUUID(),
+          workspace,
+          text: 'Review the synthetic inventory.',
+          model: {
+            provider: 'openai-compatible',
+            url: 'http://127.0.0.1:' + server.address().port + '/v1',
+            name: 'fixture',
+            secret: { mode: 'none' },
+          },
+          environmentTools: ['read-files', 'edit-files'],
+          onText() {},
+          onSession() {},
+          onInputCheckpoint(value) {
+            anchor = value
+          },
+          signal: AbortSignal.timeout(15000),
+        }),
+      )
+      assert.ok(anchor)
+      const before = attempts
+      const inspected = await driver.inspectContinuation({
+        workspace,
+        anchor,
+        signal: AbortSignal.timeout(10000),
+      })
+      if (tool === 'read') assert.match(inspected, /^[a-f0-9]{64}$/)
+      else {
+        assert.equal(inspected, null)
+        assert.equal(await readFile(join(workspace, 'draft.txt'), 'utf8'), 'reviewed example')
+      }
+      assert.equal(attempts, before)
+    }
+    assert.equal(calls, 2)
+  },
+)

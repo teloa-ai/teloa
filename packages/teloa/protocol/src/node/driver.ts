@@ -1,3 +1,5 @@
+import type { NativeInputCheckpoint } from './continuation.ts'
+
 /** The runtime adapter receives only the previously bound conversation and the current turn. */
 export interface ChatTurn {
   workspace?: string
@@ -52,6 +54,7 @@ export interface ChatTurn {
   signal: AbortSignal
   nativeSessionId?: string
   onSession: (nativeSessionId: string) => void
+  onInputCheckpoint?: (receipt: NativeInputCheckpoint) => void
   onText: (delta: string, reset?: boolean) => void
   /** Canonical location from a successful file mutation in the replying session. */
   onProducedFile?: (path: string) => void
@@ -74,6 +77,7 @@ export type QuestionTurn = Omit<
   | 'readSkill'
   | 'sharedFiles'
   | 'onProducedFile'
+  | 'onInputCheckpoint'
   | 'onExecutionTeam'
   | 'onToolActivity'
 >
@@ -82,6 +86,11 @@ export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   creatorMode?: true
   reportsWorkingFiles?: true
   reportsExecutionTeam?: true
+  inspectContinuation?: (request: {
+    anchor: NativeInputCheckpoint
+    workspace: string
+    signal: AbortSignal
+  }) => Promise<string | null>
   /** Read only the packaged declaration for the named mode. Runtime settings can contain secrets. */
   readPresetDocument?: (
     mode: import('../workbench/conversation-directory.ts').AssistantMode,

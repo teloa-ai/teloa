@@ -1,3 +1,5 @@
+import type { ConversationContinuationStatus } from '@teloa/protocol'
+
 type Facts = {
   identity: object
   current: boolean
@@ -6,12 +8,11 @@ type Facts = {
   pending: boolean
   blocked: boolean
 }
-type Inspection = { sessionId: string; available: boolean; prefixSha256?: string }
 type ContinuationPorts = {
   sessionId: string
   facts: () => Facts
   subscribe: (listener: () => void) => () => void
-  inspect: () => Promise<Inspection>
+  inspect: () => Promise<ConversationContinuationStatus>
   resume: (prefixSha256: string) => Promise<{ sessionId: string; accepted: boolean }>
 }
 type Checkpoint = { identity: object; digest: string; unconfirmed: boolean }

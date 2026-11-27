@@ -65,6 +65,10 @@
 
 协商版本 7 后，平台可在本人主聊首次派发到私人环境时一并固定 `reportCapabilityObservation`。本人查询能力时，Node 将本次实际读到的技能与 MCP 工具名称、说明和时刻交给平台。只有原调用成功且结果一致时，原消息才可展开这份清单。超出控制消息上限时沿用事件文件通道。已产生的清单遇到低版本连接，保留至支持它的连接恢复；尚未产生清单的旧会话仍可读取原来的工具状态。[查询回执与版本核对](../../../../openspec/changes/migrate-workbench-interface/evidence/capability-tool-card.md#从原消息重看)
 
+### 查询原会话能否接续
+
+协议版本 10 支持平台按对话和执行编号向原私人 Node 查询检查点。当前工作目录、团队上下文和原绑定仍须有效。Node 使用本地保存的原输入摘要核对 DSH 的历史，返回可用前缀的 SHA-256 或空结果。原生会话编号、模型输入、历史正文和工具输出保留在 Node。网页打开历史、刷新或重新连接只触发查询。[原控件和实测范围](../../../../openspec/changes/migrate-workbench-interface/evidence/manual-continuation.md)
+
 ### 监听 Node 领取已派任务
 
 当只有平台能连接 Node 时，双方可协商 `listener-assigned-work-v1`。团队 Node 可领取签给本团队员工的任务，配有项目目录的私人 Node 可领取交给助手的报告任务。Node 通过已认证的控制连接提交执行号、临时接收公钥及签名。平台用同一套任务签发检查核对用户、工作空间、Node、环境与团队，把简报和本轮可用的模型配置加密交付到该 Node 的一次性 HTTP 地址。

@@ -28,6 +28,9 @@ import {
   personalModelCapability,
   assistantCreatorCapability,
   assistantPresetDocumentCapability,
+  continuationProtocolVersion,
+  protocolVersion,
+  type ContinuationResult,
   modelAttemptsCapability,
   executionTeamCapability,
   collectionCapability,
@@ -173,6 +176,14 @@ export class NodeGateway {
   private readonly componentReports = new WeakMap<WebSocket, string | null>()
   private readonly personalModels = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
+  private readonly continuationReads = new NodeReadRequests<
+    Pick<ContinuationResult, 'conversationId' | 'executionId'>,
+    ContinuationResult
+  >((id, source) => ({ type: 'continuationQuery', id, ...source }), {
+    busy: 'continuation_busy',
+    unsupported: 'continuation_unsupported',
+    timeout: 'continuation_timeout',
+  })
   private readonly presetReads = new NodeReadRequests<AssistantMode, PresetDocument>(
     (id, mode) => ({ type: 'presetDocumentQuery', id, mode }),
     {
@@ -238,7 +249,7 @@ export class NodeGateway {
     this.privateInputs = new PrivateInputDeliveries(this.executions.personalInputs, key)
     this.registry = new NodeRegistry(ctx.database, key)
     this.server.on('headers', (headers) =>
-      headers.push(platformProtocolHeader + ': ' + employeeLocalMcpProtocolVersion),
+      headers.push(platformProtocolHeader + ': ' + protocolVersion),
     )
     ctx.http.upgrade(ctx, controlPath, (request, socket, head) => {
       this.server.handleUpgrade(request, socket, head, (ws) => {
@@ -305,6 +316,14 @@ export class NodeGateway {
   }
   supportsPresetDocuments(id: string) {
     return this.presetReads.supported(this.socketFor(id))
+  }
+  async inspectContinuation(nodeId: string, conversationId: string, executionId: string) {
+    const socket = this.socketFor(nodeId)
+    if (!this.continuationReads.supported(socket)) return null
+    const result = await this.continuationReads.request(socket, { conversationId, executionId })
+    if (result.conversationId !== conversationId || result.executionId !== executionId)
+      throw new HttpError(409, 'continuation_source_changed')
+    return result.prefixSha256
   }
   async readPresetDocument(id: string, mode: AssistantMode) {
     const document = await this.presetReads.request(this.socketFor(id), mode)
@@ -651,6 +670,8 @@ export class NodeGateway {
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
       this.protocolVersions.set(socket, version)
+      if (version >= continuationProtocolVersion && !pairing.binding.teamId)
+        this.continuationReads.enable(socket)
       if (negotiated.capabilities.includes(skillAuthorityCapability)) {
         this.skillAuthority.enable(socket, version, version >= employeeLocalMcpProtocolVersion)
         if (version >= skillHostStatusProtocolVersion) this.skillHostReads.enable(socket)
@@ -843,6 +864,12 @@ export class NodeGateway {
       void this.reverseParts
         .receive(socket, frame)
         .catch(() => socket.close(1008, 'file_parts_not_negotiated'))
+      return
+    }
+    if (frame.type === 'continuationResponse') {
+      if (!this.continuationReads.supported(socket))
+        throw new ControlError('continuation_not_negotiated')
+      this.continuationReads.receive(socket, frame)
       return
     }
     if (frame.type === 'presetDocumentResponse') {

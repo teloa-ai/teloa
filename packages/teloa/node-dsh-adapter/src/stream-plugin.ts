@@ -10,6 +10,7 @@ import { capabilityToolName, type CapabilityObservation } from '@teloa/protocol'
 import { observeModelAttempts } from './model-attempts.ts'
 import { observeExecutionTeam } from './execution-team.ts'
 import { observeToolActivity } from './tool-activity.ts'
+import { observeOriginalInput } from './continuation-history.ts'
 import { helperTool } from './execution-helpers.ts'
 import { createWriteStream } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
@@ -29,6 +30,7 @@ export function apply(
     reportWorkingFiles?: boolean
     reportExecutionTeam?: boolean
     reportToolActivity?: boolean
+    reportInputCheckpoint?: boolean
     maxOutputTokens?: number
     materialTools?: { canEdit: boolean }
     recordEntry?: boolean
@@ -104,6 +106,10 @@ export function apply(
       )
   }
   const output = createWriteStream('', { fd: 3, autoClose: false })
+  if (config.reportInputCheckpoint && !config.questionOnly && !config.creatorMode)
+    observeOriginalInput(ctx, (inputCheckpoint) =>
+      output.write(JSON.stringify({ inputCheckpoint }) + '\n'),
+    )
   if (config.reportToolActivity && !config.questionOnly)
     observeToolActivity(
       ctx,

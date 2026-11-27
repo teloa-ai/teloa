@@ -26,6 +26,11 @@ export interface ConversationTurnOutcome {
   reason: (typeof conversationFailureReasons)[number] | null
 }
 
+/** The session ID here is the Teloa conversation visible to its owner. */
+export type ConversationContinuationStatus =
+  | { sessionId: string; available: false }
+  | { sessionId: string; available: true; prefixSha256: string }
+
 export interface ConversationTurnOutcomePage {
   conversationId: string
   items: ConversationTurnOutcome[]

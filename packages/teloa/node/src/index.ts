@@ -102,6 +102,7 @@ import {
   personalModelCapability,
   assistantCreatorCapability,
   assistantPresetDocumentCapability,
+  continuationProtocolVersion,
   privateMemoryCapability,
 } from '@teloa/protocol/node'
 import { teamApplicationDriver } from './work-action.ts'
@@ -154,6 +155,7 @@ export class TeloaNode {
   private readonly operationJobs = new Set<Promise<void>>()
   private readonly jobs = new Map<string, AbortController>()
   private readonly conversationTails = new Map<string, Promise<void>>()
+  private readonly continuationReads = new WeakMap<WebSocket, number>()
   private readonly queued = new Set<string>()
   private readonly lastReplayed = new Map<string, number>()
   private active?: WebSocket
@@ -367,6 +369,8 @@ export class TeloaNode {
         throw new ControlError('platform_scope_rejected')
       verifyHandshake(this.pairing.platformKey, 'platform', hello, challenge, challenge.signature)
       this.protocolVersions.set(socket, challenge.version)
+      if (challenge.version >= continuationProtocolVersion && !this.pairing.binding.teamId)
+        this.continuationReads.set(socket, 0)
       socket.send(
         encodeControl({
           type: 'ready',
@@ -592,6 +596,11 @@ export class TeloaNode {
       void this.localFiles
         .serve(socket, connection.origin, frame)
         .catch(() => socket.close(1008, 'invalid_file_read'))
+    } else if (frame.type === 'continuationQuery') {
+      const socket = this.active
+      if (!socket || !this.continuationReads.has(socket))
+        throw new ControlError('continuation_not_negotiated')
+      void this.serveContinuation(socket, frame)
     } else if (frame.type === 'presetDocumentQuery') {
       const socket = this.active
       if (!socket || !this.presetReads.has(socket))
@@ -956,6 +965,63 @@ export class TeloaNode {
     await this.speech?.close()
     await this.localFiles?.office?.close()
   }
+  private async serveContinuation(
+    socket: WebSocket,
+    frame: Extract<ControlFrame, { type: 'continuationQuery' }>,
+  ) {
+    const active = this.continuationReads.get(socket)!
+    if (active >= 2 || socket.bufferedAmount > 8 * controlLimit) {
+      socket.send(
+        encodeControl({
+          type: 'continuationResponse',
+          id: frame.id,
+          result: { error: 'continuation_busy' },
+        }),
+      )
+      return
+    }
+    const { conversationId, executionId } = frame
+    const read = () =>
+      this.journal.continuationInput(this.pairing.binding, conversationId, executionId)
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    socket.once('close', abort)
+    this.continuationReads.set(socket, active + 1)
+    let prefixSha256: string | null = null
+    try {
+      const input = read()
+      if (
+        input &&
+        !this.conversationTails.has(conversationId) &&
+        this.runChat.inspectContinuation &&
+        this.workspace
+      ) {
+        await this.workspace.requireDirectory(input.workspace)
+        const inspected = await this.runChat.inspectContinuation({
+          ...input,
+          signal: controller.signal,
+        })
+        if (
+          !this.conversationTails.has(conversationId) &&
+          read()?.anchor.prefixSha256 === input.anchor.prefixSha256
+        )
+          prefixSha256 = inspected
+      }
+    } catch {
+      // A missing, moved or superseded history cannot offer a continuation.
+    } finally {
+      this.continuationReads.set(socket, this.continuationReads.get(socket)! - 1)
+      socket.off('close', abort)
+    }
+    if (this.active === socket && socket.readyState === WebSocket.OPEN)
+      socket.send(
+        encodeControl({
+          type: 'continuationResponse',
+          id: frame.id,
+          result: { conversationId, executionId, prefixSha256 },
+        }),
+      )
+  }
   private async servePresetDocument(
     socket: WebSocket,
     frame: Extract<ControlFrame, { type: 'presetDocumentQuery' }>,
@@ -1146,6 +1212,26 @@ export class TeloaNode {
           : {}),
         signal: controller.signal,
         ...observation.driverOptions,
+        ...(directory &&
+        !shared &&
+        sources &&
+        this.runChat.inspectContinuation &&
+        !command.questionOnly &&
+        !prepared.assistantMode &&
+        !this.pairing.binding.teamId
+          ? {
+              onInputCheckpoint: (anchor: import('@teloa/protocol/node').NativeInputCheckpoint) => {
+                if (!controller.signal.aborted)
+                  this.journal.captureInput(
+                    this.pairing.binding,
+                    input.conversationId,
+                    id,
+                    directory,
+                    anchor,
+                  )
+              },
+            }
+          : {}),
         ...(command.reportToolActivity
           ? {
               onToolActivity: (call: ToolActivity) => {

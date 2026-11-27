@@ -24,6 +24,12 @@ import { environmentPath } from '../workbench/environments.ts'
 import { nodeComponents } from '../workbench/components.ts'
 import { localModelQuery, localModelResponse } from './local-models.ts'
 import { presetDocumentQuery, presetDocumentResponse } from './assistant-presets.ts'
+import {
+  continuationQuery,
+  continuationResponse,
+  continuationProtocolVersion,
+  engineSessionId,
+} from './continuation.ts'
 import { workingFileRead, workingFileStatus } from './working-files.ts'
 import { speechOffer, speechReply, cancelSpeech } from './voice.ts'
 import {
@@ -59,10 +65,11 @@ export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const toolActivityProtocolVersion = 5
 export const privateCapabilitiesProtocolVersion = 7
-export const protocolVersion = employeeLocalMcpProtocolVersion
+export const protocolVersion = continuationProtocolVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  employeeLocalMcpProtocolVersion,
   localMcpCatalogProtocolVersion,
   privateCapabilitiesProtocolVersion,
   cliEnvironmentProtocolVersion,
@@ -80,7 +87,7 @@ export function offeredProtocolVersions(platformHint: unknown) {
     /^[0-9]{1,6}$/.test(platformHint) &&
     Number(platformHint) >= employeeLocalMcpProtocolVersion
   return modern
-    ? supportedProtocolVersions.slice(0, 8)
+    ? supportedProtocolVersions.filter((v) => v <= Number(platformHint)).slice(0, 8)
     : supportedProtocolVersions.filter((v) => v <= localMcpCatalogProtocolVersion)
 }
 export function negotiateProtocolVersion(offered: readonly number[]) {
@@ -94,7 +101,7 @@ export const assistantCreatorCapability = 'assistant-creator-v1'
 export const modelAttemptsCapability = 'model-attempts-v1'
 export const executionTeamCapability = 'execution-team-v1'
 export const componentReportCapability = 'component-report-v1'
-export const engineSessionId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/u)
+export { engineSessionId }
 export const operationCapability = 'approved-tool'
 export const teamActionCapability = 'team-application'
 export const stopTeamWorkCapability = 'stop-assigned-work'
@@ -313,6 +320,8 @@ const controlFrame = z.union([
   localModelResponse,
   presetDocumentQuery,
   presetDocumentResponse,
+  continuationQuery,
+  continuationResponse,
   directoryResult,
   workingFileRead,
   workingFileStatus,

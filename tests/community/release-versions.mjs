@@ -61,7 +61,7 @@ export async function verifyRelease({ args, installed, mode, base, get, evidence
   assert.equal(report.databases.business, platform.businessSchema)
   assert.equal(report.databases.temporal.current, '1.19')
   assert.equal(report.databases.visibility.current, '1.14')
-  assert.equal(report.databases.nodeJournal, 3)
+  assert.equal(report.databases.nodeJournal, 4)
   const served = await fetch(base + '/')
   assert.equal(served.status, 200)
   assert.equal(

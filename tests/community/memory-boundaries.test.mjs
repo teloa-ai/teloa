@@ -384,7 +384,9 @@ test('upgrading a v2 journal preserves its paired identity and native session un
   first.bindSession(binding, conversation, native)
   first.close()
   const legacy = new DatabaseSync(path)
-  legacy.exec('ALTER TABLE sessions DROP COLUMN context_key; PRAGMA user_version=2')
+  legacy.exec(
+    'ALTER TABLE sessions DROP COLUMN checkpoint; ALTER TABLE sessions DROP COLUMN context_key; PRAGMA user_version=2',
+  )
   legacy.close()
   const upgraded = new NodeJournal(path)
   try {
