@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ApplicationOAuthConfig, ApplicationOAuthIdentity } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
-import { teamRequest } from '../teams-client.ts'
+import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { ApplicationOAuthEditor } from './ApplicationOAuthEditor.tsx'
 import css from './McpConnectionView.module.css'
 
@@ -40,6 +40,7 @@ export function ApplicationOAuthLoginFields({
   const [config, setConfig] = useState<ApplicationOAuthConfig>(identity.config ?? blank),
     [secret, setSecret] = useState(''),
     [login, setLogin] = useState<Started>(),
+    [statusUnreadable, setStatusUnreadable] = useState(false),
     [redirect, setRedirect] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
@@ -54,7 +55,7 @@ export function ApplicationOAuthLoginFields({
   }
   const machine = config.grant === 'client_credentials'
   useEffect(() => {
-    if (!login) return
+    if (!login || statusUnreadable) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     const poll = async () => {
@@ -74,10 +75,14 @@ export function ApplicationOAuthLoginFields({
           onSaved()
         } else setError(result.reason ?? 'oauth_provider_unavailable')
       } catch (e) {
-        if (!controller.signal.aborted) {
-          setError((e as Error).message)
+        if (controller.signal.aborted) return
+        const expired =
+          e instanceof TeamRequestError && e.status === 404 && e.message === 'oauth_login_expired'
+        if (expired || (e instanceof TeamRequestError && (e.status === 401 || e.status === 403))) {
+          setError(e.message)
           setLogin(undefined)
-        }
+          if (expired) onSaved()
+        } else setStatusUnreadable(true)
       }
     }
     timer = setTimeout(() => void poll(), 500)
@@ -85,8 +90,9 @@ export function ApplicationOAuthLoginFields({
       controller.abort()
       clearTimeout(timer)
     }
-  }, [login, onSaved])
+  }, [login, onSaved, statusUnreadable])
   async function submit() {
+    if (busy || login) return
     const popup = machine ? null : window.open('about:blank', '_blank')
     if (popup) popup.opener = null
     setError('')
@@ -191,6 +197,7 @@ export function ApplicationOAuthLoginFields({
       'Configure the platform’s public HTTPS origin first.',
     ),
     oauth_short_token_required: t('credentialStore.oauth.tokenLifetime'),
+    oauth_login_expired: t('credentialStore.oauth.expiredStatus'),
     oauth_scope_changed: c(
       '授权范围与应用声明不符，请核对应用版本和授权服务。',
       'The granted scopes differ from the application declaration. Check the adopted version and authorization server.',
@@ -248,7 +255,15 @@ export function ApplicationOAuthLoginFields({
               : c('重新登录此身份', 'Sign in again for this identity')}
         </button>
       </fieldset>
-      {login && (
+      {login && statusUnreadable && (
+        <div>
+          <p role="status">{t('credentialStore.oauth.unreadableStatus')}</p>
+          <button type="button" onClick={() => setStatusUnreadable(false)}>
+            {t('credentialStore.oauth.recheckStatus')}
+          </button>
+        </div>
+      )}
+      {login && !statusUnreadable && (
         <p role="status">
           {c('请在授权页完成登录。', 'Complete sign-in on the authorization page.')}{' '}
           <a href={login.startUrl} target="_blank" rel="noopener noreferrer">

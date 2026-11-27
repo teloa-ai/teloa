@@ -59,17 +59,50 @@ test(
     await panel.getByText('应用要求的 scope：records.read', { exact: true }).waitFor()
     assert.equal(await panel.getByLabel('OAuth 登录地址').inputValue(), auth.issuer + '/authorize')
     assert.equal(await panel.getByLabel('OAuth 账号查询地址').inputValue(), auth.issuer + '/who')
+    const statusReads = []
+    let interruptStatus = true
+    let expireAfterSave = false
+    let loginStarts = 0
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/oauth/logins'))
+        loginStarts++
+    })
+    await page.route('**/api/application-oauth/logins/*', async (route) => {
+      statusReads.push(new URL(route.request().url()).pathname)
+      if (interruptStatus)
+        return route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
+      if (expireAfterSave) {
+        const response = await route.fetch()
+        if ((await response.json()).state === 'saved') {
+          expireAfterSave = false
+          return route.fulfill({ status: 404, json: { error: 'oauth_login_expired' } })
+        }
+        return route.fulfill({ response })
+      }
+      return route.continue()
+    })
     auth.state.lifetime = 7200
     const [longLived] = await Promise.all([
       page.waitForEvent('popup'),
       panel.getByRole('button', { name: '登录并保存调用身份' }).click(),
     ])
     await longLived.waitForURL((url) => url.href.startsWith(callback + '?'))
+    const checkOriginal = panel.getByRole('button', { name: '重新核对本次登录' })
+    await checkOriginal.waitFor()
+    assert.ok(await panel.getByRole('button', { name: '登录并保存调用身份' }).isDisabled())
+    assert.equal(await panel.getByLabel('客户端密钥').inputValue(), '')
+    interruptStatus = false
+    await checkOriginal.press('Enter')
     const lifetimeHint = panel.getByText(
       '请调整授权服务器，签发有效期不超过一小时的访问令牌，并在响应中声明有效期。',
     )
     await lifetimeHint.waitFor()
+    assert.ok(statusReads.length >= 2)
+    assert.equal(new Set(statusReads).size, 1)
+    assert.equal(loginStarts, 1)
+    assert.equal(auth.state.exchanges, 1)
     await longLived.close()
+    expireAfterSave = true
     auth.state.lifetime = 3600
     await panel.getByLabel('客户端密钥').fill(auth.state.secret)
     const [consent] = await Promise.all([
@@ -79,6 +112,10 @@ test(
     await consent.waitForURL((url) => url.href.startsWith(callback + '?'))
     await consent.getByText('应用账号已连接。', { exact: false }).waitFor()
     await panel.getByText('已连接 · person-72', { exact: true }).waitFor()
+    await panel
+      .getByText('本次登录的查询期限已过。请先核对当前身份的连接状态。', { exact: true })
+      .waitFor()
+    assert.equal(loginStarts, 2)
     assert.equal(auth.state.exchanges, 2)
     assert.equal(await panel.getByLabel('客户端密钥').inputValue(), '')
     const browserStorage = await page.evaluate(() =>
