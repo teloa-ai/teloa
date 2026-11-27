@@ -38,6 +38,14 @@
 
 同日，`d80bf237` 的全量回归在第一次按键前遇到同样的竞态。现在三个阶段分别等待 Firefox 捕获实际的键盘或鼠标操作再切换响应。用例在第一次按键前主动断开另一台配对 Node，核实后台刷新仍返回 503，直到按 Enter 才进入下一阶段。包括草稿、历史和零写入断言的完整用例单独连续通过两次，分别为 27.1 秒和 16.6 秒。[浏览器验收](../../../../tests/community/conversation-binding-browser.test.mjs)
 
+## 保留后台核对期间的重试按钮
+
+2026-11-27，独立检出 `1b2b0643` 在工作环境读取失败后，观察到输入栏从错误提示切回加载状态。随后让未被选中的 Node 离线，并扣住后台重读的响应，在本地同样复现。「重试绑定」在这段时间消失，键盘焦点随之丢失。
+
+修正后，后台读取期间原错误和已聚焦的按钮继续可用。本人按 Enter 重试时才进入等待状态。返回了残缺数据、改选对话后收到旧响应、以及原对话后续正常恢复的情况均已核对。历史消息和草稿保留，整个重试过程没有发起写入或新的模型执行。[实际浏览器和两台 Node](../../../../tests/community/conversation-binding-browser.test.mjs)
+
+工作台类型检查及生产构建通过。绑定条、两窗口选择与执行环境三份测试串行 7/7 通过，用时 112.1 秒，零跳过、零取消。
+
 ## 原商业宿主的订阅提示
 
 基准 `61192a3b:packages/client/ui-workbench/src/client/session-capability-presentation.ts` 在社区版（原宿主值 `Free`）直接给出就绪状态，所需商业能力为空，查询次数为零。相邻的 `SessionCapabilityNotice.tsx` 在这个状态返回空视图。用同一基准的 `tests/session-capability-presentation.test.ts` 重跑四项测试，覆盖社区身份、到期与恢复、读失败及切换身份。新工作台的环境离线、工具权限和凭据提示各自依据平台的实际状态。商业许可沿用 A8 的范围。[版本与能力](../../../../docs/architecture/foundation/a8-edition-and-capabilities.md#三种判断各司其职)

@@ -77,6 +77,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [latestExecution, setLatestExecution] = useState<string>()
   const {
     place,
+    bindingFailure,
+    retryBinding,
     revision: placeRevision,
     refresh: refreshPlace,
     request: placeRequest,
@@ -796,7 +798,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     choosingMode: Boolean(id && modeWrite === id),
     chooseMode,
     updatingPlace,
-    refreshPlace,
+    bindingFailure,
+    retryBinding,
     changingPlace,
     owner,
     preview,

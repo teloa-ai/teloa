@@ -644,14 +644,7 @@ export function ConversationPane({
                     </p>
                   )}
                   {chat.id && !chat.place.data && !chat.archived && (home || !approval) && (
-                    <BindingStatus
-                      failure={
-                        'revision' in chat.place && chat.place.revision === chat.workRevision
-                          ? chat.place.failure
-                          : undefined
-                      }
-                      retry={chat.refreshPlace}
-                    />
+                    <BindingStatus failure={chat.bindingFailure} retry={chat.retryBinding} />
                   )}
                   {chat.archived ? (
                     <p className={shell.notice} role="status">

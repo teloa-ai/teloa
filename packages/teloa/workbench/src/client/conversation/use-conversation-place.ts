@@ -6,6 +6,7 @@ import { usePlaceRequest } from './use-place-request.ts'
 export function useConversationPlace(id: string | undefined, session: string) {
   const sequence = useRef(0)
   const [revision, setRevision] = useState(0)
+  const [retry, setRetry] = useState<{ conversation: string; revision: number }>()
   const [change, setChange] = useState<{ conversation: string; readAfter?: number }>()
   const refresh = useCallback(() => {
     const next = ++sequence.current
@@ -18,6 +19,13 @@ export function useConversationPlace(id: string | undefined, session: string) {
     true,
     conversationPlace,
   )
+  function retryBinding() {
+    if (id) setRetry({ conversation: id, revision: refresh() })
+  }
+  const awaitingRetry =
+    retry &&
+    retry.conversation === id &&
+    (!('revision' in place) || place.revision < retry.revision)
   function beginChange(conversation: string) {
     const attempt = { conversation }
     setChange(attempt)
@@ -35,5 +43,14 @@ export function useConversationPlace(id: string | undefined, session: string) {
       !place.data ||
       !('revision' in place) ||
       place.revision < change.readAfter)
-  return { place, revision, refresh, request, updating, changing: updating || request.pending }
+  return {
+    place,
+    revision,
+    refresh,
+    request,
+    updating,
+    changing: updating || request.pending,
+    bindingFailure: awaitingRetry ? undefined : place.failure,
+    retryBinding,
+  }
 }

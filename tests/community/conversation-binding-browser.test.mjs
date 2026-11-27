@@ -50,6 +50,10 @@ test(
     })
     const replies = Array.from({ length: 3 }, () => Promise.withResolvers())
     t.after(() => replies.forEach((reply) => reply.resolve({ status: 503 })))
+    let pauseBackground = false
+    const backgroundStarted = Promise.withResolvers(),
+      releaseBackground = Promise.withResolvers()
+    t.after(() => releaseBackground.resolve())
     // Background reads can occur while Firefox is locating the button. Only the user's
     // activation advances the simulated service to its next response, including a keyboard click.
     await page.addInitScript(() => {
@@ -73,6 +77,10 @@ test(
         )
         if (attempt === replies.length) return route.continue()
         assert.ok(replies[attempt], 'unexpected retry activation')
+        if (attempt === 0 && pauseBackground) {
+          backgroundStarted.resolve()
+          await releaseBackground.promise
+        }
         await route.fulfill(await replies[attempt].promise)
       },
     )
@@ -133,7 +141,21 @@ test(
     const background = page.waitForResponse(
       (response) => response.url() === base + root + '/context' && response.status() === 503,
     )
-    await unusedNode.stop()
+    await retry.focus()
+    pauseBackground = true
+    try {
+      await unusedNode.stop()
+      await backgroundStarted.promise
+      assert.equal(
+        await strip.getAttribute('role'),
+        'alert',
+        'keep the last binding failure visible while an automatic read is pending',
+      )
+      assert.equal(await retry.evaluate((b) => b === b.ownerDocument.activeElement), true)
+    } finally {
+      pauseBackground = false
+      releaseBackground.resolve()
+    }
     await background
     assert.equal(await page.locator('html').getAttribute('data-binding-retry'), null)
     await retry.press('Enter')
