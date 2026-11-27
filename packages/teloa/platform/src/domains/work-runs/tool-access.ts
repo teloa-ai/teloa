@@ -14,8 +14,8 @@ type ActiveTurn = TurnState & {
   environment_id: string
   execution_id: string
 }
-async function activeTurn(client: PoolClient, id: string) {
-  return (
+async function activeTurn(client: PoolClient, id: string, binding?: Binding) {
+  const row = (
     await client.query<ActiveTurn>(
       `SELECT u.*,n.owner_id AS owner,n.public_key,n.platform_id,n.environment_id,cmd.id AS token FROM work_turns u
        JOIN node_bindings n ON n.node_id=u.node_id AND n.team_id=u.team_id AND n.workspace_id=u.workspace_id AND n.revoked_at IS NULL
@@ -28,6 +28,18 @@ async function activeTurn(client: PoolClient, id: string) {
       [id],
     )
   ).rows[0]
+  if (
+    !row ||
+    (binding &&
+      (row.node_id !== binding.nodeId ||
+        row.environment_id !== binding.environmentId ||
+        row.platform_id !== binding.platformId ||
+        row.owner !== binding.userId ||
+        row.workspace_id !== binding.workspaceId ||
+        row.team_id !== binding.teamId))
+  )
+    throw new HttpError(403, 'turn_proof_rejected')
+  return row
 }
 async function confirmedTurn(ctx: Context, client: PoolClient, row: ActiveTurn) {
   const owner = { userId: row.owner, workspace: { id: row.workspace_id } }
@@ -41,9 +53,10 @@ export async function issuedToolTurn(
   path: string,
   digest: string,
   proof: string,
+  binding?: Binding,
 ) {
-  const row = await activeTurn(client, id)
-  if (!row || !checkRequestProof(row.public_key, row.token, 'POST', path, digest, proof))
+  const row = await activeTurn(client, id, binding)
+  if (!checkRequestProof(row.public_key, row.token, 'POST', path, digest, proof))
     throw new HttpError(403, 'turn_proof_rejected')
   return confirmedTurn(ctx, client, row)
 }
@@ -55,16 +68,5 @@ export async function pairedToolTurn(
   id: string,
   binding: Binding,
 ) {
-  const row = await activeTurn(client, id)
-  if (
-    !row ||
-    row.node_id !== binding.nodeId ||
-    row.environment_id !== binding.environmentId ||
-    row.platform_id !== binding.platformId ||
-    row.owner !== binding.userId ||
-    row.workspace_id !== binding.workspaceId ||
-    row.team_id !== binding.teamId
-  )
-    throw new HttpError(403, 'turn_proof_rejected')
-  return confirmedTurn(ctx, client, row)
+  return confirmedTurn(ctx, client, await activeTurn(client, id, binding))
 }

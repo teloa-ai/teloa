@@ -68,7 +68,7 @@ export async function employeeTurn(
                 body,
                 active,
               )
-            : await channel.readDialogueMaterial(command, body, active)
+            : await channel.readMaterial(command, body, active)
         if (!response) throw new Error('Material unavailable')
         return openScopedInput(keys.privateKey, materialToolResult, response)
       },

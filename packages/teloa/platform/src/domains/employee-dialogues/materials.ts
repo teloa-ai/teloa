@@ -13,7 +13,7 @@ import {
   signedMaterialCall,
   type MaterialToolResult,
   type Binding,
-  type DialogueMaterialRequest,
+  type MaterialRequest,
 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import {
@@ -41,7 +41,7 @@ export async function serveDialogueMaterials(
 export async function receiveListeningMaterial(
   ctx: Context,
   key: KeyObject,
-  frame: DialogueMaterialRequest,
+  frame: MaterialRequest,
   binding: Binding,
   readBody: () => Promise<Buffer>,
   signal: AbortSignal,

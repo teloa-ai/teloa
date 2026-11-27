@@ -14,6 +14,7 @@ import {
   listenerContextCapability,
   listenerModelCapability,
   listenerAssignedWorkCapability,
+  listenerWorkMaterialsCapability,
   listenerApplicationCapability,
   listenerEmployeeDialogueCapability,
   componentReportCapability,
@@ -98,7 +99,7 @@ import {
   type InputResource,
   type OperationInput,
   type CollectionInputReader,
-  type DialogueMaterialReader,
+  type MaterialReader,
 } from './private-inputs.ts'
 import { WorkingFileReads } from './working-files.ts'
 import { TerminalChannels } from './terminal-channels.ts'
@@ -280,8 +281,9 @@ export class NodeGateway {
       this.server.close()
     })
   }
-  registerAssignedInput(ctx: Context, read: SignedInputReader) {
+  registerAssignedInput(ctx: Context, read: SignedInputReader, materials: MaterialReader) {
     this.privateInputs.registerReader(ctx, 'assigned-work', read)
+    this.privateInputs.registerMaterials(ctx, 'work-material', materials)
   }
   registerOperationInput(ctx: Context, read: OperationInput) {
     this.privateInputs.registerOperation(ctx, read)
@@ -294,12 +296,9 @@ export class NodeGateway {
     this.privateInputs.registerCollection(ctx, read)
     this.listeningCollections.register(ctx, save)
   }
-  registerEmployeeDialogue(
-    ctx: Context,
-    read: SignedInputReader,
-    materials: DialogueMaterialReader,
-  ) {
-    this.privateInputs.registerDialogue(ctx, read, materials)
+  registerEmployeeDialogue(ctx: Context, read: SignedInputReader, materials: MaterialReader) {
+    this.privateInputs.registerReader(ctx, 'employee-dialogue', read)
+    this.privateInputs.registerMaterials(ctx, 'dialogue-material', materials)
   }
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
@@ -560,6 +559,12 @@ export class NodeGateway {
         hello.capabilities.includes(listenerEmployeeDialogueCapability) &&
         !hello.capabilities.includes(employeeDialogueCapability),
       )
+      const listenerWorkMaterials = Boolean(
+        listenerWork &&
+        pairing.binding.teamId &&
+        hello.capabilities.includes(listenerWorkMaterialsCapability) &&
+        !hello.capabilities.includes(materialToolsCapability),
+      )
       const listenerCollection = Boolean(
         expected &&
         pairing.binding.teamId &&
@@ -616,6 +621,7 @@ export class NodeGateway {
             ? [employeeDialogueCapability]
             : []),
           ...(listenerDialogue ? [listenerEmployeeDialogueCapability] : []),
+          ...(listenerWorkMaterials ? [listenerWorkMaterialsCapability] : []),
           ...(listenerCollection ? [listenerCollectionCapability] : []),
           ...(hello.capabilities.includes(questionCapability)
             ? [
@@ -785,6 +791,7 @@ export class NodeGateway {
         }
         if (listenerApplication) allowed.push('application-operation')
         if (listenerDialogue) allowed.push('employee-dialogue', 'dialogue-material')
+        if (listenerWorkMaterials) allowed.push('work-material')
         if (listenerWork) allowed.push('assigned-work')
         if (listenerModel) allowed.push('model')
         if (listenerContext) allowed.push('private-memory', 'conversation-context')
@@ -843,7 +850,8 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(handoffFilesCapability)) this.handoffFiles.add(socket)
       if (negotiated.capabilities.includes(recordChangesCapability)) this.recordChanges.add(socket)
       if (negotiated.capabilities.includes(recordEntryCapability)) this.recordEntry.add(socket)
-      if (negotiated.capabilities.includes(materialToolsCapability)) this.materialTools.add(socket)
+      if (listenerWorkMaterials || negotiated.capabilities.includes(materialToolsCapability))
+        this.materialTools.add(socket)
       if (negotiated.capabilities.includes(taskSkillCapability)) this.taskSkills.add(socket)
       if (negotiated.capabilities.includes(taskSkillDirectoryCapability))
         this.taskSkillDirectories.add(socket)
@@ -976,6 +984,7 @@ export class NodeGateway {
       frame.type === 'privateInputRequest' ||
       frame.type === 'operationInputRequest' ||
       frame.type === 'dialogueMaterialRequest' ||
+      frame.type === 'workMaterialRequest' ||
       frame.type === 'collectionInputRequest' ||
       frame.type === 'mcpCheckInputRequest'
     ) {

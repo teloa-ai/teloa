@@ -6,6 +6,7 @@ import {
   collectionInputPath,
   mcpCheckPath,
   dialogueMaterialPath,
+  workMaterialPath,
   SignedFileParts,
   canonicalJson,
   checkRequestProof,
@@ -24,6 +25,7 @@ import {
   type OperationInputRequest,
   type McpCheckInputRequest,
   type DialogueMaterialRequest,
+  type WorkMaterialRequest,
   type PrivateInputRequest,
   type PrivateInputResource,
   type Pairing,
@@ -39,6 +41,7 @@ type RequestFields =
   | Omit<McpCheckInputRequest, 'ticket' | 'proof'>
   | Omit<CollectionInputRequest, 'ticket' | 'proof'>
   | Omit<DialogueMaterialRequest, 'ticket' | 'proof'>
+  | Omit<WorkMaterialRequest, 'ticket' | 'proof'>
 type Claim = {
   assignedWork: boolean
   command: string
@@ -79,21 +82,24 @@ export class NodePrivateInputs {
   private connection = new AbortController()
   private workReady = false
   private dialogueReady = false
+  private workMaterialsReady = false
   private readonly availability = new EventTarget()
   constructor(
     private readonly identity: KeyObject,
     private readonly pairing: Pairing,
     private readonly send: (frame: ControlFrame) => void,
   ) {}
-  attach(assignedWork: boolean, employeeDialogue: boolean) {
+  attach(assignedWork: boolean, employeeDialogue: boolean, workMaterials: boolean) {
     this.detach()
     this.workReady = assignedWork
     this.dialogueReady = employeeDialogue
+    this.workMaterialsReady = workMaterials
     if (assignedWork) this.availability.dispatchEvent(new Event('assigned-work'))
   }
   detach() {
     this.workReady = false
     this.dialogueReady = false
+    this.workMaterialsReady = false
     this.connection.abort()
     this.connection = new AbortController()
   }
@@ -172,14 +178,16 @@ export class NodePrivateInputs {
       signal,
     )
   }
-  readDialogueMaterial(command: ExecutionCommand, body: string, signal: AbortSignal) {
-    if (!this.dialogueReady) throw Error('Employee dialogue connection unavailable')
+  readMaterial(command: ExecutionCommand, body: string, signal: AbortSignal) {
+    const work = command.action.kind === 'teamWork' && this.workReady && this.workMaterialsReady
+    const dialogue = command.action.kind === 'employeeDialogue' && this.dialogueReady
+    if (!work && !dialogue) throw Error('Employee material connection unavailable')
     return this.exchange(
       command.commandId,
-      dialogueMaterialPath(command.executionId),
+      work ? workMaterialPath(command.executionId) : dialogueMaterialPath(command.executionId),
       body,
       {
-        type: 'dialogueMaterialRequest',
+        type: work ? 'workMaterialRequest' : 'dialogueMaterialRequest',
         executionId: command.executionId,
         digest: sha256(body),
         bytes: Buffer.byteLength(body),
@@ -212,7 +220,10 @@ export class NodePrivateInputs {
     const signal = AbortSignal.any([caller, connection, AbortSignal.timeout(15_000)])
     signal.throwIfAborted()
     const ticket = randomUUID()
-    const transfer = frame.type === 'dialogueMaterialRequest' ? new AbortController() : undefined
+    const transfer =
+      frame.type === 'dialogueMaterialRequest' || frame.type === 'workMaterialRequest'
+        ? new AbortController()
+        : undefined
     const material = transfer
       ? new SignedFileParts(
           ticket,

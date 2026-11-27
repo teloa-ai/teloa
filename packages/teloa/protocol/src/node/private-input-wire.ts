@@ -8,6 +8,7 @@ export const listenerContextCapability = 'listener-assistant-context-v1'
 export const listenerAssignedWorkCapability = 'listener-assigned-work-v1'
 export const listenerApplicationCapability = 'listener-application-input-v1'
 export const listenerEmployeeDialogueCapability = 'listener-employee-dialogue-v1'
+export const listenerWorkMaterialsCapability = 'listener-work-materials-v1'
 export const maxPendingPrivateInputs = 8
 export const privateInputByteLimit = 5 * 1024 * 1024
 export const privateInputResource = z.enum([
@@ -24,6 +25,7 @@ export function privateInputPath(id: string, resource: PrivateInputResource) {
   return '/node/executions/' + id + '/' + resource
 }
 export const dialogueMaterialPath = (id: string) => '/node/employee-dialogues/' + id + '/materials'
+export const workMaterialPath = (id: string) => '/node/turns/' + id + '/materials'
 export const privateInputTicketPath = (ticket: string) => '/node/private-inputs/' + ticket
 export const privateInputRequest = z.strictObject({
   type: z.literal('privateInputRequest'),
@@ -55,6 +57,11 @@ export const dialogueMaterialRequest = privateInputRequest
     digest: z.string().regex(/^[a-f0-9]{64}$/u),
   })
 export type DialogueMaterialRequest = z.infer<typeof dialogueMaterialRequest>
+export const workMaterialRequest = dialogueMaterialRequest.extend({
+  type: z.literal('workMaterialRequest'),
+})
+export type WorkMaterialRequest = z.infer<typeof workMaterialRequest>
+export type MaterialRequest = Omit<DialogueMaterialRequest, 'type'>
 export const privateInputUnavailable = z.strictObject({
   type: z.literal('privateInputUnavailable'),
   ticket: z.uuid(),

@@ -77,6 +77,8 @@
 
 领取前遇到后台暂停或额度重新计算，Node 等待平台按原任务核对。输入签发后、送达前断线，只要原执行仍在 Node 内等待，它可在短时重连后用原接收公钥和新传输地址再取一次。报告已写入 Node 日志时，按原执行号补交。专项工具、资料及附件按各自协商的能力判断。连接方向和协议版本取自实际握手。[员工任务及私人报告的两种连接实测](../../../../openspec/changes/integrate-community-backend/verification/listening-assigned-work.md)
 
+团队 Node 还可协商 `listener-work-materials-v1`。已派任务中的资料工具沿原配对连接提交执行号、传输编号、长度、摘要和签名，并通过临时地址交付分块。平台核对本次任务、员工与项目成员资格，再依来源读权提供固定版本或依编辑授权保存团队稿。请求收齐后重新检查当前授权。写入后的传输中断可重送同一份加密回执。[两种连接方向的任务资料实测](../../../../openspec/changes/integrate-community-backend/verification/listening-assigned-work.md#在项目任务中检索和修改团队手册)
+
 ### 在监听团队 Node 上与员工对话
 
 平台主动连入时，双方可协商 `listener-employee-dialogue-v1`。员工从原连接领取本次执行的加密输入。平台核对派发的执行、配对身份、员工、模型和当前项目成员资格。对话中本人选送的附件沿用[执行文件通道](file-transfer.md)。

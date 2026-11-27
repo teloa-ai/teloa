@@ -10,7 +10,7 @@ import {
   taskMaterialState,
   teamMaterialVersion,
 } from '../materials/index.ts'
-import { serveMaterialCall } from './material-tools.ts'
+import { receiveWorkMaterial, serveMaterialCall } from './material-tools.ts'
 import { serveRecordChanges } from './record-changes.ts'
 import { serveRecordEntry } from './record-entry-tool.ts'
 import { serveSkillRead } from './skill-tools.ts'
@@ -97,8 +97,11 @@ export const workRunsPlugin = {
       ctx.nodes?.skillAuthority.register(ctx, (binding, request, environmentCredentials) =>
         answerSkillAuthority(ctx, key, binding, request, environmentCredentials),
       )
-      ctx.nodes?.registerAssignedInput(ctx, (id, recipient, proof, binding) =>
-        runs.input(id, recipient, proof, binding),
+      ctx.nodes?.registerAssignedInput(
+        ctx,
+        (id, recipient, proof, binding) => runs.input(id, recipient, proof, binding),
+        (request, binding, read, signal) =>
+          receiveWorkMaterial(ctx, key, request, binding, read, signal),
       )
     }
     const route = '/api/teams/:team/assignments/:task'

@@ -95,20 +95,26 @@ export async function performAssignedTurn(
       call: object,
       requestSignal?: AbortSignal,
     ) {
-      if (!(channel instanceof URL)) throw new Error('Task tool input not negotiated')
-      const response = await requestNodeInput(
-        channel,
-        '/node/turns/' + input.executionId + '/' + resource,
-        identity,
-        pairing,
-        command.commandId,
-        canonicalJson({
-          key: keys.publicKey,
-          call,
-          ...(resource === 'materials' ? { callId: randomUUID() } : {}),
-        }),
-        requestSignal ? AbortSignal.any([activeSignal, requestSignal]) : activeSignal,
-      )
+      const body = canonicalJson({
+        key: keys.publicKey,
+        call,
+        ...(resource === 'materials' ? { callId: randomUUID() } : {}),
+      })
+      const signal = requestSignal ? AbortSignal.any([activeSignal, requestSignal]) : activeSignal
+      let response: string | undefined
+      if (channel instanceof URL)
+        response = await requestNodeInput(
+          channel,
+          '/node/turns/' + input.executionId + '/' + resource,
+          identity,
+          pairing,
+          command.commandId,
+          body,
+          signal,
+        )
+      else if (resource === 'materials')
+        response = await channel.readMaterial(command, body, signal)
+      else throw new Error('Task tool input not negotiated')
       if (!response) throw new Error('Task tool input unavailable')
       return response
     }

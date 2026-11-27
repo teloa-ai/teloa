@@ -6,18 +6,17 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { NodeJournal, TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
+import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
 
-test(
-  'pinned DSH searches and reads through its paired Node, writes as its employee, and loses access within the same run',
-  { timeout: 120000 },
-  async (t) => {
-    const { ctx, endpoint, json, api, closePeers } = await protocolFixture(t, {
+function materialTask(direction) {
+  return async (t) => {
+    const { ctx, base, endpoint, json, api, closePeers } = await protocolFixture(t, {
       pairAssistant: false,
     })
     const team = await recordTeam(json, '资料执行团队'),
@@ -53,8 +52,10 @@ test(
       grant = root + '/' + ref.documentId + '/employees/' + employee
     const calls = [],
       errors = []
+    const updatedBody = '员工核对后的新版。' + (direction === 'listener' ? '例'.repeat(90000) : '')
     const releaseThird = Promise.withResolvers()
     let basis = null
+    let revokeDuringRead = false
     function nextTool(name, args) {
       return {
         finish: 'tool_calls',
@@ -104,11 +105,12 @@ test(
             ...ref,
             title: '研读手册',
             format: 'text',
-            body: '员工核对后的新版。',
+            body: updatedBody,
           })
         } else if (replies.length === 3) {
           assert.match(contents, /saved/)
-          await json('PUT', grant, { expectedRevision: 1, access: 'none' })
+          if (direction === 'listener') revokeDuringRead = true
+          else await json('PUT', grant, { expectedRevision: 1, access: 'none' })
           reply = nextTool('read', { ...ref, offset: 0 })
         } else {
           assert.equal(replies.length, 4)
@@ -163,12 +165,13 @@ test(
     })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
-    let worker, node, connected, abort, enabled
+    let worker, node, connected, abort, enabled, listener
     closePeers(async () => {
       releaseThird.resolve()
       abort?.abort()
       await connected?.catch(() => {})
       await node?.stop()
+      await listener?.close()
       await enabled?.peer.stop()
       await worker?.close()
       server.closeAllConnections()
@@ -240,9 +243,36 @@ test(
       },
     })
     const fetchFromPlatform = globalThis.fetch,
-      writeIds = []
+      writeIds = [],
+      downloads = [],
+      delivered = [],
+      callbacks = []
+    let editTicket, revokedReadTicket
     t.mock.method(globalThis, 'fetch', async (url, init) => {
-      if (new URL(url).pathname.match(/^\/node\/turns\/[^/]+\/materials$/) && init?.body) {
+      const { origin, pathname } = new URL(url)
+      if (direction === 'listener' && origin === base && pathname.startsWith('/node/turns/')) {
+        callbacks.push(pathname)
+        throw Error('No connection from this team host to the platform')
+      }
+      const chunk = /^\/node\/private-inputs\/([^/]+)\/request-parts\/(\d+)$/.exec(pathname)
+      if (chunk) {
+        downloads.push([chunk[1], Number(chunk[2])])
+        if (chunk[2] === '1') editTicket = chunk[1]
+        if (revokeDuringRead) {
+          revokeDuringRead = false
+          revokedReadTicket = chunk[1]
+          await json('PUT', grant, { expectedRevision: 1, access: 'none' })
+        }
+      }
+      if (
+        editTicket &&
+        init?.method === 'PUT' &&
+        pathname === '/node/private-inputs/' + editTicket
+      ) {
+        delivered.push(sha256(Buffer.from(init.body)))
+        if (delivered.length === 1) throw new TypeError('Interrupted delivery of the edit receipt')
+      }
+      if (/^\/node\/turns\/[^/]+\/materials$/.test(pathname) && init?.body) {
         const request = JSON.parse(init.body)
         if (request.call.kind === 'revise') {
           writeIds.push(request.callId)
@@ -257,11 +287,22 @@ test(
       return fetchFromPlatform(url, init)
     })
     node = new TeloaNode(journal, enabled.pairing, driver)
-    abort = new AbortController()
     const ready = Promise.withResolvers()
-    connected = node.connect(endpoint, ready.resolve, abort.signal)
-    void connected.catch(() => {})
-    await Promise.race([ready.promise, connected])
+    if (direction === 'listener') {
+      listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
+        onReady: ready.resolve,
+      })
+      await json('PUT', '/api/nodes/' + enabled.pairing.binding.nodeId + '/connection', {
+        endpoint: listener.endpoint.href,
+      })
+      await ready.promise
+    } else {
+      abort = new AbortController()
+      connected = node.connect(endpoint, ready.resolve, abort.signal)
+      void connected.catch(() => {})
+      await Promise.race([ready.promise, connected])
+    }
+    assert.equal(ctx.nodes.supportsMaterialTools(enabled.pairing.binding.nodeId), true)
     worker = await teamTurnWorker(ctx.database.pool.options.connectionString)
     const during = await until(
       () =>
@@ -315,8 +356,19 @@ test(
     assert.ok(trace.engineSessionId)
     assert.equal(trace.latest.id, attempts[0].id)
     assert.equal(trace.environmentId, enabled.pairing.binding.environmentId)
-    assert.equal(writeIds.length, 2)
-    assert.equal(new Set(writeIds).size, 1)
+    if (direction === 'listener') {
+      assert.deepEqual(callbacks, [])
+      assert.ok(editTicket && revokedReadTicket && editTicket !== revokedReadTicket)
+      assert.deepEqual(
+        downloads.filter(([ticket]) => ticket === editTicket).map(([, n]) => n),
+        [0, 1],
+      )
+      assert.equal(delivered.length, 2)
+      assert.equal(new Set(delivered).size, 1)
+    } else {
+      assert.equal(writeIds.length, 2)
+      assert.equal(new Set(writeIds).size, 1)
+    }
     const version = await json('GET', root + '/' + ref.documentId + '/current')
     assert.equal(version.version, 2)
     assert.equal(version.teamId, team.id)
@@ -324,7 +376,7 @@ test(
     assert.equal((await json('GET', '/api/materials/' + ref.documentId + '/versions')).head, 1)
     assert.equal((await api('GET', foreign + '/versions/2')).status, 404)
     assert.equal((await api('GET', '/api/materials/' + ref.documentId + '/versions/2')).status, 404)
-    assert.equal(version.body, '员工核对后的新版。')
+    assert.equal(version.body, updatedBody)
     assert.equal(version.author.kind, 'employee')
     assert.equal(version.author.id, employee)
     assert.deepEqual((await json('GET', path + '/materials?asEmployee=' + employee)).items, [])
@@ -337,5 +389,16 @@ test(
       [task.taskId],
     )
     assert.deepEqual(reads.rows, [{ passage_offset: 4096, version: 1 }])
-  },
+  }
+}
+
+test(
+  'pinned DSH searches and reads through its paired Node, writes as its employee, and loses access within the same run',
+  { timeout: 120000 },
+  materialTask('outbound'),
+)
+test(
+  'a listening employee runs a project task, reads its authorized passages and recovers the original material edit receipt',
+  { timeout: 120000 },
+  materialTask('listener'),
 )

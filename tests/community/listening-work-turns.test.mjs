@@ -152,7 +152,7 @@ test(
     assert.equal(turns[0].model, 'team-handover')
     assert.match(turns[0].text, /本班的三项合成/)
     assert.equal(turns[0].skills, false)
-    assert.equal(turns[0].materials, false)
+    assert.equal(turns[0].materials, true)
     assert.equal(
       (await f.api('GET', '/api/teams/' + other.id + '/assignments/' + task.taskId + '/delivery'))
         .status,

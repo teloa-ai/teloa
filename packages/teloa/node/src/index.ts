@@ -7,6 +7,7 @@ import {
   reverseFilePartsCapability,
   listenerModelCapability,
   listenerAssignedWorkCapability,
+  listenerWorkMaterialsCapability,
   listenerApplicationCapability,
   listenerEmployeeDialogueCapability,
   listenerContextCapability,
@@ -287,7 +288,9 @@ export class TeloaNode {
                   ? [
                       listenerAssignedWorkCapability,
                       stopTeamWorkCapability,
-                      ...(this.pairing.binding.teamId ? [evidenceWaitCapability] : []),
+                      ...(this.pairing.binding.teamId
+                        ? [evidenceWaitCapability, listenerWorkMaterialsCapability]
+                        : []),
                     ]
                   : []),
                 ...(!this.pairing.binding.teamId || this.runChat.answerQuestion
@@ -445,6 +448,7 @@ export class TeloaNode {
       this.privateInputs.attach(
         challenge.capabilities.includes(listenerAssignedWorkCapability),
         challenge.capabilities.includes(listenerEmployeeDialogueCapability),
+        challenge.capabilities.includes(listenerWorkMaterialsCapability),
       )
       const listenerContext = challenge.capabilities.includes(listenerContextCapability)
       this.modelChannel = challenge.capabilities.includes(listenerModelCapability)

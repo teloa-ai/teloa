@@ -4,11 +4,15 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
   canonicalJson,
+  dialogueMaterialByteLimit,
   materialToolResult,
   requestProof,
   sealScopedInput,
   sha256,
   signedMaterialCall,
+  workMaterialPath,
+  type Binding,
+  type MaterialRequest,
   type MaterialToolResult,
 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
@@ -26,15 +30,46 @@ export async function serveMaterialCall(
   id: string,
   request: IncomingMessage,
 ) {
-  const input = signedMaterialCall.safeParse(await jsonBody(request, 3 * 1024 * 1024)),
+  const input = signedMaterialCall.safeParse(await jsonBody(request, dialogueMaterialByteLimit)),
     proof = request.headers['x-teloa-proof']
   if (!input.success || typeof proof !== 'string' || !key)
     throw new HttpError(403, 'turn_proof_required')
-  const { call, callId } = input.data,
-    path = '/node/turns/' + id + '/materials',
-    digest = sha256(canonicalJson(input.data))
+  return issueMaterialResult(ctx, key, id, input.data, proof)
+}
+
+export async function receiveWorkMaterial(
+  ctx: Context,
+  key: KeyObject,
+  frame: MaterialRequest,
+  binding: Binding,
+  readBody: () => Promise<Buffer>,
+  signal: AbortSignal,
+) {
+  const { executionId: id, digest, proof } = frame
+  await ctx.database.transaction(async (c) => {
+    signal.throwIfAborted()
+    const { row } = await issuedToolTurn(ctx, c, id, workMaterialPath(id), digest, proof, binding)
+    if (!row.material_tools) throw new HttpError(403, 'turn_proof_rejected')
+  })
+  const input = signedMaterialCall.parse(JSON.parse((await readBody()).toString('utf8')))
+  return issueMaterialResult(ctx, key, id, input, proof, binding, signal)
+}
+
+async function issueMaterialResult(
+  ctx: Context,
+  key: KeyObject,
+  id: string,
+  input: ReturnType<typeof signedMaterialCall.parse>,
+  proof: string,
+  binding?: Binding,
+  signal?: AbortSignal,
+) {
+  const { call, callId } = input,
+    path = workMaterialPath(id),
+    digest = sha256(canonicalJson(input))
   async function authorize(c: PoolClient) {
-    const { row, owner, task } = await issuedToolTurn(ctx, c, id, path, digest, proof as string)
+    signal?.throwIfAborted()
+    const { row, owner, task } = await issuedToolTurn(ctx, c, id, path, digest, proof, binding)
     if (!row.material_tools) throw new HttpError(403, 'turn_proof_rejected')
     if (call.kind === 'revise') {
       if (row.purpose !== 'submit' || !row.material_edit)
@@ -135,6 +170,6 @@ export async function serveMaterialCall(
     result = { kind: 'saved', ...saved }
   }
   if (!result) throw new HttpError(422, 'invalid_material_call')
-  const sealed = await sealScopedInput(input.data.key, materialToolResult, result)
+  const sealed = await sealScopedInput(input.key, materialToolResult, result)
   return { sealed, proof: requestProof(key, admission.row.token, 'RESPONSE', path, sha256(sealed)) }
 }

@@ -15,6 +15,8 @@ import {
   type CollectionInputRequest,
   type Pairing,
   type DialogueMaterialRequest,
+  type MaterialRequest,
+  type WorkMaterialRequest,
   type McpCheckInputRequest,
   type OperationInputRequest,
   type PrivateInputRequest,
@@ -37,8 +39,8 @@ export type CollectionInputReader = (
   request: CollectionInputRequest,
   binding: Binding,
 ) => Promise<{ sealed: string; proof: string }>
-export type DialogueMaterialReader = (
-  request: DialogueMaterialRequest,
+export type MaterialReader = (
+  request: MaterialRequest,
   binding: Binding,
   readBody: () => Promise<Buffer>,
   signal: AbortSignal,
@@ -48,17 +50,20 @@ type InputRequest =
   | OperationInputRequest
   | McpCheckInputRequest
   | DialogueMaterialRequest
+  | WorkMaterialRequest
   | CollectionInputRequest
+type MaterialResource = 'dialogue-material' | 'work-material'
 export type InputResource =
   | PrivateInputResource
   | 'application-operation'
   | 'mcp-inventory'
-  | 'dialogue-material'
+  | MaterialResource
   | 'source-collection'
 type ReaderResource = 'assigned-work' | 'mcp-inventory' | 'employee-dialogue'
 function resourceFor(req: InputRequest): InputResource {
   if (req.type === 'collectionInputRequest') return 'source-collection'
   if (req.type === 'dialogueMaterialRequest') return 'dialogue-material'
+  if (req.type === 'workMaterialRequest') return 'work-material'
   if (req.type === 'mcpCheckInputRequest') return 'mcp-inventory'
   return req.type === 'operationInputRequest' ? 'application-operation' : req.resource
 }
@@ -74,7 +79,7 @@ type Target = {
 /** Deliver only a resource for which this authenticated command may obtain an encrypted response. */
 export class PrivateInputDeliveries {
   private readonly readers = new Map<ReaderResource, SignedInputReader>()
-  private materials: DialogueMaterialReader | undefined
+  private readonly materials = new Map<MaterialResource, MaterialReader>()
   private operation: OperationInput | undefined
   private collection: CollectionInputReader | undefined
   private readonly targets = new WeakMap<WebSocket, Target>()
@@ -91,11 +96,10 @@ export class PrivateInputDeliveries {
   offers(resource: ReaderResource) {
     return this.readers.has(resource)
   }
-  registerDialogue(ctx: Context, read: SignedInputReader, materials: DialogueMaterialReader) {
-    this.registerReader(ctx, 'employee-dialogue', read)
-    this.materials = materials
+  registerMaterials(ctx: Context, scope: MaterialResource, read: MaterialReader) {
+    this.materials.set(scope, read)
     ctx.on('dispose', () => {
-      if (this.materials === materials) this.materials = undefined
+      if (this.materials.get(scope) === read) this.materials.delete(scope)
     })
   }
   registerOperation(ctx: Context, read: OperationInput) {
@@ -132,13 +136,14 @@ export class PrivateInputDeliveries {
   private issue(req: InputRequest, target: Target, signal: AbortSignal) {
     const { binding, nodeKey } = target.pairing
     if (req.type === 'collectionInputRequest') return this.collection?.(req, binding)
-    if (req.type === 'dialogueMaterialRequest') {
+    if (req.type === 'dialogueMaterialRequest' || req.type === 'workMaterialRequest') {
       const readBody = () =>
         new SignedFileParts(req.ticket, 'dialogue-material', req, nodeKey, signal).exchange(
           target.origin,
           this.key,
         )
-      return this.materials?.(req, binding, readBody, signal)
+      const scope = req.type === 'workMaterialRequest' ? 'work-material' : 'dialogue-material'
+      return this.materials.get(scope)?.(req, binding, readBody, signal)
     }
     if (req.type === 'mcpCheckInputRequest')
       return this.readers.get('mcp-inventory')?.(req.checkId, req.recipient, req.proof, binding)
@@ -193,7 +198,11 @@ export class PrivateInputDeliveries {
         })
       // The edit may already be committed. Redeliver exactly its signed receipt on a lost HTTP response.
       const response = await deliver().catch((error) => {
-        if (req.type !== 'dialogueMaterialRequest' || signal.aborted) throw error
+        if (
+          (req.type !== 'dialogueMaterialRequest' && req.type !== 'workMaterialRequest') ||
+          signal.aborted
+        )
+          throw error
         return deliver()
       })
       await response.body?.cancel()
