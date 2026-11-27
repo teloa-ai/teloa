@@ -13,6 +13,7 @@ import {
 } from '../../packages/teloa/platform/lib/domains/delegated-approvals/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { recordSource, recordTeam, publishRecords } from './business-fixture.mjs'
 import { localReviewModel, reviewedNotes } from './background/reviewed-notes.mjs'
 import {
@@ -297,7 +298,7 @@ test(
       ).status(),
       200,
     )
-    await page.goto(base + '/#attention')
+    await openWorkbenchPage(page, base + '/#attention', 'signed-in')
     await page
       .locator('[data-attention-id="' + first.approvalId + '"]')
       .getByRole('button')

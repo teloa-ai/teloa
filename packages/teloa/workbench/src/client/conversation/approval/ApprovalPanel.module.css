@@ -52,6 +52,10 @@
   line-height: 20px;
   word-break: break-all;
 }
+.historyParameters {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .actionRow {
   display: flex;

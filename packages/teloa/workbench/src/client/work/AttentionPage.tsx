@@ -18,6 +18,7 @@ import { BusinessChangeSetPreview } from '../business/BusinessChangeSetPreview.t
 import { businessLink } from '../business/route.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { WorkApproval } from '../conversation/approval/WorkApproval.tsx'
+import { ApprovalParameters } from '../conversation/approval/ApprovalParameters.tsx'
 import { OperationOutcome } from '../conversation/approval/OperationOutcome.tsx'
 import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
 import { teamRequest } from '../teams-client.ts'
@@ -98,7 +99,10 @@ function ApprovalDetail({
       {data.approval === 'pending' ? (
         <WorkApproval record={data} decide={decide} revision={revision} />
       ) : (
-        <OperationOutcome record={data} />
+        <>
+          <OperationOutcome record={data} />
+          <ApprovalParameters record={data} />
+        </>
       )}
       {data.approval !== 'pending' && data.source?.requestedBy.kind === 'employee' && (
         <DelegatedApproval record={data} revision={revision} />
@@ -235,7 +239,14 @@ export default function AttentionPage({
     true,
   )
   const fixed = edition.data?.id === selected?.sourceId ? edition.data : undefined
-  const operation = approval.data
+  const received = approval.data
+  const operation =
+    selected?.sourceKind === 'tool-approval' &&
+    received?.approvalId === selected.sourceId &&
+    (!selected.taskId || received.taskId === selected.taskId) &&
+    (!selected.conversationId || received.conversationId === selected.conversationId)
+      ? received
+      : undefined
   const request = operation
     ? {
         title: operation.title,
@@ -424,8 +435,15 @@ export default function AttentionPage({
                     revision={revision}
                     refresh={refresh}
                   />
+                ) : approval.error || received ? (
+                  <p role="alert">
+                    {t('business.records.readError')}{' '}
+                    <button type="button" onClick={refresh}>
+                      {t('common.retry')}
+                    </button>
+                  </p>
                 ) : (
-                  <RequestStatus error={approval.error} />
+                  <RequestStatus />
                 ))}
               {selected.sourceKind === 'work-quota' && selected.teamId && selected.taskId && (
                 <WorkBudgetPanel

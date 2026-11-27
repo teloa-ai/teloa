@@ -14,6 +14,7 @@ import { ExecutionDiagnostics } from '../models/ExecutionDiagnostics.tsx'
 import { ModelUsage } from '../models/ConversationUsage.tsx'
 import { ExecutionTeamEntry } from '../conversation/agent-team/ExecutionTeamEntry.tsx'
 import { DelegatedApproval } from '../conversation/approval/DelegatedApproval.tsx'
+import { ApprovalParameters } from '../conversation/approval/ApprovalParameters.tsx'
 import { OperationOutcome } from '../conversation/approval/OperationOutcome.tsx'
 import { TaskRunConfiguration } from './TaskRunConfiguration.tsx'
 import { QuotaWaitNotice } from './QuotaWaitNotice.tsx'
@@ -57,11 +58,21 @@ function ExecutionDetail({
           run.reportVersion
       : null,
   )
+  const [approvalAttempt, retryApproval] = useState(0)
   const operation = useBusinessRead<BackgroundRecord>(
     run.approvalId ? '/api/approvals/' + run.approvalId : null,
-    revision,
+    revision + approvalAttempt,
     true,
   )
+  const received = operation.data
+  const approval =
+    received &&
+    received.approvalId === run.approvalId &&
+    received.executionId === run.id &&
+    received.taskId === task.id &&
+    received.conversationId === task.conversationId
+      ? received
+      : undefined
   return (
     <div className={css.block} data-execution-detail={run.id}>
       <p>
@@ -118,18 +129,25 @@ function ExecutionDetail({
           <RequestStatus error={report.error} />
         ))}
       {run.approvalId &&
-        (operation.data ? (
+        (approval ? (
           <section>
-            <h3>{operation.data.title}</h3>
-            <OperationOutcome record={operation.data} />
-            <p>{operation.data.tool.target}</p>
-            <code>{operation.data.digest}</code>
-            {operation.data.source?.requestedBy.kind === 'employee' && (
-              <DelegatedApproval record={operation.data} revision={revision} />
+            <h3>{approval.title}</h3>
+            <OperationOutcome record={approval} />
+            <p>{approval.tool.target}</p>
+            <ApprovalParameters record={approval} />
+            {approval.source?.requestedBy.kind === 'employee' && (
+              <DelegatedApproval record={approval} revision={revision} />
             )}
           </section>
+        ) : operation.error || received ? (
+          <p role="alert">
+            {t('business.records.readError')}{' '}
+            <button type="button" onClick={() => retryApproval((n) => n + 1)}>
+              {t('common.retry')}
+            </button>
+          </p>
         ) : (
-          <RequestStatus error={operation.error} />
+          <RequestStatus />
         ))}
     </div>
   )

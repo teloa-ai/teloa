@@ -1,5 +1,6 @@
 import type { BackgroundRecord } from '@teloa/protocol'
 import { ApprovalPanel } from './ApprovalPanel.tsx'
+import { ApprovalParameters } from './ApprovalParameters.tsx'
 import { useI18n } from '../../i18n/provider.tsx'
 import { DelegatedApproval } from './DelegatedApproval.tsx'
 
@@ -13,8 +14,6 @@ export function WorkApproval({
   revision?: number
 }) {
   const { t } = useI18n()
-  const parameters = JSON.stringify(record.parameters, null, 2)
-  const abbreviated = parameters.length > 4096
   return (
     <>
       <ApprovalPanel
@@ -59,18 +58,7 @@ export function WorkApproval({
               <dt>{t('place.environment')}</dt>
               <dd>{record.environmentId}</dd>
             </dl>
-            {abbreviated && (
-              <p>
-                {t('approvalPrompt.preview')}
-                <br />
-                {parameters.slice(0, 512)}…
-              </p>
-            )}
-            <details open={!abbreviated}>
-              <summary>{t('approvalPrompt.fullParameters')}</summary>
-              <pre>{parameters}</pre>
-            </details>
-            <small>{'SHA-256 ' + record.digest}</small>
+            <ApprovalParameters record={record} preview />
           </div>
         }
       />

@@ -26,6 +26,7 @@ import { Composer } from './Composer.tsx'
 import { AssistantVoiceMessage } from '../voice/AssistantVoiceMessage.tsx'
 import { QuoteRegion, SideLauncher } from '../side-chats/selection.tsx'
 import { WorkApproval } from './approval/WorkApproval.tsx'
+import { ApprovalParameters } from './approval/ApprovalParameters.tsx'
 import { OperationOutcome } from './approval/OperationOutcome.tsx'
 import { ConversationFiles } from '../artifacts/ConversationFiles.tsx'
 import { ReplyFiles, useReplyFiles } from '../artifacts/ReplyFiles.tsx'
@@ -519,6 +520,7 @@ export function ConversationPane({
                                   {work.tool.action} · {work.tool.target} · {work.tool.account}
                                 </p>
                                 <OperationOutcome record={work} />
+                                <ApprovalParameters record={work} />
                               </details>
                             )}
                           </Fragment>

@@ -239,7 +239,7 @@ test(
     assert.deepEqual(JSON.parse(await pane.locator('details pre').innerText()), parameters)
     await pane.getByText('SHA-256 ' + item.digest, { exact: true }).waitFor()
     const remote = second.locator('[data-work-operation="' + item.operationId + '"]')
-    await remote.locator('summary').click()
+    await remote.locator(':scope > summary').click()
     await remote.getByText('待审批', { exact: true }).waitFor()
     await remote.getByText('尚未发出执行许可', { exact: true }).waitFor()
     const path = '/api/approvals/' + item.approvalId + '/decisions'
@@ -264,11 +264,11 @@ test(
       { times: 1 },
     )
     const otherChat = await f.json('POST', '/conversations')
-    await f.json('POST', '/conversations/' + otherChat.id + '/work', {
+    const otherWork = await f.json('POST', '/conversations/' + otherChat.id + '/work', {
       ...input,
       requestId: randomUUID(),
       title: '核对另一项工作',
-      parameters: {},
+      parameters: { reference: 'Only in the other conversation.' },
     })
     await held.promise
     const decided = first.waitForResponse(
@@ -301,11 +301,39 @@ test(
         ),
     )
     assert.equal(await remote.getByText('已批准', { exact: true }).count(), 1)
-    await second.reload()
+    const [reloadedCards] = await Promise.all([
+      second.waitForResponse(
+        (response) =>
+          response.ok() &&
+          response.request().method() === 'GET' &&
+          response.url().startsWith(f.base + root + '/task-cards?'),
+        { timeout: 30000 },
+      ),
+      second.reload({ waitUntil: 'domcontentloaded' }),
+    ])
+    assert.ok(
+      (await reloadedCards.json()).items.some(
+        (entry) => entry.id === item.taskId && entry.messageId === source.id,
+      ),
+    )
     const card = second.locator('[data-object-id="' + item.taskId + '"]')
     await card.getByRole('button').waitFor()
     assert.equal(await card.count(), 1)
     assert.equal((await f.json('GET', root + '/work')).work.length, 1)
+    const decisions = []
+    second.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/decisions'))
+        decisions.push(request.url())
+    })
+    await second.setViewportSize({ width: 390, height: 844 })
+    await remote.locator(':scope > summary').press('Enter')
+    await remote.getByText('已批准', { exact: true }).waitFor()
+    await remote.getByText('完整参数', { exact: true }).press('Enter')
+    assert.deepEqual(JSON.parse(await remote.locator('pre').innerText()), parameters)
+    await remote.getByText('SHA-256 ' + item.digest, { exact: true }).waitFor()
+    assert.equal(await remote.getByRole('button', { name: '允许一次' }).count(), 0)
+    const bounds = await remote.locator('pre').boundingBox()
+    assert.ok(bounds.width > 0 && bounds.x >= 0 && bounds.x + bounds.width <= 391)
     if (process.env.TELOA_UI_EVIDENCE) {
       for (const [name, width, height] of [
         ['desktop', 1366, 900],
@@ -326,6 +354,29 @@ test(
       (url) => url.hash.startsWith('#tasks?') && url.hash.includes(item.taskId),
     )
     await second.getByRole('heading', { name: '复核合成报告', exact: true }).waitFor()
+    const row = second.locator('[data-execution-id="' + item.executionId + '"]')
+    const detail = second.locator('[data-execution-detail="' + item.executionId + '"]')
+    const originalPath = f.base + '/api/approvals/' + item.approvalId
+    await second.route(originalPath, (route) => route.fulfill({ json: otherWork }), { times: 1 })
+    await row.press('Enter')
+    await detail.getByRole('alert').waitFor()
+    assert.equal(await detail.getByText(otherWork.title, { exact: true }).count(), 0)
+    assert.equal(await detail.getByText('完整参数', { exact: true }).count(), 0)
+    await detail.getByRole('button', { name: '重试', exact: true }).press('Enter')
+    await detail.getByText('完整参数', { exact: true }).press('Enter')
+    assert.deepEqual(JSON.parse(await detail.locator('pre').innerText()), parameters)
+    await detail.getByText('SHA-256 ' + item.digest, { exact: true }).waitFor()
+    await second.route(f.base + root + '/work', (route) =>
+      route.fulfill({ json: { work: [otherWork] } }),
+    )
+    await second.goto(f.base + '/#conversation=' + chat, { waitUntil: 'domcontentloaded' })
+    await second.getByText('未能确认请求结果。请先核对原对话。', { exact: true }).waitFor()
+    assert.equal(await second.locator('[data-approval-key], [data-work-operation]').count(), 0)
+    assert.deepEqual(decisions, [])
+    assert.equal(
+      (await f.json('GET', '/api/approvals/' + otherWork.approvalId)).approval,
+      'pending',
+    )
   },
 )
 

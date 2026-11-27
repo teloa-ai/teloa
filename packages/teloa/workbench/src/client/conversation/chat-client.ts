@@ -348,6 +348,13 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         ),
       ])
       if (current()) {
+        if (
+          !Array.isArray(records.work) ||
+          records.work.some((item) => item?.conversationId !== selection.id)
+        ) {
+          setWork([])
+          throw Error('invalid_business_response')
+        }
         setWork(records.work)
         setGrants(available.grants)
       }

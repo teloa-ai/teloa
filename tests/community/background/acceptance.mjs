@@ -180,8 +180,11 @@ try {
   assert.equal(uncertain.receipt, null)
   await page.reload()
   const record = page.locator('[data-work-operation="' + pending.operationId + '"]')
-  await record.locator('summary').click()
+  await record.locator(':scope > summary').click()
   assert.ok((await record.innerText()).includes('等待核对原操作'))
+  await record.getByText('完整参数', { exact: true }).press('Enter')
+  assert.deepEqual(JSON.parse(await record.locator('pre').innerText()), pending.parameters)
+  await record.getByText('SHA-256 ' + pending.digest, { exact: true }).waitFor()
   assert.deepEqual(await counters(target, pending.operationId), {
     writes: 1,
     queries: 0,
@@ -200,6 +203,11 @@ try {
   assert.equal(complete.runId, pending.runId)
   assert.deepEqual(await counters(target, pending.operationId), oneWrite)
   await page.reload()
+  await record.locator(':scope > summary').press('Enter')
+  await record.getByText(complete.receipt, { exact: true }).waitFor()
+  await record.getByText('完整参数', { exact: true }).press('Enter')
+  assert.deepEqual(JSON.parse(await record.locator('pre').innerText()), pending.parameters)
+  assert.deepEqual(await counters(target, pending.operationId), oneWrite)
   const storedMessages = await get('/conversations/' + conversation + '/messages')
   const delivered = storedMessages.messages.filter((m) => m.body === complete.receipt)
   assert.equal(delivered.length, 1)
