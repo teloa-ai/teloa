@@ -26,3 +26,9 @@
 ## 手机宽度下编辑和确认发送
 
 2026-11-25，使用 390 × 844 的 Firefox 视口打开原群消息。分别从原版编辑抽屉和新版工作台展开来源，实际输入私稿。新版的正文编辑框在视口内，转动屏幕大小后仍能用键盘编辑，关闭并刷新后找回同一份草稿。最终在窄屏勾选接收群、确认发送，再故意丢弃成功回包，另一登录会话只读到一条最终回复。原组件用例 1/1 通过，工作台与固定版 DSH 两项联验 2/2 通过，用时 50 秒。[原版窄屏编辑](skeleton-screens/original-group-reply-composer-narrow.png) · [新版窄屏编辑](skeleton-screens/current-group-reply-composer-narrow.png) · [新版窄屏确认](skeleton-screens/current-group-reply-review-narrow.png) · [操作与消息数核对](../../../../tests/community/group-reply-drafts.test.mjs)
+
+## 按下起草回复时遇到成员权限复核
+
+2026-11-27，在两端登录后核对本人实际收到的原群消息。在 Firefox 按下「起草回复」，保持鼠标按住并扣住页面重新获焦时发出的群历史请求。成员范围重新核对期间，原消息行会暂时收起。旧实现此时松开鼠标无法打开私稿，测试在等待原稿正文时失败。
+
+修正后，群历史区域记住按下时的消息和按钮位置；在原处松开会打开对应私稿。实测重新读到关闭前输入的文字。员工可读历史、撤回附件、两端群消息交办和私稿审阅三份用例串行 6/6 通过，用时 115.7 秒，零跳过、零取消。[原消息和私稿](../../../../tests/community/group-reply-drafts.test.mjs) · [群权限与拖离取消](../../../../tests/community/discussion-groups-browser.test.mjs)

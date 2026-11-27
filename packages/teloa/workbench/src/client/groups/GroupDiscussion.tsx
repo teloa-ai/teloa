@@ -518,6 +518,9 @@ export function GroupDiscussion({
                                 <button
                                   type="button"
                                   className={css.replyButton}
+                                  onPointerDown={(event) =>
+                                    press.begin(event, () => setDraftSource(m))
+                                  }
                                   onClick={() => setDraftSource(m)}
                                 >
                                   {t('reply.entry')}

@@ -8,6 +8,8 @@ import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index
 import { configurePlatformModel, textProvider } from './auxiliary-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
+import { pressDuringGroupHistoryCheck } from './pointer-fixture.mjs'
 import { until } from './compose-project.mjs'
 
 const digest = (text) => createHash('sha256').update(text).digest('hex')
@@ -257,7 +259,13 @@ test(
       )
       const page = await context.newPage()
       page.setDefaultTimeout(13000)
-      await page.goto(f.base + '/#groups?group=' + f.group.id)
+      const [history] = await Promise.all([
+        page.waitForResponse((r) => new URL(r.url()).pathname === f.root + '/messages' && r.ok(), {
+          timeout: 30000,
+        }),
+        openWorkbenchPage(page, f.base + '/#groups?group=' + f.group.id, 'signed-in'),
+      ])
+      assert.ok((await history.json()).messages.some((message) => message.id === f.source.id))
       return page
     }
     const owner = await login(1366),
@@ -312,8 +320,18 @@ test(
       ),
       owner.reload({ waitUntil: 'domcontentloaded' }),
     ])
-    assert.ok((await ownerHistory.json()).messages.some((message) => message.id === f.source.id))
-    await enter()
+    const original = (await ownerHistory.json()).messages.find(
+      (message) => message.id === f.source.id,
+    )
+    assert.ok(original?.body)
+    await pressDuringGroupHistoryCheck(
+      owner,
+      row.getByRole('button', { name: '起草回复', exact: true }),
+      {
+        groupId: f.group.id,
+        revealFrom: row.getByText(original.body, { exact: true }),
+      },
+    )
     assert.equal(
       await drawer.getByRole('textbox', { name: '回复正文', exact: true }).inputValue(),
       '关闭后保留的私人草稿',
