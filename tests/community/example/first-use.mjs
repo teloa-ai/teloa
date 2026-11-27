@@ -14,11 +14,27 @@ export async function firstTeamFromBundle({ page, base, setupCode, password, tea
   await page.getByLabel('部署初始化码', { exact: false }).fill(setupCode)
   await page.getByLabel('密码', { exact: true }).fill(password)
   await page.getByRole('button', { name: '设置登录密码' }).click()
-  await page.getByRole('button', { name: '看看示例', exact: true }).click()
-  await page.locator('[data-dashboard]').waitFor()
-  const cards = await page.locator('[data-view-count]').allTextContents()
+  await page.locator('header').getByRole('button', { name: '账号', exact: true }).waitFor()
+  const [reply] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && response.url() === base + '/api/team-examples',
+    ),
+    page.getByRole('button', { name: '看看示例', exact: true }).click(),
+  ])
+  const opened = await reply.json()
+  assert.ok(reply.ok(), 'opening the bundled example returned ' + (opened.error ?? reply.status()))
+  await page.waitForURL((url) => {
+    if (!url.hash.startsWith('#business?')) return false
+    const query = new URLSearchParams(url.hash.slice(10))
+    return query.get('team') === opened.teamId && query.get('board') === opened.dashboardId
+  })
+  const dashboard = page.locator('[data-dashboard="' + opened.dashboardId + '"]')
+  await dashboard.waitFor()
+  await dashboard.locator('[data-view-count]').first().waitFor()
+  const cards = await dashboard.locator('[data-view-count]').allTextContents()
   assert.deepEqual(cards, ['1', '1', '0'])
-  const exampleId = new URLSearchParams(new URL(page.url()).hash.slice(10)).get('team')
+  const exampleId = opened.teamId
   const example = await get('/api/team-examples/' + exampleId)
   await page.getByRole('link', { name: '从此包创建正式团队' }).click()
   await page.getByRole('tab', { name: '准备团队' }).click()

@@ -91,13 +91,29 @@ try {
   await page.getByText('正在录音，最多 15 秒', { exact: true }).waitFor()
   await page.evaluate(() => globalThis.voiceTest.speak())
   await page.waitForFunction(() => globalThis.voiceTest.delivered())
-  await button('完成录音').click()
+  const [voice] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url() === base + '/conversations/' + conversation.id + '/voice' &&
+        response.request().method() === 'POST',
+      { timeout: 60000 },
+    ),
+    button('完成录音').click(),
+  ])
+  const transcription = await voice.json()
+  assert.equal(
+    voice.status(),
+    200,
+    'recognition returned ' + (transcription.error ?? voice.status()),
+  )
+  assert.equal(transcription.conversationId, conversation.id)
+  const words = transcription.text.trim()
+  assert.match(words, /quarterly report/i)
+  assert.match(words, /before Friday/i)
   await page.waitForFunction(
-    () =>
-      /Please review the quarterly report before Friday/i.test(
-        globalThis.document.querySelector('[data-composer-input]')?.textContent ?? '',
-      ),
-    undefined,
+    (text) =>
+      globalThis.document.querySelector('[data-composer-input]')?.textContent?.trim() === text,
+    words,
     { timeout: 60000 },
   )
   assert.deepEqual((await api('GET', history)).messages, [])
