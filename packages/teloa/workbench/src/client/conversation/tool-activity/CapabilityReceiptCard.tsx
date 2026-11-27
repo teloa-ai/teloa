@@ -3,28 +3,20 @@ import { conversationCapabilityObservation, type ConversationToolCall } from '@t
 import { useBusinessRead } from '../../business/read.tsx'
 import { useI18n } from '../../i18n/provider.tsx'
 import { CapabilitiesToolCard } from '../inspection/CapabilitiesToolCard.tsx'
+import css from './ToolOutput.module.css'
 
-/** The catalog belongs to one original call. Refreshing history never queries a Node. */
-export function CapabilityReceiptCard({
-  conversation,
-  message,
-  execution,
-  call,
-  active,
-  current,
-  inspect,
-}: {
+type CallSource = {
   conversation: string
   message: string
   execution: string
   call: ConversationToolCall['call']
-  active: boolean
-  current: boolean
-  inspect: () => void
-}) {
-  const { t } = useI18n()
-  const root = useRef<HTMLDivElement>(null)
-  const [openFailed, setOpenFailed] = useState(false)
+}
+
+/** Both views use the observed result from this call, including when its Node is offline. */
+function useCapabilityReceipt(
+  { conversation, message, execution, call }: CallSource,
+  current: boolean,
+) {
   const [attempt, setAttempt] = useState(0)
   const path =
     current && call.hasCapabilityObservation
@@ -42,6 +34,49 @@ export function CapabilityReceiptCard({
     [conversation, message, execution, call.id],
   )
   const read = useBusinessRead(path, attempt, 'error', receipt)
+  return { ...read, requested: path !== null, retry: () => setAttempt((n) => n + 1) }
+}
+
+export function RecordedCapabilityOutput({ source, id }: { source: CallSource; id: string }) {
+  const { t } = useI18n()
+  const read = useCapabilityReceipt(source, true)
+  const label = t('conversation.tool.output')
+  return (
+    <section id={id} className={css.ioCard} aria-label={`${label} · ${source.call.name}`}>
+      {read.data ? (
+        <div className={css.ioSection}>
+          <span className={css.ioLabel}>{label}</span>
+          <span className={css.ioText} data-tool-output-text>
+            {JSON.stringify(read.data.observation)}
+          </span>
+        </div>
+      ) : read.error ? (
+        <div className={css.feedback}>
+          <span role="alert">{t('business.records.readError')}</span>
+          <button type="button" onClick={read.retry}>
+            {t('common.retry')}
+          </button>
+        </div>
+      ) : (
+        <p className={css.feedback} role="status">
+          {t('capabilities.tool.loading')}
+        </p>
+      )}
+    </section>
+  )
+}
+
+export function CapabilityReceiptCard({
+  active,
+  current,
+  inspect,
+  ...source
+}: CallSource & { active: boolean; current: boolean; inspect: () => void }) {
+  const { t } = useI18n()
+  const root = useRef<HTMLDivElement>(null)
+  const [openFailed, setOpenFailed] = useState(false)
+  const { conversation, message, call } = source
+  const read = useCapabilityReceipt(source, current)
   function openOriginal() {
     const pane = root.current?.closest<HTMLElement>('[data-conversation-session]')
     const target =
@@ -56,7 +91,7 @@ export function CapabilityReceiptCard({
     ? { state: 'observed' as const, ...read.data.observation }
     : read.error
       ? { state: 'unreadable' as const, visibleDetail: t('business.records.readError') }
-      : !current || (active && call.state === 'started') || path
+      : !current || (active && call.state === 'started') || read.requested
         ? { state: 'pending' as const }
         : { state: call.state === 'failed' ? ('failed' as const) : ('unreadable' as const) }
   return (
@@ -68,7 +103,7 @@ export function CapabilityReceiptCard({
         {...(current && { onInspect: inspect })}
       />
       {read.error && (
-        <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+        <button type="button" onClick={read.retry}>
           {t('common.retry')}
         </button>
       )}

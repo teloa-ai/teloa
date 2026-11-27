@@ -320,11 +320,25 @@ test(
     await retry.press('Enter')
     await skill.waitFor()
     await card.getByRole('button', { name: '查看原生工具轨迹' }).press('Enter')
-    await page
-      .locator(
-        `[data-chat-group-key="${run.executionId}:${call.group}"] [data-tool-call="${call.id}"]:focus`,
-      )
-      .waitFor()
+    const callRow = `[data-chat-group-key="${run.executionId}:${call.group}"] [data-tool-call="${call.id}"]`
+    await page.locator(callRow + ':focus').waitFor()
+    const row = page.locator(callRow)
+    const inspect = row.getByRole('button', { name: '查看', exact: true })
+    const output = page.getByRole('region', { name: '输出 · teloa_capabilities' })
+    const body = output.locator('[data-tool-output-text]')
+    await body.waitFor()
+    assert.deepEqual(JSON.parse(await body.textContent()), catalog)
+    await inspect.press('Enter')
+    assert.equal(await inspect.getAttribute('aria-expanded'), 'false')
+    await output.waitFor({ state: 'hidden' })
+    misdirected = true
+    await inspect.press('Enter')
+    await output.getByRole('alert').waitFor()
+    assert.equal(await body.count(), 0, 'another call cannot supply the selected tool result')
+    misdirected = false
+    await output.getByRole('button', { name: '重试', exact: true }).press('Enter')
+    await body.waitFor()
+    assert.deepEqual(JSON.parse(await body.textContent()), catalog)
     await card.getByRole('button', { name: '打开对应工作会话' }).press('Enter')
     assert.equal(
       await page.locator('[data-message-id]:focus').getAttribute('data-message-id'),
@@ -341,6 +355,11 @@ test(
     await skill.waitFor()
     const box = await card.boundingBox()
     assert.ok(box.width > 0 && box.x >= 0 && box.x + box.width <= 391)
+    await card.getByRole('button', { name: '查看原生工具轨迹' }).press('Enter')
+    await body.waitFor()
+    const bounds = await output.boundingBox()
+    assert.ok(bounds.width > 0 && bounds.x >= 0 && bounds.x + bounds.width <= 391)
+    assert.deepEqual(JSON.parse(await body.textContent()), catalog)
     assert.equal(offered.length, script.length + 1)
     assert.equal(sideCalls, 1)
   },

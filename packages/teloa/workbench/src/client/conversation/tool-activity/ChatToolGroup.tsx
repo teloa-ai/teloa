@@ -1,7 +1,7 @@
-import { useId, useRef, useState } from 'react'
+import { Fragment, useId, useRef, useState } from 'react'
 import clsx from 'clsx'
 import type { ConversationToolCall, ToolActivity } from '@teloa/protocol'
-import { CapabilityReceiptCard } from './CapabilityReceiptCard.tsx'
+import { CapabilityReceiptCard, RecordedCapabilityOutput } from './CapabilityReceiptCard.tsx'
 import { useI18n } from '../../i18n/provider.tsx'
 import { StateDot } from '../primitives/StateDot.tsx'
 import { TextShimmer } from '../primitives/TextShimmer.tsx'
@@ -14,6 +14,7 @@ import {
   IconCodeOutlineRegular,
   IconEditOutlineRegular,
   IconGlobeOutlineRegular,
+  IconInspectOutlineRegular,
   IconPlanOutlineRegular,
   IconQuestionOutlineRegular,
   IconSearchOutlineRegular,
@@ -22,6 +23,7 @@ import {
 import { activityLabels } from './labels.ts'
 import { useProcessScroll } from './use-process-scroll.ts'
 import css from './ChatGroupSeat.module.css'
+import outputCss from './ToolOutput.module.css'
 
 type Category = ToolActivity['category']
 const icons = {
@@ -78,6 +80,7 @@ export function ChatToolGroup({
   const { t, locale, list } = useI18n()
   const labels = activityLabels(locale)
   const [open, setOpen] = useState(false)
+  const [inspectedCall, setInspectedCall] = useState<number | null>(null)
   const bodyId = useId()
   const bodyRef = useRef<HTMLDivElement>(null),
     contentRef = useRef<HTMLDivElement>(null)
@@ -153,18 +156,40 @@ export function ChatToolGroup({
         <div ref={contentRef} className={css.content} data-step-process-content>
           {calls.map((call) => {
             const state = call.state === 'started' && !active ? 'unconfirmed' : call.state
+            const inspectable = current && call.hasCapabilityObservation === true
+            const showing = inspectable && open && inspectedCall === call.id
+            const outputId = `${bodyId}-output-${call.id}`
             return (
-              <div
-                className={css.receipt}
-                data-tool-call={call.id}
-                tabIndex={-1}
-                data-tool-parent={call.parent}
-                key={call.id}
-              >
-                <StateDot state={dots[state]} />
-                <code>{call.name}</code>
-                <span>{t(states[state])}</span>
-              </div>
+              <Fragment key={call.id}>
+                <div
+                  className={css.receipt}
+                  data-tool-call={call.id}
+                  tabIndex={-1}
+                  data-tool-parent={call.parent}
+                >
+                  <StateDot state={dots[state]} />
+                  <code>{call.name}</code>
+                  <span>{t(states[state])}</span>
+                  {inspectable && (
+                    <button
+                      type="button"
+                      className={outputCss.inspectButton}
+                      aria-expanded={showing}
+                      aria-controls={showing ? outputId : undefined}
+                      onClick={() => setInspectedCall(showing ? null : call.id)}
+                    >
+                      <IconInspectOutlineRegular size={14} aria-hidden />
+                      {t('conversation.tool.inspect')}
+                    </button>
+                  )}
+                </div>
+                {showing && (
+                  <RecordedCapabilityOutput
+                    id={outputId}
+                    source={{ conversation, message, execution, call }}
+                  />
+                )}
+              </Fragment>
             )
           })}
         </div>
@@ -183,6 +208,7 @@ export function ChatToolGroup({
             inspect={() => {
               if (!open) initialize('top')
               setOpen(true)
+              if (call.hasCapabilityObservation) setInspectedCall(call.id)
               requestAnimationFrame(() => {
                 const row = contentRef.current?.querySelector<HTMLElement>(
                   `[data-tool-call="${call.id}"]`,

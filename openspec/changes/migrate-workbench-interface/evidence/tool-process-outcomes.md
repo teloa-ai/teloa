@@ -11,6 +11,12 @@
 | 配对、归属、重传和分页               | `tool-activity.test.mjs` 核对了跨环境拒绝、先收到结果后收到开始、重复回执、冲突结果和执行结束后补报。65 项调用按 64 项分页，另一对话、匿名请求和员工代读不能取得原回执。                                      |
 | Firefox 主聊                         | `tool-activity-browser.test.mjs` 在同一位置从“正在写入文件”更新为“已写入文件”。失败子调用保持可见。一组 26 项的历史调用在组内滚动，键盘可重新折叠。收到另一执行的回执时，界面允许重读，重读不会再次执行工具。 |
 
-部分接入的范围是 C03 的过程组及逐项状态。原界面还能检查调用参数和结果正文，这项操作仍在 C03 清单。平台批准业务动作时的参数核对继续使用原审批入口。[C03 宿主注册](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/conversations.md) · [Node 协议](../../../../docs/architecture/foundation/a2-teloa-node/node-protocol.md#主聊里的工具调用回执)
+过程组和逐项状态使用主聊回执。能力查询的完整输出见下节；其他工具的参数及结果正文仍在 C03 清单。平台批准业务动作时的参数核对使用原审批入口。[C03 宿主注册](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/conversations.md) · [Node 协议](../../../../docs/architecture/foundation/a2-teloa-node/node-protocol.md#主聊里的工具调用回执)
 
 2026-11-27，表中四份社区测试一并运行，8/8 通过，用时 15.6 秒。另行运行基准 Chrome 用例，1/1 通过。Firefox 使用独立工作台的发行构建连接实际平台与配对 Node。[协议回归](../../../../tests/community/node-protocol-versions.test.mjs) · [实际引擎](../../../../tests/community/personal-environment-tools.test.mjs) · [回执校验](../../../../tests/community/tool-activity.test.mjs) · [浏览器操作](../../../../tests/community/tool-activity-browser.test.mjs)
+
+## 在原工具行查看能力查询的输出
+
+2026-11-27，固定版 DSH 执行一次 `teloa_capabilities`。关闭 Node 后，Firefox 从历史能力卡选择“查看原生工具轨迹”，键盘焦点定位到该次调用，原工具行按固定版 DSH 的输出区样式展示已保存的 JSON。桌面和 390 像素窄屏读出的技能、连接清单、观察时间均与该次调用逐项相同。折叠后再次展开，测试先返回另一调用的编号，页面显示读取失败；点击“重试”后才出现原结果。查看期间模型请求数保持不变。[真实执行与两种视口](../../../../tests/community/personal-environment-tools.test.mjs) · [上游控件来源](../../../../packages/teloa/workbench/src/client/conversation/tool-activity/NOTICE.md)
+
+串行运行真实引擎、能力卡、工具回执及过程组浏览器四份测试，6/6 通过，用时 126 秒。此前一次运行停在能力卡的重试按钮，未到达输出区断言。此次结果覆盖已由平台保存的能力查询，普通命令的输出仍留在执行环境。
