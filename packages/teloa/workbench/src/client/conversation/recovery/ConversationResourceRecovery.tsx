@@ -39,17 +39,29 @@ export function ConversationResourceRecovery({
   const [loading, setLoading] = useState<'latest' | 'older'>()
   const [failed, setFailed] = useState(false)
   const current = useRef<AbortController>()
-  const history = useRef<{ page?: Page; through?: bigint; extending: boolean }>({
+  const history = useRef<{
+    page?: Page
+    through?: bigint
+    extending: boolean
+    refreshAfterRead: boolean
+  }>({
     extending: false,
+    refreshAfterRead: false,
   })
   const load = useCallback(
-    async (before?: string) => {
+    async function loadPage(before?: string) {
       const viewed = history.current
+      if (!before && current.current) {
+        viewed.refreshAfterRead = true
+        return
+      }
       if (before) {
         if (viewed.extending || before !== viewed.page?.next) return
         // Keep the requested range even if a new execution result starts another refresh.
         viewed.through = BigInt(before) - 1n
         viewed.extending = true
+        // Return to the head after the reader has received the page they requested.
+        if (current.current) viewed.refreshAfterRead = true
       }
       current.current?.abort()
       const controller = new AbortController()
@@ -73,13 +85,19 @@ export function ConversationResourceRecovery({
       } catch {
         if (!controller.signal.aborted) {
           delete viewed.page
+          viewed.refreshAfterRead = false
           setPage(undefined)
           setFailed(true)
         }
       } finally {
         if (!controller.signal.aborted) {
+          current.current = undefined
           viewed.extending = false
           setLoading(undefined)
+          if (viewed.refreshAfterRead) {
+            viewed.refreshAfterRead = false
+            void loadPage()
+          }
         }
       }
     },
@@ -87,9 +105,15 @@ export function ConversationResourceRecovery({
   )
   const latestFailure =
     chat.executionReason === 'message_attachments_unavailable' ? chat.latestExecution : undefined
+  useEffect(
+    () => () => {
+      current.current?.abort()
+      current.current = undefined
+    },
+    [conversation],
+  )
   useEffect(() => {
     void load()
-    return () => current.current?.abort()
   }, [load, chat.turnOutcomeRevision, latestFailure])
 
   const scope = chat.owner.sessionId + ':' + chat.owner.workspace.id

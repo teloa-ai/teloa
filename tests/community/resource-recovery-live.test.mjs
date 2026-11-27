@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { appendWorkbenchChange } from '../../packages/teloa/platform/lib/domains/events/index.js'
 import { contentDigest, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { until } from './compose-project.mjs'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
@@ -178,6 +179,7 @@ test(
         info.targets.some((item) => item.nodeId === f.pairing.binding.nodeId && !item.online),
       'original Node is offline',
     )
+    await desktop.close()
     await open(mobile, conversation)
     await mobile.getByText('资料读取失败记录 · 10', { exact: true }).press('Enter')
     const recent = mobile.getByRole('region', { name: '资料失败 · 第 12 轮', exact: true })
@@ -191,18 +193,49 @@ test(
     const older = dock.getByRole('button', { name: '更早记录' })
     const head = f.holdSuccessfulResponses('GET', recovery)
     try {
-      await dock.getByRole('button', { name: '刷新', exact: true }).press('Enter')
+      const refresh = dock.getByRole('button', { name: '刷新', exact: true })
+      await refresh.press('Enter')
       assert.equal(await head.received, 200)
+      await refresh.focus()
+      assert.ok(
+        await refresh.evaluate((button) => button.ownerDocument.activeElement === button),
+        'refresh remains a keyboard target while the page is being checked',
+      )
+      await mobile.keyboard.press('Enter')
+      assert.ok(await dock.evaluate((panel) => panel.open))
       assert.ok(
         await older.isEnabled(),
         'checking the first page still allows opening the older accepted requests',
       )
-      const [next] = await Promise.all([
-        mobile.waitForResponse(
-          (r) => r.url() === f.base + recovery + '?before=' + newest.next && r.ok(),
-        ),
-        older.press('Enter'),
-      ])
+      const earlierPath = recovery + '?before=' + newest.next
+      const pending = f.holdSuccessfulResponses('GET', earlierPath)
+      const nextResponse = mobile.waitForResponse((r) => r.url() === f.base + earlierPath && r.ok())
+      void nextResponse.catch(() => {})
+      try {
+        await older.press('Enter')
+        assert.equal(await pending.received, 200)
+        // A delayed notice for an already failed earlier execution arrives while the user is paging.
+        const refreshedMessages = mobile.waitForResponse(
+          (r) => r.url().startsWith(f.base + root + '/messages?after=') && r.ok(),
+        )
+        await f.ctx.database.transaction((c) =>
+          appendWorkbenchChange(c, f.pairing.binding.workspaceId, {
+            kind: 'executionChanged',
+            conversationId: conversation,
+            executionId: requests[0].executionId,
+            state: 'failed',
+          }),
+        )
+        await refreshedMessages
+        assert.equal(
+          pending.wasCancelled(),
+          false,
+          'a background notice must not discard the open page request',
+        )
+      } finally {
+        pending.release()
+      }
+      const next = await nextResponse
       assert.deepEqual((await next.json()).items, [requests[0]])
     } finally {
       head.release()

@@ -88,7 +88,6 @@ function RecoveryDock({
         <ToolbarIconButton
           label={t('resourceRecovery.refresh')}
           icon={RefreshCw}
-          disabled={loading}
           onClick={refresh}
         />
         {blocked && <p className={css.muted}>{t('resourceRecovery.blocked')}</p>}
