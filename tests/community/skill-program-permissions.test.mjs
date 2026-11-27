@@ -13,6 +13,7 @@ import { registerTeamSkillHost } from '../../packages/teloa/platform/lib/domains
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { adoptSkillProgram } from './skill-program-team.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { sampleProgramArchive, sampleProgramManifest } from './skill-program-sample.mjs'
 
 const bytes = Buffer.from([0, 255, 0, 3, 176, 7])
@@ -180,11 +181,24 @@ test(
       browser = await firefox.launch()
     f.closePeers(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 880 } })
-    await page.request.post(f.base + '/api/session/login', {
+    const login = await page.request.post(f.base + '/api/session/login', {
       data: { password: 'synthetic owner' },
     })
-    await page.goto(f.base + '/#market?extensionDirectory=skills')
-    const own = page.getByRole('button', { name: /文件核对.*盘点甲组/ })
+    assert.ok(login.ok())
+    const [directory] = await Promise.all([
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/skill-installations' && r.ok(),
+      ),
+      openWorkbenchPage(page, f.base + '/#market?extensionDirectory=skills', 'signed-in'),
+    ])
+    const { items } = await directory.json()
+    const adopted = items.find((item) => item.id === a.resource)
+    assert.equal(adopted?.teamId, a.team)
+    assert.equal(items.find((item) => item.id === b.resource)?.teamId, b.team)
+    const own = page
+      .getByRole('button')
+      .filter({ has: page.getByText(adopted.title, { exact: true }) })
+      .filter({ hasText: adopted.teamName })
     await own.click()
     const panel = page.getByRole('dialog', { name: '文件核对' }),
       allow = panel.getByRole('button', { name: '允许此版本的程序运行', exact: true })

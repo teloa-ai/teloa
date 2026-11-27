@@ -186,8 +186,35 @@ test(
       await recent.screenshot({
         path: join(process.env.TELOA_UI_EVIDENCE, 'live-resource-recovery-narrow.png'),
       })
-    await mobile.getByRole('button', { name: '更早记录' }).press('Enter')
     const old = mobile.getByRole('region', { name: '资料失败 · 第 2 轮', exact: true })
+    const dock = recent.locator('xpath=ancestor::details')
+    const older = dock.getByRole('button', { name: '更早记录' })
+    const head = f.holdSuccessfulResponses('GET', recovery)
+    try {
+      await dock.getByRole('button', { name: '刷新', exact: true }).press('Enter')
+      assert.equal(await head.received, 200)
+      assert.ok(
+        await older.isEnabled(),
+        'checking the first page still allows opening the older accepted requests',
+      )
+      const [next] = await Promise.all([
+        mobile.waitForResponse(
+          (r) => r.url() === f.base + recovery + '?before=' + newest.next && r.ok(),
+        ),
+        older.press('Enter'),
+      ])
+      assert.deepEqual((await next.json()).items, [requests[0]])
+    } finally {
+      head.release()
+    }
+    await old.getByText(requests[0].text, { exact: true }).waitFor()
+    const [rechecked] = await Promise.all([
+      mobile.waitForResponse((r) => r.url() === f.base + recovery && r.ok()),
+      dock.getByRole('button', { name: '刷新', exact: true }).press('Enter'),
+    ])
+    assert.equal((await rechecked.json()).conversationId, conversation)
+    await dock.locator('[aria-busy="false"]').waitFor()
+    await old.getByText(requests[0].text, { exact: true }).waitFor()
     await old.getByRole('button', { name: '恢复到输入框' }).press('Enter')
     assert.equal(await mobile.locator('[data-composer-input]').innerText(), requests[0].text)
     await open(mobile, other)

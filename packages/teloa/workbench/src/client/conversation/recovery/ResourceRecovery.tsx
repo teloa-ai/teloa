@@ -18,6 +18,7 @@ interface RecoveryProps {
   scope: string
   page: { scope: string; failures: readonly RecoveryFailure[]; hasOlder: boolean } | undefined
   loading: boolean
+  loadingOlder?: boolean
   readFailed: boolean
   blocked: boolean
   refresh: () => void
@@ -34,6 +35,7 @@ export function ResourceRecovery(props: RecoveryProps) {
 function RecoveryDock({
   page,
   loading,
+  loadingOlder = loading,
   readFailed,
   blocked,
   refresh,
@@ -131,7 +133,7 @@ function RecoveryDock({
           </section>
         ))}
         {!readFailed && page?.hasOlder && (
-          <button type="button" className={css.button} disabled={loading} onClick={older}>
+          <button type="button" className={css.button} disabled={loadingOlder} onClick={older}>
             {t('resourceRecovery.older')}
           </button>
         )}
