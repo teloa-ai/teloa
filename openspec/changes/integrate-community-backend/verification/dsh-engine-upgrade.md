@@ -37,3 +37,5 @@ TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test tests/community/eng
 两轮均在原工作台的 SSE 订阅收到本次执行的工具更新。平台按原输入消息返回一项成功的 `read` 回执，逐字段核对了消息号、执行号、调用序号、分组、工具和状态。两次断开 Node 后，平台都能返回此前各轮的原回执。测试核对了返回值的全部字段，文件名和正文只用于 Node 与本机测试模型之间的核验。[工作台对回执的显示](../../migrate-workbench-interface/evidence/tool-process-outcomes.md)
 
 上述复验命令通过，1/1，用时 18.3 秒。两个版本实际返回的工作台组合摘要均为 `c8a201db25f814f60f7210bf57a280663681fc6f3e905814823787523a0e5369`。批准、撤回、停止和接续在同一进程中一并通过。候选版仅用于此次对照，发行版本见[固定基线](../../../../config/dsh-baseline.json)。
+
+2026-11-27，在 `7aecb14b` 的同一平台进程复验。用本机已有的依赖准备候选适配器，两个真实 DSH 分别报告 `0.2.1-rc.2` 与 `0.2.1-rc.3`，本轮的工作台组合摘要同为 `ced206936207628e0273bbdfd1c05c147b9c95f908fbe2f9e6f878256bf0db66`。原会话、SSE 工具回执、撤回或批准各一次、停止与后续消息的用例 1/1 通过，用时 20.3 秒。[实际引擎对比](../../../../tests/community/engine-upgrade/compare.mjs)
