@@ -38,11 +38,25 @@ export const extensionHostStatus = z
       'stopped',
     ]),
   })
-  .refine(
-    (s) =>
-      s.active <= s.rows &&
-      (s.runtime !== 'running' || (s.installed && s.active > 0 && s.active === s.rows)),
-  )
+  .refine((status) => {
+    const { installed, selected, active, rows, runtime } = status
+    if (active > rows) return false
+    if (!installed)
+      return !selected && rows === 0 && (runtime === 'absent' || runtime === 'unverified')
+    // A saved choice can differ from the running entries until the host restarts.
+    switch (runtime) {
+      case 'absent':
+        return false
+      case 'stopped':
+        return active === 0
+      case 'partial':
+        return active > 0 && active < rows
+      case 'running':
+        return active > 0 && active === rows
+      default:
+        return true
+    }
+  })
 export type ExtensionHostStatus = z.infer<typeof extensionHostStatus>
 
 /** Read-only access to one supervised installation. Only its controller holds the command handle. */

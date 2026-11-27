@@ -54,10 +54,18 @@ test('only a live observation for the current edition and permission can report 
   assert.equal(await runtime(), 'stopped')
   for (const [state, expected] of [
     [running, 'running'],
+    [{ ...running, selected: false }, 'running'],
+    [{ ...stopped, selected: true }, 'stopped'],
+    [{ installed: false, selected: false, rows: 0, active: 0, runtime: 'absent' }, 'absent'],
     [{ ...running, rows: 2, runtime: 'partial' }, 'partial'],
     [{ ...stopped, runtime: 'transitioning' }, 'transitioning'],
     [{ ...stopped, runtime: 'failed' }, 'failed'],
     [{ ...running, active: 12 }, 'unverified'],
+    [{ ...running, runtime: 'stopped' }, 'unverified'],
+    [{ ...stopped, runtime: 'absent' }, 'unverified'],
+    [{ ...running, installed: false }, 'unverified'],
+    [{ ...running, runtime: 'partial' }, 'unverified'],
+    [{ ...stopped, runtime: 'partial' }, 'unverified'],
   ]) {
     result = state
     assert.equal(await runtime(), expected)
