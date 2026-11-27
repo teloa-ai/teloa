@@ -33,3 +33,9 @@
 首轮在等待指定员工回复所关联的任务时超时。数据库显示任务关联的是用户消息，员工报告在建单后 3.4 秒提交。脚本曾点击页面上最后一个“新建任务”。现按已确认回复的编号定位按钮，同时用任务详情核对来源消息、经办员工和报告版本。针对私人和员工对话的两个测试文件共 5 项通过。[服务器浏览器验收](../../../../tests/community/server/operations.mjs) · [私人助手交付](../../../../tests/community/assistant-report.test.mjs) · [从员工对话派活](../../../../tests/community/dialogue-assignments.test.mjs)
 
 在同一虚拟机上换用新的 Compose 项目和空卷，从首次设置完整重跑。随附示例看板显示 1、1、0，正式团队的业务记录、来源、账号均为零。助手和员工各在独立容器回复，用户在原员工消息上交办一项任务并验收第 1 版报告。重启平台、工作进程和助手后重新登录，两个 Node 均上线，任务编号和状态、报告及验收记录、Node 绑定和组件版本逐项一致。验收后已清理虚拟机及临时口令。这次安装验证对应提交 `50736523` 和业务库版本 108。
+
+## `d808c98c` 的本机 pnpm 和 Compose 安装
+
+2026-11-27，从签署提交 `d808c98cc378609163ed6e647b58d15c467dacc9` 打出的 0.1.0 源码包，SHA-256 为 `60cbad6d4cbc7752bdbe6461036f3ee89d3a3feaf9e90501a253abf19e95fc4a`。解压后核对发行清单中的提交，执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build:community-native`，再用包内 Compose 构建平台、Node 和 Worker 三个镜像。
+
+从测试检出执行 `node tests/community/run-suite.mjs --installers --release-dir <解压目录>`。全新的本机 pnpm 安装启动了宿主助手，重启后仍可找回原数据库身份和已配对的团队。另一个全新的本机 Compose 安装在工作台上完成了宿主提示、配对、显式选用和解除配对。两项均通过，用时 115 秒，零跳过、零取消。服务器安装的现有记录对应上节所列版本。[本机 pnpm](../../../../tests/community/native-installation.test.mjs) · [本机 Compose](../../../../tests/community/personal-node-compose.test.mjs)
