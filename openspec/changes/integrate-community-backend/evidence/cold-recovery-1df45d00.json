@@ -1,0 +1,29 @@
+{
+  "stoppedAt": "2026-11-27T17:15:25.201Z",
+  "volumes": 11,
+  "postgres": ["teloa", "temporal", "temporal_visibility"],
+  "confirmedBodyBytes": 70016,
+  "credentialWithheldStatus": 503,
+  "keptNativeSession": true,
+  "keptFailedInputCheckpoint": true,
+  "interruptedRequests": 2,
+  "restoredTeamEnvironment": true,
+  "acceptedReportVersion": 1,
+  "pendingAfterRestore": "rejected by owner",
+  "rejected": {
+    "writes": 0,
+    "queries": 0,
+    "records": 0
+  },
+  "partialRestoreRolledBack": true,
+  "uncertain": {
+    "writes": 1,
+    "queries": 1,
+    "records": 1
+  },
+  "previouslyCompleted": {
+    "writes": 1,
+    "queries": 1,
+    "records": 1
+  }
+}

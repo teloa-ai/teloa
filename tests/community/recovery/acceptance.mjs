@@ -69,6 +69,16 @@ const registry = async (path, data) =>
     ]),
   )
 const counts = (id) => registry('/counts/' + id)
+const interruptedRequests = async () =>
+  Number(
+    await source.docker([
+      'exec',
+      modelName,
+      'node',
+      '-e',
+      'fetch("http://127.0.0.1:9084/interrupted-requests").then(r=>r.json()).then(n=>console.log(n))',
+    ]),
+  )
 const baseImage =
   'node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496'
 async function fixtureContainer(name, alias, file, environment = []) {
@@ -157,6 +167,34 @@ try {
   assert.ok(first.messages.at(-1).body.length > 65536)
   const nativeId = await nativeSession(source, conversation)
   assert.ok(nativeId)
+  const interrupted = (await json('POST', '/conversations', {})).id
+  const interruptedRoot = '/conversations/' + interrupted
+  const place = await json('GET', interruptedRoot + '/context')
+  const workingDirectory = place.environments.find((entry) => entry.id === individual.environmentId)
+    ?.profile?.directory
+  assert.ok(workingDirectory)
+  await json('POST', interruptedRoot + '/context', {
+    requestId: randomUUID(),
+    expectedRevision: place.revision,
+    change: { kind: 'directory', environmentId: individual.environmentId, path: workingDirectory },
+  })
+  const failedInput = await json('POST', interruptedRoot + '/messages', {
+    requestId: randomUUID(),
+    text: 'Summarize the INTERRUPTED-INVENTORY sample.',
+  })
+  const failure = await until(
+    () => json('GET', '/executions/' + failedInput.executionId),
+    (run) => ['completed', 'failed', 'cancelled', 'needs-review'].includes(run.state),
+    'original unanswered inventory turn',
+  )
+  assert.equal(failure.state, 'failed')
+  const checkpointPath = interruptedRoot + '/continuation'
+  const checkpoint = await json('GET', checkpointPath)
+  assert.equal(checkpoint.sessionId, interrupted)
+  assert.equal(checkpoint.available, true)
+  assert.match(checkpoint.prefixSha256, /^[a-f0-9]{64}$/)
+  const attempted = await interruptedRequests()
+  assert.ok(attempted > 0)
   const sealed = await pg(
     source,
     'teloa',
@@ -301,6 +339,10 @@ try {
   await missing.compose(['up', '-d', '--wait', '--no-build', '--pull', 'never', 'platform'])
   const without = await owner(missing)
   assert.deepEqual(await without.json('GET', delivered.path), delivered.report)
+  assert.deepEqual(await without.json('GET', checkpointPath), {
+    sessionId: interrupted,
+    available: false,
+  })
   const unavailable = await without.api('POST', '/api/credentials', {
     name: '缺少原密钥核对',
     value: 'synthetic',
@@ -345,6 +387,11 @@ try {
     (await next.json('GET', '/api/credentials')).credentials.some((c) => c.id === credential.id),
   )
   assert.equal(await nativeSession(target, conversation), nativeId)
+  assert.deepEqual(await next.json('GET', checkpointPath), checkpoint)
+  const restoredFailure = await next.json('GET', '/executions/' + failedInput.executionId)
+  assert.equal(restoredFailure.state, 'failed')
+  assert.equal(restoredFailure.inputMessageId, failedInput.inputMessageId)
+  assert.equal(await interruptedRequests(), attempted)
   const history = await next.json('GET', '/conversations/' + conversation + '/messages')
   assert.ok(
     history.messages.some(
@@ -401,6 +448,8 @@ try {
     confirmedBodyBytes: Buffer.byteLength(first.messages.at(-1).body),
     credentialWithheldStatus: unavailable.status,
     keptNativeSession: true,
+    keptFailedInputCheckpoint: true,
+    interruptedRequests: attempted,
     restoredTeamEnvironment: true,
     acceptedReportVersion: 1,
     pendingAfterRestore: 'rejected by owner',
