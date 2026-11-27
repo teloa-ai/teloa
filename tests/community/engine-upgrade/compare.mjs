@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -113,7 +113,7 @@ test(
     const signature = await workbenchSignature(f)
     const marker = randomUUID()
     const calls = []
-    let held
+    let held, probe
     const provider = createServer(async (req, res) => {
       const body = []
       for await (const part of req) body.push(part)
@@ -144,6 +144,18 @@ test(
       const recall = prompts.findIndex((m) => m.includes('Verify the previous equipment receipt.'))
       const isFirst = original >= 0 && recall === -1
       const previous = original >= 0 && recall > original
+      const promptAt = input.messages.findLastIndex(
+        (m) => m.role === 'user' && JSON.stringify(m.content).includes(probe.prompt),
+      )
+      const toolReply = input.messages.slice(promptAt + 1).find((m) => m.role === 'tool')
+      if (promptAt < 0 || !input.tools?.some((tool) => tool.function.name === 'read'))
+        return answer(res, input.model, 'Current receipt or read tool unavailable.')
+      if (!toolReply) {
+        probe.requests++
+        return answer(res, input.model, { tool: 'read', args: { file_path: probe.file } })
+      }
+      if (!JSON.stringify(toolReply.content).includes(probe.value))
+        return answer(res, input.model, 'Current file receipt unavailable.')
       calls.push({ isFirst, previous })
       answer(
         res,
@@ -180,7 +192,7 @@ test(
       expectedRevision: settings.revision,
       preferences: { ...settings.preferences, primaryId: model.id, suggestions: false },
     })
-    const workspace = join(f.dir, 'work')
+    const workspace = join(await realpath(f.dir), 'work')
     await mkdir(workspace)
     const options = {
       home: join(f.dir, 'home'),
@@ -202,13 +214,19 @@ test(
       },
     }
     const runtime = new BackgroundRuntime(f.ctx.database)
+    const receipts = new Map()
     let conversation, work, grant, nativeId, saved
     const messages = () => '/conversations/' + conversation.id + '/messages'
     for (const [driver, expected] of [
       [createDshDriver, baselineVersion],
       [candidateDriver, candidateVersion],
     ]) {
-      const node = new TeloaNode(f.journal, f.pairing, driver(options), operations)
+      const node = new TeloaNode(f.journal, f.pairing, driver(options), operations, {
+        directory: workspace,
+        kind: 'computer',
+        name: 'Equipment test computer',
+        platformHost: false,
+      })
       const connection = node.connect(f.endpoint)
       void connection.catch(() => {})
       stopNode = async () => {
@@ -224,6 +242,18 @@ test(
       assert.equal(report.observation.components.runtime.adapter.name, '@teloa/node-dsh-adapter')
       if (!conversation) {
         conversation = await f.json('POST', '/conversations/assistant')
+        const contextPath = '/conversations/' + conversation.id + '/context'
+        const environmentId = f.pairing.binding.environmentId
+        const context = await until(
+          () => f.json('GET', contextPath),
+          (value) => value.environments.some((e) => e.id === environmentId && e.profile),
+          'paired test workspace',
+        )
+        await f.json('POST', contextPath, {
+          requestId: randomUUID(),
+          expectedRevision: context.revision,
+          change: { kind: 'directory', environmentId, path: workspace },
+        })
         work = await f.json('POST', '/conversations', {})
         grant = await f.json('POST', '/api/tool-grants', {
           environmentId: f.pairing.binding.environmentId,
@@ -238,11 +268,45 @@ test(
         ? 'Record equipment receipt ' + marker
         : 'Verify the previous equipment receipt.'
       const expectedText = saved ? 'Previous receipt verified.' : 'Receipt saved.'
+      probe = { prompt: input, file: randomUUID() + '.txt', value: randomUUID(), requests: 0 }
+      await writeFile(join(workspace, probe.file), probe.value)
       const accepted = await f.json('POST', messages(), { requestId: randomUUID(), text: input })
       const state = await settled(f, accepted.executionId)
       assert.equal(state.state, 'completed', JSON.stringify(state))
       const history = (await f.json('GET', messages())).messages
       assert.equal(history.at(-1).body, expectedText)
+      assert.equal(probe.requests, 1, 'one native read of the fresh file on this release')
+      const cursor = history.find((m) => m.id === accepted.inputMessageId).cursor
+      const receiptPath =
+        '/conversations/' +
+        conversation.id +
+        '/tool-activity?' +
+        new URLSearchParams({ from: cursor, through: cursor })
+      const page = {
+        conversationId: conversation.id,
+        items: [
+          {
+            messageId: accepted.inputMessageId,
+            executionId: accepted.executionId,
+            call: { id: 1, group: 1, name: 'read', category: 'read', state: 'succeeded' },
+          },
+        ],
+        next: null,
+      }
+      assert.deepEqual(await f.json('GET', receiptPath), page)
+      receipts.set(receiptPath, page)
+      await until(
+        () =>
+          stream.notices.some(
+            (n) =>
+              n.type === 'change' &&
+              n.change.kind === 'toolActivityChanged' &&
+              n.change.conversationId === conversation.id &&
+              n.change.executionId === accepted.executionId,
+          ),
+        Boolean,
+        'tool receipt invalidation on the existing workbench subscription',
+      )
       await until(
         () =>
           stream.notices
@@ -300,6 +364,8 @@ test(
         'offline report',
       )
       assert.deepEqual((await f.json('GET', messages())).messages, saved)
+      for (const [path, expectedPage] of receipts)
+        assert.deepEqual(await f.json('GET', path), expectedPage)
       assert.equal(await workbenchSignature(f), signature)
       t.diagnostic(
         [report.observation.components.runtime.adapter.version, expected, signature].join(' / '),
