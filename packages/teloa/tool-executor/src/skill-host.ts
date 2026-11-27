@@ -11,6 +11,7 @@ import {
   type TeamProgramPermit,
 } from '@teloa/protocol/node'
 import { invalid } from './protocol.ts'
+import type { LocalMcpSessions } from './local-mcp-sessions.ts'
 import {
   copySkillInput,
   prepareSkillProgram,
@@ -32,6 +33,7 @@ export type SkillHostOptions = {
   driver: Parameters<typeof runPreparedSkillProgram>[0]
   recheck: (check: SkillGrantCheck, signal: AbortSignal) => Promise<string>
   archive?: ApplicationArchiveReader
+  mcpSessions?: LocalMcpSessions
   credentialValue?: (permitDigest: string, signal: AbortSignal) => Promise<string>
   application?: (
     permit: SkillRunPermit,
@@ -102,7 +104,10 @@ export function openTeamSkillHost(options: SkillHostOptions) {
       const current = (signal: AbortSignal) => job.check('continue', signal)
       await current(signal)
       const absent = receipts.read(claim.invocationId, job.digest).state === 'absent'
-      if (absent && 'kind' in claim) {
+      if (absent && 'kind' in claim && claim.kind === 'application-mcp-read') {
+        if (!options.mcpSessions) throw invalid()
+        await options.mcpSessions.run(claim, job.digest, bytes, input, receipts, current, signal)
+      } else if (absent && 'kind' in claim && claim.kind === 'application-cli') {
         await runCliWithReceipt(
           options.driver,
           claim,

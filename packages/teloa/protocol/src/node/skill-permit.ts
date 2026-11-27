@@ -7,6 +7,7 @@ import { cliCredentialVariable } from './cli-credential.ts'
 import { employeeScriptGrantRequest } from '../teams/skill-program.ts'
 import { checkRequestProof, fileRefSchema, requestProof, sha256 } from './files.ts'
 import { bindingSchema, publicKeyText } from './binding.ts'
+import { mcpToolName } from '../teams/mcp.ts'
 import {
   employeeScriptGrants,
   employeeScriptPage,
@@ -66,7 +67,21 @@ export const cliRunClaim = run
 export type CliRunClaim = z.infer<typeof cliRunClaim>
 export const cliRunPermit = z.strictObject({ claim: cliRunClaim, proof })
 export type CliRunPermit = z.infer<typeof cliRunPermit>
-export const teamProgramPermit = z.union([skillRunPermit, cliRunPermit])
+export const mcpReadClaim = run
+  .extend({
+    kind: z.literal('application-mcp-read'),
+    sessionId: id,
+    operation: mcpToolName,
+    toolDigest: hash,
+    definitionDigest: hash,
+    accountId: id,
+    grantId: id,
+  })
+  .refine(validLifetime)
+export type McpReadClaim = z.infer<typeof mcpReadClaim>
+export const mcpReadPermit = z.strictObject({ claim: mcpReadClaim, proof })
+export type McpReadPermit = z.infer<typeof mcpReadPermit>
+export const teamProgramPermit = z.union([skillRunPermit, cliRunPermit, mcpReadPermit])
 export type TeamProgramPermit = z.infer<typeof teamProgramPermit>
 
 /** A fresh host nonce binds the platform's recheck to this request and to the entire permit. */
@@ -167,6 +182,7 @@ export const skillInvocationPath = (id: string) => '/node/turns/' + id + '/skill
 
 const permitPath = '/teloa/skill-permit/v1'
 const cliPermitPath = '/teloa/application-cli-permit/v1'
+const mcpReadPermitPath = '/teloa/application-mcp-read/v1'
 const recheckPath = '/teloa/skill-recheck/v1'
 const receiptPath = '/teloa/skill-receipt/v1'
 export function signSkillPermit(key: KeyObject, claim: SkillRunClaim): SkillRunPermit {
@@ -200,18 +216,29 @@ export function signCliRunPermit(key: KeyObject, input: CliRunClaim): CliRunPerm
 }
 export function verifyTeamProgramPermit(platformKey: string, permit: TeamProgramPermit) {
   const digest = sha256(canonicalJson(permit.claim))
+  const path = !('kind' in permit.claim)
+    ? permitPath
+    : permit.claim.kind === 'application-cli'
+      ? cliPermitPath
+      : mcpReadPermitPath
   if (
-    !checkRequestProof(
-      platformKey,
-      permit.claim.invocationId,
-      'PERMIT',
-      'kind' in permit.claim ? cliPermitPath : permitPath,
-      digest,
-      permit.proof,
-    )
+    !checkRequestProof(platformKey, permit.claim.invocationId, 'PERMIT', path, digest, permit.proof)
   )
     throw Error('Invalid team program permit')
   return digest
+}
+export function signMcpReadPermit(key: KeyObject, input: McpReadClaim): McpReadPermit {
+  const claim = mcpReadClaim.parse(input)
+  return {
+    claim,
+    proof: requestProof(
+      key,
+      claim.invocationId,
+      'PERMIT',
+      mcpReadPermitPath,
+      sha256(canonicalJson(claim)),
+    ),
+  }
 }
 export function signSkillRecheck(key: KeyObject, check: SkillGrantCheck) {
   return requestProof(key, check.invocationId, 'RECHECK', recheckPath, sha256(canonicalJson(check)))

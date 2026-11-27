@@ -6,6 +6,10 @@ import {
   localSkillRun,
   localSkillRunStart,
   localMcpCatalogPath,
+  localMcpSessionPath,
+  localMcpSessionPermit,
+  localMcpSessionLifetime,
+  requestProof,
   localMcpCatalogPermit,
   type LocalMcpCatalogResult,
   type SkillGrantCheck,
@@ -25,6 +29,7 @@ import { listenOnSkillSocket, skillSocketPath } from './local-socket.ts'
 import { openTeamSkillHost, type SkillHostOptions } from './skill-host.ts'
 import { SkillReceiptStore } from './skill-receipts.ts'
 import { prepareMcpCatalogInspection } from './mcp-catalog-inspection.ts'
+import { LocalMcpSessions } from './local-mcp-sessions.ts'
 
 type Upload = {
   bytes: number
@@ -76,6 +81,8 @@ export async function listenForSkillRuns(
   }
   const uploads = new Map<string, Upload>()
   const connections = new Set<Promise<void>>()
+  const leases = new Set<Promise<void>>()
+  const sessions = new LocalMcpSessions(registration, driver, directory, archive)
   const server = createServer({ maxHeaderSize: 4096, requestTimeout: 30_000 }, async (req, res) => {
     const target = req.url ?? ''
     const upload = uploads.get(target)
@@ -103,18 +110,22 @@ export async function listenForSkillRuns(
     maxPayload: localSkillRun.controlBytes,
   })
   server.on('upgrade', (request, socket, head) => {
-    const catalog = request.url === localMcpCatalogPath
-    if ((!catalog && request.url !== localSkillRun.control) || connections.size >= 4) {
+    const target = request.url
+    const pool = target === localMcpSessionPath ? leases : connections
+    if (
+      ![localMcpSessionPath, localMcpCatalogPath, localSkillRun.control].includes(target ?? '') ||
+      pool.size >= 4
+    ) {
       socket.destroy()
       return
     }
     sockets.handleUpgrade(request, socket, head, (ws) => {
-      const done = session(ws, catalog).catch(() => ws.terminate())
-      connections.add(done)
-      void done.then(() => connections.delete(done))
+      const done = session(ws, target!).catch(() => ws.terminate())
+      pool.add(done)
+      void done.then(() => pool.delete(done))
     })
   })
-  async function session(ws: WebSocket, catalog: boolean) {
+  async function session(ws: WebSocket, target: string) {
     const stop = new AbortController()
     const closed = new Promise<void>((resolve) =>
       ws.once('close', () => {
@@ -128,10 +139,16 @@ export async function listenForSkillRuns(
     })
     if (start[1]) throw Error('Expected control message')
     const value: unknown = JSON.parse(start[0].toString())
-    const selected = catalog
-      ? { kind: 'catalog' as const, permit: localMcpCatalogPermit.parse(value) }
-      : { kind: 'program' as const, ...localSkillRunStart.parse(value) }
-    const remaining = Math.min(skillPermitLifetimeMs, selected.permit.claim.expiresAt - Date.now())
+    const selected =
+      target === localMcpSessionPath
+        ? { kind: 'session' as const, permit: localMcpSessionPermit.parse(value) }
+        : target === localMcpCatalogPath
+          ? { kind: 'catalog' as const, permit: localMcpCatalogPermit.parse(value) }
+          : { kind: 'program' as const, ...localSkillRunStart.parse(value) }
+    const remaining = Math.min(
+      selected.kind === 'session' ? localMcpSessionLifetime : skillPermitLifetimeMs,
+      selected.permit.claim.expiresAt - Date.now(),
+    )
     if (remaining <= 0) throw Error('Expired permit')
     const deadline = setTimeout(() => ws.terminate(), remaining)
     const confirmations = new EventEmitter()
@@ -166,6 +183,28 @@ export async function listenForSkillRuns(
       return (await reply)[0] as string
     }
     try {
+      if (selected.kind === 'session') {
+        const lease = await sessions.attach(selected.permit, recheck, stop.signal)
+        try {
+          const { sessionId } = selected.permit.claim
+          ws.send(
+            JSON.stringify({
+              sessionId,
+              proof: requestProof(
+                signingKey,
+                sessionId,
+                'READY',
+                localMcpSessionPath,
+                lease.digest,
+              ),
+            }),
+          )
+          await closed
+        } finally {
+          await lease.close()
+        }
+        return
+      }
       if (selected.kind === 'catalog') {
         const probe = await prepareMcpCatalogInspection(
           registration,
@@ -193,6 +232,7 @@ export async function listenForSkillRuns(
         binding: registration.binding,
         platformKey: registration.platformKey,
         driver,
+        mcpSessions: sessions,
         ...(archive ? { archive } : {}),
         async credentialValue(permitDigest, caller) {
           const signal = AbortSignal.any([
@@ -255,7 +295,7 @@ export async function listenForSkillRuns(
       for (const ws of sockets.clients) ws.terminate()
       sockets.close()
       server.closeAllConnections()
-      await Promise.all([closed, ...connections])
+      await Promise.all([closed, ...connections, ...leases])
     },
   }
 }

@@ -29,6 +29,7 @@ export async function answerCliCredential(
   const { claim } = permit
   if (
     !('kind' in claim) ||
+    claim.kind !== 'application-cli' ||
     !claim.credentialVariable ||
     request.permitDigest !== digest ||
     !verifyCliCredentialChallenge(claim.executorKey, request)

@@ -31,6 +31,7 @@ interface Operation {
 export interface ApplicationMcpPorts {
   assertCurrent(scope: ApplicationMcpScope, signal: AbortSignal): Promise<void>
   authorize(scope: ApplicationMcpScope, operation: Operation, signal: AbortSignal): Promise<void>
+  beforeDispatch?(operation: Operation, signal: AbortSignal): Promise<void>
   archive?: ApplicationArchiveReader
 }
 
@@ -45,6 +46,7 @@ async function connectApplication<S extends ProcessScope>(
   ports: {
     assertCurrent: CurrentScope<S>
     authorize?: (scope: S, operation: Operation, signal: AbortSignal) => Promise<void>
+    beforeDispatch?: ApplicationMcpPorts['beforeDispatch']
     archive?: ApplicationArchiveReader
   },
   lifetime: AbortSignal,
@@ -111,6 +113,8 @@ async function connectApplication<S extends ProcessScope>(
         throw unavailable()
       }
       await authorize(active.operation, active.signal)
+      await ports.beforeDispatch?.(active.operation, active.signal)
+      active.signal.throwIfAborted()
     },
   )
   const client = new Client({ name: 'Teloa', version: '1' }, { capabilities: {} })
