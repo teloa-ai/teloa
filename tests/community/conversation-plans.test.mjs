@@ -177,7 +177,44 @@ test(
     }
     await peer.stop()
     await connection
-    await page.reload()
+    const cardUrl = f.base + path
+    let unavailable = true
+    await page.route(cardUrl, (route) =>
+      unavailable
+        ? route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
+        : route.continue(),
+    )
+    const denied = page.waitForResponse((res) => res.url() === cardUrl && res.status() === 503)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await denied
+    await page.locator('[data-message-id="' + message.id + '"]').waitFor()
+    const readError = page.locator('[data-plan-cards-error]')
+    await readError.waitFor()
+    assert.equal(await originalCard.count(), 0)
+    const writes = []
+    const trackWrites = (request) => {
+      const path = new URL(request.url()).pathname
+      if (
+        request.method() !== 'GET' &&
+        (path.includes('/plans') || path.includes('/resource-drafts') || path.endsWith('/messages'))
+      )
+        writes.push([request.method(), path])
+    }
+    page.on('request', trackWrites)
+    const nextRead = page.waitForResponse((res) => res.url() === cardUrl && res.ok())
+    unavailable = false
+    await readError.getByRole('button').press('Enter')
+    const recovered = await nextRead
+    const { items: cards } = await recovered.json()
+    assert.deepEqual(
+      cards.map((card) => [card.id, card.messageId]),
+      rows.map((row) => [row.id, row.messageId]),
+    )
+    await originalCard.waitFor()
+    await readError.waitFor({ state: 'hidden' })
+    assert.deepEqual(writes, [])
+    page.off('request', trackWrites)
+    await page.unroute(cardUrl)
     await page.getByRole('button', { name: '查看持续计划（2）' }).click()
     const chooser = page.getByRole('dialog', { name: '查看持续计划（2）' })
     await chooser.getByRole('button', { name: /第二编辑组/ }).waitFor()

@@ -255,7 +255,7 @@ export default function SignedInConversation({
                 chooseFiles()
                 openFiles()
               }}
-              planCards={relatedPlans.byMessage}
+              planCards={relatedPlans}
               openFeedback={feedback.open}
               locationRevision={locationRevision}
               home={home}

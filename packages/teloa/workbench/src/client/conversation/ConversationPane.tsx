@@ -3,7 +3,7 @@ import { presetCopy } from '../models/presets/private-presets.ts'
 import { recordReferenceParts } from '@teloa/protocol'
 import { RecordChip } from './references/RecordChip.tsx'
 import { RecordPreparation, selectedRecord } from './references/RecordPreparation.tsx'
-import { ConversationPlanCard } from './ConversationPlanCard.tsx'
+import { ConversationPlanCard, type useConversationPlans } from './ConversationPlanCard.tsx'
 import { useDialogueTaskCards, DialogueTaskCardView } from './DialogueTaskCards.tsx'
 import { TurnOutcome, useTurnOutcomes } from './TurnOutcome.tsx'
 import { HomeWorkRequestsDock } from './HomeWorkRequestsDock.tsx'
@@ -11,7 +11,7 @@ import { useDialogueMaterialSources } from './DialogueMaterialSources.tsx'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import type { ConversationPlace, DialoguePlanCard, VisibleMessage } from '@teloa/protocol'
+import type { ConversationPlace, VisibleMessage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { DialogueAssignment } from './DialogueAssignment.tsx'
 import { ConversationWelcome } from '../ConversationWelcome.tsx'
@@ -132,7 +132,7 @@ export function ConversationPane({
   openWorkingFile,
 }: {
   locationRevision: number
-  planCards: Map<string, DialoguePlanCard[]>
+  planCards: ReturnType<typeof useConversationPlans>
   chat: ReturnType<typeof useWorkbenchChat>
   home: boolean
   briefing: ReactNode
@@ -454,7 +454,7 @@ export function ConversationPane({
                                 files={replyFiles.byMessage.get(item.id)!}
                               />
                             )}
-                            {planCards.get(item.id)?.map((plan) => (
+                            {planCards.byMessage.get(item.id)?.map((plan) => (
                               <ConversationPlanCard
                                 key={plan.id}
                                 plan={plan}
@@ -506,6 +506,14 @@ export function ConversationPane({
                           conversation={chat.id}
                           revision={chat.fileRevision + chat.messages.length}
                         />
+                      )}
+                      {planCards.failed && (
+                        <p role="alert" data-plan-cards-error>
+                          {t('attention.source.plan')} · {t('business.records.readError')}{' '}
+                          <button type="button" onClick={planCards.retry}>
+                            {t('common.retry')}
+                          </button>
+                        </p>
                       )}
                       {turnOutcomes.failed && (
                         <p role="alert" data-turn-outcomes-error>

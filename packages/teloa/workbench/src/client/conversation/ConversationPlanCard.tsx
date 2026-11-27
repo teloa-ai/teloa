@@ -13,12 +13,13 @@ export function useConversationPlans(
   session: string,
   revision: number,
 ) {
+  const [attempt, setAttempt] = useState(0)
   const read = useConversationPages<DialoguePlanPage>(
     conversation ? '/conversations/' + conversation + '/plan-cards' : null,
     session,
-    revision,
+    revision + attempt,
   )
-  return useMemo(() => {
+  const cards = useMemo(() => {
     const byMessage = new Map<string, DialoguePlanCard[]>(),
       byPlan = new Map<string, DialoguePlanCard>()
     for (const page of read.pages ?? []) {
@@ -32,6 +33,7 @@ export function useConversationPlans(
     }
     return { byMessage, plans: [...byPlan.values()] }
   }, [read.pages, conversation])
+  return { ...cards, failed: read.failed, retry: () => setAttempt((n) => n + 1) }
 }
 
 function openPlan(plan: DialoguePlanCard) {

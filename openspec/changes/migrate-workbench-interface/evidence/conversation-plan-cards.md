@@ -14,3 +14,9 @@
 | 旧版准备记录             | 在隔离测试库内回到缺少来源关联的数据库结构，再执行前向升级。整包新建或准备记录中能证实为直接选择的新实例可重建关联。旧版部分采用时，已复用实例的逐项选择没有记录，这部分历史保持空缺。[迁移依据](../../../../packages/teloa/platform/src/domains/storage/conversation-plans.ts) |
 
 2026-11-24 运行 `node --test --test-concurrency=1` 联验 `conversation-plans`、`conversation-overview`、`resource-drafts` 和 `plan-schedule-summary`。4 个文件共 6 项通过。新增用例也验证了未登录、越权视角、无权读取的对话、分页及错误游标；修改未设置时区的显示后重新通过。 [浏览器、数据库与 Temporal 验收](../../../../tests/community/conversation-plans.test.mjs)
+
+## 在原对话重试读取计划卡
+
+2026-11-27，在 `cc2557e3` 的独立工作台断开私人 Node，再让两张卡所在对话的计划查询返回 503。原消息仍能读到，页面没有提示，也没有原组件提供的重试按钮。
+
+修复后，Firefox 在原对话显示计划读取失败。本人用 Enter 重试，平台返回两支团队原有的计划编号和同一个原消息编号。卡片恢复，错误提示消失；重试期间向计划、资源草稿和对话消息写入均为零。随后仍能用标题时钟打开正确团队的计划。与设置回执、工作总览、资源采用及计划时间联跑，六份测试 9/9 通过，用时 130 秒。[浏览器重试与真实回执](../../../../tests/community/conversation-plans.test.mjs)
