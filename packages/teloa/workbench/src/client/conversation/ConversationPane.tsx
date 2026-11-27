@@ -173,7 +173,9 @@ export function ConversationPane({
     chat.turnOutcomeRevision,
   )
   const taskCards = useDialogueTaskCards(
-    !home || assistantConversation ? chat.id : undefined,
+    assistantConversation || (!home && (chat.place.data || chat.place.failure === 'temporary'))
+      ? chat.id
+      : undefined,
     chat.messages,
     chat.owner.sessionId,
     chat.workRevision,

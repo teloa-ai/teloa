@@ -301,16 +301,34 @@ test(
         ),
     )
     assert.equal(await remote.getByText('已批准', { exact: true }).count(), 1)
-    const [reloadedCards] = await Promise.all([
-      second.waitForResponse(
+    const placement = f.holdSuccessfulResponses('GET', root + '/context')
+    const premature = []
+    let cardsAfterPlacement
+    const observeCard = (request) => {
+      if (request.url().startsWith(f.base + root + '/task-cards?')) premature.push(request.url())
+    }
+    second.on('request', observeCard)
+    try {
+      await second.reload({ waitUntil: 'domcontentloaded' })
+      await second.locator('[data-message-id="' + source.id + '"] [data-message-body]').waitFor()
+      await t.waitFor(() => assert.ok(placement.count() > 0))
+      assert.deepEqual(
+        premature,
+        [],
+        'the original message is available while the conversation scope is being read',
+      )
+      cardsAfterPlacement = second.waitForResponse(
         (response) =>
           response.ok() &&
           response.request().method() === 'GET' &&
-          response.url().startsWith(f.base + root + '/task-cards?'),
+          response.url() === f.base + root + '/task-cards?scope=conversation',
         { timeout: 30000 },
-      ),
-      second.reload({ waitUntil: 'domcontentloaded' }),
-    ])
+      )
+    } finally {
+      second.off('request', observeCard)
+      placement.release()
+    }
+    const reloadedCards = await cardsAfterPlacement
     assert.ok(
       (await reloadedCards.json()).items.some(
         (entry) => entry.id === item.taskId && entry.messageId === source.id,
