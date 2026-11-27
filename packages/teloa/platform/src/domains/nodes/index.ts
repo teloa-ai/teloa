@@ -107,8 +107,18 @@ export class NodeGateway {
       timeout: 'skill_host_status_timed_out',
     },
   )
-  async inspectSkillHost(owner: { userId: string; workspace: { id: string } }, team: string) {
+  async inspectSkillHost(
+    owner: { userId: string; workspace: { id: string } },
+    team: string,
+    expectedNode: string | null = null,
+    expectedRevision: string | null = null,
+  ) {
     const pin = await ownedSkillHostPin(this.db, owner, team)
+    if (
+      (expectedNode !== null || expectedRevision !== null) &&
+      (expectedNode !== pin.binding.nodeId || expectedRevision !== String(pin.revision))
+    )
+      throw new HttpError(409, 'skill_host_status_changed')
     const socket = this.socketFor(pin.binding.nodeId)
     const query = makeHostQuery(this.key, randomUUID(), pin)
     const result = await this.skillHostReads.request(socket, query, query.id)
@@ -949,7 +959,12 @@ export const nodesPlugin = {
         const owner = await ctx.identity.require(request)
         if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'workspace_owner_required')
         response.setHeader('cache-control', 'no-store')
-        return nodes.inspectSkillHost(owner, params.team!)
+        return nodes.inspectSkillHost(
+          owner,
+          params.team!,
+          url.searchParams.get('node'),
+          url.searchParams.get('revision'),
+        )
       },
     )
     ctx.http.route(ctx, 'GET', '/node/voice/:id', ({ request, response, params }) =>

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { ResourceRef } from './definitions.ts'
+import type { ProgramExecutionHost } from './environment-program-permission.ts'
 
 export const skillDirectoryLimits = {
   files: 500,
@@ -120,10 +121,7 @@ export interface TeamSkillProgram {
   file: { state: 'required' | 'verified' | 'damaged'; bytes: number | null }
   permission: SkillProgramDecision | null
   isolation: 'unverified'
-  executionHost: {
-    registration: 'unpaired' | 'unregistered' | 'registered'
-    lastVerifiedReceiptAt: string | null
-  }
+  executionHost: ProgramExecutionHost
 }
 export interface LocalSkillDetail extends LocalSkillSummary {
   files: LocalSkillFile[]

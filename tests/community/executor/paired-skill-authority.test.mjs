@@ -159,7 +159,12 @@ for (const dialer of ['platform', 'node']) {
         executorKey: host.publicKey,
         previousRevision: 0,
       })
-      const noReceipt = { registration: 'registered', lastVerifiedReceiptAt: null }
+      const noReceipt = {
+        registration: 'registered',
+        nodeId: binding.nodeId,
+        revision: pin.revision,
+        lastVerifiedReceiptAt: null,
+      }
       assert.deepEqual(await hostStatus(), noReceipt)
       if (dialer === 'node') {
         const older = await openPeer(f.endpoint, employee.pairing, journal.key, {
@@ -416,7 +421,7 @@ for (const dialer of ['platform', 'node']) {
       assert.equal(original.result_digest, sha256(result.result))
       assert.equal(original.receipt_signature, result.proof)
       const verified = {
-        registration: 'registered',
+        ...noReceipt,
         lastVerifiedReceiptAt: original.confirmed_at.toISOString(),
       }
       assert.deepEqual(await hostStatus(), verified)
@@ -437,7 +442,10 @@ for (const dialer of ['platform', 'node']) {
           headers: fileHeaders,
         })
         assert.equal(prepared.status, 200)
-        assert.deepEqual((await prepared.json()).executionHost, noReceipt)
+        assert.deepEqual((await prepared.json()).executionHost, {
+          ...noReceipt,
+          nodeId: otherBinding.nodeId,
+        })
       }
       await assert.rejects(
         node.skillAuthority.permit(originalCommand, { ...call, inputDigest: sha256('{}') }, signal),
@@ -589,7 +597,9 @@ for (const dialer of ['platform', 'node']) {
         executorKey: host.publicKey,
         previousRevision: pin.revision + 1,
       })
-      assert.deepEqual(await hostStatus(), noReceipt)
+      assert.deepEqual(await hostStatus(), { ...noReceipt, revision: pin.revision + 2 })
+      const oldQuery = new URLSearchParams({ node: binding.nodeId, revision: String(pin.revision) })
+      assert.equal((await f.api('GET', statusPath + '?' + oldQuery)).status, 409)
       // The process still holds its original pin. A re-registration requires the new receipt.
       assert.equal((await f.api('GET', statusPath)).status, 409)
     },

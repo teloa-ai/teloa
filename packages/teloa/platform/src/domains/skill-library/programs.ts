@@ -10,6 +10,7 @@ import type {
 import { readSkillArchive, type FileRef } from '@teloa/protocol/node'
 import { publishResourceArtifact, resourceFileState } from '../files/index.ts'
 import { HttpError } from '../http/index.ts'
+import { programExecutionHost } from '../resources/index.ts'
 
 type Reader = Pick<PoolClient, 'query'>
 export type ProgramScope = { workspace: string; team: string; resource: string }
@@ -51,47 +52,11 @@ function fileState(ctx: Context, row: Declaration) {
   return resourceFileState(ctx, reference(row))
 }
 
-async function executionHost(
-  client: Reader,
-  workspace: string,
-  program: Declaration,
-): Promise<TeamSkillProgram['executionHost']> {
-  const binding = (
-    await client.query<{ registered: boolean; receipt: Date | null }>(
-      `SELECT h.executor_key IS NOT NULL AS registered,(
-         SELECT i.confirmed_at FROM team_skill_invocations i
-         WHERE i.source_artifact_id=$3 AND i.node_id=n.node_id AND i.host_revision=h.revision
-           AND i.confirmed_at IS NOT NULL AND i.claim->>'executorKey'=h.executor_key
-           AND i.claim->>'resourceId'=$4 AND i.claim->>'versionId'=$5 AND i.claim#>>'{artifact,digest}'=$6
-         ORDER BY i.confirmed_at DESC LIMIT 1
-       ) AS receipt FROM team_environments e
-       JOIN node_bindings n ON n.environment_id=e.environment_id AND n.team_id=e.team_id AND n.revoked_at IS NULL
-       JOIN workspaces w ON w.id=n.workspace_id AND w.owner_id=n.owner_id
-       LEFT JOIN team_skill_hosts h ON h.node_id=n.node_id
-       WHERE w.id=$1 AND e.team_id=$2`,
-      [
-        workspace,
-        program.teamId,
-        program.storedId,
-        program.resourceId,
-        program.versionId,
-        program.digest,
-      ],
-    )
-  ).rows[0]
-  if (!binding) return { registration: 'unpaired', lastVerifiedReceiptAt: null }
-  if (!binding.registered) return { registration: 'unregistered', lastVerifiedReceiptAt: null }
-  return {
-    registration: 'registered',
-    lastVerifiedReceiptAt: binding.receipt?.toISOString() ?? null,
-  }
-}
-
 export async function programDetail(ctx: Context, scope: ProgramScope): Promise<TeamSkillProgram> {
   const row = await programDeclaration(ctx.database.pool, scope)
   const [file, host] = await Promise.all([
     fileState(ctx, row),
-    executionHost(ctx.database.pool, scope.workspace, row),
+    programExecutionHost(ctx.database.pool, scope.workspace, row, 'skill'),
   ])
   const {
     teamId,

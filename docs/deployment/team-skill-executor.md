@@ -65,7 +65,7 @@ pnpm community:skill-executor serve-scripts \
 
 ### 从工作台核对执行器
 
-本人在团队技能页展开固定版本，点「核对执行器」。平台沿团队 Node 当前的配对连接向已登记的执行器查询。只启动 `serve-receipts` 时显示「只提供回执查询」。使用 `serve-scripts` 时，执行器重新读取 Docker 的资源限制能力和固定镜像状态，成功后返回启动时隔离实测的时间。页面分别列出本次核对和隔离实测的时间。Docker 或镜像检查失败时会说明执行器已响应、隔离条件尚待核实。Node 离线或执行器未响应时可在恢复后重新核对。[协议版本](../architecture/foundation/a2-teloa-node/node-protocol.md#身份与消息)
+本人从团队技能的固定版本或团队应用的程序详情点「核对执行器」。平台沿团队 Node 当前的配对连接向已登记的执行器查询。只启动 `serve-receipts` 时显示「只提供回执查询」。使用 `serve-scripts` 时，执行器重新读取 Docker 的资源限制能力和固定镜像状态，成功后返回启动时隔离实测的时间。页面分别列出本次核对和隔离实测的时间。Docker 或镜像检查失败时会说明执行器已响应、隔离条件尚待核实。Node 离线或执行器未响应时可在恢复后重新核对。[协议版本](../architecture/foundation/a2-teloa-node/node-protocol.md#身份与消息)
 
 ### 给员工授权
 

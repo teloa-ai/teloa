@@ -43,6 +43,10 @@ test(
     const initial = await f.json('GET', app.permissions)
     assert.equal(initial.current, null)
     assert.equal(initial.nodeId, null)
+    assert.deepEqual(initial.executionHost, {
+      registration: 'unpaired',
+      lastVerifiedReceiptAt: null,
+    })
     assert.equal((await f.api('GET', app.permissions, undefined, '')).status, 401)
     assert.equal((await f.api('GET', app.permissions + '?asEmployee=' + randomUUID())).status, 403)
     const { binding } = await pair(first.id),
@@ -52,6 +56,7 @@ test(
       ...initial,
       environmentId: binding.environmentId,
       nodeId: binding.nodeId,
+      executionHost: { registration: 'unregistered', lastVerifiedReceiptAt: null },
     })
     assert.equal(selected.digest, app.resource.digest)
     const command = {

@@ -186,6 +186,7 @@ export {
   type ApplicationProgramPermissionDetail,
   type EnvironmentProgramPermission,
   type EnvironmentProgramPermissionRequest,
+  type ProgramExecutionHost,
 } from './teams/environment-program-permission.ts'
 export {
   applicationLockMaxBytes,

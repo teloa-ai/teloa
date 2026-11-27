@@ -24,10 +24,20 @@ export const applicationProgramPermissionRequest = environmentProgramPermissionR
   level: z.enum(['none', 'run']),
 })
 
+export type ProgramExecutionHost =
+  | { registration: 'unpaired' | 'unregistered'; lastVerifiedReceiptAt: null }
+  | {
+      registration: 'registered'
+      nodeId: string
+      revision: number
+      lastVerifiedReceiptAt: string | null
+    }
+
 export interface ApplicationProgramPermissionDetail {
   versionId: string
   digest: string
   environmentId: string | null
   nodeId: string | null
   current: EnvironmentProgramPermission | null
+  executionHost: ProgramExecutionHost
 }

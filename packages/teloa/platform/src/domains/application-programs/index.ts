@@ -12,7 +12,11 @@ import {
 import { contentDigest, inspectApplicationLock } from '@teloa/protocol/node'
 import { publishResourceArtifact, readBinaryUpload } from '../files/index.ts'
 import { HttpError } from '../http/index.ts'
-import { currentProgramPermission, mountProgramPermissionRoutes } from '../resources/index.ts'
+import {
+  currentProgramPermission,
+  mountProgramPermissionRoutes,
+  programExecutionHost,
+} from '../resources/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { installedProgram, type Declaration } from './editions.ts'
 export { employeeCliGrants, permittedCliOperation } from './employee-operations.ts'
@@ -83,6 +87,8 @@ export const applicationProgramsPlugin = {
     ctx.http.route(ctx, 'GET', permissions, async ({ request, url, params }) => {
       const owner = await requireOwner(request, url)
       return ctx.database.transaction(async (c) => {
+        // A new pairing can replace both the permission target and the current host between reads.
+        await c.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
         const row = await installedProgram(c, owner, params.team!, params.id!)
         const { versionId, digest, environmentId, nodeId } = row
         return {
@@ -91,6 +97,12 @@ export const applicationProgramsPlugin = {
           environmentId,
           nodeId,
           current: await currentProgramPermission(c, owner, row),
+          executionHost: await programExecutionHost(
+            c,
+            owner.workspace.id,
+            { ...row, storedId: row.file?.id ?? null },
+            'application',
+          ),
         } satisfies ApplicationProgramPermissionDetail
       })
     })

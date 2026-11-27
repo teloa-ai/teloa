@@ -26,6 +26,7 @@ export type Adopted = {
 }
 export { templateSkills, skillStep } from './task-skills.ts'
 export { bindSkillDirectory } from './skill-directories.ts'
+export { programExecutionHost } from './program-execution-host.ts'
 export {
   currentProgramPermission,
   mountProgramPermissionRoutes,

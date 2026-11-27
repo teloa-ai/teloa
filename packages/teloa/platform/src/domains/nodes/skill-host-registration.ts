@@ -5,6 +5,7 @@ import {
   type SkillHostPin,
 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 import type { Database } from '../storage/index.ts'
 import type { PoolClient } from 'pg'
 
@@ -89,6 +90,7 @@ export async function registerTeamSkillHost(db: Database, teamId: string, input:
       ON CONFLICT(node_id) DO UPDATE SET executor_key=excluded.executor_key,revision=excluded.revision,updated_at=clock_timestamp()`,
       [nodeId, executorKey, revision + 1],
     )
+    await appendWorkbenchChange(client, binding.workspaceId, { kind: 'workChanged' })
     return { binding, platformKey, executorKey, revision: revision + 1 }
   })
 }

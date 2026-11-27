@@ -29,6 +29,7 @@ import {
 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { ProgramFileReader } from '../files/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 import {
   employeeScriptDirectory,
   permittedEmployeeScript,
@@ -321,13 +322,21 @@ export async function answerSkillAuthority(
       // This accepts an immutable result hash, even if the task has since closed. It never delivers
       // the result text to the employee or issues another run. An older unknown notice cannot regress it.
       if (request.body.state === 'confirmed') {
-        const result = await client.query(
-          `UPDATE team_skill_invocations SET result_digest=$2,
-          receipt_signature=$3,confirmed_at=COALESCE(confirmed_at,clock_timestamp())
-          WHERE id=$1 AND (result_digest IS NULL OR (result_digest=$2 AND receipt_signature=$3))`,
-          [request.invocationId, request.body.resultDigest, request.proof],
+        const values = [request.invocationId, request.body.resultDigest, request.proof]
+        const first = await client.query(
+          `UPDATE team_skill_invocations SET result_digest=$2,receipt_signature=$3,confirmed_at=clock_timestamp()
+           WHERE id=$1 AND result_digest IS NULL`,
+          values,
         )
-        if (!result.rowCount) throw unavailable()
+        if (first.rowCount)
+          await appendWorkbenchChange(client, binding.workspaceId, { kind: 'workChanged' })
+        else {
+          const original = await client.query(
+            'SELECT 1 FROM team_skill_invocations WHERE id=$1 AND result_digest=$2 AND receipt_signature=$3',
+            values,
+          )
+          if (!original.rowCount) throw unavailable()
+        }
       }
       return { kind: 'recorded' }
     }

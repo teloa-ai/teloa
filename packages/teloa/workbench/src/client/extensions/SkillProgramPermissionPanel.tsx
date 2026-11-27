@@ -13,7 +13,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
-import { TeamSkillHostStatus } from './TeamSkillHostStatus.tsx'
+import { ProgramHostStatus } from '../programs/ProgramHostStatus.tsx'
 import { applicationInstallationLink } from '../applications/installation-link.ts'
 import css from './RealSkillInstallations.module.css'
 
@@ -37,7 +37,7 @@ export function SkillProgramPermissionPanel({
   back: string
   changed: () => void
 }) {
-  const { t, dateTime } = useI18n(),
+  const { t } = useI18n(),
     path =
       '/api/teams/' +
       encodeURIComponent(team) +
@@ -194,26 +194,7 @@ export function SkillProgramPermissionPanel({
                     : 'program.noPermission',
               )}
             </p>
-            {data.executionHost.registration === 'registered' ? (
-              <TeamSkillHostStatus team={team} />
-            ) : (
-              <p>{t('program.isolation')}</p>
-            )}
-            <p>{t('program.host.' + data.executionHost.registration)}</p>
-            {data.executionHost.registration === 'registered' && (
-              <dl>
-                <dt>{t('program.hostReceipt')}</dt>
-                <dd>
-                  {data.executionHost.lastVerifiedReceiptAt ? (
-                    <time dateTime={data.executionHost.lastVerifiedReceiptAt}>
-                      {dateTime(data.executionHost.lastVerifiedReceiptAt)}
-                    </time>
-                  ) : (
-                    t('program.hostNoReceipt')
-                  )}
-                </dd>
-              </dl>
-            )}
+            <ProgramHostStatus team={team} host={data.executionHost} kind="skill" />
             <details open>
               <summary>{t('program.fixedVersion')}</summary>
               <dl>

@@ -8,6 +8,7 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { ResourceFileUpload } from '../files/ResourceFileUpload.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { ProgramPermissionPanel } from '../programs/ProgramPermissionPanel.tsx'
+import { ProgramHostStatus } from '../programs/ProgramHostStatus.tsx'
 import css from './ApplicationProgramNotice.module.css'
 
 export function ApplicationProgramPreparation({
@@ -96,21 +97,30 @@ export function ApplicationProgramPreparation({
         )}
       </section>
       {target && target.versionId === version && target.digest === definitionDigest ? (
-        <ProgramPermissionPanel
-          kind="application"
-          session={session}
-          edit
-          reload={refresh}
-          item={{
-            id: resource,
-            team: { id: team, name: teamName },
-            versionId: version,
-            artifact: { name: program.package, version: program.version, digest: definitionDigest },
-            environment: { id: target.environmentId, nodeId: target.nodeId },
-            permission: target.current,
-            file: { state: data?.state ?? 'required' },
-          }}
-        />
+        <>
+          <ProgramPermissionPanel
+            kind="application"
+            session={session}
+            edit
+            reload={refresh}
+            item={{
+              id: resource,
+              team: { id: team, name: teamName },
+              versionId: version,
+              artifact: {
+                name: program.package,
+                version: program.version,
+                digest: definitionDigest,
+              },
+              environment: { id: target.environmentId, nodeId: target.nodeId },
+              permission: target.current,
+              file: { state: data?.state ?? 'required' },
+            }}
+          />
+          <section className={css.notice} aria-label={t('program.host.check')}>
+            <ProgramHostStatus team={team} host={target.executionHost} kind="application" />
+          </section>
+        </>
       ) : (
         <RequestStatus error={permission.error ?? (target ? t('error.conflict') : undefined)} />
       )}

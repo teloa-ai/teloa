@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
+import { firefox } from 'playwright'
 import {
   NodeJournal,
   TeloaNode,
@@ -12,6 +13,7 @@ import {
 } from '../../../packages/teloa/node/lib/index.js'
 import { createDshDriver } from '../../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { registerTeamSkillHost } from '../../../packages/teloa/platform/lib/domains/nodes/index.js'
+import { workbenchPlugin } from '../../../packages/teloa/platform/lib/domains/workbench/index.js'
 import {
   filePartBytes,
   packApplicationInput,
@@ -21,13 +23,14 @@ import {
 import { listenForSkillReceipts } from '../../../packages/teloa/tool-executor/lib/receipt-listener.js'
 import { listenForSkillRuns } from '../../../packages/teloa/tool-executor/lib/run-listener.js'
 import { SkillReceiptStore } from '../../../packages/teloa/tool-executor/lib/skill-receipts.js'
-import { source } from '../application-program-fixture.mjs'
+import { application, source } from '../application-program-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from '../business-fixture.mjs'
 import { teamTurnWorker } from '../background/team-turn-worker.mjs'
 import { until } from '../compose-project.mjs'
 import { answer } from '../model-response.mjs'
 import { protocolFixture } from '../protocol-fixture.mjs'
 import { containerRuntime, sampleCli } from './cli-fixture.mjs'
+import { startSkillHost } from './receipt-process.mjs'
 
 for (const dialer of ['platform', 'node']) {
   test(
@@ -48,8 +51,10 @@ for (const dialer of ['platform', 'node']) {
         dependencies: [],
         definition: { duties: '清点合成样品', scope: '团队样品', needsModel: true },
       }
-      const team = await recordTeam(f.json, '样品团队', source([invoke.resource, person]))
-      const app = team.resources.find((item) => item.resource.kind === 'application')
+      const other = application('mcp')
+      const team = await recordTeam(f.json, '样品团队', source([invoke.resource, other, person]))
+      const app = team.resources.find((item) => item.resource.key === invoke.resource.key)
+      const otherApp = team.resources.find((item) => item.resource.key === other.key)
       const root = '/api/teams/' + team.id
       const journal = new NodeJournal(':memory:')
       const directory = await mkdtemp('/tmp/teloa-cli-pair-')
@@ -302,6 +307,31 @@ for (const dialer of ['platform', 'node']) {
         dialed = node.connect(f.endpoint, ready.resolve).catch(ready.reject)
       }
       await ready.promise
+      const permissions = appPath + '/permissions'
+      const empty = {
+        registration: 'registered',
+        nodeId: pairing.binding.nodeId,
+        revision: pin.revision,
+        lastVerifiedReceiptAt: null,
+      }
+      assert.deepEqual((await f.json('GET', permissions)).executionHost, empty)
+      f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+      await f.ctx.lifecycle.flush()
+      const browser = await firefox.launch()
+      t.after(() => browser.close())
+      const page = await browser.newPage({
+        locale: 'zh-CN',
+        viewport: { width: dialer === 'node' ? 390 : 1366, height: 844 },
+      })
+      await page.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+      await page.goto(
+        f.base + '/#employees?' + new URLSearchParams({ team: team.id, resource: app.id }),
+        { waitUntil: 'domcontentloaded' },
+      )
+      const panel = page.getByRole('region', { name: '核对执行器', exact: true })
+      await panel.getByText('尚无已核验的回执', { exact: true }).waitFor()
       const project = await f.json('POST', '/api/projects', {
         requestId: randomUUID(),
         fields: { title: '清点项目', goal: '清点合成样品', employeeIds: [employee.id] },
@@ -339,7 +369,9 @@ for (const dialer of ['platform', 'node']) {
       assert.equal(step, 8)
       assert.equal(launches, 1)
       const rows = (
-        await f.ctx.database.pool.query('SELECT claim,result_digest FROM team_skill_invocations')
+        await f.ctx.database.pool.query(
+          'SELECT claim,result_digest,confirmed_at FROM team_skill_invocations',
+        )
       ).rows
       assert.equal(rows.length, 1)
       const { claim, result_digest } = rows[0]
@@ -350,6 +382,53 @@ for (const dialer of ['platform', 'node']) {
       assert.match(result_digest, /^[a-f0-9]{64}$/)
       phase = 'revoked'
       await finishTask('撤权后重新派活')
+      const original = rows[0].confirmed_at.toISOString()
+      assert.deepEqual((await f.json('GET', permissions)).executionHost, {
+        ...empty,
+        lastVerifiedReceiptAt: original,
+      })
+      assert.deepEqual(
+        (await f.json('GET', root + '/applications/' + otherApp.id + '/permissions')).executionHost,
+        empty,
+      )
+      await writer.close()
+      writer = undefined
+      await panel.locator('dd time[datetime="' + original + '"]').waitFor()
+      await panel.getByRole('button', { name: '核对执行器' }).press('Enter')
+      await panel.getByText('执行器当前只提供回执查询。', { exact: true }).waitFor()
+      await reader.close()
+      reader = undefined
+      const stopHost = await startSkillHost(state, directory, pin, { scripts: true })
+      try {
+        await panel.getByRole('button', { name: '核对执行器' }).click()
+        await panel.getByText('执行器通过了隔离自检。', { exact: true }).waitFor()
+        await panel.locator('dd time[datetime="' + original + '"]').waitFor()
+      } finally {
+        await stopHost()
+      }
+      reader = await listenForSkillReceipts(state, directory, pin)
+      assert.equal(launches, 1)
+      await registerTeamSkillHost(f.ctx.database, team.id, {
+        nodeId: empty.nodeId,
+        executorKey: null,
+        previousRevision: pin.revision,
+      })
+      await panel.getByText('团队 Node 已配对，尚未登记执行器。', { exact: true }).waitFor()
+      assert.equal(await panel.locator('time').count(), 0)
+      await registerTeamSkillHost(f.ctx.database, team.id, {
+        nodeId: empty.nodeId,
+        executorKey: pin.executorKey,
+        previousRevision: pin.revision + 1,
+      })
+      await panel.getByText('尚无已核验的回执', { exact: true }).waitFor()
+      const stale = new URLSearchParams({ node: empty.nodeId, revision: String(pin.revision) })
+      assert.equal((await f.api('GET', root + '/skill-host/status?' + stale)).status, 409)
+      assert.deepEqual((await f.json('GET', permissions)).executionHost, {
+        ...empty,
+        revision: pin.revision + 2,
+      })
+      const invocations = await f.ctx.database.pool.query('SELECT id FROM team_skill_invocations')
+      assert.deepEqual(invocations.rows, [{ id: claim.invocationId }])
       assert.deepEqual(errors, [])
     },
   )
