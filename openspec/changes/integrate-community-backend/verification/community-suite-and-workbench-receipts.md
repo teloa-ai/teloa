@@ -161,3 +161,9 @@
 同一独立检出另跑 CI 单列的两组真实 Docker 测试。受管工具隔离自检成功，执行器与员工调用 31/31 通过，用时 5 分 2 秒；DSH 扩展宿主 3/3 通过，用时 5 分 9 秒。两组零跳过、零取消。[员工本地 MCP](employee-local-mcp.md) · [隔离扩展宿主](isolated-dsh-extensions.md)
 
 在 `7aecb14b` 上复查工作台，53 个页面验收行均能找到原版、迁后截图和新版构建输入。66 处原宿主注册中，42 处已接入、14 处部分接入、8 处仅迁源码，另有 1 处宿主内部标记和 1 处其他版本入口。来源、登记、发行清单和文档路径等 CI 检查 10/10 通过。对比 `c73a39d4` 的 77 个文件质量检查通过。[逐页核对方法](../../migrate-workbench-interface/evidence/source-inventory.md)
+
+## 独立检出 `426372ef`
+
+2026-11-27，在仅检出新包的独立工作副本中运行 `pnpm install --offline --frozen-lockfile` 和 `pnpm test:community`。常规社区套件 **446/446 通过**，零失败、零跳过、零取消，用时 47 分 18 秒。前轮超时的群聊、员工档案、市场任务模板均在这次整轮通过；本轮也验证了续期凭据写入后重新核对访问令牌的剩余寿命。检出结束时 Git 工作树干净。[OAuth 时限与续期](application-oauth.md)
+
+此结果对应上面的提交。后续 Node 协议版本 10、11 的检查点和接续回执另有针对性联验。[对话接续的范围与结果](../../migrate-workbench-interface/evidence/manual-continuation.md)

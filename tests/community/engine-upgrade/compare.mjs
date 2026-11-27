@@ -15,6 +15,7 @@ import { workbenchPlugin } from '../../../packages/teloa/platform/lib/domains/wo
 import { until } from '../compose-project.mjs'
 import { answer } from '../model-response.mjs'
 import { protocolFixture } from '../protocol-fixture.mjs'
+import { checkNativeContinuation } from './continuation-contract.mjs'
 
 async function workbenchSignature(f) {
   const index = await f.api('GET', '/')
@@ -375,5 +376,9 @@ test(
       { isFirst: true, previous: false },
       { isFirst: false, previous: true },
     ])
+    await t.test(
+      'the candidate resumes a verified failed input written by the release engine',
+      (subtest) => checkNativeContinuation(subtest, createDshDriver, candidateDriver),
+    )
   },
 )
