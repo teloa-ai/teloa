@@ -11,6 +11,7 @@ import { publicIdentity, sha256 } from '../../packages/teloa/protocol/lib/node/i
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { collectAlerts } from './collection/alert-source.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 test(
   'a fresh offline owner opens removable fictitious records and creates an empty independent team from the identical release',
@@ -82,11 +83,36 @@ test(
       outbound.push(url.origin)
       return route.abort()
     })
-    await page.goto(base)
+    await openWorkbenchPage(page, base, 'signed-out')
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
-    await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
-    await page.getByRole('button', { name: '看看示例', exact: true }).click()
+    const [login] = await Promise.all([
+      page.waitForResponse(base + '/api/session/login'),
+      page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click(),
+    ])
+    assert.equal(login.status(), 200)
+    assert.equal((await login.json()).status, 'signed-in')
+    const exampleReply = (method) =>
+      page.waitForResponse(
+        (response) =>
+          response.url() === base + '/api/team-examples' && response.request().method() === method,
+      )
+    const [catalogue, creation] = await Promise.all([
+      exampleReply('GET'),
+      exampleReply('POST'),
+      page.getByRole('button', { name: '看看示例', exact: true }).click(),
+    ])
+    assert.equal(catalogue.status(), 200)
+    assert.deepEqual((await catalogue.json()).examples[0].package, ref)
+    assert.equal(creation.status(), 200)
+    const created = await creation.json()
+    assert.deepEqual(created.package, ref)
+    assert.equal(created.exampleDigest, sha256(sample))
+    await page.waitForURL((url) => {
+      if (!url.hash.startsWith('#business?')) return false
+      const query = new URLSearchParams(url.hash.slice('#business?'.length))
+      return query.get('team') === created.teamId && query.get('board') === created.dashboardId
+    })
     await page.getByRole('heading', { name: '安全运营团队（示例）' }).waitFor()
     const cards = page.locator('[data-view-count]')
     await cards.first().waitFor()
@@ -99,6 +125,7 @@ test(
       json('POST', '/api/team-examples', open),
       json('POST', '/api/team-examples', { ...open, requestId: randomUUID() }),
     ])
+    assert.deepEqual(opened, created)
     assert.deepEqual(again, opened)
     assert.deepEqual(await json('POST', '/api/team-examples', open), opened)
     assert.equal(

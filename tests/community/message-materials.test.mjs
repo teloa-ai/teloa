@@ -8,6 +8,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
 import { pressDuringGroupHistoryCheck } from './pointer-fixture.mjs'
+import { until } from './compose-project.mjs'
 
 const library = '/api/material-library'
 const capture = library + '/from-message'
@@ -225,19 +226,20 @@ test(
     assert.equal(target.hash, '#materials?id=' + items[0].id + '&version=1')
     async function checkFitsViewport(locator, width, height) {
       await page.setViewportSize({ width, height })
-      await page.waitForFunction(
-        (size) => globalThis.innerWidth === size.width && globalThis.innerHeight === size.height,
-        { width, height },
+      const bounds = await until(
+        () =>
+          locator.evaluate((element) => {
+            const { left, right } = element.getBoundingClientRect()
+            const viewport = element.ownerDocument.defaultView
+            return { left, right, width: viewport.innerWidth, height: viewport.innerHeight }
+          }),
+        (current) =>
+          current.width === width && current.height === height && current.right > current.left,
+        'visible selection or receipt after resize to ' + width + ' × ' + height,
+        10000,
       )
-      const bounds = await locator.evaluate((element) => {
-        const { left, right } = element.getBoundingClientRect()
-        return { left, right, viewport: element.ownerDocument.defaultView.innerWidth }
-      })
       assert.ok(
-        bounds.viewport === width &&
-          bounds.left >= 0 &&
-          bounds.right > bounds.left &&
-          bounds.right <= width,
+        bounds.left >= 0 && bounds.right <= width,
         `Expected selection or receipt inside ${width} × ${height}, measured ${JSON.stringify(bounds)}`,
       )
     }
@@ -259,7 +261,14 @@ test(
     assert.equal(attempts.length, 5)
     for (const attempt of attempts.slice(1)) assert.deepEqual(attempt, attempts[0])
     const original = page.getByRole('button', { name: '查看原消息', exact: true })
-    await original.click()
+    const [originalResponse] = await Promise.all([
+      page.waitForResponse(f.base + library + '/' + items[0].id + '/original-message'),
+      original.click(),
+    ])
+    assert.equal(originalResponse.status(), 200)
+    const source = await originalResponse.json()
+    assert.equal(source.messageId, f.command.origin.messageId)
+    assert.equal(source.digest, f.command.origin.digest)
     const reader = page.getByRole('dialog', { name: '原消息', exact: true })
     await reader.locator('mark').getByText(f.command.body, { exact: true }).waitFor()
     assert.equal(await reader.locator('pre').innerText(), f.body)

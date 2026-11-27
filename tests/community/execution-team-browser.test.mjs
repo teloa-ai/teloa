@@ -290,13 +290,26 @@ async function readInProductLanguages(browser, storageState, url, conversationPa
         undefined,
         'opening a conversation must not request the historical checklist',
       )
-      await historicalAction.click()
+      const [opened] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname ===
+              conversationPath + '/executions/' + executionId + '/team' &&
+            response.request().method() === 'GET',
+        ),
+        historicalAction.press('Enter'),
+      ])
+      assert.equal(opened.status(), 200, locale)
+      const checklist = await opened.json()
+      assert.equal(checklist.executionId, executionId, locale)
+      assert.deepEqual(
+        checklist.view.tasks.map((item) => item.subject),
+        ['核对两份公开样本'],
+        locale,
+      )
       const panel = page.getByRole('dialog', { name: title, exact: true })
       await panel.getByRole('heading', { name: tasks }).waitFor()
       await panel.getByText('核对两份公开样本', { exact: true }).waitFor()
-      assert.ok(receipt, 'the opened checklist must have a platform receipt in ' + locale)
-      assert.equal(receipt.status(), 200, locale)
-      assert.equal((await receipt.json()).executionId, executionId, locale)
       assert.ok(await panel.getByRole('button', { name: /样本校对员/ }).isDisabled(), locale)
       await panel.getByRole('button', { name: back, exact: true }).press('Enter')
       await panel.waitFor({ state: 'hidden' })
