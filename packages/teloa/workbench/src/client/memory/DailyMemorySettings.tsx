@@ -22,6 +22,7 @@ export function DailyMemorySettings({
 }) {
   const { t } = useI18n()
   const saved = useBusinessRead(path, revision, true, dailyMemorySettings)
+  const [confirmed, setConfirmed] = useState<Settings>()
   const [draft, setDraft] = useState<Draft>()
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
@@ -37,13 +38,15 @@ export function DailyMemorySettings({
     true,
     dailyMemoryChoices,
   )
-  const value = draft ?? saved.data
+  const current =
+    saved.data && confirmed && confirmed.revision > saved.data.revision ? confirmed : saved.data
+  const value = draft ?? current
   if (!value) return <RequestStatus error={saved.error} />
   const chosen = new Map(value.conversations.map((v) => [v.id, v]))
   const shown = new Map(chosen)
   for (const row of candidates.data?.items ?? []) shown.set(row.id, row)
   const dirty = draft !== undefined
-  const conflict = !!draft && saved.data !== undefined && draft.revision !== saved.data.revision
+  const conflict = !!draft && current !== undefined && draft.revision !== current.revision
   function edit(
     patch: Partial<Pick<Settings, 'conversations' | 'enabled' | 'localTime' | 'timezone'>>,
   ) {
@@ -58,34 +61,37 @@ export function DailyMemorySettings({
   }
   async function save() {
     if (!draft || busy || (conflict && feedback !== 'failed')) return
-    setBusy(true)
-    try {
-      await teamRequest(path, 'PUT', {
-        requestId: draft.requestId,
-        expectedRevision: draft.revision,
-        enabled: draft.enabled,
-        localTime: draft.localTime,
-        timezone: draft.timezone,
-        conversationIds: draft.conversations.map((r) => r.id),
-      })
+    const { requestId, ...selection } = draft
+    function accept(receipt: Pick<Settings, 'revision'>) {
+      setConfirmed({ ...selection, revision: receipt.revision })
       setDraft(undefined)
       setFeedback('saved')
-      refresh()
+    }
+    setBusy(true)
+    try {
+      accept(
+        await teamRequest(path, 'PUT', {
+          requestId,
+          expectedRevision: selection.revision,
+          enabled: selection.enabled,
+          localTime: selection.localTime,
+          timezone: selection.timezone,
+          conversationIds: selection.conversations.map((r) => r.id),
+        }),
+      )
     } catch (error) {
       if (error instanceof TeamRequestError && [404, 409].includes(error.status))
         setFeedback('changed')
       else {
         try {
-          await teamRequest(path + '/changes/' + draft.requestId)
-          setDraft(undefined)
-          setFeedback('saved')
+          accept(await teamRequest(path + '/changes/' + requestId))
         } catch {
           setFeedback('failed')
         }
       }
-      refresh()
     } finally {
       setBusy(false)
+      refresh()
     }
   }
   return (

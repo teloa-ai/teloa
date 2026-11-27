@@ -106,21 +106,37 @@ test(
 )
 
 test(
-  'Firefox restores the selected conversations on another device and reconciles a lost save response without resending',
+  'Firefox retains confirmed daily memory consent while refreshing and restores the latest selection on another device',
   { timeout: 90000 },
   async (t) => {
     const f = await protocolFixture(t, { pairAssistant: false })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     const id = await chat(f, '两台设备可见的选择')
-    const browser = await firefox.launch()
+    const origin = f.base.replace('127.0.0.1', 'teloa-workbench.test')
+    const browser = await firefox.launch({
+      firefoxUserPrefs: {
+        'network.dns.localDomains': 'teloa-workbench.test',
+        'network.proxy.type': 0,
+      },
+    })
     t.after(() => browser.close())
     async function open(width) {
       const page = await browser.newPage({ locale: 'zh-CN', viewport: { width, height: 850 } })
-      await page.request.post(f.base + '/api/session/login', {
-        data: { password: 'synthetic owner' },
+      await page.goto(origin + '/api/session')
+      assert.equal(await page.evaluate(() => globalThis.isSecureContext), false)
+      const login = await page.evaluate(async () => {
+        const response = await fetch('/api/session/login', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ password: 'synthetic owner' }),
+        })
+        return response.status
       })
-      await page.goto(f.base + '/#settings?section=teloa-auto-dream')
+      assert.equal(login, 200)
+      await page.goto(origin + '/#settings?section=teloa-auto-dream', {
+        waitUntil: 'domcontentloaded',
+      })
       return { page, pane: page.getByRole('region', { name: '每日整理私人对话', exact: true }) }
     }
     const first = await open(1300)
@@ -131,15 +147,30 @@ test(
     await first.pane.getByRole('checkbox', { name: '两台设备可见的选择' }).check()
     assert.equal((await f.json('GET', path)).revision, 0)
     let writes = 0
+    const lostSave = f.dropNextResponse('PUT', path)
+    const firstRefresh = Promise.withResolvers()
     await first.page.route('**' + path, async (route) => {
-      if (route.request().method() !== 'PUT') return route.continue()
-      writes++
-      await route.fetch()
-      await route.abort('failed')
+      if (route.request().method() === 'GET') await firstRefresh.promise
+      if (route.request().method() === 'PUT') writes++
+      return route.continue()
     })
-    await first.pane.getByRole('button', { name: /保存/ }).click()
-    await first.pane.getByRole('status').filter({ hasText: /保存/ }).waitFor()
-    assert.equal(writes, 1)
+    try {
+      await first.pane.getByRole('button', { name: /保存/ }).click()
+      assert.equal(await lostSave, 200)
+      await first.pane.getByRole('status').filter({ hasText: /保存/ }).waitFor()
+      assert.equal(writes, 1)
+      assert.equal(
+        await enabled.isChecked(),
+        true,
+        'show the selection acknowledged by the receipt',
+      )
+      assert.equal(
+        await first.pane.getByRole('checkbox', { name: '两台设备可见的选择' }).isChecked(),
+        true,
+      )
+    } finally {
+      firstRefresh.resolve()
+    }
     const second = await open(390)
     assert.equal(
       await second.pane
@@ -174,6 +205,35 @@ test(
         second.pane.getByRole('checkbox', { name: '每日整理私人对话', exact: true }).isChecked(),
       (v) => !v,
       'latest owner setting',
+    )
+    assert.equal(await selected.isChecked(), true)
+    const secondRefresh = Promise.withResolvers()
+    await second.page.route('**' + path, async (route) => {
+      if (route.request().method() === 'GET') await secondRefresh.promise
+      return route.continue()
+    })
+    const secondEnabled = second.pane.getByRole('checkbox', {
+      name: '每日整理私人对话',
+      exact: true,
+    })
+    try {
+      await secondEnabled.check()
+      await selected.uncheck()
+      await second.pane.getByRole('button', { name: /保存/ }).click()
+      await second.pane.getByRole('status').filter({ hasText: /保存/ }).waitFor()
+      assert.equal(await secondEnabled.isChecked(), true)
+      assert.equal(await selected.isChecked(), false)
+      const accepted = await f.json('GET', path)
+      assert.equal(accepted.revision, 3)
+      assert.deepEqual(accepted.conversations, [])
+      await f.json('PUT', path, edit(3, [id], false))
+    } finally {
+      secondRefresh.resolve()
+    }
+    await until(
+      () => secondEnabled.isChecked(),
+      (v) => !v,
+      'newer consent from the other device',
     )
     assert.equal(await selected.isChecked(), true)
   },
