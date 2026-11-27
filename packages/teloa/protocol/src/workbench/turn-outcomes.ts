@@ -1,6 +1,7 @@
 /** Stable reasons a conversation can display without exposing a Node diagnostic. */
 export const conversationFailureReasons = [
   'directory_unavailable',
+  'message_attachments_unavailable',
   'execution_model_unavailable',
   'model_configuration_error',
   'model_credential_unavailable',

@@ -142,6 +142,7 @@ export { workbenchSubscriptionId, workbenchSubscriptionInput } from './workbench
 export * from './workbench/environments.ts'
 export * from './workbench/conversation-place.ts'
 export * from './workbench/turn-outcomes.ts'
+export * from './workbench/resource-recovery.ts'
 export * from './workbench/project-folders.ts'
 export type {
   VisibleMessage,

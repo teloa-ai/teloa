@@ -12,6 +12,7 @@ import { registerDialogueFolders } from './folders.ts'
 import { registerConversationDirectory } from './directory.ts'
 import { registerAssistantModes } from './assistant-modes.ts'
 import { registerTurnOutcomes } from './turn-outcomes.ts'
+import { registerConversationResourceRecovery } from './resource-recovery.ts'
 import { registerConversationToolActivity } from './tool-activity.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 
@@ -65,6 +66,7 @@ export const conversationsPlugin = {
     registerDialogueFolders(ctx)
     registerAssistantModes(ctx)
     registerTurnOutcomes(ctx)
+    registerConversationResourceRecovery(ctx)
     registerConversationToolActivity(ctx)
     ctx.http.route(
       ctx,

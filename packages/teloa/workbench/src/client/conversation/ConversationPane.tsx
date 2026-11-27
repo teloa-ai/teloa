@@ -4,6 +4,7 @@ import { recordReferenceParts } from '@teloa/protocol'
 import { RecordChip } from './references/RecordChip.tsx'
 import { RecordPreparation, selectedRecord } from './references/RecordPreparation.tsx'
 import { ConversationPlanCard, type useConversationPlans } from './ConversationPlanCard.tsx'
+import { ConversationResourceRecovery } from './recovery/ConversationResourceRecovery.tsx'
 import { useDialogueTaskCards, DialogueTaskCardView } from './DialogueTaskCards.tsx'
 import { TurnOutcome, useTurnOutcomes } from './TurnOutcome.tsx'
 import { ChatToolGroup } from './tool-activity/ChatToolGroup.tsx'
@@ -311,6 +312,7 @@ export function ConversationPane({
     node_workspace_capability_required: t('place.upgrade'),
     environment_profile_pending: t('place.profilePending'),
     directory_unavailable: t('place.unavailable'),
+    message_attachments_unavailable: t('conversationStatus.attachmentDeliveryFailed'),
     node_model_capability_required: t('workspaceModel.upgradeNode'),
     team_mcp_action_node_required: t('mcp.action.updateNode'),
     model_credential_unavailable: t('workspaceModel.checkDeviceKey'),
@@ -595,6 +597,16 @@ export function ConversationPane({
                     />
                   )}
                   <HomeSubmissionNotice chat={chat} />
+                  {chat.id &&
+                    chat.historyReady &&
+                    chat.messages.length > 0 &&
+                    (!home || assistantConversation) && (
+                      <ConversationResourceRecovery
+                        key={chat.owner.sessionId + ':' + chat.id}
+                        chat={chat}
+                        conversation={chat.id}
+                      />
+                    )}
                   {rejection && (
                     <PromptRejectionToast
                       key={rejection.serial}

@@ -1072,14 +1072,21 @@ export class TeloaNode {
       const { sources, ...prepared } = await this.chatInput(command, input, controller.signal)
       const produced = new Set<string>()
       const directory = command.place?.directory
-      if (command.attachments)
-        shared = await receiveMessageFiles(
-          this.transfers,
-          id,
-          input.inputMessageId,
-          command.attachments,
-          controller.signal,
-        )
+      if (command.attachments) {
+        try {
+          shared = await receiveMessageFiles(
+            this.transfers,
+            id,
+            input.inputMessageId,
+            command.attachments,
+            controller.signal,
+          )
+        } catch {
+          controller.signal.throwIfAborted()
+          this.record(id, { kind: 'failed', reason: 'message_attachments_unavailable' })
+          return
+        }
+      }
       const text = await run({
         executionId: id,
         conversationId: input.conversationId,

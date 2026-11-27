@@ -15,6 +15,19 @@ const r = <K extends string>(key: K, ...values: Values): Row<K> => [key, ...valu
 
 export const CONVERSATION_STATUS_MESSAGE_ROWS = [
   r(
+    'conversationStatus.attachmentDeliveryFailed',
+    '未能读取这条消息的附件。',
+    '無法讀取這則訊息的附件。',
+    'The attachments for this message could not be read.',
+    'このメッセージの添付ファイルを読み込めませんでした。',
+    '이 메시지의 첨부 파일을 읽을 수 없습니다.',
+    'Không thể đọc tệp đính kèm của tin nhắn này.',
+    'No se pudieron leer los archivos adjuntos de este mensaje.',
+    'Impossible de lire les pièces jointes de ce message.',
+    'Die Anhänge dieser Nachricht konnten nicht gelesen werden.',
+    'Não foi possível ler os anexos desta mensagem.',
+  ),
+  r(
     'conversationStatus.viewResult',
     '查看结果',
     '查看結果',
