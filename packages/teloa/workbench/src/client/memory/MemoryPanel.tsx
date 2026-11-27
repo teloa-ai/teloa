@@ -65,7 +65,7 @@ export function MemoryPanel({
       return next
     })
   }
-  const reopenDraft = useRef(privateChanges?.blocked ? null : privateChanges?.draft?.target)
+  const checkDraftOnOpen = useRef(!!privateChanges && !privateChanges.blocked)
   const [editor, setEditor] = useState<string | null>(null),
     [inspect, setInspect] = useState<SourceSelection | null>(null),
     [withdraw, setWithdraw] = useState<string | null>(null),
@@ -74,12 +74,11 @@ export function MemoryPanel({
     root + '?' + new URLSearchParams({ q, ...(pages.at(-1) ? { after: pages.at(-1)! } : {}) }),
     revision,
   )
-  // Open a recovered editor above its parent only after verifying this owner's list.
+  // Another tab may finish saving a draft while this drawer checks the owner's list.
   useEffect(() => {
-    const target = reopenDraft.current
-    if (!target || !list.data) return
-    reopenDraft.current = null
-    if (!privateChanges?.blocked && privateChanges?.draft?.target === target) setEditor(target)
+    if (!checkDraftOnOpen.current || !list.data) return
+    checkDraftOnOpen.current = false
+    if (privateChanges?.draft && !privateChanges.blocked) setEditor(privateChanges.draft.target)
   }, [list.data, privateChanges?.blocked, privateChanges?.draft?.target])
   // A saved private edit may refer to an entry on a later page. Recheck its current visibility by ID.
   const currentEntry = useBusinessRead<MemoryVersion>(
@@ -109,12 +108,12 @@ export function MemoryPanel({
   const draft = useRef<EditDraft | null>(null)
   const press = useSurfacePress(owner.sessionId + ':' + root)
   function addMemory() {
-    reopenDraft.current = null
+    checkDraftOnOpen.current = false
     draft.current = null
     setEditor('new')
   }
   function closeEditor() {
-    reopenDraft.current = null
+    checkDraftOnOpen.current = false
     setEditor(null)
   }
   function inspectVersion(id: string, version: number) {
@@ -171,7 +170,7 @@ export function MemoryPanel({
           <button
             type="button"
             onClick={() => {
-              reopenDraft.current = null
+              checkDraftOnOpen.current = false
               draft.current = null
               setEditor(privateChanges.draft!.target)
             }}

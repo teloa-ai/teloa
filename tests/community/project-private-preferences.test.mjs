@@ -226,21 +226,26 @@ test(
     await add.getByRole('combobox', { name: '来源消息' }).selectOption(source.id)
     await content.fill('先读摘要，再看计划和来源。')
     const writesBefore = writes.length
-    async function whileReading(url, inspect) {
+    async function whileReading(
+      url,
+      inspect,
+      sourcePage = page,
+      startRead = () => sourcePage.evaluate(() => globalThis.dispatchEvent(new Event('focus'))),
+    ) {
       const checking = Promise.withResolvers(),
         release = Promise.withResolvers()
-      await page.route(url, async (route) => {
+      await sourcePage.route(url, async (route) => {
         checking.resolve()
         await release.promise
         await route.continue().catch(() => {})
       })
       try {
-        await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await startRead()
         await checking.promise
         await inspect()
       } finally {
         release.resolve()
-        await page.unroute(url)
+        await sourcePage.unroute(url)
       }
     }
     await whileReading(
@@ -316,14 +321,21 @@ test(
     assert.equal((await f.json('GET', entryPath)).version, 3)
 
     await button(preferences, '添加记忆').click()
-    await title.fill('只留在这个登录里的输入')
-    await content.fill('第一个标签页的草稿')
     const secondTab = await browserContext.newPage()
     await secondTab.goto(f.base + '/#projects?project=' + first.id, {
       waitUntil: 'domcontentloaded',
     })
     await button(secondTab, '项目上下文').click()
-    await button(secondTab, '管理个人偏好').click()
+    await whileReading(
+      (url) => url.pathname === privateRoot && url.searchParams.has('q'),
+      async () => {
+        await title.fill('只留在这个登录里的输入')
+        await content.fill('第一个标签页的草稿')
+        await button(secondTab, '继续编辑草稿').waitFor()
+      },
+      secondTab,
+      () => button(secondTab, '管理个人偏好').click(),
+    )
     const otherEditor = secondTab.getByRole('dialog', { name: '添加记忆', exact: true })
     const otherText = otherEditor.getByLabel('记忆正文', { exact: true })
     assert.equal(await otherText.inputValue(), '第一个标签页的草稿')
