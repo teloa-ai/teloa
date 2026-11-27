@@ -238,14 +238,74 @@ try {
         ...(data === undefined ? {} : { body: JSON.stringify(data) }),
       }),
   }
-  const terminalUids = []
+  const projectDirectory = '/work/selected-project'
+  const contexts = await Promise.all(
+    conversations.map((id) =>
+      until(
+        () => request('/conversations/' + id + '/context'),
+        (p) => p.environments.some((e) => e.id === p.environmentId && e.profile && e.online),
+        'original environment and working directory',
+      ),
+    ),
+  )
+  const folders = contexts.map((p) => '/api/environments/' + p.environmentId + '/project-folders')
+  const change = (path, expectedRevision, values) =>
+    request(path, 'POST', { requestId: randomUUID(), expectedRevision, change: values })
+  const favorites = []
+  for (const i of [1, 2]) {
+    await run(
+      targets[i],
+      [
+        "const fs = require('node:fs')",
+        'const [directory, marker] = process.argv.slice(1)',
+        'fs.mkdirSync(directory)',
+        "fs.writeFileSync(directory + '/current-team', marker)",
+      ].join('\n'),
+      [projectDirectory, markers[i] + '-project'],
+    )
+    const favorite = await change(folders[i] + '/changes', 0, {
+      kind: 'add',
+      path: projectDirectory,
+    })
+    favorites.push(favorite)
+    const list = await request(folders[i])
+    assert.deepEqual(
+      list.folders.map((f) => [f.id, f.path, f.linkedConversations]),
+      [[favorite.id, projectDirectory, 0]],
+    )
+    const place = await request('/conversations/' + conversations[i] + '/context')
+    assert.equal(place.revision, contexts[i].revision)
+    assert.equal(place.directory, '/work')
+  }
+  assert.notEqual(favorites[0].id, favorites[1].id)
+  const teamContext = '/conversations/' + conversations[1] + '/context'
+  await change(teamContext, contexts[1].revision, {
+    kind: 'directory',
+    environmentId: contexts[1].environmentId,
+    path: projectDirectory,
+  })
+  assert.equal((await request(folders[1])).folders[0].linkedConversations, 1)
+  await change(folders[1] + '/changes', favorites[0].revision, {
+    kind: 'remove',
+    id: favorites[0].id,
+    confirmed: true,
+  })
+  assert.deepEqual((await request(folders[1])).folders, [])
+  assert.deepEqual((await request(folders[0])).folders, [])
+  assert.deepEqual(
+    (await request(folders[2])).folders.map((f) => f.id),
+    [favorites[1].id],
+  )
+  const terminalUids = [],
+    terminalDirectories = []
   for (const [i, id] of conversations.entries()) {
     const parent = '/conversations/' + id
-    const context = await until(
-      () => request(parent + '/context'),
-      (p) => p.environments.some((e) => e.id === p.environmentId && e.profile && e.online),
-      'ordinary Agent identity',
-    )
+    const context = await request(parent + '/context')
+    const expectedDirectory = i === 1 ? projectDirectory : '/work'
+    const expectedMarker = i === 1 ? markers[i] + '-project' : markers[i]
+    assert.equal(context.environmentId, contexts[i].environmentId)
+    assert.equal(context.directory, expectedDirectory)
+    assert.equal(context.revision, contexts[i].revision + Number(i === 1))
     assert.equal(
       context.environments.find((e) => e.id === context.environmentId).profile.account,
       'node',
@@ -262,10 +322,14 @@ try {
       const uid = i === 0 ? '1000' : '0'
       await until(
         () => pty.output(),
-        (s) => s.includes('terminal-uid=' + uid + ' marker=' + markers[i] + ' cwd=/work'),
+        (s) =>
+          s.includes(
+            'terminal-uid=' + uid + ' marker=' + expectedMarker + ' cwd=' + expectedDirectory,
+          ),
         'human terminal identity in ' + markers[i],
       )
       terminalUids.push(Number(uid))
+      terminalDirectories.push(context.directory)
     } finally {
       pty.close()
       await owner.request('DELETE', '/' + tab.id)
@@ -326,6 +390,7 @@ try {
   await assert.rejects(prepare(b.id), /node_pairing_revoked/)
   const result = {
     terminalUids,
+    terminalDirectories,
     workContainers: 3,
     teams: 2,
     independentEnvironments: 3,

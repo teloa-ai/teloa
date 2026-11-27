@@ -27,6 +27,8 @@
 
 本人移除甲的收藏后，乙的收藏仍可见。从工作台使用的文件接口分别读取两个环境的 `marker.txt`，各自返回原先写入的标记。执行 `node tests/community/run-suite.mjs --installers --release-dir <解压目录>`，本机和 Compose 两项安装验收通过，用时 3 分 49 秒。同名目录及卷内文件的断言位于本机安装用例。[双团队目录测试](../../../../tests/community/native-installation.test.mjs) · [发行归档与组件组合](../../integrate-community-backend/verification/community-source-package.md#50256ed0-的本机安装与受管程序)
 
+2026-11-27，在全新的 Compose 部署验证员工从原对话打开终端。甲乙两个团队在各自的卷内收藏 `/work/selected-project`，得到两个编号。此时两段员工对话的工作目录均为 `/work`，关联会话数均为零。本人只在甲的对话里选用收藏，关联数变为一，再移除该收藏。此后新开的甲团队终端仍进入选定目录，能读到甲先前写入的文件。乙和私人助手的终端都进入 `/work`，分别读到各自的文件。乙的收藏仍在，私人助手的收藏为空。三个终端实测 UID 依次为助手 1000、甲 0、乙 0。执行 `pnpm test:team-environments` 通过。[三个容器的终端与目录验收](../../../../tests/community/team-containers.mjs)
+
 ## 切换环境期间收到较早的回执
 
 Firefox 先在电脑上收藏一个目录，平台已受理，回执暂扣。切到容器再切回来，收藏第二个目录。在首次响应仍未返回时重试第二项，再让重试的成功响应丢失。两份较早的回执随后到达。再次切换环境并重试，四次提交只用了两个请求号，第二个目录的三次提交共用原号。平台的收藏修订号为 2。[浏览器和数据库用例](../../../../tests/community/registered-project-folders.test.mjs)
