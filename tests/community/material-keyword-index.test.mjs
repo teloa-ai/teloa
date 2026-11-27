@@ -311,13 +311,20 @@ test(
     const indexRead = Promise.withResolvers(),
       releaseRead = Promise.withResolvers()
     const statusRoute = '**/materials/search-status'
-    await page.route(statusRoute, async (route) => {
-      indexRead.resolve()
-      await releaseRead.promise
-      await route.continue().catch(() => {})
-    })
+    // A status refresh can already be in flight after the preceding rebuild. Let it finish
+    // and restore the open menu before holding the separate read under the user's mouse press.
+    const previousRead = page.waitForResponse(
+      (response) => response.url().endsWith('/materials/search-status') && response.ok(),
+    )
+    await drawer.getByRole('button', { name: '刷新', exact: true }).press('Enter')
+    await previousRead
+    await pressMouseOn(page, rebuild)
     try {
-      await pressMouseOn(page, rebuild)
+      await page.route(statusRoute, async (route) => {
+        indexRead.resolve()
+        await releaseRead.promise
+        await route.continue().catch(() => {})
+      })
       await drawer.getByRole('button', { name: '刷新', exact: true }).press('Enter')
       await indexRead.promise
       await rebuild.waitFor({ state: 'hidden' })
