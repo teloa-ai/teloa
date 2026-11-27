@@ -32,6 +32,12 @@
 
 2026-11-26，本机从深度为 1 的 `619374d3` 检出执行相同的 Git 筛选，实际只有 9 个新包。`pnpm install --offline --frozen-lockfile` 复用 1,271 项依赖，`pnpm build:community-native` 成功。在该目录打出的源码包 SHA-256 为 `82833f26cd8cbb23e4e5032d559814496ea75641a8b5edba6f0ebe02f05ae2b3`。打包、构建输出、测试分片和版本比对四份测试合计 5/5 通过。工作流的 14 个任务组合及 28 段 Shell 通过本机结构与语法检查。托管 runner 的回执仍由 R09.4 验收。[分片测试](../../../../scripts/tests/community-suite.test.mjs) · [源码包测试](../../../../scripts/tests/community-source-package.test.mjs)
 
+### 仓库测试入口与两个 SDK
+
+2026-11-27，从完整开发检出运行 `node --test tests/repository-test-entrypoints.test.js`。原守卫把 `packages/teloa/` 当作一个包，读取清单时就报错。找到实际包后，又发现旧 SDK 的用例已退出 CI。现由工程已有的包清单找到 27 个包，逐个核对其中自带 `test` 脚本的 16 个包。CI 继续用 `pnpm test:sdk` 验证新 SDK，旧 SDK 的用例随旧契约执行。[入口守卫](../../../../tests/repository-test-entrypoints.test.js) · [根命令](../../../../package.json)
+
+本机入口守卫 5/5、新 SDK 3/3、旧契约与旧 SDK 875/875 通过。在临时副本分别移除旧 SDK 测试、把新 SDK 的测试换成构建、把后端测试换成名称相近的 Workflow 命令，三次均准确指出漏测的包。本次在本机执行，远程 runner 回执由 R09.4 跟踪。
+
 ### 在原提交核对地基的历史依据
 
 A1 至 A5 的五份静态复核按各自原来登记的提交标注了 40 处源码与配置。把其中 37 个不同的 `提交:路径` 交给 `git cat-file -e`，在上述只检出新包的克隆中均可找到。现行平台 Cordis、Node 适配器和两端 WebSocket 的依赖链接指向新包清单。旧工作台取材范围按 `61192a3b` 查回原件。复查 `docs/` 的 Markdown 相对链接，指向旧包工作目录的目标已从 58 处降为零。工作台和后端两个活动变更中另有 59 处原件引用，按同一 UI 基准核对了其中 54 个不同的文件和目录。相对链接继续指向各自的截图、新版实现和测试。[历史源码的查看方法](../../../../docs/architecture/foundation/a6-rewrite-package-boundaries.md#按提交查看源码)

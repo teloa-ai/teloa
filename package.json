@@ -21,7 +21,7 @@
     "setup:dsh": "node scripts/准备DSH插件.mjs",
     "test:work": "pnpm --filter @teloa/backend test",
     "test:bindings": "node --test packages/client/ui-workbench/tests/*.test.ts packages/client/ui-workbench/tests/*.test.mjs",
-    "test:contract": "node --test packages/contract/tests/*.test.ts packages/contract/tests/*.test.mjs",
+    "test:contract": "node --test packages/contract/tests/*.test.ts packages/contract/tests/*.test.mjs packages/sdk/tests/*.test.mjs",
     "test:sdk": "pnpm --filter @teloa/sdk test",
     "dev:dsh": "pnpm build && node scripts/启动DSH.mjs",
     "dev:dsh:acceptance": "pnpm build && node scripts/启动浏览器验收.mjs",
