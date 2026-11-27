@@ -4,7 +4,12 @@ import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
-import { evidenceSubmission, type BusinessEvidence, type EvidenceSubmission } from '@teloa/protocol'
+import {
+  evidenceSubmission,
+  type BusinessEvidence,
+  type EvidenceSubmission,
+  type RecordEvidencePage,
+} from '@teloa/protocol'
 import { canonicalJson, contentDigest, sha256, type FileRef } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { requireTeam, type TeamScope } from '../teams/index.ts'
@@ -58,17 +63,22 @@ export class EvidenceStore {
     record: string,
     version: string,
     employee: string | null,
-  ) {
+  ): Promise<RecordEvidencePage> {
     return this.ctx.database.transaction(async (client) => {
       await this.scope(client, owner, team, record, version, employee)
-      return (
-        await client.query<Evidence>(
-          'SELECT ' +
-            columns +
-            ' FROM business_evidence e WHERE e.record_version_id=$1 AND e.complete ORDER BY e.created_at,e.id',
-          [version],
-        )
-      ).rows
+      const { rows } = await client.query<Evidence>(
+        'SELECT ' +
+          columns +
+          ' FROM business_evidence e WHERE e.record_version_id=$1 AND e.complete ORDER BY e.created_at,e.id',
+        [version],
+      )
+      return {
+        teamId: team,
+        recordId: record,
+        recordVersionId: version,
+        employeeId: employee,
+        evidence: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
+      }
     })
   }
   async verifyReference(
@@ -258,15 +268,15 @@ export const evidencePlugin = {
     const evidence = new EvidenceStore(ctx)
     ctx.set('evidence', evidence)
     const route = '/api/teams/:team/records/:record/versions/:version/evidence'
-    ctx.http.route(ctx, 'GET', route, async ({ request, params, url }) => ({
-      evidence: await evidence.list(
+    ctx.http.route(ctx, 'GET', route, async ({ request, params, url }) =>
+      evidence.list(
         await ctx.identity.require(request),
         params.team!,
         params.record!,
         params.version!,
         url.searchParams.get('asEmployee'),
       ),
-    }))
+    )
     ctx.http.route(ctx, 'POST', route, async ({ request, params }) => {
       const owner = await ctx.identity.require(request),
         input = evidenceSubmission.safeParse(await jsonBody(request))

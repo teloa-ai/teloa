@@ -126,6 +126,23 @@ export const businessEvidence = z.object({
   digest: z.string().regex(/^[a-f0-9]{64}$/),
 })
 export type BusinessEvidence = z.infer<typeof businessEvidence>
+export const recordEvidencePage = z
+  .object({
+    teamId: z.uuid(),
+    recordId: z.uuid(),
+    recordVersionId: z.uuid(),
+    employeeId: z.uuid().nullable(),
+    evidence: z.array(businessEvidence),
+  })
+  .refine((page) =>
+    page.evidence.every(
+      (file) =>
+        file.teamId === page.teamId &&
+        file.recordId === page.recordId &&
+        file.recordVersionId === page.recordVersionId,
+    ),
+  )
+export type RecordEvidencePage = z.infer<typeof recordEvidencePage>
 export interface BusinessSourceStatus {
   id: string
   isExample: boolean

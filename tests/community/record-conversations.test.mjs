@@ -113,6 +113,25 @@ test(
   { timeout: 110000 },
   async (t) => {
     const f = await sample(t)
+    const another = await f.write({ kind: 'create' }, '另一台设备')
+    const recordRoot = '/api/teams/' + f.team.id + '/records/'
+    const foreignPath = recordRoot + another.recordId + '/versions/' + another.recordVersionId
+    const foreignVersion = await f.json(
+      'GET',
+      foreignPath + '?fact=' + another.factId + '&includeCurrent=yes',
+    )
+    const foreignFiles = foreignPath + '/evidence'
+    const emptyForeign = await f.json('GET', foreignFiles)
+    assert.equal(emptyForeign.evidence.length, 0)
+    const excerpt = 'Supplement for the second device.'
+    await f.json('POST', foreignFiles, {
+      requestId: randomUUID(),
+      title: '第二台设备的附件',
+      digest: sha256(excerpt),
+      content: { kind: 'excerpt', text: excerpt },
+    })
+    const populatedForeign = await f.json('GET', foreignFiles)
+    assert.equal(populatedForeign.evidence.length, 1)
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     const browser = await firefox.launch()
@@ -285,18 +304,6 @@ test(
       new URLSearchParams(fullRecord.split('?')[1]).get('version'),
       f.reference.versionId,
     )
-    const another = await f.write({ kind: 'create' }, '另一台设备')
-    const recordRoot = '/api/teams/' + f.team.id + '/records/'
-    const foreignVersion = await f.json(
-      'GET',
-      recordRoot +
-        another.recordId +
-        '/versions/' +
-        another.recordVersionId +
-        '?fact=' +
-        another.factId +
-        '&includeCurrent=yes',
-    )
     const originalVersion = (url) =>
       url.pathname === recordRoot + f.reference.recordId + '/versions/' + f.reference.versionId
     await page.route(originalVersion, (route) => route.fulfill({ json: foreignVersion }))
@@ -306,28 +313,26 @@ test(
     assert.doesNotMatch(await business.innerText(), /另一台设备/)
     assert.equal(await business.locator('[data-record-detail]').count(), 0)
     await page.unroute(originalVersion)
-    const foreignFiles =
-      recordRoot + another.recordId + '/versions/' + another.recordVersionId + '/evidence'
-    const excerpt = 'Supplement for the second device.'
-    await f.json('POST', foreignFiles, {
-      requestId: randomUUID(),
-      title: '第二台设备的附件',
-      digest: sha256(excerpt),
-      content: { kind: 'excerpt', text: excerpt },
-    })
-    const wrongFiles = await f.json('GET', foreignFiles)
-    assert.equal(wrongFiles.evidence.length, 1)
     const filePath =
       recordRoot + f.reference.recordId + '/versions/' + f.reference.versionId + '/evidence'
     const originalFiles = (url) => url.pathname === filePath
-    await page.route(originalFiles, (route) => route.fulfill({ json: wrongFiles }))
-    await Promise.all([
-      page.waitForResponse((response) => originalFiles(new URL(response.url()))),
-      business.getByRole('button', { name: '重试', exact: true }).click(),
-    ])
-    await business.getByRole('alert').waitFor()
-    assert.doesNotMatch(await business.innerText(), /第二台设备的附件/)
-    await page.unroute(originalFiles)
+    const ownerFiles = await f.json('GET', filePath)
+    assert.deepEqual(ownerFiles.evidence, [])
+    for (const wrong of [
+      emptyForeign,
+      populatedForeign,
+      { ...ownerFiles, evidence: populatedForeign.evidence },
+    ]) {
+      await page.route(originalFiles, (route) => route.fulfill({ json: wrong }))
+      await Promise.all([
+        page.waitForResponse((response) => originalFiles(new URL(response.url())) && response.ok()),
+        business.getByRole('button', { name: '重试', exact: true }).click(),
+      ])
+      await business.getByRole('alert').waitFor()
+      await business.locator('[data-record-detail]').waitFor({ state: 'detached' })
+      assert.doesNotMatch(await business.innerText(), /第二台设备的附件/)
+      await page.unroute(originalFiles)
+    }
     await business.getByRole('button', { name: '重试', exact: true }).click()
     await business.locator('[data-record-detail="' + f.reference.recordId + '"]').waitFor()
     assert.equal(

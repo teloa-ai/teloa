@@ -230,7 +230,7 @@ export {
   type RecordAccessGrant,
   type EvidenceSubmission,
 } from './records/access.ts'
-export { businessDashboardPage, businessEvidence } from './records/workbench.ts'
+export { businessDashboardPage, businessEvidence, recordEvidencePage } from './records/workbench.ts'
 export {
   dashboardShareSnapshot,
   dashboardShareLimits,
@@ -243,6 +243,7 @@ export type {
   BusinessMeasureValue,
   BusinessDashboardPage,
   BusinessEvidence,
+  RecordEvidencePage,
   BusinessSourceStatus,
   BusinessSourceSummary,
   BusinessSourceProgress,

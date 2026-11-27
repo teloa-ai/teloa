@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { deliveryCommand } from '@teloa/protocol'
 import type {
-  BusinessEvidence,
   DeliveryCommand,
   DeliveryReceipt,
   ReportDetail,
@@ -13,6 +12,7 @@ import { usePendingCommand } from '../use-pending-command.ts'
 import { useMousePress } from '../use-mouse-press.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
+import { useRecordEvidence } from '../business/use-record-evidence.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import css from './TaskPage.module.css'
 import { ReportFollowUp } from './ReportFollowUp.tsx'
@@ -92,17 +92,13 @@ export function TaskCompletion({
     revision,
   )
   const detail = notice ? { data: notice.report, error: undefined } : selectedDetail
-  const candidates = useBusinessRead<{ evidence: BusinessEvidence[] }>(
-    !notice && work?.task.ownerHandles && 'recordVersionId' in basis
-      ? '/api/teams/' +
-          team +
-          '/records/' +
-          work.task.recordId +
-          '/versions/' +
-          basis.recordVersionId +
-          '/evidence'
-      : null,
-    revision,
+  const [evidenceAttempt, retryEvidence] = useState(0)
+  const candidates = useRecordEvidence(
+    team,
+    !notice && work?.task.ownerHandles ? work.task.recordId : null,
+    'recordVersionId' in basis ? basis.recordVersionId : null,
+    null,
+    revision + evidenceAttempt,
   )
   async function run(input: Command | DeliveryCommand) {
     if (
@@ -216,6 +212,13 @@ export function TaskCompletion({
   const resolutions = (follow.data?.gaps ?? [])
     .filter((g) => g.status === 'open' && resolutionEvidence[g.id]?.length)
     .map((g) => ({ gapId: g.id, evidence: resolutionEvidence[g.id]! }))
+  const selectedEvidence = child ? resolutions.flatMap((r) => r.evidence) : evidence
+  const verifiedFiles = (candidates.data?.evidence ?? []).filter((file) =>
+    selectedEvidence.includes(file.id),
+  )
+  const selectionAvailable = selectedEvidence.every((id) =>
+    verifiedFiles.some((file) => file.id === id),
+  )
   return (
     <section
       className={css.block}
@@ -310,10 +313,12 @@ export function TaskCompletion({
           className={css.form}
           onSubmit={(e) => {
             e.preventDefault()
-            const selectedEvidence = child ? resolutions.flatMap((r) => r.evidence) : evidence
-            const refs = (candidates.data?.evidence ?? [])
-              .filter((v) => selectedEvidence.includes(v.id))
-              .map(({ id, digest, recordVersionId }) => ({ id, digest, recordVersionId }))
+            if (!selectionAvailable) return
+            const refs = verifiedFiles.map(({ id, digest, recordVersionId }) => ({
+              id,
+              digest,
+              recordVersionId,
+            }))
             const missing = gaps
               .split('\n')
               .map((s) => s.trim())
@@ -352,6 +357,14 @@ export function TaskCompletion({
               onChange={(e) => setBody(e.target.value)}
             />
           </label>
+          {candidates.error && (
+            <p role="alert">
+              {t('delivery.evidence')} · {t('business.records.readError')}{' '}
+              <button type="button" onClick={() => retryEvidence((n) => n + 1)}>
+                {t('common.retry')}
+              </button>
+            </p>
+          )}
           {child ? (
             follow.data?.gaps
               .filter((g) => g.status === 'open')
@@ -408,7 +421,11 @@ export function TaskCompletion({
           <button
             type="submit"
             disabled={
-              formDisabled || !title.trim() || !body.trim() || (child && !resolutions.length)
+              formDisabled ||
+              !selectionAvailable ||
+              !title.trim() ||
+              !body.trim() ||
+              (child && !resolutions.length)
             }
           >
             {t('delivery.submit')}

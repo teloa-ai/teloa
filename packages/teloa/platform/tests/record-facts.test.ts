@@ -216,7 +216,13 @@ test(
     await writeFile(contentDirectory, 'temporarily unavailable')
     const interrupted = await request(evidencePath, 'POST', evidenceInput, cookie)
     assert.ok(interrupted.status >= 500)
-    assert.deepEqual((await json(evidencePath)).evidence, [])
+    const originalEvidenceScope = {
+      teamId: team.id,
+      recordId: first.recordId,
+      recordVersionId: first.recordVersionId,
+      employeeId: null,
+    }
+    assert.deepEqual(await json(evidencePath), { ...originalEvidenceScope, evidence: [] })
     await rename(contentDirectory, join(directory, 'interrupted'))
     await mkdir(contentDirectory)
     const [pinned, repeatedEvidence] = await Promise.all([
@@ -237,7 +243,11 @@ test(
     const bytes = await request(download + '?' + asEmployee, 'GET', undefined, cookie)
     assert.equal(bytes.status, 200)
     assert.equal(await bytes.text(), text)
-    assert.equal((await json(evidencePath + '?' + asEmployee)).evidence[0].digest, sha256(text))
+    assert.deepEqual(await json(evidencePath + '?' + asEmployee), {
+      ...originalEvidenceScope,
+      employeeId: employee,
+      evidence: [pinned],
+    })
     assert.equal((await request(factUrl(second.id), 'GET', undefined, cookie)).status, 404)
     assert.equal(
       (

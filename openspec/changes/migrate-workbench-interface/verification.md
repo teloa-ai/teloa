@@ -1,5 +1,7 @@
 # 规划核对记录
 
+B01、C02 与 W05 的记录证据清单已从原对话和本人办理的报告核对。[空清单、读取身份和重试](evidence/record-conversation-input.md#空证据清单和报告读取身份)
+
 C03 的工具过程组已按原主聊与执行接入，独立核对了固定版 DSH 的六次工具调用、历史回执及失败子调用的标题。[源码、回执和浏览器验收](evidence/tool-process-outcomes.md)
 
 [按页查实际验收](evidence/source-inventory.md#按页查实际验收)可按 53 个原页面编号找到对应的操作、界面对照和回执。B06 的图片、CSV 和群消息见[看板分享](evidence/dashboard-sharing.md)。

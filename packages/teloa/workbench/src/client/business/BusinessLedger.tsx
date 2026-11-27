@@ -2,7 +2,6 @@ import { ArrowLeft, ArrowUpRight, Copy } from 'lucide-react'
 import { useState } from 'react'
 import { presentedResource } from '@teloa/protocol'
 import type {
-  BusinessEvidence,
   BusinessFact,
   BusinessVersionRead,
   BusinessViewPage,
@@ -35,6 +34,7 @@ import { groupLabel } from './dashboard-format.ts'
 import { BusinessMeasure } from './BusinessMeasure.tsx'
 import { directoryLink } from '../work/directory-route.ts'
 import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
+import { useRecordEvidence } from './use-record-evidence.ts'
 import board from './BusinessDashboardPage.module.css'
 import css from './BusinessRecordPage.module.css'
 import base from './BusinessWorkspace.module.css'
@@ -418,10 +418,11 @@ export function RecordDetail({
       ? response
       : undefined
   const [evidenceRevision, setEvidenceRevision] = useState(0)
-  const evidence = useBusinessRead<{ evidence: BusinessEvidence[] }>(
-    selected
-      ? scopePath(basePath + '/versions/' + selected.recordVersionId + '/evidence', employee)
-      : null,
+  const evidence = useRecordEvidence(
+    team.id,
+    record,
+    selected?.recordVersionId,
+    employee,
     revision + evidenceRevision,
     true,
   )
@@ -432,15 +433,7 @@ export function RecordDetail({
   const wrongHistory =
     history.data &&
     (!matchesRecord(history.data.current) || !history.data.history.every(matchesRecord))
-  const wrongEvidence =
-    selected &&
-    evidence.data?.evidence.some(
-      (file) =>
-        file.teamId !== team.id ||
-        file.recordId !== record ||
-        file.recordVersionId !== selected.recordVersionId,
-    )
-  if (!selected || wrongHistory || wrongEvidence)
+  if (!selected || wrongHistory || evidence.failure === 'unreadable')
     return (
       <>
         <button type="button" onClick={back}>
@@ -523,7 +516,11 @@ export function RecordDetail({
         </div>
         <div className={css.actions}>
           {!employee && (
-            <button type="button" onClick={() => setPublishFact(selected.id)}>
+            <button
+              type="button"
+              disabled={!evidence.data}
+              onClick={() => setPublishFact(selected.id)}
+            >
               {t('artifact.recordPublication.entry')}
             </button>
           )}
@@ -583,7 +580,7 @@ export function RecordDetail({
           }
         />
       )}
-      {!employee && publishFact === selected.id && (
+      {!employee && evidence.data && publishFact === selected.id && (
         <ContextDrawer
           title={t('artifact.recordPublication.entry')}
           close={() => setPublishFact('')}
@@ -598,7 +595,7 @@ export function RecordDetail({
             }}
             title={first ? valueText(selected.fields[first] ?? recordLabel) : recordLabel}
             version={selected.version}
-            files={evidence.data?.evidence ?? []}
+            files={evidence.data.evidence}
             fields={Object.fromEntries(
               Object.keys(selected.fields).map((key) => [key, labels[key] ?? key]),
             )}
