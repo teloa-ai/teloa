@@ -6,6 +6,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { sourceReport } from './handoff-fixture.mjs'
+import { clickAcrossTaskLayouts, pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
@@ -101,7 +102,12 @@ test(
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 880 } })
     await page.request.post(base + '/api/session/login', { data: { password: 'synthetic owner' } })
     await page.goto(base + '/#tasks?' + new URLSearchParams({ item: task.taskId, team: a.id }))
-    await page.getByRole('button', { name: '另建复核任务', exact: true }).click()
+    const startReview = page.getByRole('button', { name: '另建复核任务', exact: true })
+    const pressed = await pressMouseOn(page, startReview)
+    await page.mouse.move(pressed.x + pressed.width + 30, pressed.y + pressed.height + 30)
+    await page.mouse.up()
+    assert.equal(await page.getByRole('dialog').count(), 0)
+    await clickAcrossTaskLayouts(page, startReview)
     const dialog = page.getByRole('dialog'),
       sendReview = dialog.getByRole('button', { name: '另建复核任务', exact: true })
     await dialog.getByLabel('任务名称', { exact: true }).fill('二次独立复核')

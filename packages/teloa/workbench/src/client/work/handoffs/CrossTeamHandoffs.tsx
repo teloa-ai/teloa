@@ -8,6 +8,7 @@ import type {
 import { useI18n } from '../../i18n/provider.tsx'
 import { useBusinessRead, RequestStatus } from '../../business/read.tsx'
 import { useWorkbenchWrite } from '../../use-workbench-write.ts'
+import { useMousePress } from '../../use-mouse-press.ts'
 import { directoryLink } from '../directory-route.ts'
 import { ReportPreviewButton } from '../../artifacts/ArtifactReader.tsx'
 import { ContextDrawer } from '../../ContextDrawer.tsx'
@@ -31,6 +32,7 @@ export function CrossTeamHandoffs({
   const list = useBusinessRead<{ items: HandoffSummary[] }>(root, revision, true)
   const [selected, setSelected] = useState<string | null>(initialHandoff),
     [create, setCreate] = useState(false)
+  const startPress = useMousePress()
   const finalReview = task.state === 'completed'
   const canAssign = !['cancelled', 'paused'].includes(task.state)
   return (
@@ -38,7 +40,7 @@ export function CrossTeamHandoffs({
       <header>
         <h3>{t('workHandoff.title')}</h3>
         {canAssign && (
-          <button type="button" onClick={() => setCreate(true)}>
+          <button type="button" {...startPress} onClick={() => setCreate(true)}>
             {t(finalReview ? 'workHandoff.finalReview' : 'workHandoff.assign')}
           </button>
         )}

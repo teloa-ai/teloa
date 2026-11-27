@@ -28,12 +28,15 @@ test(
         })
       ).ok(),
     )
-    await page.goto(f.base + '/#conversation=' + f.conversation.id)
+    await page.goto(f.base + '/#conversation=' + f.conversation.id, {
+      waitUntil: 'domcontentloaded',
+    })
     const editor = page.locator('[data-composer-input][contenteditable=true]')
     const send = page.getByRole('button', { name: '发送消息', exact: true })
     const review = page.locator('[data-submission-review]')
     const check = review.getByRole('button', { name: '核对发送回执', exact: true })
     const keep = review.getByRole('button', { name: '保留当前草稿', exact: true })
+    await editor.waitFor()
     const submissions = []
     const endpoint = f.base + f.root + '/messages'
     let delivery = 'accepted'
