@@ -91,6 +91,24 @@
   margin-inline-start: auto;
   color: var(--teloa-muted);
 }
+.report {
+  margin-top: 5px;
+}
+.report summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: var(--teloa-font-caption);
+  color: var(--teloa-muted);
+}
+.report .result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
+  background: var(--teloa-background);
+  border-radius: 7px;
+  max-height: 200px;
+  overflow: auto;
+}
 .controls:not(:empty) {
   margin-top: 4px;
 }
@@ -102,7 +120,8 @@
   color: var(--teloa-muted);
 }
 @media (max-width: 740px) {
-  .item button {
+  .item button,
+  .report summary {
     min-height: 32px;
   }
 }

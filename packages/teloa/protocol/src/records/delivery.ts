@@ -79,11 +79,12 @@ export type DeliveryReceipt = {
   version: number
   state: AssignmentState
 }
+export const reportStatus = z.enum(['submitted', 'returned', 'accepted', 'superseded'])
 export interface ReportHeader {
   id: string
   version: number
   title: string
-  status: 'submitted' | 'returned' | 'accepted' | 'superseded'
+  status: z.infer<typeof reportStatus>
   author: DeliveryActor
   createdAt: string
 }

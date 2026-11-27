@@ -11,6 +11,7 @@ import { directoryLink } from '../work/directory-route.ts'
 import { taskStateLabel } from '../work/TaskList.tsx'
 import { QuotaWaitNotice } from '../work/QuotaWaitNotice.tsx'
 import { useConversationPages } from './use-conversation-pages.ts'
+import { AssignmentReportResult } from './AssignmentReportResult.tsx'
 import css from './ConversationObjectCard.module.css'
 
 function advances(next: string, after: string | null) {
@@ -78,6 +79,7 @@ export function DialogueTaskCardView({ card }: { card: DialogueTaskCard }) {
         <ChevronRight size={14} aria-hidden />
       </button>
       {card.quotaWait && <QuotaWaitNotice {...card.quotaWait} />}
+      {card.latestReport && <AssignmentReportResult card={card} edition={card.latestReport} />}
     </section>
   )
 }

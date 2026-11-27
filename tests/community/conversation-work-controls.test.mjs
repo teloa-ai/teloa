@@ -15,6 +15,15 @@ import { until } from './compose-project.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 
+async function readHostNotice(page) {
+  const notice = page
+    .locator('[data-conversation-place] details')
+    .filter({ hasText: '此环境与 Teloa 平台在同一台电脑' })
+  await notice.locator('p').waitFor()
+  await notice.locator('summary').click()
+  await notice.locator('p').waitFor({ state: 'hidden' })
+}
+
 test(
   'the original assistant dock recovers one pause and checks an issued turn without repeating the work',
   { timeout: 120000 },
@@ -93,6 +102,7 @@ test(
     await page.goto(f.base + '/#conversation=' + f.conversation.id, {
       waitUntil: 'domcontentloaded',
     })
+    await readHostNotice(page)
     const dock = page.getByRole('region', { name: '本会话交办', exact: true })
     const card = (task) => dock.locator('[data-dock-task="' + task.taskId + '"]')
     const one = card(first),
@@ -145,6 +155,18 @@ test(
       const execution = results.items.find((item) => item.id === second.taskId).assignmentAction
         .executionId
       assert.ok(execution)
+      const report = await f.json('GET', taskPath(first) + '/delivery/versions/1')
+      assert.deepEqual(results.items.find((item) => item.id === first.taskId).latestReport, {
+        id: report.id,
+        version: 1,
+        status: 'submitted',
+      })
+      assert.equal(results.items.find((item) => item.id === second.taskId).latestReport, undefined)
+      assert.equal(await two.locator('summary').filter({ hasText: '查看结果' }).count(), 0)
+      const disclosure = one.locator('summary').filter({ hasText: '查看结果' })
+      await disclosure.click()
+      await one.getByText('已核对合成数据。', { exact: true }).waitFor()
+      await disclosure.click()
       const link = two.getByRole('link', { name: '核对原执行' })
       await link.waitFor()
       assert.equal(await two.getByRole('button', { name: '重试未完成的工作' }).count(), 0)
@@ -312,6 +334,7 @@ test(
     await page.goto(f.base + '/#conversation=' + f.conversation.id, {
       waitUntil: 'domcontentloaded',
     })
+    await readHostNotice(page)
     const dock = page.getByRole('region', { name: '本会话交办' })
     await dock.getByRole('button', { name: '展开', exact: true }).click()
     const card = dock.locator('[data-dock-task="' + taskId + '"]')

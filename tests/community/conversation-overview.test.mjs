@@ -33,6 +33,28 @@ test(
     const deliveries = '/api/teams/' + staff.team.id + '/assignments/' + first.taskId + '/delivery'
     const command = (v) =>
       f.json('POST', deliveries + '/commands', { requestId: randomUUID(), ...v })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 1440, height: 900 },
+    })
+    await context.request.post(f.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    const page = await context.newPage()
+    const failures = [],
+      reads = [],
+      writes = []
+    page.on('pageerror', (e) => failures.push(e.message))
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname
+      if (path.startsWith(deliveries + '/versions/')) reads.push(path)
+      if (path === deliveries + '/commands') writes.push(request.method())
+    })
+    page.setDefaultTimeout(10000)
     await command({ action: 'take-over' })
     const one = await command({
       action: 'submit',
@@ -45,6 +67,17 @@ test(
         gaps: [],
       },
     })
+    await page.goto(f.base + '/#conversation=' + chat.id)
+    const card = page.locator('[data-object-id="' + first.taskId + '"]')
+    const result = card.locator('details')
+    const toggle = result.locator('summary')
+    await toggle.waitFor()
+    assert.deepEqual(reads, [])
+    assert.equal(await page.locator('[data-object-id="' + second.taskId + '"] summary').count(), 0)
+    await toggle.focus()
+    await toggle.press('Enter')
+    await result.getByText('第一版保留的正文', { exact: true }).waitFor()
+    assert.match(await result.textContent(), /第 1 版.*待验收/u)
     await command({
       action: 'review',
       reportId: one.reportId,
@@ -52,6 +85,7 @@ test(
       decision: 'return',
       reason: '补入核对结果',
     })
+    await result.getByText(/第 1 版.*已退回/u).waitFor()
     const two = await command({
       action: 'submit',
       expectedVersion: 1,
@@ -63,6 +97,9 @@ test(
         gaps: [],
       },
     })
+    await result.getByText('第二版验收的正文', { exact: true }).waitFor()
+    assert.match(await result.textContent(), /第 2 版.*待验收/u)
+    assert.doesNotMatch(await result.textContent(), /第一版保留的正文/u)
     await command({
       action: 'review',
       reportId: two.reportId,
@@ -70,6 +107,13 @@ test(
       decision: 'accept',
       reason: '已逐条核对',
     })
+    await result.getByText(/第 2 版.*已验收/u).waitFor()
+    assert.deepEqual(
+      new Set(reads),
+      new Set([deliveries + '/versions/1', deliveries + '/versions/2']),
+    )
+    assert.deepEqual(writes, [])
+    await toggle.click()
     const third = await assign('另一项待处理')
     const active = overview(chat.id, 'active')
     const page1 = await f.json('GET', active + '?limit=1'),
@@ -101,22 +145,22 @@ test(
       assert.equal((await f.json('GET', overview(outsider.id, section))).total, 0)
     }
     await staff.stop()
-    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
-    await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
-    t.after(() => browser.close())
-    const context = await browser.newContext({
-      locale: 'zh-CN',
-      viewport: { width: 1440, height: 900 },
-    })
-    await context.request.post(f.base + '/api/session/login', {
-      data: { password: 'synthetic owner' },
-    })
-    const page = await context.newPage()
-    const failures = []
-    page.on('pageerror', (e) => failures.push(e.message))
-    page.setDefaultTimeout(10000)
-    await page.goto(f.base + '/#conversation=' + chat.id)
+    await page.reload()
+    await page.route(
+      f.base + deliveries + '/versions/2',
+      async (route) => {
+        const prior = await route.fetch({ url: f.base + deliveries + '/versions/1' })
+        assert.ok(prior.ok())
+        await route.fulfill({ response: prior })
+      },
+      { times: 1 },
+    )
+    await toggle.click()
+    await result.getByRole('alert').waitFor()
+    assert.doesNotMatch(await result.textContent(), /第一版保留的正文|第二版验收的正文/u)
+    await result.getByRole('button', { name: '重试' }).click()
+    await result.getByText('第二版验收的正文', { exact: true }).waitFor()
+    await toggle.click()
     const entry = page.getByRole('button', { name: '工作概览', exact: true })
     await entry.click()
     const pane = page.locator('[data-work-overview="' + chat.id + '"]')

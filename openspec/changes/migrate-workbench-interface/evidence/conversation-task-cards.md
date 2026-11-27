@@ -61,3 +61,13 @@
 2026-11-26，在两个已登录的 Firefox 标签页打开同一笔工具申请。本人核对长参数并批准后，另一页的原消息显示「已批准 · 尚未发出执行许可」。测试扣住该页批准前的一次真实查询，等页面显示新决定后才交还旧结果。修复前，旧结果把决定改回了「待审批」。修复后，旧结果到达时仍可看到已批准，原消息只关联一项交办。[跨页决定和迟到的查询](../../../../tests/community/conversation-task-cards.test.mjs)
 
 另一项测试在「需要你」打开员工的申请后保持窗口打开。本地备注服务收到一次写入时，窗口显示「执行许可已发出」。随后断开 Node，窗口提示等待核对原操作。重连后使用原操作号查回同一份备注，窗口显示「已核验」及原目标回执。三处入口使用同一组批准与执行状态。另验拒绝、过期、授权改变和收到不相符的回执，三个测试文件共 6/6 通过，耗时 132.5 秒。[原服务的调用次数](../../../../tests/community/remote-mcp-actions.test.mjs) · [拒绝与过期](../../../../tests/community/work-actions.test.mjs) · [任务详情](task-process-visibility.md#任务执行批准和外部效果)
+
+## 在交办卡阅读报告
+
+基准 `61192a3b:packages/client/ui-workbench/src/client/HomeWorkRequestCard.tsx` 在经办人有结果时显示「查看结果」，点开后保留正文中的换行。新版在原消息卡和「本会话交办」两处共用一个阅读控件。任务列表只带回报告号、版号和验收状态。点开后，工作台从该团队、任务的固定版本接口取正文。[阅读控件](../../../../packages/teloa/workbench/src/client/conversation/AssignmentReportResult.tsx)
+
+2026-11-27，用 1440 像素宽的 Firefox 打开员工对话。折叠时报告读数为零；按 Enter 阅读第 1 版后，另一客户端退回、提交第 2 版并验收。展开的卡片逐次显示了相应版本、正文和状态。另一项任务仍无结果入口。团队 Node 离线后刷新，让第 2 版的请求收到第 1 版的真实响应；页面提示重试，重读后仅显示第 2 版。阅读期间浏览器向报告决定接口发送零次写请求。[员工对话与报告](../../../../tests/community/conversation-overview.test.mjs)
+
+在 390 像素宽的 Firefox 从助手交办列表核对两项工作。已交付的报告号、版号和待验收状态与平台原件相同，展开可读正文；已中断的另一项仍只能核对自己的执行。[助手交办列表](../../../../tests/community/conversation-work-controls.test.mjs)
+
+首次联验三项中两项通过，另一项点击「展开」时被首次显示的同机权限提示挡住。复验从真实提示的摘要收起说明，再用指针操作交办卡。运行 `node --test --test-concurrency=1`，覆盖 `conversation-overview`、`conversation-work-controls`、`attention-report-browser`、`conversation-task-cards`、`record-delivery` 五份社区测试，8/8 通过，用时 168.4 秒，零跳过、零取消。协议和平台构建、工作台类型检查及生产构建也已通过。

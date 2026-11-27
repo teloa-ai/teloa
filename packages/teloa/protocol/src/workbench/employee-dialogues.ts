@@ -77,6 +77,7 @@ export interface DialogueTaskCard extends Pick<
 > {
   messageId: string
   quotaWait?: import('../records/turns.ts').WorkQuotaWait
+  latestReport?: Pick<import('../records/delivery.ts').ReportHeader, 'id' | 'version' | 'status'>
   /** Present only for a confirmed assignment. Tool approval tasks have their own controls. */
   assignmentAction?:
     { kind: 'pause' | 'resume' | 'none' } | { kind: 'reconcile'; executionId: string }

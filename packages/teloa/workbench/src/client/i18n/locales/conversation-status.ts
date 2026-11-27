@@ -15,6 +15,19 @@ const r = <K extends string>(key: K, ...values: Values): Row<K> => [key, ...valu
 
 export const CONVERSATION_STATUS_MESSAGE_ROWS = [
   r(
+    'conversationStatus.viewResult',
+    '查看结果',
+    '查看結果',
+    'View result',
+    '結果を見る',
+    '결과 보기',
+    'Xem kết quả',
+    'Ver resultado',
+    'Voir le résultat',
+    'Ergebnis ansehen',
+    'Ver resultado',
+  ),
+  r(
     'conversationStatus.workDock',
     '本会话交办',
     '本會話交辦',

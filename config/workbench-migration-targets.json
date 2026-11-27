@@ -93,6 +93,7 @@
     "conversation/DialogueAssignment.tsx",
     "conversation/DialogueTaskCards.tsx",
     "conversation/HomeWorkRequestsDock.tsx",
+    "conversation/AssignmentReportResult.tsx",
     "library/KnowledgeSaveReceiptCard.tsx",
     "artifacts/ReplyFiles.tsx",
     "conversation/ConversationPlanCard.tsx",

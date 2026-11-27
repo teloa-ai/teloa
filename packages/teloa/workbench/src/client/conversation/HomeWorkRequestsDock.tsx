@@ -6,6 +6,7 @@ import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import { directoryLink } from '../work/directory-route.ts'
 import { taskOwnerLabel, taskStateLabel } from '../work/TaskList.tsx'
 import { TaskControls } from '../work/TaskControls.tsx'
+import { AssignmentReportResult } from './AssignmentReportResult.tsx'
 import dock from './inspection/ComposerDock.module.css'
 import css from './HomeWorkRequestsDock.module.css'
 
@@ -77,6 +78,9 @@ export function HomeWorkRequestsDock({
                   {state}
                 </span>
               </div>
+              {card.latestReport && (
+                <AssignmentReportResult card={card} edition={card.latestReport} />
+              )}
               {card.assignmentAction && (
                 <footer className={css.controls}>
                   {card.assignmentAction.kind === 'reconcile' && (

@@ -78,6 +78,7 @@ export {
 export {
   deliveryCommand,
   workReport,
+  reportStatus,
   type DeliveryCommand,
   type DeliveryActor,
   type DeliveryReceipt,

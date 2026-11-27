@@ -44,10 +44,11 @@ export function registerMessageTaskCards(ctx: Context) {
       const id = params.id!
       await requireConversation(ctx.database.pool, owner, id)
       const { rows } = await ctx.database.pool.query<
-        Omit<DialogueTaskCard, 'quotaWait' | 'assignmentAction'> & {
+        Omit<DialogueTaskCard, 'quotaWait' | 'assignmentAction' | 'latestReport'> & {
           quotaWait: WorkQuotaWait | null
           isAssignment: boolean
           unresolved: string | null
+          latestReport: NonNullable<DialogueTaskCard['latestReport']> | null
         }
       >(
         `WITH messages AS (
@@ -63,6 +64,8 @@ export function registerMessageTaskCards(ctx: Context) {
         SELECT t.id,l.message_id AS "messageId",t.team_id AS "teamId",d.name AS "teamName",t.title,t.state,
           p.name AS "employeeName",COALESCE(a.owner_handles,false) AS "ownerHandles",left(b.goal,320) AS goal,t.created_at AS "createdAt",
           a.task_id IS NOT NULL AS "isAssignment",
+          CASE WHEN edition.id IS NOT NULL THEN jsonb_build_object(
+            'id',edition.id,'version',edition.version,'status',edition.status) END AS "latestReport",
           (SELECT u.id FROM (${unsettledIssuedTurns}) u WHERE u.task_id=t.id
             AND t.state IN ('paused','blocked') AND NOT a.owner_handles
             AND u.purpose=CASE WHEN edition.status='submitted' THEN 'review' ELSE 'submit' END
@@ -73,8 +76,8 @@ export function registerMessageTaskCards(ctx: Context) {
         FROM links l JOIN work_tasks t ON t.id=l.task_id
         JOIN visible_teams d ON d.id=t.team_id AND d.workspace_id=$3
         LEFT JOIN work_assignments a ON a.task_id=t.id LEFT JOIN work_briefs b ON b.id=a.brief_id AND b.team_id=d.id
-        LEFT JOIN LATERAL (SELECT r.status,r.version FROM work_report_versions r
-          WHERE r.task_id=t.id AND t.state IN ('paused','blocked') ORDER BY r.version DESC LIMIT 1) edition ON true
+        LEFT JOIN LATERAL (SELECT r.id,r.status,r.version FROM work_report_versions r
+          WHERE r.task_id=a.task_id ORDER BY r.version DESC LIMIT 1) edition ON true
         LEFT JOIN team_employees p ON p.id=a.employee_id AND p.team_id=d.id
         WHERE ($6::uuid IS NULL OR (t.id,l.message_id)>($6::uuid,$7::uuid))
         ORDER BY t.id,l.message_id LIMIT 65`,
@@ -88,11 +91,14 @@ export function registerMessageTaskCards(ctx: Context) {
           after?.[1] ?? null,
         ],
       )
-      const items = rows.slice(0, 64).map(({ quotaWait, isAssignment, unresolved, ...card }) => ({
-        ...card,
-        ...(quotaWait && { quotaWait }),
-        ...(isAssignment && { assignmentAction: assignmentAction(card.state, unresolved) }),
-      }))
+      const items = rows
+        .slice(0, 64)
+        .map(({ quotaWait, isAssignment, unresolved, latestReport, ...card }) => ({
+          ...card,
+          ...(quotaWait && { quotaWait }),
+          ...(latestReport && { latestReport }),
+          ...(isAssignment && { assignmentAction: assignmentAction(card.state, unresolved) }),
+        }))
       const last = items.at(-1)
       return {
         conversationId: id,
