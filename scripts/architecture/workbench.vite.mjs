@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { isInstalledEngineFile, within, workspacePackages } from './workspace.mjs'
 import { workbenchPdf } from './workbench-pdf.mjs'
 import { spreadsheetNotices } from './workbench-spreadsheet.mjs'
+import { workbenchCompression } from './workbench-compression.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const packages = workspacePackages(root)
@@ -39,6 +40,7 @@ export default {
   plugins: [
     workbenchPdf,
     spreadsheetNotices,
+    workbenchCompression,
     {
       name: 'teloa-workbench-inputs',
       generateBundle() {
