@@ -38,6 +38,8 @@ A1 至 A5 的五份静态复核按各自原来登记的提交标注了 40 处源
 
 将这些文档放入同一份稀疏检出后，`docs/` 和两个活动变更的 5939 处相对链接及锚点均可打开，101 个不同的显式 Git 对象引用均存在。工作台清册再次通过固定版 DSH 源码、原注册声明与两种视口样本的核对。
 
+在 `50256ed0` 上再次检查时，项目偏好验收记录新增的原编辑器链接仍指向旧工作目录。用 `git cat-file -t` 核实原件后补上了迁移基准。运行 `node --test scripts/tests/community-document-paths.test.mjs`，修正前定位到这 1 处，修正后两项均通过。CI 现在会检查 `docs/` 和活动 OpenSpec 变更中的 Markdown 链接、图片及引用定义。本轮检查了 417 篇。[项目偏好验收](../../migrate-workbench-interface/evidence/project-context-memory.md) · [回归检查](../../../../scripts/tests/community-document-paths.test.mjs)
+
 ## 2026-11-26 已确认事项的交接
 
 以 `7e1af449` 核对当前任务清单，后端已勾选 24/30，工作台已勾选 6/16。九项决定的原文分列于[后端设计](../design.md)和[工作台设计](../../migrate-workbench-interface/design.md)。实际覆盖的操作如下。

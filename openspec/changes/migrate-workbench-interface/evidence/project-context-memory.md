@@ -50,7 +50,7 @@ Firefox 从第一个项目键盘打开入口，添加「本人提供」的记忆
 
 ## 从另一个项目找回私人偏好草稿
 
-本人编辑偏好时，浏览器按当前登录和工作空间在本机保存草稿。从另一项目重新打开抽屉，可以继续编辑，也可以明确取消。若依据选的是一条私人消息，工作台保存消息编号，重新打开时从平台核对本人还能看到的原消息。退出登录会清除该登录的本地记录。[原编辑器](../../../../packages/client/ui-workbench/src/client/ProjectPersonalPreferences.tsx) · [独立工作台的本地记录](../../../../packages/teloa/workbench/src/client/memory/preference-journal.ts)
+本人编辑偏好时，浏览器按当前登录和工作空间在本机保存草稿。从另一项目重新打开抽屉，可以继续编辑，也可以明确取消。若依据选的是一条私人消息，工作台保存消息编号，重新打开时从平台核对本人还能看到的原消息。退出登录会清除该登录的本地记录。原编辑器见 `61192a3b:packages/client/ui-workbench/src/client/ProjectPersonalPreferences.tsx`。[独立工作台的本地记录](../../../../packages/teloa/workbench/src/client/memory/preference-journal.ts)
 
 Firefox 从一个项目新写偏好，选择私人消息，退出抽屉并刷新，再从另一个项目恢复原文字和依据。期间平台收到的写入数为零。取消后重新添加，编辑器为空。另测纠正旧条目时，其他位置已经保存了第 2 版，原条目也被 26 条新记忆推到了下一页。重新打开时能看到第 2 版和本机草稿，只有本人核对新版并确认保存后才生成第 3 版。[项目偏好浏览器用例](../../../../tests/community/project-private-preferences.test.mjs)
 
