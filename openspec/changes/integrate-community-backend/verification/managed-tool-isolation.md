@@ -20,6 +20,8 @@
 
 这次验收覆盖手动选择的 Docker 后端。工作台向员工派发具体受管程序、固定版本与授权的端到端核对，以及本地 MCP 的授权会话仍是 R07.3 的实施项。执行器的默认启动方式见[待确认事项](../design.md#团队技能采用的程序)。
 
+团队包中的 CLI 和本地 MCP 已能声明固定程序并跨部署转交。程序文件及执行许可单独查验。[受管应用程序](managed-application-programs.md)
+
 ## 用团队固定版程序实际计算
 
 对[工作台核验所用的同一份 ZIP](../../migrate-workbench-interface/evidence/skill-program-permissions.md#在授权前查看真实程序声明)执行 `total`。Docker 内的 Node 加载了带顶层 `await` 的模块，输入 3 和 5 得到 8。数值溢出时返回“结果待核对”。改用其他摘要、把文件路径充作脚本名称时，请求被拒。执行器总是在回收容器之后交付结果。[固定版运行入口](../../../../packages/teloa/tool-executor/src/skill-program.ts)

@@ -9,6 +9,7 @@ import { IndustryResourceBrowser } from './IndustryResourceBrowser.tsx'
 import { PackageRulePreview } from './work/handoffs/RuleDetails.tsx'
 import { PackagePresentations } from './presentation/Summary.tsx'
 import { useI18n } from './i18n/provider.tsx'
+import { ApplicationProgramNotice } from './applications/ApplicationProgramNotice.tsx'
 import css from './MarketPage.module.css'
 
 export function IndustryExport({ teamId }: { teamId: string }) {
@@ -197,6 +198,9 @@ export function IndustryExport({ teamId }: { teamId: string }) {
             render={(r) => (
               <>
                 <p>{r.description}</p>
+                {r.kind === 'application' && r.definition.program && (
+                  <ApplicationProgramNotice program={r.definition.program} />
+                )}
                 {r.kind === 'skill' && r.definition.directory && (
                   <p>{t('market.skill.exportReference')}</p>
                 )}

@@ -4,19 +4,14 @@ import { marketTaxonomy } from './market-categories.ts'
 import { fixedSkillDirectory } from './local-skills.ts'
 import { mcpToolName } from './mcp.ts'
 import { applicationScopes } from './application-oauth.ts'
+import { managedApplicationProgram } from './application-program.ts'
+import { packageName, fixedVersion as version } from './package-identity.ts'
 import { materialContent, materialFormat } from '../materials/index.ts'
 import { dashboardTimeRange } from '../records/time-range.ts'
 
 const key = z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/)
-export const extensionPackageName = z
-  .string()
-  .max(214)
-  .regex(/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/)
 const title = z.string().trim().min(1).max(240)
 const text = z.string().trim().min(1).max(32000)
-const version = z
-  .string()
-  .regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/)
 export const resourceKinds = [
   'employee-template',
   'skill',
@@ -213,6 +208,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       .strictObject({
         transport: z.enum(['http', 'mcp', 'cli']),
         mcpTransport: z.enum(['streamable-http', 'stdio']).optional(),
+        program: managedApplicationProgram.optional(),
         authentication: binding,
         oauthScopes: applicationScopes.optional(),
         tools: z.array(tool).max(100),
@@ -220,9 +216,11 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
       .refine(
         (d) =>
           (d.transport === 'mcp' || d.mcpTransport === undefined) &&
+          (!d.program || d.transport === 'cli' || d.mcpTransport === 'stdio') &&
           (d.oauthScopes === undefined || d.authentication === 'oauth') &&
           (d.authentication !== 'oauth' || (d.transport !== 'cli' && d.mcpTransport !== 'stdio')) &&
-          (d.tools.length > 0 || (d.transport === 'mcp' && d.mcpTransport === 'streamable-http')) &&
+          (d.tools.length > 0 ||
+            (d.transport === 'mcp' && (d.mcpTransport === 'streamable-http' || !!d.program))) &&
           (d.transport === 'mcp' ||
             d.tools.every(
               (t) => key.safeParse(t.key).success && (!t.lookup || key.safeParse(t.lookup).success),
@@ -333,7 +331,7 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
     kind: z.literal('extension'),
     definition: z.strictObject({
       runtime: z.literal('dsh'),
-      artifact: extensionPackageName,
+      artifact: packageName,
       artifactVersion: version,
       digest: z.string().regex(/^[a-f0-9]{64}$/),
     }),

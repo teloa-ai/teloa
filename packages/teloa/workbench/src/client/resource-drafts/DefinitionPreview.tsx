@@ -1,5 +1,6 @@
 import { versionKey, type TeamResource } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { ApplicationProgramNotice } from '../applications/ApplicationProgramNotice.tsx'
 import { dashboardDisplayLabel } from '../business/dashboard-format.ts'
 import css from './BusinessBuilderPanel.module.css'
 
@@ -169,6 +170,9 @@ export function DefinitionPreview({
             <p>
               {resource.definition.transport.toUpperCase()} · {resource.definition.authentication}
             </p>
+            {resource.definition.program && (
+              <ApplicationProgramNotice program={resource.definition.program} />
+            )}
             <ul>
               {resource.definition.tools.map((tool) => (
                 <li key={tool.key}>

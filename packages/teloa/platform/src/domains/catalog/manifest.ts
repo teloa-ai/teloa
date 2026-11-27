@@ -13,6 +13,7 @@ import {
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import { directoryReference } from '../skill-library/index.ts'
+import { inspectPortableExport } from './share-inspection.ts'
 
 export type ResourceVersion = {
   resource: TeamResource
@@ -97,6 +98,7 @@ function checkAliases(r: TeamResource) {
         invalid('invalid_plan_trigger')
       break
     case 'application': {
+      if (r.definition.program) inspectPortableExport(r.definition.program.args)
       const tools = new Map(r.definition.tools.map((t) => [t.key, t]))
       if (
         tools.size !== r.definition.tools.length ||

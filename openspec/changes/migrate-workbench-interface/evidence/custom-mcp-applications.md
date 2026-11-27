@@ -1,5 +1,7 @@
 # M04 创建远程 MCP 应用并分享定义
 
+团队目录中的 CLI 和本地 stdio 应用可从原程序面板核对固定版本与依赖锁。[本地程序预览与跨部署核对](../../integrate-community-backend/verification/managed-application-programs.md)
+
 对照基线 `61192a3b` 的 `MarketResourceCreator.tsx`、`CreateEntry.tsx` 和 `MarketTemplateCreator.tsx`，从原市场「创建应用」打开抽屉，在相同 Firefox 视口填写同一句合成设备备注说明。独立工作台保留创建说明、继续、草稿目录、刷新和制作模板入口。连接设置接入平台的团队实例。[创建入口](../../../../packages/teloa/workbench/src/client/applications/CustomMcpAppEntry.tsx) · [用户操作](../../../../docs/teams/custom-mcp-applications.md)
 
 | Firefox 视口    | 原工作台                                                    | 独立工作台                                                 |

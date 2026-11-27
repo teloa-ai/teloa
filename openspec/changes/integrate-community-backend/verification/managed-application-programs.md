@@ -1,0 +1,11 @@
+# 受管应用的固定程序
+
+2026-11-26，以「样品计数器」CLI 和「样品查询台」stdio MCP 验证 C9 的应用定义。程序版本与应用资源版本分别保存。发布者声明程序包的 SHA-512、程序包内入口、固定启动参数，以及分发文件中依赖锁的位置和 SHA-256。[公共契约](../../../../packages/teloa/protocol/src/teams/application-program.ts) · [工作台入口](../../../../docs/teams/extension-preparation.md#核对应用要求的本地程序)
+
+- 用 390 像素宽的 Firefox 导入含这两种应用的团队包，在「包含资源」核对名称、版本、入口、参数和两个摘要。打开预览后，团队目录仍为空。确认采用后，分别从两个团队资源的深链再核对同一版定义。程序说明沿用原工作台的面板和排版。[界面源码](../../../../packages/teloa/workbench/src/client/applications/ApplicationProgramNotice.tsx)
+- 给发送团队单独配置一个调用账号，再下载实际导出文件，导入第二套空部署。两个程序定义逐字段一致。接收团队的账号列表为空，两个应用都显示还需准备程序。只改变其中一项声明的锁摘要、沿用原资源版本，准备页列出冲突，采用返回 HTTP 409。
+- 对浮动或无效版本、错误摘要、越界路径、本机用户目录、凭据字段、运行授权字段及远程服务附带程序分别测试。被拒的文件在预览和采用时均返回 HTTP 422。已有未声明固定程序的 CLI 资源仍可预览。[接口与 Firefox 用例](../../../../tests/community/managed-application-programs.test.mjs)
+
+此处核对的是固定版声明。执行所声明的 CLI、维持本地 MCP 授权会话，以及撤权后终止会话，分别属于 R07.3 的运行验收。
+
+平台与协议构建、工作台类型检查和构建通过。串行运行 `tests/community/` 下的 `managed-application-programs.test.mjs`、`team-export.test.mjs`、`team-package-editions.test.mjs` 和 `custom-mcp-applications.test.mjs`，7/7 通过，耗时 2 分 11 秒。工作台源码清册覆盖 53 行，M04 已登记程序说明面板。

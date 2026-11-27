@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { extensionPackageName, resourceRef, type ResourceRef } from './definitions.ts'
+import { resourceRef, type ResourceRef } from './definitions.ts'
+import { packageName } from './package-identity.ts'
 
 export const extensionArtifactMaxBytes = 20 * 1024 * 1024
 
@@ -8,7 +9,7 @@ export const extensionHostSelection = z.strictObject({
   teamId: z.uuid(),
   environmentId: z.uuid(),
   resourceId: z.uuid(),
-  name: extensionPackageName,
+  name: packageName,
   version: resourceRef.shape.version,
   digest: z.string().regex(/^[a-f0-9]{64}$/),
 })

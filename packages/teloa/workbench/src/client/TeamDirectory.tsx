@@ -5,6 +5,7 @@ import { EmployeeResponsibilities } from './employees/EmployeeResponsibilities.t
 import { EmployeeLifecyclePanel } from './employees/EmployeeLifecyclePanel.tsx'
 import { EmployeeProfilePanel } from './employees/EmployeeProfilePanel.tsx'
 import { EmployeeProgramGrants } from './employees/EmployeeProgramGrants.tsx'
+import { ApplicationProgramNotice } from './applications/ApplicationProgramNotice.tsx'
 import { projectLink } from './projects/route.ts'
 import { TeamPinButton } from './team-directory/PinnedTeamPages.tsx'
 import { BusinessTeamOrganization } from './team-directory/BusinessTeamOrganization.tsx'
@@ -364,6 +365,13 @@ export default function TeamDirectory({
                     />
                   </>
                 )}
+                {selectedResource?.id === r.id &&
+                  selectedResource.resource.kind === 'application' &&
+                  selectedResource.resource.definition.program && (
+                    <ApplicationProgramNotice
+                      program={selectedResource.resource.definition.program}
+                    />
+                  )}
                 {selectedResource?.id === r.id && selectedResource.resource.kind === 'skill' && (
                   <>
                     <p>

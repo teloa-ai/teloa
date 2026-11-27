@@ -19,6 +19,7 @@ import {
   type TeamExampleInfo,
 } from '@teloa/protocol'
 import { useI18n } from './i18n/provider.tsx'
+import { ApplicationProgramNotice } from './applications/ApplicationProgramNotice.tsx'
 import { MarketModuleNavigation } from './MarketModuleNavigation.tsx'
 import { AtomicSkillImport } from './skills/AtomicSkillImport.tsx'
 import { LocalSkillDetails } from './skills/LocalSkillDetails.tsx'
@@ -655,6 +656,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                               render={(r) => (
                                 <>
                                   <p>{r.description}</p>
+                                  {r.program && <ApplicationProgramNotice program={r.program} />}
                                   <p>
                                     {r.source} · {r.version}
                                   </p>

@@ -135,6 +135,9 @@ export class Teams {
         title: resource.title,
         description: resource.description,
         dependencies: resource.dependencies,
+        ...(resource.kind === 'application' && resource.definition.program
+          ? { program: resource.definition.program }
+          : {}),
         digest,
       })),
       ...(input.target.mode === 'new-team' && parsed.manifest.handoffs?.length

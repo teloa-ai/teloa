@@ -6,6 +6,7 @@ import type {
   PresentationSettings,
 } from './definitions.ts'
 import type { TeamLifecycle } from './lifecycle.ts'
+import type { ManagedApplicationProgram } from './application-program.ts'
 export interface TeamApplicationEntry {
   id: string
   teamId: string
@@ -20,6 +21,7 @@ export type TeamPreviewResource = ResourceRef & {
   title: string
   description: string
   dependencies: TeamResource['dependencies']
+  program?: ManagedApplicationProgram
 }
 export interface TeamPreview {
   presentations?: PortablePresentation[]
