@@ -126,3 +126,94 @@ test(
     )
   },
 )
+
+test(
+  'a listening employee records one authorized entry and submits corrections for the owner over the same connection',
+  { timeout: 90000 },
+  async (t) => {
+    const x = await changeFixture(t, { direction: 'listener' }),
+      { f } = x
+    const type = x.team.resources.find((r) => r.resource.kind === 'record-type')
+    const grant = x.root + '/employees/' + x.employee.id + '/record-entry-grants/' + type.id
+    await f.json('PUT', grant, { requestId: randomUUID(), expectedRevision: 0, enabled: true })
+    const entry = {
+      kind: 'enter',
+      entryKey: 'onsite-reading',
+      recordTypeId: type.id,
+      definitionVersionId: type.versionId,
+      fields: { title: '巡检读数', severity: 'low', status: 'open', summary: '量'.repeat(30000) },
+    }
+    const errors = [],
+      receipts = []
+    let entryTicket,
+      revokeTicket,
+      phase,
+      saved,
+      pending,
+      callbacks = 0
+    const fetchFromPlatform = globalThis.fetch
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      const { origin, pathname } = new URL(url)
+      if (origin === f.base && pathname.startsWith('/node/turns/')) {
+        callbacks++
+        throw Error('No return route from this employee Node')
+      }
+      const part = /^\/node\/private-inputs\/([a-f0-9-]+)\/request-parts\/0$/.exec(pathname)
+      if (part && phase === 'enter') entryTicket = part[1]
+      if (part && phase === 'revoke') {
+        revokeTicket = part[1]
+        await f.json('PUT', grant, { requestId: randomUUID(), expectedRevision: 1, enabled: false })
+        phase = 'revoked'
+      }
+      if (init?.method === 'PUT' && pathname === '/node/private-inputs/' + entryTicket) {
+        receipts.push(Buffer.from(init.body))
+        if (receipts.length === 1)
+          throw new TypeError('Connection lost before delivering the committed receipt')
+      }
+      return fetchFromPlatform(url, init)
+    })
+    const { path, task } = await x.start((basis) => async (turn) => {
+      try {
+        assert.deepEqual(
+          (await turn.recordEntry({ kind: 'types' })).items.map((r) => r.id),
+          [type.id],
+        )
+        phase = 'enter'
+        saved = await turn.recordEntry(entry)
+        phase = undefined
+        assert.equal(saved.kind, 'saved')
+        assert.deepEqual(await turn.recordEntry(entry), saved)
+        await assert.rejects(
+          turn.recordChanges(x.draft('foreign', '他队记录', [[x.foreign, '其他读数']])),
+        )
+        const suggestion = x.draft('review', '复核读数', [[x.a, '更正读数']])
+        const draft = await turn.recordChanges(suggestion)
+        assert.deepEqual(await turn.recordChanges(suggestion), draft)
+        pending = await turn.recordChanges(x.submit(draft))
+        assert.deepEqual(await turn.recordChanges(x.submit(draft)), pending)
+        phase = 'revoke'
+        await assert.rejects(turn.recordEntry({ ...entry, entryKey: 'unavailable' }))
+      } catch (error) {
+        errors.push(error)
+        throw error
+      }
+      return x.report(basis)
+    })
+    await x.waitReport(path, errors)
+    assert.equal(callbacks, 0)
+    assert.equal(receipts.length, 2)
+    assert.deepEqual(receipts[0], receipts[1])
+    assert.ok(revokeTicket && revokeTicket !== entryTicket)
+    const recorded = await x.read(saved.recordId)
+    assert.equal(recorded.current.author.id, x.employee.id)
+    assert.equal(recorded.current.author.taskId, task)
+    assert.equal(recorded.current.fields.summary, entry.fields.summary)
+    assert.equal((await f.json('GET', x.root + '/record-types/' + type.id)).rows.length, 3)
+    assert.equal(pending.state, 'submitted')
+    assert.equal((await x.read(x.a.recordId)).current.version, 1)
+    const review = x.changes + '/' + pending.changeId
+    await f.json('POST', review + '/decisions', x.decision(pending, 'adopt'))
+    assert.equal((await x.read(x.a.recordId)).current.version, 2)
+    assert.equal((await f.json('GET', review)).results.length, 1)
+  },
+)

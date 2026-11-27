@@ -9,6 +9,16 @@ export const listenerAssignedWorkCapability = 'listener-assigned-work-v1'
 export const listenerApplicationCapability = 'listener-application-input-v1'
 export const listenerEmployeeDialogueCapability = 'listener-employee-dialogue-v1'
 export const listenerWorkMaterialsCapability = 'listener-work-materials-v1'
+export const listenerTaskToolsCapability = 'listener-task-tools-v1'
+export const taskToolResources = ['record-entries', 'record-changes', 'skills'] as const
+export type TaskToolResource = (typeof taskToolResources)[number]
+export const taskToolByteLimits = {
+  'record-entries': 3 * 1024 * 1024,
+  'record-changes': 256 * 1024,
+  skills: 1024 * 1024,
+}
+export const taskToolPath = (id: string, resource: TaskToolResource) =>
+  '/node/turns/' + id + '/' + resource
 export const maxPendingPrivateInputs = 8
 export const privateInputByteLimit = 5 * 1024 * 1024
 export const privateInputResource = z.enum([
@@ -61,6 +71,17 @@ export const workMaterialRequest = dialogueMaterialRequest.extend({
   type: z.literal('workMaterialRequest'),
 })
 export type WorkMaterialRequest = z.infer<typeof workMaterialRequest>
+export const taskToolRequest = dialogueMaterialRequest
+  .extend({
+    type: z.literal('taskToolRequest'),
+    resource: z.enum(taskToolResources),
+    bytes: z
+      .int()
+      .positive()
+      .max(Math.max(...Object.values(taskToolByteLimits))),
+  })
+  .refine((frame) => frame.bytes <= taskToolByteLimits[frame.resource])
+export type TaskToolRequest = z.infer<typeof taskToolRequest>
 export type MaterialRequest = Omit<DialogueMaterialRequest, 'type'>
 export const privateInputUnavailable = z.strictObject({
   type: z.literal('privateInputUnavailable'),

@@ -17,6 +17,7 @@ import {
   type DialogueMaterialRequest,
   type MaterialRequest,
   type WorkMaterialRequest,
+  type TaskToolRequest,
   type McpCheckInputRequest,
   type OperationInputRequest,
   type PrivateInputRequest,
@@ -39,18 +40,21 @@ export type CollectionInputReader = (
   request: CollectionInputRequest,
   binding: Binding,
 ) => Promise<{ sealed: string; proof: string }>
-export type MaterialReader = (
-  request: MaterialRequest,
+type SignedBodyReader<R> = (
+  request: R,
   binding: Binding,
   readBody: () => Promise<Buffer>,
   signal: AbortSignal,
 ) => Promise<{ sealed: string; proof: string }>
+export type MaterialReader = SignedBodyReader<MaterialRequest>
+export type TaskToolReader = SignedBodyReader<TaskToolRequest>
 type InputRequest =
   | PrivateInputRequest
   | OperationInputRequest
   | McpCheckInputRequest
   | DialogueMaterialRequest
   | WorkMaterialRequest
+  | TaskToolRequest
   | CollectionInputRequest
 type MaterialResource = 'dialogue-material' | 'work-material'
 export type InputResource =
@@ -58,14 +62,25 @@ export type InputResource =
   | 'application-operation'
   | 'mcp-inventory'
   | MaterialResource
+  | 'task-tool'
   | 'source-collection'
 type ReaderResource = 'assigned-work' | 'mcp-inventory' | 'employee-dialogue'
 function resourceFor(req: InputRequest): InputResource {
+  if (req.type === 'taskToolRequest') return 'task-tool'
   if (req.type === 'collectionInputRequest') return 'source-collection'
   if (req.type === 'dialogueMaterialRequest') return 'dialogue-material'
   if (req.type === 'workMaterialRequest') return 'work-material'
   if (req.type === 'mcpCheckInputRequest') return 'mcp-inventory'
   return req.type === 'operationInputRequest' ? 'application-operation' : req.resource
+}
+function hasRequestParts(
+  req: InputRequest,
+): req is DialogueMaterialRequest | WorkMaterialRequest | TaskToolRequest {
+  return (
+    req.type === 'dialogueMaterialRequest' ||
+    req.type === 'workMaterialRequest' ||
+    req.type === 'taskToolRequest'
+  )
 }
 
 type Target = {
@@ -80,6 +95,7 @@ type Target = {
 export class PrivateInputDeliveries {
   private readonly readers = new Map<ReaderResource, SignedInputReader>()
   private readonly materials = new Map<MaterialResource, MaterialReader>()
+  private taskTools: TaskToolReader | undefined
   private operation: OperationInput | undefined
   private collection: CollectionInputReader | undefined
   private readonly targets = new WeakMap<WebSocket, Target>()
@@ -106,6 +122,12 @@ export class PrivateInputDeliveries {
     this.operation = read
     ctx.on('dispose', () => {
       if (this.operation === read) this.operation = undefined
+    })
+  }
+  registerTaskTools(ctx: Context, read: TaskToolReader) {
+    this.taskTools = read
+    ctx.on('dispose', () => {
+      if (this.taskTools === read) this.taskTools = undefined
     })
   }
   get offersOperations() {
@@ -136,12 +158,13 @@ export class PrivateInputDeliveries {
   private issue(req: InputRequest, target: Target, signal: AbortSignal) {
     const { binding, nodeKey } = target.pairing
     if (req.type === 'collectionInputRequest') return this.collection?.(req, binding)
-    if (req.type === 'dialogueMaterialRequest' || req.type === 'workMaterialRequest') {
+    if (hasRequestParts(req)) {
       const readBody = () =>
-        new SignedFileParts(req.ticket, 'dialogue-material', req, nodeKey, signal).exchange(
+        new SignedFileParts(req.ticket, 'private-request', req, nodeKey, signal).exchange(
           target.origin,
           this.key,
         )
+      if (req.type === 'taskToolRequest') return this.taskTools?.(req, binding, readBody, signal)
       const scope = req.type === 'workMaterialRequest' ? 'work-material' : 'dialogue-material'
       return this.materials.get(scope)?.(req, binding, readBody, signal)
     }
@@ -196,13 +219,9 @@ export class PrivateInputDeliveries {
           },
           body: new Uint8Array(bytes),
         })
-      // The edit may already be committed. Redeliver exactly its signed receipt on a lost HTTP response.
+      // Redeliver the same receipt. Running the employee's tool again could repeat a committed write.
       const response = await deliver().catch((error) => {
-        if (
-          (req.type !== 'dialogueMaterialRequest' && req.type !== 'workMaterialRequest') ||
-          signal.aborted
-        )
-          throw error
+        if (!hasRequestParts(req) || signal.aborted) throw error
         return deliver()
       })
       await response.body?.cancel()

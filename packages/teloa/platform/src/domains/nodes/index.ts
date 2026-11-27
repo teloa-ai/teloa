@@ -15,6 +15,7 @@ import {
   listenerModelCapability,
   listenerAssignedWorkCapability,
   listenerWorkMaterialsCapability,
+  listenerTaskToolsCapability,
   listenerApplicationCapability,
   listenerEmployeeDialogueCapability,
   componentReportCapability,
@@ -100,6 +101,7 @@ import {
   type OperationInput,
   type CollectionInputReader,
   type MaterialReader,
+  type TaskToolReader,
 } from './private-inputs.ts'
 import { WorkingFileReads } from './working-files.ts'
 import { TerminalChannels } from './terminal-channels.ts'
@@ -281,9 +283,15 @@ export class NodeGateway {
       this.server.close()
     })
   }
-  registerAssignedInput(ctx: Context, read: SignedInputReader, materials: MaterialReader) {
+  registerAssignedInput(
+    ctx: Context,
+    read: SignedInputReader,
+    materials: MaterialReader,
+    tools: TaskToolReader,
+  ) {
     this.privateInputs.registerReader(ctx, 'assigned-work', read)
     this.privateInputs.registerMaterials(ctx, 'work-material', materials)
+    this.privateInputs.registerTaskTools(ctx, tools)
   }
   registerOperationInput(ctx: Context, read: OperationInput) {
     this.privateInputs.registerOperation(ctx, read)
@@ -565,6 +573,11 @@ export class NodeGateway {
         hello.capabilities.includes(listenerWorkMaterialsCapability) &&
         !hello.capabilities.includes(materialToolsCapability),
       )
+      const listenerTaskTools = Boolean(
+        listenerWork &&
+        pairing.binding.teamId &&
+        hello.capabilities.includes(listenerTaskToolsCapability),
+      )
       const listenerCollection = Boolean(
         expected &&
         pairing.binding.teamId &&
@@ -622,6 +635,7 @@ export class NodeGateway {
             : []),
           ...(listenerDialogue ? [listenerEmployeeDialogueCapability] : []),
           ...(listenerWorkMaterials ? [listenerWorkMaterialsCapability] : []),
+          ...(listenerTaskTools ? [listenerTaskToolsCapability] : []),
           ...(listenerCollection ? [listenerCollectionCapability] : []),
           ...(hello.capabilities.includes(questionCapability)
             ? [
@@ -792,6 +806,7 @@ export class NodeGateway {
         if (listenerApplication) allowed.push('application-operation')
         if (listenerDialogue) allowed.push('employee-dialogue', 'dialogue-material')
         if (listenerWorkMaterials) allowed.push('work-material')
+        if (listenerTaskTools) allowed.push('task-tool')
         if (listenerWork) allowed.push('assigned-work')
         if (listenerModel) allowed.push('model')
         if (listenerContext) allowed.push('private-memory', 'conversation-context')
@@ -848,12 +863,15 @@ export class NodeGateway {
       if (reverseFiles || negotiated.capabilities.includes(conversationAttachmentsCapability))
         this.conversationAttachments.add(socket)
       if (negotiated.capabilities.includes(handoffFilesCapability)) this.handoffFiles.add(socket)
-      if (negotiated.capabilities.includes(recordChangesCapability)) this.recordChanges.add(socket)
-      if (negotiated.capabilities.includes(recordEntryCapability)) this.recordEntry.add(socket)
+      if (listenerTaskTools || negotiated.capabilities.includes(recordChangesCapability))
+        this.recordChanges.add(socket)
+      if (listenerTaskTools || negotiated.capabilities.includes(recordEntryCapability))
+        this.recordEntry.add(socket)
       if (listenerWorkMaterials || negotiated.capabilities.includes(materialToolsCapability))
         this.materialTools.add(socket)
-      if (negotiated.capabilities.includes(taskSkillCapability)) this.taskSkills.add(socket)
-      if (negotiated.capabilities.includes(taskSkillDirectoryCapability))
+      if (listenerTaskTools || negotiated.capabilities.includes(taskSkillCapability))
+        this.taskSkills.add(socket)
+      if (listenerTaskTools || negotiated.capabilities.includes(taskSkillDirectoryCapability))
         this.taskSkillDirectories.add(socket)
       if (negotiated.capabilities.includes(employeeHandoffCapability))
         this.employeeHandoffs.add(socket)
@@ -985,6 +1003,7 @@ export class NodeGateway {
       frame.type === 'operationInputRequest' ||
       frame.type === 'dialogueMaterialRequest' ||
       frame.type === 'workMaterialRequest' ||
+      frame.type === 'taskToolRequest' ||
       frame.type === 'collectionInputRequest' ||
       frame.type === 'mcpCheckInputRequest'
     ) {

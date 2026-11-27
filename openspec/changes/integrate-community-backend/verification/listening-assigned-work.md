@@ -22,3 +22,5 @@
 - 平台开始接收下一次阅读请求后、取得完整请求前，测试撤销了该员工的资料权限。模型收到的工具响应里没有正文或摘要，任务仍可交付已有结论。
 
 协议、平台和 Node 的 TypeScript 构建通过。员工资料执行、监听任务、员工单聊、项目资料、员工台账及协议版本六份文件串行 13/13 通过，耗时 70.2 秒。调整撤权时点后单独运行监听方向 1/1 通过。[两种方向的固定版 DSH 验收](../../../../tests/community/employee-material-execution.test.mjs) · [原任务断线交稿](../../../../tests/community/listening-work-turns.test.mjs)
+
+台账登记、更正需本人采用，以及固定版技能阅读的两种连接方向，见[员工任务工具验收](listening-task-tools.md)。

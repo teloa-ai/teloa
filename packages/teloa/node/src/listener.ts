@@ -43,13 +43,13 @@ export async function listenForPlatform(
       ).catch(() => res.destroy())
       return
     }
-    const material =
+    const privateRequest =
       /^\/node\/private-inputs\/([a-f0-9-]{36})\/request-parts\/(0|[1-9][0-9]?)$/.exec(
         req.url ?? '',
       )
-    if (material) {
+    if (privateRequest) {
       void Promise.resolve(
-        node.serveDialogueMaterialPart(material[1]!, Number(material[2]), req, res),
+        node.servePrivateRequestPart(privateRequest[1]!, Number(privateRequest[2]), req, res),
       ).catch(() => res.destroy())
       return
     }

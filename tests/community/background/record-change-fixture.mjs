@@ -5,9 +5,10 @@ import { workbenchPlugin } from '../../../packages/teloa/platform/lib/domains/wo
 import { protocolFixture } from '../protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from '../business-fixture.mjs'
 import { teamTurnWorker } from './team-turn-worker.mjs'
+import { listenForWork } from './listening-worker.mjs'
 import { until } from '../compose-project.mjs'
 
-export async function changeFixture(t) {
+export async function changeFixture(t, { direction = 'dial' } = {}) {
   const f = await protocolFixture(t, { pairAssistant: false })
   f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
   await f.ctx.lifecycle.flush()
@@ -47,12 +48,13 @@ export async function changeFixture(t) {
   const firstGrant = await allow()
   const journal = new NodeJournal(':memory:'),
     abort = new AbortController()
-  let node, connected, worker, enabled
+  let node, connected, listener, worker, enabled
   const disposers = []
   f.closePeers(async () => {
     abort.abort()
     await connected?.catch(() => {})
     await node?.stop()
+    await listener?.close()
     await enabled?.peer.stop()
     await worker?.close()
     journal.close()
@@ -88,10 +90,14 @@ export async function changeFixture(t) {
     const path = root + '/assignments/' + task.taskId
     const basis = { briefId: (await f.json('GET', path)).brief.id }
     node = new TeloaNode(journal, enabled.pairing, driver(basis))
-    const ready = Promise.withResolvers()
-    connected = node.connect(f.endpoint, ready.resolve, abort.signal)
-    void connected.catch(() => {})
-    await Promise.race([ready.promise, connected])
+    if (direction === 'listener') {
+      listener = await listenForWork(f.json, node, enabled.pairing.binding.nodeId)
+    } else {
+      const ready = Promise.withResolvers()
+      connected = node.connect(f.endpoint, ready.resolve, abort.signal)
+      void connected.catch(() => {})
+      await Promise.race([ready.promise, connected])
+    }
     worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
     return { task: task.taskId, path }
   }

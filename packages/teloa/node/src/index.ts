@@ -8,6 +8,7 @@ import {
   listenerModelCapability,
   listenerAssignedWorkCapability,
   listenerWorkMaterialsCapability,
+  listenerTaskToolsCapability,
   listenerApplicationCapability,
   listenerEmployeeDialogueCapability,
   listenerContextCapability,
@@ -289,7 +290,11 @@ export class TeloaNode {
                       listenerAssignedWorkCapability,
                       stopTeamWorkCapability,
                       ...(this.pairing.binding.teamId
-                        ? [evidenceWaitCapability, listenerWorkMaterialsCapability]
+                        ? [
+                            evidenceWaitCapability,
+                            listenerWorkMaterialsCapability,
+                            listenerTaskToolsCapability,
+                          ]
                         : []),
                     ]
                   : []),
@@ -445,11 +450,7 @@ export class TeloaNode {
         this.creatorSockets.add(socket)
       if (challenge.capabilities.includes(assistantPresetDocumentCapability))
         this.presetReads.set(socket, 0)
-      this.privateInputs.attach(
-        challenge.capabilities.includes(listenerAssignedWorkCapability),
-        challenge.capabilities.includes(listenerEmployeeDialogueCapability),
-        challenge.capabilities.includes(listenerWorkMaterialsCapability),
-      )
+      this.privateInputs.attach(challenge.capabilities)
       const listenerContext = challenge.capabilities.includes(listenerContextCapability)
       this.modelChannel = challenge.capabilities.includes(listenerModelCapability)
         ? this.privateInputs
@@ -993,13 +994,8 @@ export class TeloaNode {
   receivePrivateInput(ticket: string, req: IncomingMessage, res: ServerResponse) {
     return this.privateInputs.receive(ticket, req, res)
   }
-  serveDialogueMaterialPart(
-    ticket: string,
-    part: number,
-    req: IncomingMessage,
-    res: ServerResponse,
-  ) {
-    return this.privateInputs.serveMaterialPart(ticket, part, req, res)
+  servePrivateRequestPart(ticket: string, part: number, req: IncomingMessage, res: ServerResponse) {
+    return this.privateInputs.serveRequestPart(ticket, part, req, res)
   }
   serveExecutionFilePart(ticket: string, req: IncomingMessage, res: ServerResponse) {
     return this.transfers.listener.serve(ticket, req, res)

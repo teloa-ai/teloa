@@ -7,6 +7,12 @@ import {
   mcpCheckPath,
   dialogueMaterialPath,
   workMaterialPath,
+  taskToolPath,
+  taskToolByteLimits,
+  listenerAssignedWorkCapability,
+  listenerEmployeeDialogueCapability,
+  listenerWorkMaterialsCapability,
+  listenerTaskToolsCapability,
   SignedFileParts,
   canonicalJson,
   checkRequestProof,
@@ -26,6 +32,8 @@ import {
   type McpCheckInputRequest,
   type DialogueMaterialRequest,
   type WorkMaterialRequest,
+  type TaskToolResource,
+  type TaskToolRequest,
   type PrivateInputRequest,
   type PrivateInputResource,
   type Pairing,
@@ -42,13 +50,14 @@ type RequestFields =
   | Omit<CollectionInputRequest, 'ticket' | 'proof'>
   | Omit<DialogueMaterialRequest, 'ticket' | 'proof'>
   | Omit<WorkMaterialRequest, 'ticket' | 'proof'>
+  | Omit<TaskToolRequest, 'ticket' | 'proof'>
 type Claim = {
   assignedWork: boolean
   command: string
   path: string
   signal: AbortSignal
   reading: boolean
-  material: SignedFileParts | undefined
+  parts: SignedFileParts | undefined
   accept: (sealed: string | undefined) => void
   fail: (error: Error) => void
 }
@@ -80,26 +89,21 @@ export function requestPrivateInput(
 export class NodePrivateInputs {
   private readonly claims = new Map<string, Claim>()
   private connection = new AbortController()
-  private workReady = false
-  private dialogueReady = false
-  private workMaterialsReady = false
+  private capabilities = new Set<string>()
   private readonly availability = new EventTarget()
   constructor(
     private readonly identity: KeyObject,
     private readonly pairing: Pairing,
     private readonly send: (frame: ControlFrame) => void,
   ) {}
-  attach(assignedWork: boolean, employeeDialogue: boolean, workMaterials: boolean) {
+  attach(capabilities: readonly string[]) {
     this.detach()
-    this.workReady = assignedWork
-    this.dialogueReady = employeeDialogue
-    this.workMaterialsReady = workMaterials
-    if (assignedWork) this.availability.dispatchEvent(new Event('assigned-work'))
+    this.capabilities = new Set(capabilities)
+    if (this.capabilities.has(listenerAssignedWorkCapability))
+      this.availability.dispatchEvent(new Event('assigned-work'))
   }
   detach() {
-    this.workReady = false
-    this.dialogueReady = false
-    this.workMaterialsReady = false
+    this.capabilities.clear()
     this.connection.abort()
     this.connection = new AbortController()
   }
@@ -109,7 +113,10 @@ export class NodePrivateInputs {
     recipient: Recipient,
     caller: AbortSignal,
   ): Promise<string | undefined> {
-    if (resource === 'employee-dialogue' && !this.dialogueReady)
+    if (
+      resource === 'employee-dialogue' &&
+      !this.capabilities.has(listenerEmployeeDialogueCapability)
+    )
       throw Error('Employee dialogue connection unavailable')
     if (resource !== 'assigned-work') return this.claim(command, resource, recipient, caller)
     // The platform pins this recipient on first issuance. A new ticket may claim the same
@@ -117,7 +124,8 @@ export class NodePrivateInputs {
     const signal = AbortSignal.any([caller, AbortSignal.timeout(45_000)])
     for (;;) {
       signal.throwIfAborted()
-      if (!this.workReady) await once(this.availability, 'assigned-work', { signal })
+      if (!this.capabilities.has(listenerAssignedWorkCapability))
+        await once(this.availability, 'assigned-work', { signal })
       try {
         return await this.claim(command, resource, recipient, signal)
       } catch (error) {
@@ -179,8 +187,11 @@ export class NodePrivateInputs {
     )
   }
   readMaterial(command: ExecutionCommand, body: string, signal: AbortSignal) {
-    const work = command.action.kind === 'teamWork' && this.workReady && this.workMaterialsReady
-    const dialogue = command.action.kind === 'employeeDialogue' && this.dialogueReady
+    const work =
+      command.action.kind === 'teamWork' && this.capabilities.has(listenerWorkMaterialsCapability)
+    const dialogue =
+      command.action.kind === 'employeeDialogue' &&
+      this.capabilities.has(listenerEmployeeDialogueCapability)
     if (!work && !dialogue) throw Error('Employee material connection unavailable')
     return this.exchange(
       command.commandId,
@@ -195,13 +206,37 @@ export class NodePrivateInputs {
       signal,
     )
   }
-  serveMaterialPart(
+  readTaskTool(
+    command: ExecutionCommand,
+    resource: TaskToolResource,
+    body: string,
+    signal: AbortSignal,
+  ) {
+    const bytes = Buffer.byteLength(body)
+    if (command.action.kind !== 'teamWork' || !this.capabilities.has(listenerTaskToolsCapability))
+      throw Error('Task tool connection unavailable')
+    if (bytes > taskToolByteLimits[resource]) throw Error('Task tool request exceeds its limit')
+    return this.exchange(
+      command.commandId,
+      taskToolPath(command.executionId, resource),
+      body,
+      {
+        type: 'taskToolRequest',
+        resource,
+        executionId: command.executionId,
+        bytes,
+        digest: sha256(body),
+      },
+      signal,
+    )
+  }
+  serveRequestPart(
     ticket: string,
     part: number,
     request: IncomingMessage,
     response: ServerResponse,
   ) {
-    const file = this.claims.get(ticket)?.material
+    const file = this.claims.get(ticket)?.parts
     if (!file) {
       response.writeHead(404, { 'cache-control': 'no-store' }).end()
       return
@@ -221,13 +256,15 @@ export class NodePrivateInputs {
     signal.throwIfAborted()
     const ticket = randomUUID()
     const transfer =
-      frame.type === 'dialogueMaterialRequest' || frame.type === 'workMaterialRequest'
+      frame.type === 'dialogueMaterialRequest' ||
+      frame.type === 'workMaterialRequest' ||
+      frame.type === 'taskToolRequest'
         ? new AbortController()
         : undefined
-    const material = transfer
+    const parts = transfer
       ? new SignedFileParts(
           ticket,
-          'dialogue-material',
+          'private-request',
           Buffer.from(body),
           this.pairing.platformKey,
           AbortSignal.any([signal, transfer.signal]),
@@ -255,7 +292,7 @@ export class NodePrivateInputs {
         path,
         signal,
         reading: false,
-        material,
+        parts,
         accept: (sealed) => {
           cleanup()
           resolve(sealed)

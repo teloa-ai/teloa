@@ -5,17 +5,18 @@ import { applicationBundleMaxBytes } from './application-bundle.ts'
 import { catalogResultLimit } from './local-mcp-catalog.ts'
 import { maxMcpInventoryBytes } from './mcp.ts'
 import { dialogueMaterialByteLimit } from './materials.ts'
+import { taskToolByteLimits } from './private-input-wire.ts'
 import { collectionPageBytes } from './collection.ts'
 import { checkRequestProof, contentDigest, requestProof, sha256 } from './files.ts'
 import { readPartBytes } from './file-parts.ts'
 
-type Kind = 'input' | 'result' | 'inventory' | 'dialogue-material' | 'source-page'
+type Kind = 'input' | 'result' | 'inventory' | 'private-request' | 'source-page'
 type Descriptor = { bytes: number; digest: string }
 const byteLimits = {
   input: applicationBundleMaxBytes,
   result: catalogResultLimit,
   inventory: maxMcpInventoryBytes,
-  'dialogue-material': dialogueMaterialByteLimit,
+  'private-request': Math.max(dialogueMaterialByteLimit, ...Object.values(taskToolByteLimits)),
   'source-page': collectionPageBytes,
 }
 const invalid = () => Error('invalid_catalog_file_part')
@@ -65,7 +66,7 @@ export class SignedFileParts {
   }
   private path(part: number) {
     if (this.kind === 'source-page') return '/node/collection-results/' + this.id + '/parts/' + part
-    if (this.kind === 'dialogue-material')
+    if (this.kind === 'private-request')
       return '/node/private-inputs/' + this.id + '/request-parts/' + part
     return '/node/catalog-parts/' + this.id + '/' + this.kind + '/' + part
   }

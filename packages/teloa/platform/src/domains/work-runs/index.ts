@@ -11,9 +11,8 @@ import {
   teamMaterialVersion,
 } from '../materials/index.ts'
 import { receiveWorkMaterial, serveMaterialCall } from './material-tools.ts'
-import { serveRecordChanges } from './record-changes.ts'
-import { serveRecordEntry } from './record-entry-tool.ts'
-import { serveSkillRead } from './skill-tools.ts'
+import { taskToolPath, taskToolResources } from '@teloa/protocol/node'
+import { receiveTaskTool, serveTaskTool } from './task-tools.ts'
 import { answerSkillAuthority, skillProgramFileReader } from './skill-permits.ts'
 import { localSchemaReader } from './local-mcp-permits.ts'
 import { templateSkills } from '../resources/index.ts'
@@ -75,17 +74,12 @@ export const workRunsPlugin = {
       disposed = true
       clearInterval(timer)
     })
-    ctx.http.route(ctx, 'POST', '/node/turns/:id/record-changes', ({ request, params }) =>
-      serveRecordChanges(ctx, options.key, params.id!, request),
-    )
-    ctx.http.route(ctx, 'POST', '/node/turns/:id/record-entries', ({ request, params }) =>
-      serveRecordEntry(ctx, options.key, params.id!, request),
-    )
+    for (const resource of taskToolResources)
+      ctx.http.route(ctx, 'POST', taskToolPath(':id', resource), ({ request, params }) =>
+        serveTaskTool(ctx, options.key, params.id!, resource, request),
+      )
     ctx.http.route(ctx, 'POST', '/node/turns/:id/materials', ({ request, params }) =>
       serveMaterialCall(ctx, options.key, params.id!, request),
-    )
-    ctx.http.route(ctx, 'POST', '/node/turns/:id/skills', ({ request, params }) =>
-      serveSkillRead(ctx, options.key, params.id!, request),
     )
     ctx.http.route(ctx, 'POST', '/node/turns/:id/input', async ({ params, request }) =>
       runs.input(params.id!, await jsonBody(request), request.headers['x-teloa-proof']),
@@ -102,6 +96,8 @@ export const workRunsPlugin = {
         (id, recipient, proof, binding) => runs.input(id, recipient, proof, binding),
         (request, binding, read, signal) =>
           receiveWorkMaterial(ctx, key, request, binding, read, signal),
+        (request, binding, read, signal) =>
+          receiveTaskTool(ctx, key, request, binding, read, signal),
       )
     }
     const route = '/api/teams/:team/assignments/:task'

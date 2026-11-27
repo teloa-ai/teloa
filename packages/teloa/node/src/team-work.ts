@@ -17,6 +17,9 @@ import {
   materialToolResult,
   skillRead,
   skillPassage,
+  taskToolPath,
+  workMaterialPath,
+  type TaskToolResource,
   scopedKey,
   openScopedInput,
   teamWorkInput,
@@ -91,7 +94,7 @@ export async function performAssignedTurn(
       ...(deadline ? [deadline] : []),
     ])
     async function toolRequest(
-      resource: 'record-entries' | 'record-changes' | 'skills' | 'materials',
+      resource: TaskToolResource | 'materials',
       call: object,
       requestSignal?: AbortSignal,
     ) {
@@ -105,7 +108,9 @@ export async function performAssignedTurn(
       if (channel instanceof URL)
         response = await requestNodeInput(
           channel,
-          '/node/turns/' + input.executionId + '/' + resource,
+          resource === 'materials'
+            ? workMaterialPath(input.executionId)
+            : taskToolPath(input.executionId, resource),
           identity,
           pairing,
           command.commandId,
@@ -114,7 +119,7 @@ export async function performAssignedTurn(
         )
       else if (resource === 'materials')
         response = await channel.readMaterial(command, body, signal)
-      else throw new Error('Task tool input not negotiated')
+      else response = await channel.readTaskTool(command, resource, body, signal)
       if (!response) throw new Error('Task tool input unavailable')
       return response
     }

@@ -79,6 +79,8 @@
 
 团队 Node 还可协商 `listener-work-materials-v1`。已派任务中的资料工具沿原配对连接提交执行号、传输编号、长度、摘要和签名，并通过临时地址交付分块。平台核对本次任务、员工与项目成员资格，再依来源读权提供固定版本或依编辑授权保存团队稿。请求收齐后重新检查当前授权。写入后的传输中断可重送同一份加密回执。[两种连接方向的任务资料实测](../../../../openspec/changes/integrate-community-backend/verification/listening-assigned-work.md#在项目任务中检索和修改团队手册)
 
+协商 `listener-task-tools-v1` 后，团队员工可在已派任务中登记台账、提交更正建议和分段阅读指定版本的技能。控制消息只接受这三种操作，各自使用与主动连接相同的参数上限和签名路径。平台在取参数前核实原任务，收齐参数后在业务事务里再核对当前授权。登记沿用原回执，更正由本人审阅后生效。[员工登记、更正与技能验收](../../../../openspec/changes/integrate-community-backend/verification/listening-task-tools.md)
+
 ### 在监听团队 Node 上与员工对话
 
 平台主动连入时，双方可协商 `listener-employee-dialogue-v1`。员工从原连接领取本次执行的加密输入。平台核对派发的执行、配对身份、员工、模型和当前项目成员资格。对话中本人选送的附件沿用[执行文件通道](file-transfer.md)。

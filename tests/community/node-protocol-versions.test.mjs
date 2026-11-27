@@ -11,6 +11,8 @@ import {
   controlLimit,
   controlPath,
   encodeControl,
+  decodeControl,
+  taskToolByteLimits,
   negotiateProtocolVersion,
   offeredProtocolVersions,
   employeeLocalMcpProtocolVersion,
@@ -318,3 +320,24 @@ for (const oldVersion of [4, 5, 6])
       await current.connected
     },
   )
+
+test('each listening task tool binds a fixed resource and its own request size', () => {
+  const base = {
+    type: 'taskToolRequest',
+    ticket: randomUUID(),
+    executionId: randomUUID(),
+    digest: '0'.repeat(64),
+    proof: 'A'.repeat(86),
+  }
+  for (const [resource, bytes] of Object.entries(taskToolByteLimits)) {
+    const frame = { ...base, resource, bytes }
+    assert.deepEqual(decodeControl(Buffer.from(encodeControl(frame))), frame)
+    assert.throws(
+      () => decodeControl(Buffer.from(JSON.stringify({ ...frame, bytes: bytes + 1 }))),
+      /invalid_control_message/,
+    )
+  }
+  for (const resource of ['materials', 'other', '/node/turns/another/skills']) {
+    assert.throws(() => encodeControl({ ...base, resource, bytes: 10 }))
+  }
+})

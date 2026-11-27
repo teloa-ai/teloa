@@ -20,12 +20,11 @@ import { protocolFixture } from './protocol-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
 import { answer } from './model-response.mjs'
+import { listenForWork } from './background/listening-worker.mjs'
 import { openPeer } from './scripted-node.mjs'
 
-test(
-  'the assigned template supplies exact skill versions on demand in its own team environment',
-  { timeout: 120000 },
-  async (t) => {
+function assignedSkill(direction) {
+  return async (t) => {
     const { ctx, endpoint, base, api, json, dir, closePeers } = await protocolFixture(t, {
       pairAssistant: false,
     })
@@ -81,7 +80,7 @@ test(
     const calls = [],
       failures = [],
       admissions = []
-    let basis, replay, worker, node, connection, legacy, browser
+    let basis, replay, worker, node, connection, listener, legacy, browser
     const journal = new NodeJournal(':memory:')
     const actions = [
       { ...current, resourceId: elsewhere.resourceId },
@@ -166,6 +165,7 @@ test(
         await legacy?.stop()
         await node?.stop()
         await connection
+        await listener?.close()
       } finally {
         journal.close()
         await worker?.close()
@@ -191,10 +191,16 @@ test(
         },
       }),
     )
-    const ready = Promise.withResolvers()
-    connection = node.connect(endpoint, ready.resolve)
-    void connection.catch(() => {})
-    await Promise.race([connection, ready.promise])
+    if (direction === 'listener') {
+      listener = await listenForWork(json, node, enabled.pairing.binding.nodeId)
+      assert.equal(ctx.nodes.supportsTaskSkills(enabled.pairing.binding.nodeId), true)
+      assert.equal(ctx.nodes.supportsTaskSkillDirectories(enabled.pairing.binding.nodeId), true)
+    } else {
+      const ready = Promise.withResolvers()
+      connection = node.connect(endpoint, ready.resolve)
+      void connection.catch(() => {})
+      await Promise.race([connection, ready.promise])
+    }
     const root = '/api/teams/' + team.id
     const input = await recordSource(json, team, '合成读数')
     await json('POST', root + '/employees/' + enabled.employee.id + '/record-grants', {
@@ -239,7 +245,20 @@ test(
       404,
     )
     const originalFetch = globalThis.fetch
+    let callbacks = 0,
+      requests = 0,
+      delivered = 0
     t.mock.method(globalThis, 'fetch', async (url, init) => {
+      const { origin, pathname } = new URL(url)
+      if (direction === 'listener') {
+        if (origin === base && pathname.startsWith('/node/')) {
+          callbacks++
+          throw Error('No return route from the team')
+        }
+        if (pathname.includes('/request-parts/')) requests++
+        if (init?.method === 'PUT' && /^\/node\/private-inputs\/[a-f0-9-]+$/.test(pathname))
+          delivered++
+      }
       const response = await originalFetch(url, init)
       if (/^\/node\/turns\/[^/]+\/skills$/u.test(new URL(url).pathname)) {
         admissions.push(response.status)
@@ -261,13 +280,19 @@ test(
       80000,
     )
     assert.equal(calls.length, 8)
+    const report = await json('GET', root + '/assignments/' + task.taskId + '/delivery/versions/1')
+    assert.equal(report.report.title, '读数核对')
+
+    if (direction === 'listener') {
+      assert.equal(callbacks, 0)
+      assert.equal(requests, 7)
+      assert.equal(delivered, 4) // Initial task brief and three authorized passages.
+      return
+    }
     assert.deepEqual(admissions, [404, 404, 404, 404, 200, 200, 200])
     const repeat = await originalFetch(replay.url, replay.init)
     assert.equal(repeat.status, 403)
     await repeat.body.cancel()
-    const report = await json('GET', root + '/assignments/' + task.taskId + '/delivery/versions/1')
-    assert.equal(report.report.title, '读数核对')
-
     await node.stop()
     await connection
     legacy = await openPeer(endpoint, enabled.pairing, journal.key, {
@@ -346,5 +371,16 @@ test(
       await page.goBack()
       await link.waitFor()
     }
-  },
+  }
+}
+
+test(
+  'the assigned template supplies exact skill versions on demand in its own team environment',
+  { timeout: 120000 },
+  assignedSkill('dial'),
+)
+test(
+  'a listening team reads only the fixed skill steps selected by the assigned template',
+  { timeout: 120000 },
+  assignedSkill('listener'),
 )

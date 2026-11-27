@@ -1,6 +1,7 @@
 import { employeeLocalMcpProtocolVersion } from './local-mcp-employee.ts'
 import {
   dialogueMaterialRequest,
+  taskToolRequest,
   workMaterialRequest,
   mcpCheckInputRequest,
   operationInputRequest,
@@ -359,6 +360,7 @@ const controlFrame = z.union([
   reversePartRequest,
   reversePartResult,
   privateInputRequest,
+  taskToolRequest,
   operationInputRequest,
   mcpCheckInputRequest,
   dialogueMaterialRequest,
