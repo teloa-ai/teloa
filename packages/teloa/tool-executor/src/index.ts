@@ -19,6 +19,7 @@ export {
   type RunningProgram,
 } from './containers.ts'
 export { ExecutorError, type ContainerProgram, type ExecutionPorts } from './protocol.ts'
+export { openApplicationMcp, type ApplicationMcpPorts } from './application-mcp.ts'
 export {
   runApplicationCli,
   type ApplicationCliInvocation,

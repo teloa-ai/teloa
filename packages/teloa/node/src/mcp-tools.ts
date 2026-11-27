@@ -1,8 +1,8 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { ListToolsResultSchema } from '@modelcontextprotocol/sdk/types.js'
-import { mcpToolName, type McpObservedTool, type McpProbeFailure } from '@teloa/protocol'
-import { canonicalJson, maxMcpInventoryBytes, sha256 } from '@teloa/protocol/node'
+import type { McpObservedTool, McpProbeFailure } from '@teloa/protocol'
+import { collectMcpTools, maxMcpInventoryBytes } from '@teloa/protocol/node'
 
 export class McpProbeError extends Error {
   constructor(readonly reason: McpProbeFailure) {
@@ -77,55 +77,17 @@ export async function withMcpInventory<T>(
       verified = true
       return await use(client, [])
     }
-    const tools = new Map<string, McpObservedTool>(),
-      cursors = new Set<string>()
-    let cursor: string | undefined
-    let resultBytes = Buffer.byteLength('{"state":"complete","tools":[]}')
-    do {
+    const tools = await collectMcpTools(async (cursor) => {
       const page = await client.request(
         { method: 'tools/list', params: cursor ? { cursor } : {} },
         ListToolsResultSchema,
         { signal },
       )
       receivedPage = true
-      for (const tool of page.tools) {
-        if (!mcpToolName.safeParse(tool.name).success || tools.has(tool.name) || tools.size >= 1000)
-          throw fail('mcp_inventory_incomplete')
-        const { readOnlyHint, destructiveHint, idempotentHint, openWorldHint } =
-          tool.annotations ?? {}
-        // Display titles may change independently. A changed schema, description or action hint needs a new grant.
-        const definition = {
-          description: tool.description ?? '',
-          input: tool.inputSchema,
-          output: tool.outputSchema ?? null,
-          readOnly: readOnlyHint ?? false,
-          destructive: destructiveHint ?? true,
-          idempotent: idempotentHint ?? false,
-          openWorld: openWorldHint ?? true,
-          execution: tool.execution ?? null,
-        }
-        const observed = {
-          name: tool.name,
-          title: (tool.title ?? tool.annotations?.title ?? tool.name).slice(0, 240),
-          definition,
-          digest: sha256(canonicalJson({ name: tool.name, ...definition })),
-        }
-        resultBytes += Buffer.byteLength(canonicalJson(observed)) + 1
-        if (resultBytes > maxMcpInventoryBytes) throw fail('mcp_inventory_incomplete')
-        tools.set(tool.name, observed)
-      }
-      cursor = page.nextCursor
-      if (cursor !== undefined) {
-        if (!cursor || cursors.has(cursor) || cursors.size >= 64)
-          throw fail('mcp_inventory_incomplete')
-        cursors.add(cursor)
-      }
-    } while (cursor !== undefined)
+      return page
+    })
     verified = true
-    return await use(
-      client,
-      [...tools.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
-    )
+    return await use(client, tools)
   } catch (error) {
     if (verified || error instanceof McpProbeError) throw error
     throw new McpProbeError(

@@ -1291,6 +1291,9 @@ importers:
 
   packages/teloa/tool-executor:
     dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.30.0
+        version: 1.30.0(zod@4.5.4)
       '@teloa/protocol':
         specifier: workspace:*
         version: link:../protocol

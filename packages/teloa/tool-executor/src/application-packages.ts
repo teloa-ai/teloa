@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { ManagedApplicationProgram } from '@teloa/protocol'
 import { readApplicationLock } from '@teloa/protocol/node'
 import { ExecutorError, type ProgramFile } from './protocol.ts'
 
+const installer = readFileSync(new URL('./container/application-install.mjs', import.meta.url))
 const aggregateLimit = 64 * 1024 * 1024
 const maxTarballBytes = 32 * 1024 * 1024
 const failed = () => new ExecutorError('executor/application-package-unavailable')
@@ -80,6 +82,7 @@ export async function prepareApplicationPackages(
   }
   await current()
   files.push(
+    { path: 'application-install.mjs', content: installer },
     { path: 'package.json', content: Buffer.from(JSON.stringify(root)) },
     {
       path: 'package-lock.json',

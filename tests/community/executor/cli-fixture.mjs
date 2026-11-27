@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { canonicalJson, sha256 } from '../../../packages/teloa/protocol/lib/node/index.js'
 import {
@@ -21,10 +22,8 @@ function tarball(name, version, manifest, files) {
 }
 const sri = (bytes) => 'sha512-' + createHash('sha512').update(bytes).digest('base64')
 
-export function sampleCli({ programName, lockPadding = 0 } = {}) {
-  const resource = application('cli')
-  const { tools, program } = resource.definition
-  tools[0].cli = countOperation()
+function bundle(resource, entry, { programName, lockPadding = 0 } = {}) {
+  const { program } = resource.definition
   const unit = tarball(
     'sample-units',
     '1.0.2',
@@ -45,14 +44,7 @@ export function sampleCli({ programName, lockPadding = 0 } = {}) {
     {
       dependencies: { 'sample-units': '^1.0.0' },
     },
-    {
-      [program.bin]: `
-    import { count } from 'sample-units'
-    import { existsSync } from 'node:fs'
-    console.log(JSON.stringify({count, args: process.argv.slice(2), uid: process.getuid(),
-      installedByScript: existsSync('/work/installed-by-script')}))
-  `,
-    },
+    { [program.bin]: entry },
   )
   const document = lockDocument(program)
   const unitPin = document.packages['node_modules/sample-units']
@@ -65,6 +57,22 @@ export function sampleCli({ programName, lockPadding = 0 } = {}) {
     [unitPin.resolved, unit],
     [appPin.resolved, programArchiveBytes],
   ])
+  return { resource, lock, archives }
+}
+
+export function sampleCli(options) {
+  const resource = application('cli')
+  resource.definition.tools[0].cli = countOperation()
+  const { lock, archives } = bundle(
+    resource,
+    `
+    import { count } from 'sample-units'
+    import { existsSync } from 'node:fs'
+    console.log(JSON.stringify({count, args: process.argv.slice(2), uid: process.getuid(),
+      installedByScript: existsSync('/work/installed-by-script')}))
+  `,
+    options,
+  )
   const label = '甲区 --units=24; 三组'
   return {
     archives,
@@ -79,6 +87,18 @@ export function sampleCli({ programName, lockPadding = 0 } = {}) {
     },
   }
 }
+export function sampleMcp() {
+  const resource = application('mcp')
+  resource.definition.tools = [
+    { key: 'count', title: '清点', action: 'read' },
+    { key: 'reset', title: '清空统计', action: 'write', lookup: 'count' },
+  ]
+  return bundle(
+    resource,
+    readFileSync(new URL('./fixtures/stock-mcp.mjs', import.meta.url), 'utf8'),
+  )
+}
+
 export function containerRuntime(t) {
   const driver = createContainerExecutor({
     installationId: randomUUID(),
