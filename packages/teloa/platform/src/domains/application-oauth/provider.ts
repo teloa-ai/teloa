@@ -83,23 +83,34 @@ function authentication(config: ApplicationOAuthConfig, secret?: string) {
     ? oauth.ClientSecretPost(secret)
     : oauth.ClientSecretBasic(secret)
 }
+
+async function declaredExpiry(response: Response, requestedAt: number) {
+  if (response.status !== 200) return undefined
+  // Read the issuer's declaration before the OAuth client coerces expires_in with parseFloat.
+  // The original response remains available for the client's token and identity checks.
+  const body = await limitedJson(response.clone())
+  if (!body || typeof body !== 'object' || !('access_token' in body)) return undefined
+  const raw = 'expires_in' in body ? body.expires_in : undefined
+  const seconds = typeof raw === 'string' && /^\d+$/u.test(raw) ? Number(raw) : raw
+  if (
+    typeof seconds !== 'number' ||
+    !Number.isSafeInteger(seconds) ||
+    seconds < 1 ||
+    seconds > shortTokenSeconds
+  )
+    throw new HttpError(409, 'oauth_short_token_required')
+  return new Date(requestedAt + seconds * 1000)
+}
+
 async function material(
   server: Server,
   config: ApplicationOAuthConfig,
   result: oauth.TokenEndpointResponse,
   old: Partial<Material>,
-  requestedAt: number,
+  expires: Date | undefined,
 ): Promise<Token> {
-  const ttl = result.expires_in
-  if (
-    typeof ttl !== 'number' ||
-    !Number.isSafeInteger(ttl) ||
-    ttl < 1 ||
-    ttl > shortTokenSeconds ||
-    result.token_type.toLowerCase() !== 'bearer'
-  ) {
+  if (!expires || expires.getTime() <= Date.now() || result.token_type.toLowerCase() !== 'bearer')
     throw new HttpError(409, 'oauth_short_token_required')
-  }
   if (!/^[A-Za-z0-9._~+/-]+=*$/.test(result.access_token) || result.access_token.length > 8192)
     throw providerError()
   if (
@@ -107,8 +118,6 @@ async function material(
     !sameScopes(result.scope, config.scopes ? config.scopes.split(' ') : [])
   )
     throw new HttpError(409, 'oauth_scope_changed')
-  const expires = new Date(requestedAt + ttl * 1000)
-  if (expires.getTime() <= Date.now()) throw new HttpError(409, 'oauth_short_token_required')
   if (config.grant === 'client_credentials')
     return {
       expires,
@@ -171,6 +180,7 @@ export async function exchangeCode(
       pending.verifier,
       transport(config),
     )
+    const expires = await declaredExpiry(response, requestedAt)
     const token = await oauth.processAuthorizationCodeResponse(
       server,
       client,
@@ -182,7 +192,7 @@ export async function exchangeCode(
       config,
       token,
       pending.clientSecret ? { clientSecret: pending.clientSecret } : {},
-      requestedAt,
+      expires,
     )
     const idSubject = oauth.getValidatedIdTokenClaims(token)?.sub
     if (idSubject && config.subjectField === 'sub' && result.subject !== idSubject)
@@ -206,8 +216,9 @@ export async function refreshToken(server: Server, config: ApplicationOAuthConfi
       old.refresh,
       transport(config),
     )
+    const expires = await declaredExpiry(response, requestedAt)
     const token = await oauth.processRefreshTokenResponse(server, client, response)
-    return await material(server, config, token, old, requestedAt)
+    return await material(server, config, token, old, expires)
   } catch (error) {
     if (error instanceof HttpError) throw error
     throw new HttpError(409, 'oauth_login_required')
@@ -230,12 +241,13 @@ export async function serviceToken(
       config.scopes ? { scope: config.scopes } : {},
       transport(config),
     )
+    const expires = await declaredExpiry(response, requestedAt)
     return await material(
       server,
       config,
       await oauth.processClientCredentialsResponse(server, client, response),
       { clientSecret },
-      requestedAt,
+      expires,
     )
   } catch (error) {
     if (error instanceof HttpError) throw error

@@ -159,15 +159,14 @@ test(
     await revoke(1)
     await revoke(1)
     assert.equal((await consentState()).state, 'revoked')
-    const long = await consent(f, auth, app, app.employee, 2)
-    auth.state.lifetime = 3601
-    assert.equal((await f.api('GET', long.callback)).status, 400)
-    assert.equal((await long.ack()).reason, 'oauth_short_token_required')
-    auth.state.lifetime = undefined
-    const undated = await consent(f, auth, app, app.employee, 2)
-    assert.equal((await f.api('GET', undated.callback)).status, 400)
-    assert.equal((await undated.ack()).reason, 'oauth_short_token_required')
-    auth.state.lifetime = 3600
+    for (const lifetime of [3601, undefined, '2 hours', [300], 1.5, null]) {
+      auth.state.lifetime = lifetime
+      const refused = await consent(f, auth, app, app.employee, 2)
+      assert.equal((await f.api('GET', refused.callback)).status, 400)
+      assert.equal((await refused.ack()).reason, 'oauth_short_token_required')
+      assert.equal((await consentState()).state, 'revoked')
+    }
+    auth.state.lifetime = '3600'
     const retry = await consent(f, auth, app, app.employee, 2)
     assert.equal((await f.api('GET', retry.callback)).status, 200)
     auth.state.lifetime = 300
@@ -266,7 +265,7 @@ test(
       'UPDATE team_application_oauth SET expires_at=clock_timestamp() WHERE team_id=$1 AND identity_id=$2',
       [app.team.id, app.connection],
     )
-    auth.state.lifetime = 3601
+    auth.state.lifetime = '2 hours'
     assert.equal((await verify('failed')).lastCheck.reason, 'runtime_credential_missing')
     assert.equal(used.length, callsBeforeExpiry)
     const { identities } = await f.json('GET', app.path)

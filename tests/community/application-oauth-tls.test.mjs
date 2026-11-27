@@ -39,15 +39,18 @@ test(
     ])
     const pem = await readFile(cert, 'utf8')
     let contacts = 0
+    let lifetime = '2 hours'
     const server = createServer({ key: await readFile(key), cert: pem }, (req, res) => {
       contacts++
       assert.equal(req.url, '/token')
       req.resume()
-      res
-        .writeHead(200, { 'content-type': 'application/json' })
-        .end(
-          JSON.stringify({ access_token: 'meter-access', expires_in: 300, token_type: 'Bearer' }),
-        )
+      res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          access_token: 'meter-access',
+          expires_in: lifetime,
+          token_type: 'Bearer',
+        }),
+      )
     }).listen(0, '127.0.0.1')
     await once(server, 'listening')
     t.after(async () => {
@@ -75,11 +78,15 @@ test(
     assert.equal((await login({ network: 'public', caBundle: pem })).status, 502)
     assert.equal((await login({ network: 'private', caBundle: 'not a certificate' })).status, 422)
     assert.equal(contacts, 0)
+    const ambiguous = await login({ network: 'private', caBundle: pem })
+    assert.equal(ambiguous.status, 409)
+    assert.deepEqual(await ambiguous.json(), { error: 'oauth_short_token_required' })
+    lifetime = '300'
     const trusted = await login({ network: 'private', caBundle: pem })
     assert.equal(trusted.status, 200)
     assert.deepEqual(await trusted.json(), { state: 'saved' })
-    assert.equal(contacts, 1)
+    assert.equal(contacts, 2)
     assert.equal((await login({ network: 'private' }, app.connection)).status, 502)
-    assert.equal(contacts, 1)
+    assert.equal(contacts, 2)
   },
 )

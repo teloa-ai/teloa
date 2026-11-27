@@ -48,3 +48,9 @@ pnpm check:workbench-sources --row S04
 在连接身份原本可读工具目录的情况下，授权服务改为签发 3601 秒的令牌。配对 Node 的目录检查结束并报告缺少可用凭据，外部应用收到的调用数没有增加。重新签发 3600 秒令牌并登录后，同一连接重新从实际目标取得目录，原提示清除。平台只给对应身份保存固定原因码。该字段由业务库第 127 次迁移加入。[团队身份和配对 Node](../../../../tests/community/application-oauth.test.mjs) · [设置页](../../../../tests/community/application-oauth-browser.test.mjs)
 
 运行 `node --test --test-concurrency=1 tests/community/application-oauth*.test.mjs tests/community/remote-mcp-inventory.test.mjs`，7/7 通过，用时 43 秒，包含 HTTPS 信任、采集及获批业务调用。平台和工作台构建、工作台类型检查通过。
+
+### 核对授权服务原样返回的秒数
+
+使用本地合成授权服务返回 `"2 hours"` 时，修正前的登录回调返回了 200。修正后平台先读签发响应中的有效期，再由 OAuth 客户端核对令牌和身份。带单位的值、数组、小数、空值、缺失或 3601 秒均不能完成登录，原先已撤销的身份仍为已撤销。纯数字字符串 `"3600"` 可以采用。后台续期遇到带单位的值时，同一调用身份显示调整授权服务的提示，团队 Node 发往合成业务服务的请求数保持不变。HTTPS 下的服务账号同样拒绝带单位的值，改为 `"300"` 后通过。[登录和续期](../../../../tests/community/application-oauth.test.mjs) · [服务账号](../../../../tests/community/application-oauth-tls.test.mjs)
+
+`pnpm --filter @teloa/platform build` 成功。重跑上述 OAuth 与远程 MCP 目录验收，7/7 通过，用时 78 秒，零跳过、零取消。
