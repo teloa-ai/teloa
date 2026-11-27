@@ -173,7 +173,7 @@ test(
     assert.equal(
       (
         await f.ctx.database.pool.query(
-          'SELECT 1 FROM team_extension_permissions WHERE resource_id=$1',
+          'SELECT 1 FROM team_environment_program_permissions WHERE resource_id=$1',
           [a.selection.resourceId],
         )
       ).rowCount,

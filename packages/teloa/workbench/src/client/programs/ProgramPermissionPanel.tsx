@@ -1,20 +1,34 @@
 import { useRef, useState } from 'react'
 import {
-  extensionPermissionRequest,
-  type ExtensionPermission,
-  type ExtensionPermissionRequest,
-  type TeamExtensionDetail,
+  environmentProgramPermissionRequest,
+  applicationProgramPermissionRequest,
+  type EnvironmentProgramPermission,
+  type EnvironmentProgramPermissionRequest,
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
-import css from './RealSkillInstallations.module.css'
+import css from '../extensions/RealSkillInstallations.module.css'
 
-type Level = ExtensionPermissionRequest['level']
-const levels: Level[] = ['none', 'prepare', 'run']
-type Reply = { receipt: ExtensionPermission | null; current: ExtensionPermission | null }
+type Level = EnvironmentProgramPermissionRequest['level']
+type ProgramPermissionTarget = {
+  id: string
+  team: { id: string; name: string }
+  versionId: string
+  artifact: { name: string; version: string; digest: string }
+  environment: { id: string | null; nodeId: string | null }
+  file: { state: 'verified' | 'damaged' | 'required' }
+  permission: EnvironmentProgramPermission | null
+}
+type Reply = {
+  receipt: EnvironmentProgramPermission | null
+  current: EnvironmentProgramPermission | null
+}
 
-function matches(receipt: ExtensionPermission, command: ExtensionPermissionRequest) {
+function matches(
+  receipt: EnvironmentProgramPermission,
+  command: EnvironmentProgramPermissionRequest,
+) {
   return (
     receipt.requestId === command.requestId &&
     receipt.versionId === command.versionId &&
@@ -26,35 +40,60 @@ function matches(receipt: ExtensionPermission, command: ExtensionPermissionReque
   )
 }
 
-export function ExtensionPermissionPanel({
+export function ProgramPermissionPanel({
+  kind,
   item,
   session,
   edit,
   reload,
 }: {
-  item: TeamExtensionDetail
+  kind: 'extension' | 'application'
+  item: ProgramPermissionTarget
   session: string
   edit: boolean
   reload: () => void
 }) {
   const { t } = useI18n()
+  const isExtension = kind === 'extension'
+  const title = t(isExtension ? 'extension.permission.title' : 'program.permission')
+  const levels: Level[] = isExtension ? ['none', 'prepare', 'run'] : ['none', 'run']
+  function status(value: Level) {
+    if (isExtension) return t('extension.permission.' + value)
+    return t(
+      value === 'run'
+        ? 'market.catalog.connector.programGranted'
+        : 'market.catalog.connector.programRequired',
+    )
+  }
+  function option(value: Level) {
+    if (isExtension) return t('extension.permission.' + value)
+    return t(value === 'run' ? 'program.allow' : 'program.revoke')
+  }
   const level = item.permission?.level ?? 'none',
     revision = item.permission?.revision ?? 0
   const { nodeId, id: environmentId } = item.environment
   const scope = [item.versionId, item.artifact.digest, environmentId, nodeId, revision].join(':')
-  const path = '/api/teams/' + item.team.id + '/extensions/' + item.id + '/permissions'
-  const { pending, remember, storageError } = usePendingCommand(
-    'teloa:extension-permission:' + session + ':' + item.team.id + ':' + item.id,
-    extensionPermissionRequest,
-  )
+  const path =
+    '/api/teams/' +
+    item.team.id +
+    '/' +
+    (isExtension ? 'extensions' : 'applications') +
+    '/' +
+    item.id +
+    '/permissions'
+  const { pending, remember, storageError } =
+    usePendingCommand<EnvironmentProgramPermissionRequest>(
+      'teloa:' + kind + '-permission:' + session + ':' + item.team.id + ':' + item.id,
+      isExtension ? environmentProgramPermissionRequest : applicationProgramPermissionRequest,
+    )
   const [choice, select] = useState<{ scope: string; level: Level }>()
   const [missing, setMissing] = useState(''),
     [error, setError] = useState(''),
-    [reviewed, setReviewed] = useState<ExtensionPermission>()
+    [reviewed, setReviewed] = useState<EnvironmentProgramPermission>()
   const chosen = choice?.scope === scope ? choice.level : level
   const operation = useRef(false),
     [busy, setBusy] = useState(false)
-  function create(): ExtensionPermissionRequest | undefined {
+  function create(): EnvironmentProgramPermissionRequest | undefined {
     if (!environmentId || !nodeId || chosen === level) return
     return {
       requestId: crypto.randomUUID(),
@@ -113,9 +152,10 @@ export function ExtensionPermissionPanel({
   }
   const original = pending && pending !== 'damaged' ? pending : undefined
   return (
-    <section className={css.programFiles} aria-label={t('extension.permission.title')}>
-      <h3>{t('extension.permission.title')}</h3>
-      <p role="status">{t('extension.permission.' + level)}</p>
+    <section className={css.programFiles} aria-label={title}>
+      <h3>{title}</h3>
+      <p role="status">{status(level)}</p>
+      {!isExtension && !nodeId && <p>{t('extension.team.unpaired')}</p>}
       {edit && (
         <>
           <label>
@@ -131,7 +171,7 @@ export function ExtensionPermissionPanel({
                   value={v}
                   disabled={v !== 'none' && (!nodeId || item.file.state !== 'verified')}
                 >
-                  {t('extension.permission.' + v)}
+                  {option(v)}
                 </option>
               ))}
             </select>
@@ -147,10 +187,9 @@ export function ExtensionPermissionPanel({
               <br />
               Node · <code>{original?.nodeId ?? nodeId}</code>
               <br />
-              SHA-256 · <code>{original?.digest ?? item.artifact.digest}</code>
-              {pending && pending !== 'damaged' && (
-                <> · {t('extension.permission.' + pending.level)}</>
-              )}
+              {!isExtension && <>{t('business.industry.resourceVersion')} · </>}SHA-256 ·{' '}
+              <code>{original?.digest ?? item.artifact.digest}</code>
+              {pending && pending !== 'damaged' && <> · {option(pending.level)}</>}
             </p>
           )}
           <div className={css.buttons}>
@@ -166,7 +205,11 @@ export function ExtensionPermissionPanel({
                 }
                 onClick={() => void handle('save')}
               >
-                {t('extension.permission.save')}
+                {t(
+                  isExtension
+                    ? 'extension.permission.save'
+                    : 'market.catalog.connector.confirmProgramPermission',
+                )}
               </button>
             ) : (
               <>
@@ -199,8 +242,7 @@ export function ExtensionPermissionPanel({
           </div>
           {reviewed && (
             <p role="status">
-              {t('program.receiptFound')} · {t('extension.permission.' + reviewed.level)} ·{' '}
-              {reviewed.revision}
+              {t('program.receiptFound')} · {status(reviewed.level)} · {reviewed.revision}
             </p>
           )}
           {(error || storageError || pending === 'damaged') && (

@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { resourceRef, type ResourceRef } from './definitions.ts'
 import { packageName } from './package-identity.ts'
+import type { EnvironmentProgramPermission } from './environment-program-permission.ts'
+export {
+  environmentProgramPermissionRequest as extensionPermissionRequest,
+  type EnvironmentProgramPermission as ExtensionPermission,
+  type EnvironmentProgramPermissionRequest as ExtensionPermissionRequest,
+} from './environment-program-permission.ts'
 
 export const extensionArtifactMaxBytes = 20 * 1024 * 1024
 
@@ -47,20 +53,6 @@ export interface ExtensionHostObservation {
   onChange(listener: () => void, until: AbortSignal): void
 }
 
-const extensionPermissionLevel = z.enum(['none', 'prepare', 'run'])
-export const extensionPermissionRequest = z.strictObject({
-  requestId: z.uuid(),
-  versionId: z.uuid(),
-  digest: z.string().regex(/^[a-f0-9]{64}$/),
-  environmentId: z.uuid(),
-  nodeId: z.uuid(),
-  previousRevision: z.number().int().nonnegative().max(2147483646),
-  level: extensionPermissionLevel,
-})
-export type ExtensionPermissionRequest = z.infer<typeof extensionPermissionRequest>
-export type ExtensionPermission = Omit<ExtensionPermissionRequest, 'previousRevision'> & {
-  revision: number
-}
 export interface TeamExtension {
   id: string
   team: { id: string; name: string }
@@ -76,7 +68,7 @@ export interface TeamExtension {
 
 export interface TeamExtensionDetail extends TeamExtension {
   versionId: string
-  permission: ExtensionPermission | null
+  permission: EnvironmentProgramPermission | null
   file: { state: 'required' | 'verified' | 'damaged'; bytes: number | null }
   description: string
   preparedFrom: { origin: 'file' | 'official'; source: string; key: string; version: string }

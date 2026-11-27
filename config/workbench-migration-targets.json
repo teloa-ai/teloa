@@ -325,7 +325,7 @@
     "applications/McpConnectionSettings.tsx",
     "applications/McpConnectionView.tsx",
     "applications/ApplicationProgramNotice.tsx",
-    "applications/ApplicationLockFile.tsx",
+    "applications/ApplicationProgramPreparation.tsx",
     "skills/AtomicSkillImport.tsx",
     "skills/LocalSkillDetails.tsx",
     "skills/LocalSkillAdoption.tsx"

@@ -26,6 +26,11 @@ export type Adopted = {
 }
 export { templateSkills, skillStep } from './task-skills.ts'
 export { bindSkillDirectory } from './skill-directories.ts'
+export {
+  currentProgramPermission,
+  mountProgramPermissionRoutes,
+  type ProgramPermissionSubject,
+} from './program-permissions.ts'
 export type DependencyGap = { required: boolean; resource: ResourceRef; neededBy: ResourceRef }
 export type ResourcePlan = {
   chosen: ResourceVersion[]

@@ -2,7 +2,7 @@ import { Package } from 'lucide-react'
 import { ResourceFileUpload } from '../files/ResourceFileUpload.tsx'
 import { extensionArtifactMaxBytes, type TeamExtensionDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
-import { ExtensionPermissionPanel } from './ExtensionPermissionPanel.tsx'
+import { ProgramPermissionPanel } from '../programs/ProgramPermissionPanel.tsx'
 import css from './TeamCapabilitiesPage.module.css'
 import list from './RealSkillInstallations.module.css'
 
@@ -121,7 +121,8 @@ export function RuntimeExtensionDetail({
         edit={!manage}
         reload={reload}
       />
-      <ExtensionPermissionPanel
+      <ProgramPermissionPanel
+        kind="extension"
         key={session + ':' + item.team.id + ':' + item.id}
         item={item}
         session={session}

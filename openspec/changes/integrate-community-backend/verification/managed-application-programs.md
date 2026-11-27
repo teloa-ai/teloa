@@ -17,3 +17,11 @@
 未登录读取返回 HTTP 401，指定员工身份返回 403，借用另一个团队的资源号返回 404，替换声明摘要返回 409。错误文件和摘要正确但缺少必需依赖的文件均被拒绝。协议检查另覆盖嵌套及提升安装、可缺省的依赖和 peer、包外路径，以及带凭据的下载地址。[离线核验](../../../../packages/teloa/protocol/src/node/application-lock.ts)
 
 串行运行 `tests/community/` 下的 `application-dependency-lock.test.mjs`、`managed-application-programs.test.mjs`、`team-extensions.test.mjs`，6/6 通过，耗时 1 分 34 秒。扩展设置和应用详情共用的文件选择、上传和修复也在这组验收中覆盖。
+
+## 环境中的程序许可与原回执
+
+2026-11-26，两个独立登录的 Firefox 分别以 1366 和 390 像素宽打开同一团队的 CLI 应用。桌面确认运行许可后丢失 HTTP 答复，窄屏读到许可并撤销。桌面重新载入后，取回原来的授予回执（第 1 次决定）和现行的撤销状态（第 2 次决定）。重新提交原请求也返回这两份记录。[浏览器与接口用例](../../../../tests/community/application-program-permissions.test.mjs)
+
+另一个团队和同团队的 stdio MCP 应用各自从未授权开始。原件未核验、用锁文件摘要代替完整定义摘要、更换资源版本或借用另一团队的环境与 Node，均返回 HTTP 409。为该 MCP 单独授权，再撤销配对、换一个 Node，新节点的许可为空，原回执仍可读。团队准备页仍逐项列出缺少的程序。此处没有运行第三方程序。
+
+应用、扩展许可及锁文件三份测试串行 5/5 通过，耗时 54.8 秒。在保存许可的事务中同时锁定现行团队环境与配对后，应用和扩展两份测试再通过 3/3，用时 47.7 秒。[共用的许可记录](../../../../packages/teloa/platform/src/domains/resources/program-permissions.ts) · [扩展原行为](../../../../tests/community/extension-permissions.test.mjs)

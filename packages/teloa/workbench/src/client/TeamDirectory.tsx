@@ -6,7 +6,7 @@ import { EmployeeLifecyclePanel } from './employees/EmployeeLifecyclePanel.tsx'
 import { EmployeeProfilePanel } from './employees/EmployeeProfilePanel.tsx'
 import { EmployeeProgramGrants } from './employees/EmployeeProgramGrants.tsx'
 import { ApplicationProgramNotice } from './applications/ApplicationProgramNotice.tsx'
-import { ApplicationLockFile } from './applications/ApplicationLockFile.tsx'
+import { ApplicationProgramPreparation } from './applications/ApplicationProgramPreparation.tsx'
 import { projectLink } from './projects/route.ts'
 import { TeamPinButton } from './team-directory/PinnedTeamPages.tsx'
 import { BusinessTeamOrganization } from './team-directory/BusinessTeamOrganization.tsx'
@@ -374,11 +374,14 @@ export default function TeamDirectory({
                         program={selectedResource.resource.definition.program}
                       />
                       {!team.isExample && (
-                        <ApplicationLockFile
+                        <ApplicationProgramPreparation
                           key={selectedResource.versionId + ':' + r.id}
                           team={team.id}
+                          teamName={team.name}
+                          session={owner.sessionId}
                           resource={r.id}
                           version={selectedResource.versionId}
+                          definitionDigest={selectedResource.digest}
                           program={selectedResource.resource.definition.program}
                           revision={revision}
                           refresh={refresh}

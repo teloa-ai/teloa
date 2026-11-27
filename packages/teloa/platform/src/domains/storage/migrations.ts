@@ -1128,6 +1128,8 @@ const migrations = [
   `ALTER TABLE team_application_oauth ADD COLUMN login_hint text
      CHECK (login_hint IS NULL OR (state='login-required' AND login_hint='oauth_short_token_required'));`,
   `ALTER TABLE work_turns ADD COLUMN public_settings jsonb;`,
+  `ALTER TABLE team_extension_permissions RENAME TO team_environment_program_permissions;
+   ALTER TABLE team_environment_program_permissions RENAME COLUMN artifact_digest TO digest;`,
 ]
 
 export const businessSchemaVersion = migrations.length

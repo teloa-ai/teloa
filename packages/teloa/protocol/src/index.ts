@@ -181,6 +181,13 @@ export {
 } from './teams/bindings.ts'
 export { applicationReady } from './teams/workbench.ts'
 export {
+  applicationProgramPermissionRequest,
+  environmentProgramPermissionRequest,
+  type ApplicationProgramPermissionDetail,
+  type EnvironmentProgramPermission,
+  type EnvironmentProgramPermissionRequest,
+} from './teams/environment-program-permission.ts'
+export {
   applicationLockMaxBytes,
   type ManagedApplicationProgram,
   type ApplicationLockReview,

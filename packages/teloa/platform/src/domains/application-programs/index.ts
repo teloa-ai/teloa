@@ -6,11 +6,17 @@ import type { PoolClient } from 'pg'
 import {
   applicationLockMaxBytes,
   type ApplicationLockReview,
+  type ApplicationProgramPermissionDetail,
   type ManagedApplicationProgram,
 } from '@teloa/protocol'
-import { contentDigest, inspectApplicationLock, type FileRef } from '@teloa/protocol/node'
+import { contentDigest, inspectApplicationLock } from '@teloa/protocol/node'
 import { publishResourceArtifact, readBinaryUpload } from '../files/index.ts'
 import { HttpError } from '../http/index.ts'
+import {
+  currentProgramPermission,
+  mountProgramPermissionRoutes,
+  type ProgramPermissionSubject,
+} from '../resources/index.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 
 type Target = {
@@ -20,22 +26,36 @@ type Target = {
   version: string
   digest: string
 }
-type Declaration = { program: ManagedApplicationProgram; version: string; file: FileRef | null }
+type Declaration = ProgramPermissionSubject & { program: ManagedApplicationProgram }
 
-async function declaration(client: PoolClient, target: Target, lock = false): Promise<Declaration> {
-  await requireFormalTeam(client, target.owner, target.team)
+async function installedProgram(
+  client: PoolClient,
+  owner: TeamScope,
+  team: string,
+  resource: string,
+  lock = false,
+) {
+  await requireFormalTeam(client, owner, team)
   const { rows } = await client.query<Declaration>(
-    `SELECT v.id AS version,v.definition#>'{definition,program}' AS program,
+    `SELECT v.id AS "versionId",v.digest,v.definition#>'{definition,program}' AS program,
+       r.team_id AS "teamId",r.id AS "resourceId",e.environment_id AS "environmentId",n.node_id AS "nodeId",
        CASE WHEN a.verified_at IS NOT NULL THEN jsonb_build_object('id',a.id,'bytes',a.bytes,'digest',a.digest) END AS file
      FROM team_resources r JOIN team_versions v ON v.id=r.version_id
      LEFT JOIN team_resource_artifacts a ON a.resource_id=r.id AND a.version_id=v.id
+     LEFT JOIN team_environments e ON e.team_id=r.team_id
+     LEFT JOIN node_bindings n ON n.environment_id=e.environment_id AND n.team_id=r.team_id AND n.workspace_id=$3 AND n.owner_id=$4 AND n.revoked_at IS NULL
      WHERE r.team_id=$1 AND r.id::text=$2 AND r.kind='application' AND v.definition#>'{definition,program}' IS NOT NULL` +
       (lock ? ' FOR NO KEY UPDATE OF r' : ''),
-    [target.team, target.resource],
+    [team, resource, owner.workspace.id, owner.userId],
   )
   const row = rows[0]
   if (!row) throw new HttpError(404, 'managed_application_missing')
-  if (row.version !== target.version || row.program.dependencyLock.sha256 !== target.digest)
+  return row
+}
+
+async function declaration(client: PoolClient, target: Target, lock = false) {
+  const row = await installedProgram(client, target.owner, target.team, target.resource, lock)
+  if (row.versionId !== target.version || row.program.dependencyLock.sha256 !== target.digest)
     throw new HttpError(409, 'application_program_changed')
   return row
 }
@@ -77,13 +97,38 @@ export const applicationProgramsPlugin = {
   inject: ['http', 'identity', 'database', 'files'],
   apply(ctx: Context) {
     const path = '/api/teams/:team/applications/:resource/versions/:version/locks/:digest'
+    const permissions = '/api/teams/:team/applications/:id/permissions'
+    async function requireOwner(request: IncomingMessage, url: URL) {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'workspace_owner_required')
+      return owner
+    }
+    mountProgramPermissionRoutes(ctx, {
+      kind: 'application_program',
+      path: permissions,
+      owner: requireOwner,
+      subject: installedProgram,
+    })
+    ctx.http.route(ctx, 'GET', permissions, async ({ request, url, params }) => {
+      const owner = await requireOwner(request, url)
+      return ctx.database.transaction(async (c) => {
+        const row = await installedProgram(c, owner, params.team!, params.id!)
+        const { versionId, digest, environmentId, nodeId } = row
+        return {
+          versionId,
+          digest,
+          environmentId,
+          nodeId,
+          current: await currentProgramPermission(c, owner, row),
+        } satisfies ApplicationProgramPermissionDetail
+      })
+    })
     async function target(
       request: IncomingMessage,
       url: URL,
       params: Record<string, string>,
     ): Promise<Target> {
-      const owner = await ctx.identity.require(request)
-      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'workspace_owner_required')
+      const owner = await requireOwner(request, url)
       return {
         owner,
         team: params.team!,
@@ -103,7 +148,7 @@ export const applicationProgramsPlugin = {
       const inspection = inspect(bytes, row.program)
       await publishResourceArtifact(
         ctx,
-        { resourceId: selected.resource, versionId: row.version, digest: selected.digest },
+        { resourceId: selected.resource, versionId: row.versionId, digest: selected.digest },
         bytes,
         'application_lock_digest_mismatch',
         async (c) => {
