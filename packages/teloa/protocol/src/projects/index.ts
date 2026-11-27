@@ -83,6 +83,7 @@ export interface ProjectMember extends GroupParticipant {
   isTeamCoordinator?: true
   status: 'active' | 'paused' | 'retired'
   teamArchived: boolean
+  canReceiveWork: boolean
 }
 export interface ProjectSummary {
   id: string

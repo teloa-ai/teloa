@@ -70,6 +70,10 @@ export function ProjectForm({
     revision,
     true,
   )
+  const candidates = people.data?.employees ?? []
+  const candidateIds = new Set(candidates.map((m) => m.id))
+  const retained = (latest.data ?? initial)?.members.filter((m) => !candidateIds.has(m.id)) ?? []
+  const members = people.data ? [...candidates, ...retained] : []
   const feedback = useRequiredFieldFeedback({
     title: { label: t('project.name'), value: fields.title, ref: input },
     goal: {
@@ -198,7 +202,7 @@ export function ProjectForm({
           </details>
           <fieldset disabled={busy}>
             <legend>{t('collaboration.form.selectMembers')}</legend>
-            {people.data?.employees.map((m) => (
+            {members.map((m) => (
               <label className={css.check} key={m.id}>
                 <input
                   type="checkbox"
@@ -216,6 +220,9 @@ export function ProjectForm({
                   }
                 />
                 {m.teamName} · {m.name}
+                {!candidateIds.has(m.id) &&
+                  ' · ' +
+                    t(m.status === 'retired' ? 'role.state.retired' : 'roleLifecycle.retiring')}
               </label>
             ))}
             {people.error && <p role="alert">{people.error}</p>}
@@ -228,11 +235,8 @@ export function ProjectForm({
               onChange={(e) => setFields({ ...fields, leaderId: e.target.value || null })}
             >
               <option value="">{t('project.staffing.auto')}</option>
-              {people.data?.employees
-                .filter(
-                  (m) =>
-                    m.status === 'active' && !m.teamArchived && fields.employeeIds.includes(m.id),
-                )
+              {candidates
+                .filter((m) => m.canReceiveWork && fields.employeeIds.includes(m.id))
                 .map((m) => (
                   <option value={m.id} key={m.id}>
                     {m.teamName} · {m.name}
@@ -245,7 +249,7 @@ export function ProjectForm({
               key={conflict.revision}
               latest={conflict}
               draft={draft}
-              people={people.data?.employees ?? []}
+              people={members}
               resume={update}
             />
           )}

@@ -29,9 +29,7 @@ const emptyDraft = (): Draft => ({
 })
 
 function eligibleMembers(project: ProjectDetail, team: string) {
-  return project.members.filter(
-    (m) => m.status === 'active' && !m.teamArchived && (!team || m.teamId === team),
-  )
+  return project.members.filter((m) => m.canReceiveWork && (!team || m.teamId === team))
 }
 
 function preferredRecipient(project: ProjectDetail, team: string) {

@@ -17,14 +17,16 @@ import {
   recordChange,
 } from './store.ts'
 
-async function roster(client: PoolClient, owner: TeamScope, fields: ProjectFields) {
-  const members = await candidates(client, owner, fields.employeeIds)
+async function roster(
+  client: PoolClient,
+  owner: TeamScope,
+  fields: ProjectFields,
+  existingProject?: string,
+) {
+  const members = await candidates(client, owner, fields.employeeIds, existingProject)
   if (members.length !== fields.employeeIds.length)
     throw new HttpError(404, 'project_employee_not_found')
-  if (
-    fields.leaderId &&
-    !members.some((e) => e.id === fields.leaderId && e.status === 'active' && !e.teamArchived)
-  )
+  if (fields.leaderId && !members.some((e) => e.id === fields.leaderId && e.canReceiveWork))
     throw new HttpError(422, 'project_leader_inactive')
   return members
 }
@@ -33,7 +35,7 @@ function leadership(fields: ProjectFields, members: ProjectMember[], previous?: 
   if (previous?.leaderId && fields.employeeIds.includes(previous.leaderId))
     return { leader: previous.leaderId, needed: false }
   if (previous?.needsLeader || previous?.leaderId) return { leader: null, needed: true }
-  const active = members.filter((e) => e.status === 'active' && !e.teamArchived)
+  const active = members.filter((e) => e.canReceiveWork)
   if (active.length > 1) throw new HttpError(422, 'project_leader_required')
   return { leader: active[0]?.id ?? null, needed: false }
 }
@@ -91,7 +93,7 @@ export function editProject(
     { id, expectedRevision: input.expectedRevision, change: input.change },
     async () => {
       const change = input.change,
-        members = change.kind === 'settings' ? await roster(client, owner, change.fields) : []
+        members = change.kind === 'settings' ? await roster(client, owner, change.fields, id) : []
       const previous = await projectRecord(client, owner, id, true)
       if (previous.revision !== input.expectedRevision) throw new HttpError(409, 'project_changed')
       const revision = previous.revision + 1

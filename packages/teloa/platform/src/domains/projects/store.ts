@@ -15,12 +15,13 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import { projectTaskProgress } from '../work-directory/index.ts'
 
 export const projectColumns = `p.id,p.title,p.goal,p.scope,p.acceptance,p.due_date::text AS "dueDate",p.state,p.leader_id AS "leaderId",p.needs_leader AS "needsLeader",p.revision,p.created_at AS "createdAt",p.updated_at AS "updatedAt"`
-const memberColumns =
-  'e.id,e.name,e.status,t.id AS "teamId",t.name AS "teamName",(t.archived_at IS NOT NULL) AS "teamArchived"'
+const memberColumns = `e.id,e.name,e.status,t.id AS "teamId",t.name AS "teamName",(t.archived_at IS NOT NULL) AS "teamArchived",
+  (e.status='active' AND e.retirement_request IS NULL AND t.archived_at IS NULL) AS "canReceiveWork"`
 export async function candidates(
   client: PoolClient,
   owner: TeamScope,
   ids?: string[],
+  existingProject?: string,
 ): Promise<ProjectMember[]> {
   // Keep status and membership changes ordered. Employee suspension locks the same row before notifying projects.
   return (
@@ -28,9 +29,12 @@ export async function candidates(
       'SELECT ' +
         memberColumns +
         ` FROM team_employees e JOIN visible_teams t ON t.id=e.team_id JOIN workspaces w ON w.id=t.workspace_id
-    WHERE w.id=$1 AND w.owner_id=$2 AND NOT t.is_example AND e.status<>'retired' AND e.retirement_request IS NULL AND ($3::uuid[] IS NULL OR e.id=ANY($3)) ORDER BY e.id` +
+    WHERE w.id=$1 AND w.owner_id=$2 AND NOT t.is_example AND ($3::uuid[] IS NULL OR e.id=ANY($3))
+      AND ((e.status<>'retired' AND e.retirement_request IS NULL) OR EXISTS (
+        SELECT 1 FROM project_members m WHERE m.project_id::text=$4 AND m.employee_id=e.id))
+    ORDER BY e.id` +
         (ids ? ' FOR SHARE OF t,e' : ''),
-      [owner.workspace.id, owner.userId, ids ?? null],
+      [owner.workspace.id, owner.userId, ids ?? null, existingProject ?? null],
     )
   ).rows
 }
