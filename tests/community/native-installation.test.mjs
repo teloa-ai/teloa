@@ -19,10 +19,12 @@ import { readRelease, verifyRelease } from './release-versions.mjs'
 
 const run = promisify(execFile)
 const docker = async (args) => (await run('docker', args)).stdout.trim()
+// A fresh installation builds its first team image under the launcher's 20-minute build timeout.
+const firstImageBuild = process.env.TELOA_NODE_IMAGE ? 0 : 20 * 60_000
 
 test(
   'native pnpm starts the host assistant, restores paired teams and retains its original database and Node identity',
-  { timeout: 300000 },
+  { timeout: 5 * 60_000 + firstImageBuild },
   async (t) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'teloa-native-test-')))
     const state = join(root, "owner's state"),
@@ -319,7 +321,9 @@ test(
       await docker(['volume', 'ls', '-q', '--filter', 'label=ai.teloa.team=' + example.teamId]),
       '',
     )
+    const preparing = Date.now()
     const environments = await Promise.all(teams.map(teamEnv))
+    t.diagnostic(`Prepared both team environments in ${Date.now() - preparing} ms`)
     assert.equal(new Set(environments.map((e) => e.environmentId)).size, 2)
     const online = await until(
       allNodes,

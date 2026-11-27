@@ -14,6 +14,18 @@
 
 从测试检出执行 `node tests/community/run-suite.mjs --installers --release-dir <解压目录>`。首次运行，本机 pnpm 的助手和团队重启用例通过。Compose 配对了真实宿主机，打开文件目录后，Firefox 在 15 秒内未找到预期的终端输出行，结果为 1/2。对同一归档单独复验 Compose 并观察终端帧，两个键盘写入都有回执，PTY 和页面均出现预期文字。随后用原命令和原断言再次从空状态运行，两项全部通过，耗时 190.1 秒。首次超时的原因尚未确定。[原生安装](../../../../tests/community/native-installation.test.mjs) · [Compose 配对与宿主终端](../../../../tests/community/personal-node-compose.test.mjs)
 
+## `50256ed0` 的本机安装与受管程序
+
+从签署提交 `50256ed0` 运行 `pnpm community:pack`，归档 SHA-256 为 `eb4b4ff7198321ebc2185d8eb4c26aba751fb6dafe30fe86f6f8b58bbd0fdfc8`。解压后按清单核对源码提交，在仅含九个新包的目录执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build:community-native`。
+
+首次执行安装验收时没有预供发行镜像。Compose 配对用例通过，`pnpm` 安装用例达到五分钟时限并取消。随后在解压目录为同一提交构建平台、Node 和 Worker 镜像，向两种安装显式提供该组合，再运行 `run-suite.mjs --installers --release-dir`。两项均通过，用时 2 分 51 秒。两个安装报告的 PostgreSQL 版本均为 16.15，业务库修订均为 129，Temporal Server 均为 1.32.2。`compare-release-modes.mjs` 核对了各组件、Worker 程序和工作台资产。断网空安装的示例含 3 条记录，三张卡依次显示 1、1、0。另建的正式团队有 0 条记录、0 个绑定，浏览器向外部发送了 0 个请求。[双启动验收](../../../../tests/community/run-suite.mjs) · [组合比对](../../../../tests/community/compare-release-modes.mjs) · [断网开箱](../../../../tests/community/example/release.mjs)
+
+另外将两份执行器测试和合成库存样品放入独立的测试目录，包路径指向该归档的构建输出。实际 Docker 容器中的 CLI 调用、stdio MCP 会话、撤权与到期等 6 项通过，用时 80 秒。此次数据来自本机隔离安装，独立 CI 复验仍在 R09.4。[CLI 测试](../../../../tests/community/executor/application-cli.test.mjs) · [MCP 测试](../../../../tests/community/executor/application-mcp-session.test.mjs)
+
+随后从新的 `pnpm` 安装复验未指定团队镜像的路径。验收原本将首次构建镜像和所有应用操作都计入五分钟；镜像构建命令自身允许二十分钟。现有预置镜像时仍按五分钟验收，需要构建时另外留出该命令的时间。本次保留 Docker 构建缓存，两个团队环境共准备了 11.4 秒，包含重启和身份核对的用例在 2 分 46 秒内通过。[本机首次准备用例](../../../../tests/community/native-installation.test.mjs) · [构建与选定镜像](../../../../deploy/community/native-team-image.mjs)
+
+同一组发行镜像另做了一次冷备份和还原。11 个卷恢复后，原生会话、团队环境、第 1 版已验收报告和 70,016 字节的已确认正文均可查回。原待批操作被本人拒绝，外部写入为零。丢失回执的操作核对了一次，合成业务系统中仍只有一条记录。还原中途失败的用例已回滚新建卷。[备份和还原用例](../../../../tests/community/recovery/acceptance.mjs)
+
 ## Ubuntu 从同一归档启动
 
 在一台 3 核、4 GiB 的 Ubuntu 26.04.1 LTS arm64 测试虚拟机内解压上述归档，导入从归档构建的三个应用镜像。用包内 Compose 和独立数据卷启动，再用 Firefox 从首次设置开始操作。语音由本地 SenseVoice 识别，固定版 DSH 连接仅在验收容器网络开放的合成模型。[镜像摘要、组件版本及结果](../evidence/source-package-ubuntu.json)
