@@ -22,6 +22,7 @@ import { PROJECT_WORKSPACE_MESSAGE_ROWS } from './project-workspace.js'
 import { ARTIFACT_PANEL_MESSAGE_ROWS } from './artifact-panel.js'
 import { CONVERSATION_DIALOG_MESSAGE_ROWS } from './conversation-dialog.js'
 import { APPROVAL_CARD_MESSAGE_ROWS } from './approval-card.js'
+import { APPROVAL_PROMPT_ROWS } from './approval-prompt.ts'
 import { KNOWLEDGE_DIRECTORY_MESSAGE_ROWS } from './knowledge-directory.js'
 import { KNOWLEDGE_DOCUMENT_MESSAGE_ROWS } from './knowledge-document.js'
 import { EMPLOYEE_KNOWLEDGE_MESSAGE_ROWS } from './employee-knowledge.js'
@@ -2518,6 +2519,7 @@ export const CORE_PAGE_MESSAGE_ROWS: readonly CorePageMessageRow[] = [
     'The draft didn’t move to the new execution location. You’re back in the original conversation with your draft kept.',
   ],
   ...APPROVAL_CARD_MESSAGE_ROWS,
+  ...APPROVAL_PROMPT_ROWS,
   ...KNOWLEDGE_DIRECTORY_MESSAGE_ROWS,
   ...KNOWLEDGE_DOCUMENT_MESSAGE_ROWS,
   ...EMPLOYEE_KNOWLEDGE_MESSAGE_ROWS,

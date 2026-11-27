@@ -1,6 +1,5 @@
 import type { BackgroundRecord } from '@teloa/protocol'
 import { ApprovalPanel } from './ApprovalPanel.tsx'
-import { zh, en } from './locales.ts'
 import { useI18n } from '../../i18n/provider.tsx'
 import { DelegatedApproval } from './DelegatedApproval.tsx'
 
@@ -13,9 +12,7 @@ export function WorkApproval({
   decide: (record: BackgroundRecord, decision: 'approved' | 'rejected') => Promise<void>
   revision?: number
 }) {
-  const { locale } = useI18n(),
-    chinese = locale.startsWith('zh'),
-    words = chinese ? zh : en
+  const { t } = useI18n()
   const parameters = JSON.stringify(record.parameters, null, 2)
   const abbreviated = parameters.length > 4096
   return (
@@ -28,15 +25,15 @@ export function WorkApproval({
           answer: (outcome) => decide(record, outcome === 'allowed-once' ? 'approved' : 'rejected'),
         }}
         reason={record.title}
-        t={(key, fields) => words[key].replace('{toolName}', fields?.toolName ?? '')}
+        t={t}
         detail={
           <div>
             <dl>
-              <dt>{chinese ? '工具和动作' : 'Tool and action'}</dt>
+              <dt>{t('approvalPrompt.toolAction')}</dt>
               <dd>
                 {record.tool.tool} · {record.tool.action}
               </dd>
-              <dt>{chinese ? '目标和账号' : 'Target and account'}</dt>
+              <dt>{t('approvalPrompt.targetAccount')}</dt>
               <dd>
                 {record.source
                   ? [
@@ -48,24 +45,29 @@ export function WorkApproval({
               </dd>
               {record.source && (
                 <>
-                  <dt>{chinese ? '申请人' : 'Requested by'}</dt>
-                  <dd>{record.source.requestedBy.name ?? (chinese ? '本人' : 'Owner')}</dd>
-                  <dt>{chinese ? '来源记录版本' : 'Source record version'}</dt>
+                  <dt>{t('approvalPrompt.requester')}</dt>
+                  <dd>
+                    {record.source.requestedBy.name ??
+                      (record.source.requestedBy.kind === 'owner'
+                        ? t('approvalPrompt.owner')
+                        : record.source.requestedBy.id)}
+                  </dd>
+                  <dt>{t('approvalPrompt.sourceVersion')}</dt>
                   <dd>{record.source.recordVersionId}</dd>
                 </>
               )}
-              <dt>{chinese ? '执行环境' : 'Environment'}</dt>
+              <dt>{t('place.environment')}</dt>
               <dd>{record.environmentId}</dd>
             </dl>
             {abbreviated && (
               <p>
-                {chinese ? '参数预览（已截断）' : 'Parameter preview (truncated)'}
+                {t('approvalPrompt.preview')}
                 <br />
                 {parameters.slice(0, 512)}…
               </p>
             )}
             <details open={!abbreviated}>
-              <summary>{chinese ? '完整参数' : 'Full parameters'}</summary>
+              <summary>{t('approvalPrompt.fullParameters')}</summary>
               <pre>{parameters}</pre>
             </details>
             <small>{'SHA-256 ' + record.digest}</small>

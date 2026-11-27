@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button } from '../primitives/Button.tsx'
 import { StateDot } from '../primitives/StateDot.tsx'
-import type { ApprovalKey } from './locales.ts'
+import type { TeloaTranslate } from '../../i18n/index.ts'
 import css from './ApprovalPanel.module.css'
 
 interface PendingApproval {
@@ -15,7 +15,7 @@ export type ApprovalPresentation = {
   pending: PendingApproval
   reason: string
   detail: ReactNode
-  t: (key: ApprovalKey, fields?: { toolName: string }) => string
+  t: TeloaTranslate
 }
 export function ApprovalPanel({ pending, reason, detail, t }: ApprovalPresentation) {
   const [answered, setAnswered] = useState(false)
@@ -88,17 +88,17 @@ export function ApprovalPanel({ pending, reason, detail, t }: ApprovalPresentati
       <div className={css.card}>
         <div className={css.strip}>
           <StateDot state={answered ? 'ongoing' : 'warning'} />
-          {t('waiting')}
+          {t('approvalPrompt.waiting')}
         </div>
         <div
           className={css.body}
           data-approval-scroll=""
           tabIndex={0}
           role="group"
-          aria-label={t('detail.aria')}
+          aria-label={t('approvalPrompt.details')}
         >
           <div className={css.headline}>
-            {reason ?? t('escalation', { toolName: pending.toolName })}
+            {reason ?? t('approvalPrompt.escalation', { toolName: pending.toolName })}
           </div>
           {detail !== null && <div className={css.command}>{detail}</div>}
         </div>
@@ -111,7 +111,7 @@ export function ApprovalPanel({ pending, reason, detail, t }: ApprovalPresentati
               answer('rejected')
             }}
           >
-            {t('reject')}
+            {t('approvalPrompt.reject')}
           </Button>
           <Button
             variant="primary"
@@ -120,7 +120,7 @@ export function ApprovalPanel({ pending, reason, detail, t }: ApprovalPresentati
               answer('allowed-once')
             }}
           >
-            {t('allowOnce')}
+            {t('approvalPrompt.allowOnce')}
           </Button>
         </div>
       </div>

@@ -77,3 +77,11 @@
 在 390 像素宽的 Firefox 从助手交办列表核对两项工作。已交付的报告号、版号和待验收状态与平台原件相同，展开可读正文；已中断的另一项仍只能核对自己的执行。[助手交办列表](../../../../tests/community/conversation-work-controls.test.mjs)
 
 首次联验三项中两项通过，另一项点击「展开」时被首次显示的同机权限提示挡住。复验从真实提示的摘要收起说明，再用指针操作交办卡。运行 `node --test --test-concurrency=1`，覆盖 `conversation-overview`、`conversation-work-controls`、`attention-report-browser`、`conversation-task-cards`、`record-delivery` 五份社区测试，8/8 通过，用时 168.4 秒，零跳过、零取消。协议和平台构建、工作台类型检查及生产构建也已通过。
+
+## 用浏览器语言核对同一笔批准
+
+2026-11-27，在日语 Firefox 里打开已登录主聊，同一笔待批准调用的读屏分组名实际显示为英文，繁体中文此前也会取到简体按钮。修正了面板的语言选择，沿用原版布局、按钮与键盘操作，通过工作台词表提供十种语言。调用名称、目标、原参数及其 SHA-256 来自同一条平台记录。[原审批控件的接入](../../../../packages/teloa/workbench/src/client/conversation/approval/WorkApproval.tsx)
+
+十个独立的 Firefox 会话分别打开同一笔合成登记，逐一核对了分组名、「允许一次」和「拒绝」。在每个会话用 Enter 展开完整参数，都读到相同的末行与摘要；平台最后只保留原来的一笔待批准操作。与跨标签页审批、代批和发行词表检查联跑，6/6 通过，用时 146 秒。[十种语言的真实页面](../../../../tests/community/approval-languages.test.mjs) · [长参数和提交回执](../../../../tests/community/conversation-task-cards.test.mjs)
+
+更新申请人称谓后重新构建，十种语言、员工代批与词表三项再次通过，用时 96 秒。工作台 TypeScript 检查通过。
