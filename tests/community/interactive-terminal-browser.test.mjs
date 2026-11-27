@@ -142,15 +142,22 @@ test(
           }
         }
       })
-      await context.request.post(f.base + '/api/session/login', {
+      const login = await context.request.post(f.base + '/api/session/login', {
         data: { password: 'synthetic owner' },
       })
+      assert.ok(login.ok())
       const tabs = await Promise.all(
         Array.from({ length: 6 }, async () => {
           const p = await context.newPage()
           p.setDefaultTimeout(12000)
-          await p.goto(f.base + '/#conversation=' + f.conversation.id)
-          await p.locator('[data-conversation-place]').waitFor()
+          const [placement] = await Promise.all([
+            p.waitForResponse(f.base + f.root + '/context', { timeout: 45000 }),
+            p.goto(f.base + '/#conversation=' + f.conversation.id, { waitUntil: 'commit' }),
+          ])
+          assert.ok(placement.ok())
+          assert.equal(placement.request().method(), 'GET')
+          assert.equal((await placement.json()).environmentId, f.personal.id)
+          await p.locator('[data-conversation-place="' + f.conversation.id + '"]').waitFor()
           return p
         }),
       )
