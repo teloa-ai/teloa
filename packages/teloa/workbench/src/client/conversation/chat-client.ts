@@ -563,29 +563,33 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   }
   useEffect(() => {
     let mounted = true
-    const rescope = () => {
-      if (!mounted) return
-      clear()
-      void api<DeploymentSession>('/api/session')
-        .then(async (state) => {
-          if (!mounted) return
+    let attempt = 0
+    async function restoreSelection(recheckSession: boolean) {
+      const reading = ++attempt
+      const current = () => mounted && reading === attempt
+      try {
+        if (recheckSession) {
+          clear()
+          const state = await api<DeploymentSession>('/api/session')
+          if (!current()) return
           if (state.status !== 'signed-in' || state.sessionId !== owner.sessionId) {
             sessionLost()
             return
           }
-          const primary = await api<{ id: string }>('/conversations/assistant', {})
-          if (mounted) {
-            primaryId.current = primary.id
-            select(
-              atHome.current ? primary.id : (conversationIdFromHash() ?? primary.id),
-              !atHome.current,
-            )
-            refreshDirectory((n) => n + 1)
-          }
-        })
-        .catch((reason) => {
-          if (mounted) fail(reason)
-        })
+        }
+        const primary = await api<{ id: string }>('/conversations/assistant', {})
+        if (!current()) return
+        primaryId.current = primary.id
+        const linked = conversationIdFromHash()
+        // Read the current route after the reply. A directory bookmark can have its own search.
+        select(
+          atHome.current ? primary.id : (linked ?? primary.id),
+          !atHome.current && (!location.hash || location.hash === '#assistant' || Boolean(linked)),
+        )
+        refreshDirectory((n) => n + 1)
+      } catch (reason) {
+        if (current()) fail(reason)
+      }
     }
     const shared = observeWorkbench(owner, {
       snapshot: (v) => {
@@ -610,24 +614,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
             })
         }
       },
-      clear: rescope,
+      clear: () => void restoreSelection(true),
     })
     feed.current = shared
-    async function enter() {
-      const fallback = await api<{ id: string }>('/conversations/assistant', {})
-      if (!mounted) return
-      primaryId.current = fallback.id
-      const linked = conversationIdFromHash()
-      // The user may already have opened a record while the primary conversation was loading.
-      select(
-        atHome.current ? fallback.id : (linked ?? fallback.id),
-        !atHome.current && (!location.hash || location.hash === '#assistant' || Boolean(linked)),
-      )
-      refreshDirectory((n) => n + 1)
-    }
-    void enter().catch((reason) => {
-      if (mounted) fail(reason)
-    })
+    void restoreSelection(false)
     const onHash = () => {
       const next = conversationIdFromHash()
       if (next) {

@@ -6,8 +6,71 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 const path = '/api/work/conversations'
+
+test('a renewed event subscription preserves a bookmarked conversation search and its original result', async (t) => {
+  const f = await pairedEnvironments(t, () => 'Sample folder reconciliation note')
+  const item = await f.json('POST', '/conversations', {})
+  const message = await send(f, item.id, 'Find the sample folder')
+  await f.personal.stop()
+  await f.container.stop()
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const browser = await firefox.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  const login = await page.request.post(f.base + '/api/session/login', {
+    data: { password: 'synthetic owner' },
+  })
+  assert.ok(login.ok())
+  const streams = new Set()
+  page.on('response', (reply) => {
+    const url = new URL(reply.url())
+    if (url.pathname === '/workbench/events' && reply.ok())
+      streams.add(url.searchParams.get('subscription'))
+  })
+  const subscribed = page.waitForResponse(
+    (reply) =>
+      reply.url() === f.base + '/workbench/subscriptions' &&
+      reply.request().method() === 'POST' &&
+      reply.request().postDataJSON().conversations.includes(f.conversation.id),
+  )
+  const term = 'reconciliation'
+  const hash = '#conversations?query=' + term
+  await openWorkbenchPage(page, f.base + '/' + hash, 'signed-in')
+  const subscription = await (await subscribed).json()
+  await until(() => streams.has(subscription.subscriptionId), Boolean, 'the original event stream')
+  const row = page.locator('[data-session-id="' + item.id + '"]')
+  await row.getByText(/Sample folder reconciliation note/).waitFor()
+  assert.equal(new URL(page.url()).hash, hash)
+  const resume = f.holdNextResponse('POST', '/conversations/assistant')
+  try {
+    const closed = await page.request.delete(
+      f.base + '/workbench/subscriptions/' + subscription.subscriptionId,
+    )
+    assert.deepEqual(await closed.json(), { released: true })
+    assert.equal(await resume.received, 200)
+    const history = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === f.root + '/messages' && r.ok(),
+    )
+    resume.release()
+    await history
+    assert.equal(new URL(page.url()).hash, hash)
+  } finally {
+    resume.release()
+  }
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  const search = page.getByRole('textbox', { name: '搜索对话目录' })
+  await row.getByText(/Sample folder reconciliation note/).waitFor()
+  assert.equal(await search.inputValue(), term)
+  await row.locator(':scope > button').press('Enter')
+  await page.waitForURL((url) => url.hash === '#conversation=' + item.id + '&message=' + message.id)
+  await page.locator('[data-message-id="' + message.id + '"]').waitFor()
+  assert.equal(f.turns.length, 1, 'restoring the search did not run the Agent again')
+})
+
 async function send(f, target, text) {
   const root = '/conversations/' + target + '/messages'
   const { executionId } = await f.json('POST', root, { requestId: randomUUID(), text })
