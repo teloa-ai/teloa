@@ -49,7 +49,11 @@ export async function pressMouseOn(page, control, revealFrom) {
               event.button === 0 &&
               element.contains(event.target)
             ) {
-              result.bounds = element.getBoundingClientRect().toJSON()
+              result.bounds = {
+                ...element.getBoundingClientRect().toJSON(),
+                clientX: event.clientX,
+                clientY: event.clientY,
+              }
             }
           },
           { capture: true, once: true },

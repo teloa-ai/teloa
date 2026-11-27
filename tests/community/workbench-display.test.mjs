@@ -7,6 +7,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { until } from './compose-project.mjs'
 
 const path = '/api/settings/display'
@@ -89,16 +90,18 @@ test(
         colorScheme: scheme,
         reducedMotion: 'reduce',
       })
-      assert.ok(
-        (
-          await context.request.post(base + '/api/session/login', {
-            data: { password: 'synthetic owner' },
-          })
-        ).ok(),
-      )
+      const login = await context.request.post(base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+      assert.ok(login.ok())
       const page = await context.newPage()
       page.setDefaultTimeout(14000)
-      await page.goto(base + '/#settings?section=general')
+      const session = await openWorkbenchPage(
+        page,
+        base + '/#settings?section=general',
+        'signed-in',
+      )
+      assert.deepEqual(session, await login.json())
       await page.locator('[data-teloa-settings-page="general"] fieldset[aria-label]').waitFor()
       return page
     }

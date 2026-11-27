@@ -116,12 +116,18 @@ test(
       })
     }
     await page.getByRole('button', { name: '暂停后台工作', exact: true }).waitFor()
+    await page.locator('[data-conversation-session="' + conversation.id + '"]').waitFor()
+    await page.locator('header').getByRole('heading', { name: 'Teloa', exact: true }).waitFor()
     const pressed = await pressMouseOn(page, toggle)
     try {
       await changeBackground('pause')
       await page.getByText('后台工作已暂停', { exact: true }).waitFor()
-      const moved = await toggle.boundingBox()
-      assert.ok(moved && moved.x + moved.width < pressed.left + pressed.width / 2)
+      await page.waitForFunction(({ clientX, clientY }) => {
+        const document = globalThis.document
+        const button = document.querySelector('[data-environment-panel-toggle]')
+        const underPointer = document.elementFromPoint(clientX, clientY)
+        return !!button && !!underPointer && !button.contains(underPointer)
+      }, pressed)
     } finally {
       await page.mouse.up()
     }
