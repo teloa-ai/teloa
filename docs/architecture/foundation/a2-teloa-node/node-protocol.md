@@ -93,6 +93,12 @@
 
 平台主动连入时，双方可协商 `listener-mcp-inventory-v1`。本人在团队应用里点「测试连接」，平台把检查号发给配对的 Node。Node 通过该连接领取加密的应用地址及发现账号配置，只向团队绑定的服务读取工具清单。它在控制连接上提交检查号、大小、摘要和签名。平台从原 Node 分块读取清单，再核对本次检查、当前团队绑定、完整摘要和工具定义。平台确认收妥、原连接断开或检查到期时，Node 释放临时文件。未取全的清单保留上次完整结果。[两种连接方向的清单验收](../../../../openspec/changes/integrate-community-backend/verification/remote-mcp-inventory.md#仅平台能连接团队-node-时首次核对)
 
+### 通过监听团队 Node 回查历史数据源
+
+双方协商 `listener-source-collection-v1` 后，平台把本次读取的编号和短期许可发给团队 Node。Node 在原连接提交临时公钥，平台核对来源、采集账号和上次提交的游标，把读取参数加密送到配对地址。Node 用只读连接器访问来源，仅交付团队定义选中的字段。[数据源与同步进度](../../modules/c8-business-data/sources-and-sync.md)
+
+Node 在控制连接提交结果的编号、长度、摘要和签名。平台从同一 Node 分块读取，中途一次传输失败时从首个未收齐的分块继续。提交前再核对配对和原游标，业务记录、批次回执与新游标在同一数据库事务生效。手动同步和周期采集共用这条路径。[两种连接方向的回查验收](../../../../openspec/changes/integrate-community-backend/verification/listening-source-collection.md)
+
 ## 控制消息大小与文件交付（NODE-D15）
 
 首版每条 Teloa JSON 控制消息上限为 **64 KiB（65,536 字节）**，包括消息头字段和载荷。平台和 Node 无论作客户端还是服务端，从第一条消息起都显式设置 `ws` 的 `maxPayload`，发送前按序列化后的 UTF-8 字节数检查。接收端限制整条消息，涵盖分帧重组和启用压缩时的解压结果。超限用关闭码 `1009` 拒绝，保留上次已确认的执行序号。重新连接后按原执行核对。[ws 8.21.3 文档](https://raw.githubusercontent.com/websockets/ws/8.21.3/doc/ws.md) · [WebSocket 关闭码](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4.1)

@@ -76,6 +76,8 @@ Firefox 在首次打开市场时通过「全部」查到原目录看板，打开
 
 `pnpm test:node-protocol` 的五个离线用例在独立安装中运行。采集用例验证了错误配对签名、过期租约、重复分块、错误摘要、未传完即提交、断线重新读取、多块真实结果、平台保管的凭据及环境自管的凭据。变量缺失时源端未收到请求。撤销配对后拒绝再次采集，节点采集不会调用模型。[用例](../../../tests/community/node-collection.test.mjs) · [使用说明](../../../docs/teams/history-feed.md#只有团队-node-能访问来源时)
 
+把已配对的同一团队 Node 切换为平台主动连入后，另行核对了手动及周期读取、分块断点和收取期间撤权。[监听团队 Node 回查历史](verification/listening-source-collection.md)
+
 ## R03 后台周期采集 · 2026-11-22
 
 Firefox 在 Worker 已停机时为来源设置 3 秒周期。关闭浏览器后启动 Worker，真实 Temporal Schedule 触发一次短流程，团队 Node 从上次游标读取，业务库保存新游标和原批次回执。随后停掉 Node，确认有自动读取在等待，从工作台暂停，再启动 Node 并重启 Worker。超过两个周期，源端新增读取为 0，整个过程新增业务任务为 0。[实际结果](evidence/source-schedule.json) · [联验步骤](../../../tests/community/collection/schedule.mjs)

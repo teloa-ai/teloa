@@ -5,6 +5,7 @@ import { personalEnrollmentRoutes } from './personal-enrollment.ts'
 import { SkillAuthorityChannel } from './skill-authority-channel.ts'
 import { LocalMcpCatalogChecks } from './local-mcp-catalogs.ts'
 import { ListeningMcpInventories, type SaveInventory } from './listening-mcp-inventories.ts'
+import { ListeningCollections, type SaveCollectionPage } from './listening-collections.ts'
 import { ownedSkillHostPin } from './skill-host-registration.ts'
 import {
   chatCapability,
@@ -37,6 +38,7 @@ import {
   modelAttemptsCapability,
   executionTeamCapability,
   collectionCapability,
+  listenerCollectionCapability,
   mcpDiscoveryCapability,
   listenerMcpInventoryCapability,
   mcpActionCapability,
@@ -95,6 +97,7 @@ import {
   type SignedInputReader,
   type InputResource,
   type OperationInput,
+  type CollectionInputReader,
   type DialogueMaterialReader,
 } from './private-inputs.ts'
 import { WorkingFileReads } from './working-files.ts'
@@ -182,6 +185,7 @@ export class NodeGateway {
   private readonly privateInputs: PrivateInputDeliveries
   private readonly reverseParts: PairedFileParts
   private readonly listeningInventories: ListeningMcpInventories
+  private readonly listeningCollections: ListeningCollections
   private readonly files: FileStore
   private readonly toolsEnabled = new WeakSet<WebSocket>()
   private readonly componentReports = new WeakMap<WebSocket, string | null>()
@@ -251,6 +255,7 @@ export class NodeGateway {
     this.files = ctx.files
     this.reverseParts = new PairedFileParts(this.files, key)
     this.listeningInventories = new ListeningMcpInventories(key)
+    this.listeningCollections = new ListeningCollections(key)
     const sendReceipt = (id: string, receipt: Extract<ControlFrame, { type: 'fileReceipt' }>) =>
       this.socketFor(id)?.send(encodeControl(receipt))
     this.files.receipts.on('verified', sendReceipt)
@@ -284,6 +289,10 @@ export class NodeGateway {
   registerInventoryCheck(ctx: Context, read: SignedInputReader, save: SaveInventory) {
     this.privateInputs.registerReader(ctx, 'mcp-inventory', read)
     this.listeningInventories.register(ctx, save)
+  }
+  registerCollection(ctx: Context, read: CollectionInputReader, save: SaveCollectionPage) {
+    this.privateInputs.registerCollection(ctx, read)
+    this.listeningCollections.register(ctx, save)
   }
   registerEmployeeDialogue(
     ctx: Context,
@@ -424,7 +433,8 @@ export class NodeGateway {
   }
   collect(nodeId: string, frame: CollectionNotice) {
     const socket = this.socketFor(nodeId)
-    if (socket && this.collectors.has(socket)) socket.send(encodeControl(frame))
+    if (socket && this.collectors.has(socket) && !this.listeningCollections.dispatch(socket, frame))
+      socket.send(encodeControl(frame))
   }
   supportsMcpDiscovery(id: string) {
     const socket = this.socketFor(id)
@@ -502,6 +512,7 @@ export class NodeGateway {
     this.privateInputs.detach(socket)
     this.localMcpCatalogs.detach(socket)
     this.listeningInventories.detach(socket)
+    this.listeningCollections.detach(socket)
   }
   private async accept(socket: WebSocket, expected?: { nodeId: string; origin: URL }) {
     const deadline = setTimeout(() => socket.close(1008, 'pairing_timeout'), 10_000).unref()
@@ -548,6 +559,13 @@ export class NodeGateway {
         this.privateInputs.offers('employee-dialogue') &&
         hello.capabilities.includes(listenerEmployeeDialogueCapability) &&
         !hello.capabilities.includes(employeeDialogueCapability),
+      )
+      const listenerCollection = Boolean(
+        expected &&
+        pairing.binding.teamId &&
+        this.privateInputs.offersCollection &&
+        hello.capabilities.includes(listenerCollectionCapability) &&
+        !hello.capabilities.includes(collectionCapability),
       )
       const negotiated = {
         binding: pairing.binding,
@@ -598,6 +616,7 @@ export class NodeGateway {
             ? [employeeDialogueCapability]
             : []),
           ...(listenerDialogue ? [listenerEmployeeDialogueCapability] : []),
+          ...(listenerCollection ? [listenerCollectionCapability] : []),
           ...(hello.capabilities.includes(questionCapability)
             ? [
                 questionCapability,
@@ -752,9 +771,14 @@ export class NodeGateway {
           listenerWork ||
           listenerApplication ||
           listenerInventory ||
+          listenerCollection ||
           listenerDialogue)
       ) {
         const allowed: InputResource[] = []
+        if (listenerCollection) {
+          allowed.push('source-collection')
+          this.listeningCollections.enable(socket, pairing, expected.origin)
+        }
         if (listenerInventory) {
           allowed.push('mcp-inventory')
           this.listeningInventories.enable(socket, pairing, expected.origin)
@@ -828,7 +852,8 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(handoffMaterialCapability))
         this.materialRequests.add(socket)
       if (negotiated.capabilities.includes(evidenceWaitCapability)) this.evidenceWait.add(socket)
-      if (negotiated.capabilities.includes(collectionCapability)) this.collectors.add(socket)
+      if (listenerCollection || negotiated.capabilities.includes(collectionCapability))
+        this.collectors.add(socket)
       if (listenerInventory || negotiated.capabilities.includes(mcpDiscoveryCapability))
         this.mcpDiscoverers.add(socket)
       if (negotiated.capabilities.includes(mcpActionCapability)) this.mcpActions.add(socket)
@@ -934,9 +959,15 @@ export class NodeGateway {
       void this.listeningInventories.receive(socket, frame).catch(() => {})
       return
     }
+    if (frame.type === 'collectionResultReady') {
+      void this.listeningCollections.receive(socket, frame).catch(() => {})
+      return
+    }
     if (
-      frame.type === 'mcpCheckInputRequest' &&
-      !this.listeningInventories.expects(socket, frame.checkId)
+      (frame.type === 'mcpCheckInputRequest' &&
+        !this.listeningInventories.expects(socket, frame.checkId)) ||
+      (frame.type === 'collectionInputRequest' &&
+        !this.listeningCollections.expects(socket, frame.jobId, frame.token))
     ) {
       socket.send(encodeControl({ type: 'privateInputUnavailable', ticket: frame.ticket }))
       return
@@ -945,6 +976,7 @@ export class NodeGateway {
       frame.type === 'privateInputRequest' ||
       frame.type === 'operationInputRequest' ||
       frame.type === 'dialogueMaterialRequest' ||
+      frame.type === 'collectionInputRequest' ||
       frame.type === 'mcpCheckInputRequest'
     ) {
       void this.privateInputs

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
-import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { NodeJournal, TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
 import {
   chatCapability,
   collectionCapability,
@@ -21,6 +21,43 @@ import {
 import { recordTeam } from './business-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { until } from './compose-project.mjs'
+
+function observeListeningDownloads(t, node) {
+  const parts = []
+  const serve = node.serveCollectionPart.bind(node)
+  let gate,
+    interrupted = false
+  t.mock.method(node, 'serveCollectionPart', async (ticket, part, request, response) => {
+    if (request.headers['x-teloa-proof']) {
+      parts.push({ ticket, part })
+      if (gate?.part === part) {
+        const selected = gate
+        gate = undefined
+        selected.entered.resolve(request.url)
+        await selected.release.promise
+      }
+      if (part === 1 && !interrupted) {
+        interrupted = true
+        // Lose this signed response after the first byte. The first complete part remains valid.
+        response.end = function (body) {
+          response.write(body.subarray(0, 1))
+          setImmediate(() => response.destroy())
+          return response
+        }
+      }
+    }
+    return serve(ticket, part, request, response)
+  })
+  return {
+    parts,
+    pause(part) {
+      const selected = { part, entered: Promise.withResolvers(), release: Promise.withResolvers() }
+      gate = selected
+      return selected
+    },
+  }
+}
 
 test(
   'a scoped team Node recovers a read-only collection offline, seals credentials and commits a chunked result exactly once',
@@ -29,10 +66,11 @@ test(
     const fixture = await protocolFixture(t),
       { ctx, api, json, endpoint, base, dir, closePeers } = fixture
     const journal = new NodeJournal(join(dir, 'collector.sqlite'))
-    let peer, node, connection
+    let peer, node, connection, listener
     closePeers(async () => {
       if (peer) await peer.stop()
       if (node) await node.stop()
+      if (listener) await listener.close()
       if (connection) await connection
       journal.close()
     })
@@ -266,13 +304,107 @@ test(
       delete process.env[variable]
     }
     assert.equal(contacts.at(-1).mode, 'environment')
+    await node.stop()
+    await connection
+    node = new TeloaNode(journal, pairing, async () => {
+      throw Error('A history read cannot invoke the model')
+    })
+    const listening = Promise.withResolvers()
+    listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
+      onReady: listening.resolve,
+    })
+    await json('PUT', '/api/nodes/' + pairing.binding.nodeId + '/connection', {
+      endpoint: listener.endpoint.href,
+    })
+    await listening.promise
+    const transfers = observeListeningDownloads(t, node)
+    const callbacks = []
+    fixture.server.prependListener('request', (req) => {
+      if (req.url.startsWith('/node/collections/')) callbacks.push(req.url)
+    })
+    const incoming = await bind('Read history through the listener', {
+      mode: 'platform',
+      credentialId: credential.id,
+    })
+    const first = transfers.pause(0)
+    const queuedAgain = await json('POST', path(incoming) + '/sync')
+    let temporary
+    try {
+      const relative = await first.entered.promise
+      const origin = new URL(listener.endpoint)
+      origin.protocol = 'http:'
+      temporary = new URL(relative, origin)
+      assert.equal((await fetch(temporary)).status, 403)
+      assert.equal((await json('POST', path(incoming) + '/sync')).jobId, queuedAgain.jobId)
+      assert.equal((await json('GET', path(incoming) + '/progress')).rule.cursor, null)
+    } finally {
+      first.release.resolve()
+    }
+    const inboundPage = await completed(incoming, queuedAgain.jobId)
+    assert.equal(inboundPage.latestJob.receipt.factIds.length, 27)
+    assert.equal(inboundPage.rule.cursor, 'checkpoint')
+    assert.equal(inboundPage.batches.length, 1)
+    assert.deepEqual(
+      transfers.parts.map((r) => r.part),
+      [0, 1, 1],
+    )
+    assert.equal(new Set(transfers.parts.map((r) => r.ticket)).size, 1)
+    await until(
+      async () => (await fetch(temporary)).status,
+      (status) => status === 404,
+      'the returned file is released',
+    )
+    const cadence = await json('PUT', path(incoming) + '/schedule', {
+      enabled: true,
+      everySeconds: 60,
+      expectedRevision: 0,
+    })
+    const workflowId = randomUUID(),
+      runId = randomUUID()
+    const tick = () =>
+      ctx.sourceCollection.schedules.fire(incoming.ruleId, cadence.revision, workflowId, runId)
+    await Promise.all([tick(), tick()])
+    const scheduled = await until(
+      () => json('GET', path(incoming) + '/progress'),
+      (progress) => progress.lastTick?.state === 'complete',
+      'a scheduled read through the listening Node',
+    )
+    assert.equal(scheduled.lastTick.workflowId, workflowId)
+    assert.equal(scheduled.lastTick.runId, runId)
+    assert.equal(scheduled.latestJob.fromCursor, 'checkpoint')
+    assert.deepEqual(scheduled.lastTick.receipt, scheduled.latestJob.receipt)
+    assert.deepEqual(scheduled.lastTick.receipt.factIds, [])
+    assert.deepEqual(contacts.slice(3), [
+      { mode: 'platform', method: 'GET', cursor: null },
+      { mode: 'platform', method: 'GET', cursor: 'checkpoint' },
+    ])
     const persisted = JSON.stringify(
       (await ctx.database.pool.query('SELECT * FROM business_collection_jobs')).rows,
     )
     assert.equal(persisted.includes(secret), false)
     assert.equal(persisted.includes(runtimeSecret), false)
-    await json('DELETE', '/api/nodes/' + pairing.binding.nodeId)
+    const revokedSource = await bind('Revoked before commit', {
+      mode: 'platform',
+      credentialId: credential.id,
+    })
+    const last = transfers.pause(1)
+    const unfinished = await json('POST', path(revokedSource) + '/sync')
+    try {
+      await last.entered.promise
+      await json('DELETE', '/api/nodes/' + pairing.binding.nodeId)
+    } finally {
+      last.release.resolve()
+    }
+    await node.stop()
+    const row = (
+      await ctx.database.pool.query(
+        'SELECT j.receipt,r.cursor_value AS cursor,(SELECT count(*)::int FROM business_sync_batches b WHERE b.rule_id=r.id) AS batches FROM business_collection_jobs j JOIN business_sync_rules r ON r.id=j.rule_id WHERE j.id=$1',
+        [unfinished.jobId],
+      )
+    ).rows[0]
+    assert.deepEqual(row, { receipt: null, cursor: null, batches: 0 })
+    assert.deepEqual(callbacks, [])
     assert.equal((await api('POST', path(local) + '/sync')).status, 403)
-    assert.equal(contacts.length, 3)
+    assert.equal(contacts.length, 6)
   },
 )

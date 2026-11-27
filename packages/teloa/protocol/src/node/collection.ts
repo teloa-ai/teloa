@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { scopedKey, scopedPublicKey, sealScopedInput, openScopedInput } from './scoped-input.ts'
 import { dataSourceMapping } from '../teams/definitions.ts'
 export const collectionCapability = 'source-collection'
+export const listenerCollectionCapability = 'listener-source-collection-v1'
 export const collectionPageBytes = 4 * 1024 * 1024
 export const collectionNotice = z.strictObject({
   type: z.literal('collectSource'),
@@ -39,6 +40,27 @@ export const collectionFile = z.strictObject({
   bytes: z.int().positive().max(collectionPageBytes),
   digest: z.string().regex(/^[0-9a-f]{64}$/),
 })
+export const collectionInputPath = (job: string) => '/node/collections/' + job + '/input'
+export const collectionResultPath = (job: string, ticket: string) =>
+  '/node/collections/' + job + '/results/' + ticket
+export const collectionInputRequest = collectionNotice.extend({
+  type: z.literal('collectionInputRequest'),
+  ticket: z.uuid(),
+  recipient: scopedPublicKey,
+  proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/u),
+})
+export type CollectionInputRequest = z.infer<typeof collectionInputRequest>
+export const collectionResultReceived = z.strictObject({
+  type: z.literal('collectionResultReceived'),
+  jobId: z.uuid(),
+  ticket: z.uuid(),
+})
+export const collectionResultReady = collectionResultReceived.extend({
+  type: z.literal('collectionResultReady'),
+  ...collectionFile.shape,
+  proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/u),
+})
+export type CollectionResultReady = z.infer<typeof collectionResultReady>
 export const collectionFailures = z.enum([
   'source_unreachable',
   'source_unavailable',

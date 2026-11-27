@@ -47,7 +47,12 @@ import {
   terminalQuoteCheck,
   terminalQuoteResult,
 } from './terminals.ts'
-import { collectionNotice } from './collection.ts'
+import {
+  collectionInputRequest,
+  collectionNotice,
+  collectionResultReady,
+  collectionResultReceived,
+} from './collection.ts'
 import { mcpDiscoveryNotice, mcpInventoryReady, mcpInventoryReceived } from './mcp.ts'
 import {
   catalogStart,
@@ -337,6 +342,9 @@ const controlFrame = z.union([
   workingFileStatus,
   z.strictObject({ type: z.literal('stopAssignedWork'), executionId: id }),
   collectionNotice,
+  collectionInputRequest,
+  collectionResultReady,
+  collectionResultReceived,
   mcpDiscoveryNotice,
   mcpInventoryReady,
   mcpInventoryReceived,

@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   actionAccessPath,
+  collectionInputPath,
   mcpCheckPath,
   dialogueMaterialPath,
   SignedFileParts,
@@ -17,6 +18,8 @@ import {
   requestProof,
   sha256,
   type ControlFrame,
+  type CollectionInputRequest,
+  type CollectionNotice,
   type ActionAccessRequest,
   type OperationInputRequest,
   type McpCheckInputRequest,
@@ -34,6 +37,7 @@ type RequestFields =
   | Omit<PrivateInputRequest, 'ticket' | 'proof'>
   | Omit<OperationInputRequest, 'ticket' | 'proof'>
   | Omit<McpCheckInputRequest, 'ticket' | 'proof'>
+  | Omit<CollectionInputRequest, 'ticket' | 'proof'>
   | Omit<DialogueMaterialRequest, 'ticket' | 'proof'>
 type Claim = {
   assignedWork: boolean
@@ -156,6 +160,15 @@ export class NodePrivateInputs {
       mcpCheckPath(id, 'input'),
       canonicalJson(recipient),
       { type: 'mcpCheckInputRequest', checkId: id, recipient },
+      signal,
+    )
+  }
+  readCollection(notice: CollectionNotice, recipient: Recipient, signal: AbortSignal) {
+    return this.exchange(
+      notice.token,
+      collectionInputPath(notice.jobId),
+      canonicalJson(recipient),
+      { type: 'collectionInputRequest', jobId: notice.jobId, token: notice.token, recipient },
       signal,
     )
   }

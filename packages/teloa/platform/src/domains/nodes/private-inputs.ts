@@ -12,6 +12,7 @@ import {
   requestProof,
   sha256,
   type Binding,
+  type CollectionInputRequest,
   type Pairing,
   type DialogueMaterialRequest,
   type McpCheckInputRequest,
@@ -32,6 +33,10 @@ export type OperationInput = (
   request: OperationInputRequest,
   binding: Binding,
 ) => Promise<{ sealed: string; proof: string }>
+export type CollectionInputReader = (
+  request: CollectionInputRequest,
+  binding: Binding,
+) => Promise<{ sealed: string; proof: string }>
 export type DialogueMaterialReader = (
   request: DialogueMaterialRequest,
   binding: Binding,
@@ -39,11 +44,20 @@ export type DialogueMaterialReader = (
   signal: AbortSignal,
 ) => Promise<{ sealed: string; proof: string }>
 type InputRequest =
-  PrivateInputRequest | OperationInputRequest | McpCheckInputRequest | DialogueMaterialRequest
+  | PrivateInputRequest
+  | OperationInputRequest
+  | McpCheckInputRequest
+  | DialogueMaterialRequest
+  | CollectionInputRequest
 export type InputResource =
-  PrivateInputResource | 'application-operation' | 'mcp-inventory' | 'dialogue-material'
+  | PrivateInputResource
+  | 'application-operation'
+  | 'mcp-inventory'
+  | 'dialogue-material'
+  | 'source-collection'
 type ReaderResource = 'assigned-work' | 'mcp-inventory' | 'employee-dialogue'
 function resourceFor(req: InputRequest): InputResource {
+  if (req.type === 'collectionInputRequest') return 'source-collection'
   if (req.type === 'dialogueMaterialRequest') return 'dialogue-material'
   if (req.type === 'mcpCheckInputRequest') return 'mcp-inventory'
   return req.type === 'operationInputRequest' ? 'application-operation' : req.resource
@@ -62,6 +76,7 @@ export class PrivateInputDeliveries {
   private readonly readers = new Map<ReaderResource, SignedInputReader>()
   private materials: DialogueMaterialReader | undefined
   private operation: OperationInput | undefined
+  private collection: CollectionInputReader | undefined
   private readonly targets = new WeakMap<WebSocket, Target>()
   constructor(
     private readonly inputs: PersonalInputs,
@@ -92,6 +107,15 @@ export class PrivateInputDeliveries {
   get offersOperations() {
     return Boolean(this.operation)
   }
+  registerCollection(ctx: Context, read: CollectionInputReader) {
+    this.collection = read
+    ctx.on('dispose', () => {
+      if (this.collection === read) this.collection = undefined
+    })
+  }
+  get offersCollection() {
+    return Boolean(this.collection)
+  }
   enable(socket: WebSocket, pairing: Pairing, origin: URL, allowed: InputResource[]) {
     this.targets.set(socket, {
       pairing,
@@ -107,6 +131,7 @@ export class PrivateInputDeliveries {
   }
   private issue(req: InputRequest, target: Target, signal: AbortSignal) {
     const { binding, nodeKey } = target.pairing
+    if (req.type === 'collectionInputRequest') return this.collection?.(req, binding)
     if (req.type === 'dialogueMaterialRequest') {
       const readBody = () =>
         new SignedFileParts(req.ticket, 'dialogue-material', req, nodeKey, signal).exchange(

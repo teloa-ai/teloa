@@ -5,16 +5,18 @@ import { applicationBundleMaxBytes } from './application-bundle.ts'
 import { catalogResultLimit } from './local-mcp-catalog.ts'
 import { maxMcpInventoryBytes } from './mcp.ts'
 import { dialogueMaterialByteLimit } from './materials.ts'
+import { collectionPageBytes } from './collection.ts'
 import { checkRequestProof, contentDigest, requestProof, sha256 } from './files.ts'
 import { readPartBytes } from './file-parts.ts'
 
-type Kind = 'input' | 'result' | 'inventory' | 'dialogue-material'
+type Kind = 'input' | 'result' | 'inventory' | 'dialogue-material' | 'source-page'
 type Descriptor = { bytes: number; digest: string }
 const byteLimits = {
   input: applicationBundleMaxBytes,
   result: catalogResultLimit,
   inventory: maxMcpInventoryBytes,
   'dialogue-material': dialogueMaterialByteLimit,
+  'source-page': collectionPageBytes,
 }
 const invalid = () => Error('invalid_catalog_file_part')
 export const catalogPartsRoute = '/node/catalog-parts/:id/:kind/:part'
@@ -62,6 +64,7 @@ export class SignedFileParts {
     void this.completed.finally(() => signal.removeEventListener('abort', cancel)).catch(() => {})
   }
   private path(part: number) {
+    if (this.kind === 'source-page') return '/node/collection-results/' + this.id + '/parts/' + part
     if (this.kind === 'dialogue-material')
       return '/node/private-inputs/' + this.id + '/request-parts/' + part
     return '/node/catalog-parts/' + this.id + '/' + this.kind + '/' + part
@@ -95,7 +98,8 @@ export class SignedFileParts {
     return this.data
   }
   async exchange(origin: URL, key: KeyObject) {
-    for (let part = 0; part * filePartBytes < this.data.length; part++) {
+    const firstPart = this.sends ? 0 : Math.ceil(this.offset / filePartBytes)
+    for (let part = firstPart; part * filePartBytes < this.data.length; part++) {
       this.signal.throwIfAborted()
       const size = this.size(part),
         path = this.path(part),

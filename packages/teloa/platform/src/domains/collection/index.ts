@@ -177,6 +177,12 @@ export const collectionPlugin = {
   apply(ctx: Context, options: { key?: KeyObject }) {
     const jobs = options.key ? new NodeCollectionJobs(ctx, options.key) : undefined
     if (jobs) {
+      ctx.nodes?.registerCollection(
+        ctx,
+        (request, binding) => jobs.listenerInput(request, binding),
+        (result, token, binding, read, signal) =>
+          jobs.listenerResult(result, token, binding, read, signal),
+      )
       const route = '/node/collections/:job/'
       ctx.http.route(ctx, 'POST', route + 'input', ({ params, request }) =>
         jobs.input(params.job!, request),

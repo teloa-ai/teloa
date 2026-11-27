@@ -34,6 +34,15 @@ export async function listenForPlatform(
   )
     throw Error('Invalid platform HTTP origin')
   const route = (req: IncomingMessage, res: ServerResponse) => {
+    const collection = /^\/node\/collection-results\/([a-f0-9-]{36})\/parts\/(0|[1-9][0-9]?)$/.exec(
+      req.url ?? '',
+    )
+    if (collection) {
+      void Promise.resolve(
+        node.serveCollectionPart(collection[1]!, Number(collection[2]), req, res),
+      ).catch(() => res.destroy())
+      return
+    }
     const material =
       /^\/node\/private-inputs\/([a-f0-9-]{36})\/request-parts\/(0|[1-9][0-9]?)$/.exec(
         req.url ?? '',

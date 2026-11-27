@@ -44,6 +44,8 @@
 
 点击同步会取得本次读取的编号。Node 离线期间，重复点击返回同一个待办，页面保留已提交游标。Node 恢复后从这个游标读取。可以关闭浏览器，稍后从该来源的同步进度查看结果。`latestJob` 区分等待、完成和失败。环境变量缺失或读取失败时保留原位置，修复配置后可重新同步。
 
+如果远程团队只开放 Node 的监听地址，平台也能通过已有配对执行手动同步和周期采集。部署时只需保证平台可达 Node、Node 可达来源。[监听连接的读取方式](../architecture/foundation/a2-teloa-node/node-protocol.md#通过监听团队-node-回查历史数据源)
+
 平台保管的凭据只交给完成配对的团队 Node 中负责此次读取的 HTTP 连接器。平台把本次请求封装给 Node 的临时公钥，Node 核验平台签名后解封，凭据不入 Agent 会话或 Node 日志。环境自管的凭据由连接器就地读取。大页走带摘要的分块 HTTP 传输，平台核验完整页并提交业务记录后推进游标。[连接器](../../packages/teloa/source-http/src/index.ts) · [Node 传输验收](../../tests/community/node-collection.test.mjs)
 
 ## 定时读取和暂停
