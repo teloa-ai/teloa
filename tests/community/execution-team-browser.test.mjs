@@ -173,10 +173,35 @@ test(
     assert.equal(await panel.getByText('核对两份公开样本').count(), 0)
     await page.keyboard.press('Escape')
     await employee.stop()
-    await page.reload()
-    await page.getByRole('button', { name: '查看本次分工' }).click()
-    await page.getByRole('dialog', { name: '查看本次分工' }).getByText('核对两份公开样本').waitFor()
     const suffix = '/executions/' + id + '/team'
+    const original = await f.json('GET', root + suffix)
+    const otherRun = randomUUID()
+    const teamUrl = f.base + root + suffix
+    let readMode = 'offline'
+    await page.route(teamUrl, (route) => {
+      assert.equal(route.request().method(), 'GET')
+      if (readMode === 'offline')
+        return route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
+      if (readMode === 'other')
+        return route.fulfill({ json: { ...original, executionId: otherRun } })
+      return route.continue()
+    })
+    const modelCalls = requests
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: '查看本次分工' }).click()
+    const historic = page.getByRole('dialog', { name: '查看本次分工' })
+    const retry = historic.getByRole('button', { name: '重试', exact: true })
+    await retry.waitFor()
+    readMode = 'other'
+    const [wrong] = await Promise.all([page.waitForResponse(teamUrl), retry.press('Enter')])
+    assert.equal((await wrong.json()).executionId, otherRun)
+    assert.equal(await historic.getByText('核对两份公开样本', { exact: true }).count(), 0)
+    readMode = 'original'
+    const [restored] = await Promise.all([page.waitForResponse(teamUrl), retry.press('Enter')])
+    assert.equal((await restored.json()).executionId, id)
+    await historic.getByText('核对两份公开样本', { exact: true }).waitFor()
+    await retry.waitFor({ state: 'hidden' })
+    assert.ok(await historic.evaluate((panel) => panel === panel.ownerDocument.activeElement))
     assert.equal((await f.api('GET', root + suffix, undefined, '')).status, 401)
     assert.equal(
       (await f.api('GET', root + suffix + '?asEmployee=' + employee.employee.id)).status,
@@ -185,7 +210,6 @@ test(
     assert.equal((await f.api('GET', '/conversations/' + other.id + suffix)).status, 404)
     assert.equal((await f.api('GET', '/api/work/tasks/' + randomUUID() + suffix)).status, 404)
     assert.equal((await f.json('GET', root + suffix)).view.tasks[0].subject, '核对两份公开样本')
-    const modelCalls = requests
     await readInProductLanguages(browser, await page.context().storageState(), page.url(), root, id)
     assert.equal(requests, modelCalls)
   },

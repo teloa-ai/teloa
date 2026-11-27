@@ -19,6 +19,7 @@ export interface TeamActionProps {
   currentMemberId?: string | undefined
   team?: ExecutionTeamView | undefined
   loading: boolean
+  retryRead?: { label: string; pending: boolean; run: () => void } | undefined
   onInspect?: ((open: boolean) => void) | undefined
   returnToMain?: { label: string; focus: () => void } | undefined
   onOpenMember?: ((detailId: string) => void) | undefined
@@ -230,6 +231,7 @@ function ExecutionTeamAction({
   currentMemberId,
   team,
   loading,
+  retryRead,
   onInspect,
   returnToMain,
   onOpenMember,
@@ -366,9 +368,22 @@ function ExecutionTeamAction({
                   </div>
                 )}
               {team === undefined && (
-                <div className={css.notice} role="status">
+                <div className={css.notice} role={retryRead ? 'alert' : 'status'}>
                   <StateDot state={loading ? 'ongoing' : 'warning'} />
                   {t(loading ? 'loading' : 'unavailable')}
+                  {retryRead && (
+                    <button
+                      type="button"
+                      className={css.returnToMain}
+                      disabled={retryRead.pending}
+                      onClick={() => {
+                        panelRef.current?.focus()
+                        retryRead.run()
+                      }}
+                    >
+                      {retryRead.label}
+                    </button>
+                  )}
                 </div>
               )}
               {team !== undefined && (

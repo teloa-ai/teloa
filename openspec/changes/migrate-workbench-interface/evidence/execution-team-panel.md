@@ -56,3 +56,9 @@
 团队 Node 离线后，Firefox 用十种界面语言分别登录，打开同一条已完成回复的分工，查看成员，再用键盘返回原对话输入框。各语言均未触发额外的模型请求。工作台、原组件和传输协议三份用例共 4/4 通过，耗时 90.2 秒，跳过和取消均为零。工作台类型检查和正式构建通过。[浏览器验收](../../../../tests/community/execution-team-browser.test.mjs)
 
 `250bbbc9` 的整套运行在简体中文标题栏等待超时，同一版本单独复验在日语面板等待超时。两次超时的共同原因尚未证实。现逐种语言从全新浏览器会话进入，先核对平台实际返回的原消息编号及分工标记，再核对所选执行分工接口的响应编号，最后检查对应语言的面板、只读成员和返回原输入框的焦点。十种语言在同一次用例中通过，耗时 74.6 秒。[冷启动与真实响应](../../../../tests/community/execution-team-browser.test.mjs)
+
+### 在原回复重试读取分工
+
+2026-11-27，在 `d808c98c` 上关闭团队 Node，刷新员工对话，再让历史分工请求返回 503。面板提示暂不可用，键盘用户找不到重试入口。修复后，用户可在原面板按「重试」。平台第一次重试返回另一次执行的编号，面板继续保留重试入口。第二次读回原执行编号后，面板显示原任务并保留键盘焦点。整个过程只读取平台已有记录，模型请求数保持原值。[工作台接入](../../../../packages/teloa/workbench/src/client/conversation/agent-team/ExecutionTeamEntry.tsx) · [Firefox 实测](../../../../tests/community/execution-team-browser.test.mjs)
+
+执行 `node --test --test-concurrency=1 tests/community/execution-team-browser.test.mjs tests/community/agent-team-panel.test.mjs tests/community/execution-team-protocol.test.mjs`，4/4 通过，耗时 191 秒。工作台生产构建与类型检查通过。
