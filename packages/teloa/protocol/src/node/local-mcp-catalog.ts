@@ -9,6 +9,8 @@ import { applicationBundleMaxBytes } from './application-bundle.ts'
 
 export const localMcpCatalogPath = '/v1/mcp/catalog'
 export const localMcpCatalogLifetime = 120_000
+export const localMcpCatalogProtocolVersion = 8
+export const catalogResultLimit = maxMcpInventoryBytes + 1024
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/u)
 const claim = z
@@ -30,6 +32,32 @@ const claim = z
 export type LocalMcpCatalogClaim = z.infer<typeof claim>
 export const localMcpCatalogPermit = z.strictObject({ claim, proof: signature })
 export type LocalMcpCatalogPermit = z.infer<typeof localMcpCatalogPermit>
+export const catalogStart = z.strictObject({
+  type: z.literal('catalogStart'),
+  permit: localMcpCatalogPermit,
+  transfer: z.enum(['node-dials', 'platform-dials']),
+})
+export const catalogProgress = z.strictObject({
+  type: z.literal('catalogProgress'),
+  id: z.uuid(),
+  step: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('accept-input') }),
+    z.strictObject({
+      kind: z.literal('found'),
+      bytes: z.int().positive().max(catalogResultLimit),
+      digest: hash,
+    }),
+    z.strictObject({ kind: z.literal('unavailable') }),
+  ]),
+})
+export const catalogTransfer = z.strictObject({
+  type: z.literal('catalogTransfer'),
+  id: z.uuid(),
+  action: z.enum(['accept-result', 'close']),
+})
+export type CatalogStart = z.infer<typeof catalogStart>
+export type CatalogProgress = z.infer<typeof catalogProgress>
+export type CatalogTransfer = z.infer<typeof catalogTransfer>
 export function issueLocalMcpCatalog(
   key: KeyObject,
   input: LocalMcpCatalogClaim,

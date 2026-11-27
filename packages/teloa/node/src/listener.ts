@@ -3,7 +3,12 @@ import { createServer as httpsServer, type ServerOptions } from 'node:https'
 import { once } from 'node:events'
 import { WebSocketServer } from 'ws'
 import { terminalWindow } from '@teloa/protocol'
-import { controlLimit, controlPath, nodeTerminalPath } from '@teloa/protocol/node'
+import {
+  catalogPartsPattern,
+  controlLimit,
+  controlPath,
+  nodeTerminalPath,
+} from '@teloa/protocol/node'
 import type { TeloaNode } from './index.ts'
 
 export async function listenForPlatform(
@@ -28,6 +33,13 @@ export async function listenForPlatform(
   )
     throw Error('Invalid platform HTTP origin')
   const route = (req: IncomingMessage, res: ServerResponse) => {
+    const catalog = catalogPartsPattern.exec(req.url ?? '')
+    if (catalog) {
+      void Promise.resolve(
+        node.localMcpCatalogs.serve(catalog[1]!, catalog[2]!, Number(catalog[3]), req, res),
+      ).catch(() => res.destroy())
+      return
+    }
     const input = /^\/node\/private-inputs\/([a-f0-9-]{36})$/.exec(req.url ?? '')
     if (input) {
       void node.receivePrivateInput(input[1]!, req, res).catch(() => res.destroy())

@@ -21,12 +21,44 @@ export const mcpObservedTool = z.strictObject({
   digest: z.string().regex(/^[a-f0-9]{64}$/u),
 })
 export type McpObservedTool = z.infer<typeof mcpObservedTool>
-export const mcpToolIdentity = z.strictObject({
-  connectionId: z.uuid(),
-  nodeId: z.uuid(),
-  digest: mcpObservedTool.shape.digest,
+const localMcpInstallation = z.strictObject({
+  versionId: z.uuid(),
+  permissionId: z.uuid(),
+  hostRevision: z.int().positive(),
 })
+export type LocalMcpInstallation = z.infer<typeof localMcpInstallation>
+export const mcpToolIdentity = z
+  .strictObject({
+    connectionId: z.uuid().optional(),
+    installation: localMcpInstallation.optional(),
+    nodeId: z.uuid(),
+    digest: mcpObservedTool.shape.digest,
+  })
+  .refine((id) => !!id.connectionId !== !!id.installation)
 export type McpToolIdentity = z.infer<typeof mcpToolIdentity>
+export function sameMcpTool(
+  a: McpToolIdentity | null | undefined,
+  b: McpToolIdentity | null | undefined,
+) {
+  return (
+    a?.digest === b?.digest &&
+    a?.nodeId === b?.nodeId &&
+    a?.connectionId === b?.connectionId &&
+    a?.installation?.permissionId === b?.installation?.permissionId &&
+    a?.installation?.versionId === b?.installation?.versionId &&
+    a?.installation?.hostRevision === b?.installation?.hostRevision
+  )
+}
+export function catalogToolIdentity(
+  catalog: McpInventoryView,
+  tool: McpObservedTool,
+): McpToolIdentity | undefined {
+  if (!catalog.nodeId) return
+  const selected = { nodeId: catalog.nodeId, digest: tool.digest }
+  if (catalog.localProgram?.installation)
+    return { ...selected, installation: catalog.localProgram.installation }
+  if (catalog.connectionId) return { ...selected, connectionId: catalog.connectionId }
+}
 export const mcpObservedTools = z
   .array(mcpObservedTool)
   .max(1000)
@@ -42,7 +74,19 @@ export const mcpProbeFailure = z.enum([
   'mcp_probe_expired',
 ])
 export type McpProbeFailure = z.infer<typeof mcpProbeFailure>
+export function compareMcpTools(previous: McpObservedTool[], tools: McpObservedTool[]) {
+  const old = new Map(previous.map((t) => [t.name, t.digest]))
+  const current = new Set(tools.map((t) => t.name))
+  return {
+    added: tools.filter((t) => !old.has(t.name)).map((t) => t.name),
+    changed: tools
+      .filter((t) => old.has(t.name) && old.get(t.name) !== t.digest)
+      .map((t) => t.name),
+    removed: previous.filter((t) => !current.has(t.name)).map((t) => t.name),
+  }
+}
 export interface McpInventoryView {
+  localProgram?: { ready: boolean; installation?: LocalMcpInstallation }
   title: string
   connectionId: string | null
   nodeId: string | null

@@ -9,12 +9,12 @@ import { appendWorkbenchChange } from '../events/index.ts'
 import type { Database } from '../storage/index.ts'
 import type { PoolClient } from 'pg'
 
-export async function ownedSkillHostPin(
-  db: Database,
+export async function findOwnedSkillHostPin(
+  client: Pick<PoolClient, 'query'>,
   scope: { userId: string; workspace: { id: string } },
   team: string,
-): Promise<SkillHostPin> {
-  const { rows } = await db.pool.query<SkillHostPin>(
+): Promise<SkillHostPin | null> {
+  const { rows } = await client.query<SkillHostPin>(
     `SELECT jsonb_build_object('platformId',n.platform_id,'workspaceId',n.workspace_id,'userId',n.owner_id,
        'environmentId',n.environment_id,'teamId',n.team_id,'nodeId',n.node_id) AS binding,
        p.public_key AS "platformKey",h.executor_key AS "executorKey",h.revision
@@ -25,8 +25,16 @@ export async function ownedSkillHostPin(
        AND n.revoked_at IS NULL AND h.executor_key IS NOT NULL`,
     [scope.userId, scope.workspace.id, team],
   )
-  if (!rows[0]) throw new HttpError(404, 'team_skill_host_unavailable')
-  return teamSkillHostPin.parse(rows[0])
+  return rows[0] ? teamSkillHostPin.parse(rows[0]) : null
+}
+export async function ownedSkillHostPin(
+  db: Database,
+  scope: { userId: string; workspace: { id: string } },
+  team: string,
+) {
+  const pin = await findOwnedSkillHostPin(db.pool, scope, team)
+  if (!pin) throw new HttpError(404, 'team_skill_host_unavailable')
+  return pin
 }
 
 export async function lockPublicIdentity(client: PoolClient, key: string) {

@@ -3,6 +3,7 @@ import { randomUUID, type KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import { personalEnrollmentRoutes } from './personal-enrollment.ts'
 import { SkillAuthorityChannel } from './skill-authority-channel.ts'
+import { LocalMcpCatalogChecks } from './local-mcp-catalogs.ts'
 import { ownedSkillHostPin } from './skill-host-registration.ts'
 import {
   chatCapability,
@@ -45,6 +46,7 @@ import {
   skillAuthorityCapability,
   toolActivityProtocolVersion,
   privateCapabilitiesProtocolVersion,
+  localMcpCatalogProtocolVersion,
   taskSkillDirectoryCapability,
   stopTeamWorkCapability,
   teamActionCapability,
@@ -95,10 +97,14 @@ import type { Database } from '../storage/index.ts'
 import type { FileStore } from '../files/index.ts'
 
 export { platformIdentity } from './identity-file.ts'
+export { findOwnedSkillHostPin } from './skill-host-registration.ts'
 export { registerTeamSkillHost } from './skill-host-registration.ts'
 
 export class NodeGateway {
-  readonly skillAuthority = new SkillAuthorityChannel()
+  readonly localMcpCatalogs: LocalMcpCatalogChecks
+  readonly skillAuthority = new SkillAuthorityChannel((socket, request) =>
+    this.localMcpCatalogs.recheck(socket, request),
+  )
   private readonly skillHostReads = new NodeReadRequests<SignedHostQuery, SignedHostStatus>(
     (id, query) => ({ type: 'skillHostQuery', id, query }),
     {
@@ -207,6 +213,7 @@ export class NodeGateway {
   constructor(ctx: Context, key: KeyObject) {
     this.privateMemoryAvailable = () => Boolean(ctx.get('memories'))
     this.key = key
+    this.localMcpCatalogs = new LocalMcpCatalogChecks(ctx, key, (node) => this.socketFor(node))
     this.workingFiles = new WorkingFileReads(key)
     this.speech = new SpeechRequests(key)
     this.terminals = new TerminalChannels(ctx, key)
@@ -723,8 +730,14 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(collectionCapability)) this.collectors.add(socket)
       if (negotiated.capabilities.includes(mcpDiscoveryCapability)) this.mcpDiscoverers.add(socket)
       if (negotiated.capabilities.includes(mcpActionCapability)) this.mcpActions.add(socket)
+      if (
+        version >= localMcpCatalogProtocolVersion &&
+        challenge.capabilities.includes(skillAuthorityCapability)
+      )
+        this.localMcpCatalogs.enable(socket, pairing, expected?.origin)
       this.connected.set(hello.nodeId, socket)
       if (previous) {
+        this.localMcpCatalogs.detach(previous)
         this.reverseParts.detach(previous)
         this.privateInputs.detach(previous)
       }
@@ -805,6 +818,10 @@ export class NodeGateway {
   }
   private async incoming(pairing: Pairing, frame: ControlFrame, socket: WebSocket) {
     const b = pairing.binding
+    if (frame.type === 'catalogProgress') {
+      void this.localMcpCatalogs.progress(socket, frame)
+      return
+    }
     if (frame.type === 'skillAuthorityQuery') {
       void this.skillAuthority
         .receive(socket, b, frame, () => socket === this.socketFor(b.nodeId))

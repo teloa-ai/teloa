@@ -124,8 +124,9 @@ export function sampleCli(options) {
     },
   }
 }
-export function sampleMcp() {
+export function sampleMcp(options) {
   const resource = application('mcp')
+  if (options?.largeCatalog) resource.definition.program.args.push('--catalog-notes')
   resource.definition.tools = [
     { key: 'count', title: '清点', action: 'read' },
     { key: 'reset', title: '清空统计', action: 'write', lookup: 'count' },
@@ -134,6 +135,7 @@ export function sampleMcp() {
   return bundle(
     resource,
     readFileSync(new URL('./fixtures/stock-mcp.mjs', import.meta.url), 'utf8'),
+    options,
   )
 }
 

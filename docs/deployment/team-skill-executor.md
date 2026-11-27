@@ -73,6 +73,12 @@ pnpm community:skill-executor prepare-package --state /srv/teloa/skill-state --f
 
 命令输出 SHA-512 完整性值和字节数，可与锁文件逐项比对。保存原件时只复制文件。员工实际调用后，执行器按获准版本的锁读取原件并再次核对，在隔离容器中离线安装。缺文件或摘要不符时，补齐同一版原件后再办理。程序准备、团队运行许可与员工的操作授权分别生效。[应用准备与员工授权](../teams/extension-preparation.md)
 
+### 核对本地 MCP 的工具
+
+对免凭据的固定版 stdio MCP，在团队应用详情核验依赖锁、允许该版本运行，并在团队执行器备齐锁定的包。点「测试连接 · MCP」，再点「测试连接」。页面显示程序实际列出的工具及定义。检查失败时仍可查看同一次安装上次成功取得的清单和时间。
+
+在员工的工具权限里选定应用、实际工具和该员工的账号，再点「授予工具权限」。撤销程序运行许可后，原安装对应的工具不能继续使用。平台与 Node 任一方主动连接均可完成检查。远程团队只需要已有的配对网络通道。[实测记录](../../openspec/changes/integrate-community-backend/verification/managed-application-programs.md#本人核对两种连接方向的本地-mcp)
+
 ### 给员工 CLI 配置环境自管账号
 
 对声明使用环境凭据的读取型 CLI，在员工工具授权里选择一个「环境变量」账号，并在团队 Node 上配置该账号登记的变量。变量名须与应用读取的名称一致。应用程序、账号和操作仍需分别授权。平台与 Node 须协商到协议 6。[协议版本](../architecture/foundation/a2-teloa-node/node-protocol.md)

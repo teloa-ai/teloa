@@ -14,6 +14,11 @@ import {
   sha256,
 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
+import {
+  isLocalMcpProgram,
+  localCatalogView,
+  startLocalCatalog,
+} from '../application-programs/index.ts'
 import { mountMcpConnection, requireMcpOwner } from './connection.ts'
 import {
   checkIdentity,
@@ -126,6 +131,7 @@ export const mcpToolsPlugin = {
     teamAccess: { required: true },
     credentials: { required: true },
     applicationOAuth: { required: true },
+    files: { required: true },
     nodes: { required: false },
   },
   apply(ctx: Context, options: { key?: KeyObject }) {
@@ -137,7 +143,8 @@ export const mcpToolsPlugin = {
         `SELECT t.id AS "teamId",t.name AS "teamName",r.id AS "applicationId",v.definition->>'title' AS title
         FROM visible_teams t JOIN workspaces w ON w.id=t.workspace_id JOIN team_resources r ON r.team_id=t.id JOIN team_versions v ON r.version_id=v.id
         WHERE w.owner_id=$1 AND w.id=$2 AND NOT t.is_example AND t.archived_at IS NULL AND r.kind='application'
-          AND v.definition#>>'{definition,transport}'='mcp' AND v.definition#>>'{definition,mcpTransport}' IS DISTINCT FROM 'stdio'
+          AND v.definition#>>'{definition,transport}'='mcp'
+          AND (v.definition#>>'{definition,mcpTransport}' IS DISTINCT FROM 'stdio' OR v.definition#>'{definition,program}' IS NOT NULL)
         ORDER BY t.name,title,r.id`,
         [owner.userId, owner.workspace.id],
       )
@@ -145,8 +152,11 @@ export const mcpToolsPlugin = {
     })
     ctx.http.route(ctx, 'GET', path, async ({ request, params, url }) => {
       const owner = await requireMcpOwner(ctx, request, url)
-      return ctx.database.transaction((c) =>
-        viewInventory(ctx, c, owner, params.team!, params.app!),
+      const scope = { owner, team: params.team!, resource: params.app! }
+      return ctx.database.transaction(async (c) =>
+        (await isLocalMcpProgram(c, scope))
+          ? localCatalogView(ctx, c, scope)
+          : viewInventory(ctx, c, owner, scope.team, scope.resource),
       )
     })
     ctx.http.route(ctx, 'POST', path + '/checks', async ({ request, params, url }) => {
@@ -154,6 +164,9 @@ export const mcpToolsPlugin = {
         input = z.strictObject({ requestId: z.uuid() }).safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_mcp_check')
       if (!options.key) throw new HttpError(503, 'node_identity_unavailable')
+      const scope = { owner, team: params.team!, resource: params.app! }
+      if (await isLocalMcpProgram(ctx.database.pool, scope))
+        return startLocalCatalog(ctx, options.key, scope, input.data.requestId)
       return startCheck(ctx, owner, params.team!, params.app!, input.data.requestId)
     })
     for (const step of ['input', 'result'] as const)

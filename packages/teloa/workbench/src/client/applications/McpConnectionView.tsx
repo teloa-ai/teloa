@@ -195,21 +195,27 @@ export function McpConnectionView({
                 ),
             )}
             <div className={css.actions}>
-              <button
-                className={css.btn}
-                type="button"
-                aria-expanded={settings}
-                {...mouse}
-                onClick={() => setSettings(!settings)}
-              >
-                {t('mcp.setup.configure')}
-              </button>
+              {!row.localProgram && (
+                <button
+                  className={css.btn}
+                  type="button"
+                  aria-expanded={settings}
+                  {...mouse}
+                  onClick={() => setSettings(!settings)}
+                >
+                  {t('mcp.setup.configure')}
+                </button>
+              )}
               <button
                 className={css.btn + ' ' + css.btnPrimary}
                 type="button"
                 {...mouse}
                 disabled={
-                  write.busy || waiting || !row.online || !row.supported || !row.connectionId
+                  write.busy ||
+                  waiting ||
+                  !row.online ||
+                  !row.supported ||
+                  !(row.localProgram?.ready ?? row.connectionId)
                 }
                 onClick={() => void check()}
               >
@@ -222,7 +228,7 @@ export function McpConnectionView({
                 {t('mcp.inventory.connection')}
               </a>
             </div>
-            {settings && (
+            {settings && !row.localProgram && (
               <McpConnectionSettings
                 team={team}
                 app={app}

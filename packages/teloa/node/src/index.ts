@@ -56,6 +56,8 @@ import { NodePrivateInputs, type PrivateInputChannel } from './private-input-cha
 import { receiveMessageFiles } from './message-files.ts'
 import { NodeCollector } from './collector.ts'
 import { NodeMcpDiscovery } from './mcp-discovery.ts'
+import { NodeLocalMcpCatalogs } from './local-mcp-catalog.ts'
+import { localMcpCatalogProtocolVersion } from '@teloa/protocol/node'
 import { NodeSpeech } from './speech.ts'
 import { speechCapability, type LocalSpeech } from '@teloa/protocol/node'
 import { NodeWorkspace, type NodeWorkspaceOptions } from './workspace.ts'
@@ -118,6 +120,7 @@ const nodeVersion: string = createRequire(import.meta.url)('../package.json').ve
 
 export class TeloaNode {
   readonly skillAuthority: NodeSkillAuthority
+  readonly localMcpCatalogs: NodeLocalMcpCatalogs
   private readonly journal: NodeJournal
   private readonly transfers: NodeTransfers
   private readonly collector: NodeCollector
@@ -196,6 +199,12 @@ export class TeloaNode {
       this.pairing,
       this.transfers,
       pairing.binding.teamId ? receiptDirectory : undefined,
+    )
+    this.localMcpCatalogs = new NodeLocalMcpCatalogs(
+      journal.key,
+      this.pairing,
+      this.skillAuthority,
+      receiptDirectory,
     )
     this.runChat = runChat
     this.operationDriver = operationDriver
@@ -456,7 +465,16 @@ export class TeloaNode {
       onReady?.()
       for await (const frame of frames) {
         if (this.active !== socket) throw new ControlError('stale_platform_connection')
-        this.handle(frame)
+        if (frame.type === 'catalogStart' || frame.type === 'catalogTransfer') {
+          if (
+            challenge.version < localMcpCatalogProtocolVersion ||
+            !challenge.capabilities.includes(skillAuthorityCapability)
+          )
+            throw new ControlError('local_mcp_catalog_not_negotiated')
+          if (frame.type === 'catalogStart')
+            void this.localMcpCatalogs.start(socket, frame, fileOrigin, acceptsHttp)
+          else void this.localMcpCatalogs.transfer(socket, frame)
+        } else this.handle(frame)
       }
     } catch (error) {
       if (socket.readyState === WebSocket.OPEN)
@@ -481,6 +499,7 @@ export class TeloaNode {
         this.mcpActions = false
       }
       this.localFiles?.detach(socket)
+      this.localMcpCatalogs.detach(socket)
       this.speech?.detach(socket)
       this.fileSockets.delete(socket)
       await frames.return(undefined)

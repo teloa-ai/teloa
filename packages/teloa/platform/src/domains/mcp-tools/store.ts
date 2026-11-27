@@ -8,6 +8,7 @@ import type {
   TeamResource,
 } from '@teloa/protocol'
 import type { McpDiscoveryResult } from '@teloa/protocol/node'
+import { compareMcpTools } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
@@ -226,15 +227,7 @@ export async function recordInventory(
   tools: McpObservedTool[],
 ) {
   const previous = await catalog(c, app, target)
-  const old = new Map(previous.tools.map((t) => [t.name, t.digest])),
-    names = new Set(tools.map((t) => t.name))
-  const changes = {
-    added: tools.filter((t) => !old.has(t.name)).map((t) => t.name),
-    changed: tools
-      .filter((t) => old.has(t.name) && old.get(t.name) !== t.digest)
-      .map((t) => t.name),
-    removed: previous.tools.filter((t) => !names.has(t.name)).map((t) => t.name),
-  }
+  const changes = compareMcpTools(previous.tools, tools)
   await c.query(
     `UPDATE employee_tool_grants SET revoked_at=clock_timestamp() WHERE application_id=$1 AND revoked_at IS NULL AND
     (mcp_connection_id IS DISTINCT FROM $2::uuid OR mcp_node_id IS DISTINCT FROM $3::uuid OR tool=ANY($4::text[]))`,

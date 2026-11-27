@@ -34,6 +34,12 @@ import {
 } from './terminals.ts'
 import { collectionNotice } from './collection.ts'
 import { mcpDiscoveryNotice } from './mcp.ts'
+import {
+  catalogStart,
+  catalogProgress,
+  catalogTransfer,
+  localMcpCatalogProtocolVersion,
+} from './local-mcp-catalog.ts'
 import { modelBackoff } from '../models/index.ts'
 import { modelAttempt } from './model-attempts.ts'
 import { workspaceOnline, directoryRequest, directoryResult, executionPlace } from './workspaces.ts'
@@ -52,9 +58,10 @@ export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const toolActivityProtocolVersion = 5
 export const privateCapabilitiesProtocolVersion = 7
-export const protocolVersion = privateCapabilitiesProtocolVersion
+export const protocolVersion = localMcpCatalogProtocolVersion
 export const supportedProtocolVersions = [
   protocolVersion,
+  privateCapabilitiesProtocolVersion,
   cliEnvironmentProtocolVersion,
   toolActivityProtocolVersion,
   applicationCliProtocolVersion,
@@ -298,6 +305,9 @@ const controlFrame = z.union([
   z.strictObject({ type: z.literal('stopAssignedWork'), executionId: id }),
   collectionNotice,
   mcpDiscoveryNotice,
+  catalogStart,
+  catalogProgress,
+  catalogTransfer,
   fileOfferSchema,
   fileReadSchema,
   fileGrantSchema,

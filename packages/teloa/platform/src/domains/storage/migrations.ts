@@ -1144,6 +1144,33 @@ const migrations = [
   `ALTER TABLE conversation_tool_calls ADD COLUMN capability_observation jsonb,
     ADD CHECK (capability_observation IS NULL OR
       (state='succeeded' AND parent_position IS NULL AND category='tools' AND tool_name='teloa_capabilities'));`,
+  `CREATE TABLE team_local_mcp_checks(
+     id uuid PRIMARY KEY, sequence bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
+     workspace_id uuid NOT NULL REFERENCES workspaces, owner_id uuid NOT NULL, team_id uuid NOT NULL REFERENCES teams,
+     resource_id uuid NOT NULL REFERENCES team_resources, version_id uuid NOT NULL REFERENCES team_versions,
+     node_id uuid NOT NULL REFERENCES node_bindings, host_revision integer NOT NULL, installation_id uuid NOT NULL,
+     request_id uuid NOT NULL, permit jsonb NOT NULL, expires_at timestamptz NOT NULL,
+     finished_at timestamptz, reason text, receipt jsonb, changes jsonb,
+     UNIQUE(workspace_id,request_id),
+     CHECK(receipt IS NULL OR (finished_at IS NOT NULL AND reason IS NULL AND changes IS NOT NULL)));
+   CREATE INDEX team_local_mcp_edition ON team_local_mcp_checks
+     (resource_id,version_id,node_id,host_revision,installation_id,sequence DESC);
+   ALTER TABLE employee_tool_grants ADD COLUMN mcp_installation jsonb,
+     ADD CHECK(mcp_installation IS NULL OR (mcp_connection_id IS NULL AND mcp_node_id IS NOT NULL AND mcp_tool_digest IS NOT NULL));
+   CREATE VIEW current_local_mcp_catalogs AS
+     SELECT DISTINCT ON (c.resource_id) c.id,c.workspace_id,c.owner_id,c.team_id,c.resource_id,c.version_id,
+       c.node_id,c.installation_id,c.host_revision,c.receipt
+     FROM team_local_mcp_checks c JOIN team_resources r ON r.id=c.resource_id AND r.team_id=c.team_id AND r.version_id=c.version_id
+     JOIN team_versions v ON v.id=r.version_id JOIN team_resource_artifacts a ON a.resource_id=r.id AND a.version_id=v.id
+       AND a.verified_at IS NOT NULL AND a.digest=v.definition#>>'{definition,program,dependencyLock,sha256}'
+     JOIN team_environments e ON e.team_id=c.team_id JOIN node_bindings n ON n.node_id=c.node_id AND n.environment_id=e.environment_id
+       AND n.workspace_id=c.workspace_id AND n.owner_id=c.owner_id AND n.team_id=c.team_id AND n.revoked_at IS NULL
+     JOIN team_skill_hosts h ON h.node_id=n.node_id AND h.revision=c.host_revision AND h.executor_key=c.permit#>>'{claim,pin,executorKey}'
+     JOIN LATERAL (SELECT request_id,level,digest FROM team_environment_program_permissions p
+       WHERE p.workspace_id=c.workspace_id AND p.owner_id=c.owner_id AND p.team_id=c.team_id AND p.resource_id=r.id
+       AND p.version_id=v.id AND p.node_id=n.node_id AND p.environment_id=e.environment_id ORDER BY revision DESC LIMIT 1) permission
+       ON permission.level='run' AND permission.digest=v.digest AND permission.request_id=c.installation_id
+     WHERE c.receipt IS NOT NULL ORDER BY c.resource_id,c.sequence DESC;`,
 ]
 
 export const businessSchemaVersion = migrations.length

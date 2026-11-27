@@ -20,6 +20,12 @@ import {
 import type { TeamScope } from '../teams/index.ts'
 import { installedProgram, type Declaration } from './editions.ts'
 export { employeeCliGrants, permittedCliOperation } from './employee-operations.ts'
+export {
+  isLocalMcpProgram,
+  localCatalogView,
+  startLocalCatalog,
+  observedLocalMcpGrant,
+} from './local-catalog.ts'
 
 type Target = {
   owner: TeamScope

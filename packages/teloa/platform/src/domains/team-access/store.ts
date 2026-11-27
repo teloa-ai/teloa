@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import {
   applicationReady,
+  sameMcpTool,
   versionKey,
   type TeamResource,
   type AccountDescriptor,
@@ -286,15 +287,18 @@ export class TeamAccess {
     const configuredConnections = new Set(
       results.rows.filter((row) => row.kind === 'connection').map((row) => row.resource_id),
     )
+    const catalogs = await client.query<{ application_id: string; local: boolean }>(
+      `SELECT m.application_id,false AS local FROM team_mcp_catalogs m
+       JOIN team_resources r ON r.id=m.application_id JOIN team_resource_bindings b ON b.resource_id=r.id AND b.kind='connection' AND b.account_id=m.connection_id
+       WHERE r.team_id=$1 AND m.node_id=$2
+       UNION ALL SELECT resource_id,true AS local FROM current_local_mcp_catalogs WHERE team_id=$1 AND node_id=$2`,
+      [teamId, env?.node_id ?? null],
+    )
     const checkedMcp = new Set(
-      (
-        await client.query<{ application_id: string }>(
-          `SELECT m.application_id FROM team_mcp_catalogs m
-        JOIN team_resources r ON r.id=m.application_id JOIN team_resource_bindings b ON b.resource_id=r.id AND b.kind='connection' AND b.account_id=m.connection_id
-        WHERE r.team_id=$1 AND m.node_id=$2`,
-          [teamId, env?.node_id ?? null],
-        )
-      ).rows.map((r) => r.application_id),
+      catalogs.rows.filter((row) => !row.local).map((row) => row.application_id),
+    )
+    const checkedPrograms = new Set(
+      catalogs.rows.filter((row) => row.local).map((row) => row.application_id),
     )
     const directories = new Map(
       (
@@ -315,6 +319,14 @@ export class TeamAccess {
           .map((k) => 'binding:' + k),
       )
       if (row.resource.kind === 'employee-template' && !online) missing.add('environment:offline')
+      if (
+        row.resource.kind === 'application' &&
+        row.resource.definition.mcpTransport === 'stdio' &&
+        row.resource.definition.program
+      ) {
+        if (checkedPrograms.has(row.id)) missing.delete('binding:program')
+        else missing.add('mcp:catalog')
+      }
       if (
         row.resource.kind === 'application' &&
         row.resource.definition.transport === 'mcp' &&
@@ -489,7 +501,7 @@ export class TeamAccess {
   ) {
     const resource = await this.resource(client, owner, teamId, application)
     if (resource.kind !== 'application') throw new HttpError(409, 'unknown_application_tool')
-    const mcp = await observedMcpGrant(client, teamId, application, resource, tool)
+    const mcp = await observedMcpGrant(client, teamId, application, resource, tool, owner)
     if (!mcp && !resource.definition.tools.some((t) => t.key === tool))
       throw new HttpError(409, 'unknown_application_tool')
     const person = (
@@ -522,21 +534,26 @@ export class TeamAccess {
         accountId,
         tool,
       )
-      if (
-        mcp?.digest !== expectedMcp?.digest ||
-        mcp?.connectionId !== expectedMcp?.connectionId ||
-        mcp?.nodeId !== expectedMcp?.nodeId
-      )
-        throw new HttpError(409, 'mcp_tool_changed')
+      if (!sameMcpTool(mcp, expectedMcp)) throw new HttpError(409, 'mcp_tool_changed')
       if (mcp)
         await client.query(
           `UPDATE employee_tool_grants SET revoked_at=clock_timestamp() WHERE employee_id=$1 AND application_id=$2 AND account_id=$3 AND tool=$4 AND revoked_at IS NULL
-        AND (mcp_connection_id IS DISTINCT FROM $5::uuid OR mcp_node_id IS DISTINCT FROM $6::uuid OR mcp_tool_digest IS DISTINCT FROM $7)`,
-          [employee, application, accountId, tool, mcp.connectionId, mcp.nodeId, mcp.digest],
+        AND (mcp_connection_id IS DISTINCT FROM $5::uuid OR mcp_node_id IS DISTINCT FROM $6::uuid OR mcp_tool_digest IS DISTINCT FROM $7
+          OR mcp_installation IS DISTINCT FROM $8::jsonb)`,
+          [
+            employee,
+            application,
+            accountId,
+            tool,
+            mcp.connectionId ?? null,
+            mcp.nodeId,
+            mcp.digest,
+            mcp.installation ?? null,
+          ],
         )
       const grant = (
         await client.query<{ id: string }>(
-          `INSERT INTO employee_tool_grants(id,employee_id,application_id,account_id,tool,mcp_connection_id,mcp_node_id,mcp_tool_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+          `INSERT INTO employee_tool_grants(id,employee_id,application_id,account_id,tool,mcp_connection_id,mcp_node_id,mcp_tool_digest,mcp_installation) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
     ON CONFLICT(employee_id,application_id,account_id,tool) WHERE revoked_at IS NULL DO UPDATE SET tool=EXCLUDED.tool RETURNING id`,
           [
             randomUUID(),
@@ -547,6 +564,7 @@ export class TeamAccess {
             mcp?.connectionId ?? null,
             mcp?.nodeId ?? null,
             mcp?.digest ?? null,
+            mcp?.installation ?? null,
           ],
         )
       ).rows[0]!
@@ -564,14 +582,14 @@ export class TeamAccess {
       await requireTeam(client, owner, teamId)
       const updated = await client.query<{
         application_id: string
-        mcp_connection_id: string | null
+        mcp_node_id: string | null
       }>(
-        'UPDATE employee_tool_grants g SET revoked_at=COALESCE(revoked_at,now()) FROM team_employees e WHERE g.id::text=$1 AND g.employee_id=e.id AND e.id::text=$2 AND e.team_id=$3 RETURNING g.application_id,g.mcp_connection_id',
+        'UPDATE employee_tool_grants g SET revoked_at=COALESCE(revoked_at,now()) FROM team_employees e WHERE g.id::text=$1 AND g.employee_id=e.id AND e.id::text=$2 AND e.team_id=$3 RETURNING g.application_id,g.mcp_node_id',
         [id, employee, teamId],
       )
       if (!updated.rowCount) throw new HttpError(404, 'grant_missing')
       const grant = updated.rows[0]!
-      if (grant.mcp_connection_id)
+      if (grant.mcp_node_id)
         await appendWorkbenchChange(client, owner.workspace.id, {
           kind: 'mcpCatalogChanged',
           teamId,
@@ -624,7 +642,7 @@ export class TeamAccess {
     const p = await this.assigned(client, owner, teamId, employee, application, accountId, tool)
     const grant = (
       await client.query<{ id: string }>(
-        'SELECT id FROM employee_tool_grants WHERE employee_id=$1 AND application_id=$2 AND account_id=$3 AND tool=$4 AND revoked_at IS NULL AND mcp_connection_id IS NOT DISTINCT FROM $5::uuid AND mcp_node_id IS NOT DISTINCT FROM $6::uuid AND mcp_tool_digest IS NOT DISTINCT FROM $7 FOR SHARE',
+        'SELECT id FROM employee_tool_grants WHERE employee_id=$1 AND application_id=$2 AND account_id=$3 AND tool=$4 AND revoked_at IS NULL AND mcp_connection_id IS NOT DISTINCT FROM $5::uuid AND mcp_node_id IS NOT DISTINCT FROM $6::uuid AND mcp_tool_digest IS NOT DISTINCT FROM $7 AND mcp_installation IS NOT DISTINCT FROM $8::jsonb FOR SHARE',
         [
           employee,
           application,
@@ -633,6 +651,7 @@ export class TeamAccess {
           p.mcp?.connectionId ?? null,
           p.mcp?.nodeId ?? null,
           p.mcp?.digest ?? null,
+          p.mcp?.installation ?? null,
         ],
       )
     ).rows[0]

@@ -19,6 +19,12 @@ type Answer = (
 ) => Promise<SkillAuthorityReply>
 /** Small signed control messages share the already paired socket in either connection direction. */
 export class SkillAuthorityChannel {
+  constructor(
+    private readonly catalogCheck?: (
+      socket: WebSocket,
+      request: SkillAuthorityRequest,
+    ) => Promise<SkillAuthorityReply> | undefined,
+  ) {}
   private answer: Answer | undefined
   private readonly sockets = new WeakMap<WebSocket, { version: number; pending: Set<string> }>()
   register(ctx: Context, answer: Answer) {
@@ -59,7 +65,10 @@ export class SkillAuthorityChannel {
       return send({ kind: 'unavailable' })
     pending.add(frame.ticket)
     try {
-      send(await this.answer(binding, frame.request, version >= cliEnvironmentProtocolVersion))
+      send(
+        await (this.catalogCheck?.(socket, frame.request) ??
+          this.answer(binding, frame.request, version >= cliEnvironmentProtocolVersion)),
+      )
     } catch {
       send({ kind: 'unavailable' })
     } finally {

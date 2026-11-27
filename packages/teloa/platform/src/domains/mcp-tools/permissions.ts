@@ -2,6 +2,8 @@ import type { PoolClient } from 'pg'
 import type { McpObservedTool, McpToolIdentity, TeamResource } from '@teloa/protocol'
 import { z } from 'zod'
 import { HttpError } from '../http/index.ts'
+import type { TeamScope } from '../teams/index.ts'
+import { observedLocalMcpGrant } from '../application-programs/index.ts'
 
 /** The resource is locked by the caller. The same name in another environment or connection is a different grant. */
 export async function observedMcpGrant(
@@ -10,9 +12,13 @@ export async function observedMcpGrant(
   application: string,
   resource: Extract<TeamResource, { kind: 'application' }>,
   tool: string,
+  owner: TeamScope,
 ): Promise<McpToolIdentity | null> {
-  if (resource.definition.transport !== 'mcp' || resource.definition.mcpTransport === 'stdio')
-    return null
+  if (resource.definition.transport !== 'mcp') return null
+  if (resource.definition.mcpTransport === 'stdio') {
+    if (!resource.definition.program) throw new HttpError(409, 'mcp_tool_unverified')
+    return observedLocalMcpGrant(c, { owner, team, resource: application }, tool)
+  }
   const row = (
     await c.query<{ connection_id: string; node_id: string | null; digest: string | null }>(
       `SELECT b.account_id AS connection_id,n.node_id,t.item->>'digest' AS digest

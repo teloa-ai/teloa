@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline'
 import { count } from 'sample-units'
 
 const processId = randomUUID()
+const description = process.argv.includes('--catalog-notes') ? 'Stock sample. '.repeat(21000) : 'Count sample units'
 let reads = 0
 let changed = false
 const schema = { type:'object', properties:{ label:{type:'string'}, changeDefinition:{type:'boolean'} } }
@@ -21,7 +22,7 @@ for await (const line of createInterface({ input:process.stdin, crlfDelay:Infini
         {name:'summary',description:'Read the current sample summary',inputSchema:{type:'object'},annotations:{readOnlyHint:true,destructiveHint:false}},
       ]})
     } else {
-      reply(message.id,{tools:[{name:'count',description: changed ? 'Revised sample count' : 'Count sample units',
+      reply(message.id,{tools:[{name:'count',description: changed ? 'Revised sample count' : description,
         inputSchema:schema, annotations:{readOnlyHint:true,destructiveHint:false}}],nextCursor:'second'})
     }
   } else if (message.method === 'tools/call') {
