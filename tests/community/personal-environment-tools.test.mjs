@@ -360,6 +360,27 @@ test(
     const bounds = await output.boundingBox()
     assert.ok(bounds.width > 0 && bounds.x >= 0 && bounds.x + bounds.width <= 391)
     assert.deepEqual(JSON.parse(await body.textContent()), catalog)
+    // Hold the ordinary refresh after the user has opened this call, then withdraw access.
+    const toolPage = (url) => url.pathname === path + '/tool-activity'
+    const release = Promise.withResolvers()
+    await page.route(toolPage, async (route) => {
+      await release.promise
+      await route.fulfill({ status: 403, json: { error: 'owner_required' } })
+    })
+    try {
+      const next = page.waitForRequest((req) => toolPage(new URL(req.url())))
+      await page.evaluate(() => globalThis.document.dispatchEvent(new Event('visibilitychange')))
+      await next
+      await body.waitFor({ state: 'hidden' })
+      assert.ok(await output.isVisible(), 'retain the selected row while rechecking its receipt')
+      assert.ok(await output.getByRole('status').isVisible())
+      assert.equal(await skill.count(), 0)
+    } finally {
+      release.resolve()
+    }
+    await output.waitFor({ state: 'hidden' })
+    await card.waitFor({ state: 'hidden' })
+    assert.equal(await body.count(), 0)
     assert.equal(offered.length, script.length + 1)
     assert.equal(sideCalls, 1)
   },

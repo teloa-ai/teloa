@@ -156,8 +156,8 @@ export function ChatToolGroup({
         <div ref={contentRef} className={css.content} data-step-process-content>
           {calls.map((call) => {
             const state = call.state === 'started' && !active ? 'unconfirmed' : call.state
-            const inspectable = current && call.hasCapabilityObservation === true
-            const showing = inspectable && open && inspectedCall === call.id
+            const hasObservation = call.hasCapabilityObservation === true
+            const showing = hasObservation && open && inspectedCall === call.id
             const outputId = `${bodyId}-output-${call.id}`
             return (
               <Fragment key={call.id}>
@@ -170,7 +170,7 @@ export function ChatToolGroup({
                   <StateDot state={dots[state]} />
                   <code>{call.name}</code>
                   <span>{t(states[state])}</span>
-                  {inspectable && (
+                  {hasObservation && (current || showing) && (
                     <button
                       type="button"
                       className={outputCss.inspectButton}
@@ -187,6 +187,7 @@ export function ChatToolGroup({
                   <RecordedCapabilityOutput
                     id={outputId}
                     source={{ conversation, message, execution, call }}
+                    current={current}
                   />
                 )}
               </Fragment>

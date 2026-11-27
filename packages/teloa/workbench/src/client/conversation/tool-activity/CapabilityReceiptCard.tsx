@@ -37,9 +37,17 @@ function useCapabilityReceipt(
   return { ...read, requested: path !== null, retry: () => setAttempt((n) => n + 1) }
 }
 
-export function RecordedCapabilityOutput({ source, id }: { source: CallSource; id: string }) {
+export function RecordedCapabilityOutput({
+  source,
+  id,
+  current,
+}: {
+  source: CallSource
+  id: string
+  current: boolean
+}) {
   const { t } = useI18n()
-  const read = useCapabilityReceipt(source, true)
+  const read = useCapabilityReceipt(source, current)
   const label = t('conversation.tool.output')
   return (
     <section id={id} className={css.ioCard} aria-label={`${label} · ${source.call.name}`}>
