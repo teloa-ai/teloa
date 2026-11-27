@@ -2,6 +2,7 @@ import type { AssistantMode } from '@teloa/protocol'
 import type { ProductLocale } from '../../i18n/locale.ts'
 import { markdownLabels } from '../../conversation/markdown-labels.ts'
 import { en, zh, type PresetTranslate } from './locales.ts'
+import { privateCreatorGuide } from './private-creator-guide.ts'
 
 const languages = ['zh-Hant', 'ja', 'ko', 'vi', 'es', 'fr', 'de', 'pt'] as const
 const labels = {
@@ -24,26 +25,6 @@ const labels = {
     'Personnalisés',
     'Benutzerdefiniert',
     'Personalizados',
-  ],
-  setDefault: [
-    '設為新任務預設',
-    '新しいタスクの既定に設定',
-    '새 작업의 기본값으로 설정',
-    'Đặt làm mặc định cho tác vụ mới',
-    'Usar por defecto en tareas nuevas',
-    'Choisir par défaut pour les nouvelles tâches',
-    'Als Standard für neue Aufgaben festlegen',
-    'Usar por padrão em novas tarefas',
-  ],
-  inUse: [
-    '新任務預設',
-    '新しいタスクの既定',
-    '새 작업 기본값',
-    'Mặc định cho tác vụ mới',
-    'Predeterminado para tareas nuevas',
-    'Par défaut pour les nouvelles tâches',
-    'Standard für neue Aufgaben',
-    'Padrão para novas tarefas',
   ],
   view: [
     '查看設定',
@@ -85,16 +66,6 @@ const labels = {
     'Créer un profil avec l’Agent',
     'Ein Profil mit dem Agent erstellen',
     'Criar um perfil com o Agent',
-  ],
-  sectionIntro: [
-    '選擇 Agent 的工具和工作方式。日常任務使用標準模式，擴充 DSH 時使用創造模式。',
-    'Agent のツールと動作を選びます。日常の作業には標準モード、DSH の拡張にはクリエイターモードを使用します。',
-    'Agent의 도구와 작업 방식을 선택하세요. 일상 업무에는 표준 모드를, DSH 확장에는 크리에이터 모드를 사용하세요.',
-    'Chọn công cụ và cách làm việc của Agent. Dùng chế độ tiêu chuẩn cho công việc hằng ngày và chế độ sáng tạo để mở rộng DSH.',
-    'Elige las herramientas y la forma de trabajar del Agent. Usa el modo estándar para el trabajo diario y el modo creador para ampliar DSH.',
-    'Choisissez les outils et le fonctionnement de l’Agent. Utilisez le mode standard au quotidien et le mode création pour étendre DSH.',
-    'Wählen Sie die Werkzeuge und Arbeitsweise des Agent. Nutzen Sie den Standardmodus für tägliche Aufgaben und den Erstellungsmodus für DSH-Erweiterungen.',
-    'Escolha as ferramentas e a forma de trabalho do Agent. Use o modo padrão no dia a dia e o modo de criação para ampliar o DSH.',
   ],
   nav: [
     'Agent 預設',
@@ -146,16 +117,6 @@ const labels = {
     'Erstellungsmodus',
     'Modo de criação',
   ],
-  presetCordisDescription: [
-    '使用對話製作外掛和預設。',
-    '会話からプラグインやプリセットを作成します。',
-    '대화로 플러그인과 프리셋을 만듭니다.',
-    'Tạo tiện ích và cấu hình qua hội thoại.',
-    'Crear complementos y perfiles mediante una conversación.',
-    'Créer des extensions et des profils par conversation.',
-    'Erweiterungen und Profile im Gespräch erstellen.',
-    'Criar extensões e perfis por meio de uma conversa.',
-  ],
   privateStandardDescription: [
     '分析資料、使用工具並交付工作成果。',
     '資料を分析し、ツールを使って成果をまとめます。',
@@ -200,6 +161,9 @@ export function presetCopy(locale: ProductLocale): PrivatePresetTranslate {
   const toolbar = markdownLabels[chinese ? 'zh' : 'en'].code.toolbarLabels
   const dictionary: Record<PrivatePresetKey, string> = {
     ...(chinese ? zh : en),
+    ...privateCreatorGuide(lang),
+    seatHint: chinese ? '选择新对话使用的预设' : 'Choose a preset for this new chat',
+    headerHint: chinese ? '开始这段对话时选择的预设' : 'The preset used when this chat started',
     'codeBlock.title': toolbar.codeLabel,
     'codeBlock.wrap': toolbar.wrapLabel,
     'codeBlock.unwrap': toolbar.unwrapLabel,

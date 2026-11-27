@@ -7,8 +7,35 @@ import { firefox } from 'playwright'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { MAIN_LOCALES } from '../../packages/teloa/workbench/src/client/i18n/locale.ts'
+import { presetCopy } from '../../packages/teloa/workbench/src/client/models/presets/private-presets.ts'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
+
+test('the shipped languages describe the private Creator workflow in the original three examples', () => {
+  const introductions = new Set(),
+    explanations = new Set()
+  for (const language of MAIN_LOCALES) {
+    const text = presetCopy(language)
+    introductions.add(text('guideCordisIntro'))
+    explanations.add(text('guideCordisExplanation'))
+    assert.equal(text('guideCordisExplanation').match(/^### .+$/gm)?.length, 3, language)
+    assert.equal(text('guideCordisUsage').match(/^### .+$/gm)?.length, 3, language)
+    assert.equal(text('guideCordisUsage').match(/^> .+$/gm)?.length, 3, language)
+  }
+  assert.equal(introductions.size, MAIN_LOCALES.length)
+  assert.equal(explanations.size, MAIN_LOCALES.length)
+  assert.match(
+    presetCopy('en')('guideCordisExplanation'),
+    /confirm installation and activation separately/,
+  )
+  for (const language of ['zh-TW', 'zh-HK']) {
+    assert.equal(
+      presetCopy(language)('guideCordisUsage'),
+      presetCopy('zh-Hant')('guideCordisUsage'),
+    )
+  }
+})
 
 test(
   'the original preset settings read declarations from the private Node, keep separate defaults for new conversations, and start an unsent Creator draft',
@@ -114,13 +141,27 @@ test(
     await card(page, 'cordis')
       .getByRole('button', { name: /模式说明/ })
       .click()
+    assert.match(await reader.innerText(), /私人助手主聊/)
+    assert.match(
+      await reader.getByRole('tabpanel', { name: '模式说明' }).innerText(),
+      /分别确认安装和启用/,
+    )
+    if (process.env.TELOA_UI_EVIDENCE)
+      await reader.screenshot({
+        path: join(process.env.TELOA_UI_EVIDENCE, 'current-private-creator-guide.png'),
+        animations: 'disabled',
+      })
     await reader.getByRole('tab', { name: '如何使用' }).click()
+    const examples = reader.getByRole('tabpanel', { name: '如何使用' })
+    assert.equal(await examples.getByRole('heading', { level: 3 }).count(), 3)
+    assert.match(await examples.innerText(), /草稿/)
+    assert.doesNotMatch(await examples.innerText(), /完成安装|保存成可选择的预设/)
     await page.keyboard.press('Escape')
     await card(page, 'cordis')
-      .getByRole('button', { name: /设为新任务默认/ })
+      .getByRole('button', { name: /设为新主聊默认/ })
       .click()
     await card(second, 'cordis')
-      .getByRole('button', { name: /新任务默认/, disabled: true })
+      .getByRole('button', { name: /新主聊默认/, disabled: true })
       .waitFor()
     assert.equal((await mode(first.id)).mode, 'standard')
     assert.equal((await mode(initial.id)).mode, 'standard')
@@ -134,10 +175,10 @@ test(
     })
     assert.equal(wrong.status, 409)
     await card(second, 'teloa-standard')
-      .getByRole('button', { name: /设为新任务默认/ })
+      .getByRole('button', { name: /设为新主聊默认/ })
       .click()
     await card(page, 'teloa-standard')
-      .getByRole('button', { name: /新任务默认/, disabled: true })
+      .getByRole('button', { name: /新主聊默认/, disabled: true })
       .waitFor()
     assert.deepEqual(await f.json('POST', '/conversations', { requestId }), inherited)
     await page.getByRole('button', { name: '让 Agent 帮我创建预设模式' }).click()
@@ -156,7 +197,7 @@ test(
     )
     await second.reload({ waitUntil: 'domcontentloaded' })
     await card(second, 'teloa-standard')
-      .getByRole('button', { name: /新任务默认/, disabled: true })
+      .getByRole('button', { name: /新主聊默认/, disabled: true })
       .waitFor()
     assert.equal(await second.getByRole('button', { name: '让 Agent 帮我创建预设模式' }).count(), 0)
     assert.equal((await f.api('GET', docs + 'creator')).status, 503)
