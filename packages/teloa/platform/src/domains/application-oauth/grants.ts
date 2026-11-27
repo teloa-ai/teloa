@@ -28,6 +28,10 @@ type Grant = {
 const keyWhere = 'team_id=$1 AND application_id=$2 AND connection_id=$3 AND identity_id=$4'
 const key = (s: Selection) => [s.team, s.app, s.connection, s.identity]
 const changed = () => new HttpError(409, 'oauth_identity_changed')
+function currentAccess(access: string, expires: Date) {
+  if (expires.getTime() <= Date.now()) throw new HttpError(409, 'oauth_short_token_required')
+  return access
+}
 const declaredScopes = "COALESCE(v.definition#>'{definition,oauthScopes}', '[]'::jsonb)"
 async function readGrant(c: PoolClient, s: Selection, lock = false) {
   return (
@@ -224,7 +228,7 @@ export class ApplicationGrants {
         await this.ctx.credentials.oauthMaterial(c, owner, s.team, g.credential_id),
       ) as Material
       if (g.expires_at.getTime() > Date.now() + 5000)
-        return { kind: 'ready' as const, access: old.access }
+        return { kind: 'ready' as const, access: old.access, expires: g.expires_at }
       if (!old.refresh && !(g.config.grant === 'client_credentials' && old.clientSecret)) {
         await c.query(
           "UPDATE team_application_oauth SET state='login-required',refresh_claim=NULL WHERE " +
@@ -254,12 +258,13 @@ export class ApplicationGrants {
       result = await this.claim(owner, s, endpoint)
     }
     if (result.kind === 'login') throw new HttpError(409, 'oauth_login_required')
-    if (result.kind === 'ready') return result.access
+    if (result.kind === 'ready') return currentAccess(result.access, result.expires)
     const { g, old, claim } = result
+    let renewed: Awaited<ReturnType<typeof refreshToken>>
     try {
-      const token = await refreshToken(g.server, g.config, old)
-      if (token.subject !== g.subject) throw new HttpError(409, 'oauth_subject_changed')
-      return await db.independentTransaction(async (c) => {
+      renewed = await refreshToken(g.server, g.config, old)
+      if (renewed.subject !== g.subject) throw new HttpError(409, 'oauth_subject_changed')
+      await db.independentTransaction(async (c) => {
         const current = await readGrant(c, s, true)
         if (!current?.current_scopes || !sameScopes(g.config.scopes, current.current_scopes))
           throw new HttpError(409, 'oauth_scope_changed')
@@ -267,17 +272,16 @@ export class ApplicationGrants {
           "UPDATE team_application_oauth SET state='active',refresh_claim=NULL,expires_at=$6,updated_at=clock_timestamp() WHERE " +
             keyWhere +
             ' AND refresh_claim=$5',
-          [...key(s), claim, token.expires],
+          [...key(s), claim, renewed.expires],
         )
         if (!updated.rowCount) throw changed()
         await this.ctx.credentials.saveOAuthMaterial(
           c,
           owner,
           s.team,
-          JSON.stringify(token.material),
+          JSON.stringify(renewed.material),
           g.credential_id,
         )
-        return token.material.access
       })
     } catch (error) {
       await db.independentTransaction((c) =>
@@ -296,5 +300,7 @@ export class ApplicationGrants {
       )
       throw error
     }
+    // A database wait can outlive the access token. Keep the rotated refresh token for the next call.
+    return currentAccess(renewed.material.access, renewed.expires)
   }
 }

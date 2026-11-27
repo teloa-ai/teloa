@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee } from './business-fixture.mjs'
@@ -182,6 +183,75 @@ test(
     }
     await assert.rejects(rotating, /oauth_identity_changed/)
     assert.equal((await consentState()).state, 'revoked')
+  },
+)
+
+test(
+  'a token that expires while its rotated credentials are being saved never reaches the caller',
+  { timeout: 60000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    const auth = await syntheticIssuer(t)
+    const endpoint = 'https://instrument.example.invalid/mcp'
+    const app = await oauthTeam(f, '短期设备账号', endpoint)
+    const login = await consent(f, auth, app)
+    assert.equal((await f.api('GET', login.callback)).status, 200)
+    const owner = await f.json('GET', '/api/session')
+    const access = () =>
+      f.ctx.applicationOAuth.access(
+        owner,
+        {
+          team: app.team.id,
+          app: app.app,
+          connection: app.connection,
+          identity: app.employee,
+        },
+        endpoint,
+      )
+    const account = [app.team.id, app.employee]
+    await f.ctx.database.pool.query(
+      'UPDATE team_application_oauth SET expires_at=clock_timestamp() WHERE team_id=$1 AND identity_id=$2',
+      account,
+    )
+    const gate = { started: Promise.withResolvers(), release: Promise.withResolvers() }
+    auth.state.gate = gate
+    auth.state.lifetime = 4
+    const pending = access()
+    void pending.catch(() => {})
+    const lock = await f.ctx.database.pool.connect()
+    try {
+      await gate.started.promise
+      await lock.query('BEGIN')
+      const {
+        rows: [holder],
+      } = await lock.query(
+        'SELECT pg_backend_pid() AS pid FROM team_application_oauth WHERE team_id=$1 AND identity_id=$2 FOR UPDATE',
+        account,
+      )
+      gate.release.resolve()
+      await until(
+        async () =>
+          (
+            await f.ctx.database.pool.query(
+              'SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS waiting',
+              [holder.pid],
+            )
+          ).rows[0].waiting,
+        Boolean,
+        'refreshed credential waiting for its own account row',
+        8000,
+      )
+      await delay(auth.state.lifetime * 1000)
+    } finally {
+      gate.release.resolve()
+      await lock.query('ROLLBACK')
+      lock.release()
+    }
+    await assert.rejects(pending, /oauth_short_token_required/)
+    assert.equal(auth.state.refreshes, 1)
+    auth.state.lifetime = 300
+    assert.ok(auth.issued.has(await access()))
+    assert.equal(auth.state.refreshes, 2)
   },
 )
 

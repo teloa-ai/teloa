@@ -56,3 +56,9 @@ pnpm check:workbench-sources --row S04
 `pnpm --filter @teloa/platform build` 成功。重跑上述 OAuth 与远程 MCP 目录验收，7/7 通过，用时 78 秒，零跳过、零取消。
 
 另从签署提交 `a78a9373` 制作源码归档，SHA-256 为 `cd13a092b6a603edf85a84396eb1a6d7908aba9d1885b8d5d2724b368f124636`。在解压目录离线安装、构建，测试环境从归档读取平台、Node 和工作台。浏览器登录、HTTPS、续期、授权范围与 MCP 目录六项通过，用时 117 秒。另跑采集与获批业务调用，一项通过，用时 14 秒。授权服务、业务数据和账号均来自隔离测试。[OAuth 端到端用例](../../../../tests/community/application-oauth-work.test.mjs) · [浏览器登录](../../../../tests/community/application-oauth-browser.test.mjs)
+
+### 续期完成时再次核对有效期
+
+2026-11-27，合成授权服务签发 4 秒的访问令牌，并轮换只能使用一次的刷新令牌。用另一个 PostgreSQL 事务锁住这个账号，确认保存操作正在等待，待令牌过期后释放锁。修正前调用方仍取得了过期的令牌。修正后，平台保存轮换后的凭据，在实际交付前拒绝过期令牌。下一次调用仍能用新凭据续期并获得有效令牌，两次请求各续期一次。[复现用例](../../../../tests/community/application-oauth.test.mjs)
+
+平台构建和类型检查通过。按上述串行命令复查 OAuth 和远程 MCP 目录，共 8/8 通过，用时 74 秒，零跳过、零取消。
