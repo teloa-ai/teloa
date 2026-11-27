@@ -57,6 +57,7 @@ export type WorkbenchChange =
     }
   | { kind: 'executionChanged'; conversationId: string; executionId: string; state: string }
   | { kind: 'executionTeamChanged'; conversationId: string; executionId: string }
+  | { kind: 'toolActivityChanged'; conversationId: string; executionId: string }
   | { kind: 'modelSettingsChanged' }
   | { kind: 'assistantPresetSettingsChanged' }
   | { kind: 'projectFoldersChanged'; environmentId: string }

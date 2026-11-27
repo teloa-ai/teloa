@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import { projectToolActivity } from '../../packages/teloa/node-dsh-adapter/lib/tool-activity.js'
+import { toolActivity } from '../../packages/teloa/protocol/lib/index.js'
+import { toolActivityProtocolVersion } from '../../packages/teloa/protocol/lib/node/index.js'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { openPeer } from './scripted-node.mjs'
+
+test('the adapter pairs nested calls, ignores a different step and withholds contradictory or unpaired success', () => {
+  const rows = []
+  const project = projectToolActivity((call) => rows.push(toolActivity.parse(call)))
+  let seq = 0
+  const emit = (type, data) => project({ type, seq: ++seq, data })
+  const call = (callId, name, step = 1) =>
+    emit('tool/call', { turn: 1, step, callId, name, arguments: 'never publish arguments' })
+  const result = (callId, isError = false, step = 1, source = callId) =>
+    emit('tool/result', {
+      turn: 1,
+      step,
+      message: {
+        role: 'tool',
+        toolCallId: callId,
+        source: { kind: 'tool', callId: source },
+        isError,
+        content: [{ type: 'text', text: 'never publish result' }],
+      },
+    })
+  call('native-id', 'run_code')
+  const child = {
+    rootCallId: 'native-id',
+    parentCallId: 'native-id',
+    subCallId: 'nested-native-id',
+    name: 'write',
+    arguments: {},
+  }
+  emit('tool/ptc-dispatch-start', child)
+  emit('tool/ptc-dispatch', { ...child, isError: true, content: [] })
+  result('native-id', false, 2)
+  assert.equal(rows.length, 3)
+  result('native-id')
+  assert.deepEqual(
+    rows.map(({ id, parent, group, state }) => [id, parent, group, state]),
+    [
+      [1, undefined, 1, 'started'],
+      [2, 1, 1, 'started'],
+      [2, 1, 1, 'failed'],
+      [1, undefined, 1, 'succeeded'],
+    ],
+  )
+  emit('assistant/message', { message: { content: [{ type: 'text', text: 'visible reply' }] } })
+  call('native-id', 'write', 2)
+  result('native-id', false, 2, 'different')
+  result('native-id', false, 2)
+  assert.deepEqual(rows.at(-1), {
+    id: 3,
+    group: 3,
+    category: 'write',
+    name: 'write',
+    state: 'unconfirmed',
+  })
+  call('next-native-id', 'run_code', 3)
+  emit('tool/ptc-dispatch', {
+    ...child,
+    rootCallId: 'next-native-id',
+    parentCallId: 'next-native-id',
+    subCallId: 'unknown',
+    isError: true,
+  })
+  result('next-native-id', false, 3)
+  assert.equal(rows.at(-1).state, 'unconfirmed')
+  const encoded = JSON.stringify(rows)
+  assert.doesNotMatch(encoded, /never publish|native-id|visible reply/)
+  assert.equal(toolActivity.safeParse({ ...rows[0], arguments: 'private' }).success, false)
+})
+
+test('only negotiated chat calls become visible after a contiguous receipt and keep their identity and page across retries', async (t) => {
+  const f = await protocolFixture(t)
+  let peer = await openPeer(f.endpoint, f.pairing, f.journal.key, { versions: [4] })
+  f.closePeers(() => peer.stop())
+  const current = await f.json('POST', '/conversations', {})
+  const root = '/conversations/' + current.id
+  const start = () =>
+    f.json('POST', root + '/messages', { requestId: randomUUID(), text: '核对样例文件。' })
+  const frame = (executionId, seq, data) => ({
+    type: 'event',
+    executionId,
+    seq,
+    data,
+    eventId: randomUUID(),
+  })
+  const write = { id: 1, group: 1, name: 'write', category: 'write', state: 'started' }
+  const data = (call) => ({ kind: 'toolActivity', call })
+  const apply = (event, binding = f.pairing.binding) => f.ctx.executions.record(binding, event)
+  const old = await start()
+  assert.equal((await peer.receive('command')).reportToolActivity, undefined)
+  await assert.rejects(
+    apply(frame(old.executionId, 1, data(write))),
+    /tool_activity_not_negotiated/,
+  )
+  await apply(frame(old.executionId, 1, { kind: 'cancelled' }))
+  await peer.stop()
+  peer = await openPeer(f.endpoint, f.pairing, f.journal.key, {
+    versions: [toolActivityProtocolVersion, 4],
+  })
+  const run = await start(),
+    id = run.executionId
+  assert.equal((await peer.receive('command')).reportToolActivity, true)
+  const history = await f.json('GET', root + '/messages')
+  const cursor = history.messages.find((m) => m.id === run.inputMessageId).cursor
+  const path = root + '/tool-activity?' + new URLSearchParams({ from: cursor, through: cursor })
+  const ready = frame(id, 1, data(write))
+  const success = frame(id, 2, data({ ...write, state: 'succeeded' }))
+  await peer.stop()
+  peer = await openPeer(f.endpoint, f.pairing, f.journal.key, { versions: [4] })
+  peer.send(ready)
+  const [code, reason] = await peer.closed
+  assert.equal(code, 1008)
+  assert.equal(reason.toString(), 'tool_activity_not_negotiated')
+  assert.deepEqual((await f.json('GET', path)).items, [])
+  await peer.stop()
+  peer = await openPeer(f.endpoint, f.pairing, f.journal.key, {
+    versions: [toolActivityProtocolVersion],
+  })
+  await assert.rejects(
+    apply(ready, { ...f.pairing.binding, environmentId: randomUUID() }),
+    /execution_scope_rejected/,
+  )
+  assert.equal(await apply(success), 0)
+  assert.deepEqual((await f.json('GET', path)).items, [])
+  assert.equal(await apply(ready), 2)
+  assert.equal(await apply(success), 2)
+  assert.deepEqual((await f.json('GET', path)).items, [
+    { executionId: id, messageId: run.inputMessageId, call: { ...write, state: 'succeeded' } },
+  ])
+  await assert.rejects(
+    apply(frame(id, 3, data({ ...write, name: 'read', category: 'read', state: 'failed' }))),
+    /tool_activity_identity_changed/,
+  )
+  await assert.rejects(
+    apply(frame(id, 3, data({ ...write, id: 3, group: 1 }))),
+    /invalid_tool_activity_group/,
+  )
+  await apply(frame(id, 3, data({ ...write, state: 'failed' })))
+  assert.equal((await f.json('GET', path)).items[0].call.state, 'unconfirmed')
+  for (let index = 2; index <= 65; index++)
+    await apply(frame(id, index + 2, data({ ...write, id: index })))
+  const first = await f.json('GET', path)
+  assert.equal(first.items.length, 64)
+  const last = await f.json('GET', path + '&after=' + first.next)
+  assert.equal(last.next, null)
+  assert.equal(last.items[0].call.id, 65)
+  const other = await f.json('POST', '/conversations', {})
+  assert.deepEqual((await f.json('GET', path.replace(current.id, other.id))).items, [])
+  assert.equal((await f.api('GET', path + '&asEmployee=' + randomUUID())).status, 403)
+  assert.equal((await f.api('GET', path, undefined, '')).status, 401)
+  await apply(frame(id, 68, { kind: 'completed' }))
+  await assert.rejects(apply(frame(id, 69, data({ ...write, id: 66 }))), /event_after_completion/)
+})

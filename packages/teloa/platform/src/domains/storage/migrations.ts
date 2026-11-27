@@ -1130,6 +1130,17 @@ const migrations = [
   `ALTER TABLE work_turns ADD COLUMN public_settings jsonb;`,
   `ALTER TABLE team_extension_permissions RENAME TO team_environment_program_permissions;
    ALTER TABLE team_environment_program_permissions RENAME COLUMN artifact_digest TO digest;`,
+  `CREATE TABLE conversation_tool_calls (
+     cursor bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+     execution_id uuid NOT NULL REFERENCES executions(id) ON DELETE CASCADE,
+     position integer NOT NULL CHECK (position > 0),
+     group_start integer NOT NULL CHECK (group_start BETWEEN 1 AND position),
+     parent_position integer CHECK (parent_position >= group_start AND parent_position < position),
+     tool_name text NOT NULL, category text NOT NULL,
+     state text NOT NULL CHECK (state IN ('started','succeeded','failed','unconfirmed')),
+     UNIQUE (execution_id,position),
+     FOREIGN KEY (execution_id,parent_position) REFERENCES conversation_tool_calls(execution_id,position)
+   );`,
 ]
 
 export const businessSchemaVersion = migrations.length

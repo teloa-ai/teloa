@@ -1,5 +1,7 @@
 # 规划核对记录
 
+C03 的工具过程组已按原主聊与执行接入，独立核对了固定版 DSH 的六次工具调用、历史回执及失败子调用的标题。[源码、回执和浏览器验收](evidence/tool-process-outcomes.md)
+
 [按页查实际验收](evidence/source-inventory.md#按页查实际验收)可按 53 个原页面编号找到对应的操作、界面对照和回执。B06 的图片、CSV 和群消息见[看板分享](evidence/dashboard-sharing.md)。
 
 S03 开发者工具的本人偏好已从两台设备的通用设置与执行诊断核对。[保存、失败与恢复](evidence/local-settings-controls.md#在两台设备查看同一份诊断)

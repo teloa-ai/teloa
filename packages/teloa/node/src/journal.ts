@@ -231,6 +231,14 @@ export class NodeJournal {
       .all(nodeScope(binding), executionId, after, NodeJournal.pageSize)
       .map((row) => JSON.parse(String(row.payload)) as PersistentEvent)
   }
+  pendingToolRuns(binding: Binding) {
+    const rows = this.db
+      .prepare(
+        "SELECT DISTINCT execution_id FROM events WHERE scope=? AND json_extract(payload,'$.data.kind')='toolActivity'",
+      )
+      .all(nodeScope(binding))
+    return new Set(rows.map((row) => String(row.execution_id)))
+  }
   acknowledge(binding: Binding, executionId: string, through: number) {
     const scope = nodeScope(binding)
     this.transaction(() => {

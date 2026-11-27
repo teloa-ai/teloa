@@ -51,6 +51,7 @@ export interface ChatTurn {
   /** Canonical location from a successful file mutation in the replying session. */
   onProducedFile?: (path: string) => void
   onExecutionTeam?: (view: import('../workbench/execution-team.ts').ExecutionTeamSnapshot) => void
+  onToolActivity?: (call: import('../workbench/tool-activity.ts').ToolActivity) => void
 }
 export type QuestionTurn = Omit<
   ChatTurn,
@@ -67,6 +68,7 @@ export type QuestionTurn = Omit<
   | 'sharedFiles'
   | 'onProducedFile'
   | 'onExecutionTeam'
+  | 'onToolActivity'
 >
 export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   components?: import('../workbench/components.ts').RuntimeComponents

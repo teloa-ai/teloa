@@ -18,6 +18,8 @@ import {
   defaultModelBackoff,
   executionTeamSnapshot,
   installedComponent,
+  toolActivity,
+  type ToolActivity,
   type ExecutionTeamSnapshot,
 } from '@teloa/protocol'
 import { modelAttempt } from '@teloa/protocol/node'
@@ -87,6 +89,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       'environmentTools' in turn ||
       'onProducedFile' in turn ||
       'onExecutionTeam' in turn ||
+      'onToolActivity' in turn ||
       'sharedFiles' in turn ||
       'assistantMode' in turn ||
       'nativeSessionId' in turn ||
@@ -263,6 +266,7 @@ async function runDshTurn(
                 ...(scopedFileReads ? { sharedReadPaths: scopedFileReads } : {}),
                 ...(turn.onProducedFile && !question ? { reportWorkingFiles: true } : {}),
                 ...(turn.onExecutionTeam && !question ? { reportExecutionTeam: true } : {}),
+                ...(turn.onToolActivity && !question ? { reportToolActivity: true } : {}),
                 ...(turn.onModelAttempt || sumAttempts ? { modelAttempts: true } : {}),
                 ...(turn.materials ? { materialTools: { canEdit: turn.materials.canEdit } } : {}),
                 ...(turn.recordChanges ? { recordChanges: true } : {}),
@@ -365,6 +369,7 @@ async function runDshTurn(
     const waiting: Fragment[] = []
     const produced = new Map<string, Set<string>>()
     let waitingTeam: { session: string; view: ExecutionTeamSnapshot } | undefined
+    const waitingCalls: { session: string; call: ToolActivity }[] = []
     let waitingSize = 0
     let sawStderr = false
     child.stderr!.on('data', () => {
@@ -389,6 +394,9 @@ async function runDshTurn(
             turn.onSession(root)
             if (waitingTeam?.session === root) turn.onExecutionTeam?.(waitingTeam.view)
             waitingTeam = undefined
+            for (const item of waitingCalls)
+              if (item.session === root) turn.onToolActivity?.(item.call)
+            waitingCalls.length = 0
             for (const part of waiting)
               if (part.sessionId === root) turn.onText(part.text, part.reset)
             waiting.length = 0
@@ -401,6 +409,23 @@ async function runDshTurn(
         lines(child.stdio[3] as Readable, (value) => {
           if (value.modelLimit === 'output' && turn.maxOutputTokens) {
             outputExhausted = true
+            return
+          }
+          if ('toolCall' in value) {
+            if (
+              !turn.onToolActivity ||
+              typeof value.sessionId !== 'string' ||
+              value.sessionId.length > 256
+            )
+              throw Error('Invalid tool activity')
+            if (root && value.sessionId !== root) return
+            const call = toolActivity.parse(value.toolCall)
+            if (root) turn.onToolActivity(call)
+            else {
+              if (waitingCalls.length >= 256)
+                throw Error('DSH session missing before tool activity')
+              waitingCalls.push({ session: value.sessionId, call })
+            }
             return
           }
           if ('executionTeam' in value) {

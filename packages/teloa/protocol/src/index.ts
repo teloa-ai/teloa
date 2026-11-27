@@ -1,5 +1,12 @@
 export { canonicalJson } from './canonical-json.ts'
 export {
+  toolActivity,
+  conversationToolCall,
+  type ToolActivity,
+  type ConversationToolCall,
+  type ConversationToolPage,
+} from './workbench/tool-activity.ts'
+export {
   executionTeamReceipt,
   executionTeamSnapshot,
   type ExecutionTeamSnapshot,

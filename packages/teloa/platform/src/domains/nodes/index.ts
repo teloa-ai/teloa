@@ -44,6 +44,7 @@ import {
   taskSkillCapability,
   skillAuthorityCapability,
   applicationCliProtocolVersion,
+  toolActivityProtocolVersion,
   taskSkillDirectoryCapability,
   stopTeamWorkCapability,
   teamActionCapability,
@@ -176,6 +177,7 @@ export class NodeGateway {
   private readonly modelAttempts = new WeakSet<WebSocket>()
   private readonly replyWorkingFiles = new WeakSet<WebSocket>()
   private readonly executionTeams = new WeakSet<WebSocket>()
+  private readonly toolActivitySockets = new WeakSet<WebSocket>()
   private readonly collectors = new WeakSet<WebSocket>()
   private readonly mcpDiscoverers = new WeakSet<WebSocket>()
   private readonly mcpActions = new WeakSet<WebSocket>()
@@ -637,6 +639,7 @@ export class NodeGateway {
         throw new ControlError('node_pairing_revoked')
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
+      if (version >= toolActivityProtocolVersion) this.toolActivitySockets.add(socket)
       if (negotiated.capabilities.includes(skillAuthorityCapability)) {
         this.skillAuthority.enable(
           socket,
@@ -792,6 +795,7 @@ export class NodeGateway {
       assistantCreator: this.creatorSockets.has(socket),
       modelAttempts: this.modelAttempts.has(socket),
       executionTeam: this.executionTeams.has(socket),
+      toolActivity: this.toolActivitySockets.has(socket),
       replyWorkingFiles: this.replyWorkingFiles.has(socket),
       workspace: this.directories.supported(socket),
       questions: this.questions.has(socket),
@@ -913,7 +917,7 @@ export class NodeGateway {
       if (socket === this.socketFor(b.nodeId)) socket.send(encodeControl(permit))
     } else if (frame.type === 'event') {
       try {
-        const through = await this.executions.record(b, frame)
+        const through = await this.executions.record(b, frame, this.toolActivitySockets.has(socket))
         this.socketFor(b.nodeId)?.send(
           encodeControl({ type: 'received', executionId: frame.executionId, through }),
         )

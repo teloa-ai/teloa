@@ -73,6 +73,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   const [fileRevision, setFileRevision] = useState(0)
   const [turnOutcomeRevision, setTurnOutcomeRevision] = useState(0)
   const [teamRevision, setTeamRevision] = useState(0)
+  const [toolRevision, setToolRevision] = useState({ history: 0, latest: 0 })
   const [latestExecution, setLatestExecution] = useState<string>()
   const {
     place,
@@ -465,6 +466,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setTurnOutcomeRevision((n) => n + 1)
     setFileRevision((n) => n + 1)
     setTeamRevision((n) => n + 1)
+    setToolRevision(({ history, latest }) => ({ history: history + 1, latest: latest + 1 }))
     refreshPlace()
     setAttention(value.attention.pending)
     const current = row.current
@@ -508,6 +510,10 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         setFileRevision((n) => n + 1)
       if (entry.kind === 'executionTeamChanged' && entry.conversationId === row.current?.id)
         setTeamRevision((n) => n + 1)
+      if (entry.kind === 'toolActivityChanged' && entry.conversationId === row.current?.id) {
+        const range = entry.executionId === row.current.latestExecutionId ? 'latest' : 'history'
+        setToolRevision((value) => ({ ...value, [range]: value[range] + 1 }))
+      }
       if (entry.kind === 'executionChanged' && entry.conversationId === row.current?.id) {
         if (entry.executionId === row.current?.latestExecutionId) {
           setState(entry.state)
@@ -585,6 +591,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         if (mounted) {
           setTurnOutcomeRevision((n) => n + 1)
           refreshPlace()
+          setToolRevision(({ history, latest }) => ({ history: history + 1, latest: latest + 1 }))
           setFileRevision((n) => n + 1)
           void refresh()
           void api<{ pending: number }>('/workbench/attention')
@@ -785,6 +792,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     turnOutcomeRevision,
     latestExecution,
     teamRevision,
+    toolRevision,
     place,
     placeRequest,
     modeState,

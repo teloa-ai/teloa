@@ -13,6 +13,8 @@ import {
   questionModelCapability,
   modelAttemptsCapability,
   executionTeamCapability,
+  canReportChatTools,
+  toolActivityProtocolVersion,
   canReportExecutionTeam,
   stopTeamWorkCapability,
   operationCapability,
@@ -38,7 +40,12 @@ import {
   type ChatTurn,
 } from '@teloa/protocol/node'
 import { LocalModelInventory } from './local-models/inventory.ts'
-import { executionTeamSnapshot, presetDocument } from '@teloa/protocol'
+import {
+  executionTeamSnapshot,
+  presetDocument,
+  toolActivity,
+  type ToolActivity,
+} from '@teloa/protocol'
 import { localModelInventoryCapability } from '@teloa/protocol/node'
 import { NodeJournal } from './journal.ts'
 import { NodeSkillAuthority } from './skill-authority.ts'
@@ -146,6 +153,8 @@ export class TeloaNode {
   private readonly questionSockets = new WeakSet<WebSocket>()
   private readonly replyWorkingFileSockets = new WeakSet<WebSocket>()
   private readonly executionTeamSockets = new WeakSet<WebSocket>()
+  private readonly toolActivitySockets = new WeakSet<WebSocket>()
+  private deferredToolRuns = new Set<string>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
   private readonly presetReads = new WeakMap<WebSocket, number>()
   private withConversationHistory = false
@@ -339,6 +348,7 @@ export class TeloaNode {
       )
         throw new ControlError('platform_scope_rejected')
       verifyHandshake(this.pairing.platformKey, 'platform', hello, challenge, challenge.signature)
+      if (challenge.version >= toolActivityProtocolVersion) this.toolActivitySockets.add(socket)
       socket.send(
         encodeControl({
           type: 'ready',
@@ -351,6 +361,9 @@ export class TeloaNode {
         throw new ControlError('node_not_accepted')
       const old = this.active
       this.active = socket
+      this.deferredToolRuns = this.toolActivitySockets.has(socket)
+        ? new Set()
+        : this.journal.pendingToolRuns(this.pairing.binding)
       this.skillAuthority.attach(
         challenge.capabilities.includes(skillAuthorityCapability) ? socket : undefined,
         challenge.version,
@@ -476,6 +489,15 @@ export class TeloaNode {
   private send(frame: ControlFrame) {
     const socket = this.active
     if (socket?.readyState !== WebSocket.OPEN) return
+    // An older peer cannot acknowledge an event after a tool receipt it could not read.
+    if (
+      !this.toolActivitySockets.has(socket) &&
+      (frame.type === 'event' || frame.type === 'messageDelta')
+    ) {
+      if (frame.type === 'event' && frame.data.kind === 'toolActivity')
+        this.deferredToolRuns.add(frame.executionId)
+      if (this.deferredToolRuns.has(frame.executionId)) return
+    }
     // Recover durable frames from the journal. A slow connection can discard transient text.
     if (socket.bufferedAmount > controlLimit * 8) {
       if (frame.type !== 'messageDelta') socket.close(1013, 'node_backpressure')
@@ -496,6 +518,7 @@ export class TeloaNode {
   }
   private record(id: string, data: PersistentEvent['data']) {
     if (data.kind === 'executionTeam') executionTeamSnapshot.parse(data.view)
+    if (data.kind === 'toolActivity') toolActivity.parse(data.call)
     this.send(this.journal.append(this.pairing.binding, id, data))
   }
   private replay(id: string, through: number) {
@@ -620,6 +643,7 @@ export class TeloaNode {
         parameters: expected.parameters,
       })
     } else if (frame.type === 'received') {
+      if (this.deferredToolRuns.has(frame.executionId)) return
       this.journal.acknowledge(binding, frame.executionId, frame.through)
       const last = this.lastReplayed.get(frame.executionId)
       if (last !== undefined && frame.through >= last) this.replay(frame.executionId, frame.through)
@@ -654,6 +678,10 @@ export class TeloaNode {
       this.operations.delete(frame.executionId)
     } else if (frame.type === 'reconcile') {
       const snapshot = this.journal.snapshot(binding, frame.executionId)
+      if (this.deferredToolRuns.has(frame.executionId)) {
+        this.send({ ...snapshot, state: 'needs-review' })
+        return
+      }
       if (snapshot.state === 'running' && !this.jobs.has(frame.executionId))
         snapshot.state = 'needs-review'
       this.send(snapshot)
@@ -708,6 +736,11 @@ export class TeloaNode {
         throw new ControlError('working_files_not_negotiated')
       if (frame.place && (!this.active || !this.workspaceSockets.has(this.active)))
         throw new ControlError('workspace_not_negotiated')
+      if (
+        frame.reportToolActivity &&
+        (!this.active || !this.toolActivitySockets.has(this.active) || !canReportChatTools(frame))
+      )
+        throw new ControlError('tool_activity_not_negotiated')
       if (
         frame.reportExecutionTeam &&
         (!this.active ||
@@ -1064,6 +1097,13 @@ export class TeloaNode {
           : {}),
         signal: controller.signal,
         ...observation.driverOptions,
+        ...(command.reportToolActivity
+          ? {
+              onToolActivity: (call: ToolActivity) => {
+                if (!controller.signal.aborted) this.record(id, { kind: 'toolActivity', call })
+              },
+            }
+          : {}),
         ...(command.reportExecutionTeam
           ? {
               onExecutionTeam: (view: import('@teloa/protocol').ExecutionTeamSnapshot) => {

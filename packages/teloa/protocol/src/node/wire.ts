@@ -18,6 +18,7 @@ import { z } from 'zod'
 import { applicationCliProtocolVersion } from './cli-authority.ts'
 import { maxMessageFiles } from '../workbench/message-files.ts'
 import { executionTeamSnapshot } from '../workbench/execution-team.ts'
+import { toolActivity } from '../workbench/tool-activity.ts'
 import { environmentPath } from '../workbench/environments.ts'
 import { nodeComponents } from '../workbench/components.ts'
 import { localModelQuery, localModelResponse } from './local-models.ts'
@@ -49,9 +50,11 @@ import {
 
 export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
-export const protocolVersion = applicationCliProtocolVersion
+export const toolActivityProtocolVersion = 5
+export const protocolVersion = toolActivityProtocolVersion
 export const supportedProtocolVersions = [
   protocolVersion,
+  applicationCliProtocolVersion,
   skillHostStatusProtocolVersion,
   2,
   1,
@@ -111,6 +114,7 @@ const command = z.strictObject({
   questionOnly: z.literal(true).optional(),
   reportWorkingFiles: z.literal(true).optional(),
   reportExecutionTeam: z.literal(true).optional(),
+  reportToolActivity: z.literal(true).optional(),
   place: executionPlace.optional(),
   binding: bindingSchema,
   action: z.discriminatedUnion('kind', [
@@ -161,6 +165,15 @@ const command = z.strictObject({
 })
 export type ExecutionCommand = z.infer<typeof command>
 
+export function canReportChatTools(command: ExecutionCommand) {
+  return (
+    !command.questionOnly &&
+    (command.action.kind === 'start' ||
+      command.action.kind === 'startWithFile' ||
+      command.action.kind === 'employeeDialogue')
+  )
+}
+
 export function canReportExecutionTeam(command: ExecutionCommand) {
   return (
     !command.questionOnly &&
@@ -178,6 +191,7 @@ const event = z.strictObject({
     z.strictObject({ kind: z.literal('started') }),
     z.strictObject({ kind: z.literal('modelAttempt'), attempt: modelAttempt }),
     z.strictObject({ kind: z.literal('executionTeam'), view: executionTeamSnapshot }),
+    z.strictObject({ kind: z.literal('toolActivity'), call: toolActivity }),
     z.strictObject({ kind: z.literal('engineSession'), sessionId: engineSessionId }),
     z.strictObject({
       kind: z.literal('workAnswer'),

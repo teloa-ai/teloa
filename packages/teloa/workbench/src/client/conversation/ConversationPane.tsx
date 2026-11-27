@@ -6,6 +6,8 @@ import { RecordPreparation, selectedRecord } from './references/RecordPreparatio
 import { ConversationPlanCard, type useConversationPlans } from './ConversationPlanCard.tsx'
 import { useDialogueTaskCards, DialogueTaskCardView } from './DialogueTaskCards.tsx'
 import { TurnOutcome, useTurnOutcomes } from './TurnOutcome.tsx'
+import { ChatToolGroup } from './tool-activity/ChatToolGroup.tsx'
+import { useConversationTools } from './tool-activity/use-conversation-tools.ts'
 import { HomeWorkRequestsDock } from './HomeWorkRequestsDock.tsx'
 import { useDialogueMaterialSources } from './DialogueMaterialSources.tsx'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
@@ -154,6 +156,13 @@ export function ConversationPane({
     chat.workRevision,
   )
   const assistantConversation = chat.place.data?.fixed === false
+  const toolCalls = useConversationTools(
+    home ? undefined : chat.id,
+    chat.messages,
+    chat.owner.sessionId,
+    chat.latestExecution,
+    chat.toolRevision,
+  )
   const turnOutcomes = useTurnOutcomes(
     home ? undefined : chat.id,
     chat.messages,
@@ -362,6 +371,7 @@ export function ConversationPane({
                     <div className={flow.column} role="log" aria-live="off">
                       {chat.messages.map((item) => {
                         const outcome = turnOutcomes.byMessage.get(item.id)
+                        const toolRange = toolCalls.forMessage(item)
                         const work =
                           item.role === 'user'
                             ? chat.work.find((w) => w.executionId === item.executionId)
@@ -418,6 +428,22 @@ export function ConversationPane({
                                 />
                               )}
                             </QuoteRegion>
+                            {item.executionId &&
+                              [...(toolRange.groups?.get(item.id)?.values() ?? [])].map(
+                                (calls, index, groups) => (
+                                  <ChatToolGroup
+                                    key={calls[0]!.group}
+                                    calls={calls}
+                                    execution={item.executionId!}
+                                    current={toolRange.current}
+                                    active={
+                                      index === groups.length - 1 &&
+                                      item.executionId === chat.latestExecution &&
+                                      ['queued', 'accepted', 'running'].includes(chat.state)
+                                    }
+                                  />
+                                ),
+                              )}
                             {outcome &&
                               outcome.executionId === item.executionId &&
                               outcome.executionId !== chat.latestExecution && (
@@ -527,6 +553,14 @@ export function ConversationPane({
                         <p role="alert" data-turn-outcomes-error>
                           {t('business.section.execution')} · {t('business.records.readError')}{' '}
                           <button type="button" onClick={turnOutcomes.retry}>
+                            {t('common.retry')}
+                          </button>
+                        </p>
+                      )}
+                      {toolCalls.failed && (
+                        <p role="alert" data-tool-activity-error>
+                          {t('business.section.execution')} · {t('business.records.readError')}{' '}
+                          <button type="button" onClick={toolCalls.retry}>
                             {t('common.retry')}
                           </button>
                         </p>

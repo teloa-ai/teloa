@@ -9,6 +9,7 @@ import {
   ControlError,
   isCanonicalWorkingFile,
   canReportExecutionTeam,
+  canReportChatTools,
   encodeControl,
   type Binding,
   type ControlFrame,
@@ -23,6 +24,7 @@ import type { OwnerProfiles } from '../profiles/index.ts'
 import { recordModelAttempt } from '../models/index.ts'
 import { PersonalInputs } from './personal-input.ts'
 import { requestDialogueStop } from './dialogue-stop.ts'
+import { recordToolActivity } from './tool-activity.ts'
 export type { PersonalInputs } from './personal-input.ts'
 import {
   requireWritableConversation,
@@ -48,6 +50,7 @@ type ConversationPolicy = {
     }
 )
 interface PeerCapabilities {
+  toolActivity: boolean
   executionTeam: boolean
   replyWorkingFiles: boolean
   assistantCreator: boolean
@@ -503,6 +506,8 @@ export class Executions {
           await client.query('UPDATE executions SET review_reason=NULL WHERE id=$1', [id])
         if (peer.executionTeam && canReportExecutionTeam(row.payload))
           row.payload.reportExecutionTeam = true
+        if (peer.toolActivity && canReportChatTools(row.payload))
+          row.payload.reportToolActivity = true
         await client.query(
           'UPDATE execution_commands SET first_dispatch=now(),payload=$2 WHERE id=$1',
           [row.id, row.payload],
@@ -512,7 +517,8 @@ export class Executions {
       if (
         knownByNode &&
         row.receipt !== 'rejected' &&
-        (!row.payload.reportExecutionTeam || peer.executionTeam)
+        (!row.payload.reportExecutionTeam || peer.executionTeam) &&
+        (!row.payload.reportToolActivity || peer.toolActivity)
       )
         return row.payload
       return { type: 'reconcile', executionId: id, through: Number(run.through_seq) }
@@ -643,7 +649,9 @@ export class Executions {
       })
     })
   }
-  async record(b: Binding, frame: PersistentEvent | ReferencedEvent) {
+  async record(b: Binding, frame: PersistentEvent | ReferencedEvent, allowToolActivity = true) {
+    if (!allowToolActivity && frame.data.kind === 'toolActivity')
+      throw new ControlError('tool_activity_not_negotiated')
     // The Worker can hold this turn while its durable Node receipt is being applied.
     // Retry a database-confirmed rollback before acknowledging the original event.
     const result = await this.db.retryRolledBackTransaction(async (client) => {
@@ -662,6 +670,14 @@ export class Executions {
         throw new ControlError('conflicting_event')
       if (!prior.length) {
         const data = await unpack(frame)
+        if (data.kind === 'toolActivity') {
+          if (!allowToolActivity) throw new ControlError('tool_activity_not_negotiated')
+          const admitted = await client.query(
+            `SELECT 1 FROM execution_commands WHERE execution_id=$1 AND first_dispatch IS NOT NULL AND payload @> '{"reportToolActivity":true}'::jsonb`,
+            [run.id],
+          )
+          if (!admitted.rowCount) throw new ControlError('tool_activity_not_negotiated')
+        }
         if (data.kind === 'executionTeam') {
           const admitted = await client.query(
             `SELECT 1 FROM execution_commands WHERE execution_id=$1 AND first_dispatch IS NOT NULL AND payload @> '{"reportExecutionTeam":true}'::jsonb`,
@@ -706,6 +722,13 @@ export class Executions {
           if (await recordModelAttempt(client, run.id, data.attempt))
             await appendWorkbenchChange(client, b.workspaceId, {
               kind: 'modelAttemptChanged',
+              conversationId: run.conversation_id,
+              executionId: run.id,
+            })
+        } else if (data.kind === 'toolActivity') {
+          if (await recordToolActivity(client, run.id, data.call))
+            await appendWorkbenchChange(client, b.workspaceId, {
+              kind: 'toolActivityChanged',
               conversationId: run.conversation_id,
               executionId: run.id,
             })
@@ -797,6 +820,7 @@ export class Executions {
       'kind' in update &&
       (update.kind === 'engineSession' ||
         update.kind === 'modelAttempt' ||
+        update.kind === 'toolActivity' ||
         update.kind === 'executionTeam')
     )
       return

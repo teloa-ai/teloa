@@ -156,6 +156,41 @@ test(
     )
     const reply = completed.messages.find((m) => m.id === run.replyMessageId)
     assert.equal(reply.body, 'Environment check completed.')
+    const source = completed.messages.find((m) => m.id === run.inputMessageId)
+    const receipts = await json(
+      'GET',
+      path +
+        '/tool-activity?' +
+        new URLSearchParams({ from: source.cursor, through: source.cursor }),
+    )
+    assert.equal(receipts.conversationId, conversation.id)
+    assert.equal(receipts.next, null)
+    assert.ok(
+      receipts.items.every(
+        (row) => row.messageId === source.id && row.executionId === run.executionId,
+      ),
+    )
+    assert.deepEqual(
+      receipts.items.map(({ call }) => [call.name, call.state]),
+      [
+        ['read', 'succeeded'],
+        ['write', 'succeeded'],
+        ['read', 'succeeded'],
+        ['edit', 'succeeded'],
+        ['edit', 'failed'],
+        [shell, 'succeeded'],
+      ],
+    )
+    const metadata = JSON.stringify(receipts)
+    for (const privateValue of [
+      ticket,
+      project,
+      'temporary-project-marker',
+      'scoped-shell',
+      'report.txt',
+      'missing-file.txt',
+    ])
+      assert.equal(metadata.includes(privateValue), false)
     assert.deepEqual(reply.workingFiles, {
       environmentId: env,
       directory: project,
