@@ -34,6 +34,8 @@
 
 独立检出 `7964e4ea` 的第 41 项和随后的单独复验，在切换窗口宽度后对已移出 DOM 的旧按钮调用了滚动操作。此时尚未点击重试。验收改在同一帧找到当前警示条中的唯一按钮，滚动到可见处并实际核对中心点命中。桌面和手机宽度都保留了后续的键盘重试、点击、草稿、历史及零写入断言。Firefox 连续三次通过原流程。[对话绑定验收](../../../../tests/community/conversation-binding-browser.test.mjs)
 
+2026-11-27，`80528c72` 的全量回归在回到原对话后找到重试按钮，但点击时按钮已移出页面。验收先前在点击前就恢复了正常响应。现在保持原请求返回 404，直到 Firefox 捕获本人点击，再让该对话读取真实平台。回包的环境、团队、目录和修订号均与平台记录相同，未发送的草稿、原消息及零写入断言均通过。[全量结果与单独复验](../../integrate-community-backend/verification/community-suite-and-workbench-receipts.md#独立检出-80528c72)
+
 ## 原商业宿主的订阅提示
 
 基准 `61192a3b:packages/client/ui-workbench/src/client/session-capability-presentation.ts` 在社区版（原宿主值 `Free`）直接给出就绪状态，所需商业能力为空，查询次数为零。相邻的 `SessionCapabilityNotice.tsx` 在这个状态返回空视图。用同一基准的 `tests/session-capability-presentation.test.ts` 重跑四项测试，覆盖社区身份、到期与恢复、读失败及切换身份。新工作台的环境离线、工具权限和凭据提示各自依据平台的实际状态。商业许可沿用 A8 的范围。[版本与能力](../../../../docs/architecture/foundation/a8-edition-and-capabilities.md#三种判断各司其职)

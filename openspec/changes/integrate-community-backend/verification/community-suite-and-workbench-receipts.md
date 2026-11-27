@@ -68,3 +68,9 @@
 上述两份原测试串行复验 2/3 通过，用时 57.5 秒。另在同一检出补上两条观察，分别确认另一对话的空页使重试入口消失，以及本地技能保存回执丢失后浏览器实际两次提交。对应修订、应用与整包回执及相邻对话页面按文件串行复验 17/17 通过，用时 147.7 秒，零跳过、零取消。[团队采用与回执](local-skill-adoption.md#按原请求核对团队采用)
 
 此前九项决定及计划卡联验中的 28 项在本轮常规套件均通过。另外 4 项按独立 CI 用例在同一检出串行通过，用时 83.8 秒。平台和 Node 两种连接方向都运行了固定版 DSH 的员工清点及已授权的独立技能。[员工清点](../../../../tests/community/executor/paired-employee-cli.test.mjs) · [独立技能](../../../../tests/community/executor/paired-skill-authority.test.mjs)
+
+## 独立检出 `80528c72`
+
+2026-11-27，在只包含九个新包的干净检出运行 `pnpm install --offline --frozen-lockfile` 和 `pnpm test:community`。436 项中 435 项通过，1 项失败，耗时 40 分 56 秒，零跳过、零取消、零待办。上轮的对话历史和项目资料撤回均通过。本轮第 41 项在 Firefox 重试读取原对话的环境时超时。
+
+随后保留真实点击前的失败响应，重新核对了原对话的环境、目录及未发送草稿。此项与两种配对方向的员工 CLI、独立技能共 5/5 通过，用时 83.1 秒，零跳过、零取消。[绑定读取与点击](../../migrate-workbench-interface/evidence/conversation-place-recovery.md#两种宽度都能操作重试按钮) · [两种方向的员工 CLI](../../../../tests/community/executor/paired-employee-cli.test.mjs) · [独立技能](../../../../tests/community/executor/paired-skill-authority.test.mjs)

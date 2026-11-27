@@ -48,12 +48,19 @@ test(
         mutations.push(request.method() + ' ' + new URL(request.url()).pathname)
     })
     let answer = Promise.withResolvers()
-    t.after(() => answer?.resolve({ status: 503 }))
+    let restoreOnClick = false
+    t.after(() => answer.resolve({ status: 503 }))
     await page.route(
       (url) => url.pathname === root + '/context',
       async (route) => {
         assert.equal(route.request().method(), 'GET')
-        if (!answer) return route.continue()
+        if (
+          restoreOnClick &&
+          (await page.evaluate(
+            () => globalThis.document.documentElement.dataset.bindingRetry === 'requested',
+          ))
+        )
+          return route.continue()
         await route.fulfill(await answer.promise)
       },
     )
@@ -131,8 +138,29 @@ test(
       globalThis.location.hash = 'conversation=' + id
     }, conversation.id)
     await strip.getByText('会话暂不可用').waitFor()
-    answer = undefined
-    await retry.click()
+    const expected = await json('GET', root + '/context')
+    await page.evaluate(() => {
+      const doc = globalThis.document
+      function requested(event) {
+        if (event.isTrusted && event.target.closest?.('[data-conversation-binding] button')) {
+          doc.documentElement.dataset.bindingRetry = 'requested'
+          doc.removeEventListener('click', requested, true)
+        }
+      }
+      doc.addEventListener('click', requested, true)
+    })
+    restoreOnClick = true
+    const [reopened] = await Promise.all([
+      page.waitForResponse(
+        (response) => response.url() === base + root + '/context' && response.ok(),
+      ),
+      retry.click(),
+    ])
+    const actual = await reopened.json()
+    assert.equal(actual.environmentId, expected.environmentId)
+    assert.equal(actual.teamId, expected.teamId)
+    assert.deepEqual(actual.directory, expected.directory)
+    assert.equal(actual.revision, expected.revision)
     await picker(conversation.id).waitFor()
     assert.equal(await strip.count(), 0)
     assert.equal(await input.getAttribute('contenteditable'), 'true')
