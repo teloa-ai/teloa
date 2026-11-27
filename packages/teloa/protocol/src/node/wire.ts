@@ -1,5 +1,9 @@
 import { employeeLocalMcpProtocolVersion } from './local-mcp-employee.ts'
-import { privateInputRequest, privateInputUnavailable } from './private-input-wire.ts'
+import {
+  operationInputRequest,
+  privateInputRequest,
+  privateInputUnavailable,
+} from './private-input-wire.ts'
 import { bindingSchema, publicKeyText, type Binding } from './binding.ts'
 export {
   bindingSchema,
@@ -342,6 +346,7 @@ const controlFrame = z.union([
   reversePartRequest,
   reversePartResult,
   privateInputRequest,
+  operationInputRequest,
   privateInputUnavailable,
   skillAuthorityQuery,
   skillAuthorityResponse,

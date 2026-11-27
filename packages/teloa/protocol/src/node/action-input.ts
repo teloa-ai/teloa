@@ -5,6 +5,9 @@ export const actionAccessRequest = z.strictObject({
   mode: z.enum(['write', 'inspect']),
   publicKey: scopedPublicKey,
 })
+export type ActionAccessRequest = z.infer<typeof actionAccessRequest>
+export const actionAccessPath = (operationId: string) =>
+  '/node/operations/' + operationId + '/access'
 export const scopedActionInput = z.strictObject({
   mode: z.enum(['write', 'inspect']),
   operationId: z.uuid(),

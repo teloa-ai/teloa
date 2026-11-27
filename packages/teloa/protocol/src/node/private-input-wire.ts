@@ -1,9 +1,11 @@
 import { z } from 'zod'
 import { scopedPublicKey } from './scoped-input.ts'
+import { actionAccessRequest } from './action-input.ts'
 
 export const listenerModelCapability = 'listener-execution-model-v1'
 export const listenerContextCapability = 'listener-assistant-context-v1'
 export const listenerAssignedWorkCapability = 'listener-assigned-work-v1'
+export const listenerApplicationCapability = 'listener-application-input-v1'
 export const maxPendingPrivateInputs = 8
 export const privateInputByteLimit = 5 * 1024 * 1024
 export const privateInputResource = z.enum([
@@ -27,6 +29,12 @@ export const privateInputRequest = z.strictObject({
   proof: z.string().regex(/^[A-Za-z0-9_-]{86}$/u),
 })
 export type PrivateInputRequest = z.infer<typeof privateInputRequest>
+export const operationInputRequest = privateInputRequest.omit({ resource: true }).extend({
+  type: z.literal('operationInputRequest'),
+  operationId: z.uuid(),
+  mode: actionAccessRequest.shape.mode,
+})
+export type OperationInputRequest = z.infer<typeof operationInputRequest>
 export const privateInputUnavailable = z.strictObject({
   type: z.literal('privateInputUnavailable'),
   ticket: z.uuid(),

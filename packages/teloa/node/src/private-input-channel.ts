@@ -2,6 +2,7 @@ import { randomUUID, type KeyObject } from 'node:crypto'
 import { once } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
+  actionAccessPath,
   canonicalJson,
   checkRequestProof,
   contentDigest,
@@ -13,6 +14,8 @@ import {
   requestProof,
   sha256,
   type ControlFrame,
+  type ActionAccessRequest,
+  type OperationInputRequest,
   type PrivateInputRequest,
   type PrivateInputResource,
   type Pairing,
@@ -22,8 +25,10 @@ import { requestNodeInput } from './scoped-request.ts'
 
 class InputConnectionClosed extends Error {}
 type Recipient = PrivateInputRequest['recipient']
+type RequestFields =
+  Omit<PrivateInputRequest, 'ticket' | 'proof'> | Omit<OperationInputRequest, 'ticket' | 'proof'>
 type Claim = {
-  resource: PrivateInputResource
+  assignedWork: boolean
   command: string
   path: string
   signal: AbortSignal
@@ -102,12 +107,47 @@ export class NodePrivateInputs {
     recipient: Recipient,
     caller: AbortSignal,
   ): Promise<string | undefined> {
+    return this.exchange(
+      command.commandId,
+      privateInputPath(command.executionId, resource),
+      canonicalJson(recipient),
+      { type: 'privateInputRequest', executionId: command.executionId, resource, recipient },
+      caller,
+    )
+  }
+  readOperation(
+    command: string,
+    executionId: string,
+    operationId: string,
+    input: ActionAccessRequest,
+    caller: AbortSignal,
+  ) {
+    return this.exchange(
+      command,
+      actionAccessPath(operationId),
+      canonicalJson(input),
+      {
+        type: 'operationInputRequest',
+        executionId,
+        operationId,
+        mode: input.mode,
+        recipient: input.publicKey,
+      },
+      caller,
+    )
+  }
+  private exchange(
+    command: string,
+    path: string,
+    body: string,
+    frame: RequestFields,
+    caller: AbortSignal,
+  ): Promise<string | undefined> {
     if (this.claims.size >= maxPendingPrivateInputs) throw Error('Execution input busy')
     const connection = this.connection.signal
     const signal = AbortSignal.any([caller, connection, AbortSignal.timeout(15_000)])
     signal.throwIfAborted()
-    const ticket = randomUUID(),
-      path = privateInputPath(command.executionId, resource)
+    const ticket = randomUUID()
     return new Promise<string | undefined>((resolve, reject) => {
       const cleanup = () => {
         signal.removeEventListener('abort', abort)
@@ -124,8 +164,8 @@ export class NodePrivateInputs {
             : new Error('Execution input cancelled'),
         )
       this.claims.set(ticket, {
-        resource,
-        command: command.commandId,
+        assignedWork: frame.type === 'privateInputRequest' && frame.resource === 'assigned-work',
+        command,
         path,
         signal,
         reading: false,
@@ -138,18 +178,9 @@ export class NodePrivateInputs {
       signal.addEventListener('abort', abort, { once: true })
       try {
         this.send({
-          type: 'privateInputRequest',
+          ...frame,
           ticket,
-          executionId: command.executionId,
-          resource,
-          recipient,
-          proof: requestProof(
-            this.identity,
-            command.commandId,
-            'POST',
-            path,
-            sha256(canonicalJson(recipient)),
-          ),
+          proof: requestProof(this.identity, command, 'POST', path, sha256(body)),
         })
       } catch {
         fail(new Error('Execution input unavailable'))
@@ -158,7 +189,7 @@ export class NodePrivateInputs {
   }
   unavailable(ticket: string, deferred = false) {
     const claim = this.claims.get(ticket)
-    if (deferred && claim?.resource === 'assigned-work') claim.accept(undefined)
+    if (deferred && claim?.assignedWork) claim.accept(undefined)
     else claim?.fail(new Error('Execution input unavailable'))
   }
   async receive(ticket: string, req: IncomingMessage, res: ServerResponse) {

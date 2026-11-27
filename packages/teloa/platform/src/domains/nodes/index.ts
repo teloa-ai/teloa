@@ -12,7 +12,7 @@ import {
   listenerContextCapability,
   listenerModelCapability,
   listenerAssignedWorkCapability,
-  type PrivateInputResource,
+  listenerApplicationCapability,
   componentReportCapability,
   employeeDialogueCapability,
   questionCapability,
@@ -87,7 +87,12 @@ import { recordComponents } from './components.ts'
 export { ownedComponentTargets } from './components.ts'
 import { OutgoingNodes } from './outgoing.ts'
 import { PairedFileParts } from './reverse-file-parts.ts'
-import { PrivateInputDeliveries, type AssignedInput } from './private-inputs.ts'
+import {
+  PrivateInputDeliveries,
+  type AssignedInput,
+  type InputResource,
+  type OperationInput,
+} from './private-inputs.ts'
 import { WorkingFileReads } from './working-files.ts'
 import { TerminalChannels } from './terminal-channels.ts'
 import { NodeReadRequests } from './read-requests.ts'
@@ -266,6 +271,9 @@ export class NodeGateway {
   }
   registerAssignedInput(ctx: Context, read: AssignedInput) {
     this.privateInputs.registerWork(ctx, read)
+  }
+  registerOperationInput(ctx: Context, read: OperationInput) {
+    this.privateInputs.registerOperation(ctx, read)
   }
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
@@ -493,6 +501,13 @@ export class NodeGateway {
         !hello.capabilities.includes(assistantReportCapability) &&
         (pairing.binding.teamId || hello.capabilities.includes(workspaceCapability)),
       )
+      const listenerApplication = Boolean(
+        expected &&
+        pairing.binding.teamId &&
+        this.privateInputs.offersOperations &&
+        hello.capabilities.includes(listenerApplicationCapability) &&
+        !hello.capabilities.includes(teamActionCapability),
+      )
       const negotiated = {
         binding: pairing.binding,
         nonce: connectionNonce(),
@@ -614,6 +629,7 @@ export class NodeGateway {
           hello.capabilities.includes(skillAuthorityCapability)
             ? [skillAuthorityCapability]
             : []),
+          ...(listenerApplication ? [listenerApplicationCapability] : []),
           ...(pairing.binding.teamId && hello.capabilities.includes(teamActionCapability)
             ? [teamActionCapability]
             : []),
@@ -686,8 +702,9 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(questionCapability)) this.questions.add(socket)
       const listenerModel = negotiated.capabilities.includes(listenerModelCapability)
       const listenerContext = negotiated.capabilities.includes(listenerContextCapability)
-      if (expected && (listenerModel || listenerContext || listenerWork)) {
-        const allowed: PrivateInputResource[] = []
+      if (expected && (listenerModel || listenerContext || listenerWork || listenerApplication)) {
+        const allowed: InputResource[] = []
+        if (listenerApplication) allowed.push('application-operation')
         if (listenerWork) allowed.push('assigned-work')
         if (listenerModel) allowed.push('model')
         if (listenerContext) allowed.push('private-memory', 'conversation-context')
@@ -725,7 +742,8 @@ export class NodeGateway {
       if (negotiated.capabilities.includes(assistantPresetDocumentCapability))
         this.presetReads.enable(socket)
       if (negotiated.capabilities.includes(operationCapability)) this.toolsEnabled.add(socket)
-      if (negotiated.capabilities.includes(teamActionCapability)) this.teamActions.add(socket)
+      if (listenerApplication || negotiated.capabilities.includes(teamActionCapability))
+        this.teamActions.add(socket)
       if (negotiated.capabilities.includes(stopTeamWorkCapability)) this.acceptsStops.add(socket)
       if (
         negotiated.capabilities.includes(teamWorkCapability) ||
@@ -858,7 +876,7 @@ export class NodeGateway {
         .catch(() => socket.close(1008, 'skill_authority_unavailable'))
       return
     }
-    if (frame.type === 'privateInputRequest') {
+    if (frame.type === 'privateInputRequest' || frame.type === 'operationInputRequest') {
       void this.privateInputs
         .receive(socket, frame)
         .catch(() => socket.close(1008, 'private_input_not_negotiated'))

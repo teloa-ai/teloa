@@ -4,6 +4,7 @@ import type { IncomingMessage } from 'node:http'
 import type { Context } from 'cordis'
 import {
   actionAccessRequest,
+  actionAccessPath,
   canonicalJson,
   checkRequestProof,
   requestProof,
@@ -11,6 +12,8 @@ import {
   sealScopedInput,
   sha256,
   type ScopedActionInput,
+  type ActionAccessRequest,
+  type Binding,
   type McpActionPair,
 } from '@teloa/protocol/node'
 import type { TeamResource } from '@teloa/protocol'
@@ -29,8 +32,18 @@ export async function actionAccess(
     proof = request.headers['x-teloa-proof']
   if (!key || !parsed.success || typeof proof !== 'string')
     throw new HttpError(403, 'action_proof_required')
-  const input = parsed.data,
-    path = '/node/operations/' + id + '/access',
+  return issueActionInput(ctx, key, id, parsed.data, proof)
+}
+
+export function issueActionInput(
+  ctx: Context,
+  key: KeyObject,
+  id: string,
+  input: ActionAccessRequest,
+  proof: string,
+  listener?: { binding: Binding; executionId: string },
+) {
+  const path = actionAccessPath(id),
     claim = sha256(canonicalJson(input))
   return ctx.database.transaction(async (client) => {
     const target = (
@@ -59,6 +72,17 @@ export async function actionAccess(
     if (!target || !checkRequestProof(target.node_key, target.token, 'POST', path, claim, proof))
       throw new HttpError(403, 'action_proof_rejected')
     const op = await lockOperation(client, target.execution_id)
+    if (
+      listener &&
+      (target.execution_id !== listener.executionId ||
+        op.nodeId !== listener.binding.nodeId ||
+        op.environmentId !== listener.binding.environmentId ||
+        op.userId !== listener.binding.userId ||
+        op.workspaceId !== listener.binding.workspaceId ||
+        op.source?.teamId !== listener.binding.teamId)
+    ) {
+      throw new HttpError(403, 'action_proof_rejected')
+    }
     const claimState = (
       await client.query<{ write_claim: string | null }>(
         'SELECT write_claim FROM work_action_calls WHERE operation_id=$1 FOR UPDATE',

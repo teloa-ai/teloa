@@ -21,7 +21,13 @@ export * from './frames.ts'
 export type { ChatDriver, ChatTurn, QuestionTurn } from './driver.ts'
 export * from './continuation.ts'
 export { canonicalJson, operationDigest } from './operation.ts'
-export { actionAccessRequest, scopedActionInput, type ScopedActionInput } from './action-input.ts'
+export {
+  actionAccessRequest,
+  actionAccessPath,
+  scopedActionInput,
+  type ActionAccessRequest,
+  type ScopedActionInput,
+} from './action-input.ts'
 
 export * from './materials.ts'
 export * from './skills.ts'

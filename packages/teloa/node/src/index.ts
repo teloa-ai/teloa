@@ -7,6 +7,7 @@ import {
   reverseFilePartsCapability,
   listenerModelCapability,
   listenerAssignedWorkCapability,
+  listenerApplicationCapability,
   listenerContextCapability,
   componentReportCapability,
   questionCapability,
@@ -175,7 +176,7 @@ export class TeloaNode {
   private workInput: PrivateInputChannel | undefined
   private readonly assignedControllers = new Map<string, AbortController>()
   private canStopAssigned = false
-  private applicationOrigin: URL | undefined
+  private applicationInput: PrivateInputChannel | undefined
   private mcpActions = false
   constructor(
     journal: NodeJournal,
@@ -331,7 +332,9 @@ export class TeloaNode {
             ]
           : []),
         ...(this.operationDriver ? [operationCapability] : []),
-        ...(fileOrigin && this.pairing.binding.teamId ? [teamActionCapability] : []),
+        ...((fileOrigin || acceptsHttp) && this.pairing.binding.teamId
+          ? [fileOrigin ? teamActionCapability : listenerApplicationCapability]
+          : []),
         ...(fileOrigin && this.pairing.binding.teamId
           ? [collectionCapability, mcpDiscoveryCapability, mcpActionCapability]
           : []),
@@ -450,9 +453,11 @@ export class TeloaNode {
             challenge.capabilities.includes(assistantReportCapability)
           ? fileOrigin
           : undefined
-      this.applicationOrigin = challenge.capabilities.includes(teamActionCapability)
-        ? fileOrigin
-        : undefined
+      this.applicationInput = challenge.capabilities.includes(listenerApplicationCapability)
+        ? this.privateInputs
+        : challenge.capabilities.includes(teamActionCapability)
+          ? fileOrigin
+          : undefined
       this.mcpActions = challenge.capabilities.includes(mcpActionCapability)
       this.lastReplayed.clear()
       old?.close(1000, 'node_reconnected')
@@ -508,7 +513,7 @@ export class TeloaNode {
         this.privateMemoryChannel = undefined
         this.modelChannel = undefined
         this.workInput = undefined
-        this.applicationOrigin = undefined
+        this.applicationInput = undefined
         this.mcpActions = false
       }
       this.localFiles?.detach(socket)
@@ -862,15 +867,15 @@ export class TeloaNode {
       if (
         frame.action.kind === 'prepareOperation' &&
         state !== 'finished' &&
-        (frame.action.route ? this.applicationOrigin : this.operationDriver) &&
+        (frame.action.route ? this.applicationInput : this.operationDriver) &&
         (frame.action.route !== 'team-mcp' || this.mcpActions) &&
         !this.jobs.has(frame.executionId)
       ) {
         const { operationId, digest } = frame.action
         const applicationDriver =
-          frame.action.route && this.applicationOrigin
+          frame.action.route && this.applicationInput
             ? teamApplicationDriver(
-                this.applicationOrigin,
+                this.applicationInput,
                 this.journal.key,
                 this.pairing,
                 frame.commandId,

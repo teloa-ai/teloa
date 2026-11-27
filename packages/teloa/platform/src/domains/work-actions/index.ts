@@ -1,9 +1,10 @@
 import type { Context } from 'cordis'
 import type { KeyObject } from 'node:crypto'
 import { requestWorkAction } from '@teloa/protocol'
+import { actionAccessPath } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { WorkActions } from './proposals.ts'
-import { actionAccess } from './access.ts'
+import { actionAccess, issueActionInput } from './access.ts'
 declare module 'cordis' {
   interface Context {
     workActions: WorkActions
@@ -26,7 +27,19 @@ export const workActionsPlugin = {
   apply(ctx: Context, options: { key?: KeyObject }) {
     const service = new WorkActions(ctx)
     ctx.set('workActions', service)
-    ctx.http.route(ctx, 'POST', '/node/operations/:id/access', ({ request, params }) =>
+    const signingKey = options.key
+    if (signingKey)
+      ctx.nodes?.registerOperationInput(ctx, (request, binding) =>
+        issueActionInput(
+          ctx,
+          signingKey,
+          request.operationId,
+          { mode: request.mode, publicKey: request.recipient },
+          request.proof,
+          { binding, executionId: request.executionId },
+        ),
+      )
+    ctx.http.route(ctx, 'POST', actionAccessPath(':id'), ({ request, params }) =>
       actionAccess(ctx, options.key, params.id!, request),
     )
     const route = '/api/teams/:team/assignments/:task/actions'

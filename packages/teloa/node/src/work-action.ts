@@ -1,5 +1,6 @@
 import type { KeyObject } from 'node:crypto'
 import {
+  actionAccessPath,
   canonicalJson,
   openScopedInput,
   scopedActionInput,
@@ -9,9 +10,10 @@ import {
 import { httpOperationDriver, type OperationDriver, type ToolPermit } from './operations.ts'
 import { mcpOperationDriver } from './mcp-operation.ts'
 import { requestNodeInput } from './scoped-request.ts'
+import type { PrivateInputChannel } from './private-input-channel.ts'
 
 export function teamApplicationDriver(
-  origin: URL,
+  channel: PrivateInputChannel,
   key: KeyObject,
   pairing: Pairing,
   commandId: string,
@@ -23,18 +25,26 @@ export function teamApplicationDriver(
     signal: AbortSignal,
   ): Promise<OperationDriver> {
     const keys = await scopedKey(),
-      path = '/node/operations/' + permit.operationId + '/access'
-    const claim = canonicalJson({ mode, publicKey: keys.publicKey })
+      inputClaim = { mode, publicKey: keys.publicKey }
     async function readInput(currentSignal: AbortSignal) {
-      const envelope = await requestNodeInput(
-        origin,
-        path,
-        key,
-        pairing,
-        commandId,
-        claim,
-        currentSignal,
-      )
+      const envelope =
+        channel instanceof URL
+          ? await requestNodeInput(
+              channel,
+              actionAccessPath(permit.operationId),
+              key,
+              pairing,
+              commandId,
+              canonicalJson(inputClaim),
+              currentSignal,
+            )
+          : await channel.readOperation(
+              commandId,
+              permit.executionId,
+              permit.operationId,
+              inputClaim,
+              currentSignal,
+            )
       if (!envelope) throw new Error('Application input unavailable')
       return openScopedInput(keys.privateKey, scopedActionInput, envelope)
     }

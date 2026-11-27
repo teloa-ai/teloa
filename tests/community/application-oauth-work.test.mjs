@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { NodeJournal, TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordSource } from './business-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { until } from './compose-project.mjs'
 import { consent, localServer, oauthTeam, syntheticIssuer } from './application-oauth-fixture.mjs'
 
-test(
-  'the collector reads with its own authorization and the team Node uses the employee grant for an approved business write',
-  { timeout: 115000 },
-  async (t) => {
+function approvedCall(direction) {
+  return async (t) => {
     const f = await protocolFixture(t, { pairAssistant: false }),
       auth = await syntheticIssuer(t)
     const seen = [],
@@ -54,6 +52,7 @@ test(
         const { operationId, digest } = JSON.parse(Buffer.concat(parts))
         const receipt = 'METER-' + operationId
         tickets.set(operationId, { operationId, digest, receipt })
+        if (direction === 'listener') return res.destroy()
         return reply(201, { reference: receipt })
       }
       const row = tickets.get(url.pathname.slice('/tickets/'.length))
@@ -86,11 +85,12 @@ test(
     assert.deepEqual(seen, [{ actor: 'meter-collector', path: '/history', method: 'GET' }])
     const clock = await teamTurnWorker(f.ctx.database.pool.options.connectionString),
       journal = new NodeJournal(':memory:')
-    let node, peer, running
+    let node, peer, listener, running
     f.closePeers(async () => {
       try {
         await peer?.stop()
         await node?.stop()
+        await listener?.close()
         await running
       } finally {
         journal.close()
@@ -115,9 +115,68 @@ test(
       })
     })
     const ready = Promise.withResolvers()
-    running = node.connect(f.endpoint, ready.resolve)
-    void running.catch(() => {})
-    await Promise.race([running, ready.promise])
+    const credentialRequests = []
+    const encryptedReplies = []
+    const otherExecutionTicket = randomUUID()
+    let rejectedOtherExecution = false
+    let deliveredToOtherExecution = false
+    if (direction === 'listener') {
+      const serve = node.serveConnection.bind(node)
+      node.serveConnection = (socket, onReady, platformOrigin, ...rest) => {
+        assert.equal(platformOrigin, undefined)
+        const send = socket.send.bind(socket)
+        let submitOriginal
+        socket.on('message', (value) => {
+          const response = JSON.parse(value.toString())
+          if (
+            response.type !== 'privateInputUnavailable' ||
+            response.ticket !== otherExecutionTicket
+          )
+            return
+          rejectedOtherExecution = true
+          submitOriginal?.()
+          submitOriginal = undefined
+        })
+        socket.send = (value, ...args) => {
+          const frame = JSON.parse(value.toString())
+          if (frame.type === 'operationInputRequest') credentialRequests.push(frame)
+          if (
+            frame.type === 'operationInputRequest' &&
+            frame.mode === 'write' &&
+            !rejectedOtherExecution
+          ) {
+            submitOriginal = () => send(value, ...args)
+            return send(
+              JSON.stringify({ ...frame, executionId: randomUUID(), ticket: otherExecutionTicket }),
+            )
+          }
+          return send(value, ...args)
+        }
+        return serve(socket, onReady, platformOrigin, ...rest)
+      }
+      const receive = node.receivePrivateInput.bind(node)
+      node.receivePrivateInput = (ticket, req, res) => {
+        if (ticket === otherExecutionTicket) deliveredToOtherExecution = true
+        if (credentialRequests.some((frame) => frame.ticket === ticket)) {
+          const chunks = []
+          req.on('data', (chunk) => chunks.push(chunk))
+          req.once('end', () => encryptedReplies.push(Buffer.concat(chunks).toString()))
+        }
+        return receive(ticket, req, res)
+      }
+      listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
+        onReady: ready.resolve,
+      })
+      await f.json('PUT', '/api/nodes/' + enabled.pairing.binding.nodeId + '/connection', {
+        endpoint: listener.endpoint.href,
+      })
+      await ready.promise
+    } else {
+      running = node.connect(f.endpoint, ready.resolve)
+      void running.catch(() => {})
+      await Promise.race([running, ready.promise])
+    }
+    assert.ok(f.ctx.nodes.supportsTeamActions(enabled.pairing.binding.nodeId))
     const person = root + '/employees/' + enabled.employee.id
     const employeeAccount = (await f.json('GET', root + '/accounts')).accounts.find(
       (a) => a.name === 'Synthetic analyst',
@@ -162,6 +221,7 @@ test(
     })
     assert.equal(proposed.approval, 'pending')
     assert.equal(seen.filter((v) => v.method === 'POST').length, 0)
+    assert.equal(credentialRequests.length, 0)
     await f.json('POST', '/api/approvals/' + proposed.approvalId + '/decisions', {
       decision: 'approved',
       digest: proposed.digest,
@@ -181,5 +241,44 @@ test(
       seen.filter((v) => v.method === 'POST'),
       [{ actor: 'review-account', path: '/tickets', method: 'POST' }],
     )
-  },
+    if (direction === 'listener') {
+      assert.equal(rejectedOtherExecution, true)
+      assert.equal(deliveredToOtherExecution, false)
+      assert.deepEqual(
+        credentialRequests.map(({ operationId, mode }) => [operationId, mode]),
+        [
+          [proposed.operationId, 'write'],
+          [proposed.operationId, 'inspect'],
+        ],
+      )
+      assert.equal(new Set(credentialRequests.map((request) => request.ticket)).size, 2)
+      assert.equal(encryptedReplies.length, 2)
+      const transfer = JSON.stringify({ credentialRequests, encryptedReplies })
+      for (const secret of [
+        ...auth.issued.keys(),
+        ...auth.refreshTokens.keys(),
+        auth.state.secret,
+      ]) {
+        assert.ok(
+          !transfer.includes(secret),
+          'the control and transport bodies contain no plaintext credential',
+        )
+      }
+      assert.deepEqual(
+        seen.filter((v) => v.path === '/tickets/' + proposed.operationId),
+        [{ actor: 'review-account', path: '/tickets/' + proposed.operationId, method: 'GET' }],
+      )
+    }
+  }
+}
+
+test(
+  'the collector reads with its own authorization and the team Node uses the employee grant for an approved business write',
+  { timeout: 115000 },
+  approvedCall('outbound'),
+)
+test(
+  'a listener-only team receives the approved application input and uses its own short-lived OAuth token',
+  { timeout: 115000 },
+  approvedCall('listener'),
 )

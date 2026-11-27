@@ -11,6 +11,7 @@ import {
   requestProof,
   sha256,
   type Binding,
+  type OperationInputRequest,
   type PrivateInputRequest,
   type PrivateInputResource,
 } from '@teloa/protocol/node'
@@ -23,11 +24,16 @@ export type AssignedInput = (
   proof: string,
   binding: Binding,
 ) => Promise<{ sealed: string; proof: string }>
+export type OperationInput = (
+  request: OperationInputRequest,
+  binding: Binding,
+) => Promise<{ sealed: string; proof: string }>
+export type InputResource = PrivateInputResource | 'application-operation'
 
 type Target = {
   binding: Binding
   origin: URL
-  allowed: ReadonlySet<PrivateInputResource>
+  allowed: ReadonlySet<InputResource>
   closed: AbortController
   requests: Set<string>
 }
@@ -35,6 +41,7 @@ type Target = {
 /** Deliver only a resource for which this authenticated command may obtain an encrypted response. */
 export class PrivateInputDeliveries {
   private work: AssignedInput | undefined
+  private operation: OperationInput | undefined
   private readonly targets = new WeakMap<WebSocket, Target>()
   constructor(
     private readonly inputs: PersonalInputs,
@@ -49,7 +56,16 @@ export class PrivateInputDeliveries {
   get offersWork() {
     return Boolean(this.work)
   }
-  enable(socket: WebSocket, binding: Binding, origin: URL, allowed: PrivateInputResource[]) {
+  registerOperation(ctx: Context, read: OperationInput) {
+    this.operation = read
+    ctx.on('dispose', () => {
+      if (this.operation === read) this.operation = undefined
+    })
+  }
+  get offersOperations() {
+    return Boolean(this.operation)
+  }
+  enable(socket: WebSocket, binding: Binding, origin: URL, allowed: InputResource[]) {
     this.targets.set(socket, {
       binding,
       origin,
@@ -63,9 +79,17 @@ export class PrivateInputDeliveries {
     this.targets.get(socket)?.closed.abort()
     this.targets.delete(socket)
   }
-  async receive(socket: WebSocket, req: PrivateInputRequest) {
+  private issue(req: PrivateInputRequest | OperationInputRequest, binding: Binding) {
+    if (req.type === 'operationInputRequest') return this.operation?.(req, binding)
+    if (req.resource === 'assigned-work') {
+      return this.work?.(req.executionId, req.recipient, req.proof, binding)
+    }
+    return this.inputs.read(req.executionId, req.resource, req.recipient, req.proof, binding)
+  }
+  async receive(socket: WebSocket, req: PrivateInputRequest | OperationInputRequest) {
     const target = this.targets.get(socket)
-    if (!target || !target.allowed.has(req.resource))
+    const resource = req.type === 'operationInputRequest' ? 'application-operation' : req.resource
+    if (!target || !target.allowed.has(resource))
       throw new ControlError('private_input_not_negotiated')
     const unavailable = (deferred = false) => {
       if (!target.closed.signal.aborted && socket.readyState === WebSocket.OPEN)
@@ -85,16 +109,7 @@ export class PrivateInputDeliveries {
     target.requests.add(req.ticket)
     const signal = AbortSignal.any([target.closed.signal, AbortSignal.timeout(12_000)])
     try {
-      const envelope =
-        req.resource === 'assigned-work'
-          ? await this.work?.(req.executionId, req.recipient, req.proof, target.binding)
-          : await this.inputs.read(
-              req.executionId,
-              req.resource,
-              req.recipient,
-              req.proof,
-              target.binding,
-            )
+      const envelope = await this.issue(req, target.binding)
       if (!envelope) return unavailable()
       const bytes = Buffer.from(envelope.sealed)
       if (bytes.length > privateInputByteLimit) throw Error('Encrypted input exceeds the limit')
@@ -117,7 +132,7 @@ export class PrivateInputDeliveries {
       if (response.status !== 204) unavailable()
     } catch (error) {
       unavailable(
-        req.resource === 'assigned-work' && error instanceof HttpError && error.status === 425,
+        resource === 'assigned-work' && error instanceof HttpError && error.status === 425,
       )
     } finally {
       target.requests.delete(req.ticket)
