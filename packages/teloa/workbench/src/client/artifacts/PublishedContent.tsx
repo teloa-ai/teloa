@@ -1,5 +1,6 @@
 import type { PublicationContent } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import type { BeginSurfacePress } from '../use-surface-press.ts'
 import { StoredAssetPreview } from './ArtifactAssetPreview.tsx'
 import { MarkdownPreview } from './knowledge-markdown.tsx'
 import css from './ArtifactPublicationPanel.module.css'
@@ -9,11 +10,13 @@ export function PublishedContent({
   file,
   setFile,
   filePath,
+  beginFilePress,
 }: {
   content: PublicationContent
   file: string
   setFile: (id: string) => void
   filePath: (id: string) => string
+  beginFilePress?: BeginSurfacePress
 }) {
   const { t } = useI18n()
   const selected = content.files.find((entry) => entry.id === file)
@@ -34,7 +37,12 @@ export function PublishedContent({
         <ul aria-label={t('artifact.publication.files')}>
           {content.files.map((f) => (
             <li key={f.id}>
-              <button type="button" aria-pressed={file === f.id} onClick={() => setFile(f.id)}>
+              <button
+                type="button"
+                aria-pressed={file === f.id}
+                onPointerDown={(event) => beginFilePress?.(event, () => setFile(f.id))}
+                onClick={() => setFile(f.id)}
+              >
                 {f.title}
               </button>{' '}
               <a href={filePath(f.id)} download={f.title}>

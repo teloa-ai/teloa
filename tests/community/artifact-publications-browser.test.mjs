@@ -35,9 +35,10 @@ test(
   'Firefox recovers a reviewed publication after losing its receipt and withdraws exactly the selected copy',
   { timeout: 120000 },
   async (t) => {
-    const { ctx, json, base, api, endpoint, closePeers } = await protocolFixture(t, {
-      pairAssistant: false,
-    })
+    const { ctx, json, base, api, endpoint, closePeers, holdSuccessfulResponses } =
+      await protocolFixture(t, {
+        pairAssistant: false,
+      })
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     const a = await recordTeam(json, '原报告团队'),
@@ -288,8 +289,19 @@ test(
         body: '{"error":"receipt_unavailable"}',
       })
     })
-    await reader.getByRole('button', { name: '确认撤回发布副本' }).click()
     const checkWithdrawal = reader.getByRole('button', { name: '核对原撤回请求', exact: true })
+    const confirmWithdrawal = reader.getByRole('button', { name: '确认撤回发布副本' })
+    await pressMouseOn(page, confirmWithdrawal)
+    const verifyingCopy = holdSuccessfulResponses('GET', '/api/publications/' + first.id)
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      assert.equal(await verifyingCopy.received, 200)
+      await reader.getByText('以这个版本作复核。', { exact: true }).waitFor({ state: 'hidden' })
+      assert.deepEqual(withdrawals, [])
+      await page.mouse.up()
+    } finally {
+      verifyingCopy.release()
+    }
     await checkWithdrawal.click()
     const resubmit = reader.getByRole('button', { name: '按原内容重新撤回', exact: true })
     await resubmit.waitFor()
@@ -337,8 +349,17 @@ test(
   'the open conversation presents a Node file only after registration and restores the same reader after publication',
   { timeout: 90000 },
   async (t) => {
-    const { ctx, base, api, json, journal, pairing, endpoint, closePeers } =
-      await protocolFixture(t)
+    const {
+      ctx,
+      base,
+      api,
+      json,
+      journal,
+      pairing,
+      endpoint,
+      closePeers,
+      holdSuccessfulResponses,
+    } = await protocolFixture(t)
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     const target = await recordTeam(json, '文件接收方'),
@@ -600,7 +621,7 @@ test(
       employeeIds: [target.employees[0].id],
     })
     const root = '/api/groups/' + group.id
-    await json('POST', root + '/messages', {
+    const posted = await json('POST', root + '/messages', {
       requestId: randomUUID(),
       body: '',
       publishedArtifacts: [{ id: published.id, digest: published.digest }],
@@ -611,7 +632,26 @@ test(
       .getByRole('button', { name: /摘要\.txt/ })
       .click()
     const groupCopy = page.getByRole('dialog', { name: '摘要.txt', exact: true })
-    await groupCopy.getByRole('button', { name: '摘要.txt', exact: true }).click()
+    const preview = groupCopy.getByRole('button', { name: '摘要.txt', exact: true })
+    const receiptPath = root + '/messages/' + posted.id + '/published-artifacts/' + published.id
+    const copyFile = receiptPath + '/files/' + detached.id
+    const fileReads = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === copyFile) fileReads.push(request.method())
+    })
+    await preview.hover()
+    await page.mouse.down()
+    const held = holdSuccessfulResponses('GET', receiptPath)
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      assert.equal(await held.received, 200)
+      await preview.waitFor({ state: 'hidden' })
+      await page.mouse.up()
+      assert.equal(await page.getByRole('dialog').locator('pre').count(), 0)
+      assert.deepEqual(fileReads, [])
+    } finally {
+      held.release()
+    }
     assert.equal(await groupCopy.locator('pre').innerText(), '登记后的固定文件正文。')
     assert.equal(
       (await json('GET', root + '/published-artifacts')).items[0].digest,
@@ -620,5 +660,12 @@ test(
     const exported = page.waitForEvent('download')
     await groupCopy.locator('a[download]').click()
     assert.deepEqual(await readFile(await (await exported).path()), bytes)
+    await json('POST', '/api/publications/' + published.id + '/withdraw', {
+      requestId: randomUUID(),
+      digest: published.digest,
+    })
+    await page.getByRole('alert').filter({ hasText: '该成果不可用' }).waitFor()
+    assert.equal(await page.getByRole('dialog').locator('pre').count(), 0)
+    assert.equal((await api('GET', copyFile)).status, 410)
   },
 )

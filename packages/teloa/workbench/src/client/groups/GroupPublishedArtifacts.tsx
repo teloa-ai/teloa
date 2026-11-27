@@ -4,6 +4,7 @@ import { ContextDrawer } from '../ContextDrawer.tsx'
 import { PublishedContent } from '../artifacts/PublishedContent.tsx'
 import { RequestStatus, scopePath, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
+import { useSurfacePress } from '../use-surface-press.ts'
 import css from './CollaborationPage.module.css'
 
 export function GroupArtifactPicker({
@@ -97,7 +98,9 @@ export function GroupArtifactReader({
   const { t, dateTime } = useI18n()
   const [file, setFile] = useState('')
   const path = root + '/messages/' + message + '/published-artifacts/' + reference.id
-  const read = useBusinessRead<PublicationDetail>(scopePath(path, employee), revision)
+  const reader = scopePath(path, employee)
+  const press = useSurfacePress<HTMLDivElement>(reader + ':' + reference.digest)
+  const read = useBusinessRead<PublicationDetail>(reader, revision)
   const value = read.data
   const visible =
     value &&
@@ -111,24 +114,27 @@ export function GroupArtifactReader({
       close={close}
       padded
     >
-      {visible ? (
-        <>
-          <p>
-            {t('artifact.publication.sourceVersion', { version: value.version })} ·{' '}
-            {value.targetName} · {dateTime(new Date(value.publishedAt))}
-          </p>
-          <PublishedContent
-            content={visible}
-            file={file}
-            setFile={setFile}
-            filePath={(id) => scopePath(path + '/files/' + id, employee)}
-          />
-        </>
-      ) : value || read.error ? (
-        <p role="alert">{t('collaboration.reference.artifactUnavailable')}</p>
-      ) : (
-        <RequestStatus />
-      )}
+      <div {...press.surface}>
+        {visible ? (
+          <>
+            <p>
+              {t('artifact.publication.sourceVersion', { version: value.version })} ·{' '}
+              {value.targetName} · {dateTime(new Date(value.publishedAt))}
+            </p>
+            <PublishedContent
+              content={visible}
+              file={file}
+              setFile={setFile}
+              beginFilePress={press.begin}
+              filePath={(id) => scopePath(path + '/files/' + id, employee)}
+            />
+          </>
+        ) : value || read.error ? (
+          <p role="alert">{t('collaboration.reference.artifactUnavailable')}</p>
+        ) : (
+          <RequestStatus />
+        )}
+      </div>
     </ContextDrawer>
   )
 }

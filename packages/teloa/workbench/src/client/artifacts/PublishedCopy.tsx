@@ -107,7 +107,7 @@ export function PublishedCopy({
               <button type="button" disabled={working} onClick={() => setConfirm(false)}>
                 {t('market.common.cancel')}
               </button>
-              <button type="button" disabled={working} onClick={() => void withdraw()}>
+              <button type="button" {...mouse} disabled={working} onClick={() => void withdraw()}>
                 {t('artifact.publication.withdrawConfirm')}
               </button>
             </div>

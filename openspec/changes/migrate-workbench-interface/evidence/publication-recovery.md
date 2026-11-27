@@ -14,3 +14,7 @@
 - 发布事务仍持锁时发起核对，查询等原事务提交后返回对应副本。匿名、员工视角和原请求指纹不符各有拒绝用例。[浏览器操作](../../../../tests/community/artifact-publications-browser.test.mjs) · [并发写入与回执](../../../../tests/community/artifact-publications.test.mjs)
 
 从仓库根目录串行运行上述两个测试文件和 `tests/community/project-publication-rules.test.mjs`，5 项全部通过。最后一次工作台构建后重跑前两个文件，3 项全部通过。平台与工作台的 TypeScript 检查均通过。
+
+2026-11-26，在 Firefox 按住「确认撤回发布副本」后重新核对阅读范围。修正前，正文收起造成按钮移位，即使鼠标停在原处并松开，撤回请求也可能没有发出。修正后按下时写请求为零，原地松开才提交。丢失回执后可从原请求核对，同一阅读器里的另一份副本仍可用。[实际操作](../../../../tests/community/artifact-publications-browser.test.mjs)
+
+工作台类型检查和构建通过。串行运行 `tests/community/artifact-publications-browser.test.mjs`、`tests/community/group-published-artifacts.test.mjs` 和 `tests/community/conversation-receipt-review.test.mjs`，5/5 通过，耗时 79 秒。
