@@ -186,7 +186,31 @@ test(
     await page.reload()
     await page.getByRole('dialog').getByText('第一版：周一交付。', { exact: true }).waitFor()
     await page.keyboard.press('Escape')
-    await panel.getByRole('button', { name: '移除关联：交接说明 · v1' }).click()
+    const requestedRemoval = Promise.withResolvers()
+    const releaseRemoval = Promise.withResolvers()
+    await page.route('**' + shares, async (route) => {
+      const req = route.request()
+      if (req.method() !== 'POST' || req.postDataJSON().change.kind !== 'remove')
+        return route.fallback()
+      requestedRemoval.resolve(req.postDataJSON())
+      await releaseRemoval.promise
+      return route.continue()
+    })
+    const removed = page.waitForResponse((r) => {
+      if (r.url() !== f.base + shares || r.request().method() !== 'POST') return false
+      return r.request().postDataJSON().change.shareId === share
+    })
+    try {
+      await panel.getByRole('button', { name: '移除关联：交接说明 · v1' }).click()
+      const requested = await requestedRemoval.promise
+      assert.deepEqual(requested.change, { kind: 'remove', shareId: share })
+      assert.equal((await f.json('GET', shares + '/' + share + forMember)).version, 1)
+    } finally {
+      releaseRemoval.resolve()
+    }
+    const receipt = await removed
+    assert.equal(receipt.status(), 200)
+    assert.deepEqual(await receipt.json(), { id: p.id, revision: 5 })
     await old.waitFor({ state: 'hidden' })
     assert.equal((await f.api('GET', shares + '/' + share + forMember)).status, 404)
     assert.deepEqual(
