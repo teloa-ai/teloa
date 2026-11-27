@@ -12,3 +12,11 @@
 本轮采用团队文件的固定引用方式。技能附件作为内容交付，受管程序的安装、隔离运行和远程应用工具仍由 R07.3 跟踪。[团队导出](resource-authoring.md) · [原步骤技能](task-skills.md)
 
 2026-11-23 在 PostgreSQL、Temporal Worker、签名的 Teloa Node、固定版 DSH 和 Firefox 上联验。`pnpm test:team-work` 五项通过，包括这两项及相邻的模板技能、员工模型、员工执行回归。目录导入及团队导出另四项通过。四个包类型检查通过；本轮质量检查覆盖 43 个文件，OpenSpec 严格校验五项、文档 99 处相对引用均通过。[目录与团队回归](../../../../tests/community/local-skill-adoption.test.mjs) · [目录导入](../../../../tests/community/local-skills.test.mjs) · [团队导出](../../../../tests/community/team-export.test.mjs)
+
+## 官方目录和本地团队分别读取
+
+2026-11-27，在 `b2f6a152` 上让官方目录返回 503。Firefox 收到了已保存的技能和两个团队的编号，但团队下拉框里只有空选项。市场页原来等两个请求都成功才显示任一结果。修复后，用户能在官方目录故障期间选中目标团队、核对同一版技能并找回原采用回执。数据库中仍只有原来那笔采用记录，另一团队的配置保持原值。[本地技能采用](../../../../tests/community/local-skill-adoption.test.mjs)
+
+反向验收让团队名单返回 503。桌面和窄屏仍可从官方目录打开固定版业务包、查看包含的资源。在原页面用键盘重试后，团队名单恢复，打开的包和版本保持原值。独立技能导入还核对了首次返回的本地目录，之后实际保存、重新打开并下载原文件。[目录浏览与恢复](../../../../tests/community/market-directory-navigation.test.mjs) · [本地导入](../../../../tests/community/local-skills.test.mjs)
+
+三份用例按文件串行运行，5/5 通过，用时 100.1 秒。

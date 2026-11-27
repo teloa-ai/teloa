@@ -61,6 +61,8 @@ import form from './IndustryLoadForm.module.css'
 
 type Source = PreparationInput['source']
 type Target = PreparationInput['target']
+type TeamOption = Pick<TeamDetail, 'id' | 'name' | 'isGeneral' | 'isExample'>
+const noTeams: TeamOption[] = []
 const copyRef = ({ kind, source, key, version }: ResourceRef) => ({ kind, source, key, version })
 const initialCategories = defaultMarketCategoryConfiguration()
 export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
@@ -68,9 +70,12 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]),
     [catalogReady, setCatalogReady] = useState(false),
+    [catalogError, setCatalogError] = useState(''),
     [market, setMarket] = useState<MarketDirectory | null>(null),
-    [publication, setPublication] = useState<MarketListing | null>(null),
-    [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral' | 'isExample'>[]>([])
+    [publication, setPublication] = useState<MarketListing | null>(null)
+  const [refresh, setRefresh] = useState(0)
+  const teamDirectory = useBusinessRead<{ teams: TeamOption[] }>('/api/teams', refresh, true)
+  const teams = teamDirectory.data?.teams ?? noTeams
   const [source, setSource] = useState<Source | null>(null)
   const categories = useMarketCategories(owner)
   const route = useRouteQuery('market')
@@ -92,7 +97,6 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     action()
   }
   const [skillRevision, setSkillRevision] = useState(0)
-  const [refresh, setRefresh] = useState(0)
   const localSkill = route.get('localSkill')
   const mcpTeam = route.get('mcpTeam'),
     mcpApp = route.get('mcpApplication')
@@ -193,17 +197,18 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
   )
   useEffect(() => {
     const controller = new AbortController()
-    void Promise.all([teamApi.catalog(controller.signal), teamApi.list(controller.signal)])
-      .then(([index, directory]) => {
+    void teamApi
+      .catalog(controller.signal)
+      .then((index) => {
         if (!controller.signal.aborted) {
           setCatalog(index.teams)
           setCatalogReady(true)
+          setCatalogError('')
           setMarket(index.market)
-          setTeams(directory.teams)
         }
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message)
+        if (!controller.signal.aborted) setCatalogError(e.message)
       })
     return () => controller.abort()
   }, [refresh])
@@ -300,6 +305,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
   useEffect(() => {
     if (!catalogReady || example || (!publicationId && !packageKey)) return
     if (requestedTeam && !hireTeam) return
+    if (packageKey && resourceKey && !teamDirectory.data) return
     const targetKey = JSON.stringify([
       publicationId,
       packageKey,
@@ -360,6 +366,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     edition,
     catalog,
     market,
+    teamDirectory.data,
     teams,
     browse,
     clearPreview,
@@ -594,13 +601,21 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
             busy={busy}
           />
           {error && <p role="alert">{error}</p>}
+          {(catalogError || teamDirectory.error) && (
+            <p role="alert">
+              {[catalogError, teamDirectory.error].filter(Boolean).join(' · ')}{' '}
+              <button type="button" onClick={() => setRefresh((n) => n + 1)}>
+                {t('common.retry')}
+              </button>
+            </p>
+          )}
           {requestedTeam &&
             (hireTeam ? (
               <a href={'#employees?' + new URLSearchParams({ team: hireTeam.id })}>
                 {t('business.more.team')} · {hireTeam.name}
               </a>
             ) : (
-              catalogReady && <p role="alert">{t('material.chooseTeam')}</p>
+              teamDirectory.data && <p role="alert">{t('material.chooseTeam')}</p>
             ))}
           {source ? (
             <>
@@ -870,6 +885,8 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                       market: MarketDirectory | null
                     }>('/api/catalog/refresh', 'POST', {})
                     setCatalog(updated.teams)
+                    setCatalogReady(true)
+                    setCatalogError('')
                     setMarket(updated.market)
                   } catch {
                     setError(t('market.compatibility.refreshFailed'))

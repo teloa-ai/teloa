@@ -132,7 +132,11 @@ test(
       200,
     )
     const entry = base + '/#market?type=skill'
-    await page.goto(entry)
+    const [directory] = await Promise.all([
+      page.waitForResponse(base + root),
+      page.goto(entry, { waitUntil: 'domcontentloaded' }),
+    ])
+    assert.deepEqual((await directory.json()).items, [])
     const open = page.getByRole('button', { name: '导入技能', exact: true })
     const menu = page.locator('summary[aria-label="创建或导入"]')
     const dialog = page.getByRole('dialog', { name: '导入独立技能' })

@@ -157,7 +157,23 @@ test(
       'SELECT count(*)::int AS n FROM team_preparations WHERE team_id=$1',
       [team.id],
     )
-    await page.reload()
+    const catalogUrl = f.base + '/api/catalog/teams'
+    const savedSkillUrl = f.base + '/api/skill-library/' + edition.id
+    await page.route(
+      catalogUrl,
+      (route) => route.fulfill({ status: 503, json: { error: 'catalog_temporarily_unavailable' } }),
+      { times: 1 },
+    )
+    const [skillRead, teamRead, catalogRead] = await Promise.all([
+      page.waitForResponse(savedSkillUrl),
+      page.waitForResponse(f.base + '/api/teams'),
+      page.waitForResponse(catalogUrl),
+      page.reload({ waitUntil: 'domcontentloaded' }),
+    ])
+    assert.equal((await skillRead.json()).id, edition.id)
+    const teamIds = (await teamRead.json()).teams.map((item) => item.id)
+    assert.ok(teamIds.includes(team.id) && teamIds.includes(other.id))
+    assert.equal(catalogRead.status(), 503)
     await select.selectOption(team.id)
     await preview.click()
     await panel.getByText('团队已有此版本的定义。').waitFor()

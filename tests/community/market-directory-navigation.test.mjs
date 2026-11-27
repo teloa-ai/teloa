@@ -42,7 +42,17 @@ test(
         await page.waitForFunction((el) => el === globalThis.document.activeElement, handle)
         await handle.dispose()
       }
-      await page.goto(f.base + '/#market')
+      const teamDirectory = f.base + '/api/teams'
+      await page.route(teamDirectory, (route) =>
+        route.fulfill({ status: 503, json: { error: 'team_directory_temporarily_unavailable' } }),
+      )
+      const [catalog, unavailable] = await Promise.all([
+        page.waitForResponse(f.base + '/api/catalog/teams'),
+        page.waitForResponse(teamDirectory),
+        page.goto(f.base + '/#market', { waitUntil: 'domcontentloaded' }),
+      ])
+      assert.ok((await catalog.json()).teams.some((row) => row.key === pack.key))
+      assert.equal(unavailable.status(), 503)
       const search = page.getByRole('searchbox')
       const team = page.locator('[data-catalog-row="security-operations"]')
       await team.waitFor()
@@ -52,6 +62,17 @@ test(
       assert.equal(parameters().get('package'), pack.key)
       assert.equal(parameters().get('version'), pack.version)
       assert.equal(parameters().get('source'), pack.source)
+      const directoryIssue = page
+        .getByRole('alert')
+        .filter({ hasText: 'team_directory_temporarily_unavailable' })
+      await page.unroute(teamDirectory)
+      const [restored] = await Promise.all([
+        page.waitForResponse(teamDirectory),
+        directoryIssue.getByRole('button', { name: '重试', exact: true }).press('Enter'),
+      ])
+      assert.equal((await restored.json()).teams.length, before)
+      await directoryIssue.waitFor({ state: 'hidden' })
+      assert.equal(parameters().get('package'), pack.key)
       await page.reload()
       await page.getByRole('tab', { name: '包含资源' }).waitFor()
       await page.getByRole('button', { name: '返回市场', exact: true }).click()
