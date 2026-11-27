@@ -21,12 +21,10 @@ export function useReplyFiles(
     const replies = messages.filter((m) => m.role === 'assistant' && m.executionId)
     return [replies[0]?.cursor, replies.at(-1)?.cursor]
   }, [messages])
-  const path =
-    conversation && from && through
-      ? '/conversations/' + conversation + '/reply-files?' + new URLSearchParams({ from, through })
-      : null
+  const path = from && through ? 'reply-files?' + new URLSearchParams({ from, through }) : null
   const [attempt, retry] = useReducer((n: number) => n + 1, 0)
   const { pages, failed } = useConversationPages<ReplyFilePage>(
+    conversation,
     path,
     session,
     revision + attempt,
@@ -36,7 +34,6 @@ export function useReplyFiles(
   const byMessage = useMemo(() => {
     const byReply = new Map<string, ReplyFile[]>()
     for (const page of pages ?? []) {
-      if (page.conversationId !== conversation) return new Map<string, ReplyFile[]>()
       for (const file of page.items) {
         const group = byReply.get(file.messageId) ?? []
         group.push(file)
@@ -46,7 +43,7 @@ export function useReplyFiles(
     for (const group of byReply.values())
       group.sort((a, b) => a.linkedAt.localeCompare(b.linkedAt) || a.id.localeCompare(b.id))
     return byReply
-  }, [pages, conversation])
+  }, [pages])
   return { byMessage, failed, retry }
 }
 

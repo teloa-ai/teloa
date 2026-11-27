@@ -19,24 +19,26 @@ export function useTurnOutcomes(
     (m) => m.role === 'user' && m.executionId && m.executionId !== latestExecution,
   )
   const path =
-    conversation && latestExecution && prior.length
-      ? '/conversations/' +
-        conversation +
-        '/turn-outcomes?' +
+    latestExecution && prior.length
+      ? 'turn-outcomes?' +
         new URLSearchParams({ from: prior[0]!.cursor, through: prior.at(-1)!.cursor })
       : null
   const [attempt, setAttempt] = useState(0)
-  const read = useConversationPages<ConversationTurnOutcomePage>(path, session, revision + attempt)
+  const read = useConversationPages<ConversationTurnOutcomePage>(
+    conversation,
+    path,
+    session,
+    revision + attempt,
+  )
   const byMessage = useMemo(() => {
     const byMessage = new Map<string, ConversationTurnOutcome>()
     if (read.current) {
       for (const page of read.pages ?? []) {
-        if (page.conversationId !== conversation) continue
         for (const outcome of page.items) byMessage.set(outcome.messageId, outcome)
       }
     }
     return byMessage
-  }, [conversation, read.current, read.pages])
+  }, [read.current, read.pages])
   return { byMessage, failed: read.failed, retry: () => setAttempt((n) => n + 1) }
 }
 

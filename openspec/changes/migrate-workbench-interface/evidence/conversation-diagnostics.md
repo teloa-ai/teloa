@@ -34,3 +34,9 @@
 2026-11-26，让配对的测试 Node 返回一段自定义故障文字。修复前，工作台可以从侧聊历史和任务执行接口读到全文。现在直接查执行、以原请求号核对已提交的问题、重新打开侧聊和查看任务详情时，都能看到失败状态。平台只附上工作台认识的原因。侧聊遇到模型限流能读到原原因码，员工未完成交付也保留相应原因码。[失败原因定义](../../../../packages/teloa/protocol/src/workbench/turn-outcomes.ts)
 
 另对一个已发出且失败的员工任务置入历史故障样本。任务的执行列表和工作额度接口均未返回样本文字。实际 Firefox 任务抽屉显示失败，重复查看后仍只有一次执行。串行运行 `visible-run-reasons`、`primary-model`、`conversation-turn-outcomes`、`side-chats` 和 `node-recovery` 五份社区测试，15/15 通过，耗时 97.6 秒。[新增回归用例](../../../../tests/community/visible-run-reasons.test.mjs)
+
+## 重读原消息的历史结果
+
+2026-11-27，在 `03eb4ad2` 上给原对话返回另一对话的有效空页。工作台收起了读取失败提示，用户无法在原处重试。现由对话分页读取先核对每页的对话编号，再接收其中的记录。历史执行、任务卡、计划卡、回复文件和资料来源共用这一检查。[分页读取](../../../../packages/teloa/workbench/src/client/conversation/use-conversation-pages.ts)
+
+Firefox 在 Node 离线后先收到 503，再刷新收到属于另一对话的空页。已确认的正文仍能阅读，原处仍有重试入口。实际点击后才放行成功读取，并逐对核对了两个原提问及其各自的执行编号。页面恢复一条限流和一条失败记录，后续已完成的回复仍可见。浏览器新增消息的请求数为零。[离线重读与分页](../../../../tests/community/conversation-turn-outcomes.test.mjs)

@@ -103,18 +103,56 @@ test(
     await peer.stop()
     stopped = true
     const outcomesUrl = '**/conversations/' + conversation + '/turn-outcomes?*'
-    await page.route(outcomesUrl, (route) => route.fulfill({ status: 503, json: {} }))
-    await page.reload()
+    const other = await f.json('POST', '/conversations')
+    let source = 'unavailable'
+    const clicked = Promise.withResolvers()
+    await page.route(outcomesUrl, async (route) => {
+      if (source === 'unavailable') return route.fulfill({ status: 503, json: {} })
+      if (source === 'other') {
+        const query = new URL(route.request().url()).search
+        const foreign = await f.json('GET', '/conversations/' + other.id + '/turn-outcomes' + query)
+        return route.fulfill({ json: foreign })
+      }
+      await clicked.promise
+      return route.continue()
+    })
+    await page.reload({ waitUntil: 'domcontentloaded' })
     const unavailable = page.locator('[data-turn-outcomes-error]')
     await unavailable.waitFor()
     await page.getByText('这次已答复。', { exact: true }).waitFor()
-    await page.unroute(outcomesUrl)
-    await unavailable.getByRole('button', { name: '重试' }).click()
+    source = 'other'
+    const [foreign] = await Promise.all([
+      page.waitForResponse((r) => r.ok() && new URL(r.url()).pathname === path + '/turn-outcomes'),
+      page.reload({ waitUntil: 'domcontentloaded' }),
+    ])
+    assert.equal((await foreign.json()).conversationId, other.id)
+    await unavailable.waitFor()
+    assert.equal(await page.locator('[data-turn-outcome]').count(), 0)
+    const writes = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === path + '/messages')
+        writes.push(request.url())
+    })
+    source = 'original'
+    const [recovered] = await Promise.all([
+      page.waitForResponse(async (response) => {
+        if (!response.ok() || new URL(response.url()).pathname !== path + '/turn-outcomes')
+          return false
+        const result = await response.json().catch(() => null)
+        return result?.conversationId === conversation && result.items?.length === 2
+      }),
+      unavailable.getByRole('button', { name: '重试' }).click().finally(clicked.resolve),
+    ])
+    assert.deepEqual(
+      (await recovered.json()).items.map((item) => [item.messageId, item.executionId]),
+      [first, second].map((run) => [run.inputMessageId, run.executionId]),
+    )
     await firstRow.getByText('已限流', { exact: true }).waitFor()
     await secondRow.getByText('本次执行失败。', { exact: true }).waitFor()
     assert.equal(await page.getByText(privateDetail, { exact: true }).count(), 0)
     assert.equal(await page.locator('[data-turn-outcome]').count(), 2)
     assert.equal(await firstRow.getByRole('button').count(), 0)
+    assert.deepEqual(writes, [])
 
     const history = await f.json('GET', path + '/messages')
     assert.equal(history.latestExecution.id, final.executionId)
@@ -134,7 +172,6 @@ test(
     assert.equal((await f.api('GET', path + suffix, undefined, '')).status, 401)
     assert.equal((await f.api('GET', path + suffix + '&asEmployee=' + randomUUID())).status, 403)
     assert.equal((await f.api('GET', path + suffix + '&after=invalid')).status, 400)
-    const other = await f.json('POST', '/conversations')
     assert.deepEqual((await f.json('GET', '/conversations/' + other.id + suffix)).items, [])
     assert.deepEqual(
       (await f.json('GET', path + '/messages')).messages.map((m) => m.id),

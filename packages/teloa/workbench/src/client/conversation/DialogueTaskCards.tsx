@@ -29,19 +29,17 @@ export function useDialogueTaskCards(
   const query = wholeConversation
     ? 'scope=conversation'
     : from && through && new URLSearchParams({ from, through }).toString()
-  const path =
-    conversation && from && query ? '/conversations/' + conversation + '/task-cards?' + query : null
   const read = useConversationPages<DialogueTaskCardPage>(
-    path,
+    conversation,
+    from && query ? 'task-cards?' + query : null,
     session,
     revision + attempt,
     advances,
-    conversation ? conversation + (wholeConversation ? ':all' : ':range') : null,
+    wholeConversation ? 'all' : 'range',
   )
   const byMessage = useMemo(() => {
     const byMessage = new Map<string, DialogueTaskCard[]>()
     for (const page of read.pages ?? []) {
-      if (page.conversationId !== conversation) return new Map<string, DialogueTaskCard[]>()
       for (const card of page.items) {
         const cards = byMessage.get(card.messageId) ?? []
         cards.push(card)
@@ -51,7 +49,7 @@ export function useDialogueTaskCards(
     for (const cards of byMessage.values())
       cards.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
     return byMessage
-  }, [read.pages, conversation])
+  }, [read.pages])
   return { byMessage, failed: read.failed, refresh: () => setAttempt((n) => n + 1) }
 }
 export function DialogueTaskCardView({ card }: { card: DialogueTaskCard }) {

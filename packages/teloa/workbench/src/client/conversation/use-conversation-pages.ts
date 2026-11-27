@@ -3,14 +3,22 @@ import { teamRequest } from '../teams-client.ts'
 function numberAdvances(next: string, after: string | null) {
   return /^[1-9]\d{0,18}$/.test(next) && (!after || BigInt(next) > BigInt(after))
 }
-export function useConversationPages<T extends { next: string | null }>(
-  path: string | null,
+export function useConversationPages<
+  T extends { conversationId: string; items: unknown[]; next: string | null },
+>(
+  conversationId: string | undefined,
+  resource: string | null,
   session: string,
   revision: number,
   advances = numberAdvances,
-  view: string | null = path,
+  view: string | null = resource,
 ) {
-  const scope = useMemo(() => ({ path, session, view }), [path, session, view])
+  const path =
+    conversationId && resource ? '/conversations/' + conversationId + '/' + resource : null
+  const scope = useMemo(
+    () => ({ conversationId, path, session, view }),
+    [conversationId, path, session, view],
+  )
   const [read, setRead] = useState<{
     scope: typeof scope
     revision: number
@@ -28,6 +36,8 @@ export function useConversationPages<T extends { next: string | null }>(
           ? (scope.path!.includes('?') ? '&' : '?') + 'after=' + encodeURIComponent(after)
           : ''
         const page: T = await teamRequest(scope.path! + suffix, 'GET', undefined, controller.signal)
+        if (page?.conversationId !== scope.conversationId || !Array.isArray(page.items))
+          throw Error('unexpected_conversation_page')
         if (page.next !== null && !advances(page.next, after)) throw Error('invalid_source_cursor')
         pages.push(page)
         after = page.next
@@ -43,6 +53,12 @@ export function useConversationPages<T extends { next: string | null }>(
     current: !!path && read?.scope === scope && read.revision === revision,
     failed: read?.scope === scope && read.failed,
     pages:
-      path && read?.scope.view === view && read.scope.session === session ? read.pages : undefined,
+      path &&
+      read &&
+      read.scope.conversationId === conversationId &&
+      read.scope.view === view &&
+      read.scope.session === session
+        ? read.pages
+        : undefined,
   }
 }

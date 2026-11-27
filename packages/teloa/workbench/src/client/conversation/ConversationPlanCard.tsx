@@ -15,7 +15,8 @@ export function useConversationPlans(
 ) {
   const [attempt, setAttempt] = useState(0)
   const read = useConversationPages<DialoguePlanPage>(
-    conversation ? '/conversations/' + conversation + '/plan-cards' : null,
+    conversation,
+    'plan-cards',
     session,
     revision + attempt,
   )
@@ -23,7 +24,6 @@ export function useConversationPlans(
     const byMessage = new Map<string, DialoguePlanCard[]>(),
       byPlan = new Map<string, DialoguePlanCard>()
     for (const page of read.pages ?? []) {
-      if (page.conversationId !== conversation) continue
       for (const plan of page.items) {
         const rows = byMessage.get(plan.messageId) ?? []
         rows.push(plan)
@@ -32,7 +32,7 @@ export function useConversationPlans(
       }
     }
     return { byMessage, plans: [...byPlan.values()] }
-  }, [read.pages, conversation])
+  }, [read.pages])
   return { ...cards, failed: read.failed, retry: () => setAttempt((n) => n + 1) }
 }
 

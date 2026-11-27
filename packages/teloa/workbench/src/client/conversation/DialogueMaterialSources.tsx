@@ -41,13 +41,11 @@ export function useDialogueMaterialSources(
   const from = messages[0]?.cursor,
     through = messages.at(-1)?.cursor
   const path =
-    conversation && from && through && document.visibilityState !== 'hidden'
-      ? '/conversations/' +
-        conversation +
-        '/material-sources?' +
-        new URLSearchParams({ from, through })
+    from && through && document.visibilityState !== 'hidden'
+      ? 'material-sources?' + new URLSearchParams({ from, through })
       : null
   const sources = useConversationPages<DialogueMaterialSourcePage>(
+    conversation,
     path,
     session,
     revision + activation,
@@ -55,7 +53,6 @@ export function useDialogueMaterialSources(
   const byMessage = useMemo(() => {
     const result = new Map<string, Map<string, SourceGroup>>()
     for (const page of sources.pages ?? []) {
-      if (page.conversationId !== conversation) return new Map<string, Map<string, SourceGroup>>()
       for (const entry of page.items) {
         const editions = result.get(entry.messageId) ?? new Map<string, SourceGroup>()
         const key = entry.documentId + ':' + entry.version + ':' + entry.digest
@@ -66,7 +63,7 @@ export function useDialogueMaterialSources(
       }
     }
     return result
-  }, [conversation, sources.pages])
+  }, [sources.pages])
   const route = new URLSearchParams(location.hash.slice(1))
   const message = route.get('message'),
     source = route.get('materialSource')
@@ -76,9 +73,8 @@ export function useDialogueMaterialSources(
     ? groups.find((group) => group.passages.some((p) => p.id === source))
     : undefined
   const details = useConversationPages<DialogueMaterialExcerptPage>(
-    selected
-      ? '/conversations/' + conversation + '/messages/' + message + '/material-sources/' + source
-      : null,
+    conversation,
+    selected ? 'messages/' + message + '/material-sources/' + source : null,
     session,
     revision + activation,
   )
