@@ -6,6 +6,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { pressDuringGroupHistoryCheck } from './pointer-fixture.mjs'
 import {
   recordTeam,
@@ -66,7 +67,7 @@ test(
     context.on('page', (p) => p.on('pageerror', (e) => errors.push(e.message)))
     const page = await context.newPage()
     page.setDefaultTimeout(10000)
-    await page.goto(base)
+    await openWorkbenchPage(page, base, 'signed-out')
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
@@ -168,7 +169,8 @@ test(
     assert.equal(rowCount, 1)
     const preview = await context.newPage()
     preview.setDefaultTimeout(10000)
-    await preview.goto(page.url())
+    const previewSession = await openWorkbenchPage(preview, page.url(), 'signed-in')
+    assert.equal(previewSession.workspace.id, fact.workspaceId)
     await preview.getByRole('combobox', { name: '查看范围' }).selectOption(employee)
     const posts = preview.locator('[data-group-message]')
     // Read exactly one DOM frame; a focus or revocation check intentionally hides all pending rows.

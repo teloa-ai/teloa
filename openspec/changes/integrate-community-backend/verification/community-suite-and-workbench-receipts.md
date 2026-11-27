@@ -74,3 +74,17 @@
 2026-11-27，在只包含九个新包的干净检出运行 `pnpm install --offline --frozen-lockfile` 和 `pnpm test:community`。436 项中 435 项通过，1 项失败，耗时 40 分 56 秒，零跳过、零取消、零待办。上轮的对话历史和项目资料撤回均通过。本轮第 41 项在 Firefox 重试读取原对话的环境时超时。
 
 随后保留真实点击前的失败响应，重新核对了原对话的环境、目录及未发送草稿。此项与两种配对方向的员工 CLI、独立技能共 5/5 通过，用时 83.1 秒，零跳过、零取消。[绑定读取与点击](../../migrate-workbench-interface/evidence/conversation-place-recovery.md#两种宽度都能操作重试按钮) · [两种方向的员工 CLI](../../../../tests/community/executor/paired-employee-cli.test.mjs) · [独立技能](../../../../tests/community/executor/paired-skill-authority.test.mjs)
+
+## 独立检出 `d80bf237`
+
+2026-11-27，在持久目录单独检出九个新包，离线按锁文件安装依赖。运行 `pnpm test:community` 用时 44 分 4 秒，436 项中通过 435 项，零跳过、零取消。第 41 项第一次准备对「重试绑定」按 Enter 时，后台刷新已移除了按钮。组件状态页和文件浏览器在这次全量运行中均通过。
+
+签署提交 `e8f77e12` 将三个响应阶段都绑定到 Firefox 捕获的实际操作，并显式触发一次后台刷新。单项连续两次通过。随后签署提交 `cd875c82` 接入对话中的任务详情，五份相邻测试串行通过 14 项。[三次操作与复验](../../migrate-workbench-interface/evidence/conversation-place-recovery.md#两种宽度都能操作重试按钮) · [任务右栏及下载](../../migrate-workbench-interface/evidence/inspection-views.md#在原对话核对任务)
+
+## 独立检出 `cd875c82`
+
+2026-11-27，以同样的九包干净检出和冻结依赖运行 `pnpm test:community`。436 项中 434 项通过，2 项失败，耗时 45 分 48 秒，跳过、取消和待办均为零。上一轮第 41 项的三次绑定重试本轮通过。
+
+第 37 项收到设置页文档后，12 秒内没有找到组件状态入口。第 100 项打开访客工作台时，10 秒内没有等到整页 `load`。两处均发生在测试开始检查组件或群权限之前。这些日志不足以判断当时哪项资源或请求耗时最多。[设置页](../../../../tests/community/component-status.test.mjs) · [跨团队协作群](../../../../tests/community/discussion-groups-browser.test.mjs)
+
+在新工作台 `8632f82b` 上，验收改为读取页面自身的登录状态回执，再操作设置和协作群。设置页核对本人工作空间与可见的「通用」页面。协作群先核对访客状态，第二个标签页再核对群所属的登录工作空间。原有的环境切换、退群、再加入、历史消息及附件撤权断言继续执行。两个文件串行 3/3 通过，用时 60.1 秒。按社区回归的两个文件并发复验也是 3/3，通过用时 40.9 秒。[真实页面导航与会话](../../../../tests/community/open-workbench-page.mjs)

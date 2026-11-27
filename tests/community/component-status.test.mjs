@@ -18,6 +18,7 @@ import { protocolFixture } from './protocol-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 import { until } from './compose-project.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 const path = '/api/deployment/components'
 const adapter = createRequire(
@@ -203,7 +204,13 @@ test(
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     page.setDefaultTimeout(12000)
-    await page.goto(f.base + '/#settings?section=general')
+    const session = await openWorkbenchPage(
+      page,
+      f.base + '/#settings?section=general',
+      'signed-in',
+    )
+    assert.equal(session.workspace.id, f.pairing.binding.workspaceId)
+    await page.locator('[data-teloa-settings-page="general"]').waitFor()
     await page.locator('#settings-entry-plugins').click()
     const region = page.getByRole('region', { name: '组件状态' })
     const picker = region.getByRole('button', { name: '选择执行环境', exact: true })
