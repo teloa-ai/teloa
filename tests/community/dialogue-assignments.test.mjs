@@ -248,9 +248,36 @@ test(
     const page = await context.newPage()
     page.setDefaultTimeout(12000)
     const navigation = { waitUntil: 'domcontentloaded' }
-    await page.goto(f.base + '/#conversation=' + chat.id, navigation)
+    const conversationPath = f.base + '/conversations/' + chat.id
+    const [place, history] = await Promise.all([
+      page.waitForResponse((r) => r.url() === conversationPath + '/context' && r.ok(), {
+        timeout: 30000,
+      }),
+      page.waitForResponse(
+        (r) => {
+          const url = new URL(r.url())
+          return (
+            url.origin + url.pathname === conversationPath + '/messages' &&
+            url.searchParams.get('after') === '0' &&
+            r.ok()
+          )
+        },
+        { timeout: 30000 },
+      ),
+      page.goto(f.base + '/#conversation=' + chat.id, navigation),
+    ])
+    const target = await place.json()
+    assert.equal(target.employee?.id, staff.employee.id)
+    assert.equal(target.employee.projectId, p.id)
+    assert.equal(target.canAssignFromMessage, true)
+    assert.ok(
+      (await history.json()).messages.some(
+        (item) => item.id === message.id && item.role === 'assistant',
+      ),
+    )
     const selected = page.locator('[data-message-id="' + message.id + '"]')
     const button = selected.getByRole('button', { name: '新建任务', exact: true })
+    await selected.hover()
     await button.click()
     const dialog = page.getByRole('dialog'),
       fields = dialog.locator('textarea')

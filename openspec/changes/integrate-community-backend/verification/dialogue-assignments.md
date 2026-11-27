@@ -10,3 +10,7 @@
 | 在任务与原消息之间往返               | Firefox 在桌面提交后进入任务详情，点击「来源消息」会定位并聚焦原消息。窄屏从原消息再打开抽屉能找到同一项任务。                                         |
 
 这一组使用真实平台 HTTP、PostgreSQL、Temporal 测试服务、配对的 Node 和 Firefox。员工提交报告的模型输出由合成驱动提供，固定版 DSH 的资料工具另见[员工对话联验](employee-dialogues.md)。[交办用例](../../../../tests/community/dialogue-assignments.test.mjs) · [交办表单](../../migrate-workbench-interface/evidence/skeleton-screens/current-dialogue-assignment.png)
+
+## 在原项目对话的冷启动页面交办
+
+在独立检出 `3a9138cf` 的整套回归中，Firefox 首次打开原对话后，12 秒内没有找到所选消息的「新建任务」。同一检出原样单跑通过，用时 22.4 秒。修订后的验收先核对工作台收到的员工、项目、交办权限和原消息，再把鼠标移到这条消息并打开表单。它继续验证了丢失回执后仅产生一项任务，以及键盘从任务回到原消息。与真实 Temporal 员工交办串行运行，2/2 通过，用时 29.7 秒。[页面与交办用例](../../../../tests/community/dialogue-assignments.test.mjs)
