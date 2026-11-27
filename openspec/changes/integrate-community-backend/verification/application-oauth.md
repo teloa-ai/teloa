@@ -54,3 +54,5 @@ pnpm check:workbench-sources --row S04
 使用本地合成授权服务返回 `"2 hours"` 时，修正前的登录回调返回了 200。修正后平台先读签发响应中的有效期，再由 OAuth 客户端核对令牌和身份。带单位的值、数组、小数、空值、缺失或 3601 秒均不能完成登录，原先已撤销的身份仍为已撤销。纯数字字符串 `"3600"` 可以采用。后台续期遇到带单位的值时，同一调用身份显示调整授权服务的提示，团队 Node 发往合成业务服务的请求数保持不变。HTTPS 下的服务账号同样拒绝带单位的值，改为 `"300"` 后通过。[登录和续期](../../../../tests/community/application-oauth.test.mjs) · [服务账号](../../../../tests/community/application-oauth-tls.test.mjs)
 
 `pnpm --filter @teloa/platform build` 成功。重跑上述 OAuth 与远程 MCP 目录验收，7/7 通过，用时 78 秒，零跳过、零取消。
+
+另从签署提交 `a78a9373` 制作源码归档，SHA-256 为 `cd13a092b6a603edf85a84396eb1a6d7908aba9d1885b8d5d2724b368f124636`。在解压目录离线安装、构建，测试环境从归档读取平台、Node 和工作台。浏览器登录、HTTPS、续期、授权范围与 MCP 目录六项通过，用时 117 秒。另跑采集与获批业务调用，一项通过，用时 14 秒。授权服务、业务数据和账号均来自隔离测试。[OAuth 端到端用例](../../../../tests/community/application-oauth-work.test.mjs) · [浏览器登录](../../../../tests/community/application-oauth-browser.test.mjs)
