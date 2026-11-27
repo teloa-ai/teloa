@@ -90,7 +90,38 @@ test(
         [item.source, item.kind, item.key].join('/') + '@' + item.version,
       )
       const detail = page.url()
-      await page.reload()
+      const previewUrl = f.base + '/api/team-preparations/preview'
+      const initialPreview = (request) =>
+        request.url() === previewUrl &&
+        request.method() === 'POST' &&
+        request.postDataJSON()?.target.mode === 'new-team'
+      await page.route(previewUrl, (route) =>
+        initialPreview(route.request())
+          ? route.fulfill({
+              status: 503,
+              json: { error: 'catalog_preview_temporarily_unavailable' },
+            })
+          : route.continue(),
+      )
+      const [failedPreview] = await Promise.all([
+        page.waitForResponse((reply) => initialPreview(reply.request())),
+        page.reload({ waitUntil: 'domcontentloaded' }),
+      ])
+      assert.equal(failedPreview.status(), 503)
+      const issue = page
+        .getByRole('alert')
+        .filter({ hasText: 'catalog_preview_temporarily_unavailable' })
+      await page.unroute(previewUrl)
+      const [retriedPreview] = await Promise.all([
+        page.waitForResponse((reply) => initialPreview(reply.request())),
+        issue.getByRole('button', { name: '重试', exact: true }).press('Enter'),
+      ])
+      assert.equal(retriedPreview.status(), 200)
+      assert.deepEqual(
+        retriedPreview.request().postDataJSON(),
+        failedPreview.request().postDataJSON(),
+      )
+      assert.equal(page.url(), detail)
       await page.getByRole('tab', { name: '包含资源' }).waitFor()
       await page.goBack()
       await focused(resource)

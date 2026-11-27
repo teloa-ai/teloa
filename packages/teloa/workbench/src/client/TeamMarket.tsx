@@ -184,6 +184,12 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
   const [full, setFull] = useState<TeamPreview | null>(null),
     [preview, setPreview] = useState<TeamPreview | null>(null),
     [name, setName] = useState('')
+  const [retryPreview, setRetryPreview] = useState<{
+    source: Source
+    label: string
+    resource: ResourceRef | undefined
+    team: string | undefined
+  } | null>(null)
   const [teamId, setTeamId] = useState(''),
     [selected, setSelected] = useState<ResourceRef[]>([]),
     [another, setAnother] = useState(false)
@@ -222,6 +228,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     async (s: Source, initial: string, picked?: ResourceRef, destination?: string) => {
       const number = ++sequence.current
       setError('')
+      setRetryPreview(null)
       setBusy(true)
       setReceipt(null)
       setPublication(null)
@@ -248,7 +255,11 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
           )
         }
       } catch (e) {
-        if (sequence.current === number) setError((e as Error).message)
+        if (sequence.current !== number) return
+        setError((e as Error).message)
+        if (!(e instanceof TeamRequestError) || e.status >= 500 || [408, 429].includes(e.status)) {
+          setRetryPreview({ source: s, label: initial, resource: picked, team: destination })
+        }
       } finally {
         if (sequence.current === number) setBusy(false)
       }
@@ -275,6 +286,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     setReceipt(null)
     setFull(null)
     setPreview(null)
+    setRetryPreview(null)
     setError('')
   }, [])
   useEffect(() => {
@@ -607,7 +619,26 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
             finish={requests.finish}
             busy={busy}
           />
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <p role="alert">
+              {error}{' '}
+              {retryPreview && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void browse(
+                      retryPreview.source,
+                      retryPreview.label,
+                      retryPreview.resource,
+                      retryPreview.team,
+                    )
+                  }
+                >
+                  {t('common.retry')}
+                </button>
+              )}
+            </p>
+          )}
           {(catalogError || teamDirectory.error) && (
             <p role="alert">
               {[catalogError, teamDirectory.error].filter(Boolean).join(' · ')}{' '}
