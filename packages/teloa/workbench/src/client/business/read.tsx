@@ -58,13 +58,26 @@ export function useBusinessRead<T>(
     ? last
     : { data: undefined, error: undefined, failure: undefined }
 }
-export function RequestStatus({ error }: { error?: string | undefined }) {
+export function RequestStatus({
+  error,
+  retry,
+}: {
+  error?: string | undefined
+  retry?: () => void
+}) {
   const { t, locale } = useI18n()
   if (error)
     return (
-      <p role="alert">
-        {t('business.records.readError')} · {error}
-      </p>
+      <>
+        <p role="alert">
+          {t('business.records.readError')} · {error}
+        </p>
+        {retry && (
+          <button type="button" onClick={retry}>
+            {t('common.retry')}
+          </button>
+        )}
+      </>
     )
   return <p role="status">{locale.startsWith('zh') ? '正在读取…' : 'Loading…'}</p>
 }

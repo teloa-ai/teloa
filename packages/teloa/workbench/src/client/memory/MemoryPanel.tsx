@@ -11,6 +11,7 @@ import { MemoryEditor, type MemoryReader, type EditDraft } from './MemoryEditor.
 import type { PrivatePreferenceChanges } from './PrivatePreferenceChanges.tsx'
 import { MemoryEntry } from './MemoryEntry.tsx'
 import { ShareMemoryForm } from './ProjectMemoryShares.tsx'
+import { memoryRoot, useMemoryVersion } from './use-memory-version.ts'
 import projectCss from '../projects/ProjectContextPanel.module.css'
 
 const extractionStatus = {
@@ -45,7 +46,7 @@ export function MemoryPanel({
 }) {
   const { t } = useI18n(),
     { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
-  const root = '/api/memories/' + scope.kind + '/' + (scope.kind === 'private' ? 'self' : scope.id)
+  const root = memoryRoot(scope)
   const title = t(
     scope.kind === 'private'
       ? 'memory.private'
@@ -327,7 +328,7 @@ export function MemoryPanel({
               key={openRecord.id}
               selection={inspect}
               select={(version, source) => setInspect({ id: openRecord.id, version, source })}
-              root={root}
+              scope={scope}
               entry={openRecord}
               revision={revision}
               share={
@@ -379,14 +380,14 @@ export function MemoryPanel({
   )
 }
 function MemorySources({
-  root,
+  scope,
   entry,
   selection,
   select,
   revision,
   share,
 }: {
-  root: string
+  scope: MemoryScope
   entry: MemoryVersion
   selection: SourceSelection
   select: (version: number, source: MemorySource | null) => void
@@ -395,7 +396,8 @@ function MemorySources({
 }) {
   const { t } = useI18n()
   const { version: n, source: pick } = selection
-  const version = useBusinessRead<MemoryVersion>(root + '/' + entry.id + '/versions/' + n, revision)
+  const root = memoryRoot(scope)
+  const version = useMemoryVersion(scope, entry.id, n, revision)
   const checked = version.data?.evidence
     .flat()
     .find((s) => JSON.stringify(s) === JSON.stringify(pick))
@@ -460,6 +462,6 @@ function MemorySources({
         ))}
     </>
   ) : (
-    <RequestStatus error={version.error} />
+    <RequestStatus error={version.error} retry={version.retry} />
   )
 }

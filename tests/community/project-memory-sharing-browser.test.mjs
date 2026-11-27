@@ -39,6 +39,20 @@ test(
         body,
       })
     await revise(1, '第二版约定周四交付。')
+    const otherRoot = '/api/memories/project/' + alternative.id
+    const other = await f.json('POST', otherRoot, {
+      requestId: randomUUID(),
+      title: '独立项目的排班',
+      body: '独立项目第一版。',
+      evidence: [[{ kind: 'owner' }]],
+    })
+    await f.json('POST', otherRoot + '/' + other.id + '/changes', {
+      requestId: randomUUID(),
+      action: 'correct',
+      expectedVersion: 1,
+      title: '独立项目的排班',
+      body: '独立项目第二版。',
+    })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     const browser = await firefox.launch()
@@ -53,6 +67,14 @@ test(
       ).ok(),
     )
     const button = (section, name) => section.getByRole('button', { name, exact: true })
+    async function replaceEdition(requested, returned) {
+      const path = root + '/' + added.id + '/versions/' + requested
+      const edition = await f.json('GET', returned)
+      const matches = (url) => url.pathname === path
+      const replace = (route) => route.fulfill({ json: edition })
+      await page.route(matches, replace)
+      return () => page.unroute(matches, replace)
+    }
     const open = async (p) => {
       const drawer = page.getByRole('dialog', { name: '项目上下文', exact: true })
       if (await drawer.isVisible()) {
@@ -72,9 +94,22 @@ test(
     const basis = page.getByRole('dialog', { name: '查看记忆依据' })
     await button(basis, '查看上一正文版本').click()
     await basis.getByText('第一版约定周五交付。', { exact: true }).waitFor()
+    const restoreFirst = await replaceEdition(1, otherRoot + '/' + other.id + '/versions/1')
     await button(basis, '分享').click()
     const form = page.getByRole('form', { name: '分享' })
+    await form.getByLabel('目标项目').selectOption(target.id)
+    await form.getByRole('alert').waitFor()
+    assert.equal(await form.getByText('独立项目的排班', { exact: false }).count(), 0)
+    assert.equal(await button(form, '分享').isDisabled(), true)
+    assert.deepEqual(
+      (await f.json('GET', '/api/projects/' + target.id + '/memory-shares')).items,
+      [],
+    )
+    await restoreFirst()
+    await button(form, '重试').click()
     await form.getByRole('heading', { name: '分享 · 交付日期 · v1' }).waitFor()
+    assert.equal(await form.getByLabel('目标项目').inputValue(), target.id)
+    await form.getByLabel('目标项目').selectOption('')
     assert.equal(await button(form, '分享').isDisabled(), true)
     await form.getByLabel('目标项目').selectOption(target.id)
     const sharePath = root + '/' + added.id + '/shares'
@@ -153,8 +188,20 @@ test(
     await details.getByText('第一版约定周五交付。', { exact: true }).waitFor({ state: 'hidden' })
     await summary.click()
     assert.equal(await details.getByText('第二版约定周四交付。').count(), 0)
+    const restoreSecond = await replaceEdition(2, otherRoot + '/' + other.id + '/versions/2')
     await button(details, '核对差异').click()
     const compare = shares.getByRole('region', { name: '核对差异' })
+    await compare.getByRole('alert').waitFor()
+    assert.equal(await compare.getByText('独立项目第二版。', { exact: true }).count(), 0)
+    assert.equal(await button(compare, '采用此版本').count(), 0)
+    await restoreSecond()
+    const restoreVersion = await replaceEdition(2, root + '/' + added.id + '/versions/1')
+    await button(compare, '重试').click()
+    await compare.getByRole('alert').waitFor()
+    assert.equal(await button(compare, '采用此版本').count(), 0)
+    assert.equal((await f.json('GET', received)).items[0].version, 1)
+    await restoreVersion()
+    await button(compare, '重试').click()
     await compare.getByText('第二版约定周四交付。', { exact: true }).waitFor()
     assert.equal(await page.getByRole('region', { name: '已保存记忆' }).count(), 0)
     if (process.env.TELOA_UI_EVIDENCE) {

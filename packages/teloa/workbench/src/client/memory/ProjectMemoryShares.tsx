@@ -1,18 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import type { MemoryVersion, ProjectDirectory, ProjectMemoryShare } from '@teloa/protocol'
-import { useBusinessRead, RequestStatus } from '../business/read.tsx'
+import type { ProjectDirectory, ProjectMemoryShare } from '@teloa/protocol'
+import { RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { useSurfacePress } from '../use-surface-press.ts'
 import { useDirectoryPages } from '../work/directory-data.ts'
 import { ProjectMemorySummary } from './MemoryEntry.tsx'
+import { useMemoryVersion } from './use-memory-version.ts'
 import css from '../projects/ProjectContextPanel.module.css'
 
 type Pinned = { id: string; version: number }
 type Properties = { project: string; session: string; revision: number; refresh: () => void }
-const editionPath = (project: string, entry: Pinned) =>
-  '/api/memories/project/' + project + '/' + entry.id + '/versions/' + entry.version
 
 export function ShareMemoryForm({
   project,
@@ -33,12 +32,21 @@ export function ShareMemoryForm({
   const choices = targets.fresh
     ? targets.page?.items.filter((p) => p.id !== project && p.state !== 'archived')
     : undefined
-  const current = useBusinessRead<MemoryVersion>(editionPath(project, entry), revision)
+  const current = useMemoryVersion(
+    { kind: 'project', id: project },
+    entry.id,
+    entry.version,
+    revision,
+  )
   const write = useWorkbenchWrite(session, 'memory')
-  const allowed = !!current.data && choices?.some((p) => p.id === target)
+  const targetAvailable = choices?.some((p) => p.id === target)
+  const allowed = !!current.data && targetAvailable
   const press = useSurfacePress<HTMLFormElement>(
     [session, project, entry.id, entry.version, target].join('/'),
   )
+  useEffect(() => {
+    if (current.error || targets.error || (target && targetAvailable === false)) press.clear()
+  }, [current.error, targets.error, target, targetAvailable, press])
   async function share() {
     if (!allowed) return
     const saved = await write.send(
@@ -65,7 +73,7 @@ export function ShareMemoryForm({
           {t('project.memory.share')} · {current.data.title} · v{entry.version}
         </h3>
       ) : (
-        <RequestStatus error={current.error} />
+        <RequestStatus error={current.error} retry={current.retry} />
       )}
       <p>{t('project.memory.fixed')}</p>
       <label>
@@ -145,13 +153,10 @@ export function ProjectMemoryShares({
     !!incoming.relatedProject &&
     incoming.version === comparison?.fixed &&
     incoming.latestVersion === comparison?.latest
-  const latest = useBusinessRead<MemoryVersion>(
-    canCompare && comparison
-      ? editionPath(incoming.relatedProject!.id, {
-          id: incoming.entry!.id,
-          version: comparison.latest,
-        })
-      : null,
+  const latest = useMemoryVersion(
+    canCompare ? { kind: 'project', id: incoming.relatedProject!.id } : null,
+    incoming?.entry?.id,
+    comparison?.latest,
     revision,
   )
   useEffect(() => {
@@ -247,7 +252,7 @@ export function ProjectMemoryShares({
               ) : rows && !canCompare ? (
                 <p role="status">{t('project.context.stale')}</p>
               ) : (
-                <RequestStatus error={latest.error} />
+                <RequestStatus error={latest.error} retry={latest.retry} />
               )}
             </section>
           ) : (

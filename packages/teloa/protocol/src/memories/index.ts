@@ -86,16 +86,16 @@ export type MemoryExtractionHistory = {
 export type MemorySource = z.infer<typeof memorySource>
 export type CreateMemory = z.infer<typeof createMemory>
 export type ChangeMemory = z.infer<typeof changeMemory>
-export type MemoryVersion = {
-  id: string
-  scope: MemoryScope
-  version: number
-  title: string
-  body: string
-  evidence: MemorySource[][]
-  origin: 'owner' | 'extracted'
-  updatedAt: string
-}
+export const memoryVersion = z.strictObject({
+  id: memoryId,
+  scope: memoryScope,
+  version: z.int().positive(),
+  ...content,
+  evidence,
+  origin: z.enum(['owner', 'extracted']),
+  updatedAt: z.iso.datetime({ offset: true }),
+})
+export type MemoryVersion = z.infer<typeof memoryVersion>
 
 export const shareProjectMemory = z.strictObject({
   requestId: z.uuid(),
