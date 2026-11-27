@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 
@@ -58,9 +59,7 @@ test(
       errors = []
     context.on('request', (r) => urls.push([r.method(), new URL(r.url()).pathname]))
     context.on('page', (tab) => tab.on('pageerror', (e) => errors.push(e.message)))
-    context.setDefaultTimeout(12000)
     const p = await context.newPage()
-    p.setDefaultTimeout(10000)
     const screenshot = async (el, name) => {
       const dir = process.env.TELOA_UI_EVIDENCE
       if (!dir) return
@@ -70,7 +69,7 @@ test(
         animations: 'disabled',
       })
     }
-    await p.goto(linkFor(a.id, me.id))
+    await openWorkbenchPage(p, linkFor(a.id, me.id), 'signed-in')
     const profile = p.getByRole('dialog', { name: me.name, exact: true }),
       menu = profile.getByLabel('更多员工操作')
     assert.ok(await profile.getByRole('button', { name: '通话', exact: true }).isDisabled())
@@ -91,10 +90,32 @@ test(
       .getByRole('tabpanel', { name: '工作' })
       .getByRole('link', { name: me.name + '的云电脑 · 未接入' })
     assert.equal(await launcher.getAttribute('href'), desktop(me.id))
-    const opened = context.waitForEvent('page')
-    await launcher.click()
-    const screen = await opened
-    screen.setDefaultTimeout(10000)
+    async function openEmployeeWindow(trigger, expectedUrl) {
+      const [opened, directory] = await Promise.all([
+        context.waitForEvent('page'),
+        context.waitForEvent('response', {
+          predicate: (res) => {
+            const url = new URL(res.url())
+            return (
+              url.pathname === '/api/work/team-directory' &&
+              url.searchParams.get('employee') === me.id &&
+              res.frame().url() === expectedUrl
+            )
+          },
+          timeout: 30000,
+        }),
+        trigger.click(),
+      ])
+      assert.equal(directory.frame().page(), opened)
+      assert.equal(directory.status(), 200)
+      const { items } = await directory.json()
+      assert.deepEqual(
+        items.map((entry) => [entry.id, entry.teamId]),
+        [[me.id, a.id]],
+      )
+      return opened
+    }
+    const screen = await openEmployeeWindow(launcher, desktop(me.id))
     await screen.getByRole('heading', { name: me.name, exact: true }).waitFor()
     await screen.getByText(a.name, { exact: true }).waitFor()
     assert.equal(await screen.getByText(b.name, { exact: true }).count(), 0)
@@ -103,9 +124,10 @@ test(
     await screenshot(screen, 'employee-computer-profile-desktop')
     await screen.getByRole('button', { name: '在页面中放大' }).click()
     await screen.getByRole('button', { name: '恢复页面布局' }).press('Escape')
-    const popEvent = context.waitForEvent('page')
-    await screen.getByRole('button', { name: '弹出独立窗口' }).click()
-    const pop = await popEvent
+    const pop = await openEmployeeWindow(
+      screen.getByRole('button', { name: '弹出独立窗口' }),
+      desktop(me.id) + '&computerWindow=1',
+    )
     await pop.getByRole('button', { name: '恢复页面布局' }).waitFor()
     assert.equal(new URL(pop.url()).searchParams.get('employeeComputer'), me.id)
     assert.ok(await pop.getByRole('button', { name: '申请接管' }).isDisabled())
@@ -126,7 +148,7 @@ test(
       { times: 1 },
     )
     try {
-      await screen.goto(desktop(me.id))
+      await screen.goto(desktop(me.id), { waitUntil: 'domcontentloaded' })
       await loginCheck.promise
       await screen.getByRole('status').filter({ hasText: '正在读取员工…' }).waitFor()
       assert.equal(await screen.getByRole('button', { name: '对话', exact: true }).count(), 0)
@@ -161,8 +183,31 @@ test(
         true,
         'employee refresh detached the pressed chat button',
       )
-      await screen.mouse.up()
-      await screen.waitForURL(/#conversation=/)
+      const [dialogue, place] = await Promise.all([
+        screen
+          .waitForResponse(
+            (res) =>
+              res.url() === f.base + '/api/teams/' + a.id + '/employees/' + me.id + '/dialogues' &&
+              res.request().method() === 'POST',
+          )
+          .then(async (receipt) => {
+            releaseRefresh.resolve()
+            assert.ok(receipt.ok())
+            return receipt.json()
+          }),
+        screen.waitForResponse(
+          (res) => /^\/conversations\/[\da-f-]+\/context$/.test(new URL(res.url()).pathname),
+          { timeout: 30000 },
+        ),
+        screen.mouse.up(),
+      ])
+      const { id } = dialogue
+      assert.equal(place.url(), f.base + '/conversations/' + id + '/context')
+      assert.equal(place.status(), 200)
+      const { employee } = await place.json()
+      assert.equal(employee.id, me.id)
+      assert.equal(employee.teamId, a.id)
+      assert.equal(new URL(screen.url()).hash, '#conversation=' + id)
     } finally {
       releaseRefresh.resolve()
       await screen.unroute(directoryRead)
@@ -199,7 +244,6 @@ test(
       viewport: { width: 390, height: 844 },
       reducedMotion: 'reduce',
     })
-    mobile.setDefaultTimeout(12000)
     assert.ok(
       (
         await mobile.request.post(f.base + '/api/session/login', {
@@ -210,7 +254,7 @@ test(
     const phone = await mobile.newPage()
     phone.on('pageerror', (e) => errors.push(e.message))
     phone.on('request', (r) => urls.push([r.method(), new URL(r.url()).pathname]))
-    await phone.goto(linkFor(a.id, me.id))
+    await openWorkbenchPage(phone, linkFor(a.id, me.id), 'signed-in')
     const mobileProfile = phone.getByRole('dialog', { name: me.name, exact: true })
     await mobileProfile.getByLabel('更多员工操作').click()
     await mobileProfile.getByRole('button', { name: '工作邮箱 · 未接入' }).click()

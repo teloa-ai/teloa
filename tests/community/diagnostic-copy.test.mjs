@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { diagnosticRow } from '../../packages/teloa/protocol/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 import { until } from './compose-project.mjs'
@@ -155,7 +156,6 @@ test(
       errors = [],
       downloads = [],
       external = []
-    page.setDefaultTimeout(11000)
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('download', (d) => downloads.push(d))
     page.on('request', (r) => {
@@ -172,15 +172,17 @@ test(
       },
       { times: 1 },
     )
-    const loadingHistory = page.waitForRequest((r) => historyPath(new URL(r.url())))
-    await page.goto(f.base + '/#conversation=' + f.conversation)
     const trigger = page.getByLabel('会话选项', { exact: true })
     const item = page.getByRole('menuitem', { name: '下载诊断副本', exact: true })
-    await trigger.focus()
-    await trigger.press('Enter')
-    await item.waitFor()
     try {
-      await loadingHistory
+      await Promise.all([
+        page.waitForRequest((r) => r.method() === 'GET' && historyPath(new URL(r.url()))),
+        openWorkbenchPage(page, f.base + '/#conversation=' + f.conversation, 'signed-in'),
+      ])
+      page.setDefaultTimeout(11000)
+      await trigger.focus()
+      await trigger.press('Enter')
+      await item.waitFor()
       assert.equal(
         await page.locator('[data-conversation-scroll] [data-composer-seat]').isVisible(),
         false,
