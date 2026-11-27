@@ -200,7 +200,19 @@ test(
       second = await context.newPage()
     for (const page of [first, second]) {
       page.setDefaultTimeout(12000)
-      await page.goto(f.base + '/#conversation=' + chat)
+      const [initial] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.url() === f.base + root + '/work' && r.request().method() === 'GET',
+          { timeout: 30000 },
+        ),
+        page.goto(f.base + '/#conversation=' + chat, { waitUntil: 'domcontentloaded' }),
+      ])
+      assert.equal(initial.status(), 200)
+      const { work } = await initial.json()
+      assert.deepEqual(
+        work.map(({ approvalId, approval, digest }) => ({ approvalId, approval, digest })),
+        [{ approvalId: item.approvalId, approval: 'pending', digest: item.digest }],
+      )
     }
     const pane = first.locator('[data-approval-key="' + item.approvalId + '"]')
     await pane.getByText('参数预览（已截断）', { exact: false }).waitFor()
@@ -241,12 +253,21 @@ test(
       parameters: {},
     })
     await held.promise
-    const decided = first.waitForRequest(
-      (req) => req.method() === 'POST' && req.url() === f.base + path,
+    const decided = first.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url() === f.base + path,
     )
     await pane.getByRole('button', { name: '允许一次', exact: true }).click()
-    const decision = (await decided).postDataJSON()
-    assert.deepEqual(decision, { decision: 'approved', digest: item.digest })
+    const receipt = await decided
+    assert.equal(receipt.status(), 200)
+    assert.deepEqual(receipt.request().postDataJSON(), {
+      decision: 'approved',
+      digest: item.digest,
+    })
+    const confirmed = await receipt.json()
+    assert.deepEqual(
+      [confirmed.approvalId, confirmed.approval, confirmed.digest],
+      [item.approvalId, 'approved', item.digest],
+    )
     await remote.getByText('已批准', { exact: true }).waitFor()
     await remote.getByText('尚未发出执行许可', { exact: true }).waitFor()
     assert.equal(await remote.getByText('已核验', { exact: true }).count(), 0)
