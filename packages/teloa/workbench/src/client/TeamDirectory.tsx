@@ -283,7 +283,7 @@ export default function TeamDirectory({
             </dd>
           </dl>
           {!team.isExample && (
-            <details className={teamCss.notice} key={team.id}>
+            <details className={teamCss.notice} key={'export:' + team.id}>
               <summary>{t('market.industry.export.title')}</summary>
               <IndustryExport teamId={team.id} />
               {!team.isExample && (
@@ -291,7 +291,7 @@ export default function TeamDirectory({
               )}
             </details>
           )}
-          {!team.isExample && <TeamRules key={team.id} team={team} />}
+          {!team.isExample && <TeamRules key={'rules:' + team.id} team={team} />}
           {!team.isExample && !data.online && (
             <details className={teamCss.notice}>
               <summary>{c('准备团队容器', 'Prepare the team container')}</summary>
@@ -308,7 +308,7 @@ export default function TeamDirectory({
             />
           )}
           <TeamEmployeeRoster
-            key={team.id}
+            key={'roster:' + team.id}
             team={team.id}
             archived={!!team.archivedAt}
             status={status}

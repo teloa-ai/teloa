@@ -591,7 +591,7 @@ export function ConversationPane({
                   {hero && <ConversationWelcome />}
                   {chat.id && assistantConversation && (
                     <HomeWorkRequestsDock
-                      key={chat.owner.sessionId + ':' + chat.id}
+                      key={'work:' + chat.owner.sessionId + ':' + chat.id}
                       session={chat.owner.sessionId}
                       {...taskCards}
                     />
@@ -602,7 +602,7 @@ export function ConversationPane({
                     chat.messages.length > 0 &&
                     (!home || assistantConversation) && (
                       <ConversationResourceRecovery
-                        key={chat.owner.sessionId + ':' + chat.id}
+                        key={'resources:' + chat.owner.sessionId + ':' + chat.id}
                         chat={chat}
                         conversation={chat.id}
                       />

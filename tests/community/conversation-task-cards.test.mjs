@@ -86,6 +86,11 @@ test(
       await t.waitFor(() => assert.ok(checking.count() > 0, 'the same card page is being read'), {
         timeout: 12000,
       })
+      assert.equal(
+        await dock.count(),
+        1,
+        'refreshing the same conversation must keep one work dock',
+      )
       const retry = dock.getByRole('button', { name: '重试', exact: true })
       assert.ok(await retry.isVisible(), 'the last read failed and recovery is still pending')
       await retry.click()
@@ -93,6 +98,7 @@ test(
       checking.release()
     }
     await dock.getByText('本会话交办了 65 项工作', { exact: true }).waitFor()
+    assert.equal(await dock.count(), 1)
     assert.equal(await dock.locator('[data-task-id]').count(), 0)
     await dock.getByRole('button', { name: '展开', exact: true }).press('Enter')
     assert.equal(await dock.locator('[data-task-id]').count(), 2)

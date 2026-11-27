@@ -127,6 +127,17 @@ test(
     await b.locator('[data-team-staff]').click()
     const roster = page.locator('[data-roster-id="' + f.b.employees[0].id + '"]')
     await roster.waitFor()
+    const exportTeam = page.locator('summary').filter({ hasText: '导出模板' })
+    const teamRules = page.locator('summary').filter({ hasText: '已登记的交接依赖' })
+    await exportTeam.click()
+    await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === '/api/teams/' + f.b.id && r.ok()),
+      page.evaluate(() => globalThis.dispatchEvent(new Event('focus'))),
+    ])
+    await teamRules.waitFor()
+    assert.equal(await exportTeam.count(), 1)
+    assert.ok(await exportTeam.evaluate((summary) => summary.parentElement.open))
+    assert.equal(await roster.count(), 1)
     assert.equal(await page.getByLabel('业务团队', { exact: true }).inputValue(), f.b.id)
     await page.goBack()
     await hub.getByRole('button', { name: '按员工列', exact: true }).click()
