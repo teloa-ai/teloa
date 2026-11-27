@@ -99,6 +99,7 @@ test('fixed program files and owner decisions are scoped to one adoption and rep
     versionId: a.initial.versionId,
     digest,
     manifest: null,
+    applications: [],
   })
   assert.equal((await f.json('GET', b.path)).file.state, 'required')
   assert.deepEqual((await f.json('GET', '/api/skill-installations?status=installed')).items, [])
@@ -248,13 +249,42 @@ test(
 )
 
 test('the owner can inspect actual declared scripts in Firefox before permitting a fixed program, within its adopted team', async (t) => {
-  const archive = sampleProgramArchive({ root: 'inventory' })
+  const manifest = {
+    ...sampleProgramManifest,
+    scripts: [
+      ...sampleProgramManifest.scripts,
+      {
+        id: 'verify-stock',
+        entry: 'scripts/stock.mjs',
+        applications: [
+          { application: 'test-fixtures/inventory-reader', operation: 'read' },
+          { application: 'test-fixtures/inventory-reader', operation: 'unlisted' },
+          { application: 'test-fixtures/logbook', operation: 'note' },
+          { application: 'another/inventory-reader', operation: 'read' },
+          { application: 'sample/inventory', operation: 'read' },
+        ],
+      },
+    ],
+  }
+  const archive = sampleProgramArchive({ root: 'inventory', manifest })
   const expected = sha256(archive)
   const f = await protocolFixture(t, { pairAssistant: false })
   f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
   await f.ctx.lifecycle.flush()
-  const a = await adopt(f, '数量甲组', expected),
-    b = await adopt(f, '数量乙组', expected)
+  const applications = [
+    {
+      key: 'logbook',
+      title: '工作记录应用',
+      definition: {
+        transport: 'mcp',
+        mcpTransport: 'streamable-http',
+        authentication: 'none',
+        tools: [{ key: 'note', title: '添加记录', action: 'write' }],
+      },
+    },
+  ]
+  const a = await adoptSkillProgram(f, '数量甲组', expected, applications),
+    b = await adoptSkillProgram(f, '数量乙组', expected, applications)
   const browser = await firefox.launch()
   f.closePeers(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN' })
@@ -286,14 +316,60 @@ test('the owner can inspect actual declared scripts in Firefox before permitting
   const list = panel.getByRole('list', { name: '声明的脚本和应用操作' })
   await list.getByText('scripts/total.mjs', { exact: true }).waitFor()
   await list.getByText('未声明应用操作', { exact: true }).waitFor()
-  await list.getByText('scripts/stock.mjs', { exact: true }).waitFor()
-  await list.getByText('sample/inventory · read', { exact: true }).waitFor()
+  assert.equal(await list.getByText('scripts/stock.mjs', { exact: true }).count(), 2)
+  await list.getByText('sample/inventory · read', { exact: true }).first().waitFor()
+  const required = (name) => list.getByText(name, { exact: true }).last().locator('..')
+  assert.match(
+    await required('test-fixtures/inventory-reader · read').innerText(),
+    /应用声明为读取/u,
+  )
+  assert.match(
+    await required('test-fixtures/inventory-reader · unlisted').innerText(),
+    /这版应用定义未列出此操作/u,
+  )
+  assert.match(await required('test-fixtures/logbook · note').innerText(), /应用声明为写入/u)
+  assert.match(
+    await required('another/inventory-reader · read').innerText(),
+    /本团队尚未采用此应用/u,
+  )
   const manifestPath = a.artifact + '/manifest'
-  assert.deepEqual(await f.json('GET', manifestPath), {
-    versionId: a.initial.versionId,
-    digest: expected,
-    manifest: sampleProgramManifest,
-  })
+  const detail = await f.json('GET', manifestPath)
+  const { applications: inspected, ...fixed } = detail
+  assert.deepEqual(fixed, { versionId: a.initial.versionId, digest: expected, manifest })
+  const byName = new Map(inspected.map((app) => [app.reference, app]))
+  assert.equal(inspected.length, 4)
+  assert.equal(byName.get('sample/inventory').installed, null)
+  assert.deepEqual(byName.get('another/inventory-reader').operations, [
+    { key: 'read', declaration: null },
+  ])
+  assert.deepEqual(byName.get('test-fixtures/inventory-reader').operations, [
+    { key: 'read', declaration: 'read' },
+    { key: 'unlisted', declaration: null },
+  ])
+  const inventoryApp = byName.get('test-fixtures/inventory-reader').installed
+  assert.deepEqual(byName.get('test-fixtures/logbook').operations, [
+    { key: 'note', declaration: 'write' },
+  ])
+  const logbook = byName.get('test-fixtures/logbook').installed
+  const known = (await f.json('GET', '/api/team-applications')).items
+  for (const app of [inventoryApp, logbook]) {
+    assert.equal(app.id, known.find((x) => x.teamId === a.team && x.title === app.title).id)
+    assert.notEqual(app.id, known.find((x) => x.teamId === b.team && x.title === app.title).id)
+  }
+  assert.equal(
+    await required('test-fixtures/logbook · note').getByRole('link').getAttribute('href'),
+    '#market?type=apps&mcpTeam=' + a.team + '&mcpApplication=' + logbook.id,
+  )
+  await required('test-fixtures/inventory-reader · read').getByRole('link').click()
+  await page.getByRole('heading', { name: '设备读取器', exact: true }).waitFor()
+  assert.equal(
+    new URL(page.url()).hash,
+    '#employees?team=' + a.team + '&resource=' + inventoryApp.id,
+  )
+  await page.goto(f.base + '/#market?extensionDirectory=skills')
+  await page.getByRole('button', { name: /文件核对.*数量甲组/ }).click()
+  await required('test-fixtures/logbook · note').getByRole('link').press('Enter')
+  await page.getByRole('dialog', { name: '工作记录应用' }).waitFor()
   assert.equal((await f.api('GET', manifestPath, undefined, '')).status, 401)
   assert.equal((await f.api('GET', manifestPath + '?asEmployee=' + randomUUID())).status, 403)
   assert.equal((await f.api('GET', manifestPath.replace(a.team, b.team))).status, 404)
@@ -302,6 +378,22 @@ test('the owner can inspect actual declared scripts in Firefox before permitting
     409,
   )
   assert.equal((await f.api('GET', b.artifact + '/manifest')).status, 409)
+  const uploadB = await page.request.put(f.base + b.artifact, {
+    headers: { 'content-type': 'application/octet-stream' },
+    data: archive,
+  })
+  assert.equal(uploadB.status(), 200)
+  const other = await f.json('GET', b.artifact + '/manifest')
+  assert.deepEqual(other.manifest, manifest)
+  assert.equal(
+    other.applications.find((app) => app.reference === 'test-fixtures/inventory-reader').installed
+      .id,
+    known.find((app) => app.teamId === b.team && app.title === inventoryApp.title).id,
+  )
+  assert.deepEqual(
+    other.applications.find((app) => app.reference === 'sample/inventory').installed,
+    null,
+  )
   assert.equal((await f.json('GET', a.path)).permission, null)
   assert.equal((await f.json('GET', b.path)).permission, null)
 })

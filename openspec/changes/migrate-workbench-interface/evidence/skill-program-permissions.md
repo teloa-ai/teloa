@@ -36,3 +36,11 @@
 执行 `pnpm build:community-native` 和工作台 TypeScript 检查。串行运行 `paired-skill-authority`、`employee-script-grants`、`skill-host-registration` 和 `skill-program-permissions` 四个测试文件，8/8 通过，耗时 101.6 秒。此处验证本人查看登记与历史结果，普通员工发起受管脚本的交付仍在 [R07.3](../../integrate-community-backend/tasks.md)。
 
 后续已从同一详情在 Firefox 核对当前执行器，分别看到只读、可执行及离线反馈。[工作台、宿主及协议验收](../../integrate-community-backend/verification/team-executor-receipts.md#从工作台核对当前执行器)
+
+## 从程序声明打开本团队采用的应用
+
+2026-11-26，两个团队分别采用同一份固定版技能和两项应用。在甲组上传原件后，Firefox 的程序详情分别显示了应用声明为读取、声明为写入、此版未列出操作、本团队尚未采用应用。鼠标打开 HTTP 应用进入甲组的安装详情，键盘打开远程 MCP 应用进入甲组的连接详情。相同短名称但来源不同的应用没有混在一起，多个脚本共用的操作在接口中只返回一次。[浏览器与 PostgreSQL 用例](../../../../tests/community/skill-program-permissions.test.mjs)
+
+在乙组核验同一原件后，返回的安装编号属于乙组。两个团队的程序许可仍为空。未登录、员工身份、错配的团队与资源、错误版本或尚未核验文件依次返回 401、403、404、409 和 409。此处的读写标记取自应用定义，实际员工授权和动态 MCP 工具单独核对。[团队操作说明](../../../../docs/teams/extension-preparation.md#为团队准备技能程序)
+
+协议、平台和工作台构建通过，平台和工作台通过类型检查。固定版程序、员工授权、远程 MCP 工具清单和自定义应用四份测试共 7/7 通过，耗时 96.5 秒。

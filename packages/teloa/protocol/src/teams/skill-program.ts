@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { TeamApplicationEntry } from './workbench.ts'
 import {
   skillProgramPermissionRequest,
   validSkillPath,
@@ -47,6 +48,17 @@ export interface TeamProgramManifest {
   versionId: string
   digest: string
   manifest: SkillProgramManifest | null
+}
+export interface ProgramApplicationReference {
+  reference: string
+  installed: Pick<
+    TeamApplicationEntry,
+    'id' | 'title' | 'version' | 'transport' | 'mcpTransport'
+  > | null
+  operations: { key: string; declaration: 'read' | 'write' | null }[]
+}
+export interface TeamProgramInspection extends TeamProgramManifest {
+  applications: ProgramApplicationReference[]
 }
 export const employeeScriptGrantRequest = skillProgramPermissionRequest.extend({
   script: identifier,

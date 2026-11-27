@@ -5,7 +5,7 @@ import {
   skillProgramPermissionRequest,
   type SkillProgramDecision,
   type TeamSkillProgram,
-  type TeamProgramManifest,
+  type TeamProgramInspection,
 } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -14,7 +14,14 @@ import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
 import { TeamSkillHostStatus } from './TeamSkillHostStatus.tsx'
+import { applicationInstallationLink } from '../applications/installation-link.ts'
 import css from './RealSkillInstallations.module.css'
+
+const operationLabels = {
+  read: 'program.application.read',
+  write: 'program.application.write',
+  unlisted: 'program.application.unlisted',
+} as const
 
 /** Migrated from the original installation permission sheet. Team adoption identifies the exact program. */
 export function SkillProgramPermissionPanel({
@@ -50,7 +57,7 @@ export function SkillProgramPermissionPanel({
     skillProgramPermissionRequest,
   )
   const artifact = data ? path + '/versions/' + data.versionId + '/artifacts/' + data.digest : null
-  const declaration = useBusinessRead<TeamProgramManifest>(
+  const declaration = useBusinessRead<TeamProgramInspection>(
     data?.file.state === 'verified' ? artifact + '/manifest' : null,
     revision,
   )
@@ -160,6 +167,7 @@ export function SkillProgramPermissionPanel({
       setBusy(false)
     }
   }
+  const applications = new Map(declaration.data?.applications?.map((app) => [app.reference, app]))
   return (
     <ContextDrawer
       title={data?.title ?? t('program.permission')}
@@ -222,11 +230,31 @@ export function SkillProgramPermissionPanel({
                         <code>{script.id}</code> · <code>{script.entry}</code>
                         <ul>
                           {script.applications.length ? (
-                            script.applications.map((item) => (
-                              <li key={item.application + '/' + item.operation}>
-                                {item.application} · {item.operation}
-                              </li>
-                            ))
+                            script.applications.map((item) => {
+                              const app = applications.get(item.application)
+                              const declared = app?.operations.find(
+                                (op) => op.key === item.operation,
+                              )?.declaration
+                              return (
+                                <li key={item.application + '/' + item.operation}>
+                                  <span>
+                                    {item.application} · {item.operation}
+                                  </span>
+                                  {app?.installed ? (
+                                    <>
+                                      {' · '}
+                                      <a href={applicationInstallationLink(team, app.installed)}>
+                                        {app.installed.title} · v{app.installed.version}
+                                      </a>
+                                      {' · '}
+                                      {t(operationLabels[declared ?? 'unlisted'])}
+                                    </>
+                                  ) : (
+                                    app && <> · {t('program.application.missing')}</>
+                                  )}
+                                </li>
+                              )
+                            })
                           ) : (
                             <li>{t('program.noApplications')}</li>
                           )}

@@ -18,12 +18,7 @@ export const mcpToolsPath = (team: string, app: string) =>
   '/applications/' +
   encodeURIComponent(app) +
   '/mcp-tools'
-export function mcpLink(team: string, app: string, filters?: URLSearchParams) {
-  const params = new URLSearchParams(filters ?? { type: 'apps' })
-  params.set('mcpTeam', team)
-  params.set('mcpApplication', app)
-  return '#market?' + params
-}
+export { mcpLink } from './installation-link.ts'
 function failureText(reason: McpProbeFailure) {
   switch (reason) {
     case 'runtime_credential_missing':

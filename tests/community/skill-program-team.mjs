@@ -1,8 +1,18 @@
 import { inventoryPackage, recordTeam } from './business-fixture.mjs'
 
-export async function adoptSkillProgram(f, name, digest) {
+export async function adoptSkillProgram(f, name, digest, applications = []) {
   const pack = inventoryPackage(),
     doc = JSON.parse(pack.document)
+  for (const application of applications) {
+    doc.resources.push({
+      kind: 'application',
+      source: doc.source,
+      version: doc.version,
+      description: application.title,
+      dependencies: [],
+      ...application,
+    })
+  }
   doc.resources.push({
     kind: 'skill',
     source: doc.source,

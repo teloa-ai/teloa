@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { TeamApplicationEntry } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
-import { mcpLink } from '../applications/McpConnectionView.tsx'
+import { applicationInstallationLink } from '../applications/installation-link.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import directory from '../MarketModuleDirectory.module.css'
 import list from '../MarketUnifiedList.module.css'
@@ -51,11 +51,7 @@ export function InstalledApplications({
             <li key={app.id} className={list.row}>
               <a
                 className={list.rowButton}
-                href={
-                  app.transport === 'mcp' && app.mcpTransport !== 'stdio'
-                    ? mcpLink(app.teamId, app.id, filters)
-                    : '#employees?' + new URLSearchParams({ team: app.teamId, resource: app.id })
-                }
+                href={applicationInstallationLink(app.teamId, app, filters)}
               >
                 <span className={list.rowMain}>
                   <strong className={list.rowTitle}>{app.title}</strong>
