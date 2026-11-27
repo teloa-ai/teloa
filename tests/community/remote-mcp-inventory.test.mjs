@@ -242,7 +242,11 @@ test(
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     browser = await firefox.launch()
-    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 390, height: 844 },
+    })
+    const page = await context.newPage()
     page.setDefaultTimeout(10000)
     assert.equal(
       (
@@ -311,6 +315,31 @@ test(
     )
     const at = '/api/teams/' + b.id + '/applications/' + appB + '/mcp-tools'
     assert.equal((await f.json('GET', at)).verifiedAt, null)
+    const teamPage = await context.newPage()
+    teamPage.setDefaultTimeout(10000)
+    const resourceUrl = (teamId, resourceId) =>
+      f.base + '/#employees?' + new URLSearchParams({ team: teamId, resource: resourceId })
+    const resource = teamPage
+      .locator('section')
+      .filter({
+        has: teamPage.getByRole('heading', { name: '远程仪表', exact: true, level: 3 }),
+      })
+      .last()
+    await teamPage.goto(resourceUrl(a.id, app))
+    await resource.getByText('已连接', { exact: true }).waitFor()
+    assert.equal(
+      (
+        await teamPage
+          .getByRole('listitem')
+          .filter({
+            has: teamPage.getByRole('button', { name: '远程仪表', exact: true }),
+          })
+          .innerText()
+      )
+        .replace(/\s+/gu, ' ')
+        .trim(),
+      '远程仪表 · 已配置',
+    )
     const direct = await f.api('POST', '/node/mcp-checks/' + first.lastCheck.id + '/result', {
       state: 'complete',
       tools: [],
@@ -362,6 +391,8 @@ test(
     assert.equal(partial.lastCheck.reason, 'mcp_inventory_incomplete')
     assert.equal(partial.verifiedAt, first.verifiedAt)
     assert.deepEqual(partial.tools, first.tools)
+    await resource.getByText('工具清单未取全，保留上次核对结果。', { exact: true }).waitFor()
+    assert.equal(await resource.locator('time').getAttribute('datetime'), first.verifiedAt)
     assert.equal((await check(selected(first, 'Notes_Read'))).status, 200)
     instrument.set('cycle')
     assert.equal((await verify('failed')).lastCheck.reason, 'mcp_inventory_incomplete')
@@ -373,6 +404,7 @@ test(
     instrument.set('new')
     const updated = await verify('complete')
     previous.release()
+    await resource.getByText('已连接', { exact: true }).waitFor()
     assert.deepEqual(updated.changes, {
       added: ['reading.extra'],
       changed: ['Notes_Read'],
@@ -425,6 +457,11 @@ test(
     assert.equal((await check(selected(restored, 'meter.read'))).status, 403)
     await node.stop()
     await connection
+    await resource.getByText('团队环境离线，当前工具状态未知。', { exact: true }).waitFor()
+    assert.equal(await resource.locator('time').getAttribute('datetime'), restored.verifiedAt)
+    await teamPage.goto(resourceUrl(b.id, appB))
+    await resource.getByText('团队环境离线，当前工具状态未知。', { exact: true }).waitFor()
+    assert.equal(await resource.locator('time').count(), 0)
     const offline = await verify('failed')
     assert.equal(offline.lastCheck.reason, 'node_offline')
     assert.deepEqual(offline.tools, restored.tools)

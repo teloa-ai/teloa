@@ -34,6 +34,53 @@ function failureText(reason: McpProbeFailure) {
       return 'market.catalog.connector.statusError'
   }
 }
+function useMcpInventory(team: string, app: string, revision: number) {
+  const [poll, setPoll] = useState(0)
+  const read = useBusinessRead<McpInventoryView>(mcpToolsPath(team, app), revision + poll, true)
+  const check = read.data?.lastCheck
+  const pending = read.data?.online && check?.state === 'pending' ? check.id : null
+  useEffect(() => {
+    if (!pending) return
+    // Start the next poll from the last response so a slow read can finish.
+    const timer = setTimeout(() => setPoll((n) => n + 1), 500)
+    return () => clearTimeout(timer)
+  }, [pending, read.data])
+  return read
+}
+function McpInventoryStatus({ row }: { row: McpInventoryView }) {
+  const { t, locale } = useI18n()
+  let message = 'mcp.inventory.unverified'
+  if (!row.online) message = 'mcp.inventory.offline'
+  else if (row.lastCheck?.state === 'pending') message = 'market.catalog.connector.connecting'
+  else if (row.lastCheck?.reason) message = failureText(row.lastCheck.reason)
+  else if (!row.supported) message = 'mcp.inventory.updateNode'
+  else if (row.verifiedAt) message = 'market.catalog.connector.statusConnected'
+  return (
+    <>
+      <span role="status" className={css.status}>
+        {t(message)}
+      </span>
+      {row.verifiedAt && (
+        <p className={css.reason}>
+          {t('mcp.inventory.lastVerified')} ·{' '}
+          <time dateTime={row.verifiedAt}>{new Date(row.verifiedAt).toLocaleString(locale)}</time>
+        </p>
+      )}
+    </>
+  )
+}
+export function TeamMcpStatus({
+  team,
+  app,
+  revision,
+}: {
+  team: string
+  app: string
+  revision: number
+}) {
+  const read = useMcpInventory(team, app, revision)
+  return read.data ? <McpInventoryStatus row={read.data} /> : <RequestStatus error={read.error} />
+}
 export function McpToolDetails({ tool }: { tool: McpObservedTool }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -86,22 +133,16 @@ export function McpConnectionView({
   owner: DirectoryOwner
   back: string
 }) {
-  const { t, locale } = useI18n(),
+  const { t } = useI18n(),
     [revision, setRevision] = useState(0)
   const [settings, setSettings] = useState(false)
   const mouse = useMousePress()
   const live = useMcpRevision(owner, team, app)
   const path = mcpToolsPath(team, app),
-    read = useBusinessRead<McpInventoryView>(path, revision + live, true)
+    read = useMcpInventory(team, app, revision + live)
   const write = useWorkbenchWrite(owner.sessionId + ':' + team + ':' + app, 'mcp-check')
   const row = read.data,
     waiting = row?.lastCheck?.state === 'pending'
-  // Poll only the explicit check. Both completion and its expiry have a durable result on reload.
-  useEffect(() => {
-    if (!waiting) return
-    const timer = setTimeout(() => setRevision((n) => n + 1), 500)
-    return () => clearTimeout(timer)
-  }, [waiting, read])
   async function check() {
     if (await write.send<{ id: string }>(path + '/checks', {})) setRevision((n) => n + 1)
   }
@@ -121,29 +162,7 @@ export function McpConnectionView({
               <Cable size={18} aria-hidden="true" />
               MCP
             </h3>
-            <span role="status" className={css.status}>
-              {t(
-                waiting
-                  ? 'market.catalog.connector.connecting'
-                  : row.lastCheck?.reason
-                    ? failureText(row.lastCheck.reason)
-                    : !row.online
-                      ? 'mcp.inventory.offline'
-                      : !row.supported
-                        ? 'mcp.inventory.updateNode'
-                        : row.verifiedAt
-                          ? 'market.catalog.connector.statusConnected'
-                          : 'mcp.inventory.unverified',
-              )}
-            </span>
-            {row.verifiedAt && (
-              <p className={css.reason}>
-                {t('mcp.inventory.lastVerified')} ·{' '}
-                <time dateTime={row.verifiedAt}>
-                  {new Date(row.verifiedAt).toLocaleString(locale)}
-                </time>
-              </p>
-            )}
+            <McpInventoryStatus row={row} />
             {row.tools.length > 0 && (
               <div className={css.tools}>
                 <p className={css.toolsTitle}>{t('market.catalog.connector.tools')}</p>

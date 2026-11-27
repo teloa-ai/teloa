@@ -24,7 +24,12 @@ import { teamApi, teamRequest } from './teams-client.ts'
 import { useI18n } from './i18n/provider.tsx'
 import { EmployeeRecordGrants } from './business/EmployeeRecordGrants.tsx'
 import { RequestStatus, useBusinessRead } from './business/read.tsx'
-import { mcpToolsPath, mcpLink, McpToolDetails } from './applications/McpConnectionView.tsx'
+import {
+  mcpToolsPath,
+  mcpLink,
+  McpToolDetails,
+  TeamMcpStatus,
+} from './applications/McpConnectionView.tsx'
 import type { McpInventoryView, McpToolIdentity } from '@teloa/protocol'
 import rosterCss from './StaffRoster.module.css'
 import css from './IndustryReadinessPanel.module.css'
@@ -326,7 +331,12 @@ export default function TeamDirectory({
                 <button type="button" onClick={() => selectEntry(selected, 'resource', r.id)}>
                   {r.title}
                 </button>{' '}
-                · {r.missing.length ? c('待配置', 'Needs configuration') : c('已就绪', 'Ready')}
+                ·{' '}
+                {r.missing.length
+                  ? c('待配置', 'Needs configuration')
+                  : r.kind === 'application'
+                    ? t('teamConfiguration.appAdoption.ready')
+                    : c('已就绪', 'Ready')}
               </li>
             ))}
           </ul>
@@ -446,11 +456,16 @@ export default function TeamDirectory({
                   selectedResource.resource.kind === 'application' &&
                   selectedResource.resource.definition.transport === 'mcp' &&
                   selectedResource.resource.definition.mcpTransport !== 'stdio' && (
-                    <p>
-                      <a href={mcpLink(selected, r.id)}>
-                        {t('market.catalog.connector.testConnection')} · MCP
-                      </a>
-                    </p>
+                    <>
+                      {!team.isExample && (
+                        <TeamMcpStatus team={team.id} app={r.id} revision={revision} />
+                      )}
+                      <p>
+                        <a href={mcpLink(selected, r.id)}>
+                          {t('market.catalog.connector.testConnection')} · MCP
+                        </a>
+                      </p>
+                    </>
                   )}
                 {selectedResource?.id === r.id &&
                   selectedResource.resource.kind === 'application' &&
