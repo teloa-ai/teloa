@@ -199,7 +199,10 @@ export function IndustryExport({ teamId }: { teamId: string }) {
               <>
                 <p>{r.description}</p>
                 {r.kind === 'application' && r.definition.program && (
-                  <ApplicationProgramNotice program={r.definition.program} />
+                  <ApplicationProgramNotice
+                    program={r.definition.program}
+                    tools={r.definition.tools}
+                  />
                 )}
                 {r.kind === 'skill' && r.definition.directory && (
                   <p>{t('market.skill.exportReference')}</p>

@@ -6,7 +6,7 @@ const relativeFile = z
   .string()
   .regex(/^[A-Za-z0-9@._/-]+$/)
   .refine(validProgramFilePath)
-const argument = z
+export const fixedProgramArgument = z
   .string()
   .min(1)
   .max(1000)
@@ -42,7 +42,7 @@ export const managedApplicationProgram = z.strictObject({
   version: programVersion,
   integrity: programIntegrity,
   bin: relativeFile,
-  args: z.array(argument).max(50),
+  args: z.array(fixedProgramArgument).max(50),
   dependencyLock: z.strictObject({
     path: relativeFile,
     sha256: z.string().regex(/^[a-f0-9]{64}$/),

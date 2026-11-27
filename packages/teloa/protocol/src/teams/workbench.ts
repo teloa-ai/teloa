@@ -22,6 +22,7 @@ export type TeamPreviewResource = ResourceRef & {
   description: string
   dependencies: TeamResource['dependencies']
   program?: ManagedApplicationProgram
+  tools?: Extract<TeamResource, { kind: 'application' }>['definition']['tools']
 }
 export interface TeamPreview {
   presentations?: PortablePresentation[]

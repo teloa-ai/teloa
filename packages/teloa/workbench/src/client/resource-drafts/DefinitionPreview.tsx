@@ -171,7 +171,10 @@ export function DefinitionPreview({
               {resource.definition.transport.toUpperCase()} · {resource.definition.authentication}
             </p>
             {resource.definition.program && (
-              <ApplicationProgramNotice program={resource.definition.program} />
+              <ApplicationProgramNotice
+                program={resource.definition.program}
+                tools={resource.definition.tools}
+              />
             )}
             <ul>
               {resource.definition.tools.map((tool) => (

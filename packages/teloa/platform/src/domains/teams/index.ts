@@ -136,7 +136,12 @@ export class Teams {
         description: resource.description,
         dependencies: resource.dependencies,
         ...(resource.kind === 'application' && resource.definition.program
-          ? { program: resource.definition.program }
+          ? {
+              program: resource.definition.program,
+              ...(resource.definition.tools.some((tool) => tool.cli)
+                ? { tools: resource.definition.tools }
+                : {}),
+            }
           : {}),
         digest,
       })),

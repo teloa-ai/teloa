@@ -25,6 +25,8 @@ export class ExecutorError extends Error {
 }
 const executionMessages: Record<string, string> = {
   'executor/invalid-input': '程序描述或输入不符合受管执行要求。',
+  'executor/application-package-unavailable': '应用依赖包未能通过安装核对。',
+  'executor/application-result-unconfirmed': '应用执行结果待核对。',
   'executor/undeclared-application': '此脚本没有声明所请求的应用操作。',
   'executor/skill-result-unconfirmed': '程序执行结果待核对。',
   'executor/cleanup-unverified': '本次执行的资源回收情况待核对。',

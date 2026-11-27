@@ -372,6 +372,7 @@ export default function TeamDirectory({
                     <>
                       <ApplicationProgramNotice
                         program={selectedResource.resource.definition.program}
+                        tools={selectedResource.resource.definition.tools}
                       />
                       {!team.isExample && (
                         <ApplicationProgramPreparation

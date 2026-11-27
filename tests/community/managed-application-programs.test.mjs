@@ -7,7 +7,13 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { protocolFixture } from './protocol-fixture.mjs'
 import { importTeamPackage } from './team-directory-actions.mjs'
 
-import { application, preparations, source, target } from './application-program-fixture.mjs'
+import {
+  application,
+  countOperation,
+  preparations,
+  source,
+  target,
+} from './application-program-fixture.mjs'
 
 test('team preparation rejects unpinned or misplaced managed programs before adopting any resource', async (t) => {
   const f = await protocolFixture(t, { pairAssistant: false })
@@ -33,6 +39,18 @@ test('team preparation rejects unpinned or misplaced managed programs before ado
       { grant: true },
     ].map((change) => ({ ...definition, program: { ...program, ...change } })),
   ]
+  const op = countOperation()
+  const tools = (cli) => [{ ...definition.tools[0], cli }]
+  for (const cli of [
+    { ...op, args: ['--label=hardcoded'] },
+    { ...op, args: ['--'] },
+    { ...op, args: ['/home/synthetic-only/resources'] },
+    { ...op, parameters: [...op.parameters, op.parameters[0]] },
+    { ...op, parameters: [{ ...op.parameters[0], enum: [42] }] },
+    { ...op, parameters: [{ ...op.parameters[1], flag: '-u' }] },
+  ])
+    invalid.push({ ...definition, tools: tools(cli) })
+  invalid.push({ transport: 'http', authentication: 'none', tools: tools(op) })
   for (const invalidDefinition of invalid) {
     const input = { source: source([{ ...app, definition: invalidDefinition }]), target }
     assert.equal((await f.api('POST', preparations + '/preview', input)).status, 422)
@@ -74,6 +92,7 @@ test(
     sender.closePeers(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
     const apps = [application('cli'), application('mcp')]
+    apps[0].definition.tools[0].cli = countOperation()
     const local = source(apps)
     const setup = await page.request.post(sender.base + '/api/session/login', {
       data: { password: 'synthetic owner' },
@@ -99,6 +118,12 @@ test(
           .filter({ has: page.locator('summary', { hasText: label }) })
         if ((await details.getAttribute('open')) === null) await details.locator('summary').click()
         for (const value of values) await details.getByText(value, { exact: true }).waitFor()
+      }
+      if (app.definition.transport === 'cli') {
+        await notice.getByText('命名操作', { exact: true }).waitFor()
+        await notice.locator('summary').filter({ hasText: '查看调用参数' }).click()
+        await notice.getByText('--label', { exact: true }).waitFor()
+        await notice.getByText('local / all', { exact: false }).waitFor()
       }
       assert.equal(await notice.getByRole('button').count(), 0)
     }

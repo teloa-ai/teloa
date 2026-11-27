@@ -656,7 +656,9 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                               render={(r) => (
                                 <>
                                   <p>{r.description}</p>
-                                  {r.program && <ApplicationProgramNotice program={r.program} />}
+                                  {r.program && (
+                                    <ApplicationProgramNotice program={r.program} tools={r.tools} />
+                                  )}
                                   <p>
                                     {r.source} · {r.version}
                                   </p>

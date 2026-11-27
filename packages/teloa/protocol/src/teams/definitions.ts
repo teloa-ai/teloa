@@ -5,6 +5,7 @@ import { fixedSkillDirectory } from './local-skills.ts'
 import { mcpToolName } from './mcp.ts'
 import { applicationScopes } from './application-oauth.ts'
 import { managedApplicationProgram } from './application-program.ts'
+import { applicationCliOperation, validCliOptions } from './application-cli.ts'
 import { packageName, fixedVersion as version } from './package-identity.ts'
 import { materialContent, materialFormat } from '../materials/index.ts'
 import { dashboardTimeRange } from '../records/time-range.ts'
@@ -156,6 +157,7 @@ const tool = z.strictObject({
   title,
   action: z.enum(['read', 'write']),
   lookup: mcpToolName.optional(),
+  cli: applicationCliOperation.optional(),
 })
 const binding = z.enum(['none', 'bearer', 'environment', 'local-account', 'oauth'])
 export const dataSourceMapping = z.strictObject({
@@ -217,6 +219,11 @@ export const resourceDefinition = z.discriminatedUnion('kind', [
         (d) =>
           (d.transport === 'mcp' || d.mcpTransport === undefined) &&
           (!d.program || d.transport === 'cli' || d.mcpTransport === 'stdio') &&
+          d.tools.every(
+            (t) =>
+              !t.cli ||
+              (d.transport === 'cli' && !!d.program && validCliOptions(d.program.args, t.cli)),
+          ) &&
           (d.oauthScopes === undefined || d.authentication === 'oauth') &&
           (d.authentication !== 'oauth' || (d.transport !== 'cli' && d.mcpTransport !== 'stdio')) &&
           (d.tools.length > 0 ||

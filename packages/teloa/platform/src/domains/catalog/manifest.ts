@@ -99,6 +99,9 @@ function checkAliases(r: TeamResource) {
       break
     case 'application': {
       if (r.definition.program) inspectPortableExport(r.definition.program.args)
+      for (const tool of r.definition.tools) {
+        if (tool.cli) inspectPortableExport(tool.cli)
+      }
       const tools = new Map(r.definition.tools.map((t) => [t.key, t]))
       if (
         tools.size !== r.definition.tools.length ||

@@ -192,6 +192,7 @@ export {
   type ManagedApplicationProgram,
   type ApplicationLockReview,
 } from './teams/application-program.ts'
+export { applicationCliArguments, type ApplicationCliOperation } from './teams/application-cli.ts'
 export type {
   TeamApplicationEntry,
   TeamPreview,

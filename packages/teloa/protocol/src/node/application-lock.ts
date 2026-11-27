@@ -9,6 +9,7 @@ import { packageName } from '../teams/package-identity.ts'
 import { sha256 } from './files.ts'
 
 const dependencies = z.record(packageName, z.string().min(1).max(4096))
+const platformList = z.union([z.string().max(64), z.array(z.string().max(64)).max(64)])
 const lock = z.object({
   lockfileVersion: z.literal(3),
   packages: z.record(z.string(), z.unknown()),
@@ -20,6 +21,7 @@ const root = z.object({
   peerDependencies: dependencies.optional(),
 })
 const entry = z.object({
+  name: packageName.optional(),
   version: programVersion,
   integrity: programIntegrity,
   link: z.literal(false).optional(),
@@ -33,6 +35,11 @@ const entry = z.object({
   peerDependenciesMeta: z
     .record(packageName, z.object({ optional: z.boolean().optional() }))
     .optional(),
+  optional: z.boolean().optional(),
+  devOptional: z.boolean().optional(),
+  os: platformList.optional(),
+  cpu: platformList.optional(),
+  libc: platformList.optional(),
 })
 
 function validLocation(path: string) {
@@ -58,7 +65,7 @@ function hasDependency(locations: ReadonlySet<string>, location: string, name: s
 }
 
 /** Inspect the companion bytes as data. Registry locations are never contacted by this check. */
-export function inspectApplicationLock(bytes: Uint8Array, program: ManagedApplicationProgram) {
+export function readApplicationLock(bytes: Uint8Array, program: ManagedApplicationProgram) {
   if (
     !bytes.length ||
     bytes.length > applicationLockMaxBytes ||
@@ -86,6 +93,7 @@ export function inspectApplicationLock(bytes: Uint8Array, program: ManagedApplic
     throw Error('application_lock_program_mismatch')
   const locations = new Set(Object.keys(packages))
   locations.delete('')
+  const entries = new Map<string, z.infer<typeof entry>>()
   if (!locations.has('node_modules/' + program.package))
     throw Error('application_lock_program_mismatch')
   for (const location of locations) {
@@ -95,7 +103,9 @@ export function inspectApplicationLock(bytes: Uint8Array, program: ManagedApplic
     const row = pin.data
     if (
       location === 'node_modules/' + program.package &&
-      (row.version !== program.version || row.integrity !== program.integrity)
+      (row.version !== program.version ||
+        row.integrity !== program.integrity ||
+        (row.name !== undefined && row.name !== program.package))
     )
       throw Error('application_lock_program_mismatch')
     const required = [
@@ -108,6 +118,11 @@ export function inspectApplicationLock(bytes: Uint8Array, program: ManagedApplic
     ]
     if (required.some((name) => !hasDependency(locations, location, name)))
       throw Error('incomplete_application_lock')
+    entries.set(location, row)
   }
-  return { packages: locations.size }
+  return entries
+}
+
+export function inspectApplicationLock(bytes: Uint8Array, program: ManagedApplicationProgram) {
+  return { packages: readApplicationLock(bytes, program).size }
 }

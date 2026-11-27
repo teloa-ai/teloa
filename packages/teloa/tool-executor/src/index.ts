@@ -19,3 +19,8 @@ export {
   type RunningProgram,
 } from './containers.ts'
 export { ExecutorError, type ContainerProgram, type ExecutionPorts } from './protocol.ts'
+export {
+  runApplicationCli,
+  type ApplicationCliInvocation,
+  type ApplicationCliPorts,
+} from './application-cli.ts'

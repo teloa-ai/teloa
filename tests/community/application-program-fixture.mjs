@@ -73,3 +73,21 @@ export function lockDocument(program) {
 export function lockBytes(program) {
   return Buffer.from(JSON.stringify(lockDocument(program), null, 2) + '\n')
 }
+
+export function countOperation() {
+  return {
+    args: ['count'],
+    parameters: [
+      { name: 'label', title: '样品标签', type: 'string', required: true, flag: '--label' },
+      { name: 'units', title: '数量', type: 'integer', required: false, flag: '--units' },
+      {
+        name: 'scope',
+        title: '范围',
+        type: 'string',
+        required: false,
+        enum: ['local', 'all'],
+        flag: '--scope',
+      },
+    ],
+  }
+}
