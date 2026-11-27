@@ -133,7 +133,9 @@ export default function TeamDirectory({
     if (!selected) return
     const controller = new AbortController()
     void Promise.all([
-      teamApi.detail(selected, controller.signal),
+      teamApi.detail(selected, controller.signal).then((row) => {
+        if (!controller.signal.aborted) setTeam(row)
+      }),
       teamApi.ready(selected, controller.signal),
       teamRequest<{ accounts: Account[] }>(
         '/api/teams/' + selected + '/accounts',
@@ -142,10 +144,9 @@ export default function TeamDirectory({
         controller.signal,
       ),
     ])
-      .then(([row, ready, available]) => {
+      .then(([, ready, available]) => {
         if (!controller.signal.aborted) {
           setTeamReadError(undefined)
-          setTeam(row)
           setData(ready)
           setAccounts(available.accounts)
         }
@@ -154,6 +155,7 @@ export default function TeamDirectory({
         if (controller.signal.aborted) return
         setTeamReadError({ teamId: selected, message: e.message })
         if (e instanceof TeamRequestError && [401, 403, 404].includes(e.status)) {
+          controller.abort()
           setTeam(null)
           setData(null)
           setAccounts([])
@@ -321,29 +323,35 @@ export default function TeamDirectory({
               <code>{prepareTeamCommand(team.id, data.nativeInstallation)}</code>
             </details>
           )}
-          {!team.isExample && !team.archivedAt && (
-            <EmployeeCreateEntry
-              key={'hire-' + team.id}
-              session={owner.sessionId + ':' + owner.workspace.id}
-              teams={[team]}
-              selected={team.id}
-            />
-          )}
-          <TeamEmployeeRoster
-            key={'roster:' + team.id}
-            team={team.id}
-            archived={!!team.archivedAt}
-            status={status}
-            session={owner.sessionId}
-            revision={revision}
-            refresh={refresh}
-            onEmployee={(id) => selectEntry(team.id, 'employee', id)}
-            onStatus={(value) => {
-              const query = new URLSearchParams({ team: team.id })
-              if (value !== 'all') query.set('status', value)
-              location.hash = 'employees?' + query
-            }}
-          />
+        </>
+      )}
+      {currentTeam && !currentTeam.isExample && !currentTeam.archivedAt && (
+        <EmployeeCreateEntry
+          key={'hire-' + currentTeam.id}
+          session={owner.sessionId + ':' + owner.workspace.id}
+          teams={[currentTeam]}
+          selected={currentTeam.id}
+        />
+      )}
+      {currentTeam && (
+        <TeamEmployeeRoster
+          key={'roster:' + currentTeam.id}
+          team={currentTeam.id}
+          archived={!!currentTeam.archivedAt}
+          status={status}
+          session={owner.sessionId}
+          revision={revision}
+          refresh={refresh}
+          onEmployee={(id) => selectEntry(currentTeam.id, 'employee', id)}
+          onStatus={(value) => {
+            const query = new URLSearchParams({ team: currentTeam.id })
+            if (value !== 'all') query.set('status', value)
+            location.hash = 'employees?' + query
+          }}
+        />
+      )}
+      {team && currentTeam && data && (
+        <>
           <h2>{c('团队准备', 'Team readiness')}</h2>
           <ul className={css.rows}>
             {data.resources.map((r) => (

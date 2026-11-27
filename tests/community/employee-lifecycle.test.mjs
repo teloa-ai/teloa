@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 test(
   'employee pauses and resumptions keep their own receipts across preparation, competing tabs and a lost response',
@@ -84,8 +85,10 @@ test(
         })
       ).ok(),
     )
-    await page.goto(
+    await openWorkbenchPage(
+      page,
       f.base + '/#employees?' + new URLSearchParams({ team: a.team.id, employee: a.employee.id }),
+      'signed-in',
     )
     const panel = page.getByRole('region', { name: '员工状态管理' })
     await panel.getByRole('button', { name: '恢复', exact: true }).click()
@@ -107,18 +110,28 @@ test(
       }
     }
     const sent = []
+    let originalReceipt
     await page.route('**' + path, async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       const attempt = sent.push(route.request().postDataJSON())
       const reply = await route.fetch()
       assert.ok(reply.ok())
-      if (attempt === 1)
+      if (attempt === 1) {
+        originalReceipt = await reply.json()
         return route.fulfill({ status: 503, json: { error: 'receipt_unavailable' } })
+      }
       return route.fulfill({ response: reply })
     })
     await panel.getByRole('button', { name: '确认恢复' }).click()
     await panel.getByRole('alert').filter({ hasText: 'receipt_unavailable' }).waitFor()
-    await page.reload()
+    const [saved] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url() === f.base + path && r.request().method() === 'GET' && r.ok(),
+      ),
+      page.reload({ waitUntil: 'domcontentloaded' }),
+    ])
+    assert.equal(originalReceipt.employeeId, a.employee.id)
+    assert.deepEqual((await saved.json()).lastChange, originalReceipt)
     await panel.getByRole('button', { name: '核对变更' }).click()
     await panel.getByRole('button', { name: '暂停', exact: true }).waitFor()
     assert.equal(sent.length, 2)

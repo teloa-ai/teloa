@@ -8,6 +8,7 @@ import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { clickDuringUpdate, pressMouseOn } from './pointer-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 test(
   'Firefox grants one employee access, searches permitted passages, pins an old edition, and clears an open source after revocation',
@@ -51,7 +52,7 @@ test(
     const context = await browser.newContext({ locale: 'zh-CN' }),
       owner = await context.newPage()
     owner.setDefaultTimeout(12000)
-    await owner.goto(base)
+    await openWorkbenchPage(owner, base, 'signed-out')
     await owner.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await owner.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await owner.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
@@ -72,7 +73,11 @@ test(
     preview.setDefaultTimeout(12000)
     const requests = []
     preview.on('request', (req) => requests.push(new URL(req.url()).pathname))
-    await preview.goto(new URL(await link.getAttribute('href'), base).toString())
+    await openWorkbenchPage(
+      preview,
+      new URL(await link.getAttribute('href'), base).href,
+      'signed-in',
+    )
     const search = preview.getByRole('searchbox', { name: '搜索资料' })
     await preview.getByRole('heading', { name: '员工可用资料' }).waitFor()
     await search.fill('核对关键词')

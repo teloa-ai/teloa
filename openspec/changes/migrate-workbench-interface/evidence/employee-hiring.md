@@ -17,3 +17,9 @@
 原图以基线 `61192a3b` 的组件和样式渲染，新图取自新平台上的 Firefox。两边使用相同的合成招聘说明，均无待确认草稿。原版回执用例 `61192a3b:packages/client/ui-workbench/tests/employee-create-settle-recovery.browser.test.ts` · [新版浏览器及数据库用例](../../../../tests/community/employee-hiring.test.mjs)
 
 运行 `pnpm build:community-native`、工作台类型检查及八份社区版测试文件。员工招募、资源草稿、MCP 应用创建、版本另建、市场目录、名册、档案及团队目录共 14 项通过。另用同一 Firefox 固定运行旧版组件，两种视口均成功截图。
+
+## 容器准备信息尚在读取时打开招募
+
+2026-11-27，Firefox 从有未发送草稿的助手对话进入指定团队名册。测试在平台完成权限检查后暂扣该团队的准备状态响应，让浏览器先收到带团队号的正式详情。改动前「添加 AI 员工」持续缺失。修正后本人可立即在所选团队打开招募、填写说明。放行准备状态后，抽屉保持打开，输入内容逐字一致；切换到另一团队会显示它自己的草稿。容器和账号设置仍按各自的读取结果显示。[浏览器用例](../../../../tests/community/employee-hiring.test.mjs)
+
+工作台构建和类型检查通过。招募、员工启停、资料授权、团队交接和员工名册五份文件串行 7/7 通过。员工启停用例还核对了丢失提交响应后，刷新页面收到的实际员工状态回执与平台已提交的原回执完全一致。[启停核对](../../../../tests/community/employee-lifecycle.test.mjs) · [资料授权和撤回](../../../../tests/community/employee-material-browser.test.mjs)

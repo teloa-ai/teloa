@@ -49,9 +49,26 @@ test(
     await openWorkbenchPage(page, main, 'signed-in')
     const composer = page.locator('[data-composer-input]')
     await composer.fill('保留我原来的输入。')
-    await page.goto(roster(a))
-    await hire()
-    await sentence.fill('请准备一名负责核对合成设备清单的员工。')
+    const preparation = f.holdSuccessfulResponses('GET', path(a) + '/readiness')
+    const description = '请准备一名负责核对合成设备清单的员工。'
+    try {
+      const [details] = await Promise.all([
+        page.waitForResponse((reply) => reply.url() === f.base + path(a) && reply.ok()),
+        page.goto(roster(a), { waitUntil: 'commit' }),
+      ])
+      assert.equal((await details.json()).id, a.id)
+      assert.equal(await preparation.received, 200)
+      await hire()
+      await sentence.fill(description)
+      const received = page.waitForResponse(
+        (reply) => reply.url() === f.base + path(a) + '/readiness' && reply.ok(),
+      )
+      preparation.release()
+      await received
+      assert.equal(await sentence.inputValue(), description)
+    } finally {
+      preparation.release()
+    }
     if (process.env.TELOA_UI_EVIDENCE) {
       await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
       for (const [width, height, label] of [
