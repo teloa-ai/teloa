@@ -99,6 +99,7 @@ export {
   type WorkDelivery,
   type ReportDetail,
   type ReportHeader,
+  type ProjectTaskReport,
   type ReportDecision,
 } from './records/delivery.ts'
 export {

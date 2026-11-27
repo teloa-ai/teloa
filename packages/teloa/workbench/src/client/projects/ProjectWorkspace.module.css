@@ -333,6 +333,8 @@
 }
 .workspace .itemOpen {
   display: block;
+  color: inherit;
+  text-decoration: none;
   text-align: left;
   min-height: 24px;
   background: transparent;

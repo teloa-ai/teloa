@@ -135,3 +135,7 @@
 2026-11-27，核对固定版 DSH 的 `workspace-changes` 和 `ui-deliverables`。原引擎把一轮开始与结束时的文件差异留在活跃的原生会话。Teloa 的 DSH 驱动每轮启动独立进程，一轮结束后这份内存记录随之释放。文件后来可能被其他程序修改，重读同一路径无法还原原轮的编辑。
 
 已请项目负责人确认原 Node 默认短期暂存差异，还是本人先在对话开启记录。该决定影响是否保留修改前的内容。已获准迁入的[审阅界面](evidence/turn-file-review.md)可单独验收。工作文件和正式成果的归属沿用 [NODE-D08](../../../docs/architecture/foundation/a2-teloa-node/execution-and-data.md)。
+
+### 跨团队项目的应用默认连接
+
+2026-11-27，基准工作台的 `ApplicationTargetsEditor.tsx` 按应用选择一个项目默认连接。项目有多个团队时，各队可能把同一应用绑定到不同服务。已请项目负责人确认，首版沿用每款应用一个项目默认并逐员工核对既有授权，还是允许同一项目分别为各参与团队设置默认连接。项目内的任务报告和明确发布的成果可单独迁移。[成员的既有授权](../../../docs/architecture/modules/c6-projects.md#成员参与团队和负责人) · [项目成果](evidence/project-outputs.md)

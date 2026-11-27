@@ -88,6 +88,14 @@ export interface ReportHeader {
   author: DeliveryActor
   createdAt: string
 }
+export interface ProjectTaskReport extends Pick<
+  ReportHeader,
+  'id' | 'title' | 'status' | 'version'
+> {
+  taskId: string
+  teamId: string
+  teamName: string
+}
 export interface ReportDecision {
   decision: 'accept' | 'return' | 'refer' | 'withdraw-review' | 'end-follow-up'
   actor: DeliveryActor

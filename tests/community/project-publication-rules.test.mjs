@@ -9,40 +9,7 @@ import { sourceReport } from './handoff-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { clickDuringUpdate } from './pointer-fixture.mjs'
-
-async function openTask(json, project, team, title) {
-  const { taskId } = await json('POST', '/api/projects/' + project.id + '/tasks', {
-    requestId: randomUUID(),
-    expectedRevision: 0,
-    employeeId: team.employees[0].id,
-    title,
-    goal: '提交定稿',
-    criteria: '本人逐版验收',
-  })
-  const path = '/api/teams/' + team.id + '/assignments/' + taskId
-  const { brief } = await json('GET', path)
-  const command = (cmd) =>
-    json('POST', path + '/delivery/commands', { requestId: randomUUID(), ...cmd })
-  await command({ action: 'take-over' })
-  return {
-    taskId,
-    command,
-    submit: (previous, body, evidence = []) =>
-      command({
-        action: 'submit',
-        expectedVersion: previous,
-        report: { title, body, basis: { briefId: brief.id }, gaps: [], evidence },
-      }),
-  }
-}
-const review = (r, decision) => ({
-  requestId: randomUUID(),
-  action: 'review',
-  decision,
-  reportId: r.reportId,
-  version: r.version,
-  reason: decision === 'accept' ? '依约验收' : '请修订正文',
-})
+import { openProjectReportTask, reviewReport } from './project-report-fixture.mjs'
 
 test(
   'reviewed project rules publish one accepted version with only approved evidence and preserve manual publication',
@@ -70,9 +37,9 @@ test(
       requestId: randomUUID(),
       fields: { title: '项目成果', goal: '核对版本和收件人', employeeIds: [employee] },
     })
-    const projectTask = (title) => openTask(json, project, team, title)
+    const projectTask = (title) => openProjectReportTask(json, project, team, title)
     const historical = await projectTask('规则启用前定稿')
-    await historical.command(review(await historical.submit(0, '已经验收的旧报告'), 'accept'))
+    await historical.command(reviewReport(await historical.submit(0, '已经验收的旧报告'), 'accept'))
     const task = await projectTask('项目分批成果')
     const first = await task.submit(0, '人工核对的草稿正文。', [main, privateFile])
     const rules = '/api/publication-rules'
@@ -204,7 +171,7 @@ test(
     )
     const jobs = () => json('GET', rules + '/jobs')
     assert.equal((await jobs()).items.length, 0)
-    await task.command(review(first, 'return'))
+    await task.command(reviewReport(first, 'return'))
     assert.equal((await jobs()).items.length, 0)
     const source = { kind: 'report', teamId: team.id, taskId: task.taskId, version: 1 }
     const choice = { source, target: destination, fields: [], attachments: [] }
@@ -216,7 +183,7 @@ test(
     })
     const second = await task.submit(1, '本人已核对的修订版本。', [main, privateFile])
     assert.equal((await jobs()).items.length, 0)
-    const accept = review(second, 'accept')
+    const accept = reviewReport(second, 'accept')
     assert.deepEqual(await task.command(accept), await task.command(accept))
     const [job] = (
       await until(
@@ -253,7 +220,7 @@ test(
     )
     assert.equal(disabled.revision, 2)
     const later = await projectTask('停用后定稿')
-    await later.command(review(await later.submit(0, '停用后的报告'), 'accept'))
+    await later.command(reviewReport(await later.submit(0, '停用后的报告'), 'accept'))
     assert.equal((await jobs()).items.length, 1)
     assert.equal((await json('GET', '/api/publications')).items.length, 2)
     assert.equal(
@@ -301,9 +268,9 @@ test(
     await json('POST', path, save)
     await gate(0, 'archive')
     async function accepted(title) {
-      const task = await openTask(json, source, team, title)
+      const task = await openProjectReportTask(json, source, team, title)
       const submitted = await task.submit(0, title)
-      assert.equal((await task.command(review(submitted, 'accept'))).state, 'completed')
+      assert.equal((await task.command(reviewReport(submitted, 'accept'))).state, 'completed')
       const page = await until(
         () => json('GET', path + '/jobs'),
         (r) => r.items.some((j) => j.reportId === submitted.reportId && j.state === 'failed'),

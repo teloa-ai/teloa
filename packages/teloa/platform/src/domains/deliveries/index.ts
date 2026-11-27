@@ -3,6 +3,7 @@ import { deliveryCommand, endGapRequest } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { WorkDeliveries } from './commands.ts'
 import { readFollowUp, endFollowUp } from './follow-ups.ts'
+import { mountProjectReports } from './project-reports.ts'
 export { readFollowUp } from './follow-ups.ts'
 export { WorkDeliveries } from './commands.ts'
 function numberOf(raw: string) {
@@ -28,6 +29,7 @@ export const deliveriesPlugin = {
     'identity',
   ],
   apply(ctx: Context) {
+    mountProjectReports(ctx)
     const reports = new WorkDeliveries(ctx)
     ctx.set('workDeliveries', reports)
     const route = '/api/teams/:team/assignments/:task/delivery'

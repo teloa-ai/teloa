@@ -175,6 +175,7 @@
     "projects/ProjectConversations.tsx",
     "projects/ProjectMaterials.tsx",
     "projects/ProjectTasks.tsx",
+    "projects/ProjectOutputs.tsx",
     "conversation/EmployeeChatButton.tsx"
   ],
   "T03": [

@@ -22,6 +22,7 @@ import { ProjectMaterials } from './ProjectMaterials.tsx'
 import { ProjectBackgroundPanel } from './ProjectBackgroundPanel.tsx'
 import { ProjectPersonalPreferences } from './ProjectPersonalPreferences.tsx'
 import { ProjectTasks } from './ProjectTasks.tsx'
+import { ProjectOutputs } from './ProjectOutputs.tsx'
 import { ProjectEditor } from './ProjectEditor.tsx'
 import { ProjectCard } from './ProjectCard.tsx'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
@@ -231,7 +232,7 @@ export default function ProjectsPage({
                   refresh={refresh}
                 />
               </section>
-              <aside>
+              <aside className={css.relationRail}>
                 <h3>{t('project.owner')}</h3>
                 <p>
                   {project.members.find((m) => m.id === project.leaderId)?.name ??
@@ -256,6 +257,12 @@ export default function ProjectsPage({
                     </button>
                   ),
                 )}
+                <ProjectOutputs
+                  key={'outputs:' + project.id}
+                  project={project.id}
+                  revision={revision}
+                  refresh={refresh}
+                />
               </aside>
             </div>
           </div>
