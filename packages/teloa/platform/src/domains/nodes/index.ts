@@ -14,6 +14,7 @@ import {
   listenerModelCapability,
   listenerAssignedWorkCapability,
   listenerApplicationCapability,
+  listenerEmployeeDialogueCapability,
   componentReportCapability,
   employeeDialogueCapability,
   questionCapability,
@@ -94,6 +95,7 @@ import {
   type SignedInputReader,
   type InputResource,
   type OperationInput,
+  type DialogueMaterialReader,
 } from './private-inputs.ts'
 import { WorkingFileReads } from './working-files.ts'
 import { TerminalChannels } from './terminal-channels.ts'
@@ -274,14 +276,21 @@ export class NodeGateway {
     })
   }
   registerAssignedInput(ctx: Context, read: SignedInputReader) {
-    this.privateInputs.registerWork(ctx, read)
+    this.privateInputs.registerReader(ctx, 'assigned-work', read)
   }
   registerOperationInput(ctx: Context, read: OperationInput) {
     this.privateInputs.registerOperation(ctx, read)
   }
   registerInventoryCheck(ctx: Context, read: SignedInputReader, save: SaveInventory) {
-    this.privateInputs.registerInventory(ctx, read)
+    this.privateInputs.registerReader(ctx, 'mcp-inventory', read)
     this.listeningInventories.register(ctx, save)
+  }
+  registerEmployeeDialogue(
+    ctx: Context,
+    read: SignedInputReader,
+    materials: DialogueMaterialReader,
+  ) {
+    this.privateInputs.registerDialogue(ctx, read, materials)
   }
   online(id: string) {
     return this.connected.get(id)?.readyState === WebSocket.OPEN
@@ -488,10 +497,18 @@ export class NodeGateway {
     for (const socket of this.server.clients) socket.terminate()
     for (const socket of this.connected.values()) socket.terminate()
   }
+  private detachTransfers(socket: WebSocket) {
+    this.reverseParts.detach(socket)
+    this.privateInputs.detach(socket)
+    this.localMcpCatalogs.detach(socket)
+    this.listeningInventories.detach(socket)
+  }
   private async accept(socket: WebSocket, expected?: { nodeId: string; origin: URL }) {
     const deadline = setTimeout(() => socket.close(1008, 'pairing_timeout'), 10_000).unref()
     let pairing: Pairing | undefined
     const frames = readControlFrames(socket)
+    const detach = () => this.detachTransfers(socket)
+    socket.once('close', detach)
     try {
       const first = await frames.next()
       if (first.done || first.value.type !== 'hello') throw new ControlError('node_hello_required')
@@ -505,7 +522,7 @@ export class NodeGateway {
         throw new ControlError('incompatible_node')
       const listenerWork = Boolean(
         expected &&
-        this.privateInputs.offersWork &&
+        this.privateInputs.offers('assigned-work') &&
         hello.capabilities.includes(listenerAssignedWorkCapability) &&
         !hello.capabilities.includes(teamWorkCapability) &&
         !hello.capabilities.includes(assistantReportCapability) &&
@@ -521,9 +538,16 @@ export class NodeGateway {
       const listenerInventory = Boolean(
         expected &&
         pairing.binding.teamId &&
-        this.privateInputs.offersInventory &&
+        this.privateInputs.offers('mcp-inventory') &&
         hello.capabilities.includes(listenerMcpInventoryCapability) &&
         !hello.capabilities.includes(mcpDiscoveryCapability),
+      )
+      const listenerDialogue = Boolean(
+        expected &&
+        pairing.binding.teamId &&
+        this.privateInputs.offers('employee-dialogue') &&
+        hello.capabilities.includes(listenerEmployeeDialogueCapability) &&
+        !hello.capabilities.includes(employeeDialogueCapability),
       )
       const negotiated = {
         binding: pairing.binding,
@@ -573,6 +597,7 @@ export class NodeGateway {
           ...(pairing.binding.teamId && hello.capabilities.includes(employeeDialogueCapability)
             ? [employeeDialogueCapability]
             : []),
+          ...(listenerDialogue ? [listenerEmployeeDialogueCapability] : []),
           ...(hello.capabilities.includes(questionCapability)
             ? [
                 questionCapability,
@@ -715,7 +740,7 @@ export class NodeGateway {
         this.componentReports.set(socket, null)
       if (negotiated.capabilities.includes(speechCapability))
         this.speech.enable(socket, pairing, expected?.origin)
-      if (negotiated.capabilities.includes(employeeDialogueCapability))
+      if (listenerDialogue || negotiated.capabilities.includes(employeeDialogueCapability))
         this.employeeDialogues.add(socket)
       if (negotiated.capabilities.includes(questionCapability)) this.questions.add(socket)
       const listenerModel = negotiated.capabilities.includes(listenerModelCapability)
@@ -726,7 +751,8 @@ export class NodeGateway {
           listenerContext ||
           listenerWork ||
           listenerApplication ||
-          listenerInventory)
+          listenerInventory ||
+          listenerDialogue)
       ) {
         const allowed: InputResource[] = []
         if (listenerInventory) {
@@ -734,10 +760,11 @@ export class NodeGateway {
           this.listeningInventories.enable(socket, pairing, expected.origin)
         }
         if (listenerApplication) allowed.push('application-operation')
+        if (listenerDialogue) allowed.push('employee-dialogue', 'dialogue-material')
         if (listenerWork) allowed.push('assigned-work')
         if (listenerModel) allowed.push('model')
         if (listenerContext) allowed.push('private-memory', 'conversation-context')
-        this.privateInputs.enable(socket, pairing.binding, expected.origin, allowed)
+        this.privateInputs.enable(socket, pairing, expected.origin, allowed)
       }
       if (
         negotiated.capabilities.includes(questionModelCapability) ||
@@ -811,11 +838,7 @@ export class NodeGateway {
       )
         this.localMcpCatalogs.enable(socket, pairing, expected?.origin)
       this.connected.set(hello.nodeId, socket)
-      if (previous) {
-        this.localMcpCatalogs.detach(previous)
-        this.reverseParts.detach(previous)
-        this.privateInputs.detach(previous)
-      }
+      if (previous) this.detachTransfers(previous)
       previous?.close(1000, 'node_reconnected')
       clearTimeout(deadline)
       socket.send(encodeControl({ type: 'ready', step: 'accepted' }))
@@ -838,8 +861,8 @@ export class NodeGateway {
         )
     } finally {
       clearTimeout(deadline)
-      this.reverseParts.detach(socket)
-      this.privateInputs.detach(socket)
+      socket.off('close', detach)
+      detach()
       await frames.return(undefined)
       if (pairing && this.connected.get(pairing.binding.nodeId) === socket) {
         this.connected.delete(pairing.binding.nodeId)
@@ -921,6 +944,7 @@ export class NodeGateway {
     if (
       frame.type === 'privateInputRequest' ||
       frame.type === 'operationInputRequest' ||
+      frame.type === 'dialogueMaterialRequest' ||
       frame.type === 'mcpCheckInputRequest'
     ) {
       void this.privateInputs

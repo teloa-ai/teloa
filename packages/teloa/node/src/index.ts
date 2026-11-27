@@ -8,6 +8,7 @@ import {
   listenerModelCapability,
   listenerAssignedWorkCapability,
   listenerApplicationCapability,
+  listenerEmployeeDialogueCapability,
   listenerContextCapability,
   componentReportCapability,
   questionCapability,
@@ -173,7 +174,7 @@ export class TeloaNode {
   private readonly privateInputs: NodePrivateInputs
   private privateMemoryChannel: PrivateInputChannel | undefined
   private modelChannel: PrivateInputChannel | undefined
-  private employeeDialogueOrigin: URL | undefined
+  private employeeDialogueInput: PrivateInputChannel | undefined
   private workInput: PrivateInputChannel | undefined
   private readonly assignedControllers = new Map<string, AbortController>()
   private canStopAssigned = false
@@ -338,13 +339,13 @@ export class TeloaNode {
               fileOrigin ? teamActionCapability : listenerApplicationCapability,
               mcpActionCapability,
               fileOrigin ? mcpDiscoveryCapability : listenerMcpInventoryCapability,
+              fileOrigin ? employeeDialogueCapability : listenerEmployeeDialogueCapability,
             ]
           : []),
         ...(fileOrigin && this.pairing.binding.teamId
           ? [
               collectionCapability,
               teamWorkCapability,
-              employeeDialogueCapability,
               stopTeamWorkCapability,
               evidenceWaitCapability,
               handoffFilesCapability,
@@ -434,7 +435,10 @@ export class TeloaNode {
         this.creatorSockets.add(socket)
       if (challenge.capabilities.includes(assistantPresetDocumentCapability))
         this.presetReads.set(socket, 0)
-      this.privateInputs.attach(challenge.capabilities.includes(listenerAssignedWorkCapability))
+      this.privateInputs.attach(
+        challenge.capabilities.includes(listenerAssignedWorkCapability),
+        challenge.capabilities.includes(listenerEmployeeDialogueCapability),
+      )
       const listenerContext = challenge.capabilities.includes(listenerContextCapability)
       this.modelChannel = challenge.capabilities.includes(listenerModelCapability)
         ? this.privateInputs
@@ -451,9 +455,13 @@ export class TeloaNode {
           ? fileOrigin
           : undefined
       this.canStopAssigned = challenge.capabilities.includes(stopTeamWorkCapability)
-      this.employeeDialogueOrigin = challenge.capabilities.includes(employeeDialogueCapability)
-        ? fileOrigin
-        : undefined
+      this.employeeDialogueInput = challenge.capabilities.includes(
+        listenerEmployeeDialogueCapability,
+      )
+        ? this.privateInputs
+        : challenge.capabilities.includes(employeeDialogueCapability)
+          ? fileOrigin
+          : undefined
       this.workInput = challenge.capabilities.includes(listenerAssignedWorkCapability)
         ? this.privateInputs
         : challenge.capabilities.includes(teamWorkCapability) ||
@@ -519,6 +527,7 @@ export class TeloaNode {
         this.mcpDiscovery.detach()
         this.privateMemoryChannel = undefined
         this.modelChannel = undefined
+        this.employeeDialogueInput = undefined
         this.workInput = undefined
         this.applicationInput = undefined
         this.mcpActions = false
@@ -780,7 +789,7 @@ export class TeloaNode {
         throw new ControlError('assistant_report_not_negotiated')
       if (
         frame.action.kind === 'employeeDialogue' &&
-        (!this.employeeDialogueOrigin || !binding.teamId || frame.questionOnly)
+        (!this.employeeDialogueInput || !binding.teamId || frame.questionOnly)
       )
         throw new ControlError('employee_dialogue_not_negotiated')
       if (
@@ -968,6 +977,14 @@ export class TeloaNode {
   receivePrivateInput(ticket: string, req: IncomingMessage, res: ServerResponse) {
     return this.privateInputs.receive(ticket, req, res)
   }
+  serveDialogueMaterialPart(
+    ticket: string,
+    part: number,
+    req: IncomingMessage,
+    res: ServerResponse,
+  ) {
+    return this.privateInputs.serveMaterialPart(ticket, part, req, res)
+  }
   serveExecutionFilePart(ticket: string, req: IncomingMessage, res: ServerResponse) {
     return this.transfers.listener.serve(ticket, req, res)
   }
@@ -1128,7 +1145,7 @@ export class TeloaNode {
   > {
     if (input.kind === 'employeeDialogue')
       return employeeTurn(
-        this.employeeDialogueOrigin,
+        this.employeeDialogueInput,
         this.journal.key,
         this.pairing,
         command,

@@ -4,6 +4,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   actionAccessPath,
   mcpCheckPath,
+  dialogueMaterialPath,
+  SignedFileParts,
   canonicalJson,
   checkRequestProof,
   contentDigest,
@@ -18,6 +20,7 @@ import {
   type ActionAccessRequest,
   type OperationInputRequest,
   type McpCheckInputRequest,
+  type DialogueMaterialRequest,
   type PrivateInputRequest,
   type PrivateInputResource,
   type Pairing,
@@ -31,12 +34,14 @@ type RequestFields =
   | Omit<PrivateInputRequest, 'ticket' | 'proof'>
   | Omit<OperationInputRequest, 'ticket' | 'proof'>
   | Omit<McpCheckInputRequest, 'ticket' | 'proof'>
+  | Omit<DialogueMaterialRequest, 'ticket' | 'proof'>
 type Claim = {
   assignedWork: boolean
   command: string
   path: string
   signal: AbortSignal
   reading: boolean
+  material: SignedFileParts | undefined
   accept: (sealed: string | undefined) => void
   fail: (error: Error) => void
 }
@@ -69,19 +74,22 @@ export class NodePrivateInputs {
   private readonly claims = new Map<string, Claim>()
   private connection = new AbortController()
   private workReady = false
+  private dialogueReady = false
   private readonly availability = new EventTarget()
   constructor(
     private readonly identity: KeyObject,
     private readonly pairing: Pairing,
     private readonly send: (frame: ControlFrame) => void,
   ) {}
-  attach(assignedWork: boolean) {
+  attach(assignedWork: boolean, employeeDialogue: boolean) {
     this.detach()
     this.workReady = assignedWork
+    this.dialogueReady = employeeDialogue
     if (assignedWork) this.availability.dispatchEvent(new Event('assigned-work'))
   }
   detach() {
     this.workReady = false
+    this.dialogueReady = false
     this.connection.abort()
     this.connection = new AbortController()
   }
@@ -91,6 +99,8 @@ export class NodePrivateInputs {
     recipient: Recipient,
     caller: AbortSignal,
   ): Promise<string | undefined> {
+    if (resource === 'employee-dialogue' && !this.dialogueReady)
+      throw Error('Employee dialogue connection unavailable')
     if (resource !== 'assigned-work') return this.claim(command, resource, recipient, caller)
     // The platform pins this recipient on first issuance. A new ticket may claim the same
     // encrypted brief after reconnection while the original job is still waiting to start.
@@ -149,6 +159,34 @@ export class NodePrivateInputs {
       signal,
     )
   }
+  readDialogueMaterial(command: ExecutionCommand, body: string, signal: AbortSignal) {
+    if (!this.dialogueReady) throw Error('Employee dialogue connection unavailable')
+    return this.exchange(
+      command.commandId,
+      dialogueMaterialPath(command.executionId),
+      body,
+      {
+        type: 'dialogueMaterialRequest',
+        executionId: command.executionId,
+        digest: sha256(body),
+        bytes: Buffer.byteLength(body),
+      },
+      signal,
+    )
+  }
+  serveMaterialPart(
+    ticket: string,
+    part: number,
+    request: IncomingMessage,
+    response: ServerResponse,
+  ) {
+    const file = this.claims.get(ticket)?.material
+    if (!file) {
+      response.writeHead(404, { 'cache-control': 'no-store' }).end()
+      return
+    }
+    return file.serve(part, request, response)
+  }
   private exchange(
     command: string,
     path: string,
@@ -161,8 +199,19 @@ export class NodePrivateInputs {
     const signal = AbortSignal.any([caller, connection, AbortSignal.timeout(15_000)])
     signal.throwIfAborted()
     const ticket = randomUUID()
+    const transfer = frame.type === 'dialogueMaterialRequest' ? new AbortController() : undefined
+    const material = transfer
+      ? new SignedFileParts(
+          ticket,
+          'dialogue-material',
+          Buffer.from(body),
+          this.pairing.platformKey,
+          AbortSignal.any([signal, transfer.signal]),
+        )
+      : undefined
     return new Promise<string | undefined>((resolve, reject) => {
       const cleanup = () => {
+        transfer?.abort()
         signal.removeEventListener('abort', abort)
         this.claims.delete(ticket)
       }
@@ -182,6 +231,7 @@ export class NodePrivateInputs {
         path,
         signal,
         reading: false,
+        material,
         accept: (sealed) => {
           cleanup()
           resolve(sealed)

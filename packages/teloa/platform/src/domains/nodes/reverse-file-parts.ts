@@ -29,7 +29,6 @@ export class PairedFileParts {
   enable(socket: WebSocket, binding: Binding, origin: URL) {
     const closed = new AbortController()
     this.listeners.set(socket, { origin, binding, closed, tickets: new Set() })
-    socket.once('close', () => this.detach(socket))
   }
   detach(socket: WebSocket) {
     this.listeners.get(socket)?.closed.abort()

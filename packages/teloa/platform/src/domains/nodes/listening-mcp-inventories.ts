@@ -34,10 +34,12 @@ export class ListeningMcpInventories {
   enable(socket: WebSocket, pairing: Pairing, origin: URL) {
     const checks = new Map<string, Check>()
     this.targets.set(socket, { pairing, origin, checks })
-    socket.once('close', () => {
-      for (const check of checks.values()) check.stop.abort()
-      this.targets.delete(socket)
-    })
+  }
+  detach(socket: WebSocket) {
+    const target = this.targets.get(socket)
+    if (!target) return
+    for (const check of target.checks.values()) check.stop.abort()
+    this.targets.delete(socket)
   }
   supports(socket: WebSocket) {
     return this.targets.has(socket)

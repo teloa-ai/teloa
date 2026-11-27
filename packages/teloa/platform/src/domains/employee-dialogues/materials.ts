@@ -4,12 +4,16 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
   canonicalJson,
+  dialogueMaterialByteLimit,
+  dialogueMaterialPath,
   materialToolResult,
   requestProof,
   sealScopedInput,
   sha256,
   signedMaterialCall,
   type MaterialToolResult,
+  type Binding,
+  type DialogueMaterialRequest,
 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import {
@@ -27,15 +31,45 @@ export async function serveDialogueMaterials(
   id: string,
   request: IncomingMessage,
 ) {
-  const input = signedMaterialCall.safeParse(await jsonBody(request, 3 * 1024 * 1024)),
+  const input = signedMaterialCall.safeParse(await jsonBody(request, dialogueMaterialByteLimit)),
     proof = request.headers['x-teloa-proof']
   if (!key || !input.success || typeof proof !== 'string')
     throw new HttpError(403, 'employee_dialogue_proof_required')
-  const { call, callId } = input.data,
-    path = '/node/employee-dialogues/' + id + '/materials',
-    digest = sha256(canonicalJson(input.data))
+  return issueMaterialResult(ctx, key, id, input.data, proof)
+}
+
+export async function receiveListeningMaterial(
+  ctx: Context,
+  key: KeyObject,
+  frame: DialogueMaterialRequest,
+  binding: Binding,
+  readBody: () => Promise<Buffer>,
+  signal: AbortSignal,
+) {
+  const { executionId, digest, proof } = frame
+  // Confirm this socket owns the running command before pulling any bytes from its listener.
+  await ctx.database.transaction((c) =>
+    authenticatedRun(c, executionId, dialogueMaterialPath(executionId), digest, proof, binding),
+  )
+  const input = signedMaterialCall.parse(JSON.parse((await readBody()).toString('utf8')))
+  return issueMaterialResult(ctx, key, executionId, input, proof, binding, signal)
+}
+
+async function issueMaterialResult(
+  ctx: Context,
+  key: KeyObject,
+  id: string,
+  input: ReturnType<typeof signedMaterialCall.parse>,
+  proof: string,
+  binding?: Binding,
+  signal?: AbortSignal,
+) {
+  const { call, callId } = input,
+    path = dialogueMaterialPath(id),
+    digest = sha256(canonicalJson(input))
   async function authorize(c: PoolClient) {
-    const scope = await authenticatedRun(c, id, path, digest, proof as string)
+    signal?.throwIfAborted()
+    const scope = await authenticatedRun(c, id, path, digest, proof, binding)
     const issued = (
       await c.query<{ material_edit: boolean; project_membership_id: string | null }>(
         'SELECT material_edit,project_membership_id FROM employee_dialogue_inputs WHERE execution_id=$1',
@@ -73,8 +107,8 @@ export async function serveDialogueMaterials(
     }
     return scope
   }
-  const seal = async (token: string, result: MaterialToolResult) => {
-    const sealed = await sealScopedInput(input.data.key, materialToolResult, result)
+  async function seal(token: string, result: MaterialToolResult) {
+    const sealed = await sealScopedInput(input.key, materialToolResult, result)
     return { sealed, proof: requestProof(key, token, 'RESPONSE', path, sha256(sealed)) }
   }
   if (call.kind !== 'revise') {

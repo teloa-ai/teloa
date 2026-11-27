@@ -1,11 +1,13 @@
 import { z } from 'zod'
 import { scopedPublicKey } from './scoped-input.ts'
 import { actionAccessRequest } from './action-input.ts'
+import { dialogueMaterialByteLimit } from './materials.ts'
 
 export const listenerModelCapability = 'listener-execution-model-v1'
 export const listenerContextCapability = 'listener-assistant-context-v1'
 export const listenerAssignedWorkCapability = 'listener-assigned-work-v1'
 export const listenerApplicationCapability = 'listener-application-input-v1'
+export const listenerEmployeeDialogueCapability = 'listener-employee-dialogue-v1'
 export const maxPendingPrivateInputs = 8
 export const privateInputByteLimit = 5 * 1024 * 1024
 export const privateInputResource = z.enum([
@@ -13,12 +15,15 @@ export const privateInputResource = z.enum([
   'private-memory',
   'conversation-context',
   'assigned-work',
+  'employee-dialogue',
 ])
 export type PrivateInputResource = z.infer<typeof privateInputResource>
-export const privateInputPath = (id: string, resource: PrivateInputResource) =>
-  resource === 'assigned-work'
-    ? '/node/turns/' + id + '/input'
-    : '/node/executions/' + id + '/' + resource
+export function privateInputPath(id: string, resource: PrivateInputResource) {
+  if (resource === 'assigned-work') return '/node/turns/' + id + '/input'
+  if (resource === 'employee-dialogue') return '/node/employee-dialogues/' + id + '/input'
+  return '/node/executions/' + id + '/' + resource
+}
+export const dialogueMaterialPath = (id: string) => '/node/employee-dialogues/' + id + '/materials'
 export const privateInputTicketPath = (ticket: string) => '/node/private-inputs/' + ticket
 export const privateInputRequest = z.strictObject({
   type: z.literal('privateInputRequest'),
@@ -42,6 +47,14 @@ export const mcpCheckInputRequest = privateInputRequest
     checkId: z.uuid(),
   })
 export type McpCheckInputRequest = z.infer<typeof mcpCheckInputRequest>
+export const dialogueMaterialRequest = privateInputRequest
+  .omit({ resource: true, recipient: true })
+  .extend({
+    type: z.literal('dialogueMaterialRequest'),
+    bytes: z.int().positive().max(dialogueMaterialByteLimit),
+    digest: z.string().regex(/^[a-f0-9]{64}$/u),
+  })
+export type DialogueMaterialRequest = z.infer<typeof dialogueMaterialRequest>
 export const privateInputUnavailable = z.strictObject({
   type: z.literal('privateInputUnavailable'),
   ticket: z.uuid(),

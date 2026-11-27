@@ -105,10 +105,15 @@ test('resumable owner uploads stay out of conversation history until send and ca
   assert.equal((await f.json('GET', '/conversations/' + a + '/messages')).messages.length, 0)
 })
 
-test(
+function testBothNodeConnections(title, options, verify) {
+  test(title, options, (t) => verify(t, false))
+  test(title + ' on a listening team Node', options, (t) => verify(t, true))
+}
+
+testBothNodeConnections(
   'the assigned DSH reads only the submitted files and the owner recovers one immutable message after a lost receipt',
   { timeout: 120000 },
-  async (t) => {
+  async (t, listener) => {
     const f = await employeeDialogueFixture(t)
     let path,
       readResult,
@@ -125,6 +130,7 @@ test(
       modelKey: async () => '',
     })
     const employee = await f.staff('附件接收方', {
+      listener,
       modelUrl: service.url,
       driver: async (turn) => {
         turnCount++

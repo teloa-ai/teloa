@@ -14,3 +14,13 @@
 员工单聊文件中的三个用例均通过；`pnpm test:employee-dialogues` 现同时运行[对话交办用例](dialogue-assignments.md)。测试使用临时 PostgreSQL 16、真实平台 HTTP 与配对的 Node，界面用例运行 Firefox。固定版 DSH 使用本机合成模型响应驱动资料读写。另跑目录检索、员工任务资料、原对话侧聊、团队工作目录及六标签页事件流。[集成用例](../../../../tests/community/employee-dialogues.test.mjs) · [员工目录截图](../../migrate-workbench-interface/evidence/skeleton-screens/current-employee-dialogues.png)
 
 本轮证据覆盖单聊消息、资料和目录。从一条消息正式交办另见[对话交办联验](dialogue-assignments.md)。对话整理、项目纠正与项目规则按[工作台逐页清单](../../migrate-workbench-interface/tasks.md)继续验收。
+
+## 仅平台可以连入团队 Node
+
+2026-11-27，用全新配对的监听 Node 打开项目员工单聊。改动前平台报告该设备不支持员工单聊。接入后，员工收到指定项目和自己的模型账号，读取获准资料，提交 400,000 字节的团队修订。平台从 Node 取了两块请求内容，第一次向 Node 交付保存结果时模拟网络中断，随后交付的仍是同一份加密回执。团队副本只有第 2 版，作者和执行号均与对话一致，个人原稿仍为第 1 版。[调用测试](../../../../tests/community/listening-employee-dialogue.test.mjs)
+
+同一轮中，员工无法读取另一份私人资料。员工提交下一版时，本人在平台收齐最后一块之前撤权，这次修改和随后读取均被拒绝。未签名的分块请求返回 403，原调用结束后该路径返回 404。团队离线时新消息返回 503，私人助手执行次数为零。[权限与环境](../../../../docs/architecture/foundation/a2-teloa-node/node-protocol.md#在监听团队-node-上与员工对话)
+
+固定版 DSH 分别在两种连接方向下，从本次消息附件读取本人选送的文字。各执行一次，重复提交找回原结果，关闭 Node 后平台仍能提供与原摘要一致的附件。两种运行均使用本地合成模型端点。[真实 DSH 附件验收](../../../../tests/community/conversation-attachments.test.mjs)
+
+将员工单聊、附件、监听环境派活与远程 MCP 清单五份测试串行运行，10/10 通过，用时 67.5 秒。另在最后一块传输时撤权，单聊和附件两份文件重新运行 4/4 通过，用时 19.8 秒。连接替换与关闭现在共用一次取消各项在途传输的处理；上述两轮开启 `--trace-warnings` 后均未再出现原先的 WebSocket 关闭监听器数量提示。

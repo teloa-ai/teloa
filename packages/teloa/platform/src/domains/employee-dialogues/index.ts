@@ -7,8 +7,8 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { executionPlaceFor, selection } from '../environments/index.ts'
 import { activeMember, dialogue, openDialogue } from './store.ts'
 import { registerDialogueMaterialSources } from './sources.ts'
-import { serveInput } from './input.ts'
-import { serveDialogueMaterials } from './materials.ts'
+import { issueEmployeeInput, serveInput } from './input.ts'
+import { receiveListeningMaterial, serveDialogueMaterials } from './materials.ts'
 
 export const employeeDialoguesPlugin = {
   inject: [
@@ -26,6 +26,15 @@ export const employeeDialoguesPlugin = {
   ],
   apply(ctx: Context, options: { key?: KeyObject }) {
     registerDialogueMaterialSources(ctx)
+    const key = options.key
+    if (key)
+      ctx.nodes.registerEmployeeDialogue(
+        ctx,
+        (id, recipient, proof, binding) =>
+          issueEmployeeInput(ctx, key, id, recipient, proof, binding),
+        (frame, binding, readBody, signal) =>
+          receiveListeningMaterial(ctx, key, frame, binding, readBody, signal),
+      )
     ctx.http.route(
       ctx,
       'POST',

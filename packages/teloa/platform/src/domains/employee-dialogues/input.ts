@@ -7,9 +7,12 @@ import {
   checkRequestProof,
   employeeDialogueInput,
   requestProof,
+  sameBinding,
+  privateInputPath,
   scopedPublicKey,
   sealScopedInput,
   sha256,
+  type Binding,
 } from '@teloa/protocol/node'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { projectShareDigest } from '../materials/index.ts'
@@ -22,10 +25,12 @@ export async function authenticatedRun(
   path: string,
   digest: string,
   proof: string,
+  binding?: Binding,
 ) {
   const run = (
     await c.query<{
       token: string
+      platform: string
       public_key: string
       owner: string
       workspace: string
@@ -43,7 +48,7 @@ export async function authenticatedRun(
       role: import('../employee-profiles/index.ts').EmployeeWorkProfile
       sequence: string
     }>(
-      `SELECT cmd.id AS token,n.public_key,v.owner_id AS owner,v.workspace_id AS workspace,n.node_id AS node,n.environment_id AS environment,e.team_id AS team,pinned.role,e.template->>'title' AS template_name,
+      `SELECT cmd.id AS token,n.platform_id AS platform,n.public_key,v.owner_id AS owner,v.workspace_id AS workspace,n.node_id AS node,n.environment_id AS environment,e.team_id AS team,pinned.role,e.template->>'title' AS template_name,
      e.id AS employee,d.project_id AS project,d.include_project_memory,v.id AS conversation,m.id AS message,m.body,m.sequence,x.model_account_id AS model
      FROM executions x JOIN employee_dialogue_roles pinned ON pinned.execution_id=x.id JOIN execution_commands cmd ON cmd.execution_id=x.id AND cmd.first_dispatch IS NOT NULL AND cmd.payload#>>'{action,kind}'='employeeDialogue'
      JOIN conversations v ON v.id=x.conversation_id JOIN employee_dialogues d ON d.conversation_id=v.id JOIN current_employee_profiles e ON e.id=d.employee_id
@@ -54,7 +59,19 @@ export async function authenticatedRun(
       [id],
     )
   ).rows[0]
-  if (!run || !checkRequestProof(run.public_key, run.token, 'POST', path, digest, proof))
+  if (
+    !run ||
+    (binding &&
+      !sameBinding(binding, {
+        platformId: run.platform,
+        userId: run.owner,
+        workspaceId: run.workspace,
+        nodeId: run.node,
+        environmentId: run.environment,
+        teamId: run.team,
+      })) ||
+    !checkRequestProof(run.public_key, run.token, 'POST', path, digest, proof)
+  )
     throw new HttpError(403, 'employee_dialogue_proof_rejected')
   const owner = { userId: run.owner, workspace: { id: run.workspace } }
   const actor = await activeMember(c, owner, run.team, run.employee, run.project, true)
@@ -70,14 +87,26 @@ export async function serveInput(
     proof = request.headers['x-teloa-proof']
   if (!key || !recipient.success || typeof proof !== 'string')
     throw new HttpError(403, 'employee_dialogue_proof_required')
-  const path = '/node/employee-dialogues/' + id + '/input'
+  return issueEmployeeInput(ctx, key, id, recipient.data, proof)
+}
+
+export function issueEmployeeInput(
+  ctx: Context,
+  key: KeyObject,
+  id: string,
+  recipient: ReturnType<typeof scopedPublicKey.parse>,
+  proof: string,
+  binding?: Binding,
+) {
+  const path = privateInputPath(id, 'employee-dialogue')
   return ctx.database.transaction(async (c) => {
     const { run, owner, project } = await authenticatedRun(
       c,
       id,
       path,
-      sha256(canonicalJson(recipient.data)),
+      sha256(canonicalJson(recipient)),
       proof,
+      binding,
     )
     const accounts = await ctx.teamAccess.employeeAccounts(c, owner, run.team, run.employee)
     if (accounts.modelId !== run.model) throw new HttpError(409, 'employee_binding_changed')
@@ -170,7 +199,7 @@ export async function serveInput(
       run.team,
       accounts.model,
       (model) =>
-        sealScopedInput(recipient.data, employeeDialogueInput, {
+        sealScopedInput(recipient, employeeDialogueInput, {
           executionId: id,
           conversationId: run.conversation,
           inputMessageId: run.message,

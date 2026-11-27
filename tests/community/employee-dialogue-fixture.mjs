@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
-import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { NodeJournal, TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
@@ -34,6 +34,25 @@ export async function employeeDialogueFixture(t) {
     }
     stops.push(stop)
     await Promise.race([ready.promise, loop])
+    return stop
+  }
+  async function listen(node, id) {
+    const ready = Promise.withResolvers()
+    const listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
+      onReady: ready.resolve,
+    })
+    const path = '/api/nodes/' + id + '/connection'
+    let stopped = false
+    const stop = async () => {
+      if (stopped) return
+      stopped = true
+      await f.json('PUT', path, { endpoint: null })
+      await listener.close()
+      await node.stop()
+    }
+    stops.push(stop)
+    await f.json('PUT', path, { endpoint: listener.endpoint.href })
+    await ready.promise
     return stop
   }
   await connect(
@@ -95,13 +114,14 @@ export async function employeeDialogueFixture(t) {
       assert.equal(turn.materials, undefined)
       return 'Internal-only note. Public excerpt.'
     }
-    const stop = await connect(
-      new TeloaNode(journal, active.pairing, options.driver ?? run, undefined, {
-        directory: await realpath(f.dir),
-        name: options.nodeName ?? name,
-        kind: 'container',
-      }),
-    )
+    const node = new TeloaNode(journal, active.pairing, options.driver ?? run, undefined, {
+      directory: await realpath(f.dir),
+      name: options.nodeName ?? name,
+      kind: 'container',
+    })
+    const stop = options.listener
+      ? await listen(node, active.pairing.binding.nodeId)
+      : await connect(node)
     return {
       team,
       employee,

@@ -3,6 +3,7 @@ import { fixedMaterialRef, materialContent, materialFormat } from '../materials/
 import { scopedPublicKey } from './scoped-input.ts'
 
 export const materialToolsCapability = 'scoped-materials-v1'
+export const dialogueMaterialByteLimit = 3 * 1024 * 1024
 const cursor = z.uuid().optional()
 export const materialToolCall = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('list'), after: cursor }),

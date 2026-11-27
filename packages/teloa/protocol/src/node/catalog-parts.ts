@@ -4,15 +4,17 @@ import { filePartBytes } from '../file-limits.ts'
 import { applicationBundleMaxBytes } from './application-bundle.ts'
 import { catalogResultLimit } from './local-mcp-catalog.ts'
 import { maxMcpInventoryBytes } from './mcp.ts'
+import { dialogueMaterialByteLimit } from './materials.ts'
 import { checkRequestProof, contentDigest, requestProof, sha256 } from './files.ts'
 import { readPartBytes } from './file-parts.ts'
 
-type Kind = 'input' | 'result' | 'inventory'
+type Kind = 'input' | 'result' | 'inventory' | 'dialogue-material'
 type Descriptor = { bytes: number; digest: string }
 const byteLimits = {
   input: applicationBundleMaxBytes,
   result: catalogResultLimit,
   inventory: maxMcpInventoryBytes,
+  'dialogue-material': dialogueMaterialByteLimit,
 }
 const invalid = () => Error('invalid_catalog_file_part')
 export const catalogPartsRoute = '/node/catalog-parts/:id/:kind/:part'
@@ -21,7 +23,7 @@ export const catalogPartsPattern =
 const digestHeader = /^sha-256=:([A-Za-z0-9+/]{43}=):$/
 
 /** A temporary file belongs to one signed check and has one sender. Only the paired dialer makes HTTP requests. */
-export class CatalogParts {
+export class SignedFileParts {
   readonly reference: Descriptor
   private readonly data: Buffer
   private offset = 0
@@ -60,6 +62,8 @@ export class CatalogParts {
     void this.completed.finally(() => signal.removeEventListener('abort', cancel)).catch(() => {})
   }
   private path(part: number) {
+    if (this.kind === 'dialogue-material')
+      return '/node/private-inputs/' + this.id + '/request-parts/' + part
     return '/node/catalog-parts/' + this.id + '/' + this.kind + '/' + part
   }
   private size(part: number) {
@@ -202,3 +206,5 @@ export class CatalogParts {
     }
   }
 }
+
+export { SignedFileParts as CatalogParts }

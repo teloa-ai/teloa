@@ -54,7 +54,6 @@ export class LocalMcpCatalogChecks {
   }
   enable(socket: WebSocket, pairing: Pairing, origin?: URL) {
     this.targets.set(socket, { pairing, ...(origin ? { origin } : {}) })
-    socket.once('close', () => this.detach(socket))
   }
   detach(socket: WebSocket) {
     this.targets.delete(socket)

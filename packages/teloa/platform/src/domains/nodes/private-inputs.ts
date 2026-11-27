@@ -3,6 +3,7 @@ import type { Context } from 'cordis'
 import { WebSocket } from 'ws'
 import {
   ControlError,
+  SignedFileParts,
   contentDigest,
   encodeControl,
   privateInputByteLimit,
@@ -11,6 +12,8 @@ import {
   requestProof,
   sha256,
   type Binding,
+  type Pairing,
+  type DialogueMaterialRequest,
   type McpCheckInputRequest,
   type OperationInputRequest,
   type PrivateInputRequest,
@@ -29,15 +32,25 @@ export type OperationInput = (
   request: OperationInputRequest,
   binding: Binding,
 ) => Promise<{ sealed: string; proof: string }>
-type InputRequest = PrivateInputRequest | OperationInputRequest | McpCheckInputRequest
-export type InputResource = PrivateInputResource | 'application-operation' | 'mcp-inventory'
+export type DialogueMaterialReader = (
+  request: DialogueMaterialRequest,
+  binding: Binding,
+  readBody: () => Promise<Buffer>,
+  signal: AbortSignal,
+) => Promise<{ sealed: string; proof: string }>
+type InputRequest =
+  PrivateInputRequest | OperationInputRequest | McpCheckInputRequest | DialogueMaterialRequest
+export type InputResource =
+  PrivateInputResource | 'application-operation' | 'mcp-inventory' | 'dialogue-material'
+type ReaderResource = 'assigned-work' | 'mcp-inventory' | 'employee-dialogue'
 function resourceFor(req: InputRequest): InputResource {
+  if (req.type === 'dialogueMaterialRequest') return 'dialogue-material'
   if (req.type === 'mcpCheckInputRequest') return 'mcp-inventory'
   return req.type === 'operationInputRequest' ? 'application-operation' : req.resource
 }
 
 type Target = {
-  binding: Binding
+  pairing: Pairing
   origin: URL
   allowed: ReadonlySet<InputResource>
   closed: AbortController
@@ -46,31 +59,29 @@ type Target = {
 
 /** Deliver only a resource for which this authenticated command may obtain an encrypted response. */
 export class PrivateInputDeliveries {
-  private work: SignedInputReader | undefined
-  private inventory: SignedInputReader | undefined
+  private readonly readers = new Map<ReaderResource, SignedInputReader>()
+  private materials: DialogueMaterialReader | undefined
   private operation: OperationInput | undefined
   private readonly targets = new WeakMap<WebSocket, Target>()
   constructor(
     private readonly inputs: PersonalInputs,
     private readonly key: KeyObject,
   ) {}
-  registerWork(ctx: Context, read: SignedInputReader) {
-    this.work = read
+  registerReader(ctx: Context, resource: ReaderResource, read: SignedInputReader) {
+    this.readers.set(resource, read)
     ctx.on('dispose', () => {
-      if (this.work === read) this.work = undefined
+      if (this.readers.get(resource) === read) this.readers.delete(resource)
     })
   }
-  get offersWork() {
-    return Boolean(this.work)
+  offers(resource: ReaderResource) {
+    return this.readers.has(resource)
   }
-  registerInventory(ctx: Context, read: SignedInputReader) {
-    this.inventory = read
+  registerDialogue(ctx: Context, read: SignedInputReader, materials: DialogueMaterialReader) {
+    this.registerReader(ctx, 'employee-dialogue', read)
+    this.materials = materials
     ctx.on('dispose', () => {
-      if (this.inventory === read) this.inventory = undefined
+      if (this.materials === materials) this.materials = undefined
     })
-  }
-  get offersInventory() {
-    return Boolean(this.inventory)
   }
   registerOperation(ctx: Context, read: OperationInput) {
     this.operation = read
@@ -81,26 +92,34 @@ export class PrivateInputDeliveries {
   get offersOperations() {
     return Boolean(this.operation)
   }
-  enable(socket: WebSocket, binding: Binding, origin: URL, allowed: InputResource[]) {
+  enable(socket: WebSocket, pairing: Pairing, origin: URL, allowed: InputResource[]) {
     this.targets.set(socket, {
-      binding,
+      pairing,
       origin,
       allowed: new Set(allowed),
       closed: new AbortController(),
       requests: new Set(),
     })
-    socket.once('close', () => this.detach(socket))
   }
   detach(socket: WebSocket) {
     this.targets.get(socket)?.closed.abort()
     this.targets.delete(socket)
   }
-  private issue(req: InputRequest, binding: Binding) {
+  private issue(req: InputRequest, target: Target, signal: AbortSignal) {
+    const { binding, nodeKey } = target.pairing
+    if (req.type === 'dialogueMaterialRequest') {
+      const readBody = () =>
+        new SignedFileParts(req.ticket, 'dialogue-material', req, nodeKey, signal).exchange(
+          target.origin,
+          this.key,
+        )
+      return this.materials?.(req, binding, readBody, signal)
+    }
     if (req.type === 'mcpCheckInputRequest')
-      return this.inventory?.(req.checkId, req.recipient, req.proof, binding)
+      return this.readers.get('mcp-inventory')?.(req.checkId, req.recipient, req.proof, binding)
     if (req.type === 'operationInputRequest') return this.operation?.(req, binding)
-    if (req.resource === 'assigned-work') {
-      return this.work?.(req.executionId, req.recipient, req.proof, binding)
+    if (req.resource === 'assigned-work' || req.resource === 'employee-dialogue') {
+      return this.readers.get(req.resource)?.(req.executionId, req.recipient, req.proof, binding)
     }
     return this.inputs.read(req.executionId, req.resource, req.recipient, req.proof, binding)
   }
@@ -127,24 +146,30 @@ export class PrivateInputDeliveries {
     target.requests.add(req.ticket)
     const signal = AbortSignal.any([target.closed.signal, AbortSignal.timeout(12_000)])
     try {
-      const envelope = await this.issue(req, target.binding)
+      const envelope = await this.issue(req, target, signal)
       if (!envelope) return unavailable()
       const bytes = Buffer.from(envelope.sealed)
       if (bytes.length > privateInputByteLimit) throw Error('Encrypted input exceeds the limit')
       const digest = sha256(bytes),
         path = privateInputTicketPath(req.ticket)
-      const response = await fetch(new URL(path, target.origin), {
-        method: 'PUT',
-        redirect: 'error',
-        signal,
-        headers: {
-          'cache-control': 'no-store',
-          'content-type': 'application/jose',
-          'content-digest': contentDigest(digest),
-          'x-teloa-proof': requestProof(this.key, req.ticket, 'PUT', path, digest),
-          'x-teloa-response-proof': envelope.proof,
-        },
-        body: new Uint8Array(bytes),
+      const deliver = () =>
+        fetch(new URL(path, target.origin), {
+          method: 'PUT',
+          redirect: 'error',
+          signal,
+          headers: {
+            'cache-control': 'no-store',
+            'content-type': 'application/jose',
+            'content-digest': contentDigest(digest),
+            'x-teloa-proof': requestProof(this.key, req.ticket, 'PUT', path, digest),
+            'x-teloa-response-proof': envelope.proof,
+          },
+          body: new Uint8Array(bytes),
+        })
+      // The edit may already be committed. Redeliver exactly its signed receipt on a lost HTTP response.
+      const response = await deliver().catch((error) => {
+        if (req.type !== 'dialogueMaterialRequest' || signal.aborted) throw error
+        return deliver()
       })
       await response.body?.cancel()
       if (response.status !== 204) unavailable()

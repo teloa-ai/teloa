@@ -77,6 +77,12 @@
 
 领取前遇到后台暂停或额度重新计算，Node 等待平台按原任务核对。输入签发后、送达前断线，只要原执行仍在 Node 内等待，它可在短时重连后用原接收公钥和新传输地址再取一次。报告已写入 Node 日志时，按原执行号补交。专项工具、资料及附件按各自协商的能力判断。连接方向和协议版本取自实际握手。[员工任务及私人报告的两种连接实测](../../../../openspec/changes/integrate-community-backend/verification/listening-assigned-work.md)
 
+### 在监听团队 Node 上与员工对话
+
+平台主动连入时，双方可协商 `listener-employee-dialogue-v1`。员工从原连接领取本次执行的加密输入。平台核对派发的执行、配对身份、员工、模型和当前项目成员资格。对话中本人选送的附件沿用[执行文件通道](file-transfer.md)。
+
+员工调用资料工具时，控制消息只携带执行号、一次性编号、请求大小、摘要和签名。平台先验证发起者，再从配对地址分块取回这一次请求，按员工现有资料权限办理。编辑按原调用号保存团队版本。控制连接仍在、交付回执的 HTTP 请求中断时，平台可重送同一份加密回执。监听路径随本次调用结束而释放。[员工单聊验收](../../../../openspec/changes/integrate-community-backend/verification/employee-dialogues.md#仅平台可以连入团队-node)
+
 ### 监听团队 Node 领取已批准的应用调用
 
 团队 Node 只开放监听地址时，双方可协商 `listener-application-input-v1`。调用获批的 HTTP 业务应用前，Node 在原控制连接上提交执行号、操作号、写入或核对用途、临时接收公钥和签名。平台按原批准的参数摘要、员工账号和当前配对检查，再把加密输入送到该 Node 监听地址下的一次性路径。OAuth 令牌按[团队应用授权](../a5-application-oauth.md#在团队-node-调用)交付。原应用已接收写入但回执丢失时，Node 按同一操作号另行领取核对输入，到原目标查询结果。[两种连接的实际调用](../../../../openspec/changes/integrate-community-backend/verification/application-oauth.md#只有平台能连入团队-node)

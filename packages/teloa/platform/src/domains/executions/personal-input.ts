@@ -28,7 +28,7 @@ type PersonalExecution = {
   personal: boolean
 }
 
-type PersonalInputResource = Exclude<PrivateInputResource, 'assigned-work'>
+type PersonalInputResource = Exclude<PrivateInputResource, 'assigned-work' | 'employee-dialogue'>
 type Recipient = ReturnType<typeof scopedPublicKey.parse>
 type Prepare = (
   client: PoolClient,
