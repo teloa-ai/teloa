@@ -9,7 +9,7 @@ import {
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, scopePath, useBusinessRead } from './read.tsx'
-import { businessLink, navigate } from './route.ts'
+import { businessLink, useBusinessNavigate } from './route.ts'
 import { valueText } from './record-value.ts'
 import { BusinessTypedViewWidget } from './BusinessTypedViewWidget.tsx'
 import { BusinessMeasure } from './BusinessMeasure.tsx'
@@ -135,6 +135,7 @@ export function BusinessDashboard({
   revision: number
   refresh: () => void
 }) {
+  const navigate = useBusinessNavigate()
   const { t, number } = useI18n()
   const id = route.get('board'),
     items = team.resources.filter((r) => r.resource.kind === 'dashboard')
@@ -304,6 +305,7 @@ function DashboardGrid({
   route: URLSearchParams
   team: string
 }) {
+  const navigate = useBusinessNavigate()
   const { t, number } = useI18n()
   return (
     <div className={css.grid}>

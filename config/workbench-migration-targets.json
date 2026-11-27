@@ -107,7 +107,9 @@
     "conversation/inspection/SidebarRightTabBody.tsx",
     "conversation/inspection/SidebarRightTabTitle.tsx",
     "conversation/inspection/TaskInspection.tsx",
-    "conversation/inspection/EmployeeInspection.tsx"
+    "conversation/inspection/EmployeeInspection.tsx",
+    "files/ConversationObjectTab.tsx",
+    "business/BusinessPage.tsx"
   ],
   "C04": [
     "conversation/BindingStatus.tsx",
@@ -439,6 +441,7 @@
     { "sourceOnly": "conversation/inspection/SessionBrowserStopNotice.tsx" },
     "conversation/inspection/SidebarRightTabBody.tsx",
     "conversation/inspection/SidebarRightTabTitle.tsx",
+    "business/BusinessPage.tsx",
     { "sourceOnly": "conversation/trajectory/TrajectoryView.tsx" },
     { "sourceOnly": "conversation/trajectory/TrajectoryTimeline.tsx" }
   ]

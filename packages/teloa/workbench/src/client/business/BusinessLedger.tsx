@@ -29,7 +29,7 @@ import { RecordChangeList } from './BusinessChangeSetPreview.tsx'
 import { BusinessRecordActions } from './BusinessRecordActions.tsx'
 import { RecordConversationButton } from '../conversation/references/RecordPreparation.tsx'
 import ledgerCss from './BusinessLedger.module.css'
-import { businessLink, navigate } from './route.ts'
+import { businessLink, useBusinessNavigate } from './route.ts'
 import { valueText } from './record-value.ts'
 import { groupLabel } from './dashboard-format.ts'
 import { BusinessMeasure } from './BusinessMeasure.tsx'
@@ -117,6 +117,7 @@ export function BusinessLedger({
   route: URLSearchParams
   revision: number
 }) {
+  const navigate = useBusinessNavigate()
   const format = useI18n(),
     { t, locale, number } = format
   const zh = locale.startsWith('zh'),
@@ -374,7 +375,9 @@ export function RecordDetail({
   owner: DirectoryOwner
   onSessionRefresh: () => void
 }) {
-  const revision = localRevision + useWorkChanges(owner, null, onSessionRefresh).revision
+  const navigate = useBusinessNavigate()
+  const [attempt, retry] = useState(0)
+  const revision = localRevision + attempt + useWorkChanges(owner, null, onSessionRefresh).revision
   const { t, locale, dateTime } = useI18n(),
     zh = locale.startsWith('zh')
   const employee = route.get('employee'),
@@ -397,7 +400,23 @@ export function RecordDetail({
     history: BusinessFact[]
     nextBefore: string | null
   }>(scopePath(basePath, employee, { before: route.get('historyBefore') }), revision, true)
-  const selected = version ? pinned.data?.fact : history.data?.current
+  const response = version ? pinned.data?.fact : history.data?.current
+  const type = route.get('type'),
+    fact = route.get('fact')
+  function matchesRecord(entry: BusinessFact | undefined): entry is BusinessFact {
+    return (
+      !!entry &&
+      entry.recordId === record &&
+      entry.teamId === team.id &&
+      entry.workspaceId === owner.workspace.id &&
+      (!type || entry.recordTypeId === type)
+    )
+  }
+  const selected =
+    matchesRecord(response) &&
+    (!version || (response.recordVersionId === version && (!fact || response.id === fact)))
+      ? response
+      : undefined
   const [evidenceRevision, setEvidenceRevision] = useState(0)
   const evidence = useBusinessRead<{ evidence: BusinessEvidence[] }>(
     selected
@@ -410,13 +429,33 @@ export function RecordDetail({
   const [publishFact, setPublishFact] = useState('')
   const back = () =>
     navigate(route, { record: null, version: null, fact: null, task: null, historyBefore: null })
-  if (!selected)
+  const wrongHistory =
+    history.data &&
+    (!matchesRecord(history.data.current) || !history.data.history.every(matchesRecord))
+  const wrongEvidence =
+    selected &&
+    evidence.data?.evidence.some(
+      (file) =>
+        file.teamId !== team.id ||
+        file.recordId !== record ||
+        file.recordVersionId !== selected.recordVersionId,
+    )
+  if (!selected || wrongHistory || wrongEvidence)
     return (
       <>
         <button type="button" onClick={back}>
           {t('business.section.backLedger')}
         </button>
-        <RequestStatus error={version ? pinned.error : history.error} />
+        {response || (version ? pinned.error : history.error) ? (
+          <p role="alert">
+            {t('business.records.readError')}{' '}
+            <button type="button" onClick={() => retry((n) => n + 1)}>
+              {t('common.retry')}
+            </button>
+          </p>
+        ) : (
+          <RequestStatus />
+        )}
       </>
     )
   const recordLabel = selected.externalId ?? selected.recordId

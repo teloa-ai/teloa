@@ -16,7 +16,7 @@ import { BusinessTaskList } from './BusinessTaskList.tsx'
 import { TaskCompletion } from '../work/TaskCompletion.tsx'
 import { WorkBudgetFields } from '../work/WorkBudgetFields.tsx'
 import { WorkBudgetPanel } from '../work/WorkBudgetPanel.tsx'
-import { businessLink, navigate, useBusinessLocation } from './route.ts'
+import { businessLink, useBusinessNavigate, useBusinessLocation } from './route.ts'
 import { RequestStatus, useBusinessRead } from './read.tsx'
 import base from '../work/TaskPage.module.css'
 import css from './BusinessPage.module.css'
@@ -47,6 +47,7 @@ function ActionForm({
   showTasks: boolean
   panelRevision: number
 }) {
+  const navigate = useBusinessNavigate()
   const { t, locale } = useI18n(),
     zh = locale.startsWith('zh')
   const key = 'teloa:record-assignment:' + sessionId + ':' + fact.teamId + ':' + fact.id

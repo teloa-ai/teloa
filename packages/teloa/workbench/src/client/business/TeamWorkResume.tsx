@@ -2,10 +2,11 @@ import { useState } from 'react'
 import type { TeamResumePreview } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from './read.tsx'
-import { navigate, useBusinessLocation } from './route.ts'
+import { useBusinessNavigate, useBusinessLocation } from './route.ts'
 import css from './TeamConfigurationHistory.module.css'
 
 export function TeamWorkResume({ team, revision }: { team: string; revision: number }) {
+  const navigate = useBusinessNavigate()
   const { t, dateTime, number } = useI18n()
   const route = useBusinessLocation()
   const [attempt, refresh] = useState(0)

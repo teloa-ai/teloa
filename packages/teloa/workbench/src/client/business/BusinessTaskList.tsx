@@ -7,7 +7,7 @@ import { ArtifactReader } from '../artifacts/ArtifactReader.tsx'
 import { useDirectoryPages } from '../work/directory-data.ts'
 import { directoryLink } from '../work/directory-route.ts'
 import { taskOwnerLabel, taskStateLabel } from '../work/TaskList.tsx'
-import { businessLink, navigate, useBusinessLocation } from './route.ts'
+import { useBusinessNavigate, useBusinessLocation } from './route.ts'
 import css from './BusinessTaskList.module.css'
 
 function progressKey(task: TaskDirectoryRow) {
@@ -34,6 +34,7 @@ export function BusinessTaskList({
   record?: string
   revision: number
 }) {
+  const navigate = useBusinessNavigate()
   const { t, dateTime } = useI18n()
   const route = useBusinessLocation()
   const [refreshes, setRefreshes] = useState(0)
@@ -131,7 +132,7 @@ export function BusinessTaskList({
                     <button
                       type="button"
                       onClick={() => {
-                        location.hash = businessLink(new URLSearchParams(), {
+                        navigate(new URLSearchParams(), {
                           team,
                           section: 'data',
                           record: task.recordId,

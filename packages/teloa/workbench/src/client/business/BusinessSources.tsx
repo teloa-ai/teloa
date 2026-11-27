@@ -9,7 +9,7 @@ import type {
   TeamReadiness,
 } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
-import { navigate } from './route.ts'
+import { useBusinessNavigate } from './route.ts'
 import { teamRequest } from '../teams-client.ts'
 import { RequestStatus, useBusinessRead } from './read.tsx'
 import css from './BusinessPage.module.css'
@@ -277,6 +277,7 @@ export function BusinessSources({
   revision: number
   refresh: () => void
 }) {
+  const navigate = useBusinessNavigate()
   const { t, locale, number, dateTime } = useI18n(),
     zh = locale.startsWith('zh')
   const prefix = '/api/teams/' + team.id

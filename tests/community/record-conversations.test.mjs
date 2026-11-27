@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { recordReferenceText } from '../../packages/teloa/protocol/lib/index.js'
+import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { recordTeam, inventoryPackage } from './business-fixture.mjs'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
@@ -278,11 +279,97 @@ test(
     assert.equal(f.privateRuns.length, 1)
     assert.ok(f.privateRuns[0].text.includes(f.reference.factId))
     assert.ok(!f.privateRuns[0].text.includes('原设备名称'))
-    await link.click()
-    await page.locator('[data-record-detail="' + f.reference.recordId + '"]').waitFor()
+    const sourceConversation = page.url()
+    const fullRecord = await link.getAttribute('href')
     assert.equal(
-      new URLSearchParams((await current()).split('?')[1]).get('version'),
+      new URLSearchParams(fullRecord.split('?')[1]).get('version'),
       f.reference.versionId,
+    )
+    const another = await f.write({ kind: 'create' }, '另一台设备')
+    const recordRoot = '/api/teams/' + f.team.id + '/records/'
+    const foreignVersion = await f.json(
+      'GET',
+      recordRoot +
+        another.recordId +
+        '/versions/' +
+        another.recordVersionId +
+        '?fact=' +
+        another.factId +
+        '&includeCurrent=yes',
+    )
+    const originalVersion = (url) =>
+      url.pathname === recordRoot + f.reference.recordId + '/versions/' + f.reference.versionId
+    await page.route(originalVersion, (route) => route.fulfill({ json: foreignVersion }))
+    await link.click()
+    const business = page.locator('[data-conversation-business-tab="' + f.team.id + '"]')
+    await business.getByRole('alert').waitFor()
+    assert.doesNotMatch(await business.innerText(), /另一台设备/)
+    assert.equal(await business.locator('[data-record-detail]').count(), 0)
+    await page.unroute(originalVersion)
+    const foreignFiles =
+      recordRoot + another.recordId + '/versions/' + another.recordVersionId + '/evidence'
+    const excerpt = 'Supplement for the second device.'
+    await f.json('POST', foreignFiles, {
+      requestId: randomUUID(),
+      title: '第二台设备的附件',
+      digest: sha256(excerpt),
+      content: { kind: 'excerpt', text: excerpt },
+    })
+    const wrongFiles = await f.json('GET', foreignFiles)
+    assert.equal(wrongFiles.evidence.length, 1)
+    const filePath =
+      recordRoot + f.reference.recordId + '/versions/' + f.reference.versionId + '/evidence'
+    const originalFiles = (url) => url.pathname === filePath
+    await page.route(originalFiles, (route) => route.fulfill({ json: wrongFiles }))
+    await Promise.all([
+      page.waitForResponse((response) => originalFiles(new URL(response.url()))),
+      business.getByRole('button', { name: '重试', exact: true }).click(),
+    ])
+    await business.getByRole('alert').waitFor()
+    assert.doesNotMatch(await business.innerText(), /第二台设备的附件/)
+    await page.unroute(originalFiles)
+    await business.getByRole('button', { name: '重试', exact: true }).click()
+    await business.locator('[data-record-detail="' + f.reference.recordId + '"]').waitFor()
+    assert.equal(
+      page.url(),
+      sourceConversation,
+      'opening a message reference keeps its conversation visible',
+    )
+    await business.getByText('原设备名称', { exact: true }).first().waitFor()
+    assert.ok(await business.evaluate((pane) => pane.scrollWidth <= pane.clientWidth + 2))
+    assert.equal(
+      await editor.isVisible(),
+      false,
+      'the full-width panel covers the conversation input',
+    )
+    assert.ok(
+      await business.evaluate((pane) => {
+        const rect = pane.getBoundingClientRect()
+        return pane.contains(
+          pane.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height * 0.85),
+        )
+      }),
+      'the lower part of the open panel receives pointer input',
+    )
+    if (evidence) {
+      await page.locator('[data-environment-files]').screenshot({
+        path: resolve(evidence, 'current-chat-business-record-narrow.png'),
+        animations: 'disabled',
+      })
+    }
+    await business.getByRole('button', { name: '返回业务', exact: true }).click()
+    await business.locator('[data-record-detail]').waitFor({ state: 'detached' })
+    assert.equal(page.url(), sourceConversation)
+    const businessTab = page.getByRole('tab', { name: f.team.name, exact: true })
+    await businessTab
+      .locator('..')
+      .getByRole('button', { name: '关闭 ' + f.team.name })
+      .press('Enter')
+    await business.waitFor({ state: 'detached' })
+    assert.ok(await editor.isVisible())
+    assert.equal(
+      await link.evaluate((element) => element === element.ownerDocument.activeElement),
+      true,
     )
     await page.goto(f.base + '/#conversation=' + previous.id)
     await editor.waitFor()

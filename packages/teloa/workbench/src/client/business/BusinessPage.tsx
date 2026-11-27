@@ -9,7 +9,7 @@ import { BusinessDashboard } from './BusinessDashboard.tsx'
 import { BusinessLedger, RecordDetail } from './BusinessLedger.tsx'
 import { RecordChangeList, BusinessChangeSetPreview } from './BusinessChangeSetPreview.tsx'
 import { BusinessSources } from './BusinessSources.tsx'
-import { useBusinessLocation, navigate } from './route.ts'
+import { useBusinessLocation, useBusinessNavigate } from './route.ts'
 import { useBusinessRead, RequestStatus } from './read.tsx'
 import css from './BusinessWorkspace.module.css'
 import { ExampleTeamActions } from '../TeamExample.tsx'
@@ -31,6 +31,7 @@ export default function BusinessPage({
   owner: DirectoryOwner
   onSessionRefresh: () => void
 }) {
+  const navigate = useBusinessNavigate()
   const { locale, t } = useI18n(),
     zh = locale.startsWith('zh')
   const route = useBusinessLocation()
@@ -50,11 +51,15 @@ export default function BusinessPage({
   const id =
     route.get('team') ?? list.data?.teams.find((v) => !v.isGeneral)?.id ?? list.data?.teams[0]?.id
   const [revision, setRevision] = useState(0)
-  const team = useBusinessRead<TeamDetail>(
+  const readTeam = useBusinessRead<TeamDetail>(
     id ? '/api/teams/' + encodeURIComponent(id) : null,
     listRevision,
     true,
   )
+  const team =
+    readTeam.data && readTeam.data.id !== id
+      ? { data: undefined, error: t('sidebarRight.tab.missingTarget') }
+      : readTeam
   const employee = route.get('employee')
   const [editingTeam, editTeam] = useState<string>()
   const displayedTeam = team.data && {

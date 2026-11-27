@@ -16,6 +16,7 @@ import { StatusLabel } from '../StatusLabel.tsx'
 import { writeClipboard } from '../conversation/primitives/clipboard.ts'
 import { EmployeeChatButton } from '../conversation/EmployeeChatButton.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
+import { useBusinessNavigate } from '../business/route.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { RoleProfileDrawer } from './RoleProfileDrawer.tsx'
 import { EmployeeProfileEditor } from './EmployeeProfileEditor.tsx'
@@ -44,6 +45,7 @@ export function EmployeeProfilePanel({
   const team = context.team.id,
     teamName = context.team.name,
     employee = context.person.id
+  const navigateBusiness = useBusinessNavigate()
   const tabs = ['work', 'collaboration', 'capabilities'] as const
   type Tab = (typeof tabs)[number]
   const [chatTab, setChatTab] = useState<Tab>('work')
@@ -145,7 +147,7 @@ export function EmployeeProfilePanel({
                       <button
                         type="button"
                         onClick={() => {
-                          location.hash = 'business?' + new URLSearchParams({ team })
+                          navigateBusiness(new URLSearchParams(), { team })
                         }}
                       >
                         {teamName}

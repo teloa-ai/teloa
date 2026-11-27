@@ -379,6 +379,25 @@ test(
         .getByRole('tabpanel', { name: '能力' })
         .getByText('核对甲队的每日读数', { exact: true })
         .waitFor()
+      const sourceTeam = inspector.getByRole('button', { name: a.team.name, exact: true })
+      await sourceTeam.click()
+      const business = page.locator('[data-conversation-business-tab="' + a.team.id + '"]')
+      await business.getByRole('heading', { name: a.team.name, exact: true }).waitFor()
+      assert.equal(page.url(), sourceConversation)
+      await page
+        .getByRole('tab', { name: a.team.name, exact: true })
+        .locator('..')
+        .getByRole('button', { name: '关闭 ' + a.team.name })
+        .press('Enter')
+      await business.waitFor({ state: 'detached' })
+      assert.equal(
+        await inspector.getByRole('tab', { name: '能力' }).getAttribute('aria-selected'),
+        'true',
+      )
+      assert.equal(
+        await sourceTeam.evaluate((button) => button === button.ownerDocument.activeElement),
+        true,
+      )
       assert.equal(page.url(), sourceConversation)
       await page.getByRole('button', { name: '关闭 值班资料复核员', exact: true }).press('Enter')
       await inspector.waitFor({ state: 'detached' })

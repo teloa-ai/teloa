@@ -20,3 +20,11 @@
 Firefox 在平台返回记录标题前按下「在新会话处理」，收到标题后再松开。在 1366 像素宽的页面上，按钮向下移动约 28 像素，松开时指针落在面板上，平台没有收到新建请求。现在，读取期间显示「正在读取记录…」，读取结束后才能选择另开对话。取消仍可立即使用。平台在新建时再次核对记录的读权。[工作台准备面板](../../../../packages/teloa/workbench/src/client/conversation/references/RecordPreparation.tsx)
 
 验收时暂扣首次读取，核对原草稿和读取提示，再放行真实记录。点击后，浏览器按平台新建回执中的对话编号打开，并保留团队、类型、记录、版本及来源事实。工作台生产构建、类型检查通过。记录对话用例 2/2 通过，耗时 20 秒。记录关联和本地记录的相邻回归 6/6 通过，耗时 49 秒。[新建回执与原稿](../../../../tests/community/record-conversations.test.mjs) · [固定版本的关联](../../../../tests/community/record-reference-fields.test.mjs) · [本地记录](../../../../tests/community/local-business-records.test.mjs)
+
+## 从消息在原对话核对业务记录
+
+基准 `61192a3b` 的 `WorkbenchFrame` 在对话右侧打开业务对象。「返回业务」留在该页签。迁移时在 `c48b7e99` 复现了点击消息引用后整页离开对话的问题。新版从消息引用进入固定版本，从员工档案或对话上的团队名进入该团队的业务页。页签内沿用独立业务页的台账、看板和来源配置。[团队业务页](../../../../packages/teloa/workbench/src/client/business/BusinessPage.tsx) · [两种打开方式](../../../../packages/teloa/workbench/src/client/business/route.ts)
+
+Firefox 用同一团队里两条真实创建的合成设备记录核对。把另一台设备的版本响应交给原链接时，页面提示重试。收到选定版本后显示原名称，返回台账、按键关闭页签后，焦点回到消息引用。即使团队 Node 已下线，本人仍可从员工档案进团队并返回原先打开的「能力」页。桌面和窄屏均核对了返回后的键盘焦点与对话地址。[消息中的固定版本](../../../../tests/community/record-conversations.test.mjs) · [员工档案中的团队入口](../../../../tests/community/employee-profiles.test.mjs)
+
+在 390 像素宽的真页面取样时，聊天输入框盖住了记录下半部。修正后，右栏独占聊天区域，在页签下部点击也由记录接收。关闭后原输入框和引用重新可用。测试另把第二台设备的真实证据清单交给第一条记录，页面提示重试，取得本版清单后才显示记录。记录对话两项通过，用时 29.4 秒。工作文件与员工档案四项通过，用时 83.2 秒。此前的六份看板、任务、员工和台账相邻测试共 11 项通过。各组跳过和取消均为零。[修正后的手机视图](skeleton-screens/current-chat-business-record-narrow.png) · [记录页的范围核对](../../../../packages/teloa/workbench/src/client/business/BusinessLedger.tsx)

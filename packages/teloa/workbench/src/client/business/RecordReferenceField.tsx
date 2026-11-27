@@ -12,7 +12,7 @@ import {
 import { useI18n } from '../i18n/provider.tsx'
 import { useSurfacePress } from '../use-surface-press.ts'
 import { scopePath, useBusinessRead } from './read.tsx'
-import { businessLink } from './route.ts'
+import { businessLink, useBusinessFollow } from './route.ts'
 import css from './BusinessRecordPage.module.css'
 
 type Type = Extract<TeamResource, { kind: 'record-type' }>
@@ -57,6 +57,7 @@ export function RecordReferenceLinks({
   revision: number
 }) {
   const { t } = useI18n()
+  const follow = useBusinessFollow()
   const ids = selectedIds(value),
     [retry, refresh] = useState(0)
   const press = useSurfacePress(JSON.stringify([location.hash, team, employee, type, ids]))
@@ -86,7 +87,7 @@ export function RecordReferenceLinks({
                 if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
                 const hash = event.currentTarget.hash
                 press.begin(event, () => {
-                  location.hash = hash
+                  follow(hash)
                 })
               }}
               href={businessLink(new URLSearchParams(), {

@@ -13,7 +13,7 @@ import { TeamRequestError, teamRequest } from '../teams-client.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
 import { useDirectoryPages } from '../work/directory-data.ts'
 import { directoryLink } from '../work/directory-route.ts'
-import { businessLink } from './route.ts'
+import { businessLink, useBusinessFollow } from './route.ts'
 import { RequestStatus, useBusinessRead } from './read.tsx'
 import css from './BusinessRecordPage.module.css'
 
@@ -34,6 +34,7 @@ export function RecordChangeList({
     [history, setHistory] = useState(false),
     [manual, refresh] = useState(0)
   const historyPress = useMousePress()
+  const follow = useBusinessFollow()
   const contextual = !!task || !!fact
   const params = new URLSearchParams({ history: contextual ? 'all' : history ? 'yes' : 'pending' })
   if (task) params.set('task', task)
@@ -80,7 +81,7 @@ export function RecordChangeList({
             type="button"
             key={row.id}
             onClick={() => {
-              location.hash = changeLink(team, row.id)
+              follow(changeLink(team, row.id))
             }}
           >
             <strong>{row.title}</strong>

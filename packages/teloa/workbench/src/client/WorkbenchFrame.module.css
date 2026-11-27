@@ -693,6 +693,9 @@
   .directoryOpen .columns > .main {
     visibility: hidden;
   }
+  .columns:has(> [data-environment-files]) > .main {
+    display: none;
+  }
   .button {
     min-height: 40px;
   }

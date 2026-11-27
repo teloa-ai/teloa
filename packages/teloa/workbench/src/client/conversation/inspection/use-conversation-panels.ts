@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import type { TaskTabTarget } from './use-task-inspection.ts'
 
-type WorkTab = 'files' | 'overview' | 'task' | 'employee'
+type WorkTab = 'files' | 'overview' | 'task' | 'employee' | 'business'
+export type BusinessTabTarget = { team: string; location: string }
 interface ConversationPanels {
   conversation: string
   selected: WorkTab
+  previous: WorkTab[]
   overview?: boolean
   task?: TaskTabTarget
-  employee?: { id: string; back: Exclude<WorkTab, 'employee'> | 'closed' }
+  employee?: string
+  business?: BusinessTabTarget
 }
 
 export function useConversationPanels(
@@ -30,55 +33,71 @@ export function useConversationPanels(
       document.querySelector<HTMLButtonElement>('[data-environment-panel-toggle]')?.focus()
     }
   }, [room, current?.selected, close])
+  function select(
+    selected: WorkTab,
+    patch?: Pick<ConversationPanels, 'employee' | 'task' | 'business' | 'overview'>,
+  ) {
+    if (!conversation) return
+    const previous = current
+      ? [current.selected, ...current.previous]
+      : visible
+        ? ['files' as const]
+        : []
+    setSaved({
+      ...current,
+      ...patch,
+      conversation,
+      selected,
+      previous: previous.filter((tab) => tab !== selected),
+    })
+  }
+  function closeTab(tab: 'task' | 'employee' | 'business') {
+    if (!current) return
+    const next = { ...current, previous: current.previous.filter((prior) => prior !== tab) }
+    delete next[tab]
+    if (next.selected === tab) {
+      const back = next.previous.find((prior) => room || (prior !== 'task' && prior !== 'overview'))
+      if (!back) {
+        setSaved(null)
+        return close()
+      }
+      next.selected = back
+      next.previous = next.previous.filter((prior) => prior !== back)
+    }
+    setSaved(next)
+  }
   return {
     current,
     leavingObject,
     showFiles() {
-      if (current && current.selected !== 'files') setSaved({ ...current, selected: 'files' })
+      if (current && current.selected !== 'files') select('files')
     },
     showOverview() {
       if (!conversation || !room) return
-      setSaved({ ...current, conversation, selected: 'overview', overview: true })
+      select('overview', { overview: true })
       open()
     },
     showTask({ id, teamId }: TaskTabTarget) {
-      if (conversation && room)
-        setSaved({
-          ...current,
-          conversation,
-          selected: 'task',
-          task: { id, teamId },
-          overview: true,
-        })
+      if (room) select('task', { task: { id, teamId }, overview: true })
     },
     closeTask() {
-      if (!current) return
-      const other = { ...current }
-      delete other.task
-      if (other.selected === 'task') other.selected = 'overview'
-      setSaved(other)
+      closeTab('task')
     },
     showEmployee(id: string) {
-      if (!conversation || current?.selected === 'employee') return
-      setSaved({
-        ...current,
-        conversation,
-        selected: 'employee',
-        employee: { id, back: visible ? (current?.selected ?? 'files') : 'closed' },
-      })
+      if (!conversation) return
+      select('employee', { employee: id })
       open()
     },
     closeEmployee() {
-      if (!current?.employee) return
-      const { employee, ...other } = current
-      if (current.selected !== 'employee') return setSaved(other)
-      const previous = employee.back
-      if (previous === 'closed' || (!room && previous !== 'files')) {
-        setSaved(null)
-        close()
-      } else {
-        setSaved({ ...other, selected: previous === 'task' && !other.task ? 'overview' : previous })
-      }
+      closeTab('employee')
+    },
+    showBusiness(target: BusinessTabTarget) {
+      if (!conversation) return
+      select('business', { business: target })
+      open()
+    },
+    closeBusiness() {
+      closeTab('business')
     },
   }
 }

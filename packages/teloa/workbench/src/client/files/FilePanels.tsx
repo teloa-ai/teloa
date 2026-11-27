@@ -15,7 +15,11 @@ import { TerminalTitle } from '../terminals/TerminalTitle.tsx'
 import { useBusinessRead } from '../business/read.tsx'
 import type { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
 import { teamRequest } from '../teams-client.ts'
-import { SidebarRightTabTitle } from '../conversation/inspection/SidebarRightTabTitle.tsx'
+import { ConversationObjectTab } from './ConversationObjectTab.tsx'
+import { SidebarRightTabBody } from '../conversation/inspection/SidebarRightTabBody.tsx'
+import type { BusinessTabTarget } from '../conversation/inspection/use-conversation-panels.ts'
+import { BusinessNavigationContext } from '../business/route.ts'
+import type { DirectoryOwner } from '../work/directory-data.ts'
 import {
   useTaskInspection,
   type TaskTabTarget,
@@ -23,6 +27,7 @@ import {
 const ConversationOverview = lazy(() => import('../conversation/overview/ConversationOverview.tsx'))
 const TaskInspection = lazy(() => import('../conversation/inspection/TaskInspection.tsx'))
 const EmployeeInspection = lazy(() => import('../conversation/inspection/EmployeeInspection.tsx'))
+const BusinessPage = lazy(() => import('../business/BusinessPage.tsx'))
 const TerminalBody = lazy(() => import('../terminals/TerminalBody.tsx'))
 
 function fileKey(tab: Pick<FileTab, 'environment' | 'path'>) {
@@ -47,7 +52,12 @@ export default function FilePanels({
   employeeActive,
   showEmployee,
   closeEmployee,
-  session,
+  owner,
+  onSessionRefresh,
+  businessTab,
+  businessActive,
+  showBusiness,
+  closeBusiness,
   showOverview,
   showFiles,
   workRevision,
@@ -65,7 +75,12 @@ export default function FilePanels({
   employeeActive: boolean
   showEmployee: (id: string) => void
   closeEmployee: () => void
-  session: string
+  owner: DirectoryOwner
+  onSessionRefresh: () => void
+  businessTab: BusinessTabTarget | undefined
+  businessActive: boolean
+  showBusiness: (href: string) => void
+  closeBusiness: () => void
   showOverview: () => void
   showFiles: () => void
   workRevision: number
@@ -88,7 +103,10 @@ export default function FilePanels({
     },
     [activeKey],
   )
-  const readingWork = overviewActive || taskActive || employeeActive
+  const readingWork = overviewActive || taskActive || employeeActive || businessActive
+  const businessTitle =
+    businessTab && place.teams.find((team) => team.id === businessTab.team)?.name
+  const session = owner.sessionId
   const task = useTaskInspection(conversation, taskTab, workRevision)
   const tabList = useRef<HTMLDivElement>(null)
   const taskTrigger = useRef<HTMLButtonElement | null>(null)
@@ -279,55 +297,34 @@ export default function FilePanels({
             </button>
           )}
           {taskTab && (
-            <span className={css.tab}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={taskActive}
-                tabIndex={taskActive ? 0 : -1}
-                onClick={() => showTask(taskTab)}
-              >
-                <SidebarRightTabTitle
-                  initialTitle={t('sidebarRight.tab.task')}
-                  title={task.view?.task.title}
-                />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  focusAfterChange.current = 'return'
-                  closeTask()
-                }}
-                aria-label={t('workingFile.closeTab', {
-                  name: task.view?.task.title ?? t('sidebarRight.tab.task'),
-                })}
-              >
-                <X size={12} />
-              </button>
-            </span>
+            <ConversationObjectTab
+              initialTitle={t('sidebarRight.tab.task')}
+              title={task.view?.task.title}
+              active={taskActive}
+              open={() => showTask(taskTab)}
+              close={() => {
+                focusAfterChange.current = 'return'
+                closeTask()
+              }}
+            />
           )}
           {employeeTab && (
-            <span className={css.tab}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={employeeActive}
-                tabIndex={employeeActive ? 0 : -1}
-                onClick={() => showEmployee(employeeTab.id)}
-              >
-                <SidebarRightTabTitle
-                  initialTitle={t('sidebarRight.tab.role')}
-                  title={employeeTab.name}
-                />
-              </button>
-              <button
-                type="button"
-                aria-label={t('workingFile.closeTab', { name: employeeTab.name })}
-                onClick={closeEmployee}
-              >
-                <X size={12} />
-              </button>
-            </span>
+            <ConversationObjectTab
+              initialTitle={t('sidebarRight.tab.role')}
+              title={employeeTab.name}
+              active={employeeActive}
+              open={() => showEmployee(employeeTab.id)}
+              close={closeEmployee}
+            />
+          )}
+          {businessTab && (
+            <ConversationObjectTab
+              initialTitle={t('sidebarRight.tab.business')}
+              title={businessTitle}
+              active={businessActive}
+              open={() => showBusiness(businessTab.location)}
+              close={closeBusiness}
+            />
           )}
           {tabs.map((tab) => (
             <span key={fileKey(tab)} className={css.tab}>
@@ -422,10 +419,11 @@ export default function FilePanels({
           </Suspense>
         </div>
       )}
-      {employeeActive && employeeTab && (
+      {employeeTab && (
         <div
           role="tabpanel"
           className={css.body}
+          hidden={!employeeActive}
           aria-label={employeeTab.name}
           data-conversation-employee-tab={employeeTab.id}
         >
@@ -437,6 +435,28 @@ export default function FilePanels({
               revision={workRevision}
             />
           </Suspense>
+        </div>
+      )}
+      {businessActive && businessTab && (
+        <div
+          role="tabpanel"
+          className={css.body}
+          aria-label={businessTitle ?? t('sidebarRight.tab.business')}
+          data-conversation-business-tab={businessTab.team}
+        >
+          <SidebarRightTabBody
+            target={businessTab.team}
+            hasEvidence={false}
+            render={() => (
+              <BusinessNavigationContext.Provider
+                value={{ location: businessTab.location, follow: showBusiness }}
+              >
+                <Suspense fallback={null}>
+                  <BusinessPage owner={owner} onSessionRefresh={onSessionRefresh} />
+                </Suspense>
+              </BusinessNavigationContext.Provider>
+            )}
+          />
         </div>
       )}
       {renderFiles && (

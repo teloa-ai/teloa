@@ -10,6 +10,8 @@ import type { DeploymentSession } from '@teloa/protocol'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import { EmployeeConversationHeader } from '../EmployeeConversationHeader.tsx'
 import { useConversationPanels } from './inspection/use-conversation-panels.ts'
+import { BusinessNavigationContext, businessLink } from '../business/route.ts'
+import { ChevronRight } from 'lucide-react'
 import { directoryVisit } from './directory/type-navigation.ts'
 import { ConversationDirectory } from './directory/ConversationDirectory.tsx'
 import { OverviewEntry, useOverviewRoom } from './overview/OverviewEntry.tsx'
@@ -100,8 +102,46 @@ export default function SignedInConversation({
     chat.workRevision,
   )
   const actor = chat.place.data?.employee
-  const employeeTab = actor && workPanel?.employee?.id === actor.id ? actor : undefined
+  const employeeTab = actor && workPanel?.employee === actor.id ? actor : undefined
   const employeeActive = !!employeeTab && workPanel?.selected === 'employee'
+  const businessActive = workPanel?.selected === 'business'
+  const businessOpener = useRef<HTMLElement | null>(null)
+  const returnToBusiness = useRef(false)
+  const visibleTarget = {
+    conversation: home ? undefined : chat.id,
+    business: businessActive ? workPanel.business?.location : undefined,
+  }
+  const displayedTarget = useRef(visibleTarget)
+  displayedTarget.current = visibleTarget
+  const sourceTeam = actor && chat.place.data?.teams.find((team) => team.id === actor.teamId)
+  function openBusiness(href: string, trigger?: HTMLElement) {
+    if (
+      !chat.id ||
+      chat.id !== displayedTarget.current.conversation ||
+      (businessActive && displayedTarget.current.business !== visibleTarget.business)
+    )
+      return
+    const team = new URLSearchParams(href.replace(/^#business\?/, '')).get('team')
+    if (!team) {
+      location.hash = href
+      return
+    }
+    if (!businessActive)
+      businessOpener.current =
+        trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+    panels.showBusiness({ team, location: href })
+  }
+  function closeBusiness() {
+    returnToBusiness.current = businessActive
+    panels.closeBusiness()
+  }
+  useLayoutEffect(() => {
+    if (returnToBusiness.current && !businessActive) {
+      returnToBusiness.current = false
+      if (businessOpener.current?.isConnected) businessOpener.current.focus()
+      else employeeTrigger.current?.focus()
+    }
+  }, [businessActive])
   function closeEmployee() {
     returnToEmployee.current = employeeActive
     panels.closeEmployee()
@@ -154,7 +194,7 @@ export default function SignedInConversation({
     if (location.hash !== '#' + target) location.hash = target.toString()
     else if (message) locationChanged()
   }
-  return (
+  const main = (
     <SideConversations
       key={owner.sessionId + ':' + chat.generation}
       session={owner.sessionId}
@@ -166,7 +206,37 @@ export default function SignedInConversation({
           .join(',') ?? ''
       }
     >
-      <div className={css.columns} ref={columns} data-authenticated-conversation>
+      <div
+        className={css.columns}
+        ref={columns}
+        data-authenticated-conversation
+        onClick={(event) => {
+          if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return
+          const link =
+            event.target instanceof Element
+              ? event.target.closest<HTMLAnchorElement>('a[href^="#business?"]')
+              : null
+          if (!link || link.hasAttribute('download') || (link.target && link.target !== '_self'))
+            return
+          if (
+            !link.matches('[data-record-reference]') &&
+            !link.closest(
+              '[data-conversation-business-tab],[data-conversation-employee-tab],[data-conversation-task-tab]',
+            )
+          )
+            return
+          event.preventDefault()
+          openBusiness(link.hash, link)
+        }}
+      >
         {!home &&
           headerTitle &&
           createPortal(
@@ -268,6 +338,23 @@ export default function SignedInConversation({
           </aside>
         )}
         <div className={css.main} data-conversation-main>
+          {!home && sourceTeam && (
+            <div className={css.objectContext}>
+              <button
+                type="button"
+                className={css.contextSource}
+                title={t('frame.context.sourceAria')}
+                onClick={(event) =>
+                  openBusiness(
+                    businessLink(new URLSearchParams(), { team: sourceTeam.id }),
+                    event.currentTarget,
+                  )
+                }
+              >
+                {sourceTeam.name} <ChevronRight size={12} aria-hidden />
+              </button>
+            </div>
+          )}
           <div className={css.nativeConversation}>
             <ConversationPane
               chat={chat}
@@ -317,11 +404,17 @@ export default function SignedInConversation({
               employeeActive={employeeActive}
               showEmployee={panels.showEmployee}
               closeEmployee={closeEmployee}
-              session={owner.sessionId}
+              owner={owner}
+              onSessionRefresh={onSessionLost}
+              businessTab={workPanel?.business}
+              businessActive={businessActive}
+              showBusiness={openBusiness}
+              closeBusiness={closeBusiness}
               showFiles={chooseFiles}
               workRevision={chat.workRevision + chat.fileRevision}
               close={() => {
                 returnToEmployee.current = employeeActive
+                returnToBusiness.current = businessActive
                 closeFiles()
               }}
             />
@@ -330,5 +423,10 @@ export default function SignedInConversation({
       </div>
       {feedback.dialog}
     </SideConversations>
+  )
+  return (
+    <BusinessNavigationContext.Provider value={{ follow: openBusiness }}>
+      {main}
+    </BusinessNavigationContext.Provider>
   )
 }
