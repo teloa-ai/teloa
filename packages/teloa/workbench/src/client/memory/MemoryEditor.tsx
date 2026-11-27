@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import type { FixedMaterialRef, MemoryScope, MemorySource, MemoryVersion } from '@teloa/protocol'
-import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useBusinessRead, scopePath } from '../business/read.tsx'
 import type { useWorkbenchWrite } from '../use-workbench-write.ts'
@@ -173,251 +172,242 @@ export function MemoryEditor({
     if (saved) finish()
   }
   return (
-    <ContextDrawer
-      title={t(entry ? 'memory.correct' : 'memory.add')}
-      close={close}
-      canClose={!write.busy && !privateChanges?.busy}
-      padded
-    >
-      <form className={css.form} onSubmit={(e) => void save(e)}>
-        <label>
-          {t('roleMemory.edit.title')}
-          <input
-            aria-label={t('roleMemory.edit.title')}
-            maxLength={240}
-            required
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value)
-              remember({ title: e.target.value })
-            }}
-          />
-        </label>
-        <label>
-          {t('roleMemory.edit.body')}
-          <textarea
-            aria-label={t('roleMemory.edit.body')}
-            rows={8}
-            maxLength={8192}
-            required
-            value={body}
-            onChange={(e) => {
-              setBody(e.target.value)
-              remember({ body: e.target.value })
-            }}
-          />
-        </label>
-        {!entry && (readers.length > 0 || scope.kind === 'private') && (
-          <>
-            <label>
-              {t('memory.basis')}
-              <select
-                aria-label={t('memory.basis')}
-                value={kind}
-                onChange={(e) => {
-                  if (privateChanges)
-                    remember({
-                      kind: e.target.value === 'message' ? 'message' : 'owner',
-                      source: null,
-                      before: null,
-                    })
-                  setKind(
-                    e.target.value === 'message'
-                      ? 'message'
-                      : e.target.value === 'material'
-                        ? 'material'
-                        : 'owner',
-                  )
-                  setSelectedSource(null)
-                  setPages([null])
-                }}
-              >
-                <option value="owner">{t('memory.ownerSource')}</option>
-                {readers.length > 0 && <option value="material">{t('material.version')}</option>}
-                {scope.kind === 'private' && (
-                  <option value="message">{t('memory.messageSource')}</option>
-                )}
-              </select>
-            </label>
-            {kind === 'message' && (
-              <>
-                <label>
-                  {t('memory.messageSource')}
-                  <select
-                    aria-label={t('memory.messageSource')}
-                    value={source?.kind === 'message' ? source.messageId : ''}
-                    onChange={(e) => {
-                      const message = messages.data?.items.find(
-                        (m) => m.messageId === e.target.value,
-                      )
-                      const selected = message
-                        ? {
-                            kind: 'message' as const,
-                            messageId: message.messageId,
-                            conversationId: message.conversationId,
-                          }
-                        : null
-                      setSelectedSource(selected)
-                      remember({ source: selected })
-                    }}
-                  >
-                    <option value="">—</option>
-                    {messages.data?.items.map((m) => (
-                      <option key={m.messageId} value={m.messageId}>
-                        {m.preview}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {pages.length > 1 && (
-                  <button type="button" onClick={() => turnPage()}>
-                    {t('library.back')}
-                  </button>
-                )}
-                {messages.data?.next && (
-                  <button type="button" onClick={() => turnPage(messages.data?.next)}>
-                    {t('plan.directory.more')}
-                  </button>
-                )}
-              </>
-            )}
-            {kind === 'material' && (
-              <>
-                {readers.length > 1 && (
-                  <label>
-                    {t('memory.sourceEmployee')}
-                    <select
-                      aria-label={t('memory.sourceEmployee')}
-                      value={readerId}
-                      onChange={(e) => {
-                        setReaderId(e.target.value)
-                        setSelectedSource(null)
-                        setPages([null])
-                      }}
-                    >
-                      {readers.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {scope.kind === 'project' && (
-                  <label>
-                    {t('memory.materialScope')}
-                    <select
-                      value={materialScope}
-                      onChange={(event) => {
-                        setMaterialScope(event.target.value === 'team' ? 'team' : 'project')
-                        setSelectedSource(null)
-                        setPages([null])
-                      }}
-                    >
-                      <option value="project">{t('memory.projectMaterials')}</option>
-                      <option value="team">{t('memory.teamMaterials')}</option>
-                    </select>
-                  </label>
-                )}
-                <label>
-                  {t('material.selectReference')}
-                  <select
-                    aria-label={t('material.selectReference')}
-                    value={source?.kind === 'material' ? materialKey(source) : ''}
-                    onChange={(e) => {
-                      const material = choices.data?.items.find(
-                        (m) => materialKey(m) === e.target.value,
-                      )
-                      setSelectedSource(
-                        material
-                          ? {
-                              kind: 'material',
-                              documentId: material.documentId,
-                              version: material.version,
-                              digest: material.digest,
-                            }
-                          : null,
-                      )
-                    }}
-                  >
-                    <option value="">—</option>
-                    {choices.data?.items.map((m) => (
-                      <option key={materialKey(m)} value={materialKey(m)}>
-                        {m.title} · v{m.version} · {m.digest.slice(0, 8)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {choices.error && (
-                  <p role="alert">
-                    {t('business.records.readError')} · {choices.error}
-                  </p>
-                )}
-                {pages.length > 1 && (
-                  <button type="button" onClick={() => turnPage()}>
-                    {t('library.back')}
-                  </button>
-                )}
-                {choices.data?.next && (
-                  <button type="button" onClick={() => turnPage(choices.data?.next)}>
-                    {t('plan.directory.more')}
-                  </button>
-                )}
-              </>
-            )}
-          </>
-        )}
-        {write.error && <p role="alert">{write.error}</p>}
-        {privateChanges?.error && <p role="alert">{privateChanges.error}</p>}
-        {entry && entry.version !== base && (
-          <section role="alert">
-            <h3>
-              {entry.title} · v{entry.version}
-            </h3>
-            <pre>{entry.body}</pre>
-            <button
-              type="button"
-              onClick={() => {
-                setBase(entry.version)
-                remember({ base: entry.version })
+    <form className={css.form} onSubmit={(e) => void save(e)}>
+      <label>
+        {t('roleMemory.edit.title')}
+        <input
+          aria-label={t('roleMemory.edit.title')}
+          maxLength={240}
+          required
+          value={title}
+          onChange={(e) => {
+            setTitle(e.target.value)
+            remember({ title: e.target.value })
+          }}
+        />
+      </label>
+      <label>
+        {t('roleMemory.edit.body')}
+        <textarea
+          aria-label={t('roleMemory.edit.body')}
+          rows={8}
+          maxLength={8192}
+          required
+          value={body}
+          onChange={(e) => {
+            setBody(e.target.value)
+            remember({ body: e.target.value })
+          }}
+        />
+      </label>
+      {!entry && (readers.length > 0 || scope.kind === 'private') && (
+        <>
+          <label>
+            {t('memory.basis')}
+            <select
+              aria-label={t('memory.basis')}
+              value={kind}
+              onChange={(e) => {
+                if (privateChanges)
+                  remember({
+                    kind: e.target.value === 'message' ? 'message' : 'owner',
+                    source: null,
+                    before: null,
+                  })
+                setKind(
+                  e.target.value === 'message'
+                    ? 'message'
+                    : e.target.value === 'material'
+                      ? 'material'
+                      : 'owner',
+                )
+                setSelectedSource(null)
+                setPages([null])
               }}
             >
-              {t('material.useLatest')}
-            </button>
-          </section>
-        )}
-        <footer className={css.buttons}>
+              <option value="owner">{t('memory.ownerSource')}</option>
+              {readers.length > 0 && <option value="material">{t('material.version')}</option>}
+              {scope.kind === 'private' && (
+                <option value="message">{t('memory.messageSource')}</option>
+              )}
+            </select>
+          </label>
+          {kind === 'message' && (
+            <>
+              <label>
+                {t('memory.messageSource')}
+                <select
+                  aria-label={t('memory.messageSource')}
+                  value={source?.kind === 'message' ? source.messageId : ''}
+                  onChange={(e) => {
+                    const message = messages.data?.items.find((m) => m.messageId === e.target.value)
+                    const selected = message
+                      ? {
+                          kind: 'message' as const,
+                          messageId: message.messageId,
+                          conversationId: message.conversationId,
+                        }
+                      : null
+                    setSelectedSource(selected)
+                    remember({ source: selected })
+                  }}
+                >
+                  <option value="">—</option>
+                  {messages.data?.items.map((m) => (
+                    <option key={m.messageId} value={m.messageId}>
+                      {m.preview}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {pages.length > 1 && (
+                <button type="button" onClick={() => turnPage()}>
+                  {t('library.back')}
+                </button>
+              )}
+              {messages.data?.next && (
+                <button type="button" onClick={() => turnPage(messages.data?.next)}>
+                  {t('plan.directory.more')}
+                </button>
+              )}
+            </>
+          )}
+          {kind === 'material' && (
+            <>
+              {readers.length > 1 && (
+                <label>
+                  {t('memory.sourceEmployee')}
+                  <select
+                    aria-label={t('memory.sourceEmployee')}
+                    value={readerId}
+                    onChange={(e) => {
+                      setReaderId(e.target.value)
+                      setSelectedSource(null)
+                      setPages([null])
+                    }}
+                  >
+                    {readers.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {scope.kind === 'project' && (
+                <label>
+                  {t('memory.materialScope')}
+                  <select
+                    value={materialScope}
+                    onChange={(event) => {
+                      setMaterialScope(event.target.value === 'team' ? 'team' : 'project')
+                      setSelectedSource(null)
+                      setPages([null])
+                    }}
+                  >
+                    <option value="project">{t('memory.projectMaterials')}</option>
+                    <option value="team">{t('memory.teamMaterials')}</option>
+                  </select>
+                </label>
+              )}
+              <label>
+                {t('material.selectReference')}
+                <select
+                  aria-label={t('material.selectReference')}
+                  value={source?.kind === 'material' ? materialKey(source) : ''}
+                  onChange={(e) => {
+                    const material = choices.data?.items.find(
+                      (m) => materialKey(m) === e.target.value,
+                    )
+                    setSelectedSource(
+                      material
+                        ? {
+                            kind: 'material',
+                            documentId: material.documentId,
+                            version: material.version,
+                            digest: material.digest,
+                          }
+                        : null,
+                    )
+                  }}
+                >
+                  <option value="">—</option>
+                  {choices.data?.items.map((m) => (
+                    <option key={materialKey(m)} value={materialKey(m)}>
+                      {m.title} · v{m.version} · {m.digest.slice(0, 8)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {choices.error && (
+                <p role="alert">
+                  {t('business.records.readError')} · {choices.error}
+                </p>
+              )}
+              {pages.length > 1 && (
+                <button type="button" onClick={() => turnPage()}>
+                  {t('library.back')}
+                </button>
+              )}
+              {choices.data?.next && (
+                <button type="button" onClick={() => turnPage(choices.data?.next)}>
+                  {t('plan.directory.more')}
+                </button>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {write.error && <p role="alert">{write.error}</p>}
+      {privateChanges?.error && <p role="alert">{privateChanges.error}</p>}
+      {entry && entry.version !== base && (
+        <section role="alert">
+          <h3>
+            {entry.title} · v{entry.version}
+          </h3>
+          <pre>{entry.body}</pre>
           <button
             type="button"
-            disabled={write.busy || privateChanges?.busy}
             onClick={() => {
-              if (privateChanges && !privateChanges.rememberDraft(null, persisted.current)) return
-              draft.current = null
-              close()
+              setBase(entry.version)
+              remember({ base: entry.version })
             }}
           >
-            {t('market.common.cancel')}
+            {t('material.useLatest')}
           </button>
-          {!entry && kind !== 'owner' && (
-            <button type="button" disabled={!source || write.busy} onClick={() => void extract()}>
-              {t('workspaceModel.extract')}
-            </button>
-          )}
-          <button
-            type="submit"
-            disabled={
-              write.busy ||
-              !!privateChanges?.blocked ||
-              (entry !== null && entry.version !== base) ||
-              !title.trim() ||
-              !body.trim() ||
-              !source
-            }
-          >
-            {t('roleMemory.edit.save')}
+        </section>
+      )}
+      <footer className={css.buttons}>
+        <button
+          type="button"
+          disabled={write.busy || privateChanges?.busy}
+          onClick={() => {
+            if (privateChanges && !privateChanges.rememberDraft(null, persisted.current)) return
+            draft.current = null
+            close()
+          }}
+        >
+          {t('market.common.cancel')}
+        </button>
+        {!entry && kind !== 'owner' && (
+          <button type="button" disabled={!source || write.busy} onClick={() => void extract()}>
+            {t('workspaceModel.extract')}
           </button>
-        </footer>
-      </form>
-    </ContextDrawer>
+        )}
+        <button
+          type="submit"
+          disabled={
+            write.busy ||
+            !!privateChanges?.blocked ||
+            (entry !== null && entry.version !== base) ||
+            !title.trim() ||
+            !body.trim() ||
+            !source
+          }
+        >
+          {t('roleMemory.edit.save')}
+        </button>
+      </footer>
+    </form>
   )
 }

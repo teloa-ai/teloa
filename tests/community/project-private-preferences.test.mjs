@@ -226,8 +226,35 @@ test(
     await add.getByRole('combobox', { name: '来源消息' }).selectOption(source.id)
     await content.fill('先读摘要，再看计划和来源。')
     const writesBefore = writes.length
-    await page.keyboard.press('Escape')
-    await button(preferences, '继续编辑草稿').waitFor()
+    async function whileReading(url, inspect) {
+      const checking = Promise.withResolvers(),
+        release = Promise.withResolvers()
+      await page.route(url, async (route) => {
+        checking.resolve()
+        await release.promise
+        await route.continue().catch(() => {})
+      })
+      try {
+        await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+        await checking.promise
+        await inspect()
+      } finally {
+        release.resolve()
+        await page.unroute(url)
+      }
+    }
+    await whileReading(
+      (url) => url.pathname === privateRoot && url.searchParams.has('q'),
+      async () => {
+        assert.ok(
+          await add.isVisible(),
+          'refreshing the private list must keep the active editor open',
+        )
+        assert.equal(await content.inputValue(), '先读摘要，再看计划和来源。')
+        await page.keyboard.press('Escape')
+        await button(preferences, '继续编辑草稿').waitFor()
+      },
+    )
     await page.reload({ waitUntil: 'domcontentloaded' })
     await openContext(first.id)
     await manage.click()
@@ -250,7 +277,16 @@ test(
     await button(savedArticle, '纠正记忆').click()
     const editBody = edit.getByLabel('记忆正文', { exact: true })
     await editBody.fill('重开时核对新版后保留此句。')
-    await page.keyboard.press('Escape')
+    const entryPath = privateRoot + '/entries/' + savedEntry.id
+    await whileReading(f.base + entryPath, async () => {
+      await editBody.waitFor({ state: 'hidden' })
+      assert.ok(
+        await edit.isVisible(),
+        'the editor must keep its modal while its source is rechecked',
+      )
+      await page.keyboard.press('Escape')
+      await button(preferences, '继续编辑草稿').waitFor()
+    })
     const editPath = privateRoot + '/' + savedEntry.id + '/changes'
     await f.json('POST', editPath, {
       requestId: randomUUID(),
@@ -267,7 +303,6 @@ test(
         evidence: [[{ kind: 'owner' }]],
       })
     assert.ok(!(await f.json('GET', privateRoot)).items.some((row) => row.id === savedEntry.id))
-    const entryPath = privateRoot + '/entries/' + savedEntry.id
     assert.equal((await f.api('GET', entryPath + '?asEmployee=' + employee)).status, 404)
     assert.equal((await fetch(f.base + entryPath)).status, 401)
     await page.reload({ waitUntil: 'domcontentloaded' })

@@ -65,9 +65,8 @@ export function MemoryPanel({
       return next
     })
   }
-  const [editor, setEditor] = useState<string | null>(
-      privateChanges?.blocked ? null : (privateChanges?.draft?.target ?? null),
-    ),
+  const reopenDraft = useRef(privateChanges?.blocked ? null : privateChanges?.draft?.target)
+  const [editor, setEditor] = useState<string | null>(null),
     [inspect, setInspect] = useState<SourceSelection | null>(null),
     [withdraw, setWithdraw] = useState<string | null>(null),
     [share, setShare] = useState<{ id: string; version: number } | null>(null)
@@ -75,6 +74,13 @@ export function MemoryPanel({
     root + '?' + new URLSearchParams({ q, ...(pages.at(-1) ? { after: pages.at(-1)! } : {}) }),
     revision,
   )
+  // Open a recovered editor above its parent only after verifying this owner's list.
+  useEffect(() => {
+    const target = reopenDraft.current
+    if (!target || !list.data) return
+    reopenDraft.current = null
+    if (!privateChanges?.blocked && privateChanges?.draft?.target === target) setEditor(target)
+  }, [list.data, privateChanges?.blocked, privateChanges?.draft?.target])
   // A saved private edit may refer to an entry on a later page. Recheck its current visibility by ID.
   const currentEntry = useBusinessRead<MemoryVersion>(
     privateChanges && editor && editor !== 'new' ? root + '/entries/' + editor : null,
@@ -103,8 +109,13 @@ export function MemoryPanel({
   const draft = useRef<EditDraft | null>(null)
   const press = useSurfacePress(owner.sessionId + ':' + root)
   function addMemory() {
+    reopenDraft.current = null
     draft.current = null
     setEditor('new')
+  }
+  function closeEditor() {
+    reopenDraft.current = null
+    setEditor(null)
   }
   function inspectVersion(id: string, version: number) {
     setInspect({ id, version, source: null })
@@ -160,6 +171,7 @@ export function MemoryPanel({
           <button
             type="button"
             onClick={() => {
+              reopenDraft.current = null
               draft.current = null
               setEditor(privateChanges.draft!.target)
             }}
@@ -173,9 +185,6 @@ export function MemoryPanel({
             {t('roleMemory.edit.discard')}
           </button>
         </div>
-      )}
-      {privateChanges && editor && editor !== 'new' && currentEntry.error && (
-        <RequestStatus error={currentEntry.error} />
       )}
       {share && scope.kind === 'project' && !archived && (
         <ShareMemoryForm
@@ -276,28 +285,41 @@ export function MemoryPanel({
       ) : (
         <RequestStatus error={list.error} />
       )}
-      {!archived && ((editor === 'new' && (!privateChanges || !!list.data)) || editRecord) && (
-        <MemoryEditor
-          onExtraction={(id) => {
-            setEditor(null)
-            setExtraction(id)
-            refresh()
-          }}
-          draft={draft}
-          {...(privateChanges ? { privateChanges } : {})}
+      {!archived && editor && (
+        <ContextDrawer
           key={editor}
-          root={root}
-          write={write}
-          scope={scope}
-          readers={readers}
-          entry={editRecord ?? null}
-          revision={revision}
-          close={() => setEditor(null)}
-          finish={() => {
-            setEditor(null)
-            refresh()
-          }}
-        />
+          title={t(editor === 'new' ? 'memory.add' : 'memory.correct')}
+          close={closeEditor}
+          canClose={!write.busy && !privateChanges?.busy}
+          padded
+        >
+          {(editor === 'new' ? !privateChanges || !list.error : !!editRecord) ? (
+            <MemoryEditor
+              onExtraction={(id) => {
+                setEditor(null)
+                setExtraction(id)
+                refresh()
+              }}
+              draft={draft}
+              {...(privateChanges ? { privateChanges } : {})}
+              root={root}
+              write={write}
+              scope={scope}
+              readers={readers}
+              entry={editRecord ?? null}
+              revision={revision}
+              close={closeEditor}
+              finish={() => {
+                setEditor(null)
+                refresh()
+              }}
+            />
+          ) : (
+            <RequestStatus
+              error={editor === 'new' || !privateChanges ? list.error : currentEntry.error}
+            />
+          )}
+        </ContextDrawer>
       )}
       {inspect && (
         <ContextDrawer title={t('memory.source')} close={() => setInspect(null)} padded>
