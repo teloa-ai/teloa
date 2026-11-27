@@ -127,3 +127,10 @@ Worker 成功重放 5 份 Temporal 历史。源码包、构建产物及工作台
 2026-11-26，在签署提交 `80c1fbcb3c2faee1f3e2df65b1c23339e2833b5a` 的独立检出中，只保留 `packages/teloa/` 下的 9 个新包。离线冻结安装后执行 `pnpm test:community`，426/426 通过，耗时 37 分 5 秒，失败、跳过、取消和待办均为零。结束时再次核对了检出提交及工作树，两者与开跑时一致。[社区回归入口](../../../../tests/community/run-suite.mjs)
 
 随后在同一检出切换到 `855bcd18`，离线安装并执行 `pnpm build:community-native`。通过普通员工任务、平台或 Node 发起连接、原件核验以及工作台许可的 7 项复验，用时 67.2 秒。另验员工授权与撤销 1/1 通过，用时 13.0 秒。两组无跳过、取消或待办，结束时工作树干净。[员工任务](../../../../tests/community/executor/employee-scripts.test.mjs) · [配对连接](../../../../tests/community/executor/paired-skill-authority.test.mjs) · [程序许可](../../../../tests/community/skill-program-permissions.test.mjs) · [员工授权](../../../../tests/community/employee-script-grants.test.mjs)
+
+## 独立检出 `cbc8f989`
+
+2026-11-26，在只检出九个新包的独立目录对签署提交 `cbc8f98952a8b3679b84c048beb47fe283d2e2e6` 运行 `pnpm test:community`。427 项中 425 项通过、2 项失败，用时 40 分 42 秒，取消、跳过和待办均为零。结束时工作树干净。[社区回归入口](../../../../tests/community/run-suite.mjs)
+
+- **第 266 项，私人偏好编辑。** 原页面在刷新读权时卸下了前台表单。暂停读取可复现。修复保留窗口并按读权收起已保存的私人正文，提交 `ed590180` 的四份相关测试 6/6 通过。[复现与核对](../../migrate-workbench-interface/evidence/project-context-memory.md#权限刷新时用-esc-收起偏好编辑器)
+- **第 292 项，草稿版本。** 松开指针后立即读取展开状态时得到收起。单独复验未复现。提交 `1b1e6c6a` 调整浏览器验收的等候条件，草稿相关三份测试 4/4 通过。[版本展开与原文](resource-authoring.md#助手应答到达时打开草稿版本)
