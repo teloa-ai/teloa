@@ -173,6 +173,7 @@ export { credentialInput, credentialRotation } from './teams/definitions.ts'
 export {
   accountDescriptor,
   employeeGrant,
+  type EmployeeApplicationGrant,
   enabledInput,
   type ResourceEnabledInput,
   type AccountDescriptor,

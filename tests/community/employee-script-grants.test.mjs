@@ -11,6 +11,135 @@ import { sampleProgramArchive, sampleProgramManifest } from './skill-program-sam
 import { adoptSkillProgram } from './skill-program-team.mjs'
 
 test(
+  'the employee grant form matches each script dependency to the same application, operation and calling account',
+  { timeout: 120000 },
+  async (t) => {
+    const application = 'test-fixtures/stockroom-reader'
+    const manifest = {
+      ...sampleProgramManifest,
+      scripts: [
+        sampleProgramManifest.scripts[0],
+        {
+          ...sampleProgramManifest.scripts[1],
+          applications: [
+            { application, operation: 'read' },
+            { application, operation: 'adjust' },
+            { application: 'another/stockroom-reader', operation: 'read' },
+          ],
+        },
+      ],
+    }
+    const archive = sampleProgramArchive({ manifest })
+    const f = await protocolFixture(t, { pairAssistant: false })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const installation = await adoptSkillProgram(f, '盘点组', sha256(archive), [
+      {
+        key: 'stockroom-reader',
+        title: '库存应用',
+        definition: {
+          transport: 'http',
+          authentication: 'none',
+          tools: [
+            { key: 'read', title: '读库存', action: 'read' },
+            { key: 'adjust', title: '调整库存', action: 'write' },
+          ],
+        },
+      },
+    ])
+    const root = '/api/teams/' + installation.team
+    const app = (await f.json('GET', root)).resources.find(
+      (r) => r.resource.key === 'stockroom-reader',
+    ).id
+    const [first, second] = installation.employees
+    const grantsPath = (employee) => root + '/employees/' + employee.id + '/grants'
+    const account = await f.json('POST', '/api/accounts', {
+      kind: 'account',
+      teamId: installation.team,
+      name: '盘点读数账号',
+      settings: { principal: 'clerk', secret: { mode: 'none' } },
+    })
+    const saved = await f.json('POST', grantsPath(first), {
+      applicationId: app,
+      tool: 'read',
+      accountId: account.id,
+    })
+    const browser = await firefox.launch()
+    f.closePeers(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    await page.request.post(f.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    assert.equal(
+      (
+        await page.request.put(f.base + installation.artifact, {
+          headers: { 'content-type': 'application/octet-stream' },
+          data: archive,
+        })
+      ).status(),
+      200,
+    )
+    const writes = []
+    page.on('request', (r) => {
+      if (['POST', 'PUT', 'DELETE'].includes(r.method()) && r.url().includes('/grants'))
+        writes.push(r.url())
+    })
+    const open = async (employee) => {
+      await page.goto(
+        f.base +
+          '/#employees?' +
+          new URLSearchParams({
+            team: installation.team,
+            employee: employee.id,
+            skillProgram: installation.resource,
+          }),
+      )
+      await page
+        .getByRole('heading', { name: employee.name + ' · 工具授权', exact: true })
+        .waitFor()
+      const toggle = page.getByText('查看脚本所需的应用授权', { exact: true })
+      await toggle.waitFor()
+      await toggle.press('Enter')
+    }
+    const required = page.getByRole('region', { name: application, exact: true })
+    const read = required.getByText(application + ' · read', { exact: true }).locator('..')
+    const adjust = required.getByText(application + ' · adjust', { exact: true }).locator('..')
+    const recorded = '已为账号「盘点读数账号」登记授权'
+    const missing = '这名员工尚无此操作的授权记录。'
+    await open(first)
+    await read.getByText(recorded, { exact: true }).waitFor()
+    assert.match(await read.innerText(), /stock/)
+    await adjust.getByText(missing, { exact: true }).waitFor()
+    const otherSource = page.getByRole('region', { name: 'another/stockroom-reader', exact: true })
+    await otherSource.getByText('本团队尚未采用此应用', { exact: true }).waitFor()
+    assert.equal(await otherSource.getByRole('button').count(), 0)
+    await required.getByRole('button', { name: '在授权表单中选择「库存应用」' }).press('Enter')
+    const selector = page.getByRole('combobox', { name: '应用', exact: true })
+    assert.equal(await selector.inputValue(), app)
+    assert.ok(await selector.evaluate((e) => e === e.ownerDocument.activeElement))
+    assert.equal(await page.getByRole('combobox', { name: '工具', exact: true }).inputValue(), '')
+    assert.ok(await page.getByRole('button', { name: '授予工具权限' }).isDisabled())
+    const held = f.holdNextResponse('GET', grantsPath(second))
+    try {
+      await open(second)
+      assert.equal(await held.received, 200)
+      assert.equal(await required.getByText(recorded, { exact: true }).count(), 0)
+      assert.equal(await required.getByText(missing, { exact: true }).count(), 0)
+    } finally {
+      held.release()
+    }
+    await read.getByText(missing, { exact: true }).waitFor()
+    assert.equal((await f.json('GET', grantsPath(second))).grants.length, 0)
+    await f.json('DELETE', grantsPath(first) + '/' + saved.id)
+    await open(first)
+    await read.getByText(missing, { exact: true }).waitFor()
+    assert.equal(await required.getByText(recorded, { exact: true }).count(), 0)
+    assert.deepEqual(writes, [])
+    assert.equal((await f.json('GET', installation.path)).permission, null)
+  },
+)
+
+test(
   'employee script grants bind the adopted edition, exact script and person; a lost receipt and later withdrawal can be read without granting again',
   { timeout: 100000 },
   async (t) => {

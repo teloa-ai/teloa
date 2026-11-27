@@ -5,7 +5,7 @@ import {
   type EmployeeScriptGrantReceipt,
   type EmployeeScriptGrantRequest,
   type TeamDetail,
-  type TeamProgramManifest,
+  type TeamProgramInspection,
   type TeamSkillProgram,
 } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -13,15 +13,21 @@ import { useI18n } from '../i18n/provider.tsx'
 import { setWorkbenchHash, useRouteQuery } from '../route-query.ts'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
+import {
+  ScriptApplicationGrants,
+  type ScriptApplicationAccess,
+} from './ScriptApplicationGrants.tsx'
 
 export function EmployeeProgramGrants({
   team,
   employee,
   session,
+  applicationAccess,
 }: {
   team: TeamDetail
   employee: string
   session: string
+  applicationAccess: ScriptApplicationAccess
 }) {
   const { t } = useI18n()
   const route = useRouteQuery('employees')
@@ -59,6 +65,7 @@ export function EmployeeProgramGrants({
           employee={employee}
           resource={selected.id}
           session={session}
+          applicationAccess={applicationAccess}
         />
       )}
     </section>
@@ -69,11 +76,13 @@ function ScriptGrants({
   employee,
   resource,
   session,
+  applicationAccess,
 }: {
   team: string
   employee: string
   resource: string
   session: string
+  applicationAccess: ScriptApplicationAccess
 }) {
   const { t } = useI18n()
   const program = '/api/teams/' + team + '/skills/' + resource + '/program'
@@ -84,7 +93,7 @@ function ScriptGrants({
   const lock = useRef(false)
   const info = useBusinessRead<TeamSkillProgram>(program, revision)
   const fixed = info.data
-  const manifest = useBusinessRead<TeamProgramManifest>(
+  const manifest = useBusinessRead<TeamProgramInspection>(
     fixed?.file.state === 'verified'
       ? program + '/versions/' + fixed.versionId + '/artifacts/' + fixed.digest + '/manifest'
       : null,
@@ -195,6 +204,9 @@ function ScriptGrants({
             )
           })}
           {manifest.error && <RequestStatus error={manifest.error} />}
+          {manifest.data && (
+            <ScriptApplicationGrants program={manifest.data} access={applicationAccess} />
+          )}
         </>
       ) : (
         <RequestStatus error={info.error ?? read.error} />

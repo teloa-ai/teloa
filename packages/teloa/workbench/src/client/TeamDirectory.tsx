@@ -14,13 +14,14 @@ import {
   versionKey,
   applicationReady,
   type AccountDescriptor,
+  type EmployeeApplicationGrant,
   type TeamDetail,
   type TeamReadiness,
 } from '@teloa/protocol'
 import { teamApi, teamRequest } from './teams-client.ts'
 import { useI18n } from './i18n/provider.tsx'
 import { EmployeeRecordGrants } from './business/EmployeeRecordGrants.tsx'
-import { useBusinessRead } from './business/read.tsx'
+import { RequestStatus, useBusinessRead } from './business/read.tsx'
 import { mcpToolsPath, mcpLink, McpToolDetails } from './applications/McpConnectionView.tsx'
 import type { McpInventoryView, McpToolIdentity } from '@teloa/protocol'
 import rosterCss from './StaffRoster.module.css'
@@ -32,13 +33,6 @@ import { EmployeeCreateEntry } from './employees/EmployeeCreateEntry.tsx'
 import { TeamRules } from './work/handoffs/TeamRules.tsx'
 
 type Account = AccountDescriptor & { id: string; active: boolean }
-type Grant = {
-  id: string
-  applicationId: string
-  accountId: string
-  tool: string
-  revokedAt: string | null
-}
 function prepareTeamCommand(teamId: string, native: TeamReadiness['nativeInstallation']) {
   const command = 'pnpm community:team-environment --team ' + teamId
   if (!native) return command
@@ -57,8 +51,7 @@ export default function TeamDirectory({
   const [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([]),
     [team, setTeam] = useState<TeamDetail | null>(null),
     [data, setData] = useState<TeamReadiness | null>(null)
-  const [accounts, setAccounts] = useState<Account[]>([]),
-    [grants, setGrants] = useState<Grant[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([])
   const [app, setApp] = useState(''),
     [tool, setTool] = useState(''),
     [account, setAccount] = useState(''),
@@ -93,6 +86,7 @@ export default function TeamDirectory({
     who?.resourceId ??
     (applicationTarget ? (usable ? applicationTarget : '') : (resourceTarget ?? ''))
   const targetHeading = useRef<HTMLHeadingElement>(null)
+  const applicationField = useRef<HTMLSelectElement>(null)
   useEffect(() => {
     if (edit && targetHeading.current) {
       targetHeading.current.focus({ preventScroll: true })
@@ -157,24 +151,15 @@ export default function TeamDirectory({
     return () => controller.abort()
   }, [selected, revision])
   const prefix = '/api/teams/' + selected
-  useEffect(() => {
-    setGrants([])
-    if (!employee) return
-    const controller = new AbortController()
-    void teamRequest<{ grants: Grant[] }>(
-      prefix + '/employees/' + employee + '/grants',
-      'GET',
-      undefined,
-      controller.signal,
-    )
-      .then((items) => {
-        if (!controller.signal.aborted) setGrants(items.grants)
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message)
-      })
-    return () => controller.abort()
-  }, [prefix, employee, revision])
+  const applicationGrants = useBusinessRead<{ grants: EmployeeApplicationGrant[] }>(
+    employee ? prefix + '/employees/' + employee + '/grants' : null,
+    revision,
+  )
+  function chooseApplication(id: string) {
+    setApp(id)
+    setTool('')
+    setMcpChoice(undefined)
+  }
   const mutate = async (path: string, method: string, body?: unknown) => {
     setBusy(true)
     setError('')
@@ -548,13 +533,10 @@ export default function TeamDirectory({
               <label>
                 {c('应用', 'Application')}{' '}
                 <select
+                  ref={applicationField}
                   aria-label={c('应用', 'Application')}
                   value={app}
-                  onChange={(e) => {
-                    setApp(e.target.value)
-                    setTool('')
-                    setMcpChoice(undefined)
-                  }}
+                  onChange={(e) => chooseApplication(e.target.value)}
                 >
                   <option value="" />
                   {team.resources
@@ -640,7 +622,7 @@ export default function TeamDirectory({
                 {c('授予工具权限', 'Grant tool access')}
               </button>
               <ul>
-                {grants
+                {applicationGrants.data?.grants
                   .filter((g) => !g.revokedAt)
                   .map((g) => (
                     <li key={g.id}>
@@ -660,7 +642,21 @@ export default function TeamDirectory({
                     </li>
                   ))}
               </ul>
-              <EmployeeProgramGrants team={team} employee={employee} session={owner.sessionId} />
+              {!applicationGrants.data && <RequestStatus error={applicationGrants.error} />}
+              <EmployeeProgramGrants
+                team={team}
+                employee={employee}
+                session={owner.sessionId}
+                applicationAccess={{
+                  grants: applicationGrants.data?.grants,
+                  accounts,
+                  select: (id) => {
+                    chooseApplication(id)
+                    setAccount('')
+                    applicationField.current?.focus()
+                  },
+                }}
+              />
             </section>
           )}
         </>

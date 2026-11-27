@@ -70,6 +70,11 @@ export const employeeGrant = z.strictObject({
   mcp: mcpToolIdentity.optional(),
   accountId: z.uuid(),
 })
+/** Recorded grant for one employee, application operation and calling account. */
+export type EmployeeApplicationGrant = Omit<z.infer<typeof employeeGrant>, 'mcp'> & {
+  id: string
+  revokedAt: string | null
+}
 const zone = z.string().trim().min(1).max(100)
 export const enabledInput = z.strictObject({
   enabled: z.boolean(),

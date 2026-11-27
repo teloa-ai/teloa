@@ -1,6 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useMousePress } from '../use-mouse-press.ts'
-import type { EmployeeProfile, MaterialVersion, TeamDetail, TeamReadiness } from '@teloa/protocol'
+import type {
+  EmployeeApplicationGrant,
+  EmployeeProfile,
+  MaterialVersion,
+  TeamDetail,
+  TeamReadiness,
+} from '@teloa/protocol'
 import { versionKey } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -13,13 +19,6 @@ export interface EmployeeConfiguration {
   person: TeamDetail['employees'][number]
   ready: TeamReadiness
   accounts: readonly { id: string; name: string; active: boolean }[]
-}
-type Grant = {
-  id: string
-  applicationId: string
-  accountId: string
-  tool: string
-  revokedAt: string | null
 }
 function EmployeeReadings({
   team,
@@ -133,7 +132,7 @@ export function EmployeeCapabilities({
     (a) => a.id === (prepared?.bindings.model ?? prepared?.inheritedModelId),
   )
   const account = accounts.find((a) => a.id === prepared?.bindings.account)
-  const grants = useBusinessRead<{ grants: Grant[] }>(
+  const grants = useBusinessRead<{ grants: EmployeeApplicationGrant[] }>(
     team.isExample ? null : '/api/teams/' + team.id + '/employees/' + person.id + '/grants',
     revision,
   )
