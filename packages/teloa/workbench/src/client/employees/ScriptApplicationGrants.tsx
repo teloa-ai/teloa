@@ -52,7 +52,9 @@ export function ScriptApplicationGrants({
                           return (
                             <li key={g.id}>
                               {t('program.grantAccount', { account: account?.name ?? g.accountId })}
-                              {account && !account.active && ' · ' + t('skill.disabled')}
+                              {account &&
+                                !account.active &&
+                                ' · ' + t('capabilityCenter.skill.disabled')}
                             </li>
                           )
                         })}
