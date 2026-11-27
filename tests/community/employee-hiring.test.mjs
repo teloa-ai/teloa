@@ -7,6 +7,7 @@ import { firefox } from 'playwright'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { inventoryPackage, recordTeam } from './business-fixture.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 test(
   'hire from a team roster, keep the description unsent, review the saved definition and open the resulting paused employee',
@@ -45,7 +46,7 @@ test(
     const sentence = dialog.getByRole('textbox', { name: '创建说明', exact: true })
     const primary = await f.json('POST', '/conversations/assistant', {})
     const main = f.base + '/#conversation=' + primary.id
-    await page.goto(main)
+    await openWorkbenchPage(page, main, 'signed-in')
     const composer = page.locator('[data-composer-input]')
     await composer.fill('保留我原来的输入。')
     await page.goto(roster(a))
@@ -199,7 +200,7 @@ test(
       200,
     )
     page.setDefaultTimeout(12000)
-    await page.goto(f.base + '/#teams?view=employees')
+    await openWorkbenchPage(page, f.base + '/#teams?view=employees', 'signed-in')
     await page.getByRole('button', { name: '添加 AI 员工', exact: true }).click()
     const drawer = page.getByRole('dialog', { name: '添加 AI 员工', exact: true })
     const picker = drawer.getByRole('combobox')

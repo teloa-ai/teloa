@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { recordTeam, activateTeamEmployee } from './business-fixture.mjs'
@@ -84,7 +85,7 @@ test(
     browser = await firefox.launch()
     const page = await browser.newPage({ locale: 'zh-CN' })
     page.setDefaultTimeout(12000)
-    await page.goto(base)
+    await openWorkbenchPage(page, base, 'signed-out')
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()

@@ -177,15 +177,19 @@ test(
       await add.getByLabel('记忆标题', { exact: true }).fill(tag)
       await add.getByLabel('记忆正文', { exact: true }).fill('只保存一次')
       const before = writes.length
-      const dropped = Promise.withResolvers()
+      let savedStatus
       await page.route(f.base + privateRoot, async (route) => {
         if (route.request().method() !== 'POST') return route.continue()
-        if (committed) assert.equal((await route.fetch()).status(), 200)
+        if (committed) savedStatus = (await route.fetch()).status()
         await route.abort('connectionfailed')
-        dropped.resolve()
       })
-      await button(add, '保存修改').click()
-      await dropped.promise
+      await Promise.all([
+        page.waitForEvent('requestfailed', {
+          predicate: (req) => req.method() === 'POST' && req.url() === f.base + privateRoot,
+        }),
+        button(add, '保存修改').click(),
+      ])
+      if (committed) assert.equal(savedStatus, 200)
       await add.waitFor({ state: 'hidden' })
       const check = button(preferences, '核对上次结果')
       await check.waitFor()
@@ -232,16 +236,20 @@ test(
       sourcePage = page,
       startRead = () => sourcePage.evaluate(() => globalThis.dispatchEvent(new Event('focus'))),
     ) {
-      const checking = Promise.withResolvers(),
-        release = Promise.withResolvers()
+      const release = Promise.withResolvers()
       await sourcePage.route(url, async (route) => {
-        checking.resolve()
         await release.promise
         await route.continue().catch(() => {})
       })
       try {
-        await startRead()
-        await checking.promise
+        await Promise.all([
+          sourcePage.waitForRequest(
+            (req) =>
+              req.method() === 'GET' &&
+              (typeof url === 'string' ? req.url() === url : url(new URL(req.url()))),
+          ),
+          startRead(),
+        ])
         await inspect()
       } finally {
         release.resolve()

@@ -1,4 +1,5 @@
 import { openTeamPage } from './team-directory-actions.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -37,11 +38,23 @@ test(
     browser = await firefox.launch()
     const page = await browser.newPage({ locale: 'zh-CN' })
     page.setDefaultTimeout(12000)
-    await page.goto(base)
+    await openWorkbenchPage(page, base, 'signed-out')
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
-    await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
-    await openTeamPage(page, a.id, 'staff')
+    const [loggedIn] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url() === base + '/api/session/login' && r.request().method() === 'POST',
+      ),
+      page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click(),
+    ])
+    assert.equal((await loggedIn.json()).status, 'signed-in')
+    const [listing] = await Promise.all([
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/work/team-directory' && r.ok(),
+      ),
+      openTeamPage(page, a.id, 'staff'),
+    ])
+    assert.ok((await listing.json()).items.some((row) => row.kind === 'team' && row.id === a.id))
     await page.getByText('已登记的交接依赖', { exact: true }).click()
     await page.getByRole('button', { name: '新建交接规则' }).click()
     const form = page.getByRole('dialog')
