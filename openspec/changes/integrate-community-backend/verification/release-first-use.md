@@ -1,5 +1,11 @@
 # 三种安装的首次使用验收
 
+## `7cd27690` 的三套空安装
+
+2026-11-27，从同一签署提交制作发行源码包，在 macOS arm64 分别通过 pnpm 和 Compose 启动，并在独立的 Ubuntu 26.04.1 LTS arm64 虚拟机通过 Compose 启动。三套工作台均完成首次设密、窄屏另行登录、查看示例和创建空团队。本人编辑 SenseVoice 转写后发送，助手和员工分别在自己的环境回复。原消息各自只产生一项关联任务，本人验收报告第 1 版。三处的业务库结构均为 133，控制协议为 9，平台、工作台、Node 和 DSH 适配器的代码摘要逐项一致。[三套安装的实际版本和用户操作](../evidence/first-use-7cd27690.json)
+
+Ubuntu 重启平台、Worker 和助手后，原任务、报告、验收与配对记录逐项相同，两台 Node 再次上线。另用同批镜像断网首次打开，示例看板显示 1、1、0，浏览器对外请求为零。正式安装用例 2/2 通过，用时 141 秒。首次比对版本时 Compose 清单尚未生成，完成断网用例后重新比对，组件、数据库版本和 Worker 可执行程序均通过。三套临时安装均已清理。[版本比较](../../../../tests/community/compare-release-modes.mjs) · [断网用例](../../../../tests/community/example/release.mjs)
+
 ## `50ba9019` 的两种本机安装
 
 2026-11-27，用 `pnpm community:pack` 从该签署提交打包，源码包 SHA-256 为 `b4b17b3e62a15a7ee41eb3d08552ce30eabfd7bba918850d0401278f1826c67d`。从解包目录离线安装冻结依赖，构建社区程序和三种发行镜像。在 macOS arm64 空环境运行发行验收的 `--installers` 两项，2/2 通过，用时 204.9 秒。本机 pnpm 在当前账号运行私人助手并找回原配对与数据库。本机 Compose 由本人从工作台配对、选中并取消配对宿主电脑。两份安装清单的组件、数据库结构和 Worker 程序逐项一致。[安装用例](../../../../tests/community/run-suite.mjs) · [版本比较](../../../../tests/community/compare-release-modes.mjs)
