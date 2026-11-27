@@ -18,7 +18,7 @@ import {
   type TeamDetail,
   type TeamReadiness,
 } from '@teloa/protocol'
-import { teamApi, teamRequest } from './teams-client.ts'
+import { teamApi, teamRequest, TeamRequestError } from './teams-client.ts'
 import { useI18n } from './i18n/provider.tsx'
 import { EmployeeRecordGrants } from './business/EmployeeRecordGrants.tsx'
 import { RequestStatus, useBusinessRead } from './business/read.tsx'
@@ -58,10 +58,10 @@ export default function TeamDirectory({
 }) {
   const { locale, t } = useI18n(),
     c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
-  const [teams, setTeams] = useState<Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[]>([]),
-    [team, setTeam] = useState<TeamDetail | null>(null),
+  const [team, setTeam] = useState<TeamDetail | null>(null),
     [data, setData] = useState<TeamReadiness | null>(null)
   const [accounts, setAccounts] = useState<Account[]>([])
+  const [teamReadError, setTeamReadError] = useState<{ teamId: string; message: string }>()
   const [app, setApp] = useState(''),
     [tool, setTool] = useState(''),
     [account, setAccount] = useState(''),
@@ -69,11 +69,18 @@ export default function TeamDirectory({
     [busy, setBusy] = useState(false),
     [localRevision, setRevision] = useState(0)
   const [mcpChoice, setMcpChoice] = useState<McpToolIdentity>()
+  const { revision: workRevision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
+  const revision = localRevision + workRevision
+  const directory = useBusinessRead<{ teams: Pick<TeamDetail, 'id' | 'name' | 'isGeneral'>[] }>(
+    '/api/teams',
+    revision,
+    true,
+  )
+  const teams = directory.data?.teams ?? []
   const route = useRouteQuery('employees'),
     selected = route.get('team') ?? teams[0]?.id ?? ''
   const status = readRosterStatus(route)
-  const { revision: workRevision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
-  const revision = localRevision + workRevision
+  const selectionError = teamReadError?.teamId === selected ? teamReadError.message : undefined
   const employeeTarget = route.get('employee'),
     applicationTarget = route.get('application'),
     resourceTarget = route.get('resource')
@@ -110,23 +117,10 @@ export default function TeamDirectory({
     location.hash = 'employees?' + params
   }
   useEffect(() => {
-    const controller = new AbortController()
-    void teamApi
-      .list(controller.signal)
-      .then((rows) => {
-        if (!controller.signal.aborted) {
-          setTeams(rows.teams)
-        }
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message)
-      })
-    return () => controller.abort()
-  }, [revision])
-  useEffect(() => {
     setData(null)
     setTeam(null)
     setAccounts([])
+    setTeamReadError(undefined)
     setError('')
   }, [selected])
   useEffect(() => {
@@ -150,13 +144,24 @@ export default function TeamDirectory({
     ])
       .then(([row, ready, available]) => {
         if (!controller.signal.aborted) {
+          setTeamReadError(undefined)
           setTeam(row)
           setData(ready)
           setAccounts(available.accounts)
         }
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message)
+        if (controller.signal.aborted) return
+        setTeamReadError({ teamId: selected, message: e.message })
+        if (e instanceof TeamRequestError && [401, 403, 404].includes(e.status)) {
+          setTeam(null)
+          setData(null)
+          setAccounts([])
+          setApp('')
+          setTool('')
+          setAccount('')
+          setMcpChoice(undefined)
+        }
       })
     return () => controller.abort()
   }, [selected, revision])
@@ -256,8 +261,13 @@ export default function TeamDirectory({
             value={selected}
             onChange={(e) => selectEntry(e.target.value)}
           >
-            {currentTeam?.archivedAt && !teams.some((row) => row.id === currentTeam.id) && (
-              <option value={currentTeam.id}>{currentTeam.name}</option>
+            {selected && !teams.some((row) => row.id === selected) && (
+              <option value={selected} disabled={!currentTeam}>
+                {currentTeam?.name ??
+                  (selectionError
+                    ? c('无法读取所选团队', 'Selected team unavailable')
+                    : c('正在读取所选团队…', 'Loading selected team…'))}
+              </option>
             )}
             {teams.map((r) => (
               <option value={r.id} key={r.id}>
@@ -268,6 +278,14 @@ export default function TeamDirectory({
         </label>
       </header>
       {error && <p role="alert">{error}</p>}
+      {(selectionError || directory.error) && (
+        <div>
+          <RequestStatus error={selectionError ?? directory.error} />
+          <button type="button" onClick={refresh}>
+            {t('common.retry')}
+          </button>
+        </div>
+      )}
       {currentTeam &&
         data &&
         ((employeeTarget && !who) ||

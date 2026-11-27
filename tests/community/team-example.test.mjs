@@ -74,7 +74,8 @@ test(
 
     const browser = await firefox.launch()
     closePeers(() => browser.close())
-    const page = await browser.newPage({ locale: 'zh-CN' }),
+    const context = await browser.newContext({ locale: 'zh-CN' })
+    const page = await context.newPage(),
       outbound = []
     page.setDefaultTimeout(10000)
     await page.route('**/*', (route) => {
@@ -214,8 +215,49 @@ test(
       [facts[0].recordId],
     )
     assert.deepEqual(await readRows(example.id, exampleType), sampleRows)
+    const exampleResource = example.resources.find((r) => r.resource.kind === 'application')
+    const sameApplication = newTeam.resources.find(
+      (r) => r.resource.kind === 'application' && r.resource.key === exampleResource.resource.key,
+    )
+    const detailPage = await context.newPage()
+    const resourceLink = (team, resource) =>
+      base + '/#employees?' + new URLSearchParams({ team, resource })
+    const originalLink = resourceLink(example.id, exampleResource.id)
+    await detailPage.goto(originalLink)
+    const teamChoice = detailPage.getByRole('combobox', { name: '业务团队', exact: true })
+    const readiness = detailPage.getByRole('heading', { name: '团队准备', exact: true })
+    await readiness.waitFor()
+    assert.equal(await teamChoice.inputValue(), example.id)
     await page.goto(base + '/#business?team=' + example.id + '&board=' + opened.dashboardId)
-    await page.getByRole('button', { name: '移除示例团队' }).click()
+    const [gone] = await Promise.all([
+      detailPage.waitForResponse(
+        (response) =>
+          response.url() === base + '/api/teams/' + example.id && response.status() === 404,
+      ),
+      page.getByRole('button', { name: '移除示例团队' }).click(),
+    ])
+    assert.equal(gone.status(), 404)
+    await readiness.waitFor({ state: 'hidden', timeout: 5000 })
+    assert.equal(detailPage.url(), originalLink)
+    assert.equal(await teamChoice.inputValue(), example.id)
+    assert.equal(
+      await detailPage
+        .getByRole('button', { name: exampleResource.resource.title, exact: true })
+        .count(),
+      0,
+    )
+    const retry = detailPage.getByRole('button', { name: '重试', exact: true })
+    const [retryResult] = await Promise.all([
+      detailPage.waitForResponse(
+        (response) => response.url() === base + '/api/teams/' + example.id,
+      ),
+      retry.press('Enter'),
+    ])
+    assert.equal(retryResult.status(), 404)
+    await detailPage.goto(resourceLink(formal.id, sameApplication.id))
+    await readiness.waitFor()
+    assert.equal(await teamChoice.inputValue(), formal.id)
+    await detailPage.close()
     await page.getByRole('heading', { name: '通用团队' }).waitFor()
     assert.equal((await api('GET', '/api/teams/' + example.id)).status, 404)
     assert.deepEqual(
