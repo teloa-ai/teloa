@@ -147,6 +147,7 @@ export async function protocolFixture(
     ? await json('POST', '/api/nodes', { nodeKey: publicIdentity(journal.key) })
     : null
   return {
+    server,
     dir,
     journal,
     ctx,

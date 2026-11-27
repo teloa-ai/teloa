@@ -190,11 +190,21 @@ export const workbenchEventsPlugin = {
       disposed = true
       for (const stream of active) stream.close()
     })
-    ctx.http.route(ctx, 'POST', '/workbench/subscriptions', async ({ request }) => {
+    ctx.http.route(ctx, 'POST', '/workbench/subscriptions', async ({ request, response }) => {
       const scope = await ctx.identity.require(request)
       const input = workbenchSubscriptionInput.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(400, 'invalid_subscription')
-      return store.create(scope, [...new Set(input.data.conversations)])
+      const snapshot = await store.create(scope, [...new Set(input.data.conversations)])
+      if (response.destroyed) await store.drop(scope, snapshot.subscriptionId)
+      else
+        response.once('close', () => {
+          // An interrupted registration never delivered the ID the browser needs to release it.
+          if (!response.writableFinished)
+            void store.drop(scope, snapshot.subscriptionId).catch(() => {
+              /* The existing subscription expiry also covers shutdown during cleanup. */
+            })
+        })
+      return snapshot
     })
     ctx.http.route(ctx, 'DELETE', '/workbench/subscriptions/:id', async ({ request, params }) => {
       const scope = await ctx.identity.require(request)

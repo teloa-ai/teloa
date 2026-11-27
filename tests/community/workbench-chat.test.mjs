@@ -7,34 +7,12 @@ import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { startFixtureDatabase } from './database-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { findSharedStream, observeBrowserStreams } from './workbench-stream-fixture.mjs'
 import { firefox } from 'playwright'
 import { createPlatform } from '../../packages/teloa/platform/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity, controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
-
-function findSharedStream(tabs, active, previous) {
-  return until(
-    async () => {
-      const open = await Promise.all(
-        tabs.map((tab) => tab.evaluate(() => globalThis.workbenchStreams())),
-      )
-      const ids = open.flat()
-      const [id] = ids
-      if (
-        ids.length !== 1 ||
-        id === previous ||
-        active.size !== 1 ||
-        active.values().next().value !== id
-      )
-        return null
-      return { id, tab: tabs[open.findIndex((ids) => ids.includes(id))] }
-    },
-    Boolean,
-    'one browser and server stream for the current subscription',
-    15_000,
-  )
-}
 
 test(
   'six Firefox workbench tabs share SSE, show real provisional events and keep confirmed history after Node disconnects',
@@ -83,35 +61,10 @@ test(
     const base = 'http://127.0.0.1:' + server.address().port
     browser = await firefox.launch()
     const context = await browser.newContext({ locale: 'zh-CN' })
+    await context.addInitScript(observeBrowserStreams)
     // The shared channel must also work on plain intranet HTTP, without secure-context Web Locks.
     await context.addInitScript(() => {
       Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined })
-      const sources = new Set()
-      const NativeSource = globalThis.EventSource
-      globalThis.EventSource = class extends NativeSource {
-        constructor(...args) {
-          super(...args)
-          sources.add(this)
-        }
-        close() {
-          sources.delete(this)
-          super.close()
-        }
-      }
-      globalThis.workbenchStreams = () =>
-        [...sources]
-          .filter((source) => source.readyState === NativeSource.OPEN)
-          .map((source) => new URL(source.url).searchParams.get('subscription'))
-      globalThis.workbenchPresence = 0
-      const post = globalThis.BroadcastChannel.prototype.postMessage
-      globalThis.BroadcastChannel.prototype.postMessage = function (message) {
-        if (this.name.startsWith('teloa-workbench:')) {
-          if (message.kind === 'hello' || message.kind === 'presence')
-            globalThis.workbenchPresence++
-          if (message.kind === 'leaving' && globalThis.dropWorkbenchDeparture) return
-        }
-        return post.call(this, message)
-      }
     })
     const errors = []
     context.on('page', (page) => page.on('pageerror', (err) => errors.push(err.message)))

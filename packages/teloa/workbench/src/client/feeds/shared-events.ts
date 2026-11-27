@@ -2,13 +2,20 @@ import type { DeploymentSession, WorkbenchNotice, WorkbenchSubscription } from '
 import '../browser-crypto-compat.ts'
 
 type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
+const peerLifetime = 6000
 interface Peer {
   topics: string[]
   foreground: boolean
   seen: number
 }
 type Dispatch =
-  | { kind: 'hello' | 'presence'; topics: string[]; foreground: boolean; cursor?: string }
+  | {
+      kind: 'hello' | 'presence'
+      topics: string[]
+      foreground: boolean
+      sentAt?: number
+      cursor?: string
+    }
   | { kind: 'leaving' | 'sync' | 'signed-out' }
   | { kind: 'snapshot'; snapshot: WorkbenchSubscription }
   | { kind: 'notice'; notice: WorkbenchNotice }
@@ -29,8 +36,10 @@ export class SharedWorkbenchEvents {
   private leader = ''
   private wantedSet = ''
   private source: EventSource | undefined
+  private registering: AbortController | undefined
   private subscription: WorkbenchSubscription | undefined
   private cursor = ''
+  private waitingSince: number | undefined = Date.now()
   private generation = 0
   private timer: ReturnType<typeof setInterval>
   private settle: ReturnType<typeof setTimeout> | undefined
@@ -70,6 +79,7 @@ export class SharedWorkbenchEvents {
   private announce(kind: 'hello' | 'presence') {
     this.broadcast({
       kind,
+      sentAt: Date.now(),
       topics: this.topics,
       foreground: !document.hidden,
       ...(this.leader === this.me && this.cursor ? { cursor: this.cursor } : {}),
@@ -105,10 +115,16 @@ export class SharedWorkbenchEvents {
     if (this.suspended) return
     if (data.kind === 'hello' || data.kind === 'presence') {
       if (!Array.isArray(data.topics) || data.topics.length > 64) return
+      const now = Date.now()
+      const seen =
+        typeof data.sentAt === 'number' && Number.isFinite(data.sentAt)
+          ? Math.min(now, data.sentAt)
+          : now
+      if (now - seen > peerLifetime || (this.peers.get(data.sender)?.seen ?? 0) > seen) return
       this.peers.set(data.sender, {
         topics: data.topics,
         foreground: data.foreground,
-        seen: Date.now(),
+        seen,
       })
       if (data.kind === 'hello') this.announce('presence')
       if (this.leader === data.sender && data.cursor && this.cursor !== data.cursor)
@@ -122,7 +138,11 @@ export class SharedWorkbenchEvents {
       return
     }
     if (data.kind === 'sync') {
-      if (this.leader === this.me && this.subscription) {
+      if (
+        this.leader === this.me &&
+        this.subscription &&
+        this.source?.readyState === EventSource.OPEN
+      ) {
         // A missed confirmation needs a current database snapshot at the new cursor.
         this.wantedSet = ''
         this.plan()
@@ -138,6 +158,7 @@ export class SharedWorkbenchEvents {
   }
   private applySnapshot(snapshot: WorkbenchSubscription) {
     this.cursor = snapshot.cursor
+    this.waitingSince = undefined
     this.observers.snapshot(snapshot)
   }
   private applyNotice(notice: WorkbenchNotice) {
@@ -152,6 +173,7 @@ export class SharedWorkbenchEvents {
     }
     if (notice.type === 'reset') {
       this.cursor = ''
+      this.waitingSince ??= Date.now()
       this.observers.clear()
       return
     }
@@ -167,14 +189,17 @@ export class SharedWorkbenchEvents {
   private tick() {
     if (this.suspended) return
     const now = Date.now()
-    if (this.fallback || this.failures >= 3) {
+    if (
+      this.fallback ||
+      this.failures >= 3 ||
+      (this.waitingSince !== undefined && now - this.waitingSince >= 4000)
+    ) {
       if (!document.hidden && now - this.lastRefresh > 3800) {
         this.lastRefresh = now
         this.observers.refresh()
       }
       if (this.fallback) return
     }
-    for (const [key, peer] of this.peers) if (now - peer.seen > 6000) this.peers.delete(key)
     this.announce('presence')
     this.plan()
   }
@@ -186,6 +211,8 @@ export class SharedWorkbenchEvents {
     }, 160)
   }
   private elect() {
+    const now = Date.now()
+    for (const [key, peer] of this.peers) if (now - peer.seen > peerLifetime) this.peers.delete(key)
     const candidates = [...this.peers].map(([key, peer]) => ({ key, foreground: peer.foreground }))
     candidates.push({ key: this.me, foreground: !document.hidden })
     candidates.sort(
@@ -194,9 +221,7 @@ export class SharedWorkbenchEvents {
     const next = candidates[0]!.key
     if (next !== this.leader) {
       this.abandon()
-      this.cursor = ''
       this.leader = next
-      this.observers.refresh()
     }
     if (next !== this.me || Date.now() < this.retryAt) return
     const topics = [
@@ -209,9 +234,13 @@ export class SharedWorkbenchEvents {
     void this.subscribe(topics, this.generation)
   }
   private async subscribe(topics: string[], generation: number) {
+    const request = new AbortController()
+    this.registering = request
+    const deadline = setTimeout(() => request.abort(), 12_000)
     try {
       const result = await fetch('/workbench/subscriptions', {
         method: 'POST',
+        signal: request.signal,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ conversations: topics }),
       })
@@ -227,17 +256,23 @@ export class SharedWorkbenchEvents {
         return
       }
       this.subscription = snapshot
-      this.applySnapshot(snapshot)
-      this.broadcast({ kind: 'snapshot', snapshot })
       const query = new URLSearchParams({
         subscription: snapshot.subscriptionId,
         cursor: snapshot.cursor,
       })
       const source = new EventSource('/workbench/events?' + query.toString())
       this.source = source
+      let published = false
       source.onopen = () => {
+        if (this.source !== source || generation !== this.generation) return
         this.failures = 0
         this.retryAt = 0
+        // Secure the one streaming connection before six tabs start their snapshot reads.
+        if (!published) {
+          published = true
+          this.applySnapshot(snapshot)
+          this.broadcast({ kind: 'snapshot', snapshot })
+        }
       }
       for (const kind of ['text', 'change', 'reset']) {
         source.addEventListener(kind, (event: MessageEvent<string>) => {
@@ -259,6 +294,9 @@ export class SharedWorkbenchEvents {
       }
     } catch {
       if (generation === this.generation && !this.closed) this.retry()
+    } finally {
+      clearTimeout(deadline)
+      if (this.registering === request) this.registering = undefined
     }
   }
   private retry() {
@@ -275,6 +313,10 @@ export class SharedWorkbenchEvents {
   }
   private abandon() {
     this.generation++
+    this.cursor = ''
+    this.waitingSince ??= Date.now()
+    this.registering?.abort()
+    this.registering = undefined
     this.source?.close()
     this.source = undefined
     if (this.subscription) this.release(this.subscription)

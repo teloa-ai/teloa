@@ -2,6 +2,85 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { buildBrowserFixture } from './browser-fixture-bundle.mjs'
+import { protocolFixture } from './protocol-fixture.mjs'
+import { until } from './compose-project.mjs'
+
+test('an already expired heartbeat delivered to a visible tab does not displace its live stream', async (t) => {
+  const bundle = await buildBrowserFixture(
+    'packages/teloa/workbench/src/client/feeds/shared-events.ts',
+    'WorkbenchFeed',
+  )
+  const browser = await firefox.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.route('http://workbench.test/', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<html></html>' }),
+  )
+  await page.goto('http://workbench.test/')
+  await page.addScriptTag({ content: bundle.code })
+  await page.evaluate(() => {
+    const scope = { workspace: { id: 'workspace' }, sessionId: 'owner' }
+    const probe = { registrations: 0, closes: 0, deliveries: 0 }
+    const NativeChannel = globalThis.BroadcastChannel
+    globalThis.BroadcastChannel = class extends NativeChannel {
+      constructor(name) {
+        super(name)
+        this.addEventListener('message', ({ data }) => {
+          if (data.kind === 'presence') probe.deliveries++
+        })
+      }
+    }
+    globalThis.EventSource = class extends globalThis.EventTarget {
+      close() {
+        probe.closes++
+      }
+    }
+    globalThis.fetch = async (_path, init) => {
+      if (init.method === 'DELETE') return globalThis.Response.json({ released: true })
+      probe.registrations++
+      return globalThis.Response.json({
+        subscriptionId: 'real-tab',
+        cursor: 'real-tab.0',
+        conversations: [],
+        attention: { pending: 0 },
+      })
+    }
+    const feed = new globalThis.WorkbenchFeed.SharedWorkbenchEvents(scope, {
+      snapshot() {},
+      notice() {},
+      refresh() {},
+      clear() {},
+    })
+    const peer = new NativeChannel('teloa-workbench:workspace:owner')
+    globalThis.heartbeatReview = {
+      probe,
+      send(age) {
+        peer.postMessage({
+          kind: 'presence',
+          sender: '00000000-0000-4000-8000-000000000000',
+          topics: [],
+          foreground: true,
+          sentAt: Date.now() - age,
+        })
+      },
+      close() {
+        peer.close()
+        feed.close()
+      },
+    }
+  })
+  await page.waitForFunction(() => globalThis.heartbeatReview.probe.registrations === 1)
+  await page.clock.install()
+  await page.evaluate(() => globalThis.heartbeatReview.send(15_000))
+  await page.waitForFunction(() => globalThis.heartbeatReview.probe.deliveries === 1)
+  await page.clock.runFor(350)
+  assert.equal(await page.evaluate(() => globalThis.heartbeatReview.probe.closes), 0)
+  await page.evaluate(() => globalThis.heartbeatReview.send(0))
+  await page.waitForFunction(() => globalThis.heartbeatReview.probe.deliveries === 2)
+  await page.clock.runFor(350)
+  assert.equal(await page.evaluate(() => globalThis.heartbeatReview.probe.closes), 1)
+  await page.evaluate(() => globalThis.heartbeatReview.close())
+})
 
 test('a late refusal for an abandoned subscription cannot clear the resumed page', async (t) => {
   const fixture = await buildBrowserFixture(
@@ -54,4 +133,109 @@ test('a late refusal for an abandoned subscription cannot clear the resumed page
   assert.equal(await page.evaluate(() => globalThis.streamReview.refuse(0)), 0)
   assert.equal(await page.evaluate(() => globalThis.streamReview.refuse(1)), 1)
   await page.evaluate(() => globalThis.streamReview.close())
+})
+
+test('superseded and stalled HTTP registrations release their connection and unused subscription', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  const [old, selected] = await Promise.all([
+    f.json('POST', '/conversations'),
+    f.json('POST', '/conversations'),
+  ])
+  const bundle = await buildBrowserFixture(
+    'packages/teloa/workbench/src/client/feeds/shared-events.ts',
+    'WorkbenchFeed',
+  )
+  const browser = await firefox.launch()
+  const held = f.holdNextResponse('POST', '/workbench/subscriptions')
+  const opening = Promise.withResolvers()
+  const allowStream = Promise.withResolvers()
+  let stalled
+  try {
+    const page = await browser.newPage()
+    const login = await page.request.post(f.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    assert.equal(login.status(), 200)
+    const owner = await (await page.request.get(f.base + '/api/session')).json()
+    await page.route(f.base + '/feed-test', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<html></html>' }),
+    )
+    await page.route(
+      '**/workbench/events?*',
+      async (route) => {
+        opening.resolve()
+        await allowStream.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await page.goto(f.base + '/feed-test')
+    await page.addScriptTag({ content: bundle.code })
+    await page.evaluate(
+      ({ owner, id }) => {
+        globalThis.acceptedTopics = []
+        globalThis.streamFeed = new globalThis.WorkbenchFeed.SharedWorkbenchEvents(owner, {
+          snapshot(value) {
+            globalThis.acceptedTopics.push(
+              ...value.conversations.map((item) => item.conversationId),
+            )
+          },
+          notice() {},
+          refresh() {},
+          clear() {},
+        })
+        globalThis.streamFeed.watch([id])
+      },
+      { owner, id: old.id },
+    )
+    assert.equal(await held.received, 200)
+    await page.evaluate((id) => globalThis.streamFeed.watch([id]), selected.id)
+    await opening.promise
+    assert.deepEqual(await page.evaluate(() => globalThis.acceptedTopics), [])
+    allowStream.resolve()
+    await page.waitForFunction((id) => globalThis.acceptedTopics.includes(id), selected.id)
+    await until(
+      () => held.wasCancelled(),
+      Boolean,
+      'Firefox releases the abandoned HTTP connection before its response arrives',
+      2500,
+    )
+    async function subscriptions() {
+      const result = await f.ctx.database.pool.query(
+        'SELECT topics FROM workbench_subscriptions WHERE session_id=$1 ORDER BY id',
+        [owner.sessionId],
+      )
+      return result.rows.map((row) => row.topics)
+    }
+    await until(
+      subscriptions,
+      (rows) => rows.length === 1 && rows[0][0] === selected.id,
+      'only the selected subscription remains',
+    )
+    assert.deepEqual(await page.evaluate(() => globalThis.acceptedTopics), [selected.id])
+    stalled = f.holdNextResponse('POST', '/workbench/subscriptions')
+    await page.evaluate((id) => globalThis.streamFeed.watch([id]), old.id)
+    assert.equal(await stalled.received, 200)
+    await page.waitForFunction((id) => globalThis.acceptedTopics.includes(id), old.id, {
+      timeout: 20_000,
+    })
+    assert.equal(stalled.wasCancelled(), true)
+    assert.deepEqual(await page.evaluate(() => globalThis.acceptedTopics), [selected.id, old.id])
+    await until(
+      subscriptions,
+      (rows) => rows.length === 1 && rows[0][0] === old.id,
+      'only the successfully retried registration remains',
+    )
+    await page.evaluate(() => globalThis.streamFeed.close())
+    await until(
+      subscriptions,
+      (rows) => rows.length === 0,
+      'the last active subscription is released',
+    )
+  } finally {
+    allowStream.resolve()
+    stalled?.release()
+    held.release()
+    await browser.close()
+  }
 })
