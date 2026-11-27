@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
-import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
+import { NodeJournal, TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
 import {
   chatCapability,
   mcpDiscoveryCapability,
@@ -18,6 +18,7 @@ import { collectAlerts } from './collection/alert-source.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
 import { mcpActionTarget } from './background/mcp-action-target.mjs'
 import { until } from './compose-project.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 test(
   'a team MCP operation requires its approved definition and reconciles through the original lookup after disconnection',
@@ -53,12 +54,13 @@ test(
       }),
       root = '/api/teams/' + team.id
     const journal = new NodeJournal(join(f.dir, 'mcp-work.sqlite'))
-    let peer, node, connection, browser
+    let peer, node, connection, listener, browser
     f.closePeers(async () => {
       try {
         await browser?.close()
         await peer?.stop()
         await node?.stop()
+        await listener?.close()
         await connection
       } finally {
         journal.close()
@@ -76,7 +78,8 @@ test(
       app = team.resources.find((r) => r.resource.key === application.key).id,
       plan = team.resources.find((r) => r.resource.kind === 'plan').id,
       actionId = team.resources.find((r) => r.resource.key === 'request-ticket').id
-    async function connect() {
+    const edge = '/api/nodes/' + employeeSetup.pairing.binding.nodeId + '/connection'
+    async function connect(listening = false) {
       node = new TeloaNode(journal, employeeSetup.pairing, async (turn) => {
         const data = JSON.parse(turn.text.split('\nWork context: ')[1])
         return JSON.stringify({
@@ -100,6 +103,15 @@ test(
         })
       })
       const ready = Promise.withResolvers()
+      if (listening) {
+        listener = await listenForPlatform(node, new URL('ws://127.0.0.1:0/node/control'), {
+          onReady: ready.resolve,
+        })
+        await json('PUT', edge, { endpoint: listener.endpoint.href })
+        await ready.promise
+        assert.ok(f.ctx.nodes.supportsMcpActions(employeeSetup.pairing.binding.nodeId))
+        return
+      }
       connection = node.connect(f.endpoint, ready.resolve)
       await Promise.race([ready.promise, connection])
     }
@@ -155,6 +167,7 @@ test(
       'accepted',
       'waiting-for-upgrade',
       'withdraw-during-list',
+      'listening-team',
     ])
     await json('POST', root + '/employees/' + employee.id + '/record-grants', {
       recordTypeId: facts[0].recordTypeId,
@@ -247,8 +260,10 @@ test(
       ).status(),
       200,
     )
-    await page.goto(
+    await openWorkbenchPage(
+      page,
       f.base + '/#tasks?' + new URLSearchParams({ team: team.id, item: upgrade.taskId }),
+      'signed-in',
     )
     const queued = page.locator('[data-execution-id="' + upgrade.executionId + '"]')
     await queued.getByText('已排队', { exact: true }).waitFor()
@@ -364,8 +379,7 @@ test(
     assert.equal(held.operationId, retry.operationId)
     target.fault(held.operationId, 'hold')
     const observer = await context.newPage()
-    observer.setDefaultTimeout(12000)
-    await observer.goto(f.base + '/#attention?item=' + held.approvalId)
+    await openWorkbenchPage(observer, f.base + '/#attention?item=' + held.approvalId, 'signed-in')
     const observing = observer.getByRole('dialog')
     await observing.getByRole('button', { name: '允许一次' }).waitFor()
     await approve(held)
@@ -389,7 +403,7 @@ test(
     await wait(heldPath, held.operationId, (r) => r?.state === 'needs-review')
     await observing.getByText('连接已断开，等待核对原操作。', { exact: true }).waitFor()
     await json('DELETE', grants + '/' + writeGrant.id)
-    await connect()
+    await connect(true)
     assert.equal(
       (await wait(heldPath, held.operationId, (r) => !!r?.receipt)).receipt,
       target.receipt(held.operationId).receipt,
@@ -404,6 +418,28 @@ test(
         ['/original', lookup],
       ],
     )
+    await grant(catalog, write)
+    const listeningPath = await assign(facts[6])
+    const proposed = await send(listeningPath)
+    assert.equal(proposed.approval, 'pending')
+    assert.equal(target.calls(proposed.operationId).length, 0)
+    await approve(proposed)
+    assert.equal(
+      (await wait(listeningPath, proposed.operationId, (r) => !!r?.receipt)).receipt,
+      target.receipt(proposed.operationId).receipt,
+    )
+    assert.deepEqual(
+      target.calls(proposed.operationId).map((c) => [c.path, c.name]),
+      [
+        ['/original', write],
+        ['/original', lookup],
+      ],
+    )
+    await json('PUT', edge, { endpoint: null })
+    await node.stop()
+    await listener.close()
+    listener = undefined
+    await connect()
     await bind(app, 'connection', other.id)
     await grant(await verify(), lookup)
     assert.equal(

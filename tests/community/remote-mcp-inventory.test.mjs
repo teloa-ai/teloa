@@ -16,6 +16,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { protocolFixture } from './protocol-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 function tool(name, fields = {}, title = name) {
   return {
@@ -247,7 +248,6 @@ test(
       viewport: { width: 390, height: 844 },
     })
     const page = await context.newPage()
-    page.setDefaultTimeout(10000)
     assert.equal(
       (
         await page.request.post(f.base + '/api/session/login', {
@@ -259,19 +259,27 @@ test(
     const marketUrl = f.base + '/#market?type=all&q=' + encodeURIComponent('表计甲')
     const publishedList = () =>
       page.waitForResponse(
-        (response) => new URL(response.url()).pathname === '/api/mcp-applications',
+        (response) =>
+          response.url() === f.base + '/api/mcp-applications' &&
+          response.request().method() === 'GET',
       )
-    const [listResponse] = await Promise.all([publishedList(), page.goto(marketUrl)])
+    const [listResponse] = await Promise.all([
+      publishedList(),
+      openWorkbenchPage(page, marketUrl, 'signed-in'),
+    ])
     assert.equal(
       listResponse.status(),
       200,
       'the workbench received its team application directory',
     )
-    assert.ok(
-      (await listResponse.json()).items.some(
-        (item) => item.teamId === a.id && item.applicationId === app,
-      ),
-    )
+    const directory = (await listResponse.json()).items
+    for (const [teamId, applicationId] of [
+      [a.id, app],
+      [b.id, appB],
+    ])
+      assert.ok(
+        directory.some((item) => item.teamId === teamId && item.applicationId === applicationId),
+      )
     const teamLink = page.getByRole('link', { name: /远程仪表.*表计甲/u })
     await teamLink.waitFor()
     assert.equal(
@@ -316,7 +324,6 @@ test(
     const at = '/api/teams/' + b.id + '/applications/' + appB + '/mcp-tools'
     assert.equal((await f.json('GET', at)).verifiedAt, null)
     const teamPage = await context.newPage()
-    teamPage.setDefaultTimeout(10000)
     const resourceUrl = (teamId, resourceId) =>
       f.base + '/#employees?' + new URLSearchParams({ team: teamId, resource: resourceId })
     const resource = teamPage
@@ -325,7 +332,16 @@ test(
         has: teamPage.getByRole('heading', { name: '远程仪表', exact: true, level: 3 }),
       })
       .last()
-    await teamPage.goto(resourceUrl(a.id, app))
+    const [prepared] = await Promise.all([
+      teamPage.waitForResponse(
+        (reply) => reply.url() === f.base + view && reply.request().method() === 'GET',
+      ),
+      openWorkbenchPage(teamPage, resourceUrl(a.id, app), 'signed-in'),
+    ])
+    assert.equal(prepared.status(), 200)
+    const selectedInventory = await prepared.json()
+    assert.equal(selectedInventory.lastCheck?.id, first.lastCheck.id)
+    assert.equal(selectedInventory.online, true)
     await resource.getByText('已连接', { exact: true }).waitFor()
     assert.equal(
       (

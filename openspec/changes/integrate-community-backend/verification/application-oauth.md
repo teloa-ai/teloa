@@ -77,4 +77,4 @@ pnpm check:workbench-sources --row S04
 
 监听场景只登记 Node 自己的地址。批准前没有凭据领取。把领取请求关联到另一执行时，平台明确拒绝，未交付加密输入；原执行分别使用两个一次性地址领取写入和核对所需的输入。测试核对了控制消息和传输正文，其中均未出现测试账号的访问令牌、刷新令牌或客户端密钥的明文。合成工单服务收到写入后断开连接；其日志记录了同一员工的一次 POST 和按原操作号发起的一次 GET，平台按原业务操作读回该单号。
 
-OAuth、专用 CA、两种配对方向与监听任务合跑 8/8 通过，用时 103 秒。增加错配执行和两笔加密传输的检查后，两个应用调用场景均通过，用时 38 秒。本次监听方式覆盖 HTTP 业务应用；远程 MCP 的能力协商另行核验。[令牌及续期](../../../../tests/community/application-oauth.test.mjs) · [监听的员工任务](../../../../tests/community/listening-work-turns.test.mjs)
+OAuth、专用 CA、两种配对方向与监听任务合跑 8/8 通过，用时 103 秒。增加错配执行和两笔加密传输的检查后，两个应用调用场景均通过，用时 38 秒。上面的回执取自 HTTP 业务应用。已登记的远程 MCP 工具另有[监听连接实测](remote-mcp-actions.md#换成监听连接后核对原操作)。[令牌及续期](../../../../tests/community/application-oauth.test.mjs) · [监听的员工任务](../../../../tests/community/listening-work-turns.test.mjs)

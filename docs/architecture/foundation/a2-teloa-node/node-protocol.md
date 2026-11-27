@@ -81,6 +81,8 @@
 
 团队 Node 只开放监听地址时，双方可协商 `listener-application-input-v1`。调用获批的 HTTP 业务应用前，Node 在原控制连接上提交执行号、操作号、写入或核对用途、临时接收公钥和签名。平台按原批准的参数摘要、员工账号和当前配对检查，再把加密输入送到该 Node 监听地址下的一次性路径。OAuth 令牌按[团队应用授权](../a5-application-oauth.md#在团队-node-调用)交付。原应用已接收写入但回执丢失时，Node 按同一操作号另行领取核对输入，到原目标查询结果。[两种连接的实际调用](../../../../openspec/changes/integrate-community-backend/verification/application-oauth.md#只有平台能连入团队-node)
 
+已核对过清单的远程 MCP 应用还须协商 `remote-mcp-action-v1`。改变连接方向后，员工按原账号和授权使用固定的写入、查询工具。回执未确认时只向原连接查询，查询权与后续写入权分别核对。[原工具与回执实测](../../../../openspec/changes/integrate-community-backend/verification/remote-mcp-actions.md#换成监听连接后核对原操作)
+
 ## 控制消息大小与文件交付（NODE-D15）
 
 首版每条 Teloa JSON 控制消息上限为 **64 KiB（65,536 字节）**，包括消息头字段和载荷。平台和 Node 无论作客户端还是服务端，从第一条消息起都显式设置 `ws` 的 `maxPayload`，发送前按序列化后的 UTF-8 字节数检查。接收端限制整条消息，涵盖分帧重组和启用压缩时的解压结果。超限用关闭码 `1009` 拒绝，保留上次已确认的执行序号。重新连接后按原执行核对。[ws 8.21.3 文档](https://raw.githubusercontent.com/websockets/ws/8.21.3/doc/ws.md) · [WebSocket 关闭码](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4.1)

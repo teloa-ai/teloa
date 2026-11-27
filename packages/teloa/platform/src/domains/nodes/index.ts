@@ -663,7 +663,7 @@ export class NodeGateway {
             ? [mcpDiscoveryCapability]
             : []),
           ...(pairing.binding.teamId &&
-          hello.capabilities.includes(teamActionCapability) &&
+          (listenerApplication || hello.capabilities.includes(teamActionCapability)) &&
           hello.capabilities.includes(mcpActionCapability)
             ? [mcpActionCapability]
             : []),

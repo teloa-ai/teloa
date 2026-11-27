@@ -333,10 +333,10 @@ export class TeloaNode {
           : []),
         ...(this.operationDriver ? [operationCapability] : []),
         ...((fileOrigin || acceptsHttp) && this.pairing.binding.teamId
-          ? [fileOrigin ? teamActionCapability : listenerApplicationCapability]
+          ? [fileOrigin ? teamActionCapability : listenerApplicationCapability, mcpActionCapability]
           : []),
         ...(fileOrigin && this.pairing.binding.teamId
-          ? [collectionCapability, mcpDiscoveryCapability, mcpActionCapability]
+          ? [collectionCapability, mcpDiscoveryCapability]
           : []),
         ...(fileOrigin && this.pairing.binding.teamId
           ? [
