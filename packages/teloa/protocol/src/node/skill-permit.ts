@@ -9,6 +9,13 @@ import { checkRequestProof, fileRefSchema, requestProof, sha256 } from './files.
 import { bindingSchema, publicKeyText } from './binding.ts'
 import { mcpToolName } from '../teams/mcp.ts'
 import {
+  localMcpGrantPage,
+  localMcpGrantQuery,
+  localMcpPermitRequest,
+} from './local-mcp-employee.ts'
+import { localMcpSessionPermit } from './local-mcp-session.ts'
+export { teamSkillHostPin } from './binding.ts'
+import {
   employeeScriptGrants,
   employeeScriptPage,
   employeeScriptQuery,
@@ -97,12 +104,6 @@ export const skillReceiptBody = z.discriminatedUnion('state', [
   z.strictObject({ state: z.enum(['absent', 'unconfirmed']) }),
 ])
 export type SkillReceiptBody = z.infer<typeof skillReceiptBody>
-export const teamSkillHostPin = z.strictObject({
-  binding: bindingSchema.extend({ teamId: id }),
-  platformKey: publicKeyText,
-  executorKey: publicKeyText,
-  revision: z.int().positive(),
-})
 export const localSkillReceipt = {
   challenge: '/v1/receipts/challenge',
   confirm: '/v1/receipts/confirm',
@@ -149,6 +150,16 @@ export const skillAuthorityQuery = z.strictObject({
   type: z.literal('skillAuthorityQuery'),
   ticket: id,
   request: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('localMcpList'),
+      query: localMcpGrantQuery,
+      nodeProof: proof,
+    }),
+    z.strictObject({
+      kind: z.literal('localMcpRead'),
+      call: localMcpPermitRequest,
+      nodeProof: proof,
+    }),
     z.strictObject({ kind: z.literal('cliList'), query: cliGrantQuery, nodeProof: proof }),
     z.strictObject({ kind: z.literal('cliPermit'), call: cliPermitRequest, nodeProof: proof }),
     z.strictObject({ kind: z.literal('list'), query: employeeScriptQuery, nodeProof: proof }),
@@ -167,6 +178,12 @@ export const skillAuthorityResponse = z.strictObject({
   type: z.literal('skillAuthorityResponse'),
   ticket: id,
   reply: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('localMcpList'), page: localMcpGrantPage, proof }),
+    z.strictObject({
+      kind: z.literal('localMcpRead'),
+      permit: mcpReadPermit,
+      session: localMcpSessionPermit,
+    }),
     z.strictObject({ kind: z.literal('cliList'), page: cliGrantPage, proof }),
     z.strictObject({ kind: z.literal('cliPermit'), permit: cliRunPermit }),
     z.strictObject({ kind: z.literal('list'), page: employeeScriptPage, proof }),

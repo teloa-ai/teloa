@@ -2,7 +2,8 @@ import type { KeyObject } from 'node:crypto'
 import { z } from 'zod'
 import { canonicalJson } from '../canonical-json.ts'
 import { checkRequestProof, requestProof, sha256 } from './files.ts'
-import { teamSkillHostPin, type McpReadClaim } from './skill-permit.ts'
+import { teamSkillHostPin } from './binding.ts'
+import type { McpReadClaim } from './skill-permit.ts'
 
 export const localMcpSessionPath = '/v1/mcp/session'
 export const localMcpSessionLifetime = 3_600_000

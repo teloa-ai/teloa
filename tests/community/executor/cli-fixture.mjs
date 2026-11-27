@@ -127,6 +127,7 @@ export function sampleCli(options) {
 export function sampleMcp(options) {
   const resource = application('mcp')
   if (options?.largeCatalog) resource.definition.program.args.push('--catalog-notes')
+  if (options?.largeSchema) resource.definition.program.args.push('--schema-notes')
   resource.definition.tools = [
     { key: 'count', title: '清点', action: 'read' },
     { key: 'reset', title: '清空统计', action: 'write', lookup: 'count' },

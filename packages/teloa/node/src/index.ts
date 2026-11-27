@@ -27,7 +27,8 @@ import {
   controlPath,
   encodeControl,
   pairingSchema,
-  supportedProtocolVersions,
+  offeredProtocolVersions,
+  platformProtocolHeader,
   publicIdentity,
   readControlFrames,
   sameBinding,
@@ -88,6 +89,7 @@ import {
   materialToolsCapability,
   taskSkillCapability,
   skillAuthorityCapability,
+  employeeLocalMcpProtocolVersion,
   taskSkillDirectoryCapability,
   teamWorkCapability,
   assistantReportCapability,
@@ -239,13 +241,17 @@ export class TeloaNode {
       handshakeTimeout: 10_000,
       followRedirects: false,
     })
+    let platformHint: string | string[] | undefined
+    socket.once('upgrade', (response) => {
+      platformHint = response.headers[platformProtocolHeader]
+    })
     const abort = () => socket.terminate()
     signal?.addEventListener('abort', abort, { once: true })
     try {
       await once(socket, 'open')
       const origin = new URL(url.origin)
       origin.protocol = url.protocol === 'wss:' ? 'https:' : 'http:'
-      await this.serveConnection(socket, onReady, origin)
+      await this.serveConnection(socket, onReady, origin, false, platformHint)
     } finally {
       signal?.removeEventListener('abort', abort)
       if (socket.readyState === WebSocket.OPEN) socket.close()
@@ -256,12 +262,13 @@ export class TeloaNode {
     onReady?: () => void,
     fileOrigin?: URL,
     acceptsHttp = false,
+    platformHint?: string | string[],
   ) {
     const hello: Hello = {
       type: 'hello',
       nodeId: this.pairing.binding.nodeId,
       nonce: connectionNonce(),
-      versions: [...supportedProtocolVersions],
+      versions: offeredProtocolVersions(platformHint),
       capabilities: [
         chatCapability,
         ...(fileOrigin
@@ -376,6 +383,7 @@ export class TeloaNode {
       this.skillAuthority.attach(
         challenge.capabilities.includes(skillAuthorityCapability) ? socket : undefined,
         challenge.version,
+        challenge.version >= employeeLocalMcpProtocolVersion,
       )
       if (challenge.capabilities.includes(componentReportCapability)) {
         socket.send(

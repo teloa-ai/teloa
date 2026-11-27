@@ -1,5 +1,10 @@
 import { WebSocket } from 'ws'
-import { controlLimit, controlPath } from '@teloa/protocol/node'
+import {
+  controlLimit,
+  controlPath,
+  platformProtocolHeader,
+  protocolVersion,
+} from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { Database } from '../storage/index.ts'
 
@@ -75,6 +80,7 @@ export class OutgoingNodes {
         const url = pairedEndpoint(endpoint)
         const origin = new URL(url.origin.replace(/^ws/, 'http'))
         const socket = new WebSocket(url, {
+          headers: { [platformProtocolHeader]: String(protocolVersion) },
           maxPayload: controlLimit,
           perMessageDeflate: false,
           handshakeTimeout: 8000,

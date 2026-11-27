@@ -17,7 +17,7 @@ export async function programExecutionHost(
   const claim =
     kind === 'skill'
       ? `NOT (i.claim ? 'kind') AND i.claim#>>'{artifact,digest}'=$6`
-      : `i.claim->>'kind'='application-cli' AND i.claim->>'definitionDigest'=$6`
+      : `i.claim->>'kind' IN ('application-cli','application-mcp-read') AND i.claim->>'definitionDigest'=$6`
   const { rows } = await client.query<{
     nodeId: string
     revision: number | null

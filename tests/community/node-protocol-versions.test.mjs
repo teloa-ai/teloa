@@ -12,6 +12,8 @@ import {
   controlPath,
   encodeControl,
   negotiateProtocolVersion,
+  offeredProtocolVersions,
+  employeeLocalMcpProtocolVersion,
   makeHostQuery,
   matchesHostQuery,
   signHostStatus,
@@ -154,6 +156,12 @@ for (const version of [1, 3])
       connected = peer.connected
       const { socket, frames, hello } = peer
       assert.ok(hello.versions.includes(1))
+      assert.deepEqual(hello.versions, offeredProtocolVersions(undefined))
+      assert.equal(hello.versions.includes(employeeLocalMcpProtocolVersion), false)
+      assert.equal(
+        negotiateProtocolVersion(offeredProtocolVersions(String(employeeLocalMcpProtocolVersion))),
+        employeeLocalMcpProtocolVersion,
+      )
       assert.equal(hello.capabilities.length, 32)
       assert.ok(hello.capabilities.includes(skillAuthorityCapability))
       const command = {
@@ -175,6 +183,7 @@ for (const version of [1, 3])
         /authorization unavailable/,
       )
       assert.equal(await node.skillAuthority.employeeCliTool(command, signal), undefined)
+      assert.equal(await node.skillAuthority.employeeMcpTool(command, signal), undefined)
       socket.close()
       assert.equal((await frames.next()).done, true)
     },

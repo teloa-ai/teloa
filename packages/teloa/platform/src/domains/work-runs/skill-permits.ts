@@ -23,9 +23,6 @@ import {
   type Binding,
   type SkillAuthorityRequest,
   type SkillAuthorityReply,
-  type SkillRunClaim,
-  type CliRunClaim,
-  type TeamProgramPermit,
 } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { ProgramFileReader } from '../files/index.ts'
@@ -38,6 +35,19 @@ import {
 import { pairedToolTurn } from './tool-access.ts'
 import { employeeCliGrants, permittedCliOperation } from '../application-programs/index.ts'
 
+import {
+  savedPermit,
+  pinnedHost,
+  storeInvocation,
+  type StoredPermit,
+} from './program-invocations.ts'
+import {
+  localEmployeePage,
+  issueLocalRead,
+  currentLocalRead,
+  currentMcpSession,
+} from './local-mcp-permits.ts'
+import { localMcpGrantPath } from '@teloa/protocol/node'
 const unavailable = () => new HttpError(403, 'team_skill_permit_unavailable')
 async function signedTurn(
   ctx: Context,
@@ -54,32 +64,6 @@ async function signedTurn(
   return row
 }
 
-async function pinnedHost(client: PoolClient, node: string) {
-  const host = (
-    await client.query<{ executor_key: string; revision: number }>(
-      'SELECT executor_key,revision FROM team_skill_hosts WHERE node_id=$1 AND executor_key IS NOT NULL FOR SHARE',
-      [node],
-    )
-  ).rows[0]
-  if (!host) throw unavailable()
-  return host
-}
-type StoredPermit = {
-  host_revision: number
-  permit_digest: string
-  request_digest: string
-  source_artifact_id: string
-  claim: SkillRunClaim | CliRunClaim
-}
-async function savedPermit(client: PoolClient, id: string, nodeId: string) {
-  return (
-    await client.query<StoredPermit>(
-      'SELECT host_revision,permit_digest,request_digest,source_artifact_id,claim FROM team_skill_invocations WHERE id=$1 AND node_id=$2',
-      [id, nodeId],
-    )
-  ).rows[0]
-}
-
 async function currentProgram(
   ctx: Context,
   client: PoolClient,
@@ -87,6 +71,8 @@ async function currentProgram(
   binding: Binding,
   purpose: 'continue' | 'receipt',
 ) {
+  if ('kind' in saved.claim && saved.claim.kind === 'application-mcp-read')
+    return currentLocalRead(ctx, client, binding, saved, saved.claim, purpose)
   const claim =
     'kind' in saved.claim ? cliRunClaim.parse(saved.claim) : skillRunClaim.parse(saved.claim)
   if (!binding.teamId || !sameBinding(binding, claim.binding)) throw unavailable()
@@ -144,40 +130,6 @@ async function currentProgram(
   return grants.artifact
 }
 
-async function storeInvocation(
-  ctx: Context,
-  client: PoolClient,
-  binding: Binding,
-  hostRevision: number,
-  fingerprint: string,
-  source: string,
-  permit: TeamProgramPermit,
-) {
-  const { claim } = permit
-  const inserted = await client.query(
-    `INSERT INTO team_skill_invocations(id,execution_id,node_id,host_revision,request_digest,permit_digest,claim,source_artifact_id)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(id) DO NOTHING`,
-    [
-      claim.invocationId,
-      claim.executionId,
-      binding.nodeId,
-      hostRevision,
-      fingerprint,
-      sha256(canonicalJson(claim)),
-      claim,
-      source,
-    ],
-  )
-  if (!inserted.rowCount) throw unavailable()
-  await ctx.files.attachProgramInput(
-    client,
-    binding,
-    claim.executionId,
-    claim.invocationId,
-    claim.artifact,
-  )
-}
-
 export function skillProgramFileReader(ctx: Context): ProgramFileReader {
   return async (client, invocationId, executionId, nodeId, file) => {
     const saved = await savedPermit(client, invocationId, nodeId)
@@ -204,6 +156,35 @@ export async function answerSkillAuthority(
   if (!binding.teamId) throw unavailable()
   const team = binding.teamId
   return ctx.database.retryRolledBackTransaction(async (client) => {
+    if (request.kind === 'localMcpList' || request.kind === 'localMcpRead') {
+      const input = request.kind === 'localMcpList' ? request.query : request.call
+      const path =
+        localMcpGrantPath(input.executionId) + (request.kind === 'localMcpRead' ? '/reads' : '')
+      const row = await signedTurn(
+        ctx,
+        client,
+        binding,
+        input.executionId,
+        path,
+        sha256(canonicalJson(input)),
+        request.nodeProof,
+      )
+      if (request.kind === 'localMcpRead')
+        return issueLocalRead(ctx, key, client, binding, row, request.call)
+      const page = await localEmployeePage(
+        ctx,
+        client,
+        binding,
+        row.employee_id,
+        input.executionId,
+        request.query.after,
+      )
+      return {
+        kind: 'localMcpList',
+        page,
+        proof: requestProof(key, row.token, 'RESPONSE', path, sha256(canonicalJson([input, page]))),
+      }
+    }
     if (request.kind === 'cliPermit') {
       const { call } = request,
         fingerprint = sha256(canonicalJson(call))
@@ -238,6 +219,7 @@ export async function answerSkillAuthority(
       if (saved) {
         if (
           !('kind' in saved.claim) ||
+          saved.claim.kind !== 'application-cli' ||
           saved.claim.credentialVariable !== grants.credentialVariable ||
           saved.request_digest !== fingerprint ||
           saved.host_revision !== host.revision ||
@@ -443,7 +425,13 @@ export async function answerSkillAuthority(
     }
     const { check } = request
     const saved = await savedPermit(client, check.invocationId, binding.nodeId)
-    if (!saved || check.permitDigest !== saved.permit_digest) throw unavailable()
+    if (!saved) {
+      if (check.purpose !== 'continue') throw unavailable()
+      const session = await currentMcpSession(ctx, client, binding, check.invocationId)
+      if (sha256(canonicalJson(session.claim)) !== check.permitDigest) throw unavailable()
+      return { kind: 'recheck', proof: signSkillRecheck(key, check) }
+    }
+    if (check.permitDigest !== saved.permit_digest) throw unavailable()
     await currentProgram(ctx, client, saved, binding, check.purpose)
     return { kind: 'recheck', proof: signSkillRecheck(key, check) }
   })

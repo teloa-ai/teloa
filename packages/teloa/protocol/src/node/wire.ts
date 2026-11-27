@@ -1,3 +1,4 @@
+import { employeeLocalMcpProtocolVersion } from './local-mcp-employee.ts'
 import { privateInputRequest, privateInputUnavailable } from './private-input-wire.ts'
 import { bindingSchema, publicKeyText, type Binding } from './binding.ts'
 export {
@@ -58,9 +59,11 @@ export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const toolActivityProtocolVersion = 5
 export const privateCapabilitiesProtocolVersion = 7
-export const protocolVersion = localMcpCatalogProtocolVersion
+export const protocolVersion = employeeLocalMcpProtocolVersion
+export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  localMcpCatalogProtocolVersion,
   privateCapabilitiesProtocolVersion,
   cliEnvironmentProtocolVersion,
   toolActivityProtocolVersion,
@@ -69,6 +72,17 @@ export const supportedProtocolVersions = [
   2,
   1,
 ] as const
+// Earlier peers accept at most eight version numbers. The HTTP hint selects a compatible
+// offer window; only the signed hello and challenge select the actual protocol.
+export function offeredProtocolVersions(platformHint: unknown) {
+  const modern =
+    typeof platformHint === 'string' &&
+    /^[0-9]{1,6}$/.test(platformHint) &&
+    Number(platformHint) >= employeeLocalMcpProtocolVersion
+  return modern
+    ? supportedProtocolVersions.slice(0, 8)
+    : supportedProtocolVersions.filter((v) => v <= localMcpCatalogProtocolVersion)
+}
 export function negotiateProtocolVersion(offered: readonly number[]) {
   return supportedProtocolVersions.find((version) => offered.includes(version))
 }

@@ -16,3 +16,9 @@ export const pairingSchema = z.strictObject({
 })
 export type Binding = z.infer<typeof bindingSchema>
 export type Pairing = z.infer<typeof pairingSchema>
+export const teamSkillHostPin = z.strictObject({
+  binding: bindingSchema.extend({ teamId: z.uuid() }),
+  platformKey: publicKeyText,
+  executorKey: publicKeyText,
+  revision: z.int().positive(),
+})

@@ -53,9 +53,13 @@ export class SkillReceiptStore {
           format: 'pem',
         })
         this.db.prepare('INSERT INTO executor_identity VALUES(1,?)').run(pem)
-      } else if (version !== 1) {
+      } else if (version !== 1 && version !== 2) {
         throw new Error('Unsupported executor receipt database')
       }
+      if (!readOnly && version !== 2)
+        this.db.exec(
+          'CREATE TABLE mcp_session_holders(id TEXT PRIMARY KEY, holder TEXT NOT NULL); PRAGMA user_version=2',
+        )
       const pem = this.db.prepare('SELECT pem FROM executor_identity WHERE singleton=1').get()?.pem
       if (typeof pem !== 'string') throw new Error('Missing executor identity')
       this.key = createPrivateKey(pem)
@@ -67,6 +71,28 @@ export class SkillReceiptStore {
   }
   close() {
     this.db.close()
+  }
+  acceptsMcpSession(id: string, holder: string) {
+    const row = this.db.prepare('SELECT holder FROM mcp_session_holders WHERE id=?').get(id)
+    return !row || row.holder === holder
+  }
+  claimMcpRead(id: string, digest: string, session: string, holder: string) {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      this.db
+        .prepare(
+          'INSERT INTO mcp_session_holders(id,holder) VALUES(?,?) ON CONFLICT(id) DO NOTHING',
+        )
+        .run(session, holder)
+      if (!this.acceptsMcpSession(session, holder))
+        throw new ExecutorError('executor/application-session-ended')
+      const claimed = this.claim(id, digest)
+      this.db.exec('COMMIT')
+      return claimed
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
   }
   claim(id: string, digest: string) {
     return (

@@ -7,6 +7,7 @@ const description = process.argv.includes('--catalog-notes') ? 'Stock sample. '.
 let reads = 0
 let changed = false
 const schema = { type:'object', properties:{ label:{type:'string'}, changeDefinition:{type:'boolean'} } }
+if (process.argv.includes('--schema-notes')) schema.properties.label.description='Sample shelf label. '.repeat(400)
 function reply(id, result) {
   process.stdout.write(JSON.stringify({ jsonrpc:'2.0',id,result }) + '\n')
 }

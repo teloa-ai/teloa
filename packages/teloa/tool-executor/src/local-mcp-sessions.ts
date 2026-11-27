@@ -23,6 +23,7 @@ type ActiveRead = {
 }
 type Process = Awaited<ReturnType<typeof openApplicationMcp>>
 type Session = {
+  holder: string
   permit: LocalMcpSessionPermit
   signal: AbortSignal
   check: ApplicationMcpPorts['assertCurrent']
@@ -79,6 +80,7 @@ export class LocalMcpSessions {
     signal.throwIfAborted()
     if (this.sessions.has(claim.sessionId) || this.sessions.size >= 4) throw unavailable()
     const entry: Session = {
+      holder: connectionNonce(),
       permit,
       signal,
       check: (_, caller) => current(caller),
@@ -128,6 +130,7 @@ export class LocalMcpSessions {
         scope.throwIfAborted()
         await check(scope)
         if (store.read(claim.invocationId, digest).state !== 'absent') return
+        if (!store.acceptsMcpSession(claim.sessionId, entry.holder)) throw unavailable()
         if (!entry.process) {
           const { resource, lock } = readApplicationInput(bytes, claim.definitionDigest, 'stdio')
           const {
@@ -191,7 +194,8 @@ export class LocalMcpSessions {
           claim,
           check,
           reserve: () => {
-            if (!store.claim(claim.invocationId, digest)) throw duplicate
+            if (!store.claimMcpRead(claim.invocationId, digest, claim.sessionId, entry.holder))
+              throw duplicate
           },
         }
         try {

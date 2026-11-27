@@ -44,6 +44,8 @@ import {
   materialToolsCapability,
   taskSkillCapability,
   skillAuthorityCapability,
+  employeeLocalMcpProtocolVersion,
+  platformProtocolHeader,
   toolActivityProtocolVersion,
   privateCapabilitiesProtocolVersion,
   localMcpCatalogProtocolVersion,
@@ -235,6 +237,9 @@ export class NodeGateway {
     this.executions = ctx.executions
     this.privateInputs = new PrivateInputDeliveries(this.executions.personalInputs, key)
     this.registry = new NodeRegistry(ctx.database, key)
+    this.server.on('headers', (headers) =>
+      headers.push(platformProtocolHeader + ': ' + employeeLocalMcpProtocolVersion),
+    )
     ctx.http.upgrade(ctx, controlPath, (request, socket, head) => {
       this.server.handleUpgrade(request, socket, head, (ws) => {
         void this.accept(ws)
@@ -647,7 +652,7 @@ export class NodeGateway {
       const previous = this.connected.get(hello.nodeId)
       this.protocolVersions.set(socket, version)
       if (negotiated.capabilities.includes(skillAuthorityCapability)) {
-        this.skillAuthority.enable(socket, version)
+        this.skillAuthority.enable(socket, version, version >= employeeLocalMcpProtocolVersion)
         if (version >= skillHostStatusProtocolVersion) this.skillHostReads.enable(socket)
       }
       if (negotiated.capabilities.includes(componentReportCapability))

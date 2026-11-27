@@ -43,6 +43,7 @@ import type { NodeTransfers } from './transfers.ts'
 import { readHostSkillReceipt, readHostStatus } from './host-skill-receipt.ts'
 import { runOnSkillHost } from './host-skill-run.ts'
 import { localCliCredential, MissingCliCredential } from './local-cli-credential.ts'
+import { localMcpEmployeeTools } from './employee-local-mcp.ts'
 
 const unavailable = () => Error('Team skill authorization unavailable')
 function invocationId(executionId: string, key: string, domain = 'teloa-skill-run') {
@@ -63,6 +64,7 @@ export class NodeSkillAuthority {
   private socket: WebSocket | undefined
   private directoryEnabled = false
   private cliEnabled = false
+  private localMcpConnection: AbortController | undefined
   private canInspectHost = false
   private readonly pending = new Map<string, (reply?: SkillAuthorityReply) => void>()
   constructor(
@@ -111,7 +113,9 @@ export class NodeSkillAuthority {
     await this.recordReceipt(signed, result.body, result.proof, signal)
     return result
   }
-  attach(socket?: WebSocket, version = 1) {
+  attach(socket?: WebSocket, version = 1, localMcp = false) {
+    this.localMcpConnection?.abort()
+    this.localMcpConnection = socket && localMcp ? new AbortController() : undefined
     for (const settle of this.pending.values()) settle()
     this.socket = socket
     this.directoryEnabled = !!socket && version >= employeeScriptProtocolVersion
@@ -371,10 +375,41 @@ export class NodeSkillAuthority {
       throw unavailable()
     const signal = AbortSignal.any([caller, AbortSignal.timeout(claim.expiresAt - now)])
     signal.throwIfAborted()
+    return this.readScopedFile(claim.executionId, claim.artifact, signal)
+  }
+  async employeeMcpTool(
+    command: ExecutionCommand,
+    caller: AbortSignal,
+  ): Promise<ChatTurn['employeeLocalMcp']> {
+    if (!this.receiptDirectory || !this.localMcpConnection || command.action.kind !== 'teamWork')
+      return
+    const scope = AbortSignal.any([caller, this.localMcpConnection.signal])
+    const access = localMcpEmployeeTools(
+      this.identity,
+      this.pairing,
+      command,
+      this.receiptDirectory,
+      scope,
+      {
+        query: (request, signal) => this.request(request, signal),
+        recheck: (check, signal) => this.recheck(check, signal),
+        readFile: (file, signal) => this.readScopedFile(command.executionId, file, signal),
+        receipt: (permit, signal) => this.recoverReceipt(permit, signal),
+        run: (permit, input, signal) => this.runProgram(permit, input, signal),
+        invocation: (key) => invocationId(command.executionId, key, 'teloa-application-mcp-read'),
+      },
+    )
+    if (await this.hasOperations<string>(access.list, scope)) return access.invoke
+  }
+  private async readScopedFile(
+    executionId: string,
+    file: import('@teloa/protocol/node').FileRef,
+    signal: AbortSignal,
+  ) {
     const directory = await mkdtemp(join(tmpdir(), 'teloa-team-program-'))
     const path = join(directory, 'program.zip')
     try {
-      await this.transfers.requestToFile(claim.executionId, claim.artifact, path, signal)
+      await this.transfers.requestToFile(executionId, file, path, signal)
       return await readFile(path, { signal })
     } finally {
       await rm(directory, { recursive: true, force: true })

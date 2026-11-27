@@ -79,6 +79,8 @@ pnpm community:skill-executor prepare-package --state /srv/teloa/skill-state --f
 
 在员工的工具权限里选定应用、实际工具和该员工的账号，再点「授予工具权限」。撤销程序运行许可后，原安装对应的工具不能继续使用。平台与 Node 任一方主动连接均可完成检查。远程团队只需要已有的配对网络通道。[实测记录](../../openspec/changes/integrate-community-backend/verification/managed-application-programs.md#本人核对两种连接方向的本地-mcp)
 
+员工办理任务时可连续使用已授予当前账号的读取操作。同一任务、账号和版本共用一个隔离进程，任务结束、会话到期或最后一项读取授权被撤回时关闭。工具回执中断时，员工用原编号和原参数查询结果。本人在应用详情可以核对这一版最近一次经执行器签名的回执时间。
+
 ### 给员工 CLI 配置环境自管账号
 
 对声明使用环境凭据的读取型 CLI，在员工工具授权里选择一个「环境变量」账号，并在团队 Node 上配置该账号登记的变量。变量名须与应用读取的名称一致。应用程序、账号和操作仍需分别授权。平台与 Node 须协商到协议 6。[协议版本](../architecture/foundation/a2-teloa-node/node-protocol.md)

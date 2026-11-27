@@ -1171,6 +1171,28 @@ const migrations = [
        AND p.version_id=v.id AND p.node_id=n.node_id AND p.environment_id=e.environment_id ORDER BY revision DESC LIMIT 1) permission
        ON permission.level='run' AND permission.digest=v.digest AND permission.request_id=c.installation_id
      WHERE c.receipt IS NOT NULL ORDER BY c.resource_id,c.sequence DESC;`,
+  `CREATE TABLE team_local_mcp_sessions (
+    id uuid PRIMARY KEY,execution_id uuid NOT NULL REFERENCES executions,node_id uuid NOT NULL REFERENCES node_bindings,
+    employee_id uuid NOT NULL REFERENCES team_employees,account_id uuid NOT NULL REFERENCES team_accounts,
+    resource_id uuid NOT NULL REFERENCES team_resources,version_id uuid NOT NULL REFERENCES team_versions,
+    host_revision integer NOT NULL,installation_revision integer NOT NULL,permit jsonb NOT NULL,
+    expires_at timestamptz NOT NULL);
+    CREATE INDEX local_mcp_session_scope ON team_local_mcp_sessions(execution_id,account_id,resource_id,expires_at);
+    CREATE VIEW employee_local_mcp_reads AS SELECT g.id AS grant_id,g.employee_id,g.account_id,
+      v.workspace_id,v.owner_id,v.team_id,v.resource_id,v.version_id,v.node_id,v.host_revision,
+      p.revision AS installation_revision,edition.digest AS definition_digest,edition.definition AS resource,
+      g.tool,obs.item AS observed,a.name AS account_name
+      FROM current_local_mcp_catalogs v
+      JOIN employee_tool_grants g ON g.application_id=v.resource_id AND g.revoked_at IS NULL AND g.mcp_node_id=v.node_id
+        AND g.mcp_installation=jsonb_build_object('versionId',v.version_id,'permissionId',v.installation_id,'hostRevision',v.host_revision)
+      JOIN team_versions edition ON edition.id=v.version_id
+      JOIN team_environment_program_permissions p ON p.request_id=v.installation_id AND p.workspace_id=v.workspace_id
+      JOIN team_accounts a ON a.id=g.account_id AND a.workspace_id=v.workspace_id AND (a.team_id IS NULL OR a.team_id=v.team_id)
+      JOIN team_employees e ON e.id=g.employee_id AND e.team_id=v.team_id AND e.status='active'
+      CROSS JOIN LATERAL jsonb_array_elements(v.receipt->'tools') obs(item)
+      WHERE obs.item->>'name'=g.tool AND obs.item->>'digest'=g.mcp_tool_digest
+        AND EXISTS(SELECT 1 FROM jsonb_array_elements(edition.definition#>'{definition,tools}') d(item)
+          WHERE d.item->>'key'=g.tool AND d.item->>'action'='read');`,
 ]
 
 export const businessSchemaVersion = migrations.length

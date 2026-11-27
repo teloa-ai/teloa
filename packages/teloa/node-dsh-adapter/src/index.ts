@@ -7,6 +7,7 @@ import { connectMaterialTools, materialToolNames } from './material-tools.ts'
 import { connectRecordChanges, recordChangeToolNames } from './record-change-tools.ts'
 import { connectRecordEntry, recordEntryToolNames } from './record-entry-tools.ts'
 import { connectEmployeeScripts, employeeScriptToolNames } from './employee-script-tools.ts'
+import { connectEmployeeLocalMcp, employeeLocalMcpToolNames } from './employee-local-mcp.ts'
 import { connectEmployeeCli, employeeCliToolNames } from './employee-cli-tools.ts'
 import { connectSkillTool, skillToolName } from './skill-tool.ts'
 import { createInterface } from 'node:readline'
@@ -85,6 +86,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       'recordEntry' in turn ||
       'employeeScripts' in turn ||
       'employeeCli' in turn ||
+      'employeeLocalMcp' in turn ||
       'materials' in turn ||
       'readSkill' in turn ||
       'environmentTools' in turn ||
@@ -266,6 +268,7 @@ async function runDshTurn(
                   ...(turn.recordEntry ? recordEntryToolNames : []),
                   ...(turn.employeeScripts ? employeeScriptToolNames : []),
                   ...(turn.employeeCli ? employeeCliToolNames : []),
+                  ...(turn.employeeLocalMcp ? employeeLocalMcpToolNames : []),
                   ...(turn.materials ? materialToolNames(turn.materials.canEdit) : []),
                   ...(turn.readSkill ? [skillToolName] : []),
                 ],
@@ -279,6 +282,7 @@ async function runDshTurn(
                 ...(turn.recordEntry ? { recordEntry: true } : {}),
                 ...(turn.employeeScripts ? { employeeScripts: true } : {}),
                 ...(turn.employeeCli ? { employeeCli: true } : {}),
+                ...(turn.employeeLocalMcp ? { employeeLocalMcp: true } : {}),
                 ...(turn.readSkill ? { readSkills: true } : {}),
                 ...(turn.maxOutputTokens ? { maxOutputTokens: turn.maxOutputTokens } : {}),
               },
@@ -326,7 +330,8 @@ async function runDshTurn(
         turn.recordEntry ||
         turn.recordChanges ||
         turn.employeeScripts ||
-        turn.employeeCli
+        turn.employeeCli ||
+        turn.employeeLocalMcp
           ? ['ipc' as const]
           : []),
       ],
@@ -346,6 +351,9 @@ async function runDshTurn(
     const closeRecords = turn.recordEntry ? connectRecordEntry(child, turn.recordEntry) : undefined
     const closeScripts = turn.employeeScripts
       ? connectEmployeeScripts(child, turn.employeeScripts)
+      : undefined
+    const closeLocalMcp = turn.employeeLocalMcp
+      ? connectEmployeeLocalMcp(child, turn.employeeLocalMcp)
       : undefined
     const closeCli = turn.employeeCli ? connectEmployeeCli(child, turn.employeeCli) : undefined
     const closeMaterialTools = turn.materials
@@ -492,6 +500,7 @@ async function runDshTurn(
       closeRecords?.()
       closeScripts?.()
       closeCli?.()
+      closeLocalMcp?.()
       closeMaterialTools?.()
       closeSkillTool?.()
       turn.signal.removeEventListener('abort', interrupt)

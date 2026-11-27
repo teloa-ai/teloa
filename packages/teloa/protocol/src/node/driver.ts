@@ -30,6 +30,10 @@ export interface ChatTurn {
     call: import('./employee-scripts.ts').EmployeeScriptToolCall,
     signal?: AbortSignal,
   ) => Promise<import('./employee-scripts.ts').EmployeeScriptResult>
+  employeeLocalMcp?: (
+    call: import('./local-mcp-employee.ts').LocalMcpEmployeeCall,
+    signal?: AbortSignal,
+  ) => Promise<import('./local-mcp-employee.ts').LocalMcpEmployeeResult>
   employeeCli?: (
     call: import('./cli-authority.ts').EmployeeCliCall,
     signal?: AbortSignal,
@@ -65,6 +69,7 @@ export type QuestionTurn = Omit<
   | 'recordChanges'
   | 'recordEntry'
   | 'employeeScripts'
+  | 'employeeLocalMcp'
   | 'employeeCli'
   | 'readSkill'
   | 'sharedFiles'

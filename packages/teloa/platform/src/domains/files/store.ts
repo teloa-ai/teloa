@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import { EventEmitter } from 'node:events'
 import type { IncomingMessage } from 'node:http'
@@ -27,7 +27,8 @@ import { discardExpiredConversationUploads } from './conversation-uploads.ts'
 import { ContentFiles } from './content.ts'
 import { chunkDigest, requestBytes, sizeOf } from './parts.ts'
 
-type StoredPurpose = FilePurpose | { kind: 'skill-program'; invocationId: string }
+type SchemaPurpose = { kind: 'mcp-input-schema'; grantId: string; binding: Binding }
+type StoredPurpose = FilePurpose | { kind: 'skill-program'; invocationId: string } | SchemaPurpose
 type FileRow = {
   id: string
   execution_id: string
@@ -48,6 +49,12 @@ export type ProgramFileReader = (
   nodeId: string,
   file: FileRef,
 ) => Promise<FileRef & { prefix?: Buffer }>
+export type SchemaFileReader = (
+  client: PoolClient,
+  scope: SchemaPurpose,
+  executionId: string,
+  file: FileRef,
+) => Promise<Buffer>
 type FileProof = Pick<IncomingMessage, 'method' | 'headers'>
 const ref = (row: FileRow): FileRef => ({
   id: row.id,
@@ -71,6 +78,7 @@ function matches(row: FileRow, file: FileRef) {
 export class FileStore {
   private readonly db: Database
   private programFileReader: ProgramFileReader | undefined
+  private schemaFileReader: SchemaFileReader | undefined
   readonly content: ContentFiles
   readonly receipts = new EventEmitter<{
     verified: [string, { type: 'fileReceipt'; executionId: string; file: FileRef }]
@@ -85,8 +93,22 @@ export class FileStore {
       if (this.programFileReader === reader) this.programFileReader = undefined
     })
   }
+  registerSchemaFileReader(ctx: Context, reader: SchemaFileReader) {
+    this.schemaFileReader = reader
+    ctx.on('dispose', () => {
+      if (this.schemaFileReader === reader) this.schemaFileReader = undefined
+    })
+  }
   private async downloadSource(client: PoolClient, row: FileRow) {
     const file = ref(row)
+    if (row.purpose.kind === 'mcp-input-schema') {
+      if (!this.schemaFileReader || row.node_id !== row.purpose.binding.nodeId)
+        throw new HttpError(403, 'read_not_authorized')
+      const prefix = await this.schemaFileReader(client, row.purpose, row.execution_id, file)
+      if (prefix.length !== file.bytes || sha256(prefix) !== file.digest)
+        throw new HttpError(403, 'read_not_authorized')
+      return { ...file, bytes: 0, prefix }
+    }
     if (row.purpose.kind !== 'skill-program') return file
     if (!this.programFileReader) throw new HttpError(403, 'read_not_authorized')
     return this.programFileReader(
@@ -108,9 +130,34 @@ export class FileStore {
     await this.register(client, binding, executionId, file, { kind: 'skill-program', invocationId })
     await client.query('UPDATE execution_files SET complete=true WHERE id=$1', [file.id])
   }
+  async attachMcpSchema(
+    client: PoolClient,
+    binding: Binding,
+    executionId: string,
+    grantId: string,
+    bytes: Buffer,
+  ) {
+    const digest = sha256(bytes)
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      'mcp-schema:' + executionId + ':' + grantId,
+    ])
+    const previous = await client.query<FileRow>(
+      "SELECT * FROM execution_files WHERE execution_id=$1 AND node_id=$2 AND purpose->>'kind'='mcp-input-schema' AND purpose->>'grantId'=$3 AND digest=$4 AND complete LIMIT 1",
+      [executionId, binding.nodeId, grantId, digest],
+    )
+    if (previous.rows[0]) return ref(previous.rows[0])
+    const file = { id: randomUUID(), bytes: bytes.length, digest }
+    await this.register(client, binding, executionId, file, {
+      kind: 'mcp-input-schema',
+      grantId,
+      binding,
+    })
+    await client.query('UPDATE execution_files SET complete=true WHERE id=$1', [file.id])
+    return file
+  }
   async isProgramInput(client: PoolClient, binding: Binding, executionId: string, fileId: string) {
     const result = await client.query(
-      "SELECT 1 FROM execution_files WHERE id=$1 AND execution_id=$2 AND node_id=$3 AND workspace_id=$4 AND purpose->>'kind'='skill-program'",
+      "SELECT 1 FROM execution_files WHERE id=$1 AND execution_id=$2 AND node_id=$3 AND workspace_id=$4 AND purpose->>'kind' IN ('skill-program','mcp-input-schema')",
       [fileId, executionId, binding.nodeId, binding.workspaceId],
     )
     return !!result.rowCount
@@ -290,7 +337,7 @@ export class FileStore {
           `SELECT f.* FROM execution_files f JOIN executions e ON e.id=f.execution_id JOIN node_bindings n ON n.node_id=f.node_id
         WHERE f.id=$1 AND e.id=$2 AND n.node_id=$3 AND n.owner_id=$4 AND n.workspace_id=$5 AND n.environment_id=$6 AND n.revoked_at IS NULL
         AND e.state NOT IN ('cancelled','failed') AND f.complete
-        AND (f.purpose->>'kind' IN ('input','parameters','skill-program') OR (e.state<>'completed' AND f.purpose->>'kind'='attachment' AND EXISTS(
+        AND (f.purpose->>'kind' IN ('input','parameters','skill-program','mcp-input-schema') OR (e.state<>'completed' AND f.purpose->>'kind'='attachment' AND EXISTS(
           SELECT 1 FROM conversation_attachment_uploads u WHERE u.file_id=f.id AND u.message_id=e.input_id AND u.complete)))` +
             parameterAccess +
             ' FOR UPDATE OF f FOR SHARE OF n,e',
@@ -338,7 +385,7 @@ export class FileStore {
       const stale = await client.query<{
         id: string
       }>(`SELECT f.id FROM execution_files f WHERE staged AND linked_at IS NULL
-        AND touched_at<now()-interval '1 day' AND purpose->>'kind' IN ('attachment','event','skill-program')
+        AND touched_at<now()-interval '1 day' AND purpose->>'kind' IN ('attachment','event','skill-program','mcp-input-schema')
         AND NOT EXISTS(SELECT 1 FROM execution_file_grants g WHERE g.file_id=f.id AND g.expires_at>now())
         AND NOT EXISTS(SELECT 1 FROM execution_events e WHERE e.id=f.id)
         AND NOT EXISTS(SELECT 1 FROM artifact_publication_files p WHERE p.stored_id=f.id)

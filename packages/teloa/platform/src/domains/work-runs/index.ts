@@ -15,6 +15,7 @@ import { serveRecordChanges } from './record-changes.ts'
 import { serveRecordEntry } from './record-entry-tool.ts'
 import { serveSkillRead } from './skill-tools.ts'
 import { answerSkillAuthority, skillProgramFileReader } from './skill-permits.ts'
+import { localSchemaReader } from './local-mcp-permits.ts'
 import { templateSkills } from '../resources/index.ts'
 import { WorkControls } from './controls.ts'
 import { refreshWorkerAvailability } from '../work-queue/index.ts'
@@ -92,6 +93,7 @@ export const workRunsPlugin = {
     if (options.key) {
       const key = options.key
       ctx.files.registerProgramFileReader(ctx, skillProgramFileReader(ctx))
+      ctx.files.registerSchemaFileReader(ctx, localSchemaReader(ctx))
       ctx.nodes?.skillAuthority.register(ctx, (binding, request, environmentCredentials) =>
         answerSkillAuthority(ctx, key, binding, request, environmentCredentials),
       )

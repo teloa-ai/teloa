@@ -249,6 +249,16 @@ test(
       leases.at(-1).close()
       await leases.at(-1).closed
       await removed(containers[2])
+      const reopened = await openHostMcpSession(ipc, pairing, grantSession(other), recheck, signal)
+      leases.push(reopened)
+      const ended = readPermit(other, count, input)
+      await assert.rejects(run(ended, input))
+      assert.equal((await inspect(ended)).body.state, 'absent')
+      assert.equal(
+        containers.length,
+        3,
+        'a lost application process cannot silently restart under the old session',
+      )
       assert.deepEqual(await inspect(p), receipt)
       assert.deepEqual(calls, ['count', 'summary', 'count', 'count', 'summary'])
     } finally {

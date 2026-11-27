@@ -169,3 +169,9 @@ export const applicationProgramsPlugin = {
     })
   },
 }
+export {
+  employeeLocalRead,
+  employeeLocalProgram,
+  localGrantIds,
+  type EmployeeLocalRead,
+} from './employee-mcp.ts'

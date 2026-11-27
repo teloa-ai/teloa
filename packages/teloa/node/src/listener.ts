@@ -1,6 +1,7 @@
 import { createServer as httpServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as httpsServer, type ServerOptions } from 'node:https'
 import { once } from 'node:events'
+import { platformProtocolHeader } from '@teloa/protocol/node'
 import { WebSocketServer } from 'ws'
 import { terminalWindow } from '@teloa/protocol'
 import {
@@ -98,7 +99,13 @@ export async function listenForPlatform(
     }
     ws.handleUpgrade(req, socket, head, (connection) => {
       void node
-        .serveConnection(connection, options.onReady, options.platformOrigin, true)
+        .serveConnection(
+          connection,
+          options.onReady,
+          options.platformOrigin,
+          true,
+          req.headers[platformProtocolHeader],
+        )
         .catch(() => connection.terminate())
     })
   })

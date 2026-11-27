@@ -3,6 +3,7 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { chmod, mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import {
   canonicalJson,
@@ -120,6 +121,46 @@ test('a receipt listener uses an existing read-only ledger and an independent so
     assert.deepEqual(reader.read(call, digest), { state: 'absent' })
   } finally {
     reader.close()
+  }
+})
+
+test('a version-one receipt ledger keeps its identity and confirmed result when employee MCP sessions are enabled', async (t) => {
+  const f = await fixture(t)
+  const path = join(f.directory, 'skill-receipts.sqlite')
+  const key = generateKeyPairSync('ed25519').privateKey
+  const id = randomUUID(),
+    digest = sha256('original request'),
+    result = '{"total":8}'
+  const original = new DatabaseSync(path)
+  try {
+    original.exec(`CREATE TABLE executor_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1), pem TEXT NOT NULL);
+      CREATE TABLE skill_receipts(id TEXT PRIMARY KEY, permit_digest TEXT NOT NULL, result TEXT);
+      PRAGMA user_version=1`)
+    original
+      .prepare('INSERT INTO executor_identity VALUES(1,?)')
+      .run(key.export({ type: 'pkcs8', format: 'pem' }))
+    original.prepare('INSERT INTO skill_receipts VALUES(?,?,?)').run(id, digest, result)
+  } finally {
+    original.close()
+  }
+  await chmod(path, 0o600)
+  for (const mode of ['read-only', 'writable']) {
+    const store = new SkillReceiptStore(f.directory, mode)
+    try {
+      assert.equal(publicIdentity(store.key), publicIdentity(key))
+      assert.deepEqual(store.read(id, digest), { state: 'confirmed', result })
+      if (mode === 'writable')
+        assert.equal(store.claimMcpRead(randomUUID(), sha256('sample'), 'session', 'holder'), true)
+    } finally {
+      store.close()
+    }
+  }
+  const reopened = new SkillReceiptStore(f.directory, 'read-only')
+  try {
+    assert.equal(reopened.acceptsMcpSession('session', 'another holder'), false)
+    assert.deepEqual(reopened.read(id, digest), { state: 'confirmed', result })
+  } finally {
+    reopened.close()
   }
 })
 
