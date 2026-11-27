@@ -32,6 +32,7 @@ export type SkillHostOptions = {
   driver: Parameters<typeof runPreparedSkillProgram>[0]
   recheck: (check: SkillGrantCheck, signal: AbortSignal) => Promise<string>
   archive?: ApplicationArchiveReader
+  credentialValue?: (permitDigest: string, signal: AbortSignal) => Promise<string>
   application?: (
     permit: SkillRunPermit,
     call: SkillApplicationCall,
@@ -112,6 +113,12 @@ export function openTeamSkillHost(options: SkillHostOptions) {
           {
             assertCurrent: current,
             archive: archiveReader,
+            ...(claim.credentialVariable && options.credentialValue
+              ? {
+                  credentialValue: (signal: AbortSignal) =>
+                    options.credentialValue!(job.digest, signal),
+                }
+              : {}),
           },
           signal,
         )

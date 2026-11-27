@@ -42,6 +42,7 @@ import {
 import type { NodeTransfers } from './transfers.ts'
 import { readHostSkillReceipt, readHostStatus } from './host-skill-receipt.ts'
 import { runOnSkillHost } from './host-skill-run.ts'
+import { localCliCredential, MissingCliCredential } from './local-cli-credential.ts'
 
 const unavailable = () => Error('Team skill authorization unavailable')
 function invocationId(executionId: string, key: string, domain = 'teloa-skill-run') {
@@ -96,6 +97,8 @@ export class NodeSkillAuthority {
       throw unavailable()
     const current = await this.recoverReceipt(signed, signal)
     if (current.body.state !== 'absent') return current
+    if ('credentialVariable' in signed.claim && signed.claim.credentialVariable)
+      localCliCredential(signed.claim.credentialVariable)
     const result = await runOnSkillHost(
       this.receiptDirectory,
       signed,
@@ -209,8 +212,9 @@ export class NodeSkillAuthority {
       const receipt = await this.runProgram(permit, input, scope)
       if (receipt.body.state === 'confirmed' && typeof receipt.result === 'string')
         return { state: 'confirmed' as const, key, result: receipt.result }
-    } catch {
+    } catch (error) {
       scope.throwIfAborted()
+      if (error instanceof MissingCliCredential) throw error
     }
     return { state: 'unconfirmed' as const, key }
   }
@@ -344,7 +348,13 @@ export class NodeSkillAuthority {
         },
         scope,
       )
-      return this.employeeOutcome(permit, input, key, scope)
+      try {
+        return await this.employeeOutcome(permit, input, key, scope)
+      } catch (error) {
+        if (error instanceof MissingCliCredential)
+          return { state: 'not-started', key, reason: 'runtime_credential_missing' }
+        throw error
+      }
     }
   }
   async readArchive(permit: TeamProgramPermit, caller: AbortSignal) {

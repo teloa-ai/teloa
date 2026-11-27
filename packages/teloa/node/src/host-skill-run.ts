@@ -12,6 +12,7 @@ import {
   type TeamProgramPermit,
 } from '@teloa/protocol/node'
 import { postToSkillHost, verifiedHostReceipt } from './host-skill-receipt.ts'
+import { answerCliCredential } from './local-cli-credential.ts'
 
 /** The operator supplies the socket. A script cannot choose a destination or a host path. */
 export async function runOnSkillHost(
@@ -51,6 +52,7 @@ export async function runOnSkillHost(
     fail = reject
   })
   let uploading = false
+  let credentialRequested = false
   const abort = () => {
     fail(unavailable())
     socket.terminate()
@@ -61,6 +63,14 @@ export async function runOnSkillHost(
   socket.once('close', () => fail(unavailable()))
   async function answer(raw: string) {
     const value: unknown = JSON.parse(raw)
+    if (value && typeof value === 'object' && 'kind' in value && value.kind === 'cliCredential') {
+      if (!uploading || credentialRequested) throw unavailable()
+      credentialRequested = true
+      const reply = await answerCliCredential(value, permit, digest, recheck, signal)
+      signal.throwIfAborted()
+      socket.send(JSON.stringify(reply))
+      return
+    }
     const ready = localSkillArchiveTicket.safeParse(value)
     if (ready.success) {
       if (uploading) throw unavailable()

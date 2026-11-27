@@ -10,9 +10,10 @@ function emit(value) {
   process.stdout.write(JSON.stringify(value) + '\n')
 }
 
-async function run(entry, args) {
+async function run(entry, args, env) {
   const child = spawn(process.execPath, [entry, ...args], {
     cwd: '/work',
+    env,
     stdio: ['ignore', 'pipe', 'ignore'],
   })
   const parts = []
@@ -32,14 +33,20 @@ try {
   const entry = await prepareApplication(name, bin)
   emit({ kind: 'prepared' })
   for await (const line of lines) {
-    const args = JSON.parse(line)
+    const frame = JSON.parse(line)
+    const args = Array.isArray(frame) ? frame : frame.args
     if (
       !Array.isArray(args) ||
       args.length > 100 ||
       args.some((v) => typeof v !== 'string' || v.includes('\0'))
     )
       throw Error()
-    await run(entry, args)
+    const env = { ...process.env }
+    if (!Array.isArray(frame)) {
+      if (typeof frame.variable !== 'string' || typeof frame.value !== 'string') throw Error()
+      env[frame.variable] = frame.value
+    }
+    await run(entry, args, env)
     // Keep the transport open until the host confirms delivery and tears down the container.
     break
   }

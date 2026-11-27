@@ -10,6 +10,7 @@ export {
   readApplicationInput,
 } from './application-bundle.ts'
 export * from './cli-authority.ts'
+export * from './cli-credential.ts'
 export * from './team-work.ts'
 export * from './files.ts'
 export * from './file-parts.ts'

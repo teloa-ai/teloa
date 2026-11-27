@@ -26,6 +26,7 @@ export async function runCliWithReceipt(
         lock,
         parameters: input,
         operation: claim.operation,
+        ...(claim.credentialVariable ? { credentialVariable: claim.credentialVariable } : {}),
       },
       {
         ...scope,

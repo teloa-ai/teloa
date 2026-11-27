@@ -43,7 +43,6 @@ import {
   materialToolsCapability,
   taskSkillCapability,
   skillAuthorityCapability,
-  applicationCliProtocolVersion,
   toolActivityProtocolVersion,
   taskSkillDirectoryCapability,
   stopTeamWorkCapability,
@@ -55,7 +54,6 @@ import {
   ControlError,
   encodeControl,
   negotiateProtocolVersion,
-  employeeScriptProtocolVersion,
   skillHostStatusProtocolVersion,
   makeHostQuery,
   verifyHostStatus,
@@ -641,11 +639,7 @@ export class NodeGateway {
       const previous = this.connected.get(hello.nodeId)
       if (version >= toolActivityProtocolVersion) this.toolActivitySockets.add(socket)
       if (negotiated.capabilities.includes(skillAuthorityCapability)) {
-        this.skillAuthority.enable(
-          socket,
-          version >= employeeScriptProtocolVersion,
-          version >= applicationCliProtocolVersion,
-        )
+        this.skillAuthority.enable(socket, version)
         if (version >= skillHostStatusProtocolVersion) this.skillHostReads.enable(socket)
       }
       if (negotiated.capabilities.includes(componentReportCapability))

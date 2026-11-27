@@ -73,6 +73,12 @@ pnpm community:skill-executor prepare-package --state /srv/teloa/skill-state --f
 
 命令输出 SHA-512 完整性值和字节数，可与锁文件逐项比对。保存原件时只复制文件。员工实际调用后，执行器按获准版本的锁读取原件并再次核对，在隔离容器中离线安装。缺文件或摘要不符时，补齐同一版原件后再办理。程序准备、团队运行许可与员工的操作授权分别生效。[应用准备与员工授权](../teams/extension-preparation.md)
 
+### 给员工 CLI 配置环境自管账号
+
+对声明使用环境凭据的读取型 CLI，在员工工具授权里选择一个「环境变量」账号，并在团队 Node 上配置该账号登记的变量。变量名须与应用读取的名称一致。应用程序、账号和操作仍需分别授权。平台与 Node 须协商到协议 6。[协议版本](../architecture/foundation/a2-teloa-node/node-protocol.md)
+
+程序依赖安装完成后，执行器才向已配对的 Node 领取本次调用所需的变量。变量缺失时，员工收到 `runtime_credential_missing`，本次调用尚未启动。补配后沿用原调用编号。回执丢失时也使用原编号核对，已完成的结果可在移除变量后找回。程序若直接输出该秘密，回执标记输出已隐藏。[凭据来源与可见范围](../architecture/foundation/a2-teloa-node/access-and-credentials.md#凭据来源与使用node-d06)
+
 ### 从工作台核对执行器
 
 本人从团队技能的固定版本或团队应用的程序详情点「核对执行器」。平台沿团队 Node 当前的配对连接向已登记的执行器查询。只启动 `serve-receipts` 时显示「只提供回执查询」。使用 `serve-scripts` 时，执行器重新读取 Docker 的资源限制能力和固定镜像状态，成功后返回启动时隔离实测的时间。页面分别列出本次核对和隔离实测的时间。Docker 或镜像检查失败时会说明执行器已响应、隔离条件尚待核实。Node 离线或执行器未响应时可在恢复后重新核对。[协议版本](../architecture/foundation/a2-teloa-node/node-protocol.md#身份与消息)

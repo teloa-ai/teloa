@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { canonicalJson } from '../canonical-json.ts'
 import { skillDirectoryLimits } from '../teams/local-skills.ts'
 import { cliGrantQuery, cliGrantPage, cliPermitRequest } from './cli-authority.ts'
+import { cliCredentialVariable } from './cli-credential.ts'
 import { employeeScriptGrantRequest } from '../teams/skill-program.ts'
 import { checkRequestProof, fileRefSchema, requestProof, sha256 } from './files.ts'
 import { bindingSchema, publicKeyText } from './binding.ts'
@@ -55,6 +56,7 @@ export type SkillRunPermit = z.infer<typeof skillRunPermit>
 export const cliRunClaim = run
   .extend({
     kind: z.literal('application-cli'),
+    credentialVariable: cliCredentialVariable.optional(),
     operation: z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/),
     definitionDigest: hash,
     accountId: id,

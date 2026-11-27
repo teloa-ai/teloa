@@ -3,6 +3,7 @@ import { fileRefSchema } from './files.ts'
 import { employeeProgramOutcome, invocationKey } from './employee-scripts.ts'
 
 export const applicationCliProtocolVersion = 4
+export const cliEnvironmentProtocolVersion = 6
 const id = z.uuid()
 const grant = z.strictObject({
   resourceId: id,
@@ -55,5 +56,13 @@ export const employeeCliCall = z.discriminatedUnion('kind', [
   }),
 ])
 export type EmployeeCliCall = z.infer<typeof employeeCliCall>
-export const employeeCliResult = z.union([cliGrantPage, employeeProgramOutcome])
+export const employeeCliResult = z.union([
+  cliGrantPage,
+  employeeProgramOutcome,
+  z.strictObject({
+    state: z.literal('not-started'),
+    key: invocationKey,
+    reason: z.literal('runtime_credential_missing'),
+  }),
+])
 export type EmployeeCliResult = z.infer<typeof employeeCliResult>

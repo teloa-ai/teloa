@@ -9,6 +9,11 @@ import {
   publicIdentity,
   skillPermitLifetimeMs,
   skillReceiptConfirmation,
+  cliCredentialDelivery,
+  cliCredentialPayload,
+  openScopedInput,
+  scopedKey,
+  signCliCredentialChallenge,
   teamSkillHostPin,
   type SkillHostReceipt,
 } from '@teloa/protocol/node'
@@ -57,6 +62,7 @@ export async function listenForSkillRuns(
   const registration = teamSkillHostPin.parse(pin)
   const path = await skillSocketPath(directory, socketDirectory, localSkillRun.socket)
   const identity = new SkillReceiptStore(directory, 'read-only')
+  const signingKey = identity.key
   try {
     if (publicIdentity(identity.key) !== registration.executorKey)
       throw Error('The registered public key does not match the executor')
@@ -123,7 +129,13 @@ export async function listenForSkillRuns(
     ws.on('message', (raw, binary) => {
       try {
         if (binary) throw Error('Expected proof')
-        const { nonce, proof } = skillReceiptConfirmation.parse(JSON.parse(raw.toString()))
+        const message: unknown = JSON.parse(raw.toString())
+        const delivery = cliCredentialDelivery.safeParse(message)
+        if (delivery.success) {
+          if (!confirmations.emit(delivery.data.ticket, delivery.data.sealed)) ws.terminate()
+          return
+        }
+        const { nonce, proof } = skillReceiptConfirmation.parse(message)
         if (!confirmations.emit(nonce, proof)) ws.terminate()
       } catch {
         ws.terminate()
@@ -140,6 +152,34 @@ export async function listenForSkillRuns(
         platformKey: registration.platformKey,
         driver,
         ...(archive ? { archive } : {}),
+        async credentialValue(permitDigest, caller) {
+          const signal = AbortSignal.any([
+            caller,
+            stop.signal,
+            AbortSignal.timeout(localSkillReceipt.lifetimeMs),
+          ])
+          const keys = await scopedKey()
+          signal.throwIfAborted()
+          const ticket = randomUUID()
+          const reply = once(confirmations, ticket, { signal })
+          const request = signCliCredentialChallenge(signingKey, {
+            kind: 'cliCredential',
+            ticket,
+            permitDigest,
+            key: keys.publicKey,
+          })
+          ws.send(JSON.stringify(request))
+          const [sealed] = await reply
+          const payload = await openScopedInput(
+            keys.privateKey,
+            cliCredentialPayload,
+            sealed as string,
+          )
+          if (payload.ticket !== ticket || payload.permitDigest !== permitDigest)
+            throw Error('Invalid CLI credential delivery')
+          signal.throwIfAborted()
+          return payload.value
+        },
         async recheck(check, caller) {
           const signal = AbortSignal.any([
             stop.signal,

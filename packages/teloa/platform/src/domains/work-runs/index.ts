@@ -92,8 +92,8 @@ export const workRunsPlugin = {
     if (options.key) {
       const key = options.key
       ctx.files.registerProgramFileReader(ctx, skillProgramFileReader(ctx))
-      ctx.nodes?.skillAuthority.register(ctx, (binding, request) =>
-        answerSkillAuthority(ctx, key, binding, request),
+      ctx.nodes?.skillAuthority.register(ctx, (binding, request, environmentCredentials) =>
+        answerSkillAuthority(ctx, key, binding, request, environmentCredentials),
       )
       ctx.nodes?.registerAssignedInput(ctx, (id, recipient, proof, binding) =>
         runs.input(id, recipient, proof, binding),

@@ -1,4 +1,5 @@
 import { validProgramFilePath } from '@teloa/protocol'
+import { isProgramEnvironmentName } from '@teloa/protocol/node'
 
 /** Options assembled by the trusted host after checking the selected tool and its caller. */
 export type ProgramFile = { path: string; content: Uint8Array }
@@ -44,12 +45,6 @@ export function hasControlCharacter(value: string) {
   )
 }
 export function environmentName(value: string): string {
-  if (
-    typeof value !== 'string' ||
-    !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(value) ||
-    /^(?:NODE_|NPM_|LD_|DYLD_|DOCKER_|TELOA_)/i.test(value) ||
-    /^(?:PATH|HOME|PWD|SHELL|USER|TMPDIR|TMP|TEMP)$/i.test(value)
-  )
-    throw invalid()
+  if (typeof value !== 'string' || !isProgramEnvironmentName(value)) throw invalid()
   return value
 }

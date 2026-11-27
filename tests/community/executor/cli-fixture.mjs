@@ -93,13 +93,19 @@ function bundle(resource, entry, { programName, lockPadding = 0 } = {}) {
 
 export function sampleCli(options) {
   const resource = application('cli')
+  if (options?.environmentAccount) resource.definition.authentication = 'environment'
   resource.definition.tools[0].cli = countOperation()
   const { lock, archives } = bundle(
     resource,
     `
     import { count } from 'sample-units'
     import { existsSync } from 'node:fs'
-    console.log(JSON.stringify({count, args: process.argv.slice(2), uid: process.getuid(),
+    import { createHash } from 'node:crypto'
+    const credential = process.env.SAMPLE_STOCK_TOKEN
+    if (credential && process.argv.includes('--label=echo-selected-credential')) console.log(credential)
+    else console.log(JSON.stringify({count, args: process.argv.slice(2), uid: process.getuid(),
+      ...(credential ? {accountDigest: createHash('sha256').update(credential).digest('hex'),
+        unrelatedVisible: Boolean(process.env.SAMPLE_OTHER_ACCOUNT)} : {}),
       installedByScript: existsSync('/work/installed-by-script')}))
   `,
     options,

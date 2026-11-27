@@ -15,7 +15,7 @@ import {
 } from './skill-host-status.ts'
 import { reversePartRequest, reversePartResult } from './file-parts.ts'
 import { z } from 'zod'
-import { applicationCliProtocolVersion } from './cli-authority.ts'
+import { applicationCliProtocolVersion, cliEnvironmentProtocolVersion } from './cli-authority.ts'
 import { maxMessageFiles } from '../workbench/message-files.ts'
 import { executionTeamSnapshot } from '../workbench/execution-team.ts'
 import { toolActivity } from '../workbench/tool-activity.ts'
@@ -51,9 +51,10 @@ import {
 export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const toolActivityProtocolVersion = 5
-export const protocolVersion = toolActivityProtocolVersion
+export const protocolVersion = cliEnvironmentProtocolVersion
 export const supportedProtocolVersions = [
   protocolVersion,
+  toolActivityProtocolVersion,
   applicationCliProtocolVersion,
   skillHostStatusProtocolVersion,
   2,

@@ -1,6 +1,7 @@
 import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import type { Binding, CliGrantPage, CliPermitRequest } from '@teloa/protocol/node'
+import { cliCredentialVariable } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import { currentProgramPermission } from '../resources/index.ts'
 import { installedProgram } from './editions.ts'
@@ -15,6 +16,7 @@ export async function permittedCliOperation(
   binding: Binding,
   employee: string,
   target: Identity,
+  environmentCredentials: boolean,
 ) {
   const team = binding.teamId
   if (!team) throw unavailable()
@@ -26,7 +28,6 @@ export async function permittedCliOperation(
     edition.nodeId !== binding.nodeId ||
     !file ||
     file.digest !== edition.program.dependencyLock.sha256 ||
-    resource.definition.authentication !== 'none' ||
     resource.definition.transport !== 'cli'
   )
     throw unavailable()
@@ -44,6 +45,24 @@ export async function permittedCliOperation(
     target.operation,
   )
   if (grant.grantId !== target.grantId) throw unavailable()
+  let credentialVariable: string | undefined
+  if (resource.definition.authentication !== 'none') {
+    if (!environmentCredentials || resource.definition.authentication !== 'environment')
+      throw unavailable()
+    const { settings } = await ctx.teamAccess.requireAccount(
+      client,
+      owner,
+      team,
+      target.accountId,
+      'account',
+    )
+    if (
+      settings.secret.mode !== 'environment' ||
+      !cliCredentialVariable.safeParse(settings.secret.variable).success
+    )
+      throw unavailable()
+    credentialVariable = settings.secret.variable
+  }
   const ready = await ctx.teamAccess.readinessIn(client, owner, team)
   const entry = ready.resources.find((item) => item.id === target.resourceId)
   if (!ready.online || !entry || entry.missing.some((reason) => reason !== 'binding:program'))
@@ -56,6 +75,7 @@ export async function permittedCliOperation(
     versionId: edition.versionId,
     definitionDigest: edition.digest,
     installationRevision: permission.revision,
+    credentialVariable,
   }
 }
 
@@ -65,20 +85,29 @@ export async function employeeCliGrants(
   binding: Binding,
   employee: string,
   after: string | null,
+  environmentCredentials: boolean,
 ): Promise<CliGrantPage> {
   const { rows } = await client.query<Identity & { accountName: string }>(
     `SELECT g.id AS "grantId",g.application_id AS "resourceId",g.account_id AS "accountId",g.tool AS operation,a.name AS "accountName"
      FROM employee_tool_grants g JOIN team_resources r ON r.id=g.application_id
      JOIN team_versions v ON v.id=r.version_id JOIN team_accounts a ON a.id=g.account_id
      WHERE g.employee_id=$1 AND r.team_id=$2 AND g.revoked_at IS NULL AND r.kind='application'
-       AND v.definition#>>'{definition,transport}'='cli' AND v.definition#>>'{definition,authentication}'='none'
+       AND v.definition#>>'{definition,transport}'='cli'
+       AND (v.definition#>>'{definition,authentication}'='none' OR ($4 AND v.definition#>>'{definition,authentication}'='environment'))
        AND ($3::uuid IS NULL OR g.id>$3) ORDER BY g.id LIMIT 5`,
-    [employee, binding.teamId, after],
+    [employee, binding.teamId, after, environmentCredentials],
   )
   const items: CliGrantPage['items'] = []
   for (const row of rows.slice(0, 4)) {
     try {
-      const grant = await permittedCliOperation(ctx, client, binding, employee, row)
+      const grant = await permittedCliOperation(
+        ctx,
+        client,
+        binding,
+        employee,
+        row,
+        environmentCredentials,
+      )
       items.push({
         ...row,
         versionId: grant.versionId,

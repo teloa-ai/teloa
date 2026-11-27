@@ -103,9 +103,17 @@ async function currentProgram(
   if (purpose === 'continue' && (now < claim.issuedAt || now >= claim.expiresAt))
     throw unavailable()
   if ('kind' in claim) {
-    const grants = await permittedCliOperation(ctx, client, binding, claim.employeeId, claim)
+    const grants = await permittedCliOperation(
+      ctx,
+      client,
+      binding,
+      claim.employeeId,
+      claim,
+      !!claim.credentialVariable,
+    )
     if (
       grants.file.id !== saved.source_artifact_id ||
+      grants.credentialVariable !== claim.credentialVariable ||
       grants.versionId !== claim.versionId ||
       grants.definitionDigest !== claim.definitionDigest ||
       grants.installationRevision !== claim.installationRevision
@@ -191,6 +199,7 @@ export async function answerSkillAuthority(
   key: KeyObject,
   binding: Binding,
   request: SkillAuthorityRequest,
+  environmentCredentials: boolean,
 ): Promise<SkillAuthorityReply> {
   if (!binding.teamId) throw unavailable()
   const team = binding.teamId
@@ -208,7 +217,14 @@ export async function answerSkillAuthority(
         request.nodeProof,
       )
       const host = await pinnedHost(client, binding.nodeId)
-      const grants = await permittedCliOperation(ctx, client, binding, row.employee_id, call)
+      const grants = await permittedCliOperation(
+        ctx,
+        client,
+        binding,
+        row.employee_id,
+        call,
+        environmentCredentials,
+      )
       if (
         grants.versionId !== call.versionId ||
         grants.definitionDigest !== call.definitionDigest ||
@@ -222,6 +238,7 @@ export async function answerSkillAuthority(
       if (saved) {
         if (
           !('kind' in saved.claim) ||
+          saved.claim.credentialVariable !== grants.credentialVariable ||
           saved.request_digest !== fingerprint ||
           saved.host_revision !== host.revision ||
           saved.claim.executorKey !== host.executor_key ||
@@ -238,6 +255,7 @@ export async function answerSkillAuthority(
         ...call,
         executionId: row.execution_id,
         kind: 'application-cli',
+        ...(grants.credentialVariable ? { credentialVariable: grants.credentialVariable } : {}),
         binding: { ...binding, teamId: team },
         executorKey: host.executor_key,
         receiptId: randomUUID(),
@@ -283,6 +301,7 @@ export async function answerSkillAuthority(
           binding,
           row.employee_id,
           request.query.after,
+          environmentCredentials,
         )
         return { kind: 'cliList', page, proof: pageProof(page) }
       }

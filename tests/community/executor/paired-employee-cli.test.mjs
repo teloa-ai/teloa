@@ -40,7 +40,21 @@ for (const dialer of ['platform', 'node']) {
     { timeout: 120000 },
     async (t) => {
       const f = await protocolFixture(t, { pairAssistant: false })
-      const { invoke, archives, label } = sampleCli({ lockPadding: filePartBytes + 31 })
+      const environmentAccount = dialer === 'platform'
+      const variable = 'SAMPLE_STOCK_TOKEN'
+      const syntheticToken = randomUUID()
+      const otherToken = randomUUID()
+      const platformToken = randomUUID()
+      delete process.env[variable]
+      process.env.SAMPLE_OTHER_ACCOUNT = otherToken
+      t.after(() => {
+        delete process.env.SAMPLE_OTHER_ACCOUNT
+        delete process.env[variable]
+      })
+      const { invoke, archives, label } = sampleCli({
+        lockPadding: filePartBytes + 31,
+        environmentAccount,
+      })
       const person = {
         kind: 'employee-template',
         source: invoke.resource.source,
@@ -78,6 +92,9 @@ for (const dialer of ['platform', 'node']) {
           const bytes = []
           for await (const part of request) bytes.push(part)
           const body = JSON.parse(Buffer.concat(bytes))
+          assert.ok(!JSON.stringify(body).includes(syntheticToken))
+          assert.ok(!JSON.stringify(body).includes(otherToken))
+          assert.ok(!JSON.stringify(body).includes(platformToken))
           const names = body.tools?.map((tool) => tool.function.name) ?? []
           const allowed = phase === 'granted'
           for (const name of [list.tool, 'teloa_cli_call'])
@@ -98,7 +115,8 @@ for (const dialer of ['platform', 'node']) {
           assert.equal(history.length, step)
           const value = history.at(-1)?.content
           let next
-          switch (step++) {
+          const index = step++
+          switch (!environmentAccount && index >= 2 ? index + 1 : index) {
             case 0:
               next = list
               break
@@ -129,11 +147,22 @@ for (const dialer of ['platform', 'node']) {
               break
             }
             case 2:
-              assert.equal(lost, true)
-              assert.deepEqual(JSON.parse(value), { state: 'unconfirmed', key: 'count-box' })
+              assert.deepEqual(JSON.parse(value), {
+                state: 'not-started',
+                reason: 'runtime_credential_missing',
+                key: 'count-box',
+              })
+              assert.equal(launches, 0)
+              process.env[variable] = syntheticToken
               next = call
               break
-            case 3: {
+            case 3:
+              assert.equal(lost, true)
+              assert.deepEqual(JSON.parse(value), { state: 'unconfirmed', key: 'count-box' })
+              delete process.env[variable]
+              next = call
+              break
+            case 4: {
               const recovered = JSON.parse(value)
               assert.deepEqual([recovered.state, recovered.key], ['confirmed', 'count-box'])
               const commandResult = JSON.parse(recovered.result)
@@ -142,6 +171,9 @@ for (const dialer of ['platform', 'node']) {
                 count: 7,
                 uid: 1000,
                 installedByScript: false,
+                ...(environmentAccount
+                  ? { accountDigest: sha256(syntheticToken), unrelatedVisible: false }
+                  : {}),
                 args: [
                   '--format',
                   'json',
@@ -154,23 +186,23 @@ for (const dialer of ['platform', 'node']) {
               next = { ...call, args: { ...call.args, input: { ...invoke.parameters, units: 4 } } }
               break
             }
-            case 4:
+            case 5:
               assert.match(value, /Employee application unavailable/)
               next = {
                 ...call,
                 args: { ...call.args, key: 'other-account', accountId: randomUUID() },
               }
               break
-            case 5:
+            case 6:
               assert.match(value, /Employee application unavailable/)
               await f.json('DELETE', grantPath + '/' + grant.id)
               next = list
               break
-            case 6:
+            case 7:
               assert.deepEqual(JSON.parse(value), { items: [], next: null })
               next = call
               break
-            case 7:
+            case 8:
               assert.match(value, /Employee application unavailable/)
               next = report
               break
@@ -218,7 +250,10 @@ for (const dialer of ['platform', 'node']) {
         teamId: team.id,
         kind: 'account',
         name: '清点专用账号',
-        settings: { principal: 'stock', secret: { mode: 'none' } },
+        settings: {
+          principal: 'stock',
+          secret: environmentAccount ? { mode: 'environment', variable } : { mode: 'none' },
+        },
       })
       const login = await f.api('POST', '/api/session/login', { password: 'synthetic owner' })
       const upload = await fetch(
@@ -256,6 +291,8 @@ for (const dialer of ['platform', 'node']) {
       reader = await listenForSkillReceipts(state, directory, pin)
       writer = await listenForSkillRuns(state, directory, pin, {
         open: async (...args) => {
+          assert.deepEqual(args[0].environment, {})
+          assert.ok(!JSON.stringify(args[0].args).includes(syntheticToken))
           const container = await driver.open(...args)
           return {
             ...container,
@@ -353,6 +390,28 @@ for (const dialer of ['platform', 'node']) {
           50000,
         )
       }
+      if (environmentAccount) {
+        const credential = await f.json('POST', '/api/credentials', {
+          name: '另一个合成凭据',
+          value: platformToken,
+        })
+        for (const secret of [
+          { mode: 'platform', credentialId: credential.id },
+          { mode: 'environment', variable: 'TELOA_SAMPLE_RESERVED' },
+        ]) {
+          const incompatible = await f.json('POST', '/api/accounts', {
+            teamId: team.id,
+            kind: 'account',
+            name: '不适用的业务账号',
+            settings: { principal: 'stock', secret },
+          })
+          await f.json('POST', grantPath, {
+            applicationId: app.id,
+            tool: 'count',
+            accountId: incompatible.id,
+          })
+        }
+      }
       await finishTask('尚未授权的清点')
       grant = await f.json('POST', grantPath, {
         applicationId: app.id,
@@ -361,7 +420,7 @@ for (const dialer of ['platform', 'node']) {
       })
       phase = 'granted'
       await finishTask('用已授权工具清点')
-      assert.equal(step, 8)
+      assert.equal(step, environmentAccount ? 9 : 8)
       assert.equal(launches, 1)
       const rows = (
         await f.ctx.database.pool.query(
@@ -372,6 +431,8 @@ for (const dialer of ['platform', 'node']) {
       const { claim, result_digest } = rows[0]
       assert.equal(claim.employeeId, employee.id)
       assert.equal(claim.accountId, account.id)
+      assert.equal(claim.credentialVariable, environmentAccount ? variable : undefined)
+      assert.ok(!JSON.stringify(rows).includes(syntheticToken))
       assert.equal(claim.artifact.digest, sha256(packApplicationInput(app.resource, invoke.lock)))
       assert.ok(claim.artifact.bytes > filePartBytes)
       assert.match(result_digest, /^[a-f0-9]{64}$/)

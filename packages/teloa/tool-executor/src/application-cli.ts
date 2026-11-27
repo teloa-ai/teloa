@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { applicationCliArguments, resourceDefinition, type TeamResource } from '@teloa/protocol'
-import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import {
+  canonicalJson,
+  cliCredentialValue,
+  cliCredentialVariable,
+  sha256,
+} from '@teloa/protocol/node'
 import type { createContainerExecutor, RunningProgram } from './containers.ts'
 import {
   prepareApplicationPackages,
@@ -16,6 +21,7 @@ export interface ApplicationCliInvocation {
   lock: Uint8Array
   operation: string
   parameters: Record<string, unknown>
+  credentialVariable?: string
 }
 export interface ApplicationCliPorts {
   assertCurrent: (signal: AbortSignal) => Promise<void>
@@ -23,10 +29,11 @@ export interface ApplicationCliPorts {
   beforeStart: (signal: AbortSignal) => Promise<void>
   /** Optional trusted installation-supplied source of fixed archives. */
   archive?: ApplicationArchiveReader
+  credentialValue?: (signal: AbortSignal) => Promise<string>
 }
 const runner = readFileSync(new URL('./container/application-cli.mjs', import.meta.url))
 const unknownResult = () => new ExecutorError('executor/application-result-unconfirmed')
-type Result = { exitCode: number; output: string }
+type Result = { exitCode: number; output: string; outputWithheld?: 'credential' }
 
 function pending<T>() {
   let resolve!: (value: T) => void
@@ -57,7 +64,12 @@ export async function runApplicationCli(
   const { program, transport, authentication, tools } = resource.definition
   const matches = tools.filter((t) => t.key === operation)
   const op = matches.length === 1 && matches[0]?.cli
-  if (!program || transport !== 'cli' || authentication !== 'none' || !op) throw invalid()
+  if (!program || transport !== 'cli' || !op) throw invalid()
+  const variable = invocation.credentialVariable
+  if (authentication === 'environment') {
+    if (!cliCredentialVariable.safeParse(variable).success || !ports.credentialValue)
+      throw invalid()
+  } else if (authentication !== 'none' || variable !== undefined) throw invalid()
   const args = applicationCliArguments(program.args, op, invocation.parameters)
   const lock = Buffer.from(invocation.lock)
   const stop = new AbortController()
@@ -126,16 +138,22 @@ export async function runApplicationCli(
     )
     await installed.promise
     await current()
+    const credential = variable
+      ? cliCredentialValue.parse(await ports.credentialValue!(cancel))
+      : undefined
     await ports.beforeStart(cancel)
     cancel.throwIfAborted()
     phase = 'issued'
     deadline = setTimeout(fail, 30000)
-    await running.send(args).catch(() => {
+    // Only the launched child receives the value. The Docker config, package install and argv stay credential-free.
+    await running.send(credential ? { args, variable, value: credential } : args).catch(() => {
       throw unknownResult()
     })
     const value = await result.promise
     await running.close()
     await current()
+    if (credential && value.output.includes(credential))
+      return { exitCode: value.exitCode, output: '', outputWithheld: 'credential' }
     return value
   } finally {
     phase = 'finished'
