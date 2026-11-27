@@ -12,6 +12,7 @@ import {
 } from '../materials/index.ts'
 import { receiveWorkMaterial, serveMaterialCall } from './material-tools.ts'
 import { taskToolPath, taskToolResources } from '@teloa/protocol/node'
+import { handoffFileReader } from './handoff-files.ts'
 import { receiveTaskTool, serveTaskTool } from './task-tools.ts'
 import { answerSkillAuthority, skillProgramFileReader } from './skill-permits.ts'
 import { localSchemaReader } from './local-mcp-permits.ts'
@@ -86,6 +87,7 @@ export const workRunsPlugin = {
     )
     if (options.key) {
       const key = options.key
+      ctx.files.registerHandoffFileReader(ctx, handoffFileReader(ctx))
       ctx.files.registerProgramFileReader(ctx, skillProgramFileReader(ctx))
       ctx.files.registerSchemaFileReader(ctx, localSchemaReader(ctx))
       ctx.nodes?.skillAuthority.register(ctx, (binding, request, environmentCredentials) =>

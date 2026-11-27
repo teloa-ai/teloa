@@ -15,9 +15,10 @@ import {
   officialTeam,
 } from './business-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
+import { listenForWork } from './background/listening-worker.mjs'
 import { until } from './compose-project.mjs'
 
-async function runNode(env, team, driver, stops) {
+async function runNode(env, team, driver, stops, direction) {
   const journal = new NodeJournal(':memory:'),
     abort = new AbortController()
   const member = await activateTeamEmployee(env.json, team, env.endpoint, journal.key, {
@@ -30,6 +31,16 @@ async function runNode(env, team, driver, stops) {
   const node = new TeloaNode(journal, member.pairing, async (turn) =>
     JSON.stringify(await driver(JSON.parse(turn.text.split('\nWork context: ')[1]))),
   )
+  if (direction === 'listener') {
+    const listener = await listenForWork(env.json, node, member.pairing.binding.nodeId)
+    stops.push(async () => {
+      await node.stop()
+      await listener.close()
+      journal.close()
+    })
+    assert.equal(env.ctx.nodes.supportsEmployeeHandoffs(member.pairing.binding.nodeId), true)
+    return
+  }
   const ready = Promise.withResolvers()
   const connected = node.connect(env.endpoint, ready.resolve, abort.signal)
   void connected.catch(() => {})
@@ -56,12 +67,22 @@ const submit = (c, body) => ({
   report: { title: c.work, body, basis: c.source.basis, evidence: [], gaps: [] },
 })
 
-test(
-  'a source employee delegates through a bound rule and reviews each returned version from its own Node; exceptions wait for the owner',
-  { timeout: 170000 },
-  async (t) => {
+function delegateWork(direction) {
+  return async (t) => {
     const env = await protocolFixture(t, { pairAssistant: false }),
       { ctx, json, api } = env
+    let callbacks = 0
+    if (direction === 'listener') {
+      const fetchFromPlatform = globalThis.fetch
+      t.mock.method(globalThis, 'fetch', (url, init) => {
+        const { origin, pathname } = new URL(url)
+        if (origin === env.base && pathname.startsWith('/node/turns/')) {
+          callbacks++
+          throw Error('Both teams are listening')
+        }
+        return fetchFromPlatform(url, init)
+      })
+    }
     const pack = { ...officialTeam, version: '1.1.0' },
       a = await recordTeam(json, '派出方', pack),
       b = await recordTeam(json, '接收方', pack)
@@ -125,6 +146,7 @@ test(
         }
       },
       stops,
+      direction,
     )
     await runNode(
       env,
@@ -136,6 +158,7 @@ test(
         return submit(c, c.previous ? '返回第二版复核意见' : '返回第一版复核意见')
       },
       stops,
+      direction,
     )
     const author = ref(a.resources.find((r) => r.id === a.employees[0].resourceId).resource)
     const resource = ref(a.resources.find((r) => r.resource.kind === 'record-type').resource)
@@ -232,6 +255,11 @@ test(
     assert.equal((await api('GET', pending, undefined, '')).status, 401)
     assert.equal((await json('GET', path(outside.taskId))).state, 'waiting')
     assert.equal((await json('GET', path(outside.taskId) + '/handoffs')).items.length, 0)
+    if (direction === 'listener') {
+      assert.equal(callbacks, 0)
+      assert.equal((await json('GET', pending)).reason, 'outside_rule')
+      return
+    }
     const view = await json('GET', pending)
     assert.deepEqual(view.material.fields, { severity: 'low' })
     assert.equal(view.reason, 'outside_rule')
@@ -378,5 +406,15 @@ test(
     assert.equal(answerMatchesTurn(proposed, 'review', null, null, self.taskId), false)
     assert.equal(answerMatchesTurn(proposed, 'submit', null, null, randomUUID()), false)
     assert.equal(answerMatchesTurn(proposed, 'submit', null, null, null), false)
-  },
+  }
+}
+test(
+  'a source employee delegates through a bound rule and reviews each returned version from its own Node; exceptions wait for the owner',
+  { timeout: 170000 },
+  delegateWork('dial'),
+)
+test(
+  'two listening teams delegate under their own rule, review both reports and leave an exception with the owner',
+  { timeout: 130000 },
+  delegateWork('listener'),
 )

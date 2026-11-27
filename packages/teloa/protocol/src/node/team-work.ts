@@ -9,10 +9,13 @@ export const assistantReportCapability = 'assistant-report-v1'
 export const evidenceWaitCapability = 'wait-for-evidence'
 export const employeeHandoffCapability = 'employee-handoff-v1'
 export const handoffFilesCapability = 'handoff-files-v1'
+export const listenerHandoffFilesCapability = 'listener-handoff-files-v1'
 export const handoffMaterialCapability = 'handoff-material-request-v1'
 const id = z.uuid()
 export const handoffFile = handoffFileReference
 export type HandoffDownload = z.infer<typeof handoffFile>
+const deliveredHandoffFile = handoffFile.extend({ transferId: z.uuid().optional() })
+export type DeliveredHandoffFile = z.infer<typeof deliveredHandoffFile>
 export const runtimeModel = z.strictObject({
   provider: z.enum(['dsh-default', 'openai-compatible']),
   name: z.string().trim().min(1).max(240),
@@ -31,7 +34,7 @@ export const teamWorkInput = z.strictObject({
   employeeId: id,
   taskId: id,
   purpose: z.enum(['submit', 'review']),
-  handoffFiles: z.array(handoffFile).optional(),
+  handoffFiles: z.array(deliveredHandoffFile).optional(),
   materialRequestFor: id.optional(),
   handoffRequestFor: id.optional(),
   materialTools: z.strictObject({ canEdit: z.boolean() }).optional(),

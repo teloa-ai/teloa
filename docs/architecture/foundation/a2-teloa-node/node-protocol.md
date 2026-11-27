@@ -81,6 +81,8 @@
 
 协商 `listener-task-tools-v1` 后，团队员工可在已派任务中登记台账、提交更正建议和分段阅读指定版本的技能。控制消息只接受这三种操作，各自使用与主动连接相同的参数上限和签名路径。平台在取参数前核实原任务，收齐参数后在业务事务里再核对当前授权。登记沿用原回执，更正由本人审阅后生效。[员工登记、更正与技能验收](../../../../openspec/changes/integrate-community-backend/verification/listening-task-tools.md)
 
+跨团队交接有附件时，监听的接收团队可协商 `listener-handoff-files-v1`。加密简报为本次执行中的每份选定材料给出专用文件编号。Node 沿[文件通道](file-transfer.md)接收分块，收齐并核对摘要后才交给员工。平台在签发和发送每块前核对原交接、接收员工、共享版本和当前读权。在传输期间撤回某版会停止该版的后续分块。员工申请补料、退回报告和验收仍沿用原交接任务。[两种连接方向的交接验收](../../../../openspec/changes/integrate-community-backend/verification/listening-handoffs.md)
+
 ### 在监听团队 Node 上与员工对话
 
 平台主动连入时，双方可协商 `listener-employee-dialogue-v1`。员工从原连接领取本次执行的加密输入。平台核对派发的执行、配对身份、员工、模型和当前项目成员资格。对话中本人选送的附件沿用[执行文件通道](file-transfer.md)。

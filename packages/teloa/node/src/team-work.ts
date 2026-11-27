@@ -1,5 +1,6 @@
 import { recordChangeCommand, recordChangeReceipt, type MoneyAmount } from '@teloa/protocol'
 import { randomUUID, type KeyObject } from 'node:crypto'
+import type { NodeTransfers } from './transfers.ts'
 import type { NodeWorkspace } from './workspace.ts'
 import type { NodeSkillAuthority } from './skill-authority.ts'
 import { fetchHandoffFiles } from './handoff-files.ts'
@@ -41,6 +42,7 @@ export async function performAssignedTurn(
   record: (data: PersistentEvent['data']) => void,
   workspace?: NodeWorkspace,
   skillAuthority?: NodeSkillAuthority,
+  transfers?: NodeTransfers,
 ) {
   if (command.action.kind !== 'teamWork' && command.action.kind !== 'assistantReport')
     throw new Error('Invalid work direction')
@@ -124,9 +126,10 @@ export async function performAssignedTurn(
       return response
     }
     if (employee?.handoffFiles?.length) {
-      if (!(channel instanceof URL)) throw new Error('Handoff file transfer not negotiated')
+      const source = channel instanceof URL ? channel : transfers
+      if (!source) throw new Error('Handoff file transfer not negotiated')
       shared = await fetchHandoffFiles(
-        channel,
+        source,
         identity,
         input.executionId,
         command.commandId,

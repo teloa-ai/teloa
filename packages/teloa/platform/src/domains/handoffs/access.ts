@@ -201,11 +201,27 @@ export class HandoffAccess {
     edition: string,
     id: string,
   ) {
+    const source = await this.evidenceSource(client, owner, h, employee, edition, id)
+    return {
+      title: source.title,
+      bytes: source.bytes,
+      digest: source.digest,
+      stream: await this.ctx.files.content.verifiedStream(source),
+    }
+  }
+  private async evidenceSource(
+    client: PoolClient,
+    owner: TeamScope,
+    h: HandoffSummary,
+    employee: string | null,
+    edition: string,
+    id: string,
+  ) {
     const selected = (await this.materials(client, owner, h, employee))
       .find((e) => e.id === edition)
       ?.files.find((f) => f.id === id)
     if (!selected) throw new HttpError(404, 'handoff_file_not_visible')
-    return this.ctx.evidence.openIn(client, owner, h.sourceTeam, selected.id, h.senderId)
+    return this.ctx.evidence.sourceIn(client, owner, h.sourceTeam, selected.id, h.senderId)
   }
   async verifyFile(
     client: PoolClient,
@@ -281,15 +297,26 @@ export class HandoffAccess {
     employee: string,
     file: HandoffDownload,
   ) {
+    const source = await this.downloadSource(client, owner, id, employee, file)
+    const stream = source.body
+      ? Readable.from([source.body])
+      : await this.ctx.files.content.verifiedStream(source)
+    return { title: source.title, bytes: source.bytes, digest: source.digest, stream }
+  }
+  async downloadSource(
+    client: PoolClient,
+    owner: TeamScope,
+    id: string,
+    employee: string,
+    file: HandoffDownload,
+  ) {
     const h = await this.record(client, owner, id)
     if (h.employeeId !== employee) throw new HttpError(404, 'handoff_file_not_visible')
     if (file.kind === 'evidence') {
-      const current = await this.file(client, owner, h, employee, file.editionId, file.id)
-      if (current.digest !== file.digest || current.bytes !== file.bytes) {
-        current.stream.destroy()
+      const current = await this.evidenceSource(client, owner, h, employee, file.editionId, file.id)
+      if (current.digest !== file.digest || current.bytes !== file.bytes)
         throw new HttpError(409, 'handoff_material_changed')
-      }
-      return current
+      return { ...current, body: undefined }
     }
     const edition = (await this.materials(client, owner, h, employee)).find(
       (e) => e.id === file.editionId && e.id === file.id,
@@ -299,7 +326,7 @@ export class HandoffAccess {
       digest = sha256(bytes)
     if (digest !== file.digest || bytes.length !== file.bytes)
       throw new HttpError(409, 'handoff_material_changed')
-    return { title: file.title, digest, bytes: bytes.length, stream: Readable.from([bytes]) }
+    return { id: file.id, title: file.title, digest, bytes: bytes.length, body: bytes }
   }
   /** Show the files issued on this turn that its recipient could still open today. */
   async visibleRunFiles(

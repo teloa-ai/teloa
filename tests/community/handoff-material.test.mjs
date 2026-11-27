@@ -11,12 +11,11 @@ import { protocolFixture } from './protocol-fixture.mjs'
 import { recordTeam, activateTeamEmployee } from './business-fixture.mjs'
 import { sourceReport } from './handoff-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
+import { listenForWork } from './background/listening-worker.mjs'
 import { until } from './compose-project.mjs'
 
-test(
-  'a recipient asks for evidence on its own turn and a concurrent supplement resumes only the original task',
-  { timeout: 120000 },
-  async (t) => {
+function requestMaterial(direction) {
+  return async (t) => {
     const { ctx, json, api, base, endpoint, closePeers } = await protocolFixture(t, {
       pairAssistant: false,
     })
@@ -28,13 +27,14 @@ test(
       abort = new AbortController(),
       peers = [],
       secondCanAnswer = Promise.withResolvers()
-    let browser, worker, node, connected
+    let browser, worker, node, connected, listener
     closePeers(async () => {
       secondCanAnswer.resolve()
       abort.abort()
       await connected?.catch(() => {})
       await browser?.close()
       await node?.stop()
+      await listener?.close()
       for (const peer of peers) await peer.stop()
       await worker?.close()
       journal.close()
@@ -47,12 +47,13 @@ test(
       secret: { mode: 'none' },
     })
     await binding.peer.stop()
-    const reportBody = '合成材料正文'.repeat(8000)
+    const reportBody = direction === 'listener' ? '例'.repeat(61000) : '合成材料正文'.repeat(8000)
     const { fact, sourceTask, send, main, privateFile, submitted } = await sourceReport(
       ctx,
       json,
       a,
       reportBody,
+      direction === 'listener' ? '数'.repeat(30000) : undefined,
     )
     const handoff = await send(sourceTask + '/handoffs', {
       employeeId: b.employees[0].id,
@@ -92,15 +93,33 @@ test(
         },
       })
     })
-    const ready = Promise.withResolvers()
-    connected = node.connect(endpoint, ready.resolve, abort.signal)
-    void connected.catch(() => {})
-    await Promise.race([
-      ready.promise,
-      connected.then(() => {
-        throw Error('Node closed before admission')
-      }),
-    ])
+    let callbacks = 0,
+      partWrites = 0
+    if (direction === 'listener') {
+      const fetchFromPlatform = globalThis.fetch
+      t.mock.method(globalThis, 'fetch', (url, init) => {
+        const { origin, pathname } = new URL(url)
+        if (origin === base && pathname.startsWith('/node/')) {
+          callbacks++
+          throw Error('Team has no route to platform')
+        }
+        if (init?.method === 'PUT' && pathname.startsWith('/node/file-parts/')) partWrites++
+        return fetchFromPlatform(url, init)
+      })
+      listener = await listenForWork(json, node, binding.pairing.binding.nodeId)
+      assert.equal(ctx.nodes.supportsHandoffFiles(binding.pairing.binding.nodeId), true)
+      assert.equal(ctx.nodes.supportsMaterialRequests(binding.pairing.binding.nodeId), true)
+    } else {
+      const ready = Promise.withResolvers()
+      connected = node.connect(endpoint, ready.resolve, abort.signal)
+      void connected.catch(() => {})
+      await Promise.race([
+        ready.promise,
+        connected.then(() => {
+          throw Error('Node closed before admission')
+        }),
+      ])
+    }
     worker = await teamTurnWorker(ctx.database.pool.options.connectionString)
     const attention = await until(
       () => json('GET', '/workbench/attention'),
@@ -165,6 +184,7 @@ test(
       share: {
         factId: fact.id,
         evidence: [privateFile],
+        ...(direction === 'listener' ? { fields: ['summary'] } : {}),
         report: { id: submitted.reportId, version: 1, includeBody: true },
       },
     }
@@ -241,5 +261,109 @@ test(
     assert.equal((await api('GET', fileRoute(latest, archive))).status, 404)
     assert.deepEqual((await json('GET', config(latest))).files, [])
     assert.equal(seen.length, 3)
+    if (direction === 'listener') {
+      assert.equal(callbacks, 0)
+      assert.ok(
+        partWrites >= 5,
+        'expected two parts for the selected report and the authorized evidence files',
+      )
+    }
+  }
+}
+
+test(
+  'a recipient asks for evidence on its own turn and a concurrent supplement resumes only the original task',
+  { timeout: 120000 },
+  requestMaterial('dial'),
+)
+test(
+  'a listening team requests missing handoff evidence and reads the selected editions in its original task',
+  { timeout: 120000 },
+  requestMaterial('listener'),
+)
+
+test(
+  'withdrawing an issued handoff edition between parts keeps its incomplete file out of the receiving employee run',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    const sender = await recordTeam(f.json, '来源团队'),
+      target = await recordTeam(f.json, '接收团队')
+    const journal = new NodeJournal(':memory:')
+    let senderPeer, targetPeer, node, listener, worker
+    f.closePeers(async () => {
+      await node?.stop()
+      await listener?.close()
+      await senderPeer?.stop()
+      await targetPeer?.stop()
+      await worker?.close()
+      journal.close()
+    })
+    senderPeer = (await activateTeamEmployee(f.json, sender, f.endpoint)).peer
+    const enabled = await activateTeamEmployee(f.json, target, f.endpoint, journal.key, {
+      provider: 'openai-compatible',
+      model: 'fixture',
+      url: 'http://127.0.0.1:9/v1',
+      secret: { mode: 'none' },
+    })
+    targetPeer = enabled.peer
+    await targetPeer.stop()
+    const report = await sourceReport(f.ctx, f.json, sender, '份'.repeat(61000), '量'.repeat(30000))
+    const handoff = await report.send(report.sourceTask + '/handoffs', {
+      employeeId: target.employees[0].id,
+      title: '按所选内容复核',
+      goal: '核对共享的一版报告',
+      criteria: '交回核对结果',
+      share: {
+        factId: report.fact.id,
+        fields: ['summary'],
+        report: { id: report.submitted.reportId, version: 1, includeBody: true },
+      },
+    })
+    const path = '/api/handoffs/' + handoff.id
+    const before = await f.json('GET', path)
+    const edition = before.materials[0].id
+    const fetchFromPlatform = globalThis.fetch,
+      delivered = []
+    let calls = 0,
+      withdrawn = false
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      const { origin, pathname } = new URL(url)
+      if (origin === f.base && pathname.startsWith('/node/turns/')) throw Error('No return route')
+      const response = await fetchFromPlatform(url, init)
+      if (init?.method === 'PUT' && pathname.startsWith('/node/file-parts/')) {
+        delivered.push(Buffer.byteLength(init.body))
+        if (delivered.length === 1) {
+          assert.equal(response.status, 204)
+          await report.send(path + '/changes', {
+            expectedRevision: before.handoff.revision,
+            reason: '收回这版报告',
+            action: { kind: 'withdraw-edition', editionId: edition },
+          })
+          withdrawn = true
+        }
+      }
+      return response
+    })
+    node = new TeloaNode(journal, enabled.pairing, async () => {
+      calls++
+      throw Error('A revoked edition reached the employee')
+    })
+    listener = await listenForWork(f.json, node, enabled.pairing.binding.nodeId)
+    worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
+    const task = '/api/teams/' + target.id + '/assignments/' + handoff.childTask
+    await until(
+      () => f.json('GET', task + '/runs'),
+      (r) => withdrawn && r.turns.some((turn) => turn.reason !== null && turn.reason !== undefined),
+      'original receiving turn records an unavailable shared edition',
+      35000,
+    )
+    assert.deepEqual(delivered, [256 * 1024])
+    assert.equal(calls, 0)
+    assert.equal((await f.json('GET', task + '/delivery')).versions.length, 0)
+    assert.deepEqual(
+      (await f.json('GET', path)).materials.map((e) => e.id),
+      [],
+    )
   },
 )

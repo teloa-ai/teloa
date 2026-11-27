@@ -223,6 +223,17 @@ export class EvidenceStore {
     id: string,
     employee: string | null,
   ) {
+    const file = await this.sourceIn(client, owner, team, id, employee)
+    const stream = await this.ctx.files.content.verifiedStream(file)
+    return { title: file.title, bytes: file.bytes, digest: file.digest, stream }
+  }
+  async sourceIn(
+    client: PoolClient,
+    owner: TeamScope,
+    team: string,
+    id: string,
+    employee: string | null,
+  ) {
     await requireTeam(client, owner, team)
     const row = (
       await client.query<Evidence & { stored_id: string }>(
@@ -234,12 +245,7 @@ export class EvidenceStore {
     ).rows[0]
     if (!row) throw new HttpError(404, 'evidence_missing')
     await this.scope(client, owner, team, row.recordId, row.recordVersionId, employee)
-    const stream = await this.ctx.files.content.verifiedStream({
-      id: row.stored_id,
-      bytes: row.bytes,
-      digest: row.digest,
-    })
-    return { title: row.title, bytes: row.bytes, digest: row.digest, stream }
+    return { title: row.title, id: row.stored_id, bytes: row.bytes, digest: row.digest }
   }
 }
 export async function sendEvidence(

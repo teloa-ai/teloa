@@ -2,13 +2,18 @@ import { randomUUID } from 'node:crypto'
 import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { recordSource, publishRecords } from './business-fixture.mjs'
 
-export async function sourceReport(ctx, json, a, body = '以这个版本作复核。') {
+export async function sourceReport(ctx, json, a, body = '以这个版本作复核。', summary) {
   const root = '/api/teams/' + a.id,
     source = await recordSource(json, a, '合成读数')
   const [fact] = await publishRecords(ctx, json, a, source, [
     {
       externalId: 'private-external-key',
-      fields: { title: '仅本队可读的合成说明', severity: 'high', status: 'open' },
+      fields: {
+        title: '仅本队可读的合成说明',
+        severity: 'high',
+        status: 'open',
+        ...(summary ? { summary } : {}),
+      },
     },
   ])
   const grant = await json('POST', root + '/employees/' + a.employees[0].id + '/record-grants', {

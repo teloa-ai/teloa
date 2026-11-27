@@ -11,6 +11,7 @@ import {
   eventSizeLimit,
   executionEventData,
   filePartBytes,
+  fileSizeLimit,
   fileRefSchema,
   sha256,
   type Binding,
@@ -18,6 +19,8 @@ import {
   type FileOffer,
   type FilePurpose,
   type FileRef,
+  type HandoffDownload,
+  type DeliveredHandoffFile,
   type PersistentEvent,
   type ReferencedEvent,
 } from '@teloa/protocol/node'
@@ -28,7 +31,15 @@ import { ContentFiles } from './content.ts'
 import { chunkDigest, requestBytes, sizeOf } from './parts.ts'
 
 type SchemaPurpose = { kind: 'mcp-input-schema'; grantId: string; binding: Binding }
-type StoredPurpose = FilePurpose | { kind: 'skill-program'; invocationId: string } | SchemaPurpose
+type HandoffPurpose = {
+  kind: 'handoff-input'
+  binding: Binding
+  editionId: string
+  sourceId: string
+  fileKind: HandoffDownload['kind']
+}
+type StoredPurpose =
+  FilePurpose | { kind: 'skill-program'; invocationId: string } | SchemaPurpose | HandoffPurpose
 type FileRow = {
   id: string
   execution_id: string
@@ -55,6 +66,12 @@ export type SchemaFileReader = (
   executionId: string,
   file: FileRef,
 ) => Promise<Buffer>
+export type HandoffFileReader = (
+  client: PoolClient,
+  scope: HandoffPurpose,
+  execution: string,
+  file: FileRef,
+) => Promise<FileRef & { prefix?: Buffer }>
 type FileProof = Pick<IncomingMessage, 'method' | 'headers'>
 const ref = (row: FileRow): FileRef => ({
   id: row.id,
@@ -79,6 +96,7 @@ export class FileStore {
   private readonly db: Database
   private programFileReader: ProgramFileReader | undefined
   private schemaFileReader: SchemaFileReader | undefined
+  private handoffFileReader: HandoffFileReader | undefined
   readonly content: ContentFiles
   readonly receipts = new EventEmitter<{
     verified: [string, { type: 'fileReceipt'; executionId: string; file: FileRef }]
@@ -99,8 +117,58 @@ export class FileStore {
       if (this.schemaFileReader === reader) this.schemaFileReader = undefined
     })
   }
+  registerHandoffFileReader(ctx: Context, reader: HandoffFileReader) {
+    this.handoffFileReader = reader
+    ctx.on('dispose', () => {
+      if (this.handoffFileReader === reader) this.handoffFileReader = undefined
+    })
+  }
+  async attachHandoffInputs(
+    client: PoolClient,
+    binding: Binding,
+    execution: string,
+    files: HandoffDownload[],
+  ) {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      'handoff-input:' + execution,
+    ])
+    const deliveries: DeliveredHandoffFile[] = []
+    for (const file of files) {
+      const purpose: HandoffPurpose = {
+        kind: 'handoff-input',
+        binding,
+        fileKind: file.kind,
+        editionId: file.editionId,
+        sourceId: file.id,
+      }
+      const prior = (
+        await client.query<FileRow>(
+          'SELECT * FROM execution_files WHERE execution_id=$1 AND node_id=$2 AND purpose=$3::jsonb AND complete LIMIT 1',
+          [execution, binding.nodeId, JSON.stringify(purpose)],
+        )
+      ).rows[0]
+      const transfer: FileRef = {
+        id: prior?.id ?? randomUUID(),
+        digest: file.digest,
+        bytes: file.bytes,
+      }
+      if (prior) {
+        if (!matches(prior, transfer)) throw bad('handoff_material_changed')
+      } else {
+        await this.register(client, binding, execution, transfer, purpose)
+        await client.query('UPDATE execution_files SET complete=true WHERE id=$1', [transfer.id])
+      }
+      deliveries.push({ ...file, transferId: transfer.id })
+    }
+    return deliveries
+  }
   private async downloadSource(client: PoolClient, row: FileRow) {
     const file = ref(row)
+    if (row.purpose.kind === 'handoff-input') {
+      if (!this.handoffFileReader || row.purpose.binding.nodeId !== row.node_id)
+        throw new HttpError(403, 'read_not_authorized')
+      return this.handoffFileReader(client, row.purpose, row.execution_id, file)
+    }
     if (row.purpose.kind === 'mcp-input-schema') {
       if (!this.schemaFileReader || row.node_id !== row.purpose.binding.nodeId)
         throw new HttpError(403, 'read_not_authorized')
@@ -171,7 +239,11 @@ export class FileStore {
   ) {
     if (!this.content.root) throw new HttpError(503, 'content_storage_unavailable')
     const limit =
-      purpose.kind === 'skill-program' ? skillDirectoryLimits.totalBytes : eventSizeLimit
+      purpose.kind === 'handoff-input'
+        ? fileSizeLimit
+        : purpose.kind === 'skill-program'
+          ? skillDirectoryLimits.totalBytes
+          : eventSizeLimit
     if (purpose.kind !== 'attachment' && file.bytes > limit)
       throw new HttpError(413, 'event_content_too_large')
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
@@ -337,7 +409,7 @@ export class FileStore {
           `SELECT f.* FROM execution_files f JOIN executions e ON e.id=f.execution_id JOIN node_bindings n ON n.node_id=f.node_id
         WHERE f.id=$1 AND e.id=$2 AND n.node_id=$3 AND n.owner_id=$4 AND n.workspace_id=$5 AND n.environment_id=$6 AND n.revoked_at IS NULL
         AND e.state NOT IN ('cancelled','failed') AND f.complete
-        AND (f.purpose->>'kind' IN ('input','parameters','skill-program','mcp-input-schema') OR (e.state<>'completed' AND f.purpose->>'kind'='attachment' AND EXISTS(
+        AND (f.purpose->>'kind' IN ('input','parameters','skill-program','mcp-input-schema','handoff-input') OR (e.state<>'completed' AND f.purpose->>'kind'='attachment' AND EXISTS(
           SELECT 1 FROM conversation_attachment_uploads u WHERE u.file_id=f.id AND u.message_id=e.input_id AND u.complete)))` +
             parameterAccess +
             ' FOR UPDATE OF f FOR SHARE OF n,e',

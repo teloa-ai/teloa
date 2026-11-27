@@ -8,7 +8,12 @@ import { HttpError } from '../http/index.ts'
 import { FileStore } from './store.ts'
 import { registerConversationUploads } from './conversation-uploads.ts'
 import { registerReplyFiles } from './reply-files.ts'
-export { FileStore, type ProgramFileReader, type SchemaFileReader } from './store.ts'
+export {
+  FileStore,
+  type ProgramFileReader,
+  type SchemaFileReader,
+  type HandoffFileReader,
+} from './store.ts'
 export {
   publishResourceArtifact,
   readBinaryUpload,

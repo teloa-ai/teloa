@@ -37,7 +37,7 @@ declare module 'cordis' {
   }
 }
 export const handoffAccessPlugin = {
-  inject: ['database', 'evidence', 'recordVisibility', 'projectAssignments'],
+  inject: ['database', 'evidence', 'files', 'recordVisibility', 'projectAssignments'],
   apply(ctx: Context) {
     ctx.set('handoffAccess', new HandoffAccess(ctx))
   },

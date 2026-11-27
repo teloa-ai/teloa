@@ -48,6 +48,7 @@ import {
   assistantReportCapability,
   evidenceWaitCapability,
   handoffFilesCapability,
+  listenerHandoffFilesCapability,
   handoffMaterialCapability,
   employeeHandoffCapability,
   recordEntryCapability,
@@ -578,6 +579,12 @@ export class NodeGateway {
         pairing.binding.teamId &&
         hello.capabilities.includes(listenerTaskToolsCapability),
       )
+      const listenerHandoffFiles = Boolean(
+        listenerWork &&
+        pairing.binding.teamId &&
+        hello.capabilities.includes(reverseFilePartsCapability) &&
+        hello.capabilities.includes(listenerHandoffFilesCapability),
+      )
       const listenerCollection = Boolean(
         expected &&
         pairing.binding.teamId &&
@@ -636,6 +643,12 @@ export class NodeGateway {
           ...(listenerDialogue ? [listenerEmployeeDialogueCapability] : []),
           ...(listenerWorkMaterials ? [listenerWorkMaterialsCapability] : []),
           ...(listenerTaskTools ? [listenerTaskToolsCapability] : []),
+          ...(listenerHandoffFiles ? [listenerHandoffFilesCapability] : []),
+          ...(listenerWork && pairing.binding.teamId
+            ? hello.capabilities.filter(
+                (cap) => cap === handoffMaterialCapability || cap === employeeHandoffCapability,
+              )
+            : []),
           ...(listenerCollection ? [listenerCollectionCapability] : []),
           ...(hello.capabilities.includes(questionCapability)
             ? [
@@ -862,7 +875,8 @@ export class NodeGateway {
         this.reverseParts.enable(socket, pairing.binding, expected.origin)
       if (reverseFiles || negotiated.capabilities.includes(conversationAttachmentsCapability))
         this.conversationAttachments.add(socket)
-      if (negotiated.capabilities.includes(handoffFilesCapability)) this.handoffFiles.add(socket)
+      if (listenerHandoffFiles || negotiated.capabilities.includes(handoffFilesCapability))
+        this.handoffFiles.add(socket)
       if (listenerTaskTools || negotiated.capabilities.includes(recordChangesCapability))
         this.recordChanges.add(socket)
       if (listenerTaskTools || negotiated.capabilities.includes(recordEntryCapability))

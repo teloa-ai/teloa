@@ -85,6 +85,7 @@ import { performAssignedTurn } from './team-work.ts'
 import {
   evidenceWaitCapability,
   handoffFilesCapability,
+  listenerHandoffFilesCapability,
   employeeDialogueCapability,
   handoffMaterialCapability,
   employeeHandoffCapability,
@@ -294,6 +295,9 @@ export class TeloaNode {
                             evidenceWaitCapability,
                             listenerWorkMaterialsCapability,
                             listenerTaskToolsCapability,
+                            listenerHandoffFilesCapability,
+                            handoffMaterialCapability,
+                            employeeHandoffCapability,
                           ]
                         : []),
                     ]
@@ -871,6 +875,7 @@ export class TeloaNode {
           (data) => this.record(id, data),
           this.workspace,
           this.skillAuthority,
+          this.transfers,
         )
           .catch(() =>
             this.record(

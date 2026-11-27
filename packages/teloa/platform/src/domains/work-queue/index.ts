@@ -9,7 +9,7 @@ import {
   wakeBudgetWaiters,
   type ResourceReservation,
 } from '../work-quotas/index.ts'
-import type { Binding, PersistentEvent } from '@teloa/protocol/node'
+import type { Binding, PersistentEvent, HandoffDownload } from '@teloa/protocol/node'
 import { answerMatchesTurn, isAssistantReport, ControlError } from '@teloa/protocol/node'
 import { HttpError } from '../http/index.ts'
 import type { Database } from '../storage/index.ts'
@@ -46,6 +46,7 @@ export type TurnState = {
   record_change_grants: string[] | null
   material_tools: boolean
   skill_resources: string[] | null
+  handoff_files: HandoffDownload[] | null
   material_handoff: string | null
   delegation_rules: import('@teloa/protocol').HandoffRuleOffer[] | null
   material_edition: number | null

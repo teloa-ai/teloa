@@ -330,6 +330,10 @@ export class TeamWorkRuns {
           : {}),
         expiresAt: new Date(Date.now() + 60000).toISOString(),
       }
+      const deliveredFiles =
+        binding && handoffFiles.length
+          ? await this.ctx.files.attachHandoffInputs(client, binding, row.id, handoffFiles)
+          : handoffFiles
       const seal = async (runtime?: RuntimeModel) => {
         if (row.employee_id === null && task.brief)
           return sealScopedInput(key.data, assistantReportInput, {
@@ -353,7 +357,7 @@ export class TeamWorkRuns {
           ...(materialTools ? { materialTools: { canEdit: materialEdit } } : {}),
           ...(skillResources.length ? { readSkills: true as const } : {}),
           ...(materialRequestFor ? { materialRequestFor } : {}),
-          ...(handoffFiles.length ? { handoffFiles } : {}),
+          ...(deliveredFiles.length ? { handoffFiles: deliveredFiles } : {}),
         })
       }
       const envelope = model
