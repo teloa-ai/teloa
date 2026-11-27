@@ -12,6 +12,7 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { setWorkbenchHash, useRouteQuery } from '../route-query.ts'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
 import {
   ScriptApplicationGrants,
@@ -91,6 +92,7 @@ function ScriptGrants({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
+  const mouse = useMousePress()
   const info = useBusinessRead<TeamSkillProgram>(program, revision)
   const fixed = info.data
   const manifest = useBusinessRead<TeamProgramInspection>(
@@ -175,7 +177,7 @@ function ScriptGrants({
           {scripts.map((script) => {
             const grant = active.find((g) => g.script === script)
             return (
-              <label key={script}>
+              <label key={script} {...mouse}>
                 <input
                   type="checkbox"
                   checked={grant?.granted ?? false}

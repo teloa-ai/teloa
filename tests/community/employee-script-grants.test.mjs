@@ -6,6 +6,7 @@ import test from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { sampleProgramArchive, sampleProgramManifest } from './skill-program-sample.mjs'
 import { adoptSkillProgram } from './skill-program-team.mjs'
@@ -264,27 +265,44 @@ test(
       await page.reload()
       await manifestRequested.promise
       await area.getByText('已撤销此版本的程序运行许可。').waitFor()
-      await box.scrollIntoViewIfNeeded()
-      const position = await box.boundingBox()
-      assert.ok(position)
+      const position = await pressMouseOn(page, box)
+      const original = await box.elementHandle()
+      const offsetInSection = (input) =>
+        input.getBoundingClientRect().top - input.closest('section').getBoundingClientRect().top
+      const originalOffset = await original.evaluate(offsetInSection)
       const point = { x: position.x + position.width / 2, y: position.y + position.height / 2 }
-      await page.mouse.move(point.x, point.y)
-      await page.mouse.down()
       releaseManifest.resolve()
       await area.getByRole('checkbox', { name: 'unassigned', exact: true }).waitFor()
+      assert.ok(await original.evaluate((input) => input.isConnected))
       assert.ok(
-        await box.evaluate(
+        Math.abs((await original.evaluate(offsetInSection)) - originalOffset) < 1,
+        'loading the manifest keeps the pressed grant in its position in the list',
+      )
+      // A separate part of the page can change the scroll position without moving the mouse.
+      await area.evaluate((section) => {
+        for (let parent = section; parent; parent = parent.parentElement) {
+          if (parent.scrollTop >= 64) {
+            parent.scrollTop -= 64
+            return
+          }
+        }
+        throw Error('expected a scrolled employee profile')
+      })
+      assert.equal(
+        await original.evaluate(
           (input, at) =>
-            input.ownerDocument.elementFromPoint(at.x, at.y)?.closest('label')?.contains(input),
+            input.closest('label').contains(input.ownerDocument.elementFromPoint(at.x, at.y)),
           point,
         ),
-        'an existing grant stays under the pointer',
+        false,
       )
       const [revoked] = await Promise.all([
         page.waitForResponse((r) => r.url() === f.base + path && r.request().method() === 'POST'),
         page.mouse.up(),
       ])
       assert.equal(revoked.status(), 200)
+      const command = revoked.request().postDataJSON()
+      assert.deepEqual([command.script, command.granted], ['total', false])
     } finally {
       releaseManifest.resolve()
     }
@@ -292,6 +310,19 @@ test(
       .getByRole('checkbox', { name: 'total', exact: true, checked: false })
       .and(page.locator(':disabled'))
       .waitFor()
+    const stock = area.getByRole('checkbox', { name: 'stock', exact: true })
+    await pressMouseOn(page, stock)
+    await area.getByRole('heading', { name: '员工可运行的脚本' }).hover()
+    await page.mouse.up()
+    assert.ok(await stock.isChecked())
+    assert.ok((await f.json('GET', path)).grants.find((g) => g.script === 'stock').granted)
+    const [keyboard] = await Promise.all([
+      page.waitForResponse((r) => r.url() === f.base + path && r.request().method() === 'POST'),
+      stock.press('Space'),
+    ])
+    assert.equal(keyboard.status(), 200)
+    const keyboardChange = keyboard.request().postDataJSON()
+    assert.deepEqual([keyboardChange.script, keyboardChange.granted], ['stock', false])
     const review = await f.json('GET', path + '/' + saved.requestId)
     assert.deepEqual(review.receipt, saved)
     assert.equal(review.current.revision, 2)

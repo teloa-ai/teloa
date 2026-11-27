@@ -27,6 +27,12 @@
 
 2026-11-26，用 Firefox 暂停读取程序声明，在已经授权的 `total` 复选框上按下鼠标，等声明返回再松开。修正前，原控件在按下与松开之间换位，导致撤销操作没有发出。修正后，页面先列出已授权脚本，声明返回时补上其他可选项。原控件始终留在指针下，一次松手收到一次成功回执，原授权记录仍可核对。员工授权与固定版程序的五项回归全部通过，耗时 25.7 秒。[Firefox 与真实授权接口](../../../../tests/community/employee-script-grants.test.mjs)
 
+### 页面滚动期间松开鼠标
+
+独立检出 `e9fd70aa` 的复验中，程序清单抵达后松开鼠标，平台没有返回撤销回执。能稳定复现的一种情况是，先在 `total` 许可上按下鼠标，等新脚本出现，再让员工档案滚动 64 像素，鼠标留在原地。脚本在列表中的位置没变，原来的松手操作仍未发出请求。[独立回归](../../integrate-community-backend/verification/community-suite-and-workbench-receipts.md#独立检出-e9fd70aa-的九份失败文件复验)
+
+控件现在使用工作台共用的鼠标按压处理。Firefox 实测同一手势只收到 `total` 的撤销回执。按下另一项 `stock` 后主动移开再松手，其授权仍然有效，随后按空格撤销，回执指向 `stock`。工作台构建、类型检查通过。员工许可与团队程序许可 3/3 通过，另将这段浏览器操作连续运行三次，三次均通过。[控件](../../../../packages/teloa/workbench/src/client/employees/EmployeeProgramGrants.tsx) · [实际许可及回执](../../../../tests/community/employee-script-grants.test.mjs)
+
 ## 公开详情里的团队执行器与历史回执
 
 2026-11-26，Firefox 从真实安装详情先读到团队环境尚未配对。配对并点「刷新列表」，先看到尚未登记执行器；登记后，页面显示尚无已核验的回执。整个过程没有启动技能。许可、员工可用性与实时在线状态均不能从登记推断。[浏览器用例](../../../../tests/community/skill-program-permissions.test.mjs)
