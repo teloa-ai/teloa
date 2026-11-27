@@ -1,4 +1,4 @@
-import type { NativeInputCheckpoint } from './continuation.ts'
+import type { CheckedContinuation, NativeInputCheckpoint } from './continuation.ts'
 
 /** The runtime adapter receives only the previously bound conversation and the current turn. */
 export interface ChatTurn {
@@ -53,6 +53,7 @@ export interface ChatTurn {
   text: string
   signal: AbortSignal
   nativeSessionId?: string
+  continuation?: CheckedContinuation
   onSession: (nativeSessionId: string) => void
   onInputCheckpoint?: (receipt: NativeInputCheckpoint) => void
   onText: (delta: string, reset?: boolean) => void
@@ -68,6 +69,7 @@ export type QuestionTurn = Omit<
   | 'inspectPrivateCapabilities'
   | 'environmentTools'
   | 'nativeSessionId'
+  | 'continuation'
   | 'materials'
   | 'recordChanges'
   | 'recordEntry'
@@ -86,6 +88,8 @@ export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   creatorMode?: true
   reportsWorkingFiles?: true
   reportsExecutionTeam?: true
+  /** The adapter rechecks a supplied continuation under an exclusive native write lease. */
+  supportsCheckedContinuation?: true
   inspectContinuation?: (request: {
     anchor: NativeInputCheckpoint
     workspace: string

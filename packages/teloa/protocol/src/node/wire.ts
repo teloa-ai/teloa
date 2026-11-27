@@ -27,7 +27,9 @@ import { presetDocumentQuery, presetDocumentResponse } from './assistant-presets
 import {
   continuationQuery,
   continuationResponse,
+  continuationSource,
   continuationProtocolVersion,
+  manualContinuationProtocolVersion,
   engineSessionId,
 } from './continuation.ts'
 import { workingFileRead, workingFileStatus } from './working-files.ts'
@@ -65,10 +67,11 @@ export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const toolActivityProtocolVersion = 5
 export const privateCapabilitiesProtocolVersion = 7
-export const protocolVersion = continuationProtocolVersion
+export const protocolVersion = manualContinuationProtocolVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  continuationProtocolVersion,
   employeeLocalMcpProtocolVersion,
   localMcpCatalogProtocolVersion,
   privateCapabilitiesProtocolVersion,
@@ -143,6 +146,7 @@ const command = z.strictObject({
   attachments: z.array(commandAttachment).min(1).max(maxMessageFiles).optional(),
   modelBackoff: modelBackoff.optional(),
   questionOnly: z.literal(true).optional(),
+  continueFrom: continuationSource.optional(),
   reportWorkingFiles: z.literal(true).optional(),
   reportExecutionTeam: z.literal(true).optional(),
   reportToolActivity: z.literal(true).optional(),

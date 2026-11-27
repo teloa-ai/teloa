@@ -41,7 +41,9 @@ export function observeRunModel(
       if (
         error instanceof NodeModelError ||
         (error instanceof Error &&
-          ['directory_unavailable', 'model_output_limit'].includes(error.message))
+          ['directory_unavailable', 'model_output_limit', 'continuation_source_changed'].includes(
+            error.message,
+          ))
       )
         return error.message
       switch (lastStatus) {

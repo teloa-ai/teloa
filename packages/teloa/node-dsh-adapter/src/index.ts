@@ -26,6 +26,7 @@ import {
 } from '@teloa/protocol'
 import {
   nativeInputCheckpoint,
+  checkedContinuation,
   modelAttempt,
   type NativeInputCheckpoint,
 } from '@teloa/protocol/node'
@@ -75,6 +76,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   run.reportsWorkingFiles = true
   run.reportsExecutionTeam = true
   run.inspectContinuation = (request) => readContinuation(options.home, request)
+  run.supportsCheckedContinuation = true
   if (creatorPatch) run.creatorMode = true
   const standard = standardSources,
     creator = creatorPatch
@@ -104,6 +106,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
       'sharedFiles' in turn ||
       'assistantMode' in turn ||
       'nativeSessionId' in turn ||
+      'continuation' in turn ||
       'workspace' in turn
     )
       throw Error('invalid_question_context')
@@ -130,7 +133,16 @@ async function runDshTurn(
 ) {
   turn.signal.throwIfAborted()
   const creator = turn.assistantMode === 'creator'
-  const sumAttempts = Boolean(turn.onUsage && (creator || turn.onExecutionTeam))
+  const checked = turn.continuation
+  if (
+    checked &&
+    (creator ||
+      question ||
+      !checkedContinuation.safeParse(checked).success ||
+      turn.nativeSessionId !== checked.anchor.sessionId)
+  )
+    throw Error('continuation_source_changed')
+  const sumAttempts = Boolean(turn.onUsage && (creator || checked || turn.onExecutionTeam))
   if (creator && (!creatorPatch || question)) throw Error('creator_mode_unavailable')
   const workspace = await realpath(turn.workspace ?? options.workspace).catch(() => null)
   if (!workspace || (turn.workspace && workspace !== turn.workspace))
@@ -179,6 +191,20 @@ async function runDshTurn(
       JSON.stringify([
         // The platform owns auxiliary title generation and its accounting (B6-D06).
         { id: 'session-title-llm', disabled: true },
+        ...(checked
+          ? [
+              { id: 'headless-runner', disabled: true },
+              {
+                insert: [
+                  {
+                    id: 'teloa-continuation-runner',
+                    name: fileURLToPath(new URL('./continuation-runner.js', import.meta.url)),
+                    config: checked,
+                  },
+                ],
+              },
+            ]
+          : []),
         ...(creator
           ? [
               { id: 'headless-runner', disabled: true },
@@ -375,6 +401,7 @@ async function runDshTurn(
     let root: string | undefined,
       finalText: string | undefined,
       reportedError = false
+    let changedHistory = false
     let sawStep = false,
       completeUsage = true
     let outputExhausted = false
@@ -431,7 +458,10 @@ async function runDshTurn(
             if (!sumAttempts) addUsage(measuredUsage(value.usage))
           } else if (value.type === 'final' && typeof value.text === 'string')
             finalText = value.text
-          else if (value.type === 'error') reportedError = true
+          else if (value.type === 'error') {
+            reportedError = true
+            if (checked && value.message === 'continuation_source_changed') changedHistory = true
+          }
         }),
         lines(child.stdio[3] as Readable, (value) => {
           if ('inputCheckpoint' in value) {
@@ -507,6 +537,7 @@ async function runDshTurn(
       if (sawStep && completeUsage) turn.onUsage?.(used)
       turn.signal.throwIfAborted()
       if (outputExhausted) throw Error('model_output_limit')
+      if (changedHistory) throw Error('continuation_source_changed')
       if (status[0] !== 0 || reportedError || !root || finalText === undefined)
         throw new Error(
           sawStderr

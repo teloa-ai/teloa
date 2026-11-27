@@ -29,6 +29,7 @@ import {
   assistantCreatorCapability,
   assistantPresetDocumentCapability,
   continuationProtocolVersion,
+  manualContinuationProtocolVersion,
   protocolVersion,
   type ContinuationResult,
   modelAttemptsCapability,
@@ -820,6 +821,9 @@ export class NodeGateway {
     const socket = this.socketFor(pairing.binding.nodeId)
     if (!socket) return
     const frame = await this.executions.dispatch(pairing.binding, id, known, {
+      continuation:
+        !pairing.binding.teamId &&
+        (this.protocolVersions.get(socket) ?? 0) >= manualContinuationProtocolVersion,
       operations: this.toolsEnabled.has(socket),
       teamWork: this.workers.has(socket),
       assistantReports: this.assistantReports.has(socket),

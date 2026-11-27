@@ -312,6 +312,8 @@ export function ConversationPane({
     node_workspace_capability_required: t('place.upgrade'),
     environment_profile_pending: t('place.profilePending'),
     directory_unavailable: t('place.unavailable'),
+    continuation_source_changed: t('conversationContinuation.sourceChanged'),
+    node_continuation_capability_required: t('conversationContinuation.updateNode'),
     message_attachments_unavailable: t('conversationStatus.attachmentDeliveryFailed'),
     node_model_capability_required: t('workspaceModel.upgradeNode'),
     team_mcp_action_node_required: t('mcp.action.updateNode'),

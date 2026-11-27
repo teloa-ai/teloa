@@ -39,7 +39,7 @@ export function observeOriginalInput(
 
 /** Only a drained native inbox and an unambiguous turn can offer a manual continuation. */
 export function inspectHistory(
-  snapshot: SessionObservation,
+  snapshot: Pick<SessionObservation, 'header' | 'inheritedEventCount' | 'events'>,
   anchor: NativeInputCheckpoint,
   workspace: string,
 ) {

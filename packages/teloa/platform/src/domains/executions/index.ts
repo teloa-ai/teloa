@@ -54,6 +54,7 @@ type ConversationPolicy = {
     }
 )
 interface PeerCapabilities {
+  continuation: boolean
   toolActivity: boolean
   privateCapabilities: boolean
   executionTeam: boolean
@@ -72,6 +73,41 @@ interface PeerCapabilities {
   employeeDialogues: boolean
   conversationAttachments: boolean
 }
+function missingCapability(
+  command: ExecutionCommand,
+  peer: PeerCapabilities,
+  modelAccount: string | null,
+) {
+  if (command.continueFrom && !peer.continuation) return 'node_continuation_capability_required'
+  const action = command.action
+  if ('assistantMode' in action && action.assistantMode && !peer.assistantCreator)
+    return 'node_creator_capability_required'
+  if (command.attachments && !peer.conversationAttachments)
+    return 'node_attachment_capability_required'
+  if (
+    action.kind === 'prepareOperation' &&
+    action.route === 'team-mcp' &&
+    (!peer.mcpActions || !peer.teamActions)
+  )
+    return 'team_mcp_action_node_required'
+  if (action.kind === 'employeeDialogue' && !peer.employeeDialogues)
+    return 'node_employee_dialogue_capability_required'
+  if (action.kind === 'assistantReport' && !peer.assistantReports)
+    return 'node_assistant_report_capability_required'
+  if (command.questionOnly && !peer.questions) return 'node_question_capability_required'
+  if ((command.place && !peer.workspace) || (command.reportWorkingFiles && !peer.replyWorkingFiles))
+    return 'node_workspace_capability_required'
+  const canUseModel =
+    action.kind === 'employeeDialogue'
+      ? peer.employeeDialogues
+      : command.questionOnly
+        ? peer.questionModels
+        : peer.personalModels
+  if ((modelAccount && !canUseModel) || (command.modelBackoff && !peer.modelAttempts))
+    return 'node_model_capability_required'
+  return null
+}
+
 type Ack = Extract<ControlFrame, { type: 'ack' }>
 type Delta = Extract<ControlFrame, { type: 'messageDelta' }>
 type Snapshot = Extract<ControlFrame, { type: 'snapshot' }>
@@ -447,35 +483,7 @@ export class Executions {
           return
         }
       }
-      const capabilityProblem =
-        'assistantMode' in row.payload.action &&
-        row.payload.action.assistantMode &&
-        !peer.assistantCreator
-          ? 'node_creator_capability_required'
-          : row.payload.attachments && !peer.conversationAttachments
-            ? 'node_attachment_capability_required'
-            : row.payload.action.kind === 'prepareOperation' &&
-                row.payload.action.route === 'team-mcp' &&
-                (!peer.mcpActions || !peer.teamActions)
-              ? 'team_mcp_action_node_required'
-              : row.payload.action.kind === 'employeeDialogue' && !peer.employeeDialogues
-                ? 'node_employee_dialogue_capability_required'
-                : row.payload.action.kind === 'assistantReport' && !peer.assistantReports
-                  ? 'node_assistant_report_capability_required'
-                  : row.payload.questionOnly && !peer.questions
-                    ? 'node_question_capability_required'
-                    : (row.payload.place && !peer.workspace) ||
-                        (row.payload.reportWorkingFiles && !peer.replyWorkingFiles)
-                      ? 'node_workspace_capability_required'
-                      : (run.model_account_id &&
-                            !(row.payload.action.kind === 'employeeDialogue'
-                              ? peer.employeeDialogues
-                              : row.payload.questionOnly
-                                ? peer.questionModels
-                                : peer.personalModels)) ||
-                          (row.payload.modelBackoff && !peer.modelAttempts)
-                        ? 'node_model_capability_required'
-                        : null
+      const capabilityProblem = missingCapability(row.payload, peer, run.model_account_id)
       if (capabilityProblem) {
         // Keep the chosen model, directory and application transport when an older peer connects.
         if (!row.first_dispatch && run.review_reason !== capabilityProblem) {
@@ -502,6 +510,7 @@ export class Executions {
       if (!row.first_dispatch) {
         if (
           run.review_reason === 'node_model_capability_required' ||
+          run.review_reason === 'node_continuation_capability_required' ||
           run.review_reason === 'node_workspace_capability_required' ||
           run.review_reason === 'node_question_capability_required' ||
           run.review_reason === 'team_mcp_action_node_required' ||

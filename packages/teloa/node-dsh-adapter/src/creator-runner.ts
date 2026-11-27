@@ -7,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-cmdline'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { submitNativePrompt } from './native-prompt.ts'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-session-query'
 
@@ -64,34 +64,7 @@ async function run(ctx: Context, resumeSessionId?: string) {
   requireCreatorSession(agent.session.header, cwd)
   if (ctx.sessionProjections.stateOf(agent.session, 'agentPreset') !== preset.id)
     throw Error('creator_session_mismatch')
-  process.stdout.write(JSON.stringify({ type: 'session', sessionId }) + '\n')
-  let answer = ''
-  let completed = false
-  const stopFailure = ctx.on('agent/error', ({ agent: source }) => {
-    if (source === agent) completed = false
-  })
-  const stopEvents = ctx.on('session/event', (session, event) => {
-    if (session !== agent.session) return
-    if (event.type === 'assistant/message') {
-      const message = event.data.message.content
-        .filter((block) => block.type === 'text')
-        .map((block) => block.text)
-        .join('')
-      if (message) answer = message
-    } else if (event.type === 'turn/end') completed = event.data.reason.kind === 'completed'
-  })
-  try {
-    agent.followup(
-      createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } }),
-    )
-    await agent.whenIdle()
-    await ctx.sessions.flush(agent.session)
-    if (!completed) throw Error('creator_turn_incomplete')
-    process.stdout.write(JSON.stringify({ type: 'final', text: answer }) + '\n')
-  } finally {
-    stopEvents()
-    stopFailure()
-  }
+  await submitNativePrompt(ctx, agent, prompt, false)
 }
 
 /** The CLI owns shutdown and the native session store. The Node owns the control connection. */

@@ -103,6 +103,7 @@ import {
   assistantCreatorCapability,
   assistantPresetDocumentCapability,
   continuationProtocolVersion,
+  manualContinuationProtocolVersion,
   privateMemoryCapability,
 } from '@teloa/protocol/node'
 import { teamApplicationDriver } from './work-action.ts'
@@ -727,6 +728,19 @@ export class TeloaNode {
       this.replay(frame.executionId, frame.through)
     } else if (frame.type === 'command') {
       if (
+        frame.continueFrom &&
+        (!this.active ||
+          (this.protocolVersions.get(this.active) ?? 0) < manualContinuationProtocolVersion ||
+          !frame.place ||
+          frame.questionOnly ||
+          frame.attachments ||
+          frame.action.kind !== 'start' ||
+          frame.action.assistantMode ||
+          frame.binding.teamId ||
+          frame.continueFrom.executionId === frame.executionId)
+      )
+        throw new ControlError('continuation_not_negotiated')
+      if (
         'assistantMode' in frame.action &&
         frame.action.assistantMode &&
         (binding.teamId ||
@@ -1177,7 +1191,23 @@ export class TeloaNode {
       if (command.place) await this.workspace!.requireDirectory(command.place.directory)
       const run = command.questionOnly ? this.runChat.answerQuestion : this.runChat
       if (!run) throw new Error('question_unavailable')
+      const previous =
+        command.continueFrom &&
+        this.journal.continuationInput(
+          this.pairing.binding,
+          input.conversationId,
+          command.continueFrom.executionId,
+        )
+      if (
+        command.continueFrom &&
+        (!this.runChat.supportsCheckedContinuation ||
+          !previous ||
+          previous.workspace !== command.place?.directory)
+      )
+        throw new Error('continuation_source_changed')
       const { sources, ...prepared } = await this.chatInput(command, input, controller.signal)
+      if (previous && previous.anchor.sessionId !== prepared.nativeSessionId)
+        throw new Error('continuation_source_changed')
       const produced = new Set<string>()
       const directory = command.place?.directory
       if (command.attachments) {
@@ -1200,6 +1230,14 @@ export class TeloaNode {
         conversationId: input.conversationId,
         ...(command.place ? { workspace: command.place.directory } : {}),
         ...prepared,
+        ...(previous && command.continueFrom
+          ? {
+              continuation: {
+                anchor: previous.anchor,
+                prefixSha256: command.continueFrom.prefixSha256,
+              },
+            }
+          : {}),
         ...(shared
           ? {
               sharedFiles: shared.paths,

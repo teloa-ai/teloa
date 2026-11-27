@@ -1,5 +1,6 @@
 /** Stable reasons a conversation can display without exposing a Node diagnostic. */
 export const conversationFailureReasons = [
+  'continuation_source_changed',
   'directory_unavailable',
   'message_attachments_unavailable',
   'execution_model_unavailable',
@@ -10,6 +11,7 @@ export const conversationFailureReasons = [
   'model_result_unconfirmed',
   'model_service_unavailable',
   'node_model_capability_required',
+  'node_continuation_capability_required',
 ] as const
 
 /** Employee runs also report these fixed codes when a submission is incomplete or its time is exhausted. */

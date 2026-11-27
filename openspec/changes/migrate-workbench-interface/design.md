@@ -125,3 +125,7 @@
 ### 从任务详情准备对话草稿
 
 2026-11-26，核对基准 `61192a3b` 的 `ObjectConversations.tsx` 和 `WorkbenchFrame.tsx`。本人可以从任务详情选一段可写的普通对话，按任务版本准备草稿，再决定是否发送。新版将员工单聊、私人助手和任务内部执行分开。已请项目负责人决定草稿是否也可交给有读权的同团队员工。建议保留本人助手与这些员工两个去向，发送时重新核对所选内容的读权。原任务继续按自己的状态办理。[原注册位置](../../../docs/architecture/entrypoints/workbench-migration/host-registrations/work-cards.md) · [对话与任务归属](../../../docs/architecture/core/b0-domain-contract.md)
+
+### 对话中手动接续的记录
+
+2026-11-27，对照原接续按钮和固定 DSH 的输入记录，原引擎会为本次接续写入一条新的用户指令。平台可以在原提问下记录本人请求接续和对应的执行结果，也可以在时间线上增加一条普通可见消息。两种方式会影响重开历史和定位这次回复；已请项目负责人决定。本人所选原对话、Node 和历史摘要的核对见 [Node 协议](../../../docs/architecture/foundation/a2-teloa-node/node-protocol.md#查询原会话能否接续)，实际联验见[接续回执](evidence/manual-continuation.md#本人核对后接续原执行)。

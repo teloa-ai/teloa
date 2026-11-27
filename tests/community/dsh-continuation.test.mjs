@@ -20,8 +20,17 @@ test(
     const workspace = join(root, 'inventory')
     await mkdir(workspace)
     let requests = 0
-    const server = createServer((req, res) => {
+    let recovered = false
+    let resumedHistory
+    const server = createServer(async (req, res) => {
       requests++
+      if (recovered) {
+        let text = ''
+        for await (const part of req) text += part
+        const body = JSON.parse(text)
+        resumedHistory = body.messages
+        return answer(res, body.model, 'The example inventory has three entries.')
+      }
       req.resume()
       res.writeHead(400, { 'content-type': 'application/json' })
       res.end(
@@ -44,9 +53,10 @@ test(
       modelKey: async () => '',
     })
     let anchor, sessionId
+    const conversationId = randomUUID()
     await assert.rejects(
       driver({
-        conversationId: randomUUID(),
+        conversationId,
         executionId: randomUUID(),
         workspace,
         text: 'Summarize the sample inventory.',
@@ -83,6 +93,40 @@ test(
     assert.equal(await inspect({ ...anchor, prefixSha256: '0'.repeat(64) }), null)
     assert.equal(await inspect(anchor, root), null)
     assert.equal(requests, attempts)
+    recovered = true
+    const resume = (prefixSha256) =>
+      driver({
+        conversationId,
+        executionId: randomUUID(),
+        workspace,
+        model: {
+          provider: 'openai-compatible',
+          name: 'sample',
+          url: 'http://127.0.0.1:' + server.address().port + '/v1',
+          secret: { mode: 'none' },
+        },
+        nativeSessionId: sessionId,
+        continuation: { anchor, prefixSha256 },
+        text: 'Continue from the verified inventory.',
+        onSession(id) {
+          assert.equal(id, sessionId)
+        },
+        onText() {},
+        signal: AbortSignal.timeout(15000),
+      })
+    await assert.rejects(resume('0'.repeat(64)), /continuation_source_changed/)
+    assert.equal(requests, attempts)
+    const concurrent = await Promise.allSettled([resume(ready), resume(ready)])
+    assert.deepEqual(
+      concurrent.filter((result) => result.status === 'fulfilled').map((result) => result.value),
+      ['The example inventory has three entries.'],
+    )
+    assert.equal(requests, attempts + 1)
+    const history = JSON.stringify(resumedHistory)
+    assert.equal(history.split('Summarize the sample inventory.').length - 1, 1)
+    assert.equal(history.split('Continue from the verified inventory.').length - 1, 1)
+    await assert.rejects(resume(ready), /continuation_source_changed/)
+    assert.equal(requests, attempts + 1)
   },
 )
 
@@ -204,16 +248,80 @@ test(
     assert.deepEqual(await inspect(), initial)
     assert.equal(calls, attempts)
     succeed = true
-    const next = await f.json('POST', path + '/messages', {
-      requestId: randomUUID(),
-      text: 'What was the final count?',
-    })
-    await until(
-      () => f.json('GET', '/executions/' + next.executionId),
-      (item) => item.state === 'completed',
-      'new turn committed',
+    // Exercise the paired control connection independently of how the workbench presents the action.
+    const owner = await f.json('GET', '/api/session')
+    const prepare = async (prefixSha256, workingDirectory = project) =>
+      f.ctx.database.transaction(async (client) => {
+        const run = await f.ctx.executions.start(
+          owner,
+          conversation.id,
+          randomUUID(),
+          'Continue the original inventory.',
+          target,
+          null,
+          async () => ({
+            target: f.pairing.binding,
+            place: { directory: project, team: null },
+          }),
+          () => true,
+        )
+        await client.query(
+          `UPDATE execution_commands SET payload=jsonb_set(jsonb_set(payload,'{continueFrom}',$2::jsonb),'{place,directory}',to_jsonb($3::text))
+        WHERE execution_id=$1 AND first_dispatch IS NULL`,
+          [
+            run.executionId,
+            JSON.stringify({ executionId: failed.executionId, prefixSha256 }),
+            workingDirectory,
+          ],
+        )
+        return run
+      })
+    const wrongDirectory = await prepare(initial.prefixSha256, directory)
+    await f.ctx.nodes.dispatch(f.pairing.binding.nodeId, wrongDirectory.executionId)
+    const changed = await until(
+      () => f.json('GET', '/executions/' + wrongDirectory.executionId),
+      (item) => item.state === 'failed',
+      'changed workspace rejected before adoption',
     )
+    assert.equal(changed.reviewReason, 'continuation_source_changed')
+    assert.equal(calls, attempts)
+    const originalInput = f.journal.continuationInput(
+      f.pairing.binding,
+      conversation.id,
+      failed.executionId,
+    )
+    assert.ok(originalInput, 'the original local input survives the rejected directory')
+    assert.equal(
+      await driver.inspectContinuation({ ...originalInput, signal: AbortSignal.timeout(10000) }),
+      initial.prefixSha256,
+    )
+    const next = await prepare(initial.prefixSha256)
+    assert.equal(
+      await f.ctx.executions.dispatch(f.pairing.binding, next.executionId, false, {
+        continuation: false,
+      }),
+      undefined,
+    )
+    assert.equal(calls, attempts)
+    await f.ctx.nodes.dispatch(f.pairing.binding.nodeId, next.executionId)
+    const continued = await until(
+      () => f.json('GET', '/executions/' + next.executionId),
+      (item) => ['completed', 'failed', 'cancelled', 'needs-review'].includes(item.state),
+      'checked turn settled',
+    )
+    assert.deepEqual([continued.state, continued.reviewReason], ['completed', null])
     assert.deepEqual(await inspect(), hidden)
+    const acceptedCalls = calls
+    await f.ctx.nodes.dispatch(f.pairing.binding.nodeId, next.executionId)
+    const stale = await prepare(initial.prefixSha256)
+    await f.ctx.nodes.dispatch(f.pairing.binding.nodeId, stale.executionId)
+    const rejected = await until(
+      () => f.json('GET', '/executions/' + stale.executionId),
+      (item) => item.state === 'failed',
+      'superseded original input rejected',
+    )
+    assert.equal(rejected.reviewReason, 'continuation_source_changed')
+    assert.equal(calls, acceptedCalls)
     assert.equal(
       await f.ctx.nodes.inspectContinuation(
         f.pairing.binding.nodeId,
