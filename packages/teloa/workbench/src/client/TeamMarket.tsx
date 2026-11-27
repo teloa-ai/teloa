@@ -264,7 +264,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
   const directory = useMarketNavigation(
     owner.sessionId,
     marketLink(directoryQuery(route)),
-    !source && !publication,
+    !source && !publication && !(mcpTeam && mcpApp),
   )
   const openedCatalogTarget = useRef('')
   const clearPreview = useCallback(() => {
@@ -822,6 +822,8 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
                 filters={directoryQuery(route)}
                 change={updateDirectory}
                 maintenance={openMaintenance}
+                open={directory.open}
+                restoreListFocus={directory.restoreListFocus}
               />
             </>
           ) : (
@@ -1077,6 +1079,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               app={mcpApp}
               owner={owner}
               back={marketLink(directoryQuery(route))}
+              goBack={directory.back}
             />
           )}
           {route.get('createMcp') === '1' && (

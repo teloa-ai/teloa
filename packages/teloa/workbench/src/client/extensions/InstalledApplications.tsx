@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { TeamApplicationEntry } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { applicationInstallationLink } from '../applications/installation-link.ts'
 import { useI18n } from '../i18n/provider.tsx'
+import { followMarketLink } from '../market-categories/directory-navigation.ts'
 import directory from '../MarketModuleDirectory.module.css'
 import list from '../MarketUnifiedList.module.css'
 
@@ -10,10 +11,14 @@ export function InstalledApplications({
   filters,
   change,
   maintenance,
+  open,
+  restoreListFocus,
 }: {
   filters: URLSearchParams
   change: (value: Record<string, string | null>) => void
   maintenance: () => void
+  open: (target: string) => void
+  restoreListFocus: () => void
 }) {
   const { t, locale } = useI18n()
   const c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
@@ -27,6 +32,9 @@ export function InstalledApplications({
     revision,
     true,
   )
+  useLayoutEffect(() => {
+    if (read.data) restoreListFocus()
+  }, [read.data, restoreListFocus])
   return (
     <section className={directory.panel} aria-label={c('应用模块', 'Application modules')}>
       <div className={directory.toolbar}>
@@ -47,21 +55,26 @@ export function InstalledApplications({
         <RequestStatus error={read.error} />
       ) : read.data.items.length ? (
         <ul className={list.rows}>
-          {read.data.items.map((app) => (
-            <li key={app.id} className={list.row}>
-              <a
-                className={list.rowButton}
-                href={applicationInstallationLink(app.teamId, app, filters)}
-              >
-                <span className={list.rowMain}>
-                  <strong className={list.rowTitle}>{app.title}</strong>
-                  <span className={list.rowFacts}>
-                    {app.teamName} · {app.version} · {app.transport.toUpperCase()}
+          {read.data.items.map((app) => {
+            const target = applicationInstallationLink(app.teamId, app, filters)
+            return (
+              <li key={app.id} className={list.row}>
+                <a
+                  className={list.rowButton}
+                  href={target}
+                  data-market-target={target}
+                  onClick={(e) => followMarketLink(e, () => open(target))}
+                >
+                  <span className={list.rowMain}>
+                    <strong className={list.rowTitle}>{app.title}</strong>
+                    <span className={list.rowFacts}>
+                      {app.teamName} · {app.version} · {app.transport.toUpperCase()}
+                    </span>
                   </span>
-                </span>
-              </a>
-            </li>
-          ))}
+                </a>
+              </li>
+            )
+          })}
         </ul>
       ) : (
         <p>{c('没有匹配的安装记录。', 'No matching installations.')}</p>

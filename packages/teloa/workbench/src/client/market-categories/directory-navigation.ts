@@ -1,11 +1,27 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type MouseEvent } from 'react'
 import { setWorkbenchHash } from '../route-query.ts'
 
 interface MarketReturn {
   session: string
   list: string
+  origin?: string
   detail: string
   top: number
+}
+
+/** Leave opening a new tab or window to the browser. */
+export function followMarketLink(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return
+  event.preventDefault()
+  navigate()
 }
 
 function scrollContainer(root: HTMLElement) {
@@ -39,6 +55,7 @@ export function useMarketNavigation(session: string, list: string, showingRows: 
     const mark = {
       session,
       list,
+      origin: location.hash,
       detail,
       top: scrollContainer(row ?? page.current)?.scrollTop ?? 0,
     }
@@ -49,19 +66,10 @@ export function useMarketNavigation(session: string, list: string, showingRows: 
     if (saved()?.detail === location.hash) history.back()
     else if (location.hash !== list) setWorkbenchHash(list, 'replace')
   }
-  useLayoutEffect(() => {
+  function restoreListFocus() {
     const root = page.current
     const mark = saved()
-    if (!root || !mark) return
-    if (location.hash === mark.detail && !showingRows) {
-      const button = root.querySelector<HTMLButtonElement>('[data-market-detail-back]')
-      if (button && focusedDetail.current !== mark.detail) {
-        button.focus()
-        focusedDetail.current = mark.detail
-      }
-      return
-    }
-    if (!showingRows || location.hash !== list) return
+    if (!root || !mark || !showingRows || location.hash !== (mark.origin ?? mark.list)) return
     focusedDetail.current = ''
     const row = root.querySelector<HTMLElement>(
       '[data-market-target="' + CSS.escape(mark.detail) + '"]',
@@ -75,6 +83,16 @@ export function useMarketNavigation(session: string, list: string, showingRows: 
     const state = { ...history.state }
     delete state.marketReturn
     history.replaceState(state, '', location.href)
+  }
+  useLayoutEffect(() => {
+    const mark = saved()
+    if (mark && location.hash === mark.detail && !showingRows) {
+      const button = page.current?.querySelector<HTMLElement>('[data-market-detail-back]')
+      if (button && focusedDetail.current !== mark.detail) {
+        button.focus()
+        focusedDetail.current = mark.detail
+      }
+    } else restoreListFocus()
   })
-  return { page, open, back }
+  return { page, open, back, restoreListFocus }
 }

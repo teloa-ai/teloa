@@ -6,6 +6,7 @@ import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { useMousePress } from '../use-mouse-press.ts'
 import { ContextDrawer } from '../ContextDrawer.tsx'
+import { followMarketLink } from '../market-categories/directory-navigation.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
 import { observeWorkbench } from '../feeds/shared-events.ts'
 import css from './McpConnectionView.module.css'
@@ -127,11 +128,13 @@ export function McpConnectionView({
   app,
   owner,
   back,
+  goBack,
 }: {
   team: string
   app: string
   owner: DirectoryOwner
   back: string
+  goBack: () => void
 }) {
   const { t } = useI18n(),
     [revision, setRevision] = useState(0)
@@ -147,15 +150,11 @@ export function McpConnectionView({
     if (await write.send<{ id: string }>(path + '/checks', {})) setRevision((n) => n + 1)
   }
   return (
-    <ContextDrawer
-      title={row?.title ?? 'MCP'}
-      close={() => {
-        location.hash = back
-      }}
-      className={market.detailDrawer ?? ''}
-    >
+    <ContextDrawer title={row?.title ?? 'MCP'} close={goBack} className={market.detailDrawer ?? ''}>
       <section className={css.view}>
-        <a href={back}>{t('market.catalog.connector.back')}</a>
+        <a href={back} data-market-detail-back onClick={(event) => followMarketLink(event, goBack)}>
+          {t('market.catalog.connector.back')}
+        </a>
         {row ? (
           <>
             <h3 className={css.title}>

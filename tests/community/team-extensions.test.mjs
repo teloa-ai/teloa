@@ -410,9 +410,42 @@ test(
       await page.getByRole('link', { name: /本地备注.*设备组乙/ }).getAttribute('href'),
       /^#employees\?/,
     )
-    await page.getByRole('link', { name: /设备登记.*设备组乙/ }).click()
+    const applications = page.getByRole('region', { name: '应用模块' })
+    const appSearch = applications.getByRole('textbox', { name: '搜索模块' })
+    await appSearch.fill('设备登记')
+    const chosenApp = applications.getByRole('link', { name: /设备登记.*设备组乙/ })
+    await chosenApp.focus()
+    const originalDirectory = page.url()
+    await chosenApp.press('Enter')
     await page.waitForURL(/#employees\?/)
     assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('team'), b.id)
+    await page.getByRole('heading', { name: '团队准备', exact: true }).waitFor()
+    await page.goBack()
+    await chosenApp.waitFor()
+    assert.equal(page.url(), originalDirectory)
+    assert.equal(await appSearch.inputValue(), '设备登记')
+    async function expectRowFocus(row) {
+      const link = await row.elementHandle()
+      try {
+        await page.waitForFunction((el) => el === el.ownerDocument.activeElement, link, {
+          timeout: 5000,
+        })
+      } finally {
+        await link.dispose()
+      }
+    }
+    await expectRowFocus(chosenApp)
+    await appSearch.fill('远程备注')
+    const remoteApp = applications.getByRole('link', { name: /远程备注.*设备组乙/ })
+    await remoteApp.press('Enter')
+    await page.waitForURL(/mcpApplication=/)
+    const connection = page.getByRole('dialog', { name: '远程备注', exact: true })
+    await connection.waitFor()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await connection.getByRole('link', { name: '返回', exact: true }).press('Enter')
+    await connection.waitFor({ state: 'hidden' })
+    await expectRowFocus(remoteApp)
+    assert.equal(await appSearch.inputValue(), '远程备注')
     await page.goto(f.base + '/#market?type=plugin')
     await page.getByRole('button', { name: '安装与维护', exact: true }).click()
     await dialog.getByRole('button', { name: /设备备注.*设备组甲/ }).waitFor()
