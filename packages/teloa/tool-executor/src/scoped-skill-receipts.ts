@@ -4,13 +4,13 @@ import {
   publicIdentity,
   sha256,
   signSkillReceipt,
-  skillRunPermit,
-  verifySkillPermit,
+  teamProgramPermit,
+  verifyTeamProgramPermit,
   verifySkillRecheck,
   type Binding,
   type SkillGrantCheck,
   type SkillReceiptBody,
-  type SkillRunPermit,
+  type TeamProgramPermit,
 } from '@teloa/protocol/node'
 import { invalid } from './protocol.ts'
 import type { SkillReceiptStore } from './skill-receipts.ts'
@@ -20,10 +20,10 @@ export function scopedSkillReceipt(
   store: SkillReceiptStore,
   binding: Binding,
   platformKey: string,
-  permit: SkillRunPermit,
+  permit: TeamProgramPermit,
   requestId: string,
 ) {
-  const parsed = skillRunPermit.parse(permit)
+  const parsed = teamProgramPermit.parse(permit)
   const claim = parsed.claim
   if (
     !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/u.test(requestId) ||
@@ -31,7 +31,7 @@ export function scopedSkillReceipt(
     canonicalJson(claim.binding) !== canonicalJson(binding)
   )
     throw invalid()
-  const digest = verifySkillPermit(platformKey, parsed)
+  const digest = verifyTeamProgramPermit(platformKey, parsed)
   function live() {
     const now = Date.now()
     if (now < claim.issuedAt || now >= claim.expiresAt) throw invalid()

@@ -3,7 +3,7 @@ import {
   localSkillReceipt,
   publicIdentity,
   skillReceiptConfirmation,
-  skillRunPermit,
+  teamProgramPermit,
   teamSkillHostPin,
   type SkillHostReceipt,
   skillHostStatusPath,
@@ -80,7 +80,7 @@ export async function listenForSkillReceipts(
         for (const [nonce, item] of pending) if (item.expires <= now) pending.delete(nonce)
         if (request.url === localSkillReceipt.challenge) {
           if (pending.size >= 8) return send(429, null)
-          const permit = skillRunPermit.parse(data)
+          const permit = teamProgramPermit.parse(data)
           const job = scopedSkillReceipt(
             store,
             registration.binding,

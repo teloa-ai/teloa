@@ -52,6 +52,7 @@ export async function listenForSkillRuns(
   socketDirectory: string,
   pin: unknown,
   driver: SkillHostOptions['driver'],
+  archive?: SkillHostOptions['archive'],
 ) {
   const registration = teamSkillHostPin.parse(pin)
   const path = await skillSocketPath(directory, socketDirectory, localSkillRun.socket)
@@ -138,6 +139,7 @@ export async function listenForSkillRuns(
         binding: registration.binding,
         platformKey: registration.platformKey,
         driver,
+        ...(archive ? { archive } : {}),
         async recheck(check, caller) {
           const signal = AbortSignal.any([
             stop.signal,

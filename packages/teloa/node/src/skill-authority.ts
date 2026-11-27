@@ -18,7 +18,8 @@ import {
   sameBinding,
   sha256,
   skillInvocationPath,
-  skillRunPermit,
+  teamProgramPermit,
+  verifyTeamProgramPermit,
   verifySkillPermit,
   verifySkillRecheck,
   type ExecutionCommand,
@@ -28,7 +29,7 @@ import {
   type SkillAuthorityReply,
   type SkillAuthorityRequest,
   type SkillGrantCheck,
-  type SkillRunPermit,
+  type TeamProgramPermit,
   type SkillReceiptBody,
   type SkillRunRequest,
 } from '@teloa/protocol/node'
@@ -65,9 +66,9 @@ export class NodeSkillAuthority {
     private readonly transfers: NodeTransfers,
     private readonly receiptDirectory?: string,
   ) {}
-  async recoverReceipt(permit: SkillRunPermit, signal: AbortSignal) {
-    const signed = skillRunPermit.parse(permit)
-    const digest = verifySkillPermit(this.pairing.platformKey, signed)
+  async recoverReceipt(permit: TeamProgramPermit, signal: AbortSignal) {
+    const signed = teamProgramPermit.parse(permit)
+    const digest = verifyTeamProgramPermit(this.pairing.platformKey, signed)
     if (
       !this.receiptDirectory ||
       this.socket?.readyState !== WebSocket.OPEN ||
@@ -84,9 +85,9 @@ export class NodeSkillAuthority {
     await this.recordReceipt(signed, result.body, result.proof, signal)
     return result
   }
-  async runProgram(permit: SkillRunPermit, input: Record<string, unknown>, signal: AbortSignal) {
-    const signed = skillRunPermit.parse(permit)
-    const digest = verifySkillPermit(this.pairing.platformKey, signed)
+  async runProgram(permit: TeamProgramPermit, input: Record<string, unknown>, signal: AbortSignal) {
+    const signed = teamProgramPermit.parse(permit)
+    const digest = verifyTeamProgramPermit(this.pairing.platformKey, signed)
     if (!this.receiptDirectory || sha256(canonicalJson(input)) !== signed.claim.inputDigest)
       throw unavailable()
     const current = await this.recoverReceipt(signed, signal)
@@ -204,9 +205,9 @@ export class NodeSkillAuthority {
       return { state: 'unconfirmed', key: call.key }
     }
   }
-  async readArchive(permit: SkillRunPermit, caller: AbortSignal) {
-    const signed = skillRunPermit.parse(permit)
-    verifySkillPermit(this.pairing.platformKey, signed)
+  async readArchive(permit: TeamProgramPermit, caller: AbortSignal) {
+    const signed = teamProgramPermit.parse(permit)
+    verifyTeamProgramPermit(this.pairing.platformKey, signed)
     const { claim } = signed
     const now = Date.now()
     if (
@@ -299,7 +300,7 @@ export class NodeSkillAuthority {
     return reply.proof
   }
   async recordReceipt(
-    permit: SkillRunPermit,
+    permit: TeamProgramPermit,
     body: SkillReceiptBody,
     proof: string,
     signal: AbortSignal,

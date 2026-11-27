@@ -9,14 +9,14 @@ import {
   skillGrantCheck,
   type SkillGrantCheck,
   type SkillHostReceipt,
-  type SkillRunPermit,
+  type TeamProgramPermit,
 } from '@teloa/protocol/node'
 import { postToSkillHost, verifiedHostReceipt } from './host-skill-receipt.ts'
 
 /** The operator supplies the socket. A script cannot choose a destination or a host path. */
 export async function runOnSkillHost(
   directory: string,
-  permit: SkillRunPermit,
+  permit: TeamProgramPermit,
   digest: string,
   input: Record<string, unknown>,
   readArchive: (signal: AbortSignal) => Promise<Buffer>,

@@ -21,34 +21,50 @@ export const skillHostRegistration = z.strictObject({
   previousRevision: z.int().nonnegative(),
 })
 export const skillPermitLifetimeMs = 5 * 60_000
-export const skillRunClaim = z
-  .strictObject({
-    binding: bindingSchema.extend({ teamId: id }),
-    executorKey: publicKeyText,
-    invocationId: id,
-    receiptId: id,
-    executionId: id,
-    taskId: id,
-    employeeId: id,
-    resourceId: id,
-    versionId: id,
-    artifact: fileRefSchema.extend({
-      bytes: z.int().positive().max(skillDirectoryLimits.totalBytes),
-    }),
+const run = z.strictObject({
+  binding: bindingSchema.extend({ teamId: id }),
+  executorKey: publicKeyText,
+  invocationId: id,
+  receiptId: id,
+  executionId: id,
+  taskId: id,
+  employeeId: id,
+  resourceId: id,
+  versionId: id,
+  artifact: fileRefSchema.extend({
+    bytes: z.int().positive().max(skillDirectoryLimits.totalBytes),
+  }),
+  installationRevision: z.int().positive(),
+  inputDigest: hash,
+  issuedAt: z.int().nonnegative(),
+  expiresAt: z.int().positive(),
+})
+const validLifetime = (claim: { issuedAt: number; expiresAt: number }) =>
+  claim.expiresAt > claim.issuedAt && claim.expiresAt - claim.issuedAt <= skillPermitLifetimeMs
+export const skillRunClaim = run
+  .extend({
     script: employeeScriptGrantRequest.shape.script,
-    installationRevision: z.int().positive(),
     employeeRevision: z.int().positive(),
-    inputDigest: hash,
-    issuedAt: z.int().nonnegative(),
-    expiresAt: z.int().positive(),
   })
-  .refine(
-    (claim) =>
-      claim.expiresAt > claim.issuedAt && claim.expiresAt - claim.issuedAt <= skillPermitLifetimeMs,
-  )
+  .refine(validLifetime)
 export type SkillRunClaim = z.infer<typeof skillRunClaim>
 export const skillRunPermit = z.strictObject({ claim: skillRunClaim, proof })
 export type SkillRunPermit = z.infer<typeof skillRunPermit>
+
+export const cliRunClaim = run
+  .extend({
+    kind: z.literal('application-cli'),
+    operation: z.string().regex(/^[a-z][a-z0-9._-]{0,95}$/),
+    definitionDigest: hash,
+    accountId: id,
+    grantId: id,
+  })
+  .refine(validLifetime)
+export type CliRunClaim = z.infer<typeof cliRunClaim>
+export const cliRunPermit = z.strictObject({ claim: cliRunClaim, proof })
+export type CliRunPermit = z.infer<typeof cliRunPermit>
+export const teamProgramPermit = z.union([skillRunPermit, cliRunPermit])
+export type TeamProgramPermit = z.infer<typeof teamProgramPermit>
 
 /** A fresh host nonce binds the platform's recheck to this request and to the entire permit. */
 export const skillGrantCheck = z.strictObject({
@@ -88,7 +104,7 @@ export const localSkillRun = {
   controlBytes: 80 * 1024,
 } as const
 export const localSkillRunStart = z.strictObject({
-  permit: skillRunPermit,
+  permit: teamProgramPermit,
   input: z.record(z.string(), z.unknown()),
 })
 export const localSkillArchiveTicket = z.strictObject({ ticket: id })
@@ -143,6 +159,7 @@ export type SkillAuthorityReply = z.infer<typeof skillAuthorityResponse>['reply'
 export const skillInvocationPath = (id: string) => '/node/turns/' + id + '/skill-permits'
 
 const permitPath = '/teloa/skill-permit/v1'
+const cliPermitPath = '/teloa/application-cli-permit/v1'
 const recheckPath = '/teloa/skill-recheck/v1'
 const receiptPath = '/teloa/skill-receipt/v1'
 export function signSkillPermit(key: KeyObject, claim: SkillRunClaim): SkillRunPermit {
@@ -159,18 +176,34 @@ export function signSkillPermit(key: KeyObject, claim: SkillRunClaim): SkillRunP
   }
 }
 export function verifySkillPermit(platformKey: string, permit: SkillRunPermit) {
+  return verifyTeamProgramPermit(platformKey, skillRunPermit.parse(permit))
+}
+export function signCliRunPermit(key: KeyObject, input: CliRunClaim): CliRunPermit {
+  const claim = cliRunClaim.parse(input)
+  return {
+    claim,
+    proof: requestProof(
+      key,
+      claim.invocationId,
+      'PERMIT',
+      cliPermitPath,
+      sha256(canonicalJson(claim)),
+    ),
+  }
+}
+export function verifyTeamProgramPermit(platformKey: string, permit: TeamProgramPermit) {
   const digest = sha256(canonicalJson(permit.claim))
   if (
     !checkRequestProof(
       platformKey,
       permit.claim.invocationId,
       'PERMIT',
-      permitPath,
+      'kind' in permit.claim ? cliPermitPath : permitPath,
       digest,
       permit.proof,
     )
   )
-    throw Error('Invalid skill run permit')
+    throw Error('Invalid team program permit')
   return digest
 }
 export function signSkillRecheck(key: KeyObject, check: SkillGrantCheck) {

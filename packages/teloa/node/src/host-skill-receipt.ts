@@ -14,7 +14,7 @@ import {
   skillResultByteLimit,
   verifySkillReceipt,
   type SkillGrantCheck,
-  type SkillRunPermit,
+  type TeamProgramPermit,
 } from '@teloa/protocol/node'
 
 const invalid = () => Error('Team executor receipt unavailable')
@@ -82,7 +82,7 @@ export async function readHostStatus(directory: string, pairing: Pairing, query:
   return status
 }
 
-export function verifiedHostReceipt(permit: SkillRunPermit, digest: string, value: unknown) {
+export function verifiedHostReceipt(permit: TeamProgramPermit, digest: string, value: unknown) {
   const receipt = skillHostReceipt.parse(value)
   const { claim } = permit
   if (!verifySkillReceipt(claim.executorKey, digest, claim.receiptId, receipt.body, receipt.proof))
@@ -102,7 +102,7 @@ export function verifiedHostReceipt(permit: SkillRunPermit, digest: string, valu
 /** The local endpoint comes only from the deployment. It can ask for a receipt check, never a run. */
 export async function readHostSkillReceipt(
   directory: string,
-  permit: SkillRunPermit,
+  permit: TeamProgramPermit,
   digest: string,
   recheck: (check: SkillGrantCheck, signal: AbortSignal) => Promise<string>,
   caller: AbortSignal,

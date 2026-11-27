@@ -4,9 +4,11 @@ import {
   publicIdentity,
   publicKeyText,
   sha256,
+  skillRunPermit,
   type SkillGrantCheck,
   type SkillRunClaim,
   type SkillRunPermit,
+  type TeamProgramPermit,
 } from '@teloa/protocol/node'
 import { invalid } from './protocol.ts'
 import {
@@ -18,6 +20,8 @@ import {
 } from './skill-program.ts'
 import { SkillReceiptStore } from './skill-receipts.ts'
 import { scopedSkillReceipt } from './scoped-skill-receipts.ts'
+import { runCliWithReceipt } from './application-cli-receipt.ts'
+import type { ApplicationArchiveReader } from './application-packages.ts'
 
 export type SkillHostOptions = {
   directory: string
@@ -26,6 +30,7 @@ export type SkillHostOptions = {
   platformKey: string
   driver: Parameters<typeof runPreparedSkillProgram>[0]
   recheck: (check: SkillGrantCheck, signal: AbortSignal) => Promise<string>
+  archive?: ApplicationArchiveReader
   application?: (
     permit: SkillRunPermit,
     call: SkillApplicationCall,
@@ -39,7 +44,7 @@ export function openTeamSkillHost(options: SkillHostOptions) {
   const platformKey = publicKeyText.parse(options.platformKey)
   const receipts = new SkillReceiptStore(options.directory)
   const publicKey = publicIdentity(receipts.key)
-  function open(permit: SkillRunPermit, requestId: string) {
+  function open(permit: TeamProgramPermit, requestId: string) {
     const job = scopedSkillReceipt(receipts, binding, platformKey, permit, requestId)
     async function check(purpose: SkillGrantCheck['purpose'], signal: AbortSignal) {
       signal.throwIfAborted()
@@ -62,20 +67,20 @@ export function openTeamSkillHost(options: SkillHostOptions) {
   return {
     publicKey,
     close: () => receipts.close(),
-    async authorizeUpload(permit: SkillRunPermit, parameters: unknown, signal: AbortSignal) {
+    async authorizeUpload(permit: TeamProgramPermit, parameters: unknown, signal: AbortSignal) {
       const job = open(permit, permit.claim.receiptId)
       if (sha256(canonicalJson(copySkillInput(parameters))) !== job.claim.inputDigest)
         throw invalid()
       await job.check('continue', signal)
     },
-    async inspect(permit: SkillRunPermit, requestId: string, signal: AbortSignal) {
+    async inspect(permit: TeamProgramPermit, requestId: string, signal: AbortSignal) {
       const job = open(permit, requestId)
       // A new read authorization can resolve an old receipt even after execution permission expired.
       await job.check('receipt', signal)
       return job.receipt()
     },
     async run(
-      permit: SkillRunPermit,
+      permit: TeamProgramPermit,
       requestId: string,
       archive: Uint8Array,
       parameters: unknown,
@@ -93,12 +98,28 @@ export function openTeamSkillHost(options: SkillHostOptions) {
         throw invalid()
       const current = (signal: AbortSignal) => job.check('continue', signal)
       await current(signal)
-      if (receipts.read(claim.invocationId, job.digest).state === 'absent') {
+      const absent = receipts.read(claim.invocationId, job.digest).state === 'absent'
+      if (absent && 'kind' in claim) {
+        await runCliWithReceipt(
+          options.driver,
+          claim,
+          job.digest,
+          bytes,
+          input,
+          receipts,
+          {
+            assertCurrent: current,
+            ...(options.archive ? { archive: options.archive } : {}),
+          },
+          signal,
+        )
+      } else if (absent && 'script' in claim) {
+        const signed = skillRunPermit.parse(job.parsed)
         const application = options.application
         const ports: SkillExecutionPorts = {
           assertCurrent: current,
           ...(application
-            ? { application: (call, signal) => application(job.parsed, call, signal) }
+            ? { application: (call, signal) => application(signed, call, signal) }
             : {}),
         }
         const prepared = await prepareSkillProgram(
