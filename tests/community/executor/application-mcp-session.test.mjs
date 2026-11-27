@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import test from 'node:test'
 import { canonicalJson, sha256 } from '../../../packages/teloa/protocol/lib/node/index.js'
 import { openApplicationMcp } from '../../../packages/teloa/tool-executor/lib/index.js'
 import { DockerEngine } from '../../../packages/teloa/tool-executor/lib/docker.js'
-import { containerRuntime, sampleMcp } from './cli-fixture.mjs'
+import { preparedApplicationArchives } from '../../../packages/teloa/tool-executor/lib/application-archives.js'
+import { containerRuntime, sampleMcp, stageApplicationPackages } from './cli-fixture.mjs'
 import { until } from '../compose-project.mjs'
 
 function scopeFor(resource) {
@@ -66,8 +70,11 @@ test(
         }
       },
     }
+    const state = await mkdtemp(join(tmpdir(), 'teloa-mcp-packages-'))
+    t.after(() => rm(state, { recursive: true, force: true }))
+    await stageApplicationPackages(state, archives)
     const ports = {
-      archive: async (url) => archives.get(url.href),
+      archive: preparedApplicationArchives(state),
       assertCurrent: async (scope, check) => {
         check.throwIfAborted()
         assert.ok(grants.has(scope.sessionId))

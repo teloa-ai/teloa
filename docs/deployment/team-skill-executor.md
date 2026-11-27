@@ -63,6 +63,16 @@ pnpm community:skill-executor serve-scripts \
 
 ## 在员工任务中使用
 
+### 准备应用的程序包
+
+在团队应用详情核验发行者提供的 npm 锁文件。把这一版程序及其依赖的 `.tgz` 原件带到执行器主机，每份文件执行一次以下命令。`--state` 使用该团队执行器登记时的私有目录。
+
+```sh
+pnpm community:skill-executor prepare-package --state /srv/teloa/skill-state --file ./application.tgz
+```
+
+命令输出 SHA-512 完整性值和字节数，可与锁文件逐项比对。保存原件时只复制文件。员工实际调用后，执行器按获准版本的锁读取原件并再次核对，在隔离容器中离线安装。缺文件或摘要不符时，补齐同一版原件后再办理。程序准备、团队运行许可与员工的操作授权分别生效。[应用准备与员工授权](../teams/extension-preparation.md)
+
 ### 从工作台核对执行器
 
 本人从团队技能的固定版本或团队应用的程序详情点「核对执行器」。平台沿团队 Node 当前的配对连接向已登记的执行器查询。只启动 `serve-receipts` 时显示「只提供回执查询」。使用 `serve-scripts` 时，执行器重新读取 Docker 的资源限制能力和固定镜像状态，成功后返回启动时隔离实测的时间。页面分别列出本次核对和隔离实测的时间。Docker 或镜像检查失败时会说明执行器已响应、隔离条件尚待核实。Node 离线或执行器未响应时可在恢复后重新核对。[协议版本](../architecture/foundation/a2-teloa-node/node-protocol.md#身份与消息)

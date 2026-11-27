@@ -22,6 +22,7 @@ import { SkillReceiptStore } from './skill-receipts.ts'
 import { scopedSkillReceipt } from './scoped-skill-receipts.ts'
 import { runCliWithReceipt } from './application-cli-receipt.ts'
 import type { ApplicationArchiveReader } from './application-packages.ts'
+import { preparedApplicationArchives } from './application-archives.ts'
 
 export type SkillHostOptions = {
   directory: string
@@ -43,6 +44,7 @@ export function openTeamSkillHost(options: SkillHostOptions) {
   if (!binding.teamId) throw invalid()
   const platformKey = publicKeyText.parse(options.platformKey)
   const receipts = new SkillReceiptStore(options.directory)
+  const archiveReader = options.archive ?? preparedApplicationArchives(options.directory)
   const publicKey = publicIdentity(receipts.key)
   function open(permit: TeamProgramPermit, requestId: string) {
     const job = scopedSkillReceipt(receipts, binding, platformKey, permit, requestId)
@@ -109,7 +111,7 @@ export function openTeamSkillHost(options: SkillHostOptions) {
           receipts,
           {
             assertCurrent: current,
-            ...(options.archive ? { archive: options.archive } : {}),
+            archive: archiveReader,
           },
           signal,
         )

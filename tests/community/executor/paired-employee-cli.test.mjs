@@ -29,7 +29,7 @@ import { teamTurnWorker } from '../background/team-turn-worker.mjs'
 import { until } from '../compose-project.mjs'
 import { answer } from '../model-response.mjs'
 import { protocolFixture } from '../protocol-fixture.mjs'
-import { containerRuntime, sampleCli } from './cli-fixture.mjs'
+import { containerRuntime, sampleCli, stageApplicationPackages } from './cli-fixture.mjs'
 import { startSkillHost } from './receipt-process.mjs'
 
 for (const dialer of ['platform', 'node']) {
@@ -251,26 +251,21 @@ for (const dialer of ['platform', 'node']) {
         previousRevision: 0,
       })
       ledger.close()
+      await stageApplicationPackages(state, archives)
       const driver = containerRuntime(t)
       reader = await listenForSkillReceipts(state, directory, pin)
-      writer = await listenForSkillRuns(
-        state,
-        directory,
-        pin,
-        {
-          open: async (...args) => {
-            const container = await driver.open(...args)
-            return {
-              ...container,
-              send: async (payload) => {
-                launches++
-                await container.send(payload)
-              },
-            }
-          },
+      writer = await listenForSkillRuns(state, directory, pin, {
+        open: async (...args) => {
+          const container = await driver.open(...args)
+          return {
+            ...container,
+            send: async (payload) => {
+              launches++
+              await container.send(payload)
+            },
+          }
         },
-        async (url) => archives.get(url.href),
-      )
+      })
       node = new TeloaNode(
         journal,
         pairing,

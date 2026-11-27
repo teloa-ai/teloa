@@ -1,19 +1,14 @@
 import { createPrivateKey, generateKeyPairSync, type KeyObject } from 'node:crypto'
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ExecutorError, invalid } from './protocol.ts'
+import { privateStateDirectory } from './private-directory.ts'
 
 /** Owned by the host executor. Team containers have no mount of this directory. */
 function openPrivateFile(directory: string, readOnly: boolean) {
-  if (!readOnly) mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const parent = lstatSync(directory)
+  privateStateDirectory(directory, !readOnly)
   const uid = process.getuid?.()
-  if (
-    !parent.isDirectory() ||
-    (uid !== undefined && (parent.uid !== uid || (parent.mode & 0o077) !== 0))
-  )
-    throw new Error('The executor needs its own private state directory')
   const path = join(directory, 'skill-receipts.sqlite')
   const fd = openSync(
     path,

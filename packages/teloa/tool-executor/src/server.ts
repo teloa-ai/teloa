@@ -11,6 +11,7 @@ import { listenForSkillReceipts } from './receipt-listener.ts'
 import { listenForSkillRuns } from './run-listener.ts'
 import { checkToolIsolation } from './check.ts'
 import { createContainerExecutor, toolRuntimeImage } from './containers.ts'
+import { stageApplicationPackage } from './application-archives.ts'
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -18,13 +19,20 @@ const { values, positionals } = parseArgs({
     state: { type: 'string' },
     'socket-dir': { type: 'string' },
     'docker-socket': { type: 'string' },
+    file: { type: 'string' },
   },
 })
 if (positionals.length !== 1 || !values.state)
   throw Error('Use identity --state <private executor directory>')
 const runs = positionals[0] === 'serve-scripts'
 if (!runs && values['docker-socket']) throw Error('Only serve-scripts uses Docker')
-if (positionals[0] === 'identity' && !values['socket-dir']) {
+if (positionals[0] !== 'prepare-package' && values.file)
+  throw Error('Only prepare-package accepts a file')
+if (positionals[0] === 'prepare-package' && !values['socket-dir']) {
+  if (!values.file)
+    throw Error('Use prepare-package --state <private executor directory> --file <archive.tgz>')
+  console.log(JSON.stringify(await stageApplicationPackage(values.state, values.file)))
+} else if (positionals[0] === 'identity' && !values['socket-dir']) {
   const receipts = new SkillReceiptStore(values.state)
   try {
     console.log(JSON.stringify({ executorKey: publicIdentity(receipts.key) }))
@@ -94,6 +102,6 @@ if (positionals[0] === 'identity' && !values['socket-dir']) {
   }
 } else {
   throw Error(
-    'Use identity, serve-receipts or serve-scripts with the private state and local socket directories',
+    'Use identity, prepare-package, serve-receipts or serve-scripts with the private executor state',
   )
 }

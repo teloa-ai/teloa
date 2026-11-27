@@ -1,5 +1,11 @@
 # 受管应用的固定程序
 
+## 从部署者提供的原件运行
+
+2026-11-27，从发行用的 `prepare-package` 命令保存两个合成压缩包，分别核对程序和依赖的 SHA-512 与大小。执行器缺少原件、或文件内容与锁不符时，均在启动程序前停止，原调用回执仍为空，软件源请求数为零。重新提供原件后，两份相同许可只执行一次。用独立 `serve-scripts` 进程启动同版程序，清点结果为 7，随后按原调用号取回相同的签名回执。[部署操作](../../../../docs/deployment/team-skill-executor.md#准备应用的程序包) · [宿主实测](../../../../tests/community/executor/application-cli-host.test.mjs)
+
+在平台主动连接、Node 主动连接两种部署中，固定版 DSH 的员工均从真实项目任务调用了已准备的 CLI，撤权后清单收起。本地 stdio MCP 也使用部署者保存的两份原件，在隔离进程内保持本次授权会话的状态；该项的授权仍由测试端提供。五份执行器回归共 15/15 通过，用时 64.5 秒，零跳过、零取消。[两种配对方向](../../../../tests/community/executor/paired-employee-cli.test.mjs) · [本地 MCP 会话](../../../../tests/community/executor/application-mcp-session.test.mjs)
+
 2026-11-26，以「样品计数器」CLI 和「样品查询台」stdio MCP 验证 C9 的应用定义。程序版本与应用资源版本分别保存。发布者声明程序包的 SHA-512、程序包内入口、固定启动参数，以及分发文件中依赖锁的位置和 SHA-256。[公共契约](../../../../packages/teloa/protocol/src/teams/application-program.ts) · [工作台入口](../../../../docs/teams/extension-preparation.md#核对应用要求的本地程序)
 
 - 用 390 像素宽的 Firefox 导入含这两种应用的团队包，在「包含资源」核对名称、版本、入口、参数和两个摘要。打开预览后，团队目录仍为空。确认采用后，分别从两个团队资源的深链再核对同一版定义。程序说明沿用原工作台的面板和排版。[界面源码](../../../../packages/teloa/workbench/src/client/applications/ApplicationProgramNotice.tsx)
