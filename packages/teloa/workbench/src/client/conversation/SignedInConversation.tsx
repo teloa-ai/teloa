@@ -1,12 +1,15 @@
 import { PrivateConversationModeLabel } from '../models/presets/PrivateConversationMode.tsx'
 import { ConversationPlanClock, useConversationPlans } from './ConversationPlanCard.tsx'
 import { ExecutionTeamEntry } from './agent-team/ExecutionTeamEntry.tsx'
-import { lazy, Suspense, useEffect, useReducer, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ConversationOptions } from '../diagnostics/ConversationOptions.tsx'
 import type { TeloaFeedbackModel } from '../about/TeloaFeedbackClient.ts'
 import { useConversationFeedback } from './use-conversation-feedback.tsx'
-import type { ConversationOverviewTask, DeploymentSession, DialogueEmployee } from '@teloa/protocol'
+import type { DeploymentSession } from '@teloa/protocol'
+import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
+import { EmployeeConversationHeader } from '../EmployeeConversationHeader.tsx'
+import { useConversationPanels } from './inspection/use-conversation-panels.ts'
 import { directoryVisit } from './directory/type-navigation.ts'
 import { ConversationDirectory } from './directory/ConversationDirectory.tsx'
 import { OverviewEntry, useOverviewRoom } from './overview/OverviewEntry.tsx'
@@ -31,8 +34,7 @@ const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
 export default function SignedInConversation({
   headerActions,
   feedbackDrafts,
-  employeeChanged,
-  topicChanged,
+  headerTitle,
   filesOpen,
   focusDirectory,
   directoryFocused,
@@ -49,8 +51,7 @@ export default function SignedInConversation({
 }: {
   headerActions: HTMLElement | null
   feedbackDrafts: Map<string, TeloaFeedbackModel>
-  employeeChanged: (employee: DialogueEmployee | undefined) => void
-  topicChanged: (topic: string | undefined) => void
+  headerTitle: HTMLElement | null
   filesOpen: boolean
   focusDirectory: boolean
   directoryFocused: () => void
@@ -81,62 +82,36 @@ export default function SignedInConversation({
   const feedback = useConversationFeedback(feedbackDrafts, chat.id)
   const columns = useRef<HTMLDivElement>(null)
   const room = useOverviewRoom(columns, filesOpen, chat.id)
-  const [overview, setOverview] = useState<{
-    conversation: string
-    selected: 'overview' | 'task' | 'files'
-    task?: Pick<ConversationOverviewTask, 'id' | 'teamId'>
-  } | null>(null)
+  const panels = useConversationPanels(chat.id, filesOpen && !home, room, openFiles, closeFiles)
+  const workPanel = panels.current
+  const chooseFiles = panels.showFiles
+  const openOverview = panels.showOverview
+  const overviewActive = workPanel?.selected === 'overview'
+  const [topic, topicChanged] = useState<string>()
+  const employeeTrigger = useRef<HTMLButtonElement>(null)
+  const returnToEmployee = useRef(false)
   const [requestedFile, setRequestedFile] = useState<
     (WorkingFileLocation & { conversation: string }) | null
   >(null)
   useEffect(() => setRequestedFile(null), [chat.id])
-  const overviewTab = !home && !!overview && overview.conversation === chat.id
-  const workPanel = filesOpen && overviewTab ? overview : null
-  const overviewActive = workPanel?.selected === 'overview'
-  function chooseFiles() {
-    setOverview((current) =>
-      current && current.selected !== 'files' ? { ...current, selected: 'files' } : current,
-    )
-  }
-  function openOverview() {
-    if (!chat.id || !room) return
-    const conversation = chat.id
-    setOverview((current) => ({
-      ...(current?.conversation === conversation ? current : {}),
-      conversation,
-      selected: 'overview',
-    }))
-    openFiles()
-  }
-  function openTaskTab({ id, teamId }: Pick<ConversationOverviewTask, 'id' | 'teamId'>) {
-    if (chat.id && room)
-      setOverview({ conversation: chat.id, selected: 'task', task: { id, teamId } })
-  }
-  function closeTaskTab() {
-    setOverview(
-      (current) =>
-        current && {
-          conversation: current.conversation,
-          selected: current.selected === 'task' ? 'overview' : current.selected,
-        },
-    )
-  }
-  useEffect(() => {
-    if (!filesOpen || home || (overview && overview.conversation !== chat.id)) setOverview(null)
-  }, [filesOpen, home, chat.id, overview])
-  useEffect(() => {
-    if ((overviewActive || workPanel?.selected === 'task') && !room) {
-      setOverview(null)
-      closeFiles()
-      document.querySelector<HTMLButtonElement>('[data-environment-panel-toggle]')?.focus()
-    }
-  }, [overviewActive, workPanel?.selected, room, closeFiles])
   const relatedPlans = useConversationPlans(
     home ? undefined : chat.id,
     owner.sessionId,
     chat.workRevision,
   )
   const actor = chat.place.data?.employee
+  const employeeTab = actor && workPanel?.employee?.id === actor.id ? actor : undefined
+  const employeeActive = !!employeeTab && workPanel?.selected === 'employee'
+  function closeEmployee() {
+    returnToEmployee.current = employeeActive
+    panels.closeEmployee()
+  }
+  useLayoutEffect(() => {
+    if (returnToEmployee.current && !employeeActive) {
+      returnToEmployee.current = false
+      employeeTrigger.current?.focus()
+    }
+  }, [employeeActive])
   const [kind, setKind] = useState<'assistant' | 'employee'>(() =>
     directoryVisit(owner.sessionId)?.type === 'employee' ? 'employee' : 'assistant',
   )
@@ -151,10 +126,6 @@ export default function SignedInConversation({
           : 'assistant',
     )
   }, [chat.id, owner.sessionId, actor?.id, Boolean(chat.place.data)])
-  useEffect(() => {
-    employeeChanged(actor)
-    return () => employeeChanged(undefined)
-  }, [actor?.id, actor?.name, actor?.projectTitle, employeeChanged])
   const launcher = useTerminalLauncher(
     owner.sessionId,
     chat.id,
@@ -196,6 +167,32 @@ export default function SignedInConversation({
       }
     >
       <div className={css.columns} ref={columns} data-authenticated-conversation>
+        {!home &&
+          headerTitle &&
+          createPortal(
+            <EmployeeConversationHeader
+              name={actor?.name ?? 'Teloa'}
+              avatar={
+                <EmployeeAvatar
+                  assistant={!actor}
+                  avatarKey={actor?.avatarKey ?? undefined}
+                  size="md"
+                />
+              }
+              topic={
+                actor?.projectTitle ??
+                topic ??
+                (actor ? t('conversationDirectory.employeeTitle', { name: actor.name }) : undefined)
+              }
+              {...(actor && {
+                profileRef: employeeTrigger,
+                profileOpen: employeeActive,
+                viewProfile: () =>
+                  employeeActive ? closeEmployee() : panels.showEmployee(actor.id),
+              })}
+            />,
+            headerTitle,
+          )}
         {!home &&
           chat.id &&
           headerActions &&
@@ -299,7 +296,7 @@ export default function SignedInConversation({
             />
           </div>
         </div>
-        {filesOpen && chat.id && chat.place.data && (
+        {filesOpen && !panels.leavingObject && chat.id && chat.place.data && (
           <Suspense fallback={null}>
             <FilePanels
               key={chat.id}
@@ -309,17 +306,24 @@ export default function SignedInConversation({
               launcher={launcher}
               requestedFile={requestedFile?.conversation === chat.id ? requestedFile : null}
               fileOpened={() => setRequestedFile(null)}
-              overviewTab={overviewTab && room}
+              overviewTab={!!workPanel?.overview && room}
               overviewActive={overviewActive}
               showOverview={openOverview}
               taskTab={room ? workPanel?.task : undefined}
               taskActive={room && workPanel?.selected === 'task'}
-              showTask={openTaskTab}
-              closeTask={closeTaskTab}
+              showTask={panels.showTask}
+              closeTask={panels.closeTask}
+              employeeTab={employeeTab}
+              employeeActive={employeeActive}
+              showEmployee={panels.showEmployee}
+              closeEmployee={closeEmployee}
               session={owner.sessionId}
               showFiles={chooseFiles}
               workRevision={chat.workRevision + chat.fileRevision}
-              close={closeFiles}
+              close={() => {
+                returnToEmployee.current = employeeActive
+                closeFiles()
+              }}
             />
           </Suspense>
         )}

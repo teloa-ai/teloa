@@ -28,6 +28,7 @@ export function EmployeeProfilePanel({
   refresh,
   editable,
   example,
+  inConversation = false,
 }: {
   context: EmployeeConfiguration
   session: string
@@ -35,6 +36,7 @@ export function EmployeeProfilePanel({
   refresh: () => void
   editable: boolean
   example: boolean
+  inConversation?: boolean
 }) {
   const { locale, t } = useI18n(),
     route = useRouteQuery('employees'),
@@ -44,13 +46,18 @@ export function EmployeeProfilePanel({
     employee = context.person.id
   const tabs = ['work', 'collaboration', 'capabilities'] as const
   type Tab = (typeof tabs)[number]
-  const current = tabs.find((value) => value === route.get('profile'))
+  const [chatTab, setChatTab] = useState<Tab>('work')
+  const current = inConversation ? chatTab : tabs.find((value) => value === route.get('profile'))
   const open = !!current
   const deviceMenu = useRef<HTMLDetailsElement>(null)
   const [mail, setMail] = useState(false),
     [editing, setEditing] = useState(false),
     [inviting, setInviting] = useState(false)
   function choose(tab: Tab | null, replace = false) {
+    if (inConversation) {
+      if (tab) setChatTab(tab)
+      return
+    }
     const params = new URLSearchParams(route)
     if (tab) params.set('profile', tab)
     else params.delete('profile')
@@ -77,7 +84,11 @@ export function EmployeeProfilePanel({
   const status = context.person.status
   const editableGroups = editable && !context.team.archivedAt
   const path = '/api/teams/' + team + '/employees/' + employee + '/profile'
-  const { data, error } = useBusinessRead<EmployeeProfile>(open ? path : null, revision, true)
+  const profile = useBusinessRead<EmployeeProfile>(open ? path : null, revision, true)
+  const data =
+    profile.data?.employeeId === employee && profile.data.teamId === team ? profile.data : undefined
+  const error =
+    profile.error ?? (profile.data && !data ? t('sidebarRight.tab.missingTarget') : undefined)
   const deviceIdentity = data
     ? { id: employee, name: data.name, avatarKey: data.avatarKey ?? undefined }
     : undefined
@@ -93,15 +104,18 @@ export function EmployeeProfilePanel({
     open ? directory : null,
     revision,
   )
-  const today = card.data?.items[0]
+  const today = card.data?.items.find((entry) => entry.id === employee && entry.teamId === team)
 
   return (
     <>
-      <button type="button" onClick={() => choose('work')}>
-        {t('group.grant.openProfile')}
-      </button>
+      {!inConversation && (
+        <button type="button" onClick={() => choose('work')}>
+          {t('group.grant.openProfile')}
+        </button>
+      )}
       {open && (
         <RoleProfileDrawer
+          embedded={inConversation}
           title={data?.name ?? t('team.profile.title')}
           close={close}
           headerActions={

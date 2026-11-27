@@ -1,9 +1,7 @@
 import { readRosterStatus, TeamEmployeeRoster } from './team-directory/EmployeeRoster.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import { useWorkChanges, type DirectoryOwner } from './work/directory-data.ts'
-import { EmployeeResponsibilities } from './employees/EmployeeResponsibilities.tsx'
-import { EmployeeLifecyclePanel } from './employees/EmployeeLifecyclePanel.tsx'
-import { EmployeeProfilePanel } from './employees/EmployeeProfilePanel.tsx'
+import { EmployeeDetail } from './employees/EmployeeDetail.tsx'
 import { EmployeeProgramGrants } from './employees/EmployeeProgramGrants.tsx'
 import { ApplicationProgramNotice } from './applications/ApplicationProgramNotice.tsx'
 import { ApplicationProgramPreparation } from './applications/ApplicationProgramPreparation.tsx'
@@ -348,33 +346,13 @@ export default function TeamDirectory({
                   {who?.resourceId === r.id ? who.name : r.title}
                 </h3>
                 {who?.resourceId === r.id && (
-                  <EmployeeProfilePanel
-                    key={who.id}
+                  <EmployeeDetail
+                    key={owner.sessionId + ':' + who.id}
                     context={{ team, person: who, ready: data, accounts }}
                     session={owner.sessionId}
                     revision={revision}
-                    refresh={() => setRevision((n) => n + 1)}
-                    editable={!team.isExample && who.status !== 'retired'}
-                    example={team.isExample}
+                    refresh={refresh}
                   />
-                )}
-                {who?.resourceId === r.id && !team.isExample && (
-                  <>
-                    <EmployeeResponsibilities
-                      team={team.id}
-                      employee={who.id}
-                      revision={revision}
-                      refresh={() => setRevision((n) => n + 1)}
-                    />
-                    <EmployeeLifecyclePanel
-                      key={owner.sessionId + ':' + who.id}
-                      session={owner.sessionId}
-                      team={team.id}
-                      employee={who.id}
-                      revision={revision}
-                      refresh={refresh}
-                    />
-                  </>
                 )}
                 {selectedResource?.id === r.id &&
                   selectedResource.resource.kind === 'application' &&

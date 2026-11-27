@@ -353,6 +353,64 @@ test(
     await renamed.getByRole('button', { name: /值班资料复核员/ }).click()
     await page.waitForURL((u) => u.hash.startsWith('#conversation='))
     await page.locator('header [data-avatar="bot:star4:ink"]').waitFor()
+    const sourceConversation = page.url()
+    await a.stop()
+    const identity = page.getByRole('button', { name: '查看档案 · 值班资料复核员', exact: true })
+    assert.equal(
+      await identity.count(),
+      1,
+      'the original employee header opens the selected profile',
+    )
+    const inspector = page.locator('[data-conversation-employee-tab="' + a.employee.id + '"]')
+    for (const width of [1366, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await identity.press('Enter')
+      await inspector.getByRole('heading', { name: '值班资料复核员', exact: true }).waitFor()
+      assert.ok(await inspector.evaluate((pane) => pane.scrollWidth <= pane.clientWidth + 2))
+      assert.equal(await identity.getAttribute('aria-expanded'), 'true')
+      if (process.env.TELOA_UI_EVIDENCE) {
+        await page.locator('[data-environment-files]').screenshot({
+          path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-chat-employee-' + width + '.png'),
+          animations: 'disabled',
+        })
+      }
+      await inspector.getByRole('tab', { name: '能力' }).click()
+      await inspector
+        .getByRole('tabpanel', { name: '能力' })
+        .getByText('核对甲队的每日读数', { exact: true })
+        .waitFor()
+      assert.equal(page.url(), sourceConversation)
+      await page.getByRole('button', { name: '关闭 值班资料复核员', exact: true }).press('Enter')
+      await inspector.waitFor({ state: 'detached' })
+      assert.equal(
+        await identity.evaluate((button) => button === button.ownerDocument.activeElement),
+        true,
+      )
+    }
+    const teamDetails = '/api/teams/' + a.team.id
+    const otherTeam = await f.json('GET', '/api/teams/' + b.team.id)
+    const wrongTeam = (url) => url.pathname === teamDetails
+    await page.route(wrongTeam, (route) => route.fulfill({ json: otherTeam }))
+    await identity.click()
+    await inspector.getByRole('alert').waitFor()
+    assert.equal(await inspector.getByRole('tab', { name: '能力' }).count(), 0)
+    assert.doesNotMatch(await inspector.innerText(), new RegExp(b.team.name))
+    await page.unroute(wrongTeam)
+    await inspector.getByRole('button', { name: '重试' }).click()
+    await inspector.getByRole('heading', { name: '值班资料复核员', exact: true }).waitFor()
+    const otherChat = await f.open(b)
+    const otherTerminals = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/conversations/' + otherChat.id + '/terminals')
+        otherTerminals.push(request.url())
+    })
+    await page.evaluate((id) => {
+      globalThis.location.hash = 'conversation=' + id
+    }, otherChat.id)
+    await page.getByRole('button', { name: '查看档案 · ' + b.employee.name, exact: true }).waitFor()
+    assert.equal(await inspector.count(), 0)
+    assert.equal(await page.locator('[data-environment-files]').count(), 0)
+    assert.equal(otherTerminals.length, 0)
     await page.goto(f.base + '/#teams?view=employees')
     const card = page.locator('[data-directory-employee="' + a.employee.id + '"]')
     await card.getByText('值班资料复核员', { exact: true }).waitFor()

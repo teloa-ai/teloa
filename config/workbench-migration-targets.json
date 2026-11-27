@@ -106,7 +106,8 @@
     "conversation/agent-team/TeamAction.tsx",
     "conversation/inspection/SidebarRightTabBody.tsx",
     "conversation/inspection/SidebarRightTabTitle.tsx",
-    "conversation/inspection/TaskInspection.tsx"
+    "conversation/inspection/TaskInspection.tsx",
+    "conversation/inspection/EmployeeInspection.tsx"
   ],
   "C04": [
     "conversation/BindingStatus.tsx",

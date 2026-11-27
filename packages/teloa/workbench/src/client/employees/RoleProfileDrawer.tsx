@@ -7,12 +7,21 @@ export function RoleProfileDrawer({
   close,
   children,
   headerActions,
+  embedded = false,
 }: {
   title: string
   close: () => void
   headerActions?: ReactNode
+  embedded?: boolean
   children: ReactNode
 }) {
+  if (embedded)
+    return (
+      <section className={css.teamPage + ' ' + css.embeddedTeam} aria-label={title}>
+        <div className={css.profileActions}>{headerActions}</div>
+        {children}
+      </section>
+    )
   return (
     <ContextDrawer
       titleHidden

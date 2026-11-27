@@ -203,3 +203,6 @@
 .settingsBreadcrumb strong {
   color: var(--teloa-text);
 }
+.conversationTitle {
+  display: contents;
+}

@@ -27,3 +27,11 @@
 本次在实际工作分支运行员工档案、单聊、侧聊、资料执行、外部调用、团队归档与名册、员工任务、全局搜索、从对话交办及显示设置 11 份测试，23 项全部通过。正式包构建和工作台类型检查通过。
 
 T04 的名册筛选见[员工名册验收](team-directory.md#按员工状态筛选)。档案内的[工作、协作和能力](employee-profile-activity.md)已接入实际记录。从名册起草、去市场挑选及打开新员工见[招募入口验收](employee-hiring.md)。
+
+## 从对话标题打开档案
+
+基准 `61192a3b` 的 `WorkbenchFrame.tsx` 把员工身份按钮接到当前员工的详情。2026-11-27，在 `cd875c82` 上从新工作台名册进入单聊，Firefox 可见更新后的头像和姓名，但标题没有按钮。恢复原入口后，名册与对话共用员工详情。在对话内切换档案标签会保留会话地址。档案复制出来的链接仍指向名册里的这位员工。[会话外壳](../../../../packages/teloa/workbench/src/client/conversation/SignedInConversation.tsx) · [员工详情](../../../../packages/teloa/workbench/src/client/employees/EmployeeDetail.tsx)
+
+原版 `TeamPage` 的嵌入模式直接显示员工主页。工作台在员工页签内用同一份档案正文显示头像、岗位和工作、协作、能力三个标签。用例在两个 Firefox 视口以键盘打开身份按钮，核对能力页的岗位使命、原对话地址和关闭后的焦点。换到另一团队的员工时收起前一位员工的页签。[浏览器与真实团队](../../../../tests/community/employee-profiles.test.mjs)
+
+在 1366 和 390 像素宽的 Firefox 中断开这位员工的 Node 后，档案仍能打开。返回了另一支团队的数据时，页面提示重读，保留原对话；切换到另一段单聊时，网页也未因此读取新环境的终端。概览、员工档案、工作与协作、员工状态四份测试串行通过 5 项，用时 2 分 21 秒。[桌面右栏](skeleton-screens/current-chat-employee-desktop.png) · [手机右栏](skeleton-screens/current-chat-employee-narrow.png)

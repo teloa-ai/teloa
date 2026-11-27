@@ -1,6 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Files, FileText, ListTree, X } from 'lucide-react'
-import type { ConversationPlace, DirectoryEntry, TerminalView } from '@teloa/protocol'
+import type {
+  ConversationPlace,
+  DialogueEmployee,
+  DirectoryEntry,
+  TerminalView,
+} from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { FilesBody } from './FilesBody.tsx'
 import { WorkingFilePreview, type FileDisplay, type FileTab } from './WorkingFilePreview.tsx'
@@ -17,6 +22,7 @@ import {
 } from '../conversation/inspection/use-task-inspection.ts'
 const ConversationOverview = lazy(() => import('../conversation/overview/ConversationOverview.tsx'))
 const TaskInspection = lazy(() => import('../conversation/inspection/TaskInspection.tsx'))
+const EmployeeInspection = lazy(() => import('../conversation/inspection/EmployeeInspection.tsx'))
 const TerminalBody = lazy(() => import('../terminals/TerminalBody.tsx'))
 
 function fileKey(tab: Pick<FileTab, 'environment' | 'path'>) {
@@ -37,6 +43,10 @@ export default function FilePanels({
   taskActive,
   showTask,
   closeTask,
+  employeeTab,
+  employeeActive,
+  showEmployee,
+  closeEmployee,
   session,
   showOverview,
   showFiles,
@@ -51,6 +61,10 @@ export default function FilePanels({
   taskActive: boolean
   showTask: (task: TaskTabTarget) => void
   closeTask: () => void
+  employeeTab: DialogueEmployee | undefined
+  employeeActive: boolean
+  showEmployee: (id: string) => void
+  closeEmployee: () => void
   session: string
   showOverview: () => void
   showFiles: () => void
@@ -74,7 +88,7 @@ export default function FilePanels({
     },
     [activeKey],
   )
-  const readingWork = overviewActive || taskActive
+  const readingWork = overviewActive || taskActive || employeeActive
   const task = useTaskInspection(conversation, taskTab, workRevision)
   const tabList = useRef<HTMLDivElement>(null)
   const taskTrigger = useRef<HTMLButtonElement | null>(null)
@@ -292,6 +306,29 @@ export default function FilePanels({
               </button>
             </span>
           )}
+          {employeeTab && (
+            <span className={css.tab}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={employeeActive}
+                tabIndex={employeeActive ? 0 : -1}
+                onClick={() => showEmployee(employeeTab.id)}
+              >
+                <SidebarRightTabTitle
+                  initialTitle={t('sidebarRight.tab.role')}
+                  title={employeeTab.name}
+                />
+              </button>
+              <button
+                type="button"
+                aria-label={t('workingFile.closeTab', { name: employeeTab.name })}
+                onClick={closeEmployee}
+              >
+                <X size={12} />
+              </button>
+            </span>
+          )}
           {tabs.map((tab) => (
             <span key={fileKey(tab)} className={css.tab}>
               <button
@@ -382,6 +419,23 @@ export default function FilePanels({
         >
           <Suspense fallback={null}>
             <TaskInspection key={taskTab.id} read={task} session={session} />
+          </Suspense>
+        </div>
+      )}
+      {employeeActive && employeeTab && (
+        <div
+          role="tabpanel"
+          className={css.body}
+          aria-label={employeeTab.name}
+          data-conversation-employee-tab={employeeTab.id}
+        >
+          <Suspense fallback={null}>
+            <EmployeeInspection
+              key={employeeTab.id}
+              employee={employeeTab}
+              session={session}
+              revision={workRevision}
+            />
           </Suspense>
         </div>
       )}

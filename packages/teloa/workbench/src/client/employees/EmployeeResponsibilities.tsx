@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { PlanDirectoryRow, TaskDirectoryRow } from '@teloa/protocol'
 import { RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -62,11 +63,16 @@ function ResponsibilityList({
   )
 }
 
-export function EmployeeResponsibilities(props: Props) {
+export function EmployeeResponsibilities({
+  inConversation = false,
+  ...props
+}: Props & { inConversation?: boolean }) {
   const { t } = useI18n()
   const route = useRouteQuery('employees')
-  const open = route.get('responsibilities') === '1'
+  const [expanded, setExpanded] = useState(false)
+  const open = inConversation ? expanded : route.get('responsibilities') === '1'
   function toggle() {
+    if (inConversation) return setExpanded(!expanded)
     const next = new URLSearchParams(route)
     if (open) next.delete('responsibilities')
     else next.set('responsibilities', '1')

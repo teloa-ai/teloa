@@ -1,6 +1,5 @@
 import { directoryVisit } from './conversation/directory/type-navigation.ts'
 import { loadWorkbenchPage } from './load-workbench-page.tsx'
-import type { DialogueEmployee } from '@teloa/protocol'
 import { useWorkbenchHash } from './route-query.ts'
 import { useSearchNavigation } from './work-search/navigation.ts'
 import { isProjectRoute } from './projects/route.ts'
@@ -28,7 +27,6 @@ import {
 } from 'react'
 import { employeeComputerTarget } from './employee-computer/employee-computer-navigation.ts'
 import { defaultDisplayPreferences, type DeploymentSession } from '@teloa/protocol'
-import { EmployeeConversationHeader } from './EmployeeConversationHeader.tsx'
 import { EmployeeAvatar } from './EmployeeAvatar.tsx'
 import { createToastStore, ToastHost, ToastProvider } from './Toast.tsx'
 import { createRoot } from 'react-dom/client'
@@ -274,8 +272,7 @@ function GuestWorkbench({
   const search = useSearchNavigation(searchScope, view)
   currentSession.current = account?.principal?.sessionId
   const creation = useWorkbenchWrite(currentSession.current ?? '', 'conversation')
-  const [activeEmployee, setActiveEmployee] = useState<DialogueEmployee>()
-  const [conversationTopic, setConversationTopic] = useState<string>()
+  const [conversationTitle, setConversationTitle] = useState<HTMLDivElement | null>(null)
   const [conversationMenu, setConversationMenu] = useState<HTMLDivElement | null>(null)
   const toastStore = useMemo(() => createToastStore(), [account?.principal?.sessionId])
   const feedbackDrafts = useMemo(() => new Map<string, TeloaFeedbackModel>(), [searchScope])
@@ -683,23 +680,7 @@ function GuestWorkbench({
             <Menu size={16} />
           </button>
           {account?.principal && view === 'messages' && !groupRoute.open ? (
-            <EmployeeConversationHeader
-              name={activeEmployee?.name ?? 'Teloa'}
-              avatar={
-                <EmployeeAvatar
-                  assistant={!activeEmployee}
-                  avatarKey={activeEmployee?.avatarKey ?? undefined}
-                  size="md"
-                />
-              }
-              topic={
-                activeEmployee?.projectTitle ??
-                conversationTopic ??
-                (activeEmployee
-                  ? t('conversationDirectory.employeeTitle', { name: activeEmployee.name })
-                  : undefined)
-              }
-            />
+            <div className={guestCss.conversationTitle} ref={setConversationTitle} />
           ) : view === 'settings' && settingsTitle ? (
             <div className={guestCss.settingsBreadcrumb}>
               <span>{title}</span>
@@ -885,14 +866,13 @@ function GuestWorkbench({
               <SignedInConversation
                 feedbackDrafts={feedbackDrafts}
                 headerActions={conversationMenu}
+                headerTitle={conversationTitle}
                 closeDirectory={() => {
                   setDirectoryOpen(false)
                   requestAnimationFrame(() =>
                     directoryToggle.current?.focus({ preventScroll: true }),
                   )
                 }}
-                employeeChanged={setActiveEmployee}
-                topicChanged={setConversationTopic}
                 focusDirectory={searchDirectory}
                 directoryFocused={() => setSearchDirectory(false)}
                 newConversation={() => void newConversation()}
