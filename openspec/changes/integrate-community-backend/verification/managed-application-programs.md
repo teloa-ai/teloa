@@ -9,3 +9,11 @@
 此处核对的是固定版声明。执行所声明的 CLI、维持本地 MCP 授权会话，以及撤权后终止会话，分别属于 R07.3 的运行验收。
 
 平台与协议构建、工作台类型检查和构建通过。串行运行 `tests/community/` 下的 `managed-application-programs.test.mjs`、`team-export.test.mjs`、`team-package-editions.test.mjs` 和 `custom-mcp-applications.test.mjs`，7/7 通过，耗时 2 分 11 秒。工作台源码清册覆盖 53 行，M04 已登记程序说明面板。
+
+## 团队核对随附的 npm 锁文件
+
+2026-11-26，在 390 像素宽的 Firefox 中为两个团队采用同一份应用。甲组在团队资源详情选择锁文件，看到两个固定版本的程序包，下载内容逐字节相同。将保存的原件损坏后刷新，页面提示重新提供原件，下载返回 HTTP 409。用原件修复后甲组恢复，乙组仍需提供文件。两次核验期间合成软件源收到零次请求。甲组的应用准备状态仍缺程序运行条件。[平台和 Firefox 用例](../../../../tests/community/application-dependency-lock.test.mjs)
+
+未登录读取返回 HTTP 401，指定员工身份返回 403，借用另一个团队的资源号返回 404，替换声明摘要返回 409。错误文件和摘要正确但缺少必需依赖的文件均被拒绝。协议检查另覆盖嵌套及提升安装、可缺省的依赖和 peer、包外路径，以及带凭据的下载地址。[离线核验](../../../../packages/teloa/protocol/src/node/application-lock.ts)
+
+串行运行 `tests/community/` 下的 `application-dependency-lock.test.mjs`、`managed-application-programs.test.mjs`、`team-extensions.test.mjs`，6/6 通过，耗时 1 分 34 秒。扩展设置和应用详情共用的文件选择、上传和修复也在这组验收中覆盖。

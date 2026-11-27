@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
@@ -7,54 +7,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { protocolFixture } from './protocol-fixture.mjs'
 import { importTeamPackage } from './team-directory-actions.mjs'
 
-const preparations = '/api/team-preparations'
-const target = { mode: 'new-team', name: '样品清点' }
-const source = (resources) => ({
-  kind: 'file',
-  document: JSON.stringify({
-    format: 'teloa.team/v1',
-    source: 'program-fixtures',
-    key: 'samples',
-    version: '1.0.0',
-    title: target.name,
-    description: '清点合成样品',
-    resources,
-  }),
-})
-
-function application(transport) {
-  const stdio = transport === 'mcp'
-  const key = stdio ? 'stock-desk' : 'count-items'
-  return {
-    source: 'program-fixtures',
-    kind: 'application',
-    key,
-    version: '1.0.0',
-    title: stdio ? '样品查询台' : '样品计数器',
-    description: '读取已登记的样品数量',
-    dependencies: [],
-    definition: {
-      transport,
-      ...(stdio ? { mcpTransport: 'stdio' } : {}),
-      authentication: 'none',
-      tools: stdio ? [] : [{ key: 'count', title: '清点', action: 'read' }],
-      program: {
-        runtime: 'node',
-        package: '@sample-desk/' + key,
-        version: '2.3.1',
-        integrity: 'sha512-' + createHash('sha512').update(key).digest('base64'),
-        bin: 'bin/' + key + '.mjs',
-        args: stdio ? ['--stdio'] : ['--format', 'json'],
-        dependencyLock: {
-          path: 'distribution/lock.json',
-          sha256: createHash('sha256')
-            .update('lock:' + key)
-            .digest('hex'),
-        },
-      },
-    },
-  }
-}
+import { application, preparations, source, target } from './application-program-fixture.mjs'
 
 test('team preparation rejects unpinned or misplaced managed programs before adopting any resource', async (t) => {
   const f = await protocolFixture(t, { pairAssistant: false })

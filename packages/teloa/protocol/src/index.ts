@@ -180,7 +180,11 @@ export {
   type CredentialConnection,
 } from './teams/bindings.ts'
 export { applicationReady } from './teams/workbench.ts'
-export type { ManagedApplicationProgram } from './teams/application-program.ts'
+export {
+  applicationLockMaxBytes,
+  type ManagedApplicationProgram,
+  type ApplicationLockReview,
+} from './teams/application-program.ts'
 export type {
   TeamApplicationEntry,
   TeamPreview,

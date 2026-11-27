@@ -18,7 +18,7 @@ const argument = z
   )
 
 // Numeric releases and prerelease identifiers use their canonical npm versions.
-const programVersion = fixedVersion.max(80).refine((value) => {
+export const programVersion = fixedVersion.max(80).refine((value) => {
   const [release, build] = value.split('+')
   const [core, ...prerelease] = release!.split('-')
   if (core!.split('.').some((part) => /^0\d/.test(part)) || build?.split('.').includes(''))
@@ -32,12 +32,15 @@ const programVersion = fixedVersion.max(80).refine((value) => {
   )
 })
 
+export const programIntegrity = z.string().regex(/^sha512-[A-Za-z0-9+/]{85}[AQgw]==$/)
+export const applicationLockMaxBytes = 8 * 1024 * 1024
+
 /** bin is relative to the program package. The companion lock path belongs to the distribution. */
 export const managedApplicationProgram = z.strictObject({
   runtime: z.literal('node'),
   package: packageName,
   version: programVersion,
-  integrity: z.string().regex(/^sha512-[A-Za-z0-9+/]{85}[AQgw]==$/),
+  integrity: programIntegrity,
   bin: relativeFile,
   args: z.array(argument).max(50),
   dependencyLock: z.strictObject({
@@ -47,3 +50,6 @@ export const managedApplicationProgram = z.strictObject({
 })
 
 export type ManagedApplicationProgram = z.infer<typeof managedApplicationProgram>
+
+export type ApplicationLockReview =
+  { state: 'required' | 'damaged' } | { state: 'verified'; bytes: number; packages: number }

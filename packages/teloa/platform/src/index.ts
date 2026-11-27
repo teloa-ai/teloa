@@ -3,6 +3,7 @@ import { httpPlugin } from './domains/http/index.ts'
 import { identityPlugin } from './domains/identity/index.ts'
 import { deploymentPlugin, describePlatformModules } from './domains/deployment/index.ts'
 import { extensionsPlugin } from './domains/extensions/index.ts'
+import { applicationProgramsPlugin } from './domains/application-programs/index.ts'
 import { workbenchPlugin } from './domains/workbench/index.ts'
 import { diagnosticCopiesPlugin } from './domains/diagnostics/index.ts'
 import { employeeProfilesPlugin } from './domains/employee-profiles/index.ts'
@@ -132,6 +133,7 @@ export async function createPlatform(options: {
     manualFeedback: options.manualFeedback ?? true,
   })
   install('extensions', extensionsPlugin)
+  install('application-programs', applicationProgramsPlugin)
   install('diagnostic-copies', diagnosticCopiesPlugin)
   install('profiles', profilesPlugin)
   install('employee-profiles', employeeProfilesPlugin)

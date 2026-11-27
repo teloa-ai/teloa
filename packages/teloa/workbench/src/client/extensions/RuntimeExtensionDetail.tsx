@@ -1,5 +1,5 @@
 import { Package } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ResourceFileUpload } from '../files/ResourceFileUpload.tsx'
 import { extensionArtifactMaxBytes, type TeamExtensionDetail } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { ExtensionPermissionPanel } from './ExtensionPermissionPanel.tsx'
@@ -26,17 +26,6 @@ function ExtensionFile({
   reload: () => void
 }) {
   const { t } = useI18n()
-  const [file, setFile] = useState<File | null>(null),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('')
-  const input = useRef<HTMLInputElement>(null),
-    active = useRef<AbortController | null>(null)
-  useEffect(
-    () => () => {
-      active.current?.abort()
-    },
-    [],
-  )
   const path =
     '/api/teams/' +
     item.team.id +
@@ -47,43 +36,6 @@ function ExtensionFile({
     '/artifacts/' +
     item.artifact.digest
   const name = item.artifact.name + '-' + item.artifact.version + '.tgz'
-  async function upload() {
-    if (!file || active.current) return
-    if (!file.size || file.size > extensionArtifactMaxBytes) {
-      setError(t('program.sizeError'))
-      return
-    }
-    const controller = new AbortController()
-    active.current = controller
-    setBusy(true)
-    setError('')
-    try {
-      const result = await fetch(path, {
-        method: 'PUT',
-        credentials: 'same-origin',
-        signal: controller.signal,
-        headers: { 'content-type': 'application/octet-stream' },
-        body: file,
-      })
-      if (!result.ok) {
-        const detail = await result.json().catch(() => ({}))
-        throw Error(
-          detail.error === 'extension_artifact_digest_mismatch'
-            ? t('program.wrongFile')
-            : (detail.error ?? 'HTTP ' + result.status),
-        )
-      }
-      if (controller.signal.aborted) return
-      if (input.current) input.current.value = ''
-      setFile(null)
-      reload()
-    } catch (cause) {
-      if (!controller.signal.aborted) setError((cause as Error).message)
-    } finally {
-      if (!controller.signal.aborted) setBusy(false)
-      active.current = null
-    }
-  }
   return (
     <section className={list.programFiles} aria-label={t('program.file')}>
       <p role="status">
@@ -101,32 +53,18 @@ function ExtensionFile({
         </a>
       )}
       {edit && (
-        <>
-          <label>
-            {t('program.choose')}
-            <input
-              ref={input}
-              type="file"
-              accept=".tgz,.gz,application/gzip"
-              disabled={busy}
-              onChange={(e) => {
-                setFile(e.target.files?.[0] ?? null)
-                setError('')
-              }}
-            />
-          </label>
-          <button type="button" disabled={!file || busy} onClick={() => void upload()}>
-            {t('program.save')}
-          </button>
-          {error && (
-            <div role="alert">
-              {error}{' '}
-              <button type="button" disabled={busy} onClick={reload}>
-                {t('market.skill.list.refresh')}
-              </button>
-            </div>
-          )}
-        </>
+        <ResourceFileUpload
+          key={path}
+          path={path}
+          accept=".tgz,.gz,application/gzip"
+          label={t('program.choose')}
+          limit={extensionArtifactMaxBytes}
+          sizeMessage={t('program.sizeError')}
+          explain={(code) =>
+            code === 'extension_artifact_digest_mismatch' ? t('program.wrongFile') : code
+          }
+          reload={reload}
+        />
       )}
     </section>
   )

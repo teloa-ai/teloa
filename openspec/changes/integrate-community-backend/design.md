@@ -111,6 +111,8 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 
 2026-11-26，在 [C9-D03](../../../docs/architecture/modules/c9-capabilities/team-dependencies.md) 和 [C10 的固定来源](../../../docs/architecture/modules/c10-distribution/team-package-resources.md)范围内，受管 CLI 与 stdio MCP 共用应用资源的程序声明。实施沿用原应用程序与依赖锁分别固定的身份，使接收者在采用前可以核对内容。[应用定义与验收](verification/managed-application-programs.md)
 
+2026-11-26，已询问项目负责人自动下载依赖的来源。建议首版沿用 npm 官方源；如需私有源，还要确定部署自己的地址、凭据及授权范围。锁文件的离线核对可独立实施。
+
 ### 团队扩展的许可回执
 
 2026-11-25，沿用 [A5-D10](../../../docs/architecture/foundation/a5-extension-isolation.md#5-安装启用和使用授权分开a5-d10) 的安装、启用和员工授权边界。平台按已配对的团队环境保存固定版扩展的准备与运行许可。每次决定带上用户核对过的版本、Node 与上一修订号。可信控制器复核同一份许可，用户可以在原设置页查询当时的回执与现在的决定。[设置页操作](../../../docs/teams/extension-preparation.md#在配对环境中确认扩展许可)
