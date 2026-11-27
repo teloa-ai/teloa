@@ -172,7 +172,7 @@ test(
   'the selected Node refreshes open directory pages, supports pause and manual reload, and stops listing beneath a preview',
   { timeout: 110000 },
   async (t) => {
-    const { ctx, base, personal, turns } = await pairedEnvironments(t)
+    const { ctx, base, conversation, root, personal, turns } = await pairedEnvironments(t)
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     for (let i = 0; i < 40; i++)
@@ -204,14 +204,23 @@ test(
           directoryReads.push(url.searchParams.get('path'))
         if (url.pathname.endsWith('/file')) fileReads.push(url.searchParams.get('path'))
       })
-      await page.goto(base)
-      await page.locator('[data-conversation-place]').waitFor()
+      const [placement, document] = await Promise.all([
+        page.waitForResponse(base + root + '/context'),
+        page.goto(base, { waitUntil: 'domcontentloaded' }),
+      ])
+      assert.ok(document?.ok())
+      assert.equal(placement.status(), 200)
+      assert.equal(placement.request().method(), 'GET')
+      assert.equal((await placement.json()).environmentId, personal.id)
+      await page.locator('[data-conversation-place="' + conversation.id + '"]').waitFor()
       await page.getByRole('button', { name: '文件浏览器', exact: true }).click()
       const tree = page.locator('[data-files-state=tree]')
       const auto = tree.getByRole('button', { name: '自动刷新文件树' }),
         reload = tree.locator('[data-files-reload]')
       const project = tree.getByRole('button', { name: 'project', exact: true })
       await project.waitFor()
+      assert.equal(await tree.getAttribute('data-files-environment'), personal.id)
+      assert.equal(await tree.getAttribute('data-files-root'), personal.directory)
       assert.equal(await auto.getAttribute('aria-pressed'), 'true')
       await auto.click()
       assert.equal(await auto.getAttribute('aria-pressed'), 'false')

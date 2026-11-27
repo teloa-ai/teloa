@@ -85,8 +85,31 @@ test(
         })
       ).ok(),
     )
-    await page.goto(f.base + '/#conversation=' + dialogue.id)
     const editor = page.locator('[data-composer-input]')
+    const historyPath = root + '/messages?after=0'
+    const held = f.holdSuccessfulResponses('GET', historyPath)
+    const initial = page.waitForResponse(f.base + historyPath, { timeout: 30000 })
+    try {
+      const [context] = await Promise.all([
+        page.waitForResponse(f.base + root + '/context', { timeout: 30000 }),
+        page.goto(f.base + '/#conversation=' + dialogue.id, { waitUntil: 'domcontentloaded' }),
+      ])
+      assert.equal(context.status(), 200)
+      const place = await context.json()
+      assert.equal(place.employee.id, employee.employee.id)
+      assert.equal(place.environmentId, employee.environment)
+      assert.equal(await held.received, 200)
+      await editor.waitFor({ state: 'attached' })
+      assert.equal(await editor.isVisible(), false)
+      assert.equal(requests, 0)
+    } finally {
+      held.release()
+    }
+    const received = await initial
+    assert.equal(received.status(), 200)
+    const history = await received.json()
+    assert.equal(history.conversationId, dialogue.id)
+    assert.deepEqual(history.messages, [])
     await editor.fill('请核对两个公开的样本。')
     await page.getByRole('button', { name: '发送消息' }).click()
     await checked.promise
