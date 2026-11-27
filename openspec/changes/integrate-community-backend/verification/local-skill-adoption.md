@@ -20,3 +20,11 @@
 反向验收让团队名单返回 503。桌面和窄屏仍可从官方目录打开固定版业务包、查看包含的资源。在原页面用键盘重试后，团队名单恢复，打开的包和版本保持原值。独立技能导入还核对了首次返回的本地目录，之后实际保存、重新打开并下载原文件。[目录浏览与恢复](../../../../tests/community/market-directory-navigation.test.mjs) · [本地导入](../../../../tests/community/local-skills.test.mjs)
 
 三份用例按文件串行运行，5/5 通过，用时 100.1 秒。
+
+## 按原请求核对团队采用
+
+2026-11-27，在 `03eb4ad2` 的 Firefox 中，让平台保存甲团队采用技能的决定，再丢弃成功响应。原操作重试后，数据库只有一笔记录，浏览器实际提交了两次。现由工作台先查询原请求号，再与当时确认的团队、包版本和资源摘要核对。平台的采用回执附上数据库中保存的原请求号。[团队准备接口](../../../../packages/teloa/platform/src/domains/teams/index.ts) · [工作台核对](../../../../packages/teloa/workbench/src/client/market-preparation/use-resource-preparation.ts)
+
+同一标签页刷新后分别收到其他请求号、另一团队、不同包摘要和缺少所选技能的响应，又遇到一次查询 503。页面保留原选择，查回正确回执后才出现甲团队的技能链接，全程只有第一次采用提交。另在手动填写的 MCP 应用中，首次提交尚未到达平台就断线。平台明确返回原请求不存在后，第二次提交使用与第一次相同的请求号和内容。技能与应用均由各自的团队详情核对。[技能采用](../../../../tests/community/local-skill-adoption.test.mjs) · [手动填写的应用](../../../../tests/community/custom-mcp-applications.test.mjs)
+
+整包准备页也核对原请求与包摘要。使用早先格式保存的待查请求，先返回不同包的摘要，待查入口仍在。重新取得原回执后打开先前建立的团队，浏览器只提交一次创建。[整包回执](../../../../tests/community/team-package-editions.test.mjs)

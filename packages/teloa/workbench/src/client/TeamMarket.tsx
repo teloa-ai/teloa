@@ -51,9 +51,15 @@ import {
 import { IndustryResourceBrowser } from './IndustryResourceBrowser.tsx'
 import { PackageRulePreview } from './work/handoffs/RuleDetails.tsx'
 import { PackagePresentations } from './presentation/Summary.tsx'
-import { teamApi, teamRequest, TeamRequestError } from './teams-client.ts'
+import {
+  checkPreparationTarget,
+  findPreparation,
+  teamApi,
+  teamRequest,
+  TeamRequestError,
+} from './teams-client.ts'
 import { preparationKey, usePreparationRequests } from './market-preparation/requests.ts'
-import { findPreparation, PreparationRecovery } from './market-preparation/PreparationRecovery.tsx'
+import { PreparationRecovery } from './market-preparation/PreparationRecovery.tsx'
 import { IndustryUpdatePreview } from './market-preparation/IndustryUpdatePreview.tsx'
 import css from './MarketPage.module.css'
 import rows from './MarketUnifiedList.module.css'
@@ -429,6 +435,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
           createAnother: request.createAnother,
         }))
       if (sequence.current !== number) return
+      checkPreparationTarget(result, preview.digest, target, preview.version)
       requests.finish(request.id)
       setReceipt(result)
       setRefresh((n) => n + 1)

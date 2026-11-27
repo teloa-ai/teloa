@@ -157,13 +157,15 @@ export class Teams {
     const row = (
       await client.query<{
         id: string
+        requestId: string
         teamId: string
         version: string
         digest: string
         origin: string
         review: string
       }>(
-        `SELECT id,team_id AS "teamId",version,digest,origin,review FROM team_preparations WHERE id=$1 AND owner_id=$2 AND workspace_id=$3`,
+        `SELECT id,request_id AS "requestId",team_id AS "teamId",version,digest,origin,review
+         FROM team_preparations WHERE id=$1 AND owner_id=$2 AND workspace_id=$3`,
         [id, scope.userId, scope.workspace.id],
       )
     ).rows[0]

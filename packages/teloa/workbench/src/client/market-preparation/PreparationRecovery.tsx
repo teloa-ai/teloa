@@ -1,23 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TeamPreparationReceipt } from '@teloa/protocol'
-import { teamApi, TeamRequestError } from '../teams-client.ts'
+import { checkPreparationTarget, findPreparation, TeamRequestError } from '../teams-client.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import type { PendingPreparation } from './requests.ts'
 import css from '../MarketPage.module.css'
-
-export async function findPreparation(id: string, signal?: AbortSignal) {
-  try {
-    return await teamApi.preparationReceipt(id, signal)
-  } catch (error) {
-    if (
-      error instanceof TeamRequestError &&
-      error.status === 404 &&
-      error.message === 'preparation_request_not_found'
-    )
-      return null
-    throw error
-  }
-}
 
 export function PreparationRecovery({
   requests,
@@ -46,6 +32,8 @@ export function PreparationRecovery({
       const result = await findPreparation(request.id, controller.signal)
       if (controller.signal.aborted) return
       if (result) {
+        const [, digest, target] = JSON.parse(request.key)
+        checkPreparationTarget(result, digest, target)
         setReceipt(result)
         finish(request.id)
       } else {
@@ -53,7 +41,12 @@ export function PreparationRecovery({
         setMessage(t('market.preparation.notRecorded'))
       }
     } catch (e) {
-      if (!controller.signal.aborted) setMessage((e as Error).message)
+      if (!controller.signal.aborted)
+        setMessage(
+          e instanceof TeamRequestError && e.status < 500
+            ? e.message
+            : t('market.preparation.unknown'),
+        )
     } finally {
       active.current = undefined
       if (!controller.signal.aborted) setChecking('')

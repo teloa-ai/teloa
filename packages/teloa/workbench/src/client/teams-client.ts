@@ -39,6 +39,47 @@ export async function teamRequest<T>(
   }
   return response.json() as Promise<T>
 }
+async function readPreparation(request: Promise<TeamPreparationReceipt>, requestId: string) {
+  const receipt = await request
+  if (
+    !receipt?.id ||
+    receipt.requestId !== requestId ||
+    !receipt.teamId ||
+    receipt.team?.id !== receipt.teamId ||
+    !Array.isArray(receipt.team.resources)
+  )
+    throw new TeamRequestError(502, 'preparation_receipt_mismatch')
+  return receipt
+}
+
+export function checkPreparationTarget(
+  receipt: TeamPreparationReceipt,
+  digest: string,
+  target: PreparationInput['target'],
+  version?: string,
+) {
+  if (
+    receipt.digest !== digest ||
+    (version !== undefined && receipt.version !== version) ||
+    (target.mode === 'add-resources' && receipt.teamId !== target.teamId)
+  )
+    throw new TeamRequestError(502, 'preparation_receipt_mismatch')
+}
+
+export async function findPreparation(id: string, signal?: AbortSignal) {
+  try {
+    return await teamApi.preparationReceipt(id, signal)
+  } catch (error) {
+    if (
+      error instanceof TeamRequestError &&
+      error.status === 404 &&
+      error.message === 'preparation_request_not_found'
+    )
+      return null
+    throw error
+  }
+}
+
 export const teamApi = {
   catalog: (signal: AbortSignal) =>
     teamRequest<{ teams: CatalogEntry[]; revision: number; market: MarketDirectory | null }>(
@@ -57,13 +98,19 @@ export const teamApi = {
   preview: (input: PreparationInput, signal?: AbortSignal) =>
     teamRequest<TeamPreview>('/api/team-preparations/preview', 'POST', input, signal),
   adopt: (input: PreparationConfirm) =>
-    teamRequest<TeamPreparationReceipt>('/api/team-preparations', 'POST', input),
+    readPreparation(
+      teamRequest<TeamPreparationReceipt>('/api/team-preparations', 'POST', input),
+      input.requestId,
+    ),
   preparationReceipt: (requestId: string, signal?: AbortSignal) =>
-    teamRequest<TeamPreparationReceipt>(
-      '/api/team-preparations/requests/' + encodeURIComponent(requestId),
-      'GET',
-      undefined,
-      signal,
+    readPreparation(
+      teamRequest<TeamPreparationReceipt>(
+        '/api/team-preparations/requests/' + encodeURIComponent(requestId),
+        'GET',
+        undefined,
+        signal,
+      ),
+      requestId,
     ),
   detail: (id: string, signal?: AbortSignal) =>
     teamRequest<TeamDetail>('/api/teams/' + encodeURIComponent(id), 'GET', undefined, signal),

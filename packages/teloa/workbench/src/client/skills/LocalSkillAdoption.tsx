@@ -7,7 +7,7 @@ import type {
   PreparationInput,
 } from '@teloa/protocol'
 import { teamApi } from '../teams-client.ts'
-import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useResourcePreparation } from '../market-preparation/use-resource-preparation.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import css from './SkillAdoptionPanel.module.css'
 
@@ -28,7 +28,7 @@ export function LocalSkillAdoption({
   const [error, setError] = useState(''),
     [saved, setSaved] = useState<TeamPreparationReceipt>()
   const active = useRef<AbortController>()
-  const write = useWorkbenchWrite(scope + ':' + skill.id + ':' + team, 'skill-adoption')
+  const write = useResourcePreparation(scope + ':' + skill.id + ':' + team, 'skill-adoption')
   useEffect(() => () => active.current?.abort(), [])
   function changeTeam(id: string) {
     active.current?.abort()
@@ -60,10 +60,7 @@ export function LocalSkillAdoption({
   }
   async function adopt() {
     if (!review || review.conflicts.length || review.missing.some((m) => m.required)) return
-    const receipt = await write.send<TeamPreparationReceipt>('/api/team-preparations', {
-      ...input,
-      digest: review.digest,
-    })
+    const receipt = await write.confirm(input, review, active.current?.signal)
     if (receipt) {
       setSaved(receipt)
       setReview(undefined)

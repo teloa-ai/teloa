@@ -133,6 +133,18 @@ test(
     })
     await page.reload()
     await recovery.getByRole('button', { name: '核对上次提交 · ' + firstName }).waitFor()
+    await page.route(
+      f.base + requestPath(request),
+      (route) =>
+        route.fulfill({
+          json: { ...committed, digest: '0'.repeat(64) },
+        }),
+      { times: 1 },
+    )
+    await recovery.getByRole('button', { name: '核对上次提交 · ' + firstName }).click()
+    await recovery.getByText('尚未确认团队准备结果，请先核对上次提交。').waitFor()
+    assert.equal(await recovery.getByRole('link').count(), 0)
+    assert.equal(writes.length, 1)
     await choose(original, firstName)
     assert.equal(await another.isChecked(), false)
     await retry.click()

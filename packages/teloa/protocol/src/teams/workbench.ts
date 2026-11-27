@@ -90,6 +90,7 @@ export function applicationReady(
 }
 export interface TeamPreparationReceipt {
   id: string
+  requestId: string
   teamId: string
   digest: string
   version: string

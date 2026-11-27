@@ -118,8 +118,25 @@ test(
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
     assert.equal(await resource(a.id), undefined)
     await preview(a.id)
-    await dialog.getByRole('button', { name: '确认采用', exact: true }).click()
+    const apply = dialog.getByRole('button', { name: '确认采用', exact: true })
+    const preparations = f.base + '/api/team-preparations'
+    const writes = []
+    page.on('request', (req) => {
+      if (req.url() === preparations && req.method() === 'POST') writes.push(req.postDataJSON())
+    })
+    await page.route(preparations, (route) => route.abort('failed'), { times: 1 })
+    await apply.click()
+    await dialog.getByRole('alert').filter({ hasText: '请先核对上次提交' }).waitFor()
+    assert.equal(writes.length, 1)
+    assert.equal(await resource(a.id), undefined)
+    const [missing] = await Promise.all([
+      page.waitForResponse(preparations + '/requests/' + writes[0].requestId),
+      apply.click(),
+    ])
+    assert.equal(missing.status(), 404)
+    assert.equal((await missing.json()).error, 'preparation_request_not_found')
     await dialog.getByRole('button', { name: '设置连接' }).waitFor()
+    assert.deepEqual(writes, [writes[0], writes[0]])
     const app = await resource(a.id),
       item = '/api/teams/' + a.id + '/applications/' + app.id,
       config = item + '/mcp-connection',

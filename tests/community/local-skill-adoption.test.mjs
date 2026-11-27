@@ -141,6 +141,11 @@ test(
     await select.selectOption(team.id)
     await preview.click()
     await panel.getByText('SHA-256 ' + edition.digest, { exact: true }).waitFor()
+    const writes = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === preparations && request.method() === 'POST')
+        writes.push(request.postDataJSON())
+    })
     await page.route(
       '**/api/team-preparations',
       async (route) => {
@@ -152,7 +157,9 @@ test(
     )
     const confirm = panel.getByRole('button', { name: '应用这些变更' })
     await confirm.click()
-    await panel.getByRole('alert').waitFor()
+    await panel.getByRole('alert').filter({ hasText: '请先核对上次提交' }).waitFor()
+    assert.equal(writes.length, 1)
+    const lookup = f.base + preparations + '/requests/' + writes[0].requestId
     const before = await f.ctx.database.pool.query(
       'SELECT count(*)::int AS n FROM team_preparations WHERE team_id=$1',
       [team.id],
@@ -177,8 +184,43 @@ test(
     await select.selectOption(team.id)
     await preview.click()
     await panel.getByText('团队已有此版本的定义。').waitFor()
-    await confirm.click()
+    const committed = await f.json('GET', preparations + '/requests/' + writes[0].requestId)
+    const mismatch = panel.getByRole('alert').filter({ hasText: '请先核对上次提交' })
+    for (const replacement of [
+      { requestId: randomUUID() },
+      { teamId: other.id, team: { ...committed.team, id: other.id } },
+      { digest: '1'.repeat(64) },
+      {
+        team: {
+          ...committed.team,
+          resources: committed.team.resources.filter((row) => row.resource.kind !== 'skill'),
+        },
+      },
+    ]) {
+      await page.route(
+        lookup,
+        (route) => route.fulfill({ json: { ...committed, ...replacement } }),
+        {
+          times: 1,
+        },
+      )
+      await Promise.all([page.waitForResponse(lookup), confirm.click()])
+      await mismatch.waitFor()
+      assert.equal(await panel.getByRole('link').count(), 0)
+      assert.equal(writes.length, 1)
+    }
+    await page.route(lookup, (route) => route.fulfill({ status: 503, json: {} }), { times: 1 })
+    const [outage] = await Promise.all([page.waitForResponse(lookup), confirm.click()])
+    assert.equal(outage.status(), 503)
+    await panel.getByRole('alert').waitFor()
+    assert.equal(writes.length, 1)
+    const [found] = await Promise.all([page.waitForResponse(lookup), confirm.click()])
+    const receipt = await found.json()
+    assert.equal(receipt.id, committed.id)
+    assert.equal(receipt.requestId, writes[0].requestId)
+    assert.equal(receipt.teamId, team.id)
     await panel.getByRole('link', { name: new RegExp(team.name) }).click()
+    assert.equal(writes.length, 1)
     await page.getByRole('heading', { name: metadata.title, exact: true }).waitFor()
     const link = page.getByRole('link', { name: '查看技能来源' })
     assert.ok((await link.getAttribute('href')).includes(edition.id))

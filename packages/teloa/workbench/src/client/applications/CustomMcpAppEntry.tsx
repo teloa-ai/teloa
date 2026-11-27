@@ -4,7 +4,6 @@ import {
   type PreparationInput,
   type TeamDetail,
   type TeamPreview,
-  type TeamPreparationReceipt,
   type TeamResource,
 } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
@@ -12,7 +11,7 @@ import { downloadTemplate } from './download-template.ts'
 import { McpAppDescription } from './McpAppDescription.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamApi } from '../teams-client.ts'
-import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useResourcePreparation } from '../market-preparation/use-resource-preparation.ts'
 import { useSurfacePress } from '../use-surface-press.ts'
 import { authoringLink } from '../resource-drafts/links.ts'
 import css from './CustomMcpAppEntry.module.css'
@@ -46,7 +45,7 @@ export function CustomMcpAppEntry({
     [error, setError] = useState(''),
     [reading, setReading] = useState(false)
   const active = useRef<AbortController>(),
-    write = useWorkbenchWrite(scope + ':' + team, 'mcp-application')
+    write = useResourcePreparation(scope + ':' + team, 'mcp-application')
   useEffect(() => () => active.current?.abort(), [])
   const [mode, setMode] = useState<'description' | 'template' | 'manual' | 'share'>('description')
   const press = useSurfacePress(scope + ':' + mode)
@@ -123,10 +122,7 @@ export function CustomMcpAppEntry({
       downloadTemplate(review.input.source.document, review.resource)
       return
     }
-    const result = await write.send<TeamPreparationReceipt>('/api/team-preparations', {
-      ...review.input,
-      digest: review.view.digest,
-    })
+    const result = await write.confirm(review.input, review.view, active.current?.signal)
     const app = result?.team.resources.find(
       (r) => versionKey(r.resource) === versionKey(review.resource),
     )

@@ -50,12 +50,11 @@ export function useWorkbenchWrite(
     }
   }, [])
   const [status, setStatus] = useState<number>()
-  async function send<T>(
+  async function withRequest<T>(
     path: string,
-    body: object,
-    method: 'POST' | 'PUT' | 'DELETE' = 'POST',
+    retryIdentity: object,
+    perform: (requestId: string, retrying: boolean) => Promise<T>,
     existingRequestId?: string,
-    retryIdentity: object = body,
   ): Promise<T | undefined> {
     if (lock.current) return
     lock.current = true
@@ -96,11 +95,7 @@ export function useWorkbenchWrite(
       } catch {
         /* A same-tab retry still has its request id. */
       }
-      const result = await teamRequest<T>(
-        path,
-        method,
-        method === 'DELETE' ? undefined : { ...body, requestId: id },
-      )
+      const result = await perform(id, id !== attempt)
       fallback.current = undefined
       try {
         // Another view may already be sending a different change or retrying this same command.
@@ -119,8 +114,24 @@ export function useWorkbenchWrite(
       if (mounted.current) setBusy(false)
     }
   }
+  function send<T>(
+    path: string,
+    body: object,
+    method: 'POST' | 'PUT' | 'DELETE' = 'POST',
+    existingRequestId?: string,
+    retryIdentity: object = body,
+  ) {
+    return withRequest(
+      path,
+      retryIdentity,
+      (id) =>
+        teamRequest<T>(path, method, method === 'DELETE' ? undefined : { ...body, requestId: id }),
+      existingRequestId,
+    )
+  }
   return {
     send,
+    withRequest,
     busy,
     error,
     status,
