@@ -5,9 +5,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 export function isolatedCompose({
   files = [],
-  platform = 'teloa-platform:verification',
-  node = 'teloa-node:verification',
-  worker = 'teloa-worker:verification',
+  platform = process.env.TELOA_PLATFORM_IMAGE || 'teloa-platform:verification',
+  node = process.env.TELOA_NODE_IMAGE || 'teloa-node:verification',
+  worker = process.env.TELOA_WORKER_IMAGE || 'teloa-worker:verification',
   environment = {},
 } = {}) {
   const project = 'teloa-test-' + randomUUID().slice(0, 12)

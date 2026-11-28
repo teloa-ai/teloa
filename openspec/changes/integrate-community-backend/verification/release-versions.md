@@ -112,6 +112,12 @@
 
 ## CI 如何比对两种安装
 
-先运行 `node tests/community/example/release.mjs --evidence <reports>`，断网开箱用例从实际 Compose 安装写出 `release-compose.json`。使用自定义镜像标签时，在这条命令传入 `--platform`、`--node` 和 `--worker`，与安装用例的三个镜像环境变量取值一致。再将 `TELOA_TEST_RELEASE_EVIDENCE` 指向同一目录，运行 `node tests/community/run-suite.mjs --installers --release-dir <release>`。其中 pnpm 安装写出 `release-native.json`，另一项用例核对 Compose 的宿主机配对。在同一 Docker 主机上运行 `node tests/community/compare-release-modes.mjs --evidence <reports> --release-dir <release>`。它按两份清单核对发行版本、数据结构、平台、Node、工作台和 Temporal，再用清单中的精确镜像 ID 取出 Worker 文件。读取结束会删除此次创建的未启动容器。两种部署的原始摘要都保留，跨环境另比对工作流程序的可执行内容。处理调试映射只适用于工作流包的最后一行。[安装比对脚本](../../../../tests/community/compare-release-modes.mjs) · [CI 的正式入口](../../../../.github/workflows/ci.yml)
+先运行 `node tests/community/example/release.mjs --evidence <reports>`，断网开箱用例从实际 Compose 安装写出 `release-compose.json`。自定义镜像可通过 `TELOA_PLATFORM_IMAGE`、`TELOA_NODE_IMAGE` 和 `TELOA_WORKER_IMAGE` 一次指定，供断网开箱、后台执行、恢复和安装验收共同使用。单次命令显式传入的 `--platform`、`--node` 或 `--worker` 覆盖相应镜像。再将 `TELOA_TEST_RELEASE_EVIDENCE` 指向同一目录，运行 `node tests/community/run-suite.mjs --installers --release-dir <release>`。其中 pnpm 安装写出 `release-native.json`，另一项用例核对 Compose 的宿主机配对。在同一 Docker 主机上运行 `node tests/community/compare-release-modes.mjs --evidence <reports> --release-dir <release>`。它按两份清单核对发行版本、数据结构、平台、Node、工作台和 Temporal，再用清单中的精确镜像 ID 取出 Worker 文件。读取结束会删除此次创建的未启动容器。两种部署的原始摘要都保留，跨环境另比对工作流程序的可执行内容。处理调试映射只适用于工作流包的最后一行。[安装比对脚本](../../../../tests/community/compare-release-modes.mjs) · [CI 的正式入口](../../../../.github/workflows/ci.yml)
 
 2026-11-26，两份来自 `41b1792a` 的真实运行清单通过比对。另用清单副本改动工作台资源摘要，比对按预期失败，临时容器得到清理。测试还覆盖 Worker 文件与清单不符、工作流正文改变、在调试映射后追加代码及其他运行文件改变。发行比对、打包、构建输出和测试入口四个文件的 5 项检查全部通过。以上命令在本机运行，正式候选仍按 R09.4 等待独立复验。[版本和重放结果](community-suite-workbench.md#冻结提交-41b1792a) · [差异用例](../../../../scripts/tests/community-release-parity.test.mjs)
+
+## 在同一次验收中选用候选镜像
+
+2026-11-28。修正前，为首发验收指定三个镜像环境变量后，断网开箱和后台流程仍尝试打开默认的 `:verification` 标签。修正后，本机用 `docker compose config --format json` 分别核对未指定标签、环境变量和显式参数三种情况，每种的平台、Node、Worker 三个镜像均符合预期。CI 从解压的源码构建四个镜像，以同一 Git 提交标记镜像，包括可信执行器。[验收项目配置](../../../../tests/community/compose-project.mjs) · [CI](../../../../.github/workflows/ci.yml)
+
+以环境变量选择 `1d8210b9` 镜像时，后台验收第一次等输入框可编辑超时。保留同一流程和断言、附加浏览器诊断后，真实 Temporal 流程完成，测试目标收到一次写入和一次回查，留下一个结果。拒绝、撤权、授权过期三种情况各产生零次写入。断网开箱的同版本显式参数验收通过；这次只用环境变量进入浏览器后等待示例请求超时。这两次结果分别登记。[候选安装与开箱](team-executor-installation.md#从发行源码重复安装) · [后台验收](../../../../tests/community/background/acceptance.mjs)

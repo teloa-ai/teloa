@@ -173,9 +173,10 @@ jobs:
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.suite == 'community' && matrix.shard == 1
         env:
-          TELOA_PLATFORM_IMAGE: teloa-platform:verification
-          TELOA_NODE_IMAGE: teloa-node:verification
-          TELOA_WORKER_IMAGE: teloa-worker:verification
+          TELOA_PLATFORM_IMAGE: teloa-platform:${{ github.sha }}
+          TELOA_NODE_IMAGE: teloa-node:${{ github.sha }}
+          TELOA_WORKER_IMAGE: teloa-worker:${{ github.sha }}
+          TELOA_EXECUTOR_IMAGE: teloa-executor:${{ github.sha }}
         run: |
           docker compose -f deploy/community/compose.yaml pull initialize database temporal-schema temporal
           pnpm community:check-tool-isolation
@@ -187,7 +188,7 @@ jobs:
             pnpm install --frozen-lockfile
             pnpm build:community-native
             docker compose -f deploy/community/compose.yaml build platform node-identity worker
-            docker build -f deploy/community/Executor.Dockerfile -t teloa-executor:community .
+            docker build -f deploy/community/Executor.Dockerfile -t "$TELOA_EXECUTOR_IMAGE" .
           )
           node --test packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs
           pnpm test:background
