@@ -2,6 +2,12 @@
 
 执行 `pnpm community:pack --output /path/to/new.tar.gz` 可得到一个包含安装说明、构建输入和源码清单的归档。[发行命令](../../../../docs/deployment/release-versions.md) · [包内安装说明](../../../../docs/deployment/community-install.md)
 
+## 工作台压缩插件随源码包和平台镜像交付
+
+2026-11-27，提交 `4592a119` 的源码包可离线安装，执行包内的 `pnpm build:community-native` 时，Vite 找不到 `workbench-compression.mjs`。此前的归档测试通过了文件清单和锁文件核对，未加载包内的工作台构建配置。平台镜像的构建上下文和 `COPY` 清单也各漏了这个文件。
+
+验收用例现在直接从解压目录加载发行配置。修复前该用例以 `ERR_MODULE_NOT_FOUND` 失败。补齐源码包和镜像的构建输入后，归档、发行组合比对和平台静态资源传输共 4 项通过，用时 20.6 秒。传输用例逐个解压工作台产物，与原始 JS、CSS 比对。[归档测试](../../../../scripts/tests/community-source-package.test.mjs) · [平台镜像](../../../../deploy/community/Platform.Dockerfile) · [传输测试](../../../../tests/community/workbench-assets.test.mjs)
+
 ## `e1d8f060` 的三种安装和 Ubuntu 重启
 
 2026-11-27，从签署提交 `e1d8f060fd97c2c33ad82c7344358de53e9fa1bf` 构建 0.1.0 源码包，SHA-256 为 `32c209ca725385225bb6f029cc4e997a00d25d9883dbe8f3173722cd70091dc5`。解压后核对清单中的九个包，离线安装冻结依赖，构建本机程序和三个应用镜像。安装组合使用 DSH 0.2.1-rc.2、平台与 Node 协议 11、PostgreSQL 16.15、业务库修订 133 和 Temporal Server 1.32.2。

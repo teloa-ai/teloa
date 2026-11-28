@@ -48,6 +48,7 @@ const paths = [
     'prune-community-output.mjs',
     'workspace.mjs',
     'workbench.vite.mjs',
+    'workbench-compression.mjs',
     'workbench-pdf.mjs',
     'workbench-spreadsheet.mjs',
   ].map((file) => 'scripts/architecture/' + file),

@@ -23,7 +23,7 @@ COPY packages/teloa/workbench/tsconfig*.json packages/teloa/workbench/
 COPY packages/teloa/workbench/src packages/teloa/workbench/src
 COPY packages/teloa/workbench/index.html packages/teloa/workbench/
 COPY packages/teloa/workbench/public packages/teloa/workbench/public
-COPY scripts/architecture/workbench.vite.mjs scripts/architecture/workbench-pdf.mjs scripts/architecture/workbench-spreadsheet.mjs scripts/architecture/workspace.mjs scripts/architecture/
+COPY scripts/architecture/workbench.vite.mjs scripts/architecture/workbench-compression.mjs scripts/architecture/workbench-pdf.mjs scripts/architecture/workbench-spreadsheet.mjs scripts/architecture/workspace.mjs scripts/architecture/
 RUN pnpm --config.verify-deps-before-run=false --filter @teloa/platform... --filter @teloa/workbench build \
  && pnpm --filter @teloa/platform deploy --legacy --prod /opt/release \
  && chmod -R a+rX,go-w /opt/release /src/packages/teloa/workbench/dist \

@@ -36,6 +36,8 @@ test('a package preserves the selected Git tree, operator entry points and exact
   const extracted = join(area, 'installed')
   mkdirSync(extracted)
   execFileSync('tar', ['-xzf', first.archive, '-C', extracted, '--strip-components=1'])
+  // Resolve the build configuration from the delivered source before installing dependencies.
+  execFileSync(process.execPath, ['scripts/architecture/workbench.vite.mjs'], { cwd: extracted })
   const file = (path) => readFileSync(join(extracted, path))
   const manifest = JSON.parse(file('release-manifest.json'))
   assert.equal(

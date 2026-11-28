@@ -9,6 +9,7 @@
 !scripts/
 !scripts/architecture/
 !scripts/architecture/workbench.vite.mjs
+!scripts/architecture/workbench-compression.mjs
 !scripts/architecture/workbench-pdf.mjs
 !scripts/architecture/workbench-spreadsheet.mjs
 !scripts/architecture/workspace.mjs
