@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -262,7 +263,7 @@ test(
       const context = await browser.newContext({ locale, storageState: session })
       try {
         const page = await context.newPage()
-        await page.goto(f.base + '/#settings?section=credentials')
+        await openWorkbenchPage(page, f.base + '/#settings?section=credentials', 'signed-in')
         await page.getByLabel(scope, { exact: true }).waitFor()
         await page.getByRole('button', { name: usage, exact: true }).click()
         const pane = page.getByRole('dialog', { name: usage, exact: true })
@@ -270,6 +271,40 @@ test(
           .getByText(/^Reader \d+$/)
           .first()
           .waitFor()
+        if (locale === 'zh-CN') {
+          const rows = pane.getByText(/^Reader \d+$/)
+          const more = pane.getByRole('button', { name: '再显示 50 项', exact: true })
+          assert.equal(await rows.count(), 50)
+          const nextPage = (url) =>
+            url.pathname === '/api/credentials/' + key.id + '/connections' &&
+            url.searchParams.has('cursor')
+          await page.route(
+            nextPage,
+            async (route) => {
+              const url = new URL(route.request().url())
+              url.searchParams.set('asEmployee', randomUUID())
+              const response = await route.fetch({ url: url.href })
+              await route.fulfill({ response })
+            },
+            { times: 1 },
+          )
+          const [denied] = await Promise.all([
+            page.waitForResponse((reply) => nextPage(new URL(reply.url()))),
+            more.press('Enter'),
+          ])
+          assert.equal(denied.status(), 403)
+          await pane.getByRole('alert').waitFor()
+          assert.equal(
+            await rows.count(),
+            0,
+            'the previously read connections are no longer visible',
+          )
+          assert.equal(await more.count(), 0)
+          await page.keyboard.press('Escape')
+          await page.getByRole('button', { name: usage, exact: true }).press('Enter')
+          await rows.first().waitFor()
+          assert.equal(await rows.count(), 50)
+        }
         if (locale === 'en') {
           assert.equal(await pane.getByText(/^Reader \d+$/).count(), 50)
           await pane.getByRole('button', { name: 'Show 50 more', exact: true }).click()

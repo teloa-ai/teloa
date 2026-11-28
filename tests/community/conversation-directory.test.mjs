@@ -168,7 +168,6 @@ test(
       data: { password: 'synthetic owner' },
     })
     const page = await context.newPage()
-    page.setDefaultTimeout(12000)
     let releasePrimary
     const loadingPrimary = new Promise((resolve) => {
       releasePrimary = resolve
@@ -177,11 +176,12 @@ test(
       await loadingPrimary
       return route.continue()
     })
-    await page.goto(f.base + '/#conversation=' + f.conversation.id)
+    await openWorkbenchPage(page, f.base + '/#conversation=' + f.conversation.id, 'signed-in')
     const directory = page.locator('[data-teloa-pane=directory]'),
       search = directory.getByRole('textbox', { name: '搜索对话目录' }),
       result = directory.locator('[data-session-id="' + item.id + '"]')
     await directory.waitFor()
+    page.setDefaultTimeout(12000)
     await page.keyboard.press('Control+Alt+KeyK')
     releasePrimary()
     await until(
@@ -189,22 +189,31 @@ test(
       Boolean,
       'search shortcut focuses directory',
     )
-    let fail = true
+    let recovering = false
+    const requested = Promise.withResolvers(),
+      deliver = Promise.withResolvers()
     await page.route('**/api/work/conversations?*', async (route) => {
-      if (fail && new URL(route.request().url()).searchParams.get('query') === '目录验收') {
-        fail = false
-        return route.fulfill({
-          status: 503,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: 'temporary_directory_failure' }),
-        })
-      }
+      if (new URL(route.request().url()).searchParams.get('query') !== '目录验收')
+        return route.continue()
+      if (!recovering)
+        return route.fulfill({ status: 503, json: { error: 'temporary_directory_failure' } })
+      requested.resolve()
+      await deliver.promise
       return route.continue()
     })
-    await search.fill('目录验收')
-    await directory.getByRole('alert').waitFor()
-    assert.equal(await search.inputValue(), '目录验收')
-    await directory.getByRole('button', { name: '重试', exact: true }).click()
+    const retry = directory.getByRole('button', { name: '重试', exact: true })
+    try {
+      await search.fill('目录验收')
+      await directory.getByRole('alert').waitFor()
+      assert.equal(await search.inputValue(), '目录验收')
+      recovering = true
+      await retry.press('Enter')
+      await requested.promise
+      assert.ok(await retry.isVisible(), 'keep the recovery control until results arrive')
+      assert.equal(await retry.evaluate((el) => el === el.ownerDocument.activeElement), true)
+    } finally {
+      deliver.resolve()
+    }
     await result.getByText(/保存后的目录验收片段/).waitFor()
     await result.locator(':scope > button').click()
     await page.waitForURL((url) => url.hash === '#conversation=' + item.id + '&message=' + target)
@@ -222,7 +231,18 @@ test(
       Boolean,
       'reselect the same matched platform message',
     )
-    await page.reload()
+    const reloadOriginal = async () => {
+      const [history] = await Promise.all([
+        page.waitForResponse(
+          (reply) => new URL(reply.url()).pathname === '/conversations/' + item.id + '/messages',
+          { timeout: 30000 },
+        ),
+        page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }),
+      ])
+      assert.equal(history.status(), 200)
+      assert.ok((await history.json()).messages.some((message) => message.id === target))
+    }
+    await reloadOriginal()
     await until(
       () => hit.evaluate((el) => el === el.ownerDocument.activeElement),
       Boolean,
@@ -250,7 +270,7 @@ test(
     })
     await page.keyboard.press('Control+Alt+KeyN')
     await page.getByRole('alert').waitFor()
-    await page.reload()
+    await reloadOriginal()
     await search.waitFor()
     await page.keyboard.press('Control+Alt+KeyN')
     await page.waitForURL((url) => url.hash === '#conversation=' + accepted.id)

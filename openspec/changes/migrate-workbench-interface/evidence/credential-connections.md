@@ -14,3 +14,9 @@ Firefox 从正式设置入口查看共享模型、团队应用连接和备用凭
 最终候选上，连接引用、十种语言与分页、原市场至团队凭据设置三项 Firefox 场景 3/3 通过。另以独立数据库验证了团队凭据的范围、轮换和撤销，以及 MiniMax 专用凭据的选择与取消。[原市场入口回归](../../../../tests/community/team-market.test.mjs) · [团队凭据](../../../../tests/community/team-access.test.mjs) · [语音凭据](../../../../tests/community/minimax-recognition.test.mjs)
 
 2026-11-25，Firefox 直接打开原书签 `#settings?section=teloa-credential-store`，再从凭据行核对使用位置。修复前书签打开通用设置；修复后可从书签打开相应凭据，十种语言也均能从现有短链接打开。原员工调用书签一并实测，两份测试文件共 3 项通过，耗时 77 秒。[员工调用书签及签发回执](../../integrate-community-backend/verification/external-employee-work.md#原员工调用设置书签)
+
+## 翻页时失去读取权限
+
+Firefox 先以本人身份查看 51 个合成账号中的前 50 个，再让下一页经平台的员工视角校验返回 403。修复前，界面仍显示前 50 个账号的连接信息。修复后，已显示的名称和翻页入口立即清空。以本人身份重新打开后可以重新读取，正常分页仍能看到全部 51 个引用。测试只检查连接信息，不读取密钥值。凭据连接与对话目录在 Ubuntu 共 5/5 通过。[凭据连接用例](../../../../tests/community/credential-connections.test.mjs)
+
+同次 macOS 串行运行中，对话目录三项和凭据引用一项通过，十种语言分页用例达到 180 秒总时限。本次未在 macOS 取得该项完整通过记录。

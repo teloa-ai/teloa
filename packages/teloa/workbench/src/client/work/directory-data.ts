@@ -77,10 +77,17 @@ export function useDirectoryPages<T extends { id: string }>(
   useLayoutEffect(() => {
     visibleRows.current = live?.items.length ?? 0
   }, [live])
+  const fail = useCallback(
+    (error: Error) => {
+      if (error instanceof TeamRequestError && [401, 403, 404].includes(error.status))
+        setData(undefined)
+      setFailure({ selection, reason: error.message })
+    },
+    [selection],
+  )
   useEffect(() => {
     const current = new AbortController()
     controller.current = current
-    setFailure(undefined)
     setLoadingMore(false)
     const count = preserveVisibleRange ? visibleRows.current : 0
     async function reload() {
@@ -93,16 +100,16 @@ export function useDirectoryPages<T extends { id: string }>(
       while (page.next && page.items.length < count) {
         page = await appendPage(selection.path, page, page.next, cursorParameter, current.signal)
       }
-      if (!current.signal.aborted) setData({ selection, revision, page })
+      if (!current.signal.aborted) {
+        setData({ selection, revision, page })
+        setFailure(undefined)
+      }
     }
     void reload().catch((error: Error) => {
-      if (current.signal.aborted) return
-      if (error instanceof TeamRequestError && [401, 403, 404].includes(error.status))
-        setData(undefined)
-      setFailure({ selection, reason: error.message })
+      if (!current.signal.aborted) fail(error)
     })
     return () => current.abort()
-  }, [selection, revision, preserveVisibleRange, cursorParameter])
+  }, [selection, revision, preserveVisibleRange, cursorParameter, fail])
   async function more() {
     const current = controller.current
     if (!live?.next || !fresh || loadingMore || !current || current.signal.aborted) return
@@ -115,10 +122,12 @@ export function useDirectoryPages<T extends { id: string }>(
         cursorParameter,
         current.signal,
       )
-      if (!current.signal.aborted)
+      if (!current.signal.aborted) {
         setData((previous) => (previous?.page === live ? { ...previous, page } : previous))
+        setFailure(undefined)
+      }
     } catch (e) {
-      if (!current.signal.aborted) setFailure({ selection, reason: (e as Error).message })
+      if (!current.signal.aborted) fail(e as Error)
     } finally {
       if (!current.signal.aborted) setLoadingMore(false)
     }
