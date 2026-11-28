@@ -185,3 +185,5 @@ Worker 成功重放 5 份 Temporal 历史。源码包、构建产物及工作台
 2026-11-28，Ubuntu 在冻结提交 `d217219e` 的整轮第 208 项报告 `Failed to connect to Reaper`。堆栈停在 Testcontainers 连接既有清理服务的步骤，此时测试尚未验证团队技能。保留该次失败，在同一提交单独运行 `local-skill-adoption.test.mjs`，两项通过，用时 23.2 秒。
 
 测试数据库现在遇到这条启动错误时沿用端口映射失败的恢复方式。每次只清理本次命名的数据库容器，最多尝试三次。故障注入先在旧夹具复现了直接退出，再在新夹具核对清理顺序、连续三次失败和无关错误原样返回。夹具与真实团队技能用例联跑 4/4 通过，用时 43.1 秒。[启动夹具](../../../../tests/community/database-fixture.mjs) · [故障注入](../../../../tests/community/fixture-cleanup.test.mjs) · [实际采用](../../../../tests/community/local-skill-adoption.test.mjs)
+
+该提交的 Ubuntu 整轮最终用时 95 分 12 秒，489 项中 486 项通过、1 项失败、2 项按环境条件跳过，零取消。唯一失败是上述第 208 项。跳过项分别需要 Android Chrome 录音环境和准备好的本地 SenseVoice 模型及合成音频。
