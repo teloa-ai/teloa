@@ -8,15 +8,17 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { openProjectReportTask, reviewReport } from './project-report-fixture.mjs'
+import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
   'project outputs open the actual task edition or the fixed copy received by this project',
   { timeout: 120000 },
   async (t) => {
-    const { ctx, base, endpoint, json, api, closePeers } = await protocolFixture(t, {
-      pairAssistant: false,
-    })
+    const { ctx, base, endpoint, json, api, closePeers, holdSuccessfulResponses } =
+      await protocolFixture(t, {
+        pairAssistant: false,
+      })
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
     const team = await recordTeam(json, '项目工作团队')
@@ -90,7 +92,7 @@ test(
     assert.equal((await api('GET', root(origin), undefined, '')).status, 401)
     assert.equal((await api('GET', root({ id: randomUUID() }))).status, 404)
 
-    const browser = await firefox.launch()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 860 } })
     const login = await page.request.post(base + '/api/session/login', {
@@ -215,11 +217,21 @@ test(
     await outputs.getByRole('alert').filter({ hasText: 'project_reports_unavailable' }).waitFor()
     assert.equal(await link('接收方确认').count(), 0)
     assert.equal(await count.count(), 0)
-    await page.unroute(reportList)
-    await outputs.getByRole('button', { name: '重试' }).click()
+    const recovery = holdSuccessfulResponses('GET', root(recipient))
+    let unused
+    try {
+      await page.unroute(reportList)
+      unused = await project('没有任务的项目')
+      await until(recovery.count, (n) => n > 0, 'background project report check')
+      const pending = recovery.count()
+      await outputs.getByRole('button', { name: '重试' }).click()
+      await until(recovery.count, (n) => n > pending, 'retry reaches the original project')
+      assert.equal(await link('接收方确认').count(), 0)
+    } finally {
+      recovery.release()
+    }
     await link('接收方确认').waitFor()
 
-    const unused = await project('没有任务的项目')
     await page.goto(base + '/#projects?project=' + unused.id)
     await metrics.getByText('已完成 0 / 0 项', { exact: true }).waitFor()
     assert.match(await metric('任务进度').innerText(), /^—/)
