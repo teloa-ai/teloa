@@ -1,7 +1,28 @@
 # Third-Party Notices
 
-This file inventories the open-source software distributed with or used to
-build Teloa, grouped by license. It was generated with:
+## Community workbench and Teloa Node
+
+The independent workbench includes interface code adapted from DeepSeek
+Harness, copyright (c) 2026 DeepSeek. The UI migration uses the
+[0.2.1-rc.2 source revision](https://github.com/deepseek-ai/deepseek-harness/tree/687f282e8625c6b8d11ff58211a90524be2e4317).
+The community source archive includes the
+[upstream MIT license](packages/teloa/workbench/public/licenses/deepseek-harness.txt).
+The built workbench serves the same text at `licenses/deepseek-harness.txt`.
+The Node adapter uses the DSH runtime. Its release baseline is recorded in
+[config/dsh-baseline.json](config/dsh-baseline.json) and individual package
+versions in [config/dsh-package-versions.json](config/dsh-package-versions.json).
+
+The HTML reader includes the [DOMPurify license](packages/teloa/workbench/public/assets/dompurify-3.4.16-license.txt).
+The build copies the PDF reader's notices to `assets/pdfjs-dist-<version>-licenses.txt`
+and the spreadsheet libraries' notices to `assets/spreadsheet-licenses.txt`.
+The build inputs and filenames are recorded in the
+[PDF asset collector](scripts/architecture/workbench-pdf.mjs) and the
+[spreadsheet notice collector](scripts/architecture/workbench-spreadsheet.mjs).
+
+## Earlier workspace inventory
+
+The following sections record the workspace and npm packaging used for the
+dated dependency scans. The inventory was generated with:
 
 ```sh
 pnpm licenses list --json --prod   # production dependency graph
@@ -16,8 +37,8 @@ pnpm licenses list --json          # full graph, used only for the DSH section b
   The npm installer has a separate `npm-shrinkwrap.json`; that lock is the
   source for its exact runtime and other-platform optional versions.
 - `@deepseek-ai/*` (DeepSeek Harness, "DSH") is declared as a root
-  `devDependency` in `package.json` for workspace-tooling reasons, but DSH is
-  the runtime host Teloa plugs into and ships alongside in practice. It is
+  `devDependency` in that workspace for tooling. DSH was the runtime host
+  for the distribution covered by the scan. It is
   therefore inventoried in its own section below from the full dependency
   graph rather than the `--prod` one, so its packages are not missed.
 - The tables below record the license identifier reported by pnpm for each
@@ -43,6 +64,10 @@ pnpm licenses list --json          # full graph, used only for the DSH section b
   The release generator requires the fixed template’s existing version, registry
   URL and integrity to match the current source lock before promoting this leaf
   to a direct runtime dependency; other lock nodes remain unchanged.
+
+<!-- Preserve the dated inventory tables and verbatim upstream notices below. -->
+
+<!-- prettier-ignore-start -->
 
 ## Needs attention
 
@@ -512,10 +537,9 @@ above.
 
 ## DeepSeek Harness (`@deepseek-ai/*`)
 
-The current workspace pins the DSH baseline to `0.2.1-alpha.1` in
-`config/dsh-baseline.json` and `config/dsh-package-versions.json`. The 301
-entries below are the installed `@deepseek-ai/*` packages from the full
-`pnpm licenses list --json` graph, refreshed on 2026-10-08. This full graph
+The 2026-10-08 workspace scan used DSH `0.2.1-alpha.1`. The 301 entries
+below record the installed `@deepseek-ai/*` packages from that full
+`pnpm licenses list --json` graph. This full graph
 is listed separately from production dependencies; it does not assert that
 every entry is installed by the published npm runtime. Package versions
 and SPDX labels come from the installed manifests; the package's license
@@ -1190,3 +1214,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+<!-- prettier-ignore-end -->

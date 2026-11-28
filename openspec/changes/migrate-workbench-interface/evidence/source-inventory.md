@@ -66,6 +66,10 @@ pnpm check:workbench-sources --dsh .runtime/upstream/dsh --package @deepseek-ai/
 
 固定版 DSH 的清册包括按条件提供的面板。第三方 `dsh-context` 单列为组合依赖。新旧路径进入同一行，只表明能定位需要对照的代码。页面是否可用，仍以对应的浏览器操作、前后截图、回执和启用条件为准。当前各行是否有新入口由检查命令实时列出。[DSH 取材范围](../../../../docs/architecture/entrypoints/workbench-migration/dsh-sources.md) · [逐页验收进度](../tasks.md)
 
+## 工作台构建随附的第三方声明
+
+2026-11-27，以 `--dsh .runtime/upstream/dsh --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens` 运行 `pnpm check:workbench-sources`，核对了 74 个固定版上游包。随工作台分发的 DeepSeek MIT 许可逐行等于固定提交的 `LICENSE`。构建目录中实际存在 DeepSeek、DOMPurify、PDF、表格四份许可文件。发行声明中的六个本地链接均能打开。原有 641 行依赖表和收录的许可原文与改动前逐一相同，表中 `0.2.1-alpha.1` 的记录来自 10 月 8 日的扫描。[社区版工作台与 Node 的第三方声明](../../../../THIRD_PARTY_NOTICES.md#community-workbench-and-teloa-node)
+
 ## 独立第三方插件 dsh-context
 
 2026-11-24 核对了基准工作台采用的 `dsh-context@0.65.0`。npm 发行记录的 `gitHead` 与上游标签 `v0.65.0` 指向同一提交 `65d1c77ac95a6d4fc16b1613bccf4446cab9b325`。发行压缩包的 SHA-512 与 pnpm 锁文件的 integrity 相同。解包后的 `lib/client.js` 与基准安装逐字节相同（661293 字节，SHA-256 为 `070e82d3e5933471a058ee15e082683e44be6c9ce36a2e680cdc08eb1aca3a71`）。许可证与该提交的 Apache-2.0 原文一致。[固定发行记录](https://registry.npmjs.org/dsh-context/0.65.0) · [固定源码及许可证](https://github.com/bowenliang123/dsh-context/tree/65d1c77ac95a6d4fc16b1613bccf4446cab9b325)
