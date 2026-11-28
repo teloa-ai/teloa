@@ -216,7 +216,12 @@ function ScriptGrants({
       {pending && (
         <>
           {pending !== 'damaged' && (
-            <button type="button" disabled={busy} onClick={() => void decide(pending, true)}>
+            <button
+              type="button"
+              {...mouse}
+              disabled={busy}
+              onClick={() => void decide(pending, true)}
+            >
               {t('program.review')}
             </button>
           )}

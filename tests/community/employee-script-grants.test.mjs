@@ -198,23 +198,30 @@ test(
     await box.click()
     assert.equal(await lost, 200)
     await area.getByRole('button', { name: '核对原程序许可请求' }).waitFor()
-    await page.reload()
+    const loadingScripts = f.holdSuccessfulResponses('GET', a.artifact + '/manifest')
+    t.after(loadingScripts.release)
+    await page.reload({ waitUntil: 'domcontentloaded' })
     const calls = []
     page.on('request', (r) => {
       if (r.url().startsWith(f.base + path)) calls.push(r.method())
     })
     const recover = area.getByRole('button', { name: '核对原程序许可请求' })
+    assert.equal(await loadingScripts.received, 200)
+    await pressMouseOn(page, recover)
+    loadingScripts.release()
+    await area.getByRole('checkbox', { name: 'unassigned', exact: true }).waitFor()
     const [checked] = await Promise.all([
       page.waitForResponse(
         (r) => r.url().startsWith(f.base + path + '/') && r.request().method() === 'GET',
       ),
-      recover.click(),
+      page.mouse.up(),
     ])
     assert.equal(checked.status(), 200)
     await recover.waitFor({ state: 'hidden' })
     await area.getByRole('checkbox', { name: 'total', exact: true, checked: true }).waitFor()
     assert.equal(calls.includes('POST'), false)
     const saved = (await f.json('GET', path)).grants[0]
+    assert.equal(checked.url(), f.base + path + '/' + saved.requestId)
     assert.deepEqual(
       [saved.script, saved.revision, saved.granted, saved.installationRevision],
       ['total', 1, true, 1],
@@ -254,16 +261,10 @@ test(
       previousRevision: 1,
       requestId: randomUUID(),
     })
-    const manifestRequested = Promise.withResolvers(),
-      releaseManifest = Promise.withResolvers()
-    await page.route(f.base + a.artifact + '/manifest', async (route) => {
-      manifestRequested.resolve()
-      await releaseManifest.promise
-      await route.continue()
-    })
+    const revokedManifest = f.holdSuccessfulResponses('GET', a.artifact + '/manifest')
     try {
-      await page.reload()
-      await manifestRequested.promise
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      assert.equal(await revokedManifest.received, 200)
       await area.getByText('已撤销此版本的程序运行许可。').waitFor()
       const position = await pressMouseOn(page, box)
       const original = await box.elementHandle()
@@ -271,7 +272,7 @@ test(
         input.getBoundingClientRect().top - input.closest('section').getBoundingClientRect().top
       const originalOffset = await original.evaluate(offsetInSection)
       const point = { x: position.x + position.width / 2, y: position.y + position.height / 2 }
-      releaseManifest.resolve()
+      revokedManifest.release()
       await area.getByRole('checkbox', { name: 'unassigned', exact: true }).waitFor()
       assert.ok(await original.evaluate((input) => input.isConnected))
       assert.ok(
@@ -304,7 +305,7 @@ test(
       const command = revoked.request().postDataJSON()
       assert.deepEqual([command.script, command.granted], ['total', false])
     } finally {
-      releaseManifest.resolve()
+      revokedManifest.release()
     }
     await area
       .getByRole('checkbox', { name: 'total', exact: true, checked: false })
