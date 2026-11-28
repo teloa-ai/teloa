@@ -16,27 +16,17 @@ const stop = (conversation, execution) =>
 const executionState = (f, id) => f.json('GET', '/executions/' + id)
 const submit = (f, id, text) => f.json('POST', messages(id), { requestId: randomUUID(), text })
 
-// The sidebar sometimes opens an attention-only stream before the conversation has loaded.
-function conversationStream(page, origin, conversationId) {
-  const subscription = page
-    .waitForResponse((response) => {
-      const request = response.request()
-      return (
-        response.url() === origin + '/workbench/subscriptions' &&
-        response.ok() &&
-        request.method() === 'POST' &&
-        request.postDataJSON().conversations.includes(conversationId)
-      )
-    })
-    .then((response) => response.json())
+// Only an open stream whose current registration contains this conversation can deliver the preview.
+function conversationStream(page, fixture, conversationId) {
   return page.waitForResponse(async (response) => {
     const url = new URL(response.url())
-    return (
-      url.origin === origin &&
-      url.pathname === '/workbench/events' &&
-      response.ok() &&
-      url.searchParams.get('subscription') === (await subscription).subscriptionId
+    if (url.origin !== fixture.base || url.pathname !== '/workbench/events' || !response.ok())
+      return false
+    const result = await fixture.ctx.database.pool.query(
+      'SELECT topics FROM workbench_subscriptions WHERE id=$1',
+      [url.searchParams.get('subscription')],
     )
+    return result.rows[0]?.topics.includes(conversationId) === true
   })
 }
 
@@ -313,11 +303,9 @@ test(
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     const id = (await f.json('POST', '/conversations/assistant')).id
-    const firstStream = conversationStream(page, f.base, id)
-    await page.goto(f.base + '/#conversation=' + id)
+    await Promise.all([conversationStream(page, f, id), page.goto(f.base + '/#conversation=' + id)])
     const editor = page.locator('[data-composer-card] [contenteditable=true]')
     await editor.fill('第一次合成检查')
-    await firstStream
     await page.getByRole('button', { name: '发送消息' }).click()
     await page.getByText('测量进行中', { exact: true }).waitFor()
     const current = (await f.json('GET', messages(id))).stopTarget
@@ -344,8 +332,7 @@ test(
     const requested = await executionState(f, current.executionId)
     assert.equal(requested.state, 'running')
     assert.ok(requested.stopCommandId)
-    const reconnected = conversationStream(page, f.base, id)
-    await page.reload()
+    await Promise.all([conversationStream(page, f, id), page.reload()])
     await page.getByText('已请求中断', { exact: true }).waitFor()
     assert.equal(await button.isDisabled(), true)
     finish.resolve()
@@ -362,7 +349,6 @@ test(
       requested.stopCommandId,
     )
     assert.equal(inputs.length, 2)
-    await reconnected
     await editor.fill('第三次合成检查')
     await page.getByRole('button', { name: '发送消息' }).click()
     await page.getByText('等待快捷键核对', { exact: true }).waitFor()
