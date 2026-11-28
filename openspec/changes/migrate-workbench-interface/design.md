@@ -167,3 +167,7 @@
 2026-11-28，C03 的原工具行能展开工具输入、结果。私人电脑上的 Shell 可输出用户文件和 CLI 登录信息。现行协议的调用状态只传工具名称、位置及结果状态，诊断包排除完整参数与结果。[工具行迁移范围](../../../docs/architecture/entrypoints/workbench-migration/conversations.md#c03) · [B7 日志与导出](../../../docs/architecture/core/b7-observability/logs-and-exports.md)
 
 2026-11-28，项目负责人确认「本人从原对话点开时向原 Node 读取，平台不保存正文，Node 离线时提示重连」。仅本人主动展开私人助手原对话中的指定 Shell 调用才读取。审批、能力查询及员工资料继续沿用各自契约。[正式设计](../../../docs/architecture/core/b7-observability/agent-observability.md#查看私人助手的-shell-调用)
+
+### 在私人助手对话里更改员工工具授权
+
+2026-11-28，核对基准工作台的 `teloa_role_tools_get` 和 `teloa_role_tools_change`。原工具先读指定员工的现有授权、员工版本和工具目录摘要，写入时再核对所选工具。新版设置页已按团队和员工管理授权。已请项目负责人确认，在私人助手的原对话中如何表达本人的授权决定。建议助手列出团队、员工及工具的增减，本人核对并确认后生效。另两个选项是明确的本人指令直接生效，或在对话中查看后回到设置页修改。待确认期间，员工使用现行授权。[原工具卡](evidence/conversation-object-receipts.md) · [B2 资源修改授权](../../../docs/architecture/core/b2-authorization/resource-authorization.md#编辑自己与扩大权限分开)

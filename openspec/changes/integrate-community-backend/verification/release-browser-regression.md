@@ -88,3 +88,5 @@ node --test --test-concurrency=1 tests/community/workbench-{assets,chat,login,st
 源码包 SHA-256 为 `fe51f4c87b48271761aaf8cc19326e562658cd3e05031497029c2b4adbfd7494`。Ubuntu 冻结检出的平台与 Firefox 配对用例 2/2 通过，用时 34.9 秒。另从发行包构建四个镜像，在断网安装打开三条示例记录并另建空团队，浏览器对外请求为零。以 `0a13f393` 为基线的分支质量检查涵盖 3,147 个文件，OpenSpec 严格校验 7/7 通过。[配对用例](../../../../tests/community/personal-node-enrollment.test.mjs)
 
 Ubuntu 首轮正式安装中，Compose 配对、选择和解除宿主用时 78.1 秒，通过。原生 pnpm 首次启动超过用例的 125 秒时限。独立重跑同一原生用例，通过，用时 188.2 秒，保留首次超时。两个安装入口的组件、数据库版本和 Worker 程序一致。11 个卷的冷恢复保留 70,016 字节正文和已验收报告；结果未知的操作一次写入、一次核对，被拒绝操作零写入。[原生安装](../../../../tests/community/native-installation.test.mjs) · [恢复核对](../../../../tests/community/recovery/acceptance.mjs)
+
+macOS 从同一源码包离线安装和构建本机程序。将 Ubuntu 构建的四个 arm64 镜像载入本机 Docker 后，逐一对照镜像 ID，四项一致。使用这些镜像完成断网开箱，本机 pnpm 与本机 Compose 的正式安装用例 2/2 通过，用时 225.8 秒。两种安装的组件、数据库版本和 Worker 程序核对一致。另在 Ubuntu 用 `386041c7` 的双登录测试复验该发行候选，扩展停用跨设备生效，1/1 通过，用时 58.6 秒。[扩展停用与实际状态](isolated-dsh-extensions.md#停用后等待重启)
