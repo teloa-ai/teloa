@@ -34,3 +34,7 @@
 本轮成功录音使用同机 Linux 容器中的 Firefox 155、PulseAudio 虚拟输出和 Android Chrome。在测试环境将 `TELOA_TEST_VOICE_FIREFOX_WS` 指向同版本的 Playwright `run-server` 即可让两项 Firefox 语音测试使用该设备。浏览器只为当前用例转发其本地平台端口。正常本机运行可直接启动 Firefox。[测试浏览器入口](../../../../tests/community/voice/firefox.mjs)
 
 `node --test --test-concurrency=1 tests/community/minimax-recognition.test.mjs tests/community/web-voice-browser.test.mjs` 共 4/4 通过，零跳过，耗时 74 秒。一次本地 SenseVoice 回文把编号分成 `7,4,2`，用例保留这段原文并验证手动改成 `743` 后的消息。MiniMax 使用本地模拟服务，核对了显式选用、录音中更换配置、取消及回到原草稿。本机 macOS Firefox 当轮的正常录音仍未通过。[MiniMax 浏览器用例](../../../../tests/community/minimax-recognition.test.mjs) · [本地识别用例](../../../../tests/community/web-voice-browser.test.mjs)
+
+## 补验发布构建的 Android 录音与本地识别
+
+2026-11-28，用 `ebe37b17` 的构建、专用 Android 模拟器和已准备的本地 SenseVoice，联跑 `web-voice-browser.test.mjs` 与 `web-voice.test.mjs`。两端浏览器都能把合成录音的转写送回原草稿，保留正在键入的文字，并在取消时清理录音。首轮 4/5 通过。直接交付给 Node 的测试 WAV 在音频数据前含额外的 RIFF 填充块，未满足内部录音格式。将同一段 16 kHz 单声道 PCM 按该格式重新封装后，5/5 通过，零跳过，耗时 71 秒。测试结束后模拟器没有遗留反向端口映射。这次单独补验保留了先前 Ubuntu 全套运行中两项条件跳过的原始记录。

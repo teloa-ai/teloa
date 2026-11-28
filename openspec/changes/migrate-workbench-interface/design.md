@@ -171,3 +171,7 @@
 ### 在私人助手对话里更改员工工具授权
 
 2026-11-28，核对基准工作台的 `teloa_role_tools_get` 和 `teloa_role_tools_change`。原工具先读指定员工的现有授权、员工版本和工具目录摘要，写入时再核对所选工具。新版设置页已按团队和员工管理授权。已请项目负责人确认，在私人助手的原对话中如何表达本人的授权决定。建议助手列出团队、员工及工具的增减，本人核对并确认后生效。另两个选项是明确的本人指令直接生效，或在对话中查看后回到设置页修改。待确认期间，员工使用现行授权。[原工具卡](evidence/conversation-object-receipts.md) · [B2 资源修改授权](../../../docs/architecture/core/b2-authorization/resource-authorization.md#编辑自己与扩大权限分开)
+
+### 从原工具行查看私人助手的文件操作
+
+2026-11-28，核对原工作台的 `NativeProcessOutcomeFlow` 和新版个人环境的真实 DSH 用例。现有工作台能显示文件读取、写入和编辑的操作及结果状态。展示当时的文本会额外向浏览器交付文件内容或修改内容。已请项目负责人决定这三类工具可展示的范围，建议本人在原对话主动展开时从原 Node 读取当次文本。其他选项是展示路径和状态，或保留现有状态。待确认期间沿用[已定的 Shell 详情范围](../../../docs/architecture/core/b7-observability/agent-observability.md#查看私人助手的-shell-调用)。
