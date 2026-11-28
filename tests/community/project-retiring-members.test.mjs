@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { schedulePackage } from './schedule-package-fixture.mjs'
 
 test(
@@ -81,12 +82,46 @@ test(
         })
       ).ok(),
     )
+    const releaseRoster = Promise.withResolvers()
+    const rosterPath = (url) => url.pathname === root + '/roster'
+    await page.route(rosterPath, async (route) => {
+      await releaseRoster.promise
+      await route.continue().catch(() => {})
+    })
     await page.goto(f.base + '/#projects?project=' + id, { waitUntil: 'domcontentloaded' })
-    await page.getByRole('button', { name: '创建任务', exact: true }).click()
+    const createTask = page.getByRole('button', { name: '创建任务', exact: true })
+    try {
+      const point = await pressMouseOn(page, createTask)
+      releaseRoster.resolve()
+      await page.locator('[data-project-member="' + current + '"]').waitFor()
+      assert.equal(
+        await createTask.evaluate(
+          (button, { clientX, clientY }) =>
+            button.contains(button.ownerDocument.elementFromPoint(clientX, clientY)),
+          point,
+        ),
+        false,
+        'the newly rendered project roster moves the task button away from the pointer',
+      )
+    } finally {
+      releaseRoster.resolve()
+      await page.mouse.up()
+      await page.unroute(rosterPath)
+    }
     const dialog = page.getByRole('dialog')
     const recipient = dialog.getByRole('combobox', { name: '负责人', exact: true })
-    await recipient.locator('option[value="' + current + '"]').waitFor({ state: 'attached' })
+    await recipient.locator('option[value="' + current + '"]').waitFor({
+      state: 'attached',
+      timeout: 12000,
+    })
     assert.equal(await recipient.locator('option[value="' + former + '"]').count(), 0)
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await pressMouseOn(page, createTask)
+    await page.mouse.move(1, 1)
+    await page.mouse.up()
+    assert.equal(await dialog.count(), 0)
+    await createTask.press('Enter')
+    assert.equal(await recipient.inputValue(), current)
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
     await page
       .getByRole('region', { name: '项目对话' })

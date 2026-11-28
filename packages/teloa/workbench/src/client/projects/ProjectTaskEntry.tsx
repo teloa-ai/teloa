@@ -11,6 +11,7 @@ import { useI18n } from '../i18n/provider.tsx'
 import { useLightDraft } from '../light-dialog-drafts.ts'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { useRequiredFieldFeedback } from '../use-required-field-feedback.ts'
+import { useMousePress } from '../use-mouse-press.ts'
 import feedbackCss from '../form-feedback.module.css'
 import { usePendingCommand } from '../use-pending-command.ts'
 import css from '../work/TaskPage.module.css'
@@ -54,6 +55,7 @@ export function ProjectTaskEntry({
   completed?: (receipt: ProjectTaskReceipt) => void
 }) {
   const { t } = useI18n()
+  const openPress = useMousePress()
   const key = 'teloa:project-assignment:' + scope + ':' + project.id + ':' + team
   const [draft, edit, clear] = useLightDraft(key, emptyDraft)
   const { pending, remember, storageError } = usePendingCommand(key, assignProjectTask)
@@ -242,7 +244,7 @@ export function ProjectTaskEntry({
   )
   return (
     <>
-      <button type="button" disabled={busy} onClick={() => void start()}>
+      <button type="button" disabled={busy} {...openPress} onClick={() => void start()}>
         <Plus size={16} aria-hidden="true" />
         {t(pending ? 'team.recoverAssignment' : 'task.form.createTask')}
       </button>
