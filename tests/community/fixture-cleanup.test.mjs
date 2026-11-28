@@ -3,11 +3,14 @@ import test from 'node:test'
 import { stopFixtureDatabase } from './protocol-fixture.mjs'
 import { startFixtureDatabase } from './database-fixture.mjs'
 
-test('a missing test database port is retried only after removing that attemptâ€™s container', async () => {
+test('transient Docker startup failures are retried only after cleaning up the named database attempt', async () => {
   const missing = new Error('No host port found for host IP')
+  const disconnected = new Error('Failed to connect to Reaper')
   const unrelated = new Error('database initialization failed')
   for (const { errors, expected } of [
     { errors: [missing, null] },
+    { errors: [disconnected, null] },
+    { errors: [disconnected, missing, disconnected], expected: disconnected },
     { errors: [missing, missing, missing], expected: missing },
     { errors: [unrelated], expected: unrelated },
   ]) {
@@ -30,7 +33,7 @@ test('a missing test database port is retried only after removing that attemptâ€
     assert.equal(names.length, errors.length)
     assert.deepEqual(
       removed,
-      names.filter((_, i) => errors[i] === missing),
+      names.filter((_, i) => errors[i] === missing || errors[i] === disconnected),
     )
   }
 })

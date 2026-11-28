@@ -22,8 +22,11 @@ export async function startFixtureDatabase(start = startDatabase, remove = remov
     try {
       return await start(name)
     } catch (error) {
-      // Testcontainers reads the mapped port immediately after Docker starts the container.
-      if (error.message !== 'No host port found for host IP') throw error
+      // Another test process can exit while Testcontainers connects to its shared cleanup service.
+      if (
+        !['No host port found for host IP', 'Failed to connect to Reaper'].includes(error.message)
+      )
+        throw error
       await remove(name)
       if (attempt === 3) throw error
       await delay(250 * attempt)

@@ -179,3 +179,9 @@ Worker 成功重放 5 份 Temporal 历史。源码包、构建产物及工作台
 2026-11-28，在冻结候选 `d217219e` 上，平台测试 8/8 和 Temporal 历史重放 5/5 通过。随后无 DSH、无模型凭据的独立协议验收在离线安装时报缺少 PostgreSQL 测试依赖的归档。工作目录位于 ext4，临时目录位于 tmpfs。实测 pnpm 从这两个目录启动会选择不同的包存储。验收入口现将原工作区已填充的存储位置明确传给临时安装。安装完成后还发现数据采集用例引用的 `compose-project.mjs` 缺失，现随清单复制。[离线入口](../../../../tests/community/run-node-offline.mjs)
 
 在 Ubuntu 和 macOS 分别从空的临时目录运行。两边均确认没有安装 DSH，使用验收入口清除模型凭据后的环境完成 5/5 项，用时分别为 18.7 秒和 31.7 秒。断点上传、采集结果唯一入库、配对后补回执、控制消息大小和后台写入核对均通过。
+
+## 测试数据库启动时清理服务失联
+
+2026-11-28，Ubuntu 在冻结提交 `d217219e` 的整轮第 208 项报告 `Failed to connect to Reaper`。堆栈停在 Testcontainers 连接既有清理服务的步骤，此时测试尚未验证团队技能。保留该次失败，在同一提交单独运行 `local-skill-adoption.test.mjs`，两项通过，用时 23.2 秒。
+
+测试数据库现在遇到这条启动错误时沿用端口映射失败的恢复方式。每次只清理本次命名的数据库容器，最多尝试三次。故障注入先在旧夹具复现了直接退出，再在新夹具核对清理顺序、连续三次失败和无关错误原样返回。夹具与真实团队技能用例联跑 4/4 通过，用时 43.1 秒。[启动夹具](../../../../tests/community/database-fixture.mjs) · [故障注入](../../../../tests/community/fixture-cleanup.test.mjs) · [实际采用](../../../../tests/community/local-skill-adoption.test.mjs)
