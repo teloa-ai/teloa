@@ -85,3 +85,7 @@
 把 `TELOA_TEST_EXTENSION_RELEASE` 指向该解压目录，运行 `node --test tests/community/extensions/isolated-host.test.mjs`。两个实际宿主独立启停和冷恢复、可信执行器撤权和回收、两次 Firefox 登录与平台管理操作共 3/3 通过，耗时 163 秒，零跳过。停用后，原入口的 GET 和 POST 均被拒绝，管理页仍能看见等待重启的宿主。CI 的扩展专项也从发行包准备镜像。默认安装接入扩展控制器仍在 7.3 跟踪。[真实宿主与管理页](../../../../tests/community/extensions/platform-supervisor.mjs)
 
 首次尝试曾给根包增加 pnpm 快捷命令。Docker 重建锁定依赖时 npm 连接被重置，测试未进入宿主操作。交付使用上面的 Node.js 入口，保留原有发行依赖配置。
+
+从签署提交 `e1c290d0` 重新打源码包并核对分发清单，2/2 通过。用解压目录的镜像重新运行整组，3/3 通过，耗时 268 秒。另在同一发行包上延长 Firefox 用例，保持原管理页打开，用原运行许可重启宿主。详情随即显示「未启用」「未运行」，之前保存的 GET 和 POST 仍返回 409。本人再次启用后，详情先显示「已启用 · 重启后生效」，入口保持关闭。再次重启、宿主报告运行后，入口恢复。macOS 专项 1/1 通过，用时 189 秒。[重启后的浏览器状态和原地址](../../../../tests/community/extensions/platform-supervisor.mjs)
+
+同日，把相同的准备入口和浏览器用例送入独立 Ubuntu 的联调工作树。通过当地 Docker 引擎重建镜像，原许可下的停用、两次宿主重启、重新启用及最终撤权在 Firefox 中 1/1 通过，用时 319 秒。

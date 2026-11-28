@@ -154,6 +154,35 @@ export async function exercisePlatformPermit(t, { imageId, archive, docker }) {
     held.release()
   }
   await state('已停用 · 重启后生效').waitFor()
+  // A real restart under the same grant must resolve the pending state seen by this open page.
+  await cold.close()
+  const restarted = await open(grant.receipt, true, false)
+  handles.push(restarted)
+  await observe(session, grant.receipt, restarted.observation, {
+    entry,
+    setEnabled: restarted.setEnabled,
+  })
+  await state('未启用').waitFor()
+  await state('未运行').waitFor()
+  assert.equal(await link.count(), 0)
+  assert.equal((await fixture.api('GET', use)).status, 409)
+  assert.equal((await fixture.api('POST', use, {})).status, 409)
+  assert.equal(uses, 2)
+
+  await page.getByRole('button', { name: '启用', exact: true }).click()
+  await state('已启用 · 重启后生效').waitFor()
+  await state('未运行').waitFor()
+  assert.equal(await link.count(), 0)
+  await restarted.close()
+  const enabled = await open(grant.receipt, true, false)
+  handles.push(enabled)
+  await observe(session, grant.receipt, enabled.observation, {
+    entry,
+    setEnabled: enabled.setEnabled,
+  })
+  await state('已启用').waitFor()
+  await state('运行中').waitFor()
+  await link.waitFor()
   await page.goto(fixture.base + '/#market?type=plugin', { waitUntil: 'domcontentloaded' })
   await page.getByRole('button', { name: '安装与维护', exact: true }).press('Enter')
   await page.getByRole('button', { name: /设备交接组.*运行中/ }).waitFor()
@@ -161,7 +190,8 @@ export async function exercisePlatformPermit(t, { imageId, archive, docker }) {
   await page.getByRole('button', { name: /设备交接组.*待核对/ }).waitFor()
   const newGrant = await fixture.json('POST', team.path, team.command('prepare', 2))
   const deadline = Date.now() + 30000
-  while ((await containers()).includes(cold.containerId) && Date.now() < deadline) await delay(200)
+  while ((await containers()).includes(enabled.containerId) && Date.now() < deadline)
+    await delay(200)
   assert.deepEqual(await containers(), [])
   assert.equal((await volumes()).length, 1)
   await assert.rejects(open(grant.receipt, true))
