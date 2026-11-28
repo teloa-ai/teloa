@@ -181,6 +181,7 @@
   "T03": [
     "team-directory/TeamHub.tsx",
     "business/BusinessPage.tsx",
+    "business/BusinessGroups.tsx",
     "business/TeamNameForm.tsx",
     "TeamDirectory.tsx"
   ],

@@ -22,6 +22,7 @@ import { teamApi, teamRequest, TeamRequestError } from './teams-client.ts'
 import { useI18n } from './i18n/provider.tsx'
 import { EmployeeRecordGrants } from './business/EmployeeRecordGrants.tsx'
 import { RequestStatus, useBusinessRead } from './business/read.tsx'
+import { businessLink } from './business/route.ts'
 import {
   mcpToolsPath,
   mcpLink,
@@ -298,7 +299,19 @@ export default function TeamDirectory({
       {team && currentTeam && data && (
         <>
           {!team.isExample && (
-            <a href={projectLink(null, team.id)}>{t('project.staffing.teamProjects')}</a>
+            <nav aria-label={t('teamDirectory.title')}>
+              <a href={projectLink(null, team.id)}>{t('project.staffing.teamProjects')}</a>
+              {' · '}
+              <a
+                href={businessLink(new URLSearchParams(), {
+                  team: team.id,
+                  section: 'groups',
+                  archived: team.archivedAt ? 'yes' : null,
+                })}
+              >
+                {t('project.groups')}
+              </a>
+            </nav>
           )}
           <dl className={teamCss.facts}>
             <dt>{c('默认执行环境', 'Default execution environment')}</dt>

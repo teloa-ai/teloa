@@ -152,6 +152,11 @@ export interface GroupSummary {
 export interface GroupDetail extends GroupSummary {
   members: GroupParticipant[]
 }
+export interface TeamGroupDirectory {
+  teamId: string
+  /** The owner participates in each group alongside its employee roster. */
+  groups: (GroupSummary & { memberCount: number; lastMessageAt: string | null })[]
+}
 export interface GroupAttachment {
   id: string
   documentId: string

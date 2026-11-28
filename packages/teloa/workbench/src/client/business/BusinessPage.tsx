@@ -22,6 +22,7 @@ const TeamAuthoring = lazy(() => import('../resource-drafts/TeamAuthoring.tsx'))
 const TeamPresentation = lazy(() => import('../presentation/TeamPresentation.tsx'))
 const TeamConfigurationHistory = lazy(() => import('./TeamConfigurationHistory.tsx'))
 const BusinessResponsibility = lazy(() => import('./BusinessResponsibility.tsx'))
+const BusinessGroups = lazy(() => import('./BusinessGroups.tsx'))
 const TeamNameDialog = lazy(() => import('./TeamNameForm.tsx'))
 
 export default function BusinessPage({
@@ -72,7 +73,7 @@ export default function BusinessPage({
   const displayRevision =
     revision + (team.data?.resources.reduce((n, r) => n + (r.settingsRevision ?? 0), 0) ?? 0)
   const kinds = new Set(team.data?.resources.map((row) => row.resource.kind))
-  const tabs = [
+  const businessTabs = [
     ...(kinds.has('record-type') ? [{ key: 'data', label: t('business.section.data') }] : []),
     ...(kinds.has('dashboard')
       ? [{ key: 'dashboards', label: t('business.section.dashboards') }]
@@ -81,13 +82,16 @@ export default function BusinessPage({
       ? [{ key: 'sources', label: t('business.source.title') }]
       : []),
   ]
+  const managesTeam = !!team.data && !team.data.isExample && !employee
+  const tabs = managesTeam
+    ? [...businessTabs, { key: 'groups', label: t('project.groups') }]
+    : businessTabs
   const requested =
     route.has('view') || route.has('record') ? 'data' : (route.get('section') ?? 'dashboards')
-  const canBuild = !employee && team.data && !team.data.isExample
   const section =
-    canBuild && requested === 'builder'
+    managesTeam && requested === 'builder'
       ? 'builder'
-      : (tabs.find((tab) => tab.key === requested)?.key ?? tabs[0]?.key)
+      : (tabs.find((tab) => tab.key === requested)?.key ?? businessTabs[0]?.key)
   const pinSection = !section
     ? 'overview'
     : section === 'data' || section === 'dashboards'
@@ -140,7 +144,7 @@ export default function BusinessPage({
                   target={{ team: team.data.id, section: pinSection, ...(board ? { board } : {}) }}
                 />
               )}
-              {canBuild && (
+              {managesTeam && (
                 <button
                   type="button"
                   aria-pressed={section === 'builder'}
@@ -423,6 +427,17 @@ export default function BusinessPage({
                     id={route.get('draft')}
                     revision={revision + listRevision}
                     origin={draftOrigin(route.get('origin'))}
+                  />
+                </Suspense>
+              ) : section === 'groups' && managesTeam ? (
+                <Suspense fallback={<RequestStatus />}>
+                  <BusinessGroups
+                    key={team.data.id}
+                    team={team.data.id}
+                    name={team.data.name}
+                    archived={!!team.data.archivedAt}
+                    scope={owner.workspace.id + ':' + owner.sessionId}
+                    revision={revision + listRevision}
                   />
                 </Suspense>
               ) : !section ? (

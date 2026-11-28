@@ -8,6 +8,7 @@ import {
   groupReaderQuery,
   groupTaskReference,
   type GroupSummary,
+  type TeamGroupDirectory,
 } from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { requireFormalTeam } from '../teams/index.ts'
@@ -51,16 +52,31 @@ export const groupsPlugin = {
       if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
       const team = url.searchParams.get('team')
       return ctx.database.transaction(async (client) => {
-        if (team !== null) await requireFormalTeam(client, owner, team)
+        const from =
+          ' FROM discussion_groups g LEFT JOIN dialogue_folder_entries filing ON filing.group_id=g.id WHERE g.workspace_id=$1 AND g.owner_id=$2'
+        const columns = groupColumns + ',filing.folder_id AS "folderId"'
+        if (team !== null) {
+          await requireFormalTeam(client, owner, team)
+          const { rows } = await client.query<TeamGroupDirectory['groups'][number]>(
+            'SELECT ' +
+              columns +
+              `,(SELECT 1 + count(*)::integer FROM discussion_members m
+                  JOIN team_employees e ON e.id=m.employee_id
+                  JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=g.workspace_id AND NOT t.is_example
+                  WHERE m.group_id=g.id AND m.active) AS "memberCount",
+                (SELECT msg.created_at FROM discussion_messages msg
+                  WHERE msg.group_id=g.id AND msg.position=g.last_position) AS "lastMessageAt"` +
+              from +
+              ' AND ' +
+              groupContainsTeam +
+              ' ORDER BY g.name,g.id',
+            [owner.workspace.id, owner.userId, team],
+          )
+          return { teamId: team, groups: rows } satisfies TeamGroupDirectory
+        }
         const { rows } = await client.query<GroupSummary>(
-          'SELECT ' +
-            groupColumns +
-            ',filing.folder_id AS "folderId" FROM discussion_groups g LEFT JOIN dialogue_folder_entries filing ON filing.group_id=g.id WHERE g.workspace_id=$1 AND g.owner_id=$2' +
-            (team === null ? '' : ' AND ' + groupContainsTeam) +
-            ' ORDER BY g.name,g.id',
-          team === null
-            ? [owner.workspace.id, owner.userId]
-            : [owner.workspace.id, owner.userId, team],
+          'SELECT ' + columns + from + ' ORDER BY g.name,g.id',
+          [owner.workspace.id, owner.userId],
         )
         return { groups: rows }
       })

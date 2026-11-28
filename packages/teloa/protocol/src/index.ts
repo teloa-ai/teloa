@@ -339,6 +339,7 @@ export {
   type GroupTaskReference,
   type GroupParticipant,
   type GroupSummary,
+  type TeamGroupDirectory,
   type GroupDetail,
   type GroupAttachment,
   type GroupMessage,
