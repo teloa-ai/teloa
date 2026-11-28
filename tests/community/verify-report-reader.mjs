@@ -19,8 +19,21 @@ export async function verifyReportReader({
   directory,
 }) {
   const read = panel.locator('[data-report-preview]')
+  const taskId = await panel.getAttribute('data-work-delivery')
+  const editionUrl = base + '/api/teams/' + team + '/assignments/' + taskId + '/delivery/versions/2'
+  await page.route(editionUrl, async (route) => {
+    const response = await route.fetch()
+    const edition = await response.json()
+    await route.fulfill({ response, json: { ...edition, taskId: parentTask } })
+  })
   await read.click()
   const dialog = page.getByRole('dialog', { name: '工作成果', exact: true })
+  const retry = dialog.getByRole('button', { name: '重试', exact: true })
+  await retry.waitFor()
+  assert.equal(await dialog.locator('[data-artifact-reader]').count(), 0)
+  assert.equal(await dialog.getByRole('link', { name: /下载/ }).count(), 0)
+  await page.unroute(editionUrl)
+  await retry.click()
   await dialog.locator('[data-artifact-version="2"]').waitFor()
   const secondReport = await dialog
     .locator('[data-artifact-reader]')

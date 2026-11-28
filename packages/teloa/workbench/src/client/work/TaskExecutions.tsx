@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import type {
-  BackgroundRecord,
-  ReportDetail,
-  TaskDirectoryRow,
-  TaskExecutionPage,
-  TaskExecutionRow,
+import {
+  readReportEdition,
+  type BackgroundRecord,
+  type ReportDetail,
+  type TaskDirectoryRow,
+  type TaskExecutionPage,
+  type TaskExecutionRow,
 } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useMousePress } from '../use-mouse-press.ts'
@@ -49,6 +50,7 @@ function ExecutionDetail({
   revision: number
 }) {
   const { t } = useI18n()
+  const [reportAttempt, retryReport] = useState(0)
   const report = useBusinessRead<ReportDetail>(
     run.reportId && run.reportVersion
       ? '/api/teams/' +
@@ -58,7 +60,12 @@ function ExecutionDetail({
           '/delivery/versions/' +
           run.reportVersion
       : null,
+    revision + reportAttempt,
   )
+  const savedReport =
+    run.reportVersion && run.reportId
+      ? readReportEdition(report.data, task.id, run.reportVersion, run.reportId)?.report
+      : undefined
   const [approvalAttempt, retryApproval] = useState(0)
   const operation = useBusinessRead<BackgroundRecord>(
     run.approvalId ? '/api/approvals/' + run.approvalId : null,
@@ -109,14 +116,14 @@ function ExecutionDetail({
         </section>
       )}
       {run.reportId &&
-        (report.data?.id === run.reportId ? (
+        (savedReport ? (
           <section>
             <h3>
-              {report.data.report.title} · v{report.data.version}
+              {savedReport.title} · v{run.reportVersion}
             </h3>
-            <p>{report.data.report.body}</p>
+            <p>{savedReport.body}</p>
             <ul>
-              {report.data.report.evidence.map((e) => (
+              {savedReport.evidence.map((e) => (
                 <li key={e.id}>
                   <a href={'/api/teams/' + task.teamId + '/evidence/' + e.id + '/content'}>
                     {e.id}
@@ -127,7 +134,15 @@ function ExecutionDetail({
             </ul>
           </section>
         ) : (
-          <RequestStatus error={report.error} />
+          <RequestStatus
+            error={
+              report.error ??
+              (report.data !== undefined || !run.reportVersion
+                ? t('task.directory.responseMismatch')
+                : undefined)
+            }
+            retry={() => retryReport((n) => n + 1)}
+          />
         ))}
       {run.approvalId &&
         (approval ? (

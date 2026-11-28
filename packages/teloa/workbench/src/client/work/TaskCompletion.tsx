@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { deliveryCommand, deliveryReceipt } from '@teloa/protocol'
+import { deliveryCommand, deliveryReceipt, readReportEdition } from '@teloa/protocol'
 import type {
   DeliveryCommand,
   ReportDetail,
@@ -78,7 +78,10 @@ export function TaskCompletion({
     revision,
     true,
   )
-  const work = history.data
+  const work =
+    history.data?.task?.taskId === taskId && history.data.task.teamId === team
+      ? history.data
+      : undefined
   const follow = useBusinessRead<WorkFollowUp>(
     notice
       ? null
@@ -91,7 +94,19 @@ export function TaskCompletion({
     shown && !notice ? path + '/versions/' + shown : null,
     revision,
   )
-  const detail = notice ? { data: notice.report, error: undefined } : selectedDetail
+  const raw = notice?.report ?? selectedDetail.data
+  const header = work?.versions.find((item) => item.version === shown)
+  const parsed = shown
+    ? readReportEdition(raw, taskId, shown, header?.id ?? notice?.report.id)
+    : undefined
+  const edition = header && parsed?.status !== header.status ? undefined : parsed
+  const detail = {
+    data: edition,
+    error:
+      selectedDetail.error ??
+      (raw !== undefined && !edition ? t('task.directory.responseMismatch') : undefined),
+  }
+  const retryRead = () => (notice ? notice.refresh() : setRevision((value) => value + 1))
   const [evidenceAttempt, retryEvidence] = useState(0)
   const candidates = useRecordEvidence(
     team,
@@ -144,7 +159,16 @@ export function TaskCompletion({
     write.clearError()
     setRevision((v) => v + 1)
   }
-  if (!work) return <RequestStatus error={history.error} />
+  if (!work)
+    return (
+      <RequestStatus
+        error={
+          history.error ??
+          (history.data !== undefined ? t('task.directory.responseMismatch') : undefined)
+        }
+        retry={() => setRevision((n) => n + 1)}
+      />
+    )
   if (through)
     return (
       <section className={css.block} data-work-delivery={taskId}>
@@ -158,7 +182,13 @@ export function TaskCompletion({
               <h4>
                 {detail.data.title} · v{detail.data.version}
               </h4>
-              <ReportPreviewButton team={team} task={taskId} version={detail.data.version} fixed />
+              <ReportPreviewButton
+                team={team}
+                task={taskId}
+                version={detail.data.version}
+                expectedId={detail.data.id}
+                fixed
+              />
               <p style={{ whiteSpace: 'pre-wrap' }}>{detail.data.report.body}</p>
               <ul>
                 {detail.data.files.map((ref) => (
@@ -172,7 +202,7 @@ export function TaskCompletion({
               </ul>
             </article>
           ) : (
-            <RequestStatus error={detail.error} />
+            <RequestStatus error={detail.error} retry={retryRead} />
           ))}
         {follow.data ? (
           <ReportFollowUp
@@ -199,6 +229,7 @@ export function TaskCompletion({
   const canReview =
     atHead &&
     latest &&
+    latest.id === detail.data?.id &&
     (!notice ||
       (!notice.resolved &&
         latest.id === notice.report.id &&
@@ -489,6 +520,7 @@ export function TaskCompletion({
             <ReportPreviewButton
               team={team}
               task={taskId}
+              expectedId={detail.data.id}
               version={detail.data.version}
               {...(canReview
                 ? { edit: () => requestAnimationFrame(() => reviewerNote.current?.focus()) }
@@ -535,7 +567,7 @@ export function TaskCompletion({
             ))}
           </article>
         ) : (
-          <RequestStatus error={detail.error} />
+          <RequestStatus error={detail.error} retry={retryRead} />
         ))}
       {canReview && (
         <form className={css.form} onSubmit={(e) => e.preventDefault()}>

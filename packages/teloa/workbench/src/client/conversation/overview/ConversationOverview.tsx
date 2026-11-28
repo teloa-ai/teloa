@@ -1,10 +1,11 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { ChevronRight, Sparkles } from 'lucide-react'
-import type {
-  ConversationFile,
-  ConversationOverviewReport,
-  ConversationOverviewTask,
-  ReportDetail,
+import {
+  readReportEdition,
+  type ConversationFile,
+  type ConversationOverviewReport,
+  type ConversationOverviewTask,
+  type ReportDetail,
 } from '@teloa/protocol'
 import { ArtifactPanel } from '../../artifacts/ArtifactPanel.tsx'
 import { ConversationFileDetail } from '../../artifacts/ConversationFiles.tsx'
@@ -159,9 +160,9 @@ export default function ConversationOverview({
         controller.signal,
       )
       if (controller.signal.aborted) return
-      if (report.id !== item.id || report.version !== item.version)
-        throw new Error('report_version_mismatch')
-      downloadLink(reportDownload(item.taskId, report))
+      const edition = readReportEdition(report, item.taskId, item.version, item.id)
+      if (!edition) throw new Error('report_version_mismatch')
+      downloadLink(reportDownload(item.taskId, edition))
     } catch {
       if (!controller.signal.aborted) setDownloadError(true)
     }

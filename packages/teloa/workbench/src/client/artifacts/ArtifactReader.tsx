@@ -9,7 +9,7 @@ import {
   Paperclip,
   Pencil,
 } from 'lucide-react'
-import type { ReportDetail, WorkDelivery } from '@teloa/protocol'
+import { readReportEdition, type ReportDetail, type WorkDelivery } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { RequestStatus, scopePath, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -79,19 +79,26 @@ export function ArtifactReader({
       'history' | 'details' | 'files' | 'advanced' | 'publication' | null
     >(null)
   const base = '/api/teams/' + team + '/assignments/' + task + '/delivery'
-  const history = useBusinessRead<WorkDelivery>(
+  const [attempt, retry] = useState(0)
+  const historyRead = useBusinessRead<WorkDelivery>(
     fixed ? null : scopePath(base, employee, { before: before === null ? null : String(before) }),
-    revision,
+    revision + attempt,
   )
+  const history =
+    historyRead.data?.task?.taskId === task && historyRead.data.task.teamId === team
+      ? historyRead.data
+      : undefined
   const detail = useBusinessRead<ReportDetail>(
     scopePath(base + '/versions/' + version, employee),
-    revision,
+    revision + attempt,
   )
-  const mismatch =
-    !!detail.data &&
-    (detail.data.version !== version || (!!expectedId && detail.data.id !== expectedId))
-  const output = mismatch ? undefined : detail.data
-  const latest = fixed ? initial : history.data?.latestVersion
+  const id =
+    version === initial && expectedId
+      ? expectedId
+      : history?.versions.find((row) => row.version === version)?.id
+  const output = readReportEdition(detail.data, task, version, id)
+  const mismatch = detail.data !== undefined && !output
+  const latest = fixed ? initial : history?.latestVersion
   const file = output?.files.find((f) => f.id === selection)
   const chooseVersion = (number: number) => {
     setVersion(number)
@@ -101,7 +108,10 @@ export function ArtifactReader({
   return (
     <ArtifactPanel count={fixed ? 1 : (latest ?? 0)} close={close}>
       {!output ? (
-        <RequestStatus error={mismatch ? t('library.sourceReadFailed') : detail.error} />
+        <RequestStatus
+          error={mismatch ? t('library.sourceReadFailed') : detail.error}
+          retry={() => retry((n) => n + 1)}
+        />
       ) : (
         <section
           className={css.reader}
@@ -242,9 +252,9 @@ export function ArtifactReader({
               )}
               {drawer === 'history' && (
                 <section className={panelCss.historyDrawer}>
-                  {history.data ? (
+                  {history ? (
                     <>
-                      {history.data.versions.map((v) => (
+                      {history.versions.map((v) => (
                         <button
                           type="button"
                           key={v.id}
@@ -254,8 +264,8 @@ export function ArtifactReader({
                           v{v.version} · {v.title}
                         </button>
                       ))}
-                      {history.data.nextBefore && (
-                        <button type="button" onClick={() => setBefore(history.data!.nextBefore)}>
+                      {history.nextBefore && (
+                        <button type="button" onClick={() => setBefore(history.nextBefore)}>
                           {t('business.records.more')}
                         </button>
                       )}
@@ -266,7 +276,15 @@ export function ArtifactReader({
                       )}
                     </>
                   ) : (
-                    <RequestStatus error={history.error} />
+                    <RequestStatus
+                      error={
+                        historyRead.error ??
+                        (historyRead.data !== undefined
+                          ? t('task.directory.responseMismatch')
+                          : undefined)
+                      }
+                      retry={() => retry((n) => n + 1)}
+                    />
                   )}
                 </section>
               )}

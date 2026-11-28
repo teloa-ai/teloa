@@ -186,7 +186,7 @@ export class ReportStore {
         [row.id],
       )
     ).rows
-    return { ...summary, report, files, decisions }
+    return { ...summary, taskId: task.taskId, report, files, decisions }
   }
   async verify(
     client: PoolClient,

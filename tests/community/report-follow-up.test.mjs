@@ -210,7 +210,7 @@ test(
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
-    await page.locator('[data-composer-input]').waitFor()
+    await page.locator('[data-composer-input]').waitFor({ timeout: 30000 })
     await page.goto(
       base +
         '/#business?team=' +

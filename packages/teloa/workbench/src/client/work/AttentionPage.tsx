@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowUpRight, CheckCheck, CheckSquare, MessageSquare } from 'lucide-react'
-import type {
-  AttentionEntry,
-  BackgroundRecord,
-  DeploymentSession,
-  ReportDetail,
+import {
+  readReportEdition,
+  type AttentionEntry,
+  type BackgroundRecord,
+  type DeploymentSession,
+  type ReportDetail,
 } from '@teloa/protocol'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { StatusPill } from '../StatusPill.tsx'
@@ -238,7 +239,10 @@ export default function AttentionPage({
     revision,
     true,
   )
-  const fixed = edition.data?.id === selected?.sourceId ? edition.data : undefined
+  const fixed =
+    selected?.taskId && selected.reportVersion
+      ? readReportEdition(edition.data, selected.taskId, selected.reportVersion, selected.sourceId)
+      : undefined
   const received = approval.data
   const operation =
     selected?.sourceKind === 'tool-approval' &&
@@ -467,7 +471,15 @@ export default function AttentionPage({
                     notice={{ report: fixed, revision, resolved: !!selected.resolvedAt, refresh }}
                   />
                 ) : (
-                  <RequestStatus error={edition.error} />
+                  <RequestStatus
+                    error={
+                      edition.error ??
+                      (edition.data !== undefined
+                        ? t('task.directory.responseMismatch')
+                        : undefined)
+                    }
+                    retry={refresh}
+                  />
                 ))}
               {link && (
                 <div className={card.actions}>

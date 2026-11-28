@@ -217,7 +217,40 @@ test(
     assert.deepEqual(await choices.locator('label').allTextContents(), ['合成证据'])
     await panel.getByRole('checkbox', { name: '合成证据' }).check()
     await panel.getByLabel('仍待核实的事项，每行一项').fill('Missing evidence A')
+    const reportUrl = base + path + '/versions/2'
+    const readMethods = []
+    let wrongField = 'taskId'
+    await page.route(reportUrl, async (route) => {
+      readMethods.push(route.request().method())
+      const response = await route.fetch()
+      const edition = await response.json()
+      await route.fulfill({
+        response,
+        json: {
+          ...edition,
+          [wrongField]: wrongField === 'status' ? 'accepted' : randomUUID(),
+          report: { ...edition.report, body: 'Mismatched report must stay hidden.' },
+        },
+      })
+    })
     await panel.getByRole('button', { name: '提交报告', exact: true }).click()
+    const retryReport = panel.getByRole('button', { name: '重试', exact: true })
+    await retryReport.or(panel.locator('[data-report-version="2"]')).first().waitFor()
+    for (const field of ['taskId', 'id', 'status']) {
+      if (field !== 'taskId') {
+        wrongField = field
+        await Promise.all([page.waitForResponse(reportUrl), retryReport.click()])
+        await retryReport.waitFor()
+      }
+      assert.equal(await panel.getByText('Mismatched report must stay hidden.').count(), 0)
+      assert.equal(await panel.getByRole('button', { name: '验收通过', exact: true }).count(), 0)
+    }
+    const unreviewed = await json('GET', path + '/versions/2')
+    assert.equal(unreviewed.taskId, task.taskId)
+    assert.equal(unreviewed.decisions.length, 0)
+    assert.deepEqual(readMethods, ['GET', 'GET', 'GET'])
+    await page.unroute(reportUrl)
+    await retryReport.click()
     await panel.locator('[data-report-version="2"]').waitFor()
     const review = panel
       .locator('form')

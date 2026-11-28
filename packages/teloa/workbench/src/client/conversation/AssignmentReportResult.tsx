@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react'
-import { z } from 'zod'
-import { reportStatus, workReport, type DialogueTaskCard } from '@teloa/protocol'
+import { useState } from 'react'
+import { readReportEdition, type DialogueTaskCard } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import css from './HomeWorkRequestsDock.module.css'
@@ -30,6 +29,7 @@ export function AssignmentReportResult({
             '/delivery/versions/' +
             edition.version
           }
+          taskId={card.id}
           edition={edition}
         />
       )}
@@ -37,21 +37,12 @@ export function AssignmentReportResult({
   )
 }
 
-function ReportBody({ path, edition }: { path: string; edition: Edition }) {
+function ReportBody({ path, taskId, edition }: { path: string; taskId: string; edition: Edition }) {
   const { t, number } = useI18n()
   const [attempt, setAttempt] = useState(0)
-  const schema = useMemo(
-    () =>
-      z.object({
-        id: z.literal(edition.id),
-        version: z.literal(edition.version),
-        status: reportStatus,
-        report: workReport,
-      }),
-    [edition.id, edition.version],
-  )
-  const { data, error } = useBusinessRead(path, attempt, false, schema)
-  if (error)
+  const read = useBusinessRead(path, attempt)
+  const data = readReportEdition(read.data, taskId, edition.version, edition.id)
+  if (read.error || (read.data !== undefined && !data))
     return (
       <p role="alert">
         {t('business.records.readError')}{' '}

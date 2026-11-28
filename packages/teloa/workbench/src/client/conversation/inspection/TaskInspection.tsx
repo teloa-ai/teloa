@@ -1,5 +1,4 @@
-import { businessEvidence, workReport } from '@teloa/protocol'
-import { z } from 'zod'
+import { readReportEdition } from '@teloa/protocol'
 import { ArtifactAssetDownload } from '../../artifacts/ArtifactAssetPreview.tsx'
 import { EvidenceList } from '../../artifacts/EvidenceList.tsx'
 import { RequestStatus, useBusinessRead } from '../../business/read.tsx'
@@ -8,13 +7,6 @@ import { TaskDetail } from '../../work/TaskDetail.tsx'
 import { directoryLink } from '../../work/directory-route.ts'
 import { SidebarRightTabBody } from './SidebarRightTabBody.tsx'
 import type { useTaskInspection } from './use-task-inspection.ts'
-
-const reportWithEvidence = z.object({
-  id: z.uuid(),
-  version: z.int().positive(),
-  report: workReport,
-  files: z.array(businessEvidence),
-})
 
 export default function TaskInspection({
   read,
@@ -36,10 +28,10 @@ export default function TaskInspection({
         '/delivery/versions/' +
         edition.version
       : null
-  const result = useBusinessRead(path, read.revision, false, reportWithEvidence)
+  const result = useBusinessRead(path, read.revision)
   const report =
-    edition && result.data?.id === edition.id && result.data.version === edition.version
-      ? result.data
+    task && edition
+      ? readReportEdition(result.data, task.id, edition.version, edition.id)
       : undefined
   const files =
     report?.files.filter((file) =>

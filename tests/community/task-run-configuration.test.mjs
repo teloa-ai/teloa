@@ -25,7 +25,7 @@ test(
           action: 'submit',
           report: {
             title: '核对记录',
-            body: '两个编号均已核对。',
+            body: '第 ' + issued.length + ' 轮的编号核对结果。',
             basis: input.source.basis,
             evidence: [],
             gaps: [],
@@ -98,7 +98,7 @@ test(
       reportId: initial.id,
       reason: '请补上两个编号',
     })
-    await awaitReport(2)
+    const revisedReport = await awaitReport(2)
     const two = (await f.json('GET', taskPath + '/executions')).items.find((r) => r.id !== one).id
     const second = await f.json('GET', url(two))
     assert.equal(second.title, nextTitle)
@@ -222,5 +222,43 @@ test(
     await runs.getByRole('button', { name: '重试', exact: true }).press('Enter')
     await toggle(one).waitFor()
     await toggle(two).waitFor()
+
+    // A historical run must keep its original report and allow read-only recovery in place.
+    const reportUrl = f.base + delivery + '/versions/1'
+    let reply = { ...revisedReport, id: initial.id }
+    const reportReads = []
+    await page.route(reportUrl, (route) => {
+      reportReads.push(route.request().method())
+      if (reply === undefined) return route.continue()
+      return reply === null ? route.fulfill({ status: 503 }) : route.fulfill({ json: reply })
+    })
+    await toggle(one).click()
+    const reportError = detail(one)
+      .getByRole('alert')
+      .filter({ hasText: '收到的记录与当前选择不一致' })
+    const retryReport = detail(one).getByRole('button', { name: '重试', exact: true })
+    const otherBody = detail(one).getByText(revisedReport.report.body, { exact: true })
+    await otherBody.or(reportError).waitFor()
+    assert.equal(
+      await otherBody.count(),
+      0,
+      'this execution never displays the other report edition',
+    )
+    await reportError.waitFor()
+    reply = revisedReport
+    await Promise.all([page.waitForResponse(reportUrl), retryReport.press('Enter')])
+    await reportError.waitFor()
+    reply = { ...initial, report: { ...initial.report, evidence: null } }
+    await Promise.all([page.waitForResponse(reportUrl), retryReport.press('Enter')])
+    await reportError.waitFor()
+    reply = null
+    await Promise.all([page.waitForResponse(reportUrl), retryReport.press('Enter')])
+    await detail(one).getByRole('alert').filter({ hasText: '503' }).waitFor()
+    reply = undefined
+    await retryReport.press('Enter')
+    await detail(one).getByText(initial.report.body, { exact: true }).waitFor()
+    assert.equal(await detail(one).getByText(revisedReport.report.body, { exact: true }).count(), 0)
+    assert.ok(reportReads.length >= 5 && reportReads.every((method) => method === 'GET'))
+    assert.equal(issued.length, 2)
   },
 )

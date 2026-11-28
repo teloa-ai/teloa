@@ -83,8 +83,12 @@ test(
     const left = await open(1280),
       right = await open(390)
     const navigation = { waitUntil: 'domcontentloaded' }
+    // Cold navigation loads the workbench before the report interaction under test.
+    const ready = (p) =>
+      p.locator('[data-task-directory-mode="attention"]').waitFor({ timeout: 30000 })
     const card = (p) => p.locator('[id="attention-card-' + item.id + '"]')
     await left.goto(f.base + '/#attention', navigation)
+    await ready(left)
     await left
       .locator('[data-attention-id="' + item.id + '"]')
       .getByRole('button')
@@ -92,8 +96,10 @@ test(
     const address = '#attention?item=' + item.id
     await left.waitForURL(f.base + '/' + address, navigation)
     await right.goto(f.base + '/' + address, navigation)
+    await ready(right)
     await card(right).getByRole('button', { name: '验收通过', exact: true }).waitFor()
     await right.reload(navigation)
+    await ready(right)
     for (const [p, size] of [
       [left, 'desktop'],
       [right, 'narrow'],
@@ -127,6 +133,7 @@ test(
     assert.equal((await f.json('GET', inbox)).pending, 0)
     const next = await command({ action: 'submit', expectedVersion: 1, report: report(2) })
     await left.reload(navigation)
+    await ready(left)
     const originalCard = card(left)
     await originalCard.locator('[data-report-version="1"]').waitFor()
     assert.equal(

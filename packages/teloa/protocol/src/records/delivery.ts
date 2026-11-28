@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { assignmentState, type AssignmentSummary } from './assignments.ts'
-import type { BusinessEvidence } from './workbench.ts'
+import { businessEvidence } from './workbench.ts'
 
 export const evidenceReference = z.strictObject({
   id: z.uuid(),
@@ -69,10 +69,11 @@ export const deliveryCommand = z.discriminatedUnion('action', [
   z.strictObject({ ...request, action: z.literal('withdraw-review'), ...selected }),
 ])
 export type DeliveryCommand = z.infer<typeof deliveryCommand>
-export type DeliveryActor = {
-  kind: 'owner' | 'employee' | 'assistant' | 'automatic' | 'direct'
-  id: string | null
-}
+const deliveryActor = z.object({
+  kind: z.enum(['owner', 'employee', 'assistant', 'automatic', 'direct']),
+  id: z.string().nullable(),
+})
+export type DeliveryActor = z.infer<typeof deliveryActor>
 export const deliveryReceipt = z.strictObject({
   taskId: z.uuid(),
   reportId: z.uuid().nullable(),
@@ -81,14 +82,15 @@ export const deliveryReceipt = z.strictObject({
 })
 export type DeliveryReceipt = z.infer<typeof deliveryReceipt>
 export const reportStatus = z.enum(['submitted', 'returned', 'accepted', 'superseded'])
-export interface ReportHeader {
-  id: string
-  version: number
-  title: string
-  status: z.infer<typeof reportStatus>
-  author: DeliveryActor
-  createdAt: string
-}
+const reportHeader = z.object({
+  id: z.uuid(),
+  version: z.int().positive(),
+  title: z.string(),
+  status: reportStatus,
+  author: deliveryActor,
+  createdAt: z.string(),
+})
+export type ReportHeader = z.infer<typeof reportHeader>
 export interface ProjectTaskReport extends Pick<
   ReportHeader,
   'id' | 'title' | 'status' | 'version'
@@ -97,17 +99,36 @@ export interface ProjectTaskReport extends Pick<
   teamId: string
   teamName: string
 }
-export interface ReportDecision {
-  decision: 'accept' | 'return' | 'refer' | 'withdraw-review' | 'end-follow-up'
-  actor: DeliveryActor
-  reason: string
-  createdAt: string
+const reportDecision = z.object({
+  decision: z.enum(['accept', 'return', 'refer', 'withdraw-review', 'end-follow-up']),
+  actor: deliveryActor,
+  reason: z.string(),
+  createdAt: z.string(),
+})
+export type ReportDecision = z.infer<typeof reportDecision>
+const reportDetail = reportHeader.extend({
+  taskId: z.uuid(),
+  report: workReport,
+  files: z.array(businessEvidence),
+  decisions: z.array(reportDecision),
+})
+export type ReportDetail = z.infer<typeof reportDetail>
+
+export function readReportEdition(
+  value: unknown,
+  taskId: string,
+  version: number,
+  reportId?: string | null,
+): ReportDetail | undefined {
+  const detail = reportDetail.safeParse(value).data
+  if (
+    detail?.taskId === taskId &&
+    detail.version === version &&
+    (!reportId || detail.id === reportId)
+  )
+    return detail
 }
-export interface ReportDetail extends ReportHeader {
-  report: WorkReport
-  files: BusinessEvidence[]
-  decisions: ReportDecision[]
-}
+
 export interface WorkDelivery {
   task: AssignmentSummary
   versions: ReportHeader[]
