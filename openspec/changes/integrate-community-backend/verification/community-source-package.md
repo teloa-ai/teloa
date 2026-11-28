@@ -8,6 +8,12 @@
 
 验收用例现在直接从解压目录加载发行配置。修复前该用例以 `ERR_MODULE_NOT_FOUND` 失败。补齐源码包和镜像的构建输入后，归档、发行组合比对和平台静态资源传输共 4 项通过，用时 20.6 秒。传输用例逐个解压工作台产物，与原始 JS、CSS 比对。[归档测试](../../../../scripts/tests/community-source-package.test.mjs) · [平台镜像](../../../../deploy/community/Platform.Dockerfile) · [传输测试](../../../../tests/community/workbench-assets.test.mjs)
 
+从签署提交 `5b259f0879b8ac72c8b5938b98c38b6a1081e4ce` 重新打包，0.1.0 归档的 SHA-256 为 `f9eb53ac1c7b5abb5864c318420a9d8d21abaf8068ca750075afa1077c3bbfb5`。在第一个解压目录执行 `pnpm install --offline --frozen-lockfile`，复用 1,152 个依赖，下载 0 个。包内 `pnpm build:community-native` 构建了全部九个组件。第二个解压目录用包内 Dockerfile 构建平台、Node 和 Worker 镜像，Compose 配置校验通过。
+
+本机工作台与平台镜像各有 299 份 gzip 文件，合计各 7,183,245 字节。逐个解压均与对应 JS 或 CSS 原件相同。将文件名排序后依次计算文件名、空字节与压缩内容的 SHA-256，两份结果均为 `acba2d76921b09bc9ca9602ba9a837de3540fafb25a7f5e13461d6b89dca999a`。镜像内的读取在断网只读容器中完成。
+
+将这三个镜像交给 `node tests/community/run-suite.mjs --installers --release-dir <解压目录>`。本机 `pnpm` 安装启动了宿主助手，重启后保留原数据库身份、Node 身份及团队配对。另一份空 Compose 安装从工作台完成宿主提示、配对、显式选择与解除配对。2/2 通过，用时 2 分 41 秒，零取消、零跳过。本次实测覆盖本机的两种正式入口。[本机启动](../../../../tests/community/native-installation.test.mjs) · [Compose 配对](../../../../tests/community/personal-node-compose.test.mjs)
+
 ## `e1d8f060` 的三种安装和 Ubuntu 重启
 
 2026-11-27，从签署提交 `e1d8f060fd97c2c33ad82c7344358de53e9fa1bf` 构建 0.1.0 源码包，SHA-256 为 `32c209ca725385225bb6f029cc4e997a00d25d9883dbe8f3173722cd70091dc5`。解压后核对清单中的九个包，离线安装冻结依赖，构建本机程序和三个应用镜像。安装组合使用 DSH 0.2.1-rc.2、平台与 Node 协议 11、PostgreSQL 16.15、业务库修订 133 和 Temporal Server 1.32.2。
