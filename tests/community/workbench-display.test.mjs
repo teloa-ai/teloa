@@ -74,6 +74,52 @@ test('display preferences belong to the deployment owner and reject lost updates
   assert.equal((await json('GET', '/api/settings/profile')).basics.language, null)
 })
 
+test('foreground checks let slow owner settings finish and still receive a later revision', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const browser = await firefox.launch()
+  f.closePeers(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', colorScheme: 'light' })
+  const login = await page.request.post(f.base + '/api/session/login', {
+    data: { password: 'synthetic owner' },
+  })
+  assert.ok(login.ok())
+  await openWorkbenchPage(page, f.base + '/#settings?section=general', 'signed-in')
+  const general = page.locator('[data-teloa-settings-page="general"]')
+  await general.getByRole('button', { name: '深色', exact: true }).waitFor()
+  const foreground = () =>
+    page.evaluate(() => globalThis.document.dispatchEvent(new Event('visibilitychange')))
+  const display = f.holdSuccessfulResponses('GET', path)
+  const profile = f.holdSuccessfulResponses('GET', '/api/settings/profile')
+  try {
+    await foreground()
+    await Promise.all([display.received, profile.received])
+    for (let i = 0; i < 2; i++) {
+      await Promise.all([
+        page.waitForResponse((r) => r.url() === f.base + '/workbench/attention/count' && r.ok()),
+        foreground(),
+      ])
+    }
+    assert.equal(display.count(), 1)
+    assert.equal(profile.count(), 1)
+  } finally {
+    display.release()
+    profile.release()
+  }
+  const current = await f.json('GET', path)
+  await f.json('PUT', path, {
+    requestId: randomUUID(),
+    expectedRevision: current.revision,
+    preferences: { ...current.preferences, theme: 'dark' },
+  })
+  await until(
+    () => page.locator('[data-guest-workbench]').getAttribute('data-theme'),
+    (value) => value === 'dark',
+    'saved owner theme after delayed foreground reads',
+  )
+})
+
 test(
   'Firefox keeps the original appearance, language, font and About controls usable across devices',
   { timeout: 140000 },

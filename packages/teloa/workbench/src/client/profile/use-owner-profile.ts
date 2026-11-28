@@ -13,8 +13,8 @@ export function useOwnerSetting<T extends { revision: number }>(
   path: string,
   kind: WorkbenchChange['kind'],
 ) {
-  const [tick, setTick] = useState(0),
-    refresh = useCallback(() => setTick((n) => n + 1), [])
+  const reload = useRef<() => void>()
+  const refresh = useCallback(() => reload.current?.(), [])
   const [last, setLast] = useState<{ session: string; data?: T; error?: string }>()
   const session = owner?.sessionId
   const currentSession = useRef(session)
@@ -32,26 +32,26 @@ export function useOwnerSetting<T extends { revision: number }>(
   )
   useEffect(() => {
     if (!owner) return
-    const feed = observeWorkbench(owner, {
-      snapshot: refresh,
-      refresh,
-      notice: (n) => {
-        if (n.type === 'reset' || (n.type === 'change' && n.change.kind === kind)) refresh()
-      },
-      clear: () => setLast(undefined),
-    })
-    feed.watch([])
-    return () => feed.close()
-  }, [owner, refresh, kind])
-  useEffect(() => {
-    if (!owner) return
-    const controller = new AbortController(),
-      session = owner.sessionId
-    void teamRequest<T>(path, 'GET', undefined, controller.signal).then(
-      (data) => {
+    const session = owner.sessionId
+    let active: AbortController | undefined
+    let checkAgain = false
+    function cancel() {
+      active?.abort()
+      active = undefined
+      checkAgain = false
+    }
+    async function read() {
+      if (active) {
+        // Share the pending read and check once more for changes since it began.
+        checkAgain = true
+        return
+      }
+      const controller = new AbortController()
+      active = controller
+      try {
+        const data = await teamRequest<T>(path, 'GET', undefined, controller.signal)
         if (!controller.signal.aborted) accept(data)
-      },
-      (error: Error) => {
+      } catch (error) {
         if (controller.signal.aborted) return
         const unavailable = !(error instanceof TeamRequestError) || error.status >= 500
         setLast((previous) => ({
@@ -62,12 +62,42 @@ export function useOwnerSetting<T extends { revision: number }>(
           previous.data
             ? { data: previous.data }
             : {}),
-          error: error.message,
+          error: (error as Error).message,
         }))
+      } finally {
+        if (active === controller) {
+          active = undefined
+          if (checkAgain) {
+            checkAgain = false
+            void read()
+          }
+        }
+      }
+    }
+    function invalidate() {
+      cancel()
+      void read()
+    }
+    reload.current = invalidate
+    const feed = observeWorkbench(owner, {
+      snapshot: read,
+      refresh: read,
+      notice: (n) => {
+        if (n.type === 'reset' || (n.type === 'change' && n.change.kind === kind)) invalidate()
       },
-    )
-    return () => controller.abort()
-  }, [owner, tick, path, accept, kind])
+      clear: () => {
+        cancel()
+        setLast(undefined)
+      },
+    })
+    feed.watch([])
+    void read()
+    return () => {
+      reload.current = undefined
+      cancel()
+      feed.close()
+    }
+  }, [owner, path, accept, kind])
   const result = owner && last?.session === owner.sessionId ? last : undefined
   return { data: result?.data, error: result?.error, refresh, accept }
 }
