@@ -2,7 +2,7 @@
 
 工程骨架、首个安全运营闭环和正式社区版各有验收范围。[整体计划](../../../../docs/architecture/foundation/a7-refactor-plan/index.md)
 
-九项决定的联合回归与同版安装见[工作台与发行复验](community-suite-workbench.md)。原工作台全部 66 处注册的当前去向见[前端来源清册](../../migrate-workbench-interface/evidence/source-inventory.md#按页查实际验收)。
+九项决定的联合回归与同版安装见[工作台与发行复验](community-suite-workbench.md)。近期候选的整轮结果和手机录音复验见[发行候选的工作台回归](release-browser-regression.md)。原工作台全部 66 处注册的当前去向见[前端来源清册](../../migrate-workbench-interface/evidence/source-inventory.md#按页查实际验收)。
 
 ## R06 协作与工具代批
 
