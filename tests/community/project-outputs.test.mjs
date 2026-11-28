@@ -111,7 +111,28 @@ test(
     await metrics.getByText('已完成 0 / 2 项', { exact: true }).waitFor()
     assert.equal(await metric('需要你').innerText(), String(sourceDetail.progress.attention))
     const link = (name) => outputs.getByRole('link', { name, exact: true })
-    await link('交付安排').press('Enter')
+    const originalLink = link('交付安排')
+    await originalLink.focus()
+    const refreshStarted = Promise.withResolvers()
+    const releaseRefresh = Promise.withResolvers()
+    const reportsUrl = base + root(origin)
+    await page.route(reportsUrl, async (route) => {
+      refreshStarted.resolve()
+      await releaseRefresh.promise
+      await route.continue()
+    })
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await refreshStarted.promise
+      assert.equal(
+        await page.evaluate(() => globalThis.document.activeElement.dataset.projectItem),
+        second.reportId,
+      )
+      await page.keyboard.press('Enter')
+    } finally {
+      releaseRefresh.resolve()
+      await page.unrouteAll({ behavior: 'wait' })
+    }
     await page
       .locator('[data-report-version="2"]')
       .getByText('来源项目已修订的安排。', { exact: true })
@@ -185,6 +206,18 @@ test(
     await moreCopies.click()
     await outputs.getByText(/已撤回/).waitFor()
     assert.equal(await count.innerText(), '52')
+
+    const reportList = base + root(recipient)
+    await page.route(reportList, (route) =>
+      route.fulfill({ status: 403, json: { error: 'project_reports_unavailable' } }),
+    )
+    await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+    await outputs.getByRole('alert').filter({ hasText: 'project_reports_unavailable' }).waitFor()
+    assert.equal(await link('接收方确认').count(), 0)
+    assert.equal(await count.count(), 0)
+    await page.unroute(reportList)
+    await outputs.getByRole('button', { name: '重试' }).click()
+    await link('接收方确认').waitFor()
 
     const unused = await project('没有任务的项目')
     await page.goto(base + '/#projects?project=' + unused.id)

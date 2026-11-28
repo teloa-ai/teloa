@@ -58,10 +58,10 @@ export function ProjectOutputs({
     revision,
     { preserveVisibleRange: true, cursorParameter: 'before' },
   )
-  const tasks = reports.fresh ? reports.page : undefined
-  const published = copies.fresh ? copies.page : undefined
+  const tasks = reports.error ? undefined : reports.page
+  const published = copies.error ? undefined : copies.page
   const count =
-    counts && tasks && published
+    counts && reports.fresh && copies.fresh && tasks && published
       ? counts.reports + counts.availableCopies + counts.withdrawnCopies
       : undefined
   return (
@@ -70,7 +70,7 @@ export function ProjectOutputs({
         <h3>{t('project.artifacts')}</h3>
         {count !== undefined && <span>{number(count)}</span>}
       </header>
-      {(!tasks || reports.error) && <RequestStatus error={reports.error} retry={refresh} />}
+      {!tasks && <RequestStatus error={reports.error} retry={refresh} />}
       {!!tasks?.items.length && (
         <ul>
           {tasks.items.map((row) => (
@@ -98,11 +98,15 @@ export function ProjectOutputs({
         </ul>
       )}
       {tasks?.next && (
-        <button type="button" disabled={reports.loadingMore} onClick={() => void reports.more()}>
+        <button
+          type="button"
+          disabled={!reports.fresh || reports.loadingMore}
+          onClick={() => void reports.more()}
+        >
           {t('project.overview.loadMore')}
         </button>
       )}
-      {(!published || copies.error) && <RequestStatus error={copies.error} retry={refresh} />}
+      {!published && <RequestStatus error={copies.error} retry={refresh} />}
       {!!published?.items.length && (
         <ul aria-label={t('library.publications')}>
           {published.items.map((row) => (
@@ -129,7 +133,11 @@ export function ProjectOutputs({
         </ul>
       )}
       {published?.next && (
-        <button type="button" disabled={copies.loadingMore} onClick={() => void copies.more()}>
+        <button
+          type="button"
+          disabled={!copies.fresh || copies.loadingMore}
+          onClick={() => void copies.more()}
+        >
           {t('artifact.publication.more')}
         </button>
       )}
