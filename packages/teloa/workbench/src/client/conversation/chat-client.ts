@@ -581,6 +581,9 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
             return
           }
         }
+        // A bookmarked conversation can load while the platform resolves the private assistant.
+        const requested = conversationIdFromHash()
+        if (requested && !atHome.current) select(requested, false)
         const primary = await api<{ id: string }>('/conversations/assistant', {})
         if (!current()) return
         primaryId.current = primary.id

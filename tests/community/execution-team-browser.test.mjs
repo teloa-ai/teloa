@@ -87,8 +87,9 @@ test(
     )
     const editor = page.locator('[data-composer-input]')
     const historyPath = root + '/messages?after=0'
+    const privateAssistant = f.holdSuccessfulResponses('POST', '/conversations/assistant')
     const held = f.holdSuccessfulResponses('GET', historyPath)
-    const initial = page.waitForResponse(f.base + historyPath, { timeout: 30000 })
+    let initial
     try {
       const [context] = await Promise.all([
         page.waitForResponse(f.base + root + '/context', { timeout: 30000 }),
@@ -102,7 +103,9 @@ test(
       await editor.waitFor({ state: 'attached' })
       assert.equal(await editor.isVisible(), false)
       assert.equal(requests, 0)
+      initial = page.waitForResponse(f.base + historyPath, { timeout: 30000 })
     } finally {
+      privateAssistant.release()
       held.release()
     }
     const received = await initial
