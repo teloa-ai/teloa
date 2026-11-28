@@ -34,6 +34,8 @@
 
 在开发检出以分支起点 `0a13f393` 为基线运行 `pnpm check:quality --base 0a13f393`，选中 3,146 个变更文件，退出码 0。源码、宿主注册、构建输出、分片、源码包、版本比对及文档路径的七份测试共 10/10 通过。打包同一提交所得压缩包的 SHA-256 为 `b6286455501824f620b752dbf2cb3dcffeb007f7d35a4b572bbc9f50f659e279`。解压后离线冻结安装，编译本机程序并构建平台、Node、Worker 和执行器四个镜像。包内编译的网页入口与开发检出逐字节相同。
 
+在该独立检出串行复验手动终端和真实 Firefox 终端，5/5 通过，用时 66 秒。六个标签页共用一条事件流，慢终端等待接收窗口时，另一页仍可批准工作。另将助手交办控制、员工对话资料来源及招募放在一起复跑，6/6 通过，用时 94 秒。这两组可定位先前超时的操作，完整社区回归另行计数。[终端与六标签页](../../../../tests/community/interactive-terminal-browser.test.mjs) · [助手交办](../../../../tests/community/conversation-work-controls.test.mjs) · [原对话的资料](../../../../tests/community/dialogue-material-sources.test.mjs) · [招募](../../../../tests/community/employee-hiring.test.mjs)
+
 2026-11-26，本机从深度为 1 的 `619374d3` 检出执行相同的 Git 筛选，实际只有 9 个新包。`pnpm install --offline --frozen-lockfile` 复用 1,271 项依赖，`pnpm build:community-native` 成功。在该目录打出的源码包 SHA-256 为 `82833f26cd8cbb23e4e5032d559814496ea75641a8b5edba6f0ebe02f05ae2b3`。打包、构建输出、测试分片和版本比对四份测试合计 5/5 通过。工作流的 14 个任务组合及 28 段 Shell 通过本机结构与语法检查。托管 runner 的回执仍由 R09.4 验收。[分片测试](../../../../scripts/tests/community-suite.test.mjs) · [源码包测试](../../../../scripts/tests/community-source-package.test.mjs)
 
 ### 仓库测试入口与两个 SDK
