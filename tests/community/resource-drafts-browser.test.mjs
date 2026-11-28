@@ -378,5 +378,71 @@ test(
       (await team()).employees.map((e) => e.name),
       ['盘点值班员'],
     )
+
+    await peer.stop()
+    await connected
+    const reader = await browser.newPage({
+      locale: 'zh-CN',
+      viewport: { width: 1360, height: 900 },
+    })
+    assert.ok(
+      (
+        await reader.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    await reader.goto(f.base + '/#conversation=' + main.id, { waitUntil: 'commit' })
+    const card = reader.locator('[data-object-id="' + extractedId + '"]')
+    const openCard = card.getByRole('button')
+    await openCard.waitFor()
+    assert.match(await card.innerText(), /设备团队[\s\S]*v1/)
+    if (process.env.TELOA_UI_EVIDENCE)
+      await card.screenshot({
+        path: join(process.env.TELOA_UI_EVIDENCE, 'current-reply-draft-card-desktop.png'),
+      })
+    const pinnedEdition = f.base + '/api/resource-drafts/' + extractedId + '/editions/1'
+    let reads = 0
+    await reader.route(pinnedEdition, async (route) => {
+      assert.equal(route.request().method(), 'GET')
+      const response = await route.fetch()
+      assert.ok(response.ok())
+      const value = await response.json()
+      reads++
+      if (reads === 1) return route.fulfill({ json: { ...value, draftId: randomUUID() } })
+      if (reads === 2) return route.fulfill({ json: { ...value, document: '无关草稿片段' } })
+      return route.fulfill({ response })
+    })
+    await openCard.press('Enter')
+    const drawer = reader.getByRole('dialog')
+    for (let n = 1; n <= 2; n++) {
+      await drawer.getByRole('alert').filter({ hasText: '与这段回复保存的版本不一致' }).waitFor()
+      assert.equal(await drawer.locator('pre, a').count(), 0)
+      assert.equal(reads, n)
+      await drawer.getByRole('button', { name: '重试' }).press('Enter')
+    }
+    const editionText = drawer.locator('[data-saved-draft-edition="1"] pre')
+    await editionText.waitFor()
+    assert.equal(await editionText.textContent(), doc)
+    assert.doesNotMatch(await drawer.innerText(), /私人附言|备选定义|无关草稿片段/)
+    await reader.keyboard.press('Escape')
+    await drawer.waitFor({ state: 'hidden' })
+    await reader.setViewportSize({ width: 390, height: 844 })
+    await reader.waitForFunction(() => globalThis.innerWidth === 390)
+    const bounds = await card.boundingBox()
+    assert.ok(bounds.width > 0 && bounds.x >= 0 && bounds.x + bounds.width <= 391)
+    if (process.env.TELOA_UI_EVIDENCE)
+      await card.screenshot({
+        path: join(process.env.TELOA_UI_EVIDENCE, 'current-reply-draft-card-narrow.png'),
+      })
+    await openCard.press('Enter')
+    await editionText.waitFor()
+    await drawer.getByRole('link', { name: '打开当前草稿' }).press('Enter')
+    await reader.getByText(/v2 · 放弃草案/).waitFor()
+    assert.equal(
+      new URLSearchParams(new URL(reader.url()).hash.split('?')[1]).get('draft'),
+      extractedId,
+    )
+    assert.equal((await f.json('GET', '/api/teams')).teams.length, 2)
   },
 )

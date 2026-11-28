@@ -34,6 +34,7 @@ import { ReplyWorkingFiles, type WorkingFileLocation } from '../artifacts/ReplyW
 import { ExecutionTeamEntry } from './agent-team/ExecutionTeamEntry.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
 import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
+import { SavedReplyDraftCard, useReplyDraftCards } from '../resource-drafts/ReplyDraftCards.tsx'
 import { HomeComposerContext } from './HomeComposerContext.tsx'
 import { Button } from './primitives/Button.tsx'
 import {
@@ -158,6 +159,12 @@ export function ConversationPane({
     chat.workRevision,
   )
   const assistantConversation = chat.place.data?.fixed === false
+  const draftCards = useReplyDraftCards(
+    !home && assistantConversation ? chat.id : undefined,
+    chat.messages,
+    chat.owner.sessionId,
+    chat.workRevision,
+  )
   const toolCalls = useConversationTools(
     home ? undefined : chat.id,
     chat.messages,
@@ -490,6 +497,16 @@ export function ConversationPane({
                                 files={replyFiles.byMessage.get(item.id)!}
                               />
                             )}
+                            {item.role === 'assistant' &&
+                              draftCards.byMessage
+                                ?.get(item.id)
+                                ?.map((card) => (
+                                  <SavedReplyDraftCard
+                                    key={card.id + ':' + card.revision}
+                                    card={card}
+                                    message={item}
+                                  />
+                                ))}
                             {planCards.byMessage.get(item.id)?.map((plan) => (
                               <ConversationPlanCard
                                 key={plan.id}
@@ -543,6 +560,14 @@ export function ConversationPane({
                           conversation={chat.id}
                           revision={chat.fileRevision + chat.messages.length}
                         />
+                      )}
+                      {draftCards.failed && (
+                        <p role="alert">
+                          {t('resourceDraft.reviewedVersion')} · {t('business.records.readError')}{' '}
+                          <button type="button" onClick={draftCards.retry}>
+                            {t('common.retry')}
+                          </button>
+                        </p>
                       )}
                       {planCards.failed && (
                         <p role="alert" data-plan-cards-error>

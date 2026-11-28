@@ -55,6 +55,10 @@
 
 基准 `61192a3b` 的 `knowledge-tools.ts` 还支持本人在普通对话中另外发出保存指令。原工具按本轮指令和所选消息取得稳定请求号。新版已确认手动保存，以及团队另行采用资料。已于 2026-11-27 请项目负责人决定，在私人助手里明确说出原消息、标题和本人资料目录时，是否即算保存确认，还是由助手先填好保存卡再点确认。建议沿用明确指令即保存的交互，来源或目的地不清时再问。该选择只涉及通过助手执行写入。[原注册与现状](../../../docs/architecture/entrypoints/workbench-migration/host-registrations/work-cards.md)
 
+### 从私人助手的回复找回团队包草稿
+
+2026-11-27，按已确认的 C03、W09 迁移本人保存后查看原对象的交互。查询 `GET /conversations/{id}/draft-cards` 从草稿版次读取来源消息和选段，按本人的登录、对话及消息范围返回摘要；按需读取版本使用原有的草稿历史接口。原工具行须有单独的调用回执。具体行为见[工作台规范](specs/workbench-page-parity/spec.md#scenario-从助手回复找回已保存的团队包草稿)，界面、分页和离线结果见[草稿卡验收](evidence/reply-draft-cards.md)。
+
 ### 私人助手的默认预设
 
 2026-11-25，按 [S03](../../../docs/architecture/entrypoints/workbench-migration/settings.md#s03) 迁入原设置卡片。AI 在已确认的私人助手范围内采用以下实现。平台在创建私人对话时写入本人保存的默认值。读取配置时，平台将请求交给该私人环境已配对的 Node，Node 只返回安装包发布的声明。用户目录、会话运行时的覆盖配置和密钥均不进入该响应。默认修改及草稿的真实回执见[设置入口验收](evidence/preset-settings.md#正式设置入口)。

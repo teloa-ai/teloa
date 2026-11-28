@@ -23,6 +23,7 @@ import {
   readDraftRequest,
 } from './store.ts'
 import { askDraft, questionList, readAnswer } from './questions.ts'
+import { registerReplyDraftCards } from './message-cards.ts'
 
 function revisionNumber(value: string | null) {
   if (value === null) return 2147483647
@@ -43,6 +44,7 @@ export const resourceDraftsPlugin = {
     nodes: { required: false },
   },
   apply(ctx: Context) {
+    registerReplyDraftCards(ctx)
     const root = '/api/resource-drafts',
       item = root + '/:id'
     const ownerOf = async (request: IncomingMessage, url: URL) => {

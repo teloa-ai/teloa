@@ -220,6 +220,84 @@ test(
     const after = await json('GET', '/api/teams/' + one.teamId)
     assert.equal(after.resources.length, team.resources.length + 1)
     assert.equal((await json('GET', path + '?team=' + one.teamId)).items.length, 3)
+
+    // Only explicit saves leave a card; manual revisions and later adoption keep their own history.
+    const cardPath =
+      '/conversations/' +
+      conversation.id +
+      '/draft-cards?from=' +
+      assistant.cursor +
+      '&through=' +
+      assistant.cursor
+    const saved = { id: first.id, title: create.title, revision: 1, targetTeamId: null, source }
+    assert.deepEqual(await json('GET', cardPath), {
+      conversationId: conversation.id,
+      items: [saved],
+      next: null,
+    })
+    assert.equal((await api('GET', cardPath, undefined, '')).status, 401)
+    assert.equal((await api('GET', cardPath + '&asEmployee=' + randomUUID())).status, 403)
+    assert.equal((await target.api('GET', cardPath)).status, 404)
+    assert.equal((await api('GET', cardPath + '&after=wrong')).status, 400)
+    const sameName = await json('POST', path, { ...create, requestId: randomUUID() })
+    await json('PUT', path + '/' + sameName.id, {
+      requestId: randomUUID(),
+      expectedRevision: 1,
+      title: create.title,
+      source,
+    })
+    assert.deepEqual(
+      (await json('GET', cardPath)).items.map((r) => [r.id, r.revision]).sort(),
+      [
+        [first.id, 1],
+        [sameName.id, 2],
+      ].sort(),
+    )
+    const ids = new Set([first.id, sameName.id])
+    while (ids.size < 65)
+      ids.add((await json('POST', path, { ...create, requestId: randomUUID() })).id)
+    const pageOne = await json('GET', cardPath)
+    assert.equal(pageOne.items.length, 64)
+    const pageTwo = await json('GET', cardPath + '&after=' + pageOne.next)
+    assert.equal(pageTwo.next, null)
+    assert.equal(pageTwo.items.length, 1)
+    assert.deepEqual(new Set([...pageOne.items, ...pageTwo.items].map((r) => r.id)), ids)
+
+    const nextRun = await json('POST', '/conversations/' + conversation.id + '/messages', {
+      requestId: randomUUID(),
+      text: '再核对一次同一份定义',
+    })
+    const nextReply = (
+      await until(
+        () => json('GET', '/conversations/' + conversation.id + '/messages'),
+        (v) => v.messages.some((m) => m.id === nextRun.replyMessageId),
+        'second confirmed reply',
+      )
+    ).messages.find((m) => m.id === nextRun.replyMessageId)
+    const nextCards =
+      '/conversations/' +
+      conversation.id +
+      '/draft-cards?from=' +
+      nextReply.cursor +
+      '&through=' +
+      nextReply.cursor
+    assert.equal((await json('GET', nextCards)).items.length, 0)
+    await json('PUT', path + '/' + sameName.id, {
+      requestId: randomUUID(),
+      expectedRevision: 2,
+      title: create.title,
+      source: { ...source, messageId: nextReply.id },
+    })
+    const [nextCard] = (await json('GET', nextCards)).items
+    assert.equal(nextCard.id, sameName.id)
+    assert.equal(nextCard.revision, 3)
+    const range = (await json('GET', cardPath)).items
+    const originalCard =
+      range.find((r) => r.id === sameName.id) ??
+      (await json('GET', cardPath + '&after=' + pageOne.next)).items.find(
+        (r) => r.id === sameName.id,
+      )
+    assert.equal(originalCard.revision, 2)
   },
 )
 

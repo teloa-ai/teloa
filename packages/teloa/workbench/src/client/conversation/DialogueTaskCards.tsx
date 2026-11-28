@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { ChevronRight, Sparkles } from 'lucide-react'
 import {
   parseTaskCardCursor,
   type DialogueTaskCard,
@@ -12,7 +11,7 @@ import { taskStateLabel } from '../work/TaskList.tsx'
 import { QuotaWaitNotice } from '../work/QuotaWaitNotice.tsx'
 import { useConversationPages } from './use-conversation-pages.ts'
 import { AssignmentReportResult } from './AssignmentReportResult.tsx'
-import css from './ConversationObjectCard.module.css'
+import { ConversationObjectCard } from './ConversationObjectCard.tsx'
 
 function advances(next: string, after: string | null) {
   return !!parseTaskCardCursor(next) && (!after || next > after)
@@ -56,30 +55,18 @@ export function useDialogueTaskCards(
 export function DialogueTaskCardView({ card }: { card: DialogueTaskCard }) {
   const { t } = useI18n()
   return (
-    <section
-      className={css.card}
-      aria-label={t('navigation.tasks') + ' · ' + card.title}
-      data-object-id={card.id}
+    <ConversationObjectCard
+      id={card.id}
+      label={t('navigation.tasks') + ' · ' + card.title}
+      title={card.title}
+      subtitle={card.goal ?? card.teamName}
+      state={taskStateLabel(card.state, t)}
+      open={() => {
+        location.hash = directoryLink('tasks', { team: card.teamId, item: card.id })
+      }}
     >
-      <button
-        type="button"
-        className={css.row}
-        onClick={() => {
-          location.hash = directoryLink('tasks', { team: card.teamId, item: card.id })
-        }}
-      >
-        <span className={css.icon}>
-          <Sparkles size={16} aria-hidden />
-        </span>
-        <span className={css.text}>
-          <strong>{card.title}</strong>
-          <small>{card.goal ?? card.teamName}</small>
-        </span>
-        <span className={css.state}>{taskStateLabel(card.state, t)}</span>
-        <ChevronRight size={14} aria-hidden />
-      </button>
       {card.quotaWait && <QuotaWaitNotice {...card.quotaWait} />}
       {card.latestReport && <AssignmentReportResult card={card} edition={card.latestReport} />}
-    </section>
+    </ConversationObjectCard>
   )
 }

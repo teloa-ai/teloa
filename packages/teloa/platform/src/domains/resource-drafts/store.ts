@@ -186,7 +186,7 @@ export async function history(
   if (specific !== undefined) {
     const row = (
       await c.query(
-        `SELECT revision,title,source,document,created_at AS "createdAt" FROM team_resource_draft_editions WHERE draft_id=$1 AND revision=$2`,
+        `SELECT draft_id AS "draftId",revision,title,source,document,created_at AS "createdAt" FROM team_resource_draft_editions WHERE draft_id=$1 AND revision=$2`,
         [id, specific],
       )
     ).rows[0]

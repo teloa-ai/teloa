@@ -88,7 +88,8 @@ export interface DialogueTaskCardPage {
   next: string | null
 }
 const cardPosition = z.tuple([z.uuid(), z.uuid()])
-export function parseTaskCardCursor(cursor: string) {
+export function parseDialogueCardCursor(cursor: string) {
   const position = cardPosition.safeParse(cursor.split('.'))
   return position.success ? position.data : null
 }
+export { parseDialogueCardCursor as parseTaskCardCursor }
