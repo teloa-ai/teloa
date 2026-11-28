@@ -858,6 +858,7 @@ function GuestWorkbench({
                 owner={account.principal}
                 selected={groupRoute.id}
                 message={groupRoute.message}
+                panel={groupRoute.panel}
                 onSessionRefresh={refreshIdentity}
               />
             </Suspense>

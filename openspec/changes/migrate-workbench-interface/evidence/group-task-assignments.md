@@ -20,3 +20,16 @@ node --test --test-concurrency=1 tests/community/group-message-tasks.test.mjs te
 - 员工视图、另一群的消息、入群前不可见的消息、已暂停员工、过期群设置及已归档团队均经过服务端检查。归档、退群后重试已提交的原交办仍返回原任务。41 项同源任务可以翻页，另一条消息无法使用该页的游标。
 
 「引用到任务」继续用于已有工作。群消息中的外部业务对象和自动路由，另按各自迁移项验收。[回归用例](../../../../tests/community/group-message-tasks.test.mjs) · [平台接口](../../../../packages/teloa/platform/src/domains/groups/message-tasks.ts)
+
+## 在原群的工作概览核对任务
+
+2026-11-27，将基准 `61192a3b` 的 `SavedGroupOverview` 页签及 `GroupLinkedWork` 任务行接到本人任务目录。目录按群编号读取 `discussion_task_sources` 中已交办的任务。读到其他群的任务时，页面提示重读；当前列表用自己的游标翻页。点任务后的「来源消息」打开交办时选中的群和消息。[迁入组件](../../../../packages/teloa/workbench/src/client/groups/GroupWorkOverview.tsx) · [任务目录](../../../../packages/teloa/platform/src/domains/work-directory/index.ts)
+
+| Firefox 视口 | 基准组件及合成任务                                                | 登录后的工作台                                                   |
+| ------------ | ----------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 1366 × 900   | [原桌面](skeleton-screens/original-group-linked-work-desktop.png) | [新桌面](skeleton-screens/current-group-linked-work-desktop.png) |
+| 390 × 844    | [原窄屏](skeleton-screens/original-group-linked-work-narrow.png)  | [新窄屏](skeleton-screens/current-group-linked-work-narrow.png)  |
+
+实测两个同名群由同一员工参加。两个视口均能从本人视图按 Enter 打开该群派出的任务，后退、刷新后回到同一概览，也能从任务详情定位原消息。员工预览不读取本人任务目录。接口实测同群的第 41 项仍可查到，其他群无法使用上一群的游标。显式关联已有工作及从项目侧添加关联仍列在 C07 的后续范围。[接口及浏览器测试](../../../../tests/community/group-message-tasks.test.mjs) · [项目关联待决范围](../design.md#项目与协作群的显式关联)
+
+含群消息交办、员工视图、团队群目录和任务目录的四份测试以 `node --test --test-concurrency=1` 串行运行。首次 6/7 通过，任务目录在重新加载后等待「继续任务」超时。重跑为 7/7；接回员工档案及原页签后再跑同组，7/7 通过，耗时 161.6 秒。两种视口均按员工编号进入其团队档案，再返回「参与员工」页签。工作台类型检查和社区版生产构建通过。

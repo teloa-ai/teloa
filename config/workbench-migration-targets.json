@@ -143,6 +143,7 @@
     "groups/GroupEmojiPicker.tsx",
     "groups/GroupReactionBar.tsx",
     "groups/GroupWorkResults.tsx",
+    "groups/GroupWorkOverview.tsx",
     "groups/files/GroupFilePreview.tsx",
     "groups/files/GroupFilesPanel.tsx",
     "groups/files/MemberFileGrants.tsx",

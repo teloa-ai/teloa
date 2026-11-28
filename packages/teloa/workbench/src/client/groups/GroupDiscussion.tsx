@@ -11,6 +11,7 @@ import {
   FileStack,
   FileText,
   ListPlus,
+  ListTree,
   Megaphone,
   Reply,
   Search,
@@ -54,6 +55,10 @@ export function GroupDiscussion({
   settings,
   showMembers,
   membersOpen,
+  employee,
+  changeEmployee,
+  showOverview,
+  overviewOpen,
 }: {
   group: GroupDetail
   message: string | null
@@ -65,11 +70,14 @@ export function GroupDiscussion({
   settings: () => void
   showMembers: () => void
   membersOpen: boolean
+  employee: string | null
+  changeEmployee: (id: string | null) => void
+  showOverview: () => void
+  overviewOpen: boolean
 }) {
   const { t, locale } = useI18n(),
     root = '/api/groups/' + group.id
-  const [employee, setEmployee] = useState<string | null>(null),
-    [anchor, setAnchor] = useState(message),
+  const [anchor, setAnchor] = useState(message),
     [search, setSearch] = useState(''),
     [query, setQuery] = useState(''),
     [pages, setPages] = useState<string[]>([])
@@ -152,7 +160,7 @@ export function GroupDiscussion({
     press.clear()
     setDraftSource(undefined)
     focusMessage('')
-    setEmployee(id || null)
+    changeEmployee(id || null)
     setPages([])
     setTaskMessage('')
     setAssignmentSource(undefined)
@@ -206,6 +214,21 @@ export function GroupDiscussion({
           </div>
           <div className={css.actions}>
             {!employee && <SideLauncher />}
+            {!employee && (
+              <button
+                type="button"
+                className={css.labelButton}
+                aria-label={t('overview.title')}
+                title={t('overview.title')}
+                aria-expanded={overviewOpen}
+                onClick={showOverview}
+              >
+                <ListTree size={16} aria-hidden />
+                <span className={css.headerLabel} aria-hidden>
+                  {t('overview.title')}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               className={css.iconButton}

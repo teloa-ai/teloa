@@ -21,6 +21,7 @@ export const workDirectoryQuery = z.strictObject({
   attention: z.literal('required').optional(),
   plan: z.uuid().optional(),
   project: z.uuid().optional(),
+  group: z.uuid().optional(),
   record: z.uuid().optional(),
   state: z.enum([...directoryStates, 'active']).optional(),
   query: z.string().trim().max(240).default(''),
@@ -104,6 +105,8 @@ export interface WorkDirectoryPage<T> {
   items: T[]
   next: string | null
   total: number
+  /** Present when listing tasks dispatched from one group, including an empty result. */
+  sourceGroupId?: string
 }
 export interface WorkHomeSummary {
   taskCount: number

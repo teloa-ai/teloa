@@ -50,8 +50,8 @@ async function appendPage<T extends { id: string }>(
   const unique = new Map(previous.items.map((row) => [row.id, row]))
   for (const row of next.items) unique.set(row.id, row)
   return {
+    ...next,
     items: [...unique.values()],
-    next: next.next,
     total: next.items.length ? next.total : previous.total,
   }
 }

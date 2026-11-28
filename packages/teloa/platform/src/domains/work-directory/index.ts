@@ -55,7 +55,7 @@ async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: Wor
     throw new HttpError(400, 'invalid_directory_state')
   if (input.record && (kind !== 'tasks' || !input.team))
     throw new HttpError(400, 'invalid_work_directory_query')
-  if (kind === 'plans' && (input.project || input.attention))
+  if (kind === 'plans' && (input.project || input.group || input.attention))
     throw new HttpError(400, 'invalid_work_directory_query')
   if (input.assignment && (kind !== 'tasks' || !input.team || !input.employee))
     throw new HttpError(400, 'invalid_work_directory_query')
@@ -65,8 +65,8 @@ async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: Wor
   const needsAttention = input.attention ? 'AND attention IS NOT NULL' : ''
   const taskFilters =
     kind === 'tasks'
-      ? '($12::uuid IS NULL OR "projectId"=$12) AND ($13::uuid IS NULL OR "recordId"=$13)'
-      : '$12::uuid IS NULL AND $13::uuid IS NULL'
+      ? '($12::uuid IS NULL OR "projectId"=$12) AND ($13::uuid IS NULL OR "recordId"=$13) AND ($14::uuid IS NULL OR "sourceGroupId"=$14)'
+      : '$12::uuid IS NULL AND $13::uuid IS NULL AND $14::uuid IS NULL'
   const result = await client.query<Row | EmptyPage>(
     `WITH visible AS (SELECT item.* FROM ` +
       relation(kind) +
@@ -97,12 +97,14 @@ async function list(client: PoolClient, owner: TeamScope, kind: Kind, input: Wor
       limit + 1,
       input.project ?? null,
       input.record ?? null,
+      input.group ?? null,
     ],
   )
   const rows = result.rows.filter((row): row is Row => row.id !== null)
   const page = rows.slice(0, limit),
     last = page.at(-1)
   return {
+    ...(input.group && { sourceGroupId: input.group }),
     items: page.map((row) => row.item),
     total: result.rows[0]!.total,
     next:
@@ -197,13 +199,15 @@ export const workDirectoryPlugin = {
     for (const kind of ['tasks', 'plans'] as const) {
       const path = '/api/work/' + kind
       ctx.http.route(ctx, 'GET', path, async ({ request, url }) => {
-        const owner = await ctx.identity.require(request),
-          input = workDirectoryQuery.safeParse(Object.fromEntries(url.searchParams))
+        const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        const input = workDirectoryQuery.safeParse(Object.fromEntries(url.searchParams))
         if (!input.success) throw new HttpError(400, 'invalid_work_directory_query')
         return ctx.database.transaction((c) => list(c, owner, kind, input.data))
       })
-      ctx.http.route(ctx, 'GET', path + '/:id', async ({ request, params }) => {
+      ctx.http.route(ctx, 'GET', path + '/:id', async ({ request, params, url }) => {
         const owner = await ctx.identity.require(request)
+        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
         const result = await ctx.database.pool.query<Row>(
           'SELECT ' +
             exposedDirectoryItem('item') +

@@ -2,10 +2,14 @@ import { useSyncExternalStore } from 'react'
 export function isGroupRoute(hash: string) {
   return /^#groups(?:\?|$)/.test(hash)
 }
-export function groupLink(id?: string, message?: string) {
+export type GroupPanel = 'overview' | 'members'
+export function groupLink(id?: string, message?: string, panel?: GroupPanel) {
   return (
     '#groups' +
-    (id ? '?' + new URLSearchParams({ group: id, ...(message ? { message } : {}) }) : '')
+    (id
+      ? '?' +
+        new URLSearchParams({ group: id, ...(message && { message }), ...(panel && { panel }) })
+      : '')
   )
 }
 const subscribe = (update: () => void) => {
@@ -17,5 +21,7 @@ export function useGroupRoute() {
     isGroupRoute(location.hash) ? location.hash : '',
   )
   const params = new URLSearchParams(hash.split('?')[1])
-  return { open: !!hash, id: params.get('group'), message: params.get('message') }
+  const value = params.get('panel')
+  const panel: GroupPanel | null = value === 'overview' || value === 'members' ? value : null
+  return { open: !!hash, id: params.get('group'), message: params.get('message'), panel }
 }

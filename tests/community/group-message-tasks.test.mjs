@@ -192,7 +192,148 @@ test('the group task directory pages against the specific source and does not ex
     ids.reverse(),
   )
   assert.equal((await f.api('GET', group.tasks(second.id) + '?cursor=' + page.next)).status, 400)
+
+  const other = await groupFor(f, '核对群', [employee])
+  const foreignMessage = await other.message('另一群的核对')
+  const foreign = await f.json('POST', other.tasks(foreignMessage.id), brief(employee))
+  const fromGroup = '/api/work/tasks?group=' + group.id
+  const initial = await f.json('GET', fromGroup)
+  const remainder = await f.json('GET', fromGroup + '&cursor=' + initial.next)
+  assert.equal(initial.total, 41)
+  assert.equal(initial.sourceGroupId, group.id)
+  assert.equal(remainder.sourceGroupId, group.id)
+  assert.equal(initial.items.length, 40)
+  assert.equal(remainder.next, null)
+  const all = [...initial.items, ...remainder.items]
+  assert.deepEqual(new Set(all.map((row) => row.id)), new Set(ids))
+  assert.ok(all.every((row) => row.sourceGroupId === group.id && row.sourceMessageId === first.id))
+  const fromOther = '/api/work/tasks?group=' + other.id
+  const empty = await groupFor(f, '尚未派活的群', [employee])
+  assert.deepEqual(await f.json('GET', '/api/work/tasks?group=' + empty.id), {
+    sourceGroupId: empty.id,
+    items: [],
+    total: 0,
+    next: null,
+  })
+  assert.equal((await f.json('GET', fromOther)).items[0].id, foreign.taskId)
+  assert.equal((await f.api('GET', fromOther + '&cursor=' + initial.next)).status, 400)
+  assert.equal((await f.api('GET', '/api/work/plans?group=' + group.id)).status, 400)
+  assert.equal((await f.api('GET', fromGroup, undefined, '')).status, 401)
+  assert.equal((await f.api('GET', fromGroup + '&asEmployee=' + employee)).status, 403)
+  assert.equal(
+    (await f.api('GET', '/api/work/tasks/' + ids[0] + '?asEmployee=' + employee)).status,
+    403,
+  )
 })
+
+test(
+  'the original group overview opens only work dispatched from that group on both viewports',
+  { timeout: 120000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    const { employee, team } = await f.staff('复核组')
+    const first = await groupFor(f, '联合讨论', [employee.id])
+    const second = await groupFor(f, '联合讨论', [employee.id])
+    const source = await first.message('复核选中的读数。')
+    const other = await second.message('另一个群的独立消息。')
+    const target = await f.json('POST', first.tasks(source.id), brief(employee.id))
+    await f.json('POST', second.tasks(other.id), { ...brief(employee.id), title: '其他群的工作' })
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    page.setDefaultTimeout(12000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const entry = page.getByRole('button', { name: '工作概览', exact: true })
+    const overview = page.getByRole('complementary', { name: '工作概览', exact: true })
+    const work = overview.getByRole('tab', { name: /^关联工作/ })
+    const task = overview.getByRole('button', { name: /^核对设备读数 · / })
+    const path = f.base + '/api/work/tasks?group=' + first.id
+    for (const [size, width, height] of [
+      ['desktop', 1366, 900],
+      ['narrow', 390, 844],
+    ]) {
+      await page.setViewportSize({ width, height })
+      await page.goto(f.base + '/#groups?group=' + first.id)
+      await entry.press('Enter')
+      await task.waitFor()
+      assert.equal(await work.getAttribute('aria-selected'), 'true')
+      assert.equal(await overview.getByText('其他群的工作').count(), 0)
+      await work.press('ArrowRight')
+      const participant = overview.getByRole('button', { name: employee.name, exact: true })
+      await participant.waitFor()
+      const profile = page.waitForResponse(
+        f.base + '/api/teams/' + team.id + '/employees/' + employee.id + '/grants',
+      )
+      await participant.press('Enter')
+      await page.waitForURL(
+        (url) =>
+          url.hash.startsWith('#employees?') &&
+          new URLSearchParams(url.hash.split('?')[1]).get('employee') === employee.id,
+      )
+      assert.equal((await profile).status(), 200)
+      await page.goBack()
+      await participant.waitFor()
+      assert.equal(await overview.getByRole('tab', { selected: true }).textContent(), '参与员工 1')
+      await overview.getByRole('tab', { selected: true }).press('Home')
+      if (process.env.TELOA_UI_EVIDENCE) {
+        await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+        await overview.screenshot({
+          path: join(process.env.TELOA_UI_EVIDENCE, 'current-group-linked-work-' + size + '.png'),
+        })
+      }
+      await task.press('Enter')
+      await page.waitForURL(
+        (url) => new URLSearchParams(url.hash.split('?')[1]).get('item') === target.taskId,
+      )
+      await page.goBack()
+      await task.waitFor()
+      await page.reload()
+      await task.press('Enter')
+      await page.getByRole('link', { name: '来源消息' }).click()
+      await page.locator('[data-group-message="' + source.id + '"]').waitFor()
+      assert.ok(page.url().includes('group=' + first.id))
+    }
+    await page.setViewportSize({ width: 1366, height: 900 })
+    const wrong = await f.json('GET', '/api/work/tasks?group=' + second.id)
+    await page.route(path, (route) => route.fulfill({ json: wrong }))
+    await entry.click()
+    await overview.getByRole('alert').waitFor()
+    assert.equal(await overview.getByText('其他群的工作').count(), 0)
+    await page.unroute(path)
+    await page.route(path, (route) => route.fulfill({ json: { ...wrong, items: [], total: 0 } }))
+    const emptyReply = page.waitForResponse(path)
+    await overview.getByRole('button', { name: '重试', exact: true }).click()
+    await emptyReply
+    await overview.getByRole('alert').waitFor()
+    assert.equal(await overview.getByText('核对设备读数', { exact: true }).count(), 0)
+    await page.unroute(path)
+    await overview.getByRole('button', { name: '重试', exact: true }).click()
+    await task.waitFor()
+    await work.press('Escape')
+    await overview.waitFor({ state: 'detached' })
+    const preview = page.getByRole('combobox', { name: '查看范围' })
+    await preview.selectOption(employee.id)
+    assert.equal(await entry.count(), 0)
+    let reads = 0
+    page.on('request', (request) => {
+      if (request.url() === path) reads++
+    })
+    await page.evaluate(() => {
+      globalThis.location.hash += '&panel=overview'
+    })
+    await page.waitForFunction(() => globalThis.location.hash.endsWith('panel=overview'))
+    assert.equal(await overview.count(), 0)
+    assert.equal(reads, 0)
+  },
+)
 
 test(
   'the group drawer retains the original draft, prepares without dispatching and recovers one confirmed task after a lost reply',

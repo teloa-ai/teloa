@@ -13,8 +13,9 @@ import {
 import { useDialogueFolders, draggableEntry } from '../conversation/directory/folder-state.ts'
 import { DirectoryTypeButtons } from '../conversation/directory/DirectoryTypeButtons.tsx'
 import { directoryVisit, visitDirectoryType } from '../conversation/directory/type-navigation.ts'
-import { groupLink } from './route.ts'
+import { groupLink, type GroupPanel } from './route.ts'
 import { GroupMembersPanel } from './GroupMembersPanel.tsx'
+import { GroupWorkOverview } from './GroupWorkOverview.tsx'
 import { GroupSettings } from './GroupSettings.tsx'
 import { GroupDiscussion } from './GroupDiscussion.tsx'
 import css from './CollaborationPage.module.css'
@@ -23,11 +24,13 @@ export default function DiscussionGroups({
   owner,
   selected,
   message,
+  panel,
   onSessionRefresh,
 }: {
   owner: DirectoryOwner
   selected: string | null
   message: string | null
+  panel: GroupPanel | null
   onSessionRefresh: () => void
 }) {
   const { t } = useI18n()
@@ -47,13 +50,18 @@ export default function DiscussionGroups({
   )
   const [search, setSearch] = useState(''),
     [editor, setEditor] = useState<GroupDetail | 'create' | null>(null)
-  const [memberPanel, setMemberPanel] = useState(''),
-    [initialMembers, setInitialMembers] = useState(false)
+  const [preview, setPreview] = useState<{ group: string; employee: string } | null>(null)
+  const [initialMembers, setInitialMembers] = useState(false)
   function edit(group: GroupDetail | 'create', members = false) {
     setInitialMembers(members)
     setEditor(group)
   }
-  const showingMembers = !!selected && selected === memberPanel
+  const employee = preview && preview.group === selected ? preview.employee : null
+  const showingMembers = !!selected && panel === 'members'
+  const showingOverview = !!selected && panel === 'overview' && !employee
+  function selectPanel(next?: GroupPanel) {
+    if (selected) location.hash = groupLink(selected, message ?? undefined, next)
+  }
   const scope = owner.workspace.id + ':' + owner.sessionId
   const needle = search.trim().toLocaleLowerCase()
   const groups = directory.data?.groups.filter((g) =>
@@ -99,7 +107,11 @@ export default function DiscussionGroups({
   return (
     <section className={css.page} aria-label={t('collaboration.saved.title')}>
       <div
-        className={clsx(css.layout, selected && css.hasSelection, showingMembers && css.withPanel)}
+        className={clsx(
+          css.layout,
+          selected && css.hasSelection,
+          (showingMembers || showingOverview) && css.withPanel,
+        )}
       >
         <aside className={css.directory} aria-label={t('collaboration.directory.aria')}>
           <header>
@@ -197,8 +209,15 @@ export default function DiscussionGroups({
               draftScope={draftScope}
               refresh={refresh}
               settings={() => edit(detail.data!)}
-              showMembers={() => setMemberPanel(showingMembers ? '' : selected)}
+              employee={employee}
+              changeEmployee={(id) => {
+                if (panel) selectPanel()
+                setPreview(id ? { group: selected, employee: id } : null)
+              }}
+              showMembers={() => selectPanel(showingMembers ? undefined : 'members')}
               membersOpen={showingMembers}
+              showOverview={() => selectPanel(showingOverview ? undefined : 'overview')}
+              overviewOpen={showingOverview}
             />
           ) : (
             <div className={css.discussion}>
@@ -230,7 +249,16 @@ export default function DiscussionGroups({
             key={selected}
             group={detail.data}
             edit={() => edit(detail.data!, true)}
-            close={() => setMemberPanel('')}
+            close={() => selectPanel()}
+          />
+        )}
+        {showingOverview && detail.data?.id === selected && (
+          <GroupWorkOverview
+            key={selected}
+            group={detail.data}
+            revision={revision}
+            refresh={refresh}
+            close={() => selectPanel()}
           />
         )}
       </div>
