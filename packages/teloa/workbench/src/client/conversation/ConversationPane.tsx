@@ -12,7 +12,7 @@ import { useConversationTools } from './tool-activity/use-conversation-tools.ts'
 import { HomeWorkRequestsDock } from './HomeWorkRequestsDock.tsx'
 import { useDialogueMaterialSources } from './DialogueMaterialSources.tsx'
 import { useMessageMaterial } from '../library/MessageMaterial.tsx'
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ConversationPlace, VisibleMessage } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
@@ -51,7 +51,7 @@ import { MessageFeedbackActions } from './MessageFeedbackActions.tsx'
 import { formatMessageClock } from './message-clock.ts'
 import { useCalendarDay } from './use-calendar-day.ts'
 import { useStopShortcut } from './use-stop-shortcut.ts'
-import { MarkdownText } from './primitives/markdown/MarkdownText.tsx'
+import { loadWorkbenchPage } from '../load-workbench-page.tsx'
 import { markdownLabels } from './markdown-labels.ts'
 import type { useWorkbenchChat } from './chat-client.ts'
 import shell from '../HomeNativeConversation.module.css'
@@ -60,6 +60,10 @@ import flow from './ChatView.module.css'
 import message from './MessageItem.module.css'
 import assistant from './AssistantMarkdown.module.css'
 import './design-platform.css'
+
+const MarkdownText = loadWorkbenchPage(async () => ({
+  default: (await import('./primitives/markdown/MarkdownText.tsx')).MarkdownText,
+}))
 
 function Row({
   id,
@@ -110,11 +114,13 @@ function Row({
       ) : (
         <div className={assistant.root} data-streaming={streaming || undefined}>
           <div className={assistant.body} data-message-body>
-            <MarkdownText
-              text={text}
-              streaming={streaming}
-              labels={markdownLabels[locale.startsWith('zh') ? 'zh' : 'en']}
-            />
+            <Suspense fallback={text}>
+              <MarkdownText
+                text={text}
+                streaming={streaming}
+                labels={markdownLabels[locale.startsWith('zh') ? 'zh' : 'en']}
+              />
+            </Suspense>
           </div>
           {time !== undefined && (
             <MessageIconActions

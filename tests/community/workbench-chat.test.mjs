@@ -47,7 +47,9 @@ test(
     await ctx.lifecycle.flush()
     const active = new Map(),
       streams = []
+    const markdownScripts = new Set()
     server = createServer((req, res) => {
+      if (/^\/assets\/MarkdownText-[^/]+\.js$/.test(req.url ?? '')) markdownScripts.add(req.url)
       if (req.url?.startsWith('/workbench/events?')) {
         active.set(res, new URL(req.url, 'http://localhost').searchParams.get('subscription'))
         streams.push(req.url)
@@ -144,6 +146,7 @@ test(
     assert.equal(stable, 6, 'expected a stable, shared event stream')
     const prompt = '浏览器合成测试 ' + randomUUID().slice(0, 8)
     await input.fill(prompt)
+    assert.equal(markdownScripts.size, 0, 'empty conversations must not load the reply renderer')
     await page.getByRole('button', { name: '发送消息' }).click()
     await page.locator('[data-streaming]').getByText('合成的流式片段').waitFor({ timeout: 15_000 })
     await peers[0]
@@ -159,6 +162,7 @@ test(
     )
     for (const other of peers.slice(3))
       assert.equal(await other.locator('[data-message-id]').count(), 0)
+    assert.equal(markdownScripts.size, 1, 'assistant replies share the rich-text renderer')
     assert.equal(calls, 1)
     assert.deepEqual(
       await page.locator('[data-message-id] [data-message-body]').allTextContents(),
