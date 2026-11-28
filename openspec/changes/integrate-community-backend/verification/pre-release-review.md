@@ -28,7 +28,11 @@
 
 ### CI 如何在没有旧包时验收
 
-四个社区版分片各用独立检出，先限定 `packages/` 下只保留 `teloa/`，再安装依赖。常规套件仍由测试目录发现。第一个分片承担发行包、空安装与恢复，第二个分片另验扩展宿主。四个旧工作台分片继续运行原有测试。[CI 工作流](../../../../.github/workflows/ci.yml)
+社区版作业各自检出源码，将 `packages/` 限定为 `teloa/` 后安装依赖。四个常规分片、发行验收和扩展宿主的分工见[社区回归与正式安装](community-suite.md)。原工作台保留四个单独的测试分片。[CI 工作流](../../../../.github/workflows/ci.yml)
+
+2026-11-28，单独克隆候选 `999d85ad`，仅检出九个新包，以冻结锁离线安装并构建。取固定 DSH 源码核对 74 个上游包，53 行均有桌面与窄屏的原图和迁后图。66 处原注册中，42 处已接入、14 处部分接入、8 处仅迁源码，另有宿主内部及其他版本各 1 处。逐页状态见[原注册清册](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)。
+
+在开发检出以分支起点 `0a13f393` 为基线运行 `pnpm check:quality --base 0a13f393`，选中 3,146 个变更文件，退出码 0。源码、宿主注册、构建输出、分片、源码包、版本比对及文档路径的七份测试共 10/10 通过。打包同一提交所得压缩包的 SHA-256 为 `b6286455501824f620b752dbf2cb3dcffeb007f7d35a4b572bbc9f50f659e279`。解压后离线冻结安装，编译本机程序并构建平台、Node、Worker 和执行器四个镜像。包内编译的网页入口与开发检出逐字节相同。
 
 2026-11-26，本机从深度为 1 的 `619374d3` 检出执行相同的 Git 筛选，实际只有 9 个新包。`pnpm install --offline --frozen-lockfile` 复用 1,271 项依赖，`pnpm build:community-native` 成功。在该目录打出的源码包 SHA-256 为 `82833f26cd8cbb23e4e5032d559814496ea75641a8b5edba6f0ebe02f05ae2b3`。打包、构建输出、测试分片和版本比对四份测试合计 5/5 通过。工作流的 14 个任务组合及 28 段 Shell 通过本机结构与语法检查。托管 runner 的回执仍由 R09.4 验收。[分片测试](../../../../scripts/tests/community-suite.test.mjs) · [源码包测试](../../../../scripts/tests/community-source-package.test.mjs)
 
