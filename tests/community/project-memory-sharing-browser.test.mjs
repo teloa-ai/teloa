@@ -162,7 +162,12 @@ test(
       await readStarted.promise
       await form.getByRole('heading').waitFor({ state: 'hidden' })
       assert.equal(requests.length, 1)
-      await page.mouse.up()
+      const answer = page.waitForResponse(
+        (r) => new URL(r.url()).pathname === sharePath && r.request().method() === 'POST',
+      )
+      const [retry] = await Promise.all([answer, page.mouse.up()])
+      assert.equal(retry.status(), 200)
+      assert.deepEqual(await retry.json(), lost)
     } finally {
       releaseRead.resolve()
       await page.unroute(versionRoute, pauseVersion)

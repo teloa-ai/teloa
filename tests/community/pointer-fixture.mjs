@@ -47,6 +47,7 @@ export async function pressMouseOn(page, control, revealFrom) {
               event.isTrusted &&
               event.isPrimary &&
               event.button === 0 &&
+              !element.matches(':disabled, [aria-disabled="true"]') &&
               element.contains(event.target)
             ) {
               result.bounds = {
