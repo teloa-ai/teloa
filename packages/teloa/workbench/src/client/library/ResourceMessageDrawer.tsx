@@ -3,6 +3,7 @@ import type { MaterialMessageOrigin, OriginalMaterialMessage } from '@teloa/prot
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
+import { useSurfacePress } from '../use-surface-press.ts'
 import { groupLink } from '../groups/route.ts'
 import { contentDigest } from '../content-digest.ts'
 import css from './ResourceMessageDrawer.module.css'
@@ -40,6 +41,7 @@ export function ResourceMessageDrawer({
     origin.kind === 'group'
       ? groupLink(origin.parentId, origin.messageId)
       : '#conversation=' + origin.parentId + '&message=' + origin.messageId
+  const press = useSurfacePress<HTMLDivElement>(documentId + ':' + origin.digest + ':' + href)
   return (
     <>
       <button type="button" onClick={() => show(true)}>
@@ -47,7 +49,14 @@ export function ResourceMessageDrawer({
       </button>
       {open && (
         <ContextDrawer title={t('material.message.heading')} close={() => show(false)} padded>
-          <div className={css.root}>
+          <div
+            {...press.surface}
+            className={css.root}
+            onPointerUp={(event) => {
+              if (read.error || (message && !verified)) press.clear()
+              press.surface.onPointerUp(event)
+            }}
+          >
             {verified ? (
               <>
                 <time dateTime={message.createdAt}>{dateTime(message.createdAt)}</time>
@@ -56,7 +65,17 @@ export function ResourceMessageDrawer({
                   <mark>{message.body.slice(origin.start, origin.end)}</mark>
                   {message.body.slice(origin.end)}
                 </pre>
-                <a href={href}>{t('material.message.openSource')}</a>
+                <a
+                  href={href}
+                  onPointerDown={(event) => {
+                    if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey)
+                      press.begin(event, () => {
+                        location.hash = href
+                      })
+                  }}
+                >
+                  {t('material.message.openSource')}
+                </a>
               </>
             ) : (
               <>

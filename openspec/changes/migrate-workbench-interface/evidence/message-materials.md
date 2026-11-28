@@ -40,3 +40,9 @@ L03 的原消息抽屉取自 `61192a3b` 的 `packages/client/ui-workbench/src/cl
 修正后，在 Firefox 截住第一次提交，资料目录中为零份。服务器两次查询均返回「暂无回执」，测试把第一次返回的请求号换成其他编号，页面只允许继续核对。第二次回执匹配后，本人按「重新提交原选择」，平台实际保存成功，测试随即截住保存响应。接下来的核对依次收到不匹配的正文摘要、版本、请求摘要和缺少字段的结果，页面均保留原选段。收到完整回执才可打开第 1 版、回到原群。
 
 全程两次写请求内容及请求号相同，七次核对均为 GET，最终目录只有一份资料。接口测试另查实，空查询没有预留写请求，未登录返回 401，员工视角返回 403，错误输入摘要返回 409。同一资料从复制回执地址查询返回 404。连同原复制资料的接口与 Firefox 用例，`node --test --test-concurrency=1 tests/community/message-materials.test.mjs tests/community/material-copy.test.mjs` 共 4/4 通过，用时 58.0 秒。[接口与浏览器](../../../../tests/community/message-materials.test.mjs) · [资料复制](../../../../tests/community/material-copy.test.mjs)
+
+## 刷新原消息时返回原对话
+
+Firefox 在资料抽屉按住「打开原对话」，待原消息重新校验、选段暂时收起后松开鼠标。Ubuntu 上的原构建没有打开链接。修正后，松开仍定位到原群的同一条消息，消息由群接口重新查权读取。如果在松开前已收到拒绝访问的响应，则留在资料页。重试后可以再次打开。
+
+macOS 与 Ubuntu 的消息资料测试各 2/2 通过。Ubuntu 还联跑了资料复制，两份测试文件共 4/4 通过。macOS 首次在刷新群页等待所有资源加载时超时，最终用例直接核实群历史响应中含有原消息。[浏览器与接口用例](../../../../tests/community/message-materials.test.mjs)

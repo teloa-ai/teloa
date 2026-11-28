@@ -8,7 +8,8 @@ import { canonicalJson, sha256 } from '../../packages/teloa/protocol/lib/node/in
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
-import { pressDuringGroupHistoryCheck } from './pointer-fixture.mjs'
+import { pressDuringGroupHistoryCheck, pressMouseOn } from './pointer-fixture.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { until } from './compose-project.mjs'
 
 const library = '/api/material-library'
@@ -220,7 +221,7 @@ test(
       if (checks.length === 6) return route.fulfill({ json: { documentId: receipt.documentId } })
       return route.fulfill({ response })
     })
-    await page.goto(groupUrl)
+    await openWorkbenchPage(page, groupUrl, 'signed-in')
     await openSave()
     await panel.getByRole('textbox').first().fill(f.command.title)
     await panel.getByLabel('原消息（可选取一段）').evaluate((field, span) => {
@@ -239,7 +240,13 @@ test(
     assert.equal(await panel.getByRole('textbox').first().inputValue(), f.command.title)
     await panel.getByRole('button', { name: '保存版本', exact: true }).click()
     await panel.getByRole('alert').getByText('request_did_not_arrive').waitFor()
-    await page.reload()
+    const [history] = await Promise.all([
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/groups/' + f.group.id + '/messages' && r.ok(),
+      ),
+      page.reload({ waitUntil: 'domcontentloaded' }),
+    ])
+    assert.ok((await history.json()).messages.some((message) => message.id === f.msg.id))
     const reopen = row.getByRole('button', { name: '存成资料', exact: true })
     await pressDuringGroupHistoryCheck(page, reopen, {
       groupId: f.group.id,
@@ -361,7 +368,37 @@ test(
       }
     }
     await page.setViewportSize({ width: 1366, height: 900 })
-    await reader.getByRole('link', { name: '打开原对话' }).click()
+    const sourceLink = reader.getByRole('link', { name: '打开原对话' })
+    const originalUrl = new URL(await sourceLink.getAttribute('href'), page.url()).href
+    assert.equal(originalUrl, groupUrl + '&message=' + f.msg.id)
+    const documentUrl = page.url()
+    const sourcePath = library + '/' + items[0].id + '/original-message'
+    await pressMouseOn(page, sourceLink)
+    // A definitive denial arriving before release cancels the old press.
+    await page.route(f.base + sourcePath, (route) =>
+      route.fulfill({ status: 403, json: { error: 'source_unavailable' } }),
+    )
+    await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+    await reader.getByRole('alert').waitFor()
+    await page.mouse.up()
+    assert.equal(page.url(), documentUrl)
+    await page.unroute(f.base + sourcePath)
+    await reader.getByRole('button', { name: '重试', exact: true }).click()
+    await sourceLink.waitFor()
+    await pressMouseOn(page, sourceLink)
+    const refreshing = f.holdSuccessfulResponses(
+      'GET',
+      library + '/' + items[0].id + '/original-message',
+    )
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await refreshing.received
+      await reader.locator('mark').waitFor({ state: 'detached' })
+      await page.mouse.up()
+      await page.waitForURL(originalUrl, { timeout: 8000 })
+    } finally {
+      refreshing.release()
+    }
     await row.waitFor()
     await page.goto(f.base + '/#conversation=' + f.conversation.id)
     const message = page
