@@ -73,3 +73,5 @@
 2026-11-28，让实际加载的合成扩展在启动时写一行标准错误。原可信执行器在启用时关闭了宿主连接并返回 `executor/unavailable`。现在宿主将常规 `console` 输出送到标准错误，执行器只订阅宿主标准输出上的控制回执。复验时，扩展在启动和释放时均输出诊断，平台仍能核对原安装的启用选择、实际状态及撤销结果。
 
 编译 `@teloa/tool-executor` 后，运行 `node --test tests/community/extensions/isolated-host.test.mjs`，三个 Docker 场景 3/3 通过，耗时 105 秒。另跑受管技能程序与本地 MCP 会话两份测试，6/6 通过，耗时 30 秒。正式安装中按操作人员配置可接入的执行器能力见[部署说明](../../../../docs/deployment/team-skill-executor.md)；默认安装尚未接通扩展控制器。[宿主管道](../../../../deploy/community/extension-host.mjs) · [带诊断的扩展样本](../../../../tests/community/extensions/isolated-host.test.mjs)
+
+同日，在独立 Ubuntu 的发布源码检出中应用签署提交 `a3699b8b` 的宿主、执行器和样本，重编执行器及 Docker 扩展宿主镜像。上述三个真实场景 3/3 通过，零跳过，耗时 222 秒。Firefox 停用后，原使用地址拒绝新调用，管理页能继续读取尚未停止的宿主。
