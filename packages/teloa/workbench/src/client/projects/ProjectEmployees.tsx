@@ -51,8 +51,10 @@ export function ProjectEmployees({
   const needsLeader = !project.leaderId && !project.needsLeader && leaders.length > 1
   const changed = !!selection && selection.revision !== project.revision
   const closed = project.state === 'archived'
+  // The roster URL includes the project revision. An unrelated feed update can refresh
+  // that same list while the owner is using it. The write rechecks the revision on the platform.
   const blocked =
-    closed || write.busy || write.pending || write.outdated || !roster.fresh || !!roster.error
+    closed || write.busy || write.pending || write.outdated || !roster.page || !!roster.error
   function choose(ids: string[] = []) {
     setQuery('')
     setSelection({ revision: project.revision, ids, leader: '' })

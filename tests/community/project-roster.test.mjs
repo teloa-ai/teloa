@@ -125,12 +125,35 @@ test(
       })
     }
     await page.setViewportSize({ width: 390, height: 844 })
-    await row(a.employee).getByRole('button', { name: '重新添加' }).focus()
+    const rejoin = row(a.employee).getByRole('button', { name: '重新添加' })
+    await rejoin.click({ trial: true })
+    await rejoin.focus()
     if (process.env.TELOA_UI_EVIDENCE)
       await panel.screenshot({
         path: join(process.env.TELOA_UI_EVIDENCE, 'current-project-roster-narrow.png'),
       })
-    await page.keyboard.press('Enter')
+    const reread = f.holdSuccessfulResponses('GET', roster(2))
+    try {
+      await create()
+      assert.equal(await reread.received, 200)
+      assert.ok(
+        await rejoin.isEnabled(),
+        'an unrelated change must keep the verified roster action usable',
+      )
+      assert.ok(
+        await rejoin.evaluate((button) => button === button.ownerDocument.activeElement),
+        'keyboard focus remains on the chosen employee',
+      )
+      const [saved] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.url() === f.base + root + '/changes' && r.request().method() === 'POST',
+        ),
+        page.keyboard.press('Enter'),
+      ])
+      assert.equal(saved.status(), 200)
+    } finally {
+      reread.release()
+    }
     await row(a.employee).getByRole('button', { name: '移出', exact: true }).waitFor()
     assert.ok(await membership())
     assert.notEqual(await membership(), joined)
