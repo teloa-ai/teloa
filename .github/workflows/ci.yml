@@ -172,7 +172,14 @@ jobs:
         run: node --test --test-shard=${{ matrix.shard }}/4 --test-concurrency=2 --test-timeout=180000 packages/client/ui-workbench/tests/*.test.ts packages/client/ui-workbench/tests/*.test.mjs
       - name: Run community contracts and workbench flows from the test directory
         if: matrix.suite == 'community' && matrix.shard
-        run: pnpm test:community --shard=${{ matrix.shard }}/4
+        run: |
+          # Firefox needs a running audio clock even when the test supplies a synthetic microphone.
+          if ! pactl get-default-sink >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+            pulseaudio --start --exit-idle-time=-1
+          fi
+          pactl get-default-sink
+          pnpm test:community --shard=${{ matrix.shard }}/4
       - name: Verify two isolated DSH extension hosts and a cold restart
         if: matrix.acceptance == 'extensions'
         run: pnpm test:community-extension-host
