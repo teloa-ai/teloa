@@ -7,6 +7,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { executionPlaceFor, selection } from '../environments/index.ts'
 import { activeMember, dialogue, openDialogue } from './store.ts'
 import { registerDialogueMaterialSources } from './sources.ts'
+import { registerDialogueMaterialEdits } from './edited-materials.ts'
 import { issueEmployeeInput, serveInput } from './input.ts'
 import { receiveListeningMaterial, serveDialogueMaterials } from './materials.ts'
 
@@ -26,6 +27,7 @@ export const employeeDialoguesPlugin = {
   ],
   apply(ctx: Context, options: { key?: KeyObject }) {
     registerDialogueMaterialSources(ctx)
+    registerDialogueMaterialEdits(ctx)
     const key = options.key
     if (key)
       ctx.nodes.registerEmployeeDialogue(

@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
+import { parseDialogueCardCursor } from '@teloa/protocol'
 import { teamRequest } from '../teams-client.ts'
+
+export function dialogueCardCursorAdvances(next: string, after: string | null) {
+  return !!parseDialogueCardCursor(next) && (!after || next > after)
+}
+
 function numberAdvances(next: string, after: string | null) {
   return /^[1-9]\d{0,18}$/.test(next) && (!after || BigInt(next) > BigInt(after))
 }

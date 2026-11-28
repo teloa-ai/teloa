@@ -221,6 +221,26 @@ export const fixedMaterialRef = z.strictObject({
 })
 export type FixedMaterialRef = z.infer<typeof fixedMaterialRef>
 
+export const dialogueMaterialEditCard = fixedMaterialRef.extend({
+  conversationId: z.uuid(),
+  messageId: z.uuid(),
+  executionId: z.uuid(),
+  teamId: z.uuid(),
+  employeeId: z.uuid(),
+  title: content.title,
+})
+export type DialogueMaterialEditCard = z.infer<typeof dialogueMaterialEditCard>
+export interface DialogueMaterialEditPage {
+  conversationId: string
+  items: DialogueMaterialEditCard[]
+  next: string | null
+}
+export const dialogueMaterialEditContent = z.strictObject({
+  card: dialogueMaterialEditCard,
+  body: materialContent,
+  bytes: z.int().positive(),
+})
+
 export type MaterialTaskReference = FixedMaterialRef & { title: string; revision: number }
 export const changeTaskMaterial = fixedMaterialRef.extend({
   active: z.boolean(),

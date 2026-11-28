@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import {
-  parseTaskCardCursor,
   type DialogueTaskCard,
   type DialogueTaskCardPage,
   type VisibleMessage,
@@ -9,13 +8,10 @@ import { useI18n } from '../i18n/provider.tsx'
 import { directoryLink } from '../work/directory-route.ts'
 import { taskStateLabel } from '../work/TaskList.tsx'
 import { QuotaWaitNotice } from '../work/QuotaWaitNotice.tsx'
-import { useConversationPages } from './use-conversation-pages.ts'
+import { dialogueCardCursorAdvances, useConversationPages } from './use-conversation-pages.ts'
 import { AssignmentReportResult } from './AssignmentReportResult.tsx'
 import { ConversationObjectCard } from './ConversationObjectCard.tsx'
 
-function advances(next: string, after: string | null) {
-  return !!parseTaskCardCursor(next) && (!after || next > after)
-}
 export function useDialogueTaskCards(
   conversation: string | undefined,
   messages: VisibleMessage[],
@@ -34,7 +30,7 @@ export function useDialogueTaskCards(
     from && query ? 'task-cards?' + query : null,
     session,
     revision + attempt,
-    advances,
+    dialogueCardCursorAdvances,
     wholeConversation ? 'all' : 'range',
   )
   const byMessage = useMemo(() => {

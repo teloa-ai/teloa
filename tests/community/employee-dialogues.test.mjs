@@ -463,5 +463,121 @@ test(
       Array.from({ length: 3 }, () => ['employee', response.r.executionId, 'completed']),
     )
     assert.equal(f.privateRuns.length, 0)
+
+    await staff.stop()
+    await until(
+      () => f.ctx.nodes.online(staff.node),
+      (online) => !online,
+      'team Node offline',
+    )
+    const collection = originalTurn + '/material-edits?from=1&through=' + response.reply.cursor
+    const detail =
+      originalTurn +
+      '/messages/' +
+      response.reply.id +
+      '/material-edits/' +
+      saved.documentId +
+      '/versions/2'
+    const card = {
+      conversationId: opened.id,
+      messageId: response.reply.id,
+      executionId: response.r.executionId,
+      employeeId: staff.employee.id,
+      teamId: staff.team.id,
+      documentId: doc.documentId,
+      version: 2,
+      title: saved.title,
+      digest: saved.digest,
+    }
+    assert.deepEqual(await f.json('GET', collection), {
+      conversationId: opened.id,
+      items: [card],
+      next: null,
+    })
+    assert.deepEqual(await f.json('GET', detail), { card, body: saved.body, bytes: saved.bytes })
+    assert.equal((await f.api('GET', collection + '&asEmployee=' + staff.employee.id)).status, 403)
+    assert.equal((await f.api('GET', detail + '?asEmployee=' + staff.employee.id)).status, 403)
+    assert.equal((await f.api('GET', detail, undefined, '')).status, 401)
+    assert.equal((await f.api('GET', collection + '&after=invalid')).status, 400)
+    assert.equal((await f.api('GET', detail.replace(response.reply.id, randomUUID()))).status, 404)
+    assert.equal((await f.api('GET', detail.replace('/versions/2', '/versions/1'))).status, 404)
+    assert.deepEqual(
+      (await f.json('GET', collection + '&after=' + card.documentId + '.' + card.messageId)).items,
+      [],
+    )
+
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const context = await browser.newContext({
+      locale: 'zh-CN',
+      viewport: { width: 390, height: 844 },
+    })
+    assert.ok(
+      (
+        await context.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const page = await context.newPage()
+    page.setDefaultTimeout(12000)
+    await page.goto(f.base + '/#conversation=' + opened.id)
+    const savedCard = page.locator('[data-object-id="' + doc.documentId + '"]')
+    await page.route('**' + detail, async (route) => {
+      const original = await route.fetch()
+      const data = await original.json()
+      // The correct bytes and digest alone do not identify which employee turn saved this edition.
+      await route.fulfill({
+        response: original,
+        json: { ...data, card: { ...data.card, executionId: randomUUID() } },
+      })
+    })
+    await savedCard.getByRole('button').click()
+    const drawer = page.getByRole('dialog')
+    await drawer.getByRole('button', { name: '重试' }).waitFor()
+    assert.equal(await drawer.getByText(saved.body, { exact: true }).count(), 0)
+    await page.unroute('**' + detail)
+    await drawer.getByRole('button', { name: '重试' }).click()
+    await drawer.getByText(saved.body, { exact: true }).waitFor()
+    const link = drawer.getByRole('link', { name: '打开已保存的资料' })
+    const target = new URLSearchParams((await link.getAttribute('href')).split('?')[1])
+    assert.deepEqual(Object.fromEntries(target), {
+      team: staff.team.id,
+      employee: staff.employee.id,
+      id: doc.documentId,
+      version: '2',
+    })
+    await link.click()
+    await page.getByText(saved.body, { exact: true }).waitFor()
+    await f.json('PUT', root + '/employees/' + staff.employee.id, {
+      expectedRevision: 1,
+      access: 'none',
+    })
+    assert.deepEqual((await f.json('GET', collection)).items, [])
+    assert.equal((await f.api('GET', detail)).status, 404)
+    const reloaded = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === originalTurn + '/material-edits' && r.status() === 200,
+    )
+    await page.goto(f.base + '/#conversation=' + opened.id)
+    assert.deepEqual((await (await reloaded).json()).items, [])
+    assert.equal(await savedCard.count(), 0)
+    await f.json('PUT', root + '/employees/' + staff.employee.id, {
+      expectedRevision: 2,
+      access: 'read',
+    })
+    assert.equal((await f.json('GET', detail)).card.version, 2)
+    const newer = await f.json('POST', root + '/versions', {
+      requestId: randomUUID(),
+      expectedVersion: 2,
+      format: 'text',
+      title: saved.title,
+      body: 'Later team revision by the owner',
+    })
+    assert.equal(newer.version, 3)
+    assert.deepEqual((await f.json('GET', collection)).items, [])
+    assert.equal((await f.api('GET', detail)).status, 404)
+    assert.equal(receipts.length, 2)
   },
 )

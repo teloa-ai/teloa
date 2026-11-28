@@ -138,6 +138,20 @@ test(
     assert.equal(saved.author.turnId, r.executionId)
     assert.equal(saved.author.id, employee.employee.id)
     assert.equal(saved.body, body)
+    const edits = '/conversations/' + chat.id + '/material-edits?from=1&through=' + reply.cursor
+    const entry =
+      '/conversations/' +
+      chat.id +
+      '/messages/' +
+      reply.id +
+      '/material-edits/' +
+      saved.documentId +
+      '/versions/2'
+    assert.deepEqual((await f.json('GET', edits)).items, [])
+    assert.equal((await f.api('GET', entry)).status, 404)
+    await f.json('PUT', grant, { expectedRevision: 2, access: 'read' })
+    assert.equal((await f.json('GET', edits)).items[0].executionId, r.executionId)
+    assert.equal((await f.json('GET', entry)).body, body)
     assert.equal(
       (await f.json('GET', '/api/materials/' + visible.documentId + '/versions')).head,
       1,
@@ -158,5 +172,20 @@ test(
       ).status,
       503,
     )
+    const projectUrl = '/api/projects/' + project.id
+    for (const members of [[], [employee.employee.id]]) {
+      const current = await f.json('GET', projectUrl)
+      await f.json('POST', projectUrl + '/changes', {
+        requestId: randomUUID(),
+        expectedRevision: current.revision,
+        change: {
+          kind: 'settings',
+          fields: { title: current.title, goal: current.goal, employeeIds: members },
+        },
+      })
+      assert.deepEqual((await f.json('GET', edits)).items, [])
+      assert.equal((await f.api('GET', entry)).status, 404)
+    }
+    assert.equal((await f.json('GET', root + '/current')).digest, saved.digest)
   },
 )

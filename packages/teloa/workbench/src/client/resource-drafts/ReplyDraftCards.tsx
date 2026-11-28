@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
   canonicalJson,
-  parseDialogueCardCursor,
   replyDraftCard,
   savedReplyDraftEdition,
   type ReplyDraftCard,
@@ -12,14 +11,13 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { contentDigest } from '../content-digest.ts'
 import { ConversationObjectCard } from '../conversation/ConversationObjectCard.tsx'
-import { useConversationPages } from '../conversation/use-conversation-pages.ts'
+import {
+  dialogueCardCursorAdvances,
+  useConversationPages,
+} from '../conversation/use-conversation-pages.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { authoringLink } from './links.ts'
 import css from '../conversation/ConversationObjectCard.module.css'
-
-function advances(next: string, after: string | null) {
-  return !!parseDialogueCardCursor(next) && (!after || next > after)
-}
 
 export function useReplyDraftCards(
   conversation: string | undefined,
@@ -42,7 +40,7 @@ export function useReplyDraftCards(
     path,
     session,
     revision + attempt,
-    advances,
+    dialogueCardCursorAdvances,
   )
   const byMessage = useMemo(() => {
     const grouped = new Map<string, ReplyDraftCard[]>()

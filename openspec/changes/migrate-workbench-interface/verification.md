@@ -401,6 +401,8 @@ Firefox 从原搜索框进入群、指定员工、市场固定版本、团队资
 
 从员工原回复核对同名资料、多个片段、断线读取和撤权。两种视口、分页及实际 DSH 工具调用均有回执。[来源按钮与右栏原文](evidence/dialogue-material-sources.md)
 
+员工在对话里保存团队改稿后，原回复可按实际版次打开正文，团队 Node 离线时也可读。旧链接仍受原员工和项目的现行权限约束。[资料改稿卡与已保存的版本](evidence/dialogue-material-sources.md#从原回复核对员工保存的团队稿)
+
 ## C07 群附件复核期间的点击 · 2026-11-24
 
 [鼠标松开、主动拖出、键盘打开及跨页撤回](evidence/workbench-interrupted-actions.md#打开群附件时重新核对历史)均已在 Firefox 验证。

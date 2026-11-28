@@ -35,6 +35,10 @@ import { ExecutionTeamEntry } from './agent-team/ExecutionTeamEntry.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
 import { ReplyDraft } from '../resource-drafts/ReplyDraft.tsx'
 import { SavedReplyDraftCard, useReplyDraftCards } from '../resource-drafts/ReplyDraftCards.tsx'
+import {
+  EmployeeMaterialEditCard,
+  useDialogueMaterialEdits,
+} from '../library/DialogueMaterialEdits.tsx'
 import { HomeComposerContext } from './HomeComposerContext.tsx'
 import { Button } from './primitives/Button.tsx'
 import {
@@ -159,6 +163,13 @@ export function ConversationPane({
     chat.workRevision,
   )
   const assistantConversation = chat.place.data?.fixed === false
+  const materialEdits = useDialogueMaterialEdits(
+    home ? undefined : chat.id,
+    chat.place.data?.employee,
+    chat.messages,
+    chat.owner.sessionId,
+    chat.workRevision,
+  )
   const draftCards = useReplyDraftCards(
     !home && assistantConversation ? chat.id : undefined,
     chat.messages,
@@ -507,6 +518,17 @@ export function ConversationPane({
                                     message={item}
                                   />
                                 ))}
+                            {item.role === 'assistant' &&
+                              materialEdits.byMessage
+                                ?.get(item.id)
+                                ?.map((card) => (
+                                  <EmployeeMaterialEditCard
+                                    key={card.documentId + ':' + card.version}
+                                    card={card}
+                                    current={materialEdits.current}
+                                    revision={chat.workRevision}
+                                  />
+                                ))}
                             {planCards.byMessage.get(item.id)?.map((plan) => (
                               <ConversationPlanCard
                                 key={plan.id}
@@ -560,6 +582,14 @@ export function ConversationPane({
                           conversation={chat.id}
                           revision={chat.fileRevision + chat.messages.length}
                         />
+                      )}
+                      {materialEdits.failed && (
+                        <p role="alert">
+                          {t('material.teamEdition')} · {t('business.records.readError')}{' '}
+                          <button type="button" onClick={materialEdits.retry}>
+                            {t('common.retry')}
+                          </button>
+                        </p>
                       )}
                       {draftCards.failed && (
                         <p role="alert">
