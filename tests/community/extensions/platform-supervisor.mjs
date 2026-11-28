@@ -20,14 +20,15 @@ export async function exercisePlatformPermit(t, { imageId, archive, docker }) {
   const observe = fixture.ctx.get('observeExtensionHost')
   const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
   fixture.closePeers(() => browser.close())
-  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 880 } })
-  assert.ok(
-    (
-      await page.request.post(fixture.base + '/api/session/login', {
-        data: { password: 'synthetic owner' },
-      })
-    ).ok(),
-  )
+  async function ownerPage(viewport) {
+    const page = await browser.newPage({ locale: 'zh-CN', viewport })
+    const login = await page.request.post(fixture.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    assert.ok(login.ok())
+    return page
+  }
+  const page = await ownerPage({ width: 1280, height: 880 })
   const settings =
     fixture.base +
     '/#settings?section=extensions&extensionOwner=' +
@@ -101,12 +102,29 @@ export async function exercisePlatformPermit(t, { imageId, archive, docker }) {
   const use = await link.getAttribute('href')
   assert.deepEqual(await fixture.json('GET', use), { uses: 1 })
   assert.deepEqual(await fixture.json('POST', use, {}), { uses: 2 })
+  const peer = await ownerPage({ width: 390, height: 844 })
+  await peer.goto(settings, { waitUntil: 'domcontentloaded' })
+  const peerLink = peer.getByRole('link', { name: '打开扩展', exact: true })
+  await peerLink.waitFor()
+  const previousAddress = await peerLink.getAttribute('href')
+  assert.equal(previousAddress, use)
   await page.getByRole('button', { name: '停用', exact: true }).click()
   await link.waitFor({ state: 'detached' })
   await state('已停用 · 重启后生效').waitFor()
   await state('运行中').waitFor()
   assert.equal((await cold.observation.readStatus()).restartRequired, true)
   for (const method of ['GET', 'POST']) assert.equal((await fixture.api(method, use)).status, 409)
+  await peer.getByText('已停用 · 重启后生效', { exact: true }).waitFor()
+  await peer
+    .locator('dd')
+    .filter({ hasText: /^运行中$/u })
+    .waitFor()
+  assert.equal(await peerLink.count(), 0)
+  for (const method of ['GET', 'POST']) {
+    const stale = await peer.request.fetch(new URL(previousAddress, fixture.base).href, { method })
+    assert.equal(stale.status(), 409)
+  }
+  await peer.close()
   assert.equal(uses, 2)
   const detail = await fixture.json('GET', team.base)
   assert.equal(detail.permission.level, 'run')

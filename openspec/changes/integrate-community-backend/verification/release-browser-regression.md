@@ -82,3 +82,9 @@ node --test --test-concurrency=1 tests/community/workbench-{assets,chat,login,st
 2026-11-28，从 macOS 生成的发行源码包 SHA-256 为 `18b9c39b7dc3055c05dffae367ebfd5f550510ff0ed5dc5c47bfadcc0cbc7c5b`。macOS 从源码包、Ubuntu 从仅含新职责包的同提交检出离线安装并构建。平台、Node、适配器和工作台的摘要相同，工作台资产为 `ec46b4b74c145ae5bd6f3cf501db3fdd426a8add73c5eb7efffbd2d5fdf503af`。扣除工作流包中与机器有关的调试映射后，九份 Worker 程序逐字节摘要一致。Ubuntu 也从发行包建成了平台、Node、Worker 和执行器四个镜像。
 
 独立 Ubuntu 的六份测试共 14/14 通过，零跳过、零取消，用时 293.7 秒。其中一项在另一标签页显式退出后让身份接口返回 503，设置页清除了原登录的私有内容。其余用例覆盖六标签页对话、独立发行平台登录、实时连接恢复及测试数据库的启动和清理。[跨设备设置与退出](../../../../tests/community/workbench-display.test.mjs) · [数据库测试环境](../../../../tests/community/database-fixture.mjs)
+
+## 在 Ubuntu 安装配对修复 `7d92e664`
+
+源码包 SHA-256 为 `fe51f4c87b48271761aaf8cc19326e562658cd3e05031497029c2b4adbfd7494`。Ubuntu 冻结检出的平台与 Firefox 配对用例 2/2 通过，用时 34.9 秒。另从发行包构建四个镜像，在断网安装打开三条示例记录并另建空团队，浏览器对外请求为零。以 `0a13f393` 为基线的分支质量检查涵盖 3,147 个文件，OpenSpec 严格校验 7/7 通过。[配对用例](../../../../tests/community/personal-node-enrollment.test.mjs)
+
+Ubuntu 首轮正式安装中，Compose 配对、选择和解除宿主用时 78.1 秒，通过。原生 pnpm 首次启动超过用例的 125 秒时限。独立重跑同一原生用例，通过，用时 188.2 秒，保留首次超时。两个安装入口的组件、数据库版本和 Worker 程序一致。11 个卷的冷恢复保留 70,016 字节正文和已验收报告；结果未知的操作一次写入、一次核对，被拒绝操作零写入。[原生安装](../../../../tests/community/native-installation.test.mjs) · [恢复核对](../../../../tests/community/recovery/acceptance.mjs)
