@@ -30,3 +30,5 @@ Firefox 打开六个正式工作台标签页，接收同一条流式回复。临
 四份测试文件串行 7/7 通过，用时 114.2 秒，包含六页共享、断线后的历史、32 MiB 慢终端期间的聊天与批准。此前曾在 15 秒内未看到接手页打开连接，其中一次已发出新的 HTTP 请求，浏览器仍在连接。以上复现分别记录；一次通过不能解释每次超时的原因。[共享连接](../../../../tests/community/workbench-chat.test.mjs) · [终端与批准](../../../../tests/community/interactive-terminal-browser.test.mjs)
 
 2026-11-27，`da379f54` 全量中的注册重试超过了 20 秒的测试等待时间，同一提交单独重跑通过。验收现在先让 Firefox 的时钟走过 12 秒的登记期限，再分别核对平台真实 HTTP 重试答复中的对话号、浏览器打开 SSE 后收到的快照、服务器看到的取消以及数据库中剩余的订阅。注册生命周期文件共 3 项通过，用时 18.3 秒。[首轮和原提交复验](../../integrate-community-backend/verification/community-suite-and-workbench-receipts.md#冻结版本-da379f54) · [Firefox 用例](../../../../tests/community/workbench-stream-lifecycle.test.mjs)
+
+2026-11-28，在只打开一个 Firefox 标签页时，测试 HTTP 服务省略了一个持久更新。持有连接的页面随后发现游标不连续，向其他标签页广播了同步请求，五秒内仍未取得新快照。现在持有连接的页面会直接重新订阅。复验收到第二份快照及其后的一条更新，旧流缺少前序的更新没有交给页面。包含订阅替换、过期心跳、拒绝迟到和注册超时的四项测试全部通过，用时 44 秒。[单标签页断点复验](../../../../tests/community/workbench-stream-lifecycle.test.mjs)

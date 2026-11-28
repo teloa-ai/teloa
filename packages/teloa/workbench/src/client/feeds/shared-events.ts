@@ -166,7 +166,11 @@ export class SharedWorkbenchEvents {
       if (notice.cursor === this.cursor) return
       if (notice.previousCursor !== this.cursor) {
         this.observers.refresh()
-        this.broadcast({ kind: 'sync' })
+        if (this.leader === this.me) {
+          // BroadcastChannel does not deliver a tab's request to itself.
+          this.abandon()
+          this.plan()
+        } else this.broadcast({ kind: 'sync' })
         return
       }
       this.cursor = notice.cursor
@@ -279,6 +283,7 @@ export class SharedWorkbenchEvents {
           if (this.source !== source || generation !== this.generation) return
           const notice: WorkbenchNotice = JSON.parse(event.data)
           this.applyNotice(notice)
+          if (this.source !== source) return
           this.broadcast({ kind: 'notice', notice })
           if (notice.type === 'reset') {
             this.abandon()

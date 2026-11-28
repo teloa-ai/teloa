@@ -1,9 +1,87 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { buildBrowserFixture } from './browser-fixture-bundle.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
+
+test('a single tab replaces its own stream after a gap and receives the next confirmed change', async (t) => {
+  const bundle = await buildBrowserFixture(
+    'packages/teloa/workbench/src/client/feeds/shared-events.ts',
+    'WorkbenchFeed',
+  )
+  let registrations = 0
+  const streams = new Map()
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost')
+    if (req.method === 'POST' && url.pathname === '/workbench/subscriptions') {
+      const subscriptionId = 'subscription-' + ++registrations
+      res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          subscriptionId,
+          cursor: subscriptionId + '.0',
+          conversations: [],
+          attention: { pending: 0 },
+        }),
+      )
+    } else if (url.pathname === '/workbench/events') {
+      const id = url.searchParams.get('subscription')
+      streams.set(id, res)
+      res.once('close', () => streams.delete(id))
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(': open\n\n')
+    } else {
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<html></html>')
+    }
+  }).listen(0, '127.0.0.1')
+  t.after(() => {
+    server.closeAllConnections()
+    return new Promise((resolve) => server.close(resolve))
+  })
+  await once(server, 'listening')
+  const browser = await firefox.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.goto('http://127.0.0.1:' + server.address().port)
+  await page.addScriptTag({ content: bundle.code })
+  await page.evaluate(() => {
+    const events = { snapshots: [], changes: [] }
+    globalThis.gapReview = events
+    new globalThis.WorkbenchFeed.SharedWorkbenchEvents(
+      { workspace: { id: 'workspace' }, sessionId: 'owner' },
+      {
+        snapshot: (value) => events.snapshots.push(value.subscriptionId),
+        notice: (value) => events.changes.push(value.cursor),
+        refresh() {},
+        clear() {},
+      },
+    )
+  })
+  function change(id, before, after) {
+    const notice = {
+      type: 'change',
+      change: { kind: 'attentionChanged' },
+      previousCursor: id + '.' + before,
+      cursor: id + '.' + after,
+    }
+    streams
+      .get(id)
+      .write('id: ' + notice.cursor + '\nevent: change\ndata: ' + JSON.stringify(notice) + '\n\n')
+  }
+  await page.waitForFunction(() => globalThis.gapReview.snapshots.length === 1)
+  change('subscription-1', 1, 2)
+  await page.waitForFunction(() => globalThis.gapReview.snapshots.length === 2, null, {
+    timeout: 5000,
+  })
+  change('subscription-2', 0, 1)
+  await page.waitForFunction(() => globalThis.gapReview.changes.length > 0)
+  assert.deepEqual(await page.evaluate(() => globalThis.gapReview), {
+    snapshots: ['subscription-1', 'subscription-2'],
+    changes: ['subscription-2.1'],
+  })
+})
 
 test('an already expired heartbeat delivered to a visible tab does not displace its live stream', async (t) => {
   const bundle = await buildBrowserFixture(
