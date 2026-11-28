@@ -18,3 +18,11 @@
 2026-11-26，在 Firefox 按住「确认撤回发布副本」后重新核对阅读范围。修正前，正文收起造成按钮移位，即使鼠标停在原处并松开，撤回请求也可能没有发出。修正后按下时写请求为零，原地松开才提交。丢失回执后可从原请求核对，同一阅读器里的另一份副本仍可用。[实际操作](../../../../tests/community/artifact-publications-browser.test.mjs)
 
 工作台类型检查和构建通过。串行运行 `tests/community/artifact-publications-browser.test.mjs`、`tests/community/group-published-artifacts.test.mjs` 和 `tests/community/conversation-receipt-review.test.mjs`，5/5 通过，耗时 79 秒。
+
+## 副本正文重新出现时核对撤回
+
+2026-11-28，Ubuntu 的 `b689cb95` 整轮在点击「核对原撤回请求」后等不到重提入口。macOS Firefox 也复现了同一表现。让第一次撤回返回 503，按住核对按钮，恢复阅读权限核对的响应，等副本正文重新显示再原地松手。移动后的核对按钮没有收到点击。
+
+修正后，在正文恢复时松手能查到原请求号的回执，返回 200 和 `missing`，写入请求仍只有一次。本人明确重提后，第二次写入的内容和请求号与第一次相同。丢失这次成功回执后再核对，读到 `received`，接收方失去这份副本的读取权限，另一份副本继续可读。[浏览器操作与平台回执](../../../../tests/community/artifact-publications-browser.test.mjs)
+
+Ubuntu 串行运行发布阅读器、发布接口和项目发布规则三份用例，5/5 通过，用时 175.0 秒。macOS 首轮 3/5，两项在刷新等候页面 `load` 时超时。改为等待文档就绪，再核对实际控件及回执，复验 4/5，通过了上述撤回及项目规则用例。另一项在重取原回复的文件清单时超时，其运行结果单独保留。[文件清单的独立验收](reply-files.md)

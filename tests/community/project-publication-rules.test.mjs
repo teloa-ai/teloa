@@ -123,7 +123,7 @@ test(
         await route.continue()
       },
     )
-    await page.reload()
+    await page.reload({ waitUntil: 'domcontentloaded' })
     const rulesEntry = page.getByRole('button', { name: '发布规则', exact: true })
     await clickDuringUpdate(page, rulesEntry, async () => {
       releaseList.resolve()

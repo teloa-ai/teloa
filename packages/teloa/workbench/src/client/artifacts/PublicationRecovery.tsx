@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useI18n } from '../i18n/provider.tsx'
+import { useMousePress } from '../use-mouse-press.ts'
 import type { PendingPublication, usePublicationRequests } from './publication-requests.ts'
 
 export function PublicationRecovery({
@@ -15,6 +16,8 @@ export function PublicationRecovery({
 }) {
   const { t } = useI18n()
   const active = useRef(false)
+  const checkPress = useMousePress()
+  const retryPress = useMousePress()
   const [working, setWorking] = useState(false),
     [missing, setMissing] = useState(false),
     [error, setError] = useState('')
@@ -39,7 +42,12 @@ export function PublicationRecovery({
     <>
       {error && <p role="alert">{error}</p>}
       {missing && <p role="status">{t('artifact.publication.noReceipt')}</p>}
-      <button type="button" disabled={working || disabled} onClick={() => void handle(false)}>
+      <button
+        type="button"
+        {...checkPress}
+        disabled={working || disabled}
+        onClick={() => void handle(false)}
+      >
         {t(
           item.kind === 'publish'
             ? 'artifact.publication.recover'
@@ -47,7 +55,12 @@ export function PublicationRecovery({
         )}
       </button>
       {missing && (
-        <button type="button" disabled={working || disabled} onClick={() => void handle(true)}>
+        <button
+          type="button"
+          {...retryPress}
+          disabled={working || disabled}
+          onClick={() => void handle(true)}
+        >
           {t(
             item.kind === 'publish'
               ? 'artifact.publication.sendAgain'

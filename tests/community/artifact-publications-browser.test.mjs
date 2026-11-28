@@ -131,8 +131,8 @@ test(
     await missingReceipt
     assert.equal((await json('GET', '/api/publications')).items.length, 1)
     await panel.getByRole('button', { name: '核对原发布请求' }).waitFor()
-    await page.reload()
-    await page.goto(base + '/#materials')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.goto(base + '/#materials', { waitUntil: 'domcontentloaded' })
     await page.getByRole('link', { name: '发布记录', exact: true }).click()
     const lookup = page.waitForResponse(
       (r) =>
@@ -299,10 +299,20 @@ test(
       await reader.getByText('以这个版本作复核。', { exact: true }).waitFor({ state: 'hidden' })
       assert.deepEqual(withdrawals, [])
       await page.mouse.up()
+      await pressMouseOn(page, checkWithdrawal.and(page.locator(':enabled')))
     } finally {
       verifyingCopy.release()
     }
-    await checkWithdrawal.click()
+    await reader.getByText('以这个版本作复核。', { exact: true }).waitFor()
+    const receiptPath = '/api/publications/receipts/withdraw/' + withdrawals[0].requestId
+    const withdrawalReceipt = (r) =>
+      r.request().method() === 'GET' && new URL(r.url()).pathname === receiptPath
+    const [originalReceipt] = await Promise.all([
+      page.waitForResponse(withdrawalReceipt),
+      page.mouse.up(),
+    ])
+    assert.equal(originalReceipt.status(), 200)
+    assert.deepEqual(await originalReceipt.json(), { state: 'missing' })
     const resubmit = reader.getByRole('button', { name: '按原内容重新撤回', exact: true })
     await resubmit.waitFor()
     assert.equal(withdrawals.length, 1)
@@ -313,12 +323,7 @@ test(
     )
     await resubmit.click()
     await resubmit.waitFor({ state: 'hidden' })
-    const confirmedWithdrawal = page.waitForResponse(
-      (r) =>
-        r.request().method() === 'GET' &&
-        new URL(r.url()).pathname ===
-          '/api/publications/receipts/withdraw/' + withdrawals[0].requestId,
-    )
+    const confirmedWithdrawal = page.waitForResponse(withdrawalReceipt)
     await checkWithdrawal.click()
     assert.deepEqual(await (await confirmedWithdrawal).json(), {
       state: 'received',
@@ -537,14 +542,17 @@ test(
         let unavailable = true
         const fetch = globalThis.fetch.bind(globalThis)
         globalThis.fetch = (input, options) => {
-          const url = new URL(input instanceof Request ? input.url : input, location.href)
-          if (unavailable && url.origin === location.origin && url.pathname === filePath)
+          const url = new URL(
+            input instanceof Request ? input.url : input,
+            globalThis.location.href,
+          )
+          if (unavailable && url.origin === globalThis.location.origin && url.pathname === filePath)
             return Promise.resolve(
               Response.json({ error: 'file_list_unavailable' }, { status: 503 }),
             )
           return fetch(input, options)
         }
-        document.addEventListener(
+        globalThis.document.addEventListener(
           'click',
           (event) => {
             if (event.target.closest?.('[data-reply-files-error] button')) unavailable = false
