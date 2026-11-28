@@ -89,6 +89,7 @@ try {
     'database-fixture.mjs',
     'scripted-background.test.mjs',
     'protocol-fixture.mjs',
+    'compose-project.mjs',
     'scripted-node.mjs',
     'background/target.mjs',
   ]) {
@@ -97,11 +98,15 @@ try {
   }
   // Use the populated pnpm store and the runtime files from the selected release packages.
   isolateWorkspace(temporary, { emptyRoot: false })
+  // On a separate filesystem pnpm would otherwise select an empty store next to the fixture.
+  const store = execFileSync('pnpm', ['store', 'path'], { encoding: 'utf8' }).trim()
   run('pnpm', [
     '--filter',
     'teloa-offline-verification',
     ...filters,
     'install',
+    '--store-dir',
+    store,
     '--offline',
     '--prod',
     '--no-optional',

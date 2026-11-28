@@ -58,3 +58,7 @@ Ubuntu 从新归档离线冻结安装并构建了发行目录及同一提交的�
 同一冻结检出在 Ubuntu 联验两个真实 DSH 宿主、扩展管理、两种对话环境和原交办卡，9/9 通过，耗时 342.5 秒，零跳过。macOS 冻结检出的四项交办卡验收通过，随后远程 MCP 审批用例达到 150 秒时限。两种部署的首次复验中，Compose 通过；原生 pnpm 在 125 秒内未就绪。首轮安装计 1/2。[扩展停用](isolated-dsh-extensions.md#ubuntu-上复验停用与实际宿主状态) · [安装入口](../../../../tests/community/native-installation.test.mjs)
 
 在 Android 15 验收模拟器运行 Chrome 对话录音，用已准备的 SenseVoice 模型识别同一段合成语音。第一次直接提交系统音频转换器生成的 WAV，Node 的原始音频格式校验返回 `invalid_recording`。将同一份单声道 16 kHz 采样写成工作台发送的 PCM WAV 后重跑，Android 原草稿转写和直接识别各通过一次，2/2，零跳过，耗时 76.4 秒。[手机原草稿与取消](../../../../tests/community/web-voice-browser.test.mjs) · [本地识别](../../../../tests/community/web-voice.test.mjs)
+
+在同一冻结提交重跑两种安装，2/2 通过，用时 169.8 秒。第一次版本对比在新的证据目录缺少由断网开箱生成的 Compose 报告；在同一目录重跑断网开箱后，原生和 Compose 的组件、数据库版本、Worker 程序全部一致。独立完成 11 个卷的冷恢复后，已确认的 70,016 字节正文保持一致；结果未知的外部操作有一次写入、一次核对，已拒绝操作为零次写入。[冷恢复](../../../../tests/community/recovery/acceptance.mjs)
+
+macOS 用原来的 150 秒时限独立重跑远程 MCP 审批，1/1 通过，用时 97.6 秒。上一个 Ubuntu 候选 `b689cb95` 的整轮为 489 项，485 项通过，失败 2 项，按条件跳过 2 项，零取消；失败分别是副本撤回回执和员工脚本许可回执。在 `d217219e` 的 macOS 冻结检出串行重跑这两份测试文件，6/6 通过。整轮结果和定向复验分开保留。
