@@ -119,6 +119,8 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 
 2026-11-25，沿用 [A5-D10](../../../docs/architecture/foundation/a5-extension-isolation.md#5-安装启用和使用授权分开a5-d10) 的安装、启用和员工授权边界。平台按已配对的团队环境保存固定版扩展的准备与运行许可。每次决定带上用户核对过的版本、Node 与上一修订号。可信控制器复核同一份许可，用户可以在原设置页查询当时的回执与现在的决定。[设置页操作](../../../docs/teams/extension-preparation.md#在配对环境中确认扩展许可)
 
+2026-11-28，按 [A5-D11](../../../docs/architecture/foundation/a5-extension-isolation.md#6-热更新只影响对应环境a5-d11) 接入原详情的「启用选择」。平台在同一次读取中核验原宿主的启用选择与运行条目；必须得到该宿主本次变更需要重启的回执，才向用户提示重启。读取状态不触发启停。[操作说明](../../../docs/teams/extension-preparation.md#在配对环境中确认扩展许可)
+
 ### 网页录音可选 MiniMax
 
 2026-11-25，项目负责人在本次会话确认「保留 MiniMax 作为可选项，配置凭据并明确选用后才发送录音」。平台保管专用识别凭据，按录音开始时的服务选择和修订核对这一次发送。继续使用 D3 的原对话草稿、取消和原音丢弃规则。默认本地识别、语音播报和通话各自按原范围办理。[D3-D01](../../../docs/architecture/entrypoints/d3-voice-and-devices.md#录音在哪里识别d3-d01)
@@ -130,3 +132,7 @@ R02 将包定义和 SHA-256 随发行交付。平台的 Cordis 模块分别负�
 - 团队 OAuth「默认上限一小时，超过或未声明有效期时提示调整授权服务」。[授权服务器实际签发的有效期](../../../docs/architecture/foundation/a5-application-oauth.md#在团队-node-调用)
 - 跨项目分享记忆时「接收人也须有依据权限」。[跨项目分享](../../../docs/architecture/core/b4-context/memory-sources.md#跨项目分享一版记忆)
 - 自动记忆「允许本人显式启用每日整理，并选择可读取的私人对话范围」。[每日整理](../../../docs/architecture/core/b4-context/memory-sources.md#按日整理本人的私人对话)
+
+## 2026-11-28 团队扩展停用后等待宿主重启
+
+项目负责人在扩展启停讨论中确认「立即收起使用入口并拒绝新调用，保留管理页查看实际状态」。宿主可能需要重启才会停止，本人需要在这段时间内控制哪些新操作可以进入。[A5-D11](../../../docs/architecture/foundation/a5-extension-isolation.md#6-热更新只影响对应环境a5-d11) 记载产品规则。首版已接入的入口在平台核对本次安装与启用选择，第三方前端扩展的跨端接入继续按 A5-D09 安排。

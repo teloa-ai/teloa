@@ -274,6 +274,10 @@ export async function openExtensionSandbox(
       containerId: id,
       initial: status,
       observation,
+      async setEnabled(selected: boolean) {
+        const receipt = await request(selected ? 'enable' : 'disable')
+        if (receipt.error || receipt.status.selected !== selected) throw unavailable()
+      },
       request,
       close() {
         closingObservation.abort()

@@ -110,9 +110,11 @@ export function MarketPluginInstallations({
         {controls}
       </header>
       {selected ? (
-        detail.data ? (
+        detail.data && detail.data.id === selected && detail.data.team?.id === team ? (
           <RuntimeExtensionDetail
+            key={owner.sessionId + team + selected + detail.data.versionId}
             item={detail.data}
+            current={detail.revision === revision}
             session={owner.sessionId + ':' + owner.workspace.id}
             reload={() => refresh((n) => n + 1)}
             manage={
@@ -120,7 +122,16 @@ export function MarketPluginInstallations({
             }
           />
         ) : (
-          <RequestStatus error={team ? detail.error : 'team_extension_missing'} />
+          <RequestStatus
+            error={
+              detail.data
+                ? 'invalid_business_response'
+                : team
+                  ? detail.error
+                  : 'team_extension_missing'
+            }
+            retry={() => refresh((n) => n + 1)}
+          />
         )
       ) : (
         <div className={css.content}>
@@ -175,7 +186,11 @@ export function MarketPluginInstallations({
                     </span>
                   </span>
                   <span className={css.installationStatus}>
-                    {t(extensionRuntimeLabel[item.runtime])}
+                    {t(
+                      extensionRuntimeLabel[
+                        directory.revision === revision ? item.runtime : 'unverified'
+                      ],
+                    )}
                   </span>
                   <ChevronRight size={16} aria-hidden />
                 </button>

@@ -10,7 +10,7 @@ import {
 } from '@teloa/protocol'
 import { contentDigest } from '@teloa/protocol/node'
 import { publishResourceArtifact, readBinaryUpload, resourceFileState } from '../files/index.ts'
-import { HttpError } from '../http/index.ts'
+import { HttpError, jsonBody, type RequestContext } from '../http/index.ts'
 import { installedExtension, selectExtensions, type ExtensionRow } from './installations.ts'
 import { extensionObservations } from './observations.ts'
 import {
@@ -101,7 +101,8 @@ export const extensionsPlugin = {
     const observations = extensionObservations(ctx, assertPermission)
     ctx.set('observeExtensionHost', observations.register)
     async function present(owner: TeamScope, row: ExtensionRow) {
-      return view(row, ctx, await observations.read(owner, row))
+      const status = await observations.read(owner, row)
+      return view(row, ctx, status?.runtime ?? 'unverified')
     }
     async function readDetail(
       owner: TeamScope,
@@ -111,9 +112,43 @@ export const extensionsPlugin = {
       const { row, ...fields } = await ctx.database.transaction((c) =>
         detail(c, ctx, owner, team, id),
       )
-      return { ...(await present(owner, row)), ...fields }
+      const { status, entry, control } = await observations.detail(owner, row)
+      return {
+        ...view(row, ctx, status?.runtime ?? 'unverified'),
+        ...fields,
+        entry,
+        control: fields.permission?.level === 'run' ? control : null,
+        enablement:
+          status?.installed && status.runtime !== 'unverified'
+            ? { selected: status.selected, restartRequired: status.restartRequired === true }
+            : null,
+      }
     }
     mountExtensionPermissions(ctx, ownerOf, assertPermission)
+    const installation = '/api/teams/:team/extensions/:id/versions/:version/permissions/:permission'
+    async function installedFor(req: RequestContext) {
+      const owner = await ctx.identity.requireOwnerView(req.request, req.url)
+      const row = await ctx.database.transaction((c) =>
+        installedExtension(c, owner, req.params.team!, req.params.id!),
+      )
+      req.response.setHeader('Cache-Control', 'no-store')
+      return { owner, row }
+    }
+    const use = async (req: RequestContext) => {
+      const { owner, row } = await installedFor(req)
+      return observations.dispatch(owner, row, req)
+    }
+    ctx.http.route(ctx, 'GET', installation + '/use', use)
+    ctx.http.route(ctx, 'POST', installation + '/use', use)
+    ctx.http.route(ctx, 'POST', installation + '/selection', async (req) => {
+      const { owner, row } = await installedFor(req)
+      const choice = z
+        .strictObject({ selected: z.boolean(), revision: z.uuid() })
+        .safeParse(await jsonBody(req.request))
+      if (!choice.success) throw new HttpError(400, 'invalid_extension_choice')
+      await observations.select(owner, row, req, choice.data)
+      return { acknowledged: true }
+    })
     const artifact = '/api/teams/:team/extensions/:id/versions/:version/artifacts/:digest'
     async function fixed(
       c: PoolClient,

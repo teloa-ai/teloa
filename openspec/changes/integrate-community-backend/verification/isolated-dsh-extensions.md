@@ -43,3 +43,15 @@
 2026-11-27，向运行状态读口交付一份声称「已停止」、其中仍有一条活跃记录的回执，原构建显示了「已停止」。现在目录和详情将这类矛盾显示为「待核对」。安装标记与「未安装」矛盾，或「部分运行」的活跃条目为零或已占全部时，也按待核对处理。等重启才生效的用户选择仍可正确显示，例如已经取消启用、实际仍在运行。[协议](../../../../packages/teloa/protocol/src/teams/extensions.ts) · [现场回执样本](../../../../tests/community/extension-observations.test.mjs)
 
 编译共享协议，串行运行扩展现场观测和许可的两份用例，4/4 通过，用时 47 秒，零跳过、零取消。
+
+## 停用后等待重启
+
+已接入的控制器可在登记安装时提供启停操作。经审查的平台插件可以为同一份安装登记使用入口。平台用团队、资源、版本和本次许可定位它，每次打开或调用都要重新从宿主读取启用选择和运行状态。宿主报告仍在运行时，单凭这个状态无法重新打开已经停用的入口。[平台检查](../../../../packages/teloa/platform/src/domains/extensions/observations.ts) · [正式决定](../../../../docs/architecture/foundation/a5-extension-isolation.md#6-热更新只影响对应环境a5-d11)
+
+2026-11-28，接口测试让原状态读取等待返回，在此期间使其失效，再迟交「运行中」回执；原调用被拒绝。提交停用后先让宿主等待，验证等待期间也无法使用。确认后模拟宿主仍有运行条目，管理详情分别返回已停用、需要重启和实际运行中。再次提交旧修订的请求，宿主收到的启停操作总数仍为一次。[并发与旧请求](../../../../tests/community/extension-observations.test.mjs)
+
+构建共享协议、平台、Node、执行器与工作台后，串行运行 `node --test --test-concurrency=1 tests/community/extension-observations.test.mjs tests/community/extension-permissions.test.mjs tests/community/team-extensions.test.mjs`，7/7 通过，耗时 3 分 29 秒。另验平台及工作台类型检查通过。开发中有一次测试在平台构建完成前加载旧接口，收到的详情缺少启停修订；上述数字来自完整构建后的同组复验。
+
+在已构建的包上运行 `node --test tests/community/extensions/isolated-host.test.mjs`，三个真实 Docker 场景均通过，耗时 1 分 36 秒。Firefox 在设置页停用需要重启的扩展后，原入口消失，原地址的 GET 和 POST 均返回 409，合成入口的调用次数停在停用前的两次。刷新后仍能看见宿主正在运行。测试也验证核对期间隐藏旧状态，恢复响应后重新显示实际结果。第一次联跑只拦下一个详情响应，另一个合法刷新可能先到达，导致等待断言失败；按团队详情拦住本轮所有成功响应后重跑了整组三项。[实拍](../../migrate-workbench-interface/evidence/skeleton-screens/current-extension-restart-pending.png) · [浏览器与真实宿主](../../../../tests/community/extensions/platform-supervisor.mjs)
+
+这次使用了已登记的可信控制器和测试专用的使用入口。默认发行接线与第三方前端跨端接入各按原范围跟踪。

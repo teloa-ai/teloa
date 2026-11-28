@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { firefox } from 'playwright'
@@ -17,7 +18,7 @@ export async function exercisePlatformPermit(t, { imageId, archive, docker }) {
   await team.upload()
   const session = await fixture.json('GET', '/api/session')
   const observe = fixture.ctx.get('observeExtensionHost')
-  const browser = await firefox.launch()
+  const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
   fixture.closePeers(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 880 } })
   assert.ok(
@@ -27,13 +28,13 @@ export async function exercisePlatformPermit(t, { imageId, archive, docker }) {
       })
     ).ok(),
   )
-  await page.goto(
+  const settings =
     fixture.base +
-      '/#settings?section=extensions&extensionOwner=' +
-      team.team.id +
-      '&extension=' +
-      team.selection.resourceId,
-  )
+    '/#settings?section=extensions&extensionOwner=' +
+    team.team.id +
+    '&extension=' +
+    team.selection.resourceId
+  await page.goto(settings, { waitUntil: 'domcontentloaded' })
   const state = (name) => page.locator('dd').filter({ hasText: new RegExp('^' + name + '$') })
   await state('待核对').waitFor()
   const installationId = randomUUID()
@@ -53,10 +54,10 @@ export async function exercisePlatformPermit(t, { imageId, archive, docker }) {
     for (const name of await volumes()) await cli('volume', 'rm', name)
   })
   // This verifier stays with the trusted controller. The package only receives the pinned archive and its own state volume.
-  function open(receipt, restore = false) {
+  function open(receipt, restore = false, hotReload = true) {
     return openExtensionSandbox(
       { imageId, installationId, socketPath },
-      { selection: team.selection, archive, hotReload: true, restore },
+      { selection: team.selection, archive, hotReload, restore },
       {
         revoked: new AbortController().signal,
         assertCurrent: (target, action) =>
@@ -87,12 +88,62 @@ export async function exercisePlatformPermit(t, { imageId, archive, docker }) {
     await cli('exec', running.containerId, 'cat', '/var/lib/teloa/extension/fixture-log'),
     'started',
   )
+  await page.goto(settings, { waitUntil: 'domcontentloaded' })
+  await state('已启用').waitFor()
+  await running.close()
+  const cold = await open(grant.receipt, true, false)
+  handles.push(cold)
+  let uses = 0
+  const entry = { open: () => ({ uses: ++uses }), call: () => ({ uses: ++uses }) }
+  await observe(session, grant.receipt, cold.observation, { entry, setEnabled: cold.setEnabled })
+  const link = page.getByRole('link', { name: '打开扩展', exact: true })
+  await link.waitFor()
+  const use = await link.getAttribute('href')
+  assert.deepEqual(await fixture.json('GET', use), { uses: 1 })
+  assert.deepEqual(await fixture.json('POST', use, {}), { uses: 2 })
+  await page.getByRole('button', { name: '停用', exact: true }).click()
+  await link.waitFor({ state: 'detached' })
+  await state('已停用 · 重启后生效').waitFor()
+  await state('运行中').waitFor()
+  assert.equal((await cold.observation.readStatus()).restartRequired, true)
+  for (const method of ['GET', 'POST']) assert.equal((await fixture.api(method, use)).status, 409)
+  assert.equal(uses, 2)
+  const detail = await fixture.json('GET', team.base)
+  assert.equal(detail.permission.level, 'run')
+  assert.equal(detail.entry, null)
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await state('已停用 · 重启后生效').waitFor()
+  await state('运行中').waitFor()
+  assert.equal(await link.count(), 0)
+  if (process.env.TELOA_UI_EVIDENCE) {
+    await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+    const stateList = page.locator('dl').filter({ has: state('已停用 · 重启后生效') })
+    await stateList.screenshot({
+      path: resolve(process.env.TELOA_UI_EVIDENCE, 'current-extension-restart-pending.png'),
+      animations: 'disabled',
+    })
+  }
+  const held = fixture.holdSuccessfulResponses('GET', team.base)
+  try {
+    await page
+      .getByRole('region', { name: '团队扩展', exact: true })
+      .getByRole('button', { name: '刷新', exact: true })
+      .press('Enter')
+    await held.received
+    await state('待核对').waitFor()
+    await state('已停用 · 重启后生效').waitFor({ state: 'detached' })
+  } finally {
+    held.release()
+  }
+  await state('已停用 · 重启后生效').waitFor()
+  await page.goto(fixture.base + '/#market?type=plugin', { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: '安装与维护', exact: true }).press('Enter')
+  await page.getByRole('button', { name: /设备交接组.*运行中/ }).waitFor()
   await fixture.json('POST', team.path, team.command('none', 1))
   await page.getByRole('button', { name: /设备交接组.*待核对/ }).waitFor()
   const newGrant = await fixture.json('POST', team.path, team.command('prepare', 2))
   const deadline = Date.now() + 30000
-  while ((await containers()).includes(running.containerId) && Date.now() < deadline)
-    await delay(200)
+  while ((await containers()).includes(cold.containerId) && Date.now() < deadline) await delay(200)
   assert.deepEqual(await containers(), [])
   assert.equal((await volumes()).length, 1)
   await assert.rejects(open(grant.receipt, true))

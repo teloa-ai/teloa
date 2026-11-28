@@ -55,6 +55,10 @@ test('only a live observation for the current edition and permission can report 
   for (const [state, expected] of [
     [running, 'running'],
     [{ ...running, selected: false }, 'running'],
+    [{ ...running, selected: false, restartRequired: true }, 'running'],
+    [{ ...stopped, selected: true, restartRequired: true }, 'stopped'],
+    [{ ...running, restartRequired: true }, 'unverified'],
+    [{ ...stopped, restartRequired: true }, 'unverified'],
     [{ ...stopped, selected: true }, 'stopped'],
     [{ installed: false, selected: false, rows: 0, active: 0, runtime: 'absent' }, 'absent'],
     [{ ...running, rows: 2, runtime: 'partial' }, 'partial'],
@@ -68,7 +72,17 @@ test('only a live observation for the current edition and permission can report 
     [{ ...stopped, runtime: 'partial' }, 'unverified'],
   ]) {
     result = state
-    assert.equal(await runtime(), expected)
+    const detail = await f.json('GET', a.base)
+    assert.equal(detail.runtime, expected)
+    assert.deepEqual(
+      detail.enablement,
+      expected === 'unverified' || !state.installed
+        ? null
+        : {
+            selected: state.selected,
+            restartRequired: state.restartRequired === true,
+          },
+    )
   }
   const started = Promise.withResolvers(),
     reply = Promise.withResolvers()
@@ -88,8 +102,11 @@ test('only a live observation for the current edition and permission can report 
   assert.equal(await runtime(), 'unverified')
   result = stopped
   assert.equal(await runtime(), 'stopped')
-  assert.equal((await f.json('GET', b.base)).runtime, 'unverified')
+  const otherTeam = await f.json('GET', b.base)
+  assert.equal(otherTeam.runtime, 'unverified')
+  assert.equal(otherTeam.enablement, null)
   actual.close()
+  assert.equal((await f.json('GET', a.base)).enablement, null)
   assert.equal(await runtime(), 'unverified')
 })
 
@@ -119,5 +136,71 @@ test('a stalled host shares one bounded read across directory and details and re
   } finally {
     source.close()
     stalled.resolve(stopped)
+  }
+})
+
+test('disabling blocks new uses and stale requests before a still-running host restarts', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  const owner = await f.json('GET', '/api/session')
+  const a = await adoptTestExtension(f, '扩展管理', Buffer.from('same edition'))
+  await a.upload()
+  const { receipt } = await f.json('POST', a.path, a.command('run', 0))
+  let status = running
+  const accepted = Promise.withResolvers(),
+    finish = Promise.withResolvers()
+  const entered = Promise.withResolvers(),
+    late = Promise.withResolvers()
+  let read = async () => status
+  const source = reader(a, () => read())
+  let uses = 0,
+    changes = 0
+  await f.ctx.get('observeExtensionHost')(owner, receipt, source.port, {
+    entry: { open: () => ({ count: ++uses }), call: () => ({ count: ++uses }) },
+    async setEnabled(selected) {
+      changes++
+      accepted.resolve()
+      await finish.promise
+      status = { ...running, selected, restartRequired: true }
+      source.changed()
+    },
+  })
+  const detail = await f.json('GET', a.base)
+  assert.equal(detail.entry.permissionId, receipt.requestId)
+  const base = a.base + '/versions/' + detail.versionId + '/permissions/' + receipt.requestId
+  const oldChoice = { selected: false, revision: detail.control.revision }
+  assert.equal((await f.api('POST', base + '/use?asEmployee=1')).status, 403)
+  assert.equal((await f.api('GET', base + '/use', undefined, '')).status, 401)
+  assert.deepEqual(await f.json('GET', base + '/use'), { count: 1 })
+  read = () => {
+    entered.resolve()
+    return late.promise
+  }
+  const old = f.api('POST', base + '/use')
+  try {
+    await entered.promise
+    read = async () => status
+    source.changed()
+    assert.equal((await old).status, 409)
+    const refreshed = await f.json('GET', a.base)
+    assert.equal((await f.api('POST', base + '/selection', oldChoice)).status, 409)
+    const choice = { selected: false, revision: refreshed.control.revision }
+    const pending = f.api('POST', base + '/selection', choice)
+    await accepted.promise
+    assert.equal((await f.json('GET', a.base)).entry, null)
+    assert.equal((await f.api('POST', base + '/use')).status, 409)
+    finish.resolve()
+    assert.equal((await pending).status, 200)
+    assert.equal((await f.api('POST', base + '/selection', choice)).status, 409)
+    const disabled = await f.json('GET', a.base)
+    assert.equal(disabled.runtime, 'running')
+    assert.deepEqual(disabled.enablement, { selected: false, restartRequired: true })
+    assert.equal(disabled.entry, null)
+    assert.equal((await f.api('GET', base + '/use')).status, 409)
+    assert.equal(uses, 1)
+    assert.equal(changes, 1)
+  } finally {
+    late.resolve(running)
+    finish.resolve()
+    source.close()
   }
 })

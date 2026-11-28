@@ -139,7 +139,7 @@ test(
     const artifact = (team, version) =>
       detail(team) + '/versions/' + version + '/artifacts/' + digest
     const path = artifact(a, row.versionId)
-    const browser = await firefox.launch()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     f.closePeers(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN' })
     await page.request.post(f.base + '/api/session/login', {
@@ -156,8 +156,14 @@ test(
     assert.equal((await put(path, Buffer.from('different'))).status(), 422)
     assert.equal((await f.api('GET', path)).status, 404)
     const hash = '#settings?section=extensions&extensionOwner=' + a.id + '&extension=' + ext(a)
-    await page.goto(f.base + '/' + hash)
+    const alternate = await f.json('GET', detail(b))
+    await page.route(f.base + detail(a), (route) => route.fulfill({ json: alternate }))
+    await page.goto(f.base + '/' + hash, { waitUntil: 'domcontentloaded' })
     const panel = page.getByRole('region', { name: '程序文件', exact: true })
+    await page.getByRole('alert').filter({ hasText: 'invalid_business_response' }).waitFor()
+    assert.equal(await panel.count(), 0)
+    await page.unroute(f.base + detail(a))
+    await page.getByRole('button', { name: '重试', exact: true }).press('Enter')
     await panel.getByLabel('选择程序文件').setInputFiles(archive)
     await panel.getByRole('button', { name: '核验并保存文件' }).click()
     await panel.getByText('程序文件已核验', { exact: true }).waitFor()
@@ -184,7 +190,7 @@ test(
     )
     assert.equal(rows.length, 1)
     await writeFile(join(f.dir, 'sealed', rows[0].id, 'content'), Buffer.alloc(bytes.length))
-    await page.reload()
+    await page.reload({ waitUntil: 'commit' })
     await panel.getByText('已登记的文件缺失或损坏，请重新提供原件。').waitFor()
     assert.equal(await link.count(), 0)
     assert.equal((await page.request.get(f.base + path)).status(), 409)
@@ -192,7 +198,7 @@ test(
       (await Promise.all([put(path), put(path)])).map((res) => res.status()),
       [200, 200],
     )
-    await page.reload()
+    await page.reload({ waitUntil: 'commit' })
     await link.waitFor()
     assert.deepEqual(await (await page.request.get(f.base + path)).body(), bytes)
     const after = await f.ctx.database.pool.query(
@@ -226,12 +232,12 @@ test(
       assert.equal((await f.api('GET', endpoint + '?after=unknown')).status, 400)
       assert.deepEqual((await f.json('GET', endpoint)).items, [])
     }
-    browser = await firefox.launch()
+    browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 880 } })
     await page.request.post(f.base + '/api/session/login', {
       data: { password: 'synthetic owner' },
     })
-    await page.goto(f.base + '/#market?type=apps')
+    await page.goto(f.base + '/#market?type=apps', { waitUntil: 'commit' })
     await page.getByRole('button', { name: '已安装', exact: true }).click()
     await page.getByRole('button', { name: '应用安装记录', exact: true }).click()
     const dialog = page.getByRole('region', { name: '已安装', exact: true })
@@ -311,7 +317,7 @@ test(
     await peer.stop()
     peer = undefined
     await detail.getByText(/已配对，离线/).waitFor()
-    await page.reload()
+    await page.reload({ waitUntil: 'commit' })
     await detail.getByText(/已配对，离线/).waitFor()
     assert.equal(await detail.getByRole('button', { name: /启用|打开扩展/ }).count(), 0)
     await page.goBack()
@@ -446,7 +452,7 @@ test(
     await connection.waitFor({ state: 'hidden' })
     await expectRowFocus(remoteApp)
     assert.equal(await appSearch.inputValue(), '远程备注')
-    await page.goto(f.base + '/#market?type=plugin')
+    await page.goto(f.base + '/#market?type=plugin', { waitUntil: 'commit' })
     await page.getByRole('button', { name: '安装与维护', exact: true }).click()
     await dialog.getByRole('button', { name: /设备备注.*设备组甲/ }).waitFor()
     const many = await recordTeam(f.json, '分页组', declarations(51))

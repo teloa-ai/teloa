@@ -39,3 +39,5 @@ Firefox 从「设置 → 平台扩展」在甲团队上传一份真实的合成 
 扩展许可、团队扩展准备及技能程序许可三份测试共 8 项通过，耗时 1 分 45 秒。增加投递前中断、按原编号重试以及匿名和员工身份读取检查后，许可专项 2/2 通过，用时 25 秒。[设置页操作](../../../../docs/teams/extension-preparation.md#在配对环境中确认扩展许可)
 
 市场和设置的「实际运行」均从团队固定版安装读取。配对状态、许可决定和实际加载状态分别显示。读到宿主的结果或失去可信读口时，两处使用同一份状态映射。[受监督宿主的验收](../../integrate-community-backend/verification/isolated-dsh-extensions.md#工作台读取受监督宿主)
+
+在关闭热加载的 DSH 宿主中，从设置页点「停用」，刷新后同一份安装仍分别显示启用选择与实际运行状态。[设置页实拍](skeleton-screens/current-extension-restart-pending.png) · [使用入口和旧调用的核对](../../integrate-community-backend/verification/isolated-dsh-extensions.md#停用后等待重启)

@@ -28,6 +28,7 @@ export const extensionHostStatus = z
     selected: z.boolean(),
     rows: count,
     active: count,
+    restartRequired: z.literal(true).optional(),
     runtime: z.enum([
       'absent',
       'unverified',
@@ -41,6 +42,16 @@ export const extensionHostStatus = z
   .refine((status) => {
     const { installed, selected, active, rows, runtime } = status
     if (active > rows) return false
+    if (
+      status.restartRequired &&
+      !(
+        installed &&
+        (selected
+          ? runtime === 'stopped' || runtime === 'partial'
+          : active > 0 && (runtime === 'running' || runtime === 'partial'))
+      )
+    )
+      return false
     if (!installed)
       return !selected && rows === 0 && (runtime === 'absent' || runtime === 'unverified')
     // A saved choice can differ from the running entries until the host restarts.
@@ -82,6 +93,9 @@ export interface TeamExtension {
 
 export interface TeamExtensionDetail extends TeamExtension {
   versionId: string
+  entry: { permissionId: string; versionId: string } | null
+  control: { permissionId: string; revision: string } | null
+  enablement: { selected: boolean; restartRequired: boolean } | null
   permission: EnvironmentProgramPermission | null
   file: { state: 'required' | 'verified' | 'damaged'; bytes: number | null }
   description: string

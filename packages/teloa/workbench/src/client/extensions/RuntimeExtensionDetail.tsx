@@ -1,3 +1,5 @@
+import { useRef, useState } from 'react'
+import { teamRequest } from '../teams-client.ts'
 import { Package } from 'lucide-react'
 import { ResourceFileUpload } from '../files/ResourceFileUpload.tsx'
 import { extensionArtifactMaxBytes, type TeamExtensionDetail } from '@teloa/protocol'
@@ -72,16 +74,49 @@ function ExtensionFile({
 
 export function RuntimeExtensionDetail({
   item,
+  current,
   manage,
   session,
   reload,
 }: {
   item: TeamExtensionDetail
   session: string
+  current: boolean
   manage?: string | undefined
   reload: () => void
 }) {
   const { t } = useI18n()
+  const [saving, setSaving] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
+  const pending = useRef(false)
+  const base =
+    '/api/teams/' +
+    item.team.id +
+    '/extensions/' +
+    item.id +
+    '/versions/' +
+    item.versionId +
+    '/permissions/'
+  async function changeSelection() {
+    if (pending.current || !current || !item.control || !item.enablement || manage) return
+    pending.current = true
+    setSaving(true)
+    setUncertain(false)
+    try {
+      await teamRequest(base + item.control.permissionId + '/selection', 'POST', {
+        selected: !item.enablement.selected,
+        revision: item.control.revision,
+      })
+    } catch {
+      setUncertain(true)
+    } finally {
+      pending.current = false
+      setSaving(false)
+      reload()
+    }
+  }
+  const runtime = current && !saving ? item.runtime : 'unverified'
+  const choice = current && !saving ? item.enablement : null
   return (
     <div className={list.detail}>
       <div className={css.extensionIdentity}>
@@ -111,9 +146,40 @@ export function RuntimeExtensionDetail({
             </>
           )}
         </dd>
+        {choice && (
+          <>
+            <dt>{t('extension.field.enabled')}</dt>
+            <dd>
+              {t(
+                choice.restartRequired
+                  ? choice.selected
+                    ? 'bundledExtensions.state.enablePending'
+                    : 'bundledExtensions.state.disablePending'
+                  : choice.selected
+                    ? 'extension.enabled'
+                    : 'extension.disabled',
+              )}
+            </dd>
+          </>
+        )}
         <dt>{t('extension.field.runtime')}</dt>
-        <dd>{t(extensionRuntimeLabel[item.runtime])}</dd>
+        <dd>{t(extensionRuntimeLabel[runtime])}</dd>
       </dl>
+      {current &&
+        !saving &&
+        item.entry?.versionId === item.versionId &&
+        item.enablement?.selected &&
+        item.runtime === 'running' && (
+          <a className={list.programLink} href={base + item.entry.permissionId + '/use'}>
+            {t('extension.use.open')}
+          </a>
+        )}
+      {!manage && choice && item.control && (
+        <button type="button" onClick={changeSelection}>
+          {t(choice.selected ? 'bundledExtensions.disable' : 'bundledExtensions.enable')}
+        </button>
+      )}
+      {uncertain && <p role="alert">{t('extension.selection.recheck')}</p>}
       {manage && <a href={manage}>{t('extension.team.manage')}</a>}
       <ExtensionFile
         key={item.id + ':' + item.versionId}
@@ -129,7 +195,7 @@ export function RuntimeExtensionDetail({
         edit={!manage}
         reload={reload}
       />
-      {item.runtime === 'unverified' && (
+      {runtime === 'unverified' && (
         <p className={css.registeredNotice}>{t('extension.team.requireObservation')}</p>
       )}
       <details className={css.technical}>

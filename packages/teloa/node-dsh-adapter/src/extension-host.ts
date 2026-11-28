@@ -141,6 +141,7 @@ export async function openExtensionHost(options: HostOptions) {
   const bundle = async () =>
     (await manager.listBundles()).find((b) => b.name === selection.name && b.installed)
   const knownEntries = new Map<string, PluginInfo['entryId']>()
+  let restartSelection: boolean | null = null
   async function inspect() {
     const target = await bundle()
     if (target && target.version !== selection.version)
@@ -155,12 +156,25 @@ export async function openExtensionHost(options: HostOptions) {
           ?.fiberPhase ?? null
       )
     })
+    const selected = target?.enabled ?? false
+    const runtime = runtimeState(!!target, !!target?.error, phases)
+    if (
+      restartSelection !== selected ||
+      !target ||
+      (selected && runtime === 'running') ||
+      (!selected && runtime === 'stopped')
+    )
+      restartSelection = null
+    const pending =
+      restartSelection !== null &&
+      (runtime === 'partial' || (selected ? runtime === 'stopped' : runtime === 'running'))
     return {
       installed: !!target,
-      selected: target?.enabled ?? false,
+      selected,
+      ...(pending && { restartRequired: true as const }),
       rows: rows.length,
       active: phases.filter((phase) => phase === 'active').length,
-      runtime: runtimeState(!!target, !!target?.error, phases),
+      runtime,
     } as const
   }
   let tail = Promise.resolve(),
@@ -192,6 +206,8 @@ export async function openExtensionHost(options: HostOptions) {
         const before = await inspect()
         if (!before.installed) throw new Error('extension_artifact_not_installed')
         const change = await manager.setBundleEnabled(selection.name, enabled)
+        if (change.application === 'restart-required') restartSelection = enabled
+        else if (change.changed) restartSelection = null
         return { ...changeResult(change), status: await inspect() }
       }),
     close: () => (closing ??= tail.then(() => ctx.fiber.dispose()).then(() => {})),
