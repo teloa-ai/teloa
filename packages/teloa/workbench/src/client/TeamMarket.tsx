@@ -553,7 +553,7 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
               })
             }
           >
-            {c('管理市场分类', 'Manage market categories')}
+            {t('market.modules.manageCategories')}
           </a>
           <button
             type="button"
@@ -582,17 +582,13 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
         select={(v) => updateDirectory({ type: v === 'teams' ? null : v })}
       />
       {kind === 'apps' && (
-        <div
-          className={moduleCss.modes}
-          role="group"
-          aria-label={c('目录与已安装', 'Catalog and installed')}
-        >
+        <div className={moduleCss.modes} role="group" aria-label={t('market.apps.installed.views')}>
           <button
             type="button"
             aria-pressed={!installed}
             onClick={() => updateDirectory({ applicationView: null, applicationAfter: null })}
           >
-            {c('目录', 'Catalog')}
+            {t('market.apps.installed.catalog')}
           </button>
           <button
             type="button"

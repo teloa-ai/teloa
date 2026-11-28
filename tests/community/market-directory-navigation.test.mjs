@@ -19,7 +19,7 @@ test(
     const item = pack.resources.find((r) => r.kind === 'task-template')
     const foreign = market.entries.filter((e) => e.compatibility === 'browse-only').at(-1)
     const before = (await f.json('GET', '/api/teams')).teams.length
-    const browser = await firefox.launch()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     t.after(() => browser.close())
     for (const width of [1366, 390]) {
       const context = await browser.newContext({

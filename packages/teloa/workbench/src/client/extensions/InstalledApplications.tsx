@@ -20,8 +20,7 @@ export function InstalledApplications({
   open: (target: string) => void
   restoreListFocus: () => void
 }) {
-  const { t, locale } = useI18n()
-  const c = (zh: string, en: string) => (locale.startsWith('zh') ? zh : en)
+  const { t } = useI18n()
   const query = filters.get('q') ?? '',
     after = filters.get('applicationAfter')
   const [revision, refresh] = useState(0)
@@ -36,19 +35,19 @@ export function InstalledApplications({
     if (read.data) restoreListFocus()
   }, [read.data, restoreListFocus])
   return (
-    <section className={directory.panel} aria-label={c('应用模块', 'Application modules')}>
+    <section className={directory.panel} aria-label={t('market.apps.installed.modules')}>
       <div className={directory.toolbar}>
         <label className={directory.search}>
-          <span className={directory.searchLabel}>{c('搜索模块', 'Search modules')}</span>
+          <span className={directory.searchLabel}>{t('market.apps.installed.search')}</span>
           <input
             value={query}
             maxLength={240}
-            placeholder={c('名称、版本或来源', 'Name, version or source')}
+            placeholder={t('market.apps.installed.searchHint')}
             onChange={(e) => change({ q: e.target.value, applicationAfter: null })}
           />
         </label>
         <button type="button" onClick={() => refresh((n) => n + 1)}>
-          {c('刷新安装记录', 'Refresh installations')}
+          {t('market.apps.installed.refresh')}
         </button>
       </div>
       {!read.data ? (
@@ -77,7 +76,7 @@ export function InstalledApplications({
           })}
         </ul>
       ) : (
-        <p>{c('没有匹配的安装记录。', 'No matching installations.')}</p>
+        <p>{t('market.apps.installed.empty')}</p>
       )}
       {(after || read.data?.next) && (
         <div className={directory.toolbar}>
@@ -93,10 +92,7 @@ export function InstalledApplications({
           )}
         </div>
       )}
-      <section
-        className={directory.remote}
-        aria-label={c('现有连接与原生安装', 'Existing connections and native installations')}
-      >
+      <section className={directory.remote} aria-label={t('market.apps.installed.connections')}>
         <button type="button" onClick={maintenance}>
           {t('market.apps.managePlugins')}
         </button>

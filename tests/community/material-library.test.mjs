@@ -16,7 +16,7 @@ test(
     const { base, ctx, closePeers } = await protocolFixture(t, { pairAssistant: false })
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     closePeers(() => browser.close())
     const locales = [
       ['zh-CN', '我的收藏'],
@@ -186,7 +186,7 @@ test(
     const { ctx, base, json, closePeers } = await protocolFixture(t, { pairAssistant: false })
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     closePeers(() => browser.close())
     async function device(width) {
       const context = await browser.newContext({

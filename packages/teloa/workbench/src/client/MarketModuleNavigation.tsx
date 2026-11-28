@@ -19,26 +19,23 @@ export const marketNavigation = [
 export type MarketBrowseKind = (typeof marketNavigation)[number]
 import css from './MarketModuleDirectory.module.css'
 
-const names = {
-  teams: ['AI 团队', 'AI teams'],
-  employees: ['员工', 'Employees'],
-  apps: ['应用', 'Applications'],
-  skill: ['技能', 'Skills'],
-  knowledge: ['资料', 'Materials'],
-  'data-source': ['数据源', 'Data sources'],
-  'work-template': ['任务模板', 'Task templates'],
-  plan: ['自动化', 'Automations'],
-  'object-type': ['对象类型', 'Object types'],
-  'business-view': ['业务视图', 'Business views'],
-  'business-action': ['业务动作', 'Business actions'],
-  dashboard: ['业务页面／看板', 'Pages / dashboards'],
-  plugin: ['平台扩展', 'Platform extensions'],
-  model: ['模型', 'Models'],
-  all: ['全部', 'All'],
-} as const
-export function marketModuleLabel(kind: keyof typeof names, locale: string) {
-  return names[kind][locale.startsWith('zh') ? 0 : 1]
-}
+const labels = {
+  teams: 'market.primary.teams',
+  employees: 'navigation.v2.colleagues',
+  apps: 'market.modules.apps',
+  skill: 'composition.row.skill',
+  knowledge: 'market.presentation.category.knowledge',
+  'data-source': 'business.scope.stat.sources',
+  'work-template': 'market.industry.saved.group.tasks',
+  plan: 'continuous.v2.title',
+  'object-type': 'market.modules.objectTypes',
+  'business-view': 'market.modules.views',
+  'business-action': 'market.modules.actions',
+  dashboard: 'market.modules.dashboards',
+  plugin: 'market.modules.extensions',
+  model: 'market.presentation.category.model',
+  all: 'common.all',
+} as const satisfies Record<MarketBrowseKind, string>
 export function MarketModuleNavigation({
   kind,
   select,
@@ -46,8 +43,7 @@ export function MarketModuleNavigation({
   kind: MarketBrowseKind
   select: (kind: MarketBrowseKind) => void
 }) {
-  const { locale, t } = useI18n(),
-    current = kind
+  const { t } = useI18n()
   return (
     <nav className={css.navigation} aria-label={t('market.category.aria')}>
       <div className={css.desktop}>
@@ -55,27 +51,27 @@ export function MarketModuleNavigation({
           <button
             type="button"
             key={value}
-            aria-current={current === value ? 'page' : undefined}
+            aria-current={kind === value ? 'page' : undefined}
             onClick={() => select(value)}
           >
-            {marketModuleLabel(value, locale)}
+            {t(labels[value])}
           </button>
         ))}
       </div>
       <label className={css.mobile}>
-        {locale.startsWith('zh') ? '资源类型' : 'Resource type'}
+        {t('market.catalog.resourceType')}
         <select
-          value={marketNavigation.some((value) => value === current) ? current : ''}
+          value={marketNavigation.some((value) => value === kind) ? kind : ''}
           onChange={(event) => select(event.target.value as MarketBrowseKind)}
         >
-          {!marketNavigation.some((value) => value === current) && (
+          {!marketNavigation.some((value) => value === kind) && (
             <option value="" disabled>
-              {locale.startsWith('zh') ? '选择类型' : 'Select a type'}
+              {t('market.modules.chooseType')}
             </option>
           )}
           {marketNavigation.map((value) => (
             <option key={value} value={value}>
-              {marketModuleLabel(value, locale)}
+              {t(labels[value])}
             </option>
           ))}
         </select>
