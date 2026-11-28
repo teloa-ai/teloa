@@ -21,3 +21,9 @@
 从 `8fc48512` 的新职责包另建干净目录，离线冻结安装并构建。把发行包构建的四个镜像载入虚拟机，逐个核对载入前后的镜像标识，四个均一致。在 Ubuntu 运行四份 OAuth 测试，8/8 通过。另跑文件发布的接口与浏览器两份测试，3/3 通过。前者修正了平台交付过期令牌的问题，后者修正了刷新页面时的失败注入。[续期与凭据](application-oauth.md) · [原消息的文件](../../migrate-workbench-interface/evidence/reply-files.md)
 
 同一轮还复现了创建测试资料触发刷新时菜单暂时隐藏，以及无音频输出服务时 Firefox 录音时钟停止。各自的成因、操作和复验结果见[资料索引](../../migrate-workbench-interface/evidence/keyword-index.md#点重建时清单发生变化)和[网页录音](../../migrate-workbench-interface/evidence/minimax-recognition.md)。整轮结果以对应冻结提交的完整 TAP 为准。
+
+## 冻结提交 `0c1e70a6` 的 Ubuntu 串行结果
+
+2026-11-28，在独立 Ubuntu 26.04.1 arm64 虚拟机中，用上述冻结构建执行 `node tests/community/run-suite.mjs --serial`。488 项中 481 项通过，5 项失败，2 项按条件跳过，零取消，用时 2 小时 5 分 4 秒。跳过项是 Android Chrome 录音和预备模型的本地 SenseVoice 识别。两项在 macOS 配合验收模拟器及固定模型的独立实测见本页上方。
+
+前四个失败分别为续期令牌、回到原消息读取文件、重建资料索引和 Firefox 录音，专项回执见上一节。第五个失败是任务虽已暂停，浏览器未完成原回执核对。用鼠标按住按钮并改变布局，独立复现了同一表现。修正后的任务目录用例在 Ubuntu 和 macOS 都核对到原请求的 200 响应，写入次数保持为一。[丢失暂停回执的复验](../../migrate-workbench-interface/evidence/work-directory-navigation.md#从任务详情核对丢失的暂停回执)
