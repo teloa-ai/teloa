@@ -27,3 +27,14 @@
 2026-11-28，在独立 Ubuntu 26.04.1 arm64 虚拟机中，用上述冻结构建执行 `node tests/community/run-suite.mjs --serial`。488 项中 481 项通过，5 项失败，2 项按条件跳过，零取消，用时 2 小时 5 分 4 秒。跳过项是 Android Chrome 录音和预备模型的本地 SenseVoice 识别。两项在 macOS 配合验收模拟器及固定模型的独立实测见本页上方。
 
 前四个失败分别为续期令牌、回到原消息读取文件、重建资料索引和 Firefox 录音，专项回执见上一节。第五个失败是任务虽已暂停，浏览器未完成原回执核对。用鼠标按住按钮并改变布局，独立复现了同一表现。修正后的任务目录用例在 Ubuntu 和 macOS 都核对到原请求的 200 响应，写入次数保持为一。[丢失暂停回执的复验](../../migrate-workbench-interface/evidence/work-directory-navigation.md#从任务详情核对丢失的暂停回执)
+
+## 从发行包重建候选 `b689cb95`
+
+2026-11-28，用 `pnpm community:pack` 生成源码包，SHA-256 为 `2aa1a6c748e1d9682ecf0668bb8e1ecc749ae74c943b79ac3816ca8a42744af0`。独立 Ubuntu 主机解包后核对清单的完整 Git 提交号，在包内离线冻结安装并构建九个职责包。随后从该目录用 Compose 构建平台、Node 和 Temporal Worker，用发行 Dockerfile 构建工具执行器。串行回归从同一提交的检出启动，显式选择下表中的四个本地镜像。[源码包生成与核对](community-source-package.md) · [回归入口](../../../../tests/community/run-suite.mjs)
+
+| 组件            | Ubuntu arm64 本地镜像 ID（SHA-256）                                |
+| --------------- | ------------------------------------------------------------------ |
+| 平台            | `3f37a0fbc11bdc08473ebb25e021906bdc2bc41b7953179d88197410fd8ebaa8` |
+| Node            | `b3c616e37934ab61954f318b5831ebff7557a945e2b4a04f9112d4a9de8bfeb8` |
+| Temporal Worker | `7b11d0ccab2c1faade508546b4839b8fbbbc74490bd8dc89bb6482446219ab23` |
+| 工具执行器      | `d8f763db5b6ebcd91812d7ec337793f02429e574e2de5eae310466b0d4fb25df` |
