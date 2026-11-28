@@ -25,3 +25,16 @@
 | 窄屏 390 × 844  | [原项目概览](skeleton-screens/original-project-summary-narrow.png)  | [现项目概览](skeleton-screens/current-project-summary-narrow.png)  |
 
 工作台类型检查、社区版构建和 T02 来源检查通过。项目目录、报告、发布规则、任务与成果副本五份测试共 6/6 通过，用时 158.2 秒。将成果统计归入项目模块后重编平台，项目成果用例再跑 1/1 通过，用时 21.4 秒。
+
+## 从「需要你」进入原任务
+
+原项目页在任务进度下方单列待处理的工作。新版按当前用户、项目和真实待办从平台读取，链接保留任务、团队和项目编号。实测两个项目各有待验收报告。在其中一个项目上重试短暂读取失败后，只显示本项目的两项工作。用键盘进入其中一项，返回后从另一客户端依次验收，待办从两项减到零，两项任务仍可在项目中打开。另一个项目继续保留自己的待办。[浏览器与接口联验](../../../../tests/community/project-attention.test.mjs)
+
+| 视口            | 原工作台                                                            | 独立工作台                                                               |
+| --------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 桌面 1366 × 860 | [原待办栏](skeleton-screens/original-project-attention-desktop.png) | [当前项目的待办](skeleton-screens/current-project-attention-desktop.png) |
+| 窄屏 390 × 844  | [原待办栏](skeleton-screens/original-project-attention-narrow.png)  | [当前项目的待办](skeleton-screens/current-project-attention-narrow.png)  |
+
+原图采用两项手动关联任务，行尾按钮能解除关联。新图的两项任务直接从该项目交办，任务详情可回查这一来源。
+
+待办用例单独通过，用时 29.9 秒。随后串行运行项目待办、成果、目录、项目交办和工作目录五份测试，5/5 通过，用时 141.3 秒。T02 逐页来源检查和 OpenSpec 严格校验通过。

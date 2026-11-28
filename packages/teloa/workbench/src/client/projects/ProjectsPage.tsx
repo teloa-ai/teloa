@@ -21,7 +21,7 @@ import { MemoryPanel } from '../memory/MemoryPanel.tsx'
 import { ProjectMaterials } from './ProjectMaterials.tsx'
 import { ProjectBackgroundPanel } from './ProjectBackgroundPanel.tsx'
 import { ProjectPersonalPreferences } from './ProjectPersonalPreferences.tsx'
-import { ProjectTasks } from './ProjectTasks.tsx'
+import { ProjectAttention, ProjectTasks } from './ProjectTasks.tsx'
 import { ProjectMetrics, ProjectOutputs } from './ProjectOutputs.tsx'
 import { ProjectEditor } from './ProjectEditor.tsx'
 import { ProjectCard } from './ProjectCard.tsx'
@@ -202,6 +202,14 @@ export default function ProjectsPage({
                   </p>
                 )}
                 <ProjectMetrics project={project} />
+                {project.progress?.attention > 0 && (
+                  <ProjectAttention
+                    key={'attention:' + project.id}
+                    project={project.id}
+                    revision={revision}
+                    refresh={refresh}
+                  />
+                )}
                 <ProjectEmployees
                   key={scope + ':' + project.id}
                   project={project}

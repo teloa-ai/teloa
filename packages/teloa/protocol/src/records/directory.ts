@@ -18,6 +18,7 @@ export const workDirectoryQuery = z.strictObject({
   team: z.uuid().optional(),
   employee: z.uuid().optional(),
   assignment: z.literal('outstanding').optional(),
+  attention: z.literal('required').optional(),
   plan: z.uuid().optional(),
   project: z.uuid().optional(),
   record: z.uuid().optional(),
