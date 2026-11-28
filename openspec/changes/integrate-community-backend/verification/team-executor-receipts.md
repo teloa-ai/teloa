@@ -40,3 +40,7 @@ Node 离线、宿主进程停掉、员工代查或尚未登记时均未取得运
 ## 两种连接方向的回执恢复复验
 
 2026-11-28。冻结提交 `1d8210b9` 中，平台主动连接的用例共用了一个 45 秒的取消信号，在注入回执丢失前就已中止。验收现在用测试本身的取消信号贯穿各操作，保留整项 125 秒的时限和协议原有的单次授权期限。重新运行 `node --test tests/community/executor/paired-skill-authority.test.mjs`，两种连接方向 2/2 通过，耗时 103 秒。两者均触发预设的回执丢失，再通过只查回执的宿主取回同一计算结果。[用例](../../../../tests/community/executor/paired-skill-authority.test.mjs)
+
+用 `node --test --test-concurrency=1 packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs` 运行整组。冻结提交 `1d8210b9` 为 29/32。Node 主动连接的员工 CLI 和 MCP 工作台两例在同一检出单独重跑，2/2 通过。提交 `375fc8bb` 配合同一组发行镜像再跑整组，31 项通过，员工 CLI 的 Node 主动连接用例触及 120 秒时限，被测试运行器取消。整组耗时 668 秒，退出码 1。两种连接方向的技能回执恢复均通过。[员工 CLI](../../../../tests/community/executor/paired-employee-cli.test.mjs) · [MCP 工作台](../../../../tests/community/executor/paired-local-mcp-catalog.test.mjs)
+
+单独给员工 CLI 用例加计时再运行。第 41 秒看到面板的首次状态，未授权、已授权和撤权后三次交办在第 77 秒前完成，数据库只有一笔已确认调用。第 95 秒工作台显示只查回执；核对可运行的执行器时达到整例时限。最后两步撤销和重新登记没有验收。本次复跑沿用原时限。

@@ -47,3 +47,5 @@ TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test tests/community/eng
 在两版原生驱动之间另测一次失败的清单问答。固定版记录原输入及其历史摘要。候选版打开同一份持久化会话，核对出相同摘要；两次同时要求接续，模型收到一次新请求。原提问和接续指令各只出现一次，摘要被替换或已经用过时，模型请求数不增加。[升级前后共用的接续用例](../../../../tests/community/engine-upgrade/continuation-contract.mjs)
 
 两版的同平台联验和跨版接续共 2/2 通过，耗时 24.1 秒。固定版的接续、配对重连及文件副作用三项另跑 3/3 通过，耗时 22.5 秒。此次接续核对的是原生驱动与保存的真实历史。正式工作台按钮的接入状态见[原控件迁移记录](../../migrate-workbench-interface/evidence/manual-continuation.md)。
+
+2026-11-28，重新准备候选适配器后运行同一组对照，2/2 通过，耗时 29.2 秒。固定版和候选版分别报告 `0.2.1-rc.2` 和 `0.2.1-rc.3`，共用的平台版本为 `0.1.0`，工作台组合摘要均为 `ef9b9b874dc7d2b91dfcb1820c5b11e7f13dddf4401358700cc7463c6ffae51a`。候选版从固定版留下的记录接续了同一次失败输入。[两版真实引擎的对照](../../../../tests/community/engine-upgrade/compare.mjs)
