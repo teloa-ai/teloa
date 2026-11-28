@@ -2,6 +2,10 @@
 
 执行 `pnpm community:pack --output /path/to/new.tar.gz` 可得到一个包含安装说明、构建输入和源码清单的归档。[发行命令](../../../../docs/deployment/release-versions.md) · [包内安装说明](../../../../docs/deployment/community-install.md)
 
+## `3071bcd2` 的候选源码包
+
+归档的 SHA-256 是 `28f2ab793d2a4503374db9a7956fb9acb1855b645d3532e70bc7bb285c97c4c7`。包内清单指向签署提交 `3071bcd20ce430d421279ab447aa976f9c214c4b`，列出九个组件。逐字节核对了资料阅读器的版次检查、员工改稿卡、平台改稿查询和身份服务四个源文件。解压后执行 `pnpm install --offline --frozen-lockfile` 成功。
+
 ## `f6343ecd` 的离线构建
 
 11 月 27 日，在独立检出中构建签署提交 `f6343ecd01bfecaf950fac083c28624c370faeff`。以 `0a13f393` 为基线运行 `pnpm check:quality`，选中的 3,132 个文件通过检查。由该提交生成的 0.1.0 归档 SHA-256 为 `12a9d08949bb63e774afdcf019e4ad1aba73628ac50ba957957e13670194d502`，清单中的提交号与检出一致。
