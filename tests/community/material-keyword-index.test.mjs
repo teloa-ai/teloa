@@ -156,6 +156,8 @@ test(
     const root = '/api/teams/' + team.id + '/materials'
     const doc = await create(json, '值班须知', '交接前核对封面日期。'),
       other = await create(json, '值班须知', '同名的未授权版本。')
+    // Creating a document refreshes the library. Only its later adoption belongs in the mouse gesture.
+    const later = await create(json, '补充手册', '本次按下按钮后才加入。')
     for (const row of [doc, other]) await adopt(json, root, row.documentId, 0, true)
     await grant(json, root, doc.documentId, employee.id, 0, 'read')
     browser = await firefox.launch()
@@ -341,7 +343,6 @@ test(
     assert.ok(applied.passages > 0)
     await page.unroute(target)
 
-    const later = await create(json, '补充手册', '本次按下按钮后才加入。')
     const beforeChange = writes.length
     await drawer.getByText('更多', { exact: true }).press('Enter')
     await pressMouseOn(page, rebuild)
