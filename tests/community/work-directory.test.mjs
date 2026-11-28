@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { clickAcrossTaskLayouts, clickDuringUpdate, pressMouseOn } from './pointer-fixture.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import {
   recordTeam,
@@ -95,10 +96,9 @@ test(
       viewport: { width: 1360, height: 900 },
     })
     const page = await context.newPage()
-    page.setDefaultTimeout(13000)
     const pageErrors = []
     page.on('pageerror', (e) => pageErrors.push(e.message))
-    await page.goto(base)
+    await openWorkbenchPage(page, base, 'signed-out')
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
     await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
@@ -106,6 +106,7 @@ test(
     await page.goto(base + '/#plans?team=' + left.id)
     const directoryView = page.locator('[data-task-directory-mode="plans"]')
     await directoryView.getByRole('heading', { name: '自动化', level: 1, exact: true }).waitFor()
+    page.setDefaultTimeout(13000)
     const search = directoryView.getByRole('searchbox')
     const filters = directoryView.locator('button[aria-haspopup="dialog"]').first()
     const targetRow = directoryView.locator('[data-teloa-entry="' + selected.id + '"]')
@@ -259,21 +260,59 @@ test(
     }
     await page.setViewportSize({ width: 1360, height: 900 })
     let request, receipt
+    const submissions = []
     await page.route('**' + taskPath, async (route) => {
-      if (!request && route.request().method() === 'POST') {
-        request = route.request().postDataJSON()
-        const accepted = await route.fetch()
-        assert.equal(accepted.status(), 200)
-        receipt = await accepted.json()
+      if (route.request().method() !== 'POST') return route.continue()
+      submissions.push(route.request().postDataJSON())
+      if (submissions.length === 1) {
+        request = submissions[0]
         return route.abort('connectionreset')
       }
-      return route.continue()
+      const accepted = await route.fetch()
+      assert.equal(accepted.status(), 200)
+      receipt = await accepted.json()
+      return route.abort('connectionreset')
     })
-    await detail.getByRole('button', { name: /确认补|确认.*办理/ }).click()
-    await detail.getByRole('alert').waitFor()
-    await page.reload()
-    const recover = detail.getByRole('button', { name: '核对原确认', exact: true })
-    await recover.last().click()
+    await activity.getByRole('button', { name: /确认补|确认.*办理/ }).click()
+    await activity.getByRole('alert').waitFor()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    const recover = activity.getByRole('button', { name: '核对原确认', exact: true })
+    const resubmit = activity.getByRole('button', { name: '重新提交原请求' })
+    const lookup = taskPath + '/requests/' + request.requestId
+    await page.route(
+      '**' + lookup + '?*',
+      async (route) => {
+        const response = await route.fetch()
+        assert.equal(response.status(), 200)
+        const missing = await response.json()
+        assert.equal(missing.state, 'missing')
+        await route.fulfill({ json: { ...missing, teamId: right.id } })
+      },
+      { times: 1 },
+    )
+    await recover.click()
+    await activity.getByRole('alert').waitFor()
+    assert.equal(await resubmit.count(), 0)
+    await recover.click()
+    await resubmit.waitFor()
+    assert.deepEqual(submissions, [request])
+    assert.deepEqual((await json('GET', '/api/work/tasks?team=' + left.id)).items, [])
+    await resubmit.click()
+    await activity.getByRole('alert').waitFor()
+    const received = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === lookup && r.request().method() === 'GET',
+    )
+    await recover.click()
+    const response = await received
+    const saved = await response.json()
+    assert.equal(saved.state, 'received')
+    assert.equal(saved.taskId, receipt.taskId)
+    await recover.waitFor({ state: 'hidden' })
+    assert.deepEqual(submissions, [request, request])
+    const query = '?proof=' + saved.proof
+    assert.equal((await api('GET', lookup + query + '&asEmployee=' + plan.employeeId)).status, 403)
+    assert.equal((await api('GET', lookup + '?proof=' + '0'.repeat(64))).status, 409)
+    assert.equal((await json('GET', lookup.replace(left.id, right.id) + query)).state, 'missing')
     await until(
       () => json('GET', planPath + '/activity'),
       (r) => r.inputs.find((x) => x.factId === candidate.factId)?.taskId === receipt.taskId,

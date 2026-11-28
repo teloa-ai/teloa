@@ -693,3 +693,7 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 ## R07 标准团队容器接入可信执行器 · 2026-11-28
 
 [安装验收](verification/team-executor-installation.md)覆盖工作环境保留、只读通信卷、两种执行器模式和停机后的核对结果。
+
+## R03 核对业务记录派活请求
+
+平台从本工作空间、本团队的派活请求表读取原任务号，核对时与派活共用相同的请求锁及参数摘要。[未送达、丢回执与员工范围的实测](../migrate-workbench-interface/evidence/plan-history-preview.md#核对原确认时只读取补办回执)

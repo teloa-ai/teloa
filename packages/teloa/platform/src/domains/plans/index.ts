@@ -1,5 +1,11 @@
 import type { Context } from 'cordis'
-import { versionKey, recordAssignment, reviewMethod, planActivityQuery } from '@teloa/protocol'
+import {
+  versionKey,
+  recordAssignment,
+  taskReceiptLookup,
+  reviewMethod,
+  planActivityQuery,
+} from '@teloa/protocol'
 import { HttpError, jsonBody } from '../http/index.ts'
 import { requireEmployeeIntake, requireTeam, type TeamScope } from '../teams/index.ts'
 import { mountPlanHandoffs } from './handoffs.ts'
@@ -52,6 +58,36 @@ export const plansPlugin = {
         const typed = recordAssignment.safeParse(await jsonBody(request))
         if (!typed.success) throw new HttpError(422, 'invalid_record_assignment')
         return plans.manual(owner, params.team!, typed.data)
+      },
+    )
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/teams/:team/assignments/requests/:requestId',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.requireOwnerView(request, url)
+        const lookup = taskReceiptLookup.safeParse({
+          requestId: params.requestId,
+          proof: url.searchParams.get('proof'),
+        })
+        if (!lookup.success) throw new HttpError(422, 'invalid_assignment_receipt')
+        const { requestId, proof } = lookup.data
+        return ctx.database.transaction(async (client) => {
+          const { id: teamId } = await requireTeam(client, owner, params.team!)
+          await client.query('SELECT pg_advisory_xact_lock_shared(hashtextextended($1,102))', [
+            teamId + ':' + requestId,
+          ])
+          const saved = (
+            await client.query<{ input_digest: string; task_id: string }>(
+              'SELECT input_digest,task_id FROM work_assignment_requests WHERE team_id=$1 AND request_id=$2',
+              [teamId, requestId],
+            )
+          ).rows[0]
+          const receipt = { teamId, requestId, proof }
+          if (!saved) return { ...receipt, state: 'missing' }
+          if (saved.input_digest !== proof) throw new HttpError(409, 'assignment_request_changed')
+          return { ...receipt, state: 'received', taskId: saved.task_id }
+        })
       },
     )
     const path = '/api/teams/:team/plans/:plan'

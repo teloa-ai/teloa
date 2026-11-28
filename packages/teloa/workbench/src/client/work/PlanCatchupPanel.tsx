@@ -1,10 +1,14 @@
 import { useState } from 'react'
 import {
+  canonicalJson,
+  recordAssignmentReceipt,
   recordAssignment,
   type PlanDirectoryRow,
   type PlanInputPage,
   type RecordAssignment,
 } from '@teloa/protocol'
+import { contentDigest } from '../content-digest.ts'
+import { ResubmitTaskCommand } from './use-task-command.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -61,6 +65,7 @@ export function PlanCatchupPanel({
   const [period, setPeriod] = useState(() => readPlanActivityPeriod(key))
   const [periodEdited, setPeriodEdited] = useState(false)
   const [pending, setPending] = useState(() => savedBatch(key, plan.id)),
+    [canResubmit, setCanResubmit] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const cursor = pages.at(-1),
@@ -86,8 +91,22 @@ export function PlanCatchupPanel({
       /* In-memory retry still has the original request id. */
     }
   }
-  async function confirm() {
-    if (busy) return
+  async function receipt(input: RecordAssignment) {
+    const proof = contentDigest(new TextEncoder().encode(canonicalJson(input)))
+    const parsed = recordAssignmentReceipt.safeParse(
+      await teamRequest(root + '/assignments/requests/' + input.requestId + '?proof=' + proof),
+    )
+    if (
+      !parsed.success ||
+      parsed.data.teamId !== plan.teamId ||
+      parsed.data.requestId !== input.requestId ||
+      parsed.data.proof !== proof
+    )
+      throw Error(t('artifact.panel.text.014'))
+    return parsed.data
+  }
+  async function confirm(mode: 'send' | 'check' | 'resubmit') {
+    if (busy || (mode === 'resubmit' && (!canResubmit || plan.state !== 'active'))) return
     const batch = pending.length
       ? pending
       : selected.map((factId) => ({
@@ -98,26 +117,44 @@ export function PlanCatchupPanel({
         }))
     if (!batch.length) return
     remember(batch)
+    setCanResubmit(false)
     setBusy(true)
     setError('')
     let left = batch
     try {
       for (const input of batch) {
         try {
-          await teamRequest(root + '/assignments', 'POST', input)
+          if (mode === 'check') {
+            if ((await receipt(input)).state === 'missing') continue
+          } else {
+            const result = await teamRequest<{ teamId: string; taskId: string }>(
+              root + '/assignments',
+              'POST',
+              input,
+            )
+            const saved = await receipt(input)
+            if (
+              saved.state !== 'received' ||
+              saved.taskId !== result?.taskId ||
+              result.teamId !== plan.teamId
+            )
+              throw Error(t('artifact.panel.text.014'))
+          }
         } catch (e) {
           if (!(
+            mode !== 'check' &&
             e instanceof TeamRequestError &&
             e.status === 409 &&
-            e.message.includes('backfill_no_longer_available')
+            e.message === 'backfill_no_longer_available'
           ))
             throw e
           setError(e.message)
         }
-        left = left.slice(1)
+        left = left.filter((item) => item.requestId !== input.requestId)
+        setSelected((ids) => ids.filter((id) => id !== input.factId))
         remember(left)
       }
-      setSelected([])
+      if (mode === 'check' && left.length) setCanResubmit(true)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -238,12 +275,18 @@ export function PlanCatchupPanel({
         <button
           type="button"
           disabled={busy || (!pending.length && plan.state !== 'active')}
-          onClick={() => void confirm()}
+          onClick={() => void confirm(pending.length ? 'check' : 'send')}
         >
           {t(pending.length ? 'plan.catchup.recover' : 'plan.catchup.confirm', {
             count: selected.length,
           })}
         </button>
+      )}
+      {canResubmit && (
+        <ResubmitTaskCommand
+          busy={busy || plan.state !== 'active'}
+          submit={() => void confirm('resubmit')}
+        />
       )}
       {error && <p role="alert">{error}</p>}
     </section>

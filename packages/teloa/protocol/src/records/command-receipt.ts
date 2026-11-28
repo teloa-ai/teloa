@@ -13,6 +13,11 @@ export const taskReceiptLookup = z.strictObject({
   requestId: z.uuid(),
   proof: z.string().regex(/^[a-f0-9]{64}$/),
 })
+const assignmentRequest = taskReceiptLookup.extend({ teamId: z.uuid() })
+export const recordAssignmentReceipt = z.discriminatedUnion('state', [
+  assignmentRequest.extend({ state: z.literal('missing') }),
+  assignmentRequest.extend({ state: z.literal('received'), taskId: z.uuid() }),
+])
 const identity = taskReceiptLookup.extend({
   taskId: z.uuid(),
   teamId: z.uuid(),
