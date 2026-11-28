@@ -215,6 +215,25 @@ test(
     assert.equal((await f.api('GET', '/conversations/' + other.id + suffix)).status, 404)
     assert.equal((await f.api('GET', '/api/work/tasks/' + randomUUID() + suffix)).status, 404)
     assert.equal((await f.json('GET', root + suffix)).view.tasks[0].subject, '核对两份公开样本')
+    const placeCheck = f.holdSuccessfulResponses('GET', root + '/context')
+    try {
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      assert.equal(await placeCheck.received, 200)
+      await page.getByRole('button', { name: '查看本次分工' }).press('Enter')
+      await historic.getByText('核对两份公开样本', { exact: true }).waitFor()
+      assert.equal(await editor.getAttribute('aria-disabled'), 'true')
+      await historic.getByRole('button', { name: '回到主聊继续交办' }).press('Enter')
+      await historic.waitFor({ state: 'hidden' })
+      assert.ok(
+        await editor.evaluate((el) => el === el.ownerDocument.activeElement),
+        'returning to the main chat focuses its waiting composer',
+      )
+      await page.keyboard.type('x')
+      assert.equal((await editor.innerText()).trim(), '')
+      assert.equal(requests, modelCalls)
+    } finally {
+      placeCheck.release()
+    }
     await readInProductLanguages(browser, await page.context().storageState(), page.url(), root, id)
     assert.equal(requests, modelCalls)
   },
@@ -286,7 +305,10 @@ async function readInProductLanguages(browser, storageState, url, conversationPa
       const reply = (await history.json()).messages.find(
         (message) => message.executionId === executionId && message.role === 'assistant',
       )
-      assert.ok(reply?.hasExecutionTeam, locale)
+      assert.ok(
+        reply?.hasExecutionTeam,
+        locale + ': the saved assistant reply identifies its execution team',
+      )
       const historicalAction = page.getByRole('button', { name: title, exact: true })
       const row = page.locator('[data-message-id="' + reply.id + '"]').filter({
         has: page.getByText('样本核对已记录。', { exact: true }),
@@ -318,14 +340,17 @@ async function readInProductLanguages(browser, storageState, url, conversationPa
       const panel = page.getByRole('dialog', { name: title, exact: true })
       await panel.getByRole('heading', { name: tasks }).waitFor()
       await panel.getByText('核对两份公开样本', { exact: true }).waitFor()
-      assert.ok(await panel.getByRole('button', { name: /样本校对员/ }).isDisabled(), locale)
+      assert.ok(
+        await panel.getByRole('button', { name: /样本校对员/ }).isDisabled(),
+        locale + ': the temporary teammate is read-only',
+      )
       await panel.getByRole('button', { name: back, exact: true }).press('Enter')
       await panel.waitFor({ state: 'hidden' })
       assert.ok(
         await page
           .locator('[data-composer-input]')
           .evaluate((input) => input === input.ownerDocument.activeElement),
-        locale,
+        locale + ': return to the main chat focuses the composer',
       )
     } catch (error) {
       throw new Error('Historical execution team in ' + locale + ': ' + error.message, {

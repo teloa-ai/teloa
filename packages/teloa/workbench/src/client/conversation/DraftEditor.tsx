@@ -61,7 +61,8 @@ export function DraftEditor({
           aria-expanded={workspaceTrigger ? workspacePickerOpen : commandList ? true : undefined}
           aria-controls={commandList?.id}
           aria-activedescendant={commandList?.active}
-          tabIndex={workspaceTrigger ? 0 : undefined}
+          // A panel can return focus here before the environment check allows typing.
+          tabIndex={workspaceTrigger ? 0 : editorDisabled ? -1 : undefined}
           onKeyDown={workspaceTrigger ? onWorkspaceKeyDown : undefined}
           style={
             hint === null

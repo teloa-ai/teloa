@@ -62,3 +62,7 @@
 2026-11-27，在 `d808c98c` 上关闭团队 Node，刷新员工对话，再让历史分工请求返回 503。面板提示暂不可用，键盘用户找不到重试入口。修复后，用户可在原面板按「重试」。平台第一次重试返回另一次执行的编号，面板继续保留重试入口。第二次读回原执行编号后，面板显示原任务并保留键盘焦点。整个过程只读取平台已有记录，模型请求数保持原值。[工作台接入](../../../../packages/teloa/workbench/src/client/conversation/agent-team/ExecutionTeamEntry.tsx) · [Firefox 实测](../../../../tests/community/execution-team-browser.test.mjs)
 
 执行 `node --test --test-concurrency=1 tests/community/execution-team-browser.test.mjs tests/community/agent-team-panel.test.mjs tests/community/execution-team-protocol.test.mjs`，4/4 通过，耗时 191 秒。工作台生产构建与类型检查通过。
+
+### 核对工作环境期间返回主聊
+
+Firefox 可以先读到历史分工，再读到本次工作环境的回执。暂扣后一个响应，就能复现从历史面板按「回到主聊继续交办」后键盘焦点丢失。修正后，原输入框等待期间可接收焦点，仍向读屏报告不可编辑。实测此时输入字符不会改变草稿，也不会请求模型。工作台类型检查与生产构建通过，执行小组及环境核对两份浏览器用例 2/2 通过，用时 171.6 秒，覆盖十种语言。[输入框](../../../../packages/teloa/workbench/src/client/conversation/DraftEditor.tsx) · [Firefox 操作](../../../../tests/community/execution-team-browser.test.mjs)
