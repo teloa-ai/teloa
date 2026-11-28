@@ -18,15 +18,10 @@ const docker = async (...args) =>
 
 let builtImage
 const hostImage = () =>
-  (builtImage ??= docker(
-    'build',
-    '--quiet',
-    '--target',
-    'extension-host',
-    '-f',
-    'deploy/community/Node.Dockerfile',
-    '.',
-  ))
+  (builtImage ??= exec(process.execPath, ['deploy/community/prepare-extension-image.mjs'], {
+    cwd: process.env.TELOA_TEST_EXTENSION_RELEASE,
+    timeout: 600000,
+  }).then(({ stdout }) => stdout.trim()))
 
 // The loaded plugin records its actual start and disposal independently of the management response.
 async function packageFixture(dir) {

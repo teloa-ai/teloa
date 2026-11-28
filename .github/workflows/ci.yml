@@ -182,7 +182,12 @@ jobs:
           pnpm test:community --shard=${{ matrix.shard }}/4
       - name: Verify two isolated DSH extension hosts and a cold restart
         if: matrix.acceptance == 'extensions'
-        run: pnpm test:community-extension-host
+        run: |
+          pnpm community:pack --output "$RUNNER_TEMP/extension-release.tar.gz"
+          export TELOA_TEST_EXTENSION_RELEASE="$RUNNER_TEMP/extension-release"
+          mkdir "$TELOA_TEST_EXTENSION_RELEASE"
+          tar -xzf "$RUNNER_TEMP/extension-release.tar.gz" -C "$TELOA_TEST_EXTENSION_RELEASE" --strip-components=1
+          pnpm test:community-extension-host
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.acceptance == 'release'
         env:

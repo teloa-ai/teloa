@@ -77,3 +77,11 @@
 同日，在独立 Ubuntu 的发布源码检出中应用签署提交 `a3699b8b` 的宿主、执行器和样本，重编执行器及 Docker 扩展宿主镜像。上述三个真实场景 3/3 通过，零跳过，耗时 222 秒。Firefox 停用后，原使用地址拒绝新调用，管理页能继续读取尚未停止的宿主。
 
 2026-11-28，再次从 Ubuntu 工作树运行真实宿主用例，1/1 通过，耗时 283.6 秒。两个独立登录的 Firefox 窗口分别核对停用前保存的地址。停用后两个地址的 GET、POST 均返回 409，实际执行次数保持在停用前的两次。管理详情仍报告宿主运行中。[跨设备停用用例](../../../../tests/community/extensions/platform-supervisor.mjs)
+
+## 从解压的社区源码包运行扩展宿主
+
+2026-11-28，在 macOS 的 Docker 引擎上，从本批候选的源码包解压目录直接运行 `node deploy/community/prepare-extension-image.mjs`。该目录没有安装工作区依赖。命令构建并核对了 Linux 镜像、`node` 运行账号、独立宿主入口和协议标记 1。源码包内容与依赖锁检查 2/2 通过。[发行操作](../../../../docs/deployment/container-executor.md#准备独立的-dsh-扩展宿主镜像)
+
+把 `TELOA_TEST_EXTENSION_RELEASE` 指向该解压目录，运行 `node --test tests/community/extensions/isolated-host.test.mjs`。两个实际宿主独立启停和冷恢复、可信执行器撤权和回收、两次 Firefox 登录与平台管理操作共 3/3 通过，耗时 163 秒，零跳过。停用后，原入口的 GET 和 POST 均被拒绝，管理页仍能看见等待重启的宿主。CI 的扩展专项也从发行包准备镜像。默认安装接入扩展控制器仍在 7.3 跟踪。[真实宿主与管理页](../../../../tests/community/extensions/platform-supervisor.mjs)
+
+首次尝试曾给根包增加 pnpm 快捷命令。Docker 重建锁定依赖时 npm 连接被重置，测试未进入宿主操作。交付使用上面的 Node.js 入口，保留原有发行依赖配置。
