@@ -24,7 +24,7 @@ export interface FeedObserver {
   snapshot: (snapshot: WorkbenchSubscription) => void
   notice: (notice: WorkbenchNotice) => void
   refresh: () => void
-  clear: () => void
+  clear: (reason?: 'signed-out') => void
 }
 
 export class SharedWorkbenchEvents {
@@ -108,8 +108,8 @@ export class SharedWorkbenchEvents {
   private receive(data: Envelope) {
     if (!data || data.sender === this.me || typeof data.sender !== 'string' || this.closed) return
     if (data.kind === 'signed-out') {
-      this.observers.clear()
       this.close()
+      this.observers.clear('signed-out')
       return
     }
     if (this.suspended) return
@@ -250,9 +250,12 @@ export class SharedWorkbenchEvents {
       })
       if (!result.ok) {
         if (generation !== this.generation || this.closed) return
-        if (result.status === 401) this.broadcast({ kind: 'signed-out' })
-        if (result.status === 401 || result.status === 403 || result.status === 404)
-          this.observers.clear()
+        if (result.status === 401) {
+          this.close(true)
+          this.observers.clear('signed-out')
+          return
+        }
+        if (result.status === 403 || result.status === 404) this.observers.clear()
         throw new Error('subscription_unavailable')
       }
       const snapshot: WorkbenchSubscription = await result.json()
@@ -365,7 +368,7 @@ export function observeWorkbench(owner: Owner, observer: FeedObserver): TabSubsc
       snapshot: (value) => members.forEach((_, reader) => reader.snapshot(value)),
       notice: (value) => members.forEach((_, reader) => reader.notice(value)),
       refresh: () => members.forEach((_, reader) => reader.refresh()),
-      clear: () => members.forEach((_, reader) => reader.clear()),
+      clear: (reason) => members.forEach((_, reader) => reader.clear(reason)),
     })
     group = { stream, members }
     tabFeeds.set(key, group)

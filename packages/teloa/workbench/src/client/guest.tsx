@@ -110,7 +110,7 @@ export type GuestWorkbenchOptions = Readonly<{
   onAccount: () => void | Promise<void>
   /** The platform will supply the first session; a standalone guest host starts signed out. */
   sessionPending?: boolean
-  onSessionRefresh?: () => void
+  onSessionRefresh?: (endedSessionId?: string) => void
   onLocaleChange?: (language: ProductLocale) => void
   settings?: GuestWorkbenchSettings
 }>
@@ -317,7 +317,7 @@ function GuestWorkbench({
   useEffect(() => {
     if (creation.status === 401) refreshIdentity()
   }, [creation.status, refreshIdentity])
-  const needCount = useAttentionCount(account?.principal, refreshIdentity)
+  const needCount = useAttentionCount(account?.principal, options.onSessionRefresh)
   const [companionVisible, setCompanionVisible] = useCompanionVisibility(
     account?.principal?.workspace.id,
   )

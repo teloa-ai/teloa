@@ -74,6 +74,34 @@ test('display preferences belong to the deployment owner and reject lost updates
   assert.equal((await json('GET', '/api/settings/profile')).basics.language, null)
 })
 
+test('a settings tab clears a confirmed logout even when its next identity read fails', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const browser = await firefox.launch()
+  f.closePeers(() => browser.close())
+  const context = await browser.newContext({ locale: 'zh-CN' })
+  assert.ok(
+    (
+      await context.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+    ).ok(),
+  )
+  const account = await context.newPage()
+  await openWorkbenchPage(account, f.base, 'signed-in')
+  const settings = await context.newPage()
+  await openWorkbenchPage(settings, f.base + '/#settings?section=general', 'signed-in')
+  await settings.locator('[data-teloa-settings-page="general"]').waitFor()
+  await settings.route(f.base + '/api/session', (route) => route.fulfill({ status: 503 }))
+  await account.locator('header').getByRole('button', { name: '账号', exact: true }).click()
+  await account.getByRole('button', { name: '退出登录', exact: true }).click()
+  await settings.locator('header').getByRole('button', { name: '登录', exact: true }).waitFor({
+    timeout: 12_000,
+  })
+  assert.equal(await settings.locator('[data-teloa-settings-page="general"]').count(), 0)
+})
+
 test('foreground checks let slow owner settings finish and still receive a later revision', async (t) => {
   const f = await protocolFixture(t, { pairAssistant: false })
   f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })

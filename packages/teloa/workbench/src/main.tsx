@@ -40,7 +40,9 @@ function update(state: DeploymentSession) {
     ...(changed ? { prompt: '' } : {}),
   })
 }
-function refreshSession() {
+function refreshSession(endedSessionId?: string) {
+  if (current?.status === 'signed-in' && current.sessionId === endedSessionId)
+    update({ status: 'signed-out' })
   const read = ++sessionRead
   void readSession()
     .then((state) => {

@@ -3,7 +3,10 @@ import type { DeploymentSession } from '@teloa/protocol'
 import { observeWorkbench } from './shared-events.ts'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 type Owner = Extract<DeploymentSession, { status: 'signed-in' }>
-export function useAttentionCount(owner: Owner | undefined, refreshSession: () => void) {
+export function useAttentionCount(
+  owner: Owner | undefined,
+  refreshSession: ((endedSessionId?: string) => void) | undefined,
+) {
   const [last, setLast] = useState<{ session: string; count: number }>()
   useEffect(() => {
     if (!owner) return
@@ -19,7 +22,8 @@ export function useAttentionCount(owner: Owner | undefined, refreshSession: () =
           if (current === revision) show(value.pending)
         })
         .catch((error) => {
-          if (active && error instanceof TeamRequestError && error.status === 401) refreshSession()
+          if (active && error instanceof TeamRequestError && error.status === 401)
+            refreshSession?.(owner.sessionId)
         })
     }
     const feed = observeWorkbench(owner, {
@@ -35,11 +39,11 @@ export function useAttentionCount(owner: Owner | undefined, refreshSession: () =
           refresh()
       },
       refresh,
-      clear: () => {
+      clear: (reason) => {
         current++
         if (active) {
           setLast(undefined)
-          refreshSession()
+          refreshSession?.(reason === 'signed-out' ? owner.sessionId : undefined)
         }
       },
     })
