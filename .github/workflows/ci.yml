@@ -205,7 +205,10 @@ jobs:
           node tests/community/example/release.mjs --evidence "$TELOA_TEST_RELEASE_EVIDENCE"
           node tests/community/run-suite.mjs --installers --release-dir "$RUNNER_TEMP/community-source"
           node tests/community/compare-release-modes.mjs --evidence "$TELOA_TEST_RELEASE_EVIDENCE" --release-dir "$RUNNER_TEMP/community-source"
-          pnpm test:community-recovery
+          (
+            cd "$RUNNER_TEMP/community-source"
+            node "$GITHUB_WORKSPACE/tests/community/recovery/acceptance.mjs" --evidence "$TELOA_TEST_RELEASE_EVIDENCE"
+          )
       - name: Configure Docker socket for isolated tests
         if: matrix.suite != 'bindings' && matrix.suite != 'community'
         run: |

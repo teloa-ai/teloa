@@ -3,7 +3,10 @@ services:
     environment:
       TELOA_NODE_TOOLS_FILE: /etc/teloa/recovery-tools.json
     volumes:
-      - ../../tests/community/background/tools.json:/etc/teloa/recovery-tools.json:ro
+      - type: bind
+        source: ${TELOA_RECOVERY_TEST_TOOLS:?Set the test tools file}
+        target: /etc/teloa/recovery-tools.json
+        read_only: true
     networks: [control, recovery-fixture]
   platform:
     networks: [control, data, recovery-fixture]

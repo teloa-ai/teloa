@@ -33,10 +33,16 @@ const directory = join(dir, 'point'),
   keyFile = join(dir, 'key'),
   wrong = join(dir, 'another-key')
 const network = 'teloa-recovery-fixture-' + randomUUID().slice(0, 10)
+// Test fixtures live with this driver. Deployment files come from the installation under test.
+const overlay = join(import.meta.dirname, 'compose.yaml')
+const toolsFixture = resolve(import.meta.dirname, '../background/tools.json')
 const options = {
   ...values,
-  files: ['tests/community/recovery/compose.yaml'],
-  environment: { TELOA_RECOVERY_TEST_NETWORK: network },
+  files: [overlay],
+  environment: {
+    TELOA_RECOVERY_TEST_NETWORK: network,
+    TELOA_RECOVERY_TEST_TOOLS: toolsFixture,
+  },
 }
 const source = isolatedCompose(options),
   target = isolatedCompose(options),
@@ -103,7 +109,7 @@ async function fixtureContainer(name, alias, file, environment = []) {
     '--tmpfs',
     '/tmp',
     '--mount',
-    'type=bind,source=' + resolve(file) + ',target=/srv/fixture.mjs,readonly',
+    'type=bind,source=' + file + ',target=/srv/fixture.mjs,readonly',
     ...environment,
     '--entrypoint',
     'node',
@@ -147,8 +153,12 @@ async function finish() {
 const proof = {}
 try {
   await source.docker(['network', 'create', '--internal', network])
-  await fixtureContainer(fixture, 'test-target', 'tests/community/background/target.mjs')
-  await fixtureContainer(modelName, 'recovery-model', 'tests/community/recovery/model.mjs', [
+  await fixtureContainer(
+    fixture,
+    'test-target',
+    resolve(import.meta.dirname, '../background/target.mjs'),
+  )
+  await fixtureContainer(modelName, 'recovery-model', join(import.meta.dirname, 'model.mjs'), [
     '--env',
     'TEST_MODEL_TOKEN=' + token,
   ])
@@ -280,9 +290,9 @@ try {
     '--key-file',
     keyFile,
     '--config',
-    'tests/community/recovery/compose.yaml',
+    overlay,
     '--config',
-    'tests/community/background/tools.json',
+    toolsFixture,
   )
   assert.equal(snapshot.credentialKey, 'saved-separately')
   assert.equal(snapshot.volumes, 11)
