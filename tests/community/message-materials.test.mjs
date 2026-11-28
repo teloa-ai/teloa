@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { canonicalJson, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
@@ -60,6 +61,33 @@ test(
   async (t) => {
     const f = await scenario(t)
     const { api, json, command, group, team, body, personal, conversation } = f
+    const proof = sha256(
+      canonicalJson({
+        id: null,
+        input: {
+          requestId: command.requestId,
+          title: command.title,
+          body: command.body,
+          format: 'text',
+          source: { kind: 'authored', message: command.origin },
+          destination: { folder: command.folder, directoryRevision: command.directoryRevision },
+        },
+      }),
+    )
+    const lookup = capture + '/requests/' + command.requestId + '?proof=' + proof
+    const identity = { requestId: command.requestId, proof }
+    assert.deepEqual(await json('GET', lookup), { state: 'missing', ...identity })
+    assert.equal(
+      (
+        await f.ctx.database.pool.query(
+          'SELECT 1 FROM material_write_requests WHERE request_id=$1',
+          [command.requestId],
+        )
+      ).rowCount,
+      0,
+    )
+    assert.equal((await api('GET', lookup, undefined, '')).status, 401)
+    assert.equal((await api('GET', lookup + '&asEmployee=' + team.employees[0].id)).status, 403)
     const before = await json('GET', library + '/items?view=space')
     for (const [input, status] of [
       [{ ...command, body: '从未选择的其他文字' }, 409],
@@ -85,6 +113,12 @@ test(
     ])
     assert.deepEqual(a, b)
     assert.equal(a.version, 1)
+    assert.deepEqual(await json('GET', lookup), { state: 'received', ...identity, ...a })
+    assert.equal((await api('GET', lookup.replace(proof, '0'.repeat(64)))).status, 409)
+    assert.equal(
+      (await api('GET', '/api/materials/copies/' + command.requestId + '?proof=' + proof)).status,
+      404,
+    )
     assert.equal((await api('POST', capture, { ...command, title: '另一标题' })).status, 409)
     const page = await json('GET', library + '/items?view=space&folder=' + command.folder)
     assert.deepEqual(
@@ -162,17 +196,28 @@ test(
     const openSave = () => row.getByRole('button', { name: '存成资料', exact: true }).click()
     const panel = page.getByRole('dialog', { name: '存成资料', exact: true })
     const attempts = []
+    const checks = []
     await page.route('**' + capture, async (route) => {
       attempts.push(route.request().postDataJSON())
+      if (attempts.length === 1)
+        return route.fulfill({ status: 503, json: { error: 'request_did_not_arrive' } })
       const response = await route.fetch()
       assert.equal(response.status(), 200)
-      if (attempts.length === 1)
-        return route.fulfill({ status: 503, json: { error: 'response_was_lost' } })
+      return route.fulfill({ status: 503, json: { error: 'response_was_lost' } })
+    })
+    await page.route('**' + capture + '/requests/**', async (route) => {
+      assert.equal(route.request().method(), 'GET')
+      const response = await route.fetch()
+      assert.equal(response.status(), 200)
       const receipt = await response.json()
-      if (attempts.length === 2)
+      checks.push(receipt)
+      if (checks.length === 1)
+        return route.fulfill({ json: { ...receipt, requestId: randomUUID() } })
+      if (checks.length === 3)
         return route.fulfill({ json: { ...receipt, digest: f.command.origin.digest } })
-      if (attempts.length === 3) return route.fulfill({ json: { ...receipt, version: 2 } })
-      if (attempts.length === 4) return route.fulfill({ json: { documentId: receipt.documentId } })
+      if (checks.length === 4) return route.fulfill({ json: { ...receipt, version: 2 } })
+      if (checks.length === 5) return route.fulfill({ json: { ...receipt, proof: '0'.repeat(64) } })
+      if (checks.length === 6) return route.fulfill({ json: { documentId: receipt.documentId } })
       return route.fulfill({ response })
     })
     await page.goto(groupUrl)
@@ -193,7 +238,7 @@ test(
     await panel.getByRole('textbox').first().waitFor({ timeout: 4000 })
     assert.equal(await panel.getByRole('textbox').first().inputValue(), f.command.title)
     await panel.getByRole('button', { name: '保存版本', exact: true }).click()
-    await panel.getByRole('alert').getByText('response_was_lost').waitFor()
+    await panel.getByRole('alert').getByText('request_did_not_arrive').waitFor()
     await page.reload()
     const reopen = row.getByRole('button', { name: '存成资料', exact: true })
     await pressDuringGroupHistoryCheck(page, reopen, {
@@ -203,12 +248,27 @@ test(
     const recover = panel.getByRole('button', { name: '核对未完成请求' })
     const openSaved = panel.getByRole('link', { name: /打开已保存的资料/ })
     const invalid = panel.getByRole('alert').filter({ hasText: '尚不能确认' })
-    for (let i = 0; i < 3; i++) {
-      const completed = page.waitForResponse((r) => new URL(r.url()).pathname === capture)
+    const resend = panel.getByRole('button', { name: '重新提交原选择' })
+    const queryPath = capture + '/requests/' + attempts[0].requestId
+    await recover.click()
+    await invalid.waitFor({ timeout: 5000 })
+    assert.equal(await resend.count(), 0)
+    await recover.click()
+    await resend.waitFor()
+    assert.equal(attempts.length, 1)
+    assert.equal(
+      (await f.json('GET', library + '/items?view=space&folder=' + f.command.folder)).items.length,
+      0,
+    )
+    await resend.click()
+    await panel.getByRole('alert').getByText('response_was_lost').waitFor()
+    for (let i = 0; i < 4; i++) {
+      const completed = page.waitForResponse((r) => new URL(r.url()).pathname === queryPath)
       await recover.click({ timeout: 6000 })
       await completed
       await invalid.or(openSaved).first().waitFor({ timeout: 6000 })
       assert.equal(await openSaved.count(), 0)
+      assert.equal(await resend.count(), 0)
       await invalid.waitFor()
       assert.equal(await panel.getByLabel('原消息（可选取一段）').inputValue(), f.command.body)
     }
@@ -258,8 +318,15 @@ test(
       }
     }
     await openSaved.press('Enter')
-    assert.equal(attempts.length, 5)
-    for (const attempt of attempts.slice(1)) assert.deepEqual(attempt, attempts[0])
+    assert.equal(attempts.length, 2)
+    assert.deepEqual(attempts[1], attempts[0])
+    assert.deepEqual(
+      checks.map((r) => r.state),
+      ['missing', 'missing', ...Array(5).fill('received')],
+    )
+    assert.ok(
+      checks.every((r) => r.requestId === attempts[0].requestId && r.proof === checks[0].proof),
+    )
     const original = page.getByRole('button', { name: '查看原消息', exact: true })
     const [originalResponse] = await Promise.all([
       page.waitForResponse(f.base + library + '/' + items[0].id + '/original-message'),

@@ -1,6 +1,5 @@
 import type { PoolClient } from 'pg'
-import { materialCopyLookup, type CreateMaterial, type MaterialSource } from '@teloa/protocol'
-import type { Context } from 'cordis'
+import type { CreateMaterial, MaterialSource } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import type { MaterialStore } from './store.ts'
@@ -34,45 +33,4 @@ export async function originalEdition(
     bytes: original.bytes,
     ...(location ? { location } : {}),
   }
-}
-
-export function registerCopyReceipt(ctx: Context) {
-  ctx.http.route(
-    ctx,
-    'GET',
-    '/api/materials/copies/:requestId',
-    async ({ request, params, url }) => {
-      const owner = await ctx.identity.require(request)
-      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
-      const input = materialCopyLookup.safeParse({
-        ...Object.fromEntries(url.searchParams),
-        requestId: params.requestId,
-      })
-      if (!input.success) throw new HttpError(422, 'invalid_material_copy_receipt')
-      const { requestId, proof } = input.data
-      return ctx.database.transaction(async (c) => {
-        const result = await c.query<{ proof: string; documentId: string; version: number | null }>(
-          'SELECT input_digest AS proof,document_id AS "documentId",version FROM material_write_requests WHERE workspace_id=$1 AND request_id=$2 FOR SHARE',
-          [owner.workspace.id, requestId],
-        )
-        const receipt = result.rows[0]
-        if (!receipt) return { state: 'missing' }
-        if (receipt.proof !== proof) throw new HttpError(409, 'material_request_changed')
-        if (receipt.version === null) return { state: 'missing' }
-        const saved = await c.query<{ digest: string }>(
-          `SELECT v.digest FROM material_documents d JOIN material_versions v ON v.document_id=d.id
-        WHERE d.id=$1 AND d.workspace_id=$2 AND d.owner_id=$3 AND d.source->>'kind'='edition-copy' AND v.version=1`,
-          [receipt.documentId, owner.workspace.id, owner.userId],
-        )
-        if (!saved.rows[0] || receipt.version !== 1)
-          throw new HttpError(404, 'material_copy_not_found')
-        return {
-          state: 'received',
-          documentId: receipt.documentId,
-          version: 1,
-          digest: saved.rows[0].digest,
-        }
-      })
-    },
-  )
 }

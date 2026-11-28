@@ -4,7 +4,7 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import type {
   CreateMaterial,
-  CaptureMessageMaterial,
+  materialFromMessage,
   MaterialDistribution,
   MaterialVersion,
   MaterialSource,
@@ -33,10 +33,7 @@ type VersionRow = MaterialVersion & {
 export const materialVersionColumns = `v.document_id AS "documentId",v.version,v.title,v.format,v.digest,v.bytes,v.created_at AS "createdAt",
   v.distributable,v.distribution_revision AS "distributionRevision",v.author,v.team_id AS "teamId"`
 type Reserved = { document: string; file: string; version: number | null; hash: string }
-type FromMessage = Omit<CreateMaterial, 'source'> & {
-  source: { kind: 'authored'; message: CaptureMessageMaterial['origin'] }
-  destination: Pick<CaptureMessageMaterial, 'folder' | 'directoryRevision'>
-}
+type FromMessage = ReturnType<typeof materialFromMessage>
 export class MaterialStore {
   readonly ctx: Context
   constructor(ctx: Context) {

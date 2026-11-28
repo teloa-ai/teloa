@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { createMaterial } from './index.ts'
+import { createMaterial, fixedMaterialRef, materialCreationLookup } from './index.ts'
 
 export const materialMessageOrigin = z
   .strictObject({
@@ -21,8 +21,34 @@ export const captureMessageMaterial = z.strictObject({
   directoryRevision: z.int().nonnegative(),
 })
 
+export const materialMessageReceipt = z.discriminatedUnion('state', [
+  materialCreationLookup.extend({ state: z.literal('missing') }),
+  materialCreationLookup.extend({
+    state: z.literal('received'),
+    ...fixedMaterialRef.shape,
+    version: z.literal(1),
+  }),
+])
+
 export type MaterialMessageOrigin = z.infer<typeof materialMessageOrigin>
 export type CaptureMessageMaterial = z.infer<typeof captureMessageMaterial>
+export function materialFromMessage({
+  requestId,
+  title,
+  body,
+  origin,
+  folder,
+  directoryRevision,
+}: CaptureMessageMaterial) {
+  return {
+    requestId,
+    title,
+    body,
+    format: 'text' as const,
+    source: { kind: 'authored' as const, message: origin },
+    destination: { folder, directoryRevision },
+  }
+}
 export type OriginalMaterialMessage = Pick<
   MaterialMessageOrigin,
   'kind' | 'parentId' | 'messageId' | 'digest'

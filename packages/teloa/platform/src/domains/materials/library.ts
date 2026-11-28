@@ -5,6 +5,7 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
   captureMessageMaterial,
+  materialFromMessage,
   libraryChange,
   libraryVisit,
   type LibraryChange,
@@ -186,15 +187,7 @@ export function registerMaterialLibrary(ctx: Context, store: MaterialStore) {
     const owner = await ownerOf(request, url)
     const parsed = captureMessageMaterial.safeParse(await jsonBody(request, 3 * 1024 * 1024))
     if (!parsed.success) throw new HttpError(422, 'invalid_material_message')
-    const { requestId, title, body, origin, folder, directoryRevision } = parsed.data
-    return store.write(owner, null, {
-      requestId,
-      title,
-      body,
-      format: 'text',
-      source: { kind: 'authored', message: origin },
-      destination: { folder, directoryRevision },
-    })
+    return store.write(owner, null, materialFromMessage(parsed.data))
   })
   ctx.http.route(ctx, 'GET', path + '/:doc/original-message', async ({ request, url, params }) => {
     const owner = await ownerOf(request, url)

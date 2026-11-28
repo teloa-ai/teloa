@@ -48,7 +48,8 @@ export const createMaterial = z.strictObject({
   ]),
 })
 export const copyMaterial = createMaterial.extend({ source: materialCopyOrigin })
-export const materialCopyLookup = z.strictObject({ requestId: materialId, proof: sha256Digest })
+export const materialCreationLookup = z.strictObject({ requestId: materialId, proof: sha256Digest })
+export const materialCopyLookup = materialCreationLookup
 export const materialCopyReceipt = z.discriminatedUnion('state', [
   z.strictObject({ state: z.literal('missing') }),
   z.strictObject({

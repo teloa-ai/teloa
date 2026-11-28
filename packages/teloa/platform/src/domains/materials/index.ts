@@ -32,7 +32,7 @@ import {
 import { HttpError, jsonBody } from '../http/index.ts'
 import { MaterialStore } from './store.ts'
 import { registerMaterialLibrary } from './library.ts'
-import { registerCopyReceipt } from './edition-copy.ts'
+import { registerMaterialCreationReceipts } from './creation-receipts.ts'
 import { teamMaterials, teamMaterialIndex, teamMaterialVersion, teamUse } from './team-use.ts'
 import { materialGrants, changeMaterialGrant } from './employee-access.ts'
 import { enrollEmployeeMaterial, setMaterialSearch } from './search-enrollment.ts'
@@ -64,7 +64,7 @@ export const materialsPlugin = {
     const materials = new MaterialStore(ctx)
     ctx.set('materials', materials)
     registerMaterialLibrary(ctx, materials)
-    registerCopyReceipt(ctx)
+    registerMaterialCreationReceipts(ctx)
     const path = '/api/materials',
       doc = path + '/:doc',
       version = doc + '/versions/:version',

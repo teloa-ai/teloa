@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  canonicalJson,
   captureMessageMaterial,
   fixedMaterialRef,
+  materialFromMessage,
+  materialMessageReceipt,
   type CaptureMessageMaterial,
   type FixedMaterialRef,
   type LibraryDirectory,
@@ -13,6 +16,7 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { usePendingCommand } from '../use-pending-command.ts'
 import type { BeginSurfacePress } from '../use-surface-press.ts'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { teamRequest } from '../teams-client.ts'
 import { contentDigest } from '../content-digest.ts'
 import { libraryDestinations } from './library-destinations.ts'
 import { KnowledgeSaveReceiptCard } from './KnowledgeSaveReceiptCard.tsx'
@@ -59,6 +63,8 @@ function CaptureDrawer({
   const [revision, refresh] = useState(0)
   const [invalid, setInvalid] = useState<'input' | 'receipt'>()
   const [receipt, setReceipt] = useState<FixedMaterialRef & { title: string }>()
+  const [lastAction, setLastAction] = useState<'save' | 'check'>()
+  const [missingRequest, setMissingRequest] = useState<string>()
   const sending = useRef(false)
   const read = useBusinessRead<LibraryDirectory>('/api/material-library', revision)
   const { pending, remember, storageError } = usePendingCommand(
@@ -75,11 +81,13 @@ function CaptureDrawer({
   const request = damaged ? null : pending
   const excerpt = request?.body ?? body.slice(span.start, span.end)
   const rejected =
+    lastAction === 'save' &&
     write.status !== undefined &&
     write.status >= 400 &&
     write.status < 500 &&
     write.status !== 408 &&
-    write.status !== 429
+    write.status !== 429 &&
+    write.error !== 'material_request_changed'
   function recheck() {
     if (remember(null)) {
       if (request) {
@@ -90,12 +98,16 @@ function CaptureDrawer({
         place(read.data?.folders.some((f) => f.id === request.folder) ? request.folder! : '')
       }
       write.clearError()
+      setMissingRequest(undefined)
       setInvalid(undefined)
       refresh((n) => n + 1)
     }
   }
-  async function save() {
+  async function submit(action: 'save' | 'check' | 'resubmit') {
     if (sending.current || damaged || (!request && !read.data)) return
+    if (action === 'check' && !request) return
+    if (action === 'resubmit' && (!request || missingRequest !== request.requestId)) return
+    if (action === 'save' && request) return
     const input: CaptureMessageMaterial = request ?? {
       requestId: crypto.randomUUID(),
       title: title.trim(),
@@ -118,14 +130,44 @@ function CaptureDrawer({
     if (!request && !remember(checked.data)) return
     sending.current = true
     setInvalid(undefined)
+    setMissingRequest(undefined)
+    setLastAction(action === 'check' ? 'check' : 'save')
     try {
-      const saved = await write.send<unknown>(
-        '/api/material-library/from-message',
-        checked.data,
-        'POST',
-        input.requestId,
-      )
-      if (saved === undefined) return
+      const path = '/api/material-library/from-message'
+      let saved: unknown
+      if (action === 'check') {
+        const proof = contentDigest(
+          new TextEncoder().encode(
+            canonicalJson({ id: null, input: materialFromMessage(checked.data) }),
+          ),
+        )
+        const lookup = path + '/requests/' + input.requestId + '?proof=' + proof
+        const result = await write.withRequest(
+          lookup,
+          { proof },
+          () => teamRequest(lookup),
+          input.requestId,
+        )
+        if (result === undefined) return
+        const receipt = materialMessageReceipt.safeParse(result)
+        if (
+          !receipt.success ||
+          receipt.data.requestId !== input.requestId ||
+          receipt.data.proof !== proof
+        ) {
+          setInvalid('receipt')
+          return
+        }
+        if (receipt.data.state === 'missing') {
+          setMissingRequest(input.requestId)
+          return
+        }
+        const { documentId, version, digest } = receipt.data
+        saved = { documentId, version, digest }
+      } else {
+        saved = await write.send<unknown>(path, checked.data, 'POST', input.requestId)
+        if (saved === undefined) return
+      }
       const edition = fixedMaterialRef.safeParse(saved)
       if (
         !edition.success ||
@@ -217,10 +259,18 @@ function CaptureDrawer({
                 disabled={
                   write.busy || (!request && (!read.data || !title.trim() || !excerpt.trim()))
                 }
-                onClick={() => void save()}
+                onClick={() => void submit(request ? 'check' : 'save')}
               >
                 {t(request ? 'collaboration.action.recover' : 'material.save')}
               </button>
+            )}
+            {request && missingRequest === request.requestId && (
+              <>
+                <p role="status">{t('place.missingChange')}</p>
+                <button type="button" disabled={write.busy} onClick={() => void submit('resubmit')}>
+                  {t('place.retryChange')}
+                </button>
+              </>
             )}
             {!read.data && <RequestStatus error={read.error} />}
             {read.error && !request && (
