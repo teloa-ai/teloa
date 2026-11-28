@@ -186,5 +186,41 @@ test(
     await settings(one).press('Enter')
     assert.equal(await old.getByText(first.criteria, { exact: true }).count(), 0)
     assert.equal(issued.length, 2)
+
+    // A copied execution link must never open the other run of the same task.
+    const pinned = taskPath + '/executions?execution=' + one
+    const otherRun = await f.json('GET', taskPath + '/executions?execution=' + two)
+    let wrong = otherRun
+    const reads = []
+    await page.route(f.base + pinned, (route) => {
+      reads.push(route.request().method())
+      return wrong ? route.fulfill({ json: wrong }) : route.continue()
+    })
+    await page.goto(f.base + '/#tasks?item=' + taskId + '&section=executions&execution=' + one, {
+      waitUntil: 'commit',
+    })
+    const runs = page.getByRole('region', { name: '执行过程', exact: true })
+    await runs.locator('[data-execution-id], [role="alert"]').first().waitFor()
+    assert.equal(await runs.locator('[data-execution-id]').count(), 0)
+    wrong = null
+    await runs.getByRole('button', { name: '重试', exact: true }).press('Enter')
+    await toggle(one).waitFor()
+    await detail(one).waitFor()
+    assert.equal(await toggle(two).count(), 0)
+    assert.ok(reads.length >= 2 && reads.every((method) => method === 'GET'))
+
+    const list = f.base + taskPath + '/executions'
+    await page.route(list, (route) =>
+      route.fulfill({ json: { ...otherRun, taskId: randomUUID() } }),
+    )
+    await page.goto(f.base + '/#tasks?item=' + taskId + '&section=executions', {
+      waitUntil: 'commit',
+    })
+    await runs.getByRole('alert').filter({ hasText: '收到的记录与当前选择不一致' }).waitFor()
+    assert.equal(await runs.locator('[data-execution-id]').count(), 0)
+    await page.unroute(list)
+    await runs.getByRole('button', { name: '重试', exact: true }).press('Enter')
+    await toggle(one).waitFor()
+    await toggle(two).waitFor()
   },
 )

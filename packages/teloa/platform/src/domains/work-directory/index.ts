@@ -6,6 +6,8 @@ import {
   directoryCursor,
   type WorkDirectoryQuery,
   type TaskDirectoryRow,
+  type TaskExecutionPage,
+  type TaskExecutionRow,
   type PlanDirectoryRow,
   type ProjectTaskProgress,
 } from '@teloa/protocol'
@@ -168,7 +170,13 @@ export const workDirectoryPlugin = {
           [id, owner.workspace.id, owner.userId],
         )
         if (!visible.rowCount) throw new HttpError(404, 'work_item_not_found')
-        const result = await ctx.database.pool.query(
+        const result = await ctx.database.pool.query<
+          Omit<TaskExecutionRow, 'createdAt' | 'quotaWait' | 'hasExecutionTeam'> & {
+            createdAt: Date
+            quotaWait: TaskExecutionRow['quotaWait'] | null
+            hasExecutionTeam: boolean
+          }
+        >(
           `SELECT e.id,e.state,CASE WHEN e.state<>'failed' OR e.review_reason=ANY($3::text[]) THEN e.review_reason END AS reason,
        e.node_id AS "nodeId",u.purpose,m.created_at AS "createdAt",e.workflow_id AS "workflowId",e.workflow_run_id AS "workflowRunId",
        qwait.notice AS "quotaWait",e.team_snapshot IS NOT NULL AS "hasExecutionTeam", rv.version AS "reportVersion",rv.id AS "reportId",p.id AS "approvalId",
@@ -188,12 +196,19 @@ export const workDirectoryPlugin = {
         )
         if (execution !== null && !result.rows.length)
           throw new HttpError(404, 'execution_not_found')
-        const items = result.rows.slice(0, 50).map(({ quotaWait, hasExecutionTeam, ...row }) => ({
-          ...row,
-          ...(quotaWait && { quotaWait }),
-          ...(hasExecutionTeam && { hasExecutionTeam: true }),
-        }))
-        return { items, next: result.rows.length > 50 ? items.at(-1)!.id : null }
+        const items = result.rows
+          .slice(0, 50)
+          .map(({ createdAt, quotaWait, hasExecutionTeam, ...row }) => ({
+            ...row,
+            createdAt: createdAt.toISOString(),
+            ...(quotaWait && { quotaWait }),
+            ...(hasExecutionTeam && { hasExecutionTeam: true as const }),
+          }))
+        return {
+          taskId: id,
+          items,
+          next: result.rows.length > 50 ? items.at(-1)!.id : null,
+        } satisfies TaskExecutionPage
       },
     )
     for (const kind of ['tasks', 'plans'] as const) {

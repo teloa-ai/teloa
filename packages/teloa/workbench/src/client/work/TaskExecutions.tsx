@@ -3,6 +3,7 @@ import type {
   BackgroundRecord,
   ReportDetail,
   TaskDirectoryRow,
+  TaskExecutionPage,
   TaskExecutionRow,
 } from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
@@ -163,26 +164,36 @@ export function TaskExecutions({
 }) {
   const { t, dateTime } = useI18n(),
     [selected, setSelected] = useState<string | null>(executionId),
-    [pages, setPages] = useState<(string | null)[]>([null])
+    [pages, setPages] = useState<(string | null)[]>([null]),
+    [attempt, retry] = useState(0)
   const mouse = useMousePress()
   const cursor = pages.at(-1)
   const query = new URLSearchParams()
   if (executionId !== null) query.set('execution', executionId)
   else if (cursor) query.set('before', cursor)
-  const read = useBusinessRead<{ items: TaskExecutionRow[]; next: string | null }>(
+  const read = useBusinessRead<TaskExecutionPage>(
     '/api/work/tasks/' + task.id + '/executions' + (query.size ? '?' + query : ''),
-    revision,
+    revision + attempt,
     true,
   )
-  const chosen = read.data?.items.find((r) => r.id === selected)
+  const result = read.data
+  const page =
+    result?.taskId === task.id &&
+    Array.isArray(result.items) &&
+    result.items.every((run) => typeof run?.id === 'string') &&
+    (executionId === null ||
+      (result.next === null && result.items.length === 1 && result.items[0]?.id === executionId))
+      ? result
+      : undefined
+  const chosen = page?.items.find((r) => r.id === selected)
   return (
     <section className={css.block} aria-label={t('taskExecution.flow.open')}>
       <h3>{t('taskExecution.flow.open')}</h3>
-      {read.data ? (
+      {page ? (
         <>
-          {!read.data.items.length && <p>{t('taskExecution.empty')}</p>}
+          {!page.items.length && <p>{t('taskExecution.empty')}</p>}
           <ul>
-            {read.data.items.map((run) => (
+            {page.items.map((run) => (
               <li key={run.id}>
                 <button
                   type="button"
@@ -205,15 +216,20 @@ export function TaskExecutions({
                 {t('continuous.detail.back')}
               </button>
             )}
-            {read.data.next && (
-              <button onClick={() => setPages((p) => [...p, read.data!.next])}>
+            {page.next && (
+              <button onClick={() => setPages((p) => [...p, page.next])}>
                 {t('plan.directory.more')}
               </button>
             )}
           </div>
         </>
       ) : (
-        <RequestStatus error={read.error} />
+        <RequestStatus
+          error={
+            read.error ?? (result !== undefined ? t('task.directory.responseMismatch') : undefined)
+          }
+          retry={() => retry((n) => n + 1)}
+        />
       )}
     </section>
   )

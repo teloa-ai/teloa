@@ -152,6 +152,11 @@ export interface TaskExecutionRow {
   approvalId: string | null
   waitingForEvidence: { reason: string; gaps: { id: string; title: string }[] } | null
 }
+export interface TaskExecutionPage {
+  taskId: string
+  items: TaskExecutionRow[]
+  next: string | null
+}
 /** Owner-visible fields from one task turn, kept apart from the full input sent to its Node. */
 export const taskRunConfiguration = z.strictObject({
   executionId: z.uuid(),

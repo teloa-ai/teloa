@@ -44,6 +44,48 @@ async function recoveryFixture(t) {
   return { f, task, other, root, page, open, detail }
 }
 
+test('the work detail only offers actions on the selected object and can reread it in place', async (t) => {
+  const { f, task, other, page, open, detail } = await recoveryFixture(t)
+  const taskPath = '/api/work/tasks/' + task.taskId
+  const wrongTask = await f.json('GET', '/api/work/tasks/' + other.taskId)
+  const { items: plans } = await f.json('GET', '/api/work/plans?team=' + wrongTask.teamId)
+  const plan = await f.json('GET', '/api/work/plans/' + plans[0].id)
+  let wrong = wrongTask
+  const reads = []
+  await page.route(f.base + taskPath, (route) => {
+    reads.push(route.request().method())
+    return wrong ? route.fulfill({ json: wrong }) : route.continue()
+  })
+  await open(task.taskId)
+  await detail.locator('h2, [role="alert"]').first().waitFor()
+  assert.equal(await detail.getByRole('heading', { name: wrongTask.title }).count(), 0)
+  assert.equal(await detail.getByRole('button', { name: '暂停任务' }).count(), 0)
+  const retry = detail.getByRole('button', { name: '重试', exact: true })
+  await retry.waitFor()
+  wrong = { ...plan, id: task.taskId }
+  const mismatched = page.waitForResponse((r) => r.url() === f.base + taskPath && r.ok())
+  await retry.press('Enter')
+  await mismatched
+  await detail.getByRole('alert').filter({ hasText: '收到的记录与当前选择不一致' }).waitFor()
+  assert.equal(await detail.getByRole('heading', { name: plan.title }).count(), 0)
+  wrong = null
+  await retry.press('Enter')
+  await detail.getByRole('heading', { name: '暂停与取消的原任务' }).waitFor()
+  await detail.getByRole('button', { name: '暂停任务' }).waitFor()
+  assert.ok(reads.length >= 3 && reads.every((method) => method === 'GET'))
+
+  const planPath = '/api/work/plans/' + plan.id
+  await page.route(f.base + planPath, (route) =>
+    route.fulfill({ json: { ...wrongTask, id: plan.id } }),
+  )
+  await page.goto(f.base + '/#plans?item=' + plan.id, { waitUntil: 'commit' })
+  await detail.getByRole('alert').filter({ hasText: '收到的记录与当前选择不一致' }).waitFor()
+  assert.equal(await detail.getByRole('heading', { name: wrongTask.title }).count(), 0)
+  await page.unroute(f.base + planPath)
+  await retry.press('Enter')
+  await detail.getByRole('heading', { name: plan.title, exact: true }).waitFor()
+})
+
 async function loseInitialReceipts(page, backend, dropBeforeWrite) {
   const bodies = []
   await page.route('**' + backend, async (route) => {

@@ -72,8 +72,12 @@ export default function WorkDirectoryPage({
     revision,
     true,
   )
-  const conversationId =
-    focused.data && taskRow(focused.data) ? focused.data.sourceConversationId : null
+  const row = focused.data
+  const selected =
+    row && row.id === route.item && (isTasks ? taskRow(row) : !taskRow(row) && 'versionId' in row)
+      ? row
+      : undefined
+  const conversationId = selected && taskRow(selected) ? selected.sourceConversationId : null
   useEffect(() => {
     setConversation(route.item && conversationId ? { item: route.item, id: conversationId } : null)
   }, [route.item, conversationId])
@@ -356,13 +360,13 @@ export default function WorkDirectoryPage({
               <ArrowLeft size={16} />
               {t(isTasks ? 'task.detail.back' : 'continuous.detail.back')}
             </button>
-            {focused.data ? (
-              taskRow(focused.data) ? (
+            {selected ? (
+              taskRow(selected) ? (
                 <TaskDetail
                   session={owner.sessionId}
                   key={[
                     owner.sessionId,
-                    focused.data.id,
+                    selected.id,
                     route.reportVersion,
                     route.through,
                     route.handoff,
@@ -371,7 +375,7 @@ export default function WorkDirectoryPage({
                   handoff={route.handoff}
                   showExecutions={route.showExecutions}
                   executionId={route.executionId}
-                  task={focused.data}
+                  task={selected}
                   through={route.through}
                   reportVersion={route.reportVersion}
                   revision={revision}
@@ -379,15 +383,21 @@ export default function WorkDirectoryPage({
                 />
               ) : (
                 <PlanDetail
-                  key={focused.data.id}
-                  plan={focused.data}
+                  key={selected.id}
+                  plan={selected}
                   revision={revision}
                   refresh={refresh}
                   session={owner.sessionId}
                 />
               )
             ) : (
-              <RequestStatus error={focused.error} />
+              <RequestStatus
+                error={
+                  focused.error ??
+                  (row !== undefined ? t('task.directory.responseMismatch') : undefined)
+                }
+                retry={refresh}
+              />
             )}
           </article>
         )}

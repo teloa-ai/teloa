@@ -26,3 +26,11 @@
 Firefox 分别截住取消、验收和改派的首次请求。点击核对后，原任务保持暂停，第 1 版报告仍待验收且决议为零，待交接任务仍在原经办人名下且交接记录为零。本人重新提交后再截住响应，三项均从原请求找回结果，各只执行一次。返回无关请求号时没有出现重新提交按钮。查其他任务或另一类操作时取不到原回执，未登录、员工视角和错误输入摘要分别返回 401、403 和 409。
 
 最终用 `node --test --test-concurrency=1` 串行运行 `conversation-work-controls`、`task-command-recovery`、`task-succession`、`work-directory` 四份测试，9/9 通过，用时 310.2 秒。覆盖助手对话、任务目录、本人验收与员工交接，运行日志中的 Cordis 服务注入警告为零。[助手对话](../../../../tests/community/conversation-work-controls.test.mjs) · [任务目录](../../../../tests/community/work-directory.test.mjs)
+
+## 详情链接收到其他对象的答复
+
+2026-11-27，在 Firefox 把甲任务的详情响应换成平台对乙任务的真实答复。修正前，甲任务的地址显示了乙任务的标题。现在只在返回的编号和类型吻合时显示详情。用同一编号把任务与计划互换也会提示重试。按回车重新读取原地址，可以回到正确的任务或计划。
+
+执行列表的响应带上所属任务编号。从单次执行链接打开时，工作台还核对唯一返回的执行编号。实测把第一次执行换成同一任务的第二次执行，又给列表返回其他任务编号，两次都没有显示执行按钮。重读后，单次执行链接只显示第一次运行，任务的完整列表则能打开两次运行。两个场景合计 2/2 通过，用时 44.6 秒，所查地址的请求均为 GET。[任务与计划详情](../../../../tests/community/task-command-recovery.test.mjs) · [执行列表与单次运行](../../../../tests/community/task-run-configuration.test.mjs)
+
+修复前的首轮联验中，执行用例在初次打开页面时等待超时。该次运行尚未到达执行编号核对。这组定向验收与冻结版本整套回归中的超时分别记录。[整套回归](../../integrate-community-backend/verification/community-suite-and-workbench-receipts.md#冻结版本-e904c847)

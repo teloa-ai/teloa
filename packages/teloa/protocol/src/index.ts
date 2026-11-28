@@ -293,6 +293,7 @@ export {
 } from './records/directory.ts'
 export type {
   TaskExecutionRow,
+  TaskExecutionPage,
   PlanInputRow,
   PlanInputPage,
   WorkHomeSummary,
