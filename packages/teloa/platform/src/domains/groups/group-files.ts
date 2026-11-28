@@ -85,21 +85,20 @@ export function registerGroupFiles(ctx: Context) {
     uploads = group + '/file-uploads',
     files = group + '/files',
     file = files + '/:file'
-  ctx.http.route(ctx, 'POST', uploads, async ({ request, params }) => {
-    const owner = await ctx.identity.require(request)
+  ctx.http.route(ctx, 'POST', uploads, async ({ request, params, url }) => {
+    const owner = await ctx.identity.requireOwnerView(request, url)
     const input = newGroupFile.safeParse(await jsonBody(request))
     if (!input.success) throw new HttpError(422, 'invalid_group_file')
     return reserveGroupFile(ctx, owner, params.group!, input.data)
   })
   const enqueue = groupUploadQueue()
-  ctx.http.route(ctx, 'PUT', uploads + '/:file/content', async ({ request, params }) => {
-    const owner = await ctx.identity.require(request)
+  ctx.http.route(ctx, 'PUT', uploads + '/:file/content', async ({ request, params, url }) => {
+    const owner = await ctx.identity.requireOwnerView(request, url)
     return enqueue(() => receiveGroupFile(ctx, owner, params.group!, params.file!, request))
   })
   ctx.http.route(ctx, 'GET', files, async ({ request, params, url }) => {
-    const owner = await ctx.identity.require(request),
+    const owner = await ctx.identity.requireOwnerView(request, url),
       groupId = params.group!
-    if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
     return ctx.database.transaction(async (c) => {
       await groupRecord(c, owner, groupId)
       const { rows } = await c.query<SharedGroupFile>(
@@ -133,8 +132,7 @@ export function registerGroupFiles(ctx: Context) {
     await pipeline(stream, response)
   })
   ctx.http.route(ctx, 'GET', file + '/grants', async ({ request, params, url }) => {
-    const owner = await ctx.identity.require(request)
-    if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+    const owner = await ctx.identity.requireOwnerView(request, url)
     return ctx.database.transaction(async (c) => {
       await fileAvailable(c, owner, params.group!, params.file!, null)
       const { rows } = await c.query<{ employeeId: string; active: boolean; revision: number }>(
@@ -148,8 +146,8 @@ export function registerGroupFiles(ctx: Context) {
       return { grants: rows }
     })
   })
-  ctx.http.route(ctx, 'PUT', file + '/grants/:employee', async ({ request, params }) => {
-    const owner = await ctx.identity.require(request)
+  ctx.http.route(ctx, 'PUT', file + '/grants/:employee', async ({ request, params, url }) => {
+    const owner = await ctx.identity.requireOwnerView(request, url)
     const input = groupFileGrant.safeParse(await jsonBody(request))
     if (!input.success) throw new HttpError(422, 'invalid_group_file_grant')
     const { file, group, employee } = params
@@ -163,22 +161,21 @@ export function registerGroupFiles(ctx: Context) {
   })
   const employeeGrants = group + '/members/:employee/file-grants'
   ctx.http.route(ctx, 'GET', employeeGrants, async ({ request, params, url }) => {
-    const owner = await ctx.identity.require(request)
-    if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+    const owner = await ctx.identity.requireOwnerView(request, url)
     return ctx.database.transaction((c) =>
       memberFileGrants(c, owner, params.group!, params.employee!),
     )
   })
-  ctx.http.route(ctx, 'PUT', employeeGrants, async ({ request, params }) => {
-    const owner = await ctx.identity.require(request)
+  ctx.http.route(ctx, 'PUT', employeeGrants, async ({ request, params, url }) => {
+    const owner = await ctx.identity.requireOwnerView(request, url)
     const input = groupMemberGrantChanges.safeParse(await jsonBody(request))
     if (!input.success) throw new HttpError(422, 'invalid_group_file_grant')
     return ctx.database.transaction(async (c) => ({
       grants: await changeFileGrants(c, owner, params.group!, params.employee!, input.data.changes),
     }))
   })
-  ctx.http.route(ctx, 'DELETE', file, async ({ request, params }) => {
-    const owner = await ctx.identity.require(request),
+  ctx.http.route(ctx, 'DELETE', file, async ({ request, params, url }) => {
+    const owner = await ctx.identity.requireOwnerView(request, url),
       groupId = params.group!
     return ctx.database.transaction(async (c) => {
       await groupRecord(c, owner, groupId, true)

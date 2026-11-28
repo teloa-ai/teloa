@@ -14,3 +14,7 @@
 在同一次联跑中执行 `node --test tests/community/{group-files,discussion-groups,group-reply-drafts}.test.mjs`，4 项通过。已有的资料版本引用、员工任务群消息选段、私人代拟和确认发送也在这次运行内。[附件用例](../../../../tests/community/group-files.test.mjs) · [群历史与任务](../../../../tests/community/discussion-groups.test.mjs) · [私人代拟](../../../../tests/community/group-reply-drafts.test.mjs)
 
 2026-11-26，群附件用例上传 304,014 字节的合成 CSV，暂扣平台的 HTTP 响应，再放行并核对完整文件与 SHA-256。原测试夹具在大文件填满发送缓冲后等不到结束，现可从已确认的响应头放行，保留传输中的流量控制。用 512 KiB 的本机流单独复现并复验，随后把真实附件、权限撤回、项目交办和团队配置历史联跑，5/5 通过，耗时 1 分 16 秒。[大文件用例](../../../../tests/community/group-files.test.mjs) · [两标签页的撤回顺序](../../migrate-workbench-interface/evidence/group-local-files.md#下载期间收到新消息或撤回)
+
+## 本人管理群文件
+
+群文件的登记、上传、撤回、逐件授权和按成员批量授权统一核验本人视角。2026-11-28，在两个团队的群里用真实 PostgreSQL 和合成文件验证。上述五个操作经员工预览均返回 403。回到本人视角时，原文件仍在，授权仍为关闭、修订仍为 0。本人正常授权后，员工可以按消息可见范围读取获准文件。macOS 和 Ubuntu 分别运行群文件接口与 Firefox 用例，各 2/2 通过。[接口用例](../../../../tests/community/group-files.test.mjs) · [授权表单](../../migrate-workbench-interface/evidence/group-local-files.md#员工授权表单刷新时保存原选择)

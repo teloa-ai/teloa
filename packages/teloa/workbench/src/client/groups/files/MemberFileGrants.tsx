@@ -23,7 +23,7 @@ export function MemberFileGrants({
   const { t } = useI18n(),
     root = '/api/groups/' + group + '/members/' + employee.id + '/file-grants'
   const [again, reload] = useState(0),
-    read = useBusinessRead<{ files: MemberGroupFile[] }>(root, revision + again)
+    read = useBusinessRead<{ files: MemberGroupFile[] }>(root, revision + again, true)
   const [choices, setChoices] = useState<Map<string, Choice>>(new Map()),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(false)

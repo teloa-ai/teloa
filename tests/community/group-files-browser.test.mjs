@@ -6,6 +6,8 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { recordTeam } from './business-fixture.mjs'
 
 test(
@@ -35,14 +37,14 @@ test(
       })
     f.closePeers(() => browser.close())
     const page = await context.newPage()
-    page.setDefaultTimeout(12000)
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     await context.request.post(f.base + '/api/session/login', {
       data: { password: 'synthetic owner' },
     })
-    await page.goto(f.base + '/#groups?group=' + id)
+    await openWorkbenchPage(page, f.base + '/#groups?group=' + id, 'signed-in')
     await page.getByRole('heading', { name: '资料交接' }).waitFor()
+    page.setDefaultTimeout(12000)
     const text = page.locator('form textarea')
     const composer = page.locator('form:has(textarea)')
     const body = '# 值班交接\n\n下班前核对这份清单。'
@@ -125,7 +127,30 @@ test(
     await members.getByRole('button', { name: employee.name + '的本群授权' }).click()
     const grant = page.getByRole('dialog', { name: '员工授权' })
     await grant.getByRole('checkbox', { name: local.name }).check()
-    await grant.getByRole('button', { name: '保存修改' }).click()
+    const grantsPath = root + '/members/' + employee.id + '/file-grants'
+    const save = grant.getByRole('button', { name: '保存修改' })
+    await pressMouseOn(page, save)
+    const refreshGrants = f.holdSuccessfulResponses('GET', grantsPath)
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await refreshGrants.received
+      assert.ok(
+        await save.isEnabled(),
+        'the owner can save their original choices during a refresh',
+      )
+      const written = page.waitForResponse(
+        (r) => new URL(r.url()).pathname === grantsPath && r.request().method() === 'PUT',
+      )
+      await page.mouse.up()
+      const reply = await written
+      assert.equal(reply.status(), 200)
+      assert.deepEqual(reply.request().postDataJSON().changes, [
+        { fileId: meta.id, active: true, expectedRevision: 0 },
+      ])
+      assert.deepEqual((await reply.json()).grants, [{ active: true, revision: 1 }])
+    } finally {
+      refreshGrants.release()
+    }
     await grant.waitFor({ state: 'hidden' })
     await members.press('Escape')
     await reader.selectOption(employee.id)

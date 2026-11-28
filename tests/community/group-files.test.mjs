@@ -42,6 +42,8 @@ test('group file uploads preserve fixed bytes and require a visible message and 
   })
   const raw = Buffer.from('时间,现象\n' + '09:00,合成记录\n'.repeat(16000)),
     csv = input('当班记录.csv', 'text/csv', raw)
+  const employeeView = '?asEmployee=' + alice
+  assert.equal((await f.api('POST', root + employeeView, csv)).status, 403)
   assert.equal((await f.api('POST', root, csv, '')).status, 401)
   assert.equal((await f.api('POST', root, { ...csv, mediaType: 'application/pdf' })).status, 422)
   const [reserved, duplicate] = await Promise.all([
@@ -57,6 +59,7 @@ test('group file uploads preserve fixed bytes and require a visible message and 
   const upload = root + '/' + reserved.id + '/content',
     file = files + '/' + reserved.id
   assert.equal((await put(upload, raw, '')).status, 401)
+  assert.equal((await put(upload + employeeView, raw)).status, 403)
   assert.equal((await put(other + '/file-uploads/' + reserved.id + '/content', raw)).status, 404)
   assert.equal((await put(upload, Buffer.from('x'.repeat(raw.length)))).status, 422)
   const post = { requestId: randomUUID(), body: '', files: [reserved.id] }
@@ -109,6 +112,23 @@ test('group file uploads preserve fixed bytes and require a visible message and 
   assert.deepEqual((await f.json('GET', a + '/messages?asEmployee=' + alice)).messages[0].files, [])
   const grant = (who, active, expectedRevision) =>
     f.api('PUT', file + '/grants/' + who, { active, expectedRevision })
+  const memberGrants = a + '/members/' + alice + '/file-grants'
+  const choice = { active: true, expectedRevision: 0 }
+  assert.equal((await f.api('PUT', file + '/grants/' + alice + employeeView, choice)).status, 403)
+  assert.equal(
+    (
+      await f.api('PUT', memberGrants + employeeView, {
+        changes: [{ fileId: reserved.id, ...choice }],
+      })
+    ).status,
+    403,
+  )
+  assert.equal((await f.api('DELETE', file + employeeView)).status, 403)
+  const unchanged = (await f.json('GET', memberGrants)).files.find(
+    (item) => item.id === reserved.id,
+  )
+  assert.equal(unchanged.active, false)
+  assert.equal(unchanged.revision, 0)
   assert.equal((await grant(bob, true, 0)).status, 404)
   assert.equal((await grant(alice, true, 0)).status, 200)
   assert.deepEqual(await (await grant(alice, true, 0)).json(), { active: true, revision: 1 })
