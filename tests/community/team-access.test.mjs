@@ -127,7 +127,31 @@ test(
       check = urlA + '/employees/' + empA.id + '/tools/check'
     const selected = { applicationId: appA.id, tool: 'create-ticket', accountId: accountA.id }
     assert.equal((await api('POST', check, selected)).status, 403)
+    const employeeView = '?asEmployee=' + empA.id
+    const configured = await json('GET', urlA + '/accounts')
+    const ownerOnly = [
+      ['GET', urlA + '/readiness'],
+      ['GET', urlA + '/accounts'],
+      [
+        'POST',
+        '/api/accounts',
+        account('account', teamA.id, { principal: 'preview', secret: none }),
+      ],
+      ['GET', grantPath],
+      ['POST', grantPath, selected],
+    ]
+    for (const [method, path, input] of ownerOnly) {
+      assert.equal((await api(method, path + employeeView, input)).status, 403)
+    }
+    assert.deepEqual(await json('GET', urlA + '/accounts'), configured)
+    assert.deepEqual((await json('GET', grantPath)).grants, [])
     const grant = await json('POST', grantPath, selected)
+    assert.equal((await api('POST', check + employeeView, selected)).status, 403)
+    assert.equal((await api('DELETE', grantPath + '/' + grant.id + employeeView)).status, 403)
+    assert.deepEqual(
+      (await json('GET', grantPath)).grants.map((g) => g.id),
+      [grant.id],
+    )
     const second = {
       ...teamA.resources.find((r) => r.resource.kind === 'employee-template').resource,
       key: 'second-reviewer',

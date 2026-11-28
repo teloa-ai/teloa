@@ -150,12 +150,27 @@ test(
     await page.locator('[data-work-delivery="' + secondRound.id + '"]').waitFor()
     await page.goBack()
     await related.getByRole('heading', { name: '对象相关任务', exact: true }).waitFor()
-    // An employee preview must never mount the owner's task directory or request its rows.
+    // Open an owner-only source bookmark in employee view and wait for the employee's own record.
     const reads = []
+    const ownerPaths = new Set([
+      '/api/work/tasks',
+      root + '/sources',
+      root + '/accounts',
+      root + '/readiness',
+    ])
     page.on('request', (req) => {
-      if (new URL(req.url()).pathname === '/api/work/tasks') reads.push(req.url())
+      if (ownerPaths.has(new URL(req.url()).pathname)) reads.push(req.url())
     })
-    await page.goto(teamUrl + '&employee=' + employee.id + '&type=' + fact.recordTypeId)
+    await page.goto(
+      base +
+        '/#business?' +
+        new URLSearchParams({
+          team: team.id,
+          section: 'sources',
+          employee: employee.id,
+          type: fact.recordTypeId,
+        }),
+    )
     await page
       .locator('[data-business-workspace]')
       .getByRole('heading', { name: team.name, exact: true })

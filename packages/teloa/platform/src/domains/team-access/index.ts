@@ -39,8 +39,11 @@ export const teamAccessPlugin = {
     mountEmployeeLifecycle(ctx, access)
     mountEmployeeRetirement(ctx, access)
     mountTeamResumePreview(ctx, access)
-    ctx.http.route(ctx, 'GET', '/api/teams/:team/readiness', async ({ request, params }) => {
-      const readiness = await access.readiness(await ctx.identity.require(request), params.team!)
+    ctx.http.route(ctx, 'GET', '/api/teams/:team/readiness', async ({ request, params, url }) => {
+      const readiness = await access.readiness(
+        await ctx.identity.requireOwnerView(request, url),
+        params.team!,
+      )
       if (!options.nativeStateDirectory) return readiness
       return {
         ...readiness,
@@ -50,11 +53,14 @@ export const teamAccessPlugin = {
         },
       }
     })
-    ctx.http.route(ctx, 'GET', '/api/teams/:team/accounts', async ({ request, params }) => ({
-      accounts: await access.accounts(await ctx.identity.require(request), params.team!),
+    ctx.http.route(ctx, 'GET', '/api/teams/:team/accounts', async ({ request, params, url }) => ({
+      accounts: await access.accounts(
+        await ctx.identity.requireOwnerView(request, url),
+        params.team!,
+      ),
     }))
-    ctx.http.route(ctx, 'POST', '/api/accounts', async ({ request }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', '/api/accounts', async ({ request, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = accountDescriptor.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(400, 'invalid_account')
       return access.addAccount(owner, input.data)
@@ -85,8 +91,8 @@ export const teamAccessPlugin = {
       ctx,
       'POST',
       '/api/teams/:team/employees/:id/grants',
-      async ({ request, params }) => {
-        const owner = await ctx.identity.require(request),
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.requireOwnerView(request, url),
           input = employeeGrant.safeParse(await jsonBody(request))
         if (!input.success) throw new HttpError(400, 'invalid_employee_grant')
         return access.grant(
@@ -104,23 +110,32 @@ export const teamAccessPlugin = {
       ctx,
       'DELETE',
       '/api/teams/:team/employees/:id/grants/:grant',
-      async ({ request, params }) =>
-        access.revoke(await ctx.identity.require(request), params.team!, params.id!, params.grant!),
+      async ({ request, params, url }) =>
+        access.revoke(
+          await ctx.identity.requireOwnerView(request, url),
+          params.team!,
+          params.id!,
+          params.grant!,
+        ),
     )
     ctx.http.route(
       ctx,
       'GET',
       '/api/teams/:team/employees/:id/grants',
-      async ({ request, params }) => ({
-        grants: await access.grants(await ctx.identity.require(request), params.team!, params.id!),
+      async ({ request, params, url }) => ({
+        grants: await access.grants(
+          await ctx.identity.requireOwnerView(request, url),
+          params.team!,
+          params.id!,
+        ),
       }),
     )
     ctx.http.route(
       ctx,
       'POST',
       '/api/teams/:team/employees/:id/tools/check',
-      async ({ request, params }) => {
-        const owner = await ctx.identity.require(request),
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.requireOwnerView(request, url),
           input = employeeGrant.safeParse(await jsonBody(request))
         if (!input.success) throw new HttpError(400, 'invalid_employee_tool')
         return access.check(
