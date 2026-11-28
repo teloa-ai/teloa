@@ -9,7 +9,14 @@ import type {
 } from '@teloa/protocol'
 import { HttpError } from '../http/index.ts'
 import { requireFormalTeam, type TeamScope } from '../teams/index.ts'
-import { sameScopes, refreshToken, type Server, type Material } from './provider.ts'
+import {
+  remainingTokenMs,
+  storedTokenExpiry,
+  sameScopes,
+  refreshToken,
+  type Server,
+  type Material,
+} from './provider.ts'
 
 export type Selection = { team: string; app: string; connection: string; identity: string }
 type Grant = {
@@ -184,7 +191,7 @@ export class ApplicationGrants {
           config,
           server,
           credential,
-          token.expires,
+          storedTokenExpiry(token.expires),
         ],
       )
     })
@@ -272,7 +279,7 @@ export class ApplicationGrants {
           "UPDATE team_application_oauth SET state='active',refresh_claim=NULL,expires_at=$6,updated_at=clock_timestamp() WHERE " +
             keyWhere +
             ' AND refresh_claim=$5',
-          [...key(s), claim, renewed.expires],
+          [...key(s), claim, storedTokenExpiry(renewed.expires)],
         )
         if (!updated.rowCount) throw changed()
         await this.ctx.credentials.saveOAuthMaterial(
@@ -301,6 +308,8 @@ export class ApplicationGrants {
       throw error
     }
     // A database wait can outlive the access token. Keep the rotated refresh token for the next call.
-    return currentAccess(renewed.material.access, renewed.expires)
+    if (remainingTokenMs(renewed.expires) <= 0)
+      throw new HttpError(409, 'oauth_short_token_required')
+    return renewed.material.access
   }
 }

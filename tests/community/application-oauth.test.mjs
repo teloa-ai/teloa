@@ -219,6 +219,7 @@ test(
     const pending = access()
     void pending.catch(() => {})
     const lock = await f.ctx.database.pool.connect()
+    let wallClock
     try {
       await gate.started.promise
       await lock.query('BEGIN')
@@ -241,13 +242,25 @@ test(
         'refreshed credential waiting for its own account row',
         8000,
       )
+      // The VM's wall clock can stall or move backwards while the database lock is held.
+      const atLock = Date.now()
+      wallClock = t.mock.method(Date, 'now', () => atLock)
       await delay(auth.state.lifetime * 1000)
     } finally {
       gate.release.resolve()
       await lock.query('ROLLBACK')
       lock.release()
     }
-    await assert.rejects(pending, /oauth_short_token_required/)
+    try {
+      await assert.rejects(pending, /oauth_short_token_required/)
+      const { rows } = await f.ctx.database.pool.query(
+        'SELECT expires_at FROM team_application_oauth WHERE team_id=$1 AND identity_id=$2',
+        account,
+      )
+      assert.ok(rows[0].expires_at.getTime() <= Date.now(), 'stored access is already expired')
+    } finally {
+      wallClock?.mock.restore()
+    }
     assert.equal(auth.state.refreshes, 1)
     auth.state.lifetime = 300
     assert.ok(auth.issued.has(await access()))

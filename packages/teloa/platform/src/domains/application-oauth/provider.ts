@@ -11,7 +11,23 @@ export type Server = {
   authorization_response_iss_parameter_supported?: boolean
 }
 export type Material = { access: string; refresh?: string; clientSecret?: string }
-type Token = { material: Material; expires: Date; subject: string }
+type TokenTime = { wallMs: number; monotonicMs: number }
+type Token = { material: Material; expires: TokenTime; subject: string }
+
+function tokenTime(): TokenTime {
+  return { wallMs: Date.now(), monotonicMs: performance.now() }
+}
+
+// An issuer's lifetime keeps elapsing while the system clock is being corrected.
+export function remainingTokenMs(expires: TokenTime, now = tokenTime()) {
+  return Math.min(expires.wallMs - now.wallMs, expires.monotonicMs - now.monotonicMs)
+}
+
+export function storedTokenExpiry(expires: TokenTime) {
+  const now = tokenTime()
+  return new Date(now.wallMs + remainingTokenMs(expires, now))
+}
+
 const providerError = () => new HttpError(502, 'oauth_provider_unavailable')
 const shortTokenSeconds = 3600
 
@@ -84,7 +100,7 @@ function authentication(config: ApplicationOAuthConfig, secret?: string) {
     : oauth.ClientSecretBasic(secret)
 }
 
-async function declaredExpiry(response: Response, requestedAt: number) {
+async function declaredExpiry(response: Response, requestedAt: TokenTime) {
   if (response.status !== 200) return undefined
   // Read the issuer's declaration before the OAuth client coerces expires_in with parseFloat.
   // The original response remains available for the client's token and identity checks.
@@ -99,7 +115,11 @@ async function declaredExpiry(response: Response, requestedAt: number) {
     seconds > shortTokenSeconds
   )
     throw new HttpError(409, 'oauth_short_token_required')
-  return new Date(requestedAt + seconds * 1000)
+  const lifetimeMs = seconds * 1000
+  return {
+    wallMs: requestedAt.wallMs + lifetimeMs,
+    monotonicMs: requestedAt.monotonicMs + lifetimeMs,
+  }
 }
 
 async function material(
@@ -107,9 +127,9 @@ async function material(
   config: ApplicationOAuthConfig,
   result: oauth.TokenEndpointResponse,
   old: Partial<Material>,
-  expires: Date | undefined,
+  expires: TokenTime | undefined,
 ): Promise<Token> {
-  if (!expires || expires.getTime() <= Date.now() || result.token_type.toLowerCase() !== 'bearer')
+  if (!expires || remainingTokenMs(expires) <= 0 || result.token_type.toLowerCase() !== 'bearer')
     throw new HttpError(409, 'oauth_short_token_required')
   if (!/^[A-Za-z0-9._~+/-]+=*$/.test(result.access_token) || result.access_token.length > 8192)
     throw providerError()
@@ -144,7 +164,7 @@ async function material(
   const subject = typeof raw === 'string' ? raw : Number.isSafeInteger(raw) ? String(raw) : ''
   if (!subject.trim() || subject.length > 240) throw providerError()
   const refresh = result.refresh_token ?? old.refresh
-  if (expires.getTime() <= Date.now()) throw new HttpError(409, 'oauth_short_token_required')
+  if (remainingTokenMs(expires) <= 0) throw new HttpError(409, 'oauth_short_token_required')
   return {
     expires,
     subject,
@@ -170,7 +190,7 @@ export async function exchangeCode(
   try {
     const client = { client_id: config.clientId }
     const callback = oauth.validateAuthResponse(server, client, query, pending.state)
-    const requestedAt = Date.now()
+    const requestedAt = tokenTime()
     const response = await oauth.authorizationCodeGrantRequest(
       server,
       client,
@@ -208,7 +228,7 @@ export async function refreshToken(server: Server, config: ApplicationOAuthConfi
   if (!old.refresh) throw new HttpError(409, 'oauth_login_required')
   try {
     const client = { client_id: config.clientId }
-    const requestedAt = Date.now()
+    const requestedAt = tokenTime()
     const response = await oauth.refreshTokenGrantRequest(
       server,
       client,
@@ -233,7 +253,7 @@ export async function serviceToken(
     throw new HttpError(409, 'oauth_login_required')
   try {
     const client = { client_id: config.clientId }
-    const requestedAt = Date.now()
+    const requestedAt = tokenTime()
     const response = await oauth.clientCredentialsGrantRequest(
       server,
       client,
