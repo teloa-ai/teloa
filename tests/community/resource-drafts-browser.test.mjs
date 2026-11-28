@@ -9,6 +9,7 @@ import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workb
 import { protocolFixture } from './protocol-fixture.mjs'
 import { inventoryPackage } from './business-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 
 test(
   'Firefox goes from the home assistant to a real resource draft, preserves conflicting edits, and reconciles a lost adoption response',
@@ -67,7 +68,7 @@ test(
     page.setDefaultTimeout(14000)
     const formalTeams = async () =>
       (await f.json('GET', '/api/teams')).teams.filter((team) => !team.isGeneral && !team.isExample)
-    await page.goto(f.base + '/#home')
+    await openWorkbenchPage(page, f.base + '/#home', 'signed-in')
     const guide = page.getByRole('heading', { name: '从第一项工作开始' }).locator('..')
     if (process.env.TELOA_UI_EVIDENCE) {
       for (const [width, height, label] of [
@@ -82,7 +83,17 @@ test(
       }
       await page.setViewportSize({ width: 1360, height: 900 })
     }
-    await guide.getByRole('link', { name: '配置模型' }).click()
+    const [models] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url() === f.base + '/api/settings/models' &&
+          response.request().method() === 'GET',
+      ),
+      page.waitForURL(f.base + '/#settings?section=models'),
+      guide.getByRole('link', { name: '配置模型' }).click(),
+    ])
+    assert.equal(models.status(), 200)
+    assert.equal((await models.json()).preferences.primaryId, null)
     const mainModel = page.getByRole('combobox', { name: '工作空间默认模型', exact: true })
     await mainModel.waitFor()
     await page.getByRole('link', { name: '添加模型账号', exact: true }).click()

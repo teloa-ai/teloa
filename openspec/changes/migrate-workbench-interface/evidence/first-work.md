@@ -28,3 +28,9 @@
 2026-11-24，在 Firefox 给员工交办一项工作，首页和任务详情都显示员工姓名。本人接手后，「继续工作」和任务目录显示「本人」，首页的员工在办数减一。又从私人主聊提交一项需要批准的工具操作，首页显示「通用团队 · Teloa 助手」，任务列表和详情显示「Teloa 助手」。测试读回 PostgreSQL 中的任务，并实际点击三个入口。私人助手也能从本人选定的消息接办报告，再由本人逐版验收。[首页用例](../../../../tests/community/work-home.test.mjs) · [私人报告的首次交办与验收](../../integrate-community-backend/verification/assistant-reports.md)
 
 运行 `node --test tests/community/work-home.test.mjs tests/community/work-directory.test.mjs tests/community/conversation-environments.test.mjs`，7 项通过；另核对 W02、W04 的源码清单和工作台类型。
+
+## 从首次使用指南读取默认模型
+
+2026-11-28，独立 Ubuntu 对 `7d92e664` 的整轮回归在点击「配置模型」后等待下拉框时超时。原记录无法区分页面是否到达模型设置、接口是否已响应。相同操作在另一份独立构建上复跑通过。验收用例现在核对工作台实际收到的登录状态、原链接到达的地址，以及平台返回的初始默认模型，再操作下拉框。[从设置到保存草稿的用例](../../../../tests/community/resource-drafts-browser.test.mjs)
+
+新版用例在 macOS 和独立 Ubuntu 各通过 1/1，分别耗时 67 秒和 35 秒。两次均从空模型配置开始，经同一首页继续制作团队草稿，覆盖保存冲突和采用回执丢失。先前超时的原因尚未确定。
