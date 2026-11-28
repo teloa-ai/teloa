@@ -63,7 +63,7 @@ export default function ProjectsPage({
     revision,
     true,
   )
-  const project = detail.data
+  const project = detail.data?.id === route.id ? detail.data : undefined
   function open(id: string | null) {
     setConfirm(null)
     setForm(null)
@@ -88,15 +88,16 @@ export default function ProjectsPage({
       if (action === 'archive') open(null)
     }
   }
-  const header =
-    route.id && project ? (
-      <>
-        <div className={css.detailToolbar}>
-          <button type="button" onClick={() => open(null)}>
-            <ArrowLeft size={16} />
-            {t('project.back', { type: t('project.overview.title') })}
-          </button>
-        </div>
+  const header = (
+    <>
+      <div className={css.detailToolbar} role="toolbar" aria-label={t('project.overview.title')}>
+        <button type="button" className={css.back} onClick={() => open(null)}>
+          <ArrowLeft size={16} />
+          {t('project.back', { type: t('project.overview.title') })}
+        </button>
+        <ToolbarIconButton label={t('project.refresh')} icon={RefreshCw} onClick={refresh} />
+      </div>
+      {project && (
         <header className={css.detailHeader}>
           <div>
             <h1>{project.title}</h1>
@@ -155,8 +156,9 @@ export default function ProjectsPage({
             )}
           </div>
         </header>
-      </>
-    ) : null
+      )}
+    </>
+  )
   return (
     <section className={css.workspace} aria-label={t('project.overview.title')}>
       <ProjectEditor
@@ -175,7 +177,12 @@ export default function ProjectsPage({
       />
       {route.id ? (
         !project ? (
-          <RequestStatus error={detail.error} />
+          <div className={css.overviewBody}>
+            {header}
+            <RequestStatus
+              error={detail.error ?? (detail.data ? 'project_detail_mismatch' : undefined)}
+            />
+          </div>
         ) : (
           <div className={css.overviewBody}>
             {header}
@@ -269,7 +276,11 @@ export default function ProjectsPage({
                 <ProjectOutputs
                   key={'outputs:' + project.id}
                   project={project.id}
-                  counts={detail.revision === revision ? project.outputs : undefined}
+                  counts={
+                    'revision' in detail && detail.revision === revision
+                      ? project.outputs
+                      : undefined
+                  }
                   revision={revision}
                   refresh={refresh}
                 />
