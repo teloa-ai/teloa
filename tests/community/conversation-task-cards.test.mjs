@@ -514,7 +514,7 @@ test(
     for (let i = 0; i < 65; i++) {
       const receipt = await f.json('POST', add, {
         requestId: randomUUID(),
-        title: 'Synthetic task ' + i,
+        title: i < 2 ? 'Shared synthetic title' : 'Synthetic task ' + i,
         goal: 'Check the selected note',
         criteria: 'Return a short note',
       })
@@ -559,11 +559,21 @@ test(
     )
     const list = route + '/task-cards'
     let failNextPage = true
-    await page.route('**' + list + '?*', (request) =>
-      failNextPage && new URL(request.request().url()).searchParams.has('after')
-        ? request.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
-        : request.continue(),
-    )
+    // Replay a prior receipt for the same object before the current one on the final page.
+    const overlap = first.items.at(-1)
+    await page.route('**' + list + '?*', async (route) => {
+      const after = new URL(route.request().url()).searchParams.has('after')
+      if (after && failNextPage)
+        return route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
+      const response = await route.fetch()
+      const page = await response.json()
+      const items = after
+        ? [overlap, ...page.items]
+        : page.items.map((card) =>
+            card.id === overlap.id ? { ...card, title: 'Superseded receipt' } : card,
+          )
+      await route.fulfill({ response, json: { ...page, items } })
+    })
     const denied = page.waitForResponse(
       (res) => new URL(res.url()).pathname === list && res.status() === 503,
     )
@@ -591,10 +601,20 @@ test(
     await readError.getByRole('button').press('Enter')
     const lastRead = await lastPage
     assert.deepEqual(
-      (await lastRead.json()).items.map((card) => card.messageId),
-      [source.id],
+      (await lastRead.json()).items.map((card) => card.id),
+      [overlap.id, second.items[0].id],
     )
     await cards.nth(64).waitFor({ state: 'attached' })
+    assert.equal(
+      await page
+        .getByRole('log')
+        .locator('[data-object-id="' + overlap.id + '"]')
+        .count(),
+      1,
+    )
+    assert.equal(await cards.count(), expected.size)
+    assert.equal(await cards.getByText('Superseded receipt', { exact: true }).count(), 0)
+    assert.equal(await cards.getByText('Shared synthetic title', { exact: true }).count(), 2)
     assert.deepEqual(
       new Set(await cards.evaluateAll((items) => items.map((item) => item.dataset.objectId))),
       expected,

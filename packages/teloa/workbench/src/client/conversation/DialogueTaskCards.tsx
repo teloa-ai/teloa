@@ -34,16 +34,24 @@ export function useDialogueTaskCards(
     wholeConversation ? 'all' : 'range',
   )
   const byMessage = useMemo(() => {
-    const byMessage = new Map<string, DialogueTaskCard[]>()
+    const receipts = new Map<string, Map<string, DialogueTaskCard>>()
     for (const page of read.pages ?? []) {
       for (const card of page.items) {
-        const cards = byMessage.get(card.messageId) ?? []
-        cards.push(card)
-        byMessage.set(card.messageId, cards)
+        let tasks = receipts.get(card.messageId)
+        if (!tasks) {
+          tasks = new Map()
+          receipts.set(card.messageId, tasks)
+        }
+        tasks.set(card.id, card)
       }
     }
-    for (const cards of byMessage.values())
-      cards.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+    const byMessage = new Map<string, DialogueTaskCard[]>()
+    for (const [messageId, tasks] of receipts) {
+      const cards = [...tasks.values()].sort(
+        (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+      )
+      byMessage.set(messageId, cards)
+    }
     return byMessage
   }, [read.pages])
   return { byMessage, failed: read.failed, refresh: () => setAttempt((n) => n + 1) }
