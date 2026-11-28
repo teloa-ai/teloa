@@ -81,6 +81,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     retryBinding,
     revision: placeRevision,
     refresh: refreshPlace,
+    poll: pollPlace,
     request: placeRequest,
     updating: updatingPlace,
     changing: changingPlace,
@@ -606,7 +607,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         if (mounted) {
           refreshDirectory((n) => n + 1)
           setTurnOutcomeRevision((n) => n + 1)
-          refreshPlace()
+          pollPlace()
           setToolRevision(({ history, latest }) => ({ history: history + 1, latest: latest + 1 }))
           setFileRevision((n) => n + 1)
           void refresh()

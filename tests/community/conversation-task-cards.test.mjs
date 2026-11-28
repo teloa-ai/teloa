@@ -73,6 +73,7 @@ test('a conversation without an event stream reconciles a decision made on anoth
     [[item.approvalId, 'rejected']],
   )
   const held = f.holdSuccessfulResponses('GET', root + '/work')
+  const context = f.holdSuccessfulResponses('GET', root + '/context')
   try {
     const foreground = () =>
       page.evaluate(() =>
@@ -80,20 +81,27 @@ test('a conversation without an event stream reconciles a decision made on anoth
       )
     await foreground()
     await until(
-      () => held.count(),
-      (count) => count > 0,
-      'the slow conversation work read',
+      () => [held.count(), context.count()],
+      (counts) => counts.every((count) => count > 0),
+      'the slow conversation work and environment reads',
       15000,
     )
     const before = workReads
-    await Promise.all([
-      page.waitForResponse((r) => r.url() === f.base + root + '/context' && r.ok()),
-      foreground(),
-    ])
+    const countRead = () =>
+      page.waitForResponse((r) => r.url() === f.base + '/workbench/attention/count' && r.ok())
+    await Promise.all([countRead(), foreground()])
+    await countRead()
     assert.equal(held.count(), 1)
+    assert.equal(context.count(), 1)
+    assert.equal(context.wasCancelled(), false)
     assert.equal(workReads, before)
+    const nextContext = page.waitForRequest((r) => r.url() === f.base + root + '/context')
+    context.release()
+    const checked = await (await nextContext).response()
+    assert.equal(checked?.status(), 200)
   } finally {
     held.release()
+    context.release()
   }
   assert.deepEqual(decisions, [])
   assert.deepEqual(fullInboxReads, [])
