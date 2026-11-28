@@ -5,12 +5,14 @@ import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { openPeer } from './scripted-node.mjs'
 import { until } from './compose-project.mjs'
 
 import { answer } from './model-response.mjs'
@@ -59,7 +61,7 @@ test(
         tool: shell,
         args: {
           description: 'Check selected directory and child environment',
-          command: `node -e "if (process.env.TELOA_TEAM_MODEL_KEY || process.env.DEEPSEEK_API_KEY) process.exit(7); console.log('scoped-shell',process.cwd())"`,
+          command: `node -e "if (process.env.TELOA_TEAM_MODEL_KEY || process.env.DEEPSEEK_API_KEY) process.exit(7); console.log('scoped-shell',process.cwd(),'x'.repeat(5000),'shell-output-end')"`,
         },
       },
       { tool: 'teloa_capabilities', args: {} },
@@ -123,11 +125,12 @@ test(
       expectedRevision: old.revision,
       preferences: { ...old.preferences, primaryId: model.id, suggestions: false },
     })
-    const driver = createDshDriver({
+    const driverOptions = {
       home: join(root, 'engine'),
       workspace: directory,
       modelKey: async () => '',
-    })
+    }
+    const driver = createDshDriver(driverOptions)
     const peer = new TeloaNode(f.journal, f.pairing, driver, undefined, {
       directory,
       kind: 'computer',
@@ -278,11 +281,9 @@ test(
     assert.equal(offered.length, script.length + 1)
     assert.deepEqual(errors, [])
     assert.equal(await readFile(join(scratch, 'report.txt'), 'utf8'), 'checked report')
-    await peer.stop()
-    await connected
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
     page.setDefaultTimeout(20000)
@@ -305,7 +306,103 @@ test(
         })
       return route.fulfill({ response: original })
     })
+    let shellRequests = 0
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname.endsWith('/shell-detail')) shellRequests++
+    })
     await openWorkbenchPage(page, pageUrl, 'signed-in')
+    const shellCall = receipts.items.find(({ call }) => call.name === shell).call
+    const shellPath = observationPath.replace(
+      '/' + call.id + '/capabilities',
+      '/' + shellCall.id + '/shell-detail',
+    )
+    for (const wrong of [
+      shellPath.replace(source.id, reply.id),
+      shellPath.replace(run.executionId, randomUUID()),
+      shellPath.replace('/tool-calls/' + shellCall.id, '/tool-calls/1'),
+    ])
+      assert.equal((await f.api('POST', wrong, { offset: 0 })).status, 404)
+    assert.equal(
+      (await f.api('POST', shellPath + '?asEmployee=' + randomUUID(), { offset: 0 })).status,
+      403,
+    )
+    assert.equal((await f.api('POST', shellPath, { offset: 0 }, '')).status, 401)
+    const group = page.locator(
+      '[data-chat-group-key="' + run.executionId + ':' + shellCall.group + '"]',
+    )
+    const toggle = group.locator('[data-process-activity]')
+    await toggle.waitFor()
+    await toggle.click()
+    const inspectShell = group.locator('[data-tool-call="' + shellCall.id + '"] button')
+    await inspectShell.waitFor()
+    assert.equal(shellRequests, 0)
+    const [first] = await Promise.all([
+      page.waitForResponse((r) => r.url() === f.base + shellPath),
+      inspectShell.press('Enter'),
+    ])
+    assert.equal(first.status(), 200, await first.text())
+    assert.match(first.headers()['cache-control'], /no-store/)
+    const shellDetail = group.locator('[data-private-shell-detail]')
+    await shellDetail.locator('[data-shell-part=input]').waitFor()
+    assert.equal(
+      JSON.parse(await shellDetail.locator('[data-shell-part=input]').textContent()).command,
+      script[5].args.command,
+    )
+    const shellOutput = shellDetail.locator('[data-shell-part=output]')
+    assert.ok((await shellOutput.textContent()).includes(project))
+    assert.ok(!(await shellOutput.textContent()).includes('shell-output-end'))
+    await shellDetail.getByRole('button').press('Enter')
+    await shellOutput.filter({ hasText: 'shell-output-end' }).waitFor()
+    assert.equal(shellRequests, 2)
+    await inspectShell.press('Enter')
+    assert.equal(await shellOutput.count(), 0)
+    await peer.stop()
+    await connected
+    await inspectShell.press('Enter')
+    await shellDetail
+      .getByRole('alert')
+      .filter({ hasText: /重连|重新连接/ })
+      .waitFor()
+    assert.equal(await shellOutput.count(), 0)
+    assert.equal(offered.length, script.length + 1)
+    const persisted = await f.ctx.database.pool.query(
+      'SELECT payload FROM execution_events WHERE execution_id=$1 UNION ALL SELECT to_jsonb(c) FROM conversation_tool_calls c WHERE execution_id=$1 UNION ALL SELECT to_jsonb(m) FROM conversation_messages m WHERE execution_id=$1',
+      [run.executionId],
+    )
+    assert.ok(persisted.rowCount > 0)
+    assert.ok(!JSON.stringify(persisted.rows).includes('scoped-shell'))
+    assert.ok(!JSON.stringify(persisted.rows).includes('shell-output-end'))
+    const legacy = await openPeer(f.endpoint, f.pairing, f.journal.key, { versions: [12] })
+    try {
+      const response = await f.api('POST', shellPath, { offset: 0 })
+      assert.equal(response.status, 409)
+      assert.equal((await response.json()).error, 'shell_detail_unsupported')
+    } finally {
+      await legacy.stop()
+    }
+    const resumeDriver = process.env.TELOA_DSH_CANDIDATE_ADAPTER
+      ? (await import(pathToFileURL(process.env.TELOA_DSH_CANDIDATE_ADAPTER).href)).createDshDriver(
+          driverOptions,
+        )
+      : driver
+    const resumed = new TeloaNode(f.journal, f.pairing, resumeDriver, undefined, {
+      directory,
+      kind: 'computer',
+      name: '测试电脑',
+      platformHost: false,
+    })
+    const reconnected = Promise.withResolvers()
+    const running = resumed.connect(f.endpoint, reconnected.resolve)
+    try {
+      await reconnected.promise
+      await shellDetail.getByRole('button', { name: '重试', exact: true }).press('Enter')
+      await shellOutput.filter({ hasText: 'scoped-shell' }).waitFor()
+      assert.equal(offered.length, script.length + 1)
+    } finally {
+      await resumed.stop()
+      await running
+    }
+    await inspectShell.press('Enter')
     const card = page.getByRole('region', { name: '结果中的 Teloa 能力' })
     const skill = card.getByText('sample-inspection · Read the synthetic stock card.', {
       exact: true,

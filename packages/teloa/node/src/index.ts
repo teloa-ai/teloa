@@ -21,6 +21,8 @@ import {
   toolActivityProtocolVersion,
   privateCapabilitiesProtocolVersion,
   savedMaterialProtocolVersion,
+  shellDetailProtocolVersion,
+  type NativeShellSource,
   canReportSavedMaterial,
   canReportPrivateCapabilities,
   canReportExecutionTeam,
@@ -165,6 +167,7 @@ export class TeloaNode {
   private readonly operationJobs = new Set<Promise<void>>()
   private readonly jobs = new Map<string, AbortController>()
   private readonly conversationTails = new Map<string, Promise<void>>()
+  private readonly shellReads = new WeakMap<WebSocket, number>()
   private readonly continuationReads = new WeakMap<WebSocket, number>()
   private readonly queued = new Set<string>()
   private readonly lastReplayed = new Map<string, number>()
@@ -392,6 +395,8 @@ export class TeloaNode {
         throw new ControlError('platform_scope_rejected')
       verifyHandshake(this.pairing.platformKey, 'platform', hello, challenge, challenge.signature)
       this.protocolVersions.set(socket, challenge.version)
+      if (challenge.version >= shellDetailProtocolVersion && !this.pairing.binding.teamId)
+        this.shellReads.set(socket, 0)
       if (challenge.version >= continuationProtocolVersion && !this.pairing.binding.teamId)
         this.continuationReads.set(socket, 0)
       socket.send(
@@ -637,6 +642,13 @@ export class TeloaNode {
       void this.localFiles
         .serve(socket, connection.origin, frame)
         .catch(() => socket.close(1008, 'invalid_file_read'))
+    } else if (frame.type === 'shellDetailQuery') {
+      const socket = this.active
+      if (!socket || !this.shellReads.has(socket))
+        throw new ControlError('shell_detail_not_negotiated')
+      void this.serveShellDetail(socket, frame).catch(() =>
+        socket.close(1011, 'shell_detail_response_failed'),
+      )
     } else if (frame.type === 'continuationQuery') {
       const socket = this.active
       if (!socket || !this.continuationReads.has(socket))
@@ -1039,6 +1051,44 @@ export class TeloaNode {
     await this.speech?.close()
     await this.localFiles?.office?.close()
   }
+  private async serveShellDetail(
+    socket: WebSocket,
+    frame: Extract<ControlFrame, { type: 'shellDetailQuery' }>,
+  ) {
+    const active = this.shellReads.get(socket)!
+    let result: Extract<ControlFrame, { type: 'shellDetailReply' }>['result'] = {
+      error: 'shell_detail_unavailable',
+    }
+    if (active >= 2 || socket.bufferedAmount > 8 * controlLimit)
+      result = { error: 'shell_detail_busy' }
+    else {
+      const controller = new AbortController(),
+        abort = () => controller.abort()
+      this.shellReads.set(socket, active + 1)
+      socket.once('close', abort)
+      try {
+        const original = this.journal.shellSource(this.pairing.binding, frame.source)
+        if (original && this.workspace && this.runChat.readShellDetail) {
+          await this.workspace.requireDirectory(original.workspace)
+          const page = await this.runChat.readShellDetail({
+            ...original,
+            offset: frame.source.offset,
+            signal: controller.signal,
+          })
+          const current = this.journal.shellSource(this.pairing.binding, frame.source)
+          if (page && current && current.source.resultSeq === original.source.resultSeq)
+            result = { ...frame.source, page }
+        }
+      } catch {
+        /* Native history and errors stay on the original computer. */
+      } finally {
+        this.shellReads.set(socket, this.shellReads.get(socket)! - 1)
+        socket.off('close', abort)
+      }
+    }
+    if (this.active === socket && socket.readyState === WebSocket.OPEN)
+      socket.send(encodeControl({ type: 'shellDetailReply', id: frame.id, result }))
+  }
   private async serveContinuation(
     socket: WebSocket,
     frame: Extract<ControlFrame, { type: 'continuationQuery' }>,
@@ -1332,8 +1382,26 @@ export class TeloaNode {
           : {}),
         ...(command.reportToolActivity
           ? {
-              onToolActivity: (call: ToolActivity) => {
+              onToolActivity: (call: ToolActivity, shell?: NativeShellSource) => {
                 if (controller.signal.aborted) return
+                if (
+                  !this.pairing.binding.teamId &&
+                  directory &&
+                  (command.action.kind === 'start' || command.action.kind === 'startWithFile') &&
+                  !command.questionOnly &&
+                  call.parent === undefined &&
+                  (shell || (call.category === 'commands' && call.state === 'unconfirmed'))
+                ) {
+                  this.journal.recordShellSource(
+                    this.pairing.binding,
+                    input.conversationId,
+                    command.action.inputMessageId,
+                    id,
+                    call.id,
+                    directory,
+                    shell ?? null,
+                  )
+                }
                 const { capabilities, savedMaterial, ...metadata } = call
                 this.record(id, {
                   kind: 'toolActivity',

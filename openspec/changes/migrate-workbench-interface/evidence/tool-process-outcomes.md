@@ -20,3 +20,15 @@
 2026-11-27，固定版 DSH 执行一次 `teloa_capabilities`。关闭 Node 后，Firefox 从历史能力卡选择“查看原生工具轨迹”，键盘焦点定位到该次调用，原工具行按固定版 DSH 的输出区样式展示已保存的 JSON。桌面和 390 像素窄屏读出的技能、连接清单、观察时间均与该次调用逐项相同。折叠后再次展开，测试先返回另一调用的编号，页面显示读取失败；点击“重试”后才出现原结果。查看期间模型请求数保持不变。[真实执行与两种视口](../../../../tests/community/personal-environment-tools.test.mjs) · [上游控件来源](../../../../packages/teloa/workbench/src/client/conversation/tool-activity/NOTICE.md)
 
 串行运行真实引擎、能力卡、工具回执及过程组浏览器四份测试，6/6 通过，用时 126 秒。此前一次运行停在能力卡的重试按钮，未到达输出区断言。此次结果覆盖已由平台保存的能力查询，普通命令的输出仍留在执行环境。
+
+## 在原工具行查看私人 Shell 输入与输出
+
+2026-11-28，Firefox 登录本人账号，打开一段已经结束的私人助手对话。打开历史和展开过程组时，浏览器对 Shell 详情接口的请求数均为零。点开原工具行后读出固定版 DSH 实际执行的命令，继续查看才读到输出末尾。折叠后页面移除正文。关闭原 Node 后再次点开，界面提示重连。协议版本 12 的连接返回不支持详情，原 Node 恢复兼容连接后，本人点击重试可读回同一次调用。[实际引擎与 Firefox 用例](../../../../tests/community/personal-environment-tools.test.mjs)
+
+测试分别替换原输入消息、执行编号和工具位置，并尝试匿名与员工身份读取，均未取得正文。检查平台的执行事件、工具记录及对话消息，合成命令和结果标记均未写入。详情响应要求浏览器禁止缓存，读取期间没有新增模型请求。原有历史若缺少能核实来源的 Node 记录，工作台提示无法读取。[来源核对与分页](../../../../tests/community/tool-activity.test.mjs) · [正式设计](../../../../docs/architecture/core/b7-observability/agent-observability.md#查看私人助手的-shell-调用)
+
+从重建的协议包、平台、Node、DSH 适配器和工作台运行以下回归，24/24 通过。另用发行版 DSH 保存这次 Shell 调用，让配对身份、会话目录和工作目录相同的候选版 `0.2.1-rc.3` 接回原平台，再从 Firefox 原工具行读取成功。两版引擎的公共契约核对 2/2 通过。两版联跑时，首次浏览器读取曾在切换候选版之前超时；改用键盘展开原行后，单独复验跨版读取 1/1 通过。
+
+```sh
+node --test --test-concurrency=1 tests/community/{personal-environment-tools,node-protocol-versions,dsh-continuation,session-continuation,memory-boundaries,tool-activity}.test.mjs
+```

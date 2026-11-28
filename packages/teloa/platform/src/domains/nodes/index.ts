@@ -1,3 +1,9 @@
+import {
+  matchesShellSource,
+  type ShellDetailSource,
+  type shellDetailResponse,
+} from '@teloa/protocol'
+import type { z } from 'zod'
 import type { Context } from 'cordis'
 import { randomUUID, type KeyObject } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
@@ -61,6 +67,7 @@ import {
   toolActivityProtocolVersion,
   privateCapabilitiesProtocolVersion,
   savedMaterialProtocolVersion,
+  shellDetailProtocolVersion,
   localMcpCatalogProtocolVersion,
   taskSkillDirectoryCapability,
   stopTeamWorkCapability,
@@ -196,6 +203,15 @@ export class NodeGateway {
   private readonly componentReports = new WeakMap<WebSocket, string | null>()
   private readonly personalModels = new WeakSet<WebSocket>()
   private readonly creatorSockets = new WeakSet<WebSocket>()
+  private readonly shellReads = new NodeReadRequests<
+    ShellDetailSource,
+    z.infer<typeof shellDetailResponse>
+  >((id, source) => ({ type: 'shellDetailQuery', id, source }), {
+    busy: 'shell_detail_busy',
+    unsupported: 'shell_detail_unsupported',
+    timeout: 'shell_detail_timeout',
+    status: { shell_detail_unavailable: 404 },
+  })
   private readonly continuationReads = new NodeReadRequests<
     Pick<ContinuationResult, 'conversationId' | 'executionId'>,
     ContinuationResult
@@ -360,6 +376,14 @@ export class NodeGateway {
   }
   supportsPresetDocuments(id: string) {
     return this.presetReads.supported(this.socketFor(id))
+  }
+  async readShellDetail(nodeId: string, source: ShellDetailSource) {
+    const socket = this.socketFor(nodeId)
+    if (!socket) throw new HttpError(503, 'node_offline')
+    const result = await this.shellReads.request(socket, source)
+    if (this.socketFor(nodeId) !== socket) throw new HttpError(503, 'node_offline')
+    if (!matchesShellSource(source, result)) throw new HttpError(409, 'shell_detail_unavailable')
+    return result
   }
   async inspectContinuation(nodeId: string, conversationId: string, executionId: string) {
     const socket = this.socketFor(nodeId)
@@ -783,6 +807,8 @@ export class NodeGateway {
       if (socket.readyState !== WebSocket.OPEN) return
       const previous = this.connected.get(hello.nodeId)
       this.protocolVersions.set(socket, version)
+      if (version >= shellDetailProtocolVersion && !pairing.binding.teamId)
+        this.shellReads.enable(socket)
       if (version >= continuationProtocolVersion && !pairing.binding.teamId)
         this.continuationReads.enable(socket)
       if (negotiated.capabilities.includes(skillAuthorityCapability)) {
@@ -1032,6 +1058,11 @@ export class NodeGateway {
       void this.reverseParts
         .receive(socket, frame)
         .catch(() => socket.close(1008, 'file_parts_not_negotiated'))
+      return
+    }
+    if (frame.type === 'shellDetailReply') {
+      if (!this.shellReads.supported(socket)) throw new ControlError('shell_detail_not_negotiated')
+      this.shellReads.receive(socket, frame)
       return
     }
     if (frame.type === 'continuationResponse') {

@@ -1,3 +1,4 @@
+import { registerShellDetail } from './shell-detail.ts'
 import { checkConversationRecord } from '../records/index.ts'
 import type { Context } from 'cordis'
 import { assistantMessageInput, recordReferenceParts } from '@teloa/protocol'
@@ -20,6 +21,7 @@ export const conversationMessagingPlugin = {
   ],
   apply(ctx: Context) {
     registerContinuationRead(ctx)
+    registerShellDetail(ctx)
     ctx.http.route(
       ctx,
       'POST',

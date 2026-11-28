@@ -1,7 +1,11 @@
+import type { NativeShellSource } from '@teloa/protocol/node'
+import { shellResultText, shellTextDigest } from './shell-history.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
-import { capabilityToolName, type ToolActivity } from '@teloa/protocol'
+import { capabilityToolName, privateShellName, type ToolActivity } from '@teloa/protocol'
+
+type ShellLocation = Omit<NativeShellSource, 'sessionId'>
 
 // Categories displayed by the fixed DSH chat process header. Engine names are interpreted here.
 function category(name: string): ToolActivity['category'] {
@@ -33,6 +37,7 @@ interface Observed {
   turn: number
   step: number
   root: string
+  inputDigest?: string
   originalName: string
 }
 
@@ -48,7 +53,7 @@ function outcome(
 
 /** Project live events of one engine turn without copying user arguments, filenames, output or diagnostics. */
 export function projectToolActivity(
-  publish: (call: ToolActivity) => void,
+  publish: (call: ToolActivity, shell?: ShellLocation) => void,
   takeObservation?: (call: string) => ToolObservation | undefined,
 ) {
   const calls = new Map<string, Observed>()
@@ -76,7 +81,11 @@ export function projectToolActivity(
     calls.set(key, { call, seq, turn, step, root, originalName: name })
     publish(call)
   }
-  function settle(entry: Observed, state: ToolActivity['state']) {
+  function settle(
+    entry: Observed,
+    state: ToolActivity['state'],
+    result?: Extract<SessionEvent, { type: 'tool/result' }>,
+  ) {
     if (entry.call.state === state) return
     // A contradictory second receipt cannot establish that the action succeeded.
     const next = entry.call.state === 'started' ? state : 'unconfirmed'
@@ -96,7 +105,24 @@ export function projectToolActivity(
         call.savedMaterial = observation.savedMaterial
     }
     entry.call = call
-    publish(entry.call)
+    const name = privateShellName.safeParse(call.name)
+    if (
+      result &&
+      entry.inputDigest &&
+      name.success &&
+      (next === 'succeeded' || next === 'failed')
+    ) {
+      const text = shellResultText(result)
+      if (text !== null)
+        return publish(call, {
+          name: name.data,
+          callSeq: entry.seq,
+          resultSeq: result.seq,
+          inputDigest: entry.inputDigest,
+          outputDigest: shellTextDigest(text),
+        })
+    }
+    publish(call)
   }
   return (event: SessionEvent) => {
     if (
@@ -113,6 +139,8 @@ export function projectToolActivity(
         return
       }
       start(callId, name, event.seq, turn, step, callId)
+      if (privateShellName.safeParse(name).success && typeof event.data.arguments === 'string')
+        calls.get(callId)!.inputDigest = shellTextDigest(event.data.arguments)
     } else if (event.type === 'tool/result') {
       const { message, turn, step, error } = event.data
       const entry = calls.get(message.toolCallId)
@@ -122,7 +150,7 @@ export function projectToolActivity(
         message.source.kind === 'tool' &&
         message.source.callId === message.toolCallId &&
         (!event.sourceEventSeqs?.length || event.sourceEventSeqs.includes(entry.seq))
-      settle(entry, outcome(matched, message.isError, error))
+      settle(entry, outcome(matched, message.isError, error), event)
     } else if (event.type === 'tool/ptc-dispatch-start') {
       const { subCallId, name, parentCallId, rootCallId } = event.data
       const parent = calls.get(parentCallId)
@@ -152,7 +180,7 @@ export function projectToolActivity(
 
 export function observeToolActivity(
   ctx: Context,
-  emit: (session: string, call: ToolActivity) => void,
+  emit: (session: string, call: ToolActivity, shell?: NativeShellSource) => void,
   takeObservation?: (session: string, call: string) => ToolObservation | undefined,
 ) {
   let root: Agent | undefined
@@ -161,8 +189,8 @@ export function observeToolActivity(
     return undefined
   })
   const project = projectToolActivity(
-    (call) => {
-      if (root) emit(String(root.id), call)
+    (call, shell) => {
+      if (root) emit(String(root.id), call, shell && { sessionId: String(root.id), ...shell })
     },
     (call) => root && takeObservation?.(String(root.id), call),
   )

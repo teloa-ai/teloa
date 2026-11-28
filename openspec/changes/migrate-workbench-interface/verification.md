@@ -602,3 +602,7 @@ Firefox 从群输入框发送已发布的报告，分别在桌面和窄屏打开
 ## C03 员工改稿的原工具行 · 2026-11-28
 
 [协议、真实引擎与浏览器回执](evidence/dialogue-material-sources.md#从原工具行核对改稿)覆盖员工改稿的原调用和回复末尾两个入口。其他对象继续按[原工具清册](evidence/conversation-object-receipts.md)逐项核对。
+
+## C03 私人助手的 Shell 原文 · 2026-11-28
+
+[实际操作与来源核对](evidence/tool-process-outcomes.md#在原工具行查看私人-shell-输入与输出)覆盖按次读取、分两页查看、禁止缓存、关闭后重读、离线提示和重连。权限、旧版协议与无法核实的记录各按自身条件返回。其他工具仍按 C03 的逐项迁移清单验收。

@@ -297,3 +297,64 @@ test('only the matched successful native call carries its own saved edition', ()
     assert.equal(toolActivity.safeParse({ ...success, ...override }).success, false)
   }
 })
+
+test('private Shell pages belong to the same sealed native call and preserve Unicode boundaries', async () => {
+  const { readShellHistory, shellTextDigest } =
+    await import('../../packages/teloa/node-dsh-adapter/lib/shell-history.js')
+  const input = 'x'.repeat(4095) + '📁',
+    output = '🧪' + 'y'.repeat(5000)
+  const source = {
+    sessionId: 'test',
+    name: 'bash',
+    callSeq: 0,
+    resultSeq: 1,
+    inputDigest: shellTextDigest(input),
+    outputDigest: shellTextDigest(output),
+  }
+  const header = { id: 'test', cwd: '/example' }
+  const call = {
+    type: 'tool/call',
+    seq: 0,
+    data: { name: 'bash', callId: 'original', step: 1, turn: 1, arguments: input },
+  }
+  const result = {
+    type: 'tool/result',
+    seq: 1,
+    sourceEventSeqs: [0],
+    data: {
+      step: 1,
+      turn: 1,
+      message: {
+        toolCallId: 'original',
+        source: { kind: 'tool', callId: 'original' },
+        content: [{ type: 'text', text: output }],
+      },
+    },
+  }
+  const snapshot = { header, events: [call, result] }
+  const read = (offset, location = source, history = snapshot) =>
+    readShellHistory(history, location, header.cwd, offset)
+  const first = read(0)
+  assert.equal(first.input, input.slice(0, -2))
+  const second = read(first.next),
+    third = read(second.next)
+  assert.equal(third.next, null)
+  assert.equal(first.input + second.input + third.input, input)
+  assert.equal(first.output + second.output + third.output, output)
+  assert.equal(read(4096), null)
+  for (const different of [
+    { name: 'pwsh' },
+    { sessionId: 'another' },
+    { outputDigest: shellTextDigest('other') },
+    { inputDigest: shellTextDigest('other') },
+  ])
+    assert.equal(read(0, { ...source, ...different }), null)
+  assert.equal(
+    read(0, source, { ...snapshot, header: { ...header, parentSession: 'parent' } }),
+    null,
+  )
+  assert.equal(
+    read(0, source, { ...snapshot, events: [call, { ...result, sourceEventSeqs: [9] }] }),
+    null,
+  )
+})

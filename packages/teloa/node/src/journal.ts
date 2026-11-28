@@ -15,6 +15,8 @@ import {
   toolActivityProtocolVersion,
   encodeControl,
   nativeInputCheckpoint,
+  nativeShellSource,
+  type NativeShellSource,
   sameBinding,
   type Binding,
   type ControlFrame,
@@ -67,7 +69,14 @@ export class NodeJournal {
       )
       this.key = this.transaction(() => {
         const version = this.db.prepare('PRAGMA user_version').get()?.user_version
-        if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4)
+        if (
+          version !== 0 &&
+          version !== 1 &&
+          version !== 2 &&
+          version !== 3 &&
+          version !== 4 &&
+          version !== 5
+        )
           throw new Error('Unsupported Node journal version')
         if (version === 0) {
           this.db.exec(`CREATE TABLE identity(key TEXT NOT NULL);
@@ -94,6 +103,12 @@ export class NodeJournal {
           )
         if (version <= 3)
           this.db.exec('ALTER TABLE sessions ADD COLUMN checkpoint TEXT; PRAGMA user_version=4')
+        if (version <= 4)
+          this.db.exec(`CREATE TABLE IF NOT EXISTS shell_sources(
+            scope TEXT NOT NULL,execution_id TEXT NOT NULL,position INTEGER NOT NULL,conversation TEXT NOT NULL,
+            message TEXT NOT NULL,workspace TEXT NOT NULL,locator TEXT,
+            PRIMARY KEY(scope,execution_id,position), FOREIGN KEY(scope,execution_id) REFERENCES executions(scope,id));
+            PRAGMA user_version=5`)
         const row = this.db.prepare('SELECT key FROM identity').get()
         if (typeof row?.key !== 'string') throw new Error('Node identity missing')
         return createPrivateKey(row.key)
@@ -145,6 +160,47 @@ export class NodeJournal {
       if (this.nativeSession(binding, conversationId) !== nativeId)
         throw new Error('Existing native session differs')
     })
+  }
+  recordShellSource(
+    binding: Binding,
+    conversation: string,
+    message: string,
+    execution: string,
+    position: number,
+    workspace: string,
+    source: NativeShellSource | null,
+  ) {
+    if (binding.teamId !== null) return
+    const locator = source && JSON.stringify(nativeShellSource.parse(source))
+    this.db
+      .prepare(
+        `INSERT INTO shell_sources(scope,execution_id,position,conversation,message,workspace,locator) VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(scope,execution_id,position) DO UPDATE SET locator=NULL
+      WHERE locator IS NOT excluded.locator OR conversation IS NOT excluded.conversation
+        OR message IS NOT excluded.message OR workspace IS NOT excluded.workspace`,
+      )
+      .run(nodeScope(binding), execution, position, conversation, message, workspace, locator)
+  }
+  shellSource(binding: Binding, query: import('@teloa/protocol').ShellDetailSource) {
+    const row = this.db
+      .prepare(
+        `SELECT locator,workspace FROM shell_sources WHERE scope=? AND execution_id=? AND position=? AND conversation=? AND message=?`,
+      )
+      .get(
+        nodeScope(binding),
+        query.executionId,
+        query.position,
+        query.conversationId,
+        query.messageId,
+      )
+    if (
+      binding.teamId !== null ||
+      typeof row?.locator !== 'string' ||
+      typeof row.workspace !== 'string'
+    )
+      return null
+    const source = nativeShellSource.parse(JSON.parse(row.locator))
+    return source.name === query.name ? { source, workspace: row.workspace } : null
   }
   captureInput(
     binding: Binding,

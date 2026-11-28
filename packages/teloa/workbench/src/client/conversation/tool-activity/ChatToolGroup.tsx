@@ -1,3 +1,5 @@
+import { privateShellName } from '@teloa/protocol'
+import { ShellToolDetail } from './ShellToolDetail.tsx'
 import { EmployeeMaterialEditCard } from '../../library/DialogueMaterialEdits.tsx'
 import { Fragment, useId, useRef, useState } from 'react'
 import clsx from 'clsx'
@@ -65,6 +67,7 @@ const dots = {
 
 export function ChatToolGroup({
   calls,
+  privateAssistant,
   materialEdits,
   materialEditsCurrent,
   revision,
@@ -75,6 +78,7 @@ export function ChatToolGroup({
   conversation,
 }: {
   calls: readonly ConversationToolCall['call'][]
+  privateAssistant: boolean
   materialEdits: ReadonlyMap<number, DialogueMaterialEditCard> | undefined
   materialEditsCurrent: boolean
   revision: number
@@ -172,6 +176,35 @@ export function ChatToolGroup({
             const hasObservation = call.hasCapabilityObservation === true
             const showing = hasObservation && open && inspectedCall === call.id
             const outputId = `${bodyId}-output-${call.id}`
+            const identity = (
+              <>
+                <StateDot state={dots[state]} />
+                <code>{call.name}</code>
+                <span>{t(states[state])}</span>
+              </>
+            )
+            const shell =
+              privateAssistant &&
+              open &&
+              current &&
+              call.parent === undefined &&
+              (state === 'succeeded' || state === 'failed') &&
+              privateShellName.safeParse(call.name)
+            if (shell && shell.success)
+              return (
+                <ShellToolDetail
+                  key={execution + ':' + call.id}
+                  source={{
+                    conversationId: conversation,
+                    messageId: message,
+                    executionId: execution,
+                    position: call.id,
+                    name: shell.data,
+                  }}
+                >
+                  {identity}
+                </ShellToolDetail>
+              )
             return (
               <Fragment key={call.id}>
                 <div
@@ -180,9 +213,7 @@ export function ChatToolGroup({
                   tabIndex={-1}
                   data-tool-parent={call.parent}
                 >
-                  <StateDot state={dots[state]} />
-                  <code>{call.name}</code>
-                  <span>{t(states[state])}</span>
+                  {identity}
                   {hasObservation && (current || showing) && (
                     <button
                       type="button"

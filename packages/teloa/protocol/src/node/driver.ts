@@ -60,7 +60,10 @@ export interface ChatTurn {
   /** Canonical location from a successful file mutation in the replying session. */
   onProducedFile?: (path: string) => void
   onExecutionTeam?: (view: import('../workbench/execution-team.ts').ExecutionTeamSnapshot) => void
-  onToolActivity?: (call: import('../workbench/tool-activity.ts').ToolActivity) => void
+  onToolActivity?: (
+    call: import('../workbench/tool-activity.ts').ToolActivity,
+    shell?: import('./shell-detail.ts').NativeShellSource,
+  ) => void
 }
 export type QuestionTurn = Omit<
   ChatTurn,
@@ -90,6 +93,12 @@ export type ChatDriver = ((turn: ChatTurn) => Promise<string>) & {
   reportsExecutionTeam?: true
   /** The adapter rechecks a supplied continuation under an exclusive native write lease. */
   supportsCheckedContinuation?: true
+  readShellDetail?: (request: {
+    source: import('./shell-detail.ts').NativeShellSource
+    workspace: string
+    offset: number
+    signal: AbortSignal
+  }) => Promise<import('../workbench/shell-detail.ts').ShellDetailPage | null>
   inspectContinuation?: (request: {
     anchor: NativeInputCheckpoint
     workspace: string

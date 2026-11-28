@@ -1,3 +1,4 @@
+import { shellDetailProtocolVersion, shellDetailQuery, shellDetailReply } from './shell-detail.ts'
 import { employeeLocalMcpProtocolVersion } from './local-mcp-employee.ts'
 import {
   dialogueMaterialRequest,
@@ -81,10 +82,11 @@ export const controlLimit = 64 * 1024
 export const toolActivityProtocolVersion = 5
 export const privateCapabilitiesProtocolVersion = 7
 export const savedMaterialProtocolVersion = 12
-export const protocolVersion = savedMaterialProtocolVersion
+export const protocolVersion = shellDetailProtocolVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  savedMaterialProtocolVersion,
   manualContinuationProtocolVersion,
   continuationProtocolVersion,
   employeeLocalMcpProtocolVersion,
@@ -349,6 +351,8 @@ const controlFrame = z.union([
   localModelResponse,
   presetDocumentQuery,
   presetDocumentResponse,
+  shellDetailQuery,
+  shellDetailReply,
   continuationQuery,
   continuationResponse,
   directoryResult,

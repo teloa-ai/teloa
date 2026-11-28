@@ -463,6 +463,7 @@ export function ConversationPane({
                                     conversation={chat.id!}
                                     message={item.id}
                                     execution={item.executionId!}
+                                    privateAssistant={assistantConversation}
                                     materialEdits={materialEdits.byExecution.get(item.executionId!)}
                                     materialEditsCurrent={materialEdits.current}
                                     revision={chat.workRevision}

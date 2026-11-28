@@ -122,7 +122,8 @@ export function apply(
   if (config.reportToolActivity && !config.questionOnly)
     observeToolActivity(
       ctx,
-      (sessionId, toolCall) => output.write(JSON.stringify({ sessionId, toolCall }) + '\n'),
+      (sessionId, toolCall, shell) =>
+        output.write(JSON.stringify({ sessionId, toolCall, shell }) + '\n'),
       (session, call) => {
         const item = observations.get(call)
         if (item?.session !== session) return

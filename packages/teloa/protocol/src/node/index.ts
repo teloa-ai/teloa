@@ -1,3 +1,4 @@
+export * from './shell-detail.ts'
 export * from './wire.ts'
 export * from './collection.ts'
 export * from './mcp.ts'

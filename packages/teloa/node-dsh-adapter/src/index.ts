@@ -26,11 +26,13 @@ import {
 } from '@teloa/protocol'
 import {
   nativeInputCheckpoint,
+  nativeShellSource,
+  type NativeShellSource,
   checkedContinuation,
   modelAttempt,
   type NativeInputCheckpoint,
 } from '@teloa/protocol/node'
-import { readContinuation } from './read-continuation.ts'
+import { readContinuation, readShellDetail } from './read-continuation.ts'
 import { measuredUsage } from './model-attempts.ts'
 import { checklistTools } from './execution-team.ts'
 import { helperTool } from './execution-helpers.ts'
@@ -75,6 +77,7 @@ export function createDshDriver(options: DshOptions): ChatDriver {
   const run: ChatDriver = (turn) => runDshTurn(options, turn, false, creatorPatch)
   run.reportsWorkingFiles = true
   run.reportsExecutionTeam = true
+  run.readShellDetail = (request) => readShellDetail(options.home, request)
   run.inspectContinuation = (request) => readContinuation(options.home, request)
   run.supportsCheckedContinuation = true
   if (creatorPatch) run.creatorMode = true
@@ -421,7 +424,7 @@ async function runDshTurn(
     const produced = new Map<string, Set<string>>()
     let waitingTeam: { session: string; view: ExecutionTeamSnapshot } | undefined
     let waitingInput: NativeInputCheckpoint | undefined
-    const waitingCalls: { session: string; call: ToolActivity }[] = []
+    const waitingCalls: { session: string; call: ToolActivity; shell?: NativeShellSource }[] = []
     let waitingSize = 0
     let sawStderr = false
     child.stderr!.on('data', () => {
@@ -449,7 +452,7 @@ async function runDshTurn(
             if (waitingTeam?.session === root) turn.onExecutionTeam?.(waitingTeam.view)
             waitingTeam = undefined
             for (const item of waitingCalls)
-              if (item.session === root) turn.onToolActivity?.(item.call)
+              if (item.session === root) turn.onToolActivity?.(item.call, item.shell)
             waitingCalls.length = 0
             for (const part of waiting)
               if (part.sessionId === root) turn.onText(part.text, part.reset)
@@ -484,11 +487,15 @@ async function runDshTurn(
               throw Error('Invalid tool activity')
             if (root && value.sessionId !== root) return
             const call = toolActivity.parse(value.toolCall)
-            if (root) turn.onToolActivity(call)
+            const shell =
+              value.shell === undefined ? undefined : nativeShellSource.parse(value.shell)
+            if (shell && (shell.sessionId !== value.sessionId || shell.name !== call.name))
+              throw Error('Shell call source mismatch')
+            if (root) turn.onToolActivity(call, shell)
             else {
               if (waitingCalls.length >= 256)
                 throw Error('DSH session missing before tool activity')
-              waitingCalls.push({ session: value.sessionId, call })
+              waitingCalls.push({ session: value.sessionId, call, ...(shell && { shell }) })
             }
             return
           }

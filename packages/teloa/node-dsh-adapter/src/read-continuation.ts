@@ -4,13 +4,43 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { nativeInputCheckpoint, type ChatDriver } from '@teloa/protocol/node'
+import { shellDetailPage } from '@teloa/protocol'
+import { nativeShellSource, nativeInputCheckpoint, type ChatDriver } from '@teloa/protocol/node'
 
 const run = promisify(execFile)
 type Request = Parameters<NonNullable<ChatDriver['inspectContinuation']>>[0]
 export async function readContinuation(home: string, { anchor, workspace, signal }: Request) {
   signal.throwIfAborted()
   if (!nativeInputCheckpoint.safeParse(anchor).success) return null
+  const result = await inspectNative(home, { anchor }, workspace, signal)
+  return result &&
+    typeof result === 'object' &&
+    'continuation' in result &&
+    typeof result.continuation === 'string' &&
+    /^[a-f0-9]{64}$/u.test(result.continuation)
+    ? result.continuation
+    : null
+}
+
+export async function readShellDetail(
+  home: string,
+  { source, workspace, offset, signal }: Parameters<NonNullable<ChatDriver['readShellDetail']>>[0],
+) {
+  signal.throwIfAborted()
+  if (!nativeShellSource.safeParse(source).success) return null
+  const result = await inspectNative(home, { source, offset }, workspace, signal)
+  const page = shellDetailPage.safeParse(
+    result && typeof result === 'object' && 'page' in result && result.page,
+  )
+  return page.success ? page.data : null
+}
+
+async function inspectNative(
+  home: string,
+  config: object,
+  workspace: string,
+  signal: AbortSignal,
+): Promise<unknown> {
   const cwd = await realpath(workspace).catch(() => null)
   if (cwd !== workspace) return null
   const dir = await mkdtemp(join(tmpdir(), 'teloa-inspect-session-'))
@@ -26,7 +56,7 @@ export async function readContinuation(home: string, { anchor, workspace, signal
             {
               id: 'teloa-continuation-inspector',
               name: fileURLToPath(new URL('./continuation-inspector.js', import.meta.url)),
-              config: { anchor },
+              config,
             },
           ],
         },
@@ -50,14 +80,7 @@ export async function readContinuation(home: string, { anchor, workspace, signal
         },
       },
     )
-    const result: unknown = JSON.parse(stdout.trim())
-    return result &&
-      typeof result === 'object' &&
-      'continuation' in result &&
-      typeof result.continuation === 'string' &&
-      /^[a-f0-9]{64}$/u.test(result.continuation)
-      ? result.continuation
-      : null
+    return JSON.parse(stdout.trim())
   } catch {
     signal.throwIfAborted()
     return null

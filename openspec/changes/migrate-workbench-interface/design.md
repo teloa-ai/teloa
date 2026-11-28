@@ -166,4 +166,4 @@
 
 2026-11-28，C03 的原工具行能展开工具输入、结果。私人电脑上的 Shell 可输出用户文件和 CLI 登录信息。现行协议的调用状态只传工具名称、位置及结果状态，诊断包排除完整参数与结果。[工具行迁移范围](../../../docs/architecture/entrypoints/workbench-migration/conversations.md#c03) · [B7 日志与导出](../../../docs/architecture/core/b7-observability/logs-and-exports.md)
 
-已请项目负责人确认私人助手的呈现范围。建议本人在原对话按次展开时，通过平台从已配对的原 Node 临时读取，平台不留正文副本；Node 离线时提示重连。另一种选择是网页只展示调用状态，本人到原电脑查看正文。已定的业务审批参数、能力查询及员工改稿可各自按原授权显示。
+2026-11-28，项目负责人确认「本人从原对话点开时向原 Node 读取，平台不保存正文，Node 离线时提示重连」。仅本人主动展开私人助手原对话中的指定 Shell 调用才读取。审批、能力查询及员工资料继续沿用各自契约。[正式设计](../../../docs/architecture/core/b7-observability/agent-observability.md#查看私人助手的-shell-调用)
