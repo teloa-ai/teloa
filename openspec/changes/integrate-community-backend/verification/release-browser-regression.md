@@ -90,3 +90,15 @@ node --test --test-concurrency=1 tests/community/workbench-{assets,chat,login,st
 Ubuntu 首轮正式安装中，Compose 配对、选择和解除宿主用时 78.1 秒，通过。原生 pnpm 首次启动超过用例的 125 秒时限。独立重跑同一原生用例，通过，用时 188.2 秒，保留首次超时。两个安装入口的组件、数据库版本和 Worker 程序一致。11 个卷的冷恢复保留 70,016 字节正文和已验收报告；结果未知的操作一次写入、一次核对，被拒绝操作零写入。[原生安装](../../../../tests/community/native-installation.test.mjs) · [恢复核对](../../../../tests/community/recovery/acceptance.mjs)
 
 macOS 从同一源码包离线安装和构建本机程序。将 Ubuntu 构建的四个 arm64 镜像载入本机 Docker 后，逐一对照镜像 ID，四项一致。使用这些镜像完成断网开箱，本机 pnpm 与本机 Compose 的正式安装用例 2/2 通过，用时 225.8 秒。两种安装的组件、数据库版本和 Worker 程序核对一致。另在 Ubuntu 用 `386041c7` 的双登录测试复验该发行候选，扩展停用跨设备生效，1/1 通过，用时 58.6 秒。[扩展停用与实际状态](isolated-dsh-extensions.md#停用后等待重启)
+
+## 冻结提交 `7d92e664` 的 Ubuntu 整轮结果
+
+2026-11-28，独立 Ubuntu 执行 `node tests/community/run-suite.mjs --serial`，491 项中通过 486 项、失败 3 项、按设备或本地模型条件跳过 2 项，耗时 1 小时 27 分 12 秒。两项跳过分别是 Android Chrome 录音和固定 SenseVoice 的合成 WAV 识别；具备这两个条件的环境已在另一构建上[补验](voice-and-terminal-return.md#补验发布构建的-android-录音与本地识别)。
+
+| 整轮中失败的操作           | 后续核对                                                                                                                                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 原项目详情用键盘重试       | 首次按键后测试取到了先前的 503。修正测试后，Ubuntu 连续三次通过。[原工具栏](../../migrate-workbench-interface/evidence/project-directory.md#关闭刷新和找回原项目)                                                       |
+| 从项目打开原报告           | 后台刷新时报告链接失去焦点，可用延迟响应复现。修正后保留原链接，读取被拒后会收起。macOS、Ubuntu 各 3/3 通过。[原报告及固定副本](../../migrate-workbench-interface/evidence/project-outputs.md#刷新期间从键盘打开原报告) |
+| 从首次使用指南进入模型设置 | 原记录只显示等待下拉框超时。补充登录、目标地址和接口响应断言后，在两端分别通过，原超时原因待核对。[首次使用](../../migrate-workbench-interface/evidence/first-work.md#从首次使用指南读取默认模型)                       |
+
+三项复验的运行条件及版本分别保留在相应记录中。含修复的发行包见[安装与冷恢复](community-source-package.md#从-f3f4b1ab-的发行包验收)。
