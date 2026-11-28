@@ -202,11 +202,11 @@ jobs:
           pnpm test:team-environments
           pnpm test:private-source
           export TELOA_TEST_RELEASE_EVIDENCE="$RUNNER_TEMP/community-release-evidence"
-          node tests/community/example/release.mjs --evidence "$TELOA_TEST_RELEASE_EVIDENCE"
-          node tests/community/run-suite.mjs --installers --release-dir "$RUNNER_TEMP/community-source"
-          node tests/community/compare-release-modes.mjs --evidence "$TELOA_TEST_RELEASE_EVIDENCE" --release-dir "$RUNNER_TEMP/community-source"
           (
             cd "$RUNNER_TEMP/community-source"
+            node "$GITHUB_WORKSPACE/tests/community/example/release.mjs" --evidence "$TELOA_TEST_RELEASE_EVIDENCE"
+            node "$GITHUB_WORKSPACE/tests/community/run-suite.mjs" --installers --release-dir "$PWD"
+            node "$GITHUB_WORKSPACE/tests/community/compare-release-modes.mjs" --evidence "$TELOA_TEST_RELEASE_EVIDENCE" --release-dir "$PWD"
             node "$GITHUB_WORKSPACE/tests/community/recovery/acceptance.mjs" --evidence "$TELOA_TEST_RELEASE_EVIDENCE"
           )
       - name: Configure Docker socket for isolated tests

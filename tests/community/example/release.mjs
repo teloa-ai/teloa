@@ -16,7 +16,11 @@ const { values } = parseArgs({
     evidence: { type: 'string' },
   },
 })
-const deploy = isolatedCompose({ ...values, files: ['tests/community/example/compose.yaml'] })
+const deploy = isolatedCompose({
+  ...values,
+  files: [join(import.meta.dirname, 'compose.yaml')],
+  environment: { TELOA_TEST_BROWSER_INGRESS: join(import.meta.dirname, 'browser-ingress.mjs') },
+})
 let browser
 const pg = (sql) =>
   deploy.compose([

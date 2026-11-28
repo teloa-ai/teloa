@@ -8,7 +8,10 @@ services:
     entrypoint: [node, /opt/teloa/browser-ingress.mjs]
     ports: ['127.0.0.1:0:3080']
     volumes:
-      - ../../tests/community/example/browser-ingress.mjs:/opt/teloa/browser-ingress.mjs:ro
+      - type: bind
+        source: ${TELOA_TEST_BROWSER_INGRESS:?Set the test browser ingress file}
+        target: /opt/teloa/browser-ingress.mjs
+        read_only: true
     networks: [browser, control]
 networks:
   control: { internal: true }
