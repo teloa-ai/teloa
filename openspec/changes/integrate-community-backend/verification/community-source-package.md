@@ -2,6 +2,12 @@
 
 执行 `pnpm community:pack --output /path/to/new.tar.gz` 可得到一个包含安装说明、构建输入和源码清单的归档。[发行命令](../../../../docs/deployment/release-versions.md) · [包内安装说明](../../../../docs/deployment/community-install.md)
 
+## `f6343ecd` 的离线构建
+
+11 月 27 日，在独立检出中构建签署提交 `f6343ecd01bfecaf950fac083c28624c370faeff`。以 `0a13f393` 为基线运行 `pnpm check:quality`，选中的 3,132 个文件通过检查。由该提交生成的 0.1.0 归档 SHA-256 为 `12a9d08949bb63e774afdcf019e4ad1aba73628ac50ba957957e13670194d502`，清单中的提交号与检出一致。
+
+归档包含九个新包。抽查工作台压缩配置、通用对象卡、回复草稿卡、平台草稿查询及消息资料抽屉，包内五个源文件均与检出逐字节一致。在检出和解压目录各自执行 `pnpm install --offline --frozen-lockfile` 及 `pnpm build:community-native`，两边都构建了九个包。安装方式及镜像的实测按下文所列提交分别登记。
+
 ## 工作台压缩插件随源码包和平台镜像交付
 
 2026-11-27，提交 `4592a119` 的源码包可离线安装，执行包内的 `pnpm build:community-native` 时，Vite 找不到 `workbench-compression.mjs`。此前的归档测试通过了文件清单和锁文件核对，未加载包内的工作台构建配置。平台镜像的构建上下文和 `COPY` 清单也各漏了这个文件。
