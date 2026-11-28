@@ -34,7 +34,6 @@ test(
         ).ok(),
       )
       const page = await context.newPage()
-      page.setDefaultTimeout(8500)
       const parameters = () => new URLSearchParams(new URL(page.url()).hash.split('?')[1])
       const focused = async (row) => {
         await row.waitFor()
@@ -53,6 +52,9 @@ test(
       ])
       assert.ok((await catalog.json()).teams.some((row) => row.key === pack.key))
       assert.equal(unavailable.status(), 503)
+      // A fresh profile must load the signed-in market before it can issue either request.
+      // Apply the interaction deadline once both initial responses have arrived.
+      page.setDefaultTimeout(8500)
       const search = page.getByRole('searchbox')
       const team = page.locator('[data-catalog-row="security-operations"]')
       await team.waitFor()
@@ -73,7 +75,21 @@ test(
       assert.equal((await restored.json()).teams.length, before)
       await directoryIssue.waitFor({ state: 'hidden' })
       assert.equal(parameters().get('package'), pack.key)
-      await page.reload()
+      const previewUrl = f.base + '/api/team-preparations/preview'
+      const initialPreview = (request) =>
+        request.url() === previewUrl &&
+        request.method() === 'POST' &&
+        request.postDataJSON()?.target.mode === 'new-team'
+      const [reopened] = await Promise.all([
+        page.waitForResponse((reply) => initialPreview(reply.request()), { timeout: 30000 }),
+        page.reload({ waitUntil: 'domcontentloaded' }),
+      ])
+      assert.equal(reopened.status(), 200)
+      const edition = await reopened.json()
+      assert.deepEqual(
+        [edition.source, edition.key, edition.version],
+        [pack.source, pack.key, pack.version],
+      )
       await page.getByRole('tab', { name: '包含资源' }).waitFor()
       await page.getByRole('button', { name: '返回市场', exact: true }).click()
       await focused(team)
@@ -90,11 +106,6 @@ test(
         [item.source, item.kind, item.key].join('/') + '@' + item.version,
       )
       const detail = page.url()
-      const previewUrl = f.base + '/api/team-preparations/preview'
-      const initialPreview = (request) =>
-        request.url() === previewUrl &&
-        request.method() === 'POST' &&
-        request.postDataJSON()?.target.mode === 'new-team'
       await page.route(previewUrl, (route) =>
         initialPreview(route.request())
           ? route.fulfill({
