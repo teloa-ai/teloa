@@ -38,3 +38,9 @@
 | Node            | `b3c616e37934ab61954f318b5831ebff7557a945e2b4a04f9112d4a9de8bfeb8` |
 | Temporal Worker | `7b11d0ccab2c1faade508546b4839b8fbbbc74490bd8dc89bb6482446219ab23` |
 | 工具执行器      | `d8f763db5b6ebcd91812d7ec337793f02429e574e2de5eae310466b0d4fb25df` |
+
+## 在候选 `2dd82e75` 复验三处工作台修复
+
+Ubuntu 从新归档离线冻结安装并构建了发行目录及同一提交的九个职责包，随后从发行目录重建四个镜像。归档 SHA-256 为 `08bce94b7f757a0692b78eb523e8d40b8ab33113562a5ab5dbc7cbae2477e6f6`。与 `b689cb95` 逐件对比，1,823 个文件的路径和模式相同，内容变化仅在发行清单及工作台的副本回执、员工脚本许可、市场来源详情三个组件。[副本回执](../../migrate-workbench-interface/evidence/publication-recovery.md#副本正文重新出现时核对撤回) · [员工许可](../../migrate-workbench-interface/evidence/skill-program-permissions.md#清单加载期间核对员工已有许可) · [市场详情](../../migrate-workbench-interface/evidence/market-directory-navigation.md#官方条目的资源清单在展开来源详情时到达)
+
+在该提交的独立检出串行运行副本发布、员工脚本许可、市场兼容、目录往返和扩展运行状态五份测试，9/9 通过，用时 187.7 秒。覆盖停用后旧地址拒绝新调用、清单加载期间核对已授权的脚本，以及副本恢复阅读时读取原撤回回执。另以分支共同祖先 `0a13f393` 为比较基线执行 `pnpm check:quality`，检查 3,147 个变更文件，通过。七份构建、发行包、来源和文档路径检查共 10/10 通过。前端清册读取了 53 行的原版和新版双视口图片，并核对 74 个固定版上游包。各项交互的实施进度仍按[原工作台注册清册](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)记录。
