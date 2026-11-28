@@ -50,20 +50,21 @@ export async function owner(deploy, initialize = false) {
   }
   return { api, json }
 }
-export async function prepareTeam(deploy, id) {
+export async function prepareTeam(deploy, id, ...flags) {
   const { stdout } = await exec(process.execPath, [
     'deploy/community/prepare-team-environment.mjs',
     '--team',
     id,
     '--project',
     deploy.project,
+    ...flags,
   ])
   return JSON.parse(stdout)
 }
 export async function completedReport(deploy, json, model) {
   const team = await recordTeam(json, '恢复用例团队'),
     employee = team.employees[0]
-  const binding = await prepareTeam(deploy, team.id)
+  const binding = await prepareTeam(deploy, team.id, '--executor-ipc')
   await until(
     () => json('GET', '/api/nodes'),
     (r) => r.nodes.some((n) => n.nodeId === binding.nodeId && n.online),

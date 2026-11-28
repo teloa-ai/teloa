@@ -33,6 +33,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     state: { type: 'string', default: process.env.TELOA_NATIVE_STATE },
+    team: { type: 'string' },
     workspace: { type: 'string', default: process.env.TELOA_NODE_WORKSPACE },
     host: { type: 'string', default: process.env.TELOA_BIND_ADDRESS ?? '127.0.0.1' },
     port: { type: 'string', default: process.env.TELOA_WEB_PORT ?? '3000' },
@@ -359,13 +360,21 @@ try {
         stdio: 'inherit',
       },
     )
-  } else if (positionals.length === 1 && positionals[0] === 'setup-code') {
+  } else if (
+    positionals.length === 1 &&
+    ['setup-code', 'register-team-skill-host'].includes(positionals[0])
+  ) {
+    const args = [platformEntry, positionals[0]]
+    if (positionals[0] === 'register-team-skill-host') {
+      if (!values.team) throw new Error('Pass the team UUID with --team')
+      args.push('--team', values.team)
+    }
     await readInstallation(state)
-    await command(process.execPath, [platformEntry, 'setup-code'], {
+    await command(process.execPath, args, {
       env: platformEnvironment(state),
       stdio: 'inherit',
     })
-  } else throw new Error('Use start, prepare-voice or setup-code')
+  } else throw new Error('Use start, prepare-voice, setup-code or register-team-skill-host')
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

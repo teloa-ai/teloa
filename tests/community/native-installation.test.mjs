@@ -301,12 +301,19 @@ test(
     } finally {
       await browser.close()
     }
-    const teamEnv = async (team) =>
+    const teamEnv = async (team, ...flags) =>
       JSON.parse(
         (
           await run(
             process.execPath,
-            ['deploy/community/prepare-team-environment.mjs', '--native', state, '--team', team.id],
+            [
+              'deploy/community/prepare-team-environment.mjs',
+              '--native',
+              state,
+              '--team',
+              team.id,
+              ...flags,
+            ],
             { env },
           )
         ).stdout,
@@ -322,9 +329,35 @@ test(
       '',
     )
     const preparing = Date.now()
-    const environments = await Promise.all(teams.map(teamEnv))
+    const environments = await Promise.all([teamEnv(teams[0], '--executor-ipc'), teamEnv(teams[1])])
     t.diagnostic(`Prepared both team environments in ${Date.now() - preparing} ms`)
     assert.equal(new Set(environments.map((e) => e.environmentId)).size, 2)
+    const executorIdentity = await run(process.execPath, [
+      'packages/teloa/tool-executor/lib/server.js',
+      'identity',
+      '--state',
+      join(root, 'executor-state'),
+    ])
+    const { executorKey } = JSON.parse(executorIdentity.stdout)
+    const registration = run(
+      process.execPath,
+      [
+        'deploy/community/native.mjs',
+        'register-team-skill-host',
+        '--state',
+        state,
+        '--team',
+        teams[0].id,
+      ],
+      { env },
+    )
+    registration.child.stdin.end(
+      JSON.stringify({ nodeId: environments[0].nodeId, executorKey, previousRevision: 0 }),
+    )
+    const pin = JSON.parse((await registration).stdout)
+    assert.equal(pin.binding.nodeId, environments[0].nodeId)
+    assert.equal(pin.binding.teamId, teams[0].id)
+    assert.equal(pin.executorKey, executorKey)
     const online = await until(
       allNodes,
       (n) => n.length === 3,
@@ -337,6 +370,11 @@ test(
     const favorites = []
     for (const [i, e] of environments.entries()) {
       const [info] = JSON.parse(await docker(['inspect', e.container]))
+      const ipc = info.Mounts.filter((m) => m.Destination === '/run/teloa/executor')
+      assert.deepEqual(
+        ipc.map((m) => [m.Name, m.RW]),
+        i === 0 ? [[e.executorVolume, false]] : [],
+      )
       assert.equal(info.Config.User, '0:0')
       assert.deepEqual(Object.keys(info.NetworkSettings.Networks), [project + '-teams'])
       assert.ok(!info.Mounts.some((m) => m.Type === 'bind'))

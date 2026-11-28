@@ -15,7 +15,12 @@ import { nativeTeamImage } from './native-team-image.mjs'
 import { enterTeamPreparation } from './native-operator.mjs'
 
 const { values } = parseArgs({
-  options: { team: { type: 'string' }, project: { type: 'string' }, native: { type: 'string' } },
+  options: {
+    team: { type: 'string' },
+    project: { type: 'string' },
+    native: { type: 'string' },
+    'executor-ipc': { type: 'boolean' },
+  },
 })
 const team = values.team
 if (!team || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(team))
@@ -97,6 +102,9 @@ if (values.native) {
 if (!project || !network || !/^sha256:[0-9a-f]{64}$/.test(image))
   throw new Error('Cannot identify the deployment control network and installed Node image')
 const name = project + '-team-' + team
+const existing = inspect('container', name)
+const executorDirectory = '/run/teloa/executor'
+const executorOption = 'TELOA_TEAM_SKILL_RECEIPT_DIRECTORY=' + executorDirectory
 const ownerLabels = { 'ai.teloa.project': project, 'ai.teloa.team': team }
 const argsForLabels = Object.entries(ownerLabels).flatMap(([key, value]) => [
   '--label',
@@ -108,18 +116,28 @@ function checkOwner(labels) {
       'A Docker resource with that name already belongs to another deployment or team',
     )
 }
+if (existing) checkOwner(existing.Config.Labels)
+const hasExecutor = existing?.Config.Env.includes(executorOption) ?? false
+if (existing && values['executor-ipc'] && !hasExecutor)
+  throw new Error(
+    'The existing team container must be recreated with its original volumes to add --executor-ipc',
+  )
 function volume(role) {
   const name = project + '_team-' + team + '-' + role
   const existing = inspect('volume', name)
   if (!existing)
     docker(['volume', 'create', ...argsForLabels, '--label', 'ai.teloa.volume=' + role, name])
-  const labels = (existing ?? inspect('volume', name)).Labels
+  const actual = existing ?? inspect('volume', name)
+  const labels = actual.Labels
   checkOwner(labels)
   if (labels['ai.teloa.volume'] !== role) throw new Error('Unexpected team volume purpose')
+  if (actual.Driver !== 'local' || Object.keys(actual.Options ?? {}).length)
+    throw new Error('Expected a standard local team volume')
   return name
 }
 const state = volume('state'),
   work = volume('work')
+const executorVolume = hasExecutor || values['executor-ipc'] ? volume('executor-ipc') : null
 const restricted = ['--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true']
 const teamCapabilities = ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID']
 const stateMount = ['--mount', 'type=volume,source=' + state + ',target=/var/lib/teloa/node']
@@ -140,7 +158,6 @@ const identity = docker([
 const pairing = JSON.parse(admin('pair-team-environment', identity))
 if (pairing.nodeKey !== JSON.parse(identity).nodeKey || pairing.binding.teamId !== team)
   throw new Error('Platform pairing does not identify this team and Node')
-const existing = inspect('container', name)
 function validateContainer(container) {
   const labels = container.Config.Labels
   checkOwner(labels)
@@ -151,6 +168,9 @@ function validateContainer(container) {
   )
     throw new Error('Review the existing team container image and pairing before replacing it')
   const mounts = container.Mounts.filter((m) => m.Type !== 'tmpfs')
+  const executorSettings = container.Config.Env.filter((value) =>
+    value.startsWith('TELOA_TEAM_SKILL_RECEIPT_DIRECTORY='),
+  )
   const capabilities = new Set(
     (container.HostConfig.CapAdd ?? []).map((cap) => cap.replace(/^CAP_/, '')),
   )
@@ -168,7 +188,17 @@ function validateContainer(container) {
     container.Config.Entrypoint?.join(' ') !== 'node' ||
     container.Config.Cmd?.join(' ') !== '/opt/teloa/node/lib/terminals/team-container.js connect' ||
     Object.keys(container.NetworkSettings.Networks).some((n) => n !== network) ||
-    mounts.length !== 2 ||
+    mounts.length !== (executorVolume ? 3 : 2) ||
+    executorSettings.length !== (executorVolume ? 1 : 0) ||
+    (executorVolume &&
+      (!container.Config.Env.includes(executorOption) ||
+        !mounts.some(
+          (m) =>
+            m.Type === 'volume' &&
+            m.Name === executorVolume &&
+            m.Destination === executorDirectory &&
+            m.RW === false,
+        ))) ||
     !mounts.some(
       (m) => m.Type === 'volume' && m.Name === state && m.Destination === '/var/lib/teloa/node',
     ) ||
@@ -203,6 +233,18 @@ if (!existing) {
     ...stateMount,
     '--mount',
     'type=volume,source=' + work + ',target=/work',
+    ...(executorVolume
+      ? [
+          '--mount',
+          'type=volume,source=' +
+            executorVolume +
+            ',target=' +
+            executorDirectory +
+            ',readonly,volume-nocopy',
+          '--env',
+          executorOption,
+        ]
+      : []),
     '--env',
     'TELOA_NODE_ENDPOINT=' + endpoint,
     '--env',
@@ -226,5 +268,6 @@ console.log(
     environmentId: pairing.binding.environmentId,
     nodeId: pairing.binding.nodeId,
     container: name,
+    ...(executorVolume ? { executorVolume } : {}),
   }),
 )

@@ -292,6 +292,7 @@ try {
   const originalManifest = await readFile(manifestFile, 'utf8')
   const saved = JSON.parse(originalManifest)
   assert.equal(saved.volumes.length, 11)
+  assert.ok(!saved.volumes.some((v) => v.role.endsWith('executor-ipc')))
   assert.ok(saved.volumes.some((v) => v.role === 'team-' + delivered.team.id + '-work'))
   assert.ok(saved.configuration.some((v) => v.index === 1 && v.name === 'compose.yaml'))
   await writeFile(wrong, randomBytes(32), { mode: 0o600, flag: 'wx' })
@@ -373,7 +374,8 @@ try {
     'restored assistant',
   )
   assert.ok(nodes.nodes.some((n) => n.nodeId === delivered.binding.nodeId))
-  const replacement = await prepareTeam(target, delivered.team.id)
+  const replacement = await prepareTeam(target, delivered.team.id, '--executor-ipc')
+  assert.notEqual(replacement.executorVolume, delivered.binding.executorVolume)
   assert.equal(replacement.nodeId, delivered.binding.nodeId)
   assert.equal(replacement.environmentId, delivered.binding.environmentId)
   assert.equal(

@@ -57,7 +57,9 @@ function namesWithLabel(project, label) {
 export function inventory(project, base) {
   const names = [...namesWithLabel(project, composeLabel), ...namesWithLabel(project, teamLabel)]
   if (!names.length) throw Error('No community volumes found for the selected Compose project')
-  const volumes = JSON.parse(docker(['volume', 'inspect', ...names])).map((v) => {
+  const volumes = []
+  const ipcTeams = []
+  for (const v of JSON.parse(docker(['volume', 'inspect', ...names]))) {
     const labels = v.Labels ?? {}
     const team = labels['ai.teloa.team']
     const role =
@@ -70,9 +72,20 @@ export function inventory(project, base) {
       v.Name !== nameOf(project, role)
     )
       throw Error('Volume is outside the standard local layout: ' + v.Name)
-    return { role }
-  })
+    if (
+      labels[teamLabel] === project &&
+      !labels[composeLabel] &&
+      labels['ai.teloa.volume'] === 'executor-ipc'
+    )
+      ipcTeams.push(team)
+    else volumes.push({ role })
+  }
   validateVolumes(volumes, base)
+  // Sockets can be recreated from the registration. The team's state and work still form a backup pair.
+  for (const team of ipcTeams) {
+    if (!volumes.some((v) => v.role === 'team-' + team + '-state'))
+      throw Error('Executor socket volume has no corresponding team: ' + team)
+  }
   return volumes.sort((a, b) => a.role.localeCompare(b.role, 'en'))
 }
 export function checkQuiescent(project, volumes) {

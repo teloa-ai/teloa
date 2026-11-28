@@ -179,7 +179,6 @@ jobs:
         run: |
           docker compose -f deploy/community/compose.yaml pull initialize database temporal-schema temporal
           pnpm community:check-tool-isolation
-          node --test packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs
           pnpm community:pack --output "$RUNNER_TEMP/community-source.tar.gz"
           mkdir "$RUNNER_TEMP/community-source"
           tar -xzf "$RUNNER_TEMP/community-source.tar.gz" -C "$RUNNER_TEMP/community-source" --strip-components=1
@@ -188,7 +187,9 @@ jobs:
             pnpm install --frozen-lockfile
             pnpm build:community-native
             docker compose -f deploy/community/compose.yaml build platform node-identity worker
+            docker build -f deploy/community/Executor.Dockerfile -t teloa-executor:community .
           )
+          node --test packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs
           pnpm test:background
           pnpm test:team-environments
           pnpm test:private-source

@@ -76,6 +76,8 @@ test('a package preserves the selected Git tree, operator entry points and exact
     'worker',
   ])
   assert.match(file('INSTALL.md').toString(), /community:setup-code/)
+  assert.ok(file('docs/deployment/container-executor.md').includes('--executor-ipc'))
+  assert.ok(file('deploy/community/Executor.Dockerfile').includes('@teloa/tool-executor'))
   assert.ok(file('LICENSE').byteLength > 0)
   const soc = JSON.parse(file('team-packages/index.json')).teams.find(
     (team) => team.key === 'security-operations' && team.exampleDigest && !team.archived,
