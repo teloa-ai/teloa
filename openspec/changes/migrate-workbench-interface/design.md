@@ -53,6 +53,8 @@
 
 2026-11-27，按既定的「结果不确定时先核对」规则补齐资料回执查询。工作台用原请求号和完整输入的摘要读取 `GET /api/material-library/from-message/requests/{requestId}?proof={digest}`。回执会带回请求号、输入摘要和受理状态，已保存的回执另带资料编号、版本和正文摘要。平台暂未查到回执时，本人可继续核对，也可明确选择按原内容和请求号重新提交。请求校验涵盖来源消息、选段、标题和目标目录，查询地址仅含编号与摘要。[逐页实测](evidence/message-materials.md)
 
+基准 `61192a3b` 的 `knowledge-tools.ts` 还支持本人在普通对话中另外发出保存指令。原工具按本轮指令和所选消息取得稳定请求号。新版已确认手动保存，以及团队另行采用资料。已于 2026-11-27 请项目负责人决定，在私人助手里明确说出原消息、标题和本人资料目录时，是否即算保存确认，还是由助手先填好保存卡再点确认。建议沿用明确指令即保存的交互，来源或目的地不清时再问。该选择只涉及通过助手执行写入。[原注册与现状](../../../docs/architecture/entrypoints/workbench-migration/host-registrations/work-cards.md)
+
 ### 私人助手的默认预设
 
 2026-11-25，按 [S03](../../../docs/architecture/entrypoints/workbench-migration/settings.md#s03) 迁入原设置卡片。AI 在已确认的私人助手范围内采用以下实现。平台在创建私人对话时写入本人保存的默认值。读取配置时，平台将请求交给该私人环境已配对的 Node，Node 只返回安装包发布的声明。用户目录、会话运行时的覆盖配置和密钥均不进入该响应。默认修改及草稿的真实回执见[设置入口验收](evidence/preset-settings.md#正式设置入口)。
