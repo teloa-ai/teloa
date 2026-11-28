@@ -9,6 +9,7 @@ import { until } from './compose-project.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { openPeer } from './scripted-node.mjs'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { observeBrowserStreams } from './workbench-stream-fixture.mjs'
 
 const messages = (id) => '/conversations/' + id + '/messages'
 const stop = (conversation, execution) =>
@@ -17,17 +18,21 @@ const executionState = (f, id) => f.json('GET', '/executions/' + id)
 const submit = (f, id, text) => f.json('POST', messages(id), { requestId: randomUUID(), text })
 
 // Only an open stream whose current registration contains this conversation can deliver the preview.
-function conversationStream(page, fixture, conversationId) {
-  return page.waitForResponse(async (response) => {
-    const url = new URL(response.url())
-    if (url.origin !== fixture.base || url.pathname !== '/workbench/events' || !response.ok())
-      return false
-    const result = await fixture.ctx.database.pool.query(
-      'SELECT topics FROM workbench_subscriptions WHERE id=$1',
-      [url.searchParams.get('subscription')],
-    )
-    return result.rows[0]?.topics.includes(conversationId) === true
-  })
+async function conversationStream(page, fixture, conversationId) {
+  await until(
+    async () => {
+      const open = await page.evaluate(() => globalThis.workbenchStreams())
+      if (!open.length) return false
+      const result = await fixture.ctx.database.pool.query(
+        'SELECT id FROM workbench_subscriptions WHERE id=ANY($1::uuid[]) AND $2=ANY(topics)',
+        [open, conversationId],
+      )
+      return result.rowCount === 1
+    },
+    Boolean,
+    'Firefox has opened an SSE stream registered for the current conversation',
+    30000,
+  )
 }
 
 test(
@@ -292,6 +297,7 @@ test(
     })
     browser = await firefox.launch()
     const context = await browser.newContext({ locale: 'zh-CN' })
+    await context.addInitScript(observeBrowserStreams)
     assert.ok(
       (
         await context.request.post(f.base + '/api/session/login', {
@@ -303,7 +309,8 @@ test(
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     const id = (await f.json('POST', '/conversations/assistant')).id
-    await Promise.all([conversationStream(page, f, id), page.goto(f.base + '/#conversation=' + id)])
+    await page.goto(f.base + '/#conversation=' + id, { waitUntil: 'domcontentloaded' })
+    await conversationStream(page, f, id)
     const editor = page.locator('[data-composer-card] [contenteditable=true]')
     await editor.fill('第一次合成检查')
     await page.getByRole('button', { name: '发送消息' }).click()
@@ -332,7 +339,8 @@ test(
     const requested = await executionState(f, current.executionId)
     assert.equal(requested.state, 'running')
     assert.ok(requested.stopCommandId)
-    await Promise.all([conversationStream(page, f, id), page.reload()])
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await conversationStream(page, f, id)
     await page.getByText('已请求中断', { exact: true }).waitFor()
     assert.equal(await button.isDisabled(), true)
     finish.resolve()
