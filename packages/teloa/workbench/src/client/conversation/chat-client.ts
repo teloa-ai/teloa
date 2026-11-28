@@ -144,9 +144,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
   }
   const [executionReason, setExecutionReason] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
-  const [attention, setAttention] = useState(0)
   const [work, setWork] = useState<BackgroundRecord[]>([])
-  const latestWorkRead = useRef(0)
+  const latestWorkRead = useRef<{ selection: Selection }>()
   const [grants, setGrants] = useState<(ToolIdentity & { id: string; environmentId: string })[]>([])
   const feed = useRef<ReturnType<typeof observeWorkbench>>()
   const row = useRef<Selection>()
@@ -176,7 +175,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setId(undefined)
     setLatestExecution(undefined)
     refreshDirectory((n) => n + 1)
-    setAttention(0)
     setWork([])
     setGrants([])
     setState('')
@@ -337,11 +335,13 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       current.fetching = false
     }
   }
-  const refreshWork = async () => {
+  const refreshWork = async (trigger: 'change' | 'poll' = 'change') => {
     const selection = row.current
-    if (!selection) return
-    const revision = ++latestWorkRead.current
-    const current = () => row.current === selection && latestWorkRead.current === revision
+    if (!selection || (trigger === 'poll' && latestWorkRead.current?.selection === selection))
+      return
+    const read = { selection }
+    latestWorkRead.current = read
+    const current = () => row.current === selection && latestWorkRead.current === read
     try {
       const [records, available] = await Promise.all([
         api<{ work: BackgroundRecord[] }>('/conversations/' + selection.id + '/work'),
@@ -362,6 +362,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       }
     } catch (error) {
       if (current()) throw error
+    } finally {
+      if (latestWorkRead.current === read) latestWorkRead.current = undefined
     }
   }
   const stop = async (execution: string) => {
@@ -479,7 +481,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     setTeamRevision((n) => n + 1)
     setToolRevision(({ history, latest }) => ({ history: history + 1, latest: latest + 1 }))
     refreshPlace()
-    setAttention(value.attention.pending)
     const current = row.current
     if (current) {
       void refreshWork().catch(fail)
@@ -559,10 +560,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
         void refresh()
         refreshDirectory((n) => n + 1)
       }
-      if (entry.kind === 'attentionChanged' || entry.kind === 'workChanged')
-        void api<{ pending: number }>('/workbench/attention')
-          .then((x) => setAttention(x.pending))
-          .catch(fail)
     }
   }
   useEffect(() => {
@@ -613,13 +610,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
           setToolRevision(({ history, latest }) => ({ history: history + 1, latest: latest + 1 }))
           setFileRevision((n) => n + 1)
           void refresh()
-          void api<{ pending: number }>('/workbench/attention')
-            .then((value) => {
-              if (mounted) setAttention(value.pending)
-            })
-            .catch((reason) => {
-              if (mounted) fail(reason)
-            })
+          void refreshWork('poll').catch(fail)
         }
       },
       clear: () => void restoreSelection(true),
@@ -817,7 +808,6 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     stopping,
     stop,
     select,
-    attention,
     work,
     grants,
     decide,

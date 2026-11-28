@@ -5,6 +5,98 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { until } from './compose-project.mjs'
+
+test('a conversation without an event stream reconciles a decision made on another device', async (t) => {
+  const f = await employeeDialogueFixture(t)
+  f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+  await f.ctx.lifecycle.flush()
+  const { id } = await f.json('POST', '/conversations')
+  const grant = await f.json('POST', '/api/tool-grants', {
+    environmentId: f.pairing.binding.environmentId,
+    tool: 'inventory',
+    action: 'review',
+    target: 'sample',
+    account: 'owner',
+  })
+  const root = '/conversations/' + id
+  const item = await f.json('POST', root + '/work', {
+    requestId: randomUUID(),
+    grantId: grant.id,
+    title: '核对样品',
+    parameters: { count: 1 },
+  })
+  const browser = await firefox.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  await page.addInitScript(() => {
+    globalThis.EventSource = undefined
+  })
+  const fullInboxReads = []
+  const decisions = []
+  let workReads = 0
+  const path = '/api/approvals/' + item.approvalId + '/decisions'
+  page.on('request', (r) => {
+    if (r.url() === f.base + root + '/work') workReads++
+    if (r.url() === f.base + '/workbench/attention') fullInboxReads.push(r.method())
+    if (r.url() === f.base + path) decisions.push(r.method())
+  })
+  assert.ok(
+    (
+      await page.request.post(f.base + '/api/session/login', {
+        data: { password: 'synthetic owner' },
+      })
+    ).ok(),
+  )
+  await page.goto(f.base + '/#conversation=' + id, { waitUntil: 'domcontentloaded' })
+  const panel = page.locator('[data-approval-key="' + item.approvalId + '"]')
+  await panel.getByRole('button', { name: '允许一次', exact: true }).waitFor()
+  const [, receipt] = await Promise.all([
+    page.waitForResponse(
+      async (response) => {
+        if (!response.ok() || response.url() !== f.base + root + '/work') return false
+        const { work } = await response.json()
+        return work.some((w) => w.approvalId === item.approvalId && w.approval === 'rejected')
+      },
+      { timeout: 15000 },
+    ),
+    f.json('POST', path, { decision: 'rejected', digest: item.digest }),
+  ])
+  assert.equal(receipt.approval, 'rejected')
+  await panel
+    .getByRole('button', { name: '允许一次', exact: true })
+    .waitFor({ state: 'detached', timeout: 15000 })
+  const { work } = await f.json('GET', root + '/work')
+  assert.deepEqual(
+    work.map((w) => [w.approvalId, w.approval]),
+    [[item.approvalId, 'rejected']],
+  )
+  const held = f.holdSuccessfulResponses('GET', root + '/work')
+  try {
+    const foreground = () =>
+      page.evaluate(() =>
+        globalThis.document.dispatchEvent(new globalThis.Event('visibilitychange')),
+      )
+    await foreground()
+    await until(
+      () => held.count(),
+      (count) => count > 0,
+      'the slow conversation work read',
+      15000,
+    )
+    const before = workReads
+    await Promise.all([
+      page.waitForResponse((r) => r.url() === f.base + root + '/context' && r.ok()),
+      foreground(),
+    ])
+    assert.equal(held.count(), 1)
+    assert.equal(workReads, before)
+  } finally {
+    held.release()
+  }
+  assert.deepEqual(decisions, [])
+  assert.deepEqual(fullInboxReads, [])
+})
 
 test(
   'the assistant work dock reads all confirmed tasks, retries a missing page and follows the selected conversation',
