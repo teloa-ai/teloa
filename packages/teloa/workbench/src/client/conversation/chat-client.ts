@@ -472,6 +472,8 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
     void refreshWork().catch(fail)
   }
   const snapshot = (value: WorkbenchSubscription) => {
+    // Directory changes before the new subscription cursor will not be replayed.
+    refreshDirectory((n) => n + 1)
     setTurnOutcomeRevision((n) => n + 1)
     setFileRevision((n) => n + 1)
     setTeamRevision((n) => n + 1)
@@ -602,6 +604,7 @@ export function useWorkbenchChat(owner: Owner, sessionLost: () => void, home: bo
       },
       refresh: () => {
         if (mounted) {
+          refreshDirectory((n) => n + 1)
           setTurnOutcomeRevision((n) => n + 1)
           refreshPlace()
           setToolRevision(({ history, latest }) => ({ history: history + 1, latest: latest + 1 }))

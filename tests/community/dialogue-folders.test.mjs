@@ -169,6 +169,57 @@ test(
 )
 
 test(
+  'the first stream snapshot reconciles a directory opened before the owner changed it elsewhere',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await employeeDialogueFixture(t)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
+    page.setDefaultTimeout(13000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+
+    // Delay subscription registration without occupying an HTTP connection.
+    await page.addInitScript(() => {
+      const realFetch = globalThis.fetch.bind(globalThis)
+      const gate = Promise.withResolvers()
+      globalThis.openTestSubscription = gate.resolve
+      globalThis.fetch = async (...args) => {
+        if (args[0] === '/workbench/subscriptions' && args[1]?.method === 'POST') await gate.promise
+        return realFetch(...args)
+      }
+    })
+    const panel = page.locator('[data-teloa-pane="directory"]')
+    await page.goto(f.base + '/#conversations', { waitUntil: 'domcontentloaded' })
+    await panel.getByRole('button', { name: '找回侧聊', exact: true }).waitFor()
+    await panel.getByRole('region', { name: '未分组', exact: true }).waitFor()
+    const saved = await f.json('GET', folders)
+    const created = await f.json('POST', change, {
+      requestId: randomUUID(),
+      expectedRevision: saved.revision,
+      change: { kind: 'create', name: '另一台设备的新分组' },
+    })
+    assert.equal(created.revision, saved.revision + 1)
+    const newFolder = panel.getByRole('region', { name: '另一台设备的新分组', exact: true })
+    assert.equal(await newFolder.count(), 0)
+    const stream = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/workbench/events',
+    )
+    await page.evaluate(() => globalThis.openTestSubscription())
+    assert.equal((await stream).status(), 200)
+    await newFolder.waitFor()
+  },
+)
+
+test(
   'two Firefox sessions file, search and restore chats and groups through the same platform folders',
   { timeout: 110000 },
   async (t) => {
@@ -185,8 +236,8 @@ test(
     await f.ctx.lifecycle.flush()
     const browser = await firefox.launch()
     t.after(() => browser.close())
-    const releasePrimary = Promise.withResolvers()
-    t.after(() => releasePrimary.resolve())
+    const primary = f.holdSuccessfulResponses('POST', '/conversations/assistant')
+    t.after(primary.release)
     async function login(width, hash) {
       const context = await browser.newContext({
         viewport: { width, height: 860 },
@@ -202,17 +253,12 @@ test(
       )
       const page = await context.newPage()
       page.setDefaultTimeout(13000)
-      if (hash === '#conversations') {
-        await page.route('**/conversations/assistant', async (route) => {
-          await releasePrimary.promise
-          await route.continue()
-        })
-      }
-      await page.goto(f.base + '/' + hash)
+      await page.goto(f.base + '/' + hash, { waitUntil: 'domcontentloaded' })
       return page
     }
     const desktop = await login(1366, '#conversations'),
       phone = await login(390, '#groups')
+    await phone.getByRole('button', { name: '协调群', exact: true }).waitFor()
     const panel = desktop.locator('[data-teloa-pane="directory"]'),
       dialog = desktop.getByRole('dialog')
     const create = async () => {
@@ -223,7 +269,8 @@ test(
     const newFolder = panel.getByRole('button', { name: '新建分组', exact: true })
     await newFolder.waitFor()
     const pressedMenu = await newFolder.elementHandle()
-    releasePrimary.resolve()
+    assert.equal(await primary.received, 200)
+    primary.release()
     await panel.getByRole('button', { name: '找回侧聊', exact: true }).waitFor()
     assert.ok(
       await pressedMenu.evaluate((button) => button.isConnected),
@@ -234,29 +281,15 @@ test(
     await desktop.keyboard.press('Escape')
     await create()
     assert.equal(await dialog.getByRole('textbox').inputValue(), '本周工作')
-    let lost = false
     const requests = []
-    const releaseDesktopFolders = Promise.withResolvers()
-    t.after(() => releaseDesktopFolders.resolve())
-    await desktop.route(f.base + folders, async (route) => {
-      await releaseDesktopFolders.promise
-      await route.continue()
+    desktop.on('request', (request) => {
+      if (request.url() !== f.base + change || request.method() !== 'POST') return
+      const input = request.postDataJSON()
+      if (input.change.kind === 'create') requests.push(input.requestId)
     })
-    await desktop.route(f.base + change, async (route) => {
-      const input = route.request().postDataJSON()
-      if (input.change.kind === 'create') {
-        requests.push(input.requestId)
-        if (!lost) {
-          lost = true
-          const committed = await route.fetch()
-          assert.ok(committed.ok())
-          await committed.dispose()
-          return route.abort('connectionreset')
-        }
-      }
-      return route.continue()
-    })
+    const lost = f.dropNextResponse('POST', change)
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    assert.equal(await lost, 200)
     await dialog.getByRole('alert').waitFor()
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
@@ -265,11 +298,26 @@ test(
     const folder = panel.getByRole('region', { name: '本周工作', exact: true })
     const phoneFolder = phone.getByRole('region', { name: '本周工作', exact: true })
     await phoneFolder.waitFor()
+    const saved = await f.json('GET', folders)
+    assert.equal(saved.folders.length, 1)
+    const fromPhone = async (expectedRevision, edit) => {
+      const response = await phone.request.post(f.base + change, {
+        data: { requestId: randomUUID(), expectedRevision, change: edit },
+      })
+      assert.equal(response.status(), 200)
+      return response.json()
+    }
+    await folder.waitFor()
+    const removed = await fromPhone(saved.revision, {
+      kind: 'remove',
+      folderId: saved.folders[0].id,
+    })
+    await folder.waitFor({ state: 'hidden' })
     const row = panel.locator('[data-session-id="' + chat.id + '"]')
     await row.getByRole('button', { name: '管理「核对排班安排」', exact: true }).click()
     const rowMenu = row.getByRole('dialog', { name: '管理「核对排班安排」', exact: true })
     const openMenu = await rowMenu.elementHandle()
-    releaseDesktopFolders.resolve()
+    await fromPhone(removed.revision, { kind: 'create', name: '本周工作' })
     await folder.waitFor()
     assert.ok(
       await openMenu.evaluate((menu) => menu.isConnected),
