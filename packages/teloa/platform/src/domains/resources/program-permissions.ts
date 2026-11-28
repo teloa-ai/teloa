@@ -183,6 +183,9 @@ export function mountProgramPermissionRoutes(
       const subject = await options.subject(c, owner, params.team!, params.id!, false)
       const saved = await previous(c, owner, params.request!)
       return {
+        teamId: subject.teamId,
+        resourceId: subject.resourceId,
+        requestId: params.request!,
         receipt:
           saved?.team === subject.teamId && saved.resource === subject.resourceId
             ? receipt(saved)

@@ -203,6 +203,8 @@ export { applicationReady } from './teams/workbench.ts'
 export {
   applicationProgramPermissionRequest,
   environmentProgramPermissionRequest,
+  programPermissionReply,
+  programPermissionLookupReply,
   type ApplicationProgramPermissionDetail,
   type EnvironmentProgramPermission,
   type EnvironmentProgramPermissionRequest,

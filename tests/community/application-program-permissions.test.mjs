@@ -133,7 +133,24 @@ test(
     await narrow.getByRole('button', { name: '确认程序许可' }).click()
     await narrow.getByText('当前程序需要运行许可。', { exact: true }).waitFor()
     await pages[0].reload({ waitUntil: 'domcontentloaded' })
-    await desktop.getByRole('button', { name: '核对原程序许可请求' }).click()
+    const lookup = app.permissions + '/' + granted.requestId
+    const check = desktop.getByRole('button', { name: '核对原程序许可请求' })
+    const proof = await f.json('GET', lookup)
+    assert.equal(proof.requestId, granted.requestId)
+    assert.equal(proof.teamId, first.id)
+    assert.equal(proof.resourceId, app.resource.id)
+    for (const invalid of [{}, { ...proof, resourceId: mcp.resource.id, receipt: null }]) {
+      await pages[0].route(f.base + lookup, (route) => route.fulfill({ json: invalid }), {
+        times: 1,
+      })
+      const read = pages[0].waitForResponse(f.base + lookup)
+      await check.click()
+      await read
+      await desktop.getByText('内容已发生变化，请刷新后重试。', { exact: true }).waitFor()
+      assert.equal(await desktop.getByRole('button', { name: '重试', exact: true }).count(), 0)
+      await check.waitFor()
+    }
+    await check.click()
     await desktop
       .getByRole('status')
       .filter({ hasText: /当前程序已获运行许可。.*1/ })

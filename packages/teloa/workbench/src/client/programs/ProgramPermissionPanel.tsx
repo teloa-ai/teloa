@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 import {
   environmentProgramPermissionRequest,
   applicationProgramPermissionRequest,
+  programPermissionReply,
+  programPermissionLookupReply,
   type EnvironmentProgramPermission,
   type EnvironmentProgramPermissionRequest,
 } from '@teloa/protocol'
@@ -20,11 +22,6 @@ type ProgramPermissionTarget = {
   file: { state: 'verified' | 'damaged' | 'required' }
   permission: EnvironmentProgramPermission | null
 }
-type Reply = {
-  receipt: EnvironmentProgramPermission | null
-  current: EnvironmentProgramPermission | null
-}
-
 function matches(
   receipt: EnvironmentProgramPermission,
   command: EnvironmentProgramPermissionRequest,
@@ -116,17 +113,31 @@ export function ProgramPermissionPanel({
     setMissing('')
     setReviewed(undefined)
     try {
-      const result =
-        mode === 'check'
-          ? await teamRequest<Reply>(path + '/' + command.requestId)
-          : await teamRequest<Reply>(path, 'POST', command)
-      if (mode === 'check' && !result.receipt) {
+      let saved: EnvironmentProgramPermission | null
+      if (mode === 'check') {
+        const result = programPermissionLookupReply.safeParse(
+          await teamRequest(path + '/' + command.requestId),
+        )
+        if (
+          !result.success ||
+          result.data.teamId !== item.team.id ||
+          result.data.resourceId !== item.id ||
+          result.data.requestId !== command.requestId
+        )
+          throw Error(t('error.conflict'))
+        saved = result.data.receipt
+      } else {
+        const result = programPermissionReply.safeParse(await teamRequest(path, 'POST', command))
+        if (!result.success) throw Error(t('error.conflict'))
+        saved = result.data.receipt
+      }
+      if (mode === 'check' && saved === null) {
         setMissing(command.requestId)
         setError(t('program.noReceipt'))
         return
       }
-      if (!result.receipt || !matches(result.receipt, command)) throw Error(t('error.conflict'))
-      setReviewed(result.receipt)
+      if (!saved || !matches(saved, command)) throw Error(t('error.conflict'))
+      setReviewed(saved)
       remember(null)
       select(undefined)
       reload()

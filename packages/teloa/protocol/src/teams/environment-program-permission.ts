@@ -13,12 +13,21 @@ export const environmentProgramPermissionRequest = z.strictObject({
 export type EnvironmentProgramPermissionRequest = z.infer<
   typeof environmentProgramPermissionRequest
 >
-export type EnvironmentProgramPermission = Omit<
-  EnvironmentProgramPermissionRequest,
-  'previousRevision'
-> & {
-  revision: number
-}
+const savedProgramPermission = environmentProgramPermissionRequest
+  .omit({ previousRevision: true })
+  .extend({
+    revision: z.int().positive(),
+  })
+export type EnvironmentProgramPermission = z.infer<typeof savedProgramPermission>
+export const programPermissionReply = z.object({
+  receipt: savedProgramPermission.nullable(),
+  current: savedProgramPermission.nullable(),
+})
+export const programPermissionLookupReply = programPermissionReply.extend({
+  requestId: z.uuid(),
+  resourceId: z.uuid(),
+  teamId: z.uuid(),
+})
 
 export const applicationProgramPermissionRequest = environmentProgramPermissionRequest.extend({
   level: z.enum(['none', 'run']),
