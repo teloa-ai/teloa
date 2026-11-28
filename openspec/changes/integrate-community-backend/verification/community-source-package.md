@@ -6,6 +6,10 @@
 
 归档的 SHA-256 是 `28f2ab793d2a4503374db9a7956fb9acb1855b645d3532e70bc7bb285c97c4c7`。包内清单指向签署提交 `3071bcd20ce430d421279ab447aa976f9c214c4b`，列出九个组件。逐字节核对了资料阅读器的版次检查、员工改稿卡、平台改稿查询和身份服务四个源文件。解压后执行 `pnpm install --offline --frozen-lockfile` 成功。
 
+从解压归档构建平台、Node 和 Worker 镜像，再运行 `node tests/community/run-suite.mjs --installers --release-dir <解压目录>`。本机 pnpm 与 Compose 两项正式安装用例 2/2 通过，用时 2 分 27 秒。两种安装的组件、Worker 程序和数据库版本比较通过。PostgreSQL 为 16.15，业务库修订 134，Node 日志库修订 4，Temporal Server 为 1.32.2。[安装用例](../../../../tests/community/run-suite.mjs)
+
+同一归档在隔离网络、空目录缓存和零个团队的条件下，打开随发行附带的安全运营示例并添加正式团队。示例显示 3 条记录，看板三项分别为 1、1、0；正式团队有 0 条记录和 0 项绑定，浏览器外部请求计数为 0。[断网开箱用例](../../../../tests/community/example/release.mjs) · [同一检出的常规回归](community-suite-and-workbench-receipts.md#2026-11-28-验收版本交接)
+
 ## `f6343ecd` 的离线构建
 
 11 月 27 日，在独立检出中构建签署提交 `f6343ecd01bfecaf950fac083c28624c370faeff`。以 `0a13f393` 为基线运行 `pnpm check:quality`，选中的 3,132 个文件通过检查。由该提交生成的 0.1.0 归档 SHA-256 为 `12a9d08949bb63e774afdcf019e4ad1aba73628ac50ba957957e13670194d502`，清单中的提交号与检出一致。
