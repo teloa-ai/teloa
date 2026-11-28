@@ -66,7 +66,20 @@ export function useDialogueMaterialEdits(
     }
     return grouped
   }, [conversation, employee, messages, read.pages])
+  const byExecution = useMemo(() => {
+    const indexed = new Map<string, Map<number, DialogueMaterialEditCard>>()
+    for (const cards of byMessage?.values() ?? []) {
+      for (const card of cards) {
+        if (!card.toolPosition) continue
+        const calls = indexed.get(card.executionId) ?? new Map<number, DialogueMaterialEditCard>()
+        calls.set(card.toolPosition, card)
+        indexed.set(card.executionId, calls)
+      }
+    }
+    return indexed
+  }, [byMessage])
   return {
+    byExecution,
     byMessage,
     current: read.current,
     failed: read.failed || !byMessage,

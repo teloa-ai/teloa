@@ -60,6 +60,7 @@ import {
   platformProtocolHeader,
   toolActivityProtocolVersion,
   privateCapabilitiesProtocolVersion,
+  savedMaterialProtocolVersion,
   localMcpCatalogProtocolVersion,
   taskSkillDirectoryCapability,
   stopTeamWorkCapability,
@@ -970,6 +971,7 @@ export class NodeGateway {
       modelAttempts: this.modelAttempts.has(socket),
       executionTeam: this.executionTeams.has(socket),
       toolActivity: (this.protocolVersions.get(socket) ?? 0) >= toolActivityProtocolVersion,
+      savedMaterial: (this.protocolVersions.get(socket) ?? 0) >= savedMaterialProtocolVersion,
       privateCapabilities:
         (this.protocolVersions.get(socket) ?? 0) >= privateCapabilitiesProtocolVersion,
       replyWorkingFiles: this.replyWorkingFiles.has(socket),

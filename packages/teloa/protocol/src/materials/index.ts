@@ -222,6 +222,7 @@ export const fixedMaterialRef = z.strictObject({
 export type FixedMaterialRef = z.infer<typeof fixedMaterialRef>
 
 export const dialogueMaterialEditCard = fixedMaterialRef.extend({
+  toolPosition: z.int().positive().nullable().optional(),
   conversationId: z.uuid(),
   messageId: z.uuid(),
   executionId: z.uuid(),

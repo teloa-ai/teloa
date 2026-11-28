@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
-import { capabilityToolName, type CapabilityObservation, type ToolActivity } from '@teloa/protocol'
+import { capabilityToolName, type ToolActivity } from '@teloa/protocol'
 
 // Categories displayed by the fixed DSH chat process header. Engine names are interpreted here.
 function category(name: string): ToolActivity['category'] {
@@ -25,6 +25,8 @@ function category(name: string): ToolActivity['category'] {
   return 'tools'
 }
 
+export type ToolObservation = Pick<ToolActivity, 'capabilities' | 'savedMaterial'>
+
 interface Observed {
   call: ToolActivity
   seq: SessionEvent['seq']
@@ -47,7 +49,7 @@ function outcome(
 /** Project live events of one engine turn without copying user arguments, filenames, output or diagnostics. */
 export function projectToolActivity(
   publish: (call: ToolActivity) => void,
-  takeObservation?: (call: string) => CapabilityObservation | undefined,
+  takeObservation?: (call: string) => ToolObservation | undefined,
 ) {
   const calls = new Map<string, Observed>()
   let position = 0
@@ -81,11 +83,18 @@ export function projectToolActivity(
     if (entry.call.state === next) return
     const call = { ...entry.call, state: next }
     const observation =
-      call.parent === undefined && call.name === capabilityToolName
+      call.parent === undefined &&
+      (call.name === capabilityToolName || call.name === 'teloa_material_revise')
         ? takeObservation?.(entry.root)
         : undefined
-    if (next === 'succeeded' && observation) call.capabilities = observation
-    else delete call.capabilities
+    delete call.capabilities
+    delete call.savedMaterial
+    if (next === 'succeeded' && observation) {
+      if (call.name === capabilityToolName && observation.capabilities)
+        call.capabilities = observation.capabilities
+      if (call.name === 'teloa_material_revise' && observation.savedMaterial)
+        call.savedMaterial = observation.savedMaterial
+    }
     entry.call = call
     publish(entry.call)
   }
@@ -144,7 +153,7 @@ export function projectToolActivity(
 export function observeToolActivity(
   ctx: Context,
   emit: (session: string, call: ToolActivity) => void,
-  takeObservation?: (session: string, call: string) => CapabilityObservation | undefined,
+  takeObservation?: (session: string, call: string) => ToolObservation | undefined,
 ) {
   let root: Agent | undefined
   ctx.on('agent/created', ({ agent }) => {

@@ -1,4 +1,5 @@
 import { connectScopedTool, scopedToolCaller } from './scoped-tool-bridge.ts'
+import type { FixedMaterialRef } from '@teloa/protocol'
 import type { ChildProcess } from 'node:child_process'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, type ParameterSchemaSpec } from '@deepseek-ai/dsh-tools'
@@ -74,7 +75,11 @@ export function connectMaterialTools(child: ChildProcess, access: Available) {
   )
 }
 
-export function registerMaterialTools(ctx: Context, canEdit: boolean) {
+export function registerMaterialTools(
+  ctx: Context,
+  canEdit: boolean,
+  observed?: (session: string, call: string, value: FixedMaterialRef) => void,
+) {
   const request = scopedToolCaller(ctx, prefix, 'Material unavailable', (value) => {
     const parsed = materialToolResult.safeParse(value)
     if (parsed.success) return JSON.stringify(parsed.data)
@@ -87,8 +92,28 @@ export function registerMaterialTools(ctx: Context, canEdit: boolean) {
         description: declaration.description,
         parameters: declaration.parameters,
         output: { schema: { type: 'string' }, render: (_args, v) => [{ type: 'text', text: v }] },
-        execute: (args, execution) =>
-          request(materialToolCall.parse({ ...args, kind: declaration.kind }), execution.signal),
+        execute: async (args, execution) => {
+          const result = await request(
+            materialToolCall.parse({ ...args, kind: declaration.kind }),
+            execution.signal,
+          )
+          const agent = execution.agent
+          if (
+            observed &&
+            declaration.kind === 'revise' &&
+            agent &&
+            !agent.session.header.parentSession &&
+            !execution.parent &&
+            execution.callId
+          ) {
+            const saved = materialToolResult.parse(JSON.parse(result))
+            if (saved.kind === 'saved') {
+              const { documentId, version, digest } = saved
+              observed(String(agent.id), execution.callId, { documentId, version, digest })
+            }
+          }
+          return result
+        },
       }),
     )
   }

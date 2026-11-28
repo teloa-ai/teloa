@@ -20,6 +20,8 @@ import {
   canReportChatTools,
   toolActivityProtocolVersion,
   privateCapabilitiesProtocolVersion,
+  savedMaterialProtocolVersion,
+  canReportSavedMaterial,
   canReportPrivateCapabilities,
   canReportExecutionTeam,
   stopTeamWorkCapability,
@@ -565,7 +567,8 @@ export class TeloaNode {
         frame.type === 'event' &&
         frame.data.kind === 'toolActivity' &&
         (version < toolActivityProtocolVersion ||
-          (frame.data.call.capabilities && version < privateCapabilitiesProtocolVersion))
+          (frame.data.call.capabilities && version < privateCapabilitiesProtocolVersion) ||
+          (frame.data.call.savedMaterial && version < savedMaterialProtocolVersion))
       )
         this.deferredToolRuns.add(frame.executionId)
       if (this.deferredToolRuns.has(frame.executionId)) return
@@ -836,6 +839,13 @@ export class TeloaNode {
           !canReportChatTools(frame))
       )
         throw new ControlError('tool_activity_not_negotiated')
+      if (
+        frame.reportSavedMaterial &&
+        (!this.active ||
+          (this.protocolVersions.get(this.active) ?? 0) < savedMaterialProtocolVersion ||
+          !canReportSavedMaterial(frame))
+      )
+        throw new ControlError('saved_material_not_negotiated')
       if (
         frame.reportCapabilityObservation &&
         (!this.active ||
@@ -1324,10 +1334,14 @@ export class TeloaNode {
           ? {
               onToolActivity: (call: ToolActivity) => {
                 if (controller.signal.aborted) return
-                const { capabilities, ...metadata } = call
+                const { capabilities, savedMaterial, ...metadata } = call
                 this.record(id, {
                   kind: 'toolActivity',
-                  call: command.reportCapabilityObservation && capabilities ? call : metadata,
+                  call: {
+                    ...metadata,
+                    ...(command.reportCapabilityObservation && capabilities && { capabilities }),
+                    ...(command.reportSavedMaterial && savedMaterial && { savedMaterial }),
+                  },
                 })
               },
             }

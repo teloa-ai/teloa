@@ -478,7 +478,16 @@ test(
       '/material-edits/' +
       saved.documentId +
       '/versions/2'
+    const activityPath = originalTurn + '/tool-activity?from=1&through=' + response.reply.cursor
+    const activity = (await f.json('GET', activityPath)).items
+    const editedCall = activity.find(
+      (row) =>
+        row.executionId === response.r.executionId && row.call.name === 'teloa_material_revise',
+    )
+    assert.equal(editedCall.call.state, 'succeeded')
+    assert.equal(editedCall.call.id, 2)
     const card = {
+      toolPosition: editedCall.call.id,
       conversationId: opened.id,
       messageId: response.reply.id,
       executionId: response.r.executionId,
@@ -506,78 +515,112 @@ test(
       [],
     )
 
-    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
-    await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
-    t.after(() => browser.close())
-    const context = await browser.newContext({
-      locale: 'zh-CN',
-      viewport: { width: 390, height: 844 },
-    })
-    assert.ok(
-      (
-        await context.request.post(f.base + '/api/session/login', {
-          data: { password: 'synthetic owner' },
+    await t.test(
+      'Firefox opens the saved edition from the original tool row and reply',
+      async (t) => {
+        f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+        await f.ctx.lifecycle.flush()
+        // This isolated deployment listens only on loopback. Use a direct browser connection.
+        const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
+        t.after(() => browser.close())
+        const context = await browser.newContext({
+          locale: 'zh-CN',
+          viewport: { width: 390, height: 844 },
         })
-      ).ok(),
+        assert.ok(
+          (
+            await context.request.post(f.base + '/api/session/login', {
+              data: { password: 'synthetic owner' },
+            })
+          ).ok(),
+        )
+        const page = await context.newPage()
+        page.setDefaultTimeout(12000)
+        page.setDefaultNavigationTimeout(30000)
+        const groupReceipt = page.waitForResponse(
+          (response) =>
+            response.ok() && new URL(response.url()).pathname === originalTurn + '/tool-activity',
+          { timeout: 45000 },
+        )
+        await page.goto(f.base + '/#conversation=' + opened.id, { waitUntil: 'commit' })
+        const received = await (await groupReceipt).json()
+        assert.ok(
+          received.items.some(
+            (item) =>
+              item.executionId === editedCall.executionId && item.call.id === editedCall.call.id,
+          ),
+        )
+        const group = page.locator(
+          '[data-chat-group-key="' + editedCall.executionId + ':' + editedCall.call.group + '"]',
+        )
+        const toggle = group.locator('button[aria-expanded]').first()
+        await toggle.click()
+        const inline = group.locator('[data-tool-material-edit="' + editedCall.call.id + '"]')
+        await inline.getByRole('button', { name: /Shared notes/ }).click()
+        await page.getByRole('dialog').getByText(saved.body, { exact: true }).waitFor()
+        await page.keyboard.press('Escape')
+        await toggle.click()
+        const savedCard = page.locator('[data-object-id="' + doc.documentId + '"]')
+        await page.route('**' + detail, async (route) => {
+          const original = await route.fetch()
+          const data = await original.json()
+          // The correct bytes and digest alone do not identify which employee turn saved this edition.
+          await route.fulfill({
+            response: original,
+            json: { ...data, card: { ...data.card, executionId: randomUUID() } },
+          })
+        })
+        await savedCard.getByRole('button').click()
+        const drawer = page.getByRole('dialog')
+        await drawer.getByRole('button', { name: '重试' }).waitFor()
+        assert.equal(await drawer.getByText(saved.body, { exact: true }).count(), 0)
+        await page.unroute('**' + detail)
+        await drawer.getByRole('button', { name: '重试' }).click()
+        await drawer.getByText(saved.body, { exact: true }).waitFor()
+        const link = drawer.getByRole('link', { name: '打开已保存的资料' })
+        const target = new URLSearchParams((await link.getAttribute('href')).split('?')[1])
+        assert.deepEqual(Object.fromEntries(target), {
+          team: staff.team.id,
+          employee: staff.employee.id,
+          id: doc.documentId,
+          version: '2',
+        })
+        await link.click()
+        await page.getByText(saved.body, { exact: true }).waitFor()
+        await f.json('PUT', root + '/employees/' + staff.employee.id, {
+          expectedRevision: 1,
+          access: 'none',
+        })
+        assert.deepEqual((await f.json('GET', collection)).items, [])
+        assert.equal((await f.api('GET', detail)).status, 404)
+        const reloaded = page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === originalTurn + '/material-edits' && r.status() === 200,
+        )
+        await page.goto(f.base + '/#conversation=' + opened.id, { waitUntil: 'commit' })
+        assert.deepEqual((await (await reloaded).json()).items, [])
+        await toggle.waitFor()
+        if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+        await group.locator('[data-tool-call="' + editedCall.call.id + '"]').waitFor()
+        assert.equal(await inline.count(), 0)
+        assert.equal(await savedCard.count(), 0)
+        await f.json('PUT', root + '/employees/' + staff.employee.id, {
+          expectedRevision: 2,
+          access: 'read',
+        })
+        assert.equal((await f.json('GET', detail)).card.version, 2)
+        const newer = await f.json('POST', root + '/versions', {
+          requestId: randomUUID(),
+          expectedVersion: 2,
+          format: 'text',
+          title: saved.title,
+          body: 'Later team revision by the owner',
+        })
+        assert.equal(newer.version, 3)
+        assert.deepEqual((await f.json('GET', collection)).items, [])
+        assert.equal((await f.api('GET', detail)).status, 404)
+      },
     )
-    const page = await context.newPage()
-    page.setDefaultTimeout(12000)
-    await page.goto(f.base + '/#conversation=' + opened.id)
-    const savedCard = page.locator('[data-object-id="' + doc.documentId + '"]')
-    await page.route('**' + detail, async (route) => {
-      const original = await route.fetch()
-      const data = await original.json()
-      // The correct bytes and digest alone do not identify which employee turn saved this edition.
-      await route.fulfill({
-        response: original,
-        json: { ...data, card: { ...data.card, executionId: randomUUID() } },
-      })
-    })
-    await savedCard.getByRole('button').click()
-    const drawer = page.getByRole('dialog')
-    await drawer.getByRole('button', { name: '重试' }).waitFor()
-    assert.equal(await drawer.getByText(saved.body, { exact: true }).count(), 0)
-    await page.unroute('**' + detail)
-    await drawer.getByRole('button', { name: '重试' }).click()
-    await drawer.getByText(saved.body, { exact: true }).waitFor()
-    const link = drawer.getByRole('link', { name: '打开已保存的资料' })
-    const target = new URLSearchParams((await link.getAttribute('href')).split('?')[1])
-    assert.deepEqual(Object.fromEntries(target), {
-      team: staff.team.id,
-      employee: staff.employee.id,
-      id: doc.documentId,
-      version: '2',
-    })
-    await link.click()
-    await page.getByText(saved.body, { exact: true }).waitFor()
-    await f.json('PUT', root + '/employees/' + staff.employee.id, {
-      expectedRevision: 1,
-      access: 'none',
-    })
-    assert.deepEqual((await f.json('GET', collection)).items, [])
-    assert.equal((await f.api('GET', detail)).status, 404)
-    const reloaded = page.waitForResponse(
-      (r) => new URL(r.url()).pathname === originalTurn + '/material-edits' && r.status() === 200,
-    )
-    await page.goto(f.base + '/#conversation=' + opened.id)
-    assert.deepEqual((await (await reloaded).json()).items, [])
-    assert.equal(await savedCard.count(), 0)
-    await f.json('PUT', root + '/employees/' + staff.employee.id, {
-      expectedRevision: 2,
-      access: 'read',
-    })
-    assert.equal((await f.json('GET', detail)).card.version, 2)
-    const newer = await f.json('POST', root + '/versions', {
-      requestId: randomUUID(),
-      expectedVersion: 2,
-      format: 'text',
-      title: saved.title,
-      body: 'Later team revision by the owner',
-    })
-    assert.equal(newer.version, 3)
-    assert.deepEqual((await f.json('GET', collection)).items, [])
-    assert.equal((await f.api('GET', detail)).status, 404)
     assert.equal(receipts.length, 2)
   },
 )

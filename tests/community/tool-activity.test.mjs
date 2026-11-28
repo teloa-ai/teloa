@@ -95,6 +95,22 @@ test('only negotiated chat calls become visible after a contiguous receipt and k
   const data = (call) => ({ kind: 'toolActivity', call })
   const apply = (event, binding = f.pairing.binding) => f.ctx.executions.record(binding, event)
   const old = await start()
+  await assert.rejects(
+    apply(
+      frame(
+        old.executionId,
+        1,
+        data({
+          ...write,
+          name: 'teloa_material_revise',
+          category: 'tools',
+          state: 'succeeded',
+          savedMaterial: { documentId: randomUUID(), version: 2, digest: '1'.repeat(64) },
+        }),
+      ),
+    ),
+    /saved_material_not_negotiated/,
+  )
   assert.equal((await peer.receive('command')).reportToolActivity, undefined)
   await assert.rejects(
     apply(frame(old.executionId, 1, data(write))),
@@ -235,4 +251,49 @@ test('a large private catalog is delivered once as an event file and its detail 
     [{ ...start, state: 'unconfirmed', hasCapabilityObservation: false }],
   )
   assert.equal((await f.api('GET', path)).status, 404)
+})
+
+test('only the matched successful native call carries its own saved edition', () => {
+  const rows = []
+  const first = { documentId: randomUUID(), version: 2, digest: 'a'.repeat(64) }
+  const second = { documentId: randomUUID(), version: 4, digest: 'b'.repeat(64) }
+  const saved = new Map([
+    ['native-first', first],
+    ['native-second', second],
+  ])
+  const project = projectToolActivity(
+    (row) => rows.push(toolActivity.parse(row)),
+    (call) => ({ savedMaterial: saved.get(call) }),
+  )
+  let seq = 0
+  const frame = (type, data) => project({ type, seq: ++seq, data })
+  const result = (callId, isError) =>
+    frame('tool/result', {
+      turn: 1,
+      step: 1,
+      message: { toolCallId: callId, source: { kind: 'tool', callId }, isError },
+    })
+  for (const callId of saved.keys())
+    frame('tool/call', { turn: 1, step: 1, callId, name: 'teloa_material_revise' })
+  result('native-second', false)
+  result('native-first', false)
+  assert.deepEqual(
+    rows.slice(-2).map((r) => [r.id, r.savedMaterial]),
+    [
+      [2, second],
+      [1, first],
+    ],
+  )
+  result('native-first', true)
+  assert.equal(rows.at(-1).state, 'unconfirmed')
+  assert.equal(rows.at(-1).savedMaterial, undefined)
+  const success = rows[2]
+  for (const override of [
+    { state: 'started' },
+    { name: 'read' },
+    { parent: 1 },
+    { savedMaterial: { ...second, body: 'private' } },
+  ]) {
+    assert.equal(toolActivity.safeParse({ ...success, ...override }).success, false)
+  }
 })

@@ -80,10 +80,12 @@ export const controlPath = '/node/control'
 export const controlLimit = 64 * 1024
 export const toolActivityProtocolVersion = 5
 export const privateCapabilitiesProtocolVersion = 7
-export const protocolVersion = manualContinuationProtocolVersion
+export const savedMaterialProtocolVersion = 12
+export const protocolVersion = savedMaterialProtocolVersion
 export const platformProtocolHeader = 'x-teloa-node-protocol'
 export const supportedProtocolVersions = [
   protocolVersion,
+  manualContinuationProtocolVersion,
   continuationProtocolVersion,
   employeeLocalMcpProtocolVersion,
   localMcpCatalogProtocolVersion,
@@ -164,6 +166,7 @@ const command = z.strictObject({
   reportExecutionTeam: z.literal(true).optional(),
   reportToolActivity: z.literal(true).optional(),
   reportCapabilityObservation: z.literal(true).optional(),
+  reportSavedMaterial: z.literal(true).optional(),
   place: executionPlace.optional(),
   binding: bindingSchema,
   action: z.discriminatedUnion('kind', [
@@ -213,6 +216,15 @@ const command = z.strictObject({
   ]),
 })
 export type ExecutionCommand = z.infer<typeof command>
+
+export function canReportSavedMaterial(command: ExecutionCommand) {
+  return (
+    !!command.reportToolActivity &&
+    !command.questionOnly &&
+    command.binding.teamId !== null &&
+    command.action.kind === 'employeeDialogue'
+  )
+}
 
 export function canReportPrivateCapabilities(command: ExecutionCommand) {
   return (

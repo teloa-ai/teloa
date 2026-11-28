@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { fixedMaterialRef } from '../materials/index.ts'
 import { capabilityObservation, capabilityToolName } from './capability-observation.ts'
 
 /** Ordinals belong to one execution. Native session IDs, inputs and tool output stay on the Node. */
@@ -39,10 +40,20 @@ function isCapabilityQuery(call: z.infer<typeof metadata>) {
 export const toolActivity = metadata
   .safeExtend({
     capabilities: capabilityObservation.optional(),
+    savedMaterial: fixedMaterialRef.optional(),
   })
   .refine(
     (call) => !call.capabilities || (isCapabilityQuery(call) && call.state === 'succeeded'),
     'invalid_capability_observation',
+  )
+  .refine(
+    (call) =>
+      !call.savedMaterial ||
+      (call.name === 'teloa_material_revise' &&
+        call.category === 'tools' &&
+        call.state === 'succeeded' &&
+        call.parent === undefined),
+    'invalid_saved_material',
   )
 export type ToolActivity = z.infer<typeof toolActivity>
 

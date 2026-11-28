@@ -6,10 +6,10 @@ import { registerEmployeeCli } from './employee-cli-tools.ts'
 import { registerMaterialTools } from './material-tools.ts'
 import { registerSkillTool } from './skill-tool.ts'
 import { registerPrivateCapabilities } from './capability-tool.ts'
-import { capabilityToolName, type CapabilityObservation } from '@teloa/protocol'
+import { capabilityToolName } from '@teloa/protocol'
 import { observeModelAttempts } from './model-attempts.ts'
 import { observeExecutionTeam } from './execution-team.ts'
-import { observeToolActivity } from './tool-activity.ts'
+import { observeToolActivity, type ToolObservation } from './tool-activity.ts'
 import { observeOriginalInput } from './continuation-history.ts'
 import { helperTool } from './execution-helpers.ts'
 import { createWriteStream } from 'node:fs'
@@ -42,7 +42,7 @@ export function apply(
     sharedReadPaths?: string[]
   },
 ) {
-  const observations = new Map<string, { session: string; value: CapabilityObservation }>()
+  const observations = new Map<string, { session: string; value: ToolObservation }>()
   if (config.questionOnly) {
     if (
       config.recordEntry ||
@@ -95,13 +95,22 @@ export function apply(
     if (config.employeeScripts) registerEmployeeScripts(ctx)
     if (config.employeeCli) registerEmployeeCli(ctx)
     if (config.employeeLocalMcp) registerEmployeeLocalMcp(ctx)
-    if (config.materialTools) registerMaterialTools(ctx, config.materialTools.canEdit)
+    if (config.materialTools)
+      registerMaterialTools(
+        ctx,
+        config.materialTools.canEdit,
+        config.reportToolActivity
+          ? (session, call, savedMaterial) =>
+              observations.set(call, { session, value: { savedMaterial } })
+          : undefined,
+      )
     if (config.readSkills) registerSkillTool(ctx)
     if (config.inspectPrivateCapabilities)
       registerPrivateCapabilities(
         ctx,
         config.reportToolActivity
-          ? (session, call, value) => observations.set(call, { session, value })
+          ? (session, call, capabilities) =>
+              observations.set(call, { session, value: { capabilities } })
           : undefined,
       )
   }

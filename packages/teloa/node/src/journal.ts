@@ -11,6 +11,7 @@ import { DatabaseSync } from 'node:sqlite'
 import {
   ControlError,
   privateCapabilitiesProtocolVersion,
+  savedMaterialProtocolVersion,
   toolActivityProtocolVersion,
   encodeControl,
   nativeInputCheckpoint,
@@ -274,13 +275,21 @@ export class NodeJournal {
       .map((row) => JSON.parse(String(row.payload)) as PersistentEvent)
   }
   pendingToolRuns(binding: Binding, version: number) {
-    if (version >= privateCapabilitiesProtocolVersion) return new Set<string>()
+    if (version >= savedMaterialProtocolVersion) return new Set<string>()
     const rows = this.db
       .prepare(
         `SELECT DISTINCT execution_id FROM events WHERE scope=? AND json_extract(payload,'$.data.kind')='toolActivity'
-         AND (? < ? OR json_type(payload,'$.data.call.capabilities') IS NOT NULL)`,
+         AND (? < ? OR (? < ? AND json_type(payload,'$.data.call.capabilities') IS NOT NULL) OR (? < ? AND json_type(payload,'$.data.call.savedMaterial') IS NOT NULL))`,
       )
-      .all(nodeScope(binding), version, toolActivityProtocolVersion)
+      .all(
+        nodeScope(binding),
+        version,
+        toolActivityProtocolVersion,
+        version,
+        privateCapabilitiesProtocolVersion,
+        version,
+        savedMaterialProtocolVersion,
+      )
     return new Set(rows.map((row) => String(row.execution_id)))
   }
   acknowledge(binding: Binding, executionId: string, through: number) {

@@ -1197,6 +1197,9 @@ const migrations = [
     project_id uuid NOT NULL REFERENCES projects, employee_id uuid NOT NULL REFERENCES team_employees,
     PRIMARY KEY(project_id,employee_id)
   );`,
+  `ALTER TABLE conversation_tool_calls ADD COLUMN saved_material jsonb,
+    ADD CHECK (saved_material IS NULL OR (tool_name='teloa_material_revise' AND category='tools'
+      AND parent_position IS NULL AND state='succeeded' AND jsonb_typeof(saved_material)='object'));`,
 ]
 
 export const businessSchemaVersion = migrations.length

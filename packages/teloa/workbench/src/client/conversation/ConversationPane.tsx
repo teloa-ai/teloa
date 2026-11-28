@@ -463,6 +463,9 @@ export function ConversationPane({
                                     conversation={chat.id!}
                                     message={item.id}
                                     execution={item.executionId!}
+                                    materialEdits={materialEdits.byExecution.get(item.executionId!)}
+                                    materialEditsCurrent={materialEdits.current}
+                                    revision={chat.workRevision}
                                     current={toolRange.current}
                                     active={
                                       index === groups.length - 1 &&

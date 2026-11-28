@@ -11,7 +11,11 @@ import { HttpError } from '../http/index.ts'
 // A team edition records the employee and turn on the same write that saved its content.
 const readableEdits = `
   SELECT c.id AS "conversationId", m.id AS "messageId", x.id AS "executionId",
-         p.id AS "employeeId", t.id AS "teamId", v.document_id AS "documentId", v.version, v.title, v.digest
+         p.id AS "employeeId", t.id AS "teamId", v.document_id AS "documentId", v.version, v.title, v.digest,
+         (SELECT min(tc.position) FROM conversation_tool_calls tc
+           WHERE tc.execution_id=x.id AND tc.state='succeeded' AND tc.saved_material=
+             jsonb_build_object('documentId',v.document_id,'version',v.version,'digest',v.digest)
+           HAVING count(*)=1) AS "toolPosition"
   FROM conversations c
   JOIN employee_dialogues d ON d.conversation_id=c.id
   JOIN team_employees p ON p.id=d.employee_id AND p.status='active'

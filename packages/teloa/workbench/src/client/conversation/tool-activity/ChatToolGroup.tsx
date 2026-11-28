@@ -1,6 +1,7 @@
+import { EmployeeMaterialEditCard } from '../../library/DialogueMaterialEdits.tsx'
 import { Fragment, useId, useRef, useState } from 'react'
 import clsx from 'clsx'
-import type { ConversationToolCall, ToolActivity } from '@teloa/protocol'
+import type { ConversationToolCall, DialogueMaterialEditCard, ToolActivity } from '@teloa/protocol'
 import { CapabilityReceiptCard, RecordedCapabilityOutput } from './CapabilityReceiptCard.tsx'
 import { useI18n } from '../../i18n/provider.tsx'
 import { StateDot } from '../primitives/StateDot.tsx'
@@ -64,6 +65,9 @@ const dots = {
 
 export function ChatToolGroup({
   calls,
+  materialEdits,
+  materialEditsCurrent,
+  revision,
   active,
   current,
   execution,
@@ -71,6 +75,9 @@ export function ChatToolGroup({
   conversation,
 }: {
   calls: readonly ConversationToolCall['call'][]
+  materialEdits: ReadonlyMap<number, DialogueMaterialEditCard> | undefined
+  materialEditsCurrent: boolean
+  revision: number
   active: boolean
   current: boolean
   execution: string
@@ -156,6 +163,12 @@ export function ChatToolGroup({
         <div ref={contentRef} className={css.content} data-step-process-content>
           {calls.map((call) => {
             const state = call.state === 'started' && !active ? 'unconfirmed' : call.state
+            const saved =
+              state === 'succeeded' &&
+              call.name === 'teloa_material_revise' &&
+              call.parent === undefined
+                ? materialEdits?.get(call.id)
+                : undefined
             const hasObservation = call.hasCapabilityObservation === true
             const showing = hasObservation && open && inspectedCall === call.id
             const outputId = `${bodyId}-output-${call.id}`
@@ -183,6 +196,15 @@ export function ChatToolGroup({
                     </button>
                   )}
                 </div>
+                {open && saved && current && materialEditsCurrent && (
+                  <div data-tool-material-edit={call.id}>
+                    <EmployeeMaterialEditCard
+                      card={saved}
+                      current={current && materialEditsCurrent}
+                      revision={revision}
+                    />
+                  </div>
+                )}
                 {showing && (
                   <RecordedCapabilityOutput
                     id={outputId}

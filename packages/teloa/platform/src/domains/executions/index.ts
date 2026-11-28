@@ -10,6 +10,8 @@ import {
   canReportPrivateCapabilities,
   protocolVersion,
   privateCapabilitiesProtocolVersion,
+  savedMaterialProtocolVersion,
+  canReportSavedMaterial,
   toolActivityProtocolVersion,
   isCanonicalWorkingFile,
   canReportExecutionTeam,
@@ -56,6 +58,7 @@ type ConversationPolicy = {
 interface PeerCapabilities {
   continuation: boolean
   toolActivity: boolean
+  savedMaterial: boolean
   privateCapabilities: boolean
   executionTeam: boolean
   replyWorkingFiles: boolean
@@ -522,6 +525,8 @@ export class Executions {
           row.payload.reportExecutionTeam = true
         if (peer.toolActivity && canReportChatTools(row.payload))
           row.payload.reportToolActivity = true
+        if (peer.savedMaterial && canReportSavedMaterial(row.payload))
+          row.payload.reportSavedMaterial = true
         if (peer.privateCapabilities && canReportPrivateCapabilities(row.payload))
           row.payload.reportCapabilityObservation = true
         await client.query(
@@ -535,6 +540,7 @@ export class Executions {
         row.receipt !== 'rejected' &&
         (!row.payload.reportExecutionTeam || peer.executionTeam) &&
         (!row.payload.reportToolActivity || peer.toolActivity) &&
+        (!row.payload.reportSavedMaterial || peer.savedMaterial) &&
         (!row.payload.reportCapabilityObservation || peer.privateCapabilities)
       )
         return row.payload
@@ -672,6 +678,8 @@ export class Executions {
     version: number = protocolVersion,
   ) {
     const checkToolReceipt = (data: Extract<PersistentEvent['data'], { kind: 'toolActivity' }>) => {
+      if (data.call.savedMaterial && (version < savedMaterialProtocolVersion || !b.teamId))
+        throw new ControlError('saved_material_not_negotiated')
       if (version < toolActivityProtocolVersion)
         throw new ControlError('tool_activity_not_negotiated')
       if (
@@ -705,9 +713,11 @@ export class Executions {
             `SELECT 1 FROM execution_commands WHERE execution_id=$1 AND first_dispatch IS NOT NULL AND payload @> $2::jsonb`,
             [
               run.id,
-              data.call.capabilities
-                ? { reportToolActivity: true, reportCapabilityObservation: true }
-                : { reportToolActivity: true },
+              {
+                reportToolActivity: true,
+                ...(data.call.capabilities && { reportCapabilityObservation: true }),
+                ...(data.call.savedMaterial && { reportSavedMaterial: true }),
+              },
             ],
           )
           if (!admitted.rowCount) throw new ControlError('tool_activity_not_negotiated')

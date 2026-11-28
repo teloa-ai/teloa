@@ -65,6 +65,8 @@
 
 协商版本 7 后，平台可在本人主聊首次派发到私人环境时一并固定 `reportCapabilityObservation`。本人查询能力时，Node 将本次实际读到的技能与 MCP 工具名称、说明和时刻交给平台。只有原调用成功且结果一致时，原消息才可展开这份清单。超出控制消息上限时沿用事件文件通道。已产生的清单遇到低版本连接，保留至支持它的连接恢复；尚未产生清单的旧会话仍可读取原来的工具状态。[查询回执与版本核对](../../../../openspec/changes/migrate-workbench-interface/evidence/capability-tool-card.md#从原消息重看)
 
+协议版本 12 支持在员工对话的原工具行打开团队改稿。平台在首次派发时约定 `reportSavedMaterial`。根会话的 `teloa_material_revise` 调用成功时，Node 可以随该调用的有序回执交付资料编号、版本和 SHA-256。平台将其与同一执行实际保存的版本、正式回复和当前资料授权核对。旧连接只显示已有的工具状态；待交付的新版回执保留到兼容连接恢复。[员工回复中的团队稿](../../../../openspec/changes/migrate-workbench-interface/evidence/dialogue-material-sources.md)
+
 ### 查询原会话能否接续
 
 协议版本 10 支持平台按对话和执行编号向原私人 Node 查询检查点。当前工作目录、团队上下文和原绑定仍须有效。Node 使用本地保存的原输入摘要核对 DSH 的历史，返回可用前缀的 SHA-256 或空结果。原生会话编号、模型输入、历史正文和工具输出保留在 Node。网页打开历史、刷新或重新连接只触发查询。[原控件和实测范围](../../../../openspec/changes/migrate-workbench-interface/evidence/manual-continuation.md)

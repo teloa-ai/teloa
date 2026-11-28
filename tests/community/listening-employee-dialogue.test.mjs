@@ -37,6 +37,8 @@ test(
         )
         const read = await turn.materials.call({ kind: 'read', ...visible, offset: 0 })
         assert.equal(read.text, 'Edition one.')
+        const tool = { id: 1, group: 1, name: 'teloa_material_revise', category: 'tools' }
+        turn.onToolActivity({ ...tool, state: 'started' })
         const saved = await turn.materials.call({
           kind: 'revise',
           ...visible,
@@ -45,6 +47,16 @@ test(
           body,
         })
         assert.equal(saved.version, 2)
+        // A paired Node can report a different document. Only the platform's saved edition is readable.
+        turn.onToolActivity({
+          ...tool,
+          state: 'succeeded',
+          savedMaterial: {
+            documentId: hidden.documentId,
+            version: saved.version,
+            digest: saved.digest,
+          },
+        })
         const latest = {
           documentId: saved.documentId,
           version: saved.version,
@@ -150,7 +162,20 @@ test(
     assert.deepEqual((await f.json('GET', edits)).items, [])
     assert.equal((await f.api('GET', entry)).status, 404)
     await f.json('PUT', grant, { expectedRevision: 2, access: 'read' })
-    assert.equal((await f.json('GET', edits)).items[0].executionId, r.executionId)
+    const [card] = (await f.json('GET', edits)).items
+    assert.equal(card.executionId, r.executionId)
+    assert.equal(card.toolPosition, null)
+    const calls = (
+      await f.json(
+        'GET',
+        '/conversations/' + chat.id + '/tool-activity?from=1&through=' + reply.cursor,
+      )
+    ).items
+    assert.equal(
+      calls.find((item) => item.executionId === r.executionId && item.call.id === 1).call.state,
+      'succeeded',
+    )
+    assert.doesNotMatch(JSON.stringify(calls), new RegExp(hidden.documentId))
     assert.equal((await f.json('GET', entry)).body, body)
     assert.equal(
       (await f.json('GET', '/api/materials/' + visible.documentId + '/versions')).head,
