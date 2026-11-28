@@ -105,6 +105,8 @@ export interface ProjectSummary {
 }
 export interface ProjectDetail extends ProjectSummary {
   members: ProjectMember[]
+  progress: ProjectTaskProgress
+  outputs: { reports: number; availableCopies: number; withdrawnCopies: number }
 }
 export interface ProjectTaskProgress {
   completed: number

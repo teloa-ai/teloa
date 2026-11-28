@@ -1,4 +1,4 @@
-import type { ProjectTaskReport, PublicationRow } from '@teloa/protocol'
+import type { ProjectDetail, ProjectTaskReport, PublicationRow } from '@teloa/protocol'
 import { publicationLink } from '../artifacts/publication-requests.ts'
 import { RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -6,12 +6,41 @@ import { useDirectoryPages } from '../work/directory-data.ts'
 import { directoryLink } from '../work/directory-route.ts'
 import css from './ProjectWorkspace.module.css'
 
+export function ProjectMetrics({ project }: { project: ProjectDetail }) {
+  const { t, number, percent } = useI18n()
+  const { progress, outputs } = project
+  if (!progress || !outputs) return null
+  const { completed, total, attention } = progress
+  return (
+    <dl className={css.metrics} data-project-metrics>
+      <div>
+        <dt>{t('project.progress')}</dt>
+        <dd>
+          {total ? percent(completed / total, { maximumFractionDigits: 0 }) : '—'}
+          <small>{t('project.progressCount', { done: completed, total })}</small>
+        </dd>
+        {total > 0 && <progress max={total} value={completed} aria-label={t('project.progress')} />}
+      </div>
+      <div>
+        <dt>{t('task.table.attention')}</dt>
+        <dd>{number(attention)}</dd>
+      </div>
+      <div>
+        <dt>{t('project.artifacts')}</dt>
+        <dd>{number(outputs.reports + outputs.availableCopies)}</dd>
+      </div>
+    </dl>
+  )
+}
+
 export function ProjectOutputs({
   project,
+  counts,
   revision,
   refresh,
 }: {
   project: string
+  counts: ProjectDetail['outputs'] | undefined
   revision: number
   refresh: () => void
 }) {
@@ -31,17 +60,15 @@ export function ProjectOutputs({
   )
   const tasks = reports.fresh ? reports.page : undefined
   const published = copies.fresh ? copies.page : undefined
-  const count = tasks && published ? tasks.total + published.items.length : undefined
+  const count =
+    counts && tasks && published
+      ? counts.reports + counts.availableCopies + counts.withdrawnCopies
+      : undefined
   return (
     <section className={css.relationSection} aria-label={t('project.artifacts')}>
       <header>
         <h3>{t('project.artifacts')}</h3>
-        {count !== undefined && (
-          <span>
-            {number(count)}
-            {published?.next && '+'}
-          </span>
-        )}
+        {count !== undefined && <span>{number(count)}</span>}
       </header>
       {(!tasks || reports.error) && <RequestStatus error={reports.error} retry={refresh} />}
       {!!tasks?.items.length && (

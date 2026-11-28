@@ -29,6 +29,10 @@ test(
       })
     const origin = await project('来源项目'),
       recipient = await project('接收项目')
+    const detail = (p) => json('GET', '/api/projects/' + p.id)
+    const empty = await detail(recipient)
+    assert.deepEqual(empty.progress, { completed: 0, total: 0, attention: 0 })
+    assert.deepEqual(empty.outputs, { reports: 0, availableCopies: 0, withdrawnCopies: 0 })
     const source = await openProjectReportTask(json, origin, team, '交付安排')
     const first = await source.submit(0, '已交给接收项目的原定安排。')
     const selected = {
@@ -50,6 +54,23 @@ test(
     await own.command(reviewReport(ownReport, 'accept'))
     const another = await openProjectReportTask(json, origin, team, '补充安排')
     const more = await another.submit(0, '另一项工作的安排。')
+    const cancelled = await openProjectReportTask(json, origin, team, '已取消的交办')
+    await json('POST', '/api/teams/' + team.id + '/assignments/' + cancelled.taskId + '/control', {
+      requestId: randomUUID(),
+      action: 'cancel',
+      reason: '交办已撤销',
+    })
+    const directory = await json('GET', '/api/projects')
+    const sourceDetail = await detail(origin),
+      targetDetail = await detail(recipient)
+    for (const project of [sourceDetail, targetDetail])
+      assert.deepEqual(project.progress, directory.items.find((p) => p.id === project.id).progress)
+    assert.equal(sourceDetail.progress.total, 2)
+    assert.equal(sourceDetail.progress.completed, 0)
+    assert.ok(sourceDetail.progress.attention > 0)
+    assert.deepEqual(sourceDetail.outputs, { reports: 2, availableCopies: 0, withdrawnCopies: 0 })
+    assert.deepEqual(targetDetail.progress, { completed: 1, total: 1, attention: 0 })
+    assert.deepEqual(targetDetail.outputs, { reports: 1, availableCopies: 1, withdrawnCopies: 0 })
     const root = (p) => '/api/projects/' + p.id + '/reports'
     const one = await json('GET', root(origin) + '?limit=1')
     assert.equal(one.total, 2)
@@ -80,6 +101,15 @@ test(
     const recipientPage = base + '/#projects?project=' + recipient.id
     await openWorkbenchPage(page, originPage, 'signed-in')
     const outputs = page.getByRole('region', { name: '工作成果', exact: true })
+    const metrics = page.locator('[data-project-metrics]')
+    const metric = (label) =>
+      metrics
+        .locator('div')
+        .filter({ has: page.getByText(label, { exact: true }) })
+        .locator('dd')
+    const count = outputs.locator(':scope > header > span')
+    await metrics.getByText('已完成 0 / 2 项', { exact: true }).waitFor()
+    assert.equal(await metric('需要你').innerText(), String(sourceDetail.progress.attention))
     const link = (name) => outputs.getByRole('link', { name, exact: true })
     await link('交付安排').press('Enter')
     await page
@@ -91,6 +121,10 @@ test(
     await page.goto(recipientPage)
     await link('接收方确认').waitFor()
     await link('交付安排').waitFor()
+    await metrics.getByText('已完成 1 / 1 项', { exact: true }).waitFor()
+    assert.match(await metric('任务进度').innerText(), /^100%/)
+    assert.equal(await metric('工作成果').innerText(), '2')
+    await count.filter({ hasText: /^2$/ }).waitFor()
     if (process.env.TELOA_UI_EVIDENCE) {
       await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
       for (const [name, width, height] of [
@@ -102,7 +136,12 @@ test(
           path: join(process.env.TELOA_UI_EVIDENCE, 'current-project-outputs-' + name + '.png'),
           animations: 'disabled',
         })
+        await metrics.screenshot({
+          path: join(process.env.TELOA_UI_EVIDENCE, 'current-project-summary-' + name + '.png'),
+          animations: 'disabled',
+        })
         assert.ok(await outputs.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
+        assert.ok(await metrics.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
       }
     }
     assert.equal(await link('补充安排').count(), 0)
@@ -117,9 +156,40 @@ test(
     })
     await page.goBack()
     await outputs.getByText(/已撤回/).waitFor()
+    assert.equal(await metric('工作成果').innerText(), '1')
+    assert.equal(await count.innerText(), '2')
     await link('交付安排').press('Enter')
     await copy.getByText(/结束分享/).waitFor()
     assert.equal(await copy.getByText('已交给接收项目的原定安排。', { exact: true }).count(), 0)
     assert.equal((await json('GET', root(origin))).total, 2)
+
+    const revised = { ...selected, source: { ...selected.source, version: 2 } }
+    const currentPreview = await json('POST', '/api/publications/preview', revised)
+    for (let i = 0; i < 50; i++)
+      await json('POST', '/api/publications', {
+        ...revised,
+        digest: currentPreview.digest,
+        requestId: randomUUID(),
+      })
+    assert.deepEqual((await detail(recipient)).outputs, {
+      reports: 1,
+      availableCopies: 50,
+      withdrawnCopies: 1,
+    })
+    await page.goto(recipientPage)
+    const moreCopies = outputs.getByRole('button', { name: '显示更多' })
+    await moreCopies.waitFor()
+    assert.equal(await metric('工作成果').innerText(), '51')
+    assert.equal(await count.innerText(), '52')
+    assert.equal(await outputs.getByText(/已撤回/).count(), 0)
+    await moreCopies.click()
+    await outputs.getByText(/已撤回/).waitFor()
+    assert.equal(await count.innerText(), '52')
+
+    const unused = await project('没有任务的项目')
+    await page.goto(base + '/#projects?project=' + unused.id)
+    await metrics.getByText('已完成 0 / 0 项', { exact: true }).waitFor()
+    assert.match(await metric('任务进度').innerText(), /^—/)
+    assert.equal(await metrics.getByRole('progressbar').count(), 0)
   },
 )

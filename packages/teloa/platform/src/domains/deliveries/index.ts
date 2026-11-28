@@ -4,6 +4,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { WorkDeliveries } from './commands.ts'
 import { readFollowUp, endFollowUp } from './follow-ups.ts'
 import { mountProjectReports } from './project-reports.ts'
+export { ownedProjectReports } from './project-reports.ts'
 export { readFollowUp } from './follow-ups.ts'
 export { WorkDeliveries } from './commands.ts'
 function numberOf(raw: string) {

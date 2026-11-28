@@ -13,6 +13,8 @@ import { markTeamCoordinators, type TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { projectTaskProgress } from '../work-directory/index.ts'
+import { ownedProjectReports } from '../deliveries/index.ts'
+import { ownedProjectArtifactCopies } from '../publications/index.ts'
 
 export const projectColumns = `p.id,p.title,p.goal,p.scope,p.acceptance,p.due_date::text AS "dueDate",p.state,p.leader_id AS "leaderId",p.needs_leader AS "needsLeader",p.revision,p.created_at AS "createdAt",p.updated_at AS "updatedAt"`
 export const memberColumns = `e.id,e.name,e.status,t.id AS "teamId",t.name AS "teamName",(t.archived_at IS NOT NULL) AS "teamArchived",
@@ -68,7 +70,20 @@ export async function projectDetail(
       ` FROM project_members m JOIN team_employees e ON e.id=m.employee_id JOIN visible_teams t ON t.id=e.team_id AND t.workspace_id=$2 WHERE m.project_id=$1 ORDER BY t.name,e.name,e.id`,
     [id, owner.workspace.id],
   )
-  return { ...project, members: await markTeamCoordinators(client, rows) }
+  const progress = await projectTaskProgress(client, owner, [id])
+  const outputs = await client.query<ProjectDetail['outputs']>(
+    `SELECT (SELECT count(*)::int FROM (${ownedProjectReports}) reports) AS reports,
+       count(*) FILTER (WHERE withdrawn_at IS NULL)::int AS "availableCopies",
+       count(*) FILTER (WHERE withdrawn_at IS NOT NULL)::int AS "withdrawnCopies"
+     FROM (${ownedProjectArtifactCopies}) copies`,
+    [id, owner.workspace.id, owner.userId],
+  )
+  return {
+    ...project,
+    members: await markTeamCoordinators(client, rows),
+    progress: progress.get(id) ?? { completed: 0, total: 0, attention: 0 },
+    outputs: outputs.rows[0]!,
+  }
 }
 export async function directory(
   client: PoolClient,

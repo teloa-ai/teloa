@@ -7,8 +7,21 @@
 | 桌面 1366 × 860 | [来源区分与版号](skeleton-screens/original-project-outputs-desktop.png) | [报告与发布副本](skeleton-screens/current-project-outputs-desktop.png) |
 | 窄屏 390 × 844  | [成果列表](skeleton-screens/original-project-outputs-narrow.png)        | [实际项目列表](skeleton-screens/current-project-outputs-narrow.png)    |
 
-原图在固定基准的 `ProjectDetailView` 中分别放入一条任务产物和一条直接关联。新图取自 PostgreSQL 与 Firefox，两个条目分别来自接收项目自己的任务和来源项目的一次明确发布。两个版本的截图使用相同的两个标题。读取大型发布清单时，数量后面的「+」表示还有副本可继续加载。
+原图在固定基准的 `ProjectDetailView` 中分别放入一条任务产物和一条直接关联。新图取自 PostgreSQL 与 Firefox，两个条目分别来自接收项目自己的任务和来源项目的一次明确发布。两个版本的截图使用相同的两个标题。
 
 2026-11-27，来源项目的一份第 1 版报告手动发布给另一个项目，随后退回修订。本人从来源项目按 Enter 打开了原任务第 2 版；从接收项目打开了当时发布的第 1 版。另一客户端撤回这份副本后再进接收项目，能看到撤回记录，正文收起。来源项目仍有自己的两项报告。任务成果的分页游标用于另一项目或已被替代的版本时返回 409，员工视角和未登录读取分别返回 403 和 401。[项目报告接口](../../../../packages/teloa/platform/src/domains/deliveries/project-reports.ts) · [固定版本、浏览器返回与撤回](../../../../tests/community/project-outputs.test.mjs)
 
 工作台类型检查和社区版构建通过。项目成果用例单跑 1/1 通过；最终布局与项目发布规则、直接交办、成果副本四份测试合验 5/5 通过，耗时 103.7 秒，零跳过、零取消。
+
+## 项目进度、需要你和成果数量
+
+项目详情与目录读取同一份任务进度。实测为来源项目交办三项工作，提交两份报告、取消另一项，详情显示「已完成 0 / 2 项」，待本人处理数与目录一致。接收项目唯一的任务验收完成，显示 100%。空项目显示「—」和「已完成 0 / 0 项」。[任务统计](../../../../packages/teloa/platform/src/domains/work-directory/index.ts) · [项目详情接口](../../../../packages/teloa/platform/src/domains/projects/store.ts)
+
+浏览器打开接收项目时，任务报告和收到的副本各一份，概览与成果栏均显示 2。撤回副本后，概览显示 1，成果栏仍保留两条记录。随后按固定版本再发布 50 份，页面在翻页前显示 51 份可查看成果和 52 条记录。点「显示更多」可找到原撤回记录，总数保持 52。[分页及撤回实测](../../../../tests/community/project-outputs.test.mjs)
+
+| 视口            | 原工作台                                                            | 独立工作台                                                         |
+| --------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 桌面 1366 × 860 | [原项目概览](skeleton-screens/original-project-summary-desktop.png) | [现项目概览](skeleton-screens/current-project-summary-desktop.png) |
+| 窄屏 390 × 844  | [原项目概览](skeleton-screens/original-project-summary-narrow.png)  | [现项目概览](skeleton-screens/current-project-summary-narrow.png)  |
+
+工作台类型检查、社区版构建和 T02 来源检查通过。项目目录、报告、发布规则、任务与成果副本五份测试共 6/6 通过，用时 158.2 秒。将成果统计归入项目模块后重编平台，项目成果用例再跑 1/1 通过，用时 21.4 秒。

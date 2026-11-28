@@ -14,3 +14,7 @@ export const availablePublishedArtifacts =
   FROM artifact_publications p WHERE ` +
   publicationAudience +
   ` AND p.withdrawn_at IS NULL AND p.source->>'kind' IN ('report','file')`
+
+/** Counts in the owner's project detail include withdrawal records and omit business-record publications. */
+export const ownedProjectArtifactCopies = `SELECT p.withdrawn_at FROM artifact_publications p
+  WHERE p.project_id=$1::uuid AND p.workspace_id=$2 AND p.owner_id=$3 AND p.source->>'kind' IN ('report','file')`

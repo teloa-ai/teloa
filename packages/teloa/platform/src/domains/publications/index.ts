@@ -12,7 +12,7 @@ import { sendEvidence } from '../evidence/index.ts'
 import { ArtifactPublications } from './store.ts'
 import { mountPublicationRules } from './rule-routes.ts'
 import { preparePublication } from './sources.ts'
-export { availablePublishedArtifacts } from './visibility.ts'
+export { availablePublishedArtifacts, ownedProjectArtifactCopies } from './visibility.ts'
 
 declare module 'cordis' {
   interface Context {

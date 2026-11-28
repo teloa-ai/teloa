@@ -22,7 +22,7 @@ import { ProjectMaterials } from './ProjectMaterials.tsx'
 import { ProjectBackgroundPanel } from './ProjectBackgroundPanel.tsx'
 import { ProjectPersonalPreferences } from './ProjectPersonalPreferences.tsx'
 import { ProjectTasks } from './ProjectTasks.tsx'
-import { ProjectOutputs } from './ProjectOutputs.tsx'
+import { ProjectMetrics, ProjectOutputs } from './ProjectOutputs.tsx'
 import { ProjectEditor } from './ProjectEditor.tsx'
 import { ProjectCard } from './ProjectCard.tsx'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
@@ -201,6 +201,7 @@ export default function ProjectsPage({
                     {project.dueDate}
                   </p>
                 )}
+                <ProjectMetrics project={project} />
                 <ProjectEmployees
                   key={scope + ':' + project.id}
                   project={project}
@@ -260,6 +261,7 @@ export default function ProjectsPage({
                 <ProjectOutputs
                   key={'outputs:' + project.id}
                   project={project.id}
+                  counts={detail.revision === revision ? project.outputs : undefined}
                   revision={revision}
                   refresh={refresh}
                 />
