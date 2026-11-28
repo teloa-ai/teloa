@@ -35,17 +35,16 @@ test(
       ).status(),
       200,
     )
-    let mode = 'offline'
     let unexpectedWrites = 0
     page.on('request', (request) => {
       if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/changes'))
         unexpectedWrites++
     })
-    await page.route(base + root, (route) => {
-      if (mode === 'offline')
-        return route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
+    await page.route(base + root, async (route) => {
+      const mode = await page.evaluate(() => globalThis.document.body.dataset.projectRead)
       if (mode === 'other') return route.fulfill({ json: otherDetail })
-      return route.continue()
+      if (mode === 'selected') return route.continue()
+      return route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
     })
     const selectedPage =
       base +
@@ -56,18 +55,39 @@ test(
     const refresh = toolbar.getByRole('button', { name: '刷新', exact: true })
     const back = toolbar.getByRole('button', { name: '返回项目目录', exact: true })
     const projectView = page.getByRole('region', { name: '项目', exact: true })
-    const detailRead = () =>
-      page.waitForResponse((r) => r.url() === base + root && r.request().method() === 'GET')
-    await projectView.getByRole('alert').waitFor()
-    mode = 'other'
-    const [wrong] = await Promise.all([detailRead(), refresh.press('Enter')])
-    assert.equal((await wrong.json()).id, other.id)
-    await projectView.getByRole('alert').waitFor()
+    // Background reads stay in the current scenario until the user activates the real toolbar button.
+    const onRefresh = (mode) =>
+      refresh.evaluate((el, next) => {
+        el.addEventListener(
+          'click',
+          () => {
+            el.ownerDocument.body.dataset.projectRead = next
+          },
+          {
+            capture: true,
+            once: true,
+          },
+        )
+      }, mode)
+    const alert = projectView.getByRole('alert')
+    await alert.filter({ hasText: 'temporarily_unavailable' }).waitFor()
+    await onRefresh('other')
+    await refresh.press('Enter')
+    await alert.filter({ hasText: 'project_detail_mismatch' }).waitFor()
     assert.equal(await projectView.getByRole('heading', { name: otherDetail.title }).count(), 0)
     assert.equal(await projectView.getByRole('button', { name: '归档项目' }).count(), 0)
     assert.equal(page.url(), selectedPage)
-    mode = 'selected'
-    const [right] = await Promise.all([detailRead(), page.keyboard.press('Enter')])
+    await onRefresh('selected')
+    const [right] = await Promise.all([
+      page.waitForResponse(
+        async (r) =>
+          r.url() === base + root &&
+          r.request().method() === 'GET' &&
+          r.ok() &&
+          (await r.json().catch(() => null))?.id === selected.id,
+      ),
+      page.keyboard.press('Enter'),
+    ])
     assert.equal((await right.json()).id, selected.id)
     await projectView.getByRole('heading', { name: '春季交接', exact: true }).waitFor()
     assert.ok(await refresh.evaluate((el) => el === el.ownerDocument.activeElement))
@@ -87,9 +107,10 @@ test(
         })
       }
     }
-    mode = 'offline'
+    await onRefresh('offline')
     await refresh.press('Enter')
-    await projectView.getByRole('alert').waitFor()
+    await alert.filter({ hasText: 'temporarily_unavailable' }).waitFor()
+    await page.unroute(base + root)
     await back.press('Enter')
     await projectView.locator('[data-project-card="' + selected.id + '"]').waitFor()
     assert.equal(await projectView.locator('[data-project-card="' + other.id + '"]').count(), 0)
