@@ -66,6 +66,10 @@ export function PersonalPairing({ close, onPaired }: { close: () => void; onPair
       // Reject unrelated JSON (including a private journal export) before sending any of it.
       const parsed = personalNodeOffer.safeParse(JSON.parse(await file.text()))
       if (!parsed.success) throw Error('invalid_node_identity')
+      if (sameHost && !parsed.data.profile.platformHost) {
+        setError(t('nodePair.hostFileRequired'))
+        return
+      }
       const review = await teamRequest<PersonalNodeReview>(
         '/api/nodes/pairing/preview',
         'POST',
@@ -113,7 +117,11 @@ export function PersonalPairing({ close, onPaired }: { close: () => void; onPair
                 type="checkbox"
                 checked={sameHost}
                 disabled={busy}
-                onChange={(event) => setSameHost(event.target.checked)}
+                onChange={(event) => {
+                  setSameHost(event.target.checked)
+                  setChecked(null)
+                  setError('')
+                }}
               />
               {t('nodePair.sameHost')}
             </label>

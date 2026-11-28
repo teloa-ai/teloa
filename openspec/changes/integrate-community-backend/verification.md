@@ -414,6 +414,8 @@ Firefox 在正式团队页面显示了属于该安装的准备命令，带空格
 
 真实 PostgreSQL 验证了未登录、身份说明被改动、错误摘要、已有团队占用同一公钥和并发确认。同一份已确认文件只能取回原配对。撤销后使用这份文件返回 410，目标电脑重新生成说明、本人再次确认会取得新的环境编号。八项回归覆盖市场兼容展示、平台与 Node 断线核对、对话的环境和目录切换。本次实际配对的是运行 Docker Desktop 的同一台 macOS 电脑，传输使用回环 WS。[身份与重试用例](../../../tests/community/personal-node-enrollment.test.mjs) · [配对使用说明](../../../docs/deployment/pair-a-computer.md)
 
+2026-11-28，在 Firefox 先核对普通电脑的签名文件，再勾选「这台电脑也运行平台」。旧构建仍可用原预览确认。修复后原确认按钮收起，重新核对同一文件会提示使用 `--platform-host` 重新生成，平台仍无配对记录。换成同一公钥签发的宿主身份文件后，页面展示同机权限，确认并下载配对文件后平台只登记了一台宿主。运行 `node --test tests/community/personal-node-enrollment.test.mjs`，浏览器和平台两项通过，用时 61.5 秒。[配对验收](../../../tests/community/personal-node-enrollment.test.mjs)
+
 ## 2026-11-23 · R08 助手小窗续写主聊
 
 Firefox 从设置页打开原松鼠入口，同时在另一个标签页打开完整主聊。合成 Node 的流式回复在两处出现；平台受理后刻意丢失一次发送回执，手动重试使用原请求号。两个界面的正式消息号与 PostgreSQL 中的一致，Node 只执行一次。关闭、重开、切回完整主聊和刷新时分别核对了两份草稿，以及只有完整输入框为空才交接的行为。[小窗联验用例](../../../tests/community/assistant-quick-chat.test.mjs)
