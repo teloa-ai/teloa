@@ -1,8 +1,7 @@
 import { useRef, useState } from 'react'
-import { deliveryCommand } from '@teloa/protocol'
+import { deliveryCommand, deliveryReceipt } from '@teloa/protocol'
 import type {
   DeliveryCommand,
-  DeliveryReceipt,
   ReportDetail,
   WorkDelivery,
   WorkFollowUp,
@@ -10,7 +9,7 @@ import type {
 } from '@teloa/protocol'
 import { usePendingCommand } from '../use-pending-command.ts'
 import { useMousePress } from '../use-mouse-press.ts'
-import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useTaskCommand, ResubmitTaskCommand, type TaskCommandAction } from './use-task-command.tsx'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useRecordEvidence } from '../business/use-record-evidence.ts'
 import { useI18n } from '../i18n/provider.tsx'
@@ -54,7 +53,14 @@ export function TaskCompletion({
   const [evidence, setEvidence] = useState<string[]>([]),
     [invalid, setInvalid] = useState(false)
   const sending = useRef(false)
-  const write = useWorkbenchWrite(session, 'work-delivery')
+  const write = useTaskCommand(
+    session,
+    team,
+    taskId,
+    path + '/commands',
+    'delivery',
+    deliveryReceipt,
+  )
   const { pending, remember, storageError } = usePendingCommand(
     'teloa:pending-work-delivery:' + session + ':' + path,
     deliveryCommand,
@@ -65,12 +71,6 @@ export function TaskCompletion({
       ? null
       : pending
   const revision = localRevision + (notice?.revision ?? 0)
-  const rejected =
-    write.status !== undefined &&
-    write.status >= 400 &&
-    write.status < 500 &&
-    write.status !== 408 &&
-    write.status !== 429
   const reviewerNote = useRef<HTMLTextAreaElement>(null)
   const [resolutionEvidence, setResolutionEvidence] = useState<Record<string, string[]>>({})
   const history = useBusinessRead<WorkDelivery>(
@@ -100,10 +100,12 @@ export function TaskCompletion({
     null,
     revision + evidenceAttempt,
   )
-  async function run(input: Command | DeliveryCommand) {
+  async function run(input: Command | DeliveryCommand, mode: TaskCommandAction = 'send') {
+    const recovering = mode !== 'send'
     if (
       sending.current ||
       pending === 'damaged' ||
+      recovering !== Boolean(requested) ||
       (requested && (!('requestId' in input) || requested.requestId !== input.requestId))
     )
       return
@@ -119,12 +121,7 @@ export function TaskCompletion({
     setInvalid(false)
     sending.current = true
     try {
-      const receipt = await write.send<DeliveryReceipt>(
-        path + '/commands',
-        request,
-        'POST',
-        request.requestId,
-      )
+      const receipt = await write.submit(request, mode)
       if (!receipt || !remember(null)) return
       if (request.action === 'submit') {
         setBody('')
@@ -267,14 +264,21 @@ export function TaskCompletion({
               v{requested.version} · {requested.reason}
             </p>
           ) : null}
-          {rejected ? (
+          {write.rejected ? (
             <button type="button" onClick={recheck}>
               {t('task.detail.reviewCurrent')}
             </button>
           ) : (
-            <button type="button" disabled={write.busy} onClick={() => void run(requested)}>
+            <button
+              type="button"
+              disabled={write.busy}
+              onClick={() => void run(requested, 'check')}
+            >
               {t('delivery.retry')}
             </button>
+          )}
+          {write.canResubmit(requested.requestId) && (
+            <ResubmitTaskCommand busy={write.busy} submit={() => void run(requested, 'resubmit')} />
           )}
         </div>
       )}

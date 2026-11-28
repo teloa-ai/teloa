@@ -18,15 +18,17 @@ export const recordAssignment = z.strictObject({
     .optional(),
 })
 export type RecordAssignment = z.infer<typeof recordAssignment>
-export type AssignmentState =
-  | 'pending'
-  | 'running'
-  | 'waiting'
-  | 'blocked'
-  | 'awaiting-review'
-  | 'completed'
-  | 'paused'
-  | 'cancelled'
+export const assignmentState = z.enum([
+  'pending',
+  'running',
+  'waiting',
+  'blocked',
+  'awaiting-review',
+  'completed',
+  'paused',
+  'cancelled',
+])
+export type AssignmentState = z.infer<typeof assignmentState>
 export const reviewMethod = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('owner') }),
   z.strictObject({ kind: z.literal('automatic') }),

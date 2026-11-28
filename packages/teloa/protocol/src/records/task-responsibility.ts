@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { AssignmentState } from './assignments.ts'
+import { assignmentState } from './assignments.ts'
 
 const employeeChoice = z.strictObject({
   kind: z.literal('employee'),
@@ -18,17 +18,18 @@ export const changeTaskResponsibility = z.strictObject({
 })
 export type ChangeTaskResponsibility = z.infer<typeof changeTaskResponsibility>
 export type TaskSuccessor = Omit<z.infer<typeof employeeChoice>, 'kind'> & { name: string }
-export interface TaskAssigneeReceipt {
-  taskId: string
-  revision: number
-  previousEmployeeId: string | null
-  previousEmployeeName: string | null
-  employeeName: string | null
-  employeeId: string | null
-  note: string
-  changedAt: string
-  state: AssignmentState
-}
+export const taskAssigneeReceipt = z.strictObject({
+  taskId: z.uuid(),
+  revision: z.int().positive(),
+  previousEmployeeId: z.uuid().nullable(),
+  previousEmployeeName: z.string().nullable(),
+  employeeName: z.string().nullable(),
+  employeeId: z.uuid().nullable(),
+  note: z.string(),
+  changedAt: z.iso.datetime({ offset: true }),
+  state: assignmentState,
+})
+export type TaskAssigneeReceipt = z.infer<typeof taskAssigneeReceipt>
 export interface TaskResponsibility {
   expected: string
   ownerHandles: boolean

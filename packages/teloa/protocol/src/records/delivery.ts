@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { AssignmentState, AssignmentSummary } from './assignments.ts'
+import { assignmentState, type AssignmentSummary } from './assignments.ts'
 import type { BusinessEvidence } from './workbench.ts'
 
 export const evidenceReference = z.strictObject({
@@ -73,12 +73,13 @@ export type DeliveryActor = {
   kind: 'owner' | 'employee' | 'assistant' | 'automatic' | 'direct'
   id: string | null
 }
-export type DeliveryReceipt = {
-  taskId: string
-  reportId: string | null
-  version: number
-  state: AssignmentState
-}
+export const deliveryReceipt = z.strictObject({
+  taskId: z.uuid(),
+  reportId: z.uuid().nullable(),
+  version: z.int().nonnegative(),
+  state: assignmentState,
+})
+export type DeliveryReceipt = z.infer<typeof deliveryReceipt>
 export const reportStatus = z.enum(['submitted', 'returned', 'accepted', 'superseded'])
 export interface ReportHeader {
   id: string

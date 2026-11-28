@@ -44,16 +44,19 @@ async function recoveryFixture(t) {
   return { f, task, other, root, page, open, detail }
 }
 
-async function loseInitialReceipts(page, backend) {
+async function loseInitialReceipts(page, backend, dropBeforeWrite) {
   const bodies = []
   await page.route('**' + backend, async (route) => {
     if (route.request().method() !== 'POST') return route.continue()
     const input = route.request().postDataJSON()
-    const first = !bodies.some((row) => row.requestId === input.requestId)
+    const previous = bodies.filter((row) => row.requestId === input.requestId).length
     bodies.push(input)
+    if (previous === 0 && input.action === dropBeforeWrite)
+      return route.fulfill({ status: 503, json: { error: 'request_did_not_arrive' } })
     const response = await route.fetch()
     assert.ok(response.ok())
-    if (first) return route.fulfill({ status: 503, json: { error: 'response_was_lost' } })
+    if (previous === (input.action === dropBeforeWrite ? 1 : 0))
+      return route.fulfill({ status: 503, json: { error: 'response_was_lost' } })
     return route.fulfill({ response })
   })
   return bodies
@@ -66,7 +69,14 @@ test(
     const { f, task, other, root, page, open, detail } = await recoveryFixture(t)
     const backend = root + '/control'
     const recover = detail.getByRole('button', { name: '核对未完成请求', exact: true })
-    const bodies = await loseInitialReceipts(page, backend)
+    const bodies = await loseInitialReceipts(page, backend, 'cancel')
+    const receiptLookups = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.startsWith(backend + '/requests/')) {
+        assert.equal(request.method(), 'GET')
+        receiptLookups.push(request.url())
+      }
+    })
     await open(task.taskId)
     for (const [label, action, state] of [
       ['暂停任务', 'pause', 'paused'],
@@ -85,6 +95,29 @@ test(
         .getByRole('button', { name: label, exact: true })
         .click()
       await posted
+      if (action === 'cancel') {
+        const cancelled = () => bodies.filter((r) => r.action === 'cancel')
+        const resend = detail.getByRole('button', { name: '重新提交原请求' })
+        await page.route(
+          '**' + backend + '/requests/**',
+          async (route) => {
+            const actual = await (await route.fetch()).json()
+            return route.fulfill({ json: { ...actual, requestId: randomUUID() } })
+          },
+          { times: 1 },
+        )
+        await recover.click()
+        await detail.getByRole('alert').filter({ hasText: '核对失败' }).waitFor()
+        assert.equal(await resend.count(), 0)
+        await recover.click()
+        await resend.waitFor({ timeout: 6000 })
+        assert.equal((await f.json('GET', '/api/work/tasks/' + task.taskId)).state, 'paused')
+        assert.equal(cancelled().length, 1)
+        const lost = page.waitForResponse((r) => r.url().endsWith(backend) && r.status() === 503)
+        await resend.click()
+        await lost
+        assert.deepEqual(cancelled(), [cancelled()[0], cancelled()[0]])
+      }
       assert.equal((await f.json('GET', '/api/work/tasks/' + task.taskId)).state, state)
       await page.reload()
       await open(other.taskId)
@@ -127,13 +160,30 @@ test(
       }
       await recover.waitFor({ state: 'detached' })
       const attempts = bodies.filter((row) => row.action === action)
-      assert.equal(attempts.length, 2)
-      assert.deepEqual(attempts[0], attempts[1])
+      assert.equal(attempts.length, action === 'cancel' ? 2 : 1)
       const saved = await f.ctx.database.pool.query(
         'SELECT count(*)::int AS count FROM work_delivery_requests WHERE task_id=$1 AND command=$2 AND note=$3',
         [task.taskId, action, message],
       )
       assert.equal(saved.rows[0].count, 1)
+      const url = new URL(receiptLookups.at(-1))
+      const lookup = url.pathname + url.search
+      const read = await f.json('GET', lookup)
+      assert.equal(read.state, 'received')
+      assert.equal(read.result.taskId, task.taskId)
+      assert.equal(read.result.state, state)
+      assert.equal(read.requestId, attempts[0].requestId)
+      assert.equal((await f.api('GET', lookup, undefined, '')).status, 401)
+      assert.equal((await f.api('GET', lookup + '&asEmployee=' + randomUUID())).status, 403)
+      assert.equal((await f.api('GET', url.pathname + '?proof=' + '0'.repeat(64))).status, 409)
+      assert.equal(
+        (await f.json('GET', lookup.replace(task.taskId, other.taskId))).state,
+        'missing',
+      )
+      assert.equal(
+        (await f.json('GET', lookup.replace('/control/', '/delivery/commands/'))).state,
+        'missing',
+      )
     }
     assert.equal((await f.json('GET', '/api/work/tasks/' + other.taskId)).state, 'pending')
   },
@@ -146,7 +196,7 @@ test(
     const { f, task, other, root, page, open } = await recoveryFixture(t)
     const backend = root + '/delivery/commands'
     await f.json('POST', backend, { requestId: randomUUID(), action: 'take-over' })
-    const attempts = await loseInitialReceipts(page, backend)
+    const attempts = await loseInitialReceipts(page, backend, 'review')
     const panel = page.locator('[data-work-delivery="' + task.taskId + '"]')
     const retry = panel.getByRole('button', { name: '核对上次提交', exact: true })
     await open(task.taskId)
@@ -175,10 +225,24 @@ test(
       await open(task.taskId)
       await retry.waitFor()
       await retry.click()
+      if (action === 'review') {
+        const resend = panel.getByRole('button', { name: '重新提交原请求' })
+        await resend.waitFor()
+        const unreviewed = await f.json('GET', root + '/delivery/versions/1')
+        assert.equal(unreviewed.status, 'submitted')
+        assert.equal(unreviewed.decisions.length, 0)
+        assert.equal(attempts.filter((r) => r.action === action).length, 1)
+        const lostReceipt = page.waitForResponse(
+          (r) => r.url().endsWith(backend) && r.status() === 503,
+        )
+        await resend.click()
+        await lostReceipt
+        await retry.click()
+      }
       await retry.waitFor({ state: 'detached' })
       const same = attempts.filter((row) => row.action === action)
-      assert.equal(same.length, 2)
-      assert.deepEqual(same[0], same[1])
+      assert.equal(same.length, action === 'review' ? 2 : 1)
+      if (action === 'review') assert.deepEqual(same[0], same[1])
       const live = await f.json('GET', root + '/delivery/versions/1')
       reportId ??= live.id
       assert.equal(live.id, reportId)

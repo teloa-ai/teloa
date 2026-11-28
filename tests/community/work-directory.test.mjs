@@ -359,8 +359,7 @@ test(
     await checkPause.click()
     const resume = detail.getByRole('button', { name: '继续任务', exact: true })
     await resume.waitFor()
-    assert.equal(controls.length, 2)
-    assert.deepEqual(controls[0], controls[1])
+    assert.equal(controls.length, 1)
     assert.deepEqual(
       (
         await ctx.database.pool.query(

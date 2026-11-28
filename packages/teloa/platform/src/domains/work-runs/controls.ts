@@ -6,7 +6,8 @@ import {
   type WorkCapacity,
   type WorkBudget,
 } from '@teloa/protocol'
-import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import { taskCommandInputJson } from '@teloa/protocol'
+import { sha256 } from '@teloa/protocol/node'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import {
@@ -130,8 +131,8 @@ export class WorkControls {
   async control(owner: TeamScope, team: string, taskId: string, input: AssignmentControl) {
     return this.ctx.database.transaction(async (client) => {
       const task = await this.ctx.workDeliveries.task(client, owner, team, taskId, null, true)
-      const digest = sha256(canonicalJson({ taskId, input })),
-        actor = { kind: 'owner', id: owner.userId }
+      const actor = { kind: 'owner' as const, id: owner.userId }
+      const digest = sha256(taskCommandInputJson('control', actor, taskId, input))
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,104))', [
         team + ':' + input.requestId,
       ])

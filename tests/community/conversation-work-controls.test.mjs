@@ -126,8 +126,7 @@ test(
     assert.equal(await two.getByRole('button', { name: '核对未完成请求' }).count(), 0)
     await recover.click()
     await recover.waitFor({ state: 'detached' })
-    assert.equal(pauses.length, 2)
-    assert.deepEqual(pauses[0], pauses[1])
+    assert.equal(pauses.length, 1)
     const saved = await f.ctx.database.pool.query(
       'SELECT request_id FROM work_delivery_requests WHERE task_id=$1 AND command=$2',
       [first.taskId, 'pause'],

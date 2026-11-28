@@ -1,6 +1,32 @@
 // 恢复记录的出路与添加同事的核对提示，统一覆盖十种产品语言。
 export const RECOVERY_DISCARD_MESSAGE_ROWS = [
   [
+    'recovery.noReceipt',
+    '平台暂未查到这次操作的回执。可以继续核对，也可以重新提交原请求。',
+    '平台暫未查到這次操作的回執。可以繼續核對，也可以重新提交原請求。',
+    'There is no receipt for this action yet. Check again or resubmit the original request.',
+    'この操作の受付結果はまだありません。再確認するか、元のリクエストを再送できます。',
+    '이 작업의 접수 기록이 아직 없습니다. 다시 확인하거나 원래 요청을 다시 제출할 수 있습니다.',
+    'Chưa có biên nhận cho thao tác này. Bạn có thể kiểm tra lại hoặc gửi lại yêu cầu ban đầu.',
+    'Aún no hay un comprobante de esta operación. Puedes volver a comprobarlo o reenviar la solicitud original.',
+    'Aucun reçu pour cette opération pour le moment. Vous pouvez vérifier à nouveau ou renvoyer la demande initiale.',
+    'Für diese Aktion liegt noch kein Beleg vor. Du kannst erneut prüfen oder die ursprüngliche Anfrage erneut senden.',
+    'Ainda não há um comprovativo desta operação. Podes verificar novamente ou reenviar o pedido original.',
+  ],
+  [
+    'recovery.resubmit',
+    '重新提交原请求',
+    '重新提交原請求',
+    'Resubmit original request',
+    '元のリクエストを再送',
+    '원래 요청 다시 제출',
+    'Gửi lại yêu cầu ban đầu',
+    'Reenviar la solicitud original',
+    'Renvoyer la demande initiale',
+    'Ursprüngliche Anfrage erneut senden',
+    'Reenviar o pedido original',
+  ],
+  [
     'recovery.discard',
     '丢弃这条恢复记录',
     '丟棄這條恢復記錄',

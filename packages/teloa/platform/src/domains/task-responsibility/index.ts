@@ -2,6 +2,7 @@ import type { Context } from 'cordis'
 import type { PoolClient } from 'pg'
 import {
   changeTaskResponsibility,
+  taskCommandInputJson,
   type AssignmentSummary,
   type ChangeTaskResponsibility,
   type ReviewMethod,
@@ -14,6 +15,7 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { requireEmployeeIntake, type TeamScope } from '../teams/index.ts'
 import { appendWorkbenchChange } from '../events/index.ts'
 import { retireTurns } from '../work-queue/index.ts'
+import { registerTaskReceipt } from '../deliveries/index.ts'
 
 /** Node turns and external writes retain the identity under which they were admitted. */
 async function current(c: PoolClient, task: AssignmentSummary) {
@@ -144,7 +146,9 @@ async function change(
   input: ChangeTaskResponsibility,
 ) {
   const { taskId, teamId } = task
-  const digest = sha256(canonicalJson([owner.userId, taskId, input]))
+  const digest = sha256(
+    taskCommandInputJson('responsibility', { kind: 'owner', id: owner.userId }, taskId, input),
+  )
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
     owner.workspace.id + ':task-assignee:' + input.requestId,
   ])
@@ -252,6 +256,20 @@ export const taskResponsibilityPlugin = {
   ],
   apply(ctx: Context) {
     const path = '/api/teams/:team/assignments/:task/responsibility'
+    registerTaskReceipt(
+      ctx,
+      ctx.workDeliveries,
+      path,
+      'responsibility',
+      async (client, owner, _team, task, requestId) => {
+        const saved = await client.query<{ proof: string; result: TaskAssigneeReceipt }>(
+          `SELECT input_digest AS proof, receipt AS result FROM work_assignee_changes
+         WHERE workspace_id=$1 AND owner_id=$2 AND task_id=$3 AND request_id=$4`,
+          [owner.workspace.id, owner.userId, task, requestId],
+        )
+        return saved.rows[0]
+      },
+    )
     ctx.http.route(ctx, 'GET', path, async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request)
       if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')

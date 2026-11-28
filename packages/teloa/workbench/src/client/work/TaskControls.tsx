@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import {
   controlAssignment,
+  taskControlReceipt,
   type AssignmentControl,
   type DialogueTaskCard,
   type TaskDirectoryRow,
@@ -8,7 +9,7 @@ import {
 import { useI18n } from '../i18n/provider.tsx'
 import { usePendingCommand } from '../use-pending-command.ts'
 import { useMousePress } from '../use-mouse-press.ts'
-import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useTaskCommand, ResubmitTaskCommand, type TaskCommandAction } from './use-task-command.tsx'
 import css from './TaskPage.module.css'
 
 export function TaskControls({
@@ -31,16 +32,10 @@ export function TaskControls({
     'teloa:pending-task-control:' + session + ':' + path,
     controlAssignment,
   )
-  const write = useWorkbenchWrite(session, 'task-control')
+  const write = useTaskCommand(session, task.teamId, task.id, path, 'control', taskControlReceipt)
   const sending = useRef(false)
   const closed = task.state === 'cancelled' || task.state === 'completed'
   const requested = pending === 'damaged' ? null : pending
-  const rejected =
-    write.status !== undefined &&
-    write.status >= 400 &&
-    write.status < 500 &&
-    write.status !== 408 &&
-    write.status !== 429
   const offered: AssignmentControl['action'][] = []
   if (sourceAction === undefined) {
     const canResume = ['paused', 'blocked', 'waiting'].includes(task.state)
@@ -66,10 +61,12 @@ export function TaskControls({
     setReason('')
     write.clearError()
   }
-  async function send() {
+  async function send(mode: TaskCommandAction = 'send') {
+    const recovering = mode !== 'send'
     if (
       sending.current ||
       pending === 'damaged' ||
+      recovering !== Boolean(requested) ||
       (!requested && (!action || !offered.includes(action) || !reason.trim() || closed))
     )
       return
@@ -81,12 +78,7 @@ export function TaskControls({
     if (!requested && !remember(command)) return
     sending.current = true
     try {
-      const receipt = await write.send<{ taskId: string; state: string }>(
-        path,
-        command,
-        'POST',
-        command.requestId,
-      )
+      const receipt = await write.submit(command, mode)
       if (receipt && remember(null)) reset()
     } finally {
       sending.current = false
@@ -117,7 +109,7 @@ export function TaskControls({
         <div className={css.pendingAction}>
           <strong>{label(requested.action)}</strong>
           <p>{requested.reason}</p>
-          {rejected ? (
+          {write.rejected ? (
             <button
               type="button"
               onClick={() => {
@@ -130,9 +122,12 @@ export function TaskControls({
               {t('task.detail.reviewCurrent')}
             </button>
           ) : (
-            <button type="button" disabled={write.busy} onClick={() => void send()}>
+            <button type="button" disabled={write.busy} onClick={() => void send('check')}>
               {t('collaboration.action.recover')}
             </button>
+          )}
+          {write.canResubmit(requested.requestId) && (
+            <ResubmitTaskCommand busy={write.busy} submit={() => void send('resubmit')} />
           )}
         </div>
       )}

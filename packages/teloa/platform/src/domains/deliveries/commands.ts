@@ -8,6 +8,7 @@ import type {
   TeamResource,
 } from '@teloa/protocol'
 import { canonicalJson, sha256 } from '@teloa/protocol/node'
+import { taskCommandInputJson } from '@teloa/protocol'
 import type { TeamScope } from '../teams/index.ts'
 import { HttpError } from '../http/index.ts'
 import { ReportStore } from './store.ts'
@@ -36,7 +37,7 @@ export class WorkDeliveries extends ReportStore {
   ) {
     const audience = actor.kind === 'employee' ? actor.id : null
     const task = await this.task(client, owner, team, taskId, audience, true)
-    const digest = sha256(canonicalJson({ actor, taskId, input }))
+    const digest = sha256(taskCommandInputJson('delivery', actor, taskId, input))
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,104))', [
       team + ':' + input.requestId,
     ])

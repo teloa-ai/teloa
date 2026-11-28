@@ -122,6 +122,10 @@
 
 已受理消息的恢复入口沿用原对话的本人读权。Node 在调用模型前读取附件失败时，平台从原消息和执行结果取得可恢复的文字。实施范围及翻页、恢复的验收条件见[工作台规范](specs/workbench-page-parity/spec.md#scenario-从原输入框取回附件交付失败的请求)。
 
+### 查询任务操作的结果
+
+2026-11-27，依照 [B3 故障接续](../../../docs/architecture/core/b3-execution/recovery-and-retries.md#先核对再继续)，任务控制、报告交付和经办人变更共用同一条交互规则。平台从当前登录人的业务记录读取原操作，在各自写入地址之后提供 `GET requests/{requestId}?proof={digest}`。输入摘要沿用对应业务写入时保存的格式。工作台将已受理、暂未查到、回执无法核实分别处理，只有暂未查到时提供重新提交按钮。[任务目录与验收](evidence/work-directory-navigation.md)
+
 ### 提交前的自动审稿
 
 2026-11-26，复核原代码时确认，「复核后交付」来自员工交报告前的一次额外模型调用，由宿主按编辑计划生成正文。已请项目负责人决定首版是否支持团队显式开启这一步。建议保留原卡，沿用员工提交、本人按版本验收的已定流程。定稿后另建关联复核任务仍按 C5 办理。[原卡及浏览器验收](evidence/reviewed-delivery-card.md) · [定稿后的复核](../../../docs/architecture/modules/c5-tasks-and-handoffs.md)

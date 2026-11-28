@@ -18,6 +18,7 @@ import { answerSkillAuthority, skillProgramFileReader } from './skill-permits.ts
 import { localSchemaReader } from './local-mcp-permits.ts'
 import { templateSkills } from '../resources/index.ts'
 import { WorkControls } from './controls.ts'
+import { registerDeliveryReceipt } from '../deliveries/index.ts'
 import { refreshWorkerAvailability } from '../work-queue/index.ts'
 export const workRunsPlugin = {
   inject: {
@@ -103,6 +104,7 @@ export const workRunsPlugin = {
       )
     }
     const route = '/api/teams/:team/assignments/:task'
+    registerDeliveryReceipt(ctx, ctx.workDeliveries, route + '/control', 'control')
     ctx.http.route(ctx, 'GET', route + '/skills', async ({ request, params }) => {
       const owner = await ctx.identity.require(request)
       return ctx.database.transaction(async (client) => {

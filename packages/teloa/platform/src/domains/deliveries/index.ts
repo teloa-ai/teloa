@@ -4,6 +4,8 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import { WorkDeliveries } from './commands.ts'
 import { readFollowUp, endFollowUp } from './follow-ups.ts'
 import { mountProjectReports } from './project-reports.ts'
+import { registerDeliveryReceipt } from './command-receipts.ts'
+export { registerTaskReceipt, registerDeliveryReceipt } from './command-receipts.ts'
 export { ownedProjectReports } from './project-reports.ts'
 export { readFollowUp } from './follow-ups.ts'
 export { WorkDeliveries } from './commands.ts'
@@ -34,6 +36,7 @@ export const deliveriesPlugin = {
     const reports = new WorkDeliveries(ctx)
     ctx.set('workDeliveries', reports)
     const route = '/api/teams/:team/assignments/:task/delivery'
+    registerDeliveryReceipt(ctx, reports, route + '/commands', 'delivery')
     ctx.http.route(ctx, 'GET', route + '/follow-up', async ({ request, params, url }) => {
       const owner = await ctx.identity.require(request),
         employee = url.searchParams.get('asEmployee')

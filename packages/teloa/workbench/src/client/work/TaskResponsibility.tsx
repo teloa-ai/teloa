@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import {
   changeTaskResponsibility,
+  taskAssigneeReceipt,
   type ChangeTaskResponsibility,
   type TaskAssigneeReceipt,
   type TaskDirectoryRow,
@@ -11,7 +12,7 @@ import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useLightDraft } from '../light-dialog-drafts.ts'
 import { usePendingCommand } from '../use-pending-command.ts'
-import { useWorkbenchWrite } from '../use-workbench-write.ts'
+import { useTaskCommand, ResubmitTaskCommand, type TaskCommandAction } from './use-task-command.tsx'
 import { taskOwnerLabel } from './TaskList.tsx'
 import css from './TaskPage.module.css'
 
@@ -41,7 +42,14 @@ export function TaskResponsibilityPanel({
   )
   const [mode, setMode] = useState<'employee' | 'owner' | null>(null)
   const [saved, setSaved] = useState<TaskAssigneeReceipt>()
-  const write = useWorkbenchWrite(session, 'task-responsibility')
+  const write = useTaskCommand(
+    session,
+    task.teamId,
+    task.id,
+    path,
+    'responsibility',
+    taskAssigneeReceipt,
+  )
   const { pending, remember, storageError } = usePendingCommand(
     'teloa:pending-task-responsibility:' + session + ':' + task.id,
     changeTaskResponsibility,
@@ -94,10 +102,12 @@ export function TaskResponsibilityPanel({
       note: '',
     })
   }
-  async function confirm() {
+  async function confirm(mode: TaskCommandAction = 'send') {
+    const recovering = mode !== 'send'
     if (
       write.busy ||
       pending === 'damaged' ||
+      recovering !== Boolean(requested) ||
       (!requested && (!data || !target || stale || !note.trim()))
     )
       return
@@ -108,7 +118,7 @@ export function TaskResponsibilityPanel({
       note: note.trim(),
     }
     if (!requested && !remember(command)) return
-    const receipt = await write.send<TaskAssigneeReceipt>(path, command, 'POST', command.requestId)
+    const receipt = await write.submit(command, mode)
     if (receipt && remember(null)) {
       reset()
       setSaved(receipt)
@@ -209,14 +219,17 @@ export function TaskResponsibilityPanel({
       {requested && (
         <div className={css.pendingAction}>
           <p>{requested.note}</p>
-          {write.status && write.status >= 400 && write.status < 500 ? (
+          {write.rejected ? (
             <button type="button" onClick={recheck}>
               {t('task.detail.reviewCurrent')}
             </button>
           ) : (
-            <button type="button" disabled={write.busy} onClick={() => void confirm()}>
+            <button type="button" disabled={write.busy} onClick={() => void confirm('check')}>
               {t('collaboration.action.recover')}
             </button>
+          )}
+          {write.canResubmit(requested.requestId) && (
+            <ResubmitTaskCommand busy={write.busy} submit={() => void confirm('resubmit')} />
           )}
         </div>
       )}

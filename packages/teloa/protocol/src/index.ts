@@ -485,6 +485,8 @@ export * from './teams/employee-avatars.ts'
 export * from './teams/employee-profiles.ts'
 export * from './teams/employee-lifecycle.ts'
 export * from './records/task-responsibility.ts'
+export * from './records/command-receipt.ts'
+export { deliveryReceipt } from './records/delivery.ts'
 
 export * from './models/local-inventory.ts'
 
