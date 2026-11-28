@@ -144,7 +144,8 @@ export function ProjectMemoryShares({
   const [comparison, setComparison] = useState<Comparison | null>(null)
   const incoming = rows?.find((r) => r.id === comparison?.id)
   const write = useWorkbenchWrite(session, 'memory')
-  const region = useRef<HTMLElement>(null)
+  const withdrawal = useSurfacePress(session + ':' + root)
+  const region = withdrawal.surface.ref
   const returnTo = useRef<string | null>(null)
   const compared = useRef<HTMLElement>(null)
   const canCompare =
@@ -198,11 +199,15 @@ export function ProjectMemoryShares({
       <div className={css.savedContext} hidden={!!comparison}>
         {children}
       </div>
-      {(comparison || !!rows?.length || !!listing.error) && (
+      {(comparison || !!listing.page?.items.length || !!listing.error) && (
         <section
           className={comparison ? undefined : css.contextSection}
           aria-label={t('project.memory.shares')}
-          ref={region}
+          {...withdrawal.surface}
+          onPointerUp={(event) => {
+            if (listing.error || comparison) withdrawal.clear()
+            withdrawal.surface.onPointerUp(event)
+          }}
         >
           {!comparison && <h3>{t('project.memory.shares')}</h3>}
           {write.error && <p role="alert">{write.error}</p>}
@@ -329,6 +334,9 @@ export function ProjectMemoryShares({
                   <button
                     type="button"
                     disabled={write.busy}
+                    onPointerDown={(event) => {
+                      if (!write.busy) withdrawal.begin(event, () => void change(share, 'withdraw'))
+                    }}
                     onClick={() => void change(share, 'withdraw')}
                   >
                     {t('project.memory.revoke')}

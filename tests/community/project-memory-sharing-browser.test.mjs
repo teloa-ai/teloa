@@ -239,8 +239,41 @@ test(
     await button(compare, '采用此版本').click()
     await details.getByText('第三版约定周三交付。', { exact: true }).waitFor()
     assert.equal((await f.json('GET', received)).items[0].version, 3)
-    await button(details, '撤销分享').click()
+    const changePath = received + '/' + lost.id + '/changes'
+    const withdrawals = []
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname === changePath && r.method() === 'POST')
+        withdrawals.push(r.postDataJSON())
+    })
+    const revoke = button(details, '撤销分享')
+    const firstPress = await pressMouseOn(page, revoke)
+    await page.mouse.move(firstPress.x + firstPress.width + 24, firstPress.y)
+    await page.mouse.up()
+    assert.equal(withdrawals.length, 0)
+    await pressMouseOn(page, revoke)
+    const reread = f.holdSuccessfulResponses('GET', received)
+    try {
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await reread.received
+      await details.getByText('第三版约定周三交付。', { exact: true }).waitFor({ state: 'hidden' })
+      assert.equal(withdrawals.length, 0)
+      const response = page.waitForResponse(
+        (r) => new URL(r.url()).pathname === changePath && r.request().method() === 'POST',
+        { timeout: 8000 },
+      )
+      const [answer] = await Promise.all([response, page.mouse.up()])
+      assert.equal(answer.status(), 200)
+      assert.deepEqual(await answer.json(), { id: lost.id, version: 3, withdrawn: true })
+    } finally {
+      reread.release()
+    }
     await shares.getByText('已撤销分享', { exact: true }).waitFor()
+    assert.equal(withdrawals.length, 1)
+    assert.equal(withdrawals[0].expectedVersion, 3)
+    assert.equal(withdrawals[0].action, 'withdraw')
+    const after = (await f.json('GET', received)).items.find((item) => item.id === lost.id)
+    assert.equal(after.status, 'withdrawn')
+    assert.equal(after.entry, null)
     assert.equal((await shares.textContent()).includes('第三版约定周三交付。'), false)
   },
 )
