@@ -74,3 +74,11 @@ node --test --test-concurrency=1 tests/community/workbench-{assets,chat,login,st
 ```
 
 以 `0a13f393` 为基线执行 `pnpm check:quality`，3,147 个变更文件通过检查。逐页清册核对了 74 个固定版上游包和 53 行迁前迁后双视口图。66 处原注册中仍有 14 处部分接入、8 处仅迁源码。[当前逐项边界](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)
+
+在同一份发行包上断网开箱，工作台显示三条虚构记录，示例看板计数为 1、1、0，正式团队的记录和连接均为零，浏览器对外请求为零。Ubuntu 的首次安装联跑中，原生 pnpm 通过，Compose 已完成配对并下载文件，随后在等待连接地址输入框时超时。保留该结果，在同一构建单独复跑 Compose，通过，用时 44.7 秒。两种安装的组件、数据库版本和 Worker 程序一致。随后完成 11 个卷的冷恢复，70,016 字节的已确认正文完整，结果未知的操作有一次写入、一次核对，拒绝的操作为零次写入。[配对](../../../../tests/community/personal-node-compose.test.mjs) · [冷恢复](../../../../tests/community/recovery/acceptance.mjs)
+
+## 在独立 Ubuntu 复验退出登录提交 `82c693e1`
+
+2026-11-28，从 macOS 生成的发行源码包 SHA-256 为 `18b9c39b7dc3055c05dffae367ebfd5f550510ff0ed5dc5c47bfadcc0cbc7c5b`。macOS 从源码包、Ubuntu 从仅含新职责包的同提交检出离线安装并构建。平台、Node、适配器和工作台的摘要相同，工作台资产为 `ec46b4b74c145ae5bd6f3cf501db3fdd426a8add73c5eb7efffbd2d5fdf503af`。扣除工作流包中与机器有关的调试映射后，九份 Worker 程序逐字节摘要一致。Ubuntu 也从发行包建成了平台、Node、Worker 和执行器四个镜像。
+
+独立 Ubuntu 的六份测试共 14/14 通过，零跳过、零取消，用时 293.7 秒。其中一项在另一标签页显式退出后让身份接口返回 503，设置页清除了原登录的私有内容。其余用例覆盖六标签页对话、独立发行平台登录、实时连接恢复及测试数据库的启动和清理。[跨设备设置与退出](../../../../tests/community/workbench-display.test.mjs) · [数据库测试环境](../../../../tests/community/database-fixture.mjs)
