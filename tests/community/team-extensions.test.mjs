@@ -190,6 +190,9 @@ test(
     )
     assert.equal(rows.length, 1)
     await writeFile(join(f.dir, 'sealed', rows[0].id, 'content'), Buffer.alloc(bytes.length))
+    await page.addInitScript(() => {
+      globalThis.EventSource = undefined
+    })
     await page.reload({ waitUntil: 'commit' })
     await panel.getByText('已登记的文件缺失或损坏，请重新提供原件。').waitFor()
     assert.equal(await link.count(), 0)
@@ -198,7 +201,22 @@ test(
       (await Promise.all([put(path), put(path)])).map((res) => res.status()),
       [200, 200],
     )
-    await page.reload({ waitUntil: 'commit' })
+    const held = f.holdSuccessfulResponses('GET', detail(a))
+    const foreground = () =>
+      page.evaluate(() => globalThis.document.dispatchEvent(new Event('visibilitychange')))
+    try {
+      await foreground()
+      await held.received
+      // A second foreground check reaches the shared feed while the extension response is delayed.
+      for (let i = 0; i < 2; i++)
+        await Promise.all([
+          page.waitForResponse((r) => r.url() === f.base + '/workbench/attention/count' && r.ok()),
+          foreground(),
+        ])
+      assert.equal(held.count(), 1)
+    } finally {
+      held.release()
+    }
     await link.waitFor()
     assert.deepEqual(await (await page.request.get(f.base + path)).body(), bytes)
     const after = await f.ctx.database.pool.query(

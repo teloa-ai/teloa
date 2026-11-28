@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, PackageOpen, Puzzle, RefreshCw } from 'lucide-react'
 import type { TeamExtension, TeamExtensionDetail, TeamDetail } from '@teloa/protocol'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
@@ -34,11 +34,16 @@ export function MarketPluginInstallations({
     team = route.get('extensionOwner'),
     after = route.get('extensionAfter')
   const [revision, refresh] = useState(0)
+  const completedRead = useRef<number>()
   useEffect(() => {
     const changed = () => refresh((n) => n + 1)
     const feed = observeWorkbench(owner, {
       snapshot: changed,
-      refresh: changed,
+      refresh: () => {
+        // Foreground checks and polling can share a read. Confirmed changes still invalidate it.
+        const completed = completedRead.current
+        refresh((n) => (n === completed ? n + 1 : n))
+      },
       clear: changed,
       notice: (n) => {
         if (
@@ -80,6 +85,11 @@ export function MarketPluginInstallations({
     revision,
     true,
   )
+  const reads = selected ? [detail] : [directory, teams]
+  const settled = reads.every((read) => 'revision' in read && read.revision === revision)
+  useLayoutEffect(() => {
+    completedRead.current = settled ? revision : undefined
+  }, [settled, revision])
   const listLink = link({ extension: null, extensionOwner: null })
   const controls = (
     <div className={css.buttons}>

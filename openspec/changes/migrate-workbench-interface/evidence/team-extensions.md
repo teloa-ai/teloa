@@ -41,3 +41,9 @@ Firefox 从「设置 → 平台扩展」在甲团队上传一份真实的合成 
 市场和设置的「实际运行」均从团队固定版安装读取。配对状态、许可决定和实际加载状态分别显示。读到宿主的结果或失去可信读口时，两处使用同一份状态映射。[受监督宿主的验收](../../integrate-community-backend/verification/isolated-dsh-extensions.md#工作台读取受监督宿主)
 
 在关闭热加载的 DSH 宿主中，从设置页点「停用」，刷新后同一份安装仍分别显示启用选择与实际运行状态。[设置页实拍](skeleton-screens/current-extension-restart-pending.png) · [使用入口和旧调用的核对](../../integrate-community-backend/verification/isolated-dsh-extensions.md#停用后等待重启)
+
+## 无事件流时读取扩展管理页
+
+2026-11-28，在 Firefox 关闭事件流，保留已打开的团队扩展详情。从另一端修复已损坏的扩展原件，暂扣平台查到新状态的响应，再连续让标签页回到前台。改动前平台收到两次详情读取，前一次被页面取消。修正后只收到一次。放行该响应，原页重新显示下载入口，取回的字节与修复后的原件相同。收到明确的许可或宿主状态变更时，页面仍立即重新核对。[浏览器用例](../../../../tests/community/team-extensions.test.mjs)
+
+工作台构建和类型检查通过。用这份构建串行运行团队扩展、许可、宿主状态及真实 Docker 宿主四份测试，10/10 通过，用时 149 秒。另一个已登录的浏览器能看见撤权，关闭热加载的宿主在停用后继续回报实际运行状态，旧使用地址拒绝新调用。[双设备许可](../../../../tests/community/extension-permissions.test.mjs) · [真实宿主](../../../../tests/community/extensions/isolated-host.test.mjs)
