@@ -70,34 +70,32 @@ export const materialsPlugin = {
       version = doc + '/versions/:version',
       team = '/api/teams/:team/materials'
     ctx.http.route(ctx, 'GET', path, async ({ request, url }) => {
-      const owner = await ctx.identity.require(request),
+      const owner = await ctx.identity.requireOwnerView(request, url),
         q = url.searchParams.get('q')?.trim() ?? ''
       if (q.length > 240 || q.includes('\0')) throw new HttpError(422, 'invalid_material_query')
       return materials.list(owner, materialPageCursor(url), q)
     })
     ctx.http.route(ctx, 'POST', path, async ({ request, url }) => {
-      const owner = await ctx.identity.require(request),
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = createMaterial.safeParse(await jsonBody(request, materialRequestBytes))
       if (!input.success) throw new HttpError(422, 'invalid_material')
-      if (input.data.source.kind === 'edition-copy' && url.searchParams.has('asEmployee'))
-        throw new HttpError(403, 'owner_required')
       return materials.write(owner, null, input.data)
     })
-    ctx.http.route(ctx, 'POST', doc + '/versions', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', doc + '/versions', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = reviseMaterial.safeParse(await jsonBody(request, materialRequestBytes))
       if (!input.success) throw new HttpError(422, 'invalid_material')
       return materials.write(owner, params.doc!, input.data)
     })
     ctx.http.route(ctx, 'GET', doc + '/versions', async ({ request, params, url }) => {
-      const owner = await ctx.identity.require(request),
+      const owner = await ctx.identity.requireOwnerView(request, url),
         before = url.searchParams.get('before')
       return ctx.database.transaction((c) =>
         materials.history(c, owner, params.doc!, before === null ? null : versionNumber(before)),
       )
     })
-    ctx.http.route(ctx, 'GET', version, async ({ request, params }) => {
-      const owner = await ctx.identity.require(request)
+    ctx.http.route(ctx, 'GET', version, async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url)
       return ctx.database.transaction(async (c) => {
         await materials.document(c, owner, params.doc!)
         const row = await materials.version(c, params.doc!, versionNumber(params.version!))
@@ -105,8 +103,8 @@ export const materialsPlugin = {
         return materials.content(row)
       })
     })
-    ctx.http.route(ctx, 'PUT', version + '/distribution', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'PUT', version + '/distribution', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = materialDistribution.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_material_distribution')
       return ctx.database.transaction((c) =>
@@ -130,8 +128,7 @@ export const materialsPlugin = {
       'PUT',
       team + '/:doc/search-enrollment',
       async ({ request, params, url }) => {
-        const owner = await ctx.identity.require(request)
-        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        const owner = await ctx.identity.requireOwnerView(request, url)
         const input = materialSearchEnrollment.safeParse(await jsonBody(request))
         if (!input.success) throw new HttpError(422, 'invalid_material_search_enrollment')
         return ctx.database.transaction((c) =>
@@ -140,8 +137,7 @@ export const materialsPlugin = {
       },
     )
     ctx.http.route(ctx, 'PUT', team + '/:doc/search-status', async ({ request, params, url }) => {
-      const owner = await ctx.identity.require(request)
-      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      const owner = await ctx.identity.requireOwnerView(request, url)
       const input = changeMaterialSearch.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_material_search_enrollment')
       return ctx.database.transaction((c) =>
@@ -165,8 +161,7 @@ export const materialsPlugin = {
       'PUT',
       team + '/:doc/versions/:version/search-index',
       async ({ request, params, url }) => {
-        const owner = await ctx.identity.require(request)
-        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        const owner = await ctx.identity.requireOwnerView(request, url)
         const input = materialIndexRebuild.safeParse(await jsonBody(request))
         if (!input.success) throw new HttpError(422, 'invalid_material_search_index')
         return ctx.database.transaction((c) =>
@@ -220,8 +215,8 @@ export const materialsPlugin = {
         )
       },
     )
-    ctx.http.route(ctx, 'PUT', doc + '/head', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'PUT', doc + '/head', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = adoptPackageMaterial.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_material_edition')
       return ctx.database.transaction((c) =>
@@ -235,26 +230,26 @@ export const materialsPlugin = {
         ),
       )
     })
-    ctx.http.route(ctx, 'GET', doc + '/teams', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request)
+    ctx.http.route(ctx, 'GET', doc + '/teams', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url)
       return ctx.database.transaction(async (c) => ({
         items: await materialEditTargets(c, owner, materials, params.doc!),
       }))
     })
-    ctx.http.route(ctx, 'GET', team + '/:doc/edition', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request)
+    ctx.http.route(ctx, 'GET', team + '/:doc/edition', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url)
       return ctx.database.transaction((c) =>
         teamEditionState(c, owner, materials, params.team!, params.doc!),
       )
     })
-    ctx.http.route(ctx, 'GET', team + '/:doc/current', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request)
+    ctx.http.route(ctx, 'GET', team + '/:doc/current', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url)
       return ctx.database.transaction((c) =>
         teamEditionBody(c, owner, materials, params.team!, params.doc!),
       )
     })
-    ctx.http.route(ctx, 'POST', team + '/:doc/versions', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', team + '/:doc/versions', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = reviseMaterial.safeParse(await jsonBody(request, materialRequestBytes))
       if (!input.success) throw new HttpError(422, 'invalid_material')
       return materials.write(owner, params.doc!, input.data, {
@@ -264,36 +259,41 @@ export const materialsPlugin = {
         },
       })
     })
-    ctx.http.route(ctx, 'PUT', team + '/:doc/edition', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'PUT', team + '/:doc/edition', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = resolveMaterialEdit.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_material_resolution')
       return ctx.database.transaction((c) =>
         resolveTeamEdition(c, owner, materials, params.team!, params.doc!, input.data),
       )
     })
-    ctx.http.route(ctx, 'GET', team + '/:doc/employees', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request)
+    ctx.http.route(ctx, 'GET', team + '/:doc/employees', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url)
       return ctx.database.transaction(async (c) => ({
         items: await materialGrants(c, owner, params.team!, params.doc!),
       }))
     })
-    ctx.http.route(ctx, 'PUT', team + '/:doc/employees/:person', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
-        input = employeeMaterialGrant.safeParse(await jsonBody(request))
-      if (!input.success) throw new HttpError(422, 'invalid_material_grant')
-      return ctx.database.transaction((c) =>
-        changeMaterialGrant(c, owner, params.team!, params.doc!, params.person!, input.data),
-      )
-    })
-    ctx.http.route(ctx, 'GET', team + '/:doc/use', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request)
+    ctx.http.route(
+      ctx,
+      'PUT',
+      team + '/:doc/employees/:person',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.requireOwnerView(request, url),
+          input = employeeMaterialGrant.safeParse(await jsonBody(request))
+        if (!input.success) throw new HttpError(422, 'invalid_material_grant')
+        return ctx.database.transaction((c) =>
+          changeMaterialGrant(c, owner, params.team!, params.doc!, params.person!, input.data),
+        )
+      },
+    )
+    ctx.http.route(ctx, 'GET', team + '/:doc/use', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url)
       return ctx.database.transaction((c) =>
         teamUse(c, owner, materials, params.doc!, params.team!),
       )
     })
-    ctx.http.route(ctx, 'PUT', team + '/:doc/use', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'PUT', team + '/:doc/use', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = materialTeamUse.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_material_team_use')
       return ctx.database.transaction((c) =>

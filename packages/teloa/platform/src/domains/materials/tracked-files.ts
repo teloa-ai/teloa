@@ -253,29 +253,29 @@ export const trackedMaterialsPlugin = {
   apply(ctx: Context) {
     const files = new TrackedMaterialFiles(ctx),
       endpoint = '/api/materials/tracked-files'
-    ctx.http.route(ctx, 'POST', endpoint + '/preview', async ({ request }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', endpoint + '/preview', async ({ request, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = previewTrackedMaterial.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_markdown_file')
       const result = await files.preview(owner, input.data.environmentId, input.data.path)
-      await ctx.identity.require(request)
+      await ctx.identity.requireOwnerView(request, url)
       return result
     })
-    ctx.http.route(ctx, 'POST', endpoint, async ({ request }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', endpoint, async ({ request, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = confirmTrackedMaterial.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_markdown_file')
-      return files.register(owner, input.data, () => ctx.identity.require(request))
+      return files.register(owner, input.data, () => ctx.identity.requireOwnerView(request, url))
     })
     const path = '/api/materials/:doc/file-source'
-    ctx.http.route(ctx, 'GET', path, async ({ request, params }) =>
-      files.state(await ctx.identity.require(request), params.doc!),
+    ctx.http.route(ctx, 'GET', path, async ({ request, params, url }) =>
+      files.state(await ctx.identity.requireOwnerView(request, url), params.doc!),
     )
-    ctx.http.route(ctx, 'POST', path + '/refresh', async ({ request, params }) =>
-      files.refresh(await ctx.identity.require(request), params.doc!),
+    ctx.http.route(ctx, 'POST', path + '/refresh', async ({ request, params, url }) =>
+      files.refresh(await ctx.identity.requireOwnerView(request, url), params.doc!),
     )
-    ctx.http.route(ctx, 'POST', path + '/stop', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', path + '/stop', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = z
           .strictObject({ expectedVersion: z.int().positive() })
           .safeParse(await jsonBody(request))

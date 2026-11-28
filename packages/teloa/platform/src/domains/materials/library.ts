@@ -161,8 +161,8 @@ async function recordVisit(
 export function registerMaterialLibrary(ctx: Context, store: MaterialStore) {
   const path = '/api/material-library'
   async function ownerOf(request: IncomingMessage, url: URL) {
-    const owner = await ctx.identity.require(request)
-    if (['team', 'employee', 'asEmployee'].some((k) => url.searchParams.has(k)))
+    const owner = await ctx.identity.requireOwnerView(request, url)
+    if (url.searchParams.has('team') || url.searchParams.has('employee'))
       throw new HttpError(403, 'owner_required')
     return owner
   }

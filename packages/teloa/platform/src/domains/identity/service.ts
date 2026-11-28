@@ -149,6 +149,12 @@ export class Identity {
     return state
   }
 
+  async requireOwnerView(request: IncomingMessage, url: URL): Promise<Principal> {
+    const owner = await this.require(request)
+    if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+    return owner
+  }
+
   async sessions(owner: string) {
     const result = await this.db.pool.query(
       'SELECT id,created_at AS "createdAt",expires_at AS "expiresAt" FROM web_sessions WHERE owner_id=$1 AND expires_at>now() ORDER BY created_at,id',

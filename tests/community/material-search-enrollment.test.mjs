@@ -4,6 +4,77 @@ import { test } from 'node:test'
 import { protocolFixture } from './protocol-fixture.mjs'
 import { recordTeam, activateTeamEmployee } from './business-fixture.mjs'
 
+test('the employee material view reads authorized editions and keeps original documents and administration with the owner', async (t) => {
+  const { api, json, endpoint, closePeers } = await protocolFixture(t, { pairAssistant: false })
+  const team = await recordTeam(json, '资料视角核对')
+  const member = await activateTeamEmployee(json, team, endpoint)
+  closePeers(() => member.peer.stop())
+  const employee = member.employee.id
+  const scope = '?asEmployee=' + employee
+  const library = '/api/materials'
+  const create = {
+    requestId: randomUUID(),
+    format: 'text',
+    title: '核对清单',
+    body: '仅用于资料视角验收',
+    source: { kind: 'authored' },
+  }
+  const doc = await json('POST', library, create)
+  const original = library + '/' + doc.documentId
+  const directory = '/api/teams/' + team.id + '/materials'
+  const selected = directory + '/' + doc.documentId
+  const grant = selected + '/employees/' + employee
+  await json('PUT', selected + '/use', {
+    expectedRevision: 0,
+    use: { mode: 'follow', searchable: false },
+  })
+  await json('PUT', grant, { expectedRevision: 0, access: 'read' })
+  const edit = {
+    requestId: randomUUID(),
+    expectedVersion: 1,
+    format: 'text',
+    title: create.title,
+    body: '本人另存的版本',
+  }
+  const ownerOnly = [
+    ['GET', library],
+    ['GET', original + '/versions'],
+    ['GET', original + '/versions/1'],
+    ['GET', original + '/teams'],
+    ['GET', selected + '/edition'],
+    ['GET', selected + '/current'],
+    ['GET', selected + '/use'],
+    ['GET', selected + '/employees'],
+    ['POST', library, { ...create, requestId: randomUUID() }],
+    ['POST', original + '/versions', edit],
+    ['PUT', original + '/versions/1/distribution', { expectedRevision: 0, allowed: true }],
+    ['POST', selected + '/versions', edit],
+    ['PUT', grant, { expectedRevision: 1, access: 'edit' }],
+    ['PUT', selected + '/use', { expectedRevision: 1, use: { mode: 'remove' } }],
+    ['GET', original + '/file-source'],
+    ['POST', original + '/file-source/refresh'],
+    ['POST', original + '/file-source/stop', { expectedVersion: 1 }],
+    ['POST', library + '/tracked-files/preview', { environmentId: randomUUID(), path: 'notes.md' }],
+  ]
+  for (const [method, path, input] of ownerOnly) {
+    const result = await api(method, path + scope, input)
+    assert.equal(result.status, 403, method + ' ' + path)
+    assert.equal((await result.json()).error, 'owner_required')
+  }
+  assert.equal((await api('GET', library + scope, undefined, '')).status, 401)
+  assert.equal((await json('GET', original + '/versions')).head, 1)
+  assert.equal((await json('GET', original + '/versions/1')).distributable, false)
+  assert.equal((await json('GET', selected + '/edition')).local, null)
+  assert.equal((await json('GET', selected + '/use')).revision, 1)
+  assert.ok(
+    (await json('GET', directory + scope)).items.some((row) => row.documentId === doc.documentId),
+  )
+  assert.equal((await json('GET', selected + '/versions/1' + scope)).body, create.body)
+  await json('PUT', grant, { expectedRevision: 1, access: 'none' })
+  assert.equal((await api('GET', selected + '/versions/1' + scope)).status, 404)
+  assert.equal((await json('GET', original + '/versions/1')).body, create.body)
+})
+
 test('an owner can enroll only a still-adopted edition visible to the selected employee and retries preserve other teams and grants', async (t) => {
   const { api, json, endpoint, closePeers } = await protocolFixture(t, { pairAssistant: false })
   const a = await recordTeam(json, '甲资料组'),

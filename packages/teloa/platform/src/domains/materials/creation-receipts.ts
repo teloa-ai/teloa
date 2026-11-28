@@ -9,11 +9,8 @@ export function registerMaterialCreationReceipts(ctx: Context) {
   } as const
   for (const kind of ['copy', 'message'] as const) {
     ctx.http.route(ctx, 'GET', paths[kind], async ({ request, params, url }) => {
-      const owner = await ctx.identity.require(request)
-      if (
-        url.searchParams.has('asEmployee') ||
-        (kind === 'message' && (url.searchParams.has('employee') || url.searchParams.has('team')))
-      )
+      const owner = await ctx.identity.requireOwnerView(request, url)
+      if (kind === 'message' && (url.searchParams.has('employee') || url.searchParams.has('team')))
         throw new HttpError(403, 'owner_required')
       const input = materialCreationLookup.safeParse({
         ...Object.fromEntries(url.searchParams),
