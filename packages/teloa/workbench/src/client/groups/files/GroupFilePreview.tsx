@@ -121,7 +121,7 @@ export function GroupFilePreview({
             label={snapshot ? file.name : t('collaboration.view.materials')}
             metadata={t('collaboration.attachment.section')}
             text={snapshot?.text ?? null}
-            previewKind={snapshot?.kind ?? 'download-only'}
+            previewKind={value.snapshot.kind}
             imageBlob={snapshot?.kind === 'image' ? snapshot.blob : null}
             backLabel={t('group.materials.back')}
             onBack={close}

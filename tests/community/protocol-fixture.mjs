@@ -12,7 +12,7 @@ import { NodeJournal } from '../../packages/teloa/node/lib/index.js'
 import { publicIdentity, controlPath } from '../../packages/teloa/protocol/lib/node/index.js'
 
 /** Pause real HTTP responses while allowing the platform to finish its permission checks. */
-function holdResponses(server, method, path, allSuccessful) {
+export function holdResponses(server, method, path, allSuccessful) {
   const ready = Promise.withResolvers(),
     gate = Promise.withResolvers()
   let cancelled = 0
@@ -31,9 +31,11 @@ function holdResponses(server, method, path, allSuccessful) {
         void gate.promise.then(() => {
           if (!response.destroyed) response.uncork()
         })
-        response.once('close', () => {
+        const recordClose = () => {
           if (!response.writableFinished) cancelled++
-        })
+        }
+        if (response.closed) recordClose()
+        else response.once('close', recordClose)
         ready.resolve(status)
       }
       return true

@@ -169,10 +169,25 @@ test(
         animations: 'disabled',
       })
     }
-    await preview.getByRole('button', { name: '源文本' }).click()
-    assert.equal(await preview.locator('pre').innerText(), body)
     const filePath = root + '/files/' + meta.id + '/content'
     const employeePath = filePath + '?asEmployee=' + employee.id
+    const source = preview.getByRole('button', { name: '源文本' })
+    await pressMouseOn(page, source)
+    const checkSource = f.holdSuccessfulResponses('GET', employeePath)
+    try {
+      await f.json('POST', root + '/messages', {
+        requestId: randomUUID(),
+        body: '切换资料视图时收到群消息',
+      })
+      assert.equal(await checkSource.received, 200)
+      await preview.locator('[aria-busy="true"]').waitFor()
+      assert.equal(await preview.getByText('下班前核对这份清单。').count(), 0)
+      await page.mouse.up()
+    } finally {
+      checkSource.release()
+    }
+    assert.equal(await preview.locator('pre').innerText(), body)
+    assert.equal(await source.getAttribute('aria-current'), 'page')
     const second = await context.newPage()
     await second.goto(f.base + '/#groups?group=' + id)
     await second.getByRole('heading', { name: '资料交接' }).waitFor()

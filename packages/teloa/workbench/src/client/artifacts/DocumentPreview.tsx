@@ -37,6 +37,7 @@ export function DocumentPreview({
     [imageError, setImageError] = useState(false),
     [error, setError] = useState(''),
     [downloading, setDownloading] = useState(false)
+  const sourceAvailable = text !== null || (checking && ['markdown', 'text'].includes(previewKind))
   const generation = useRef(0),
     scrolls = useRef({ preview: 0, source: 0 }),
     content = useRef<HTMLDivElement>(null),
@@ -138,7 +139,7 @@ export function DocumentPreview({
             >
               {t('artifact.panel.text.045')}
             </button>
-            {text !== null && (
+            {sourceAvailable && (
               <button
                 type="button"
                 aria-current={view === 'source' ? 'page' : undefined}

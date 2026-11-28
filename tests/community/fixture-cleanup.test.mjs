@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer, get } from 'node:http'
 import test from 'node:test'
-import { stopFixtureDatabase } from './protocol-fixture.mjs'
+import { holdResponses, stopFixtureDatabase } from './protocol-fixture.mjs'
 import { startFixtureDatabase } from './database-fixture.mjs'
 
 test('transient Docker startup failures are retried only after cleaning up the named database attempt', async () => {
@@ -62,4 +64,25 @@ test('database fixture cleanup only retries a running-container conflict and fin
     else await stopFixtureDatabase(database)
     assert.equal(calls, errors.length)
   }
+})
+
+test('a browser disconnect before a late successful response still counts as a cancelled read', async (t) => {
+  const server = createServer()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const held = holdResponses(server, 'GET', '/', true)
+  t.after(held.release)
+  const pending = once(server, 'request')
+  const request = get('http://127.0.0.1:' + server.address().port + '/')
+  const failed = once(request, 'error')
+  const [, response] = await pending
+  const closed = once(response, 'close')
+  request.destroy()
+  await Promise.all([failed, closed])
+  response.writeHead(200)
+  response.end('synthetic file')
+  assert.equal(await held.received, 200)
+  assert.equal(held.count(), 1)
+  assert.ok(held.wasCancelled())
 })
