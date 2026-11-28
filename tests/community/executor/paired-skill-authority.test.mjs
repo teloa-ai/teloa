@@ -269,7 +269,7 @@ for (const dialer of ['platform', 'node']) {
       })
       worker = await teamTurnWorker(f.ctx.database.pool.options.connectionString)
       await until(() => turns[0], Boolean, 'issued project task', 35000)
-      const signal = AbortSignal.timeout(45000)
+      const signal = t.signal
       await assert.rejects(
         node.skillAuthority.list({ ...originalCommand, commandId: randomUUID() }, null, signal),
       )

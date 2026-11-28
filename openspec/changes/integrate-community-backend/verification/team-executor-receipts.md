@@ -36,3 +36,7 @@ Node.js 24.22.1 下，员工直聊、项目任务、两种连接方向、隔离�
 Node 离线、宿主进程停掉、员工代查或尚未登记时均未取得运行证明。平台收到宿主响应前撤销登记时，待处理的查询返回 404。重新登记相同公钥后，持旧登记的宿主仍无法作答。版本 2 的连接明确返回不支持核对。另一项本机套接字测试用故障回调模拟隔离条件未通过，验证了其签名结果和拒绝无关平台、过期登记的顺序。[本机签名与隔离测试](../../../../tests/community/executor/skill-permit.test.mjs) · [协议兼容](../../../../tests/community/node-protocol-versions.test.mjs)
 
 构建协议、平台、Node、执行器和工作台，四个使用协议的包均通过类型检查。用 Node.js 24.22.1 串行运行 `employee-scripts`、`paired-skill-authority`、`skill-permit`、`node-protocol-versions` 和 `skill-program-permissions`，15/15 通过，耗时 112.4 秒，零失败、跳过或取消。[部署者操作](../../../../docs/deployment/team-skill-executor.md#从工作台核对执行器)
+
+## 两种连接方向的回执恢复复验
+
+2026-11-28。冻结提交 `1d8210b9` 中，平台主动连接的用例共用了一个 45 秒的取消信号，在注入回执丢失前就已中止。验收现在用测试本身的取消信号贯穿各操作，保留整项 125 秒的时限和协议原有的单次授权期限。重新运行 `node --test tests/community/executor/paired-skill-authority.test.mjs`，两种连接方向 2/2 通过，耗时 103 秒。两者均触发预设的回执丢失，再通过只查回执的宿主取回同一计算结果。[用例](../../../../tests/community/executor/paired-skill-authority.test.mjs)
