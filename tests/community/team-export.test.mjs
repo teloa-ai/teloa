@@ -386,7 +386,10 @@ test(
     await receivingPage.goto(receiver.base + '/#business?team=' + simple.id)
     const business = receivingPage.locator('[data-business-workspace]')
     await business.getByRole('heading', { name: '这个团队尚未采用台账、看板或数据源。' }).waitFor()
-    assert.equal(await business.getByRole('navigation').count(), 0)
+    const navigation = business.getByRole('navigation')
+    assert.deepEqual(await navigation.getByRole('button').allTextContents(), ['协作群'])
+    await navigation.getByRole('button', { name: '协作群', exact: true }).click()
+    await business.getByText('还没有协作群', { exact: true }).waitFor()
     assert.deepEqual(
       (await receiver.json('GET', '/api/teams/' + simple.id + '/sources')).sources,
       [],
