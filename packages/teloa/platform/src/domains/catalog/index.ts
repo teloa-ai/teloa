@@ -281,6 +281,8 @@ export class TeamCatalog {
         ? await this.marketPackage(input, bundled.marketSnapshotDigest, catalog.teams)
         : catalog.teams.find((e) => identity(e) === identity(input))
     if (!entry) throw new HttpError(404, 'catalog_entry_missing')
+    if (input.kind === 'official' && input.digest && input.digest !== entry.digest)
+      throw new HttpError(409, 'package_preview_changed')
     const cached = await this.db.pool.query<{ document: string }>(
       'SELECT document FROM team_package_cache WHERE digest=$1',
       [entry.digest],

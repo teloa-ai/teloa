@@ -1,6 +1,11 @@
-import { useRef, useState } from 'react'
-import type { ExampleEntry, TeamExampleInfo } from '@teloa/protocol'
-import { teamRequest } from './teams-client.ts'
+import { useEffect, useRef, useState } from 'react'
+import {
+  examplePackageRef,
+  teamExampleInfo,
+  type ExampleEntry,
+  type ExamplePackageRef,
+} from '@teloa/protocol'
+import { teamRequest, TeamRequestError } from './teams-client.ts'
 import { businessLink } from './business/route.ts'
 import { useI18n } from './i18n/provider.tsx'
 import { Button } from './conversation/primitives/Button.tsx'
@@ -9,33 +14,64 @@ export function OpenExample() {
   const { t } = useI18n(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
-  const request = useRef<string>()
+  const pending = useRef<{ requestId: string; package: ExamplePackageRef }>()
+  const active = useRef<AbortController>()
+  useEffect(() => () => active.current?.abort(), [])
   async function open() {
-    if (busy) return
+    if (active.current) return
+    const controller = new AbortController()
+    active.current = controller
+    const origin = location.hash
+    const here = () => !controller.signal.aborted && location.hash === origin
     setBusy(true)
     setError('')
     try {
-      const list = await teamRequest<{ examples: ExampleEntry[] }>('/api/team-examples')
-      const example = list.examples[0]
-      if (!example) {
-        setError(t('example.unavailable'))
-        return
+      if (!pending.current) {
+        const list = await teamRequest<{ examples: ExampleEntry[] }>(
+          '/api/team-examples',
+          'GET',
+          undefined,
+          controller.signal,
+        )
+        if (!here()) return
+        const example = list.examples[0]
+        if (!example) {
+          setError(t('example.unavailable'))
+          return
+        }
+        const selected = examplePackageRef.safeParse(example.package)
+        if (!selected.success) throw Error(t('task.directory.responseMismatch'))
+        pending.current = { requestId: crypto.randomUUID(), package: selected.data }
       }
-      request.current ??= crypto.randomUUID()
-      const result = await teamRequest<TeamExampleInfo>('/api/team-examples', 'POST', {
-        requestId: request.current,
-        package: example.package,
-      })
-      request.current = undefined
+      const command = pending.current
+      const receipt = teamExampleInfo.safeParse(
+        await teamRequest('/api/team-examples', 'POST', command, controller.signal),
+      )
+      if (!here()) return
+      if (!receipt.success) throw Error(t('task.directory.responseMismatch'))
+      const result = receipt.data,
+        selected = command.package
+      if (
+        result.package.source !== selected.source ||
+        result.package.key !== selected.key ||
+        result.package.version !== selected.version ||
+        result.package.digest !== selected.digest
+      )
+        throw Error(t('task.directory.responseMismatch'))
+      pending.current = undefined
       location.hash = businessLink(new URLSearchParams(), {
         team: result.teamId,
         board: result.dashboardId,
         section: 'dashboards',
       })
     } catch (e) {
+      if (!here()) return
+      if (e instanceof TeamRequestError && [404, 410, 422].includes(e.status))
+        pending.current = undefined
       setError((e as Error).message)
     } finally {
-      setBusy(false)
+      active.current = undefined
+      if (!controller.signal.aborted) setBusy(false)
     }
   }
   return (

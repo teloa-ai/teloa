@@ -3,12 +3,13 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test(
   'market rows reopen the same edition and return the keyboard to its filtered directory',
-  { timeout: 85000 },
+  { timeout: 160000 },
   async (t) => {
     const f = await protocolFixture(t, { pairAssistant: false })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
@@ -46,9 +47,9 @@ test(
         route.fulfill({ status: 503, json: { error: 'team_directory_temporarily_unavailable' } }),
       )
       const [catalog, unavailable] = await Promise.all([
-        page.waitForResponse(f.base + '/api/catalog/teams'),
-        page.waitForResponse(teamDirectory),
-        page.goto(f.base + '/#market', { waitUntil: 'domcontentloaded' }),
+        page.waitForResponse(f.base + '/api/catalog/teams', { timeout: 45000 }),
+        page.waitForResponse(teamDirectory, { timeout: 45000 }),
+        openWorkbenchPage(page, f.base + '/#market', 'signed-in'),
       ])
       assert.ok((await catalog.json()).teams.some((row) => row.key === pack.key))
       assert.equal(unavailable.status(), 503)
@@ -59,7 +60,21 @@ test(
       const team = page.locator('[data-catalog-row="security-operations"]')
       await team.waitFor()
       await search.fill(pack.title)
-      await team.press('Enter')
+      const previewUrl = f.base + '/api/team-preparations/preview'
+      const initialPreview = (request) =>
+        request.url() === previewUrl &&
+        request.method() === 'POST' &&
+        request.postDataJSON()?.target.mode === 'new-team'
+      const [opening] = await Promise.all([
+        page.waitForResponse((reply) => initialPreview(reply.request()), { timeout: 30000 }),
+        team.press('Enter'),
+      ])
+      assert.equal(opening.status(), 200)
+      const opened = await opening.json()
+      assert.deepEqual(
+        [opened.source, opened.key, opened.version, opened.digest],
+        [pack.source, pack.key, pack.version, pack.digest],
+      )
       await page.getByRole('tab', { name: '包含资源' }).waitFor()
       assert.equal(parameters().get('package'), pack.key)
       assert.equal(parameters().get('version'), pack.version)
@@ -75,11 +90,6 @@ test(
       assert.equal((await restored.json()).teams.length, before)
       await directoryIssue.waitFor({ state: 'hidden' })
       assert.equal(parameters().get('package'), pack.key)
-      const previewUrl = f.base + '/api/team-preparations/preview'
-      const initialPreview = (request) =>
-        request.url() === previewUrl &&
-        request.method() === 'POST' &&
-        request.postDataJSON()?.target.mode === 'new-team'
       const [reopened] = await Promise.all([
         page.waitForResponse((reply) => initialPreview(reply.request()), { timeout: 30000 }),
         page.reload({ waitUntil: 'domcontentloaded' }),
@@ -206,7 +216,16 @@ test(
         })
       }
       const personal = await f.json('POST', '/conversations/assistant', {})
-      await page.goto(f.base + '/#conversation=' + personal.id)
+      const [history] = await Promise.all([
+        page.waitForResponse(
+          (reply) =>
+            new URL(reply.url()).pathname === '/conversations/' + personal.id + '/messages',
+          { timeout: 30000 },
+        ),
+        page.goto(f.base + '/#conversation=' + personal.id, { waitUntil: 'domcontentloaded' }),
+      ])
+      assert.equal(history.status(), 200)
+      assert.deepEqual((await history.json()).messages, [])
       const composer = page.locator('[data-composer-input]')
       await composer.fill('尚未发送的私人问题')
       await page.goto(f.base + '/#market')

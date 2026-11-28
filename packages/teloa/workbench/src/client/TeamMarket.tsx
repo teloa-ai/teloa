@@ -16,7 +16,7 @@ import {
   type TeamPreview,
   type TeamPreparationReceipt,
   type TeamDetail,
-  type TeamExampleInfo,
+  teamExampleInfo,
 } from '@teloa/protocol'
 import { useI18n } from './i18n/provider.tsx'
 import { ApplicationProgramNotice } from './applications/ApplicationProgramNotice.tsx'
@@ -294,16 +294,19 @@ export default function TeamMarket({ owner }: { owner: DirectoryOwner }) {
     clearPreview()
     if (!example) return
     const controller = new AbortController()
-    void teamRequest<TeamExampleInfo>(
+    void teamRequest<unknown>(
       '/api/team-examples/' + encodeURIComponent(example),
       'GET',
       undefined,
       controller.signal,
     )
-      .then((info) => {
+      .then((raw) => {
         if (controller.signal.aborted) return
-        const { source, key, version } = info.package
-        return browse({ kind: 'official', source, key, version, bundled: true }, key)
+        const info = teamExampleInfo.safeParse(raw)
+        if (!info.success || info.data.teamId !== example)
+          throw Error(t('task.directory.responseMismatch'))
+        const ref = info.data.package
+        return browse({ kind: 'official', ...ref, bundled: true }, ref.key)
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e.message)

@@ -67,7 +67,7 @@
     "test:team-directory": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench... build && node --test --test-concurrency=1 tests/community/team-directory.test.mjs tests/community/team-roster.test.mjs",
     "test:scheduled-plans": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/scheduled-plans.test.mjs tests/community/plan-schedule-summary.test.mjs tests/community/plan-handoffs.test.mjs",
     "test:report-follow-up": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/report-follow-up.test.mjs",
-    "test:team-example": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/team-example.test.mjs",
+    "test:team-example": "pnpm --filter @teloa/platform... --filter @teloa/node... --filter @teloa/workbench... build && node --test --test-concurrency=1 tests/community/team-example*.test.mjs",
     "test:work-quotas": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/work-quotas.test.mjs tests/community/work-resources.test.mjs",
     "test:background-control": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench build && node --test tests/community/background-control.test.mjs",
     "test:work-actions": "pnpm --filter @teloa/worker... --filter @teloa/node... --filter @teloa/workbench... build && node --test tests/community/work-actions.test.mjs tests/community/remote-mcp-actions.test.mjs",

@@ -25,10 +25,11 @@ export const openExampleRequest = z.strictObject({
 })
 export type ExamplePackageRef = z.infer<typeof examplePackageRef>
 export type BundledExample = z.infer<typeof bundledExample>
-export type TeamExampleInfo = {
-  teamId: string
-  dashboardId: string
-  package: ExamplePackageRef
-  exampleDigest: string
-}
+export const teamExampleInfo = z.object({
+  teamId: z.uuid(),
+  dashboardId: z.uuid(),
+  package: examplePackageRef,
+  exampleDigest: z.string().regex(/^[a-f0-9]{64}$/),
+})
+export type TeamExampleInfo = z.infer<typeof teamExampleInfo>
 export type ExampleEntry = { package: ExamplePackageRef; title: string }

@@ -65,6 +65,8 @@ export {
 } from './teams/market-package-contents.ts'
 export {
   bundledExample,
+  examplePackageRef,
+  teamExampleInfo,
   openExampleRequest,
   type BundledExample,
   type ExamplePackageRef,

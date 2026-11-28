@@ -95,8 +95,24 @@ export const teamApi = {
       undefined,
       signal,
     ),
-  preview: (input: PreparationInput, signal?: AbortSignal) =>
-    teamRequest<TeamPreview>('/api/team-preparations/preview', 'POST', input, signal),
+  preview: async (input: PreparationInput, signal?: AbortSignal) => {
+    const view = await teamRequest<TeamPreview>(
+      '/api/team-preparations/preview',
+      'POST',
+      input,
+      signal,
+    )
+    const { source } = input
+    if (
+      source.kind === 'official' &&
+      (view?.source !== source.source ||
+        view.key !== source.key ||
+        view.version !== source.version ||
+        (source.digest && view.digest !== source.digest))
+    )
+      throw new TeamRequestError(502, 'package_preview_changed')
+    return view
+  },
   adopt: (input: PreparationConfirm) =>
     readPreparation(
       teamRequest<TeamPreparationReceipt>('/api/team-preparations', 'POST', input),

@@ -491,6 +491,10 @@ export const preparationSource = z.discriminatedUnion('kind', [
     key,
     version,
     bundled: z.literal(true).optional(),
+    digest: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/u)
+      .optional(),
   }),
   z.strictObject({ kind: z.literal('file'), document: z.string().min(1).max(900000) }),
 ])

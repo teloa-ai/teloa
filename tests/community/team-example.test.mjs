@@ -170,7 +170,19 @@ test(
       409,
     )
     assert.equal(await count('work_turns'), 0)
-    await page.getByRole('link', { name: '从此包创建正式团队' }).click()
+    const path = '/api/team-preparations/preview'
+    const [previewResponse] = await Promise.all([
+      page.waitForResponse(base + path),
+      page.getByRole('link', { name: '从此包创建正式团队' }).click(),
+    ])
+    assert.equal(previewResponse.status(), 200)
+    const pinned = previewResponse.request().postDataJSON()
+    assert.deepEqual(pinned.source, { kind: 'official', ...ref, bundled: true })
+    assert.equal((await previewResponse.json()).digest, ref.digest)
+    const changedSource = { ...pinned, source: { ...pinned.source, digest: '0'.repeat(64) } }
+    const rejected = await api('POST', path, changedSource)
+    assert.equal(rejected.status, 409)
+    assert.equal((await rejected.json()).error, 'package_preview_changed')
     await page.getByRole('tab', { name: '准备团队' }).click()
     await page.getByLabel('团队名称').fill('正式值班组')
     const create = page.getByRole('button', { name: '确认创建团队' })
@@ -246,14 +258,22 @@ test(
     await readiness.waitFor()
     assert.equal(await teamChoice.inputValue(), example.id)
     await page.goto(base + '/#business?team=' + example.id + '&board=' + opened.dashboardId)
-    const [gone] = await Promise.all([
-      detailPage.waitForResponse(
+    // The directory cancels its sibling reads as soon as one confirms the team is gone.
+    const teamPath = base + '/api/teams/' + example.id
+    const scopedReads = [teamPath, teamPath + '/accounts', teamPath + '/readiness']
+    const missingTeam = (response) =>
+      scopedReads.includes(response.url()) && response.status() === 404
+    const [, removal] = await Promise.all([
+      detailPage.waitForResponse(missingTeam),
+      page.waitForResponse(
         (response) =>
-          response.url() === base + '/api/teams/' + example.id && response.status() === 404,
+          response.url() === base + '/api/team-examples/' + example.id &&
+          response.request().method() === 'DELETE',
       ),
       page.getByRole('button', { name: '移除示例团队' }).click(),
     ])
-    assert.equal(gone.status(), 404)
+    assert.equal(removal.status(), 200)
+    assert.deepEqual(await removal.json(), { teamId: example.id, removed: true })
     await readiness.waitFor({ state: 'hidden', timeout: 5000 })
     assert.equal(detailPage.url(), originalLink)
     assert.equal(await teamChoice.inputValue(), example.id)
@@ -265,9 +285,7 @@ test(
     )
     const retry = detailPage.getByRole('button', { name: '重试', exact: true })
     const [retryResult] = await Promise.all([
-      detailPage.waitForResponse(
-        (response) => response.url() === base + '/api/teams/' + example.id,
-      ),
+      detailPage.waitForResponse(missingTeam),
       retry.press('Enter'),
     ])
     assert.equal(retryResult.status(), 404)
