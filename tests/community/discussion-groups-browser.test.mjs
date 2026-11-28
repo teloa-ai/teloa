@@ -66,12 +66,16 @@ test(
     const errors = []
     context.on('page', (p) => p.on('pageerror', (e) => errors.push(e.message)))
     const page = await context.newPage()
-    page.setDefaultTimeout(10000)
     await openWorkbenchPage(page, base, 'signed-out')
+    page.setDefaultTimeout(10000)
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
     await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
-    await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
-    await page.locator('[data-composer-input]').waitFor()
+    const [login] = await Promise.all([
+      page.waitForResponse(base + '/api/session/login'),
+      page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click(),
+    ])
+    assert.equal(login.status(), 200)
+    assert.equal((await login.json()).status, 'signed-in')
     await page.getByRole('button', { name: '对话', exact: true }).click()
     await page.getByRole('button', { name: '群', exact: true }).click()
     const directory = page.getByRole('complementary', { name: '协作群目录' })

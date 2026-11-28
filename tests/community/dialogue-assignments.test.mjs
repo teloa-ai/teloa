@@ -249,7 +249,7 @@ test(
     page.setDefaultTimeout(12000)
     const navigation = { waitUntil: 'domcontentloaded' }
     const conversationPath = f.base + '/conversations/' + chat.id
-    const [place, history] = await Promise.all([
+    const [place, history, document] = await Promise.all([
       page.waitForResponse((r) => r.url() === conversationPath + '/context' && r.ok(), {
         timeout: 30000,
       }),
@@ -264,8 +264,9 @@ test(
         },
         { timeout: 30000 },
       ),
-      page.goto(f.base + '/#conversation=' + chat.id, navigation),
+      page.goto(f.base + '/#conversation=' + chat.id, { waitUntil: 'commit' }),
     ])
+    assert.equal(document?.status(), 200, 'the platform served the workbench document')
     const target = await place.json()
     assert.equal(target.employee?.id, staff.employee.id)
     assert.equal(target.employee.projectId, p.id)
