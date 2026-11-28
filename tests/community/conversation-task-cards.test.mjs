@@ -558,21 +558,20 @@ test(
       ).ok(),
     )
     const list = route + '/task-cards'
-    let failNextPage = true
     // Replay a prior receipt for the same object before the current one on the final page.
     const overlap = first.items.at(-1)
-    await page.route('**' + list + '?*', async (route) => {
+    const cardRequests = '**' + list + '?*'
+    await page.route(cardRequests, async (route) => {
       const after = new URL(route.request().url()).searchParams.has('after')
-      if (after && failNextPage)
+      if (after && !(await page.evaluate(() => globalThis.document.body.dataset.retryTaskCards)))
         return route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
-      const response = await route.fetch()
-      const page = await response.json()
+      const result = after ? second : first
       const items = after
-        ? [overlap, ...page.items]
-        : page.items.map((card) =>
+        ? [overlap, ...result.items]
+        : result.items.map((card) =>
             card.id === overlap.id ? { ...card, title: 'Superseded receipt' } : card,
           )
-      await route.fulfill({ response, json: { ...page, items } })
+      return route.fulfill({ json: { ...result, items } })
     })
     const denied = page.waitForResponse(
       (res) => new URL(res.url()).pathname === list && res.status() === 503,
@@ -593,7 +592,17 @@ test(
       )
         writes.push(request.url())
     })
-    failNextPage = false
+    // A background refresh cannot lift the fault before the user activates Retry.
+    await page.evaluate(() => {
+      globalThis.document.addEventListener(
+        'click',
+        (event) => {
+          if (event.target.closest('[data-employee-task-cards-error] button'))
+            globalThis.document.body.dataset.retryTaskCards = 'requested'
+        },
+        true,
+      )
+    })
     const lastPage = page.waitForResponse((res) => {
       const url = new URL(res.url())
       return res.ok() && url.pathname === list && url.searchParams.has('after')
@@ -619,6 +628,7 @@ test(
       new Set(await cards.evaluateAll((items) => items.map((item) => item.dataset.objectId))),
       expected,
     )
+    await page.unroute(cardRequests)
     const sameNameIds = [...expected].slice(0, 2)
     for (const taskId of sameNameIds) {
       const entry = page.getByRole('log').locator('[data-object-id="' + taskId + '"]')
