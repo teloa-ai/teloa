@@ -170,6 +170,7 @@ test('superseded and stalled HTTP registrations release their connection and unu
       { times: 1 },
     )
     await page.goto(f.base + '/feed-test')
+    await page.clock.install()
     await page.addScriptTag({ content: bundle.code })
     await page.evaluate(
       ({ owner, id }) => {
@@ -216,9 +217,25 @@ test('superseded and stalled HTTP registrations release their connection and unu
     stalled = f.holdNextResponse('POST', '/workbench/subscriptions')
     await page.evaluate((id) => globalThis.streamFeed.watch([id]), old.id)
     assert.equal(await stalled.received, 200)
-    await page.waitForFunction((id) => globalThis.acceptedTopics.includes(id), old.id, {
-      timeout: 20_000,
-    })
+    // Advance the browser's registration deadline, then observe the new HTTP reply and SSE open.
+    const [retried] = await Promise.all([
+      page.waitForResponse((response) => {
+        const request = response.request()
+        return (
+          response.url() === f.base + '/workbench/subscriptions' &&
+          request.method() === 'POST' &&
+          request.postDataJSON().conversations.includes(old.id)
+        )
+      }),
+      page.clock.fastForward(12_000),
+    ])
+    assert.equal(retried.status(), 200)
+    const snapshot = await retried.json()
+    assert.deepEqual(
+      snapshot.conversations.map((item) => item.conversationId),
+      [old.id],
+    )
+    await page.waitForFunction((id) => globalThis.acceptedTopics.includes(id), old.id)
     assert.equal(stalled.wasCancelled(), true)
     assert.deepEqual(await page.evaluate(() => globalThis.acceptedTopics), [selected.id, old.id])
     await until(

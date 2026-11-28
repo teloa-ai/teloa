@@ -28,3 +28,5 @@ Firefox 打开六个正式工作台标签页，接收同一条流式回复。临
 另行复现了两处连接问题。换对话后，Firefox 会继续占用旧登记请求的 HTTP 连接。迟到的旧报到也能使在线页面放弃有效连接。工作台现在取消已替代或超时的登记，平台清理未交到浏览器的订阅。新持有者打开 SSE 后再通知各页读取快照；等不到快照时，可见页面按间隔补读。过期的报到不再参与选举。测试检查了数据库中的订阅、被取消的真实 HTTP 请求，以及新旧报到对实际选举的不同影响。[订阅生命周期](../../../../tests/community/workbench-stream-lifecycle.test.mjs)
 
 四份测试文件串行 7/7 通过，用时 114.2 秒，包含六页共享、断线后的历史、32 MiB 慢终端期间的聊天与批准。此前曾在 15 秒内未看到接手页打开连接，其中一次已发出新的 HTTP 请求，浏览器仍在连接。以上复现分别记录；一次通过不能解释每次超时的原因。[共享连接](../../../../tests/community/workbench-chat.test.mjs) · [终端与批准](../../../../tests/community/interactive-terminal-browser.test.mjs)
+
+2026-11-27，`da379f54` 全量中的注册重试超过了 20 秒的测试等待时间，同一提交单独重跑通过。验收现在先让 Firefox 的时钟走过 12 秒的登记期限，再分别核对平台真实 HTTP 重试答复中的对话号、浏览器打开 SSE 后收到的快照、服务器看到的取消以及数据库中剩余的订阅。注册生命周期文件共 3 项通过，用时 18.3 秒。[首轮和原提交复验](../../integrate-community-backend/verification/community-suite-and-workbench-receipts.md#冻结版本-da379f54) · [Firefox 用例](../../../../tests/community/workbench-stream-lifecycle.test.mjs)
