@@ -44,3 +44,5 @@ Node 离线、宿主进程停掉、员工代查或尚未登记时均未取得运
 用 `node --test --test-concurrency=1 packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs` 运行整组。冻结提交 `1d8210b9` 为 29/32。Node 主动连接的员工 CLI 和 MCP 工作台两例在同一检出单独重跑，2/2 通过。提交 `375fc8bb` 配合同一组发行镜像再跑整组，31 项通过，员工 CLI 的 Node 主动连接用例触及 120 秒时限，被测试运行器取消。整组耗时 668 秒，退出码 1。两种连接方向的技能回执恢复均通过。[员工 CLI](../../../../tests/community/executor/paired-employee-cli.test.mjs) · [MCP 工作台](../../../../tests/community/executor/paired-local-mcp-catalog.test.mjs)
 
 单独给员工 CLI 用例加计时再运行。第 41 秒看到面板的首次状态，未授权、已授权和撤权后三次交办在第 77 秒前完成，数据库只有一笔已确认调用。第 95 秒工作台显示只查回执；核对可运行的执行器时达到整例时限。最后两步撤销和重新登记没有验收。本次复跑沿用原时限。
+
+候选 `999d85ad` 从自己的发行包构建平台、Node、Worker 和执行器镜像后，按同一命令串行复验全部 32 项，用时 410 秒，32 项通过，零跳过、零取消。员工 CLI 的两种连接方向均完成了授权前交办、批准后一次实际执行、回执核对、撤销和重新登记。镜像及源码包的取证方式见[候选检出与构建](pre-release-review.md#ci-如何在没有旧包时验收)。
