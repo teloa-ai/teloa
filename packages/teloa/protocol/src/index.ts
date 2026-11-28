@@ -481,6 +481,8 @@ export {
   type ExtensionHostObservation,
   type ExtensionHostStatus,
   type ExtensionHostSelection,
+  teamExtensionPage,
+  type TeamExtensionPage,
   type TeamExtension,
   type TeamExtensionDetail,
 } from './teams/extensions.ts'

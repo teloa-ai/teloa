@@ -7,6 +7,7 @@ import {
   extensionArtifactMaxBytes,
   type TeamExtension,
   type TeamExtensionDetail,
+  type TeamExtensionPage,
 } from '@teloa/protocol'
 import { contentDigest } from '@teloa/protocol/node'
 import { publishResourceArtifact, readBinaryUpload, resourceFileState } from '../files/index.ts'
@@ -193,24 +194,29 @@ export const extensionsPlugin = {
       })
       await pipeline(stream, response)
     })
-    ctx.http.route(ctx, 'GET', '/api/extensions', async ({ request, url }) => {
-      const owner = await ownerOf(ctx, request, url)
-      const team = url.searchParams.get('team'),
-        after = url.searchParams.get('after')
-      if (after !== null && !z.uuid().safeParse(after).success)
-        throw new HttpError(400, 'invalid_cursor')
-      const rows = await ctx.database.transaction(async (c) => {
-        if (team !== null) await requireFormalTeam(c, owner, team)
-        const { rows } = await c.query<ExtensionRow>(
-          selectExtensions +
-            ' AND ($3::text IS NULL OR t.id::text=$3) AND ($4::uuid IS NULL OR r.id>$4) ORDER BY r.id LIMIT 51',
-          [owner.workspace.id, owner.userId, team, after],
-        )
-        return rows
-      })
-      const items = await Promise.all(rows.slice(0, 50).map((row) => present(owner, row)))
-      return { items, next: rows.length > 50 ? items[49]!.id : null }
-    })
+    ctx.http.route(
+      ctx,
+      'GET',
+      '/api/extensions',
+      async ({ request, url }): Promise<TeamExtensionPage> => {
+        const owner = await ownerOf(ctx, request, url)
+        const team = url.searchParams.get('team'),
+          after = url.searchParams.get('after')
+        if (after !== null && !z.uuid().safeParse(after).success)
+          throw new HttpError(400, 'invalid_cursor')
+        const rows = await ctx.database.transaction(async (c) => {
+          if (team !== null) await requireFormalTeam(c, owner, team)
+          const { rows } = await c.query<ExtensionRow>(
+            selectExtensions +
+              ' AND ($3::text IS NULL OR t.id::text=$3) AND ($4::uuid IS NULL OR r.id>$4) ORDER BY r.id LIMIT 51',
+            [owner.workspace.id, owner.userId, team, after],
+          )
+          return rows
+        })
+        const items = await Promise.all(rows.slice(0, 50).map((row) => present(owner, row)))
+        return { teamId: team, after, items, next: rows.length > 50 ? items[49]!.id : null }
+      },
+    )
     ctx.http.route(
       ctx,
       'GET',

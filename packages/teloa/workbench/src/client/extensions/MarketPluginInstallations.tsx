@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, PackageOpen, Puzzle, RefreshCw } from 'lucide-react'
-import type { TeamExtension, TeamExtensionDetail, TeamDetail } from '@teloa/protocol'
+import { teamExtensionPage, type TeamExtensionDetail, type TeamDetail } from '@teloa/protocol'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { useRouteQuery } from '../route-query.ts'
@@ -68,11 +68,14 @@ export function MarketPluginInstallations({
   const query = new URLSearchParams()
   if (filter) query.set('team', filter)
   if (after) query.set('after', after)
-  const directory = useBusinessRead<{ items: TeamExtension[]; next: string | null }>(
+  const directory = useBusinessRead(
     selected ? null : '/api/extensions?' + query,
     revision,
     true,
+    teamExtensionPage,
   )
+  const pageMatches = directory.data?.teamId === filter && directory.data.after === after
+  const installations = pageMatches ? directory.data : undefined
   const teams = useBusinessRead<{ teams: Pick<TeamDetail, 'id' | 'name' | 'isExample'>[] }>(
     selected ? null : '/api/teams',
     revision,
@@ -114,8 +117,8 @@ export function MarketPluginInstallations({
       <header className={css.directoryHeader}>
         {page === 'settings' ? (
           <h2>{t('extension.team.title')}</h2>
-        ) : !after && !directory.data?.next && directory.data?.items.length ? (
-          <span>{t('market.installation.count', { count: directory.data.items.length })}</span>
+        ) : !after && !installations?.next && installations?.items.length ? (
+          <span>{t('market.installation.count', { count: installations.items.length })}</span>
         ) : null}
         {controls}
       </header>
@@ -145,7 +148,7 @@ export function MarketPluginInstallations({
         )
       ) : (
         <div className={css.content}>
-          {(filter || !!directory.data?.items.length) && (
+          {(filter || !!installations?.items.length) && (
             <div className={css.filters}>
               <label>
                 {t('material.chooseTeam')}{' '}
@@ -172,11 +175,17 @@ export function MarketPluginInstallations({
             </div>
           )}
           {teams.error && <RequestStatus error={teams.error} />}
-          {!directory.data ? (
-            <RequestStatus error={directory.error} />
-          ) : directory.data.items.length ? (
+          {!installations ? (
+            <RequestStatus
+              error={
+                directory.error ??
+                (directory.data ? t('task.directory.responseMismatch') : undefined)
+              }
+              retry={() => refresh((n) => n + 1)}
+            />
+          ) : installations.items.length ? (
             <div className={css.list}>
-              {directory.data.items.map((item) => (
+              {installations.items.map((item) => (
                 <button
                   type="button"
                   key={item.id}
@@ -198,7 +207,9 @@ export function MarketPluginInstallations({
                   <span className={css.installationStatus}>
                     {t(
                       extensionRuntimeLabel[
-                        directory.revision === revision ? item.runtime : 'unverified'
+                        'revision' in directory && directory.revision === revision
+                          ? item.runtime
+                          : 'unverified'
                       ],
                     )}
                   </span>
@@ -221,17 +232,15 @@ export function MarketPluginInstallations({
               </button>
             </div>
           )}
-          {(after || directory.data?.next) && (
+          {(after || installations?.next) && (
             <div className={css.buttons}>
               {after && (
                 <a href={link({ extensionAfter: null })}>
                   {t('market.plugin.install.action.back')}
                 </a>
               )}
-              {directory.data?.next && (
-                <a href={link({ extensionAfter: directory.data.next })}>
-                  {t('resourceDraft.next')}
-                </a>
+              {installations?.next && (
+                <a href={link({ extensionAfter: installations.next })}>{t('resourceDraft.next')}</a>
               )}
             </div>
           )}

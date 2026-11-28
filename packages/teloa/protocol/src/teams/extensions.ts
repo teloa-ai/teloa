@@ -78,18 +78,41 @@ export interface ExtensionHostObservation {
   onChange(listener: () => void, until: AbortSignal): void
 }
 
-export interface TeamExtension {
-  id: string
-  team: { id: string; name: string }
-  version: ResourceRef & { kind: 'extension'; title: string; digest: string }
-  artifact: { name: string; version: string; digest: string }
-  environment: {
-    id: string | null
-    nodeId: string | null
-    status: 'unpaired' | 'online' | 'offline'
-  }
-  runtime: ExtensionHostStatus['runtime']
-}
+const teamExtension = z.object({
+  id: z.uuid(),
+  team: z.object({ id: z.uuid(), name: z.string() }),
+  version: resourceRef.extend({
+    kind: z.literal('extension'),
+    title: z.string(),
+    digest: extensionHostSelection.shape.digest,
+  }),
+  artifact: z.object({
+    name: z.string(),
+    version: z.string(),
+    digest: extensionHostSelection.shape.digest,
+  }),
+  environment: z.object({
+    id: z.uuid().nullable(),
+    nodeId: z.uuid().nullable(),
+    status: z.enum(['unpaired', 'online', 'offline']),
+  }),
+  runtime: extensionHostStatus.shape.runtime,
+})
+export type TeamExtension = z.infer<typeof teamExtension>
+
+export const teamExtensionPage = z
+  .object({
+    teamId: z.uuid().nullable(),
+    after: z.uuid().nullable(),
+    items: z.array(teamExtension).max(50),
+    next: z.uuid().nullable(),
+  })
+  .refine(
+    (page) =>
+      page.items.every((item) => page.teamId === null || item.team.id === page.teamId) &&
+      (page.next === null || page.next === page.items.at(-1)?.id),
+  )
+export type TeamExtensionPage = z.infer<typeof teamExtensionPage>
 
 export interface TeamExtensionDetail extends TeamExtension {
   versionId: string

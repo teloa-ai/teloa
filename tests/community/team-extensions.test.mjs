@@ -312,7 +312,36 @@ test(
       409,
     )
     await dialog.getByRole('button', { name: '刷新', exact: true }).click()
+    const filterUrl = f.base + root + '?team=' + a.id
+    const otherPage = await f.json('GET', root + '?team=' + b.id)
+    let listReply = otherPage
+    const methods = []
+    await page.route(filterUrl, (route) => {
+      methods.push(route.request().method())
+      return route.fulfill({ json: listReply })
+    })
     await dialog.getByLabel('选择团队', { exact: true }).selectOption(a.id)
+    const wrongTeam = dialog.getByRole('button', { name: /设备备注.*设备组乙/ })
+    const wrongPage = dialog.getByRole('alert')
+    await wrongTeam.or(wrongPage).first().waitFor()
+    assert.equal(
+      await wrongTeam.count(),
+      0,
+      'a different team cannot supply the filtered installations',
+    )
+    const retry = dialog.getByRole('button', { name: '重试', exact: true })
+    await retry.waitFor()
+    listReply = { ...otherPage, teamId: a.id }
+    await Promise.all([page.waitForResponse(filterUrl), retry.click()])
+    await retry.waitFor()
+    assert.equal(await wrongTeam.count(), 0)
+    listReply = { ...otherPage, teamId: a.id, after: ext(a), items: [], next: null }
+    await Promise.all([page.waitForResponse(filterUrl), retry.click()])
+    await retry.waitFor()
+    assert.equal(await dialog.getByText('还没有团队采用的平台扩展').count(), 0)
+    assert.ok(methods.length >= 3 && methods.every((method) => method === 'GET'))
+    await page.unroute(filterUrl)
+    await retry.click()
     await dialog.getByRole('button', { name: /设备备注.*设备组甲/ }).click()
     await dialog.getByRole('heading', { name: '设备备注', exact: true }).waitFor()
     await dialog.getByText('尚未配对', { exact: false }).waitFor()
@@ -338,6 +367,19 @@ test(
     await page.reload({ waitUntil: 'commit' })
     await detail.getByText(/已配对，离线/).waitFor()
     assert.equal(await detail.getByRole('button', { name: /启用|打开扩展/ }).count(), 0)
+    // Preserve the selected installation if its next detail read reports that it is gone.
+    const selectedAddress = page.url()
+    const detailPath = f.base + item(a)
+    const missing = await f.api('GET', item(a, ext(b)))
+    assert.equal(missing.status, 404)
+    const unavailable = await missing.json()
+    await page.route(detailPath, (route) => route.fulfill({ status: 404, json: unavailable }))
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await detail.getByRole('alert').filter({ hasText: 'team_extension_missing' }).waitFor()
+    assert.equal(page.url(), selectedAddress)
+    assert.equal(await detail.getByRole('heading', { name: '设备备注', exact: true }).count(), 0)
+    assert.equal(await detail.getByRole('button', { name: /设备组乙/ }).count(), 0)
+    await page.unroute(detailPath)
     await page.goBack()
     await dialog.getByRole('heading', { name: '设备备注', exact: true }).waitFor()
     await dialog.getByRole('button', { name: '返回安装目录', exact: true }).click()
