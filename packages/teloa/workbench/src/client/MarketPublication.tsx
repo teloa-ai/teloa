@@ -5,6 +5,7 @@ import clsx from 'clsx'
 import { ArrowLeft, MessageSquare } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { useBusinessRead } from './business/read.tsx'
+import { useMousePress } from './use-mouse-press.ts'
 import { usePrepareAssistantDraft } from './conversation/use-prepare-assistant-draft.ts'
 import { teamRequest } from './teams-client.ts'
 import {
@@ -107,6 +108,7 @@ export function MarketPublicationDetail({
   const title = publicationText(entry.title, locale)
   const showContents = entry.kind === 'solution' || entry.kind === 'dashboard'
   const [revision, reload] = useState(0)
+  const detailsPress = useMousePress()
   const contentsPath = showContents
     ? '/api/catalog/publications/' +
       encodeURIComponent(entry.id) +
@@ -222,7 +224,7 @@ export function MarketPublicationDetail({
           )}
           {contents && <PublicationContents contents={contents} />}
           <details className={css.provenance}>
-            <summary>{t('market.catalog.official.sourceDetails')}</summary>
+            <summary {...detailsPress}>{t('market.catalog.official.sourceDetails')}</summary>
             <dl>
               <dt>{t('market.catalog.solution.version')}</dt>
               <dd>

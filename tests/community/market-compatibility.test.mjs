@@ -10,6 +10,7 @@ import { firefox } from 'playwright'
 import { canonicalJson, sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { protocolFixture } from './protocol-fixture.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 import { until } from './compose-project.mjs'
 
 test(
@@ -92,7 +93,7 @@ test(
     const directory = await mkdtemp(resolve(tmpdir(), 'teloa-catalog-'))
     t.after(() => rm(directory, { recursive: true, force: true }))
     await cp('team-packages', directory, { recursive: true })
-    const { ctx, api, json, base, closePeers } = await protocolFixture(t, {
+    const { ctx, api, json, base, closePeers, holdSuccessfulResponses } = await protocolFixture(t, {
       pairAssistant: false,
       catalog: {
         directory,
@@ -203,13 +204,19 @@ test(
     await page.getByRole('navigation').getByRole('button', { name: '全部', exact: true }).click()
     const featured = installed.market.entries.find((e) => e.kind === 'dashboard')
     await page.getByRole('searchbox').fill(featured.id)
+    const loadingContents = holdSuccessfulResponses('GET', contentsPath(featured))
+    t.after(loadingContents.release)
     await page.locator('[data-teloa-catalog-entry="' + featured.id + '"] button').click()
     await page.getByRole('heading', { name: featured.title['zh-CN'], exact: true }).waitFor()
     assert.equal(await page.locator('[data-teloa-reviews]').count(), 0)
     assert.equal(await page.getByRole('button', { name: '添加', exact: true }).isDisabled(), true)
     const publication = page.getByRole('dialog', { name: featured.title['zh-CN'] })
     await publication.getByText(/仅供浏览/).waitFor()
-    await publication.locator('summary').click()
+    assert.equal(await loadingContents.received, 200)
+    await pressMouseOn(page, publication.locator('summary'))
+    loadingContents.release()
+    await publication.locator('[data-market-contents]').waitFor()
+    await page.mouse.up()
     await publication.getByText(featured.digest, { exact: true }).waitFor()
     await publication.getByText(featured.license, { exact: true }).waitFor()
     await publication
