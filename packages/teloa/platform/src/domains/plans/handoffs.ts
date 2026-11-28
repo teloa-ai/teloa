@@ -79,8 +79,8 @@ async function saveHandoff(
   return saved
 }
 export function mountPlanHandoffs(ctx: Context, path: string) {
-  ctx.http.route(ctx, 'POST', path, async ({ request, params }) => {
-    const owner = await ctx.identity.require(request),
+  ctx.http.route(ctx, 'POST', path, async ({ request, params, url }) => {
+    const owner = await ctx.identity.requireOwnerView(request, url),
       input = handOffPlan.safeParse(await jsonBody(request))
     if (!input.success) throw new HttpError(422, 'invalid_plan_handoff')
     return ctx.database.transaction((c) =>
@@ -88,7 +88,7 @@ export function mountPlanHandoffs(ctx: Context, path: string) {
     )
   })
   ctx.http.route(ctx, 'GET', path, async ({ request, params, url }) => {
-    const owner = await ctx.identity.require(request),
+    const owner = await ctx.identity.requireOwnerView(request, url),
       team = params.team!,
       plan = params.plan!,
       before = url.searchParams.get('before')

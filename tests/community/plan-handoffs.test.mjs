@@ -440,3 +440,58 @@ test(
     )
   },
 )
+
+test('employee view cannot administer a plan or dispatch work from an owner record', async (t) => {
+  const { ctx, json, api } = await protocolFixture(t, { pairAssistant: false })
+  const team = await recordTeam(json, '计划权限核对')
+  const employee = team.employees[0]
+  const plan = team.resources.find((row) => row.resource.kind === 'plan')
+  const root = '/api/teams/' + team.id
+  const path = root + '/plans/' + plan.id
+  const resource = root + '/resources/' + plan.id
+  const fact = randomUUID()
+  const requestId = randomUUID()
+  const scoped = '?asEmployee=' + employee.id
+  const stored = async () =>
+    (
+      await ctx.database.pool.query('SELECT enabled,settings FROM team_resources WHERE id=$1', [
+        plan.id,
+      ])
+    ).rows[0]
+  const initial = await stored()
+  for (const [method, endpoint, body] of [
+    ['PUT', path + '/reviewer', { kind: 'owner' }],
+    [
+      'POST',
+      path + '/handoffs',
+      { employeeId: employee.id, expectedRevision: 0, note: '交接', requestId },
+    ],
+    ['GET', path + '/handoffs'],
+    ['GET', path + '/occurrences'],
+    ['GET', path + '/activity'],
+    ['GET', path + '/schedule'],
+    ['GET', path + '/inputs/' + fact],
+    [
+      'GET',
+      root + '/records/' + randomUUID() + '/versions/' + randomUUID() + '/assignment-actions',
+    ],
+    ['POST', root + '/assignments', { planId: plan.id, factId: fact, action: 'assign', requestId }],
+    ['PUT', resource + '/enabled', { enabled: true }],
+    ['PUT', resource + '/bindings', { type: 'account', reference: randomUUID() }],
+  ]) {
+    assert.equal((await api(method, endpoint + scoped, body, '')).status, 401, endpoint)
+    assert.equal((await api(method, endpoint + scoped, body)).status, 403, endpoint)
+  }
+  assert.deepEqual(await stored(), initial)
+  assert.deepEqual((await json('GET', path + '/handoffs')).items, [])
+  assert.equal(
+    (
+      await ctx.database.pool.query('SELECT 1 FROM work_assignment_requests WHERE request_id=$1', [
+        requestId,
+      ])
+    ).rowCount,
+    0,
+  )
+  assert.deepEqual(await json('PUT', path + '/reviewer', { kind: 'owner' }), { kind: 'owner' })
+  assert.deepEqual((await stored()).settings.reviewer, { kind: 'owner' })
+})

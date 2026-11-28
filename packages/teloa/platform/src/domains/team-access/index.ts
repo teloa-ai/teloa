@@ -63,8 +63,8 @@ export const teamAccessPlugin = {
       ctx,
       'PUT',
       '/api/teams/:team/resources/:id/bindings',
-      async ({ request, params }) => {
-        const owner = await ctx.identity.require(request),
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.requireOwnerView(request, url),
           input = readinessBinding.safeParse(await jsonBody(request))
         if (!input.success) throw new HttpError(400, 'invalid_binding')
         return access.bind(owner, params.team!, params.id!, input.data.type, input.data.reference)
@@ -74,8 +74,8 @@ export const teamAccessPlugin = {
       ctx,
       'PUT',
       '/api/teams/:team/resources/:id/enabled',
-      async ({ request, params }) => {
-        const owner = await ctx.identity.require(request),
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.requireOwnerView(request, url),
           input = enabledInput.safeParse(await jsonBody(request))
         if (!input.success) throw new HttpError(400, 'invalid_resource_state')
         return access.enabled(owner, params.team!, params.id!, input.data)

@@ -43,23 +43,27 @@ export const plansPlugin = {
       disposed = true
       clearInterval(timer)
     })
-    ctx.http.route(ctx, 'POST', '/api/teams/:team/assignments', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request)
-      const typed = recordAssignment.safeParse(await jsonBody(request))
-      if (!typed.success) throw new HttpError(422, 'invalid_record_assignment')
-      return plans.manual(owner, params.team!, typed.data)
-    })
+    ctx.http.route(
+      ctx,
+      'POST',
+      '/api/teams/:team/assignments',
+      async ({ request, params, url }) => {
+        const owner = await ctx.identity.requireOwnerView(request, url)
+        const typed = recordAssignment.safeParse(await jsonBody(request))
+        if (!typed.success) throw new HttpError(422, 'invalid_record_assignment')
+        return plans.manual(owner, params.team!, typed.data)
+      },
+    )
     const path = '/api/teams/:team/plans/:plan'
     mountPlanHandoffs(ctx, path + '/handoffs')
     ctx.http.route(ctx, 'GET', path + '/schedule', async ({ request, params, url }) => {
-      const owner = await ctx.identity.require(request)
-      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      const owner = await ctx.identity.requireOwnerView(request, url)
       return ctx.database.transaction((client) =>
         readScheduleSummary(client, owner, params.team!, params.plan!),
       )
     })
     ctx.http.route(ctx, 'GET', path + '/occurrences', async ({ request, params, url }) => {
-      const owner = await ctx.identity.require(request)
+      const owner = await ctx.identity.requireOwnerView(request, url)
       return ctx.database.transaction((client) =>
         readPlanOccurrences(
           client,
@@ -75,7 +79,7 @@ export const plansPlugin = {
       'GET',
       '/api/teams/:team/records/:record/versions/:version/assignment-actions',
       async ({ request, params, url }) => {
-        const owner = await ctx.identity.require(request)
+        const owner = await ctx.identity.requireOwnerView(request, url)
         return ctx.database.transaction((client) =>
           plans.actions(
             client,
@@ -88,8 +92,8 @@ export const plansPlugin = {
         )
       },
     )
-    ctx.http.route(ctx, 'PUT', path + '/reviewer', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'PUT', path + '/reviewer', async ({ request, params, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = reviewMethod.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_plan_reviewer')
       return ctx.database.transaction(async (client) => {
@@ -107,9 +111,8 @@ export const plansPlugin = {
       })
     })
     ctx.http.route(ctx, 'GET', path + '/activity', async ({ request, params, url }) => {
-      const owner = await ctx.identity.require(request),
+      const owner = await ctx.identity.requireOwnerView(request, url),
         before = url.searchParams.get('before')
-      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
       const parsed = planActivityQuery.safeParse(Object.fromEntries(url.searchParams))
       if (!parsed.success) throw new HttpError(400, 'invalid_plan_activity_range')
       const { fromAt, throughAt, limit } = parsed.data
@@ -175,8 +178,13 @@ export const plansPlugin = {
       ctx,
       'GET',
       '/api/teams/:team/plans/:plan/inputs/:fact',
-      async ({ request, params }) =>
-        inputFact(await ctx.identity.require(request), params.team!, params.plan!, params.fact!),
+      async ({ request, params, url }) =>
+        inputFact(
+          await ctx.identity.requireOwnerView(request, url),
+          params.team!,
+          params.plan!,
+          params.fact!,
+        ),
     )
   },
 }

@@ -13,3 +13,9 @@
 [交接操作与规则](../../../../docs/architecture/modules/c7-plans-and-task-templates.md#交接负责员工) · [工作台组件](../../../../packages/teloa/workbench/src/client/work/PlanHandoff.tsx) · [浏览器、授权、并发与定时测试](../../../../tests/community/plan-handoffs.test.mjs)
 
 2026-11-24，用 Node 测试运行器并发 2 联跑交接、资料交办、定时派活、排期、工作目录、团队归档、团队授权及包导出 8 个文件，14 项全部通过。社区版原生构建、平台和工作台类型检查、53 行工作台来源检查、OpenSpec 严格校验均通过。
+
+## 本人办理与员工视角
+
+2026-11-28 复核计划接口时，发现工作台已在员工视角隐藏手动交办，部分服务端入口却只检查登录。计划办理、来源记录的交办入口，以及资源启停和绑定现统一检查本人视角。已登录本人带上 `asEmployee` 时返回 403，未登录返回 401。
+
+在独立 PostgreSQL 中运行 `node --test --test-name-pattern='employee view cannot administer' tests/community/plan-handoffs.test.mjs`，1/1 通过。11 个入口分别核对这两种身份；随后取回计划的原配置、交接历史和交办请求记录，均与操作前一致。本人移除员工视角后可保存验收人，写入的配置由数据库读回。[计划入口](../../../../packages/teloa/platform/src/domains/plans/index.ts) · [交接入口](../../../../packages/teloa/platform/src/domains/plans/handoffs.ts) · [数据库与 HTTP 验收](../../../../tests/community/plan-handoffs.test.mjs)
