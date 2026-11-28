@@ -6,6 +6,7 @@ import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { clickAcrossTaskLayouts } from './pointer-fixture.mjs'
 
 test('a conversation without an event stream reconciles a decision made on another device', async (t) => {
   const f = await employeeDialogueFixture(t)
@@ -233,7 +234,8 @@ test(
 
     await open(other)
     await dock.getByText('本会话交办了 1 项工作', { exact: true }).waitFor()
-    await dock.getByRole('button', { name: '展开', exact: true }).click()
+    await clickAcrossTaskLayouts(page, dock.getByRole('button', { name: '展开', exact: true }))
+    await links.first().waitFor()
     assert.deepEqual(await links.evaluateAll((nodes) => nodes.map((node) => node.dataset.taskId)), [
       separate.taskId,
     ])

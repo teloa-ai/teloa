@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { DialogueTaskCard } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
+import { useMousePress } from '../use-mouse-press.ts'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import { directoryLink } from '../work/directory-route.ts'
 import { taskOwnerLabel, taskStateLabel } from '../work/TaskList.tsx'
@@ -22,6 +23,7 @@ export function HomeWorkRequestsDock({
   refresh: () => void
 }) {
   const { t, number } = useI18n()
+  const press = useMousePress()
   const [expanded, setExpanded] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const tasks = useMemo(() => {
@@ -40,7 +42,12 @@ export function HomeWorkRequestsDock({
       {tasks.length > 0 && (
         <header className={css.dockHeader}>
           <p>{t('conversationStatus.workCount', { count: number(tasks.length) })}</p>
-          <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <button
+            type="button"
+            {...press}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
             {t(expanded ? 'task.timeline.collapse' : 'task.timeline.expand')}
           </button>
         </header>
