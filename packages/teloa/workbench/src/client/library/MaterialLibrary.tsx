@@ -12,13 +12,13 @@ import { useWorkChanges, type DirectoryOwner } from '../work/directory-data.ts'
 import { TrackedFileSetup } from './TrackedFileSetup.tsx'
 import { TrackedFileDetails } from './TrackedFileDetails.tsx'
 import { teamRequest } from '../teams-client.ts'
-import { checkedBody } from './checked-body.ts'
+import { matchesMaterialHistory, verifiedEdition } from './checked-body.ts'
 import {
   libraryView,
   type LibraryDirectory,
   type LibraryItem,
   type LibraryView,
-  type MaterialDocument,
+  type MaterialHistoryPage,
   type MaterialVersion,
   type TrackedMaterialState,
 } from '@teloa/protocol'
@@ -86,6 +86,9 @@ export default function MaterialLibrary({
       </section>
     )
   }
+  const linkedVersion = route.get('version')
+  if (route.has('id') && linkedVersion !== null && !/^[1-9][0-9]{0,8}$/.test(linkedVersion))
+    return <RequestStatus error={t('library.sourceReadFailed')} />
   if (route.has('team') || route.has('employee')) {
     const team = route.get('team'),
       employee = route.get('employee')
@@ -190,19 +193,25 @@ function OwnerMaterialLibrary({
     : null
   const history = historyPage.id === selected.id ? historyPage.before : [null],
     older = history.at(-1)
-  const versions = useBusinessRead<{
-    source: MaterialDocument['source']
-    head: number
-    versions: MaterialVersion[]
-    next: number | null
-  }>(base && older ? base + '?before=' + older : base, revision, true)
+  const historyRead = useBusinessRead<MaterialHistoryPage>(
+    base && older ? base + '?before=' + older : base,
+    revision,
+    true,
+  )
+  const versions =
+    historyRead.data && !matchesMaterialHistory(historyRead.data, selected.id)
+      ? { data: undefined, error: t('library.sourceReadFailed') }
+      : historyRead
   const requested = selected.version || versions.data?.head
   const version = useBusinessRead<MaterialVersion & { body: string; packageVersion?: string }>(
     base && requested ? base + '/' + requested : null,
     revision,
     true,
   )
-  const body = version.data && checkedBody(version.data) ? version.data : null
+  const candidate = requested ? verifiedEdition(version.data, selected.id, requested) : undefined
+  const listed = versions.data?.versions.find((row) => row.version === requested)
+  const edition = !listed || listed.digest === candidate?.digest ? candidate : undefined
+  const body = versions.data && edition
   const infoButton = useRef<HTMLButtonElement>(null)
   const infoPress = useMousePress()
   const showInfo = !!body && route.get('info') === '1'
@@ -741,8 +750,9 @@ function OwnerMaterialLibrary({
                     error={
                       versions.error ??
                       version.error ??
-                      (version.data ? t('library.sourceReadFailed') : undefined)
+                      (version.data && !edition ? t('library.sourceReadFailed') : undefined)
                     }
+                    retry={refresh}
                   />
                 )}
               </section>

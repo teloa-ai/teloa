@@ -71,6 +71,7 @@ export class MaterialStore {
     )
     const versions = result.rows.slice(0, 100)
     return {
+      documentId: doc.id,
       source: doc.source,
       head: doc.head,
       versions,

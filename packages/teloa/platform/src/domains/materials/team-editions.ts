@@ -32,6 +32,8 @@ export async function teamEditionState(
   const doc = await store.document(c, owner, document)
   const original = use.version ?? doc.head
   return {
+    teamId: team,
+    documentId: doc.id,
     current: use.localVersion ?? original,
     original,
     base: use.baseVersion,

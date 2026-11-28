@@ -148,6 +148,13 @@ export interface MaterialDocument {
   source: MaterialSource
   latest: MaterialVersion
 }
+export interface MaterialHistoryPage {
+  documentId: string
+  source: MaterialSource
+  head: number
+  versions: MaterialVersion[]
+  next: number | null
+}
 export interface MaterialUse {
   teamId: string
   localVersion: number | null
@@ -227,6 +234,8 @@ export const resolveMaterialEdit = z.strictObject({
   keep: z.enum(['team', 'original']),
 })
 export type TeamEditionState = {
+  teamId: string
+  documentId: string
   current: number
   original: number
   base: number | null

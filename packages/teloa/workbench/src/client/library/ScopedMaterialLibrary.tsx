@@ -12,7 +12,7 @@ import { DetailsMenu } from '../artifacts/DetailsMenu.tsx'
 import { RetrievalManagement } from './retrieval/RetrievalManagement.tsx'
 import { TeamEditionControls } from './TeamEditionControls.tsx'
 import { MaterialEditor, type DraftMaterial } from './MaterialEditor.tsx'
-import { checkedBody } from './checked-body.ts'
+import { verifiedEdition } from './checked-body.ts'
 import { LibraryReaderHeader } from './LibraryReaderHeader.tsx'
 import { scopedLibraryLink } from './scoped-route.ts'
 import { authoringLink } from '../resource-drafts/links.ts'
@@ -72,7 +72,7 @@ export function ScopedMaterialLibrary({
     reading ? scopePath(contentPath, employee) : null,
     revision,
   )
-  const body = edition.data && checkedBody(edition.data) ? edition.data : null
+  const body = verifiedEdition(edition.data, documentId, version || null, team)
   return (
     <section
       className={css.page}
@@ -170,6 +170,7 @@ export function ScopedMaterialLibrary({
                     error={
                       edition.error ?? (edition.data ? t('library.sourceReadFailed') : undefined)
                     }
+                    retry={refresh}
                   />
                 )}
               </section>
