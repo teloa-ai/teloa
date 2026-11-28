@@ -61,3 +61,5 @@
 2026-11-28，从签署提交 `8fc48512` 在独立 Ubuntu 26.04.1 arm64 虚拟机中构建新职责包。运行 `node --test tests/community/extensions/isolated-host.test.mjs` 的首次尝试在构建宿主镜像时中止。Docker 回退到旧构建器，忽略了该 Dockerfile 专用的构建上下文规则，无法复制 `deploy/community/isolate-build.cjs`。
 
 在同一虚拟机安装 Docker Buildx 0.30.1，启用 BuildKit 后用同一源码和命令复验。两个独立宿主的启停与重启、控制器的范围与撤权、Firefox 与实际宿主的许可联验共 3/3 通过，用时 436.8 秒，零跳过。本人停用后，使用入口收起，旧地址拒绝新调用，管理页仍显示宿主正在运行。源码包的安装说明已补充构建插件检查。[浏览器断言](../../../../tests/community/extensions/platform-supervisor.mjs) · [安装条件](../../../../docs/deployment/community-install.md)
+
+2026-11-28，在 Ubuntu 对冻结候选 `2dd82e75` 运行同一组测试，3/3 通过，耗时 103.8 秒，零跳过。Firefox 中停用前，原地址的打开和调用各成功一次；停用后，两者分别返回 HTTP 409，实际调用次数仍为两次。刷新管理页后仍显示「已停用 · 重启后生效」和「运行中」。[停用前后对同一地址的核对](../../../../tests/community/extensions/platform-supervisor.mjs)

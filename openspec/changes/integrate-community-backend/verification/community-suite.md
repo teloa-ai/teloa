@@ -26,7 +26,7 @@ docker compose -f deploy/community/compose.yaml build platform node-identity wor
 pnpm test:community --installers
 ```
 
-验收源码包时，先在解压目录用冻结锁安装并构建，再在同一提交的开发检出安装冻结依赖，运行 `pnpm test:community --installers --release-dir /path/to/unpacked`。这个入口会先构建测试所用的本地协议包。两个用例从解压目录启动程序，浏览器、固定样例和检查清单由开发检出提供。CI 从同一份源码包构建三个镜像。[制作与安装](../../../../docs/deployment/release-versions.md)
+验收源码包时，先在解压目录用冻结锁安装并构建，再在同一提交的开发检出安装冻结依赖，运行 `pnpm test:community --installers --release-dir /path/to/unpacked`。这个入口会先构建测试所用的本地协议包。两个用例从解压目录启动程序，浏览器、固定样例和检查清单由开发检出提供。CI 从同一份源码包构建平台、Node、Worker 和工具执行器四个镜像。[制作与安装](../../../../docs/deployment/release-versions.md)
 
 同一检出中，等上面两个正式安装用例结束，再运行常规回归。本机安装第一次从 `pnpm community:start` 进入正常构建，Vite 会重写当前工作台的 `dist/assets`。常规回归中的浏览器正在从该目录读页面。并行跑两组时，为每组使用独立的检出、依赖目录和构建产物。CI 的安装和常规分片已经分别检出。[安装用例的首次启动](../../../../tests/community/native-installation.test.mjs) · [本机启动时的构建](../../../../deploy/community/native.mjs)
 
@@ -507,3 +507,17 @@ node tests/community/example/release.mjs \
 
 - 每日简报用例期待额外一笔标题费用，实际只有记忆和简报两笔。任务执行记录不列入普通对话目录，也不会生成对话标题。`09dcf2bd` 的专项核对了实际模型请求与用量。[页头与辅助模型用量](../../migrate-workbench-interface/evidence/task-process-visibility.md#对话页头与辅助模型用量)
 - Firefox 在第二次重建关键词索引后等待「刷新核对」超时。用同一冻结提交重跑该测试文件，2/2 通过，耗时 47.7 秒。该轮日志没有记录鼠标或索引刷新事件的顺序。[检索管理用例](../../../../tests/community/material-keyword-index.test.mjs)
+
+## Ubuntu 发行候选 `2dd82e75` 的专项核对
+
+2026-11-28，`pnpm --filter @teloa/worker replay` 对五份 Temporal 历史重放全部通过，耗时 1.26 秒。同一候选的扩展宿主与停用行为另有独立实测。[两个真实 DSH 宿主](isolated-dsh-extensions.md#ubuntu-上复验停用与实际宿主状态) · [发行包安装与恢复](community-source-package.md)
+
+在同一 Ubuntu 发行检出中，以下三个使用实际容器的入口均以退出码 0 结束。
+
+- `pnpm test:background` 通过真实 Temporal、人工批准、断线和结果核对。合成服务收到一次写入和一次核对；拒绝、撤权或过期的请求均未产生写入。
+- `pnpm test:team-environments` 在助手与两个团队的三个环境中分别打开终端。同团队能读到共享文件，另一个团队读到的跨团队文件数为零。被撤销的接入请求遭到拒绝。
+- `pnpm test:private-source` 核对了平台无法直接访问的数据源。团队 Node 重连后按原游标读到同一记录的新版本，一项工作只入队一次。另在浏览器关闭后验证了定时采集与暂停。[测试入口](../../../../tests/community/private-source-containers.mjs)
+
+执行器的独立串行测试最初为 30/32。一次空闲 MCP 容器回收早于测试观察到的墙钟到期时间，另一次由 Node 发起连接时，清单检查返回失败。对照采样观察到测试虚拟机的墙钟在约一秒内相对单调时钟回退 311–839 毫秒；虚拟机同时启用了 NTP 和宿主对时。停用临时虚拟机里的 NTP、保留宿主对时后，在同一冻结提交重跑涉及的两个测试文件，5/6 通过。容器到期与两个方向的清单检查均通过，平台主动连接时的后续员工任务仍有一次等待报告超时。首次失败只记录了清单状态，无法据此确定原因。[空闲回收](../../../../tests/community/executor/application-mcp-session.test.mjs) · [员工实际调用与回执](../../../../tests/community/executor/paired-employee-local-mcp.test.mjs)
+
+随后在同一冻结构建上运行补充失败详情后的两个测试文件，6/6 通过，用时 127.6 秒，零跳过。两个方向均完成了授权前读取、同一进程连续读取、按原回执核对和撤权后读取。空闲回收断言仍要求达到原许可截止时间，现在若提前回收会同时报告墙钟和单调时钟的实测间隔；清单检查若失败会报告平台返回的原因码。该轮通过只覆盖这六项。

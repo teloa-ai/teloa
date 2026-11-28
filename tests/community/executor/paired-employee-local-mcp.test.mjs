@@ -286,7 +286,11 @@ for (const dialer of ['platform', 'node'])
         (v) => v.lastCheck?.id === receipt.id && v.lastCheck.state !== 'pending',
         'observed stock catalog',
       )
-      assert.equal(inventory.lastCheck.state, 'complete')
+      assert.equal(
+        inventory.lastCheck.state,
+        'complete',
+        `Stock catalog inspection with ${dialer} dialing: ${inventory.lastCheck.reason ?? inventory.lastCheck.state}`,
+      )
       const project = await f.json('POST', '/api/projects', {
         requestId: randomUUID(),
         fields: { title: '合成样品盘点', goal: '清点库存', employeeIds: [employee.id] },

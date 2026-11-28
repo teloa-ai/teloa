@@ -330,7 +330,9 @@ test(
     await refused
     await issued.close()
     assert.equal(sent, 0)
-    const expiresAt = Date.now() + 15_000
+    const startedAt = Date.now()
+    const startedMonotonic = performance.now()
+    const expiresAt = startedAt + 15_000
     const expiring = await openApplicationMcp(
       runtime,
       { ...scope, sessionId: randomUUID(), expiresAt },
@@ -357,7 +359,11 @@ test(
       'the idle server container is removed at expiry',
       30_000,
     )
-    assert.ok(Date.now() >= expiresAt)
+    const removedAt = Date.now()
+    assert.ok(
+      removedAt >= expiresAt,
+      `Idle container disappeared before its 15 s grant expired: ${removedAt - startedAt} ms by wall clock, ${Math.round(performance.now() - startedMonotonic)} ms by monotonic clock`,
+    )
     await assert.rejects(expiring.inventory())
     assert.equal(sent, 0)
   },
