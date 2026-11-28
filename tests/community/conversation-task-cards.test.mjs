@@ -619,6 +619,16 @@ test(
       new Set(await cards.evaluateAll((items) => items.map((item) => item.dataset.objectId))),
       expected,
     )
+    const sameNameIds = [...expected].slice(0, 2)
+    for (const taskId of sameNameIds) {
+      const entry = page.getByRole('log').locator('[data-object-id="' + taskId + '"]')
+      await entry.getByRole('button', { name: /Shared synthetic title/ }).press('Enter')
+      await page.waitForURL(
+        (url) => new URLSearchParams(url.hash.split('?')[1]).get('item') === taskId,
+      )
+      await page.goBack()
+      await entry.waitFor()
+    }
     await readError.waitFor({ state: 'hidden' })
     assert.deepEqual(writes, [])
   },
