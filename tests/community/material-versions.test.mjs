@@ -4,11 +4,14 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { until } from './compose-project.mjs'
 import { recordTeam } from './business-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 test('a material link only displays and records the document and edition the owner selected', async (t) => {
-  const { ctx, base, json, closePeers } = await protocolFixture(t, { pairAssistant: false })
+  const { ctx, base, json, closePeers, holdSuccessfulResponses } = await protocolFixture(t, {
+    pairAssistant: false,
+  })
   const team = await recordTeam(json, '资料阅读团队')
   const create = (body) =>
     json('POST', '/api/materials', {
@@ -40,7 +43,7 @@ test('a material link only displays and records the document and edition the own
   ])
   ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
   await ctx.lifecycle.flush()
-  const browser = await firefox.launch()
+  const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
   closePeers(() => browser.close())
   const context = await browser.newContext({ locale: 'zh-CN' })
   assert.ok(
@@ -76,13 +79,15 @@ test('a material link only displays and records the document and edition the own
   assert.deepEqual(visits, [])
 
   async function retryWith(value, path) {
+    const recovery = value === null ? holdSuccessfulResponses('GET', path) : undefined
     substitute = value
-    const read = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === path && response.request().method() === 'GET',
-    )
-    await retry.click()
-    await read
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === path && response.request().method() === 'GET',
+      ),
+      retry.click().finally(() => recovery?.release()),
+    ])
   }
   const firstEdition = versions(first.documentId) + '/1'
   await retryWith(newerBody, firstEdition)
@@ -104,8 +109,19 @@ test('a material link only displays and records the document and edition the own
   await warning.waitFor()
   assert.equal(await reader.getByRole('combobox').count(), 0)
   assert.equal(await reader.getByText(otherBody.body, { exact: true }).count(), 0)
-  await page.unroute('**' + versions(first.documentId))
-  await retry.click()
+  // A background refresh can already recover the reader while Playwright moves to the retry button.
+  // Hold the real replies until both the other device's change and the owner's retry reach the platform.
+  const recovery = holdSuccessfulResponses('GET', versions(first.documentId))
+  try {
+    await page.unroute('**' + versions(first.documentId))
+    await create('触发资料目录更新')
+    await until(recovery.count, (n) => n > 0, 'background version check')
+    const previousReads = recovery.count()
+    await retry.click()
+    await until(recovery.count, (n) => n > previousReads, 'owner retries the original history')
+  } finally {
+    recovery.release()
+  }
   await reader.getByText(newerBody.body, { exact: true }).waitFor()
 
   substitute = otherBody
@@ -224,7 +240,7 @@ test(
     const a = await recordTeam(json, '浏览器资料团队')
     ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     closePeers(() => browser.close())
     const context = await browser.newContext({
       locale: 'zh-CN',
