@@ -342,8 +342,12 @@ test(
     assert.ok(methods.length >= 3 && methods.every((method) => method === 'GET'))
     await page.unroute(filterUrl)
     await retry.click()
-    await dialog.getByRole('button', { name: /设备备注.*设备组甲/ }).click()
+    const filteredList = page.url()
+    const installationA = dialog.getByRole('button', { name: /设备备注.*设备组甲/ })
+    await installationA.press('Enter')
     await dialog.getByRole('heading', { name: '设备备注', exact: true }).waitFor()
+    const backToInstallations = dialog.getByRole('button', { name: '返回安装目录', exact: true })
+    await expectRowFocus(backToInstallations)
     await dialog.getByText('尚未配对', { exact: false }).waitFor()
     await dialog.locator('summary').filter({ hasText: '依赖这份扩展的资源' }).click()
     await dialog.getByText('设备交接手册', { exact: true }).waitFor()
@@ -382,7 +386,9 @@ test(
     await page.unroute(detailPath)
     await page.goBack()
     await dialog.getByRole('heading', { name: '设备备注', exact: true }).waitFor()
-    await dialog.getByRole('button', { name: '返回安装目录', exact: true }).click()
+    await backToInstallations.press('Enter')
+    await expectRowFocus(installationA)
+    assert.equal(page.url(), filteredList)
     await dialog.getByLabel('选择团队', { exact: true }).selectOption(b.id)
     await dialog.getByRole('button', { name: /设备备注.*设备组乙/ }).waitFor()
     assert.equal(await dialog.getByRole('button', { name: /设备备注.*设备组甲/ }).count(), 0)
@@ -524,5 +530,30 @@ test(
     assert.equal(last.next, null)
     assert.equal(new Set([...first.items, ...last.items].map((r) => r.id)).size, 51)
     assert.equal((await f.json('GET', root + '?team=' + a.id)).items.length, 1)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(f.base + '/#settings?section=extensions&extensionTeam=' + many.id, {
+      waitUntil: 'domcontentloaded',
+    })
+    await detail.getByRole('link', { name: '下一页' }).press('Enter')
+    const lastRow = detail.getByRole('button', { name: /设备备注.*分页组/ })
+    await lastRow.waitFor()
+    const secondPage = page.url()
+    assert.equal(
+      new URLSearchParams(new URL(secondPage).hash.split('?')[1]).get('extensionAfter'),
+      first.next,
+    )
+    await lastRow.press('Enter')
+    const back = detail.getByRole('button', { name: '返回安装目录' })
+    await expectRowFocus(back)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expectRowFocus(back)
+    await back.press('Enter')
+    await expectRowFocus(lastRow)
+    assert.equal(page.url(), secondPage)
+    await lastRow.press('Enter')
+    assert.equal(
+      new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('extension'),
+      last.items[0].id,
+    )
   },
 )

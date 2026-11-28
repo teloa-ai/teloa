@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight, PackageOpen, Puzzle, RefreshCw } from 'lucide-
 import { teamExtensionPage, type TeamExtensionDetail, type TeamDetail } from '@teloa/protocol'
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
+import { useMarketNavigation } from '../market-categories/directory-navigation.ts'
 import { useRouteQuery } from '../route-query.ts'
 import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import type { DirectoryOwner } from '../work/directory-data.ts'
@@ -94,15 +95,15 @@ export function MarketPluginInstallations({
     completedRead.current = settled ? revision : undefined
   }, [settled, revision])
   const listLink = link({ extension: null, extensionOwner: null })
+  const navigation = useMarketNavigation(owner.sessionId, listLink, !selected, 'extensionReturn')
   const controls = (
     <div className={css.buttons}>
       {selected && (
         <ToolbarIconButton
           label={t('market.plugin.install.action.back')}
           icon={ArrowLeft}
-          onClick={() => {
-            location.hash = listLink
-          }}
+          data-market-detail-back
+          onClick={navigation.back}
         />
       )}
       <ToolbarIconButton
@@ -113,7 +114,11 @@ export function MarketPluginInstallations({
     </div>
   )
   return (
-    <section className={css.page + ' ' + css.embeddedPage} aria-label={t('extension.team.title')}>
+    <section
+      ref={navigation.page}
+      className={css.page + ' ' + css.embeddedPage}
+      aria-label={t('extension.team.title')}
+    >
       <header className={css.directoryHeader}>
         {page === 'settings' ? (
           <h2>{t('extension.team.title')}</h2>
@@ -189,9 +194,8 @@ export function MarketPluginInstallations({
                 <button
                   type="button"
                   key={item.id}
-                  onClick={() => {
-                    location.hash = link({ extensionOwner: item.team.id, extension: item.id })
-                  }}
+                  data-market-target={link({ extensionOwner: item.team.id, extension: item.id })}
+                  onClick={(event) => navigation.open(event.currentTarget.dataset.marketTarget!)}
                 >
                   <span className={css.resourceIdentity}>
                     <span className={css.rowIcon}>

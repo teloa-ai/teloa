@@ -33,11 +33,16 @@ function scrollContainer(root: HTMLElement) {
 }
 
 /** Keep the originating row on its own browser history entry, including across a detail reload. */
-export function useMarketNavigation(session: string, list: string, showingRows: boolean) {
+export function useMarketNavigation(
+  session: string,
+  list: string,
+  showingRows: boolean,
+  historyKey: 'marketReturn' | 'extensionReturn' = 'marketReturn',
+) {
   const page = useRef<HTMLDivElement>(null)
   const focusedDetail = useRef('')
   function saved(): MarketReturn | undefined {
-    const mark = history.state?.marketReturn
+    const mark = history.state?.[historyKey]
     if (
       mark?.session === session &&
       mark.list === list &&
@@ -59,8 +64,8 @@ export function useMarketNavigation(session: string, list: string, showingRows: 
       detail,
       top: scrollContainer(row ?? page.current)?.scrollTop ?? 0,
     }
-    history.replaceState({ ...history.state, marketReturn: mark }, '', location.href)
-    setWorkbenchHash(detail, 'push', { marketReturn: mark })
+    history.replaceState({ ...history.state, [historyKey]: mark }, '', location.href)
+    setWorkbenchHash(detail, 'push', { [historyKey]: mark })
   }
   function back() {
     if (saved()?.detail === location.hash) history.back()
@@ -81,7 +86,7 @@ export function useMarketNavigation(session: string, list: string, showingRows: 
       row.focus({ preventScroll: true })
     }
     const state = { ...history.state }
-    delete state.marketReturn
+    delete state[historyKey]
     history.replaceState(state, '', location.href)
   }
   useLayoutEffect(() => {
