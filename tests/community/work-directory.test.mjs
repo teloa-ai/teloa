@@ -356,7 +356,15 @@ test(
     const checkPause = detail.getByRole('button', { name: '核对未完成请求', exact: true })
     await checkPause.waitFor()
     assert.equal(controls.length, 1)
-    await checkPause.click()
+    const [checked] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.request().method() === 'GET' &&
+          new URL(r.url()).pathname === controlPath + '/requests/' + controls[0].requestId,
+      ),
+      clickAcrossTaskLayouts(page, checkPause),
+    ])
+    assert.equal(checked.status(), 200)
     const resume = detail.getByRole('button', { name: '继续任务', exact: true })
     await resume.waitFor()
     assert.equal(controls.length, 1)

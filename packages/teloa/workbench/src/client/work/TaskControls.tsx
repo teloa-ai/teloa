@@ -122,7 +122,12 @@ export function TaskControls({
               {t('task.detail.reviewCurrent')}
             </button>
           ) : (
-            <button type="button" disabled={write.busy} onClick={() => void send('check')}>
+            <button
+              type="button"
+              {...press}
+              disabled={write.busy}
+              onClick={() => void send('check')}
+            >
               {t('collaboration.action.recover')}
             </button>
           )}
