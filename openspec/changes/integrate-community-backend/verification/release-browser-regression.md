@@ -62,3 +62,15 @@ Ubuntu 从新归档离线冻结安装并构建了发行目录及同一提交的�
 在同一冻结提交重跑两种安装，2/2 通过，用时 169.8 秒。第一次版本对比在新的证据目录缺少由断网开箱生成的 Compose 报告；在同一目录重跑断网开箱后，原生和 Compose 的组件、数据库版本、Worker 程序全部一致。独立完成 11 个卷的冷恢复后，已确认的 70,016 字节正文保持一致；结果未知的外部操作有一次写入、一次核对，已拒绝操作为零次写入。[冷恢复](../../../../tests/community/recovery/acceptance.mjs)
 
 macOS 用原来的 150 秒时限独立重跑远程 MCP 审批，1/1 通过，用时 97.6 秒。上一个 Ubuntu 候选 `b689cb95` 的整轮为 489 项，485 项通过，失败 2 项，按条件跳过 2 项，零取消；失败分别是副本撤回回执和员工脚本许可回执。在 `d217219e` 的 macOS 冻结检出串行重跑这两份测试文件，6/6 通过。整轮结果和定向复验分开保留。
+
+## 在独立 Ubuntu 复验工作台提交 `5847d7a6`
+
+2026-11-28，在 macOS 用 `pnpm community:pack` 生成 0.1.0 源码包，SHA-256 为 `47246d0b58e0dfa23df35027c78f48eb92792238a4c07e14082eab65926c8aef`。从解压目录离线安装冻结依赖并构建九个新包。Ubuntu 从同一提交单独检出新包和测试，使用相同的依赖锁构建。两边的平台、Node 和 DSH 适配器程序摘要一致。工作台可分发资产的 SHA-256 均为 `48994799cf4bbc83855f4eef4c87dd4bb0f9f0e67b14df9168777b893100596e`。用发行核对程序逐文件比较 Worker，九份程序相同；工作流包内的调试映射含构建目录，原始摘要各自保留。[程序比对方法](../../../../tests/community/compare-release-modes.mjs)
+
+在 Ubuntu 的独立构建上串行运行下列五份测试，8/8 通过，用时 85.4 秒。覆盖六标签页注销与接手、无 DSH 的平台登录、冷启动按需加载回复渲染器、流式与离线历史，以及 gzip 和原文件逐字节核对。[登录与标签页](../../migrate-workbench-interface/evidence/skeleton-pages.md#s01-多个标签页同时退出) · [两种浏览器的首屏实测](../../migrate-workbench-interface/evidence/first-screen.md#首条助手回复按需加载)
+
+```sh
+node --test --test-concurrency=1 tests/community/workbench-{assets,chat,login,stream-lifecycle,stream-recovery}.test.mjs
+```
+
+以 `0a13f393` 为基线执行 `pnpm check:quality`，3,147 个变更文件通过检查。逐页清册核对了 74 个固定版上游包和 53 行迁前迁后双视口图。66 处原注册中仍有 14 处部分接入、8 处仅迁源码。[当前逐项边界](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)
