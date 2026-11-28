@@ -67,3 +67,9 @@
 2026-11-28，在 `5847d7a6` 的独立 Ubuntu 构建上联跑扩展状态、许可、团队安装与真实宿主四份测试，10/10 通过，用时 174 秒。两个真实 DSH 宿主分别核对了启停和重启。Firefox 从管理页停用一项需要重启的扩展后，该团队已无使用入口，旧地址的 GET 与 POST 均返回 409；刷新仍可看到宿主的实际运行状态。[真实宿主与管理页](../../../../tests/community/extensions/platform-supervisor.mjs) · [跨设备回执](../../../../tests/community/extension-permissions.test.mjs)
 
 在 `7d92e664` 的独立 Ubuntu 构建中复跑四份测试，10/10 通过，用时 339.1 秒。另在 macOS 的真实宿主用例中，让两个独立登录的 Firefox 窗口分别打开同一扩展。桌面窗口点停用前，390 像素宽的窗口也能看到并取得原入口地址。桌面停用后，窄屏窗口无需刷新就显示「已停用 · 重启后生效」和「运行中」，使用入口消失。用窄屏窗口自己的登录重访已保存地址，GET 和 POST 均返回 409，扩展实际处理次数保持在停用前的两次。运行 `node --test --test-name-pattern='live isolated host' tests/community/extensions/isolated-host.test.mjs`，1/1 通过，用时 106 秒。[两次登录与原地址](../../../../tests/community/extensions/platform-supervisor.mjs)
+
+## 扩展在启停时写诊断日志
+
+2026-11-28，让实际加载的合成扩展在启动时写一行标准错误。原可信执行器在启用时关闭了宿主连接并返回 `executor/unavailable`。现在宿主将常规 `console` 输出送到标准错误，执行器只订阅宿主标准输出上的控制回执。复验时，扩展在启动和释放时均输出诊断，平台仍能核对原安装的启用选择、实际状态及撤销结果。
+
+编译 `@teloa/tool-executor` 后，运行 `node --test tests/community/extensions/isolated-host.test.mjs`，三个 Docker 场景 3/3 通过，耗时 105 秒。另跑受管技能程序与本地 MCP 会话两份测试，6/6 通过，耗时 30 秒。正式安装中按操作人员配置可接入的执行器能力见[部署说明](../../../../docs/deployment/team-skill-executor.md)；默认安装尚未接通扩展控制器。[宿主管道](../../../../deploy/community/extension-host.mjs) · [带诊断的扩展样本](../../../../tests/community/extensions/isolated-host.test.mjs)

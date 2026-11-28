@@ -1,8 +1,10 @@
+import { Console } from 'node:console'
 import { readFile } from 'node:fs/promises'
 import { openExtensionHost } from '@teloa/node-dsh-adapter/extension-host'
 
 // Only a trusted supervisor supplies the read-only inputs and controls this private pipe.
 // A diagnostic frame from an extension cannot authorize a platform operation.
+globalThis.console = new Console({ stdout: process.stderr, stderr: process.stderr })
 const requests = new Set(['status', 'install', 'enable', 'disable', 'close'])
 const hostErrors = new Set([
   'extension_artifact_digest_mismatch',

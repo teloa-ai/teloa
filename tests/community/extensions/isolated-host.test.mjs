@@ -50,7 +50,12 @@ async function packageFixture(dir) {
     [
       "import { appendFileSync } from 'node:fs'",
       "const log = (event) => appendFileSync('/var/lib/teloa/extension/fixture-log', event + '\\n')",
-      "export function apply(ctx) { log('started'); ctx.effect(() => () => log('stopped')) }",
+      'export function apply(ctx) {',
+      "  console.info('Fixture extension ready')",
+      "  process.stderr.write('Fixture extension started\\n')",
+      "  log('started')",
+      "  ctx.effect(() => () => { process.stderr.write('Fixture extension stopped\\n'); log('stopped') })",
+      '}',
     ].join('\n'),
   )
   const file = join(dir, 'bundle.tgz')

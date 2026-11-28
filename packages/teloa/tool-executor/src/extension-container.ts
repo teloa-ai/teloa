@@ -163,7 +163,7 @@ export function extensionContainer(
         StdinOnce: true,
         AttachStdin: true,
         AttachStdout: true,
-        AttachStderr: true,
+        AttachStderr: false,
         Tty: false,
         NetworkDisabled: true,
         Healthcheck: { Test: ['NONE'] },
@@ -202,7 +202,8 @@ export function extensionContainer(
   return {
     prepare,
     create,
-    attach: (ref: string, signal: AbortSignal) => engine.attach(ref, signal),
+    // An extension may emit diagnostics during activation and disposal. Only stdout carries host replies.
+    attach: (ref: string, signal: AbortSignal) => engine.attach(ref, signal, 'stdout'),
     start: (ref: string, signal: AbortSignal) =>
       engine.request('POST', '/containers/' + ref + '/start', undefined, signal),
     async release() {

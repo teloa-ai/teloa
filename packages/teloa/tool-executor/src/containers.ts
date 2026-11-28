@@ -386,7 +386,7 @@ export function createContainerExecutor(options: ContainerExecutorOptions) {
           throw unavailable()
         const id = created.Id
         await current()
-        const attached = await engine.attach(id, cancel)
+        const attached = await engine.attach(id, cancel, 'stdout-and-stderr')
         socket = attached.socket
         socket.on('data', consume)
         socket.on('error', onAbort)

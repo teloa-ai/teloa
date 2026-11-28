@@ -81,11 +81,15 @@ export class DockerEngine {
       req.end(bytes)
     })
   }
-  async attach(id: string, signal: AbortSignal): Promise<{ socket: Duplex; head: Buffer }> {
+  async attach(
+    id: string,
+    signal: AbortSignal,
+    streams: 'stdout' | 'stdout-and-stderr',
+  ): Promise<{ socket: Duplex; head: Buffer }> {
     return new Promise((resolve, reject) => {
       const req = httpRequest({
         socketPath: this.socketPath,
-        path: `/v1.45/containers/${encodeURIComponent(id)}/attach?stream=1&stdin=1&stdout=1&stderr=1`,
+        path: `/v1.45/containers/${encodeURIComponent(id)}/attach?stream=1&stdin=1&stdout=1&stderr=${streams === 'stdout' ? '0' : '1'}`,
         method: 'POST',
         headers: { connection: 'Upgrade', upgrade: 'tcp' },
         signal,
