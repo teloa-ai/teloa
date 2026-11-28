@@ -1,13 +1,7 @@
 import { ArrowLeft, ArrowUpRight, Copy } from 'lucide-react'
 import { useState } from 'react'
-import { presentedResource } from '@teloa/protocol'
-import type {
-  BusinessFact,
-  BusinessVersionRead,
-  BusinessViewPage,
-  TeamDetail,
-  WorkFollowUp,
-} from '@teloa/protocol'
+import { businessRecordHistory, businessVersionRead, presentedResource } from '@teloa/protocol'
+import type { BusinessFact, BusinessViewPage, TeamDetail, WorkFollowUp } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
 import { Coverage } from './BusinessDashboard.tsx'
 import { RecordEvidenceForm } from './RecordEvidenceForm.tsx'
@@ -385,7 +379,7 @@ export function RecordDetail({
     version = route.get('version')
   const prefix = '/api/teams/' + team.id,
     basePath = prefix + '/records/' + record
-  const pinned = useBusinessRead<BusinessVersionRead>(
+  const pinned = useBusinessRead(
     version
       ? scopePath(basePath + '/versions/' + version, employee, {
           fact: route.get('fact'),
@@ -394,12 +388,14 @@ export function RecordDetail({
       : null,
     revision,
     true,
+    businessVersionRead,
   )
-  const history = useBusinessRead<{
-    current: BusinessFact
-    history: BusinessFact[]
-    nextBefore: string | null
-  }>(scopePath(basePath, employee, { before: route.get('historyBefore') }), revision, true)
+  const history = useBusinessRead(
+    scopePath(basePath, employee, { before: route.get('historyBefore') }),
+    revision,
+    true,
+    businessRecordHistory,
+  )
   const response = version ? pinned.data?.fact : history.data?.current
   const type = route.get('type'),
     fact = route.get('fact')
@@ -433,7 +429,12 @@ export function RecordDetail({
   const wrongHistory =
     history.data &&
     (!matchesRecord(history.data.current) || !history.data.history.every(matchesRecord))
-  if (!selected || wrongHistory || evidence.failure === 'unreadable')
+  if (
+    !selected ||
+    wrongHistory ||
+    history.failure === 'unreadable' ||
+    evidence.failure === 'unreadable'
+  )
     return (
       <>
         <button type="button" onClick={back}>

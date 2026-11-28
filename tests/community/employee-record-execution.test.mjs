@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { businessRecordHistory } from '../../packages/teloa/protocol/lib/index.js'
 import { NodeJournal, TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -284,7 +285,9 @@ test(
       rows.map((r) => r.recordId),
       [recordId],
     )
-    const fact = (await f.json('GET', root + '/records/' + recordId)).current
+    const { current: fact } = businessRecordHistory.parse(
+      await f.json('GET', root + '/records/' + recordId),
+    )
     assert.equal(fact.author.kind, 'employee')
     assert.equal(fact.author.id, employee.id)
     assert.equal(fact.author.taskId, task.taskId)

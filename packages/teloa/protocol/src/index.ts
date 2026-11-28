@@ -261,6 +261,7 @@ export type {
   BusinessSourceSummary,
   BusinessSourceProgress,
 } from './records/workbench.ts'
+export { businessVersionRead, businessRecordHistory } from './records/facts.ts'
 export type {
   BusinessFields,
   SourceReading,

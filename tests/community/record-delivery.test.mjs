@@ -170,7 +170,7 @@ test(
         content: { kind: 'excerpt', text: 'second' },
       },
     )
-    browser = await firefox.launch()
+    browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     const page = await browser.newPage({ locale: 'zh-CN' })
     await page.goto(base)
     await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()

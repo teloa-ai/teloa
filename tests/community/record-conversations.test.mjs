@@ -134,7 +134,7 @@ test(
     assert.equal(populatedForeign.evidence.length, 1)
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 880 } })
     page.setDefaultTimeout(12000)
@@ -306,13 +306,35 @@ test(
     )
     const originalVersion = (url) =>
       url.pathname === recordRoot + f.reference.recordId + '/versions/' + f.reference.versionId
-    await page.route(originalVersion, (route) => route.fulfill({ json: foreignVersion }))
+    await page.route(originalVersion, (route) => route.fulfill({ json: { isCurrent: true } }))
     await link.click()
     const business = page.locator('[data-conversation-business-tab="' + f.team.id + '"]')
+    await business.getByRole('alert').waitFor()
+    assert.equal(await business.locator('[data-record-detail]').count(), 0)
+    await page.unroute(originalVersion)
+    await page.route(originalVersion, (route) => route.fulfill({ json: foreignVersion }))
+    await Promise.all([
+      page.waitForResponse((res) => originalVersion(new URL(res.url())) && res.ok()),
+      business.getByRole('button', { name: '重试', exact: true }).click(),
+    ])
     await business.getByRole('alert').waitFor()
     assert.doesNotMatch(await business.innerText(), /另一台设备/)
     assert.equal(await business.locator('[data-record-detail]').count(), 0)
     await page.unroute(originalVersion)
+    const historyPath = recordRoot + f.reference.recordId
+    const validHistory = await f.json('GET', historyPath)
+    const originalHistory = (url) => url.pathname === historyPath
+    await page.route(originalHistory, (route) =>
+      route.fulfill({ json: { ...validHistory, history: {} } }),
+    )
+    await Promise.all([
+      page.waitForResponse((res) => originalHistory(new URL(res.url())) && res.ok()),
+      business.getByRole('button', { name: '重试', exact: true }).click(),
+    ])
+    await business.getByRole('alert').waitFor()
+    assert.equal(await business.locator('[data-record-detail]').count(), 0)
+    assert.doesNotMatch(await business.innerText(), /另一台设备/)
+    await page.unroute(originalHistory)
     const filePath =
       recordRoot + f.reference.recordId + '/versions/' + f.reference.versionId + '/evidence'
     const originalFiles = (url) => url.pathname === filePath

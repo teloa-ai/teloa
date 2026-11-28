@@ -78,37 +78,44 @@ export const historyFeed = z.strictObject({
     )
     .max(256),
 })
-export interface BusinessFact {
-  id: string
-  position: string
-  workspaceId: string
-  teamId: string
-  sourceId: string | null
-  ruleId: string | null
-  author:
-    | { kind: 'owner'; id: string; adoptedChangeId?: string }
-    | { kind: 'employee'; id: string; taskId: string; turnId: string }
-    | null
-  recordTypeId: string
-  recordTypeVersionId: string
-  sourceVersionId: string | null
-  recordId: string
-  recordVersionId: string
-  externalId: string | null
-  sourceRevision: string | null
-  version: number
-  occurredAt: string | null
-  observedAt: string
-  withdrawn: boolean
-  disposition: 'current-at-ingest' | 'historical' | 'order-unknown'
-  fields: BusinessFields
-}
+const fact = z.object({
+  id: z.uuid(),
+  position: z.string(),
+  workspaceId: z.uuid(),
+  teamId: z.uuid(),
+  sourceId: z.uuid().nullable(),
+  ruleId: z.uuid().nullable(),
+  author: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('owner'), id: z.uuid(), adoptedChangeId: z.uuid().optional() }),
+      z.object({ kind: z.literal('employee'), id: z.uuid(), taskId: z.uuid(), turnId: z.uuid() }),
+    ])
+    .nullable(),
+  recordTypeId: z.uuid(),
+  recordTypeVersionId: z.uuid(),
+  sourceVersionId: z.uuid().nullable(),
+  recordId: z.uuid(),
+  recordVersionId: z.uuid(),
+  externalId: z.string().nullable(),
+  sourceRevision: z.string().nullable(),
+  version: z.int().positive(),
+  occurredAt: instant.nullable(),
+  observedAt: instant,
+  withdrawn: z.boolean(),
+  disposition: z.enum(['current-at-ingest', 'historical', 'order-unknown']),
+  fields: z.record(z.string(), businessValue),
+})
+export type BusinessFact = z.infer<typeof fact>
 
 /** Whether a pinned fact is still current belongs to the read, not to the immutable fact. */
-export interface BusinessVersionRead {
-  fact: BusinessFact
-  isCurrent: boolean
-}
+export const businessVersionRead = z.object({ fact, isCurrent: z.boolean() })
+export type BusinessVersionRead = z.infer<typeof businessVersionRead>
+
+export const businessRecordHistory = z.object({
+  current: fact,
+  history: z.array(fact),
+  nextBefore: z.string().nullable(),
+})
 
 export type BusinessRecordReference = Pick<
   BusinessFact,
