@@ -44,3 +44,17 @@
 Ubuntu 从新归档离线冻结安装并构建了发行目录及同一提交的九个职责包，随后从发行目录重建四个镜像。归档 SHA-256 为 `08bce94b7f757a0692b78eb523e8d40b8ab33113562a5ab5dbc7cbae2477e6f6`。与 `b689cb95` 逐件对比，1,823 个文件的路径和模式相同，内容变化仅在发行清单及工作台的副本回执、员工脚本许可、市场来源详情三个组件。[副本回执](../../migrate-workbench-interface/evidence/publication-recovery.md#副本正文重新出现时核对撤回) · [员工许可](../../migrate-workbench-interface/evidence/skill-program-permissions.md#清单加载期间核对员工已有许可) · [市场详情](../../migrate-workbench-interface/evidence/market-directory-navigation.md#官方条目的资源清单在展开来源详情时到达)
 
 在该提交的独立检出串行运行副本发布、员工脚本许可、市场兼容、目录往返和扩展运行状态五份测试，9/9 通过，用时 187.7 秒。覆盖停用后旧地址拒绝新调用、清单加载期间核对已授权的脚本，以及副本恢复阅读时读取原撤回回执。另以分支共同祖先 `0a13f393` 为比较基线执行 `pnpm check:quality`，检查 3,147 个变更文件，通过。七份构建、发行包、来源和文档路径检查共 10/10 通过。前端清册读取了 53 行的原版和新版双视口图片，并核对 74 个固定版上游包。各项交互的实施进度仍按[原工作台注册清册](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)记录。
+
+## macOS 上的 `8fc48512` 整轮与后续复验
+
+2026-11-28，从独立检出串行运行 488 项，456 项通过、26 项失败、4 项取消、2 项按条件跳过，用时 3 小时 49 分 31 秒。终端汇总及各条用例的边界分别核对。异常覆盖审批、原对话与附件、目录和快捷键、市场导入、记忆、项目目录及文件浏览。尚无证据将这些异常归为同一原因。
+
+后续用较新构建复验时，创建草稿后丢失回执及跨项目分享指定记忆均在 macOS 通过。对话的前台检查另在 Ubuntu 用延迟响应复现并修复。远程 MCP 审批在 macOS 再次触及整例 150 秒时限，另一次带阶段记录的运行停在「需要你」的对应审批行。诊断运行也有完整走通的结果；正式验收仍看原测试的时限与断言。[对话环境与慢响应](../../migrate-workbench-interface/evidence/conversation-task-cards.md#慢响应时核对对话的执行环境) · [远程 MCP 审批用例](../../../../tests/community/remote-mcp-actions.test.mjs)
+
+## 从干净源码构建 `d217219e`
+
+发行归档 SHA-256 为 `447b99bc0dfae65a04dc4120d1644fbb6b6c7e7ca061d808e2deb69050986ff5`。与 `2dd82e75` 比较，1,823 个文件路径和模式一致；内容变化仅涉及发行清单和工作台的两个对话环境读取文件。Ubuntu 从包内构建平台、Node、Worker 与执行器四个镜像。按分支共同祖先 `0a13f393` 检查 3,147 个变更文件，通过。构建、文档引用、发行包及原界面来源清册的七份测试共 10/10 通过。[环境读取修复](../../migrate-workbench-interface/evidence/conversation-task-cards.md#慢响应时核对对话的执行环境)
+
+同一冻结检出在 Ubuntu 联验两个真实 DSH 宿主、扩展管理、两种对话环境和原交办卡，9/9 通过，耗时 342.5 秒，零跳过。macOS 冻结检出的四项交办卡验收通过，随后远程 MCP 审批用例达到 150 秒时限。两种部署的首次复验中，Compose 通过；原生 pnpm 在 125 秒内未就绪。首轮安装计 1/2。[扩展停用](isolated-dsh-extensions.md#ubuntu-上复验停用与实际宿主状态) · [安装入口](../../../../tests/community/native-installation.test.mjs)
+
+在 Android 15 验收模拟器运行 Chrome 对话录音，用已准备的 SenseVoice 模型识别同一段合成语音。第一次直接提交系统音频转换器生成的 WAV，Node 的原始音频格式校验返回 `invalid_recording`。将同一份单声道 16 kHz 采样写成工作台发送的 PCM WAV 后重跑，Android 原草稿转写和直接识别各通过一次，2/2，零跳过，耗时 76.4 秒。[手机原草稿与取消](../../../../tests/community/web-voice-browser.test.mjs) · [本地识别](../../../../tests/community/web-voice.test.mjs)
