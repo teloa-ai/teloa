@@ -17,6 +17,11 @@ test(
       settle = Promise.withResolvers(),
       finish = Promise.withResolvers()
     const write = { id: 1, group: 1, name: 'write', category: 'write', state: 'started' }
+    // Release the scripted turn before the fixture waits for its Node to stop.
+    t.after(() => {
+      settle.resolve()
+      finish.resolve()
+    })
     const f = await pairedEnvironments(t, async (turn) => {
       if (turn.text === '另一段对话') {
         for (let id = 1; id <= 26; id++) {
@@ -38,10 +43,6 @@ test(
       turn.onToolActivity({ ...root, state: 'succeeded' })
       await finish.promise
       return '本轮核对完毕。'
-    })
-    t.after(() => {
-      settle.resolve()
-      finish.resolve()
     })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()

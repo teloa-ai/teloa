@@ -32,3 +32,9 @@
 ```sh
 node --test --test-concurrency=1 tests/community/{personal-environment-tools,node-protocol-versions,dsh-continuation,session-continuation,memory-boundaries,tool-activity}.test.mjs
 ```
+
+## 首次导航失败时结束模拟执行
+
+在 `9936b342` 的整轮回归中，本用例超过两分钟时限后仍在等一个暂停的合成工具调用。进程等待超过十分钟，单独终止该用例后其余文件继续运行。模拟执行的清理原先排在测试 Node 关闭之后，Node 又要等待该执行结束。
+
+在首次导航前注入一个错误，旧顺序需要看门狗放开模拟执行，测试才能报告原始错误。把释放操作登记在创建环境之前后，同一次故障能直接报告原始错误并退出。去掉故障注入，用真实 Firefox 重新验证工具组的进度、子调用和离线历史，1/1 通过，用时 21.5 秒。[浏览器用例](../../../../tests/community/tool-activity-browser.test.mjs)
