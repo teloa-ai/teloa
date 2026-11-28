@@ -117,7 +117,7 @@ test(
     await f.ctx.lifecycle.flush()
     const next = join(f.personal.directory, 'reports')
     await mkdir(next)
-    const browser = await firefox.launch()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     t.after(() => browser.close())
     const context = await browser.newContext({
       locale: 'zh-CN',
@@ -222,6 +222,20 @@ test(
     await project.getByRole('button', { name: /重命名/ }).click()
     const title = project.getByRole('textbox')
     await title.fill('本人的项目')
+    // Returning to an environment must not declare an edited folder removed before the list arrives.
+    await target.selectOption(f.container.id)
+    await page.locator('[data-project-folders="' + f.container.id + '"]').waitFor()
+    const directoryRead = f.holdSuccessfulResponses('GET', backend)
+    try {
+      await target.selectOption(f.personal.id)
+      await directoryRead.received
+      await panel.getByRole('status').filter({ hasText: '正在等待工作区连接与目录同步' }).waitFor()
+      assert.equal(await panel.getByText(/正在编辑的工作区已被移除/).count(), 0)
+    } finally {
+      directoryRead.release()
+    }
+    await title.waitFor()
+    assert.equal(await title.inputValue(), '本人的项目')
     const state = await f.json('GET', backend)
     await f.json(
       'POST',
@@ -264,6 +278,10 @@ test(
     await project.getByRole('checkbox').check()
     await project.getByRole('button', { name: '确认移除' }).click()
     await project.waitFor({ state: 'detached' })
+    await page
+      .getByRole('heading', { name: '项目工作区', exact: true })
+      .and(page.locator(':focus'))
+      .waitFor()
     assert.equal((await f.json('GET', f.root + '/context')).directory, f.personal.project)
     const reply = await f.json('POST', f.root + '/messages', {
       requestId: randomUUID(),
@@ -288,7 +306,25 @@ test(
       (enabled) => !enabled,
       'offline Node disables new registrations',
     )
-    assert.equal(await rows.filter({ hasText: next }).count(), 1)
+    const remaining = rows.filter({ hasText: next })
+    await remaining.getByRole('button', { name: /重命名/ }).press('Enter')
+    await remaining.getByRole('textbox').fill('保留未保存的名称')
+    const current = await f.json('GET', backend)
+    const folder = current.folders.find((row) => row.path === next)
+    await f.json(
+      'POST',
+      edit,
+      command(current.revision, { kind: 'remove', id: folder.id, confirmed: true }),
+    )
+    const removedDraft = panel.getByRole('textbox', { name: '已移除工作区的名称草稿' })
+    await removedDraft.waitFor()
+    assert.equal(await removedDraft.inputValue(), '保留未保存的名称')
+    assert.equal(await removedDraft.isEditable(), false)
+    await panel.getByRole('button', { name: '收起草稿' }).press('Enter')
+    await page
+      .getByRole('heading', { name: '项目工作区', exact: true })
+      .and(page.locator(':focus'))
+      .waitFor()
     assert.deepEqual(errors, [])
   },
 )
@@ -310,7 +346,7 @@ test(
     await writeFile(marker, 'owner folder')
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     t.after(() => browser.close())
     async function openDevice(width) {
       const session = await browser.newContext({

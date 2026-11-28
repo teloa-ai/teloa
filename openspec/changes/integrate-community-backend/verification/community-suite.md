@@ -523,3 +523,5 @@ node tests/community/example/release.mjs \
 随后在同一冻结构建上运行补充失败详情后的两个测试文件，6/6 通过，用时 127.6 秒，零跳过。两个方向均完成了授权前读取、同一进程连续读取、按原回执核对和撤权后读取。空闲回收断言仍要求达到原许可截止时间，现在若提前回收会同时报告墙钟和单调时钟的实测间隔；清单检查若失败会报告平台返回的原因码。该轮通过只覆盖这六项。
 
 在上述 Ubuntu 环境重新运行执行器的整组契约，将原有两处失败断言换为带详情的版本。核对了两轮测试名称及数量完全一致。32/32 通过，用时 507.4 秒，零跳过、零取消。
+
+2026-11-28，macOS 候选 `7d92e664` 的春季跳时用例曾超过 90 秒。用当前 Worker 与真实 Temporal 单跑 `node --test --test-name-pattern='two missing spring times' tests/community/scheduled-plans.test.mjs`，macOS 1/1 通过（36 秒），独立 Ubuntu 1/1 通过（48 秒）。两个缺失的本地时刻按团队包规则合为一次补办或记为过期；重复检查同一窗口，事项编号与任务数均保持稳定。原全量超时的原因尚未确定。[日历回归用例](../../../../tests/community/scheduled-plans.test.mjs)

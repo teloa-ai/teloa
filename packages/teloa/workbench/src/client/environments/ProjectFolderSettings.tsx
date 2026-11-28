@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ArrowUp, ArrowDown, Folder } from 'lucide-react'
 import { useProjectFolderManagement } from './project-folder-state.ts'
 import type { DirectoryOwner } from '../work/directory-data.ts'
@@ -16,6 +16,7 @@ export function ProjectFolderSettings({
 }) {
   const { t } = useI18n()
   const active = environments.filter((n) => !n.revokedAt && (n.teamId === null || n.teamName))
+  const heading = useRef<HTMLHeadingElement>(null)
   const first = active[0]?.environmentId
   const [chosen, setChosen] = useLightDraft<string>(
     'settings-folder-target:' + owner.workspace.id + ':' + owner.sessionId,
@@ -28,7 +29,9 @@ export function ProjectFolderSettings({
   if (!active.length) return null
   return (
     <section className={css.page} aria-label={t('place.workspace')}>
-      <h2>{t('place.workspace')}</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        {t('place.workspace')}
+      </h2>
       <label>
         {t('components.target')}{' '}
         <select
@@ -49,7 +52,12 @@ export function ProjectFolderSettings({
         </select>
       </label>
       {selected && (
-        <WorkspaceSettings key={selected.environmentId} owner={owner} target={selected} />
+        <WorkspaceSettings
+          key={selected.environmentId}
+          owner={owner}
+          target={selected}
+          heading={heading}
+        />
       )}
     </section>
   )
@@ -58,30 +66,37 @@ export function ProjectFolderSettings({
 function WorkspaceSettings({
   owner,
   target,
+  heading,
 }: {
   owner: DirectoryOwner
   target: PersonalNodeRegistration
+  heading: RefObject<HTMLHeadingElement | null>
 }) {
   const management = useProjectFolderManagement(owner, target.environmentId)
   const { t } = useI18n()
   const state = management.state
   const [removing, setRemoving] = useState<string>(),
     [confirmed, setConfirmed] = useState(false)
-  const heading = useRef<HTMLDivElement>(null),
-    editButtons = useRef(new Map<string, HTMLButtonElement>()),
+  const editButtons = useRef(new Map<string, HTMLButtonElement>()),
     removeButtons = useRef(new Map<string, HTMLButtonElement>())
   const busy = !!state.pending || !state.ready
-  const missingEdit = state.editing && !state.rows.some((row) => row.id === state.editing)
+  const missingEdit =
+    state.ready && state.editing && !state.rows.some((row) => row.id === state.editing)
   const operationError = state.error
   useEffect(() => {
-    if (removing && !state.rows.some((row) => row.id === removing) && !state.pending) {
+    if (
+      removing &&
+      state.ready &&
+      !state.rows.some((row) => row.id === removing) &&
+      !state.pending
+    ) {
       setRemoving(undefined)
       setConfirmed(false)
       heading.current?.focus()
     }
-  }, [removing, state.rows, state.pending])
+  }, [removing, state.ready, state.rows, state.pending, heading])
   return (
-    <div ref={heading} tabIndex={-1} data-project-folders={target.environmentId}>
+    <div data-project-folders={target.environmentId}>
       {!state.ready && <p role="status">{t('workspaceSettings.waiting')}</p>}
       {operationError && (
         <p role="alert">
