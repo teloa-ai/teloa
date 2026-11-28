@@ -55,3 +55,9 @@
 在已构建的包上运行 `node --test tests/community/extensions/isolated-host.test.mjs`，三个真实 Docker 场景均通过，耗时 1 分 36 秒。Firefox 在设置页停用需要重启的扩展后，原入口消失，原地址的 GET 和 POST 均返回 409，合成入口的调用次数停在停用前的两次。刷新后仍能看见宿主正在运行。测试也验证核对期间隐藏旧状态，恢复响应后重新显示实际结果。第一次联跑只拦下一个详情响应，另一个合法刷新可能先到达，导致等待断言失败；按团队详情拦住本轮所有成功响应后重跑了整组三项。[实拍](../../migrate-workbench-interface/evidence/skeleton-screens/current-extension-restart-pending.png) · [浏览器与真实宿主](../../../../tests/community/extensions/platform-supervisor.mjs)
 
 这次使用了已登记的可信控制器和测试专用的使用入口。默认发行接线与第三方前端跨端接入各按原范围跟踪。
+
+## Ubuntu 上复验停用与实际宿主状态
+
+2026-11-28，从签署提交 `8fc48512` 在独立 Ubuntu 26.04.1 arm64 虚拟机中构建新职责包。运行 `node --test tests/community/extensions/isolated-host.test.mjs` 的首次尝试在构建宿主镜像时中止。Docker 回退到旧构建器，忽略了该 Dockerfile 专用的构建上下文规则，无法复制 `deploy/community/isolate-build.cjs`。
+
+在同一虚拟机安装 Docker Buildx 0.30.1，启用 BuildKit 后用同一源码和命令复验。两个独立宿主的启停与重启、控制器的范围与撤权、Firefox 与实际宿主的许可联验共 3/3 通过，用时 436.8 秒，零跳过。本人停用后，使用入口收起，旧地址拒绝新调用，管理页仍显示宿主正在运行。源码包的安装说明已补充构建插件检查。[浏览器断言](../../../../tests/community/extensions/platform-supervisor.mjs) · [安装条件](../../../../docs/deployment/community-install.md)
