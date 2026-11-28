@@ -7,7 +7,10 @@
 ```sh
 pnpm test:community
 pnpm test:community --shard=1/4
+pnpm test:community --serial
 ```
+
+本机同时运行浏览器、数据库和移动设备模拟器时，可用 `--serial` 逐个运行测试文件，仍执行同一份用例清单、超时和断言。正式安装始终逐个运行。2026-11-28，用串行入口从完整清单选取 [工具调用回执测试](../../../../tests/community/tool-activity.test.mjs) 所在单文件分片，3/3 通过，耗时 18.9 秒。
 
 `--shard=1/4` 是 Node 测试运行器的第一个分片。CI 的四个工作台作业分别取 1 至 4，同一版代码分摊同一份文件清单。新增在该目录下的普通测试随下一次运行加入。分片中的用例失败，所在 CI 作业也会失败。[运行入口](../../../../tests/community/run-suite.mjs) · [CI 配置](../../../../.github/workflows/ci.yml)
 

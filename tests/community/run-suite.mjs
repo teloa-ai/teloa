@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util'
 const { values } = parseArgs({
   options: {
     installers: { type: 'boolean' },
+    serial: { type: 'boolean' },
     shard: { type: 'string' },
     'release-dir': { type: 'string' },
   },
@@ -30,7 +31,7 @@ const result = spawnSync(
   [
     '--test',
     '--test-reporter=tap',
-    '--test-concurrency=' + (values.installers ? 1 : 2),
+    '--test-concurrency=' + (values.installers || values.serial ? 1 : 2),
     ...(values.shard ? ['--test-shard=' + values.shard] : []),
     ...files.map((name) => fileURLToPath(new URL(name, here))),
   ],
