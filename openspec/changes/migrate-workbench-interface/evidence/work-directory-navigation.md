@@ -50,3 +50,9 @@ Firefox 分别截住取消、验收和改派的首次请求。点击核对后，
 同一构建串行联跑五个 Firefox 场景，四项通过。对话工作概览、本人验收、补证成果预览和单次执行都读回了原版。失败项是从地址恢复「需要你」抽屉时超时。另一次在冷启动等待期取样，第 11 秒页面尚未装配，第 12.99 秒首次读到待办。用例现在分别等待工作台启动和报告交互，报告交互仍限 12 秒。
 
 按两个时限重跑「需要你」和补证成果预览，2/2 通过，用时 89.9 秒。桌面和窄屏分别从原地址打开待办。第一版退回并提交第二版后，原待办仍显示第一版的退回理由，第二版从自己的入口验收；服务端共收到一次退回、一次通过。成果预览收到另一任务的详情时收起正文及下载，重读后显示原报告，切换版本时附件随版本切换。[待办双窗口](../../../../tests/community/attention-report-browser.test.mjs) · [补证预览](../../../../tests/community/report-follow-up.test.mjs)
+
+Ubuntu 从冻结提交 `6c666de7` 单独检出新架构的九个包，离线安装并运行 `pnpm build:community-native`。随后串行运行以下五项 Firefox 验收，5/5 通过，零跳过，用时 95.9 秒。该次覆盖「需要你」从地址恢复、对话卡和报告下载、本人验收、成果预览切版以及执行详情的原地重读。
+
+```sh
+node --test --test-concurrency=1 tests/community/{attention-report-browser,conversation-overview,record-delivery,report-follow-up,task-run-configuration}.test.mjs
+```
