@@ -86,3 +86,11 @@ Ubuntu 重启平台、Worker 和私人助手后，本人重新登录，原来的
 2026-11-27，从签署提交 `d808c98cc378609163ed6e647b58d15c467dacc9` 打出的 0.1.0 源码包，SHA-256 为 `60cbad6d4cbc7752bdbe6461036f3ee89d3a3feaf9e90501a253abf19e95fc4a`。解压后核对发行清单中的提交，执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build:community-native`，再用包内 Compose 构建平台、Node 和 Worker 三个镜像。
 
 从测试检出执行 `node tests/community/run-suite.mjs --installers --release-dir <解压目录>`。全新的本机 pnpm 安装启动了宿主助手，重启后仍可找回原数据库身份和已配对的团队。另一个全新的本机 Compose 安装在工作台上完成了宿主提示、配对、显式选用和解除配对。两项均通过，用时 115 秒，零跳过、零取消。服务器安装的现有记录对应上节所列版本。[本机 pnpm](../../../../tests/community/native-installation.test.mjs) · [本机 Compose](../../../../tests/community/personal-node-compose.test.mjs)
+
+## 服务器从 `358d235b` 发行包首次办理工作
+
+2026-11-28，在 4 GiB 的 Ubuntu 26.04.1 LTS arm64 独立虚拟机中解压本页记录的发行包，载入 `9936b342` 归档构建的平台、Node 和 Worker 镜像，从空卷启动 Compose。浏览器完成首次设密和第二次登录。示例看板三项为 1、1、0；从随附的安全运营团队包 1.1.0 另建团队，业务记录、来源、账号各为零。[首次使用用例](../../../../tests/community/server/first-use.mjs)
+
+使用本地语音识别和合成模型端点，本人编辑转写后发给私人助手，再与员工对话。助手、员工各有自己的容器环境。从原员工消息交办一项任务，本人验收第 1 版报告。重启平台、Worker 和私人助手后，再次登录并读回两个在线 Node，任务、报告、验收和配对的编号及状态逐行一致。[服务器办理用例](../../../../tests/community/server/operations.mjs)
+
+对照本机 Compose 的同一组镜像，组件、镜像标识、Temporal、数据库清单在服务器启动和重启后均一致，业务库修订为 135。首次比对命令误读了记录目录路径的文本文件；改用实际版本清单后逐项比对通过。验收后已清理临时虚拟机和测试口令。
