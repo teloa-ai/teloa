@@ -180,12 +180,30 @@ test(
       source: packageSource,
       target,
     })
-    const added = await json('POST', '/api/team-preparations', {
+    const preparation = {
       source: packageSource,
       target,
       requestId: randomUUID(),
       digest: preview.digest,
-    })
+    }
+    const preparePath = '/api/team-preparations'
+    assert.equal(
+      (
+        await api('POST', preparePath + '/preview' + employeeView, {
+          source: packageSource,
+          target,
+        })
+      ).status,
+      403,
+    )
+    assert.equal((await api('POST', preparePath + employeeView, preparation)).status, 403)
+    assert.equal((await api('POST', preparePath + employeeView, preparation, '')).status, 401)
+    assert.equal((await api('GET', preparePath + '/requests/' + preparation.requestId)).status, 404)
+    assert.deepEqual(
+      (await json('GET', urlA)).employees.map((person) => person.id),
+      [empA.id],
+    )
+    const added = await json('POST', preparePath, preparation)
     const colleague = added.team.employees.find((person) => person.id !== empA.id)
     assert.notEqual(colleague.identityId, empA.identityId)
     assert.equal((await bind(urlA, colleague.resourceId, 'account', accountA.id)).status, 200)

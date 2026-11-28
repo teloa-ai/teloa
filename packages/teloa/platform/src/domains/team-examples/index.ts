@@ -169,21 +169,21 @@ export const examplesPlugin = {
   ],
   apply(ctx: Context) {
     const service = new TeamExamples(ctx)
-    ctx.http.route(ctx, 'GET', '/api/team-examples', async ({ request }) => {
-      await ctx.identity.require(request)
+    ctx.http.route(ctx, 'GET', '/api/team-examples', async ({ request, url }) => {
+      await ctx.identity.requireOwnerView(request, url)
       return { examples: await ctx.teamCatalog.examples() }
     })
-    ctx.http.route(ctx, 'GET', '/api/team-examples/:team', async ({ request, params }) =>
-      service.get(await ctx.identity.require(request), params.team!),
+    ctx.http.route(ctx, 'GET', '/api/team-examples/:team', async ({ request, params, url }) =>
+      service.get(await ctx.identity.requireOwnerView(request, url), params.team!),
     )
-    ctx.http.route(ctx, 'POST', '/api/team-examples', async ({ request }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', '/api/team-examples', async ({ request, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = openExampleRequest.safeParse(await jsonBody(request))
       if (!input.success) throw new HttpError(422, 'invalid_example_request')
       return service.open(owner, input.data.requestId, input.data.package)
     })
-    ctx.http.route(ctx, 'DELETE', '/api/team-examples/:team', async ({ request, params }) =>
-      service.remove(await ctx.identity.require(request), params.team!),
+    ctx.http.route(ctx, 'DELETE', '/api/team-examples/:team', async ({ request, params, url }) =>
+      service.remove(await ctx.identity.requireOwnerView(request, url), params.team!),
     )
   },
 }

@@ -339,8 +339,8 @@ export const teamsPlugin = {
       if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'workspace_owner_required')
       return listAdoptedApplications(ctx.database.pool, owner, url.searchParams)
     })
-    ctx.http.route(ctx, 'POST', '/api/team-preparations/preview', async ({ request }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', '/api/team-preparations/preview', async ({ request, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = preparationInput.safeParse(await jsonBody(request, preparationRequestBytes))
       if (!input.success) throw new HttpError(400, 'invalid_preparation')
       return teams.preview(owner, input.data)
@@ -355,8 +355,8 @@ export const teamsPlugin = {
         return teams.receiptForRequest(owner, params.id!)
       },
     )
-    ctx.http.route(ctx, 'POST', '/api/team-preparations', async ({ request }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', '/api/team-preparations', async ({ request, url }) => {
+      const owner = await ctx.identity.requireOwnerView(request, url),
         input = preparationConfirm.safeParse(await jsonBody(request, preparationRequestBytes))
       if (!input.success) throw new HttpError(400, 'invalid_preparation')
       return teams.apply(owner, input.data)

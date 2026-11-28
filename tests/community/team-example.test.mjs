@@ -98,10 +98,12 @@ test(
         (response) =>
           response.url() === base + '/api/team-examples' && response.request().method() === method,
       )
+    const openExample = page.getByRole('button', { name: '看看示例', exact: true })
+    await openExample.waitFor({ timeout: 30000 })
     const [catalogue, creation] = await Promise.all([
       exampleReply('GET'),
       exampleReply('POST'),
-      page.getByRole('button', { name: '看看示例', exact: true }).click(),
+      openExample.click(),
     ])
     assert.equal(catalogue.status(), 200)
     assert.deepEqual((await catalogue.json()).examples[0].package, ref)
@@ -209,6 +211,21 @@ test(
     const exampleType = example.resources.find((r) => r.resource.kind === 'record-type').id
     const sampleRows = await readRows(example.id, exampleType)
     assert.equal(sampleRows.length, 3)
+    const employeeView = '?asEmployee=' + newTeam.employees[0].id
+    const examples = '/api/team-examples'
+    const receiptsBefore = await count('team_example_requests')
+    for (const [method, path, body] of [
+      ['GET', examples],
+      ['GET', examples + '/' + example.id],
+      ['POST', examples, { ...open, requestId: randomUUID() }],
+      ['DELETE', examples + '/' + example.id],
+    ]) {
+      assert.equal((await api(method, path + employeeView, body)).status, 403)
+      assert.equal((await api(method, path + employeeView, body, '')).status, 401)
+    }
+    assert.equal(await count('team_example_requests'), receiptsBefore)
+    assert.deepEqual(await json('GET', examples + '/' + example.id), created)
+    assert.deepEqual(await readRows(example.id, exampleType), sampleRows)
     const { facts } = await collectAlerts(t, json, newTeam, ['after-source-connected'])
     assert.deepEqual(
       (await readRows(formal.id, recordType)).map((r) => r.recordId),
