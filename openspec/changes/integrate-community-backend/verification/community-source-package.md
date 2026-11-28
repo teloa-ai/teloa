@@ -14,6 +14,8 @@
 
 将这三个镜像交给 `node tests/community/run-suite.mjs --installers --release-dir <解压目录>`。本机 `pnpm` 安装启动了宿主助手，重启后保留原数据库身份、Node 身份及团队配对。另一份空 Compose 安装从工作台完成宿主提示、配对、显式选择与解除配对。2/2 通过，用时 2 分 41 秒，零取消、零跳过。本次实测覆盖本机的两种正式入口。[本机启动](../../../../tests/community/native-installation.test.mjs) · [Compose 配对](../../../../tests/community/personal-node-compose.test.mjs)
 
+用同一套镜像另起空 Compose 安装，将控制网和数据网设为内部网络。从 Firefox 完成首次登录后，打开随附的安全运营示例，再从同一版业务包另建正式团队。示例含 3 条虚构记录，三张看板卡显示 1、1、0。正式团队有 0 条业务记录、0 个资源绑定。两个实例都来自随包提供的 1.1.0 版，浏览器外部请求为 0。[断网首次使用验收](../../../../tests/community/example/release.mjs)
+
 ## `e1d8f060` 的三种安装和 Ubuntu 重启
 
 2026-11-27，从签署提交 `e1d8f060fd97c2c33ad82c7344358de53e9fa1bf` 构建 0.1.0 源码包，SHA-256 为 `32c209ca725385225bb6f029cc4e997a00d25d9883dbe8f3173722cd70091dc5`。解压后核对清单中的九个包，离线安装冻结依赖，构建本机程序和三个应用镜像。安装组合使用 DSH 0.2.1-rc.2、平台与 Node 协议 11、PostgreSQL 16.15、业务库修订 133 和 Temporal Server 1.32.2。
