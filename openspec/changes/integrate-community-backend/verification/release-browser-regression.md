@@ -15,3 +15,9 @@
 同机另启 Firefox，对最小 HTTP 页面和仍在监听的原测试平台分别读取首页，两者均返回 200。选取本轮失败的应用依赖锁用例，在原检出启动另一测试进程，两个断言场景均通过。相同的整轮失败未能在这些单独运行中重现，连接重置的起因尚未确定。[应用依赖锁用例](../../../../tests/community/application-dependency-lock.test.mjs)
 
 在独立的 Ubuntu 26.04.1 arm64 上检出签署提交 `0c1e70a6` 的九个新包，用 Node.js 24.22.3 和 pnpm 11.7.0 冻结安装并构建。运行应用依赖锁和工具过程组浏览器用例，3/3 通过，零跳过，用时 36.0 秒。该提交包括上述测试清理修正。[工具过程组用例](../../../../tests/community/tool-activity-browser.test.mjs)
+
+## Ubuntu 整轮发现的问题及定向复验
+
+从 `8fc48512` 的新职责包另建干净目录，离线冻结安装并构建。把发行包构建的四个镜像载入虚拟机，逐个核对载入前后的镜像标识，四个均一致。在 Ubuntu 运行四份 OAuth 测试，8/8 通过。另跑文件发布的接口与浏览器两份测试，3/3 通过。前者修正了平台交付过期令牌的问题，后者修正了刷新页面时的失败注入。[续期与凭据](application-oauth.md) · [原消息的文件](../../migrate-workbench-interface/evidence/reply-files.md)
+
+同一轮还复现了创建测试资料触发刷新时菜单暂时隐藏，以及无音频输出服务时 Firefox 录音时钟停止。各自的成因、操作和复验结果见[资料索引](../../migrate-workbench-interface/evidence/keyword-index.md#点重建时清单发生变化)和[网页录音](../../migrate-workbench-interface/evidence/minimax-recognition.md)。整轮结果以对应冻结提交的完整 TAP 为准。

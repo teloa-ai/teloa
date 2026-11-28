@@ -103,3 +103,5 @@ Ubuntu 重启平台、Worker 和私人助手后，本人重新登录，原来的
 2. 分别从空状态运行本机 pnpm 和 Compose 安装。原生助手与团队重启后保留原身份，Compose 安装完成宿主配对与解除。两项通过，用时 211.1 秒。[安装用例](../../../../tests/community/run-suite.mjs)
 3. 核对两套运行中安装的组件、数据库版本及 Worker 程序，逐项一致。[版本比对](../../../../tests/community/compare-release-modes.mjs)
 4. 从同一恢复点还原 11 个卷，读回三套数据库、原生会话、70,016 字节的已确认正文、第 1 版已验收报告和团队环境。拒绝待批操作后的写入数为零。对丢失回执的操作核对一次，业务系统仍仅有一条记录。还原中途失败的用例回滚了新增卷。[冷恢复用例](../../../../tests/community/recovery/acceptance.mjs)
+
+补充 Buildx 安装条件后，从签署提交 `873e24b8` 再次打包，SHA-256 为 `643f6e76ee3457107f5c111b0104e6b7f418b71ee1c4a944cfbe192f1b4a4d5e`。对照上述归档，两包文件清单一致，只有 `INSTALL.md` 和发行清单发生变化。其余 1,821 个文件的内容摘要和模式逐项相同，包内安装说明可查到 `docker buildx version`。
