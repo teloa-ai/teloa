@@ -43,6 +43,12 @@ jobs:
           - name: community 4/4
             suite: community
             shard: 4
+          - name: packaged community release
+            suite: community
+            acceptance: release
+          - name: isolated extension hosts
+            suite: community
+            acceptance: extensions
           - name: native 1/4
             suite: native
             shard: 1
@@ -165,19 +171,20 @@ jobs:
         timeout-minutes: 25
         run: node --test --test-shard=${{ matrix.shard }}/4 --test-concurrency=2 --test-timeout=180000 packages/client/ui-workbench/tests/*.test.ts packages/client/ui-workbench/tests/*.test.mjs
       - name: Run community contracts and workbench flows from the test directory
-        if: matrix.suite == 'community'
+        if: matrix.suite == 'community' && matrix.shard
         run: pnpm test:community --shard=${{ matrix.shard }}/4
       - name: Verify two isolated DSH extension hosts and a cold restart
-        if: matrix.suite == 'community' && matrix.shard == 2
+        if: matrix.acceptance == 'extensions'
         run: pnpm test:community-extension-host
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
-        if: matrix.suite == 'community' && matrix.shard == 1
+        if: matrix.acceptance == 'release'
         env:
           TELOA_PLATFORM_IMAGE: teloa-platform:${{ github.sha }}
           TELOA_NODE_IMAGE: teloa-node:${{ github.sha }}
           TELOA_WORKER_IMAGE: teloa-worker:${{ github.sha }}
           TELOA_EXECUTOR_IMAGE: teloa-executor:${{ github.sha }}
         run: |
+          pnpm build:community-native
           docker compose -f deploy/community/compose.yaml pull initialize database temporal-schema temporal
           pnpm community:check-tool-isolation
           pnpm community:pack --output "$RUNNER_TEMP/community-source.tar.gz"
@@ -190,7 +197,7 @@ jobs:
             docker compose -f deploy/community/compose.yaml build platform node-identity worker
             docker build -f deploy/community/Executor.Dockerfile -t "$TELOA_EXECUTOR_IMAGE" .
           )
-          node --test packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs
+          node --test --test-concurrency=1 packages/teloa/tool-executor/tests/*.test.mjs tests/community/executor/*.test.mjs
           pnpm test:background
           pnpm test:team-environments
           pnpm test:private-source
