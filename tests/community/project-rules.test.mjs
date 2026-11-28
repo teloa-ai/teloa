@@ -50,6 +50,7 @@ test(
       f.json('POST', root, cmd),
     ])
     assert.deepEqual(one, replayed)
+    assert.equal(one.requestId, cmd.requestId)
     assert.equal(one.version, 1)
     assert.equal((await f.api('POST', root, { ...cmd, body: '不同操作' })).status, 409)
     assert.equal((await f.api('POST', root, create('验收 Ａ', '重复主题。'))).status, 409)
@@ -274,11 +275,15 @@ test(
     assert.equal((await f.json('GET', root + '/' + id)).body, null)
     const otherRoot = '/api/projects/' + other.id + '/rules'
     const attempts = []
+    const otherCommand = create('另一条规则', '来自同一项目的另一份回执。')
     let allowResend = false
     await page.route('**' + otherRoot, async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       attempts.push(route.request().postDataJSON().requestId)
-      return allowResend ? route.continue() : route.abort()
+      if (!allowResend) return route.abort()
+      assert.ok((await route.fetch()).ok())
+      const unrelated = await f.json('GET', otherRoot + '/requests/' + otherCommand.requestId)
+      return route.fulfill({ json: unrelated })
     })
     await button(rules, '添加规则').click()
     await rules.getByLabel('主题', { exact: true }).fill('交付编号')
@@ -294,11 +299,17 @@ test(
     await rules.getByText('尚未查到原回执。', { exact: true }).waitFor()
     assert.equal((await f.json('GET', otherRoot)).total, 0)
     assert.equal(attempts.length, 1)
+    await f.json('POST', otherRoot, otherCommand)
     allowResend = true
     await button(rules, '重新发送原操作').click()
-    await rules.getByText('已保存 · v1', { exact: true }).waitFor()
+    const saved = rules.getByText('已保存 · v1', { exact: true })
+    await rules.getByRole('alert').or(saved).waitFor()
+    assert.equal(await saved.count(), 0, 'another new rule cannot confirm the original draft')
+    assert.equal((await remembered())[0][1].requestId, attempts[0])
+    await button(rules, '核对上次结果').click()
+    await saved.waitFor()
     assert.deepEqual(attempts, [attempts[0], attempts[0]])
-    assert.equal((await f.json('GET', otherRoot)).total, 1)
+    assert.equal((await f.json('GET', otherRoot)).total, 2)
   },
 )
 

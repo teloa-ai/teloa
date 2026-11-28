@@ -22,10 +22,11 @@ export type ProjectRule = {
   body: string | null
 }
 export type ProjectRuleDirectory = { items: ProjectRule[]; next: string | null; total: number }
-export type ProjectRuleReceipt = {
-  kind: 'project-rule'
-  projectId: string
-  ruleId: string
-  version: number
-  action: ChangeProjectRule['action']
-}
+export const projectRuleReceipt = request.extend({
+  kind: z.literal('project-rule'),
+  projectId: z.uuid(),
+  ruleId: z.uuid(),
+  version: z.int().positive(),
+  action: z.enum(['create', 'revise', 'withdraw']),
+})
+export type ProjectRuleReceipt = z.infer<typeof projectRuleReceipt>

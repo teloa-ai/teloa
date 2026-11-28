@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { z } from 'zod'
-import type { ChangeProjectRule, ProjectRule, ProjectRuleReceipt } from '@teloa/protocol'
+import {
+  projectRuleReceipt,
+  type ChangeProjectRule,
+  type ProjectRule,
+  type ProjectRuleReceipt,
+} from '@teloa/protocol'
 import { RequestStatus, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
@@ -102,12 +107,15 @@ export function ProjectRules({
     setMessage('')
     setMissing(false)
     try {
-      const result = lookup
-        ? await teamRequest<ProjectRuleReceipt>(root + '/requests/' + requestId)
-        : await teamRequest<ProjectRuleReceipt>(root, 'POST', command(draft, requestId))
+      const raw = lookup
+        ? await teamRequest<unknown>(root + '/requests/' + requestId)
+        : await teamRequest<unknown>(root, 'POST', command(draft, requestId))
       if (!live.current) return
+      const parsed = projectRuleReceipt.safeParse(raw)
+      if (!parsed.success) throw Error(t('error.invalidInput'))
+      const result = parsed.data
       if (
-        result.kind !== 'project-rule' ||
+        result.requestId !== requestId ||
         result.projectId !== project ||
         result.action !== draft.action ||
         result.version !== (draft.action === 'create' ? 1 : draft.expectedVersion + 1) ||

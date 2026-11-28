@@ -387,6 +387,7 @@ export {
 
 export {
   changeProjectRule,
+  projectRuleReceipt,
   type ChangeProjectRule,
   type ProjectRule,
   type ProjectRuleDirectory,

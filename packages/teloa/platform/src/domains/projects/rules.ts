@@ -14,6 +14,8 @@ import { HttpError, jsonBody } from '../http/index.ts'
 import type { TeamScope } from '../teams/index.ts'
 import { commitProjectRequest, projectRecord } from './store.ts'
 
+type StoredReceipt = Omit<ProjectRuleReceipt, 'requestId'>
+
 const editions = `SELECT r.id,r.version,r.topic,v.body FROM project_rules r JOIN project_rule_versions v ON v.rule_id=r.id AND v.version=r.version`
 
 export async function activeProjectRules(c: PoolClient, project: string) {
@@ -55,7 +57,7 @@ async function saveRule(
   projectId: string,
   command: ChangeProjectRule,
 ) {
-  return commitProjectRequest<ProjectRuleReceipt>(
+  const receipt = await commitProjectRequest<StoredReceipt>(
     c,
     owner,
     command.requestId,
@@ -112,6 +114,7 @@ async function saveRule(
       }
     },
   )
+  return { ...receipt, requestId: command.requestId }
 }
 
 export function registerProjectRules(ctx: Context) {
@@ -142,13 +145,13 @@ export function registerProjectRules(ctx: Context) {
     return ctx.database.transaction(async (c) => {
       const project = await projectRecord(c, owner, params.project!)
       const row = (
-        await c.query<{ receipt: ProjectRuleReceipt }>(
-          "SELECT receipt FROM project_requests WHERE workspace_id=$1 AND project_id=$2 AND request_id=$3 AND receipt->>'kind'='project-rule'",
+        await c.query<{ receipt: StoredReceipt; request_id: string }>(
+          "SELECT receipt,request_id FROM project_requests WHERE workspace_id=$1 AND project_id=$2 AND request_id=$3 AND receipt->>'kind'='project-rule'",
           [owner.workspace.id, project.id, params.requestId],
         )
       ).rows[0]
       if (!row) throw new HttpError(404, 'project_receipt_not_found')
-      return row.receipt
+      return { ...row.receipt, requestId: row.request_id }
     })
   })
   ctx.http.route(ctx, 'GET', path + '/:rule', async ({ request, params, url }) => {
