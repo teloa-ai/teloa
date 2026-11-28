@@ -293,7 +293,7 @@ export function ProjectRules({
                     {!archived && (
                       <button
                         type="button"
-                        disabled={editing || briefEditing || !fresh}
+                        disabled={editing || briefEditing || !!readError}
                         onClick={() =>
                           start({
                             action: 'revise',
@@ -309,7 +309,7 @@ export function ProjectRules({
                     )}
                     <button
                       type="button"
-                      disabled={editing || briefEditing || !fresh}
+                      disabled={editing || briefEditing || !!readError}
                       onClick={() =>
                         start({
                           action: 'withdraw',

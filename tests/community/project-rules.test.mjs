@@ -129,7 +129,7 @@ test(
     const p = await project(f, '交付协调'),
       other = await project(f, '分开的项目'),
       root = '/api/projects/' + p.id + '/rules'
-    const browser = await firefox.launch()
+    const browser = await firefox.launch({ firefoxUserPrefs: { 'network.proxy.type': 0 } })
     t.after(() => browser.close())
     const context = await browser.newContext({
       locale: 'zh-CN',
@@ -208,7 +208,24 @@ test(
     const [{ id }] = (await f.json('GET', root)).items
     const row = rules.locator('details').filter({ hasText: '交付标准' })
     await row.locator('summary').click()
-    await button(row, '编辑').click()
+    const edit = button(row, '编辑')
+    const refreshWhileOpening = f.holdSuccessfulResponses('GET', root)
+    try {
+      await edit.hover()
+      await page.mouse.down()
+      await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      await refreshWhileOpening.received
+      assert.equal(
+        await edit.isEnabled(),
+        true,
+        'refreshing a visible rule permits opening its draft',
+      )
+      await page.mouse.up()
+      await rules.getByLabel('正文', { exact: true }).waitFor()
+      assert.equal((await f.json('GET', root + '/' + id)).version, 1)
+    } finally {
+      refreshWhileOpening.release()
+    }
     const body = rules.getByLabel('正文', { exact: true })
     await body.fill('改为逐版核对交付编号。')
     await f.json('POST', root, revise(id, 1, '另一端已补充验收时间。'))
