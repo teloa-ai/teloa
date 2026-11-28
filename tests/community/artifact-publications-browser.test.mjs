@@ -530,27 +530,29 @@ test(
     )
     await emit({ kind: 'completed' }, second.executionId)
     await peer.stop()
-    await page.addInitScript(() => {
-      globalThis.document.addEventListener(
-        'click',
-        (event) => {
-          if (event.target.closest?.('[data-reply-files-error] button'))
-            globalThis.document.documentElement.dataset.fixtureFilesRetry = '1'
-        },
-        true,
-      )
-    })
-    await page.route('**/reply-files?*', async (route) =>
-      !(await route
-        .request()
-        .frame()
-        .evaluate(() => globalThis.document.documentElement.dataset.fixtureFilesRetry === '1'))
-        ? route.fulfill({
-            status: 503,
-            contentType: 'application/json',
-            body: '{"error":"file_list_unavailable"}',
-          })
-        : route.continue(),
+    // Keep the synthetic outage in the new document. In-flight reads from the
+    // previous document can finish or disappear independently during reload.
+    await page.addInitScript(
+      (filePath) => {
+        let unavailable = true
+        const fetch = globalThis.fetch.bind(globalThis)
+        globalThis.fetch = (input, options) => {
+          const url = new URL(input instanceof Request ? input.url : input, location.href)
+          if (unavailable && url.origin === location.origin && url.pathname === filePath)
+            return Promise.resolve(
+              Response.json({ error: 'file_list_unavailable' }, { status: 503 }),
+            )
+          return fetch(input, options)
+        }
+        document.addEventListener(
+          'click',
+          (event) => {
+            if (event.target.closest?.('[data-reply-files-error] button')) unavailable = false
+          },
+          true,
+        )
+      },
+      '/conversations/' + conversation.id + '/reply-files',
     )
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.locator('[data-message-id="' + second.replyMessageId + '"]').waitFor()
