@@ -11,8 +11,9 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
+import { parsers } from 'prettier/plugins/markdown'
 import { parse } from 'yaml'
 import { communityLock } from '../release/community-lock.mjs'
 import { packCommunity } from '../release/community-package.mjs'
@@ -76,6 +77,32 @@ test('a package preserves the selected Git tree, operator entry points and exact
     'worker',
   ])
   assert.match(file('INSTALL.md').toString(), /community:setup-code/)
+  const recoveryGuide = 'docs/deployment/backup-and-recovery.md'
+  assert.ok(
+    file('INSTALL.md').includes(recoveryGuide),
+    'the installer directs operators to the recovery guide',
+  )
+  assert.deepEqual(
+    file(recoveryGuide),
+    execFileSync('git', ['-C', checkout, 'show', manifest.sourceCommit + ':' + recoveryGuide]),
+  )
+  for (const guide of ['INSTALL.md', recoveryGuide, 'docs/deployment/container-executor.md']) {
+    const tree = parsers.markdown.parse(file(guide).toString(), { proseWrap: 'preserve' })
+    function checkLinks(node) {
+      if (['link', 'image', 'definition'].includes(node.type)) {
+        const path = node.url.split(/[?#]/u)[0]
+        if (path && !/^[a-z][a-z\d+.-]*:/iu.test(path)) {
+          const target = resolve(extracted, dirname(guide), decodeURIComponent(path))
+          assert.ok(
+            !relative(extracted, target).startsWith('..') && existsSync(target),
+            guide + ' -> ' + node.url,
+          )
+        }
+      }
+      node.children?.forEach(checkLinks)
+    }
+    checkLinks(tree)
+  }
   assert.ok(file('docs/deployment/container-executor.md').includes('--executor-ipc'))
   assert.ok(file('deploy/community/Executor.Dockerfile').includes('@teloa/tool-executor'))
   assert.ok(file('LICENSE').byteLength > 0)

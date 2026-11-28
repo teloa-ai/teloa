@@ -2,6 +2,10 @@
 
 执行 `pnpm community:pack --output /path/to/new.tar.gz` 可得到一个包含安装说明、构建输入和源码清单的归档。[发行命令](../../../../docs/deployment/release-versions.md) · [包内安装说明](../../../../docs/deployment/community-install.md)
 
+## 从解压目录查阅恢复步骤
+
+2026-11-28，解压应用提交 `9936b342` 的发行包后，发现恢复命令已包含在内，但备份与恢复手册缺失，根目录安装说明的反馈链接也指向归档之外。修正后，安装说明给出反馈入口及 Compose 恢复手册在包内的位置。归档用例从隔离检出两次打包，核对恢复手册与所选提交逐字节一致，并检查安装、恢复及执行器三份说明的本地链接均指向包内文件。两项打包测试通过。[恢复手册](../../../../docs/deployment/backup-and-recovery.md) · [归档测试](../../../../scripts/tests/community-source-package.test.mjs)
+
 ## `3071bcd2` 的候选源码包
 
 归档的 SHA-256 是 `28f2ab793d2a4503374db9a7956fb9acb1855b645d3532e70bc7bb285c97c4c7`。包内清单指向签署提交 `3071bcd20ce430d421279ab447aa976f9c214c4b`，列出九个组件。逐字节核对了资料阅读器的版次检查、员工改稿卡、平台改稿查询和身份服务四个源文件。解压后执行 `pnpm install --offline --frozen-lockfile` 成功。

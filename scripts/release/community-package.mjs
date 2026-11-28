@@ -38,6 +38,7 @@ const paths = [
   'TRADEMARK.md',
   'third-party-licenses',
   'docs/deployment/community-install.md',
+  'docs/deployment/backup-and-recovery.md',
   'docs/deployment/container-executor.md',
   'config/dsh-baseline.json',
   'config/dsh-package-versions.json',
