@@ -673,3 +673,7 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 ## R07 团队扩展停用后等待重启 · 2026-11-28
 
 停用期间的入口、新调用以及管理页实际状态按同一份安装核对。[验收范围和实测结果](verification/isolated-dsh-extensions.md#停用后等待重启)
+
+## R07 团队 MCP 改绑与独立回归 · 2026-11-28
+
+已复验新的团队连接在数据库并发回滚后的保存结果和通知条数。[改绑复验](verification/remote-mcp-actions.md#已核对回执后改绑连接) · [冻结候选的常规回归](verification/community-suite-and-workbench-receipts.md#2026-11-28-验收版本交接)

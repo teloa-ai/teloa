@@ -184,7 +184,9 @@ export class TeamAccess {
     return row.definition
   }
   async bind(owner: TeamScope, teamId: string, id: string, kind: Kind, accountId: string | null) {
-    return this.db.transaction((client) => this.bindIn(client, owner, teamId, id, kind, accountId))
+    return this.db.retryRolledBackTransaction((client) =>
+      this.bindIn(client, owner, teamId, id, kind, accountId),
+    )
   }
   async bindIn(
     client: PoolClient,

@@ -613,3 +613,61 @@ test(
     assert.equal(instrument.counts().toolCalls, 0)
   },
 )
+
+test('changing a team MCP connection survives a rolled-back binding transaction', async (t) => {
+  const f = await protocolFixture(t, { pairAssistant: false })
+  const team = await recordTeam(f.json, '仪表接入', await instrumentPackage())
+  const app = team.resources.find((item) => item.resource.key === 'instrument').id
+  const path = '/api/teams/' + team.id + '/resources/' + app + '/bindings'
+  const connection = (name) =>
+    f.json('POST', '/api/accounts', {
+      teamId: team.id,
+      kind: 'connection',
+      name,
+      settings: { url: 'https://example.invalid/mcp', secret: { mode: 'none' } },
+    })
+  const original = await connection('原接入'),
+    replacement = await connection('新接入')
+  await f.json('PUT', path, { type: 'connection', reference: original.id })
+  async function notices() {
+    return (
+      await f.ctx.database.pool.query(
+        "SELECT count(*)::int AS count FROM workbench_changes WHERE change->>'kind'='mcpCatalogChanged' AND change->>'applicationId'=$1",
+        [app],
+      )
+    ).rows[0].count
+  }
+  const before = await notices()
+  let request
+  await f.ctx.database.transaction(async (observer) => {
+    await observer.query("SET LOCAL deadlock_timeout='10s'")
+    await observer.query('SELECT id FROM team_accounts WHERE id=$1 FOR UPDATE', [replacement.id])
+    request = f.api('PUT', path, { type: 'connection', reference: replacement.id })
+    await until(
+      async () =>
+        (
+          await f.ctx.database.pool.query(
+            "SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)) AND query LIKE '%FOR SHARE OF a'",
+            [observer.processID],
+          )
+        ).rowCount,
+      Boolean,
+      'binding request holds the application and waits for the new account',
+      10000,
+    )
+    await observer.query('SELECT id FROM team_resources WHERE id=$1 FOR SHARE', [app])
+  })
+  const response = await request
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).accountId, replacement.id)
+  assert.equal(await notices(), before + 1)
+  assert.equal(
+    (
+      await f.ctx.database.pool.query(
+        "SELECT account_id FROM team_resource_bindings WHERE resource_id=$1 AND kind='connection'",
+        [app],
+      )
+    ).rows[0].account_id,
+    replacement.id,
+  )
+})

@@ -21,3 +21,11 @@
 2026-11-27，团队 Node 主动连接平台，完成目录核对并取得了员工的两项工具授权。本人批准后，合成备注服务已写入，尚未交回单号时断开 Node。工作台显示「连接已断开，等待核对原操作」。随后撤销写权限，让平台主动连回同一 Node。原工作台找回了相同的备注编号；目标服务按原操作号记录了一次写入、一次查询，均使用原地址。[操作与浏览器回执](../../../../tests/community/remote-mcp-actions.test.mjs)
 
 保持监听连接、重新授予固定版本工具的写入权后，对新事项提出第二份申请。批准前目标服务记录为零。批准后按此次操作号查到一次写入、一次查询，回执与目标服务保存的编号相同。两次调用均使用先前已核对的目录。这份用例同时覆盖旧 Node、撤权与工具定义变化，1/1 通过，用时 112 秒。[协议约定](../../../../docs/architecture/foundation/a2-teloa-node/node-protocol.md#监听团队-node-领取已批准的应用调用)
+
+## 已核对回执后改绑连接
+
+2026-11-28，在独立 PostgreSQL 中，让一笔事务先锁住新连接账号，同时经公开接口改绑团队的 MCP 应用。改绑已经锁住该应用并在等待账号时，让前一笔事务读取同一应用。数据库检测到死锁并回滚改绑事务。修复前同一请求得到 HTTP 500。修复后返回 200，实际绑定指向新账号，目录变更通知只增加一条。[并发回归](../../../../tests/community/remote-mcp-inventory.test.mjs)
+
+改绑沿用数据库事务的有限次重试，范围只包含数据库明确报告的死锁或序列化回滚。授权、当前团队和账号在每次尝试中重新核对。这里没有重发员工的远程操作。[改绑入口](../../../../packages/teloa/platform/src/domains/team-access/store.ts) · [事务处理](../../../../packages/teloa/platform/src/domains/storage/index.ts)
+
+`node --test --test-name-pattern='rolled-back binding' tests/community/remote-mcp-inventory.test.mjs` 在原实现失败，在修复后通过。相邻的目录与授权文件复验 3/3 通过。含 Firefox、Temporal 和配对 Node 的 `remote-mcp-actions.test.mjs` 复验 1/1 通过，原目标记录一次写入、一次查询。首次分别遇到市场目录响应与任务执行按钮等待超时；复验时仅附加浏览器事件观察，保留原用例、时限和断言。这两次超时的原因尚未确认。
