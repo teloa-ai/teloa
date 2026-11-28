@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 import type { ZodType } from 'zod'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import { useI18n } from '../i18n/provider.tsx'
@@ -58,6 +58,23 @@ export function useBusinessRead<T>(
     ? last
     : { data: undefined, error: undefined, failure: undefined }
 }
+
+/** Schedule the next poll only after the requested revision has returned. */
+export function usePollAfterRead(
+  read: ReturnType<typeof useBusinessRead>,
+  revision: number,
+  enabled: boolean,
+  delayMs: number,
+  refresh: Dispatch<SetStateAction<number>>,
+) {
+  const ready = enabled && 'revision' in read && read.revision === revision
+  useEffect(() => {
+    if (!ready) return
+    const timer = window.setTimeout(() => refresh((n) => n + 1), delayMs)
+    return () => window.clearTimeout(timer)
+  }, [ready, revision, delayMs, refresh])
+}
+
 export function RequestStatus({
   error,
   retry,

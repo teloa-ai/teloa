@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type {
   GroupMessage,
   GroupReplyAnswer,
@@ -6,7 +6,7 @@ import type {
   GroupReplyWorkspace,
 } from '@teloa/protocol'
 import { ContextDrawer } from '../../ContextDrawer.tsx'
-import { RequestStatus, useBusinessRead } from '../../business/read.tsx'
+import { RequestStatus, useBusinessRead, usePollAfterRead } from '../../business/read.tsx'
 import { useI18n } from '../../i18n/provider.tsx'
 import { useReplyBuffer } from './use-reply-buffer.ts'
 import { useWorkbenchWrite } from '../../use-workbench-write.ts'
@@ -72,13 +72,7 @@ export function GroupReplyDraft({
     changed = !!draft && base !== draft.revision
   const sealed = draft?.state === 'sent'
   const waiting = !!answer && ['accepted', 'running', 'queued', 'waiting'].includes(answer.state)
-  const checked = 'revision' in current && current.revision === readRevision
-  useEffect(() => {
-    // Wait for the preceding read before starting the next one. A slow reply may already be final.
-    if (!waiting || !checked) return
-    const timer = setTimeout(() => setRefresh((n) => n + 1), 650)
-    return () => clearTimeout(timer)
-  }, [id, waiting, checked, readRevision])
+  usePollAfterRead(current, readRevision, waiting, 650, setRefresh)
   async function act(fn: () => Promise<void>) {
     if (lock.current) return
     lock.current = true

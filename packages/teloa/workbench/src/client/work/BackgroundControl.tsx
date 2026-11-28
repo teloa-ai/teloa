@@ -3,7 +3,7 @@ import type { BackgroundCommand, BackgroundStatus, DeploymentSession } from '@te
 import { Pause, Play } from 'lucide-react'
 import { useI18n } from '../i18n/provider.tsx'
 import { observeWorkbench } from '../feeds/shared-events.ts'
-import { useBusinessRead } from '../business/read.tsx'
+import { useBusinessRead, usePollAfterRead } from '../business/read.tsx'
 import { teamRequest, TeamRequestError } from '../teams-client.ts'
 import css from '../WorkbenchFrame.module.css'
 
@@ -19,7 +19,8 @@ export default function BackgroundControl({
     [failure, setFailure] = useState('')
   const command = useRef<BackgroundCommand>()
   const path = '/api/background-control'
-  const { data, error } = useBusinessRead<BackgroundStatus>(path, revision, true)
+  const status = useBusinessRead<BackgroundStatus>(path, revision, true)
+  const { data, error } = status
   const refresh = () => setRevision((current) => current + 1)
   const inFlight = data ? data.modelCalls + data.applications + data.sourceReads : 0
   useEffect(() => {
@@ -34,11 +35,7 @@ export default function BackgroundControl({
     })
     return () => feed.close()
   }, [owner])
-  useEffect(() => {
-    if (!data?.paused || !inFlight) return
-    const timed = setInterval(refresh, 1500)
-    return () => clearInterval(timed)
-  }, [data?.paused, inFlight])
+  usePollAfterRead(status, revision, !!data?.paused && inFlight > 0, 1500, setRevision)
   async function toggle() {
     if (!data || busy) return
     const pending = command.current ?? {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { firefox } from 'playwright'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -30,11 +31,13 @@ test(
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     let questions = 0
+    const releaseAnswer = Promise.withResolvers()
     const driver = async () => quote
     driver.answerQuestion = async (turn) => {
       assert.ok(turn.text.includes('货架盘点'))
       assert.ok(turn.text.includes('库房登记簿'))
       questions++
+      await releaseAnswer.promise
       return quote
     }
     const peer = new TeloaNode(f.journal, f.pairing, driver),
@@ -46,6 +49,7 @@ test(
         viewport: { width: 1360, height: 900 },
       })
     f.closePeers(async () => {
+      releaseAnswer.resolve()
       await browser.close()
       await peer.stop()
       await connected
@@ -177,7 +181,21 @@ test(
     const builder = page.getByRole('region', { name: '请助手起草' })
     const excerpt = builder.getByRole('combobox', { name: '定义内容', exact: true })
     const previewState = builder.getByRole('region', { name: '草案预览状态' })
+    await previewState.getByText('正在生成草案预览…', { exact: true }).waitFor()
+    const answerPath = (url) => url.pathname === root + '/questions/' + pending[0].id
+    let slowRead = false
+    await page.route(answerPath, async (route) => {
+      const response = await route.fetch()
+      if ((await response.json()).state === 'completed') {
+        slowRead = true
+        await delay(1250)
+      }
+      await route.fulfill({ response }).catch(() => {})
+    })
+    releaseAnswer.resolve()
     await excerpt.selectOption({ label: JSON.parse(doc).title })
+    await page.unroute(answerPath)
+    assert.equal(slowRead, true)
     assert.equal(await previewState.count(), 0)
     await page.getByRole('button', { name: '将这份建议存为草稿' }).click()
     await page.getByText(/v2 · 编辑草案/).waitFor()

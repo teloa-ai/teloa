@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ResourceDraft, ResourceDraftAnswer, ResourceDraftReceipt } from '@teloa/protocol'
 import { useI18n } from '../i18n/provider.tsx'
-import { useBusinessRead } from '../business/read.tsx'
+import { useBusinessRead, usePollAfterRead } from '../business/read.tsx'
 import { useWorkbenchWrite } from '../use-workbench-write.ts'
 import { definitionExcerpts } from './excerpt.ts'
 import css from './BusinessBuilderPanel.module.css'
@@ -35,28 +35,25 @@ export function AssistantPanel({
     [tick, refresh] = useState(0)
   const root = '/api/resource-drafts/' + draft.id
   const firstTeam = draft.origin === 'home' && !draft.targetTeamId
+  const revision = tick + draft.revision
   const brief =
     firstTeam && systems.trim()
       ? [instruction.trim(), t('firstWork.systems'), systems.trim()].join('\n\n')
       : instruction.trim()
   const questions = useBusinessRead<{ items: Question[]; next: string | null }>(
     root + '/questions' + (before ? '?before=' + before : ''),
-    tick + draft.revision,
+    revision,
     true,
   )
   const current = question ?? questions.data?.items[0]?.id
   const answer = useBusinessRead<ResourceDraftAnswer>(
     current ? root + '/questions/' + current : null,
-    tick + draft.revision,
+    revision,
     true,
   )
   const state = answer.data?.state,
     waiting = state !== undefined && ['queued', 'running', 'accepted'].includes(state)
-  useEffect(() => {
-    if (!waiting) return
-    const timer = window.setInterval(() => refresh((n) => n + 1), 750)
-    return () => clearInterval(timer)
-  }, [waiting])
+  usePollAfterRead(answer, revision, waiting, 750, refresh)
   const excerpts = useMemo(() => definitionExcerpts(answer.data?.body ?? ''), [answer.data?.body])
   const receipt = answer.data?.savedExcerpt
   const saved =

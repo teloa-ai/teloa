@@ -15,3 +15,9 @@
 发行工作台构建、TypeScript 和三个社区测试文件通过，6/6，耗时 1 分 14 秒。测试覆盖从首页起草、查询原回复、保存摘录、多标签页编辑、另行采用和文件导出。[Firefox 验收](../../../../tests/community/resource-drafts-browser.test.mjs) · [问题与固定草稿版本的对应](../../../../tests/community/resource-drafts.test.mjs) · [资源导出](../../../../tests/community/draft-file-sharing.test.mjs)
 
 同一原注册还负责在员工答复下署名，其独立控件与两种视口的对照见[已确认回复下的员工署名](employee-mention-reference.md#已确认回复下的员工署名)。
+
+## 答复和后台停止回执较慢时
+
+2026-11-27，在 Firefox 让配对 Node 回答同一条建队请求，给平台已返回的建议加上 1.25 秒传输延迟。另在暂停后台工作后，等 Node 确认停止，让平台读取实际在途数量的响应晚到 2.2 秒。两次读取分别比原页面的 750 毫秒、1.5 秒轮询间隔更长。修复前两项均超时，建队页面看不到可选定义，后台状态也一直显示有一项工作在运行。
+
+工作台现在等当前读取返回再计时。复验时，建队页面读到两份可选定义，本人选中一份后才存为草稿；平台只登记原问题和一次助手答复。后台控件在 Node 确认后显示「后台工作已暂停」，先前的执行仍可按原记录核对。这两项及群回复的两项联验串行 4/4 通过，用时 152.1 秒。[搭建助手用例](../../../../tests/community/resource-drafts-browser.test.mjs) · [后台暂停用例](../../../../tests/community/background-control.test.mjs) · [群回复](group-reply-drafts.md#等待私人答复时让在途读取完成)

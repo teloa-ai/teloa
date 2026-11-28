@@ -246,6 +246,17 @@ test(
     assert.equal((await json('POST', policy, command)).version, paused.version)
     assert.equal((await api('POST', policy, { ...command, action: 'resume' })).status, 409)
     assert.equal((await api('POST', policy, command, '')).status, 401)
+    const statusRead = (url) => url.pathname === policy
+    let sawStopped = false
+    await page.route(statusRead, async (route) => {
+      const response = await route.fetch()
+      const status = await response.json()
+      if (status.paused && status.modelCalls === 0) {
+        sawStopped = true
+        await delay(2200)
+      }
+      await route.fulfill({ response }).catch(() => {})
+    })
     // Overlap the Worker's turn check and the Node's durable stop receipt at their real lock boundary.
     await ctx.database.transaction(async (scheduler) => {
       await scheduler.query("SET LOCAL deadlock_timeout='10s'")
@@ -272,7 +283,9 @@ test(
       ])
     })
     await until(read, (s) => s.modelCalls === 0, 'original model confirmed stopped')
-    await page.getByText('后台工作已暂停', { exact: true }).waitFor()
+    await page.getByText('后台工作已暂停', { exact: true }).waitFor({ timeout: 13000 })
+    await page.unroute(statusRead)
+    assert.equal(sawStopped, true)
     const interrupted = await json('GET', root + '/assignments/' + first.taskId + '/runs')
     assert.equal(interrupted.turns[0].reason, 'pause_acknowledged')
     assert.equal(interrupted.issued, 1)
