@@ -160,7 +160,7 @@ test('an already expired heartbeat delivered to a visible tab does not displace 
   await page.evaluate(() => globalThis.heartbeatReview.close())
 })
 
-test('a late refusal for an abandoned subscription cannot clear the resumed page', async (t) => {
+test('only a current unauthenticated subscription notifies the other tabs to clear the session', async (t) => {
   const fixture = await buildBrowserFixture(
     'packages/teloa/workbench/src/client/feeds/shared-events.ts',
     'WorkbenchFeed',
@@ -176,6 +176,11 @@ test('a late refusal for an abandoned subscription cannot clear the resumed page
   await page.evaluate(() => {
     const requests = []
     let cleared = 0
+    const peer = new globalThis.BroadcastChannel('teloa-workbench:workspace:owner')
+    let signedOut = 0
+    peer.onmessage = ({ data }) => {
+      if (data.kind === 'signed-out') signedOut++
+    }
     globalThis.fetch = (path, options) => {
       if (path !== '/workbench/subscriptions' || options.method !== 'POST')
         throw Error('unexpected request')
@@ -194,12 +199,16 @@ test('a late refusal for an abandoned subscription cannot clear the resumed page
     )
     globalThis.streamReview = {
       requests,
-      async refuse(index) {
-        requests[index](new globalThis.Response(null, { status: 403 }))
+      signedOut: () => signedOut,
+      async refuse(index, status) {
+        requests[index](new globalThis.Response(null, { status }))
         await new Promise((resolve) => globalThis.setTimeout(resolve, 0))
         return cleared
       },
-      close: () => feed.close(),
+      close() {
+        peer.close()
+        feed.close()
+      },
     }
   })
   await page.waitForFunction(() => globalThis.streamReview.requests.length === 1)
@@ -208,8 +217,14 @@ test('a late refusal for an abandoned subscription cannot clear the resumed page
     globalThis.dispatchEvent(new globalThis.PageTransitionEvent('pageshow', { persisted: true }))
   })
   await page.waitForFunction(() => globalThis.streamReview.requests.length === 2)
-  assert.equal(await page.evaluate(() => globalThis.streamReview.refuse(0)), 0)
-  assert.equal(await page.evaluate(() => globalThis.streamReview.refuse(1)), 1)
+  assert.equal(await page.evaluate(() => globalThis.streamReview.refuse(0, 401)), 0)
+  assert.equal(await page.evaluate(() => globalThis.streamReview.refuse(1, 403)), 1)
+  await page.waitForFunction(() => globalThis.streamReview.requests.length === 3)
+  assert.equal(await page.evaluate(() => globalThis.streamReview.signedOut()), 0)
+  assert.equal(await page.evaluate(() => globalThis.streamReview.refuse(2, 401)), 2)
+  await page.waitForFunction(() => globalThis.streamReview.signedOut() === 1, null, {
+    timeout: 3000,
+  })
   await page.evaluate(() => globalThis.streamReview.close())
 })
 

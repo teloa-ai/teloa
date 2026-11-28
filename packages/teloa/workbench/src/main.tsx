@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { mountGuestWorkbench } from './client/guest.tsx'
 import { readSession } from './client/session-client.ts'
+import { endWorkbenchSession } from './client/feeds/shared-events.ts'
 import { forgetGroupFileDrafts } from './client/groups/files/state.ts'
 import { forgetDrafts } from './client/conversation/drafts.ts'
 import { forgetPreferenceJournal } from './client/memory/preference-storage.ts'
@@ -18,6 +19,7 @@ function update(state: DeploymentSession) {
     current?.status === 'signed-in' &&
     (state.status !== 'signed-in' || state.sessionId !== current.sessionId)
   if (changed && current?.status === 'signed-in') {
+    endWorkbenchSession(current)
     const draftScope = current.sessionId + ':' + current.workspace.id
     forgetDrafts(draftScope)
     forgetGroupFileDrafts(draftScope)

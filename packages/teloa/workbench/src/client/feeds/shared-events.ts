@@ -250,6 +250,7 @@ export class SharedWorkbenchEvents {
       })
       if (!result.ok) {
         if (generation !== this.generation || this.closed) return
+        if (result.status === 401) this.broadcast({ kind: 'signed-out' })
         if (result.status === 401 || result.status === 403 || result.status === 404)
           this.observers.clear()
         throw new Error('subscription_unavailable')
@@ -349,6 +350,10 @@ interface TabSubscription {
 }
 type TabFeed = { stream: SharedWorkbenchEvents; members: Map<FeedObserver, readonly string[]> }
 const tabFeeds = new Map<string, TabFeed>()
+
+export function endWorkbenchSession(owner: Owner) {
+  tabFeeds.get(owner.workspace.id + '/' + owner.sessionId)?.stream.close(true)
+}
 
 /** The sidebar and the active page are separate readers of the same tab connection. */
 export function observeWorkbench(owner: Owner, observer: FeedObserver): TabSubscription {

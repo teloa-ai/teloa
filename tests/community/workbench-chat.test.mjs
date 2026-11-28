@@ -242,6 +242,12 @@ test(
     await node.stop()
     await page.reload()
     await page.locator('[role=log] strong').getByText('已确认的合成回复').waitFor()
+    await Promise.all(
+      peers.slice(3).map(async (tab) => {
+        await tab.goto(base + '/#settings?section=general')
+        await tab.locator('#settings-content').waitFor()
+      }),
+    )
     const tabs = [page, ...peers]
     const { tab: holder, id: departing } = await findSharedStream(tabs, active)
     // A browser process can disappear before delivering its last channel message.
@@ -254,16 +260,21 @@ test(
       active,
       departing,
     )
-    const survivor = [page, ...peers.slice(0, 3)].find((tab) => tab !== holder)
     const former = await context.cookies()
     const response = await context.request.post(base + '/api/session/logout')
     assert.equal(response.status(), 200)
     // Already open tabs must remove private text after the server revokes the shared login.
-    await survivor
-      .locator('header')
-      .getByRole('button', { name: '登录', exact: true })
-      .waitFor({ timeout: 12_000 })
-    assert.equal(await survivor.getByText('已确认的合成回复').count(), 0)
+    await Promise.all(
+      tabs
+        .filter((tab) => tab !== holder)
+        .map(async (tab) => {
+          await tab
+            .locator('header')
+            .getByRole('button', { name: '登录', exact: true })
+            .waitFor({ timeout: 12_000 })
+          assert.equal(await tab.getByText('已确认的合成回复').count(), 0)
+        }),
+    )
     assert.ok(former.some((cookie) => cookie.httpOnly))
     assert.deepEqual(errors, [])
     assert.ok(streams.length >= 1)

@@ -317,7 +317,7 @@ function GuestWorkbench({
   useEffect(() => {
     if (creation.status === 401) refreshIdentity()
   }, [creation.status, refreshIdentity])
-  const needCount = useAttentionCount(account?.principal)
+  const needCount = useAttentionCount(account?.principal, refreshIdentity)
   const [companionVisible, setCompanionVisible] = useCompanionVisibility(
     account?.principal?.workspace.id,
   )

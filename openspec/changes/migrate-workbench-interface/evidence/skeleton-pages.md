@@ -20,3 +20,9 @@
 在独立 Linux Compose 安装上首次设密时，登录弹窗原先给出的 `pnpm platform setup-code` 与发行入口不符。弹窗现在可以展开查看本机 pnpm 和 Compose 的两条实际命令。[安装命令](../../../../docs/deployment/local-startup.md)
 
 在 390 像素宽的 Firefox 中展开说明，两条命令均可完整阅读。使用本次安装的一次性码完成设密，刷新、退出，再用同一密码登录原工作空间。运行 `node --test tests/community/workbench-login.test.mjs`，1 项通过。[登录验收](../../../../tests/community/workbench-login.test.mjs)
+
+## S01 多个标签页同时退出
+
+2026-11-28，六个 Firefox 标签页共用一条事件流。关闭持有连接的标签页，由另一页接手后，通过平台接口注销该登录。首次复验时，一个仍显示历史回复的标签页在 12 秒内没有回到访客页。另用可控的注册响应复现了一处遗漏：持有连接的页面收到本次订阅的 HTTP 401 时，其他标签页收不到登录失效通知。[共享连接用例](../../../../tests/community/workbench-stream-lifecycle.test.mjs)
+
+工作台现在会在同一登录的标签页间传递失效通知，各页向平台核对身份。晚到的旧订阅响应和某一订阅的 HTTP 403 均不会注销其他页面。用实际平台复验，关闭一个标签页并注销登录后，剩余五页（含对话和设置）都显示登录入口，历史回复从页面消失。六标签页、订阅生命周期、接手后补读三份测试合计 6/6 通过。另将六标签页和独立打包平台的登录用例联跑，2/2 通过。[六标签页](../../../../tests/community/workbench-chat.test.mjs) · [独立安装登录](../../../../tests/community/workbench-login.test.mjs)
