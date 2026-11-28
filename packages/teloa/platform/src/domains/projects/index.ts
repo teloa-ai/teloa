@@ -1,4 +1,5 @@
 import type { Context } from 'cordis'
+import type { IncomingMessage } from 'node:http'
 import { z } from 'zod'
 import {
   assignProjectTask,
@@ -41,31 +42,35 @@ export const projectsPlugin = {
     })
     const path = '/api/projects',
       project = path + '/:project'
+    async function requireOwner(request: IncomingMessage, url: URL) {
+      const owner = await ctx.identity.require(request)
+      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      return owner
+    }
     ctx.http.route(ctx, 'GET', path, async ({ request, url }) => {
-      const owner = await ctx.identity.require(request),
+      const owner = await requireOwner(request, url),
         q = projectDirectoryQuery.safeParse(Object.fromEntries(url.searchParams))
       if (!q.success) throw new HttpError(400, 'invalid_project_query')
       return ctx.database.transaction((c) => directory(c, owner, q.data))
     })
-    ctx.http.route(ctx, 'GET', path + '/participants', async ({ request }) => {
-      const owner = await ctx.identity.require(request)
+    ctx.http.route(ctx, 'GET', path + '/participants', async ({ request, url }) => {
+      const owner = await requireOwner(request, url)
       return { employees: await ctx.database.transaction((c) => candidates(c, owner)) }
     })
     ctx.http.route(ctx, 'GET', path + '/requests/:id', async ({ request, params, url }) => {
-      const owner = await ctx.identity.require(request)
-      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      const owner = await requireOwner(request, url)
       if (!z.uuid().safeParse(params.id).success)
         throw new HttpError(404, 'project_receipt_not_found')
       return ctx.database.transaction((c) => readProjectCommand(c, owner, params.id!))
     })
-    ctx.http.route(ctx, 'POST', path, async ({ request }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', path, async ({ request, url }) => {
+      const owner = await requireOwner(request, url),
         input = createProject.safeParse(await jsonBody(request, 192 * 1024))
       if (!input.success) throw new HttpError(422, 'invalid_project')
       return ctx.database.transaction((c) => startProject(c, owner, input.data))
     })
-    ctx.http.route(ctx, 'GET', project, async ({ request, params }) => {
-      const owner = await ctx.identity.require(request)
+    ctx.http.route(ctx, 'GET', project, async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url)
       return ctx.database.transaction((c) => projectDetail(c, owner, params.project!))
     })
     ctx.http.route(
@@ -73,8 +78,7 @@ export const projectsPlugin = {
       'GET',
       project + '/tasks/receipts/:id',
       async ({ request, params, url }) => {
-        const owner = await ctx.identity.require(request)
-        if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+        const owner = await requireOwner(request, url)
         if (!z.uuid().safeParse(params.id).success)
           throw new HttpError(404, 'project_task_receipt_not_found')
         return ctx.database.transaction((c) =>
@@ -83,16 +87,15 @@ export const projectsPlugin = {
       },
     )
     ctx.http.route(ctx, 'POST', project + '/tasks', async ({ request, params, url }) => {
-      const owner = await ctx.identity.require(request)
-      if (url.searchParams.has('asEmployee')) throw new HttpError(403, 'owner_required')
+      const owner = await requireOwner(request, url)
       const input = assignProjectTask.safeParse(await jsonBody(request, 96 * 1024))
       if (!input.success) throw new HttpError(422, 'invalid_project_task')
       return ctx.database.transaction((c) =>
         assignments.create(c, owner, params.project!, input.data),
       )
     })
-    ctx.http.route(ctx, 'POST', project + '/changes', async ({ request, params }) => {
-      const owner = await ctx.identity.require(request),
+    ctx.http.route(ctx, 'POST', project + '/changes', async ({ request, params, url }) => {
+      const owner = await requireOwner(request, url),
         input = changeProject.safeParse(await jsonBody(request, 192 * 1024))
       if (!input.success) throw new HttpError(422, 'invalid_project_change')
       return ctx.database.transaction((c) => editProject(c, owner, params.project!, input.data))

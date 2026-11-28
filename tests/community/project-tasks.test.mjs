@@ -83,6 +83,16 @@ test(
         criteria: '三项均写明依据',
       }
     const create = (args) => json('POST', root + '/tasks', args)
+    const preview = '?asEmployee=' + employee
+    for (const ownerOnly of ['/api/projects', '/api/projects/participants', root]) {
+      assert.equal((await api('GET', ownerOnly + preview)).status, 403)
+      assert.equal((await api('GET', ownerOnly + preview, undefined, '')).status, 401)
+    }
+    for (const ownerOnly of ['/api/projects', root + '/changes']) {
+      assert.equal((await api('POST', ownerOnly + preview, {})).status, 403)
+    }
+    assert.equal((await json('GET', root)).revision, 0)
+    assert.equal((await json('GET', '/api/projects')).total, 1)
     assert.equal((await api('POST', root + '/tasks', input, '')).status, 401)
     assert.equal(
       (await api('POST', root + '/tasks', { ...input, employeeId: foreign.employees[0].id }))
