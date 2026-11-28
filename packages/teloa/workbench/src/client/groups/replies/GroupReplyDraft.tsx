@@ -38,10 +38,11 @@ export function GroupReplyDraft({
     list = root + '/messages/' + encodeURIComponent(source.id) + '/reply-drafts'
   const [refresh, setRefresh] = useState(0),
     reload = () => setRefresh((n) => n + 1)
+  const readRevision = revision + refresh
   const [before, setBefore] = useState<string[]>([])
   const directory = useBusinessRead<{ drafts: Summary[]; next: string | null }>(
     list + (before.length ? '?before=' + before.at(-1) : ''),
-    revision + refresh,
+    readRevision,
     true,
   )
   const [selection, select] = useState<string | null>(),
@@ -53,7 +54,7 @@ export function GroupReplyDraft({
         : (directory.data?.drafts[0]?.id ?? null)
       : selection
   const item = id ? root + '/reply-drafts/' + encodeURIComponent(id) : null
-  const current = useBusinessRead<GroupReplyWorkspace>(item, revision + refresh, true),
+  const current = useBusinessRead<GroupReplyWorkspace>(item, readRevision, true),
     draft = current.data?.draft,
     answer = current.data?.answer
   const [saved, setSaved] = useState<Summary & { body: string }>()
@@ -71,11 +72,13 @@ export function GroupReplyDraft({
     changed = !!draft && base !== draft.revision
   const sealed = draft?.state === 'sent'
   const waiting = !!answer && ['accepted', 'running', 'queued', 'waiting'].includes(answer.state)
+  const checked = 'revision' in current && current.revision === readRevision
   useEffect(() => {
-    if (!waiting) return
-    const timer = setInterval(() => setRefresh((n) => n + 1), 650)
-    return () => clearInterval(timer)
-  }, [id, waiting])
+    // Wait for the preceding read before starting the next one. A slow reply may already be final.
+    if (!waiting || !checked) return
+    const timer = setTimeout(() => setRefresh((n) => n + 1), 650)
+    return () => clearTimeout(timer)
+  }, [id, waiting, checked, readRevision])
   async function act(fn: () => Promise<void>) {
     if (lock.current) return
     lock.current = true

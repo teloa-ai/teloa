@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { join, resolve } from 'node:path'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
@@ -240,7 +241,14 @@ test(
   'two Firefox sessions compare, return and confirm an edited reply, recovering the exact posted message after losing its acknowledgement',
   { timeout: 100000 },
   async (t) => {
-    const f = await replyFixture(t, async () => '助手拟稿，只有本人能看到。')
+    const releaseAnswer = Promise.withResolvers()
+    t.after(() => releaseAnswer.resolve())
+    let questions = 0
+    const f = await replyFixture(t, async () => {
+      questions++
+      await releaseAnswer.promise
+      return '助手拟稿，只有本人能看到。'
+    })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
     const browser = await firefox.launch()
@@ -361,12 +369,28 @@ test(
     )
     const item = f.item(draft.drafts[0].id)
     await drawer.getByRole('button', { name: '请助手起草', exact: true }).click()
+    await drawer.getByText('助手正在起草…', { exact: true }).waitFor()
+    const itemRead = (url) => url.pathname === item
+    let delayedAnswers = 0
+    await owner.route(itemRead, async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      if (body.answer?.state === 'completed') {
+        delayedAnswers++
+        // A real completed read may take longer than the draft's next scheduled check.
+        await delay(1200)
+      }
+      await route.fulfill({ response }).catch(() => {})
+    })
+    releaseAnswer.resolve()
     await drawer.getByText('助手拟稿，只有本人能看到。', { exact: true }).waitFor()
+    await owner.unroute(itemRead)
+    assert.ok(delayedAnswers > 0)
+    assert.equal(questions, 1)
     assert.equal(await reader.getByText('助手拟稿，只有本人能看到。', { exact: true }).count(), 0)
     await drawer.getByRole('button', { name: '放入编辑区', exact: true }).click()
     const held = Promise.withResolvers(),
       releaseRead = Promise.withResolvers()
-    const itemRead = (url) => url.pathname === item
     await owner.route(itemRead, async (route) => {
       held.resolve()
       await releaseRead.promise
