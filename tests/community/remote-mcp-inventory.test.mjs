@@ -624,7 +624,10 @@ test('changing a team MCP connection survives a rolled-back binding transaction'
       teamId: team.id,
       kind: 'connection',
       name,
-      settings: { url: 'https://example.invalid/mcp', secret: { mode: 'none' } },
+      settings: {
+        url: 'https://example.invalid/mcp',
+        secret: { mode: 'environment', variable: 'METER_API_TOKEN' },
+      },
     })
   const original = await connection('原接入'),
     replacement = await connection('新接入')
@@ -638,26 +641,31 @@ test('changing a team MCP connection survives a rolled-back binding transaction'
     ).rows[0].count
   }
   const before = await notices()
-  let request
-  await f.ctx.database.transaction(async (observer) => {
-    await observer.query("SET LOCAL deadlock_timeout='10s'")
-    await observer.query('SELECT id FROM team_accounts WHERE id=$1 FOR UPDATE', [replacement.id])
-    request = f.api('PUT', path, { type: 'connection', reference: replacement.id })
-    await until(
-      async () =>
-        (
-          await f.ctx.database.pool.query(
-            "SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)) AND query LIKE '%FOR SHARE OF a'",
-            [observer.processID],
-          )
-        ).rowCount,
-      Boolean,
-      'binding request holds the application and waits for the new account',
-      10000,
-    )
-    await observer.query('SELECT id FROM team_resources WHERE id=$1 FOR SHARE', [app])
-  })
-  const response = await request
+  async function whileAccountIsLocked(accountId, send) {
+    let request
+    await f.ctx.database.transaction(async (observer) => {
+      await observer.query("SET LOCAL deadlock_timeout='10s'")
+      await observer.query('SELECT id FROM team_accounts WHERE id=$1 FOR UPDATE', [accountId])
+      request = send()
+      await until(
+        async () =>
+          (
+            await f.ctx.database.pool.query(
+              "SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)) AND query LIKE '%FOR SHARE OF a'",
+              [observer.processID],
+            )
+          ).rowCount,
+        Boolean,
+        'binding request holds the application and waits for the new account',
+        10000,
+      )
+      await observer.query('SELECT id FROM team_resources WHERE id=$1 FOR SHARE', [app])
+    })
+    return request
+  }
+  const response = await whileAccountIsLocked(replacement.id, () =>
+    f.api('PUT', path, { type: 'connection', reference: replacement.id }),
+  )
   assert.equal(response.status, 200)
   assert.equal((await response.json()).accountId, replacement.id)
   assert.equal(await notices(), before + 1)
@@ -670,4 +678,17 @@ test('changing a team MCP connection survives a rolled-back binding transaction'
     ).rows[0].account_id,
     replacement.id,
   )
+  const settings = '/api/teams/' + team.id + '/applications/' + app + '/mcp-connection'
+  const reviewed = await f.json('GET', settings)
+  const change = {
+    requestId: randomUUID(),
+    expectedDigest: reviewed.digest,
+    target: { kind: 'existing', id: original.id },
+  }
+  const confirmed = await whileAccountIsLocked(original.id, () => f.api('POST', settings, change))
+  assert.equal(confirmed.status, 200)
+  assert.deepEqual(await confirmed.json(), { connectionId: original.id })
+  assert.deepEqual(await f.json('POST', settings, change), { connectionId: original.id })
+  assert.equal((await f.json('GET', settings)).current.id, original.id)
+  assert.equal(await notices(), before + 2)
 })

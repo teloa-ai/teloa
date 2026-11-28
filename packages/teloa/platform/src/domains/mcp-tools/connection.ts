@@ -79,7 +79,7 @@ export function mountMcpConnection(ctx: Context) {
     if (!parsed.success) throw new HttpError(422, 'invalid_mcp_connection')
     const input = parsed.data,
       signature = sha256(canonicalJson(input))
-    return ctx.database.transaction(async (c) => {
+    return ctx.database.retryRolledBackTransaction(async (c) => {
       const target = await mcpTarget(c, owner, team, app)
       const prior = (
         await c.query<{ input_digest: string; connection_id: string | null }>(

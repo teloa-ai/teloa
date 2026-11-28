@@ -681,3 +681,7 @@ Node 先按本次交办的授权下载选定文件并核对长度和摘要。适
 ## R02 团队准备与员工预览 · 2026-11-28
 
 平台构建后运行 `node --test tests/community/team-access.test.mjs`。对同一名已登录用户，本人视角能准备账号、授予工具、检查授权和撤销；员工预览访问七个管理入口均收到 403，账号清单及原授权与操作前相同。未登录请求收到 401。Firefox 在员工视角打开团队的来源书签，能看到获准业务记录，向本人账号、团队准备、来源配置和任务目录的请求均为零。两份测试各通过一项。[管理接口](../../../tests/community/team-access.test.mjs) · [工作台预览](../../../tests/community/business-task-directory.test.mjs)
+
+## R07 远程 MCP 连接变更 · 2026-11-28
+
+[应用详情的并发验收](verification/remote-mcp-actions.md#从应用详情确认改绑)覆盖数据库明确回滚后的重新核对，以及重复确认同一请求时的回执与通知数量。

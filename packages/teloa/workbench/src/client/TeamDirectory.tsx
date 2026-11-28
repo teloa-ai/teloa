@@ -88,6 +88,12 @@ export default function TeamDirectory({
   const currentTeam = team?.id === selected ? team : null
   const who = currentTeam?.employees.find((e) => e.id === employeeTarget)
   const selectedResource = currentTeam?.resources.find((entry) => entry.id === resourceTarget)
+  const mcpDefinition =
+    selectedResource?.resource.kind === 'application' &&
+    selectedResource.resource.definition.transport === 'mcp'
+      ? selectedResource.resource.definition
+      : undefined
+  const remoteMcp = !!mcpDefinition && mcpDefinition.mcpTransport !== 'stdio'
   const employee = who?.id ?? ''
   const application = currentTeam?.resources.find(
     (entry) => entry.id === applicationTarget,
@@ -473,22 +479,23 @@ export default function TeamDirectory({
                     ))}
                   </ul>
                 )}
-                {selectedResource?.id === r.id &&
-                  selectedResource.resource.kind === 'application' &&
-                  selectedResource.resource.definition.transport === 'mcp' &&
-                  (selectedResource.resource.definition.mcpTransport !== 'stdio' ||
-                    !!selectedResource.resource.definition.program) && (
-                    <>
-                      {!team.isExample && (
-                        <TeamMcpStatus team={team.id} app={r.id} revision={revision} />
-                      )}
-                      <p>
-                        <a href={mcpLink(selected, r.id)}>
-                          {t('market.catalog.connector.testConnection')} · MCP
-                        </a>
-                      </p>
-                    </>
-                  )}
+                {selectedResource?.id === r.id && (remoteMcp || !!mcpDefinition?.program) && (
+                  <>
+                    {!team.isExample && (
+                      <TeamMcpStatus team={team.id} app={r.id} revision={revision} />
+                    )}
+                    <p>
+                      <a href={mcpLink(selected, r.id)}>
+                        {t(
+                          remoteMcp
+                            ? 'mcp.setup.configure'
+                            : 'market.catalog.connector.testConnection',
+                        )}{' '}
+                        · MCP
+                      </a>
+                    </p>
+                  </>
+                )}
                 {selectedResource?.id === r.id &&
                   selectedResource.resource.kind === 'application' &&
                   selectedResource.resource.definition.authentication === 'oauth' && (
@@ -506,14 +513,10 @@ export default function TeamDirectory({
                 {(['account', 'model', 'connection', 'collector'] as const)
                   .filter(
                     (k) =>
-                      r.missing.includes('binding:' + k) ||
-                      k in r.bindings ||
-                      (k === 'connection' &&
-                        selectedResource?.id === r.id &&
-                        selectedResource.resource.kind === 'application' &&
-                        selectedResource.resource.definition.transport === 'mcp' &&
-                        selectedResource.resource.definition.mcpTransport !== 'stdio') ||
-                      (k === 'model' && r.inheritedModelId),
+                      !(remoteMcp && selectedResource?.id === r.id && k === 'connection') &&
+                      (r.missing.includes('binding:' + k) ||
+                        k in r.bindings ||
+                        (k === 'model' && r.inheritedModelId)),
                   )
                   .map((k) => (
                     <label key={k}>

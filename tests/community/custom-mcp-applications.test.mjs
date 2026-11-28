@@ -151,6 +151,10 @@ test(
       await prepare.click()
       await dialog.getByLabel('配置团队连接', { exact: true }).waitFor()
     }
+    await page.goto(f.base + '/#employees?' + new URLSearchParams({ team: a.id, resource: app.id }))
+    await page.getByRole('heading', { name: app.resource.title, exact: true }).waitFor()
+    assert.equal(await page.getByLabel('应用连接', { exact: true }).count(), 0)
+    await page.getByRole('link', { name: '设置连接 · MCP', exact: true }).click()
     await configure()
     assert.equal(await dialog.getByRole('option', { name: '乙组目录凭据' }).count(), 0)
     await dialog
@@ -238,6 +242,12 @@ test(
     assert.ok(await confirm.isDisabled())
     assert.equal((await json('GET', config)).current.id, saved.current.id)
     await dialog.getByRole('button', { name: '取消预览' }).click()
+    await dialog.getByRole('button', { name: '断开连接' }).click()
+    await dialog.getByText(new RegExp(target.names.lookup)).last().waitFor()
+    await dialog.getByRole('button', { name: '取消预览' }).click()
+    const retained = await json('GET', config)
+    assert.equal(retained.current.id, saved.current.id)
+    assert.equal(retained.grants.length, 1)
     await dialog.getByRole('button', { name: '断开连接' }).click()
     await dialog.getByText(new RegExp(target.names.lookup)).last().waitFor()
     // Deliver the cleared inventory exactly between the press and release of the settings control.

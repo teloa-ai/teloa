@@ -610,3 +610,7 @@ Firefox 从群输入框发送已发布的报告，分别在桌面和窄屏打开
 ## 团队扩展的使用入口与管理详情 · 2026-11-28
 
 市场和设置页分别显示本团队固定版本的启用选择和实际运行状态。[启停验收记录](../integrate-community-backend/verification/isolated-dsh-extensions.md#停用后等待重启)
+
+## 团队准备和应用详情的连接设置 · 2026-11-28
+
+[Firefox 验收](evidence/custom-mcp-applications.md#从团队准备核对连接变更)覆盖同一远程应用的两个入口、查看撤权范围、取消和确认。

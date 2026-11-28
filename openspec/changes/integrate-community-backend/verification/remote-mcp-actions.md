@@ -29,3 +29,7 @@
 改绑沿用数据库事务的有限次重试，范围只包含数据库明确报告的死锁或序列化回滚。授权、当前团队和账号在每次尝试中重新核对。这里没有重发员工的远程操作。[改绑入口](../../../../packages/teloa/platform/src/domains/team-access/store.ts) · [事务处理](../../../../packages/teloa/platform/src/domains/storage/index.ts)
 
 `node --test --test-name-pattern='rolled-back binding' tests/community/remote-mcp-inventory.test.mjs` 在原实现失败，在修复后通过。相邻的目录与授权文件复验 3/3 通过。含 Firefox、Temporal 和配对 Node 的 `remote-mcp-actions.test.mjs` 复验 1/1 通过，原目标记录一次写入、一次查询。首次分别遇到市场目录响应与任务执行按钮等待超时；复验时仅附加浏览器事件观察，保留原用例、时限和断言。这两次超时的原因尚未确认。
+
+### 从应用详情确认改绑
+
+2026-11-28，对应用详情的 POST 确认入口重现相同的数据库死锁。修复前 HTTP 500。修复后服务在新事务里重新核对本人、连接和预览摘要，返回原请求对应的连接号。再次发送已提交的同一请求仍取得同一回执。两次成功改绑分别经过通用绑定和详情确认入口，各产生一条目录变更通知。远程目录与本地 MCP 目录两份用例串行通过 5/5。[改绑与回执回归](../../../../tests/community/remote-mcp-inventory.test.mjs)
