@@ -21,7 +21,6 @@ import type { WorkingFileLocation } from '../artifacts/ReplyWorkingFiles.tsx'
 import { useWorkbenchChat } from './chat-client.ts'
 import css from '../WorkbenchFrame.module.css'
 import { ConversationUsage } from '../models/ConversationUsage.tsx'
-import { WorkHome } from '../work/WorkHome.tsx'
 import { SideConversations } from '../side-chats/SideConversations.tsx'
 import { SideLauncher } from '../side-chats/selection.tsx'
 import { useTerminalLauncher } from '../terminals/use-terminal-launcher.ts'
@@ -34,6 +33,9 @@ function messageSearchTerm() {
 }
 const ConversationDirectory = loadWorkbenchPage(async () => ({
   default: (await import('./directory/ConversationDirectory.tsx')).ConversationDirectory,
+}))
+const WorkHome = loadWorkbenchPage(async () => ({
+  default: (await import('../work/WorkHome.tsx')).WorkHome,
 }))
 const FilePanels = lazy(() => import('../files/FilePanels.tsx'))
 export default function SignedInConversation({
@@ -376,13 +378,15 @@ export default function SignedInConversation({
               openConversation={openConversation}
               briefing={
                 home && (
-                  <WorkHome
-                    owner={owner}
-                    current={chat.id}
-                    attentionCount={attentionCount}
-                    onSessionRefresh={onSessionLost}
-                    openConversation={openConversation}
-                  />
+                  <Suspense fallback={<span role="status">{t('navigation.reading')}</span>}>
+                    <WorkHome
+                      owner={owner}
+                      current={chat.id}
+                      attentionCount={attentionCount}
+                      onSessionRefresh={onSessionLost}
+                      openConversation={openConversation}
+                    />
+                  </Suspense>
                 )
               }
             />
