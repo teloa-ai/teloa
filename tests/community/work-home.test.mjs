@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import {
@@ -21,7 +21,7 @@ test(
     const f = await protocolFixture(t, { pairAssistant: false })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const locales = [
       ['zh-CN', '配置模型'],
@@ -143,7 +143,7 @@ test(
       employees: 0,
       recent: [],
     })
-    browser = await firefox.launch()
+    browser = await launchLoopbackFirefox()
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
