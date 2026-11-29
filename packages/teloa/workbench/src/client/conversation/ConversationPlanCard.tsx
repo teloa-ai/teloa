@@ -21,16 +21,19 @@ export function useConversationPlans(
     revision + attempt,
   )
   const cards = useMemo(() => {
-    const byMessage = new Map<string, DialoguePlanCard[]>(),
+    const summaries = new Map<string, Map<string, DialoguePlanCard>>(),
       byPlan = new Map<string, DialoguePlanCard>()
     for (const page of read.pages ?? []) {
       for (const plan of page.items) {
-        const rows = byMessage.get(plan.messageId) ?? []
-        rows.push(plan)
-        byMessage.set(plan.messageId, rows)
-        if (!plan.teamArchived) byPlan.set(plan.id, plan)
+        const summary = summaries.get(plan.messageId) ?? new Map<string, DialoguePlanCard>()
+        summary.set(plan.id, plan)
+        summaries.set(plan.messageId, summary)
+        if (plan.teamArchived) byPlan.delete(plan.id)
+        else byPlan.set(plan.id, plan)
       }
     }
+    const byMessage = new Map<string, DialoguePlanCard[]>()
+    for (const [message, summary] of summaries) byMessage.set(message, [...summary.values()])
     return { byMessage, plans: [...byPlan.values()] }
   }, [read.pages])
   return { ...cards, failed: read.failed, retry: () => setAttempt((n) => n + 1) }

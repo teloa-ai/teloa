@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { TeloaNode } from '../../packages/teloa/node/lib/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { sha256 } from '../../packages/teloa/protocol/lib/node/index.js'
@@ -112,7 +112,7 @@ test(
       (await f.json('GET', path)).items.map((r) => [r.id, r.messageId, r.state]),
       [[firstId, message.id, 'paused']],
     )
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const context = await browser.newContext({
       locale: 'zh-CN',
@@ -178,11 +178,15 @@ test(
     await peer.stop()
     await connection
     const cardUrl = f.base + path
+    const nextUrl = cardUrl + '?after=' + a.next
     let unavailable = true
     await page.route(cardUrl, (route) =>
       unavailable
         ? route.fulfill({ status: 503, json: { error: 'temporarily_unavailable' } })
-        : route.continue(),
+        : route.fulfill({ json: a }),
+    )
+    await page.route(nextUrl, (route) =>
+      route.fulfill({ json: { ...b, items: [...a.items, ...b.items] } }),
     )
     const denied = page.waitForResponse((res) => res.url() === cardUrl && res.status() === 503)
     await page.reload({ waitUntil: 'domcontentloaded' })
@@ -202,19 +206,24 @@ test(
     }
     page.on('request', trackWrites)
     const nextRead = page.waitForResponse((res) => res.url() === cardUrl && res.ok())
+    const lastRead = page.waitForResponse((res) => res.url() === nextUrl && res.ok())
     unavailable = false
     await readError.getByRole('button').press('Enter')
     const recovered = await nextRead
-    const { items: cards } = await recovered.json()
+    assert.deepEqual((await recovered.json()).items, a.items)
+    assert.deepEqual((await (await lastRead).json()).items, [a.items[0], b.items[0]])
+    const displayed = page.locator('[data-plan-id]')
+    await displayed.first().waitFor()
     assert.deepEqual(
-      cards.map((card) => [card.id, card.messageId]),
-      rows.map((row) => [row.id, row.messageId]),
+      await displayed.evaluateAll((elements) => elements.map((el) => el.dataset.planId)),
+      rows.map((row) => row.id),
     )
     await originalCard.waitFor()
     await readError.waitFor({ state: 'hidden' })
     assert.deepEqual(writes, [])
     page.off('request', trackWrites)
     await page.unroute(cardUrl)
+    await page.unroute(nextUrl)
     await page.getByRole('button', { name: '查看持续计划（2）' }).click()
     const chooser = page.getByRole('dialog', { name: '查看持续计划（2）' })
     await chooser.getByRole('button', { name: /第二编辑组/ }).waitFor()
