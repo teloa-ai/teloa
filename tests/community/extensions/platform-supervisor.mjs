@@ -8,8 +8,9 @@ import { workbenchPlugin } from '../../../packages/teloa/platform/lib/domains/wo
 import { openExtensionSandbox } from '../../../packages/teloa/tool-executor/lib/index.js'
 import { protocolFixture } from '../protocol-fixture.mjs'
 import { adoptTestExtension } from './platform-fixture.mjs'
+import { recoverExtensionState } from './state-recovery.mjs'
 
-export async function exercisePlatformPermit(t, { imageId, archive, docker }) {
+export async function exercisePlatformPermit(t, { imageId, archive, docker, directory }) {
   const fixture = await protocolFixture(t, { pairAssistant: false })
   fixture.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
   await fixture.ctx.lifecycle.flush()
@@ -155,9 +156,34 @@ export async function exercisePlatformPermit(t, { imageId, archive, docker }) {
   }
   await state('已停用 · 重启后生效').waitFor()
   // A real restart under the same grant must resolve the pending state seen by this open page.
-  await cold.close()
+  const beforeRecovery = await cli(
+    'exec',
+    cold.containerId,
+    'cat',
+    '/var/lib/teloa/extension/fixture-log',
+  )
+  await recoverExtensionState({
+    cli,
+    installation: installationId,
+    socketPath,
+    directory,
+    host: cold,
+  })
+  await assert.rejects(open(prepare, true))
+  assert.deepEqual(await containers(), [])
   const restarted = await open(grant.receipt, true, false)
   handles.push(restarted)
+  const recoveredLog = await cli(
+    'exec',
+    restarted.containerId,
+    'cat',
+    '/var/lib/teloa/extension/fixture-log',
+  )
+  assert.ok(recoveredLog.startsWith(beforeRecovery))
+  assert.deepEqual(
+    recoveredLog.split('\n').filter((line) => line === 'started'),
+    beforeRecovery.split('\n').filter((line) => line === 'started'),
+  )
   await observe(session, grant.receipt, restarted.observation, {
     entry,
     setEnabled: restarted.setEnabled,

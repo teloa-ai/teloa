@@ -187,6 +187,7 @@ jobs:
           export TELOA_TEST_EXTENSION_RELEASE="$RUNNER_TEMP/extension-release"
           mkdir "$TELOA_TEST_EXTENSION_RELEASE"
           tar -xzf "$RUNNER_TEMP/extension-release.tar.gz" -C "$TELOA_TEST_EXTENSION_RELEASE" --strip-components=1
+          docker compose -f "$TELOA_TEST_EXTENSION_RELEASE/deploy/community/compose.yaml" pull initialize
           pnpm test:community-extension-host
       - name: Exercise real Temporal, human approval and a disconnected Node without a model credential
         if: matrix.acceptance == 'release'

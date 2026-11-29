@@ -286,6 +286,7 @@ test(
     t.after(() => rm(dir, { recursive: true, force: true }))
     const { file } = await packageFixture(dir)
     await exercisePlatformPermit(t, {
+      directory: join(dir, 'recovery'),
       imageId: await hostImage(),
       archive: await readFile(file),
       docker,

@@ -55,3 +55,31 @@
    ```
 
 5. 用原执行号核对等待批准或等待回执的工作，检查外部服务上的原记录。仍待本人批准的工作继续等候。对结果不确定的操作，先查询原目标。取回原回执后，将它关联到原操作。
+
+## 单独恢复执行器上的团队扩展
+
+独立 DSH 扩展宿主把安装状态、启停选择和扩展写入的文件保存在执行器所在 Docker 引擎的状态卷。为每个要保留的版本分别备份。在与平台相同的维护窗口停止对应扩展宿主和调度它的控制器，直至备份结束。保留原安装标识、团队、环境、扩展版本及发行文件，后续用它们定位同一个扩展。
+
+从发行目录运行以下命令。先选择执行器使用的 Docker 引擎，按原安装标识列出状态卷。从对应宿主的挂载清单核对卷名，选中要备份的一卷。第一次操作前，用发行版的 Compose 配置拉取备份辅助镜像，或从原安装离线载入该镜像。
+
+```sh
+INSTALLATION_ID='<原执行器安装标识>'
+docker volume ls -q --filter "label=ai.teloa.extension.installation=$INSTALLATION_ID" \
+  --filter 'label=ai.teloa.extension.role=state'
+STATE_VOLUME='<本扩展原状态卷的完整名称>'
+EXT_BACKUP='/protected/backups/team-extension-point-01'
+docker compose -f deploy/community/compose.yaml pull initialize
+node deploy/community/recovery/extension-state.mjs backup \
+  --installation "$INSTALLATION_ID" --volume "$STATE_VOLUME" --directory "$EXT_BACKUP"
+node deploy/community/recovery/extension-state.mjs verify \
+  --installation "$INSTALLATION_ID" --volume "$STATE_VOLUME" --directory "$EXT_BACKUP"
+```
+
+备份目录由命令新建，只允许所有者访问。校验可离线运行。恢复时，在目标执行器主机选择尚无该卷的 Docker 引擎，保持控制器停止。从可信备份执行以下命令，再由控制器按平台当前许可接回原团队及版本。
+
+```sh
+node deploy/community/recovery/extension-state.mjs restore \
+  --installation "$INSTALLATION_ID" --volume "$STATE_VOLUME" --directory "$EXT_BACKUP"
+```
+
+`restored-stopped` 表示原卷名和数据已经恢复，扩展宿主仍然停止。本人从管理页核对启停选择和宿主实际状态后再使用。[扩展宿主接入](container-executor.md#准备独立的-dsh-扩展宿主镜像)
