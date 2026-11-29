@@ -59,3 +59,5 @@ TELOA_DSH_CANDIDATE_ADAPTER="$candidate_adapter" node --test tests/community/eng
 两版的同平台联验和跨版接续共 2/2 通过，耗时 24.1 秒。固定版的接续、配对重连及文件副作用三项另跑 3/3 通过，耗时 22.5 秒。此次接续核对的是原生驱动与保存的真实历史。正式工作台按钮的接入状态见[原控件迁移记录](../../migrate-workbench-interface/evidence/manual-continuation.md)。
 
 2026-11-28，重新准备候选适配器后运行同一组对照，2/2 通过，耗时 29.2 秒。固定版和候选版分别报告 `0.2.1-rc.2` 和 `0.2.1-rc.3`，共用的平台版本为 `0.1.0`，工作台组合摘要均为 `ef9b9b874dc7d2b91dfcb1820c5b11e7f13dddf4401358700cc7463c6ffae51a`。候选版从固定版留下的记录接续了同一次失败输入。[两版真实引擎的对照](../../../../tests/community/engine-upgrade/compare.mjs)
+
+2026-11-29，在 `62f73dc1` 对应的工作台构建上重新准备候选适配器并切换两个真实引擎。同一平台 `0.1.0` 服务的工作台入口组合摘要均为 `85b119383cf19fd98947a2d91f2c64204be543925d9c8c02b544143cf495b756`。固定 DSH `0.2.1-rc.2` 与候选 `0.2.1-rc.3` 的对照及跨版本接续通过，连同私人助手文件工具与无工具侧聊共 3/3 通过，零跳过，用时 33.6 秒。模型端点使用回环合成服务。[发行工作流的对照用例](../../../../tests/community/engine-upgrade/compare.mjs)
