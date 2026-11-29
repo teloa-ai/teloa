@@ -30,7 +30,7 @@
 
 2026-11-29，仓库根命令 `pnpm build` 使用正式安装使用的 `build:community-native`。在完整检出中实跑，pnpm 从 28 个工作区项目中选择 9 个，构建日志的包路径全部位于 `packages/teloa/`。另建独立检出，只保留九个新包，以冻结锁离线安装后执行同一个根命令，九包均构建成功。[本地构建入口](../../../../docs/deployment/local-startup.md#用-pnpm-启动)
 
-恢复独立检出中的原包后，执行 CI 用于对照的 `pnpm --filter './packages/**' --filter '!./packages/teloa/**' run build`。选择 18 个原包，14 个声明了构建命令，均执行成功。随后运行 `tests/repository-test-entrypoints.test.js` 和 `scripts/tests/community-build-output.test.mjs`，6/6 通过。原包仍在工作树，最终移除继续由 R09.3 跟踪。[CI 构建分工](../../../../.github/workflows/ci.yml)
+恢复独立检出中的原包后，执行 CI 与原版开发启动器共用的 `pnpm build:legacy`，其实际命令为 `pnpm --filter './packages/**' --filter '!./packages/teloa/**' run build`。选择 18 个原包，14 个声明了构建命令，均执行成功。随后运行 `tests/repository-test-entrypoints.test.js` 和 `scripts/tests/community-build-output.test.mjs`，6/6 通过。原包仍在工作树，最终移除继续由 R09.3 跟踪。[CI 构建分工](../../../../.github/workflows/ci.yml)
 
 ### CI 如何在没有旧包时验收
 
