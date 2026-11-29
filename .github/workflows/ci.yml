@@ -106,6 +106,9 @@ jobs:
         if: matrix.suite == 'checks'
       - run: pnpm build
         if: matrix.suite != 'community'
+      - name: Build the original packages used by the migration comparison tests
+        if: matrix.suite != 'community'
+        run: pnpm --filter './packages/**' --filter '!./packages/teloa/**' run build
       - name: Match the pinned workbench sources to the independent browser build
         if: matrix.suite == 'checks'
         run: |
@@ -185,7 +188,7 @@ jobs:
           TELOA_WORKER_IMAGE: teloa-worker:${{ github.sha }}
           TELOA_EXECUTOR_IMAGE: teloa-executor:${{ github.sha }}
         run: |
-          pnpm build:community-native
+          pnpm build
           docker compose -f deploy/community/compose.yaml pull initialize database temporal-schema temporal
           pnpm community:check-tool-isolation
           pnpm community:pack --output "$RUNNER_TEMP/community-source.tar.gz"

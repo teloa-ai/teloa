@@ -26,6 +26,12 @@
 
 随后执行 `pnpm check:workbench-sources --dsh <固定版 DSH 检出目录> --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens`。核对工具从 Git 读取 `61192a3b` 的原工作台、从固定版 DSH 读取 74 个前端包。53 行都有桌面和窄屏的迁前、迁后样本。66 处原注册中，36 处已接入、18 处部分接入、11 处仅迁源码、1 处为宿主内部。再执行 `node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/workbench-host-registrations.test.mjs`，3/3 通过。R09.3 仍需处理上表所列的根命令、CI 和文档链接。[原注册逐项去向](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)
 
+### 仓库默认构建切到社区版
+
+2026-11-29，仓库根命令 `pnpm build` 使用正式安装使用的 `build:community-native`。在完整检出中实跑，pnpm 从 28 个工作区项目中选择 9 个，构建日志的包路径全部位于 `packages/teloa/`。另建独立检出，只保留九个新包，以冻结锁离线安装后执行同一个根命令，九包均构建成功。[本地构建入口](../../../../docs/deployment/local-startup.md#用-pnpm-启动)
+
+恢复独立检出中的原包后，执行 CI 用于对照的 `pnpm --filter './packages/**' --filter '!./packages/teloa/**' run build`。选择 18 个原包，14 个声明了构建命令，均执行成功。随后运行 `tests/repository-test-entrypoints.test.js` 和 `scripts/tests/community-build-output.test.mjs`，6/6 通过。原包仍在工作树，最终移除继续由 R09.3 跟踪。[CI 构建分工](../../../../.github/workflows/ci.yml)
+
 ### CI 如何在没有旧包时验收
 
 社区版作业各自检出源码，将 `packages/` 限定为 `teloa/` 后安装依赖。四个常规分片、发行验收和扩展宿主的分工见[社区回归与正式安装](community-suite.md)。原工作台保留四个单独的测试分片。[CI 工作流](../../../../.github/workflows/ci.yml)

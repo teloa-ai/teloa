@@ -11,6 +11,8 @@
 
 ## 用 pnpm 启动
 
+从仓库源码预先构建社区版时，运行 `pnpm build`。该命令只构建 `packages/teloa/` 下的组件。
+
 准备项目所需的 Node.js、pnpm 和本机 Docker，从仓库根目录执行 `pnpm install --frozen-lockfile`。启动命令会构建平台、工作台、Worker 和固定版 DSH 的 Node 适配器。若已构建这一版本，可以加 `--no-build`。Docker 提供 PostgreSQL、Temporal 和团队容器。
 
 启动终端会显示电脑名、系统账号、项目目录和工作台地址。首次登录时，在另一个终端运行 `pnpm community:setup-code`，把一次性初始化码填入工作台并设置密码。以后用同一个密码登录。[宿主机权限说明](../architecture/foundation/a2-teloa-node/host-trust.md)
