@@ -20,6 +20,8 @@
 | 跨部署互通       | 社区版各部署保持独立。跨部署互通按企业版预留，具体方式等企业版有明确需求时再讨论。[D6](entrypoints/d6-deployment-interoperability.md)                                                                                                                                                                                                                                                                                                                                  |
 | 交付与验证       | 先做[骨架工程验收](foundation/a7-skeleton-milestone.md)，在默认组合测内存。安全运营为首个可用里程碑，使用能回查历史的来源。正式社区版按开箱要求另验。首批编排做重放测试，备份方案要演练恢复。[A7 验收](foundation/a7-first-delivery.md) · [B3 编排](core/b3-execution/temporal-orchestration.md)                                                                                                                                                                       |
 
+团队采用 DSH 插件延后，适用范围见 [A5](foundation/a5-extension-isolation.md#本轮交付范围)。
+
 ## 架构用词
 
 | 名称                       | 含义                                                                                                                                                  |

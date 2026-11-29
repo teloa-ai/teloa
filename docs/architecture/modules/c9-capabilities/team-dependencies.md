@@ -7,7 +7,7 @@
 包支持替换应用时，列出经过适配和验证的组合，以及该动作依赖的输入、结果与核对能力。用户明确选择并绑定目标应用，按实际调用者核对授权。更换绑定后，已经发起的外部操作仍到原目标核对。[安全运营团队的调查单](../../../teams/security-operations/triage.md#创建和核对调查单)
 
 - **技能和应用。** 技能提供步骤与材料，本身不授予工具权限。纯内容随资源准备。平台托管的不可信技能脚本或 CLI 从安装、构建起就在受限环境中运行，本地 MCP 按授权会话管理。缺少所需隔离时，对应程序不可启用。[A5 工具运行边界](../../foundation/a5-execution-environments.md#工具在哪里运行)
-- **平台扩展。** 团队包声明依赖后，由 Teloa 在相应归属的扩展环境中管理安装与启用。运行状态、员工工具授权和具体调用审批分别核对。支持的组合可以在该环境热加载，其余提示重启。[A1 扩展兼容](../../foundation/a1-extension-compatibility.md) · [A5 安装归属与隔离](../../foundation/a5-extension-isolation.md)
+- **平台扩展。** 团队采用 DSH 插件暂缓，见 [A5 当前交付范围](../../foundation/a5-extension-isolation.md#本轮交付范围)。以下为后续设计。 团队包声明依赖后，由 Teloa 在相应归属的扩展环境中管理安装与启用。运行状态、员工工具授权和具体调用审批分别核对。支持的组合可以在该环境热加载，其余提示重启。[A1 扩展兼容](../../foundation/a1-extension-compatibility.md) · [A5 安装归属与隔离](../../foundation/a5-extension-isolation.md)
 
 新建团队时确定独立的默认工作环境。查看示例和导入定义可以离线进行，需要运行 Agent 的功能在本团队环境就绪后启用。[环境准备](../../foundation/a2-teloa-node/default-environments.md#准备离线和验收)
 

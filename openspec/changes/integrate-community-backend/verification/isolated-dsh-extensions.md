@@ -1,5 +1,7 @@
 # 在团队独立的宿主里核对 DSH 扩展
 
+此页保留范围调整前的专项记录。团队采用 DSH 插件已移出本轮交付与验收。[范围决定](../../../../docs/architecture/foundation/a5-extension-isolation.md#本轮交付范围)
+
 本次验收使用真实的 DSH Plugin Manager、Cordis、HMR 和 pnpm。合成扩展有一个后端条目，在启动和释放时各写一条本地回执。用 Docker 从容器侧独立读回回执，对照适配器从 DSH 条目读出的运行状态。[Node 适配器](../../../../packages/teloa/node-dsh-adapter/src/extension-host.ts) · [验收入口](../../../../tests/community/extensions/isolated-host.test.mjs)
 
 | 操作                               | 核对的结果                                                                                               |
@@ -93,3 +95,9 @@
 ## 在新卷上恢复团队扩展
 
 2026-11-28，在 macOS 的 Docker 引擎上为临时安装创建独立扩展状态卷，写入样本文件，运行发行入口的 `backup` 和 `verify`。删除该测试卷后，用 `restore` 恢复为同名新卷；返回 `restored-stopped`，文件内容与备份前一致。恢复范围为这一安装下的一个扩展版本，平台、执行器身份和运行许可按各自原有途径核对。[操作与维护窗口](../../../../docs/deployment/backup-and-recovery.md#单独恢复执行器上的团队扩展) · [含浏览器及真实宿主的恢复用例](../../../../tests/community/extensions/state-recovery.mjs)
+
+同日，两台测试机分别运行 `node --test --test-name-pattern='a live isolated host' tests/community/extensions/isolated-host.test.mjs`。macOS 1/1 通过（567.6 秒），Ubuntu 1/1 通过（342.9 秒）。两个独立登录的 Firefox 页面均观察到停用，旧地址的 GET、POST 返回 409。关闭真实宿主后，分别尝试错误安装号、错误扩展卷、目标已存在、归档摘要有误。仅正确备份在空目标还原成功。恢复前后的扩展运行日志保留，停用期间没有多一次启动。原许可重新核对后，管理详情显示「未启用」「未运行」。重新选择启用并重启后，入口才恢复。[平台及真实宿主断言](../../../../tests/community/extensions/platform-supervisor.mjs)
+
+`94444a6f` 的发行源码清单和依赖范围 2/2 通过，解压后的恢复命令与该提交一致。首次从解压包重建镜像时，macOS 达到测试的 600 秒构建时限，Ubuntu 在解压镜像层时用尽测试盘空间；这两次未进入宿主行为验收。
+
+在 Ubuntu 测试引擎释放本次验收产生的旧构建缓存后，从同一解压包完成镜像构建和原有时限下的三个宿主用例。3/3 通过，零跳过，用时 161.9 秒。macOS 也从同一包构建出镜像，重跑时三个用例中的两个报告资源回收尚未核实，这次 macOS 复验未通过。
