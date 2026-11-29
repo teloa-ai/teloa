@@ -139,9 +139,9 @@ export default function TeamHub({
       ...(view === 'employees' ? { status } : {}),
       ...(view === 'employees' && team ? { team } : {}),
     })
-  const { page, error, more, loadingMore } = useDirectoryPages<
+  const { page, error, more, fresh, loadingMore } = useDirectoryPages<
     DirectoryTeamCard | DirectoryEmployeeCard
-  >(path, revision)
+  >(path, revision, { preserveVisibleRange: true })
   const teams = useBusinessRead<{
     teams: { id: string; name: string; isExample: boolean; isGeneral: boolean }[]
   }>(
@@ -309,7 +309,7 @@ export default function TeamHub({
               <button
                 type="button"
                 className={css.more}
-                disabled={loadingMore}
+                disabled={!fresh || loadingMore}
                 onClick={() => void more()}
               >
                 {t('common.loadMore')}

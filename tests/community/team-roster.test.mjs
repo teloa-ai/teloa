@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
+import { source } from './application-program-fixture.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
 async function createRoster(t) {
@@ -173,5 +174,107 @@ test(
     await staff(f.b).getByRole('link', { name: '乙组待核对资料' }).waitFor()
     assert.equal(await busy.getAttribute('aria-pressed'), 'true')
     assert.deepEqual(errors, [])
+  },
+)
+
+test(
+  'both employee directories retain the focused second-page employee when the workbench refreshes',
+  { timeout: 100000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    const employees = Array.from({ length: 41 }, (_, index) => {
+      const number = String(index + 1).padStart(2, '0')
+      return {
+        kind: 'employee-template',
+        key: 'reader-' + number,
+        source: 'program-fixtures',
+        version: '1.0.0',
+        title: '校对员 ' + number,
+        description: '核对样本',
+        dependencies: [],
+        definition: { duties: '核对样本', scope: '本团队', needsModel: true },
+      }
+    })
+    const team = await recordTeam(f.json, '分页名册组', source(employees))
+    const last = team.employees.find((employee) => employee.name === '校对员 41')
+    assert.ok(last)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    page.setDefaultTimeout(12000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    for (const entry of ['teams?view=employees&team=', 'employees?team=']) {
+      const initial = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          response.ok() &&
+          url.pathname === '/api/work/team-directory' &&
+          url.searchParams.get('team') === team.id &&
+          url.searchParams.get('status') === 'all'
+        )
+      })
+      await page.goto(f.base + '/#' + entry + team.id, { waitUntil: 'domcontentloaded' })
+      const initialUrl = new URL((await initial).url())
+      const rows = page.locator('[data-roster-id]')
+      await rows.nth(39).waitFor()
+      assert.equal(await rows.count(), 40)
+      const teamRoster = entry.startsWith('employees?')
+      if (teamRoster) await page.getByText('41 位', { exact: true }).waitFor()
+      const more = page.getByRole('button', { name: '加载更多', exact: true })
+      const refresh = () => page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+      const held = f.holdSuccessfulResponses('GET', initialUrl.pathname + initialUrl.search)
+      try {
+        await refresh()
+        await t.waitFor(() => assert.ok(held.count()), { timeout: 10000 })
+        assert.ok(
+          await more.isDisabled(),
+          'the button cannot use a cursor from a stale employee list',
+        )
+      } finally {
+        held.release()
+      }
+      await more.click()
+      const person = page.locator('[data-roster-id="' + last.id + '"] button').first()
+      await person.focus()
+      assert.equal(await rows.count(), 41)
+      const [lastPage] = await Promise.all([
+        page.waitForResponse((response) => {
+          const url = new URL(response.url())
+          return (
+            response.ok() &&
+            url.pathname === '/api/work/team-directory' &&
+            url.searchParams.get('team') === team.id &&
+            url.searchParams.has('cursor')
+          )
+        }),
+        refresh(),
+      ])
+      assert.deepEqual(
+        (await lastPage.json()).items.map((item) => item.id),
+        [last.id],
+      )
+      assert.ok(await person.evaluate((el) => el === el.ownerDocument.activeElement))
+      await page.getByRole('button', { name: '有待办', exact: true }).click()
+      await rows.first().waitFor({ state: 'detached' })
+      assert.equal(await rows.count(), 0)
+      if (teamRoster) {
+        await page.getByText('0 位', { exact: true }).waitFor()
+        await page.getByRole('button', { name: '重置筛选', exact: true }).press('Enter')
+        await page.getByText('41 位', { exact: true }).waitFor()
+        assert.equal(await rows.count(), 40)
+        assert.equal(
+          new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('team'),
+          team.id,
+        )
+      }
+    }
   },
 )

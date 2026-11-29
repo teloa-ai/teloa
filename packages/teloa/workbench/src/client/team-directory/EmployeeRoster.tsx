@@ -179,7 +179,7 @@ export function TeamEmployeeRoster({
   onStatus: (status: RosterStatus) => void
   refresh: () => void
 }) {
-  const { t } = useI18n()
+  const { number, t } = useI18n()
   const path =
     '/api/work/team-directory?' +
     new URLSearchParams({
@@ -188,13 +188,21 @@ export function TeamEmployeeRoster({
       state: archived ? 'archived' : 'active',
       status,
     })
-  const { page, more, loadingMore, error } = useDirectoryPages<DirectoryEmployeeCard>(
+  const { page, more, fresh, loadingMore, error } = useDirectoryPages<DirectoryEmployeeCard>(
     path,
     revision,
+    { preserveVisibleRange: true },
   )
   return (
     <section aria-label={t('teamDirectory.byEmployee')}>
-      <RosterFilter status={status} onChange={onStatus} />
+      <div className={teamCss.rosterBar}>
+        <RosterFilter status={status} onChange={onStatus} />
+        {page && (
+          <div className={roster.rosterCount}>
+            <span>{t('team.roster.count', { count: number(page.total) })}</span>
+          </div>
+        )}
+      </div>
       {error && (
         <p role="alert">
           {t('business.home.directory.failed')}{' '}
@@ -208,12 +216,19 @@ export function TeamEmployeeRoster({
         (page.total ? (
           <EmployeeRows rows={page.items} session={session} onEmployee={onEmployee} />
         ) : (
-          <p role="status">
-            {t(status === 'all' ? 'team.empty.unconfigured' : 'team.empty.noMatch')}
-          </p>
+          <>
+            <p role="status">
+              {t(status === 'all' ? 'team.empty.unconfigured' : 'team.empty.noMatch')}
+            </p>
+            {status !== 'all' && (
+              <button type="button" onClick={() => onStatus('all')}>
+                {t('team.empty.reset')}
+              </button>
+            )}
+          </>
         ))}
       {page?.next && (
-        <button type="button" disabled={loadingMore} onClick={() => void more()}>
+        <button type="button" disabled={!fresh || loadingMore} onClick={() => void more()}>
           {t('common.loadMore')}
         </button>
       )}
