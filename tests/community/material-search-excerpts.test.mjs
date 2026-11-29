@@ -181,9 +181,16 @@ test(
     await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
     await panel.getByRole('alert').waitFor()
     assert.equal(await panel.locator('pre, h2').count(), 0)
+    await Promise.all([
+      page.waitForResponse((r) => excerptPath(new URL(r.url())) && r.ok()),
+      panel.getByRole('button', { name: '重试', exact: true }).press('Enter'),
+    ])
+    await panel.getByRole('alert').waitFor()
+    assert.equal(await panel.locator('pre, h2').count(), 0)
     await page.unroute(excerptPath)
-    await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')))
+    await panel.getByRole('button', { name: '重试', exact: true }).press('Enter')
     await panel.locator('pre').waitFor()
+    assert.equal(await panel.locator('pre').textContent(), excerpt)
     await use(second, 1, false)
     await panel.getByRole('alert').waitFor()
     assert.equal(await panel.locator('pre, h2').count(), 0)

@@ -595,6 +595,14 @@ export function ConversationPane({
                           revision={chat.fileRevision + chat.messages.length}
                         />
                       )}
+                      {sources.listFailed && (
+                        <p role="alert">
+                          {t('retrieval.citation.sources')} · {t('business.records.readError')}{' '}
+                          <button type="button" onClick={sources.retry}>
+                            {t('common.retry')}
+                          </button>
+                        </p>
+                      )}
                       {materialEdits.failed && (
                         <p role="alert">
                           {t('material.teamEdition')} · {t('business.records.readError')}{' '}

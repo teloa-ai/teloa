@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { pressMouseOn } from './pointer-fixture.mjs'
 
 test(
@@ -153,7 +154,7 @@ test(
 
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const context = await browser.newContext({
       locale: 'zh-CN',
@@ -169,7 +170,38 @@ test(
     )
     const page = await context.newPage()
     page.setDefaultTimeout(12000)
-    await page.goto(f.base + '/#conversation=' + chat.id + '&message=' + reply.id)
+    const listPath = (url) => url.pathname === rootChat + '/material-sources'
+    await page.route(listPath, async (route) => {
+      const ready = await page.evaluate(
+        () => globalThis.document.documentElement.dataset.retrySourceList,
+      )
+      return ready
+        ? route.continue()
+        : route.fulfill({ status: 503, json: { error: 'unavailable' } })
+    })
+    await openWorkbenchPage(
+      page,
+      f.base + '/#conversation=' + chat.id + '&message=' + reply.id,
+      'signed-in',
+    )
+    const failedList = page.getByRole('alert').filter({ hasText: '来源' })
+    await failedList.waitFor()
+    const retryList = failedList.getByRole('button', { name: '重试', exact: true })
+    await retryList.evaluate((button) => {
+      button.addEventListener(
+        'click',
+        (event) => {
+          if (event.isTrusted) button.ownerDocument.documentElement.dataset.retrySourceList = 'true'
+        },
+        { capture: true, once: true },
+      )
+    })
+    await Promise.all([
+      page.waitForResponse((r) => listPath(new URL(r.url())) && r.ok()),
+      retryList.press('Enter'),
+    ])
+    await failedList.waitFor({ state: 'hidden' })
+    await page.unroute(listPath)
     const links = page.locator('[data-dialogue-source-links="' + reply.id + '"]'),
       buttons = links.getByRole('button')
     await buttons.nth(1).waitFor()
@@ -360,8 +392,10 @@ test(
     const exact = root + '/messages/' + result.reply.id + '/material-sources/' + items[0].id
     const detail = []
     let after = null
+    let lastPage = exact
     do {
-      const page = await f.json('GET', exact + (after ? '?after=' + after : ''))
+      lastPage = exact + (after ? '?after=' + after : '')
+      const page = await f.json('GET', lastPage)
       detail.push(...page.items)
       after = page.next
     } while (after)
@@ -369,12 +403,54 @@ test(
       detail.map((part) => part.start),
       items.map((s) => s.start),
     )
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await launchLoopbackFirefox()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    const login = await page.request.post(f.base + '/api/session/login', {
+      data: { password: 'synthetic owner' },
+    })
+    assert.equal(login.status(), 200)
+    const url =
+      f.base +
+      '/#' +
+      new URLSearchParams({
+        conversation: chat.id,
+        message: result.reply.id,
+        materialSource: items[0].id,
+      })
+    const original = await f.json('GET', exact)
+    let response = { ...original, next: null }
+    await page.route(f.base + exact, (route) => route.fulfill({ json: response }))
+    await openWorkbenchPage(page, url, 'signed-in')
+    const excerpt = page.locator('[data-retrieval-excerpt]')
+    await excerpt.locator('pre, [role="alert"]').first().waitFor()
+    assert.equal(await excerpt.locator('pre').count(), 0, 'an incomplete edition must stay hidden')
+    await excerpt.getByRole('alert').waitFor()
+    response = { ...original, items: [original.items[1], ...original.items.slice(1)] }
+    await Promise.all([
+      page.waitForResponse((r) => r.url() === f.base + lastPage && r.ok()),
+      excerpt.getByRole('button', { name: '重试', exact: true }).press('Enter'),
+    ])
+    await excerpt.getByRole('alert').waitFor()
+    assert.equal(await excerpt.locator('pre').count(), 0)
+    await page.unroute(f.base + exact)
+    await excerpt.getByRole('button', { name: '重试', exact: true }).press('Enter')
+    await excerpt.locator('pre').nth(65).waitFor()
+    assert.deepEqual(
+      await excerpt.locator('pre').allTextContents(),
+      detail.map((p) => p.text),
+    )
+    assert.equal(page.url(), url)
     const latest = await f.json('GET', '/api/projects/' + project.id)
     await f.json('POST', '/api/projects/' + project.id + '/changes', {
       requestId: randomUUID(),
       expectedRevision: latest.revision,
       change: { kind: 'settings', fields: { ...fields, employeeIds: [] } },
     })
+    await excerpt.getByRole('alert').waitFor()
+    assert.equal(await excerpt.locator('pre').count(), 0)
     assert.deepEqual((await f.json('GET', list)).items, [])
     assert.equal((await f.api('GET', exact)).status, 404)
     assert.equal((await f.json('GET', root + '/messages')).messages.at(-1).id, result.reply.id)

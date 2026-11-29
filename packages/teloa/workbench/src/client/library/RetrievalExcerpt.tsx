@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { MaterialExcerpt } from '@teloa/protocol'
 import { RequestStatus, scopePath, useBusinessRead } from '../business/read.tsx'
 import { useI18n } from '../i18n/provider.tsx'
@@ -22,6 +23,7 @@ export function RetrievalExcerpt({
   revision: number
 }) {
   const { t } = useI18n()
+  const [attempt, retry] = useState(0)
   const path =
     '/api/teams/' +
     encodeURIComponent(team) +
@@ -32,7 +34,8 @@ export function RetrievalExcerpt({
     '/excerpt'
   const read = useBusinessRead<MaterialExcerpt>(
     scopePath(path, employee, { passage, digest }),
-    revision,
+    revision + attempt,
+    'error',
   )
   const item = read.data
   const data =
@@ -46,6 +49,7 @@ export function RetrievalExcerpt({
     <MaterialExcerptContent
       data={data}
       error={read.error ?? (item ? t('library.sourceReadFailed') : undefined)}
+      retry={() => retry((n) => n + 1)}
       href={scopedLibraryLink(team, employee, { documentId, version })}
     />
   )
@@ -55,11 +59,13 @@ export function MaterialExcerptContent({
   data,
   additional = [],
   error,
+  retry,
   href,
 }: {
   data: MaterialExcerpt | undefined
   additional?: MaterialExcerpt[]
   error?: string | undefined
+  retry: () => void
   href?: string
 }) {
   const { t } = useI18n()
@@ -88,7 +94,7 @@ export function MaterialExcerptContent({
           ))}
         </>
       ) : (
-        <RequestStatus error={error} />
+        <RequestStatus error={error} retry={retry} />
       )}
     </article>
   )

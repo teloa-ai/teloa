@@ -91,6 +91,7 @@ export function useDialogueMaterialSources(
           .flatMap((page) => page.items)
           .sort((a, b) => a.start - b.start || a.end - b.end)
       : []
+  const missingRanges = new Set(selected?.passages.map((p) => p.start + '-' + p.end))
   const valid =
     selected &&
     parts.length > 0 &&
@@ -99,8 +100,9 @@ export function useDialogueMaterialSources(
         p.documentId === selected.first.documentId &&
         p.version === selected.first.version &&
         p.digest === selected.first.digest &&
-        selected.passages.some((ref) => ref.start === p.start && ref.end === p.end),
-    )
+        missingRanges.delete(p.start + '-' + p.end),
+    ) &&
+    missingRanges.size === 0
   function links(reply: string) {
     const editions = byMessage.get(reply)
     if (!conversation || !editions?.size) return null
@@ -134,6 +136,7 @@ export function useDialogueMaterialSources(
   }
   const unavailable =
     sources.current && (!selected || details.failed || (details.current && !valid))
+  const retry = () => refresh((n) => n + 1)
   const drawer = open && (
     <ContextDrawer
       title={t('retrieval.citation.original')}
@@ -145,8 +148,9 @@ export function useDialogueMaterialSources(
         data={valid ? parts[0] : undefined}
         additional={valid ? parts.slice(1) : []}
         error={unavailable ? t('retrieval.citation.unavailable') : undefined}
+        retry={retry}
       />
     </ContextDrawer>
   )
-  return { links, drawer }
+  return { links, drawer, listFailed: !open && sources.failed, retry }
 }
