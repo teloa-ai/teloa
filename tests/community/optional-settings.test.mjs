@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
+import { observeCopySelection } from './observe-copy-selection.mjs'
 import { buildBrowserFixture } from './browser-fixture-bundle.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
 
@@ -65,9 +66,21 @@ test(
       await drawer.getByRole('checkbox').first().check()
       await begin.click()
       await drawer.getByText('本次不授予设备审批权限').waitFor()
+      await observeCopySelection(page)
+      await drawer.getByRole('button', { name: '复制本机配对命令' }).click()
+      await drawer.getByRole('button', { name: '已复制配对命令' }).waitFor()
+      assert.equal(
+        await page.evaluate(() => globalThis.copiedSelection),
+        "python3 '/fixture/paired device.py' --socket '/fixture/device.sock' --intent 'sample-pair-1' --write-usb-config",
+      )
       await drawer.getByRole('button', { name: '取消配对' }).click()
       await begin.waitFor()
-      assert.deepEqual(await calls(), ['begin:false', 'cancel:sample-pair'])
+      assert.deepEqual(await calls(), ['begin:false', 'cancel:sample-pair-1'])
+      await begin.click()
+      await drawer.getByRole('button', { name: '复制本机配对命令', exact: true }).waitFor()
+      assert.equal(await drawer.getByRole('button', { name: '已复制配对命令' }).count(), 0)
+      await drawer.getByRole('button', { name: '取消配对' }).click()
+      await begin.waitFor()
       await show('voice')
       const provider = page.getByRole('combobox', { name: '播报厂商' })
       await provider.locator('option[value="minimax"]').waitFor({ state: 'attached' })
@@ -80,7 +93,13 @@ test(
       assert.ok(await page.getByRole('button', { name: '测试并试听' }).isDisabled())
       await page.getByRole('combobox', { name: '识别来源' }).selectOption('sensevoice-local')
       await page.getByRole('button', { name: '下载并准备本地识别' }).click()
-      assert.deepEqual(await calls(), ['begin:false', 'cancel:sample-pair', 'local-recognition'])
+      assert.deepEqual(await calls(), [
+        'begin:false',
+        'cancel:sample-pair-1',
+        'begin:false',
+        'cancel:sample-pair-2',
+        'local-recognition',
+      ])
       await show('computer')
       const title = page.getByRole('heading', { name: '还没有可查看的桌面' })
       await title.waitFor()

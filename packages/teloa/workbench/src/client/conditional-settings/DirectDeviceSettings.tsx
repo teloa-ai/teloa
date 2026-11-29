@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { writeClipboard } from '../conversation/primitives/clipboard.ts'
+import { useEffect, useRef, useState } from 'react'
 import { ContextDrawer } from '../ContextDrawer.tsx'
 import { useI18n } from '../i18n/provider.tsx'
 import type { HardwareDevicesApi, DirectDeviceStatus, PairingJob } from './hardware-devices-api.js'
@@ -17,7 +18,10 @@ export function DirectDeviceSettings({ api }: { api: HardwareDevicesApi['direct'
     [job, setJob] = useState<PairingJob | null>(null),
     [busy, setBusy] = useState(false),
     [failed, setFailed] = useState(false),
-    [copied, setCopied] = useState(false)
+    [copyResult, setCopyResult] = useState<{ jobId: string; accepted: boolean }>()
+  const copySequence = useRef(0)
+  const currentCopy = job && copyResult?.jobId === job.id ? copyResult : undefined
+  const copied = currentCopy?.accepted
   useEffect(() => {
     let active = true
     void api.status().then(
@@ -177,13 +181,13 @@ export function DirectDeviceSettings({ api }: { api: HardwareDevicesApi['direct'
                   <div className={css.actions}>
                     <button
                       disabled={busy || !status.helper}
-                      onClick={() => {
+                      onClick={async () => {
                         if (!status.helper) return
                         const command = `python3 ${quote(status.helper.script)} --socket ${quote(status.helper.socket)} --intent ${quote(job.id)} --write-usb-config`
-                        void navigator.clipboard.writeText(command).then(
-                          () => setCopied(true),
-                          () => setFailed(true),
-                        )
+                        const sequence = ++copySequence.current
+                        const accepted = await writeClipboard(command)
+                        if (copySequence.current === sequence)
+                          setCopyResult({ jobId: job.id, accepted })
                       }}
                     >
                       {tr(
@@ -246,7 +250,7 @@ export function DirectDeviceSettings({ api }: { api: HardwareDevicesApi['direct'
                   </button>
                 </section>
               ))}
-            {failed && (
+            {(failed || currentCopy?.accepted === false) && (
               <p role="alert" className={css.notice}>
                 {tr(
                   '无法完成，请核对原配对状态后重试。',

@@ -29,6 +29,7 @@ const connection: HardwareConnectionStatus = {
   authorization: { enabled: false, grantVersion: 1, scopes: [], assistantName: 'Teloa 助手' },
 }
 let pairing: PairingJob | null = null
+let pairingNumber = 0
 function deviceAction(action: string) {
   calls.push(action)
   return Promise.resolve(connection)
@@ -40,12 +41,16 @@ const hardware: HardwareDevicesApi = {
   test: () => deviceAction('test'),
   revoke: () => deviceAction('revoke'),
   direct: {
-    status: async () => ({ enabled: true, devices: [], helper: null }),
+    status: async () => ({
+      enabled: true,
+      devices: [],
+      helper: { script: '/fixture/paired device.py', socket: '/fixture/device.sock' },
+    }),
     pairing: async () => pairing,
     begin: async (allowApprovals) => {
       calls.push('begin:' + allowApprovals)
       pairing = {
-        id: 'sample-pair',
+        id: 'sample-pair-' + ++pairingNumber,
         state: 'awaiting-device',
         expiresAt: Date.now() + 300000,
         allowApprovals,

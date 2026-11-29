@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { observeCopySelection } from './observe-copy-selection.mjs'
 import { buildBrowserFixture } from './browser-fixture-bundle.mjs'
 import {
   deriveTrajectoryTimeline,
@@ -118,6 +119,13 @@ test(
       await query.fill('合成事项 177')
       await page.locator('tr[data-record-index="177"]').waitFor()
       assert.equal(await page.locator('tr[data-record-index]').count(), 1)
+      await page.evaluate(() => globalThis.traceFixture.render('结构化结果', false))
+      await tool.click()
+      const field = detail.getByText('"本周安排"', { exact: true })
+      await field.hover()
+      await observeCopySelection(page)
+      await detail.locator('[data-json-copy-button]:visible').click()
+      assert.equal(await page.evaluate(() => globalThis.copiedSelection), '本周安排')
       assert.equal((await page.evaluate(() => globalThis.traceFixture.reads())).images, 0)
       assert.deepEqual(
         net.filter((url) => !url.startsWith('data:')),

@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
+import { observeCopySelection } from './observe-copy-selection.mjs'
 import { buildBrowserFixture } from './browser-fixture-bundle.mjs'
 
 test(
@@ -31,9 +32,15 @@ test(
         requests.push(r.request().url())
         return r.abort()
       })
-      await p.setContent(
-        '<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><style>body{margin:0;font:14px system-ui}</style><div id="root"></div></html>',
+      const fixtureUrl = 'http://workbench.test/settings'
+      await p.route(fixtureUrl, (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: '<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><style>body{margin:0;font:14px system-ui}</style><div id="root"></div></html>',
+        }),
       )
+      await p.goto(fixtureUrl)
+      assert.equal(await p.evaluate(() => globalThis.isSecureContext), false)
       await p.addStyleTag({ content: bundle.css })
       await p.addScriptTag({ content: bundle.code })
       const show = (state) => p.evaluate((s) => globalThis.imSettingsFixture.show(s), state)
@@ -107,20 +114,26 @@ test(
       await copy.click()
       await p.getByText(/无法复制配对码/).waitFor()
       assert.ok(await code.isVisible())
-      await p.evaluate(() =>
-        Object.defineProperty(globalThis.navigator, 'clipboard', {
-          configurable: true,
-          value: {
-            writeText: async (value) => {
-              globalThis.copiedImCode = value
+      if (screen === 'narrow') {
+        await p.evaluate(() => delete navigator.clipboard)
+        await observeCopySelection(p)
+        assert.equal(await p.evaluate(() => typeof navigator.clipboard), 'undefined')
+      } else {
+        await p.evaluate(() =>
+          Object.defineProperty(globalThis.navigator, 'clipboard', {
+            configurable: true,
+            value: {
+              writeText: async (value) => {
+                globalThis.copiedSelection = value
+              },
             },
-          },
-        }),
-      )
+          }),
+        )
+      }
       await copy.click()
       await code.waitFor({ state: 'hidden' })
       await p.getByText('已复制。配对码不再显示，需要时请重新生成。').waitFor()
-      assert.equal(await p.evaluate(() => globalThis.copiedImCode), '403121')
+      assert.equal(await p.evaluate(() => globalThis.copiedSelection), '403121')
       assert.deepEqual(await calls(), [
         'retry-status',
         'recover',

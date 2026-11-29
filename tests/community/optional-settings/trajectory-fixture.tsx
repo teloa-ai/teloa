@@ -43,7 +43,12 @@ const synthetic = (actor: string, sensitive: boolean): TrajectoryTurnModel[] => 
             sourceSeq: 12,
             text: actor + '的资料核对',
             payloadDetail: '{"name":"本周安排"}',
-            outputDetail: sensitive ? '合成旧术语木兰' : '已更正的摘要',
+            outputDetail:
+              actor === '结构化结果'
+                ? JSON.stringify({ name: '本周安排' })
+                : sensitive
+                  ? '合成旧术语木兰'
+                  : '已更正的摘要',
             startedAt: 2300,
             timeSeconds: 0.25,
           },

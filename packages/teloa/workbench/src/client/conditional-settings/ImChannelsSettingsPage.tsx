@@ -1,3 +1,4 @@
+import { writeClipboard } from '../conversation/primitives/clipboard.ts'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import clsx from 'clsx'
 import {
@@ -759,16 +760,13 @@ function ImChannelsActive({
         const generation = pairingGeneration.current
         const current = () =>
           generation === pairingGeneration.current && Date.now() < Date.parse(pairing.expiresAt)
-        try {
-          await navigator.clipboard.writeText(pairing.code)
-          if (current()) {
-            setPairing(undefined)
-            setCopied(true)
-            setError(undefined)
-          }
-        } catch {
-          if (current()) setError(t('imChannels.pairing.copyFailed'))
-        }
+        const accepted = await writeClipboard(pairing.code)
+        if (!current()) return
+        if (accepted) {
+          setPairing(undefined)
+          setCopied(true)
+          setError(undefined)
+        } else setError(t('imChannels.pairing.copyFailed'))
       }}
       onChangeTarget={(binding, target) =>
         void run(() => api.changeTarget(binding.channelId, binding.imUserId, target))
