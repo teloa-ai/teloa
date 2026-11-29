@@ -462,13 +462,20 @@ test(
     )
     assert.equal(notes.writes(stopped.operationId), 1)
     const actors = await ctx.database.pool.query(
-      'SELECT actor_id,delegated_rule FROM approval_decisions WHERE approval_id=$1 ORDER BY created_at',
+      `SELECT d.actor_id,d.delegated_rule,a.owner_id FROM approval_decisions d
+       JOIN work_approvals a ON a.id=d.approval_id WHERE a.id=$1`,
       [stopped.approvalId],
     )
     assert.equal(actors.rowCount, 2)
-    assert.equal(actors.rows[0].delegated_rule, rid)
-    assert.equal(actors.rows[0].actor_id, null)
-    assert.ok(actors.rows[1].actor_id)
+    assert.ok(actors.rows.some((r) => r.delegated_rule === rid && r.actor_id === null))
+    assert.ok(actors.rows.some((r) => r.delegated_rule === null && r.actor_id === r.owner_id))
+    // The clock can move backwards between the delegated decision and the owner's reconsideration.
+    await ctx.database.pool.query(
+      `UPDATE approval_decisions SET created_at=(
+        SELECT created_at - interval '1 second' FROM approval_decisions WHERE approval_id=$1 AND delegated_rule=$2
+      ) WHERE approval_id=$1 AND actor_id IS NOT NULL`,
+      [stopped.approvalId, rid],
+    )
     assert.deepEqual(
       (await detail(stopped)).decisions.map((d) => [d.by, d.decision, d.digest]),
       [

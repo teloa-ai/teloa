@@ -107,10 +107,11 @@ export async function describe(
     sourceName: assessed?.source_name ?? null,
     recordName: assessed?.record_name ?? null,
     versions: assessed ? { application: assessed.app, action: assessed.action } : null,
+    // A delegated decision precedes owner reconsideration. Revocation follows approval even if the clock moves back.
     decisions: (
       await c.query<ApprovalDelegationDetail['decisions'][number]>(
         `SELECT id,CASE WHEN delegated_rule IS NULL THEN 'owner' ELSE 'assistant' END AS by,decision,note,digest,created_at AS at
-       FROM approval_decisions WHERE approval_id=$1 ORDER BY created_at,id`,
+       FROM approval_decisions WHERE approval_id=$1 ORDER BY (delegated_rule IS NULL),(decision='revoked'),created_at,id`,
         [id],
       )
     ).rows,

@@ -77,6 +77,21 @@ test(
       assert.equal((await runtime.advance(item.executionId, run)).state, 'waiting')
       if (decision === 'revoked') await decide(item, 'approved')
       await decide(item, decision)
+      if (decision === 'revoked') {
+        // Preserve both clock readings, including a correction between approval and revocation.
+        await ctx.database.pool.query(
+          `UPDATE approval_decisions SET created_at=(
+            SELECT created_at - interval '1 second' FROM approval_decisions WHERE approval_id=$1 AND decision='approved'
+          ) WHERE approval_id=$1 AND decision='revoked'`,
+          [item.approvalId],
+        )
+        const { decisions } = await json('GET', '/api/approvals/' + item.approvalId + '/delegation')
+        assert.deepEqual(
+          decisions.map((d) => d.decision),
+          ['approved', 'revoked'],
+        )
+        assert.ok(Date.parse(decisions[0].at) > Date.parse(decisions[1].at))
+      }
       assert.equal((await runtime.advance(item.executionId, run)).state, 'finished')
       assert.equal((await json('GET', '/executions/' + item.executionId)).state, 'cancelled')
       assert.deepEqual(await counter(item.operationId), counts)
