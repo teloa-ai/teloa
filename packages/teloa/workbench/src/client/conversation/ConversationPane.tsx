@@ -358,7 +358,6 @@ export function ConversationPane({
     cancelled: t('conversationStatus.executionCancelled'),
     'needs-review': t('conversationStatus.executionNeedsReview'),
   }
-  const zh = locale.startsWith('zh')
   const requestError = chat.error || (unavailableEmployee ? 'employee_unavailable' : '')
   const requestNotice = requestError
     ? (problems[requestError] ?? t('conversationStatus.checkRequest'))
@@ -736,7 +735,6 @@ export function ConversationPane({
                   ) : (
                     <Composer
                       key={chat.id}
-                      locale={locale}
                       enabled={
                         !!chat.id &&
                         chat.fileDraft.ready &&
@@ -808,7 +806,7 @@ export function ConversationPane({
                             <>
                               {grants.length > 1 && (
                                 <select
-                                  aria-label={zh ? '交办目标' : 'Task target'}
+                                  aria-label={t('conversationStatus.taskTarget')}
                                   value={grant.id}
                                   onChange={(event) => setPreferredGrant(event.target.value)}
                                 >

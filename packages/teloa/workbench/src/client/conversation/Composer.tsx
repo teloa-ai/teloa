@@ -20,13 +20,11 @@ import clsx from 'clsx'
 import { ComposerSuggestionGhost } from './ComposerSuggestionGhost.tsx'
 import { useComposerCommands } from './commands/use-composer-commands.tsx'
 import { DraftEditor } from './DraftEditor.tsx'
-import { zh, en } from './input-locales.ts'
-import type { ProductLocale } from '../i18n/locale.ts'
+import { useI18n } from '../i18n/provider.tsx'
 import { shortcutLabels } from '../shortcuts/labels.ts'
 import css from './InputBar.module.css'
 
 interface Props {
-  locale: ProductLocale
   text: string
   enabled: boolean
   hero: boolean
@@ -75,7 +73,7 @@ export function Composer(props: Props) {
   const currentDraftEmpty = () =>
     !latest.current.text.trim() &&
     editor.getEditorState().read(() => !$getRoot().getTextContent().trim())
-  const words = props.locale.startsWith('zh') ? zh : en
+  const { locale, t } = useI18n()
   useLayoutEffect(() => {
     const unplain = registerPlainText(editor)
     const undo = registerHistory(editor, createEmptyHistoryState(), 300)
@@ -136,7 +134,9 @@ export function Composer(props: Props) {
       { discrete: true, tag: 'restore-draft' },
     )
   }, [editor, props.text])
-  const placeholder = words[props.hero ? 'placeholder.hero' : 'placeholder.default']
+  const placeholder = props.hero
+    ? t('conversationStatus.composerHero')
+    : t('conversationStatus.composerPlaceholder')
   const empty = !props.text.trim() && !props.hasFiles
   const stop = empty || !props.enabled ? props.stopAction : undefined
   return (
@@ -181,7 +181,7 @@ export function Composer(props: Props) {
               type="button"
               className={css.primary}
               aria-label={
-                stop ? shortcutLabels(props.locale)('stop-response') : words['input.send']
+                stop ? shortcutLabels(locale)('stop-response') : t('conversationStatus.sendMessage')
               }
               disabled={stop ? stop.requested || stop.busy : !props.enabled || empty}
               onMouseDown={(event) => event.preventDefault()}
@@ -202,7 +202,7 @@ export function Composer(props: Props) {
         </div>
       </div>
       {props.stopAction?.requested && (
-        <span role="status">{words['detail.receipt.interrupt']}</span>
+        <span role="status">{t('conversationStatus.interruptRequested')}</span>
       )}
       <ComposerSuggestionGhost
         text={suggestion?.text ?? null}

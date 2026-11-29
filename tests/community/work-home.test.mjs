@@ -24,18 +24,18 @@ test(
     const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const locales = [
-      ['zh-CN', '配置模型'],
-      ['zh-TW', '設定模型'],
-      ['en', 'Set up a model'],
-      ['ja', 'モデルを設定する'],
-      ['ko', '모델 설정'],
-      ['vi', 'Thiết lập mô hình'],
-      ['es', 'Configurar un modelo'],
-      ['fr', 'Configurer un modèle'],
-      ['de', 'Modell einrichten'],
-      ['pt', 'Configurar um modelo'],
+      ['zh-CN', '配置模型', '发送消息'],
+      ['zh-TW', '設定模型', '傳送訊息'],
+      ['en', 'Set up a model', 'Send message'],
+      ['ja', 'モデルを設定する', 'メッセージを送信'],
+      ['ko', '모델 설정', '메시지 보내기'],
+      ['vi', 'Thiết lập mô hình', 'Gửi tin nhắn'],
+      ['es', 'Configurar un modelo', 'Enviar mensaje'],
+      ['fr', 'Configurer un modèle', 'Envoyer le message'],
+      ['de', 'Modell einrichten', 'Nachricht senden'],
+      ['pt', 'Configurar um modelo', 'Enviar mensagem'],
     ]
-    for (const [locale, label] of locales) {
+    for (const [locale, label, sendLabel] of locales) {
       const context = await browser.newContext({ locale, viewport: { width: 390, height: 844 } })
       try {
         assert.ok(
@@ -50,6 +50,17 @@ test(
         const guide = page.locator('[data-teloa-home-briefing] ol').first()
         const setup = guide.getByRole('link', { name: label, exact: true })
         await setup.waitFor()
+        const composer = page.locator('[data-composer-card]')
+        await composer.waitFor()
+        assert.equal(
+          await composer.getByRole('button', { name: sendLabel, exact: true }).count(),
+          1,
+          locale,
+        )
+        const hint = await composer.locator('[data-composer-placeholder]').innerText()
+        assert.equal(await composer.getByRole('textbox').getAttribute('aria-label'), hint)
+        if (locale === 'zh-TW') assert.equal(hint, '描述你想建立的內容，/ 呼叫指令，@ 檔案或對話')
+        if (locale !== 'en') assert.doesNotMatch(hint, /^Describe what you want to build/)
         assert.equal(await setup.getAttribute('href'), '#settings?section=models')
         assert.equal(await guide.locator(':scope > li').count(), 3)
         const alternatives = guide.locator('..').locator(':scope > details')
