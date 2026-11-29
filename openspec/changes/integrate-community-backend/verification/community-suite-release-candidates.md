@@ -47,3 +47,7 @@
 macOS 和 Ubuntu 均在原有 90 秒时限内完成分页用例，分别用时 80.3 秒和 59.9 秒。第二页返回 503 时，工作栏显示重试。恢复后，界面上的 65 个任务号与平台回执完全一致。切到另一段对话只显示其唯一任务，切到空对话后工作栏收起。浏览期间没有再次交办。[分页与对话切换用例](../../../../tests/community/conversation-task-cards.test.mjs)
 
 任务预检拒绝后的单独复验也在两端完成，macOS 用时 70.3 秒，Ubuntu 用时 81.1 秒。原尝试没有下发；Node 恢复支持所选模型策略后，本人从工作栏重试，原任务只产生一次实际执行并收到报告。macOS 另行重跑凭据设置十种语言的用例时，首次打开简体中文页面等候「所属范围」超时；该项仍待核实。[原交办预检与恢复](../../../../tests/community/conversation-work-controls.test.mjs)
+
+### 凭据的使用位置与十种语言
+
+凭据设置的浏览器测试改用本机回环连接后，完整运行 `node --test tests/community/credential-connections.test.mjs`，macOS 2/2 通过（106.0 秒），Ubuntu 2/2 通过（103.9 秒）。十种语言均能打开「使用位置」。51 条连接能跨页读全，拒绝读取下一页时界面清除原列表，重新打开后从第一页核对。另一条用例覆盖撤销凭据前后实际引用的变化。[凭据与连接用例](../../../../tests/community/credential-connections.test.mjs)
