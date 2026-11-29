@@ -1,5 +1,13 @@
 # 从会话或执行下载诊断
 
+## 本轮执行中的临时队友
+
+2026-11-28，用已协商队友清单能力的配对 Node 发出一条清单更新和本轮结束事件。断开 Node 后从原执行导出，旧版把已确认的清单事件记为 `unknown`，给完整的记录加上了 `unknownRecord`。修复后记录按原顺序列出 `executionTeam`。副本只含事件类型、编号与序号，队友名、任务标题及描述中的测试文字均未出现。另从 Firefox 的原对话菜单下载并读取了含这类事件的副本。真正未知的历史事件、超量和断线中的执行仍按原规则说明。
+
+协议和工作台构建通过。串行运行 `node --test --test-concurrency=1 tests/community/diagnostic-copy.test.mjs tests/community/execution-team-protocol.test.mjs`，macOS 4/4 通过（65 秒），Ubuntu 4/4 通过（39 秒），均无取消或跳过。[导出与下载](../../../../tests/community/diagnostic-copy.test.mjs) · [队友清单的协议验收](../../../../tests/community/execution-team-protocol.test.mjs)
+
+## 原会话菜单
+
 在原版 `61192a3b` 的会话页打开更多菜单，核对新工作台中的同一入口。「新建工作会话」「工作成果」「下载诊断副本」沿用原顺序。原版截图用空白私人会话，新版截图用已收到消息、Node 已离线的会话。两组各用 Firefox 打开实际工作台。[原版桌面](skeleton-screens/original-diagnostic-menu.png) · [新版桌面](skeleton-screens/current-diagnostic-menu.png) · [原版窄屏](skeleton-screens/original-diagnostic-menu-mobile.png) · [新版窄屏](skeleton-screens/current-diagnostic-menu-mobile.png)
 
 ## 文件里能核对什么

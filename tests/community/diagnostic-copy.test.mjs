@@ -5,6 +5,10 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { diagnosticRow } from '../../packages/teloa/protocol/lib/index.js'
+import {
+  chatCapability,
+  executionTeamCapability,
+} from '../../packages/teloa/protocol/lib/node/index.js'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { protocolFixture } from './protocol-fixture.mjs'
@@ -17,11 +21,31 @@ const decode = (body) =>
     .split('\n')
     .map((l) => diagnosticRow.parse(JSON.parse(l)))
 const content = 'SYNTHETIC_PRIVATE_CONTENT_NOT_FOR_DIAGNOSTICS'
+const checklist = {
+  kind: 'executionTeam',
+  view: {
+    members: [{ id: 'lead', name: content, status: 'running' }],
+    tasks: [
+      {
+        id: 'task-1',
+        subject: content,
+        description: content,
+        status: 'pending',
+        ready: true,
+        blockedBy: [],
+        writeScopes: [],
+        writeScopeWarnings: [],
+      },
+    ],
+  },
+}
 async function setup(t) {
   const f = await protocolFixture(t)
   const conversation = (await f.json('POST', '/conversations/assistant')).id,
     path = '/conversations/' + conversation
-  const peer = await openPeer(f.endpoint, f.pairing, f.journal.key)
+  const peer = await openPeer(f.endpoint, f.pairing, f.journal.key, {
+    capabilities: [chatCapability, executionTeamCapability],
+  })
   let stopped = false
   const stop = async () => {
     if (!stopped) {
@@ -69,7 +93,8 @@ test(
     assert.equal(rows.at(-1).events, 0)
     assert.deepEqual(new Set(rows.at(-1).reasons), new Set(['eventGap', 'inFlight']))
     await f.send(first, 2)
-    await f.send(f.emit({ kind: 'failed', reason: content }), 3)
+    await f.send(f.emit(checklist), 3)
+    await f.send(f.emit({ kind: 'failed', reason: content }), 4)
     await f.stop()
     await until(
       () => Promise.resolve(f.ctx.nodes.online(f.pairing.binding.nodeId)),
@@ -82,7 +107,7 @@ test(
     assert.equal(rows[1].issue, 'executionFailed')
     assert.deepEqual(
       rows.filter((v) => v.kind === 'event').map((v) => v.type),
-      ['started', 'progress', 'failed'],
+      ['started', 'progress', 'executionTeam', 'failed'],
     )
     assert.equal(rows.at(-1).complete, true)
     assert.equal(
@@ -112,7 +137,7 @@ test(
     await f.ctx.database.pool.query(
       `INSERT INTO execution_events(execution_id,seq,id,payload)
       SELECT $1,seq,gen_random_uuid(),jsonb_build_object('data',jsonb_build_object('kind',$2::text,'text',$2::text))
-      FROM generate_series(4,1250) seq`,
+      FROM generate_series(5,1250) seq`,
       [f.executionId, content],
     )
     await f.ctx.database.pool.query('UPDATE executions SET through_seq=1250 WHERE id=$1', [
@@ -133,6 +158,7 @@ test(
   async (t) => {
     const f = await setup(t)
     await f.send(f.emit({ kind: 'started' }), 1)
+    await f.send(f.emit(checklist), 2)
     await f.stop()
     const body = (await f.copy()).body
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })

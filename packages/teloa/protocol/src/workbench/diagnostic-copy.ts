@@ -21,6 +21,7 @@ export const diagnosticEventType = z.enum([
   'toolActivity',
   'started',
   'modelAttempt',
+  'executionTeam',
   'engineSession',
   'workAnswer',
   'progress',
