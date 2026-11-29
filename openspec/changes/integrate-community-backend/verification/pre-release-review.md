@@ -38,6 +38,8 @@
 
 SDK 单独检查公开声明。在临时副本中将导出类型指向一个不存在的名字，检查报告 TS2304，恢复原声明后通过。保留原包的独立检出另跑 `pnpm typecheck:legacy`，原服务端、客户端检查都通过。CI 分别执行这两个入口。[根脚本](../../../../package.json) · [SDK 声明范围](../../../../packages/teloa/sdk/tsconfig.json)
 
+根目录 Dockerfile 的启动脚本使用原 CLI 和原工作台。默认构建切换后，将该 Dockerfile 的编译命令改为 `pnpm build:legacy`。用 Git 中的源码重新构建整个镜像，输入中没有本机的编译产物。断网、根文件系统只读时，容器内 UID 1000 可读取原 CLI、适配包和工作台的 `lib/client.js`；运行 `node scripts/启动DSH.mjs --version` 得到 `0.2.1-rc.2`。新版三种部署继续使用[社区版入口](../../../../docs/deployment/local-startup.md)。
+
 ### 仓库默认发行包
 
 2026-11-29，分别从仓库根目录运行 `pnpm release:pack --output` 和 `pnpm community:pack --output`，指定两个新文件。两份归档逐字节相同，清单均指向签署提交 `f99f6f4f`。向新入口传旧版的位置参数会在创建输出前报错。原 CLI 的版本及输出目录仍由 `release:pack:legacy` 接收。源码包与旧打包器回归 19/19 通过。[维护者打包命令](../../../../docs/deployment/release-versions.md)

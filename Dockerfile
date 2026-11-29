@@ -8,7 +8,7 @@ COPY config ./config
 COPY packages ./packages
 COPY scripts ./scripts
 COPY examples/industry ./examples/industry
-RUN pnpm install --frozen-lockfile && pnpm build && pnpm check:dsh
+RUN pnpm install --frozen-lockfile && pnpm build:legacy && pnpm check:dsh
 ENV TELOA_DEPLOYMENT=compose \
     TELOA_DSH_HOME=/data/dsh \
     TELOA_RUNTIME_ROOT=/data/teloa \
