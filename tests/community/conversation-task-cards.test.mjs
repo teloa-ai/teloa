@@ -5,6 +5,8 @@ import { test } from 'node:test'
 import { firefox } from 'playwright'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { clickAcrossTaskLayouts } from './pointer-fixture.mjs'
 
@@ -111,7 +113,7 @@ test(
   'the assistant work dock reads all confirmed tasks, retries a missing page and follows the selected conversation',
   { timeout: 90000 },
   async (t) => {
-    const f = await employeeDialogueFixture(t)
+    const f = await protocolFixture(t)
     const first = (await f.json('POST', '/conversations')).id
     const other = (await f.json('POST', '/conversations')).id
     const empty = (await f.json('POST', '/conversations')).id
@@ -130,7 +132,14 @@ test(
         parameters: { summary: title },
       })
     const expected = new Set()
-    for (let i = 1; i <= 65; i++) expected.add((await add(first, '清点样品 ' + i)).taskId)
+    const titles = Array.from({ length: 65 }, (_, i) => '清点样品 ' + (i + 1))
+    for (let start = 0; start < titles.length; start += 8) {
+      const receipts = await Promise.all(
+        titles.slice(start, start + 8).map((title) => add(first, title)),
+      )
+      for (const receipt of receipts) expected.add(receipt.taskId)
+    }
+    assert.equal(expected.size, titles.length)
     const separate = await add(other, '单独清点另一份样品')
     const all = '/conversations/' + first + '/task-cards?scope=conversation'
     assert.equal((await f.api('GET', all, undefined, '')).status, 401)
@@ -140,7 +149,7 @@ test(
 
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const context = await browser.newContext({
       locale: 'zh-CN',
