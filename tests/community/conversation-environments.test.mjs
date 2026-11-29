@@ -4,11 +4,62 @@ import { constants } from 'node:fs'
 import { access, rename, writeFile } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { Readable } from 'node:stream'
 import { test } from 'node:test'
+import { publicIdentity } from '../../packages/teloa/protocol/lib/node/index.js'
+import { protocolFixture } from './protocol-fixture.mjs'
 import { until } from './compose-project.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { sourceReport } from './handoff-fixture.mjs'
+
+test('pairing and revoking an offline Node each leave one durable update for open workbenches', async (t) => {
+  const { ctx, api, json, journal } = await protocolFixture(t, { pairAssistant: false })
+  const { workspace } = await json('GET', '/api/session')
+  const changes = async () =>
+    (
+      await ctx.database.pool.query(
+        "SELECT change FROM workbench_changes WHERE workspace_id=$1 AND change->>'kind'='nodeAvailabilityChanged' ORDER BY revision",
+        [workspace.id],
+      )
+    ).rows.map((row) => row.change)
+  const before = await changes()
+  const { subscriptionId, cursor } = await json('POST', '/workbench/subscriptions', {
+    conversations: [],
+  })
+  const notice = { kind: 'nodeAvailabilityChanged' }
+  const key = { nodeKey: publicIdentity(journal.key) }
+  const pair = await json('POST', '/api/nodes', key)
+  const path = '/api/nodes/' + pair.binding.nodeId
+  assert.equal(ctx.nodes.online(pair.binding.nodeId), false)
+  assert.deepEqual(await json('POST', '/api/nodes', key), pair)
+  assert.deepEqual(await changes(), [...before, notice])
+  const revoke = () => json('DELETE', path)
+  assert.deepEqual(await Promise.all([revoke(), revoke()]), [{ revoked: true }, { revoked: true }])
+  assert.equal((await api('DELETE', '/api/nodes/' + randomUUID())).status, 404)
+  assert.deepEqual(await changes(), [...before, notice, notice])
+  const response = await api(
+    'GET',
+    '/workbench/events?' + new URLSearchParams({ subscription: subscriptionId, cursor }),
+  )
+  assert.equal(response.status, 200)
+  const replay = Readable.fromWeb(response.body, { signal: AbortSignal.timeout(10000) })
+  const lines = createInterface({ input: replay })
+  const received = []
+  try {
+    for await (const line of lines) {
+      if (!line.startsWith('data: ')) continue
+      const entry = JSON.parse(line.slice(6))
+      if (entry.type === 'change') received.push(entry.change)
+      if (received.length === 2) break
+    }
+  } finally {
+    lines.close()
+    replay.destroy()
+  }
+  assert.deepEqual(received, [notice, notice])
+})
 
 test(
   'assistant selections bind accepted runs to the actual Node and directory, survive retries and never retarget when unavailable',

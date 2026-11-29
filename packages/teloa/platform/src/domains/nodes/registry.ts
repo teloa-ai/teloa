@@ -6,6 +6,7 @@ import { HttpError } from '../http/index.ts'
 import type { PoolClient } from 'pg'
 import { requireFormalTeam, defaultTeamEnvironment } from '../teams/index.ts'
 import { defaultAssistantEnvironment } from '../environments/index.ts'
+import { appendWorkbenchChange } from '../events/index.ts'
 import { lockPublicIdentity } from './skill-host-registration.ts'
 
 interface Scope {
@@ -126,6 +127,8 @@ export class NodeRegistry {
         team,
       ])
     }
+    if (inserted.rowCount)
+      await appendWorkbenchChange(client, scope.workspace.id, { kind: 'nodeAvailabilityChanged' })
     return this.pairing(row)
   }
   private async deploymentTeam(client: PoolClient, teamId: string) {
@@ -277,10 +280,15 @@ export class NodeRegistry {
     return rows.rows
   }
   async revoke(scope: Scope, nodeId: string) {
-    const result = await this.db.pool.query(
-      'UPDATE node_bindings SET revoked_at=COALESCE(revoked_at,now()) WHERE node_id::text=$1 AND owner_id=$2 AND workspace_id=$3',
-      [nodeId, scope.userId, scope.workspace.id],
-    )
-    if (!result.rowCount) throw new HttpError(404, 'node_not_found')
+    await this.db.transaction(async (client) => {
+      const { rows } = await client.query<{ revoked: boolean }>(
+        'SELECT revoked_at IS NOT NULL AS revoked FROM node_bindings WHERE node_id::text=$1 AND owner_id=$2 AND workspace_id=$3 FOR UPDATE',
+        [nodeId, scope.userId, scope.workspace.id],
+      )
+      if (!rows[0]) throw new HttpError(404, 'node_not_found')
+      if (rows[0].revoked) return
+      await client.query('UPDATE node_bindings SET revoked_at=now() WHERE node_id=$1', [nodeId])
+      await appendWorkbenchChange(client, scope.workspace.id, { kind: 'nodeAvailabilityChanged' })
+    })
   }
 }

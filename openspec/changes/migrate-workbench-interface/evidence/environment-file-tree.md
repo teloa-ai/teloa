@@ -18,6 +18,14 @@ Firefox 在有 40 个编号文件的目录展开第二页并暂停自动刷新�
 
 ## 原界面对照
 
+### 离线设备的配对和解除配对
+
+2026-11-28，登记一台尚未连过平台的 Node，并从另一请求解除配对。原平台能读回最新登记，但工作台的持久事件流中没有这两次变更。现在每次实际变更都会在同一数据库事务内登记工作台通知。重试配对、同时两次解除配对，仍各只有一次通知。保留原游标的工作台通过共享 SSE 依序收到了这两次更新。
+
+macOS 和 Ubuntu 均完成平台构建。运行 `conversation-environments`、`node-recovery`、`working-pdf-preview` 三份用例，分别 8/8 通过（90 秒、66 秒），无取消或跳过。另在两端从变更前的订阅游标复验，均为 1/1。该结果涵盖离线登记的持久通知，以及在线工作文件撤销配对后的收起。[登记与回放](../../../../tests/community/conversation-environments.test.mjs) · [PDF 工作文件](../../../../tests/community/working-pdf-preview.test.mjs)
+
+### 文件树取样
+
 在固定版 `dsh-v0.2.1-rc.2` 的 `ui-sidebar-files/FilesBody.tsx` 中取原目录行和展开列表，用相同文件名、顺序和视口渲染。对照图只截已展开的项目目录，操作机器的绝对路径在取景区域以外。桌面取景 428 × 89，窄屏 379 × 89。完整工作台的环境选择、下载和撤销配对另用实际 Node 验证。[固定 DSH 界面来源](../../../../docs/architecture/entrypoints/workbench-migration/dsh-sources.md)
 
 | 视口            | 固定版原文件树                                                   | 工作台中的文件树                                                  |
