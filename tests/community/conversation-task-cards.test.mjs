@@ -29,11 +29,18 @@ test('a conversation without an event stream reconciles a decision made on anoth
     title: '核对样品',
     parameters: { count: 1 },
   })
-  const browser = await firefox.launch()
+  const browser = await launchLoopbackFirefox()
   t.after(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN' })
   await page.addInitScript(() => {
     globalThis.EventSource = undefined
+    globalThis.attentionReads = 0
+    const fetch = globalThis.fetch
+    globalThis.fetch = (...args) => {
+      if (new URL(args[0], globalThis.location.href).pathname === '/workbench/attention/count')
+        globalThis.attentionReads++
+      return fetch(...args)
+    }
   })
   const fullInboxReads = []
   const decisions = []
@@ -107,6 +114,41 @@ test('a conversation without an event stream reconciles a decision made on anoth
   }
   assert.deepEqual(decisions, [])
   assert.deepEqual(fullInboxReads, [])
+  const countPath = '/workbench/attention/count'
+  const initialCount = await f.json('GET', countPath)
+  const slowCount = f.holdSuccessfulResponses('GET', countPath)
+  try {
+    await page.evaluate(() => globalThis.document.dispatchEvent(new Event('visibilitychange')))
+    await t.waitFor(() => assert.equal(slowCount.count(), 1), { timeout: 12000 })
+    const extraReads = await page.evaluate(() => {
+      const before = globalThis.attentionReads
+      for (let i = 0; i < 3; i++) globalThis.document.dispatchEvent(new Event('visibilitychange'))
+      return globalThis.attentionReads - before
+    })
+    assert.equal(extraReads, 0, 'only one count request can occupy a connection')
+    await f.json('POST', root + '/work', {
+      requestId: randomUUID(),
+      grantId: grant.id,
+      title: '另一项待核对工作',
+      parameters: { count: 2 },
+    })
+    const { pending } = await f.json('GET', '/workbench/attention')
+    assert.equal(pending, initialCount.pending + 1)
+    const updated = page.waitForResponse(
+      async (response) =>
+        response.url() === f.base + countPath &&
+        response.ok() &&
+        (await response.json()).pending === pending,
+    )
+    slowCount.release()
+    await updated
+    await page
+      .locator('[data-workbench-navigation]')
+      .getByText(String(pending), { exact: true })
+      .waitFor()
+  } finally {
+    slowCount.release()
+  }
 })
 
 test(

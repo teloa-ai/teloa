@@ -10,38 +10,66 @@ export function useAttentionCount(
   const [last, setLast] = useState<{ session: string; count: number }>()
   useEffect(() => {
     if (!owner) return
-    let current = 0,
-      active = true
+    const controller = new AbortController()
+    let current = 0
+    let reading = false
+    let queued = false
     const show = (count: number) => {
-      if (active) setLast({ session: owner.sessionId, count })
+      if (!controller.signal.aborted) setLast({ session: owner.sessionId, count })
     }
     const refresh = () => {
-      const revision = ++current
-      void teamRequest<{ pending: number }>('/workbench/attention/count')
+      if (controller.signal.aborted) return
+      if (reading) {
+        queued = true
+        return
+      }
+      reading = true
+      const revision = current
+      void teamRequest<{ pending: number }>(
+        '/workbench/attention/count',
+        'GET',
+        undefined,
+        controller.signal,
+      )
         .then((value) => {
           if (current === revision) show(value.pending)
         })
         .catch((error) => {
-          if (active && error instanceof TeamRequestError && error.status === 401)
+          if (
+            !controller.signal.aborted &&
+            error instanceof TeamRequestError &&
+            error.status === 401
+          )
             refreshSession?.(owner.sessionId)
+        })
+        .finally(() => {
+          reading = false
+          if (queued) {
+            queued = false
+            refresh()
+          }
         })
     }
     const feed = observeWorkbench(owner, {
       snapshot: (value) => {
         current++
+        queued = false
         show(value.attention.pending)
       },
       notice: (n) => {
         if (
           n.type === 'change' &&
           (n.change.kind === 'attentionChanged' || n.change.kind === 'workChanged')
-        )
+        ) {
+          current++
           refresh()
+        }
       },
       refresh,
       clear: (reason) => {
         current++
-        if (active) {
+        queued = false
+        if (!controller.signal.aborted) {
           setLast(undefined)
           refreshSession?.(reason === 'signed-out' ? owner.sessionId : undefined)
         }
@@ -49,7 +77,7 @@ export function useAttentionCount(
     })
     refresh()
     return () => {
-      active = false
+      controller.abort()
       feed.close()
     }
   }, [owner, refreshSession])
