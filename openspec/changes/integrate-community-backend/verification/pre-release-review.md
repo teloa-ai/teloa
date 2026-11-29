@@ -26,6 +26,12 @@
 
 随后执行 `pnpm check:workbench-sources --dsh <固定版 DSH 检出目录> --samples openspec/changes/migrate-workbench-interface/evidence/page-acceptance --require-current-screens`。核对工具从 Git 读取 `61192a3b` 的原工作台、从固定版 DSH 读取 74 个前端包。53 行都有桌面和窄屏的迁前、迁后样本。66 处原注册中，36 处已接入、18 处部分接入、11 处仅迁源码、1 处为宿主内部。再执行 `node --test scripts/tests/workbench-source-graph.test.mjs scripts/tests/workbench-host-registrations.test.mjs`，3/3 通过。R09.3 仍需处理上表所列的根命令、CI 和文档链接。[原注册逐项去向](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)
 
+### 仓库与发行包的默认 Compose 入口
+
+2026-11-29，改动前在仓库根运行 `docker compose config --services` 得到旧版的 app、db、init 和 executor。签署提交 `6de1e215` 移除了这套默认配置。现在仓库和发行包的根入口都引用同一份社区版 Compose 文件。原记忆验收保留了测试使用的容器入口和环境变量，逐项比对与原脚本解析的值相同。[本机启动](../../../../docs/deployment/local-startup.md) · [根入口](../../../../compose.yaml)
+
+源码包 SHA-256 为 `d851ffff171ba59afbe213ef375928ed5b7d38bbdb589da3febc4693810b570d`。在 macOS Compose 5.6.1 上分别从仓库和解压目录解析默认配置，再分别覆盖项目名、端口和镜像名，四次均与显式指定部署文件的有效配置一致。Ubuntu Compose 2.40.3 从同包离线安装并构建，直接从根目录启动独立项目。Firefox 完成电脑配对、手动选用、读取文件、终端核对及解除配对，1/1 通过。运行镜像复用 `acc33be0` 的已验收构建；两包逐文件比较，仅根 Compose、安装说明和发行清单有差异。macOS 本轮只核对配置解析。[安装验收](../../../../tests/community/personal-node-compose.test.mjs) · [包内容检查](../../../../scripts/tests/community-source-package.test.mjs)
+
 ### 仓库默认构建切到社区版
 
 2026-11-29，仓库根命令 `pnpm build` 使用正式安装使用的 `build:community-native`。在完整检出中实跑，pnpm 从 28 个工作区项目中选择 9 个，构建日志的包路径全部位于 `packages/teloa/`。另建独立检出，只保留九个新包，以冻结锁离线安装后执行同一个根命令，九包均构建成功。[本地构建入口](../../../../docs/deployment/local-startup.md#用-pnpm-启动)
