@@ -71,6 +71,8 @@ const commands = [
 ]
 const git = (cwd, ...args) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }).trimEnd()
+// Keep Git's standard archive modes even when the packager has a private tar.umask.
+const gitArchive = (cwd, ...args) => git(cwd, '-c', 'tar.umask=0002', 'archive', ...args)
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'))
 const save = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
 const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
@@ -91,7 +93,7 @@ export function packCommunity(repository, output) {
       if (!/^100(644|755) blob /.test(entry)) throw Error('Unsupported release entry: ' + entry)
     }
     const source = join(work, 'source.tar')
-    git(repository, 'archive', '--format=tar', '--output=' + source, commit, '--', ...paths)
+    gitArchive(repository, '--format=tar', '--output=' + source, commit, '--', ...paths)
     execFileSync('tar', ['-xf', source, '-C', stage])
     renameSync(join(stage, 'docs/deployment/community-install.md'), join(stage, 'INSTALL.md'))
     const file = (name) => join(stage, name)
@@ -151,9 +153,8 @@ export function packCommunity(repository, output) {
     mkdirSync(dirname(destination), { recursive: true })
     publishing = mkdtempSync(join(dirname(destination), '.teloa-pack-'))
     const archive = join(publishing, 'release.tar.gz')
-    git(
+    gitArchive(
       stage,
-      'archive',
       '--format=tar.gz',
       '--prefix=' + prefix + '/',
       '--mtime=' + date,

@@ -217,3 +217,9 @@ Firefox 按模板推荐的技能找到一名员工，按负责范围找到第二
 2026-11-29，从签署提交 `acc33be0330b2d1f7070b5ad5f8425f3c72f6e8d` 打出的源码包 SHA-256 为 `a6da62df9fca1322f4a15da2c9da20e97e77b4f0ad22cc7e5da5fbaa7cf21e11`。独立 Ubuntu arm64 核对摘要，在空目录执行 `pnpm install --offline --frozen-lockfile` 和 `pnpm build`，九个包均构建成功。从发行包启动平台，用 Firefox 和 PostgreSQL 串行复验团队目录与名册，9/9 通过（140.8 秒）。[排序、语言和分页验收](../../migrate-workbench-interface/evidence/team-directory.md#按姓名或岗位翻页)
 
 另从上个源码包 `047e2fa8` 启动旧版平台并创建一支合成团队，使用本包的平台迁移入口将同一业务库从 135 升到 136，再运行一次迁移。两次检查中，团队、员工编号和姓名均与升级前一致，12 个 ICU 排序规则各登记一次。macOS 的发行包、构建输出、文档引用、组件比对和测试发现共 9/9 通过。以 `0a13f393` 为基线运行分支质量检查，覆盖 3,172 个变更文件并通过。
+
+### 打包机的 Git 权限设置
+
+2026-11-29，在 macOS 对提交 `39073eca` 分别用 Git 默认配置和 `tar.umask=0077` 打包。修复前两份归档的 SHA-256 不同，后者把 Compose 挂载的 PostgreSQL 初始化脚本从 `0775` 改成了 `0700`。现在从源码提交取文件和生成最终归档时都显式使用 Git 默认的归档权限掩码 `0002`。
+
+在系统 `umask 077` 下运行 `node --test scripts/tests/community-source-package.test.mjs`，2/2 通过。测试用默认设置与单独进程中的私有 Git 设置打包，逐项核对来源提交、整包 SHA-256 和归档中初始化脚本的权限。此次验证覆盖源码包，镜像构建和安装使用各自的验收记录。

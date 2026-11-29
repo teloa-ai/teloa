@@ -32,7 +32,26 @@ test('a package preserves the selected Git tree, operator entry points and exact
   writeFileSync(join(checkout, 'team-packages/local-only.txt'), 'untracked rehearsal')
   writeFileSync(join(checkout, 'package.json'), 'uncommitted edit')
   const first = packCommunity(checkout, join(area, 'first.tar.gz'))
-  const second = packCommunity(checkout, join(area, 'second.tar.gz'))
+  const second = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [
+        join(repository, 'scripts/release/community-package.mjs'),
+        '--output',
+        join(area, 'second.tar.gz'),
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GIT_CONFIG_COUNT: '1',
+          GIT_CONFIG_KEY_0: 'tar.umask',
+          GIT_CONFIG_VALUE_0: '0077',
+        },
+      },
+    ),
+  )
+  assert.equal(first.sourceCommit, second.sourceCommit)
   assert.equal(first.sha256, second.sha256)
   assert.throws(() => packCommunity(checkout, first.archive), { code: 'EEXIST' })
   assert.equal(createHash('sha256').update(readFileSync(first.archive)).digest('hex'), first.sha256)
@@ -43,6 +62,11 @@ test('a package preserves the selected Git tree, operator entry points and exact
   execFileSync(process.execPath, ['scripts/architecture/workbench.vite.mjs'], { cwd: extracted })
   const file = (path) => readFileSync(join(extracted, path))
   const manifest = JSON.parse(file('release-manifest.json'))
+  const startupScript = `teloa-community-${manifest.version}/deploy/community/initialize-postgres.sh`
+  assert.match(
+    execFileSync('tar', ['-tvzf', second.archive, startupScript], { encoding: 'utf8' }),
+    /^-rwxrwxr-x/u,
+  )
   assert.equal(
     manifest.sourceCommit,
     execFileSync('git', ['-C', checkout, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
