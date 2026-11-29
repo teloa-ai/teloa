@@ -199,3 +199,9 @@ Ubuntu 在项目资料修复后重新编译工作台，最终用例 1/1 通过�
 
 - 在 macOS 使用已准备的固定模型运行[真实本地识别](../../../../tests/community/web-voice.test.mjs)，合成录音转写包含预期的两个单词，1/1 通过。
 - 在 Android 15 验收模拟器的 Chrome 使用[网页录音用例](../../../../tests/community/web-voice-browser.test.mjs)，经真实工作台将合成音频交给同一套本地识别。确认回到发起录音的草稿、保留期间输入的文字、取消录音后清理，1/1 通过。一次性数据库运行在独立 Ubuntu Docker 中，macOS 通过本地 Unix 套接字连接。首次连接准备因发布端口已经由验收机转发而中止，复用已有端口后完成了浏览器操作。
+
+## 候选 62f73dc1 的两项工作台复验
+
+Ubuntu 整轮第 108 项等待分组的下一页，第 121 项等待员工资料权限复查。第 108 项在 Firefox 内将跨设备改名放在按下和松开之间，复现了点击丢失。第 121 项用两次重叠读取复现了资料名重新出现，第二次读取已获准返回。两项的条件、改动和原操作分别见[对话目录](../../migrate-workbench-interface/evidence/dialogue-folders.md#在按下加载更多期间收到刷新)与[员工资料](../../migrate-workbench-interface/evidence/employee-profile-activity.md)。
+
+修复后，macOS 与 Ubuntu 分别构建工作台并运行 `node --test --test-concurrency=1 tests/community/dialogue-folders.test.mjs tests/community/employee-activity.test.mjs`。macOS 5/5 通过（40.0 秒），Ubuntu 在 `cab2eb9c` 的独立源码目录完成社区组件构建，5/5 通过（38.4 秒）。两端均无跳过或取消。Ubuntu 依赖沿用同一锁文件的已安装副本。
