@@ -1,6 +1,8 @@
 # 查看一次安装的版本组合
 
-维护者在要交付的提交运行 `pnpm community:pack`，也可以用 `--output /path/to/teloa.tar.gz` 指定新文件。命令输出源码包的 SHA-256 和完整提交号。解压根目录的 `INSTALL.md` 给出两种启动方式，`release-manifest.json` 记录构建输入。运行中的镜像、数据库结构和工作台摘要通过下面的命令读取。[源码包安装说明](community-install.md)
+维护者在要交付的提交运行 `pnpm release:pack`（也可用 `pnpm community:pack`），也可以用 `--output /path/to/teloa.tar.gz` 指定新文件。命令输出源码包的 SHA-256 和完整提交号。解压根目录的 `INSTALL.md` 给出两种启动方式，`release-manifest.json` 记录构建输入。运行中的镜像、数据库结构和工作台摘要通过下面的命令读取。[源码包安装说明](community-install.md)
+
+版本取自该提交中的社区版平台包。迁移期间，需复核旧 CLI 发行包时使用 `pnpm release:pack:legacy <version> <outDir>`。
 
 维护者可以在安装运行时导出一份 JSON 清单。它列出实际安装的组件和数据结构，适合在升级前保存，或在恢复后与原清单核对。[A7 版本组合](../architecture/foundation/a7-version-combinations.md)
 

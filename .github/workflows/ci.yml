@@ -194,7 +194,7 @@ jobs:
           pnpm build
           docker compose -f deploy/community/compose.yaml pull initialize database temporal-schema temporal
           pnpm community:check-tool-isolation
-          pnpm community:pack --output "$RUNNER_TEMP/community-source.tar.gz"
+          pnpm release:pack --output "$RUNNER_TEMP/community-source.tar.gz"
           mkdir "$RUNNER_TEMP/community-source"
           tar -xzf "$RUNNER_TEMP/community-source.tar.gz" -C "$RUNNER_TEMP/community-source" --strip-components=1
           (

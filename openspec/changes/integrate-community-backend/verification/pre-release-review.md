@@ -38,9 +38,13 @@
 
 SDK 单独检查公开声明。在临时副本中将导出类型指向一个不存在的名字，检查报告 TS2304，恢复原声明后通过。保留原包的独立检出另跑 `pnpm typecheck:legacy`，原服务端、客户端检查都通过。CI 分别执行这两个入口。[根脚本](../../../../package.json) · [SDK 声明范围](../../../../packages/teloa/sdk/tsconfig.json)
 
+### 仓库默认发行包
+
+2026-11-29，分别从仓库根目录运行 `pnpm release:pack --output` 和 `pnpm community:pack --output`，指定两个新文件。两份归档逐字节相同，清单均指向签署提交 `f99f6f4f`。向新入口传旧版的位置参数会在创建输出前报错。原 CLI 的版本及输出目录仍由 `release:pack:legacy` 接收。源码包与旧打包器回归 19/19 通过。[维护者打包命令](../../../../docs/deployment/release-versions.md)
+
 ### CI 如何在没有旧包时验收
 
-社区版作业各自检出源码，将 `packages/` 限定为 `teloa/` 后安装依赖。四个常规分片、发行验收和扩展宿主的分工见[社区回归与正式安装](community-suite.md)。原工作台保留四个单独的测试分片。[CI 工作流](../../../../.github/workflows/ci.yml)
+社区版作业各自检出源码，将 `packages/` 限定为 `teloa/` 后安装依赖。四个常规分片与独立发行作业的分工见[社区回归与正式安装](community-suite.md)。原工作台保留四个单独的测试分片。[CI 工作流](../../../../.github/workflows/ci.yml)
 
 2026-11-28，单独克隆候选 `999d85ad`，仅检出九个新包，以冻结锁离线安装并构建。取固定 DSH 源码核对 74 个上游包，53 行均有桌面与窄屏的原图和迁后图。66 处原注册中，42 处已接入、14 处部分接入、8 处仅迁源码，另有宿主内部及其他版本各 1 处。逐页状态见[原注册清册](../../../../docs/architecture/entrypoints/workbench-migration/host-registrations/index.md)。
 
