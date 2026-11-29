@@ -1,5 +1,7 @@
 # R07 本人批准的远程 MCP 动作与原目标回执
 
+2026-11-28，macOS 全量回归在任务页等待已批准执行的「已排队」状态超时，单独复跑时停在下一笔申请的批准入口。用例改用浏览器直连本机测试服务，分别核对任务页收到的执行编号和「需要你」收到的审批编号，再操作原页面。工作台仍须显示排队原因，由本人批准正确参数，并从原目标取得执行回执。运行 `node --test tests/community/remote-mcp-actions.test.mjs`，macOS 通过 1/1（91 秒），Ubuntu 通过 1/1（80 秒），两端均无跳过或取消。[浏览器、配对 Node 和合成 MCP 服务](../../../../tests/community/remote-mcp-actions.test.mjs)
+
 2026-11-23，在独立 PostgreSQL、Temporal Worker、配对的团队 Node 和本机合成备注服务上核对。员工通过可编程的模型回合提出申请。发现账号只可核对清单，经办账号可使用已授权的备注工具。目标服务独立记录每次调用和最终保存的备注。[回归用例](../../../../tests/community/remote-mcp-actions.test.mjs) · [合成服务](../../../../tests/community/background/mcp-action-target.mjs) · [团队包接入约定](../../../../docs/teams/mcp-business-actions.md)
 
 | 场景                                                            | 目标服务或平台的实际结果                                                                                                                                                                               |

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { NodeJournal, TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
 import {
@@ -246,7 +246,7 @@ test(
       'team_mcp_action_node_required',
     )
     assert.deepEqual(target.calls(upgrade.operationId), [])
-    browser = await firefox.launch()
+    browser = await launchLoopbackFirefox()
     const context = await browser.newContext({
       locale: 'zh-CN',
       viewport: { width: 390, height: 844 },
@@ -260,11 +260,17 @@ test(
       ).status(),
       200,
     )
-    await openWorkbenchPage(
-      page,
-      f.base + '/#tasks?' + new URLSearchParams({ team: team.id, item: upgrade.taskId }),
-      'signed-in',
-    )
+    const [queuedHistory] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.ok() && r.url() === f.base + '/api/work/tasks/' + upgrade.taskId + '/executions',
+      ),
+      openWorkbenchPage(
+        page,
+        f.base + '/#tasks?' + new URLSearchParams({ team: team.id, item: upgrade.taskId }),
+        'signed-in',
+      ),
+    ])
+    assert.ok((await queuedHistory.json()).items.some((entry) => entry.id === upgrade.executionId))
     const queued = page.locator('[data-execution-id="' + upgrade.executionId + '"]')
     await queued.getByText('已排队', { exact: true }).waitFor()
     await queued.click()
@@ -301,7 +307,11 @@ test(
     )
     assert.equal(done.source.requestedBy.kind, 'employee')
     assert.deepEqual(target.calls(done.operationId), [])
-    await page.goto(f.base + '/#attention')
+    const [attention] = await Promise.all([
+      page.waitForResponse((r) => r.ok() && r.url() === f.base + '/workbench/attention'),
+      page.goto(f.base + '/#attention'),
+    ])
+    assert.ok((await attention.json()).items.some((entry) => entry.id === done.approvalId))
     await page
       .locator('[data-attention-id="' + done.approvalId + '"]')
       .getByRole('button')
