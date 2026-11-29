@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 
@@ -21,7 +22,7 @@ test(
       [container, '# 容器中的研判'],
     ])
       await writeFile(join(env.project, 'report.md'), body)
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     try {
       const context = await browser.newContext({
         locale: 'zh-CN',
@@ -37,10 +38,15 @@ test(
         return route.abort()
       })
       page.on('pageerror', (e) => errors.push(e.message))
-      await page.goto(base)
+      await openWorkbenchPage(page, base, 'signed-out')
       await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
       await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
-      await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
+      const [placement] = await Promise.all([
+        page.waitForResponse(base + root + '/context'),
+        page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click(),
+      ])
+      assert.equal(placement.status(), 200)
+      assert.equal((await placement.json()).environmentId, personal.id)
       await page.locator('[data-conversation-place]').waitFor()
       const toggle = page.getByRole('button', { name: '文件浏览器', exact: true })
       const panel = page.getByRole('complementary', { name: '文件浏览器' })
@@ -180,7 +186,7 @@ test(
         join(personal.project, 'row-' + String(i).padStart(2, '0') + '.txt'),
         'equipment ' + i,
       )
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     try {
       const c = await browser.newContext({
         locale: 'zh-CN',

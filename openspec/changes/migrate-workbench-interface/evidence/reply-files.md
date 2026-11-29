@@ -19,6 +19,8 @@
 
 Firefox 从原回复打开修改过的 Markdown，读到最新内容。切到另一环境后仍能打开原文件；目录以外的文件可从卡片的「打开」进入原环境。文件位置被符号链接替换时停止读取。原 Node 离线后刷新，文件卡保留，右栏提示离线。[浏览器联验](../../../../tests/community/reply-working-files-browser.test.mjs) · [工作台组件](../../../../packages/teloa/workbench/src/client/artifacts/ReplyWorkingFiles.tsx)
 
+2026-11-28，确认对话已切到另一个环境后，从旧回复打开原 Node 的 Markdown，并在原 Node 又保存了一次。修复前再次点击同一文件卡，右栏 30 秒后仍显示先前正文。修复后复用原标签，重新向原环境读取精确路径，第二次保存的标题可见，对话选择仍指向新环境。浏览器还核对了当前版下载、原 Node 离线和取消配对时的显示。串行运行 `reply-working-files-browser.test.mjs` 和 `working-files-browser.test.mjs`，macOS 通过 3/3（109 秒），Ubuntu 通过 3/3（99 秒），均无取消或跳过。[文件卡](../../../../tests/community/reply-working-files-browser.test.mjs) · [目录与下载](../../../../tests/community/working-files-browser.test.mjs)
+
 用相同的合成绝对路径、主题和可用宽度单独渲染两个组件，方便复核卡片布局。两栏右侧动作在新工作台显示「打开」，目标是生成文件的原环境。[原桌面](skeleton-screens/original-working-files-1366.png) · [现桌面](skeleton-screens/current-working-files-1366.png) · [原窄屏](skeleton-screens/original-working-files-390.png) · [现窄屏](skeleton-screens/current-working-files-390.png)
 
 ## 导航进行中验证附件读取失败与重试

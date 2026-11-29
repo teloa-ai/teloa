@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { rename, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { until } from './compose-project.mjs'
@@ -54,7 +55,7 @@ test(
     })
     await writeFile(join(container.project, 'summary.md'), '# 另一台环境')
     await writeFile(path, '# 本机最新原稿')
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
     assert.equal(
@@ -65,7 +66,14 @@ test(
       ).status(),
       200,
     )
-    await page.goto(base + '/#conversation=' + conversation.id)
+    const [messages] = await Promise.all([
+      page.waitForResponse((r) => r.ok() && new URL(r.url()).pathname === root + '/messages'),
+      openWorkbenchPage(page, base + '/#conversation=' + conversation.id, 'signed-in'),
+    ])
+    assert.deepEqual(
+      (await messages.json()).messages.find((m) => m.id === run.replyMessageId)?.workingFiles,
+      { environmentId: personal.id, directory: personal.project, paths: [path, outside] },
+    )
     const card = page.locator('[data-reply-working-files="' + run.replyMessageId + '"]')
     await card.getByText(path, { exact: true }).waitFor()
     assert.equal(await card.getByText('imaginary.md').count(), 0)
@@ -79,6 +87,11 @@ test(
       ),
       picker.selectOption(container.id),
     ])
+    await until(
+      async () => (await picker.isEnabled()) && (await picker.inputValue()) === container.id,
+      Boolean,
+      'the workbench confirmed the newly selected environment',
+    )
     const fileReads = []
     page.on('request', (req) => {
       const url = new URL(req.url())
@@ -88,6 +101,9 @@ test(
     const panel = page.getByRole('complementary', { name: '文件浏览器' })
     await panel.getByRole('heading', { name: '本机最新原稿', exact: true }).waitFor()
     assert.equal(await picker.inputValue(), container.id)
+    await writeFile(path, '# 本机再次保存')
+    await card.getByRole('button', { name: path, exact: true }).click()
+    await panel.getByRole('heading', { name: '本机再次保存', exact: true }).waitFor()
     assert.equal(
       new URL(
         await panel.getByRole('link', { name: '下载', exact: true }).getAttribute('href'),

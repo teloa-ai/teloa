@@ -92,6 +92,7 @@ export default function FilePanels({
   const { t } = useI18n(),
     [tabs, setTabs] = useState<FileTab[]>([]),
     [activeKey, setActiveKey] = useState<string | null>(null)
+  const [replyFileOpenCount, setReplyFileOpenCount] = useState(0)
   const active = tabs.find((tab) => fileKey(tab) === activeKey)
   const changeDisplay = useCallback(
     (patch: Partial<FileDisplay>) => {
@@ -202,6 +203,7 @@ export default function FilePanels({
     if (!requestedFile) return
     const origin = place.environments.find((e) => e.id === requestedFile.environment)
     selectFile(requestedFile, origin?.profile?.name ?? requestedFile.environment, true)
+    setReplyFileOpenCount((count) => count + 1)
     fileOpened()
   }, [requestedFile])
   return (
@@ -502,7 +504,7 @@ export default function FilePanels({
             </Suspense>
           ) : active ? (
             <WorkingFilePreview
-              key={fileKey(active) + (active.exactPath ? ':exact' : ':tree')}
+              key={fileKey(active) + (active.exactPath ? ':exact:' + replyFileOpenCount : ':tree')}
               file={active}
               changeDisplay={changeDisplay}
             />
