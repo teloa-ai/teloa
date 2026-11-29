@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { firefox } from 'playwright'
@@ -144,6 +145,28 @@ test(
     const dialog = page.getByRole('region', { name: '已安装', exact: true })
     const status = dialog.getByLabel('真实技能安装状态'),
       search = dialog.getByLabel('搜索真实技能安装')
+    for (const [size, width, height] of [
+      ['narrow', 390, 844],
+      ['desktop', 1280, 880],
+    ]) {
+      await page.setViewportSize({ width, height })
+      for (const team of ['设备组甲', '设备组乙']) {
+        const row = dialog.getByRole('button', { name: new RegExp('盘点核对.*' + team) })
+        const title = await row.getByText('盘点核对', { exact: true }).boundingBox()
+        const origin = await row.getByText(team + ' ·', { exact: false }).boundingBox()
+        assert.ok(title && origin && origin.y >= title.y + title.height - 1, size + ': ' + team)
+      }
+      if (process.env.TELOA_UI_EVIDENCE) {
+        await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+        await dialog.screenshot({
+          path: resolve(
+            process.env.TELOA_UI_EVIDENCE,
+            'current-team-skill-directory-' + size + '.png',
+          ),
+          animations: 'disabled',
+        })
+      }
+    }
     await status.selectOption('installed')
     await search.fill('Reading-Desk')
     await dialog.getByRole('button', { name: /设备盘点步骤.*设备组甲/ }).click()

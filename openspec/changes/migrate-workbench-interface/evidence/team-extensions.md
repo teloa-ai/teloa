@@ -2,6 +2,14 @@
 
 应用与技能的现行入口见[团队操作指南](../../../../docs/teams/extension-preparation.md)。下文保留前期插件原型的截图和回执。默认安装撤下插件入口后的复验见[平台和工作台验证记录](../../integrate-community-backend/verification.md#2026-11-29--默认安装的团队插件入口)。
 
+## 本轮市场里的团队应用和技能
+
+Firefox 在「市场 → 应用 → 已安装」打开技能安装清单。设备组甲和乙各有一份待准备程序的「盘点核对」，只有甲另有一份内容已就绪的技能。按状态和团队筛选后打开详情，核对到乙自己的固定程序；从甲的技能详情返回，原搜索词和筛选仍然有效。应用目录里用键盘打开乙的同名应用，再返回时，焦点仍在乙的条目。[桌面](skeleton-screens/current-team-skill-directory-desktop.png) · [窄屏](skeleton-screens/current-team-skill-directory-narrow.png) · [浏览器与平台回执](../../../../tests/community/team-application-skill-directory.test.mjs)
+
+2026-11-29，390 像素宽的技能目录把名称和团队信息挤在同一行，“设备盘点步骤”只露出前几个字。按原技能安装清单的排法分两行显示后，Firefox 在桌面和窄屏均能读到名称和下方的团队来源。团队应用、技能和另建版本三项联验在 macOS 和独立 Ubuntu 各通过 3/3。版本预览的两张新截图与此前留存的图逐字节相同。[版本核对](team-package-editions.md)
+
+## 历史插件原型的界面与回执
+
 在基线 `61192a3b` 的工作台打开「市场 → 应用 → 已安装 → 应用安装记录」，在同一浏览器和视口通过独立工作台走同一条路径。源页面由 `MarketPage`、`MarketPluginInstallations` 和 `RealSkillInstallations` 构成。新页面从平台读取记录。[新工作台页面](../../../../packages/teloa/workbench/src/client/extensions/MaintenancePage.tsx)
 
 | Firefox 视口 | 原版空列表                                                            | 新版空列表                                                           | 新版有记录                                                                  |

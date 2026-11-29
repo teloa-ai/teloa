@@ -79,7 +79,7 @@ export function RealSkillInstallations({
           <div className={css.list}>
             {read.data.items.map((row) => (
               <button type="button" key={row.id} onClick={() => open(row)}>
-                <span className={css.resourceIdentity}>
+                <span>
                   <strong>{row.title}</strong>
                   <small>
                     {row.teamName} · {row.key} · {row.version}
