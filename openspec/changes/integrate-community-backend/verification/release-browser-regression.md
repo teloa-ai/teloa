@@ -131,3 +131,5 @@ Ubuntu 冻结检出 `62f73dc1` 整轮执行 503 项，499 项通过、2 项失�
 `node --test tests/community/application-dependency-lock.test.mjs` 在 macOS 上 2/2 通过。首次保存和原件损坏后的修复都在点击期间刷新，下载内容与合成原件字节相同，第二支团队仍缺原件。工作台生产构建与类型检查通过。[端到端用例](../../../../tests/community/application-dependency-lock.test.mjs)
 
 从签署提交 `45e89a76` 导出工作台与测试，在 Ubuntu 独立构建新版前端，串行运行应用依赖锁、员工名册和对话分组三份文件。Firefox 与真实 PostgreSQL 共 11 项通过、无跳过，耗时 64 秒。
+
+`6f008a52` 的 Ubuntu 整轮最后执行 503 项，500 项通过、1 项失败、2 项跳过。唯一失败是上述依赖锁首次保存用例。上一轮失败的对话分组分页和员工访问检查在这次整轮均通过。

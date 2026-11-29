@@ -146,3 +146,5 @@ A1 至 A5 的五份静态复核按各自原来登记的提交标注了 40 处源
 2026-11-29，同一工作台源文件导入旧包 `@teloa/harness-dsh`，从仓库根目录运行 ESLint 报错，从工作台包目录运行却通过。规则现按自身所在仓库定位新旧包。两个目录运行真实 ESLint 均拒绝旧包导入，检查同一份合法的工作台文件均通过。临时仓库还验证了从平台包目录引用其他领域的私有文件会报错。`node --test scripts/tests/check-quality.test.mjs` 共 8 项通过。[导入规则](../../../../scripts/architecture/import-boundaries.mjs) · [回归用例](../../../../scripts/tests/check-quality.test.mjs)
 
 同轮对 `2a3a0aa1` 的现行文档做只读检查。范围为 AGENTS.md、docs 以及 OpenSpec 规范和活动变更，共 438 份 Markdown。7,353 处带本地路径的引用均能找到目标，1,699 处指向 Markdown 章节的引用均能定位标题或显式锚点。历史归档未计入。
+
+签署上述修复后，从实际分支起点运行 `pnpm check:quality --base 0a13f393`，覆盖 3,178 个变更文件，退出码为 0。构建输出、发行文档路径、组件比对、源码包、测试分片、宿主注册及工作台源码追踪的七份测试文件共 13 项，全部通过。
