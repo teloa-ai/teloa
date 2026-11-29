@@ -12,7 +12,14 @@ import {
 import { useBusinessRead, RequestStatus } from '../business/read.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import { EmployeeCreateEntry } from '../employees/EmployeeCreateEntry.tsx'
-import { EmployeeRows, openRoster, readRosterStatus, RosterFilter } from './EmployeeRoster.tsx'
+import {
+  EmployeeRows,
+  openRoster,
+  readRosterSort,
+  readRosterStatus,
+  RosterOrder,
+  RosterFilter,
+} from './EmployeeRoster.tsx'
 import { authoringLink } from '../resource-drafts/links.ts'
 import { BusinessTeamOrganization } from './BusinessTeamOrganization.tsx'
 import css from './BusinessHome.module.css'
@@ -121,13 +128,14 @@ export default function TeamHub({
   owner: DirectoryOwner
   onSessionRefresh: () => void
 }) {
-  const { t } = useI18n(),
+  const { locale, t } = useI18n(),
     route = useRouteQuery('teams')
   const view = route.get('view') === 'employees' ? 'employees' : 'teams',
     state = route.get('state') === 'archived' ? 'archived' : 'active',
     q = route.get('q') ?? '',
     team = route.get('team'),
-    status = readRosterStatus(route)
+    status = readRosterStatus(route),
+    sort = readRosterSort(route)
   const applied = useDirectorySearch(q)
   const { revision, refresh } = useWorkChanges(owner, null, onSessionRefresh)
   const path =
@@ -136,7 +144,7 @@ export default function TeamHub({
       view,
       state,
       q: applied,
-      ...(view === 'employees' ? { status } : {}),
+      ...(view === 'employees' ? { status, sort, locale } : {}),
       ...(view === 'employees' && team ? { team } : {}),
     })
   const { page, error, more, fresh, loadingMore } = useDirectoryPages<
@@ -247,6 +255,12 @@ export default function TeamHub({
             onChange={(e) => change({ q: e.target.value }, true)}
           />
           {view === 'employees' && (
+            <RosterOrder
+              sort={sort}
+              change={(value) => change({ sort: value === 'name' ? null : value })}
+            />
+          )}
+          {view === 'employees' && (
             <select
               aria-label={t('teamDirectory.title')}
               value={team ?? ''}
@@ -301,6 +315,7 @@ export default function TeamHub({
               </div>
             ) : (
               <EmployeeRows
+                sort={sort}
                 session={owner.sessionId}
                 rows={visible.items.filter((row) => row.kind === 'employee')}
               />

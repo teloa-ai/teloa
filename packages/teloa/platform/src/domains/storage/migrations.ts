@@ -1200,6 +1200,13 @@ const migrations = [
   `ALTER TABLE conversation_tool_calls ADD COLUMN saved_material jsonb,
     ADD CHECK (saved_material IS NULL OR (tool_name='teloa_material_revise' AND category='tools'
       AND parent_position IS NULL AND state='succeeded' AND jsonb_typeof(saved_material)='object'));`,
+  // Freeze the locales in this migration so later additions cannot change an applied revision.
+  ['zh-CN', 'zh-Hant', 'en', 'ja', 'ko', 'vi', 'es', 'fr', 'de', 'pt', 'zh-TW', 'zh-HK']
+    .map(
+      (locale) =>
+        `CREATE COLLATION "teloa_roster_${locale}" (provider = icu, locale = '${locale}-u-kn-true-ks-level1', deterministic = false);`,
+    )
+    .join('\n'),
 ]
 
 export const businessSchemaVersion = migrations.length

@@ -51,6 +51,24 @@ const employeeRows = `SELECT e.id,e.name,CASE WHEN d.is_example THEN 2 ELSE 1 EN
      AND (NOT $12::boolean OR e.status<>'retired' OR e.id=$13::uuid)
      AND ($10::text='all' OR ($10='busy' AND current_task.id IS NOT NULL) OR ($10='paused' AND e.status='paused'))`
 
+// The cursor names an employee and the original ordering fields. Duties can be 32,000
+// characters, so keep them in the database and resolve the anchor in the same read as the page.
+function rosterPage(
+  locale: NonNullable<TeamDirectoryQuery['locale']>,
+  sort: NonNullable<TeamDirectoryQuery['sort']>,
+) {
+  const collation = `COLLATE "teloa_roster_${locale}"`
+  const duty = sort === 'duty' ? "item->>'duties'" : "''::text"
+  const fields = 'rank, duty, name, text_id, id'
+  const stamp = "encode(sha256(convert_to(jsonb_build_array(name,duty)::text,'UTF8')),'hex')"
+  return `, keyed AS MATERIALIZED (
+    SELECT rank,(${duty}) ${collation} AS duty,name ${collation} AS name,id::text ${collation} AS text_id,id,item FROM matches
+  ), anchor AS (SELECT ${fields} FROM keyed WHERE id=$8::uuid AND rank=$6::int AND ${stamp}=$7),
+  page AS (SELECT * FROM keyed WHERE $8::uuid IS NULL OR (${fields})>(SELECT ${fields} FROM anchor)
+    ORDER BY ${fields} LIMIT $9)
+  SELECT (SELECT count(*)::int FROM keyed) AS total,$8::uuid IS NULL OR EXISTS(SELECT 1 FROM anchor) AS valid,
+    coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'rank',rank,'item',item,'cursorValue',${stamp}) ORDER BY ${fields}) FROM page),'[]') AS rows`
+}
 async function directory(
   ctx: Context,
   owner: TeamScope,
@@ -64,6 +82,7 @@ async function directory(
       input.state,
       input.team ?? null,
       input.q,
+      ...(input.sort ? [{ sort: input.sort, locale: input.locale }] : []),
       ...(input.status === 'all' ? [] : [input.status]),
       ...(input.employee ? [input.employee] : []),
       ...(input.hideRetired ? [{ hideRetired: true, selected: input.selected ?? null }] : []),
@@ -82,18 +101,24 @@ async function directory(
   }
   type Row = {
     rank: number
-    name: string
+    cursorValue: string
     id: string
     item: DirectoryTeamCard | DirectoryEmployeeCard
   }
-  const result = await ctx.database.pool.query<{ total: number; rows: Row[] }>(
+  const pageQuery =
+    input.locale && input.sort
+      ? rosterPage(input.locale, input.sort)
+      : `, page AS (
+      SELECT * FROM matches WHERE $6::int IS NULL OR (rank,lower(name) COLLATE "C",id)>($6,lower($7) COLLATE "C",$8::uuid)
+      ORDER BY rank,lower(name) COLLATE "C",id LIMIT $9)
+      SELECT (SELECT count(*)::int FROM matches) AS total,coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'rank',rank,'item',item,'cursorValue',name)
+      ORDER BY rank,lower(name) COLLATE "C",id) FROM page),'[]') AS rows`
+  const result = await ctx.database.pool.query<{ total: number; rows: Row[]; valid?: boolean }>(
     scopeSql +
       `, matches AS MATERIALIZED (` +
       (input.view === 'teams' ? teamRows : employeeRows) +
-      `), page AS (
-      SELECT * FROM matches WHERE $6::int IS NULL OR (rank,lower(name) COLLATE "C",id)>($6,lower($7) COLLATE "C",$8::uuid)
-      ORDER BY rank,lower(name) COLLATE "C",id LIMIT $9)
-      SELECT (SELECT count(*)::int FROM matches) AS total,coalesce((SELECT jsonb_agg(to_jsonb(page) ORDER BY rank,lower(name) COLLATE "C",id) FROM page),'[]') AS rows`,
+      ')' +
+      pageQuery,
     [
       owner.workspace.id,
       owner.userId,
@@ -109,15 +134,18 @@ async function directory(
         : []),
     ],
   )
-  const { total, rows } = result.rows[0]!,
+  const { total, rows, valid } = result.rows[0]!,
     page = rows.slice(0, input.limit),
     last = page.at(-1)
+  if (valid === false) throw new HttpError(400, 'invalid_team_directory_cursor')
   return {
     total,
     items: page.map((row) => row.item),
     next:
       rows.length > input.limit && last
-        ? Buffer.from(JSON.stringify([scope, last.rank, last.name, last.id])).toString('base64url')
+        ? Buffer.from(JSON.stringify([scope, last.rank, last.cursorValue, last.id])).toString(
+            'base64url',
+          )
         : null,
   }
 }

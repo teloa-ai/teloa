@@ -429,3 +429,164 @@ test(
     )
   },
 )
+
+test(
+  'rosters order names and duties across pages using the selected language',
+  { timeout: 100000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    const names = ['朱', '阿', '校对员 10', '校对员 2', 'Åke', 'ake', '阿']
+    const roles = names.map((title, index) => ({
+      kind: 'employee-template',
+      source: 'program-fixtures',
+      key: 'reader-' + index,
+      version: '1.0.0',
+      title,
+      description: '核对合成资料',
+      dependencies: [],
+      definition: { duties: index % 2 ? '岗 10' : '岗 2', scope: '本团队', needsModel: false },
+    }))
+    const team = await recordTeam(f.json, '名册排序组', source(roles))
+    const query = (sort, locale, cursor) =>
+      '/api/work/team-directory?' +
+      new URLSearchParams({
+        view: 'employees',
+        team: team.id,
+        sort,
+        locale,
+        limit: '2',
+        ...(cursor && { cursor }),
+      })
+    const expected = (sort, locale) => {
+      const { compare } = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' })
+      return [...team.employees]
+        .sort(
+          (a, b) =>
+            (sort === 'duty' ? compare(a.duties, b.duties) : 0) ||
+            compare(a.name, b.name) ||
+            compare(a.id, b.id),
+        )
+        .map((row) => row.id)
+    }
+    for (const locale of [
+      'zh-CN',
+      'zh-Hant',
+      'en',
+      'ja',
+      'ko',
+      'vi',
+      'es',
+      'fr',
+      'de',
+      'pt',
+      'zh-TW',
+      'zh-HK',
+    ]) {
+      for (const sort of ['name', 'duty']) {
+        let cursor
+        const ids = []
+        do {
+          const page = await f.json('GET', query(sort, locale, cursor))
+          assert.equal(page.total, names.length)
+          ids.push(...page.items.map((row) => row.id))
+          cursor = page.next
+          assert.ok(ids.length <= names.length)
+        } while (cursor)
+        assert.deepEqual(ids, expected(sort, locale))
+      }
+    }
+    const first = await f.json('GET', query('duty', 'zh-CN'))
+    assert.equal((await f.api('GET', query('name', 'zh-CN', first.next))).status, 400)
+    assert.equal((await f.api('GET', query('duty', 'zh-TW', first.next))).status, 400)
+    assert.equal((await f.api('GET', query('duty', 'unsupported'))).status, 400)
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    page.setDefaultTimeout(12000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const rows = page.locator('[data-roster-id]')
+    const expectRows = (sort, locale) =>
+      t.waitFor(
+        async () => {
+          const ids = await rows.evaluateAll((els) => els.map((el) => el.dataset.rosterId))
+          assert.deepEqual(ids, expected(sort, locale))
+        },
+        { timeout: 10000 },
+      )
+    for (const entry of ['teams?view=employees&team=', 'employees?team=']) {
+      await page.goto(f.base + '/#' + entry + team.id, { waitUntil: 'domcontentloaded' })
+      const order = page.getByRole('combobox', { name: '排序', exact: true })
+      await expectRows('name', 'zh-CN')
+      await order.selectOption('duty')
+      await expectRows('duty', 'zh-CN')
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await expectRows('duty', 'zh-CN')
+      assert.equal(await order.inputValue(), 'duty')
+      await rows.first().getByRole('button').first().click()
+      await page.waitForURL((url) => url.hash.includes('employee='))
+      await page.goBack()
+      await expectRows('duty', 'zh-CN')
+      assert.equal(await order.inputValue(), 'duty')
+    }
+    const region = page.getByRole('region', { name: '按员工列', exact: true })
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      const order = region.getByRole('combobox', { name: '排序', exact: true })
+      await order.scrollIntoViewIfNeeded()
+      assert.ok(
+        await order.evaluate((el) => {
+          const rect = el.getBoundingClientRect()
+          return (
+            rect.left >= 0 &&
+            rect.right <= el.ownerDocument.defaultView.innerWidth &&
+            el.contains(
+              el.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+            )
+          )
+        }),
+      )
+      if (process.env.TELOA_UI_EVIDENCE) {
+        await mkdir(process.env.TELOA_UI_EVIDENCE, { recursive: true })
+        await region.screenshot({
+          path: resolve(process.env.TELOA_UI_EVIDENCE, 'team-roster-order-' + width + '.png'),
+          animations: 'disabled',
+        })
+      }
+    }
+    const appearance = '/api/settings/display'
+    const display = await f.json('GET', appearance)
+    await f.json('PUT', appearance, {
+      expectedRevision: display.revision,
+      requestId: randomUUID(),
+      preferences: { ...display.preferences, language: 'en' },
+    })
+    await page.getByRole('combobox', { name: 'Sort', exact: true }).waitFor()
+    await expectRows('duty', 'en')
+    const anchor = first.items.at(-1)
+    const profile = '/api/teams/' + team.id + '/employees/' + anchor.id + '/profile'
+    const { name, scope, avatarKey, revision } = await f.json('GET', profile)
+    await f.json('PUT', profile, {
+      name,
+      scope,
+      avatarKey,
+      expectedRevision: revision,
+      requestId: randomUUID(),
+      duties: '0'.repeat(32000),
+    })
+    assert.equal((await f.api('GET', query('duty', 'zh-CN', first.next))).status, 400)
+    const single = query('duty', 'zh-CN').replace('limit=2', 'limit=1')
+    const changed = await f.json('GET', single)
+    assert.equal(changed.items[0].id, anchor.id)
+    assert.ok(changed.next.length < 256)
+    const following = await f.json('GET', single + '&cursor=' + encodeURIComponent(changed.next))
+    assert.notEqual(following.items[0].id, anchor.id)
+  },
+)

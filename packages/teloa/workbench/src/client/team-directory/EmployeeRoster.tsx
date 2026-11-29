@@ -2,6 +2,8 @@ import { useRef } from 'react'
 import { Archive, MessageCircle, Search, X } from 'lucide-react'
 import {
   rosterStatus,
+  rosterSort,
+  type RosterSort,
   type DirectoryEmployeeCard,
   type RosterStatus,
   type TeamDetail,
@@ -15,14 +17,44 @@ import { StatusLabel } from '../StatusLabel.tsx'
 import teamCss from '../TeamPage.module.css'
 import roster from '../StaffRoster.module.css'
 
-export function openRoster(id: string, employee?: string) {
+export function openRoster(id: string, employee?: string, sort?: RosterSort) {
   location.hash =
-    'employees?' + new URLSearchParams({ team: id, ...(employee ? { employee } : {}) })
+    'employees?' +
+    new URLSearchParams({
+      team: id,
+      ...(employee ? { employee } : {}),
+      ...(sort === 'duty' && { sort }),
+    })
 }
 export function readRosterStatus(route: URLSearchParams): RosterStatus {
   return rosterStatus.safeParse(route.get('status')).data ?? 'all'
 }
 
+export function readRosterSort(route: URLSearchParams): RosterSort {
+  return rosterSort.safeParse(route.get('sort')).data ?? 'name'
+}
+
+export function RosterOrder({
+  sort,
+  change,
+}: {
+  sort: RosterSort
+  change: (sort: RosterSort) => void
+}) {
+  const { t } = useI18n()
+  return (
+    <label className={roster.sortControl}>
+      <span>{t('teamDirectory.sort')}</span>
+      <select value={sort} onChange={(e) => change(rosterSort.parse(e.target.value))}>
+        {rosterSort.options.map((value) => (
+          <option key={value} value={value}>
+            {t(`teamDirectory.sort.${value}`)}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
 export function RosterFilter({
   status,
   onChange,
@@ -54,10 +86,12 @@ export function RosterFilter({
 
 export function EmployeeRows({
   rows,
+  sort,
   session,
   onEmployee,
 }: {
   rows: DirectoryEmployeeCard[]
+  sort?: RosterSort
   session: string
   onEmployee?: (id: string) => void
 }) {
@@ -84,7 +118,7 @@ export function EmployeeRows({
                     className={roster.cardIdentity}
                     data-teloa-entry={row.id}
                     onClick={() =>
-                      onEmployee ? onEmployee(row.id) : openRoster(row.teamId, row.id)
+                      onEmployee ? onEmployee(row.id) : openRoster(row.teamId, row.id, sort)
                     }
                   >
                     <EmployeeAvatar avatarKey={row.avatarKey ?? undefined} />
@@ -171,6 +205,8 @@ export function TeamEmployeeRoster({
   team,
   selected,
   showRetired,
+  sort,
+  onSort,
   status,
   query,
   revision,
@@ -183,6 +219,8 @@ export function TeamEmployeeRoster({
   team: TeamDetail
   selected: string | null
   showRetired: boolean
+  sort: RosterSort
+  onSort: (sort: RosterSort) => void
   status: RosterStatus
   query: string
   revision: number
@@ -192,7 +230,7 @@ export function TeamEmployeeRoster({
   onToggleRetired: () => void
   refresh: () => void
 }) {
-  const { number, t } = useI18n()
+  const { locale, number, t } = useI18n()
   const search = useRef<HTMLInputElement>(null)
   const applied = useDirectorySearch(query)
   const filtered = status !== 'all' || Boolean(query.trim())
@@ -205,6 +243,8 @@ export function TeamEmployeeRoster({
       team: team.id,
       state: team.archivedAt ? 'archived' : 'active',
       status,
+      sort,
+      locale,
       ...(applied && { q: applied }),
       ...(hideRetired && { hideRetired: 'true' }),
       ...(hideRetired && selected && retired.some((e) => e.id === selected) && { selected }),
@@ -249,6 +289,7 @@ export function TeamEmployeeRoster({
           )}
         </div>
         <RosterFilter status={status} onChange={(value) => onFilter(value, query)} />
+        <RosterOrder sort={sort} change={onSort} />
         {retired.length > 0 && (
           <ToolbarIconButton
             icon={Archive}

@@ -475,6 +475,8 @@ export {
 export {
   teamDirectoryQuery,
   rosterStatus,
+  rosterSort,
+  type RosterSort,
   type RosterStatus,
   type TeamDirectoryQuery,
   type DirectoryTeamCard,

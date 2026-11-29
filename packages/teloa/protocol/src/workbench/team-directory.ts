@@ -1,4 +1,8 @@
 import { z } from 'zod'
+import { displayLanguages } from './display.ts'
+
+export const rosterSort = z.enum(['name', 'duty'])
+export type RosterSort = z.infer<typeof rosterSort>
 
 export const rosterStatus = z.enum(['all', 'busy', 'paused'])
 export type RosterStatus = z.infer<typeof rosterStatus>
@@ -16,6 +20,8 @@ export const teamDirectoryQuery = z
       .default(''),
     team: z.uuid().optional(),
     employee: z.uuid().optional(),
+    sort: rosterSort.optional(),
+    locale: z.enum(displayLanguages).optional(),
     hideRetired: z
       .enum(['true', 'false'])
       .optional()
@@ -26,6 +32,10 @@ export const teamDirectoryQuery = z
   })
   .refine((input) => input.view === 'employees' || (input.status === 'all' && !input.employee))
   .refine((input) => !input.hideRetired || (input.view === 'employees' && !!input.team))
+  .refine(
+    (input) =>
+      Boolean(input.sort) === Boolean(input.locale) && (!input.sort || input.view === 'employees'),
+  )
   .refine((input) => !input.selected || !!input.hideRetired)
 export type TeamDirectoryQuery = z.infer<typeof teamDirectoryQuery>
 export interface DirectoryTeamCard {

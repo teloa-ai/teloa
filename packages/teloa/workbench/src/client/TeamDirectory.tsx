@@ -1,4 +1,8 @@
-import { readRosterStatus, TeamEmployeeRoster } from './team-directory/EmployeeRoster.tsx'
+import {
+  readRosterSort,
+  readRosterStatus,
+  TeamEmployeeRoster,
+} from './team-directory/EmployeeRoster.tsx'
 import { MemoryPanel } from './memory/MemoryPanel.tsx'
 import { useWorkChanges, type DirectoryOwner } from './work/directory-data.ts'
 import { EmployeeDetail } from './employees/EmployeeDetail.tsx'
@@ -81,6 +85,7 @@ export default function TeamDirectory({
   const route = useRouteQuery('employees'),
     selected = route.get('team') ?? teams[0]?.id ?? ''
   const status = readRosterStatus(route)
+  const sort = readRosterSort(route)
   const rosterQuery = route.get('q') ?? ''
   const showRetired = route.get('retired') === 'show'
   const selectionError = teamReadError?.teamId === selected ? teamReadError.message : undefined
@@ -122,6 +127,7 @@ export default function TeamDirectory({
   function selectEntry(teamId: string, kind?: 'employee' | 'resource', id?: string) {
     const params = new URLSearchParams({ team: teamId })
     if (status !== 'all') params.set('status', status)
+    if (sort !== 'name') params.set('sort', sort)
     if (teamId === selected && rosterQuery) params.set('q', rosterQuery)
     if (teamId === selected && showRetired) params.set('retired', 'show')
     if (kind && id) params.set(kind, id)
@@ -363,6 +369,14 @@ export default function TeamDirectory({
           team={currentTeam}
           selected={employeeTarget}
           showRetired={showRetired}
+          sort={sort}
+          onSort={(value) => {
+            const next = new URLSearchParams(route)
+            next.set('team', currentTeam.id)
+            if (value === 'name') next.delete('sort')
+            else next.set('sort', value)
+            setWorkbenchHash('#employees?' + next, 'push')
+          }}
           status={status}
           query={rosterQuery}
           session={owner.sessionId}
@@ -373,6 +387,7 @@ export default function TeamDirectory({
             const next = new URLSearchParams({ team: currentTeam.id })
             if (value !== 'all') next.set('status', value)
             if (text) next.set('q', text)
+            if (sort !== 'name') next.set('sort', sort)
             if (showRetired) next.set('retired', 'show')
             setWorkbenchHash(
               '#employees?' + next,
