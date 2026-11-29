@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
@@ -183,13 +183,21 @@ test('the group task directory pages against the specific source and does not ex
     ids = []
   for (let i = 0; i < 41; i++)
     ids.push((await f.json('POST', path, { ...brief(employee), title: '核对 ' + i })).taskId)
+  // Put a timestamp tie across the page boundary; the smallest UUID has the newest timestamp.
+  const sorted = ids.toSorted()
+  await f.ctx.database.pool.query(
+    `UPDATE work_tasks SET created_at = '2026-01-01 12:00:00+00'::timestamptz +
+       CASE WHEN id=$2 THEN interval '1 microsecond' ELSE interval '0' END
+     WHERE id=ANY($1::uuid[])`,
+    [ids, sorted[0]],
+  )
   const page = await f.json('GET', path),
     tail = await f.json('GET', path + '?cursor=' + page.next)
   assert.equal(page.tasks.length, 40)
   assert.equal(tail.next, null)
   assert.deepEqual(
     [...page.tasks, ...tail.tasks].map((t) => t.id),
-    ids.reverse(),
+    [sorted[0], ...sorted.slice(1).reverse()],
   )
   assert.equal((await f.api('GET', group.tasks(second.id) + '?cursor=' + page.next)).status, 400)
 
@@ -240,7 +248,7 @@ test(
     await f.json('POST', second.tasks(other.id), { ...brief(employee.id), title: '其他群的工作' })
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN' })
     page.setDefaultTimeout(12000)
@@ -295,7 +303,17 @@ test(
       )
       await page.goBack()
       await task.waitFor()
-      await page.reload()
+      const [reloaded] = await Promise.all([
+        page.waitForResponse(path),
+        page.reload({ waitUntil: 'domcontentloaded' }),
+      ])
+      assert.ok(reloaded.ok())
+      const listing = await reloaded.json()
+      assert.equal(listing.sourceGroupId, first.id)
+      assert.deepEqual(
+        listing.items.map((item) => item.id),
+        [target.taskId],
+      )
       await task.press('Enter')
       await page.getByRole('link', { name: '来源消息' }).click()
       await page.locator('[data-group-message="' + source.id + '"]').waitFor()
@@ -350,7 +368,7 @@ test(
       path = group.tasks(message.id)
     f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
     await f.ctx.lifecycle.flush()
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1366, height: 900 } })
     page.setDefaultTimeout(12000)
