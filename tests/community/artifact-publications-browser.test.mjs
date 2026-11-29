@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { activateTeamEmployee, recordTeam } from './business-fixture.mjs'
 import { sourceReport } from './handoff-fixture.mjs'
@@ -23,7 +24,7 @@ async function ownerPage(browser, base) {
   })
   const page = await context.newPage()
   page.setDefaultTimeout(10000)
-  await page.goto(base)
+  await openWorkbenchPage(page, base, 'signed-out')
   await page.locator('header').getByRole('button', { name: '登录', exact: true }).click()
   await page.getByLabel('密码', { exact: true }).fill('synthetic owner')
   await page.getByRole('dialog').getByRole('button', { name: '登录', exact: true }).click()
@@ -51,7 +52,7 @@ test(
     })
     for (const team of [a, b]) peers.push((await activateTeamEmployee(json, team, endpoint)).peer)
     const { task, fact } = await sourceReport(ctx, json, a)
-    browser = await firefox.launch()
+    browser = await launchLoopbackFirefox()
     const page = await ownerPage(browser, base)
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -370,8 +371,10 @@ test(
     const target = await recordTeam(json, '文件接收方'),
       conversation = await json('POST', '/conversations', {})
     const peer = await openPeer(endpoint, pairing, journal.key)
-    let browser
+    let browser, contextRead, publicationHistory
     closePeers(async () => {
+      contextRead?.release()
+      publicationHistory?.release()
       await browser?.close()
       await peer.stop()
     })
@@ -417,26 +420,25 @@ test(
       return file
     }
     const file = await upload('摘要.txt', bytes)
-    browser = await firefox.launch()
+    browser = await launchLoopbackFirefox()
     const page = await ownerPage(browser, base)
-    const contextReady = Promise.withResolvers()
     const contextPath = '/conversations/' + conversation.id + '/context'
-    await page.route('**' + contextPath, async (route) => {
-      await contextReady.promise
-      await route.continue()
-    })
-    const initial = page.waitForResponse(
-      (r) => new URL(r.url()).pathname === '/conversations/' + conversation.id + '/files',
-    )
-    await page.goto(base + '/#conversation=' + conversation.id)
-    assert.deepEqual((await (await initial).json()).items, [])
+    contextRead = holdSuccessfulResponses('GET', contextPath)
+    const [initial] = await Promise.all([
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/conversations/' + conversation.id + '/files',
+      ),
+      page.goto(base + '/#conversation=' + conversation.id, { waitUntil: 'domcontentloaded' }),
+    ])
+    assert.deepEqual((await initial.json()).items, [])
+    assert.equal(await contextRead.received, 200)
     assert.equal(await page.getByRole('button', { name: '摘要.txt' }).count(), 0)
     await page.getByLabel('会话选项', { exact: true }).click()
     const outputsAction = page.getByRole('menuitem', { name: '工作成果' })
     await outputsAction.hover()
     await page.mouse.down()
     const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === contextPath && r.ok())
-    contextReady.resolve()
+    contextRead.release()
     await loaded
     // The assistant's additional menu entry becomes available between press and release.
     await page.getByRole('button', { name: '语音输入', exact: true }).waitFor()
@@ -455,13 +457,9 @@ test(
       .locator('[data-evidence-id] pre')
       .filter({ hasText: '登记后的固定文件正文。' })
       .waitFor()
-    const releaseHistory = Promise.withResolvers()
-    await page.route(
-      (url) => url.pathname === '/api/publications' && url.searchParams.get('source') === 'file',
-      async (route) => {
-        await releaseHistory.promise
-        await route.continue()
-      },
+    publicationHistory = holdSuccessfulResponses(
+      'GET',
+      '/api/publications?' + new URLSearchParams({ source: 'file', origin: file.id }),
     )
     await page.getByRole('button', { name: '发布与发布记录' }).click()
     const panel = page.getByRole('dialog', { name: '发布与发布记录' })
@@ -472,7 +470,8 @@ test(
     const openCopy = panel.getByRole('button', { name: '打开发布副本' })
     await openCopy.hover()
     await page.mouse.down()
-    releaseHistory.resolve()
+    assert.equal(await publicationHistory.received, 200)
+    publicationHistory.release()
     await panel.getByRole('heading', { name: '摘要.txt', exact: true }).waitFor()
     await page.mouse.up()
     const copy = page.locator('[data-published-copy]')
@@ -562,11 +561,42 @@ test(
       },
       '/conversations/' + conversation.id + '/reply-files',
     )
-    await page.reload({ waitUntil: 'domcontentloaded' })
+    const [history] = await Promise.all([
+      page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          url.origin === base &&
+          url.pathname === '/conversations/' + conversation.id + '/messages' &&
+          url.searchParams.get('after') === '0' &&
+          response.request().method() === 'GET'
+        )
+      }),
+      page.reload({ waitUntil: 'domcontentloaded' }),
+    ])
+    assert.equal(history.status(), 200)
+    const restored = (await history.json()).messages
+    assert.ok(restored.some((message) => message.id === second.replyMessageId))
     await page.locator('[data-message-id="' + second.replyMessageId + '"]').waitFor()
     const retryFiles = page.locator('[data-reply-files-error]').getByRole('button')
     await retryFiles.waitFor()
-    await retryFiles.click()
+    const [retried] = await Promise.all([
+      page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          url.origin === base &&
+          url.pathname === '/conversations/' + conversation.id + '/reply-files' &&
+          response.request().method() === 'GET'
+        )
+      }),
+      retryFiles.click(),
+    ])
+    assert.equal(retried.status(), 200)
+    const filePage = await retried.json()
+    assert.equal(filePage.conversationId, conversation.id)
+    assert.deepEqual(
+      filePage.items.map((item) => item.messageId),
+      [run.replyMessageId, run.replyMessageId],
+    )
     await replyFiles.getByRole('button', { name: 'evidence.bin' }).waitFor()
     assert.equal(await page.locator('[data-reply-files]').count(), 1)
     for (const width of [1366, 390]) {

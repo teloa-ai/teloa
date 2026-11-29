@@ -5,7 +5,7 @@ import { realpath } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { createDshDriver } from '../../packages/teloa/node-dsh-adapter/lib/index.js'
 import { TeloaNode, listenForPlatform } from '../../packages/teloa/node/lib/index.js'
@@ -15,6 +15,7 @@ import { answer } from './model-response.mjs'
 import { pairedEnvironments } from './conversation-environment-fixture.mjs'
 import { recordTeam } from './business-fixture.mjs'
 import { teamTurnWorker } from './background/team-turn-worker.mjs'
+import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { until } from './compose-project.mjs'
 
 test(
@@ -99,7 +100,7 @@ test(
     )
     const replyId = messages.messages.find((m) => m.role === 'assistant').id
     const source = f.root + '/messages/' + replyId + '/tasks'
-    const browser = await firefox.launch()
+    const browser = await launchLoopbackFirefox()
     t.after(() => browser.close())
     const ctx = await browser.newContext({
       locale: 'zh-CN',
@@ -114,7 +115,7 @@ test(
     )
     const page = await ctx.newPage()
     page.setDefaultTimeout(12000)
-    await page.goto(f.base + '/#conversation=' + f.conversation.id)
+    await openWorkbenchPage(page, f.base + '/#conversation=' + f.conversation.id, 'signed-in')
     await page
       .locator('[data-message-id="' + replyId + '"]')
       .getByRole('button', { name: '新建任务', exact: true })
