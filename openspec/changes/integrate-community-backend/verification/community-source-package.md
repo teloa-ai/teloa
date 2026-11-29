@@ -6,6 +6,8 @@
 
 社区源码包移除了团队 DSH 插件专用的建镜像和状态卷恢复命令。安装、团队执行器和平台恢复说明已随之修订。以本次暂存树制作临时 Git 候选，运行 [发行包测试](../../../../scripts/tests/community-source-package.test.mjs)，2/2 通过。两次打包摘要一致。解包检查覆盖实际文件，包括团队环境准备命令和固定依赖，两个暂缓的命令均未随包分发。
 
+签署提交 `ae5df10b` 的源码包 SHA-256 为 `cf4dc5751573208f1640a524939da3ec8500cdd3ecc9f318fb5f2cee0d0ede8d`。macOS 从解压目录按锁文件离线安装并构建，使用该包构建四个镜像。运行正式安装用例（`run-suite.mjs --installers --release-dir`），本机 pnpm、Compose 两项均通过。断网开箱以空目录缓存和空团队列表开始，示例有三条记录，从同一包另建的正式团队有零条业务记录和零个绑定，浏览器对外请求为零。`compare-release-modes.mjs` 核对了两种安装的组件、数据库版本和 Worker 程序。另用验收模拟器和合成录音复跑 Android Chrome、固定版 SenseVoice 两项，2/2 通过。仓库中此范围的三份签署提交通过 `pnpm check:quality --base 9fd83e0d`，53 行页面清单和 变更文档中的 416 个本地链接已核对。以上分别记录发行、语音与来源检查，整轮社区回归另见[候选验收](community-suite-release-candidates.md)。
+
 ## 从解压目录查阅恢复步骤
 
 2026-11-28，解压应用提交 `9936b342` 的发行包后，发现恢复命令已包含在内，但备份与恢复手册缺失，根目录安装说明的反馈链接也指向归档之外。修正后，安装说明给出反馈入口及 Compose 恢复手册在包内的位置。归档用例从隔离检出两次打包，核对恢复手册与所选提交逐字节一致，并检查安装、恢复及执行器三份说明的本地链接均指向包内文件。两项打包测试通过。[恢复手册](../../../../docs/deployment/backup-and-recovery.md) · [归档测试](../../../../scripts/tests/community-source-package.test.mjs)
