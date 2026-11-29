@@ -329,3 +329,103 @@ test(
     }
   },
 )
+
+test(
+  'the team roster can find retired employees and keeps only the selected retired profile visible by default',
+  { timeout: 90000 },
+  async (t) => {
+    const f = await protocolFixture(t, { pairAssistant: false })
+    const employees = ['在册甲', '在册乙', '原校对甲', '原校对乙'].map((title, index) => ({
+      kind: 'employee-template',
+      source: 'program-fixtures',
+      key: 'staff-' + index,
+      version: '1.0.0',
+      title,
+      description: '核对合成材料',
+      dependencies: [],
+      definition: { duties: '校对', scope: '本团队', needsModel: false },
+    }))
+    const team = await recordTeam(f.json, '校对处', source(employees))
+    const retired = team.employees.filter((person) => person.name.startsWith('原校对'))
+    assert.equal(retired.length, 2)
+    for (const person of retired) {
+      const path = '/api/teams/' + team.id + '/employees/' + person.id + '/retirement'
+      const current = await f.json('GET', path)
+      const result = await f.json('POST', path, {
+        requestId: randomUUID(),
+        expectedRevision: current.revision,
+        confirmName: person.name,
+        reason: '结束合成轮值',
+      })
+      assert.equal(result.status, 'retired')
+    }
+    f.ctx.plugin(workbenchPlugin, { directory: resolve('packages/teloa/workbench/dist') })
+    await f.ctx.lifecycle.flush()
+    const browser = await firefox.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+    page.setDefaultTimeout(10000)
+    assert.ok(
+      (
+        await page.request.post(f.base + '/api/session/login', {
+          data: { password: 'synthetic owner' },
+        })
+      ).ok(),
+    )
+    const base = f.base + '/#employees?team=' + team.id
+    await page.goto(base, { waitUntil: 'domcontentloaded' })
+    const roster = page.getByRole('region', { name: '按员工列', exact: true })
+    const rows = roster.locator('[data-roster-id]')
+    const count = (n) => roster.getByText(n + ' 位', { exact: true }).waitFor()
+    await count(2)
+    const toggle = roster.locator('[data-roster-retired-toggle]')
+    await toggle.press('Enter')
+    await count(4)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await count(4)
+    await toggle.press('Enter')
+    await count(2)
+    const search = roster.getByRole('searchbox')
+    await search.fill('原校对')
+    await rows.getByText(retired[0].name, { exact: true }).waitFor()
+    assert.equal(await rows.count(), 2)
+    await roster.getByRole('button', { name: '清空搜索' }).press('Enter')
+    await rows.getByText(retired[0].name, { exact: true }).waitFor({ state: 'detached' })
+    await page.goto(base + '&employee=' + retired[0].id)
+    await count(3)
+    await rows.getByText(retired[0].name, { exact: true }).waitFor()
+    assert.equal(await rows.getByText(retired[1].name, { exact: true }).count(), 0)
+    const query = '/api/work/team-directory?view=employees&team=' + team.id + '&limit=1'
+    const first = await f.json('GET', query)
+    assert.equal(first.total, 4)
+    const next = await f.json(
+      'GET',
+      query + '&hideRetired=false&cursor=' + encodeURIComponent(first.next),
+    )
+    assert.equal(next.total, 4)
+    assert.notEqual(next.items[0].id, first.items[0].id)
+    assert.equal((await f.api('GET', '/api/work/team-directory?hideRetired=true')).status, 400)
+    assert.equal((await f.api('GET', query + '&selected=' + retired[0].id)).status, 400)
+
+    assert.equal(
+      (await f.api('GET', query + '&hideRetired=true&cursor=' + encodeURIComponent(first.next)))
+        .status,
+      400,
+    )
+    const filtered = await f.json('GET', query + '&hideRetired=true')
+    assert.equal(filtered.total, 2)
+    assert.equal(
+      (
+        await f.api(
+          'GET',
+          query +
+            '&hideRetired=true&selected=' +
+            retired[0].id +
+            '&cursor=' +
+            encodeURIComponent(filtered.next),
+        )
+      ).status,
+      400,
+    )
+  },
+)

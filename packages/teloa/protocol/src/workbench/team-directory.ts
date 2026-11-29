@@ -16,10 +16,17 @@ export const teamDirectoryQuery = z
       .default(''),
     team: z.uuid().optional(),
     employee: z.uuid().optional(),
+    hideRetired: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((value) => value === 'true'),
+    selected: z.uuid().optional(),
     limit: z.coerce.number().int().min(1).max(100).default(40),
     cursor: z.string().max(2048).optional(),
   })
   .refine((input) => input.view === 'employees' || (input.status === 'all' && !input.employee))
+  .refine((input) => !input.hideRetired || (input.view === 'employees' && !!input.team))
+  .refine((input) => !input.selected || !!input.hideRetired)
 export type TeamDirectoryQuery = z.infer<typeof teamDirectoryQuery>
 export interface DirectoryTeamCard {
   kind: 'team'

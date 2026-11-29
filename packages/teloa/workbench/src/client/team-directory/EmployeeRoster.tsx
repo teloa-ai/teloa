@@ -1,10 +1,16 @@
 import { useRef } from 'react'
-import { MessageCircle, Search, X } from 'lucide-react'
-import { rosterStatus, type DirectoryEmployeeCard, type RosterStatus } from '@teloa/protocol'
+import { Archive, MessageCircle, Search, X } from 'lucide-react'
+import {
+  rosterStatus,
+  type DirectoryEmployeeCard,
+  type RosterStatus,
+  type TeamDetail,
+} from '@teloa/protocol'
 import { useDirectoryPages, useDirectorySearch } from '../work/directory-data.ts'
 import { useI18n } from '../i18n/provider.tsx'
 import { EmployeeAvatar } from '../EmployeeAvatar.tsx'
 import { useOpenEmployeeDialogue } from '../conversation/EmployeeChatButton.tsx'
+import { ToolbarIconButton } from '../skills/ToolbarIconButton.tsx'
 import { StatusLabel } from '../StatusLabel.tsx'
 import teamCss from '../TeamPage.module.css'
 import roster from '../StaffRoster.module.css'
@@ -163,37 +169,45 @@ export function EmployeeRows({
 }
 export function TeamEmployeeRoster({
   team,
-  archived,
+  selected,
+  showRetired,
   status,
   query,
   revision,
   session,
   onEmployee,
   onFilter,
+  onToggleRetired,
   refresh,
 }: {
-  team: string
-  archived: boolean
+  team: TeamDetail
+  selected: string | null
+  showRetired: boolean
   status: RosterStatus
   query: string
   revision: number
   session: string
   onEmployee: (id: string) => void
   onFilter: (status: RosterStatus, query: string, replace?: boolean) => void
+  onToggleRetired: () => void
   refresh: () => void
 }) {
   const { number, t } = useI18n()
   const search = useRef<HTMLInputElement>(null)
   const applied = useDirectorySearch(query)
   const filtered = status !== 'all' || Boolean(query.trim())
+  const retired = team.employees.filter((employee) => employee.status === 'retired')
+  const hideRetired = !applied && !showRetired
   const path =
     '/api/work/team-directory?' +
     new URLSearchParams({
       view: 'employees',
-      team,
-      state: archived ? 'archived' : 'active',
+      team: team.id,
+      state: team.archivedAt ? 'archived' : 'active',
       status,
       ...(applied && { q: applied }),
+      ...(hideRetired && { hideRetired: 'true' }),
+      ...(hideRetired && selected && retired.some((e) => e.id === selected) && { selected }),
     })
   const {
     page: result,
@@ -235,6 +249,19 @@ export function TeamEmployeeRoster({
           )}
         </div>
         <RosterFilter status={status} onChange={(value) => onFilter(value, query)} />
+        {retired.length > 0 && (
+          <ToolbarIconButton
+            icon={Archive}
+            label={
+              showRetired
+                ? t('team.page.retired.hide')
+                : t('team.page.retired.show', { count: number(retired.length) })
+            }
+            aria-pressed={showRetired}
+            data-roster-retired-toggle
+            onClick={onToggleRetired}
+          />
+        )}
         {page && (
           <div className={roster.rosterCount}>
             <span>{t('team.roster.count', { count: number(page.total) })}</span>
@@ -255,7 +282,9 @@ export function TeamEmployeeRoster({
           <EmployeeRows rows={page.items} session={session} onEmployee={onEmployee} />
         ) : (
           <>
-            <p role="status">{t(filtered ? 'team.empty.noMatch' : 'team.empty.unconfigured')}</p>
+            <p role="status">
+              {t(filtered || retired.length ? 'team.empty.noMatch' : 'team.empty.unconfigured')}
+            </p>
             {filtered && (
               <button type="button" onClick={() => onFilter('all', '')}>
                 {t('team.empty.reset')}

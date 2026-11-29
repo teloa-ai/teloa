@@ -48,6 +48,7 @@ const employeeRows = `SELECT e.id,e.name,CASE WHEN d.is_example THEN 2 ELSE 1 EN
        WHERE template.id=e.resource_id AND dep->'resource'->>'kind'='skill'
          AND strpos(lower(sv.definition->>'title'),lower($5))>0))
      AND ($11::uuid IS NULL OR e.id=$11)
+     AND (NOT $12::boolean OR e.status<>'retired' OR e.id=$13::uuid)
      AND ($10::text='all' OR ($10='busy' AND current_task.id IS NOT NULL) OR ($10='paused' AND e.status='paused'))`
 
 async function directory(
@@ -65,6 +66,7 @@ async function directory(
       input.q,
       ...(input.status === 'all' ? [] : [input.status]),
       ...(input.employee ? [input.employee] : []),
+      ...(input.hideRetired ? [{ hideRetired: true, selected: input.selected ?? null }] : []),
     ]),
   )
   let after: z.infer<typeof cursorSchema> | undefined
@@ -102,7 +104,9 @@ async function directory(
       after?.[2] ?? null,
       after?.[3] ?? null,
       input.limit + 1,
-      ...(input.view === 'employees' ? [input.status, input.employee ?? null] : []),
+      ...(input.view === 'employees'
+        ? [input.status, input.employee ?? null, input.hideRetired, input.selected ?? null]
+        : []),
     ],
   )
   const { total, rows } = result.rows[0]!,

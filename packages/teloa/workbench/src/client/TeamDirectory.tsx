@@ -82,6 +82,7 @@ export default function TeamDirectory({
     selected = route.get('team') ?? teams[0]?.id ?? ''
   const status = readRosterStatus(route)
   const rosterQuery = route.get('q') ?? ''
+  const showRetired = route.get('retired') === 'show'
   const selectionError = teamReadError?.teamId === selected ? teamReadError.message : undefined
   const employeeTarget = route.get('employee'),
     applicationTarget = route.get('application'),
@@ -122,6 +123,7 @@ export default function TeamDirectory({
     const params = new URLSearchParams({ team: teamId })
     if (status !== 'all') params.set('status', status)
     if (teamId === selected && rosterQuery) params.set('q', rosterQuery)
+    if (teamId === selected && showRetired) params.set('retired', 'show')
     if (kind && id) params.set(kind, id)
     location.hash = 'employees?' + params
   }
@@ -358,8 +360,9 @@ export default function TeamDirectory({
       {currentTeam && (
         <TeamEmployeeRoster
           key={'roster:' + currentTeam.id}
-          team={currentTeam.id}
-          archived={!!currentTeam.archivedAt}
+          team={currentTeam}
+          selected={employeeTarget}
+          showRetired={showRetired}
           status={status}
           query={rosterQuery}
           session={owner.sessionId}
@@ -370,7 +373,19 @@ export default function TeamDirectory({
             const next = new URLSearchParams({ team: currentTeam.id })
             if (value !== 'all') next.set('status', value)
             if (text) next.set('q', text)
-            setWorkbenchHash('#employees?' + next, replace ? 'replace' : 'push', history.state)
+            if (showRetired) next.set('retired', 'show')
+            setWorkbenchHash(
+              '#employees?' + next,
+              replace ? 'replace' : 'push',
+              replace ? history.state : null,
+            )
+          }}
+          onToggleRetired={() => {
+            const next = new URLSearchParams(route)
+            next.set('team', currentTeam.id)
+            if (showRetired) next.delete('retired')
+            else next.set('retired', 'show')
+            setWorkbenchHash('#employees?' + next, 'push')
           }}
         />
       )}
