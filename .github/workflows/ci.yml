@@ -216,7 +216,9 @@ jobs:
           tar -xzf "$RUNNER_TEMP/community-source.tar.gz" -C "$RUNNER_TEMP/community-source" --strip-components=1
           (
             cd "$RUNNER_TEMP/community-source"
-            pnpm install --frozen-lockfile
+            release_deps=$(mktemp -d "$RUNNER_TEMP/teloa-release-deps.XXXXXXXX")
+            XDG_CACHE_HOME="$release_deps/cache" npm_config_cache="$release_deps/npm" \
+              pnpm install --frozen-lockfile --store-dir "$release_deps/store"
             pnpm build
             docker compose -f deploy/community/compose.yaml build platform node-identity worker
             docker build -f deploy/community/Executor.Dockerfile -t "$TELOA_EXECUTOR_IMAGE" .
