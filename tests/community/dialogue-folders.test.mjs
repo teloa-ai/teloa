@@ -8,6 +8,7 @@ import { openWorkbenchPage } from './open-workbench-page.mjs'
 import { workbenchPlugin } from '../../packages/teloa/platform/lib/domains/workbench/index.js'
 import { employeeDialogueFixture } from './employee-dialogue-fixture.mjs'
 import { until } from './compose-project.mjs'
+import { pressMouseOn } from './pointer-fixture.mjs'
 
 const folders = '/api/work/dialogue-folders',
   change = folders + '/changes',
@@ -423,7 +424,30 @@ test('a folder refresh keeps the loaded conversation pages in both directory sec
   const filed = panel.getByRole('region', { name: '交班讨论', exact: true })
   await panel.getByRole('button', { name: '找回侧聊', exact: true }).waitFor()
   const more = { name: '加载更多', exact: true }
-  await filed.getByRole('button', more).click()
+  const fileButton = filed.getByRole('button', more)
+  const firstFiledPage = (url) =>
+    url.pathname === directory &&
+    url.searchParams.get('folder') === folder.folderId &&
+    !url.searchParams.has('cursor')
+  const releaseRefresh = Promise.withResolvers()
+  await pressMouseOn(page, fileButton)
+  await page.route(firstFiledPage, async (route) => {
+    await releaseRefresh.promise
+    await route.continue()
+  })
+  try {
+    const refreshing = page.waitForRequest((req) => firstFiledPage(new URL(req.url())))
+    const id = await filed.locator('[data-session-id]').first().getAttribute('data-session-id')
+    await f.json('POST', directory + '/' + id + '/presentation', {
+      requestId: randomUUID(),
+      expectedRevision: 0,
+      change: { kind: 'rename', title: '按下加载更多时从另一台设备改名' },
+    })
+    await refreshing
+  } finally {
+    await page.mouse.up().finally(() => releaseRefresh.resolve())
+    await page.unroute(firstFiledPage)
+  }
   await filed.getByRole('button', more).waitFor({ state: 'hidden' })
   await panel.getByRole('button', more).click()
   await panel.getByRole('button', more).waitFor({ state: 'hidden' })

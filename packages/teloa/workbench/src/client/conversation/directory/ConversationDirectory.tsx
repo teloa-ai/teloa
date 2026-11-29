@@ -435,9 +435,12 @@ export function ConversationDirectory({
                 </FolderSection>
               </div>
               {page.next && (
-                <button type="button" disabled={!fresh || loadingMore} onClick={() => void more()}>
-                  {t('plan.directory.more')}
-                </button>
+                <MoreConversations
+                  key={unfiledPath}
+                  fresh={fresh}
+                  loading={loadingMore}
+                  more={more}
+                />
               )}
             </>
           )
@@ -447,6 +450,31 @@ export function ConversationDirectory({
       <FolderDialogs org={org} />
       {children}
     </section>
+  )
+}
+
+function MoreConversations({
+  fresh,
+  loading,
+  more,
+}: {
+  fresh: boolean
+  loading: boolean
+  more: () => Promise<void>
+}) {
+  const { t } = useI18n()
+  const [queued, setQueued] = useState(false)
+  useEffect(() => {
+    if (queued && fresh && !loading) {
+      setQueued(false)
+      void more()
+    }
+  }, [queued, fresh, loading, more])
+
+  return (
+    <button type="button" disabled={loading || queued} onClick={() => setQueued(true)}>
+      {t('plan.directory.more')}
+    </button>
   )
 }
 
@@ -482,9 +510,7 @@ function FiledConversations({
     <>
       {page.items.map(renderRow)}
       {page.next && (
-        <button type="button" disabled={!fresh || loadingMore} onClick={() => void more()}>
-          {t('plan.directory.more')}
-        </button>
+        <MoreConversations key={path} fresh={fresh} loading={loadingMore} more={more} />
       )}
     </>
   )
