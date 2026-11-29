@@ -225,3 +225,11 @@ Firefox 按模板推荐的技能找到一名员工，按负责范围找到第二
 在系统 `umask 077` 下运行 `node --test scripts/tests/community-source-package.test.mjs`，2/2 通过。测试用默认设置与单独进程中的私有 Git 设置打包，逐项核对来源提交、整包 SHA-256 和归档中初始化脚本的权限。此次验证覆盖源码包，镜像构建和安装使用各自的验收记录。
 
 在 Ubuntu 的独立浅克隆上复验提交 `62f73dc1`。`git fsck --no-progress --no-dangling` 通过，同一发行包测试在系统 `umask 077` 下 2/2 通过。
+
+## 从当前发行包核对九个组件和安全运营闭环
+
+2026-11-29，从签署提交 `48a74138` 运行 `node scripts/release/community-package.mjs --output <文件>`，生成的源码包 SHA-256 为 `d123ede8d5f547071d77c13edff4b68f50ae124c3232c54ed64991a2359f0496`。在 Mac 的仓库外空目录解包，`pnpm install --offline --frozen-lockfile` 复用 1,152 个包，下载 0 个，`pnpm build` 成功。
+
+和 Ubuntu 干净检出 `2a3a0aa1` 的构建结果按相对路径和 SHA-256 逐文件核对。两个提交之间只改了工程检查及其用例和验收记录。工作台 695 个文件、平台 688 个、Node 78 个、DSH 适配器 50 个、协议 298 个、HTTP 数据源 2 个、工具执行器 62 个，合计 1,873 个文件全部相同。SDK 清单中的 7 个发行文件也完全相同。Worker 整体摘要因内联源码映射不同，按现有发行比对规则移除该映射，9 个 Worker 程序逐项相同。[Worker 比对规则](../../../../tests/community/compare-release-modes.mjs)
+
+从 Mac 解包目录启动编译所得程序，测试脚手架单独放置。安全运营的七个场景文件与应用依赖锁、对话分组、员工名册三个工作台文件一起串行运行。首次 20 项通过，工单用例等待报告超时。单跑时 Worker 报告连接 Temporal 端口被拒绝。验收机上的容器可达，Mac 到其回环发布端口缺少转发。给本轮临时 Temporal 服务单独转发该端口后，恢复原验收脚本，10 个文件共 21 项通过、无跳过，用时 169 秒。核对范围包括断网示例、按来源派活、报告退回和补证、本人审批以及断线后向原工单目标回查。[安全运营场景](../verification.md#r05-首个可用里程碑复核--2026-11-22) · [工单回查](../../../../tests/community/work-actions.test.mjs)
