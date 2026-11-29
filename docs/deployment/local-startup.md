@@ -35,6 +35,8 @@ pnpm community:team-environment --native ~/.teloa/community --team <team-id>
 
 首次获取初始化码用 `docker compose -f deploy/community/compose.yaml exec -T platform node lib/server.js setup-code`。准备团队时执行 `pnpm community:team-environment --team <team-id>`；如果使用了自定义 Compose 项目名，追加 `--project <name>`。助手默认在独立容器里工作。要在助手对话使用宿主电脑，需要[另行配对那台电脑](pair-a-computer.md)。[为对话选择环境](../teams/conversation-environments.md)
 
+配对后，[对话的环境与目录](../teams/conversation-environments.md)和[终端账号](../teams/environment-terminals.md)按所选目标生效。同机访问范围见[宿主权限](../architecture/foundation/a2-teloa-node/host-trust.md)，连接方向和组件报告见[Node 协议](../architecture/foundation/a2-teloa-node/node-protocol.md)与[运行诊断](../architecture/core/b7-observability-and-audit.md)。
+
 团队需要使用隔离容器运行技能脚本时，由部署者[为团队环境登记可信执行器](team-skill-executor.md)。
 
 ## 准备网页语音模型

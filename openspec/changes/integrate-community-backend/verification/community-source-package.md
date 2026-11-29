@@ -147,3 +147,9 @@ Ubuntu 重启平台、Worker 和私人助手后，本人重新登录，原来的
 打包器现在将仓库的默认构建脚本及它调用的社区编译脚本一并交付。候选打包器读取同一提交，在另一空目录解压并离线安装后，`pnpm build` 完成，工作台首页、平台和 Node 的启动文件均可读。归档及根命令用例共 7/7 通过。CI 的发行作业也改为在解压目录执行该命令。[打包器](../../../../scripts/release/community-package.mjs) · [归档用例](../../../../scripts/tests/community-source-package.test.mjs) · [发行作业](../../../../.github/workflows/ci.yml)
 
 独立 Ubuntu arm64 验收机随后解压签署提交 `4e430ae9` 的正式归档（SHA-256 为 `35b257ec943f64d7ed37b5086bbdbfa90de61000714f1b6ff3c5fc2da66f112d`）。从空目录离线安装冻结依赖并运行 `pnpm build`，检查了平台入口、Node CLI、工作台首页和 Worker 的 `workflow-bundle.cjs`。
+
+## 从配对页连接本人确认的目录
+
+2026-11-29，用旧工作台执行配对验收时，页面生成的连接命令遗漏了已核对的电脑名称、类型和项目目录。原用例另行组装命令，掩盖了这个问题。修正后，Firefox 下载配对文件并直接执行页面给出的连接命令，测试电脑名称含单引号和美元符，目录名含单引号。平台收到原样的名称和路径，文件浏览读到目标目录的标记，手动终端核对当前账号及项目位置，解除配对后原连接失效。
+
+本机从空 Compose 卷启动，用本次工作台构建替换基线平台镜像中的静态文件，其余组件沿用 `ae5df10b` 测试镜像。实际配对用例 1/1 通过，耗时 56 秒；配对身份、宿主确认及撤销的两项用例也通过。本轮连接经本机回环地址。[Compose 配对用例](../../../../tests/community/personal-node-compose.test.mjs) · [配对身份用例](../../../../tests/community/personal-node-enrollment.test.mjs) · [随包配对指南](../../../../docs/deployment/pair-a-computer.md)

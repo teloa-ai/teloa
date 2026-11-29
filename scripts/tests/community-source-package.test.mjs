@@ -98,7 +98,18 @@ test('a package preserves the selected Git tree, operator entry points and exact
     file(recoveryGuide),
     execFileSync('git', ['-C', checkout, 'show', manifest.sourceCommit + ':' + recoveryGuide]),
   )
-  for (const guide of ['INSTALL.md', recoveryGuide, 'docs/deployment/container-executor.md']) {
+  const pairingGuide = 'docs/deployment/pair-a-computer.md'
+  assert.ok(file('INSTALL.md').includes(pairingGuide))
+  assert.deepEqual(
+    file(pairingGuide),
+    execFileSync('git', ['-C', checkout, 'show', manifest.sourceCommit + ':' + pairingGuide]),
+  )
+  for (const guide of [
+    'INSTALL.md',
+    recoveryGuide,
+    pairingGuide,
+    'docs/deployment/container-executor.md',
+  ]) {
     const tree = parsers.markdown.parse(file(guide).toString(), { proseWrap: 'preserve' })
     function checkLinks(node) {
       if (['link', 'image', 'definition'].includes(node.type)) {

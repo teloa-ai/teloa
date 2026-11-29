@@ -13,6 +13,11 @@ import css from './WorkspaceSettings.module.css'
 
 const cli = 'node packages/teloa/node/lib/cli.js'
 
+// The command runs in the paired Mac or Linux shell. Preserve literal names and paths.
+function shellArgument(value: string) {
+  return "'" + value.replaceAll("'", "'\\''") + "'"
+}
+
 function controlAddress(input: string) {
   try {
     const url = new URL(input)
@@ -206,10 +211,14 @@ export function PersonalPairing({ close, onPaired }: { close: () => void; onPair
                   <code>
                     {cli +
                       ' connect --pairing ./teloa-pairing.json --endpoint ' +
-                      "'" +
-                      endpoint.href +
-                      "'" +
-                      (review.profile.platformHost ? ' --platform-host' : '')}
+                      shellArgument(endpoint.href) +
+                      (review.profile.platformHost ? ' --platform-host' : '') +
+                      ' --kind=' +
+                      shellArgument(review.profile.kind) +
+                      ' --workspace=' +
+                      shellArgument(review.profile.directory) +
+                      ' --name=' +
+                      shellArgument(review.profile.name)}
                   </code>
                 </pre>
               </>

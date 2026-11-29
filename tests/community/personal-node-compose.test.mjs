@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir, userInfo } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { firefox } from 'playwright'
+import { launchLoopbackFirefox } from './loopback-browser.mjs'
 import { isolatedCompose, until } from './compose-project.mjs'
 
 test(
@@ -14,7 +14,8 @@ test(
   { timeout: 480000 },
   async (t) => {
     const stage = await mkdtemp(join(tmpdir(), 'teloa-host-enrollment-'))
-    const project = join(await realpath(stage), 'project')
+    const project = join(await realpath(stage), "Owner's project")
+    const name = "Operator's $work computer"
     const stack = isolatedCompose({
       platform: process.env.TELOA_PLATFORM_IMAGE ?? 'teloa-pair-platform:acceptance',
       node: process.env.TELOA_NODE_IMAGE ?? 'teloa-pair-node:acceptance',
@@ -44,6 +45,8 @@ test(
       }
     })
     await mkdir(project)
+    // The downloaded pairing file and the documented relative Node CLI path share this test directory.
+    await symlink(resolve('packages'), join(stage, 'packages'), 'dir')
     await writeFile(join(project, 'host-marker.txt'), 'paired host project\n')
     await stack.compose([
       'up',
@@ -59,7 +62,7 @@ test(
       'lib/server.js',
       'setup-code',
     ])
-    browser = await firefox.launch()
+    browser = await launchLoopbackFirefox()
     const context = await browser.newContext({
       locale: 'zh-CN',
       viewport: { width: 1400, height: 950 },
@@ -87,7 +90,7 @@ test(
       project,
       '--platform-host',
       '--name',
-      'Synthetic paired host',
+      name,
     ]
     const cli = 'packages/teloa/node/lib/cli.js'
     const { stdout } = await promisify(execFile)(
@@ -142,33 +145,44 @@ test(
     await drawer.getByText(/此 WS 连接使用明文/u).waitFor()
     const endpoint = base.replace(/^http/u, 'ws') + '/node/control'
     await address.fill(endpoint)
-    await drawer.getByText(/connect --pairing/u).waitFor()
-    await button(drawer, '关闭').click()
-    child = spawn(
-      process.execPath,
-      [
-        cli,
-        'connect',
-        '--pairing',
-        pairingFile,
-        '--endpoint',
-        endpoint,
-        '--dsh-home',
-        join(stage, 'dsh'),
-        ...common,
-      ],
-      { env, stdio: 'ignore' },
+    const command = await drawer
+      .locator('code')
+      .filter({ hasText: /connect --pairing/u })
+      .innerText()
+    // Only run the command constructed from this fixture's own paths, identity and loopback endpoint.
+    const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'"
+    assert.equal(
+      command,
+      'node ' +
+        cli +
+        ' connect --pairing ./teloa-pairing.json --endpoint ' +
+        quote(endpoint) +
+        " --platform-host --kind='computer' --workspace=" +
+        quote(project) +
+        ' --name=' +
+        quote(name),
     )
+    await button(drawer, '关闭').click()
+    child = spawn('/bin/sh', ['-c', 'exec ' + command], {
+      cwd: stage,
+      env: {
+        ...env,
+        TELOA_NODE_DATABASE: join(stage, 'journal.sqlite'),
+        TELOA_DSH_HOME: join(stage, 'dsh'),
+      },
+      stdio: 'ignore',
+    })
     exited = once(child, 'close')
     const both = await until(
       nodes,
       (rows) => rows.filter((r) => r.online).length === 2,
       'Compose assistant and actual host online',
     )
-    assert.equal(
-      both.find((r) => r.nodeId === pairing.binding.nodeId).profile.account,
-      userInfo().username,
-    )
+    const selected = both.find((row) => row.nodeId === pairing.binding.nodeId)
+    assert.equal(selected.profile.account, userInfo().username)
+    assert.equal(selected.profile.directory, project)
+    assert.equal(selected.profile.name, name)
+    assert.equal(selected.profile.platformHost, true)
     await button(page, '关闭设置').click()
     const where = page.getByRole('combobox', { name: '执行环境', exact: true })
     assert.equal(await where.inputValue(), assistant.environmentId)
@@ -194,7 +208,7 @@ test(
       .first()
       .waitFor()
     await settings()
-    const host = page.getByRole('listitem').filter({ hasText: 'Synthetic paired host' })
+    const host = page.getByRole('listitem').filter({ hasText: name })
     await host.getByText(/凭据密钥.*Docker/u).waitFor()
     await button(host, '解除配对').click()
     await button(host, '解除配对').click()

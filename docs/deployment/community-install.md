@@ -32,6 +32,10 @@ docker compose -f deploy/community/compose.yaml exec -T platform node lib/server
 
 默认在本机打开 `http://127.0.0.1:3000`。助手使用自己的工作容器。通过工作台选择随附示例，或从同一份包添加正式团队。正式团队初始没有业务记录和账号绑定。
 
+## 让助手使用一台电脑
+
+需要从 Compose 工作台操作宿主电脑，或从服务器上的工作台操作自己的电脑时，在目标电脑上解压同版源码包，打开包内的 `docs/deployment/pair-a-computer.md`。按手册在目标电脑生成身份文件，在工作台确认并下载配对文件，然后在目标电脑运行页面给出的连接命令。
+
 ## 开始办理工作
 
 在「设置 → 关于」可以填写反馈，点「确认发送」后才会提交。在启动 pnpm 或 Compose 前设置 `TELOA_MANUAL_FEEDBACK=false` 可以关闭反馈表单。工作台仍可下载本地诊断和查看联系方式。
