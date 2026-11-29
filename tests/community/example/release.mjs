@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { firefox } from 'playwright'
 import { isolatedCompose, until } from '../compose-project.mjs'
+import { launchLoopbackFirefox } from '../loopback-browser.mjs'
 import { firstTeamFromBundle } from './first-use.mjs'
 import { readRelease, verifyRelease } from '../release-versions.mjs'
 
@@ -85,7 +85,7 @@ try {
     'lib/server.js',
     'setup-code',
   ])
-  browser = await firefox.launch()
+  browser = await launchLoopbackFirefox()
   const context = await browser.newContext({
     locale: 'zh-CN',
     viewport: { width: 1280, height: 860 },
